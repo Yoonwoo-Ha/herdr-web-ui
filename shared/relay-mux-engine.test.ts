@@ -1289,6 +1289,31 @@ describe("limits and liveness", () => {
     await f.engine.flush();
     expect(f.errors[0]?.code).toBe("resource_exhausted");
   });
+  it("paces a client's OPENs under the bucket its PC enforces, so a burst of quick answers keeps the session", async () => {
+    // a page asking a big PC about each of its workspaces: every answer a quick 404, a new OPEN as each slot frees
+    const p = pair({ trace: false, onHttp: (stream) => { stream.headers(404); stream.end(); } });
+    const total = 300;
+    let opened = 0;
+    let inFlight = 0;
+    let answered = 0;
+    const openMore = (): void => {
+      while (opened < total && inFlight < LIMITS_V1.max_streams) {
+        const stream = p.client.openHttp({ method: "GET", target: `/api/worktree/list?workspace_id=${opened}`, headers: [], body: "none" });
+        opened++;
+        inFlight++;
+        stream.onHeaders = ({ status }) => { void text(stream.body).then(() => { if (status === 404) answered++; }); };
+        stream.onDispose = () => { inFlight--; };
+      }
+    };
+    p.client.onStreamAvailable = openMore;
+    openMore();
+    for (let step = 0; step < 10_000 && answered < total && p.server.active; step++) {
+      await p.flush();
+      if (answered < total) p.clock.advance(10);
+    }
+    expect(p.errors.map((error) => error.code)).toEqual([]);
+    expect(answered).toBe(total);
+  });
   it("caps control queue and metadata without retaining unbounded empty messages", async () => {
     const e = endpoint();
     for (let i = 0; i < 5000; i++) e.engine.receive(frame({ type: FrameType.PING, flags: 0, stream_id: 0, payload: BigInt(i) }));

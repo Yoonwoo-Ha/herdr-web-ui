@@ -26,6 +26,16 @@ export const MUX_FLIGHT = { ordinary: 408 * KiB, bulk: 384 * KiB, control: 16 * 
 // accounted total is 2 * 12 MiB + 4 MiB + 1 MiB + 64 KiB + 424 KiB < 32 MiB.
 export const MUX_RECEIVE_RESERVATION_BYTES = 12 * MiB;
 const QUEUE = { outgoing: 4 * MiB, nonterminal: 3 * MiB, metadata: MiB, control: 64 * KiB } as const;
+/** The OPENs a PC takes, a second and at once: one more ends the whole session (resource_exhausted, "OPEN rate exceeded"). */
+const OPEN_RATE = 32;
+const OPEN_BURST = 64;
+/**
+ * The OPENs a client sends, paced as they go out: half of what its PC takes, so a page asking many quick questions
+ * at once (one per workspace of a big PC) waits its turn instead of losing the session, and OPENs a carrier held back
+ * for up to 2 s and then delivered together still fit (32 + 16 x 2 <= 64). PCs of every version take this.
+ */
+const CLIENT_OPEN_RATE = 16;
+const CLIENT_OPEN_BURST = 32;
 
 export interface MuxClock {
   now(): number;
@@ -105,11 +115,19 @@ class Bucket {
     this.updated = clock.now();
   }
   take(now: number): boolean {
-    this.tokens = Math.min(this.burst, this.tokens + Math.max(0, now - this.updated) * this.rate / 1000);
-    this.updated = now;
-    if (this.tokens < 1) return false;
+    if (!this.ready(now)) return false;
     this.tokens--;
     return true;
+  }
+  /** Whether a token is there at `now`, taking none. */
+  ready(now: number): boolean {
+    this.tokens = Math.min(this.burst, this.tokens + Math.max(0, now - this.updated) * this.rate / 1000);
+    this.updated = now;
+    return this.tokens >= 1;
+  }
+  /** How long until the next token, as of the last refill. */
+  untilNext(): number {
+    return Math.max(1, Math.ceil((1 - this.tokens) * 1000 / this.rate));
   }
 }
 
@@ -565,7 +583,10 @@ export class MuxEngine {
   private readonly urgent: Entry[] = [];
   private readonly ledger: Flight[] = [];
   private readonly timers = new Map<CancelTimer, { pause: () => void; resume: () => void }>();
+  /** a server's: the OPENs it takes; a client's: the OPENs it sends (CLIENT_OPEN_RATE) */
   private readonly openBucket: Bucket;
+  /** a client's wake for the OPENs it holds back until the bucket refills */
+  private openWake: CancelTimer | undefined;
   private readonly frameBucket: Bucket;
   private submitted = 0n;
   private acknowledged = 0n;
@@ -603,7 +624,7 @@ export class MuxEngine {
     const largest = options.outboundWireByteLength(new Uint8Array(MAX_FRAME_BYTES)) + options.routingOverhead;
     check(Number.isSafeInteger(largest) && largest >= MAX_FRAME_BYTES && largest <= MUX_FLIGHT.ordinary - MUX_FLIGHT.bulk
       && largest <= options.maxWireMessageBytes, "Transport cannot carry a maximum frame", "unsupported_transport");
-    this.openBucket = new Bucket(32, 64, options.clock);
+    this.openBucket = options.role === "client" ? new Bucket(CLIENT_OPEN_RATE, CLIENT_OPEN_BURST, options.clock) : new Bucket(OPEN_RATE, OPEN_BURST, options.clock);
     this.frameBucket = new Bucket(4096, 8192, options.clock);
     this.setupTimer = this.timer(() => this.fail("timeout", "Mux setup timed out"), MUX_SETUP_MS);
   }
@@ -813,6 +834,15 @@ export class MuxEngine {
     if (stream instanceof HttpStream && this.options.role === "client"
       && entry.type !== FrameType.HTTP_OPEN && !stream.accepted && !stream.stopped) return false;
     if (stream instanceof WsStream && entry.type === FrameType.WS_DATA && !stream.accepted) return false;
+    if (this.options.role === "client" && (entry.type === FrameType.HTTP_OPEN || entry.type === FrameType.WS_OPEN)
+      && !this.openBucket.ready(this.options.clock.now())) {
+      // not a pausable timer: a hidden page's request still goes out once its turn comes
+      this.openWake ??= this.options.clock.setTimeout(() => {
+        this.openWake = undefined;
+        if (this.state !== "closed") this.kick();
+      }, this.openBucket.untilNext());
+      return false;
+    }
     if (entry.payloadBytes > 0) {
       const blocked = stream.sent - stream.peerConsumed + BigInt(entry.payloadBytes) > BigInt(stream.sendWindow);
       if (blocked) {
@@ -888,6 +918,7 @@ export class MuxEngine {
         if (!entry) return;
         const stream = entry.owner;
         if (stream && (entry.type === FrameType.HTTP_OPEN || entry.type === FrameType.WS_OPEN)) {
+          if (this.options.role === "client") this.openBucket.take(this.options.clock.now());
           stream.id = this.lastOpenId === 0 ? 1 : this.lastOpenId + 2;
           this.lastOpenId = stream.id;
           if (stream.id === 0x7fffffff) this.goAway("id_exhausted", 5000);
@@ -1289,6 +1320,8 @@ export class MuxEngine {
     for (const resolve of this.idleWaiters.splice(0)) resolve();
     for (const resolve of this.rttWaiters.splice(0)) resolve(undefined);
     for (const stop of this.timers.keys()) stop();
+    this.openWake?.();
+    this.openWake = undefined;
     for (const stream of this.streams) this.reset(stream, "upstream_lost", false);
     this.urgent.length = 0;
     this.controlQueued = 0;

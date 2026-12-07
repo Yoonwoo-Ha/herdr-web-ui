@@ -79,6 +79,11 @@ not mean equal queued frames, pending reads, commitments or timers).
   There is **no sleep-set pruning in these runs**: swapping independent steps could change their
   deviation cost. This is an explicit bound, not a claim about orders beyond D.
 
+A client engine paces its own OPENs (16 a second, 32 at once, under the server's 32/64 OPEN bucket). Every
+workload opens at most two streams with time frozen, so that gate is open on every explored path and adds no
+choice; a held OPEN, its refill wake and a long burst are covered by `shared/relay-mux-engine.test.ts` ("paces a
+client's OPENs ..."), not by this search. Recheck this if a workload opens more than 32 streams or advances time.
+
 There are no idle/no-op time steps. Exhausting choices with work left fails progress; exceeding
 the runaway step guard is a harness error, never a success. This is not general liveness under
 unbounded traffic, loss, arbitrary send-promise delays, or interleavings *inside* a JS task.
@@ -103,7 +108,7 @@ discard the path.
 
 ## Measured runs
 
-Engine `b10128055bdb`, Bun 1.4.4 on Linux x64. **Executions** are fresh pairs, including prefixes
+Engine blob `4b16c994b937` (client OPEN pacing, lane ru-bigpc), Bun 1.4.4 on Linux x64 (pen-cc-04). **Executions** are fresh pairs, including prefixes
 cut off by sleep sets; **finished** counts maximal schedules checked at normal search termination,
 not the number of unreduced permutations. Depth is the maximum number of post-setup external steps
 visited, including deterministic continuations. Time is observed search wall time, excluding process
@@ -111,30 +116,30 @@ startup and mutation loading. It is not a performance threshold.
 
 | Real run | Order bound | Executions | Finished | Depth | Time | Verdict |
 | --- | --- | ---: | ---: | ---: | ---: | --- |
-| http | all | 1,106 | 390 | 16 | 0.717 s | holds |
-| ws | all | 1,967 | 527 | 17 | 1.358 s | holds |
-| stop | D ≤ 3 | 20,361 | 20,361 | 32 | 18.619 s | holds |
-| reset | all | 10,937 | 3,504 | 20 | 5.196 s | holds |
-| timeout | all | 20,384 | 4,598 | 20 | 14.207 s | holds |
-| mixed | D ≤ 3 | 24,992 | 24,992 | 33 | 25.336 s | holds |
-| credit | D ≤ 2 | 8,643 | 8,643 | 116 | 26.797 s | holds |
-| pressure | D ≤ 2 | 20,157 | 20,157 | 111 | 70.023 s | holds |
-| ws-window | D ≤ 1 | 210 | 210 | 285 | 1.984 s | holds |
+| http | all | 1,106 | 390 | 16 | 0.166 s | holds |
+| ws | all | 1,967 | 527 | 17 | 0.273 s | holds |
+| stop | D ≤ 3 | 20,361 | 20,361 | 32 | 4.305 s | holds |
+| reset | all | 10,937 | 3,504 | 20 | 1.591 s | holds |
+| timeout | all | 20,384 | 4,598 | 20 | 3.307 s | holds |
+| mixed | D ≤ 3 | 24,992 | 24,992 | 33 | 7.497 s | holds |
+| credit | D ≤ 2 | 8,643 | 8,643 | 116 | 7.252 s | holds |
+| pressure | D ≤ 2 | 20,157 | 20,157 | 111 | 21.252 s | holds |
+| ws-window | D ≤ 1 | 210 | 210 | 285 | 0.700 s | holds |
 
 No real counterexample within these bounds. Each mutation below must fail with the indicated rule;
 a green CLI exit means **the expected failure was observed**, not that the mutant was correct.
 
 | Broken run | Workload / D | Executions | Depth | Time | Rule broken |
 | --- | --- | ---: | ---: | ---: | --- |
-| broken-credit | credit / 0 | 1 | 2 | 12 ms | CreditRespected |
-| broken-bulk | pressure / 0 | 1 | 4 | 11 ms | FlightCaps |
-| broken-ordinary | pressure / 0 | 1 | 41 | 19 ms | FlightCaps |
-| broken-control | pressure / 0 | 1 | 7 | 39 ms | FlightCaps |
-| broken-receipt-bypass | pressure / 0 | 1 | 7 | 27 ms | Progress |
-| broken-receipt | http / 0 | 1 | 0 | 4 ms | ReceiptSymmetry |
-| broken-count-received | http / 0 | 1 | 0 | 4 ms | ReceiptSymmetry |
-| broken-progress | credit / 0 | 1 | 104 | 12 ms | Progress |
-| broken-unread-end | http / all | 216 | 16 | 149 ms | Progress |
-| broken-ws-window | ws-window / 0 | 1 | 152 | 21 ms | Progress |
-| broken-reservation | http / 0 | 1 | 8 | 7 ms | ReservationBalance |
-| broken-cleanup | reset / 0 | 1 | 7 | 7 ms | ReservationBalance |
+| broken-credit | credit / 0 | 1 | 2 | 4 ms | CreditRespected |
+| broken-bulk | pressure / 0 | 1 | 4 | 4 ms | FlightCaps |
+| broken-ordinary | pressure / 0 | 1 | 41 | 7 ms | FlightCaps |
+| broken-control | pressure / 0 | 1 | 7 | 3 ms | FlightCaps |
+| broken-receipt-bypass | pressure / 0 | 1 | 7 | 4 ms | Progress |
+| broken-receipt | http / 0 | 1 | 0 | 2 ms | ReceiptSymmetry |
+| broken-count-received | http / 0 | 1 | 0 | 2 ms | ReceiptSymmetry |
+| broken-progress | credit / 0 | 1 | 104 | 5 ms | Progress |
+| broken-unread-end | http / all | 216 | 16 | 49 ms | Progress |
+| broken-ws-window | ws-window / 0 | 1 | 152 | 7 ms | Progress |
+| broken-reservation | http / 0 | 1 | 8 | 2 ms | ReservationBalance |
+| broken-cleanup | reset / 0 | 1 | 7 | 2 ms | ReservationBalance |
