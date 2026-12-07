@@ -1,4 +1,5 @@
 import type { Machine } from "../../../shared/machines.ts";
+import type { MachineEventsFallback } from "../../../shared/protocol.ts";
 import { collapsedKey } from "../../components/MachineHeader.tsx";
 import { accountDevice, withAccountDevice } from "../account/accountDevice.ts";
 import type { SignInKey } from "../account/store.ts";
@@ -64,7 +65,7 @@ export function shellOtherPcs({ label, directSocket, directTailnet, account }: {
             if (read !== null && taken === begun) machines(read);
           }).catch(() => undefined);
         },
-      }, (callbacks) => keepRosterFeed(transport, callbacks));
+      }, (callbacks, use) => keepRosterFeed(transport, callbacks, use));
       return () => { stop(); socket.close(); };
     },
     hidden: () => document.visibilityState === "hidden",
@@ -115,10 +116,12 @@ export const ROSTER_POLL_MS = 5_000;
  * The machine event stream of another PC's row, or its roster read in its place: a PC ends the socket's machine events once
  * its roster outgrows what it queues for a slow carrier, and refuses the stream to a device the account let in
  * (local_only, server/account/dispatch-rights.ts), whose one roster read there is GET /api/machines. From the stream's
- * first failure until it opens, that read is made every ROSTER_POLL_MS and told as the stream's roster.
+ * first failure until it opens, that read is made every ROSTER_POLL_MS and told as the stream's roster. A PC that named
+ * that read when it ended the events (`use: "poll"`) is never asked for the stream: the reads begin at once.
  */
 export function keepRosterFeed(transport: Pick<OtherPcTransport, "fetch" | "openEventSource">, handlers: EventStreamHandlers,
-  every = ROSTER_POLL_MS, schedule = (run: () => void, ms: number): (() => void) => { const timer = setInterval(run, ms); return () => clearInterval(timer); }): () => void {
+  // never optional: a caller that drops what the PC named would knock on the refused stream again
+  use: MachineEventsFallback | undefined, every = ROSTER_POLL_MS, schedule = (run: () => void, ms: number): (() => void) => { const timer = setInterval(run, ms); return () => clearInterval(timer); }): () => void {
   let stopped = false;
   let stopPoll: (() => void) | undefined;
   // each run of reads, from a refusal of the stream to its opening or the end: a read answered after its run is dropped
@@ -141,6 +144,11 @@ export function keepRosterFeed(transport: Pick<OtherPcTransport, "fetch" | "open
     handlers.message(new MessageEvent("message", { data: JSON.stringify({ type: "machines", machines }) }));
   };
   const endPoll = (): void => { stopPoll?.(); stopPoll = undefined; read = false; round += 1; };
+  if (use === "poll") {
+    stopPoll = schedule(() => { void poll(); }, every);
+    void poll();
+    return () => { stopped = true; endPoll(); };
+  }
   const stopStream = keepEventStream("/api/machines/events?compact_agents=1", {
     ...handlers,
     opened: () => { endPoll(); handlers.opened(); },

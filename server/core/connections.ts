@@ -100,7 +100,8 @@ export function setMachineEvents(client: Client, enabled: boolean, compactAgents
     stop?.();
     if (state.stopMachineEvents === stop) state.stopMachineEvents = undefined;
     if (state.closing) return;
-    try { client.send(JSON.stringify({ type: "machine-events-ended" } satisfies ServerMessage)); } catch { }
+    // a device the account let in has the roster read alone, never the event stream (dispatch-rights.ts, local_only)
+    try { client.send(JSON.stringify({ type: "machine-events-ended", use: localRoster ? "poll" : "sse" } satisfies ServerMessage)); } catch { }
   };
   const overflow = () => { overflowed = true; if (stop) end(); };
   const tell = (event: MachineEvent) => {

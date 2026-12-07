@@ -1,4 +1,5 @@
 import type { Machine, MachineEvent } from "../../shared/machines.ts";
+import type { MachineEventsFallback } from "../../shared/protocol.ts";
 import { CompactAgentsError, expandMachine, expandMachineEvent, type WireMachineEvent } from "../../shared/compact-agents.ts";
 import type { HerdrSocket } from "./ws.ts";
 import { keepEventStream, type EventStreamHandlers } from "./eventStream.ts";
@@ -12,12 +13,25 @@ export type MachineEventSocket = Pick<HerdrSocket, "on" | "onDisconnect" | "conn
 
 export const MACHINE_EVENTS_SETTLE_MS = 5_000;
 
+/**
+ * Takes the events over SSE, unless the PC said its roster read is this device's only one (`use: "poll"`): then the
+ * stream would only be refused, and the stream is told closed at once, which has the page read its roster on its timer.
+ */
+function machineEventsFallback(callbacks: EventStreamHandlers, use: MachineEventsFallback | undefined): () => void {
+  if (use !== "poll") return keepEventStream("/api/machines/events?compact_agents=1", callbacks);
+  callbacks.closed();
+  return () => {};
+}
+
+/** `fallback` takes the events once the socket cannot, with what the PC named to use in their place, if it named it. */
 export function keepMachineEvents(socket: MachineEventSocket, handlers: MachineEventHandlers,
-  fallback: (handlers: EventStreamHandlers) => () => void = (callbacks) => keepEventStream("/api/machines/events?compact_agents=1", callbacks),
+  fallback: (handlers: EventStreamHandlers, use: MachineEventsFallback | undefined) => () => void = machineEventsFallback,
   wait: (run: () => void, ms: number) => () => void = (run, ms) => { const timer = setTimeout(run, ms); return () => clearTimeout(timer); }): () => void {
   let subscribed = false;
   let stopped = false;
   let endedByServer = false;
+  // what the PC named in place of the socket's events when it ended them, kept for this connection
+  let use: MachineEventsFallback | undefined;
   let stopFallback: (() => void) | undefined;
   let stopWaiting: (() => void) | undefined;
   const settled = () => { stopWaiting?.(); stopWaiting = undefined; };
@@ -43,7 +57,7 @@ export function keepMachineEvents(socket: MachineEventSocket, handlers: MachineE
       let wire: WireMachineEvent;
       try { wire = JSON.parse(event.data) as WireMachineEvent; } catch { return; }
       deliver(wire);
-    } });
+    } }, use);
   };
   const choose = () => {
     if (stopped) return;
@@ -66,11 +80,12 @@ export function keepMachineEvents(socket: MachineEventSocket, handlers: MachineE
     if (stopped) return;
     if (message.type === "features" || message.type === "snapshot") choose();
     else if (message.type === "machine-event" && subscribed) deliver(message.event);
-    else if (message.type === "machine-events-ended") { endedByServer = true; lose(); choose(); }
+    else if (message.type === "machine-events-ended") { endedByServer = true; use = message.use; lose(); choose(); }
     else if (message.type === "error" && message.code === "output_stalled") choose();
   });
   const offDisconnect = socket.onDisconnect(() => {
     endedByServer = false;
+    use = undefined;
     lose();
     choose();
   });

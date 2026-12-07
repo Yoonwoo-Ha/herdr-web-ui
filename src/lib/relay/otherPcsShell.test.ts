@@ -13,13 +13,14 @@ let said: string[];
 let rosters: string[][];
 let tick: (() => void) | null;
 let stop: () => void;
+let streams: number;
 
-beforeEach(() => {
+const start = (use?: "sse" | "poll"): void => {
   source = { readyState: 0, onopen: null, onmessage: null, onerror: null, addEventListener: () => {}, close: () => {} };
-  reads = []; said = []; rosters = []; tick = null;
+  reads = []; said = []; rosters = []; tick = null; streams = 0;
   let told: () => void = () => {};
   stop = keepRosterFeed({
-    openEventSource: () => source,
+    openEventSource: () => { streams += 1; return source; },
     // each read waits for the test's answer, and the answer returns once the feed has acted on it
     fetch: (input) => new Promise<Response>((resolve) => {
       reads.push({ path: String(input), answer: (response) => new Promise<void>((acted) => { told = acted; resolve(response); setTimeout(() => told(), 0); }) });
@@ -27,8 +28,10 @@ beforeEach(() => {
   }, {
     opened: () => { said.push("opened"); }, lost: () => { said.push("lost"); }, closed: () => { said.push("closed"); },
     message: (event) => { rosters.push((JSON.parse(event.data) as { machines: Machine[] }).machines.map((machine) => machine.name)); told(); },
-  }, 5_000, (run) => { tick = run; return () => { tick = null; }; });
-});
+  }, use, 5_000, (run) => { tick = run; return () => { tick = null; }; });
+};
+
+beforeEach(() => { start(); });
 
 const refuse = (): void => { source.readyState = 2; source.onerror?.(new Event("error")); };
 const open = (): void => { source.readyState = 1; source.onopen?.(new Event("open")); };
@@ -60,6 +63,21 @@ it("tells the row its roster is lost when a read that worked is refused, and ope
   await reads[2]!.answer(roster("Desk"));
   expect(said).toEqual(["closed", "opened", "lost", "opened"]);
   stop();
+});
+
+it("reads the roster at once and every five seconds, never asking for the stream, when the PC said to poll (use: poll)", async () => {
+  stop();
+  start("poll");
+  expect(streams).toBe(0);
+  expect(reads.map((read) => read.path)).toEqual(["/api/machines?compact_agents=1"]);
+  await reads[0]!.answer(roster("Desk"));
+  expect(said).toEqual(["opened"]);
+  tick!();
+  await reads[1]!.answer(roster("Desk 2"));
+  expect(rosters).toEqual([["Desk"], ["Desk 2"]]);
+  stop();
+  expect(tick).toBeNull();
+  expect(streams).toBe(0);
 });
 
 it("drops a read answered after the stream opened, though the stream was refused again since, or after the row stopped", async () => {

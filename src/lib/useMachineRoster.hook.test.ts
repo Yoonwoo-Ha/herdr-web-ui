@@ -505,6 +505,20 @@ describe("roster and health polling beside the event stream", () => {
     expect(counts()).toEqual([2, 2, 2]);
   });
 
+  it("reads every five seconds and never asks for the event stream when the PC ends the socket's events saying to poll", async () => {
+    let streams = 0;
+    setTransport({ ...getTransport(), openEventSource: () => { streams += 1; return source; } });
+    socketEvents = true;
+    await onSocket({ type: "features", features: ["machine-events"] } as ServerMessage);
+    await onSocket({ type: "machine-event", event: { type: "machines", machines: [local()] } satisfies MachineEvent } as ServerMessage);
+    reads.length = 0;
+    await onSocket({ type: "machine-events-ended", use: "poll" } as ServerMessage);
+    expect(counts()).toEqual([1, 1, 1]);
+    await advance(60_000);
+    expect(counts()).toEqual([13, 13, 13]);
+    expect(streams).toBe(0);
+  });
+
   it("does not keep the slow backstop on SSE's roster once the terminal socket takes over", async () => {
     await healthyStream();
     await advance(1_000);
