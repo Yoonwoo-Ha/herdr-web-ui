@@ -281,18 +281,19 @@ it.skipIf(process.platform !== "win32")("starts after its launcher exits, stops 
       const preload = join(scratch, "stop-boundaries.ts");
       {
         writeFileSync(join(state, "server.pid"), String(unrelated.pid));
+        const row = { pid: unrelated.pid, parent: 0, path: process.execPath, commandLine: `"${process.execPath}" "${join(root, "server", "managed.ts")}"`, started: 1 };
+        // the table is read through kernel32, not a command a stand-in could answer (#5555): the stop is handed this one
         writeFileSync(preload, `
           Bun.spawnSync = ({ cmd }) => {
             if (cmd[0] !== "taskkill") throw new Error("unexpected termination");
             console.log("simulated tree termination");
             return { exitCode: 0, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), pid: 0 };
           };
-          Bun.spawn = (command) => {
-            if (command[0] !== "powershell") throw new Error("unexpected probe");
-            const row = { ProcessId: ${unrelated.pid}, ParentProcessId: 0, ExecutablePath: process.execPath,
-              CommandLine: '"' + process.execPath + '" "' + ${JSON.stringify(join(root, "server", "managed.ts"))} + '"', Started: 1 };
-            return { exited: Promise.resolve(0), stdout: new Blob([JSON.stringify([row])]) };
-          };
+          Bun.spawn = () => { throw new Error("unexpected probe"); };
+          Bun.plugin({ name: "stop-boundaries", setup(build) {
+            build.onLoad({ filter: /[\\\\/]server[\\\\/]windows-processes\\.ts$/ }, async ({ path }) => ({ loader: "ts",
+              contents: (await Bun.file(path).text()) + ${JSON.stringify(`\nwindowsProcessTable = async () => [${JSON.stringify(row)}];\n`)} }));
+          } });
         `);
         const stop = Bun.spawn([process.execPath, "--preload", preload, join(root, "scripts", "plugin.ts"), "stop"],
           { cwd: root, windowsHide: true, env, stdout: "pipe", stderr: "pipe" });
