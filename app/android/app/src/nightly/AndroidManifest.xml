@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Nightly (build type "nightly") installs its own updates, as the preview build does: PreviewUpdater hands the
+     APK it downloaded from the android-nightly prerelease to the system installer. No store build asks for this
+     (checkReleaseStoreUpdates in build.gradle). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+</manifest>

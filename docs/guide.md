@@ -595,13 +595,14 @@ On an iPhone or iPad the app needs iOS 16 or later (Safari 16 or later on a Mac)
 Signed Android APKs built from `main` are published on the [android-nightly](https://github.com/ovis-sh/ovis/releases/tag/android-nightly) GitHub prerelease (`Ovis-android-nightly-<YYYYMMDD>-<commit>.apk` with its `.sha256` checksum):
 
 - **Installs beside the store app.** The APK uses package ID `sh.ovis.app.nightly` (**Ovis Nightly**), signed with a dedicated Nightly-only certificate (`SHA-256: 8c785c533cc4fd1593330726d19e9197542363edc9857858400b057a4eb62bdb`), so newer builds install over the previous signed Nightly without losing your paired PCs or app data.
+- **Updates itself.** When Ovis Nightly opens, it checks the android-nightly prerelease (at most every half hour), downloads a newer Nightly, checks its SHA-256 and offers to install it; **Settings → About** shows the running Nightly with **Check for updates** and **Restart to Update**. Android asks once to let Ovis Nightly install apps. **Settings → About → Get beta updates** (on by default) turns the check when the app opens off; Check for updates still works by hand. The store app never updates itself this way.
 - **Obtainium.** To track updates in [Obtainium](https://obtainium.imranr.dev/) without depending on GitHub's recent-releases page limit, add the app with:
   - **App Source URL:** `https://github.com/ovis-sh/ovis/releases/expanded_assets/android-nightly`
   - **Override Source:** `HTML`
   - **Custom APK link filter by regular expression:** `Ovis-android-nightly-\d{8}-[0-9a-f]{9}\.apk$`
   - **Version string extraction regular expression:** `Ovis-android-nightly-(\d{8}-[0-9a-f]{9})\.apk$`, with **Match group to use** set to `1`
 
-  The app reports the same version name in every Nightly, so Obtainium turns off its version detection after the first install and tracks the version taken from the APK's name.
+  The app's version name (`1.0.12-nightly.5540`) does not match the version taken from the APK's name, so Obtainium turns off its version detection after the first install and tracks the version taken from the APK's name.
 - **Without Google Play Services.** Connecting over the Ovis relay, Tailscale, Wi-Fi and SSH works without Google Play Services. Push alerts don't: the app's alerts go through Firebase Cloud Messaging, which needs Google Play Services.
 
 ### Through the Ovis relay

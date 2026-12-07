@@ -73,8 +73,9 @@ export const UPDATES_JA: Record<string, string> = {
   "Downloading Ovis {version}… {percent}%": "Ovis {version} をダウンロードしています… {percent}%",
   "The update did not go through: {error}": "アップデートできませんでした: {error}",
   "Update": "更新",
-  "This phone's preview app. A check downloads a newer preview, and Restart to Update installs it.": "このスマートフォンのプレビューアプリです。確認すると新しいプレビューをダウンロードし、「再起動してアップデート」でインストールします。",
+  "This app on this phone. A check downloads a newer build, and Restart to Update installs it.": "このスマートフォンにあるこのアプリです。確認すると新しいビルドをダウンロードし、「再起動してアップデート」でインストールします。",
   "Get beta updates": "ベータ版のアップデートを受け取る",
   "Also installs the beta builds made between releases, and checks for one at once.": "リリースの合間に作られるベータ版もインストールし、すぐに確認します。",
   "Turning it off keeps this version until the next stable release.": "オフにすると、次の正式リリースまで今のバージョンのままです。",
+  "When the app opens, it checks for the next beta and offers to install it.": "アプリを開くと次のベータ版を確認し、インストールを提案します。",
 };

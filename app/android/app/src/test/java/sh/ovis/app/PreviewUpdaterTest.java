@@ -48,15 +48,30 @@ public class PreviewUpdaterTest {
     }
 
     @Test
-    public void aBuildThatIsNotThePreviewHasNoFeedAndNoInstallPermission() throws IOException {
-        // the preview variant's own unit run carries OVIS_PREVIEW_FEED when it is set
-        if (!"preview".equals(BuildConfig.BUILD_TYPE)) {
+    public void followsRedirectsOnHttpsOnly() throws IOException {
+        String feed = "https://github.com/ovis-sh/ovis/releases/download/android-nightly/version.json";
+        assertEquals("https://release-assets.githubusercontent.com/a?b=c", PreviewUpdater.redirectTarget(feed, "https://release-assets.githubusercontent.com/a?b=c"));
+        assertEquals("https://github.com/ovis-sh/ovis/releases/download/other/version.json", PreviewUpdater.redirectTarget(feed, "../other/version.json"));
+        assertThrows(IOException.class, () -> PreviewUpdater.redirectTarget(feed, "http://release-assets.githubusercontent.com/a"));
+        assertThrows(IOException.class, () -> PreviewUpdater.redirectTarget(feed, "file:///sdcard/a.apk"));
+        assertThrows(IOException.class, () -> PreviewUpdater.redirectTarget(feed, "https://bad host/"));
+    }
+
+    @Test
+    public void onlyThePreviewAndTheNightlyHaveAFeedAndTheInstallPermission() throws IOException {
+        // the preview variant's own unit run carries OVIS_PREVIEW_FEED when it is set, a Nightly's OVIS_NIGHTLY_FEED
+        if ("nightly".equals(BuildConfig.BUILD_TYPE) && System.getenv("OVIS_NIGHTLY_FEED") == null) {
+            assertEquals("https://github.com/ovis-sh/ovis/releases/download/android-nightly/", BuildConfig.PREVIEW_FEED);
+            assertTrue(PreviewUpdater.enabled());
+        } else if (!"preview".equals(BuildConfig.BUILD_TYPE) && !"nightly".equals(BuildConfig.BUILD_TYPE)) {
             assertEquals("", BuildConfig.PREVIEW_FEED);
             assertFalse(PreviewUpdater.enabled());
         }
         String main = new String(Files.readAllBytes(Paths.get("src/main/AndroidManifest.xml")), StandardCharsets.UTF_8);
-        String preview = new String(Files.readAllBytes(Paths.get("src/preview/AndroidManifest.xml")), StandardCharsets.UTF_8);
         assertFalse(main.contains("REQUEST_INSTALL_PACKAGES"));
-        assertTrue(preview.contains("android.permission.REQUEST_INSTALL_PACKAGES"));
+        for (String build : new String[] {"preview", "nightly"}) {
+            String manifest = new String(Files.readAllBytes(Paths.get("src/" + build + "/AndroidManifest.xml")), StandardCharsets.UTF_8);
+            assertTrue(build, manifest.contains("android.permission.REQUEST_INSTALL_PACKAGES"));
+        }
     }
 }

@@ -73,8 +73,9 @@ export const UPDATES_KO: Record<string, string> = {
   "Downloading Ovis {version}… {percent}%": "Ovis {version} 받는 중… {percent}%",
   "The update did not go through: {error}": "업데이트하지 못했습니다: {error}",
   "Update": "업데이트",
-  "This phone's preview app. A check downloads a newer preview, and Restart to Update installs it.": "이 휴대폰의 미리보기 앱입니다. 확인하면 새 미리보기를 내려받고, '다시 시작해서 업데이트'로 설치합니다.",
+  "This app on this phone. A check downloads a newer build, and Restart to Update installs it.": "이 휴대폰에 있는 이 앱입니다. 확인하면 새 빌드를 내려받고, '다시 시작해서 업데이트'로 설치합니다.",
   "Get beta updates": "베타 업데이트 받기",
   "Also installs the beta builds made between releases, and checks for one at once.": "릴리스 사이에 나오는 베타 빌드도 설치하고, 켜면 바로 확인합니다.",
   "Turning it off keeps this version until the next stable release.": "끄면 다음 정식 릴리스가 나올 때까지 지금 버전을 그대로 씁니다.",
+  "When the app opens, it checks for the next beta and offers to install it.": "앱을 열 때 다음 베타가 있는지 확인하고 설치를 제안합니다.",
 };

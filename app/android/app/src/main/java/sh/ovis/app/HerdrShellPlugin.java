@@ -287,9 +287,10 @@ public class HerdrShellPlugin extends Plugin {
     }
 
     /**
-     * The preview build's own update (PreviewUpdater) for Settings → About (src/lib/previewAppUpdate.ts): "state"
-     * answers at once, "check" once the check and any download are over, "install" hands the downloaded APK to the
-     * system installer. Its phase is "off" in every build but the preview.
+     * The preview build's and the Nightly's own update (PreviewUpdater) for Settings → About
+     * (src/lib/previewAppUpdate.ts): "state" answers at once, "check" once the check and any download are over,
+     * "install" hands the downloaded APK to the system installer, "channel" turns the Nightly's Get beta updates on
+     * ("beta") or off ("stable"). Its phase is "off" in every other build.
      */
     @PluginMethod
     public void previewUpdate(PluginCall call) {
@@ -299,7 +300,8 @@ public class HerdrShellPlugin extends Plugin {
             return;
         }
         if ("install".equals(action)) getActivity().runOnUiThread(() -> PreviewUpdater.install(getActivity()));
-        call.resolve(PreviewUpdater.state());
+        if ("channel".equals(action)) PreviewUpdater.setChecksByItself(getContext(), "beta".equals(call.getString("channel")));
+        call.resolve(PreviewUpdater.state(getContext()));
     }
 
     @PermissionCallback

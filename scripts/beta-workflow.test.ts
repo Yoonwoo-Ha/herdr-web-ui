@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildRevision, buildVersion } from "../server/app-revision.ts";
@@ -195,5 +196,87 @@ test("checking out the beta tag stamps the beta version cleanly for vite and ser
     expect(dirtyAfterEdit).toBe(true);
     writeFileSync(join(byTag, "dist", "build.json"), `${JSON.stringify({ revision, dirty: dirtyAfterEdit, version: stamped })}\n`);
     expect(buildRevision(byTag, { OVIS_DESKTOP_APP: "1" })).toBeUndefined();
+  });
+});
+
+/**
+ * android-publish's upload step against a fake release folder: `gh` keeps the release's files in `release/` and logs
+ * each call, `aapt2` reads the signed APK's package line. Returns the exit code, output, calls and what the release holds.
+ */
+async function publishNightly(dir: string, setup: { apk: string; bytes: string; release: Record<string, string>; versionCode?: string }) {
+  const script = findStep(loadBeta().jobs["android-publish"]!, (step) => step.name === "Upload to the android-nightly prerelease").run!;
+  const release = join(dir, "release");
+  const bin = join(dir, "bin");
+  const tools = join(dir, "sdk", "build-tools", "36.0.0");
+  for (const folder of [release, bin, tools, join(dir, "android")]) mkdirSync(folder, { recursive: true });
+  for (const [name, body] of Object.entries(setup.release)) writeFileSync(join(release, name), body);
+  writeFileSync(join(bin, "gh"), [
+    "#!/bin/bash",
+    'echo "$*" >> "$GH_LOG"',
+    'case "$1 $2" in',
+    '  "release view") [[ " $* " != *" --json "* ]] || ls "$RELEASE" ;;',
+    '  "release upload") for file in "${@:4}"; do [ "$file" = --clobber ] || cp "$file" "$RELEASE/"; done ;;',
+    '  "release download") cp "$RELEASE/$5" . ;;',
+    '  "release delete-asset") rm "$RELEASE/$4" ;;',
+    '  "api "*) echo ahead ;;',
+    "esac",
+  ].join("\n") + "\n");
+  writeFileSync(join(tools, "aapt2"), `#!/bin/bash\necho "package: name='sh.ovis.app.nightly' versionCode='5540' versionName='1.0.12-nightly.5540' platformBuildVersionName='16'"\n`);
+  chmodSync(join(bin, "gh"), 0o755);
+  chmodSync(join(tools, "aapt2"), 0o755);
+  writeFileSync(join(dir, "android", setup.apk), setup.bytes);
+  writeFileSync(join(dir, "android", `${setup.apk}.sha256`), `${createHash("sha256").update(setup.bytes).digest("hex")}  ${setup.apk}\n`);
+  const log = join(dir, "gh.log");
+  writeFileSync(log, "");
+  const result = await runScript(script, dir, {
+    PATH: `${bin}:${process.env.PATH}`, GH_LOG: log, RELEASE: release, ANDROID_HOME: join(dir, "sdk"), GITHUB_STEP_SUMMARY: join(dir, "summary"),
+    SHA: "8a0aa6072b0000000000000000000000000000000", NIGHTLY_VERSION_CODE: setup.versionCode ?? "5540", RUN: "https://example.invalid/run",
+  });
+  const calls = readFileSync(log, "utf8").split("\n").filter(Boolean);
+  const held = Object.fromEntries(readdirSync(release).map((name) => [name, readFileSync(join(release, name), "utf8")]));
+  return { ...result, calls, held };
+}
+
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+const NEW_APK = "Ovis-android-nightly-20261207-8a0aa6072.apk";
+const OLD_APK = "Ovis-android-nightly-20261206-1111aaaa2.apk";
+
+test("android-publish uploads the APK, then version.json naming it, and removes the older APK and version.json", async () => {
+  await withDir(async (dir) => {
+    const { code, output, calls, held } = await publishNightly(dir, {
+      apk: NEW_APK, bytes: "new apk",
+      release: { [OLD_APK]: "old apk", [`${OLD_APK}.sha256`]: `${sha256("old apk")}  ${OLD_APK}\n`, "version.json": '{"versionCode":5530}' },
+    });
+    expect([code, output]).toEqual([0, expect.any(String)]);
+    expect(Object.keys(held).sort()).toEqual([NEW_APK, `${NEW_APK}.sha256`, "version.json"]);
+    expect(JSON.parse(held["version.json"]!)).toEqual({ versionCode: 5540, versionName: "1.0.12-nightly.5540", apk: NEW_APK, sha256: sha256("new apk") });
+    const uploads = calls.filter((call) => call.startsWith("release upload"));
+    expect(uploads).toEqual([`release upload android-nightly ${NEW_APK} ${NEW_APK}.sha256 --clobber`, "release upload android-nightly version.json --clobber"]);
+    // the old APK goes only once version.json names the new one
+    expect(calls.findIndex((call) => call.startsWith(`release delete-asset android-nightly ${OLD_APK} `)))
+      .toBeGreaterThan(calls.indexOf("release upload android-nightly version.json --clobber"));
+  });
+});
+
+test("android-publish names the checksum of this commit's APK already up, which it keeps", async () => {
+  await withDir(async (dir) => {
+    const { code, calls, held } = await publishNightly(dir, {
+      apk: NEW_APK, bytes: "this run's signing",
+      release: { [NEW_APK]: "an earlier run's signing", [`${NEW_APK}.sha256`]: `${sha256("an earlier run's signing")}  ${NEW_APK}\n` },
+    });
+    expect(code).toBe(0);
+    expect(held[NEW_APK]).toBe("an earlier run's signing");
+    expect(JSON.parse(held["version.json"]!).sha256).toBe(sha256("an earlier run's signing"));
+    expect(calls.filter((call) => call.startsWith("release upload"))).toEqual(["release upload android-nightly version.json --clobber"]);
+  });
+});
+
+test("android-publish puts nothing up for an APK whose version code is not the one picked", async () => {
+  await withDir(async (dir) => {
+    const { code, output, calls, held } = await publishNightly(dir, { apk: NEW_APK, bytes: "new apk", release: {}, versionCode: "5541" });
+    expect(code).not.toBe(0);
+    expect(output).toContain("is not the Nightly with version code 5541");
+    expect(held).toEqual({});
+    expect(calls).toEqual([]);
   });
 });

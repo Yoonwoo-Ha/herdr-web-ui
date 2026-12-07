@@ -2,6 +2,7 @@ package sh.ovis.app;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.provider.Settings;
@@ -29,17 +30,21 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * The preview build's own updates (build type "preview" in build.gradle): only that build has a feed,
- * BuildConfig.PREVIEW_FEED (OVIS_PREVIEW_FEED when it was built), and the permission to hand an APK to the system
- * installer (src/preview/AndroidManifest.xml). Every other build has neither, and its state is "off". The feed is a
- * folder with version.json, {"versionCode": 1021, "versionName": "1.0.6-preview.21", "apk": "<file>", "sha256":
- * "<hex>"}, beside the APK it names.
+ * The preview build's and the Nightly's own updates (build types "preview" and "nightly" in build.gradle): only they
+ * have a feed, BuildConfig.PREVIEW_FEED (OVIS_PREVIEW_FEED for a preview; the android-nightly prerelease for the
+ * Nightly), and the permission to hand an APK to the system installer (src/preview, src/nightly AndroidManifest.xml).
+ * Every other build has neither, and its state is "off". The feed is a folder with version.json, {"versionCode": 1021,
+ * "versionName": "1.0.6-preview.21", "apk": "<file>", "sha256": "<hex>"}, beside the APK it names. The Nightly also has
+ * Get beta updates in Settings → About: off, the app no longer checks by itself when it opens.
  */
 final class PreviewUpdater {
     private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
     private static final int TIMEOUT_MS = 20_000;
     private static final int VERSION_FILE_MAX = 16 * 1024;
     private static final long CHECK_EVERY_MS = 30L * 60 * 1000;
+    private static final int REDIRECTS_MAX = 5;
+    private static final String PREFERENCES = "ovis-updates";
+    private static final String BETA_UPDATES = "betaUpdates";
 
     static final class Release {
         final int code;
@@ -72,6 +77,34 @@ final class PreviewUpdater {
         return feedOf(BuildConfig.PREVIEW_FEED) != null;
     }
 
+    /** Get beta updates: the Nightly's switch alone, the preview build always checks */
+    static boolean hasSwitch(String buildType) {
+        return "nightly".equals(buildType);
+    }
+
+    static boolean checksByItself(Context context) {
+        return !hasSwitch(BuildConfig.BUILD_TYPE) || context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getBoolean(BETA_UPDATES, true);
+    }
+
+    static void setChecksByItself(Context context, boolean on) {
+        if (hasSwitch(BuildConfig.BUILD_TYPE)) context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().putBoolean(BETA_UPDATES, on).apply();
+    }
+
+    /**
+     * Where a redirect from `from` leads: https only. The feed's own server sends it (GitHub hands a release's files out
+     * from its asset host), and the APK's SHA-256 in version.json still decides what is installed.
+     */
+    static String redirectTarget(String from, String location) throws IOException {
+        URI next;
+        try {
+            next = new URI(from).resolve(location);
+        } catch (URISyntaxException | IllegalArgumentException e) {
+            throw new IOException(from + " redirected to " + location);
+        }
+        if (!"https".equals(next.getScheme()) || next.getHost() == null) throw new IOException(from + " redirected off https to " + location);
+        return next.toString();
+    }
+
     /** version.json read against `feed`: the APK it names resolves beside it and must stay on the feed's origin. */
     static Release parse(String json, String feed) throws JSONException {
         JSONObject body = new JSONObject(json);
@@ -99,11 +132,16 @@ final class PreviewUpdater {
     private static String offered;
     private static final List<Consumer<JSObject>> waiting = new ArrayList<>();
 
-    /** The state in Settings → About's shape (src/lib/desktopUpdate.ts AppUpdate). */
-    static synchronized JSObject state() {
+    /**
+     * The state in Settings → About's shape (src/lib/desktopUpdate.ts AppUpdate), with the app's name for the row and,
+     * in the Nightly, Get beta updates as the channel: "beta" on, "stable" off.
+     */
+    static synchronized JSObject state(Context context) {
         JSObject state = new JSObject();
         state.put("version", BuildConfig.VERSION_NAME);
         state.put("phase", enabled() ? phase : "off");
+        state.put("name", context.getString(R.string.app_name));
+        if (enabled() && hasSwitch(BuildConfig.BUILD_TYPE)) state.put("channel", checksByItself(context) ? "beta" : "stable");
         if (update != null) state.put("update", update);
         if (error != null) state.put("error", error);
         return state;
@@ -162,15 +200,18 @@ final class PreviewUpdater {
     }
 
     private static void finish(Activity activity) {
-        JSObject state = state();
+        JSObject state = state(activity);
         List<Consumer<JSObject>> answer = new ArrayList<>(waiting);
         waiting.clear();
         activity.runOnUiThread(() -> answer.forEach((each) -> each.accept(state)));
     }
 
-    /** On opening: a check at most every half hour, and once a newer preview is downloaded, one offer to install it. */
+    /**
+     * On opening (unless Get beta updates is off): a check at most every half hour, and once a newer build is
+     * downloaded, one offer to install it.
+     */
     static void offer(Activity activity, boolean korean) {
-        if (!enabled()) return;
+        if (!enabled() || !checksByItself(activity)) return;
         synchronized (PreviewUpdater.class) {
             if (System.currentTimeMillis() - checkedAt < CHECK_EVERY_MS) return;
         }
@@ -178,9 +219,10 @@ final class PreviewUpdater {
             String version = state.optString("update", "");
             if (!"ready".equals(state.optString("phase")) || version.isEmpty() || version.equals(offered) || activity.isFinishing()) return;
             offered = version;
+            String name = activity.getString(R.string.app_name);
             new AlertDialog.Builder(activity)
-                .setTitle(korean ? "Ovis Preview " + version + " 준비됨" : "Ovis Preview " + version + " is ready")
-                .setMessage(korean ? "새 미리보기 버전을 설치할까요?" : "Install the new preview now?")
+                .setTitle(korean ? name + " " + version + " 준비됨" : name + " " + version + " is ready")
+                .setMessage(korean ? "새 버전을 지금 설치할까요?" : "Install the new version now?")
                 .setPositiveButton(korean ? "업데이트" : "Update", (dialog, which) -> install(activity))
                 .setNegativeButton(korean ? "나중에" : "Later", null)
                 .show();
@@ -208,18 +250,21 @@ final class PreviewUpdater {
     }
 
     private static HttpURLConnection open(String address) throws IOException {
-        HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection();
-        // a redirect would leave the feed's origin that parse() checked: it fails as any answer but 200
-        connection.setInstanceFollowRedirects(false);
-        connection.setConnectTimeout(TIMEOUT_MS);
-        connection.setReadTimeout(TIMEOUT_MS);
-        connection.setUseCaches(false);
-        if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) {
+        for (int redirects = 0; ; redirects++) {
+            HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection();
+            // followed here, https only (redirectTarget): HttpURLConnection's own would also follow one to http
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(TIMEOUT_MS);
+            connection.setReadTimeout(TIMEOUT_MS);
+            connection.setUseCaches(false);
             int status = connection.getResponseCode();
+            if (status == HttpURLConnection.HTTP_OK) return connection;
+            String location = connection.getHeaderField("Location");
             connection.disconnect();
-            throw new IOException(address + " answered " + status);
+            boolean redirect = status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
+            if (!redirect || location == null || redirects == REDIRECTS_MAX) throw new IOException(address + " answered " + status);
+            address = redirectTarget(address, location);
         }
-        return connection;
     }
 
     private static String fetch(String address) throws IOException {

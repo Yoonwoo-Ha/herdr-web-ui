@@ -503,11 +503,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           SHA: ${{ needs.pick.outputs.sha }}
+          NIGHTLY_VERSION_CODE: ${{ needs.pick.outputs.android_version_code }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           cd "$RUNNER_TEMP/android"
           apk=$(ls Ovis-android-nightly-*.apk)
           sha256sum --check "$apk.sha256"
+          # what version.json says, read from the signed APK itself before anything goes up
+          badging=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk")
+          package="^package: name='sh\.ovis\.app\.nightly' versionCode='\([0-9][0-9]*\)' versionName='\([^']*\)'.*"
+          code=$(sed -n "s/$package/\1/p" <<< "$badging")
+          version=$(sed -n "s/$package/\2/p" <<< "$badging")
+          if [ "$code" != "$NIGHTLY_VERSION_CODE" ] || [ -z "$version" ]; then
+            echo "::error::$apk is not the Nightly with version code $NIGHTLY_VERSION_CODE." >&2
+            exit 1
+          fi
           day=$(echo "$apk" | sed -n 's/^Ovis-android-nightly-\([0-9]\{4\}\)\([0-9]\{2\}\)\([0-9]\{2\}\)-.*/\1-\2-\3/p')
           notes=$(printf '%s\n' \
             "Not a store release: a test build of main for trying changes before they ship." \
@@ -516,7 +526,7 @@ jobs:
             "- APK: \`$apk\`, its SHA-256 in \`$apk.sha256\`" \
             "- Built by: $RUN" \
             "" \
-            "It installs beside the store app as **Ovis Nightly** (\`sh.ovis.app.nightly\`) and does not update itself." \
+            "It installs beside the store app as **Ovis Nightly** (\`sh.ovis.app.nightly\`) and updates itself: when it opens, it checks this release's \`version.json\` and offers the next Nightly (Settings > About > Get beta updates turns that off)." \
             "New Nightly builds use the same Nightly-only signing key; install them over the previous signed Nightly to keep your data." \
             "If you still have an older debug-signed Nightly, uninstall that Nightly once before switching. Leave the store app installed.")
           if ! gh release view android-nightly >/dev/null 2>&1; then
@@ -536,7 +546,15 @@ jobs:
           # gets this APK with its own checksum. New names: the APK there now stays until this one is up
           if ! grep -qx "$apk" <<< "$assets" || ! grep -qx "$apk.sha256" <<< "$assets"; then
             gh release upload android-nightly "$apk" "$apk.sha256" --clobber
+          else
+            # the APK up there is an earlier run's signing of this commit: version.json names its checksum
+            gh release download android-nightly --pattern "$apk.sha256" --clobber
           fi
+          # version.json (PreviewUpdater, the Nightly's own updates) goes up last, so it never names an APK that is not
+          # up yet
+          jq -n --argjson versionCode "$code" --arg versionName "$version" --arg apk "$apk" --arg sha256 "$(cut -d ' ' -f 1 "$apk.sha256")" \
+            '{$versionCode, $versionName, $apk, $sha256}' > version.json
+          gh release upload android-nightly version.json --clobber
           gh release edit android-nightly --prerelease --latest=false --title "Android nightly $day (${SHA:0:9})" --notes "$notes"
           assets=$(gh release view android-nightly --json assets --jq '.assets[].name')
           while read -r name; do

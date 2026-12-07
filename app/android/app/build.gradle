@@ -57,11 +57,16 @@ tasks.configureEach { task ->
 
 // A preview build (assemblePreview) is for the maintainer's own testing, never the store: an app of its own beside the
 // store one, numbered by OVIS_PREVIEW_NUMBER so each installs over the last, that updates itself from
-// OVIS_PREVIEW_FEED (PreviewUpdater). Only its manifest (src/preview) may hand an APK to the system installer, and
-// every other build has no feed.
+// OVIS_PREVIEW_FEED (PreviewUpdater). The Nightly updates itself the same way from the android-nightly prerelease,
+// where beta.yml's android-publish puts version.json beside the APK (OVIS_NIGHTLY_FEED points a test build elsewhere).
+// Only their manifests (src/preview, src/nightly) may hand an APK to the system installer; the store app has no feed
+// and no such permission, which checkReleaseStoreUpdates (below) holds every release build to.
 def previewFeed = System.getenv("OVIS_PREVIEW_FEED") ?: ""
-if (previewFeed && !(previewFeed.startsWith("https://") && previewFeed.endsWith("/"))) {
-    throw new GradleException("OVIS_PREVIEW_FEED must be an https folder ending in /: ${previewFeed}")
+def nightlyFeed = System.getenv("OVIS_NIGHTLY_FEED") ?: "https://github.com/ovis-sh/ovis/releases/download/android-nightly/"
+[OVIS_PREVIEW_FEED: previewFeed, OVIS_NIGHTLY_FEED: nightlyFeed].each { name, feed ->
+    if (feed && !(feed.startsWith("https://") && feed.endsWith("/"))) {
+        throw new GradleException("${name} must be an https folder ending in /: ${feed}")
+    }
 }
 def previewNumber = (System.getenv("OVIS_PREVIEW_NUMBER") ?: "0") as int
 // CI supplies the published Nightly's version and signs the APK in a separate job.
@@ -156,13 +161,15 @@ android {
             buildConfigField "String", "PREVIEW_FEED", "\"${previewFeed}\""
         }
         // The nightly APK of main (beta.yml's android job), for anyone to try: an app of its own beside the store one,
-        // CI builds it unsigned for the Nightly signing job; local builds keep their debug key. Neither has a feed.
+        // CI builds it unsigned for the Nightly signing job; local builds keep their debug key. Its version name carries
+        // its version code, so About tells the running Nightly from the one it offers.
         nightly {
             initWith release
             signingConfig = nightlyVersionCode == null ? signingConfigs.debug : null
             applicationIdSuffix ".nightly"
-            versionNameSuffix "-nightly"
+            versionNameSuffix nightlyVersionCode == null ? "-nightly" : "-nightly.${nightlyVersionCode}"
             matchingFallbacks = ['release']
+            buildConfigField "String", "PREVIEW_FEED", "\"${nightlyFeed}\""
         }
     }
 }
@@ -173,6 +180,24 @@ androidComponents {
     }
     onVariants(selector().withBuildType("nightly")) { variant ->
         if (nightlyVersionCode != null) variant.outputs.each { it.versionCode.set(nightlyVersionCode) }
+    }
+    // The store app never updates itself: a release build whose merged manifest may install packages, or that names a
+    // feed, fails before it is packaged
+    onVariants(selector().withBuildType("release")) { variant ->
+        def manifest = variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.MERGED_MANIFEST.INSTANCE)
+        def fields = variant.buildConfigFields
+        def check = tasks.register("check${variant.name.capitalize()}StoreUpdates") {
+            inputs.file(manifest)
+            doLast {
+                def problems = []
+                if (manifest.get().asFile.text.contains("android.permission.REQUEST_INSTALL_PACKAGES")) problems << "its merged manifest asks for REQUEST_INSTALL_PACKAGES"
+                def feed = fields.get()["PREVIEW_FEED"]?.value
+                if (feed != '""') problems << "BuildConfig.PREVIEW_FEED is ${feed}"
+                if (problems) throw new GradleException("The ${variant.name} build is the store app, which does not update itself: ${problems.join(' and ')}")
+            }
+        }
+        // every task that makes the store app's APK or bundle, as the carried-shell check below names them
+        tasks.matching { it.name ==~ /(assemble|bundle|install|package|sign)${variant.name.capitalize()}(Bundle)?/ }.configureEach { dependsOn check }
     }
 }
 
