@@ -4,7 +4,7 @@ import { isWindowPc, pcServerId, type Machine } from "../../../shared/machines.t
 import { sign } from "../../../shared/relay-device.ts";
 import { fromBase64Url } from "../../../shared/relay-pair-sas.ts";
 import { accountPcSigns, answerAccountPcSign, ApiError, closeAccountPc, openAccountPc } from "../api.ts";
-import { pcOpenSlots, pcRetryDelay, windowCanOffer, type WindowOffer } from "../relay/pcHub.ts";
+import { ACCOUNT_READ_WAIT_MS, pcOpenSlots, pcRetryDelay, windowCanOffer, type WindowOffer } from "../relay/pcHub.ts";
 import type { AccountTarget } from "../relay/pcPick.ts";
 import { pcRow } from "../relay/pcRow.ts";
 import type { PcStatus } from "../relay/pcStatus.ts";
@@ -29,11 +29,12 @@ interface WindowSignIn {
   readonly enabled: boolean;
   readonly publicKey: string | undefined;
   readonly store: AccountStore | undefined;
+  readonly reread: () => Promise<readonly AccountTarget[]>;
 }
 interface WindowList {
   readonly targets: readonly AccountTarget[];
   readonly status: ReadonlyMap<string, PcStatus>;
-  readonly listed: readonly Pick<Machine, "id" | "relay" | "server_id">[];
+  readonly listed: readonly Pick<Machine, "id" | "relay" | "server_id" | "pairing_refused">[];
 }
 interface WindowChecks {
   readonly answered: ReadonlyMap<string, number>;
@@ -41,12 +42,12 @@ interface WindowChecks {
   readonly retry: (pc: AccountTarget) => void;
 }
 
-export function useWindowPcTunnels({ enabled, publicKey, store }: WindowSignIn, { targets, status, listed }: WindowList, checks: WindowChecks): ReadonlyMap<string, RelayFailure> {
+export function useWindowPcTunnels({ enabled, publicKey, store, reread }: WindowSignIn, { targets, status, listed }: WindowList, checks: WindowChecks): ReadonlyMap<string, RelayFailure> {
   const [failureReasons, setFailureReasons] = useState<ReadonlyMap<string, RelayFailure>>(new Map());
   // Electron hides the window on Close (to the tray), and another app over it reads hidden too: the server drops its
   // PCs once the page has been hidden for AWAY_KEEP_MS
   const pageShown = usePageVisible(AWAY_KEEP_MS);
-  const roster = listed.map((machine) => `${machine.id}:${machine.relay?.server_id ?? machine.server_id ?? ""}`).sort().join(" ");
+  const roster = listed.map((machine) => `${machine.id}:${pcServerId(machine) ?? ""}:${machine.pairing_refused === true}`).sort().join(" ");
 
   const findings = useRef({ targets, status, roster, listed });
   const offerAnswered = useRef<(() => void) | null>(null);
@@ -58,6 +59,7 @@ export function useWindowPcTunnels({ enabled, publicKey, store }: WindowSignIn, 
     if (!enabled || !pageShown || publicKey === undefined || store === undefined) return;
     const lifetime = new AbortController();
     const previouslyOffered = new Set<string>();
+    const triedPairings = new Map<string, string>();
     let retry: ReturnType<typeof setTimeout> | undefined;
     let retries = 0;
     const connect = async () => {
@@ -65,6 +67,9 @@ export function useWindowPcTunnels({ enabled, publicKey, store }: WindowSignIn, 
       const signal = AbortSignal.any([lifetime.signal, connection.signal]);
       const attempts = new Map<string, OpenAttempt>();
       const closed = new Set<string>();
+      // A post-refusal read can be newer than the displayed directory. Keep its target for signing
+      // only until the next directory replaces it (including removal).
+      const freshTargets = new Map<string, { pc: AccountTarget; directory: readonly AccountTarget[] }>();
       const requestSignal = (extra?: AbortSignal) => AbortSignal.any(extra ? [signal, AbortSignal.timeout(REQUEST_MS), extra] : [signal, AbortSignal.timeout(REQUEST_MS)]);
       // A sign-in may end, or another begin, before its directory refresh lands. Never sign or answer with its old key then.
       const keyNow = async () => {
@@ -118,11 +123,21 @@ export function useWindowPcTunnels({ enabled, publicKey, store }: WindowSignIn, 
             offerAnswered.current = () => {
               const { targets: pcs, status: found, roster: listedNow, listed: machinesNow } = findings.current;
               const listedIds = new Set(pcs.map((pc) => pc.server_id));
+              for (const [id, fresh] of freshTargets) {
+                if (fresh.directory === pcs) listedIds.add(id);
+                else freshTargets.delete(id);
+              }
+              const saved = new Map(machinesNow.flatMap(row => row.relay && !isWindowPc(row.id) ? [[row.relay.server_id, row] as const] : []));
               const listedWindowIds = new Set(machinesNow.flatMap((machine) => {
                 if (!isWindowPc(machine.id)) return [];
                 const serverId = pcServerId(machine);
                 return serverId === undefined ? [] : [serverId];
               }));
+              for (const [serverId, id] of triedPairings) {
+                const row = saved.get(serverId);
+                if (row?.id === id && row.pairing_refused || !row && listedWindowIds.has(serverId)) continue;
+                triedPairings.delete(serverId);
+              }
               for (const serverId of new Set([...attempts.keys(), ...previouslyOffered, ...listedWindowIds])) {
                 if (listedIds.has(serverId)) continue;
                 const last = attempts.get(serverId);
@@ -138,7 +153,44 @@ export function useWindowPcTunnels({ enabled, publicKey, store }: WindowSignIn, 
                 }
               }
               for (const pc of pcs) closed.delete(pc.server_id);
-              const wanted = pcOpenSlots({ adapter: "desktop", directory: pcs }, (pc) => windowCanOffer(attempts.get(pc.server_id), {
+              // Saved pairings connect on the server, independently of the directory and the probe.
+              // Only a typed refusal asks for a new account read, once for that registration.
+              for (const [serverId, row] of saved) {
+                if (!row.pairing_refused || triedPairings.has(serverId)) continue;
+                triedPairings.set(serverId, row.id);
+                void (async () => {
+                  let timer: ReturnType<typeof setTimeout> | undefined;
+                  try {
+                    const late = new Promise<readonly AccountTarget[]>(resolve => { timer = setTimeout(() => resolve([]), ACCOUNT_READ_WAIT_MS); });
+                    const fresh = (await Promise.race([reread(), late])).find(pc => pc.server_id === serverId);
+                    if (!fresh || await keyNow() === null || signal.aborted) return;
+                    const now = findings.current;
+                    if (!now.listed.some(pc => pc.id === row.id && pc.pairing_refused) ||
+                      now.targets !== pcs && !now.targets.some(pc => pc.server_id === serverId)) return;
+                    const abort = new AbortController();
+                    const attempt: OpenAttempt = { state: "pending", abort };
+                    closed.delete(serverId);
+                    attempts.set(serverId, attempt);
+                    freshTargets.set(serverId, { pc: fresh, directory: now.targets });
+                    try {
+                      await openAccountPc(fresh, publicKey, requestSignal(abort.signal), row.id);
+                      if (attempts.get(serverId) === attempt) {
+                        attempts.set(serverId, { state: "opened" });
+                        previouslyOffered.add(serverId);
+                        retried(serverId);
+                      }
+                    } finally {
+                      if (attempts.get(serverId) === attempt) {
+                        attempts.delete(serverId);
+                        freshTargets.delete(serverId);
+                      }
+                    }
+                  } catch {
+                    // The saved row keeps the pairing's refusal, including when a PC lacks account-opens-all.
+                  } finally { clearTimeout(timer); }
+                })();
+              }
+              const wanted = pcOpenSlots({ adapter: "desktop", directory: pcs }, (pc) => !saved.has(pc.server_id) && windowCanOffer(attempts.get(pc.server_id), {
                 reached: previouslyOffered.has(pc.server_id) || pcRow({ probe: found.get(pc.server_id) }).answer !== undefined,
                 answered: checks.answered.get(pc.server_id) ?? 0, roster: listedNow,
               }));
@@ -182,7 +234,7 @@ export function useWindowPcTunnels({ enabled, publicKey, store }: WindowSignIn, 
             offerAnswered.current();
             continue;
           }
-          const pc = findings.current.targets.find((target) => target.server_id === line.server_id);
+          const pc = freshTargets.get(line.server_id)?.pc ?? findings.current.targets.find((target) => target.server_id === line.server_id);
           if (pc === undefined || !attempts.has(line.server_id)) continue;
           void (async () => {
             const current = await keyNow();

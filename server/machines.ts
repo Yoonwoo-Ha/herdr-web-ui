@@ -41,7 +41,7 @@ import { readMoveOffer } from "./remote-move.ts";
 import { TargetAccountPcError, WINDOW_SIGN_MS, type RelaySocket } from "../shared/relay-channel.ts";
 import { verifyRelayProof } from "./relay/auth-proof.ts";
 import { savedIdentityReader } from "./relay/identity.ts";
-import { MAX_DIRECT_CARRIERS, MuxProtocolError } from "../shared/relay-mux.ts";
+import { keyRefused, MAX_DIRECT_CARRIERS, MuxProtocolError } from "../shared/relay-mux.ts";
 import { newRouteProbes, openRelayPcTunnel, RelayPcKey, RelayPcOutdated, RelayPcRefused, relayPcLabel, removeRelayPcKey, serverDialable, vouchedSupport, WindowRelayPcKey, type RelayPcTunnel, type RouteProbes, type VouchedSupport } from "./relay-pc.ts";
 import { base64url } from "../shared/relay-device.ts";
 import { relayClock } from "./relay/session.ts";
@@ -2320,6 +2320,7 @@ export class MachineManager {
     runtime.poll = setInterval(() => void this.refresh(runtime).catch((e) => this.lost(runtime, generation, e)), runtime.hc ? 30_000 : 5000);
     runtime.poll.unref();
     if (runtime.ssh || runtime.tunnel || runtime.forward) this.watchMove(runtime, generation);
+    this.clearPairingRefusal(runtime);
   }
   private watchMove(runtime: Runtime, generation: number): void {
     const watch = runtime.moveWatch ??= { reading: false, again: false };
@@ -2410,6 +2411,8 @@ export class MachineManager {
     this.remoteDiagnostics.failed(runtime.machine.id, error instanceof MachineActionRequired ? "action_required" : "connection_lost", { operation: "bridge", machine_id: runtime.machine.id });
     this.disconnect(runtime);
     runtime.machine.error = error instanceof Error ? error.message : String(error);
+    const cause = error instanceof Error ? error.cause ?? error : error;
+    if (!runtime.windowKey && runtime.machine.kind === "relay" && keyRefused(cause)) runtime.machine.pairing_refused = true;
     // the other PC turned this one away for good (revoked it, say): trying again could only fail the same way
     if (error instanceof RelayPcRefused || error instanceof AddressPcRefused) {
       runtime.machine.state = "error"; runtime.machine.action_required = null;
@@ -2529,7 +2532,15 @@ export class MachineManager {
     this.bridgeWork.set(id, tracked);
     return tracked;
   }
+  private clearPairingRefusal(runtime: Runtime): void {
+    if (runtime.machine.pairing_refused) {
+      delete runtime.machine.pairing_refused;
+      this.closeAccountPc(runtime.machine.relay!.server_id);
+    }
+  }
   private disconnect(runtime: Runtime): void {
+    // A retry drops the saved transport, not the window's working fallback.
+    if (!runtime.machine.enabled || this.stopped) this.clearPairingRefusal(runtime);
     if (!this.stopped && runtime.observer) this.agentChanges.disconnected(runtime.machine.id);
     runtime.generation++;
     runtime.refreshQueued = false;
@@ -2887,7 +2898,14 @@ export class MachineManager {
     }
   }
 
-  async openAccountPc(pc: unknown, publicKey: unknown): Promise<Machine> {
+  /** The ordinary open must not displace a saved PC. A fallback names the exact, still-refused registration. */
+  private windowOpenConflict(serverId: string, refusedPairing?: string): boolean {
+    const rows = [...this.machines.values()].filter(({ machine }) => pcServerId(machine) === serverId);
+    return serverId === this.serverId?.() || (refusedPairing === undefined ? rows.length !== 0
+      : rows.length !== 1 || rows[0]!.machine.id !== refusedPairing || rows[0]!.machine.pairing_refused !== true);
+  }
+
+  async openAccountPc(pc: unknown, publicKey: unknown, refusedPairing?: string): Promise<Machine> {
     if (this.stopped) throw new WindowPcError("machine_unavailable", "Server stopping");
     const { offer, name } = this.accountPcOffer(pc);
     const serverId = offer.server_id;
@@ -2897,9 +2915,9 @@ export class MachineManager {
     this.windowPublicKey = publicKey;
     const opening = this.openingWindowPcs.get(serverId);
     if (opening) return opening.opened;
-    const existingRuntime = [...this.machines.values()].find(({ machine }) => pcServerId(machine) === serverId);
+    const existingRuntime = this.machines.get(windowPcId(serverId));
     if (existingRuntime?.windowKey) return existingRuntime.machine;
-    if (existingRuntime || serverId === this.serverId?.()) throw new WindowPcError("already_listed", "That PC is already listed.");
+    if (this.windowOpenConflict(serverId, refusedPairing)) throw new WindowPcError("already_listed", "That PC is already listed.");
     const hints = pc && typeof pc === "object" && "direct" in pc && Array.isArray(pc.direct) ? pc.direct : [];
     const direct = hints.slice(0, MAX_DIRECT_CARRIERS).filter((route): route is string => typeof route === "string" && serverDialable(route));
     const abort = new AbortController();
@@ -2918,7 +2936,7 @@ export class MachineManager {
       let tunnel: RelayPcTunnel;
       try { tunnel = await openRelayPcTunnel(offer, key, this.tunnelOptions(runtime, runtime.generation)); }
       catch (error) {
-        if (error instanceof WindowSignatureTimeout && !abort.signal.aborted) {
+        if (refusedPairing === undefined && error instanceof WindowSignatureTimeout && !abort.signal.aborted) {
           const machine = await this.adoptRelayPc(runtime, undefined);
           this.lost(runtime, runtime.generation, error);
           return machine;
@@ -2929,7 +2947,8 @@ export class MachineManager {
         tunnel.close();
         throw new WindowPcError("machine_unavailable", "The desktop window disconnected.");
       }
-      const machine = await this.adoptRelayPc(runtime, tunnel);
+      const machine = await this.adoptRelayPc(runtime, tunnel, undefined, refusedPairing);
+      if (refusedPairing !== undefined && machine.state !== "connected" && this.machines.get(machine.id) === runtime) this.closeAccountPc(serverId);
       if (this.machines.get(machine.id) !== runtime) throw new WindowPcError("machine_unavailable", "The desktop window disconnected.");
       return machine;
     })().finally(() => {
@@ -3122,11 +3141,12 @@ export class MachineManager {
     return this.adoptRelayPc(runtime, tunnel, keyPath);
   }
 
-  private async adoptRelayPc(runtime: Runtime, tunnel: RelayPcTunnel | undefined, keyPath?: string): Promise<Machine> {
+  private async adoptRelayPc(runtime: Runtime, tunnel: RelayPcTunnel | undefined, keyPath?: string, refusedPairing?: string): Promise<Machine> {
     const { id, relay } = runtime.machine;
     const serverId = relay!.server_id;
     const generation = runtime.generation;
-    const listed = [...this.machines.values()].some(({ machine }) => keyPath === undefined ? pcServerId(machine) === serverId : machine.relay?.server_id === serverId);
+    const listed = keyPath === undefined ? this.windowOpenConflict(serverId, refusedPairing)
+      : [...this.machines.values()].some(({ machine }) => machine.relay?.server_id === serverId);
     if (this.stopped || listed) {
       tunnel?.close();
       if (keyPath !== undefined) removeRelayPcKey(keyPath);

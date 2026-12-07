@@ -6,6 +6,14 @@ import type { SeenFinish } from "../shared/seen.ts";
 import type { MachineManager } from "./machines.ts";
 import { decidedRowTokens, reportedTokenValues, snapshotWithoutHiddenTokens, withoutHiddenTokens } from "./herdr-sidebar.ts";
 import { preferencesForClient } from "./preferences.ts";
+import { windowPcId } from "../shared/machines.ts";
+
+/** Apply after access filtering: only a viewer who can see the open window tunnel sees it instead of the refusal. */
+export function shownPairings(machines: Machine[]): Machine[] {
+  if (!machines.some(pc => pc.pairing_refused)) return machines;
+  const opened = new Set(machines.filter(pc => pc.state === "connected").map(pc => pc.id));
+  return machines.filter(pc => !pc.pairing_refused || !pc.relay || !opened.has(windowPcId(pc.relay.server_id)));
+}
 
 export interface MachineEventDocument {
   manager: Pick<MachineManager, "subscribe" | "list">;
@@ -42,7 +50,7 @@ export function subscribeMachineEvents({ manager, preferences, herdrSidebar, see
       tell(event);
     };
     const sendRoster = (all: Machine[]) => {
-      const machines = hidden ? all.filter((machine) => !hidden(machine.id)) : all;
+      const machines = shownPairings(hidden ? all.filter((machine) => !hidden(machine.id)) : all);
       roster = machines;
       const shown = withoutHiddenTokens(rows, machines);
       const incoming = reportedTokenValues(shown);

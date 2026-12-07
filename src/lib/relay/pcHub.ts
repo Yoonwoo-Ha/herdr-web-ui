@@ -1,11 +1,14 @@
 /** Device-plane decisions only. No key, clock, timer, session or roster belongs to the hub. */
 import { AccountOpenUnsupportedError } from "../../../shared/relay-channel.ts";
-import { MuxProtocolError } from "../../../shared/relay-mux.ts";
+import { keyRefused } from "../../../shared/relay-mux.ts";
+export { keyRefused } from "../../../shared/relay-mux.ts";
 import type { MyPc } from "../account/myPcs.ts";
 import { pcOpenability, type AccountTarget, type PcOpenHere } from "./pcOpenability.ts";
 import type { RelayFailure } from "./shellState.ts";
 
 export const PC_RECHECK_MS = 60_000;
+/** A directory read may qualify another credential, but must never hold an open indefinitely. */
+export const ACCOUNT_READ_WAIT_MS = 8_000;
 export const PAGE_SLOTS = 3;
 export const PAGE_RETRIES = [2_000, 6_000] as const;
 export const WINDOW_RETRY_MS = 10_000;
@@ -34,9 +37,6 @@ export function pcOpenOrder<S extends Identified, A extends Identified>(saved: r
   });
 }
 
-/** The PC's answers that turn a sign-in key down, as opposed to a session that failed (a timeout, an exhausted resource). */
-const KEY_REFUSALS: ReadonlySet<string> = new Set(["auth_failed", "auth_revoked", "held", "not_listed", "admission"]);
-
 /**
  * change 8: whether a finished pairing here takes over an open the account key made first, once: the PC turned the account
  * key down (an old PC without the account's way, or a refusal at sign-in), so it opens the way it opened before. A PC
@@ -44,11 +44,6 @@ const KEY_REFUSALS: ReadonlySet<string> = new Set(["auth_failed", "auth_revoked"
  */
 export function pairingTakesOver(error: unknown): boolean {
   return error instanceof AccountOpenUnsupportedError || keyRefused(error);
-}
-
-/** Whether the PC turned a sign-in key down (KEY_REFUSALS), whichever way the key came. */
-export function keyRefused(error: unknown): boolean {
-  return error instanceof MuxProtocolError && KEY_REFUSALS.has(error.code);
 }
 
 export function accountOpenablePcs(pcs: readonly MyPc[], here: Omit<PcOpenHere, "keyed"> & { readonly account: string }): AccountTarget[] {

@@ -1,4 +1,4 @@
-import { subscribeMachineEvents } from "./machine-events.ts";
+import { shownPairings, subscribeMachineEvents } from "./machine-events.ts";
 import { wireMachine, wireMachineEvent, type WireMachine } from "../shared/compact-agents.ts";
 import { isForwardBind, LOCAL_MACHINE, type DevicePairedEvent, type DevicePairedSeenEvent, type DeviceRemovedEvent, type Machine, type MachineForwardRequest, type MachineForwardResponse, type MachineRoster, type PcInstallJob, type PcInstallRequest, type PcUpdateAll, type PcUpdateStarted, type PendingRedemptionsEvent, type RelayPairingsEvent, type RemotePairingsEvent, type SetupAction, type SetupRequest } from "../shared/machines.ts";
 import type { AgentRowTokens } from "../shared/pane-tokens.ts";
@@ -102,7 +102,8 @@ async function handleWindowPc(request: Request, action: string, manager: Machine
     return jsonResponse({ ok: true });
   }
   try {
-    return jsonResponse({ machine: wireMachine(await manager.openAccountPc(body.pc, body.public_key), false) });
+    return jsonResponse({ machine: wireMachine(await manager.openAccountPc(body.pc, body.public_key,
+      typeof body.refused_pairing === "string" ? body.refused_pairing : undefined), false) });
   } catch (error) {
     if (error instanceof AccountPcError && error.failure === "invalid") return fail("invalid_body", error.message, 400);
     if (!(error instanceof WindowPcError)) throw error;
@@ -255,7 +256,7 @@ export async function handleMachineRequest(request: Request, manager: MachineMan
       // as the machine events tell it, for every answer below: without the token values herdr's rows hide
       // (withoutHiddenTokens), and without a PC's own agent_refs (wireMachine)
       // the PCs the own window opened are that window's alone (machine-events.ts `hidden`)
-      const listed = () => ownWindow ? manager.list() : manager.list().filter((machine) => !manager.ownWindowDrives(machine.id));
+      const listed = () => ownWindow ? shownPairings(manager.list()) : manager.list().filter((machine) => !manager.ownWindowDrives(machine.id));
       const shown = () => (accountRow ? accountRoster : withoutHiddenTokens)(herdrSidebar?.get() ?? null, listed()).map((machine) => wireMachine(machine, false));
       if (asked.length === 0) {
         if (url.searchParams.get("compact_agents") !== "1") return jsonResponse({ machines: shown() } satisfies MachineRoster);

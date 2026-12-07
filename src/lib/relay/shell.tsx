@@ -43,7 +43,7 @@ import { refusalOf } from "./firstLink.ts";
 import { CHECK_GAP_MS, createPcSweep, directoryRelayHint } from "./pcSweep.ts";
 import type { PcFinding, ProbeTarget } from "./pcStatus.ts";
 import { accountLaunchOff } from "./pcOpenability.ts";
-import { keyRefused, pairingTakesOver } from "./pcHub.ts";
+import { ACCOUNT_READ_WAIT_MS, keyRefused, pairingTakesOver } from "./pcHub.ts";
 import { accountOpenablePcs, keepLaunchTried, lastFirst, launchTried, openablePcs, pcOpenability } from "./pcPick.ts";
 import { PAGE_LEAVING_EVENT } from "../paneLifetime.ts";
 import { createUpdateFlow, loadObservedVersions, observedVersions, reloadPage, freshShellNext, forgetSavedPc } from "./updateFlow.ts";
@@ -60,7 +60,7 @@ const HOLD_RETRY_MAX_MS = 30_000;
  */
 const UNSEEN_KEY_RETRY_MS = 65_000;
 /** How long a confirm waits for the account service before it stops saying "checking": a service that never answers must not hold the Pair button. */
-export const ACCOUNT_READ_WAIT_MS = 8_000;
+export { ACCOUNT_READ_WAIT_MS };
 /** How long a failed saved-PC open waits at most for an optional directory relay hint before showing failure or failing over. */
 export const DIRECTORY_HINT_WAIT_MS = 2_000;
 /** How long a fresh account pairing waits for its link and sign-in before the PC opens anyway: a PC slow to answer must not hold the app. */

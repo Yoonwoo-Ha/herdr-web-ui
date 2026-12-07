@@ -79,6 +79,8 @@ export interface Machine {
   enabled: boolean;
   state: MachineState;
   error: string | null;
+  /** This saved relay pairing was explicitly refused. Older servers omit this; an unreachable PC never sets it. */
+  pairing_refused?: true;
   /**
    * While the server waits to try this PC again on its own (`reconnecting`), how long until it does, as of when the
    * roster was read: a time left, not a time, since a device's clock need not match the server's. Absent while it is

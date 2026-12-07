@@ -26,6 +26,16 @@ they are ([Ovis Mux v1](relay.md#ovis-mux-v1)).
   next snapshot drops it, and each PC of the account closes its sessions (`auth_revoked`).
 - **Local controls still work.** **Revoke** and **Revoke all** on a PC's own device list act on that PC
   only, as they always did.
+- **The desktop app opens a saved relay pairing immediately.** It does not wait for the account.
+  The window rereads the account directory (up to eight seconds) only if the PC refuses the saved
+  key (`auth_failed`, `auth_revoked`, `held`, `not_listed`, or `admission`).
+  If the fresh listing allows this sign-in key to open the confirmed PC and
+  the service no longer holds it in its first 24 hours, the window tries its key once. Only the
+  window sees the resulting tunnel; the pairing stays saved. For `held`, `not_listed`, and
+  `admission`, the saved pairing keeps retrying. Once it reconnects, the window's temporary
+  tunnel closes. A failed read, an older PC without
+  account-key support, or a rejected key leaves the original pairing error visible. An unreachable
+  PC never triggers this fallback.
 
 ## Your devices
 

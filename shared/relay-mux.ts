@@ -103,6 +103,11 @@ export class MuxProtocolError extends Error {
   }
 }
 
+/** The PC rejected this credential, as distinct from a transport, identity or version failure. */
+export function keyRefused(error: unknown): boolean {
+  return error instanceof MuxProtocolError && ["auth_failed", "auth_revoked", "held", "not_listed", "admission"].includes(error.code);
+}
+
 export const LIMITS_V1 = {
   max_streams: 32, max_ws_streams: 8, max_sse_streams: 4,
   max_frame_bytes: 16384, http_window_bytes: 327680, ws_window_bytes: 1048576,
