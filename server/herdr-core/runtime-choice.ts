@@ -109,6 +109,8 @@ export async function chooseRuntime(options: ChooseOptions): Promise<RuntimeChoi
  */
 export function runtimeLock(env: Env = process.env, platform: NodeJS.Platform = process.platform, managed?: boolean, ipc = typeof process.send === "function"): RuntimeLock | null {
   managed ??= env["OVIS_MANAGED"] === "1" && env["OVIS_RUNTIME_SWITCH"] === "1" && ipc;
+  // the desktop app sets OVIS_RUNTIME=herdr-core for its own server (app/electron/src/children.ts serverEnv)
+  if (env["OVIS_DESKTOP_APP"] === "1") return "desktop";
   if (environmentRuntime(env) !== undefined) return "env";
   if (!managed) return "unmanaged";
   if (!servesCore(platform)) return "platform";
@@ -163,7 +165,7 @@ export function runtimeService(options: RuntimeServiceOptions): RuntimeService {
     request: (target) => {
       if (target !== "herdr" && target !== "herdr-core" && target !== "alt-runtime") return { ok: false, status: 400, code: "invalid_runtime", message: "runtime must be herdr, herdr-core or alt-runtime" };
       const now = facts();
-      if (now.locked !== null) return { ok: false, status: 409, code: "runtime_locked", message: now.locked === "env" ? "OVIS_RUNTIME in the server's environment decides the runtime" : now.locked === "unmanaged" ? "this server was not started by Ovis's launcher, so it cannot restart itself" : `herdr-core is not served on ${platform}` };
+      if (now.locked !== null) return { ok: false, status: 409, code: "runtime_locked", message: now.locked === "desktop" ? "the desktop app always serves its own herdr-core" : now.locked === "env" ? "OVIS_RUNTIME in the server's environment decides the runtime" : now.locked === "unmanaged" ? "this server was not started by Ovis's launcher, so it cannot restart itself" : `herdr-core is not served on ${platform}` };
       if (requested || options.accepted?.() === false) return { ok: false, status: 409, code: "runtime_switching", message: requested ? "the server is already restarting on another runtime" : "the server is still starting; switch once it is up" };
       if (now.switch_to !== target) return { ok: false, status: 409, code: "runtime_unavailable", message: target === now.serving ? `this server already serves ${target}` : `${target} is not on this PC` };
       const id = randomUUID();

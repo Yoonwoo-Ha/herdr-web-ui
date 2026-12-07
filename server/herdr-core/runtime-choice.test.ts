@@ -182,6 +182,12 @@ it("locks the switch when OVIS_RUNTIME decides, the server has no launcher, or h
   expect(runtimeLock({}, "win32", true)).toBeNull();
 });
 
+it("locks the switch in the desktop app, which always serves its own herdr-core, whatever OVIS_RUNTIME it was started with", () => {
+  for (const runtime of [undefined, "herdr", "herdr-core"]) {
+    expect(runtimeLock({ OVIS_DESKTOP_APP: "1", ...(runtime ? { OVIS_RUNTIME: runtime } : {}) }, "linux", true)).toBe("desktop");
+  }
+});
+
 it("switches only to a runtime the PC has, saves it with the one it replaces, and asks for one restart", () => {
   const { home, state, env, touch } = scratch();
   touch(join(home, ".config", "herdr", "config.toml"));

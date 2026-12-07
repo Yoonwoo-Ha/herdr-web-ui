@@ -1111,8 +1111,12 @@ Whether the core runs is read from its socket file (`HC_SOCKET`, `socket` in hc'
 session, `default` otherwise); nothing connects to it.
 
 On Windows the automatic choice stays on herdr: Ovis serves herdr-core when it is chosen in
-Settings, or when `OVIS_RUNTIME=herdr-core` is set, as the desktop app sets it. Settings and
-`/api/health` find herdr there in `%LOCALAPPDATA%\Programs\Herdr\bin` and `%APPDATA%\herdr`.
+Settings, or when `OVIS_RUNTIME=herdr-core` is set. Settings and `/api/health` find herdr there in
+`%LOCALAPPDATA%\Programs\Herdr\bin` and `%APPDATA%\herdr`.
+
+The desktop app always serves its own bundled herdr-core, on every OS, whatever `OVIS_RUNTIME` it
+was started with, and Settings cannot switch it. To see herdr TUI's terminals, run Ovis as a herdr
+plugin instead.
 
 **Moving everything to herdr-core.** On a Linux or macOS PC where Ovis serves herdr's TUI through
 its own launcher and no Herdr app is installed, **Settings → Runtime** offers **Move
@@ -1270,7 +1274,7 @@ Each `OVIS_*` variable was called `HERDR_WEB_*` before Ovis took its name (`OVIS
 | `OVIS_PUSH_SUBJECT` | this repository's URL | VAPID contact URL or `mailto:` address |
 | `OVIS_BUNDLE_MANIFEST` | unset | Remote-PC bundle manifest (path or URL) that overrides local and published bundles |
 | `OVIS_HERDR_BIN` | `herdr` | herdr executable used for terminal attach |
-| `OVIS_RUNTIME` | chosen | `herdr-core` shows the terminals of [herdr-core](https://herdr.dev/core) (`hc`), the core the Herdr desktop app runs on, instead of herdr's TUI server. Unset, the runtime chosen in Settings, else what the PC has, decides; set, it wins and Settings cannot switch: see [Herdr app terminals](#herdr-app-terminals) |
+| `OVIS_RUNTIME` | chosen | `herdr-core` shows the terminals of [herdr-core](https://herdr.dev/core) (`hc`), the core the Herdr desktop app runs on, instead of herdr's TUI server. Unset, the runtime chosen in Settings, else what the PC has, decides; set, it wins and Settings cannot switch: see [Herdr app terminals](#herdr-app-terminals). The desktop app always uses its own herdr-core |
 | `OVIS_HC_BIN` | found | hc executable used with `OVIS_RUNTIME=herdr-core`, and the only one tried when set: the server runs it as its one `hc connect`, which also carries the live terminals. One whose `--version` does not say `hc …` stops the server with a message that names it, and no other hc is run in its place (see [Herdr app terminals](#herdr-app-terminals)). `HC_SESSION` and `HC_SOCKET` pick the core as for any hc command |
 | `OVIS_SSH` | `ssh` (Git for Windows' on Windows) | OpenSSH client for [remote PCs](#remote-pcs-over-ssh); the `sftp` and `ssh-keygen` beside it are used too |
 | `OVIS_APP_NAME` | unset (`Ovis`) | The name the installed app has on a phone or computer, for example the PC's name. Each PC installs as an app of its own, and without it they are all called `Ovis`. An app already installed takes the new name when the browser next updates it, usually within a day or two, without a reinstall. Keep it short: a home screen cuts a long label |
