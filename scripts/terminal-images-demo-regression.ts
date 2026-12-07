@@ -192,6 +192,35 @@ await withDemoBrowser({ tempPrefix: "terminal-images-demo-", afterTransport: `\n
   console.log("PASS pictures: drawn, gone while off, and on again only where printed; imgcat's multipart and chafa's TIFF drawn too, also past 10M characters");
   await context.close();
 
+  // a HiDPI screen: the engine places pictures in device pixels, and a picture 3 cells by 2 still covers 3 cells by 2 (#5538)
+  for (const deviceScaleFactor of [1, 2]) {
+    const hidpi = await newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor });
+    await hidpi.addInitScript(() => {
+      localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", defaultView: "terminal", terminalInputMode: "direct", alertsOn: false }));
+      localStorage.setItem("ovis:terminal-pictures", "true");
+      window.imagesConfig = { core: true };
+    });
+    const page = await hidpi.newPage();
+    page.setDefaultTimeout(10000);
+    await page.goto(`${baseUrl}?pane=${encodeURIComponent(panes.shell)}&view=terminal`);
+    await page.locator(".pane-frame.is-current .pane-terminal[data-renderer=ghostty]").waitFor();
+    await settled(page);
+    await print(page, `\x1b[H\x1b[2J\x1b[3;5H${chafaTiff([255, 0, 0])}`, "HIDPI-PRINTED");
+    const box = await page.evaluate(() => {
+      const layer = document.querySelector<HTMLElement>(".pane-frame.is-current .ghostty-layer")!;
+      const canvas = layer.querySelector<HTMLCanvasElement>("canvas.ghostty-image")!;
+      const rect = canvas.getBoundingClientRect(), origin = layer.getBoundingClientRect();
+      const cell = (name: string) => Number.parseFloat(layer.style.getPropertyValue(name));
+      const cw = cell("--ghostty-cw"), ch = cell("--ghostty-ch");
+      return { cols: rect.width / cw, rows: rect.height / ch, col: (rect.left - origin.left) / cw, row: (rect.top - origin.top) / ch, dpr: window.devicePixelRatio };
+    });
+    const near = (value: number, want: number) => Math.abs(value - want) < 0.1;
+    assert.ok(box.dpr === deviceScaleFactor && near(box.cols, 3) && near(box.rows, 2) && near(box.col, 4) && near(box.row, 2),
+      `devicePixelRatio ${deviceScaleFactor}: a picture printed 3 cells by 2 at row 3, column 5 covers just those cells (${JSON.stringify(box)})`);
+    await hidpi.close();
+  }
+  console.log("PASS pictures at devicePixelRatio 1 and 2: a picture covers the cells it was printed in");
+
   for (const core of [true, false]) {
     const fresh = await newContext({ viewport: { width: 1280, height: 900 } });
     await fresh.addInitScript((config) => {

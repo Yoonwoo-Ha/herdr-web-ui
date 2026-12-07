@@ -84,8 +84,11 @@ export interface RowsRenderer {
   setNativeScroll(enabled: boolean, onUserScroll?: (fromBottom: number, subRow: number) => void): void;
   /** Invalidates pooled native rows (called on terminal reset so previous pane content never lingers). */
   resetNative(): void;
-  /** the grid and cell size changed: rows are made again and redrawn */
-  fit(cols: number, rows: number, cellW: number, cellH: number): void;
+  /**
+   * the grid and cell size changed: rows are made again and redrawn. `engineCell` is the cell libghostty was given
+   * (device pixels, terminal.ts pixelCell), the unit its picture placements come in; the CSS cell when left out
+   */
+  fit(cols: number, rows: number, cellW: number, cellH: number, engineCell?: { width: number; height: number }): void;
   /** the font or theme changed: measures start over and every row is drawn again */
   restyle(): void;
   /** draws what changed; true when a row did. `atBottom`: the view shows the screen a program writes to */
@@ -137,6 +140,8 @@ export function createRowsRenderer(screen: HTMLElement, vt: GhosttyVt, style: ()
   let rowCount = 0;
   let cellW = 0;
   let cellH = 0;
+  let engineCellW = 0;
+  let engineCellH = 0;
   let rowEls: HTMLDivElement[] = [];
   const rowText: string[] = [];
   let rowHtml: string[] = [];
@@ -529,14 +534,16 @@ export function createRowsRenderer(screen: HTMLElement, vt: GhosttyVt, style: ()
     for (const image of [...images].sort((a, b) => a.z - b.z)) {
       const source = picture(image);
       if (!source || image.width === 0 || image.height === 0) continue;
-      const scale = window.devicePixelRatio || 1;
+      // the engine places pictures in the pixels of the cell it was given, the grid is in CSS pixels
+      const scaleX = engineCellW > 0 ? cellW / engineCellW : 1;
+      const scaleY = engineCellH > 0 ? cellH / engineCellH : 1;
       const canvas = document.createElement("canvas");
       canvas.className = "ghostty-image";
-      canvas.width = Math.max(1, Math.round(image.width * scale));
-      canvas.height = Math.max(1, Math.round(image.height * scale));
+      canvas.width = Math.max(1, Math.round(image.width));
+      canvas.height = Math.max(1, Math.round(image.height));
       Object.assign(canvas.style, {
-        left: `${image.col * cellW + image.offsetX}px`, top: `${image.row * cellH + image.offsetY}px`,
-        width: `${image.width}px`, height: `${image.height}px`,
+        left: `${image.col * cellW + image.offsetX * scaleX}px`, top: `${image.row * cellH + image.offsetY * scaleY}px`,
+        width: `${image.width * scaleX}px`, height: `${image.height * scaleY}px`,
       });
       const { x, y, width, height } = image.source;
       canvas.getContext("2d")?.drawImage(source, x, y, width || source.width, height || source.height, 0, 0, canvas.width, canvas.height);
@@ -622,11 +629,13 @@ export function createRowsRenderer(screen: HTMLElement, vt: GhosttyVt, style: ()
     resetNative() {
       nativeScroller.reset();
     },
-    fit(nextCols, nextRows, nextCellW, nextCellH) {
+    fit(nextCols, nextRows, nextCellW, nextCellH, engineCell) {
       cols = nextCols;
       rowCount = nextRows;
       cellW = nextCellW;
       cellH = nextCellH;
+      engineCellW = engineCell?.width ?? nextCellW;
+      engineCellH = engineCell?.height ?? nextCellH;
       Object.assign(layer.style, { width: `${cellW * cols}px`, height: `${cellH * rowCount}px` });
       layer.style.setProperty("--ghostty-cw", `${cellW}px`);
       layer.style.setProperty("--ghostty-ch", `${cellH}px`);

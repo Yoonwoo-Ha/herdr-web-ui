@@ -844,7 +844,7 @@ export class GhosttyTerminal {
     try {
       const cell = this.pixelCell();
       vt.resize(this.cols, this.rows, cell.width, cell.height);
-      renderer.fit(this.cols, this.rows, dims.cell.width, dims.cell.height);
+      renderer.fit(this.cols, this.rows, dims.cell.width, dims.cell.height, cell);
       this.clampView();
     } catch (error) {
       this.fail(error);
