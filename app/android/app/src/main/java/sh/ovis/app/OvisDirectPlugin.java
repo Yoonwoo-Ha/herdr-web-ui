@@ -67,7 +67,7 @@ public class OvisDirectPlugin extends Plugin {
      * accessor: a field that is missing or unreadable (another Capacitor version) refuses every call, as does
      * a null proxy.
      */
-    private boolean listenerBridge() {
+    static boolean listenerBridge(com.getcapacitor.Bridge bridge) {
         try {
             java.lang.reflect.Field handlerField = com.getcapacitor.Bridge.class.getDeclaredField("msgHandler");
             handlerField.setAccessible(true);
@@ -88,7 +88,7 @@ public class OvisDirectPlugin extends Plugin {
      * Without a proven listener bridge (listenerBridge) every call is refused.
      */
     private boolean allowed(PluginCall call) {
-        if (!listenerBridge() || !BuildConfig.APP_ORIGIN.equals(bridge.getServerUrl())) {
+        if (!listenerBridge(bridge) || !BuildConfig.APP_ORIGIN.equals(bridge.getServerUrl())) {
             call.reject("OvisDirect answers only the app's own page", "not_allowed");
             return false;
         }

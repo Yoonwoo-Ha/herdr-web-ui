@@ -138,4 +138,10 @@ export const TERMINAL_ZH: Record<string, string> = {
   "Type {text}": "输入 {text}",
   "Not put in the input line: the terminal is asking for a password.": "未放入输入行：终端正在询问密码。",
   "For Ctrl or Alt keys, switch to the English keyboard or use the key bar's ^C.": "Ctrl、Alt 组合键请切换到英文键盘，或使用键栏的 ^C。",
+  "Select text": "选择文本",
+  "Select terminal text": "选择终端文本",
+  "Select text as in a browser": "像浏览器一样长按选择文本",
+  "Copy all": "全部复制",
+  "Selection start": "选择起点",
+  "Selection end": "选择终点",
 };

@@ -93,4 +93,24 @@ final class BridgeGateTests: XCTestCase {
         XCTAssertTrue(Home.ownPage(BridgeGate.sender(scheme: "capacitor", host: "app.ovis.sh", port: 0), appOrigin: inApp))
         XCTAssertEqual(Home.identifiedKey(BridgeGate.sender(scheme: "https", host: "desk.tail1e211e.ts.net", port: 0), current: "https://desk.tail1e211e.ts.net", appOrigin: inApp), "https://desk.tail1e211e.ts.net")
     }
+
+    func testClipboardReadsAlwaysCarryTheirMainFrameSenderButWritesDoNotNeedIt() {
+        for method in ["readText", "read"] {
+            for frame in [inAppShell, pcPage] {
+                XCTAssertEqual(decide(frame, "OvisClipboard", method, shell: inApp), .init(pass: true, approve: false, record: true))
+            }
+            XCTAssertEqual(decide((false, "https", "pc.invalid", 0), "OvisClipboard", method, shell: inApp), .drop)
+        }
+        XCTAssertEqual(decide(pcPage, "OvisClipboard", "writeText", shell: inApp), .init(pass: true, approve: false, record: false))
+    }
+
+    func testOnlyTheVisibleBundledShellCanReadWithoutConfirming() {
+        let pc = URL(string: "https://desk.invalid:8443")
+        XCTAssertEqual(BridgeGate.clipboardRead(sender: inApp, visible: inApp, shell: inApp), .allow)
+        XCTAssertEqual(BridgeGate.clipboardRead(sender: pc, visible: pc, shell: inApp), .confirm)
+        XCTAssertEqual(BridgeGate.clipboardRead(sender: hosted, visible: hosted, shell: hosted), .confirm)
+        XCTAssertEqual(BridgeGate.clipboardRead(sender: pc, visible: inApp, shell: inApp), .deny)
+        XCTAssertEqual(BridgeGate.clipboardRead(sender: pc, visible: URL(string: "https://desk.invalid"), shell: inApp), .deny)
+        XCTAssertEqual(BridgeGate.clipboardRead(sender: nil, visible: inApp, shell: inApp), .deny)
+    }
 }

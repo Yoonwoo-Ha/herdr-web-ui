@@ -859,6 +859,7 @@ class HerdrBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(HerdrShellPlugin())
         bridge?.registerPluginInstance(OvisPushPlugin())
         bridge?.registerPluginInstance(OvisAuthPlugin())
+        bridge?.registerPluginInstance(OvisClipboardPlugin())
         bridge?.registerPluginInstance(OvisDirectPlugin())
         bridge?.registerPluginInstance(OvisLayoutPlugin())
         if OvisSsh.supported { bridge?.registerPluginInstance(OvisSshPlugin()) }

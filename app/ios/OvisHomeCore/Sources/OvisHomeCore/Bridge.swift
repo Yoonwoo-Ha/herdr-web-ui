@@ -45,7 +45,18 @@ public enum BridgeGate {
             guard fromShell else { return .drop }
             return Decision(pass: true, approve: call && method.map(directMethods.contains) == true, record: false)
         }
+        if plugins.contains("OvisClipboard"), method == "read" || method == "readText" {
+            return Decision(pass: call, approve: false, record: call)
+        }
         return Decision(pass: true, approve: false, record: call && plugins.contains("HerdrShell") && method.map(shellMethodsBySender.contains) == true)
+    }
+
+    public enum ClipboardRead: Equatable { case deny, allow, confirm }
+
+    public static func clipboardRead(sender: URL?, visible: URL?, shell: URL?) -> ClipboardRead {
+        guard let sender, Home.sameOrigin(sender, visible) else { return .deny }
+        if shell?.scheme == Home.appScheme, Home.sameOrigin(sender, shell) { return .allow }
+        return .confirm
     }
 
     /// A frame's origin as an address the page gates read (Home.bundledPage, Home.ownPage, SshPcs.setupOpener), or nil

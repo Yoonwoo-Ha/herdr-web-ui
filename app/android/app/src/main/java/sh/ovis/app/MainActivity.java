@@ -360,6 +360,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(HerdrShellPlugin.class);
         registerPlugin(OvisAuthPlugin.class);
+        registerPlugin(OvisClipboardPlugin.class);
         registerPlugin(SaveImagePlugin.class);
         registerPlugin(OvisDirectPlugin.class);
         registerPlugin(OvisSshPlugin.class);

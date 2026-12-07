@@ -5,6 +5,7 @@ import "./TerminalInput.css";
 import { readTerminalDraft, writeTerminalDraft, TERMINAL_LINE_LIMIT, subscribeTerminalDraft, terminalDraftSending, setTerminalDraftSending, acknowledgeTerminalDraft, terminalDraftVersion } from "../lib/terminalDraft.ts";
 
 import { AttachmentTooLargeError, assertAttachable } from "../lib/api.ts";
+import { canReadClipboardFiles, canReadClipboardText, readClipboardContent } from "../lib/clipboard.ts";
 import { useT } from "../lib/i18n.ts";
 import { CONTROL_CHARACTER, plainError } from "../lib/paneTerminalShared.ts";
 import { useSettings } from "../lib/settings.ts";
@@ -367,24 +368,11 @@ export function TerminalInput({ owner, active = true, connected, onSend, onEnter
     const element = box.current;
     if (pasting.current || element === null) return;
     if (composing.current) { setNote(t("Finish the word, then paste.")); return; }
-    const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
-    const readsFiles = typeof clipboard?.read === "function" && uploadFile !== undefined;
-    if (!readsFiles && typeof clipboard?.readText !== "function") { setNote(t("Paste is not available here. Use the keyboard's own paste in the input line.")); return; }
+    const readsFiles = canReadClipboardFiles() && uploadFile !== undefined;
+    if (!readsFiles && !canReadClipboardText()) { setNote(t("Paste is not available here. Use the keyboard's own paste in the input line.")); return; }
     const waiting = beginPaste(element, t("Reading the clipboard…"));
     if (waiting === null) return;
-    const read: Promise<{ text: string } | { image: Blob }> = readsFiles
-      ? clipboard!.read().then(async (items) => {
-        // text first, as a paste into the grid: an image copied from a page often carries its address too.
-        const texts = items.filter((item) => item.types.includes("text/plain"));
-        const text = (await Promise.all(texts.map(async (item) => (await item.getType("text/plain")).text()))).join("");
-        if (text.length > 0) return { text };
-        for (const item of items) {
-          const type = item.types.find((kind) => kind.startsWith("image/"));
-          if (type !== undefined) return { image: await item.getType(type) };
-        }
-        return { text };
-      })
-      : clipboard!.readText().then((text) => ({ text }));
+    const read = readClipboardContent(readsFiles);
     read.then(async (clip) => {
       if (!waiting.shown()) return;
       if ("image" in clip) {

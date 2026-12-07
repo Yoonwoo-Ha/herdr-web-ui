@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { fontSettled } from "../lib/fontFamily.ts";
 import type { GhosttyFit, GhosttyTerminal } from "../lib/ghostty/terminal.ts";
-import { ArrowLeft, ArrowUp, ChevronRight, ClipboardCheck, Clock, Eye, Pause, Quote, SendHorizontal, SquareTerminal, Trash2, TriangleAlert, Unplug, X } from "lucide-react";
+import { ArrowLeft, ArrowUp, ChevronRight, ClipboardCheck, Clock, Eye, Pause, Quote, SendHorizontal, SquareTerminal, TextSelect, Trash2, TriangleAlert, Unplug, X } from "lucide-react";
 import "./PaneTerminal.css";
 
 import { HerdrSocket } from "../lib/ws.ts";
@@ -31,7 +31,7 @@ import { composerLift, greetingMemory, greetingFits, greetingFolder, roomOverCom
 import { answerHint, answerRefusal } from "../lib/promptAnswer.ts";
 import { composerDrafts } from "../lib/composerDraft.ts";
 import { appendQuote, formatTerminalQuote } from "../lib/terminalQuote.ts";
-import { copyText } from "../lib/clipboard.ts";
+import { canReadClipboardText, copyText, readClipboardText } from "../lib/clipboard.ts";
 import { useMachineApi, useMachineId } from "../lib/machineContext.tsx";
 import { useSessionHistoryOffered } from "../lib/useSessionHistoryOffered.ts";
 import { paneStorageId } from "../../shared/machines.ts";
@@ -40,7 +40,9 @@ import { KeyBar, LineKeysButton } from "./KeyBar.tsx";
 import { PaneFindContext } from "./PaneCanvas.tsx";
 import { TerminalInput, type TerminalInputHandle } from "./TerminalInput.tsx";
 import { FindBar } from "./FindBar.tsx";
+import { TerminalSelectOverlay } from "./TerminalSelectOverlay.tsx";
 import { TerminalViewportTools, type TerminalSearchState } from "./TerminalViewportTools.tsx";
+import type { TouchSelectionHandles } from "../lib/touchSelection.ts";
 import { SecretInput } from "./SecretInput.tsx";
 import { ChatView } from "./ChatView.tsx";
 import { RenderBoundary } from "./RenderBoundary.tsx";
@@ -653,6 +655,12 @@ export function PaneTerminal({
   const clipboardTimerRef = useRef<number | null>(null);
   const [dismissedNotices, setDismissedNotices] = useState<DismissedNotices>(NO_DISMISSALS);
   const [selectionQuote, setSelectionQuote] = useState<TerminalSelectionOffer | null>(null);
+  const [touchHandles, setTouchHandles] = useState<TouchSelectionHandles | null>(null);
+  const touchHandleDragRef = useRef<((edge: "start" | "end", phase: "start" | "move" | "end" | "cancel", point?: { clientX: number; clientY: number }) => void) | null>(null);
+  const captureNativeSelectTextRef = useRef<(() => string) | null>(null);
+  const [nativeSelectText, setNativeSelectText] = useState<string | null>(null);
+  const selectionSheetGeneration = useRef(0);
+  useLayoutEffect(() => { setNativeSelectText(null); setTouchHandles(null); }, [paneId, chatView]);
   const [chatRefresh, setChatRefresh] = useState(0);
   const [chatInvalidation, setChatInvalidation] = useState(0);
   const [approvalReflow, setApprovalReflow] = useState({ pane: "", revision: 0, pending: false, promptId: "" });
@@ -743,7 +751,7 @@ export function PaneTerminal({
     }, 2500);
   }, []);
 
-  useTerminalMount({ setTerminalHistory, typeAheadRef, activeRef, agentRef, barKeyRef, baseFontRef, pinchingRef, cachedRef, watchedRef, cachedReleaseRef, cancelLeaveRef, cancelTouchRef, chatMountedRef, chatOutputRef, chatDeltaRef, chatViewRef, clearModifiers, clipboardTimerRef, coarseRef, commitPendingText, composingRef, compositionCommitPendingRef, consumeModifiers, deferAttachRef, draftHeldForRef, draftPaneRef, endedRef, findOpenRef, fitRef, fittedRef, fixedGridRef, followCursorRef, followRef, frameGateRef, heldRef, hostRef, hyperlinksRef, keyboardHoldsRef, keyboardToggleFocusRef, leaveRef, lineScroll, machineId, machineSessions, mirroredRef, mirrorWrapRef, modifiersRef, modifyOtherKeysRef, noteClipboard, observeRef, onChatSuggestion, onInputRowFrameRef, onRoleAckRef, onServerMessageRef, openFileRef, openWebRef, reuseExternalLinkTabRef, osc52AllowedRef, codexDragRef, outputTargetRef, colors, paneRef, pendingEpochRef, pendingScopeRef, pendingSubmissionsRef, pinchBadgeRef, pinchStatusRef, presentationRef, presentedRef, reassertIfStaleRef, reattachRef, redrawGreeting, releaseAwayRef, idleReleaseRef, setIdleView, releaseRef, releasedRef, retireOutputRef, secretRef, secretNowRef, sessionRef, setChatInvalidation, setChatRefresh, setChatSent, setComposing, setConnected, setConnectedBefore, setConversationPushes, setDraft, setEnded, setHeld, setInputError, setInputReady, setObserving, setOutputError, setOutputReady, setParsedTarget, setReleased, setSecret, setSelectionQuote, setTerminal, setUnsupported, setViewHeld, setWatching, sharedGridRef, shortcutSettings, shownRef, sizesPty, socketRef, stackRef, stalledRef, stopKeyRef, submitRetention, syncNativeScrollRef, t, tRef, termRef, terminalFontSize, updateSettings, uploadFileRef, attachFilesRef, gridPasteRef, watchingRef, wheelStateRef });
+  useTerminalMount({ setTerminalHistory, typeAheadRef, activeRef, agentRef, barKeyRef, baseFontRef, pinchingRef, cachedRef, watchedRef, cachedReleaseRef, cancelLeaveRef, cancelTouchRef, chatMountedRef, chatOutputRef, chatDeltaRef, chatViewRef, clearModifiers, clipboardTimerRef, coarseRef, commitPendingText, composingRef, compositionCommitPendingRef, consumeModifiers, deferAttachRef, draftHeldForRef, draftPaneRef, endedRef, findOpenRef, fitRef, fittedRef, fixedGridRef, followCursorRef, followRef, frameGateRef, heldRef, hostRef, hyperlinksRef, keyboardHoldsRef, keyboardToggleFocusRef, leaveRef, lineScroll, machineId, machineSessions, mirroredRef, mirrorWrapRef, modifiersRef, modifyOtherKeysRef, noteClipboard, observeRef, onChatSuggestion, onInputRowFrameRef, onRoleAckRef, onServerMessageRef, openFileRef, openWebRef, reuseExternalLinkTabRef, osc52AllowedRef, codexDragRef, outputTargetRef, colors, paneRef, pendingEpochRef, pendingScopeRef, pendingSubmissionsRef, pinchBadgeRef, pinchStatusRef, presentationRef, presentedRef, reassertIfStaleRef, reattachRef, redrawGreeting, releaseAwayRef, idleReleaseRef, setIdleView, releaseRef, releasedRef, retireOutputRef, secretRef, secretNowRef, sessionRef, setChatInvalidation, setChatRefresh, setChatSent, setComposing, setConnected, setConnectedBefore, setConversationPushes, setDraft, setEnded, setHeld, setInputError, setInputReady, setObserving, setOutputError, setOutputReady, setParsedTarget, setReleased, setSecret, setSelectionQuote, setTouchHandles, touchHandleDragRef, captureNativeSelectTextRef, setTerminal, setUnsupported, setViewHeld, setWatching, sharedGridRef, shortcutSettings, shownRef, sizesPty, socketRef, stackRef, stalledRef, stopKeyRef, submitRetention, syncNativeScrollRef, t, tRef, termRef, terminalFontSize, updateSettings, uploadFileRef, attachFilesRef, gridPasteRef, watchingRef, wheelStateRef });
 
   useTerminalRefits({ activeRef, autoSelected, baseFontRef, pinchingRef, fontSettledRef, chatView, chatViewRef, coarseRef, findOpenRef, fitRef, fittedRef, fixedGridRef, follow, followCursorRef, keyboardHoldsRef, observeRef, colors, paneRef, peekRef, sharedGridRef, shown, sizesPty, socketRef, termRef, terminalFontFamily, terminalFontSize });
 
@@ -807,7 +815,7 @@ export function PaneTerminal({
     const pane = paneRef.current;
     // a pane put out of sight (another pane picked in the split) is no longer where the user pastes
     if (!socket || pane === null || !socket.connected || !activeRef.current || !presentedRef.current || secretRef.current !== null || observeRef.current || heldRef.current || endedRef.current || releasedRef.current || inputLineRef.current !== line) return null;
-    return `${paneStorageId(machineId, pane)}:${socket.inputLease(pane)}`;
+    return `${paneStorageId(machineId, pane)}:${socket.inputLease(pane)}:${selectionSheetGeneration.current}`;
   }, [machineId]);
   const pasteTarget = useCallback(() => inputTarget(true), [inputTarget]);
   // the key bar's Attach files: what the tap found must still hold when the files are stored, or nothing is typed
@@ -821,11 +829,10 @@ export function PaneTerminal({
     if (!inputLineRef.current) {
       // typing goes straight to the terminal: the clipboard is read in the tap and pasted into the grid, only while
       // the tap's target (pane, connection, input lease, the line still put away) holds when the clipboard answers
-      const read = navigator.clipboard?.readText;
-      if (typeof read !== "function") { setInputError(t("Paste is not available here. Use the keyboard's own paste in the input line.")); return; }
+      if (!canReadClipboardText()) { setInputError(t("Paste is not available here. Use the keyboard's own paste in the input line.")); return; }
       const target = inputTarget(false);
       if (target === null) { setInputError(t("Not pasted: the terminal is not ready.")); return; }
-      void read.call(navigator.clipboard).then((text) => {
+      void readClipboardText().then((text) => {
         if (secretActiveRef.current) return;
         if (text === "") { setInputError(t("Nothing to paste: the clipboard is empty.")); return; }
         if (inputTarget(false) !== target) { setInputError(t("Not pasted: the line or the terminal changed meanwhile. Paste again.")); return; }
@@ -1368,27 +1375,47 @@ export function PaneTerminal({
             {t("View only")}
           </div>
         )}
-        {paneId !== null && !chatView && selectionQuote?.pane === paneId && (
-          <button type="button" className="terminal-banner terminal-banner-action terminal-quote"
-            onMouseDown={(event) => { event.preventDefault(); }}
-            onClick={() => {
-              if (selectionQuote.action === "copy") {
-                void copyText(selectionQuote.text).then((copied) => {
-                  if (paneRef.current === paneId && !chatViewRef.current) noteClipboard(copied ? "copied to clipboard" : "clipboard write blocked by the browser");
-                });
-                return;
-              }
-              const block = formatTerminalQuote({ label: title?.trim() || paneId, range: selectionQuote.range, text: selectionQuote.text });
-              if (block === null) return;
-              const key = `ovis:composer-draft:${paneStorageId(machineId, paneId)}`;
-              const next = appendQuote(composerDrafts.read(key).text, block, MAX_COMPOSER_CHARS);
-              if (next === null) { noteClipboard(t("Too long for the message draft")); return; }
-              composerDrafts.set(key, next, "append");
-              termRef.current?.clearSelection();
-              noteClipboard(t("Added to the message draft"));
-            }}>
-            {selectionQuote.action === "copy" ? <><ClipboardCheck aria-hidden="true" />{t("Copy")}</> : <><Quote aria-hidden="true" />{t("Quote in message")}</>}
-          </button>
+        {paneId !== null && !chatView && (selectionQuote?.pane === paneId || touchHandles !== null) && (
+          <div className="terminal-banner-row">
+            {selectionQuote?.pane === paneId && (
+              <button type="button" className="terminal-banner terminal-banner-action terminal-quote"
+                onMouseDown={(event) => { event.preventDefault(); }}
+                onClick={() => {
+                  if (selectionQuote.action === "copy") {
+                    void copyText(selectionQuote.text).then((copied) => {
+                      if (paneRef.current === paneId && !chatViewRef.current) noteClipboard(copied ? "copied to clipboard" : "clipboard write blocked by the browser");
+                    });
+                    return;
+                  }
+                  const block = formatTerminalQuote({ label: title?.trim() || paneId, range: selectionQuote.range, text: selectionQuote.text });
+                  if (block === null) return;
+                  const key = `ovis:composer-draft:${paneStorageId(machineId, paneId)}`;
+                  const next = appendQuote(composerDrafts.read(key).text, block, MAX_COMPOSER_CHARS);
+                  if (next === null) { noteClipboard(t("Too long for the message draft")); return; }
+                  composerDrafts.set(key, next, "append");
+                  termRef.current?.clearSelection();
+                  noteClipboard(t("Added to the message draft"));
+                }}>
+                {selectionQuote.action === "copy" ? <><ClipboardCheck aria-hidden="true" />{t("Copy")}</> : <><Quote aria-hidden="true" />{t("Quote in message")}</>}
+              </button>
+            )}
+            {touchHandles !== null && (
+              <button type="button" className="terminal-banner terminal-banner-action terminal-quote terminal-select-trigger"
+                onMouseDown={(event) => { event.preventDefault(); }}
+                onClick={() => {
+                  const snapshot = captureNativeSelectTextRef.current?.() ?? "";
+                  cancelTouchRef.current();
+                  if (snapshot) {
+                    // Invalidate a paste still reading, even if the sheet closes before it answers.
+                    selectionSheetGeneration.current++;
+                    setNativeSelectText(snapshot);
+                  }
+                }}>
+                <TextSelect aria-hidden="true" />
+                {t("Select text")}
+              </button>
+            )}
+          </div>
         )}
         {clipboardNote && !noticesDocked && (
           <div className="terminal-banner" role="status">
@@ -1408,6 +1435,49 @@ export function PaneTerminal({
             this is. No tabIndex: xterm's helper textarea takes the keyboard here on attach, so a
             stop on the wrapper would only be an empty one ahead of it. */}
         <div className={`pane-terminal${paneId === null ? " is-idle" : ""}`} ref={hostRef} role={chatView ? undefined : "region"} aria-roledescription={chatView ? undefined : t("Terminal")} aria-label={chatView ? undefined : terminalName} />
+        {paneId !== null && !chatView && touchHandles !== null && (["start", "end"] as const).map((edge) => {
+          const point = touchHandles[edge];
+          return (
+            <button
+              key={edge}
+              type="button"
+              className={`terminal-selection-handle is-${edge}`}
+              style={{ left: `${point.x}px`, top: `${point.y}px` }}
+              aria-label={t(edge === "start" ? "Selection start" : "Selection end")}
+              onPointerDown={(event) => {
+                event.stopPropagation();
+                event.currentTarget.setPointerCapture(event.pointerId);
+                touchHandleDragRef.current?.(edge, "start");
+              }}
+              onPointerMove={(event) => {
+                if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+                event.stopPropagation();
+                touchHandleDragRef.current?.(edge, "move", { clientX: event.clientX, clientY: event.clientY });
+              }}
+              onPointerUp={(event) => {
+                if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+                event.stopPropagation();
+                event.currentTarget.releasePointerCapture(event.pointerId);
+                touchHandleDragRef.current?.(edge, "end");
+              }}
+              onPointerCancel={(event) => {
+                if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+                event.stopPropagation();
+                touchHandleDragRef.current?.(edge, "cancel");
+              }}
+            />
+          );
+        })}
+        {paneId !== null && !chatView && (
+          <TerminalSelectOverlay
+            open={nativeSelectText !== null}
+            text={nativeSelectText ?? ""}
+            fontFamily={termRef.current?.options.fontFamily ?? "var(--font-mono)"}
+            fontSize={terminalFontSize}
+            onClose={() => setNativeSelectText(null)}
+            onCopied={(copied) => noteClipboard(copied ? "copied to clipboard" : "clipboard write blocked by the browser")}
+          />
+        )}
         <span className="terminal-font-size" ref={pinchBadgeRef} hidden aria-hidden="true" />
         <span className="visually-hidden" ref={pinchStatusRef} aria-live="polite" />
         {paneId !== null && <TerminalViewportTools key={paneId} viewportIntent={viewportIntent} terminal={terminal} paneId={paneId}
@@ -1617,7 +1687,7 @@ export function PaneTerminal({
         {secretInput ?? (!chatView && lineSlot && !secretActive && <TerminalInput key={paneId} ref={lineRef} active={active} owner={paneStorageId(machineId, paneId)} onComposing={setLineComposing} secretUp={secretUp} connected={connected && !held} onSend={sendLine} onEnter={pressEnter} onInsert={insertLine} pasteTarget={pasteTarget} onPasting={setLinePasting} uploadFile={uploadImage} attach={settings.terminalAttachButton} onFocus={reassertGrid} keyboardHeld={keyboardHeld}
           {...(foldKeys ? { keyControls: <LineKeysButton open={keysOpen} onToggle={() => setKeysOpen((open) => !open)} /> } : {})} />)}
       </div>}
-      {terminalKeyBarShown && <KeyBar disabled={!connected || !inputReady || held || ended || viewOnly} onKey={pressKey}
+      {terminalKeyBarShown && <KeyBar disabled={nativeSelectText !== null || !connected || !inputReady || held || ended || viewOnly} onKey={pressKey}
         holdScope={`${paneStorageId(machineId, paneId)}:${view}`}
         onKeyHoldEnd={consumeModifiers}
         modifiers={modifiers} lockedModifiers={lockedModifiers} onToggleModifier={toggleModifier} items={settings.keyBarItems}

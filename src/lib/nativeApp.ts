@@ -12,6 +12,7 @@ interface CapacitorBridge {
 }
 
 export const PUSH_PLUGIN = "OvisPush";
+export const CLIPBOARD_PLUGIN = "OvisClipboard";
 
 function bridge(): CapacitorBridge | undefined {
   return (globalThis as { Capacitor?: CapacitorBridge }).Capacitor;
@@ -33,6 +34,11 @@ export function inMacApp(): boolean {
 /** The desktop app (Electron, app/electron), whose user agent names Electron. */
 export function inDesktopApp(): boolean {
   return typeof navigator !== "undefined" && /\bElectron\//.test(navigator.userAgent);
+}
+
+/** Whether this page runs inside the iOS app. */
+export function inIosApp(): boolean {
+  return inNativeApp() && bridge()?.getPlatform?.() === "ios";
 }
 
 /** Whether this page runs inside the Android app, whose WebView draws no menu of its own for a long-pressed link. */

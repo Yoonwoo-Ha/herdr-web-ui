@@ -14,6 +14,12 @@ The Android Capacitor wrapper (`app/android/`) bundles the hosted shell assets a
 
 The iOS Capacitor wrapper (`app/ios/`) embeds the hosted shell assets inside the app bundle and handles native auth, direct connections, and APNs push delivery.
 
+### Checking cross-app paste on a signed iPhone
+
+An in-app copy and paste does not test access to another app's clipboard. On a signed build, copy a known plain-text note from Notes, then a small image from Photos. Paste the text with the terminal input line both closed and open; paste the image into the open line. Use a test pane, not a live shell. Check the received text or attachment, not just whether a prompt appeared.
+
+Repeat with **Paste from Other Apps** set to Ask, Allow and Deny when the setting is available. Record whether iOS prompted, what choice was made, and whether anything reached the pane. A denied or cancelled read must send nothing. `UIPasteboard` programmatic reads and a [system paste control](https://developer.apple.com/documentation/uikit/uipastecontrol) do not have the same permission flow. An empty result on an unsigned simulator does not establish that the source clipboard was empty or that a signed phone will show the same prompt.
+
 ## The app (app)
 
 Platform wrappers, store metadata, and packaging scripts live in `app/` (`app/android`, `app/ios`, `app/electron`, `app/mac`, `app/windows`, `app/store`).

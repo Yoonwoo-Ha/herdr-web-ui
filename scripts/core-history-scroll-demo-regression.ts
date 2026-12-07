@@ -439,6 +439,9 @@ await withDemoBrowser({ tempPrefix: "herdr-core-history-demo-", afterTransport: 
     try {
       await context.grantPermissions(["clipboard-read", "clipboard-write"]);
       const page = await context.newPage();
+      await page.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({
+        language: "en", terminalInputMode: "direct", keyBarItems: [{ type: "control", control: "paste" }],
+      })));
       await page.goto(`${baseUrl}?pane=${encodeURIComponent(panes.shell)}&view=terminal&server=core&copy=off`);
       await page.locator(".conn-live").waitFor();
       await appFaces(page);
@@ -454,11 +457,102 @@ await withDemoBrowser({ tempPrefix: "herdr-core-history-demo-", afterTransport: 
       await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
       const copy = page.locator(".pane-frame.is-current").getByRole("button", { name: "Copy", exact: true });
       await copy.waitFor({ timeout: 5000 });
+      const startHandle = page.locator(".pane-frame.is-current .terminal-selection-handle.is-start");
+      const endHandle = page.locator(".pane-frame.is-current .terminal-selection-handle.is-end");
+      await startHandle.waitFor({ timeout: 5000 });
+      await endHandle.waitFor({ timeout: 5000 });
       assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "keep this", "copy_on_select off keeps the clipboard until Copy is tapped");
       if (evidence) await page.screenshot({ path: join(evidence, "terminal-touch-selection-copy-action.png") });
+      // Drag the end handle leftward to shrink the selection from "HIST-300" to "HIST"
+      const endBox = await endHandle.boundingBox();
+      assert.ok(endBox);
+      const shrinkTo = await page.locator(".pane-frame.is-current .ghostty-row", { hasText: "HIST-300" }).evaluate((el) => {
+        const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()!;
+        const range = document.createRange();
+        range.setStart(text, 3);
+        range.setEnd(text, 4);
+        const bounds = range.getBoundingClientRect();
+        return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+      });
+      await page.mouse.move(endBox.x + endBox.width / 2, endBox.y + endBox.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(shrinkTo.x, shrinkTo.y, { steps: 4 });
+      await page.mouse.up();
       await copy.tap();
+      await page.waitForFunction(async () => await navigator.clipboard.readText() === "HIST", undefined, { timeout: 5000 });
+      // Open the frozen native browser selection overlay and verify OS-style DOM selection + Copy
+      const selectText = page.locator(".pane-frame.is-current").getByRole("button", { name: "Select text", exact: true });
+      const pasteKey = page.locator('.pane-frame.is-current .key-bar [data-key="paste"]');
+      assert.ok(await pasteKey.isEnabled(), "the live pane accepts a paste before the sheet opens");
+      await selectText.tap();
+      const overlay = page.locator(".pane-frame.is-current .terminal-select-overlay");
+      await overlay.waitFor({ timeout: 5000 });
+      assert.ok(await pasteKey.isDisabled(), "the read-only selection sheet disables the terminal paste key");
+      const selectable = await overlay.locator(".terminal-select-text").evaluate((el) => ({
+        userSelect: getComputedStyle(el).userSelect,
+        hasRow: (el.textContent ?? "").includes("HIST-300"),
+      }));
+      assert.equal(selectable.userSelect, "text", "native selection overlay enables browser user-select: text");
+      assert.ok(selectable.hasRow, "native selection overlay contains the frozen terminal rows");
+      await overlay.getByRole("button", { name: "Copy all", exact: true }).waitFor({ timeout: 5000 });
+      await overlay.locator(".terminal-select-text").evaluate((el) => {
+        const node = el.firstChild!;
+        const content = node.textContent ?? "";
+        const at = content.indexOf("HIST-300");
+        const range = document.createRange();
+        range.setStart(node, at);
+        range.setEnd(node, at + "HIST-300".length);
+        const selection = window.getSelection()!;
+        selection.removeAllRanges();
+        selection.addRange(range);
+        document.dispatchEvent(new Event("selectionchange"));
+      });
+      const overlayCopy = overlay.getByRole("button", { name: "Copy", exact: true });
+      await overlayCopy.waitFor({ timeout: 5000 });
+      await overlayCopy.tap();
       await page.waitForFunction(async () => await navigator.clipboard.readText() === "HIST-300", undefined, { timeout: 5000 });
-      console.log("PASS copy_on_select off offers Copy without overwriting the clipboard on release");
+      await overlay.getByRole("button", { name: "Done", exact: true }).tap();
+      await overlay.waitFor({ state: "detached", timeout: 5000 });
+      console.log("PASS copy_on_select off offers draggable handles, Copy, and native browser Select text overlay");
+    } finally {
+      await context.close();
+    }
+  }
+  {
+    const context = await newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    try {
+      const page = await context.newPage();
+      await page.addInitScript(() => {
+        localStorage.setItem("ovis:terminal-double-tap-paste", "true");
+        localStorage.setItem("ovis:settings", JSON.stringify({ terminalInputMode: "direct", keyBarItems: [{ type: "control", control: "paste" }] }));
+        const reads: string[] = [];
+        Object.assign(window, {
+          nativeClipboardReads: reads,
+          Capacitor: {
+            isNativePlatform: () => true, getPlatform: () => "android",
+            PluginHeaders: [{ name: "OvisClipboard", methods: [{ name: "readText" }, { name: "read" }] }],
+            nativePromise: async (plugin: string, method: string) => {
+              if (plugin === "OvisClipboard") reads.push(method);
+              return { text: "gesture-fixture" };
+            },
+          },
+        });
+      });
+      await page.goto(`${baseUrl}?pane=${encodeURIComponent(panes.shell)}&view=terminal&server=core`);
+      await showsNewest(page);
+      const reads = () => page.evaluate(() => Reflect.get(window, "nativeClipboardReads") as string[]);
+      await page.evaluate(() => window.historyFixture.output("\x1b]52;c;?\x07"));
+      await settled(page);
+      assert.deepEqual(await reads(), [], "mount and terminal clipboard queries never read");
+      await page.locator('.pane-frame.is-current [data-key="paste"]').tap();
+      assert.deepEqual(await reads(), ["readText"]);
+      const row = await page.locator(".pane-frame.is-current .ghostty-row", { hasText: "HIST-300" }).boundingBox();
+      assert.ok(row);
+      await page.touchscreen.tap(row.x + 10, row.y + row.height / 2);
+      assert.deepEqual(await reads(), ["readText"], "a single terminal tap does not paste");
+      await page.touchscreen.tap(row.x + 10, row.y + row.height / 2);
+      assert.deepEqual(await reads(), ["readText", "readText"], "the completed double-tap reads once");
+      console.log("PASS only Paste and the completed terminal double-tap reach the native clipboard reader");
     } finally {
       await context.close();
     }

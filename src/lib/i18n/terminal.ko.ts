@@ -138,4 +138,10 @@ export const TERMINAL_KO: Record<string, string> = {
   "Type {text}": "{text} 입력",
   "Not put in the input line: the terminal is asking for a password.": "입력줄에 넣지 않았습니다: 터미널이 비밀번호를 묻고 있습니다.",
   "For Ctrl or Alt keys, switch to the English keyboard or use the key bar's ^C.": "Ctrl·Alt 조합은 영문 자판으로 바꾸거나 키 바의 ^C를 쓰세요.",
+  "Select text": "텍스트 선택",
+  "Select terminal text": "터미널 텍스트 선택",
+  "Select text as in a browser": "브라우저처럼 길게 눌러 선택하세요",
+  "Copy all": "전체 복사",
+  "Selection start": "선택 시작",
+  "Selection end": "선택 끝",
 };
