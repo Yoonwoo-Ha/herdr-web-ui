@@ -5,7 +5,7 @@ import { join } from "node:path";
 // not the package itself: it sets up an updater for this platform as its exports are read, which needs Electron
 import { DebUpdater } from "electron-updater/out/DebUpdater";
 import { stageFeed } from "../scripts/feed.ts";
-import { appUpdateState, BETA_FEED, channelSwitch, checkFeeds, checkForUpdates, STABLE_FEED, debInstallCommand, downloadsUpdate, nextOffer, NO_OFFER, readUpdateNotices, stillHeld, UPDATE_CHECK_INTERVAL_MS, updateChannel, updateNotice, updatePlan, writeUpdateChannel, writeUpdateNotices, type AppCheck, type UpdateOffer } from "./updates.ts";
+import { appUpdateState, BETA_FEED, channelSwitch, keepBetaChannel, checkFeeds, checkForUpdates, STABLE_FEED, debInstallCommand, downloadsUpdate, nextOffer, NO_OFFER, readUpdateNotices, stillHeld, UPDATE_CHECK_INTERVAL_MS, updateChannel, updateNotice, updatePlan, writeUpdateChannel, writeUpdateNotices, type AppCheck, type UpdateOffer } from "./updates.ts";
 
 const packaged = { packaged: true, platform: "darwin", builtWithFeed: true, env: {} };
 
@@ -479,12 +479,44 @@ describe("writeUpdateChannel", () => {
   });
 });
 
-describe("channelSwitch", () => {
-  const on = (plan: ReturnType<typeof updatePlan>, options: Partial<Parameters<typeof channelSwitch>[1]> = {}) => channelSwitch(plan, { platform: "linux", staging: false, env: {}, ...options });
+describe("keepBetaChannel", () => {
+  it("keeps a beta build on the betas through the release it updates to, which has no switch", () => {
+    const root = mkdtempSync(join(tmpdir(), "ovis-desktop-channel-"));
+    try {
+      const stateDir = join(root, "server");
+      expect(keepBetaChannel({}, stateDir, "0.5.11-beta.3")).toBe(true);
+      // the release 0.5.11 that replaces it reads the file
+      expect(updateChannel({}, stateDir, "0.5.11")).toBe("beta");
+      expect(keepBetaChannel({}, stateDir, "0.5.11-beta.3")).toBe(false);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
 
-  it("shows the channel the app follows", () => {
+  it("leaves a channel already chosen, OVIS_UPDATE_CHANNEL, and a release build alone", () => {
+    const root = mkdtempSync(join(tmpdir(), "ovis-desktop-channel-"));
+    try {
+      const stateDir = join(root, "server");
+      expect(keepBetaChannel({}, stateDir, "0.5.10")).toBe(false);
+      expect(keepBetaChannel({ OVIS_UPDATE_CHANNEL: "stable" }, stateDir, "0.5.11-beta.3")).toBe(false);
+      expect(updateChannel({}, stateDir, "0.5.11")).toBe("stable");
+      // the switch turned off in the beta build: the release follows the releases
+      writeUpdateChannel(stateDir, "stable");
+      expect(keepBetaChannel({}, stateDir, "0.5.11-beta.3")).toBe(false);
+      expect(updateChannel({}, stateDir, "0.5.11")).toBe("stable");
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+});
+
+describe("channelSwitch", () => {
+  const on = (plan: ReturnType<typeof updatePlan>, options: Partial<Parameters<typeof channelSwitch>[1]> = {}) => channelSwitch(plan, { version: "0.5.11-beta.3", platform: "linux", staging: false, env: {}, ...options });
+
+  it("shows the channel a beta build follows", () => {
     expect(on(updatePlan({ ...packaged, channel: "beta" }))).toBe("beta");
     expect(on(updatePlan(packaged))).toBe("stable");
+  });
+
+  it("offers no switch in a release build, even one whose update-channel file says beta", () => {
+    expect(on(updatePlan(packaged), { version: "0.5.10" })).toBeNull();
+    expect(on(updatePlan({ ...packaged, channel: "beta" }), { version: "0.5.10" })).toBeNull();
   });
 
   it("offers no switch on Windows, in a staging build, under OVIS_UPDATE_CHANNEL, or in an app that does not update itself", () => {

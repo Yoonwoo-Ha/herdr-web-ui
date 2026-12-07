@@ -11,7 +11,7 @@ import { choosePort, coreEnv, coreSession, endLeftover, installCore, layout, ope
 import { accountServiceOf, startLoopbackSignIn, type LoopbackSignIn } from "./accountSignIn.ts";
 import { awakeLabel, DESKTOP_ACTIVITY_FILE, holdAwake, readAwakeSettings, readWorking, writeAwakeSettings, type AwakeSettings } from "./awake.ts";
 import { readUpdateChannel, type UpdateChannel } from "../../../shared/update.ts";
-import { appUpdateState, channelSwitch, checkFeeds, checkForUpdates, debInstallCommand, downloadsUpdate, nextOffer, NO_OFFER, readUpdateNotices, stillHeld, UPDATE_CHECK_INTERVAL_MS, updateChannel, updateNotice, updatePlan, writeUpdateChannel, writeUpdateNotices, type AppCheck, type AppUpdateState, type CheckOutcome, type FeedSource, type HeldUpdate, type UpdateNotices, type UpdateOffer, type UpdaterEvent } from "./updates.ts";
+import { appUpdateState, channelSwitch, checkFeeds, keepBetaChannel, checkForUpdates, debInstallCommand, downloadsUpdate, nextOffer, NO_OFFER, readUpdateNotices, stillHeld, UPDATE_CHECK_INTERVAL_MS, updateChannel, updateNotice, updatePlan, writeUpdateChannel, writeUpdateNotices, type AppCheck, type AppUpdateState, type CheckOutcome, type FeedSource, type HeldUpdate, type UpdateNotices, type UpdateOffer, type UpdaterEvent } from "./updates.ts";
 import { extractedAppDir, othersRunFrom } from "./appimage.ts";
 import { desktopLocale, desktopText } from "./text.ts";
 import { desktopIconPath, desktopIconTone, isTemplateTrayIcon, latestRefresh, parseWindowsSystemLightTheme, trayIconSize, type DesktopIconTone } from "./desktopIcon.ts";
@@ -809,6 +809,11 @@ async function startUpdates(): Promise<void> {
     updateLog(`Updates are off: ${plan.reason}.`);
     return;
   }
+  // a release build has no Get beta updates switch: a beta build records its channel so the release it updates to keeps it
+  if (!staging) {
+    try { if (keepBetaChannel(process.env, stateDir, app.getVersion())) updateLog("This beta build follows the betas: saved to update-channel."); }
+    catch (error) { updateLog(`Saving the update channel failed: ${message(error)}`); }
+  }
   const updater = await import("electron-updater");
   // one privileged apt-get and nothing else. DebUpdater's own dpkg path follows any failure with
   // `apt-get install -f` (a cancelled prompt asked again, and a no-op repair restarted Ovis on its
@@ -832,7 +837,7 @@ async function startUpdates(): Promise<void> {
   }
   const autoUpdater = plan.installer === "deb" ? new OvisDebUpdater() : plan.installer === "appimage" ? new updater.AppImageUpdater() : updater.autoUpdater;
   let feeds = checkFeeds(plan);
-  appChannel = channelSwitch(plan, { platform: process.platform, staging: staging !== null, env: process.env });
+  appChannel = channelSwitch(plan, { version: app.getVersion(), platform: process.platform, staging: staging !== null, env: process.env });
   const readFrom = (source: FeedSource) => {
     if (source.feed) autoUpdater.setFeedURL({ provider: "generic", url: source.feed });
     // beta-mac.yml and beta-linux.yml on beta, latest-*.yml otherwise; setting a channel allows downgrades, which stay off

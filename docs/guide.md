@@ -1306,14 +1306,17 @@ did not is never offered one. To opt in, write `beta` to the `update-channel` fi
 next check, within 5 minutes, offers the newest beta, and it installs like a release. To leave,
 remove the file or write `stable`: nothing is downgraded, and the PC waits for the next release.
 
-The desktop app has a switch for it: **Settings → About → Get beta updates** (Mac and Linux; there are
-no beta builds of the Windows app). It writes `beta` or `stable` to the app's own state dir
+A beta build of the desktop app has a switch for it: **Settings → About → Get beta updates** (Mac and
+Linux; there are no beta builds of the Windows app). A release build does not show it: to get the
+betas there, install a beta build of the app from the
+[desktop-beta](https://github.com/ovis-sh/ovis/releases/tag/desktop-beta) release, which then
+follows the betas by itself: when it starts and the `update-channel` file below names no channel, it
+writes `beta` there, so the releases it updates to keep following the betas too. The switch writes `beta` or `stable` to the app's own state dir
 (`server/update-channel` in the app's data folder) and checks at once. On beta the app updates from
 the beta builds of the app, or from a release that is newer than the last beta (a release day, before
-the next beta is made). Turning it off downgrades nothing: the app keeps the version it runs until a
-newer release. A beta build of the app follows the betas by itself until the switch is turned off; a
-release build follows releases until it is turned on. `OVIS_UPDATE_CHANNEL` wins over the switch,
-which is then not shown.
+the next beta is made). Turning it off downgrades nothing: the app keeps the beta it runs, with the
+switch, until a newer release, which then follows the releases and has no switch. `OVIS_UPDATE_CHANNEL`
+wins over the switch, which is then not shown.
 
 ### Updating herdr
 

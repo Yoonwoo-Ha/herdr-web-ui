@@ -33,8 +33,8 @@ export function debInstallCommand(file: string, prompted: boolean): string[] {
   return ["apt-get", "install", "-y", "--no-remove", file.replace(/'/g, prompted ? "\\'\\''" : "\\'")];
 }
 
-/** A beta build's version (X.Y.Z-beta.N, set by .github/workflows/beta.yml) */
-const BETA_VERSION = /-beta\.\d+$/;
+/** Whether the running version is a beta build's (X.Y.Z-beta.N, set by .github/workflows/beta.yml) */
+const betaBuild = (version: string) => /-beta\.\d+$/.test(version);
 
 /**
  * The channel the app updates from: OVIS_UPDATE_CHANNEL, then the server state dir's update-channel
@@ -44,9 +44,21 @@ const BETA_VERSION = /-beta\.\d+$/;
 export function updateChannel(env: Env, stateDir: string, version: string): UpdateChannel {
   const set = readUpdateChannel(env["OVIS_UPDATE_CHANNEL"]);
   if (set) return set;
-  const built: UpdateChannel = BETA_VERSION.test(version) ? "beta" : "stable";
+  const built: UpdateChannel = betaBuild(version) ? "beta" : "stable";
   try { return readUpdateChannel(readFileSync(join(stateDir, CHANNEL_FILE), "utf8")) ?? built; }
   catch { return built; }
+}
+
+/**
+ * A beta build writes the channel it follows (beta) to the update-channel file when the file names none, so the release
+ * it updates to on a release day keeps following the betas: a release build has no Get beta updates switch to turn them
+ * back on. A channel already there (the switch's, or one written by hand) and OVIS_UPDATE_CHANNEL are left alone.
+ */
+export function keepBetaChannel(env: Env, stateDir: string, version: string): boolean {
+  if (!betaBuild(version) || readUpdateChannel(env["OVIS_UPDATE_CHANNEL"])) return false;
+  try { if (readUpdateChannel(readFileSync(join(stateDir, CHANNEL_FILE), "utf8"))) return false; } catch {}
+  writeUpdateChannel(stateDir, "beta");
+  return true;
 }
 
 export function writeUpdateChannel(stateDir: string, channel: UpdateChannel): void {
@@ -57,12 +69,13 @@ export function writeUpdateChannel(stateDir: string, channel: UpdateChannel): vo
 }
 
 /**
- * The channel About's Get beta updates shows, or null where it has nothing to change: an app that
+ * The channel About's Get beta updates shows, or null where it has nothing to change: a release build
+ * (it is offered in beta builds only; an update-channel file of beta still counts there), an app that
  * does not update itself, Windows (no beta builds of the app), a staging build (only its own preview
  * feed), and an OVIS_UPDATE_CHANNEL, which wins over the file the switch writes.
  */
-export function channelSwitch(plan: UpdatePlan, options: { platform: string; staging: boolean; env: Env }): UpdateChannel | null {
-  if (!plan.enabled || options.platform === "win32" || options.staging || readUpdateChannel(options.env["OVIS_UPDATE_CHANNEL"])) return null;
+export function channelSwitch(plan: UpdatePlan, options: { version: string; platform: string; staging: boolean; env: Env }): UpdateChannel | null {
+  if (!betaBuild(options.version) || !plan.enabled || options.platform === "win32" || options.staging || readUpdateChannel(options.env["OVIS_UPDATE_CHANNEL"])) return null;
   return plan.channel;
 }
 
