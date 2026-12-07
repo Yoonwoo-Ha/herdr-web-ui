@@ -51,6 +51,7 @@ function heldRequest(prompt, calls) {
 }
 
 export default function ovisApprovals(pi) {
+  const on = createListener(pi);
   const calls = new Map();
   const wrapped = new WeakSet();
   pi.on("tool_call", (event) => {
@@ -65,10 +66,10 @@ export default function ovisApprovals(pi) {
   pi.on("tool_result", done);
   // omp rebinds the extension to its subagents, including depth-zero clones, under the same launch key.
   const reportContext = (event, ctx) => { if (ctx?.agent?.kind === "main") tellContext(event, ctx); };
-  pi.on("agent_end", reportContext);
-  pi.on("session_compact", reportContext);
-  pi.on("session_switch", reportContext);
-  pi.on("session_start", (event, ctx) => {
+  on("agent_end", reportContext);
+  on("session_compact", reportContext);
+  on("session_switch", reportContext);
+  on("session_start", (event, ctx) => {
     reportContext(event, ctx);
     const ui = ctx?.ui;
     // omp's terminal UI only: in its RPC mode the dialogs are the RPC client's
@@ -98,6 +99,7 @@ export default function ovisApprovals(pi) {
       }
     };
   });
+  attachDeltaStream(on, (_event, ctx) => ctx?.agent?.kind === "main" && (ctx?.mode === undefined || ctx.mode === "tui"));
 }
 `;
 

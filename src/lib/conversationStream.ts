@@ -6,6 +6,9 @@ export type ConversationDeltaFrame = Extract<ServerMessage, { type: "conversatio
 export interface LiveStreamOverlay {
   readonly historyId: string | undefined;
   readonly baseTurnCount: number;
+  readonly baseAssistantPartCount?: number;
+  /** Number of earlier tool-separated messages in this assistant turn. The disk read can lag the socket. */
+  readonly step?: number;
   readonly baseAssistantText?: string;
   readonly baseAssistantThinking?: string;
   readonly baseLastEnded?: boolean;
@@ -18,6 +21,26 @@ export interface LiveStreamOverlay {
   readonly settling: boolean;
   readonly recoverText?: boolean;
   readonly recoverThinking?: boolean;
+}
+
+function recordedToolSteps(turn: ConversationTurn | undefined): number {
+  return turn?.role === "assistant"
+    ? turn.parts.reduce((n, p, i, parts) => n + Number(p.kind === "tool" && parts[i - 1]?.kind !== "tool"), 0) : 0;
+}
+
+function baseContextOf(lastTurn: ConversationTurn | undefined, stepFloor = 0) {
+  const baseAssistant = lastTurn?.role === "assistant" ? lastTurn : undefined;
+  if (baseAssistant === undefined) return stepFloor > 0 ? { step: stepFloor } : {};
+  const step = Math.max(stepFloor, endedOnAnswer(baseAssistant) ? 0 : recordedToolSteps(baseAssistant));
+  return {
+    ...(step > 0 ? { step } : {}),
+    baseAssistantPartCount: baseAssistant.parts.length,
+    baseAssistantText: assistantTailText(baseAssistant, "text"),
+    baseAssistantThinking: assistantTailText(baseAssistant, "thinking"),
+    baseLastEnded: endedOnAnswer(baseAssistant),
+    baseLastTs: baseAssistant.ts,
+    ...(baseAssistant.end_ts !== undefined ? { baseLastEndTs: baseAssistant.end_ts } : {}),
+  };
 }
 
 export function applyConversationDelta(
@@ -34,6 +57,7 @@ export function applyConversationDelta(
     // until a snapshot supplies its prefix; a normal lifecycle reset still clears it.
     if (frame.resync === true) return {
       historyId: context.historyId, baseTurnCount: context.turnCount,
+      ...baseContextOf(context.lastTurn),
       text: "", thinking: "", settling: false, recoverText: true, recoverThinking: true,
     };
     if (current === null) return null;
@@ -53,17 +77,12 @@ export function applyConversationDelta(
   if (typeof delta !== "string" || delta === "" || (kind !== "text" && kind !== "thinking")) return current;
 
   if (current === null || current.settling || current.historyId !== context.historyId) {
-    const baseAssistant = context.lastTurn?.role === "assistant" ? context.lastTurn : undefined;
+    const follows = current?.settling && current.historyId === context.historyId && frame.item_id !== undefined
+      && (context.lastTurn?.role !== "user" || context.turnCount === current.baseTurnCount);
     return {
       historyId: context.historyId,
       baseTurnCount: context.turnCount,
-      ...(baseAssistant !== undefined ? {
-        baseAssistantText: assistantTailText(baseAssistant, "text"),
-        baseAssistantThinking: assistantTailText(baseAssistant, "thinking"),
-        baseLastEnded: endedOnAnswer(baseAssistant),
-        baseLastTs: baseAssistant.ts,
-        ...(baseAssistant.end_ts !== undefined ? { baseLastEndTs: baseAssistant.end_ts } : {}),
-      } : {}),
+      ...baseContextOf(context.lastTurn, follows ? (current.step ?? 0) + 1 : 0),
       text: kind === "text" ? delta : "",
       thinking: kind === "thinking" ? delta : "",
       ...(kind === "text" && frame.item_id !== undefined ? { textItemId: frame.item_id } : {}),
@@ -91,18 +110,37 @@ export function applyConversationDelta(
 
 function assistantTailText(turn: ConversationTurn | undefined, kind: "text" | "thinking"): string {
   if (turn?.role !== "assistant") return "";
+  const collected: string[] = [];
   for (let i = turn.parts.length - 1; i >= 0; i -= 1) {
     const part = turn.parts[i];
-    if (part?.kind === kind) return part.text;
-    if (kind === "text" && part?.kind === "tool") return "";
+    if (part?.kind === "tool") break;
+    if (part?.kind === kind) collected.push(part.text);
   }
-  return "";
+  return collected.length <= 1 ? (collected[0] ?? "") : collected.reverse().join("\n\n");
 }
 
 function textCovers(authoritative: string, streamed: string): boolean {
   if (streamed === "") return true;
   if (authoritative === "") return false;
   return authoritative === streamed || authoritative.startsWith(streamed) || authoritative.endsWith(streamed);
+}
+
+function recordedBeforeTool(turn: ConversationTurn, overlay: LiveStreamOverlay): boolean {
+  let step = 0, start = 0;
+  for (let i = 0; i < turn.parts.length; i++) {
+    if (turn.parts[i]?.kind !== "tool") continue;
+    if (step === (overlay.step ?? 0)) {
+      // Restrict coverage to this message, never search across an earlier tool boundary.
+      const kind = overlay.text !== "" ? "text" : "thinking";
+      const blocks = turn.parts.slice(start, i).flatMap((p) => p.kind === kind ? [p.text] : []);
+      return blocks.length === 0 ? kind === "thinking" && overlay.settling && overlay.thinking !== ""
+        : textCovers(blocks.join("\n\n"), overlay[kind]);
+    }
+    while (turn.parts[i + 1]?.kind === "tool") i++;
+    start = i + 1;
+    step++;
+  }
+  return false;
 }
 
 /**
@@ -160,9 +198,11 @@ export function reconcileLiveStreamOverlay(
     || (overlay.thinking !== "" && authoritativeThinking !== "" && overlay.thinking.startsWith(authoritativeThinking) && authoritativeThinking.length < overlay.thinking.length);
 
   if (overlay.settling) {
+    if (overlay.step !== undefined && recordedToolSteps(last) < overlay.step && !confirmedCompletion) return overlay;
     if (freshAssistant && textCaughtUp && thinkingCaughtUp) {
       return null;
     }
+    if (freshAssistant && recordedBeforeTool(last, overlay)) return null;
     if (confirmedCompletion && !partialPrefix) {
       return null;
     }
@@ -228,6 +268,8 @@ export function mergeLiveStreamTail(
   const streamedText = overlay.recoverText ? "" : overlay.text;
   const streamedThinking = overlay.recoverThinking ? "" : overlay.thinking;
   if (streamedText === "" && streamedThinking === "") return { turn: last, syntheticAssistant: false };
+  if (last?.role === "assistant" && last !== finishedBeforeSend && !endedOnAnswer(last)
+    && recordedBeforeTool(last, overlay)) return { turn: last, syntheticAssistant: false };
 
   const extendExisting = last !== undefined
     && last.role === "assistant"

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { PaneContext } from "../../shared/protocol.ts";
+import type { ConversationDeltaEvent } from "../conversation-delta.ts";
 import { parsedByPublicPrompt } from "../dialogs/shared.ts";
 import { parseInteractivePrompt } from "../prompt.ts";
 import { permissionDecision } from "./extension.ts";
@@ -24,12 +25,16 @@ function tempRoot(): string {
   return root;
 }
 
-function hubIn(onContext?: (paneId: string, context: PaneContext | null) => void) {
+function hubIn(
+  onContext?: (paneId: string, context: PaneContext | null) => void,
+  onDelta?: (paneId: string, kind: string, delta: ConversationDeltaEvent) => void,
+  root = tempRoot(),
+) {
   const waiting: (() => void)[] = [];
   const settling: (() => void)[] = [];
-  const hub = new ApprovalHub(join(tempRoot(), "h"), [piApprovals], { onHeld: () => waiting.shift()?.(), onSettled: () => settling.shift()?.(), onContext });
+  const hub = new ApprovalHub(join(root, "h"), [piApprovals], { onHeld: () => waiting.shift()?.(), onSettled: () => settling.shift()?.(), onContext, onDelta });
   started.push(hub);
-  return { hub, held: () => new Promise<void>((resolve) => waiting.push(resolve)), settled: () => new Promise<void>((resolve) => settling.push(resolve)) };
+  return { hub, root, held: () => new Promise<void>((resolve) => waiting.push(resolve)), settled: () => new Promise<void>((resolve) => settling.push(resolve)) };
 }
 
 type Handler = (event: unknown, ctx: unknown) => Promise<unknown>;
@@ -60,7 +65,7 @@ async function loaded(args: string[], getContextUsage?: () => Usage | undefined)
   });
   const call = (input: unknown, toolName = "bash", mode = "tui") => handlers.get("tool_call")!({ toolName, toolCallId: "call-1", input }, ctx(mode));
   /** what pi tells its extensions of the session (pi 1.4.0's ExtensionAPI events) */
-  const run = (type: string) => handlers.get(type)?.({ type }, ctx("tui"));
+  const run = (type: string, extra: Record<string, unknown> = {}, mode = "tui") => handlers.get(type)?.({ type, ...extra }, ctx(mode));
   return { call, run, dialogs, opened: () => new Promise<void>((resolve) => opened.push(resolve)) };
 }
 
@@ -265,4 +270,107 @@ if (runs > 2) process.stdout.write(process.argv[2]!);
     expect(permissionDecision("Allow always")).toBeNull();
     expect(permissionDecision("Deny with feedback")).toBeNull();
   });
+
+  it("streams live thinking and text deltas across multi-step turns, respects mode gates, handles surrogate splits, and survives hub restart", async () => {
+    const received: { paneId: string; kind: string; delta: ConversationDeltaEvent }[] = [];
+    const waiters: { match: () => boolean; resolve: () => void }[] = [];
+    const record = (paneId: string, kind: string, delta: ConversationDeltaEvent) => {
+      received.push({ paneId, kind, delta });
+      for (let i = waiters.length - 1; i >= 0; i--) {
+        if (waiters[i]!.match()) waiters.splice(i, 1)[0]!.resolve();
+      }
+    };
+    const waitUntil = (match: () => boolean) => new Promise<void>((resolve) => {
+      if (match()) resolve();
+      else waiters.push({ match, resolve });
+    });
+
+    const { hub, root } = hubIn(undefined, record);
+    const args = hub.launchArgs("pi", "p1", undefined, "1.4.0")!;
+    const extSource = readFileSync(args[args.indexOf("-e") + 1]!, "utf8");
+    const keyPath = /"--launch-file","([^"]+)"/.exec(extSource)?.[1];
+    expect(keyPath).toBeTruthy();
+    const secretKey = readFileSync(keyPath!, "utf8");
+    expect(extSource).not.toContain(secretKey);
+    expect(args.join(" ")).not.toContain(secretKey);
+
+    const pi = await loaded(args, () => { throw new Error("context unavailable"); });
+    // Print and RPC modes must not stream deltas into the TUI pane.
+    pi.run("message_start", { message: { role: "assistant" } }, "rpc");
+    pi.run("message_update", { message: { role: "assistant" }, assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "rpc-only" } }, "rpc");
+    pi.run("message_update", { message: { role: "assistant" }, assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "print-only" } }, "print");
+
+    // Step 1: thinking + commentary text ending in a toolUse message.
+    pi.run("agent_start");
+    pi.run("message_start", { message: { role: "assistant" } });
+    pi.run("message_update", { message: { role: "assistant" }, assistantMessageEvent: { type: "thinking_delta", contentIndex: 0, delta: "Checking " } });
+    pi.run("message_update", { message: { role: "assistant" }, assistantMessageEvent: { type: "thinking_delta", contentIndex: 0, delta: "files." } });
+    pi.run("message_update", { message: { role: "assistant" }, assistantMessageEvent: { type: "text_delta", contentIndex: 1, delta: "Let me " } });
+    pi.run("message_update", { message: { role: "assistant" }, assistantMessageEvent: { type: "text_delta", contentIndex: 1, delta: "check." } });
+    pi.run("message_end", { message: { role: "assistant", stopReason: "toolUse" } });
+    await waitUntil(() => received.some((e) => "reset" in e.delta && e.delta.final === true));
+
+    const step1Thinking = received.filter((e) => !("reset" in e.delta) && e.delta.kind === "thinking").map((e) => !("reset" in e.delta) ? e.delta.delta : "").join("");
+    const step1Text = received.filter((e) => !("reset" in e.delta) && e.delta.kind === "text").map((e) => !("reset" in e.delta) ? e.delta.delta : "").join("");
+    expect(step1Thinking).toBe("Checking files.");
+    expect(step1Text).toBe("Let me check.");
+    const step1TextId = received.find((e) => !("reset" in e.delta) && e.delta.kind === "text")!.delta;
+    expect(!("reset" in step1TextId) && step1TextId.itemId).toMatch(/^m\d+:t$/);
+
+    // Step 2: multi-block assistant message (contentIndex 0 and 2) preserves both blocks under one itemId,
+    // and agent_end (even with a throwing getContextUsage) emits only ONE final reset.
+    const beforeStep2 = received.length;
+    pi.run("message_start", { message: { role: "assistant" } });
+    pi.run("message_update", { message: { role: "assistant" }, assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "Block one." } });
+    pi.run("message_update", { message: { role: "assistant" }, assistantMessageEvent: { type: "text_delta", contentIndex: 2, delta: "Block two." } });
+    pi.run("message_end", { message: { role: "assistant", stopReason: "stop" } });
+    pi.run("agent_end", { messages: [] });
+    await waitUntil(() => received.slice(beforeStep2).some((e) => "reset" in e.delta && e.delta.final === true));
+    const step2Frames = received.slice(beforeStep2);
+    expect(step2Frames.filter((e) => "reset" in e.delta)).toEqual([{ paneId: "p1", kind: "pi", delta: { reset: true, final: true } }]);
+    const step2Text = step2Frames.filter((e) => !("reset" in e.delta) && e.delta.kind === "text").map((e) => !("reset" in e.delta) ? e.delta.delta : "").join("");
+    expect(step2Text).toBe("Block one.\n\nBlock two.");
+    const step2TextIds = new Set(step2Frames.filter((e) => !("reset" in e.delta) && e.delta.kind === "text").map((e) => !("reset" in e.delta) ? e.delta.itemId : ""));
+    expect(step2TextIds.size).toBe(1);
+    expect([...step2TextIds][0]).not.toBe(!("reset" in step1TextId) ? step1TextId.itemId : "");
+
+    // Oversized single delta containing a surrogate pair right at the 12,000-unit split boundary must preserve UTF-16 integrity.
+    const beforeHuge = received.length;
+    const huge = `${"a".repeat(11_999)}🚀${"b".repeat(8_000)}`;
+    pi.run("message_start", { message: { role: "assistant" } });
+    pi.run("message_update", { message: { role: "assistant" }, assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: huge } });
+    pi.run("message_end", { message: { role: "assistant", stopReason: "stop" } });
+    await waitUntil(() => received.slice(beforeHuge).some((e) => "reset" in e.delta && e.delta.final === true));
+    const chunks = received.slice(beforeHuge).filter((e) => !("reset" in e.delta)).map((e) => !("reset" in e.delta) ? e.delta.delta : "");
+    expect(chunks.length).toBeGreaterThanOrEqual(2);
+    for (const chunk of chunks) expect(Buffer.from(chunk, "utf8").toString("utf8")).toBe(chunk);
+    expect(chunks.join("")).toBe(huge);
+
+    // Aborted message emits non-final reset (not final: true).
+    const beforeAbort = received.length;
+    pi.run("message_start", { message: { role: "assistant" } });
+    pi.run("message_update", { message: { role: "assistant" }, assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "cut off" } });
+    pi.run("message_end", { message: { role: "assistant", stopReason: "aborted" } });
+    await waitUntil(() => received.slice(beforeAbort).some((e) => "reset" in e.delta));
+    expect(received.at(-1)).toEqual({ paneId: "p1", kind: "pi", delta: { reset: true } });
+
+    // Server restart + hub.resume(): extension recovers automatically on the very next message without any probe or delay.
+    hub.stop();
+    const { hub: resumed } = hubIn(undefined, record, root);
+    resumed.resume();
+    const beforeResume = received.length;
+    pi.run("message_start", { message: { role: "assistant" } });
+    pi.run("message_update", { message: { role: "assistant" }, assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "after restart" } });
+    pi.run("message_end", { message: { role: "assistant", stopReason: "stop" } });
+    await waitUntil(() => received.slice(beforeResume).some((e) => "reset" in e.delta && e.delta.final === true));
+    expect(received.slice(beforeResume).filter((e) => !("reset" in e.delta)).map((e) => !("reset" in e.delta) ? e.delta.delta : "").join("")).toBe("after restart");
+
+    // session_shutdown sends a non-final reset when active and closes the stream cleanly.
+    const beforeShutdown = received.length;
+    pi.run("message_start", { message: { role: "assistant" } });
+    pi.run("message_update", { message: { role: "assistant" }, assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "closing" } });
+    pi.run("session_shutdown");
+    await waitUntil(() => received.slice(beforeShutdown).some((e) => "reset" in e.delta));
+    expect(received.at(-1)).toEqual({ paneId: "p1", kind: "pi", delta: { reset: true } });
+  }, 5_000);
 });

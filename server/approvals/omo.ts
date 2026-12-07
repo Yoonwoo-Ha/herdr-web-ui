@@ -21,23 +21,29 @@ export const OMO_HOOK_MIN_VERSION = "5.1.81";
 
 const GLUE = `
 export default function ovisApprovals(pi) {
+  const on = createListener(pi);
+  const interactive = pi?.sessionKind === undefined || pi.sessionKind === "interactive";
+  const isTui = (ctx) => interactive && (ctx?.mode === "tui" || (ctx?.mode === undefined && ctx?.hasUI !== false));
   let ui = null;
   const asked = new Map();
   const wrapped = new WeakSet();
-  pi.on("session_start", (event, ctx) => { ui = ctx?.hasUI ? ctx.ui : null; tellContext(event, ctx); });
-  pi.on("session_compact", tellContext);
-  pi.on("model_select", tellContext);
+  on("session_start", (event, ctx) => { ui = isTui(ctx) && ctx?.hasUI ? ctx.ui : null; if (isTui(ctx)) tellContext(event, ctx); });
+  on("session_compact", (event, ctx) => { if (isTui(ctx)) tellContext(event, ctx); });
+  on("model_select", (event, ctx) => { if (isTui(ctx)) tellContext(event, ctx); });
   let retrying = false;
   const ended = () => { retrying = false; tell({ run: "ended" }); };
-  pi.on("agent_start", () => { retrying = false; tell({ run: "began" }); });
-  pi.on("agent_end", (event, ctx) => {
+  on("agent_start", (_event, ctx) => { if (!isTui(ctx)) return; retrying = false; tell({ run: "began" }); });
+  on("agent_end", (event, ctx) => {
+    if (!isTui(ctx)) return;
     if (event?.willRetry === true) retrying = true;
     else ended();
     tellContext(event, ctx);
   });
-  pi.on("session_abort", () => { if (retrying) ended(); });
-  pi.on("agent_settled", () => { if (retrying) ended(); });
+  on("session_abort", (_event, ctx) => { if (isTui(ctx) && retrying) ended(); });
+  on("agent_settled", (_event, ctx) => { if (isTui(ctx) && retrying) ended(); });
+  attachDeltaStream(on, (_event, ctx) => isTui(ctx));
   pi.events.on("permission_asked", (request) => {
+    if (!interactive) return;
     const command = request?.metadata?.command;
     const call = request?.tool?.callID;
     if (request?.permission !== "bash" || typeof command !== "string" || typeof call !== "string" || ui === null) return;

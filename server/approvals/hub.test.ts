@@ -5,8 +5,13 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 
 import { meetsMinVersion } from "../../shared/agent-catalog.ts";
+import { onConversationDelta, publishConversationDelta, type ConversationDeltaEvent, type ConversationDeltaMessage } from "../conversation-delta.ts";
 import { CLAUDE_HOOK_MIN_VERSION, claudeApprovals } from "./claude.ts";
+import { deltaEvent } from "./extension.ts";
 import { ApprovalHub, hubAddress, type ApprovalAdapter } from "./hub.ts";
+import { omoApprovals } from "./omo.ts";
+import { ompApprovals } from "./omp.ts";
+import { piApprovals } from "./pi.ts";
 import { keyDigest, newNonce, seal, unseal } from "./relay.ts";
 
 const roots: string[] = [];
@@ -29,6 +34,7 @@ const fake: ApprovalAdapter = {
   },
   decision: (label) => label === "Allow" ? "allow" : label === "Deny" ? "deny" : null,
   toAnswer: (decision) => JSON.stringify({ decision }),
+  delta: deltaEvent,
 };
 
 function hubIn() {
@@ -256,4 +262,282 @@ describe("the channel", () => {
     expect(heard.join("")).not.toContain("make deploy");
     expect(heard.join("")).toContain(keyDigest(key));
   });
+});
+
+describe.skipIf(process.platform === "win32")("persistent sealed delta streams", () => {
+  function streamHub(root = realpathSync(mkdtempSync(join(tmpdir(), "ahd-")))) {
+    if (!roots.includes(root)) roots.push(root);
+    const deltas: { paneId: string; kind: string; delta: ConversationDeltaEvent }[] = [];
+    const waiters: { count: number; resolve: () => void }[] = [];
+    const hub = new ApprovalHub(join(root, "h"), [fake], {
+      onDelta: (paneId, kind, delta) => {
+        deltas.push({ paneId, kind, delta });
+        for (let i = waiters.length - 1; i >= 0; i--) {
+          if (deltas.length >= waiters[i]!.count) {
+            const waiter = waiters.splice(i, 1)[0]!;
+            waiter.resolve();
+          }
+        }
+      },
+    });
+    started.push(hub);
+    const waitFor = (count: number) => new Promise<void>((resolve) => {
+      if (deltas.length >= count) resolve();
+      else waiters.push({ count, resolve });
+    });
+    return { hub, root, deltas, waitFor };
+  }
+
+  const envelopeLine = (key: string, payload: unknown, nonce = newNonce(), pid = process.pid) =>
+    `${JSON.stringify({ launch: keyDigest(key), nonce, pid, sealed: seal(key, "request", nonce, JSON.stringify(payload), pid) })}\n`;
+
+  it("validates deltaEvent strictly and rejects mixed, empty, oversized, or malformed payloads", () => {
+    expect(deltaEvent({ conversationDelta: { kind: "text", delta: "hi", itemId: "m1:t0" } })).toEqual({ kind: "text", delta: "hi", itemId: "m1:t0" });
+    expect(deltaEvent({ conversationDelta: { kind: "thinking", delta: "hmm" } })).toEqual({ kind: "thinking", delta: "hmm" });
+    expect(deltaEvent({ conversationDelta: { reset: true, final: true } })).toEqual({ reset: true, final: true });
+    expect(deltaEvent({ conversationDelta: { reset: true, kind: "text" } })).toEqual({ reset: true, kind: "text" });
+    for (const bad of [
+      null,
+      [],
+      {},
+      { conversationDelta: { kind: "text", delta: "hi" }, command: "rm -rf /" },
+      { conversationDelta: { kind: "text", delta: "" } },
+      { conversationDelta: { kind: "other", delta: "hi" } },
+      { conversationDelta: { kind: "text", delta: "a".repeat(70_000) } },
+      { conversationDelta: { kind: "text", delta: "hi", itemId: "" } },
+      { conversationDelta: { kind: "text", delta: "hi", itemId: "x".repeat(129) } },
+      { conversationDelta: { reset: false, kind: "text", delta: "hi" } },
+      { conversationDelta: { reset: true, final: "yes" } },
+      { conversationDelta: { reset: true, kind: "tool" } },
+    ]) {
+      expect(deltaEvent(bad), JSON.stringify(bad).slice(0, 80)).toBeNull();
+    }
+  });
+
+  it("delivers multi-line sealed deltas in order, enforces strict stream security, and cleans up on crash, rebind, and departure", async () => {
+    const { hub, root, deltas, waitFor } = streamHub();
+    const hook1 = hookOf(hub.launchArgs("fake", "p1", undefined, "1.0.0")!);
+    const key1 = keyOf(hook1);
+    const hook2 = hookOf(hub.launchArgs("fake", "p2", undefined, "1.0.0")!);
+    const key2 = keyOf(hook2);
+
+    // 1. Multi-line FIFO streaming + clean final reset followed by idle close (must NOT emit extra non-final reset).
+    const s1 = connect(hub.address);
+    await new Promise<void>((resolve) => s1.once("connect", resolve));
+    let replied = "";
+    s1.on("data", (chunk) => { replied += String(chunk); });
+    s1.write(envelopeLine(key1, { conversationDelta: { kind: "thinking", delta: "plan", itemId: "m1:r0" } }));
+    s1.write(envelopeLine(key1, { conversationDelta: { kind: "text", delta: "hello ", itemId: "m1:t1" } }));
+    s1.write(envelopeLine(key1, { conversationDelta: { kind: "text", delta: "world", itemId: "m1:t1" } }));
+    s1.write(envelopeLine(key1, { conversationDelta: { reset: true, final: true } }));
+    await waitFor(4);
+    expect(replied).toBe("");
+    s1.end();
+    await new Promise<void>((resolve) => s1.once("close", resolve));
+    expect(deltas).toEqual([
+      { paneId: "p1", kind: "fake", delta: { kind: "thinking", delta: "plan", itemId: "m1:r0" } },
+      { paneId: "p1", kind: "fake", delta: { kind: "text", delta: "hello ", itemId: "m1:t1" } },
+      { paneId: "p1", kind: "fake", delta: { kind: "text", delta: "world", itemId: "m1:t1" } },
+      { paneId: "p1", kind: "fake", delta: { reset: true, final: true } },
+    ]);
+
+    // 2. Abrupt EOF on the active streaming socket emits a non-final reset even when an older idle socket stays open.
+    deltas.length = 0;
+    const idleSock = connect(hub.address);
+    idleSock.resume();
+    await new Promise<void>((resolve) => idleSock.once("connect", resolve));
+    idleSock.write(envelopeLine(key1, { conversationDelta: { reset: true } }));
+    await waitFor(1);
+    const crashSock = connect(hub.address);
+    crashSock.resume();
+    await new Promise<void>((resolve) => crashSock.once("connect", resolve));
+    crashSock.write(envelopeLine(key1, { conversationDelta: { kind: "text", delta: "halfway" } }));
+    await waitFor(2);
+    crashSock.destroy();
+    await waitFor(3);
+    expect(deltas).toEqual([
+      { paneId: "p1", kind: "fake", delta: { reset: true } },
+      { paneId: "p1", kind: "fake", delta: { kind: "text", delta: "halfway" } },
+      { paneId: "p1", kind: "fake", delta: { reset: true } },
+    ]);
+    idleSock.end();
+    await new Promise<void>((resolve) => idleSock.once("close", resolve));
+
+    // 3. Self-rebind is a no-op; rebind to a new pane resets old pane, retires prior launches on target, and routes open socket.
+    deltas.length = 0;
+    const moved = connect(hub.address);
+    moved.resume();
+    await new Promise<void>((resolve) => moved.once("connect", resolve));
+    moved.write(envelopeLine(key1, { conversationDelta: { kind: "text", delta: "before" } }));
+    await waitFor(1);
+    hub.rebind("p1", "p1");
+    expect(deltas).toHaveLength(1);
+    hub.rebind("p1", "p1-moved");
+    moved.write(envelopeLine(key1, { conversationDelta: { kind: "text", delta: "after" } }));
+    await waitFor(3);
+    expect(deltas).toEqual([
+      { paneId: "p1", kind: "fake", delta: { kind: "text", delta: "before" } },
+      { paneId: "p1", kind: "fake", delta: { reset: true } },
+      { paneId: "p1-moved", kind: "fake", delta: { kind: "text", delta: "after" } },
+    ]);
+    moved.write(envelopeLine(key1, { conversationDelta: { reset: true } }));
+    await waitFor(4);
+    moved.end();
+
+    // 4. Security: stream socket destroys on smuggled approval, cross-launch switch, duplicate or non-consecutive nonce replay (A-B-A), tampered seal, or >LINE_MAX UTF-8 bytes.
+    const attackPayloads = [
+      (nonce: string) => [envelopeLine(key1, { command: "rm -rf /" }, newNonce())],
+      (_nonce: string) => [envelopeLine(key2, { conversationDelta: { kind: "text", delta: "hijack" } })],
+      (nonce: string) => [envelopeLine(key1, { conversationDelta: { kind: "text", delta: "replay" } }, nonce)],
+      (nonce: string) => [
+        envelopeLine(key1, { conversationDelta: { kind: "text", delta: "between" } }, newNonce()),
+        envelopeLine(key1, { conversationDelta: { kind: "text", delta: "aba-replay" } }, nonce),
+      ],
+      (_nonce: string) => [`${JSON.stringify({ launch: keyDigest(key1), nonce: newNonce(), sealed: "tampered" })}\n`],
+      (_nonce: string) => [`${"가".repeat(750_000)}\n`], // 2.25 MiB UTF-8 bytes (< 2M UTF-16 units)
+    ];
+    for (const makeBad of attackPayloads) {
+      const sock = connect(hub.address);
+      sock.on("error", () => {});
+      sock.resume();
+      await new Promise<void>((resolve) => sock.once("connect", resolve));
+      const closed = new Promise<void>((resolve) => sock.once("close", resolve));
+      const firstNonce = newNonce();
+      const before = deltas.length;
+      sock.write(envelopeLine(key1, { conversationDelta: { kind: "text", delta: "ok" } }, firstNonce));
+      await waitFor(before + 1);
+      for (const line of makeBad(firstNonce)) sock.write(line);
+      await closed;
+      expect(hub.held("p1-moved")).toEqual([]);
+      expect(hub.held("p2")).toEqual([]);
+    }
+
+    // 5. Departure via observeContextAgent destroys stream sockets, emits reset, refuses late sockets, and stays retired across hub.resume().
+    deltas.length = 0;
+    hub.observeContextAgent("p2", "fake");
+    const departing = connect(hub.address);
+    departing.resume();
+    await new Promise<void>((resolve) => departing.once("connect", resolve));
+    const depClosed = new Promise<void>((resolve) => departing.once("close", resolve));
+    departing.write(envelopeLine(key2, { conversationDelta: { kind: "text", delta: "live" } }));
+    await waitFor(1);
+    hub.observeContextAgent("p2", null);
+    await depClosed;
+    expect(deltas).toEqual([
+      { paneId: "p2", kind: "fake", delta: { kind: "text", delta: "live" } },
+      { paneId: "p2", kind: "fake", delta: { reset: true } },
+    ]);
+    const late = connect(hub.address);
+    late.on("error", () => {});
+    late.resume();
+    const lateClosed = new Promise<void>((resolve) => late.once("close", resolve));
+    late.on("connect", () => late.write(envelopeLine(key2, { conversationDelta: { kind: "text", delta: "stale" } })));
+    await lateClosed;
+    expect(deltas).toHaveLength(2);
+
+    // Non-null takeover by a different agent before initial sighting (!seen) also retires the launch.
+    const hookTakeover = hookOf(hub.launchArgs("fake", "p-takeover", undefined, "1.0.0")!);
+    const keyTakeover = keyOf(hookTakeover);
+    hub.observeContextAgent("p-takeover", "claude");
+    const takeoverSock = connect(hub.address);
+    takeoverSock.on("error", () => {});
+    takeoverSock.resume();
+    const takeoverClosed = new Promise<void>((resolve) => takeoverSock.once("close", resolve));
+    takeoverSock.on("connect", () => takeoverSock.write(envelopeLine(keyTakeover, { conversationDelta: { kind: "text", delta: "blocked" } })));
+    await takeoverClosed;
+    expect(deltas.some((e) => e.paneId === "p-takeover")).toBe(false);
+
+    // 6. Concurrent stream cap evicts oldest socket without emitting a spurious reset.
+    const hook3 = hookOf(hub.launchArgs("fake", "p3", undefined, "1.0.0")!);
+    const key3 = keyOf(hook3);
+    deltas.length = 0;
+    const sockets: ReturnType<typeof connect>[] = [];
+    let oldestClosed: Promise<void> | undefined;
+    for (let i = 0; i < 5; i++) {
+      const sock = connect(hub.address);
+      sock.resume();
+      sockets.push(sock);
+      if (i === 0) oldestClosed = new Promise<void>((resolve) => sock.once("close", resolve));
+      await new Promise<void>((resolve) => sock.once("connect", resolve));
+      sock.write(envelopeLine(key3, { conversationDelta: { kind: "text", delta: `s${i}` } }));
+      await waitFor(i + 1);
+    }
+    await oldestClosed!;
+    expect(deltas.every((entry) => !("reset" in entry.delta))).toBe(true);
+    hub.forget("p3");
+    expect(deltas.at(-1)).toEqual({ paneId: "p3", kind: "fake", delta: { reset: true } });
+    for (const sock of sockets) sock.destroy();
+
+    // 7. Retired launches stay retired across hub.stop() + hub.resume().
+    hub.stop();
+    const restarted = streamHub(root);
+    restarted.hub.resume();
+    const postRestart = connect(restarted.hub.address);
+    postRestart.on("error", () => {});
+    postRestart.resume();
+    const postClosed = new Promise<void>((resolve) => postRestart.once("close", resolve));
+    postRestart.on("connect", () => postRestart.write(envelopeLine(key2, { conversationDelta: { kind: "text", delta: "zombie" } })));
+    await postClosed;
+    expect(restarted.deltas).toEqual([]);
+  });
+
+  it("loads generated pi, omp, and omo extensions under a real child process, streams through publishConversationDelta, and exits without hanging", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "ahn-")));
+    roots.push(root);
+    const frames: ConversationDeltaMessage[] = [];
+    const waiters: { match: () => boolean; resolve: () => void }[] = [];
+    const off = onConversationDelta((frame) => {
+      frames.push(frame);
+      for (let i = waiters.length - 1; i >= 0; i--) {
+        if (waiters[i]!.match()) waiters.splice(i, 1)[0]!.resolve();
+      }
+    });
+    const waitUntil = (match: () => boolean) => new Promise<void>((resolve) => {
+      if (match()) resolve();
+      else waiters.push({ match, resolve });
+    });
+    try {
+      const hub = new ApprovalHub(join(root, "h"), [piApprovals, ompApprovals, omoApprovals], {
+        onDelta: (paneId, _kind, delta) => publishConversationDelta(paneId, delta),
+      });
+      started.push(hub);
+      const nodeBin = Bun.which("node");
+      const cases = [
+        { kind: "pi", version: "1.4.0", pane: "pane-pi", ctx: "{ mode: 'tui' }", extra: "" },
+        { kind: "omp", version: "18.14.0", pane: "pane-omp", ctx: "{ mode: 'tui', agent: { kind: 'main', depth: 0 } }", extra: "" },
+        { kind: "omo", version: "5.1.92", pane: "pane-omo", ctx: "{ mode: 'tui' }", extra: "sessionKind: 'interactive', events: { on() {} }," },
+      ] as const;
+
+      for (const item of cases) {
+        const args = hub.launchArgs(item.kind, item.pane, [], item.version)!;
+        const extFile = args[args.indexOf("-e") + 1]!;
+        const runner = `
+          import ext from ${JSON.stringify(extFile)};
+          const handlers = new Map();
+          ext({ ${item.extra} on: (name, fn) => handlers.set(name, fn) });
+          const ctx = ${item.ctx};
+          handlers.get("agent_start")?.({ type: "agent_start" }, ctx);
+          handlers.get("message_start")?.({ type: "message_start", message: { role: "assistant" } }, ctx);
+          handlers.get("message_update")?.({ type: "message_update", message: { role: "assistant" }, assistantMessageEvent: { type: "thinking_delta", contentIndex: 0, delta: "plan " } }, ctx);
+          handlers.get("message_update")?.({ type: "message_update", message: { role: "assistant" }, assistantMessageEvent: { type: "text_delta", contentIndex: 1, delta: "hi " } }, ctx);
+          handlers.get("message_update")?.({ type: "message_update", message: { role: "assistant" }, assistantMessageEvent: { type: "text_delta", contentIndex: 1, delta: ${JSON.stringify(item.kind)} } }, ctx);
+          handlers.get("message_end")?.({ type: "message_end", message: { role: "assistant", stopReason: "stop" } }, ctx);
+          // Hold stdin open until parent confirms delivery, then release it without firing session_shutdown
+          // or calling process.exit(): the child must still exit promptly because stream handles are unref'd.
+          await new Promise((resolve) => { process.stdin.resume(); process.stdin.once("end", resolve); });
+        `;
+        const cmd = nodeBin !== null ? [nodeBin, "--input-type=module", "-e", runner] : [process.execPath, "-e", runner];
+        const child = Bun.spawn(cmd, { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+        await waitUntil(() => frames.some((f) => f.pane_id === item.pane && f.reset === true && f.final === true));
+        child.stdin.end();
+        const stderr = await new Response(child.stderr).text();
+        expect(await child.exited, `${item.kind} stderr: ${stderr}`).toBe(0);
+        const paneFrames = frames.filter((f) => f.pane_id === item.pane);
+        expect(paneFrames.filter((f) => f.kind === "thinking").map((f) => f.delta ?? "").join("")).toBe("plan ");
+        expect(paneFrames.filter((f) => f.kind === "text").map((f) => f.delta ?? "").join("")).toBe(`hi ${item.kind}`);
+      }
+    } finally {
+      off();
+    }
+  }, 10_000);
 });

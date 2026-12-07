@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { PaneContext } from "../../shared/protocol.ts";
+import type { ConversationDeltaEvent } from "../conversation-delta.ts";
 import { parsedByPublicPrompt } from "../dialogs/shared.ts";
 import { parseInteractivePrompt } from "../prompt.ts";
 import { ApprovalHub } from "./hub.ts";
@@ -17,12 +18,15 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-function hubIn(onContext?: (paneId: string, context: PaneContext | null) => void) {
+function hubIn(
+  onContext?: (paneId: string, context: PaneContext | null) => void,
+  onDelta?: (paneId: string, kind: string, delta: ConversationDeltaEvent) => void,
+) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "omph-")));
   roots.push(root);
   const waiting: (() => void)[] = [];
   const settling: (() => void)[] = [];
-  const options = { onHeld: () => waiting.shift()?.(), onSettled: () => settling.shift()?.(), onContext };
+  const options = { onHeld: () => waiting.shift()?.(), onSettled: () => settling.shift()?.(), onContext, onDelta };
   const hub = new ApprovalHub(join(root, "h"), [ompApprovals], options);
   started.push(hub);
   return { hub, held: () => new Promise<void>((resolve) => waiting.push(resolve)), settled: () => new Promise<void>((resolve) => settling.push(resolve)) };
@@ -50,7 +54,8 @@ async function loaded(args: string[], mode = "tui", getContextUsage?: () => { to
     }),
   };
   extension({ on: (name: string, handler: (event: unknown, ctx?: unknown) => unknown) => handlers.set(name, handler) });
-  const run = (type: string) => handlers.get(type)?.({ type }, { mode, hasUI: true, ui, agent: { kind, depth: 0 }, getContextUsage });
+  const run = (type: string, extra: Record<string, unknown> = {}, ctxKind: "main" | "sub" = kind) =>
+    handlers.get(type)?.({ type, ...extra }, { mode, hasUI: true, ui, agent: { kind: ctxKind, depth: 0 }, getContextUsage });
   run("session_start");
   /** what omp does for one bash call: its `tool_call` event, then its approval dialog */
   const call = (command: string, prompt = bashPrompt(command), id = "call-1") => {
@@ -227,4 +232,55 @@ describe.skipIf(!posix)("omp's approval hook", () => {
     expect(omp19).toMatchObject({ kind: "approval", title: "Allow tool: bash", options: [{ label: "Approve" }, { label: "Approve bash for this session" }, { label: "Deny" }] });
     expect(parsedByPublicPrompt.get(omp19)).toMatchObject({ approvalCommand: "touch qa19.flag" });
   });
+
+  it("streams live deltas from the main TUI agent while isolating depth-zero subagents and resetting on session switches", async () => {
+    const received: { paneId: string; kind: string; delta: ConversationDeltaEvent }[] = [];
+    const waiters: { match: () => boolean; resolve: () => void }[] = [];
+    const waitUntil = (match: () => boolean) => new Promise<void>((resolve) => {
+      if (match()) resolve();
+      else waiters.push({ match, resolve });
+    });
+    const { hub } = hubIn(undefined, (paneId, kind, delta) => {
+      received.push({ paneId, kind, delta });
+      for (let i = waiters.length - 1; i >= 0; i--) {
+        if (waiters[i]!.match()) waiters.splice(i, 1)[0]!.resolve();
+      }
+    });
+
+    const args = hub.launchArgs("omp", "p1", [], "18.14.0")!;
+    const main = await loaded(args, "tui", undefined, "main");
+    const sub = await loaded(args, "tui", undefined, "sub");
+    const rpc = await loaded(args, "rpc", undefined, "main");
+
+    // Subagent and RPC instances must emit zero deltas or resets into the main pane.
+    for (const ignored of [sub, rpc]) {
+      ignored.run("agent_start");
+      ignored.run("message_start", { message: { role: "assistant" } });
+      ignored.run("message_update", { message: { role: "assistant" }, assistantMessageEvent: { type: "thinking_delta", contentIndex: 0, delta: "secret thought" } });
+      ignored.run("message_update", { message: { role: "assistant" }, assistantMessageEvent: { type: "text_delta", contentIndex: 1, delta: "secret text" } });
+      ignored.run("message_end", { message: { role: "assistant", stopReason: "stop" } });
+      ignored.run("session_shutdown");
+    }
+
+    main.run("agent_start");
+    main.run("message_start", { message: { role: "assistant" } });
+    main.run("message_update", { message: { role: "assistant" }, assistantMessageEvent: { type: "thinking_delta", contentIndex: 0, delta: "Planning..." } });
+    // A subagent shutting down mid-stream (both separate instance and shared handler closure) must not close or reset the main stream.
+    sub.run("session_shutdown");
+    main.run("session_shutdown", {}, "sub");
+    main.run("message_update", { message: { role: "assistant" }, assistantMessageEvent: { type: "text_delta", contentIndex: 1, delta: "Hello from omp!" } });
+    main.run("message_end", { message: { role: "assistant", stopReason: "stop" } });
+    await waitUntil(() => received.some((e) => "reset" in e.delta && e.delta.final === true));
+
+    expect(received.filter((e) => !("reset" in e.delta) && e.delta.kind === "thinking").map((e) => !("reset" in e.delta) ? e.delta.delta : "").join("")).toBe("Planning...");
+    expect(received.filter((e) => !("reset" in e.delta) && e.delta.kind === "text").map((e) => !("reset" in e.delta) ? e.delta.delta : "").join("")).toBe("Hello from omp!");
+    expect(received.every((e) => e.paneId === "p1" && e.kind === "omp")).toBe(true);
+
+    // Switching sessions while settling clears the overlay with a non-final reset.
+    const beforeSwitch = received.length;
+    main.run("session_switch");
+    await waitUntil(() => received.slice(beforeSwitch).some((e) => "reset" in e.delta));
+    expect(received.at(-1)).toEqual({ paneId: "p1", kind: "omp", delta: { reset: true } });
+    main.run("session_shutdown");
+  }, 3_000);
 });

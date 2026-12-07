@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { PaneContext } from "../../shared/protocol.ts";
+import type { ConversationDeltaEvent } from "../conversation-delta.ts";
 import { parsedByPublicPrompt } from "../dialogs/shared.ts";
 import { parseInteractivePrompt } from "../prompt.ts";
 import { ApprovalHub } from "./hub.ts";
@@ -27,7 +28,10 @@ const CALL = asked.request.tool.callID;
 /** What OmO 5.1.81 told an extension of its runs, in the order it told them (the fixture says how it was recorded). */
 const runs = JSON.parse(readFileSync(new URL("../fixtures/omo-agent-runs-5.1.81.json", import.meta.url), "utf8")) as Record<string, { type: string }[]>;
 
-function hubIn(onContext?: (paneId: string, context: PaneContext | null) => void) {
+function hubIn(
+  onContext?: (paneId: string, context: PaneContext | null) => void,
+  onDelta?: (paneId: string, kind: string, delta: ConversationDeltaEvent) => void,
+) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "omh-")));
   roots.push(root);
   const waiting: (() => void)[] = [];
@@ -41,6 +45,7 @@ function hubIn(onContext?: (paneId: string, context: PaneContext | null) => void
       for (const wait of turning.filter((wait) => turns.length >= wait.count)) { turning.splice(turning.indexOf(wait), 1); wait.resolve(); }
     },
     onContext,
+    onDelta,
   };
   const hub = new ApprovalHub(join(root, "h"), [omoApprovals], options);
   started.push(hub);
@@ -53,7 +58,13 @@ function hubIn(onContext?: (paneId: string, context: PaneContext | null) => void
 interface Dialog { title: string; options: string[]; signal: AbortSignal | undefined; choose: (label: string | undefined) => void }
 
 /** OmO's side of the extension: its session's UI, whose `select` the permission system opens its dialog with. */
-async function loaded(args: string[], hasUI = true, getContextUsage?: () => { tokens: number | null; contextWindow: number; percent: number | null }) {
+async function loaded(
+  args: string[],
+  hasUI = true,
+  getContextUsage?: () => { tokens: number | null; contextWindow: number; percent: number | null },
+  sessionKind?: "interactive" | "worker",
+  mode?: "tui" | "rpc" | "print",
+) {
   const { default: extension } = await import(args[args.indexOf("-e") + 1]!) as { default: (pi: unknown) => void };
   const handlers = new Map<string, (...rest: unknown[]) => void>();
   const listeners = new Map<string, (data: unknown) => void>();
@@ -64,9 +75,13 @@ async function loaded(args: string[], hasUI = true, getContextUsage?: () => { to
       dialogs.push({ title, options, signal: opts?.signal, choose: resolve });
     }),
   };
-  extension({ on: (name: string, handler: (...rest: unknown[]) => void) => handlers.set(name, handler), events: { on: (name: string, listener: (data: unknown) => void) => listeners.set(name, listener) } });
+  extension({
+    ...(sessionKind !== undefined ? { sessionKind } : {}),
+    on: (name: string, handler: (...rest: unknown[]) => void) => handlers.set(name, handler),
+    events: { on: (name: string, listener: (data: unknown) => void) => listeners.set(name, listener) },
+  });
   /** what OmO tells its extensions of a run */
-  const run = (event: { type: string }) => handlers.get(event.type)?.(event, { hasUI, ui, getContextUsage });
+  const run = (event: Record<string, unknown> & { type: string }) => handlers.get(event.type)?.(event, { hasUI, ...(mode !== undefined ? { mode } : {}), ui, getContextUsage });
   run({ type: "session_start" });
   /** what the permission system does for one request: announce it, then ask in its dialog */
   const ask = (request: unknown = asked.request, title = asked.title, options = asked.options, call = CALL) => {
@@ -225,4 +240,65 @@ describe.skipIf(!posix)("OmO's approval hook", () => {
     expect(prompt).toMatchObject({ kind: "question" });
     expect(parsedByPublicPrompt.get(prompt)?.approvalCommand).toBeNull();
   });
+
+  it("streams interactive OmO deltas, clears retries non-finally, and isolates worker sessions", async () => {
+    const received: { paneId: string; kind: string; delta: ConversationDeltaEvent }[] = [];
+    const waiters: { match: () => boolean; resolve: () => void }[] = [];
+    const waitUntil = (match: () => boolean) => new Promise<void>((resolve) => {
+      if (match()) resolve();
+      else waiters.push({ match, resolve });
+    });
+    const { hub, turns, told } = hubIn(undefined, (paneId, kind, delta) => {
+      received.push({ paneId, kind, delta });
+      for (let i = waiters.length - 1; i >= 0; i--) {
+        if (waiters[i]!.match()) waiters.splice(i, 1)[0]!.resolve();
+      }
+    });
+
+    const args = hub.launchArgs("omo", "p1", [], "5.1.92")!;
+    const main = await loaded(args, true, undefined, "interactive", "tui");
+    const worker = await loaded(args, false, undefined, "worker");
+    const legacyHeadlessWorker = await loaded(args, false, undefined, undefined);
+    const rpcSession = await loaded(args, true, undefined, "interactive", "rpc");
+
+    // Worker, legacy headless (hasUI: false), and RPC sessions must emit zero deltas into the TUI pane.
+    for (const ignored of [worker, legacyHeadlessWorker, rpcSession]) {
+      ignored.run({ type: "agent_start" });
+      ignored.run({ type: "message_start", message: { role: "assistant" } });
+      ignored.run({ type: "message_update", message: { role: "assistant" }, assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "ignored-only" } });
+      ignored.run({ type: "message_end", message: { role: "assistant", stopReason: "stop" } });
+      ignored.run({ type: "session_shutdown" });
+    }
+    // RPC session with hasUI: true must also leave its approval dialog untouched (not raced against hub).
+    const rpcChoice = rpcSession.ask();
+    rpcSession.dialogs.at(-1)!.choose("Allow once");
+    expect(await rpcChoice).toBe("Allow once");
+    expect(hub.held("p1")).toEqual([]);
+
+    // Attempt 1 streams partial text then hits a retryable failure: must drop with non-final reset.
+    main.run({ type: "agent_start" });
+    main.run({ type: "message_start", message: { role: "assistant" } });
+    main.run({ type: "message_update", message: { role: "assistant" }, assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "partial " } });
+    main.run({ type: "agent_end", willRetry: true });
+    await waitUntil(() => received.some((e) => "reset" in e.delta));
+    expect(received.at(-1)).toEqual({ paneId: "p1", kind: "omo", delta: { reset: true } });
+
+    // Retry succeeds and streams thinking + final answer cleanly.
+    const beforeRetry = received.length;
+    main.run({ type: "agent_start" });
+    main.run({ type: "message_start", message: { role: "assistant" } });
+    main.run({ type: "message_update", message: { role: "assistant" }, assistantMessageEvent: { type: "thinking_delta", contentIndex: 0, delta: "Retrying..." } });
+    main.run({ type: "message_update", message: { role: "assistant" }, assistantMessageEvent: { type: "text_delta", contentIndex: 1, delta: "Final answer." } });
+    main.run({ type: "message_end", message: { role: "assistant", stopReason: "stop" } });
+    main.run({ type: "agent_end", willRetry: false });
+    await waitUntil(() => received.slice(beforeRetry).some((e) => "reset" in e.delta && e.delta.final === true));
+    await told(3);
+
+    expect(turns).toEqual(["p1 omo began", "p1 omo began", "p1 omo ended"]);
+    const retryFrames = received.slice(beforeRetry);
+    expect(retryFrames.filter((e) => !("reset" in e.delta) && e.delta.kind === "thinking").map((e) => !("reset" in e.delta) ? e.delta.delta : "").join("")).toBe("Retrying...");
+    expect(retryFrames.filter((e) => !("reset" in e.delta) && e.delta.kind === "text").map((e) => !("reset" in e.delta) ? e.delta.delta : "").join("")).toBe("Final answer.");
+    expect(retryFrames.filter((e) => "reset" in e.delta)).toEqual([{ paneId: "p1", kind: "omo", delta: { reset: true, final: true } }]);
+    main.run({ type: "session_shutdown" });
+  }, 3_000);
 });

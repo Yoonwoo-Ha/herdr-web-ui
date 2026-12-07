@@ -8,6 +8,29 @@ import {
 } from "./conversationStream.ts";
 
 describe("conversationStream", () => {
+  it("hands identical replies on either side of a tool to their own recorded step", () => {
+    const user: ConversationTurn = { role: "user", ts: "1", parts: [{ kind: "text", text: "Check" }] };
+    const done = { kind: "text", text: "Done." } as const;
+    const stepOne: ConversationTurn = { role: "assistant", ts: "2", parts: [
+      done, { kind: "tool", name: "bash", input: "ls", output: "", summary: "ls" },
+    ] };
+    const before = { historyId: "h1", turnCount: 1, lastTurn: user };
+    const snapshot = { historyId: "h1", turns: [user, stepOne], liveStatus: true };
+    const frame = { type: "conversation-delta", pane_id: "p1" } as const;
+    const delta = { ...frame, kind: "text", delta: "Done." } as const;
+    const final = { ...frame, reset: true, final: true } as const;
+    const first = applyConversationDelta(null, { ...delta, item_id: "m1:t" }, before);
+    const firstEnd = applyConversationDelta(first, final, before);
+    // Neither message knew the first assistant record when its initial delta arrived.
+    const second = applyConversationDelta(firstEnd, { ...delta, item_id: "m2:t" }, before);
+    const secondEnd = applyConversationDelta(second, final, before);
+    const drawn = (overlay: typeof first) => mergeLiveStreamTail(stepOne, reconcileLiveStreamOverlay(overlay, snapshot), null).turn?.parts;
+    expect([drawn(first), drawn(firstEnd), drawn(second), drawn(secondEnd)]).toEqual([
+      stepOne.parts, stepOne.parts, [...stepOne.parts, done], [...stepOne.parts, done],
+    ]);
+    const recorded = { ...stepOne, parts: [...stepOne.parts, done] };
+    expect(reconcileLiveStreamOverlay(secondEnd, { ...snapshot, turns: [user, recorded] })).toBeNull();
+  });
   it.each(["text", "thinking"] as const)("does not repeat an item-ID %s suffix after a dropped delta", (kind) => {
     const partial: ConversationTurn = { role: "assistant", ts: null, parts: [{ kind, text: "First." }] };
     const ctx = { historyId: "h1", turnCount: 1, lastTurn: partial };
@@ -198,5 +221,216 @@ describe("conversationStream", () => {
     ];
     const settled = reconcileLiveStreamOverlay(overlay, { historyId: "h1", turns: fullTurns, liveStatus: false });
     expect(settled).toBeNull();
+  });
+
+  it("retires a pre-tool commentary overlay once the transcript commits text followed by a tool call, without duplicating it", () => {
+    const userTurn: ConversationTurn = { role: "user", ts: "2026-01-01T00:00:00Z", parts: [{ kind: "text", text: "Check status" }] };
+    let overlay = applyConversationDelta(
+      null,
+      { type: "conversation-delta", pane_id: "p1", kind: "thinking", delta: "Inspecting git state", item_id: "m1:r0" },
+      { historyId: "h1", turnCount: 1, lastTurn: userTurn },
+    );
+    overlay = applyConversationDelta(
+      overlay,
+      { type: "conversation-delta", pane_id: "p1", kind: "text", delta: "Let me check.", item_id: "m1:t1" },
+      { historyId: "h1", turnCount: 1, lastTurn: userTurn },
+    );
+    overlay = applyConversationDelta(
+      overlay,
+      { type: "conversation-delta", pane_id: "p1", reset: true, final: true },
+      { historyId: "h1", turnCount: 1, lastTurn: userTurn },
+    );
+    expect(overlay?.settling).toBe(true);
+
+    const step1Committed: ConversationTurn[] = [
+      userTurn,
+      {
+        role: "assistant",
+        ts: "2026-01-01T00:00:01Z",
+        parts: [
+          { kind: "thinking", text: "Inspecting git state" },
+          { kind: "text", text: "Let me check." },
+          { kind: "tool", name: "bash", summary: "git status", input: "git status", output: "" },
+        ],
+      },
+    ];
+    const reconciled = reconcileLiveStreamOverlay(overlay, { historyId: "h1", turns: step1Committed, liveStatus: true });
+    expect(reconciled).toBeNull();
+    expect(mergeLiveStreamTail(step1Committed.at(-1), reconciled, null).turn?.parts).toEqual(step1Committed[1]!.parts);
+
+    // A second step in the same turn with identical commentary text stays visible until step 2 lands after step 1's parts.
+    let step2 = applyConversationDelta(
+      null,
+      { type: "conversation-delta", pane_id: "p1", kind: "text", delta: "Let me check.", item_id: "m2:t0" },
+      { historyId: "h1", turnCount: step1Committed.length, lastTurn: step1Committed.at(-1) },
+    );
+    step2 = applyConversationDelta(
+      step2,
+      { type: "conversation-delta", pane_id: "p1", reset: true, final: true },
+      { historyId: "h1", turnCount: step1Committed.length, lastTurn: step1Committed.at(-1) },
+    );
+    expect(reconcileLiveStreamOverlay(step2, { historyId: "h1", turns: step1Committed, liveStatus: true })).toBe(step2);
+
+    const step2Committed: ConversationTurn[] = [
+      userTurn,
+      {
+        role: "assistant",
+        ts: "2026-01-01T00:00:01Z",
+        parts: [
+          ...step1Committed[1]!.parts,
+          { kind: "text", text: "Let me check." },
+          { kind: "tool", name: "read", summary: "README.md", input: "README.md", output: "" },
+        ],
+      },
+    ];
+    expect(reconcileLiveStreamOverlay(step2, { historyId: "h1", turns: step2Committed, liveStatus: true })).toBeNull();
+  });
+
+  it("does not prematurely retire an active non-settling stream via pre-tool prefix match, and retires cleanly once finalized", () => {
+    const userTurn: ConversationTurn = { role: "user", ts: "2026-01-01T00:00:00Z", parts: [{ kind: "text", text: "Run tests" }] };
+    // Scenario 1: Step 1 streamed partial text ("Let me ") while disk already flushed [text("Let me check."), tool("bash")].
+    // Must keep the active overlay until final reset so chunk 2 ("check.") cannot strand past the tool.
+    let overlay = applyConversationDelta(
+      null,
+      { type: "conversation-delta", pane_id: "p1", kind: "text", delta: "Let me ", item_id: "m1:t" },
+      { historyId: "h1", turnCount: 1, lastTurn: userTurn },
+    );
+    const committed: ConversationTurn[] = [
+      userTurn,
+      {
+        role: "assistant",
+        ts: "2026-01-01T00:00:01Z",
+        parts: [
+          { kind: "text", text: "Let me check." },
+          { kind: "tool", name: "bash", summary: "bun test", input: "bun test", output: "" },
+        ],
+      },
+    ];
+    expect(reconcileLiveStreamOverlay(overlay, { historyId: "h1", turns: committed, liveStatus: true })).toBe(overlay);
+    overlay = applyConversationDelta(overlay, { type: "conversation-delta", pane_id: "p1", kind: "text", delta: "check.", item_id: "m1:t" }, { historyId: "h1", turnCount: 2, lastTurn: committed[1] });
+    overlay = applyConversationDelta(overlay, { type: "conversation-delta", pane_id: "p1", reset: true, final: true }, { historyId: "h1", turnCount: 2, lastTurn: committed[1] });
+    expect(reconcileLiveStreamOverlay(overlay, { historyId: "h1", turns: committed, liveStatus: true })).toBeNull();
+
+    // Scenario 2: Step 2's 1-character first token ("L") must not be wiped when Step 1's [text("Let me check."), tool] lands.
+    const step2 = applyConversationDelta(
+      null,
+      { type: "conversation-delta", pane_id: "p1", kind: "text", delta: "L", item_id: "m2:t" },
+      { historyId: "h1", turnCount: 1, lastTurn: userTurn },
+    );
+    expect(reconcileLiveStreamOverlay(step2, { historyId: "h1", turns: committed, liveStatus: true })).toBe(step2);
+  });
+
+  it("preserves base metadata on resync so Step 2 recovery is not broken by Step 1 pre-tool text", () => {
+    const userTurn: ConversationTurn = { role: "user", ts: "2026-01-01T00:00:00Z", parts: [{ kind: "text", text: "Go" }] };
+    const step1: ConversationTurn = {
+      role: "assistant",
+      ts: "2026-01-01T00:00:01Z",
+      parts: [
+        { kind: "text", text: "Checking files." },
+        { kind: "tool", name: "bash", summary: "ls", input: "ls", output: "ok" },
+      ],
+    };
+    const ctx = { historyId: "h1", turnCount: 2, lastTurn: step1 };
+    let overlay = applyConversationDelta(null, { type: "conversation-delta", pane_id: "p1", reset: true, resync: true }, ctx);
+    expect(overlay?.baseAssistantPartCount).toBe(2);
+    overlay = applyConversationDelta(overlay, { type: "conversation-delta", pane_id: "p1", kind: "text", delta: "files.", item_id: "m2:t" }, ctx);
+    const reconciled = reconcileLiveStreamOverlay(overlay, { historyId: "h1", turns: [userTurn, step1], liveStatus: true });
+    expect(reconciled).toBe(overlay);
+    expect(reconciled?.recoverText).toBe(true);
+  });
+
+  it("retires pre-tool commentary at the pagination boundary and when persisted thinking is omitted", () => {
+    // At the 50-prompt page limit, turns.length stays constant while a new turn replaces the oldest prompt.
+    const previousCompleted: ConversationTurn = {
+      role: "assistant",
+      ts: "2026-01-01T00:00:00Z",
+      end_ts: "2026-01-01T00:00:01Z",
+      parts: [
+        { kind: "text", text: "old1" },
+        { kind: "tool", name: "bash", summary: "1", input: "1", output: "" },
+        { kind: "text", text: "old2" },
+        { kind: "tool", name: "bash", summary: "2", input: "2", output: "" },
+        { kind: "text", phase: "final_answer", text: "Old answer." },
+      ],
+    };
+    let overlay = applyConversationDelta(
+      null,
+      { type: "conversation-delta", pane_id: "p1", kind: "thinking", delta: "Redacted thought", item_id: "m1:r" },
+      { historyId: "h1", turnCount: 50, lastTurn: previousCompleted },
+    );
+    overlay = applyConversationDelta(
+      overlay,
+      { type: "conversation-delta", pane_id: "p1", kind: "text", delta: "Inspecting...", item_id: "m1:t" },
+      { historyId: "h1", turnCount: 50, lastTurn: previousCompleted },
+    );
+    overlay = applyConversationDelta(
+      overlay,
+      { type: "conversation-delta", pane_id: "p1", reset: true, final: true },
+      { historyId: "h1", turnCount: 50, lastTurn: previousCompleted },
+    );
+
+    // New turn lands at the same paginated length (<= 50) with only 2 parts and thinking omitted/redacted.
+    const pagedNewTurn: ConversationTurn = {
+      role: "assistant",
+      ts: "2026-01-01T00:01:00Z",
+      parts: [
+        { kind: "text", text: "Inspecting..." },
+        { kind: "tool", name: "bash", summary: "git status", input: "git status", output: "" },
+      ],
+    };
+    expect(reconcileLiveStreamOverlay(overlay, { historyId: "h1", turns: [pagedNewTurn], liveStatus: true })).toBeNull();
+  });
+
+  it("retires multi-block pre-tool and final assistant overlays joined with blank lines", () => {
+    const userTurn: ConversationTurn = { role: "user", ts: "2026-01-01T00:00:00Z", parts: [{ kind: "text", text: "Explain" }] };
+    let overlay = applyConversationDelta(
+      null,
+      { type: "conversation-delta", pane_id: "p1", kind: "text", delta: "Block one.\n\nBlock two.", item_id: "m1:t" },
+      { historyId: "h1", turnCount: 1, lastTurn: userTurn },
+    );
+    overlay = applyConversationDelta(
+      overlay,
+      { type: "conversation-delta", pane_id: "p1", reset: true, final: true },
+      { historyId: "h1", turnCount: 1, lastTurn: userTurn },
+    );
+
+    const multiBlockPreTool: ConversationTurn[] = [
+      userTurn,
+      {
+        role: "assistant",
+        ts: "2026-01-01T00:00:01Z",
+        parts: [
+          { kind: "text", text: "Block one." },
+          { kind: "text", text: "Block two." },
+          { kind: "tool", name: "bash", summary: "ls", input: "ls", output: "" },
+        ],
+      },
+    ];
+    expect(reconcileLiveStreamOverlay(overlay, { historyId: "h1", turns: multiBlockPreTool, liveStatus: true })).toBeNull();
+
+    // Multi-block final answer (even with identical repeated blocks) also reconciles cleanly.
+    let repeated = applyConversationDelta(
+      null,
+      { type: "conversation-delta", pane_id: "p1", kind: "text", delta: "Ok.\n\nOk.", item_id: "m2:t" },
+      { historyId: "h1", turnCount: 1, lastTurn: userTurn },
+    );
+    repeated = applyConversationDelta(
+      repeated,
+      { type: "conversation-delta", pane_id: "p1", reset: true, final: true },
+      { historyId: "h1", turnCount: 1, lastTurn: userTurn },
+    );
+    const repeatedFinal: ConversationTurn[] = [
+      userTurn,
+      {
+        role: "assistant",
+        ts: "2026-01-01T00:00:01Z",
+        end_ts: "2026-01-01T00:00:02Z",
+        parts: [
+          { kind: "text", text: "Ok." },
+          { kind: "text", phase: "final_answer", text: "Ok." },
+        ],
+      },
+    ];
+    expect(reconcileLiveStreamOverlay(repeated, { historyId: "h1", turns: repeatedFinal, liveStatus: false })).toBeNull();
   });
 });

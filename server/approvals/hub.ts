@@ -32,6 +32,7 @@ import { createServer, type Server, type Socket } from "node:net";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { PaneContext } from "../../shared/protocol.ts";
 import { settingsFile } from "../claude-settings-file.ts";
+import type { ConversationDeltaEvent } from "../conversation-delta.ts";
 import { readStateDocument, writeStateDocument } from "../state-document.ts";
 import { COMPILED, projectSafeCommand, ROOT } from "../entries.ts";
 import { readProcessBirth } from "../process-owner.ts";
@@ -158,6 +159,8 @@ export interface ApprovalAdapter {
   session?(event: unknown): SessionEvent | null;
   /** A sample from the running session: null for no measurement, undefined for other events. */
   context?(event: unknown): PaneContext | null | undefined;
+  /** A live text/thinking stream delta or reset told by the agent's extension, else null. */
+  delta?(event: unknown): ConversationDeltaEvent | null;
   /** The decision a card option is, or null for an option that goes to the dialog as its keys. */
   decision(label: string): ApprovalDecision | null;
   /**
@@ -179,6 +182,15 @@ interface Launch {
    */
   files?: string[];
   owner?: { pid: number; start: number | null; watch: ReturnType<typeof setInterval> };
+  streams?: Set<Socket>;
+  /** the stream socket that last sent a non-reset delta for this launch */
+  activeStream?: Socket;
+  /** true while deltas have been forwarded without a subsequent full reset */
+  streamActive?: boolean;
+  /** true while the pane may hold a live or settling overlay from this launch */
+  streamed?: boolean;
+  /** set once herdr observes the pane leave this launch's agent kind */
+  deltaRetired?: boolean;
 }
 
 /** Only the launch whose agent herdr saw in front may keep reporting after that sighting. */
@@ -212,6 +224,14 @@ const HELD_MS = 600_000;
 /** Under the shortest limit on a socket's path (104 bytes on macOS), with room for its terminating byte. */
 const SOCKET_PATH_MAX = 100;
 const LAUNCHES_MAX = 256;
+/** The most concurrent persistent delta stream sockets kept for a single launch. */
+const STREAMS_PER_LAUNCH_MAX = 4;
+/** The most concurrent unauthenticated connections awaiting their first newline. */
+const INITIAL_SOCKETS_MAX = 64;
+/** Unauthenticated connections that send no complete line within this window are closed. */
+const INITIAL_TIMEOUT_MS = 5_000;
+/** Bounded per-stream-socket nonce history to block non-consecutive replays (A, B, A). */
+const STREAM_NONCES_MAX = 4_096;
 /** The most of a card's body the bridge and the card show (finishPrompt, promptWords). */
 const CARD_BODY_MAX = 12_000;
 const SOCKET_NAME = "hub.sock";
@@ -285,6 +305,7 @@ export class ApprovalHub {
   /** each pane's agent's session, as its hook last told, with the launch whose hook told it */
   private readonly sessions = new Map<string, ToldSession & { launch: Launch }>();
   private readonly contexts = new Map<string, ContextLaunch>();
+  private readonly initialSockets = new Set<Socket>();
   private readonly adapters: ReadonlyMap<string, ApprovalAdapter>;
   private readonly platform: string;
   readonly address: string;
@@ -298,6 +319,8 @@ export class ApprovalHub {
     onCommand?: (paneId: string, kind: string, command: CommandEvent) => void;
     /** the live context of an agent started in `paneId` changed, including when its reading became unavailable */
     onContext?: (paneId: string, context: PaneContext | null) => void;
+    /** a live text/thinking delta or reset from the agent started in `paneId` */
+    onDelta?: (paneId: string, kind: string, delta: ConversationDeltaEvent) => void;
     /** what the hook runs, before its own arguments */
     relay?: readonly string[];
     /** whether an agent of this kind started now gets its hook (a setting turns pi's off); unset: every adapter's does */
@@ -360,13 +383,59 @@ export class ApprovalHub {
     const context = this.contexts.get(paneId);
     if (context === undefined) return;
     if (context.launch.adapter.kind === kind) context.seen = true;
-    else if (context.seen) this.dropContext(paneId);
+    else if (context.seen || kind !== null) this.dropContext(paneId);
   }
 
   private dropContext(paneId: string): void {
     const context = this.contexts.get(paneId);
     this.contexts.delete(paneId);
+    if (context !== undefined) this.retireDelta(context.launch);
     if (context?.sample !== undefined) this.options.onContext?.(paneId, null);
+  }
+
+  private retireDelta(launch: Launch): void {
+    const changed = launch.deltaRetired !== true;
+    launch.deltaRetired = true;
+    this.closeStreams(launch);
+    if (changed && this.launches.has(keyDigest(launch.key))) this.saveLaunches();
+  }
+
+  private trackStream(launch: Launch, socket: Socket): void {
+    const streams = launch.streams ?? (launch.streams = new Set());
+    streams.add(socket);
+    while (streams.size > STREAMS_PER_LAUNCH_MAX) {
+      const oldest = streams.values().next().value!;
+      streams.delete(oldest);
+      oldest.destroy();
+    }
+  }
+
+  private closeStreams(launch: Launch, reset = true): void {
+    const hadStream = launch.streamActive === true || launch.streamed === true;
+    launch.streamActive = false;
+    launch.streamed = false;
+    launch.activeStream = undefined;
+    if (launch.streams !== undefined) {
+      const sockets = [...launch.streams];
+      launch.streams.clear();
+      for (const socket of sockets) socket.destroy();
+    }
+    if (reset && hadStream) this.options.onDelta?.(launch.paneId, launch.adapter.kind, { reset: true });
+  }
+
+  private emitDelta(launch: Launch, delta: ConversationDeltaEvent, socket: Socket): void {
+    if ("reset" in delta) {
+      if (delta.kind === undefined) {
+        launch.streamActive = false;
+        launch.streamed = delta.final === true;
+        launch.activeStream = undefined;
+      }
+    } else {
+      launch.streamActive = true;
+      launch.streamed = true;
+      launch.activeStream = socket;
+    }
+    this.options.onDelta?.(launch.paneId, launch.adapter.kind, delta);
   }
 
   /** Whether an agent of this kind asks its approvals through the hub. */
@@ -459,7 +528,7 @@ export class ApprovalHub {
     const files = hooked.flatMap((arg) => isAbsolute(arg) && dirname(arg) === resolve(this.dir) ? [basename(arg)] : []);
     const launch = { key, paneId, adapter, ...(files.length > 0 && { files }) };
     this.launches.set(keyDigest(key), launch);
-    if (adapter.context !== undefined) this.contexts.set(paneId, { launch, seen: false });
+    if (adapter.context !== undefined || adapter.delta !== undefined) this.contexts.set(paneId, { launch, seen: false });
     if (this.launches.size > LAUNCHES_MAX) this.dropLaunch(this.launches.keys().next().value!, false);
     this.saveLaunches();
     return hooked;
@@ -486,16 +555,17 @@ export class ApprovalHub {
     if (!Array.isArray(saved)) return;
     for (const entry of saved.slice(-LAUNCHES_MAX)) {
       if (typeof entry !== "object" || entry === null) continue;
-      const { digest, pane, kind, pinned, files } = entry as Record<string, unknown>;
+      const { digest, pane, kind, pinned, files, deltaRetired } = entry as Record<string, unknown>;
       const adapter = typeof kind === "string" ? this.adapters.get(kind) : undefined;
       if (typeof digest !== "string" || !/^[0-9a-f]{64}$/.test(digest) || typeof pane !== "string" || pane === "" || adapter === undefined) continue;
       let key: string;
       try { key = readFileSync(join(this.dir, `${digest}${KEY_SUFFIX}`), "utf8"); } catch { continue; }
       if (keyDigest(key) !== digest) continue;
       const named = Array.isArray(files) ? files.filter((file): file is string => typeof file === "string" && file === basename(file) && file !== "" && file !== LAUNCH_LIST && !file.endsWith(KEY_SUFFIX)) : [];
-      const launch: Launch = { key, paneId: pane, adapter, ...(typeof pinned === "string" && { pinned }), ...(named.length > 0 && { files: named }) };
+      const retired = deltaRetired === true;
+      const launch: Launch = { key, paneId: pane, adapter, ...(typeof pinned === "string" && { pinned }), ...(named.length > 0 && { files: named }), ...(retired && { deltaRetired: true }) };
       this.launches.set(digest, launch);
-      if (adapter.context !== undefined) this.contexts.set(pane, { launch, seen: false });
+      if (!retired && (adapter.context !== undefined || adapter.delta !== undefined)) this.contexts.set(pane, { launch, seen: false });
     }
     if (this.launches.size === 0) return;
     try {
@@ -511,7 +581,7 @@ export class ApprovalHub {
   private saveLaunches(): void {
     // a hub that never listened has no launch, and no folder of its own to write into
     if (this.listener === null) return;
-    const list = [...this.launches].map(([digest, launch]) => ({ digest, pane: launch.paneId, kind: launch.adapter.kind, ...(launch.pinned !== undefined && { pinned: launch.pinned }), ...(launch.files !== undefined && { files: launch.files }) }));
+    const list = [...this.launches].map(([digest, launch]) => ({ digest, pane: launch.paneId, kind: launch.adapter.kind, ...(launch.pinned !== undefined && { pinned: launch.pinned }), ...(launch.files !== undefined && { files: launch.files }), ...(launch.deltaRetired === true && { deltaRetired: true }) }));
     try {
       writeStateDocument(join(this.dir, LAUNCH_LIST), JSON.stringify(list), false);
     } catch (error) {
@@ -525,9 +595,26 @@ export class ApprovalHub {
    * agent, so it names the pane only once hc answered (server/agent-tools/drivers/terminal.ts).
    */
   rebind(from: string, to: string): void {
+    if (from === to) return;
+    if (this.contexts.has(to)) this.dropContext(to);
+    for (const launch of this.launches.values()) {
+      if (launch.paneId === to) this.retireDelta(launch);
+    }
     let moved = false;
-    for (const launch of this.launches.values()) if (launch.paneId === from) { launch.paneId = to; moved = true; }
+    const resetKinds: string[] = [];
+    for (const launch of this.launches.values()) {
+      if (launch.paneId !== from) continue;
+      if (launch.streamActive === true || launch.streamed === true) {
+        launch.streamActive = false;
+        launch.streamed = false;
+        launch.activeStream = undefined;
+        resetKinds.push(launch.adapter.kind);
+      }
+      launch.paneId = to;
+      moved = true;
+    }
     if (moved) this.saveLaunches();
+    for (const kind of resetKinds) this.options.onDelta?.(from, kind, { reset: true });
     // what the hook told before the address was known (its mode, its session) is the terminal's too
     for (const told of [this.contexts, this.modes, this.sessions] as Map<string, unknown>[]) {
       const value = told.get(from);
@@ -544,40 +631,144 @@ export class ApprovalHub {
   }
 
   private receive(socket: Socket): void {
-    let received = "";
-    let read = false;
-    socket.setEncoding("utf8");
+    if (this.stopped || this.initialSockets.size >= INITIAL_SOCKETS_MAX) {
+      socket.destroy();
+      return;
+    }
+    this.initialSockets.add(socket);
+    const initialTimer = setTimeout(() => socket.destroy(), INITIAL_TIMEOUT_MS);
+    initialTimer.unref?.();
+    const leaveInitial = () => {
+      clearTimeout(initialTimer);
+      this.initialSockets.delete(socket);
+    };
+    let chunks: Buffer[] = [];
+    let buffered = 0;
+    let mode: "initial" | "single" | "stream" = "initial";
+    let streamDigest: string | null = null;
+    let streamLaunch: Launch | null = null;
+    const seenNonces = new Set<string>();
+    const rememberNonce = (nonce: string): boolean => {
+      if (seenNonces.has(nonce)) return false;
+      seenNonces.add(nonce);
+      if (seenNonces.size > STREAM_NONCES_MAX) seenNonces.delete(seenNonces.values().next().value!);
+      return true;
+    };
     socket.on("error", () => socket.destroy());
-    socket.on("data", (chunk: string) => {
-      if (read) return;
-      received += chunk;
-      if (received.length > LINE_MAX) return void socket.destroy();
-      const end = received.indexOf("\n");
-      if (end < 0) return;
-      read = true;
-      this.request(socket, received.slice(0, end));
+    socket.on("close", () => {
+      leaveInitial();
+      chunks = [];
+      buffered = 0;
+      if (streamLaunch === null) return;
+      const launch = streamLaunch;
+      streamLaunch = null;
+      launch.streams?.delete(socket);
+      // An abrupt EOF on the active streaming socket clears any incomplete live overlay,
+      // even if an older idle stream socket for the same launch is still open.
+      if (launch.activeStream === socket && launch.streamActive === true) {
+        launch.streamActive = false;
+        launch.streamed = false;
+        launch.activeStream = undefined;
+        this.options.onDelta?.(launch.paneId, launch.adapter.kind, { reset: true });
+      }
+    });
+    socket.on("data", (raw: Buffer | string) => {
+      if (mode === "single" || socket.destroyed) return;
+      const chunk = typeof raw === "string" ? Buffer.from(raw, "utf8") : raw;
+      let offset = 0;
+      while (!socket.destroyed && offset < chunk.length) {
+        const nl = chunk.indexOf(0x0a, offset);
+        if (nl < 0) {
+          const tail = offset === 0 ? chunk : chunk.subarray(offset);
+          if (buffered + tail.length > LINE_MAX) {
+            chunks = [];
+            buffered = 0;
+            socket.destroy();
+            return;
+          }
+          chunks.push(tail);
+          buffered += tail.length;
+          return;
+        }
+        const part = chunk.subarray(offset, nl);
+        if (buffered + part.length > LINE_MAX) {
+          chunks = [];
+          buffered = 0;
+          socket.destroy();
+          return;
+        }
+        const lineBuf = chunks.length === 0 ? part : Buffer.concat([...chunks, part]);
+        chunks = [];
+        buffered = 0;
+        offset = nl + 1;
+        const line = lineBuf.toString("utf8");
+        if (mode === "initial") {
+          leaveInitial();
+          const bound = this.request(socket, line);
+          if (bound === null) {
+            mode = "single";
+            return;
+          }
+          mode = "stream";
+          streamDigest = bound.digest;
+          streamLaunch = bound.launch;
+          rememberNonce(bound.nonce);
+          this.trackStream(bound.launch, socket);
+          this.emitDelta(bound.launch, bound.delta, socket);
+          continue;
+        }
+        if (streamDigest === null || streamLaunch === null || this.launches.get(streamDigest) !== streamLaunch) {
+          return void socket.destroy();
+        }
+        const next = this.streamDelta(streamDigest, streamLaunch, line, seenNonces);
+        if (next === null || !rememberNonce(next.nonce)) return void socket.destroy();
+        this.emitDelta(streamLaunch, next.delta, socket);
+      }
     });
   }
 
-  /** One request: refused (the connection closed, no answer) unless sealed with a known launch's key. */
-  private request(socket: Socket, line: string): void {
+  /** One line on a stream-mode socket: strictly bound to the initial launch and to delta events only. */
+  private streamDelta(expectedDigest: string, launch: Launch, line: string, seenNonces: ReadonlySet<string>): { nonce: string; delta: ConversationDeltaEvent } | null {
+    if (launch.deltaRetired === true) return null;
     const envelope = lineObject(line);
     const nonce = envelope?.["nonce"];
-    const launch = typeof envelope?.["launch"] === "string" ? this.launches.get(envelope["launch"]) : undefined;
-    if (launch === undefined || !isNonce(nonce)) return void socket.destroy();
+    if (envelope?.["launch"] !== expectedDigest || !isNonce(nonce) || seenNonces.has(nonce)) return null;
+    const named = envelope["pid"];
+    const pid = named === undefined ? undefined : isPid(named) ? named : null;
+    if (pid === null) return null;
+    const event = unseal(launch.key, "request", nonce, envelope["sealed"], pid);
+    if (event === null || Buffer.byteLength(event) > EVENT_MAX) return null;
+    let parsed: unknown;
+    try { parsed = JSON.parse(event); } catch { return null; }
+    const delta = launch.adapter.delta?.(parsed) ?? null;
+    return delta === null ? null : { nonce, delta };
+  }
+
+  /** One request: refused (the connection closed, no answer) unless sealed with a known launch's key. */
+  private request(socket: Socket, line: string): { digest: string; launch: Launch; nonce: string; delta: ConversationDeltaEvent } | null {
+    const envelope = lineObject(line);
+    const nonce = envelope?.["nonce"];
+    const digest = typeof envelope?.["launch"] === "string" ? envelope["launch"] : null;
+    const launch = digest !== null ? this.launches.get(digest) : undefined;
+    if (launch === undefined || !isNonce(nonce)) { socket.destroy(); return null; }
     // a relay of an earlier build names no process; one that does has it sealed in
     const named = envelope!["pid"];
     const pid = named === undefined ? undefined : isPid(named) ? named : null;
-    if (pid === null) return void socket.destroy();
+    if (pid === null) { socket.destroy(); return null; }
     const event = unseal(launch.key, "request", nonce, envelope!["sealed"], pid);
-    if (event === null || Buffer.byteLength(event) > EVENT_MAX) return void socket.destroy();
-    if (launch.adapter.kind === "cmd" && (pid === undefined || !this.bindCmdProcess(launch, pid))) return void socket.destroy();
+    if (event === null || Buffer.byteLength(event) > EVENT_MAX) { socket.destroy(); return null; }
+    if (launch.adapter.kind === "cmd" && (pid === undefined || !this.bindCmdProcess(launch, pid))) { socket.destroy(); return null; }
+    let parsed: unknown;
+    try { parsed = JSON.parse(event); } catch { socket.destroy(); return null; }
+    const delta = launch.adapter.delta?.(parsed) ?? null;
+    if (delta !== null) {
+      if (launch.deltaRetired === true) { socket.destroy(); return null; }
+      return { digest: digest!, launch, nonce, delta };
+    }
     const reply = (decision: ApprovalDecision | null, answered?: QuestionAnswer) => {
       if (socket.destroyed) return;
       socket.end(`${JSON.stringify({ sealed: seal(launch.key, "answer", nonce, launch.adapter.toAnswer(decision, answered)) })}\n`);
     };
-    let parsed: unknown;
-    try { parsed = JSON.parse(event); } catch { return void socket.destroy(); }
     const mode = launch.adapter.mode?.(parsed) ?? null;
     if (mode !== null) this.modes.set(launch.paneId, mode);
     const session = launch.adapter.session?.(parsed) ?? null;
@@ -587,7 +778,8 @@ export class ApprovalHub {
     // a prompt told in another mode than its launch pinned never runs: the agent may have started narrower, or moved
     if (turn?.turn === "began" && launch.pinned !== undefined && mode?.mode !== launch.pinned && launch.adapter.refusePrompt) {
       const said = launch.adapter.refusePrompt(`Ovis started this agent in its ${launch.pinned} mode, and it reports ${mode?.mode ?? "no mode"}: this prompt was not run.`);
-      return void socket.end(`${JSON.stringify({ sealed: seal(launch.key, "answer", nonce, said) })}\n`);
+      socket.end(`${JSON.stringify({ sealed: seal(launch.key, "answer", nonce, said) })}\n`);
+      return null;
     }
     const command = turn === null ? launch.adapter.command?.(parsed) ?? null : null;
     const context = launch.adapter.context?.(parsed);
@@ -606,19 +798,20 @@ export class ApprovalHub {
       }
       if (turn !== null) this.tellTurn(launch.paneId, launch.adapter.kind, turn);
       else if (command !== null) this.options.onCommand?.(launch.paneId, launch.adapter.kind, command);
-      return;
+      return null;
     }
     const wait = launch.adapter.chatWaitMs;
-    if (wait !== undefined && !this.options.chatConnected?.(launch.paneId)) return reply(null);
+    if (wait !== undefined && !this.options.chatConnected?.(launch.paneId)) { reply(null); return null; }
     const card = launch.adapter.toCard(parsed);
     // an event the adapter does not take, or a command the card could not show whole or as it is, is the terminal's: a
     // Yes allows only what the card showed
     let timer: ReturnType<typeof setTimeout> | undefined;
     const entry = card === null ? null : this.add(launch.paneId, card, launch.adapter, wait !== undefined, (decision, answered) => { clearTimeout(timer); reply(decision, answered); });
-    if (entry === null) return reply(null);
+    if (entry === null) { reply(null); return null; }
     timer = setTimeout(() => entry.settle(null), this.options.heldMs ?? wait ?? HELD_MS);
     // the agent ended its hook (answered in the terminal, or timed out)
     socket.on("close", () => entry.settle(null));
+    return null;
   }
 
   /** Also used by the app-server connection, whose turn notifications need no hook reply. */
@@ -795,6 +988,7 @@ export class ApprovalHub {
   /** A launch no request is taken for any more, and its key file, so its hook finds no key and gives no decision. */
   private dropLaunch(digest: string, save = true): void {
     const launch = this.launches.get(digest);
+    if (launch !== undefined) this.closeStreams(launch);
     if (launch?.owner) {
       clearInterval(launch.owner.watch);
       for (const entry of this.pending.get(launch.paneId) ?? []) if (entry.adapter === launch.adapter) entry.settle(null);
@@ -815,6 +1009,9 @@ export class ApprovalHub {
     this.stopped = true;
     let dropped = false;
     for (const [digest, launch] of this.launches) if (launch.owner) { this.dropLaunch(digest, false); dropped = true; }
+    for (const launch of this.launches.values()) this.closeStreams(launch);
+    for (const socket of [...this.initialSockets]) socket.destroy();
+    this.initialSockets.clear();
     if (dropped) this.saveLaunches();
     this.contexts.clear();
     this.sessions.clear();

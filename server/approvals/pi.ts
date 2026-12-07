@@ -26,9 +26,11 @@ export const ALLOW_SESSION_LABEL = "Allow all for this session";
 
 const GLUE = `
 export default function ovisApprovals(pi) {
+  const on = createListener(pi);
   // Allow all for this session, of this process only
   let allowAll = false;
-  for (const event of ["session_start", "agent_end", "model_select", "session_compact", "session_tree"]) pi.on(event, tellContext);
+  for (const event of ["session_start", "agent_end", "model_select", "session_compact", "session_tree"]) on(event, tellContext);
+  attachDeltaStream(on, (_event, ctx) => ctx?.mode === undefined || ctx.mode === "tui");
   pi.on("tool_call", async (event, ctx) => {
     const command = event?.input?.command;
     if (allowAll || event?.toolName !== "bash" || typeof command !== "string" || ctx?.mode !== "tui") return undefined;

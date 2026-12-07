@@ -71,6 +71,7 @@ import { moveLegacyStateDir } from "./update-state.ts";
 import { sweepSshDirs } from "./ssh.ts";
 import { noteHookCommand, onChatSubmitted, OpenCodePromptState, readHeldApprovals } from "./prompt.ts";
 import { readToldModes, readToldSessions } from "./conversation.ts";
+import { publishConversationDelta } from "./conversation-delta.ts";
 import { connectUpdater, type UpdateService } from "./update-api.ts";
 import { HerdrUpdater } from "./herdr-update.ts";
 import { PortalService } from "./portal.ts";
@@ -472,6 +473,7 @@ export function createServer(
     onTurn: (paneId, kind, turn) => { core.hookTurn(paneId, kind, turn); agentTools?.hookTurn(paneId, turn); },
     onCommand: (paneId, kind, command) => noteHookCommand(paneId, kind, command),
     onContext: (paneId, context) => core.hookContextChanged(paneId, context),
+    onDelta: (paneId, _kind, delta) => publishConversationDelta(paneId, delta),
     // pi's approvals stay on until a browser turns the shared setting off
     wanted: (kind) => kind !== "pi" || preferences.get().settings.piApprovals !== false,
   });

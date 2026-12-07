@@ -657,3 +657,119 @@ test("hiding ChatView discards an active live-stream overlay so a missed final r
     Object.defineProperty(globalThis, "requestAnimationFrame", { configurable: true, writable: true, value: prevGlobalRaf });
   }
 });
+
+test("draws an OMP reply before its first transcript exists and hands that mounted row to the record", async () => {
+  await loadChatTimeline();
+  const raf = (cb: FrameRequestCallback) => { cb(0); return 1; };
+  Object.defineProperty(page.window, "requestAnimationFrame", { configurable: true, value: raf });
+  Object.defineProperty(globalThis, "requestAnimationFrame", { configurable: true, writable: true, value: raf });
+  const paneId = "omp-first-reply";
+  let deliver: ((frame: ConversationDeltaFrame) => void) | null = null;
+  const listen = (cb: typeof deliver) => { deliver = cb; };
+  let recorded = false;
+  fetchSpy.mockImplementation(Object.assign(async (input: RequestInfo | URL) => {
+    if (!String(input).includes("pane/conversation")) return Response.json({ commands: [], prompt: null, outcomes: [] });
+    return Response.json(recorded ? { source: "omp-transcript", history_id: "first-session", turns: [
+      { role: "user", ts: "1", parts: [{ kind: "text", text: "Check" }] },
+      { role: "assistant", ts: "2", parts: [{ kind: "text", phase: "final_answer", text: "Answer on disk" }] },
+    ] } : { source: "scrollback", turns: [], unavailable: "not_found" });
+  }, { preconnect: globalThis.fetch.preconnect }));
+  const render = (refreshKey: number) => page.render(createElement(SettingsProvider, null, createElement(ChatView, {
+    paneId, refreshKey, connected: true, ended: false, agent: "omp", agentStatus: "working", onConversationDelta: listen,
+  })));
+  await render(0);
+  const chunk = (delta: string) => act(async () => { deliver?.({ type: "conversation-delta", pane_id: paneId, kind: "text", item_id: "m1:t", delta }); });
+  await chunk("Ans");
+  const answer = () => page.container.querySelector(".chat-turn-agent")?.closest("[data-chat-row]");
+  expect(answer()?.textContent).toContain("Ans");
+  const first = answer();
+  await chunk("wer");
+  expect(first?.textContent).toContain("Answer");
+  await act(async () => { deliver?.({ type: "conversation-delta", pane_id: paneId, reset: true, final: true }); });
+  recorded = true;
+  await render(1);
+  expect(answer() === first).toBe(true);
+  expect(first?.textContent).toContain("Answer on disk");
+  expect(page.container.querySelectorAll(".chat-turn-agent")).toHaveLength(1);
+});
+
+test("retires a settling pre-tool overlay even when the authoritative HTTP snapshot landed before final reset and follow-up returns 304", async () => {
+  const prevWindowRaf = page.window.requestAnimationFrame;
+  const prevGlobalRaf = globalThis.requestAnimationFrame;
+  const runRaf = (cb: FrameRequestCallback) => { cb(0); return 1; };
+  Object.defineProperty(page.window, "requestAnimationFrame", { configurable: true, value: runRaf });
+  Object.defineProperty(globalThis, "requestAnimationFrame", { configurable: true, writable: true, value: runRaf });
+  try {
+    let phase: "user" | "tool" = "user";
+    let deltaListener: ((frame: ConversationDeltaFrame) => void) | null = null;
+    const onConversationDelta = (listener: typeof deltaListener) => { deltaListener = listener; };
+    const toolRead = Promise.withResolvers<void>();
+
+    fetchSpy.mockImplementation(Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (!url.includes("pane/conversation")) return Response.json({ commands: [], prompt: null, outcomes: [] });
+      if (phase === "user") {
+        return new Response(JSON.stringify({
+          source: "pi-transcript",
+          history_id: "h-304",
+          turns: [{ role: "user", ts: "2026-01-01T00:00:00Z", parts: [{ kind: "text", text: "Check" }] }],
+        }), { status: 200, headers: { "content-type": "application/json", etag: "\"v1\"" } });
+      }
+      const inm = new Headers(init?.headers).get("if-none-match");
+      if (inm === "\"v2\"") return new Response(null, { status: 304, headers: { etag: "\"v2\"" } });
+      return new Response(JSON.stringify({
+        source: "pi-transcript",
+        history_id: "h-304",
+        turns: [
+          { role: "user", ts: "2026-01-01T00:00:00Z", parts: [{ kind: "text", text: "Check" }] },
+          {
+            role: "assistant",
+            ts: "2026-01-01T00:00:01Z",
+            parts: [
+              { kind: "text", text: "Checking now." },
+              { kind: "tool", name: "bash", summary: "git status", input: "git status", output: "" },
+            ],
+          },
+        ],
+      }), { status: 200, headers: { "content-type": "application/json", etag: "\"v2\"" } });
+    }, { preconnect: globalThis.fetch.preconnect }));
+
+    const onRead = (_pane: string, info: { turns: number } | null) => {
+      if (info?.turns === 2) toolRead.resolve();
+    };
+    const renderView = async (refreshKey: number) => {
+      await page.render(createElement(SettingsProvider, null, createElement(ChatView, {
+        paneId: "pi-304-pane",
+        visible: true,
+        refreshKey,
+        connected: true,
+        ended: false,
+        agent: "pi",
+        agentStatus: "working",
+        onConversationDelta,
+        onRead,
+      })));
+    };
+
+    await renderView(0);
+    await act(async () => {
+      deltaListener?.({ type: "conversation-delta", pane_id: "pi-304-pane", kind: "text", delta: "Checking now.", item_id: "m1:t" });
+    });
+
+    // HTTP snapshot lands with [text, tool] BEFORE the coalesced final reset arrives.
+    phase = "tool";
+    await renderView(1);
+    await toolRead.promise;
+    await act(async () => {});
+
+    // Now final reset arrives; even with 304 on re-fetch, "Checking now." must appear exactly once.
+    await act(async () => {
+      deltaListener?.({ type: "conversation-delta", pane_id: "pi-304-pane", reset: true, final: true });
+    });
+    const text = page.container.textContent ?? "";
+    expect(text.split("Checking now.").length - 1).toBe(1);
+  } finally {
+    Object.defineProperty(page.window, "requestAnimationFrame", { configurable: true, value: prevWindowRaf });
+    Object.defineProperty(globalThis, "requestAnimationFrame", { configurable: true, writable: true, value: prevGlobalRaf });
+  }
+});
