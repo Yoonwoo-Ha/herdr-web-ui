@@ -257,15 +257,19 @@ try {
   // not tell: scrolling up near the start loads older turns (LOAD_OLDER_PX in ChatView), which are put above with the
   // chat kept where it was, so scrollTop grows by their height, and on a loaded runner that can land before a check sees
   // the scroll (scrollTop ended above where it began, the turns 179px taller)
-  const topRow = () => page.evaluate(() => {
+  // It is read as the stroke begins: the demo's newest reply can still grow before that, and a chat at its end
+  // rightly follows it there.
+  await page.evaluate(() => {
     const view = document.querySelector<HTMLElement>(".chat-view")!;
-    const top = view.getBoundingClientRect().top;
-    const row = [...view.querySelectorAll<HTMLElement>("[data-chat-row]")].filter((node) => node.getBoundingClientRect().bottom > top)
-      .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0];
-    return row?.dataset.chatRow === undefined ? null : { key: row.dataset.chatRow, offset: row.getBoundingClientRect().top - top };
+    document.addEventListener("touchstart", () => {
+      const top = view.getBoundingClientRect().top;
+      const row = [...view.querySelectorAll<HTMLElement>("[data-chat-row]")].filter((node) => node.getBoundingClientRect().bottom > top)
+        .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0];
+      Object.assign(window, { turningFrom: row?.dataset.chatRow === undefined ? null : { key: row.dataset.chatRow, offset: row.getBoundingClientRect().top - top, scrollTop: view.scrollTop } });
+    }, { capture: true, once: true, passive: true });
+    // the turning stroke's glide comes to rest after its touchend (the check below moves on before that)
+    document.addEventListener("touchend", () => view.addEventListener("scrollend", () => Object.assign(window, { turningRested: true }), { once: true }), { capture: true, once: true });
   });
-  const rowBefore = await topRow();
-  assert.ok(rowBefore !== null, "a turn is at the top of the chat before the turning stroke");
   // A flat first move must not steal a later vertical scroll (maintainer review point 1).
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 170, y: 240 }] });
   for (const [x, y] of [[190, 242], [192, 300], [195, 360], [200, 430]] as const) {
@@ -273,14 +277,53 @@ try {
   }
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   const turningMoves = await moves();
+  const rowBefore = await page.evaluate(() => (window as unknown as { turningFrom: { key: string; offset: number; scrollTop: number } | null }).turningFrom);
+  assert.ok(rowBefore !== null, "a turn is at the top of the chat as the turning stroke begins");
   assert.ok(turningMoves.some((move) => move.trusted), "the turning stroke produces native moves");
   assert.ok(turningMoves.every((move) => !move.cancelled && !move.drawerMoved), "a flat-to-vertical stroke never belongs to the drawer");
   await page.waitForFunction(({ key, offset }) => {
     const view = document.querySelector<HTMLElement>(".chat-view");
     const row = view?.querySelector<HTMLElement>(`[data-chat-row="${CSS.escape(key)}"]`);
     return view !== null && view !== undefined && row !== null && row !== undefined && row.getBoundingClientRect().top - view.getBoundingClientRect().top > offset + 1;
-  }, rowBefore).catch(named(`the flat-to-vertical stroke scrolls the chat (scrollTop ${scrollBefore}, top turn ${rowBefore.key} at ${Math.round(rowBefore.offset)} before it)`));
+  }, rowBefore).catch(named(`the flat-to-vertical stroke scrolls the chat (scrollTop ${rowBefore.scrollTop}, top turn ${rowBefore.key} at ${Math.round(rowBefore.offset)} as it began)`));
   assert.equal(await drawer.getAttribute("aria-modal"), null, "the turning stroke leaves the drawer closed");
+  // A reply that grows the newest row as an upward stroke begins, before the stroke's first scroll reaches the
+  // page, leaves the stroke to the reader: the view is never pulled down to the new end under it (seen on #5521's CI).
+  await page.waitForFunction(() => (window as { turningRested?: boolean }).turningRested === true).catch(named("the turning stroke's glide comes to rest"));
+  await page.locator(".chat-view").evaluate((node) => { node.scrollTop = node.scrollHeight; });
+  await page.waitForFunction(() => {
+    const view = document.querySelector<HTMLElement>(".chat-view")!;
+    return view.scrollHeight - view.clientHeight - view.scrollTop <= 1;
+  }).catch(named("the chat is at its end before the streaming stroke"));
+  await page.evaluate(() => {
+    const view = document.querySelector<HTMLElement>(".chat-view")!;
+    // from where the stroke begins: the demo's own reply may still grow, and be followed, before it
+    const seen = { start: Number.NaN, highest: Number.NaN, rested: false };
+    Object.assign(window, { streamingStroke: seen });
+    document.addEventListener("touchstart", () => { seen.start = view.scrollTop; seen.highest = view.scrollTop; }, { capture: true, once: true, passive: true });
+    document.addEventListener("touchmove", () => {
+      const rows = view.querySelectorAll<HTMLElement>("[data-chat-row]");
+      const grown = document.createElement("div");
+      grown.className = "qa-streamed";
+      grown.style.height = "300px";
+      rows[rows.length - 1]!.append(grown);
+    }, { capture: true, once: true, passive: true });
+    const scrolled = () => { if (!Number.isNaN(seen.start)) seen.highest = Math.max(seen.highest, view.scrollTop); };
+    view.addEventListener("scroll", scrolled, { passive: true });
+    document.addEventListener("touchend", () => view.addEventListener("scrollend", () => {
+      seen.rested = true;
+      view.removeEventListener("scroll", scrolled);
+    }, { once: true }), { capture: true, once: true });
+  });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 170, y: 240 }] });
+  for (const y of [260, 300, 360, 430]) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 172, y }] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await moves();
+  await page.waitForFunction(() => (window as unknown as { streamingStroke: { rested: boolean } }).streamingStroke.rested)
+    .catch(named("the stroke during a streamed row comes to rest"));
+  const streaming = await page.evaluate(() => (window as unknown as { streamingStroke: { start: number; highest: number } }).streamingStroke);
+  assert.ok(streaming.highest <= streaming.start + 1, `a row streamed in as an upward stroke begins does not pull the view to the end (scrollTop ${streaming.start}, went to ${streaming.highest})`);
+  await page.evaluate(() => document.querySelectorAll(".qa-streamed").forEach((node) => node.remove()));
   await page.locator(".chat-view").evaluate((node) => { node.scrollTop = node.scrollHeight; });
   const diagonalBefore = await page.locator(".chat-view").evaluate((node) => node.scrollTop);
   await swipe(170, 240, 240, 420);
