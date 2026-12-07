@@ -21,6 +21,13 @@ export type PcStatus =
 /** What a check needs of a PC: a saved pairing, or an account PC's directory row (its verified key and relay). */
 export type ProbeTarget = Pick<RelayDevice, "server_id" | "server_public_key" | "relay" | "relays" | "direct" | "name">;
 
+/** Where a check of `device` goes (its key and every carrier): a check of another route says nothing of this one. */
+export function targetRouteKey(device: ProbeTarget): string {
+  const candidates = relayCandidates([device.relay], device.relays);
+  const direct = device.direct?.join(",") ?? "";
+  return `${device.server_id}\0${device.server_public_key}\0${candidates.join(",")}\0${direct}`;
+}
+
 /** A finished check's result. */
 export type PcFinding = Exclude<PcStatus, { kind: "checking" }>;
 

@@ -3,7 +3,8 @@ import { act, createElement } from "react";
 import { openPage } from "../page.fixture.ts";
 import { bounded } from "../../../server/relay/test-helpers.ts";
 import type { Machine } from "../../../shared/machines.ts";
-import { ACCOUNT_REREAD_MS, FOLD_CLOSE_MS, NO_ROSTER_MS, OtherPcs, otherPcId, RETRY_MS, useAccountOtherPcs, type OtherPcEvents, type OtherPcTransport } from "./otherPcs.ts";
+import { MuxProtocolError } from "../../../shared/relay-mux.ts";
+import { ACCOUNT_REREAD_MS, FOLD_CLOSE_MS, NO_ROSTER_MS, OtherPcs, otherPcId, RETRY_MS, useAccountOtherPcs, type AccountOtherPc, type OtherPcEvents, type OtherPcsDeps, type OtherPcTransport } from "./otherPcs.ts";
 
 it("reads the account's PCs again each minute while the list is in sight in a shown window, and stops once it is out of sight", async () => {
   let reads = 0;
@@ -170,7 +171,7 @@ it("tells its subscribers once the account's PCs were first read, an empty read 
       const pcs = new OtherPcs({
         open: async () => { throw new Error("no session in this test"); }, events: () => () => {}, hidden: () => false, onVisibility: () => () => {},
         setTimeout: () => () => {}, storage: null, foldKey: (machineId) => machineId,
-        account: { rows: () => [], read: async () => { if (fails) throw new Error("the account service did not answer"); } },
+        account: { rows: () => [], read: async () => { if (fails) throw new Error("the account service did not answer"); return true; } },
       });
       let told = 0;
       pcs.subscribe(() => { told += 1; });
@@ -179,4 +180,84 @@ it("tells its subscribers once the account's PCs were first read, an empty read 
       expect({ settled: pcs.accountSettled(), told }).toEqual({ settled: true, told: 1 });
     }
   } finally { warn.mockRestore(); }
+});
+
+/** One account PC whose sessions the test opens, with no timers, events or storage of its own. */
+const officeRow: AccountOtherPc = { server_id: "office", name: "Desk", relay: "wss://relay.example", server_public_key: "fixture", open: true, off: false };
+const quietDeps = {
+  events: () => () => {}, hidden: () => false, onVisibility: () => () => {}, setTimeout: () => () => {}, storage: null,
+  foldKey: (machineId: string) => machineId,
+} satisfies Omit<OtherPcsDeps, "account" | "open">;
+
+it("does not consume a new sidebar failure using an older directory read that was superseded", async () => {
+  const first = Promise.withResolvers<boolean>();
+  let readCount = 0;
+  // whether the adapter applies a read's answer (false: a newer read overtook it)
+  let applies = true;
+  const opened = Promise.withResolvers<(error: Error) => void>();
+  const pcs = new OtherPcs({
+    ...quietDeps,
+    account: { rows: () => [officeRow], read: () => ++readCount === 1 ? first.promise : Promise.resolve(applies) },
+    open: (_id, _signal, fatal) => { opened.resolve(fatal); return new Promise(() => {}); },
+  });
+  try {
+    pcs.setCandidates([officeRow]);
+    pcs.setInUse(otherPcId(officeRow.server_id));
+    const fail = await opened.promise;
+    const stale = pcs.readAccount();
+    await pcs.readAccount();
+    fail(new MuxProtocolError("auth_revoked", ""));
+    expect(pcs.failure(officeRow.server_id)).toBe("revoked");
+    // begun before the failure: its rows are older than the refusal, whether or not it was applied
+    first.resolve(true);
+    await stale;
+    expect(pcs.failure(officeRow.server_id)).toBe("revoked");
+    // begun after it but overtaken by a newer read: its rows are the ones from before
+    applies = false;
+    await pcs.readAccount();
+    expect(pcs.failure(officeRow.server_id)).toBe("revoked");
+    // a read begun after the failure and applied is newer evidence, as before
+    applies = true;
+    await pcs.readAccount();
+    expect(pcs.failure(officeRow.server_id)).toBeUndefined();
+  } finally {
+    pcs.dispose();
+  }
+});
+
+it("does not replace the current sidebar role with health from a closed connection", async () => {
+  const inOldBody = Promise.withResolvers<void>();
+  const oldBody = Promise.withResolvers<{ auth: { role: string } }>();
+  const newRoleShown = Promise.withResolvers<void>();
+  let opens = 0;
+  const pcs = new OtherPcs({
+    ...quietDeps,
+    open: async () => {
+      const old = ++opens === 1;
+      const response = Response.json({ auth: { role: "watch" } });
+      const json = response.json.bind(response);
+      response.json = () => {
+        if (old) { inOldBody.resolve(); return oldBody.promise; }
+        return json();
+      };
+      return { route: "relay", close: () => {}, fetch: async () => response } as unknown as OtherPcTransport;
+    },
+  });
+  const unsubscribe = pcs.subscribe(() => {
+    if (pcs.rows()[0]?.view_only === true) newRoleShown.resolve();
+  });
+  try {
+    pcs.setInUse(otherPcId(officeRow.server_id));
+    pcs.setCandidates([officeRow]);
+    await inOldBody.promise;
+    pcs.setCandidates([]);
+    pcs.setCandidates([officeRow]);
+    await newRoleShown.promise;
+    oldBody.resolve({ auth: { role: "control" } });
+    await oldBody.promise;
+    expect(pcs.rows()[0]?.view_only).toBe(true);
+  } finally {
+    unsubscribe();
+    pcs.dispose();
+  }
 });

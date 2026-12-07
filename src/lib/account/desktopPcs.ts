@@ -9,12 +9,12 @@ import type { Machine } from "../../../shared/machines.ts";
 import type { AccountTarget } from "../relay/pcPick.ts";
 import { PC_RECHECK_MS as RECHECK_MS, pcProbeWait, probeInSight } from "../relay/pcHub.ts";
 import type { RelayFailure } from "../relay/shellState.ts";
-import type { PcStatus, ProbeTarget } from "../relay/pcStatus.ts";
+import { targetRouteKey, type PcStatus, type ProbeTarget } from "../relay/pcStatus.ts";
 import type { RelayDevice } from "../relay/device.ts";
 import { thisDeviceLabel } from "../phone.ts";
 import { useWindowPcTunnels } from "./windowPcTunnels.ts";
 import { ACCOUNT_PCS_CHANGED_EVENT, myPcs } from "./myPcs.ts";
-import { accountNow, AccountServiceError, indexedAccountService, SIGN_IN_AGAIN_CODES, type AccountService } from "./service.ts";
+import { accountNow, AccountServiceError, indexedAccountService, SIGN_IN_AGAIN_CODES, SignedOutError, type AccountService } from "./service.ts";
 import { signInKey } from "./signInKey.ts";
 import { ACCOUNT_SESSION_EVENT, indexedAccountStore, type AccountSession, type AccountStore } from "./store.ts";
 
@@ -59,6 +59,10 @@ export async function readKeyPcs(deps: Omit<KeyPcsDeps, "check">, label: string)
     }
   }
   const [listed, devices] = await Promise.all([deps.service.forSignIn(session).listPcs(), deps.devices()]);
+  // a sign-out (or another sign-in) while the pairings were read: this sign-in's list is no longer the one to show
+  const stored = await deps.service.session();
+  if (stored === undefined || stored.sign_in_id === undefined) return { kind: "signed-out" };
+  if (stored.account !== session.account || stored.sign_in_id !== session.sign_in_id) throw new SignedOutError();
   // the off word is judged by the service's clock; the new-PC window takes no clock at all (pcPick.ts, condition 3); a
   // failed read throws above, so these rows are fresh
   return { kind: "listed", publicKey: key.key.public_spki, pcs: deps.openable(myPcs(listed, devices, { now: accountNow(), account: session.account, registered: true }), { account: session.account, devices, fresh: true }) };
@@ -96,6 +100,8 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
   const deps = useRef<KeyPcsDeps | null>(null);
   const readKey = useRef<string | undefined>(undefined);
   const checkedAt = useRef(new Map<string, number>());
+  // the route each PC was listed on: one listed on another since (moved relays) is a new target, its old checks void
+  const routes = useRef(new Map<string, string>());
   // each PC's latest check: an earlier one that ends later says nothing over it
   const latest = useRef(new Map<string, symbol>());
   // how many checks of each PC answered: a failed open is tried again once per newer one
@@ -158,6 +164,8 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
       deps.current = loaded;
       const next = read.kind === "listed" ? read.publicKey : undefined;
       const nextTargets = read.kind === "listed" ? read.pcs : [];
+      const routeWas = routes.current;
+      routes.current = new Map(nextTargets.map((pc) => [pc.server_id, targetRouteKey(pc)]));
       if (readKey.current !== next) {
         readKey.current = next;
         latest.current.clear();
@@ -167,15 +175,19 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
         setPublicKey(next);
       } else {
         const listedIds = new Set(nextTargets.map((pc) => pc.server_id));
-        for (const serverId of [...latest.current.keys()]) if (!listedIds.has(serverId)) latest.current.delete(serverId);
-        for (const serverId of [...checkedAt.current.keys()]) if (!listedIds.has(serverId)) checkedAt.current.delete(serverId);
+        // a PC listed on the route it was keeps its checks; one that moved loses them as an unlisted one does (a check of
+        // its old route ending now is dropped, and its new route is checked past the gate), but its count of answered
+        // checks, which only grows (windowPcTunnels compares it), stays
+        const sameRoute = new Set(nextTargets.flatMap((pc) => routeWas.get(pc.server_id) === routes.current.get(pc.server_id) ? [pc.server_id] : []));
+        for (const serverId of [...latest.current.keys()]) if (!sameRoute.has(serverId)) latest.current.delete(serverId);
+        for (const serverId of [...checkedAt.current.keys()]) if (!sameRoute.has(serverId)) checkedAt.current.delete(serverId);
         for (const serverId of [...answeredChecks.current.keys()]) if (!listedIds.has(serverId)) answeredChecks.current.delete(serverId);
         setStatus((current) => {
           let changed = false;
-          for (const serverId of current.keys()) if (!listedIds.has(serverId)) { changed = true; break; }
+          for (const serverId of current.keys()) if (!sameRoute.has(serverId)) { changed = true; break; }
           if (!changed) return current;
           const kept = new Map(current);
-          for (const serverId of kept.keys()) if (!listedIds.has(serverId)) kept.delete(serverId);
+          for (const serverId of kept.keys()) if (!sameRoute.has(serverId)) kept.delete(serverId);
           return kept;
         });
       }

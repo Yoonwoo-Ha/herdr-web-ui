@@ -108,8 +108,11 @@ export interface OtherPcsDeps {
   readonly storage: Pick<Storage, "getItem" | "setItem"> | null;
   /** where folds are kept: one key per PC row, under the page's own PC */
   foldKey(machineId: string): string;
-  /** the account's PCs with no pairing here, read again by `read` (signed out: none) */
-  readonly account?: { rows(): readonly AccountOtherPc[]; read(): Promise<void> };
+  /**
+   * the account's PCs with no pairing here, read again by `read` (signed out: none); `read` says whether its answer is
+   * the one `rows` now holds (false: a newer read, or a sign-in change, overtook it and its answer was dropped)
+   */
+  readonly account?: { rows(): readonly AccountOtherPc[]; read(): Promise<boolean> };
 }
 
 interface Connection {
@@ -147,6 +150,9 @@ export class OtherPcs {
   private readonly pushListeners = new Set<(row: Machine) => void>();
   /** PCs whose open failed, with the check that was current then: offered again after a newer one that answered */
   private readonly failed = new Map<string, OtherPcCandidate["check"]>();
+  /** reads of the account started so far, and the count when each PC failed: only a read begun after its failure re-offers it */
+  private readsStarted = 0;
+  private readonly failedAtRead = new Map<string, number>();
   /** why each of them failed, as its link row says it (failures) */
   private failedWhy: ReadonlyMap<string, RelayFailure> = new Map();
   /** opens of a row that failed in a row, and the pending try after the last */
@@ -194,13 +200,18 @@ export class OtherPcs {
   readAccount(): Promise<void> {
     const account = this.deps.account;
     if (account === undefined) return Promise.resolve();
+    const started = ++this.readsStarted;
     const show = (retry: boolean): void => {
       // a read that ends after the list was disposed opens nothing again
       if (this.disposed) return;
       const rows = account.rows();
       // a newer read of the account is a newer look an account PC that failed to open gets, as a newer check that answered is
       let retried = false;
-      for (const row of rows) retried = (reofferOnEvidence("page", this.failedWhy.get(row.server_id), retry) && this.forgetFailure(row.server_id)) || retried;
+      // (one begun before the failure, or one a newer read overtook, whose rows are older ones, says nothing newer than it)
+      for (const row of rows) {
+        const newer = retry && started > (this.failedAtRead.get(row.server_id) ?? 0);
+        retried = (reofferOnEvidence("page", this.failedWhy.get(row.server_id), newer) && this.forgetFailure(row.server_id)) || retried;
+      }
       if (retried) this.reconcile();
       const before = this.accountShown, first = !this.accountRead;
       this.accountRead = true;
@@ -209,7 +220,7 @@ export class OtherPcs {
       for (const listener of this.listeners) listener();
     };
     // a read that failed still shows what the account's rows are now (none of an account signed out since)
-    return account.read().then(() => show(true), (error: unknown) => {
+    return account.read().then((applied) => show(applied), (error: unknown) => {
       console.warn("Ovis: the account's PCs could not be read for the sidebar", error instanceof Error ? error.name : error);
       show(false);
     });
@@ -360,6 +371,7 @@ export class OtherPcs {
       console.warn("Ovis: another PC could not be opened in the sidebar", error instanceof Error ? error.name : error);
       // its link row comes back with the reason, which opens its own page; a check newer than the one current now offers the tree again
       this.failed.set(serverId, this.candidates.find((candidate) => candidate.server_id === serverId)?.check);
+      this.failedAtRead.set(serverId, this.readsStarted);
       this.failedWhy = new Map([...this.failedWhy, [serverId, error instanceof NoRosterError ? "pc-unresponsive" : failureOf(error, { code: false, paired: true })]]);
       this.reconcile();
       for (const listener of this.listeners) listener();
@@ -373,8 +385,10 @@ export class OtherPcs {
         if (connection.self === null) failed(new NoRosterError(), false);
       }, NO_ROSTER_MS * ((this.retries.get(machineId)?.count ?? 0) + 1));
       void transport.fetch("/api/health").then(async (response) => {
-        if (!response.ok || this.connections.get(machineId) !== connection) return;
+        if (!response.ok) return;
         const health = (await response.json()) as { herdr?: HerdrIdentity; auth?: { role?: string } };
+        // asked once the body is in: a connection closed while it came (its row reopened) says nothing of the new one
+        if (this.connections.get(machineId) !== connection) return;
         if (health.auth?.role === "watch") this.watched.add(machineId); else this.watched.delete(machineId);
         const herdr = health.herdr;
         if (typeof herdr?.version === "string" && Number.isInteger(herdr.protocol)) this.herdrOf.set(machineId, herdr);
@@ -469,6 +483,7 @@ export class OtherPcs {
   /** Forgets that `serverId` failed (a newer check answered, the account was read again, Check again): whether it had. */
   private forgetFailure(serverId: string): boolean {
     if (!this.failed.delete(serverId)) return false;
+    this.failedAtRead.delete(serverId);
     const why = new Map(this.failedWhy);
     why.delete(serverId);
     this.failedWhy = why;

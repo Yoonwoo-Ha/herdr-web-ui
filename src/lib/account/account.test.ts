@@ -682,4 +682,34 @@ describe("the account service's clock", () => {
     const now = accountNow();
     expect(now >= before && now <= Date.now()).toBe(true);
   });
+
+  it("keeps the clock of the newest list asked when an earlier one answers last", async () => {
+    const service = serviceWithSignIn();
+    const { store } = await signIn(service);
+    const asked = Promise.withResolvers<void>();
+    const held = Promise.withResolvers<void>();
+    let first = true;
+    const fetch = async (input: Request | string | URL, init?: RequestInit): Promise<Response> => {
+      const answer = await service.fetch(input, init);
+      if (new URL(String(input instanceof Request ? input.url : input)).pathname !== "/v1/pcs") return answer;
+      const body = await answer.json() as object;
+      if (!first) return Response.json({ ...body, now: Math.floor(Date.now() / 1000) });
+      // the earlier list says a time 20 minutes back, and answers only after the newer one did
+      first = false;
+      asked.resolve();
+      await held.promise;
+      return Response.json({ ...body, now: Math.floor((Date.now() - 20 * 60_000) / 1000) });
+    };
+    const client = new AccountService({ store, fetch, lock: memoryLock() });
+    try {
+      const earlier = client.listPcs();
+      await asked.promise;
+      await client.listPcs();
+      held.resolve();
+      await earlier;
+      expect(accountNow()).toBeGreaterThan(Date.now() - 60_000);
+    } finally {
+      await (await listedWith(null)).listPcs();
+    }
+  });
 });

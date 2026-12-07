@@ -138,8 +138,13 @@ interface PcAddProof { readonly challenge_id: string; readonly signature: string
  * seconds, the clock that decides its rows' times); null while the last list came from a service that tells none.
  */
 let serviceClockOffset: number | null = null;
+/** PC lists asked so far, and the one whose `now` the offset is: a list asked earlier that answers later never sets it back */
+let clockAsks = 0;
+let clockFrom = 0;
 
-function noteServiceClock(body: unknown): void {
+function noteServiceClock(body: unknown, asked: number): void {
+  if (asked < clockFrom) return;
+  clockFrom = asked;
   const now = isRecord(body) ? body.now : undefined;
   serviceClockOffset = typeof now === "number" && Number.isSafeInteger(now) && now > 0 ? now * 1000 - Date.now() : null;
 }
@@ -562,10 +567,11 @@ export class AccountService {
   }
 
   async listPcs(signal?: AbortSignal, again?: SendAgain): Promise<DirectoryPc[]> {
+    const asked = ++clockAsks;
     const body = await this.call("GET", "/v1/pcs", undefined, signal, again);
     const pcs = isRecord(body) && Array.isArray(body.pcs) ? body.pcs : null;
     if (pcs === null) throw new AccountServiceError(502, "invalid_answer", "The account service sent no PC list");
-    noteServiceClock(body);
+    noteServiceClock(body, asked);
     // a row the service marks unconfirmed is never the account's here, whatever asked for it
     return pcs.map(parsePc).filter((pc): pc is DirectoryPc => pc !== null && pc.unconfirmed !== true);
   }

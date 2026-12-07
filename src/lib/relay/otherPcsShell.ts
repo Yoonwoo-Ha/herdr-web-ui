@@ -114,21 +114,22 @@ export function shellOtherPcs({ label, directSocket, directTailnet, account, ope
           // a read of the account that failed leaves what the controller holds now, which is read below as it is
           await account.reread().catch(() => undefined);
           const view = account.state, signedIn = account.signedInAs, key = account.openKey;
-          if (mine !== reads) return;
-          if (view?.kind !== "signed-in" || view.pcs === null || signedIn === undefined) { clear(); return; }
+          if (mine !== reads) return false;
+          if (view?.kind !== "signed-in" || view.pcs === null || signedIn === undefined) { clear(); return true; }
           const devices = await indexedDeviceStore.list();
           // a newer read began while the pairings were read: its word stands
-          if (mine !== reads) return;
+          if (mine !== reads) return false;
           // the sign-in changed meanwhile (a sign-out, another account): nothing of the account read before stays listed
           if (account.state !== view) {
             if (account.signedInAs?.account !== signedIn.account) clear();
-            return;
+            return false;
           }
           // the rows a failed read kept are listed, and none of them opens by the account key (pcOpenability `stale_read`)
           const fresh = view.error === null;
           byAccount = new Map(key === null ? [] : accountOpenablePcs(view.pcs, { account: signedIn.account, devices, fresh }).map((target) => [target.server_id, { target, account: signedIn.account }]));
           accountRows = accountOtherRows(view.pcs, { devices, fresh, keyed: key !== null });
           rowsFor = signedIn.account;
+          return true;
         },
       },
     }),

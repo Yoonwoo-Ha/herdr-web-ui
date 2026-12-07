@@ -1315,7 +1315,8 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     // the PC before the read landed), it stays held until they are read again, which this asks for
     const held = heldOf(attempt);
     setPcNewness(held, recheckNewness);
-    if (held !== null) newnessRead = account.load(null).then(() => setPcNewness(heldOf(attempt), recheckNewness), () => undefined);
+    // through readNewness: an app closed before the read answers gets no hold back (onFatal let it go)
+    if (held !== null) recheckNewness();
     rememberPc(attempt.offer.server_id);
     keepLaunchTried([]);
     // opened here: a PC an introduction alone saved is now one this device chose, which a later launch may reopen
