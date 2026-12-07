@@ -212,7 +212,17 @@ async function setup(label: string, agent = "claude", screen = "› Message\n", 
     await herdrRpc("pane.report_agent", agent === "pi" && piTranscript
       ? { pane_id: pane, source: "herdr:pi", agent, state: value, seq: piSeq++, agent_session_path: piTranscript }
       : { pane_id: pane, source: "manual", agent, state: value });
-    await reader.wait((frame) => frame.type === "pane-status" && frame.pane_id === pane && (value === "idle" || value === "unknown" ? ["idle", "done"].includes(frame.agent_status) : frame.agent_status === value), from);
+    await reader.wait((frame) => frame.type === "pane-status" && frame.pane_id === pane && (value === "idle" || value === "unknown" ? ["idle", "done"].includes(frame.agent_status) : frame.agent_status === value), from)
+      .catch(async (error: unknown) => {
+        // herdr's own view of the pane when its status never came (once on CI, after a replaced process): it tells a report
+        // herdr may have dropped from a status herdr took and the server did not pass on; both reads end within the test's limit
+        const [told, info] = await Promise.all([
+          herdrClient.paneGet(pane, undefined, 3_000).catch((failure: unknown) => String(failure)),
+          herdrClient.paneProcessInfo(pane).catch(() => null),
+        ]);
+        const front = info?.foreground_processes?.map((entry) => ({ pid: entry.pid, argv: entry.argv?.map((arg) => basename(arg)) }));
+        throw new Error(`${error instanceof Error ? error.message : String(error)}; reported ${value} as ${agent}; herdr's pane: ${JSON.stringify(told)}; in front: ${JSON.stringify(front)}`, { cause: error });
+      });
   };
   const showScreen = async (text: string, ending = text) => {
     const drawn = async () => (await paneRead({ paneId: pane, source: "visible", format: "ansi" })).text;
