@@ -46,12 +46,35 @@ describe("pcOpenability: the one rule for opening an account PC by the account k
     ["the account's last read failed (its rows are the ones kept from before)", async () => ({ pc: accountPc(), devices: [], fresh: false }), "stale_read"],
     ["the PC does not take the account's devices for this key", async () => ({ pc: accountPc({ accountOpen: undefined }), devices: [] }), "not_trusted"],
     ["the row has no key its id vouches for", async () => ({ pc: accountPc({ join: undefined }), devices: [] }), "not_trusted"],
-    ["the PC never pulled this account's mailbox (listing unconfirmed)", async () => ({ pc: accountPc({ last_seen_at: null }), devices: [] }), "unconfirmed"],
+    ["the PC has no mailbox pull, even if it completed its add", async () => ({ pc: accountPc({ last_seen_at: null }), devices: [] }), "unconfirmed"],
     ["the PC is inside its 24 hours in the account", async () => ({ pc: accountPc({ new_until: new Date(Date.now() + 3_600_000).toISOString() }), devices: [] }), "new_pc"],
     ["its new window does not read as a time", async () => ({ pc: accountPc({ new_until: null, new_until_unreadable: true }), devices: [] }), "new_pc"],
   ])("refuses when %s", async (_case, make, reason) => {
     const { pc, devices, fresh = true, keyed = true } = await make();
     expect(pcOpenability(pc, { devices, fresh, keyed })).toEqual({ open: false, reason });
+  });
+
+  it.each<[PcOpenReason, Partial<MyPc>, Partial<typeof open>]>([
+    ["introduced_only", {}, {}],
+    ["no_key", {}, { keyed: false }],
+    ["stale_read", {}, { fresh: false }],
+    ["not_trusted", { accountOpen: undefined }, {}],
+    ["unconfirmed", { last_seen_at: null, joined: undefined }, {}],
+  ])("new-PC press: still refuses %s inside the new window", async (reason, pc, here) => {
+    const devices = reason === "introduced_only" ? [await saved({ introduced_at: Date.now() })] : [];
+    const row = accountPc({ new_until: new Date(Date.now() + 3_600_000).toISOString(), ...pc });
+    expect(pcOpenability(row, { devices, ...open, ...here }, "new_pc_press")).toEqual({ open: false, reason });
+  }, 5_000);
+
+  it("new-PC press: opens when the new window is the only hold", () => {
+    const row = accountPc({ new_until: new Date(Date.now() + 3_600_000).toISOString() });
+    expect(pcOpenability(row, { devices: [], ...open }, "new_pc_press")).toEqual({
+      open: true, target: { server_id: ID, server_public_key: KEY, relay: RELAY, name: "Desk" },
+    });
+  });
+
+  it("new-PC press: leaves an ordinary PC's join sheet on the normal join path", () => {
+    expect(pcOpenability(accountPc(), { devices: [], ...open }, "new_pc_press")).toBeNull();
   });
 
   it("says the first reason in a fixed order: an introduction saved here, then this device's key, then the read, then the PC's own state", async () => {

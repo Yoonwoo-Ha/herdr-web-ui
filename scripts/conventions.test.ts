@@ -23,8 +23,29 @@ const specifiersIn = (code: string): { specifier: string; line: number }[] =>
 const specifiers = (file: string): { specifier: string; at: string }[] =>
   specifiersIn(stripComments(read(file))).map(({ specifier, line }) => ({ specifier, at: `${file}:${line}: ${specifier}` }));
 
-it("PC lists render pcRow instead of interpreting a probe or deciding admission", () => {
-  fail(pcRowOffenders(), "Pass the PC facts to pcRow in src/lib/relay/pcRow.ts. Render its word, dot and open result; do not interpret PcStatus or call the reach/open gates in a component.");
+it("PC lists render pcRow and browser modules do not inspect account admission flags", () => {
+  fail(pcRowOffenders(), "Render pcRow's word, dot and open result in components. Use pcOpenability instead of inspecting MyPc.accountOpen directly.");
+}, 30_000);
+
+it("reports direct and computed MyPc.accountOpen reads but not a chosen Attempt key or row write", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ovis-pc-row-"));
+  const file = join(dir, "PcRowFixture.tsx");
+  const imported = (path: string): string => JSON.stringify(join(repo, path).replaceAll("\\", "/"));
+  try {
+    writeFileSync(file, [
+      `import type { MyPc } from ${imported("src/lib/account/myPcs.ts")};`,
+      `import type { Attempt } from ${imported("src/lib/relay/shellState.ts")};`,
+      "export const bypass = (pc: MyPc) => pc.accountOpen === true;",
+      "export const chosenKey = (attempt: Attempt) => attempt.accountOpen;",
+      'const key: "accountOpen" = "accountOpen";',
+      "export const computed = (pc: MyPc) => pc[key];",
+      "export const computedChosenKey = (attempt: Attempt) => attempt[key];",
+      "export const row = { accountOpen: true };",
+    ].join("\n"));
+    expect(pcRowOffenders([file])).toEqual([`${file}:3: pc.accountOpen`, `${file}:6: pc[key]`]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }, 30_000);
 
 describe("imports", () => {

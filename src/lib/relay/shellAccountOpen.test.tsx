@@ -16,6 +16,7 @@ import { isNewAccountPc } from "../account/myPcs.ts";
 import { memoryAccountStore } from "../account/store.ts";
 import { SettingsProvider } from "../settings.ts";
 import { nativeTransport, setTransport } from "../transport.ts";
+import * as accountController from "./accountController.ts";
 import { accountOpenPeer, accountOpenRefusalFrame } from "./accountOpenPeer.fixture.ts";
 import type { ShellDeviceStore } from "./device.ts";
 import { createShellTestPage } from "./shell.test.tsx";
@@ -37,8 +38,8 @@ let browser: ReturnType<typeof createShellTestPage>;
 beforeEach(() => { browser = createShellTestPage(); browser.setVisibility("hidden"); });
 afterEach(() => { jest.useRealTimers(); setTransport(nativeTransport); browser.dispose(); });
 
-async function accountPc({ release = true, loseRegistrationReply = false, newUntil = null, seen = true, label, phoneSheet = false, admits = false, saved, countOpen, open }: {
-  release?: boolean; loseRegistrationReply?: boolean; seen?: boolean;
+async function accountPc({ release = true, loseRegistrationReply = false, newUntil = null, seen = true, completed = false, label, phoneSheet = false, admits = false, saved, countOpen, open }: {
+  release?: boolean; loseRegistrationReply?: boolean; seen?: boolean; completed?: boolean;
   /** a pairing with the PC saved on this device: one that finished (its device id), or one that never did */
   saved?: "finished" | "unfinished";
   /** what else counts the way each open went (the test's own counter), beside `counted` */
@@ -56,7 +57,7 @@ async function accountPc({ release = true, loseRegistrationReply = false, newUnt
 }) {
   const identity = generateKeyPair();
   const serverId = deriveServerId(identity.publicKey);
-  const entry = { server_id: serverId, label: "Desk", public_key: Buffer.from(identity.publicKey).toString("hex"), relay: RELAY, added_at: new Date().toISOString(), last_seen_at: seen ? new Date().toISOString() : null, new_until: newUntil };
+  const entry = { server_id: serverId, label: "Desk", public_key: Buffer.from(identity.publicKey).toString("hex"), relay: RELAY, added_at: new Date().toISOString(), last_seen_at: seen ? new Date().toISOString() : null, new_until: newUntil, ...(completed ? { completed_at: new Date().toISOString() } : {}) };
   const pairing = saved === undefined ? undefined : {
     server_id: serverId, server_public_key: exportPublicKey(identity.publicKey), relay: RELAY, name: "Desk", label: "Phone", public_spki: "fixture",
     device_id: saved === "finished" ? "paired-row" : null,
@@ -77,6 +78,7 @@ async function accountPc({ release = true, loseRegistrationReply = false, newUnt
   const returned = (await service.fetch(started)).headers.get("location");
   if (returned === null) throw new TypeError("Missing OAuth return");
   const requests: string[] = [];
+  let admissionPosts = 0;
   const registrationKeys: string[] = [];
   const registrationLabels: (string | undefined)[] = [];
   const navigations: string[] = [];
@@ -103,6 +105,7 @@ async function accountPc({ release = true, loseRegistrationReply = false, newUnt
   // the same document, where the page keeps the account's PCs it read
   // the account service's answer for its PCs waits while a test holds it (holdDirectory)
   let directoryHeld: Promise<void> = Promise.resolve();
+  let directoryFails = false;
   const holdDirectory = (): (() => void) => {
     const held = Promise.withResolvers<void>();
     directoryHeld = held.promise;
@@ -123,8 +126,13 @@ async function accountPc({ release = true, loseRegistrationReply = false, newUnt
       const path = new URL(input instanceof Request ? input.url : input).pathname;
       requests.push(path);
       switch (path) {
-        case "/v1/pcs": await directoryHeld; return Response.json({ pcs: [entry] });
-        case "/v1/admissions": if (admits && init?.method === "POST") return Response.json({ id: "adm-1" }); return service.fetch(input, init);
+        case "/v1/pcs": await directoryHeld; return directoryFails ? new Response(null, { status: 503 }) : Response.json({ pcs: [entry] });
+        case "/v1/admissions":
+          if ((init?.method ?? (input instanceof Request ? input.method : undefined)) === "POST") {
+            admissionPosts++;
+            if (admits) return Response.json({ id: "adm-1" });
+          }
+          return service.fetch(input, init);
         case "/v1/devices/challenge": return release
           ? Response.json({ challenge_id: "12".repeat(16), challenge: "register-this-sign-in" })
           : new Response(null, { status: 404 });
@@ -169,7 +177,7 @@ async function accountPc({ release = true, loseRegistrationReply = false, newUnt
   };
   /** The join sheet on screen once this page read the account's PCs: what a press acts on, as on the page the PC's own load put it up on. */
   const sheetRead = (): Promise<void> => settled(() => props?.state.kind === "confirm" && props.state.account === "listed");
-  return { accountStore, serverId, forgotten, counted, endpoint: entry.public_key, requests, registrationKeys, registrationLabels, navigations, navigated: navigated.promise, appOpened: appOpened.promise, current, action, apps: () => apps, settled, sheetRead, land, holdDirectory, reload: () => mountAt(`${APP}/`), openPage: () => mountAt(`${APP}/s/${serverId}/`), follow: (path: string) => mountAt(`${APP}${path}`) };
+  return { accountStore, serverId, forgotten, counted, endpoint: entry.public_key, requests, admissionPosts: () => admissionPosts, registrationKeys, registrationLabels, navigations, navigated: navigated.promise, appOpened: appOpened.promise, current, action, apps: () => apps, settled, sheetRead, land, holdDirectory, failDirectoryRead: () => { directoryFails = true; }, reload: () => mountAt(`${APP}/`), openPage: () => mountAt(`${APP}/s/${serverId}/`), follow: (path: string) => mountAt(`${APP}${path}`) };
 }
 
 class Admitted extends RelayTransport {
@@ -177,6 +185,43 @@ class Admitted extends RelayTransport {
 }
 
 const inADay = (): string => new Date(Date.now() + 23 * 60 * 60_000).toISOString();
+
+it.each([
+  { reason: "fresh and confirmed", seen: true, stale: false, opens: true },
+  { reason: "unconfirmed", seen: false, stale: false, opens: false },
+  { reason: "stale after a failed read", seen: true, stale: true, opens: false },
+])("own-page account key: automatic open when the row is $reason (opens: $opens)", async ({ seen, stale, opens }) => {
+  const attempts: boolean[] = [];
+  const run = await accountPc({ seen, open: async (offer, options) => {
+    attempts.push(options?.accountOpensAll === true);
+    return new Admitted(offer);
+  } });
+  const create = accountController.createAccountController;
+  // Let the real controller finish a second read before the shell uses its first one. Its wire failure must retain the
+  // previously confirmed row and registered key, so a missing row or key cannot make this case pass.
+  const controller = stale ? jest.spyOn(accountController, "createAccountController").mockImplementation((...args) => {
+    const account = create(...args);
+    const load = account.load;
+    account.load = async (...loadArgs) => {
+      const result = await load(...loadArgs);
+      run.failDirectoryRead();
+      await account.reread();
+      const view = account.state;
+      expect(view?.kind === "signed-in" && view.error !== null && view.pcs?.some((row) => row.server_id === run.serverId)).toBe(true);
+      expect(account.openKey).not.toBeNull();
+      return result;
+    };
+    return account;
+  }) : undefined;
+  try {
+    await run.openPage();
+    expect({ attempts, apps: run.apps(), joins: run.navigations.length }).toEqual(
+      opens ? { attempts: [true], apps: 1, joins: 0 } : { attempts: [], apps: 0, joins: 1 },
+    );
+  } finally {
+    controller?.mockRestore();
+  }
+}, 5_000);
 
 it.each([
   ["a newly added account PC", inADay],
@@ -220,7 +265,25 @@ async function newPcSheet(run: Awaited<ReturnType<typeof accountPc>>): Promise<s
   return path;
 }
 
-it("a press on a new PC's sheet opens it by the account key when the PC lets this device in; a reload asks for the press again", async () => {
+it("completed new-PC press: after sign-in, its own page opens by key before the first heartbeat, with no join", async () => {
+  const attempts: ("account" | "join")[] = [];
+  const run = await accountPc({
+    newUntil: inADay(), completed: true, seen: false, admits: true,
+    open: async (offer, options) => {
+      if (options?.accountOpensAll === true) { attempts.push("account"); return new Admitted(offer); }
+      attempts.push("join");
+      throw new RangeError("No join should be requested");
+    },
+  });
+  expect(run.registrationKeys).toHaveLength(1);
+  await newPcSheet(run);
+  expect({ attempts, admissionPosts: run.admissionPosts() }).toEqual({ attempts: [], admissionPosts: 0 });
+  run.current().onPair();
+  await run.settled(() => run.apps() === 1 || run.current().state.kind === "failed");
+  expect({ attempts, apps: run.apps(), admissionPosts: run.admissionPosts() }).toEqual({ attempts: ["account"], apps: 1, admissionPosts: 0 });
+}, 5_000);
+
+it("own-page account key: a press opens a new PC, but a reload asks for the press again", async () => {
   const attempts: boolean[] = [];
   const run = await accountPc({ newUntil: inADay(), open: async (offer, options) => { attempts.push(options?.accountOpensAll === true); return new Admitted(offer); } });
   const sheet = await newPcSheet(run);
@@ -235,7 +298,7 @@ it("a press on a new PC's sheet opens it by the account key when the PC lets thi
   await run.follow(run.navigations[1]!);
   await run.sheetRead();
   expect({ attempts, apps: run.apps(), screen: run.current().state.kind }).toEqual({ attempts: [true], apps: 1, screen: "confirm" });
-});
+}, 5_000);
 
 it("a launch's join card for a new PC asks the PC by a join and never by the account key", async () => {
   const attempts: boolean[] = [];
