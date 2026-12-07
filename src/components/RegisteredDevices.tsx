@@ -6,18 +6,22 @@ import { desktopAccount } from "../lib/account/desktop.ts";
 import { shellAccountActions } from "../lib/account/hostedSignIn.ts";
 import type { RegisteredDevice } from "../lib/account/registeredDevices.ts";
 import { blockAccountDevice, readAccountDevices, refreshConnectedPcs, removableInAccount, type AccountDevices } from "../lib/account/removeDevice.ts";
-import { AccountServiceError, indexedAccountService, sameSignIn } from "../lib/account/service.ts";
+import { AccountServiceError, indexedAccountService, sameSignIn, SignedOutError } from "../lib/account/service.ts";
 import { signInKey } from "../lib/account/signInKey.ts";
 import { indexedAccountStore, type AccountSession } from "../lib/account/store.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
 import { currentLocale, useT } from "../lib/i18n.ts";
 import { thisDeviceLabel } from "../lib/phone.ts";
+import { usePageVisible } from "../lib/visibility.ts";
 import { availableFrom } from "../lib/account/methodSettling.ts";
 import { signInOfAccount } from "./AccountPcs.tsx";
 import { useSignInAgainHere } from "./AccountSection.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 
 type List = "loading" | "failed" | "legacy" | AccountDevices;
+
+/** How often My devices, while shown in a visible window, reads the account's devices again, as the PC lists do (#5511). */
+export const DEVICES_REREAD_MS = 60_000;
 
 export function RegisteredDevices({ account, pcHere, settling, legacy, onSignedOut, leaveButton, revokePairings, otherPairings }: {
   account: string; pcHere: boolean; settling: boolean; legacy: ReactNode; onSignedOut?: (() => void) | undefined;
@@ -36,6 +40,8 @@ export function RegisteredDevices({ account, pcHere, settling, legacy, onSignedO
   const lastRead = useRef(0);
   const signInHere = useSignInAgainHere();
   const shell = shellAccountActions();
+  const signedOut = useRef(onSignedOut);
+  signedOut.current = onSignedOut;
   const read = useCallback(async () => {
     const mine = ++reads.current;
     lastRead.current = Date.now();
@@ -43,10 +49,26 @@ export function RegisteredDevices({ account, pcHere, settling, legacy, onSignedO
       const session = await signInOfAccount(indexedAccountService, account);
       const result = await readAccountDevices(session);
       if (reads.current === mine) setList(result);
-    } catch { if (reads.current === mine) setList("failed"); }
+    } catch (error) {
+      if (reads.current !== mine) return;
+      // this sign-in ended (this device was removed from the account, or signed out elsewhere): the page says so
+      // rather than keep a list it can no longer read
+      if (error instanceof SignedOutError && signedOut.current) signedOut.current();
+      // a re-read that failed (no network a moment, the service down) keeps the list it read last, and an open Remove
+      // with it; the next read tries again
+      else setList((current) => typeof current === "object" ? current : "failed");
+    }
   }, [account]);
+  const visible = usePageVisible();
   useEffect(() => {
+    if (!visible) return;
+    // read as the list opens and each time the page shows again; a list left open follows the account, so a device
+    // removed from another one leaves it within a minute
     void read();
+    const timer = setInterval(() => { void read(); }, DEVICES_REREAD_MS);
+    return () => clearInterval(timer);
+  }, [read, visible]);
+  useEffect(() => {
     const focus = () => { if (Date.now() - lastRead.current >= 30_000) void read(); };
     window.addEventListener("focus", focus);
     return () => { reads.current++; window.removeEventListener("focus", focus); };

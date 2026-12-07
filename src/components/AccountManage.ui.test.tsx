@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { act, createElement } from "react";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 
@@ -29,11 +29,13 @@ let refuseStale = false;
 let readsFail = false;
 let pcWait: Promise<void> | undefined, accountWait: Promise<void> | undefined;
 let deviceReads = 0;
+/** this sign-in's own confirmed account key, which My devices needs to offer Remove on a newer device */
+let signinKey: { account: string; sign_in_id: string; key: { public_spki: string }; no: number } | undefined;
 const SESSION = { account: "acct", provider: "github", service: "https://account.example", sign_in_id: "s", access_token: "a", refresh_token: "r", expires_at: NOW + 3_600_000 };
 
 await mock.module("../lib/api.ts", () => ({ ...Api, fetchDevices: async () => { deviceReads++; await pcWait; if (readsFail) throw new Error("503 from the PC"); return devices; } }));
 await mock.module("../lib/account/leave.ts", () => ({ ...Leave, removeFromAccount: async (options: { key: string }) => { calls.push(`disconnect ${options.key}`); return { remove: {}, unconfirmed: [], queued: [] }; } }));
-await mock.module("../lib/account/store.ts", () => ({ ...Store, indexedAccountStore: { ...Store.indexedAccountStore, key: async () => ({ public_spki: MY_KEY }), get: async (name: string) => name === "session" ? SESSION : name === "key" ? { public_spki: MY_KEY } : undefined } }));
+await mock.module("../lib/account/store.ts", () => ({ ...Store, indexedAccountStore: { ...Store.indexedAccountStore, key: async () => ({ public_spki: MY_KEY }), get: async (name: string) => name === "session" ? SESSION : name === "key" ? { public_spki: MY_KEY } : name === "signin_key" ? signinKey : undefined } }));
 class FakeService {
   async listPcs() { if (readsFail) throw new Error("503 from the service"); return pcs; }
   async ownSignIn() { return own; }
@@ -56,6 +58,7 @@ let inShell = false;
 await mock.module("../lib/useRelay.ts", () => ({ ...UseRelay, inRelayShell: () => inShell }));
 await mock.module("../lib/relay.ts", () => ({ ...Relay, loadRelayShell: async () => ({ forgetSavedPc: async (id: string) => { calls.push(`forget pairing ${id}`); } }) }));
 const { AccountManageLists } = await import("./AccountManage.tsx");
+const { DEVICES_REREAD_MS } = await import("./RegisteredDevices.tsx");
 const { HostedAccountGroup } = await import("./AccountHead.tsx");
 const { RelayShell } = await import("./RelayShell.tsx");
 const { keepShellAccount } = await import("../lib/account/hostedSignIn.ts");
@@ -79,6 +82,7 @@ describe("Manage account's devices and PCs", () => {
     signedOutHere = false;
     accountUnavailable = false;
     deviceReads = 0;
+    signinKey = undefined;
     waiting = [];
     own = true;
     devices = [
@@ -156,6 +160,84 @@ describe("Manage account's devices and PCs", () => {
     expect(shown[1]).toContain("This device");
     expect(shown[1]).toContain("Last used 2026-11-30");
     expect(deviceReads).toBe(0);
+  });
+
+  describe("a My devices list left open", () => {
+    // the minute's timer, run by the test; every other timer runs as it would
+    const minute = new Map<number, () => void>();
+    let set: ReturnType<typeof spyOn>, clear: ReturnType<typeof spyOn>;
+    let hidden = false, timers = 0;
+    beforeEach(() => {
+      minute.clear();
+      hidden = false;
+      Object.defineProperty(page.window.document, "visibilityState", { configurable: true, get: () => hidden ? "hidden" : "visible" });
+      const originalSet = globalThis.setInterval, originalClear = globalThis.clearInterval;
+      set = spyOn(globalThis, "setInterval").mockImplementation(((callback: () => void, ms?: number, ...rest: unknown[]) => {
+        if (ms !== DEVICES_REREAD_MS) return originalSet(callback, ms, ...rest);
+        const id = 1e9 + ++timers;
+        minute.set(id, callback);
+        return id;
+      }) as unknown as typeof setInterval);
+      clear = spyOn(globalThis, "clearInterval").mockImplementation(((id?: number) => { if (!minute.delete(id!)) originalClear(id); }) as typeof clearInterval);
+    });
+    afterEach(() => { set.mockRestore(); clear.mockRestore(); });
+    const tick = () => act(async () => { for (const callback of [...minute.values()]) callback(); });
+    const names = () => rows(body(), "account-devices").map((row) => row.split("Linux")[0]);
+    const show = (shown: boolean) => act(async () => { hidden = !shown; document.dispatchEvent(new Event("visibilitychange")); });
+
+    it("drops a device removed from another one within a minute while shown, waits while hidden and reads at once on return, and stops once closed", async () => {
+      const me = { key: MY_KEY, no: 1, label: "Desk", os: "linux" as const, lastUse: null, current: true };
+      const phone = { key: "phone", no: 2, label: "Phone", os: "linux" as const, lastUse: null, current: false };
+      const tablet = { key: "tablet", no: 3, label: "Tablet", os: "linux" as const, lastUse: null, current: false };
+      registered = [me, phone, tablet];
+      await page.render(<SettingsProvider><AccountManageLists account="acct" pcHere={false} watching={false} /></SettingsProvider>);
+      expect(names()).toEqual(["Desk · This device", "Phone", "Tablet"]);
+      expect(minute.size).toBe(1);
+      // removed on another device of the account: no focus, no reload
+      registered = [me, tablet];
+      await tick();
+      expect(names()).toEqual(["Desk · This device", "Tablet"]);
+      // a hidden page keeps no timer, and reads at once when it shows again
+      await show(false);
+      expect(minute.size).toBe(0);
+      registered = [me];
+      expect(names()).toEqual(["Desk · This device", "Tablet"]);
+      await show(true);
+      expect(names()).toEqual(["Desk · This device"]);
+      expect(minute.size).toBe(1);
+      await page.render(null);
+      expect(minute.size).toBe(0);
+    });
+
+    it("keeps the list it read last, and an open Remove, through a minute's read that failed", async () => {
+      keepShellAccount({ signOut: () => {}, leave: async () => ({ left: true, message: null }), deleteAccount: async () => null, signOutEverywhere: async () => null });
+      try {
+        const me = { key: MY_KEY, no: 1, label: "Desk", os: "linux" as const, lastUse: null, current: true };
+        signinKey = { account: "acct", sign_in_id: "s", key: { public_spki: MY_KEY }, no: 1 };
+        registered = [me, { key: "phone", no: 2, label: "Phone", os: "linux" as const, lastUse: null, current: false }];
+        await page.render(<SettingsProvider><AccountManageLists account="acct" pcHere={false} watching={false} /></SettingsProvider>);
+        expect(names()).toEqual(["Desk · This device", "Phone"]);
+        const phoneRow = [...one(body(), '[data-testid="account-devices"]').querySelectorAll("li")].find((li) => textOf(li).startsWith("Phone"))!;
+        await act(async () => { one(phoneRow, "button").click(); });
+        expect(textOf(dialog(body()))).toContain("Remove Phone from your account?");
+        accountUnavailable = true;
+        await tick();
+        expect(names()).toEqual(["Desk · This device", "Phone"]);
+        expect(textOf(dialog(body()))).toContain("Remove Phone from your account?");
+      } finally {
+        keepShellAccount(null);
+      }
+    });
+
+    it("hands an ended sign-in (this device removed from the account) to the page at the next minute's read", async () => {
+      registered = [{ key: MY_KEY, no: 1, label: "Desk", os: "linux", lastUse: null, current: true }];
+      const signedOut = mock(() => {});
+      await page.render(<SettingsProvider><AccountManageLists account="acct" watching={false} onSignedOut={signedOut} /></SettingsProvider>);
+      expect(signedOut).not.toHaveBeenCalled();
+      signedOutHere = true;
+      await tick();
+      expect(signedOut).toHaveBeenCalledTimes(1);
+    });
   });
 
   it.each(["signed-out", "unreachable"])("keeps this PC's paired-device list when the account is %s", async (reason) => {
