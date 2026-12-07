@@ -2,20 +2,51 @@ import type { InstalledNotes, ReleaseHighlights, ReleaseNote, SummaryLanguage, U
 import { ApiError } from "./api.ts";
 
 export type ReloadReason = "updated" | "restart" | "incomplete";
-/** `bundled`: the app's own copy of the client (lib/appShell.ts), which a reload only brings back: no commit is compared. */
+/**
+ * `shellCopy`: a client the PC does not serve, which a reload only brings back, so no commit is compared: the app's own
+ * copy (lib/appShell.ts), or the hosted shell's page for a PC reached through the relay (lib/shellMode.ts: app.ovis.sh,
+ * an older store app that loads it, the desktop app's window on a PC), which is the shell's release whatever the PC runs.
+ */
 export function reloadReason(
   appRevision: string | null,
   status: Pick<UpdateStatus, "current_revision" | "served_revision"> | null,
   busy: boolean,
   chunkFailed: boolean,
-  bundled = false,
+  shellCopy = false,
 ): ReloadReason | null {
   if (busy) return null;
-  if (!bundled && appRevision && status?.current_revision && appRevision !== status.current_revision) {
+  if (!shellCopy && appRevision && status?.current_revision && appRevision !== status.current_revision) {
     if (appRevision !== status.served_revision) return "updated";
     return chunkFailed ? "incomplete" : "restart";
   }
   return chunkFailed ? "incomplete" : null;
+}
+
+/**
+ * The reloads the reload line asked for on this device, as `<page revision>-><PC revision>` pairs, newest last: a line
+ * that comes back after its reload for the same pair is one a reload does not clear, and is not shown again. A PC
+ * that updates since is a new pair, offered once.
+ */
+export const RELOADED_KEY = "ovis:update-reloads";
+const RELOADED_PAIRS = 16;
+
+export function reloadPair(appRevision: string | null, status: Pick<UpdateStatus, "current_revision"> | null): string | null {
+  return appRevision && status?.current_revision ? `${appRevision}->${status.current_revision}` : null;
+}
+
+export function reloadedPairs(storage: Pick<Storage, "getItem">): string[] {
+  try {
+    const value: unknown = JSON.parse(storage.getItem(RELOADED_KEY) ?? "[]");
+    return Array.isArray(value) ? value.filter((pair): pair is string => typeof pair === "string") : [];
+  } catch (error) {
+    if (error instanceof SyntaxError) return [];
+    throw error;
+  }
+}
+
+export function rememberReload(storage: Pick<Storage, "getItem" | "setItem">, pair: string): void {
+  const pairs = reloadedPairs(storage).filter((kept) => kept !== pair);
+  storage.setItem(RELOADED_KEY, JSON.stringify([...pairs, pair].slice(-RELOADED_PAIRS)));
 }
 
 /**

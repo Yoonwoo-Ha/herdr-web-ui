@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { InstalledNotes, UpdateNotes, UpdateRequest, UpdateStatus } from "../../shared/update.ts";
 import { ApiError, fetchInstalledNotes, fetchUpdateNotes, fetchUpdateStatus, requestUpdate } from "./api.ts";
-import { installedUpdate, notesOffer, notesRetryDelay, notesUnboundDelay, offeredNotes, reloadReason } from "./updateNotes.ts";
+import { installedUpdate, notesOffer, notesRetryDelay, notesUnboundDelay, offeredNotes, reloadedPairs, reloadPair, reloadReason, rememberReload } from "./updateNotes.ts";
 import { usePageVisible } from "./visibility.ts";
 import { lazyChunkFailed, onLazyChunkFailure } from "./lazyChunk.ts";
 import { appShell } from "./appShell.ts";
+import { shellMode } from "./shellMode.ts";
 
 declare const __APP_REVISION__: string | null;
 
@@ -129,9 +130,29 @@ export function useUpdates(enabled: boolean) {
   }, []);
   const failure = updateFailure(errorCode, status);
   const busy = pending || status?.phase === "checking" || status?.phase === "building" || status?.phase === "restarting";
-  const reload = reloadReason(typeof __APP_REVISION__ === "string" ? __APP_REVISION__ : null, status, busy, chunkFailed, appShell() !== null);
+  const appRevision = typeof __APP_REVISION__ === "string" ? __APP_REVISION__ : null;
+  const reason = reloadReason(appRevision, status, busy, chunkFailed, appShell() !== null || shellMode() === "relay");
+  const pair = reloadPair(appRevision, status);
+  // read once: this page is what the last reload brought up
+  const [reloaded] = useState(() => {
+    const storage = deviceStorage();
+    try { return storage === null ? [] : reloadedPairs(storage); } catch (error) { console.warn("Ovis: the reloads this device asked for could not be read", error); return []; }
+  });
+  // only "updated" is remembered: a part that failed to load is asked again each time, as no revision says it is fixed
+  const remembered = reason === "updated" && pair !== null && reloaded.includes(pair);
+  const reload = remembered ? (chunkFailed ? "incomplete" : null) : reason;
+  const reloadApp = useCallback(() => {
+    const storage = deviceStorage();
+    try { if (storage !== null && pair !== null && reload === "updated") rememberReload(storage, pair); } catch (error) { console.warn("Ovis: the reload was not remembered, so its line may come back", error); }
+    window.location.reload();
+  }, [pair, reload]);
   const needsReload = reload !== null;
-  return { status, error, busy, needsReload, reload, notes, installed, request, failure, offered: offeredRevision(status) };
+  return { status, error, busy, needsReload, reload, reloadApp, notes, installed, request, failure, offered: offeredRevision(status) };
+}
+
+/** A page whose storage is blocked (a private window that refuses it) remembers no reload: its line may come back. */
+function deviceStorage(): Storage | null {
+  try { return window.localStorage; } catch { return null; }
 }
 
 /**

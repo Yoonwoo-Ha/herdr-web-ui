@@ -193,7 +193,7 @@ export function UpdateControls({ updates, bridgesFollow = false }: { updates: Up
       </div>
     </>}
     {status?.checked_at && <p className="settings-hint">{t("Last checked {when}", { when: new Date(status.checked_at).toLocaleString(locale) })}</p>}
-    {needsReload && reload !== "restart" && <p className="settings-hint">{reload === "updated" ? t("The server was updated. Save any unsent drafts, then") : t("Part of the app could not load. Save unsent drafts, then reload.")} <button type="button" className="btn" onClick={() => window.location.reload()}>{t("Reload app")}</button></p>}
+    {needsReload && reload !== "restart" && <p className="settings-hint">{reload === "updated" ? t("The server was updated. Save any unsent drafts, then") : t("Part of the app could not load. Save unsent drafts, then reload.")} <button type="button" className="btn" onClick={updates.reloadApp}>{t("Reload app")}</button></p>}
     </div></div>
   </section>;
 }
@@ -281,7 +281,7 @@ export function UpdateNotice({ updates, onOpen }: { updates: UpdatesModel; onOpe
     const text = reload === "updated" ? t("App updated. Save unsent drafts before reloading.") : t("Part of the app could not load. Save unsent drafts, then reload.");
     return <div className="update-notice is-line is-warning" role="status">
       <span>{text}</span>
-      <button type="button" className="btn" onClick={() => window.location.reload()}>{t("Reload app")}</button>
+      <button type="button" className="btn" onClick={updates.reloadApp}>{t("Reload app")}</button>
     </div>;
   }
   // a server that cannot install by revision is sent no install: the line says to restart it
