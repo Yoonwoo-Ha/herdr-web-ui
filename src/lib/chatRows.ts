@@ -51,6 +51,18 @@ export function nextChatRowSlotKey(slots: ChatRowSlots): string {
 }
 
 /**
+ * Which drawn row a waiting copy's turn will be recorded after, when that row is an answer (else -1): it
+ * stands before a user's turn from then on. That is the last row, or the answer above it when the last row
+ * is the live row and follows an answer: a reply streaming under a recorded answer has run ahead of the read
+ * that records the sent turn, which goes between the two. A live row under a user's turn answers that turn,
+ * and the copy's turn is recorded after it.
+ */
+export function answerBeforeWaitingCopy(rows: readonly { readonly turn: Pick<ConversationTurn, "role"> | null }[], liveLast: boolean): number {
+  const at = rows.length - (liveLast && rows.at(-2)?.turn?.role === "assistant" ? 2 : 1);
+  return rows[at]?.turn?.role === "assistant" ? at : -1;
+}
+
+/**
  * Where turns were written between turns already shown, by their index in `after`: a notice or a
  * subagent's result Claude Code records while a turn is at work goes before that turn
  * (server/claude-transcript.ts noticeAt), and the turns after it must keep their rows.

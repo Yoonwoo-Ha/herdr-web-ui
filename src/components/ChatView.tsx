@@ -20,7 +20,7 @@ import { loadChatTimeline, loadedChatTimeline, useChatTimeline } from "./chatTim
 import { ChatMinimap } from "./ChatMinimap.tsx";
 import { minimapTurns } from "../lib/chatMinimap.ts";
 import type { LegendListRef } from "@legendapp/list/react";
-import { continuesHistory, createChatRowSlots, growChatRowSlots, nextChatRowSlotKey, prependChatRowSlots, type ChatRowScope } from "../lib/chatRows.ts";
+import { answerBeforeWaitingCopy, continuesHistory, createChatRowSlots, growChatRowSlots, nextChatRowSlotKey, prependChatRowSlots, type ChatRowScope } from "../lib/chatRows.ts";
 import { applyConversationDelta, mergeLiveStreamTail, needsLiveStreamSync, reconcileLiveStreamOverlay, type ConversationDeltaFrame, type LiveStreamOverlay } from "../lib/conversationStream.ts";
 import { chatRowMemory, type ChatRowMemory } from "../lib/chatRowState.tsx";
 import { turnRevision } from "../lib/turnRevision.ts";
@@ -1691,6 +1691,11 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
   const syntheticKey = syntheticAssistant ? nextChatRowSlotKey(slots.current) : null;
   const syntheticScope = slots.current.scope;
   const syntheticSlot = slots.current.nextSlot;
+  // A message this browser sent that the pane has not written as a turn yet: Claude records the user
+  // turn only when its next turn starts, so without this the chat would show nothing at all.
+  const waitKey = waitingKey(machineId, paneId);
+  const sentWaiting = useWaitingSends(machineId, paneId, connected);
+  const waitingShown = sentWaiting.length > 0 && state.source === "conversation";
   const transcriptRows = useMemo((): ChatRow[] => {
     const rows = withOutcomes.map((row): ChatRow => {
       if (row.kind === "sent") return { key: `outcome:${row.outcome.id}`, turn: null, outcome: row.outcome, beforeUser: false };
@@ -1704,9 +1709,13 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
     });
   }, [withOutcomes, shownTurns, rowSlots]);
   const timelineRows = useMemo((): ChatRow[] => {
-    if (syntheticKey === null) return transcriptRows;
-    return [...transcriptRows, { key: syntheticKey, turn: EMPTY_LIVE_TURN, index: shownTurns.length, outcome: null, beforeUser: false }];
-  }, [syntheticKey, shownTurns.length, transcriptRows]);
+    const rows: ChatRow[] = syntheticKey === null ? transcriptRows
+      : [...transcriptRows, { key: syntheticKey, turn: EMPTY_LIVE_TURN, index: shownTurns.length, outcome: null, beforeUser: false }];
+    // The answer a waiting copy's turn will be recorded after is spaced as before a user's turn from the send
+    // on, so nothing above the copy moves when that turn is recorded.
+    const answer = waitingShown ? answerBeforeWaitingCopy(rows, syntheticKey !== null) : -1;
+    return answer < 0 ? rows : rows.map((row, index) => index === answer ? { ...row, beforeUser: true } : row);
+  }, [syntheticKey, shownTurns.length, transcriptRows, waitingShown]);
   const [liveTail] = useState(createLiveChatTail);
   const liveRowKey = syntheticKey ?? rowSlots[lastShownIndex]?.key;
   // Publish after the matching list/snapshot commits, before paint. A delta must not
@@ -1936,10 +1945,6 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
   // the chat's one wait is a live region in the footer from the view's first render, clipped while
   // empty (never display: none); its words land a frame after it (lib/useAnnouncedText.ts).
   const waiting = error !== null && error.kind === "slow" && failures < SLOW_READS_BEFORE_ALARM;
-  // A message this browser sent that the pane has not written as a turn yet: Claude records the user
-  // turn only when its next turn starts, so without this the chat would show nothing at all.
-  const waitKey = waitingKey(machineId, paneId);
-  const sentWaiting = useWaitingSends(machineId, paneId, connected);
   const lastWaitingCount = useRef(sentWaiting.length);
   useLayoutEffect(() => {
     // A recorded turn can replace the lost footer height. Mark the removal before the
@@ -2004,7 +2009,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
   const retryRead = useCallback(() => { setFailures(0); conversationRefresh.refresh(); }, [conversationRefresh]);
   const footer = useMemo(() => <>
       <p className={waitWords === null ? "visually-hidden" : "chat-inline-state"} role="status">{waitWords}</p>
-      {sentWaiting.length > 0 && state.source === "conversation" && <SentWaitingList sends={sentWaiting} paneKey={waitKey} agent={agent}
+      {waitingShown && <SentWaitingList sends={sentWaiting} paneKey={waitKey} agent={agent}
         resting={workStatus === "idle" || workStatus === "done"} onOpenTerminal={openTerminal} />}
       {error !== null && !waiting && (errorStatus === 401
         ? <p className="chat-inline-state chat-inline-error" role="alert">{t("locked — the token gate is asking again")}</p>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import type { ConversationTurn } from "../../shared/protocol.ts";
-import { appendChatRowSlots, continuesHistory, createChatRowSlots, growChatRowSlots, insertChatRowSlots, insertedTurns, prependChatRowSlots } from "./chatRows.ts";
+import { answerBeforeWaitingCopy, appendChatRowSlots, continuesHistory, createChatRowSlots, growChatRowSlots, insertChatRowSlots, insertedTurns, prependChatRowSlots } from "./chatRows.ts";
 
 const scope = { machineId: "local", paneId: "pane-a", historyId: "history-a", incarnation: 0 };
 const keys = (rows: readonly { readonly key: string }[]) => rows.map((row) => row.key);
@@ -61,6 +61,29 @@ describe("chat row slots", () => {
     expect(local).not.toEqual(remote);
     expect(local).not.toEqual(otherPane);
     expect(local).not.toEqual(otherHistory);
+  });
+});
+
+describe("answerBeforeWaitingCopy", () => {
+  const user = { turn: { role: "user" } } as const;
+  const answer = { turn: { role: "assistant" } } as const;
+  const command = { turn: null };
+
+  it("is the last row when the chat ends on an answer, and none when it ends on a user's turn or a sent command", () => {
+    expect(answerBeforeWaitingCopy([user, answer], false)).toBe(1);
+    expect(answerBeforeWaitingCopy([answer, user], false)).toBe(-1);
+    expect(answerBeforeWaitingCopy([answer, command], false)).toBe(-1);
+    expect(answerBeforeWaitingCopy([], false)).toBe(-1);
+  });
+
+  it("is the live row when it answers a recorded turn: a message sent meanwhile is recorded after it", () => {
+    expect(answerBeforeWaitingCopy([answer, user, answer], true)).toBe(2);
+    expect(answerBeforeWaitingCopy([answer, command, answer], true)).toBe(2);
+    expect(answerBeforeWaitingCopy([answer], true)).toBe(0);
+  });
+
+  it("is the answer above the live row when the reply ran ahead of the read that records the sent turn", () => {
+    expect(answerBeforeWaitingCopy([user, answer, answer], true)).toBe(1);
   });
 });
 

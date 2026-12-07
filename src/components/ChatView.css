@@ -2388,7 +2388,6 @@ button.chat-turn-file-btn:focus-visible {
   display: flex;
   flex-direction: column;
   align-self: stretch;
-  gap: var(--space-2);
 }
 
 .chat-turn-waiting .chat-bubble {

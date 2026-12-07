@@ -103,34 +103,60 @@ const record = (name: string, detail: Record<string, unknown>): void => {
   console.log(`PASS ${name}`);
 };
 
-/** Where a sent message's bubble ends, measured from the bottom of the chat. */
-const bubbleEnd = (page: Page, text: string): Promise<number | null> => page.evaluate((words) => {
+/** Where a sent message's bubble and the answer in the row above it end, measured from the bottom of the chat. */
+const swapEnds = (page: Page, text: string, above: string): Promise<{ bubble: number | null; answer: number | null }> => page.evaluate(([words, key]) => {
   const view = document.querySelector<HTMLElement>(".chat-view")!;
-  const bubbles = [...view.querySelectorAll<HTMLElement>(".chat-bubble")].filter((bubble) => (bubble.textContent ?? "").includes(words));
-  const bubble = bubbles[bubbles.length - 1];
-  return bubble === undefined ? null : bubble.getBoundingClientRect().bottom - view.getBoundingClientRect().bottom;
-}, text);
+  const end = (nodes: HTMLElement[]): number | null => {
+    const last = nodes[nodes.length - 1];
+    return last === undefined ? null : last.getBoundingClientRect().bottom - view.getBoundingClientRect().bottom;
+  };
+  return {
+    bubble: end([...view.querySelectorAll<HTMLElement>(".chat-bubble")].filter((bubble) => (bubble.textContent ?? "").includes(words))),
+    answer: end([...view.querySelectorAll<HTMLElement>(`[data-chat-row="${CSS.escape(key)}"] .markdown`)]),
+  };
+}, [text, above] as const);
+
+/** The chat has stopped moving: ten frames in a row drew it at one scroll position, so what is measured next is at rest. */
+const still = (page: Page): Promise<void> => page.evaluate(() => new Promise<void>((resolve, reject) => {
+  const view = document.querySelector<HTMLElement>(".chat-view")!;
+  let at = view.scrollTop, held = 0, seen = 0;
+  const frame = (): void => {
+    if (view.scrollTop === at) held += 1; else { at = view.scrollTop; held = 0; }
+    if (held >= 10) resolve();
+    else if (++seen >= 600) reject(new Error(`the chat was still scrolling after ${seen} frames`));
+    else requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}));
 
 // The recorded turn takes the waiting copy's place at the end of the chat: the bubble stays where it
-// is (#5526: the recorded row's spacing below it lifted it 12px). The demo records its answer 2.4 s
-// after the send, so the read released here holds the sent turn alone.
+// is (#5526: the recorded row's spacing below it lifted it 12px), and so does the answer above it
+// (that row took the wider spacing of an answer before a user's message only once the message was
+// recorded, which lifted the answer 20px). The demo records its answer 2.4 s after the send, so the
+// read released here holds the sent turn alone; the reads after it wait until the swap is measured.
 const swapHoldsPlace = async (page: Page, send: (text: string) => Promise<void>, text: string): Promise<Record<string, unknown>> => {
   await settled(page);
   await idle(page);
+  const above = (await geometry(page)).last?.key;
+  assert.ok(above !== undefined, "the chat ends on a row before the send");
   await lab(page, (l) => { l.holdReads = true; });
   await send(text);
   const waiting = page.locator(".chat-sent-waiting-list .chat-bubble").filter({ hasText: text });
   await waiting.waitFor(WAIT);
-  await frames(page);
-  const before = await bubbleEnd(page, text);
+  await still(page);
+  const before = await swapEnds(page, text, above);
   await lab(page, (l) => l.releaseReads());
   await waiting.waitFor({ state: "detached", ...WAIT });
-  await frames(page);
-  const after = await bubbleEnd(page, text);
+  await lab(page, (l) => { l.holdReads = true; });
+  await still(page);
+  const after = await swapEnds(page, text, above);
   const shown = await geometry(page);
-  assert.ok(before !== null && after !== null, `the bubble is on screen before and after its turn takes its place (${before} -> ${after})`);
+  await lab(page, (l) => l.releaseReads());
+  assert.ok(before.bubble !== null && after.bubble !== null, `the bubble is on screen before and after its turn takes its place (${before.bubble} -> ${after.bubble})`);
+  assert.ok(before.answer !== null && after.answer !== null, `the answer above is on screen before and after the sent turn takes its place (${before.answer} -> ${after.answer})`);
   assert.ok(shown.last?.text.includes(text), `the sent turn is the last row at the swap: ${JSON.stringify(shown.last)}`);
-  assert.ok(Math.abs(after - before) <= 0.5, `the bubble holds its place when its turn takes its place (${before} -> ${after})`);
+  assert.ok(Math.abs(after.bubble - before.bubble) <= 0.5, `the bubble holds its place when its turn takes its place (${before.bubble} -> ${after.bubble})`);
+  assert.ok(Math.abs(after.answer - before.answer) <= 0.5, `the answer above holds its place when the sent turn takes its place (${before.answer} -> ${after.answer})`);
   await latestShows(page, REPLY);
   await idle(page);
   return { before, after };
