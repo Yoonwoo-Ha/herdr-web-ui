@@ -1071,6 +1071,13 @@ Component-level implementation details live in `src/components/` and Git history
 - Each visible PC after the first, and the folded **n PCs off** row, opens with a `--border` hairline that takes
   no space of its own, so a PC's row reads as the head of its workspaces: a folded PC still meets the next with no
   gap, and an open PC's workspaces end with a `--space-2` gap (issue 2617, #5345).
+- Another PC the hosted app opens as a tree that sends no roster in time is closed like one that did not open: its
+  tries wait 10, 20 and 30 seconds, then it goes back to its link row, which says why in one muted line (the failure's
+  own title, its copy in the tooltip) beside **Check again**, in place of the green dot its check alone would draw.
+  Only Check again offers it as a tree again: it answers its checks, so a newer check says nothing new.
+- A connected other PC whose roster is read every few seconds rather than pushed (its PC ended or refused the event
+  stream to this device) draws its dot as a `--hairline` ring of `--status-done`, with "Connected · updated every 5 s"
+  (the poll interval) as its tooltip; a PC on the live stream draws no dot, as before.
 
 ### The list switch atop the sidebar
 

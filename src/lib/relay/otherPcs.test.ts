@@ -1,7 +1,9 @@
 import { expect, it, spyOn } from "bun:test";
 import { act, createElement } from "react";
 import { openPage } from "../page.fixture.ts";
-import { ACCOUNT_REREAD_MS, OtherPcs, useAccountOtherPcs } from "./otherPcs.ts";
+import { bounded } from "../../../server/relay/test-helpers.ts";
+import type { Machine } from "../../../shared/machines.ts";
+import { ACCOUNT_REREAD_MS, FOLD_CLOSE_MS, NO_ROSTER_MS, OtherPcs, otherPcId, RETRY_MS, useAccountOtherPcs, type OtherPcEvents, type OtherPcTransport } from "./otherPcs.ts";
 
 it("reads the account's PCs again each minute while the list is in sight in a shown window, and stops once it is out of sight", async () => {
   let reads = 0;
@@ -38,6 +40,127 @@ it("reads the account's PCs again each minute while the list is in sight in a sh
     set.mockRestore();
     clear.mockRestore();
   }
+});
+
+/** A list whose timers the test runs, and whose sessions to `pc1` open at once and stay silent until the test speaks for them. */
+function silentSessions() {
+  let now = 0;
+  const timers: { at: number; run: () => void; off: boolean }[] = [];
+  // each session's events attach once its open settles: what a test waits for, never a turn of the event loop
+  const sessions: { closed: number; events: OtherPcEvents | null; attached: Promise<void>; attach: () => void }[] = [];
+  const pcs = new OtherPcs({
+    open: async () => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      const session = { closed: 0, events: null as OtherPcEvents | null, attached: promise, attach: resolve };
+      sessions.push(session);
+      return { route: "relay", close: () => { session.closed += 1; }, fetch: async () => Response.json({}) } as unknown as OtherPcTransport;
+    },
+    events: (_machineId, _transport, events) => { const session = sessions.at(-1)!; session.events = events; session.attach(); return () => {}; },
+    hidden: () => false, onVisibility: () => () => {},
+    setTimeout: (run, ms) => { const timer = { at: now + ms, run, off: false }; timers.push(timer); return () => { timer.off = true; }; },
+    storage: null, foldKey: (machineId) => machineId,
+  });
+  // a session the list asked for has its events attached: the open it began has settled
+  const attached = (index: number) => bounded(sessions[index]!.attached, 3_000);
+  const advance = async (ms: number) => {
+    const end = now + ms;
+    for (;;) {
+      const due = timers.filter((timer) => !timer.off && timer.at <= end).sort((a, b) => a.at - b.at)[0];
+      if (due === undefined) break;
+      now = due.at; due.off = true; due.run();
+      // a retry the timer began: its session attaches before the next timer (its own deadline) is looked for
+      await Promise.all(sessions.flatMap((session, index) => session.events === null ? [attached(index)] : []));
+    }
+    now = end;
+  };
+  pcs.setCandidates([{ server_id: "pc1", name: "Desk", relay: "wss://relay.ovis.sh" }]);
+  pcs.setInUse(otherPcId("pc1"));
+  return { pcs, sessions, attached, advance, row: () => pcs.rows().find((row) => row.id === otherPcId("pc1")) };
+}
+
+const desk: Machine = { id: "local", name: "Desk", kind: "local", enabled: true, state: "connected", error: null, snapshot: null };
+
+it("closes a session that sends no roster in time, tries twice more with longer waits, then leaves the PC to its link with the reason", async () => {
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const { pcs, sessions, attached, advance, row } = silentSessions();
+    await attached(0);
+    expect(sessions.length).toBe(1);
+    await advance(NO_ROSTER_MS - 1);
+    expect(sessions.map((session) => session.closed)).toEqual([0]);
+    await advance(1);
+    // the session is closed and its slot given back, as for one that did not open
+    expect(sessions.map((session) => session.closed)).toEqual([1]);
+    // each try waits longer for its roster, so a big one on a slow link still gets through on a later try
+    await advance(RETRY_MS[0]);
+    await advance(2 * NO_ROSTER_MS - 1);
+    expect(sessions.map((session) => session.closed)).toEqual([1, 0]);
+    await advance(1);
+    await advance(RETRY_MS[1]);
+    await advance(3 * NO_ROSTER_MS - 1);
+    expect(sessions.map((session) => session.closed)).toEqual([1, 1, 0]);
+    await advance(1);
+    expect(sessions.map((session) => session.closed)).toEqual([1, 1, 1]);
+    expect({ row: row(), failure: pcs.failure("pc1") }).toEqual({ row: undefined, failure: "pc-unresponsive" });
+    // nothing opens it again by itself: not time, nor a newer check that it answered (it answers its checks)
+    await advance(60_000);
+    pcs.setCandidates([{ server_id: "pc1", name: "Desk", relay: "wss://relay.ovis.sh", check: { kind: "answered" } }]);
+    expect({ sessions: sessions.length, failure: pcs.failure("pc1") }).toEqual({ sessions: 3, failure: "pc-unresponsive" });
+
+    // Check again: a session that sends its roster in time keeps it
+    pcs.retry("pc1");
+    await attached(3);
+    expect({ sessions: sessions.length, failure: pcs.failure("pc1") }).toEqual({ sessions: 4, failure: undefined });
+    sessions[3]!.events!.live(true);
+    sessions[3]!.events!.machines([desk]);
+    await advance(3 * NO_ROSTER_MS);
+    expect({ closed: sessions[3]!.closed, state: row()?.state }).toEqual({ closed: 0, state: "connected" });
+  } finally { warn.mockRestore(); }
+});
+
+it("counts tries afresh once a session brought its roster, and forgets a try left waiting when the row is folded", async () => {
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const { pcs, sessions, attached, advance } = silentSessions();
+    const id = otherPcId("pc1");
+    await attached(0);
+    await advance(NO_ROSTER_MS);
+    await advance(RETRY_MS[0]);
+    // the second try brings its roster: the next session's wait is the first try's again
+    sessions[1]!.events!.live(true);
+    sessions[1]!.events!.machines([desk]);
+    pcs.setInUse(null);
+    pcs.setFolded(id, true);
+    await advance(FOLD_CLOSE_MS);
+    expect(sessions[1]!.closed).toBe(1);
+    pcs.setFolded(id, false);
+    expect(sessions.length).toBe(3);
+    await attached(2);
+    await advance(NO_ROSTER_MS);
+    expect(sessions[2]!.closed).toBe(1);
+    // folded while its next try waits: that try is called off, and unfolding starts from the first try's wait
+    pcs.setFolded(id, true);
+    await advance(RETRY_MS[0]);
+    expect(sessions.length).toBe(3);
+    pcs.setFolded(id, false);
+    expect(sessions.length).toBe(4);
+    await attached(3);
+    await advance(NO_ROSTER_MS);
+    expect(sessions[3]!.closed).toBe(1);
+  } finally { warn.mockRestore(); }
+});
+
+it("marks a row whose roster comes from reads rather than a live stream, and drops the mark when the stream is back", async () => {
+  const { sessions, attached, row } = silentSessions();
+  await attached(0);
+  const events = sessions[0]!.events!;
+  events.live(true);
+  events.machines([desk]);
+  expect(row()?.polling).toBeUndefined();
+  events.polling(true);
+  expect({ state: row()?.state, polling: row()?.polling }).toEqual({ state: "connected", polling: true });
+  events.polling(false);
+  expect(row()?.polling).toBeUndefined();
 });
 
 it("tells its subscribers once the account's PCs were first read, an empty read and a failed one too, so a list waiting on them goes on", async () => {

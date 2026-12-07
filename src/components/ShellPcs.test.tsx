@@ -113,6 +113,22 @@ it.each(Object.entries(surfaces))("the %s list checks an account PC again on Che
   expect(said()).toEqual({ state: "on", checkAgain: false });
 });
 
+it("says why a PC that answers its checks could not be opened in the sidebar, and opens it again on Check again", async () => {
+  page = openPage();
+  const asked: string[] = [];
+  const view = (failures: ReadonlyMap<string, "pc-unresponsive">) => createElement(SettingsProvider, null, createElement(ShellPcs, {
+    pcs: [{ server_id: office.server_id, name: office.name }], status: new Map([[office.server_id, { kind: "answered", route: "relay", rttMs: 3 } as const]]),
+    accountOff: new Set<string>(), failures, recheck: (serverId: string) => { asked.push(serverId); },
+  }));
+  await page.render(view(new Map([[office.server_id, "pc-unresponsive"]])));
+  expect({ ...said(), reason: row()?.querySelector(".shell-pc-reason")?.textContent ?? null }).toEqual({ state: "failed", checkAgain: true, reason: "Could not reach this machine" });
+  await act(async () => { row()!.querySelector<HTMLButtonElement>("button.shell-pc-check")!.click(); });
+  expect(asked).toEqual([office.server_id]);
+  // with nothing failed, the same check reads as on
+  await page.render(view(new Map()));
+  expect({ ...said(), reason: row()?.querySelector(".shell-pc-reason") ?? null }).toEqual({ state: "on", checkAgain: false, reason: null });
+});
+
 it("never checks the PC whose page this is, which the page is connecting to", async () => {
   const other = generateKeyPair();
   const studio = { server_id: deriveServerId(other.publicKey), server_public_key: exportPublicKey(other.publicKey), relay: office.relay, name: "Studio" };

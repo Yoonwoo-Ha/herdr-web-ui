@@ -47,6 +47,16 @@
   font-size: var(--fs-sm);
 }
 
+/* why the sidebar could not open the PC as a tree (OtherPcs.failures): one line, its whole copy in the tooltip */
+.shell-pc-reason {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell-pc[data-pc-state="failed"] .shell-pc-off { flex: 0 1 auto; min-width: 0; }
+
 .shell-pc-check {
   min-height: var(--touch-target);
   padding-inline: var(--space-3);

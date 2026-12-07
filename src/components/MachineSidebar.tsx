@@ -21,7 +21,7 @@ import { SidebarFilterProvider, useSidebarFilter } from "../lib/sidebarFilterCon
 import { UsageMeters } from "./UsageMeters.tsx";
 import { SidebarAccountPcs } from "./SidebarAccountPcs.tsx";
 import { otherPcRows, rowReach, ShellPcs, shownOf, unlistedShellPcs, useShellPcs } from "./ShellPcs.tsx";
-import { currentOtherPcs, otherPcServer, useAccountOtherPcs, useAccountPcsSettled } from "../lib/relay/otherPcs.ts";
+import { currentOtherPcs, otherPcServer, ROSTER_POLL_MS, useAccountOtherPcs, useAccountPcsSettled, useOtherPcFailures } from "../lib/relay/otherPcs.ts";
 import { DesktopSignInAgain } from "./DesktopSignInAgain.tsx";
 import type { DesktopKeyPcs } from "../lib/account/desktopPcs.ts";
 import { nameTails, tailedName } from "../lib/pcNames.ts";
@@ -146,6 +146,8 @@ export function MachineSidebar(props: Props) {
   const accountPcs = useAccountOtherPcs(relayPage ? others : null, listShown);
   const accountSettled = useAccountPcsSettled(relayPage ? others : null);
   const pagePcs = useShellPcs(relayPage, listShown, undefined, accountSettled ? accountPcs : null);
+  // the PCs the list could not open as trees, and why: their link rows say it
+  const failures = useOtherPcFailures(relayPage ? others : null);
   const accountLinks = new Set(accountPcs.flatMap((pc) => pc.open ? [] : [pc.server_id]));
   // the page lists these PCs itself: the PC-side add of the account's PCs (SidebarAccountPcs) leaves them to it, and
   // its rows being added never stand in for them
@@ -165,7 +167,12 @@ export function MachineSidebar(props: Props) {
     pcs: otherPcRows(pagePcs.pcs, keyPcs?.pcs ?? [], listedPcs, listedHere, serverIdOfPath(window.location.pathname)),
     status: new Map([...(keyPcs?.status ?? []), ...pagePcs.status]),
     accountOff: new Set([...(keyPcs?.accountOff ?? []), ...pagePcs.accountOff]),
-    recheck: (serverId: string) => { if (keyPcs && byKey.has(serverId)) keyPcs.recheck(serverId); else pagePcs.recheck(serverId); },
+    recheck: (serverId: string) => {
+      if (keyPcs && byKey.has(serverId)) { keyPcs.recheck(serverId); return; }
+      // a PC whose tree failed is offered as one again, its check run anew beside it
+      others?.retry(serverId);
+      pagePcs.recheck(serverId);
+    },
   };
   const [offMachines, otherMachines] = splitPcRows(props.machines, (machine) => machineAway(machine) !== null);
   const [offLinks, otherLinks] = splitPcRows(shellPcs.pcs, (pc) => rowReach(shellPcs, pc.server_id).reach.kind === "off");
@@ -381,7 +388,7 @@ export function MachineSidebar(props: Props) {
     <Fragment key="other-pcs">
       {!props.watching && <SidebarAccountPcs machines={ownListed} hidden={filter.active} onAdded={props.actions.connectPc} onListed={setAccountRows} onRows={setAccountShown} tails={tails} openable={ownLinks} byKey={ownWays} />}
       <p className={loadingWords === null ? "visually-hidden" : "tree-state"} role="status">{loadingWords}</p>
-      <ShellPcs {...shellPcs} pcs={otherLinks} tails={tails} />
+      <ShellPcs {...shellPcs} pcs={otherLinks} tails={tails} failures={failures} />
       {!agentsOnly && keyPcs?.signInAgain && <DesktopSignInAgain key={keyPcs.signInAgain.sign_in_id} session={keyPcs.signInAgain} />}
     </Fragment>,
     offCount > 0 && <div key="offline-pcs" className="machine-header is-compact">
@@ -391,7 +398,7 @@ export function MachineSidebar(props: Props) {
       </button>
     </div>,
     ...offMachines.map((machine) => group(machine, offMachines, !offShown)),
-    <div key="offline-links" hidden={!offShown}>{offLinks.length > 0 && <ShellPcs {...shellPcs} pcs={offLinks} tails={tails} />}</div>,
+    <div key="offline-links" hidden={!offShown}>{offLinks.length > 0 && <ShellPcs {...shellPcs} pcs={offLinks} tails={tails} failures={failures} />}</div>,
     // the hosted app's PC page lists every PC here, so adding one is here too, not on a list of PCs to pick from
     addExit === "shell" && !filter.active && <button key="add-pc" type="button" className="machine-new-row machine-add-pc" onClick={() => { props.closeDrawer?.(); void openAddPc("shell"); }}>
       <span className="sidebar-mark" aria-hidden="true"><Plus /></span><span className="machine-new-row-label">{t("Add PC")}</span>
@@ -693,7 +700,8 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
   return <section className={`machine-group${current ? " is-current" : ""}${online || resting ? "" : " is-offline"}${context ? " is-filter-context" : ""}${headerless ? " is-headerless" : ""}${folded ? " is-folded" : ""}${compact ? "" : " is-two-line"}${arrange?.dragging ? " is-dragging" : ""}`} hidden={offlineFolded || (hidden && lostWords === null)} aria-label={t("PC {name}", { name: machine.name })}
     data-drop={arrange?.drop} onDragOver={arrange?.onDragOver} onDragLeave={arrange?.onDragLeave} onDrop={arrange?.onDrop}>
     {!headerless && <MachineHeader machine={machine} folded={folded} onToggle={toggle} compact={compact || machine.own_window_drives === true} current={current} name={renameField} tail={tail} titleRef={titleButton}
-      dot={online || resting || lostWords !== null ? null : { state: machineDotState(machine), title: quiet ? dotWords : stateWords }}
+      // connected with its roster read every few seconds (relay/otherPcs.ts polling): a ring, not the live stream's nothing
+      dot={online && machine.polling ? { state: "polling", title: t("Connected · updated every {seconds} s", { seconds: ROSTER_POLL_MS / 1000 }) } : online || resting || lostWords !== null ? null : { state: machineDotState(machine), title: quiet ? dotWords : stateWords }}
       actions={lostWords !== null ? <button type="button" className="sidebar-row-action machine-lost" aria-label={lostWords.word} title={lostWords.word} aria-haspopup={sheet ? "dialog" : "menu"} aria-expanded={lostMenu !== null} onClick={(event) => setLostMenu(lostMenu === null ? event.currentTarget : null)}><span className="machine-dot is-error" aria-hidden="true" /></button> : null}
       menu={{ handlers: pressMenu, open: menu !== null, sheet, onOpen: (anchor) => setMenu({ anchor, point: undefined }) }}
       arrange={arrange === null ? undefined : { onDragStart: arrange.onDragStart, onDragEnd: arrange.onDragEnd, onMove: movePc }}

@@ -49,6 +49,7 @@ export const MACHINES_ZH: Record<string, string> = {
   "over SSH": "通过 SSH",
   "by its address": "通过地址",
   "through the relay": "通过中继",
+  "Connected · updated every {seconds} s": "已连接 · 每 {seconds} 秒更新",
   "No saved sessions": "没有已保存的会话",
   "Updating the bridge": "正在更新 bridge",
   "You can keep using the app; this PC reconnects when it is done.": "你可以继续使用应用。完成后此 PC 会重新连接。",

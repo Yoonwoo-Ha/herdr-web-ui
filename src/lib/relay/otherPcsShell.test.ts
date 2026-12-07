@@ -14,10 +14,11 @@ let rosters: string[][];
 let tick: (() => void) | null;
 let stop: () => void;
 let streams: number;
+let polling: boolean[];
 
 const start = (use?: "sse" | "poll"): void => {
   source = { readyState: 0, onopen: null, onmessage: null, onerror: null, addEventListener: () => {}, close: () => {} };
-  reads = []; said = []; rosters = []; tick = null; streams = 0;
+  reads = []; said = []; rosters = []; tick = null; streams = 0; polling = [];
   let told: () => void = () => {};
   stop = keepRosterFeed({
     openEventSource: () => { streams += 1; return source; },
@@ -28,6 +29,7 @@ const start = (use?: "sse" | "poll"): void => {
   }, {
     opened: () => { said.push("opened"); }, lost: () => { said.push("lost"); }, closed: () => { said.push("closed"); },
     message: (event) => { rosters.push((JSON.parse(event.data) as { machines: Machine[] }).machines.map((machine) => machine.name)); told(); },
+    polling: (on) => { polling.push(on); },
   }, use, 5_000, (run) => { tick = run; return () => { tick = null; }; });
 };
 
@@ -37,6 +39,21 @@ const refuse = (): void => { source.readyState = 2; source.onerror?.(new Event("
 const open = (): void => { source.readyState = 1; source.onopen?.(new Event("open")); };
 const roster = (name: string): Response => Response.json({ machines: [desk(name)] });
 const localOnly = (): Response => Response.json({ error: { code: "local_only" } }, { status: 403 });
+
+it("says the row is fed by reads from the first read that works until the stream opens, or a read fails", async () => {
+  refuse();
+  await reads[0]!.answer(roster("Desk"));
+  expect(polling).toEqual([true]);
+  tick!();
+  await reads[1]!.answer(localOnly());
+  expect(polling).toEqual([true, false]);
+  tick!();
+  await reads[2]!.answer(roster("Desk"));
+  open();
+  expect(polling).toEqual([true, false, true, false]);
+  stop();
+  expect(polling).toEqual([true, false, true, false]);
+});
 
 it("reads the roster of a PC that refuses its event stream (an account-joined device's local_only), until the stream opens", async () => {
   refuse();

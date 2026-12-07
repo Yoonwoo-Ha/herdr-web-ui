@@ -9,7 +9,7 @@ import { currentSurface } from "../telemetrySurface.ts";
 import { HerdrSocket } from "../ws.ts";
 import type { RelaySocket } from "./channel.ts";
 import { indexedDeviceStore } from "./device.ts";
-import { OtherPcs, type AccountOtherPc, type OtherPcsDeps, type OtherPcTransport } from "./otherPcs.ts";
+import { OtherPcs, ROSTER_POLL_MS, type AccountOtherPc, type OtherPcsDeps, type OtherPcTransport } from "./otherPcs.ts";
 import { accountOpenablePcs } from "./pcPick.ts";
 import type { ProbeTarget } from "./pcStatus.ts";
 import { offerOf, type AccountView } from "./shellState.ts";
@@ -65,7 +65,7 @@ export function shellOtherPcs({ label, directSocket, directTailnet, account }: {
             if (read !== null && taken === begun) machines(read);
           }).catch(() => undefined);
         },
-      }, (callbacks, use) => keepRosterFeed(transport, callbacks, use));
+      }, (callbacks, use) => keepRosterFeed(transport, { ...callbacks, polling: events.polling }, use));
       return () => { stop(); socket.close(); };
     },
     hidden: () => document.visibilityState === "hidden",
@@ -109,8 +109,6 @@ export function shellOtherPcs({ label, directSocket, directTailnet, account }: {
   return new OtherPcs(deps);
 }
 
-/** How often a row reads its PC's roster while the PC turns its event stream away (keepRosterFeed). */
-export const ROSTER_POLL_MS = 5_000;
 
 /**
  * The machine event stream of another PC's row, or its roster read in its place: a PC ends the socket's machine events once
@@ -118,8 +116,9 @@ export const ROSTER_POLL_MS = 5_000;
  * (local_only, server/account/dispatch-rights.ts), whose one roster read there is GET /api/machines. From the stream's
  * first failure until it opens, that read is made every ROSTER_POLL_MS and told as the stream's roster. A PC that named
  * that read when it ended the events (`use: "poll"`) is never asked for the stream: the reads begin at once.
+ * `polling` is told each time the reads start or stop standing in for the stream, so the row can say it is read, not pushed.
  */
-export function keepRosterFeed(transport: Pick<OtherPcTransport, "fetch" | "openEventSource">, handlers: EventStreamHandlers,
+export function keepRosterFeed(transport: Pick<OtherPcTransport, "fetch" | "openEventSource">, handlers: EventStreamHandlers & { polling?(on: boolean): void },
   // never optional: a caller that drops what the PC named would knock on the refused stream again
   use: MachineEventsFallback | undefined, every = ROSTER_POLL_MS, schedule = (run: () => void, ms: number): (() => void) => { const timer = setInterval(run, ms); return () => clearInterval(timer); }): () => void {
   let stopped = false;
@@ -129,6 +128,7 @@ export function keepRosterFeed(transport: Pick<OtherPcTransport, "fetch" | "open
   let reading: number | undefined;
   // the reads stand in for the stream: what they found is what the row is told, not each failed retry of the stream
   let read = false;
+  const reads = (on: boolean): void => { if (read === on) return; read = on; handlers.polling?.(on); };
   const poll = async (): Promise<void> => {
     const mine = round;
     if (reading === mine) return;
@@ -139,11 +139,11 @@ export function keepRosterFeed(transport: Pick<OtherPcTransport, "fetch" | "open
       if (response.ok) machines = ((await response.json()) as { machines?: unknown }).machines;
     } catch { machines = undefined; } finally { if (reading === mine) reading = undefined; }
     if (mine !== round) return;
-    if (!Array.isArray(machines)) { if (read) { read = false; handlers.lost(); } return; }
-    if (!read) { read = true; handlers.opened(); }
+    if (!Array.isArray(machines)) { if (read) { reads(false); handlers.lost(); } return; }
+    if (!read) { reads(true); handlers.opened(); }
     handlers.message(new MessageEvent("message", { data: JSON.stringify({ type: "machines", machines }) }));
   };
-  const endPoll = (): void => { stopPoll?.(); stopPoll = undefined; read = false; round += 1; };
+  const endPoll = (): void => { stopPoll?.(); stopPoll = undefined; reads(false); round += 1; };
   if (use === "poll") {
     stopPoll = schedule(() => { void poll(); }, every);
     void poll();

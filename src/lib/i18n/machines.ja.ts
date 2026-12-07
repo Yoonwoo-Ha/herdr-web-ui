@@ -49,6 +49,7 @@ export const MACHINES_JA: Record<string, string> = {
   "over SSH": "SSH 経由",
   "by its address": "アドレス経由",
   "through the relay": "リレー経由",
+  "Connected · updated every {seconds} s": "接続済み · {seconds}秒ごとに更新",
   "No saved sessions": "保存されたセッションはありません",
   "Updating the bridge": "ブリッジを更新しています",
   "You can keep using the app; this PC reconnects when it is done.": "アプリはそのまま使用できます。完了するとこの PC は再接続されます。",

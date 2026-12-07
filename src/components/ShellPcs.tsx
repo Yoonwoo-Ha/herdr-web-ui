@@ -11,6 +11,8 @@ import { pcReachability, type PcReachability } from "../lib/relay/pcReachability
 import type { PcStatus, ProbeTarget } from "../lib/relay/pcStatus.ts";
 import type { RelayDeviceStore, ShellDeviceStore } from "../lib/relay/device.ts";
 import type { createPcSweep as createPcSweepType } from "../lib/relay/pcSweep.ts";
+import type { RelayFailure } from "../lib/relay/shellState.ts";
+import { relayFailureText } from "./relayFailureText.ts";
 import { StatusDot } from "./StatusDot.tsx";
 
 interface ShellPc { readonly server_id: string; readonly name: string | null; readonly relay?: string }
@@ -148,10 +150,11 @@ export function rowReach(view: Pick<ShellPcsView, "status" | "accountOff">, serv
 
 /**
  * The rows: each opens its PC; one that is off (rowReach) reads Off, with Check again, and one no check settled offers
- * Check again alone. `tails`: the start of a PC's relay ID by `pc:<server_id>`, where another PC listed has its name
- * (lib/pcNames.ts).
+ * Check again alone. One the sidebar could not open as a tree (`failures`, OtherPcs.failures) says why, with Check again,
+ * whatever its check found. `tails`: the start of a PC's relay ID by `pc:<server_id>`, where another PC listed has its
+ * name (lib/pcNames.ts).
  */
-export function ShellPcs({ pcs, status, accountOff, recheck, tails }: ShellPcsView & { readonly tails?: ReadonlyMap<string, string> }) {
+export function ShellPcs({ pcs, status, accountOff, recheck, tails, failures }: ShellPcsView & { readonly tails?: ReadonlyMap<string, string>; readonly failures?: ReadonlyMap<string, RelayFailure> }) {
   const t = useT();
   if (pcs.length === 0) return null;
   return (
@@ -161,22 +164,26 @@ export function ShellPcs({ pcs, status, accountOff, recheck, tails }: ShellPcsVi
         const off = reach.kind === "off";
         // a first check under way with nothing known yet spins; a re-check keeps what the last one said
         const spinning = checking && reach.kind === "unknown" && reach.reason === "unchecked";
-        // off, or a check that settled nothing (the relay could not be reached or turned this device away): Check again
-        const retry = reach.kind !== "on" && !spinning;
         const name = pc.name ?? t("Unnamed PC");
+        // answered its check, but its session failed (no roster in time, turned away): that, not the check, is the row's word
+        const failure = off ? undefined : failures?.get(pc.server_id);
+        const why = failure === undefined ? null : relayFailureText(t, failure, name);
+        // off, a check that settled nothing (the relay could not be reached or turned this device away), or failed: Check again
+        const retry = why !== null || (reach.kind !== "on" && !spinning);
         return (
-          <li key={pc.server_id} className="shell-pc" data-pc-state={reach.kind === "on" ? "on" : off ? "off" : spinning ? "checking" : "unknown"}>
+          <li key={pc.server_id} className="shell-pc" data-pc-state={why !== null ? "failed" : reach.kind === "on" ? "on" : off ? "off" : spinning ? "checking" : "unknown"}>
             <a className="shell-pc-open" href={serverScopePath(pc.server_id)}>
               <span className="sidebar-mark" aria-hidden="true"><Monitor /></span>
               <span className="shell-pc-name">{name}</span>
               {tails?.get(`pc:${pc.server_id}`) !== undefined && <span className="machine-kind">· {tails.get(`pc:${pc.server_id}`)}</span>}
-              {reach.kind === "on" && <StatusDot state="ready" size="inline" />}
+              {reach.kind === "on" && why === null && <StatusDot state="ready" size="inline" />}
               {spinning && <StatusDot state="checking" size="inline" />}
             </a>
             {retry && (
               <span className="shell-pc-off">
                 {off && <span>{t("Off|pc state")}</span>}
-                {off && <span aria-hidden="true">·</span>}
+                {why !== null && <span className="shell-pc-reason" title={why.copy}>{why.title}</span>}
+                {(off || why !== null) && <span aria-hidden="true">·</span>}
                 <button type="button" className="btn shell-pc-check" aria-busy={checking || undefined} onClick={() => recheck(pc.server_id)}>{t("Check again")}</button>
               </span>
             )}

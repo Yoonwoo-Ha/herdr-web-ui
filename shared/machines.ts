@@ -59,6 +59,11 @@ export interface Machine {
   route?: "relay" | "direct";
   /** on a direct `route`, which network carries it: Tailscale's, or the PC's own (`lan`). Absent otherwise, and from an older server. */
   direct_via?: "lan" | "tailscale";
+  /**
+   * Connected, its roster read every few seconds instead of pushed: the PC ended or refused its event stream to this
+   * device (the hosted app's other PCs, relay/otherPcs.ts). No server sends it.
+   */
+  polling?: true;
   /** A relay PC that devices of this server may only watch. */
   view_only?: true;
   /**
