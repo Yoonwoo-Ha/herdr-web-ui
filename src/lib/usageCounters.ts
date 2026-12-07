@@ -15,7 +15,7 @@
 import { useEffect } from "react";
 import { LOCAL_MACHINE } from "../../shared/machines.ts";
 import { COUNTS_ON } from "../../shared/telemetry-notice.ts";
-import { harnessOf, type TelemetryAction, type TelemetryActionSource, type TelemetryCounter, type TelemetryCountsChange, type TelemetryShown, type TelemetryStatus, type TelemetryViewSource, type TelemetryWidth } from "../../shared/telemetry.ts";
+import { harnessOf, type TelemetryAction, type TelemetryActionSource, type TelemetryCounter, type TelemetryCountsChange, type TelemetryOpenWay, type TelemetryShown, type TelemetryStatus, type TelemetryViewSource, type TelemetryWidth } from "../../shared/telemetry.ts";
 import type { PaneView } from "./actions.ts";
 import { changeTelemetry, fetchTelemetry, onTelemetryStatus } from "./api.ts";
 import { SHEET_QUERY } from "./sheets.ts";
@@ -64,6 +64,16 @@ export function createUsageCounters(options: UsageCountersOptions) {
   const drawn = new Map<TelemetryShown, number>();
   const forget = (keys: readonly string[]): void => { for (const key of keys) toldShownByDayAndWidth.delete(key); };
   let cancelTimer: (() => void) | null = null;
+  /**
+   * PC opens made before this page heard whether its PC counts (a PC's page counts how it was opened as its app
+   * starts, before the first answer): told once counting is allowed, dropped when it is not
+   */
+  let heldOpens: TelemetryOpenWay[] = [];
+  const add = (name: TelemetryCounter): void => {
+    const batch = batchFor(options.narrow() ? "narrow" : "wide");
+    batch.add[name] = (batch.add[name] ?? 0) + 1;
+    schedule();
+  };
 
   const heard = (status: TelemetryStatus | null): void => {
     // a late answer from before an off (an older generation) says nothing about now: it neither turns counting on nor back
@@ -73,12 +83,18 @@ export function createUsageCounters(options: UsageCountersOptions) {
     // another tab turned the counts off (and maybe on again): what this page kept from before is not sent, and the
     // off cleared the PC's day, so a control still drawn is told as shown again
     if (status?.counts_generation !== undefined && status.counts_generation !== generation) {
-      if (generation !== undefined) { drop(); toldShownByDayAndWidth.clear(); renewed = true; }
+      // an open held from before the off goes with the rest: nothing captured before an off is told after it
+      if (generation !== undefined) { drop(); heldOpens = []; toldShownByDayAndWidth.clear(); renewed = true; }
       generation = status.counts_generation;
     }
     allowed = countingAllowed(status);
+    const opens = heldOpens;
+    heldOpens = [];
     if (!allowed) drop();
-    else if (was !== true || renewed) reshow();
+    else {
+      if (was !== true || renewed) reshow();
+      if (!refused) for (const way of opens) add(`open_by_${way}`);
+    }
   };
   const ask = (): void => {
     if (asking || allowed !== null) return;
@@ -133,10 +149,7 @@ export function createUsageCounters(options: UsageCountersOptions) {
   return {
     heard,
     count(name: TelemetryCounter): void {
-      if (!ready()) return;
-      const batch = batchFor(options.narrow() ? "narrow" : "wide");
-      batch.add[name] = (batch.add[name] ?? 0) + 1;
-      schedule();
+      if (ready()) add(name);
     },
     shown(name: TelemetryShown): void {
       if (ready()) markShown(name);
@@ -163,6 +176,15 @@ export function createUsageCounters(options: UsageCountersOptions) {
     /** a use on a pane of `machineId`: counted only on this PC's own panes */
     paneUse(name: TelemetryCounter, machineId: string): void {
       if (machineId === LOCAL_MACHINE) this.count(name);
+    },
+    /** Count a successful open only on the PC this counter instance sends to; one made before its word is kept (heldOpens). */
+    countOpenWay(way: TelemetryOpenWay, machineId: string): void {
+      if (machineId !== LOCAL_MACHINE) return;
+      tally(() => {
+        // no read of its own: the app's (TelemetryNotice, onTelemetryStatus) tells `heard`, with no request added to the PC
+        if (options.on && !refused && allowed === null) { heldOpens.push(way); return; }
+        this.count(`open_by_${way}`);
+      });
     },
     flush,
   };

@@ -26,7 +26,10 @@ import { takeEntryUrl, watchNavigation } from "./boot.ts";
 import { nativeDirectSocket, nativeDirectTailnet } from "./directSocket.ts";
 import { enrollmentOf, indexedDeviceStore, indexedPendingPush, ServerIdentityChangedError, type RelayDevice } from "./device.ts";
 import { holdWaitMs } from "./joinHold.ts";
-import { signInEntry, failureOf, forgedOffer, forgetsDevice, iosBrowserTab, keyMismatch, offerOf, pairsAgainWithoutKey, shellEntry, sheetContext, keepSheetContext, typedJoin, keepTypedJoin, oldDashboardHash, keepConfirmedPc, takeConfirmedPc, keepDeviceOnlyPc, deviceOnlyPc, keepConfirmedSignIn, confirmedSignIn, markRemovedPc, keepPairingReturn, takePairingReturn, offerDigest, keepTypedCode, typedCode } from "./shellState.ts";
+import { signInEntry, failureOf, forgedOffer, forgetsDevice, iosBrowserTab, keyMismatch, offerOf, pairsAgainWithoutKey, shellEntry, sheetContext, keepSheetContext, typedJoin, keepTypedJoin, oldDashboardHash, keepConfirmedPc, takeConfirmedPc, keepDeviceOnlyPc, deviceOnlyPc, keepConfirmedSignIn, confirmedSignIn, markRemovedPc, keepPairingReturn, takePairingReturn, offerDigest, keepTypedCode, typedCode, openWayOf } from "./shellState.ts";
+import { LOCAL_MACHINE } from "../../../shared/machines.ts";
+import type { TelemetryOpenWay } from "../../../shared/telemetry.ts";
+import { usageCounters } from "../usageCounters.ts";
 import { setPcNewness, type PcNewness } from "./newPcHere.ts";
 import type { AccountView, Attempt, RelayShellMount, RelayShellState, SheetJoin } from "./shellState.ts";
 import { openRelayTransport, type RelayTransport } from "./transport.ts";
@@ -239,6 +242,9 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
   const kept = mount.kept ?? null;
   await loadObservedVersions(store);
   const open = mount.open ?? openRelayTransport;
+  const countOpen = mount.countOpen ?? ((way: TelemetryOpenWay) => usageCounters.countOpenWay(way, LOCAL_MACHINE));
+  /** how the PC this page let in was opened, counted once its app starts on that PC's own carrier (enterApp) */
+  let openedBy: TelemetryOpenWay | null = null;
   const navigate = mount.navigate ?? ((path: string) => window.location.assign(path));
   const replace = mount.replace ?? mount.navigate ?? ((path: string) => window.location.replace(path));
   const label = mount.label ?? thisDeviceLabel();
@@ -967,7 +973,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     // change 8: a PC that turns the account key down (an old PC, or a refusal at sign-in) opens by the pairing saved here
     // instead, once: the way it opened before, never a wait for the account, a removal or a join
     if (attempt.pairingAfter !== undefined && pairingTakesOver(error)) {
-      await connect(attempt.pairingAfter);
+      await connect({ ...attempt.pairingAfter, fellBack: true });
       return;
     }
     // the account key tried after a finished pairing was turned down: whatever it met, that pairing's refusal is the word
@@ -1239,6 +1245,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     opening = null;
     comparison = null;
     markRemovedPc(attempt.offer.server_id, null);
+    openedBy = openWayOf(attempt);
     // change 8: the account key opened a PC that had turned this device's pairing down as revoked: that pairing is
     // forgotten, as the refusal would have done; the PC is not marked removed, it just let this device in
     const refusedBefore = attempt.pairingRefused;
@@ -1325,9 +1332,10 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     keepConfirmedSignIn(null);
     keepRelayHint(attempt.offer.server_id, null);
     // the sidebar's other PCs, each on a session of its own (otherPcs.ts): their requests leave this PC's carrier
-    const others = shellOtherPcs({ label, directSocket, directTailnet, account, open });
+    const others = shellOtherPcs({ label, directSocket, directTailnet, account, open, countOpen });
     installOtherPcs(others);
     setTransport(routedTransport(opened, others));
+    if (openedBy !== null) { countOpen(openedBy); openedBy = null; }
     shell?.unmount(); shell = null;
     app = mount.renderApp(); account.armRefresh();
     keepSaved();

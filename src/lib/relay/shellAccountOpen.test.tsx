@@ -5,6 +5,9 @@ import { FakeAccountService, WEB_REDIRECT } from "../../../shared/account-servic
 import type { HoldState } from "../../../shared/account-devices-api.ts";
 import { accountDeviceId } from "../../../shared/account-records.ts";
 import { exportPublicKey, generateKeyPair } from "../../../shared/relay-e2ee.ts";
+import { LOCAL_MACHINE } from "../../../shared/machines.ts";
+import type { TelemetryCountsChange, TelemetryOpenWay, TelemetryStatus } from "../../../shared/telemetry.ts";
+import { createUsageCounters } from "../usageCounters.ts";
 import { ACCOUNT_OPENS_ALL_FEATURE, encodeFrame, FrameType, MuxProtocolError, RELAY_PROTOCOL } from "../../../shared/relay-mux.ts";
 import { deriveServerId } from "../../../shared/relay-server-proof.ts";
 import { RelayShell, type RelayShellProps } from "../../components/RelayShell.tsx";
@@ -34,10 +37,12 @@ let browser: ReturnType<typeof createShellTestPage>;
 beforeEach(() => { browser = createShellTestPage(); browser.setVisibility("hidden"); });
 afterEach(() => { jest.useRealTimers(); setTransport(nativeTransport); browser.dispose(); });
 
-async function accountPc({ release = true, loseRegistrationReply = false, newUntil = null, seen = true, label, phoneSheet = false, admits = false, saved, open }: {
+async function accountPc({ release = true, loseRegistrationReply = false, newUntil = null, seen = true, label, phoneSheet = false, admits = false, saved, countOpen, open }: {
   release?: boolean; loseRegistrationReply?: boolean; seen?: boolean;
   /** a pairing with the PC saved on this device: one that finished (its device id), or one that never did */
   saved?: "finished" | "unfinished";
+  /** what else counts the way each open went (the test's own counter), beside `counted` */
+  countOpen?: (way: TelemetryOpenWay) => void;
   /** the account service takes this device's join of the PC (POST /v1/admissions), so the join asks for the account */
   admits?: boolean;
   newUntil?: string | null; label?: string;
@@ -59,6 +64,8 @@ async function accountPc({ release = true, loseRegistrationReply = false, newUnt
   };
   // the rows of the saved pairing this page forgot, as [PC, row]
   const forgotten: [string, string | null][] = [];
+  // how each PC this page opened was opened (mount.countOpen), in order
+  const counted: string[] = [];
   const pcStore: ShellDeviceStore = pairing === undefined ? store : {
     ...store, get: async (id) => (id === serverId ? pairing : undefined), list: async () => [pairing],
     removeRow: async (id, row) => { forgotten.push([id, row]); return true; },
@@ -109,7 +116,7 @@ async function accountPc({ release = true, loseRegistrationReply = false, newUnt
     listen(type, listener, options);
   }) as typeof window.addEventListener;
   const mountAt = (entryUrl: string) => { loads++; return mountRelayShell({
-    container: Object.create(null), entryUrl, shellVersion: "1.0.0", store: pcStore, accountStore, ...(label === undefined ? {} : { label }),
+    container: Object.create(null), entryUrl, shellVersion: "1.0.0", store: pcStore, accountStore, countOpen: (way) => { counted.push(way); countOpen?.(way); }, ...(label === undefined ? {} : { label }),
     // these read the account's rows on the front page: a launch that leaves it for the PC (shell.test.tsx) does not run
     ...(new URL(entryUrl).pathname === "/" ? { navigatedSinceEntry: () => true } : {}),
     accountService: SERVICE, accountFetch: async (input, init) => {
@@ -162,7 +169,7 @@ async function accountPc({ release = true, loseRegistrationReply = false, newUnt
   };
   /** The join sheet on screen once this page read the account's PCs: what a press acts on, as on the page the PC's own load put it up on. */
   const sheetRead = (): Promise<void> => settled(() => props?.state.kind === "confirm" && props.state.account === "listed");
-  return { accountStore, serverId, forgotten, endpoint: entry.public_key, requests, registrationKeys, registrationLabels, navigations, navigated: navigated.promise, appOpened: appOpened.promise, current, action, apps: () => apps, settled, sheetRead, land, holdDirectory, reload: () => mountAt(`${APP}/`), openPage: () => mountAt(`${APP}/s/${serverId}/`), follow: (path: string) => mountAt(`${APP}${path}`) };
+  return { accountStore, serverId, forgotten, counted, endpoint: entry.public_key, requests, registrationKeys, registrationLabels, navigations, navigated: navigated.promise, appOpened: appOpened.promise, current, action, apps: () => apps, settled, sheetRead, land, holdDirectory, reload: () => mountAt(`${APP}/`), openPage: () => mountAt(`${APP}/s/${serverId}/`), follow: (path: string) => mountAt(`${APP}${path}`) };
 }
 
 class Admitted extends RelayTransport {
@@ -739,6 +746,48 @@ it("change 8: a session the account key opened after a pairing was turned down, 
 it("change 8: a finished pairing turned down by a PC inside its 24 hours in the account never tries the account key", async () => {
   expect(await waysTried("finished", { newUntil: inADay(), refuse: (accountKey) => (accountKey ? null : new MuxProtocolError("auth_revoked", "")) }))
     .toEqual({ ways: ["paired-row"], apps: 0, navigations: [], failed: true });
+});
+
+// PR 16: how the PC this page opened was opened, counted once its app starts on that PC
+it.each([
+  ["a finished pairing here, at once", "finished", (_accountKey: boolean): Error | null => null, ["saved_pairing"]],
+  ["a pairing that never finished, by the account key", "unfinished", (_accountKey: boolean): Error | null => null, ["account_key"]],
+  ["a pairing that never finished, after an old PC turned the key down", "unfinished", (accountKey: boolean): Error | null => (accountKey ? new AccountOpenUnsupportedError() : null), ["saved_fallback"]],
+  ["the account key, after its PC turned a finished pairing down", "finished", (accountKey: boolean): Error | null => (accountKey ? null : new MuxProtocolError("auth_failed", "")), ["account_key"]],
+] as const)("PR 16: a PC opened by %s is counted once, by that way", async (_case, saved, refuse, ways) => {
+  const run = await accountPc({ saved, open: async (offer, options) => {
+    const refusal = refuse(options?.accountOpensAll === true);
+    if (refusal !== null) throw refusal;
+    return new Admitted(offer);
+  } });
+  await run.openPage();
+  await run.appOpened;
+  expect(run.counted).toEqual([...ways]);
+});
+
+// PR 16: the counter only counts. The PC's page opens the PC whatever the counter knows: its server's word on counting
+// is still out for the whole open, and the same open goes on with counting on or off; only what is sent afterwards differs
+it.each([["on", true], ["off", false]] as const)("PR 16: an open goes the same way with counting %s, never waiting on the counter", async (_mode, enabled) => {
+  const sent: TelemetryCountsChange[] = [];
+  let asked = 0;
+  const counters = createUsageCounters({
+    on: true, status: () => { asked++; return new Promise<TelemetryStatus | null>(() => {}); },
+    send: (batch) => { sent.push(batch); return Promise.resolve(null); },
+    narrow: () => false, now: () => Date.now(), setTimer: () => () => {},
+  });
+  const ways: (string | null | undefined)[] = [];
+  const run = await accountPc({ saved: "finished", countOpen: (way) => counters.countOpenWay(way, LOCAL_MACHINE), open: async (offer, options) => {
+    ways.push(options?.accountOpensAll === true ? "account key" : (await options?.store?.get(offer.server_id))?.device_id);
+    return new Admitted(offer);
+  } });
+  await run.openPage();
+  await run.appOpened;
+  // opened, with the counter's word still out: nothing asked of the PC by it, nothing sent
+  expect({ ways, apps: run.apps(), counted: run.counted, asked, sent }).toEqual({ ways: ["paired-row"], apps: 1, counted: ["saved_pairing"], asked: 0, sent: [] });
+  const status = { enabled, blocked_by_env: false, notice_seen: true, counts_generation: 1, next: null } as unknown as TelemetryStatus;
+  counters.heard(status);
+  counters.flush(false);
+  expect(sent.map((batch) => batch.add)).toEqual(enabled ? [{ open_by_saved_pairing: 1 }] : []);
 });
 
 it("P18: an account service without the release only receives the challenge probe and still offers Join", async () => {

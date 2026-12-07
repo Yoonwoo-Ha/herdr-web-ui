@@ -11,7 +11,7 @@ import { bootRelayShell, showStart, takeEntryUrl } from "./boot.ts";
 import { RelayAdmissionTimeoutError, RelayUnreachableError, UnsafeRelayDestinationError } from "./channel.ts";
 import { ServerIdentityChangedError } from "./device.ts";
 import { testOffer } from "./device.test.ts";
-import { failureOf, forgedOffer, forgetsDevice, iosBrowserTab, keyMismatch, offerOf, pairsAgainWithoutKey, shellEntry } from "./shellState.ts";
+import { failureOf, forgedOffer, forgetsDevice, iosBrowserTab, keyMismatch, offerOf, pairsAgainWithoutKey, shellEntry, openWayOf } from "./shellState.ts";
 
 const APP = "https://app.example";
 
@@ -355,5 +355,20 @@ describe("the start screen while the shell loads", () => {
     expect(boot.children).toEqual([ring]);
     expect(boot.classList.names.has("relay-start")).toBe(false);
     expect(drawn).toEqual([]);
+  });
+});
+
+// PR 16: the way an open is counted under (usageCounters.countOpenWay), decided when the PC let the attempt in
+describe("openWayOf", () => {
+  const signInKey = { account: "acct", sign_in_id: "s1", no: 1 } as unknown as NonNullable<Parameters<typeof openWayOf>[0]["accountOpen"]>;
+  it.each([
+    ["the account's key", { accountOpen: signInKey, paired: true }, "account_key"],
+    ["the account's key, even on a page that paired just now", { accountOpen: signInKey, paired: true, fresh: true }, "account_key"],
+    ["a pairing here that took over from a key the PC turned down", { fellBack: true as const, paired: false }, "saved_fallback"],
+    ["a pairing saved here, at once", { paired: true }, "saved_pairing"],
+    ["a new pairing", { paired: false }, "join"],
+    ["a pairing made just now, opened again", { paired: true, fresh: true }, "join"],
+  ] as const)("counts an open by %s as its way", (_case, attempt, way) => {
+    expect(openWayOf(attempt)).toBe(way);
   });
 });

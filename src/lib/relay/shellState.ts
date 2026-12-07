@@ -18,6 +18,7 @@ import type { UpdateStep } from "../../../shared/update.ts";
 import type { RelayOffer } from "../../../shared/relay-offer.ts";
 import type { KnownPc } from "../account/knownPcs.ts";
 import type { MyPc } from "../account/myPcs.ts";
+import type { TelemetryOpenWay } from "../../../shared/telemetry.ts";
 import { ACCOUNT_PROVIDERS, type AccountProvider, type AccountSession, type SignInKey } from "../account/store.ts";
 import { inNativeApp, onIos } from "../nativeApp.ts";
 import { serverIdOfPath } from "../shellMode.ts";
@@ -234,6 +235,8 @@ export interface RelayShellMount {
   store?: ShellDeviceStore;
   pendingPush?: PendingPushStore;
   open?: typeof openRelayTransport;
+  /** counts how a PC this page opened was opened (usageCounters.countOpenWay on this page's own PC by default) */
+  countOpen?: (way: TelemetryOpenWay) => void;
   navigate?: (path: string) => void;
   /** a navigation that takes the current history entry's place (a PC's own page going on to its join); `navigate` when it is given */
   replace?: (path: string) => void;
@@ -283,6 +286,8 @@ export interface Attempt {
   readonly pairingRefused?: { readonly error: unknown; readonly attempt: Attempt };
   /** change 8: the account key was tried once after this pairing was turned down: it is not tried again */
   readonly accountTried?: true;
+  /** change 8: this pairing opened in place of the account key its PC turned down (pairingAfter): counted as saved_fallback */
+  readonly fellBack?: true;
   /** this attempt came back from a refusal that told it to come by the key from before: it is not sent round again */
   readonly retriedAccountOpen?: true;
   /** this attempt is the one more try after the PC could have read this device's sign-in from the account (D5) */
@@ -471,4 +476,15 @@ export function confirmedSignIn(): ConfirmedSignIn | null {
     // an id that cannot be read names no sign-in: the pairing then joins no account, as for a sign-in without one
     return { server_id, sign_in_id: typeof sign_in_id === "string" && sign_in_id !== "" ? sign_in_id : null };
   } catch { return null; }
+}
+
+/**
+ * How the PC an attempt opened was opened, for the anonymous open-way count (usageCounters.countOpenWay), decided when
+ * the PC let it in: by the account's key; by a pairing saved here that took over from a key the PC turned down (change
+ * 8, `fellBack`); by a pairing saved here at once; or by a new pairing (a code, a join, one that never finished).
+ */
+export function openWayOf(attempt: Pick<Attempt, "accountOpen" | "fellBack" | "paired" | "fresh">): TelemetryOpenWay {
+  if (attempt.accountOpen !== undefined) return "account_key";
+  if (attempt.fellBack) return "saved_fallback";
+  return attempt.paired && attempt.fresh !== true ? "saved_pairing" : "join";
 }

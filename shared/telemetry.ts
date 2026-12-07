@@ -435,6 +435,10 @@ export type TelemetryAction = typeof TELEMETRY_ACTIONS[number];
 export const TELEMETRY_ACTION_SOURCES = ["button", "menu", "palette", "shortcut"] as const;
 export type TelemetryActionSource = typeof TELEMETRY_ACTION_SOURCES[number];
 
+/** How a PC was successfully opened; a refused attempt is not itself an open. */
+export const TELEMETRY_OPEN_WAYS = ["account_key", "saved_pairing", "saved_fallback", "join"] as const;
+export type TelemetryOpenWay = typeof TELEMETRY_OPEN_WAYS[number];
+
 /** Counters with no dimension: a chat send, the composer's buttons and the agent inbox's controls. */
 const TELEMETRY_PLAIN_COUNTERS = [
   "chat_send",
@@ -446,7 +450,8 @@ export type TelemetryCounter =
   | typeof TELEMETRY_PLAIN_COUNTERS[number]
   | `view_${"chat" | "terminal"}_${TelemetryViewKind}`
   | `view_${"chat" | "terminal"}_by_${TelemetryViewSource}`
-  | `${TelemetryAction}_by_${TelemetryActionSource}`;
+  | `${TelemetryAction}_by_${TelemetryActionSource}`
+  | `open_by_${TelemetryOpenWay}`;
 
 /**
  * Every name a day's counts may hold, sorted: fixed words, and the switch names made from
@@ -462,6 +467,7 @@ export const TELEMETRY_COUNTERS: readonly TelemetryCounter[] = ([
     ...TELEMETRY_VIEW_SOURCES.map((source) => `view_${to}_by_${source}` as const),
   ]),
   ...TELEMETRY_ACTIONS.flatMap((action) => TELEMETRY_ACTION_SOURCES.map((source) => `${action}_by_${source}` as const)),
+  ...TELEMETRY_OPEN_WAYS.map((way) => `open_by_${way}` as const),
 ] satisfies TelemetryCounter[]).sort();
 
 /**

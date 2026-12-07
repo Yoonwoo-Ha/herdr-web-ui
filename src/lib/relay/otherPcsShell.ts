@@ -1,4 +1,6 @@
-import type { Machine } from "../../../shared/machines.ts";
+import { LOCAL_MACHINE, type Machine } from "../../../shared/machines.ts";
+import type { TelemetryOpenWay } from "../../../shared/telemetry.ts";
+import { usageCounters } from "../usageCounters.ts";
 import { collapsedKey } from "../../components/MachineHeader.tsx";
 import { accountDevice, withAccountDevice } from "../account/accountDevice.ts";
 import type { SignInKey } from "../account/store.ts";
@@ -20,9 +22,10 @@ import { openRelayTransport } from "./transport.ts";
  * The account's PCs this device has no pairing for are listed too (`account`, the shell's account controller). One the
  * account key opens (pcOpenability) opens by it first, a pairing saved here or not (change 8); a finished pairing here is
  * the fallback for a PC that turns the account key down (pairingTakesOver), tried once, and the only way for the rest.
- * `open`: the shell's own (`mount.open`), the relay transport by default.
+ * `open`: the shell's own (`mount.open`), the relay transport by default. `countOpen`: how each tree that opened was
+ * opened, counted on this page's own PC (its counts are this install's, whichever PC a tree is).
  */
-export function shellOtherPcs({ label, directSocket, directTailnet, account, open = openRelayTransport }: { label: string; directSocket?: ((url: string) => RelaySocket) | undefined; directTailnet?: (() => boolean) | undefined; account?: ShellAccount | undefined; open?: typeof openRelayTransport }): OtherPcs {
+export function shellOtherPcs({ label, directSocket, directTailnet, account, open = openRelayTransport, countOpen = (way) => usageCounters.countOpenWay(way, LOCAL_MACHINE) }: { label: string; directSocket?: ((url: string) => RelaySocket) | undefined; directTailnet?: (() => boolean) | undefined; account?: ShellAccount | undefined; open?: typeof openRelayTransport; countOpen?: (way: TelemetryOpenWay) => void }): OtherPcs {
   const direct = directSocket ? { directSocket, ...(directTailnet ? { directTailnet } : {}) } : {};
   // the account's PCs as the newest read found them: the rows, and the ones the account's key opens, by the account read
   let accountRows: readonly AccountOtherPc[] = [];
@@ -39,18 +42,23 @@ export function shellOtherPcs({ label, directSocket, directTailnet, account, ope
       const accountWay = opens !== undefined && key !== null && key.account === opens.account && account?.signedInAs?.account === opens.account
         ? { ...opens.target, key } : undefined;
       const paired = device !== undefined && device.device_id !== null ? device : undefined;
-      const byPairing = () => {
+      const byPairing = async (way: "saved_pairing" | "saved_fallback") => {
         if (paired === undefined) throw new Error("not paired on this device");
-        return open(offerOf(paired), { store: indexedDeviceStore, label, signal, onFatal: fatal, ...direct });
+        const opened = await open(offerOf(paired), { store: indexedDeviceStore, label, signal, onFatal: fatal, ...direct });
+        countOpen(way);
+        return opened;
       };
-      if (accountWay === undefined) return byPairing();
+      if (accountWay === undefined) return byPairing("saved_pairing");
       const offer = { v: 1 as const, server_id: serverId, server_public_key: accountWay.server_public_key, relay: accountWay.relay, ...(accountWay.name ? { name: accountWay.name } : {}) };
+      let opened: Awaited<ReturnType<typeof open>>;
       try {
-        return await open(offer, { store: withAccountDevice(indexedDeviceStore, accountDevice(offer, accountWay.key.key)), accountOpensAll: true, label, signal, onFatal: fatal, ...direct });
+        opened = await open(offer, { store: withAccountDevice(indexedDeviceStore, accountDevice(offer, accountWay.key.key)), accountOpensAll: true, label, signal, onFatal: fatal, ...direct });
       } catch (error) {
-        if (paired !== undefined && pairingTakesOver(error)) return byPairing();
+        if (paired !== undefined && pairingTakesOver(error)) return byPairing("saved_fallback");
         throw error;
       }
+      countOpen("account_key");
+      return opened;
     },
     events: (machineId, transport, events) => {
       let self: Machine | undefined;

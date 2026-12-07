@@ -73,6 +73,42 @@ describe("the account's PCs the sidebar lists (shellOtherPcs, pcOpenability)", (
       } finally { pcs.dispose(); }
     };
     const stop = (): Error => new RangeError("stop after observing the open");
+    /** PR 16: the way a tree that opened was counted under (countOpen), once it opened; `refuse` turns a way down. */
+    const counts = async (pc: MyPc, device: RelayDevice | null, refuse: (accountKey: boolean) => Error | null) => {
+      if (device !== null) await indexedDeviceStore.update(device.server_id, () => device);
+      const counted: string[] = [];
+      const first = Promise.withResolvers<void>();
+      const signInKey = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"])).privateKey;
+      const openKey = { account: "acct", sign_in_id: "s1", no: 1, key: { private_key: signInKey, public_spki: "account-spki" } } as unknown as SignInKey;
+      const pcs = shellOtherPcs({
+        label: "test", account: { ...signedIn(null), openKey, state: { kind: "signed-in", provider: "github", pcs: [pc], error: null } },
+        open: async (_offer, options?: RelayTransportOptions) => {
+          const refusal = refuse(options?.accountOpensAll === true);
+          if (refusal !== null) throw refusal;
+          return { route: "relay", close: () => {}, fetch: async () => Response.json({ machines: [] }) } as unknown as Awaited<ReturnType<NonNullable<Parameters<typeof shellOtherPcs>[0]["open"]>>>;
+        },
+        countOpen: (way) => { counted.push(way); first.resolve(); },
+      });
+      try {
+        await pcs.readAccount();
+        pcs.setCandidates([{ server_id: row.server_id, name: "Desk", relay: "wss://relay.example" }]);
+        pcs.setInUse(otherPcId(row.server_id));
+        await Promise.race([first.promise, new Promise((_, fail) => setTimeout(() => fail(new Error("no open was counted")), 3_000))]);
+        return counted;
+      } finally { pcs.dispose(); }
+    };
+
+    it("PR 16: counts a tree the account key opened as account_key", async () => {
+      expect(await counts(pairedRow, await saved("paired"), () => null)).toEqual(["account_key"]);
+    });
+
+    it("PR 16: counts a tree its finished pairing opened after an old PC turned the key down as saved_fallback", async () => {
+      expect(await counts(pairedRow, await saved("paired"), (accountKey) => (accountKey ? new AccountOpenUnsupportedError() : null))).toEqual(["saved_fallback"]);
+    });
+
+    it("PR 16: counts a tree only a pairing here opens as saved_pairing", async () => {
+      expect(await counts({ ...pairedRow, accountOpen: undefined }, await saved("paired"), () => null)).toEqual(["saved_pairing"]);
+    });
 
     it("opens a PC a finished pairing here lists by the account key first", async () => {
       expect(await opens(pairedRow, await saved("paired"), stop, 1)).toEqual([{ accountKey: true, row: expect.stringMatching(/./) }]);

@@ -508,6 +508,17 @@ describe("telemetry receiver: counts", () => {
     expect(JSON.stringify(readCounts({ ...counts, narrow: unordered }, now)?.narrow)).toBe(JSON.stringify(narrow));
   });
 
+  test("stores each PC open way in the finished day's counts and drops an unknown way", async () => {
+    using db = new Database(":memory:");
+    db.exec(readFileSync(join(import.meta.dir, "schema.sql"), "utf8"));
+    const openWays = { open_by_account_key: 1, open_by_join: 2, open_by_saved_fallback: 3, open_by_saved_pairing: 4 };
+    const body = { ...counts, wide: { counts: { ...openWays, open_by_unknown: 1 }, shown: [] } };
+
+    expect((await handle(postCounts(JSON.stringify(body)), sqliteEnv(db), now)).status).toBe(204);
+    const saved = db.query<{ wide: string }, [string]>("SELECT wide FROM counts WHERE day = ?").get(counts.day);
+    expect(saved && JSON.parse(saved.wide)).toEqual({ counts: openWays, shown: [] });
+  });
+
   test("refuses what is not a counts message, a day outside the window and a day not yet ended", async () => {
     const { install_id: _id, ...noId } = counts;
     for (const body of [
