@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { isWindowPc, pcServerId, type Machine } from "../../../shared/machines.ts";
 import { sign } from "../../../shared/relay-device.ts";
 import { fromBase64Url } from "../../../shared/relay-pair-sas.ts";
-import { accountPcSigns, answerAccountPcSign, ApiError, closeAccountPc, openAccountPc } from "../api.ts";
+import { accountPcSigns, answerAccountPcSign, ApiError, closeAccountPc, openAccountPc, type AccountPcSignLine } from "../api.ts";
 import { ACCOUNT_READ_WAIT_MS, NO_ROSTER_MS, pcOpenSlots, pcRetryDelay, rosterUsable, windowCanOffer, type WindowOffer } from "../relay/pcHub.ts";
 import type { AccountTarget } from "../relay/pcPick.ts";
 import { pcRow } from "../relay/pcRow.ts";
@@ -32,6 +32,7 @@ interface WindowSignIn {
   readonly reread: () => Promise<readonly AccountTarget[]>;
 }
 interface WindowList {
+  readonly directoryReady: boolean;
   readonly targets: readonly AccountTarget[];
   readonly status: ReadonlyMap<string, PcStatus>;
   readonly listed: readonly Pick<Machine, "id" | "relay" | "server_id" | "state" | "pairing_refused">[];
@@ -53,7 +54,7 @@ function listedWindowPc(listed: WindowList["listed"], serverId: string): WindowL
   return listed.find((machine) => isWindowPc(machine.id) && pcServerId(machine) === serverId);
 }
 
-export function useWindowPcTunnels({ enabled, publicKey, store, reread }: WindowSignIn, { targets, status, listed }: WindowList, checks: WindowChecks): WindowPcTunnels {
+export function useWindowPcTunnels({ enabled, publicKey, store, reread }: WindowSignIn, { targets, status, listed, directoryReady }: WindowList, checks: WindowChecks): WindowPcTunnels {
   const [failureReasons, setFailureReasons] = useState<ReadonlyMap<string, RelayFailure>>(new Map());
   const pressed = useRef<((serverId: string) => void) | null>(null);
   // Electron hides the window on Close (to the tray), and another app over it reads hidden too: the server drops its
@@ -63,14 +64,14 @@ export function useWindowPcTunnels({ enabled, publicKey, store, reread }: Window
   // which window PCs bring a good roster: an opened PC that does not within NO_ROSTER_MS has failed
   const usable = listed.flatMap((machine) => isWindowPc(machine.id) && rosterUsable(machine) ? [machine.id] : []).sort().join(" ");
 
-  const findings = useRef({ targets, status, roster, listed });
+  const findings = useRef({ targets, status, roster, listed, directoryReady });
   const offerAnswered = useRef<(() => void) | null>(null);
   const rosterSeen = useRef<(() => void) | null>(null);
   useEffect(() => {
-    findings.current = { targets, status, roster, listed };
+    findings.current = { targets, status, roster, listed, directoryReady };
     offerAnswered.current?.();
     rosterSeen.current?.();
-  }, [targets, status, roster, usable]);
+  }, [targets, status, roster, usable, directoryReady]);
   useEffect(() => {
     if (!enabled || !pageShown || publicKey === undefined || store === undefined) return;
     const lifetime = new AbortController();
@@ -86,12 +87,26 @@ export function useWindowPcTunnels({ enabled, publicKey, store, reread }: Window
       // A post-refusal read can be newer than the displayed directory. Keep its target for signing
       // only until the next directory replaces it (including removal).
       const freshTargets = new Map<string, { pc: AccountTarget; directory: readonly AccountTarget[] }>();
+      const retained = new Set<string>();
+      type Challenge = Extract<AccountPcSignLine, { nonce: string }>;
+      const waiting = new Map<string, Challenge>();
       const requestSignal = (extra?: AbortSignal) => AbortSignal.any(extra ? [signal, AbortSignal.timeout(REQUEST_MS), extra] : [signal, AbortSignal.timeout(REQUEST_MS)]);
       // A sign-in may end, or another begin, before its directory refresh lands. Never sign or answer with its old key then.
       const keyNow = async () => {
         const [current, session] = await Promise.all([store.get("signin_key"), store.get("session")]);
         return signal.aborted || current?.no == null || current.key.public_spki !== publicKey
           || session?.account !== current.account || session.sign_in_id !== current.sign_in_id ? null : current;
+      };
+      const signOffered = async (line: Challenge): Promise<void> => {
+        const pc = freshTargets.get(line.server_id)?.pc ?? findings.current.targets.find((target) => target.server_id === line.server_id);
+        if (pc === undefined || !attempts.has(line.server_id)) return;
+        const current = await keyNow();
+        if (current === null) return;
+        const signature = await sign(accountDevice({ v: 1, ...pc }, current.key), fromBase64Url(line.nonce), line.server_id);
+        if (await keyNow() !== null && attempts.has(line.server_id)) await answerAccountPcSign(line.id, signature, requestSignal());
+      };
+      const answer = (line: Challenge): void => {
+        void signOffered(line).catch(() => { /* An expired or unsignable challenge fails its admission, not the whole stream. */ });
       };
       const failures = new Map<string, number>();
       const reasonFor = (id: string, reason?: RelayFailure): void => setFailureReasons((current) => {
@@ -171,11 +186,21 @@ export function useWindowPcTunnels({ enabled, publicKey, store, reread }: Window
         })(), pcRetryDelay("desktop", failed - 1)));
       };
       try {
+        if (await keyNow() === null) return;
         for await (const line of accountPcSigns(publicKey, signal)) {
           if (signal.aborted) return;
           if ("ready" in line) {
+            for (const id of line.retained) retained.add(id);
             // Send opens independently: a server can ask for a signature while answering an open.
             offerAnswered.current = () => {
+              if (!findings.current.directoryReady || signal.aborted) return;
+              // Offers this key made before reload: reconcile them with the new directory, never probe or open them again.
+              for (const id of retained) {
+                attempts.set(id, { state: "opened" });
+                previouslyOffered.add(id);
+                rostered.add(id); // resuming an existing tunnel, not waiting for a new open's first roster
+              }
+              retained.clear();
               const { targets: pcs, status: found, roster: listedNow, listed: machinesNow } = findings.current;
               const listedIds = new Set(pcs.map((pc) => pc.server_id));
               for (const [id, fresh] of freshTargets) {
@@ -291,23 +316,19 @@ export function useWindowPcTunnels({ enabled, publicKey, store, reread }: Window
                   },
                 );
               }
+              for (const challenge of waiting.values()) answer(challenge);
+              waiting.clear();
             };
             rosterSeen.current = awaitRoster;
             pressed.current = press;
             offerAnswered.current();
+            awaitRoster();
             continue;
           }
-          const pc = freshTargets.get(line.server_id)?.pc ?? findings.current.targets.find((target) => target.server_id === line.server_id);
-          if (pc === undefined || !attempts.has(line.server_id)) continue;
-          void (async () => {
-            const current = await keyNow();
-            if (current === null) return;
-            const signature = await sign(accountDevice({ v: 1, ...pc }, current.key), fromBase64Url(line.nonce), line.server_id);
-            // signing takes a while: the sign-in may have changed meanwhile
-            if (await keyNow() !== null) await answerAccountPcSign(line.id, signature, requestSignal());
-          })().catch(() => {
-            // An expired or unsignable challenge fails its admission, not the whole stream.
-          });
+          // Only a retained offer can have a challenge before the first directory. Keep its latest replay on this
+          // stream; a disconnect must still reconnect immediately, even while that directory read is pending.
+          if (retained.has(line.server_id)) waiting.set(line.server_id, line);
+          else answer(line);
         }
       } catch (error) {
         // An older host or a window this host refuses still has the own-page links.

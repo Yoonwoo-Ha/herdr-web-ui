@@ -1,12 +1,12 @@
 import { describe, expect, it, setSystemTime, spyOn } from "bun:test";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { act, createElement } from "react";
-import type { Machine } from "../../../shared/machines.ts";
+import { WINDOW_PC_GRACE_MS, type Machine } from "../../../shared/machines.ts";
 import { base64url } from "../../../shared/relay-device.ts";
 import { fromBase64Url } from "../../../shared/relay-pair-sas.ts";
 import { generateKeyPair } from "../../../shared/relay-e2ee.ts";
 import { deriveServerId } from "../../../shared/relay-server-proof.ts";
-import { bounded } from "../../../server/relay/test-helpers.ts";
+import { bounded, TestClock } from "../../../server/relay/test-helpers.ts";
 import { ShellPcs } from "../../components/ShellPcs.tsx";
 import { openPage } from "../page.fixture.ts";
 import { NO_ROSTER_MS } from "../relay/pcHub.ts";
@@ -16,7 +16,7 @@ import { SettingsProvider } from "../settings.ts";
 import { AWAY_KEEP_MS, OPEN_RETRY_MS, RECHECK_MS, readKeyPcs, useDesktopKeyPcs, type DesktopKeyPcs, type KeyPcsDeps } from "./desktopPcs.ts";
 import { desktopSignedIn } from "./desktopSignedIn.test-helpers.ts";
 import { ACCOUNT_PCS_CHANGED_EVENT } from "./myPcs.ts";
-import { SignedOutError } from "./service.ts";
+import { AccountService, SignedOutError } from "./service.ts";
 import { ACCOUNT_SESSION_EVENT, type AccountStore } from "./store.ts";
 
 describe("the desktop app's own key to the account's PCs", () => {
@@ -133,14 +133,15 @@ async function withDesktopLink(answer: (path: string, init: RequestInit | undefi
   readonly recheck: () => void;
   readonly setRoster: (roster: Roster) => Promise<void>;
   readonly setDirectory: (pcs: ReturnType<KeyPcsDeps["openable"]>, event?: string) => Promise<void>;
-}) => Promise<void>, initialRoster: Roster = [], checkAnswer?: (check: number) => Promise<Awaited<ReturnType<KeyPcsDeps["check"]>>> | undefined, initialDirectory: ReturnType<KeyPcsDeps["openable"]> = [office]) {
+}) => Promise<void>, initialRoster: Roster = [], checkAnswer?: (check: number) => Promise<Awaited<ReturnType<KeyPcsDeps["check"]>>> | undefined, initialDirectory: ReturnType<KeyPcsDeps["openable"]> = [office], reading?: Promise<void>) {
   const { deps, store } = await desktopSignedIn("desk-driving", "fresh");
+  if (reading) await readKeyPcs(deps, "Desktop"); // a reload already holds its registered key
   requested.length = 0;
   const page = openPage();
   const checked = Promise.withResolvers<Awaited<ReturnType<KeyPcsDeps["check"]>>>();
   let checks = 0;
   let directory = [...initialDirectory];
-  const load = async (): Promise<KeyPcsDeps> => ({ ...deps, openable: () => [...directory], check: () => { checks++; return checkAnswer?.(checks) ?? checked.promise; } });
+  const load = async (): Promise<KeyPcsDeps> => ({ ...deps, devices: async () => { await reading; return []; }, openable: () => [...directory], check: () => { checks++; return checkAnswer?.(checks) ?? checked.promise; } });
   // answered by path; the sign stream's query (its key) is kept for the tests that read it
   const fetched = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
     requested.push(String(input));
@@ -173,6 +174,117 @@ function signs(lines: (tell: (line: object) => void) => void): Response {
 }
 
 const answered = { kind: "answered", route: "relay", rttMs: 1 } as const;
+
+/** Advance only this deadline; rendering, stream delivery and bounded event waits keep their real timers. */
+function deadlineClock(ms: number) {
+  const clock = new TestClock(), cancels = new Map<number, () => void>();
+  const original = globalThis.setTimeout, clear = globalThis.clearTimeout;
+  let id = 0;
+  const setTimer = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, delay?: number, ...args: unknown[]) => {
+    if (delay !== ms) return original(run, delay, ...args);
+    cancels.set(--id, clock.setTimeout(run, ms));
+    return id;
+  }) as unknown as typeof setTimeout);
+  const clearTimer = spyOn(globalThis, "clearTimeout").mockImplementation(((timer?: number) => {
+    const cancel = cancels.get(timer!);
+    if (cancel) cancel(); else clear(timer);
+  }) as typeof clearTimeout);
+  return { advance: (by: number) => act(async () => { clock.advance(by); }), restore: () => { setTimer.mockRestore(); clearTimer.mockRestore(); } };
+}
+
+it("a reloaded window keeps its signer during the directory read and resumes its listed tree without a probe or another open", async () => {
+  const directory = Promise.withResolvers<void>(), stream = Promise.withResolvers<void>(), signed = Promise.withResolvers<void>();
+  const removed = "a".repeat(32);
+  const actions: string[] = [];
+  try {
+    await withDesktopLink((path, init) => {
+      if (path === `${relayApi}/signs`) return signs((send) => {
+        send({ ready: true, retained: [office.server_id, removed] });
+        send({ id: "removed", server_id: removed, nonce: base64url(new Uint8Array(32)) });
+        send({ id: "resume", server_id: office.server_id, nonce: base64url(new Uint8Array(32)) });
+        stream.resolve();
+      });
+      if (path === `${relayApi}/sign`) {
+        actions.push(JSON.parse(String(init?.body)).id);
+        signed.resolve();
+        return new Response(null, { status: 204 });
+      }
+      if (path === `${relayApi}/close`) {
+        actions.push(`close:${JSON.parse(String(init?.body)).server_id}`);
+        return Response.json({ ok: true });
+      }
+      actions.push(path);
+      return Response.json({ ok: true });
+    }, async ({ checked }) => {
+      await bounded(stream.promise, 1500);
+      expect(actions).toEqual([]);
+      await act(async () => { directory.resolve(); });
+      await bounded(signed.promise, 1500);
+      await act(async () => { checked.resolve(answered); });
+      expect(actions).toEqual([`close:${removed}`, "resume"]);
+    }, [{ id: `account-${office.server_id}`, server_id: office.server_id }], undefined, [office], directory.promise);
+  } finally { directory.resolve(); }
+});
+
+it("releases the retained tunnel signer at grace when the directory fails, without signing or renewing on another failed read", async () => {
+  const directory = Promise.withResolvers<void>(), ready = Promise.withResolvers<void>();
+  const streams: AbortSignal[] = [], actions: string[] = [];
+  const clock = deadlineClock(WINDOW_PC_GRACE_MS);
+  try {
+    await withDesktopLink((path, init) => {
+      if (path === `${relayApi}/signs` && init?.signal) {
+        streams.push(init.signal);
+        return signs((send) => {
+          send({ ready: true, retained: [office.server_id] });
+          send({ id: "unconfirmed", server_id: office.server_id, nonce: base64url(new Uint8Array(32)) });
+          ready.resolve();
+        });
+      }
+      actions.push(path);
+      return Response.json({ ok: true });
+    }, async ({ setDirectory }) => {
+      await bounded(ready.promise);
+      const list = spyOn(AccountService.prototype, "listPcs").mockRejectedValue(new Error("directory unavailable"));
+      try {
+        await clock.advance(WINDOW_PC_GRACE_MS - 1);
+        await setDirectory([office]); // a retry must not buy another grace
+        expect(list).toHaveBeenCalledTimes(1);
+        expect(streams.map((s) => s.aborted)).toEqual([false]);
+        await clock.advance(1);
+        expect(streams.map((s) => s.aborted)).toEqual([true]);
+        await setDirectory([office]);
+        expect(streams).toHaveLength(1);
+        expect(actions).toEqual([]);
+      } finally { list.mockRestore(); }
+      // Once the directory does answer, the window can subscribe again with the same key.
+      await act(async () => { directory.resolve(); });
+      await setDirectory([office]);
+      expect(streams.map((s) => s.aborted)).toEqual([true, false]);
+    }, [{ id: `account-${office.server_id}`, server_id: office.server_id }], undefined, [office], directory.promise);
+  } finally { directory.resolve(); clock.restore(); }
+});
+
+it("leaves a retained tunnel reconnecting on its server past the first-roster deadline", async () => {
+  const signed = Promise.withResolvers<void>();
+  const actions: string[] = [];
+  const clock = deadlineClock(NO_ROSTER_MS);
+  try {
+    await withDesktopLink((path) => {
+      if (path === `${relayApi}/signs`) return signs((send) => {
+        send({ ready: true, retained: [office.server_id] });
+        send({ id: "resumed", server_id: office.server_id, nonce: base64url(new Uint8Array(32)) });
+      });
+      actions.push(path);
+      if (path === `${relayApi}/sign`) signed.resolve();
+      return Response.json({ ok: true });
+    }, async ({ page }) => {
+      await bounded(signed.promise, 1_500);
+      await clock.advance(NO_ROSTER_MS);
+      expect(actions).toEqual([`${relayApi}/sign`]);
+      expect(page.one(".shell-pc").getAttribute("data-pc-state")).not.toBe("failed");
+    }, [{ id: `account-${office.server_id}`, server_id: office.server_id, state: "reconnecting" }], undefined, [office], Promise.resolve());
+  } finally { clock.restore(); }
+});
 
 it("keeps the signs stream through a short trip to another app, closes it once hidden for AWAY_KEEP_MS, and re-offers its PC when shown", async () => {
   const streams: AbortSignal[] = [];

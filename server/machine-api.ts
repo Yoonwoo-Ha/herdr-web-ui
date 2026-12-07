@@ -75,7 +75,6 @@ async function handleWindowPc(request: Request, action: string, manager: Machine
           if ((controller.desiredSize ?? 0) <= 0) { close(); return; }
           controller.enqueue(encoder.encode(`${JSON.stringify(value)}\n`));
         };
-        line({ ready: true });
         unwatch = manager.watchWindowSigns({ send: line, close }, publicKey);
         unwatchRevoke = closed ? undefined : onRevoke?.(close);
         if (closed) { unwatch(); unwatchRevoke?.(); }

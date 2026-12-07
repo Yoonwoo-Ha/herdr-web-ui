@@ -5,7 +5,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import type { Machine } from "../../../shared/machines.ts";
+import { WINDOW_PC_GRACE_MS, type Machine } from "../../../shared/machines.ts";
 import type { AccountTarget } from "../relay/pcPick.ts";
 import { PC_RECHECK_MS as RECHECK_MS, pcProbeWait, probeInSight } from "../relay/pcHub.ts";
 import type { RelayFailure } from "../relay/shellState.ts";
@@ -39,7 +39,7 @@ export type KeyPcsRead =
 /** The sign-ins whose key the service refused in this page: refused once, not asked on every read. */
 const refused = new Set<string>();
 
-export async function readKeyPcs(deps: Omit<KeyPcsDeps, "check">, label: string): Promise<KeyPcsRead> {
+export async function readKeyPcs(deps: Omit<KeyPcsDeps, "check">, label: string, keyReady?: (publicKey: string) => void): Promise<KeyPcsRead> {
   const session = await deps.service.session();
   if (session === undefined || session.sign_in_id === undefined) return { kind: "signed-out" };
   let key = await deps.store.get("signin_key");
@@ -58,6 +58,9 @@ export async function readKeyPcs(deps: Omit<KeyPcsDeps, "check">, label: string)
       return { kind: "no-key", session };
     }
   }
+  // Renew this key's signs stream before a slow directory read can cost the server its live tunnels.
+  // The stream alone authorizes no opens or signatures.
+  keyReady?.(key.key.public_spki);
   const [listed, devices] = await Promise.all([deps.service.forSignIn(session).listPcs(), deps.devices()]);
   // a sign-out (or another sign-in) while the pairings were read: this sign-in's list is no longer the one to show
   const stored = await deps.service.session();
@@ -92,13 +95,13 @@ export interface DesktopKeyPcs {
  * `listed`: the window's roster; a PC refused as already listed there is offered again once it changes.
  */
 export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: () => Promise<KeyPcsDeps> = loadDeps, listed: readonly Pick<Machine, "id" | "relay" | "server_id" | "state" | "pairing_refused">[] = []): DesktopKeyPcs {
-  const [targets, setTargets] = useState<readonly AccountTarget[]>([]);
+  const [{ targets, readFor }, setDirectory] = useState<{ targets: readonly AccountTarget[]; readFor?: string | undefined }>({ targets: [] });
   const [publicKey, setPublicKey] = useState<string | undefined>(undefined);
+  const [expiredKey, setExpiredKey] = useState<string>();
   const [signInAgain, setSignInAgain] = useState<AccountSession | null>(null);
   const [status, setStatus] = useState<ReadonlyMap<string, PcStatus>>(new Map());
   const [reads, setReads] = useState(0);
   const deps = useRef<KeyPcsDeps | null>(null);
-  const readKey = useRef<string | undefined>(undefined);
   const checkedAt = useRef(new Map<string, number>());
   // the route each PC was listed on: one listed on another since (moved relays) is a new target, its old checks void
   const routes = useRef(new Map<string, string>());
@@ -159,20 +162,23 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
     if (!on) return;
     let live = true;
     void load().then(async (loaded) => {
-      const read = await readKeyPcs(loaded, thisDeviceLabel());
+      const read = await readKeyPcs(loaded, thisDeviceLabel(), (key) => {
+        if (!live) return;
+        deps.current = loaded;
+        setPublicKey(key);
+      });
       if (!live) return;
       deps.current = loaded;
       const next = read.kind === "listed" ? read.publicKey : undefined;
+      setPublicKey(next);
       const nextTargets = read.kind === "listed" ? read.pcs : [];
       const routeWas = routes.current;
       routes.current = new Map(nextTargets.map((pc) => [pc.server_id, targetRouteKey(pc)]));
-      if (readKey.current !== next) {
-        readKey.current = next;
+      if (readFor !== next) {
         latest.current.clear();
         checkedAt.current.clear();
         answeredChecks.current.clear();
         setStatus(new Map());
-        setPublicKey(next);
       } else {
         const listedIds = new Set(nextTargets.map((pc) => pc.server_id));
         // a PC listed on the route it was keeps its checks; one that moved loses them as an unlisted one does (a check of
@@ -192,7 +198,7 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
         });
       }
       setSignInAgain(read.kind === "no-key" ? read.session : null);
-      setTargets(nextTargets);
+      setDirectory({ targets: nextTargets, readFor: next });
     }).catch((error: unknown) => {
       // a read that failed says nothing new: the rows it would have changed stay as they were
       console.warn("Ovis: the account's PCs for this app could not be read", error instanceof Error ? error.name : error);
@@ -221,11 +227,20 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
     for (const pc of targets) check(pc, (!document.hidden && dueRetries.current.delete(pc.server_id)) || minute);
   }, [on, targets, shown]);
 
-  const tunnels = useWindowPcTunnels({ enabled: on === true, publicKey, store: deps.current?.store, reread: async () => {
+  const directoryReady = publicKey !== undefined && readFor === publicKey;
+  const earlyKey = directoryReady ? undefined : publicKey;
+  // One grace per unconfirmed key, not per stream or read attempt. After it, leave the signer disconnected
+  // so even a server without retained IDs expires its tunnels. Only an answered directory can resume it.
+  useEffect(() => {
+    if (earlyKey === undefined) return;
+    const timer = setTimeout(() => setExpiredKey(earlyKey), WINDOW_PC_GRACE_MS);
+    return () => clearTimeout(timer);
+  }, [earlyKey]);
+  const tunnels = useWindowPcTunnels({ enabled: on === true && (directoryReady || publicKey !== expiredKey), publicKey, store: deps.current?.store, reread: async () => {
     if (!deps.current) return [];
     const read = await readKeyPcs(deps.current, thisDeviceLabel());
     return read.kind === "listed" && read.publicKey === publicKey ? read.pcs : [];
-  } }, { targets, status, listed }, {
+  } }, { targets, status, listed, directoryReady }, {
     answered: answeredChecks.current, due: dueRetries.current,
     retry: (pc) => {
       if (probeInSight(visible.current, document.hidden)) check(pc, true);

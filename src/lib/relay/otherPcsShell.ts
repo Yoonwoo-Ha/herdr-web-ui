@@ -4,6 +4,8 @@ import { usageCounters } from "../usageCounters.ts";
 import { collapsedKey } from "../../components/MachineHeader.tsx";
 import { accountDevice, withAccountDevice } from "../account/accountDevice.ts";
 import type { SignInKey } from "../account/store.ts";
+import type { PcNameSources } from "../pcNames.ts";
+import { serverIdOfPath } from "../shellMode.ts";
 import { keepRosterFeed } from "../rosterFeed.ts";
 import { RosterLedger } from "../rosterLedger.ts";
 import { machineWithPaneStatus } from "../snapshot.ts";
@@ -29,13 +31,18 @@ import { openRelayTransport } from "./transport.ts";
  */
 export function shellOtherPcs({ label, directSocket, directTailnet, account, open = openRelayTransport, countOpen = (way) => usageCounters.countOpenWay(way, LOCAL_MACHINE) }: { label: string; directSocket?: ((url: string) => RelaySocket) | undefined; directTailnet?: (() => boolean) | undefined; account?: ShellAccount | undefined; open?: typeof openRelayTransport; countOpen?: (way: TelemetryOpenWay) => void }): OtherPcs {
   const direct = directSocket ? { directSocket, ...(directTailnet ? { directTailnet } : {}) } : {};
+  const pageId = serverIdOfPath(window.location.pathname);
+  let pagePc: PcNameSources | null = null;
   // the account's PCs as the newest read found them: the rows, and the ones the account's key opens, by the account read
   let accountRows: readonly AccountOtherPc[] = [];
   let byAccount = new Map<string, { readonly target: ProbeTarget; readonly account: string }>();
   /** the account the rows were read for */
   let rowsFor: string | null = null;
   let reads = 0;
-  const clear = (): void => { accountRows = []; byAccount = new Map(); rowsFor = null; };
+  const clear = (): void => {
+    accountRows = []; byAccount = new Map(); rowsFor = null;
+    if (pagePc !== null) pagePc = { ...pagePc, accountLabel: undefined };
+  };
   const deps: OtherPcsDeps = {
     open: async (serverId, signal, fatal) => {
       const device = await indexedDeviceStore.get(serverId);
@@ -104,31 +111,41 @@ export function shellOtherPcs({ label, directSocket, directTailnet, account, ope
     setTimeout: (run, ms) => { const timer = window.setTimeout(run, ms); return () => window.clearTimeout(timer); },
     storage: (() => { try { return localStorage; } catch { return null; } })(),
     foldKey: (machineId) => collapsedKey(machineId),
-    ...(account === undefined ? {} : {
+    ...(account === undefined && pageId === null ? {} : {
       account: {
         rows: () => accountRows,
+        pagePc: () => pagePc,
         read: async () => {
           const mine = ++reads;
           // rows of an account signed out or switched since are never listed again, whatever the read below finds
-          if (rowsFor !== null && account.signedInAs?.account !== rowsFor) clear();
+          if (rowsFor !== null && account?.signedInAs?.account !== rowsFor) clear();
           // a read of the account that failed leaves what the controller holds now, which is read below as it is
-          await account.reread().catch(() => undefined);
-          const view = account.state, signedIn = account.signedInAs, key = account.openKey;
+          await account?.reread().catch(() => undefined);
+          const view = account?.state, signedIn = account?.signedInAs, key = account?.openKey ?? null;
           if (mine !== reads) return false;
-          if (view?.kind !== "signed-in" || view.pcs === null || signedIn === undefined) { clear(); return true; }
-          const devices = await indexedDeviceStore.list();
+          const directory = view?.kind === "signed-in" && view.pcs !== null && signedIn !== undefined
+            ? { pcs: view.pcs, account: signedIn.account, fresh: view.error === null } : null;
+          // Discard signed-out rows even if reading this device's pairing next fails.
+          if (directory === null) clear();
+          const devices = pageId !== null || directory !== null ? await indexedDeviceStore.list() : [];
           // a newer read began while the pairings were read: its word stands
           if (mine !== reads) return false;
           // the sign-in changed meanwhile (a sign-out, another account): nothing of the account read before stays listed
-          if (account.state !== view) {
-            if (account.signedInAs?.account !== signedIn.account) clear();
+          if (account?.state !== view) {
+            if (account?.signedInAs?.account !== signedIn?.account) clear();
             return false;
           }
+          if (pageId !== null) {
+            const pairing = devices.find((device) => device.server_id === pageId && device.device_id !== null);
+            pagePc = { serverId: pageId, pairingName: pairing === undefined ? undefined : pairing.name ?? null,
+              accountLabel: directory === null ? undefined : account?.directory?.find((pc) => pc.server_id === pageId)?.label };
+          }
+          if (directory === null) return true;
           // the rows a failed read kept are listed, and none of them opens by the account key (pcOpenability `stale_read`)
-          const fresh = view.error === null;
-          byAccount = new Map(key === null ? [] : accountOpenablePcs(view.pcs, { account: signedIn.account, devices, fresh }).map((target) => [target.server_id, { target, account: signedIn.account }]));
-          accountRows = accountOtherRows(view.pcs, { devices, fresh, keyed: key !== null });
-          rowsFor = signedIn.account;
+          const { pcs, fresh } = directory;
+          byAccount = new Map(key === null ? [] : accountOpenablePcs(pcs, { account: directory.account, devices, fresh }).map((target) => [target.server_id, { target, account: directory.account }]));
+          accountRows = accountOtherRows(pcs, { devices, fresh, keyed: key !== null });
+          rowsFor = directory.account;
           return true;
         },
       },
@@ -140,6 +157,7 @@ export function shellOtherPcs({ label, directSocket, directTailnet, account, ope
 
 /** What the list reads of the shell's account controller (accountController.ts). */
 export interface ShellAccount {
+  readonly directory?: readonly { readonly server_id: string; readonly label: string }[];
   readonly state: AccountView | null | undefined;
   readonly signedInAs: { readonly account: string } | undefined;
   readonly openKey: SignInKey | null;

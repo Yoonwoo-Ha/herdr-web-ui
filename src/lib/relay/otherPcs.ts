@@ -15,6 +15,7 @@ import type { HerdrIdentity, Machine, MachineEvent } from "../../../shared/machi
 import { ACCOUNT_PCS_CHANGED_EVENT } from "../account/myPcs.ts";
 import type { PcOpenReason } from "./pcPick.ts";
 import { ACCOUNT_SESSION_EVENT } from "../account/store.ts";
+import { pcName, type PcNameSources } from "../pcNames.ts";
 import { machineWithPaneStatus } from "../snapshot.ts";
 import { CarrierDownError, type EventSourceLike, type Transport, type WebSocketLike } from "../transport.ts";
 import { failureOf, type RelayFailure } from "./shellState.ts";
@@ -112,7 +113,7 @@ export interface OtherPcsDeps {
    * the account's PCs with no pairing here, read again by `read` (signed out: none); `read` says whether its answer is
    * the one `rows` now holds (false: a newer read, or a sign-in change, overtook it and its answer was dropped)
    */
-  readonly account?: { rows(): readonly AccountOtherPc[]; read(): Promise<boolean> };
+  readonly account?: { rows(): readonly AccountOtherPc[]; pagePc?(): PcNameSources | null; read(): Promise<boolean> };
 }
 
 interface Connection {
@@ -162,6 +163,8 @@ export class OtherPcs {
   private readonly messageListeners = new Set<MachineMessageListener>();
   private shown: readonly Machine[] = [];
   private accountShown: readonly AccountOtherPc[] = [];
+  private own: PcNameSources | null = null;
+  pagePc = (): PcNameSources | null => this.own;
   /** the account's PCs were read once (a read that failed too: it shows what the account controller holds) */
   private accountRead = false;
   private disposed = false;
@@ -215,8 +218,12 @@ export class OtherPcs {
       if (retried) this.reconcile();
       const before = this.accountShown, first = !this.accountRead;
       this.accountRead = true;
-      if (!first && rows.length === before.length && rows.every((row, index) => sameAccountPc(row, before[index]!))) return;
-      this.accountShown = rows;
+      const own = account.pagePc?.() ?? null;
+      const sameName = own?.serverId === this.own?.serverId && own?.pairingName === this.own?.pairingName && own?.accountLabel === this.own?.accountLabel;
+      if (!sameName) this.own = own;
+      if (!first && rows.length === before.length && rows.every((row, index) => sameAccountPc(row, before[index]!))) {
+        if (sameName) return;
+      } else this.accountShown = rows;
       for (const listener of this.listeners) listener();
     };
     // a read that failed still shows what the account's rows are now (none of an account signed out since)
@@ -504,8 +511,14 @@ export function pageRoster<T extends { readonly id: string }>(list: T[]): T[] {
 }
 
 /** `list` (the page PC's roster) with the other PCs' rows after it, as the app lists them. */
-export function withOtherPcs(list: Machine[]): Machine[] {
-  const others = installed?.rows() ?? NO_ROWS;
+export function withOtherPcs(list: Machine[], others = installed?.rows() ?? NO_ROWS, pagePc = installed?.pagePc() ?? null): Machine[] {
+  if (pagePc !== null) {
+    const own = list.find((pc) => pc.id === "local");
+    if (own !== undefined) {
+      const name = pcName({ ...pagePc, ownName: own.name });
+      if (name !== own.name) list = list.map((pc) => pc === own ? { ...pc, name } : pc);
+    }
+  }
   return others.length === 0 ? list : [...list, ...others];
 }
 
@@ -524,9 +537,11 @@ export function currentOtherPcs(): OtherPcs | null {
 }
 
 /** The other PCs' rows of the list installed when the app mounted (none outside the hosted app). */
-export function useOtherPcRows(): readonly Machine[] {
+export function useOtherPcRows() {
   const [pcs] = useState(currentOtherPcs);
-  return useSyncExternalStore(pcs?.subscribe ?? noSubscription, pcs?.rows ?? (() => NO_ROWS));
+  const others = useSyncExternalStore(pcs?.subscribe ?? noSubscription, pcs?.rows ?? (() => NO_ROWS));
+  const pagePc = useSyncExternalStore(pcs?.subscribe ?? noSubscription, pcs?.pagePc ?? (() => null));
+  return { others, pagePc };
 }
 
 const NO_ACCOUNT_PCS: readonly AccountOtherPc[] = [];

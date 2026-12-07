@@ -59,7 +59,7 @@ test("relay AUTH delegated to the window admits a listed account key as a drivin
 
 const routes = "/api/machines/relay/account";
 const SECRET = "window-secret-of-this-launch";
-type SignLine = { ready: true } | { id: string; server_id: string; nonce: string };
+type SignLine = { ready: true; retained?: string[] } | { id: string; server_id: string; nonce: string };
 
 async function sourceWindow(saved?: { id: string; openChannel?: typeof openRelayChannel; admitted?: true }) {
   const target = await listedTarget();
@@ -98,7 +98,7 @@ async function sourceWindow(saved?: { id: string; openChannel?: typeof openRelay
   const openBody = { pc: { ...target.offer, name: "Account desk" }, public_key: target.device.publicKey };
   const open = (body: unknown = openBody) => request(`${routes}/open`, "POST", body);
   /** the window's sign stream, for its current sign-in key */
-  const signs = async (publicKey: string = target.device.publicKey) => {
+  const signs = async (publicKey: string = target.device.publicKey, retained: string[] = []) => {
     const response = await request(`${routes}/signs?public_key=${publicKey}`);
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("application/x-ndjson");
@@ -119,7 +119,7 @@ async function sourceWindow(saved?: { id: string; openChannel?: typeof openRelay
         buffer += chunk.value;
       }
     };
-    expect(await next()).toEqual({ ready: true });
+    expect(await next()).toEqual(retained.length ? { ready: true, retained } : { ready: true });
     return { next, reader };
   };
   const challenge = async (stream: { next(): Promise<SignLine> }) => {
@@ -346,6 +346,18 @@ test("only the own window may open and drive a temporary PC; closing the sign st
   const reopened = await bounded(reopening);
   expect(reopened.status).toBe(200);
   expect(await reopened.json()).toMatchObject({ machine: { id: machine.id, state: "connected" } });
+});
+
+test("a reloaded window receives its retained tunnel before grace expires and keeps its tree past expiry", async () => {
+  const { opened, target, signs, roster } = await sourceWindow();
+  const { stream, machine } = await opened();
+  const grace = heldTimers(15_000);
+  await stream.reader.cancel();
+  await bounded(grace.scheduled);
+  grace.clock.advance(14_999);
+  await signs(target.device.publicKey, [target.serverId]);
+  grace.clock.advance(1);
+  expect(await roster()).toContain(machine.id);
 });
 
 test("a paired device and another local program are never told of the window's PCs; the own window is", async () => {

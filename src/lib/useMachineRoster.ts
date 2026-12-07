@@ -90,7 +90,7 @@ export function useRosterState(desktopDrive = false) {
   const [machineSessions] = useState(() => new MachineSessionRegistry());
   useEffect(() => () => machineSessions.closeAll(), [machineSessions]);
   const [roster, setMachines] = useState<Machine[]>([]);
-  const others = useOtherPcRows();
+  const { others, pagePc } = useOtherPcRows();
   // Keep the wire roster intact. Every view in the own desktop window sees these PCs as driving.
   const machines = useMemo<Machine[]>(() => {
     const own: Machine[] = desktopDrive && roster.some((pc) => pc.own_window_drives === true && pc.view_only === true)
@@ -99,11 +99,11 @@ export function useRosterState(desktopDrive = false) {
         const { view_only, ...driving } = pc;
         return driving;
       }) : roster;
-    if (others.length === 0) return own;
     // a PC the page's PC only lets this device watch is listed once, as the tree this device opens itself
+    if (others.length === 0) return withOtherPcs(own, others, pagePc);
     const trees = new Set(others.map((pc) => pc.server_id));
-    return [...own.filter((pc) => !(pc.view_only === true && trees.has(pc.relay?.server_id ?? pc.server_id ?? ""))), ...others];
-  }, [desktopDrive, roster, others]);
+    return withOtherPcs(own.filter((pc) => !(pc.view_only === true && trees.has(pc.relay?.server_id ?? pc.server_id ?? ""))), others, pagePc);
+  }, [desktopDrive, roster, others, pagePc]);
   const [machineRosterLoaded, setMachineRosterLoaded] = useState(false);
   return { machineSessions, machines, setMachines, machineRosterLoaded, setMachineRosterLoaded };
 }

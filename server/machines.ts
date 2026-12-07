@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync
 import { createServer as tcpServer } from "node:net";
 import { hostname } from "node:os";
 import { basename, join, posix } from "node:path";
-import { accountAddRelay, BRIDGE_PROTOCOL, LOCAL_MACHINE, OWN_UPDATE_OFFER, pcServerId, REMOTE_BUNDLE_VERSION, windowPcId, type AccountAddRelay, type AccountAddTarget, type BridgeIdentity, type HerdrIdentity, type RemoteOvis, type Machine, type MachineAction, type SetupErrorCode, type SetupStepCode, type MachineEvent, type MachineSettings, type PcInstallJob, type PcInstallRequest, type PcUpdateAll, type PcUpdateOffer, type SetupAction, type SetupJob, type SetupProgress, type SetupRequest, type SshTarget } from "../shared/machines.ts";
+import { accountAddRelay, BRIDGE_PROTOCOL, LOCAL_MACHINE, OWN_UPDATE_OFFER, pcServerId, REMOTE_BUNDLE_VERSION, WINDOW_PC_GRACE_MS, windowPcId, type AccountAddRelay, type AccountAddTarget, type BridgeIdentity, type HerdrIdentity, type RemoteOvis, type Machine, type MachineAction, type SetupErrorCode, type SetupStepCode, type MachineEvent, type MachineSettings, type PcInstallJob, type PcInstallRequest, type PcUpdateAll, type PcUpdateOffer, type SetupAction, type SetupJob, type SetupProgress, type SetupRequest, type SshTarget } from "../shared/machines.ts";
 import type { ServerMessage, SessionSnapshot, HerdrPane } from "../shared/protocol.ts";
 import type { PushService } from "./push.ts";
 import { alertStatus } from "../shared/notify-policy.ts";
@@ -61,7 +61,6 @@ export const ACCOUNT_PC_CHECK_WINDOW_MS = 60_000;
 export const ACCOUNT_PC_CHECKS_PER_WINDOW = 8;
 const ACCOUNT_PC_NEGATIVE_CACHE_MS = 1_000;
 const ACCOUNT_PC_CHECK_CACHE_MAX = 128;
-const WINDOW_PC_GRACE_MS = 15_000;
 const WEB_FORWARDS_PER_MACHINE = 8;
 
 export class WindowPcError extends Error {
@@ -73,7 +72,7 @@ class WindowSignatureTimeout extends Error {
 }
 
 interface WindowChallenge { readonly id: string; readonly server_id: string; readonly nonce: string }
-interface WindowSigner { send(challenge: WindowChallenge): void; close(): void }
+interface WindowSigner { send(line: WindowChallenge | { ready: true; retained?: string[] }): void; close(): void }
 
 export class MachineForwardError extends Error {
   constructor(readonly code: "machine_not_found" | "forward_not_ssh" | "machine_offline" | "forward_busy" | "forward_cancelled" | "forward_failed", message: string) {
@@ -2811,6 +2810,10 @@ export class MachineManager {
     this.cancelWindowExpiry?.();
     this.cancelWindowExpiry = undefined;
     previous?.close();
+    // Only these tunnels survived for this key. A roster from before a key change or expiry is not proof of an offer.
+    const retained = [...this.machines.values()].flatMap(({ machine, windowKey }) =>
+      windowKey?.publicSpki === publicKey && machine.relay ? [machine.relay.server_id] : []);
+    signer.send(retained.length ? { ready: true, retained } : { ready: true });
     for (const { challenge, key } of this.windowChallenges.values()) if (key === this.windowPublicKey) signer.send(challenge);
     return () => {
       if (this.windowSigner !== signer) return;

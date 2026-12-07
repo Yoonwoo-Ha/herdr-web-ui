@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { act, createElement, useEffect } from "react";
+import type { Machine } from "../../../shared/machines.ts";
 import type { MyPc } from "../account/myPcs.ts";
 import type { SignInKey } from "../account/store.ts";
 import { fakeIndexedDB } from "../indexedDB.fake.ts";
 import { openPage } from "../page.fixture.ts";
 import { AccountOpenUnsupportedError } from "../../../shared/relay-channel.ts";
 import { indexedDeviceStore, type RelayDevice } from "./device.ts";
-import { otherPcId } from "./otherPcs.ts";
+import { useRosterState } from "../useMachineRoster.ts";
+import { installOtherPcs, otherPcId, withOtherPcs } from "./otherPcs.ts";
 import { shellOtherPcs, type ShellAccount } from "./otherPcsShell.ts";
 import type { RelayTransportOptions } from "./transport.ts";
 
@@ -45,6 +48,37 @@ describe("the account's PCs the sidebar lists (shellOtherPcs, pcOpenability)", (
       const key = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
       return { server_id: row.server_id, server_public_key: "server-key", relay: "wss://relay.example", device_id: deviceId, private_key: key.privateKey, public_spki: "fixture", label: "Phone", name: "Desk" };
     };
+    it("names the hosted page's own group from its finished pairing, then the account label if unpaired, then the PC itself", async () => {
+      page.window.history.replaceState(null, "", `/s/${row.server_id}/`);
+      const roster: Machine[] = [{ id: "local", name: "cursor", kind: "local", enabled: true, state: "connected", error: null, snapshot: null }];
+      const account = { ...signedIn(null), directory: [{ server_id: row.server_id, label: "Studio" }] };
+      const pcs = shellOtherPcs({ label: "test", account });
+      installOtherPcs(pcs);
+      function Group() {
+        const { machines, setMachines } = useRosterState();
+        useEffect(() => setMachines(roster), []);
+        return machines.find((pc) => pc.id === "local")?.name;
+      }
+      try {
+        await page.render(createElement(Group));
+        const names: (string | undefined | null)[][] = [];
+        const readName = async () => {
+          await act(async () => { await pcs.readAccount(); });
+          names.push([page.container.textContent, withOtherPcs(roster)[0]?.name]);
+        };
+        const device = await saved("paired");
+        await indexedDeviceStore.update(row.server_id, () => device);
+        await readName();
+        await indexedDeviceStore.update(row.server_id, () => ({ ...device, name: "" }));
+        await readName();
+        await indexedDeviceStore.remove(row.server_id);
+        await readName();
+        account.directory = [];
+        await readName();
+        expect(names).toEqual([["Desk", "Desk"], ["cursor", "cursor"], ["Studio", "Studio"], ["cursor", "cursor"]]);
+        expect(roster[0]?.name).toBe("cursor");
+      } finally { installOtherPcs(null); }
+    });
     // what the myPcs read makes of a PC a finished pairing here lists: the pairing's row, with the account's route for the key
     const pairedRow: MyPc = { ...row, paired: true, join: undefined, accountRoute: { server_public_key: "server-key", relay: "wss://relay.example" } };
     /** Each open the tree asks for, by the way it went (the account key or the pairing's own row); the last one asked ends the test's opens. */

@@ -1659,7 +1659,7 @@ export function closeAccountPc(serverId: string, signal: AbortSignal): Promise<{
   });
 }
 
-export type AccountPcSignLine = { readonly ready: true } | { readonly id: string; readonly server_id: string; readonly nonce: string };
+export type AccountPcSignLine = { readonly ready: true; readonly retained: readonly string[] } | { readonly id: string; readonly server_id: string; readonly nonce: string };
 
 export async function* accountPcSigns(publicKey: string, signal: AbortSignal): AsyncGenerator<AccountPcSignLine> {
   const url = `${ACCOUNT_PC_RELAY}/signs?public_key=${encodeURIComponent(publicKey)}`;
@@ -1679,7 +1679,9 @@ export async function* accountPcSigns(publicKey: string, signal: AbortSignal): A
         const line: unknown = JSON.parse(buffer.slice(0, end));
         buffer = buffer.slice(end + 1);
         if (typeof line !== "object" || line === null) continue;
-        if ("ready" in line && line.ready === true) yield { ready: true };
+        if ("ready" in line && line.ready === true) {
+          yield { ready: true, retained: "retained" in line && Array.isArray(line.retained) ? line.retained.filter((id): id is string => typeof id === "string") : [] };
+        }
         else if ("id" in line && typeof line.id === "string" && "server_id" in line && typeof line.server_id === "string" && "nonce" in line && typeof line.nonce === "string") {
           yield { id: line.id, server_id: line.server_id, nonce: line.nonce };
         }

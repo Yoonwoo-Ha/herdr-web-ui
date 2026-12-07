@@ -12,6 +12,8 @@ export const LOCAL_MACHINE = "local";
  */
 export const WINDOW_SECRET_ENV = "OVIS_WINDOW_SECRET";
 export const WINDOW_SECRET_HEADER = "x-ovis-window";
+/** Grace for an absent window signer, also the limit on keeping it connected before the reloaded window reads its directory. */
+export const WINDOW_PC_GRACE_MS = 15_000;
 /** The roster ID of an account PC the own window opened: the same each time it opens it again (no other PC's starts so). */
 export const windowPcId = (serverId: string): string => `account-${serverId}`;
 export const isWindowPc = (machineId: string): boolean => machineId.startsWith("account-");

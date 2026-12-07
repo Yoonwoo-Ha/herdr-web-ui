@@ -42,9 +42,10 @@ export function nameTails(pcs: readonly NamedPc[]): ReadonlyMap<string, string> 
  * The name a PC goes by. A PC this device holds a pairing for (`pairingName` given, null when the pairing has none) by
  * the name it was paired under, which the PC itself sent, never the account's label: the account's directory is not
  * trusted to rename a PC this device verified (myPcs.ts). Any other PC of the account by its label, which a name
- * another PC of the account has is never given at add (PcNameTaken). The start of its id when nothing names it.
+ * another PC of the account has is never given at add (PcNameTaken). Then its own roster name, if known, then the id.
  */
-export function pcName(pc: { readonly serverId: string; readonly pairingName?: string | null | undefined; readonly accountLabel?: string | null | undefined }): string {
+export interface PcNameSources { readonly serverId: string; readonly pairingName?: string | null | undefined; readonly accountLabel?: string | null | undefined; readonly ownName?: string | undefined }
+export function pcName(pc: PcNameSources): string {
   const name = pc.pairingName === undefined ? pc.accountLabel : pc.pairingName;
-  return typeof name === "string" && name.trim() !== "" ? name : pc.serverId.slice(0, 8);
+  return typeof name === "string" && name.trim() !== "" ? name : pc.ownName?.trim() ? pc.ownName : pc.serverId.slice(0, 8);
 }
