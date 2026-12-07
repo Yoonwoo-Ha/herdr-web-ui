@@ -139,9 +139,9 @@ describe("update failure announcements", () => {
 
 describe("About's row for the desktop app itself", () => {
   const desktopServer = updates({ ...blocked, managed: false, blocked_reason: DESKTOP_APP_UPDATES });
-  const idle: desktopUpdate.AppUpdate = { version: "0.5.8", phase: "idle", update: null, percent: null, error: null };
+  const idle: desktopUpdate.AppUpdate = { version: "0.5.8", phase: "idle", update: null, percent: null, error: null, channel: null };
   const row = (state: desktopUpdate.AppUpdate | null, model = desktopServer): string => {
-    const hook = spyOn(desktopUpdate, "useDesktopAppUpdate").mockReturnValue(state && { state, installing: false, check: () => undefined, install: () => undefined });
+    const hook = spyOn(desktopUpdate, "useDesktopAppUpdate").mockReturnValue(state && { state, installing: false, check: () => undefined, install: () => undefined, setChannel: null });
     try { return render(true, model); } finally { hook.mockRestore(); }
   };
 

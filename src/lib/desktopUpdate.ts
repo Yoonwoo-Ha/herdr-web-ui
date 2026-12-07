@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { readUpdateChannel, type UpdateChannel } from "../../shared/update.ts";
 
 export interface DesktopUpdate {
   readonly version: string;
@@ -50,12 +51,16 @@ export interface AppUpdate {
   update: string | null;
   percent: number | null;
   error: string | null;
+  /** Get beta updates: the channel the app follows, null where it offers no choice (Windows, a staging build, an app from before it) */
+  channel: UpdateChannel | null;
 }
 
 export interface AppUpdateBridge extends DesktopUpdateBridge {
   state(): Promise<unknown>;
   onState(listener: (state: unknown) => void): () => void;
   check(): Promise<void>;
+  /** absent from an app from before Get beta updates */
+  setChannel?(channel: UpdateChannel): Promise<void>;
 }
 
 /** An app from before About's check has the line's bridge alone */
@@ -73,7 +78,8 @@ export function readAppUpdate(value: unknown): AppUpdate | null {
   // a download and a held update name their version
   if ((state.phase === "downloading" || state.phase === "ready") && text(state.update) === null) return null;
   const percent = typeof state.percent === "number" && Number.isFinite(state.percent) ? Math.min(100, Math.max(0, Math.floor(state.percent))) : null;
-  return { version: state.version, phase: state.phase as AppUpdate["phase"], update: text(state.update), percent, error: text(state.error) };
+  const channel = typeof state.channel === "string" ? readUpdateChannel(state.channel) : null;
+  return { version: state.version, phase: state.phase as AppUpdate["phase"], update: text(state.update), percent, error: text(state.error), channel };
 }
 
 export function watchAppUpdate(bridge: AppUpdateBridge, listener: (state: AppUpdate | null) => void): () => void {
@@ -116,6 +122,8 @@ export interface DesktopAppUpdate {
   installing: boolean;
   check(): void;
   install(): void;
+  /** writes the channel and checks it at once; null where the app has no Get beta updates */
+  setChannel: ((channel: UpdateChannel) => void) | null;
 }
 
 /** Settings → About's row for the app itself: null in a browser, and until the app has answered */
@@ -125,5 +133,7 @@ export function useDesktopAppUpdate(): DesktopAppUpdate | null {
   const { installing, install } = useInstall(bridge);
   useEffect(() => bridge ? watchAppUpdate(bridge, setState) : undefined, [bridge]);
   const check = useCallback(() => { void bridge?.check().catch(() => {}); }, [bridge]);
-  return bridge && state ? { state, installing, check, install } : null;
+  // the switch follows the state main sends once the file is written, so a write that failed leaves it as it was
+  const setChannel = useCallback((channel: UpdateChannel) => { void bridge?.setChannel?.(channel).catch(() => {}); }, [bridge]);
+  return bridge && state ? { state, installing, check, install, setChannel: typeof bridge.setChannel === "function" && state.channel !== null ? setChannel : null } : null;
 }

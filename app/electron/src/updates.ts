@@ -33,11 +33,37 @@ export function debInstallCommand(file: string, prompted: boolean): string[] {
   return ["apt-get", "install", "-y", "--no-remove", file.replace(/'/g, prompted ? "\\'\\''" : "\\'")];
 }
 
-export function updateChannel(env: Env, stateDir: string): UpdateChannel {
+/** A beta build's version (X.Y.Z-beta.N, set by .github/workflows/beta.yml) */
+const BETA_VERSION = /-beta\.\d+$/;
+
+/**
+ * The channel the app updates from: OVIS_UPDATE_CHANNEL, then the server state dir's update-channel
+ * file (About's Get beta updates writes it), else the running build's own. A beta build is built with
+ * the stable feed (beta.yml), so on stable it would never be offered the next beta.
+ */
+export function updateChannel(env: Env, stateDir: string, version: string): UpdateChannel {
   const set = readUpdateChannel(env["OVIS_UPDATE_CHANNEL"]);
   if (set) return set;
-  try { return readUpdateChannel(readFileSync(join(stateDir, CHANNEL_FILE), "utf8")) ?? "stable"; }
-  catch { return "stable"; }
+  const built: UpdateChannel = BETA_VERSION.test(version) ? "beta" : "stable";
+  try { return readUpdateChannel(readFileSync(join(stateDir, CHANNEL_FILE), "utf8")) ?? built; }
+  catch { return built; }
+}
+
+export function writeUpdateChannel(stateDir: string, channel: UpdateChannel): void {
+  mkdirSync(stateDir, { recursive: true });
+  const path = join(stateDir, CHANNEL_FILE);
+  writeFileSync(`${path}.tmp`, `${channel}\n`);
+  renameSync(`${path}.tmp`, path);
+}
+
+/**
+ * The channel About's Get beta updates shows, or null where it has nothing to change: an app that
+ * does not update itself, Windows (no beta builds of the app), a staging build (only its own preview
+ * feed), and an OVIS_UPDATE_CHANNEL, which wins over the file the switch writes.
+ */
+export function channelSwitch(plan: UpdatePlan, options: { platform: string; staging: boolean; env: Env }): UpdateChannel | null {
+  if (!plan.enabled || options.platform === "win32" || options.staging || readUpdateChannel(options.env["OVIS_UPDATE_CHANNEL"])) return null;
+  return plan.channel;
 }
 
 export function updatePlan(options: { packaged: boolean; env: Env; platform: string; builtWithFeed: boolean; channel?: UpdateChannel; linuxPackage?: string | null; execPath?: string; writable?: (folder: string) => boolean }): UpdatePlan {
@@ -211,10 +237,12 @@ export interface AppUpdateState {
   update: string | null;
   percent: number | null;
   error: string | null;
+  /** what Get beta updates shows (channelSwitch); null hides it */
+  channel: UpdateChannel | null;
 }
 
-export function appUpdateState(version: string, enabled: boolean, check: AppCheck, offer: UpdateOffer): AppUpdateState {
-  const state = { version, update: null, percent: null, error: null };
+export function appUpdateState(version: string, enabled: boolean, check: AppCheck, offer: UpdateOffer, channel: UpdateChannel | null): AppUpdateState {
+  const state = { version, update: null, percent: null, error: null, channel: enabled ? channel : null };
   if (!enabled) return { ...state, phase: "off" };
   if (check.is === "checking") return { ...state, phase: "checking" };
   if (check.is === "downloading") return { ...state, phase: "downloading", update: check.version, percent: check.percent };

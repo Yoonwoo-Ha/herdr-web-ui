@@ -40,6 +40,12 @@
   white-space: nowrap;
 }
 
+/* Get beta updates' one line under the switch (UpdateControls BetaUpdatesRow) */
+.settings-updates .settings-row > .update-channel-note {
+  flex: 1 0 100%;
+  order: 1;
+}
+
 .settings-updates .settings-row > .btn {
   margin-inline-start: auto;
 }

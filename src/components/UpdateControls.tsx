@@ -1,6 +1,6 @@
 import { useContext, useEffect, useState } from "react";
-import { Download, Info, X } from "lucide-react";
-import { CHECKOUT_CHANGED_REASON, DESKTOP_APP_UPDATES, SUMMARY_GROUPS, type SummaryGroup, type UpdateNotes, type UpdateStatus } from "../../shared/update.ts";
+import { Download, FlaskConical, Info, X } from "lucide-react";
+import { CHECKOUT_CHANGED_REASON, DESKTOP_APP_UPDATES, SUMMARY_GROUPS, type SummaryGroup, type UpdateChannel, type UpdateNotes, type UpdateStatus } from "../../shared/update.ts";
 import { useHerdrUpdate } from "../lib/herdrUpdate.ts";
 import { runningAppVersion, runningHerdrVersion, staleClientVersion, versionLabel } from "../lib/runningVersion.ts";
 import { useSettings } from "../lib/settings.ts";
@@ -13,7 +13,7 @@ import { lazyChunkFailed, onLazyChunkFailure } from "../lib/lazyChunk.ts";
 import { Markdown } from "./Markdown.tsx";
 import { ProgressLine } from "./ProgressBar.tsx";
 import { RenderBoundary } from "./RenderBoundary.tsx";
-import { SettingsBare, SettingsRow } from "./SettingsControls.tsx";
+import { SettingsBare, SettingsRow, Toggle } from "./SettingsControls.tsx";
 import "./Machines.css";
 import "./UpdateControls.css";
 import { useLocale, useT, type Translate } from "../lib/i18n.ts";
@@ -109,6 +109,16 @@ function AppUpdateRow({ app }: { app: DesktopAppUpdate }) {
   </>;
 }
 
+/** Get beta updates (desktop app): also the beta builds made between releases. Off downgrades nothing: the app waits for the next release */
+function BetaUpdatesRow({ channel, setChannel }: { channel: UpdateChannel; setChannel: (channel: UpdateChannel) => void }) {
+  const t = useT();
+  const label = t("Get beta updates");
+  return <SettingsRow label={label} description={t("Also installs the beta builds made between releases, and checks for one at once.")} icon={FlaskConical}>
+    <Toggle label={label} checked={channel === "beta"} onChange={(on) => setChannel(on ? "beta" : "stable")} />
+    <span className="settings-hint update-channel-note">{t("Turning it off keeps this version until the next stable release.")}</span>
+  </SettingsRow>;
+}
+
 /** The phone's preview app itself, above the PC's own updates: shown only in the Android preview build */
 export function PreviewAppUpdate() {
   const t = useT();
@@ -151,6 +161,7 @@ export function UpdateControls({ updates, bridgesFollow = false }: { updates: Up
             ? <button type="button" className="btn btn-primary" disabled={busy || offered === null} onClick={() => { if (offered) void request({ command: "install", expected_revision: offered }); }}>{t("Update and restart")}</button>
             : <button type="button" className="btn" disabled={busy} onClick={() => void request({ command: "check" })}>{t("Check for updates")}</button>)}
         </SettingsRow>}
+        {desktop?.setChannel && desktop.state.channel !== null && <BetaUpdatesRow channel={desktop.state.channel} setChannel={desktop.setChannel} />}
         {notes && <div className="settings-item"><ReleaseNotes notes={notes} label={t("What's new")} /></div>}
         {installed && installed.releases.length > 0 && <div className="settings-item"><ReleaseNotes notes={installed} label={t("What the last update brought")} /></div>}
       </div>

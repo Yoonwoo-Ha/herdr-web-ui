@@ -74,4 +74,7 @@ export const UPDATES_ZH: Record<string, string> = {
   "The update did not go through: {error}": "更新未完成：{error}",
   "Update": "更新",
   "This phone's preview app. A check downloads a newer preview, and Restart to Update installs it.": "此手机上的预览版应用。检查会下载更新的预览版，“重启以更新”会安装它。",
+  "Get beta updates": "接收测试版更新",
+  "Also installs the beta builds made between releases, and checks for one at once.": "也安装两次发布之间的测试版，并立即检查一次。",
+  "Turning it off keeps this version until the next stable release.": "关闭后会保留当前版本，直到下一个正式版发布。",
 };

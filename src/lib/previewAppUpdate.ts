@@ -33,5 +33,5 @@ export function usePreviewAppUpdate(): DesktopAppUpdate | null {
     });
   }, [ask]);
   const install = useCallback(() => { void ask("install").catch(() => {}); }, [ask]);
-  return native && state && state.phase !== "off" ? { state, installing: false, check, install } : null;
+  return native && state && state.phase !== "off" ? { state, installing: false, check, install, setChannel: null } : null;
 }

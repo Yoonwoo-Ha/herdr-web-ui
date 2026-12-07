@@ -74,4 +74,7 @@ export const UPDATES_JA: Record<string, string> = {
   "The update did not go through: {error}": "アップデートできませんでした: {error}",
   "Update": "更新",
   "This phone's preview app. A check downloads a newer preview, and Restart to Update installs it.": "このスマートフォンのプレビューアプリです。確認すると新しいプレビューをダウンロードし、「再起動してアップデート」でインストールします。",
+  "Get beta updates": "ベータ版のアップデートを受け取る",
+  "Also installs the beta builds made between releases, and checks for one at once.": "リリースの合間に作られるベータ版もインストールし、すぐに確認します。",
+  "Turning it off keeps this version until the next stable release.": "オフにすると、次の正式リリースまで今のバージョンのままです。",
 };

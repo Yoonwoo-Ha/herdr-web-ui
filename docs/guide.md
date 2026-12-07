@@ -1253,7 +1253,7 @@ Each `OVIS_*` variable was called `HERDR_WEB_*` before Ovis took its name (`OVIS
 | `OVIS_OPENAI_API_KEY` | unset | OpenAI API key for [voice input](#voice-input). Set here, it cannot be changed from the app |
 | `OVIS_OPENAI_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible API root for voice input |
 | `OVIS_AUTO_UPDATE` | `0` | `1` installs new releases without asking |
-| `OVIS_UPDATE_CHANNEL` | unset (`stable`) | `beta` also offers the [beta builds](#beta-builds) made from main; `stable` turns them off whatever the state dir's `update-channel` file says |
+| `OVIS_UPDATE_CHANNEL` | unset (`stable`, or `beta` in a beta build of the desktop app) | `beta` also offers the [beta builds](#beta-builds) made from main; `stable` turns them off whatever the state dir's `update-channel` file says |
 | `OVIS_TELEMETRY` | unset (on) | `0` sends no [anonymous usage counts](#anonymous-usage-counts), whatever the switch in Settings says. `DO_NOT_TRACK=1` does the same |
 | `OVIS_PUSH_SUBJECT` | this repository's URL | VAPID contact URL or `mailto:` address |
 | `OVIS_BUNDLE_MANIFEST` | unset | Remote-PC bundle manifest (path or URL) that overrides local and published bundles |
@@ -1294,9 +1294,14 @@ did not is never offered one. To opt in, write `beta` to the `update-channel` fi
 next check, within 5 minutes, offers the newest beta, and it installs like a release. To leave,
 remove the file or write `stable`: nothing is downgraded, and the PC waits for the next release.
 
-The desktop app reads the same setting from its own state dir (`server/update-channel` in the app's
-data folder) when it starts, and then updates from the beta builds of the app, or from a release that
-is newer than the last beta (a release day, before the next beta is made).
+The desktop app has a switch for it: **Settings → About → Get beta updates** (Mac and Linux; there are
+no beta builds of the Windows app). It writes `beta` or `stable` to the app's own state dir
+(`server/update-channel` in the app's data folder) and checks at once. On beta the app updates from
+the beta builds of the app, or from a release that is newer than the last beta (a release day, before
+the next beta is made). Turning it off downgrades nothing: the app keeps the version it runs until a
+newer release. A beta build of the app follows the betas by itself until the switch is turned off; a
+release build follows releases until it is turned on. `OVIS_UPDATE_CHANNEL` wins over the switch,
+which is then not shown.
 
 ### Updating herdr
 

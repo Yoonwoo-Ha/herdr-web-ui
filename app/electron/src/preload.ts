@@ -22,6 +22,8 @@ contextBridge.exposeInMainWorld("ovisUpdate", {
   },
   /** checks now, and downloads what it finds: what follows comes through onState */
   check: (): Promise<void> => ipcRenderer.invoke("ovis:update-check"),
+  /** Get beta updates: "beta" or "stable", then a check on that channel; the state's channel follows */
+  setChannel: (channel: string): Promise<void> => ipcRenderer.invoke("ovis:update-channel", channel),
 });
 
 // only the app's own connection screen gets the bridge, never a page the server serves
