@@ -20,7 +20,11 @@ export async function handleRelayRequest(request: Request, pathname: string, con
     setRequestRoute("/api/relay");
     // this PC's ID and the account named for it go to its own window and CLI (`ovis status --json`, `ovis join`), not
     // to every device that reads the relay's state
-    return reply(own ? { ...service.status(), server_id: service.serverId() ?? null, relay_account: service.savedRelayAccount() } : service.status());
+    return reply({
+      ...service.status(),
+      ...(process.env["OVIS_SIDEBAR_AUTO_LINK_ACCOUNT_PCS"] === "1" ? { sidebar_auto_link_account_pcs: true } : {}),
+      ...(own ? { server_id: service.serverId() ?? null, relay_account: service.savedRelayAccount() } : {}),
+    });
   }
   const peer = context.peer;
   // one admission rule (docs/account.md): this PC itself, or a drive account member through the relay

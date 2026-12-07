@@ -9,8 +9,10 @@
   line-height: var(--lh-tight);
 }
 
-.account-pc-line:empty {
-  display: none;
+@media (pointer: coarse) {
+  .account-pc-add {
+    min-height: var(--touch-target);
+  }
 }
 
 /* a row standing in for this device's own link while its PC is added opens it: it reads as the name, not as a link */

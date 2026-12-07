@@ -274,6 +274,7 @@ export const DEVICES_JA: Record<string, string> = {
   "Remove this device?": "このデバイスを外しますか？",
   "Every PC of the account removes this device. QR pairings outside the account stay.": "アカウントのすべての PC からこのデバイスが外れます。アカウント外で QR ペアリングした PC はそのまま残ります。",
   "Add": "追加",
+  "Add to this PC": "このPCに追加",
   "Disconnect {name}?": "{name} の接続を切りますか？",
   "{name} loses access to every PC of your account. Pairings it made outside the account stay.": "{name} はアカウントのすべての PC に入れなくなります。アカウントの外で行ったペアリングは残ります。",
   "{name} could not be disconnected. Try again.": "{name} の接続を切れませんでした。もう一度お試しください。",

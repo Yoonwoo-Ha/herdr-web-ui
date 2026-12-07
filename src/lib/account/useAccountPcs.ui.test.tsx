@@ -11,6 +11,7 @@ let nextState: "offline" | "unreachable" | "outdated" | "ready" = "offline";
 let customCheck: ((pcs: readonly { server_id: string }[]) => { server_id: string; state: "offline" | "unreachable" | "outdated" | "ready"; retry_after_ms?: number }[]) | null = null;
 let customStart: ((pc: { server_id: string }) => Promise<{ ticket: string; key: string; label: string }>) | null = null;
 let customPair: ((ticket: string) => Promise<Machine>) | null = null;
+let autoLink: true | undefined;
 const checked: string[] = [];
 let inFlight = 0;
 let maxInFlight = 0;
@@ -19,7 +20,7 @@ const held: (() => void)[] = [];
 
 await mock.module("../api.ts", () => ({
   ...Api,
-  fetchRelay: async () => ({ phase: "online", blocked: null }),
+  fetchRelay: async () => ({ phase: "online", blocked: null, sidebar_auto_link_account_pcs: autoLink }),
   checkAccountPcs: async (pcs: readonly { server_id: string }[]) => {
     inFlight += 1;
     maxInFlight = Math.max(maxInFlight, inFlight);
@@ -62,6 +63,7 @@ beforeEach(() => {
   checked.length = 0;
   nextState = "offline";
   customCheck = null;
+  autoLink = undefined;
   inFlight = 0;
   maxInFlight = 0;
   holdChecks = false;
@@ -450,7 +452,53 @@ it("defers Add cleanly when startAccountPc is throttled instead of reporting an 
   }
 });
 
-it("keeps a throttled SidebarAccountPcs Add retry alive even when a delayed pre-Add tab update arrives during Retry-After", async () => {
+it("starts no sidebar PC link until a press, which starts and completes exactly one link", async () => {
+  const pc = { server_id: OTHER_ID, server_public_key: "key", relay: "wss://relay-ap.ovis.sh", name: "Online PC" };
+  nextState = "ready";
+  const starts: string[] = [];
+  const pairs: string[] = [];
+  const addedMachines: Machine[] = [];
+  const linked: Machine = { ...LOCAL_MACHINE, id: "remote-1", kind: "relay", server_id: OTHER_ID };
+  customStart = async ({ server_id }) => {
+    starts.push(server_id);
+    return { ticket: "link-ticket", key: "key", label: "This PC" };
+  };
+  customPair = async (ticket) => {
+    pairs.push(ticket);
+    return linked;
+  };
+  const savedFetch = globalThis.fetch;
+  globalThis.fetch = Object.assign(async () => Response.json({ account: "acct" }), { preconnect: savedFetch.preconnect });
+  const source: AccountPcsSource = {
+    account: async () => "acct",
+    list: async () => ({ account: "acct", pcs: [pc] }),
+    admit: async () => {},
+  };
+  try {
+    await page.render(createElement(SettingsProvider, {
+      children: createElement(SidebarAccountPcs, {
+        machines: [LOCAL_MACHINE],
+        source,
+        onAdded: (machine) => { addedMachines.push(machine); },
+      }),
+    }));
+    expect(checked).toEqual([OTHER_ID]);
+    expect(page.one("[data-pc-state]").getAttribute("data-pc-state")).toBe("ready");
+    expect(starts).toEqual([]);
+    expect(pairs).toEqual([]);
+
+    await act(async () => { page.one<HTMLButtonElement>("[data-pc-state] button").click(); });
+    expect(starts).toEqual([OTHER_ID]);
+    expect(pairs).toEqual(["link-ticket"]);
+    expect(addedMachines).toEqual([linked]);
+  } finally {
+    globalThis.fetch = savedFetch;
+    customStart = null;
+    customPair = null;
+  }
+}, 2000);
+
+it("keeps a throttled automatic SidebarAccountPcs Add retry alive even when a delayed pre-Add tab update arrives during Retry-After", async () => {
   const pc = {
     server_id: OTHER_ID,
     server_public_key: "key",
@@ -458,6 +506,7 @@ it("keeps a throttled SidebarAccountPcs Add retry alive even when a delayed pre-
     name: "Online PC",
   };
   nextState = "ready";
+  autoLink = true;
   let startCalls = 0;
   const addedMachines: Machine[] = [];
   customStart = async () => {
@@ -521,11 +570,12 @@ it("keeps a throttled SidebarAccountPcs Add retry alive even when a delayed pre-
   }
 });
 
-it("retries SidebarAccountPcs Add on a moved relay after a stale Add on the old relay settles, and ignores late Add errors after remove+re-add", async () => {
+it("retries automatic SidebarAccountPcs Add on a moved relay after a stale Add on the old relay settles", async () => {
   const relayA = "wss://relay.ovis.sh";
   const relayB = "wss://relay-ap.ovis.sh";
   let listed = [{ server_id: OTHER_ID, server_public_key: "key", relay: relayA, name: "Moved Box" }];
   nextState = "ready";
+  autoLink = true;
   const startedRelays: string[] = [];
   const holdFirstAdd = Promise.withResolvers<never>();
   const addedMachines: Machine[] = [];
@@ -611,10 +661,11 @@ it("discards a late Add account_pc_outdated error when the PC was removed and re
   }
 });
 
-it("retries SidebarAccountPcs Add when the only PC is removed and re-added with the same tuple while Add is pending", async () => {
+it("retries automatic SidebarAccountPcs Add when the only PC is removed and re-added with the same tuple while Add is pending", async () => {
   const pc = { server_id: OTHER_ID, server_public_key: "key", relay: "wss://relay-ap.ovis.sh", name: "Only Box" };
   let listed = [pc];
   nextState = "ready";
+  autoLink = true;
   let startCalls = 0;
   const holdFirstAdd = Promise.withResolvers<never>();
   const addedMachines: Machine[] = [];

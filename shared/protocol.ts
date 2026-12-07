@@ -711,6 +711,8 @@ export interface RelayStatus {
   readonly sessions: number;
   readonly blocked: null | "serve_only" | "identity_unreadable";
   readonly error: string | null;
+  /** GET /api/relay opt-in to the sidebar's automatic account-PC linking. Absent means manual only. */
+  readonly sidebar_auto_link_account_pcs?: true;
   /** why, as a fixed code, whenever `error` says something (null otherwise); absent from an older server */
   readonly error_code?: RelayErrorCode | null;
   /**

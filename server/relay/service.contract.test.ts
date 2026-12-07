@@ -295,6 +295,22 @@ it("relay off makes no connection", async () => {
   expect(f.app.context.services.devices.gated).toBe(false);
 });
 
+it("serves the sidebar auto-link opt-in on the next relay status request", async () => {
+  const key = "OVIS_SIDEBAR_AUTO_LINK_ACCOUNT_PCS";
+  const before = process.env[key];
+  const f = await fixture();
+  try {
+    delete process.env[key];
+    expect(await (await f.request()).json()).not.toHaveProperty("sidebar_auto_link_account_pcs");
+    process.env[key] = "1";
+    expect(await (await f.request()).json()).toHaveProperty("sidebar_auto_link_account_pcs", true);
+    process.env[key] = "0";
+    expect(await (await f.request()).json()).not.toHaveProperty("sidebar_auto_link_account_pcs");
+  } finally {
+    if (before === undefined) delete process.env[key]; else process.env[key] = before;
+  }
+}, 2000);
+
 it("reuses the active device pairing code for the relay offer", async () => {
   const f = await fixture();
   await f.start();

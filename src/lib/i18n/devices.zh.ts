@@ -274,6 +274,7 @@ export const DEVICES_ZH: Record<string, string> = {
   "Remove this device?": "移除此设备？",
   "Every PC of the account removes this device. QR pairings outside the account stay.": "账户中的所有 PC 都会移除此设备。账户外通过二维码配对的 PC 会保留。",
   "Add": "添加",
+  "Add to this PC": "添加到此电脑",
   "Disconnect {name}?": "断开 {name}？",
   "{name} loses access to every PC of your account. Pairings it made outside the account stay.": "{name} 将无法再访问你账户的所有电脑。在账户之外完成的配对会保留。",
   "{name} could not be disconnected. Try again.": "无法断开 {name}。请重试。",

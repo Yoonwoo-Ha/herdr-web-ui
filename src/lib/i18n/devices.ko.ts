@@ -274,6 +274,7 @@ export const DEVICES_KO: Record<string, string> = {
   "Remove this device?": "이 기기를 뺄까요?",
   "Every PC of the account removes this device. QR pairings outside the account stay.": "계정의 모든 PC에서 이 기기가 빠집니다. 계정 밖에서 QR로 페어링한 PC는 남습니다.",
   "Add": "추가",
+  "Add to this PC": "이 PC에 추가",
   "Disconnect {name}?": "{name} 연결을 끊을까요?",
   "{name} loses access to every PC of your account. Pairings it made outside the account stay.": "계정의 모든 PC에서 {name}의 접속이 끊깁니다. 계정 밖에서 한 페어링은 남습니다.",
   "{name} could not be disconnected. Try again.": "{name} 연결을 끊지 못했습니다. 다시 시도하세요.",
