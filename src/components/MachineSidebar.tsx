@@ -150,7 +150,8 @@ export function MachineSidebar(props: Props) {
   const accountSettled = useAccountPcsSettled(relayPage ? others : null);
   const pagePcs = useShellPcs(relayPage, listShown, undefined, accountSettled ? accountPcs : null);
   // the PCs the list could not open as trees, and why: their link rows say it
-  const failures = useOtherPcFailures(relayPage ? others : null);
+  const pageFailures = useOtherPcFailures(relayPage ? others : null);
+  const failures = relayPage ? pageFailures : keyPcs?.failures;
   const accountLinks = new Set(accountPcs.flatMap((pc) => pc.open ? [] : [pc.server_id]));
   // why each of those does not open by the account key (pcOpenability): its link row says it
   const accountReasons = useMemo(() => new Map(accountPcs.flatMap((pc) => pc.reason === undefined ? [] : [[pc.server_id, pc.reason] as const])), [accountPcs]);

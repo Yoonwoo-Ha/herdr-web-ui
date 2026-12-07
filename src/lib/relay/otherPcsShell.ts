@@ -9,6 +9,7 @@ import type { RelaySocket } from "./channel.ts";
 import { indexedDeviceStore } from "./device.ts";
 import { OtherPcs, type AccountOtherPc, type OtherPcsDeps } from "./otherPcs.ts";
 import { accountOpenablePcs, accountOtherRows } from "./pcPick.ts";
+import { pcOpenOrder } from "./pcHub.ts";
 import type { ProbeTarget } from "./pcStatus.ts";
 import { offerOf, type AccountView } from "./shellState.ts";
 import { openRelayTransport } from "./transport.ts";
@@ -31,12 +32,15 @@ export function shellOtherPcs({ label, directSocket, directTailnet, account }: {
   const deps: OtherPcsDeps = {
     open: async (serverId, signal, fatal) => {
       const device = await indexedDeviceStore.get(serverId);
-      if (device !== undefined && device.device_id !== null) return openRelayTransport(offerOf(device), { store: indexedDeviceStore, label, signal, onFatal: fatal, ...direct });
       // the key signed in now, of the account that listed the PC: a sign-out or another account since opens nothing
       const opens = byAccount.get(serverId), key = account?.openKey ?? null;
-      if (opens === undefined || key === null || key.account !== opens.account || account?.signedInAs?.account !== opens.account) throw new Error("not paired on this device");
-      const offer = { v: 1 as const, server_id: serverId, server_public_key: opens.target.server_public_key, relay: opens.target.relay, ...(opens.target.name ? { name: opens.target.name } : {}) };
-      return openRelayTransport(offer, { store: withAccountDevice(indexedDeviceStore, accountDevice(offer, key.key)), accountOpensAll: true, label, signal, onFatal: fatal, ...direct });
+      const accountWay = opens !== undefined && key !== null && key.account === opens.account && account?.signedInAs?.account === opens.account
+        ? { ...opens.target, key } : undefined;
+      const [way] = pcOpenOrder(device !== undefined && device.device_id !== null ? [device] : [], accountWay ? [accountWay] : []);
+      if (!way) throw new Error("not paired on this device");
+      if ("device_id" in way) return openRelayTransport(offerOf(way), { store: indexedDeviceStore, label, signal, onFatal: fatal, ...direct });
+      const offer = { v: 1 as const, server_id: serverId, server_public_key: way.server_public_key, relay: way.relay, ...(way.name ? { name: way.name } : {}) };
+      return openRelayTransport(offer, { store: withAccountDevice(indexedDeviceStore, accountDevice(offer, way.key.key)), accountOpensAll: true, label, signal, onFatal: fatal, ...direct });
     },
     events: (machineId, transport, events) => {
       let self: Machine | undefined;

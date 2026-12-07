@@ -6,11 +6,11 @@ import type { RelayDeviceStore } from "./device.ts";
 import type { RelaySocket } from "./channel.ts";
 import { OFFLINE_AFTER_MS } from "../account/myPcs.ts";
 import { keyIdOf } from "./shellState.ts";
+import { PC_RECHECK_MS as CHECK_GAP_MS, pcProbeWait, probeInSight } from "./pcHub.ts";
+export { PC_RECHECK_MS as CHECK_GAP_MS } from "./pcHub.ts";
 
 const CHECK_PCS = 8;
 const CHECK_AT_ONCE = 2;
-/** a minute: one sweep's CHECK_PCS connections (up to two each, with the global relay's fallback) stay well under the relay's 30 a minute */
-export const CHECK_GAP_MS = 60_000;
 const CHECK_KEY = "ovis-pc-check-at";
 const CHECK_CURSOR_KEY = "ovis-pc-check-cursor";
 /** "<stamp> <the stamp before it>": a stamp its sweep handed back, read as the one before it while no tab stamped since */
@@ -423,7 +423,7 @@ export function createPcSweep(store: RelayDeviceStore, view: { readonly active: 
     if (stopped) return;
     deferred ??= setTimeout(() => {
       deferred = undefined;
-      if (view.active() && globalThis.document?.visibilityState !== "hidden") void checkPcs(); else later(CHECK_GAP_MS);
+      if (probeInSight(view.active(), globalThis.document?.visibilityState === "hidden")) void checkPcs(); else later(CHECK_GAP_MS);
     }, wait);
   };
   const checkPcs = async (quiet = false): Promise<void> => {
@@ -432,14 +432,15 @@ export function createPcSweep(store: RelayDeviceStore, view: { readonly active: 
     drain();
     if (sweeping) { void sweeping.then(() => checkPcs(quiet)); return; }
     const stored = stampedAt();
-    const wait = CHECK_GAP_MS - (Date.now() - Math.max(lastCheck, stored));
+    const wait = pcProbeWait(Date.now(), Math.max(lastCheck, stored));
     if (wait > 0) {
       later(wait);
       if (!quiet) redraw();
       return;
     }
     // the work starts here, so the page is asked here: a timer or a sweep waited on may come due after it was hidden
-    if (globalThis.document?.visibilityState === "hidden") { later(CHECK_GAP_MS); return; }
+    // An explicit sweep can reserve its place while its list is folded; drain gates the actual socket starts.
+    if (!probeInSight(true, globalThis.document?.visibilityState === "hidden")) { later(CHECK_GAP_MS); return; }
     const ticket: Ticket = { at: Date.now(), before: stored, cursor: null, opened: false, handedBack: false };
     lastCheck = ticket.at;
     localStorageSet(CHECK_KEY, String(lastCheck));

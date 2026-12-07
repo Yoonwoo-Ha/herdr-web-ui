@@ -8,6 +8,7 @@ import { useT } from "../lib/i18n.ts";
 import { serverIdOfPath, serverScopePath } from "../lib/shellMode.ts";
 import type { AccountOtherPc } from "../lib/relay/otherPcs.ts";
 import { pcRow, type PcRow } from "../lib/relay/pcRow.ts";
+import { pcOpenOrder } from "../lib/relay/pcHub.ts";
 import type { PcStatus, ProbeTarget } from "../lib/relay/pcStatus.ts";
 import type { RelayDeviceStore, ShellDeviceStore } from "../lib/relay/device.ts";
 import type { createPcSweep as createPcSweepType } from "../lib/relay/pcSweep.ts";
@@ -71,8 +72,7 @@ export function unlistedShellPcs<T extends { readonly server_id: string }>(pcs: 
  */
 export function otherPcRows<T extends { readonly server_id: string }>(saved: readonly T[], keyed: readonly T[], listed: readonly Pick<Machine, "server_id" | "relay" | "view_only">[], accountRows: readonly string[], here: string | null): T[] {
   const own = unlistedShellPcs(saved, listed, accountRows);
-  const byKey = unlistedShellPcs(keyed, listed).filter((pc) => pc.server_id !== here && !own.some((row) => row.server_id === pc.server_id));
-  return [...own, ...byKey];
+  return pcOpenOrder(own, unlistedShellPcs(keyed, listed).filter((pc) => pc.server_id !== here));
 }
 
 /**
@@ -95,7 +95,8 @@ export function useShellPcs(on: boolean, shown: boolean, load: () => Promise<She
   visible.current = shown;
   const forget = useRef<(serverId: string) => Promise<boolean>>(async () => false);
   // a pairing here lists its PC already
-  const fromAccount = useMemo(() => (account ?? NO_ACCOUNT_PCS).filter((pc) => pc.server_id !== here && !saved.some((own) => own.server_id === pc.server_id)), [account, saved, here]);
+  const pcs = useMemo(() => pcOpenOrder(saved, (account ?? NO_ACCOUNT_PCS).filter((pc) => pc.server_id !== here)), [account, saved, here]);
+  const fromAccount = useMemo(() => pcs.filter((pc): pc is AccountOtherPc => "server_public_key" in pc), [pcs]);
   const accountTargets = useRef<readonly ProbeTarget[]>([]);
   accountTargets.current = fromAccount.map((pc) => ({ server_id: pc.server_id, server_public_key: pc.server_public_key, relay: pc.relay, name: pc.name }));
   useEffect(() => {
@@ -129,7 +130,6 @@ export function useShellPcs(on: boolean, shown: boolean, load: () => Promise<She
   const accountIds = fromAccount.map((pc) => pc.server_id).join(" ");
   useEffect(() => { if (shown && ready && (accountRead || waited)) void sweep.current?.check(); }, [shown, ready, accountRead, waited, accountIds]);
   const accountOff = useMemo(() => new Set(fromAccount.flatMap((pc) => pc.off ? [pc.server_id] : [])), [fromAccount]);
-  const pcs = useMemo(() => [...saved, ...fromAccount.map((pc) => ({ server_id: pc.server_id, name: pc.name, relay: pc.relay }))], [saved, fromAccount]);
   return {
     pcs, status: sweep.current?.status ?? new Map(), accountOff,
     recheck: (serverId) => {

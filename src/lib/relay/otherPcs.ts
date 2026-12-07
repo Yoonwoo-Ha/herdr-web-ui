@@ -18,15 +18,11 @@ import { ACCOUNT_SESSION_EVENT } from "../account/store.ts";
 import { machineWithPaneStatus } from "../snapshot.ts";
 import { CarrierDownError, type EventSourceLike, type Transport, type WebSocketLike } from "../transport.ts";
 import { failureOf, type RelayFailure } from "./shellState.ts";
+import { PAGE_SLOTS as MAX_OPEN, PC_RECHECK_MS as ACCOUNT_REREAD_MS, pcOpenSlots, pcRetryDelay, reofferOnEvidence } from "./pcHub.ts";
+export { PAGE_SLOTS as MAX_OPEN, PC_RECHECK_MS as ACCOUNT_REREAD_MS, PAGE_RETRIES as RETRY_MS } from "./pcHub.ts";
 
-/** Other PCs connected at once, besides the page's own. */
-export const MAX_OPEN = 3;
 /** A folded PC's session ends this long after it was folded: unfolding it again meanwhile opens nothing. */
 export const FOLD_CLOSE_MS = 120_000;
-/** how often a list in sight reads the account's PCs again (useAccountOtherPcs) */
-export const ACCOUNT_REREAD_MS = 60_000;
-/** A session that does not open is tried again after these waits (a phone back on a slow network) before its link returns. */
-export const RETRY_MS = [2_000, 6_000] as const;
 /**
  * A session open this long with no roster from its PC has failed, as one that did not open has: it is closed, its slot
  * given back, and tried again as RETRY_MS says, each try waiting one NO_ROSTER_MS longer (10, 20, 30 s), so a big
@@ -204,7 +200,7 @@ export class OtherPcs {
       const rows = account.rows();
       // a newer read of the account is a newer look an account PC that failed to open gets, as a newer check that answered is
       let retried = false;
-      if (retry) for (const row of rows) retried = (this.failedWhy.get(row.server_id) !== "pc-unresponsive" && this.forgetFailure(row.server_id)) || retried;
+      for (const row of rows) retried = (reofferOnEvidence("page", this.failedWhy.get(row.server_id), retry) && this.forgetFailure(row.server_id)) || retried;
       if (retried) this.reconcile();
       const before = this.accountShown, first = !this.accountRead;
       this.accountRead = true;
@@ -282,7 +278,7 @@ export class OtherPcs {
     for (const [serverId, check] of this.failed) {
       const now = candidates.find((candidate) => candidate.server_id === serverId)?.check;
       // a PC that sent no roster answers its checks all the same: only Check again offers it again
-      if (now !== undefined && now !== check && now.kind === "answered" && this.failedWhy.get(serverId) !== "pc-unresponsive") this.forgetFailure(serverId);
+      if (reofferOnEvidence("page", this.failedWhy.get(serverId), now?.kind === "answered" && now !== check)) this.forgetFailure(serverId);
     }
     this.candidates = candidates;
     // a fold kept from an earlier page is read before anything is connected for it
@@ -317,13 +313,8 @@ export class OtherPcs {
   /** The rows to connect: the one in use first, then the unfolded ones from the latest, MAX_OPEN in all. */
   private wanted(): Set<string> {
     if (this.deps.hidden()) return new Set();
-    const order = [...(this.inUse !== null ? [this.inUse] : []), ...[...this.unfolded].reverse()];
-    const wanted = new Set<string>();
-    for (const id of order) {
-      if (wanted.size >= MAX_OPEN) break;
-      if (this.listed(id) && (!this.folded(id) || id === this.inUse)) wanted.add(id);
-    }
-    return wanted;
+    return pcOpenSlots({ adapter: "page", active: this.inUse, unfolded: this.unfolded },
+      (id) => this.listed(id) && (!this.folded(id) || id === this.inUse));
   }
 
   private reconcile(): void {
@@ -358,7 +349,7 @@ export class OtherPcs {
       if (this.connections.get(machineId) !== connection) return;
       this.close(machineId);
       const retry = this.retries.get(machineId) ?? { count: 0, cancel: null };
-      const wait = fatal ? undefined : RETRY_MS[retry.count];
+      const wait = fatal ? undefined : pcRetryDelay("page", retry.count);
       if (wait !== undefined) {
         retry.count += 1;
         retry.cancel = this.deps.setTimeout(() => { retry.cancel = null; this.reconcile(); }, wait);

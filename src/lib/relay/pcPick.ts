@@ -2,8 +2,9 @@
 import type { MyPc } from "../account/myPcs.ts";
 import type { RelayDevice } from "./device.ts";
 import type { AccountOtherPc } from "./otherPcs.ts";
-import { accountLaunchOff, pcOpenability, type AccountTarget, type PcOpenHere } from "./pcOpenability.ts";
+import { accountLaunchOff, type PcOpenHere } from "./pcOpenability.ts";
 import { pcRow } from "./pcRow.ts";
+export { accountOpenablePcs } from "./pcHub.ts";
 export { pcOpenability, type AccountTarget, type PcOpenReason, type PcOpenability } from "./pcOpenability.ts";
 
 /**
@@ -13,14 +14,6 @@ export { pcOpenability, type AccountTarget, type PcOpenReason, type PcOpenabilit
  */
 export function openablePcs(devices: readonly RelayDevice[]): RelayDevice[] {
   return devices.filter((device) => device.device_id !== null && device.introduced_at === undefined);
-}
-
-/** The account's PCs this device may open by itself through the account key (pcOpenability), for a sign-in with a key. */
-export function accountOpenablePcs(pcs: readonly MyPc[], here: { readonly account: string; readonly devices: readonly RelayDevice[]; readonly fresh: boolean }): AccountTarget[] {
-  return pcs.flatMap((pc) => {
-    const openability = pcOpenability(pc, { devices: here.devices, fresh: here.fresh, keyed: true });
-    return openability.open ? [openability.target] : [];
-  });
 }
 
 /**

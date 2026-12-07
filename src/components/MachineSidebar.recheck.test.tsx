@@ -8,6 +8,9 @@ import { SettingsProvider } from "../lib/settings.ts";
 import { MachineSidebar } from "./MachineSidebar.tsx";
 import { RECHECK_HOLD_MS } from "./MachineOffLine.tsx";
 import { getTransport, setTransport } from "../lib/transport.ts";
+import type { DesktopKeyPcs } from "../lib/account/desktopPcs.ts";
+import { generateKeyPair } from "../../shared/relay-e2ee.ts";
+import { deriveServerId } from "../../shared/relay-server-proof.ts";
 
 const actions = new Proxy({}, { get: () => () => {} }) as AppActions;
 const activity = { seqs: () => new Map<string, number>(), status: () => undefined };
@@ -271,6 +274,30 @@ it("opens a PC's menu on Ctrl+click, where no contextmenu comes, without folding
   await act(async () => { title.dispatchEvent(new page.window.MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true, button: 0, clientX: 10, clientY: 10 }) as unknown as Event); });
   expect(document.querySelector('[data-item="new"]')).not.toBeNull();
   expect(title.getAttribute("aria-expanded")).toBe(folded);
+});
+
+it("says on the desktop's link row why an account PC that answers could not be opened, and checks it again through the window's list", async () => {
+  const officeId = deriveServerId(generateKeyPair().publicKey);
+  const asked: string[] = [];
+  // the window's own list (useDesktopKeyPcs): Office answers its checks, and its tunnel's open ran out of time
+  const keyPcs = (failures: DesktopKeyPcs["failures"]): DesktopKeyPcs => ({
+    pcs: [{ server_id: officeId, name: "Office" }], status: new Map([[officeId, { kind: "answered", route: "relay", rttMs: 3 } as const]]),
+    failures, accountOff: new Set(), recheck: (serverId) => { asked.push(serverId); }, signInAgain: null,
+  });
+  const draw = (failures: DesktopKeyPcs["failures"]) => page.render(createElement(SettingsProvider, null, createElement(MachineSidebar, {
+    machines: [local], selectedMachineId: "local", selectedPaneId: null, activity, actions,
+    onSelect: () => {}, onNew: () => {}, onSetup: () => {}, onUsageLogin: () => {}, desktopKeyPcs: keyPcs(failures),
+  })));
+  const row = () => page.container.querySelector(`a[href="/s/${officeId}/"]`)?.closest("li") ?? null;
+  const said = () => ({ state: row()?.getAttribute("data-pc-state") ?? null, reason: row()?.querySelector(".shell-pc-reason")?.textContent ?? null,
+    checkAgain: row()?.querySelector("button.shell-pc-check")?.textContent ?? null });
+  await draw(new Map([[officeId, "pc-unresponsive"]]));
+  expect(said()).toEqual({ state: "failed", reason: "Could not reach this machine", checkAgain: "Check again" });
+  await act(async () => { row()!.querySelector<HTMLButtonElement>("button.shell-pc-check")!.click(); });
+  expect(asked).toEqual([officeId]);
+  // with nothing failed, the same check reads as on
+  await draw(new Map());
+  expect(said()).toEqual({ state: "on", reason: null, checkAgain: null });
 });
 
 it("shows non-SSH timeout and permission errors on an SSH PC verbatim instead of SSH transport wording (#3439)", async () => {
