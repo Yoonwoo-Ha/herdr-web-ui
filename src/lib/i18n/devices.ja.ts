@@ -261,6 +261,7 @@ export const DEVICES_JA: Record<string, string> = {
   "An SSH address: Connect checks that PC's fingerprint first.": "SSH アドレスです。接続すると、まずその PC のフィンガープリントを確認します。",
   "Sign in to Ovis": "Ovis にサインイン",
   "Waiting for {pc}…": "{pc} の応答を待っています…",
+  "{pc} may not have seen your sign-in yet. Trying again in {seconds} s.": "{pc}はまだこのデバイスのサインインを確認していない可能性があります。{seconds}秒後にもう一度試します。",
   "Waiting for this PC's screen. Approve only a key whose fingerprint your device shows too.": "この PC の画面での確認を待っています。デバイスにも同じフィンガープリントが表示される場合だけ承認してください。",
   "Says it is {name}": "{name} と名乗っています",
   "Approve this device on {pc}'s screen": "{pc} の画面でこのデバイスを承認してください",

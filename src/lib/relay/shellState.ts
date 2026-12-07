@@ -111,7 +111,8 @@ export type RelayShellState =
    * `approved`: the PC accepted the pairing, and the account steps go on behind this screen; absent before that.
    * `hold`: the PC's structured account-open refusal; `pairing`: a new pairing, not a saved PC opening again
    */
-  | { kind: "connecting"; name: string | null; approved?: true; pairing?: true; readonly hold?: HoldState; readonly waiting?: true; readonly keyFingerprint?: string }
+  /** `unseenRetryAt`: the PC has not read this device's sign-in from the account yet, and the page asks again then (ms) */
+  | { kind: "connecting"; name: string | null; approved?: true; pairing?: true; readonly hold?: HoldState; readonly waiting?: true; readonly keyFingerprint?: string; readonly unseenRetryAt?: number }
   | { kind: "ready"; name: string | null; server_id: string; enrollment?: EnrollmentState | "local" | EnrollmentCompletion }
   | { kind: "code-entry"; failure: TypedCodeFailure | null }
   | { kind: "code-looking" }
@@ -272,6 +273,8 @@ export interface Attempt {
   readonly accountOpen?: SignInKey;
   /** this attempt came back from a refusal that told it to come by the key from before: it is not sent round again */
   readonly retriedAccountOpen?: true;
+  /** this attempt is the one more try after the PC could have read this device's sign-in from the account (D5) */
+  readonly retriedUnseenKey?: true;
   /** a PC new in the account that no device is in yet: a pairing it falls back to takes the number its screen shows */
   readonly freshPc?: true;
   /**

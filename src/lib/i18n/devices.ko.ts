@@ -261,6 +261,7 @@ export const DEVICES_KO: Record<string, string> = {
   "An SSH address: Connect checks that PC's fingerprint first.": "SSH 주소예요. 연결을 누르면 먼저 그 PC의 지문을 확인해요.",
   "Sign in to Ovis": "Ovis에 로그인",
   "Waiting for {pc}…": "{pc} 응답을 기다리는 중…",
+  "{pc} may not have seen your sign-in yet. Trying again in {seconds} s.": "{pc} PC가 아직 이 기기의 로그인을 확인하지 못했을 수 있습니다. {seconds}초 뒤에 다시 시도합니다.",
   "Waiting for this PC's screen. Approve only a key whose fingerprint your device shows too.": "이 PC 화면의 확인을 기다리는 중이에요. 기기에도 같은 지문이 보일 때만 승인하세요.",
   "Says it is {name}": "{name} · 기기가 밝힌 이름",
   "Approve this device on {pc}'s screen": "{pc} 화면에서 이 기기를 승인하세요",

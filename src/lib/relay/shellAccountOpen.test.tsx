@@ -333,25 +333,94 @@ it("a PC past its 24 hours that answers its page's account sign-in with auth_fai
   });
 });
 
-it("a PC past its 24 hours that answers its page's account sign-in with auth_failed, and never let this device in, leads to the join: nothing says this device was removed", async () => {
-  // a key the PC has no row for: one the account service does not count as the account's yet (a sign-in without two-step)
+it("D5: a PC past its 24 hours that answers its page's account sign-in with auth_failed, and never let this device in, is tried once more after its next read of the account, saying so, then leads to the join: nothing says this device was removed", async () => {
+  // a key the account service confirmed as this device's (its number, 7) that the PC has not read yet: the PC reads the
+  // account's list at most once a minute for such sign-ins (server/account/mailbox.ts), and tells no wait (#5327)
   const attempts: boolean[] = [];
   const run = await accountPc({ open: async (_offer, options) => {
     attempts.push(options?.accountOpensAll === true);
     if (options?.accountOpensAll === true) throw new MuxProtocolError("auth_failed", "");
     throw new RangeError("Stop at the join");
   } });
+  jest.useFakeTimers();
   await run.openPage();
+  await run.settled(() => { const { state } = run.current(); return state.kind === "connecting" && state.unseenRetryAt !== undefined; });
+  const waiting = run.current().state;
+  expect({ attempts, navigations: run.navigations, waitsFor: waiting.kind === "connecting" ? (waiting.unseenRetryAt ?? 0) - Date.now() : null }).toEqual({ attempts: [true], navigations: [], waitsFor: 65_000 });
+  // the wait says why and counts down
+  const shown = renderToStaticMarkup(createElement(SettingsProvider, null, createElement(RelayShell, run.current())));
+  expect(shown).toContain("Desk may not have seen your sign-in yet. Trying again in 65 s.");
+  // nothing more before the PC can have read the account
+  jest.advanceTimersByTime(65_000 - 1);
+  for (let turn = 0; turn < 50; turn++) await Promise.resolve();
+  expect(attempts).toEqual([true]);
+  jest.advanceTimersByTime(1);
+  await run.settled(() => run.navigations.length > 0);
+  jest.useRealTimers();
+  // refused again: the join, as before, and no third try by the account key
   expect({ attempts, navigations: run.navigations, removed: removedPcs()[run.serverId], confirmed: browser.sessionStore.has("ovis-confirmed-pc") }).toEqual({
-    attempts: [true], navigations: [expect.stringContaining(`/s/${run.serverId}/#offer=`)], removed: undefined, confirmed: false,
+    attempts: [true, true], navigations: [expect.stringContaining(`/s/${run.serverId}/#offer=`)], removed: undefined, confirmed: false,
   });
   // the join sheet waits for the press, which sends the join alone
   run.land(run.navigations[0]!);
   await run.sheetRead();
-  expect(attempts).toEqual([true]);
+  expect(attempts).toEqual([true, true]);
   run.current().onPair();
-  await run.settled(() => attempts.length === 2);
-  expect(attempts).toEqual([true, false]);
+  await run.settled(() => attempts.length === 3);
+  expect(attempts).toEqual([true, true, false]);
+});
+
+it("D5: the PC that lets the key in on the one more try opens, with no join", async () => {
+  const attempts: boolean[] = [];
+  const run = await accountPc({ open: async (offer, options) => {
+    attempts.push(options?.accountOpensAll === true);
+    // the PC read the account's list between the two tries
+    if (attempts.length === 1) throw new MuxProtocolError("auth_failed", "");
+    return new Admitted(offer);
+  } });
+  jest.useFakeTimers();
+  await run.openPage();
+  await run.settled(() => { const { state } = run.current(); return state.kind === "connecting" && state.unseenRetryAt !== undefined; });
+  jest.advanceTimersByTime(65_000);
+  await run.appOpened;
+  jest.useRealTimers();
+  expect({ attempts, apps: run.apps(), navigations: run.navigations }).toEqual({ attempts: [true, true], apps: 1, navigations: [] });
+});
+
+it("D5: the one more try is spent once per sign-in and PC: a key the PC never lets in goes straight to the join on the next open", async () => {
+  const attempts: boolean[] = [];
+  const run = await accountPc({ open: async (_offer, options) => {
+    attempts.push(options?.accountOpensAll === true);
+    if (options?.accountOpensAll === true) throw new MuxProtocolError("auth_failed", "");
+    throw new RangeError("Stop at the join");
+  } });
+  jest.useFakeTimers();
+  await run.openPage();
+  await run.settled(() => { const { state } = run.current(); return state.kind === "connecting" && state.unseenRetryAt !== undefined; });
+  jest.advanceTimersByTime(65_000);
+  await run.settled(() => run.navigations.length === 1);
+  jest.useRealTimers();
+  // the PC's page again, in the same tab: refused at once, and the join follows with no wait
+  await run.openPage();
+  await run.settled(() => run.navigations.length === 2);
+  expect({ attempts, navigations: run.navigations }).toEqual({ attempts: [true, true, true], navigations: [expect.stringContaining(`/s/${run.serverId}/#offer=`), expect.stringContaining(`/s/${run.serverId}/#offer=`)] });
+});
+
+it("D5: Cancel during the wait ends it: no second try comes after the minute", async () => {
+  const attempts: boolean[] = [];
+  const run = await accountPc({ open: async (_offer, options) => {
+    attempts.push(options?.accountOpensAll === true);
+    throw new MuxProtocolError("auth_failed", "");
+  } });
+  jest.useFakeTimers();
+  await run.openPage();
+  await run.settled(() => { const { state } = run.current(); return state.kind === "connecting" && state.unseenRetryAt !== undefined; });
+  run.current().onCancel();
+  jest.advanceTimersByTime(10 * 65_000);
+  for (let turn = 0; turn < 200; turn++) await Promise.resolve();
+  jest.useRealTimers();
+  // Cancel goes back to the front page, and the PC is not asked again
+  expect({ attempts, navigations: run.navigations }).toEqual({ attempts: [true], navigations: ["/"] });
 });
 
 it("Ask again on the line that says this device was removed asks that PC to let it join, at once: it does not open the PC by the account key again", async () => {
@@ -483,7 +552,8 @@ it("writes a session the PC let this device into in the device's own record of i
   // a PC that refused the sign-in leaves no row
   const refused = await accountPc({ open: async () => { throw new MuxProtocolError("auth_failed", ""); } });
   await refused.openPage();
-  await refused.settled(() => refused.navigations.length > 0 || refused.current().state.kind === "failed");
+  // the refusal settles as the join, a failure, or the wait for the PC to read this device's sign-in (D5)
+  await refused.settled(() => { const { state } = refused.current(); return refused.navigations.length > 0 || state.kind === "failed" || (state.kind === "connecting" && state.unseenRetryAt !== undefined); });
   expect(Object.keys(readSeenPcs("acct_1").pcs)).toEqual([endpoint]);
 });
 

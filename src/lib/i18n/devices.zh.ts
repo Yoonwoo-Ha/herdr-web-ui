@@ -261,6 +261,7 @@ export const DEVICES_ZH: Record<string, string> = {
   "An SSH address: Connect checks that PC's fingerprint first.": "这是 SSH 地址。点击连接会先核对那台 PC 的指纹。",
   "Sign in to Ovis": "登录 Ovis",
   "Waiting for {pc}…": "正在等待 {pc} 响应…",
+  "{pc} may not have seen your sign-in yet. Trying again in {seconds} s.": "{pc} 可能还没有看到此设备的登录。{seconds} 秒后重试。",
   "Waiting for this PC's screen. Approve only a key whose fingerprint your device shows too.": "正在等待这台 PC 的屏幕确认。只有设备上显示相同指纹时才批准。",
   "Says it is {name}": "自称 {name}",
   "Approve this device on {pc}'s screen": "请在 {pc} 的屏幕上批准此设备",

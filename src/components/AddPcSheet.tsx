@@ -130,7 +130,7 @@ export function AddPcSheet({ mode, pc, state, onJoin, onPair, onMatch, onRetry, 
       actions = pairActions(cancel, <button key="primary" type="button" className="btn btn-primary" data-sheet-primary onClick={onPair}>{t("Pair")}</button>);
       break;
     case "connecting":
-      body = state.kind === "connecting" && (state.waiting === true || state.hold !== undefined) ? <JoinWait pc={name} />
+      body = state.kind === "connecting" && (state.waiting === true || state.hold !== undefined) ? <JoinWait pc={name} retryAt={state.unseenRetryAt} />
         : state.kind === "connecting" && state.keyFingerprint !== undefined ? <KeyFingerprintWait pc={name} fingerprint={state.keyFingerprint} />
         : <div className="relay-shell-wait" role="status"><div className="boot-spinner" aria-hidden="true" /><p className="relay-shell-detail">{t("Connecting to {name}…", { name })}</p></div>;
       actions = cancel;

@@ -48,6 +48,12 @@ declare const __APP_VERSION__: string;
 const INTRODUCED_GRACE_MS = 15 * 60_000;
 const HOLD_RETRY_MIN_MS = 1_000;
 const HOLD_RETRY_MAX_MS = 30_000;
+/**
+ * How long a page waits before it tries a PC once more that answered this device's account key with a bare auth_failed
+ * (D5): the PC reads the account's list at most once a minute for such sign-ins, waiting 5 seconds for that read
+ * (server/account/mailbox.ts SIGN_IN_PULL_MS, SIGN_IN_WAIT_MS). The PC itself tells no wait: #5327 took that out.
+ */
+const UNSEEN_KEY_RETRY_MS = 65_000;
 /** How long a confirm waits for the account service before it stops saying "checking": a service that never answers must not hold the Pair button. */
 export const ACCOUNT_READ_WAIT_MS = 8_000;
 /** How long a failed saved-PC open waits at most for an optional directory relay hint before showing failure or failing over. */
@@ -86,6 +92,20 @@ function keepLaunchJoin(serverId: string | null): boolean {
 }
 function launchJoinFor(serverId: string): boolean {
   try { return sessionStorage.getItem(LAUNCH_JOIN) === serverId; } catch { return false; }
+}
+/**
+ * The one more try a PC gets for a sign-in it has not read yet (D5), spent once per sign-in and PC in this tab: a key the
+ * PC will never let in (one the account does not count as eligible) waits once, and every later open goes on to the join
+ * at once. A mark that cannot be kept spends nothing, so the try is never repeated by a lost mark either way: false.
+ */
+const UNSEEN_RETRY = "ovis-unseen-retry:";
+function spendUnseenRetry(signInId: string, serverId: string): boolean {
+  try {
+    const key = `${UNSEEN_RETRY}${signInId}:${serverId}`;
+    if (sessionStorage.getItem(key) !== null) return false;
+    sessionStorage.setItem(key, "1");
+    return true;
+  } catch { return false; }
 }
 
 /**
@@ -947,6 +967,16 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     // the account's, such as a sign-in without two-step): only one that did says it removed this device
     const unlisted = error instanceof MuxProtocolError && error.code === "auth_failed"
       && (attempt.pressed === true || (attempt.accountOpen !== undefined && !letInBefore(attempt.accountOpen.account, attempt.offer)));
+    // this device's account key (every open key is one the service confirmed) that the PC has not read yet gets the same
+    // bare auth_failed as a key it will never let in: tried once more per sign-in and PC after the PC's next read of the
+    // account can have happened, saying so meanwhile; the join follows as below if that try is refused too. A press asked
+    // for the join, so it goes on at once
+    if (unlisted && attempt.pressed !== true && attempt.accountOpen !== undefined && attempt.retriedUnseenKey !== true
+      && spendUnseenRetry(attempt.accountOpen.sign_in_id, attempt.offer.server_id)) {
+      show({ kind: "connecting", name: attempt.offer.name ?? null, waiting: true, unseenRetryAt: Date.now() + UNSEEN_KEY_RETRY_MS });
+      holdTimer = setTimeout(() => { if (last === attempt) void connect({ ...attempt, retriedUnseenKey: true }); }, UNSEEN_KEY_RETRY_MS);
+      return;
+    }
     const step = (attempt.accountOpen !== undefined && (error instanceof AccountOpenUnsupportedError || unlisted)) ? { kind: "pair" as const }
       : refusal === null ? null : nextOpenStep(refusal, attempt.retriedAccountOpen === true);
     if (step !== null) {
