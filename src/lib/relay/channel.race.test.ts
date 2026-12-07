@@ -101,8 +101,93 @@ it("measures each relay's ping on the clock it is given and closes every socket,
   expect([relays.at(SEOUL_RELAY).sent, relays.at(GLOBAL_RELAY).sent]).toEqual([[PING], [PING]]);
 });
 
+it("lets a relay that says the PC is not connected win the race only when no other relay can", async () => {
+  const away = { pc_online: false };
+  // another relay that has the PC wins, though the one without it answered first
+  const second = relayStubs([], (origin) => origin === SEOUL_RELAY ? away : { pc_online: true });
+  const preferred = raceRelays(PC, [SEOUL_RELAY, GLOBAL_RELAY], second.socket, 10_000);
+  await Promise.all([second.at(SEOUL_RELAY).pinged.promise, second.at(GLOBAL_RELAY).pinged.promise]);
+  second.at(SEOUL_RELAY).pong();
+  await Promise.resolve();
+  second.at(GLOBAL_RELAY).pong();
+  expect((await preferred).relay).toBe(GLOBAL_RELAY);
+  expect([second.at(SEOUL_RELAY).closed, second.at(SEOUL_RELAY).sent]).toEqual([4000, [PING]]);
+
+  // with every other relay failed, the one without the PC is still the way in
+  const failing = relayStubs([], (origin) => origin === SEOUL_RELAY ? away : false);
+  const left = raceRelays(PC, [SEOUL_RELAY, GLOBAL_RELAY], failing.socket, 10_000);
+  await failing.at(SEOUL_RELAY).pinged.promise;
+  failing.at(SEOUL_RELAY).pong();
+  failing.at(GLOBAL_RELAY).end(1006);
+  expect((await left).relay).toBe(SEOUL_RELAY);
+  expect(failing.at(SEOUL_RELAY).closed).toBeNull();
+
+  // when none has the PC, the first one listed
+  const none = relayStubs([], () => away);
+  const first = raceRelays(PC, [SEOUL_RELAY, GLOBAL_RELAY], none.socket, 10_000);
+  await Promise.all([none.at(SEOUL_RELAY).pinged.promise, none.at(GLOBAL_RELAY).pinged.promise]);
+  none.at(GLOBAL_RELAY).pong();
+  await Promise.resolve();
+  none.at(SEOUL_RELAY).pong();
+  expect((await first).relay).toBe(SEOUL_RELAY);
+  expect(none.at(GLOBAL_RELAY).closed).toBe(4000);
+
+  // a relay kept aside whose socket has since closed is no way in at all
+  const dropped = relayStubs([], (origin) => origin === SEOUL_RELAY ? away : false);
+  const gone = raceRelays(PC, [SEOUL_RELAY, GLOBAL_RELAY], dropped.socket, 10_000);
+  await dropped.at(SEOUL_RELAY).pinged.promise;
+  dropped.at(SEOUL_RELAY).pong();
+  await Promise.resolve();
+  dropped.at(SEOUL_RELAY).end(1006);
+  dropped.at(GLOBAL_RELAY).end(1006);
+  expect(await gone.catch((caught: unknown) => caught)).toBeInstanceOf(RelayUnreachableError);
+});
+
+it("ends a race on its time with the relay that has no PC rather than none, and opens the rest at once when the first has none", async () => {
+  jest.useFakeTimers();
+  const relays = relayStubs([], (origin) => origin === SEOUL_RELAY ? { pc_online: false } : true);
+  const race = raceRelays(PC, [SEOUL_RELAY, GLOBAL_RELAY], relays.socket, 5_000, undefined, 300);
+  await relays.at(SEOUL_RELAY).pinged.promise;
+  relays.at(SEOUL_RELAY).pong();
+  // no head start is waited out for a relay that already said the PC is not there
+  await (await relays.opened(GLOBAL_RELAY)).pinged.promise;
+  jest.advanceTimersByTime(5_000);
+  expect((await race).relay).toBe(SEOUL_RELAY);
+  expect(relays.at(GLOBAL_RELAY).closed).toBe(4000);
+});
+
 const offer = { v: 1 as const, server_id: PC, server_public_key: "key", relay: SEOUL_RELAY };
-type Options = Pick<RelayChannelOptions, "carrier" | "race" | "onRelay">;
+type Options = Pick<RelayChannelOptions, "carrier" | "race" | "onRelay" | "leavePcOffline">;
+
+it("lets the first attempt leave a relay without the PC at once only while another relay is left to try", async () => {
+  const leave: (boolean | undefined)[] = [];
+  const opened = await openRelayChannelWithFallback<Options>(offer, {}, async (_offer, options) => {
+    options.onRelay?.(options.carrier ?? SEOUL_RELAY, [SEOUL_RELAY, GLOBAL_RELAY]);
+    leave.push(options.leavePcOffline?.());
+    if (leave.length === 1) throw new RelayPcOfflineError();
+    return channel;
+  });
+  // the first may leave (the global relay is left); the last keeps its full wait
+  expect(leave).toEqual([true, false]);
+  expect(opened).toMatchObject({ relay: GLOBAL_RELAY, missed: SEOUL_RELAY });
+
+  const alone: (boolean | undefined)[] = [];
+  const selfHosted = { ...offer, relay: "wss://relay.example" };
+  await expect(openRelayChannelWithFallback<Options>(selfHosted, {}, async (_offer, options) => {
+    options.onRelay?.(selfHosted.relay, [selfHosted.relay]);
+    alone.push(options.leavePcOffline?.());
+    throw new RelayPcOfflineError();
+  }, selfHosted.relay)).rejects.toBeInstanceOf(RelayPcOfflineError);
+  expect(alone).toEqual([false]);
+
+  const frozen: (boolean | undefined)[] = [];
+  await openRelayChannelWithFallback<Options>(offer, {}, async (_offer, options) => {
+    options.onRelay?.(SEOUL_RELAY, [SEOUL_RELAY, GLOBAL_RELAY]);
+    frozen.push(options.leavePcOffline?.());
+    return channel;
+  }, SEOUL_RELAY, () => false);
+  expect(frozen).toEqual([false]);
+});
 const channel = { close() {} } as unknown as RelayChannel;
 
 it("opens once more through the next relay raced when the one that won had nobody for the PC", async () => {

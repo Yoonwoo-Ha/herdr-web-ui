@@ -415,6 +415,33 @@ it("calls the PC offline when the relay assigned the connection but nothing answ
   expect(socket.closed).toBe(4000);
 });
 
+it("leaves a relay that says the PC is not connected at once when told it may, sending it nothing, and else waits PC_ANSWER_MS", async () => {
+  jest.useFakeTimers();
+  const offer = { v: 1 as const, server_id: "12".repeat(16), server_public_key: exportPublicKey(generateKeyPair().publicKey), relay: "wss://relay.example", code: "ABCD-EFGH" };
+  // how long, in fake time, until the open failed, whether anything reached the relay, and how it failed
+  const timed = async (assigned: Record<string, unknown>, leavePcOffline?: () => boolean) => {
+    const socket = new SilentSocket();
+    const created = Promise.withResolvers<void>();
+    let sentAny = false;
+    void socket.sent.promise.then(() => { sentAny = true; });
+    const outcome = settled(openRelayChannel(offer, { store: new MemoryDeviceStore(), socket: () => { created.resolve(); return socket; }, ...(leavePcOffline ? { leavePcOffline } : {}) }));
+    await created.promise;
+    socket.deliver(JSON.stringify({ type: "assigned", connection_id: "ef".repeat(16), ...assigned }));
+    for (let ms = 0; ms <= PC_ANSWER_MS; ms += 500) {
+      await flush();
+      const error = outcome.get()?.error;
+      if (error) return { ms, offline: error instanceof RelayPcOfflineError, sentAny, closed: socket.closed };
+      jest.advanceTimersByTime(500);
+    }
+    return null;
+  };
+  expect(await timed({ pc_online: false }, () => true)).toEqual({ ms: 0, offline: true, sentAny: false, closed: 4000 });
+  // the last relay to try keeps its full wait, as does one that has the PC or an older relay that says nothing
+  expect(await timed({ pc_online: false }, () => false)).toEqual({ ms: PC_ANSWER_MS, offline: true, sentAny: true, closed: 4000 });
+  expect(await timed({ pc_online: true }, () => true)).toEqual({ ms: PC_ANSWER_MS, offline: true, sentAny: true, closed: 4000 });
+  expect(await timed({}, () => true)).toEqual({ ms: PC_ANSWER_MS, offline: true, sentAny: true, closed: 4000 });
+});
+
 it("names the relay's refusal of a new device (4403), on a code and on compared digits alike, and tries no further", async () => {
   const run = async (code: number, reason = code === RELAY_NEW_SESSIONS_CLOSE ? RELAY_NEW_SESSIONS_REFUSED : "") => {
     const socket = new SilentSocket();
