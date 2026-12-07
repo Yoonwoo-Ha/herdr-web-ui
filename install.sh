@@ -1114,10 +1114,11 @@ checked_companion_manifest() {
 
 # Each optional native binary gets its own probe and record. Never remove its sibling on failure.
 binary_helper() {
+  helper_dir="${2:-$stage/bin}"
   case "$1" in
-    pty) helper_dir="$stage/bin" helper_name=ovis-pty-sidecar helper_label="Rust PTY host" helper_probe=rust_host_runs helper_fetch=fetch without="terminals are mirrored" ;;
-    acpKeeper) helper_dir="$companion_work" helper_name=ovis-acp-keeper helper_label="ACP keeper" helper_probe=keeper_runs helper_fetch=companion_fetch without="ACP children are unavailable" helper_builds="linux-x64 linux-arm64 darwin-universal" ;;
-    launcher) helper_dir="$companion_work" helper_name=ovis-launcher helper_label="Ovis launcher" helper_probe=launcher_runs helper_fetch=companion_fetch without="the plugin keeps Ovis running with its Bun launcher" helper_builds="linux-x64 linux-arm64 darwin-universal windows-x64" ;;
+    pty) helper_name=ovis-pty-sidecar helper_label="Rust PTY host" helper_probe=rust_host_runs helper_fetch=fetch without="terminals are mirrored" ;;
+    acpKeeper) helper_name=ovis-acp-keeper helper_label="ACP keeper" helper_probe=keeper_runs helper_fetch=companion_fetch without="ACP children are unavailable" helper_builds="linux-x64 linux-arm64 darwin-universal" ;;
+    launcher) helper_name=ovis-launcher helper_label="Ovis launcher" helper_probe=launcher_runs helper_fetch=companion_fetch without="the plugin keeps Ovis running with its Bun launcher" helper_builds="linux-x64 linux-arm64 darwin-universal windows-x64" ;;
     *) return 1 ;;
   esac
   case "$platform" in
@@ -1138,20 +1139,28 @@ binary_helper() {
     manifest_entry "$verify_dir/$native_manifest" "$build"
   fi
   target="$helper_dir/$helper_name"
-  if [ "$1" != pty ] && [ "$entry_size" -le 33554432 ]; then
-    present="$stage/bin/$helper_name"
-    if [ -f "$present" ] && [ ! -L "$present" ] && [ -x "$present" ] && [ -f "$present.json" ] && [ ! -L "$present.json" ] &&
-      [ "$(wc -c <"$present" | tr -d ' ')" = "$entry_size" ] && [ "$(sha256 "$present")" = "$entry_sha" ] &&
-      printf '{"sha256":"%s","version":"%s"}\n' "$entry_sha" "$version" | cmp -s - "$present.json"; then
-      say "verified $helper_label already installed"
-      return 0
-    fi
-  fi
   if [ "$entry_file" != "$helper_name-$build" ] || [ -z "$entry_sha" ] || [ -z "$entry_size" ]; then
     say "the signed $native_manifest names no $helper_label for $platform, so $without"
     return 1
   fi
-  if ! mkdir -p "$helper_dir" || ! "$helper_fetch" "$at/$entry_file" "$target" "$entry_size" || [ "$(wc -c <"$target" | tr -d ' ')" != "$entry_size" ] ||
+  local_pty=
+  if [ "$helper_dir" != "$stage/bin" ] && [ "$entry_size" -le 33554432 ]; then
+    present="$stage/bin/$helper_name"
+    if [ -f "$present" ] && [ ! -L "$present" ] &&
+      [ "$(wc -c <"$present" | tr -d ' ')" = "$entry_size" ] && [ "$(sha256 "$present")" = "$entry_sha" ]; then
+      if [ -x "$present" ] && [ -f "$present.json" ] && [ ! -L "$present.json" ] &&
+        printf '{"sha256":"%s","version":"%s"}\n' "$entry_sha" "$version" | cmp -s - "$present.json"; then
+        say "verified $helper_label already installed"
+        return 0
+      fi
+      # Its signed bytes can restore a PTY host with a missing record or execute bit, even offline.
+      [ "$1" != pty ] || local_pty=$present
+    fi
+  fi
+  stage_helper_bytes() {
+    if [ -n "$local_pty" ]; then cp "$local_pty" "$target"; else "$helper_fetch" "$at/$entry_file" "$target" "$entry_size"; fi
+  }
+  if ! mkdir -p "$helper_dir" || ! stage_helper_bytes || [ "$(wc -c <"$target" | tr -d ' ')" != "$entry_size" ] ||
     [ "$(sha256 "$target")" != "$entry_sha" ]; then
     rm -f "$target"
     say "the $helper_label did not download or does not match its SHA-256 and size in $native_manifest, so it is not run and $without"
@@ -1170,9 +1179,10 @@ binary_helper() {
 }
 
 # A failed or interrupted optional download is never inside the release being activated.
-# stage_companion <acpKeeper|launcher> [repair]
+# stage_companion <pty|acpKeeper|launcher> [repair]
 stage_companion() (
   case "$1" in
+    pty) companion_name=ovis-pty-sidecar companion_label="Rust PTY host" companion_kind=pty ;;
     acpKeeper) companion_name=ovis-acp-keeper companion_label="ACP keeper" companion_kind=keeper ;;
     launcher) companion_name=ovis-launcher companion_label="Ovis launcher" companion_kind=launcher ;;
     *) return 0 ;;
@@ -1184,12 +1194,16 @@ stage_companion() (
     if [ "$2" = repair ]; then
       pick_checker && "$checker" "$RELEASE_PUBLIC_KEY" "$stage/ovis-server.json" "$stage/ovis-server.json.sig" || return 1
     fi
-    binary_helper "$1"
+    binary_helper "$1" "$companion_work"
   }
   if bounded 12 prepare_companion "$1" "${2:-install}"; then
     if [ -f "$companion_work/$companion_name.json" ]; then
-      mkdir -p "$stage/bin" && mv -f "$companion_work/$companion_name.json" "$stage/bin/$companion_name.json" &&
-        mv -f "$companion_work/$companion_name" "$stage/bin/$companion_name" || say "could not install the optional $companion_kind"
+      if mkdir -p "$stage/bin" && mv -f "$companion_work/$companion_name.json" "$stage/bin/$companion_name.json" &&
+        mv -f "$companion_work/$companion_name" "$stage/bin/$companion_name"; then
+        [ "$1" != pty ] || say "repaired the Rust PTY host; restart Ovis to attach to live terminals"
+      else
+        say "could not install the optional $companion_kind"
+      fi
     fi
   else
     say "no verified $companion_label installed"
@@ -1273,9 +1287,9 @@ install_binary() {
   fi
   install_lock
   if binary_current; then
-    (stage="$OVIS_HOME/bin"; stage_companion acpKeeper repair; stage_companion launcher repair)
+    (stage="$OVIS_HOME/bin"; stage_companion pty repair; stage_companion acpKeeper repair; stage_companion launcher repair)
     install_unlock
-    say "Ovis $version is installed already in $OVIS_HOME; nothing to do"
+    say "Ovis $version is installed already in $OVIS_HOME; nothing to do for the server"
     return 0
   fi
   mkdir -p "$OVIS_HOME/releases"

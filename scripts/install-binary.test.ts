@@ -546,6 +546,44 @@ exec "${Bun.which("cat")}" "$@"`);
     expect(JSON.parse(readFileSync(join(ovis, "bin", "bin", "ovis-pty-sidecar.json"), "utf8"))).toEqual({ sha256: sha256(host), version: "1.2.3" });
   });
 
+  it("repairs an incomplete PTY host on a same-version install without replacing the server or client", () => {
+    const { releases, key, run, ovis, binary } = pc();
+    const dir = release(releases, "1.2.3", key.privateKeyPem, '#!/bin/sh\n[ "$#" -gt 0 ] && exit 0\necho "pty-sidecar: usage:" >&2\nexit 2\n');
+    const asset = join(dir, ptyFile(PLATFORM.startsWith("darwin") ? "darwin-universal" : PLATFORM as "linux-x64"));
+    const bytes = readFileSync(asset);
+    rmSync(asset);
+    const install = () => run("install_binary 1.2.3");
+    expect(install().code).toBe(0);
+    const server = realpathSync(binary), ino = lstatSync(binary).ino;
+    const host = join(ovis, "bin", "bin", "ovis-pty-sidecar");
+    expect(existsSync(host)).toBe(false);
+    rmSync(join(dir, releaseFile(PLATFORM)));
+    rmSync(join(dir, DIST_ARCHIVE));
+    writeFileSync(asset, Buffer.alloc(bytes.length));
+    expect(install().code).toBe(0);
+    expect(existsSync(host)).toBe(false);
+    expect(existsSync(host + ".json")).toBe(false);
+    writeFileSync(asset, bytes);
+    const signature = join(ovis, "bin", "ovis-server.json.sig");
+    const signed = readFileSync(signature);
+    writeFileSync(signature, Buffer.alloc(64).toString("base64") + "\n");
+    expect(install().code).toBe(0);
+    expect(existsSync(host)).toBe(false);
+    writeFileSync(signature, signed);
+    const fixed = install();
+    expect(fixed.code, fixed.out).toBe(0);
+    expect(readFileSync(host)).toEqual(bytes);
+    rmSync(asset);
+    rmSync(host + ".json");
+    const offline = install();
+    expect(offline.code, offline.out).toBe(0);
+    expect(JSON.parse(readFileSync(host + ".json", "utf8"))).toEqual({ sha256: sha256(host), version: "1.2.3" });
+    expect(realpathSync(binary)).toBe(server);
+    expect(lstatSync(binary).ino).toBe(ino);
+    expect(readFileSync(join(ovis, "bin/dist/index.html"), "utf8")).toContain("1.2.3");
+    expect(readdirSync(join(ovis, "releases")).filter(name => name.startsWith("."))).toEqual([]);
+  });
+
   it("never runs a PTY host other than the one the signed manifest names, and installs the server without it", () => {
     const { releases, key, run, ovis, home } = pc();
     const ranAt = join(home, "host-ran");

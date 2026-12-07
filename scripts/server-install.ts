@@ -11,13 +11,14 @@
  * releases/<version>-<id> for the launcher (crates/ovis-launcher) to point bin at it once it answers.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { accessSync, constants, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { checked, download, unpack } from "./server-release-files.ts";
 import { installKeeper, installLauncher } from "./install-keeper.ts";
 export { download } from "./server-release-files.ts";
 import { PTY_HOST, runsHere } from "./pty-sidecar.ts";
-import { binaryName, checkManifest, DIST_ARCHIVE, MANIFEST, oldShapeRelease, ptyAssetFor, RELEASE_PUBLIC_KEY, releaseFile, SERVER_PLATFORMS, type ServerPlatform, SIGNATURE } from "./server-manifest.ts";
+import { binaryName, checkManifest, DIST_ARCHIVE, MANIFEST, oldShapeRelease, ptyAssetFor, RELEASE_PUBLIC_KEY, releaseFile, SERVER_PLATFORMS, type ReleaseAsset, type ServerPlatform, SIGNATURE } from "./server-manifest.ts";
 import type { LauncherAsset } from "./release-assets.ts";
 
 const launcherAssetFor = (platform: ServerPlatform): LauncherAsset => ptyAssetFor(platform) ?? "windows-x64";
@@ -184,11 +185,15 @@ function remember(home: string, binary: string, digest: string): void {
  * fails any of these is never run.
  */
 export function verifiedInstall(home: string, version: string, platform: ServerPlatform, publicKey = RELEASE_PUBLIC_KEY): string | null {
+  return installedManifest(home, version, platform, publicKey) ? join(home, "bin", binaryName(platform)) : null;
+}
+
+function installedManifest(home: string, version: string, platform: ServerPlatform, publicKey: string) {
   const current = join(home, "bin");
   try {
     const manifest = checkManifest(readFileSync(join(current, MANIFEST)), readFileSync(join(current, SIGNATURE), "utf8"), publicKey, { version });
     const binary = join(current, binaryName(platform));
-    if (typeof manifest !== "string" && binaryMatches(home, binary, manifest.assets[platform].sha256) && existsSync(join(current, "dist", "index.html"))) return binary;
+    if (typeof manifest !== "string" && binaryMatches(home, binary, manifest.assets[platform].sha256) && existsSync(join(current, "dist", "index.html"))) return manifest;
   } catch {}
   return null;
 }
@@ -228,6 +233,39 @@ export async function installServer(options: InstallServerOptions): Promise<Inst
   return await withInstallLock(home, () => installLocked(options, platform, base, publicKey), options.lockWaitMs, options.onLockWait);
 }
 
+/** Publish only a probed host and its matching record, including when this release is already serving terminals. */
+async function installPty(bin: string, releases: string, at: string, asset: ReleaseAsset, options: InstallServerOptions, signal?: AbortSignal): Promise<string> {
+  const target = join(bin, PTY_HOST.name);
+  let stage: string | undefined;
+  try {
+    const local = await download(pathToFileURL(target).href, asset.size, asset.file).catch(() => null);
+    const same = local !== null && local.length === asset.size && sha256(local) === asset.sha256;
+    if (same) {
+      try {
+        const bytes = await download(pathToFileURL(target + ".json").href, 65536, "PTY host record");
+        const record = bytes && JSON.parse(Buffer.from(bytes).toString());
+        accessSync(target, constants.X_OK);
+        if (record?.sha256 === asset.sha256 && record.version === options.version) return "verified Rust PTY host already installed";
+      } catch { /* restore the executable and its record from the verified bytes */ }
+    }
+    const bytes = same ? local : await checked(at, asset, options.fetchFile, signal);
+    stage = mkdtempSync(join(releases, ".stage-pty-"));
+    const host = join(stage, PTY_HOST.name);
+    writeFileSync(host, bytes, { mode: 0o755 });
+    chmodSync(host, 0o755);
+    if (!(options.ptyRuns ?? runsHere)(host)) throw new Error("not a runnable Rust PTY host");
+    writeFileSync(host + ".json", JSON.stringify({ sha256: asset.sha256, version: options.version }) + "\n");
+    mkdirSync(bin, { recursive: true });
+    renameSync(host, target);
+    renameSync(host + ".json", target + ".json");
+    return "the Rust PTY host checked against " + MANIFEST;
+  } catch (error) {
+    return "the Rust PTY host was not taken (" + (error instanceof Error ? error.message : String(error)) + "); terminals are mirrored";
+  } finally {
+    if (stage) rmSync(stage, { recursive: true, force: true });
+  }
+}
+
 async function installLocked(options: InstallServerOptions, platform: ServerPlatform, base: string, publicKey: string): Promise<InstallResult> {
   const { home, version } = options;
   const releases = join(home, "releases");
@@ -236,12 +274,16 @@ async function installLocked(options: InstallServerOptions, platform: ServerPlat
   for (const leftover of readdirSync(releases).filter((name) => name.startsWith(".stage-"))) rmSync(join(releases, leftover), { recursive: true, force: true });
   const current = join(home, "bin");
   const binary = join(current, binaryName(platform));
-  if (verifiedInstall(home, version, platform, publicKey)) {
+  const installed = installedManifest(home, version, platform, publicKey);
+  if (installed) {
     const notes: string[] = [];
     if (options.repairKeeper !== false && !(options.sources && "error" in options.sources)) {
       const release = { releases, at: base + "/v" + version, version, publicKey, serverBytes: readFileSync(join(current, MANIFEST)), fetchFile: options.fetchFile };
       const build = ptyAssetFor(platform);
-      if (build) notes.push(await installKeeper(join(current, "bin"), build, release));
+      if (build) {
+        notes.push(await installPty(join(current, "bin"), releases, release.at, installed.pty[build], options, AbortSignal.timeout(12_000)));
+        notes.push(await installKeeper(join(current, "bin"), build, release));
+      }
       notes.push(await installLauncher(join(current, "bin"), launcherAssetFor(platform), release));
     }
     return { installed: false, message: "Ovis " + version + " is installed already; nothing to do for the server" + notes.map((note) => "; " + note).join(""), binary, release: realpathSync(current) };
@@ -283,21 +325,7 @@ async function installLocked(options: InstallServerOptions, platform: ServerPlat
     const bin = join(stage, "bin");
     const release = { releases, at, version, publicKey, serverBytes: manifestBytes, fetchFile: options.fetchFile };
     if (build) {
-      const asset = manifest.pty[build];
-      const target = join(bin, PTY_HOST.name);
-      try {
-        const bytes = await checked(at, asset, options.fetchFile);
-        mkdirSync(bin, { recursive: true });
-        writeFileSync(target, bytes, { mode: 0o755 });
-        chmodSync(target, 0o755);
-        if (!(options.ptyRuns ?? runsHere)(target)) throw new Error("not a runnable Rust PTY host");
-        writeFileSync(target + ".json", JSON.stringify({ sha256: asset.sha256, version }) + "\n");
-        native.push("the Rust PTY host checked against " + MANIFEST);
-      } catch (error) {
-        rmSync(target, { force: true });
-        rmSync(target + ".json", { force: true });
-        native.push("the Rust PTY host was not taken (" + (error instanceof Error ? error.message : String(error)) + "); terminals are mirrored");
-      }
+      native.push(await installPty(bin, releases, at, manifest.pty[build], options));
       native.push(await installKeeper(bin, build, release));
     } else native.push("no Rust PTY host or ACP keeper on this platform");
     native.push(await installLauncher(bin, launcherAssetFor(platform), release));

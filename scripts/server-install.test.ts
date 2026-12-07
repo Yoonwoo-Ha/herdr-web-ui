@@ -261,6 +261,33 @@ describe.skipIf(process.platform === "win32")("installing the server from a rele
     expect(existsSync(join(root, "other", "bin", "bin", "ovis-pty-sidecar"))).toBe(false);
   });
 
+  it("repairs a missing terminal host on an explicit reinstall of the same server", async () => {
+    const { home, releases, dir, key, binary } = fixture();
+    const asset = join(dir, ptyFile("linux-x64"));
+    const bytes = readFileSync(asset);
+    const options = { home, version: "1.2.3", platform: PLATFORM, releases: `file://${releases}`, publicKey: key.publicKey,
+      ptyRuns: (path: string) => readFileSync(path).equals(bytes) };
+    rmSync(asset);
+    expect((await installServer(options)).message).toContain("terminals are mirrored");
+    const serverInode = statSync(binary).ino;
+    const host = join(home, "bin", "bin", "ovis-pty-sidecar");
+    writeFileSync(asset, bytes);
+    await installServer({ ...options, repairKeeper: false });
+    expect(existsSync(host)).toBe(false);
+    const repaired = await installServer(options);
+    expect(repaired.installed).toBe(false);
+    expect(readFileSync(host)).toEqual(bytes);
+    expect(JSON.parse(readFileSync(host + ".json", "utf8"))).toEqual({ version: options.version, sha256: sha256(asset) });
+    expect(statSync(binary).ino).toBe(serverInode);
+    rmSync(asset);
+    rmSync(host + ".json");
+    await installServer(options);
+    expect(JSON.parse(readFileSync(host + ".json", "utf8")).sha256).toBe(sha256(host));
+    const hostInode = statSync(host).ino;
+    await installServer(options);
+    expect(statSync(host).ino).toBe(hostInode);
+  });
+
   it("hashes the binary again whenever its size, mtime or inode changed since it was last found whole", async () => {
     const { install, home, key, binary } = fixture();
     await install();
