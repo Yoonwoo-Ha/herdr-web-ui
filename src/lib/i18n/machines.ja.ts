@@ -5,8 +5,6 @@
  * Register and fixed terms follow ../i18n.ja.ts; a key another feature also uses goes there.
  */
 export const MACHINES_JA: Record<string, string> = {
-  "1 agent": "エージェント: 1 件",
-  "{n} agents": "エージェント: {n} 件",
   "1 PC off": "オフの PC 1 台",
   "{count} PCs off": "オフの PC {count} 台",
   "{where} refused the SSH connection: the PC may be off, or nothing answers on that port.": "{where} が SSH 接続を拒否しました。PC の電源が切れているか、そのポートで応答するものがない可能性があります。",

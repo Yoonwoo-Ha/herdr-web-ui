@@ -5,8 +5,6 @@
  * Register and fixed terms follow ../i18n.ko.ts; a key another feature also uses goes there.
  */
 export const MACHINES_KO: Record<string, string> = {
-  "1 agent": "에이전트 1개",
-  "{n} agents": "에이전트 {n}개",
   "1 PC off": "꺼진 PC 1대",
   "{count} PCs off": "꺼진 PC {count}대",
   "{where} refused the SSH connection: the PC may be off, or nothing answers on that port.": "{where}이(가) SSH 연결을 거부했습니다. PC가 꺼져 있거나 그 포트에서 응답하는 것이 없을 수 있습니다.",

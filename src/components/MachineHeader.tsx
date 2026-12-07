@@ -40,7 +40,6 @@ export interface MachineHeaderProps {
   folded: boolean;
   onToggle(): void;
   compact: boolean;
-  agents: { count: number; words: string } | null;
   dot: { state: string; title: string } | null;
   current?: boolean;
   /** drawn in place of the name (the sidebar's rename field): the title is then no button */
@@ -61,7 +60,7 @@ export interface MachineHeaderProps {
   onNew?: () => void;
 }
 
-export function MachineHeader({ machine, folded, onToggle, compact, agents, dot, current = false, name, tail, titleRef, actions, menu, arrange, onNew }: MachineHeaderProps) {
+export function MachineHeader({ machine, folded, onToggle, compact, dot, current = false, name, tail, titleRef, actions, menu, arrange, onNew }: MachineHeaderProps) {
   const t = useT();
   const wayWord = usePcWayWord();
   const way = pcWay(machine);
@@ -98,7 +97,6 @@ export function MachineHeader({ machine, folded, onToggle, compact, agents, dot,
     {menu && <button type="button" className="visually-hidden machine-menu-reader" tabIndex={-1} aria-haspopup={menu.sheet ? "dialog" : "menu"} aria-expanded={menu.open}
       onClick={(event) => menu.onOpen(event.currentTarget.closest<HTMLElement>(".machine-header")!)}>{t("Manage {name}", { name: machine.name })}</button>}
     {actions}
-    {agents !== null && <span className="machine-agent-count"><span aria-hidden="true">{agents.count}</span><span className="visually-hidden">{agents.words}</span></span>}
     {onNew && <button type="button" className="machine-new sidebar-row-action" aria-label={`${t("New workspace")} · ${machine.name}`} title={t("New workspace")} onClick={onNew}><Plus aria-hidden="true" /></button>}
   </header>;
 }

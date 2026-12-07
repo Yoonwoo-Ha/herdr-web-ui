@@ -34,16 +34,4 @@
 
 .machine-header { position: relative; }
 
-.machine-agent-count {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: var(--side-box);
-  color: var(--text-dim);
-  font-size: var(--fs-xs);
-  font-variant-numeric: tabular-nums;
-  pointer-events: none;
-}
-
 .machine-title { cursor: pointer; }
