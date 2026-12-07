@@ -111,6 +111,7 @@
   "scripts/sidebar-spacing-demo-regression.ts": 7,
   "scripts/sidebar-context-ring-demo-regression.ts": 7,
   "scripts/machine-events-browser-regression.ts": 6,
+  "scripts/chat-mermaid-label-html-demo-regression.ts": 6,
   "scripts/terminal-selection-cell-bg-regression.ts": 6,
   "scripts/old-safari-demo-regression.ts": 6,
   "scripts/chat-math-demo-regression.ts": 6,

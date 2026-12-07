@@ -142,6 +142,7 @@ run_script scripts/chat-list-markers-demo-regression.ts
 run_script scripts/sent-waiting-phone-demo-regression.ts
 run_script scripts/chat-request-details-demo-regression.ts
 run_script scripts/chat-mermaid-remount-demo-regression.ts
+run_script scripts/chat-mermaid-label-html-demo-regression.ts
 run_script scripts/chat-math-demo-regression.ts
 run_script scripts/composer-fit-demo-regression.ts
 run_script scripts/composer-send-demo-regression.ts
