@@ -7,7 +7,7 @@ import { faultOf, HerdrError, type HerdrFailureView, LARGE_REPLY_BYTES } from ".
 import { OUTPUT_HARD_BYTES } from "../output-window.ts";
 import { pasteDirectoryForAll } from "../paste.ts";
 import { fapRunning } from "../agent-tools/launch.ts";
-import { type Client, connectionOf, presenceOf, relayClient, send, setMachineEvents, type SocketData } from "./connections.ts";
+import { type Client, connectionOf, presenceOf, relayClient, send, drainMachineEvents, setMachineEvents, type SocketData } from "./connections.ts";
 import { type AttachmentView, validGeometry } from "./terminals.ts";
 import type { TelemetryIngress, TelemetrySurface } from "../../shared/telemetry.ts";
 
@@ -47,7 +47,7 @@ function watchablePane(paneId: unknown): paneId is string {
   return typeof paneId === "string" && paneId.length <= 256 && paneId.trim() !== "" && !paneId.trim().startsWith("-") && !/[\u0000-\u001f\u007f]/.test(paneId);
 }
 
-export function createSocket({ clients, present, stopped, admit, setRole, watchable, terminalHistory, terminalModes, watchPane, unwatchPane, end, holdPending, attachments, clientSnapshot, herdrLifetime, browserSnapshot, countVisit, drainOutput, frames, herdrFailure, chatLeft, accountEnabled = accountOpensAll(), serverBrowser = () => null, serverBrowserOff = () => false }: {
+export function createSocket({ clients, present, stopped, admit, setRole, watchable, terminalHistory, terminalModes, watchPane, unwatchPane, end, holdPending, attachments, clientSnapshot, herdrLifetime, browserSnapshot, countVisit, drainOutput, frames, herdrFailure, chatLeft, accountEnabled = accountOpensAll(), rosterNotify = () => process.env["OVIS_MACHINE_EVENTS_NOTIFY"] !== "0", serverBrowser = () => null, serverBrowserOff = () => false }: {
   chatLeft?: () => void;
   herdrFailure?: HerdrFailureView;
   clients: Set<Client>;
@@ -76,6 +76,8 @@ export function createSocket({ clients, present, stopped, admit, setRole, watcha
   drainOutput: (client: Client) => void;
   frames: Omit<FrameHandlers, ConnectionFrame>;
   accountEnabled?: boolean | undefined;
+  /** whether a subscription may ask for the roster's revision in its place (machine-events-notify); OVIS_MACHINE_EVENTS_NOTIFY=0 turns it off */
+  rosterNotify?: () => boolean;
   /** what this PC's own browser offers (server/browser-host): running one, or Chrome for Testing to download for it */
   serverBrowser?: () => ServerBrowserFeature | null;
   /** that browser's setting is off: devices read none of its tabs (`server-browser-off`) */
@@ -88,7 +90,7 @@ export function createSocket({ clients, present, stopped, admit, setRole, watcha
         send(client, { type: "error", code: "invalid_subscription", message: "enabled must be a boolean" });
         return;
       }
-      setMachineEvents(client, message.enabled, message.compact_agents === true);
+      setMachineEvents(client, message.enabled, message.compact_agents === true, message.notify === true && rosterNotify());
     },
     ping(client: Client, message: Frame<"ping">): void {
       if (!Number.isSafeInteger(message.id)) {
@@ -148,7 +150,10 @@ export function createSocket({ clients, present, stopped, admit, setRole, watcha
     const features: ServerFeature[] = SERVER_FEATURES.filter((feature) => (feature !== "watch" || watchable()) && (feature !== "fap-events" || fapRunning()));
     if (terminalHistory()) features.push("terminal-history");
     if (terminalModes()) features.push("terminal-modes");
-    if (client.data.machineEvents || client.data.localRoster) features.push("machine-events");
+    if (client.data.machineEvents || client.data.localRoster) {
+      features.push("machine-events");
+      if (rosterNotify()) features.push("machine-events-notify");
+    }
     if (accountEnabled) features.push(ACCOUNT_OPENS_ALL_CAPABILITY);
     const browser = serverBrowser();
     if (browser !== null) features.push(browser);
@@ -175,6 +180,8 @@ export function createSocket({ clients, present, stopped, admit, setRole, watcha
     backpressureLimit: OUTPUT_HARD_BYTES + LARGE_REPLY_BYTES,
     closeOnBackpressureLimit: true,
     drain(client) {
+      // the roster's notice first: a few bytes, where terminal output may fill the queue again at once
+      drainMachineEvents(client);
       drainOutput(client);
     },
     async open(client) {

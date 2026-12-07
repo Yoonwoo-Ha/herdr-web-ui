@@ -4,6 +4,7 @@ import type { SessionSnapshot } from "../../shared/protocol.ts";
 import { OUTPUT_HARD_BYTES } from "../output-window.ts";
 import { MachineRelay } from "../machine-relay.ts";
 import type { MachineManager } from "../machines.ts";
+import type { Machine } from "../../shared/machines.ts";
 import { type Client, connectionData } from "./connections.ts";
 import { createSocket } from "./socket.ts";
 
@@ -19,6 +20,27 @@ function socket(stopped: boolean, accountEnabled = false) {
 }
 
 
+
+it("sends a roster notice the socket refused once the socket drains", async () => {
+  const handler = createSocket({
+    clients: new Set(), present: new Set(), stopped: () => false, admit: () => true, setRole() {}, watchable: () => true, terminalHistory: () => false, terminalModes: () => false, watchPane() {}, unwatchPane() {},
+    end() {}, holdPending() {}, attachments: new Map(), rosterNotify: () => true,
+    clientSnapshot: async () => ({}) as SessionSnapshot, herdrLifetime: () => undefined, browserSnapshot: (snapshot) => snapshot, countVisit() {}, drainOutput() {}, frames: {} as never,
+  });
+  let roster: ((rows: Machine[]) => void) | undefined;
+  let full = true;
+  const sent: unknown[] = [];
+  const client: Client = {
+    data: connectionData({ deviceId: undefined, readOnly: false, localRoster: (tell) => { roster = tell; return () => {}; } }), readyState: WebSocket.OPEN, getBufferedAmount: () => 0,
+    send: (raw: string) => { if (full) return 0; sent.push(JSON.parse(raw)); return raw.length; }, close: () => {},
+  };
+  await handler.message(client, JSON.stringify({ type: "machine-events", enabled: true, compact_agents: true, notify: true }));
+  roster!([{ id: "local", name: "PC", kind: "local", enabled: true, state: "connected", error: null, snapshot: null }]);
+  expect(sent).toEqual([]);
+  full = false;
+  handler.drain!(client);
+  expect(sent).toEqual([{ type: "machines-changed", revision: 1 }]);
+});
 
 it("flag off: a socket ignores It's me as before, without answering", async () => {
   const { handler, client } = socket(false);

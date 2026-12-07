@@ -8,10 +8,14 @@ export type MachineEventHandlers = Omit<EventStreamHandlers, "message"> & {
   message(event: MachineEvent, kept: ReadonlySet<string>): void;
   previous(machineId: string): Machine | undefined;
   unreadable(machineIds: readonly string[]): void;
+  /** the roster read (GET /api/machines?compact_agents=1): with it, a PC that offers notice tells only the roster's revision */
+  read?(): Promise<unknown>;
 };
-export type MachineEventSocket = Pick<HerdrSocket, "on" | "onDisconnect" | "connect" | "machineEventsAvailable" | "outputStopped" | "setMachineEvents">;
+export type MachineEventSocket = Pick<HerdrSocket, "on" | "onDisconnect" | "connect" | "machineEventsAvailable" | "machineEventsNotify" | "outputStopped" | "setMachineEvents">;
 
 export const MACHINE_EVENTS_SETTLE_MS = 5_000;
+/** How often a roster is read while its PC's socket and stream do not carry it, and again after a notice's read failed. */
+export const ROSTER_POLL_MS = 5_000;
 
 /**
  * `fallback` takes the events once the socket cannot, with what the PC named to use in their place, if it named it
@@ -29,6 +33,15 @@ export function keepMachineEvents(socket: MachineEventSocket, handlers: MachineE
   let stopFallback: (() => void) | undefined;
   let stopWaiting: (() => void) | undefined;
   const settled = () => { stopWaiting?.(); stopWaiting = undefined; };
+  // the subscription asked for notice: each machines-changed is read, one read at a time, and once more for any that came
+  // during it; a read from before the subscription ended (`round`) is dropped
+  let notifying = false;
+  let round = 0;
+  let reading = false;
+  let readAgain = false;
+  // a failed read is tried again: an idle PC may send no further notice, and a row has no other read
+  let stopRetry: (() => void) | undefined;
+  const cancelRetry = (): void => { stopRetry?.(); stopRetry = undefined; };
   const deliver = (event: WireMachineEvent) => {
     const kept = new Set<string>();
     const read = <T>(machineId: string, expand: () => T, previous: () => T): T => {
@@ -43,6 +56,21 @@ export function keepMachineEvents(socket: MachineEventSocket, handlers: MachineE
       : read(event.type === "machine-message" ? event.machine_id : "", (): MachineEvent | null => expandMachineEvent(event), () => null);
     if (payload) handlers.message(payload, kept);
     if (kept.size > 0) handlers.unreadable([...kept]);
+  };
+  const readRoster = (): void => {
+    if (reading) { readAgain = true; return; }
+    reading = true; readAgain = false;
+    cancelRetry();
+    const mine = round;
+    void handlers.read!().then((machines) => {
+      if (stopped || mine !== round) return;
+      if (Array.isArray(machines)) { deliver({ type: "machines", machines } as WireMachineEvent); return; }
+      stopRetry = wait(() => { stopRetry = undefined; if (!stopped && subscribed && mine === round) readRoster(); }, ROSTER_POLL_MS);
+    }, () => undefined).finally(() => {
+      if (mine !== round) return;
+      reading = false;
+      if (readAgain && !stopped && subscribed) readRoster();
+    });
   };
   const openFallback = () => {
     settled();
@@ -61,19 +89,24 @@ export function keepMachineEvents(socket: MachineEventSocket, handlers: MachineE
       stopFallback?.(); stopFallback = undefined;
       if (subscribed) return;
       subscribed = true;
+      notifying = handlers.read !== undefined && socket.machineEventsNotify === true;
       handlers.opened();
-      socket.setMachineEvents(true);
+      socket.setMachineEvents(true, notifying);
     } else if (available === false || endedByServer || socket.outputStopped) {
       openFallback();
     } else if (!stopFallback && !stopWaiting) {
       stopWaiting = wait(() => { stopWaiting = undefined; if (!stopped) openFallback(); }, MACHINE_EVENTS_SETTLE_MS);
     }
   };
-  const lose = () => { if (subscribed) { subscribed = false; handlers.lost(); } };
+  const lose = () => {
+    round += 1; reading = false; readAgain = false; cancelRetry();
+    if (subscribed) { subscribed = false; handlers.lost(); }
+  };
   const offMessage = socket.on((message) => {
     if (stopped) return;
     if (message.type === "features" || message.type === "snapshot") choose();
     else if (message.type === "machine-event" && subscribed) deliver(message.event);
+    else if (message.type === "machines-changed" && subscribed && notifying) readRoster();
     else if (message.type === "machine-events-ended") { endedByServer = true; use = message.use; lose(); choose(); }
     else if (message.type === "error" && message.code === "output_stalled") choose();
   });
@@ -87,7 +120,7 @@ export function keepMachineEvents(socket: MachineEventSocket, handlers: MachineE
   return () => {
     if (stopped) return;
     stopped = true;
-    offMessage(); offDisconnect(); stopFallback?.(); settled();
+    offMessage(); offDisconnect(); stopFallback?.(); settled(); cancelRetry();
     if (subscribed) socket.setMachineEvents(false);
   };
 }

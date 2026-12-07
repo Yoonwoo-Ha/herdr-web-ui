@@ -1375,8 +1375,12 @@ export interface PendingMessage {
 }
 
 export type ClientMessage =
-  /** Subscribe to this connection server's authorized machine document; requires machine-events. */
-  | { type: "machine-events"; enabled: boolean; compact_agents?: boolean }
+  /**
+   * Subscribe to this connection server's authorized machine document; requires machine-events. `notify` (feature
+   * "machine-events-notify"): each roster comes as its revision (machines-changed) for the client to read with GET
+   * /api/machines, never whole; the other documents still come whole. An older server ignores it and sends the roster.
+   */
+  | { type: "machine-events"; enabled: boolean; compact_agents?: boolean; notify?: boolean }
   /** keep_size: the grid is covered (the chat lens), so the attach leaves the shared pty's size as it is */
   | { type: "attach"; pane_id: string; cols: number; rows: number; flow_control?: "ack"; /** Output of this stream may come zstd-compressed (shared/terminal-zstd.ts); an older server ignores it. */ compress?: "zstd"; keep_size?: boolean; /** Understands an explicit fixed:false geometry grant on a Windows mirror. Never grants authority by itself. */ windows_fit?: boolean; /** Opaque browser UUID for device-bound Pi presentation receipts only; never input authority. */ receipt_resume_id?: string }
   | { type: "detach"; pane_id: string }
@@ -1559,7 +1563,7 @@ export interface ClientConnectionTrace {
  * table P10, P15, T57). Only then may the server send `device-notice` and `device-notice-replay`, and only then does a
  * client send `notice-seen` and `notice-answer`.
  */
-export type ServerFeature = typeof ACCOUNT_OPENS_ALL_CAPABILITY | "submit" | "pending-input" | "pending-hold" | "secret-input" | "input-ready" | "take-over" | "watch" | "conversation-watch" | "ping" | "terminal-insert" | "agent-only" | "machine-events" | "terminal-history" | "terminal-modes" | "input-receipt" | "conversation-search" | "conversation-watch-detached" | "prompt-watch" | "secret-prompts-2" | "secret-prompts-3" | "fap-events"
+export type ServerFeature = typeof ACCOUNT_OPENS_ALL_CAPABILITY | "submit" | "pending-input" | "pending-hold" | "secret-input" | "input-ready" | "take-over" | "watch" | "conversation-watch" | "ping" | "terminal-insert" | "agent-only" | "machine-events" | "machine-events-notify" | "terminal-history" | "terminal-modes" | "input-receipt" | "conversation-search" | "conversation-watch-detached" | "prompt-watch" | "secret-prompts-2" | "secret-prompts-3" | "fap-events"
   | ServerBrowserFeature
   | "server-browser-off"
   /** a person may take an agent's tab of that browser: `browser-control` and `browser-input` */
@@ -1618,6 +1622,8 @@ export type ServerMessage =
    * until its next connection, or, `use: "poll"`, reads GET /api/machines instead, the one roster read this PC allows a device
    * the account let in (server/account/dispatch-rights.ts refuses it the stream as local_only). Older PCs name nothing. */
   | { type: "machine-events-ended"; use?: MachineEventsFallback }
+  /** the roster changed (a subscription that asked for `notify`): `revision` counts this subscription's rosters from 1 */
+  | { type: "machines-changed"; revision: number }
   /** the first frame of a connection, before the snapshot that can wait seconds on herdr: what this server
    * supports and this socket's `connection` id (the snapshot names the same), and the herdr it reads now
    * (`herdr_lifetime` as a snapshot names it; absent when unproven). A page acts on it before the snapshot only

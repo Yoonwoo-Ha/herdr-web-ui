@@ -114,6 +114,50 @@ it("multiplexes initial documents and live updates onto the existing authenticat
   } finally { client.socket.close(); server.stop(); rmSync(stateDir, { recursive: true, force: true }); }
 });
 
+it("tells a client that asks for notice the roster's revision in place of the roster, which its roster read answers", async () => {
+  const stateDir = mkdtempSync(join(tmpdir(), "ovis-machine-events-notify-"));
+  const server = createServer({ port: 0, hostname: "127.0.0.1", stateDir, token: "test-token", tailscaleOwner: null });
+  const base = `http://127.0.0.1:${server.port}`;
+  let client: Awaited<ReturnType<typeof connection>> | undefined;
+  try {
+    client = await connection(base);
+    expect(client.features.type === "features" && client.features.features).toContain("machine-events-notify");
+    client.socket.send(JSON.stringify({ type: "machine-events", enabled: true, compact_agents: true, notify: true }));
+    const changed = await client.wait((frame) => frame.type === "machines-changed");
+    expect(changed.type === "machines-changed" && changed.revision).toBe(1);
+    // the documents other than the roster still come whole
+    await client.wait((frame) => frame.type === "machine-event" && frame.event.type === "preferences");
+    await client.fence();
+    expect(client.frames.some((frame) => frame.type === "machine-event" && frame.event.type === "machines")).toBe(false);
+    const read = await fetch(base + "/api/machines?compact_agents=1", { headers: { authorization: "Bearer test-token" } });
+    expect(read.status).toBe(200);
+    const legacy = (await (await fetch(base + "/api/machines", { headers: { authorization: "Bearer test-token" } })).json()).machines as Machine[];
+    expect(((await read.json()) as { machines: WireMachine[] }).machines.map(expandMachine)).toEqual(legacy);
+  } finally { client?.socket.close(); server.stop(); rmSync(stateDir, { recursive: true, force: true }); }
+});
+
+it("pushes the roster whole, and offers no notice, while the notice switch is off", async () => {
+  const before = process.env["OVIS_MACHINE_EVENTS_NOTIFY"];
+  const stateDir = mkdtempSync(join(tmpdir(), "ovis-machine-events-notify-off-"));
+  process.env["OVIS_MACHINE_EVENTS_NOTIFY"] = "0";
+  const server = createServer({ port: 0, hostname: "127.0.0.1", stateDir, token: "test-token", tailscaleOwner: null });
+  const base = `http://127.0.0.1:${server.port}`;
+  let client: Awaited<ReturnType<typeof connection>> | undefined;
+  try {
+    client = await connection(base);
+    const features = client.features.type === "features" ? client.features.features : [];
+    expect({ events: features.includes("machine-events"), notify: features.includes("machine-events-notify") }).toEqual({ events: true, notify: false });
+    // a client that asks for notice anyway gets the roster as before
+    client.socket.send(JSON.stringify({ type: "machine-events", enabled: true, notify: true }));
+    await client.wait((frame) => frame.type === "machine-event" && frame.event.type === "machines");
+    await client.fence();
+    expect(client.frames.some((frame) => frame.type === "machines-changed")).toBe(false);
+  } finally {
+    client?.socket.close(); server.stop(); rmSync(stateDir, { recursive: true, force: true });
+    if (before === undefined) delete process.env["OVIS_MACHINE_EVENTS_NOTIFY"]; else process.env["OVIS_MACHINE_EVENTS_NOTIFY"] = before;
+  }
+});
+
 it("keeps SSE available when the server's transport rollback switch disables the capability", async () => {
   const before = process.env["OVIS_MACHINE_EVENTS_WS"];
   const stateDir = mkdtempSync(join(tmpdir(), "ovis-machine-events-rollback-"));

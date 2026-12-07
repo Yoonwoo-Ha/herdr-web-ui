@@ -23,6 +23,8 @@ try {
             super(url, protocols);
             this.addEventListener("message", (event) => {
               const frame = JSON.parse(String(event.data));
+              // a PC that offers notice tells the roster's revision, which the page then reads (machine-events-notify)
+              if (frame.type === "machines-changed") status.documents++;
               if (frame.type !== "machine-event") return;
               if (frame.event.type === "machines") status.documents++;
               if (frame.event.type === "preferences") status.preference = frame.event.preferences.revision;

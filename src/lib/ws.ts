@@ -155,6 +155,7 @@ export class HerdrSocket {
   /** `terminal-history` from this connection's latest features frame (trusted or not) or snapshot: it says how to draw, not what to send */
   private terminalHistory = false;
   private machineEventsOffered: boolean | null = null;
+  private machineEventsNotifyOffered = false;
   /** the `server-browser…` words of this connection's latest features frame (trusted or not) or snapshot: the PC's browser is the PC's, not one herdr's */
   private browserFeatures = new Set<ServerFeature>();
   private readonly outputSeen = new Set<string>();
@@ -491,6 +492,7 @@ export class HerdrSocket {
       if (message.type === "features" || message.type === "snapshot") {
         this.terminalHistory = (message.features ?? []).includes("terminal-history");
         this.machineEventsOffered = message.features?.includes("machine-events") ?? false;
+        this.machineEventsNotifyOffered = message.features?.includes("machine-events-notify") ?? false;
         this.browserFeatures = new Set((message.features ?? []).filter((feature) => feature.startsWith("server-browser")));
       }
       if ((message.type === "features" && this.featuresTrusted(message)) || message.type === "snapshot") {
@@ -932,8 +934,11 @@ export class HerdrSocket {
   /** Transport capability only; it grants no input authority or herdr lifetime trust. */
   get machineEventsAvailable(): boolean | null { return this.machineEventsOffered; }
 
-  setMachineEvents(enabled: boolean): void {
-    if (this.machineEventsOffered) this.send({ type: "machine-events", enabled, compact_agents: true });
+  /** the PC tells the roster's revision in its place, for the client to read (machine-events-notify) */
+  get machineEventsNotify(): boolean { return this.machineEventsNotifyOffered; }
+
+  setMachineEvents(enabled: boolean, notify = false): void {
+    if (this.machineEventsOffered) this.send({ type: "machine-events", enabled, compact_agents: true, ...(notify ? { notify: true } : {}) });
   }
 
   on(handler: Handler): () => void {

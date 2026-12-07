@@ -41,7 +41,7 @@ describe("roster and health polling beside the event stream", () => {
   let socketListeners: Set<(message: ServerMessage) => void>;
   let disconnectListeners: Set<() => void>;
   const socket = {
-    get machineEventsAvailable() { return socketEvents; }, outputStopped: false, connect: noop, setMachineEvents: noop,
+    get machineEventsAvailable() { return socketEvents; }, machineEventsNotify: false, outputStopped: false, connect: noop, setMachineEvents: noop,
     on(listener: (message: ServerMessage) => void) { socketListeners.add(listener); return () => { socketListeners.delete(listener); }; },
     onDisconnect(listener: () => void) { disconnectListeners.add(listener); return () => { disconnectListeners.delete(listener); }; },
   };

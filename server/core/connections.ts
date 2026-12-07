@@ -51,6 +51,8 @@ interface ConnectionState {
   closing: boolean;
   stopMachineEvents?: () => void;
   compactMachineAgents?: boolean;
+  /** a roster notice the socket refused, sent again when it drains (drainMachineEvents) */
+  pendingNotice?: () => void;
   revoked: boolean;
   gated?: boolean;
   /** the connection's authority: observe connections cannot type or resize */
@@ -87,7 +89,16 @@ export function connectionOf(client: Client): Readonly<Pick<ConnectionState, "cl
   return stateOf(client);
 }
 
-export function setMachineEvents(client: Client, enabled: boolean, compactAgents = false): void {
+/** The socket drained: a roster notice it refused (setMachineEvents' notify) goes out now, with the newest revision. */
+export function drainMachineEvents(client: Client): void {
+  stateOf(client).pendingNotice?.();
+}
+
+/**
+ * `notify`: the client reads the roster itself (GET /api/machines) when told its revision, so a roster too big for a
+ * slow carrier's queue never ends the subscription; the other documents still come whole.
+ */
+export function setMachineEvents(client: Client, enabled: boolean, compactAgents = false, notify = false): void {
   const state = stateOf(client);
   if (!enabled) { state.stopMachineEvents?.(); state.stopMachineEvents = undefined; return; }
   if (state.closing || state.stopMachineEvents) return;
@@ -104,8 +115,17 @@ export function setMachineEvents(client: Client, enabled: boolean, compactAgents
     try { client.send(JSON.stringify({ type: "machine-events-ended", use: localRoster ? "poll" : "sse" } satisfies ServerMessage)); } catch { }
   };
   const overflow = () => { overflowed = true; if (stop) end(); };
+  // a notice carries no roster, so one the socket's queue refuses ends nothing: the newest revision goes out on the next
+  // drain or change, and the client reads the roster then
+  let revision = 0;
+  const notice = (): void => {
+    state.pendingNotice = undefined;
+    send(client, { type: "machines-changed", revision }, () => { state.pendingNotice = notice; });
+  };
   const tell = (event: MachineEvent) => {
-    if (!overflowed) send(client, { type: "machine-event", event }, overflow);
+    if (overflowed) return;
+    if (notify && event.type === "machines") { revision += 1; notice(); }
+    else send(client, { type: "machine-event", event }, overflow);
   };
   if (localRoster) {
     const stopRoster = localRoster(machines => tell({ type: "machines", machines }));
@@ -113,6 +133,7 @@ export function setMachineEvents(client: Client, enabled: boolean, compactAgents
     stop = () => { stopRoster(); stopJoins?.(); };
   } else stop = machineEvents && subscribeMachineEvents(machineEvents, tell);
   if (!stop) return;
+  if (notify) { const unsubscribe = stop; stop = () => { unsubscribe(); state.pendingNotice = undefined; }; }
   if (state.closing) stop();
   else if (overflowed) end();
   else state.stopMachineEvents = stop;
