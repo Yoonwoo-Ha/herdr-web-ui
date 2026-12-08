@@ -572,7 +572,9 @@ describe.skipIf(process.platform === "win32")("the Rust launcher", () => {
       `delete env.OVIS_NATIVE_LAUNCHER;`,
       `const handover = Bun.spawn([process.execPath, ${JSON.stringify(join(ROOT, "scripts", "plugin.ts"))}, "launcher-handover", String(process.pid)], { env, stdio: ["ignore", "inherit", "inherit"] });`,
       `const code = await handover.exited;`,
-      `require("node:fs").writeFileSync(${JSON.stringify(handed)}, String(code));`,
+      // whole when it appears: writeFileSync creates the file before it writes, and the test's watch can read it between
+      `require("node:fs").writeFileSync(${JSON.stringify(`${handed}.part`)}, String(code));`,
+      `require("node:fs").renameSync(${JSON.stringify(`${handed}.part`)}, ${JSON.stringify(handed)});`,
       `process.exit(code);`,
     ].join("\n"));
     const port = String(quietPort());
