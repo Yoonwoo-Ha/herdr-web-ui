@@ -361,7 +361,6 @@ const OrbitCanvas = memo(function OrbitCanvas({ model, pending, showAgents, sele
                 onActivate();
               }
             };
-            const activeAgents = node.working + node.blocked;
             const isSlow = node.rttMs !== null && node.rttMs > SLOW_MS;
             const subTone = node.route === "relay" ? (isSlow ? " is-slow" : " is-relay") : "";
             return (
@@ -389,13 +388,6 @@ const OrbitCanvas = memo(function OrbitCanvas({ model, pending, showAgents, sele
                   <g className="relay-orbit-node-icon"><NodeGlyph kind={node.kind} size={layout.compact ? 13 : 14} /></g>
                   {node.status !== null && <OrbitStatusGlyph state={node.status} x={statusOffset} y={statusOffset} />}
                 </g>
-                {/* a count is words: outside the mark, so it is never faded with it */}
-                {activeAgents > 0 && node.connected && (
-                  <g transform={`translate(${nodeRadius - 3} ${-(nodeRadius - 3)})`} aria-hidden="true">
-                    <circle r={8} className={`relay-orbit-badge${node.blocked > 0 ? " is-attention" : ""}`} />
-                    <text y={4} textAnchor="middle" className="relay-orbit-badge-text">{activeAgents > 9 ? "9+" : activeAgents}</text>
-                  </g>
-                )}
                 <text y={nodeRadius + 14} textAnchor="middle" className="relay-orbit-label">
                   {truncateOrbitLabel(node.label, layout.labelChars)}
                 </text>

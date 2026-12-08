@@ -220,32 +220,6 @@
   color: var(--text-dim);
 }
 
-.relay-orbit-badge {
-  fill: var(--status-working);
-}
-
-.relay-orbit-badge.is-attention {
-  fill: var(--notice);
-}
-
-.relay-orbit-badge-text {
-  fill: var(--bg);
-  font-family: var(--font-mono);
-  font-size: var(--fs-2xs);
-  font-weight: var(--fw-bold);
-}
-
-/* on an unpicked node the count recedes as the name does: the dimmer colour at full strength, never a fade */
-.relay-orbit-node.is-dim .relay-orbit-badge {
-  fill: var(--bg-panel);
-  stroke: var(--text-dim);
-  stroke-width: var(--hairline);
-}
-
-.relay-orbit-node.is-dim .relay-orbit-badge-text {
-  fill: var(--text-dim);
-}
-
 .relay-orbit-agent-circle {
   fill: var(--bg-panel);
   stroke: var(--text-dim);

@@ -179,6 +179,15 @@ it("draws the map in its place on the page, with agents and motion off until swi
   expect(card()!.hasAttribute("data-agents")).toBe(true);
 });
 
+it("draws no count of a PC's agents on its node, only its name and words, and still marks one an agent waits on", async () => {
+  const busyPc = { ...gpuPc, snapshot: { workspaces: [], panes: [pane("Claude", "working"), pane("Codex", "blocked")] } } as unknown as Machine;
+  await page.render(<SettingsProvider>{map({ machines: [localPc, busyPc] })}</SettingsProvider>);
+  const pc = node("machine:gpu-box");
+  const words = (text: Element) => text.classList.contains("relay-orbit-label") || text.classList.contains("relay-orbit-sub");
+  expect([...pc.querySelectorAll("text")].filter((text) => !words(text)).map((text) => text.textContent)).toEqual([]);
+  expect(pc.querySelector(".relay-orbit-node-ring")!.classList.contains("is-attention")).toBe(true);
+});
+
 it("shows the agents without any pulse under reduced motion, and stops the pulse while the page is hidden", async () => {
   const realMatchMedia = window.matchMedia;
   let reduced = true;
