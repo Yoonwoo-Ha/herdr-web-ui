@@ -12,7 +12,7 @@ import { INLINE_ORBIT_NODES } from "../lib/relayOrbitLayout.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { DEVICES_CHANGED_EVENT } from "../lib/useRelay.ts";
 import { DevicesPanel } from "./DevicesPanel.tsx";
-import { createDeviceListStore, ORBIT_EMPTY_KEY, RelayOrbitDialog, RelayOrbitMap, RelayOrbitStage, useOrbitSelection, type RelayOrbitMapProps } from "./RelayOrbitMap.tsx";
+import { createDeviceListStore, RelayOrbitDialog, RelayOrbitMap, RelayOrbitStage, useOrbitSelection, type RelayOrbitMapProps } from "./RelayOrbitMap.tsx";
 import { SettingsQuery } from "./SettingsControls.tsx";
 import { MyPcRow } from "./SettingsDevicesPage.tsx";
 
@@ -121,6 +121,12 @@ const map = ({ devices = [iphone], ...props }: MapProps & { readonly devices?: r
 /** The map's place at the top of the page. */
 const card = () => document.querySelector<HTMLElement>('[data-testid="relay-orbit-map"]');
 const summary = () => card()?.querySelector(".relay-orbit-summary")?.textContent ?? null;
+/** This PC in the middle of the drawing, by the name drawn under it. */
+const centre = (within: ParentNode | null = card()) => within?.querySelector(".relay-orbit-center-core")?.parentElement?.querySelector(".relay-orbit-label")?.textContent ?? null;
+/** What the drawing says at its foot while nothing is around this PC. */
+const nothing = (within: ParentNode | null = card()) => within?.querySelector(".relay-orbit-empty")?.textContent ?? null;
+/** What the list says of its devices while it has none to draw. */
+const noDevices = () => document.querySelector(".devices-panel > .settings-hint:not([role])")?.textContent ?? null;
 const opener = () => document.querySelector<HTMLButtonElement>('[data-testid="relay-orbit-open"]');
 const dialog = () => document.querySelector<HTMLElement>('[data-testid="relay-orbit-fullscreen"]');
 /** Presses the map's button and waits, as the map does, for the drawing's chunk. */
@@ -156,11 +162,6 @@ function heldDeviceReads() {
   }, { preconnect: globalThis.fetch.preconnect }));
   return { reads, restore: () => spy.mockRestore() };
 }
-
-it("draws nothing while only this PC exists and its devices were read as none", async () => {
-  await page.render(<SettingsProvider>{map({ machines: [localPc], devices: [] })}</SettingsProvider>);
-  expect([card(), opener()]).toEqual([null, null]);
-});
 
 it("draws the map in its place on the page, with agents and motion off until switched on", async () => {
   await page.render(<SettingsProvider>{map()}</SettingsProvider>);
@@ -302,33 +303,26 @@ it("draws no PC before the devices are read, so nothing in it moves when they ar
   }
 });
 
-it("gives its place back when the first read finds nothing to draw", async () => {
+it("keeps its place when the first read finds nothing to draw: this PC alone, saying what the list says of no devices", async () => {
   const devices = heldDeviceReads();
   try {
     await page.render(<SettingsProvider><ListAndMap /></SettingsProvider>);
-    expect(card()).not.toBeNull();
+    const kept = card();
+    expect(kept).not.toBeNull();
 
     await act(async () => { devices.reads.shift()!.answer([]); });
-    expect(card()).toBeNull();
+    // the same element, compared by identity: a failure then says so in a line, not in a print of the element
+    expect(card() === kept).toBe(true);
+    // the list says it of its devices in a line of its own, and the drawing says it under this PC in the same words;
+    // the head has nothing to count
+    expect(noDevices()).not.toBeNull();
+    expect([nothing(), summary(), nodes().length, centre(), opener() !== null]).toEqual([noDevices(), "", 0, localPc.name, true]);
   } finally {
     devices.restore();
   }
 });
 
-it("takes no place before the read on a PC that says nothing was ever paired, and draws a device it lists all the same", async () => {
-  const devices = heldDeviceReads();
-  try {
-    await page.render(<SettingsProvider><ListAndMap nothingPaired /></SettingsProvider>);
-    expect(card()).toBeNull();
-
-    await act(async () => { devices.reads.shift()!.answer([lanPhone]); });
-    expect(nodes()).toHaveLength(1);
-  } finally {
-    devices.restore();
-  }
-});
-
-it("keeps no place on the next visit after a read found nothing to draw, and keeps it again after one that did", async () => {
+it("keeps its place on every visit, the one after a read that found nothing to draw too", async () => {
   const devices = heldDeviceReads();
   const visit = async (): Promise<void> => {
     await page.render(null);
@@ -337,16 +331,12 @@ it("keeps no place on the next visit after a read found nothing to draw, and kee
   try {
     await visit();
     await act(async () => { devices.reads.shift()!.answer([]); });
-    expect(window.localStorage.getItem(ORBIT_EMPTY_KEY)).not.toBeNull();
 
     await visit();
-    expect(card()).toBeNull();
+    // nothing is known to draw, and the visit before found nothing: the place is taken all the same
+    expect([summary(), nothing(), nodes().length, centre()]).toEqual(["Loading…", null, 0, localPc.name]);
     await act(async () => { devices.reads.shift()!.answer([lanPhone]); });
-    expect(nodes()).toHaveLength(1);
-    expect(window.localStorage.getItem(ORBIT_EMPTY_KEY)).toBeNull();
-
-    await visit();
-    expect(card()).not.toBeNull();
+    expect([nothing(), nodes().length]).toEqual([null, 1]);
   } finally {
     devices.restore();
   }
@@ -489,23 +479,22 @@ it("resumes returning a dragged node to its orbit if tapped mid-animation, while
   }
 });
 
-it("goes, with the map open over the app, when the roster empties, and comes back closed", async () => {
+it("stays open over the app when the roster empties, drawing this PC alone, and draws a PC that comes back", async () => {
   const draw = (machines: readonly Machine[]) => page.render(<SettingsProvider>{map({ machines, devices: [] })}</SettingsProvider>);
 
   await draw([localPc, gpuPc]);
   await openMap();
-  expect(dialog()).not.toBeNull();
+  expect(nodes(dialog())).toHaveLength(1);
 
   await draw([localPc]);
-  expect([card(), dialog()]).toEqual([null, null]);
+  expect([card() !== null, nodes(dialog()).length, centre(dialog()), nothing(dialog()) !== null]).toEqual([true, 0, localPc.name, true]);
 
   await draw([localPc, gpuPc]);
-  expect(nodes()).toHaveLength(1);
-  expect(dialog()).toBeNull();
+  expect([nodes(dialog()).length, nothing(dialog())]).toEqual([1, null]);
 });
 
 it("is found by Settings search as one row, by its name and its words, with no drawing among the results", async () => {
-  const search = (words: readonly string[]) => page.render(<SettingsProvider><SettingsQuery.Provider value={words}>{map()}</SettingsQuery.Provider></SettingsProvider>);
+  const search = (words: readonly string[], props?: Parameters<typeof map>[0]) => page.render(<SettingsProvider><SettingsQuery.Provider value={words}>{map(props)}</SettingsQuery.Provider></SettingsProvider>);
 
   await search(["font", "size"]);
   expect(opener()).toBeNull();
@@ -514,6 +503,11 @@ it("is found by Settings search as one row, by its name and its words, with no d
     expect(opener()?.textContent).toBe("Open map");
     expect(card()).toBeNull();
   }
+  // found with nothing around this PC too, and its button opens the map of this PC alone
+  await search(["connection", "map"], { machines: [localPc], devices: [] });
+  expect(opener()?.textContent).toBe("Open map");
+  await openMap();
+  expect([nodes(dialog()).length, centre(dialog()), nothing(dialog()) !== null]).toEqual([0, localPc.name, true]);
 });
 
 it("draws one ring on the card and all nodes that fit in the dialog, with a plain count when there is no list action", async () => {

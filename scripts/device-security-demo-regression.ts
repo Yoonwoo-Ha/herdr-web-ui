@@ -46,6 +46,18 @@ async function reveal(target: Locator): Promise<void> {
 }
 
 /**
+ * With no device paired the list says so, and the connection map over it, which then draws this PC alone, says it in
+ * the list's own words (`words`): once each, and nowhere else on the page.
+ */
+async function nonePaired(page: Page, words: string): Promise<void> {
+  const map = page.locator('[data-testid="relay-orbit-map"]');
+  await page.locator(".devices-panel").getByText(words, { exact: true }).waitFor();
+  await map.getByText(words, { exact: true }).waitFor();
+  assert.equal(await page.getByText(words, { exact: true }).count(), 2, "the list and the map say it once each");
+  assert.equal(await map.locator("[data-orbit-node]").count(), 0, "the map draws this PC alone");
+}
+
+/**
  * A phone's sheet rises with an animation, and a closed one drops as its last frame, put back inert
  * and aria-hidden at the end of <body> until it has slid out (lib/sheets.ts): a capture waits two
  * frames for that drop to be set up, then for it to be gone and for every finite animation to end.
@@ -371,7 +383,7 @@ await withDemoBrowser({ tempPrefix: "herdr-device-security-demo-" }, async ({ ne
         await revoked.waitFor();
         assert.equal(await page.locator(ROW).count(), 0, "every device went");
         assert.equal(await row.count(), 0, "with nothing paired there is nothing to revoke");
-        await page.getByText(label("No devices paired yet."), { exact: true }).waitFor();
+        await nonePaired(page, label("No devices paired yet."));
         await reveal(revoked);
         await capture(page, `${prefix}-revoked`, about("revoked"));
         await page.close();
@@ -647,7 +659,7 @@ await withDemoBrowser({ tempPrefix: "herdr-device-security-demo-" }, async ({ ne
       {
         const { page, errors } = await open(context, server.port, "&demo_devices=empty");
         errorsOf.push(errors);
-        await page.getByText(label("No devices paired yet."), { exact: true }).waitFor();
+        await nonePaired(page, label("No devices paired yet."));
         assert.equal(await page.locator(".devices-revoke-all").count(), 0, "an empty list offers no revoke-all");
         await page.locator(".devices-panel").evaluate((node) => node.scrollIntoView({ block: "end" }));
         await capture(page, `${prefix}-empty`, about("empty"));

@@ -54,6 +54,18 @@ button.relay-orbit-folded {
   }
 }
 
+/* nothing around this PC: the drawing says so in the words of the list under it (`.settings-hint`), in one line at the
+   foot of its box, below every ring whatever the box's size */
+.relay-orbit-empty {
+  position: absolute;
+  right: 0;
+  bottom: var(--space-3);
+  left: 0;
+  padding: 0 var(--space-4);
+  text-align: center;
+  pointer-events: none;
+}
+
 @container (width < 460px) {
   /* The outer agent ring comes up to this corner on the short card. Keep the card height fixed. */
   .relay-orbit-card[data-agents] > .relay-orbit-stage:has(> button.relay-orbit-folded) {

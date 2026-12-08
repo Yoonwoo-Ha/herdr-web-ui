@@ -21,7 +21,7 @@ import type { TailnetNodeView } from "../../shared/tailnet-nodes.ts";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { ConnectionLine } from "./ConnectionLine.tsx";
 import { SettingsRow } from "./SettingsControls.tsx";
-import { currentLocale, useT } from "../lib/i18n.ts";
+import { currentLocale, useT, type Translate } from "../lib/i18n.ts";
 import { lastSeen } from "../lib/lastSeen.ts";
 import { pairThisBrowser, UnconfirmedPairing } from "../lib/pairing.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
@@ -69,6 +69,21 @@ export function olderSignIns(devices: readonly PairedDevice[], accountRow: (d: P
 export function usedWhen(d: Pick<PairedDevice, "last_seen_at">, row: Pick<RegisteredDevice, "lastUse">): string | null {
   const day = [row.lastUse, d.last_seen_at?.slice(0, 10) ?? null].filter((each): each is string => each !== null).sort().at(-1);
   return day === undefined ? null : new Date(`${day}T00:00:00.000Z`).toLocaleDateString(currentLocale(), { timeZone: "UTC" });
+}
+const NONE_PAIRED: readonly PairedDevice[] = [];
+/**
+ * What the list says of its devices while it has no paired device to draw: before they are read, that it is reading;
+ * once read with none paired, that none is, or, where this browser came in through the open gate (`openGate`), what
+ * the list says of this browser instead, which it draws as the name of this browser's own row. One function for every
+ * such state, so the connection map over the list, which says the same while it has nothing to count (RelayOrbitMap
+ * `orbitSummary`, `orbitNothing`), never words one of them differently. Null once a device is paired.
+ */
+export function deviceListWords(devices: null, t: Translate): string;
+export function deviceListWords(devices: readonly PairedDevice[] | null, t: Translate, openGate: boolean): string | null;
+export function deviceListWords(devices: readonly PairedDevice[] | null, t: Translate, openGate = false): string | null {
+  if (devices === null) return t("Loading…");
+  if (devices.length > 0) return null;
+  return openGate ? `${t("This device")} · ${t("Not paired")}` : t("No devices paired yet.");
 }
 const REFRESH_MS = 30_000;
 /** a Tailscale device of the owner's login seen this recently is offered in the removal dialog */
@@ -432,6 +447,8 @@ export function DevicesPanel({ onDevicePaired, auth, onPaired, onRevokedAll, onD
   const watching = auth?.role === "watch";
   /** so does a visitor Portal's own sign-in let in: the server refuses it every change here */
   const guest = auth?.via === "portal";
+  /** this browser came in through the open gate: nothing is paired with this PC, this browser included */
+  const openGate = auth?.via === "open";
 
   const elsewhere = (
     <div className="devices-more">
@@ -529,9 +546,9 @@ export function DevicesPanel({ onDevicePaired, auth, onPaired, onRevokedAll, onD
   const pruningNow = pruning === null ? null : { ...pruning, older: pruning.older.map((each) => devices?.find((d) => d.id === each.id) ?? each) };
   return (
     <div className="devices-panel">
-      {devices === null ? <p className="settings-hint" role="status">{t("Loading…")}</p> : devices.length === 0 ? (
-        // with nothing paired and this browser in by the open gate, its own row below says so
-        auth?.via === "open" ? null : <p className="settings-hint">{t("No devices paired yet.")}</p>
+      {devices === null ? <p className="settings-hint" role="status">{deviceListWords(devices, t)}</p> : devices.length === 0 ? (
+        // through the open gate what the list says of no paired device is the name of this browser's own row below
+        openGate ? null : <p className="settings-hint">{deviceListWords(devices, t, openGate)}</p>
       ) : (
         <>
         {check !== null && (checkSlot !== null ? createPortal(check, checkSlot) : <div className="devices-check">{check}</div>)}
@@ -548,11 +565,11 @@ export function DevicesPanel({ onDevicePaired, auth, onPaired, onRevokedAll, onD
           {currentAction}
         </div>
       )}
-      {/* nothing paired yet: one row for this browser */}
-      {auth?.via === "open" && (
+      {/* nothing paired yet: one row for this browser, named by what the list says of no paired device through the open gate */}
+      {openGate && (
         <div className="devices-row devices-self">
           <div className="devices-name">
-            <span className="settings-label">{t("This device")} · {t("Not paired")}</span>
+            <span className="settings-label">{deviceListWords(NONE_PAIRED, t, openGate)}</span>
             {/* why this browser is in, and what the press changes for everyone else, where it is pressed and seen */}
             <span className="settings-description">{t("Anyone who can reach this address gets in until a device is paired.")}</span>
           </div>

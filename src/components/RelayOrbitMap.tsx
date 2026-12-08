@@ -8,9 +8,10 @@ import "./RelayOrbitMap.css";
 import type { PairedDevice } from "../../shared/access.ts";
 import type { Machine } from "../../shared/machines.ts";
 import type { RelayStatus } from "../../shared/protocol.ts";
-import { useT } from "../lib/i18n.ts";
+import { useT, type Translate } from "../lib/i18n.ts";
 import { lazyComponent } from "../lib/lazyChunk.ts";
 import type { OrbitLink } from "../lib/relayOrbitLayout.ts";
+import { deviceListWords } from "./DevicesPanel.tsx";
 import { useLinkPcs, useMachineRow, usePagePcDemand, usePagePcs } from "./PagePcs.tsx";
 import { RenderBoundary } from "./RenderBoundary.tsx";
 import { SettingsGroup, SettingsQuery, SettingsRow, Toggle } from "./SettingsControls.tsx";
@@ -53,8 +54,8 @@ export function useOrbitSelection(): readonly [OrbitTarget | null, (target: Orbi
 
 /**
  * The devices as the list of PCs & devices last read them, kept for the map outside the page's own state: a read of
- * the list draws nothing but the list and the map again. `get` is null until the list has been read once, which is
- * how the map knows to keep its place for devices it cannot draw yet.
+ * the list draws nothing but the list and the map again. `get` is null until the list has been read once: until then
+ * the map counts nothing and draws this PC alone.
  */
 export interface DeviceListStore {
   readonly set: (devices: readonly PairedDevice[]) => void;
@@ -72,25 +73,7 @@ export function createDeviceListStore(): DeviceListStore {
   };
 }
 
-/**
- * Set while the devices last read on this device left the map nothing to draw: a PC that had devices once, or has its
- * relay on, and lists none now. Its place is then not kept before the next read, so it is not shown and taken back on
- * every visit. A key of its own, never in ovis:settings (docs/development.md, Stored-format changes).
- */
-export const ORBIT_EMPTY_KEY = "ovis:connection-map-empty";
-
-function lastReadEmpty(): boolean {
-  try { return window.localStorage.getItem(ORBIT_EMPTY_KEY) !== null; } catch { return false; }
-}
-
-function rememberEmpty(empty: boolean): void {
-  try {
-    if (empty) window.localStorage.setItem(ORBIT_EMPTY_KEY, "1");
-    else window.localStorage.removeItem(ORBIT_EMPTY_KEY);
-  } catch {
-    // a browser that keeps nothing asks the PC each time, as on a first visit
-  }
-}
+const NO_DEVICES: readonly PairedDevice[] = [];
 
 /** A PC of the roster the map draws around this one: any other one the sidebar lists, the hosted app's trees too. */
 export function isOrbitPc(machine: Machine): boolean {
@@ -122,40 +105,51 @@ export function orbitCounts(machines: readonly Machine[], devices: readonly Pair
   };
 }
 
+/**
+ * The count the map's head says, on the page and over the app. Before the devices are read it says what the list under
+ * the map says then (DevicesPanel `deviceListWords`); with nothing around this PC there is nothing to count, and the
+ * drawing says so under this PC instead (`orbitNothing`).
+ */
+export function orbitSummary(t: Translate, devices: readonly PairedDevice[] | null, counts: { readonly connected: number; readonly total: number }): string {
+  if (devices === null) return deviceListWords(devices, t);
+  return counts.total === 0 ? "" : t("{connected} of {total} connected", counts);
+}
+
+/**
+ * What the drawing says under this PC while nothing is around it: the words the list under the map says of no paired
+ * device then (DevicesPanel `deviceListWords`): that none is paired or, where this browser came in through the open
+ * gate (`openGate`), what the list's own row for this browser says. The map and the list never word it differently.
+ * Null while there is a device or a PC to draw, and while the devices are not read yet.
+ */
+export function orbitNothing(t: Translate, devices: readonly PairedDevice[] | null, openGate: boolean, total: number): string | null {
+  return devices !== null && total === 0 ? deviceListWords(devices, t, openGate) : null;
+}
+
 export interface RelayOrbitMapProps {
   readonly machines: readonly Machine[];
   readonly devices: DeviceListStore;
   readonly relayStatus: RelayStatus | null;
   readonly watching: boolean;
   readonly guest: boolean;
-  /** this PC says nothing was ever paired with it, so the first read of the devices lists none: no place is kept for them */
-  readonly nothingPaired?: boolean;
+  /** this browser came in through this PC's open gate, as the list under the map reads it: the map words nothing paired as the list does then */
+  readonly openGate?: boolean;
   readonly selectedTarget: OrbitTarget | null;
   readonly onSelectTarget: (target: OrbitTarget | null) => void;
   readonly onShowList?: () => void;
 }
 
 /**
- * The connection map at the top of PCs & devices, drawn while there is a device or another PC to show. Its place is
- * taken at its full size from the page's first frame, before the devices are read and before the drawing's chunk is in,
- * so the list under it never moves when either arrives; only a first read that finds nothing to draw gives the place
- * back, and is remembered so the next visit keeps none. A search of the settings finds it as one row, whose button
- * opens the map over the app.
+ * The connection map at the top of PCs & devices, always there: this PC in the middle and, around it, whatever the list
+ * under it has, which may be nothing (owner, 2026-12-08: never a missing map). Its place is taken at its full size from
+ * the page's first frame, before the devices are read and before the drawing's chunk is in, and kept whatever is read,
+ * so the list under it never moves. A search of the settings finds it as one row, whose button opens the map over the
+ * app.
  */
 export function RelayOrbitMap(props: RelayOrbitMapProps) {
-  const { machines, devices, nothingPaired = false } = props;
   const searching = useContext(SettingsQuery).length > 0;
-  const list = useSyncExternalStore(devices.subscribe, devices.get);
-  // settled as the page is first drawn: a gate that closes later is told by the device it lets in
-  const [keepsPlace] = useState(() => !nothingPaired && !lastReadEmpty());
-  const links = useOrbitLinks(machines);
-  const any = machines.some(isOrbitPc) || links.length > 0 || (list !== null && list.length > 0);
-  usePagePcDemand(!searching && (any || (list === null && keepsPlace)));
-  const read = list !== null;
-  useEffect(() => { if (read) rememberEmpty(!any); }, [read, any]);
-  if (searching) return any ? <OrbitRow {...props} /> : null;
-  if (!any && !(list === null && keepsPlace)) return null;
-  return <OrbitCard {...props} list={list} />;
+  const list = useSyncExternalStore(props.devices.subscribe, props.devices.get);
+  usePagePcDemand(!searching);
+  return searching ? <OrbitRow {...props} /> : <OrbitCard {...props} list={list} />;
 }
 
 /** The map over the app: asked for by a button, which takes the keyboard back when it closes. */
@@ -223,22 +217,21 @@ function StageFailed() {
 
 /**
  * The map in its place: a head, the box the drawing fills and a legend, all drawn here so the place is whole before
- * the drawing is. Mounted only while there is something to show or to wait for, so an open map never outlives an
- * emptied roster.
+ * the drawing is.
  */
-function OrbitCard({ machines, devices, relayStatus, watching, guest, selectedTarget, onSelectTarget, onShowList, list }: RelayOrbitMapProps & { readonly list: readonly PairedDevice[] | null }) {
+function OrbitCard({ machines, devices, relayStatus, watching, guest, openGate = false, selectedTarget, onSelectTarget, onShowList, list }: RelayOrbitMapProps & { readonly list: readonly PairedDevice[] | null }) {
   const t = useT();
   const rowOf = useMachineRow();
   const links = useOrbitLinks(machines);
   const [showAgents, setShowAgents] = useState(false);
   const { map, open, opener, openMap, close, showList } = useMapDialog(onShowList);
-  const drawn = { machines, devices, relayStatus, watching, guest, selectedTarget, onSelectTarget, showAgents };
+  const drawn = { machines, devices, relayStatus, watching, guest, openGate, selectedTarget, onSelectTarget, showAgents };
   return (
     <SettingsGroup title={t("Connection map")} section="connection-map">
       <div className="relay-orbit-card" data-agents={showAgents ? "" : undefined} data-testid="relay-orbit-map">
         <div className="relay-orbit-head">
           {/* one line whatever it says: the head is as tall before the devices are read as after */}
-          <span className="relay-orbit-summary">{list === null ? t("Loading…") : t("{connected} of {total} connected", orbitCounts(machines, list, rowOf, links))}</span>
+          <span className="relay-orbit-summary">{orbitSummary(t, list, orbitCounts(machines, list ?? NO_DEVICES, rowOf, links))}</span>
           <div className="relay-orbit-actions">
             <label className="relay-orbit-toggle">
               {t("Agents & motion")}
@@ -262,7 +255,7 @@ function OrbitCard({ machines, devices, relayStatus, watching, guest, selectedTa
 }
 
 /** What a search of the settings finds: one row by the map's name and its words, whose button opens the map over the app. */
-function OrbitRow({ selectedTarget, onSelectTarget, onShowList, nothingPaired: _nothingPaired, ...roster }: RelayOrbitMapProps) {
+function OrbitRow({ selectedTarget, onSelectTarget, onShowList, openGate = false, ...roster }: RelayOrbitMapProps) {
   const t = useT();
   const [showAgents, setShowAgents] = useState(false);
   const { map, open, opener, openMap, close, showList } = useMapDialog(onShowList);
@@ -289,7 +282,7 @@ function OrbitRow({ selectedTarget, onSelectTarget, onShowList, nothingPaired: _
         )}
       </SettingsRow>
       {open && (
-        <RelayOrbitDialog {...roster} selectedTarget={selectedTarget} onSelectTarget={onSelectTarget} showAgents={showAgents} onToggleAgents={setShowAgents} onClose={close} onShowList={showList} />
+        <RelayOrbitDialog {...roster} openGate={openGate} selectedTarget={selectedTarget} onSelectTarget={onSelectTarget} showAgents={showAgents} onToggleAgents={setShowAgents} onClose={close} onShowList={showList} />
       )}
     </SettingsGroup>
   );

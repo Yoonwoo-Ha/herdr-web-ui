@@ -39,7 +39,7 @@ import { nativeModalOver, useFocusTrap } from "../lib/useFocusTrap.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { usePageVisible } from "../lib/visibility.ts";
 import { SLOW_MS } from "./ConnectionLine.tsx";
-import { OrbitLegend, useOrbitLinks, type DeviceListStore, type OrbitTarget } from "./RelayOrbitMap.tsx";
+import { OrbitLegend, orbitNothing, orbitSummary, useOrbitLinks, type DeviceListStore, type OrbitTarget } from "./RelayOrbitMap.tsx";
 import { Toggle } from "./SettingsControls.tsx";
 import { StatusDot, type StatusDotState } from "./StatusDot.tsx";
 
@@ -258,6 +258,8 @@ interface OrbitCanvasProps {
   readonly model: OrbitModel;
   /** the devices are not read yet: this PC is drawn alone, and nothing is counted */
   readonly pending: boolean;
+  /** nothing is around this PC: what the list says of that (RelayOrbitMap `orbitNothing`), said at the foot of the drawing */
+  readonly nothing: string | null;
   readonly showAgents: boolean;
   readonly selectedId: string | null;
   readonly onSelect: (node: OrbitNode | null) => void;
@@ -267,7 +269,7 @@ interface OrbitCanvasProps {
 }
 
 /** Drawn again only when what it is given differs: a tick of the roster that changes nothing in the picture stops at the model. */
-const OrbitCanvas = memo(function OrbitCanvas({ model, pending, showAgents, selectedId, onSelect, onShowList, limit }: OrbitCanvasProps) {
+const OrbitCanvas = memo(function OrbitCanvas({ model, pending, nothing, showAgents, selectedId, onSelect, onShowList, limit }: OrbitCanvasProps) {
   const t = useT();
   const [stageRef, box] = useContainerBox();
   const svgRef = useRef<SVGSVGElement>(null);
@@ -299,11 +301,12 @@ const OrbitCanvas = memo(function OrbitCanvas({ model, pending, showAgents, sele
   const statusOffset = Math.round(nodeRadius * 0.72);
   const folded = layout.foldedCount > 0 ? t("{shown} of {total} shown", { shown: layout.nodes.length, total: nodes.length }) : null;
   const relayOff = model.center.relayPhase === "off";
+  // under this PC the count is said only where there is one: with nothing around it, the line at the foot says so
   const centerSub = relayOff
     ? t("Relay off")
     : model.center.relayLabel !== null
       ? model.center.relayLabel
-      : pending
+      : pending || model.center.totalCount === 0
         ? ""
         : t("{connected} of {total} connected", { connected: model.center.connectedCount, total: model.center.totalCount });
 
@@ -428,6 +431,8 @@ const OrbitCanvas = memo(function OrbitCanvas({ model, pending, showAgents, sele
         ? <p className="relay-orbit-folded">{folded}</p>
         : <button type="button" className="relay-orbit-folded" onClick={onShowList}>{folded}</button>
       )}
+      {/* The foot of the box is clear of the rings too, so the line takes no space from the drawing and moves nothing in it. */}
+      {nothing !== null && <p className="settings-hint relay-orbit-empty">{nothing}</p>}
     </div>
   );
 });
@@ -458,6 +463,8 @@ interface OrbitRoster {
   readonly relayStatus: RelayStatus | null;
   readonly watching: boolean;
   readonly guest: boolean;
+  /** this browser came in through this PC's open gate (RelayOrbitMap `openGate`) */
+  readonly openGate: boolean;
   readonly selectedTarget: OrbitTarget | null;
   readonly onSelectTarget: (target: OrbitTarget | null) => void;
 }
@@ -467,7 +474,7 @@ interface OrbitRoster {
  * object for as long as it would draw the same: it is only words, numbers and flags, so its text tells whether it
  * changed, and a tick of the roster that changes nothing the map shows lays out and draws nothing again.
  */
-function useOrbit({ machines, devices: deviceList, relayStatus, watching, guest, selectedTarget, onSelectTarget }: OrbitRoster) {
+function useOrbit({ machines, devices: deviceList, relayStatus, watching, guest, openGate, selectedTarget, onSelectTarget }: OrbitRoster) {
   const t = useT();
   const devices = useSyncExternalStore(deviceList.subscribe, deviceList.get);
   // each PC as the list has it, with this page's check of it: a new reader each draw, so the text below decides
@@ -486,7 +493,7 @@ function useOrbit({ machines, devices: deviceList, relayStatus, watching, guest,
   const onSelect = useCallback((node: OrbitNode | null) => {
     onSelectTarget(node === null ? null : { kind: node.targetKind, id: node.targetId });
   }, [onSelectTarget]);
-  return { model, pending: devices === null, selected, onSelect };
+  return { model, devices, pending: devices === null, nothing: orbitNothing(t, devices, openGate, model.center.totalCount), selected, onSelect };
 }
 
 export interface RelayOrbitStageProps extends OrbitRoster {
@@ -502,12 +509,12 @@ export interface RelayOrbitStageProps extends OrbitRoster {
  * brought into view.
  */
 export function RelayOrbitStage({ showAgents, covered, onShowList, ...roster }: RelayOrbitStageProps) {
-  const { model, pending, selected, onSelect } = useOrbit(roster);
+  const { model, pending, nothing, selected, onSelect } = useOrbit(roster);
   return (
     <>
       {covered
         ? <div className="relay-orbit-stage" />
-        : <OrbitCanvas model={model} pending={pending} showAgents={showAgents} selectedId={selected?.id ?? null} onSelect={onSelect} onShowList={onShowList} limit={INLINE_ORBIT_NODES} />}
+        : <OrbitCanvas model={model} pending={pending} nothing={nothing} showAgents={showAgents} selectedId={selected?.id ?? null} onSelect={onSelect} onShowList={onShowList} limit={INLINE_ORBIT_NODES} />}
       {selected !== null && <OrbitInspector node={selected} onClear={() => onSelect(null)} />}
     </>
   );
@@ -526,7 +533,7 @@ export function RelayOrbitDialog({ showAgents, onToggleAgents, onClose, onShowLi
   const titleId = useId();
   const surface = useFocusTrap<HTMLDivElement>(true);
   usePhoneSheetBack(onClose, true);
-  const { model, pending, selected, onSelect } = useOrbit(roster);
+  const { model, devices, pending, nothing, selected, onSelect } = useOrbit(roster);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -553,7 +560,7 @@ export function RelayOrbitDialog({ showAgents, onToggleAgents, onClose, onShowLi
         <div className="relay-orbit-head-text">
           <span id={titleId} className="settings-label">{t("Connection map")}</span>
           <span className="relay-orbit-summary">
-            {t("{connected} of {total} connected", { connected: model.center.connectedCount, total: model.center.totalCount })}
+            {orbitSummary(t, devices, { connected: model.center.connectedCount, total: model.center.totalCount })}
           </span>
         </div>
         <div className="relay-orbit-actions">
@@ -566,7 +573,7 @@ export function RelayOrbitDialog({ showAgents, onToggleAgents, onClose, onShowLi
           </button>
         </div>
       </div>
-      <OrbitCanvas model={model} pending={pending} showAgents={showAgents} selectedId={selected?.id ?? null} onSelect={onSelect} onShowList={onShowList} />
+      <OrbitCanvas model={model} pending={pending} nothing={nothing} showAgents={showAgents} selectedId={selected?.id ?? null} onSelect={onSelect} onShowList={onShowList} />
       {selected !== null && <OrbitInspector node={selected} onClear={() => onSelect(null)} />}
       <div className="relay-orbit-footer">
         <OrbitLegend />

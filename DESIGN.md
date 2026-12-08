@@ -1160,9 +1160,15 @@ Component-level implementation details live in `src/components/` and Git history
   its devices and other PCs on one ring around it, eight at most (six at a phone's width) so no name lies over a
   node. Its place (`.relay-orbit-card`: a one-line head, the box the drawing fills, the legend) is taken at full
   size in the page's first frame, before the devices are read and before the drawing's own chunk is in, and is as
-  tall whatever it holds, so nothing under it moves when either arrives. Only a first read that finds nothing to
-  draw gives the place back, which the browser remembers for its next visit, and a PC that says nothing was ever
-  paired takes none. **Open map** shows the same drawing over the app, where a wide screen has room for the rest.
+  tall whatever it holds, so nothing under it moves when either arrives. The map is always there (owner, 2026-12-08:
+  never a missing map): with no device paired and no other PC listed it draws this PC alone and says so in one line
+  at the foot of the drawing (`.relay-orbit-empty`, below every ring), in the words the list under it says of no
+  paired device then: **No devices paired yet.**, or, for a browser this PC let in through its open gate (a fresh
+  install), the name of that browser's own row in the list, **This device · Not paired**. One function words both
+  the list and the line. The head, which counts **n of m connected**, counts nothing meanwhile; a PC that is off,
+  held or removed is a node as its row in the list words it. No read takes the place back, and the line moves
+  nothing in the drawing. **Open map** shows the same drawing over the app, where a wide screen has room for the
+  rest.
   A block set above a list that waits on a read follows this rule: it takes its place before the read.
 - Its list is the account's where a device came in through the account (owner, 2026-12-06: lists must stay in sync): such a
   row's trash removes the device from the account, so every PC lets it go; a row paired with a code says **Remove from
