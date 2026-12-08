@@ -5,7 +5,7 @@ import "./TerminalInput.css";
 import { readTerminalDraft, writeTerminalDraft, TERMINAL_LINE_LIMIT, subscribeTerminalDraft, terminalDraftSending, setTerminalDraftSending, acknowledgeTerminalDraft, terminalDraftVersion } from "../lib/terminalDraft.ts";
 
 import { AttachmentTooLargeError, assertAttachable } from "../lib/api.ts";
-import { canReadClipboardFiles, canReadClipboardText, readClipboardContent } from "../lib/clipboard.ts";
+import { canReadClipboardFiles, canReadClipboardText, clipboardReadRefusal, readClipboardContent } from "../lib/clipboard.ts";
 import { useT } from "../lib/i18n.ts";
 import { CONTROL_CHARACTER, plainError } from "../lib/paneTerminalShared.ts";
 import { useSettings } from "../lib/settings.ts";
@@ -369,7 +369,7 @@ export function TerminalInput({ owner, active = true, connected, onSend, onEnter
     if (pasting.current || element === null) return;
     if (composing.current) { setNote(t("Finish the word, then paste.")); return; }
     const readsFiles = canReadClipboardFiles() && uploadFile !== undefined;
-    if (!readsFiles && !canReadClipboardText()) { setNote(t("Paste is not available here. Use the keyboard's own paste in the input line.")); return; }
+    if (!readsFiles && !canReadClipboardText()) { setNote(t("No clipboard on this page: use the keyboard's own paste")); return; }
     const waiting = beginPaste(element, t("Reading the clipboard…"));
     if (waiting === null) return;
     const read = readClipboardContent(readsFiles);
@@ -393,9 +393,7 @@ export function TerminalInput({ owner, active = true, connected, onSend, onEnter
         return;
       }
       waiting.place(clip.text);
-    }, () => {
-      waiting.fail(t("The clipboard could not be read. Use the keyboard's own paste in the input line."));
-    }).finally(waiting.finish);
+    }, () => clipboardReadRefusal(t).then(waiting.fail)).finally(waiting.finish);
   }, [beginPaste, uploadFailed, uploadFile, uploadPaths, t]);
   const focus = useCallback((): boolean => {
     const element = box.current;

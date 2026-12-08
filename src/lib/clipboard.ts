@@ -1,5 +1,6 @@
 import { CLIPBOARD_PLUGIN, callNative, hasNativeMethod, inAndroidApp, inIosApp, onIos } from "./nativeApp.ts";
 import type { Osc52Reservation } from "./osc52Clipboard.ts";
+import type { Translate } from "./i18n.ts";
 import { getTransport } from "./transport.ts";
 
 /**
@@ -195,6 +196,26 @@ export async function readClipboardText(): Promise<string> {
     return await navigator.clipboard.readText();
   }
   throw new Error("clipboard read unavailable");
+}
+
+/**
+ * What a refused clipboard read says. A page the browser has blocked from the clipboard (Chrome's site
+ * setting, which the prompt's Block sets) is never asked again, so the note names where to allow it;
+ * any other refusal (the prompt dismissed, the app's own reader failing) leaves the keyboard's own paste.
+ */
+export async function clipboardReadRefusal(t: Translate): Promise<string> {
+  let state: PermissionState | null = null;
+  // the apps read through their own plugin: an app has no site settings to name
+  if (!hasNativeClipboardReadText()) {
+    try {
+      state = (await navigator.permissions.query({ name: "clipboard-read" as PermissionName })).state;
+    } catch {
+      // Firefox and Safari know no clipboard-read permission: the plain note is all there is to say
+    }
+  }
+  return state === "denied"
+    ? t("The browser blocks the clipboard here: allow it in this site's settings")
+    : t("The clipboard was not read: use the keyboard's own paste");
 }
 
 export async function readClipboardContent(includeImage: boolean): Promise<ClipboardContent> {

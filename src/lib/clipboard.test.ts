@@ -3,6 +3,7 @@ import {
   canReadClipboardFiles,
   canReadClipboardText,
   clipboardPlatform,
+  clipboardReadRefusal,
   copyText,
   readClipboardContent,
   readClipboardText,
@@ -33,6 +34,7 @@ const names = ["document", "window", "HTMLElement", "HTMLInputElement", "HTMLTex
 const saved = new Map(names.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
 const savedClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
 const savedActivation = Object.getOwnPropertyDescriptor(navigator, "userActivation");
+const savedPermissions = Object.getOwnPropertyDescriptor(navigator, "permissions");
 
 function stand(name: string, value: unknown): void {
   Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
@@ -82,6 +84,8 @@ afterEach(() => {
   else delete (navigator as { clipboard?: unknown }).clipboard;
   if (savedActivation) Object.defineProperty(navigator, "userActivation", savedActivation);
   else Reflect.deleteProperty(navigator, "userActivation");
+  if (savedPermissions) Object.defineProperty(navigator, "permissions", savedPermissions);
+  else Reflect.deleteProperty(navigator, "permissions");
 });
 
 describe("clipboardPlatform", () => {
@@ -209,5 +213,31 @@ describe("native clipboard reads and OSC 52", () => {
     expect(await writeOsc52Clipboard("osc52 text", reservation)).toBe(true);
     expect(cancelled).toBe(1);
     expect(written).toBe("osc52 text");
+  });
+});
+
+describe("clipboardReadRefusal", () => {
+  const permissions = (query: (descriptor: { name: string }) => Promise<{ state: string }>): void => {
+    Object.defineProperty(navigator, "permissions", { value: { query }, configurable: true });
+  };
+  const t = (key: string): string => key;
+  it("names the site's settings when the browser has the clipboard blocked for the page", async () => {
+    const asked: string[] = [];
+    permissions(async ({ name }) => { asked.push(name); return { state: "denied" }; });
+    expect(await clipboardReadRefusal(t)).toBe("The browser blocks the clipboard here: allow it in this site's settings");
+    expect(asked).toEqual(["clipboard-read"]);
+  });
+  it("leaves the keyboard's own paste for a prompt that was dismissed or a browser that cannot say", async () => {
+    permissions(async () => ({ state: "prompt" }));
+    expect(await clipboardReadRefusal(t)).toBe("The clipboard was not read: use the keyboard's own paste");
+    permissions(async () => { throw new TypeError("clipboard-read is not a valid permission name"); });
+    expect(await clipboardReadRefusal(t)).toBe("The clipboard was not read: use the keyboard's own paste");
+  });
+  it("never names site settings in the apps, whose own reader failed", async () => {
+    installNativeClipboard("android", async () => ({}));
+    let asked = 0;
+    permissions(async () => { asked += 1; return { state: "denied" }; });
+    expect(await clipboardReadRefusal(t)).toBe("The clipboard was not read: use the keyboard's own paste");
+    expect(asked).toBe(0);
   });
 });

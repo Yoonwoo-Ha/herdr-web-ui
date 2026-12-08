@@ -31,7 +31,7 @@ import { composerLift, greetingMemory, greetingFits, greetingFolder, roomOverCom
 import { answerHint, answerRefusal } from "../lib/promptAnswer.ts";
 import { composerDrafts } from "../lib/composerDraft.ts";
 import { appendQuote, formatTerminalQuote } from "../lib/terminalQuote.ts";
-import { canReadClipboardText, copyText, readClipboardText } from "../lib/clipboard.ts";
+import { canReadClipboardText, clipboardReadRefusal, copyText, readClipboardText } from "../lib/clipboard.ts";
 import { useMachineApi, useMachineId } from "../lib/machineContext.tsx";
 import { useSessionHistoryOffered } from "../lib/useSessionHistoryOffered.ts";
 import { paneStorageId } from "../../shared/machines.ts";
@@ -829,7 +829,9 @@ export function PaneTerminal({
     if (!inputLineRef.current) {
       // typing goes straight to the terminal: the clipboard is read in the tap and pasted into the grid, only while
       // the tap's target (pane, connection, input lease, the line still put away) holds when the clipboard answers
-      if (!canReadClipboardText()) { setInputError(t("Paste is not available here. Use the keyboard's own paste in the input line.")); return; }
+      // a page that may not read the clipboard (plain http, a refused permission) says so in the clipboard's own
+      // passing note, which takes no tap and goes by itself; the keyboard's own paste still works
+      if (!canReadClipboardText()) { noteClipboard(t("No clipboard on this page: use the keyboard's own paste")); return; }
       const target = inputTarget(false);
       if (target === null) { setInputError(t("Not pasted: the terminal is not ready.")); return; }
       void readClipboardText().then((text) => {
@@ -837,11 +839,11 @@ export function PaneTerminal({
         if (text === "") { setInputError(t("Nothing to paste: the clipboard is empty.")); return; }
         if (inputTarget(false) !== target) { setInputError(t("Not pasted: the line or the terminal changed meanwhile. Paste again.")); return; }
         if (!gridPasteRef.current(text)) setInputError(t("Not pasted: the terminal is not ready."));
-      }, () => setInputError(t("The clipboard could not be read. Use the keyboard's own paste in the input line.")));
+      }, () => clipboardReadRefusal(t).then(noteClipboard));
       return;
     }
     lineRef.current?.paste();
-  }, [inputTarget, t]);
+  }, [inputTarget, noteClipboard, t]);
   // a quick reply from the key bar's Quick replies key: a line sent as the input line sends one
   const sendReply = useCallback((reply: string) => {
     commitComposing();

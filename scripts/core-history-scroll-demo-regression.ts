@@ -601,6 +601,36 @@ await withDemoBrowser({ tempPrefix: "herdr-core-history-demo-", afterTransport: 
       await context.close();
     }
   }
+  {
+    // a phone browser's own clipboard behind the key bar's Paste: read in the tap; a refusal is a passing note, not a banner over the output
+    const context = await newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    try {
+      await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+      const page = await context.newPage();
+      await page.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({
+        language: "en", terminalInputMode: "direct", keyBarItems: [{ type: "control", control: "paste" }],
+      })));
+      await page.goto(`${baseUrl}?pane=${encodeURIComponent(panes.shell)}&view=terminal&server=core`);
+      await page.locator(".conn-live").waitFor();
+      await showsNewest(page);
+      const pasteKey = page.locator('.pane-frame.is-current [data-key="paste"]');
+      await page.evaluate(() => navigator.clipboard.writeText("web-paste-fixture"));
+      await pasteKey.tap();
+      await page.waitForFunction(() => JSON.stringify(window.historyFixture.inputs).includes("web-paste-fixture"), undefined, { timeout: 5000 });
+      await context.clearPermissions();
+      const sent = (await inputs(page)).length;
+      await pasteKey.tap();
+      const note = page.locator(".pane-frame.is-current .terminal-banners .terminal-banner", { hasText: /keyboard's own paste|this site's settings/ });
+      await note.waitFor({ timeout: 5000 });
+      assert.equal(await note.locator("button").count(), 0, "a refused read asks for no tap to go away");
+      assert.equal(await note.evaluate((el) => getComputedStyle(el).pointerEvents), "none", "a tap on the terminal under the note reaches the terminal");
+      await note.waitFor({ state: "detached", timeout: 5000 });
+      assert.equal((await inputs(page)).length, sent, "a refused read types nothing");
+      console.log("PASS the key bar's Paste reads a phone browser's clipboard in the tap, and a refused read only passes a note");
+    } finally {
+      await context.close();
+    }
+  }
   for (const theme of ["dark", "light"] as const) {
     const context = await newContext({ viewport: { width: 1440, height: 900 }, colorScheme: theme });
     try {
