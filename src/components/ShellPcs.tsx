@@ -20,12 +20,15 @@ import { relayFailureText } from "./relayFailureText.ts";
 import { StatusDot } from "./StatusDot.tsx";
 
 interface ShellPc { readonly server_id: string; readonly name: string | null; readonly relay?: string }
-interface Sweep { readonly status: ReadonlyMap<string, PcStatus>; readonly check: () => Promise<void>; readonly checkOne: (serverId: string, where?: "front" | "back") => Promise<void>; readonly stop: () => void }
+interface Sweep { readonly status: ReadonlyMap<string, PcStatus>; readonly display: ReadonlyMap<string, PcStatus>; readonly check: () => Promise<void>; readonly checkOne: (serverId: string, where?: "front" | "back") => Promise<void>; readonly stop: () => void }
 
 /** A list of other PCs: its rows, what this device's checks found of each, the ones the account has not heard from lately, and Check again. */
 export interface ShellPcsView {
   readonly pcs: readonly ShellPc[];
+  /** what each row says of its PC: this page's checks, and what another page of this browser found lately (pcSweep display) */
   readonly status: ReadonlyMap<string, PcStatus>;
+  /** this page's own checks only: what decides whether a PC is offered as a tree (OtherPcs.setCandidates) */
+  readonly found: ReadonlyMap<string, PcStatus>;
   readonly accountOff: ReadonlySet<string>;
   readonly recheck: (serverId: string) => void;
 }
@@ -132,7 +135,7 @@ export function useShellPcs(on: boolean, shown: boolean, load: () => Promise<She
   useEffect(() => { if (shown && ready && (accountRead || waited)) void sweep.current?.check(); }, [shown, ready, accountRead, waited, accountIds]);
   const accountOff = useMemo(() => new Set(fromAccount.flatMap((pc) => pc.off ? [pc.server_id] : [])), [fromAccount]);
   return {
-    pcs, status: sweep.current?.status ?? new Map(), accountOff,
+    pcs, status: sweep.current?.display ?? new Map(), found: sweep.current?.status ?? new Map(), accountOff,
     recheck: (serverId) => {
       // an account PC has no pairing here to have been forgotten: it is checked by the key and relay its row carries
       if (accountTargets.current.some((pc) => pc.server_id === serverId)) { void sweep.current?.checkOne(serverId); return; }
@@ -153,7 +156,7 @@ export function rowReach(view: Pick<ShellPcsView, "status" | "accountOff"> & { r
  * instead; a tap on the row still opens its page. `tails`: the start of a PC's relay ID by `pc:<server_id>`, where another PC
  * listed has its name (lib/pcNames.ts).
  */
-export function ShellPcs({ pcs, status, accountOff, recheck, tails, failures, reasons, removed, addBack }: ShellPcsView & {
+export function ShellPcs({ pcs, status, accountOff, recheck, tails, failures, reasons, removed, addBack }: Omit<ShellPcsView, "found"> & {
   readonly tails?: ReadonlyMap<string, string>; readonly failures?: ReadonlyMap<string, RelayFailure>;
   readonly reasons?: ReadonlyMap<string, PcOpenReason>; readonly removed?: (serverId: string) => boolean;
   /** a PC removed here: its Add back (PagePcs.addBack) */

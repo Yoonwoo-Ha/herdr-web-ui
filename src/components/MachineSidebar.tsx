@@ -147,7 +147,7 @@ export function MachineSidebar(props: Props) {
   useEffect(() => {
     if (!relayPage) return;
     others?.setCandidates(unlistedShellPcs(pagePcs.pcs, ownListed, listedHere).flatMap((pc) => {
-      const { check, off } = rowReach(pagePcs, pc.server_id);
+      const { check, off } = rowReach({ status: pagePcs.found, accountOff: pagePcs.accountOff }, pc.server_id);
       return pc.relay === undefined || (off && !openTrees.has(pc.server_id)) || accountLinks.has(pc.server_id) ? [] : [{ server_id: pc.server_id, name: pc.name, relay: pc.relay, check }];
     }));
   });

@@ -4,6 +4,8 @@ import type { DesktopKeyPcs } from "../lib/account/desktopPcs.ts";
 import { currentOtherPcs, otherPcServer, useAccountOtherPcs, useAccountPcsSettled, useOtherPcFailures, type AccountOtherPc, type OtherPcs } from "../lib/relay/otherPcs.ts";
 import { pcRow, type PcRow, type PcRowFacts } from "../lib/relay/pcRow.ts";
 import { pcSession } from "../lib/relay/pcSession.ts";
+import { forgetAnswer, forgetOpenFailure, keepOpenFailure, keptOpenFailure, onKeptPcFacts } from "../lib/relay/keptPcFacts.ts";
+import { NO_ROSTER_MS } from "../lib/relay/pcHub.ts";
 import type { PcOpenReason } from "../lib/relay/pcOpenability.ts";
 import { pcRemoval, useRemovals } from "../lib/relay/removedPcs.ts";
 import type { RelayFailure } from "../lib/relay/shellState.ts";
@@ -28,7 +30,7 @@ interface PagePcsView extends Pick<ShellPcsView, "status" | "accountOff" | "rech
   /** a PC removed here on the desktop: its rows' Add back, which ends the removal (a PC that removed this device is paired again instead) */
   readonly addBack: (serverId: string) => (() => void) | undefined;
 }
-const empty: ShellPcsView = { pcs: [], status: new Map(), accountOff: new Set(), recheck: () => {} };
+const empty: ShellPcsView = { pcs: [], status: new Map(), found: new Map(), accountOff: new Set(), recheck: () => {} };
 const PageContext = createContext<PagePcsView>({ ...empty, relayPage: false, hosted: empty, others: null, account: [], failures: new Map(), reasons: new Map(), watching: false, owns: () => false, removed: () => false, addBack: () => undefined });
 const NO_ROWS: readonly Machine[] = [];
 const noSubscription = () => () => {};
@@ -41,7 +43,8 @@ export function PagePcs({ desktop, shown, watching = false, children }: { deskto
   const settled = useAccountPcsSettled(others);
   const hosted = useShellPcs(relayPage, shown, undefined, settled ? account : null);
   const hostedFailures = useOtherPcFailures(others);
-  const failures = new Map([...(desktop?.failures ?? []), ...hostedFailures]);
+  const kept = useKeptOpenFailures(others, [...hosted.pcs.map((pc) => pc.server_id), ...account.map((pc) => pc.server_id)], hostedFailures);
+  const failures = new Map([...kept, ...(desktop?.failures ?? []), ...hostedFailures]);
   const reasons = new Map(account.flatMap(pc => pc.reason === undefined ? [] : [[pc.server_id, pc.reason] as const]));
   const recheck = (id: string) => {
     if (!hostedFailures.has(id) && desktop && (desktop.failures.has(id) || desktop.pcs.some(pc => pc.server_id === id))) { desktop.recheck(id); return; }
@@ -57,6 +60,28 @@ export function PagePcs({ desktop, shown, watching = false, children }: { deskto
   return <PageContext.Provider value={{ desktop, relayPage, others, account, hosted, failures, reasons, recheck, watching, owns, removed, addBack,
     status: new Map([...(desktop?.status ?? []), ...hosted.status]), accountOff: new Set([...(desktop?.accountOff ?? []), ...hosted.accountOff]) }}>{children}</PageContext.Provider>;
 }
+
+/**
+ * The opens another page of this browser saw fail (keptPcFacts), for the PCs this page lists and has no session to (a
+ * folded tree, a link row): what their rows say until this page opens them itself. A PC this page has a session to, or
+ * a failure of its own for, says only that.
+ */
+function useKeptOpenFailures(others: OtherPcs | null, ids: readonly string[], own: ReadonlyMap<string, RelayFailure>): ReadonlyMap<string, RelayFailure> {
+  const rows = useSyncExternalStore(others?.subscribe ?? noSubscription, others?.rows ?? (() => NO_ROWS));
+  const [, changed] = useState(0);
+  useEffect(() => onKeptPcFacts(() => changed((count) => count + 1)), []);
+  if (others === null) return NO_FAILURES;
+  const kept = new Map<string, RelayFailure>();
+  for (const serverId of new Set([...ids, ...rows.flatMap((machine) => otherPcServer(machine.id) ?? [])])) {
+    if (own.has(serverId)) continue;
+    const row = rows.find((machine) => otherPcServer(machine.id) === serverId);
+    if (row !== undefined && !pcSession(row).resting) continue;
+    const reason = keptOpenFailure(serverId);
+    if (reason !== undefined) kept.set(serverId, reason);
+  }
+  return kept;
+}
+const NO_FAILURES: ReadonlyMap<string, RelayFailure> = new Map();
 
 /**
  * A tree whose session to its PC was up and is lost: the page checks that PC at once instead of at its next sweep, so a PC
@@ -82,6 +107,31 @@ function useSessionLossCheck(others: OtherPcs | null, check: (serverId: string) 
 }
 
 export const usePagePcs = () => useContext(PageContext);
+
+/**
+ * What the page of a PC sees of that PC, for every list of this browser (keptPcFacts): working here (its own roster came,
+ * its herdr connected), an open another page saw fail is over; failing here (its herdr hung or away) for as long as an open
+ * waits for a roster (NO_ROSTER_MS), it is a failed open, as a tree of it on another page would have found. A session that
+ * is only reconnecting says neither.
+ */
+export function usePagePcWorking(machines: readonly Pick<Machine, "id" | "state">[], carrierLost = false): void {
+  const own = machines.find((machine) => machine.id === "local");
+  const word = own === undefined ? undefined : pcRow({ session: pcSession(own) }).word;
+  // the page's own connection to its PC is lost: an answer kept of it is no longer what this browser knows (a PC that died
+  // reads Unknown or Checking until a check says, never On)
+  useEffect(() => {
+    const serverId = shellMode() === "relay" ? serverIdOfPath(window.location.pathname) : null;
+    if (carrierLost && serverId !== null) forgetAnswer(serverId);
+  }, [carrierLost]);
+  useEffect(() => {
+    const serverId = shellMode() === "relay" ? serverIdOfPath(window.location.pathname) : null;
+    if (serverId === null || carrierLost) return;
+    if (word === "on") { forgetOpenFailure(serverId); return; }
+    if (word !== "failed") return;
+    const failing = setTimeout(() => keepOpenFailure(serverId, "pc-unresponsive"), NO_ROSTER_MS);
+    return () => clearTimeout(failing);
+  }, [word, carrierLost]);
+}
 
 /**
  * "Remove PC…" of a PC the desktop window opened by the account key, once the server dropped it: kept as removed here,

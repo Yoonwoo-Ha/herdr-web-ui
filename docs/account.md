@@ -211,6 +211,7 @@ A tab can forget that it already launched if its navigation storage is cleared. 
 | `ovis-relay-hint:*` | An eligible regional hint goes with the saved pairing, not a prior tab. It cannot replace authenticated relays or redirect a self-hosted pairing. |
 | `ovis-account-pcs`, `ovis-removed-pcs` | Display only: remembered names, removal badges and dismissed offline placeholders. A dismissal does not hide a current account row or delete a pairing. |
 | `ovis-account-pc-retry:*`, `ovis-pc-check-at`, `ovis-pc-check-cursor`, `ovis-pc-check-returned` | Throttle and rotate background checks. A launch checks its candidates; a timestamp, cursor or check result is not an admission. |
+| `ovis-pc-found:*`, `ovis-pc-open-failed:*` | Display only: what a check or an open on another page or tab of this browser last found of each PC, said by a list that loads within the check minute, for 15 minutes: a check's finding on the same key and relay only, what an open session found on any. A relay hint and whether a tree opens by itself read the page's own checks and opens, never these; a launch, and a PC page moving by itself after its own PC went away, read a kept failed open only to skip that PC; Check again on such a row opens the PC on this page. They go with the account's PCs at sign-out. |
 
 This is an opening rule, **not** a promise that all browser data is disposable. The Add-this-PC
 waiting screen (`ovis-add-pc-waiting`), an Add pressed before reauthentication (`ovis:confirm-pc`),

@@ -1,4 +1,5 @@
 import { seedOpenCaches } from "./openCaches.fixture.ts";
+import { dropKeptPcFacts, keepFinding, keepOpenFailure, keptFinding } from "./keptPcFacts.ts";
 import { issueLaunch, shellRoute, setShellRoute } from "./shellRoute.ts";
 import { afterEach, beforeEach, describe, expect, it, jest, setSystemTime } from "bun:test";
 import type { ReactElement } from "react";
@@ -1496,6 +1497,32 @@ describe("the hosted shell's front page", () => {
       expect(shellRoute().launchedPc).toBe(c);
     });
 
+    it("never lands a launch that went on on a PC whose open another page saw fail, though its check answers", async () => {
+      const [a, b, c] = ["a".repeat(32), "b".repeat(32), "c".repeat(32)];
+      await issueLaunch(browser.accountStore, { resume: true });
+      setShellRoute({ tried: [a] });
+      await browser.accountStore.set("last_pc", a);
+      // c answers its check (its relay sees it), but its herdr is hung: a page that opened it kept that it did not open
+      keepOpenFailure(c, "pc-unresponsive");
+      try {
+        const went: string[] = [];
+        await mountRelayShell(mountFor({ store: deviceStore(await pcs(a, b, c)), navigate: (path) => { went.push(path); }, checkPc: answering([b]) }));
+        expect(went).toEqual([]);
+        expect(last().state).toMatchObject({ kind: "list", noneOnline: true });
+      } finally { dropKeptPcFacts(); }
+    });
+
+    it("keeps that the relay had nobody for a PC its own page could not open, so every list says Off over an answer kept before", async () => {
+      const { server_id, server_public_key } = keyFor();
+      const [saved] = await pcs(server_id);
+      keepFinding(server_id, { kind: "answered", route: "relay", rttMs: 0 }, null);
+      try {
+        await mountRelayShell(mountFor({ entryUrl: `https://app.ovis.sh/s/${server_id}/`, store: deviceStore([{ ...saved!, server_public_key }]), open: async () => { throw new RelayPcOfflineError(); } }));
+        await until(() => rendered.length > 0 && last().state.kind === "failed", "the PC's failure card");
+        expect(keptFinding(server_id, null)).toMatchObject({ kind: "offline", reason: "pc" });
+      } finally { dropKeptPcFacts(); }
+    });
+
     it("says no PC is online once every saved PC a launch may open is off, and Check again opens the first that answers then", async () => {
       const [a, b] = ["a".repeat(32), "b".repeat(32)];
       const off = new Set([a, b]);
@@ -2385,6 +2412,32 @@ describe("the hosted shell's front page", () => {
       // the PC it lands on is opened as a launch would: off by then, the launch goes on without this one
       expect([shellRoute().launchedPc, shellRoute().tried]).toEqual([c, [page.server_id]]);
       page.transport.close();
+    });
+
+    it("keeps Off for this page's PC once the relay has nobody for it, over the answer kept while it was open, and moves on", async () => {
+      const [b, c] = ["b".repeat(32), "c".repeat(32)];
+      try {
+        const page = await opened([b, c], answering([b]));
+        // open, this page kept that its PC answered; it dies: every other page of this browser must not read it On
+        keepFinding(page.server_id, { kind: "answered", route: "relay", rttMs: 0 }, null);
+        page.away();
+        await until(() => page.moves.length > 0, "the move");
+        expect([page.moves, keptFinding(page.server_id, null)?.kind]).toEqual([[`/s/${c}/`], "offline"]);
+        page.transport.close();
+      } finally { dropKeptPcFacts(); }
+    });
+
+    it("never moves to a PC whose open a page of this browser saw fail, though its check answers, and stays when none is left", async () => {
+      const [b, c] = ["b".repeat(32), "c".repeat(32)];
+      keepOpenFailure(c, "pc-unresponsive");
+      try {
+        const asked: string[] = [];
+        const page = await opened([b, c], async (device) => { asked.push(device.server_id); return device.server_id === b ? { kind: "offline", reason: "pc" } : { kind: "answered", route: "relay", relay: AP, rttMs: 20 }; });
+        page.away();
+        await drain();
+        expect([asked, page.moves]).toEqual([[b], []]);
+        page.transport.close();
+      } finally { dropKeptPcFacts(); }
     });
 
     it("never moves to a PC that only an account introduction saved here", async () => {

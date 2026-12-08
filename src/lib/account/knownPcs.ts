@@ -4,6 +4,7 @@
  * word of their state. Nothing here opens or admits a PC: its row leads to its own page, which decides as it always does.
  */
 import type { MyPc } from "./myPcs.ts";
+import { dropKeptPcFacts } from "../relay/keptPcFacts.ts";
 
 export interface KnownPc { readonly server_id: string; readonly name: string }
 
@@ -37,4 +38,6 @@ export function dropKnownPcs(account?: string): void {
     }
     localStorage.removeItem(KEY);
   } catch { /* nothing was kept, or nothing readable */ }
+  // what the lists said of each PC goes with them (keptPcFacts): a later sign-in reads none of it
+  dropKeptPcFacts();
 }

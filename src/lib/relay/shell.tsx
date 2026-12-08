@@ -10,6 +10,7 @@ import { accountDevice, withAccountDevice } from "../account/accountDevice.ts";
 import { nextOpenStep, openRefusalOf } from "../account/openPc.ts";
 import { directoryProbeTargets, isNewAccountPc, matchesDirectoryTarget, newPcs, type MyPc } from "../account/myPcs.ts";
 import { noteSession, SEEN_PCS_MAX } from "../account/seenPcs.ts";
+import { keepFinding, keptOpenFailure } from "./keptPcFacts.ts";
 import { importPublicKey } from "../../../shared/relay-e2ee.ts";
 import { sameSignIn, SignedOutError } from "../account/service.ts";
 import { indexedAccountStore, type AccountProvider, type AccountSession, type PendingPairing } from "../account/store.ts";
@@ -493,7 +494,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     }
     shell ??= (mount.createRoot ?? createRoot)(mount.container);
     shell.render(createElement(StrictMode, null, createElement(SettingsProvider, null, createElement(RelayShell, {
-      state, scoped, iosTab, wiped, addEntry: !scoped && entryHash === "#add", pcStatus: new Map(sweep.status), onCheckPcs: () => void sweep.check(), onFindPc: () => void findPc(), onPair: confirmed, onRetry: retry, onCancel: cancel, onBack: toFront, onForget: forget, onForgetSaved: forgetSaved,
+      state, scoped, iosTab, wiped, addEntry: !scoped && entryHash === "#add", pcStatus: new Map(sweep.display), onCheckPcs: () => void sweep.check(), onFindPc: () => void findPc(), onPair: confirmed, onRetry: retry, onCancel: cancel, onBack: toFront, onForget: forget, onForgetSaved: forgetSaved,
       onUpdate: updates.update, onMatch: match, onCodeStart: codeStart, onCodeSubmit: codeSubmit, onCodeMatch: codeMatch, onOpenPc: openPc,
       sheetJoin, launchJoin: entry.serverId !== null && launchJoinFor(entry.serverId), onWaitAgain: () => void waitAgain(),
       signedIn: account.state?.kind === "signed-in", onAskAgain: askAgain,
@@ -680,7 +681,10 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
    * the launch's wait is over all open that PC, whose page connects, retries and says why it cannot. Null when every
    * one was found off.
    */
-  const reachable = async (order: readonly LaunchTarget[]): Promise<string | null> => {
+  const reachable = async (asked: readonly LaunchTarget[]): Promise<string | null> => {
+    // a PC whose open a page of this browser saw fail (its check answers, its herdr does not) is none a launch lands on:
+    // what is kept (keptPcFacts) may hold a PC back here, and never picks one, admits one or names a key
+    const order = asked.filter((item) => keptOpenFailure(item.server_id) === undefined);
     const checks = checksOf(order, (now) => now.kind === "offline" && now.reason === "pc", true);
     let timer: ReturnType<typeof setTimeout> | undefined;
     // fixed wait: a PC whose check has not settled by then opens anyway, as the last PC always did
@@ -803,7 +807,11 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
    * page (PAGE_LEAVING_EVENT), which keeps what it held in memory alone for this PC's page, never for the next PC.
    */
   const moveAway = async (from: RelayTransport): Promise<void> => {
-    if (app === null || transport !== from || last === null || left || document.visibilityState === "hidden") return;
+    if (app === null || transport !== from || last === null || left) return;
+    // the relay has nobody for this page's PC: what every list of this browser says of it now (keptPcFacts), over an answer
+    // kept while it was open, wherever this page goes next
+    keepFinding(last.offer.server_id, { kind: "offline", reason: "pc", at: Date.now() }, null);
+    if (document.visibilityState === "hidden") return;
     if (Date.now() - awayCheckAt < CHECK_GAP_MS) return;
     awayCheckAt = Date.now();
     const here = last.offer.server_id;
@@ -817,7 +825,8 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
       finally { clearTimeout(timer); }
     }
     const devices = await store.list();
-    const pc = await answering(candidates(devices).filter((target) => target.server_id !== here).slice(0, LAUNCH_PCS));
+    // never to a PC whose open a page of this browser saw fail, though its check answers: none left, the page stays
+    const pc = await answering(candidates(devices).filter((target) => target.server_id !== here && keptOpenFailure(target.server_id) === undefined).slice(0, LAUNCH_PCS));
     if (pc === null || app === null || transport !== from || from.route !== undefined || left) return;
     if (!await issueLaunch(decisions, { launchedPc: pc }, () => app !== null && transport === from && from.route === undefined && !left)) return;
     syncRelayHints(devices);
@@ -997,6 +1006,8 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     // a first link this PC refused (linkRefused): its words say more than the end of the session that may follow it
     const refused = refusedLinks.get(attempt.offer.server_id);
     let failure = refusalOf(error) ?? failureOf(error, attempt);
+    // the relay had nobody for this PC: what every list of this browser says of it now, over an answer kept from before
+    if (failure === "pc-offline" && error instanceof RelayPcOfflineError) keepFinding(attempt.offer.server_id, { kind: "offline", reason: "pc", at: Date.now() }, null);
     // the PC ended a marked pairing's new row before its link passed, with a refusal of its own words or none: the
     // record the scan replaced still names a pairing the PC may hold, and opens it as before the scan
     const restored = refused !== undefined || (attempt.fresh === true && failure === "revoked") ? await reopenOlder(attempt) : "none";
@@ -1272,6 +1283,8 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     lastPc = attempt.offer.server_id;
     void decisions.set("last_pc", lastPc).catch(() => undefined);
     keepLaunchTried([]);
+    // what the lists of every page of this browser may say of it meanwhile: it answered here (keptPcFacts, display only)
+    if (opened.route === "relay") keepFinding(attempt.offer.server_id, { kind: "answered", route: "relay", rttMs: 0 }, null);
     // opened here: a PC an introduction alone saved is now one this device chose, which a later launch may reopen
     void store.get(attempt.offer.server_id).then((saved) => saved?.introduced_at === undefined ? undefined
       : store.update(attempt.offer.server_id, (current) => {

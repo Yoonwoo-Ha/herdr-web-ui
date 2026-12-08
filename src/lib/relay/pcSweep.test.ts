@@ -63,6 +63,35 @@ function heldProbe() {
   return { pending, checked, arrived, probe };
 }
 
+it("shows a page reloaded within the minute what this browser's last check found, by the same route only, and opens no check of its own", async () => {
+  const { devices, store } = await savedPcs(2);
+  const [off, on] = devices as [RelayDevice, RelayDevice];
+  const found = (device: ProbeTarget): Found => device.server_id === off.server_id ? { kind: "offline", reason: "pc", at: Date.now() } : { kind: "answered", route: "relay", relay: "wss://relay.ovis.sh", rttMs: 5 };
+  const before = createPcSweep(store, { active: () => true, redraw() {} }, { probe: async (device) => found(device) });
+  await before.check();
+  expect([before.status.get(off.server_id)?.kind, before.status.get(on.server_id)?.kind]).toEqual(["offline", "answered"]);
+  before.stop();
+  // the page loads again: its sweep's own checks wait for the minute the last sweep began
+  const checked: string[] = [];
+  const listed = Promise.withResolvers<void>();
+  const reloaded = createPcSweep(store, { active: () => true, redraw: () => listed.resolve() }, { probe: async (device) => { checked.push(device.server_id); return found(device); } });
+  await reloaded.check();
+  // the first read lists this device's pairings, whose routes the kept findings are read for
+  void reloaded.display;
+  await listed.promise;
+  expect(checked).toEqual([]);
+  expect(reloaded.status.size).toBe(0);
+  const shown = reloaded.display;
+  expect([shown.get(off.server_id), shown.get(on.server_id)]).toEqual([{ kind: "offline", reason: "pc", at: expect.any(Number) }, { kind: "answered", route: "relay", rttMs: 5 }]);
+  // a PC whose pairing names another key or relay now says nothing of what was found by the old one
+  devices[1] = { ...on, relay: "wss://relay-ap.ovis.sh" };
+  const relisted = Promise.withResolvers<void>();
+  const moved = createPcSweep(store, { active: () => true, redraw: () => relisted.resolve() }, {});
+  expect(moved.display.size).toBe(0);
+  await relisted.promise;
+  expect([...moved.display.keys()]).toEqual([off.server_id]);
+});
+
 it("limits each rotating sweep to eight PCs and two simultaneous checks, including repeated requests", async () => {
   jest.useFakeTimers();
   const { devices, store } = await savedPcs(12);

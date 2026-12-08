@@ -2,11 +2,13 @@
 import { hintedRelays, relayCandidates } from "../../../shared/relay-regions.ts";
 import { checkPc, sweepOf, targetRouteKey } from "./pcStatus.ts";
 import type { PcFinding, PcStatus, ProbeTarget } from "./pcStatus.ts";
+import type { RelayDevice } from "../../../shared/relay-device.ts";
 import type { RelayDeviceStore } from "./device.ts";
 import type { RelaySocket } from "./channel.ts";
 import { OFFLINE_AFTER_MS } from "../account/myPcs.ts";
 import { keyIdOf } from "./shellState.ts";
 import { PC_RECHECK_MS as CHECK_GAP_MS, pcProbeWait, probeInSight } from "./pcHub.ts";
+import { keepFinding, keptFinding, onKeptPcFacts } from "./keptPcFacts.ts";
 export { PC_RECHECK_MS as CHECK_GAP_MS } from "./pcHub.ts";
 
 const CHECK_PCS = 8;
@@ -273,6 +275,22 @@ export function createPcSweep(store: RelayDeviceStore, view: { readonly active: 
     return entry;
   };
   let stopped = false;
+  /** this device's pairings by route, as last read (at the first `display`, then by each sweep): what kept findings are read for */
+  let savedRoutes: ReadonlyMap<string, ProbeTarget> | null = null;
+  const noteSaved = (devices: readonly RelayDevice[]): void => {
+    savedRoutes = new Map(sweepOf(devices, 0, devices.length).map((device) => [device.server_id, device]));
+  };
+  const routes = (): Map<string, ProbeTarget> => {
+    if (savedRoutes === null) {
+      savedRoutes = new Map();
+      void store.list().then((devices) => { if (stopped) return; noteSaved(devices); redraw(); }, () => undefined);
+    }
+    const all = new Map(savedRoutes);
+    const signedOut = options.extraOwner !== undefined && options.extraOwner() === null;
+    if (!signedOut) for (const target of options.extraTargets?.() ?? []) if (!all.has(target.server_id)) all.set(target.server_id, target);
+    return all;
+  };
+  const stopKept = onKeptPcFacts(() => { if (!stopped) redraw(); });
   const startsNow = (): boolean => !stopped && (options.pauseOutOfSight !== true || view.active());
   /** Whether a queued directory-derived check still belongs to the signed-in account and current target tuple (id, key, relay). */
   const extraStillLive = (entry: QueuedCheck): boolean => {
@@ -409,6 +427,7 @@ export function createPcSweep(store: RelayDeviceStore, view: { readonly active: 
         refused.delete(serverId);
         pcStatus.set(serverId, found);
         statusOrigin.set(serverId, origin);
+        if (found.kind !== "checking") keepFinding(serverId, found, next.device);
       }
       if (found.kind === "answered" && !stopped) {
         const expiry = setTimeout(() => {
@@ -477,6 +496,7 @@ export function createPcSweep(store: RelayDeviceStore, view: { readonly active: 
     const ask = ++asks;
     const devices = await store.list();
     if (stopped || ticket.handedBack) return;
+    noteSaved(devices);
     pruneStale();
     const owner = options.extraOwner?.() ?? null;
     const extras = options.extraOwner !== undefined && owner === null ? [] : (options.extraTargets?.() ?? []);
@@ -696,6 +716,7 @@ export function createPcSweep(store: RelayDeviceStore, view: { readonly active: 
   const stop = (): void => {
     handBack();
     stopped = true;
+    stopKept();
     visibilityDoc?.removeEventListener?.("visibilitychange", onVisibility);
     clearTimeout(deferred);
     deferred = undefined;
@@ -737,6 +758,21 @@ export function createPcSweep(store: RelayDeviceStore, view: { readonly active: 
 
   return {
     get status(): ReadonlyMap<string, PcStatus> { pruneStale(); return pcStatus; },
+    /**
+     * What the lists SAY: this view's own checks, and, for a PC none of them has found anything of yet, what another page or
+     * tab of this browser last found on the same route (keptPcFacts). Never what decides an open (`status` does).
+     */
+    get display(): ReadonlyMap<string, PcStatus> {
+      pruneStale();
+      const shown = new Map(pcStatus);
+      for (const [serverId, route] of routes()) {
+        const own = pcStatus.get(serverId);
+        if (own !== undefined && (own.kind !== "checking" || own.previous !== undefined)) continue;
+        const kept = keptFinding(serverId, route);
+        if (kept !== undefined) shown.set(serverId, own === undefined ? kept : { kind: "checking", previous: kept });
+      }
+      return shown;
+    },
     check: () => checkPcs(false),
     checkIfDue: () => checkPcs(true),
     arm,

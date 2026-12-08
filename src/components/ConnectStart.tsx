@@ -11,7 +11,8 @@ import { pcRow, type PcRow as PcDisplay } from "../lib/relay/pcRow.ts";
 import type { PcStatus } from "../lib/relay/pcStatus.ts";
 import type { MyPc } from "../lib/account/myPcs.ts";
 import { serverIdOfPath, serverScopePath } from "../lib/shellMode.ts";
-import { markRemovedPc, removedPcs, type RemovedPcMark } from "../lib/relay/shellState.ts";
+import { markRemovedPc, removedPcs, type RelayFailure, type RemovedPcMark } from "../lib/relay/shellState.ts";
+import { keptOpenFailure, onKeptPcFacts } from "../lib/relay/keptPcFacts.ts";
 import { useRemovals } from "../lib/relay/removedPcs.ts";
 import { StartScreenAccountMenu } from "./AccountHead.tsx";
 import { followUnlessOffline, useOffline } from "../lib/useOffline.ts";
@@ -117,14 +118,14 @@ export interface RelayTabPc {
  * the account service down), its word is no longer said: a PC is on or off only by this device's own check. `known`:
  * then, the account's PCs it listed last (knownPcs), with no state word, each that is not listed already.
  */
-export function relayTabPcs(devices: readonly SavedPc[], account: readonly MyPc[] | null, removed: Readonly<Record<string, RemovedPcMark>> = {}, checked: ReadonlyMap<string, PcStatus> = new Map(), { known = [], unread = false }: { readonly known?: readonly KnownPc[] | undefined; readonly unread?: boolean } = {}): RelayTabPc[] {
+export function relayTabPcs(devices: readonly SavedPc[], account: readonly MyPc[] | null, removed: Readonly<Record<string, RemovedPcMark>> = {}, checked: ReadonlyMap<string, PcStatus> = new Map(), { known = [], unread = false, failed = () => undefined }: { readonly known?: readonly KnownPc[] | undefined; readonly unread?: boolean; readonly failed?: (serverId: string) => RelayFailure | undefined } = {}): RelayTabPc[] {
   const listed = new Map((account ?? []).map((pc) => [pc.server_id, pc]));
   const own = devices.map((device): RelayTabPc => {
     const row = listed.get(device.server_id);
-    return { server_id: device.server_id, name: device.name, display: pcRow({ pc: row, savedOutdated: device.outdated, probe: checked.get(device.server_id), unread }), saved: true };
+    return { server_id: device.server_id, name: device.name, display: pcRow({ pc: row, savedOutdated: device.outdated, probe: checked.get(device.server_id), failure: failed(device.server_id), unread }), saved: true };
   });
   const more = (account ?? []).filter((pc) => !pc.paired && pc.join !== undefined && !own.some((row) => row.server_id === pc.server_id))
-    .map((pc): RelayTabPc => ({ server_id: pc.server_id, name: pc.name, display: pcRow({ pc, removed: removed[pc.server_id] === "removed", probe: checked.get(pc.server_id), unread }), saved: false }));
+    .map((pc): RelayTabPc => ({ server_id: pc.server_id, name: pc.name, display: pcRow({ pc, removed: removed[pc.server_id] === "removed", probe: checked.get(pc.server_id), failure: failed(pc.server_id), unread }), saved: false }));
   const rows = [...own, ...more];
   const kept = known.filter((pc) => !rows.some((row) => row.server_id === pc.server_id) && removed[pc.server_id] !== "hidden")
     .map((pc): RelayTabPc => ({ server_id: pc.server_id, name: pc.name, display: pcRow({ removed: removed[pc.server_id] === "removed" }), saved: false }));
@@ -416,6 +417,9 @@ export function MyPcs({ devices, accountPcs = null, knownPcs, accountUnread = fa
   // every removal this device keeps (removedPcs.ts), the front page's own Forget (`hidden`) over it
   const removals = useRemovals();
   const removed: Readonly<Record<string, RemovedPcMark>> = { ...Object.fromEntries(removals.map((removal) => [removal.server_id, "removed" as const])), ...forgotten };
+  // an open another page of this browser saw fail is said on its row (relayTabPcs `failed`), drawn again as that changes
+  const [, keptChanged] = useState(0);
+  useEffect(() => onKeptPcFacts(() => keptChanged((count) => count + 1)), []);
   const current = inUse === null ? phone.current : null;
   /** How an account PC's row opens that is not this phone's own pairing: its page. */
   const accountWay = (pc: RelayTabPc): Pick<PhonePc, "href" | "onLink"> => ({ href: serverScopePath(pc.server_id), onLink: offlineLink(serverScopePath(pc.server_id)) });
@@ -493,7 +497,7 @@ export function MyPcs({ devices, accountPcs = null, knownPcs, accountUnread = fa
     };
   };
   const tailscaleFirst = [...phone.pcs.filter((pc) => pc.way === "tailscale"), ...phone.pcs.filter((pc) => pc.way !== "tailscale")];
-  const grouped: PhonePc[] = onePcRows(relayTabPcs(devices, accountPcs, removed, checked, { known: knownPcs, unread: accountUnread }), tailscaleFirst).map((group) =>
+  const grouped: PhonePc[] = onePcRows(relayTabPcs(devices, accountPcs, removed, checked, { known: knownPcs, unread: accountUnread, failed: keptOpenFailure }), tailscaleFirst).map((group) =>
     group.phones.length === 0 && group.relay ? fromRelay(group.relay) : group.relay === undefined && group.phones.length === 1 ? fromPhone(group.phones[0]!) : together(group));
   const tails = nameTails(grouped.map((pc) => ({ key: pc.key, name: pc.name, serverId: pc.serverId })));
   const rows = grouped.map((pc) => ({ ...pc, name: tailedName(pc.name, tails.get(pc.key)) }));
