@@ -2,7 +2,7 @@ import type { Access } from "./access.ts";
 import { sameBrowser } from "./devices.ts";
 import type { ServerContext } from "./dispatch.ts";
 import type { MachineEventDocument } from "./machine-events.ts";
-import type { RemotePairingRequest, RemotePairingsEvent } from "../shared/machines.ts";
+import type { RemotePairingsEvent } from "../shared/machines.ts";
 import type { DevicePairedEvent } from "../shared/protocol.ts";
 import { shownTo, type JoinViewer } from "./join-notices.ts";
 
@@ -16,23 +16,21 @@ export function remotePairingEvents({ services, peer }: ServerContext): (listene
   const { devices, relay } = services;
   return (listener) => {
     const remote = peer.kind === "relay" ? peer : null;
-    const member = () => remote !== null && devices.isAccountApproverSession(remote.device.id, remote.key);
-    if (!member()) return () => {};
-    let shown = false;
-    const stopJoins = relay.approvals.subscribeRemote((list: RemotePairingRequest[]) => {
-      if (!member()) {
-        if (shown) listener({ type: "remote-pairings", pairings: [] });
-        shown = false;
-        return;
+    const scope = () => remote === null ? null : devices.relayPairingApprovalScope(remote.device.id, remote.key);
+    let lastScope = scope();
+    if (lastScope === null) return () => {};
+    const tell = () => {
+      const current = scope();
+      const before = lastScope;
+      lastScope = current;
+      if (current !== null || before !== null) {
+        listener({ type: "remote-pairings", pairings: current === null ? [] : relay.approvals.remoteList(current) });
       }
-      shown = true;
-      listener({ type: "remote-pairings", pairings: list });
-    });
+    };
+    const stopJoins = relay.approvals.subscribeRemote(tell);
     // what the PC lets in changed: a device that lost the right is told so then, not at the next join
     const stopRights = devices.onListedChange(() => {
-      if (!shown || member()) return;
-      shown = false;
-      listener({ type: "remote-pairings", pairings: [] });
+      if (scope() !== lastScope) tell();
     });
     return () => { stopJoins(); stopRights(); };
   };
@@ -58,7 +56,7 @@ export function machinePairingEvents(ctx: ServerContext, access: Access, keys: r
     for (const join of joins.waiting()) if (shownTo(join, viewer) && tells(join.event, join.origin)) listener(join.event);
     const stopSeen = openAccess ? undefined : joins.onSeen((eventId) => listener({ type: "device-paired-seen", event_id: eventId }));
     const stopRemoved = driving ? devices.onRemoved(listener) : undefined;
-    // Direct approvers see the digits; drive account members on the relay get three candidates instead.
+    // Direct approvers see the digits; eligible devices on the relay get three candidates instead.
     const approver = driving && access.via !== "relay" && access.via !== "portal";
     const stopRelay = approver ? relay.approvals.subscribe((list) => listener({ type: "relay-pairings", pairings: list })) : remotePairingEvents(ctx)(listener);
     // A window that lost the right to approve needs to clear its prompts.

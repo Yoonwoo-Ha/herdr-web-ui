@@ -1,6 +1,6 @@
 import { afterEach, expect, it, jest, spyOn } from "bun:test";
 import { act } from "react";
-import type { OwnJoinRequest, PendingKey } from "../shared/machines.ts";
+import type { OwnJoinRequest, PendingKey, RemotePairingRequest } from "../shared/machines.ts";
 import type { DeviceRole } from "../shared/access.ts";
 import { App } from "./App.tsx";
 import { DEVICE_NOTICE_FEATURE, DeviceNoticeWire, NOTICE_SNAPSHOT } from "./lib/deviceNoticeWire.fixture.ts";
@@ -19,7 +19,7 @@ afterEach(async () => {
 });
 
 async function withPendingDevices(
-  options: { readonly decline?: () => Promise<Response>; readonly role?: () => DeviceRole; readonly ownJoins?: () => Response | Promise<Response> },
+  options: { readonly decline?: () => Promise<Response>; readonly role?: () => DeviceRole; readonly ownJoins?: () => Response | Promise<Response>; readonly remoteDecision?: (body: unknown) => Response },
   check: (fixture: { readonly page: Page; readonly laptop: DeviceNoticeWire }) => void | Promise<void>,
 ) {
   const originals = new Map<string, PropertyDescriptor | undefined>();
@@ -60,10 +60,11 @@ async function withPendingDevices(
   install("__HERDR_TEST_HOOKS__", false);
   install("WebSocket", Wire);
   install("EventSource", class extends EventTarget { close() {} });
-  install("fetch", async (input: string | URL) => {
+  install("fetch", async (input: string | URL, init?: RequestInit) => {
     const { pathname } = new URL(input, location);
     if (pathname === "/api/devices/pending/decline" && options.decline !== undefined) return options.decline();
     if (pathname === "/api/relay/joins" && options.ownJoins !== undefined) return options.ownJoins();
+    if (pathname === "/api/relay/pairing" && options.remoteDecision !== undefined) return options.remoteDecision(JSON.parse(String(init?.body)));
     if (pathname === "/api/health") return Response.json({
       auth: { required: false, authenticated: true, role: options.role?.() ?? "drive", ...(options.ownJoins === undefined ? {} : { via: "local" }) },
       web_ui: { boot_id: null, revision: null },
@@ -96,6 +97,33 @@ async function withPendingDevices(
   await act(async () => { laptop.open(); laptop.snapshot(); });
   await check({ page, get laptop() { return localWires.at(-1) ?? laptop; } });
 }
+
+it("shows the three numbers sent by the connected PC and answers only with the chosen number", async () => {
+  const sent: unknown[] = [];
+  await withPendingDevices({ remoteDecision: (body) => { sent.push(body); return Response.json({ ok: true }); } }, async ({ page, laptop }) => {
+    const request: RemotePairingRequest = { id: "waiting", label: "New browser", intent: "pc", choices: ["012345", "222222", "333333"], expires_at: new Date(Date.now() + 90_000).toISOString(), key: "new-key" };
+    const find = () => page.window.document.querySelector('[role="alertdialog"]');
+    const tell = (pairings: RemotePairingRequest[]) => laptop.read({ type: "machine-event", event: { type: "remote-pairings", pairings } });
+    expect(find()).toBeNull();
+    await act(async () => {
+      laptop.snapshot([DEVICE_NOTICE_FEATURE, "machine-events"]);
+      tell([request]);
+    });
+    const dialog = find();
+    expect(dialog).not.toBeNull();
+    expect(dialog?.textContent).toContain("New browser");
+    const choices = [...dialog!.querySelectorAll("button")].filter((button) => button.hasAttribute("aria-pressed"));
+    expect(choices.map((button) => button.textContent?.replace(/\s/g, ""))).toEqual(request.choices);
+    const approve = [...dialog!.querySelectorAll("button")].find((button) => button.textContent === "Approve")!;
+    expect(approve.disabled).toBe(true);
+    await act(async () => { choices[0]!.click(); });
+    expect(approve.disabled).toBe(false);
+    await act(async () => { approve.click(); });
+    expect(sent).toEqual([{ id: request.id, decision: "approve", digits: "012345" }]);
+    await act(async () => { tell([]); });
+    expect(find()).toBeNull();
+  });
+});
 
 it.each(["local link reconnects", "page becomes visible"])("#4457: shows a waiting local pairing without the next poll when the %s", async (trigger) => {
   jest.useFakeTimers();

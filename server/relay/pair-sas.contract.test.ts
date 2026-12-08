@@ -1,4 +1,7 @@
 import { join } from "node:path";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { randomBytes } from "node:crypto";
 import { afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { channelBinding, exportPublicKey, generateKeyPair, openClientSecureChannel, openDaemonSecureChannel,  } from "../../shared/relay-e2ee.ts";
 import type { KeyPair, SecureChannel, Transport } from "../../shared/relay-e2ee.ts";
@@ -6,8 +9,9 @@ import { decodeFrame, encodeFrame, FrameType, PAIR_INTENT_ACCOUNT, PAIR_INTENT_P
 import type { MuxFrame } from "../../shared/relay-mux.ts";
 import type { MuxClock } from "../../shared/relay-mux-engine.ts";
 import { fromBase64Url, PAIR_APPROVAL_MS, pairCommitment, pairDigits, randomPairNonce, toBase64Url } from "../../shared/relay-pair-sas.ts";
-import type { RelayPairingRequest, RemotePairingRequest } from "../../shared/machines.ts";
+import type { RelayPairingRequest, RemotePairingRequest, RemotePairingsEvent } from "../../shared/machines.ts";
 import { readDeviceRegistry } from "../devices.ts";
+import { remotePairingEvents } from "../machine-pairing-events.ts";
 import { registerSnapshotPc } from "../account/listed-pc.test-helpers.ts";
 import { FakeAccountService } from "../../shared/account-service-fake.ts";
 import { rotateRelayIdentity } from "./identity.ts";
@@ -15,6 +19,7 @@ import { answerServerChallenge, deriveServerId } from "../../shared/relay-server
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { importPublicKey } from "../../shared/relay-e2ee.ts";
 import { RelaySession } from "./session.ts";
+import { handleRelayRequest } from "./routes.ts";
 import type { RelaySessionOptions } from "./session.ts";
 import { bounded, deferred, relayAccountFixture, relayConnection, relayDevice, relayFixture, TestClock } from "./test-helpers.ts";
 
@@ -946,6 +951,44 @@ async function memberSocket(f: Fixture, device: Awaited<ReturnType<typeof relayD
 const remotePairings = (count: number) => (message: { type: string; event?: { type: string; pairings?: unknown[] } }) =>
   message.type === "machine-event" && message.event?.type === "remote-pairings" && message.event.pairings?.length === count;
 
+test.each(["matching number", "wrong number", "PC screen"] as const)("an accountless PC can finish a pending relay comparison by %s", async (answer) => {
+  const f = fixture();
+  const existing = await relayDevice(f);
+  const link = await signedIn(f, existing);
+  const socket = await memberSocket(f, existing);
+  const { p } = await direct(f);
+  await p.hello([PAIR_SAS_FEATURE, PAIR_INTENT_PC]);
+  const waiting = prompts(f, (list) => list.length === 1);
+  const digits = await compare(p);
+  const [request] = await waiting;
+  const listed = await remoteList(link);
+  expect(listed.status).toBe(200);
+  const [card] = listed.body.pairings ?? [];
+  expect(card).toMatchObject({ id: request!.id, intent: "pc", label: "New phone" });
+  expect(card).not.toHaveProperty("digits");
+  expect(card?.choices).toHaveLength(3);
+  expect(new Set(card?.choices).size).toBe(3);
+  expect(card?.choices).toContain(digits);
+  const pushed = await socket.until(remotePairings(1) as never);
+  expect(pushed).toMatchObject({ event: { pairings: [card] } });
+  await confirm(p);
+  if (answer === "PC screen") {
+    expect(f.app.context.services.relay.approvals.decide(request!.id, true)).toBe(true);
+  } else {
+    const picked = answer === "matching number" ? digits : card!.choices.find((choice) => choice !== digits)!;
+    const result = await post(link, "/api/relay/pairing", { id: request!.id, decision: "approve", digits: picked });
+    if (answer === "wrong number") {
+      expect(result.body.error?.code).toBe("wrong_digits");
+      expect(await sessionError(p)).toBe("auth_failed");
+      expect(f.app.context.services.devices.hasKey(p.publicKey)).toBe(false);
+      return;
+    }
+    expect(result.status).toBe(200);
+  }
+  expect((await p.inbox.next()).type).toBe(FrameType.AUTH_OK);
+  expect(f.app.context.services.devices.hasKey(p.publicKey)).toBe(true);
+});
+
 test("a watching account member's machine-event socket hears of no account join", async () => {
   const { f, member } = await accountFixture("watch");
   const socket = await memberSocket(f, member);
@@ -955,6 +998,56 @@ test("a watching account member's machine-event socket hears of no account join"
   await relayDevice(f);
   await socket.until(((message: { type: string; event?: { type: string } }) => message.type === "machine-event" && message.event?.type === "device-paired") as never);
   expect(socket.messages.some((message) => remotePairings(1)(message as never))).toBe(false);
+});
+
+test.each(["watch", "held", "revoked"] as const)("an accountless PC refuses remote pairing approval from a %s row", async (state) => {
+  const { publicKey } = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
+  const key = Buffer.from(await crypto.subtle.exportKey("spki", publicKey)).toString("base64url");
+  const device = { id: "0123456789abcdef", label: "Existing device", role: state === "watch" ? "watch" as const : "drive" as const };
+  const stateDir = mkdtempSync(join(tmpdir(), "ovis-relay-approval-"));
+  const created = new Date().toISOString();
+  writeFileSync(join(stateDir, "devices.json"), JSON.stringify({
+    gate_closed_at: created,
+    devices: [{ ...device, relay_public_key: key, token_hash: randomBytes(32).toString("hex"),
+      created_at: created, last_seen_at: null, ...(state === "held" ? { held: "1".repeat(32) } : {}) }],
+  }), { mode: 0o600 });
+  const f = relayFixture(false, { accountOpensAll: false, stateDir });
+  fixtures.push(f);
+  const { context } = f.app;
+  const { devices, relay: { approvals } } = context.services;
+  expect(devices.account()).toBeNull();
+  expect(devices.relayKeyOf(device.id)).toBe(key);
+  if (state === "revoked") expect(devices.revoke(device.id)).toBe(true);
+
+  // Held and revoked peers cannot open fresh relay streams. Test the route and event boundaries
+  // with a relay principal captured before its access was lost, using the real device registry.
+  const peer = { kind: "relay", device, key, sessionId: "existing-session", serverId: "0123456789abcdef0123456789abcdef" } as const;
+  const remote = { ...context, peer };
+  const events: RemotePairingsEvent[] = [];
+  const stop = remotePairingEvents(remote)((event) => events.push(event));
+  try {
+    approvals.openWindow();
+    const { p } = await direct(f);
+    await p.hello([PAIR_SAS_FEATURE, PAIR_INTENT_PC]);
+    const waiting = prompts(f, (list) => list.length === 1);
+    const digits = await compare(p);
+    const [request] = await waiting;
+    if (!request) throw new Error("Missing pairing request");
+
+    const list = "/api/relay/pairings";
+    const decision = "/api/relay/pairing";
+    const get = await handleRelayRequest(new Request(`http://localhost${list}`), list, remote);
+    const post = await handleRelayRequest(new Request(`http://localhost${decision}`, {
+      method: "POST", headers: Object.fromEntries(guard), body: JSON.stringify({ id: request.id, decision: "approve", digits }),
+    }), decision, remote);
+    expect({ list: get.status, decision: post.status, events, waiting: approvals.list().map(({ id }) => id) }).toEqual({
+      list: 403, decision: 403, events: [], waiting: [request.id],
+    });
+
+    await confirm(p);
+    expect(approvals.decide(request.id, true)).toBe(true);
+    expect((await p.inbox.next()).type).toBe(FrameType.AUTH_OK);
+  } finally { stop(); }
 });
 
 test("what a PC's own add-me screen lets in is decided on that PC only, never by an account member", async () => {

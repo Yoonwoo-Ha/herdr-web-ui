@@ -412,10 +412,10 @@ export async function decideOwnJoin(id: string, decision: "approve" | "decline")
   if (!response.ok) throw await errorFrom(url, response);
 }
 
-/** POST /api/relay/pairing: the owner's answer to a phone waiting with the same digits (`relay-pairings` events). */
-export async function decideRelayPairing(id: string, decision: "approve" | "decline"): Promise<void> {
+/** POST /api/relay/pairing: a tap on the PC, or the number picked on a trusted device. */
+export async function decideRelayPairing(id: string, decision: "approve" | "decline", digits?: string): Promise<void> {
   const url = "/api/relay/pairing";
-  const response = await apiFetch(url, { method: "POST", headers: { "content-type": "application/json", "x-herdr-update": "1" }, body: JSON.stringify({ id, decision }) });
+  const response = await apiFetch(url, { method: "POST", headers: { "content-type": "application/json", "x-herdr-update": "1" }, body: JSON.stringify({ id, decision, digits }) });
   if (!response.ok) throw await errorFrom(url, response);
 }
 

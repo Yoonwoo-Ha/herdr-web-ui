@@ -48,7 +48,7 @@ it("keeps a newer page roster when a notice-triggered online-state read answers 
       selectionHint: { current: null }, setSelectedPaneId: noop, setNotificationViewTarget: noop,
       setTerminalPeek: noop, setAutoSelected: noop, preferencesResubscribedRef: { current: noop },
       preferencesDisconnectedRef: { current: noop }, preferencesClosedRef: { current: noop },
-      dropIn: noop, chime: noop, setPairedNotices: noop, setRelayPairings: noop,
+      dropIn: noop, chime: noop, setPairedNotices: noop, setRelayPairings: noop, setRemotePairings: noop,
       getTakeNotificationTargetRef: () => ({ current: noop }), setPendingKeys: noop,
     });
     return null;

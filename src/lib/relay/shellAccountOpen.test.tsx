@@ -834,12 +834,13 @@ it("T34, P18: a normal sign-in opens a listed unpaired PC as its registered acco
   await run.openPage();
   expect({
     number: key?.no, action,
-    admissions, apps: run.apps(), navigations: run.navigations,
+    admissions, apps: run.apps(), navigations: run.navigations, approvalRequests: run.admissionPosts(),
   }).toEqual({
     number: 7, action: "open",
     admissions: key ? [{ feature: true, row: accountDeviceId(run.serverId, key.key.public_spki), key: key.key.public_spki }] : [],
-    apps: 1, navigations: [],
+    apps: 1, navigations: [], approvalRequests: 0,
   });
+  expect(run.current().state.kind).not.toBe("compare");
 });
 
 it("writes a session the PC let this device into in the device's own record of its PCs, by the PC's relay key, and nothing for one it refused", async () => {

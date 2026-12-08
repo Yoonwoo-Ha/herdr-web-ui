@@ -11,7 +11,7 @@ export const PAIRING_WINDOW_MS = 10 * 60_000;
 
 export const pairingWindowFs = { rmSync, truncateSync };
 
-/** How a waiting comparison ended: approved (by this PC when `by` is absent, else by that account member) or not. */
+/** How a waiting comparison ended: approved (by this PC when `by` is absent, else by that remote device) or not. */
 export type PairingDecision = { approved: true; by?: DeviceMatch; pcLabel?: string } | { approved: false };
 
 /** What a remote approval came to: done, nothing waiting under that id, or the wrong digits picked (which ends it). */
@@ -48,6 +48,9 @@ interface Waiting {
 /** An account device's join no pairing window invited: what this PC's own window may list and decide, never a vouched PC. */
 const ownJoin = (entry: Waiting): boolean => entry.membersOnly && entry.request.intent === "account" && !entry.vouched;
 
+const remotelyVisible = (entry: Waiting, scope: "account" | "pc"): boolean =>
+  !entry.localOnly && (scope === "account" || (!entry.membersOnly && !entry.vouched && entry.request.intent === "pc"));
+
 function decoys(digits: string): [string, string, string] {
   const picked = new Set([digits]);
   while (picked.size < 3) picked.add(String(randomInt(0, 1_000_000)).padStart(6, "0"));
@@ -62,7 +65,7 @@ function decoys(digits: string): [string, string, string] {
 /**
  * The phones waiting for approval after both screens showed the same digits (server/relay/session.ts).
  * Held in memory only: a restart drops them with their sessions. The PC's own windows hear of every
- * change with the digits (`relay-pairings`); drive account members connected through the relay hear
+ * change with the digits (`relay-pairings`); eligible driving devices connected through the relay hear
  * of it with three candidates instead (`remote-pairings`, docs/account.md "Who may admit a device").
  *
  * The pairing window itself is kept in `path` when one is given, so a PC that restarts (an update)
@@ -270,8 +273,8 @@ export class RelayPairingApprovals {
     return true;
   }
 
-  remoteList(): RemotePairingRequest[] {
-    return [...this.waiting.values()].filter(({ localOnly }) => !localOnly).map(({ request, choices, key, vouched, provenServerId }) => ({
+  remoteList(scope: "account" | "pc" = "account"): RemotePairingRequest[] {
+    return [...this.waiting.values()].filter(entry => remotelyVisible(entry, scope)).map(({ request, choices, key, vouched, provenServerId }) => ({
       id: request.id, label: request.label, intent: request.intent, choices: vouched ? [] : choices, expires_at: request.expires_at, key,
       ...(vouched ? { vouched: true as const, ...(provenServerId ? { proven_server_id: provenServerId } : {}) } : {}),
     }));
@@ -359,12 +362,12 @@ export class RelayPairingApprovals {
   }
 
   /**
-   * From an account member through the relay, who must name the new device's digits. A wrong pick
+   * From a trusted device through the relay, which must name the new device's digits. A wrong pick
    * declines it, so guessing among the three costs the comparison and counts as a failed pairing.
    */
-  decideRemote(id: string, approved: boolean, digits: string, by: DeviceMatch, pc?: { id: string; label: string }): RemoteDecision {
+  decideRemote(id: string, approved: boolean, digits: string, by: DeviceMatch, pc?: { id: string; label: string }, scope: "account" | "pc" = "account"): RemoteDecision {
     const entry = this.waiting.get(id);
-    if (!entry || entry.localOnly) return { outcome: "gone" };
+    if (!entry || !remotelyVisible(entry, scope)) return { outcome: "gone" };
     if (!approved) { entry.finish({ approved: false }); return { outcome: "decided", device_id: entry.deviceId }; }
     if (entry.vouched ? !entry.provenServerId || pc?.id !== entry.provenServerId || digits !== "" : digits !== entry.request.digits || pc !== undefined) { entry.finish({ approved: false }); return { outcome: "wrong_digits" }; }
     entry.finish({ approved: true, by, ...(pc ? { pcLabel: pc.label } : {}) });

@@ -27,9 +27,8 @@ export async function handleRelayRequest(request: Request, pathname: string, con
     });
   }
   const peer = context.peer;
-  // one admission rule (docs/account.md): this PC itself, or a drive account member through the relay
-  const remoteApprover = peer.kind === "relay" && context.services.devices.isAccountApproverSession(peer.device.id, peer.key) ? peer.device : null;
-  const accountRequired = () => fail("account_required", "Approve pairings on this PC, or from a device linked to your account.", 403);
+  const approvalScope = () => peer.kind === "relay" ? context.services.devices.relayPairingApprovalScope(peer.device.id, peer.key) : null;
+  const accountRequired = () => fail("account_required", "Approve pairings on this PC or from another device allowed to approve for it.", 403);
   // what keeps the key of a join out if it is approved here, read now: `held_why` (join-verdict.ts)
   const heldHere = (key: string | null) => {
     const verdict = key === null ? null : joinVerdict(context.services, key);
@@ -42,7 +41,8 @@ export async function handleRelayRequest(request: Request, pathname: string, con
   if (pathname === "/api/relay/pairings" && request.method === "GET") {
     setRequestRoute("/api/relay/pairings");
     if (peer.kind !== "relay") return reply({ pairings: service.approvals.list() });
-    return remoteApprover ? reply({ pairings: service.approvals.remoteList() }) : accountRequired();
+    const scope = approvalScope();
+    return scope === null ? accountRequired() : reply({ pairings: service.approvals.remoteList(scope) });
   }
   // an account join taken outside the pairing window, listed for this PC's own window alone and never with its digits
   if (pathname === "/api/relay/joins" && request.method === "GET") {
@@ -54,7 +54,7 @@ export async function handleRelayRequest(request: Request, pathname: string, con
   if (request.method !== "POST") return fail("method_not_allowed", "Use GET for status and POST for relay actions.", 405);
   if (pathname === RELAY_CONTROLS.pairing && peer.kind === "relay") {
     setRequestRoute("/api/relay/pairing");
-    if (!remoteApprover) return accountRequired();
+    if (approvalScope() === null) return accountRequired();
     const body = await readJsonObject(request);
     if (body instanceof Response) return body;
     const pc = typeof body.proven_server_id === "string" && /^[0-9a-f]{32}$/.test(body.proven_server_id)
@@ -65,8 +65,9 @@ export async function handleRelayRequest(request: Request, pathname: string, con
       return fail("invalid_relay_pairing", "Send the pairing's id, a decision of approve or decline, and the digits the new device shows.", 400);
     }
     // asked again after the body was read: the right is the one held in the turn that decides
-    if (!context.services.devices.isAccountApproverSession(peer.device.id, peer.key)) return accountRequired();
-    const outcome = service.approvals.decideRemote(body.id, body.decision === "approve", typeof body.digits === "string" ? body.digits : "", remoteApprover, pc);
+    const scope = approvalScope();
+    if (scope === null) return accountRequired();
+    const outcome = service.approvals.decideRemote(body.id, body.decision === "approve", typeof body.digits === "string" ? body.digits : "", peer.device, pc, scope);
     if (outcome.outcome !== "decided") {
       return outcome.outcome === "gone"
         ? fail("relay_pairing_gone", "That device is no longer waiting: it left, was decided, or its time ran out.", 404)

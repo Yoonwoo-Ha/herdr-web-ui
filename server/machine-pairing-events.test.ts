@@ -16,7 +16,7 @@ function heard(access: Access, peer: ServerContext["peer"], keys: Record<string,
     onPaired: (listener: (event: DevicePairedEvent, origin: readonly string[]) => void) => { paired.add(listener); return () => paired.delete(listener); },
     onRemoved: () => () => {},
     relayKeyOf: (id: string) => keys[id],
-    isAccountApproverSession: () => false,
+    relayPairingApprovalScope: () => null,
   };
   const joins = { waiting: () => waiting.map((deviceId) => ({ event: joinEvent(deviceId), origin: [] })), onSeen: () => () => {} };
   const relay = { approvals: { subscribe: () => () => {}, subscribeRemote: () => () => {} } };
@@ -84,7 +84,7 @@ test("what a device on the relay is told of the waiting joins is asked for again
   const remote = new Set<(pairings: typeof waiting) => void>();
   const subscribed = (listener: (pairings: typeof waiting) => void) => { remote.add(listener); listener(waiting); return () => remote.delete(listener); };
   const changed = new Set<() => void>();
-  const devices = { onPaired: () => () => {}, onRemoved: () => () => {}, relayKeyOf: () => PHONE_KEY, isAccountApproverSession: () => may,
+  const devices = { onPaired: () => () => {}, onRemoved: () => () => {}, relayKeyOf: () => PHONE_KEY, relayPairingApprovalScope: () => may ? "account" : null,
     onListedChange: (listener: () => void) => { changed.add(listener); return () => changed.delete(listener); } };
   const joins = { waiting: () => [], onSeen: () => () => {} };
   const relay = { approvals: { subscribe: () => () => {}, subscribeRemote: subscribed, remoteList: () => waiting } };

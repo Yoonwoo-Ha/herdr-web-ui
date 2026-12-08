@@ -59,6 +59,9 @@ Messages say only what the person needs now, not everything the app knows:
   cards already waiting. Use the existing Ovis
   pairing card rather than a terminal permission dialog: this decision is about a PC
   connection, not an agent tool call.
+- A device waiting at a PC may also be approved from an already trusted device connected to
+  that PC. Show one modal card with the three candidate numbers, Approve disabled until one is
+  picked, and Not now. Not now only hides it there; the PC screen and `ovis approve` stay open.
 - The resting screen is calm: a destructive control looks neutral until it asks to confirm;
   danger color is for the moment of risk. PC removal is the exception: its red tint and border
   stay visible before and after the first click arms the second, so the destructive consequence is

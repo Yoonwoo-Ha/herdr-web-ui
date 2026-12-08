@@ -2321,7 +2321,7 @@ export class DeviceStore {
 
   /**
    * A pairing by comparing digits that was approved (server/relay/session.ts): on this PC, or by the
-   * account member `addedBy` through the relay. No code is spent. `admit` as in pairRelay: asked last and only for
+   * device `addedBy` through the relay. No code is spent. `admit` as in pairRelay: asked last and only for
    * a key new to this PC, false makes no device and counts no failure.
    */
   pairRelayApproved(label: string, publicKey: string, approval: { path: PairingPath; addedBy?: string; id?: string; kind?: DeviceKind }, now = Date.now(), admit?: () => boolean): { device: DeviceMatch } | null {
@@ -2330,11 +2330,12 @@ export class DeviceStore {
     this.assertRelayPairing(approval.path, now);
     if (!isRelayPublicKey(publicKey)) { this.noteRelayFailure(approval.path, now); return null; }
     // an approver revoked or demoted while the device waited approves nothing
-    if (approval.addedBy !== undefined && !this.isAccountApprover(approval.addedBy)) { this.noteRelayFailure(approval.path, now); return null; }
-    // Legacy account-member approvals never take a tombstoned key.
+    const pcApproval = approval.addedBy !== undefined && approval.path === "code" && this.isPcPairingApprover(approval.addedBy);
+    if (approval.addedBy !== undefined && !pcApproval && !this.isAccountApprover(approval.addedBy)) { this.noteRelayFailure(approval.path, now); return null; }
+    // Approvals from afar never take a tombstoned key.
     if (approval.addedBy !== undefined && (this.accountError !== null || this.isTombstoned(publicKey))) { this.noteRelayFailure(approval.path, now); return null; }
     const listed = approval.addedBy === undefined ? undefined : this.joinedRows?.rowsByKey(publicKey)[0];
-    if (approval.addedBy !== undefined && approval.path !== "vouched" && !this.listedKey(publicKey)) return null;
+    if (approval.addedBy !== undefined && !pcApproval && approval.path !== "vouched" && !this.listedKey(publicKey)) return null;
     const id = approval.id ?? listed?.id;
     // approved on this PC for a key whose row here already stands (its phone never heard the first answer): that row
     // is let in, as its own sign-in would be, and nothing is written
@@ -2385,9 +2386,21 @@ export class DeviceStore {
     return sessionKey !== "" && this.relayKeyOf(id) === sessionKey && this.isAccountApprover(id);
   }
 
+  /** On a PC without an account, reuse the paired device's right to hold a pairing code, for this PC only. */
+  private isPcPairingApprover(id: string): boolean {
+    const device = this.devices.find((row) => row.id === id);
+    return this.account() === null && device?.relay_public_key !== undefined && !this.stale(device)
+      && this.canHoldCode(id) && this.canSpeak(id);
+  }
+
+  relayPairingApprovalScope(id: string, sessionKey: string): "account" | "pc" | null {
+    if (sessionKey === "" || this.relayKeyOf(id) !== sessionKey) return null;
+    return this.isAccountApprover(id) ? "account" : this.isPcPairingApprover(id) ? "pc" : null;
+  }
+
   hasAccountApprover(): boolean { return this.devices.some((d) => this.isAccountApprover(d.id)); }
 
-  /** A drive account member: the only device that may approve a pairing or start a code through the relay (docs/account.md). */
+  /** A drive account member: the only device that may approve a pairing or start a code through the relay on an account PC. */
   isAccountApprover(id: string): boolean {
     const device = this.devices.find((d) => d.id === id);
     return device !== undefined && device.role === "drive" && device.account !== undefined && device.account === this.account() && device.relay_public_key !== undefined && !this.stale(device) && this.canSpeak(id);
