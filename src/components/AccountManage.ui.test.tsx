@@ -9,10 +9,14 @@ import { ACCOUNT_PCS_CHANGED_EVENT } from "../lib/account/myPcs.ts";
 import * as Service from "../lib/account/service.ts";
 import * as Store from "../lib/account/store.ts";
 import { SettingsProvider } from "../lib/settings.ts";
-import * as Relay from "../lib/relay.ts";
+import * as Shell from "../lib/relay/shell.tsx";
 import * as UseRelay from "../lib/useRelay.ts";
+import { AccountManageLists } from "./AccountManage.tsx";
+import { DEVICES_REREAD_MS } from "./RegisteredDevices.tsx";
+import { HostedAccountGroup } from "./AccountHead.tsx";
+import { RelayShell } from "./RelayShell.tsx";
+import { keepShellAccount } from "../lib/account/hostedSignIn.ts";
 
-const MY_KEY = "my-key";
 const NOW = Date.now();
 const ago = (minutes: number): string => new Date(NOW - minutes * 60_000).toISOString();
 const device = (id: string, extra: Partial<PairedDevice> = {}): PairedDevice => ({ id, label: id, role: "drive", created_at: "", last_seen_at: "", current: false, ...extra });
@@ -29,39 +33,44 @@ let refuseStale = false;
 let readsFail = false;
 let pcWait: Promise<void> | undefined, accountWait: Promise<void> | undefined;
 let deviceReads = 0;
-/** this sign-in's own confirmed account key, which My devices needs to offer Remove on a newer device */
-let signinKey: { account: string; sign_in_id: string; key: { public_spki: string }; no: number } | undefined;
-const SESSION = { account: "acct", provider: "github", service: "https://account.example", sign_in_id: "s", access_token: "a", refresh_token: "r", expires_at: NOW + 3_600_000 };
-
-await mock.module("../lib/api.ts", () => ({ ...Api, fetchDevices: async () => { deviceReads++; await pcWait; if (readsFail) throw new Error("503 from the PC"); return devices; } }));
-await mock.module("../lib/account/leave.ts", () => ({ ...Leave, removeFromAccount: async (options: { key: string }) => { calls.push(`disconnect ${options.key}`); return { remove: {}, unconfirmed: [], queued: [] }; } }));
-await mock.module("../lib/account/store.ts", () => ({ ...Store, indexedAccountStore: { ...Store.indexedAccountStore, key: async () => ({ public_spki: MY_KEY }), get: async (name: string) => name === "session" ? SESSION : name === "key" ? { public_spki: MY_KEY } : name === "signin_key" ? signinKey : undefined } }));
-class FakeService {
-  async listPcs() { if (readsFail) throw new Error("503 from the service"); return pcs; }
-  async ownSignIn() { return own; }
-  async listUnconfirmedPcs() { return waiting; }
-  async session() { return signedOutHere ? undefined : SESSION; }
-  forSignIn(signIn: { sign_in_id?: string }) { return { registeredDevices: async () => {
-    await accountWait;
-    if (accountUnavailable) throw new Error("503 from the account");
-    return registered === null ? null : { rows: registered, olderRemoval: false };
-  }, deletePc: async (id: string, listing?: string) => {
-    if (deleteFails) throw new Error("502 from the service");
-    if (refuseStale && signIn.sign_in_id !== "fresh") throw new Service.AccountServiceError(403, "reauth_required", "Sign in again first");
-    calls.push(`remove ${id}${listing === undefined ? "" : ` listing ${listing}`}`);
-  } }; }
-}
-let registered: readonly import("../lib/account/registeredDevices.ts").RegisteredDevice[] | null = null;
+const SESSION = { account: "acct", provider: "github", service: "https://account.example", sign_in_id: "s", access_token: "a", refresh_token: "r", expires_at: NOW + 3_600_000 } satisfies Store.AccountSession;
+let registered: import("../lib/account/registeredDevices.ts").RegisteredDevice[] | null = null;
 let signedOutHere = false, accountUnavailable = false;
-await mock.module("../lib/account/service.ts", () => ({ ...Service, AccountService: FakeService, indexedAccountService: new FakeService() }));
 let inShell = false;
-await mock.module("../lib/useRelay.ts", () => ({ ...UseRelay, inRelayShell: () => inShell }));
-await mock.module("../lib/relay.ts", () => ({ ...Relay, loadRelayShell: async () => ({ forgetSavedPc: async (id: string) => { calls.push(`forget pairing ${id}`); } }) }));
-const { AccountManageLists } = await import("./AccountManage.tsx");
-const { DEVICES_REREAD_MS } = await import("./RegisteredDevices.tsx");
-const { HostedAccountGroup } = await import("./AccountHead.tsx");
-const { RelayShell } = await import("./RelayShell.tsx");
-const { keepShellAccount } = await import("../lib/account/hostedSignIn.ts");
+
+function stubAccount(store: Store.AccountStore, myKey: string) {
+  const service = Service.AccountService.prototype;
+  const forSignIn = service.forSignIn;
+  return [
+    spyOn(Api, "fetchDevices").mockImplementation(async () => { deviceReads++; await pcWait; if (readsFail) throw new Error("503 from the PC"); return devices; }),
+    spyOn(Leave, "removeFromAccount").mockImplementation(async ({ account, key }) => {
+      calls.push(`disconnect ${key}`);
+      return { remove: { v: 1, kind: "remove", account, key, issued_at: ago(0), id: "remove", signer: myKey, signature: "test" }, unconfirmed: [], queued: [] };
+    }),
+    spyOn(Store.indexedAccountStore, "key").mockImplementation(() => store.key()),
+    spyOn(Store.indexedAccountStore, "get").mockImplementation((name) => store.get(name)),
+    spyOn(service, "listPcs").mockImplementation(async () => { if (readsFail) throw new Error("503 from the service"); return pcs; }),
+    spyOn(service, "ownSignIn").mockImplementation(async () => own),
+    spyOn(service, "listUnconfirmedPcs").mockImplementation(async () => waiting),
+    spyOn(service, "session").mockImplementation(async () => signedOutHere ? undefined : SESSION),
+    spyOn(service, "registeredDevices").mockImplementation(async () => {
+      await accountWait;
+      if (accountUnavailable) throw new Error("503 from the account");
+      return registered === null ? null : { rows: registered, olderRemoval: false };
+    }),
+    spyOn(service, "forSignIn").mockImplementation(function (this: Service.AccountService, signIn: Store.AccountSession) {
+      const bound = forSignIn.call(this, signIn);
+      bound.deletePc = async (id, listing) => {
+        if (deleteFails) throw new Error("502 from the service");
+        if (refuseStale && signIn.sign_in_id !== "fresh") throw new Service.AccountServiceError(403, "reauth_required", "Sign in again first");
+        calls.push(`remove ${id}${listing === undefined ? "" : ` listing ${listing}`}`);
+      };
+      return bound;
+    }),
+    spyOn(UseRelay, "inRelayShell").mockImplementation(() => inShell),
+    spyOn(Shell, "forgetSavedPc").mockImplementation(async (id) => { calls.push(`forget pairing ${id}`); }),
+  ];
+}
 
 const textOf = (node: Element): string => node.textContent ?? "";
 
@@ -69,8 +78,10 @@ describe("Manage account's devices and PCs", () => {
   const descriptors = new Map<string, PropertyDescriptor | undefined>();
   let page: Page;
   let warn: typeof console.warn;
+  let store: Store.AccountStore, ownKey: Store.AccountKey, MY_KEY: string;
+  let spies: ReturnType<typeof stubAccount> = [];
 
-  beforeEach(() => {
+  beforeEach(async () => {
     warn = console.warn;
     console.warn = () => {};
     calls.length = 0;
@@ -82,7 +93,11 @@ describe("Manage account's devices and PCs", () => {
     signedOutHere = false;
     accountUnavailable = false;
     deviceReads = 0;
-    signinKey = undefined;
+    store = Store.memoryAccountStore();
+    ownKey = await store.key();
+    MY_KEY = ownKey.public_spki;
+    await store.set("session", SESSION);
+    spies = stubAccount(store, MY_KEY);
     waiting = [];
     own = true;
     devices = [
@@ -107,13 +122,18 @@ describe("Manage account's devices and PCs", () => {
   });
 
   afterEach(async () => {
-    await page.close();
-    console.warn = warn;
-    for (const [key, descriptor] of descriptors) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
+    try {
+      await page.close();
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+      spies = [];
+      console.warn = warn;
+      for (const [key, descriptor] of descriptors) {
+        if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+        else Reflect.deleteProperty(globalThis, key);
+      }
+      descriptors.clear();
     }
-    descriptors.clear();
   });
 
   // The account sheet and confirmation are portals into the page body.
@@ -213,7 +233,7 @@ describe("Manage account's devices and PCs", () => {
       keepShellAccount({ signOut: () => {}, leave: async () => ({ left: true, message: null }), deleteAccount: async () => null, signOutEverywhere: async () => null });
       try {
         const me = { key: MY_KEY, no: 1, label: "Desk", os: "linux" as const, lastUse: null, current: true };
-        signinKey = { account: "acct", sign_in_id: "s", key: { public_spki: MY_KEY }, no: 1 };
+        await store.set("signin_key", { account: "acct", sign_in_id: "s", key: ownKey, no: 1 });
         registered = [me, { key: "phone", no: 2, label: "Phone", os: "linux" as const, lastUse: null, current: false }];
         await page.render(<SettingsProvider><AccountManageLists account="acct" pcHere={false} watching={false} /></SettingsProvider>);
         expect(names()).toEqual(["Desk · This device", "Phone"]);
