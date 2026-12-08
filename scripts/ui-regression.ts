@@ -2024,8 +2024,19 @@ try {
     const third = strip.getByRole("tab", { name: "third", exact: true });
     await third.click();
     await until(async () => (await third.getAttribute("aria-selected")) === "true", "the third tab is open");
-    await third.dispatchEvent("keydown", { key: "Delete", repeat: true, bubbles: true });
-    await page.waitForTimeout(300); // fixed wait: a repeated Delete may close no tab
+    // the opened pane's terminal takes the keyboard after the click; the held Delete is for the tab
+    await page.waitForFunction(() => document.activeElement === document.querySelector(".pane-frame.is-current .xterm-helper-textarea"));
+    await third.focus();
+    // A held Delete is one press, and this one is a repeat: the strip takes it and closes nothing. A close would start
+    // its request inside the dispatch; the page's next request (health) is reported after it, so its answer ends the wait.
+    const closes: string[] = [];
+    const noteClose = (request: BrowserRequest) => { if (new URL(request.url()).pathname.endsWith("/tab/close")) closes.push(request.postData() ?? ""); };
+    page.on("request", noteClose);
+    const taken = await third.evaluate((tab) => !tab.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", repeat: true, bubbles: true, cancelable: true })));
+    await page.evaluate(() => fetch("/api/health").then((response) => response.ok));
+    page.off("request", noteClose);
+    assert.equal(taken, true, "the strip takes the held Delete");
+    assert.deepEqual(closes, [], "a held Delete closes no tab");
     assert.equal((await tabsInHerdr()).join(), "first,build,third");
     await third.click({ button: "right" });
     await page.getByRole("menu", { name: "third", exact: true }).getByRole("menuitem", { name: "Close tab", exact: true }).click();
