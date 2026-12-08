@@ -12,7 +12,7 @@ import { SHEEP_FOR } from "./sheepBadges.ts";
 
 interface Page {
   location: { href: string; pathname: string; search: string; hash: string };
-  history: { replaceState(data: unknown, unused: string, url: string): void };
+  history: { readonly state?: unknown; replaceState(data: unknown, unused: string, url: string): void };
 }
 
 /**
@@ -29,7 +29,7 @@ export function takeEntryUrl(page: Page): string {
   // A query naming one is dropped, never moved into the fragment (pageQuery.ts)
   const query = search.length > 1 ? queryWithoutSignIn(search) : "";
   const kept = query !== "" ? `#${query}` : enteredBy(hash) ? "" : hash;
-  if (`${search}${hash}` !== kept) page.history.replaceState(null, "", pathname + kept);
+  if (`${search}${hash}` !== kept) page.history.replaceState(page.history.state ?? null, "", pathname + kept);
   return href;
 }
 
@@ -118,7 +118,7 @@ export function reloadAddress(entryUrl: string, navigated: boolean): string | nu
 }
 
 export function reloadAt(page: { history: Page["history"]; location: { reload(): void } }, address: string | null): void {
-  if (address !== null) page.history.replaceState(null, "", address);
+  if (address !== null) page.history.replaceState(page.history.state ?? null, "", address);
   page.location.reload();
 }
 

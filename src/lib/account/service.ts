@@ -363,8 +363,8 @@ export function sessionOf(body: unknown, service: string, now: number): AccountS
 }
 
 /** The id of a sign-in saved without one: a digest of the refresh token it was saved with, the same in every tab. */
-function legacySignInId(refreshToken: string): string {
-  return `saved-${bytesToHex(sha256(utf8ToBytes(refreshToken)).subarray(0, 16))}`;
+export function signInIdOf(session: AccountSession): string {
+  return session.sign_in_id ?? `saved-${bytesToHex(sha256(utf8ToBytes(session.refresh_token)).subarray(0, 16))}`;
 }
 
 export function sameSignIn(a: AccountSession, b: AccountSession): boolean {
@@ -377,7 +377,7 @@ export function sameSignIn(a: AccountSession, b: AccountSession): boolean {
  * token: the service keeps a subscription after its sign-in ends, and would ring the phone for it.
  */
 function holdsDoorbell(doorbell: Doorbell | undefined, session: AccountSession): boolean {
-  return doorbell !== undefined && doorbell.sign_in_id === (session.sign_in_id ?? legacySignInId(session.refresh_token));
+  return doorbell !== undefined && doorbell.sign_in_id === (signInIdOf(session));
 }
 
 /**
@@ -511,7 +511,7 @@ export class AccountService {
       const stored = current.session;
       if (generation !== undefined && current.generation !== generation) return current;
       if (stored === undefined || (expected !== undefined && (stored.account !== expected.account || !sameSignIn(stored, expected)))) return current;
-      const session = stored.sign_in_id === undefined ? { ...stored, sign_in_id: legacySignInId(stored.refresh_token) } : stored;
+      const session = stored.sign_in_id === undefined ? { ...stored, sign_in_id: signInIdOf(stored) } : stored;
       seen = { generation: current.generation ?? crypto.randomUUID(), session };
       return seen;
     });
@@ -548,7 +548,7 @@ export class AccountService {
     let seen: AccountSession | undefined;
     try {
       await this.options.store.update("session", (current) => {
-        seen = current === undefined || current.sign_in_id !== undefined ? current : { ...current, sign_in_id: legacySignInId(current.refresh_token) };
+        seen = current === undefined || current.sign_in_id !== undefined ? current : { ...current, sign_in_id: signInIdOf(current) };
         return seen;
       });
     } catch {
@@ -865,7 +865,7 @@ export class AccountService {
    */
   async putDoorbell(subscription: { readonly endpoint: string; readonly keys: { readonly p256dh: string; readonly auth: string } }): Promise<void> {
     const started = await this.snapshot();
-    const wanted = { sign_in_id: started.session.sign_in_id ?? legacySignInId(started.session.refresh_token), endpoint: subscription.endpoint, p256dh: subscription.keys.p256dh, auth: subscription.keys.auth };
+    const wanted = { sign_in_id: signInIdOf(started.session), endpoint: subscription.endpoint, p256dh: subscription.keys.p256dh, auth: subscription.keys.auth };
     const same = (put: Doorbell | undefined): put is Doorbell => put !== undefined && put.sign_in_id === wanted.sign_in_id && put.endpoint === wanted.endpoint && put.p256dh === wanted.p256dh && put.auth === wanted.auth;
     let recorded = false;
     await this.options.store.updateMany(["session", "doorbell"], (current) => {
@@ -941,7 +941,7 @@ export class AccountService {
     const before = await this.current(started);
     return {
       generation: started.generation, session: before, linkToken, bearer: before.access_token,
-      link: { account: before.account, sign_in_id: before.sign_in_id ?? legacySignInId(before.refresh_token) },
+      link: { account: before.account, sign_in_id: signInIdOf(before) },
     };
   }
 

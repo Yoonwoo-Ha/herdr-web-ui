@@ -1,3 +1,5 @@
+import { seedOpenCaches } from "./openCaches.fixture.ts";
+import { newKey } from "../account/store.ts";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { act, createElement, useEffect } from "react";
 import type { Machine } from "../../../shared/machines.ts";
@@ -143,6 +145,35 @@ describe("the account's PCs the sidebar lists (shellOtherPcs, pcOpenability)", (
     it("PR 16: counts a tree only a pairing here opens as saved_pairing", async () => {
       expect(await counts({ ...pairedRow, accountOpen: undefined }, await saved("paired"), () => null)).toEqual(["saved_pairing"]);
     });
+
+    it("lists the same sidebar rows and opens them the same way after clearing browser storage", async () => {
+      const device = await saved("paired"), key = await newKey();
+      const remote = { ...row, server_id: "b".repeat(32) };
+      const traces = [];
+      const storage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+      Object.defineProperty(globalThis, "localStorage", { configurable: true, value: page.window.localStorage });
+      try {
+        for (const clear of [false, true]) {
+          Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: fakeIndexedDB().factory });
+          await indexedDeviceStore.update(device.server_id, () => ({ ...device }));
+          seedOpenCaches(page.window.localStorage, page.window.sessionStorage, "acct", remote.server_id, "0".repeat(64));
+          if (clear) { page.window.localStorage.clear(); page.window.sessionStorage.clear(); }
+          const asked: string[] = [], observed = Promise.withResolvers<void>();
+          const pcs = shellOtherPcs({ label: "fixture", account: { ...signedIn(null), openKey: { account: "acct", sign_in_id: "s1", no: 1, key }, state: { kind: "signed-in", provider: "github", pcs: [remote], error: null } },
+            open: async (offer, options) => { asked.push(`${offer.server_id}:${options?.accountOpensAll ? "account" : "pairing"}`); if (asked.length === 2) observed.resolve(); throw stop(); } });
+          try {
+            await pcs.readAccount();
+            const listed = pcs.accountPcs();
+            pcs.setCandidates([{ server_id: device.server_id, name: device.name ?? null, relay: device.relay }, ...listed]);
+            pcs.setInUse(otherPcId(device.server_id)); pcs.setInUse(otherPcId(remote.server_id));
+            await observed.promise;
+            traces.push({ listed: listed.map((pc) => [pc.server_id, pc.open]), opened: asked.sort() });
+          } finally { pcs.dispose(); }
+        }
+      } finally { if (storage) Object.defineProperty(globalThis, "localStorage", storage); else Reflect.deleteProperty(globalThis, "localStorage"); }
+      expect(traces[0]).toEqual(traces[1]);
+      expect(traces[0]).toEqual({ listed: [[remote.server_id, true]], opened: [`${device.server_id}:pairing`, `${remote.server_id}:account`] });
+    }, 5000);
 
     it("opens a PC a finished pairing here lists by the account key first", async () => {
       expect(await opens(pairedRow, await saved("paired"), stop, 1)).toEqual([{ accountKey: true, row: expect.stringMatching(/./) }]);

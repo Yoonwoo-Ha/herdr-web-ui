@@ -74,7 +74,39 @@ export interface PendingPairing {
   readonly at: number;
 }
 
+/** Non-secret navigation context only; no labels, offers, keys or input values cross the load here. */
+export interface SheetJoin {
+  readonly mode: "new" | "join";
+  readonly server_id: string;
+  /** the join a PC's own page started for itself: drawn alone, with no list behind it */
+  readonly alone?: true;
+}
+/** One transition, scoped to the exact offer. Never persist the code, the offer itself or sign-in tokens. */
+export interface PairingHandoff {
+  readonly digest: string;
+  readonly sent: number;
+  readonly sheet?: SheetJoin;
+  readonly confirmed?: true;
+  readonly owner?: { readonly account: string; readonly sign_in_id: string } | null;
+  readonly typed?: true;
+  readonly codeTyped?: true;
+  readonly back?: { readonly at: number; readonly refused: string | null; readonly provider: AccountProvider | null };
+}
+
+const KEEP_ON_CLEAR = ["leaving", "declined_links", "new_windows", "window_imports", "admitted_pcs", "last_pc", "pairing_subjects"] as const;
+
 interface Records {
+  launch_commands: Readonly<Record<string, string>>;
+  window_imports: Readonly<Record<string, number>>;
+  pairing_handoffs: Readonly<Record<string, PairingHandoff>>;
+  pairing_subjects: Readonly<Record<string, { readonly server_id: string; readonly sign_in_id: string | null }>>;
+  /** Device-local open policy, not admission credentials. A decline binds the account, asking PC and listing. */
+  declined_links: Readonly<Record<string, string>>;
+  last_pc: string;
+  new_windows: Readonly<Record<string, number>>;
+  /** Verified sessions and the one retry spent on a sign-in that the peer has not read yet. */
+  admitted_pcs: Readonly<Record<string, readonly string[]>>;
+  unseen_retry: { readonly signIn: string; readonly pcs: readonly string[] };
   key: AccountKey;
   session: AccountSession;
   generation: string;
@@ -150,7 +182,8 @@ export interface AccountStore {
   update<N extends Exclude<Name, "key">>(name: N, change: (current: Records[N] | undefined) => Records[N] | undefined): Promise<void>;
   updateMany<N extends Exclude<Name, "key">>(names: readonly N[], change: (current: Many<N>) => Many<N>): Promise<void>;
   /**
-   * Forgets the key, the sign-in and every record but `leaving`, in one transaction: a new key is made
+   * Forgets the key, the sign-in and account records in one transaction, keeping `leaving` and this
+   * device's open policy (including prior admissions, refusals and known new-PC windows). A new key is made
    * on next use, which no PC knows. A sign-in `keep` accepts stays with its generation. With `only`,
    * nothing is cleared unless it accepts the sign-in and the key stored then (read in the same transaction); the records
    * `spare` names stay as `leaving` does.
@@ -188,7 +221,7 @@ export function memoryAccountStore(): AccountStore {
     async clear(keep, options) {
       const session = records.get("session") as AccountSession | undefined;
       if (options?.only !== undefined && !options.only(session, records.get("key") as AccountKey | undefined)) return;
-      const kept = (["leaving", ...options?.spare ?? []] as const).map((name) => [name, records.get(name)] as const);
+      const kept = ([...KEEP_ON_CLEAR, ...options?.spare ?? []] as const).map((name) => [name, records.get(name)] as const);
       const generation = records.get("generation");
       records.clear();
       for (const [name, value] of kept) if (value !== undefined) records.set(name, value);
@@ -318,7 +351,7 @@ export const indexedAccountStore: AccountStore = {
   },
   clear(keep, options) {
     return sessionWritten(transact("readwrite", (store) => {
-      const kept = (["leaving", ...options?.spare ?? []] as const).map((name) => [name, store.get(name)] as const);
+      const kept = ([...KEEP_ON_CLEAR, ...options?.spare ?? []] as const).map((name) => [name, store.get(name)] as const);
       const key: IDBRequest<AccountKey | undefined> = store.get("key");
       const generation: IDBRequest<string | undefined> = store.get("generation");
       const session: IDBRequest<AccountSession | undefined> = store.get("session");

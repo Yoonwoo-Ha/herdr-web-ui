@@ -25,6 +25,6 @@ export function authTokenFromHash(hash: string): string | null {
 export function takeAuthTokenFromUrl(): string | null {
   if (!window.location.hash.startsWith("#auth=")) return null;
   const token = authTokenFromHash(window.location.hash);
-  window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  window.history.replaceState(window.history.state ?? null, "", window.location.pathname + window.location.search);
   return token;
 }

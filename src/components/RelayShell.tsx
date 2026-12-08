@@ -467,9 +467,9 @@ function takeAddFrom(): string | null {
  * Back from My PCs opened by its address (`/#add`): to the PC page whose More opened it (`from`), or, for a link or a
  * bookmark from elsewhere, the front page itself, the `#add` dropped so a reload does not open it again.
  */
-export function leaveAddEntry(from: string | null, history: Pick<History, "back" | "replaceState"> = window.history): void {
+export function leaveAddEntry(from: string | null, history: Pick<History, "back" | "replaceState"> & Partial<Pick<History, "state">> = window.history): void {
   if (from !== null) history.back();
-  else history.replaceState(null, "", "/");
+  else history.replaceState({ ...history.state, ovisRoute: { ...history.state?.ovisRoute, visited: true, list: true } }, "", "/");
 }
 
 /** a code's own screens: typed, looked up, its PC compared */

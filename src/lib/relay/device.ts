@@ -7,7 +7,13 @@ export type { RelayDevice } from "../../../shared/relay-device.ts";
 
 export interface ObservedVersion { readonly version: string; readonly outdated: boolean }
 export type EnrollmentState = "pending" | "complete" | "failed";
-export type SavedDevice = RelayDevice & { readonly observed_version?: ObservedVersion; readonly account_enrollment?: { readonly account: string; readonly state: EnrollmentState } };
+/** Confirmation for this exact admission, until its app first opens. No code or token. */
+export interface PendingConsent {
+  /** Exact offer digest and a nonce: even two admissions with the same offer are distinct. */
+  readonly id: string;
+  readonly owner: { readonly account: string; readonly sign_in_id: string } | null;
+}
+export type SavedDevice = RelayDevice & { readonly pending_consent?: PendingConsent; readonly relay_hint?: string; readonly observed_version?: ObservedVersion; readonly account_enrollment?: { readonly account: string; readonly state: EnrollmentState } };
 
 export interface RelayDeviceStore extends SharedRelayDeviceStore {
   /** Reads and checks `source` in the target's write transaction before applying `change`. */
@@ -16,6 +22,7 @@ export interface RelayDeviceStore extends SharedRelayDeviceStore {
 
 /** The store the hosted shell keeps its pairings in. */
 export interface ShellDeviceStore extends RelayDeviceStore {
+  get(serverId: string): Promise<SavedDevice | undefined>;
   /**
    * Forgets a PC only while its saved record is still the row `deviceId`, read and deleted in one write transaction:
    * a Forget or a newer pairing made since (another tab) stands. `null`: a pairing that never finished, and only while
@@ -43,9 +50,9 @@ export const indexedDeviceStore: ShellDeviceStore = {
   async get(serverId) {
     const db = await openDatabase();
     try {
-      return await new Promise<RelayDevice | undefined>((resolve, reject) => {
+      return await new Promise<SavedDevice | undefined>((resolve, reject) => {
         const tx = db.transaction("devices", "readonly");
-        const request: IDBRequest<RelayDevice | undefined> = tx.objectStore("devices").get(serverId);
+        const request: IDBRequest<SavedDevice | undefined> = tx.objectStore("devices").get(serverId);
         tx.oncomplete = () => resolve(request.result);
         tx.onabort = () => reject(tx.error);
       });

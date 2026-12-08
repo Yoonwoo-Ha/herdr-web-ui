@@ -19,13 +19,13 @@ import type { RelayOffer } from "../../../shared/relay-offer.ts";
 import type { KnownPc } from "../account/knownPcs.ts";
 import type { MyPc } from "../account/myPcs.ts";
 import type { TelemetryOpenWay } from "../../../shared/telemetry.ts";
-import { ACCOUNT_PROVIDERS, type AccountProvider, type AccountSession, type SignInKey } from "../account/store.ts";
+import type { AccountProvider, AccountSession, SignInKey } from "../account/store.ts";
 import { inNativeApp, onIos } from "../nativeApp.ts";
 import { serverIdOfPath } from "../shellMode.ts";
 import { RelayAdmissionTimeoutError, RelayNewSessionsRefusedError, RelayRefusedError, RelayUnreachableError, UnsafeRelayDestinationError } from "./channel.ts";
 import { ServerIdentityChangedError } from "./device.ts";
 import type { TypedCodeFailure } from "./pairCode.ts";
-import type { RelayDevice } from "./device.ts";
+import type { PendingConsent, RelayDevice } from "./device.ts";
 
 export type KeySource = "link" | "saved";
 
@@ -258,6 +258,9 @@ export interface RelayShellMount {
 
 
 export interface Attempt {
+  consent?: PendingConsent;
+  /** Only an explicit press on the pairing confirm may create a missing directory listing. */
+  addIfMissing?: true;
   offer: RelayOffer;
   typed?: boolean;
   code: boolean;
@@ -320,13 +323,7 @@ export interface Attempt {
 }
 
 
-/** Non-secret navigation context only; no labels, offers, keys or input values cross the load here. */
-export interface SheetJoin {
-  readonly mode: "new" | "join";
-  readonly server_id: string;
-  /** the join a PC's own page started for itself: drawn alone, with no list behind it */
-  readonly alone?: true;
-}
+export type { SheetJoin } from "../account/store.ts";
 /**
  * An address of the control page the hosted app had before 0.5.10 (`#overview`, `#pcs`, `#devices`, `#relay`,
  * `#settings`, with a query, or an older `#relay-dash-*` anchor; `#my-machines` of 0.5.6 to 0.5.9): the page is gone, and such a link or bookmark lands
@@ -335,93 +332,11 @@ export interface SheetJoin {
 export function oldDashboardHash(hash: string): boolean {
   return /^#(?:overview|pcs|devices|relay|settings|my-machines|relay-dash-[a-z]+)(?:\?.*)?$/.test(hash);
 }
-export function sheetContext(serverId?: string): SheetJoin | null {
-  try {
-    const kept: unknown = JSON.parse(sessionStorage.getItem("ovis-add-pc-sheet") ?? "null");
-    sessionStorage.removeItem("ovis-add-pc-sheet");
-    if (typeof kept !== "object" || kept === null || !("mode" in kept) || !("server_id" in kept)) return null;
-    if ((kept.mode !== "new" && kept.mode !== "join") || kept.server_id !== serverId || typeof kept.server_id !== "string") return null;
-    return { mode: kept.mode, server_id: kept.server_id, ...("alone" in kept && kept.alone === true ? { alone: true as const } : {}) };
-  } catch { return null; }
-}
-export function keepSheetContext(join: SheetJoin): void {
-  try { sessionStorage.setItem("ovis-add-pc-sheet", JSON.stringify({ mode: join.mode, server_id: join.server_id, ...(join.alone ? { alone: true } : {}) })); }
-  catch {}
-}
-export function typedJoin(serverId: string): boolean {
-  try { return sessionStorage.getItem("ovis-typed-join") === serverId; } catch { return false; }
-}
-export function keepTypedJoin(serverId: string | null): void {
-  try { if (serverId === null) sessionStorage.removeItem("ovis-typed-join"); else sessionStorage.setItem("ovis-typed-join", serverId); }
-  catch {}
-}
-
-/**
- * A marked pairing's web sign-in comes back on the front page, the one address the account service sends a browser back
- * to; that PC's own page goes on with the pairing, as after a scan. This crosses that one load, in this tab: the PC's ID,
- * when the code was scanned (`at`), how the sign-in ended (`refused`: the reason it gave; null once signed in), and when
- * the front page handed it on (`sent`), with the provider it was for and the digest of the one offer link it goes with
- * (`offer`, offerDigest), so another QR code of that PC never takes it. No offer, key or token: the offer goes in the page's fragment, as a scanned link
- * does.
- */
-export interface PairingReturn { readonly server_id: string; readonly offer: string; readonly at: number; readonly refused: string | null; readonly provider: AccountProvider | null; readonly sent: number }
-/** How long a note waits for its PC's page: a navigation stopped on the way leaves one no later scan should read. */
-export const PAIRING_RETURN_MS = 60_000;
-export function keepPairingReturn(note: PairingReturn): void {
-  try { sessionStorage.setItem("ovis-pairing-return", JSON.stringify(note)); }
-  catch { /* the note cannot cross the load: the PC's page asks about the pairing as after a scan */ }
-}
 /** Names one offer link exactly: the note goes with this link, never with another QR code of the same PC. */
 export function offerDigest(offer: RelayOffer): string {
   return bytesToHex(sha256(utf8ToBytes(encodeOffer(offer, "https://ovis.invalid"))));
 }
 
-/**
- * The note for this offer's page, taken once whatever it holds. Null when it names another link; `late` when it waited
- * past its time, so that offer counts as expired rather than as a new scan.
- */
-export function takePairingReturn(offer: RelayOffer | null, now = Date.now()): (PairingReturn & { readonly late: boolean }) | null {
-  try {
-    const kept: unknown = JSON.parse(sessionStorage.getItem("ovis-pairing-return") ?? "null");
-    sessionStorage.removeItem("ovis-pairing-return");
-    if (offer === null || kept === null || typeof kept !== "object") return null;
-    const { server_id, offer: digest, at, refused, provider, sent } = kept as Record<string, unknown>;
-    if (server_id !== offer.server_id || digest !== offerDigest(offer) || typeof at !== "number" || typeof sent !== "number" || !(refused === null || typeof refused === "string")) return null;
-    return { server_id, offer: digest, at, refused, provider: ACCOUNT_PROVIDERS.includes(provider as AccountProvider) ? provider as AccountProvider : null, sent, late: now < sent || now - sent > PAIRING_RETURN_MS };
-  } catch { return null; }
-}
-
-/**
- * The offer a code typed on this device turned into, in this tab: only its digest (offerDigest), never the code. The
- * page that pairs with it pairs as a typed code does, a reload included; another offer, a scanned one most of all,
- * never reads it.
- */
-export function keepTypedCode(offer: RelayOffer): void {
-  try { sessionStorage.setItem("ovis-typed-code", offerDigest(offer)); } catch { /* not kept: the pairing is recorded as any code's */ }
-}
-export function typedCode(offer: RelayOffer): boolean {
-  try { return sessionStorage.getItem("ovis-typed-code") === offerDigest(offer); } catch { return false; }
-}
-
-/** One navigation's consent: only the PC ID, consumed even if the next load has no offer. */
-export function keepConfirmedPc(serverId: string): void {
-  try { sessionStorage.setItem("ovis-confirmed-pc", serverId); } catch { /* ask again if consent cannot cross the load */ }
-}
-export function takeConfirmedPc(): string | null {
-  try {
-    const serverId = sessionStorage.getItem("ovis-confirmed-pc");
-    sessionStorage.removeItem("ovis-confirmed-pc");
-    return serverId;
-  } catch { return null; }
-}
-
-/**
- * The PC whose pairing was confirmed as one with a key of this device's own, kept for the load that follows: a reload
- * before the app opened (for a newer shell) starts from the saved pairing, which does not say what was confirmed.
- * Only the PC ID, in this tab. It stays until that pairing's page opens the app, another confirm for a PC takes its
- * place, or the PC is forgotten: a load that is itself reloaded or interrupted while it connects leaves it for the
- * next one, which would otherwise open the PC as whoever is signed in by then.
- */
 /**
  * A PC that turned this device away as removed (a revoked sign-in: its pairing is forgotten), by id, until this device
  * opens it again: the front page's list says Removed rather than on ("removed"), and its Forget leaves it out
@@ -441,39 +356,6 @@ export function markRemovedPc(serverId: string, mark: RemovedPcMark | null): voi
   if (mark === null) delete next[serverId]; else next[serverId] = mark;
   try { localStorage.setItem(REMOVED_PCS_KEY, JSON.stringify(next)); }
   catch { /* no storage: the row reads as the account lists it */ }
-}
-
-export function keepDeviceOnlyPc(serverId: string | null): void {
-  try { if (serverId === null) sessionStorage.removeItem("ovis-device-only-pc"); else sessionStorage.setItem("ovis-device-only-pc", serverId); }
-  catch { /* the choice cannot cross the load: the reloaded page opens the PC as a saved one */ }
-}
-export function deviceOnlyPc(): string | null {
-  try { return sessionStorage.getItem("ovis-device-only-pc"); } catch { return null; }
-}
-
-/**
- * The sign-in a pairing's confirm was drawn for, kept for the load that follows: a reload before the app opened (for
- * a newer shell) starts from the saved pairing, which does not say whose account was confirmed, and would add the
- * PC to the account of whoever is signed in by then. Only the PC ID and the sign-in's id (`sign_in_id`, none of its
- * tokens; null for a sign-in that has none), in this tab. Like the one above it stays until that pairing's page
- * opens the app, another confirm takes its place, or the PC is forgotten, so a second reload on the way finds it too.
- */
-export interface ConfirmedSignIn { readonly server_id: string; readonly sign_in_id: string | null }
-export function keepConfirmedSignIn(confirmed: ConfirmedSignIn | null): void {
-  try {
-    if (confirmed === null) sessionStorage.removeItem("ovis-confirmed-sign-in");
-    else sessionStorage.setItem("ovis-confirmed-sign-in", JSON.stringify({ server_id: confirmed.server_id, sign_in_id: confirmed.sign_in_id }));
-  } catch { /* the confirm cannot cross the load: the reloaded page opens the PC as a saved one */ }
-}
-export function confirmedSignIn(): ConfirmedSignIn | null {
-  try {
-    const kept: unknown = JSON.parse(sessionStorage.getItem("ovis-confirmed-sign-in") ?? "null");
-    if (kept === null || typeof kept !== "object") return null;
-    const { server_id, sign_in_id } = kept as Record<string, unknown>;
-    if (typeof server_id !== "string") return null;
-    // an id that cannot be read names no sign-in: the pairing then joins no account, as for a sign-in without one
-    return { server_id, sign_in_id: typeof sign_in_id === "string" && sign_in_id !== "" ? sign_in_id : null };
-  } catch { return null; }
 }
 
 /**

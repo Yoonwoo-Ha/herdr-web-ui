@@ -1,10 +1,11 @@
+import { shellRoute } from "./shellRoute.ts";
+import { keepPairingSubject } from "./pairingHandoff.ts";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { isValidElement, type ReactNode } from "react";
 import { decodeOffer, encodeOffer } from "../../../shared/relay-offer.ts";
 import { exportPublicKey, generateKeyPair } from "../../../shared/relay-e2ee.ts";
 import { deriveServerId } from "../../../shared/relay-server-proof.ts";
 import { RelayShell, type RelayShellProps } from "../../components/RelayShell.tsx";
-import { memoryAccountStore } from "../account/store.ts";
 import { nativeTransport, setTransport } from "../transport.ts";
 import type { RelayDevice, ShellDeviceStore } from "./device.ts";
 import { mountRelayShell } from "./shell.tsx";
@@ -33,7 +34,7 @@ describe("a PC's own page on a device that has no pairing for it", () => {
   afterEach(() => { setTransport(nativeTransport); browser.dispose(); });
 
   const land = (page: PcKey, options: { readonly listed: readonly PcKey[]; readonly saved?: boolean; readonly held?: boolean; readonly heldStore?: boolean; readonly heldSession?: boolean; readonly signInId?: string; readonly entryUrl?: string }) => {
-    const memory = memoryAccountStore();
+    const memory = browser.accountStore;
     let holdSession = false;
     const accountStore: typeof memory = { ...memory, update: async (name, change) => {
       if (name === "session" && holdSession) { holdSession = false; session.resolve(); await held.promise; }
@@ -92,8 +93,8 @@ describe("a PC's own page on a device that has no pairing for it", () => {
     const link = new URL(at.paths[0]!, at.mount.entryUrl);
     expect(link.pathname).toBe(`/s/${page.server_id}/`);
     expect(decodeOffer(link.href)?.server_id).toBe(page.server_id);
-    expect(JSON.parse(browser.sessionStore.get("ovis-add-pc-sheet") ?? "null")).toMatchObject({ mode: "join", server_id: page.server_id, alone: true });
-    expect(browser.sessionStore.get("ovis-confirmed-pc")).toBeUndefined();
+    expect((await browser.accountStore.get("pairing_handoffs"))?.[shellRoute().handoff ?? ""]?.sheet).toMatchObject({ mode: "join", server_id: page.server_id, alone: true });
+    expect((await browser.accountStore.get("pairing_handoffs"))?.[shellRoute().handoff ?? ""]?.confirmed).toBeUndefined();
 
     const join = land(page, { listed: [page], entryUrl: link.href });
     await within("the join page's load", join.mounted);
@@ -120,7 +121,7 @@ describe("a PC's own page on a device that has no pairing for it", () => {
     at.held.resolve();
     await within("the page's load", at.mounted);
     expect(at.paths).toEqual([]);
-    expect(browser.sessionStore.get("ovis-add-pc-sheet")).toBeUndefined();
+    expect(shellRoute().handoff).toBeUndefined();
     expect(at.last()?.state).toMatchObject({ kind: "confirm", offer: { code: "123456" } });
     expect(at.opened).toEqual([]);
   });
@@ -141,7 +142,7 @@ describe("a PC's own page on a device that has no pairing for it", () => {
 
   it("lets a link opened while the page reads the sign-in its pairing was confirmed under win over that pairing's connection", async () => {
     const page = pcKey(), other = pcKey();
-    browser.sessionStore.set("ovis-confirmed-sign-in", JSON.stringify({ server_id: page.server_id, sign_in_id: "sign-in-1" }));
+    await keepPairingSubject(browser.accountStore, page.server_id, "sign-in-1");
     const at = land(page, { listed: [], saved: true, heldSession: true, signInId: "sign-in-1" });
     await within("the sign-in's read", at.session);
     const scanned = encodeOffer({ v: 1, server_id: other.server_id, server_public_key: other.server_public_key, relay: RELAY, name: "Other", code: "654321" }, APP);
@@ -164,7 +165,7 @@ describe("a PC's own page on a device that has no pairing for it", () => {
     at.held.resolve();
     await within("the page's load", at.mounted);
     expect(at.paths).toEqual(["/"]);
-    expect(browser.sessionStore.get("ovis-add-pc-sheet")).toBeUndefined();
+    expect(shellRoute().handoff).toBeUndefined();
     expect(at.opened).toEqual([]);
   });
 
@@ -183,6 +184,6 @@ describe("a PC's own page on a device that has no pairing for it", () => {
     await within("the saved pairing's connection", at.connected);
     expect(at.paths).toEqual([]);
     expect(at.opened).toHaveLength(1);
-    expect(browser.sessionStore.get("ovis-add-pc-sheet")).toBeUndefined();
+    expect(shellRoute().handoff).toBeUndefined();
   });
 });

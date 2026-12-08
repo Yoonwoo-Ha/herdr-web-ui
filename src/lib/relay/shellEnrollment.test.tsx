@@ -1,3 +1,5 @@
+import { setShellRoute } from "./shellRoute.ts";
+import { prepareHandoff } from "./pairingHandoff.ts";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { createElement, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -80,7 +82,7 @@ describe("account pairing completion", () => {
       render(node.props.children);
     };
     const current = (): RelayShellProps => { if (!props) throw new TypeError("Shell not rendered"); return props; };
-    if (options.code === undefined) browser.sessionStore.set("ovis-add-pc-sheet", JSON.stringify({ mode: "new", server_id: offer.server_id }));
+    if (options.code === undefined) setShellRoute({ handoff: await prepareHandoff(accountStore, offer, { sheet: { mode: "new", server_id: offer.server_id } }) });
     const mountAt = (entryUrl: string) => mountRelayShell({
       container: Object.create(null), entryUrl, shellVersion: "1.0.0", store, accountStore,
       accountService: "https://account.ovis.sh", accountFetch: async () => Response.json({ pcs: [] }),

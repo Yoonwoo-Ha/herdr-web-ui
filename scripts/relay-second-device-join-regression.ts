@@ -1,3 +1,4 @@
+import { visitPcList } from "./relay-qa-list.ts";
 /**
  * A second device of the account, signed in, finds the account's PCs it is not in yet on My PCs (the front page a PC was left for),
  * m1-box noted Seen recently (the account heard from it) and desk2 with no word (never heard from), never On by the account's word
@@ -112,11 +113,8 @@ try {
 
         // the tab's launch is past: My PCs lists both PCs, which this device is not in yet
         const front = async (): Promise<void> => {
-          // the front page a PC was left for (Back, Cancel: shell.tsx FRONT_CHOSEN) is My PCs, and launches nothing
-          await page.evaluate(() => sessionStorage.setItem("ovis-front-chosen", "1"));
-          await page.goto(`${APP}/`);
-          // from the front page that may be a same-document change: the load draws My PCs
-          await page.reload();
+          // the front page a PC was left for (Back or Cancel) is My PCs, and launches nothing
+          await visitPcList(page);
           await page.locator('main.relay-add-screen[data-account-state="signed-in"] a.relay-add-saved-pc').filter({ hasText: "desk2" }).waitFor({ timeout: 45_000 });
         };
         const link = (label: string) => page.locator("a.relay-add-saved-pc").filter({ hasText: label });

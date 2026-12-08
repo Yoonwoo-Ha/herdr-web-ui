@@ -807,7 +807,7 @@ export function createAccountController(mount: RelayShellMount, view: {
    * `consent` null: the person confirmed a pairing with a key of this device's own, so no sign-in is read for it.
    * A sign-in: the confirm named its account, and a pairing under any other sign-in, or none, is refused.
    */
-  const prepare = async (offer: RelayOffer, signal: AbortSignal, consent?: PairingConsent) => {
+  const prepare = async (offer: RelayOffer, signal: AbortSignal, consent?: PairingConsent, addIfMissing = consent !== undefined) => {
     const session = accountService !== null && consent !== null ? await account.session() : undefined;
     if (consent != null && (session === undefined || !sameSignIn(consent, session))) throw new ConsentChangedError();
     const key = session !== undefined ? await accountStore.key() : undefined;
@@ -828,7 +828,7 @@ export function createAccountController(mount: RelayShellMount, view: {
       // person was told
       const directory = account.forSignIn(session);
       const bounded = (): AbortSignal => AbortSignal.any([signal, AbortSignal.timeout(ADMISSION_WAIT_MS)]);
-      if (consent !== undefined) {
+      if (addIfMissing && consent !== undefined) {
         try {
           if (!(await directory.listPcs(bounded())).some((pc) => pc.server_id === offer.server_id)) {
             const publicKey = Array.from(importPublicKey(offer.server_public_key), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -1146,8 +1146,6 @@ export function createAccountController(mount: RelayShellMount, view: {
     if (session === undefined || signal.aborted) return [];
     return account.forSignIn(session).listPcs(signal);
   };
-  /** The account of the sign-in stored now, read only: unlike `stored`, it names no sign-in and writes nothing. */
-  const storedAccount = async (): Promise<string | undefined> => accountService === null ? undefined : (await accountStore.get("session").catch(() => undefined))?.account;
   /** The providers the account service offers now (`GET /v1/providers`), read once; the build's list when it does not answer. */
   let answer: Promise<{ readonly providers: readonly AccountProvider[]; readonly listed: readonly AccountProvider[] }> | undefined;
   const answered = () => answer ??= accountService === null ? Promise.resolve({ providers, listed: providers })
@@ -1157,7 +1155,7 @@ export function createAccountController(mount: RelayShellMount, view: {
   const listedNow = (): Promise<readonly AccountProvider[]> => answered().then((said) => said.listed);
   return { dispose, get state() { return accountView; }, get directory() { return directory; },
     get openKey() { return accountView?.kind === "signed-in" && listedFor?.epoch === generation ? listedFor.openKey : null; },
-     get signedInAs() { return accountView?.kind === "signed-in" ? shownFor : undefined; }, /** a tapped ring of the account is answered on this page (account/doorbell.ts) */ get ringing() { return ringing; }, enabled: accountService !== null, providers, offered: offeredNow, listed: listedNow, load, refresh, refreshNow, redraw, reread, lookupDirectory, stored, storedAccount, signIn, signInAgain, signOut, leave, deleteAccount, signOutEverywhere, freshSignIn, prepare, enroll, cancelEnrollment, armRefresh,
+     get signedInAs() { return accountView?.kind === "signed-in" ? shownFor : undefined; }, /** a tapped ring of the account is answered on this page (account/doorbell.ts) */ get ringing() { return ringing; }, enabled: accountService !== null, providers, offered: offeredNow, listed: listedNow, load, refresh, refreshNow, redraw, reread, lookupDirectory, stored, signIn, signInAgain, signOut, leave, deleteAccount, signOutEverywhere, freshSignIn, prepare, enroll, cancelEnrollment, armRefresh,
     methods: methods.methods, addMethod: (provider: AccountProvider, shown: AccountSession, pc?: string) => methods.addMethod(provider, shown, pc === undefined ? undefined : { pc }), removeMethod: methods.removeMethod, signInAgainForMethod: methods.signInAgain,
     get methodsChange() { return methods.last; } };
 }

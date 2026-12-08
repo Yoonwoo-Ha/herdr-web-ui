@@ -50,7 +50,7 @@ export function FileReader({ target }: { target: ReaderTarget }) {
 
   const open = useCallback((linked: string) => {
     const next = resolveFromDocument(path, linked);
-    window.history.pushState(null, "", readerHref(target.machine, next));
+    window.history.pushState(window.history.state?.ovisRoute ? { ovisRoute: window.history.state.ovisRoute } : null, "", readerHref(target.machine, next));
     setPath(next);
   }, [path, target.machine]);
 

@@ -37,23 +37,3 @@ export function accountOtherRows(pcs: readonly MyPc[], here: PcOpenHere): Accoun
 export function lastFirst<T extends { readonly server_id: string }>(devices: readonly T[], last: string | null): T[] {
   return [...devices.filter((device) => device.server_id === last), ...devices.filter((device) => device.server_id !== last)];
 }
-
-/**
- * The PCs a launch opened in this tab that turned out off on their own page: the launch goes on with the others, and
- * never back to one of these, so it ends once every saved PC was tried.
- */
-const LAUNCH_TRIED = "ovis-launch-tried";
-
-export function launchTried(): string[] {
-  try {
-    const kept: unknown = JSON.parse(sessionStorage.getItem(LAUNCH_TRIED) ?? "[]");
-    return Array.isArray(kept) ? kept.filter((id): id is string => typeof id === "string") : [];
-  } catch { return []; }
-}
-
-export function keepLaunchTried(serverIds: readonly string[]): void {
-  try {
-    if (serverIds.length === 0) sessionStorage.removeItem(LAUNCH_TRIED);
-    else sessionStorage.setItem(LAUNCH_TRIED, JSON.stringify([...new Set(serverIds)]));
-  } catch { /* no storage: a launch that goes on may try a PC found off again, once per page */ }
-}

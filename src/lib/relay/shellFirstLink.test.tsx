@@ -12,7 +12,8 @@ import { nativeTransport, setTransport } from "../transport.ts";
 import type { RelayDevice, ShellDeviceStore, SavedDevice } from "./device.ts";
 import { ADMISSION_WAIT_MS, LINK_RETRY_MAX_MS } from "./accountController.ts";
 import { readSeenPcs } from "../account/seenPcs.ts";
-import { keepTypedCode } from "./shellState.ts";
+import { prepareHandoff } from "./pairingHandoff.ts";
+import { setShellRoute } from "./shellRoute.ts";
 import { ACCOUNT_STEPS_WAIT_MS, mountRelayShell } from "./shell.tsx";
 import { createShellTestPage } from "./shell.test.tsx";
 import { RelayTransport, type RelayTransportOptions } from "./transport.ts";
@@ -215,8 +216,7 @@ describe("the admission before a first link", () => {
     };
     const current = (): RelayShellProps => { if (!props) throw new TypeError("Shell not rendered"); return props; };
     const listedPc = { server_id: offer.server_id, label: "Desk", added_at: "2026-11-01T00:00:00Z", last_seen_at: null };
-    if (options.typedConfirmed) sessionStorage.setItem("ovis-confirmed-pc", offer.server_id);
-    if (options.typedCode) keepTypedCode(offer);
+    if (options.typedConfirmed || options.typedCode) setShellRoute({ handoff: await prepareHandoff(accountStore, offer, { ...(options.typedConfirmed ? { confirmed: true } : {}), ...(options.typedCode ? { codeTyped: true } : {}) }) });
     // the tab's memory of the reloads it made for a newer PC (skew.ts reloadOnce)
     if (options.pcVersion !== undefined) (window as unknown as { sessionStorage: Storage }).sessionStorage = sessionStorage;
     await mountRelayShell({

@@ -4,6 +4,7 @@ import { act, createElement } from "react";
 import type { Machine } from "../../../shared/machines.ts";
 import * as Api from "../api.ts";
 import { openPage, type Page } from "../page.fixture.ts";
+import { memoryAccountStore } from "./store.ts";
 import { SettingsProvider } from "../settings.ts";
 import type { AccountPcs, AccountPcsSource } from "./useAccountPcs.ts";
 
@@ -470,6 +471,7 @@ it("starts no sidebar PC link until a press, which starts and completes exactly 
   const savedFetch = globalThis.fetch;
   globalThis.fetch = Object.assign(async () => Response.json({ account: "acct" }), { preconnect: savedFetch.preconnect });
   const source: AccountPcsSource = {
+    store: memoryAccountStore(),
     account: async () => "acct",
     list: async () => ({ account: "acct", pcs: [pc] }),
     admit: async () => {},
@@ -498,6 +500,91 @@ it("starts no sidebar PC link until a press, which starts and completes exactly 
   }
 }, 2000);
 
+it("keeps manual Add but never auto-links another PC with unreadable denials", async () => {
+  const rows = [OTHER_ID, "c".repeat(32)].map((server_id) => ({ server_id, server_public_key: "key", relay: "wss://relay-ap.ovis.sh", name: server_id }));
+  const db = memoryAccountStore();
+  const reading = Promise.withResolvers<never>(), refresh = Promise.withResolvers<never>();
+  let reads = 0;
+  const source: AccountPcsSource = { store: { ...db, get: () => (++reads === 1 ? reading : refresh).promise }, account: async () => "acct", list: async () => ({ account: "acct", pcs: rows }), admit: async () => {} };
+  autoLink = true; nextState = "ready";
+  const starts: string[] = [];
+  customStart = async ({ server_id }) => { starts.push(server_id); throw new Api.ApiError("/start", 403, "denied", "account_pc_declined"); };
+  const savedFetch = globalThis.fetch;
+  globalThis.fetch = Object.assign(async () => Response.json({ account: "acct" }), { preconnect: savedFetch.preconnect });
+  try {
+    await page.render(createElement(SettingsProvider, { children: createElement(SidebarAccountPcs, { machines: [LOCAL_MACHINE], source, onAdded: () => {} }) }));
+    expect(page.container.querySelectorAll("[data-pc-state=ready]").length).toBe(2);
+    expect(page.container.querySelector("[data-pc-state=ready] button")).toBeNull();
+    await act(async () => { reading.reject(new Error("unreadable")); });
+    expect(page.container.querySelectorAll("[data-pc-state=ready] button").length).toBe(2);
+    await act(async () => {
+      page.window.dispatchEvent(new page.window.Event("blur"));
+      page.window.dispatchEvent(new page.window.Event("focus"));
+    });
+    expect(reads).toBe(2);
+    expect(page.container.querySelectorAll("[data-pc-state=ready] button").length).toBe(2);
+    await act(async () => { refresh.reject(new Error("still unreadable")); });
+    expect(starts).toEqual([]);
+    const manual = page.container.querySelectorAll<HTMLButtonElement>("[data-pc-state=ready] button");
+    expect(manual.length).toBe(2);
+    await act(async () => manual[0]!.click());
+    expect(starts).toEqual([OTHER_ID]);
+  } finally { globalThis.fetch = savedFetch; customStart = null; }
+}, 5000);
+
+it("clearing every cache never asks again for a declined sidebar link", async () => {
+  const pc = { server_id: OTHER_ID, server_public_key: "key", relay: "wss://relay-ap.ovis.sh", name: "Desk" };
+  const source = { store: memoryAccountStore(), account: async () => "acct", list: async () => ({ account: "acct", pcs: [pc] }), admit: async () => {} };
+  const starts: string[] = [];
+  autoLink = true;
+  nextState = "ready";
+  customStart = async ({ server_id }) => { starts.push(server_id); throw new Api.ApiError("/start", 403, "denied", "account_pc_declined"); };
+  const savedFetch = globalThis.fetch;
+  globalThis.fetch = Object.assign(async () => Response.json({ account: "acct" }), { preconnect: savedFetch.preconnect });
+  const storage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: page.window.localStorage });
+  try {
+    for (const visit of [1, 2, 3]) {
+      if (visit === 3) { page.window.localStorage.clear(); page.window.sessionStorage.clear(); }
+      await page.render(createElement(SettingsProvider, { children: createElement(SidebarAccountPcs, { key: visit, source, machines: [LOCAL_MACHINE], onAdded: () => {} }) }));
+      expect(page.one("[data-pc-state]").getAttribute("data-pc-state")).toBe("ready");
+      expect(starts).toEqual([OTHER_ID]);
+    }
+  } finally {
+    if (storage) Object.defineProperty(globalThis, "localStorage", storage); else Reflect.deleteProperty(globalThis, "localStorage");
+    globalThis.fetch = savedFetch;
+    customStart = null;
+  }
+}, 5000);
+
+it("imports a second sidebar decline before auto-link even with existing decisions", async () => {
+  const pc = { server_id: OTHER_ID, server_public_key: "key", relay: "wss://relay-ap.ovis.sh", name: "Desk" };
+  const source = { store: memoryAccountStore(), account: async () => "acct", list: async () => ({ account: "acct", pcs: [pc] }), admit: async () => {} };
+  // One PC was denied by this version, another by an earlier version in the same browser.
+  await source.store.set("declined_links", { [`acct:${OWN_ID}:older`]: "" });
+  page.window.localStorage.setItem(`ovis:declined-pc:acct:${OWN_ID}:${OTHER_ID}`, "");
+  const starts: string[] = [];
+  autoLink = true;
+  nextState = "ready";
+  customStart = async ({ server_id }) => { starts.push(server_id); throw new Api.ApiError("/start", 403, "denied", "account_pc_declined"); };
+  const savedFetch = globalThis.fetch;
+  globalThis.fetch = Object.assign(async () => Response.json({ account: "acct" }), { preconnect: savedFetch.preconnect });
+  const storage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: page.window.localStorage });
+  try {
+    for (const visit of [1, 2, 3]) {
+      if (visit === 3) { page.window.localStorage.clear(); page.window.sessionStorage.clear(); }
+      await page.render(createElement(SettingsProvider, { children: createElement(SidebarAccountPcs, { key: visit, source, machines: [LOCAL_MACHINE], onAdded: () => {} }) }));
+      expect(page.one("[data-pc-state]").getAttribute("data-pc-state")).toBe("ready");
+      expect(starts).toEqual([]);
+    }
+  } finally {
+    if (storage) Object.defineProperty(globalThis, "localStorage", storage); else Reflect.deleteProperty(globalThis, "localStorage");
+    globalThis.fetch = savedFetch;
+    customStart = null;
+  }
+}, 5000);
+
 it("keeps a throttled automatic SidebarAccountPcs Add retry alive even when a delayed pre-Add tab update arrives during Retry-After", async () => {
   const pc = {
     server_id: OTHER_ID,
@@ -520,6 +607,7 @@ it("keeps a throttled automatic SidebarAccountPcs Add retry alive even when a de
   const savedFetch = globalThis.fetch;
   globalThis.fetch = Object.assign(async () => Response.json({ account: "acct" }), { preconnect: savedFetch.preconnect });
   const source: AccountPcsSource = {
+    store: memoryAccountStore(),
     account: async () => "acct",
     list: async () => ({ account: "acct", pcs: [pc] }),
     admit: async () => {},
@@ -588,6 +676,7 @@ it("retries automatic SidebarAccountPcs Add on a moved relay after a stale Add o
   const savedFetch = globalThis.fetch;
   globalThis.fetch = Object.assign(async () => Response.json({ account: "acct" }), { preconnect: savedFetch.preconnect });
   const source: AccountPcsSource = {
+    store: memoryAccountStore(),
     account: async () => "acct",
     list: async () => ({ account: "acct", pcs: listed }),
     admit: async () => {},
@@ -678,6 +767,7 @@ it("retries automatic SidebarAccountPcs Add when the only PC is removed and re-a
   const savedFetch = globalThis.fetch;
   globalThis.fetch = Object.assign(async () => Response.json({ account: "acct" }), { preconnect: savedFetch.preconnect });
   const source: AccountPcsSource = {
+    store: memoryAccountStore(),
     account: async () => "acct",
     list: async () => ({ account: "acct", pcs: listed }),
     admit: async () => {},

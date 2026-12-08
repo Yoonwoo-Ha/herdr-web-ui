@@ -1,3 +1,4 @@
+import { shellRoute } from "./shellRoute.ts";
 import { afterEach, beforeEach, describe, expect, it, setSystemTime, spyOn } from "bun:test";
 import type { ReactElement } from "react";
 import { FakeAccountService, WEB_REDIRECT } from "../../../shared/account-service-fake.ts";
@@ -132,8 +133,8 @@ describe("signing in from a marked pairing's failure screen", () => {
     const { offer, accountStore, opened, first, state, returnUrl, comeBack } = await stoppedForSignIn();
     expect(first.current().state).toMatchObject({ kind: "failed", failure: "sign-in-first", account: { kind: "signing-in", provider: "google" } });
     expect((await accountStore.get("pending"))?.[state]?.pairing?.offer).toEqual(offer);
-    // the pairing waits in the account store, never in this tab's session storage (which holds only the tab's launch mark)
-    expect([...browser.sessionStore.keys()].filter((key) => key !== "ovis-launched")).toEqual([]);
+    // the pairing waits in the account store, never in this tab's session storage
+    expect([...browser.sessionStore]).toEqual([["ovis-launched", "1"]]);
     const { front, pcPage } = await comeBack(await returnUrl());
     // the front page, where the service sends a browser back, only hands the pairing on
     expect(front.current().state.kind).not.toBe("confirm");
@@ -206,7 +207,7 @@ describe("signing in from a marked pairing's failure screen", () => {
     const { offer, state, comeBack, scanAgain } = await stoppedForSignIn();
     const { pcPage } = await comeBack(`${ORIGIN}/#error=access_denied&state=${state}`);
     await until(() => pcPage.failure() === "sign-in-first");
-    expect(browser.sessionStore.has("ovis-pairing-return")).toBe(false);
+    expect((shellRoute().handoff !== undefined)).toBe(false);
     const later = await scanAgain(offer);
     await until(() => later.current().state.kind === "confirm");
     expect(later.current().state).toMatchObject({ kind: "confirm", offer });
@@ -215,13 +216,13 @@ describe("signing in from a marked pairing's failure screen", () => {
   it("leaves another PC's scan alone, drops the note there, and asks about the first PC afresh", async () => {
     const { offer, state, handOnly, scanAgain } = await stoppedForSignIn();
     await handOnly(`${ORIGIN}/#error=access_denied&state=${state}`);
-    expect(browser.sessionStore.has("ovis-pairing-return")).toBe(true);
+    expect((shellRoute().handoff !== undefined)).toBe(true);
     const otherKey = generateKeyPair().publicKey;
     const other: RelayOffer = { v: 1, server_id: deriveServerId(otherKey), server_public_key: exportPublicKey(otherKey), relay: "wss://relay.ovis.sh", name: "Lab", code: "654321", admission: 1 };
     const otherPage = await scanAgain(other);
     await until(() => otherPage.current().state.kind === "confirm");
     expect(otherPage.current().state).toMatchObject({ kind: "confirm", offer: other });
-    expect(browser.sessionStore.has("ovis-pairing-return")).toBe(false);
+    expect((shellRoute().handoff !== undefined)).toBe(false);
     const first = await scanAgain(offer);
     await until(() => first.current().state.kind === "confirm");
     expect(first.current().state).toMatchObject({ kind: "confirm", offer });
@@ -237,7 +238,7 @@ describe("signing in from a marked pairing's failure screen", () => {
     });
     const { pcPage } = await comeBack(await returnUrl());
     await until(() => pcPage.current().state.kind === "forged");
-    expect(browser.sessionStore.has("ovis-pairing-return")).toBe(false);
+    expect((shellRoute().handoff !== undefined)).toBe(false);
     const later = await scanAgain(offer);
     await until(() => later.current().state.kind === "confirm");
     expect(later.failure()).toBeNull();
@@ -251,7 +252,7 @@ describe("signing in from a marked pairing's failure screen", () => {
     setSystemTime(new Date(start + 2 * 60_000));
     const sameLink = await scanAgain(offer);
     await until(() => sameLink.failure() === "scan-expired");
-    expect(browser.sessionStore.has("ovis-pairing-return")).toBe(false);
+    expect((shellRoute().handoff !== undefined)).toBe(false);
     const newCode = await scanAgain({ ...offer, code: "999999" });
     await until(() => newCode.current().state.kind === "confirm");
   });
@@ -261,7 +262,7 @@ describe("signing in from a marked pairing's failure screen", () => {
     await handOnly(`${ORIGIN}/#error=access_denied&state=${state}`);
     const bare = page(`${ORIGIN}/s/${offer.server_id}/`, accountStore, fake, opened, []);
     await bare.mounted;
-    expect(browser.sessionStore.has("ovis-pairing-return")).toBe(false);
+    expect((shellRoute().handoff !== undefined)).toBe(false);
     const fresh = await scanAgain(offer);
     await until(() => fresh.current().state.kind === "confirm");
     expect(fresh.failure()).toBeNull();
@@ -378,7 +379,7 @@ describe("signing in from a marked pairing's failure screen", () => {
     const newCode = await scanAgain({ ...offer, code: "999999" });
     await until(() => newCode.current().state.kind === "confirm");
     expect(newCode.failure()).toBeNull();
-    expect(browser.sessionStore.has("ovis-pairing-return")).toBe(false);
+    expect((shellRoute().handoff !== undefined)).toBe(false);
   });
 
   it("hands the pairing on as soon as the sign-in is traded, while the account's directory read still waits", async () => {
@@ -388,7 +389,7 @@ describe("signing in from a marked pairing's failure screen", () => {
     const front = page(await returnUrl(), accountStore, fake, opened, [], [], [], holdsDirectory);
     await until(() => front.navigated.length === 1);
     expect(new URL(front.navigated[0]!, ORIGIN).pathname).toBe(`/s/${offer.server_id}/`);
-    expect(browser.sessionStore.has("ovis-pairing-return")).toBe(true);
+    expect((shellRoute().handoff !== undefined)).toBe(true);
   });
 
   it("keeps the sign-in but drops its pairing's handoff when another PC's link opens while the code is traded", async () => {
@@ -411,7 +412,7 @@ describe("signing in from a marked pairing's failure screen", () => {
     release();
     await front.mounted;
     expect(front.navigated).toEqual([]);
-    expect(browser.sessionStore.has("ovis-pairing-return")).toBe(false);
+    expect((shellRoute().handoff !== undefined)).toBe(false);
     expect(front.current().state).toMatchObject({ kind: "confirm", offer: other });
     expect(await accountStore.get("session")).toBeDefined();
     expect(offer.server_id).not.toBe(other.server_id);

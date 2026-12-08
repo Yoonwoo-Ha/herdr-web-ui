@@ -1,3 +1,4 @@
+import { visitPcList } from "./relay-qa-list.ts";
 /**
  * A device's press on the join sheet of a PC new in its account (added in one press, inside `new_until`), in a real
  * browser at a phone's width (390, touch) and a PC's (1440). The hosted shell is dist-shell/, served as Cloudflare Pages
@@ -159,10 +160,8 @@ async function device(browser: Browser, site: string, size: Size, way: Way): Pro
 
   if (way === "address") await page.goto(`${APP}/s/${pc.id}/`, { waitUntil: "domcontentloaded" });
   else if (way === "row") {
-    // My PCs, the front page a PC was left for (Back, Cancel: shell.tsx FRONT_CHOSEN), which launches nothing
-    await page.evaluate(() => sessionStorage.setItem("ovis-front-chosen", "1"));
-    await page.goto(`${APP}/`, { waitUntil: "domcontentloaded" });
-    await page.reload({ waitUntil: "domcontentloaded" });
+    // My PCs, the front page a PC was left for (Back or Cancel), which launches nothing
+    await visitPcList(page);
     await page.locator('main.relay-add-screen[data-account-state="signed-in"] a.relay-add-saved-pc').filter({ hasText: "Desk" }).click();
   }
   const sheet = page.locator('[role=dialog][data-add-pc-phase="confirm"]');

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import type { Machine } from "../../../shared/machines.ts";
 import { accountNow, AccountService, SignedOutError } from "./service.ts";
-import { indexedAccountStore } from "./store.ts";
+import { indexedAccountStore, type AccountStore } from "./store.ts";
 import { ACCOUNT_PCS_CHANGED_EVENT, myPcs } from "./myPcs.ts";
 import { ApiError, checkAccountPcs, pairAccountPc, startAccountPc, type AccountPcEntry, type AccountPcState } from "../api.ts";
 import { useT } from "../i18n.ts";
@@ -13,6 +13,7 @@ export type AccountPcRow = AccountPcEntry & { readonly new_until?: string | null
 
 /** The account as this list uses it: its PCs that a device can pair with (key and relay from the directory), and the admission that vouches for this PC. */
 export interface AccountPcsSource {
+  readonly store?: AccountStore;
   /** the account's PCs with a key and relay to pair with, and the account they were read under; null when this page is not signed in */
   list(): Promise<{ account: string; pcs: readonly AccountPcRow[] } | null>;
   /** the account this page is signed in to; null when it is not */

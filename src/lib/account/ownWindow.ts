@@ -132,9 +132,9 @@ export function addOwnSignInMethod(provider: AccountProvider, session: AccountSe
 export const carriesReturn = (params: string): boolean => stateOf(params) !== null;
 
 /** The callback page's return, read once, with the code taken out of its address at once. */
-export function takeReturn(location: Pick<Location, "search">, history: Pick<History, "replaceState">): string {
+export function takeReturn(location: Pick<Location, "search">, history: Pick<History, "replaceState"> & Partial<Pick<History, "state">>): string {
   const params = location.search;
-  history.replaceState(null, "", CALLBACK_PATH);
+  history.replaceState(history.state ?? null, "", CALLBACK_PATH);
   return params;
 }
 

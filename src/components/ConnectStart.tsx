@@ -122,7 +122,7 @@ export function relayTabPcs(devices: readonly SavedPc[], account: readonly MyPc[
     const row = listed.get(device.server_id);
     return { server_id: device.server_id, name: device.name, display: pcRow({ pc: row, savedOutdated: device.outdated, probe: checked.get(device.server_id), unread }), saved: true };
   });
-  const more = (account ?? []).filter((pc) => !pc.paired && pc.join !== undefined && !own.some((row) => row.server_id === pc.server_id) && removed[pc.server_id] !== "hidden")
+  const more = (account ?? []).filter((pc) => !pc.paired && pc.join !== undefined && !own.some((row) => row.server_id === pc.server_id))
     .map((pc): RelayTabPc => ({ server_id: pc.server_id, name: pc.name, display: pcRow({ pc, removed: removed[pc.server_id] === "removed", probe: checked.get(pc.server_id), unread }), saved: false }));
   const rows = [...own, ...more];
   const kept = known.filter((pc) => !rows.some((row) => row.server_id === pc.server_id) && removed[pc.server_id] !== "hidden")

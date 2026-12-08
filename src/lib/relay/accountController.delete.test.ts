@@ -1,3 +1,4 @@
+import { setShellRoute } from "./shellRoute.ts";
 import { createShellTestPage } from "./shell.test.tsx";
 import { afterEach, beforeEach, describe, expect, it, jest } from "bun:test";
 import type { ReactElement } from "react";
@@ -659,7 +660,7 @@ describe("deleting the account from the hosted shell", () => {
     });
 
     it("coalesces stalled key registration so directory refresh publishes immediately, upgrades on late completion, and aborts hung challenges", async () => {
-      browser.sessionStore.set("ovis-front-chosen", "1");
+      setShellRoute({ list: true });
       let now = Date.now();
       Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: { isNativePlatform: () => true, getPlatform: () => "ios", PluginHeaders: [{ name: "OvisAuth" }], nativePromise: async () => ({ idToken: "apple-id-token" }) } });
       const fake = new FakeAccountService(() => now);
@@ -766,7 +767,7 @@ describe("deleting the account from the hosted shell", () => {
     });
 
     it("releases a stalled signin_key storage read at ADMISSION_WAIT_MS and discards late Account Open upgrades after an account swap during store.list", async () => {
-      browser.sessionStore.set("ovis-front-chosen", "1");
+      setShellRoute({ list: true });
       let now = Date.now();
       Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: { isNativePlatform: () => true, getPlatform: () => "ios", PluginHeaders: [{ name: "OvisAuth" }], nativePromise: async () => ({ idToken: "apple-id-token" }) } });
       const fake = new FakeAccountService(() => now);
@@ -1007,7 +1008,7 @@ describe("deleting the account from the hosted shell", () => {
     });
 
     it("recovers device-key registration on a later refresh when an ordinary native sign-in times out before saving signin_key", async () => {
-      browser.sessionStore.set("ovis-front-chosen", "1");
+      setShellRoute({ list: true });
       const now = Date.now();
       Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: { isNativePlatform: () => true, getPlatform: () => "ios", PluginHeaders: [{ name: "OvisAuth" }], nativePromise: async () => ({ idToken: "apple-id-token" }) } });
       const fake = new FakeAccountService(() => now);
