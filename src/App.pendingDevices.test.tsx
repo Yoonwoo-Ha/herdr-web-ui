@@ -209,15 +209,16 @@ it("takes that line away once the same device is approved on its next try", asyn
   });
 });
 
-it("keeps that line when another device of the same name is approved", async () => {
+it("takes that line away when the same browser tries again with a new key and is approved", async () => {
   const wrong = refusal(409, "wrong_digits");
-  await withRemoteRequest([wrong.answer, () => Response.json({ ok: true, device_id: "other-device" })], async ({ refused, ask, approve }) => {
+  await withRemoteRequest([wrong.answer, () => Response.json({ ok: true, device_id: "new-device" })], async ({ refused, ask, approve }) => {
     await ask("waiting");
     await approve(wrong.read);
     expect(refused()).toHaveLength(1);
-    await ask("other", "other-key");
+    // Try again on the new device makes a new key: what stays the same is the name it shows
+    await ask("again", "retry-key");
     await approve();
-    expect(refused()).toHaveLength(1);
+    expect(refused()).toHaveLength(0);
   });
 });
 

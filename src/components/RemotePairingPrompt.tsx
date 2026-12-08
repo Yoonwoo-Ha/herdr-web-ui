@@ -22,7 +22,7 @@ const wrongPick = (reason: unknown): boolean => reason instanceof ApiError && re
 export function RemotePairingPrompt({ pairings, pcName }: { readonly pairings: readonly RemotePairingRequest[]; readonly pcName?: string | undefined }) {
   const t = useT();
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
-  const [refused, setRefused] = useState<readonly Pick<RemotePairingRequest, "id" | "label" | "key">[]>([]);
+  const [refused, setRefused] = useState<readonly Pick<RemotePairingRequest, "id" | "label">[]>([]);
   const hide = (id: string): void => setHidden((ids) => new Set([...ids, id]));
   const request = pairings.find((pairing) => pairing.choices.length === 3 && !hidden.has(pairing.id));
   return (
@@ -38,9 +38,10 @@ export function RemotePairingPrompt({ pairings, pcName }: { readonly pairings: r
       ))}
       {request !== undefined && (
         <RemotePairingCard key={request.id} request={request} pcName={pcName} onLater={() => hide(request.id)}
-          // the same device (its key, not its name) let in on its next try: what was said of its wrong pick is over
-          onApproved={() => setRefused((list) => list.filter((item) => item.key !== request.key))}
-          onRefused={() => { hide(request.id); setRefused((list) => [...list.filter((item) => item.id !== request.id), { id: request.id, label: request.label, key: request.key }]); }} />
+          // the same device let in on its next try: what was said of its wrong pick is over. Its name is what stays the same:
+          // each Try again on the new device makes a new key
+          onApproved={() => setRefused((list) => list.filter((item) => item.label !== request.label))}
+          onRefused={() => { hide(request.id); setRefused((list) => [...list.filter((item) => item.id !== request.id), { id: request.id, label: request.label }]); }} />
       )}
     </>
   );
