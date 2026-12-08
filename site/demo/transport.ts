@@ -446,7 +446,7 @@ function readRoster(): Machine[] {
   return machines.map((machine) => {
     const order = orderOf(machine.id);
     const { source_boot_id: _proof, ...withoutId } = machine;
-    const rest = DEVICE_STATE !== null && machine.kind === "local" ? { ...withoutId, server_id: demoRelayServerId() } : withoutId;
+    const rest = machine.kind === "local" ? { ...withoutId, server_id: demoRelayServerId() } : withoutId;
     if (order.legacy) return { ...rest, snapshot: readSnapshot(machine) };
     if (order.epoch !== order.accepted) return { ...rest, snapshot: structuredClone(order.cached), source_boot_id: order.accepted };
     order.cached = readSnapshot(machine);

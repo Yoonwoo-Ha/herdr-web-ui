@@ -110,7 +110,7 @@ export interface OrbitNode {
   /** True only when confirmed offline/disconnected/errored (never true for unverified watch/portal/cookie devices). */
   readonly offline: boolean;
   /** Selector attribute value to highlight the matching row in PCs & devices; a link row's PC has none there. */
-  readonly targetKind: "machine" | "device" | "link";
+  readonly targetKind: "machine" | "device" | "link" | "account";
   readonly targetId: string;
 }
 
@@ -217,8 +217,9 @@ function nodePriority(node: OrbitNode): number {
   return 4;
 }
 
-/** Another PC the sidebar lists as a link row (no tree stands for it), with its row. */
+/** A PC without a roster group: its own link, or an account row that can be picked in Settings. */
 export interface OrbitLink {
+  readonly kind?: "account";
   readonly server_id: string;
   readonly name: string | null;
   readonly row: PcRow;
@@ -250,10 +251,10 @@ export function buildOrbitModel({
   const local = machines.find((machine) => machine.kind === "local");
   const remotes = machines.filter(isOrbitPc);
   // two PCs of one name told apart by the start of their relay IDs, over the PCs the map draws (the roster and its
-  // link rows), as the sidebar and My PCs tell them
+  // link and account rows), as the sidebar and My PCs tell them
   const tails = nameTails([
     ...machines.map((machine) => ({ key: `machine:${machine.id}`, name: machine.name, serverId: machine.relay?.server_id ?? machine.server_id })),
-    ...links.map((link) => ({ key: `link:${link.server_id}`, name: link.name ?? "", serverId: link.server_id })),
+    ...links.map((link) => ({ key: `${link.kind ?? "link"}:${link.server_id}`, name: link.name ?? "", serverId: link.server_id })),
   ]);
   const tailOf = (key: string): { readonly tail?: string } => {
     const tail = tails.get(key);
@@ -340,17 +341,17 @@ export function buildOrbitModel({
     });
   }
 
-  for (const { server_id, name, row } of links) {
-    // the word of its link row in the sidebar, which names no way it is reached
+  for (const { kind = "link", server_id, name, row } of links) {
+    // Both lists say the checked word. A ready account PC has not opened a route yet.
     const connected = row.word === "on";
     const offline = row.word === "off";
     const words = pcWordText(row.word, t);
     nodes.push({
-      id: `link:${server_id}`,
+      id: `${kind}:${server_id}`,
       kind: "pc",
-      label: name === null ? t("Unnamed PC") : tailedName(name, tails.get(`link:${server_id}`)),
-      ...(name === null ? {} : tailOf(`link:${server_id}`)),
-      route: connected ? row.answer?.route ?? "relay" : offline ? "offline" : "unknown",
+      label: name === null ? t("Unnamed PC") : tailedName(name, tails.get(`${kind}:${server_id}`)),
+      ...(name === null ? {} : tailOf(`${kind}:${server_id}`)),
+      route: connected ? row.answer?.route ?? (kind === "account" ? "unknown" : "relay") : offline ? "offline" : "unknown",
       // a time only for a PC that is on: a check that answered says nothing of one that would not open
       rttMs: connected ? row.answer?.rttMs ?? null : null,
       status: row.dot ?? null,
@@ -361,7 +362,7 @@ export function buildOrbitModel({
       blocked: 0,
       connected,
       offline,
-      targetKind: "link",
+      targetKind: kind,
       targetId: server_id,
     });
   }

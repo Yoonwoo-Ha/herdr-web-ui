@@ -10,7 +10,7 @@ import type { RelayStatus } from "../../shared/protocol.ts";
 import { useT } from "../lib/i18n.ts";
 import { lazyComponent } from "../lib/lazyChunk.ts";
 import type { OrbitLink } from "../lib/relayOrbitLayout.ts";
-import { useLinkPcs, useMachineRow } from "./PagePcs.tsx";
+import { useLinkPcs, useMachineRow, usePagePcs } from "./PagePcs.tsx";
 import { RenderBoundary } from "./RenderBoundary.tsx";
 import { SettingsGroup, SettingsQuery, SettingsRow, Toggle } from "./SettingsControls.tsx";
 import { StatusDot } from "./StatusDot.tsx";
@@ -27,7 +27,7 @@ export const RelayOrbitDialog = lazyComponent(() => import("./RelayOrbitDialog.t
 
 export interface OrbitTarget {
   /** `link`: a PC the sidebar lists as a link row, which has no row in this list */
-  readonly kind: "machine" | "device" | "link";
+  readonly kind: "machine" | "device" | "link" | "account";
   readonly id: string;
 }
 
@@ -40,7 +40,7 @@ export function useOrbitSelection(): readonly [OrbitTarget | null, (target: Orbi
   const [selected, select] = useState<OrbitTarget | null>(null);
   useLayoutEffect(() => {
     if (selected === null || selected.kind === "link") return;
-    const attr = selected.kind === "machine" ? "data-machine" : "data-device";
+    const attr = selected.kind === "machine" ? "data-machine" : selected.kind === "account" ? "data-account-pc" : "data-device";
     for (const row of document.querySelectorAll<HTMLElement>(`.settings-dialog [${attr}]`)) {
       if (row.getAttribute(attr) !== selected.id) continue;
       row.scrollIntoView?.({ block: "nearest" });
@@ -96,10 +96,12 @@ export function isOrbitPc(machine: Machine): boolean {
   return machine.kind !== "local";
 }
 
-/** The other PCs the sidebar lists as link rows, each with its row (PagePcs.useLinkPcs): the map draws them too. */
+/** PCs without roster groups, with the same rows the page shows in its link and account lists. */
 export function useOrbitLinks(machines: readonly Machine[]): readonly OrbitLink[] {
   const links = useLinkPcs(machines);
-  return links.pcs.map((pc) => ({ server_id: pc.server_id, name: pc.name, row: links.rowOf(pc.server_id) }));
+  const { accountPcs } = usePagePcs();
+  return [...links.pcs.map((pc) => ({ server_id: pc.server_id, name: pc.name, row: links.rowOf(pc.server_id) })),
+    ...accountPcs.map(({ pc, row }) => ({ kind: "account" as const, server_id: pc.server_id, name: pc.name, row }))];
 }
 
 /** A device the map counts as connected: one of its sessions is up, or it is the device that asks. */

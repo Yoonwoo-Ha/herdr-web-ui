@@ -46,7 +46,7 @@ export function HeaderPcSwitch({ name, className, machines, listed = machines, s
   const sheet = useMediaQuery(SHEET_QUERY);
   const [exit] = useState(() => addPcExit({ nativeApp: inNativeApp(), relayShell: shellMode() === "relay", pathname: window.location.pathname }));
   const warning = logoutWarningText(logoutWarning, t);
-  const links = otherPcRows(page.hosted.pcs, page.desktop?.pcs ?? [], listed, [], serverIdOfPath(window.location.pathname));
+  const links = otherPcRows(page.hosted.pcs, page.desktop?.pcs ?? [], listed, serverIdOfPath(window.location.pathname));
   if (machines.length + links.length < 2 && exit === null) return <span className={className}>{name}<MachineLogoutMark text={warning} /></span>;
   const tails = nameTails([
     ...machines.map((machine) => ({ key: machine.id, name: machine.name, serverId: machine.relay?.server_id ?? machine.server_id })),

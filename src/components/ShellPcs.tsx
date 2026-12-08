@@ -58,24 +58,21 @@ export function shellPcRows<T extends { readonly server_id: string; readonly dev
   return devices.filter((device) => device.server_id !== here && device.device_id !== null && keyIdOf(device.server_public_key) === device.server_id);
 }
 
-/**
- * The rows left once the PCs this page's PC already lists (the account's, added through the relay) are its groups
- * above, and the account's PCs it is adding (`accountRows`, SidebarAccountPcs.tsx) are rows of their own there.
- */
-export function unlistedShellPcs<T extends { readonly server_id: string }>(pcs: readonly T[], listed: readonly Pick<Machine, "server_id" | "relay" | "view_only">[], accountRows: readonly string[] = []): readonly T[] {
+/** Links this device still needs after the roster's driveable trees are listed. */
+export function unlistedShellPcs<T extends { readonly server_id: string }>(pcs: readonly T[], listed: readonly Pick<Machine, "server_id" | "relay" | "view_only">[]): readonly T[] {
   // A watched PC keeps this device's own link. The own desktop window's roster has already removed
   // view_only for its own_window_drives PCs, so it lists those in the tree instead.
-  const ids = new Set([...listed.filter((machine) => machine.view_only !== true).flatMap((machine) => [machine.relay?.server_id, machine.server_id]), ...accountRows]);
+  const ids = new Set(listed.filter((machine) => machine.view_only !== true).flatMap((machine) => [machine.relay?.server_id, machine.server_id]));
   return pcs.some((pc) => ids.has(pc.server_id)) ? pcs.filter((pc) => !ids.has(pc.server_id)) : pcs;
 }
 
 /**
  * The sidebar's other PCs: this device's own pairings (`saved`), then the PCs the desktop app's window opens with its
  * own key (`keyed`, account/desktopPcs.ts), leaving out the page's own PC (`here`), a PC shown twice, and what
- * unlistedShellPcs leaves out (a PC the page's PC drives, one being added).
+ * unlistedShellPcs leaves out (a PC the page's PC drives).
  */
-export function otherPcRows<T extends { readonly server_id: string }>(saved: readonly T[], keyed: readonly T[], listed: readonly Pick<Machine, "server_id" | "relay" | "view_only">[], accountRows: readonly string[], here: string | null): T[] {
-  const own = unlistedShellPcs(saved, listed, accountRows);
+export function otherPcRows<T extends { readonly server_id: string }>(saved: readonly T[], keyed: readonly T[], listed: readonly Pick<Machine, "server_id" | "relay" | "view_only">[], here: string | null): T[] {
+  const own = unlistedShellPcs(saved, listed);
   return pcOpenOrder(own, unlistedShellPcs(keyed, listed).filter((pc) => pc.server_id !== here));
 }
 

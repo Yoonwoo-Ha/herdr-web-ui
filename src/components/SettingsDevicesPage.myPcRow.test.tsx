@@ -10,6 +10,8 @@ import * as Api from "../lib/api.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { DEVICES_CHANGED_EVENT } from "../lib/useRelay.ts";
 import { DevicesPanel } from "./DevicesPanel.tsx";
+import { memoryAccountStore } from "../lib/account/store.ts";
+import { PagePcs } from "./PagePcs.tsx";
 import { MyPcRow, MyPcRows } from "./SettingsDevicesPage.tsx";
 
 const ssh = { id: "box", kind: "ssh", name: "Box", enabled: true, state: "connected", snapshot: null, error: null, action_required: null, server_id: "c".repeat(32) } as unknown as Machine;
@@ -95,8 +97,15 @@ it("tells this PC, a PC it reaches and the account's PCs of one name apart by th
   const here = { ...ssh, id: "local", kind: "local", name: "Desk", server_id: `0105${"a".repeat(28)}` } as Machine;
   const reached = { ...ssh, name: "Desk", server_id: `29c6${"b".repeat(28)}` } as Machine;
   const listed = (server_id: string, name: string): MyPc => ({ server_id, name, offline: false, outdated: false, last_seen_at: null, added_at: null, listed: true, joined: true, paired: false, linked: false });
-  await page.render(createElement(SettingsProvider, null, createElement(MyPcRows, { machines: [here, reached], account: "acct", accountPcs: [listed(`77ab${"c".repeat(28)}`, "desk"), listed("d".repeat(32), "Laptop")],
-    accountReachable: false, onAccountChanged: () => {}, relayKey: "", watching: false, onSetup: () => {} })));
+  const pcs = [listed(`77ab${"c".repeat(28)}`, "desk"), listed("d".repeat(32), "Laptop")];
+  const source = { store: memoryAccountStore(), account: async () => "acct", list: async () => ({ account: "acct", pcs: pcs.map(pc => ({ ...pc, server_public_key: "key", relay: "wss://relay.example" })) }), admit: async () => {} };
+  const savedFetch = globalThis.fetch;
+  globalThis.fetch = Object.assign(async () => Response.json({ account: "acct", phase: "online", blocked: null, pcs: [] }), { preconnect: savedFetch.preconnect });
+  try {
+    await page.render(<SettingsProvider><PagePcs shown machines={[here, reached]} onAdded={() => {}} accountSource={source}>
+      <MyPcRows machines={[here, reached]} accountPcs={pcs} accountReachable={false} onAccountChanged={() => {}} relayKey="" watching={false} onSetup={() => {}} />
+    </PagePcs></SettingsProvider>);
+  } finally { globalThis.fetch = savedFetch; }
   expect([...document.querySelectorAll(".settings-label")].map((label) => label.textContent)).toEqual(["Desk · 0105This PC", "Desk · 29c6SSH", "desk · 77abPC", "LaptopPC"]);
   // Remove PC's confirm names the row's PC with its tail too
   await act(async () => { document.querySelector<HTMLButtonElement>(".devices-row-menu")!.click(); });
@@ -115,7 +124,7 @@ it("puts the device list's Check now at the end of this PC's own row, on the lin
   // as the page wires them (DevicesPage): this PC's row hands over its end, and the list under it puts Check now there
   function Page() {
     const [slot, setSlot] = useState<HTMLDivElement | null>(null);
-    return createElement(MyPcRows, { machines: [here], account: null, accountPcs: null, accountReachable: true, onAccountChanged: () => {}, relayKey: "", watching: false, onSetup: () => {}, selfAction: setSlot },
+    return createElement(MyPcRows, { machines: [here], accountPcs: null, accountReachable: true, onAccountChanged: () => {}, relayKey: "", watching: false, onSetup: () => {}, selfAction: setSlot },
       createElement(DevicesPanel, { auth: null, checkSlot: slot }));
   }
   /** every Check now on the page, by the row it is in */

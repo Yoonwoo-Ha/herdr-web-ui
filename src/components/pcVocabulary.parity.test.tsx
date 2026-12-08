@@ -26,7 +26,7 @@ import { NO_ROSTER_MS } from "../lib/relay/pcHub.ts";
 import { MyPcs, relayTabPcs } from "./ConnectStart.tsx";
 import { MachineSidebar } from "./MachineSidebar.tsx";
 import { RelayShellCardContent } from "./RelayShellScreens.tsx";
-import { PagePcs, usePagePcWorking } from "./PagePcs.tsx";
+import { PagePcs, usePagePcRow, usePagePcWorking } from "./PagePcs.tsx";
 import { RelayAdmissionTimeoutError } from "../../shared/relay-channel.ts";
 import { ShellPcs } from "./ShellPcs.tsx";
 import { createDeviceListStore, RelayOrbitMap, RelayOrbitStage } from "./RelayOrbitMap.tsx";
@@ -55,6 +55,18 @@ function markup(node: ReactNode) {
   return host;
 }
 
+// Feed the row components the same page facts as their owner, including a desktop's failed open and retry.
+function SettingsAccountRow({ pc }: { pc: MyPc }) {
+  const row = usePagePcRow()(pc.server_id, { pc });
+  return <AccountPcRows rows={[{ pc, row }]} onChanged={noop} />;
+}
+function SidebarRow({ state, held }: { state: AccountPcState; held?: boolean | "unreadable" }) {
+  const pc = { server_id: id, name: "Desk", ...desk.join!, new_until: held === true ? seen : null, ...(held === "unreadable" ? { new_until_unreadable: true as const } : {}) };
+  const row = usePagePcRow()(id, { pc, accountCheck: { state, adding: false }, canAdd: true });
+  return <Sidebar.AccountPcRow pc={pc} row={row} tail={undefined} hidden={false} declined={false} failedWith={undefined} onAdd={noop}
+    pcs={{ pcs: [], added: () => undefined, stateOf: () => state, pairing: null, failure: null, add: async () => {} }} />;
+}
+
 // Read only the rendered status and real controls. A list-wide refresh or a manual pairing flow is not a row recheck/add.
 function renders(node: ReactNode, selector: string, word: string, actions: ("Check again" | "Add to this PC")[] = []) {
   const host = markup(node);
@@ -71,7 +83,7 @@ it.each(cases)("My PCs and account rows: $word from account and check facts", ({
   const status = new Map<string, PcStatus>(probe ? [[id, probe]] : []);
   renders(<MyPcs devices={[]} accountPcs={[pc]} checked={status} phone={phone} />, ".my-pc-state", word);
   renders(<AccountPcList pcs={[pc]} status={status} />, ".connection-text, .account-pc-state", word);
-  if (!probe || pc.offline || pc.outdated || pc.new_until) renders(<AccountPcRows pcs={[pc]} onChanged={noop} />, ".settings-description", word);
+  if (!probe || pc.offline || pc.outdated || pc.new_until) renders(<SettingsAccountRow pc={pc} />, ".settings-description", word);
 });
 
 it("link rows: a failed session and a known hold outrank the probe without inventing missing facts", () => {
@@ -153,10 +165,7 @@ it("Manage uses a directory heartbeat, not a live session; the new window outran
 });
 
 it("the account sidebar offers Add for a ready PC, never while held, offline or updating", () => {
-  const draw = (state: AccountPcState, word: string, held: boolean | "unreadable" = false) => renders(<Sidebar.AccountPcRow
-    pc={{ server_id: id, name: "Desk", ...desk.join!, new_until: held === true ? seen : null, ...(held === "unreadable" ? { new_until_unreadable: true as const } : {}) }} tail={undefined} hidden={false}
-    declined={false} failedWith={undefined} opens={false} onAdd={noop}
-    pcs={{ pcs: [], added: () => undefined, stateOf: () => state, pairing: null, failure: null, add: async () => {} }} />,
+  const draw = (state: AccountPcState, word: string, held: boolean | "unreadable" = false) => renders(<SidebarRow state={state} held={held} />,
     ".machine-state", word, word === "On" ? ["Add to this PC"] : []);
   draw("ready", "On"); draw("offline", "Off"); draw("outdated", "Update needed"); draw("ready", "New PC", true); draw("ready", "New PC", "unreadable");
 });
@@ -362,7 +371,7 @@ it("a PC removed here reads Removed with one Add back on the sidebar, the header
   await view(<PagePcs shown desktop={{ pcs: [{ server_id: id, name: "Desk" }], failures: new Map(), status: new Map(), accountOff: new Set(), signInAgain: null, account: "acct", remove: noop, restore: (key) => { restored.push(key); }, recheck: noop }}>
     <HeaderPcSwitch name="Local" className="test" machines={roster} selectedMachineId="here" onPick={() => { throw Error("Add back must not switch PC"); }} />
     {tree(roster)}
-    <ul><AccountPcRows pcs={[desk]} onChanged={noop} /></ul>
+    <ul><SettingsAccountRow pc={desk} /></ul>
     <RelayOrbitMap machines={roster} devices={devices} relayStatus={null} watching={false} guest={false} selectedTarget={null} onSelectTarget={noop} />
   </PagePcs>);
   const { sidebar, map } = sidebarAndMapPcs();
@@ -426,10 +435,9 @@ it("all PC-page lists show a failed desktop open over an answer and retry the sa
   const calls: string[] = [];
   const status = new Map<string, PcStatus>([[id, answered]]);
   const draw = (failures: Map<string, RelayFailure>) => view(<PagePcs shown desktop={{ pcs: [desk], failures, status, accountOff: new Set(), signInAgain: null, account: undefined, remove: () => {}, restore: () => {}, recheck: key => calls.push(key) }}>
-    <ul><MyPcRow machine={machine} outside={false} items={[]} /><AccountPcRows pcs={[desk]} onChanged={noop} /></ul>
+    <ul><MyPcRow machine={machine} outside={false} items={[]} /><SettingsAccountRow pc={desk} /></ul>
     <AccountPcList pcs={[desk]} status={status} />
-    <Sidebar.AccountPcRow pc={{ server_id: id, name: "Desk", ...desk.join! }} tail={undefined} hidden={false} declined={false} failedWith={undefined} opens={false} onAdd={noop}
-      pcs={{ pcs: [], added: () => undefined, stateOf: () => "ready", pairing: null, failure: null, add: async () => {} }} />
+    <SidebarRow state="ready" />
   </PagePcs>);
   await draw(new Map([[id, "pc-unresponsive"]]));
   const words = () => [...page.container.querySelectorAll(".settings-description,.connection-text,.account-pc-group .machine-state")].map(el => el.textContent);
@@ -630,9 +638,7 @@ it("keeps the account retry above its own row separator, outside the link", asyn
 });
 
 it("draws distinct account sidebar glyphs for held, off, failed and on PCs", () => {
-  const glyph = (state: AccountPcState, held = false) => markup(<Sidebar.AccountPcRow
-    pc={{ server_id: id, name: "Desk", ...desk.join!, new_until: held ? seen : null }} tail={undefined} hidden={false} declined={false} failedWith={undefined} opens={false} onAdd={noop}
-    pcs={{ pcs: [], added: () => undefined, stateOf: () => state, pairing: null, failure: null, add: async () => {} }} />)
+  const glyph = (state: AccountPcState, held = false) => markup(<SidebarRow state={state} held={held} />)
     .querySelector(".machine-title .status-dot")?.getAttribute("data-state");
   expect([glyph("ready", true), glyph("offline"), glyph("unreachable"), glyph("ready")]).toEqual(["needs-you", "offline", "failed", "ready"]);
 });

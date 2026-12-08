@@ -132,11 +132,7 @@ export function MachineSidebar(props: Props) {
   const listedPcs = props.allMachines ?? props.machines;
   // the PCs this page's PC lists itself, without the other PCs this page opens on their own sessions
   const ownListed = useMemo(() => listedPcs.filter((machine) => otherPcServer(machine.id) === null), [listedPcs]);
-  const [accountRows, setAccountRows] = useState<readonly string[]>([]);
   const accountLinks = new Set(accountPcs.flatMap((pc) => pc.open ? [] : [pc.server_id]));
-  // the page lists these PCs itself: the PC-side add of the account's PCs (SidebarAccountPcs) leaves them to it, and
-  // its rows being added never stand in for them
-  const listedHere = relayPage ? [] : accountRows;
   // every render: the front page's sweep changes its findings in place. The list does nothing for an unchanged set
   // a tree open now stays one when its check finds the PC off: it reads Off with Check again, and its session takes the
   // PC back by itself when it returns (a restart); one that is not open goes to its link row
@@ -146,27 +142,22 @@ export function MachineSidebar(props: Props) {
   }));
   useEffect(() => {
     if (!relayPage) return;
-    others?.setCandidates(unlistedShellPcs(pagePcs.pcs, ownListed, listedHere).flatMap((pc) => {
+    others?.setCandidates(unlistedShellPcs(pagePcs.pcs, ownListed).flatMap((pc) => {
       const { check, off } = rowReach({ status: pagePcs.found, accountOff: pagePcs.accountOff }, pc.server_id);
       return pc.relay === undefined || (off && !openTrees.has(pc.server_id)) || accountLinks.has(pc.server_id) ? [] : [{ server_id: pc.server_id, name: pc.name, relay: pc.relay, check }];
     }));
   });
-  const [accountShown, setAccountShown] = useState<readonly { readonly server_id: string; readonly name: string }[]>([]);
-  const byKey = useMemo(() => new Set(keyPcs?.pcs.map((pc) => pc.server_id)), [keyPcs?.pcs]);
-  const ownWays = new Set([...byKey, ...(relayPage ? pagePcs.pcs.map((pc) => pc.server_id) : [])]);
-  const { rowOf: linkRow, ...shellPcs } = useLinkPcs(listedPcs, listedHere);
+  const { rowOf: linkRow, ...shellPcs } = useLinkPcs(listedPcs);
   const [offMachines, otherMachines] = splitPcRows(props.machines, machine => machineRow(machine).word === "off");
   const [offLinks, otherLinks] = splitPcRows(shellPcs.pcs, pc => linkRow(pc.server_id).word === "off");
   const offCount = offMachines.length + offLinks.length;
   const [offOpen, setOffOpen] = useState(false);
-  // the account's rows stand in for this device's own links while those PCs are added: they open them as the links do
-  const ownLinks = useMemo(() => new Set(pagePcs.pcs.flatMap((pc) => accountPcs.some((row) => row.server_id === pc.server_id) ? [] : [pc.server_id])), [pagePcs.pcs, accountPcs]);
   // two PCs of one name, among the PCs this list draws, are told apart by the start of their relay IDs
   const tails = useMemo(() => nameTails([
     ...props.machines.map((machine) => ({ key: machine.id, name: machine.name, serverId: machine.relay?.server_id ?? machine.server_id })),
     ...shellPcs.pcs.map((pc) => ({ key: `pc:${pc.server_id}`, name: pc.name ?? "", serverId: pc.server_id })),
-    ...accountShown.map((pc) => ({ key: `pc:${pc.server_id}`, name: pc.name, serverId: pc.server_id })),
-  ]), [props.machines, shellPcs.pcs, accountShown]);
+    ...page.accountPcs.map(({ pc }) => ({ key: `pc:${pc.server_id}`, name: pc.name, serverId: pc.server_id })),
+  ]), [props.machines, shellPcs.pcs, page.accountPcs]);
   // the lone host goes unnamed only while it is drawn without its header: beside other PCs its name is shown, and found
   // a lost carrier is told on the PC's row, so the lone PC keeps it while it lasts
   const headerless = loneHost !== null && shellPcs.pcs.length === 0 && !props.carrierLost;
@@ -367,7 +358,7 @@ export function MachineSidebar(props: Props) {
   const pcRows = [
     ...otherMachines.map((machine) => group(machine, otherMachines)),
     <Fragment key="other-pcs">
-      {!props.watching && <SidebarAccountPcs machines={ownListed} hidden={filter.active} onAdded={props.actions.connectPc} onListed={setAccountRows} onRows={setAccountShown} tails={tails} openable={ownLinks} byKey={ownWays} />}
+      <SidebarAccountPcs hidden={filter.active} tails={tails} />
       <p className={loadingWords === null ? "visually-hidden" : "tree-state"} role="status">{loadingWords}</p>
       <ShellPcs {...shellPcs} pcs={otherLinks} tails={tails} failures={failures} reasons={accountReasons} />
       {!agentsOnly && keyPcs?.signInAgain && <DesktopSignInAgain key={keyPcs.signInAgain.sign_in_id} session={keyPcs.signInAgain} />}

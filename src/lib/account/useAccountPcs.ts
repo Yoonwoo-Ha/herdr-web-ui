@@ -1,22 +1,29 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 
 import type { Machine } from "../../../shared/machines.ts";
+import { apiFetch } from "../api-request-id.ts";
+import { pcAccountStatus } from "./join.ts";
 import { accountNow, AccountService, SignedOutError } from "./service.ts";
-import { indexedAccountStore, type AccountStore } from "./store.ts";
-import { ACCOUNT_PCS_CHANGED_EVENT, myPcs } from "./myPcs.ts";
-import { ApiError, checkAccountPcs, pairAccountPc, startAccountPc, type AccountPcEntry, type AccountPcState } from "../api.ts";
+import { ACCOUNT_SESSION_EVENT, indexedAccountStore, type AccountStore } from "./store.ts";
+import { ACCOUNT_PCS_CHANGED_EVENT, myPcs, type MyPc } from "./myPcs.ts";
+import { ApiError, fetchRelay, checkAccountPcs, pairAccountPc, startAccountPc, type AccountPcEntry, type AccountPcState } from "../api.ts";
 import { useT } from "../i18n.ts";
 import { deviceOs } from "../phone.ts";
 import { clearPcRemoved } from "../relay/removedPcs.ts";
 
 /** One of the account's PCs as the sidebar lists it. */
 export type AccountPcRow = AccountPcEntry & { readonly new_until?: string | null; readonly new_until_unreadable?: true };
+export type ListedAccountPc = AccountPcRow | MyPc;
+interface AccountListing {
+  readonly account: string;
+  readonly pcs: readonly ListedAccountPc[];
+}
 
 /** The account as this list uses it: its PCs that a device can pair with (key and relay from the directory), and the admission that vouches for this PC. */
 export interface AccountPcsSource {
   readonly store?: AccountStore;
-  /** the account's PCs with a key and relay to pair with, and the account they were read under; null when this page is not signed in */
-  list(): Promise<{ account: string; pcs: readonly AccountPcRow[] } | null>;
+  /** Pairing targets, or the whole directory including PCs without a verified target. */
+  list(view?: "directory"): Promise<AccountListing | null>;
   /** the account this page is signed in to; null when it is not */
   account(): Promise<string | null>;
   /** says, under the sign-in the list was read with, that this PC's server waits at `serverId` with `key` */
@@ -32,17 +39,16 @@ export function signedInAccount(service: Pick<AccountService, "session" | "forSi
     async account() {
       return (await service.session())?.account ?? null;
     },
-    async list() {
+    async list(view) {
       const session = await service.session();
       if (session === undefined) return null;
       bound = service.forSignIn(session);
       listedFor = session.account;
       const listed = await bound.listPcs();
-      const pcs = myPcs(listed, [], { now: accountNow() }).flatMap((pc): AccountPcRow[] => {
+      const pcs = myPcs(listed, [], { now: accountNow() }).flatMap((pc): ListedAccountPc[] => {
         // A directory entry alone cannot accept another device. Its first Add has a separate request card.
-        if (pc.joined !== true || pc.join === undefined) return [];
-        return [{ server_id: pc.server_id, name: pc.name, ...pc.join, ...(pc.new_until == null ? {} : { new_until: pc.new_until }),
-          ...(pc.new_until_unreadable ? { new_until_unreadable: true as const } : {}) }];
+        if (pc.joined !== true || pc.join === undefined) return view === "directory" ? [pc] : [];
+        return [{ ...pc, ...pc.join }];
       });
       return { account: session.account, pcs };
     },
@@ -83,6 +89,11 @@ const VALID_ACCOUNT_PC_STATES = new Set<AccountPcState>(["ready", "outdated", "o
 
 function targetTuple(pc: Pick<AccountPcEntry, "server_public_key" | "relay">): string {
   return `${pc.server_public_key}\n${pc.relay}`;
+}
+
+/** The PC's server needs the verified route, not this device's account directory observations. */
+function pairingTarget({ server_id, server_public_key, relay, name }: AccountPcEntry): AccountPcEntry {
+  return { server_id, server_public_key, relay, name };
 }
 
 function isValidSharedUpdate(value: unknown): value is SharedPcStateUpdate {
@@ -223,14 +234,14 @@ function failureWords(error: unknown, t: ReturnType<typeof useT>): string {
 }
 
 /**
- * The account's other PCs, read once `enabled`: each not in this app yet is asked on its own whether it would pair, so a
+ * `enabled` gates the directory read. With `canCheck`, each eligible PC not in this app yet is asked whether it would pair, so a
  * PC slow to answer (offline) holds no other row on Checking…. Add has this PC's server pair with it through the relay
  * once a member of the account approves it on another device (docs/account.md, "Adding a PC of your account"), then
  * hands the new PC to `onAdded`. With `expect`, only that account's PCs are kept, and a press asks nothing once this page
- * is signed in to another account or none. Nothing is read until this PC's own server id is known, so it never lists
- * itself; `enabled` going false ends a pairing under way.
+ * is signed in to another account or none. Reading the directory doesn't need this PC's relay; losing permission to
+ * check ends a pairing under way without losing the directory.
  */
-export function useAccountPcs({ machines, source, enabled = true, expect, refresh = 0, onAdded }: { machines: readonly Machine[]; source?: AccountPcsSource; enabled?: boolean; expect?: string; /** bumped to read the list again (a window that came back), with a pairing under way kept */ refresh?: number; onAdded: (machine: Machine) => void }): AccountPcs {
+export function useAccountPcs({ machines, source, enabled = true, canCheck = enabled, expect, refresh = 0, onAdded }: { machines: readonly Machine[]; source?: AccountPcsSource; enabled?: boolean; canCheck?: boolean; expect?: string; /** bumped to read the list again (a window that came back), with a pairing under way kept */ refresh?: number; onAdded: (machine: Machine) => void }): AccountPcs & { directory: readonly ListedAccountPc[] } {
   const t = useT();
   const account = useRef<AccountPcsSource | null>(null);
   account.current ??= source ?? signedInAccount();
@@ -355,27 +366,35 @@ export function useAccountPcs({ machines, source, enabled = true, expect, refres
       channel?.close();
     };
   }, []);
+  const [listing, setListing] = useState<AccountListing | null>(null);
   useEffect(() => {
-    if (!enabled) {
+    if (!enabled) { setListing(null); return; }
+    let live = true;
+    account.current!.list("directory").then(read => { if (live) setListing(read); }, (error: unknown) => {
+      console.warn("Ovis: the account's PCs could not be read", error instanceof Error ? error.name : error);
+      if (live) setListing(null);
+    });
+    return () => { live = false; };
+  }, [enabled, expect, refresh, changes]);
+  const read = enabled && (expect === undefined || listing?.account === expect) ? listing : null;
+  useEffect(() => {
+    if (!canCheck || (expect !== undefined && own === undefined)) {
       running.current?.abort();
+      setFailure(null);
       setPairing(null);
       setPcs(null);
       asks.current.clear();
       clearDeferredTimer(listed.current);
       listed.current = emptyRound();
-      return;
-    }
-    // with `expect` (the sidebar), nothing is listed until it knows which PC it is on, so it never lists itself
-    if (expect !== undefined && own === undefined) return;
-    let live = true;
-    account.current!.list().then((read) => {
-      if (!live || read === null) return;
-      if (expect !== undefined && read.account !== expect) { setPcs(null); return; }
+    } else if (read === null) {
+      // A directory read that failed doesn't cancel a pairing already under way.
+      setPcs(null);
+    } else {
       // a refresh of the same account keeps what each PC said and asks only the ones newly listed; another account,
       // or the list coming back after it was off, starts over
       const scope = `${own}\n${read.account}`;
       const now = Date.now();
-      const visible = read.pcs.filter((pc) => pc.server_id !== own);
+      const visible = read.pcs.filter((pc): pc is AccountPcRow => pc.server_id !== own && "server_public_key" in pc);
       if (listed.current.scope !== scope) {
         asks.current.clear();
         clearDeferredTimer(listed.current);
@@ -447,12 +466,8 @@ export function useAccountPcs({ machines, source, enabled = true, expect, refres
       }
       const round = listed.current;
       setPcs(visible.filter((pc) => !round.invalid.has(pc.server_id)));
-    }).catch((error: unknown) => {
-      console.warn("Ovis: the account's PCs could not be read", error instanceof Error ? error.name : error);
-      if (live) setPcs(null);
-    });
-    return () => { live = false; };
-  }, [own, enabled, expect, refresh, changes]);
+    }
+  }, [own, canCheck, read, expect]);
   const drainChecks = (round: Round): void => {
     while (listed.current === round && round.running < MAX_CHECKS_AT_ONCE && round.queue.length > 0) {
       const pc = round.queue.shift()!;
@@ -461,7 +476,7 @@ export function useAccountPcs({ machines, source, enabled = true, expect, refres
       const startedAt = Date.now();
       round.running += 1;
       const ask = nextAsk(pc.server_id);
-      checkAccountPcs([pc]).then(({ pcs: [checked] }) => {
+      checkAccountPcs([pairingTarget(pc)]).then(({ pcs: [checked] }) => {
         if (listed.current !== round || asks.current.get(pc.server_id) !== ask || checked === undefined) return;
         const target = round.targets.get(pc.server_id);
         if (target === undefined || target.tuple !== tuple || startedAt < target.lastAcceptedStartedAt) return;
@@ -531,17 +546,18 @@ export function useAccountPcs({ machines, source, enabled = true, expect, refres
     drainChecks(round);
   };
   useEffect(() => {
-    if (pcs === null) return;
+    if (!canCheck || pcs === null) return;
     const round = listed.current;
     // A signed PC still finishing its first Add cannot pair yet, even if its relay is reachable.
-    for (const pc of pcs) if (added(pc.server_id) === undefined && !round.asked.has(pc.server_id)) check(pc, round);
-  }, [pcs, machines, deferredTick]);
+    for (const pc of pcs) if (round.targets.get(pc.server_id)?.tuple === targetTuple(pc) && added(pc.server_id) === undefined && !round.asked.has(pc.server_id)) check(pc, round);
+  }, [canCheck, pcs, machines, deferredTick]);
   useEffect(() => () => { clearDeferredTimer(listed.current); listed.current = emptyRound(); }, []);
   useEffect(() => () => running.current?.abort(), []);
   /** this page is still signed in to the account the list was read for */
   const stillOurs = async (): Promise<boolean> => expect === undefined || await account.current!.account() === expect;
 
   const add = async (pc: AccountPcEntry): Promise<void> => {
+    if (!canCheck) return;
     const startedRound = listed.current;
     const startedTuple = targetTuple(pc);
     const startedTarget = startedRound.targets.get(pc.server_id);
@@ -557,7 +573,7 @@ export function useAccountPcs({ machines, source, enabled = true, expect, refres
         return;
       }
       abort.signal.throwIfAborted();
-      const { ticket, key, label } = await startAccountPc(pc);
+      const { ticket, key, label } = await startAccountPc(pairingTarget(pc));
       abort.signal.throwIfAborted();
       await account.current!.admit(pc.server_id, label, key);
       const machine = await pairAccountPc(ticket, () => setPairing((current) => current?.abort === abort ? { ...current, waiting: true } : current), abort.signal);
@@ -619,5 +635,62 @@ export function useAccountPcs({ machines, source, enabled = true, expect, refres
       setFailure({ server_id: pc.server_id, message: failureWords(error, t), ...(error instanceof ApiError && error.code !== null ? { code: error.code } : {}) });
     }
   };
-  return { pcs, added, stateOf: (serverId) => states.get(serverId), pairing, failure, add };
+  return { directory: read?.pcs ?? [], pcs, added, stateOf: (serverId) => canCheck ? states.get(serverId) : undefined, pairing, failure, add };
+}
+
+/** The page's one account-PC read. No PC is asked until this page is signed in and its own relay belongs to that account. */
+export function usePageAccountCheck(machines: readonly Machine[], onAdded: (machine: Machine) => void, watching: boolean, supplied?: AccountPcsSource) {
+  const [source] = useState(() => supplied ?? signedInAccount());
+  const asking = machines.find(machine => machine.kind === "local")?.server_id;
+  const mayAsk = !watching && asking !== undefined;
+  const [mine, setMine] = useState<string | null>(null);
+  // the sign-in this page keeps, read again when the window comes back (a sign-in finishes on the account's page in
+  // another tab)
+  const [reads, refreshAccount] = useReducer((count: number) => count + 1, 0);
+  useEffect(() => {
+    // a tab switch fires focus and visibilitychange together: one return is one read
+    let away = false;
+    const left = () => { away = true; };
+    const again = () => {
+      if (document.hidden) { away = true; return; }
+      if (!away) return;
+      away = false;
+      refreshAccount();
+    };
+    window.addEventListener("blur", left);
+    window.addEventListener("focus", again);
+    window.addEventListener(ACCOUNT_SESSION_EVENT, refreshAccount);
+    document.addEventListener("visibilitychange", again);
+    return () => {
+      window.removeEventListener("blur", left);
+      window.removeEventListener("focus", again);
+      window.removeEventListener(ACCOUNT_SESSION_EVENT, refreshAccount);
+      document.removeEventListener("visibilitychange", again);
+    };
+  }, []);
+  useEffect(() => {
+    let live = true;
+    source.account().then((read) => { if (live) setMine(read); }, () => { if (live) setMine(null); });
+    return () => { live = false; };
+  }, [reads, source]);
+  const [joinedAccount, setJoined] = useState<string | null>(null);
+  const [autoLink, setAutoLink] = useState(false);
+  useEffect(() => {
+    if (mine === null || !mayAsk) { setJoined(null); return; }
+    let live = true;
+    Promise.all([fetchRelay(), pcAccountStatus(apiFetch)]).then(([relay, pc]) => {
+      if (!live) return;
+      setAutoLink(relay.sidebar_auto_link_account_pcs === true);
+      // the relay off or blocked, or this PC in another account, ends checking (and a pairing under way); a relay still
+      // reconnecting (a PC waking up) leaves it as it was
+      if (relay.blocked !== null || relay.phase === "off" || pc.account !== mine) setJoined(null);
+      else if (relay.phase === "online") setJoined(mine);
+    // a read that failed says nothing of the relay or the account: what was known stays, and a pairing under way with it
+    }, () => undefined);
+    return () => { live = false; };
+  }, [mine, mayAsk, reads]);
+  const joined = mayAsk && mine !== null && mine === joinedAccount;
+  const pcs = useAccountPcs({ machines, source, enabled: mine !== null, canCheck: joined, ...(mine === null ? {} : { expect: mine }), refresh: reads, onAdded });
+  const accountCheck = mine === null ? null : { account: mine, joined, reads, autoLink, pcs, source, asking: asking ?? "" };
+  return { accountCheck, refreshAccount };
 }
