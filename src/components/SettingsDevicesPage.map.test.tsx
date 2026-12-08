@@ -8,7 +8,7 @@ import { afterEach, beforeAll, beforeEach, expect, it, spyOn } from "bun:test";
 import { act } from "react";
 
 import type { HealthAuth, PairedDevice, SecuritySummary } from "../../shared/access.ts";
-import type { Machine } from "../../shared/machines.ts";
+import { windowPcId, type Machine } from "../../shared/machines.ts";
 import { exportPublicKey, generateKeyPair } from "../../shared/relay-e2ee.ts";
 import { deriveServerId } from "../../shared/relay-server-proof.ts";
 import type { DesktopKeyPcs } from "../lib/account/desktopPcs.ts";
@@ -16,7 +16,7 @@ import type { MyPc } from "../lib/account/myPcs.ts";
 import { translate } from "../lib/i18n.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { indexedDeviceStore, type SavedDevice } from "../lib/relay/device.ts";
-import { installOtherPcs, OtherPcs, type AccountOtherPc } from "../lib/relay/otherPcs.ts";
+import { installOtherPcs, otherPcId, OtherPcs, type AccountOtherPc } from "../lib/relay/otherPcs.ts";
 import * as probes from "../lib/relay/pcStatus.ts";
 import type { PcFinding } from "../lib/relay/pcStatus.ts";
 import { sweepLocks } from "../lib/relay/pcSweepLocks.fixture.ts";
@@ -126,6 +126,62 @@ async function noDevicesRead(): Promise<void> {
   await act(async () => { for (const answer of deviceReads.splice(0)) answer([]); });
   await until(() => page.container.querySelector('.devices-panel > .settings-hint[role="status"]') === null, "the list to have read its devices");
 }
+
+function pickNode(node: SVGGElement): Promise<void> {
+  return act(async () => {
+    node.dispatchEvent(new page.window.MouseEvent("click", { bubbles: true }) as unknown as Event);
+  });
+}
+
+it("lists and scrolls to a live roster PC before the Settings account read knows it", async () => {
+  const here = "d".repeat(32);
+  const id = "b".repeat(32);
+  page.window.history.replaceState({}, "", `/s/${here}/`);
+  document.head.insertAdjacentHTML("beforeend", '<meta name="ovis-shell" content="relay">');
+  const pairings = spyOn(indexedDeviceStore, "list").mockReturnValue(new Promise(() => {}));
+  undo.push(() => pairings.mockRestore());
+  const others = new OtherPcs({ hidden: () => false, onVisibility: () => noop, setTimeout: () => noop, storage: null, foldKey: (key) => key,
+    open: async () => { throw Error("the new tree is folded"); }, events: () => noop });
+  installOtherPcs(others);
+  undo.push(() => { installOtherPcs(null); others.dispose(); });
+  const local = { ...host, server_id: here };
+  const scrolled: { id: string | null; picked: boolean; options: unknown }[] = [];
+  page.window.HTMLElement.prototype.scrollIntoView = function (this: HTMLElement, options?: unknown) {
+    scrolled.push({ id: this.getAttribute("data-machine"), picked: this.classList.contains("is-orbit-selected"), options });
+  };
+
+  await page.render(settingsPage([local], gate("closed")));
+  await noDevicesRead();
+  expect(nodes()).toHaveLength(0);
+  // The hosted roster publishes the PC while Settings' account endpoint still has no answer for it.
+  await act(async () => { others.setCandidates([{ server_id: id, name: "Den", relay: "wss://relay.example" }]); });
+  await page.render(settingsPage([local, ...others.rows()], gate("closed")));
+  const node = nodes().find((element) => element.getAttribute("data-orbit-node") === `machine:${otherPcId(id)}`)!;
+  expect(node.getAttribute("aria-label")).toBe("Den, Unknown");
+  expect(listedPcs()).toEqual({ Den: "Unknown" });
+  const row = page.container.querySelector(`[data-machine="${otherPcId(id)}"]`)!;
+  expect(row.querySelector('button[aria-haspopup="menu"]')).toBeNull();
+  expect(scrolled).toEqual([]);
+
+  await pickNode(node);
+  expect(row.classList.contains("is-orbit-selected")).toBe(true);
+  expect(scrolled).toEqual([{ id: otherPcId(id), picked: true, options: { block: "nearest" } }]);
+  const inspector = card()?.querySelector('[data-testid="orbit-inspector"]')?.textContent;
+  expect(inspector).toContain("Clear selection");
+  expect(inspector).not.toMatch(/\d+ ms/);
+});
+
+it("shows the measured check latency when a roster PC is picked in Settings", async () => {
+  const pc = accountPc("Den", "b".repeat(32));
+  const den: Machine = { ...host, id: windowPcId(pc.server_id), server_id: pc.server_id, name: pc.name, kind: "relay", route: "relay",
+    relay: { server_id: pc.server_id, relay: "wss://relay.example" } };
+  const desktop = { ...ownWindow([pc]), status: new Map([[pc.server_id, answered]]), accountOff: new Set<string>() };
+  await page.render(settingsPage([host, den], gate("closed"), { desktop }));
+  await noDevicesRead();
+  const node = nodes().find((element) => element.getAttribute("data-orbit-node") === `machine:${den.id}`)!;
+  await pickNode(node);
+  expect(card()?.querySelector('[data-testid="orbit-inspector"]')?.textContent).toContain("3 ms");
+});
 
 /**
  * The map over the list of PCs on the hosted app's page of this PC: this browser's own pairings as IndexedDB gives them

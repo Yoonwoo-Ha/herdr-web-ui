@@ -189,6 +189,12 @@ function useSessionLossCheck(others: OtherPcs | null, check: (serverId: string) 
 }
 
 export const usePagePcs = () => useContext(PageContext);
+
+/** Remote entries of the live roster, including trees this hosted page opens but cannot manage on its PC. */
+export function isRemoteRosterPc(machine: Machine): boolean {
+  return machine.kind !== "local";
+}
+
 /** Register a surface only while its PC state is visible (several menus or a map may coexist). */
 export function usePagePcDemand(shown: boolean): void {
   const { addDemand } = usePagePcs();

@@ -11,14 +11,15 @@ import type { Machine } from "../../shared/machines.ts";
 import type { HerdrPane, RelayStatus } from "../../shared/protocol.ts";
 import { routeWords } from "../components/ConnectionLine.tsx";
 import { machineStatusDot } from "../components/MachineSidebar.tsx";
-import { isOrbitPc, orbitCounts, orbitDeviceConnected } from "../components/RelayOrbitMap.tsx";
+import { isRemoteRosterPc } from "../components/PagePcs.tsx";
+import { orbitCounts, orbitDeviceConnected } from "../components/RelayOrbitMap.tsx";
 import type { StatusDotState } from "../components/StatusDot.tsx";
 import { fallbackInitial } from "./agentMark.ts";
 import { currentLocale, type Translate } from "./i18n.ts";
 import { lastSeen } from "./lastSeen.ts";
 import { nameTails, tailedName } from "./pcNames.ts";
 import { pcWay, pcWayWord } from "./pcWay.ts";
-import { rowOnline, type PcRow } from "./relay/pcRow.ts";
+import { pcRowLatency, rowOnline, type PcRow } from "./relay/pcRow.ts";
 import { labelDevice } from "./phone.ts";
 import { paneStatus } from "./status.ts";
 
@@ -249,7 +250,7 @@ export function buildOrbitModel({
   readonly now?: number;
 }): OrbitModel {
   const local = machines.find((machine) => machine.kind === "local");
-  const remotes = machines.filter(isOrbitPc);
+  const remotes = machines.filter(isRemoteRosterPc);
   // two PCs of one name told apart by the start of their relay IDs, over the PCs the map draws (the roster and its
   // link and account rows), as the sidebar and My PCs tell them
   const tails = nameTails([
@@ -324,7 +325,7 @@ export function buildOrbitModel({
       label: tailedName(machine.name, tails.get(`machine:${machine.id}`)),
       ...tailOf(`machine:${machine.id}`),
       route,
-      rttMs: null,
+      rttMs: pcRowLatency(row),
       status,
       state,
       subtitle: words,
@@ -350,8 +351,7 @@ export function buildOrbitModel({
       label: name === null ? t("Unnamed PC") : tailedName(name, tails.get(`${kind}:${server_id}`)),
       ...(name === null ? {} : tailOf(`${kind}:${server_id}`)),
       route: connected ? row.answer?.route ?? (kind === "account" ? "unknown" : "relay") : offline ? "offline" : "unknown",
-      // a time only for a PC that is on: a check that answered says nothing of one that would not open
-      rttMs: connected ? row.answer?.rttMs ?? null : null,
+      rttMs: pcRowLatency(row),
       status: row.dot ?? null,
       state,
       subtitle: state,

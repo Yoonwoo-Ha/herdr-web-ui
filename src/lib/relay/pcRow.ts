@@ -108,6 +108,12 @@ export function rowOnline(machine: { readonly state: string }, row: Pick<PcRow, 
   return machine.state === "connected" && row.failure === undefined && row.word !== "off";
 }
 
+/** A healthy row can show the check's measured time; a session's synthetic zero only proves reachability. */
+export function pcRowLatency(row: Pick<PcRow, "word" | "answer">): number | null {
+  const ms = row.answer?.rttMs;
+  return row.word === "on" && ms !== undefined && ms > 0 ? ms : null;
+}
+
 /** A display observation never grants admission. Only a complete MyPc and local key facts can ask the separate gate. */
 export function pcRow(facts: GateFacts): PcRow & { readonly open: PcOpenability };
 export function pcRow(facts: DisplayOnly): PcRow;

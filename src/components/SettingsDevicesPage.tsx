@@ -1,5 +1,5 @@
 import { rowOnline } from "../lib/relay/pcRow.ts";
-import { CheckOpenAgain, AddBack, keepRemovedHere, useLinkPcs, useMachineRow, usePagePcs } from "./PagePcs.tsx";
+import { CheckOpenAgain, AddBack, isRemoteRosterPc, keepRemovedHere, useLinkPcs, useMachineRow, usePagePcs } from "./PagePcs.tsx";
 import { pcWordText } from "./relayPcState.tsx";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Download, EyeOff, Pencil, Plug, Plus, RefreshCw, Trash2, Unplug } from "lucide-react";
@@ -350,8 +350,7 @@ export function MyPcRows({ machines, accountPcs, accountReachable, onAccountChan
   // Settings may discover a sign-in the page hasn't seen. Its directory read wakes the shared rows, never replaces them.
   useEffect(() => { if (accountPcs !== null) refreshAccount(); }, [accountPcs, refreshAccount]);
   const id = page.ownId ?? local?.server_id;
-  // another PC the hosted app opens itself is not this PC's to rename or remove (relay/otherPcs.ts)
-  const others = machines.filter((machine) => machine.kind !== "local" && otherPcServer(machine.id) === null);
+  const others = machines.filter(isRemoteRosterPc);
   const fromAccount = page.accountPcs;
   // two PCs of one name, among the rows this list draws, are told apart by the start of their relay IDs, as in the sidebar
   const tails = nameTails([
@@ -376,7 +375,14 @@ export function MyPcRows({ machines, accountPcs, accountReachable, onAccountChan
       )}
       {children}
       {(others.length > 0 || links.pcs.length > 0 || fromAccount.length > 0) && <ul className="devices-list my-pcs">
-        {others.map((machine) => <ManagedPcRow key={machine.id} machine={machine} machines={machines} tail={tails.get(`machine:${machine.id}`)} outside={outside(machine)} watching={watching} selected={selectedMachineId === machine.id} onSetup={onSetup} onRemove={() => setRemoving({ machine, name: tailedName(machine.name, tails.get(`machine:${machine.id}`)) })} />)}
+        {others.map((machine) => {
+          const tail = tails.get(`machine:${machine.id}`);
+          const selected = selectedMachineId === machine.id;
+          // A tree this browser opens is not a registration this PC can rename or remove.
+          return otherPcServer(machine.id) !== null
+            ? <MyPcRow key={machine.id} machine={machine} tail={tail} outside={false} selected={selected} items={[]} />
+            : <ManagedPcRow key={machine.id} machine={machine} machines={machines} tail={tail} outside={outside(machine)} watching={watching} selected={selected} onSetup={onSetup} onRemove={() => setRemoving({ machine, name: tailedName(machine.name, tail) })} />;
+        })}
         {links.pcs.map((pc) => {
           const key = `link:${pc.server_id}`;
           const row = links.rowOf(pc.server_id);
