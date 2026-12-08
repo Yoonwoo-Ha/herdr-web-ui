@@ -73,6 +73,18 @@ function offRealPorts<T extends { port?: number; stop(closeActiveConnections?: b
   for (const extra of held) void extra.stop(true);
   return server;
 }
+
+/** offRealPorts for a test PC (server/account/pairing.test-helpers.ts): its app takes a port from the system too. */
+async function pcOffRealPorts<T extends { app: { port: number }; close(): Promise<void> }>(start: () => Promise<T>): Promise<T> {
+  const held: T[] = [];
+  let pc = await start();
+  while (REAL_PORTS.includes(pc.app.port)) {
+    held.push(pc);
+    pc = await start();
+  }
+  for (const extra of held) await extra.close();
+  return pc;
+}
 const serveOffRealPorts = ((options: Parameters<typeof Bun.serve>[0]) => offRealPorts(() => Bun.serve(options))) as typeof Bun.serve;
 
 /**
@@ -125,6 +137,16 @@ describe("the launch helper", () => {
       return { port, stop: () => { stopped.push(port); } };
     });
     expect({ port: server.port, stopped, left: handedOut }).toEqual({ port: 40000, stopped: [37317, 47317], left: [] });
+  });
+
+  it("takes a test PC's app port from the system but never one of REAL_PORTS, holding one that landed there until another is had", async () => {
+    const handedOut = [47317, 37317, 40000];
+    const closed: number[] = [];
+    const pc = await pcOffRealPorts(async () => {
+      const port = handedOut.shift()!;
+      return { app: { port }, close: async () => { closed.push(port); } };
+    });
+    expect({ port: pc.app.port, closed, left: handedOut }).toEqual({ port: 40000, closed: [47317, 37317], left: [] });
   });
 
   it("names a quiet port, and never one this PC's own Ovis may be on", () => {
@@ -1402,7 +1424,7 @@ for (const encoding of ["ASCII", "Unicode"]) {
     } });
     process.env["HERDR_SOCKET"] = unix;
     try {
-      const pc = await pairingPc({ startRelay: false, server: { token, accountOpensAll: true } });
+      const pc = await pcOffRealPorts(() => pairingPc({ startRelay: false, server: { token, accountOpensAll: true } }));
       try {
         expect(await pc.local("/api/health")).toMatchObject({ status: 200, body: { ok: true, auth: { reason: "token_required" } } });
         expect((await pc.local("/api/account/status")).status).toBe(401);
