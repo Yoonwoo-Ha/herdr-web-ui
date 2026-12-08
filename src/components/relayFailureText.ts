@@ -11,6 +11,14 @@ export function relayFailureDetail(detail: string | null | undefined): string | 
 
 export type RelayFailureFlow = "new" | "join";
 
+/** Failures that say this device could not reach the PC (off, silent, the relay's way down or refused): a PC's own page
+ * re-checks those with the word every list of PCs uses, Check again. Any other failure (a pairing, a sign-in, the account)
+ * is tried again as an action. */
+const REACH_FAILURES: ReadonlySet<RelayFailure> = new Set(["pc-offline", "pc-unresponsive", "relay-unreachable", "relay-refused"]);
+export function reachFailure(failure: RelayFailure): boolean {
+  return REACH_FAILURES.has(failure);
+}
+
 /**
  * The sheet names its flow, since a refusal there has another cause and another fix than a pairing link's:
  * "new" adds a PC by the digits that its own screen shows; "join" pairs on the PC itself.

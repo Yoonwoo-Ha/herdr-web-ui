@@ -1,5 +1,7 @@
 import { pcSession } from "../lib/relay/pcSession.ts";
-import { usePagePcRow } from "./PagePcs.tsx";
+import { usePagePcRow, usePagePcs } from "./PagePcs.tsx";
+import { otherPcRows, rowReach } from "./ShellPcs.tsx";
+import { nameTails, tailedName } from "../lib/pcNames.ts";
 import { pcWordText } from "./relayPcState.tsx";
 import { useRef, useState } from "react";
 import { ArrowLeftRight, ChevronDown, Monitor, Plus, RefreshCw } from "lucide-react";
@@ -8,7 +10,7 @@ import type { LogoutWarning } from "../../shared/protocol.ts";
 import { useT } from "../lib/i18n.ts";
 import { lastViewedPane } from "../lib/lastViewedPane.ts";
 import { inNativeApp } from "../lib/nativeApp.ts";
-import { shellMode } from "../lib/shellMode.ts";
+import { serverIdOfPath, serverScopePath, shellMode } from "../lib/shellMode.ts";
 import { SHEET_QUERY } from "../lib/sheets.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { addPcExit, openAddPc } from "./MachineSidebar.tsx";
@@ -20,8 +22,10 @@ import "./HeaderPcSwitch.css";
 interface Props {
   name: string;
   className: string;
-  machines: readonly Pick<Machine, "id" | "name" | "state" | "server_id" | "relay">[];
+  machines: readonly Pick<Machine, "id" | "name" | "state" | "server_id" | "relay" | "view_only">[];
   selectedMachineId: string;
+  /** every PC of the roster, hidden ones too: the sidebar leaves the PCs it lists as trees out of its link rows by this list */
+  listed?: readonly Pick<Machine, "server_id" | "relay" | "view_only">[];
   logoutWarning?: LogoutWarning;
   onPick(machineId: string, paneId: string | null): void;
 }
@@ -30,27 +34,44 @@ interface Props {
  * The PC a header names, as a button listing the sidebar's PCs: a pick opens that PC at the pane last viewed on it.
  * On a PC page of the hosted app, whose sidebar lists every PC, Add PC leads where a phone's Connect a PC does (the
  * hosted app's Add PC); on a PC the phone app opened by its address, Other PCs goes back to the app's PC list. With
- * nothing else to pick it stays the plain name.
+ * nothing else to pick it stays the plain name. The sidebar's other PCs that are links, not trees (the account's PCs this
+ * page does not open, one that failed, one that is off), are picked too, each to its own page, with the word and the tail
+ * their sidebar rows show.
  */
-export function HeaderPcSwitch({ name, className, machines, selectedMachineId, logoutWarning, onPick }: Props) {
+export function HeaderPcSwitch({ name, className, machines, listed = machines, selectedMachineId, logoutWarning, onPick }: Props) {
   const t = useT();
   const pageRow = usePagePcRow();
+  const page = usePagePcs();
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const sheet = useMediaQuery(SHEET_QUERY);
   const [exit] = useState(() => addPcExit({ nativeApp: inNativeApp(), relayShell: shellMode() === "relay", pathname: window.location.pathname }));
   const warning = logoutWarningText(logoutWarning, t);
-  if (machines.length < 2 && exit === null) return <span className={className}>{name}<MachineLogoutMark text={warning} /></span>;
+  const links = otherPcRows(page.hosted.pcs, page.desktop?.pcs ?? [], listed, [], serverIdOfPath(window.location.pathname));
+  if (machines.length + links.length < 2 && exit === null) return <span className={className}>{name}<MachineLogoutMark text={warning} /></span>;
+  const tails = nameTails([
+    ...machines.map((machine) => ({ key: machine.id, name: machine.name, serverId: machine.relay?.server_id ?? machine.server_id })),
+    ...links.map((pc) => ({ key: `link:${pc.server_id}`, name: pc.name ?? "", serverId: pc.server_id })),
+  ]);
   const items: RowMenuItem[] = machines.map((machine) => {
     const row = pageRow(machine.relay?.server_id ?? machine.server_id, { session: pcSession(machine) });
     return {
-      id: `pc:${machine.id}`, label: machine.name, icon: Monitor,
+      id: `pc:${machine.id}`, label: tailedName(machine.name, tails.get(machine.id)), icon: Monitor,
       ...(machine.id === selectedMachineId ? { checked: true } : {}),
       ...(row.word === "on" ? {} : { hint: pcWordText(row.word, t) }),
       ...(row.retryOpen ? { aside: { label: t("Check again"), icon: RefreshCw, run: row.retryOpen } } : {}),
       run: () => { if (machine.id !== selectedMachineId) onPick(machine.id, lastViewedPane("pc", machine.id, machine.id) ?? null); },
     };
   });
+  for (const pc of links) {
+    const row = rowReach(page, pc.server_id, page.failures.get(pc.server_id), page.reasons.get(pc.server_id));
+    items.push({
+      id: `link:${pc.server_id}`, label: tailedName(pc.name ?? t("Unnamed PC"), tails.get(`link:${pc.server_id}`)), icon: Monitor,
+      ...(row.word === "on" ? {} : { hint: pcWordText(row.word, t) }),
+      ...(row.actions.recheck && !page.watching ? { aside: { label: t("Check again"), icon: RefreshCw, run: () => page.recheck(pc.server_id) } } : {}),
+      run: () => window.location.assign(serverScopePath(pc.server_id)),
+    });
+  }
   if (exit !== null) items.push({ ...(exit === "shell" ? { id: "add-pc", label: t("Add PC"), icon: Plus } : { id: "other-pcs", label: t("Other PCs"), icon: ArrowLeftRight }), divider: items.length > 0, run: () => void openAddPc(exit) });
   return (
     <>

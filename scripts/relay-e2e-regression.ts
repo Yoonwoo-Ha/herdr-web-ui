@@ -362,10 +362,10 @@ async function main(): Promise<void> {
     await frames(page, "the mark gone once a roster read got through", async () => await lostMark.count() === 0, 30_000);
     await page.getByRole("button", { name: "Discard held input" }).click();
     await page.locator(".terminal-banner-draft").waitFor({ state: "detached" });
-    await fresh.getByRole("button", { name: "Try again" }).click();
+    await fresh.getByRole("button", { name: "Check again" }).click();
     await inApp(fresh);
     await fresh.close();
-    note(`relay back: relay restarted on a new port, both PCs resynced by themselves, the app reconnected; "${marker}" waits in the draft, not in the pane; Try again on the second tab -> app`);
+    note(`relay back: relay restarted on a new port, both PCs resynced by themselves, the app reconnected; "${marker}" waits in the draft, not in the pane; Check again on the second tab -> app`);
 
     {
       const storage = await page.evaluate(() => [...Object.entries(localStorage), ...Object.entries(sessionStorage)]);

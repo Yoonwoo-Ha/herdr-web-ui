@@ -413,7 +413,8 @@ export function MyPcRow({ machine, outside, items, rename = null, tail, selected
             onBlur={() => rename(null)} />
           : <span className="settings-label">{machine.name}<NameTail tail={tail} /><span className="devices-kind">{way === null ? "PC" : wayWord(way)}</span>
             {outside && <button type="button" className="devices-kind is-outside" aria-expanded={why} onClick={() => setWhy(!why)}>{t("Outside the account")}</button>}</span>}
-        <span className="settings-description">{runtime ?? pcWordText(row.word, t)}</span>
+        <span className="settings-description">{pcWordText(row.word, t)}</span>
+        {runtime !== null && <span className="settings-description">{runtime}</span>}
         {why && <span className="settings-description devices-outside-why">{t("Sign in to this account in that PC's own Ovis, and it is reached through the relay instead.")}</span>}
       </div>
       <CheckOpenAgain retry={row.retryOpen} />

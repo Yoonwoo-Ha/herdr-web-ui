@@ -1079,6 +1079,10 @@ Component-level implementation details live in `src/components/` and Git history
   On a server-managed relay PC that is unreachable, refused or unresponsive, **Check again** asks the server to retry its connection.
   A disconnected session says **Disconnected**, not Off: losing a session does not establish that the PC is off. My PCs distinguishes
   same-named PCs by their short relay IDs only when the IDs are known and different.
+  One button word re-checks a PC that is off or could not be reached, on every surface: **Check again** (the PC's own failure page
+  too; **Try again** stays for actions that are not a PC's reach). Settings → PCs & devices words a PC's state as every list does,
+  its runtime and version on a muted line of its own under it. The header's PC switch lists every PC the sidebar does, its link
+  rows included (a pick opens that PC's page), with the same word, Check again and the same relay-ID tails for same-named PCs.
 - Each visible PC after the first, and the folded **n PCs off** row, opens with a `--border` hairline that takes
   no space of its own, so a PC's row reads as the head of its workspaces: a folded PC still meets the next with no
   gap, and an open PC's workspaces end with a `--space-2` gap (issue 2617, #5345).

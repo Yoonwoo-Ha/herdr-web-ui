@@ -701,9 +701,9 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
       const back = pc1.resync();
       await restartRelay();
       await bounded(back, "Desk PC reconnected to the restarted relay", 45_000);
-      await a.getByRole("button", { name: "Try again" }).click();
+      await a.getByRole("button", { name: "Check again" }).click();
       await inApp(a);
-      log9(`relay stopped: PC pulled again (last_seen_at ${seenDown}), no page error; Desk PC on Add a PC -> relay-unreachable "Could not reach this machine"; relay back -> Try again -> app`);
+      log9(`relay stopped: PC pulled again (last_seen_at ${seenDown}), no page error; Desk PC on Add a PC -> relay-unreachable "Could not reach this machine"; relay back -> Check again -> app`);
 
       const pc2 = await accountPc("Mac mini");
       const own = fake.issueToken(ACCT);
@@ -1145,10 +1145,10 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
       assert.notEqual(await saved(page, ID), null, "an offline PC keeps the phone's key");
       await shot(page, "pc-offline");
       await startPcRelay();
-      await page.getByRole("button", { name: "Try again" }).click();
+      await page.getByRole("button", { name: "Check again" }).click();
       await state(page, "connecting").waitFor();
       await inApp(page);
-      note(`pc-offline: relay up, PC relay stopped -> assigned, silence, pc-offline at ${PC_ANSWER_MS} ms; PC relay started again -> Try again -> app`);
+      note(`pc-offline: relay up, PC relay stopped -> assigned, silence, pc-offline at ${PC_ANSWER_MS} ms; PC relay started again -> Check again -> app`);
       await closeMarked(context);
     }
 
@@ -1179,12 +1179,12 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
       assert.equal(bridge.sockets.length, 1);
       await shot(page, "relay-unreachable");
       await restartRelay();
-      await page.getByRole("button", { name: "Try again" }).click();
+      await page.getByRole("button", { name: "Check again" }).click();
       await state(page, "connecting").waitFor();
       await pairedStraightIn(page);
       await inApp(page);
-      assert.equal(bridge.sockets.length, 2, "Try again opened one more socket");
-      note("relay-unreachable (stopped): connection refused -> relay-unreachable; relay restarted, PC reconnected, Try again -> app");
+      assert.equal(bridge.sockets.length, 2, "Check again opened one more socket");
+      note("relay-unreachable (stopped): connection refused -> relay-unreachable; relay restarted, PC reconnected, Check again -> app");
       await closeMarked(context);
     }
 

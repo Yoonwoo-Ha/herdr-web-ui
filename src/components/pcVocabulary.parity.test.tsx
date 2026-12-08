@@ -90,10 +90,18 @@ it("the tree reads its actual relay session, not the directory or a synthetic ch
 });
 
 it("the page heading for an offline or unresponsive PC matches the corresponding link row", () => {
-  for (const [failure, word] of [["pc-offline", "Off"], ["pc-unresponsive", "Could not reach this machine"]] as const) {
+  // and its button is the one every list offers for that PC: Check again, not a word of its own
+  for (const [failure, word] of [["pc-offline", "Off"], ["pc-unresponsive", "Could not reach this machine"], ["relay-unreachable", "Could not reach this machine"]] as const) {
     renders(<RelayShellCardContent props={{ state: { kind: "failed", failure, name: "Desk", detail: null }, scoped: true, iosTab: false,
       onPair: noop, onRetry: noop, onCancel: noop, onBack: noop, onForget: noop, onUpdate: noop, onMatch: noop,
-      onCodeStart: noop, onCodeSubmit: noop, onCodeMatch: noop }} />, "h1", word);
+      onCodeStart: noop, onCodeSubmit: noop, onCodeMatch: noop }} />, "h1", word, ["Check again"]);
+  }
+  // a failure that is not the PC's reach (a pairing nobody allowed, an account busy) is an action tried again, not a check
+  for (const failure of ["pair-unanswered", "account-busy", "admission-failed", "not-added-yet"] as const) {
+    const host = markup(<RelayShellCardContent props={{ state: { kind: "failed", failure, name: "Desk", detail: null }, scoped: true, iosTab: false,
+      onPair: noop, onRetry: noop, onCancel: noop, onBack: noop, onForget: noop, onUpdate: noop, onMatch: noop,
+      onCodeStart: noop, onCodeSubmit: noop, onCodeMatch: noop }} />);
+    expect([...host.querySelectorAll("button")].map((button) => button.textContent).filter((text) => text === "Check again" || text === "Try again")).toEqual(["Try again"]);
   }
 });
 
@@ -363,8 +371,35 @@ it("offers a watching viewer no retry of a failed open in Settings or the PC swi
   }
 });
 
-it("keeps a connected Settings PC's version and online styling when its bridge needs an update", () => {
-  const pc: Machine = { ...machine, action_required: "update_bridge", runtime: "herdr-core", herdr: { protocol: 1, version: "1.2.3" } };
-  const host = markup(<MyPcRow machine={pc} outside={false} items={[]} />);
-  expect([host.querySelector(".devices-row")?.classList.contains("is-away"), host.querySelector(".settings-description")?.textContent]).toEqual([false, "herdr-core 1.2.3"]);
+it("says a connected Settings PC's state word as every list does, its runtime and version on a line of their own", () => {
+  const describe = (pc: Machine) => {
+    const host = markup(<MyPcRow machine={pc} outside={false} items={[]} />);
+    return [host.querySelector(".devices-row")?.classList.contains("is-away"), ...[...host.querySelectorAll(".settings-description")].map((el) => el.textContent)];
+  };
+  expect(describe({ ...machine, runtime: "herdr", herdr: { protocol: 1, version: "0.9.5" } })).toEqual([false, "On", "herdr TUI 0.9.5"]);
+  expect(describe({ ...machine, action_required: "update_bridge", runtime: "herdr-core", herdr: { protocol: 1, version: "1.2.3" } })).toEqual([false, "Update needed", "herdr-core 1.2.3"]);
+  // a PC that is not up says only its word: no runtime it last said is shown for it
+  expect(describe({ ...machine, state: "reconnecting", runtime: "herdr", herdr: { protocol: 1, version: "0.9.5" } })).toEqual([true, "Reconnecting…"]);
+});
+
+it("the PC switch lists the sidebar's link PCs too, with their words and the tails that tell twins apart", async () => {
+  page.window.happyDOM.setViewport({ width: 390, height: 844 });
+  const twin = "bbbb".repeat(8);
+  const opened: string[] = [];
+  await view(<PagePcs shown desktop={{ pcs: [desk, { ...desk, server_id: twin }], status: new Map([[twin, off]]), failures: new Map(), accountOff: new Set(), signInAgain: null, recheck: noop }}>
+    <HeaderPcSwitch name="Here" className="test" machines={[{ ...machine, id: "here", name: "Here", server_id: "c".repeat(32) }, machine]} selectedMachineId="here" onPick={(machineId) => opened.push(machineId)} />
+  </PagePcs>);
+  await act(async () => page.one<HTMLButtonElement>(".pc-switch").click());
+  const label = (item: string) => document.querySelector(`[data-item="${item}"] .row-sheet-label`)?.textContent;
+  const hint = (item: string) => document.querySelector(`[data-item="${item}"] .row-sheet-hint`)?.textContent ?? null;
+  expect([label(`pc:${id}`), label(`link:${twin}`)]).toEqual(["Desk · aaaa", "Desk · bbbb"]);
+  expect([hint(`pc:${id}`), hint(`link:${twin}`)]).toEqual([null, "Off"]);
+  expect(document.querySelector('button[aria-label="Check again"]')).not.toBeNull();
+  await act(async () => page.one<HTMLButtonElement>(".pc-switch").click());
+  // a PC this device hid is out of the switch's trees, and is not offered as a link either: the sidebar shows neither
+  await view(<PagePcs shown desktop={{ pcs: [desk, { ...desk, server_id: twin }], status: new Map([[twin, off]]), failures: new Map(), accountOff: new Set(), signInAgain: null, recheck: noop }}>
+    <HeaderPcSwitch name="Here" className="test" machines={[{ ...machine, id: "here", name: "Here", server_id: "c".repeat(32) }]} listed={[{ ...machine, id: "here", server_id: "c".repeat(32) }, machine]} selectedMachineId="here" onPick={noop} />
+  </PagePcs>);
+  await act(async () => page.one<HTMLButtonElement>(".pc-switch").click());
+  expect([label(`link:${id}`), label(`link:${twin}`)]).toEqual([undefined, "Desk"]);
 });
