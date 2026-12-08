@@ -2131,6 +2131,8 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
       let touchView = -1;
       let touchMode = "";
       let selectionHold: number | null = null;
+      // the grid and the selection handles beside it: a stroke on either is the selection's (lib/touchClaim.ts)
+      const selectionSurface = host.parentElement ?? host;
       let touchAnchor: Cell | null = null;
       let touchRange: TouchSelectionRange | null = null;
       let handleFixedAnchor: Cell | null = null;
@@ -2163,7 +2165,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         if (selectionHold === null) return;
         window.clearTimeout(selectionHold);
         selectionHold = null;
-        terminalTouchSelections.delete(host);
+        terminalTouchSelections.delete(selectionSurface);
       };
       const touchCellAt = (point: { clientX: number; clientY: number }): Cell => {
         const screen = terminalScreen(term);
@@ -2238,7 +2240,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
           stopTouchScroll();
           stopSelectionHold();
           handleFixedAnchor = edge === "start" ? touchRange.end : touchRange.start;
-          terminalTouchSelections.set(host, "selecting");
+          terminalTouchSelections.set(selectionSurface, "selecting");
           return;
         }
         if (phase === "move") {
@@ -2254,7 +2256,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
           return;
         }
         stopEdgeScroll();
-        terminalTouchSelections.delete(host);
+        terminalTouchSelections.delete(selectionSurface);
         if (phase === "end" && handleFixedAnchor && selectionCurrent()) {
           handleFixedAnchor = null;
           commitTouchSelection();
@@ -2280,7 +2282,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         touchAnchor = null;
         clearTouchHandles();
         if (hadSelection) term.clearSelection();
-        terminalTouchSelections.delete(host);
+        terminalTouchSelections.delete(selectionSurface);
         touchPixels = 0;
         tracking = false;
       };
@@ -2397,10 +2399,10 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
               selectionGeneration++;
               setSelectionQuote(null);
               touchAnchor = touchCellAt(first);
-              terminalTouchSelections.set(host, "selecting");
+              terminalTouchSelections.set(selectionSurface, "selecting");
               paintTouchSelection(touchAnchor, first);
             }, 450);
-            terminalTouchSelections.set(host, stopSelectionHold);
+            terminalTouchSelections.set(selectionSurface, stopSelectionHold);
           }
         }
       };
@@ -2557,7 +2559,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
             return;
           }
           touchAnchor = null;
-          terminalTouchSelections.delete(host);
+          terminalTouchSelections.delete(selectionSurface);
           commitTouchSelection();
           return;
         }

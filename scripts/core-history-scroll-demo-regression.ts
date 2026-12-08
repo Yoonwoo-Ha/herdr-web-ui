@@ -480,6 +480,42 @@ await withDemoBrowser({ tempPrefix: "herdr-core-history-demo-", afterTransport: 
       await page.mouse.up();
       await copy.tap();
       await page.waitForFunction(async () => await navigator.clipboard.readText() === "HIST", undefined, { timeout: 5000 });
+      // A finger drags the end handle far to the right and back: the stroke is the selection's, never the drawer's
+      const drawerShut = () => page.evaluate(() => {
+        const drawer = document.getElementById("workspace-drawer");
+        return drawer?.getAttribute("aria-modal") !== "true" && (drawer?.getBoundingClientRect().right ?? 0) <= 0.5;
+      });
+      const growFrom = await endHandle.boundingBox();
+      assert.ok(growFrom);
+      const growTo = await page.locator(".pane-frame.is-current .ghostty-row", { hasText: "HIST-300" }).evaluate((el) => {
+        // the selected cells are drawn as a text node of their own: find the node holding the row's 8th character
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        let offset = 7;
+        let text = walker.nextNode()!;
+        while ((text.textContent ?? "").length <= offset) {
+          offset -= (text.textContent ?? "").length;
+          text = walker.nextNode()!;
+        }
+        const range = document.createRange();
+        range.setStart(text, offset);
+        range.setEnd(text, offset + 1);
+        const bounds = range.getBoundingClientRect();
+        return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+      });
+      const handleAt = { x: growFrom.x + growFrom.width / 2, y: growFrom.y + growFrom.height / 2 };
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [handleAt] });
+      for (let step = 1; step <= 8; step++) {
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: handleAt.x + step * 20, y: handleAt.y }] });
+      }
+      await settled(page);
+      const shutWhileDragging = await drawerShut();
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [growTo] });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await settled(page);
+      assert.ok(shutWhileDragging, "a handle dragged to the right does not pull the drawer open");
+      assert.ok(await drawerShut(), "the drawer stays closed after the handle is let go");
+      await copy.tap();
+      await page.waitForFunction(async () => await navigator.clipboard.readText() === "HIST-300", undefined, { timeout: 5000 });
       // Open the frozen native browser selection overlay and verify OS-style DOM selection + Copy
       const selectText = page.locator(".pane-frame.is-current").getByRole("button", { name: "Select text", exact: true });
       const pasteKey = page.locator('.pane-frame.is-current .key-bar [data-key="paste"]');
@@ -513,6 +549,14 @@ await withDemoBrowser({ tempPrefix: "herdr-core-history-demo-", afterTransport: 
       await page.waitForFunction(async () => await navigator.clipboard.readText() === "HIST-300", undefined, { timeout: 5000 });
       await overlay.getByRole("button", { name: "Done", exact: true }).tap();
       await overlay.waitFor({ state: "detached", timeout: 5000 });
+      // with no long press first, the same flat stroke across the terminal still opens the drawer
+      const swipeFrom = { x: row.x + 80, y: row.y + row.height / 2 };
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [swipeFrom] });
+      for (let step = 1; step <= 8; step++) {
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: swipeFrom.x + step * 20, y: swipeFrom.y }] });
+      }
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await page.waitForFunction(() => document.getElementById("workspace-drawer")?.getAttribute("aria-modal") === "true", undefined, { timeout: 5000 });
       console.log("PASS copy_on_select off offers draggable handles, Copy, and native browser Select text overlay");
     } finally {
       await context.close();
