@@ -15,7 +15,6 @@ import { createShellTestPage } from "./shell.test.tsx";
 import { mountRelayShell } from "./shell.tsx";
 import type { RelayShellMount } from "./shellState.ts";
 import { accountOpenPeer } from "./accountOpenPeer.fixture.ts";
-import type { RelaySocket } from "./channel.ts";
 import { openRelayTransport } from "./transport.ts";
 
 async function mountPairing(open: NonNullable<RelayShellMount["open"]>, pc = generateKeyPair(), onRender?: (props: RelayShellProps) => void) {
@@ -91,7 +90,7 @@ it("T71, P11: a code pairing shows the pending fingerprint until the attempt is 
   }
 });
 
-it.each(["waiting", "unanswered"] as const)("T71: code pairing after the encrypted PC reply (%s)", async (outcome) => {
+it.each(["waiting", "unanswered", "expired", "declined"] as const)("T71: code pairing after the encrypted PC reply (%s)", async (outcome) => {
   const pc = generateKeyPair();
   const serverId = deriveServerId(pc.publicKey);
   const challenge = pairChallenge();
@@ -99,7 +98,7 @@ it.each(["waiting", "unanswered"] as const)("T71: code pairing after the encrypt
   let publicKey: string | undefined;
   const pendingRender = Promise.withResolvers<void>();
   const failureRender = Promise.withResolvers<void>();
-  const socket = Promise.withResolvers<RelaySocket>();
+  const socket = Promise.withResolvers<ReturnType<typeof accountOpenPeer>>();
   const proved = Promise.withResolvers<string>();
   const { current, markup, dispose } = await mountPairing((offer, options) => openRelayTransport(offer, {
     ...options,
@@ -137,10 +136,17 @@ it.each(["waiting", "unanswered"] as const)("T71: code pairing after the encrypt
     const expected = await proved.promise;
     await pendingRender.promise;
     expect(markup()).toContain(expected);
-    if (outcome === "unanswered") {
-      // The PC proved its identity and asked for approval, but no answer arrived before the session closed.
-      (await socket.promise).close(4000);
-      await failureRender.promise;
+    if (outcome === "waiting") return;
+    const peer = await socket.promise;
+    if (outcome === "unanswered") peer.close(4000);
+    else await peer.sendFrame({
+      type: FrameType.SESSION_ERROR, flags: 0, stream_id: 0,
+      payload: { code: "auth_failed", message: outcome === "expired" ? "key_approval_expired" : "key_approval_declined" },
+    });
+    await failureRender.promise;
+    if (outcome === "declined") {
+      expect(markup()).toContain(">Desk did not approve this device</h1>");
+    } else {
       expect(markup()).toContain(">No answer from Desk</h1>");
       expect(markup()).not.toContain(">Off</h1>");
       expect(markup()).toContain(">Try again</button>");

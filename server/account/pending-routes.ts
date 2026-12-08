@@ -23,6 +23,7 @@ export async function handlePendingRequest(request: Request, pathname: string, p
   const body = await readJsonObject(request);
   if (body instanceof Response) return body;
   if (typeof body.id !== "string" || !/^[0-9a-f]{32}$/.test(body.id)) return fail("request_invalid", "Name the waiting device by its id", 400);
-  pending.decline(body.id);
+  // declined from this PC's Devices window: the waiting device hears it was declined, as from the prompt
+  pending.decline(body.id, "declined");
   return reply({ pending: pending.view() });
 }

@@ -6,6 +6,7 @@
  * from where the approval came. Every other ending gives the held use back.
  */
 import type { DeviceKind } from "../../shared/access.ts";
+import type { KeyApprovalEnd } from "../../shared/pair-fingerprint.ts";
 import type { DeviceMatch } from "../devices.ts";
 import type { LocalConfirms } from "./local-confirm.ts";
 import type { PendingRedemption, PendingRedemptions, PendingVia } from "./pending.ts";
@@ -22,7 +23,9 @@ export interface RedeemSeams {
 
 export type PairStart = { session: string; challenge: string } | { refuse: "unsupported_version" | "auth_failed" };
 export type ProveResult = { pending: PendingRedemption } | { refuse: "auth_failed" };
-export interface Decision { admitted: DeviceMatch | null }
+export type Decision =
+  | { readonly admitted: DeviceMatch }
+  | { readonly admitted: null; readonly approval?: KeyApprovalEnd };
 
 interface Session {
   readonly challenge: string;
@@ -60,7 +63,7 @@ export class KeyProofPairings {
     try {
       named = this.#pending.name(request.code, request.label, request.publicKey, request.via, undefined, {
         codeId: redeemed.codeId, ...(request.kind === undefined ? {} : { kind: request.kind }), ...(request.serverId === undefined ? {} : { serverId: request.serverId }),
-        release: () => this.#finish(session, null),
+        release: (approval) => this.#finish(session, { admitted: null, ...(approval === undefined ? {} : { approval }) }),
         live: () => this.#seams.codeLive(redeemed.codeId),
       });
     }
@@ -87,7 +90,7 @@ export class KeyProofPairings {
     return { pending: entry };
   }
 
-  /** How the wait ends: the admitted row, or null. */
+  /** How the wait ends: the admitted row, or a refusal with any known approval outcome. */
   decision(sessionId: string): Promise<Decision> {
     return this.#sessions.get(sessionId)?.decided ?? Promise.resolve({ admitted: null });
   }
@@ -108,13 +111,13 @@ export class KeyProofPairings {
     } catch (error) {
       console.error("Confirmed key admission failed", { pendingId, error: error instanceof Error ? error.message : "Non-Error thrown" });
     } finally {
-      this.#finish(sessionId, admitted);
+      this.#finish(sessionId, { admitted });
     }
     return admitted;
   }
 
-  decline(pendingId: string): void {
-    this.#pending.decline(pendingId);
+  decline(pendingId: string, approval?: KeyApprovalEnd): void {
+    this.#pending.decline(pendingId, approval);
   }
 
   /** The session ended (closed, timed out): whatever it held goes. */
@@ -123,7 +126,7 @@ export class KeyProofPairings {
     if (session === undefined) return;
     if (session.pendingId !== undefined) this.#pending.decline(session.pendingId);
     else this.#pending.forget(session.challenge);
-    this.#finish(sessionId, null);
+    this.#finish(sessionId, { admitted: null });
   }
 
   /** Whether `pendingId` still waits for the screen. */
@@ -140,13 +143,13 @@ export class KeyProofPairings {
     return { refuse: "auth_failed" };
   }
 
-  #finish(sessionId: string, admitted: DeviceMatch | null): void {
+  #finish(sessionId: string, decision: Decision): void {
     const session = this.#sessions.get(sessionId);
     if (session === undefined) return;
     this.#sessions.delete(sessionId);
     if (session.pendingId !== undefined) this.#byPending.delete(session.pendingId);
-    this.#releaseUse(session.codeId, session.key, admitted);
-    session.decide({ admitted });
+    this.#releaseUse(session.codeId, session.key, decision.admitted);
+    session.decide(decision);
   }
 
   #releaseUse(codeId: string, key: string, admitted: DeviceMatch | null): void {
@@ -181,6 +184,6 @@ export function askScreenForKey(confirms: LocalConfirms, pairings: KeyProofPairi
   void confirms.answer(id).then((answer) => {
     stop();
     if (answer === "approved" && confirms.consume(id, action)) pairings.approve(entry.id, entry.fingerprint, "screen");
-    else pairings.decline(entry.id);
+    else pairings.decline(entry.id, answer === "approved" ? undefined : answer);
   });
 }

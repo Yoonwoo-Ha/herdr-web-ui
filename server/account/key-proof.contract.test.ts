@@ -5,6 +5,7 @@
  */
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { FrameType, KEY_PROOF_FEATURE } from "../../shared/relay-mux.ts";
+import { KEY_APPROVAL_CAUSES } from "../../shared/pair-fingerprint.ts";
 import { MuxEngine } from "../../shared/relay-mux-engine.ts";
 import { bounded, deferred, relayConnection, TestClock } from "../relay/test-helpers.ts";
 import { memberRow, pair, pairingPc, phone, setUpFor, vouchFor, type Pc } from "./pairing.test-helpers.ts";
@@ -34,12 +35,30 @@ test("T71/T72: the device proves its key, waits, and is let in only when the PC'
   expect(made.stored().find((row) => row.relay_public_key === paired.device.spki)).toBeDefined();
 });
 
-test("T72: a decline on the screen ends the pairing and lets nobody in", async () => {
+test("T72: a decline on the screen ends the pairing and lets nobody in, and tells the device it was declined", async () => {
   const made = await pc(true);
   const paired = await provingDevice(made, await made.offerCode());
   await paired.pending;
+  const said = deferred<unknown>();
+  paired.link.onFrame = (frame) => { if (frame.type === FrameType.SESSION_ERROR) said.resolve(frame.payload); };
   made.screen.decline(made.screen.keyConfirm()!.id);
   expect(await bounded(paired.link.serverError)).toBe("auth_failed");
+  expect(await bounded(said.promise)).toMatchObject({ code: "auth_failed", message: KEY_APPROVAL_CAUSES.declined });
+  expect(made.stored().some((row) => row.relay_public_key === paired.device.spki)).toBe(false);
+});
+
+test("T72: a decline from this PC's Devices window tells the waiting device it was declined, and lets nobody in", async () => {
+  const made = await pc(true);
+  const paired = await provingDevice(made, await made.offerCode());
+  await paired.pending;
+  const said = deferred<unknown>();
+  paired.link.onFrame = (frame) => { if (frame.type === FrameType.SESSION_ERROR) said.resolve(frame.payload); };
+  const listed = await made.local("/api/devices/pending", { headers: { "x-herdr-machine": "1" } });
+  const waiting = (listed.body.pending as { id: string }[] | undefined)?.[0];
+  if (waiting === undefined) throw new Error(`no device waits: ${listed.status} ${JSON.stringify(listed.body)}`);
+  const declined = await made.local("/api/devices/pending/decline", { method: "POST", headers: { "x-herdr-machine": "1" }, body: { id: waiting.id } });
+  expect(declined.status).toBe(200);
+  expect(await bounded(said.promise)).toMatchObject({ code: "auth_failed", message: KEY_APPROVAL_CAUSES.declined });
   expect(made.stored().some((row) => row.relay_public_key === paired.device.spki)).toBe(false);
 });
 

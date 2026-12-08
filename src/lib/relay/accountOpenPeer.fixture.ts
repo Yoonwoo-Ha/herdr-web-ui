@@ -26,7 +26,7 @@ export function accountOpenPeer(identity: ReturnType<typeof generateKeyPair>, pe
   readonly auth: (frame: Extract<MuxFrame, { type: typeof FrameType.AUTH }>) => Uint8Array;
   readonly hello?: (frame: Extract<MuxFrame, { type: typeof FrameType.HELLO }>) => void;
   readonly pair?: (frame: Extract<MuxFrame, { type: typeof FrameType.PAIR | typeof FrameType.KEY_PROVE }>) => Uint8Array | Promise<Uint8Array>;
-}): RelaySocket {
+}): RelaySocket & { sendFrame(frame: MuxFrame): Promise<void> } {
   const nonce = Buffer.alloc(32, 7).toString("base64url");
   const welcome = (features: readonly string[], provisional = false) => encodeFrame({
     type: FrameType.WELCOME, stream_id: 0, flags: 0, payload: {
@@ -43,10 +43,11 @@ export function accountOpenPeer(identity: ReturnType<typeof generateKeyPair>, pe
     onmessage: null, onclose: null, onerror: null,
     send: deliver, close: (code, reason) => socket.close(code, reason),
   };
-  const socket: RelaySocket = {
+  const socket: RelaySocket & { sendFrame(frame: MuxFrame): Promise<void> } = {
     binaryType: "arraybuffer", get readyState() { return closed ? 3 : 1; },
     onmessage: null, onclose: null, onerror: null,
     send(data) { if (!closed) daemon.onmessage?.({ data, isBinary: typeof data !== "string" }); },
+    async sendFrame(frame) { await (await opening).send(encodeFrame(frame).slice().buffer); },
     close(code = 1000, reason = "") {
       if (closed) return;
       closed = true;

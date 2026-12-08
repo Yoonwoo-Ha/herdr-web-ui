@@ -8,6 +8,7 @@ import { randomBytes } from "node:crypto";
 import type { DeviceKind } from "../../shared/access.ts";
 import type { PendingKey } from "../../shared/machines.ts";
 import { PENDING_MS, pairChallenge, pairFingerprint, verifyPairProof } from "../../shared/pair-fingerprint.ts";
+import type { KeyApprovalEnd } from "../../shared/pair-fingerprint.ts";
 
 export { PENDING_MS } from "../../shared/pair-fingerprint.ts";
 export const PENDING_PER_CODE = 5;
@@ -33,12 +34,12 @@ interface Reservation {
   readonly codeId: string;
   readonly kind?: DeviceKind;
   readonly serverId?: string;
-  readonly release?: () => void;
+  readonly release?: (approval?: KeyApprovalEnd) => void;
   /** whether its code is still in force now: one that ran out before its timer ended it puts nothing on the screen (S13-1) */
   readonly live?: () => boolean;
 }
 
-interface Named { code: string; label: string; kind?: DeviceKind; key: string; via: PendingVia; at: number; reservation?: Reservation & { readonly release: () => void } }
+interface Named { code: string; label: string; kind?: DeviceKind; key: string; via: PendingVia; at: number; reservation?: Reservation & { readonly release: NonNullable<Reservation["release"]> } }
 
 export class PendingLimitError extends Error {}
 
@@ -52,7 +53,7 @@ export class PendingRedemptions {
   /** answered challenges whose proof is still being checked: a code or key that ends meanwhile ends them too (S13-1) */
   readonly #proving = new Map<string, Named>();
   readonly #waiting = new Map<string, PendingRedemption>();
-  readonly #releaseWaiting = new WeakMap<PendingRedemption, () => void>();
+  readonly #releaseWaiting = new WeakMap<PendingRedemption, NonNullable<Reservation["release"]>>();
   readonly #listeners = new Set<() => void>();
 
   constructor(options: {
@@ -151,8 +152,8 @@ export class PendingRedemptions {
     return entry;
   }
 
-  decline(id: string): void {
-    this.#drop((entry) => entry.id === id, "declined");
+  decline(id: string, approval?: KeyApprovalEnd): void {
+    this.#drop((entry) => entry.id === id, approval ?? "declined", approval);
   }
 
   /** A challenge whose device went away before its proof was taken in: its slot and its held use come back. */
@@ -183,12 +184,12 @@ export class PendingRedemptions {
     }
   }
 
-  #drop(which: (entry: PendingRedemption) => boolean, reason: string): void {
+  #drop(which: (entry: PendingRedemption) => boolean, reason: string, approval?: KeyApprovalEnd): void {
     let dropped = false;
     for (const entry of [...this.#waiting.values()]) {
       if (!which(entry)) continue;
       this.#waiting.delete(entry.id);
-      this.#releaseWaiting.get(entry)?.();
+      this.#releaseWaiting.get(entry)?.(approval);
       this.#journalDrop({ key: entry.key, label: entry.label, reason });
       dropped = true;
     }
@@ -204,6 +205,6 @@ export class PendingRedemptions {
   #sweep(): void {
     const now = this.#now();
     for (const [challenge, named] of this.#named) if (now - named.at >= PENDING_MS) this.#forgetNamed(challenge);
-    this.#drop((entry) => now - entry.redeemedAt >= PENDING_MS, "expired");
+    this.#drop((entry) => now - entry.redeemedAt >= PENDING_MS, "expired", "expired");
   }
 }

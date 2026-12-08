@@ -8,6 +8,7 @@ import type { KeptMark } from "./keptStorage.ts";
 import type { openRelayTransport } from "./transport.ts";
 import type { checkPc } from "./pcStatus.ts";
 import type { offerFromCode } from "./pairCode.ts";
+import { KEY_APPROVAL_CAUSES } from "../../../shared/pair-fingerprint.ts";
 import { importPublicKey } from "../../../shared/relay-e2ee.ts";
 import { MuxProtocolError, type PairApprover } from "../../../shared/relay-mux.ts";
 import { deriveServerId } from "../../../shared/relay-server-proof.ts";
@@ -183,6 +184,10 @@ export function failureOf(error: unknown, attempt: { code: boolean; paired: bool
   // (pairing paused after failures, three phones already waiting, a serve-only PC)
   if (attempt.codeless && !attempt.code && !attempt.paired && !attempt.compared
     && error instanceof MuxProtocolError && error.code === "auth_failed") return "pair-unavailable";
+  if (attempt.approvalPending && error instanceof MuxProtocolError && error.code === "auth_failed") {
+    if (error.message === KEY_APPROVAL_CAUSES.expired) return "pair-unanswered";
+    if (error.message === KEY_APPROVAL_CAUSES.declined) return "pair-declined";
+  }
   // once digits were shown, only the PC's refusal is a decline; a deadline or a session lost on the way is no answer
   if (attempt.compared && error instanceof MuxProtocolError && error.code === "auth_failed") return Object.hasOwn(KEPT_OUT_CAUSES, error.message) ? KEPT_OUT_CAUSES[error.message]! : "pair-declined";
   if ((attempt.compared || attempt.approvalPending) && (error instanceof RelayAdmissionTimeoutError || error instanceof RelayUnreachableError

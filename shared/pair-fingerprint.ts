@@ -10,6 +10,10 @@ import { fromBase64Url, toBase64Url } from "./relay-pair-sas.ts";
 /** Time the PC allows for on-screen confirmation of a pending key. */
 export const PENDING_MS = 5 * 60_000;
 
+/** Messages in SESSION_ERROR `auth_failed` after KEY_PENDING; older clients still see a pairing refusal. */
+export const KEY_APPROVAL_CAUSES = { expired: "key_approval_expired", declined: "key_approval_declined" } as const;
+export type KeyApprovalEnd = keyof typeof KEY_APPROVAL_CAUSES;
+
 const FINGERPRINT_DOMAIN = "ovis-pair-fp/1";
 const PROOF_DOMAIN = "ovis-pair-proof/1";
 const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";

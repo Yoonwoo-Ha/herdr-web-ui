@@ -8,8 +8,8 @@ import { exportAccountKey } from "../../shared/account-records.ts";
 import { pairFingerprint, signPairProof } from "../../shared/pair-fingerprint.ts";
 import { bounded } from "../relay/test-helpers.ts";
 import { askScreenForKey, KeyProofPairings, type RedeemSeams } from "./key-proof.ts";
-import { LocalConfirms } from "./local-confirm.ts";
-import { PENDING_PER_CODE, PendingRedemptions } from "./pending.ts";
+import { CONFIRM_MS, desktopOwnerChannel, LocalConfirms } from "./local-confirm.ts";
+import { PENDING_MS, PENDING_PER_CODE, PendingRedemptions } from "./pending.ts";
 
 const SERVER = "0123456789abcdef0123456789abcdef";
 
@@ -18,7 +18,7 @@ async function device() {
   return { keys, spki: await exportAccountKey(keys.publicKey) };
 }
 
-function setup(options: { codeOk?: boolean; admitted?: boolean | "throws"; shared?: boolean; live?: () => boolean } = {}) {
+function setup(options: { codeOk?: boolean; admitted?: boolean | "throws"; shared?: boolean; live?: () => boolean; now?: () => number } = {}) {
   const calls: string[] = [];
   const held = new Set<string>();
   const seams: RedeemSeams = {
@@ -37,7 +37,7 @@ function setup(options: { codeOk?: boolean; admitted?: boolean | "throws"; share
       return options.admitted === false || !held.delete(JSON.stringify([codeId, key])) ? null : { id: "0123456789abcdef", label: "Phone", role: "drive" };
     },
   };
-  const pending = new PendingRedemptions({ serverId: SERVER, journalDrop: () => {}, release: (codeId, key) => seams.releaseRedemption(codeId, key) });
+  const pending = new PendingRedemptions({ serverId: SERVER, journalDrop: () => {}, release: (codeId, key) => seams.releaseRedemption(codeId, key), ...(options.now === undefined ? {} : { now: options.now }) });
   const pairings = new KeyProofPairings({ pending, seams });
   return { pairings, pending, calls };
 }
@@ -111,6 +111,43 @@ test("T72: an approval the admission refuses admits nobody", async () => {
   const decided = pairings.decision(started.session);
   expect(pairings.approve(proved.pending.id, proved.pending.fingerprint, "screen")).toBeNull();
   expect(await bounded(decided)).toEqual({ admitted: null });
+});
+
+test.each(["expired", "declined", "swept"] as const)("T72: a %s approval wait ends without admitting the device", async (answer) => {
+  let now = 0;
+  const { pairings, pending, calls } = setup({ now: () => now });
+  const phone = await device();
+  const started = pairings.pair({ code: "123456", label: "Phone", publicKey: phone.spki, how: "code", via: "relay", keyProof: true });
+  if (!("challenge" in started)) throw new Error("Expected a challenge");
+  const proved = await pairings.prove(started.session, await signPairProof(SERVER, started.challenge, phone.spki, phone.keys.privateKey));
+  if (!("pending" in proved)) throw new Error("Expected a pending proof");
+  const decided = pairings.decision(started.session);
+  const confirms = new LocalConfirms({ now: () => now });
+  askScreenForKey(confirms, pairings, proved.pending);
+  const [prompt] = confirms.pending();
+  if (prompt === undefined) throw new Error("Expected a PC approval prompt");
+
+  const desktop = answer === "declined" ? desktopOwnerChannel(confirms, {
+    input: new ReadableStream({ start(controller) {
+      controller.enqueue(new TextEncoder().encode(`${JSON.stringify({ decline: prompt.id })}\n`));
+    } }),
+    write() {},
+  }) : undefined;
+  try {
+    if (answer === "expired") {
+      now += CONFIRM_MS;
+      expect(confirms.pending()).toEqual([]);
+    } else if (answer === "swept") {
+      now += PENDING_MS;
+      expect(pending.list()).toEqual([]);
+    }
+    expect(await bounded(decided)).toEqual({ admitted: null, approval: answer === "declined" ? "declined" : "expired" });
+    expect(pairings.isWaiting(proved.pending.id)).toBe(false);
+    expect(calls).toEqual(["redeem 123456 code", "release use-1"]);
+  } finally {
+    desktop?.stop();
+    confirms.withdraw(prompt.id);
+  }
 });
 
 test("T72: an admission error resolves the wait without a device and releases the reservation", async () => {

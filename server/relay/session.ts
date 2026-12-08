@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { channelBinding } from "../../shared/relay-e2ee.ts";
 import type { SecureChannel } from "../../shared/relay-e2ee.ts";
 import { commitmentHolds, fromBase64Url, PAIR_APPROVAL_MS, pairDigits, randomPairNonce, toBase64Url } from "../../shared/relay-pair-sas.ts";
+import { KEY_APPROVAL_CAUSES } from "../../shared/pair-fingerprint.ts";
 import { deriveServerId, proofKey, serverChallenge, verifyServerProof } from "../../shared/relay-server-proof.ts";
 import { MuxEngine, MuxStreamError } from "../../shared/relay-mux-engine.ts";
 import type { HttpStream, MuxClock, SessionFrame, WsStream } from "../../shared/relay-mux-engine.ts";
@@ -361,13 +362,19 @@ export class RelaySession {
     this.state = "key-proof";
     this.mux.extendSetup(PENDING_MS + 10_000);
     this.mux.sendSession({ type: FrameType.KEY_CHALLENGE, flags: 0, stream_id: 0, payload: { challenge: started.challenge } });
-    void pairings.decision(started.session).then(({ admitted }) => {
+    void pairings.decision(started.session).then((decision) => {
       if (this.keyProofSession !== started.session) return;
       this.keyProofSession = undefined;
       // As with direct and SAS pairing, the pass keeper closes refused carriers without a session error.
-      if (admitted === null) { if (!this.refused) this.close("auth_failed"); return; }
+      if (decision.admitted === null) {
+        if (!this.refused) {
+          if (decision.approval === undefined) this.close("auth_failed");
+          else this.failPairing(KEY_APPROVAL_CAUSES[decision.approval]);
+        }
+        return;
+      }
       this.keyProven = true;
-      this.enter(admitted);
+      this.enter(decision.admitted);
     });
   }
 
@@ -596,8 +603,8 @@ export class RelaySession {
     this.admitCompared(sas);
   }
 
-  /** Ends a join this PC keeps out: SESSION_ERROR `auth_failed`, with the cause as its message. */
-  private failJoin(cause: string): void {
+  /** Ends a pairing this PC refuses: SESSION_ERROR `auth_failed`, with the cause as its message. */
+  private failPairing(cause: string): void {
     if (!this.markClosed("auth_failed")) return;
     this.mux.fail("auth_failed", cause);
   }
@@ -618,9 +625,9 @@ export class RelaySession {
       // an account join the account service admitted with that key (membersOnly) hears why. A
       // pairing names a key it never proves, so any other hears nothing of it: refused here, or below by the guard
       const cause = verdict.why !== null && this.intent === "account" && sas.membersOnly ? KEPT_OUT_CAUSES[verdict.why] : null;
-      // an approval from afar that no longer stands counts as a failed pairing (failJoin and close both count it)
-      if (verdict.by === "approval") { if (cause !== null) this.failJoin(cause); else this.close("auth_failed"); return; }
-      if (cause !== null) { this.endPairing(true); this.failJoin(cause); return; }
+      // an approval from afar that no longer stands counts as a failed pairing (failPairing and close both count it)
+      if (verdict.by === "approval") { if (cause !== null) this.failPairing(cause); else this.close("auth_failed"); return; }
+      if (cause !== null) { this.endPairing(true); this.failPairing(cause); return; }
     }
     let device: DeviceMatch | undefined;
     try { device = devices.pairRelayApproved(sas.label, sas.publicKey, { path: this.path, id, ...(sas.approvedBy === undefined ? {} : { addedBy: sas.approvedBy }), ...(sas.kind === undefined ? {} : { kind: sas.kind }) }, undefined, this.admitNewDevice)?.device; }
