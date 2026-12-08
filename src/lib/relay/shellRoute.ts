@@ -1,25 +1,16 @@
 import type { AccountStore } from "../account/store.ts";
+import { serverIdOfPath } from "../shellMode.ts";
 
 export const PC_LIST_URL = "/#my-pcs";
 
-// These two tab markers remember navigation only. Neither names a PC, a key or a launch ticket.
+// This tab marker remembers navigation only. It names no PC, key or launch ticket: the tab's first front page is the one
+// launch of the tab, whichever way (a saved pairing, the account key, a join) would open the PC.
 export function firstTabVisit(): boolean {
   try { return !shellRoute().visited && sessionStorage.getItem("ovis-launched") === null; } catch { return false; }
 }
 export function markTabVisited(): void {
   if (!shellRoute().visited) setShellRoute({ visited: true });
   try { sessionStorage.setItem("ovis-launched", "1"); } catch { /* this entry still remembers the visit */ }
-}
-export function keepFrontChosen(chosen: boolean): void {
-  setShellRoute({ list: chosen || undefined });
-  try {
-    if (chosen) sessionStorage.setItem("ovis-front-chosen", "1"); else sessionStorage.removeItem("ovis-front-chosen");
-  } catch { /* the explicit list address survives reload without storage */ }
-}
-export function frontChosen(): boolean {
-  if (shellRoute().list) return true;
-  // An unreadable tab mark is not permission to leave the list for an account PC.
-  try { return sessionStorage.getItem("ovis-front-chosen") !== null; } catch { return true; }
 }
 
 /** The command that brought the browser to this history entry, not a list of PCs or a credential.
@@ -28,7 +19,6 @@ export function frontChosen(): boolean {
  */
 export interface ShellRoute {
   readonly visited?: true;
-  readonly list?: true;
   readonly resume?: true;
   readonly command?: string;
   readonly launchedPc?: string;
@@ -88,9 +78,23 @@ export function goToShell(path: string, replace: boolean): void {
   if (replace) window.history.replaceState(next, "", url);
   else {
     const fromFront = window.location.pathname === "/" && !window.location.hash;
-    window.history.replaceState({ ...window.history.state, ovisRoute: { visited: true, list: true } }, "", fromFront ? PC_LIST_URL : undefined);
+    window.history.replaceState({ ...window.history.state, ovisRoute: { visited: true } }, "", fromFront ? PC_LIST_URL : undefined);
     window.history.pushState(next, "", url);
   }
   if (sameDocument) window.dispatchEvent(new HashChangeEvent("hashchange", { oldURL, newURL: url.href }));
   else window.location.reload();
+}
+
+let traversal: (() => void) | null = null;
+
+/** goToShell's reload leaves the entry it left in the new document's history: Back to it (the list a launch left) or
+ * Forward past it is a traversal within this document to an address it does not draw. That address loads its own page,
+ * so the screen is always the address's. Every other popstate listener still hears the traversal (src/conventions.test.ts),
+ * and what they write to the entry (the address bar's replaceState) does not stop the load. `drawn`: the PC this
+ * document draws now, null for the front page.
+ */
+export function reloadOnForeignTraversal(drawn: () => string | null): void {
+  if (traversal !== null) window.removeEventListener("popstate", traversal);
+  traversal = () => { if (serverIdOfPath(window.location.pathname) !== drawn()) window.location.reload(); };
+  window.addEventListener("popstate", traversal);
 }

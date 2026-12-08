@@ -39,7 +39,7 @@ import { offerFromCode, shellRelayOf, TypedCodeError } from "./pairCode.ts";
 import { ADMISSION_WAIT_MS, ConsentChangedError, createAccountController } from "./accountController.ts";
 import { pairingSubject, endPairingSubject, withPairingConsent, prepareHandoff, takeHandoff, type PairingHandoff } from "./pairingHandoff.ts";
 import { importAdmissions, migratePageRestriction, readNewWindows } from "./legacyOpenPolicy.ts";
-import { PC_LIST_URL, firstTabVisit, markTabVisited, keepFrontChosen, frontChosen, issueLaunch, takeLaunch, goToShell, setShellRoute, shellRoute } from "./shellRoute.ts";
+import { PC_LIST_URL, firstTabVisit, markTabVisited, issueLaunch, takeLaunch, goToShell, reloadOnForeignTraversal, setShellRoute, shellRoute } from "./shellRoute.ts";
 import { keepShellAccount } from "../account/hostedSignIn.ts";
 import { AccountPcError } from "../account/join.ts";
 import { refusalOf } from "./firstLink.ts";
@@ -145,7 +145,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
   const decisions = mount.accountStore ?? indexedAccountStore;
   const commanded = incoming.launchedPc !== undefined || incoming.resume === true;
   const claimed = commanded && await takeLaunch(decisions, incoming);
-  if (commanded) setShellRoute({ command: undefined, launchedPc: undefined, resume: undefined, ...(!claimed ? { visited: true, list: true } : {}) });
+  if (commanded) setShellRoute({ command: undefined, launchedPc: undefined, resume: undefined, ...(!claimed ? { visited: true } : {}) });
   const launchedPc = claimed ? incoming.launchedPc : undefined;
   let lastPc: string | null = null;
   const lastRead = decisions.get("last_pc").then((id) => { lastPc ??= id ?? null; }, () => undefined);
@@ -217,6 +217,8 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
   if (restored !== null) window.removeEventListener("pageshow", restored);
   restored = (event: PageTransitionEvent) => { if (event.persisted && left) window.location.reload(); };
   window.addEventListener("pageshow", restored);
+  // the address and the screen are one: Back from a PC a launch opened lands on the list's entry inside the PC's document
+  reloadOnForeignTraversal(() => entry.serverId);
   const firstOfTab = firstTabVisit();
   if (scoped) markTabVisited();
   // this PC's page was opened by a launch, not by a person: if the PC turns out off, the launch goes on with the others.
@@ -308,7 +310,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     const finished = signingIn && account.state?.kind === "signed-in";
     signingIn = account.state?.kind === "signing-in";
     // a return that changed (or failed to change) the ways to sign in stays here, so its outcome is not lost to a launch
-    if (finished && !scoped && account.methodsChange === undefined) { keepFrontChosen(false); launching = signedInNow = true; }
+    if (finished && !scoped && account.methodsChange === undefined) launching = signedInNow = true;
     const read = account.state?.kind !== "signing-in";
     if (read) accountRead = true;
     if (read && (account.state?.kind !== "signed-in" || account.state.pcs !== null)) unanswered = false;
@@ -472,7 +474,6 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
   const sweep = createPcSweep(store, { active: frontUp, redraw: () => { if (shown?.kind === "list") syncRelayHints(shown.devices); if (shown) show(shown); } }, { ...(mount.checkPc ? { probe: mount.checkPc } : {}), ...(directSocket ? { directSocket: (url: string) => directSocket(url, false) } : {}), extraTargets: accountProbeTargets, extraOwner: () => account.signedInAs?.account ?? null, deferOnVisible: () => account.state?.kind === "signed-in" });
   const toFront = (): void => {
     entries++;
-    keepFrontChosen(true);
     if (shown?.kind === "ready") {
       cancelAttempt(); sheetJoin = null; entry = { serverId: null, offer: null, damaged: false };
       window.history.replaceState(window.history.state, "", "/");
@@ -512,11 +513,9 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     // one launch a page: a sign-in that lands after a launch found no PC answering asks none of them again
     const order = left || launched || launchStays() || entries !== 0 ? null : launchOrder(devices, launching, lastPc, signedInNow, launchResumed);
     // a launch with no saved PC answering goes on to the account's PCs this device is not in yet, once they are read
-    // and so does a sign-in that finished on this page after the launch, which read no account yet
-    // and so does a load of the front page later in the tab with nothing saved here, once its sign-in and the account's PCs
-    // are read, unless the person chose the front page (#16): a page still reading or signing in keeps drawing the front page
-    const readSignedIn = accountRead && account.state?.kind === "signed-in" && account.state.pcs !== null;
-    if (order !== null || ((signedInNow || (launching && devices.length === 0 && !frontChosen() && readSignedIn)) && !accountTried && !left && !launchStays() && entries === 0)) accountLaunch = true;
+    // and so does a sign-in that finished on this page after the launch, which read no account yet. A later front page
+    // of the tab opens nothing by any key: launchOrder's first visit is the one gate for every way in
+    if (order !== null || (signedInNow && !accountTried && !left && !launchStays() && entries === 0)) accountLaunch = true;
     if (order !== null && order.length > 0) {
       launched = true;
       const loaded = entries, asking: RelayShellState = { kind: "connecting", name: order[0]?.name ?? null };
@@ -784,14 +783,13 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     cancelAttempt();
     if (pc !== undefined && await joinAtOnce(pc)) return;
     const loaded = entries;
-    if (await issueLaunch(decisions, { resume: true }, () => entries === loaded)) { keepFrontChosen(false); navigate("/"); }
+    if (await issueLaunch(decisions, { resume: true }, () => entries === loaded)) navigate("/");
     else if (entries === loaded) toFront();
   };
   /** Check again on the line that says to turn a PC on: the sign-in's launch once more, over the account's PCs as read now. */
   const waitAgain = async (): Promise<void> => {
     if (left || !frontUp()) return;
     await account.load(null);
-    keepFrontChosen(false);
     accountTried = false; signedInNow = true;
     try { await showFront(); } finally { signedInNow = false; }
   };
@@ -1507,13 +1505,11 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     if (entry.serverId !== null && launchJoinFor(entry.serverId)) keepLaunchJoin(null);
     // whatever this page's own load is still waiting for (its saved pairing, the account, a launch) is no longer wanted
     entries++; accountLaunch = false; launchCard = null; launchOfflineSaved = [];
-    keepFrontChosen(true);
     if (shown?.kind === "ready") { toFront(); return; }
     cancelAttempt(); handoff = undefined; codeOffer = null;
     if (scoped) toFront(); else void showFront();
   };
   const forget = (): void => {
-    keepFrontChosen(true);
     const serverId = last?.offer.server_id ?? entry.serverId, name = last?.offer.name ?? null;
     cancelAttempt(); entry = { ...entry, offer: null };
     if (serverId !== null) endPairingSubject(decisions, serverId);
@@ -1778,6 +1774,6 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     return;
   }
   // a sign-in that came back signed in (not refused or cancelled, whose reason the sign-in screen says)
-  if (returning === undefined && account.methodsChange === undefined && signInReturn(entryHash) !== null && account.state?.kind === "signed-in" && frontUp()) { keepFrontChosen(false); launching = signedInNow = true; await showFront(); signedInNow = false; }
+  if (returning === undefined && account.methodsChange === undefined && signInReturn(entryHash) !== null && account.state?.kind === "signed-in" && frontUp()) { launching = signedInNow = true; await showFront(); signedInNow = false; }
   if (returning === undefined) await entrySignIn((provider, wanted) => account.signIn(provider, undefined, wanted));
 }

@@ -469,7 +469,7 @@ function takeAddFrom(): string | null {
  */
 export function leaveAddEntry(from: string | null, history: Pick<History, "back" | "replaceState"> & Partial<Pick<History, "state">> = window.history): void {
   if (from !== null) history.back();
-  else history.replaceState({ ...history.state, ovisRoute: { ...history.state?.ovisRoute, visited: true, list: true } }, "", "/");
+  else history.replaceState({ ...history.state, ovisRoute: { ...history.state?.ovisRoute, visited: true } }, "", "/");
 }
 
 /** a code's own screens: typed, looked up, its PC compared */

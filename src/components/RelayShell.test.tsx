@@ -2293,7 +2293,7 @@ describe("Back from Add a PC opened by its address", () => {
     const opened = history();
     leaveAddEntry(`/s/${"a".repeat(32)}/`, opened);
     expect(opened.calls).toEqual(["back"]);
-    const state = { ovisRoute: { visited: true, list: true } };
+    const state = { ovisRoute: { visited: true } };
     const linked = { ...history(), state, replaceState(next: unknown, _title: string, url?: string | URL | null) { expect(next).toEqual(state); this.calls.push(`replace ${String(url)}`); } };
     leaveAddEntry(null, linked);
     expect(linked.calls).toEqual(["replace /"]);

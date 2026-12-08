@@ -1038,7 +1038,7 @@ describe("the hosted shell's front page", () => {
         void page(`https://app.ovis.sh/s/${offer.server_id}/`, true);
         await until(() => hangs === 1, "the connecting that never ends");
         // Back reaches the list; selecting the saved PC creates a new history entry.
-        window.history.replaceState({ ovisRoute: { list: true, visited: true } }, "", "/");
+        window.history.replaceState({ ovisRoute: { visited: true } }, "", "/");
         await accountStore.clear();
         await accountStore.set("session", sessionOf("b"));
         await page("https://app.ovis.sh/");
@@ -1285,16 +1285,40 @@ describe("the hosted shell's front page", () => {
       expect({ screen: last().state.kind, went }).toEqual({ screen: "list", went: [] });
     });
 
-    it("list navigation: a second plain root visit in the same tab does not launch the saved PC again", async () => {
+    // one gate for every way a launch opens a PC: only the tab's first front page launches, whatever key would open it.
+    // This replaces 0.5.10's #16 (13), under which a later front page of the tab, signed in with nothing saved, asked an
+    // account PC again: now it stays on the list, and the PC's row still opens it
+    it.each([
+      ["its saved pairing", async () => {
+        const id = "a".repeat(32);
+        return { mount: { store: deviceStore(await pcs(id)) }, first: `/s/${id}/` };
+      }],
+      ["the account key", async () => {
+        const row = accountRow();
+        return { mount: { store: deviceStore([]), ...await registeredSignIn(), accountFetch: directoryOf([row]) }, first: `/s/${row.server_id}/` };
+      }],
+      ["a join request", async () => {
+        const row = accountRow();
+        const accountStore = memoryAccountStore();
+        await accountStore.set("session", { service: SERVICE, account: "acct-test", provider: "github", access_token: "access", refresh_token: "refresh", expires_at: Date.now() + 3_600_000 });
+        return { mount: { store: deviceStore([]), accountStore, accountService: SERVICE, accountProviders: ["github" as const], accountFetch: directoryOf([row]) }, first: `/s/${row.server_id}/#offer=` };
+      }],
+    ])("list navigation: a second plain root visit in the same tab launches no PC again, one it would open by %s", async (_way, make) => {
       launch();
-      const id = "a".repeat(32), went: string[] = [], store = deviceStore(await pcs(id));
-      const load = () => mountRelayShell(mountFor({ store, checkPc: answering(), navigate: (path) => went.push(path) }));
+      const { mount, first } = await make(), went: string[] = [];
+      const load = () => mountRelayShell(mountFor({ ...mount, checkPc: answering(), navigate: (path) => { went.push(path); } }));
       await load();
-      expect(went).toEqual([`/s/${id}/`]);
+      await until(() => went.length > 0, "the tab's launch");
+      expect(went).toEqual([expect.stringMatching(new RegExp(`^${first}`))]);
       window.history.replaceState(null, "", "/"); // A new entry, not a reload of the visited entry.
+      rendered.length = 0;
       await load();
-      expect(went).toEqual([`/s/${id}/`]);
-      expect(last().state.kind).toBe("list");
+      // the list, drawn once the account's PCs are read where an account would open one
+      await until(() => went.length > 1 || (rendered.length > 0 && ["list", "empty"].includes(last().state.kind)
+        && (!("accountService" in mount) || (account().pcs?.length ?? 0) > 0)), "the second visit's front page");
+      await drain();
+      expect(went).toHaveLength(1);
+      expect(["list", "empty"]).toContain(last().state.kind);
     });
 
     it("a copied launch history entry opens and resumes only once across two tabs", async () => {
@@ -1740,6 +1764,35 @@ describe("the hosted shell's front page", () => {
       expect(last().state.kind).toBe("list");
     });
 
+    it("list navigation: Back or Forward within this document to another page's address loads that page, so the screen is the address's", async () => {
+      const reloads: string[] = [];
+      (window.location as unknown as { reload: () => void }).reload = () => { reloads.push(window.location.pathname); };
+      const id = "a".repeat(32), store = deviceStore(await pcs(id));
+      // a traversal of this document's history (goToShell pushes the PC's entry, then reloads into it)
+      const traverse = (href: string): void => {
+        const url = new URL(href);
+        Object.assign(window.location, { href: url.href, pathname: url.pathname, hash: url.hash });
+        window.dispatchEvent(new Event("popstate"));
+      };
+      // the PC's page, opened by a launch: Back to the list it left is not drawn here
+      traverse(`https://app.ovis.sh/s/${id}/`);
+      await mountRelayShell(mountFor({ entryUrl: window.location.href, store, checkPc: answering() }));
+      // every popstate listener of the PC's app still hears each traversal, the one this page leaves on included
+      const heard: string[] = [];
+      window.addEventListener("popstate", () => { heard.push(window.location.pathname + window.location.hash); });
+      traverse(`https://app.ovis.sh/s/${id}/#ws=1`);
+      expect(reloads).toEqual([]);
+      traverse("https://app.ovis.sh/#my-pcs");
+      expect(reloads).toEqual(["/"]);
+      expect(heard).toEqual([`/s/${id}/#ws=1`, "/#my-pcs"]);
+      // the list that page loads: Forward to the PC is not drawn here either, its own fragments are
+      await mountRelayShell(mountFor({ entryUrl: window.location.href, store, checkPc: answering() }));
+      traverse("https://app.ovis.sh/#add");
+      expect(reloads).toEqual(["/"]);
+      traverse(`https://app.ovis.sh/s/${id}/`);
+      expect(reloads).toEqual(["/", `/s/${id}/`]);
+    });
+
     // the page a sign-in returns to (#code=…) opens the saved PC once its sign-in is read, as the launch it continues would
     const returned = async (store: ShellDeviceStore, went: string[], listed: unknown[] = [], checkPc: RelayShellMount["checkPc"] = answering()): Promise<void> => {
       const accountStore = memoryAccountStore();
@@ -1858,28 +1911,6 @@ describe("the hosted shell's front page", () => {
       expect(went).toEqual([`/s/${server_id}/`]);
       expect(((await pending())?.confirmed === true)).toBe(false);
       expect((shellRoute().join !== undefined)).toBe(false);
-    });
-
-    it("#16 (13): a later load of the front page in the tab, signed in with nothing saved, asks the PC that is on again; one the person chose stays", async () => {
-      const pair = generateKeyPair();
-      const listed = { server_id: deriveServerId(pair.publicKey), label: "Mac", added_at: new Date(Date.now() - 864e5).toISOString(), last_seen_at: new Date(Date.now() - 60_000).toISOString(), public_key: Buffer.from(pair.publicKey).toString("hex"), relay: AP };
-      const load = async (): Promise<string[]> => {
-        const went: string[] = [];
-        const accountStore = memoryAccountStore();
-        await accountStore.set("session", { service: SERVICE, account: "acct-test", provider: "github", access_token: "access", refresh_token: "refresh", expires_at: Date.now() + 3_600_000 });
-        await mountRelayShell(mountFor({ store: deviceStore([]), navigate: (path) => { went.push(path); }, accountStore, accountService: SERVICE, accountProviders: ["github"],
-          accountFetch: async (input) => new URL(String(input)).pathname === "/v1/pcs" ? Response.json({ pcs: [listed] }) : new Response(null, { status: 404 }) }));
-        await drain();
-        return went;
-      };
-      // the tab's launch is past (ovis-launched): this is a reload
-      const again = await load();
-      await until(() => again.length > 0, "the PC's own page");
-      expect(again).toEqual([expect.stringMatching(new RegExp(`^/s/${listed.server_id}/#offer=`))]);
-      setShellRoute({ list: true });
-      setShellRoute({ join: undefined });
-      setShellRoute({ handoff: undefined });
-      expect(await load()).toEqual([]);
     });
 
     it("#16 (6): a reload of the page a launch's join waits on asks the PC again, with no press", async () => {
@@ -2580,8 +2611,9 @@ describe("the hosted shell's front page", () => {
     expect(last().state).toMatchObject({ kind: "failed", failure: "revoked" });
     await last().onAskAgain?.();
     expect(paths).toEqual(["/"]);
-    expect(shellRoute()).toMatchObject({ list: true });
+    // no resume ticket, and the tab's one launch is spent: the front page it goes to opens no PC
     expect(shellRoute().resume).toBeUndefined();
+    expect(browser.sessionStore.get("ovis-launched")).toBe("1");
   }, 5000);
 
   it("a new sheet pairing replaces the previous admission's unused consent", async () => {
@@ -2622,7 +2654,6 @@ describe("the hosted shell's front page", () => {
   }, 5000);
 
   it("sweeps joined account PCs on the front page even with no local pairings, and redraws account rows immediately after Forget", async () => {
-    setShellRoute({ list: true });
     const row = accountRow({ label: "Cursor Box", last_seen_at: new Date().toISOString() });
     const asked: string[] = [];
     const { accountStore } = await registeredSignIn();
@@ -2696,7 +2727,6 @@ describe("the hosted shell's front page", () => {
   });
 
   it("passes an eligible Ovis directory relay hint from the front page and on direct scoped open without overriding authenticated or self-hosted relays", async () => {
-    setShellRoute({ list: true });
     const row = accountRow({ label: "Seoul Box", relay: AP, last_seen_at: new Date().toISOString() });
     const server_public_key = exportPublicKey(Uint8Array.from(row.public_key.match(/../g)!, (p) => parseInt(p, 16)));
     const ec = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
@@ -2770,7 +2800,6 @@ describe("the hosted shell's front page", () => {
   });
 
   it("does not let an overlapping directory refresh restore paired: true after forgetSaved completes", async () => {
-    setShellRoute({ list: true });
     const row = accountRow({ label: "Overlap Box", last_seen_at: new Date().toISOString() });
     const server_public_key = exportPublicKey(Uint8Array.from(row.public_key.match(/../g)!, (p) => parseInt(p, 16)));
     const ec = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
@@ -2970,7 +2999,6 @@ describe("the hosted shell's front page", () => {
   });
 
   it("skips a directory candidate removed during Check again instead of navigating to its scoped URL", async () => {
-    setShellRoute({ list: true });
     const removedRow = accountRow({ label: "Soon Removed", relay: AP, last_seen_at: new Date().toISOString() });
     const keptRow = accountRow({ label: "Still Listed", relay: AP, last_seen_at: new Date().toISOString() });
     let holdNextPcs: ReturnType<typeof Promise.withResolvers<Response>> | null = null;
@@ -3035,7 +3063,6 @@ describe("the hosted shell's front page", () => {
     const movedProbes = new Map<string, ReturnType<typeof Promise.withResolvers<Awaited<ReturnType<NonNullable<RelayShellMount["checkPc"]>>>>>>();
     let movedInitial = true;
     const movedWent: string[] = [];
-    setShellRoute({ list: true });
     await mountRelayShell(mountFor({
       store: deviceStore([]),
       accountStore,
@@ -3123,7 +3150,6 @@ describe("the hosted shell's front page", () => {
     localStorage.clear();
     browser.sessionStore.clear(); window.history.replaceState(null, "");
     setShellRoute({ visited: true });
-    setShellRoute({ list: true });
     rendered = [];
     const samePairing = deviceStore([savedGlobal]);
     await mountRelayShell(mountFor({
@@ -3147,7 +3173,6 @@ describe("the hosted shell's front page", () => {
     localStorage.clear();
     browser.sessionStore.clear(); window.history.replaceState(null, "");
     setShellRoute({ visited: true });
-    setShellRoute({ list: true });
     rendered = [];
     const savedGlobalOnly: RelayDevice = { ...savedGlobal, relays: ["wss://relay.ovis.sh"] };
     const store = deviceStore([savedGlobalOnly]);
