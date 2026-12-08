@@ -1512,6 +1512,22 @@ describe("the hosted shell's front page", () => {
       } finally { dropKeptPcFacts(); }
     });
 
+    it("holds back no PC from the front page's Check again, though a page saw its open fail: a person's press checks and opens it", async () => {
+      const [a, b] = ["a".repeat(32), "b".repeat(32)];
+      keepOpenFailure(a, "pc-unresponsive");
+      try {
+        const went: string[] = [];
+        launch();
+        await mountRelayShell(mountFor({ store: deviceStore(await pcs(a, b)), navigate: (path) => { went.push(path); }, checkPc: answering([b]) }));
+        // by itself the launch skips the PC whose open failed, and finds none other on
+        expect(went).toEqual([]);
+        expect(last().state).toMatchObject({ kind: "list", noneOnline: true });
+        last().onFindPc?.();
+        await until(() => went.length > 0, "the PC Check again found answering");
+        expect(went).toEqual([`/s/${a}/`]);
+      } finally { dropKeptPcFacts(); }
+    });
+
     it("keeps that the relay had nobody for a PC its own page could not open, so every list says Off over an answer kept before", async () => {
       const { server_id, server_public_key } = keyFor();
       const [saved] = await pcs(server_id);

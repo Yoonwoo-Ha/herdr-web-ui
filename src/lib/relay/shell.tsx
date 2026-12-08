@@ -681,10 +681,11 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
    * the launch's wait is over all open that PC, whose page connects, retries and says why it cannot. Null when every
    * one was found off.
    */
-  const reachable = async (asked: readonly LaunchTarget[]): Promise<string | null> => {
-    // a PC whose open a page of this browser saw fail (its check answers, its herdr does not) is none a launch lands on:
-    // what is kept (keptPcFacts) may hold a PC back here, and never picks one, admits one or names a key
-    const order = asked.filter((item) => keptOpenFailure(item.server_id) === undefined);
+  const reachable = async (asked: readonly LaunchTarget[], pressed = false): Promise<string | null> => {
+    // a PC whose open a page of this browser saw fail (its check answers, its herdr does not) is none a launch lands on by
+    // itself: what is kept (keptPcFacts) may hold a PC back here, and never picks one, admits one or names a key. A person's
+    // Check again holds nothing back: the PC they ask for is checked, and opened if it answers
+    const order = pressed ? asked : asked.filter((item) => keptOpenFailure(item.server_id) === undefined);
     const checks = checksOf(order, (now) => now.kind === "offline" && now.reason === "pc", true);
     let timer: ReturnType<typeof setTimeout> | undefined;
     // fixed wait: a PC whose check has not settled by then opens anyway, as the last PC always did
@@ -770,7 +771,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     window.addEventListener("hashchange", move);
     window.addEventListener("popstate", move);
     let pc: string | null;
-    try { pc = await reachable(order); }
+    try { pc = await reachable(order, true); }
     finally { window.removeEventListener("hashchange", move); window.removeEventListener("popstate", move); }
     // a Cancel meanwhile owns the page
     if (entries !== loaded || shown !== asking) return;
