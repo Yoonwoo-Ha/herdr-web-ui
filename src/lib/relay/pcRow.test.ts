@@ -51,6 +51,22 @@ it("says Off with Check again for a session still trying once a check found no P
   expect(pcRow({ session: session("reconnecting"), probe: { kind: "offline", reason: "relay", at: 1 }, canRecheck: true }).word).toBe("reconnecting");
 });
 
+it("offers Check again on a session in error only where the page can open it anew", () => {
+  const error = { resting: false, errorState: true, state: "error" as const, away: null, update: false };
+  expect(pcRow({ session: error, canRecheck: true })).toMatchObject({ word: "failed", actions: { recheck: false } });
+  expect(pcRow({ session: error, canRecheck: true, reopen: true })).toMatchObject({ word: "failed", actions: { recheck: true } });
+  expect(pcRow({ session: { ...error, errorState: false, state: "connected" }, canRecheck: true, reopen: true }).actions.recheck).toBe(false);
+});
+
+it("words a folded tree's PC as its check found it, and only a PC no check found as Disconnected", () => {
+  const resting = { resting: true, errorState: false, state: "disconnected" as const, away: null, update: false };
+  expect(pcRow({ session: resting, probe: { kind: "answered", route: "relay", rttMs: 9 } }).word).toBe("on");
+  expect(pcRow({ session: resting, probe: { kind: "offline", reason: "pc", at: 1 } }).word).toBe("off");
+  expect(pcRow({ session: resting }).word).toBe("disconnected");
+  // a session ended by hand (not resting) still says Disconnected whatever a check found
+  expect(pcRow({ session: { ...resting, resting: false }, probe: { kind: "answered", route: "relay", rttMs: 9 } }).word).toBe("disconnected");
+});
+
 it("holds an unreadable window ahead of a live answer and a failed session, but never holds an existing pairing", () => {
   const facts = { probe: { kind: "answered", route: "lan", rttMs: 8 }, canAdd: true } as const;
   const pc = { new_until_unreadable: true } as const;

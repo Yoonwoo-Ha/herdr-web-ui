@@ -157,7 +157,7 @@ export class OtherPcs {
   /** why each of them failed, as its link row says it (failures) */
   private failedWhy: ReadonlyMap<string, RelayFailure> = new Map();
   /** opens of a row that failed in a row, and the pending try after the last */
-  private readonly retries = new Map<string, { count: number; cancel: (() => void) | null }>();
+  private readonly retries = new Map<string, { count: number; cancel: (() => void) | null; away?: Machine }>();
   private inUse: string | null = null;
   private readonly listeners = new Set<() => void>();
   private readonly messageListeners = new Set<MachineMessageListener>();
@@ -240,12 +240,19 @@ export class OtherPcs {
     return this.failedWhy.get(serverId);
   }
 
-  /** Check again on a PC that failed: offered as a tree once more, its tries counted from the first. */
+  /**
+   * Check again on a PC that failed, or on one whose tree has brought no good roster yet (its herdr away or hung, its tries
+   * still going): offered as a tree once more, opened now, its tries counted from the first. A tree whose PC sent a good
+   * roster is left to its session.
+   */
   retry(serverId: string): void {
-    if (!this.forgetFailure(serverId)) return;
     const machineId = otherPcId(serverId);
+    const connection = this.connections.get(machineId);
+    const trying = this.retries.has(machineId) || (connection !== undefined && !rosterUsable(connection.self));
+    if (!this.forgetFailure(serverId) && !trying) return;
     this.retries.get(machineId)?.cancel?.();
     this.retries.delete(machineId);
+    if (connection !== undefined && !rosterUsable(connection.self)) this.close(machineId);
     this.reconcile();
   }
 
@@ -341,8 +348,6 @@ export class OtherPcs {
     // an unfolded row past the limit (unfolded longest ago, or the one in use took its place) folds: an unfolded row
     // always has its session
     if (!hidden) for (const id of [...this.unfolded]) if (this.listed(id) && !wanted.has(id)) this.keepFold(id, true);
-    // a try left waiting for a row no longer wanted (folded, hidden, gone) is called off: a later want starts from the first try
-    for (const [id, retry] of [...this.retries]) if (!wanted.has(id) && !this.connections.has(id)) { retry.cancel?.(); this.retries.delete(id); }
     const lingering: string[] = [];
     for (const [id, connection] of this.connections) {
       if (wanted.has(id)) { connection.cancelClose?.(); connection.cancelClose = null; continue; }
@@ -355,6 +360,9 @@ export class OtherPcs {
     const newcomers = [...wanted].filter((id) => !this.connections.has(id)).length;
     let over = this.connections.size + newcomers - MAX_OPEN;
     for (const id of lingering) { if (over <= 0) break; this.close(id); over--; }
+    // a try left for a row no longer wanted (folded, hidden, gone), its session closed above included, is called off: a
+    // later want starts from the first try, and says nothing of what those tries found
+    for (const [id, retry] of [...this.retries]) if (!wanted.has(id) && !this.connections.has(id)) { retry.cancel?.(); this.retries.delete(id); }
     for (const id of wanted) if (!this.connections.has(id) && this.retries.get(id)?.cancel == null) this.connect(id);
     this.publish();
   }
@@ -365,13 +373,18 @@ export class OtherPcs {
     this.connections.set(machineId, connection);
     const failed = (error: unknown, fatal: boolean): void => {
       if (this.connections.get(machineId) !== connection) return;
+      // the roster this try ended on, when it said the PC's herdr is away: what the tries go on saying until the next one
+      const away = error instanceof NoRosterError && connection.self !== null && !rosterUsable(connection.self) ? connection.self : undefined;
       this.close(machineId);
       const retry = this.retries.get(machineId) ?? { count: 0, cancel: null };
+      retry.away = away;
       const wait = fatal ? undefined : pcRetryDelay("page", retry.count);
       if (wait !== undefined) {
         retry.count += 1;
         retry.cancel = this.deps.setTimeout(() => { retry.cancel = null; this.reconcile(); }, wait);
         this.retries.set(machineId, retry);
+        // its row says it is tried again, not that it rests
+        this.publish();
         return;
       }
       this.retries.delete(machineId);
@@ -471,13 +484,19 @@ export class OtherPcs {
       const connection = this.connections.get(id);
       const self = connection?.self ?? this.lastSelf.get(id) ?? null;
       const up = connection !== undefined && connection.self !== null && connection.live && connection.fresh && connection.transport?.route !== undefined;
+      // tried again on its own: a session closed for a try to come is not a resting one
+      const retrying = connection === undefined && this.retries.get(id)?.cancel != null;
+      // a PC whose roster says its herdr is away goes on saying so while its tries go on, not Connecting ⇄ Disconnected: this
+      // session's own roster, else the one the last try ended on (a tree opened anew later, its tries called off, has none)
+      const away = connection?.self != null ? (rosterUsable(connection.self) ? undefined : connection.self) : this.retries.get(id)?.away;
+      const unusable = !up && away !== undefined;
       return {
         id, name: candidate.name ?? self?.name ?? candidate.server_id.slice(0, 8), kind: "relay",
         relay: { server_id: candidate.server_id, relay: candidate.relay }, server_id: candidate.server_id,
         enabled: true,
         // reached, the PC says how its own herdr is (an error keeps its last workspaces, greyed)
-        error: up ? self!.error : null,
-        state: up ? self!.state : connection === undefined ? "disconnected" : connection.self !== null ? "reconnecting" : "connecting",
+        error: up ? self!.error : unusable ? away!.error : null,
+        state: up ? self!.state : unusable ? "error" : connection === undefined ? (retrying ? "connecting" : "disconnected") : connection.self !== null ? "reconnecting" : "connecting",
         ...(this.watched.has(id) ? { view_only: true as const } : {}),
         snapshot: self?.snapshot ?? null,
         ...(this.herdrOf.has(id) ? { herdr: this.herdrOf.get(id)! } : self?.herdr === undefined ? {} : { herdr: self.herdr }),

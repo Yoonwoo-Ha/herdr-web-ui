@@ -93,9 +93,10 @@ it("an open tree of a PC the page's check found off reads Off with Check again, 
   const calls: string[] = [];
   for (const state of ["reconnecting", "connecting"] as const) {
     calls.length = 0;
-    // a group of its own: Check again holds a pressed group for a few seconds (MachineOffLine), and no other case shares it
+    // a group of its own on every run: Check again holds a pressed group for a few seconds by its id (MachineOffLine's
+    // module hold), which a repeat of this test in the same process (its module evaluated anew) would still find held
     await view(<PagePcs shown desktop={{ pcs: [desk], failures: new Map(), status: new Map([[id, off]]), accountOff: new Set(), signInAgain: null, recheck: key => calls.push(key) }}>
-      {tree([{ ...machine, id: `open-tree-${state}`, relay: { server_id: id, relay: "wss://relay.example" }, state }])}</PagePcs>);
+      {tree([{ ...machine, id: `open-tree-${state}-${crypto.randomUUID()}`, relay: { server_id: id, relay: "wss://relay.example" }, state }])}</PagePcs>);
     const group = page.one(".machine-group");
     expect(group.querySelector(".machine-state-word")?.textContent).toBe("Off");
     expect(group.querySelector(".machine-state-detail")?.textContent).toStartWith(" · The relay answered, but the PC did not. Checked ");
@@ -103,6 +104,13 @@ it("an open tree of a PC the page's check found off reads Off with Check again, 
     await act(async () => page.one<HTMLButtonElement>(".machine-recheck").click());
     expect(calls).toEqual([id]);
   }
+});
+
+it("a folded tree of a PC the page's check found on reads On, as the same PC's row does on the desktop", async () => {
+  const folded: Machine = { ...machine, id: `shell-pc-${id}`, relay: { server_id: id, relay: "wss://relay.example" }, state: "disconnected" };
+  await view(<PagePcs shown desktop={{ pcs: [desk], failures: new Map(), status: new Map([[id, answered]]), accountOff: new Set(), signInAgain: null, recheck: noop }}>{tree([folded])}</PagePcs>);
+  expect(page.one(".machine-group .machine-state").textContent).toBe("On");
+  expect(page.container.querySelector(".machine-offline-toggle, .machine-recheck")).toBeNull();
 });
 
 it("a relay PC the server found off offers Check again on its row, as every off row does", async () => {

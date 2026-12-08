@@ -84,7 +84,9 @@ export function usePagePcRow() {
   return (id: string | undefined, facts: PcRowFacts): PcRow & { retryOpen?: () => void } => {
     if (id === undefined || !page.owns(id)) return pcRow(facts);
     const failure = page.failures.get(id);
-    const row = pcRow({ ...facts, probe: page.status.get(id) ?? facts.probe, ...(failure === undefined ? {} : { openReason: page.reasons.get(id), failure }), canRecheck: !page.watching && (facts.canRecheck ?? true) });
+    // a hosted tree is opened anew by its Check again (OtherPcs.retry), whatever its session is doing
+    const reopen = page.others?.rows().some((row) => otherPcServer(row.id) === id) === true;
+    const row = pcRow({ ...facts, probe: page.status.get(id) ?? facts.probe, ...(failure === undefined ? {} : { openReason: page.reasons.get(id), failure }), canRecheck: !page.watching && (facts.canRecheck ?? true), reopen });
     return !page.reasons.has(id) && row.actions.recheck ? { ...row, retryOpen: () => page.recheck(id) } : row;
   };
 }

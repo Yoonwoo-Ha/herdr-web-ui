@@ -49,6 +49,9 @@ function silentSessions() {
   const timers: { at: number; run: () => void; off: boolean }[] = [];
   // each session's events attach once its open settles: what a test waits for, never a turn of the event loop
   const sessions: { closed: number; events: OtherPcEvents | null; attached: Promise<void>; attach: () => void }[] = [];
+  // the page hidden (the app in the background) and shown again, as the test says
+  let hiddenNow = false;
+  let visibility: (() => void) | null = null;
   const pcs = new OtherPcs({
     open: async () => {
       const { promise, resolve } = Promise.withResolvers<void>();
@@ -57,7 +60,7 @@ function silentSessions() {
       return { route: "relay", close: () => { session.closed += 1; }, fetch: async () => Response.json({}) } as unknown as OtherPcTransport;
     },
     events: (_machineId, _transport, events) => { const session = sessions.at(-1)!; session.events = events; session.attach(); return () => {}; },
-    hidden: () => false, onVisibility: () => () => {},
+    hidden: () => hiddenNow, onVisibility: (listener) => { visibility = listener; return () => {}; },
     setTimeout: (run, ms) => { const timer = { at: now + ms, run, off: false }; timers.push(timer); return () => { timer.off = true; }; },
     storage: null, foldKey: (machineId) => machineId,
   });
@@ -76,7 +79,8 @@ function silentSessions() {
   };
   pcs.setCandidates([{ server_id: "pc1", name: "Desk", relay: "wss://relay.ovis.sh" }]);
   pcs.setInUse(otherPcId("pc1"));
-  return { pcs, sessions, attached, advance, row: () => pcs.rows().find((row) => row.id === otherPcId("pc1")) };
+  const setHidden = (hidden: boolean) => { hiddenNow = hidden; visibility?.(); };
+  return { pcs, sessions, attached, advance, setHidden, row: () => pcs.rows().find((row) => row.id === otherPcId("pc1")) };
 }
 
 const desk: Machine = { id: "local", name: "Desk", kind: "local", enabled: true, state: "connected", error: null, snapshot: null };
@@ -137,6 +141,80 @@ it("fails a session whose PC sends only a roster with an error as one that sends
       if (index < RETRY_MS.length) await advance(RETRY_MS[index]!);
     }
     expect({ sessions: sessions.length, row: row(), failure: pcs.failure("pc1") }).toEqual({ sessions: 3, row: undefined, failure: "pc-unresponsive" });
+  } finally { warn.mockRestore(); }
+});
+
+it("keeps saying a PC's herdr is away through its tries, never Connecting or Disconnected between them, and opens it now on Check again", async () => {
+  const { pcs, sessions, attached, advance, row } = silentSessions();
+  await attached(0);
+  sessions[0]!.events!.live(true);
+  sessions[0]!.events!.machines([herdrAway]);
+  expect({ state: row()?.state, error: row()?.error }).toEqual({ state: "error", error: herdrAway.error });
+  await advance(NO_ROSTER_MS);
+  // closed for the next try: its row is still the PC whose herdr is away, not a resting or a connecting one
+  expect({ closed: sessions[0]!.closed, state: row()?.state, error: row()?.error }).toEqual({ closed: 1, state: "error", error: herdrAway.error });
+  await advance(RETRY_MS[0]);
+  await attached(1);
+  expect({ sessions: sessions.length, state: row()?.state }).toEqual({ sessions: 2, state: "error" });
+  // Check again does not wait for the try's own deadline: it opens the PC anew at once
+  pcs.retry("pc1");
+  expect(sessions.map((session) => session.closed)).toEqual([1, 1, 0]);
+  await attached(2);
+  sessions[2]!.events!.live(true);
+  sessions[2]!.events!.machines([desk]);
+  expect(row()?.state).toBe("connected");
+  // a PC whose tree is up is left to its session: Check again opens nothing more
+  pcs.retry("pc1");
+  expect(sessions.length).toBe(3);
+});
+
+it("opens a PC whose herdr is away at once on Check again while its next try waits, and forgets that roster once the tree is folded away", async () => {
+  const { pcs, sessions, attached, advance, row } = silentSessions();
+  await attached(0);
+  sessions[0]!.events!.live(true);
+  sessions[0]!.events!.machines([herdrAway]);
+  await advance(NO_ROSTER_MS);
+  // closed, its next try waiting: Check again does not wait for it
+  expect({ sessions: sessions.length, state: row()?.state }).toEqual({ sessions: 1, state: "error" });
+  pcs.retry("pc1");
+  expect(sessions.length).toBe(2);
+  await attached(1);
+  // folded away (and closed) while its herdr was away, then unfolded: a new open, which says nothing yet of that herdr
+  pcs.setInUse(null);
+  pcs.setFolded(otherPcId("pc1"), true);
+  await advance(FOLD_CLOSE_MS);
+  expect(sessions[1]!.closed).toBe(1);
+  pcs.setFolded(otherPcId("pc1"), false);
+  await attached(2);
+  expect({ state: row()?.state, error: row()?.error }).toEqual({ state: "connecting", error: null });
+});
+
+it("says a herdr-away error only for the tries that roster began: not after a try that found nothing, nor once the page was hidden", async () => {
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const { sessions, attached, advance, setHidden, row } = silentSessions();
+    await attached(0);
+    sessions[0]!.events!.live(true);
+    sessions[0]!.events!.machines([herdrAway]);
+    await advance(NO_ROSTER_MS);
+    await advance(RETRY_MS[0]);
+    await attached(1);
+    // the next try's session, no roster yet: still the herdr that was away
+    expect({ state: row()?.state, error: row()?.error }).toEqual({ state: "error", error: herdrAway.error });
+    // hidden while that try is open, then shown: a new open, which says nothing yet of that herdr
+    setHidden(true);
+    expect(sessions[1]!.closed).toBe(1);
+    setHidden(false);
+    await attached(2);
+    expect({ state: row()?.state, error: row()?.error }).toEqual({ state: "connecting", error: null });
+    // a try that ends with no roster at all says nothing of the herdr either: the next wait is just connecting
+    sessions[2]!.events!.live(true);
+    sessions[2]!.events!.machines([herdrAway]);
+    await advance(NO_ROSTER_MS);
+    await advance(RETRY_MS[0]);
+    await attached(3);
+    await advance(2 * NO_ROSTER_MS);
+    expect({ closed: sessions[3]!.closed, state: row()?.state, error: row()?.error }).toEqual({ closed: 1, state: "connecting", error: null });
   } finally { warn.mockRestore(); }
 });
 
