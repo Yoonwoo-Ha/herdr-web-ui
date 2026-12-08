@@ -16,7 +16,7 @@ import type { RelayDevice, RelayDeviceStore } from "../../../shared/relay-device
 import { MuxProtocolError } from "../../../shared/relay-mux.ts";
 import { decodeOffer } from "../../../shared/relay-offer.ts";
 import type { RelayOffer } from "../../../shared/relay-offer.ts";
-import { clearRelayWinners, DIRECT_BUDGET_MS, DIRECT_HEAD_START_MS, NETWORK_REPROBE_MIN_MS, openRelayTransport } from "./transport.ts";
+import { clearRelayWinners, DIRECT_BUDGET_MS, DIRECT_HEAD_START_MS, NETWORK_REPROBE_MIN_MS, nextDirectProbeAt, openRelayTransport } from "./transport.ts";
 import type { RelayTransport } from "./transport.ts";
 
 let restoreHerdr: (() => void) | undefined;
@@ -612,6 +612,105 @@ describe("a change of network type", () => {
     expect(sockets).toBe(before);
     const moved = pc.opened();
     clock.advance(NETWORK_REPROBE_MIN_MS);
+    expect((await bounded(moved)).direct).toBeDefined();
+    await routeBecomes(transport, "direct");
+  });
+});
+
+describe("a handover that ends the direct carrier", () => {
+  it("moves back off the relay within seconds once the PC's direct carrier answers again, not at the next five-minute probe", async () => {
+    // on Tailscale over LTE, the phone joins the PC's Wi-Fi: Android ends the direct socket, and for a few seconds
+    // neither of the PC's carriers answers while the new network settles, so the reconnect lands on the relay
+    const network = Object.assign(new EventTarget(), { type: "cellular" });
+    Object.defineProperty(globalThis.navigator, "connection", { value: network, configurable: true });
+    cleanup.push(() => { Reflect.deleteProperty(globalThis.navigator, "connection"); });
+    const pc = await pcFixture();
+    const clock = new TestClock();
+    let reachable = true;
+    let transport: RelayTransport | undefined;
+    const probedOnRelay = deferred<void>();
+    const socketFor = (url: string): WebSocket => {
+      const onRelay = transport?.route === "relay";
+      const socket = new WebSocket(reachable ? url.replace(`ws://${LAN}:`, "ws://127.0.0.1:") : "ws://127.0.0.1:1/v1/ws?v=1");
+      socket.addEventListener("close", () => { if (onRelay) probedOnRelay.resolve(); });
+      return socket;
+    };
+    transport = await transportFor(pc, new MemoryStore(), pc.offer, { directSocket: socketFor, clock });
+    expect(transport.route).toBe("direct");
+    reachable = false;
+    const reconnected = pc.opened();
+    network.type = "wifi";
+    network.dispatchEvent(new Event("change"));
+    pc.channels.at(-1)!.close();
+    clock.advance(1_000);
+    // losing the direct carrier falls back to the relay at once
+    expect((await reconnected).direct).toBeUndefined();
+    await routeBecomes(transport, "relay");
+    // the probe the relay carrier starts with still finds nothing: the network has not settled yet
+    await bounded(probedOnRelay.promise);
+    reachable = true;
+    const moved = pc.opened();
+    clock.advance(30_000);
+    expect((await bounded(moved)).direct).toBeDefined();
+    await routeBecomes(transport, "direct");
+  });
+
+  it("keeps the settle window's probe times whatever probes run out of turn or start before it", () => {
+    const fiveMinutes = 5 * 60_000;
+    // the page shown again probed at 40 s, between the 37 s and 67 s probes: the 67 s one still comes
+    expect(nextDirectProbeAt(40_000, 0, 1)).toBe(67_000);
+    // the window began while a probe was running (a network change on a hidden page): its 2 s probe still comes
+    expect(nextDirectProbeAt(-500, 0, 1)).toBe(2_000);
+    // past the window, and outside any, every five minutes times the backoff
+    expect(nextDirectProbeAt(127_500, 0, 2)).toBe(127_500 + 2 * fiveMinutes);
+    expect(nextDirectProbeAt(1_000, -Infinity, 1)).toBe(1_000 + fiveMinutes);
+  });
+
+  it("keeps probing at the settle pace when the relay drops while its first probe runs", async () => {
+    const silent = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request, server) => server.upgrade(request) ? undefined : new Response(null, { status: 426 }),
+      websocket: { open: (socket) => { socket.send(JSON.stringify({ type: "assigned", connection_id: "ab".repeat(16) })); }, message() {} } });
+    cleanup.push(() => silent.stop(true));
+    const pc = await pcFixture();
+    const clock = new TestClock();
+    let reachable = true;
+    let transport: RelayTransport | undefined;
+    const probing = deferred<void>();
+    const probedAgain = deferred<void>();
+    let relayProbes = 0;
+    // while the network settles a reconnect's direct attempt is refused; the first relay carrier's probe gets no answer
+    // (it is still waiting when that carrier drops), and a later one is refused
+    const socketFor = (url: string): WebSocket => {
+      if (reachable) return new WebSocket(url.replace(`ws://${LAN}:`, "ws://127.0.0.1:"));
+      if (transport?.route !== "relay") return new WebSocket("ws://127.0.0.1:1/v1/ws?v=1");
+      if (relayProbes++ === 0) {
+        probing.resolve();
+        return new WebSocket(`ws://127.0.0.1:${silent.port}/v1/ws?v=1`);
+      }
+      const refused = new WebSocket("ws://127.0.0.1:1/v1/ws?v=1");
+      refused.addEventListener("close", () => probedAgain.resolve());
+      return refused;
+    };
+    const settle = async (): Promise<void> => { for (let turn = 0; turn < 20; turn++) await Promise.resolve(); };
+    transport = await transportFor(pc, new MemoryStore(), pc.offer, { directSocket: socketFor, clock });
+    expect(transport.route).toBe("direct");
+    reachable = false;
+    const onRelay = pc.opened();
+    pc.channels.at(-1)!.close();
+    clock.advance(1_000);
+    expect((await onRelay).direct).toBeUndefined();
+    await bounded(probing.promise);
+    // the relay carrier drops while that probe still waits: the next relay carrier keeps the settle pace
+    const againOnRelay = pc.opened();
+    pc.channels.at(-1)!.close();
+    clock.advance(1_000);
+    expect((await againOnRelay).direct).toBeUndefined();
+    await routeBecomes(transport, "relay");
+    // its 2 s settle probe is due already and finds nothing yet
+    await bounded(probedAgain.promise);
+    await settle();
+    reachable = true;
+    const moved = pc.opened();
+    clock.advance(30_000);
     expect((await bounded(moved)).direct).toBeDefined();
     await routeBecomes(transport, "direct");
   });

@@ -82,6 +82,26 @@ const RERACE_HEAD_START_MS = 300;
  * stay on the relay until the next probe, five minutes or more away.
  */
 export const NETWORK_REPROBE_MIN_MS = 10_000;
+/**
+ * After the network changed or the direct carrier was lost (a settle window), while the relay carries the connection:
+ * when the PC's direct carriers are probed again, counted from the start of the window, besides the probe at its start;
+ * then every DIRECT_PROBE_EVERY_MS as before. A handover leaves the new network unsettled for seconds (Wi-Fi joined and
+ * not yet the default network, Tailscale reconnecting over it), so the reconnect and the probe right after it often find
+ * no direct carrier; without these the relay kept a phone that had just joined the PC's Wi-Fi for five minutes or more.
+ * Fixed times, not gaps a probe uses up: a probe run out of turn (the page shown again) or one its channel ended moves
+ * none of them.
+ */
+export const SETTLE_PROBES_AT_MS: readonly number[] = [2_000, 7_000, 17_000, 37_000, 67_000, 127_000];
+
+/**
+ * When the next probe of the direct carriers is due: the first settle time after the last probe started, inside a
+ * settle window that began at `settledFrom`, else DIRECT_PROBE_EVERY_MS (times `backoff`) after it.
+ */
+export function nextDirectProbeAt(probedAt: number, settledFrom: number, backoff: number): number {
+  const steady = probedAt + DIRECT_PROBE_EVERY_MS * backoff;
+  const settle = SETTLE_PROBES_AT_MS.map((at) => settledFrom + at).find((due) => due > probedAt);
+  return settle === undefined ? steady : Math.min(settle, steady);
+}
 
 interface NetworkInformationLike extends EventTarget { readonly type?: string }
 
@@ -265,6 +285,8 @@ export class RelayTransport implements Transport {
   private preparingHttp = 0;
   private upgrading = false;
   private probedAt = -Infinity;
+  /** when the current settle window began (SETTLE_PROBES_AT_MS), -Infinity outside one */
+  private settledFrom = -Infinity;
   private reprobe = false;
   private cancelProbe: (() => void) | undefined;
   private upgradeAbort: AbortController | undefined;
@@ -332,6 +354,7 @@ export class RelayTransport implements Transport {
   private readonly networkBack = (): void => {
     // a network change may have brought the device back onto the PC's LAN or Tailscale: give direct its head start again
     this.relayWinners.delete(this.offer.server_id);
+    this.settle();
     this.wake();
   };
   private readonly wake = (): void => {
@@ -444,6 +467,8 @@ export class RelayTransport implements Transport {
       onClose: (error) => {
         if (generation !== this.generation || this.stopped) return;
         const switching = this.switching !== undefined && this.switching === this.channel;
+        // a direct carrier lost on its own is most often a handover: it may answer again once the new network settles
+        if (!switching && this.channel?.direct !== undefined) this.settle();
         this.switching = undefined;
         this.endUpgrade();
         this.stopCarrierProbe();
@@ -498,6 +523,7 @@ export class RelayTransport implements Transport {
     if (this.options.directSocket) {
       this.directCarriers = channel.directCarriers ?? [];
       if (channel.direct === undefined) this.upgrade(channel);
+      else this.settledFrom = -Infinity;
     }
     // the PC named a relay this attempt did not race (a PC saved before it named any): raced now, not at the next start
     const named = channel.device.relays;
@@ -695,7 +721,7 @@ export class RelayTransport implements Transport {
     const carriers = this.directCarriers ?? [];
     const timers = this.options.clock ?? clock;
     if (!socket || carriers.length === 0 || this.upgrading) return;
-    const wait = this.probedAt + DIRECT_PROBE_EVERY_MS * this.probeBackoff - timers.now();
+    const wait = nextDirectProbeAt(this.probedAt, this.settledFrom, this.probeBackoff) - timers.now();
     if (wait > 0) {
       if (!this.cancelProbe) this.cancelProbe = timers.setTimeout(() => { this.cancelProbe = undefined; if (this.channel === channel) this.upgrade(channel); }, wait);
       return;
@@ -726,8 +752,15 @@ export class RelayTransport implements Transport {
       if (this.upgradeAbort === ending) this.upgradeAbort = undefined;
       if (!current()) return;
       if (this.reprobe) { this.probedAt = -Infinity; this.upgrade(channel); return; }
-      this.cancelProbe = timers.setTimeout(() => { this.cancelProbe = undefined; this.upgrade(channel); }, DIRECT_PROBE_EVERY_MS * this.probeBackoff);
+      const next = nextDirectProbeAt(this.probedAt, this.settledFrom, this.probeBackoff);
+      this.cancelProbe = timers.setTimeout(() => { this.cancelProbe = undefined; this.upgrade(channel); }, Math.max(0, next - timers.now()));
     });
+  }
+
+  /** Starts a settle window: the next probe of the direct carriers runs at once, then at SETTLE_PROBES_AT_MS. */
+  private settle(): void {
+    this.settledFrom = (this.options.clock ?? clock).now();
+    this.probedAt = -Infinity;
   }
 
   /**
