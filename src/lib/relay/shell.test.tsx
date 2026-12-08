@@ -1,9 +1,13 @@
+import { sweepLocks } from "./pcSweepLocks.fixture.ts";
 import { seedOpenCaches } from "./openCaches.fixture.ts";
 import { dropKeptPcFacts, keepFinding, keepOpenFailure, keptFinding } from "./keptPcFacts.ts";
 import { issueLaunch, shellRoute, setShellRoute } from "./shellRoute.ts";
 import { afterEach, beforeEach, describe, expect, it, jest, setSystemTime } from "bun:test";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { SettingsProvider } from "../settings.ts";
+import { RelayShellCardContent } from "../../components/RelayShellScreens.tsx";
+import { KEY_APPROVAL_CAUSES } from "../../../shared/pair-fingerprint.ts";
 
 import { exportPublicKey, generateKeyPair, openDaemonSecureChannel, type Transport as NoiseTransport } from "../../../shared/relay-e2ee.ts";
 import { RelaySession } from "../../../server/relay/session.ts";
@@ -106,7 +110,7 @@ export function createShellTestPage() {
     Object.defineProperty(globalThis, "clearInterval", { configurable: true, writable: true, value: pageClearInterval });
     const storage = (store: Map<string, string>) => ({ getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => { store.set(key, value); }, removeItem: (key: string) => { store.delete(key); }, key: (i: number) => [...store.keys()][i] ?? null, get length() { return store.size; }, clear: () => store.clear() });
     const matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
-    Object.defineProperty(globalThis, "navigator", { configurable: true, value: { languages: ["en"], userAgent: "Mozilla/5.0 (X11; Linux x86_64)", maxTouchPoints: 0 } });
+    Object.defineProperty(globalThis, "navigator", { configurable: true, value: { locks: sweepLocks(), languages: ["en"], userAgent: "Mozilla/5.0 (X11; Linux x86_64)", maxTouchPoints: 0 } });
     Object.defineProperty(globalThis, "localStorage", { configurable: true, value: storage(new Map()) });
     Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: storage(sessionStore) });
     Object.defineProperty(globalThis, "matchMedia", { configurable: true, value: matchMedia });
@@ -2425,6 +2429,17 @@ describe("the hosted shell's front page", () => {
       return { server_id, transport, moves, away };
     };
 
+    it("the native change-PC handoff carries the still-connected PC into Your PCs before a sweep", async () => {
+      const page = await opened([], answering());
+      try {
+        // No fresh check is kept. Only the carrier that is up as the phone leaves is evidence.
+        expect(keptFinding(page.server_id, null)).toBeUndefined();
+        page.transport.back = true;
+        window.dispatchEvent(new Event("ovis-page-leaving"));
+        expect(keptFinding(page.server_id, null)).toMatchObject({ kind: "answered", route: "relay" });
+      } finally { page.transport.close(); }
+    });
+
     it("moves to the first other saved PC that answers once the relay has nobody for this one, leaving the page as the app replaces it", async () => {
       const [b, c] = ["b".repeat(32), "c".repeat(32)];
       const seen: string[] = [];
@@ -2648,6 +2663,34 @@ describe("the hosted shell's front page", () => {
     expect(attempts).toBe(1);
     await mountRelayShell({ ...settings, entryUrl: new URL(paths[0]!, window.location.origin).href });
     expect(last().state.kind).toBe("confirm");
+  });
+
+  it("offers a fresh approval request after a typed-code decline, without admitting the device", async () => {
+    const offer = { v: 1 as const, ...keyFor(), relay: AP, code: "123456" };
+    const store = deviceStore([]);
+    setShellRoute({ handoff: await prepareHandoff(browser.accountStore, offer, { confirmed: true, codeTyped: true }) });
+    const requests: AbortSignal[] = [];
+    const reply = Promise.withResolvers<void>();
+    await mountRelayShell(mountFor({ entryUrl: encodeOffer(offer, "https://app.ovis.sh"), store,
+      open: async (_offer, options) => {
+        requests.push(options!.signal!);
+        options!.keyProof!("ABCD-EFGH");
+        if (requests.length === 2) await reply.promise;
+        throw new MuxProtocolError("auth_failed", KEY_APPROVAL_CAUSES.declined);
+      },
+    }));
+    await until(() => last().state.kind === "failed", "PC declined");
+    expect(last().state).toMatchObject({ kind: "failed", failure: "pair-declined" });
+    expect(renderToStaticMarkup(<SettingsProvider><RelayShellCardContent props={last()} /></SettingsProvider>)).toMatch(/<button[^>]*>Try again<\/button>/);
+    last().onRetry();
+    await until(() => requests.length === 2, "second request reached the PC");
+    expect(requests[0]?.aborted).toBe(true);
+    expect(requests[1]?.aborted).toBe(false);
+    expect(last().state).toMatchObject({ kind: "connecting", keyFingerprint: "ABCD-EFGH" });
+    expect(await store.list()).toEqual([]);
+    reply.resolve();
+    await until(() => last().state.kind === "failed", "second refusal");
+    expect(await store.list()).toEqual([]);
   });
 
   it("looks a typed code up on the relay its page's ovis-relay meta names, and on Ovis's own without one", async () => {

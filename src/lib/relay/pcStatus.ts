@@ -41,6 +41,7 @@ export const RELAY_PROBE_MS = 8_000;
 export const OFFLINE_GRACE_MS = 2_000;
 
 export interface PcCheckSockets {
+  readonly signal?: AbortSignal;
   readonly relay: (url: string) => RelaySocket;
   readonly direct?: (url: string) => RelaySocket;
 }
@@ -56,20 +57,29 @@ export function sweepOf(devices: readonly RelayDevice[], cursor: number, max: nu
   return [...paired.slice(start), ...paired.slice(0, start)].slice(0, max);
 }
 
-export async function checkPc(device: ProbeTarget, sockets: PcCheckSockets, probe: typeof probePc = probePc): Promise<PcFinding> {
+export async function checkDirectPc(device: ProbeTarget, sockets: PcCheckSockets, probe: typeof probePc = probePc): Promise<PcFinding | undefined> {
   const offer: RelayOffer = { v: 1, server_id: device.server_id, server_public_key: device.server_public_key, relay: device.relay };
   const carriers = sockets.direct ? device.direct ?? [] : [];
   const deadline = Date.now() + DIRECT_PROBE_MS;
   for (const [index, direct] of carriers.entries()) {
-    const found = await probe(offer, { direct }, sockets.direct!, Math.max(0, deadline - Date.now()) / (carriers.length - index));
+    const found = await probe(offer, { direct }, sockets.direct!, Math.max(0, deadline - Date.now()) / (carriers.length - index), sockets.signal);
     if (found.kind === "answered") return { kind: "answered", route: isTailnetCarrier(direct) ? "tailscale" : "lan", rttMs: found.ms };
+  }
+  return undefined;
+}
+
+export async function checkPc(device: ProbeTarget, sockets: PcCheckSockets, probe: typeof probePc = probePc): Promise<PcFinding> {
+  const offer: RelayOffer = { v: 1, server_id: device.server_id, server_public_key: device.server_public_key, relay: device.relay };
+  if (sockets.direct && device.direct?.length) {
+    const direct = await checkDirectPc(device, sockets, probe);
+    if (direct) return direct;
   }
   const candidates = relayCandidates([device.relay], device.relays);
   let allSilent = candidates.length > 0;
   let refused = false;
   for (const [index, relay] of candidates.entries()) {
     const offlineGraceMs = index === candidates.length - 1 ? OFFLINE_GRACE_MS : 0;
-    const found: PcProbe = await probe(offer, { relay, offlineGraceMs }, sockets.relay, RELAY_PROBE_MS);
+    const found: PcProbe = await probe(offer, { relay, offlineGraceMs }, sockets.relay, RELAY_PROBE_MS, sockets.signal);
     if (found.kind === "answered") return { kind: "answered", route: "relay", relay, rttMs: found.ms };
     if (found.kind !== "silent") {
       allSilent = false;

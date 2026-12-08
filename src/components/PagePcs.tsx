@@ -48,13 +48,15 @@ interface PagePcsView extends PageFacts, ReturnType<typeof usePageAccountCheck> 
   readonly ownId: string | null;
   readonly refreshOwnId: (reset?: boolean) => void;
   readonly accountPcs: readonly PageAccountRow[];
+  /** a surface showing other PCs' state is on screen until the returned call (usePagePcDemand) */
+  readonly addDemand: () => () => void;
 }
 export interface PageAccountRoster {
   readonly machines: readonly Machine[];
   readonly onAdded: (machine: Machine) => void;
 }
 const empty: ShellPcsView = { pcs: [], status: new Map(), found: new Map(), accountOff: new Set(), recheck: () => {} };
-const PageContext = createContext<PagePcsView>({ ...empty, ownId: null, refreshOwnId: () => {}, accountPcs: [], accountCheck: null, refreshAccount: () => {}, relayPage: false, ownPc: null, reopenOwn: false, hosted: empty, others: null, account: [], failures: new Map(), reasons: new Map(), watching: false, owns: () => false, removed: () => false, addBack: () => undefined });
+const PageContext = createContext<PagePcsView>({ ...empty, ownId: null, refreshOwnId: () => {}, accountPcs: [], accountCheck: null, refreshAccount: () => {}, addDemand: () => () => {}, relayPage: false, ownPc: null, reopenOwn: false, hosted: empty, others: null, account: [], failures: new Map(), reasons: new Map(), watching: false, owns: () => false, removed: () => false, addBack: () => undefined });
 const NO_ROWS: readonly Machine[] = [];
 const noSubscription = () => () => {};
 
@@ -65,9 +67,15 @@ export function PagePcs({ machines = NO_ROWS, onAdded = () => {}, desktop, shown
   const reopenOwn = relayPage && carrierLost && getTransport().reconnectNow !== undefined;
   const unreached = useUnreached();
   const [others] = useState(() => relayPage ? currentOtherPcs() : null);
-  const account = useAccountOtherPcs(others, shown);
+  const [surfaces, setSurfaces] = useState(0);
+  const addDemand = useCallback(() => {
+    setSurfaces(n => n + 1);
+    return () => setSurfaces(n => n - 1);
+  }, []);
+  const listShown = shown || surfaces > 0;
+  const account = useAccountOtherPcs(others, listShown);
   const settled = useAccountPcsSettled(others);
-  const hosted = useShellPcs(relayPage, shown, undefined, settled ? account : null);
+  const hosted = useShellPcs(relayPage, listShown, undefined, settled ? account : null);
   const hostedFailures = useOtherPcFailures(others);
   const kept = useKeptOpenFailures(others, [...hosted.pcs.map((pc) => pc.server_id), ...account.map((pc) => pc.server_id)], hostedFailures);
   const failures = new Map([...kept, ...(desktop?.failures ?? []), ...hostedFailures]);
@@ -116,7 +124,7 @@ export function PagePcs({ machines = NO_ROWS, onAdded = () => {}, desktop, shown
       ? { pc, accountCheck: { state: accountCheck.pcs.stateOf(pc.server_id), adding: accountCheck.pcs.pairing?.server_id === pc.server_id }, canAdd: true }
       : { pc }) };
   }) ?? [];
-  return <PageContext.Provider value={{ ...facts, ownId, refreshOwnId, accountPcs, accountCheck, refreshAccount }}>{children}</PageContext.Provider>;
+  return <PageContext.Provider value={{ ...facts, ownId, refreshOwnId, accountPcs, accountCheck, refreshAccount, addDemand }}>{children}</PageContext.Provider>;
 }
 
 /**
@@ -165,6 +173,12 @@ function useSessionLossCheck(others: OtherPcs | null, check: (serverId: string) 
 }
 
 export const usePagePcs = () => useContext(PageContext);
+/** Register a surface only while its PC state is visible (several menus or a map may coexist). */
+export function usePagePcDemand(shown: boolean): void {
+  const { addDemand } = usePagePcs();
+  useEffect(() => { if (shown) return addDemand(); }, [shown, addDemand]);
+}
+
 
 /**
  * What the page of a PC sees of that PC, for every list of this browser (keptPcFacts): working here (its own roster came,

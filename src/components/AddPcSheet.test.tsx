@@ -455,7 +455,7 @@ describe("the Add-a-PC sheet", () => {
     const id = (s: string, vars?: Record<string, string | number>) => vars ? s.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? "")) : s;
     expect(relayFailureText(id, "pair-declined", "desk2").title).toBe("desk2 did not approve this device");
     expect(relayFailureText(id, "pair-unavailable", "desk2").title).toBe("desk2 is not taking new devices right now");
-    expect(relayFailureText(id, "pair-declined", "desk2")).toMatchObject({ copy: "It was declined on the PC, or not approved within 90 seconds. Open the link again to compare new numbers.", retry: false });
+    expect(relayFailureText(id, "pair-declined", "desk2").retry).toBe(true);
     expect(relayFailureText(id, "pair-unavailable", "desk2")).toMatchObject({ retry: false });
     expect(relayFailureText(id, "pair-unavailable", "desk2").copy).toContain("Copy a new link on the PC");
     for (const flow of ["new", "join"] as const) {

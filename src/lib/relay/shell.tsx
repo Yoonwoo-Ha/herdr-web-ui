@@ -497,8 +497,8 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     }
     shell ??= (mount.createRoot ?? createRoot)(mount.container);
     shell.render(createElement(StrictMode, null, createElement(SettingsProvider, null, createElement(RelayShell, {
-      state, scoped, iosTab, wiped, addEntry: !scoped && entryHash === "#add", pcStatus, onCheckPcs: () => void sweep.check(), onFindPc: () => void findPc(), onPair: confirmed, onRetry: retry, onCancel: cancel, onBack: toFront, onForget: forget, onForgetSaved: forgetSaved,
-      onUpdate: updates.update, onMatch: match, onCodeStart: codeStart, onCodeSubmit: codeSubmit, onCodeMatch: codeMatch, onOpenPc: openPc,
+      state, scoped, iosTab, wiped, addEntry: !scoped && entryHash === "#add", pcStatus, onCheckPcs: sweep.check, onFindPc: () => void findPc(), onPair: confirmed, onRetry: retry, onCancel: cancel, onBack: toFront, onForget: forget, onForgetSaved: forgetSaved,
+      onCheckPc: (id: string) => void sweep.checkOne(id), onUpdate: updates.update, onMatch: match, onCodeStart: codeStart, onCodeSubmit: codeSubmit, onCodeMatch: codeMatch, onOpenPc: openPc,
       sheetJoin, launchJoin: entry.serverId !== null && launchJoinFor(entry.serverId), onWaitAgain: () => void waitAgain(),
       signedIn: account.state?.kind === "signed-in", onAskAgain: askAgain,
       ...(account.enabled ? { onSignIn: signInFirst ? signInToPair : unpaired !== null ? signInForPc : account.signIn,
@@ -1102,7 +1102,9 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     }
     const finalFailure = (refused === undefined ? null : refusalOf(refused)) ?? failure;
     if (finalFailure !== "pc-offline") ownOffline = null;
-    show({ kind: "failed", ...(attempt.paired && attempt.fresh !== true ? {} : { pairing: true as const }), failure: finalFailure, name: attempt.offer.name ?? null, detail: null, server_id: attempt.offer.server_id, ...(mismatch ? { mismatch } : {})  });
+    show({ kind: "failed", ...(attempt.paired && attempt.fresh !== true ? {} : { pairing: true as const }),
+      ...(attempt.approvalPending ? { keyApproval: attempt.codeTyped ? "typed-code" : "key-link" } as const : {}),
+      failure: finalFailure, name: attempt.offer.name ?? null, detail: null, server_id: attempt.offer.server_id, ...(mismatch ? { mismatch } : {}) });
   };
 
   const observeOwnAssignment = async (attempt: Attempt, controller: AbortController): Promise<void> => {
@@ -1304,6 +1306,15 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
   const recheckNewness = (): void => { newnessRead = readNewness(); };
   /** the account read the opened PC asked for to learn how new it is (enterApp) */
   let newnessRead: Promise<void> = Promise.resolve();
+  const keepOwnAnswer = (opened: RelayTransport, attempt: Attempt): void => {
+    const route = opened.answeredRoute;
+    if (route) keepFinding(attempt.offer.server_id, { kind: "answered", route, rttMs: 0 }, null);
+  };
+  // The phone replaces the WebView when choosing another PC. Its original open may be older than a kept fact;
+  // carry the carrier it actually has now, never the saved address of one it lost.
+  const leavingPc = () => { if (app && transport && last) keepOwnAnswer(transport, last); };
+  window.addEventListener(PAGE_LEAVING_EVENT, leavingPc);
+  window.addEventListener("pagehide", leavingPc);
   const enterApp = (opened: RelayTransport, attempt: Attempt): void => {
     if (launchJoinFor(attempt.offer.server_id)) keepLaunchJoin(null);
     // C3 pin 1 (#16): a PC new in the account opens with nothing of it selected (accountChanged reads it again). Held, by
@@ -1317,7 +1328,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     void decisions.set("last_pc", lastPc).catch(() => undefined);
     keepLaunchTried([]);
     // what the lists of every page of this browser may say of it meanwhile: it answered here (keptPcFacts, display only)
-    if (opened.route === "relay") keepFinding(attempt.offer.server_id, { kind: "answered", route: "relay", rttMs: 0 }, null);
+    keepOwnAnswer(opened, attempt);
     // opened here: a PC an introduction alone saved is now one this device chose, which a later launch may reopen
     void store.get(attempt.offer.server_id).then((saved) => saved?.introduced_at === undefined ? undefined
       : store.update(attempt.offer.server_id, (current) => {

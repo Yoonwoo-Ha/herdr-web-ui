@@ -1,4 +1,5 @@
 import { afterEach, expect, it, jest } from "bun:test";
+import { sweepLocks } from "../lib/relay/pcSweepLocks.fixture.ts";
 import { act, createElement } from "react";
 
 import { bounded } from "../../server/relay/test-helpers.ts";
@@ -65,6 +66,7 @@ const accountRow = (pc: typeof office, off: boolean): AccountOtherPc => ({ serve
 
 /** The hosted app's list on a PC's page: the account's rows as OtherPcs read them (null: not read yet), checked by the sidebar's own sweep. */
 async function renderHosted(load: () => Promise<ShellPcsDeps>, rows: readonly AccountOtherPc[] | null): Promise<void> {
+  Object.defineProperty(page!.window.navigator, "locks", { configurable: true, value: sweepLocks() });
   function Hosted() { return createElement(ShellPcs, useShellPcs(true, true, load, rows)); }
   await page!.render(createElement(SettingsProvider, null, createElement(Hosted)));
 }

@@ -130,7 +130,7 @@ export type RelayShellState =
    * `mismatch`: on identity-changed, the key that is not the PC's, when the phone can name it; `server_id`: the PC a connection attempt failed for;
    * `account`: on sign-in-first, the sign-in started from this screen (busy, or why it did not finish)
    */
-  | { kind: "failed"; failure: RelayFailure; name: string | null; detail: string | null; mismatch?: KeyMismatch | null; server_id?: string; account?: AccountView | null; /** a new pairing failed, not a saved PC opening again */ pairing?: true };
+  | { kind: "failed"; failure: RelayFailure; name: string | null; detail: string | null; mismatch?: KeyMismatch | null; server_id?: string; account?: AccountView | null; /** How the offer reached the PC's key approval prompt. */ keyApproval?: "typed-code" | "key-link"; /** a new pairing failed, not a saved PC opening again */ pairing?: true };
 
 export interface ShellEntry {
   serverId: string | null;

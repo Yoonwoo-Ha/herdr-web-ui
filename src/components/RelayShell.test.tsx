@@ -1563,6 +1563,28 @@ describe("the hosted front page", () => {
       expect(said()).toBe(1);
     });
 
+    it("showing My PCs asks for checks again after Add PC hid the list", async () => {
+      const check = mock(() => {});
+      await mount(signedIn(four(), { onCheckPcs: check }));
+      expect(check).toHaveBeenCalledTimes(1);
+      await openAdd();
+      expect(check).toHaveBeenCalledTimes(1);
+      await act(async () => back()[0]!.click());
+      expect(check).toHaveBeenCalledTimes(2);
+    });
+
+    it("My PCs checks only the chosen Off or failed row on Check again", async () => {
+      const checked: string[] = [];
+      await mount(signedIn(four(), { pcStatus: new Map([[ids.mac, { kind: "offline", reason: "relay" }]]), onCheckPc: (id: string) => checked.push(id) }));
+      for (const [id, word] of [[ids.home, "Off"], [ids.mac, "Could not reach this machine"]] as const) {
+        const row = element(`.my-pc a[href="/s/${id}/"]`).closest("li")!;
+        expect(element(".my-pc-state", row).textContent).toBe(word);
+        const retry = one("row Check again", all<HTMLButtonElement>("button", row).filter(button => button.textContent === "Check again"));
+        await act(async () => retry.click());
+      }
+      expect(checked).toEqual([ids.home, ids.mac]);
+    });
+
     it("never says Needs approval, nor On by the account's word alone: an account PC is Seen recently, Off or nothing like any other", async () => {
       await mount(signedIn(four()));
       // Desk PC pulled its mailbox a moment ago; Mac mini never did

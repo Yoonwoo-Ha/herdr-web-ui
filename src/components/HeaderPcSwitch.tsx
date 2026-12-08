@@ -1,4 +1,4 @@
-import { useMachineRow, usePagePcs } from "./PagePcs.tsx";
+import { useMachineRow, usePagePcDemand, usePagePcs } from "./PagePcs.tsx";
 import { otherPcRows, rowReach } from "./ShellPcs.tsx";
 import { nameTails, tailedName } from "../lib/pcNames.ts";
 import { pcWordText } from "./relayPcState.tsx";
@@ -47,7 +47,9 @@ export function HeaderPcSwitch({ name, className, machines, listed = machines, s
   const [exit] = useState(() => addPcExit({ nativeApp: inNativeApp(), relayShell: shellMode() === "relay", pathname: window.location.pathname }));
   const warning = logoutWarningText(logoutWarning, t);
   const links = otherPcRows(page.hosted.pcs, page.desktop?.pcs ?? [], listed, serverIdOfPath(window.location.pathname));
-  if (machines.length + links.length < 2 && exit === null) return <span className={className}>{name}<MachineLogoutMark text={warning} /></span>;
+  const plain = machines.length + links.length < 2 && exit === null;
+  usePagePcDemand(open && !plain);
+  if (plain) return <span className={className}>{name}<MachineLogoutMark text={warning} /></span>;
   const tails = nameTails([
     ...machines.map((machine) => ({ key: machine.id, name: machine.name, serverId: machine.relay?.server_id ?? machine.server_id })),
     ...links.map((pc) => ({ key: `link:${pc.server_id}`, name: pc.name ?? "", serverId: pc.server_id })),

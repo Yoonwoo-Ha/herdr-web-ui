@@ -1,5 +1,7 @@
 import type { Translate } from "../lib/i18n.ts";
 import type { RelayFailure } from "../lib/relay/shellState.ts";
+import { CONFIRM_MS } from "../../shared/account-devices-api.ts";
+import { PAIR_APPROVAL_MS } from "../../shared/relay-pair-sas.ts";
 
 import { pcRow } from "../lib/relay/pcRow.ts";
 import { pcWordText } from "./relayPcState.tsx";
@@ -9,7 +11,7 @@ export function relayFailureDetail(detail: string | null | undefined): string | 
   return detail;
 }
 
-export type RelayFailureFlow = "new" | "join";
+export type RelayFailureFlow = "new" | "join" | "typed-code" | "key-link";
 
 /** Failures that say this device could not reach the PC (off, silent, the relay's way down or refused): a PC's own page
  * re-checks those with the word every list of PCs uses, Check again. Any other failure (a pairing, a sign-in, the account)
@@ -27,7 +29,6 @@ export function relayFailureText(t: Translate, failure: RelayFailure, name: stri
   const filtered = relayFailureDetail(detail);
   if (flow === "new") {
     if (failure === "pair-unavailable") return { title: t("{name} is no longer waiting to be added", { name }), copy: t("On {name}, open Settings → PCs & devices and keep that screen open (choose Keep waiting or Add this PC to my account if it shows one), then try again here. If it still refuses, wait a few minutes: it pauses after too many tries.", { name }), detail: filtered, retry: true };
-    if (failure === "pair-declined") return { title: t("{name} did not approve this device", { name }), copy: t("It was declined on {name}, or not approved within 90 seconds. Try again and press Approve on {name}.", { name }), detail: filtered, retry: true };
   } else if (flow === "join") {
     if (failure === "pair-unavailable") return { title: t("{name} cannot take this device yet", { name }), copy: t("Show a new QR code on {name} and scan it.", { name }), detail: filtered, retry: true };
     // the PC is on: it could not reach the account service, to check the join (QA E5) or its own listing after the digits
@@ -36,7 +37,13 @@ export function relayFailureText(t: Translate, failure: RelayFailure, name: stri
   }
   switch (failure) {
     case "pair-unanswered": return { title: t("No answer from {name}", { name }), copy: t("Ask again, then press [Allow] on {name}.", { name }), detail: filtered, retry: true };
-    case "pair-declined": return { title: t("{name} did not approve this device", { name }), copy: t("It was declined on the PC, or not approved within 90 seconds. Open the link again to compare new numbers."), detail: filtered, retry: false };
+    case "pair-declined": {
+      const seconds = (flow === "typed-code" || flow === "key-link" ? CONFIRM_MS : PAIR_APPROVAL_MS) / 1000;
+      const copy = flow === "typed-code"
+        ? t("The code you entered was not approved. Try again and approve the request on {name} within {seconds} seconds.", { name, seconds })
+        : t("It was declined on {name}, or not approved within {seconds} seconds. Try again and press Approve on {name}.", { name, seconds });
+      return { title: t("{name} did not approve this device", { name }), copy, detail: filtered, retry: true };
+    }
     case "pair-unavailable": return { title: t("{name} is not taking new devices right now", { name }), copy: t("Its link may have run out (it works for 10 minutes), or it may be paused after too many tries or busy with other devices. Copy a new link on the PC, or wait a few minutes."), detail: filtered, retry: false };
     case "new-devices-refused": return { title: t("{name} cannot add new devices right now", { name }), copy: t("Its Ovis account is past its relay limit, so the relay lets no new device in. Devices already added still connect. Check the account in Settings on the PC, or try again later."), detail: filtered, retry: true };
     case "not-added-yet": return { title: t("{name} has not added this device yet", { name }), copy: t("It adds the devices of your account a few minutes after they join. Try again in a moment."), detail: filtered, retry: true };

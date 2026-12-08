@@ -323,12 +323,19 @@
   white-space: nowrap;
 }
 
-.my-pc > .phone-pc-forget {
+.my-pc > .phone-pc-forget,
+.my-pc > .my-pc-check {
   grid-column: 2;
   height: var(--touch-target);
   margin-inline-end: var(--space-2);
   padding-inline: var(--space-2);
   color: var(--text-dim);
+}
+
+.my-pc-more ~ .my-pc-check {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin-inline-start: var(--space-2);
 }
 
 /* a PC that removed this phone: its one way back, beside the row's link in the column Forget takes */

@@ -12,7 +12,7 @@ import type { PcStatus } from "../lib/relay/pcStatus.ts";
 import type { MyPc } from "../lib/account/myPcs.ts";
 import { serverIdOfPath, serverScopePath } from "../lib/shellMode.ts";
 import { markRemovedPc, removedPcs, type RelayFailure, type RemovedPcMark } from "../lib/relay/shellState.ts";
-import { keptOpenFailure, onKeptPcFacts } from "../lib/relay/keptPcFacts.ts";
+import { displayFinding, keptOpenFailure, onKeptPcFacts } from "../lib/relay/keptPcFacts.ts";
 import { removedPairingPcs, useRemovals, type PcRemoval } from "../lib/relay/removedPcs.ts";
 import { StartScreenAccountMenu } from "./AccountHead.tsx";
 import { followUnlessOffline, useOffline } from "../lib/useOffline.ts";
@@ -123,10 +123,10 @@ export function relayTabPcs(devices: readonly SavedPc[], account: readonly MyPc[
   const listed = new Map((account ?? []).map((pc) => [pc.server_id, pc]));
   const own = devices.map((device): RelayTabPc => {
     const row = listed.get(device.server_id);
-    return { server_id: device.server_id, name: device.name, display: pcRow({ pc: row, savedOutdated: device.outdated, removed: removed[device.server_id] === "removed", probe: checked.get(device.server_id), failure: failed(device.server_id), unread }), saved: true };
+    return { server_id: device.server_id, name: device.name, display: pcRow({ pc: row, savedOutdated: device.outdated, removed: removed[device.server_id] === "removed", probe: displayFinding(device.server_id, null, checked.get(device.server_id)), failure: failed(device.server_id), unread, canRecheck: true }), saved: true };
   });
   const more = (account ?? []).filter((pc) => !pc.paired && pc.join !== undefined && !own.some((row) => row.server_id === pc.server_id))
-    .map((pc): RelayTabPc => ({ server_id: pc.server_id, name: pc.name, display: pcRow({ pc, removed: removed[pc.server_id] === "removed", probe: checked.get(pc.server_id), failure: failed(pc.server_id), unread }), saved: false }));
+    .map((pc): RelayTabPc => ({ server_id: pc.server_id, name: pc.name, display: pcRow({ pc, removed: removed[pc.server_id] === "removed", probe: checked.get(pc.server_id), failure: failed(pc.server_id), unread, canRecheck: true }), saved: false }));
   const gone = removedPairingPcs(removals, (id) => [...own, ...more].some((row) => row.server_id === id))
     .map((pc): RelayTabPc => ({ server_id: pc.server_id, name: pc.name, display: pcRow({ removed: true }), saved: false }));
   const rows = [...own, ...more, ...gone];
@@ -153,6 +153,7 @@ interface PhonePc {
   /** a tap on `href`, which may keep the page from going there */
   readonly onLink?: (event: { preventDefault(): void }) => void;
   readonly open?: () => void;
+  readonly recheck?: () => void;
   /** a PC that removed this phone: its one way back, which asks to join it again on its page (Add back) */
   readonly back?: (() => void) | undefined;
   readonly forget?: (() => void) | undefined;
@@ -244,6 +245,7 @@ function PcRow({ pc, editing = false, asking, onAsk, onKeep }: { readonly pc: Ph
           {more && others.map((line) => <OtherWayButton key={line.key} way={line.way} host={line.host} onClick={line.open} />)}
         </div>
       )}
+      {!editing && pc.recheck && <button type="button" className="btn btn-ghost my-pc-check" onClick={pc.recheck}>{t("Check again")}</button>}
       {editing && lines === undefined && (pc.forget ? forgetting(pc.key, pc.name, pc.forget, pc.word === "in-use") : pc.kept !== undefined && <span className="my-pc-kept" data-kept={pc.kept}>{keptText(pc.kept)}</span>)}
       {lines?.map((line) => (
         <Fragment key={line.key}>
@@ -380,7 +382,7 @@ function isCurrent(saved: string, current: CurrentPc | null): boolean {
  * chips. `top`: what the screen says above the list (notices, a PC not answering); `empty`: what it says with nothing
  * listed. Add PC (`onAdd`, none beside the panel on a wide screen) stays at the bottom while the list scrolls.
  */
-export function MyPcs({ devices, accountPcs = null, knownPcs, accountUnread = false, checked, phone, onForget, inUse = null, onBack, onAdd, focusAdd = 0, accountMenu = false, top, empty, wide = false, hidden = false }: {
+export function MyPcs({ devices, accountPcs = null, knownPcs, accountUnread = false, checked, phone, onForget, onCheckPc, inUse = null, onBack, onAdd, focusAdd = 0, accountMenu = false, top, empty, wide = false, hidden = false }: {
   readonly devices: readonly SavedPc[];
   /** signed in, the account's PCs, which the list adds to this phone's own pairings (relayTabPcs) */
   readonly accountPcs?: readonly MyPc[] | null;
@@ -395,6 +397,7 @@ export function MyPcs({ devices, accountPcs = null, knownPcs, accountUnread = fa
   readonly phone: ReturnType<typeof usePhoneSaved>;
   /** forgets one of this phone's pairings */
   readonly onForget?: ((serverId: string) => void) | undefined;
+  readonly onCheckPc?: ((serverId: string) => void) | undefined;
   readonly inUse?: string | null;
   readonly onBack?: (() => void) | undefined;
   readonly onAdd?: (() => void) | undefined;
@@ -481,6 +484,7 @@ export function MyPcs({ devices, accountPcs = null, knownPcs, accountUnread = fa
     return {
       key: pc.server_id, serverId: pc.server_id, name: pc.name ?? t("Unnamed PC"), way: "relay", ...(used && goBack ? { open: goBack } : accountWay(pc)),
       dot: pc.display.dot, word: used ? "in-use" : pc.display.word, forget: forgetRelay(pc), kept: relayKept(pc), back: used ? undefined : addBack(pc),
+      ...(!used && pc.display.actions.recheck && onCheckPc ? { recheck: () => onCheckPc(pc.server_id) } : {}),
     };
   };
   const phoneLine = (pc: PhoneSavedPc): WayLine => ({ key: pc.origin, way: pc.way, address: pc.host, forget: pc.way === "ssh" ? undefined : forgetSaved(pc), kept: pc.way === "ssh" ? "ssh" : undefined, inUse: isCurrent(pc.origin, current) });
@@ -499,8 +503,7 @@ export function MyPcs({ devices, accountPcs = null, knownPcs, accountUnread = fa
     const tailnet = phones.find((pc) => pc.way === "tailscale");
     const data = { "data-pc-ways": [...new Set(lines.map((line) => line.way))].join(" "), ...(tailnet ? { "data-tailnet-pc": tailnet.origin } : {}) };
     if (relay !== undefined) {
-      const used = relayUsed(relay);
-      return { key: relay.server_id, serverId: relay.server_id, name: relay.name ?? t("Unnamed PC"), way: "relay", ways: lines, others: phones.map(otherLine), dot: relay.display.dot, word: used ? "in-use" : relay.display.word, ...(used && goBack ? { open: goBack } : accountWay(relay)), data };
+      return { ...fromRelay(relay), ways: lines, others: phones.map(otherLine), data };
     }
     // the way the app keeps open, where one is: the row's tap goes back to it, so the row shows it and More ways the rest
     const kept = phones.find((pc) => isCurrent(pc.origin, current));

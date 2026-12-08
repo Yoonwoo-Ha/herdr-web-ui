@@ -801,6 +801,13 @@ export class RelayTransport implements Transport {
   get deviceKey(): string | undefined { return this.channel?.device.public_spki; }
 
 
+  /** The authenticated carrier's precise route, for the fact another list may display. */
+  get answeredRoute(): "relay" | "lan" | "tailscale" | undefined {
+    if (this.route === "relay") return "relay";
+    const direct = this.channel?.direct;
+    return direct === undefined ? undefined : isTailnetCarrier(direct) ? "tailscale" : "lan";
+  }
+
   get route(): "relay" | "direct" | undefined { return this.channel ? this.channel.direct === undefined ? "relay" : "direct" : undefined; }
 
   /**

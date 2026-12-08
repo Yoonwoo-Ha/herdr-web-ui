@@ -6,6 +6,7 @@ import type { Machine } from "../../shared/machines.ts";
 import type { AppActions } from "../lib/actions.ts";
 import type { MyPc } from "../lib/account/myPcs.ts";
 import type { AccountPcState } from "../lib/api.ts";
+import { sweepLocks } from "../lib/relay/pcSweepLocks.fixture.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { pcRow } from "../lib/relay/pcRow.ts";
 import { pcSession } from "../lib/relay/pcSession.ts";
@@ -28,6 +29,8 @@ import { MachineSidebar } from "./MachineSidebar.tsx";
 import { RelayShellCardContent } from "./RelayShellScreens.tsx";
 import { PagePcs, usePagePcRow, usePagePcWorking } from "./PagePcs.tsx";
 import { RelayAdmissionTimeoutError } from "../../shared/relay-channel.ts";
+import { exportPublicKey, generateKeyPair } from "../../shared/relay-e2ee.ts";
+import { deriveServerId } from "../../shared/relay-server-proof.ts";
 import { ShellPcs } from "./ShellPcs.tsx";
 import { createDeviceListStore, RelayOrbitMap, RelayOrbitStage } from "./RelayOrbitMap.tsx";
 import * as Sidebar from "./SidebarAccountPcs.tsx";
@@ -41,7 +44,7 @@ const answered = { kind: "answered", route: "lan", rttMs: 3 } as const;
 const off = { kind: "offline", reason: "pc", at: 1 } as const;
 const phone = { pcs: [], recent: [], current: null, sshPort: null, read: true, reread: noop };
 let page: Page;
-beforeEach(() => { page = openPage(); });
+beforeEach(() => { page = openPage(); Object.defineProperty(page.window.navigator, "locks", { configurable: true, value: sweepLocks() }); });
 afterEach(() => page.close());
 
 const machine: Machine = { id, server_id: id, kind: "relay", name: "Desk", state: "connected", enabled: true, error: null, snapshot: null };
@@ -640,6 +643,44 @@ it("a failed link does not enter the off fold on an account off hint", async () 
   await act(async () => lab.querySelector("button")!.click());
   expect(checked).toEqual([id]);
   expect(page.one(`a[href="/s/${office}/"]`).closest("[hidden]")).not.toBeNull();
+});
+
+it("Your PCs shows this phone’s own answered pairing before its first list check", () => {
+  const own = { ...desk, paired: true };
+  keepFinding(id, { kind: "answered", route: "relay", rttMs: 0 }, null);
+  try {
+    const row = markup(<MyPcs devices={[{ server_id: id, name: "Small", outdated: false }]} accountPcs={[own]} phone={phone} />);
+    expect(row.querySelector(".my-pc-state")?.textContent).toBe("On");
+  } finally { dropKeptPcFacts(); }
+});
+
+it.each(["switch", "map", "drawer"] as const)("showing the %s checks its rows, not while the drawer is closed", async surface => {
+  page.window.history.replaceState({}, "", `/s/${id}/`);
+  document.head.insertAdjacentHTML("beforeend", '<meta name="ovis-shell" content="relay">');
+  page.window.happyDOM.setViewport({ width: 390, height: 844 });
+  const pair = generateKeyPair();
+  const pc = { server_id: deriveServerId(pair.publicKey), server_public_key: exportPublicKey(pair.publicKey), name: "Twin", relay: "wss://relay.example", open: false, off: false };
+  const others = new OtherPcs({ hidden: () => false, onVisibility: () => noop, setTimeout: () => noop, storage: null, foldKey: key => key,
+    open: async () => { throw Error("listing is not opening"); }, events: () => noop, account: { rows: () => [pc], read: async () => true } });
+  const saved = spyOn(indexedDeviceStore, "list").mockResolvedValue([]);
+  const probe = spyOn(probes, "checkPc").mockResolvedValue(answered);
+  installOtherPcs(others);
+  try {
+    await others.readAccount();
+    await view(<PagePcs shown={false}><HeaderPcSwitch name="Here" className="test" machines={[machine]} selectedMachineId={id} onPick={noop} /></PagePcs>);
+    expect(probe).not.toHaveBeenCalled();
+    if (surface === "switch") {
+      await act(async () => page.one<HTMLButtonElement>(".pc-switch").click());
+      expect(document.querySelector(`[data-item="link:${pc.server_id}"]`)?.textContent).toContain("Twin");
+    } else if (surface === "map") {
+      const devices = createDeviceListStore();
+      devices.set([]);
+      await view(<PagePcs shown={false}><RelayOrbitMap machines={[machine]} devices={devices} relayStatus={null} watching={false} guest={false} selectedTarget={null} onSelectTarget={noop} /></PagePcs>);
+    } else {
+      await view(<PagePcs shown>{tree([machine])}</PagePcs>);
+    }
+    expect(probe.mock.calls.map(([target]) => target.server_id)).toEqual([pc.server_id]);
+  } finally { await page.render(null); installOtherPcs(null); others.dispose(); probe.mockRestore(); saved.mockRestore(); }
 });
 
 it("the PC switch retries the held failure instead of selecting the stale connected roster entry", async () => {

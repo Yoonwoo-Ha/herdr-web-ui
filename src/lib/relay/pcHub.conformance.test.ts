@@ -12,6 +12,7 @@ import { nativeTransport } from "../transport.ts";
 import { OtherPcs, otherPcId } from "./otherPcs.ts";
 import { accountOpenablePcs } from "./pcPick.ts";
 import type { PcFinding, ProbeTarget } from "./pcStatus.ts";
+import { sweepLocks } from "./pcSweepLocks.fixture.ts";
 import { createPcSweep } from "./pcSweep.ts";
 import type { RelayFailure } from "./shellState.ts";
 
@@ -27,6 +28,7 @@ it.each([
 ])("$adapter: probes only in sight, opens the wanted PC, retries on schedule and reports the failed route", async ({ adapter, delays }) => {
   const desk = target("Desk"), away = target("Studio"), targets = [desk, away];
   const page = openPage();
+  Object.defineProperty(page.window.navigator, "locks", { configurable: true, value: sweepLocks() });
   let hidden = true;
   Object.defineProperty(page.window.document, "hidden", { get: () => hidden });
   Object.defineProperty(page.window.document, "visibilityState", { get: () => hidden ? "hidden" : "visible" });

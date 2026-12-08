@@ -11,7 +11,7 @@ import type { RelayStatus } from "../../shared/protocol.ts";
 import { useT } from "../lib/i18n.ts";
 import { lazyComponent } from "../lib/lazyChunk.ts";
 import type { OrbitLink } from "../lib/relayOrbitLayout.ts";
-import { useLinkPcs, useMachineRow, usePagePcs } from "./PagePcs.tsx";
+import { useLinkPcs, useMachineRow, usePagePcDemand, usePagePcs } from "./PagePcs.tsx";
 import { RenderBoundary } from "./RenderBoundary.tsx";
 import { SettingsGroup, SettingsQuery, SettingsRow, Toggle } from "./SettingsControls.tsx";
 import { StatusDot } from "./StatusDot.tsx";
@@ -150,6 +150,7 @@ export function RelayOrbitMap(props: RelayOrbitMapProps) {
   const [keepsPlace] = useState(() => !nothingPaired && !lastReadEmpty());
   const links = useOrbitLinks(machines);
   const any = machines.some(isOrbitPc) || links.length > 0 || (list !== null && list.length > 0);
+  usePagePcDemand(!searching && (any || (list === null && keepsPlace)));
   const read = list !== null;
   useEffect(() => { if (read) rememberEmpty(!any); }, [read, any]);
   if (searching) return any ? <OrbitRow {...props} /> : null;
@@ -265,6 +266,8 @@ function OrbitRow({ selectedTarget, onSelectTarget, onShowList, nothingPaired: _
   const t = useT();
   const [showAgents, setShowAgents] = useState(false);
   const { map, open, opener, openMap, close, showList } = useMapDialog(onShowList);
+
+  usePagePcDemand(open);
 
   // with no map on the page to clear it in, the pick is marked while the map is open and a moment after, then the mark goes
   useEffect(() => {

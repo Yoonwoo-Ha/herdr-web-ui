@@ -5,6 +5,7 @@ import type { RelayDevice } from "../../shared/relay-device.ts";
 import { exportPublicKey, generateKeyPair } from "../../shared/relay-e2ee.ts";
 import { MuxProtocolError } from "../../shared/relay-mux.ts";
 import type { AppActions } from "../lib/actions.ts";
+import { sweepLocks } from "../lib/relay/pcSweepLocks.fixture.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { indexedDeviceStore } from "../lib/relay/device.ts";
 import { installOtherPcs, otherPcId, OtherPcs, type OtherPcTransport } from "../lib/relay/otherPcs.ts";
@@ -19,7 +20,7 @@ import { PagePcs, useMachineRow } from "./PagePcs.tsx";
 const noop = () => {};
 const actions = new Proxy({}, { get: () => noop }) as AppActions;
 let page: Page;
-beforeEach(() => { page = openPage(); });
+beforeEach(() => { page = openPage(); Object.defineProperty(page.window.navigator, "locks", { configurable: true, value: sweepLocks() }); });
 afterEach(() => page.close());
 
 async function until(done: () => boolean, what: string): Promise<void> {

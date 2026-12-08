@@ -195,7 +195,7 @@ export function AddPcSheet({ mode, pc, state, onJoin, onPair, onMatch, onRetry, 
       actions = pairActions(cancel, <button key="primary" type="button" className="btn btn-primary" data-sheet-primary onClick={() => (onOpenPc ?? onClose)()}>{t("Open PC")}</button>);
       break;
     case "failed": {
-      const failure = state.kind === "failed" ? relayFailureText(t, state.failure, name, state.detail, mode === "new" ? "new" : "join") : null;
+      const failure = state.kind === "failed" ? relayFailureText(t, state.failure, name, state.detail, state.keyApproval ?? mode) : null;
       body = failure && (
         <div role="alert">
           <p className="add-pc-problem">{failure.title}</p>

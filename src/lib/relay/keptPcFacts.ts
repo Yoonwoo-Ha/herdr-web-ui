@@ -1,7 +1,7 @@
 /**
  * What this browser last found of each PC, kept across its pages and tabs for the lists to SAY, never to decide: a page
  * that loads within a check's minute (a reload, another PC's page, the front page) shows what the last check of any tab
- * found, while its own check waits for the minute the relay's limits ask for (pcSweep's stamp). Nothing here picks a PC
+ * found, while its own check shares the browser's rolling relay budget. Nothing here picks a PC
  * to open, a relay to try, or whether a tree opens: those read this page's own checks and opens only (docs/account.md,
  * "What decides how a PC opens"). A kept failed open only holds a PC back from a move nobody pressed for (a launch, a PC
  * page leaving its own PC that went away).
@@ -12,7 +12,7 @@
  * Both lapse as a check does (OFFLINE_AFTER_MS), and both go when the account's PCs are dropped (a sign-out).
  */
 import { OFFLINE_AFTER_MS } from "../account/myPcs.ts";
-import type { PcFinding, ProbeTarget } from "./pcStatus.ts";
+import type { PcFinding, PcStatus, ProbeTarget } from "./pcStatus.ts";
 import type { RelayFailure } from "./shellState.ts";
 
 const FOUND = "ovis-pc-found:";
@@ -61,6 +61,13 @@ export function keptFinding(serverId: string, route: Route | null, now = Date.no
   if (finding?.kind === "answered" && typeof finding.route === "string") return finding;
   if (finding?.kind === "offline" && (finding.reason === "pc" || finding.reason === "relay" || finding.reason === "refused")) return finding;
   return undefined;
+}
+
+/** Keep a live page result first. Until it has one, a list may show the last matching finding, even on its first frame. */
+export function displayFinding(id: string, route: Route | null, own: PcStatus | undefined): PcStatus | undefined {
+  if (own && (own.kind !== "checking" || own.previous)) return own;
+  const kept = keptFinding(id, route);
+  return own && kept ? { ...own, previous: kept } : own ?? kept;
 }
 
 /** What a page kept of the PC answering is no longer known (its own connection to it was lost); an Off kept stays. */

@@ -41,6 +41,7 @@ export interface RelayShellProps {
   state: RelayShellState;
   pcStatus?: ReadonlyMap<string, PcStatus>;
   onCheckPcs?: () => void;
+  onCheckPc?: (serverId: string) => void;
   /** the front page's Check again when no PC answered a launch (`noneOnline`): opens the first saved PC that answers */
   onFindPc?: () => void;
   onRefreshAccount?: () => void | Promise<void>;
@@ -240,10 +241,6 @@ export function RelayShell(props: RelayShellProps) {
   const readAgain = useRef<() => void>(() => {});
   readAgain.current = () => { void onRefreshAccount?.(); phone.reread(); props.onCheckPcs?.(); };
   const wasOffline = useRef(offline);
-  useEffect(() => {
-    if (wasOffline.current && !offline) readAgain.current();
-    wasOffline.current = offline;
-  }, [offline]);
   const noneOnline = offline ? <OfflineLine onRetry={() => { readAgain.current(); void checkNetwork({ fresh: true }); }} /> : checkAgain ? <NoPcOnline onCheck={checkAgain} /> : null;
   // a pairing's sign-in reads on the plain page, with nothing around it; its other steps are on the step frame
   const plain = state.kind === "failed" && state.failure === "sign-in-first" && onSignIn !== undefined;
@@ -261,6 +258,13 @@ export function RelayShell(props: RelayShellProps) {
   const wide = useMediaQuery(WIDE_QUERY);
   const desk = wide && listed;
   const myPcsShown = listed && (desk || !addView);
+  const showingPcs = frontLike && myPcsShown;
+  const { onCheckPcs } = props;
+  useEffect(() => {
+    if (wasOffline.current && !offline) readAgain.current();
+    else if (!offline && showingPcs) onCheckPcs?.();
+    wasOffline.current = offline;
+  }, [offline, showingPcs, onCheckPcs]);
   // the code typed in the relay tab's own field has one owner, this screen: folding its field, its Cancel, the
   // comparison's Cancel, Add PC's Back, another tab or a sign-in each end it, and what its lookup answers later opens nothing
   const endCode = (): void => { if (inlineCode) { setInlineCode(false); onCancel(); } };
@@ -312,7 +316,7 @@ export function RelayShell(props: RelayShellProps) {
     <div className={desk ? "connect-panes connect-desk" : "connect-panes"}>
       {listed && (
         <MyPcs key="list" hidden={addOver} devices={savedPcs} accountPcs={account?.kind === "signed-in" ? account.pcs : null} knownPcs={account?.kind === "signed-in" ? account.known : undefined} accountUnread={account?.kind === "signed-in" && account.error !== null} checked={pcStatus} phone={phone} onForget={props.onForgetSaved} wide={desk} focusAdd={listFocus}
-          inUse={addOpen && addFrom !== null ? serverIdOfPath(addFrom) : null} onBack={addOpen ? () => { setAddOpen(false); leaveAddEntry(addFrom); } : undefined}
+          onCheckPc={props.onCheckPc} inUse={addOpen && addFrom !== null ? serverIdOfPath(addFrom) : null} onBack={addOpen ? () => { setAddOpen(false); leaveAddEntry(addFrom); } : undefined}
           onAdd={desk ? undefined : () => { setAddView(true); setAddFocus((count) => count + 1); }} accountMenu={accountMenu} top={top}
           empty={account?.kind === "signed-in" && account.pcs !== null ? <p className="relay-shell-copy">{t("Sign in with the same account on the PC where Ovis runs")}</p> : undefined} />
       )}

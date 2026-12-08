@@ -1,13 +1,19 @@
-import { afterEach, beforeEach, expect, it, jest } from "bun:test";
+import { afterEach, beforeEach, expect, it, jest, setSystemTime } from "bun:test";
 import { createPcSweep as startPcSweep } from "./pcSweep.ts";
 import type { RelayDevice, RelayDeviceStore } from "./device.ts";
 import type { PcFinding as Found, ProbeTarget } from "./pcStatus.ts";
+import { checkPc } from "./pcStatus.ts";
+import { pcRow } from "./pcRow.ts";
 import { OFFLINE_AFTER_MS } from "../account/myPcs.ts";
 import { exportPublicKey, generateKeyPair } from "../../../shared/relay-e2ee.ts";
 import { deriveServerId } from "../../../shared/relay-server-proof.ts";
 
+import { sweepLocks } from "./pcSweepLocks.fixture.ts";
+
+const originalLocks = Object.getOwnPropertyDescriptor(navigator, "locks");
 const descriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
 beforeEach(() => {
+  Object.defineProperty(navigator, "locks", { configurable: true, value: sweepLocks() });
   const storage = new Map<string, string>();
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
     getItem: (key: string) => storage.get(key) ?? null,
@@ -25,6 +31,8 @@ const createPcSweep: typeof startPcSweep = (...args) => {
 afterEach(() => {
   for (const sweep of sweeps.splice(0)) sweep.stop();
   jest.useRealTimers();
+  if (originalLocks) Object.defineProperty(navigator, "locks", originalLocks);
+  else Reflect.deleteProperty(navigator, "locks");
   if (descriptor) Object.defineProperty(globalThis, "localStorage", descriptor);
   else Reflect.deleteProperty(globalThis, "localStorage");
 });
@@ -90,6 +98,184 @@ it("shows a page reloaded within the minute what this browser's last check found
   expect(moved.display.size).toBe(0);
   await relisted.promise;
   expect([...moved.display.keys()]).toEqual([off.server_id]);
+});
+
+it("a single checkOne does not hold a later list past its directory read or relay answer", async () => {
+  jest.useFakeTimers();
+  const { devices, store } = await savedPcs(2);
+  const [own, twin] = devices as [RelayDevice, RelayDevice];
+  const view = { active: () => true, redraw() {} };
+  const held = heldProbe();
+  const before = createPcSweep(store, view, { probe: held.probe });
+  const checked = before.checkOne(own.server_id);
+  await held.arrived(1);
+  held.pending[0]?.resolve({ kind: "answered", route: "relay", rttMs: 2 });
+  await checked;
+  before.stop();
+  const directory = Promise.withResolvers<RelayDevice[]>();
+  const front = createPcSweep({ ...store, list: () => directory.promise }, view, { probe: held.probe });
+  const sweep = front.check();
+  jest.advanceTimersByTime(7_000);
+  expect(held.checked).toEqual([own.server_id]);
+  directory.resolve([twin]);
+  await held.arrived(2);
+  expect(held.checked).toEqual([own.server_id, twin.server_id]);
+  jest.advanceTimersByTime(5_000);
+  expect(front.status.get(twin.server_id)?.kind).toBe("checking");
+  held.pending[1]?.resolve({ kind: "answered", route: "relay", rttMs: 5_000 });
+  await sweep;
+  expect(pcRow({ probe: front.status.get(twin.server_id) }).word).toBe("on");
+});
+
+it("a one-PC page leaves room for the list's first checks without giving reloads a new relay budget", async () => {
+  jest.useFakeTimers();
+  const { devices, store } = await savedPcs(32);
+  const connections: string[] = [];
+  const load = (rows: readonly RelayDevice[]) => createPcSweep({ ...store, list: async () => rows.map(pc => ({ ...pc, relay: "wss://relay-ap.ovis.sh" })) }, { active: () => true, redraw() {} }, {
+    probe: (pc, sockets) => checkPc(pc, sockets, async (_offer, via) => {
+      connections.push(pc.server_id);
+      return "relay" in via && via.relay === "wss://relay.ovis.sh" ? { kind: "answered", ms: 10 } : { kind: "silent" };
+    }),
+  });
+  const own = load(devices.slice(0, 1));
+  await own.check();
+  own.stop();
+  jest.advanceTimersByTime(1_000);
+  const front = load(devices.slice(0, 4));
+  await front.check();
+  expect(devices.slice(1, 4).map(pc => pcRow({ probe: front.status.get(pc.server_id) }).word)).toEqual(["on", "on", "on"]);
+  front.stop();
+  // Different lists, including the ones checked already; every PC needs both relay attempts.
+  for (let i = 0; i < devices.length; i++) {
+    const reload = load(devices.slice(i, i + 8));
+    await reload.check();
+    reload.stop();
+  }
+  expect(connections).toHaveLength(16);
+  expect(new Set(connections).size).toBe(8);
+});
+
+it("uses the remaining six checks after navigation cuts the sign-in page's directory sweep", async () => {
+  jest.useFakeTimers();
+  const { store, devices } = await savedPcs(8);
+  const held = heldProbe();
+  const view = { active: () => true, redraw() {} };
+  const signIn = createPcSweep({ ...store, list: async () => [] }, view, {
+    extraOwner: () => "signed-in", extraTargets: () => devices, probe: held.probe,
+  });
+  const started = signIn.check();
+  await held.arrived(2);
+  globalThis.dispatchEvent(new Event("pagehide"));
+  signIn.stop();
+  const opened: string[] = [];
+  const next = createPcSweep(store, view, { probe: async pc => {
+    opened.push(pc.server_id);
+    return { kind: "answered", route: "relay", rttMs: 1 };
+  } });
+  await next.check();
+  expect(opened).toEqual(devices.slice(2).map(pc => pc.server_id));
+  for (const pc of held.pending) pc.resolve({ kind: "offline", reason: "pc" });
+  await started;
+});
+
+it("a page cut during a direct attempt spends none of the next list’s relay budget", async () => {
+  const { store, devices } = await savedPcs(9);
+  const [first, ...rest] = devices;
+  if (!first) throw new Error("missing direct PC");
+  const arrived = Promise.withResolvers<void>();
+  const view = { active: () => true, redraw() {} };
+  const native = createPcSweep({ ...store, list: async () => [{ ...first, direct: ["ws://192.168.1.2:7319"] }] }, view, {
+    directSocket: () => {
+      arrived.resolve();
+      return { binaryType: "arraybuffer", readyState: 0, send() {}, close() {}, onmessage: null, onerror: null, onclose: null };
+    },
+  });
+  const checking = native.check();
+  await arrived.promise;
+  native.stop();
+  await checking;
+  const checked: string[] = [];
+  const next = createPcSweep({ ...store, list: async () => rest }, view, { probe: async device => {
+    checked.push(device.server_id);
+    return { kind: "offline", reason: "pc" };
+  } });
+  await next.check();
+  expect(checked.sort()).toEqual(rest.map(device => device.server_id).sort());
+});
+
+it("honors a row recheck that joined a queued sweep before another tab spent the budget", async () => {
+  const { devices, store } = await savedPcs(9);
+  const chosen = devices[0];
+  if (!chosen) throw new Error("missing chosen PC");
+  const seen: string[] = [];
+  let visible = true, folded = false;
+  const queued = Promise.withResolvers<void>();
+  const list = createPcSweep({ ...store, list: async () => [chosen] }, { active: () => visible, redraw() {
+    if (!folded) { folded = true; visible = false; queued.resolve(); }
+  } }, {
+    pauseOutOfSight: true, probe: async pc => { seen.push(pc.server_id); return { kind: "answered", route: "relay", rttMs: 1 }; },
+  });
+  // The read finishes after the list folded: its target waits for the view to reopen, without a relay debit.
+  const other = createPcSweep({ ...store, list: async () => devices.slice(1) }, { active: () => true, redraw() {} }, {
+    probe: async () => ({ kind: "offline", reason: "pc" }),
+  });
+  const pending = list.check();
+  await queued.promise;
+  expect(list.status.get(chosen.server_id)?.kind).toBe("checking");
+  await other.check();
+  visible = true;
+  await list.checkOne(chosen.server_id);
+  await pending;
+  expect(seen).toEqual([chosen.server_id]);
+  expect(list.status.get(chosen.server_id)?.kind).toBe("answered");
+});
+
+it("shares a rolling eight starts between simultaneous tabs, releasing only the starts that aged out", async () => {
+  jest.useFakeTimers();
+  const { devices, store } = await savedPcs(20);
+  const checked: string[] = [];
+  const open = (from: number, count: number) => createPcSweep({ ...store, list: async () => devices.slice(from, from + count) }, { active: () => true, redraw() {} }, {
+    probe: async pc => { checked.push(pc.server_id); return { kind: "offline", reason: "pc" }; },
+  });
+  const first = open(0, 2);
+  await first.check(); first.stop();
+  jest.advanceTimersByTime(30_000);
+  const tabs = [open(2, 6), open(8, 6)];
+  await Promise.all(tabs.map(tab => tab.check()));
+  for (const tab of tabs) tab.stop();
+  expect(checked).toHaveLength(8);
+  jest.advanceTimersByTime(30_000);
+  const next = open(14, 6);
+  await next.check();
+  expect(checked).toHaveLength(10);
+  expect(new Set(checked).size).toBe(10);
+});
+
+it("checks with a stored budget that does not parse, rather than never again", async () => {
+  const { devices, store } = await savedPcs(2);
+  localStorage.setItem("ovis-pc-check-opened", "{not json");
+  const checked: string[] = [];
+  const sweep = createPcSweep(store, { active: () => true, redraw() {} }, { probe: async pc => { checked.push(pc.server_id); return { kind: "offline", reason: "pc" }; } });
+  await sweep.check();
+  expect(checked.sort()).toEqual(devices.map(pc => pc.server_id).sort());
+});
+
+it("checks at once after the clock is set back, not once it catches up with the starts it recorded", async () => {
+  const { devices, store } = await savedPcs(16);
+  const checked: string[] = [];
+  const open = (from: number) => createPcSweep({ ...store, list: async () => devices.slice(from, from + 8) }, { active: () => true, redraw() {} }, {
+    probe: async pc => { checked.push(pc.server_id); return { kind: "offline", reason: "pc" }; },
+  });
+  setSystemTime(new Date("2026-12-08T12:00:00Z"));
+  try {
+    const before = open(0);
+    await before.check();
+    before.stop();
+    expect(checked).toHaveLength(8);
+    setSystemTime(new Date("2026-12-08T11:00:00Z"));
+    await open(8).check();
+    expect(checked).toHaveLength(16);
+  } finally { setSystemTime(); }
 });
 
 it("limits each rotating sweep to eight PCs and two simultaneous checks, including repeated requests", async () => {
@@ -293,14 +479,15 @@ it("lets a tab that finds another tab's sweep this minute wait for the next one,
   const tabB = createPcSweep(store, { active: () => true, redraw() {} }, { probe });
   const first = tabA.check();
   await arrived(2);
-  // B is shown too: A's sweep began this minute (the shared gap), so B checks nothing and waits for the next one
-  await tabB.check();
-  expect(ids.filter((id) => tabB.status.has(id))).toEqual([]);
+  // B asks while A has both slots. Neither opens a third connection; as the slots free they share the rest.
+  const second = tabB.check();
+  expect(checked).toHaveLength(2);
   for (let turn = 0; turn < 8; turn++) {
     pending[turn]?.resolve({ kind: "offline", reason: "pc" });
     if (turn + 3 <= 8) await arrived(turn + 3);
   }
-  await first;
+  await Promise.all([first, second]);
+  expect([...checked].sort()).toEqual([...ids].sort());
   // A's tab is closed: B's own minute, armed when it found A's sweep, sweeps
   aShown = false;
   jest.advanceTimersByTime(60_000);
@@ -427,8 +614,7 @@ it("lets the next page sweep at once when a sweep stopped, or its page went, bef
     next.stop();
     gone.stop();
     checked.length = 0;
-    localStorage.removeItem("ovis-pc-check-at");
-    localStorage.removeItem("ovis-pc-check-returned");
+    jest.advanceTimersByTime(60_000);
   }
 });
 
@@ -574,8 +760,7 @@ it("sweeps verified unpaired account targets, merges Ovis directory relay hints 
   emptySweep.stop();
 
   seenTargets.length = 0;
-  localStorage.removeItem("ovis-pc-check-at");
-  localStorage.removeItem("ovis-pc-check-returned");
+  jest.advanceTimersByTime(60_000);
   const savedDirectoryHint: ProbeTarget = { server_id: devices[0]!.server_id, server_public_key: devices[0]!.server_public_key, relay: "wss://relay-ap.ovis.sh", name: "Desk" };
   const sweep = createPcSweep(store, { active: () => true, redraw() {} }, { probe, extraTargets: () => [savedDirectoryHint, accountPc] });
   await sweep.check();
