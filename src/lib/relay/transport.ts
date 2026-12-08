@@ -61,6 +61,8 @@ function rememberRelayWinner(winners: Set<string>, serverId: string): void {
 }
 /** Direct carriers tried at once: the apps' plugins open at most two sockets (OvisDirectPlugin MAX_SOCKETS). */
 export const DIRECT_SOCKETS = 2;
+/** The longest a probe waits for the plugin to let a closed socket go, its place taken till then (iOS: up to 5 s). */
+const DIRECT_RELEASE_MS = 5_000;
 const DIRECT_PROBE_EVERY_MS = 5 * 60_000;
 const DIRECT_IDLE_CHECK_MS = 5_000;
 const DIRECT_IDLE_CHECKS = 12;
@@ -83,15 +85,23 @@ const RERACE_HEAD_START_MS = 300;
  */
 export const NETWORK_REPROBE_MIN_MS = 10_000;
 /**
- * After the network changed or the direct carrier was lost (a settle window), while the relay carries the connection:
- * when the PC's direct carriers are probed again, counted from the start of the window, besides the probe at its start;
- * then every DIRECT_PROBE_EVERY_MS as before. A handover leaves the new network unsettled for seconds (Wi-Fi joined and
- * not yet the default network, Tailscale reconnecting over it), so the reconnect and the probe right after it often find
- * no direct carrier; without these the relay kept a phone that had just joined the PC's Wi-Fi for five minutes or more.
- * Fixed times, not gaps a probe uses up: a probe run out of turn (the page shown again) or one its channel ended moves
- * none of them.
+ * After the network changed, the direct carrier was lost, or the page started on the relay (a settle window), while the
+ * relay carries the connection: when the PC's direct carriers are probed again, counted from the start of the window,
+ * besides the probe at its start; then every DIRECT_PROBE_EVERY_MS as before. A handover leaves the new network
+ * unsettled for seconds to a minute or more (Wi-Fi joined and not yet the default network, Tailscale reconnecting over
+ * it), so the reconnect and the probe right after it often find no direct carrier; without these the relay kept a phone
+ * that had just joined the PC's Wi-Fi for five minutes or more. 2 s, then every 5 s for two minutes and every 10 s up to
+ * three: a carrier that answers again in the first two minutes is used within 10 s, even when the plugin takes its full
+ * DIRECT_RELEASE_MS to let the proving socket go, at the cost of one socket per carrier the PC names (at most four, two
+ * at a time) per probe, and none once one answers. A probe that runs past the next time (silent carriers, a plugin slow
+ * to let sockets go) is followed by the next one at once, never by a burst of them. Fixed times, not gaps a probe uses
+ * up: a probe run out of turn (the page shown again) or one its channel ended moves none of them.
  */
-export const SETTLE_PROBES_AT_MS: readonly number[] = [2_000, 7_000, 17_000, 37_000, 67_000, 127_000];
+export const SETTLE_PROBES_AT_MS: readonly number[] = [
+  2_000,
+  ...Array.from({ length: 24 }, (_, step) => (step + 1) * 5_000),
+  ...Array.from({ length: 6 }, (_, step) => 130_000 + step * 10_000),
+];
 
 /**
  * When the next probe of the direct carriers is due: the first settle time after the last probe started, inside a
@@ -102,6 +112,9 @@ export function nextDirectProbeAt(probedAt: number, settledFrom: number, backoff
   const settle = SETTLE_PROBES_AT_MS.map((at) => settledFrom + at).find((due) => due > probedAt);
   return settle === undefined ? steady : Math.min(settle, steady);
 }
+
+/** One lane of a transport's probes of the PC's direct carriers (upgrade): its Tailscale carriers or its LAN ones. */
+interface ProbeLane { readonly tailnet: boolean; running: boolean; probedAt: number; reprobe: boolean; cancel: (() => void) | undefined }
 
 interface NetworkInformationLike extends EventTarget { readonly type?: string }
 
@@ -283,12 +296,10 @@ export class RelayTransport implements Transport {
   private probeBackoff = 1;
   /** requests whose body is still being read before they open (Firefox buffers it) */
   private preparingHttp = 0;
-  private upgrading = false;
-  private probedAt = -Infinity;
+  /** upgrade()'s two lanes: the PC's Tailscale carriers and its LAN ones */
+  private readonly lanes: readonly ProbeLane[] = [true, false].map((tailnet) => ({ tailnet, running: false, probedAt: -Infinity, reprobe: false, cancel: undefined }));
   /** when the current settle window began (SETTLE_PROBES_AT_MS), -Infinity outside one */
   private settledFrom = -Infinity;
-  private reprobe = false;
-  private cancelProbe: (() => void) | undefined;
   private upgradeAbort: AbortController | undefined;
   private switching: RelayChannel | undefined;
   private switchingDirect = false;
@@ -370,7 +381,11 @@ export class RelayTransport implements Transport {
     }
     if (!this.stopped && this.channel) {
       this.probeCarrier();
-      if (this.channel.direct === undefined) { this.probedAt = -Infinity; this.reprobe = this.upgrading; this.upgrade(this.channel); this.rerace(this.channel); }
+      if (this.channel.direct === undefined) {
+        for (const lane of this.lanes) { lane.probedAt = -Infinity; lane.reprobe = lane.running; }
+        this.upgrade(this.channel);
+        this.rerace(this.channel);
+      }
     }
     // its socket may still be connecting from before a freeze, and would fail only seconds from now: start again at once
     if (!this.stopped && this.opening && this.attempt?.hidden) {
@@ -522,8 +537,12 @@ export class RelayTransport implements Transport {
     if (this.renewing.size > 0) { channel.close(); return; }
     if (this.options.directSocket) {
       this.directCarriers = channel.directCarriers ?? [];
-      if (channel.direct === undefined) this.upgrade(channel);
-      else this.settledFrom = -Infinity;
+      if (channel.direct === undefined) {
+        // a page or app that starts (or reloads) on the relay while the PC names direct carriers is most often in a
+        // handover too: its first channel, or its probe right after, can come seconds before the carriers answer
+        if (first && this.directCarriers.length > 0) this.settle();
+        this.upgrade(channel);
+      } else this.settledFrom = -Infinity;
     }
     // the PC named a relay this attempt did not race (a PC saved before it named any): raced now, not at the next start
     const named = channel.device.relays;
@@ -651,8 +670,10 @@ export class RelayTransport implements Transport {
     // at most DIRECT_SOCKETS at once (the apps' plugins open no more), in two lanes: the PC's Tailscale carriers and
     // its LAN ones. With both, each lane has one socket, so a silent LAN address never keeps the Tailscale one out of
     // the race, and the Tailscale one keeps its whole budget (away from home it is the slow one); a lane alone has both.
-    const lanes = [carriers.filter((carrier) => isTailnetCarrier(carrier)), carriers.filter((carrier) => !isTailnetCarrier(carrier))]
-      .map((queue) => ({ queue, running: 0 }));
+    // A switch a probe earned (`proven`, its carrier first) starts that carrier's lane first: the plugin's place its probe
+    // just let go must not go to the other lane, whose socket would leave the proven carrier none.
+    const byKind = [carriers.filter((carrier) => isTailnetCarrier(carrier)), carriers.filter((carrier) => !isTailnetCarrier(carrier))];
+    const lanes = (proven && !isTailnetCarrier(carriers[0]!) ? byKind.reverse() : byKind).map((queue) => ({ queue, running: 0 }));
     let kept: string | undefined;
     let settled = false;
     const attempts = new Map<string, AbortController>();
@@ -715,52 +736,75 @@ export class RelayTransport implements Transport {
    * While the relay carries `channel`: when one of the PC's direct carriers proves to be the PC (a probe that makes
    * no session), and no request is under way, closes `channel` so the reconnect comes back on that carrier. Never
    * moves a stream: the switch is a reconnect like any other, and nothing typed is sent again by itself.
+   * The PC's Tailscale carriers and its LAN ones are probed in two lanes, as a reconnect races them (openDirect), each on
+   * its own schedule and one socket at a time: a lane opens its next socket only once the plugin let the last one go
+   * (iOS keeps a closed socket's place for up to 5 s), so silent LAN addresses never hold both of the plugin's sockets,
+   * nor keep the Tailscale lane from its next probe while they drain.
    */
   private upgrade(channel: RelayChannel): void {
+    for (const lane of this.lanes) this.upgradeLane(channel, lane);
+  }
+
+  private upgradeLane(channel: RelayChannel, lane: ProbeLane): void {
     const socket = this.options.directSocket;
-    const carriers = this.directCarriers ?? [];
+    const carriers = (this.directCarriers ?? []).filter((carrier) => isTailnetCarrier(carrier) === lane.tailnet);
     const timers = this.options.clock ?? clock;
-    if (!socket || carriers.length === 0 || this.upgrading) return;
-    const wait = nextDirectProbeAt(this.probedAt, this.settledFrom, this.probeBackoff) - timers.now();
+    if (!socket || carriers.length === 0 || lane.running) return;
+    const wait = nextDirectProbeAt(lane.probedAt, this.settledFrom, this.probeBackoff) - timers.now();
     if (wait > 0) {
-      if (!this.cancelProbe) this.cancelProbe = timers.setTimeout(() => { this.cancelProbe = undefined; if (this.channel === channel) this.upgrade(channel); }, wait);
+      lane.cancel ??= timers.setTimeout(() => { lane.cancel = undefined; if (this.channel === channel) this.upgradeLane(channel, lane); }, wait);
       return;
     }
-    this.upgrading = true;
-    this.reprobe = false;
-    this.probedAt = timers.now();
-    this.cancelProbe?.();
-    this.cancelProbe = undefined;
-    const ending = new AbortController();
-    this.upgradeAbort = ending;
+    lane.running = true;
+    lane.reprobe = false;
+    lane.probedAt = timers.now();
+    lane.cancel?.();
+    lane.cancel = undefined;
+    const ending = this.upgradeAbort ??= new AbortController();
     const current = (): boolean => !this.stopped && this.channel === channel && !ending.signal.aborted;
     void (async () => {
-      let proven = false;
       for (const direct of carriers) {
         if (!current()) return;
-        if (await probeDirect(this.offer, direct, socket, DIRECT_BUDGET_MS, ending.signal)) {
-          proven = true;
-          this.relayWinners.delete(this.offer.server_id);
-          this.directCarriers = [direct, ...carriers.filter((other) => other !== direct)];
-          break;
-        }
+        let opened = false;
+        const freed = deferred();
+        const counted = (url: string): RelaySocket => { opened = true; return untilClosed(socket(url), freed.resolve); };
+        const proven = await probeDirect(this.offer, direct, counted, DIRECT_BUDGET_MS, ending.signal);
+        // the lane's next socket, and its next probe, wait for the plugin to let this one go; so does the switch a proof
+        // earned (the PC answered on it, so it closes at once), and its reconnect finds a place whatever the other lane holds
+        if (opened) await this.released(freed.promise, ending.signal);
+        if (!proven) continue;
+        if (!current()) return;
+        this.relayWinners.delete(this.offer.server_id);
+        this.directCarriers = [direct, ...(this.directCarriers ?? []).filter((other) => other !== direct)];
+        await this.closeWhenIdle(channel, current, ending.signal);
+        return;
       }
-      if (!proven) return;
-      await this.closeWhenIdle(channel, current, ending.signal);
     })().finally(() => {
-      this.upgrading = false;
-      if (this.upgradeAbort === ending) this.upgradeAbort = undefined;
+      lane.running = false;
       if (!current()) return;
-      if (this.reprobe) { this.probedAt = -Infinity; this.upgrade(channel); return; }
-      const next = nextDirectProbeAt(this.probedAt, this.settledFrom, this.probeBackoff);
-      this.cancelProbe = timers.setTimeout(() => { this.cancelProbe = undefined; this.upgrade(channel); }, Math.max(0, next - timers.now()));
+      if (lane.reprobe) { lane.probedAt = -Infinity; this.upgradeLane(channel, lane); return; }
+      const next = nextDirectProbeAt(lane.probedAt, this.settledFrom, this.probeBackoff);
+      lane.cancel = timers.setTimeout(() => { lane.cancel = undefined; this.upgradeLane(channel, lane); }, Math.max(0, next - timers.now()));
     });
   }
 
-  /** Starts a settle window: the next probe of the direct carriers runs at once, then at SETTLE_PROBES_AT_MS. */
+  /** Once the plugin let a closed socket go (`freed`), DIRECT_RELEASE_MS at most, or at once when `signal` ends. */
+  private released(freed: Promise<void>, signal: AbortSignal): Promise<void> {
+    const timers = this.options.clock ?? clock;
+    return new Promise((done) => {
+      if (signal.aborted) { done(); return; }
+      let cancel = (): void => {};
+      const stop = (): void => { cancel(); signal.removeEventListener("abort", stop); done(); };
+      cancel = timers.setTimeout(stop, DIRECT_RELEASE_MS);
+      signal.addEventListener("abort", stop, { once: true });
+      void freed.then(stop);
+    });
+  }
+
+  /** Starts a settle window: each lane's next probe of the direct carriers runs at once, then at SETTLE_PROBES_AT_MS. */
   private settle(): void {
     this.settledFrom = (this.options.clock ?? clock).now();
-    this.probedAt = -Infinity;
+    for (const lane of this.lanes) lane.probedAt = -Infinity;
   }
 
   /**
@@ -819,8 +863,7 @@ export class RelayTransport implements Transport {
   private endUpgrade(): void {
     this.upgradeAbort?.abort();
     this.upgradeAbort = undefined;
-    this.cancelProbe?.();
-    this.cancelProbe = undefined;
+    for (const lane of this.lanes) { lane.cancel?.(); lane.cancel = undefined; }
     this.reracing?.abort();
     this.reracing = undefined;
   }
