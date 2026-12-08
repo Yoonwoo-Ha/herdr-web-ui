@@ -1025,6 +1025,39 @@ it("tells its listeners each size it sends for a pane, and not one it skips", ()
   }
 });
 
+it("marks the grid announced to an attach that keeps the size, and no later frame or a sizing attach's", () => {
+  const client = new HerdrSocket("ws://test/ws");
+  client.connect();
+  const socket = FakeSocket.last;
+  socket.open();
+  const seen: string[] = [];
+  const off = client.on((message) => { if (message.type === "pane-geometry") seen.push(`${message.pane_id} ${message.cols}x${message.rows} ${client.announced(message)}`); });
+  try {
+    client.attach("w1:p1", 40, 20, true);
+    client.attach("w1:p2", 40, 20);
+    socket.receive({ type: "pane-geometry", pane_id: "w1:p1", cols: 120, rows: 40 });
+    socket.receive({ type: "pane-geometry", pane_id: "w1:p1", cols: 90, rows: 40 });
+    socket.receive({ type: "pane-geometry", pane_id: "w1:p2", cols: 90, rows: 40 });
+    expect(seen).toEqual(["w1:p1 120x40 true", "w1:p1 90x40 false", "w1:p2 90x40 false"]);
+    // a resize sent before the server finished the attach makes it drive the size: no announcement comes
+    client.attach("w1:p3", 40, 20, true);
+    client.resize("w1:p3", 60, 20);
+    socket.receive({ type: "pane-geometry", pane_id: "w1:p3", cols: 90, rows: 40 });
+    expect(seen.at(-1)).toBe("w1:p3 90x40 false");
+    // an observer's attach is announced to; one promoted to interact before any frame is not
+    client.setMode("observe");
+    client.attach("w1:p4", 40, 20);
+    socket.receive({ type: "pane-geometry", pane_id: "w1:p4", cols: 90, rows: 40 });
+    client.attach("w1:p5", 40, 20);
+    client.setMode("interact");
+    socket.receive({ type: "pane-geometry", pane_id: "w1:p5", cols: 90, rows: 40 });
+    expect(seen.slice(-2)).toEqual(["w1:p4 90x40 true", "w1:p5 90x40 false"]);
+  } finally {
+    off();
+    client.close();
+  }
+});
+
 it("offers the current local grid immediately before explicit Windows fit takeover", () => {
   const client = new HerdrSocket("ws://test/ws");
   client.connect();

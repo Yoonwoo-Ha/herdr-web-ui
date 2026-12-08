@@ -714,8 +714,8 @@ export function PaneTerminal({
     if (message.type !== "pane-geometry" || message.pane_id !== paneId || !chatView
       || chatPrompt?.pane !== paneId || chatPrompt.value.agent !== "claude" || chatPrompt.value.kind !== "approval") return;
     const grid = sharedGridRef.current;
-    // A mirror announces its fixed grid on attach, then sends the same frame type on a resize.
-    if (message.fixed && grid === null) return;
+    // An attach announces the grid before any resize: a mirror's fixed one, and the grid a chat lens or an observer keeps.
+    if ((message.fixed && grid === null) || socketRef.current?.announced(message)) return;
     if (grid?.cols === message.cols && grid.rows === message.rows) return;
     const promptId = chatPrompt.value.id;
     setApprovalReflow((current) => ({ pane: message.pane_id, revision: current.revision + 1, pending: true, promptId }));
