@@ -500,7 +500,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     shell ??= (mount.createRoot ?? createRoot)(mount.container);
     shell.render(createElement(StrictMode, null, createElement(SettingsProvider, null, createElement(RelayShell, {
       state, scoped, iosTab, wiped, addEntry: !scoped && entryHash === "#add", pcStatus, onCheckPcs: sweep.check, onFindPc: () => void findPc(), onPair: confirmed, onRetry: retry, onCancel: cancel, onBack: toFront, onForget: forget, onForgetSaved: forgetSaved,
-      onCheckPc: (id: string) => void sweep.checkOne(id), onUpdate: updates.update, onMatch: match, onCodeStart: codeStart, onCodeSubmit: codeSubmit, onCodeMatch: codeMatch, onOpenPc: openPc,
+      onCheckPc: (id: string) => void (keptOpenFailure(id) ? findPc(id) : sweep.checkOne(id)), onUpdate: updates.update, onMatch: match, onCodeStart: codeStart, onCodeSubmit: codeSubmit, onCodeMatch: codeMatch, onOpenPc: openPc,
       sheetJoin, launchJoin: entry.serverId !== null && launchJoinFor(entry.serverId), onWaitAgain: () => void waitAgain(),
       signedIn: account.state?.kind === "signed-in", onAskAgain: askAgain,
       ...(account.enabled ? { onSignIn: signInFirst ? signInToPair : unpaired !== null ? signInForPc : account.signIn,
@@ -708,23 +708,23 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     return found;
   };
   /**
-   * Each PC of `order` checked, after what is queued, and whether this check found it `so`. A check the relay turned away
+   * Each PC of `order` checked (a person's row first, automatic picks after the queue), and whether it was found `so`. A check the relay turned away
    * puts back what the last one found, so only this check's own word counts.
    */
-  const checksOf = (order: readonly LaunchTarget[], so: (now: PcFinding) => boolean, onDropped: boolean): Promise<boolean>[] => order.map((item) => {
+  const checksOf = (order: readonly LaunchTarget[], so: (now: PcFinding) => boolean, onDropped: boolean, where: "front" | "back" = "back"): Promise<boolean>[] => order.map((item) => {
     const before = sweep.status.get(item.server_id), prior = before?.kind === "checking" ? before.previous : before;
     const extra = item.source === "directory"
       ? { owner: item.owner, stillListed: () => directoryTargetLive(item), replacement: () => currentDirectoryTarget(item) }
       : undefined;
-    return sweep.checkOne(item.server_id, "back", item.target, extra).then(() => {
+    return sweep.checkOne(item.server_id, where, item.target, extra).then(() => {
       if (!directoryRowEligible(item)) return onDropped;
       const now = sweep.status.get(item.server_id);
       return now !== undefined && now.kind !== "checking" && now !== prior && so(now);
     });
   });
   /** The first of `order` whose check finds it on (it answered), in that order; null when none did. */
-  const answering = async (order: readonly LaunchTarget[]): Promise<string | null> => {
-    for (const [index, on] of checksOf(order, (now) => now.kind === "answered", false).entries()) {
+  const answering = async (order: readonly LaunchTarget[], where: "front" | "back" = "back"): Promise<string | null> => {
+    for (const [index, on] of checksOf(order, (now) => now.kind === "answered", false, where).entries()) {
       if (await on) {
         const item = order[index];
         if (item === undefined || !directoryRowEligible(item)) continue;
@@ -761,14 +761,17 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     if (!await issueLaunch(decisions, { launchedPc: serverId }, () => entries === loaded && shown === screen && !left && !launchStays())) return;
     left = true; newnessOf(serverId); navigate(serverScopePath(serverId));
   };
-  /** Check again on the front page that says no PC is online: the launch's pick once more, over every PC it may open. */
-  const findPc = async (): Promise<void> => {
+  /** Check again on the front page: repeat the launch's pick, or retry just the failed open the person chose. */
+  const findPc = async (picked?: string): Promise<void> => {
     if (left || !frontUp()) return;
-    keepLaunchTried([]);
+    const loaded = entries, address = window.location.href;
+    if (picked === undefined) keepLaunchTried([]);
     const devices = await store.list();
-    const order = candidates(devices).slice(0, LAUNCH_PCS);
-    if (order.length === 0) return;
-    const loaded = entries, asking: RelayShellState = { kind: "connecting", name: order[0]?.target.name ?? null };
+    if (entries !== loaded || left || !frontUp() || window.location.href !== address) return;
+    const eligible = candidates(devices);
+    const order = picked === undefined ? eligible.slice(0, LAUNCH_PCS) : eligible.filter(pc => pc.server_id === picked);
+    if (order.length === 0) { if (picked !== undefined) await sweep.checkOne(picked); return; }
+    const asking: RelayShellState = { kind: "connecting", name: order[0]?.target.name ?? null };
     show(asking);
     // a navigation in this document while the checks run (another fragment, Back) is the person's: no PC is left for then
     let moved = false;
@@ -776,12 +779,17 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     window.addEventListener("hashchange", move);
     window.addEventListener("popstate", move);
     let pc: string | null;
-    try { pc = await reachable(order, true); }
+    try { pc = picked === undefined ? await reachable(order, true) : await answering(order, "front"); }
     finally { window.removeEventListener("hashchange", move); window.removeEventListener("popstate", move); }
     // a Cancel meanwhile owns the page
     if (entries !== loaded || shown !== asking) return;
     const chosen = pc === null ? undefined : order.find((item) => item.server_id === pc);
-    if (chosen !== undefined && directoryRowEligible(chosen) && !moved) { syncRelayHints(devices); await leaveFor(chosen.server_id); return; }
+    if (chosen !== undefined && directoryRowEligible(chosen) && !moved) {
+      syncRelayHints(devices);
+      if (picked === undefined) { await leaveFor(chosen.server_id); return; }
+      // No automatic failover: this is the person's row, not a launch. A working roster elsewhere ends its failed open.
+      if (keptOpenFailure(picked)) { left = true; newnessOf(picked); navigate(serverScopePath(picked)); return; }
+    }
     await showFront();
   };
   /**

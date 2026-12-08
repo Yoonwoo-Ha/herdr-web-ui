@@ -9,7 +9,7 @@ import { OFFLINE_AFTER_MS } from "../account/myPcs.ts";
 import { keyIdOf } from "./shellState.ts";
 import { PC_RECHECK_MS as CHECK_GAP_MS, probeInSight } from "./pcHub.ts";
 import { budgetedProbe, CHECK_AT_ONCE, CHECK_PCS, recentStarts, sweepCursor } from "./pcSweepBudget.ts";
-import { keepFinding, displayFinding, onKeptPcFacts } from "./keptPcFacts.ts";
+import { keepFinding, displayFinding, onKeptPcFacts, sessionAnsweredSince } from "./keptPcFacts.ts";
 export { PC_RECHECK_MS as CHECK_GAP_MS } from "./pcHub.ts";
 
 
@@ -50,6 +50,8 @@ export function directoryRelayHint(savedRelay: string, savedRelays: readonly str
 }
 
 interface QueuedCheck {
+  /** A person's press promoted this automatic check before it dialed. */
+  pressed?: true;
   readonly device: ProbeTarget;
   readonly baseDevice?: ProbeTarget;
   readonly before: PcFinding | undefined;
@@ -364,10 +366,10 @@ export function createPcSweep(store: RelayDeviceStore, view: { readonly active: 
       const ticket = entry.ticket;
       const failure = (): PcFinding => ({ kind: "offline", reason: "relay", at: Date.now() });
       const live = () => startsNow() && latest.get(entry.device.server_id) === entry && extraStillLive(entry);
-      let found = ticket === undefined ? await probe(entry.device, sockets).catch(failure) : await budgetedProbe({
+      let found = ticket === undefined ? await probe(entry.device, sockets).catch(failure) : entry.pressed ? undefined : await budgetedProbe({
         id: entry.device.server_id, rotate: !refused.has(entry.device.server_id), signal: ticket.signal,
         replacement: entry.savedReplacementsLeft !== undefined || entry.extra?.replacementsLeft !== undefined,
-        live,
+        live: () => !entry.pressed && live() && !sessionAnsweredSince(entry.device.server_id, Date.now() - CHECK_GAP_MS),
         ...(directSocket && entry.device.direct?.length ? { direct: () => checkDirectPc(entry.device, { ...sockets, signal: ticket.signal }) } : {}),
         relay: dial => options.probe
           ? dial(() => probe(entry.device, { relay: sockets.relay, signal: ticket.signal })).catch(failure)
@@ -502,6 +504,8 @@ export function createPcSweep(store: RelayDeviceStore, view: { readonly active: 
     const pool = [...paired, ...unpaired];
     const remaining = Math.max(0, CHECK_PCS - starts.length);
     const recent = new Set(starts.map(([id]) => id));
+    const since = Date.now() - CHECK_GAP_MS;
+    for (const { target } of pool) if (sessionAnsweredSince(target.server_id, since)) recent.add(target.server_id);
     for (const [id, at] of directAnswers) { if (at > Date.now() - CHECK_GAP_MS) recent.add(id); else directAnswers.delete(id); }
     const available = pool.filter(item => !recent.has(item.target.server_id));
     const again = available.filter((item) => refused.has(item.target.server_id)).slice(0, remaining);
@@ -578,6 +582,7 @@ export function createPcSweep(store: RelayDeviceStore, view: { readonly active: 
         } else {
           // a launch's check keeps a queued one where it waits; a person's moves it to the front
           singleChecks.add(entry);
+          if (where === "front") entry.pressed = true;
           queue.splice(where === "front" ? 0 : waiting, 0, entry);
           drain();
           return entry.finalSettled.promise;
@@ -587,6 +592,7 @@ export function createPcSweep(store: RelayDeviceStore, view: { readonly active: 
     const under = running.get(serverId);
     if (under !== undefined && matchesEntry(under)) {
       singleChecks.add(under);
+      if (where === "front") under.pressed = true;
       if (supersededQueued !== undefined) {
         chainFinal(supersededQueued, under);
         if (!chainedFinal.has(supersededQueued)) supersededQueued.finalSettled.resolve();

@@ -1,9 +1,11 @@
 import { sweepLocks } from "./pcSweepLocks.fixture.ts";
+import { CHECK_PCS, recentStarts } from "./pcSweepBudget.ts";
 import { seedOpenCaches } from "./openCaches.fixture.ts";
 import { dropKeptPcFacts, keepFinding, keepOpenFailure, keptFinding } from "./keptPcFacts.ts";
 import { issueLaunch, shellRoute, setShellRoute } from "./shellRoute.ts";
 import { afterEach, beforeEach, describe, expect, it, jest, setSystemTime } from "bun:test";
-import type { ReactElement } from "react";
+import { act, type ReactElement } from "react";
+import { openPage } from "../page.fixture.ts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SettingsProvider } from "../settings.ts";
 import { RelayShellCardContent } from "../../components/RelayShellScreens.tsx";
@@ -1540,6 +1542,99 @@ describe("the hosted shell's front page", () => {
       } finally { dropKeptPcFacts(); }
     });
 
+    it("My PCs Check again opens the failed account row only after that PC answers", async () => {
+      const page = openPage("https://app.ovis.sh/#my-pcs");
+      const row = accountRow();
+      const signIn = await registeredSignIn();
+      const asked = Promise.withResolvers<string>();
+      const answer = Promise.withResolvers<void>();
+      const went: string[] = [];
+      const options = { ...signIn, store: deviceStore([]), accountFetch: directoryOf([row]) };
+      try {
+        keepOpenFailure(row.server_id, "pc-unresponsive");
+        await mountRelayShell(mountFor({ ...options, entryUrl: window.location.href,
+          navigate: path => { went.push(path); }, checkPc: async target => {
+            asked.resolve(target.server_id);
+            await answer.promise;
+            return { kind: "answered", route: "relay", rttMs: 1 };
+          } }));
+        await page.render(rendered.at(-1));
+        const button = page.one<HTMLButtonElement>(".my-pc button.my-pc-check");
+        await act(async () => { button.click(); });
+        expect(await asked.promise).toBe(row.server_id);
+        expect(went).toEqual([]);
+        await act(async () => { answer.resolve(); });
+        expect(went).toEqual([`/s/${row.server_id}/`]);
+
+        const opened: string[] = [];
+        await mountRelayShell(mountFor({ ...options, entryUrl: new URL(went[0]!, window.location.origin).href,
+          open: async offer => { opened.push(offer.server_id); throw new RelayPcOfflineError(); } }));
+        expect(opened).toContain(row.server_id);
+      } finally { answer.resolve(); await page.close(); }
+    });
+
+    it("My PCs row press starts before queued automatic checks without spending a sweep slot", async () => {
+      const rows = Array.from({ length: 5 }, (_, i) => accountRow({ label: `PC ${i}` }));
+      const chosen = rows[4]!.server_id;
+      const starts: string[] = [], went: string[] = [];
+      const first = Promise.withResolvers<void>(), rest = Promise.withResolvers<void>();
+      keepOpenFailure(chosen, "pc-unresponsive");
+      try {
+        await mountRelayShell(mountFor({ entryUrl: "https://app.ovis.sh/#my-pcs", store: deviceStore([]),
+          ...await registeredSignIn(), accountFetch: directoryOf(rows), navigate: path => { went.push(path); },
+          checkPc: async pc => {
+            starts.push(pc.server_id);
+            await (starts.length === 1 ? first : rest).promise;
+            return { kind: "answered", route: "relay", rttMs: 1 };
+          } }));
+        await until(() => starts.length === 2, "both automatic checks running");
+        last().onCheckPc?.(chosen);
+        await until(() => last().state.kind === "connecting", "the person's retry");
+        first.resolve();
+        await until(() => starts.length === 3, "the next free slot");
+        expect(starts[2]).toBe(chosen);
+        expect(recentStarts().map(([id]) => id)).toEqual(starts.slice(0, 2));
+        rest.resolve();
+        await until(() => went.length > 0, "the chosen PC opened");
+        expect(went).toEqual([`/s/${chosen}/`]);
+      } finally { globalThis.dispatchEvent(new Event("pagehide")); first.resolve(); rest.resolve(); }
+    });
+
+    it.each(["off", "navigate", "cancel"] as const)("My PCs failed row stays on the list without opening another PC: %s", async outcome => {
+      const page = openPage("https://app.ovis.sh/#my-pcs");
+      const chosen = accountRow(), other = accountRow({ label: "Available" });
+      const release = Promise.withResolvers<void>(), asked = Promise.withResolvers<void>();
+      const probes: string[] = [], went: string[] = [];
+      try {
+        window.localStorage.setItem("ovis-pc-check-opened", JSON.stringify(Array.from({ length: CHECK_PCS }, (_, i) => [String(i), Date.now()])));
+        keepOpenFailure(chosen.server_id, "pc-unresponsive");
+        await mountRelayShell(mountFor({ entryUrl: window.location.href, store: deviceStore([]), ...await registeredSignIn(),
+          accountFetch: directoryOf([other, chosen]), navigate: path => { went.push(path); },
+          checkPc: async pc => {
+            probes.push(pc.server_id);
+            if (pc.server_id === chosen.server_id) {
+              asked.resolve(); await release.promise;
+              if (outcome === "off") return { kind: "offline", reason: "pc" };
+            }
+            return { kind: "answered", route: "relay", rttMs: 1 };
+          } }));
+        await page.render(rendered.at(-1));
+        await act(async () => { page.one<HTMLButtonElement>(".my-pc-check").click(); });
+        await asked.promise;
+        if (outcome === "navigate") {
+          page.window.history.pushState({}, "", "/#add");
+          page.window.dispatchEvent(new page.window.Event("popstate"));
+        } else if (outcome === "cancel") last().onCancel();
+        await act(async () => { release.resolve(); });
+        expect(probes).toEqual([chosen.server_id]);
+        expect(went).toEqual([]);
+        if (outcome === "off") {
+          await page.render(rendered.at(-1));
+          expect(page.one(`a[href="/s/${chosen.server_id}/"] .my-pc-state`).textContent).toBe("Off");
+        }
+      } finally { release.resolve(); await page.close(); }
+    });
+
     it("keeps that the relay had nobody for a PC its own page could not open, so every list says Off over an answer kept before", async () => {
       const { server_id, server_public_key } = keyFor();
       const [saved] = await pcs(server_id);
@@ -2411,8 +2506,8 @@ describe("the hosted shell's front page", () => {
       override async fetch() { return Response.json({ managed: false }); }
     }
     /** this PC's page with its app open, and the PCs saved beside it */
-    const opened = async (others: readonly string[], checkPc: RelayShellMount["checkPc"], { saved = (rows: RelayDevice[]) => rows, mount = {} }: { saved?: (rows: RelayDevice[]) => RelayDevice[]; mount?: Partial<RelayShellMount> } = {}) => {
-      const { server_id, server_public_key } = keyFor();
+    const opened = async (others: readonly string[], checkPc: RelayShellMount["checkPc"], { saved = (rows: RelayDevice[]) => rows, mount = {}, identity = keyFor() }: { saved?: (rows: RelayDevice[]) => RelayDevice[]; mount?: Partial<RelayShellMount>; identity?: ReturnType<typeof keyFor> } = {}) => {
+      const { server_id, server_public_key } = identity;
       const [mine, ...rest] = await pcs(server_id, ...others);
       const transport = new Admitted({ v: 1, server_id, server_public_key, relay: AP });
       let options: RelayTransportOptions | undefined;
@@ -2438,6 +2533,49 @@ describe("the hosted shell's front page", () => {
         window.dispatchEvent(new Event("ovis-page-leaving"));
         expect(keptFinding(page.server_id, null)).toMatchObject({ kind: "answered", route: "relay" });
       } finally { page.transport.close(); }
+    });
+
+    /** Open the account-only PC, then show the signed-in list in this tab. No probe supplies its session's answer. */
+    const sessionToMyPcs = async (checkPc: NonNullable<RelayShellMount["checkPc"]>) => {
+      const live = accountRow({ label: "Opened" }), other = accountRow({ label: "Unchecked" });
+      const mount = { ...await registeredSignIn(), store: deviceStore([]), accountFetch: directoryOf([live, other]) };
+      const pc = await opened([], answering(), { mount, identity: { server_id: live.server_id, server_public_key: exportPublicKey(Buffer.from(live.public_key, "hex")) } });
+      pc.transport.back = true;
+      window.dispatchEvent(new (window.Event ?? Event)("pagehide"));
+      rendered.length = 0;
+      await mountRelayShell(mountFor({ ...mount, entryUrl: "https://app.ovis.sh/#my-pcs", checkPc }));
+      return { live, other, transport: pc.transport };
+    };
+
+    it("My PCs first shows this tab's answered relay session On even with no sweep budget left", async () => {
+      const page = openPage("https://app.ovis.sh/#my-pcs");
+      try {
+        Object.defineProperty(navigator, "locks", { configurable: true, value: sweepLocks() });
+        const spent: [string, number][] = Array.from({ length: CHECK_PCS }, (_, i) => [String(i), Date.now()]);
+        window.localStorage.setItem("ovis-pc-check-opened", JSON.stringify(spent));
+        const probes: string[] = [];
+        const { live, transport } = await sessionToMyPcs(async pc => { probes.push(pc.server_id); return { kind: "offline", reason: "pc" }; });
+        try {
+          const first = rendered.find(element => {
+            const { state } = shellProps(element);
+            return (state.kind === "empty" || state.kind === "list") && state.account?.kind === "signed-in"
+              && state.account.pcs?.some(pc => pc.server_id === live.server_id);
+          });
+          await page.render(first);
+          expect(page.one(`.my-pcs a[href="/s/${live.server_id}/"] .my-pc-state`).textContent).toBe("On");
+          expect(probes).toEqual([]);
+          expect(recentStarts()).toEqual(spent);
+        } finally { transport.close(); }
+      } finally { await page.close(); }
+    });
+
+    it("My PCs sign-in sweep charges only the unchecked PC, not this tab's answered relay session", async () => {
+      const { live, other, transport } = await sessionToMyPcs(async () => ({ kind: "answered", route: "relay", rttMs: 2 }));
+      try {
+        await until(() => last().pcStatus?.get(other.server_id)?.kind === "answered", "the sign-in sweep's unchecked PC");
+        expect(recentStarts().map(([id]) => id)).toEqual([other.server_id]);
+        expect(last().pcStatus?.get(live.server_id)?.kind).toBe("answered");
+      } finally { transport.close(); }
     });
 
     it("moves to the first other saved PC that answers once the relay has nobody for this one, leaving the page as the app replaces it", async () => {
