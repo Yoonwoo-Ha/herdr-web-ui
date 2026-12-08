@@ -96,40 +96,45 @@ const reloadFollowingEnd = async (page: Page): Promise<void> => {
 const activateInTranscript = (page: Page, link: Locator): Promise<void> =>
   transcriptLink(page, link).dispatchEvent("click");
 
-async function activateWithPaneDiagnostic(page: Page, link: Locator, expectedPane: string): Promise<void> {
+// linkText is the link's name: the snapshot says which panes show it, so a timeout tells a link that
+// never rendered from one in another pane or a chat that never presented
+async function activateWithPaneDiagnostic(page: Page, link: Locator, linkText: string, expectedPane: string): Promise<void> {
   try {
     await activateInTranscript(page, link);
   } catch (error) {
     if (!(error instanceof playwrightErrors.TimeoutError)) throw error;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const snapshot = await Promise.race([
-      page.evaluate((expectedPane) => {
+      page.evaluate(({ expectedPane, linkText }) => {
         const frame = document.querySelector(".pane-frame.is-current");
         const currentPane = frame?.getAttribute("data-layout-pane") ?? null;
         const chat = frame?.querySelector(".chat-view");
-        const sideNotesPanes = new Set<string | null>();
+        const linkPanes = new Set<string | null>();
         for (const element of document.querySelectorAll("body *")) {
-          if (element.textContent?.trim() === "side notes") {
-            sideNotesPanes.add(element.closest(".pane-frame")?.getAttribute("data-layout-pane") ?? null);
+          if (element.textContent?.trim() === linkText) {
+            linkPanes.add(element.closest(".pane-frame")?.getAttribute("data-layout-pane") ?? null);
           }
         }
         return {
+          readyState: document.readyState,
+          connection: document.querySelector(".conn-live") !== null ? "live" : document.querySelector("[class*='conn-']")?.className ?? null,
           currentPane,
           matchesExpectedPane: currentPane === expectedPane,
           hasChatView: chat !== undefined && chat !== null,
           paneContent: chat?.getAttribute("data-pane-content") ?? frame?.querySelector(".chat-frame")?.getAttribute("data-pane-content") ?? null,
           chatRows: chat?.querySelectorAll("[data-chat-row]").length ?? 0,
           conversationSource: chat?.getAttribute("data-conversation-source") ?? chat?.querySelector("[data-conversation-source]")?.getAttribute("data-conversation-source") ?? null,
-          sideNotesFound: sideNotesPanes.size > 0,
-          sideNotesPanes: [...sideNotesPanes],
+          lastChatRow: [...chat?.querySelectorAll("[data-chat-row]") ?? []].at(-1)?.textContent?.slice(0, 120) ?? null,
+          linkFound: linkPanes.size > 0,
+          linkPanes: [...linkPanes],
         };
-      }, expectedPane).catch((cause: unknown) => ({ snapshotError: cause instanceof Error ? cause.message : String(cause) })),
+      }, { expectedPane, linkText }).catch((cause: unknown) => ({ snapshotError: cause instanceof Error ? cause.message : String(cause) })),
       // Page.evaluate has no timeout and may never return if the renderer is stuck.
       new Promise<{ snapshotError: string }>((resolve) => {
         timer = setTimeout(() => resolve({ snapshotError: "DOM snapshot timed out" }), 2_000);
       }),
     ]).finally(() => clearTimeout(timer));
-    console.error(`Transcript link timeout: ${JSON.stringify({ expectedPane, url: page.url(), ...snapshot })}`);
+    console.error(`Transcript link timeout: ${JSON.stringify({ linkText, expectedPane, url: page.url(), ...snapshot })}`);
     throw error;
   }
 }
@@ -656,7 +661,7 @@ try {
     await reloadFollowingEnd(page);
   };
   await setFileOpen(null);
-  await activateInTranscript(page, notesLink);
+  await activateWithPaneDiagnostic(page, notesLink, "notes", pane);
   await textPopup.getByText("File preview history regression", { exact: true }).waitFor();
   assert.equal(await panel.count(), 0, "text starts in the popup at 1280px by default");
   await textPopup.getByRole("button", { name: "Close file", exact: true }).click();
@@ -665,7 +670,7 @@ try {
   console.log("PASS by default a text file opens in the popup on a wide window");
   const beforePlacement = await page.evaluate(() => history.state);
   // setFileOpen reloaded the page: its follow to the end can take the link from under a pointer
-  await activateInTranscript(page, videoLink);
+  await activateWithPaneDiagnostic(page, videoLink, "demo video", pane);
   await page.locator(".modal.file-viewer video").waitFor();
   assert.equal(await panel.count(), 0, "video starts in the popup at 1280px");
   const videoHistoryLength = await page.evaluate(() => history.length);
@@ -987,11 +992,11 @@ try {
   const sideNotes = page.getByRole("button", { name: "side notes", exact: true });
   await rowOf(sidePane).click();
   await onPane(sidePane);
-  await activateWithPaneDiagnostic(page, sideNotes, sidePane);
+  await activateWithPaneDiagnostic(page, sideNotes, "side notes", sidePane);
   await panel.getByText("Side pane notes", { exact: true }).waitFor();
   await rowOf(pane).click();
   await onPane(pane);
-  await activateWithPaneDiagnostic(page, notesLink, pane);
+  await activateWithPaneDiagnostic(page, notesLink, "notes", pane);
   await panel.getByText("File preview history regression", { exact: true }).waitFor();
   // the viewer showing the first pane's file is marked: a viewer the switch reused would keep that
   // file's loaded content, and show it for the side pane's file until it read its own
