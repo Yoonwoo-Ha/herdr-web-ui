@@ -1091,7 +1091,8 @@ Component-level implementation details live in `src/components/` and Git history
   or replacing herdr's specific error.
   One button word re-checks a PC that is off or could not be reached, on every surface: **Check again** (the PC's own failure page
   too; **Try again** stays for actions that are not a PC's reach). Settings → PCs & devices words a PC's state as every list does,
-  its runtime and version on a muted line of its own under it. The header's PC switch lists every PC the sidebar does, its link
+  its runtime and version on a muted line of its own under it. Its PC list includes the sidebar's link rows, with the same
+  state, row actions and relay-ID tails. The header's PC switch lists every PC the sidebar does, its link
   rows included (a pick opens that PC's page), with the same word, Check again and the same relay-ID tails for same-named PCs.
   A PC removed with **Remove PC…** in the desktop app, or one that removed this device, stays a row on every surface (the
   sidebar's link row or tree, the header's PC switch, the map, Settings, Your PCs) and says **Removed**, after a restart or
