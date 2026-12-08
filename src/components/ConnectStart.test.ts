@@ -8,6 +8,15 @@ it("keeps under On only the PCs a check found on, and a PC only Seen recently un
   expect(pcsShown(rows, "", "all").map((row) => row.name)).toEqual(["desk", "lab", "nuc", "here", "new"]);
 });
 
+it("says Removed for this phone's own pairing with a PC that removed it, as the drawer and the PC switch do, whatever a check found", () => {
+  const pairing = { server_id: "b".repeat(32), name: "Rm", outdated: false };
+  // the PC still answers the relay (a check found it on), and has turned this phone away
+  const on = new Map([[pairing.server_id, { kind: "answered" as const, route: "relay" as const, rttMs: 40 }]]);
+  expect(relayTabPcs([pairing], null, { [pairing.server_id]: "removed" }, on).map((row) => [row.server_id, row.saved, row.display.word]))
+    .toEqual([[pairing.server_id, true, "removed"]]);
+  expect(relayTabPcs([pairing], null, {}, on)[0]!.display.word).toBe("on");
+});
+
 it("a cached dismissal can hide an offline placeholder, never a PC in the current account list", () => {
   const pc = { server_id: "a".repeat(32), name: "Desk", offline: false, outdated: false, last_seen_at: null, added_at: null, new_until: null, listed: true, joined: true as const, paired: false, linked: false,
     join: { server_public_key: "key", relay: "wss://relay.ovis.sh" } };
