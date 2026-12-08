@@ -1747,8 +1747,8 @@ export type ServerMessage =
   /** feature "browser-control": the tab's page opened a file chooser while this connection held it. The device picks
    * files and sends them under `ticket` (server/browser-host/routes.ts), at most 200 MB in all */
   | { type: "browser-file-chooser"; tab: string; ticket: string; multiple: boolean }
-  /** `pane_id` names the pane an error is about, when it is about one (`attach_held`) */
-  | { type: "error"; code: string; message: string; pane_id?: string };
+  /** `pane_id` names an affected pane; `operation` identifies the opening snapshot even when its fault code varies. */
+  | { type: "error"; code: string; message: string; pane_id?: string; operation?: "session.snapshot" };
 
 export type { SessionHistoryAgent, SessionResumeSource, SessionHistoryRow, SessionResumeRequest, SessionResumeResponse, SessionHistoryResponse } from "./session-history.ts";
 

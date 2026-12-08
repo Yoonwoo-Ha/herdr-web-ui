@@ -304,6 +304,8 @@ it("words an error frame's message by the server's view of failed herdr calls, k
     await handler.open!(client);
     await handler.message!(client, JSON.stringify({ type: "resize", pane_id: "w1:p1", cols: 80, rows: 24 }));
     told[name] = frames.filter((frame) => frame.type === "error").map(({ code, message }) => ({ code, message }));
+    expect(frames.filter(frame => frame.type === "error").map(frame => "operation" in frame ? frame.operation : null))
+      .toEqual(["session.snapshot", null]);
   }
   expect(told).toEqual({
     view: [{ code: "snapshot_failed", message: view().message }, { code: "command_failed", message: view().message }],

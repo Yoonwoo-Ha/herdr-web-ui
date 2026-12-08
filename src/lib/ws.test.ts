@@ -48,6 +48,90 @@ const snapshot = (features: string[]) => ({ type: "snapshot", snapshot: { worksp
 const secrets = (socket: FakeSocket) => socket.sent.filter((frame) => frame.type === "secret");
 const submissions = (socket: FakeSocket) => socket.sent.filter((frame) => ["submit", "input", "keys"].includes(frame.type));
 
+function timedOutOpening() {
+  const client = new HerdrSocket("ws://test/ws");
+  client.connect();
+  const socket = FakeSocket.last;
+  socket.open();
+  socket.receive({ type: "error", code: "timeout", message: "herdr session.snapshot timed out after 10000ms" });
+  return { client, socket };
+}
+
+it.each([
+  { code: "herdr_error", operation: "session.snapshot" },
+  { code: "connect_failed", operation: "session.snapshot" },
+  { code: "connect_failed" }, // a PC from before errors named the operation
+])("retries the replacement stream when its opening snapshot fails with $code", async (fault) => {
+  const { client, socket } = timedOutOpening();
+  let checks = 0;
+  const check = async () => { checks++; };
+  try {
+    await client.retrySnapshot(check);
+    const replacement = FakeSocket.last;
+    expect(replacement).not.toBe(socket);
+    replacement.open();
+    // The old failure stays visible but an unrelated command error does not fail this opening.
+    replacement.receive({ type: "error", code: "invalid_geometry", message: "invalid size" });
+    await client.retrySnapshot(check);
+    expect(checks).toBe(1);
+    replacement.receive({ type: "error", ...fault, message: "herdr restarted" });
+    await client.retrySnapshot(check);
+    expect(checks).toBe(2);
+    const recovered = FakeSocket.last;
+    expect(recovered).not.toBe(replacement);
+    recovered.open();
+    recovered.receive(snapshot([]));
+    expect(client.snapshotFailed).toBe(false);
+  } finally { client.close(); }
+});
+
+it.each([{ operation: "session.snapshot" as const }, {}])("leaves a first connection's refused herdr socket to the reconnect wait (%o)", (named) => {
+  const client = new HerdrSocket("ws://test/ws");
+  client.connect();
+  const socket = FakeSocket.last;
+  try {
+    socket.open();
+    socket.receive({ type: "error", ...named, code: "connect_failed", message: "herdr is restarting" });
+    expect(client.snapshotFailed).toBe(false);
+  } finally { client.close(); }
+});
+
+it("checks the failed opening snapshot only once for two presses during the same check", async () => {
+  const { client, socket } = timedOutOpening();
+  const reply = Promise.withResolvers<void>();
+  let checks = 0;
+  const check = () => { checks++; return reply.promise; };
+  try {
+    const presses = [client.retrySnapshot(check), client.retrySnapshot(check)];
+    expect(FakeSocket.last).toBe(socket);
+    reply.resolve();
+    await Promise.all(presses);
+    expect(checks).toBe(1);
+    expect(FakeSocket.last).not.toBe(socket);
+  } finally { client.close(); }
+});
+
+it.each(["replaced", "recovered"] as const)("ignores a late opening snapshot check after its stream was %s", async (change) => {
+  const { client, socket } = timedOutOpening();
+  const reply = Promise.withResolvers<void>();
+  try {
+    const press = client.retrySnapshot(() => reply.promise);
+    if (change === "replaced") {
+      socket.disconnect();
+      client.connect();
+      FakeSocket.last.open();
+      FakeSocket.last.receive({ type: "error", code: "timeout", message: "herdr session.snapshot timed out after 10000ms" });
+      // connect() would replace a closing successor. The old check must not accelerate its reconnect.
+      FakeSocket.last.closing();
+    } else socket.receive(snapshot([]));
+    const current = FakeSocket.last;
+    reply.resolve();
+    await press;
+    expect(FakeSocket.last).toBe(current);
+    if (change === "recovered") expect(current.readyState).toBe(FakeSocket.OPEN);
+  } finally { client.close(); }
+});
+
 it("refuses clear-and-send on a legacy bridge without sending payload or Enter", async () => {
   const client = new HerdrSocket("ws://test/ws");
   client.connect();
