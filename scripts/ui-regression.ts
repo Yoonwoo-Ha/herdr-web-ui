@@ -2033,6 +2033,9 @@ try {
     await until(async () => (await page.locator(`.pane-select[title^="${createdTab.pane_id} —"]`).getAttribute("aria-current")) === "true", "the tab beside the closed one is open");
     await strip.getByRole("tab", { name: "first", exact: true }).click();
     await until(async () => (await page.locator(`.pane-select[title^="${created.pane_id} —"]`).getAttribute("aria-current")) === "true", "the first tab is open");
+    // Opening a pane hands the keyboard to its terminal, a moment after the click focused the tab: on a busy
+    // runner that came after the focus below and took the ArrowRight. Move on once the terminal has it.
+    await page.waitForFunction(() => document.activeElement === document.querySelector(".pane-frame.is-current .xterm-helper-textarea"));
     await strip.getByRole("tab", { name: "first", exact: true }).focus();
     await page.keyboard.press("ArrowRight");
     await until(async () => await strip.getByRole("tab", { name: "build", exact: true }).evaluate((tab) => tab === document.activeElement), "the arrow moved the focus to the other tab");
