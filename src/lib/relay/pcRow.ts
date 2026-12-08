@@ -67,8 +67,9 @@ function rowWord(facts: PcRowFacts, reach: PcReachability["reach"], firstCheck: 
     // A newer definitive off check can replace the open failure even when a stale roster still says connected.
     return failure === undefined || failure === "pc-offline" ? "off" : "failed";
   }
-  // a session closed on purpose (a folded tree) says nothing of the PC: what a check found of it is its word
-  if (facts.session && !(facts.session.resting && reach.kind !== "unknown")) {
+  // a session closed on purpose (a folded tree) says nothing of the PC: its word is what a check found, and before any
+  // check the not-yet-known word a link row says in that state (Checking…, Unknown), never Disconnected
+  if (facts.session && !facts.session.resting) {
     // A session that is not up says only that it is trying; a check that reached the relay and found no PC says the PC is
     // off, however long the session goes on trying (a stale reconnect never hides a fresh pc_online=false).
     if (facts.session.state !== "connected" && reach.kind === "off" && reach.reason === "pc") return "off";
@@ -114,7 +115,9 @@ export function pcRow(facts: GateFacts | DisplayOnly): PcRow | (PcRow & { readon
     failure,
     actions: {
       add: facts.canAdd === true && word === "on",
-      recheck: facts.canRecheck === true && ((facts.failure !== undefined && facts.openReason === undefined) || !facts.session || facts.session.away !== null || ((word === "off" || facts.reopen === true) && facts.session.state !== "connected")) && (word === "off" || word === "failed" || word === "unknown" || (word === "update" && failure === "needs-update")),
+      recheck: facts.canRecheck === true && ((facts.failure !== undefined && facts.openReason === undefined) || !facts.session || facts.session.away !== null || ((word === "off" || facts.reopen === true) && facts.session.state !== "connected")) && (word === "off" || word === "failed" || word === "unknown" || (word === "update" && failure === "needs-update"))
+        // a folded tree nothing is known of yet waits for the page's check, which comes by itself: no line, no button
+        && !(facts.session?.resting === true && word === "unknown"),
     },
     ...status, off: status.reach.kind === "off", firstCheck, word, dot: DOT[word], check: found ?? facts.probe,
     answer: found?.kind === "answered" ? found : undefined,

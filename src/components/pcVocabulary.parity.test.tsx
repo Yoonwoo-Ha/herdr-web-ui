@@ -195,8 +195,23 @@ it("does not claim a resting session or a manually disconnected SSH PC is off", 
   const manual: Machine = { ...machine, kind: "ssh", state: "disconnected", enabled: false };
   Object.defineProperty(page.window, "requestAnimationFrame", { configurable: true, value: (run: FrameRequestCallback) => { run(0); return 1; } });
   await view(tree([resting, manual]));
-  expect([...page.container.querySelectorAll(".machine-group .machine-state")].map(el => el.textContent)).toEqual(["Disconnected", "Disconnected"]);
+  // a folded tree the page has no fact of yet reads what a link row with no check reads; a session ended by hand reads Disconnected
+  expect([...page.container.querySelectorAll(".machine-group .machine-state")].map(el => el.textContent)).toEqual(["Unknown", "Disconnected"]);
   expect(page.container.querySelector(".machine-group")!.querySelector(".machine-dot")).toBeNull();
+});
+
+it("a folded tree reads the word its link row reads before any check answers, never a session word, and offers no line", async () => {
+  const folded: Machine = { ...machine, id: `shell-pc-${id}`, relay: { server_id: id, relay: "wss://relay.example" }, state: "disconnected" };
+  const link = (status: Map<string, PcStatus>) => markup(<ShellPcs pcs={[desk]} status={status} accountOff={new Set()} recheck={noop} />).querySelector(".shell-pc-off > span:first-child")?.textContent;
+  for (const status of [new Map<string, PcStatus>(), new Map<string, PcStatus>([[id, { kind: "checking" }]])]) {
+    await view(<PagePcs shown desktop={{ pcs: [desk], failures: new Map(), status, accountOff: new Set(), signInAgain: null, recheck: noop }}>{tree([folded])}</PagePcs>);
+    const word = page.one(".machine-group .machine-state").textContent;
+    const linkWord = link(status);
+    expect(linkWord).toBeString();
+    expect(word).toBe(linkWord!);
+    expect(word).not.toBe("Disconnected");
+    expect(page.container.querySelector(".machine-group .machine-off, .machine-recheck")).toBeNull();
+  }
 });
 
 it("puts the update word in the tree dot without repeating the notice below it", async () => {
