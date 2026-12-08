@@ -19,6 +19,8 @@ export interface PcRowFacts {
   readonly retrySession?: boolean;
   readonly canAdd?: boolean;
   readonly probe?: PcStatus | undefined;
+  /** The desktop open expired before the server listed the tunnel; its retry has no verdict yet. */
+  readonly awaitingRegistration?: boolean | undefined;
   /** A pairing's current version observation. A definitive check also outranks an older directory read of that pairing. */
   readonly savedOutdated?: boolean;
   /** removed here, or this device removed by the PC (removedPcs): the row says Removed whatever else it knows */
@@ -92,7 +94,7 @@ function rowWord(facts: PcRowFacts, reach: PcReachability["reach"], firstCheck: 
     }
   }
   switch (reach.kind) {
-    case "on": return "on";
+    case "on": return facts.awaitingRegistration ? "connecting" : "on";
     case "off": return "off";
     case "unknown":
       if (reach.reason !== "unchecked") return "failed";

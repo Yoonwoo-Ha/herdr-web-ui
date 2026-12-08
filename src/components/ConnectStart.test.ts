@@ -1,5 +1,7 @@
 import { expect, it } from "bun:test";
 import { pcsShown, relayTabPcs } from "./ConnectStart.tsx";
+import { openPage } from "../lib/page.fixture.ts";
+import { keepFinding } from "../lib/relay/keptPcFacts.ts";
 
 it("keeps under On only the PCs a check found on, and a PC only Seen recently under All", () => {
   const rows = [{ name: "desk", word: "on" }, { name: "lab", word: "seen" }, { name: "nuc", word: "off" }, { name: "here", word: "in-use" }, { name: "new" }];
@@ -23,4 +25,15 @@ it("a cached dismissal can hide an offline placeholder, never a PC in the curren
   const hidden = { [pc.server_id]: "hidden" } as const;
   expect(relayTabPcs([], [], hidden, new Map(), { known: [pc] })).toEqual([]);
   expect(relayTabPcs([], [pc], hidden).map((row) => row.server_id)).toEqual([pc.server_id]);
+});
+
+it("uses the Connect list's current answer even when a route-less absence was kept", async () => {
+  const page = openPage();
+  try {
+    const pc = { server_id: "a".repeat(32), name: "Desk", outdated: false };
+    keepFinding(pc.server_id, { kind: "offline", reason: "pc", at: Date.now() }, null);
+    expect(relayTabPcs([pc], null)[0]?.display.word).toBe("off");
+    const checked = new Map([[pc.server_id, { kind: "answered", route: "lan", rttMs: 1 } as const]]);
+    expect(relayTabPcs([pc], null, {}, checked)[0]?.display.word).toBe("on");
+  } finally { await page.close(); }
 });

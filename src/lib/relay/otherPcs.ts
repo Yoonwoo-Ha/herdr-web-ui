@@ -19,7 +19,7 @@ import { pcName, type PcNameSources } from "../pcNames.ts";
 import { machineWithPaneStatus } from "../snapshot.ts";
 import { CarrierDownError, type EventSourceLike, type Transport, type WebSocketLike } from "../transport.ts";
 import { failureOf, type RelayFailure } from "./shellState.ts";
-import { forgetOpenFailure, keepFinding, keepOpenFailure, keptOpenFailure } from "./keptPcFacts.ts";
+import { forgetOfflineFinding, forgetOpenFailure, keepFinding, keepOpenFailure, keptOpenFailure } from "./keptPcFacts.ts";
 import { clearPcRemoved, pcRemoval, readRemovals } from "./removedPcs.ts";
 import { PAGE_SLOTS as MAX_OPEN, PC_RECHECK_MS as ACCOUNT_REREAD_MS, NO_ROSTER_MS, pcOpenSlots, pcRetryDelay, reofferOnEvidence, rosterUsable } from "./pcHub.ts";
 export { PAGE_SLOTS as MAX_OPEN, PC_RECHECK_MS as ACCOUNT_REREAD_MS, PAGE_RETRIES as RETRY_MS, NO_ROSTER_MS } from "./pcHub.ts";
@@ -454,6 +454,7 @@ export class OtherPcs {
             // what every page of this browser may say of it meanwhile: it answered, and it opened (a direct carrier's way,
             // Wi-Fi or Tailscale, is the check's to name)
             if (transport.route === "relay") keepFinding(serverId, { kind: "answered", route: "relay", rttMs: 0 }, null);
+            else if (transport.route === "direct") forgetOfflineFinding(serverId);
             forgetOpenFailure(serverId);
           } else awaitRoster();
           connection.self = self;

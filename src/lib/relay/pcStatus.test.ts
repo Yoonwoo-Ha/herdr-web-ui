@@ -49,7 +49,7 @@ describe("checking a saved PC", () => {
   it("calls the PC offline when the relay has nobody for it, and the relay unreachable when none answers", async () => {
     expect(await checkPc(device(), { relay: socket }, probes({ "wss://relay-ap.ovis.sh": { kind: "silent" }, "wss://relay.ovis.sh": { kind: "silent" } }).probe)).toEqual({ kind: "offline", reason: "pc", at: expect.any(Number) });
     expect(await checkPc(device({ relay: "wss://relay.example" }), { relay: socket }, probes({}).probe)).toEqual({ kind: "offline", reason: "relay", at: expect.any(Number) });
-    expect(await checkPc(device(), { relay: socket }, probes({ "wss://relay-ap.ovis.sh": { kind: "silent" } }).probe)).toEqual({ kind: "offline", reason: "relay", at: expect.any(Number) });
+    expect(await checkPc(device(), { relay: socket }, probes({ "wss://relay-ap.ovis.sh": { kind: "silent" } }).probe)).toEqual({ kind: "offline", reason: "relay", relayAnswered: true, at: expect.any(Number) });
   });
 
   it("passes a relay's refusal on as a refusal, not as a relay this device could not reach", async () => {
@@ -70,7 +70,7 @@ describe("checking a saved PC", () => {
 
   it("does not report a PC offline when the first relay was unreachable or refused and the fallback was silent", async () => {
     expect(await checkPc(device(), { relay: socket }, probes({ "wss://relay-ap.ovis.sh": { kind: "unreachable" }, "wss://relay.ovis.sh": { kind: "silent" } }).probe))
-      .toEqual({ kind: "offline", reason: "relay", at: expect.any(Number) });
+      .toEqual({ kind: "offline", reason: "relay", relayAnswered: true, at: expect.any(Number) });
     expect(await checkPc(device(), { relay: socket }, probes({ "wss://relay-ap.ovis.sh": { kind: "refused" }, "wss://relay.ovis.sh": { kind: "silent" } }).probe))
       .toEqual({ kind: "offline", reason: "refused", at: expect.any(Number) });
   });

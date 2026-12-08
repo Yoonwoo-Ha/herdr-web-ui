@@ -114,6 +114,26 @@ it("tells this PC, a PC it reaches and the account's PCs of one name apart by th
   machines.mockRestore();
 });
 
+it("keeps the remaining twin's name tail when the other twin becomes a removed desktop link", async () => {
+  const twins = ["ecf4", "e3ec"].map(tail => ({ ...ssh, id: `account-${tail.padEnd(32, "a")}`, kind: "relay" as const, name: "Twin", server_id: tail.padEnd(32, "a") }));
+  const [first, second] = twins;
+  if (!first || !second) throw new Error("Missing fixture twins");
+  const current = [first];
+  const fetched = spyOn(Api, "fetchMachines").mockResolvedValue(current);
+  const noop = () => {};
+  const desktop = { account: "acct", pcs: twins, status: new Map(), failures: new Map(), accountOff: new Set<string>(), signInAgain: null, recheck: noop, restore: noop, remove: noop };
+  try {
+    page.window.localStorage.setItem("ovis:removed-pcs", JSON.stringify([{ server_id: second.server_id, why: "here", account: "acct", at: 1 }]));
+    await page.render(<SettingsProvider><PagePcs shown machines={current} desktop={desktop}>
+      <MyPcRows machines={current} accountPcs={null} accountReachable={false} onAccountChanged={noop} relayKey="" watching={false} onSetup={noop} />
+    </PagePcs></SettingsProvider>);
+    const rows = [...page.container.querySelectorAll(".my-pcs .devices-row")];
+    expect(rows.map(row => [row.querySelector(".settings-label")?.firstChild?.textContent,
+      row.querySelector(".relay-shell-pc-tail")?.textContent])).toEqual([["Twin", " · ecf4"], ["Twin", " · e3ec"]]);
+    expect(page.one(".my-pcs [data-pc-state='removed'] .relay-shell-pc-tail").textContent).toBe(" · e3ec");
+  } finally { fetched.mockRestore(); }
+});
+
 it("puts the device list's Check now at the end of this PC's own row, on the line of its name, and on no line of its own", async () => {
   const machines = spyOn(Api, "fetchMachines").mockResolvedValue([]);
   const reads: { check: boolean; answer(devices: PairedDevice[]): void }[] = [];

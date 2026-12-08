@@ -112,6 +112,7 @@ it("lists the same account-only PCs with their checked words in the sidebar, My 
     const lab = { server_id: "c".repeat(32), name: "Lab" };
     await draw([...machines, desk], { pcs: [lab], status: new Map(), failures: new Map(), accountOff: new Set(), account: "acct", signInAgain: null, recheck: noop, remove: noop, restore: noop });
     expect(page.container.querySelectorAll(".account-pc-group, .my-pcs [data-account-pc]")).toHaveLength(0);
+    expect([...page.container.querySelectorAll(".my-pcs .settings-label")].map(label => label.firstChild?.textContent)).toEqual(["Desk", "Lab"]);
     expect([...page.container.querySelectorAll("[data-orbit-node]")].map(node => node.getAttribute("data-orbit-node")).sort()).toEqual([`link:${lab.server_id}`, "machine:desk"]);
   } finally {
     await page.close();

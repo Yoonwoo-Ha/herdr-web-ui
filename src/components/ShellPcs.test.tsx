@@ -131,6 +131,7 @@ it("says why a PC that answers its checks could not be opened in the sidebar, an
   }));
   await page.render(view(new Map([[office.server_id, "pc-unresponsive"]])));
   expect({ ...said(), reason: row()?.querySelector(".shell-pc-reason")?.textContent ?? null }).toEqual({ state: "failed", checkAgain: true, reason: "Could not reach this machine" });
+  expect(row()?.querySelector(".shell-pc-off")?.textContent).toBe("Could not reach this machineCheck again");
   await act(async () => { row()!.querySelector<HTMLButtonElement>("button.shell-pc-check")!.click(); });
   expect(asked).toEqual([office.server_id]);
   // with nothing failed, the same check reads as on

@@ -127,6 +127,32 @@ it("a single checkOne does not hold a later list past its directory read or rela
   expect(pcRow({ probe: front.status.get(twin.server_id) }).word).toBe("on");
 });
 
+it("keeps a reloaded web tree Off through inconclusive rechecks until the PC answers", async () => {
+  const { devices, store } = await savedPcs(1);
+  const id = devices[0]!.server_id;
+  const view = { active: () => true, redraw() {} };
+  const before = createPcSweep(store, view, { probe: async () => ({ kind: "offline", reason: "pc", at: Date.now() }) });
+  await before.checkOne(id);
+  before.stop();
+  let found: Found = { kind: "offline", reason: "relay", relayAnswered: true };
+  const listed = Promise.withResolvers<void>();
+  const next = createPcSweep(store, { ...view, redraw: () => listed.resolve() }, { probe: async () => found });
+  // The reloaded view first reads the pairings; it cannot match a kept fact to a route before that read.
+  void next.display;
+  await listed.promise;
+  const session = { resting: false, errorState: false, state: "connecting" as const, away: null, update: false };
+  for (let check = 0; check < 2; check++) {
+    await next.checkOne(id);
+    expect(pcRow({ session, probe: next.display.get(id), canRecheck: true })).toMatchObject({ word: "off", actions: { recheck: true } });
+  }
+  found = { kind: "offline", reason: "relay" };
+  await next.checkOne(id);
+  expect(pcRow({ probe: next.display.get(id), canRecheck: true })).toMatchObject({ word: "failed", reach: { kind: "unknown", reason: "relay" }, actions: { recheck: true } });
+  found = { kind: "answered", route: "relay", rttMs: 1 };
+  await next.checkOne(id);
+  expect(pcRow({ probe: next.display.get(id) }).word).toBe("on");
+});
+
 it("a one-PC page leaves room for the list's first checks without giving reloads a new relay budget", async () => {
   jest.useFakeTimers();
   const { devices, store } = await savedPcs(32);

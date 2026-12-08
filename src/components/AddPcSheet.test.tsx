@@ -302,7 +302,7 @@ describe("the Add-a-PC sheet", () => {
     await update(props("new", expired, { kind: "failed", failure: "relay-unreachable", name: "desk2", detail: null, server_id: SERVER_ID }));
     expect(all()).toContain("Could not reach this machine");
     expect(all()).not.toContain("Add window closed");
-    expect(all()).toContain("This device could not reach the relay. Check this device's network, then try again.");
+    expect(all()).toContain("This device could not reach the relay. Check this device's network.");
     // the relay's refusal of a new device is the account's limit, not the window or the flow: both flows say what the link says, with Try again
     for (const flow of ["new", "join"] as const) {
       const plain = relayFailureText((key) => key, "new-devices-refused", "desk2", null);
@@ -465,7 +465,7 @@ describe("the Add-a-PC sheet", () => {
         expect(relayFailureText(id, failure, "desk2", "x", flow)).toEqual(relayFailureText(id, failure, "desk2", "x"));
       }
     }
-    expect(relayFailureText(id, "relay-unreachable", "desk2").copy).toBe("This device could not reach the relay. Check this device's network, then try again.");
+    expect(relayFailureText(id, "relay-unreachable", "desk2").copy).toBe("This device could not reach the relay. Check this device's network.");
     expect(relayFailureText(id, "revoked", "desk2").title).toBe("This device was removed from desk2");
     expect(relayFailureText(id, "pair-declined", "desk2", "The relay closed the connection (0)").detail).toBeNull();
     expect(relayFailureText(id, "pc-offline", "desk2", "relay closed 4404").detail).toBe("relay closed 4404");

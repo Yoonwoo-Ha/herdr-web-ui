@@ -17,6 +17,7 @@ import { OtherPcs, type AccountOtherPc, type OtherPcsDeps } from "./otherPcs.ts"
 import { accountOpenablePcs, accountOtherRows } from "./pcPick.ts";
 import { pairingTakesOver } from "./pcHub.ts";
 import type { ProbeTarget } from "./pcStatus.ts";
+import { forgetOfflineFinding, keepFinding } from "./keptPcFacts.ts";
 import { markPcRemoved } from "./removedPcs.ts";
 import { failureOf, forgetsDevice, offerOf, type AccountView } from "./shellState.ts";
 import { openRelayTransport } from "./transport.ts";
@@ -52,6 +53,12 @@ export function shellOtherPcs({ label, directSocket, directTailnet, account, ope
       const accountWay = opens !== undefined && key !== null && key.account === opens.account && account?.signedInAs?.account === opens.account
         ? { ...opens.target, key } : undefined;
       const paired = device !== undefined && device.device_id !== null ? device : undefined;
+      // The tree's transport, including a reconnect on the same session, hears the final
+      // relay's assignment before a roster or open error. A missing field on an old relay
+      // is not an absence. Ignore a late assignment once the tree was closed.
+      const onAssigned = (pc: ProbeTarget) => (online?: boolean) => {
+        if (online === false && !signal.aborted) keepFinding(serverId, { kind: "offline", reason: "pc", at: Date.now() }, pc);
+      };
       // only this device's own pairing can be revoked by the PC: kept as removed (removedPcs) past this page, an update
       // included, as the front page keeps its own PC's. The account key's refusal is the account's word, not kept here
       const revoked = (error: Error): void => {
@@ -60,21 +67,23 @@ export function shellOtherPcs({ label, directSocket, directTailnet, account, ope
       const byPairing = async (way: "saved_pairing" | "saved_fallback") => {
         if (paired === undefined) throw new Error("not paired on this device");
         let opened: Awaited<ReturnType<typeof open>>;
-        try { opened = await open(offerOf(paired), { store: indexedDeviceStore, label, signal, onFatal: (error) => { revoked(error); fatal(error); }, ...direct }); }
+        try { opened = await open(offerOf(paired), { store: indexedDeviceStore, label, signal, onAssigned: onAssigned(paired), onFatal: (error) => { revoked(error); fatal(error); }, ...direct }); }
         catch (error) { if (error instanceof Error) revoked(error); throw error; }
         countOpen(way);
+        if (!signal.aborted) forgetOfflineFinding(serverId);
         return opened;
       };
       if (accountWay === undefined) return byPairing("saved_pairing");
       const offer = { v: 1 as const, server_id: serverId, server_public_key: accountWay.server_public_key, relay: accountWay.relay, ...(accountWay.name ? { name: accountWay.name } : {}) };
       let opened: Awaited<ReturnType<typeof open>>;
       try {
-        opened = await open(offer, { store: withAccountDevice(indexedDeviceStore, accountDevice(offer, accountWay.key.key)), accountOpensAll: true, label, signal, onFatal: fatal, ...direct });
+        opened = await open(offer, { store: withAccountDevice(indexedDeviceStore, accountDevice(offer, accountWay.key.key)), accountOpensAll: true, label, signal, onAssigned: onAssigned(offer), onFatal: fatal, ...direct });
       } catch (error) {
         if (paired !== undefined && pairingTakesOver(error)) return byPairing("saved_fallback");
         throw error;
       }
       countOpen("account_key");
+      if (!signal.aborted) forgetOfflineFinding(serverId);
       return opened;
     },
     events: (machineId, transport, events) => {

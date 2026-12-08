@@ -18,7 +18,7 @@ describe.each(["en", "ko", "ja", "zh"] as const)("a PC that could not be opened 
     expect((["pc-offline", "pc-unresponsive", "relay-unreachable", "relay-refused"] as const).map((failure) => [copy(failure).title, copy(failure).copy])).toEqual([
       [t("Off|pc state"), t("Could not connect to {name} through the relay. Check that {name} is on and running Ovis, then check again.", { name: "pc-a" })],
       [t("Could not reach this machine"), t("{name} answered but did not finish connecting in time. It may be busy or restarting. Check again in a moment; if it keeps happening, restart Ovis on {name}.", { name: "pc-a" })],
-      [t("Could not reach this machine"), t("This device could not reach the relay. Check this device's network, then try again.")],
+      [t("Could not reach this machine"), t("This device could not reach the relay. Check this device's network.")],
       [t("Could not reach this machine"), t("The relay turned this device away. Wait a minute, then try again.")],
     ]);
   });

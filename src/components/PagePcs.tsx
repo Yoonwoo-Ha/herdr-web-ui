@@ -96,8 +96,10 @@ export function PagePcs({ machines = NO_ROWS, onAdded = () => {}, desktop, shown
     return relayPage && pcRemoval(removals, id, null)?.why === "revoked" ? () => window.location.assign(serverScopePath(id)) : undefined;
   };
   useSessionLossCheck(others, hosted.recheck);
+  const status = new Map([...(desktop?.status ?? []), ...hosted.status]);
+  if (ownPc !== null && carrierLost && unreached === "relay") status.set(ownPc, { kind: "offline", reason: "relay" });
   const facts = { desktop, relayPage, ownPc, reopenOwn, others, account, hosted, failures, reasons, recheck, watching, owns, removed, addBack,
-    status: new Map([...(desktop?.status ?? []), ...hosted.status]), accountOff: new Set([...(desktop?.accountOff ?? []), ...hosted.accountOff]) };
+    status, accountOff: new Set([...(desktop?.accountOff ?? []), ...hosted.accountOff]) };
   const { accountCheck, refreshAccount } = usePageAccountCheck(machines, onAdded, watching, accountSource);
   const rosterId = machines.find(machine => machine.kind === "local")?.server_id ?? null;
   // The relay identity can change before the live roster catches up. All surfaces use Settings' fresh read.
@@ -269,7 +271,7 @@ export function useLinkPcs(listed: readonly Pick<Machine, "server_id" | "relay" 
   const page = usePagePcs();
   const view = {
     pcs: pageLinks(page, listed),
-    status: page.status, accountOff: page.accountOff, recheck: page.recheck, removed: page.removed, addBack: page.addBack,
+    status: page.status, accountOff: page.accountOff, recheck: page.recheck, removed: page.removed, addBack: page.addBack, awaitingRegistration: page.desktop?.awaitingRegistration,
   };
   return { ...view, rowOf: (serverId: string): PcRow => rowReach(view, serverId, page.failures.get(serverId), page.reasons.get(serverId)) };
 }

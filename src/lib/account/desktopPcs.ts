@@ -5,11 +5,13 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { WINDOW_PC_GRACE_MS, type Machine } from "../../../shared/machines.ts";
+import { isWindowPc, pcServerId, WINDOW_PC_GRACE_MS, type Machine } from "../../../shared/machines.ts";
 import type { AccountTarget } from "../relay/pcPick.ts";
 import { PC_RECHECK_MS as RECHECK_MS, pcProbeWait, probeInSight } from "../relay/pcHub.ts";
 import type { RelayFailure } from "../relay/shellState.ts";
 import { targetRouteKey, type PcStatus, type ProbeTarget } from "../relay/pcStatus.ts";
+import { displayFinding, forgetOfflineFinding, keepFinding } from "../relay/keptPcFacts.ts";
+import { relayAwayOnServer } from "../relay/pcSession.ts";
 import type { RelayDevice } from "../relay/device.ts";
 import { clearPcRemoved, markPcRemoved, pcRemoval, readRemovals, supersededBy, useRemovals } from "../relay/removedPcs.ts";
 import { thisDeviceLabel } from "../phone.ts";
@@ -91,6 +93,7 @@ export interface DesktopKeyPcs {
   readonly pcs: readonly { readonly server_id: string; readonly name: string | null }[];
   readonly status: ReadonlyMap<string, PcStatus>;
   readonly failures: ReadonlyMap<string, RelayFailure>;
+  readonly awaitingRegistration?: ReadonlySet<string>;
   /** the PCs the account has not heard from lately (AccountTarget `off`): off until a check finds them (pcReachability) */
   readonly accountOff: ReadonlySet<string>;
   readonly recheck: (serverId: string) => void;
@@ -144,13 +147,46 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
       const previous = before?.kind === "checking" ? before.previous : before;
       return new Map(current).set(pc.server_id, previous === undefined ? { kind: "checking" } : { kind: "checking", previous });
     });
-    void deps.current.check(pc).catch((): PcStatus => ({ kind: "offline", reason: "relay", at: Date.now() }))
+    void deps.current.check(pc).catch(() => ({ kind: "offline", reason: "relay", at: Date.now() } as const))
       .then((found) => {
         if (latest.current.get(pc.server_id) !== asked) return;
         if (found.kind === "answered") answeredChecks.current.set(pc.server_id, (answeredChecks.current.get(pc.server_id) ?? 0) + 1);
-        setStatus((current) => new Map(current).set(pc.server_id, found));
+        keepFinding(pc.server_id, found, pc);
+        const result = displayFinding(pc.server_id, pc, found);
+        setStatus((current) => new Map(current).set(pc.server_id, result));
       });
   };
+
+  // The server can see the PC go away between two window probes. Keep that observation for
+  // the next page too, without renewing its timestamp on unrelated roster updates.
+  const lastSessions = useRef(new Map<string, string>());
+  useEffect(() => {
+    const next = new Map<string, string>();
+    for (const machine of listed) {
+      if (!isWindowPc(machine.id)) continue;
+      const pc = targets.find(target => target.server_id === pcServerId(machine));
+      if (!pc) continue;
+      const state = relayAwayOnServer(machine) ?? machine.state;
+      const key = targetRouteKey(pc);
+      next.set(key, state);
+      if (lastSessions.current.get(key) === state) continue;
+      if (state === "off" || state === "unreachable") {
+        const found: PcStatus = { kind: "offline", reason: state === "off" ? "pc" : "relay", at: Date.now() };
+        keepFinding(pc.server_id, found, pc);
+        setStatus(current => new Map(current).set(pc.server_id, found));
+      } else if (state === "connected") {
+        forgetOfflineFinding(pc.server_id);
+        setStatus(current => {
+          const before = current.get(pc.server_id);
+          if (before?.kind !== "offline") return current;
+          const result = new Map(current);
+          result.delete(pc.server_id);
+          return result;
+        });
+      }
+    }
+    lastSessions.current = next;
+  }, [listed, targets]);
 
   useEffect(() => {
     if (!on) return;
@@ -271,6 +307,7 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
     pcs,
     status,
     failures: tunnels.failures,
+    awaitingRegistration: tunnels.awaitingRegistration,
     accountOff,
     recheck: (serverId) => {
       // a PC whose roster did not come answers its checks all the same: the press offers it again, beside a new check

@@ -10,7 +10,7 @@ import { accountDevice, withAccountDevice } from "../account/accountDevice.ts";
 import { nextOpenStep, openRefusalOf } from "../account/openPc.ts";
 import { directoryProbeTargets, isNewAccountPc, matchesDirectoryTarget, newPcs, type MyPc } from "../account/myPcs.ts";
 import { noteSession, SEEN_PCS_MAX } from "../account/seenPcs.ts";
-import { keepFinding, keptOpenFailure } from "./keptPcFacts.ts";
+import { keepFinding, keptAbsence, keptOpenFailure } from "./keptPcFacts.ts";
 import { importPublicKey } from "../../../shared/relay-e2ee.ts";
 import { sameSignIn, SignedOutError } from "../account/service.ts";
 import { indexedAccountStore, type AccountProvider, type AccountSession, type PendingPairing, type SignInKey } from "../account/store.ts";
@@ -491,6 +491,10 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     shown = state;
     const pcStatus = new Map(sweep.display);
     if (ownOffline !== null && state.kind === "failed" && state.failure === "pc-offline") pcStatus.set(ownOffline.id, ownOffline.finding);
+    if (state.kind === "failed" && !state.pairing && last && state.server_id === last.offer.server_id && state.failure === "pc-offline") {
+      const absent = keptAbsence(last.offer.server_id, last.offer);
+      if (absent) pcStatus.set(last.offer.server_id, absent);
+    }
     const signInFirst = state.kind === "failed" && state.failure === "sign-in-first";
     const signInShown = signInFirst || ((state.kind === "list" || state.kind === "empty") && state.account?.kind === "signed-out");
     if (signInShown && offered === null && account.enabled) {
@@ -1141,6 +1145,9 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
       if (last !== attempt) return;
     }
     const finalFailure = (refused === undefined ? null : refusalOf(refused)) ?? failure;
+    if (finalFailure === "relay-unreachable" && attempt.paired && !attempt.fresh) {
+      keepFinding(attempt.offer.server_id, { kind: "offline", reason: "relay", at: Date.now() }, attempt.offer);
+    }
     if (finalFailure !== "pc-offline") ownOffline = null;
     show({ kind: "failed", ...(attempt.paired && attempt.fresh !== true ? {} : { pairing: true as const }),
       ...(attempt.approvalPending ? { keyApproval: attempt.codeTyped ? "typed-code" : "key-link" } as const : {}),
@@ -1157,6 +1164,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     }
     const id = attempt.offer.server_id;
     ownOffline = { id, finding: { kind: "offline", reason: "pc", at: Date.now() } };
+    keepFinding(id, ownOffline.finding, attempt.offer);
     // The final relay socket still listens for the PC: showing the finding is not a failed handshake.
     show({ kind: "failed", failure: "pc-offline", name: attempt.offer.name ?? null, detail: null, server_id: id });
   };

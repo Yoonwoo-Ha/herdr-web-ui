@@ -16,7 +16,7 @@ export type PcStatus =
    * `pc`: the relay had nobody for it; `refused`: the relay turned this device away; `relay`: no relay was reached, or one
    * failed saying nothing. `at`: when the check ended (epoch ms), which the row says; absent where no check ran.
    */
-  | { readonly kind: "offline"; readonly reason: "pc" | "refused" | "relay"; readonly at?: number };
+  | { readonly kind: "offline"; readonly reason: "pc" | "refused" | "relay"; readonly at?: number; /** Some relays answered without the PC while another route was unreachable. */ readonly relayAnswered?: true };
 
 /** What a check needs of a PC: a saved pairing, or an account PC's directory row (its verified key and relay). */
 export type ProbeTarget = Pick<RelayDevice, "server_id" | "server_public_key" | "relay" | "relays" | "direct" | "name">;
@@ -76,15 +76,18 @@ export async function checkPc(device: ProbeTarget, sockets: PcCheckSockets, prob
   }
   const candidates = relayCandidates([device.relay], device.relays);
   let allSilent = candidates.length > 0;
+  let someSilent = false;
   let refused = false;
   for (const [index, relay] of candidates.entries()) {
     const offlineGraceMs = index === candidates.length - 1 ? OFFLINE_GRACE_MS : 0;
     const found: PcProbe = await probe(offer, { relay, offlineGraceMs }, sockets.relay, RELAY_PROBE_MS, sockets.signal);
     if (found.kind === "answered") return { kind: "answered", route: "relay", relay, rttMs: found.ms };
-    if (found.kind !== "silent") {
+    if (found.kind === "silent") someSilent = true;
+    else {
       allSilent = false;
       if (found.kind === "refused") refused = true;
     }
   }
-  return { kind: "offline", reason: allSilent ? "pc" : refused ? "refused" : "relay", at: Date.now() };
+  return { kind: "offline", reason: allSilent ? "pc" : refused ? "refused" : "relay", at: Date.now(),
+    ...(!allSilent && !refused && someSilent ? { relayAnswered: true as const } : {}) };
 }

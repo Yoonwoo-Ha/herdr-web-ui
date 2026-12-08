@@ -4,7 +4,8 @@ import { CONFIRM_MS } from "../../shared/account-devices-api.ts";
 import { PAIR_APPROVAL_MS } from "../../shared/relay-pair-sas.ts";
 
 import { pcRow } from "../lib/relay/pcRow.ts";
-import { pcWordText } from "./relayPcState.tsx";
+import type { PcStatus } from "../lib/relay/pcStatus.ts";
+import { outOfReachReason, pcWordText } from "./relayPcState.tsx";
 
 export function relayFailureDetail(detail: string | null | undefined): string | null {
   if (detail == null || detail === "" || /^The relay closed the connection \(\d+\)$/.test(detail)) return null;
@@ -25,8 +26,12 @@ export function reachFailure(failure: RelayFailure): boolean {
  * The sheet names its flow, since a refusal there has another cause and another fix than a pairing link's:
  * "new" adds a PC by the digits that its own screen shows; "join" pairs on the PC itself.
  */
-export function relayFailureText(t: Translate, failure: RelayFailure, name: string, detail?: string | null, flow?: RelayFailureFlow): { title: string; copy: string; detail: string | null; retry: boolean } {
+export function relayFailureText(t: Translate, failure: RelayFailure, name: string, detail?: string | null, flow?: RelayFailureFlow, probe?: PcStatus): { title: string; copy: string; detail: string | null; retry: boolean } {
   const filtered = relayFailureDetail(detail);
+  if (probe && failure === "pc-offline") {
+    const row = pcRow({ failure, probe });
+    if (row.off) return { title: pcWordText(row.word, t), copy: outOfReachReason(row, null, t) ?? "", detail: filtered, retry: true };
+  }
   if (flow === "new") {
     if (failure === "pair-unavailable") return { title: t("{name} is no longer waiting to be added", { name }), copy: t("On {name}, open Settings → PCs & devices and keep that screen open (choose Keep waiting or Add this PC to my account if it shows one), then try again here. If it still refuses, wait a few minutes: it pauses after too many tries.", { name }), detail: filtered, retry: true };
   } else if (flow === "join") {
@@ -49,7 +54,7 @@ export function relayFailureText(t: Translate, failure: RelayFailure, name: stri
     case "not-added-yet": return { title: t("{name} has not added this device yet", { name }), copy: t("It adds the devices of your account a few minutes after they join. Try again in a moment."), detail: filtered, retry: true };
     case "pc-offline": return { title: pcWordText(pcRow({ failure }).word, t), copy: t("Could not connect to {name} through the relay. Check that {name} is on and running Ovis, then check again.", { name }), detail: filtered, retry: true };
     case "pc-unresponsive": return { title: pcWordText(pcRow({ failure }).word, t), copy: t("{name} answered but did not finish connecting in time. It may be busy or restarting. Check again in a moment; if it keeps happening, restart Ovis on {name}.", { name }), detail: filtered, retry: true };
-    case "relay-unreachable": return { title: pcWordText(pcRow({ failure }).word, t), copy: t("This device could not reach the relay. Check this device's network, then try again."), detail: filtered, retry: true };
+    case "relay-unreachable": return { title: pcWordText(pcRow({ failure }).word, t), copy: t("This device could not reach the relay. Check this device's network."), detail: filtered, retry: true };
     case "relay-refused": return { title: pcWordText(pcRow({ failure }).word, t), copy: t("The relay turned this device away. Wait a minute, then try again."), detail: filtered, retry: true };
     case "needs-update": return { title: pcWordText(pcRow({ failure }).word, t), copy: t("{name} and this app speak different versions of the relay protocol. Update Ovis on the PC, then try again.", { name }), detail: filtered, retry: true };
     case "revoked": return { title: t("This device was removed from {name}", { name }), copy: t("Its pairing was revoked on the PC, so this device's key for it is gone. To pair again, scan a new QR code on the PC."), detail: filtered, retry: false };

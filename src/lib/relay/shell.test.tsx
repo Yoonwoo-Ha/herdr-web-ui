@@ -26,7 +26,7 @@ import type { RelayDevice, ShellDeviceStore } from "./device.ts";
 import { ACCOUNT_READ_WAIT_MS, ACCOUNT_STEPS_WAIT_MS, DIRECTORY_HINT_WAIT_MS, mountRelayShell, type RelayShellMount } from "./shell.tsx";
 import { pcHeld, setPcNewness } from "./newPcHere.ts";
 import { openRelayTransport, RelayTransport, type RelayTransportOptions } from "./transport.ts";
-import { RelayAdmissionTimeoutError, RelayPcOfflineError } from "./channel.ts";
+import { RelayAdmissionTimeoutError, RelayPcOfflineError, RelayUnreachableError } from "./channel.ts";
 import { readRemovals } from "./removedPcs.ts";
 import type { offerFromCode } from "./pairCode.ts";
 import { decodeFrame, FrameType, MuxProtocolError, RELAY_PROTOCOL } from "../../../shared/relay-mux.ts";
@@ -2994,6 +2994,20 @@ describe("the hosted shell's front page", () => {
     expect(probed).toHaveLength(2);
     expect(last().pcStatus?.size ?? 0).toBe(0);
     expect(went).toEqual([]);
+  });
+
+  it("reports this device's relay outage instead of a kept absence on the PC's own page", async () => {
+    const key = keyFor();
+    const saved = (await pcs(key.server_id)).map(device => ({ ...device, ...key, name: "Desk" }));
+    keepFinding(key.server_id, { kind: "offline", reason: "pc", at: Date.now() }, saved[0]!);
+    await mountRelayShell(mountFor({ entryUrl: `http://127.0.0.1:7421/s/${key.server_id}/`, store: deviceStore(saved),
+      open: async () => { throw new RelayUnreachableError(null); } }));
+    await until(() => rendered.length > 0 && last().state.kind === "failed", "the PC's failure card");
+    const html = renderToStaticMarkup(rendered.at(-1)!);
+    expect(html).toContain(">Could not reach this machine</h1>");
+    expect(html).toContain("This device could not reach the relay.");
+    expect(html).not.toContain("The relay answered, but the PC did not.");
+    expect(html).toContain(">Check again</button>");
   });
 
   it("reads Off on a reloaded PC page and in its list facts as soon as the last relay says no PC is there", async () => {

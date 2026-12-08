@@ -40,7 +40,6 @@ export const RELAY_ZH: Record<string, string> = {
   "This device joins {name} with your account's key. The PC lists it under Settings → PCs & devices, where it can be removed.": "此设备将使用账号的密钥加入 {name}。电脑会在“设置 → 电脑和设备”中列出它，并可在那里移除。",
   "Could not connect to {name} through the relay. Check that {name} is on and running Ovis, then check again.": "无法通过中继连接到 {name}。请确认 {name} 已开机且 Ovis 正在运行，然后重新检查。",
   "{name} answered but did not finish connecting in time. It may be busy or restarting. Check again in a moment; if it keeps happening, restart Ovis on {name}.": "{name} 有响应，但没有及时完成连接。它可能正忙或正在重启。请稍后重新检查；如果一直这样，请在 {name} 上重启 Ovis。",
-  "This device could not reach the relay. Check this device's network, then try again.": "此设备无法连接中继。请检查此设备的网络，然后重试。",
   "The relay turned this device away. Wait a minute, then try again.": "中继拒绝了此设备的连接。请等一分钟后重试。",
   "{name} and this app speak different versions of the relay protocol. Update Ovis on the PC, then try again.": "{name} 与此应用使用的中继协议版本不同。请更新电脑上的 Ovis，然后重试。",
   "Its pairing was revoked on the PC, so this device's key for it is gone. To pair again, scan a new QR code on the PC.": "电脑上已撤销配对，此设备对应的密钥也已删除。要重新配对，请在电脑上扫描新的二维码。",

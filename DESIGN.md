@@ -1082,6 +1082,11 @@ Component-level implementation details live in `src/components/` and Git history
   The tree stays open meanwhile, so a PC that only restarted comes back on it by itself; a PC no tree is open for goes to
   its link row. (Disconnected stays the word of a session that ended, unless a check found no PC.)
   A press keeps the row's failure until the new open answers, so it never flashes **On** from the check alone.
+  On desktop the first-roster wait starts when the server lists the tunnel, not when the window asks
+  it to open. If the request expires before registration, the row says **Connecting…** through the
+  bounded retry (about 30 seconds total for two expired requests and the intervening backoff).
+  A fresh relay-confirmed absence survives an inconclusive check, not a current loss of the relay:
+  that names this device's connection, with the lost-carrier mark and **Retry** on a live page.
   A disconnected session says **Disconnected**, not Off: losing a session does not establish that the PC is off. My PCs distinguishes
   same-named PCs by their short relay IDs only when the IDs are known and different.
   If the current page loses its carrier and has not reached the relay, the mark by its PC name opens the reason,
@@ -1106,6 +1111,7 @@ Component-level implementation details live in `src/components/` and Git history
 - Another PC the hosted app opens as a tree that sends no roster in time is closed like one that did not open: its
   tries wait 10, 20 and 30 seconds, then it goes back to its link row, which says why in one muted line (the failure's
   own title, its copy in the tooltip) beside **Check again**, in place of the green dot its check alone would draw.
+  A middle dot separates two pieces of status text, never the status from its button.
   Only Check again offers it as a tree again: it answers its checks, so a newer check says nothing new.
   A roster whose PC's own entry is not connected (herdr down or stuck on that PC) is no roster: it waits the same, also
   when a good roster turns so. The desktop app's tunnels follow the same rule, with one 10 second wait. While its tries

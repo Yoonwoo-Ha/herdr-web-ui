@@ -7,6 +7,10 @@ import { indexedDeviceStore } from "./device.ts";
 import { otherPcId } from "./otherPcs.ts";
 import { shellOtherPcs } from "./otherPcsShell.ts";
 import { RelayTransport } from "./transport.ts";
+import { displayFinding, keepFinding } from "./keptPcFacts.ts";
+import { pcRow } from "./pcRow.ts";
+import { pcSession } from "./pcSession.ts";
+import { bounded } from "../../../server/relay/test-helpers.ts";
 
 class FakeSocket extends EventTarget implements WebSocketLike {
   readonly CONNECTING = 0;
@@ -34,7 +38,7 @@ const pane = { pane_id: "p1", agent_status: "working" };
 const snapshot = { workspaces: [], tabs: [], panes: [pane], agents: [], focused_pane_id: null };
 const desk = { id: "local", name: "Desk", kind: "local", enabled: true, state: "connected", error: null, snapshot };
 
-it("does not roll back pane status when a sidebar row's full recovery answers after a newer event", async () => {
+async function withTree(run: (tree: { socket: FakeSocket; pcs: ReturnType<typeof shellOtherPcs>; requested: Promise<void>; full: ReturnType<typeof Promise.withResolvers<Response>>; assigned: (online: boolean) => void }) => Promise<void>, route: "relay" | "direct" = "relay") {
   const page = openPage();
   const previous = getTransport();
   const db = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
@@ -46,14 +50,14 @@ it("does not roll back pane status when a sidebar row's full recovery answers af
   setTransport({ ...previous, openSocket: () => { socketOpened.resolve(); return socket; } });
   const offer = { v: 1 as const, server_id: serverId, server_public_key: "fixture", relay: "wss://relay.example" };
   class Transport extends RelayTransport {
-    override get route() { return "relay" as const; }
+    override get route() { return route; }
     override fetch(input: RequestInfo | URL) {
       if (String(input) === "/api/machines") { requested.resolve(); return full.promise; }
       return Promise.resolve(Response.json({}));
     }
   }
-  const pcs = shellOtherPcs({ label: "Test", open: async () => new Transport(offer) });
-  const status = () => pcs.rows()[0]?.snapshot?.panes[0]?.agent_status;
+  let assigned: ((online?: boolean) => void) | undefined;
+  const pcs = shellOtherPcs({ label: "Test", open: async (_offer, options) => { assigned = options?.onAssigned; return new Transport(offer); } });
   try {
     const key = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
     await indexedDeviceStore.update(serverId, () => ({
@@ -61,22 +65,41 @@ it("does not roll back pane status when a sidebar row's full recovery answers af
     }));
     pcs.setCandidates([{ ...offer, name: "Desk" }]);
     pcs.setInUse(otherPcId(serverId));
-    await socketOpened.promise;
+    await bounded(socketOpened.promise);
     socket.tell({ type: "features", features: ["machine-events"] });
-    const machines = (row: object) => socket.tell({ type: "machine-event", event: { type: "machines", machines: [row] } });
-    machines(desk);
-    const { agents: _agents, ...compact } = snapshot;
-    machines({ ...desk, snapshot: { ...compact, agent_refs: [{ pane_id: "missing" }] } });
-    await requested.promise;
-    socket.tell({ type: "machine-event", event: { type: "machine-message", machine_id: "local",
-      message: { type: "pane-status", pane_id: "p1", agent_status: "done" } } });
-    expect(status()).toBe("done");
-    await act(async () => { full.resolve(Response.json({ machines: [desk] })); await full.promise; });
-    expect(status()).toBe("done");
+    socket.tell({ type: "machine-event", event: { type: "machines", machines: [desk] } });
+    await run({ socket, pcs, requested: requested.promise, full, assigned: online => assigned?.(online) });
   } finally {
     pcs.dispose();
     setTransport(previous);
     if (db) Object.defineProperty(globalThis, "indexedDB", db); else Reflect.deleteProperty(globalThis, "indexedDB");
     await page.close();
   }
-});
+}
+
+it("does not roll back pane status when a sidebar row's full recovery answers after a newer event", () => withTree(async ({ socket, pcs, requested, full }) => {
+  const status = () => pcs.rows()[0]?.snapshot?.panes[0]?.agent_status;
+  const { agents: _agents, ...compact } = snapshot;
+  socket.tell({ type: "machine-event", event: { type: "machines", machines: [{ ...desk, snapshot: { ...compact, agent_refs: [{ pane_id: "missing" }] } }] } });
+  await bounded(requested);
+  socket.tell({ type: "machine-event", event: { type: "machine-message", machine_id: "local",
+    message: { type: "pane-status", pane_id: "p1", agent_status: "done" } } });
+  expect(status()).toBe("done");
+  await act(async () => { full.resolve(Response.json({ machines: [desk] })); await full.promise; });
+  expect(status()).toBe("done");
+}));
+
+it("a live web tree reads Off when its reconnecting relay reports that the PC is absent", () => withTree(async ({ socket, pcs, assigned }) => {
+  expect(pcs.rows()[0]?.snapshot?.panes[0]?.pane_id).toBe("p1");
+  socket.dispatchEvent(new CloseEvent("close", { code: 1006 }));
+  assigned(false);
+  const probe = displayFinding(serverId, { relay: "wss://relay.example", server_public_key: "fixture" }, { kind: "answered", route: "relay", rttMs: 2 });
+  expect(pcRow({ session: pcSession(pcs.rows()[0]!), probe, canRecheck: true })).toMatchObject({ word: "off", actions: { recheck: true } });
+}));
+
+it("a fresh roster over a direct carrier clears a kept absence for the Connect list", () => withTree(async ({ socket }) => {
+  keepFinding(serverId, { kind: "offline", reason: "pc", at: Date.now() }, null);
+  const answered = { kind: "answered", route: "lan", rttMs: 2 } as const;
+  socket.tell({ type: "machine-event", event: { type: "machines", machines: [desk] } });
+  expect(pcRow({ probe: displayFinding(serverId, null, answered) }).word).toBe("on");
+}, "direct"));

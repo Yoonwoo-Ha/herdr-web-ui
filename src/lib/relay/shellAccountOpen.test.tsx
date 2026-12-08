@@ -23,7 +23,7 @@ import * as accountController from "./accountController.ts";
 import { accountOpenPeer, accountOpenRefusalFrame } from "./accountOpenPeer.fixture.ts";
 import type { ShellDeviceStore } from "./device.ts";
 import { createShellTestPage } from "./shell.test.tsx";
-import { AccountOpenUnsupportedError } from "../../../shared/relay-channel.ts";
+import { AccountOpenUnsupportedError, RelayPcOfflineError, RelayUnreachableError } from "../../../shared/relay-channel.ts";
 import { readSeenPcs } from "../account/seenPcs.ts";
 import { ACCOUNT_READ_WAIT_MS, mountRelayShell, type RelayShellMount } from "./shell.tsx";
 import { markRemovedPc } from "./shellState.ts";
@@ -192,6 +192,19 @@ async function accountPc({ release = true, loseRegistrationReply = false, newUnt
 class Admitted extends RelayTransport {
   override get server() { return { version: "1.0.0", relayProtocol: RELAY_PROTOCOL }; }
 }
+
+it.each([false, true])("a hosted account PC page distinguishes the absent wait from a later relay outage (outage: %s)", async outage => {
+  const run = await accountPc({ open: async (_offer, options) => {
+    options?.onAssigned?.(false);
+    throw outage ? new RelayUnreachableError(null) : new RelayPcOfflineError();
+  } });
+  await run.openPage();
+  const screen = renderToStaticMarkup(createElement(SettingsProvider, null, createElement(RelayShell, run.current())));
+  expect(screen).toContain(outage ? ">Could not reach this machine</h1>" : ">Off</h1>");
+  expect(screen).toContain(outage ? "This device could not reach the relay." : "The relay answered, but the PC did not.");
+  expect(screen).toContain(">Check again</button>");
+  expect(screen).not.toContain("then try again");
+});
 
 const inADay = (): string => new Date(Date.now() + 23 * 60 * 60_000).toISOString();
 

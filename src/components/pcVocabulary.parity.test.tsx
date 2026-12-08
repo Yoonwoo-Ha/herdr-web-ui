@@ -683,6 +683,19 @@ it.each(["switch", "map", "drawer"] as const)("showing the %s checks its rows, n
   } finally { await page.render(null); installOtherPcs(null); others.dispose(); probe.mockRestore(); saved.mockRestore(); }
 });
 
+it("the header switch shows Connecting for a desktop tunnel awaiting registration", async () => {
+  page.window.happyDOM.setViewport({ width: 390, height: 844 });
+  const here = { ...machine, id: "here", server_id: "c".repeat(32), name: "Here" };
+  await view(<PagePcs shown desktop={{ pcs: [desk], status: new Map([[id, answered]]), awaitingRegistration: new Set([id]),
+    failures: new Map(), accountOff: new Set(), signInAgain: null, account: undefined, remove: noop, restore: noop, recheck: noop }}>
+    <HeaderPcSwitch name="Here" className="test" machines={[here]} selectedMachineId="here" onPick={noop} />
+  </PagePcs>);
+  await act(async () => page.one<HTMLButtonElement>(".pc-switch").click());
+  const item = document.querySelector(`[data-item="link:${id}"]`);
+  expect(item?.querySelector(".row-sheet-label")?.textContent).toBe("Desk");
+  expect(item?.querySelector(".row-sheet-hint")?.textContent).toBe("Connecting…");
+});
+
 it("the PC switch retries the held failure instead of selecting the stale connected roster entry", async () => {
   page.window.happyDOM.setViewport({ width: 390, height: 844 });
   const checked: string[] = [];

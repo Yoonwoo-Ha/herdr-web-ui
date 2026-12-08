@@ -1,5 +1,4 @@
-import { useMachineRow, usePagePcDemand, usePagePcs } from "./PagePcs.tsx";
-import { otherPcRows, rowReach } from "./ShellPcs.tsx";
+import { useLinkPcs, useMachineRow, usePagePcDemand, usePagePcs } from "./PagePcs.tsx";
 import { nameTails, tailedName } from "../lib/pcNames.ts";
 import { pcWordText } from "./relayPcState.tsx";
 import { useRef, useState } from "react";
@@ -9,7 +8,7 @@ import type { LogoutWarning } from "../../shared/protocol.ts";
 import { useT } from "../lib/i18n.ts";
 import { lastViewedPane } from "../lib/lastViewedPane.ts";
 import { inNativeApp } from "../lib/nativeApp.ts";
-import { serverIdOfPath, serverScopePath, shellMode } from "../lib/shellMode.ts";
+import { serverScopePath, shellMode } from "../lib/shellMode.ts";
 import { SHEET_QUERY } from "../lib/sheets.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { addPcExit, openAddPc } from "./MachineSidebar.tsx";
@@ -46,7 +45,7 @@ export function HeaderPcSwitch({ name, className, machines, listed = machines, s
   const sheet = useMediaQuery(SHEET_QUERY);
   const [exit] = useState(() => addPcExit({ nativeApp: inNativeApp(), relayShell: shellMode() === "relay", pathname: window.location.pathname }));
   const warning = logoutWarningText(logoutWarning, t);
-  const links = otherPcRows(page.hosted.pcs, page.desktop?.pcs ?? [], listed, serverIdOfPath(window.location.pathname));
+  const { pcs: links, rowOf } = useLinkPcs(listed);
   const plain = machines.length + links.length < 2 && exit === null;
   usePagePcDemand(open && !plain);
   if (plain) return <span className={className}>{name}<MachineLogoutMark text={warning} /></span>;
@@ -65,7 +64,7 @@ export function HeaderPcSwitch({ name, className, machines, listed = machines, s
     };
   });
   for (const pc of links) {
-    const row = rowReach(page, pc.server_id, page.failures.get(pc.server_id), page.reasons.get(pc.server_id));
+    const row = rowOf(pc.server_id);
     // a PC removed here: its one way back, as on every surface (PagePcs.addBack)
     const back = row.word === "removed" ? page.addBack(pc.server_id) : undefined;
     items.push({

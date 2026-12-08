@@ -20,6 +20,14 @@ export function herdrAwayOnServer(machine: Partial<Pick<Machine, "state" | "erro
 
 export type MachineAway = "off" | "unreachable" | "refused" | "unresponsive";
 
+export function relayAwayOnServer(machine: Pick<Machine, "state"> & Partial<Pick<Machine, "error">>): MachineAway | null {
+  if (machine.state !== "reconnecting" || !machine.error) return null;
+  if (machine.error.startsWith("The relay turned this device away")) return "refused";
+  if (machine.error.startsWith("The PC did not finish the connection")) return "unresponsive";
+  if (RELAY_UNREACHABLE.test(machine.error)) return "unreachable";
+  return RELAY_PC_SILENT.test(machine.error) ? "off" : null;
+}
+
 /**
  * Whether a PC this server added keeps failing to connect for a reason a later try may clear (it retries on its
  * own: `reconnecting` with the last failure), and which: the relay had nobody for it (`off`, as #4230's PCs list
@@ -30,12 +38,7 @@ export type MachineAway = "off" | "unreachable" | "refused" | "unresponsive";
  */
 export function machineAway(machine: SessionMachine): MachineAway | null {
   if (!machine.enabled || machine.state !== "reconnecting" || machine.error == null || machine.action_required || machine.updating || machine.herdr_profile_id) return null;
-  if (machine.kind === "relay") {
-    if (machine.error.startsWith("The relay turned this device away")) return "refused";
-    if (machine.error.startsWith("The PC did not finish the connection")) return "unresponsive";
-    if (RELAY_UNREACHABLE.test(machine.error)) return "unreachable";
-    return RELAY_PC_SILENT.test(machine.error) ? "off" : null;
-  }
+  if (machine.kind === "relay") return relayAwayOnServer(machine);
   if (machine.kind !== "ssh" || !/connect to host/i.test(machine.error)) return null;
   const reason = sshFailure(machine.error)?.reason;
   return reason === "refused" || reason === "timeout" || reason === "unreachable" ? "unreachable" : null;

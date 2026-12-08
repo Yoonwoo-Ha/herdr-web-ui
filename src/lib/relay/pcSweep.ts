@@ -9,7 +9,7 @@ import { OFFLINE_AFTER_MS } from "../account/myPcs.ts";
 import { keyIdOf } from "./shellState.ts";
 import { PC_RECHECK_MS as CHECK_GAP_MS, probeInSight } from "./pcHub.ts";
 import { budgetedProbe, CHECK_AT_ONCE, CHECK_PCS, recentStarts, sweepCursor } from "./pcSweepBudget.ts";
-import { keepFinding, displayFinding, onKeptPcFacts, sessionAnsweredSince } from "./keptPcFacts.ts";
+import { keepFinding, keptAbsence, displayFinding, onKeptPcFacts, sessionAnsweredSince } from "./keptPcFacts.ts";
 export { PC_RECHECK_MS as CHECK_GAP_MS } from "./pcHub.ts";
 
 
@@ -413,7 +413,8 @@ export function createPcSweep(store: RelayDeviceStore, view: { readonly active: 
         };
       // a relay that turned this device away, or that it could not reach, said nothing of the PC: the row keeps what it said
       // until a second such check in a row
-      if (found.kind === "offline" && found.reason !== "pc" && !refused.has(serverId)) {
+      const lostRelay = found.kind === "offline" && found.reason === "relay" && !found.relayAnswered && keptAbsence(serverId, next.device) !== undefined;
+      if (found.kind === "offline" && found.reason !== "pc" && !refused.has(serverId) && !lostRelay) {
         refused.add(serverId);
         // Record origin alongside the refusal even when no previous status is shown so the next check of the SAME
         // target preserves refusal history, while a moved directory target or changed saved route still clears it.
