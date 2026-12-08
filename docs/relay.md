@@ -158,7 +158,7 @@ two screens instead, as in Bluetooth's numeric comparison:
    match**, and the PC's owner approves (`POST /api/relay/pairing`). Only both together make the
    device, the same record and key a pairing with a code makes, and `AUTH_OK` follows as usual.
    A join that a PC's own page offers (a signed-in device the PC still has to approve) sends
-   `PAIR_CONFIRM` as soon as the digits show, with no tap: its person pressed **Ask to join** on
+   `PAIR_CONFIRM` as soon as the digits show, with no tap: its person asked to join from
    that page, the key is the one the page's id derives from, and the PC's approval of the same
    digits stays the gate.
    On a PC without a screen, `bun scripts/plugin.ts pair --approve` in its terminal shows each
