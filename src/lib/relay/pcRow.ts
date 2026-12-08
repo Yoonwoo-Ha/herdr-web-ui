@@ -21,6 +21,7 @@ export interface PcRowFacts {
   readonly probe?: PcStatus | undefined;
   /** A pairing's current version observation. A definitive check also outranks an older directory read of that pairing. */
   readonly savedOutdated?: boolean;
+  /** removed here, or this device removed by the PC (removedPcs): the row says Removed whatever else it knows */
   readonly removed?: boolean;
   /** A failed directory read keeps the names, not the directory's word about presence. */
   readonly unread?: boolean;
@@ -115,11 +116,13 @@ export function pcRow(facts: GateFacts | DisplayOnly): PcRow | (PcRow & { readon
   const firstCheck = status.checking && status.reach.kind === "unknown" && status.reach.reason === "unchecked";
   // A check that reached the relay and found no PC supersedes a kept open failure; an account hint alone does not.
   const failure = facts.openReason !== undefined || (status.reach.kind === "off" && status.reach.reason === "pc") ? undefined : facts.failure;
-  const word = rowWord(facts, status.reach, firstCheck, failure);
+  // a removed PC's Add is the way back to it: offered when the PC is ready, as for any other
+  const known = rowWord({ ...facts, removed: false }, status.reach, firstCheck, failure);
+  const word = facts.removed ? "removed" : known;
   const row: PcRow = {
     failure,
     actions: {
-      add: facts.canAdd === true && word === "on",
+      add: facts.canAdd === true && known === "on",
       recheck: facts.canRecheck === true && ((facts.failure !== undefined && facts.openReason === undefined) || !facts.session || facts.session.away !== null || ((word === "off" || facts.reopen === true) && facts.session.state !== "connected")) && (word === "off" || word === "failed" || word === "unknown" || (word === "update" && failure === "needs-update"))
         // a folded tree nothing is known of yet waits for the page's check, which comes by itself: no line, no button
         && !(facts.session?.resting === true && word === "unknown"),

@@ -18,6 +18,7 @@ import { desktopSignedIn } from "./desktopSignedIn.test-helpers.ts";
 import { ACCOUNT_PCS_CHANGED_EVENT } from "./myPcs.ts";
 import { AccountService, SignedOutError } from "./service.ts";
 import { ACCOUNT_SESSION_EVENT, type AccountStore } from "./store.ts";
+import { markPcRemoved, readRemovals } from "../relay/removedPcs.ts";
 
 describe("the desktop app's own key to the account's PCs", () => {
   it("registers this sign-in's key under the app's name, then reads the PCs that key opens", async () => {
@@ -133,6 +134,13 @@ async function withDesktopLink(answer: (path: string, init: RequestInit | undefi
   readonly recheck: () => void;
   readonly setRoster: (roster: Roster) => Promise<void>;
   readonly setDirectory: (pcs: ReturnType<KeyPcsDeps["openable"]>, event?: string) => Promise<void>;
+  /** "Remove PC…" of a PC the window opened (DesktopKeyPcs.remove), and its Add back (DesktopKeyPcs.restore) */
+  readonly remove: (serverId: string) => void;
+  readonly restore: (serverId: string) => void;
+  /** the PCs the window lists (DesktopKeyPcs.pcs) */
+  readonly listed: () => readonly string[];
+  /** the window loaded anew on the same profile (a restart, an update): nothing but what it keeps on disk carries over */
+  readonly remount: () => Promise<void>;
 }) => Promise<void>, initialRoster: Roster = [], checkAnswer?: (check: number) => Promise<Awaited<ReturnType<KeyPcsDeps["check"]>>> | undefined, initialDirectory: ReturnType<KeyPcsDeps["openable"]> = [office], reading?: Promise<void>) {
   const { deps, store } = await desktopSignedIn("desk-driving", "fresh");
   if (reading) await readKeyPcs(deps, "Desktop"); // a reload already holds its registered key
@@ -158,9 +166,11 @@ async function withDesktopLink(answer: (path: string, init: RequestInit | undefi
     directory = [...pcs];
     page.window.dispatchEvent(new page.window.Event(event));
   });
+  const remount = async () => { await page.render(null); await setRoster(initialRoster); };
   try {
     await setRoster(initialRoster);
-    await run({ store, page, checked, checks: () => checks, recheck: () => hook?.recheck(office.server_id), setRoster, setDirectory });
+    await run({ store, page, checked, checks: () => checks, recheck: () => hook?.recheck(office.server_id), setRoster, setDirectory,
+      remove: (serverId) => { hook?.remove(serverId); }, restore: (serverId) => { hook?.restore(serverId); }, listed: () => hook?.pcs.map((pc) => pc.server_id) ?? [], remount });
   } finally {
     await page.close();
     fetched.mockRestore();
@@ -1059,4 +1069,62 @@ it("does not mark a moved desktop PC offline using a check of its old relay", as
   } finally {
     await page.close();
   }
+});
+
+it("a PC removed here is not opened again by the window, after a restart or an update either, while the others are", async () => {
+  const home = { server_id: "c".repeat(32), server_public_key: "home-key", relay: "wss://relay.example", name: "Home" };
+  const opened: string[] = [];
+  let both = Promise.withResolvers<void>();
+  const officeAgain = Promise.withResolvers<void>();
+  let addedBack = false;
+  await withDesktopLink((path, init) => {
+    if (path === `${relayApi}/signs`) return signs((send) => send({ ready: true, retained: [] }));
+    if (path === `${relayApi}/open`) {
+      opened.push((JSON.parse(String(init?.body)) as { pc: { server_id: string } }).pc.server_id);
+      if (opened.includes(home.server_id)) both.resolve();
+      if (addedBack && opened.at(-1) === office.server_id) officeAgain.resolve();
+      return Response.json({ machine: { id: `account-${opened.at(-1)}` } });
+    }
+    return Response.json({ ok: true });
+  }, async ({ remove, restore, listed, remount }) => {
+    await bounded(both.promise, 1500);
+    expect([...opened].sort()).toEqual([office.server_id, home.server_id].sort());
+    await act(async () => { remove(office.server_id); });
+    opened.length = 0;
+    both = Promise.withResolvers();
+    // the window loaded anew on the same profile: Home is opened again, Office stays removed
+    await remount();
+    await bounded(both.promise, 1500);
+    expect(opened).toEqual([home.server_id]);
+    // still listed, so its rows say Removed; Add back opens it again
+    expect([...listed()].sort()).toEqual([office.server_id, home.server_id].sort());
+    addedBack = true;
+    await act(async () => { restore(office.server_id); });
+    await bounded(officeAgain.promise, 1500);
+    expect(readRemovals()).toEqual([]);
+  }, [], () => Promise.resolve(answered), [office, home]);
+});
+
+it("a PC removed here comes back once the account admits it after the removal, a New PC too; an older admission keeps it removed", async () => {
+  const page = openPage();
+  try {
+    const pair = generateKeyPair();
+    const id = deriveServerId(pair.publicKey);
+    const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+    const listing = (added: number, newUntil: string | null) => ({ server_id: id, label: "Office", added_at: ago(added), last_seen_at: ago(60_000), public_key: bytesToHex(pair.publicKey),
+      relay: "wss://relay.ovis.sh", new_until: newUntil, admitted_at: ago(added), admitted_before_you: true });
+    let listed: unknown[] = [listing(3 * 864e5, null)];
+    const { deps } = await desktopSignedIn("desk-readmitted", "fresh", () => listed);
+    const read = () => readKeyPcs({ ...deps, openable: accountOpenablePcs }, "Ovis Desktop (Mac)");
+    const first = await read();
+    const account = first.kind === "listed" ? first.account : undefined;
+    expect(account).toBeString();
+    markPcRemoved({ server_id: id, account: account!, why: "here", at: Date.now() - 864e5 });
+    await read();
+    expect(readRemovals().map((removal) => removal.server_id)).toEqual([id]);
+    // added to the account again a minute ago, inside its new-PC window: the newer fact wins, and its row says New PC
+    listed = [listing(60_000, new Date(Date.now() + 3_600_000).toISOString())];
+    await read();
+    expect(readRemovals()).toEqual([]);
+  } finally { await page.close(); }
 });

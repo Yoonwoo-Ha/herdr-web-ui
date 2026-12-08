@@ -292,6 +292,7 @@ const BASE: Record<string, string> = {
   "Check now": "立即检查",
   "Tailscale isn't installed.": "没有安装 Tailscale。",
   "Check again": "重新检查",
+  "Add back": "重新添加",
   "Other PCs": "其他电脑",
   "Unnamed PC": "未命名的电脑",
   "Relay": "中继",

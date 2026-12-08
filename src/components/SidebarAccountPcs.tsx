@@ -9,12 +9,13 @@ import { pcAccountStatus } from "../lib/account/join.ts";
 import { ACCOUNT_SESSION_EVENT, indexedAccountStore } from "../lib/account/store.ts";
 import { apiFetch } from "../lib/api-request-id.ts";
 import { fetchRelay } from "../lib/api.ts";
-import { CheckOpenAgain, usePagePcRow } from "./PagePcs.tsx";
+import { CheckOpenAgain, AddBack, usePagePcRow } from "./PagePcs.tsx";
 import { StatusDot } from "./StatusDot.tsx";
 import { pcWordText } from "./relayPcState.tsx";
 import { useT } from "../lib/i18n.ts";
 import type { AccountPcEntry } from "../lib/api.ts";
 import { serverScopePath } from "../lib/shellMode.ts";
+import { pcRemoval, useRemovals } from "../lib/relay/removedPcs.ts";
 import { signedInAccount, useAccountPcs, type AccountPcRow as ListedAccountPc, type AccountPcs, type AccountPcsSource } from "../lib/account/useAccountPcs.ts";
 
 /**
@@ -193,7 +194,9 @@ function JoinedAccountPcs({ account, reads, machines, onAdded, onListed, onRows,
   }, [joined]);
   // only a PC being added stands in for this device's own link to it (ShellPcs.tsx): one that is outdated, off,
   // declined or failed leaves that link where it was, so an update never costs a phone the way to a PC it drives
-  const readyToAdd = (pc: ListedAccountPc) => denials != null && tried.get(pc.server_id) !== targetSig(pc) && !declined(pc);
+  // a PC removed here is added again only by a press, never by the automatic Add
+  const removals = useRemovals();
+  const readyToAdd = (pc: ListedAccountPc) => denials != null && tried.get(pc.server_id) !== targetSig(pc) && !declined(pc) && pcRemoval(removals, pc.server_id, account) === undefined;
   const pageRow = usePagePcRow();
   const addable = (pc: ListedAccountPc) => pageRow(pc.server_id, { pc, accountCheck: { state: accountPcs.stateOf(pc.server_id), adding: false }, canAdd: true }).actions.add;
   const adding = waiting.filter((pc) => addable(pc) && (accountPcs.pairing?.server_id === pc.server_id || (autoLink && readyToAdd(pc))));
@@ -269,8 +272,9 @@ export function AccountPcRow({ pc, tail, hidden, declined, failedWith, opens, on
         </div>
       </header>
       <p className={row.retryOpen ? "machine-state" : "machine-state visually-hidden"} role={failed ? "alert" : "status"}>{words}</p>
-      {(row.retryOpen || row.actions.add) && <div className="account-pc-line">
+      {(row.retryOpen || row.actions.add || row.addBack) && <div className="account-pc-line">
         <CheckOpenAgain retry={row.retryOpen} />
+        <AddBack run={row.addBack} />
         {row.actions.add && <button type="button" className="btn account-pc-add" disabled={pairing !== null} onClick={onAdd}>{t("Add to this PC")}</button>}
       </div>}
     </section>

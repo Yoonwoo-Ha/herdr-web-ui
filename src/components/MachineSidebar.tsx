@@ -24,7 +24,7 @@ import { rowReach, ShellPcs, unlistedShellPcs } from "./ShellPcs.tsx";
 import { otherPcServer } from "../lib/relay/otherPcs.ts";
 import { ROSTER_POLL_MS } from "../lib/rosterFeed.ts";
 import { DesktopSignInAgain } from "./DesktopSignInAgain.tsx";
-import { useLinkPcs, useMachineRow, usePagePcs } from "./PagePcs.tsx";
+import { keepRemovedHere, useLinkPcs, useMachineRow, usePagePcs } from "./PagePcs.tsx";
 import { relayFailureText } from "./relayFailureText.ts";
 import { nameTails, tailedName } from "../lib/pcNames.ts";
 import { RowMenu, rowMenuAnchor, type RowMenuItem } from "./RowMenu.tsx";
@@ -529,6 +529,7 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
   const resting = session.resting;
   const noticed = Boolean(machine.action_required || machine.updating);
   const machineRow = useMachineRow();
+  const page = usePagePcs();
   // a PC this page's server keeps trying on its own (`away`) is asked to try now; a relay PC the relay found off too
   const canAskServer = !props.watching && !otherPc && session.away !== null;
   const row = machineRow(machine, props.watching || canAskServer ? { canRecheck: canAskServer } : {});
@@ -560,8 +561,9 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
   const [busy, setBusy] = useState(false);
   // the state disables the items; the ref refuses a second request that lands before that render
   const inFlight = useRef(false);
-  const mutate = async (method: string, body?: unknown, inDialog = false) => {
-    if (inFlight.current) return;
+  /** whether the request was made and answered: one already under way sends none */
+  const mutate = async (method: string, body?: unknown, inDialog = false): Promise<boolean> => {
+    if (inFlight.current) return false;
     inFlight.current = true;
     setBusy(true);
     // The selected PC moves to this one before it is removed: the server tells every tab the
@@ -569,11 +571,12 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
     // as one removed elsewhere ("That link's PC is not set up here").
     const leaving = method === "DELETE" && props.selectedMachineId === machine.id ? { pane: props.selectedPaneId } : null;
     if (leaving) props.onSelect("local", null);
-    try { await machineRequest(`/${machine.id}`, method, body); setError(null); }
+    try { await machineRequest(`/${machine.id}`, method, body); setError(null); return true; }
     catch (e) {
       if (leaving) props.onSelect(machine.id, leaving.pane);
       if (inDialog) throw e;
       setError(e instanceof Error ? e.message : String(e));
+      return false;
     }
     finally { inFlight.current = false; setBusy(false); }
   };
@@ -700,7 +703,10 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
       {lostWords.reason !== null && <span className="machine-menu-note">{lostWords.reason}</span>}
     </span>} />}
     {confirmRemove && <ConfirmDialog title={t("Remove PC {name}?", { name: tailedName(machine.name, tail) })} body={t(pairedPc(machine) ? "Removes this PC here. To end its access too, revoke it under Settings → PCs & devices on that PC." : "Removes this registration. Remote sessions keep running.")} confirmLabel={t("Remove PC")}
-      onConfirm={async () => { await mutate("DELETE", undefined, true); setConfirmRemove(false); }} onClose={() => setConfirmRemove(false)} />}
+      onConfirm={async () => {
+        if (await mutate("DELETE", undefined, true)) keepRemovedHere(page.desktop, machine);
+        setConfirmRemove(false);
+      }} onClose={() => setConfirmRemove(false)} />}
     {error && <p className="machine-error" role="alert">{error}</p>}
     {!quiet && !folded && !online && !machine.snapshot && machineSessionEnded(machine) && <p className="tree-state machine-empty" role="status">{t("No saved sessions")}</p>}
     {(!folded || filtered !== null) && (machine.snapshot !== null || online) && <div className={online ? "" : "machine-offline"} inert={!online} hidden={folded}>

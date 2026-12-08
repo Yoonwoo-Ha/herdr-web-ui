@@ -8,6 +8,8 @@ import type { SignInKey } from "../account/store.ts";
 import { fakeIndexedDB } from "../indexedDB.fake.ts";
 import { openPage } from "../page.fixture.ts";
 import { AccountOpenUnsupportedError } from "../../../shared/relay-channel.ts";
+import { MuxProtocolError } from "../../../shared/relay-mux.ts";
+import { readRemovals } from "./removedPcs.ts";
 import { indexedDeviceStore, type RelayDevice } from "./device.ts";
 import { useRosterState } from "../useMachineRoster.ts";
 import { installOtherPcs, otherPcId, withOtherPcs } from "./otherPcs.ts";
@@ -144,6 +146,33 @@ describe("the account's PCs the sidebar lists (shellOtherPcs, pcOpenability)", (
 
     it("PR 16: counts a tree only a pairing here opens as saved_pairing", async () => {
       expect(await counts({ ...pairedRow, accountOpen: undefined }, await saved("paired"), () => null)).toEqual(["saved_pairing"]);
+    });
+
+    it("keeps a PC as removed only when it turned this device's own pairing away, never when it turned the account key away", async () => {
+      /** what is kept once the PC refused the first open as an unknown key: the second open, its try again, comes only after the first was handled */
+      const keptAfterRefusal = async (pc: MyPc, device: RelayDevice) => {
+        page.window.localStorage.clear();
+        await indexedDeviceStore.update(device.server_id, () => device);
+        const signInKey = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"])).privateKey;
+        const openKey = { account: "acct", sign_in_id: "s1", no: 1, key: { private_key: signInKey, public_spki: "account-spki" } } as unknown as SignInKey;
+        let asked = 0;
+        const again = Promise.withResolvers<void>();
+        const pcs = shellOtherPcs({
+          label: "test", account: { ...signedIn(null), openKey, state: { kind: "signed-in", provider: "github", pcs: [pc], error: null } },
+          open: async () => { if (++asked === 2) again.resolve(); throw new MuxProtocolError("auth_failed", ""); },
+        });
+        try {
+          await pcs.readAccount();
+          pcs.setCandidates([{ server_id: row.server_id, name: "Desk", relay: "wss://relay.example" }]);
+          pcs.setInUse(otherPcId(row.server_id));
+          await Promise.race([again.promise, new Promise((_, fail) => setTimeout(() => fail(new Error(`asked ${asked} times`)), 5_000))]);
+          return readRemovals().map((removal) => [removal.server_id, removal.account, removal.why]);
+        } finally { pcs.dispose(); }
+      };
+      // the account key, no pairing here: the account's word, which a newer read can change
+      expect(await keptAfterRefusal(row, await saved(null))).toEqual([]);
+      // this device's own pairing: the PC revoked it
+      expect(await keptAfterRefusal({ ...pairedRow, accountOpen: undefined }, await saved("paired"))).toEqual([[row.server_id, null, "revoked"]]);
     });
 
     it("lists the same sidebar rows and opens them the same way after clearing browser storage", async () => {

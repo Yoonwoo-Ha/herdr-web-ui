@@ -26,6 +26,7 @@ import { takeEntryUrl, watchNavigation } from "./boot.ts";
 import { nativeDirectSocket, nativeDirectTailnet } from "./directSocket.ts";
 import { enrollmentOf, indexedDeviceStore, indexedPendingPush, ServerIdentityChangedError, type RelayDevice, type SavedDevice } from "./device.ts";
 import { holdWaitMs } from "./joinHold.ts";
+import { clearPcRemoved } from "./removedPcs.ts";
 import { signInEntry, failureOf, forgedOffer, forgetsDevice, iosBrowserTab, keyMismatch, offerOf, pairsAgainWithoutKey, shellEntry, oldDashboardHash, markRemovedPc, offerDigest, openWayOf } from "./shellState.ts";
 import { LOCAL_MACHINE } from "../../../shared/machines.ts";
 import type { TelemetryOpenWay } from "../../../shared/telemetry.ts";
@@ -1184,6 +1185,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     opening = null;
     comparison = null;
     markRemovedPc(attempt.offer.server_id, null);
+    clearPcRemoved(attempt.offer.server_id);
     openedBy = openWayOf(attempt);
     // change 8: the account key opened a PC that had turned this device's pairing down as revoked: that pairing is
     // forgotten, as the refusal would have done; the PC is not marked removed, it just let this device in

@@ -1,0 +1,114 @@
+/**
+ * PCs this device keeps out of its own list's opens: ones the person removed here ("Remove PC…" on a PC the desktop
+ * window opened by the account key: `here`) and ones that turned this device away as removed (a revoked pairing:
+ * `revoked`). Neither is a cache of something a server holds: the first is the person's decision on this device, the
+ * second a fact the PC told this device and only an open tells again. So they are kept across loads and updates, and
+ * every row of such a PC says Removed (pcRow, through PagePcs.usePagePcRow).
+ *
+ * A removal only words the row and keeps the page from opening the PC by itself. It grants and refuses nothing: the
+ * PC's own admission rules (its 24 h hold, introduced_only, the local_only gate) and E2EE are untouched, and Check
+ * again, a new pairing or Add still try the PC as before. An entry ends when this device opens the PC again, pairs
+ * with it again or adds it, or when the account lists it as admitted after the removal (`supersededBy`): the newer
+ * fact wins.
+ *
+ * Kept in a key of its own (docs/development.md, "Stored-format changes"). The front page's older record
+ * (`ovis-removed-pcs`, shellState.removedPcs, which its page still writes) is read as revoked entries; only its
+ * `removed` marks end here, its `hidden` ones (a Forget) are left to it.
+ */
+import { useSyncExternalStore } from "react";
+
+export const REMOVED_PCS_KEY = "ovis:removed-pcs";
+const OLDER_KEY = "ovis-removed-pcs";
+export const REMOVED_PCS_MAX = 64;
+
+export interface PcRemoval {
+  readonly server_id: string;
+  /** the account the desktop window opened it by (`here`); null for a pairing's PC, which is no one account's */
+  readonly account: string | null;
+  readonly why: "here" | "revoked";
+  /** when, in the account service's time (accountNow) */
+  readonly at: number;
+}
+
+const storage = (): Storage | undefined => globalThis.localStorage ?? globalThis.window?.localStorage;
+
+function older(): Record<string, unknown> {
+  let value: unknown;
+  try { value = JSON.parse(storage()?.getItem(OLDER_KEY) ?? "{}"); } catch { return {}; }
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
+function own(): PcRemoval[] {
+  let value: unknown;
+  try { value = JSON.parse(storage()?.getItem(REMOVED_PCS_KEY) ?? "[]"); } catch { return []; }
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry): PcRemoval[] => {
+    if (entry === null || typeof entry !== "object") return [];
+    const { server_id: id, account, why, at } = entry as Record<string, unknown>;
+    if (typeof id !== "string" || id.length === 0 || id.length > 200) return [];
+    if (account !== null && (typeof account !== "string" || account.length > 200)) return [];
+    if ((why !== "here" && why !== "revoked") || typeof at !== "number" || !Number.isFinite(at)) return [];
+    return [{ server_id: id, account, why, at }];
+  });
+}
+
+const listeners = new Set<() => void>();
+let snapshot: { key: string; list: readonly PcRemoval[] } = { key: "", list: [] };
+
+/** Every removal kept on this device: this store's, then the front page's older `removed` marks as revoked ones. */
+export function readRemovals(): readonly PcRemoval[] {
+  const kept = own();
+  const marked = Object.entries(older()).flatMap(([id, mark]): PcRemoval[] =>
+    mark === "removed" && !kept.some((entry) => entry.server_id === id) ? [{ server_id: id, account: null, why: "revoked", at: 0 }] : []);
+  const list = [...kept, ...marked];
+  const key = JSON.stringify(list);
+  if (key !== snapshot.key) snapshot = { key, list };
+  return snapshot.list;
+}
+
+function write(list: readonly PcRemoval[]): void {
+  try { storage()?.setItem(REMOVED_PCS_KEY, JSON.stringify(list.slice(-REMOVED_PCS_MAX))); } catch { /* not kept past this page */ }
+  for (const listener of listeners) listener();
+}
+
+/** Keeps a removal, in place of an earlier one of that PC for the same account. */
+export function markPcRemoved(removal: PcRemoval): void {
+  write([...own().filter((entry) => !(entry.server_id === removal.server_id && entry.account === removal.account)), removal]);
+}
+
+/** Ends every removal of the PC (this device opened, paired with or added it again), the older record's mark included. */
+export function clearPcRemoved(serverId: string): void {
+  const marks = older();
+  // the older record keeps its Forget (`hidden`): only its removed mark ends here
+  if (marks[serverId] === "removed") {
+    delete marks[serverId];
+    try { storage()?.setItem(OLDER_KEY, JSON.stringify(marks)); } catch { /* not kept past this page */ }
+  }
+  write(own().filter((entry) => entry.server_id !== serverId));
+}
+
+/** The removal that stands for the PC as `account` sees it: a pairing's (account null) holds for any. */
+export function pcRemoval(list: readonly PcRemoval[], serverId: string, account: string | null | undefined): PcRemoval | undefined {
+  return list.find((entry) => entry.server_id === serverId && (entry.account === null || entry.account === account));
+}
+
+/** Whether the account lists the PC as admitted (added, invited, or taken in again) after the removal: the newer fact wins. */
+export function supersededBy(removal: PcRemoval, pc: { readonly added_at?: string | null | undefined; readonly invited_at?: string | undefined }): boolean {
+  return [pc.added_at, pc.invited_at].some((at) => {
+    const time = Date.parse(at ?? "");
+    return Number.isFinite(time) && time > removal.at;
+  });
+}
+
+export function subscribeRemovals(listener: () => void): () => void {
+  listeners.add(listener);
+  const onStorage = (event: StorageEvent): void => {
+    if (event.key === REMOVED_PCS_KEY || event.key === OLDER_KEY || event.key === null) listener();
+  };
+  window.addEventListener("storage", onStorage);
+  return () => { listeners.delete(listener); window.removeEventListener("storage", onStorage); };
+}
+
+export function useRemovals(): readonly PcRemoval[] {
+  return useSyncExternalStore(subscribeRemovals, readRemovals, () => snapshot.list);
+}

@@ -1,5 +1,5 @@
 import { rowOnline } from "../lib/relay/pcRow.ts";
-import { CheckOpenAgain, useMachineRow } from "./PagePcs.tsx";
+import { CheckOpenAgain, AddBack, keepRemovedHere, useMachineRow, usePagePcs } from "./PagePcs.tsx";
 import { pcWordText } from "./relayPcState.tsx";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Download, EyeOff, Pencil, Plug, Plus, RefreshCw, Trash2, Unplug } from "lucide-react";
@@ -334,6 +334,7 @@ export function MyPcRows({ machines, account, accountPcs, accountReachable, onAc
   children?: ReactNode }) {
   const t = useT();
   const [removing, setRemoving] = useState<{ readonly machine: Machine; readonly name: string } | null>(null);
+  const page = usePagePcs();
   const local = machines.find((machine) => machine.kind === "local");
   const [ownId, setOwnId] = useState<string | null>(null);
   useEffect(() => {
@@ -372,7 +373,11 @@ export function MyPcRows({ machines, account, accountPcs, accountReachable, onAc
         {account !== null && <AccountPcRows pcs={fromAccount} onChanged={onAccountChanged} tails={tails} />}
       </ul>}
       {removing !== null && <ConfirmDialog title={t("Remove PC {name}?", { name: removing.name })} body={t(pairedPc(removing.machine) ? "Removes this PC here. To end its access too, revoke it under Settings → PCs & devices on that PC." : "Removes this registration. Remote sessions keep running.")} confirmLabel={t("Remove PC")}
-        onConfirm={async () => { await machineRequest(`/${encodeURIComponent(removing.machine.id)}`, "DELETE"); setRemoving(null); }} onClose={() => setRemoving(null)} />}
+        onConfirm={async () => {
+          await machineRequest(`/${encodeURIComponent(removing.machine.id)}`, "DELETE");
+          keepRemovedHere(page.desktop, removing.machine);
+          setRemoving(null);
+        }} onClose={() => setRemoving(null)} />}
     </>
   );
 }
@@ -417,6 +422,7 @@ export function MyPcRow({ machine, outside, items, rename = null, tail, selected
         {why && <span className="settings-description devices-outside-why">{t("Sign in to this account in that PC's own Ovis, and it is reached through the relay instead.")}</span>}
       </div>
       <CheckOpenAgain retry={row.retryOpen} />
+      <AddBack run={row.addBack} />
       {managed && <div className="devices-actions">
         <button ref={menuButton} type="button" className="btn btn-ghost devices-row-menu" aria-haspopup="menu" aria-expanded={menu !== null}
           onClick={(event) => setMenu({ anchor: event.currentTarget, point: undefined })}>{t("Manage {name}", { name: machine.name })}</button>

@@ -290,6 +290,7 @@ const BASE: Record<string, string> = {
   "Check now": "今すぐ確認",
   "Tailscale isn't installed.": "Tailscale が入っていません。",
   "Check again": "再確認",
+  "Add back": "再び追加",
   "Other PCs": "ほかの PC",
   "Unnamed PC": "名前のないPC",
   "Relay": "リレー",

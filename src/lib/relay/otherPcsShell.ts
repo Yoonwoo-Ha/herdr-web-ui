@@ -17,7 +17,8 @@ import { OtherPcs, type AccountOtherPc, type OtherPcsDeps } from "./otherPcs.ts"
 import { accountOpenablePcs, accountOtherRows } from "./pcPick.ts";
 import { pairingTakesOver } from "./pcHub.ts";
 import type { ProbeTarget } from "./pcStatus.ts";
-import { offerOf, type AccountView } from "./shellState.ts";
+import { markPcRemoved } from "./removedPcs.ts";
+import { failureOf, forgetsDevice, offerOf, type AccountView } from "./shellState.ts";
 import { openRelayTransport } from "./transport.ts";
 
 /**
@@ -51,9 +52,16 @@ export function shellOtherPcs({ label, directSocket, directTailnet, account, ope
       const accountWay = opens !== undefined && key !== null && key.account === opens.account && account?.signedInAs?.account === opens.account
         ? { ...opens.target, key } : undefined;
       const paired = device !== undefined && device.device_id !== null ? device : undefined;
+      // only this device's own pairing can be revoked by the PC: kept as removed (removedPcs) past this page, an update
+      // included, as the front page keeps its own PC's. The account key's refusal is the account's word, not kept here
+      const revoked = (error: Error): void => {
+        if (forgetsDevice(failureOf(error, { code: false, paired: true }))) markPcRemoved({ server_id: serverId, account: null, why: "revoked", at: Date.now() });
+      };
       const byPairing = async (way: "saved_pairing" | "saved_fallback") => {
         if (paired === undefined) throw new Error("not paired on this device");
-        const opened = await open(offerOf(paired), { store: indexedDeviceStore, label, signal, onFatal: fatal, ...direct });
+        let opened: Awaited<ReturnType<typeof open>>;
+        try { opened = await open(offerOf(paired), { store: indexedDeviceStore, label, signal, onFatal: (error) => { revoked(error); fatal(error); }, ...direct }); }
+        catch (error) { if (error instanceof Error) revoked(error); throw error; }
         countOpen(way);
         return opened;
       };

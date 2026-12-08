@@ -281,7 +281,7 @@ it("says on the desktop's link row why an account PC that answers could not be o
   // the window's own list (useDesktopKeyPcs): Office answers its checks, and its tunnel's open ran out of time
   const keyPcs = (failures: DesktopKeyPcs["failures"]): DesktopKeyPcs => ({
     pcs: [{ server_id: officeId, name: "Office" }], status: new Map([[officeId, { kind: "answered", route: "relay", rttMs: 3 } as const]]),
-    failures, accountOff: new Set(), recheck: (serverId) => { asked.push(serverId); }, signInAgain: null,
+    failures, accountOff: new Set(), recheck: (serverId) => { asked.push(serverId); }, signInAgain: null, account: undefined, remove: () => {}, restore: () => {},
   });
   const draw = (failures: DesktopKeyPcs["failures"]) => page.render(<SettingsProvider><PagePcs shown desktop={keyPcs(failures)}>{createElement(MachineSidebar, {
     machines: [local], selectedMachineId: "local", selectedPaneId: null, activity, actions,

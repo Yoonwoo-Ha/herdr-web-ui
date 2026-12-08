@@ -13,7 +13,7 @@ import { pcRow, type PcRow } from "../lib/relay/pcRow.ts";
 import type { PcStatus } from "../lib/relay/pcStatus.ts";
 import { serverScopePath } from "../lib/shellMode.ts";
 import { ConnectionLine } from "./ConnectionLine.tsx";
-import { CheckOpenAgain, usePagePcRow } from "./PagePcs.tsx";
+import { CheckOpenAgain, AddBack, usePagePcRow } from "./PagePcs.tsx";
 import { outOfReachReason, pcWordText } from "./relayPcState.tsx";
 import { StatusDot } from "./StatusDot.tsx";
 
@@ -183,7 +183,7 @@ export function AccountPcRows({ pcs, onChanged, tails }: { readonly pcs: readonl
         <span className="settings-label">{pc.name}<NameTail tail={tails?.get(pc.server_id)} /><span className="devices-kind">PC</span></span>
         <span className="settings-description">{listedPcStateText(pc, t, row)}</span>
       </div>
-      <CheckOpenAgain retry={row.retryOpen} />
+      <CheckOpenAgain retry={row.retryOpen} /><AddBack run={row.addBack} />
     </li>;
   });
 }
@@ -246,7 +246,7 @@ export function AccountPcList({ pcs, onJoin, status }: { readonly pcs: readonly 
               : pc.join && onJoin
                 ? <button type="button" className="relay-shell-pc account-pc-join" onClick={() => onJoin(pc)}>{body}<ChevronRight className="relay-shell-pc-glyph" aria-hidden="true" /></button>
                 : <div className="relay-shell-pc account-pc-waiting">{body}</div>}
-            <CheckOpenAgain retry={row.retryOpen} />
+            <CheckOpenAgain retry={row.retryOpen} /><AddBack run={row.addBack} />
           </li>
         );
       })}

@@ -58,16 +58,19 @@ export function HeaderPcSwitch({ name, className, machines, listed = machines, s
       id: `pc:${machine.id}`, label: tailedName(machine.name, tails.get(machine.id)), icon: Monitor,
       ...(machine.id === selectedMachineId ? { checked: true } : {}),
       ...(row.word === "on" ? {} : { hint: pcWordText(row.word, t) }),
-      ...(row.retryOpen ? { aside: { label: t("Check again"), icon: RefreshCw, run: row.retryOpen } } : {}),
+      ...(row.addBack ? { aside: { label: t("Add back"), icon: Plus, run: row.addBack } } : row.retryOpen ? { aside: { label: t("Check again"), icon: RefreshCw, run: row.retryOpen } } : {}),
       run: () => { if (machine.id !== selectedMachineId) onPick(machine.id, lastViewedPane("pc", machine.id, machine.id) ?? null); },
     };
   });
   for (const pc of links) {
     const row = rowReach(page, pc.server_id, page.failures.get(pc.server_id), page.reasons.get(pc.server_id));
+    // a PC removed here: its one way back, as on every surface (PagePcs.addBack)
+    const back = row.word === "removed" ? page.addBack(pc.server_id) : undefined;
     items.push({
       id: `link:${pc.server_id}`, label: tailedName(pc.name ?? t("Unnamed PC"), tails.get(`link:${pc.server_id}`)), icon: Monitor,
       ...(row.word === "on" ? {} : { hint: pcWordText(row.word, t) }),
-      ...(row.actions.recheck && !page.watching ? { aside: { label: t("Check again"), icon: RefreshCw, run: () => page.recheck(pc.server_id) } } : {}),
+      ...(back ? { aside: { label: t("Add back"), icon: Plus, run: back } }
+        : row.actions.recheck && !page.watching ? { aside: { label: t("Check again"), icon: RefreshCw, run: () => page.recheck(pc.server_id) } } : {}),
       run: () => window.location.assign(serverScopePath(pc.server_id)),
     });
   }

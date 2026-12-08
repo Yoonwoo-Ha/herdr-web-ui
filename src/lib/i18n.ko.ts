@@ -288,6 +288,7 @@ const BASE: Record<string, string> = {
   "Check now": "지금 확인",
   "Tailscale isn't installed.": "Tailscale이 없어요.",
   "Check again": "다시 확인",
+  "Add back": "다시 추가",
   "Other PCs": "다른 PC",
   "Unnamed PC": "이름 없는 PC",
   "Relay": "릴레이",

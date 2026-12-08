@@ -7,6 +7,7 @@ import { ACCOUNT_PCS_CHANGED_EVENT, myPcs } from "./myPcs.ts";
 import { ApiError, checkAccountPcs, pairAccountPc, startAccountPc, type AccountPcEntry, type AccountPcState } from "../api.ts";
 import { useT } from "../i18n.ts";
 import { deviceOs } from "../phone.ts";
+import { clearPcRemoved } from "../relay/removedPcs.ts";
 
 /** One of the account's PCs as the sidebar lists it. */
 export type AccountPcRow = AccountPcEntry & { readonly new_until?: string | null; readonly new_until_unreadable?: true };
@@ -562,6 +563,8 @@ export function useAccountPcs({ machines, source, enabled = true, expect, refres
       const machine = await pairAccountPc(ticket, () => setPairing((current) => current?.abort === abort ? { ...current, waiting: true } : current), abort.signal);
       if (running.current === abort) running.current = null;
       setPairing(null);
+      // added again: a removal of it on this device ends (removedPcs)
+      clearPcRemoved(pc.server_id);
       onAdded(machine);
     } catch (error) {
       if (running.current === abort) running.current = null;
