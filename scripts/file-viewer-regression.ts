@@ -337,7 +337,37 @@ try {
     const record = window as unknown as { longTasks: number[] };
     record.longTasks = [];
     new PerformanceObserver((list) => { for (const entry of list.getEntries()) record.longTasks.push(entry.duration); }).observe({ type: "longtask" });
+    // what the viewer's history did, for a wait on it that times out (viewerWait): the last steps, each with the time and where history stood
+    const trace: string[] = [];
+    (window as unknown as { historyTrace: string[] }).historyTrace = trace;
+    const keys = (state: unknown) => state !== null && typeof state === "object" ? Object.keys(state).join(",") : String(state);
+    const navigation = (window as unknown as { navigation?: { currentEntry?: { index: number } | null; traverseTo(key: string): unknown; addEventListener(type: string, listener: () => void): void } }).navigation;
+    const note = (what: string) => {
+      trace.push(`${Math.round(performance.now())} ${what} len=${history.length} at=${navigation?.currentEntry?.index} viewer=${document.querySelectorAll(".file-viewer").length}`);
+      if (trace.length > 40) trace.shift();
+    };
+    for (const name of ["pushState", "replaceState"] as const) {
+      const original = history[name].bind(history);
+      history[name] = (state, unused, url) => { original(state, unused, url); note(`${name} [${keys(state)}]`); };
+    }
+    const go = history.go.bind(history);
+    history.go = (delta) => { note(`go(${delta})`); go(delta); };
+    if (navigation) {
+      const traverseTo = navigation.traverseTo.bind(navigation);
+      navigation.traverseTo = (key) => { note("traverseTo"); return traverseTo(key); };
+      navigation.addEventListener("navigatesuccess", () => note("navigatesuccess"));
+      navigation.addEventListener("navigateerror", () => note("navigateerror"));
+    }
+    window.addEventListener("popstate", (event) => note(`popstate [${keys(event.state)}]`), true);
   });
+  /** A wait on the file viewer that says, when it times out, what history did on the way (the trace above). */
+  const viewerWait = async (step: string, wait: Promise<unknown>): Promise<void> => {
+    try { await wait; } catch (error) {
+      const trace = await page.evaluate(() => [...(window as unknown as { historyTrace: string[] }).historyTrace, `now ${Math.round(performance.now())} state [${Object.keys(history.state ?? {}).join(",")}] focus ${document.activeElement?.tagName}.${document.activeElement?.className}`])
+        .catch((reason: unknown) => [`no trace: ${String(reason)}`]);
+      throw new Error(`${step}: ${error instanceof Error ? error.message : String(error)}\nhistory:\n${trace.join("\n")}`, { cause: error });
+    }
+  };
   // a freeze these guard lasts many seconds (the slow Markdown file highlighted on the page's own
   // thread held it past a 10s click); a loaded CI runner stretches the app's ordinary work to just
   // over 1s (1065ms seen on CI), which is no freeze
@@ -463,18 +493,18 @@ try {
   console.log("PASS mobile Back closes a playable video and preserves the chat document and draft");
 
   await page.goForward();
-  await preview.waitFor();
+  await viewerWait("Forward restores the video", preview.waitFor());
   await preview.getByRole("button", { name: "Close file", exact: true }).click();
-  await preview.waitFor({ state: "hidden" });
+  await viewerWait("X closes the video", preview.waitFor({ state: "hidden" }));
   await videoLink.click();
-  await preview.waitFor();
+  await viewerWait("the link opens the video again", preview.waitFor());
   assert.equal(await page.evaluate(() => history.length), baseline + 1);
   await page.keyboard.press("Escape");
-  await preview.waitFor({ state: "hidden" });
+  await viewerWait("Escape closes the video", preview.waitFor({ state: "hidden" }));
   await videoLink.click();
-  await preview.waitFor();
+  await viewerWait("the link opens the video once more", preview.waitFor());
   await page.locator(".file-viewer-scrim").evaluate((scrim) => scrim.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })));
-  await preview.waitFor({ state: "hidden" });
+  await viewerWait("a scrim press closes the video", preview.waitFor({ state: "hidden" }));
   console.log("PASS Forward restores the viewer; X, Escape and scrim close consume its entry");
 
   await page.setViewportSize({ width: 320, height: 700 });
@@ -1121,21 +1151,21 @@ try {
   console.log("PASS text preview survives reload; closed viewers leave normal Back navigation intact");
   await page.goto(`${origin}/?pane=${encodeURIComponent(pane)}`);
   await page.getByRole("button", { name: "file URI notes", exact: true }).tap().catch(pageStateOn(page, "tap the chat's file URI link after a fresh load", "file URI notes"));
-  await page.locator(".file-viewer-text").waitFor();
+  await viewerWait("the file URI label opens the file", page.locator(".file-viewer-text").waitFor());
   assert.match(await page.locator(".file-viewer-text").innerText(), /File preview history regression/);
   console.log("PASS Chat file URI label opens file content through touch");
   await page.getByRole("button", { name: "Close file", exact: true }).click();
-  await page.locator(".file-viewer").waitFor({ state: "hidden" });
+  await viewerWait("Close file closes the file", page.locator(".file-viewer").waitFor({ state: "hidden" }));
   await page.getByRole("button", { name: "folder", exact: true }).tap();
-  await page.locator(".file-viewer .dir-browser").waitFor();
+  await viewerWait("the folder URI opens the folder", page.locator(".file-viewer .dir-browser").waitFor());
   await page.locator(".file-viewer .dir-browser").getByRole("button", { name: /notes.txt/ }).tap();
-  await page.locator(".file-viewer-text").waitFor();
+  await viewerWait("the folder's notes.txt opens", page.locator(".file-viewer-text").waitFor());
   assert.match(await page.locator(".file-viewer-text").innerText(), /File preview history regression/);
   console.log("PASS Chat folder URI opens directory browser through touch");
   await page.getByRole("button", { name: "Close file", exact: true }).click();
-  await page.locator(".file-viewer").waitFor({ state: "hidden" });
+  await viewerWait("Close file closes the folder's file", page.locator(".file-viewer").waitFor({ state: "hidden" }));
   await page.getByRole("button", { name: new URL(`file://${join(root, "notes.txt")}`).href, exact: true }).tap();
-  await page.locator(".file-viewer-text").waitFor();
+  await viewerWait("the plain file URI opens the file", page.locator(".file-viewer-text").waitFor());
   assert.match(await page.locator(".file-viewer-text").innerText(), /File preview history regression/);
   console.log("PASS Chat plain file URI opens content through touch");
   await page.getByRole("button", { name: "Close file", exact: true }).click();
