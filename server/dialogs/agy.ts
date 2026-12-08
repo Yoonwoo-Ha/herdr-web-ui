@@ -105,6 +105,28 @@ export function agyWriteInWaits(screen: string): boolean {
   return agyWriteInEditor(screen) !== null;
 }
 
+/** Antigravity's status row under its input box: its hint at the left, or the model alone at the right with a panel open */
+const AGY_STATUS_ROW_RE = /^(?:\? for shortcuts|esc to cancel)\b|^[\p{L}\p{N}][\p{L}\p{N} ._()+/-]* · [a-z-]+(?: · \d+ tasks?\(s\) · \/tasks)?$/u;
+
+/**
+ * Why an Antigravity pane that reads blocked shows no dialog a reader knows yet. Antigravity tells its own question
+ * blocked (OSC 7501), so herdr can say so while the screen still ends with its input box (`box`: `>` between two rules,
+ * only its task tray and status row under it), its last reply's numbered rows above, or with a frame of the dialog
+ * that holds its rows and key hint but not yet the question `parseAgyQuestion` reads (`ask`). A generic card would
+ * answer either with keys that are not the question's; `ask` may also be a question no frame of which is read whole.
+ */
+export function agyCardPending(screen: string): "box" | "ask" | null {
+  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/);
+  const hintIndex = findLastIndex(lines, (_, index) => AGY_ASK_HINT_RE.test(wrapped(lines, index)));
+  if (hintIndex >= 0 && agyHintEndsScreen(lines, hintIndex, AGY_ASK_HINT_RE)) return "ask";
+  const box = findLastIndex(lines, (line, index) => /^>(?:\s|$)/.test(line.trim()) && SOLID_RULE_RE.test(cleanLine(lines[index - 1] ?? "")));
+  const bottom = box < 0 ? -1 : lines.findIndex((line, index) => index > box && SOLID_RULE_RE.test(cleanLine(line)));
+  if (bottom < 0) return null;
+  const under = lines.slice(bottom + 1).map(cleanLine).filter(Boolean);
+  return under.length > 0 && AGY_STATUS_ROW_RE.test(under.at(-1)!)
+    && under.slice(0, -1).every((line) => SOLID_RULE_RE.test(line) || line.startsWith("● ")) ? "box" : null;
+}
+
 /**
  * The open `Write-in...` editor: its `Your answer:` label (the nearest above the hint, however many rows a long answer
  * wraps onto) and its input rows, with the first row's `> ` taken off. Antigravity 1.5.19 marks no row: the field is

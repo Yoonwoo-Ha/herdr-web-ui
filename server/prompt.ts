@@ -36,7 +36,7 @@ import { executeInteractionPlan } from "./dialogs/interaction-plan.ts";
 import { copilotQuestion, copilotQuestionCommand } from "./dialogs/copilot-question.ts";
 import { liveScreen, parsePrompt, promptTailIsActive } from "./dialogs/live.ts";
 import { LETTA_SEARCH_MAX, lettaPick, lettaSearchShown } from "./dialogs/letta.ts";
-import { agyCustomEditorMatches, agySameQuestion, parseAgyQuestion } from "./dialogs/agy.ts";
+import { agyCardPending, agyCustomEditorMatches, agySameQuestion, parseAgyQuestion } from "./dialogs/agy.ts";
 import { codexAsyncAnswerMatches, parseCodexNotes } from "./dialogs/codex.ts";
 import { dshFreeTextRow, dshTypedText } from "./dialogs/dsh.ts";
 import { sameText } from "./dialogs/omo.ts";
@@ -848,6 +848,7 @@ export async function readPrompt(paneId: string, codexHome?: string, openCodeSta
   for (const known of answerTurns.keys()) if (!panes.some((candidate) => candidate.pane_id === known)) answerTurns.delete(known);
   for (const known of heldCandidates.keys()) if (!panes.some((candidate) => candidate.pane_id === known)) heldCandidates.delete(known);
   for (const known of chatSent.keys()) if (!panes.some((candidate) => candidate.pane_id === known)) chatSent.delete(known);
+  for (const known of agyAskSeen.keys()) if (!panes.some((candidate) => candidate.pane_id === known)) agyAskSeen.delete(known);
   openCodeState.reconcile(panes, before);
   const pane = panes.find((candidate) => candidate.pane_id === paneId);
   if (!pane) throw new HerdrError("pane_not_found", `pane ${paneId} not found`);
@@ -903,7 +904,26 @@ function waitStatus(pane: HerdrPane, agent: string): HerdrPane["agent_status"] {
   return titleStatus(agent, pane.terminal_title) === "blocked" ? "blocked" : pane.agent_status;
 }
 
+/**
+ * How long an Antigravity question's key hint may end the screen, its question not read whole, before the generic card
+ * answers it (agyCardPending `ask`): a frame drawn in part is whole a read or two later (the prompt monitor reads every
+ * 500 ms), a question taller than the pane, its header scrolled off, never is.
+ */
+const AGY_DRAW_MS = 1_500;
+/** when each pane's unread Antigravity question was first seen */
+const agyAskSeen = new Map<string, number>();
+
+function agyAwaitsDraw(paneId: string, screen: string): boolean {
+  const pending = agyCardPending(screen);
+  if (pending !== "ask") agyAskSeen.delete(paneId);
+  if (pending !== "ask") return pending === "box";
+  const since = agyAskSeen.get(paneId) ?? Date.now();
+  agyAskSeen.set(paneId, since);
+  return Date.now() - since < AGY_DRAW_MS;
+}
+
 async function fallbackCard(paneId: string, agent: string, status: string | undefined, known: { prompt: InteractivePrompt | null; screen?: string; suppressFallback?: true }): Promise<{ prompt: InteractivePrompt | null; screen: string } | null> {
+  if (known.prompt !== null || status !== "blocked") agyAskSeen.delete(paneId);
   // A custom form just answered can close before Herdr stops reporting blocked. Its hint may
   // outlive the widget, but that is no input to offer as fallback keys. Known next steps still
   // show immediately; only an unrecognized screen waits for this bounded settling window.
@@ -921,7 +941,9 @@ async function fallbackCard(paneId: string, agent: string, status: string | unde
   // and for a second or two after it closes
   if ((agent === "codex" && codexQuestionsCollapsed(screen)) || registry.waits(agent, screen)
     || (agent === "omp" && ompFormOnScreen(screen))
-    || (agent === "claude" && claudeInputBoxEndsScreen(screen))) return { prompt: null, screen };
+    || (agent === "claude" && claudeInputBoxEndsScreen(screen))
+    // nor an Antigravity question before its dialog is drawn whole: its own card follows a read later (agyAwaitsDraw)
+    || (agent === "agy" && agyAwaitsDraw(paneId, screen))) return { prompt: null, screen };
   // nor the keys of a dialog Antigravity or Devin left above the shell they exited to
   if ((agent === "agy" || agent === "devin") && (await idleShellHoldsInput(paneId))) return { prompt: null, screen };
   const fallback = parseFallbackPrompt(agent, screen);
