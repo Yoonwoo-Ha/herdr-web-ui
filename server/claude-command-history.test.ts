@@ -607,9 +607,16 @@ it("gives each turn of a transcript it keeps open a slice of its own", async () 
   const runs: number[] = [];
   let probing = true;
   const probe = () => { runs.push(waited); if (probing) setImmediate(probe); };
-  release.push(() => { probing = false; });
+  let answered = "no answer yet";
+  // a run cut off by the test's timeout (seen on a hosted Windows runner, #5454) says how far the read got
+  release.push(() => {
+    if (probing) console.error(`the read was cut off: ${waited} of the file's windows read, ${runs.length} event loop turns, the last turns at ${runs.slice(-6).join(", ")}, answer: ${answered}`);
+    probing = false;
+  });
   probe();
-  expect((await waitCommandHistory(s.path, s.limit(), 60_000))!.complete).toBe(true);
+  const evidence = await waitCommandHistory(s.path, s.limit(), 60_000);
+  answered = JSON.stringify(evidence && { complete: evidence.complete });
+  expect(evidence!.complete).toBe(true);
   probing = false;
   expect(waited).toBeGreaterThan(16);
   const held = runs.slice(1).map((at, index) => at - runs[index]!).filter((ms) => ms > 0);
