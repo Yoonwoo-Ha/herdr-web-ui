@@ -26,6 +26,7 @@ import {
   rubberBand,
   stepSpring,
   truncateOrbitLabel,
+  truncateTailedLabel,
   ZERO_VECTOR,
   type OrbitModel,
   type OrbitNode,
@@ -390,7 +391,7 @@ const OrbitCanvas = memo(function OrbitCanvas({ model, pending, showAgents, sele
                   {node.status !== null && <OrbitStatusGlyph state={node.status} x={statusOffset} y={statusOffset} />}
                 </g>
                 <text y={nodeRadius + 14} textAnchor="middle" className="relay-orbit-label">
-                  {truncateOrbitLabel(node.label, layout.labelChars)}
+                  {truncateTailedLabel(node.label, node.tail, layout.labelChars)}
                 </text>
                 {node.subtitle !== "" && (
                   <text y={nodeRadius + 27} textAnchor="middle" className={`relay-orbit-sub${subTone}`}>
@@ -408,7 +409,7 @@ const OrbitCanvas = memo(function OrbitCanvas({ model, pending, showAgents, sele
               <Laptop x={-9} y={-9} width={18} height={18} aria-hidden="true" />
             </g>
             <text y={42} textAnchor="middle" className="relay-orbit-label">
-              {truncateOrbitLabel(model.center.label, 18)}
+              {truncateTailedLabel(model.center.label, model.center.tail, 18)}
             </text>
             <text y={55} textAnchor="middle" className="relay-orbit-sub">
               {truncateOrbitLabel(centerSub, 22)}

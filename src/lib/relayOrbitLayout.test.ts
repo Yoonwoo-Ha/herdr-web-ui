@@ -20,6 +20,7 @@ import {
   PULL_REACH,
   rubberBand,
   stepSpring,
+  truncateTailedLabel,
   ZERO_VECTOR,
 } from "./relayOrbitLayout.ts";
 
@@ -333,6 +334,15 @@ describe("buildOrbitModel", () => {
     const acct = model.nodes[0]!;
     expect([acct.connected, acct.offline, acct.status]).toEqual([false, false, null]);
     expect(acct.subtitle).toMatch(/^Last seen /);
+  });
+});
+
+describe("truncateTailedLabel", () => {
+  it("shortens a long name before its tail, so two PCs of one long name still read apart in a node's room", () => {
+    const drawn = ["81e6", "6008"].map((tail) => truncateTailedLabel(`devswha-desktop · ${tail}`, tail, 13));
+    expect(drawn).toEqual(["devsw… · 81e6", "devsw… · 6008"]);
+    // a name with no twin is shortened as any label is
+    expect(truncateTailedLabel("devswha-desktop", undefined, 13)).toBe("devswha-desk…");
   });
 });
 

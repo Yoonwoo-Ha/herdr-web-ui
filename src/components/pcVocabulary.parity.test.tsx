@@ -304,6 +304,29 @@ function sidebarAndMapPcs() {
   return { sidebar, map, head: page.one(".relay-orbit-summary").textContent };
 }
 
+it("names PCs of one name on the map by the tails the sidebar tells them apart with", async () => {
+  await RelayOrbitStage.preload();
+  const devices = createDeviceListStore();
+  devices.set([]);
+  const [first, second, linked] = ["81e6", "6008", "9abc"].map((start) => start + "0".repeat(28));
+  const twin = (key: string, server: string) => ({ ...machine, id: key, server_id: server, name: "Twin", relay: { server_id: server, relay: "wss://relay.example" } });
+  const roster: Machine[] = [{ ...machine, id: "here", kind: "local", name: "Local" } as Machine, twin("twin-1", first!), twin("twin-2", second!)];
+  // a third of that name the desktop window opens by its key, which no tree stands for: a link row
+  await view(<PagePcs shown desktop={{ pcs: [{ server_id: linked!, name: "Twin" }], failures: new Map(), status: new Map<string, PcStatus>([[linked!, answered]]), accountOff: new Set(), signInAgain: null, recheck: noop } as unknown as Parameters<typeof PagePcs>[0]["desktop"]}>
+    {tree(roster)}
+    <RelayOrbitMap machines={roster} devices={devices} relayStatus={null} watching={false} guest={false} selectedTarget={null} onSelectTarget={noop} />
+  </PagePcs>);
+  const tailed = (name: string, row: Element) => `${name} ${row.querySelector(".machine-kind:not([data-way])")?.textContent ?? ""}`.trim();
+  const sidebar = [
+    ...[...page.container.querySelectorAll(".machine-list [aria-label^='PC ']")].filter((group) => group.getAttribute("aria-label") !== "PC Local")
+      .map((group) => tailed(group.getAttribute("aria-label")!.slice("PC ".length), group)),
+    ...[...page.container.querySelectorAll("li.shell-pc")].map((link) => tailed(link.querySelector(".shell-pc-name")!.textContent!, link)),
+  ].sort();
+  const map = [...page.container.querySelectorAll("[data-orbit-node]")].map((node) => node.getAttribute("aria-label")!.split(", ")[0]).sort();
+  expect(sidebar).toEqual(["Twin · 6008", "Twin · 81e6", "Twin · 9abc"]);
+  expect(map).toEqual(sidebar);
+});
+
 it("draws on the map every other PC the sidebar lists, its trees and its link rows, each with the sidebar's word", async () => {
   await RelayOrbitStage.preload();
   const devices = createDeviceListStore();
