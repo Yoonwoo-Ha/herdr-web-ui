@@ -89,6 +89,32 @@ it("the tree reads its actual relay session, not the directory or a synthetic ch
 
 });
 
+it("an open tree of a PC the page's check found off reads Off with Check again, over the session still trying", async () => {
+  const calls: string[] = [];
+  for (const state of ["reconnecting", "connecting"] as const) {
+    calls.length = 0;
+    // a group of its own: Check again holds a pressed group for a few seconds (MachineOffLine), and no other case shares it
+    await view(<PagePcs shown desktop={{ pcs: [desk], failures: new Map(), status: new Map([[id, off]]), accountOff: new Set(), signInAgain: null, recheck: key => calls.push(key) }}>
+      {tree([{ ...machine, id: `open-tree-${state}`, relay: { server_id: id, relay: "wss://relay.example" }, state }])}</PagePcs>);
+    const group = page.one(".machine-group");
+    expect(group.querySelector(".machine-state-word")?.textContent).toBe("Off");
+    expect(group.querySelector(".machine-state-detail")?.textContent).toStartWith(" · The relay answered, but the PC did not. Checked ");
+    expect(page.one(".machine-offline-toggle").textContent).toBe("1 PC off");
+    await act(async () => page.one<HTMLButtonElement>(".machine-recheck").click());
+    expect(calls).toEqual([id]);
+  }
+});
+
+it("a relay PC the server found off offers Check again on its row, as every off row does", async () => {
+  const office: Machine = { ...machine, name: "Office", state: "reconnecting", error: "The PC did not answer through the relay" };
+  for (const node of [tree([office]), <PagePcs shown desktop={{ pcs: [desk], failures: new Map(), status: new Map(), accountOff: new Set(), signInAgain: null, recheck: noop }}>{tree([office])}</PagePcs>]) {
+    await view(node);
+    const group = page.one('[aria-label="PC Office"]');
+    expect(group.querySelector(".machine-state-word")?.textContent).toBe("Off");
+    expect(group.querySelector(".machine-recheck")?.textContent).toBe("Check again");
+  }
+});
+
 it("the page heading for an offline or unresponsive PC matches the corresponding link row", () => {
   // and its button is the one every list offers for that PC: Check again, not a word of its own
   for (const [failure, word] of [["pc-offline", "Off"], ["pc-unresponsive", "Could not reach this machine"], ["relay-unreachable", "Could not reach this machine"]] as const) {
@@ -240,7 +266,8 @@ it("all PC-page lists show a failed desktop open over an answer and retry the sa
   expect([...page.container.querySelectorAll("button")].filter(button => button.textContent === "Check again")).toHaveLength(4);
   status.set(id, answered);
   await draw(new Map());
-  expect(words()).toEqual(["On", "Seen recently · In your account", "On · Same Wi-Fi, direct · 3 ms", "On"]);
+  // the page's own check of its PC is the same fact in every list: none says only "Seen recently" beside an On
+  expect(words()).toEqual(["On", "On", "On · Same Wi-Fi, direct · 3 ms", "On"]);
   expect(page.container.textContent).not.toContain("Check again");
 });
 

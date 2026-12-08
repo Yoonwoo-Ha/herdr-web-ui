@@ -155,14 +155,19 @@ export function useWindowPcTunnels({ enabled, publicKey, store, reread }: Window
           }, NO_ROSTER_MS));
         }
       };
+      // Check again offers the PC anew; its failure stays said until that open's outcome replaces it (opened, or a new
+      // failure), so the row never reads the probe's On for the moment between the press and the open
       const press = (serverId: string): void => {
         if (attempts.get(serverId)?.state !== "failed") return;
         attempts.delete(serverId);
-        retried(serverId);
+        retryStopped(serverId);
         offerAnswered.current?.();
       };
       const retried = (serverId: string): void => {
         reasonFor(serverId);
+        retryStopped(serverId);
+      };
+      const retryStopped = (serverId: string): void => {
         failures.delete(serverId);
         clearTimeout(openRetries.get(serverId));
         openRetries.delete(serverId);

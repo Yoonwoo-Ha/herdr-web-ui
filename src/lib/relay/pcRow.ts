@@ -66,6 +66,9 @@ function rowWord(facts: PcRowFacts, reach: PcReachability["reach"], firstCheck: 
     return failure === undefined || failure === "pc-offline" ? "off" : "failed";
   }
   if (facts.session) {
+    // A session that is not up says only that it is trying; a check that reached the relay and found no PC says the PC is
+    // off, however long the session goes on trying (a stale reconnect never hides a fresh pc_online=false).
+    if (facts.session.state !== "connected" && reach.kind === "off" && reach.reason === "pc") return "off";
     if (facts.session.away) return facts.session.away === "off" ? "off" : "failed";
     switch (facts.session.state) {
       case "connected": return "on";
@@ -108,7 +111,7 @@ export function pcRow(facts: GateFacts | DisplayOnly): PcRow | (PcRow & { readon
     failure,
     actions: {
       add: facts.canAdd === true && word === "on",
-      recheck: facts.canRecheck === true && ((facts.failure !== undefined && facts.openReason === undefined) || !facts.session || facts.session.away !== null) && (word === "off" || word === "failed" || word === "unknown" || (word === "update" && failure === "needs-update")),
+      recheck: facts.canRecheck === true && ((facts.failure !== undefined && facts.openReason === undefined) || !facts.session || facts.session.away !== null || (word === "off" && facts.session.state !== "connected")) && (word === "off" || word === "failed" || word === "unknown" || (word === "update" && failure === "needs-update")),
     },
     ...status, off: status.reach.kind === "off", firstCheck, word, dot: DOT[word], check: found ?? facts.probe,
     answer: found?.kind === "answered" ? found : undefined,

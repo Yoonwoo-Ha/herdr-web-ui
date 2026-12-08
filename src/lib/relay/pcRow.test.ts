@@ -40,6 +40,17 @@ it("keeps a paired PC this device saw too old on Update though a check answers, 
   expect(pcRow({ pc, savedOutdated: false, probe }).word).toBe("on");
 });
 
+it("says Off with Check again for a session still trying once a check found no PC, never for a session that is up", () => {
+  const off = { kind: "offline", reason: "pc", at: 1 } as const;
+  const session = (state: "connected" | "connecting" | "reconnecting" | "disconnected" | "error") => ({ resting: false, errorState: state === "error", state, away: null, update: false });
+  for (const state of ["connecting", "reconnecting", "disconnected", "error"] as const) {
+    expect(pcRow({ session: session(state), probe: off, canRecheck: true })).toMatchObject({ word: "off", off: true, actions: { recheck: true } });
+  }
+  expect(pcRow({ session: session("connected"), probe: off, canRecheck: true })).toMatchObject({ word: "on", actions: { recheck: false } });
+  // a check that failed on this device's own way says nothing of the PC: the session goes on saying it is trying
+  expect(pcRow({ session: session("reconnecting"), probe: { kind: "offline", reason: "relay", at: 1 }, canRecheck: true }).word).toBe("reconnecting");
+});
+
 it("holds an unreadable window ahead of a live answer and a failed session, but never holds an existing pairing", () => {
   const facts = { probe: { kind: "answered", route: "lan", rttMs: 8 }, canAdd: true } as const;
   const pc = { new_until_unreadable: true } as const;

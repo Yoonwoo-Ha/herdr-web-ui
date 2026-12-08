@@ -902,6 +902,8 @@ it("fails an opened PC whose first roster brings no good entry in time (its herd
   const deadlineComes = () => act(async () => { for (const [id, expire] of [...deadlines]) { deadlines.delete(id); expire(); } });
   const opens = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
   let openCount = 0;
+  // the open Check again starts answers when the test says: until then its row is still the failed one
+  const secondOpen = Promise.withResolvers<void>();
   const closed = Promise.withResolvers<unknown>();
   let closes = 0;
   const window = { id: `account-${office.server_id}`, relay: { server_id: office.server_id, relay: office.relay } };
@@ -909,7 +911,7 @@ it("fails an opened PC whose first roster brings no good entry in time (its herd
     if (path === `${relayApi}/signs`) return signs((send) => send({ ready: true }));
     if (path === `${relayApi}/open` && init?.method === "POST") {
       opens[openCount++]?.resolve();
-      return Response.json({ machine: { id: window.id } });
+      return openCount === 2 ? secondOpen.promise.then(() => Response.json({ machine: { id: window.id } })) : Response.json({ machine: { id: window.id } });
     }
     if (path === `${relayApi}/close` && init?.method === "POST") {
       closes++;
@@ -932,6 +934,9 @@ it("fails an opened PC whose first roster brings no good entry in time (its herd
     await act(async () => { recheck(); });
     await bounded(opens[1]!.promise, 5_000);
     expect(openCount).toBe(2);
+    // the press says nothing new of the PC: the row keeps its failure, never the check's On, until the open answers
+    expect(link()).toBe("failed");
+    secondOpen.resolve();
     await bounded(armed[1]!.promise, 5_000);
     await setRoster([{ ...window, state: "connected" }, { id: "local", state: "connected" }]);
     expect({ deadlines: deadlines.size, link: link() }).toEqual({ deadlines: 0, link: "on" });

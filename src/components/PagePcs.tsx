@@ -1,7 +1,9 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import type { Machine } from "../../shared/machines.ts";
 import type { DesktopKeyPcs } from "../lib/account/desktopPcs.ts";
-import { currentOtherPcs, useAccountOtherPcs, useAccountPcsSettled, useOtherPcFailures, type AccountOtherPc, type OtherPcs } from "../lib/relay/otherPcs.ts";
+import { currentOtherPcs, otherPcServer, useAccountOtherPcs, useAccountPcsSettled, useOtherPcFailures, type AccountOtherPc, type OtherPcs } from "../lib/relay/otherPcs.ts";
 import { pcRow, type PcRow, type PcRowFacts } from "../lib/relay/pcRow.ts";
+import { pcSession } from "../lib/relay/pcSession.ts";
 import type { PcOpenReason } from "../lib/relay/pcOpenability.ts";
 import type { RelayFailure } from "../lib/relay/shellState.ts";
 import { serverIdOfPath, shellMode } from "../lib/shellMode.ts";
@@ -18,9 +20,13 @@ interface PagePcsView extends Pick<ShellPcsView, "status" | "accountOff" | "rech
   readonly reasons: ReadonlyMap<string, PcOpenReason>;
   /** a device that only watches: it may read why a PC failed, and is offered no retry of it anywhere */
   readonly watching: boolean;
+  /** whether this page checks and opens the PC `serverId` itself (its lists' PCs): its check and its Check again are the page's */
+  readonly owns: (serverId: string) => boolean;
 }
 const empty: ShellPcsView = { pcs: [], status: new Map(), accountOff: new Set(), recheck: () => {} };
-const PageContext = createContext<PagePcsView>({ ...empty, relayPage: false, hosted: empty, others: null, account: [], failures: new Map(), reasons: new Map(), watching: false });
+const PageContext = createContext<PagePcsView>({ ...empty, relayPage: false, hosted: empty, others: null, account: [], failures: new Map(), reasons: new Map(), watching: false, owns: () => false });
+const NO_ROWS: readonly Machine[] = [];
+const noSubscription = () => () => {};
 
 /** The PC page's existing owners. Settings and the sidebar share one sweep and retry the session that actually failed. */
 export function PagePcs({ desktop, shown, watching = false, children }: { desktop?: DesktopKeyPcs | undefined; shown: boolean; watching?: boolean; children: ReactNode }) {
@@ -37,19 +43,48 @@ export function PagePcs({ desktop, shown, watching = false, children }: { deskto
     others?.retry(id);
     hosted.recheck(id);
   };
-  return <PageContext.Provider value={{ desktop, relayPage, others, account, hosted, failures, reasons, recheck, watching,
+  const owns = (id: string) => failures.has(id) || desktop?.pcs.some(pc => pc.server_id === id) === true || hosted.pcs.some(pc => pc.server_id === id);
+  useSessionLossCheck(others, hosted.recheck);
+  return <PageContext.Provider value={{ desktop, relayPage, others, account, hosted, failures, reasons, recheck, watching, owns,
     status: new Map([...(desktop?.status ?? []), ...hosted.status]), accountOff: new Set([...(desktop?.accountOff ?? []), ...hosted.accountOff]) }}>{children}</PageContext.Provider>;
+}
+
+/**
+ * A tree whose session to its PC was up and is lost: the page checks that PC at once instead of at its next sweep, so a PC
+ * that went off reads Off within one check (a session only says it is trying again). Hosted page only: the desktop
+ * window's server words its own lost sessions from the relay's answer.
+ */
+function useSessionLossCheck(others: OtherPcs | null, check: (serverId: string) => void): void {
+  const rows = useSyncExternalStore(others?.subscribe ?? noSubscription, others?.rows ?? (() => NO_ROWS));
+  const up = useRef(new Set<string>());
+  const checkNow = useRef(check);
+  checkNow.current = check;
+  useEffect(() => {
+    const now = new Set<string>();
+    for (const row of rows) {
+      const serverId = otherPcServer(row.id);
+      if (serverId === null) continue;
+      const word = pcRow({ session: pcSession(row) }).word;
+      if (word === "on") now.add(serverId);
+      else if (up.current.has(serverId) && word === "reconnecting") checkNow.current(serverId);
+    }
+    up.current = now;
+  }, [rows]);
 }
 
 export const usePagePcs = () => useContext(PageContext);
 
-/** Only import another list's observation when this page owns a failed open for this exact relay ID. */
+/**
+ * A PC this page checks and opens itself (`owns`) reads this page's check of it and its failed open, and its Check again
+ * is the page's (desktop: the window's check and open; hosted: the tree offered again and a check). Any other row says
+ * only what its own facts say.
+ */
 export function usePagePcRow() {
   const page = usePagePcs();
   return (id: string | undefined, facts: PcRowFacts): PcRow & { retryOpen?: () => void } => {
-    const failure = id === undefined ? undefined : page.failures.get(id);
-    if (id === undefined || failure === undefined) return pcRow(facts);
-    const row = pcRow({ ...facts, probe: page.status.get(id) ?? facts.probe, openReason: page.reasons.get(id), failure, canRecheck: !page.watching && (facts.canRecheck ?? true) });
+    if (id === undefined || !page.owns(id)) return pcRow(facts);
+    const failure = page.failures.get(id);
+    const row = pcRow({ ...facts, probe: page.status.get(id) ?? facts.probe, ...(failure === undefined ? {} : { openReason: page.reasons.get(id), failure }), canRecheck: !page.watching && (facts.canRecheck ?? true) });
     return !page.reasons.has(id) && row.actions.recheck ? { ...row, retryOpen: () => page.recheck(id) } : row;
   };
 }

@@ -172,17 +172,15 @@ it("says nothing of an earlier ask that fails after a later one", async () => {
   }
 });
 
-it("offers no Check again for a connected PC or an off PC of the relay, and to a device that only watches says why without it", async () => {
+it("offers no Check again for a connected PC, offers it on an off PC of the relay as on every off row, and to a device that only watches says why without it", async () => {
   await mount([local, relayPc({ state: "connected", error: null })]);
   expect(recheckButtons()).toHaveLength(0);
   await page.render(null);
-  // the server keeps trying a relay PC by itself: the dot beside its name says it is off, with nothing under it
+  // the server keeps trying a relay PC by itself, and Check again asks it to try now: an off row says so as every list's does
   await mount([local, relayPc({})]);
-  expect(recheckButtons()).toHaveLength(0);
-  expect(page.container.querySelectorAll('[class="machine-off"]')).toHaveLength(0);
-  // the relay took the connection and nothing answered in time: it cannot be reached, and may be off, no more
+  expect(recheckButtons()).toHaveLength(1);
   expect(page.one('[class^="machine-dot"]').getAttribute("title")).toBe("Off · The relay answered, but the PC did not.");
-  expect(page.one('[class="machine-state visually-hidden"]').textContent).toBe("Off · The relay answered, but the PC did not.");
+  expect(page.one('[class="machine-off"]').textContent).toContain("Off · The relay answered, but the PC did not.");
   await page.render(null);
   await mount([local, sshPc({})], true);
   expect(recheckButtons()).toHaveLength(0);

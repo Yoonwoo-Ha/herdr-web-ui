@@ -395,7 +395,7 @@ export function MyPcRow({ machine, outside, items, rename = null, tail, selected
   // the runtime only once the PC said which: an older one says nothing, and is not taken for herdr TUI
   const pageRow = usePagePcRow();
   const row = pageRow(machine.relay?.server_id ?? machine.server_id, { session: pcSession(machine) });
-  const online = machineOnline(machine) && row.failure === undefined && !row.off;
+  const online = machineOnline(machine) && row.failure === undefined && row.word !== "off";
   const runtime = online && machine.runtime !== undefined ? [machine.runtime === "herdr-core" ? "herdr-core" : "herdr TUI", machine.herdr?.version].filter(Boolean).join(" ") : null;
   return (
     <>
