@@ -2400,8 +2400,10 @@ export class DeviceStore {
   }
 
   relayPairingApprovalScope(id: string, sessionKey: string): "account" | "pc" | null {
-    if (sessionKey === "" || this.relayKeyOf(id) !== sessionKey) return null;
-    return this.isAccountApprover(id) ? "account" : this.isPcPairingApprover(id) ? "pc" : null;
+    if (this.account() !== null) return this.isAccountApproverSession(id, sessionKey) ? "account" : null;
+    // A fresh pairing owns this PC session's row, not proof of its signing key.
+    if (sessionKey !== "" && this.relayKeyOf(id) !== sessionKey) return null;
+    return this.isPcPairingApprover(id) ? "pc" : null;
   }
 
   hasAccountApprover(): boolean { return this.devices.some((d) => this.isAccountApprover(d.id)); }

@@ -11,8 +11,10 @@ export const PAIRING_WINDOW_MS = 10 * 60_000;
 
 export const pairingWindowFs = { rmSync, truncateSync };
 
+export interface RemoteApprover { readonly id: string; readonly scope: "pc" | "account" }
+
 /** How a waiting comparison ended: approved (by this PC when `by` is absent, else by that remote device) or not. */
-export type PairingDecision = { approved: true; by?: DeviceMatch; pcLabel?: string } | { approved: false };
+export type PairingDecision = { approved: true; by?: RemoteApprover; pcLabel?: string } | { approved: false };
 
 /** What a remote approval came to: done, nothing waiting under that id, or the wrong digits picked (which ends it). */
 export type RemoteDecision = { outcome: "decided"; device_id: string } | { outcome: "gone" | "wrong_digits" };
@@ -370,7 +372,7 @@ export class RelayPairingApprovals {
     if (!entry || !remotelyVisible(entry, scope)) return { outcome: "gone" };
     if (!approved) { entry.finish({ approved: false }); return { outcome: "decided", device_id: entry.deviceId }; }
     if (entry.vouched ? !entry.provenServerId || pc?.id !== entry.provenServerId || digits !== "" : digits !== entry.request.digits || pc !== undefined) { entry.finish({ approved: false }); return { outcome: "wrong_digits" }; }
-    entry.finish({ approved: true, by, ...(pc ? { pcLabel: pc.label } : {}) });
+    entry.finish({ approved: true, by: { id: by.id, scope }, ...(pc ? { pcLabel: pc.label } : {}) });
     return { outcome: "decided", device_id: entry.deviceId };
   }
 

@@ -13,6 +13,7 @@ import { PC_CODE_ACCOUNT_ONLY } from "../../shared/relay-mux.ts";
 import type { BlockReceipt } from "../../shared/account-devices-api.ts";
 import { PairingRateLimitedError, type DeviceMatch, type KeptOut, type PairingPath } from "../devices.ts";
 import { joinVerdict } from "./join-verdict.ts";
+import type { RemoteApprover } from "./pairing-approvals.ts";
 import { accountDeviceId } from "../../shared/account-records.ts";
 import type { KeyProofPairings } from "../account/key-proof.ts";
 import type { ListingVerdict } from "../account/mailbox.ts";
@@ -151,7 +152,7 @@ export class RelaySession {
   private welcomed = false;
   private sas: {
     label: string; kind?: DeviceKind; publicKey: string; commitment: Uint8Array; pcNonce: Uint8Array; expiresAt: number;
-    phoneConfirmed: boolean; approved: boolean; approvedBy?: string; ended: boolean; membersOnly: boolean; localOnly: boolean; firstJoin: boolean; closes: number; withdraw?: () => void; cancelDeadline?: () => void; stopRevokeAll?: () => void; stopKey?: () => void; stopApprover?: () => void;
+    phoneConfirmed: boolean; approved: boolean; approvedBy?: RemoteApprover; ended: boolean; membersOnly: boolean; localOnly: boolean; firstJoin: boolean; closes: number; withdraw?: () => void; cancelDeadline?: () => void; stopRevokeAll?: () => void; stopKey?: () => void; stopApprover?: () => void;
   } | undefined;
   private device: DeviceMatch | undefined;
   private closingReason: SessionError | undefined;
@@ -557,7 +558,7 @@ export class RelaySession {
           if (!decision.approved) { this.close("auth_failed"); return; }
           sas.approved = true;
           if (decision.pcLabel) sas.label = decision.pcLabel;
-          sas.approvedBy = decision.by?.id;
+          sas.approvedBy = decision.by;
           // an approver revoked or given another role before the phone confirms takes the approval with it, for good
           if (decision.by) sas.stopApprover = this.options.services.devices.onRevoke(decision.by.id, () => { if (this.pairing) this.close("auth_failed"); });
           this.finishPairing();
@@ -588,7 +589,7 @@ export class RelaySession {
     if (!sas || !sas.phoneConfirmed || !sas.approved || this.state !== "pair-wait") return;
     // a member's approval from afar lets a device in on the account's word: asked about first, as a sign-in's is, and
     // nothing is written until the account service confirms this PC's listing
-    const binding = sas.approvedBy === undefined ? null : this.options.services.devices.serviceBinding();
+    const binding = sas.approvedBy?.scope === "account" ? this.options.services.devices.serviceBinding() : null;
     if (binding !== null && !this.options.services.accountMailbox.listingFresh(binding)) {
       this.state = "verifying";
       void this.listingVerdict(binding).then((verdict) => {
@@ -619,8 +620,10 @@ export class RelaySession {
     // only a pairing approved on this PC itself does
     const id = accountDeviceId(this.options.serverId, sas.publicKey);
     const { devices } = this.options.services;
+    // The PC may have joined an account after the pick. A PC-only approval is never a member's word.
+    if (sas.approvedBy?.scope === "pc" && devices.account() !== null) { this.close("auth_failed"); return; }
     if (this.intent === "vouched" && (!sas.approvedBy || !this.vouchedEligible(sas.publicKey))) { this.close("auth_failed"); return; }
-    const verdict = joinVerdict(this.options.services, sas.publicKey, sas.approvedBy === undefined ? undefined : { by: sas.approvedBy, id });
+    const verdict = joinVerdict(this.options.services, sas.publicKey, sas.approvedBy === undefined ? undefined : { by: sas.approvedBy.id, id });
     if (verdict.lets === "out") {
       // an account join the account service admitted with that key (membersOnly) hears why. A
       // pairing names a key it never proves, so any other hears nothing of it: refused here, or below by the guard
@@ -630,7 +633,7 @@ export class RelaySession {
       if (cause !== null) { this.endPairing(true); this.failPairing(cause); return; }
     }
     let device: DeviceMatch | undefined;
-    try { device = devices.pairRelayApproved(sas.label, sas.publicKey, { path: this.path, id, ...(sas.approvedBy === undefined ? {} : { addedBy: sas.approvedBy }), ...(sas.kind === undefined ? {} : { kind: sas.kind }) }, undefined, this.admitNewDevice)?.device; }
+    try { device = devices.pairRelayApproved(sas.label, sas.publicKey, { path: this.path, id, ...(sas.approvedBy === undefined ? {} : { addedBy: sas.approvedBy.id }), ...(sas.kind === undefined ? {} : { kind: sas.kind }) }, undefined, this.admitNewDevice)?.device; }
     catch (error) {
       if (error instanceof PairingRateLimitedError) { this.close("auth_failed"); return; }
       throw error;
