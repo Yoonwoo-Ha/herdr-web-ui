@@ -14,7 +14,7 @@ export const DEVICES_KO: Record<string, string> = {
   "Last use unknown": "마지막 사용 기록 없음",
   "No registered devices.": "등록된 기기가 없습니다.",
   "This signs the device out. Pairings outside the account stay.": "이 기기에서 로그아웃합니다. 계정 밖에서 직접 연결한 PC는 그대로입니다.",
-  "To remove an older device, sign in again with two-step verification.": "먼저 등록한 기기를 제거하려면 2단계 인증으로 다시 로그인하세요.",
+  "To remove an older device, sign in again on this device.": "먼저 등록한 기기를 빼려면 이 기기에서 다시 로그인하세요.",
   "Use a Google sign-in that confirms two-step verification to remove an older device.": "먼저 등록한 기기를 제거하려면 2단계 인증을 확인할 수 있는 Google 로그인이 필요합니다.",
   "Online": "온라인",
   "Sign in to this PC's account.": "이 PC의 계정으로 로그인하세요.",
@@ -343,4 +343,6 @@ export const DEVICES_KO: Record<string, string> = {
   "The Tailscale devices could not be kept out. Try again.": "Tailscale 기기를 막지 못했어요. 다시 시도하세요.",
   "Nothing was revoked. Try again.": "아무것도 폐기되지 않았습니다. 다시 시도하세요.",
   "Remove them on that PC, or from a device that was added to that PC before them.": "그 PC에서 빼거나, 그 기기들보다 먼저 그 PC에 추가된 기기에서 빼세요.",
+  "Sign in again to remove": "다시 로그인해서 빼기",
+  "It was added before this device: sign in again on this device to remove it. It is then signed out and removed from every PC of your account.": "이 기기보다 먼저 추가된 기기예요. 빼려면 이 기기에서 다시 로그인하세요. 그러면 로그아웃되고 계정의 모든 PC에서 빠집니다.",
 };

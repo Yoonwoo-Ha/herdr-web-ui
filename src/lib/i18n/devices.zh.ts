@@ -14,7 +14,7 @@ export const DEVICES_ZH: Record<string, string> = {
   "Last use unknown": "无使用记录",
   "No registered devices.": "没有已注册的设备。",
   "This signs the device out. Pairings outside the account stay.": "此设备将退出登录。账号以外的配对不受影响。",
-  "To remove an older device, sign in again with two-step verification.": "要移除更早注册的设备，请使用两步验证重新登录。",
+  "To remove an older device, sign in again on this device.": "要移除更早注册的设备，请在此设备上重新登录。",
   "Use a Google sign-in that confirms two-step verification to remove an older device.": "要移除更早注册的设备，需要通过可确认两步验证的 Google 登录。",
   "Online": "在线",
   "Sign in to this PC's account.": "请登录这台 PC 所在的账号。",
@@ -343,4 +343,6 @@ export const DEVICES_ZH: Record<string, string> = {
   "The Tailscale devices could not be kept out. Try again.": "没能挡住这些 Tailscale 设备。请重试。",
   "Nothing was revoked. Try again.": "未撤销任何设备。请重试。",
   "Remove them on that PC, or from a device that was added to that PC before them.": "请在那台电脑上移除，或在比它们更早加入那台电脑的设备上移除。",
+  "Sign in again to remove": "重新登录以移除",
+  "It was added before this device: sign in again on this device to remove it. It is then signed out and removed from every PC of your account.": "它比此设备更早加入。要移除它，请在此设备上重新登录。之后它会被登出，并从你账号的所有电脑中移除。",
 };

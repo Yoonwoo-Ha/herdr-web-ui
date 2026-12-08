@@ -12,9 +12,8 @@ import { desktopAccount } from "../lib/account/desktop.ts";
 import { shellAccountActions } from "../lib/account/hostedSignIn.ts";
 import { availableFrom } from "../lib/account/methodSettling.ts";
 import type { RegisteredDevice } from "../lib/account/registeredDevices.ts";
-import { accountRowOf, blockAccountDevice, refreshConnectedPcs, removableInAccount, revocableHere, unlistedAccountKeys, useAccountDevices } from "../lib/account/removeDevice.ts";
-import { AccountServiceError, indexedAccountService } from "../lib/account/service.ts";
-import { indexedAccountStore } from "../lib/account/store.ts";
+import { accountRowOf, refreshConnectedPcs, removableInAccount, revocableHere, signsInAgainFirst, unlistedAccountKeys, useAccountDevices } from "../lib/account/removeDevice.ts";
+import { AccountServiceError } from "../lib/account/service.ts";
 import { methodName } from "../lib/portalAuth.ts";
 import { DEVICES_CHANGED_EVENT, PAIRING_CODE_EVENT } from "../lib/useRelay.ts";
 import type { HealthAuth, PairedDevice, PairingCode } from "../../shared/protocol.ts";
@@ -25,6 +24,8 @@ import { SettingsRow } from "./SettingsControls.tsx";
 import { currentLocale, useT } from "../lib/i18n.ts";
 import { lastSeen } from "../lib/lastSeen.ts";
 import { pairThisBrowser, UnconfirmedPairing } from "../lib/pairing.ts";
+import { ExternalLink } from "../lib/externalLink.ts";
+import { blockInAccount, useSignInAgainToRemove, type BlockOutcome } from "./useSignInAgainToRemove.ts";
 
 const POLL_MS = 3000;
 /** a device seen this recently is not called offline, whatever its sessions: it may be in by its cookie */
@@ -119,6 +120,13 @@ export function DevicesPanel({ onDevicePaired, auth, onPaired, onRevokedAll, onD
   // the account's own word on its devices, for this browser's sign-in: where a row is removed from, and when it was used
   const { devices: account, reread: rereadAccount, settled: accountRead } = useAccountDevices(auth?.role !== "watch" && auth?.via !== "portal");
   const canManage = !!shellAccountActions() || desktopAccount() !== null;
+  // a device added before this one goes after a fresh sign-in of this device's own, as in My devices; `signInLink`: the
+  // sign-in page a browser would not open by itself
+  const signInToRemove = useSignInAgainToRemove();
+  const [signInLink, setSignInLink] = useState<string | null>(null);
+  // a removal under way, called off when the panel goes: a sign-in that ends after it removes nothing
+  const removal = useRef<AbortController | null>(null);
+  useEffect(() => () => removal.current?.abort(), []);
   const accountRow = (d: PairedDevice): RegisteredDevice | null => account === null ? null : accountRowOf(d, account.rows);
   // a row the account let in after its list was read here (a device that signed in since this page opened): the
   // account's list is read again, once for each such set of keys, so the row is said of by the account's word too
@@ -269,13 +277,14 @@ export function DevicesPanel({ onDevicePaired, auth, onPaired, onRevokedAll, onD
    * two-step sign-in), then here at once. Every other PC drops it and closes its sessions when it next reads the account:
    * the PCs this one is connected to are asked to read it now, the others read it within five minutes.
    */
-  const removeEverywhere = async (d: PairedDevice, row: RegisteredDevice): Promise<void> => {
-    const failed = new Error(t("{name} could not be removed. Try again.", { name: d.label }));
-    if (account === null) throw failed;
-    const { session } = account;
-    const key = await indexedAccountStore.get("signin_key");
-    if (!key || key.account !== session.account || key.sign_in_id !== session.sign_in_id || key.no === null || key.no !== account.signerNo) { rereadAccount(); throw failed; }
-    try { await blockAccountDevice(indexedAccountService.forSignIn(session), session.account, row, key); }
+  /**
+   * Removes `row` from the account with this device's sign-in as stored now, signing in again in place first where the
+   * account wants it (a device added before this one); an account refusal reads in the app's words. A removal called off
+   * (the panel went) removes nothing more: "cancelled"; "left": the page left to sign in.
+   */
+  const removeFromAccount = async (row: RegisteredDevice, failed: Error, signal: AbortSignal): Promise<"blocked" | "left" | "cancelled"> => {
+    let outcome: BlockOutcome;
+    try { outcome = await blockInAccount(row, { signInAgain: signInToRemove, signal, blocked: setSignInLink }); }
     catch (error) {
       if (error instanceof AccountServiceError) {
         if (error.code === "reauth_required" || error.code === "session_not_fresh") throw new Error(t("To remove it from your account, sign in again in Settings → Account → Manage account → My devices."));
@@ -285,7 +294,24 @@ export function DevicesPanel({ onDevicePaired, auth, onPaired, onRevokedAll, onD
         if (error.code === "older_device_removal_disabled" || error.code === "unknown_target" || error.code === "signer_not_member") rereadAccount();
       }
       throw failed;
-    }
+    } finally { setSignInLink(null); }
+    if (outcome === "signed-out") { rereadAccount(); throw failed; }
+    if (outcome === "sign-in-failed") throw new Error(t("The sign-in did not finish. Try again."));
+    return outcome;
+  };
+  /** One press's removal, called off when the panel goes or another press starts: every row it removes checks it. */
+  const startRemoval = (): AbortSignal => {
+    removal.current?.abort();
+    const controller = new AbortController();
+    removal.current = controller;
+    return controller.signal;
+  };
+  const removeEverywhere = async (d: PairedDevice, row: RegisteredDevice): Promise<void> => {
+    const signal = startRemoval();
+    const outcome = await removeFromAccount(row, new Error(t("{name} could not be removed. Try again.", { name: d.label })), signal);
+    // the panel went meanwhile: the account's removal stands, and this PC follows it at its next read
+    if (outcome === "cancelled" || signal.aborted) return;
+    if (outcome === "left") { setLeaving(null); return; }
     // the account let it go, which every PC follows: this PC's own revoke is only sooner, so its failure (a PC that read
     // the account first and dropped the row, a caller this PC lets revoke nothing) says nothing against the removal
     await revokeDevice(d.id).catch((error: unknown) => { console.warn("Ovis: the device was removed from the account; this PC lets it go at its next read", error instanceof Error ? error.name : error); });
@@ -296,11 +322,11 @@ export function DevicesPanel({ onDevicePaired, auth, onPaired, onRevokedAll, onD
     rereadAccount();
     await load();
   };
+  /** Whether the account removes `row` for this sign-in, as My devices offers it: one added before this device once it signs in again. */
+  const accountRemoves = (row: RegisteredDevice | null): row is RegisteredDevice =>
+    row !== null && account !== null && removableInAccount(row, account, canManage) && (!signsInAgainFirst(row, account) || signInToRemove !== undefined);
   /** The older sign-ins this sign-in may remove from the account (then from every PC); the others go from this PC only. */
-  const everywhereRows = (older: readonly PairedDevice[]): PairedDevice[] => older.filter((d) => {
-    const row = accountRow(d);
-    return row !== null && account !== null && removableInAccount(row, account, canManage);
-  });
+  const everywhereRows = (older: readonly PairedDevice[]): PairedDevice[] => older.filter((d) => accountRemoves(accountRow(d)));
   /** whether this device may remove a row at all: from the account, or from this PC as the PC's verdict allows */
   const removable = (d: PairedDevice): boolean => everywhereRows([d]).length > 0 || revocableHere(d, watching);
   /**
@@ -311,22 +337,18 @@ export function DevicesPanel({ onDevicePaired, auth, onPaired, onRevokedAll, onD
   const removeOlder = async (newest: PairedDevice, older: readonly PairedDevice[]): Promise<void> => {
     const failed = new Error(t("{name} could not be removed. Try again.", { name: newest.label }));
     const inAccount = new Set(everywhereRows(older).map((d) => d.id));
-    const key = inAccount.size === 0 ? undefined : await indexedAccountStore.get("signin_key");
-    const signs = account !== null && key !== undefined && key.account === account.session.account && key.sign_in_id === account.session.sign_in_id && key.no !== null && key.no === account.signerNo ? key : null;
-    if (inAccount.size > 0 && (signs === null || account === null)) { rereadAccount(); throw failed; }
+    const signal = startRemoval();
     const done: PairedDevice[] = [];
     let blocked = 0;
     try {
       for (const d of older) {
+        if (signal.aborted) return;
         const row = accountRow(d);
-        if (inAccount.has(d.id) && row !== null && account !== null && signs !== null) {
-          try { await blockAccountDevice(indexedAccountService.forSignIn(account.session), account.session.account, row, signs); }
-          catch (error) {
-            if (error instanceof AccountServiceError && (error.code === "reauth_required" || error.code === "session_not_fresh")) throw new Error(t("To remove it from your account, sign in again in Settings → Account → Manage account → My devices."));
-            if (error instanceof AccountServiceError && error.code === "two_step_required") throw new Error(t("Use a Google sign-in that confirms two-step verification to remove an older device."));
-            if (error instanceof AccountServiceError && (error.code === "older_device_removal_disabled" || error.code === "unknown_target" || error.code === "signer_not_member")) rereadAccount();
-            throw failed;
-          }
+        if (inAccount.has(d.id) && row !== null) {
+          // the first one added before this device signs in again; the rest go with that sign-in, as stored by then
+          const outcome = await removeFromAccount(row, failed, signal);
+          if (outcome === "cancelled" || signal.aborted) return;
+          if (outcome === "left") { setPruning(null); return; }
           blocked += 1;
           // the account let it go, which every PC follows: this PC's own revoke is only sooner (as removeEverywhere's)
           await revokeDevice(d.id).catch((error: unknown) => { console.warn("Ovis: an older sign-in was removed from the account; this PC lets it go at its next read", error instanceof Error ? error.name : error); });
@@ -543,9 +565,13 @@ export function DevicesPanel({ onDevicePaired, auth, onPaired, onRevokedAll, onD
           body={t("Every paired device loses its pairing access, this one included, and needs a new code to get back in. Every Tailscale device this PC has seen is kept out too, until you allow it on this PC. The access token and this PC still get in.")}
           confirmLabel={t("Revoke all")} onClose={() => setConfirmingAll(false)} onConfirm={revokeAll} />
       )}
-      {leavingNow !== null && ((leaving, row) => row !== null && account !== null && removableInAccount(row, account, canManage)
-        ? <ConfirmDialog title={t("Remove {name} from your account and every PC?", { name: leaving.label })} body={t("It is signed out and removed from every PC of your account.")}
-            confirmLabel={t("Remove")} onClose={() => setLeaving(null)} onConfirm={() => removeEverywhere(leaving, row)} />
+      {leavingNow !== null && ((leaving, row) => accountRemoves(row) && account !== null
+        ? ((first) => <ConfirmDialog title={t("Remove {name} from your account and every PC?", { name: leaving.label })}
+            body={first ? t("It was added before this device: sign in again on this device to remove it. It is then signed out and removed from every PC of your account.")
+              : t("It is signed out and removed from every PC of your account.")}
+            confirmLabel={first ? t("Sign in again to remove") : t("Remove")} onClose={() => setLeaving(null)} onConfirm={() => removeEverywhere(leaving, row)}>
+            {signInLink !== null && <ExternalLink kind="sign-in" href={signInLink}>{t("Open the sign-in page")}</ExternalLink>}
+          </ConfirmDialog>)(signsInAgainFirst(row, account))
         // the PC refuses this device the removal (server/devices.ts remoteRevoke): no press it would refuse is offered
         : !revocableHere(leaving, watching) ? <ConfirmDialog title={t("{name} can't be removed from this device", { name: leaving.label })} onClose={() => setLeaving(null)}
             body={watching || leaving.remote_revoke === "read_only" ? t("This device can only watch. Remove it on that PC, or from a device that can drive.")
@@ -564,7 +590,10 @@ export function DevicesPanel({ onDevicePaired, auth, onPaired, onRevokedAll, onD
             : everywhere > 0 ? t("{everywhere} of them are signed out and removed from every PC of your account, the others from this PC only: only an older device of your account can remove those from the account.", { everywhere })
             : account !== null && account.signerNo !== null && canManage ? t("They are removed from this PC only and stay in your account and on your other PCs: only an older device of your account can remove them from the account.")
             : t("They are removed from this PC only and stay in your account and on your other PCs. To remove them everywhere, open Settings → Account → Manage account on a device signed in to your account."))(everywhereRows(pruning.older).length)}
-          confirmLabel={t("Remove")} onClose={() => setPruning(null)} onConfirm={() => removeOlder(pruning.newest, pruning.older)} />)(pruningNow)
+          confirmLabel={account !== null && everywhereRows(pruning.older).some((d) => signsInAgainFirst(accountRow(d)!, account)) ? t("Sign in again to remove") : t("Remove")}
+          onClose={() => setPruning(null)} onConfirm={() => removeOlder(pruning.newest, pruning.older)}>
+          {signInLink !== null && <ExternalLink kind="sign-in" href={signInLink}>{t("Open the sign-in page")}</ExternalLink>}
+        </ConfirmDialog>)(pruningNow)
       )}
       {removing !== null && (
         <ConfirmDialog title={removing.id === null ? t("Keep Tailscale devices out?") : t("Revoke {name}?", { name: removing.label })}

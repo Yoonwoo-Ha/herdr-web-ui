@@ -40,6 +40,14 @@ export function removableInAccount(row: RegisteredDevice, devices: AccountDevice
 }
 
 /**
+ * A device registered before this sign-in's key: the account removes it only after a fresh sign-in of this device's own
+ * (any method, the last ten minutes), which both surfaces ask for in place before the removal ("Sign in again to remove").
+ */
+export function signsInAgainFirst(row: Pick<RegisteredDevice, "no">, devices: Pick<AccountDevices, "signerNo">): boolean {
+  return devices.signerNo !== null && row.no < devices.signerNo;
+}
+
+/**
  * Whether the PC whose list this is lets this caller remove `device` from it: a caller with the PC's own authority gets
  * no verdict and may; any other only a device that joined after every row of its own key (server/devices.ts remoteRevoke).
  * A device that only watches removes nothing, verdict or not (a PC without the account's order sends none).
