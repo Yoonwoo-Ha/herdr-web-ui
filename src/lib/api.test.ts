@@ -22,6 +22,20 @@ it.each([
     }
   } finally { setCurrentLanguage("en"); }
 });
+// what a PC answers a device it refuses a removal: a dialog shows the app's own words for it, never the PC's English
+it.each(["en", "ko", "ja", "zh"] as const)("a PC's refusal of a removal reads in %s, never in the PC's own words", async (language) => {
+  setCurrentLanguage(language);
+  try {
+    const details: string[] = [];
+    for (const code of ["older_device", "local_required", "local_only", "read_only", "locked"]) {
+      const failure = await errorFrom("/api/devices/0123456789abcdef", Response.json({ error: { code, message: "Server fallback" } }, { status: 403 }));
+      expect(failure).toMatchObject({ status: 403, code, fromStatusText: false });
+      details.push(failure.detail);
+    }
+    expect(details).not.toContain("Server fallback");
+    if (language === "ko") expect(details[0]).toBe("그 PC에서 빼거나, 그 기기보다 먼저 그 PC에 추가된 기기에서 빼세요.");
+  } finally { setCurrentLanguage("en"); }
+});
 const abortSignalStatics = Object.getOwnPropertyDescriptors(AbortSignal);
 afterEach(() => {
   globalThis.fetch = realFetch;

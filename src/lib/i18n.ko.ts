@@ -751,6 +751,10 @@ const BASE: Record<string, string> = {
   "Reopen closed panel": "닫은 패널 다시 열기",
   "Last seen {when}": "마지막 접속 {when}",
   "Offline · last seen {when}": "오프라인 · 마지막 접속 {when}",
+  "Remove it on that PC, or from a device that was added to that PC before it.": "그 PC에서 빼거나, 그 기기보다 먼저 그 PC에 추가된 기기에서 빼세요.",
+  "Do this on that PC itself.": "그 PC에서 직접 하세요.",
+  "This can only be done on that PC itself.": "그 PC에서만 할 수 있어요.",
+  "This PC is locked: only devices approved on its own screen can open it.": "이 PC는 잠겨 있어요. 이 PC 화면에서 승인한 기기만 열 수 있어요.",
 };
 
 export const KO_PARTS: Record<string, Record<string, string>> = {

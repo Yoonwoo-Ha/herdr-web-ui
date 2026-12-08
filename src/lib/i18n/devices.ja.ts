@@ -336,4 +336,11 @@ export const DEVICES_JA: Record<string, string> = {
   "The older sign-ins were removed from your account. Every PC of your account lets them go within 5 minutes.": "以前のサインインをアカウントから削除しました。アカウントのすべてのPCから5分以内に削除されます。",
   "The older sign-ins were removed from this PC only.": "以前のサインインをこのPCからだけ削除しました。",
   "The older sign-ins were removed: {here} of them from this PC only.": "以前のサインインを削除しました。うち {here}件はこのPCからだけ削除されました。",
+  "{name} can't be removed from this device": "{name} はこのデバイスからは削除できません",
+  "This device can only watch. Remove it on that PC, or from a device that can drive.": "このデバイスは閲覧のみできます。そのPCで削除するか、操作できるデバイスから削除してください。",
+  "Remove it on that PC itself.": "そのPC本体で削除してください。",
+  "{name} was revoked, but the Tailscale devices could not be kept out. Try again.": "{name} は取り消しましたが、Tailscale デバイスを締め出せませんでした。もう一度試してください。",
+  "The Tailscale devices could not be kept out. Try again.": "Tailscale デバイスを締め出せませんでした。もう一度試してください。",
+  "Nothing was revoked. Try again.": "何も取り消されていません。もう一度試してください。",
+  "Remove them on that PC, or from a device that was added to that PC before them.": "そのPCで削除するか、それらより前にそのPCに追加したデバイスから削除してください。",
 };

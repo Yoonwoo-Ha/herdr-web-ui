@@ -336,4 +336,11 @@ export const DEVICES_ZH: Record<string, string> = {
   "The older sign-ins were removed from your account. Every PC of your account lets them go within 5 minutes.": "已将旧登录从你的账号中移除。你账号的所有电脑会在 5 分钟内移除它们。",
   "The older sign-ins were removed from this PC only.": "已只从此电脑移除旧登录。",
   "The older sign-ins were removed: {here} of them from this PC only.": "已移除旧登录，其中 {here} 个只从此电脑移除。",
+  "{name} can't be removed from this device": "无法从此设备移除 {name}",
+  "This device can only watch. Remove it on that PC, or from a device that can drive.": "此设备只能查看。请在那台电脑上移除，或在可以操作的设备上移除。",
+  "Remove it on that PC itself.": "请在那台电脑本机上移除。",
+  "{name} was revoked, but the Tailscale devices could not be kept out. Try again.": "已撤销 {name}，但没能挡住这些 Tailscale 设备。请重试。",
+  "The Tailscale devices could not be kept out. Try again.": "没能挡住这些 Tailscale 设备。请重试。",
+  "Nothing was revoked. Try again.": "未撤销任何设备。请重试。",
+  "Remove them on that PC, or from a device that was added to that PC before them.": "请在那台电脑上移除，或在比它们更早加入那台电脑的设备上移除。",
 };

@@ -758,6 +758,10 @@ const BASE: Record<string, string> = {
   "Reopen closed panel": "重新打开关闭的面板",
   "Last seen {when}": "上次在线 {when}",
   "Offline · last seen {when}": "离线 · 上次在线 {when}",
+  "Remove it on that PC, or from a device that was added to that PC before it.": "请在那台电脑上移除，或在比它更早加入那台电脑的设备上移除。",
+  "Do this on that PC itself.": "请在那台电脑本机上操作。",
+  "This can only be done on that PC itself.": "这只能在那台电脑本机上完成。",
+  "This PC is locked: only devices approved on its own screen can open it.": "这台电脑已锁定：只有在它自己的屏幕上批准过的设备才能打开它。",
 };
 
 export const ZH_PARTS: Record<string, Record<string, string>> = {

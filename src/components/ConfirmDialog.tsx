@@ -1,6 +1,7 @@
 /**
  * A yes-or-no question before something that cannot be undone. Cancel takes the focus, so Enter
- * answers no; Escape and the scrim answer no as well, and Tab stays between the two buttons.
+ * answers no; Escape and the scrim answer no as well, and Tab stays between the two buttons. Without a deed
+ * (`onConfirm`) it only tells what cannot be done here, with Close alone.
  */
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -16,8 +17,8 @@ import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
 interface Props {
   title: string;
   body: string;
-  confirmLabel: string;
-  onConfirm: () => Promise<void>;
+  confirmLabel?: string;
+  onConfirm?: () => Promise<void>;
   escalation?: { label: string; code: string; run: () => Promise<void> };
   onClose: () => void;
   /** what the question also covers, below its body (DevicesPanel: the Tailscale devices a removal keeps out) */
@@ -56,6 +57,7 @@ export function ConfirmDialog({ title, body, confirmLabel, onConfirm, escalation
     setPending(true);
     setError(null);
     const deed = escalated && escalation ? escalation.run : onConfirm;
+    if (deed === undefined) return;
     try { await deed(); done.current = true; }
     catch (reason: unknown) {
       setError(reason instanceof ApiError ? reason.detail : reason instanceof Error ? reason.message : String(reason));
@@ -74,8 +76,8 @@ export function ConfirmDialog({ title, body, confirmLabel, onConfirm, escalation
           {error && <p className="confirm-error" role="alert">{error}</p>}
         </div>
         <footer className="modal-footer">
-          <button ref={cancel} type="button" className="btn" disabled={pending} onClick={onClose}>{t("Cancel")}</button>
-          <button ref={action} type="button" className="btn btn-danger" disabled={pending} onClick={() => void confirm()}>{escalated && escalation ? escalation.label : confirmLabel}</button>
+          <button ref={cancel} type="button" className="btn" disabled={pending} onClick={onClose}>{onConfirm === undefined ? t("Close") : t("Cancel")}</button>
+          {onConfirm !== undefined && <button ref={action} type="button" className="btn btn-danger" disabled={pending} onClick={() => void confirm()}>{escalated && escalation ? escalation.label : confirmLabel}</button>}
         </footer>
       </div>
     </div>,

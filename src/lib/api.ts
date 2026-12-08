@@ -528,7 +528,17 @@ const LOCALIZED_ERRORS: Readonly<Record<string, () => string>> = {
   pc_add_account_unavailable: () => t("Can't add a PC right now. Try again in a moment."),
   remote_response_too_large: () => t("The other PC's answer was larger than this app accepts"),
   remote_response_invalid: () => t("The other PC's answer could not be read"),
+  // what a PC answers a device it refuses: where the act can be done instead (server/devices.ts, server/auth.ts,
+  // server/account/dispatch-rights.ts), so a dialog never shows the PC's own English
+  older_device: () => t("Remove it on that PC, or from a device that was added to that PC before it."),
+  local_required: () => t("Do this on that PC itself."),
+  local_only: () => t("This can only be done on that PC itself."),
+  read_only: () => t("This device can only watch."),
+  locked: () => t("This PC is locked: only devices approved on its own screen can open it."),
 };
+
+/** Whether an answer's detail is this app's own words for its code, not the server's message. */
+export const localizedError = (error: ApiError): boolean => error.code !== null && Object.hasOwn(LOCALIZED_ERRORS, error.code);
 
 export async function errorFrom(url: string, response: Response): Promise<ApiError> {
   let detail = response.statusText;

@@ -39,6 +39,15 @@ export function removableInAccount(row: RegisteredDevice, devices: AccountDevice
   return !row.current && devices.signerNo !== null && canManage && !settling && (row.no > devices.signerNo || devices.olderRemoval);
 }
 
+/**
+ * Whether the PC whose list this is lets this caller remove `device` from it: a caller with the PC's own authority gets
+ * no verdict and may; any other only a device that joined after every row of its own key (server/devices.ts remoteRevoke).
+ * A device that only watches removes nothing, verdict or not (a PC without the account's order sends none).
+ */
+export function revocableHere(device: Pick<PairedDevice, "remote_revoke">, watching: boolean): boolean {
+  return !watching && (device.remote_revoke === undefined || device.remote_revoke === "allowed");
+}
+
 /** The account's own row for a PC's device row: one the account let in on that PC, by its account device key. */
 export function accountRowOf(device: Pick<PairedDevice, "through_account" | "account_device_key">, rows: readonly RegisteredDevice[]): RegisteredDevice | null {
   if (device.through_account !== true || device.account_device_key === undefined) return null;
