@@ -91,6 +91,16 @@ export function usePagePcRow() {
   };
 }
 
+/**
+ * The row of a PC of the roster, as every place that shows one says it (Settings' list, the tree, the header's switch, the
+ * map): its session, and this page's check and failed open of it (usePagePcRow). `facts`: what one place adds, such as
+ * whether its Check again may ask.
+ */
+export function useMachineRow() {
+  const pageRow = usePagePcRow();
+  return (machine: Parameters<typeof pcSession>[0] & Pick<Machine, "relay" | "server_id">, facts: Omit<PcRowFacts, "session"> = {}) => pageRow(machine.relay?.server_id ?? machine.server_id, { session: pcSession(machine), ...facts });
+}
+
 export function CheckOpenAgain({ retry }: { retry: (() => void) | undefined }) {
   const t = useT();
   return retry ? <button type="button" className="btn shell-pc-check" onClick={retry}>{t("Check again")}</button> : null;

@@ -1,5 +1,5 @@
-import { machineOnline, pcSession } from "../lib/relay/pcSession.ts";
-import { CheckOpenAgain, usePagePcRow } from "./PagePcs.tsx";
+import { rowOnline } from "../lib/relay/pcRow.ts";
+import { CheckOpenAgain, useMachineRow } from "./PagePcs.tsx";
 import { pcWordText } from "./relayPcState.tsx";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Download, EyeOff, Pencil, Plug, Plus, RefreshCw, Trash2, Unplug } from "lucide-react";
@@ -393,9 +393,8 @@ export function MyPcRow({ machine, outside, items, rename = null, tail, selected
   const [why, setWhy] = useState(false);
   const managed = items.length > 0 && rename === null;
   // the runtime only once the PC said which: an older one says nothing, and is not taken for herdr TUI
-  const pageRow = usePagePcRow();
-  const row = pageRow(machine.relay?.server_id ?? machine.server_id, { session: pcSession(machine) });
-  const online = machineOnline(machine) && row.failure === undefined && row.word !== "off";
+  const row = useMachineRow()(machine);
+  const online = rowOnline(machine, row);
   const runtime = online && machine.runtime !== undefined ? [machine.runtime === "herdr-core" ? "herdr-core" : "herdr TUI", machine.herdr?.version].filter(Boolean).join(" ") : null;
   return (
     <>

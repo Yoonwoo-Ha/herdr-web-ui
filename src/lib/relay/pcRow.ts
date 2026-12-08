@@ -101,6 +101,11 @@ function rowWord(facts: PcRowFacts, reach: PcReachability["reach"], firstCheck: 
   }
 }
 
+/** A PC of the roster is open, as every place that shows it says: its session is up and its row says nothing against it. */
+export function rowOnline(machine: { readonly state: string }, row: Pick<PcRow, "failure" | "word">): boolean {
+  return machine.state === "connected" && row.failure === undefined && row.word !== "off";
+}
+
 /** A display observation never grants admission. Only a complete MyPc and local key facts can ask the separate gate. */
 export function pcRow(facts: GateFacts): PcRow & { readonly open: PcOpenability };
 export function pcRow(facts: DisplayOnly): PcRow;

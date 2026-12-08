@@ -1,5 +1,4 @@
-import { pcSession } from "../lib/relay/pcSession.ts";
-import { usePagePcRow, usePagePcs } from "./PagePcs.tsx";
+import { useMachineRow, usePagePcs } from "./PagePcs.tsx";
 import { otherPcRows, rowReach } from "./ShellPcs.tsx";
 import { nameTails, tailedName } from "../lib/pcNames.ts";
 import { pcWordText } from "./relayPcState.tsx";
@@ -40,7 +39,7 @@ interface Props {
  */
 export function HeaderPcSwitch({ name, className, machines, listed = machines, selectedMachineId, logoutWarning, onPick }: Props) {
   const t = useT();
-  const pageRow = usePagePcRow();
+  const machineRow = useMachineRow();
   const page = usePagePcs();
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -54,7 +53,7 @@ export function HeaderPcSwitch({ name, className, machines, listed = machines, s
     ...links.map((pc) => ({ key: `link:${pc.server_id}`, name: pc.name ?? "", serverId: pc.server_id })),
   ]);
   const items: RowMenuItem[] = machines.map((machine) => {
-    const row = pageRow(machine.relay?.server_id ?? machine.server_id, { session: pcSession(machine) });
+    const row = machineRow(machine);
     return {
       id: `pc:${machine.id}`, label: tailedName(machine.name, tails.get(machine.id)), icon: Monitor,
       ...(machine.id === selectedMachineId ? { checked: true } : {}),

@@ -1,4 +1,4 @@
-import { machineOnline } from "../lib/relay/pcSession.ts";
+import { rowOnline, type PcRow } from "../lib/relay/pcRow.ts";
 import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Maximize2 } from "lucide-react";
 
@@ -10,6 +10,7 @@ import type { RelayStatus } from "../../shared/protocol.ts";
 import { useT } from "../lib/i18n.ts";
 import { lazyComponent } from "../lib/lazyChunk.ts";
 import { otherPcServer } from "../lib/relay/otherPcs.ts";
+import { useMachineRow } from "./PagePcs.tsx";
 import { RenderBoundary } from "./RenderBoundary.tsx";
 import { SettingsGroup, SettingsQuery, SettingsRow, Toggle } from "./SettingsControls.tsx";
 import { StatusDot } from "./StatusDot.tsx";
@@ -99,11 +100,14 @@ export function orbitDeviceConnected(device: PairedDevice): boolean {
   return device.connection !== undefined || device.current;
 }
 
-/** How many of the devices and PCs around this one are connected, counted as the map draws them (buildOrbitModel). */
-export function orbitCounts(machines: readonly Machine[], devices: readonly PairedDevice[]): { readonly connected: number; readonly total: number } {
+/**
+ * How many of the devices and PCs around this one are connected, counted as the map draws them (buildOrbitModel): a PC
+ * by its row in the list (`rowOf`, PagePcs.useMachineRow).
+ */
+export function orbitCounts(machines: readonly Machine[], devices: readonly PairedDevice[], rowOf: (machine: Machine) => PcRow): { readonly connected: number; readonly total: number } {
   const pcs = machines.filter(isOrbitPc);
   return {
-    connected: devices.filter(orbitDeviceConnected).length + pcs.filter((machine) => machineOnline(machine)).length,
+    connected: devices.filter(orbitDeviceConnected).length + pcs.filter((machine) => rowOnline(machine, rowOf(machine))).length,
     total: devices.length + pcs.length,
   };
 }
@@ -206,6 +210,7 @@ function StageFailed() {
  */
 function OrbitCard({ machines, devices, relayStatus, watching, guest, selectedTarget, onSelectTarget, list }: RelayOrbitMapProps & { readonly list: readonly PairedDevice[] | null }) {
   const t = useT();
+  const rowOf = useMachineRow();
   const [showAgents, setShowAgents] = useState(false);
   const { map, open, opener, openMap, close } = useMapDialog();
   const drawn = { machines, devices, relayStatus, watching, guest, selectedTarget, onSelectTarget, showAgents };
@@ -214,7 +219,7 @@ function OrbitCard({ machines, devices, relayStatus, watching, guest, selectedTa
       <div className="relay-orbit-card" data-agents={showAgents ? "" : undefined} data-testid="relay-orbit-map">
         <div className="relay-orbit-head">
           {/* one line whatever it says: the head is as tall before the devices are read as after */}
-          <span className="relay-orbit-summary">{list === null ? t("Loading…") : t("{connected} of {total} connected", orbitCounts(machines, list))}</span>
+          <span className="relay-orbit-summary">{list === null ? t("Loading…") : t("{connected} of {total} connected", orbitCounts(machines, list, rowOf))}</span>
           <div className="relay-orbit-actions">
             <label className="relay-orbit-toggle">
               {t("Agents & motion")}

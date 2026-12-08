@@ -24,7 +24,7 @@ import { otherPcRows, rowReach, ShellPcs, unlistedShellPcs } from "./ShellPcs.ts
 import { otherPcServer } from "../lib/relay/otherPcs.ts";
 import { ROSTER_POLL_MS } from "../lib/rosterFeed.ts";
 import { DesktopSignInAgain } from "./DesktopSignInAgain.tsx";
-import { usePagePcs, usePagePcRow } from "./PagePcs.tsx";
+import { useMachineRow, usePagePcs } from "./PagePcs.tsx";
 import { relayFailureText } from "./relayFailureText.ts";
 import { nameTails, tailedName } from "../lib/pcNames.ts";
 import { RowMenu, rowMenuAnchor, type RowMenuItem } from "./RowMenu.tsx";
@@ -52,7 +52,7 @@ import { MachineOffLine, retryDeadline, useRecheck } from "./MachineOffLine.tsx"
 import { ProgressLine } from "./ProgressBar.tsx";
 import { machineOnline, machineSessionEnded, pcSession } from "../lib/relay/pcSession.ts";
 import { pcRow } from "../lib/relay/pcRow.ts";
-import { carrierLostWords, machineStateText, outOfReachReason, pcWordText } from "./relayPcState.tsx";
+import { carrierLostWords, outOfReachReason, pcWordText } from "./relayPcState.tsx";
 import { useUnreached } from "../lib/headerConnection.ts";
 
 export const DRAWER_QUERY = "(max-width: 768px)";
@@ -128,7 +128,7 @@ export function MachineSidebar(props: Props) {
   const [addExit] = useState(() => addPcExit({ nativeApp: inNativeApp(), relayShell: shellMode() === "relay", pathname: window.location.pathname }));
   const page = usePagePcs();
   const { relayPage, desktop: keyPcs, account: accountPcs, others, hosted: pagePcs, failures, reasons: accountReasons } = page;
-  const pageRow = usePagePcRow();
+  const machineRow = useMachineRow();
   const listedPcs = props.allMachines ?? props.machines;
   // the PCs this page's PC lists itself, without the other PCs this page opens on their own sessions
   const ownListed = useMemo(() => listedPcs.filter((machine) => otherPcServer(machine.id) === null), [listedPcs]);
@@ -158,7 +158,7 @@ export function MachineSidebar(props: Props) {
     pcs: otherPcRows(pagePcs.pcs, keyPcs?.pcs ?? [], listedPcs, listedHere, serverIdOfPath(window.location.pathname)),
     status: page.status, accountOff: page.accountOff, recheck: page.recheck,
   };
-  const [offMachines, otherMachines] = splitPcRows(props.machines, machine => pageRow(machine.relay?.server_id ?? machine.server_id, { session: pcSession(machine) }).word === "off");
+  const [offMachines, otherMachines] = splitPcRows(props.machines, machine => machineRow(machine).word === "off");
   const [offLinks, otherLinks] = splitPcRows(shellPcs.pcs, pc => rowReach(shellPcs, pc.server_id, failures.get(pc.server_id), accountReasons.get(pc.server_id)).word === "off");
   const offCount = offMachines.length + offLinks.length;
   const [offOpen, setOffOpen] = useState(false);
@@ -389,7 +389,7 @@ export function MachineSidebar(props: Props) {
     </button>,
   ];
   const listChoices = [["all", t("All")], ["workspaces", t("Workspaces|sidebar lists")], ["agents", t("Agents")]] as const;
-  const agentList = <AgentSidebar key="agents" foldRequest={agentsFold} listId={agentsListId} machines={props.machines} selectedMachineId={props.selectedMachineId} selectedPaneId={props.selectedPaneId} stateWord={(machine) => machineStateText(machine, t)} watching={props.watching} onSelect={props.onSelect} tabActions={props.actions} appLayout={props.appLayout} alone={agentsOnly} />;
+  const agentList = <AgentSidebar key="agents" foldRequest={agentsFold} listId={agentsListId} machines={props.machines} selectedMachineId={props.selectedMachineId} selectedPaneId={props.selectedPaneId} stateWord={(machine) => pcWordText(machineRow(machine).word, t)} watching={props.watching} onSelect={props.onSelect} tabActions={props.actions} appLayout={props.appLayout} alone={agentsOnly} />;
   return <SidebarActivityProvider value={activity}><SidebarFilterProvider value={filterView}><div ref={shell} className={`sidebar-shell${agentsOnly ? " is-agents-only" : workspacesOnly ? " is-workspaces-only" : order === "agents" ? " is-agents-first" : ""}${hideAgentsList ? " is-agents-list-hidden" : ""}`} onBlur={onSidebarBlur} onKeyDown={stepRows}>
     {lists !== null && <div className="sidebar-lists">
       <div className="sidebar-lists-options" role="group" aria-label={t("Sidebar lists")}>
@@ -531,10 +531,10 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
   const otherPc = otherPcServer(machine.id) !== null;
   const resting = session.resting;
   const noticed = Boolean(machine.action_required || machine.updating);
-  const pageRow = usePagePcRow();
+  const machineRow = useMachineRow();
   // a PC this page's server keeps trying on its own (`away`) is asked to try now; a relay PC the relay found off too
   const canAskServer = !props.watching && !otherPc && session.away !== null;
-  const row = pageRow(machine.relay?.server_id ?? machine.server_id, { session, ...(props.watching || canAskServer ? { canRecheck: canAskServer } : {}) });
+  const row = machineRow(machine, props.watching || canAskServer ? { canRecheck: canAskServer } : {});
   const words = pcWordText(row.word, t);
   const stateWord = useAnnouncedText(noticed ? null : words);
   const ssh = !noticed && machine.kind === "ssh" && machine.error !== null ? sshFailure(machine.error) : null;

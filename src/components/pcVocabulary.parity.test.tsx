@@ -7,6 +7,8 @@ import type { AppActions } from "../lib/actions.ts";
 import type { MyPc } from "../lib/account/myPcs.ts";
 import type { AccountPcState } from "../lib/api.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
+import { pcRow } from "../lib/relay/pcRow.ts";
+import { pcSession } from "../lib/relay/pcSession.ts";
 import * as probes from "../lib/relay/pcStatus.ts";
 import type { PcStatus } from "../lib/relay/pcStatus.ts";
 import type { RelayFailure } from "../lib/relay/shellState.ts";
@@ -25,6 +27,7 @@ import { RelayShellCardContent } from "./RelayShellScreens.tsx";
 import { PagePcs } from "./PagePcs.tsx";
 import { RelayAdmissionTimeoutError } from "../../shared/relay-channel.ts";
 import { ShellPcs } from "./ShellPcs.tsx";
+import { createDeviceListStore, RelayOrbitMap, RelayOrbitStage } from "./RelayOrbitMap.tsx";
 import * as Sidebar from "./SidebarAccountPcs.tsx";
 
 const noop = () => {};
@@ -240,9 +243,72 @@ it("gives Settings, the header switch and the map the same non-reach word for ma
   const anchor = page.one<HTMLButtonElement>(".pc-switch");
   anchor.getBoundingClientRect = () => new page.window.DOMRect(10, 10, 120, 40);
   await act(async () => anchor.click());
-  const map = buildOrbitModel({ machines, devices: [], relayStatus: null, watching: false, guest: false, t: (key, vars) => translate("en", key, vars) });
+  const map = buildOrbitModel({ machines, devices: [], relayStatus: null, watching: false, guest: false, t: (key, vars) => translate("en", key, vars), rowOf: (pc) => pcRow({ session: pcSession(pc) }) });
   expect([page.one(".settings-description").textContent, document.querySelector(`[data-item="pc:${id}"] .menu-item-hint, [data-item="pc:${id}"] .row-sheet-hint`)?.textContent,
     map.nodes.find(node => node.targetId === id)?.subtitle]).toEqual(["Disconnected", "Disconnected", "Disconnected"]);
+});
+
+/** The PC `machine` in Settings' list, in the sidebar's tree and on the map, drawn from the same page facts: each one's word and dot. */
+async function listTreeAndMap(pc: Machine, desktop: Parameters<typeof PagePcs>[0]["desktop"]) {
+  await RelayOrbitStage.preload();
+  const devices = createDeviceListStore();
+  devices.set([]);
+  const machines = [{ ...machine, id: "here", kind: "local", name: "Local" } as Machine, pc];
+  await view(<PagePcs shown desktop={desktop}>
+    <ul><MyPcRow machine={pc} outside={false} items={[]} /></ul>
+    {tree([pc])}
+    <RelayOrbitMap machines={machines} devices={devices} relayStatus={null} watching={false} guest={false} selectedTarget={null} onSelectTarget={noop} />
+  </PagePcs>);
+  const row = page.one(`li.devices-row[data-machine="${pc.id}"]`), node = page.one(`[data-orbit-node="machine:${pc.id}"]`);
+  return {
+    list: [row.querySelector(".settings-description")?.textContent, row.querySelector(".status-dot")?.getAttribute("data-state"), row.querySelector(".devices-kind")?.textContent],
+    tree: page.one(".machine-group .machine-state").textContent?.split(" · ")[0],
+    // an agent of a PC that is not open says the PC's state last in its tip
+    agentTip: page.container.querySelector(".agent-row")?.getAttribute("title")?.split("\n").at(-1),
+    // the map's head counts the PC connected as its row in the list draws it open
+    counted: [page.one(".relay-orbit-summary").textContent, row.classList.contains("is-away") ? "0 of 1 connected" : "1 of 1 connected"],
+    // the words in full, as the node reads them out: the drawing shortens a long one
+    map: [node.getAttribute("aria-label")?.slice(`${pc.name}, `.length), node.querySelector(".relay-orbit-status")?.getAttribute("data-state")],
+  };
+}
+
+const mapCases: { name: string; patch: Partial<Machine>; status?: PcStatus; failure?: RelayFailure; word: string; tree?: string }[] = [
+  { name: "on", patch: {}, status: answered, word: "On" },
+  { name: "off with its reason, over a session still trying", patch: { state: "reconnecting", snapshot: { workspaces: [{ workspace_id: "w1", label: "main", number: 1, focused: false, pane_count: 1, tab_count: 1, active_tab_id: "t1" }], tabs: [], layouts: [], agents: [], protocol: 1, version: "test", panes: [{ pane_id: "p1", workspace_id: "w1", tab_id: "t1", terminal_id: "term-1", focused: false, revision: 1, agent: "claude", display_agent: "Claude", agent_status: "working" }] } as unknown as Machine["snapshot"] }, status: off, word: "Off" },
+  { name: "failed to open", patch: {}, status: answered, failure: "pc-unresponsive", word: "Could not reach this machine" },
+  { name: "off after a failed open", patch: {}, status: off, failure: "pc-unresponsive", word: "Off" },
+  { name: "not checked yet, its session ended by hand", patch: { state: "disconnected" }, word: "Disconnected" },
+  { name: "its session failing", patch: { state: "error", error: "boom" }, word: "Could not reach this machine" },
+  // the tree says it in its update notice, not as the state word
+  { name: "an update needed", patch: { action_required: "update_bridge" }, status: answered, word: "Update needed", tree: "" },
+];
+it.each(mapCases)("the map words and dots a PC as its row in the list and its tree do: $name", async ({ patch, status, failure, word, tree = word }) => {
+  const pc: Machine = { ...machine, relay: { server_id: id, relay: "wss://relay.example" }, ...patch };
+  const drawn = await listTreeAndMap(pc, { pcs: [desk], failures: new Map(failure ? [[id, failure]] : []), status: new Map(status ? [[id, status]] : []), accountOff: new Set(), signInAgain: null, recheck: noop });
+  const [listWord, listDot, way] = drawn.list;
+  expect([listWord, drawn.tree]).toEqual([word, tree]);
+  // an open PC the map names by the way it is reached, which its row in the list says beside its name
+  expect(drawn.map).toEqual([word === "On" ? way : word, listDot]);
+  expect(drawn.counted[0]).toBe(drawn.counted[1]);
+  if (patch.snapshot) expect(drawn.agentTip).toBe(word);
+});
+
+it("draws a PC the account holds back as a New PC on the map, as its row in the list says", async () => {
+  page.window.history.replaceState({}, "", `/s/${"c".repeat(32)}/`);
+  document.head.insertAdjacentHTML("beforeend", '<meta name="ovis-shell" content="relay">');
+  const saved = spyOn(indexedDeviceStore, "list").mockResolvedValue([]);
+  const probe = spyOn(probes, "checkPc").mockResolvedValue(answered);
+  const others = new OtherPcs({ hidden: () => false, onVisibility: () => noop, setTimeout: () => noop, storage: null, foldKey: key => key,
+    open: async () => { throw Error("a held PC must not open a session"); }, events: () => noop,
+    account: { read: async () => true, rows: () => [{ server_id: id, name: "Desk", relay: "wss://relay.example", server_public_key: "key", open: false, off: false, reason: "new_pc" }] } });
+  await others.readAccount();
+  installOtherPcs(others);
+  try {
+    const pc: Machine = { ...machine, relay: { server_id: id, relay: "wss://relay.example" } };
+    const drawn = await listTreeAndMap(pc, { pcs: [desk], failures: new Map([[id, "pc-offline"]]), status: new Map([[id, answered]]), accountOff: new Set(), signInAgain: null, recheck: noop });
+    expect(drawn.list.slice(0, 2)).toEqual(["New PC", "needs-you"]);
+    expect(drawn.map).toEqual(["New PC", "needs-you"]);
+  } finally { await page.render(null); installOtherPcs(null); probe.mockRestore(); saved.mockRestore(); }
 });
 
 it("keeps a held account twin as a New PC link next to its namesake tree", async () => {

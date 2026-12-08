@@ -1,4 +1,4 @@
-import { machineStateText } from "../components/relayPcState.tsx";
+import { pcWordText } from "../components/relayPcState.tsx";
 /**
  * Radial orbit layout and spring physics for the PCs & devices connection map.
  * Orbit geometry and rubber-band/spring motion adapted from GOAT's FleetGraph
@@ -17,6 +17,7 @@ import { fallbackInitial } from "./agentMark.ts";
 import { currentLocale, type Translate } from "./i18n.ts";
 import { lastSeen } from "./lastSeen.ts";
 import { pcWay, pcWayWord } from "./pcWay.ts";
+import { rowOnline, type PcRow } from "./relay/pcRow.ts";
 import { labelDevice } from "./phone.ts";
 import { paneStatus } from "./status.ts";
 
@@ -219,6 +220,7 @@ export function buildOrbitModel({
   watching,
   guest,
   t,
+  rowOf,
   now = Date.now(),
 }: {
   readonly machines: readonly Machine[];
@@ -227,6 +229,8 @@ export function buildOrbitModel({
   readonly watching: boolean;
   readonly guest: boolean;
   readonly t: Translate;
+  /** a PC's row as the list under the map has it (PagePcs.useMachineRow): the map says what the list says */
+  readonly rowOf: (machine: Machine) => PcRow;
   readonly now?: number;
 }): OrbitModel {
   const local = machines.find((machine) => machine.kind === "local");
@@ -275,9 +279,10 @@ export function buildOrbitModel({
 
   for (const machine of remotes) {
     const way = pcWay(machine);
-    const connected = machine.state === "connected";
     // the dot and the words of this PC's row in the list, so the two never disagree
-    const status = machineStatusDot(machine);
+    const row = rowOf(machine);
+    const connected = rowOnline(machine, row);
+    const status = machineStatusDot(machine, row);
     const offline = !connected && status !== "checking" && status !== "needs-you";
     const route: OrbitRouteKind = !connected
       ? (status === "checking" ? "unknown" : "offline")
@@ -288,7 +293,8 @@ export function buildOrbitModel({
           : machine.kind === "hc"
             ? "hc"
             : "unknown";
-    const words = connected && way !== null ? pcWayWord(way, t) : machineStateText(machine, t);
+    // an open PC by the way it is reached, which its row in the list names beside it
+    const words = row.word === "on" && way !== null ? pcWayWord(way, t) : pcWordText(row.word, t);
     const { agents, working, blocked } = connected ? extractAgents(machine.snapshot?.panes) : { agents: [], working: 0, blocked: 0 };
     nodes.push({
       id: `machine:${machine.id}`,
@@ -310,7 +316,7 @@ export function buildOrbitModel({
   }
 
   // the count the map's head says before any of this is worked out, so the two are one count
-  const counts = orbitCounts(machines, devices);
+  const counts = orbitCounts(machines, devices, rowOf);
   return {
     center: {
       label: local?.name ?? t("This PC"),
