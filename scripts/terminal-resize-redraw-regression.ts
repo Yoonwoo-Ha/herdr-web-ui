@@ -41,7 +41,26 @@ while True:
 `;
 
 interface Frame { t: number; filled: number; first: string }
-declare global { interface Window { redrawFrames: { frames: Frame[]; recording: boolean }; sentSizes: [number, number][] } }
+interface Arrival { t: number; size: number; zstd: boolean }
+declare global { interface Window { redrawFrames: { frames: Frame[]; recording: boolean }; sentSizes: [number, number][]; ptyArrivals: Arrival[] } }
+
+/**
+ * An init script, after delayInbound: when each pane output message reaches the page's handlers (its size and whether it
+ * came compressed), for a failure to say whether the program's output paused longer than the redraw hold (#5454).
+ */
+function recordPtyArrivals(): void {
+  const arrivals: Arrival[] = window.ptyArrivals = [];
+  const Base = window.WebSocket;
+  window.WebSocket = class extends Base {
+    constructor(...args: ConstructorParameters<typeof WebSocket>) {
+      super(...args);
+      this.addEventListener("message", (event) => {
+        const data = (event as MessageEvent).data;
+        if (typeof data === "string" && data.startsWith('{"type":"pty-data"')) arrivals.push({ t: performance.now(), size: data.length, zstd: data.includes('"zstd":') });
+      });
+    }
+  };
+}
 
 /** An init script: the sizes the page's sockets send for a pane (an attach's or a resize's), in order. */
 function recordSentSizes(): void {
@@ -106,6 +125,7 @@ await withLiveBrowser({ tempPrefix: "ovis-resize-redraw-" }, async ({ root, orig
     beforeGoto: async (_page, context) => {
       await context.addInitScript(delayInbound, DELAY_MS);
       await context.addInitScript(recordSentSizes);
+      await context.addInitScript(recordPtyArrivals);
     },
   }, async ({ page: desktop }) => {
     await desktop.locator(rows).first().waitFor({ timeout: 30_000 });
@@ -137,8 +157,12 @@ await withLiveBrowser({ tempPrefix: "ovis-resize-redraw-" }, async ({ root, orig
       const partial = frames.filter((frame) => frame.filled < ROWS);
       assert.ok(frames.length >= 10, `frames were recorded (${frames.length})`);
       assert.ok(frames.some((frame) => frame.first.startsWith(`redraw-${before + 1}`)), "the redraw was drawn");
-      assert.deepEqual(partial.map((frame) => `${Math.round(frame.t - frames[0]!.t)}ms: ${frame.filled} rows, ${JSON.stringify(frame.first)}`), [],
-        `the desktop showed the program's erased screen in ${partial.length} of ${frames.length} frames at an ${DELAY_MS} ms delay`);
+      const start = frames[0]!.t;
+      const arrivals = partial.length === 0 ? [] : (await desktop.evaluate(() => window.ptyArrivals))
+        .filter((arrival) => arrival.t >= start - 100 && arrival.t <= partial.at(-1)!.t + 300)
+        .map((arrival) => `${Math.round(arrival.t - start)}ms ${arrival.size}${arrival.zstd ? " zstd" : ""}`);
+      assert.deepEqual(partial.map((frame) => `${Math.round(frame.t - start)}ms: ${frame.filled} rows, ${JSON.stringify(frame.first)}`), [],
+        `the desktop showed the program's erased screen in ${partial.length} of ${frames.length} frames at an ${DELAY_MS} ms delay; pane output reached the page at ${JSON.stringify(arrivals)}`);
       console.log(`ok ${frames.length} frames, every one with the program's ${ROWS} rows`);
     });
   });
