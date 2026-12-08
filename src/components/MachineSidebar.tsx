@@ -504,10 +504,8 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
   const pressMenu = usePressMenu((anchor, point) => setMenu({ anchor, point }));
   const found = useUnreached();
   const lost = machine.id === "local" ? props.carrierLost ?? null : null;
-  const lostWords = lost === null ? null : carrierLostWords(found, lost.at, t);
   const [lostMenu, setLostMenu] = useState<HTMLElement | null>(null);
   const closeLostMenu = useCallback(() => setLostMenu(null), []);
-  useEffect(() => { if (lost === null) closeLostMenu(); }, [lost === null, closeLostMenu]);
   const titleButton = useRef<HTMLButtonElement>(null);
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(machine.name);
@@ -522,8 +520,12 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
   const machineRow = useMachineRow();
   const page = usePagePcs();
   // a PC this page's server keeps trying on its own (`away`) is asked to try now; a relay PC the relay found off too
-  const canAskServer = !props.watching && !otherPc && session.away !== null;
+  const canAskServer = !props.watching && !otherPc && !(machine.id === "local" && page.relayPage) && session.away !== null;
   const row = machineRow(machine, props.watching || canAskServer ? { canRecheck: canAskServer } : {});
+  const carrierWords = lost === null ? null : carrierLostWords(found, lost.at, t);
+  // A relay we did not reach still needs the carrier's explanation menu. A confirmed absent PC can say Off inline.
+  const lostWords = found === "pc" && row.retryOpen !== undefined ? null : carrierWords;
+  useEffect(() => { if (lostWords === null) closeLostMenu(); }, [lostWords === null, closeLostMenu]);
   const words = pcWordText(row.word, t);
   const stateWord = useAnnouncedText(noticed ? null : words);
   const ssh = !noticed && machine.kind === "ssh" && machine.error !== null ? sshFailure(machine.error) : null;
@@ -576,7 +578,7 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
   const quiet = machine.kind === "relay" && !noticed;
   const unreached = row.word === "off" || row.word === "failed";
   // why, when the session does not say: what this page's check found (an off PC), or the PC's own word on its herdr
-  const reason = awayReason ?? (row.word === "off" ? outOfReachReason(row, null, t) : row.word === "failed" && machine.error !== null ? machineErrorText(machine.error, t) : null);
+  const reason = carrierWords?.reason ?? awayReason ?? (row.word === "off" ? outOfReachReason(row, null, t) : row.word === "failed" && machine.error !== null ? machineErrorText(machine.error, t) : null);
   // a removed PC's tree says so with its one way back, Add back, where another would offer Check again
   const showRecheckLine = (quiet ? unreached : away !== null) || row.retryOpen !== undefined || row.addBack !== undefined;
   const quietWords = reason ? `${words} · ${reason}` : words;
@@ -631,7 +633,8 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
   };
   const current = props.selectedMachineId === machine.id;
   // a watching device is refused a new workspace (G-040): its menu item stays, disabled, and says why
-  const canCreate = online && !props.watching;
+  // A roster kept through carrier loss still says connected; this device cannot create there until the carrier returns.
+  const canCreate = online && lost === null && !props.watching;
   // the + of another PC not connected yet unfolds it, which connects it, and opens New workspace once it is
   const [newOnceOnline, setNewOnceOnline] = useState(false);
   const onNew = props.onNew;
@@ -675,7 +678,7 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
       onNew={renameField === undefined ? newHere : undefined} />}
     {noticed && <MachineActionNotice machine={machine} onSetup={props.onSetup} />}
     {lostWords !== null ? <p className="machine-state visually-hidden" role="status">{lostWords.word}</p>
-    : showRecheckLine ? <MachineOffLine word={words} reason={reason} title={reason ?? words} retryAt={retryDeadline(machine, Date.now())} checking={recheck.checking} failure={recheck.failure} onCheck={row.actions.recheck ? recheck.check : undefined} onAddBack={row.addBack} returnFocus={() => titleButton.current} />
+    : showRecheckLine ? <MachineOffLine word={words} reason={reason} nextStep={machine.kind === "local" && lost === null ? nextStep : null} title={reason ?? words} retryAt={retryDeadline(machine, Date.now())} checking={recheck.checking} failure={recheck.failure} onCheck={row.actions.recheck ? recheck.check : undefined} onAddBack={row.addBack} returnFocus={() => titleButton.current} />
     : quiet ? <p className="machine-state visually-hidden" role="status">{quietWords}</p>
     : <p className={`machine-state is-${row.word === "failed" ? "error" : row.word}${online || stateWord === null ? " visually-hidden" : ""}`} role={session.errorState ? "alert" : "status"} title={noticed || machine.error === null ? undefined : machineErrorText(machine.error, t)}>
       <span className="machine-state-word">{stateWord}</span>
@@ -689,7 +692,7 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
       {machine.runtime && <span className="machine-menu-note">{t("Runtime: {runtime}", { runtime: machine.runtime })}</span>}
       {manageNote !== null && <span className="machine-menu-note">{manageNote}</span>}
     </span>} />}
-    {lostMenu && lost !== null && lostWords !== null && <RowMenu anchor={lostMenu} title={machine.name} onClose={closeLostMenu} items={[{ id: "retry", label: t("Retry"), icon: RefreshCw, run: lost.retry }]} header={<span className="machine-menu-head">
+    {lostMenu && lost !== null && lostWords !== null && <RowMenu anchor={lostMenu} title={machine.name} onClose={closeLostMenu} items={[{ id: "retry", label: t("Retry"), icon: RefreshCw, run: row.retryOpen ?? lost.retry }]} header={<span className="machine-menu-head">
       <span className="machine-menu-name">{machine.name}</span>
       <span className="machine-menu-state">{lostWords.word}</span>
       {lostWords.reason !== null && <span className="machine-menu-note">{lostWords.reason}</span>}

@@ -76,7 +76,7 @@ function useRetryIn(at: number | null): number | null {
  * row explains and offers nothing. `retryAt`: when the server tries it again on its own (retryDeadline), said as
  * the time left, so nobody presses Check again only to wait.
  */
-export function MachineOffLine({ word, reason, title, retryAt, checking, failure = null, onCheck, onAddBack, returnFocus }: { word: string; reason: string | null; title?: string; retryAt?: number | null; checking: boolean; failure?: string | null; onCheck?: () => void; onAddBack?: (() => void) | undefined; returnFocus?: () => HTMLElement | null }) {
+export function MachineOffLine({ word, reason, nextStep = null, title, retryAt, checking, failure = null, onCheck, onAddBack, returnFocus }: { word: string; reason: string | null; nextStep?: string | null; title?: string; retryAt?: number | null; checking: boolean; failure?: string | null; onCheck?: () => void; onAddBack?: (() => void) | undefined; returnFocus?: () => HTMLElement | null }) {
   const t = useT();
   const retryIn = useRetryIn(retryAt ?? null);
   const button = useRef<HTMLButtonElement>(null);
@@ -89,6 +89,7 @@ export function MachineOffLine({ word, reason, title, retryAt, checking, failure
       <p className="machine-state is-off" role="status" title={title}>
         <span className="machine-state-word">{word}</span>
         {reason !== null && <span className="machine-state-detail"><span className="visually-hidden"> · </span>{reason}</span>}
+        {nextStep !== null && <span className="machine-state-next">{nextStep}</span>}
       </p>
       {/* outside the status: read when the reader comes to it, not out loud every second */}
       {retryIn !== null && <p className="machine-state-detail machine-retry-in">{t("Trying again in {n} s", { n: retryIn })}</p>}

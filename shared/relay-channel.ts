@@ -136,8 +136,8 @@ export interface RelayChannelOptions {
   readonly signal?: AbortSignal;
   readonly onClose?: (error: Error) => void;
   readonly pcAnswerMs?: number;
-  /** the relay took the socket and waits for the PC: from here, no answer is the PC away, not the network */
-  readonly onAssigned?: () => void;
+  /** The relay took the socket the channel will keep. Older relays do not report whether the PC is there. */
+  readonly onAssigned?: (pcOnline?: boolean) => void;
   /**
    * Asked when the relay's `assigned` says no PC is connected to it (`pc_online: false`): true fails the open at once as
    * the PC away (RelayPcOfflineError), before any Noise message, instead of waiting `pcAnswerMs` for it. Only an attempt
@@ -343,6 +343,7 @@ export async function openRelayChannel(offer: RelayOffer, options: RelayChannelO
     const aborted = (): void => stop(new DOMException("Relay connection aborted", "AbortError"));
     let deadline = setTimeout(() => stop(new RelayUnreachableError(null, true)), ASSIGNMENT_MS);
     let heardPc = false;
+    let relayReportedAbsent = false;
     const expect = (ms: number, failure: () => Error): void => {
       clearTimeout(deadline);
       deadline = setTimeout(() => stop(failure()), ms);
@@ -515,10 +516,11 @@ export async function openRelayChannel(offer: RelayOffer, options: RelayChannelO
       if (event.code === RELAY_OVER_CAP_CLOSE && direct === undefined) stop(new RelayOverCapError());
       // a 1013 close after assigned, before the PC has ever answered, for a full room (pending eviction or MAX_CLIENTS on
       // the PC's first frame) is still the relay turning this device away: said before transport.onclose so the secure
-      // channel does not report a plain lost socket and suppress multi-relay fallback. The relay's other 1013 closes there
-      // (the PC did not answer in time, or is not connected) stay a lost socket: they come about as the app's own wait ends
+      // channel does not report a plain lost socket and suppress multi-relay fallback.
       const full = event.reason === RELAY_PENDING_FULL || event.reason === RELAY_CLIENTS_FULL;
       if (event.code === 1013 && full && direct === undefined && phase !== "assigned" && !heardPc) stop(new RelayRefusedError(event.code));
+      // The relay can end its wait before our timer fires. Its explicit absence is still the answer, not an AUTH error.
+      if (event.code === 1013 && relayReportedAbsent && !heardPc) stop(new RelayPcOfflineError());
       transport.onclose?.(event.code, event.reason);
       stop(phase !== "assigned" ? new MuxProtocolError("internal_error", "Relay socket closed")
         : direct === undefined && RELAY_REFUSALS.has(event.code) ? new RelayRefusedError(event.code) : new RelayUnreachableError(event.code));
@@ -552,12 +554,14 @@ export async function openRelayChannel(offer: RelayOffer, options: RelayChannelO
           throw new MuxProtocolError("protocol_error", "Invalid relay assignment");
         }
         connectionId = assigned.connection_id;
-        if (direct === undefined && "pc_online" in assigned && assigned.pc_online === false && options.leavePcOffline?.() === true) {
+        const pcOnline = "pc_online" in assigned && typeof assigned.pc_online === "boolean" ? assigned.pc_online : undefined;
+        relayReportedAbsent = direct === undefined && pcOnline === false;
+        if (relayReportedAbsent && options.leavePcOffline?.() === true) {
           throw new RelayPcOfflineError();
         }
         phase = "welcome";
         if (!heardPc) {
-          if (direct === undefined) options.onAssigned?.();
+          if (direct === undefined) options.onAssigned?.(pcOnline);
           expect(options.pcAnswerMs ?? PC_ANSWER_MS, () => new RelayPcOfflineError());
         }
         const opened = Promise.withResolvers<void>();

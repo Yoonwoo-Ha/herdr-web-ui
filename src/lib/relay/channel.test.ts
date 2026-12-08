@@ -76,7 +76,7 @@ class FakeSocket implements RelaySocket {
 async function fixture(pairing: boolean, attack?: "welcome" | "nonce" | "ping" | "auth-ok" | "features" | "assigned" | "receipt" | "silence" | "protocol" | "early-welcome" | "account" | "key-proof" | "key-proof-twice", onClose?: (error: Error) => void,
   pc: { relay?: string; hints?: readonly string[]; features?: readonly string[]; provisional?: boolean; omitKeyPending?: boolean; wrap?: (store: MemoryDeviceStore, device: RelayDevice) => RelayDeviceStore;
     /** the relays this device saved the PC with; `others`: a socket to a relay other than the offer's, which no PC is behind; `log`: each frame the PC's relay is sent */
-    named?: readonly string[]; others?: (url: string) => RelaySocket; log?: string[] } = {}, channel: Partial<RelayChannelOptions> = {}) {
+    named?: readonly string[]; others?: (url: string) => RelaySocket; log?: string[]; pcOnline?: boolean } = {}, channel: Partial<RelayChannelOptions> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "relay-channel-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const registry = new DeviceStore(dir);
@@ -225,7 +225,7 @@ async function fixture(pairing: boolean, attack?: "welcome" | "nonce" | "ping" |
   const opening = openRelayChannel(offer, { ...channel, store: signingIn ? pc.wrap!(store, signingIn) : store, ...(onClose ? { onClose } : {}), socket: (url) => {
     if (pc.others && !url.startsWith(`${offer.relay}/`)) return pc.others(url);
     expect(url).toBe(`${offer.relay}/v1/ws?server_id=${offer.server_id}&role=client&v=1${channel.channel === "control" ? "&channel=control" : ""}`);
-    queueMicrotask(() => socket.deliver(JSON.stringify(attack === "assigned" ? { type: "wrong" } : { type: "assigned", connection_id: "ef".repeat(16) })));
+    queueMicrotask(() => socket.deliver(JSON.stringify(attack === "assigned" ? { type: "wrong" } : { type: "assigned", connection_id: "ef".repeat(16), pc_online: pc.pcOnline })));
     return socket;
   } });
   return { opening, trace, authSeen, allowAuth, httpSeen, receiptSeen, socket, store, offer, keyProof, get offered() { return offered; } };
@@ -440,6 +440,35 @@ it("leaves a relay that says the PC is not connected at once when told it may, s
   expect(await timed({ pc_online: false }, () => false)).toEqual({ ms: PC_ANSWER_MS, offline: true, sentAny: true, closed: 4000 });
   expect(await timed({ pc_online: true }, () => true)).toEqual({ ms: PC_ANSWER_MS, offline: true, sentAny: true, closed: 4000 });
   expect(await timed({}, () => true)).toEqual({ ms: PC_ANSWER_MS, offline: true, sentAny: true, closed: 4000 });
+});
+
+it("reports the last relay's absent PC without closing the channel before the PC can authenticate", async () => {
+  const presence: (boolean | undefined)[] = [];
+  const f = await fixture(false, undefined, undefined, { pcOnline: false }, { onAssigned: (online) => presence.push(online) });
+  try {
+    await bounded(f.authSeen.promise);
+    expect(presence).toEqual([false]);
+  } finally { f.allowAuth.resolve(); }
+  const channel = await bounded(f.opening);
+  expect(channel.mux.active).toBe(true);
+  channel.close();
+});
+
+it("reports 1013 after an absent assignment as PC offline, unless the relay refused a full room", async () => {
+  const offer = { v: 1 as const, server_id: "12".repeat(16), server_public_key: exportPublicKey(generateKeyPair().publicKey), relay: "wss://relay.example", code: "ABCD-EFGH" };
+  const closeWhileWaiting = async (reason: string) => {
+    const socket = new SilentSocket();
+    const created = Promise.withResolvers<void>();
+    const opening = settled(openRelayChannel(offer, { store: new MemoryDeviceStore(), socket: () => { created.resolve(); return socket; } }));
+    await bounded(created.promise);
+    socket.deliver(JSON.stringify({ type: "assigned", connection_id: "ef".repeat(16), pc_online: false }));
+    await bounded(socket.sent.promise);
+    socket.onclose?.(new CloseEvent("close", { code: 1013, reason }));
+    await flush();
+    return opening.get()?.error;
+  };
+  expect(await closeWhileWaiting("the server is not connected")).toBeInstanceOf(RelayPcOfflineError);
+  expect(await closeWhileWaiting(RELAY_PENDING_FULL)).toBeInstanceOf(RelayRefusedError);
 });
 
 it("names the relay's refusal of a new device (4403), on a code and on compared digits alike, and tries no further", async () => {

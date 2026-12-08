@@ -1061,7 +1061,7 @@ export function App() {
   );
 
   return (
-    <PagePcs machines={machines} onAdded={actions.connectPc} desktop={desktop ? desktopKeyPcs : undefined} shown={pcSettingsShown || wideScreen || drawerOpen} watching={auth?.role === "watch"}>
+    <PagePcs machines={machines} onAdded={actions.connectPc} desktop={desktop ? desktopKeyPcs : undefined} shown={pcSettingsShown || wideScreen || drawerOpen} watching={auth?.role === "watch"} carrierLost={carrierLost !== null}>
     <MachineRosterContext.Provider value={machinesRef}>
     <SidebarActivityProvider value={activity}>
     <MachineSessionsProvider sessions={machineSessions} machineIds={machines.map((machine) => machine.id)}><MachineContext.Provider value={selectedMachineId}><AppLayoutContext.Provider value={appLayout}><div className={`app${sidebarCollapsed ? " sidebar-collapsed" : ""}${glassHeader ? " has-glass-header" : ""}`} style={sidebarWidth === null && filePanelWidth === null ? undefined : {

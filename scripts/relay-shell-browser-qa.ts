@@ -169,7 +169,7 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
   const offerUrl = (offer: RelayOffer): string => encodeOffer(offer, origin);
   const scopeOf = (serverId: string): string => `${origin}/s/${serverId}/`;
 
-  interface BridgeSocket { url: string; assigned: Promise<void>; pcAnswered: Promise<void>; answeredRelay: Promise<void>; answeredPc: Promise<void>; bytes: { in: number; out: number }; ended: boolean }
+  interface BridgeSocket { url: string; assigned: Promise<string | ArrayBuffer>; pcAnswered: Promise<void>; answeredRelay: Promise<void>; answeredPc: Promise<void>; bytes: { in: number; out: number }; ended: boolean }
   class Bridge {
     mode: "carry" | "hold" | "silent" = "carry";
     release = deferred<void>();
@@ -200,7 +200,7 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
 
   async function bridgeRelay(context: BrowserContext, bridge: Bridge): Promise<void> {
     await context.routeWebSocket(/^wss:\/\/relay\.test\//, (ws) => {
-      const assigned = deferred<void>();
+      const assigned = deferred<string | ArrayBuffer>();
       const pcAnswered = deferred<void>();
       const answeredRelay = deferred<void>();
       const answeredPc = deferred<void>();
@@ -209,10 +209,10 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
       if (bridge.mode === "silent") return;
       let frames = 0;
       let sent = 0;
-      relayBrowserSocket(ws, () => relayUrl(ws.url()), (bytes) => {
+      relayBrowserSocket(ws, () => relayUrl(ws.url()), (bytes, data) => {
         frames += 1;
         socket.bytes.in += bytes;
-        if (frames === 1) assigned.resolve(); else pcAnswered.resolve();
+        if (frames === 1) assigned.resolve(data); else pcAnswered.resolve();
       }, bridge.mode === "hold" ? bridge.release.promise : undefined, (bytes) => {
         sent += 1;
         socket.bytes.out += bytes;
@@ -1134,21 +1134,28 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
       await page.goto("about:blank");
       await stopPcRelay();
       await page.goto(scope);
-      await state(page, "connecting").waitFor();
       const socket = await bounded(bridge.next(), "the shell's relay socket");
+      const assignment = await bounded(socket.assigned, "the relay reports its PC observation");
+      assert.ok(typeof assignment === "string", "the relay assignment is a text frame");
+      const assigned: unknown = JSON.parse(assignment);
+      assert.ok(assigned !== null && typeof assigned === "object" && "type" in assigned && assigned.type === "assigned"
+        && "pc_online" in assigned && assigned.pc_online === false, "the real relay explicitly assigned the socket without the PC");
       await bounded(socket.answeredRelay, "the page took the relay's assignment with the PC away");
-      await page.clock.runFor(PC_ANSWER_MS - 1);
-      assert.equal(await state(page, "connecting").count(), 1, "still connecting 1 ms before the PC's deadline");
-      await page.clock.runFor(1);
       await state(page, "pc-offline").waitFor();
       await page.getByRole("heading", { name: "Off", exact: true }).waitFor();
+      await page.getByRole("button", { name: "Check again" }).waitFor();
+      assert.equal(await state(page, "connecting").count(), 0, "Off and Check again show while the clock is still stopped");
+      assert.equal(socket.ended, false, "showing Off leaves the assigned socket listening");
+      await page.clock.runFor(PC_ANSWER_MS);
+      await bounded(bridge.until(() => socket.ended), "the quiet socket closed at its deadline");
+      assert.equal(await state(page, "pc-offline").count(), 1, "the quiet socket's deadline does not replace Off");
       assert.notEqual(await saved(page, ID), null, "an offline PC keeps the phone's key");
       await shot(page, "pc-offline");
       await startPcRelay();
       await page.getByRole("button", { name: "Check again" }).click();
       await state(page, "connecting").waitFor();
       await inApp(page);
-      note(`pc-offline: relay up, PC relay stopped -> assigned, silence, pc-offline at ${PC_ANSWER_MS} ms; PC relay started again -> Check again -> app`);
+      note("pc-offline: real relay assigned with pc_online:false -> Off and Check again without advancing the clock, still Off at the deadline; PC relay started again -> Check again -> app");
       await closeMarked(context);
     }
 
@@ -1303,7 +1310,7 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
     }
 
     {
-      const { context, page } = await open({ width: 1440, height: 900 });
+      const { context, page, bridge } = await open({ width: 1440, height: 900 });
       await page.goto(`${origin}/`);
       await state(page, "empty").waitFor();
       await seed(page, [{ server_id: ID, server_public_key: identity.server_public_key, name: "Desk PC" }, { server_id: OTHER_ID, server_public_key: exportPublicKey(OTHER_KEY), name: "Laptop" }]);
@@ -1324,14 +1331,20 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
       const laptop = rows.filter({ hasText: "Laptop" });
       assert.equal(await laptop.getAttribute("href"), `/s/${OTHER_ID}/`);
       await shot(page, "list");
+      // Laptop has no control peer. Hold the relay until Connecting is visible so a fast Off reply cannot race it.
+      bridge.mode = "hold";
       await laptop.click();
       await page.waitForURL(scopeOf(OTHER_ID));
       await state(page, "connecting").waitFor();
+      bridge.mode = "carry";
+      bridge.release.resolve();
+      await state(page, "pc-offline").waitFor();
+      await page.getByRole("heading", { name: "Off", exact: true }).waitFor();
       await page.goBack();
       await state(page, "list").waitFor();
       await page.waitForURL(`${origin}/#my-pcs`);
       assert.deepEqual(launches, [scopeOf(OTHER_ID)], "only the row click opened a PC; Back stayed on the list");
-      note("list: reload keeps both rows without launching; a click opens Laptop and Back shows the list without another launch");
+      note("list: reload keeps both rows without launching; a click opens Laptop (Connecting before relay, Off after) and Back shows the list without another launch");
       await closeMarked(context);
     }
 

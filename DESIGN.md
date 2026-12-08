@@ -1084,6 +1084,11 @@ Component-level implementation details live in `src/components/` and Git history
   A press keeps the row's failure until the new open answers, so it never flashes **On** from the check alone.
   A disconnected session says **Disconnected**, not Off: losing a session does not establish that the PC is off. My PCs distinguishes
   same-named PCs by their short relay IDs only when the IDs are known and different.
+  If the current page loses its carrier and has not reached the relay, the mark by its PC name opens the reason,
+  when it was checked, and **Retry** for that connection. If the relay says the PC did not answer, the row instead
+  shows **Off** with the reason, check time, and **Check again**.
+  If its carrier is still up but herdr is unavailable, **Check again** checks the PC without reopening the carrier
+  or replacing herdr's specific error.
   One button word re-checks a PC that is off or could not be reached, on every surface: **Check again** (the PC's own failure page
   too; **Try again** stays for actions that are not a PC's reach). Settings → PCs & devices words a PC's state as every list does,
   its runtime and version on a muted line of its own under it. The header's PC switch lists every PC the sidebar does, its link

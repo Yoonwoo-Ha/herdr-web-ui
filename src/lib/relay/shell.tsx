@@ -473,6 +473,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
   };
   /** Saved PCs that cold launch found offline before the initial directory read supplied any regional relay hint. */
   let launchOfflineSaved: readonly RelayDevice[] = [];
+  let ownOffline: { readonly id: string; readonly finding: PcFinding } | null = null;
   const sweep = createPcSweep(store, { active: frontUp, redraw: () => { if (shown?.kind === "list") syncRelayHints(shown.devices); if (shown) show(shown); } }, { ...(mount.checkPc ? { probe: mount.checkPc } : {}), ...(directSocket ? { directSocket: (url: string) => directSocket(url, false) } : {}), extraTargets: accountProbeTargets, extraOwner: () => account.signedInAs?.account ?? null, deferOnVisible: () => account.state?.kind === "signed-in" });
   const toFront = (): void => {
     entries++;
@@ -486,6 +487,8 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
   };
   const show = (state: RelayShellState): void => {
     shown = state;
+    const pcStatus = new Map(sweep.display);
+    if (ownOffline !== null && state.kind === "failed" && state.failure === "pc-offline") pcStatus.set(ownOffline.id, ownOffline.finding);
     const signInFirst = state.kind === "failed" && state.failure === "sign-in-first";
     const signInShown = signInFirst || ((state.kind === "list" || state.kind === "empty") && state.account?.kind === "signed-out");
     if (signInShown && offered === null && account.enabled) {
@@ -494,7 +497,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     }
     shell ??= (mount.createRoot ?? createRoot)(mount.container);
     shell.render(createElement(StrictMode, null, createElement(SettingsProvider, null, createElement(RelayShell, {
-      state, scoped, iosTab, wiped, addEntry: !scoped && entryHash === "#add", pcStatus: new Map(sweep.display), onCheckPcs: () => void sweep.check(), onFindPc: () => void findPc(), onPair: confirmed, onRetry: retry, onCancel: cancel, onBack: toFront, onForget: forget, onForgetSaved: forgetSaved,
+      state, scoped, iosTab, wiped, addEntry: !scoped && entryHash === "#add", pcStatus, onCheckPcs: () => void sweep.check(), onFindPc: () => void findPc(), onPair: confirmed, onRetry: retry, onCancel: cancel, onBack: toFront, onForget: forget, onForgetSaved: forgetSaved,
       onUpdate: updates.update, onMatch: match, onCodeStart: codeStart, onCodeSubmit: codeSubmit, onCodeMatch: codeMatch, onOpenPc: openPc,
       sheetJoin, launchJoin: entry.serverId !== null && launchJoinFor(entry.serverId), onWaitAgain: () => void waitAgain(),
       signedIn: account.state?.kind === "signed-in", onAskAgain: askAgain,
@@ -890,6 +893,39 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
       console.warn("Ovis: this session was not written to the device's record of its PCs", error instanceof Error ? error.name : error);
     }
   };
+  // The observation and the eventual open error may arrive while the same directory read is still running.
+  let directoryHintRead: { readonly attempt: Attempt; readonly result: Promise<string | undefined> } | undefined;
+  const findDirectoryHint = (attempt: Attempt): Promise<string | undefined> | undefined => {
+    if (!attempt.paired || attempt.fresh === true || attempt.accountOpen !== undefined || attempt.extraRelays !== undefined
+      || attempt.retriedDirectoryHint === true || !account.enabled || hintedRelays(attempt.offer.relay, [attempt.offer.relay]) === undefined) return undefined;
+    if (directoryHintRead?.attempt === attempt) return directoryHintRead.result;
+    const waitHint = new AbortController();
+    hintAbort?.abort();
+    hintAbort = waitHint;
+    const result = new Promise<string | undefined>((resolve) => {
+      const onAbort = (): void => done(undefined);
+      const timer = setTimeout(() => waitHint.abort(), DIRECTORY_HINT_WAIT_MS);
+      const done = (found: string | undefined): void => {
+        clearTimeout(timer);
+        waitHint.signal.removeEventListener("abort", onAbort);
+        if (hintAbort === waitHint) hintAbort = null;
+        resolve(found);
+      };
+      waitHint.signal.addEventListener("abort", onAbort, { once: true });
+      void (async (): Promise<string | undefined> => {
+        const saved = await store.get(attempt.offer.server_id);
+        if (waitHint.signal.aborted || last !== attempt || saved === undefined || (saved.relays?.length ?? 0) > 0) return undefined;
+        const listed = await account.lookupDirectory(waitHint.signal);
+        if (waitHint.signal.aborted || last !== attempt) return undefined;
+        const target = directoryProbeTargets(listed).find((row) => row.server_id === saved.server_id);
+        const hint = directoryRelayHint(saved.relay, saved.relays, target?.relay);
+        if (hint !== undefined) keepRelayHint(saved, hint);
+        return hint;
+      })().then(done, () => done(undefined));
+    });
+    directoryHintRead = { attempt, result };
+    return result;
+  };
   const failed = async (error: unknown, attempt: Attempt): Promise<void> => {
     if (last !== attempt) return;
     comparison = null;
@@ -1045,40 +1081,9 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     // A saved Ovis-relay pairing without an authenticated relay list yet may have moved to another Ovis relay listed in
     // the account directory; consult the directory once under a strict deadline covering both storage and HTTP reads,
     // with an attempt-owned AbortSignal passed straight to listPcs so timeout/Cancel aborts it and Retry starts fresh.
-    if (attempt.paired && attempt.fresh !== true && attempt.accountOpen === undefined && attempt.extraRelays === undefined
-      && attempt.retriedDirectoryHint !== true && account.enabled && refused === undefined
-      && (error instanceof RelayPcOfflineError || error instanceof RelayUnreachableError)
-      && hintedRelays(attempt.offer.relay, [attempt.offer.relay]) !== undefined) {
-      const waitHint = new AbortController();
-      hintAbort?.abort();
-      hintAbort = waitHint;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      let settled = false;
-      const hint = await new Promise<string | undefined>((resolve) => {
-        const done = (found: string | undefined): void => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          waitHint.signal.removeEventListener("abort", onAbort);
-          resolve(found);
-        };
-        const onAbort = (): void => done(undefined);
-        if (waitHint.signal.aborted) { done(undefined); return; }
-        waitHint.signal.addEventListener("abort", onAbort, { once: true });
-        timer = setTimeout(() => { waitHint.abort(); done(undefined); }, DIRECTORY_HINT_WAIT_MS);
-        void (async (): Promise<string | undefined> => {
-          const saved = await store.get(attempt.offer.server_id);
-          if (waitHint.signal.aborted || last !== attempt) return undefined;
-          if (saved === undefined || (saved.relays !== undefined && saved.relays.length > 0)) return undefined;
-          const listed = await account.lookupDirectory(waitHint.signal);
-          if (waitHint.signal.aborted || last !== attempt) return undefined;
-          const target = directoryProbeTargets(listed).find((row) => row.server_id === saved.server_id);
-          const hint = directoryRelayHint(saved.relay, saved.relays, target?.relay);
-          if (hint !== undefined) keepRelayHint(saved, hint);
-          return hint;
-        })().then(done, () => done(undefined));
-      });
-      if (hintAbort === waitHint) hintAbort = null;
+    const hintRead = refused === undefined && (error instanceof RelayPcOfflineError || error instanceof RelayUnreachableError) ? findDirectoryHint(attempt) : undefined;
+    if (hintRead !== undefined) {
+      const hint = await hintRead;
       if (last !== attempt) return;
       if (hint !== undefined) {
         await connect({ ...attempt, extraRelays: [hint], retriedDirectoryHint: true });
@@ -1095,7 +1100,23 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
       }
       if (last !== attempt) return;
     }
-    show({ kind: "failed", ...(attempt.paired && attempt.fresh !== true ? {} : { pairing: true as const }), failure: (refused === undefined ? null : refusalOf(refused)) ?? failure, name: attempt.offer.name ?? null, detail: null, server_id: attempt.offer.server_id, ...(mismatch ? { mismatch } : {})  });
+    const finalFailure = (refused === undefined ? null : refusalOf(refused)) ?? failure;
+    if (finalFailure !== "pc-offline") ownOffline = null;
+    show({ kind: "failed", ...(attempt.paired && attempt.fresh !== true ? {} : { pairing: true as const }), failure: finalFailure, name: attempt.offer.name ?? null, detail: null, server_id: attempt.offer.server_id, ...(mismatch ? { mismatch } : {})  });
+  };
+
+  const observeOwnAssignment = async (attempt: Attempt, controller: AbortController): Promise<void> => {
+    const hintRead = findDirectoryHint(attempt);
+    const hint = hintRead === undefined ? undefined : await hintRead;
+    if (controller.signal.aborted || last !== attempt || shown?.kind !== "connecting") return;
+    if (hint !== undefined) {
+      void connect({ ...attempt, extraRelays: [hint], retriedDirectoryHint: true });
+      return;
+    }
+    const id = attempt.offer.server_id;
+    ownOffline = { id, finding: { kind: "offline", reason: "pc", at: Date.now() } };
+    // The final relay socket still listens for the PC: showing the finding is not a failed handshake.
+    show({ kind: "failed", failure: "pc-offline", name: attempt.offer.name ?? null, detail: null, server_id: id });
   };
 
   const connect = async (attempt: Attempt): Promise<void> => {
@@ -1107,6 +1128,8 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     if (!attempt.paired) refusedLinks.delete(attempt.offer.server_id);
     last = attempt;
     opening?.abort();
+    hintAbort?.abort();
+    ownOffline = null;
     const controller = new AbortController();
     opening = controller;
     show({ kind: "connecting", name: attempt.offer.name ?? null, ...(attempt.paired && attempt.fresh !== true ? {} : { pairing: true as const }) });
@@ -1142,6 +1165,12 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
         ...prepared,
         ...(attempt.extraRelays ? { extraRelays: attempt.extraRelays } : {}),
         handOffSavedRefusals: attempt.paired,
+        onAssigned: (pcOnline) => {
+          if (pcOnline === false && !launchedHere && entry.serverId === attempt.offer.server_id && entry.offer === null
+            && attempt.paired && attempt.fresh !== true && !attempt.pressed && attempt.pairingRefused === undefined) {
+            void observeOwnAssignment(attempt, controller);
+          }
+        },
         ...(accountOpen === undefined ? {} : { store: withAccountDevice(store, accountDevice(attempt.offer, accountOpen.key)), accountOpensAll: true }),
         ...(directSocket ? { directSocket, ...(directTailnet ? { directTailnet } : {}) } : {}),
         ...(!attempt.paired && attempt.offer.code !== undefined ? {
@@ -1191,6 +1220,8 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
       return;
     }
     if (controller.signal.aborted) { opened.close(); return; }
+    ownOffline = null;
+    hintAbort?.abort();
     // the row the PC admitted this session as, which its channel saved: only it may be replaced by an older record, or
     // forgotten. Not read from the store again, where another tab may have saved a newer pairing of this PC since
     attempt.row = opened.deviceId ?? null;
@@ -1489,7 +1520,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     entry = { ...entry, offer: kept.offer, damaged: false };
     void arrived();
   };
-  const cancelAttempt = (): void => { signInFor = null; press++; confirming = false; comparison = null; last = null; clearTimeout(holdTimer); opening?.abort(); opening = null; hintAbort?.abort(); hintAbort = null; frontSteps?.abort(); frontSteps = null; updates.cancel(); if (transport && !enrolling.has(transport)) transport.close(); transport = null; };
+  const cancelAttempt = (): void => { signInFor = null; press++; confirming = false; comparison = null; last = null; ownOffline = null; clearTimeout(holdTimer); opening?.abort(); opening = null; hintAbort?.abort(); hintAbort = null; frontSteps?.abort(); frontSteps = null; updates.cancel(); if (transport && !enrolling.has(transport)) transport.close(); transport = null; };
   const retry = (): void => {
     if (shown?.kind === "ready" && shown.enrollment === "failed" && transport && last) { show({ ...shown, enrollment: "pending" }); enroll(transport, last); return; }
     if (last === null || !(shown?.kind === "failed" || shown?.kind === "outdated" || shown?.kind === "compare" && shown.wrong)) return;

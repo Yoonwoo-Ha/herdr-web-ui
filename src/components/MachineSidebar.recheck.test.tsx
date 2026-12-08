@@ -199,6 +199,7 @@ it("tells a lost relay carrier as a mark beside the PC's own name that opens why
       onSelect: () => {}, onNew: () => {}, onSetup: () => {}, onUsageLogin: () => {}, carrierLost: { at, retry: () => { retried++; } },
     })));
     const mark = page.one('section[aria-label="PC Desk"] header button.machine-lost');
+    expect(page.container.querySelector(".machine-header .machine-new")).toBeNull();
     const words = [mark.getAttribute("aria-label"), page.one('[class="machine-state visually-hidden"]').textContent];
     await act(async () => { (mark as HTMLButtonElement).click(); });
     return words;

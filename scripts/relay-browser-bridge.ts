@@ -14,8 +14,8 @@ export async function relayServerTree(dir = process.env["RELAY_E2E_SERVER_DIR"] 
   return { dir: tree, createServer, RelayService };
 }
 
-/** `frame` and `sent` are told each message's size in bytes, toward the page and from it; `ended` once either side closed. */
-export function relayBrowserSocket(ws: WebSocketRoute, address: () => string, frame: (bytes: number) => void = () => {}, release?: Promise<void>, sent: (bytes: number) => void = () => {}, ended: () => void = () => {}): void {
+/** `frame` sees the upstream message without changing it; `sent` sees the browser's message size, `ended` either side closing. */
+export function relayBrowserSocket(ws: WebSocketRoute, address: () => string, frame: (bytes: number, data: string | ArrayBuffer) => void = () => {}, release?: Promise<void>, sent: (bytes: number) => void = () => {}, ended: () => void = () => {}): void {
   const queue: (string | Uint8Array<ArrayBuffer>)[] = [];
   let upstream: WebSocket | null = null;
   let closed = false;
@@ -32,7 +32,7 @@ export function relayBrowserSocket(ws: WebSocketRoute, address: () => string, fr
     upstream = socket;
     socket.onopen = () => { for (const message of queue.splice(0)) socket.send(message); };
     socket.onmessage = (event) => {
-      frame(typeof event.data === "string" ? Buffer.byteLength(event.data) : (event.data as ArrayBuffer).byteLength);
+      frame(typeof event.data === "string" ? Buffer.byteLength(event.data) : (event.data as ArrayBuffer).byteLength, event.data);
       ws.send(typeof event.data === "string" ? event.data : Buffer.from(event.data as ArrayBuffer));
     };
     socket.onerror = () => { /* The close event carries the browser's network failure. */ };

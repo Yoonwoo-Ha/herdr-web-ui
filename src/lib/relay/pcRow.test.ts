@@ -51,11 +51,12 @@ it("says Off with Check again for a session still trying once a check found no P
   expect(pcRow({ session: session("reconnecting"), probe: { kind: "offline", reason: "relay", at: 1 }, canRecheck: true }).word).toBe("reconnecting");
 });
 
-it("offers Check again on a session in error only where the page can open it anew", () => {
+it("offers Check again on a session in error only where the page can check or reopen it", () => {
   const error = { resting: false, errorState: true, state: "error" as const, away: null, update: false };
   expect(pcRow({ session: error, canRecheck: true })).toMatchObject({ word: "failed", actions: { recheck: false } });
-  expect(pcRow({ session: error, canRecheck: true, reopen: true })).toMatchObject({ word: "failed", actions: { recheck: true } });
-  expect(pcRow({ session: { ...error, errorState: false, state: "connected" }, canRecheck: true, reopen: true }).actions.recheck).toBe(false);
+  expect(pcRow({ session: error, canRecheck: true, retrySession: true })).toMatchObject({ word: "failed", actions: { recheck: true } });
+  expect(pcRow({ session: error, canRecheck: false, retrySession: true }).actions.recheck).toBe(false);
+  expect(pcRow({ session: { ...error, errorState: false, state: "connected" }, canRecheck: true, retrySession: true }).actions.recheck).toBe(false);
 });
 
 it("words a folded tree's PC as its check found it, and as a link row with no check before one answers", () => {
@@ -67,9 +68,9 @@ it("words a folded tree's PC as its check found it, and as a link row with no ch
   expect(pcRow({ session: resting, probe: { kind: "checking" } }).word).toBe("checking");
   // on the hosted page (a tree it can reopen), before any check: no Check again, the page's own check comes by itself;
   // once a check found it off, or could not reach it, Check again as on its link row
-  expect(pcRow({ session: resting, canRecheck: true, reopen: true }).actions.recheck).toBe(false);
-  expect(pcRow({ session: resting, canRecheck: true, reopen: true, probe: { kind: "offline", reason: "pc", at: 1 } }).actions.recheck).toBe(true);
-  expect(pcRow({ session: resting, canRecheck: true, reopen: true, probe: { kind: "offline", reason: "relay", at: 1 } })).toMatchObject({ word: "failed", actions: { recheck: true } });
+  expect(pcRow({ session: resting, canRecheck: true, retrySession: true }).actions.recheck).toBe(false);
+  expect(pcRow({ session: resting, canRecheck: true, retrySession: true, probe: { kind: "offline", reason: "pc", at: 1 } }).actions.recheck).toBe(true);
+  expect(pcRow({ session: resting, canRecheck: true, retrySession: true, probe: { kind: "offline", reason: "relay", at: 1 } })).toMatchObject({ word: "failed", actions: { recheck: true } });
   // a session ended by hand (not resting) still says Disconnected whatever a check found
   expect(pcRow({ session: { ...resting, resting: false }, probe: { kind: "answered", route: "relay", rttMs: 9 } }).word).toBe("disconnected");
 });

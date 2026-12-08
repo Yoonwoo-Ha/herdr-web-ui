@@ -3,23 +3,30 @@ import { dropKeptPcFacts, keepFinding, keepOpenFailure, keptFinding } from "./ke
 import { issueLaunch, shellRoute, setShellRoute } from "./shellRoute.ts";
 import { afterEach, beforeEach, describe, expect, it, jest, setSystemTime } from "bun:test";
 import type { ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
-import { exportPublicKey, generateKeyPair } from "../../../shared/relay-e2ee.ts";
+import { exportPublicKey, generateKeyPair, openDaemonSecureChannel, type Transport as NoiseTransport } from "../../../shared/relay-e2ee.ts";
+import { RelaySession } from "../../../server/relay/session.ts";
+import { bounded, relayDevice, relayFixture } from "../../../server/relay/test-helpers.ts";
+import { unitHerdrOnly } from "../../../scripts/test-herdr.ts";
 import { encodeOffer } from "../../../shared/relay-offer.ts";
 import { deriveServerId } from "../../../shared/relay-server-proof.ts";
 import { RelayShell, type RelayShellProps } from "../../components/RelayShell.tsx";
 import { shellAccountActions } from "../account/hostedSignIn.ts";
 import { beginSignIn } from "../account/signin.ts";
 import { memoryAccountStore, newKey, type AccountStore } from "../account/store.ts";
-import { nativeTransport, setTransport } from "../transport.ts";
+import { getTransport, nativeTransport, setTransport } from "../transport.ts";
 import type { RelayDevice, ShellDeviceStore } from "./device.ts";
 import { ACCOUNT_READ_WAIT_MS, ACCOUNT_STEPS_WAIT_MS, DIRECTORY_HINT_WAIT_MS, mountRelayShell, type RelayShellMount } from "./shell.tsx";
 import { pcHeld, setPcNewness } from "./newPcHere.ts";
-import { RelayTransport, type RelayTransportOptions } from "./transport.ts";
+import { openRelayTransport, RelayTransport, type RelayTransportOptions } from "./transport.ts";
 import { RelayAdmissionTimeoutError, RelayPcOfflineError } from "./channel.ts";
 import { readRemovals } from "./removedPcs.ts";
 import type { offerFromCode } from "./pairCode.ts";
-import { MuxProtocolError, RELAY_PROTOCOL } from "../../../shared/relay-mux.ts";
+import { decodeFrame, FrameType, MuxProtocolError, RELAY_PROTOCOL } from "../../../shared/relay-mux.ts";
+import { GLOBAL_RELAY } from "../../../shared/relay-regions.ts";
+import { RelayStub } from "./relayRace.fixture.ts";
+import { pcRow } from "./pcRow.ts";
 
 const AP = "wss://relay-ap.ovis.sh";
 const SERVICE = "https://account.ovis.sh";
@@ -2806,6 +2813,132 @@ describe("the hosted shell's front page", () => {
     expect(probed).toHaveLength(2);
     expect(last().pcStatus?.size ?? 0).toBe(0);
     expect(went).toEqual([]);
+  });
+
+  it("reads Off on a reloaded PC page and in its list facts as soon as the last relay says no PC is there", async () => {
+    jest.useFakeTimers();
+    const key = keyFor();
+    const saved = (await pcs(key.server_id)).map((device) => ({ ...device, ...key, name: "Desk" }));
+    const sockets: RelayStub[] = [];
+    const opening = mountRelayShell(mountFor({
+      entryUrl: `https://app.ovis.sh/s/${key.server_id}/`,
+      store: deviceStore(saved),
+      navigate() {},
+      open: (offer, options) => openRelayTransport(offer, { ...options, socket: (url) => {
+        const socket = new RelayStub(url, [], false);
+        sockets.push(socket);
+        return socket;
+      } }),
+    }));
+    const absent = JSON.stringify({ type: "assigned", connection_id: "ab".repeat(16), pc_online: false });
+    try {
+      await until(() => sockets.length === 2, "regional and global relay sockets");
+      jest.advanceTimersByTime(1_000);
+      for (const socket of sockets) socket.deliver(absent);
+      await Promise.all(sockets.map((socket) => socket.pinged.promise));
+      for (const socket of sockets) socket.pong();
+      await until(() => sockets.length === 3, "the fallback carrier after the relay race");
+      expect(sockets.map((socket) => socket.origin)).toEqual([AP, GLOBAL_RELAY, GLOBAL_RELAY]);
+      expect(last().state.kind).toBe("connecting");
+      const fallback = sockets[2];
+      if (fallback === undefined) throw new Error("Missing fallback carrier");
+      fallback.deliver(absent);
+      await until(() => fallback.sent.length > 0, "the last relay's assignment processed");
+
+      expect(last().state).toMatchObject({ kind: "failed", failure: "pc-offline" });
+      const card = rendered.at(-1);
+      if (card === undefined) throw new Error("Missing own page");
+      const html = renderToStaticMarkup(card);
+      expect(html).toContain(">Off</h1>");
+      expect(html).toContain(">Check again</button>");
+      expect(pcRow({ probe: last().pcStatus?.get(key.server_id), canRecheck: true }))
+        .toMatchObject({ word: "off", actions: { recheck: true } });
+      expect(fallback.closed).toBeNull();
+      const afterOff = rendered.length;
+      fallback.end(1013);
+      await opening;
+      expect(last().state).toMatchObject({ kind: "failed", failure: "pc-offline" });
+      expect(rendered.slice(afterOff).map((element) => shellProps(element).state.kind)).not.toContain("connecting");
+    } finally {
+      last().onBack?.();
+      await opening;
+    }
+  });
+
+  it("admits a PC that comes back on the same socket while Off is shown, without replaying input", async () => {
+    const restoreHerdr = unitHerdrOnly();
+    const pc = relayFixture();
+    const keys = generateKeyPair();
+    const serverId = deriveServerId(keys.publicKey);
+    const { keys: device, id, publicKey } = await relayDevice(pc);
+    const saved: RelayDevice = {
+      server_id: serverId, server_public_key: exportPublicKey(keys.publicKey), name: "Desk", relay: "wss://relay.example",
+      device_id: id, private_key: device.privateKey, public_spki: publicKey, label: "Phone",
+    };
+    const socket = new class extends RelayStub {
+      forward?: (data: string | ArrayBuffer) => void;
+      override send(data: string | ArrayBuffer): void { super.send(data); this.forward?.(data); }
+    }(saved.relay, [], false);
+    let opens = 0, apps = 0;
+    let transport: RelayTransport | undefined;
+    let daemon: NoiseTransport | undefined;
+    const opening = mountRelayShell(mountFor({
+      entryUrl: `https://app.ovis.sh/s/${serverId}/`, store: deviceStore([saved]), shellVersion: "0.5.15",
+      navigate() {},
+      pendingPush: { get: async () => undefined, clear: async () => {} },
+      renderApp: () => { apps++; return { render() {}, unmount() {} }; },
+      open: async (offer, options) => {
+        transport = new RelayTransport(offer, { ...options, socket: () => {
+          opens++;
+          queueMicrotask(() => socket.deliver(JSON.stringify({ type: "assigned", connection_id: "ab".repeat(16), pc_online: false })));
+          return socket;
+        } });
+        await transport.connect();
+        return transport;
+      },
+    }));
+    try {
+      await until(() => socket.sent.length > 0, "the first Noise frame waiting at the relay");
+      expect(last().state).toMatchObject({ kind: "failed", failure: "pc-offline" });
+      expect(apps).toBe(0);
+      const input = transport!.openSocket("/ws");
+      const discarded = new Promise<void>((resolve) => input.addEventListener("close", () => resolve(), { once: true }));
+      expect(() => input.send(JSON.stringify({ type: "input", pane_id: "old-pane", text: "do not replay" }))).toThrow();
+      await bounded(discarded);
+
+      const peer: NoiseTransport = daemon = { onmessage: null, onerror: null, onclose: null,
+        send: (data) => socket.deliver(data), close: (code) => socket.close(code) };
+      let session: RelaySession | undefined;
+      const frames: number[] = [];
+      // The handshake can deliver HELLO before the promise to construct the PC session settles.
+      const early: ArrayBuffer[] = [];
+      const secure = openDaemonSecureChannel(peer, { daemonKeyPair: keys, events: { onmessage: (data) => {
+        if (typeof data === "string") throw new Error("Expected binary mux frame");
+        frames.push(decodeFrame(new Uint8Array(data)).type);
+        if (session) session.receive(data); else early.push(data);
+      } } }).then((channel) => {
+        session = new RelaySession({
+          channel, services: pc.app.context.services, port: pc.app.port, serverId, serverVersion: "0.5.15",
+          minSupportedClient: "0.5.15", routingOverhead: 0, maxWireMessageBytes: 65536,
+          dispatch: async () => new Response(null, { status: 204 }),
+        });
+        for (const frame of early.splice(0)) session.receive(frame);
+      });
+      socket.forward = (data) => peer.onmessage?.({ data, isBinary: typeof data !== "string" });
+      for (const frame of [...socket.sent]) socket.forward(frame);
+      await bounded(secure);
+      await bounded(opening);
+      expect({ apps, opens, route: getTransport().route, closed: socket.closed }).toEqual({ apps: 1, opens: 1, route: "relay", closed: null });
+      expect(frames).toContain(FrameType.AUTH);
+      expect(frames).not.toContain(FrameType.WS_DATA);
+    } finally {
+      if (rendered.length > 0) last().onBack?.();
+      transport?.close();
+      daemon?.onclose?.(1000, "");
+      await opening;
+      pc.close();
+      restoreHerdr();
+    }
   });
 
   it("passes an eligible Ovis directory relay hint from the front page and on direct scoped open without overriding authenticated or self-hosted relays", async () => {

@@ -143,7 +143,7 @@ async function main(): Promise<void> {
     return pc;
   }
 
-  interface Opened { context: BrowserContext; page: Page }
+  interface Opened { context: BrowserContext; page: Page; relayOpens: EventTarget }
 
   /**
    * `blob` takes the service worker away, as a
@@ -153,10 +153,12 @@ async function main(): Promise<void> {
     assert.ok(browser);
     const width = options.width ?? 1440;
     const context = await browser.newContext({ viewport: { width, height: 900 }, deviceScaleFactor: 1, colorScheme: "dark" });
+    const relayOpens = new EventTarget();
     contexts.push(context);
     if (options.trace && evidence) await context.tracing.start({ screenshots: true, snapshots: true });
     await context.routeWebSocket(/^wss:\/\/relay\.test\//, (ws) => {
       network.push(`WS ${ws.url()}`);
+      relayOpens.dispatchEvent(new Event("open"));
       relayBrowserSocket(ws, () => relayAddress(ws.url()));
     });
     context.on("request", (request) => network.push(`${request.method()} ${request.url()}`));
@@ -177,7 +179,7 @@ async function main(): Promise<void> {
     await page.clock.install({ time: T0 });
     await page.clock.pauseAt(new Date(T0.getTime() + 1000));
     csp.push(await watchCsp(page));
-    return { context, page };
+    return { context, page, relayOpens };
   }
   async function tab(context: BrowserContext): Promise<Page> {
     const page = await context.newPage();
@@ -341,6 +343,16 @@ async function main(): Promise<void> {
     if (evidence) await phoneDrawerShots(page, "task-23-carrier-lost");
     assert.equal(await listCard.count(), 0, "no card over the list for a lost carrier");
     assert.equal(await lostMark.getAttribute("aria-label"), "Could not reach this machine");
+    await lostMark.click();
+    const lostMenu = page.getByRole("menu");
+    assert.match(await lostMenu.locator(".machine-menu-note").innerText(), /^This device could not reach the relay\. Check this device's network\. Checked .+\.$/);
+    await shot(page, "carrier-lost-menu");
+    // The page's clock is frozen, so automatic backoff cannot account for a new carrier here.
+    const retryOpened = new Promise<void>((resolve) => main.relayOpens.addEventListener("open", () => resolve(), { once: true }));
+    await Promise.all([
+      bounded(retryOpened, "the lost carrier's Retry immediately opened a new relay socket"),
+      lostMenu.getByRole("menuitem", { name: "Retry", exact: true }).click(),
+    ]);
     const fresh = await tab(main.context);
     await fresh.goto(deskScope);
     await state(fresh, "relay-unreachable").waitFor();

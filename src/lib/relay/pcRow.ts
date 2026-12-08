@@ -15,8 +15,8 @@ export interface PcRowFacts {
   readonly openReason?: PcOpenReason | undefined;
   readonly accountCheck?: { readonly state: AccountPcState | undefined; readonly adding: boolean };
   readonly canRecheck?: boolean;
-  /** this page can open the PC's session anew right now (a hosted tree: OtherPcs.retry), so Check again does something for any session that is not up */
-  readonly reopen?: boolean;
+  /** This page can act on a failed session: check its own PC or reopen another hosted tree. */
+  readonly retrySession?: boolean;
   readonly canAdd?: boolean;
   readonly probe?: PcStatus | undefined;
   /** A pairing's current version observation. A definitive check also outranks an older directory read of that pairing. */
@@ -123,7 +123,7 @@ export function pcRow(facts: GateFacts | DisplayOnly): PcRow | (PcRow & { readon
     failure,
     actions: {
       add: facts.canAdd === true && known === "on",
-      recheck: facts.canRecheck === true && ((facts.failure !== undefined && facts.openReason === undefined) || !facts.session || facts.session.away !== null || ((word === "off" || facts.reopen === true) && facts.session.state !== "connected")) && (word === "off" || word === "failed" || word === "unknown" || (word === "update" && failure === "needs-update"))
+      recheck: facts.canRecheck === true && ((facts.failure !== undefined && facts.openReason === undefined) || !facts.session || facts.session.away !== null || ((word === "off" || facts.retrySession === true) && facts.session.state !== "connected")) && (word === "off" || word === "failed" || word === "unknown" || (word === "update" && failure === "needs-update"))
         // a folded tree nothing is known of yet waits for the page's check, which comes by itself: no line, no button
         && !(facts.session?.resting === true && word === "unknown"),
     },
