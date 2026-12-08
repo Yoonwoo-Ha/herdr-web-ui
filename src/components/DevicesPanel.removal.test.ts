@@ -342,15 +342,60 @@ it("starts nothing more on this PC or the account's other PCs once the screen is
     await act(async () => { release(); });
     expect(revoke).not.toHaveBeenCalled();
 
-    const pairings: string[] = [];
-    block.mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve; }));
-    await page.render(createElement(SettingsProvider, null, createElement(RegisteredDevices, { account: "acct", pcHere: false, settling: false, legacy: null,
-      revokePairings: async (key: string) => { pairings.push(key); } })));
-    await act(async () => {});
-    await act(async () => { [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Remove")!.click(); });
+  } finally { keepShellAccount(null); }
+});
+
+/** My devices with a pairings step after the account's removal, as AccountManage wires it. */
+const myDevicesWithPairings = async (pairings: string[]) => {
+  await page.render(createElement(SettingsProvider, null, createElement(RegisteredDevices, { account: "acct", pcHere: false, settling: false, legacy: null,
+    revokePairings: async (key: string) => { pairings.push(key); } })));
+  await act(async () => {});
+  await act(async () => { [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Remove")!.click(); });
+};
+
+it("reads no sign-in for the pairings step once My devices is gone before the account answers", async () => {
+  const { block } = signedInAccount({ fresh: true });
+  let release: () => void = () => {};
+  block.mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve; }));
+  const pairings: string[] = [];
+  try {
+    await myDevicesWithPairings(pairings);
     await act(async () => { confirmButton().click(); });
+    const reads = signedInHere.mock.calls.length;
     await page.render(null);
     await act(async () => { release(); });
+    expect([signedInHere.mock.calls.length - reads, pairings]).toEqual([0, []]);
+  } finally { keepShellAccount(null); }
+});
+
+it("starts no pairings step once My devices is gone while that step reads the sign-in", async () => {
+  signedInAccount({ fresh: true });
+  const pairings: string[] = [];
+  try {
+    await myDevicesWithPairings(pairings);
+    // the removal's own reads answer at once; the one after the account's answer waits
+    let answer: (session: AccountSession) => void = () => {};
+    let sessionReads = 0;
+    const answered = signedInHere.getMockImplementation()!;
+    signedInHere.mockImplementation(() => ++sessionReads < 3 ? answered() : new Promise<AccountSession | undefined>((resolve) => { answer = resolve; }));
+    await act(async () => { confirmButton().click(); });
+    expect(sessionReads).toBe(3);
+    await page.render(null);
+    await act(async () => { answer(SIGNED_IN); });
     expect(pairings).toEqual([]);
+  } finally { keepShellAccount(null); }
+});
+
+it("keeps an accepted removal accepted when the sign-in for the pairings step has ended", async () => {
+  const { block } = signedInAccount({ fresh: true });
+  const pairings: string[] = [];
+  try {
+    await myDevicesWithPairings(pairings);
+    const answered = signedInHere.getMockImplementation()!;
+    let sessionReads = 0;
+    // only the pairings step's read finds the sign-in ended; the list's reads still answer
+    signedInHere.mockImplementation(() => ++sessionReads === 3 ? Promise.resolve(undefined) : answered());
+    await act(async () => { confirmButton().click(); });
+    expect([signers(block).length, pairings, dialog() === null]).toEqual([1, [], true]);
   } finally { keepShellAccount(null); }
 });

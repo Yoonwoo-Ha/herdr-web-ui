@@ -108,9 +108,13 @@ export function RegisteredDevices({ account, pcHere, settling, legacy, onSignedO
         if (outcome === "left") { setAsked(null); return; }
         if (outcome === "signed-out") { setAsked(null); await read(); return; }
         if (outcome === "sign-in-failed") throw signInFailed;
-        const current = await signInOfAccount(indexedAccountService, account);
-        if (controller.signal.aborted) return;
-        await revokePairings?.(row.key, current);
+        if (revokePairings) {
+          // the account let it go: a sign-in that ended since only leaves this device's pairings outside the account be,
+          // never turns the removal into a failure
+          const current = await signInOfAccount(indexedAccountService, account).catch(() => null);
+          if (controller.signal.aborted) return;
+          if (current !== null) await revokePairings(row.key, current);
+        }
       }
       if (pcHere) void refreshConnectedPcs();
       setAgain(null);
