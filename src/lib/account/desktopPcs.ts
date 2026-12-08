@@ -94,7 +94,7 @@ export interface DesktopKeyPcs {
  * `links`: a fallback page can list other PCs but cannot open them on its server. `shown` only gates probes.
  * `listed`: the window's roster; a PC refused as already listed there is offered again once it changes.
  */
-export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: () => Promise<KeyPcsDeps> = loadDeps, listed: readonly Pick<Machine, "id" | "relay" | "server_id" | "state" | "pairing_refused">[] = []): DesktopKeyPcs {
+export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: () => Promise<KeyPcsDeps> = loadDeps, listed: readonly (Pick<Machine, "id" | "relay" | "server_id" | "state" | "pairing_refused"> & Partial<Pick<Machine, "error">>)[] = []): DesktopKeyPcs {
   const [{ targets, readFor }, setDirectory] = useState<{ targets: readonly AccountTarget[]; readFor?: string | undefined }>({ targets: [] });
   const [publicKey, setPublicKey] = useState<string | undefined>(undefined);
   const [expiredKey, setExpiredKey] = useState<string>();

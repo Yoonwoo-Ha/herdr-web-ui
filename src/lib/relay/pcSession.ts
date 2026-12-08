@@ -7,6 +7,16 @@ type SessionMachine = Pick<Machine, "state"> & Partial<Pick<Machine, "kind" | "e
 // the server's words for a relay PC's failed connection (shared/relay-channel.ts, server/relay-pc.ts)
 const RELAY_UNREACHABLE = /^(The relay (could not be reached|connection failed|closed the connection|did not answer)|Relay carrier lost during admission)/;
 const RELAY_PC_SILENT = /^The PC did not answer through the relay/;
+// the PC answered and its herdr did not (server/machines.ts refresh): a session read the server keeps trying
+const RELAY_HERDR_AWAY = /^Remote herdr unavailable/;
+
+/**
+ * The server is trying a relay PC again after it answered with its herdr away (hung, its socket gone). One such read says
+ * nothing yet (a herdr restarting): only a wait as long as a new open's no-roster deadline makes it the PC's failure.
+ */
+export function herdrAwayOnServer(machine: Partial<Pick<Machine, "state" | "error">> | undefined): boolean {
+  return machine?.state === "reconnecting" && typeof machine.error === "string" && RELAY_HERDR_AWAY.test(machine.error);
+}
 
 export type MachineAway = "off" | "unreachable" | "refused" | "unresponsive";
 

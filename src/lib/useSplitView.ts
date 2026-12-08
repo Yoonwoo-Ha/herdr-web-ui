@@ -5,7 +5,7 @@ import { fetchSession, type HealthInfo } from "./api.ts";
 import { activateSlot as activatedSlot, besideSide, MAX_SPLIT_SLOTS, closeSlots, dockPane, draggedPane, dropZone, pickInSlot, PANE_DRAG_TYPE, replaceSlotPane, resizeSplit, sameTarget, sideZone, slotRects, slotsOf, splitDividers, storedSplit, storeSplit, withoutSlots, zoneRect, type DropZone, type SplitChange, type SplitRect, type SplitSide, type SplitSlot, type SplitState, type SplitTarget } from "./split.ts";
 import { paneDrag, type PaneDrag } from "./paneDrag.ts";
 import { noteAfterSelection, type LinkNote } from "./deepLink.ts";
-import { otherPcId, otherPcServer } from "./relay/otherPcs.ts";
+import { otherPcServer } from "./relay/otherPcs.ts";
 import { serverIdOfPath, shellMode } from "./shellMode.ts";
 import { startPaneTiming } from "./deviceTimings.ts";
 
@@ -35,15 +35,14 @@ export function storedSelection(): StoredSelection | null {
 
 /**
  * A selection kept on the page of one PC of the hosted app, as the page of PC `here` names the same PC: each page's own PC
- * is its `local`, every other PC its row `shell-pc-<id>` (relay/otherPcs.ts). A PC only that page's own server listed
- * has no name here: nothing is restored for it.
+ * is its `local`, every other PC its row `shell-pc-<id>` (relay/otherPcs.ts). A page opens on the PC its address names:
+ * a selection another page kept is restored here only where it is this PC's own (that page's row of it), never another
+ * PC's pane in place of this one's.
  */
 export function selectionHere(stored: StoredSelection, here: string | null): StoredSelection | null {
   if (here === null || stored.page === undefined || stored.page === here) return stored;
   const machine = stored.machine_id ?? "local";
-  const server = machine === "local" ? stored.page : otherPcServer(machine);
-  if (server === null) return null;
-  return { ...stored, machine_id: server === here ? "local" : otherPcId(server), page: here };
+  return machine !== "local" && otherPcServer(machine) === here ? { ...stored, machine_id: "local", page: here } : null;
 }
 
 export function storeSelection(machineId: string, paneId: string | null): void {

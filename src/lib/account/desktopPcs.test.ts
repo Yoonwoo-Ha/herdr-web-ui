@@ -123,7 +123,7 @@ const office = { server_id: "b".repeat(32), server_public_key: "pinned-key", rel
 const relayApi = "/api/machines/relay/account";
 /** every URL the hook asked for in the current withDesktopLink */
 const requested: string[] = [];
-type Roster = readonly (Pick<Machine, "id" | "relay" | "server_id"> & Partial<Pick<Machine, "state">>)[];
+type Roster = readonly (Pick<Machine, "id" | "relay" | "server_id"> & Partial<Pick<Machine, "state" | "error">>)[];
 
 async function withDesktopLink(answer: (path: string, init: RequestInit | undefined) => Response | Promise<Response>, run: (fixture: {
   readonly store: AccountStore;
@@ -283,6 +283,33 @@ it("leaves a retained tunnel reconnecting on its server past the first-roster de
       expect(actions).toEqual([`${relayApi}/sign`]);
       expect(page.one(".shell-pc").getAttribute("data-pc-state")).not.toBe("failed");
     }, [{ id: `account-${office.server_id}`, server_id: office.server_id, state: "reconnecting" }], undefined, [office], Promise.resolve());
+  } finally { clock.restore(); }
+});
+
+it.each([
+  ["stays away past it: the window fails it as a new open's deadline does, and closes it", false],
+  ["comes back before it: the tunnel stays as it was", true],
+] as const)("waits a resumed tunnel's first-roster deadline only while its server says its herdr is away, and one whose herdr %s", async (_case, back) => {
+  const signed = Promise.withResolvers<void>();
+  const actions: string[] = [];
+  const clock = deadlineClock(NO_ROSTER_MS);
+  const away = { id: `account-${office.server_id}`, server_id: office.server_id, state: "reconnecting" as const, error: "Remote herdr unavailable (502)" };
+  try {
+    await withDesktopLink((path, init) => {
+      if (path === `${relayApi}/signs`) return signs((send) => {
+        send({ ready: true, retained: [office.server_id] });
+        send({ id: "resumed", server_id: office.server_id, nonce: base64url(new Uint8Array(32)) });
+      });
+      if (path === `${relayApi}/close`) actions.push(`close:${JSON.parse(String(init?.body)).server_id}`);
+      if (path === `${relayApi}/sign`) signed.resolve();
+      return Response.json({ ok: true });
+    }, async ({ page, setRoster }) => {
+      await bounded(signed.promise, 1_500);
+      if (back) await setRoster([{ ...away, state: "connected", error: null }]);
+      await clock.advance(NO_ROSTER_MS);
+      expect(actions).toEqual(back ? [] : [`close:${office.server_id}`]);
+      expect(page.one(".shell-pc").getAttribute("data-pc-state") === "failed").toBe(!back);
+    }, [away], undefined, [office], Promise.resolve());
   } finally { clock.restore(); }
 });
 

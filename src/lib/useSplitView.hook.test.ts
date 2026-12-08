@@ -70,12 +70,12 @@ describe("useSplitLayout", () => {
 describe("selectionHere", () => {
   const [desk, laptop, nas] = ["d", "e", "f"].map((digit) => digit.repeat(32)) as [string, string, string];
 
-  it("names a pane kept on another PC's page of the hosted app as this page names that PC", () => {
-    // Desk's own pane, kept on Desk's page, is Desk's row on Laptop's page
-    expect(selectionHere({ machine_id: "local", pane_id: "w1:p1", page: desk }, laptop)).toEqual({ machine_id: `shell-pc-${desk}`, pane_id: "w1:p1", page: laptop });
+  it("names a pane kept on another PC's page of the hosted app as this page names that PC, only where it is this page's own PC", () => {
     // Laptop's pane, kept on Desk's page as Laptop's row there, is Laptop's own pane on Laptop's page
     expect(selectionHere({ machine_id: `shell-pc-${laptop}`, pane_id: "w2:p1", page: desk }, laptop)).toEqual({ machine_id: "local", pane_id: "w2:p1", page: laptop });
-    expect(selectionHere({ machine_id: `shell-pc-${nas}`, pane_id: null, page: desk }, laptop)?.machine_id).toBe(`shell-pc-${nas}`);
+    // Laptop's page opens on Laptop: Desk's own pane, or another PC's, kept on Desk's page is not shown in its place
+    expect(selectionHere({ machine_id: "local", pane_id: "w1:p1", page: desk }, laptop)).toBeNull();
+    expect(selectionHere({ machine_id: `shell-pc-${nas}`, pane_id: null, page: desk }, laptop)).toBeNull();
   });
 
   it("restores nothing for a PC only that page's own server listed, and leaves a page's own selection and a PC's own page alone", () => {

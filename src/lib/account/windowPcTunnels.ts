@@ -7,6 +7,7 @@ import { accountPcSigns, answerAccountPcSign, ApiError, closeAccountPc, openAcco
 import { ACCOUNT_READ_WAIT_MS, NO_ROSTER_MS, pcOpenSlots, pcRetryDelay, rosterUsable, windowCanOffer, type WindowOffer } from "../relay/pcHub.ts";
 import type { AccountTarget } from "../relay/pcPick.ts";
 import { pcRow } from "../relay/pcRow.ts";
+import { herdrAwayOnServer } from "../relay/pcSession.ts";
 import type { PcStatus } from "../relay/pcStatus.ts";
 import type { RelayFailure } from "../relay/shellState.ts";
 import { usePageVisible } from "../visibility.ts";
@@ -41,7 +42,7 @@ interface WindowList {
   readonly directoryReady: boolean;
   readonly targets: readonly AccountTarget[];
   readonly status: ReadonlyMap<string, PcStatus>;
-  readonly listed: readonly Pick<Machine, "id" | "relay" | "server_id" | "state" | "pairing_refused">[];
+  readonly listed: readonly (Pick<Machine, "id" | "relay" | "server_id" | "state" | "pairing_refused"> & Partial<Pick<Machine, "error">>)[];
 }
 interface WindowChecks {
   readonly answered: ReadonlyMap<string, number>;
@@ -69,6 +70,8 @@ export function useWindowPcTunnels({ enabled, publicKey, store, reread }: Window
   const roster = listed.map((machine) => `${machine.id}:${pcServerId(machine) ?? ""}:${machine.pairing_refused === true}`).sort().join(" ");
   // which window PCs bring a good roster: an opened PC that does not within NO_ROSTER_MS has failed
   const usable = listed.flatMap((machine) => isWindowPc(machine.id) && rosterUsable(machine) ? [machine.id] : []).sort().join(" ");
+  // which window PCs the server says answered with their herdr away: a resumed one of them waits for its roster (below)
+  const away = listed.flatMap((machine) => isWindowPc(machine.id) && herdrAwayOnServer(machine) ? [machine.id] : []).sort().join(" ");
 
   const findings = useRef({ targets, status, roster, listed, directoryReady });
   const offerAnswered = useRef<(() => void) | null>(null);
@@ -77,7 +80,7 @@ export function useWindowPcTunnels({ enabled, publicKey, store, reread }: Window
     findings.current = { targets, status, roster, listed, directoryReady };
     offerAnswered.current?.();
     rosterSeen.current?.();
-  }, [targets, status, roster, usable, directoryReady]);
+  }, [targets, status, roster, usable, away, directoryReady]);
   useEffect(() => {
     if (!enabled || !pageShown || publicKey === undefined || store === undefined) return;
     const lifetime = new AbortController();
@@ -128,17 +131,23 @@ export function useWindowPcTunnels({ enabled, publicKey, store, reread }: Window
       // laptop waking, the PC restarting Ovis), which the server reconnects on its own (`rostered`)
       const rosterDeadlines = new Map<string, ReturnType<typeof setTimeout>>();
       const rostered = new Set<string>();
+      // tunnels this key offered before a window reload, resumed with no open of this window's: the server reconnects
+      // them on its own (a laptop waking), so they wait for a roster only while the server says the PC answered with its
+      // herdr away (hung, or its socket gone), which a new open's deadline would have said by now
+      const resumed = new Set<string>();
       const rosterCame = (serverId: string): boolean => rosterUsable(listedWindowPc(findings.current.listed, serverId));
+      const herdrAway = (serverId: string): boolean => herdrAwayOnServer(listedWindowPc(findings.current.listed, serverId));
       const forgetRoster = (serverId: string): void => {
         clearTimeout(rosterDeadlines.get(serverId));
         rosterDeadlines.delete(serverId);
         rostered.delete(serverId);
+        resumed.delete(serverId);
       };
       const awaitRoster = (): void => {
         for (const [serverId, attempt] of attempts) {
           const waiting = rosterDeadlines.get(serverId);
-          if (attempt.state === "opened" && rosterCame(serverId)) rostered.add(serverId);
-          if (attempt.state !== "opened" || rostered.has(serverId)) {
+          if (attempt.state === "opened" && rosterCame(serverId)) { rostered.add(serverId); resumed.delete(serverId); }
+          if (attempt.state !== "opened" || rostered.has(serverId) || (resumed.has(serverId) && !herdrAway(serverId))) {
             clearTimeout(waiting);
             rosterDeadlines.delete(serverId);
             continue;
@@ -146,7 +155,7 @@ export function useWindowPcTunnels({ enabled, publicKey, store, reread }: Window
           if (waiting !== undefined) continue;
           rosterDeadlines.set(serverId, setTimeout(() => {
             rosterDeadlines.delete(serverId);
-            if (signal.aborted || attempts.get(serverId)?.state !== "opened" || rosterCame(serverId)) return;
+            if (signal.aborted || attempts.get(serverId)?.state !== "opened" || rosterCame(serverId) || (resumed.has(serverId) && !herdrAway(serverId))) return;
             attempts.set(serverId, { state: "failed", answered: checks.answered.get(serverId) ?? 0, reason: "pc-unresponsive", roster: true });
             reasonFor(serverId, "pc-unresponsive");
             void closeAccountPc(serverId, requestSignal()).catch(() => {
@@ -209,7 +218,7 @@ export function useWindowPcTunnels({ enabled, publicKey, store, reread }: Window
               for (const id of retained) {
                 attempts.set(id, { state: "opened" });
                 previouslyOffered.add(id);
-                rostered.add(id); // resuming an existing tunnel, not waiting for a new open's first roster
+                resumed.add(id); // resuming an existing tunnel: no new open's deadline, unless its herdr is away (awaitRoster)
               }
               retained.clear();
               const { targets: pcs, status: found, roster: listedNow, listed: machinesNow } = findings.current;

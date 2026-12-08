@@ -189,7 +189,7 @@ it("shows the failed path, not a pairing dot, after a relay check fails", () => 
 it("keeps the quiet relay failure reason beside the word in the tooltip and accessible status", async () => {
   await view(tree([{ ...machine, state: "reconnecting", error: "The PC did not finish the connection" }]));
   expect(page.one(".machine-group .machine-dot").classList.contains("is-error")).toBe(true);
-  const wordAndReason = "Could not reach this machine · Desk answered but did not finish connecting in time. It may be busy or restarting. Try again; if it keeps happening, restart Ovis on Desk.";
+  const wordAndReason = "Could not reach this machine · Desk answered but did not finish connecting in time. It may be busy or restarting. Check again in a moment; if it keeps happening, restart Ovis on Desk.";
   expect([page.one(".machine-group .machine-dot").title, page.one(".machine-group .machine-state").textContent]).toEqual([wordAndReason, wordAndReason]);
 });
 
