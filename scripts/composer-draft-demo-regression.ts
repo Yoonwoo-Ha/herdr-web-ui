@@ -474,8 +474,30 @@ await withComposerFitDemo(async ({ app, browser, withCard }) => {
         for (const text of drafts) {
           await box.fill(text);
           for (const zoom of [0.8, 1, 1.25, 1.5, 2, 1]) {
-            await page.evaluate((scale) => { document.documentElement.style.zoom = String(scale); }, zoom);
-            await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+            await page.evaluate((scale) => {
+              document.documentElement.style.zoom = String(scale);
+              const marked = window as unknown as { zoomFramed?: boolean };
+              marked.zoomFramed = false;
+              requestAnimationFrame(() => requestAnimationFrame(() => { marked.zoomFramed = true; }));
+            }, zoom);
+            // Two frames painted at the new zoom. A page.evaluate awaiting them has no timeout: once
+            // (#5642's CI, vm-pen-cc-06) they never came and the script hung until the runner's 600 s
+            // kill, with nothing said. Bounded, and a miss names where and what the page was running.
+            await page.waitForFunction(() => (window as unknown as { zoomFramed?: boolean }).zoomFramed === true, undefined, { timeout: 10_000 })
+              .catch(async (error: unknown) => {
+                // the original error is what fails the run: a page that crashed or closed has no stack to name
+                if (error instanceof Error && error.name === "TimeoutError") try {
+                  const cdp = await page.context().newCDPSession(page);
+                  const paused = new Promise<{ callFrames: { functionName: string; url: string; location: { lineNumber: number } }[] }>((resolve) => cdp.once("Debugger.paused", (event) => resolve(event)));
+                  const within = <T,>(work: Promise<T>, fallback: T): Promise<T> => Promise.race([work, new Promise<T>((resolve) => setTimeout(() => resolve(fallback), 3_000))]);
+                  await within(cdp.send("Debugger.enable").then(() => cdp.send("Debugger.pause")), undefined);
+                  const stack = await within(paused.then((event) => event.callFrames.slice(0, 15).map((frame) => `${frame.functionName || "(anonymous)"}@${frame.url.split("/").pop()}:${frame.location.lineNumber}`)), null);
+                  console.error(`Zoom frames timeout: ${JSON.stringify({ width, draft: drafts.indexOf(text), zoom, stack: stack ?? "no pause within 3 s: the debugger did not answer or the main thread is not running script" })}`);
+                } catch (cause) {
+                  console.error(`Zoom frames timeout: ${JSON.stringify({ width, draft: drafts.indexOf(text), zoom, diagnosticError: cause instanceof Error ? cause.message : String(cause) })}`);
+                }
+                throw error;
+              });
             // The width observer commits the automatic height after layout zoom rewraps text.
             await page.waitForFunction((short) => {
               const node = document.querySelector<HTMLTextAreaElement>(".composer-text")!;
