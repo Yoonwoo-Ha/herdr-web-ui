@@ -9,7 +9,7 @@
  * HERDR_TEST_MODE=unit points HERDR_SOCKET at a socket that does not exist, so a test that
  * reaches for herdr in a unit run fails instead of working in the user's herdr.
  */
-import { chmodSync, existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { HerdrError, herdrRpc, ping, sessionSnapshot, workspaceCreate } from "../server/herdr/client.ts";
@@ -72,6 +72,47 @@ async function answers(socket: string): Promise<boolean> {
   try { await ping(socket); return true; } catch { return false; }
 }
 
+const alive = (pid: number): boolean => {
+  try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; }
+};
+
+/**
+ * One process at a time checks, stops and starts the test herdr: test scripts that start at once (ci-browser's
+ * workers) each found none, or one found the session's folders not made yet and stopped the server another had
+ * just started, whose first read then met "server is shutting down" (#5454). A lock left by a process that ended, or
+ * older than a start and a stop can take (its pid may be another process's after a reboot), or still empty a moment
+ * after it was made, is taken over: only the file that was read is removed, not one another waiter made since.
+ */
+async function startingAlone<T>(socket: string, run: () => Promise<T>): Promise<T> {
+  mkdirSync(dirname(socket), { recursive: true });
+  const lock = join(dirname(socket), "starting.lock");
+  // the holder may stop a server (15 s) and start one (15 s)
+  for (const deadline = Date.now() + 45_000; ;) {
+    try {
+      const fd = openSync(lock, "wx");
+      try { writeSync(fd, String(process.pid)); } finally { closeSync(fd); }
+      break;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+    let seen: ReturnType<typeof statSync>, holder: number;
+    try { seen = statSync(lock); holder = Number.parseInt(readFileSync(lock, "utf8"), 10); } catch (error) {
+      // gone between the two: the next round makes it
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+      throw error;
+    }
+    const age = Date.now() - seen.mtimeMs;
+    const named = Number.isInteger(holder) && holder > 0;
+    if ((named && !alive(holder)) || (!named && age > 2_000) || age > 45_000) {
+      try { const now = statSync(lock); if (now.ino === seen.ino && now.mtimeMs === seen.mtimeMs) unlinkSync(lock); } catch {}
+      continue;
+    }
+    if (Date.now() > deadline) throw new Error(`The test herdr session "${TEST_SESSION}" is being started by process ${holder} for over 45 s (${lock})`);
+    await Bun.sleep(50);
+  }
+  try { return await run(); } finally { try { unlinkSync(lock); } catch {} }
+}
+
 /**
  * The agent kinds a contract test launches with no program behind it ("muse"). On a PC where that CLI
  * is installed, a pane would run the real one, which checks for updates and writes beside itself in
@@ -123,6 +164,10 @@ export async function useTestHerdr(): Promise<string | null> {
   // herdr reads "default" as the user's own session: `herdr --session default server stop` would stop it
   if (TEST_SESSION === "default") throw new Error("HERDR_TEST_SESSION=default names the user's own herdr session; pick another name");
   const socket = testSocketPath();
+  return startingAlone(socket, () => startTestHerdr(herdr, socket));
+}
+
+async function startTestHerdr(herdr: string, socket: string): Promise<string> {
   // herdr runs every plugin in its config folder's plugins.json (XDG_CONFIG_HOME/herdr), in each server it starts:
   // the user's installed Ovis would start the user's own Ovis from inside this session. The server reads a
   // config and state folder of its own instead (no plugins, nor the user's config.toml, nor writes to the user's
