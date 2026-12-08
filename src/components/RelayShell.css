@@ -331,6 +331,15 @@
   color: var(--text-dim);
 }
 
+/* a PC that removed this phone: its one way back, beside the row's link in the column Forget takes */
+.my-pc > .my-pc-back {
+  grid-column: 2;
+  min-height: var(--touch-target);
+  margin-inline-end: var(--space-2);
+  padding-inline: var(--space-3);
+  font-size: var(--fs-sm);
+}
+
 /* More ways on a row of several: a disclosure of its own beside the row's link, in the column Forget takes, so a tap on
    the row still opens it by the relay; open, its glyph turns up */
 .my-pc > .my-pc-more {

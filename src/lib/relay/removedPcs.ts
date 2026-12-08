@@ -3,7 +3,9 @@
  * window opened by the account key: `here`) and ones that turned this device away as removed (a revoked pairing:
  * `revoked`). Neither is a cache of something a server holds: the first is the person's decision on this device, the
  * second a fact the PC told this device and only an open tells again. So they are kept across loads and updates, and
- * every row of such a PC says Removed (pcRow, through PagePcs.usePagePcRow).
+ * every row of such a PC says Removed (pcRow, through PagePcs.usePagePcRow). A revoked pairing's keys are forgotten (they
+ * open nothing any more), so its removal keeps the PC's name: the PC's row on every list is built from it, and the PC
+ * never vanishes from them (relayTabPcs, useShellPcs).
  *
  * A removal only words the row and keeps the page from opening the PC by itself. It grants and refuses nothing: the
  * PC's own admission rules (its 24 h hold, introduced_only, the local_only gate) and E2EE are untouched, and Check
@@ -28,6 +30,8 @@ export interface PcRemoval {
   readonly why: "here" | "revoked";
   /** when, in the account service's time (accountNow) */
   readonly at: number;
+  /** the PC's name, which a revoked pairing's row is drawn with once the pairing is forgotten */
+  readonly name?: string | undefined;
 }
 
 const storage = (): Storage | undefined => globalThis.localStorage ?? globalThis.window?.localStorage;
@@ -44,11 +48,12 @@ function own(): PcRemoval[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((entry): PcRemoval[] => {
     if (entry === null || typeof entry !== "object") return [];
-    const { server_id: id, account, why, at } = entry as Record<string, unknown>;
+    const { server_id: id, account, why, at, name } = entry as Record<string, unknown>;
     if (typeof id !== "string" || id.length === 0 || id.length > 200) return [];
     if (account !== null && (typeof account !== "string" || account.length > 200)) return [];
     if ((why !== "here" && why !== "revoked") || typeof at !== "number" || !Number.isFinite(at)) return [];
-    return [{ server_id: id, account, why, at }];
+    const named = typeof name === "string" && name.length > 0 && name.length <= 200 ? { name } : {};
+    return [{ server_id: id, account, why, at, ...named }];
   });
 }
 
@@ -98,6 +103,17 @@ export function supersededBy(removal: PcRemoval, pc: { readonly added_at?: strin
     const time = Date.parse(at ?? "");
     return Number.isFinite(time) && time > removal.at;
   });
+}
+
+/**
+ * The PCs that turned this device's own pairing away and have no row of their own any more: a revoked removal (account
+ * null) that kept the PC's name, of a PC none of `listed` is and that the front page's Forget did not leave out (the
+ * older record's `hidden`). Each list draws them as rows that say Removed.
+ */
+export function removedPairingPcs(list: readonly PcRemoval[], listed: (serverId: string) => boolean): { readonly server_id: string; readonly name: string }[] {
+  const marks = older();
+  return list.flatMap((entry) => entry.why === "revoked" && entry.account === null && entry.name !== undefined && marks[entry.server_id] !== "hidden" && !listed(entry.server_id)
+    ? [{ server_id: entry.server_id, name: entry.name }] : []);
 }
 
 export function subscribeRemovals(listener: () => void): () => void {

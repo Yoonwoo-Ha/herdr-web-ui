@@ -27,7 +27,7 @@ import { takeEntryUrl, watchNavigation } from "./boot.ts";
 import { nativeDirectSocket, nativeDirectTailnet } from "./directSocket.ts";
 import { enrollmentOf, indexedDeviceStore, indexedPendingPush, ServerIdentityChangedError, type RelayDevice, type SavedDevice } from "./device.ts";
 import { holdWaitMs } from "./joinHold.ts";
-import { clearPcRemoved } from "./removedPcs.ts";
+import { clearPcRemoved, markPcRemoved } from "./removedPcs.ts";
 import { signInEntry, failureOf, forgedOffer, forgetsDevice, iosBrowserTab, keyMismatch, offerOf, pairsAgainWithoutKey, shellEntry, oldDashboardHash, markRemovedPc, offerDigest, openWayOf } from "./shellState.ts";
 import { LOCAL_MACHINE } from "../../../shared/machines.ts";
 import type { TelemetryOpenWay } from "../../../shared/telemetry.ts";
@@ -1034,9 +1034,10 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     markedPairings.delete(attempt.offer.server_id);
     // the attempt's own row only, read and deleted in one write: a Forget or a newer pairing made since stands
     const rowEnded = restored === "none" && refused instanceof AccountPcError && refusalOf(refused) !== null;
+    // removed by the PC: kept first, with its name, so every list still draws its row and says Removed once its keys are
+    // forgotten below, until this device is let in again (removedPcs)
+    if (forgetsDevice(failure)) markPcRemoved({ server_id: attempt.offer.server_id, account: null, why: "revoked", at: Date.now(), ...(attempt.offer.name ? { name: attempt.offer.name } : {}) });
     if (forgetsDevice(failure) || rowEnded) await forgetRow(attempt).catch(() => undefined);
-    // removed by the PC: the front page's list says so until this device opens it again, never on
-    if (forgetsDevice(failure)) markRemovedPc(attempt.offer.server_id, "removed");
     if (last !== attempt) return;
     refusedLinks.delete(attempt.offer.server_id);
     const mismatch = error instanceof ServerIdentityChangedError && error.saved !== undefined && error.offered !== undefined

@@ -17,6 +17,7 @@ import { ACCOUNT_READ_WAIT_MS, ACCOUNT_STEPS_WAIT_MS, DIRECTORY_HINT_WAIT_MS, mo
 import { pcHeld, setPcNewness } from "./newPcHere.ts";
 import { RelayTransport, type RelayTransportOptions } from "./transport.ts";
 import { RelayAdmissionTimeoutError, RelayPcOfflineError } from "./channel.ts";
+import { readRemovals } from "./removedPcs.ts";
 import type { offerFromCode } from "./pairCode.ts";
 import { MuxProtocolError, RELAY_PROTOCOL } from "../../../shared/relay-mux.ts";
 
@@ -2683,6 +2684,18 @@ describe("the hosted shell's front page", () => {
     // no resume ticket, and the tab's one launch is spent: the front page it goes to opens no PC
     expect(shellRoute().resume).toBeUndefined();
     expect(browser.sessionStore.get("ovis-launched")).toBe("1");
+  }, 5000);
+
+  it("keeps a PC that removed this device as a named removal when its first open forgets the pairing, so its row outlives the keys", async () => {
+    const identity = keyFor(), [row] = await pcs(identity.server_id);
+    const devices = [{ ...row!, ...identity, name: "Rm" }];
+    await mountRelayShell(mountFor({ store: deviceStore(devices), entryUrl: `https://app.ovis.sh/s/${identity.server_id}/`, navigate() {},
+      open: async () => { throw new MuxProtocolError("auth_revoked", ""); },
+    }));
+    expect(last().state).toMatchObject({ kind: "failed", failure: "revoked" });
+    // the revoked pairing's keys are gone, and what every list builds the PC's row from is kept, its name included
+    expect(devices).toEqual([]);
+    expect(readRemovals().map(({ at: _at, ...kept }) => kept)).toEqual([{ server_id: identity.server_id, account: null, why: "revoked", name: "Rm" }]);
   }, 5000);
 
   it("a new sheet pairing replaces the previous admission's unused consent", async () => {

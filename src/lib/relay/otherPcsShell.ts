@@ -55,7 +55,7 @@ export function shellOtherPcs({ label, directSocket, directTailnet, account, ope
       // only this device's own pairing can be revoked by the PC: kept as removed (removedPcs) past this page, an update
       // included, as the front page keeps its own PC's. The account key's refusal is the account's word, not kept here
       const revoked = (error: Error): void => {
-        if (forgetsDevice(failureOf(error, { code: false, paired: true }))) markPcRemoved({ server_id: serverId, account: null, why: "revoked", at: Date.now() });
+        if (forgetsDevice(failureOf(error, { code: false, paired: true }))) markPcRemoved({ server_id: serverId, account: null, why: "revoked", at: Date.now(), ...(paired?.name ? { name: paired.name } : {}) });
       };
       const byPairing = async (way: "saved_pairing" | "saved_fallback") => {
         if (paired === undefined) throw new Error("not paired on this device");

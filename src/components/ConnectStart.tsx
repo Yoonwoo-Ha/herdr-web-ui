@@ -13,7 +13,7 @@ import type { MyPc } from "../lib/account/myPcs.ts";
 import { serverIdOfPath, serverScopePath } from "../lib/shellMode.ts";
 import { markRemovedPc, removedPcs, type RelayFailure, type RemovedPcMark } from "../lib/relay/shellState.ts";
 import { keptOpenFailure, onKeptPcFacts } from "../lib/relay/keptPcFacts.ts";
-import { useRemovals } from "../lib/relay/removedPcs.ts";
+import { removedPairingPcs, useRemovals, type PcRemoval } from "../lib/relay/removedPcs.ts";
 import { StartScreenAccountMenu } from "./AccountHead.tsx";
 import { followUnlessOffline, useOffline } from "../lib/useOffline.ts";
 import { AddressForm, atDots, canScanQr, clearOutcome, offlineOpenText, OpenError, OpenStatus, OtherWayButton, scanQr, sshHandoff, TailscaleOff, tailscaleOn, useAddressOpen, Way, type AddressOpen, type SavedPc } from "./RelayAddPc.tsx";
@@ -114,11 +114,12 @@ export interface RelayTabPc {
  * the sidebar's rows go by too. That holds whether or not this phone is let into it yet (its own page asks for that), and
  * for a pairing of this phone's that the directory lists; one the account never heard from, or does not list, gets no word. One
  * that turned this phone away as removed (`removed`, shellState removedPcs) says so, never on, until this phone opens it
- * again, and is left out once forgotten from the list. While the account cannot be read now (`unread`: no internet, or
+ * again, and is left out once forgotten from the list; one whose pairing that removal forgot is still listed, by the name
+ * its removal kept (`removals`, removedPcs.removedPairingPcs). While the account cannot be read now (`unread`: no internet, or
  * the account service down), its word is no longer said: a PC is on or off only by this device's own check. `known`:
  * then, the account's PCs it listed last (knownPcs), with no state word, each that is not listed already.
  */
-export function relayTabPcs(devices: readonly SavedPc[], account: readonly MyPc[] | null, removed: Readonly<Record<string, RemovedPcMark>> = {}, checked: ReadonlyMap<string, PcStatus> = new Map(), { known = [], unread = false, failed = () => undefined }: { readonly known?: readonly KnownPc[] | undefined; readonly unread?: boolean; readonly failed?: (serverId: string) => RelayFailure | undefined } = {}): RelayTabPc[] {
+export function relayTabPcs(devices: readonly SavedPc[], account: readonly MyPc[] | null, removed: Readonly<Record<string, RemovedPcMark>> = {}, checked: ReadonlyMap<string, PcStatus> = new Map(), { known = [], unread = false, failed = () => undefined, removals = [] }: { readonly known?: readonly KnownPc[] | undefined; readonly unread?: boolean; readonly failed?: (serverId: string) => RelayFailure | undefined; readonly removals?: readonly PcRemoval[] } = {}): RelayTabPc[] {
   const listed = new Map((account ?? []).map((pc) => [pc.server_id, pc]));
   const own = devices.map((device): RelayTabPc => {
     const row = listed.get(device.server_id);
@@ -126,7 +127,9 @@ export function relayTabPcs(devices: readonly SavedPc[], account: readonly MyPc[
   });
   const more = (account ?? []).filter((pc) => !pc.paired && pc.join !== undefined && !own.some((row) => row.server_id === pc.server_id))
     .map((pc): RelayTabPc => ({ server_id: pc.server_id, name: pc.name, display: pcRow({ pc, removed: removed[pc.server_id] === "removed", probe: checked.get(pc.server_id), failure: failed(pc.server_id), unread }), saved: false }));
-  const rows = [...own, ...more];
+  const gone = removedPairingPcs(removals, (id) => [...own, ...more].some((row) => row.server_id === id))
+    .map((pc): RelayTabPc => ({ server_id: pc.server_id, name: pc.name, display: pcRow({ removed: true }), saved: false }));
+  const rows = [...own, ...more, ...gone];
   const kept = known.filter((pc) => !rows.some((row) => row.server_id === pc.server_id) && removed[pc.server_id] !== "hidden")
     .map((pc): RelayTabPc => ({ server_id: pc.server_id, name: pc.name, display: pcRow({ removed: removed[pc.server_id] === "removed" }), saved: false }));
   return [...rows, ...kept];
@@ -150,6 +153,8 @@ interface PhonePc {
   /** a tap on `href`, which may keep the page from going there */
   readonly onLink?: (event: { preventDefault(): void }) => void;
   readonly open?: () => void;
+  /** a PC that removed this phone: its one way back, which asks to join it again on its page (Add back) */
+  readonly back?: (() => void) | undefined;
   readonly forget?: (() => void) | undefined;
   /** why a row has no Forget here, said in its place in Forget PCs: an account PC, or an SSH PC (which goes with its keys) */
   readonly kept?: "account" | "ssh" | undefined;
@@ -227,6 +232,7 @@ function PcRow({ pc, editing = false, asking, onAsk, onKeep }: { readonly pc: Ph
       {editing ? <div className="relay-add-saved-pc is-editing">{inside}</div>
         : pc.href !== undefined ? <a className="relay-add-saved-pc" href={pc.href} onClick={pc.onLink}>{inside}</a>
         : <button type="button" className="relay-add-saved-pc" disabled={pc.open === undefined} onClick={pc.open}>{inside}</button>}
+      {!editing && pc.back !== undefined && <button type="button" className="btn my-pc-back" onClick={pc.back}>{t("Add back")}</button>}
       {others.length > 0 && (
         <button type="button" className="icon-button is-outlined my-pc-more" data-action="more-ways" aria-expanded={more} aria-controls={othersId}
           aria-label={t("More ways to open {name}", { name: pc.name })} title={t("More ways to open {name}", { name: pc.name })} onClick={() => setMore(!more)}>
@@ -456,6 +462,14 @@ export function MyPcs({ devices, accountPcs = null, knownPcs, accountUnread = fa
     forget: pc.way === "ssh" ? undefined : forgetSaved(pc),
     ...(pc.way === "ssh" ? { kept: "ssh" as const } : {}),
   });
+  // a PC that removed this phone: Add back goes to its page, which asks to join it again (by the account's key, or a new
+  // pairing); the row says Removed until the PC lets this phone in
+  const addBack = (pc: RelayTabPc): (() => void) | undefined => pc.display.word !== "removed" ? undefined : () => {
+    const href = serverScopePath(pc.server_id);
+    let held = false;
+    offlineLink(href)({ preventDefault: () => { held = true; } });
+    if (!held) window.location.assign(href);
+  };
   const relayUsed = (pc: RelayTabPc): boolean => pc.server_id === inUse || (current !== null && "serverId" in current && current.serverId === pc.server_id);
   // this phone's own pairing is forgotten as a pairing, removed or not; an account PC that removed it is hidden from the list
   const forgetRelay = (pc: RelayTabPc): (() => void) | undefined => pc.saved ? (onForget ? () => onForget(pc.server_id) : undefined)
@@ -466,7 +480,7 @@ export function MyPcs({ devices, accountPcs = null, knownPcs, accountUnread = fa
     const used = relayUsed(pc);
     return {
       key: pc.server_id, serverId: pc.server_id, name: pc.name ?? t("Unnamed PC"), way: "relay", ...(used && goBack ? { open: goBack } : accountWay(pc)),
-      dot: pc.display.dot, word: used ? "in-use" : pc.display.word, forget: forgetRelay(pc), kept: relayKept(pc),
+      dot: pc.display.dot, word: used ? "in-use" : pc.display.word, forget: forgetRelay(pc), kept: relayKept(pc), back: used ? undefined : addBack(pc),
     };
   };
   const phoneLine = (pc: PhoneSavedPc): WayLine => ({ key: pc.origin, way: pc.way, address: pc.host, forget: pc.way === "ssh" ? undefined : forgetSaved(pc), kept: pc.way === "ssh" ? "ssh" : undefined, inUse: isCurrent(pc.origin, current) });
@@ -498,7 +512,7 @@ export function MyPcs({ devices, accountPcs = null, knownPcs, accountUnread = fa
     };
   };
   const tailscaleFirst = [...phone.pcs.filter((pc) => pc.way === "tailscale"), ...phone.pcs.filter((pc) => pc.way !== "tailscale")];
-  const grouped: PhonePc[] = onePcRows(relayTabPcs(devices, accountPcs, removed, checked, { known: knownPcs, unread: accountUnread, failed: keptOpenFailure }), tailscaleFirst).map((group) =>
+  const grouped: PhonePc[] = onePcRows(relayTabPcs(devices, accountPcs, removed, checked, { known: knownPcs, unread: accountUnread, failed: keptOpenFailure, removals }), tailscaleFirst).map((group) =>
     group.phones.length === 0 && group.relay ? fromRelay(group.relay) : group.relay === undefined && group.phones.length === 1 ? fromPhone(group.phones[0]!) : together(group));
   const tails = nameTails(grouped.map((pc) => ({ key: pc.key, name: pc.name, serverId: pc.serverId })));
   const rows = grouped.map((pc) => ({ ...pc, name: tailedName(pc.name, tails.get(pc.key)) }));

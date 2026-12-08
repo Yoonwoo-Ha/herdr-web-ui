@@ -26,7 +26,11 @@ import { createShellTestPage } from "./shell.test.tsx";
 import { AccountOpenUnsupportedError } from "../../../shared/relay-channel.ts";
 import { readSeenPcs } from "../account/seenPcs.ts";
 import { mountRelayShell, type RelayShellMount } from "./shell.tsx";
-import { markRemovedPc, removedPcs } from "./shellState.ts";
+import { markRemovedPc } from "./shellState.ts";
+import { readRemovals } from "./removedPcs.ts";
+
+/** Whether this device keeps the PC as removed, in any record of it (removedPcs.readRemovals). */
+const removedMark = (serverId: string): "removed" | undefined => readRemovals().some((entry) => entry.server_id === serverId) ? "removed" : undefined;
 import { openRelayTransport, RelayTransport } from "./transport.ts";
 
 const SERVICE = "https://account.ovis.sh";
@@ -406,7 +410,7 @@ it.each(refusals)("a new PC that refuses the pressed account sign-in (%s) gets t
   run.current().onPair();
   await run.settled(() => attempts.length === tries + 1);
   // no link taken on the way: on a phone, one would pop the sheet's entry and end the press on the front page
-  expect({ attempts, navigations: run.navigations, apps: run.apps(), removed: removedPcs()[run.serverId], confirmed: ((await run.pending())?.confirmed === true) }).toEqual({
+  expect({ attempts, navigations: run.navigations, apps: run.apps(), removed: removedMark(run.serverId), confirmed: ((await run.pending())?.confirmed === true) }).toEqual({
     attempts: [...Array(tries).fill(true), false], navigations: [sheet], apps: 0, removed: undefined, confirmed: false,
   });
 });
@@ -433,7 +437,7 @@ it("a device its new PC removed gets only the join a press sent before, once: th
   // past every hold and retry this page keeps: the account way is not tried again, nor the join
   jest.advanceTimersByTime(30 * 60_000);
   for (let turn = 0; turn < 500; turn++) await Promise.resolve();
-  expect({ attempts, shownForApproval, apps: run.apps(), navigations: run.navigations, removed: removedPcs()[run.serverId] }).toEqual({
+  expect({ attempts, shownForApproval, apps: run.apps(), navigations: run.navigations, removed: removedMark(run.serverId) }).toEqual({
     attempts: ["account", "join"], shownForApproval: 1, apps: 0, navigations: [sheet], removed: "removed",
   });
   // a reload asks for the press again and sends nothing
@@ -453,7 +457,7 @@ it("wire: a new PC that does not list this device's key answers auth_failed, and
   const sheet = await newPcSheet(run);
   run.current().onPair();
   await run.settled(() => joins === 1);
-  expect({ auths, joins, navigations: run.navigations, removed: removedPcs()[run.serverId] }).toEqual({ auths: 1, joins: 1, navigations: [sheet], removed: undefined });
+  expect({ auths, joins, navigations: run.navigations, removed: removedMark(run.serverId) }).toEqual({ auths: 1, joins: 1, navigations: [sheet], removed: undefined });
 });
 
 it("a new PC that holds the pressed account sign-in shows its hold, then opens when the PC lets this device in", async () => {
@@ -489,7 +493,7 @@ it("clearing every cache does not turn a previously admitted PC's refusal into a
     if (clear) { localStorage.clear(); sessionStorage.clear(); }
     await run.openPage();
     expect(run.current().state).toMatchObject({ kind: "failed", failure: "revoked", server_id: run.serverId });
-    expect(removedPcs()[run.serverId]).toBe("removed");
+    expect(removedMark(run.serverId)).toBe("removed");
   }
   expect({ attempts, navigations: run.navigations }).toEqual({ attempts: [true, true, true], navigations: [] });
 }, 5000);
@@ -519,7 +523,7 @@ it("D5: a PC past its 24 hours that answers its page's account sign-in with auth
   await run.settled(() => run.navigations.length > 0);
   jest.useRealTimers();
   // refused again: the join, as before, and no third try by the account key
-  expect({ attempts, navigations: run.navigations, removed: removedPcs()[run.serverId], confirmed: ((await run.pending())?.confirmed === true) }).toEqual({
+  expect({ attempts, navigations: run.navigations, removed: removedMark(run.serverId), confirmed: ((await run.pending())?.confirmed === true) }).toEqual({
     attempts: [true, true], navigations: [expect.stringContaining(`/s/${run.serverId}/#offer=`)], removed: undefined, confirmed: false,
   });
   // the join sheet waits for the press, which sends the join alone
@@ -619,7 +623,7 @@ it("a new PC opened by the press that later ends its session with auth_failed sa
   fatal(new MuxProtocolError("auth_failed", ""));
   await run.settled(() => run.current().state.kind === "failed");
   for (let turn = 0; turn < 500; turn++) await Promise.resolve();
-  expect({ attempts, state: run.current().state, navigations: run.navigations, removed: removedPcs()[run.serverId] }).toEqual({
+  expect({ attempts, state: run.current().state, navigations: run.navigations, removed: removedMark(run.serverId) }).toEqual({
     attempts: [true], state: expect.objectContaining({ kind: "failed", failure: "revoked", server_id: run.serverId }), navigations: [sheet], removed: "removed",
   });
 });
@@ -846,7 +850,7 @@ it.each([
   await run.appOpened;
   await drained();
   // the PC let this device in by the account key: it is not marked removed, whatever its pairing met
-  expect({ ways, forgotten: run.forgotten, removed: removedPcs()[run.serverId] })
+  expect({ ways, forgotten: run.forgotten, removed: removedMark(run.serverId) })
     .toEqual({ ways: ["paired-row", "account key"], forgotten: forgets ? [[run.serverId, "paired-row"]] : [], removed: undefined });
 });
 
@@ -882,7 +886,7 @@ it("change 8: a session the account key opened after a pairing was turned down, 
   fatal(new MuxProtocolError("timeout", ""));
   await run.settled(() => run.current().state.kind === "failed" || run.apps() > 1);
   await drained();
-  expect(removedPcs()[run.serverId]).toBeUndefined();
+  expect(removedMark(run.serverId)).toBeUndefined();
 });
 
 it("change 8: a finished pairing turned down by a PC inside its 24 hours in the account never tries the account key", async () => {

@@ -10,7 +10,7 @@ import { NO_ROSTER_MS } from "../lib/relay/pcHub.ts";
 import type { PcOpenReason } from "../lib/relay/pcOpenability.ts";
 import { pcRemoval, useRemovals } from "../lib/relay/removedPcs.ts";
 import type { RelayFailure } from "../lib/relay/shellState.ts";
-import { serverIdOfPath, shellMode } from "../lib/shellMode.ts";
+import { serverIdOfPath, serverScopePath, shellMode } from "../lib/shellMode.ts";
 import { otherPcRows, rowReach, useShellPcs, type ShellPcsView } from "./ShellPcs.tsx";
 import { useT } from "../lib/i18n.ts";
 import { fetchMachines } from "../lib/api.ts";
@@ -29,7 +29,11 @@ interface PageFacts extends Pick<ShellPcsView, "status" | "accountOff" | "rechec
   readonly owns: (serverId: string) => boolean;
   /** removed here or by the PC (removedPcs): every row of it says Removed, until the removal ends */
   readonly removed: (serverId: string) => boolean;
-  /** a PC removed here on the desktop: its rows' Add back, which ends the removal (a PC that removed this device is paired again instead) */
+  /**
+   * a removed PC's one way back, its rows' Add back: on the desktop, a PC removed here, which ends the removal; on the
+   * hosted page, a PC that removed this device, whose own page asks to join it again (the removal ends once it lets this
+   * device in)
+   */
   readonly addBack: (serverId: string) => (() => void) | undefined;
 }
 export interface PageAccountRow {
@@ -69,8 +73,11 @@ export function PagePcs({ machines = NO_ROWS, onAdded = () => {}, desktop, shown
   const owns = (id: string) => failures.has(id) || desktop?.pcs.some(pc => pc.server_id === id) === true || hosted.pcs.some(pc => pc.server_id === id);
   const removals = useRemovals();
   const removed = (id: string) => pcRemoval(removals, id, desktop?.account) !== undefined;
-  const addBack = (id: string) => desktop !== undefined && !watching && removals.some((entry) => entry.server_id === id && entry.why === "here" && entry.account === desktop.account)
-    ? () => desktop.restore(id) : undefined;
+  const addBack = (id: string): (() => void) | undefined => {
+    if (watching) return undefined;
+    if (desktop !== undefined) return removals.some((entry) => entry.server_id === id && entry.why === "here" && entry.account === desktop.account) ? () => desktop.restore(id) : undefined;
+    return relayPage && pcRemoval(removals, id, null)?.why === "revoked" ? () => window.location.assign(serverScopePath(id)) : undefined;
+  };
   useSessionLossCheck(others, hosted.recheck);
   const facts = { desktop, relayPage, others, account, hosted, failures, reasons, recheck, watching, owns, removed, addBack,
     status: new Map([...(desktop?.status ?? []), ...hosted.status]), accountOff: new Set([...(desktop?.accountOff ?? []), ...hosted.accountOff]) };
@@ -245,7 +252,7 @@ export function CheckOpenAgain({ retry }: { retry: (() => void) | undefined }) {
   return retry ? <button type="button" className="btn shell-pc-check" onClick={retry}>{t("Check again")}</button> : null;
 }
 
-/** A PC removed here: Add back ends the removal, and the window opens it again (PagePcs.addBack). */
+/** A removed PC's one way back (PagePcs.addBack): the window opens it again, or its page asks to join it again. */
 export function AddBack({ run }: { run: (() => void) | undefined }) {
   const t = useT();
   return run ? <button type="button" className="btn shell-pc-check" onClick={run}>{t("Add back")}</button> : null;

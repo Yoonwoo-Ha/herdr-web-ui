@@ -14,6 +14,7 @@ import type { RelayDeviceStore, ShellDeviceStore } from "../lib/relay/device.ts"
 import type { createPcSweep as createPcSweepType } from "../lib/relay/pcSweep.ts";
 import type { PcOpenReason } from "../lib/relay/pcPick.ts";
 import type { RelayFailure } from "../lib/relay/shellState.ts";
+import { removedPairingPcs, useRemovals } from "../lib/relay/removedPcs.ts";
 import { pcOpenReasonText } from "./pcOpenReasonText.ts";
 import { pcWordText } from "./relayPcState.tsx";
 import { relayFailureText } from "./relayFailureText.ts";
@@ -77,7 +78,8 @@ export function otherPcRows<T extends { readonly server_id: string }>(saved: rea
 }
 
 /**
- * The other PCs of the hosted app's sidebar: this device's own pairings, then the account's PCs it has no pairing for
+ * The other PCs of the hosted app's sidebar: this device's own pairings (and the PCs that removed it, whose pairing is
+ * forgotten: removedPairingPcs), then the account's PCs it has no pairing for
  * (`account`, OtherPcs.accountPcs). Each opens on its own page, which connects with the key this device holds for it or
  * with the account's key, as a tap on it in the front page's list did. They are checked by the front page's own sweep
  * (pcSweep.ts: a minute apart across every tab of the app, a few at a time, so the relay never turns a real connection
@@ -95,8 +97,11 @@ export function useShellPcs(on: boolean, shown: boolean, load: () => Promise<She
   const visible = useRef(shown);
   visible.current = shown;
   const forget = useRef<(serverId: string) => Promise<boolean>>(async () => false);
+  // a PC that removed this device and whose pairing that forgot: still listed, as a link row that says Removed
+  const removals = useRemovals();
+  const gone = useMemo(() => on ? removedPairingPcs(removals, (id) => id === here || saved.some((row) => row.server_id === id)).map((pc): ShellPc => ({ server_id: pc.server_id, name: pc.name })) : [], [on, removals, saved, here]);
   // a pairing here lists its PC already
-  const pcs = useMemo(() => pcOpenOrder(saved, (account ?? NO_ACCOUNT_PCS).filter((pc) => pc.server_id !== here)), [account, saved, here]);
+  const pcs = useMemo(() => pcOpenOrder([...saved, ...gone], (account ?? NO_ACCOUNT_PCS).filter((pc) => pc.server_id !== here)), [account, saved, gone, here]);
   const fromAccount = useMemo(() => pcs.filter((pc): pc is AccountOtherPc => "server_public_key" in pc), [pcs]);
   const accountTargets = useRef<readonly ProbeTarget[]>([]);
   accountTargets.current = fromAccount.map((pc) => ({ server_id: pc.server_id, server_public_key: pc.server_public_key, relay: pc.relay, name: pc.name }));

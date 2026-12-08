@@ -76,7 +76,7 @@ function useRetryIn(at: number | null): number | null {
  * row explains and offers nothing. `retryAt`: when the server tries it again on its own (retryDeadline), said as
  * the time left, so nobody presses Check again only to wait.
  */
-export function MachineOffLine({ word, reason, title, retryAt, checking, failure = null, onCheck, returnFocus }: { word: string; reason: string | null; title?: string; retryAt?: number | null; checking: boolean; failure?: string | null; onCheck?: () => void; returnFocus?: () => HTMLElement | null }) {
+export function MachineOffLine({ word, reason, title, retryAt, checking, failure = null, onCheck, onAddBack, returnFocus }: { word: string; reason: string | null; title?: string; retryAt?: number | null; checking: boolean; failure?: string | null; onCheck?: () => void; onAddBack?: (() => void) | undefined; returnFocus?: () => HTMLElement | null }) {
   const t = useT();
   const retryIn = useRetryIn(retryAt ?? null);
   const button = useRef<HTMLButtonElement>(null);
@@ -94,6 +94,8 @@ export function MachineOffLine({ word, reason, title, retryAt, checking, failure
       {retryIn !== null && <p className="machine-state-detail machine-retry-in">{t("Trying again in {n} s", { n: retryIn })}</p>}
     </div>
     {onCheck !== undefined && <button ref={button} type="button" className="btn machine-recheck" aria-disabled={checking || undefined} aria-busy={checking || undefined} onClick={() => { if (!checking) onCheck(); }}>{t(checking ? "Checking…" : "Check again")}</button>}
+    {/* a removed PC: its one way back (PagePcs.addBack) */}
+    {onAddBack !== undefined && <button type="button" className="btn machine-recheck" onClick={onAddBack}>{t("Add back")}</button>}
     {failure !== null && <p className="machine-error machine-recheck-failure" role="alert">{failure}</p>}
   </div>;
 }

@@ -577,7 +577,8 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
   const unreached = row.word === "off" || row.word === "failed";
   // why, when the session does not say: what this page's check found (an off PC), or the PC's own word on its herdr
   const reason = awayReason ?? (row.word === "off" ? outOfReachReason(row, null, t) : row.word === "failed" && machine.error !== null ? machineErrorText(machine.error, t) : null);
-  const showRecheckLine = (quiet ? unreached : away !== null) || row.retryOpen !== undefined;
+  // a removed PC's tree says so with its one way back, Add back, where another would offer Check again
+  const showRecheckLine = (quiet ? unreached : away !== null) || row.retryOpen !== undefined || row.addBack !== undefined;
   const quietWords = reason ? `${words} · ${reason}` : words;
   const closeMenu = useCallback(() => setMenu(null), []);
   const endRename = (save: boolean) => {
@@ -674,7 +675,7 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
       onNew={renameField === undefined ? newHere : undefined} />}
     {noticed && <MachineActionNotice machine={machine} onSetup={props.onSetup} />}
     {lostWords !== null ? <p className="machine-state visually-hidden" role="status">{lostWords.word}</p>
-    : showRecheckLine ? <MachineOffLine word={words} reason={reason} title={reason ?? words} retryAt={retryDeadline(machine, Date.now())} checking={recheck.checking} failure={recheck.failure} onCheck={row.actions.recheck ? recheck.check : undefined} returnFocus={() => titleButton.current} />
+    : showRecheckLine ? <MachineOffLine word={words} reason={reason} title={reason ?? words} retryAt={retryDeadline(machine, Date.now())} checking={recheck.checking} failure={recheck.failure} onCheck={row.actions.recheck ? recheck.check : undefined} onAddBack={row.addBack} returnFocus={() => titleButton.current} />
     : quiet ? <p className="machine-state visually-hidden" role="status">{quietWords}</p>
     : <p className={`machine-state is-${row.word === "failed" ? "error" : row.word}${online || stateWord === null ? " visually-hidden" : ""}`} role={session.errorState ? "alert" : "status"} title={noticed || machine.error === null ? undefined : machineErrorText(machine.error, t)}>
       <span className="machine-state-word">{stateWord}</span>

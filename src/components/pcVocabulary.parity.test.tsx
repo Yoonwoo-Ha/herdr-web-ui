@@ -395,6 +395,52 @@ it("a PC removed here reads Removed with one Add back on the sidebar, the header
   expect(restored).toEqual([id, id, id]);
 });
 
+it("a PC that removed this phone, its pairing forgotten on its first open, still reads Removed after a restart on Your PCs, the drawer, the switch and the map, each with one Add back that asks to join it again", async () => {
+  await RelayOrbitStage.preload();
+  const devices = createDeviceListStore();
+  devices.set([]);
+  // the phone app on another PC's page after a restart: the first open of Rm forgot the pairing with it (its keys are
+  // gone), and kept only the removal that open was told (shell.tsx)
+  page.window.history.replaceState({}, "", `/s/${"c".repeat(32)}/`);
+  document.head.insertAdjacentHTML("beforeend", '<meta name="ovis-shell" content="relay">');
+  page.window.localStorage.setItem("ovis:removed-pcs", JSON.stringify([{ server_id: id, account: null, why: "revoked", at: 1, name: "Rm" }]));
+  const saved = spyOn(indexedDeviceStore, "list").mockResolvedValue([]);
+  const probe = spyOn(probes, "checkPc").mockResolvedValue(answered);
+  const others = new OtherPcs({ hidden: () => false, onVisibility: () => noop, setTimeout: () => noop, storage: null, foldKey: key => key,
+    open: async () => { throw Error("a removed PC must not open by itself"); }, events: () => noop });
+  installOtherPcs(others);
+  const asked: string[] = [];
+  Object.defineProperty(page.window.location, "assign", { configurable: true, value: (url: string) => { asked.push(url); } });
+  try {
+    const roster: Machine[] = [{ ...machine, id: "here", kind: "local", name: "Local", server_id: "c".repeat(32) } as Machine];
+    page.window.happyDOM.setViewport({ width: 390, height: 844 });
+    await view(<PagePcs shown>
+      <HeaderPcSwitch name="Local" className="test" machines={roster} selectedMachineId="here" onPick={() => { throw Error("Add back must not switch PC"); }} />
+      {tree(roster)}
+      <RelayOrbitMap machines={roster} devices={devices} relayStatus={null} watching={false} guest={false} selectedTarget={null} onSelectTarget={noop} />
+      <MyPcs devices={[]} phone={phone} />
+    </PagePcs>);
+    const yourPc = [...page.container.querySelectorAll("li.my-pc")].find((row) => row.querySelector(".relay-add-saved-name")?.textContent === "Rm");
+    expect(yourPc?.querySelector(".my-pc-state")?.textContent).toBe("Removed");
+    const { sidebar, map } = sidebarAndMapPcs();
+    expect({ yourPcs: yourPc?.querySelector(".my-pc-state")?.textContent, sidebar: sidebar.Rm, map: map.Rm }).toEqual({ yourPcs: "Removed", sidebar: "Removed", map: "Removed" });
+    // one way back on each surface that draws actions (the map draws none): it asks to join the PC again on its page
+    const link = page.one("li.shell-pc");
+    const actionsOf = (row: Element) => [...row.querySelectorAll("button")].map((button) => button.textContent);
+    expect({ yourPcs: actionsOf(yourPc!), sidebar: actionsOf(link) }).toEqual({ yourPcs: ["Add back"], sidebar: ["Add back"] });
+    await act(async () => yourPc!.querySelector<HTMLButtonElement>("button")!.click());
+    await act(async () => link.querySelector<HTMLButtonElement>("button")!.click());
+    await act(async () => page.one<HTMLButtonElement>(".pc-switch").click());
+    expect(document.querySelector(`[data-item="link:${id}"] .row-sheet-hint`)?.textContent).toBe("Removed");
+    const switchRow = document.querySelector(`[data-item="link:${id}"]`)!.parentElement!;
+    expect([...switchRow.querySelectorAll("button[aria-label]")].map((button) => button.getAttribute("aria-label"))).toEqual(["Add back"]);
+    await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="Add back"]')!.click());
+    expect(asked).toEqual([`/s/${id}/`, `/s/${id}/`, `/s/${id}/`]);
+    // asking again is not being let in: the row stays Removed until the PC admits this phone (shell.tsx clearPcRemoved)
+    expect(sidebarAndMapPcs().sidebar.Rm).toBe("Removed");
+  } finally { await page.render(null); others.dispose(); installOtherPcs(null); probe.mockRestore(); saved.mockRestore(); }
+});
+
 it("draws a PC the account holds back as a New PC on the map, as its row in the list says", async () => {
   page.window.history.replaceState({}, "", `/s/${"c".repeat(32)}/`);
   document.head.insertAdjacentHTML("beforeend", '<meta name="ovis-shell" content="relay">');

@@ -1089,9 +1089,11 @@ Component-level implementation details live in `src/components/` and Git history
   its runtime and version on a muted line of its own under it. The header's PC switch lists every PC the sidebar does, its link
   rows included (a pick opens that PC's page), with the same word, Check again and the same relay-ID tails for same-named PCs.
   A PC removed with **Remove PC…** in the desktop app, or one that removed this device, stays a row on every surface (the
-  sidebar's link row, the map, Settings, My PCs) and says **Removed**, after a restart or an update too; nothing opens it by
-  itself. A PC removed here has one way back, the same on every surface that shows it: **Add back**. A PC that removed this
-  device has none here: it is paired again.
+  sidebar's link row or tree, the header's PC switch, the map, Settings, Your PCs) and says **Removed**, after a restart or
+  an update too, and after the first open of a PC that removed this device forgot its pairing; nothing opens it by itself.
+  It has one way back, the same on every surface that draws an action: **Add back**. For a PC removed here it ends the
+  removal; for a PC that removed this device it opens that PC's page, which asks to join it again, and the row says
+  Removed until the PC lets this device in.
 - Each visible PC after the first, and the folded **n PCs off** row, opens with a `--border` hairline that takes
   no space of its own, so a PC's row reads as the head of its workspaces: a folded PC still meets the next with no
   gap, and an open PC's workspaces end with a `--space-2` gap (issue 2617, #5345).
