@@ -1869,6 +1869,22 @@ try {
   reportPage.setDefaultTimeout(10_000);
   const reportErrors: string[] = [];
   reportPage.on("pageerror", (error) => reportErrors.push(error.message));
+  // The report page's history and navigations, for a history wait that times out to say what it saw (two did
+  // under load on the pen-cc VMs, 2 of 42, at the Report details link or Settings over the report)
+  const reportStarted = Date.now();
+  const reportNavigations: string[] = [];
+  reportPage.on("framenavigated", (frame) => reportNavigations.push(`${Date.now() - reportStarted} ${frame === reportPage.mainFrame() ? "page" : "frame"} ${frame.url()}`));
+  reportPage.on("requestfailed", (request) => reportNavigations.push(`${Date.now() - reportStarted} failed ${request.url()} ${request.failure()?.errorText}`));
+  // as pageStateOn: a page that no longer answers still lets the original failure through
+  const reportHistoryWait = async (what: string, wait: Promise<unknown>): Promise<void> => {
+    await wait.catch(async (error: unknown) => {
+      const snapshot = reportPage.evaluate(() => ({ length: history.length, state: history.state, url: location.href, popups: document.querySelectorAll(".web-panel-popup").length,
+        dialogs: [...document.querySelectorAll("[role=dialog]")].map((dialog) => dialog.getAttribute("aria-label")), active: document.activeElement?.outerHTML.slice(0, 160) ?? null }))
+        .catch((reason: unknown) => `no snapshot: ${String(reason)}`);
+      const state = await Promise.race([snapshot, Bun.sleep(5_000).then(() => "the page did not answer within 5 s")]);
+      throw new Error(`${what}: ${error instanceof Error ? error.message : String(error)}; report page: ${JSON.stringify({ state, frames: reportPage.frames().map((frame) => frame.url()), navigations: reportNavigations.slice(-30) })}`, { cause: error });
+    });
+  };
   await reportPage.goto(`${origin}/?pane=${encodeURIComponent(pane)}&view=chat`);
   await reportPage.locator(".conn-live").waitFor();
   const webReportLink = reportPage.getByRole("link", { name: "web report", exact: true });
@@ -1883,7 +1899,7 @@ try {
     if (close === "button") {
       const opened = await reportPage.evaluate(() => history.length);
       await reportFrame.getByRole("link", { name: "Report details" }).tap();
-      await reportPage.waitForFunction((length) => history.length === length + 1, opened);
+      await reportHistoryWait("the report's own link adds one entry", reportPage.waitForFunction((length) => history.length === length + 1, opened));
       await popup.getByRole("button", { name: "Close page", exact: true }).tap();
     } else await reportPage.goBack();
     await popup.waitFor({ state: "detached" });
@@ -1897,7 +1913,7 @@ try {
     await openSettingsByKeys(reportPage);
     const settings = reportPage.getByRole("dialog", { name: "Settings", exact: true });
     await settings.waitFor();
-    await reportPage.waitForFunction(() => history.state?.["ovis:settings"] !== undefined);
+    await reportHistoryWait(`Settings over the report (${close})`, reportPage.waitForFunction(() => history.state?.["ovis:settings"] !== undefined));
     await sheetsSettled(reportPage);
     assert.equal(await reportPage.evaluate(() => !!document.activeElement?.closest(".settings-dialog")), true, "opening Settings immediately keeps focus in Settings before Tab");
     const settingsClose = settings.getByRole("button", { name: "Close settings", exact: true });
