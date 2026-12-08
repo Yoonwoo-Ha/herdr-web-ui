@@ -41,12 +41,12 @@ export function relayFailureText(t: Translate, failure: RelayFailure, name: stri
     if (failure === "pair-declined") return { title: t("{name} did not approve this device", { name }), copy: t("Try again and press Approve on {name}.", { name }), detail: filtered, retry: true };
   }
   switch (failure) {
-    case "pair-unanswered": return { title: t("No answer from {name}", { name }), copy: t("Try again, then press [Allow] on {name}.", { name }), detail: filtered, retry: true };
+    case "pair-unanswered": return { title: t("No answer from {name}", { name }), copy: t("Try again, then press [Approve] on {name}.", { name }), detail: filtered, retry: true };
     case "pair-declined": {
       const seconds = (flow === "typed-code" || flow === "key-link" ? CONFIRM_MS : PAIR_APPROVAL_MS) / 1000;
       const copy = flow === "typed-code"
         ? t("The code you entered was not approved. Try again and approve the request on {name} within {seconds} seconds.", { name, seconds })
-        : t("It was declined on {name}, or not approved within {seconds} seconds. Try again and press Approve on {name}.", { name, seconds });
+        : t("It was declined, or not approved within {seconds} seconds. Try again and press Approve on {name}.", { name, seconds });
       return { title: t("{name} did not approve this device", { name }), copy, detail: filtered, retry: true };
     }
     case "pair-unavailable": return { title: t("{name} is not taking new devices right now", { name }), copy: t("Its link may have run out (it works for 10 minutes), or it may be paused after too many tries or busy with other devices. Copy a new link on the PC, or wait a few minutes."), detail: filtered, retry: false };

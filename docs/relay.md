@@ -206,9 +206,11 @@ the account's directory, checked against its id, so a relay cannot stand in for 
 encrypted channel, so it sees only a few more frames and their sizes and timing.
 
 The phone's screen asks **Does {name} show this number?** with **The numbers match** and **Cancel**,
-then waits for the approval. On a PC's own page, the join shows the digits under **Approve it on {name}**, with
-**Cancel** alone, and waits for the approval. A PC that declines, or does not approve in time, leaves the phone at
-**{name} did not approve this device**, with no key saved.
+then waits for the approval, and says it can come from the PC or from a device already in use there. On a PC's own
+page, the join shows the digits under **Approve it on {name}**, with **Cancel** alone, and waits for the approval. A
+request that is declined (on the PC, or by a wrong number picked on the device that approves), or that is not approved
+in time, leaves the phone at **{name} did not approve this device**, with no key saved. The device that picked the
+wrong number closes its card and keeps one line saying the new device was turned away.
 
 **Pairing with a typed code.** For a device with no camera pointed at the PC, **Show a code to
 type** under the QR code shows ten characters, `XXXXX-XXXXX` (Crockford base32: no I, L, O or U;
@@ -1168,7 +1170,7 @@ What the app on the phone shows when a connection doesn't come up, for the commo
 | Could not reach this machine | no answer from the relay within 10 seconds, or the connection to it failed (the words say the relay); or the PC answered but admission didn't finish within 10 seconds (the words say so) |
 | Machine offline | the relay answered, but the PC didn't within 15 seconds (25 on a reconnect): its Ovis is stopped or not connected to the relay |
 | That pairing code no longer works | the code was wrong, spent or expired |
-| … did not approve this device | a pairing by comparing digits was declined on the PC, or not approved in time; no key is saved |
+| … did not approve this device | a pairing by comparing digits was declined (on the PC, or by a wrong number picked on another device), or not approved in time; no key is saved |
 | This device was removed from … | the device was revoked; the phone has deleted its key |
 | … has a new identity | the PC's key isn't the one the phone paired with, or the saved key isn't the one the PC's `server_id` is worked out from |
 | This link is not …'s | the link's key isn't the one its `server_id` is worked out from: refused before any connection every time it's opened, Forget or not, with only **Back**; nothing is saved or removed |

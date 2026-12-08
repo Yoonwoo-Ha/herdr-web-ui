@@ -1235,7 +1235,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
           attempt.compared = true;
           // a join a PC's own page started for itself: the PC (or a device of the account) takes this number there, and that
           // is the comparison, so the join goes on at once and the screen only shows the number. So does a first join, typed
-          // or not: the PC shows this number beside its Allow, and nobody else can approve it
+          // or not: the PC shows this number beside its Approve, and nobody else can approve it
           if ((sheetJoin?.alone && attempt.typed !== true) || approveOn !== undefined) {
             show({ kind: "compare", name: attempt.offer.name ?? null, digits, confirmed: true, challenge: ++challenge, ...(sheetJoin?.alone ? { alone: true as const } : {}), ...(approveOn === undefined ? {} : { approveOn }) });
             resolve();

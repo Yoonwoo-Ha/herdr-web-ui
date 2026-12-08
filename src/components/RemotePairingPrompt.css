@@ -18,6 +18,14 @@
   gap: var(--space-2);
 }
 
+/* A short window (a phone on its side) has no room for three rows under the question: the numbers sit side by side
+   there, so all three and both buttons show without scrolling. Only where a column still holds a number whole. */
+@media (max-height: 480px) and (min-width: 480px) {
+  .remote-pairing-choices {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 .remote-pairing-choice {
   min-height: calc(var(--touch-target) + var(--space-3));
   border: var(--hairline) solid var(--border-strong);
@@ -33,6 +41,11 @@
 .remote-pairing-choice[aria-pressed="true"] {
   border-color: var(--accent);
   box-shadow: 0 0 0 var(--hairline) var(--accent);
+}
+
+/* two short sentences: where the row wraps, each keeps to a line of its own when there is room */
+.remote-pairing-refused > span {
+  text-wrap: balance;
 }
 
 .remote-pairing-error {

@@ -171,7 +171,7 @@ export function AddPcSheet({ mode, pc, state, onJoin, onPair, onMatch, onRetry, 
       actions = onRetry ? pairActions(cancel, <button key="primary" type="button" className="btn btn-primary" data-sheet-primary data-action="retry" onClick={onRetry}>{t("Try again")}</button>) : done;
       break;
     case "approving":
-      // a first join: the PC compares this number beside its Allow, so it stays on screen with the one line
+      // a first join: the PC compares this number beside its Approve, so it stays on screen with the one line
       if (state.kind === "compare" && state.approveOn !== undefined) {
         body = (
           <div role="status">

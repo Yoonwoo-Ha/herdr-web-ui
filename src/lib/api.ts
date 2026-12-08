@@ -405,7 +405,7 @@ export async function fetchListReason(): Promise<string | null> {
   return typeof said === "string" && said !== "" ? said : null;
 }
 
-/** POST /api/relay/join: Allow or Decline of a first join on this PC's own window, its digits compared there. */
+/** POST /api/relay/join: Approve or Decline of a first join on this PC's own window, its digits compared there. */
 export async function decideOwnJoin(id: string, decision: "approve" | "decline"): Promise<void> {
   const url = "/api/relay/join";
   const response = await apiFetch(url, { method: "POST", headers: { "content-type": "application/json", "x-herdr-update": "1" }, body: JSON.stringify({ id, decision }) });

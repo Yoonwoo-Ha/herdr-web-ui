@@ -135,8 +135,8 @@ describe("the Add-a-PC sheet", () => {
     }
   });
 
-  it("tells the first phone of a PC with no member to press Allow on that PC, named by its system, in one line under the number", async () => {
-    const lines = { mac: "Press [Allow] on your Mac", windows: "Press [Allow] on your PC", linux: "Press [Allow] on your Linux PC", pc: "Press [Allow] on your PC" } as const;
+  it("tells the first phone of a PC with no member to press Approve on that PC, named by its system, in one line under the number", async () => {
+    const lines = { mac: "Press [Approve] on your Mac", windows: "Press [Approve] on your PC", linux: "Press [Approve] on your Linux PC", pc: "Press [Approve] on your PC" } as const;
     for (const [approveOn, key] of Object.entries(lines) as [keyof typeof lines, string][]) {
       await mount(props("join", pcOf(), { kind: "compare", name: "desk2", digits: "123456", confirmed: true, challenge: 1, alone: true, approveOn }));
       expect(text(one('[class="relay-shell-digits"]'))).toBe("123 456");
@@ -290,7 +290,7 @@ describe("the Add-a-PC sheet", () => {
     // a new PC that declined, or was not approved in time, is approved on the PC itself
     await update(props("new", pcOf(), { kind: "failed", failure: "pair-declined", name: "desk2", detail: null, server_id: SERVER_ID }));
     expect(problem()).toBe("desk2 did not approve this device");
-    expect(all()).toContain("It was declined on desk2, or not approved within 90 seconds. Try again and press Approve on desk2.");
+    expect(all()).toContain("It was declined, or not approved within 90 seconds. Try again and press Approve on desk2.");
     expect(all()).not.toContain("Open the link again");
     expect(buttons()).toEqual(["Close", "Try again"]);
     // a join the PC refused before any digits: it has not learned this device yet, or it is paused (nobody connected is a timeout, not this)

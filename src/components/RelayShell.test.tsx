@@ -321,7 +321,7 @@ describe("the hosted front page", () => {
         expect(focused).toEqual([]);
         await browser.render(draw(true));
         expect(focused).toEqual(["h1"]);
-        expect(textOf(element("h1"))).toBe("Approve on the PC if it shows the same number");
+        expect(textOf(element("h1"))).toBe("Approve if you see the same number");
       });
 
       it("drops the round Back once this phone confirmed the digits, leaving the comparison's own Cancel", async () => {
@@ -2334,11 +2334,11 @@ describe("#16: the one plain screen a phone waits on after its sign-in", () => {
   it("names the PC and what to press there while the join a launch asked waits, with the number when it shows one", () => {
     const waiting = render({ ...props({ kind: "connecting", name: "Mac", pairing: true }), sheetJoin: { mode: "join", server_id: id }, launchJoin: true });
     expect(waiting).toContain('data-approval-wait="pc"');
-    expect(waiting).toContain("Press [Allow] on Mac");
+    expect(waiting).toContain("Press [Approve] on Mac");
     expect(waiting).toContain("Or pair with a code");
     noTabsNoList(waiting);
     const first = render({ ...props({ kind: "compare", name: "Mac", digits: "123456", confirmed: true, alone: true, approveOn: "mac" }), sheetJoin: { mode: "join", server_id: id }, launchJoin: true });
-    expect(first).toContain("Press [Allow] on Mac");
+    expect(first).toContain("Press [Approve] on Mac");
     expect(first).toContain("123 456");
     // a PC that already has a member asks for the number typed on its own window
     const typed = render({ ...props({ kind: "compare", name: "Mac", digits: "123456", confirmed: true, alone: true }), sheetJoin: { mode: "join", server_id: id }, launchJoin: true });
@@ -2396,13 +2396,13 @@ describe("#16 sweep, folded into My PCs: a signed-in front page with nothing on 
     const failed = (failure: string) => render({ ...props({ kind: "failed", failure, name: "Mac", detail: null, server_id: id } as RelayShellProps["state"]), sheetJoin: { mode: "join", server_id: id }, launchJoin: true });
     const declined = failed("pair-declined");
     expect(plain(declined)).toBe("declined");
-    expect(declined).toContain("Not allowed. Ask again, then press [Allow] on Mac.");
+    expect(declined).toContain("Not approved. Ask again, then press [Approve] on Mac.");
     expect(declined).toContain('data-action="ask-again"');
     const unanswered = failed("pair-unanswered");
     expect(plain(unanswered)).toBe("unanswered");
     expect(unanswered).toContain("No answer from Mac");
     expect(unanswered).toContain('data-action="ask-again"');
-    expect(unanswered).not.toContain("Not allowed");
+    expect(unanswered).not.toContain("Not approved");
     const removed = failed("revoked");
     expect(plain(removed)).toBe("removed");
     expect(removed).toContain("This device was removed from Mac. Ask again to join it.");
@@ -2411,8 +2411,8 @@ describe("#16 sweep, folded into My PCs: a signed-in front page with nothing on 
     expect(plain(refused)).toBe("refused");
     expect(refused).toContain("Mac cannot take this device yet");
     expect(refused).toContain('data-action="ask-again"');
-    expect(refused).not.toContain("Not allowed");
-    expect(refused).not.toContain("[Allow]");
+    expect(refused).not.toContain("Not approved");
+    expect(refused).not.toContain("[Approve]");
     const off = failed("pc-offline");
     expect(plain(off)).toBe("off");
     expect(off).toContain('data-action="check-again"');

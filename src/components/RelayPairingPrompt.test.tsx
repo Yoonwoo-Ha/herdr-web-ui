@@ -529,8 +529,8 @@ describe("the PC's prompt for a device waiting for approval", () => {
     expect([...prompt!.querySelectorAll("strong")].map(text)).toEqual(["725 403"]);
     expect(left(prompt!)).toBe("60 s left");
     const checks = (node: HTMLElement) => [...node.querySelectorAll('[data-testid="relay-pairing-check"]')].map(text);
-    expect(checks(prompt!)).toEqual([` · ${translate("en", "Allow only if your phone shows this number")}`]);
-    expect([...prompt!.querySelectorAll("button")].map(text)).toEqual(["Allow", "Decline"]);
+    expect(checks(prompt!)).toEqual([` · ${translate("en", "Approve only if your phone shows this number")}`]);
+    expect([...prompt!.querySelectorAll("button")].map(text)).toEqual(["Approve", "Decline"]);
     await act(async () => { click(prompt!.querySelectorAll("button")[1]!, KEY); });
     await act(async () => { jest.advanceTimersByTime(APPROVE_POINTER_GUARD_MS); });
     await act(async () => { click(approveOf(prompt!), POINTER); });

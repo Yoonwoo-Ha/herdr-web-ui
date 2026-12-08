@@ -27,7 +27,7 @@ export type PlainReason = "allow" | "type" | "off" | "declined" | "refused" | "u
 
 /**
  * #16: the one plain screen a signed-in device waits on while the join a launch asked by itself goes on, or after this
- * device was removed from a PC, app and browser alike: the PC's name, one line with what to do there (press Allow, type
+ * device was removed from a PC, app and browser alike: the PC's name, one line with what to do there (press Approve, type
  * this number, turn Ovis on, ask again after a decline, a refusal or a removal), the number when the join shows one, and under it
  * the PC screen's QR way in (a code in a browser). No tabs, no banner, no list.
  */
@@ -38,10 +38,10 @@ export function PcApprovalWait({ reason, name, digits = null, onQr, onCheck, onA
   const t = useT();
   const line = (() => {
     switch (reason) {
-      case "allow": return t("Press [Allow] on {name}", { name: name ?? t("this PC") });
+      case "allow": return t("Press [Approve] on {name}", { name: name ?? t("this PC") });
       case "type": return t("Type this number on {name}", { name: name ?? t("this PC") });
       case "off": return name === null ? t("Turn on Ovis on the PC") : t("{name} is not answering. Check that Ovis is running on it.", { name });
-      case "declined": return t("Not allowed. Ask again, then press [Allow] on {name}.", { name: name ?? t("this PC") });
+      case "declined": return t("Not approved. Ask again, then press [Approve] on {name}.", { name: name ?? t("this PC") });
       // the PC turned the request down before anybody was asked (in no account yet, paused after too many tries): nobody declined it
       case "refused": return t("{name} cannot take this device yet", { name: name ?? t("this PC") });
       case "unanswered": return t("No answer from {name}", { name: name ?? t("this PC") });
@@ -229,8 +229,14 @@ export function RelayShellCardContent({ props, other = null }: RelayShellCardCon
     !state.pairing && state.server_id ? pcStatus?.get(state.server_id) : undefined) : null;
   // a marked pairing that stopped for a sign-in signs in right here, and goes on after it without a new scan
   const pairSignIn = state.kind === "failed" && state.failure === "sign-in-first" && onSignIn ? state.account ?? null : undefined;
+  // a number this device shows is approved on the PC, or on a device already connected to it, which picks it out of
+  // three; one typed from the PC's screen, and a first join, are the PC's alone to approve
+  const pcOnly = state.kind === "compare" && (state.typed === true || state.approveOn !== undefined);
+  const approveWait = state.kind !== "compare" || !state.confirmed ? null
+    : pcOnly ? t("Approve this device on {name} within 90 seconds to finish.", { name: pc })
+    : t("Approve this device on {name}, or from a device you already use, within 90 seconds to finish.", { name: pc });
   const statusText = state.kind === "code-looking" ? t("Looking for the PC…") : state.kind === "connecting" ? (state.approved ? t("Approved. {name} opens in a moment.", { name: pc }) : t("Connecting to {name}…", { name: pc }))
-    : state.kind === "compare" && state.confirmed ? t("Approve this device on {name} within 90 seconds to finish.", { name: pc })
+    : approveWait !== null ? approveWait
     : state.kind === "outdated" && state.update.phase === "reading" ? t("Checking {name}…", { name: pc })
     : state.kind === "outdated" && state.update.phase === "installing" ? (progress ? `${progress.step}: ${t(progress.label)}` : t("Asking the PC to update…"))
     : state.kind === "outdated" && state.update.phase === "restarting" ? t("Waiting for {name} to restart…", { name: pc }) : null;
@@ -311,17 +317,17 @@ export function RelayShellCardContent({ props, other = null }: RelayShellCardCon
           </>
         ) : <TypedDigits pc={pc} challenge={state.challenge} onSubmit={onMatch} cancel={<button type="button" className="btn" onClick={onCancel}>{t("Cancel")}</button>} />
       )}
-      {/* until this phone says the numbers match the pairing waits on its press; after it, only on the PC's approval */}
+      {/* until this phone says the numbers match the pairing waits on its press; after it, only on the approval */}
       {state.kind === "compare" && !(state.typed && !state.confirmed) && (
         <>
           <SheepMascot screen="waiting" size={56} badge />
-          <h1 className="relay-shell-title" ref={pressedTitle} tabIndex={-1}>{state.approveOn !== undefined ? approveOnLine(t, state.approveOn) : state.confirmed ? t("Approve on the PC if it shows the same number") : t("Does {name} show this number?", { name: pc })}</h1>
-          {!state.confirmed && <p className="relay-shell-copy">{t("If they match, approve this device on {name}.", { name: pc })}</p>}
+          <h1 className="relay-shell-title" ref={pressedTitle} tabIndex={-1}>{state.approveOn !== undefined ? approveOnLine(t, state.approveOn) : state.confirmed ? (pcOnly ? t("Approve on the PC if it shows the same number") : t("Approve if you see the same number")) : t("Does {name} show this number?", { name: pc })}</h1>
+          {!state.confirmed && <p className="relay-shell-copy">{t("If they match, approve this device on {name}, or from a device you already use.", { name: pc })}</p>}
           <div className="relay-step-cards">
             <div className="relay-step-card relay-step-number">
               {/* a typed comparison's digits are only on the PC's screen: the card keeps the 90 seconds line alone */}
               {!state.typed && <p className="relay-shell-digits" aria-label={state.digits.split("").join(" ")}>{`${state.digits.slice(0, 3)} ${state.digits.slice(3)}`}</p>}
-              {state.confirmed && state.approveOn === undefined && <p className="relay-shell-detail">{t("Approve this device on {name} within 90 seconds to finish.", { name: pc })}</p>}
+              {approveWait !== null && state.approveOn === undefined && <p className="relay-shell-detail">{approveWait}</p>}
             </div>
           </div>
           <div className="relay-shell-actions">{!state.confirmed && <button type="button" className="btn btn-primary" onClick={() => onMatch()}>{t("The numbers match")}</button>}<button type="button" className="btn relay-step-quiet" onClick={onCancel}>{t("Cancel")}</button></div>

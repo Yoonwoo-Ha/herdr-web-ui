@@ -675,7 +675,7 @@ it("the unanswered pairing card names its retry button in the instruction", () =
     onCodeStart: noop, onCodeSubmit: noop, onCodeMatch: noop }} />);
   const retry = host.querySelector(".btn-primary")?.textContent;
   expect(retry).toBe("Try again");
-  expect(host.querySelector(".relay-shell-copy")?.textContent).toContain(`${retry}, then press [Allow] on Desk.`);
+  expect(host.querySelector(".relay-shell-copy")?.textContent).toContain(`${retry}, then press [Approve] on Desk.`);
 });
 
 it("the closed off fold contains Office but leaves the failed Lab tree and its retry visible", async () => {
