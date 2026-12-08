@@ -167,6 +167,15 @@ const openChat = async (context: BrowserContext, url: string): Promise<{ page: P
     localStorage.setItem("ovis:settings", JSON.stringify({ language: "en" }));
     for (const id of ids) localStorage.setItem(`ovis:view:${id}`, "chat");
   }, [PANE, OTHER]);
+  // The demo's other agent finishing raises an alert droplet over the top of the chat for a few
+  // seconds, at a moment the script does not control: on a loaded runner it was there when the
+  // tall-send step wheeled at the top of the shrunken chat, took the wheel, and the chat never left
+  // its end. No check here is about droplets, so these pages draw none (as file-viewer-regression).
+  await context.addInitScript(() => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(".droplet { visibility: hidden !important; }");
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  });
   const page = await context.newPage();
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
