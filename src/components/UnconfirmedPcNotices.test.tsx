@@ -4,7 +4,7 @@ import { openPage, type Page } from "../lib/page.fixture.ts";
 import { FakeAccountService, PC_NEW_MS, WEB_REDIRECT } from "../../shared/account-service-fake.ts";
 import { generateKeyPair } from "../../shared/relay-e2ee.ts";
 import { deriveServerId } from "../../shared/relay-server-proof.ts";
-import { isNewAccountPc, type MyPc } from "../lib/account/myPcs.ts";
+import type { MyPc } from "../lib/account/myPcs.ts";
 import { AccountService } from "../lib/account/service.ts";
 import type { AccountOs } from "../../shared/account-asker.ts";
 import { beginSignIn, finishSignIn, signInReturn } from "../lib/account/signin.ts";
@@ -400,7 +400,7 @@ it("PCR-1: with an account service from before, a removal from a sign-in older t
     }
   });
 
-  it("admits the PC with this own sign-in on Add: listed as the account's, new for 24 hours, and never opened by itself", async () => {
+  it("admits the PC with this own sign-in on Add: listed as the account's with the old window ignored", async () => {
     await signIn();
     await listedByDeviceCode();
     await mount();
@@ -416,11 +416,11 @@ it("PCR-1: with an account service from before, a removal from a sign-in older t
     const [listed] = await service.forSignIn((await service.session())!).listPcs();
     expect(listed?.server_id).toBe(PC);
     expect(listed?.unconfirmed).toBeUndefined();
-    expect(Date.parse(listed!.new_until!)).toBe(now + PC_NEW_MS);
-    expect(isNewAccountPc(listed!)).toBe(true);
-    const row: MyPc = { server_id: PC, name: LABEL, offline: false, outdated: false, last_seen_at: new Date(now).toISOString(), added_at: listed!.added_at, new_until: listed!.new_until,
+    expect(Date.parse(fake.pcs(ACCOUNT)[0]?.new_until ?? "")).toBe(now + PC_NEW_MS);
+    expect(listed).not.toHaveProperty("new_until");
+    const row: MyPc = { server_id: PC, name: LABEL, offline: false, outdated: false, last_seen_at: new Date(now).toISOString(), added_at: listed!.added_at,
       listed: true, paired: false, linked: false, accountOpen: true, join: { server_public_key: "k", relay: "wss://relay.ovis.sh" } };
-    expect(accountOpenablePcs([row], { account: ACCOUNT, devices: [], fresh: true })).toEqual([]);
+    expect(accountOpenablePcs([row])).toMatchObject([{ server_id: PC }]);
     // the card is done: nothing more is asked here
     expect(buttons()).toEqual([]);
     // One press, with no number compared and no QR code scanned, proves nothing about whose PC it is: the account

@@ -27,7 +27,7 @@ describe("the account's PCs the sidebar lists (shellOtherPcs, pcOpenability)", (
 
   // an account PC the account's key opens: trusted, confirmed, past its new window, nothing saved on this device
   const row: MyPc = { server_id: "a".repeat(32), name: "Desk", offline: false, outdated: false, last_seen_at: new Date().toISOString(), added_at: new Date(Date.now() - 864e5).toISOString(),
-    new_until: null, listed: true, joined: true, paired: false, linked: false, join: { server_public_key: "server-key", relay: "wss://relay.example" }, accountOpen: true };
+    listed: true, joined: true, paired: false, linked: false, join: { server_public_key: "server-key", relay: "wss://relay.example" }, accountOpen: true };
   const signedIn = (error: string | null): ShellAccount => ({
     state: { kind: "signed-in", provider: "github", pcs: [row], error }, signedInAs: { account: "acct" },
     openKey: { account: "acct", sign_in_id: "s1", no: 1 } as unknown as SignInKey, reread: async () => {},
@@ -43,7 +43,7 @@ describe("the account's PCs the sidebar lists (shellOtherPcs, pcOpenability)", (
   });
 
   it("opens none by the account key from the rows a failed read kept, and says why", async () => {
-    expect(await listed("The account service could not be reached.")).toEqual([{ server_id: row.server_id, name: "Desk", relay: "wss://relay.example", server_public_key: "server-key", open: false, off: false, reason: "stale_read" }]);
+    expect(await listed("The account service could not be reached.")).toEqual([{ server_id: row.server_id, name: "Desk", relay: "wss://relay.example", server_public_key: "server-key", open: true, off: false }]);
   });
 
   // change 8: the account key first for the account's PCs; a finished pairing here is the fallback for a PC that does not take it

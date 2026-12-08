@@ -127,8 +127,8 @@ export function PagePcs({ machines = NO_ROWS, onAdded = () => {}, desktop: suppl
     // A reread makes new objects, but a changed key or relay must earn its own check.
     const checked = accountCheck.joined && "server_public_key" in pc && target?.server_public_key === pc.server_public_key && target.relay === pc.relay;
     return { pc, row: pagePcRow(facts, pc.server_id, checked
-      ? { pc, accountCheck: { state: accountCheck.pcs.stateOf(pc.server_id), adding: accountCheck.pcs.pairing?.server_id === pc.server_id }, canAdd: true }
-      : { pc }) };
+      ? { accountCheck: { state: accountCheck.pcs.stateOf(pc.server_id), adding: accountCheck.pcs.pairing?.server_id === pc.server_id }, canAdd: true }
+      : "last_seen_at" in pc ? { pc } : {}) };
   }) ?? [];
   return <PageContext.Provider value={{ ...facts, ownId, ownSession, refreshOwnId, accountPcs, accountCheck, refreshAccount, addDemand }}>{children}</PageContext.Provider>;
 }

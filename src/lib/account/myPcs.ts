@@ -9,9 +9,7 @@ import type { ProbeTarget } from "../relay/pcStatus.ts";
 import { exportPublicKey } from "../../../shared/relay-e2ee.ts";
 import { keyIdOf } from "../relay/shellState.ts";
 import { pcName } from "../pcNames.ts";
-import { isNewAccountPc } from "../relay/pcOpenability.ts";
 import { pcRowRank } from "../relay/pcRow.ts";
-export { isNewAccountPc } from "../relay/pcOpenability.ts";
 import type { DirectoryPc } from "./service.ts";
 
 function joinRoute(pc: DirectoryPc): MyPc["join"] {
@@ -46,7 +44,7 @@ export function invitationEndsAt(pc: Pick<MyPc, "invited_at" | "added_at">): num
 }
 
 export function newPcs(pcs: readonly MyPc[], now: number): MyPc[] {
-  return pcs.filter((pc) => !pc.paired && !pc.outdated && !pc.offline && pc.join !== undefined && pc.last_seen_at === null && (invitationEndsAt(pc) ?? -Infinity) > now && !isNewAccountPc(pc));
+  return pcs.filter((pc) => !pc.paired && !pc.outdated && !pc.offline && pc.join !== undefined && pc.last_seen_at === null && (invitationEndsAt(pc) ?? -Infinity) > now);
 }
 
 /** The PC pulls its mailbox every five minutes while it belongs to the account; three missed pulls and it is called off. */
@@ -64,9 +62,6 @@ export interface MyPc {
   readonly last_seen_at: string | null;
   readonly added_at: string | null;
   readonly invited_at?: string;
-  readonly new_until?: string | null;
-  /** the directory gave a new window that does not parse: it may still be inside it */
-  readonly new_until_unreadable?: true;
   readonly listed: boolean;
   /**
    * The PC took its place in the account: it completed its add (the directory's `completed_at`) or has pulled the
@@ -112,11 +107,11 @@ export function myPcs(directory: readonly DirectoryPc[], paired: readonly RelayD
     const lastSeen = entry?.last_seen_at ?? null;
     const enrollment = enrollmentOf(device, options.account);
     const accountRoute = entry === undefined ? undefined : joinRoute(entry);
-    rows.push({ server_id: device.server_id, name: pcName({ serverId: device.server_id, pairingName: device.name ?? null }), offline: accountSilentSince(lastSeen, options.now), outdated: options.outdated?.has(device.server_id) === true, last_seen_at: lastSeen, added_at: entry?.added_at ?? null, ...(entry === undefined ? {} : { new_until: entry.new_until, ...(entry.new_until_unreadable ? { new_until_unreadable: true as const } : {}) }), listed: entry !== undefined, ...joinedOf(entry), paired: true, linked: enrollment !== "pending" && enrollment !== "failed" && entry !== undefined && device.public_spki === options.accountKey && device.account !== undefined && device.account === (options.account ?? device.account), ...(enrollment ? { enrollment } : {}), ...(accountRoute ? { accountRoute, ...(options.registered ? { accountOpen: true as const } : {}) } : {}) });
+    rows.push({ server_id: device.server_id, name: pcName({ serverId: device.server_id, pairingName: device.name ?? null }), offline: accountSilentSince(lastSeen, options.now), outdated: options.outdated?.has(device.server_id) === true, last_seen_at: lastSeen, added_at: entry?.added_at ?? null, listed: entry !== undefined, ...joinedOf(entry), paired: true, linked: enrollment !== "pending" && enrollment !== "failed" && entry !== undefined && device.public_spki === options.accountKey && device.account !== undefined && device.account === (options.account ?? device.account), ...(enrollment ? { enrollment } : {}), ...(accountRoute ? { accountRoute, ...(options.registered ? { accountOpen: true as const } : {}) } : {}) });
   }
   for (const pc of listed.values()) {
     const join = joinRoute(pc);
-    rows.push({ server_id: pc.server_id, name: pcName({ serverId: pc.server_id, accountLabel: pc.label }), offline: accountSilentSince(pc.last_seen_at, options.now), outdated: options.outdated?.has(pc.server_id) === true, last_seen_at: pc.last_seen_at, added_at: pc.added_at, ...(pc.invited_at === undefined ? {} : { invited_at: pc.invited_at }), new_until: pc.new_until, ...(pc.new_until_unreadable ? { new_until_unreadable: true as const } : {}), listed: true, ...joinedOf(pc), paired: false, linked: false, ...(join ? { join, ...(options.registered ? { accountOpen: true as const } : {}) } : {}) });
+    rows.push({ server_id: pc.server_id, name: pcName({ serverId: pc.server_id, accountLabel: pc.label }), offline: accountSilentSince(pc.last_seen_at, options.now), outdated: options.outdated?.has(pc.server_id) === true, last_seen_at: pc.last_seen_at, added_at: pc.added_at, ...(pc.invited_at === undefined ? {} : { invited_at: pc.invited_at }), listed: true, ...joinedOf(pc), paired: false, linked: false, ...(join ? { join, ...(options.registered ? { accountOpen: true as const } : {}) } : {}) });
   }
   return rows.sort((a, b) => pcRowRank(a) - pcRowRank(b) || a.name.localeCompare(b.name));
 }

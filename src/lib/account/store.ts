@@ -80,6 +80,8 @@ export interface SheetJoin {
   readonly server_id: string;
   /** the join a PC's own page started for itself: drawn alone, with no list behind it */
   readonly alone?: true;
+  /** The PC refused account open and offered ordinary pairing instead. */
+  readonly pairingFallback?: true;
 }
 /** One transition, scoped to the exact offer. Never persist the code, the offer itself or sign-in tokens. */
 export interface PairingHandoff {
@@ -93,17 +95,15 @@ export interface PairingHandoff {
   readonly back?: { readonly at: number; readonly refused: string | null; readonly provider: AccountProvider | null };
 }
 
-const KEEP_ON_CLEAR = ["leaving", "declined_links", "new_windows", "window_imports", "admitted_pcs", "last_pc", "pairing_subjects"] as const;
+const KEEP_ON_CLEAR = ["leaving", "declined_links", "admitted_pcs", "last_pc", "pairing_subjects"] as const;
 
 interface Records {
   launch_commands: Readonly<Record<string, string>>;
-  window_imports: Readonly<Record<string, number>>;
   pairing_handoffs: Readonly<Record<string, PairingHandoff>>;
   pairing_subjects: Readonly<Record<string, { readonly server_id: string; readonly sign_in_id: string | null }>>;
   /** Device-local open policy, not admission credentials. A decline binds the account, asking PC and listing. */
   declined_links: Readonly<Record<string, string>>;
   last_pc: string;
-  new_windows: Readonly<Record<string, number>>;
   /** Verified sessions and the one retry spent on a sign-in that the peer has not read yet. */
   admitted_pcs: Readonly<Record<string, readonly string[]>>;
   unseen_retry: { readonly signIn: string; readonly pcs: readonly string[] };

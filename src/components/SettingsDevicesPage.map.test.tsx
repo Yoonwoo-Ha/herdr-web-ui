@@ -1,7 +1,7 @@
 /**
  * The connection map of Settings → PCs & devices is always there (owner, 2026-12-08): with nothing around this PC it
  * draws this PC alone and says, in the words the list says of no paired device, that nothing is; it keeps its place
- * while the PCs the list will draw are still being read; and a PC that is off, removed or held back is a node worded as
+ * while the PCs the list will draw are still being read; and a PC that is off, removed or reachable is a node worded as
  * its row. The page as Settings wires it, over the page's own PC facts (PagePcs).
  */
 import { afterEach, beforeAll, beforeEach, expect, it, spyOn } from "bun:test";
@@ -214,13 +214,14 @@ it("draws a PC removed here as its row in the list words it, and says nothing of
   expect([summary(), nothing()]).toEqual([counted(0, 1), null]);
 });
 
-it("draws a PC the account holds back for its first day as its row in the list words it, and says nothing of no devices beside it", async () => {
-  // signed in: the account lists one PC this browser may not open by the account's key yet, and has no pairing with
-  const held: AccountOtherPc = { server_id: "e".repeat(32), name: "Den", relay: "wss://relay.example", server_public_key: "key", open: false, off: false, reason: "new_pc" };
-  const devices = await hostedPage({ pairings: Promise.resolve([]), found: answered, account: [held] });
+it("draws a reachable account PC as On even without a sign-in key and keeps the map out of its empty state", async () => {
+  const pair = generateKeyPair();
+  const den: AccountOtherPc = { server_id: deriveServerId(pair.publicKey), server_public_key: exportPublicKey(pair.publicKey), name: "Den", relay: "wss://relay.example", open: false, off: false, reason: "no_key" };
+  const devices = await hostedPage({ pairings: Promise.resolve([]), found: answered, account: [den] });
   await act(async () => { devices.set([]); });
-  await until(() => pcStates().length > 0, "the held PC's row");
-  expect(pcStates()).toEqual(["held"]);
+  await until(() => pcStates().includes("on"), "the answering PC's row to read On");
+  expect(pcStates()).toEqual(["on"]);
+  expect(listedPcs()).toEqual({ Den: "On" });
   expect(drawnPcs()).toEqual(listedPcs());
-  expect([summary(), nothing()]).toEqual([counted(0, 1), null]);
+  expect([summary(), nothing()]).toEqual([counted(1, 1), null]);
 });

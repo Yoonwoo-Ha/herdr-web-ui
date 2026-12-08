@@ -90,7 +90,8 @@ export type AccountView =
 
 export interface EnrollmentCompletion { readonly state: "complete"; readonly admitted?: number }
 
-export type RelayShellState =
+/** `accountSignIn`: this screen comes from an account-key open, not a pairing. */
+export type RelayShellState = { readonly accountSignIn?: true } & (
   /** `noneOnline`: a launch tried every PC it may open, saved or the account's, and none answered */
   | { kind: "list"; devices: RelayDevice[]; account?: AccountView | null; noneOnline?: true }
   | { kind: "outdated"; name: string | null; serverVersion: string; minVersion: string; update: PcUpdate }
@@ -130,7 +131,8 @@ export type RelayShellState =
    * `mismatch`: on identity-changed, the key that is not the PC's, when the phone can name it; `server_id`: the PC a connection attempt failed for;
    * `account`: on sign-in-first, the sign-in started from this screen (busy, or why it did not finish)
    */
-  | { kind: "failed"; failure: RelayFailure; name: string | null; detail: string | null; mismatch?: KeyMismatch | null; server_id?: string; account?: AccountView | null; /** How the offer reached the PC's key approval prompt. */ keyApproval?: "typed-code" | "key-link"; /** a new pairing failed, not a saved PC opening again */ pairing?: true };
+  | { kind: "failed"; failure: RelayFailure; name: string | null; detail: string | null; mismatch?: KeyMismatch | null; server_id?: string; account?: AccountView | null; /** How the offer reached the PC's key approval prompt. */ keyApproval?: "typed-code" | "key-link"; /** a new pairing failed, not a saved PC opening again */ pairing?: true }
+);
 
 export interface ShellEntry {
   serverId: string | null;
@@ -302,11 +304,6 @@ export interface Attempt {
   readonly retriedAccountOpen?: true;
   /** how many times this account sign-in was tried again after the PC could have read this device's sign-in from the account (D5) */
   readonly unseenTries?: number;
-  /**
-   * the person's press on the join sheet of a PC inside its 24 hours in the account started this account sign-in: a key
-   * the PC does not list yet is waited for as any unread key (D5), never a removal
-   */
-  readonly pressed?: true;
   readonly holdRetryMs?: number;
   retryEnrollment?: boolean;
   retriedPending?: boolean;

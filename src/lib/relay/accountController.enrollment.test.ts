@@ -9,8 +9,7 @@ import { deriveServerId } from "../../../shared/relay-server-proof.ts";
 import { accountDeviceId, newRecordId, signAccountRecord } from "../../../shared/account-records.ts";
 import type { AddRecord } from "../../../shared/account-records.ts";
 import type { RelayOffer } from "../../../shared/relay-offer.ts";
-import type { PcFetch } from "../account/join.ts";
-import { enrollPc, planEnroll, rememberDevice } from "../account/join.ts";
+import { planEnroll, rememberDevice } from "../account/join.ts";
 import { memoryAccountStore, memoryLock, newKey } from "../account/store.ts";
 import { refusalOf } from "./firstLink.ts";
 import { AccountService, AccountServiceUnreachableError } from "../account/service.ts";
@@ -42,7 +41,7 @@ describe("account enrollment ownership", () => {
     setCurrentLanguage("en");
   });
 
-  async function fixture(heldPath: string, options: { readonly linking?: boolean; readonly planned?: false; readonly addAtPc?: true; readonly admitted?: number; readonly listed?: boolean; readonly holdRenewal?: boolean; readonly peerFetch?: PcFetch; readonly heldAccount?: string;
+  async function fixture(heldPath: string, options: { readonly linking?: boolean; readonly planned?: false; readonly addAtPc?: true; readonly admitted?: number; readonly listed?: boolean; readonly holdRenewal?: boolean; readonly heldAccount?: string;
     readonly accountAnswer?: (route: string, sent: number, init?: RequestInit) => Response | Error | undefined | Promise<Response | Error | undefined>;
     readonly viewActive?: boolean;
     /** another tab saves a newer pairing of this PC just before this tab deletes the pairing it holds */
@@ -128,13 +127,12 @@ describe("account enrollment ownership", () => {
       }
       override async fetch(path: string) { if (path === heldPath) { requested.resolve(); return response.promise; } return answer(path); }
     }
-    class Peer extends RelayTransport {
-      override async fetch(path: string, init?: RequestInit) {
-        if (options.peerFetch === undefined) throw new TypeError("Unexpected peer request");
-        return options.peerFetch(path, init);
-      }
-    }
-    const open = async (target: RelayOffer = offer) => { const transport = target.server_id === offer.server_id ? new Admitted(offer) : new Peer(target); transports.push(transport); return transport; };
+    const open = async (target: RelayOffer = offer) => {
+      if (target.server_id !== offer.server_id) throw new TypeError("Unexpected peer connection");
+      const transport = new Admitted(offer);
+      transports.push(transport);
+      return transport;
+    };
     const controller = () => {
       const made = createAccountController({
         container: Object.create(null), entryUrl: "https://app.ovis.invalid", renderApp: () => { throw new TypeError("No app here"); },
@@ -338,68 +336,6 @@ describe("account enrollment ownership", () => {
     expect(await tokenStatus(run, first.access_token)).toBe(401);
   });
 
-  it.each(["same", "other"] as const)("does not save an introduced pairing after the %s controller forgets its source during a held update", async (canceller) => {
-    const run = await fixture("/api/account/introduction");
-    const identity = generateKeyPair();
-    const introduced = { server_id: deriveServerId(identity.publicKey), server_public_key: exportPublicKey(identity.publicKey), relay: run.original.relay, name: "Introduced" };
-    const updating = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
-    const update = run.store.update;
-    run.store.update = async (id, change, source) => {
-      if (id === introduced.server_id) { updating.resolve(); await release.promise; }
-      return update(id, change, source);
-    };
-    const pending = run.controller.enroll(await run.open(), run.original.server_id, false).catch((error: unknown) => error);
-    await run.requested.promise;
-    run.response.resolve(Response.json({ pcs: [introduced] }));
-    await updating.promise;
-    const controller = canceller === "same" ? run.controller : run.otherController;
-    controller.cancelEnrollment(run.original.server_id);
-    await forgetSavedPc(run.original.server_id, run.store);
-    release.resolve();
-    await pending;
-    expect(await run.store.get(introduced.server_id)).toBeUndefined();
-  });
-
-  it.each(["cancel", "forget", "forget-body"] as const)("stops multi-key peer introductions after source %s during the first request", async (action) => {
-    const requested = Promise.withResolvers<void>();
-    const response = Promise.withResolvers<Response>();
-    const delivered: unknown[] = [];
-    const run = await fixture("unused", { peerFetch: async (path, init) => {
-      if (path === "/api/account/status?fresh=1") return Response.json({ account: "account", fresh: true, removals: [], adds: [], blocked: [] });
-      if (path !== "/api/account/introduce") throw new TypeError("Unexpected peer request: " + path);
-      delivered.push(JSON.parse(String(init?.body)));
-      if (delivered.length === 1) {
-        if (action === "forget-body") {
-          class HeldRefusal extends Response {
-            override async json() { requested.resolve(); return (await response.promise).json(); }
-          }
-          return new HeldRefusal(null, { status: 404 });
-        }
-        requested.resolve(); return response.promise;
-      }
-      return Response.json({});
-    } });
-    const identity = generateKeyPair();
-    const peer = { ...run.original, server_id: deriveServerId(identity.publicKey), server_public_key: exportPublicKey(identity.publicKey) };
-    await run.store.update(peer.server_id, () => peer);
-    const firstRecord = run.records[0];
-    if (firstRecord === undefined) throw new TypeError("Missing enrollment record");
-    if (action === "forget-body") await run.accountStore.set("enrolls", { [run.original.server_id]: {
-      account: "account", done: [], introduce: { keys: [firstRecord.key], pc: {
-        server_id: run.original.server_id, server_public_key: run.original.server_public_key, relay: run.original.relay, name: "Desk",
-      }, to: [peer.server_id] },
-    } });
-    const pending = run.controller.enroll(await run.open(), run.original.server_id, false).catch((error: unknown) => error);
-    await requested.promise;
-    if (action === "cancel") run.controller.cancelEnrollment(run.original.server_id);
-    else { run.otherController.cancelEnrollment(run.original.server_id); await forgetSavedPc(run.original.server_id, run.store); }
-    response.resolve(Response.json(action === "forget-body" ? { error: { code: "introduction_unknown_key" } } : {}));
-    expect(await pending).toBeInstanceOf(DOMException);
-    expect(delivered).toEqual([{ key: run.records[0]?.key, pcs: [{ server_id: run.original.server_id, server_public_key: run.original.server_public_key, relay: run.original.relay, name: "Desk" }] }]);
-    expect((await run.accountStore.get("enrolls"))?.[run.original.server_id]?.introduce?.to).toEqual([peer.server_id]);
-  });
-
   it.each(["en", "ja", "ko", "zh"] as const)("keeps all enrollment surfaces truthful after listing succeeds and setup fails in %s", async (language) => {
     const run = await fixture("/api/account/enroll");
     const pending = run.controller.enroll(await run.open(), run.original.server_id, false).catch((error: unknown) => error);
@@ -422,39 +358,8 @@ describe("account enrollment ownership", () => {
     }
   });
 
-  it("retains confirmed admissions when an introduction-only retry adds none", async () => {
-    const run = await fixture("unused");
-    const introducing = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<Response>();
-    let introductions = 0;
-    let enrollments = 0;
-    const options = {
-      store: run.accountStore, account: "account", serverId: run.original.server_id,
-      pc: { ...run.original, name: "Desk" },
-      fetch: async (path: string) => { enrollments++; return run.answer(path); },
-      others: [{ serverId: "peer", fetch: async (path: string) => {
-        switch (path) {
-          case "/api/account/status?fresh=1": return Response.json({ account: "account", fresh: true, removals: [], adds: [], blocked: [] });
-          case "/api/account/introduce":
-            if (++introductions === 1) { introducing.resolve(); return release.promise; }
-            return Response.json({});
-          default: throw new TypeError("Unexpected peer request: " + path);
-        }
-      } }],
-    };
-    const first = enrollPc(options);
-    await introducing.promise;
-    release.resolve(Response.json({ error: { code: "unavailable" } }, { status: 503 }));
-    expect(await first).toMatchObject({ finished: false, admitted: run.records.map((record) => record.key) });
-    const admittedBeforeRetry = enrollments;
-    const again = await enrollPc(options);
-    expect(again.finished).toBe(true);
-    expect(enrollments).toBe(admittedBeforeRetry);
-    expect(again.admitted).toEqual(run.records.map((record) => record.key));
-  });
-
   it.each([
-    ["/api/account/status", false], ["/api/account/link", true], ["/api/account/enroll", false], ["/api/account/introduction", false],
+    ["/api/account/status", false], ["/api/account/link", true], ["/api/account/enroll", false],
   ] as const)("does not restore a forgotten pairing after %s returns", async (path, linking) => {
     const run = await fixture(path, { linking });
     const pending = run.controller.enroll(await run.open(), run.original.server_id, false).catch((error: unknown) => error);
@@ -493,11 +398,11 @@ describe("account enrollment ownership", () => {
     expect(run.sent("POST /v1/admissions")).toEqual([]);
   });
 
-  it("finishes a code pairing after one look for an introduction, with no wait", async () => {
+  it("finishes a code pairing without asking for introductions", async () => {
     jest.useFakeTimers();
     const run = await fixture("unused");
     expect(await run.controller.enroll(await run.open(), run.original.server_id, true)).toEqual({ state: "complete", admitted: 2 });
-    expect(run.introductions()).toBe(1);
+    expect(run.introductions()).toBe(0);
     expect(enrollmentOf((await run.store.get(run.original.server_id))!)).toBe("complete");
   });
 

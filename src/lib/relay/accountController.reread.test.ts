@@ -8,7 +8,7 @@ afterEach(async () => { await page.close(); });
 
 // The hosted shell asks the one rule (pcOpenability) about the account's rows only after reread (shell.tsx
 // readAccountWithin): those rows must be a read that ended after the ask, never an earlier snapshot that a read already
-// under way was about to replace, so that read's failure is what `stale_read` sees.
+// under way was about to replace. A failed read may retain the same sign-in's trusted routes.
 it("reread waits out a read already under way, then reads again, and holds that read's answer, a failure included", async () => {
   let held: { readonly promise: Promise<void>; readonly resolve: () => void } | null = null;
   let failing = false;

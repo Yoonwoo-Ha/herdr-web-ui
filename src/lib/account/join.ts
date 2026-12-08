@@ -2,12 +2,10 @@
  * Every call goes through the PC's own session (`fetch` is that PC's transport), so the PC sees which of
  * its devices is asking.
  */
-import { ACCOUNT_ENROLL_MAX, AccountRecordError, accountDeviceId, isAccountKeyEncoding, newRecordId, readAccountRecord, signAccountRecord } from "../../../shared/account-records.ts";
+import { ACCOUNT_ENROLL_MAX, AccountRecordError, isAccountKeyEncoding, newRecordId, readAccountRecord, signAccountRecord } from "../../../shared/account-records.ts";
 import type { AddRecord, LinkRecord, RemoveRecord } from "../../../shared/account-records.ts";
 import { isSignInMethod, type SignInMethod } from "../../../shared/account-devices-api.ts";
-import { isWssOrigin } from "../../../shared/relay-offer.ts";
 import type { RelayDevice, RelayDeviceStore } from "../relay/device.ts";
-import { keyIdOf } from "../relay/shellState.ts";
 import type { AccountService } from "./service.ts";
 import type { AccountKey, AccountStore } from "./store.ts";
 
@@ -118,46 +116,6 @@ export async function linkThisDevice(options: { fetch: PcFetch; device: RelayDev
   });
 }
 
-export interface IntroducedPc { readonly server_id: string; readonly server_public_key: string; readonly relay: string; readonly name: string }
-
-export const INTRODUCTION_MAX = 32;
-
-/** Only an introduction whose id is its key's (server/relay/identity.ts) and whose relay is a wss origin. */
-function parseIntroduced(value: unknown): IntroducedPc | null {
-  if (typeof value !== "object" || value === null) return null;
-  const pc = value as Record<string, unknown>;
-  if (typeof pc.server_id !== "string" || typeof pc.server_public_key !== "string" || typeof pc.relay !== "string" || typeof pc.name !== "string") return null;
-  if (keyIdOf(pc.server_public_key) !== pc.server_id || !isWssOrigin(pc.relay) || pc.name.length > 48) return null;
-  return { server_id: pc.server_id, server_public_key: pc.server_public_key, relay: pc.relay, name: pc.name };
-}
-
-/**
- * After a remote approval on PC X: the account's other PCs as the approver checked them, saved so
- * this device signs in to each with the account key and the id the `add` gave it there. A PC this
- * device already has is left as it is. X passes the list on, so only PCs on X's own relay are kept:
- * a list that names another relay would route this device through one X chose. Returns the PCs saved.
- */
-export async function takeIntroduction(options: {
-  fetch: PcFetch; key: AccountKey; label: string; store: RelayDeviceStore; relay: string;
-}): Promise<RelayDevice[]> {
-  const response = await options.fetch("/api/account/introduction");
-  if (response.status === 404) return [];
-  if (!response.ok) throw await refusal(response);
-  const body = await response.json() as { pcs?: unknown };
-  const pcs = (Array.isArray(body.pcs) ? body.pcs.slice(0, INTRODUCTION_MAX) : []).map(parseIntroduced)
-    .filter((pc): pc is IntroducedPc => pc !== null && pc.relay === options.relay);
-  const saved: RelayDevice[] = [];
-  for (const pc of pcs) {
-    if (await options.store.get(pc.server_id) !== undefined) continue;
-    saved.push(await options.store.update(pc.server_id, (current) => current ?? {
-      server_id: pc.server_id, server_public_key: pc.server_public_key, relay: pc.relay, name: pc.name,
-      device_id: accountDeviceId(pc.server_id, options.key.public_spki), private_key: options.key.private_key, public_spki: options.key.public_spki, label: options.label,
-      introduced_at: Date.now(),
-    }));
-  }
-  return saved;
-}
-
 // The old server PC-to-PC contract still imports these names; no app path calls them.
 export { approveJoin, vouchedAdmission } from "./legacyJoinContract.ts";
 
@@ -261,11 +219,10 @@ export interface Enrollment { readonly finished: boolean; readonly checked: numb
  *   device asks once by comparing digits); a PC applies an add only when its signer is a member there;
  * - those keys, as `held`, so no later add lets them in there either.
  * Nothing is signed for any of it. When `others` is not empty and none answered, nothing is sent
- * and the plan waits for the next connection. Then each PC that answered introduces `pc` to the
- * devices let in, so they sign in there. `finished` once nothing is left to send.
+ * and the plan waits for the next connection. `finished` once nothing is left to send.
  */
 export async function enrollPc(options: {
-  fetch: PcFetch; store: AccountStore; account: string; serverId: string; others?: readonly AccountPeer[]; pc?: IntroducedPc; assertOwned?: () => Promise<void>;
+  fetch: PcFetch; store: AccountStore; account: string; serverId: string; others?: readonly AccountPeer[]; assertOwned?: () => Promise<void>;
   /** how many other PCs the account's directory lists: some this client cannot read keep its adds home */
   listed?: number;
   /** the new PC is from before enrollments (its status has no `enrolling`): removes only, through records */
@@ -274,7 +231,18 @@ export async function enrollPc(options: {
   const others = options.others ?? [];
   const planned = (await options.store.get("enrolls"))?.[options.serverId];
   if (planned === undefined || planned.account !== options.account) return { finished: true, checked: 0, of: others.length, admitted: [] };
-  if (planned.introduce !== undefined) return { finished: await introduceLeft(options, others), checked: 0, of: others.length, admitted: planned.introduce.keys };
+  // An old introduction-only plan already finished enrollment. Do not replay it or send introductions.
+  if (planned.introduce !== undefined) {
+    await options.assertOwned?.();
+    await options.store.update("enrolls", (current) => {
+      if (current === undefined) return current;
+      const entry = current[options.serverId];
+      if (entry?.account !== options.account || entry.introduce === undefined) return current;
+      const { [options.serverId]: _retired, ...remaining } = current;
+      return Object.keys(remaining).length === 0 ? undefined : remaining;
+    });
+    return { finished: true, checked: 0, of: others.length, admitted: planned.introduce.keys };
+  }
   const answered: AccountPeer[] = [];
   const seen: PcAccountStatus[] = [];
   /** PCs that cannot say they read their whole mailbox (from before enrollments, or whose read failed): their removals are relayed, and no add goes */
@@ -356,42 +324,12 @@ export async function enrollPc(options: {
     if (current.enrolls === undefined || entry === undefined || entry.account !== options.account) return current;
     finished = sent && pending(current.devices, current.removals).every((record) => done.includes(record.id));
     const rest = { ...current.enrolls };
-    const pc = options.pc;
     const keys = [...new Set([...entry.admitted ?? [], ...admitted])];
-    if (finished && pc !== undefined && keys.length > 0 && answered.length > 0) rest[options.serverId] = { account: entry.account, done: [], introduce: { keys, pc, to: answered.map((peer) => peer.serverId) } };
-    else if (finished) delete rest[options.serverId];
+    if (finished) delete rest[options.serverId];
     else rest[options.serverId] = { ...entry, done: [...entry.done, ...done], admitted: keys };
     return { devices: current.devices, removals: current.removals, enrolls: Object.keys(rest).length === 0 ? undefined : rest };
   });
-  if (finished) finished = await introduceLeft(options, answered);
   return { finished, checked: answered.length, of: others.length, admitted };
-}
-
-/**
- * Sends the introductions a plan still holds through each of `peers` it names, and drops each PC that
- * took them all (a device a PC does not know is skipped there).
- */
-async function introduceLeft(options: { store: AccountStore; serverId: string; assertOwned?: () => Promise<void> }, peers: readonly AccountPeer[]): Promise<boolean> {
-  const { store, serverId, assertOwned } = options;
-  const left = (await store.get("enrolls"))?.[serverId]?.introduce;
-  if (left === undefined) return true;
-  const took: string[] = [];
-  for (const peer of peers.filter((candidate) => left.to.includes(candidate.serverId))) {
-    if (await introduce(peer, left.keys, left.pc)) took.push(peer.serverId);
-  }
-  let none = false;
-  await assertOwned?.();
-  await store.update("enrolls", (current) => {
-    const entry = current?.[serverId];
-    if (current === undefined || entry?.introduce === undefined) { none = true; return current; }
-    const to = entry.introduce.to.filter((id) => !took.includes(id));
-    const rest = { ...current };
-    none = to.length === 0;
-    if (none) delete rest[serverId];
-    else rest[serverId] = { ...entry, introduce: { ...entry.introduce, to } };
-    return Object.keys(rest).length === 0 ? undefined : rest;
-  });
-  return none;
 }
 
 /** A new PC from before enrollments: the removes as they were sent then, through records, and no add. */
@@ -424,29 +362,11 @@ async function enrollLegacy(options: { fetch: PcFetch; store: AccountStore; acco
 }
 
 /**
- * PC `peer` tells the devices just let in about the new PC (docs/account.md, "Introductions"); a
- * device it does not know is skipped.
- */
-async function introduce(peer: AccountPeer, keys: readonly string[], pc: IntroducedPc): Promise<boolean> {
-  let all = true;
-  for (const key of keys) {
-    try { await post(peer.fetch, "/api/account/introduce", { key, pcs: [pc] }); } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") throw error;
-      await peer.assertOwned?.();
-      if (error instanceof AccountPcError && error.code === "introduction_unknown_key") continue;
-      console.warn("Ovis: a PC did not introduce the new PC yet", error instanceof AccountPcError ? error.code : error instanceof Error ? error.name : error);
-      all = false;
-    }
-  }
-  return all;
-}
-
-/**
  * What a connection to a PC of the account does for a PC this client planned to enroll (planEnroll):
  * once the PC says it belongs to the account (the link went through), enrollPc. `fetch` is a session
  * signed in with the account key there. The PC's status gives this client no record to sign.
  */
-export async function enrollOnPc(options: { fetch: PcFetch; store: AccountStore; account: string; serverId: string; others?: readonly AccountPeer[]; pc?: IntroducedPc; listed?: number; assertOwned?: () => Promise<void> }): Promise<Enrollment | null> {
+export async function enrollOnPc(options: { fetch: PcFetch; store: AccountStore; account: string; serverId: string; others?: readonly AccountPeer[]; listed?: number; assertOwned?: () => Promise<void> }): Promise<Enrollment | null> {
   const status = await pcAccountStatus(options.fetch);
   if (status.account !== options.account) return null;
   return enrollPc({ ...options, legacyTarget: status.enrolling === undefined });

@@ -33,7 +33,7 @@ it("offers only PCs whose account join completed or whose mailbox has checked in
     return {
       server_id: deriveServerId(key), public_key: bytesToHex(key), relay: "wss://relay.ovis.sh",
       label: name, added_at: at, last_seen_at: seen ? at : null, completed_at: completed ? at : null,
-      admitted_at: at, new_until: null,
+      admitted_at: at,
     };
   };
   const pcs = [dir("Only listed", false, false), dir("Completed", true, false), dir("Checked in", false, true)];
@@ -79,12 +79,14 @@ it("admits nothing once the page is signed in to another account, or to none: th
   expect(account.admitted).toEqual([]);
 });
 
-it("carries an unreadable new-PC window from the account service to the sidebar", async () => {
+it("offers the sidebar a verified pairing route even when the old service sends an unreadable window", async () => {
   const key = generateKeyPair().publicKey;
   const at = new Date().toISOString();
   const store = memoryAccountStore();
   await store.set("session", session("acct", 1));
   const account = new AccountService({ store, fetch: async () => Response.json({ pcs: [{ server_id: deriveServerId(key), public_key: bytesToHex(key),
     label: "Desk", relay: "wss://relay.ovis.sh", added_at: at, last_seen_at: at, completed_at: at, new_until: "unreadable" }] }) });
-  expect((await signedInAccount(account).list())?.pcs).toMatchObject([{ new_until_unreadable: true }]);
+  const listed = (await signedInAccount(account).list())?.pcs;
+  expect(listed).toMatchObject([{ server_id: deriveServerId(key), relay: "wss://relay.ovis.sh" }]);
+  expect(listed?.[0]).not.toHaveProperty("new_until_unreadable");
 });

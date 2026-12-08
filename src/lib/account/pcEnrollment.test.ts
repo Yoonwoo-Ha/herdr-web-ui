@@ -13,7 +13,7 @@ import { importPublicKey } from "../../../shared/relay-e2ee.ts";
 import type { RelayDevice } from "../relay/device.ts";
 import { MemoryDeviceStore } from "../relay/device.test.ts";
 import { newRecordId, signAccountRecord } from "../../../shared/account-records.ts";
-import { enrollOnPc, enrollPc, keepRemovals, linkThisDevice, rememberDevice, needsLink, pcAccountStatus, planEnroll, takeIntroduction } from "./join.ts";
+import { enrollOnPc, enrollPc, keepRemovals, linkThisDevice, rememberDevice, needsLink, pcAccountStatus, planEnroll } from "./join.ts";
 import { leaveAccount, removeFromAccount } from "./leave.ts";
 import { myPcs } from "./myPcs.ts";
 import { AccountService } from "./service.ts";
@@ -92,7 +92,7 @@ it("moves QR pairings into the account one PC at a time, and calls a PC it has n
   expect(await pcAccountStatus(pcFetch(link))).toEqual({ account: ACCOUNT, unlinked: [], removals: [], adds: [], blocked: [], enrolling: true });
   // the linked pairing signs in with the account key from now on
   await connect(a, linked);
-  const listed = [a, b].map((at) => ({ server_id: at.identity.server_id, label: "pc", added_at: new Date().toISOString(), last_seen_at: null, new_until: null, admitted_at: null, public_key: null, relay: null }));
+  const listed = [a, b].map((at) => ({ server_id: at.identity.server_id, label: "pc", added_at: new Date().toISOString(), last_seen_at: null, admitted_at: null, public_key: null, relay: null }));
   const rows = myPcs(listed, await store.list(), { now: Date.now(), accountKey: key.public_spki });
   expect(rows.map(({ name, linked: covered }) => [name, covered])).toEqual([["nuc", false], ["p620", true]]);
   expect(b.f.app.context.services.devices.accountRows().unlinked).toHaveLength(1);
@@ -299,11 +299,10 @@ describe("enrolling a PC this device brings into the account", () => {
     expect(y.f.app.context.services.accountHolds.full()).toBe(true);
   });
 
-  it("introduces a device an unfinished attempt let in once the enrollment ends", async () => {
+  it("keeps a device admitted on an unfinished attempt when enrollment completes", async () => {
     const { x, y, accountStore, onX, approve, disconnect, linkY } = await setUp();
     const [mac, lost] = [await approve("Mac app"), await approve("Lost phone")];
     const onY = await linkY();
-    const pcY = { server_id: y.identity.server_id, server_public_key: y.identity.public_key, relay: "wss://relay.example", name: "nuc" };
     const link = await connect(y, onY);
     let removed = false;
     const racing = async (path: string, init?: RequestInit) => {
@@ -312,31 +311,26 @@ describe("enrolling a PC this device brings into the account", () => {
       return answer;
     };
     const others = async () => [{ serverId: x.identity.server_id, fetch: pcFetch(await connect(x, onX)) }];
-    expect((await enrollPc({ fetch: racing, store: accountStore, account: ACCOUNT, serverId: y.identity.server_id, others: await others(), pc: pcY })).finished).toBe(false);
-    expect((await enrollPc({ fetch: pcFetch(await connect(y, onY)), store: accountStore, account: ACCOUNT, serverId: y.identity.server_id, others: await others(), pc: pcY })).finished).toBe(true);
-    const macStore = new MemoryDeviceStore();
-    const onXForMac = await macStore.update(x.identity.server_id, () => ({ server_id: x.identity.server_id, server_public_key: x.identity.public_key, relay: "wss://relay.example", device_id: accountDeviceId(x.identity.server_id, mac.public_spki), private_key: mac.private_key, public_spki: mac.public_spki, label: "Mac app" }));
-    expect((await takeIntroduction({ fetch: pcFetch(await connect(x, onXForMac)), key: mac, label: "Mac app", store: macStore, relay: "wss://relay.example" })).map((pc) => pc.server_id)).toEqual([y.identity.server_id]);
+    expect((await enrollPc({ fetch: racing, store: accountStore, account: ACCOUNT, serverId: y.identity.server_id, others: await others() })).finished).toBe(false);
+    expect((await enrollPc({ fetch: pcFetch(await connect(y, onY)), store: accountStore, account: ACCOUNT, serverId: y.identity.server_id, others: await others() })).finished).toBe(true);
+    expect(y.f.app.context.services.devices.hasKey(mac.public_spki)).toBe(true);
+    expect(y.f.app.context.services.devices.hasKey(lost.public_spki)).toBe(false);
   });
 
-  it("keeps the introductions a PC could not take, and sends them on the next connection", async () => {
+  it("finishes enrollment without asking peers to write introductions", async () => {
     const { x, y, accountStore, onX, approve, linkY } = await setUp();
     const mac = await approve("Mac app");
     const onY = await linkY();
-    const pcY = { server_id: y.identity.server_id, server_public_key: y.identity.public_key, relay: "wss://relay.example", name: "nuc" };
-    const link = await connect(x, onX);
-    const failing = async (path: string, init?: RequestInit) => path === "/api/account/introduce" ? Promise.reject(new TypeError("connection lost")) : pcFetch(link)(path, init);
-    const first = await enrollPc({ fetch: pcFetch(await connect(y, onY)), store: accountStore, account: ACCOUNT, serverId: y.identity.server_id, others: [{ serverId: x.identity.server_id, fetch: failing }], pc: pcY });
-    expect([first.finished, first.admitted]).toEqual([false, [mac.public_spki]]);
-    const again = await enrollPc({ fetch: pcFetch(await connect(y, onY)), store: accountStore, account: ACCOUNT, serverId: y.identity.server_id, others: [{ serverId: x.identity.server_id, fetch: pcFetch(await connect(x, onX)) }], pc: pcY });
-    expect(again.finished).toBe(true);
+    const peer = pcFetch(await connect(x, onX));
+    const requests: string[] = [];
+    const result = await enrollPc({ fetch: pcFetch(await connect(y, onY)), store: accountStore, account: ACCOUNT, serverId: y.identity.server_id,
+      others: [{ serverId: x.identity.server_id, fetch: async (path, init) => { requests.push(path); return peer(path, init); } }] });
+    expect([result.finished, result.admitted]).toEqual([true, [mac.public_spki]]);
+    expect(requests).toEqual(["/api/account/status?fresh=1"]);
     expect(await accountStore.get("enrolls")).toBeUndefined();
-    const macStore = new MemoryDeviceStore();
-    const onXForMac = await macStore.update(x.identity.server_id, () => ({ server_id: x.identity.server_id, server_public_key: x.identity.public_key, relay: "wss://relay.example", device_id: accountDeviceId(x.identity.server_id, mac.public_spki), private_key: mac.private_key, public_spki: mac.public_spki, label: "Mac app" }));
-    expect((await takeIntroduction({ fetch: pcFetch(await connect(x, onXForMac)), key: mac, label: "Mac app", store: macStore, relay: "wss://relay.example" })).map((pc) => pc.server_id)).toEqual([y.identity.server_id]);
   });
 
-  it("brings the devices another PC lists into the new PC, and introduces the new PC to them there", async () => {
+  it("admits devices another PC lists without storing an introduction", async () => {
     const { x, y, accountStore, onX, approve, linkY } = await setUp();
     const mac = await approve("Mac app");
     const other = await approve("Other phone");
@@ -345,17 +339,13 @@ describe("enrolling a PC this device brings into the account", () => {
     const otherOnX: RelayDevice = { server_id: x.identity.server_id, server_public_key: x.identity.public_key, relay: "wss://relay.example", device_id: accountDeviceId(x.identity.server_id, other.public_spki), private_key: other.private_key, public_spki: other.public_spki, label: "Other phone" };
     expect((await pcFetch(await connect(x, otherOnX))("/api/account/records", { method: "POST", body: JSON.stringify({ records: [tabletAdd] }) })).ok).toBe(true);
     const onY = await linkY();
-    const pcY = { server_id: y.identity.server_id, server_public_key: y.identity.public_key, relay: "wss://relay.example", name: "nuc" };
     const enrolled = await enrollPc({ fetch: pcFetch(await connect(y, onY)), store: accountStore, account: ACCOUNT, serverId: y.identity.server_id,
-      others: [{ serverId: x.identity.server_id, fetch: pcFetch(await connect(x, onX)) }], pc: pcY });
+      others: [{ serverId: x.identity.server_id, fetch: pcFetch(await connect(x, onX)) }] });
     expect(enrolled.finished).toBe(true);
     const devices = y.f.app.context.services.devices;
     for (const device of [mac, other, tablet]) expect(devices.hasKey(device.public_spki)).toBe(true);
-    const tabletStore = new MemoryDeviceStore();
-    const onXForTablet = await tabletStore.update(x.identity.server_id, () => ({ server_id: x.identity.server_id, server_public_key: x.identity.public_key, relay: "wss://relay.example", device_id: accountDeviceId(x.identity.server_id, tablet.public_spki), private_key: tablet.private_key, public_spki: tablet.public_spki, label: "Tablet" }));
-    const introduced = await takeIntroduction({ fetch: pcFetch(await connect(x, onXForTablet)), key: tablet, label: "Tablet", store: tabletStore, relay: "wss://relay.example" });
-    expect(introduced.map((device) => device.server_id)).toEqual([y.identity.server_id]);
-    await connect(y, introduced[0]!);
+    await connect(y, { server_id: y.identity.server_id, server_public_key: y.identity.public_key, relay: "wss://relay.example",
+      device_id: accountDeviceId(y.identity.server_id, tablet.public_spki), private_key: tablet.private_key, public_spki: tablet.public_spki, label: "Tablet" });
   });
 
   async function removedByAnother(setup: Awaited<ReturnType<typeof setUp>>) {

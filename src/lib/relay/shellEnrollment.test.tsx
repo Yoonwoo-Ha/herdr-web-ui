@@ -156,13 +156,13 @@ describe("account pairing completion", () => {
     ["a local pairing without a code", {}],
     ["a link with a code", { code: "123456" }],
     ["a local pairing after the outdated PC's Try again", { outdatedFirst: true }],
-  ] as const)("finishes after one introduction read, without polling for a member's approval: %s", async (_what, options) => {
+  ] as const)("finishes without reading introductions or polling for a member's approval: %s", async (_what, options) => {
     let introductions = 0;
     const run = await pairing(() => { introductions++; return Response.json({ pcs: [] }); }, options);
     run.enrollment.resolve(Response.json({ results: [] }));
     await until(async () => (await run.rows())[0]?.enrollment !== "pending");
     expect((await run.rows())[0]?.enrollment).toBe("complete");
-    expect(introductions).toBe(1);
+    expect(introductions).toBe(0);
     expect(run.apps()).toBe(1);
   });
 

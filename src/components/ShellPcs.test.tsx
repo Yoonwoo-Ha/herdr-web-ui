@@ -141,7 +141,7 @@ it("says why a PC that answers its checks could not be opened in the sidebar, an
 
 it("says why an account PC does not open by the account key, over a session failure", async () => {
   page = openPage();
-  const view = (reason: "not_trusted" | "new_pc") => createElement(SettingsProvider, null, createElement(ShellPcs, {
+  const view = (reason: "not_trusted" | "no_key") => createElement(SettingsProvider, null, createElement(ShellPcs, {
     pcs: [{ server_id: office.server_id, name: office.name }], status: new Map([[office.server_id, { kind: "answered", route: "relay", rttMs: 3 } as const]]),
     accountOff: new Set<string>(), failures: new Map([[office.server_id, "pc-unresponsive" as const]]), recheck: () => {},
     reasons: new Map([[office.server_id, reason]]),
@@ -151,8 +151,8 @@ it("says why an account PC does not open by the account key, over a session fail
   await page.render(view("not_trusted"));
   // no session is tried for it, so the session failure is not its word; it answers its check, so no Check again
   expect(shown()).toEqual({ reason: "not_trusted", says: "Not approved for this device", checkAgain: false });
-  await page.render(view("new_pc"));
-  expect(shown()).toEqual({ reason: "new_pc", says: "New PC", checkAgain: false });
+  await page.render(view("no_key"));
+  expect(shown()).toEqual({ reason: "no_key", says: "Sign in again", checkAgain: false });
 });
 
 it("never checks the PC whose page this is, which the page is connecting to", async () => {

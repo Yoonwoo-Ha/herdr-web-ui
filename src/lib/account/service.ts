@@ -244,14 +244,7 @@ export interface DirectoryPc {
   /** the PC's relay key (X25519, 64 hex) and relay, to compare digits with it; null from an entry without them */
   readonly public_key: string | null;
   readonly relay: string | null;
-  /**
-   * Until when a PC added in one press is new to the account (docs/account.md#adding-a-pc): this device opens it only by
-   * hand meanwhile. Null for any other PC, and once that time has passed.
-   */
-  readonly new_until: string | null;
-  /** the service sent a new window this device cannot read as a time: `new_until` is null, and a vouched approval refuses the PC (vouched-pc.ts) */
-  readonly new_until_unreadable?: true;
-  /** when the PC was added in one press (kept after its 24 hours), or null */
+  /** When the PC was added in one press, or null. */
   readonly admitted_at: string | null;
   /**
    * PCL-1: listed by a device code (a PC's own sign-in), which anyone can type for any PC, and not confirmed by an app's own
@@ -329,16 +322,14 @@ function parsePc(value: unknown): DirectoryPc | null {
   if (value.last_seen_at !== null && typeof value.last_seen_at !== "string") return null;
   const public_key = typeof value.public_key === "string" && /^[0-9a-f]{64}$/.test(value.public_key) ? value.public_key : null;
   const relay = typeof value.relay === "string" && isWssOrigin(value.relay) ? value.relay : null;
-  const new_until = typeof value.new_until === "string" && !Number.isNaN(Date.parse(value.new_until)) ? value.new_until : null;
   const admitted_at = typeof value.admitted_at === "string" && !Number.isNaN(Date.parse(value.admitted_at)) ? value.admitted_at : null;
   const listing_id = "listing_id" in value ? (typeof value.listing_id === "string" && SERVER_ID.test(value.listing_id) ? value.listing_id : null) : undefined;
   const invited_at = typeof value.invited_at === "string" && !Number.isNaN(Date.parse(value.invited_at)) ? value.invited_at : undefined;
   const completed_at = "completed_at" in value ? (isIsoTime(value.completed_at) ? value.completed_at : null) : undefined;
   const asking_until = "asking_until" in value ? (typeof value.asking_until === "string" && !Number.isNaN(Date.parse(value.asking_until)) ? value.asking_until : null) : undefined;
   const last_seen_at = isIsoTime(value.last_seen_at) ? value.last_seen_at : null;
-  return { server_id: value.server_id, label: value.label, added_at: value.added_at, last_seen_at, public_key, relay, new_until, admitted_at,
+  return { server_id: value.server_id, label: value.label, added_at: value.added_at, last_seen_at, public_key, relay, admitted_at,
     ...(listing_id === undefined ? {} : { listing_id }), ...(completed_at === undefined ? {} : { completed_at }), ...(invited_at === undefined ? {} : { invited_at }),
-    ...(value.new_until != null && new_until === null ? { new_until_unreadable: true as const } : {}),
     ...(value.unconfirmed === true ? { unconfirmed: true as const } : {}),
     ...(asking_until === undefined ? {} : { asking_until }), ...(askerOf(value) ?? {}) };
 }
@@ -679,12 +670,12 @@ export class AccountService {
    * past its window, `pc_add_cap`, an older service `two_step_required`, or 404 where it has no such route).
    * `admitted_at`: the service's time of the admission, as its directory row gives it; null when the answer does not say.
    */
-  async admitPc(serverId: string, signal?: AbortSignal, listingId?: string): Promise<{ readonly account: string; readonly new_until: string; readonly admitted_at: string | null }> {
+  async admitPc(serverId: string, signal?: AbortSignal, listingId?: string): Promise<{ readonly account: string; readonly admitted_at: string | null }> {
     const account = await this.forOperation();
     const proof = await account.addProof("admit", serverId, async () => listingId ?? await account.listingOf(serverId, signal) ?? "", signal);
     const body = await account.proving(proof, () => account.call("POST", `/v1/pcs/${serverId}/admit`, proof === null ? {} : { key_proof: proof }, signal));
-    if (!isRecord(body) || typeof body.account !== "string" || typeof body.new_until !== "string") throw new AccountServiceError(502, "invalid_answer", "The account service sent no admission");
-    return { account: body.account, new_until: body.new_until, admitted_at: typeof body.admitted_at === "string" && Number.isFinite(Date.parse(body.admitted_at)) ? body.admitted_at : null };
+    if (!isRecord(body) || typeof body.account !== "string") throw new AccountServiceError(502, "invalid_answer", "The account service sent no admission");
+    return { account: body.account, admitted_at: typeof body.admitted_at === "string" && Number.isFinite(Date.parse(body.admitted_at)) ? body.admitted_at : null };
   }
 
   /**

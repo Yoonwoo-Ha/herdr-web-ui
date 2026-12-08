@@ -3,33 +3,6 @@ import type { AccountStore } from "../account/store.ts";
 import { keepPairingSubject } from "./pairingHandoff.ts";
 import { setShellRoute } from "./shellRoute.ts";
 
-/** Copy only restrictions from older builds, never a claim of consent or a credential. */
-export async function readNewWindows(store: AccountStore): Promise<Readonly<Record<string, number>>> {
-  const old: Record<string, number> = {};
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i), id = key?.match(/^ovis-new-pc:([0-9a-f]{32})$/)?.[1];
-    if (key && id) {
-      const until = Number((localStorage.getItem(key) ?? "").split(":")[0]);
-      old[id] = until > 0 && Number.isFinite(until) ? until : Infinity;
-    }
-  }
-  if (!Object.keys(old).length) return await store.get("new_windows") ?? {};
-  let result: Readonly<Record<string, number>> = {};
-  // A still-open old tab can write another hold after the upgrade. Record the imported value,
-  // not a global migration flag: a later directory release must not resurrect that same hold.
-  await store.updateMany(["window_imports", "new_windows"], (current) => {
-    const merged = { ...current.new_windows }, imported = { ...current.window_imports };
-    for (const [id, until] of Object.entries(old)) {
-      if (imported[id] === until) continue;
-      merged[id] = Math.max(until, merged[id] ?? -Infinity);
-      imported[id] = until;
-    }
-    result = merged;
-    return { window_imports: imported, new_windows: merged };
-  });
-  return result;
-}
-
 export async function migratePageRestriction(store: AccountStore, pc: string): Promise<void> {
   let own: boolean, raw: string | null;
   try {

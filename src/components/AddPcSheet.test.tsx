@@ -216,6 +216,19 @@ describe("the Add-a-PC sheet", () => {
     expect(calls).toMatchObject({ closes: 1, cancels: 0 });
   });
 
+  // an account sign-in has no number to compare: its wait for the PC's read, and its end, say only that
+  it.each([
+    ["waits for the PC to read this device's sign-in", { kind: "connecting", name: "desk2", waiting: true, unseenRetryAt: Date.now() + 65_000 }, "desk2 may not have seen your sign-in yet. Trying again in 65 s.", []],
+    ["ends on the PC not having added this device", { kind: "failed", failure: "not-added-yet", name: "desk2", detail: null, server_id: SERVER_ID }, "desk2 has not added this device yet", ["Close", "Try again"]],
+  ] as const)("an account sign-in that %s shows that line alone, with no number to compare and no pairing steps", async (_case, state, line, buttons) => {
+    await mount(props("join", pcOf(), { ...state, accountSignIn: true }));
+    expect(all()).toContain(line);
+    expect({
+      sub: elements(".add-pc-sub").map(text), steps: elements(".add-pc-steps li").length, digits: elements(".relay-shell-digits").length,
+      compare: all()?.includes("Compare with the number on desk2"), buttons: elements("button").map(text),
+    }).toEqual({ sub: [], steps: 0, digits: 0, compare: false, buttons: buttons.length === 0 ? ["Cancel"] : [...buttons] });
+  });
+
   it("walks a local pairing with digits, PC approval, and refusal", async () => {
     const unrelated = pcOf({ server_id: "a".repeat(32), name: "Work MacBook", paired: true });
     const pc = pcOf({ added_at: new Date(Date.now() - 15 * 60_000).toISOString() });

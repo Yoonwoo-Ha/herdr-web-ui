@@ -12,7 +12,7 @@ import { indexedAccountStore } from "../account/store.ts";
 import { beginSignIn, redeemSignIn, SignInError, takePendingSignIn, type SignInPurpose } from "../account/signin.ts";
 import type { SignInReturn } from "../account/signin.ts";
 import type { AccountKey, AccountProvider, AccountSession, PendingPairing, SignInKey } from "../account/store.ts";
-import { AccountPcError, enrollOnPc, keepRemovals, PEER_STATUS_MS, linkThisDevice, needsLink, pcAccountStatus, planEnroll, sendQueuedAdds, takeIntroduction } from "../account/join.ts";
+import { AccountPcError, enrollOnPc, keepRemovals, PEER_STATUS_MS, linkThisDevice, needsLink, pcAccountStatus, planEnroll, sendQueuedAdds } from "../account/join.ts";
 import { deleteAccount as deleteAccountOf, holdingSessionStore, installSignInAgain } from "../account/deleteAccount.ts";
 import type { LeaveOutcome, Shown } from "../account/hostedSignIn.ts";
 import { leaveAccount } from "../account/leave.ts";
@@ -1096,7 +1096,6 @@ export function createAccountController(mount: RelayShellMount, view: {
               return response;
             } };
           }));
-          const pc = { server_id: serverId, server_public_key: device.server_public_key, relay: device.relay, name: (device.name ?? serverId.slice(0, 8)).slice(0, 48) };
           // PCs the directory lists that this device cannot read: their removals are unknown here
           // the directory unread counts as one more PC this device cannot read
           // a read this enrollment stopped (a Forget, a cancel) ends it, rather than count as a PC not read
@@ -1111,7 +1110,7 @@ export function createAccountController(mount: RelayShellMount, view: {
               const response = await signedIn.fetch(path, init);
               assertPairing(await store.get(serverId));
               return response;
-            }, store: accountStore, account: session.account, serverId, pc, listed, assertOwned: owned,
+            }, store: accountStore, account: session.account, serverId, listed, assertOwned: owned,
             others: reached.map((result) => result.status === "fulfilled" ? result.value : { serverId: "", fetch: () => Promise.reject(result.reason) }),
           });
           if (enrollment?.finished !== true) throw new AccountPcError(409, "enrolling");
@@ -1121,7 +1120,6 @@ export function createAccountController(mount: RelayShellMount, view: {
           for (const peer of peers) peer.close();
         }
       }
-      await takeIntroduction({ fetch, key, label, store: enrollmentStore, relay: device.relay });
       await record("complete");
       return { state: "complete", ...(admitted === undefined ? {} : { admitted }) };
     } catch (error) {

@@ -12,7 +12,6 @@ export const RELAY_ZH: Record<string, string> = {
   "Last seen {when}.": "上次在线：{when}。",
   "Checked {when}.": "检查于：{when}。",
   "This device could not reach the relay. Check this device's network.": "此设备无法连接中继。请检查此设备的网络。",
-  "New PC": "新电脑",
   "Disconnected": "已断开连接",
   "On|pc state": "已开启",
   "Seen recently|pc state": "最近在线",

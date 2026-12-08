@@ -15,7 +15,6 @@ export function pcWordText(word: PcRowWord | "in-use", t: Translate): string {
     case "connecting": return t("Connecting…");
     case "reconnecting": return t("Reconnecting…");
     case "failed": return t("Could not reach this machine");
-    case "held": return t("New PC");
     case "in-use": return t("In use now|pc state");
   }
 }

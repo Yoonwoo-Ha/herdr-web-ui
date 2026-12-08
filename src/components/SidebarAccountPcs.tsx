@@ -26,11 +26,11 @@ export function SidebarAccountPcs(props: SidebarAccountProps) {
 function SidebarAccountRows({ check, hidden = false, tails }: SidebarAccountProps & { check: NonNullable<ReturnType<typeof usePagePcs>["accountCheck"]> }) {
   const { account, asking, reads, source, joined, autoLink, pcs: accountPcs } = check;
   const { accountPcs: waiting } = usePagePcs();
-  // automatic Add runs once per target tuple (key + relay + new_until). A member's Deny is kept in this
+  // automatic Add runs once per target tuple (key + relay + listing time). A member's Deny is kept in this
   // browser per account, asking PC and PC, across page loads, until the account lists that PC anew; one that failed
-  // for a passing reason gets one more try when the window comes back; any other is asked again once the account lists
+  // for a passing reason gets one more try when the app comes back into view; any other is asked again once the account lists
   // something new. A read of the list that failed changes nothing.
-  const targetSig = (pc: ListedAccountPc): string => `${pc.server_public_key}\n${pc.relay}\n${pc.new_until ?? ""}`;
+  const targetSig = (pc: ListedAccountPc): string => `${pc.server_public_key}\n${pc.relay}\n${pc.added_at ?? ""}`;
   const [tried, setTried] = useState<ReadonlyMap<string, string>>(new Map());
   const [denials, setDenials] = useState<Readonly<Record<string, string>> | null>();
   const passing = useRef(new Set<string>());
@@ -54,7 +54,7 @@ function SidebarAccountRows({ check, hidden = false, tails }: SidebarAccountProp
     void read().then((rows) => { if (live) setDenials(rows); }, () => { if (live) setDenials(null); });
     return () => { live = false; };
   }, [decisions, reads]);
-  const declined = (pc: PageAccountRow["pc"]): boolean => denials?.[declineKey(pc.server_id)] === (pc.new_until ?? "");
+  const declined = (pc: PageAccountRow["pc"]): boolean => denials?.[declineKey(pc.server_id)] === (pc.added_at ?? "");
   const failure = joined ? accountPcs.failure : null;
   // each PC's own failure, kept while the next PC is added (the pairing keeps the last one alone), until it is tried anew
   const [failures, setFailures] = useState<ReadonlyMap<string, string>>(new Map());
@@ -69,7 +69,7 @@ function SidebarAccountRows({ check, hidden = false, tails }: SidebarAccountProp
     }
     const pc = accountPcs.pcs?.find((entry) => entry.server_id === failure.server_id);
     if (pc === undefined) return;
-    const key = declineKey(pc.server_id), listing = pc.new_until ?? "";
+    const key = declineKey(pc.server_id), listing = pc.added_at ?? "";
     setDenials((current) => (current == null ? current : { ...current, [key]: listing }));
     void decisions.update("declined_links", (current) => ({ ...current, [key]: listing })).catch(() => setDenials(null));
   }, [failure]);

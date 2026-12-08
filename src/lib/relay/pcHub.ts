@@ -4,7 +4,7 @@ import type { Machine } from "../../../shared/machines.ts";
 import { keyRefused } from "../../../shared/relay-mux.ts";
 export { keyRefused } from "../../../shared/relay-mux.ts";
 import type { MyPc } from "../account/myPcs.ts";
-import { pcOpenability, type AccountTarget, type PcOpenHere } from "./pcOpenability.ts";
+import { pcOpenability, type AccountTarget } from "./pcOpenability.ts";
 import type { RelayFailure } from "./shellState.ts";
 
 export const PC_RECHECK_MS = 60_000;
@@ -53,9 +53,9 @@ export function pairingTakesOver(error: unknown): boolean {
   return error instanceof AccountOpenUnsupportedError || keyRefused(error);
 }
 
-export function accountOpenablePcs(pcs: readonly MyPc[], here: Omit<PcOpenHere, "keyed"> & { readonly account: string }): AccountTarget[] {
+export function accountOpenablePcs(pcs: readonly MyPc[]): AccountTarget[] {
   return pcs.flatMap((pc) => {
-    const way = pcOpenability(pc, { ...here, keyed: true });
+    const way = pcOpenability(pc, { keyed: true });
     return way.open ? [way.target] : [];
   });
 }

@@ -20,14 +20,15 @@ async function vouchedOf(newUntil: string | null): Promise<string | null> {
     server_id: serverId, server_public_key: exportPublicKey(publicKey), relay: "wss://relay.example", device_id: "member", private_key: key,
     public_spki: ACCOUNT_KEY, label: "Member phone", account: ACCOUNT, account_enrollment: { account: ACCOUNT, state: "complete" },
   });
-  const listed: DirectoryPc = { server_id: sourceId, label: "Source PC", added_at: new Date(Date.now() - 2 * HOUR).toISOString(), last_seen_at: new Date(Date.now() - 60_000).toISOString(),
+  const listed = { server_id: sourceId, label: "Source PC", added_at: new Date(Date.now() - 2 * HOUR).toISOString(), last_seen_at: new Date(Date.now() - 60_000).toISOString(),
     public_key: bytesToHex(source.publicKey), relay: "wss://relay.example", new_until: newUntil, admitted_at: new Date(Date.now() - 2 * HOUR).toISOString() };
-  const service = { listPcs: async () => [listed] } as unknown as AccountService;
+  const directory: DirectoryPc[] = [listed];
+  const service = { listPcs: async () => directory } as unknown as AccountService;
   const member = { account: ACCOUNT, accountKey: ACCOUNT_KEY, paired: { list: async () => [saved(throughId, through.publicKey), saved(sourceId, source.publicKey)] } };
   return await vouchedPcName(service, { through: throughId, proven_server_id: sourceId }, member);
 }
 
-describe("a vouched PC inside its 24 hours in the account is refused by the account service's word, never this device's clock", () => {
+describe("a legacy vouched PC name depends on pairing and identity evidence, not a new-PC window", () => {
   it("names a PC the account no longer lists as new", async () => {
     expect(await vouchedOf(null)).toBe("Source PC");
   });
@@ -35,9 +36,9 @@ describe("a vouched PC inside its 24 hours in the account is refused by the acco
   it.each([
     ["48 hours ahead", 48 * HOUR],
     ["48 hours behind", -48 * HOUR],
-  ])("refuses a PC the account still lists as new, with this device's clock %s", async (_case, shift) => {
+  ])("names a PC the old service still lists as new, with this device's clock %s", async (_case, shift) => {
     const newUntil = new Date(Date.now() + HOUR).toISOString();
     setSystemTime(new Date(Date.now() + shift));
-    expect(await vouchedOf(newUntil)).toBeNull();
+    expect(await vouchedOf(newUntil)).toBe("Source PC");
   });
 });

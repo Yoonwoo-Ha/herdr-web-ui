@@ -137,7 +137,7 @@ export function AccountSignIn({
 function accountDescription(row: PcRow, pc: MyPc, pairing: string, t: ReturnType<typeof useT>): string {
   if (row.word === "unknown") return pairing;
   const word = pcWordText(row.word, t);
-  const detail = row.word === "seen" || row.word === "held" ? pairing : row.word === "off" ? outOfReachReason(row, pc.last_seen_at, t) : null;
+  const detail = row.word === "seen" ? pairing : row.word === "off" ? outOfReachReason(row, pc.last_seen_at, t) : null;
   return detail ? `${word} · ${detail}` : word;
 }
 
@@ -234,7 +234,7 @@ export function AccountPcList({ pcs, onJoin, status }: { readonly pcs: readonly 
         const body = (
           <span className="account-pc-text">
             <span className="relay-shell-pc-name">{pc.name}<NameTail tail={tails.get(pc.server_id)} /></span>
-            {probe && row.word !== "update" && row.word !== "held"
+            {probe && row.word !== "update"
               ? <PcStatusLine row={row} lastSeenAt={pc.last_seen_at} />
               : <span className="account-pc-state">{dot && <StatusDot state={dot} size="inline" />}{accountPcStateText(pc, t, row)}</span>}
           </span>

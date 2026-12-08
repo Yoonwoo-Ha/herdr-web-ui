@@ -12,7 +12,7 @@ import { desktopSignedIn } from "./desktopSignedIn.test-helpers.ts";
 import { ACCOUNT_PCS_CHANGED_EVENT } from "./myPcs.ts";
 
 it.each([
-  "open", "key refused", "new_pc", "unconfirmed", "not_trusted", "stale_read", "unlisted",
+  "open", "key refused", "old new-PC window", "before first heartbeat", "not_trusted", "directory read failed", "unlisted",
   "rejected read then refresh", "timed-out read then refresh", "unlisted then refresh",
 ] as const)(
   "desktop pairing fallback: %s uses only the post-refusal directory, at most once", async (result) => {
@@ -41,9 +41,9 @@ it.each([
         case "rejected read then refresh":
           if (reads === 1) throw new Error("read failed");
           return [{ ...row, relay: "wss://fresh.example" }];
-        case "stale_read": throw new Error("read failed");
-        case "new_pc": return [{ ...row, new_until: row.last_seen_at }];
-        case "unconfirmed": return [{ ...row, last_seen_at: null }];
+        case "directory read failed": throw new Error("read failed");
+        case "old new-PC window": return [{ ...row, new_until: new Date(Date.now() + 3_600_000).toISOString(), relay: "wss://fresh.example" }];
+        case "before first heartbeat": return [{ ...row, last_seen_at: null, relay: "wss://fresh.example" }];
         case "not_trusted": return [{ ...row, public_key: null }];
         default: return [{ ...row, relay: "wss://fresh.example" }];
       }
@@ -101,7 +101,7 @@ it.each([
         await act(async () => { jest.advanceTimersByTime(ACCOUNT_READ_WAIT_MS); });
         jest.useRealTimers();
       }
-      const triesKey = result === "open" || result === "key refused";
+      const triesKey = result === "open" || result === "key refused" || result === "old new-PC window" || result === "before first heartbeat";
       if (triesKey) await bounded(offered.promise);
       await act(async () => recheck());
       expect(reads).toBe(1);

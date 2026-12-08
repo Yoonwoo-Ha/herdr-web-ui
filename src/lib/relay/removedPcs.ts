@@ -8,7 +8,7 @@
  * never vanishes from them (relayTabPcs, useShellPcs).
  *
  * A removal only words the row and keeps the page from opening the PC by itself. It grants and refuses nothing: the
- * PC's own admission rules (its 24 h hold, introduced_only, the local_only gate) and E2EE are untouched, and Check
+ * PC's own admission and local_only rules and E2EE are untouched, and Check
  * again, a new pairing or Add still try the PC as before. An entry ends when this device opens the PC again, pairs
  * with it again or adds it, or when the account lists it as admitted after the removal (`supersededBy`): the newer
  * fact wins.

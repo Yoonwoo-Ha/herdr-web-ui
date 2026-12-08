@@ -69,8 +69,7 @@ export async function readKeyPcs(deps: Omit<KeyPcsDeps, "check">, label: string,
   const stored = await deps.service.session();
   if (stored === undefined || stored.sign_in_id === undefined) return { kind: "signed-out" };
   if (stored.account !== session.account || stored.sign_in_id !== session.sign_in_id) throw new SignedOutError();
-  // the off word is judged by the service's clock; the new-PC window takes no clock at all (pcPick.ts, condition 3); a
-  // failed read throws above, so these rows are fresh
+  // The off word uses the service’s clock. A failed read throws before projecting rows.
   const mine = myPcs(listed, devices, { now: accountNow(), account: session.account, registered: true });
   // a PC removed here that the account has admitted again since (added anew, a new PC): the newer fact wins
   const removals = readRemovals();
@@ -78,7 +77,7 @@ export async function readKeyPcs(deps: Omit<KeyPcsDeps, "check">, label: string,
     const removal = removals.find((entry) => entry.server_id === pc.server_id && entry.why === "here" && entry.account === session.account);
     if (removal !== undefined && supersededBy(removal, pc)) clearPcRemoved(pc.server_id);
   }
-  return { kind: "listed", publicKey: key.key.public_spki, account: session.account, pcs: deps.openable(mine, { account: session.account, devices, fresh: true }) };
+  return { kind: "listed", publicKey: key.key.public_spki, account: session.account, pcs: deps.openable(mine) };
 }
 
 const loadDeps = async (): Promise<KeyPcsDeps> => {

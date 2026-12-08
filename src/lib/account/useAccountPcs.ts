@@ -12,7 +12,7 @@ import { deviceOs } from "../phone.ts";
 import { clearPcRemoved } from "../relay/removedPcs.ts";
 
 /** One of the account's PCs as the sidebar lists it. */
-export type AccountPcRow = AccountPcEntry & { readonly new_until?: string | null; readonly new_until_unreadable?: true };
+export type AccountPcRow = AccountPcEntry & Partial<Pick<MyPc, "added_at">>;
 export type ListedAccountPc = AccountPcRow | MyPc;
 interface AccountListing {
   readonly account: string;

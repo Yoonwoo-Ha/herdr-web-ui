@@ -20,7 +20,7 @@ it("says Removed for this phone's own pairing with a PC that removed it, as the 
 });
 
 it("a cached dismissal can hide an offline placeholder, never a PC in the current account list", () => {
-  const pc = { server_id: "a".repeat(32), name: "Desk", offline: false, outdated: false, last_seen_at: null, added_at: null, new_until: null, listed: true, joined: true as const, paired: false, linked: false,
+  const pc = { server_id: "a".repeat(32), name: "Desk", offline: false, outdated: false, last_seen_at: null, added_at: null, listed: true, joined: true as const, paired: false, linked: false,
     join: { server_public_key: "key", relay: "wss://relay.ovis.sh" } };
   const hidden = { [pc.server_id]: "hidden" } as const;
   expect(relayTabPcs([], [], hidden, new Map(), { known: [pc] })).toEqual([]);

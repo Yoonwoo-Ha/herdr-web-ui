@@ -2,11 +2,11 @@ import type { MyPc } from "../account/myPcs.ts";
 import type { AccountPcState } from "../api.ts";
 import type { RelayFailure } from "./shellState.ts";
 import type { pcSession } from "./pcSession.ts";
-import { isNewAccountPc, type PcOpenReason, pcOpenability, type PcOpenability, type PcOpenHere } from "./pcOpenability.ts";
+import { type PcOpenReason, pcOpenability, type PcOpenability, type PcOpenHere } from "./pcOpenability.ts";
 import { pcReachability, type PcReachability } from "./pcReachability.ts";
 import type { PcFinding, PcStatus } from "./pcStatus.ts";
 
-type AccountFacts = Partial<Pick<MyPc, "paired" | "offline" | "outdated" | "listed" | "last_seen_at" | "new_until" | "new_until_unreadable">>;
+type AccountFacts = Partial<Pick<MyPc, "paired" | "offline" | "outdated" | "listed" | "last_seen_at">>;
 
 export interface PcRowFacts {
   readonly pc?: AccountFacts | undefined;
@@ -31,7 +31,7 @@ export interface PcRowFacts {
 
 type GateFacts = PcRowFacts & { readonly pc: MyPc; readonly here: PcOpenHere };
 type DisplayOnly = PcRowFacts & { readonly here?: never };
-export type PcRowWord = "on" | "off" | "seen" | "checking" | "unknown" | "update" | "removed" | "connecting" | "reconnecting" | "failed" | "held" | "disconnected";
+export type PcRowWord = "on" | "off" | "seen" | "checking" | "unknown" | "update" | "removed" | "connecting" | "reconnecting" | "failed" | "disconnected";
 
 export interface PcRow extends PcReachability {
   /** The open failure still relevant to this row, not one superseded by a definitive off check. */
@@ -49,7 +49,7 @@ export interface PcRow extends PcReachability {
 }
 
 const DOT: Readonly<Record<PcRowWord, PcRow["dot"]>> = {
-  disconnected: "offline", held: "needs-you", connecting: "checking", reconnecting: "checking", failed: "failed",
+  disconnected: "offline", connecting: "checking", reconnecting: "checking", failed: "failed",
   on: "ready", off: "offline", checking: "checking", update: "needs-you", seen: undefined, unknown: undefined, removed: undefined,
 };
 
@@ -59,13 +59,12 @@ export function pcRowRank(pc: AccountFacts): number {
 }
 
 function rowWord(facts: PcRowFacts, reach: PcReachability["reach"], firstCheck: boolean, failure: RelayFailure | undefined): PcRowWord {
-  // Removed > update > held > failure > session > check/directory. None of these words grants admission.
+  // Removed > update > failure > session > check/directory. None of these words grants admission.
   if (facts.removed) return "removed";
   if (facts.savedOutdated || failure === "needs-update" || facts.session?.update || facts.accountCheck?.state === "outdated") return "update";
   // `pc.outdated` is this device's own record of a version it saw too old (shell.tsx), not the directory's word: it
   // gives way only to a newer observation on the pairing itself (`savedOutdated` false) that the check confirms
   if (facts.pc?.outdated && (facts.savedOutdated === undefined || reach.kind === "unknown" || (reach.kind === "off" && reach.reason === "account"))) return "update";
-  if (!facts.pc?.paired && (facts.openReason === "new_pc" || (facts.pc && isNewAccountPc(facts.pc)))) return "held";
   if (facts.failure && !facts.openReason) {
     // A newer definitive off check can replace the open failure even when a stale roster still says connected.
     return failure === undefined || failure === "pc-offline" ? "off" : "failed";
