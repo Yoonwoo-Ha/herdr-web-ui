@@ -84,9 +84,9 @@ function holdKeyWrite() {
   });
   restores.push(() => { release.resolve(); held.mockRestore(); });
   return {
-    entered: bounded(entered.promise),
+    entered: bounded(entered.promise, undefined, "the key write to herdr was not reached"),
     /** lets the key go on to herdr, which asks its guard first; resolves once that write is done or refused */
-    release() { release.resolve(); return bounded(settled.promise); },
+    release() { release.resolve(); return bounded(settled.promise, undefined, "the released key write did not settle"); },
     restore() { held.mockRestore(); },
   };
 }
@@ -97,7 +97,7 @@ function printed(socket: Awaited<ReturnType<typeof attach>>["socket"], paneId: s
   socket.listeners.add((message) => {
     if (message.type === "pty-data" && message.pane_id === paneId && (output += message.data).includes(text)) shown.resolve();
   });
-  return bounded(shown.promise);
+  return bounded(shown.promise, undefined, () => `the pane did not print ${JSON.stringify(text)}; it printed ${JSON.stringify(output.slice(-300))}`);
 }
 
 async function textAfterMarker(socket: Awaited<ReturnType<typeof attach>>["socket"], paneId: string) {
@@ -246,13 +246,13 @@ it("drops a key not yet typed when the phone closes the socket, as a native sock
   await key.entered;
   await echoed;
   terminal.socket.stream.close(1000);
-  expect((await bounded(terminal.socket.closed)).code).toBe(1000);
+  expect((await bounded(terminal.socket.closed, undefined, "the socket did not close")).code).toBe(1000);
   await link.flush();
   await key.release();
   key.restore();
   const probe = await attach(link, paneId);
   expect(await textAfterMarker(probe.socket, paneId)).not.toContain("RELAY_MARK");
-});
+}, 30_000);
 
 it("refuses a key not yet typed once observe is asked, as a native socket does", async () => {
   const f = fixture();

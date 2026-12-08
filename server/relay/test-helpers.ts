@@ -22,9 +22,10 @@ export function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-export async function bounded<T>(promise: Promise<T>, milliseconds = 10_000): Promise<T> {
+/** `what` names the event in the timeout's message, so a run that times out says which wait it was. */
+export async function bounded<T>(promise: Promise<T>, milliseconds = 10_000, what?: string | (() => string)): Promise<T> {
   const failure = deferred<T>();
-  const timer = setTimeout(() => failure.reject(new Error("Relay test event timed out")), milliseconds);
+  const timer = setTimeout(() => failure.reject(new Error(what === undefined ? "Relay test event timed out" : `Relay test event timed out: ${typeof what === "function" ? what() : what}`)), milliseconds);
   try { return await Promise.race([promise, failure.promise]); }
   finally { clearTimeout(timer); }
 }
