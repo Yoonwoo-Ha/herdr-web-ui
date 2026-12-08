@@ -440,6 +440,12 @@ case "${1:-}" in
       exit 1
     fi
     ;;
+  tui)
+    if ! grep -qs '"tui"' "$code/scripts/plugin.ts"; then
+      echo "ovis: this Ovis is from before ovis tui. Update it in Settings → Updates, then run this again" >&2
+      exit 1
+    fi
+    ;;
   join)
     if [ ! -f "$code/scripts/plugin-join.ts" ]; then
       echo "ovis: this Ovis is from before ovis join. Update it in Settings → Updates, then run this again" >&2

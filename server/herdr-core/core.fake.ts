@@ -3,7 +3,7 @@
  * test that runs the real entry), typed against hc's schema. Test tooling only: no product file
  * imports it.
  *
- * What it carries is what probe c measured on hc 0.1.17 and 0.1.18:
+ * What it carries is what probe c measured on hc 0.1.17 and 0.1.18 (docs/tui/decisions.md):
  * - Size: the terminal takes the advertised size of the non-observer viewer with the latest
  *   activity stamp; a viewer without one ranks lowest, and among those the newest attach wins; with
  *   no viewer it runs at 200x120. A stamp is an attach without `resumed`, DATA, any RESIZE (also to
@@ -19,7 +19,7 @@
  *   with the two attaches written in one turn, runs of 1,200 races gave 17 to 41 percent with
  *   nobody else viewing and 35 to 51 percent beside an idle viewer that stays where every line
  *   listened, and 10 to 20 and 18 to 36 percent where only this line did. Those are ranges of the
- *   runs of one verification, not bounds. That
+ *   runs of one verification, not bounds (docs/tui/parity.md has these and the other runs). That
  *   event then comes behind the reply and the first bytes, and before the attach's own event
  *   (core.fake.live.test.ts, "k3").
  * - Focus: FOCUS 1 and 0 hand a program that turned mode 1004 on `ESC[I` and `ESC[O` (FOCUS 0 also

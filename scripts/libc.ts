@@ -1,22 +1,58 @@
 /**
- * The system's C library through bun:ffi, for the terminal calls Bun has no API for.
+ * The system's C library through bun:ffi, for the terminal calls and macOS exec-time environment Bun has no API for.
  */
-import { dlopen, FFIType, type FFIFunction, type Library } from "bun:ffi";
+import { FFIType } from "bun:ffi";
+import { openLibc } from "../tui/host/libc.ts";
 
-/** The C library's file names, in the order tried: glibc then musl on Linux, libSystem on macOS; none elsewhere. */
-function libcNames(platform: NodeJS.Platform, arch: string): readonly string[] {
-  if (platform === "linux") return ["libc.so.6", `libc.musl-${arch === "arm64" ? "aarch64" : "x86_64"}.so.1`];
-  return platform === "darwin" ? ["libSystem.B.dylib"] : [];
+/**
+ * KERN_PROCARGS2 starts with a native int argc, the executable path and NUL padding. Exactly argc
+ * NUL-terminated arguments follow, then the environment up to padding or the apple vector. Current
+ * kernels zero the vector's first records. Older kernels can expose `pfz=` and `stack_guard=` right
+ * after the last environment entry when no alignment padding is needed.
+ */
+export function parseProcArgs(bytes: Buffer): string | null {
+  if (bytes.length < 4) return null;
+  const argc = bytes.readInt32LE(0);
+  const pathEnd = bytes.indexOf(0, 4);
+  if (argc < 1 || pathEnd <= 4) return null;
+  let at = pathEnd + 1;
+  while (bytes[at] === 0) at++;
+  for (let i = 0; i < argc; i++) {
+    const end = bytes.indexOf(0, at);
+    if (end === -1) return null;
+    at = end + 1;
+  }
+  if (at === bytes.length) return "";
+  if (bytes[bytes.length - 1] !== 0) return null;
+  const guard = bytes.lastIndexOf("\0stack_guard=");
+  const apple = guard === -1 ? 0 : bytes.lastIndexOf("\0pfz=0x", guard) + 1;
+  const limit = apple >= at ? apple : bytes.length;
+  let end = at;
+  while (end < limit && bytes[end] !== 0) {
+    end = bytes.indexOf(0, end) + 1;
+  }
+  return bytes.toString("utf8", at, end);
 }
 
-/** `symbols` from the first C library of this system that opens, or null where none does (Windows, an unknown system). */
-function openLibc<Fns extends Record<string, FFIFunction>>(symbols: Fns): Library<Fns> | null {
-  for (const library of libcNames(process.platform, process.arch)) {
+/** Read the environment in this process's original exec stack, independently of libc's live environ. */
+export function macExecEnv(): string | null {
+  try {
+    const libc = openLibc({ sysctl: { args: [FFIType.ptr, FFIType.u32, FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.u64_fast], returns: FFIType.i32 } });
+    if (libc === null) return null;
     try {
-      return dlopen(library, symbols);
-    } catch { /* not this system's C library: the next one */ }
+      const mib = new Int32Array([1, 49, process.pid]); // CTL_KERN, KERN_PROCARGS2, own pid
+      const size = new BigUint64Array(1); // size_t on both macOS architectures
+      const { sysctl } = libc.symbols;
+      if (sysctl(mib, mib.length, null, size, null, 0) !== 0 || size[0] === undefined || size[0] < 4n) return null;
+      const bytes = Buffer.alloc(Number(size[0]));
+      if (sysctl(mib, mib.length, bytes, size, null, 0) !== 0 || size[0] === undefined || size[0] > BigInt(bytes.length)) return null;
+      return parseProcArgs(bytes.subarray(0, Number(size[0])));
+    } finally {
+      libc.close();
+    }
+  } catch {
+    return null; // no trustworthy exec-time snapshot
   }
-  return null;
 }
 
 let flush: (() => boolean) | null = null;

@@ -19,6 +19,7 @@ export const ENTRIES = {
   "browser-cdp": "server/browser-cdp.ts",
   "agent-mcp": "server/agent-tools/mcp.ts",
   "approval-hook": "server/approvals/relay.ts",
+  tui: "tui/main.ts",
 } as const;
 
 export type EntryName = keyof typeof ENTRIES;

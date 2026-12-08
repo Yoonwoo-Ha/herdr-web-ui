@@ -13,11 +13,12 @@ const RUN: Record<EntryName, () => Promise<unknown>> = {
   "browser-cdp": () => import("./browser-cdp.ts").then((entry) => entry.runBrowserCdp()),
   "agent-mcp": () => import("./agent-tools/mcp.ts").then((entry) => entry.runAgentMcp()),
   "approval-hook": () => import("./approvals/relay.ts").then((entry) => entry.runApprovalRelay()),
+  tui: () => import("../scripts/tui-entry.ts"),
 };
 
 const USAGE = `usage: ovis-server <${Object.keys(ENTRIES).join("|")}> [arguments]`;
 // these answer -h and --help themselves, each with its own usage; askpass's argument is the prompt ssh asks, never a flag
-const OWN_HELP: ReadonlySet<string> = new Set<EntryName>(["askpass", "plugin", "remote"]);
+const OWN_HELP: ReadonlySet<string> = new Set<EntryName>(["askpass", "plugin", "remote", "tui"]);
 const isHelp = (argument: string | undefined) => argument === "-h" || argument === "--help";
 
 const name = process.argv[2];
