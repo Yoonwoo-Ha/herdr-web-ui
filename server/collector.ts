@@ -286,6 +286,9 @@ export function startStatusCollector(handlers: StatusCollectorHandlers, override
   let gap = false;
   let replayFor: number | null = null;
   let statusStarted = false;
+  /** whether the lifecycle subscription's first start came yet, and a snapshot was read before it came */
+  let structureLive = false;
+  let readBeforeStructure = false;
   /**
    * each pane's `display_agent` as last heard. A plugin's new line for an agent comes only as a
    * status event, of the same status (live, herdr 0.9.3), and no lifecycle event says it
@@ -392,6 +395,7 @@ export function startStatusCollector(handlers: StatusCollectorHandlers, override
     try {
       const snapshot = await deps.snapshot();
       if (stopped) return;
+      if (!structureLive) readBeforeStructure = true;
       // an exit since the snapshot was asked for is newer than it too. A focus is not: work that
       // ended during a loss is still to be settled, or it would read as going on for good
       const newer = new Set([...lastEventOf, ...actedOn].filter(([, seq]) => seq > askedAt).map(([paneId]) => paneId));
@@ -556,9 +560,13 @@ export function startStatusCollector(handlers: StatusCollectorHandlers, override
       void reconcile();
     },
     () => stopped,
+    // herdr's contract, as for the status subscription: subscribe, wait until it started, then snapshot. A snapshot read
+    // before this started cannot tell of a pane made after it and before the start (a tab opened right after the
+    // server started), whose creation frame came to no subscription: read the panes again, with no structure change told
     () => {
+      structureLive = true;
       structureStarted.resolve();
-      if (trackedPanes.size > 0) void reconcile();
+      if (readBeforeStructure || trackedPanes.size > 0) void reconcile();
     },
     handlers.herdrLive,
     // a close or an exit may have gone unheard meanwhile, and a herdr started again reuses pane IDs: no creation frame

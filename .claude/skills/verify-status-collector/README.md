@@ -64,14 +64,17 @@ on those mutations covers every possible read point without interleaving an invi
 through every delivery and timer. The 80-action circuit breaker throws, never counts a cut-off
 subtree as verified. A reported witness is deterministic, not necessarily shortest.
 
-This is not a proof about arbitrary clocks, both spellings of rest in the same execution,
+This is not a proof about the lifecycle subscription starting after a snapshot was read (the explorer starts it
+first; `server/collector.test.ts` covers that re-read), arbitrary clocks, both spellings of rest in the same execution,
 arbitrary sleep lengths, split registration/ACK, unbounded delays/faults, a failed snapshot,
 focus, move, exit, tracking, restarting herdr, connection loss on the lifecycle channel, or
 the downstream push policy. No assumption that a pending event arrives before replay settle.
 
 ## Measured runs
 
-Local runs on the P620, one process each, Bun 1.4.4, collector at `f3a21b4b1f`.
+Local runs on the P620, one process each, Bun 1.4.4, collector at `f3a21b4b1f`. Rerun for the lifecycle
+subscription's first-start reconcile on pen-cc-06 (Bun 1.4.4): every verdict, execution count, excluded count and
+depth unchanged (the explorer starts that subscription before its first snapshot is answered).
 Bounds below are **initial panes / max status changes / max open-or-close / max status
 loss-or-refusal / max backstop fires**. Rest is `idle` except `backstop` (`done`).
 Executions count distinct terminal schedules, not distinct internal states; the excluded
