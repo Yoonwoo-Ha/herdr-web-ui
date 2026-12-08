@@ -160,7 +160,7 @@ export const RELAY_KO: Record<string, string> = {
   "Sign in with the same account on the PC where Ovis runs": "Ovis가 켜진 PC에서 같은 계정으로 로그인하세요",
   "Ask again": "다시 요청",
   "No answer from {name}": "{name}에서 응답이 없어요",
-  "Ask again, then press [Allow] on {name}.": "다시 요청한 뒤 {name}에서 [허용]을 누르세요.",
+  "Try again, then press [Allow] on {name}.": "다시 시도한 뒤 {name}에서 [허용]을 누르세요.",
   "{name} could not reach your Ovis account": "{name}에서 Ovis 계정에 연결할 수 없습니다",
   "{name} is on, but it could not reach your Ovis account, so it cannot take this device right now. Try again in a moment.": "{name}에서 Ovis는 켜져 있지만, Ovis 계정에 연결하지 못해 지금은 이 기기를 받을 수 없습니다. 잠시 후 다시 시도하세요.",
   "This is a Tailscale address, and Tailscale may be off on this phone: turn it on in the Tailscale app.": "Tailscale 주소예요. 이 휴대폰에서 Tailscale이 꺼져 있을 수 있으니 Tailscale 앱에서 연결을 켜세요.",

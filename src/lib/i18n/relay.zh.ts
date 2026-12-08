@@ -160,7 +160,7 @@ export const RELAY_ZH: Record<string, string> = {
   "Sign in with the same account on the PC where Ovis runs": "请在运行 Ovis 的 PC 上登录同一个账户",
   "Ask again": "重新请求",
   "No answer from {name}": "{name} 没有响应",
-  "Ask again, then press [Allow] on {name}.": "请重新请求，然后在 {name} 上点按 [允许]。",
+  "Try again, then press [Allow] on {name}.": "请重试，然后在 {name} 上点按 [允许]。",
   "{name} could not reach your Ovis account": "{name} 无法连接你的 Ovis 账号",
   "{name} is on, but it could not reach your Ovis account, so it cannot take this device right now. Try again in a moment.": "{name} 已开启，但无法连接你的 Ovis 账号，所以现在无法接受此设备。请稍后再试。",
   "This is a Tailscale address, and Tailscale may be off on this phone: turn it on in the Tailscale app.": "这是 Tailscale 地址，这部手机上的 Tailscale 可能已关闭：请在 Tailscale 应用中打开它。",

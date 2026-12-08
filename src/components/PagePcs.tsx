@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { isWindowPc, type Machine } from "../../shared/machines.ts";
 import { usePageAccountCheck, type ListedAccountPc, type AccountPcsSource } from "../lib/account/useAccountPcs.ts";
 import type { DesktopKeyPcs } from "../lib/account/desktopPcs.ts";
@@ -45,6 +45,7 @@ export interface PageAccountRow {
   readonly row: ReturnType<typeof pagePcRow>;
 }
 interface PagePcsView extends PageFacts, ReturnType<typeof usePageAccountCheck> {
+  readonly ownSession?: ReturnType<typeof pcSession> | undefined;
   readonly ownId: string | null;
   readonly refreshOwnId: (reset?: boolean) => void;
   readonly accountPcs: readonly PageAccountRow[];
@@ -64,6 +65,7 @@ const noSubscription = () => () => {};
 export function PagePcs({ machines = NO_ROWS, onAdded = () => {}, desktop, shown, watching = false, accountSource, carrierLost = false, children }: Partial<PageAccountRoster> & { desktop?: DesktopKeyPcs | undefined; shown: boolean; watching?: boolean; accountSource?: AccountPcsSource | undefined; carrierLost?: boolean; children: ReactNode }) {
   const [ownPc] = useState(() => shellMode() === "relay" ? serverIdOfPath(window.location.pathname) : null);
   const relayPage = ownPc !== null;
+  const ownSession = usePagePcWorking(machines, carrierLost, ownPc);
   const reopenOwn = relayPage && carrierLost && getTransport().reconnectNow !== undefined;
   const unreached = useUnreached();
   const [others] = useState(() => relayPage ? currentOtherPcs() : null);
@@ -126,7 +128,7 @@ export function PagePcs({ machines = NO_ROWS, onAdded = () => {}, desktop, shown
       ? { pc, accountCheck: { state: accountCheck.pcs.stateOf(pc.server_id), adding: accountCheck.pcs.pairing?.server_id === pc.server_id }, canAdd: true }
       : { pc }) };
   }) ?? [];
-  return <PageContext.Provider value={{ ...facts, ownId, refreshOwnId, accountPcs, accountCheck, refreshAccount, addDemand }}>{children}</PageContext.Provider>;
+  return <PageContext.Provider value={{ ...facts, ownId, ownSession, refreshOwnId, accountPcs, accountCheck, refreshAccount, addDemand }}>{children}</PageContext.Provider>;
 }
 
 /**
@@ -188,23 +190,32 @@ export function usePagePcDemand(shown: boolean): void {
  * waits for a roster (NO_ROSTER_MS), it is a failed open, as a tree of it on another page would have found. A session that
  * is only reconnecting says neither.
  */
-export function usePagePcWorking(machines: readonly Pick<Machine, "id" | "state">[], carrierLost = false): void {
+export function usePagePcWorking(machines: readonly (Pick<Machine, "id" | "state"> & Partial<Pick<Machine, "error">>)[], carrierLost = false, serverId = shellMode() === "relay" ? serverIdOfPath(window.location.pathname) : null) {
   const own = machines.find((machine) => machine.id === "local");
-  const word = own === undefined ? undefined : pcRow({ session: pcSession(own) }).word;
+  const session = own && pcSession(own);
+  // The snapshot RPC's deadline (server/herdr/client.ts) is time the PC already waited.
+  // A refused socket during a restart supplies no such evidence.
+  const waited = Number(/^herdr session\.snapshot timed out after (\d+)ms$/.exec(own?.error ?? "")?.[1] ?? 0);
+  const waiting = serverId !== null && !carrierLost && session?.errorState === true && waited < NO_ROSTER_MS;
+  const [elapsed, setElapsed] = useState(false);
+  useEffect(() => {
+    if (!waiting) { setElapsed(false); return; }
+    const timer = setTimeout(() => setElapsed(true), NO_ROSTER_MS);
+    return () => clearTimeout(timer);
+  }, [waiting, serverId]);
+  const shown = waiting && !elapsed ? pcSession({ id: "local", state: "reconnecting" }) : session;
+  const word = shown && pcRow({ session: shown }).word;
   // the page's own connection to its PC is lost: an answer kept of it is no longer what this browser knows (a PC that died
   // reads Unknown or Checking until a check says, never On)
   useEffect(() => {
-    const serverId = shellMode() === "relay" ? serverIdOfPath(window.location.pathname) : null;
     if (carrierLost && serverId !== null) forgetAnswer(serverId);
-  }, [carrierLost]);
-  useEffect(() => {
-    const serverId = shellMode() === "relay" ? serverIdOfPath(window.location.pathname) : null;
+  }, [carrierLost, serverId]);
+  useLayoutEffect(() => {
     if (serverId === null || carrierLost) return;
-    if (word === "on") { forgetOpenFailure(serverId); return; }
-    if (word !== "failed") return;
-    const failing = setTimeout(() => keepOpenFailure(serverId, "pc-unresponsive"), NO_ROSTER_MS);
-    return () => clearTimeout(failing);
-  }, [word, carrierLost]);
+    if (word === "on") forgetOpenFailure(serverId);
+    if (word === "failed") keepOpenFailure(serverId, "pc-unresponsive");
+  }, [word, serverId, carrierLost]);
+  return shown;
 }
 
 /**
@@ -251,7 +262,7 @@ export function useMachineRow() {
   const page = usePagePcs();
   const pageRow = usePagePcRow();
   return (machine: Parameters<typeof pcSession>[0] & Pick<Machine, "id" | "relay" | "server_id">, facts: Omit<PcRowFacts, "session"> = {}) => pageRow((machine.id === "local" ? page.ownPc : null) ?? machine.relay?.server_id ?? machine.server_id, {
-    session: pcSession(machine),
+    session: (machine.id === "local" ? page.ownSession : undefined) ?? pcSession(machine),
     // a removal is this device's own way to the PC: a tree another PC's server holds to it is that server's connection
     ...(otherPcServer(machine.id) === null && !isWindowPc(machine.id) ? { removed: false } : {}),
     ...facts,

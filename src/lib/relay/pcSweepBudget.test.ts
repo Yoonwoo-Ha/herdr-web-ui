@@ -24,7 +24,7 @@ it("skips a check whose start this browser cannot record, rather than calling th
   const pair = generateKeyPair();
   const pc: ProbeTarget = { server_id: deriveServerId(pair.publicKey), server_public_key: exportPublicKey(pair.publicKey), relay: "wss://relay.ovis.sh" };
   const sockets: string[] = [];
-  const found = await budgetedProbe({ id: pc.server_id, rotate: true, replacement: false, live: () => true, signal: new AbortController().signal,
+  const found = await budgetedProbe({ id: pc.server_id, rotate: true, allowRecent: false, live: () => true, signal: new AbortController().signal,
     relay: dial => checkPc(pc, { relay: url => dial(() => { sockets.push(url); throw new Error("no relay in this test"); }) }) });
   expect(found).toBeUndefined();
   expect(sockets).toEqual([]);

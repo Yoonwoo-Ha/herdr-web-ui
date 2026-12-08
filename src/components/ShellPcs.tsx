@@ -21,7 +21,7 @@ import { relayFailureText } from "./relayFailureText.ts";
 import { StatusDot } from "./StatusDot.tsx";
 
 interface ShellPc { readonly server_id: string; readonly name: string | null; readonly relay?: string }
-interface Sweep { readonly status: ReadonlyMap<string, PcStatus>; readonly display: ReadonlyMap<string, PcStatus>; readonly check: () => Promise<void>; readonly checkOne: (serverId: string, where?: "front" | "back") => Promise<void>; readonly stop: () => void }
+type Sweep = Pick<ReturnType<typeof createPcSweepType>, "status" | "display" | "check" | "checkOne" | "stop">;
 
 /** A list of other PCs: its rows, what this device's checks found of each, the ones the account has not heard from lately, and Check again. */
 export interface ShellPcsView {

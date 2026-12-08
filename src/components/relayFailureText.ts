@@ -41,7 +41,7 @@ export function relayFailureText(t: Translate, failure: RelayFailure, name: stri
     if (failure === "pair-declined") return { title: t("{name} did not approve this device", { name }), copy: t("Try again and press Approve on {name}.", { name }), detail: filtered, retry: true };
   }
   switch (failure) {
-    case "pair-unanswered": return { title: t("No answer from {name}", { name }), copy: t("Ask again, then press [Allow] on {name}.", { name }), detail: filtered, retry: true };
+    case "pair-unanswered": return { title: t("No answer from {name}", { name }), copy: t("Try again, then press [Allow] on {name}.", { name }), detail: filtered, retry: true };
     case "pair-declined": {
       const seconds = (flow === "typed-code" || flow === "key-link" ? CONFIRM_MS : PAIR_APPROVAL_MS) / 1000;
       const copy = flow === "typed-code"

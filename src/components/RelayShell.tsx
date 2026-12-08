@@ -21,6 +21,7 @@ import { checkNetwork, useOffline } from "../lib/useOffline.ts";
 import { AccountSignIn } from "./AccountPcs.tsx";
 import { AddPcSheet } from "./AddPcSheet.tsx";
 import { AccountlessRelayPanel, AccountRelayPanel, AddPcTabs, type CodeWays, type ConnectWay, MyPcs, OfflineLine, savedWayTag, SHELL, SignedOutRelayPanel, usePhoneSaved } from "./ConnectStart.tsx";
+import { removedPairingPcs, useRemovals } from "../lib/relay/removedPcs.ts";
 import { codeFailureText, type TypedCodeFailure } from "./codeFailureText.ts";
 import { KeyId } from "./KeyId.tsx";
 import { NoPcOnline } from "./NoPcOnline.tsx";
@@ -251,7 +252,8 @@ export function RelayShell(props: RelayShellProps) {
   // otherwise Add a PC itself, as Connect a PC. What is saved decides only the app's own front page: a PC's page (scoped)
   // keeps that PC's sign-in, and its Back. Until the phone app says what it saved, a front page that waits on that draws
   // neither, so it does not flash the other (usePhoneSaved waits only so long)
-  const inventory = !scoped && (devices.length > 0 || phone.pcs.length > 0 || phone.current !== null);
+  const removals = useRemovals();
+  const inventory = !scoped && (devices.length > 0 || phone.pcs.length > 0 || phone.current !== null || removedPairingPcs(removals, () => false).length > 0);
   const listed = addOpen || account?.kind === "signed-in" || inventory;
   const undecided = !listed && !scoped && !phone.read;
   // a wide screen (a desktop browser) keeps Add a PC open beside My PCs; a narrower one opens it from Add PC

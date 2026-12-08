@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, spyOn } from "bun:test";
+import { afterEach, beforeEach, expect, it, jest, spyOn } from "bun:test";
 import { readFileSync } from "node:fs";
 import { act, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -25,9 +25,10 @@ import { OtherPcs, installOtherPcs, type OtherPcsDeps } from "../lib/relay/other
 import { dropKeptPcFacts, keepFinding, keepOpenFailure, keptFinding, keptOpenFailure } from "../lib/relay/keptPcFacts.ts";
 import { NO_ROSTER_MS } from "../lib/relay/pcHub.ts";
 import { MyPcs, relayTabPcs } from "./ConnectStart.tsx";
+import { RelayShell } from "./RelayShell.tsx";
 import { MachineSidebar } from "./MachineSidebar.tsx";
 import { RelayShellCardContent } from "./RelayShellScreens.tsx";
-import { PagePcs, usePagePcRow, usePagePcWorking } from "./PagePcs.tsx";
+import { PagePcs, useMachineRow, usePagePcRow, usePagePcWorking } from "./PagePcs.tsx";
 import { RelayAdmissionTimeoutError } from "../../shared/relay-channel.ts";
 import { exportPublicKey, generateKeyPair } from "../../shared/relay-e2ee.ts";
 import { deriveServerId } from "../../shared/relay-server-proof.ts";
@@ -617,6 +618,63 @@ it("clears a failed open another page kept once the PC works on its own page, an
     await view(<LostPage lost />);
     expect(keptFinding(id, null)?.kind).toBe("offline");
   } finally { await page.render(null); dropKeptPcFacts(); }
+});
+
+it("Your PCs remembers a snapshot error already shown before leaving the PC without an account", async () => {
+  page.window.history.replaceState({}, "", `/s/${id}/`);
+  document.head.insertAdjacentHTML("beforeend", '<meta name="ovis-shell" content="relay">');
+  const local: Machine = { ...machine, kind: "local", id: "local", state: "error", error: "herdr session.snapshot timed out after 10000ms" };
+  function OwnPage() { usePagePcWorking([local]); return tree([local]); }
+  try {
+    await view(<OwnPage />);
+    expect(page.one(".machine-state-word").textContent).toBe("Could not reach this machine");
+    await page.render(null);
+    page.window.history.replaceState({}, "", "/#my-pcs");
+    await view(<MyPcs devices={[{ server_id: id, name: "Desk", outdated: false }]} checked={new Map([[id, answered]])} phone={phone} onCheckPc={noop} />);
+    expect(page.one(".my-pc-state").textContent).toBe("Could not reach this machine");
+    expect(page.one(".my-pc-check").textContent).toBe("Check again");
+  } finally { await page.render(null); dropKeptPcFacts(); }
+});
+
+it("the PC page shows and keeps a persistent roster failure at the same deadline, never during the grace", async () => {
+  page.window.history.replaceState({}, "", `/s/${id}/`);
+  document.head.insertAdjacentHTML("beforeend", '<meta name="ovis-shell" content="relay">');
+  const local: Machine = { ...machine, kind: "local", id: "local", state: "error", error: "cannot reach herdr: connection refused" };
+  function OwnRow() { return <output>{useMachineRow()(local).word}</output>; }
+  const ownPage = <PagePcs shown={false} machines={[local]}><OwnRow /></PagePcs>;
+  jest.useFakeTimers();
+  try {
+    await view(ownPage);
+    await act(async () => { jest.advanceTimersByTime(NO_ROSTER_MS - 1); });
+    expect([page.one("output").textContent, keptOpenFailure(id)]).toEqual(["reconnecting", undefined]);
+    await view(<MyPcs devices={[{ server_id: id, name: "Desk", outdated: false }]} checked={new Map([[id, answered]])} phone={phone} />);
+    expect(page.one(".my-pc-state").textContent).toBe("On");
+    await view(ownPage);
+    await act(async () => { jest.advanceTimersByTime(NO_ROSTER_MS); });
+    expect([page.one("output").textContent, keptOpenFailure(id)]).toEqual(["failed", "pc-unresponsive"]);
+  } finally { await page.render(null); jest.useRealTimers(); dropKeptPcFacts(); }
+});
+
+it("Your PCs after an upgrade lists a forgotten pairing from the old removal mark without admitting it", async () => {
+  const storage = page.window.localStorage;
+  storage.setItem("ovis-removed-pcs", JSON.stringify({ [id]: "removed", ["b".repeat(32)]: "hidden" }));
+  await view(<RelayShell state={{ kind: "empty", account: { kind: "signed-out", error: null } }} scoped={false} iosTab={false}
+    onSignIn={noop} onPair={noop} onRetry={noop} onCancel={noop} onBack={noop} onForget={noop} onUpdate={noop} onMatch={noop}
+    onCodeStart={noop} onCodeSubmit={noop} onCodeMatch={noop} />);
+  const rows = page.container.querySelectorAll(".my-pc");
+  expect([...rows].map(row => row.querySelector(".my-pc-state")?.textContent)).toEqual(["Removed"]);
+  expect(rows[0]?.querySelector(".my-pc-back")?.textContent).toBe("Add back");
+  expect(JSON.parse(storage.getItem("ovis:removed-pcs") ?? "[]")).toMatchObject([{ server_id: id, account: null, why: "revoked" }]);
+  expect(JSON.parse(storage.getItem("ovis-removed-pcs") ?? "{}")["b".repeat(32)]).toBe("hidden");
+});
+
+it("the unanswered pairing card names its retry button in the instruction", () => {
+  const host = markup(<RelayShellCardContent props={{ state: { kind: "failed", failure: "pair-unanswered", keyApproval: "typed-code", name: "Desk", detail: null },
+    scoped: true, iosTab: false, onPair: noop, onRetry: noop, onCancel: noop, onBack: noop, onForget: noop, onUpdate: noop, onMatch: noop,
+    onCodeStart: noop, onCodeSubmit: noop, onCodeMatch: noop }} />);
+  const retry = host.querySelector(".btn-primary")?.textContent;
+  expect(retry).toBe("Try again");
+  expect(host.querySelector(".relay-shell-copy")?.textContent).toContain(`${retry}, then press [Allow] on Desk.`);
 });
 
 it("the closed off fold contains Office but leaves the failed Lab tree and its retry visible", async () => {

@@ -160,7 +160,7 @@ export const RELAY_JA: Record<string, string> = {
   "Sign in with the same account on the PC where Ovis runs": "Ovis を起動した PC で同じアカウントにサインインしてください",
   "Ask again": "もう一度依頼",
   "No answer from {name}": "{name} から応答がありません",
-  "Ask again, then press [Allow] on {name}.": "もう一度依頼してから {name} で [許可] を押してください。",
+  "Try again, then press [Allow] on {name}.": "再試行してから {name} で [許可] を押してください。",
   "{name} could not reach your Ovis account": "{name} から Ovis アカウントに接続できませんでした",
   "{name} is on, but it could not reach your Ovis account, so it cannot take this device right now. Try again in a moment.": "{name} は起動していますが、Ovis アカウントに接続できないため、今はこのデバイスを受け付けられません。少し待ってからもう一度お試しください。",
   "This is a Tailscale address, and Tailscale may be off on this phone: turn it on in the Tailscale app.": "これは Tailscale のアドレスです。このスマホで Tailscale がオフになっているかもしれません。Tailscale アプリでオンにしてください。",
