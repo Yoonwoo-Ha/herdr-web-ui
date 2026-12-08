@@ -1091,7 +1091,9 @@ Component-level implementation details live in `src/components/` and Git history
   A fresh relay-confirmed absence survives an inconclusive check, not a current loss of the relay:
   that names this device's connection, with the lost-carrier mark and **Retry** on a live page.
   A disconnected session says **Disconnected**, not Off: losing a session does not establish that the PC is off. My PCs distinguishes
-  same-named PCs by their short relay IDs only when the IDs are known and different.
+  same-named PCs by their short relay IDs only when the IDs are known and different. A row too narrow for the whole name
+  cuts the name and keeps the tail; its way tag and its state word never draw over each other (a long word goes under
+  the tag).
   If the current page loses its carrier and has not reached the relay, the mark by its PC name opens the reason,
   when it was checked, and **Retry** for that connection. If the relay says the PC did not answer, the row instead
   shows **Off** with the reason, check time, and **Check again**.

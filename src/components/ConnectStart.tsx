@@ -16,6 +16,7 @@ import { displayFinding, keptOpenFailure, onKeptPcFacts } from "../lib/relay/kep
 import { removedPairingPcs, useRemovals, type PcRemoval } from "../lib/relay/removedPcs.ts";
 import { StartScreenAccountMenu } from "./AccountHead.tsx";
 import { followUnlessOffline, useOffline } from "../lib/useOffline.ts";
+import { NameTail } from "./AccountPcs.tsx";
 import { AddressForm, atDots, canScanQr, clearOutcome, offlineOpenText, OpenError, OpenStatus, OtherWayButton, scanQr, sshHandoff, TailscaleOff, tailscaleOn, useAddressOpen, Way, type AddressOpen, type SavedPc } from "./RelayAddPc.tsx";
 import { codeFailureText, type TypedCodeFailure } from "./codeFailureText.ts";
 import { SheepMascot } from "./SheepMascot.tsx";
@@ -139,7 +140,10 @@ export function relayTabPcs(devices: readonly SavedPc[], account: readonly MyPc[
 interface PhonePc {
   readonly serverId?: string | undefined;
   readonly key: string;
+  /** the name the row goes by, with its tail where it has one ("cursor · 4cf0"): what is searched, and what names it to a screen reader */
   readonly name: string;
+  /** the start of its relay ID, where another row has the same name (pcNames.ts), drawn whole after the name */
+  readonly tail?: string | undefined;
   readonly way: PcWay;
   /** a PC saved by several ways: each, the first `way`, which Forget PCs lists one to a line, each with its own Forget */
   readonly ways?: readonly WayLine[];
@@ -200,16 +204,18 @@ function PcRow({ pc, editing = false, asking, onAsk, onKeep }: { readonly pc: Ph
   const tag = [...new Set((pc.ways ?? [{ way: pc.way }]).map((line) => line.way))].map(tagOf).join(" · ");
   const word = pc.word === undefined || pc.word === "unknown" ? null : pcWordText(pc.word, t);
   const dot = pc.word === "in-use" ? undefined : pc.dot;
+  // the name before its tail: the part a narrow row cuts, so the tail that tells twins apart stays whole (RelayShell.css)
+  const core = pc.tail === undefined ? pc.name : pc.name.slice(0, pc.name.length - ` · ${pc.tail}`.length);
   const inside = (
     <>
       <span className="my-pc-text">
-        <span className="relay-add-saved-name">{pc.name}</span>
+        <span className="relay-add-saved-name"><span className="my-pc-name">{core}</span><NameTail tail={pc.tail} /></span>
         <span className="phone-pc-meta">
           <span className="phone-pc-tag">{tag}</span>
           {pc.address !== undefined && pc.address !== pc.name && <span className={pc.ways !== undefined ? "my-pc-address my-pc-address-more" : "my-pc-address"}>{atDots(pc.address)}</span>}
         </span>
+        {word !== null && <span className="relay-add-saved-note my-pc-state" data-pc-state={pc.word}>{dot && <StatusDot state={dot} size="inline" />}{word}</span>}
       </span>
-      {word !== null && <span className="relay-add-saved-note my-pc-state" data-pc-state={pc.word}>{dot && <StatusDot state={dot} size="inline" />}{word}</span>}
       {!editing && <ChevronRight className="relay-shell-pc-glyph" aria-hidden="true" />}
     </>
   );
@@ -518,7 +524,7 @@ export function MyPcs({ devices, accountPcs = null, knownPcs, accountUnread = fa
   const grouped: PhonePc[] = onePcRows(relayTabPcs(devices, accountPcs, removed, checked, { known: knownPcs, unread: accountUnread, failed: keptOpenFailure, removals }), tailscaleFirst).map((group) =>
     group.phones.length === 0 && group.relay ? fromRelay(group.relay) : group.relay === undefined && group.phones.length === 1 ? fromPhone(group.phones[0]!) : together(group));
   const tails = nameTails(grouped.map((pc) => ({ key: pc.key, name: pc.name, serverId: pc.serverId })));
-  const rows = grouped.map((pc) => ({ ...pc, name: tailedName(pc.name, tails.get(pc.key)) }));
+  const rows = grouped.map((pc) => ({ ...pc, name: tailedName(pc.name, tails.get(pc.key)), tail: tails.get(pc.key) }));
   // what Forget PCs can forget here: a row's own Forget, or a line's of a row of several
   const forgets = rows.flatMap((row) => row.ways === undefined ? (row.forget ? [row.key] : []) : row.ways.flatMap((line) => line.forget ? [line.key] : []));
   const forgettable = forgets.length > 0;

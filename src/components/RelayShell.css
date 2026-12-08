@@ -184,7 +184,8 @@
 }
 
 /* a PC's row (ConnectStart PcRow): its name over the way it connects and its state word, the chevron at the end of the
-   link; the name has the whole first line, so a long one is cut only when it does not fit there */
+   link. The name has the whole first line, so a long one is cut only when it does not fit there; the way tag and the
+   state word share the second line, and a word too long for what the tag leaves goes under the tag, never over it */
 .my-pc {
   display: grid;
   grid-column: 1 / -1;
@@ -199,10 +200,9 @@
 .my-pc > .relay-add-saved-pc {
   grid-column: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  grid-template-areas: "name name chevron" "meta state chevron";
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: var(--space-1) var(--space-3);
+  gap: var(--space-3);
   width: 100%;
   padding: var(--space-3) var(--space-4);
   border: 0;
@@ -212,18 +212,40 @@
   cursor: pointer;
 }
 
-.my-pc-text { display: contents; }
+/* the name, then the way tag and the state word, as lines of text that wrap: the word at the end of the tag's line
+   while it fits there, on a line of its own under it when not */
+.my-pc-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
 
-/* a long name keeps to one line and ends in an ellipsis, as a name does everywhere else, never broken mid-word */
+/* a long name keeps to one line and ends in an ellipsis, as a name does everywhere else, never broken mid-word; a twin's
+   tail (cursor · 4cf0) stays whole however short the line, so the name before it is what gets cut */
 .my-pc-text > .relay-add-saved-name {
-  grid-area: name;
+  display: flex;
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.relay-add-saved-name > .my-pc-name {
+  min-width: 0;
   overflow: hidden;
   overflow-wrap: normal;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.my-pc > .relay-add-saved-pc > .relay-shell-pc-glyph { grid-area: chevron; }
+/* the tail starts with " · ", whose space a flex item would drop */
+.relay-add-saved-name > .relay-shell-pc-tail {
+  flex: none;
+  white-space: pre;
+}
+
+.my-pc > .relay-add-saved-pc > .relay-shell-pc-glyph { grid-column: 2; }
 
 /* a row with nothing beside its link (no More ways, no Forget) keeps the whole row: the column another row's More ways
    takes is never taken from it */
@@ -233,7 +255,6 @@
 
 .phone-pc-meta {
   display: flex;
-  grid-area: meta;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1) var(--space-2);
@@ -263,12 +284,15 @@
   display: none;
 }
 
-.my-pc-state {
+/* a word wider than the whole line (a long translation on a narrow phone) wraps its own text rather than leave the row,
+   its dot on the first line */
+.my-pc-text > .my-pc-state {
   display: inline-flex;
-  grid-area: state;
-  align-items: center;
+  align-items: baseline;
   gap: var(--space-1);
   margin-inline: 0;
+  min-width: 0;
+  white-space: normal;
 }
 
 /* the PC whose More opened My PCs: the word on the accent's tint, as a selected row says it */
@@ -799,11 +823,6 @@
 
   .connect-add-side > .connect-start-head > .connect-start-title {
     font-size: var(--fs-lg);
-  }
-
-  /* beside Add a PC the list is wide enough for the state word on the name's line */
-  .connect-desk .my-pc > .relay-add-saved-pc {
-    grid-template-areas: "name state chevron" "meta meta meta";
   }
 
   .connect-desk .my-pc-address-more {
