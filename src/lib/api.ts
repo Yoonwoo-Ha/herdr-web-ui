@@ -528,8 +528,8 @@ const LOCALIZED_ERRORS: Readonly<Record<string, () => string>> = {
   pc_add_account_unavailable: () => t("Can't add a PC right now. Try again in a moment."),
   remote_response_too_large: () => t("The other PC's answer was larger than this app accepts"),
   remote_response_invalid: () => t("The other PC's answer could not be read"),
-  // what a PC answers a device it refuses: where the act can be done instead (server/devices.ts, server/auth.ts,
-  // server/account/dispatch-rights.ts), so a dialog never shows the PC's own English
+  // what a PC answers a device it refuses: where the act can be done instead (server/devices.ts, server/auth.ts; local_only
+  // from a PC from before account devices had a paired device's rights), so a dialog never shows the PC's own English
   older_device: () => t("Remove it on that PC, or from a device that was added to that PC before it."),
   local_required: () => t("Do this on that PC itself."),
   local_only: () => t("This can only be done on that PC itself."),

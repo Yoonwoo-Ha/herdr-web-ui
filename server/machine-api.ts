@@ -1,6 +1,6 @@
 import { shownPairings, subscribeMachineEvents } from "./machine-events.ts";
 import { wireMachine, wireMachineEvent, type WireMachine } from "../shared/compact-agents.ts";
-import { isForwardBind, LOCAL_MACHINE, type DevicePairedEvent, type DevicePairedSeenEvent, type DeviceRemovedEvent, type Machine, type MachineForwardRequest, type MachineForwardResponse, type MachineRoster, type PcInstallJob, type PcInstallRequest, type PcUpdateAll, type PcUpdateStarted, type PendingRedemptionsEvent, type RelayPairingsEvent, type RemotePairingsEvent, type SetupAction, type SetupRequest } from "../shared/machines.ts";
+import { isForwardBind, type DevicePairedEvent, type DevicePairedSeenEvent, type DeviceRemovedEvent, type MachineForwardRequest, type MachineForwardResponse, type MachineRoster, type PcInstallJob, type PcInstallRequest, type PcUpdateAll, type PcUpdateStarted, type PendingRedemptionsEvent, type RelayPairingsEvent, type RemotePairingsEvent, type SetupAction, type SetupRequest } from "../shared/machines.ts";
 import type { AgentRowTokens } from "../shared/pane-tokens.ts";
 import type { SharedPreferences } from "../shared/preferences.ts";
 import type { PanePromptResponse, SessionSnapshot } from "../shared/protocol.ts";
@@ -22,9 +22,6 @@ import { ADDRESS_PC_WORDS, AddressPcError } from "./address-pc.ts";
 
 const fail = (code: string, message: string, status: number) => jsonResponse({ error: { code, message } }, status);
 
-/** The PCs an account-joined device is told, over its terminal socket or GET /api/machines: this PC's own row alone. */
-export const accountRoster = (layout: AgentRowTokens | null, machines: Machine[]): Machine[] =>
-  withoutHiddenTokens(layout, machines.filter((machine) => machine.id === LOCAL_MACHINE));
 /**
  * Updating this PC's PCs, as switching its own runtime (dispatch.ts): only its owner, from this app's own page (the
  * update header, same origin, no query).
@@ -211,8 +208,7 @@ export async function handleMachineRequest(request: Request, manager: MachineMan
   owner = false,
   /** OVIS_ACCOUNT_OPENS_ALL is on here: only then does the roster carry a block to another PC's account records */
   accountOpensAll = false, source?: Pick<DeviceStore, "accountPolicyActive" | "accountError">,
-  /** an account-joined device (DeviceStore.isAccountRow): its roster is accountRoster, and no PC's boot is proved for it */
-  accountRow = false, ovisPort?: number, ownWindow = false): Promise<Response> {
+  ovisPort?: number, ownWindow = false): Promise<Response> {
   const url = new URL(request.url);
   const windowPc = WINDOW_PC_PATH.exec(url.pathname)?.[1];
   if (windowPc && !ownWindow) return windowPcOnly();
@@ -256,12 +252,11 @@ export async function handleMachineRequest(request: Request, manager: MachineMan
       // (withoutHiddenTokens), and without a PC's own agent_refs (wireMachine)
       // the PCs the own window opened are that window's alone (machine-events.ts `hidden`)
       const listed = () => ownWindow ? shownPairings(manager.list()) : manager.list().filter((machine) => !manager.ownWindowDrives(machine.id));
-      const shown = () => (accountRow ? accountRoster : withoutHiddenTokens)(herdrSidebar?.get() ?? null, listed()).map((machine) => wireMachine(machine, false));
+      const shown = () => withoutHiddenTokens(herdrSidebar?.get() ?? null, listed()).map((machine) => wireMachine(machine, false));
       if (asked.length === 0) {
         if (url.searchParams.get("compact_agents") !== "1") return jsonResponse({ machines: shown() } satisfies MachineRoster);
         return jsonResponse({ machines: shown().map((machine) => wireMachine(machine, true)) } satisfies { machines: WireMachine[] });
       }
-      if (accountRow) return fail("local_only", "An account-joined device cannot do this from afar", 403);
       if (asked.length > 1 || asked[0] === "") return fail("invalid_query", "verify_source_boot names one PC", 400);
       const machineId = asked[0]!;
       const proof = await manager.verifySourceBoot(machineId, request.signal);

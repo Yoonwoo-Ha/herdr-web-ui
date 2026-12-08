@@ -2087,7 +2087,7 @@ describe("preferences sync real send path", () => {
     expect(bodies).toHaveLength(1);
   });
 
-  // an account-joined device's stream (server/core/connections.ts localRoster) carries no preferences document
+  // an account-joined device's stream on an older PC carries no preferences document
   it("sends an unrefused edit made while disconnected when the reopened stream carries no opening document", async () => {
     const client = await open();
     clients.splice(clients.indexOf(client), 1);

@@ -399,7 +399,7 @@ export function usePreferencesSync(enabled: boolean): PreferencesSync {
     streamClosed.current = false;
     setStreamLost(false);
     // only a refused change waits for the opening document (a newer save made elsewhere wins over it): an
-    // account-joined device's stream carries none (server/core/connections.ts localRoster), so the rest goes now
+    // account-joined device's stream on a PC from before such devices had a paired device's rights carries none, so the rest goes now
     awaitingDocumentRef.current = refused.current !== null;
     setAwaitingDocument(awaitingDocumentRef.current);
     if (!awaitingDocumentRef.current) { resume(); return; }

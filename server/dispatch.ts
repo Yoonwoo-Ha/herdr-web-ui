@@ -10,7 +10,6 @@ import { handleIntegrationsRequest } from "./integrations-routes.ts";
 import type { OrderSequence } from "./order-sequence.ts";
 import type { BrowserPaneSteps, HealthAuth, ObservedIngress, SecuritySummary, SessionSnapshot } from "../shared/protocol.ts";
 import { DEFAULT_PORT } from "../shared/protocol.ts";
-import type { Machine } from "../shared/machines.ts";
 import { authClient, deviceAuthorizationValue, deviceCookieValue, bearerMatches, handleAuthRequest, isAuthenticated, isSecureRequest, parseCookies, presentedToken, presentedTokenHeld, recordPresentedTokenFailure, requiresAuth, unauthorizedJson, windowSecretMatches } from "./auth.ts";
 import { bindScope, cameThroughProxy, decideAccess, decideMachineAccess, forwardingHeaders, inTailnet, isLoopbackAddress, isServeOwnerRequest, lanExposed, machineForwardingHeaders, observedIngress, ownerAccess } from "./access.ts";
 import { type DeviceStore, handleDeviceRequest, newStreamKey, streamCookie, streamKeys, type DeviceMatch } from "./devices.ts";
@@ -70,7 +69,6 @@ import { handleAccountRequest } from "./account/routes.ts";
 import type { AccountMailbox } from "./account/mailbox.ts";
 import type { AccountMove } from "./account/account-move.ts";
 import type { accountRowsFor } from "./account/account-devices.ts";
-import { accountDispatchRefusal } from "./account/dispatch-rights.ts";
 import type { RelayService } from "./relay/service.ts";
 import { handleTelemetryRequest, visitSurface } from "./telemetry.ts";
 import type { TelemetryIngress } from "../shared/telemetry.ts";
@@ -85,8 +83,8 @@ import { handleMemoryRequest } from "./memory/routes.ts";
 import { BRIDGE_PROTOCOL } from "../shared/machines.ts";
 import { bridgeIdentity } from "./bridge.ts";
 import { discoverHerdrSessions } from "./herdr-discovery.ts";
-import { ACCOUNT_PC_OWNER_ONLY, accountRoster, handleMachineRequest, nonCanonicalPath, slowMachinePath, WINDOW_PC_PATH, windowPcOnly, type EventStreamBudget } from "./machine-api.ts";
-import { machinePairingEvents, remotePairingEvents } from "./machine-pairing-events.ts";
+import { ACCOUNT_PC_OWNER_ONLY, handleMachineRequest, nonCanonicalPath, slowMachinePath, WINDOW_PC_PATH, windowPcOnly, type EventStreamBudget } from "./machine-api.ts";
+import { machinePairingEvents } from "./machine-pairing-events.ts";
 import { handleJoinSeen, JOIN_SEEN_PATH, type JoinNotices, type JoinViewer } from "./join-notices.ts";
 import { handleSessionHistoryRequest, handleSessionResumeRequest, SESSION_HISTORY_PATH, SESSION_RESUME_PATH } from "./session-history-routes.ts";
 import type { PiSessionReader } from "./pi-session-metadata.ts";
@@ -248,7 +246,14 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
   const windowPcAction = WINDOW_PC_PATH.exec(pathname)?.[1];
   const machineAsked = /^\/api\/machines\/([^/]+)(?:\/|$)/.exec(pathname)?.[1];
   const mutating = !["GET", "HEAD", "OPTIONS"].includes(request.method);
-  // A relay principal is never the own window. Answer these before the account row's narrower route gate.
+  // an account-joined device has a paired device's rights while the account lists it with the key it signed in with
+  if (ctx.peer.kind === "relay" && devices.isAccountRow(ctx.peer.device.id)) {
+    const row = ctx.services.accountRows?.row(ctx.peer.device.id);
+    if (!row || row.key !== ctx.peer.key || !devices.canDrive(row.id)) {
+      return jsonResponse({ error: { code: "not_listed", message: "This device is not on this PC's account list" } }, 403);
+    }
+  }
+  // A relay principal is never the own window.
   if (relayPeer && windowPcAction) {
     setRequestRoute(pathname);
     return windowPcOnly();
@@ -261,8 +266,6 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
   if (["/api/account/approval", "/api/account/lock", "/api/account/unlock"].includes(pathname)) {
     return jsonResponse({ error: { code: "not_found", message: `unknown endpoint ${pathname}` } }, 404);
   }
-  const accountRefusal = accountDispatchRefusal(request, ctx);
-  if (accountRefusal !== null) return accountRefusal;
   // the machine profile on TCP: its liveness for every caller; no credential or header of the request is read
   if (options.profile === "machine" && relayPeer === undefined && ctx.ownerSocket !== true) return machineTcpAnswer(request, pathname);
   // an act waiting for this PC's screen is answered there alone (server/account/local-confirm.ts): every caller of a
@@ -654,7 +657,7 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
       const endsWith = deviceId ? (close: () => void) => devices.onRevoke(deviceId, close) : openAccess ? (close: () => void) => devices.endWithGate(close) : portalRecheckMs !== undefined ? (close: () => void) => { const timer = setTimeout(close, portalRecheckMs); return () => clearTimeout(timer); } : undefined;
       // and with a lock, when what let it in is a grant the lock refuses, or with a block of the tailnet node it came from
       const ends = untilRefused === undefined ? endsWith : (close: () => void) => { const stops = [untilRefused(close), endsWith?.(close)]; return () => { for (const stop of stops) stop?.(); }; };
-      const response = await handleMachineRequest(request, machines, ends, preferences, readOnly, herdrSidebar, seen, pairings, ctx.relayBodyBudget, ownerAccess(access), devices.opensAll(), devices, relayPeer !== undefined && devices.isAccountRow(relayPeer.id), ctx.port, windowCredential);
+      const response = await handleMachineRequest(request, machines, ends, preferences, readOnly, herdrSidebar, seen, pairings, ctx.relayBodyBudget, ownerAccess(access), devices.opensAll(), devices, ctx.port, windowCredential);
       response.headers.set("cache-control", "no-store");
       if (issuedKey !== null && response.ok) response.headers.append("set-cookie", streamCookie(issuedKey, isSecureRequest(request)));
       return response;
@@ -696,14 +699,7 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
     const observed = surface === false ? undefined : requestIngress(false);
     const ingress: TelemetryIngress | undefined = observed === "direct" ? (loopback ? "local" : "lan") : observed;
     // Reuse the terminal socket for the same authorized event document as /api/machines/events.
-    const listed = devices.isAccountRow(deviceId ?? "");
-    const eventsEnabled = !bridgeAuthorized && process.env["OVIS_MACHINE_EVENTS_WS"] !== "0";
-    const useMachineEvents = machines && eventsEnabled && !listed;
-    const localRoster = machines && eventsEnabled && listed ? (tell: (rows: Machine[]) => void) => machines.subscribe(event => {
-      if (event.type === "machines") tell(accountRoster(herdrSidebar.get(), event.machines));
-    }) : undefined;
-    // a device of the account's list hears the joins that wait at this PC over the same socket, when it may let one in
-    const listJoins = localRoster ? remotePairingEvents(ctx) : undefined;
+    const useMachineEvents = machines && !bridgeAuthorized && process.env["OVIS_MACHINE_EVENTS_WS"] !== "0";
     const presentedKeys = streamKeys(request);
     const issuedKey = useMachineEvents && presentedKeys.length === 0 ? newStreamKey() : null;
     const keys = issuedKey === null ? presentedKeys : [issuedKey];
@@ -715,7 +711,7 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
       pairings: machinePairingEvents(ctx, access, keys, joinViewer),
     } : undefined;
     const managedReceipts = options.bridgeOnly === true && ctx.peer.kind !== "relay" && bearerMatches(request, token);
-    const upgraded = ctx.upgrade(request, { headers, data: connectionData({ machineEvents, localRoster, listJoins, deviceId, commandBrowser, managedReceipts, ...(ctx.peer.kind === "relay" && ctx.peer.device.id === deviceId && ctx.peer.key ? { provedKey: ctx.peer.key } : {}), readOnly, ...(openAccess && !bridgeAuthorized ? { open: true } : {}), bridge: bridgeAuthorized, ...(surface ? { surface } : {}), ...(ingress === undefined ? {} : { ingress }), ...recheck, ...(untilRefused ? { untilLock: untilRefused } : {}) }) });
+    const upgraded = ctx.upgrade(request, { headers, data: connectionData({ machineEvents, deviceId, commandBrowser, managedReceipts, ...(ctx.peer.kind === "relay" && ctx.peer.device.id === deviceId && ctx.peer.key ? { provedKey: ctx.peer.key } : {}), readOnly, ...(openAccess && !bridgeAuthorized ? { open: true } : {}), bridge: bridgeAuthorized, ...(surface ? { surface } : {}), ...(ingress === undefined ? {} : { ingress }), ...recheck, ...(untilRefused ? { untilLock: untilRefused } : {}) }) });
     if (upgraded) return undefined;
     return new Response("websocket upgrade required", { status: 426 });
   }

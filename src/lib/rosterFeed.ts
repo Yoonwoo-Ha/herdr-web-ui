@@ -45,8 +45,8 @@ export function keepRosterFeed(socket: MachineEventSocket, source: RosterSource,
 
 /**
  * The roster's stream, or its read in its place, once a PC's socket no longer carries its events: a PC ends them once its
- * roster outgrows what it queues for a slow carrier, and refuses the stream to a device the account let in (local_only,
- * server/account/dispatch-rights.ts), whose one roster read there is GET /api/machines. From the stream's first failure
+ * roster outgrows what it queues for a slow carrier, and a PC from before account devices had a paired device's rights
+ * refuses the stream to a device the account let in (local_only), whose one roster read there is GET /api/machines. From the stream's first failure
  * until it opens, that read is made every ROSTER_POLL_MS and told as the stream's roster. A PC that named that read when it
  * ended the events (`use: "poll"`) is never asked for the stream: the reads begin at once. `polling` is told each time the
  * reads start or stop standing in for the stream, so a header can say the roster is read, not pushed.

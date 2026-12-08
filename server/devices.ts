@@ -1980,7 +1980,7 @@ export class DeviceStore {
 
 
 
-  /** Whether `id` is an account-joined row (S2-26): its every route goes through accountRowMay. */
+  /** Whether `id` is an account-joined row (S2-26): it has a paired device's rights while it is listed (dispatch.ts). */
   isAccountRow(id: string): boolean { return !this.devices.some((d) => d.id === id) && (this.joinedRows?.row(id) ?? null) !== null; }
 
   /**

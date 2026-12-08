@@ -10,11 +10,11 @@ import type { ServerMessage } from "../../shared/protocol.ts";
 import type { SharedPreferences } from "../../shared/preferences.ts";
 import type { AgentInfo, HerdrPane, SessionSnapshot } from "../../shared/protocol.ts";
 import { expandMachineEvent, type WireMachineEvent } from "../../shared/compact-agents.ts";
-import type { Machine, MachineEvent } from "../../shared/machines.ts";
-import { backlog, type Client, connectionData, connectionOf, createConnections, drainMachineEvents, send, setMachineEvents, type SocketData } from "./connections.ts";
+import type { MachineEvent } from "../../shared/machines.ts";
+import { backlog, type Client, connectionData, connectionOf, createConnections, drainMachineEvents, send, setMachineEvents } from "./connections.ts";
 import { withTempDir } from "../../shared/fs-test-helpers.ts";
 
-function harness({ deviceId, readOnly = false, relay, revokedAlready = false, store, machineEvents, localRoster, listJoins, open = false }: { deviceId?: string; readOnly?: boolean; relay?: MachineRelay; revokedAlready?: boolean; store?: DeviceStore; open?: boolean; machineEvents?: MachineEventDocument; localRoster?: SocketData["localRoster"]; listJoins?: SocketData["listJoins"] } = {}) {
+function harness({ deviceId, readOnly = false, relay, revokedAlready = false, store, machineEvents, open = false }: { deviceId?: string; readOnly?: boolean; relay?: MachineRelay; revokedAlready?: boolean; store?: DeviceStore; open?: boolean; machineEvents?: MachineEventDocument } = {}) {
   const log: string[] = [];
   const revocations: (() => void)[] = [];
   const devices = store ?? {
@@ -26,7 +26,7 @@ function harness({ deviceId, readOnly = false, relay, revokedAlready = false, st
   } as unknown as DeviceStore;
   const pending = { close: () => log.push("pending closed") } as unknown as PendingInputs<Client, never>;
   const client = {
-    data: connectionData({ deviceId, readOnly, ...(relay ? { relay } : {}), ...(machineEvents ? { machineEvents } : {}), ...(localRoster ? { localRoster } : {}), ...(listJoins ? { listJoins } : {}), ...(open ? { open: true } : {}) }),
+    data: connectionData({ deviceId, readOnly, ...(relay ? { relay } : {}), ...(machineEvents ? { machineEvents } : {}), ...(open ? { open: true } : {}) }),
     readyState: WebSocket.OPEN,
     close: (code?: number, reason?: string) => log.push(`closed ${code} ${reason}`),
     getBufferedAmount: () => 0,
@@ -455,70 +455,77 @@ it("ends the machine-event subscription, never the terminal connection, when the
   expect(sent).toEqual(["machine-event", "machine-events-ended"]);
 });
 
-it("tells an account's device that asked for notice each roster's revision, never the roster, and still passes its pairings", () => {
-  const machines: Machine[] = [{ id: "local", name: "PC", kind: "local", enabled: true, state: "connected", error: null, snapshot: null }];
-  let roster: ((rows: Machine[]) => void) | undefined;
-  let joins: ((event: MachineEvent) => void) | undefined;
-  const { client } = harness({ localRoster: (tell) => { roster = tell; tell(machines); return () => {}; }, listJoins: (tell) => { joins = tell; return () => {}; } });
+/** A machine event document whose rosters the test tells (each a new one, as the document sends no repeat) and whose pairings it passes. */
+type PairingEvent = Parameters<Parameters<NonNullable<MachineEventDocument["pairings"]>["subscribe"]>[0]>[0];
+
+function toldDocument() {
+  let roster: (event: MachineEvent) => void = () => {};
+  let joins: (event: PairingEvent) => void = () => {};
+  let told = 0;
+  const machineEvents: MachineEventDocument = {
+    manager: { subscribe: (listener) => { roster = listener; return () => {}; }, list: () => [] },
+    pairings: { subscribe: (listener) => { joins = listener; return () => {}; } },
+  };
+  const tell = () => roster({ type: "machines", machines: [{ id: "local", name: `PC ${++told}`, kind: "local", enabled: true, state: "connected", error: null, snapshot: null }] });
+  return { machineEvents, tell, join: (event: PairingEvent) => joins(event) };
+}
+
+it("tells a connection that asked for notice each roster's revision, never the roster, and still passes its pairings", () => {
+  const document = toldDocument();
+  const { client } = harness({ machineEvents: document.machineEvents });
   const sent: unknown[] = [];
   Object.assign(client, { send: (raw: string) => { sent.push(JSON.parse(raw)); return raw.length; } });
   setMachineEvents(client, true, true, true);
-  roster!(machines);
-  const paired = { type: "device-paired", device: { device_id: "d1" } } as unknown as MachineEvent;
-  joins!(paired);
+  document.tell();
+  document.tell();
+  const paired = { type: "device-paired", device: { device_id: "d1" } } as unknown as PairingEvent;
+  document.join(paired);
   expect(sent).toEqual([{ type: "machines-changed", revision: 1 }, { type: "machines-changed", revision: 2 }, { type: "machine-event", event: paired }]);
 });
 
 it("keeps a notice a full socket refused and sends the newest revision once the socket drains, never ending the subscription", () => {
-  const machines: Machine[] = [{ id: "local", name: "PC", kind: "local", enabled: true, state: "connected", error: null, snapshot: null }];
-  let roster: ((rows: Machine[]) => void) | undefined;
-  const { client } = harness({ localRoster: (tell) => { roster = tell; return () => {}; } });
+  const document = toldDocument();
+  const { client } = harness({ machineEvents: document.machineEvents });
   const sent: unknown[] = [];
   // a slow carrier's socket, its queue full of terminal output: it refuses every frame until it drains
   let full = true;
   Object.assign(client, { send: (raw: string) => { if (full) return 0; sent.push(JSON.parse(raw)); return raw.length; } });
   setMachineEvents(client, true, true, true);
-  roster!(machines);
-  roster!(machines);
-  roster!(machines);
+  document.tell();
+  document.tell();
+  document.tell();
   expect(sent).toEqual([]);
   full = false;
   drainMachineEvents(client);
   expect(sent).toEqual([{ type: "machines-changed", revision: 3 }]);
   // nothing waits once it was told
   drainMachineEvents(client);
-  roster!(machines);
+  document.tell();
   expect(sent).toEqual([{ type: "machines-changed", revision: 3 }, { type: "machines-changed", revision: 4 }]);
 });
 
 it("drops a refused roster notice when the subscription ends: a later drain sends nothing", () => {
-  let roster: ((rows: Machine[]) => void) | undefined;
-  const { client } = harness({ localRoster: (tell) => { roster = tell; return () => {}; } });
+  const document = toldDocument();
+  const { client } = harness({ machineEvents: document.machineEvents });
   const sent: unknown[] = [];
   let full = true;
   Object.assign(client, { send: (raw: string) => { if (full) return 0; sent.push(JSON.parse(raw)); return raw.length; } });
   setMachineEvents(client, true, true, true);
-  roster!([{ id: "local", name: "PC", kind: "local", enabled: true, state: "connected", error: null, snapshot: null }]);
+  document.tell();
   setMachineEvents(client, false);
   full = false;
   drainMachineEvents(client);
   expect(sent).toEqual([]);
 });
 
-it("names the roster read to turn to when it ends machine events: GET /api/machines for an account's device, the event stream for the rest", () => {
+it("names the event stream to turn to when it ends machine events", () => {
   const roster: MachineEvent = { type: "machines", machines: [{ id: "local", name: "PC", kind: "local", enabled: true, state: "connected", error: null, snapshot: null }] };
-  const ended = (fields: { machineEvents?: MachineEventDocument; localRoster?: SocketData["localRoster"] }) => {
-    const { client } = harness(fields);
-    const sent: unknown[] = [];
-    // the socket refuses the roster, as a carrier with 64 KiB queued does
-    Object.assign(client, { send: (raw: string) => { const frame = JSON.parse(raw) as ServerMessage; sent.push(frame); return frame.type === "machine-event" ? 0 : 1; } });
-    setMachineEvents(client, true, true);
-    return sent.filter((frame) => (frame as ServerMessage).type !== "machine-event");
-  };
-  // the account-row gate refuses /api/machines/events to such a device (dispatch-rights.ts, local_only)
-  expect(ended({ localRoster: (tell) => { tell(roster.machines); return () => {}; } })).toEqual([{ type: "machine-events-ended", use: "poll" }]);
-  expect(ended({ machineEvents: { manager: { subscribe: (listener) => { listener(roster); return () => {}; }, list: () => [] } } }))
-    .toEqual([{ type: "machine-events-ended", use: "sse" }]);
+  const { client } = harness({ machineEvents: { manager: { subscribe: (listener) => { listener(roster); return () => {}; }, list: () => [] } } });
+  const sent: ServerMessage[] = [];
+  // the socket refuses the roster, as a carrier with 64 KiB queued does
+  Object.assign(client, { send: (raw: string) => { const frame = JSON.parse(raw) as ServerMessage; sent.push(frame); return frame.type === "machine-event" ? 0 : 1; } });
+  setMachineEvents(client, true, true);
+  expect(sent.filter((frame) => frame.type !== "machine-event")).toEqual([{ type: "machine-events-ended", use: "sse" }]);
 });
 
 it("a revoke ends the connection with 1008 and leaves its pending input to the socket's close", () => {

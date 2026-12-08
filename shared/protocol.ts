@@ -1621,8 +1621,8 @@ export type MachineEventsFallback = "sse" | "poll";
 export type ServerMessage =
   | { type: "machine-event"; event: MachineEvent }
   /** the subscription ended because a machine event would overrun this socket's output budget: the page takes them over SSE
-   * until its next connection, or, `use: "poll"`, reads GET /api/machines instead, the one roster read this PC allows a device
-   * the account let in (server/account/dispatch-rights.ts refuses it the stream as local_only). Older PCs name nothing. */
+   * until its next connection, or, `use: "poll"`, reads GET /api/machines instead, which a PC from before account devices
+   * had a paired device's rights names for one the account let in (it refused that device the stream). Older PCs name nothing. */
   | { type: "machine-events-ended"; use?: MachineEventsFallback }
   /** the roster changed (a subscription that asked for `notify`): `revision` counts this subscription's rosters from 1 */
   | { type: "machines-changed"; revision: number }

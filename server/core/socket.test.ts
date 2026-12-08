@@ -4,7 +4,7 @@ import type { SessionSnapshot } from "../../shared/protocol.ts";
 import { OUTPUT_HARD_BYTES } from "../output-window.ts";
 import { MachineRelay } from "../machine-relay.ts";
 import type { MachineManager } from "../machines.ts";
-import type { Machine } from "../../shared/machines.ts";
+import type { Machine, MachineEvent } from "../../shared/machines.ts";
 import { type Client, connectionData } from "./connections.ts";
 import { createSocket } from "./socket.ts";
 
@@ -30,8 +30,9 @@ it("sends a roster notice the socket refused once the socket drains", async () =
   let roster: ((rows: Machine[]) => void) | undefined;
   let full = true;
   const sent: unknown[] = [];
+  const machineEvents = { manager: { subscribe: (listener: (event: MachineEvent) => void) => { roster = (machines) => listener({ type: "machines", machines }); return () => {}; }, list: () => [] } };
   const client: Client = {
-    data: connectionData({ deviceId: undefined, readOnly: false, localRoster: (tell) => { roster = tell; return () => {}; } }), readyState: WebSocket.OPEN, getBufferedAmount: () => 0,
+    data: connectionData({ deviceId: undefined, readOnly: false, machineEvents }), readyState: WebSocket.OPEN, getBufferedAmount: () => 0,
     send: (raw: string) => { if (full) return 0; sent.push(JSON.parse(raw)); return raw.length; }, close: () => {},
   };
   await handler.message(client, JSON.stringify({ type: "machine-events", enabled: true, compact_agents: true, notify: true }));

@@ -1,9 +1,11 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { handleRequest, type ServerContext } from "../dispatch.ts";
+import { writePrivateState } from "../private-state.ts";
 import { ACCOUNT, createListedPc } from "./listed-pc.test-helpers.ts";
-import { accountRouteAction, accountRouteGuard } from "./account-row-rights.ts";
-import { DISPATCH_MUTATIONS, RELAY_CONTROLS, TAILSCALE_CONTROLS } from "../dispatch-routes.ts";
-import { relayConnection } from "../relay/test-helpers.ts";
+import { RELAY_CONTROLS, TAILSCALE_CONTROLS } from "../dispatch-routes.ts";
+import { relayConnection, relayFixture } from "../relay/test-helpers.ts";
 import { ask, phone } from "./pairing.test-helpers.ts";
 
 const closes: (() => void)[] = [];
@@ -26,13 +28,18 @@ test("R1/T37: a signed-in listed row can Revoke both a newer listing and an olde
   expect(fixture.app.context.services.devices.has(member.id)).toBe(false);
 });
 
-async function listedDispatcher() {
-  const { fixture, device, serverId } = await createListedPc(close => closes.push(close));
-  const ctx: ServerContext = {
-    ...fixture.app.context,
-    peer: { kind: "relay", device: { id: device.id, label: "Laptop", role: "drive" }, key: device.publicKey, sessionId: "test", serverId },
+/** The context dispatch gets for each request of a relay session that signed in as row `id` with `key`. */
+function relaySession(app: ReturnType<typeof relayFixture>["app"], id: string, key: string, serverId: string): ServerContext {
+  return {
+    ...app.context,
+    peer: { kind: "relay", device: { id, label: "Laptop", role: "drive" }, key, sessionId: "test", serverId },
     timeout() {}, requestIP: () => null, upgrade: () => false,
   };
+}
+
+async function listedDispatcher() {
+  const { fixture, device, serverId } = await createListedPc(close => closes.push(close));
+  const ctx = relaySession(fixture.app, device.id, device.publicKey, serverId);
   const request = (method: string, path: string) => handleRequest(new Request(`https://relay.ovis.invalid${path}`, {
     method, headers: { "x-herdr-machine": "1", "x-herdr-update": "1" }, ...(method === "POST" ? { body: "{}" } : {}),
   }), ctx);
@@ -41,35 +48,50 @@ async function listedDispatcher() {
   return { rows, device, request, fixture, serverId, ctx };
 }
 
-test("R3: a signed-in account row renames only itself on this PC", async () => {
+async function preferences(ctx: ServerContext) {
+  const response = await handleRequest(new Request("https://relay.ovis.invalid/api/preferences"), ctx);
+  return { status: response?.status, code: response?.status === 200 ? undefined : (await response?.json())?.error?.code };
+}
+
+// relay/session.ts checks a row's standing for each new stream but compares no keys: dispatch's membership check does
+test("membership: a session whose proven key is not the listed row's key is refused not_listed on its next request", async () => {
+  const { fixture, device, serverId } = await createListedPc(close => closes.push(close));
+  expect(await preferences(relaySession(fixture.app, device.id, device.publicKey, serverId))).toEqual({ status: 200, code: undefined });
+  // a row's id comes from its key, so the row cannot take another key in place: this session proved one the row does not name
+  const other = await phone();
+  expect(await preferences(relaySession(fixture.app, device.id, other.spki, serverId))).toEqual({ status: 403, code: "not_listed" });
+});
+
+test.each(["hold", "expired"] as const)("membership: a listed row in state %s is refused not_listed on its next request", async (state) => {
+  const { fixture, device, serverId } = await createListedPc(close => closes.push(close));
+  expect(await preferences(relaySession(fixture.app, device.id, device.publicKey, serverId))).toEqual({ status: 200, code: undefined });
+  fixture.app.stop();
+  const file = join(fixture.stateDir, "account-devices.json");
+  const cached = JSON.parse(readFileSync(file, "utf8"));
+  // an older release's cache holds the row in that state until a whole read replaces it
+  writePrivateState(file, { ...cached, v: 1, devices: cached.devices.map((row: object) => ({ ...row, state, hold_until: null })) });
+  // the account service never answers, so no whole read makes the row live again while the request is made
+  const reopened = relayFixture(false, { stateDir: fixture.stateDir, accountOpensAll: true,
+    accountService: { url: "https://account.test", fetch: () => new Promise<Response>(() => {}) } });
+  closes.unshift(() => reopened.app.stop());
+  expect(reopened.app.context.services.accountRows?.row(device.id)).toMatchObject({ key: device.publicKey, state });
+  expect(await preferences(relaySession(reopened.app, device.id, device.publicKey, serverId))).toEqual({ status: 403, code: "not_listed" });
+});
+
+test("R3: a signed-in account row renames devices on this PC as a paired device does", async () => {
   const { fixture, device, member, serverId } = await createListedPc(close => closes.push(close));
   const link = await relayConnection(fixture, { serverId });
   await link.auth(device);
   const rename = (id: string) => ask(link, `/api/devices/${id}`, { method: "PATCH", body: { label: "Work laptop" } });
   const other = await rename(member.id);
-  expect([other.status, other.body.error?.code]).toEqual([403, "not_yours"]);
+  expect(other.status).toBe(200);
+  expect(other.body).toMatchObject({ id: member.id, label: "Work laptop" });
   const own = await rename(device.id);
   expect(own.status).toBe(200);
   expect(own.body).toMatchObject({ id: device.id, label: "Work laptop", role: "drive" });
   const { accountMailbox, accountRows } = fixture.app.context.services;
   expect(await accountMailbox.readSnapshot()).toMatchObject({ committed: true });
   expect(accountRows?.row(device.id)?.label).toBe("Work laptop");
-});
-
-test("R1-R10: only registered methods and explicitly allowed reads reach dispatch", async () => {
-  const { rows, device, request } = await listedDispatcher();
-  expect(rows.access(device.id)).toEqual({ ok: true });
-  expect((await request("GET", "/api/preferences"))?.status).toBe(200);
-  for (const [method, path] of [
-    ["POST", "/api/unregistered"], ["GET", "/api/unregistered"], ["PATCH", "/api/preferences"],
-    ["HEAD", "/api/preferences"], ["OPTIONS", "/api/preferences"], ["PUT", "/api/unregistered"],
-    ["DELETE", "/api/unregistered"], ["PATCH", "/api/unregistered"],
-    ["POST", "/api/machines/local/unregistered"], ["GET", "/api/machines/local/unregistered"],
-    ["GET", "/api/machines/local/machines/local/unregistered"], ["GET", "/ws?machine_id=other"],
-  ] as const) {
-    const response = await request(method, path);
-    expect({ method, path, status: response?.status }).toEqual({ method, path, status: 403 });
-  }
 });
 
 test("P5: an account device sees the browser this PC runs for its agents as it sees a pane, and gives files to a tab it holds", async () => {
@@ -79,27 +101,16 @@ test("P5: an account device sees the browser this PC runs for its agents as it s
     ["GET", "/api/browser/tabs"], ["GET", "/api/machines/local/browser/tabs"], ["GET", "/api/browser/tabs/T1/picture"],
     ["GET", "/api/browser/results"], ["GET", "/api/browser/results/R1"], ["POST", "/api/browser/tabs/T1/files"], ["PUT", "/api/browser/tabs/T1/files/0"],
   ] as const) {
-    // past the account gate: this PC answers it runs no browser of its own
+    // this PC answers it runs no browser of its own
     const response = await request(method, path);
     expect({ method, path, code: (await response?.json())?.error?.code }).toEqual({ method, path, code: "no_server_browser" });
   }
   expect((await request("GET", "/api/browser/live"))?.status).not.toBe(403);
   // what the agents did in a browser, told by a PC whatever browser it drives for them
   for (const path of ["/api/browser/steps", "/api/machines/local/browser/steps"]) expect(await (await request("GET", path))?.json()).toEqual({ panes: [] });
-  // downloading Chrome for this PC is its owner's
-  for (const method of ["GET", "POST"]) expect((await request(method, "/api/browser/chrome"))?.status).toBe(403);
 });
 
-test("R1-R10: every mutation registered by dispatch has an action or a proven handler guard", () => {
-  for (const [method, paths] of Object.entries(DISPATCH_MUTATIONS)) {
-    for (const path of paths) {
-      const pathname = path.replace(":id", "aaaaaaaaaaaaaaaa");
-      expect(accountRouteAction(method, pathname) !== null || accountRouteGuard(method, pathname), `${method} ${path}`).toBe(true);
-    }
-  }
-});
-
-test("R5, R6, R8: registered relay controls, the confirm page and the Tailscale controls refuse account-joined callers at their handler guards", async () => {
+test("R5, R6, R8: registered relay controls, the confirm page and the Tailscale controls refuse relayed callers at their handler guards", async () => {
   const { rows, device, request, ctx } = await listedDispatcher();
   expect(rows.access(device.id)).toEqual({ ok: true });
   for (const path of [...Object.values(RELAY_CONTROLS), "/api/account/confirm-page", ...Object.values(TAILSCALE_CONTROLS)]) {
@@ -108,10 +119,6 @@ test("R5, R6, R8: registered relay controls, the confirm page and the Tailscale 
     const code = path === RELAY_CONTROLS.pairing ? "account_required" : "local_required";
     expect(await response?.json(), path).toMatchObject({ error: { code } });
   }
-  const receipt = await request("POST", "/api/account/introduce");
-  expect(receipt?.status).toBe(403);
-  expect(await receipt?.json()).toMatchObject({ error: { code: "account_required" } });
-  expect((await request("GET", "/api/account/introduction"))?.status).toBe(404);
   const peerPush = await handleRequest(new Request("https://relay.ovis.invalid/api/usage/peer", {
     method: "POST",
     headers: { "content-type": "application/json", "x-herdr-machine": "1" },
@@ -122,125 +129,15 @@ test("R5, R6, R8: registered relay controls, the confirm page and the Tailscale 
   }), ctx);
   expect(peerPush?.status).toBe(403);
   expect(await peerPush?.json()).toMatchObject({ error: { code: "forbidden" } });
-  for (const method of ["PUT", "DELETE"]) {
-    const response = await request(method, "/api/alerts/webhook");
-    expect(response?.status).toBe(403);
-    expect(await response?.json()).toMatchObject({ error: { code: "member_required" } });
-  }
 });
 
-test("R5, R8, R9: PC maintenance and webhook require authority; push unsubscribe has an explicit action", () => {
-  for (const [method, path] of [
-    ["POST", "/api/runtime/move"], ["DELETE", "/api/runtime/move"], ["POST", "/api/runtime/move/install"],
-    ["POST", "/api/runtime/move/stop"], ["POST", "/api/runtime/move/stop-all"], ["POST", "/api/updates/cancel"],
-  ] as const) {
-    expect(accountRouteAction(method, path), `${method} ${path}`).toEqual({ action: "drive" });
-  }
-  for (const method of ["PUT", "DELETE"]) expect(accountRouteAction(method, "/api/alerts/webhook")).toEqual({ action: "webhook" });
-  expect(accountRouteAction("DELETE", "/api/push/subscribe")).toEqual({ action: "push_subscribe" });
+test("a listed account device can read the empty introduction but cannot write an introduction receipt", async () => {
+  const { request } = await listedDispatcher();
+  const receipt = await request("POST", "/api/account/introduce");
+  expect(receipt?.status).toBe(403);
+  expect(await receipt?.json()).toMatchObject({ error: { code: "account_required" } });
+  const introduction = await request("GET", "/api/account/introduction");
+  expect(introduction?.status).toBe(404);
+  expect(await introduction?.json()).toMatchObject({ error: { code: "introduction_none" } });
 });
 
-test("P5, R7, R9: signed-in account sees refusals instead of PC catalogs, remote routes or webhook writes", async () => {
-  const { rows, device, fixture, serverId } = await listedDispatcher();
-  expect(rows.access(device.id)).toEqual({ ok: true });
-  const link = await relayConnection(fixture, { serverId });
-  await link.auth(device);
-  expect((await ask(link, "/api/preferences")).status).toBe(200);
-  // P5: an ordinary drive read stays; Settings and the Setup Guide read where this PC answers
-  expect((await ask(link, "/api/access")).status).toBe(200);
-  for (const [path, method, code] of [
-    ["/api/unregistered", "GET", "account_route_denied"],
-    ["/api/unregistered", "POST", "account_route_denied"],
-    ["/api/alerts/webhook", "PUT", "member_required"],
-    ["/api/alerts/webhook", "DELETE", "member_required"],
-    ["/api/alerts/webhook", "POST", "member_required"],
-    ["/api/machines/events", "GET", "local_only"],
-    ["/api/preferences?machine_id=other", "GET", "local_only"],
-    ["/ws?machine_id=other", "GET", "local_only"],
-  ] as const) {
-    const response = await ask(link, path, { method, ...(method === "GET" ? {} : { body: {} }) });
-    expect({ status: response.status, code: response.body.error?.code }).toEqual({ status: 403, code });
-  }
-});
-
-test("R7: a local terminal upgrade grants no multi-PC event document", async () => {
-  const { rows, device, ctx } = await listedDispatcher();
-  expect(rows.access(device.id)).toEqual({ ok: true });
-  expect(ctx.services.core.machines).not.toBeNull();
-  const grants: boolean[] = [];
-  const response = await handleRequest(new Request("https://relay.ovis.invalid/ws"), {
-    ...ctx, upgrade: (_request, { data }) => { grants.push(data.machineEvents !== undefined); return false; },
-  });
-  expect(response?.status).toBe(426);
-  expect(grants).toEqual([false]);
-});
-
-test("R7: a listed event socket receives only this PC's roster, never its sibling or pairing prompts", async () => {
-  const { fixture, serverId, device } = await listedDispatcher();
-  const { core } = fixture.app.context.services;
-  const local = core.machines?.list().find(machine => machine.id === "local");
-  if (!core.machines || !local) throw new Error("Missing local machine");
-  const subscription = spyOn(core.machines, "subscribe").mockImplementation(listener => {
-    listener({ type: "remote-pairings", pairings: [] });
-    listener({ type: "machines", machines: [local, { ...local, id: "other-pc" }] });
-    return () => {};
-  });
-  try {
-    const link = await relayConnection(fixture, { serverId, websocket: core.socketHandlers });
-    await link.auth(device);
-    const ws = link.openSocket();
-    await ws.opened;
-    const features = await ws.until(frame => frame.type === "features");
-    expect(features.type === "features" && features.features.includes("machine-events")).toBe(true);
-    ws.send({ type: "machine-events", enabled: true });
-    const frame = await ws.until(message => message.type === "machine-event" && message.event.type === "machines");
-    expect(frame.type === "machine-event" && frame.event.type === "machines" && frame.event.machines.map(machine => machine.id)).toEqual(["local"]);
-    expect(ws.messages.some(message => message.type === "machine-event" && message.event.type === "remote-pairings")).toBe(false);
-  } finally { subscription.mockRestore(); }
-});
-
-test("R7: a listed device's roster read answers this PC's own row, as its event socket does, never a sibling's", async () => {
-  const { fixture, serverId, device } = await listedDispatcher();
-  const { core } = fixture.app.context.services;
-  const local = core.machines?.list().find(machine => machine.id === "local");
-  if (!core.machines || !local) throw new Error("Missing local machine");
-  const listing = spyOn(core.machines, "list").mockReturnValue([local, { ...local, id: "other-pc", name: "Sibling" }]);
-  const proving = spyOn(core.machines, "verifySourceBoot");
-  try {
-    const link = await relayConnection(fixture, { serverId });
-    await link.auth(device);
-    for (const path of ["/api/machines", "/api/machines?compact_agents=1"]) {
-      const response = await ask(link, path);
-      const machines = (response.body as { machines?: { id: string }[] }).machines;
-      expect({ path, status: response.status, ids: machines?.map(machine => machine.id) }).toEqual({ path, status: 200, ids: ["local"] });
-    }
-    for (const path of [
-      "/api/machines?verify_source_boot=other-pc", "/api/machines?verify_source_boot=local", "/api/machines?compact_agents=1&verify_source_boot=other-pc",
-      "/api/machines?machine_id=other-pc", "/api/machines/other-pc/session", "/api/machines/local/machines",
-    ]) {
-      const response = await ask(link, path);
-      expect({ path, status: response.status, code: response.body.error?.code }).toEqual({ path, status: 403, code: "local_only" });
-    }
-    expect(proving).not.toHaveBeenCalled();
-  } finally { proving.mockRestore(); listing.mockRestore(); }
-});
-
-test("R7: every machine selector must name this PC before HTTP or WS dispatch", async () => {
-  const { fixture, serverId, device } = await listedDispatcher();
-  const link = await relayConnection(fixture, { serverId, websocket: fixture.app.context.services.core.socketHandlers });
-  await link.auth(device);
-  const socket = link.mux.openWs({ target: "/ws?machine_id=other", headers: [], protocols: [] });
-  await link.flush();
-  expect(socket.rejection?.response?.status).toBe(403);
-  expect(await new Response(socket.rejection?.body).json()).toMatchObject({ error: { code: "local_only" } });
-  expect((await ask(link, "/api/preferences?machine_id=local")).status).toBe(200);
-  for (const [target, headers] of [
-    ["/api/preferences?machine_id=local&machine_id=other", []],
-    ["/api/preferences?machineId=other", []],
-    ["/api/preferences", [["x-herdr-machine", "other"]]],
-  ] as const) {
-    const response = await link.open(target, { headers }).response;
-    expect(response.status, target).toBe(403);
-    expect(await response.json()).toMatchObject({ error: { code: "local_only" } });
-  }
-});

@@ -150,7 +150,7 @@ export function createSocket({ clients, present, stopped, admit, setRole, watcha
     const features: ServerFeature[] = SERVER_FEATURES.filter((feature) => (feature !== "watch" || watchable()) && (feature !== "fap-events" || fapRunning()));
     if (terminalHistory()) features.push("terminal-history");
     if (terminalModes()) features.push("terminal-modes");
-    if (client.data.machineEvents || client.data.localRoster) {
+    if (client.data.machineEvents) {
       features.push("machine-events");
       if (rosterNotify()) features.push("machine-events-notify");
     }

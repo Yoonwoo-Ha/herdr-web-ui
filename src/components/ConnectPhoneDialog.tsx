@@ -724,7 +724,7 @@ function LocalWay({ pairUrl, readOnly, local, phone, platform, onAccess }: { pai
       )}
       {local.portal && (
         <section className="connect-section" aria-label="Portal">
-          {/* the hosted shell is no local window of this PC: Portal's controls are local only (account-row-rights.ts) */}
+          {/* the hosted shell is no local window of this PC: its Portal controls stay read-only there */}
           <PortalPanel readOnly={readOnly || inRelayShell()} />
         </section>
       )}

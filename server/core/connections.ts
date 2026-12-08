@@ -9,16 +9,12 @@ import { crossingMs, OUTPUT_HARD_BYTES, OUTPUT_LOW_BYTES, OUTPUT_STALL_MS, type 
 import type { PendingInputs } from "../pending-input.ts";
 import { PaneWatch, type PaneWatchOptions } from "../watch.ts";
 import type { TelemetryIngress, TelemetrySurface } from "../../shared/telemetry.ts";
-import type { Machine, MachineEvent } from "../../shared/machines.ts";
+import type { MachineEvent } from "../../shared/machines.ts";
 import type { LiveEnd } from "../browser-host/live.ts";
 
 export interface SocketData {
   /** Only the connection server grants this document; remote terminal relays do not. */
   machineEvents?: MachineEventDocument;
-  /** A listed drive row may receive this PC, never the multi-PC document or its pairing subscriptions. */
-  localRoster?: (send: (machines: Machine[]) => void) => () => void;
-  /** Beside that roster, on a PC pinned to its account's list: the joins that wait here, for a device of the list that may let one in (remotePairingEvents). */
-  listJoins?: (send: (event: MachineEvent) => void) => () => void;
   deviceId?: string;
   provedKey?: string;
   readOnly?: boolean;
@@ -79,7 +75,7 @@ function stateOf(client: Client): ConnectionState {
 }
 
 /** The data for a connection's upgrade: it starts to interact unless its access is read-only. */
-export function connectionData(fields: { machineEvents?: MachineEventDocument; localRoster?: SocketData["localRoster"]; listJoins?: SocketData["listJoins"]; relay?: MachineRelay; deviceId: string | undefined; provedKey?: string; readOnly: boolean; open?: boolean; bridge?: boolean; managedReceipts?: boolean; commandBrowser?: string; surface?: TelemetrySurface; ingress?: TelemetryIngress; recheckMs?: number; untilLock?: (close: () => void) => () => void }): SocketData {
+export function connectionData(fields: { machineEvents?: MachineEventDocument; relay?: MachineRelay; deviceId: string | undefined; provedKey?: string; readOnly: boolean; open?: boolean; bridge?: boolean; managedReceipts?: boolean; commandBrowser?: string; surface?: TelemetrySurface; ingress?: TelemetryIngress; recheckMs?: number; untilLock?: (close: () => void) => () => void }): SocketData {
   const data: SocketData = { connectionId: crypto.randomUUID(), attached: new Map<string, { keepSize: boolean }>(), conversationInterests: new Set<string>(), conversationWatches: new Set<string>(), promptWatches: new Set<string>(), output: new Map(), ...fields };
   states.set(data, { closing: false, revoked: false, mode: fields.readOnly ? "observe" : "interact", roles: 0, watches: new Map<string, PaneView>(), waiting: new Map() });
   return data;
@@ -102,8 +98,8 @@ export function setMachineEvents(client: Client, enabled: boolean, compactAgents
   const state = stateOf(client);
   if (!enabled) { state.stopMachineEvents?.(); state.stopMachineEvents = undefined; return; }
   if (state.closing || state.stopMachineEvents) return;
-  const { machineEvents, localRoster, listJoins } = client.data;
-  if (!machineEvents && !localRoster) return;
+  const { machineEvents } = client.data;
+  if (!machineEvents) return;
   state.compactMachineAgents = compactAgents;
   let stop: (() => void) | undefined;
   let overflowed = false;
@@ -111,8 +107,7 @@ export function setMachineEvents(client: Client, enabled: boolean, compactAgents
     stop?.();
     if (state.stopMachineEvents === stop) state.stopMachineEvents = undefined;
     if (state.closing) return;
-    // a device the account let in has the roster read alone, never the event stream (dispatch-rights.ts, local_only)
-    try { client.send(JSON.stringify({ type: "machine-events-ended", use: localRoster ? "poll" : "sse" } satisfies ServerMessage)); } catch { }
+    try { client.send(JSON.stringify({ type: "machine-events-ended", use: "sse" } satisfies ServerMessage)); } catch { }
   };
   const overflow = () => { overflowed = true; if (stop) end(); };
   // a notice carries no roster, so one the socket's queue refuses ends nothing: the newest revision goes out on the next
@@ -127,12 +122,7 @@ export function setMachineEvents(client: Client, enabled: boolean, compactAgents
     if (notify && event.type === "machines") { revision += 1; notice(); }
     else send(client, { type: "machine-event", event }, overflow);
   };
-  if (localRoster) {
-    const stopRoster = localRoster(machines => tell({ type: "machines", machines }));
-    const stopJoins = listJoins?.(tell);
-    stop = () => { stopRoster(); stopJoins?.(); };
-  } else stop = machineEvents && subscribeMachineEvents(machineEvents, tell);
-  if (!stop) return;
+  stop = subscribeMachineEvents(machineEvents, tell);
   if (notify) { const unsubscribe = stop; stop = () => { unsubscribe(); state.pendingNotice = undefined; }; }
   if (state.closing) stop();
   else if (overflowed) end();
