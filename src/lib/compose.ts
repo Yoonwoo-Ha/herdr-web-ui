@@ -469,7 +469,7 @@ export function composerStatusHint(state: { uploading: boolean; connected: boole
   return MAX_COMPOSER_CHARS - state.text.length <= COMPOSER_CHARS_WARNING ? "near-limit" : null;
 }
 
-export type ComposerModelDraw = "full" | "no-effort" | "out";
+export type ComposerModelDraw = "full" | "no-effort";
 
 export function composerModelDraw(state: { modelClipped: boolean; effortClipped: boolean }): ComposerModelDraw {
   if (!state.modelClipped && !state.effortClipped) return "full";

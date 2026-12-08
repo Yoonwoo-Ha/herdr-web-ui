@@ -1,7 +1,7 @@
 /* the pill's model and level as a button (ComposerModel.tsx): a box of its own, which display: contents would take
    away with its hit area and focus ring; the glyph keeps one slot for the chevron, the spinner and the alert, so the
    button keeps its size in every state */
-.composer-status:not([data-model="out"]) .composer-model-info.composer-model-switch {
+.composer-status .composer-model-info.composer-model-switch {
   display: inline-flex;
 }
 
@@ -54,11 +54,11 @@
     overflow: clip visible;
   }
 
-  .composer-status:not([data-model="out"]) .composer-model-switch {
+  .composer-model-switch {
     position: relative;
   }
 
-  .composer-status:not([data-model="out"]) .composer-model-switch::before {
+  .composer-model-switch::before {
     content: "";
     position: absolute;
     top: 50%;
@@ -73,17 +73,6 @@
 .composer-status:has(.composer-model-switch:focus-visible),
 .composer-status[data-hint] > .composer-status-meta:has(.composer-model-switch:focus-visible) {
   overflow: visible;
-}
-
-/* where the row has no room for the model, the button is read but not drawn, until the keyboard reaches it */
-.composer-status[data-model="out"] .composer-model-switch:focus-visible {
-  position: static;
-  display: inline-flex;
-  width: auto;
-  height: auto;
-  margin: 0;
-  overflow: visible;
-  clip: auto;
 }
 
 .composer-model-switch-glyph {

@@ -795,7 +795,6 @@
   "src/lib/composerDraft.test.ts": 0,
   "src/lib/composerDraftAgentOnly.test.ts": 0,
   "src/lib/composerImageMime.test.ts": 0,
-  "src/lib/composerLabelFit.test.ts": 0,
   "src/lib/connectionTrace.test.ts": 0,
   "src/lib/customThemes.test.ts": 0,
   "src/lib/dagPane.test.ts": 0,

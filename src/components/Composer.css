@@ -227,17 +227,12 @@
     background-color var(--dur-fast) var(--ease-out);
 }
 
-.composer-pill.is-bare,
-.composer-status[data-model="out"] .composer-pill {
+.composer-pill.is-bare {
   display: contents;
 }
 
-.composer-status[data-model="out"] .agent-mark {
-  display: none;
-}
-
-.composer-status[data-model="out"] .composer-model-info,
-.composer-status[data-model="no-effort"] .composer-reasoning {
+/* the level is the first to give way to the model's name (fitStatus); every later step keeps it out */
+.composer-status[data-model] .composer-reasoning {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -250,13 +245,14 @@
   border: 0;
 }
 
-.composer-status:not([data-model="out"]) .composer-model-info {
+.composer-status .composer-model-info {
   display: contents;
 }
 
+/* never drawn cut: where it would be, fitStatus makes room for it, and only a name too long for the row alone wraps */
 .composer-model {
   flex: 0 1 auto;
-  min-width: 3ch;
+  min-width: 0;
   overflow: hidden;
   color: var(--text);
   font-weight: var(--fw-medium);
@@ -299,13 +295,45 @@
   height: var(--icon-size-xs);
 }
 
-/* where the row has no room for that icon or the model's name, the plan chip's step gives way to them, and where the
-   name would still step out, the chip's background part after its separator too (fitStatus); the toggle in the selector
-   outweighs the compact chip's own count rule (BackgroundTasks.css) */
-.composer-surface[data-step-out] .bg-tasks-current,
-.composer-surface[data-step-out="tasks"] .bg-tasks-toggle .bg-tasks-sep,
-.composer-surface[data-step-out="tasks"] .bg-tasks-toggle .bg-tasks-sep ~ * {
+/* where the row has no room for that icon or the model's name, the plan chip gives way to them a step at a time
+   (fitStatus): its step, then its background part after the separator (the count is still read), then its counts,
+   leaving its icon; the toggle in the selector outweighs the compact chip's own count rules (BackgroundTasks.css) */
+.composer-surface[data-step-out~="step"] .bg-tasks-current,
+.composer-surface[data-step-out~="tasks"] .bg-tasks-toggle .bg-tasks-sep,
+.composer-surface[data-step-out~="tasks"] .bg-tasks-toggle .bg-tasks-sep ~ *,
+.composer-surface[data-step-out~="counts"] .bg-tasks-toggle :is(.bg-tasks-plan, .bg-tasks-count) {
   display: none;
+}
+
+/* then the pill's own room: the agent's mark (the header names the agent) and the gaps around the name, its caret
+   and the ring */
+.composer-status:is([data-model="tight"], [data-model="wrap"]) .composer-pill {
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+}
+
+.composer-status:is([data-model="tight"], [data-model="wrap"]) .composer-pill .agent-mark {
+  display: none;
+}
+
+.composer-status:is([data-model="tight"], [data-model="wrap"]) .composer-model-switch {
+  gap: var(--space-1);
+}
+
+/* last, a name too long for the row alone wraps between its parts onto the lines it needs, and the pill grows with it,
+   also where the sentence took a line of its own (data-hint-alone, below) */
+.composer-status[data-model="wrap"] .composer-pill:not(.is-bare) {
+  height: auto;
+  min-height: var(--control-h);
+}
+
+.composer-status[data-model="wrap"][data-hint-alone] .composer-pill:not(.is-bare) {
+  min-height: var(--chip-h);
+}
+
+.composer-status[data-model="wrap"] .composer-model {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .composer-reasoning-dot {
@@ -434,7 +462,7 @@ button.composer-context:not(.is-low):is(:active, [aria-expanded="true"]) {
 }
 
 /* on the pill's fill --border would be the fill itself in two palettes: the track stays a ring. */
-.composer-status:not([data-model="out"]) .composer-pill:not(.is-bare) .composer-context-track {
+.composer-pill:not(.is-bare) .composer-context-track {
   stroke: var(--border-strong);
 }
 

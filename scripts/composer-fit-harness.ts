@@ -21,7 +21,7 @@ const NAMED = ["gpt-5.6", "claude-opus-5-5"] as const;
  * viewport's, where a case needs another than 844.
  */
 interface Case { model: string | null; models?: readonly PaneModelChoice[]; height?: number; agent?: "claude" | "codex" | "pi" | "omo"; provider?: string; pending?: boolean; effort?: string | null; status?: "working" | "idle"; mic?: boolean; ring?: boolean; chatFontSize?: number | null; showUsage?: boolean; weeklyOnly?: boolean; suggestion?: string | null; suggestionChip?: boolean; contextUsed?: number; stream?: number; freezeConversation?: boolean; language?: "en" | "ko" | "ja" | "zh"; theme?: "light" | "dark"; scale?: number; autoSend?: boolean; uiFontSize?: number; mode?: string; noChip?: boolean; step?: boolean }
-type Draw = "full" | "no-effort" | "out";
+type Draw = "full" | "no-effort" | "tight" | "wrap";
 interface ComposerScrollGeometry {
   height: number;
   viewport: number;
@@ -61,14 +61,15 @@ const measure = (page: Page) => page.evaluate(() => {
       const style = getComputedStyle(pill);
       return {
         width: box.width, height: box.height, inRow: box.left >= row.left - 0.5 && box.right <= row.right + 0.5,
-        holds: inside(".agent-mark") && inside(".composer-model") && (pill.querySelector(".composer-context") === null || inside(".composer-context"))
+        // the mark where it is drawn (from "tight" on it is not)
+        holds: ((pill.querySelector<HTMLElement>(".agent-mark")?.getBoundingClientRect().width ?? 0) <= 1.5 || inside(".agent-mark")) && inside(".composer-model") && (pill.querySelector(".composer-context") === null || inside(".composer-context"))
           // the level too, wherever it is drawn (stepped out or not recorded it is a 1px box that is only read)
           && ((pill.querySelector<HTMLElement>(".composer-reasoning")?.getBoundingClientRect().width ?? 0) <= 1.5 || inside(".composer-reasoning")),
         inert: pill.tagName === "SPAN" && !pill.hasAttribute("role") && !pill.hasAttribute("tabindex") && style.cursor === "auto",
       };
     })(),
     name: document.querySelector<HTMLElement>(".composer-model")?.textContent ?? null, named: !document.querySelector(".composer-model")?.classList.contains("is-id"),
-    label: part(".composer-model-info"), model: part(".composer-model"), effort: part(".composer-reasoning"), ring: part(".composer-context"),
+    mark: part(".composer-pill .agent-mark"), model: part(".composer-model"), effort: part(".composer-reasoning"), ring: part(".composer-context"),
     track: (() => {
       const track = document.querySelector(".composer-context-track");
       const token = (name: string): string => {
@@ -78,7 +79,7 @@ const measure = (page: Page) => page.evaluate(() => {
         probe.remove();
         return color;
       };
-      return track ? { stroke: getComputedStyle(track).stroke, bare: token("--border"), onFill: token("--border-strong") } : null;
+      return track ? { stroke: getComputedStyle(track).stroke, onFill: token("--border-strong") } : null;
     })(),
     hint: part(".composer-status-hint"), queue: document.querySelector(".composer-queue-button") !== null,
     send: document.querySelector(".composer-controls-right .composer-send") !== null,
@@ -95,12 +96,12 @@ const drawn = async (page: Page, draw: Draw, what: string): Promise<Row> => {
   await page.waitForFunction((want) => (document.querySelector(".composer-status")?.getAttribute("data-model") ?? "full") === want, draw, { timeout: 5_000 })
     .catch(async () => assert.fail(`${what}: the model label is drawn "${(await measure(page)).draw}", not "${draw}": ${JSON.stringify(await measure(page))}`));
   const row = await measure(page);
-  if (draw === "full" || row.queue) assert.ok(!row.model?.clipped && !row.effort?.clipped, `${what}: no word of the model label is cut: ${JSON.stringify(row)}`);
-  if (draw === "no-effort") assert.ok((row.effort?.width ?? 0) <= 1, `${what}: the level is read, not drawn: ${JSON.stringify(row)}`);
-  if (draw === "out") assert.ok((row.label?.width ?? 0) <= 1, `${what}: the name and the level are read, not drawn: ${JSON.stringify(row)}`);
-  if (draw === "out") assert.equal(row.pill.width, 0, `${what}: no pill is drawn without its label: ${JSON.stringify(row)}`);
-  else assert.ok(row.pill.width > 1 && row.pill.inRow && row.pill.holds && row.pill.inert, `${what}: the mark, the name and the ring sit in one pill that is not a control: ${JSON.stringify(row)}`);
-  if (row.track) assert.equal(row.track.stroke, draw === "out" ? row.track.bare : row.track.onFill, `${what}: the ring's track is the one for where it stands: ${JSON.stringify(row.track)}`);
+  assert.ok(row.model !== null && row.model.width > 1.5 && !row.model.clipped, `${what}: the model's name is drawn and never cut: ${JSON.stringify(row)}`);
+  if (draw === "full" || row.queue) assert.ok(!row.effort?.clipped, `${what}: no word of the level is cut: ${JSON.stringify(row)}`);
+  if (draw !== "full") assert.ok((row.effort?.width ?? 0) <= 1, `${what}: the level is read, not drawn: ${JSON.stringify(row)}`);
+  assert.equal((row.mark?.width ?? 0) > 1.5, draw === "full" || draw === "no-effort", `${what}: the agent's mark gives way only with the pill's own room: ${JSON.stringify(row)}`);
+  assert.ok(row.pill.width > 1 && row.pill.inRow && row.pill.holds && row.pill.inert, `${what}: the mark, the name and the ring sit in one pill that is not a control: ${JSON.stringify(row)}`);
+  if (row.track) assert.equal(row.track.stroke, row.track.onFill, `${what}: the ring's track is the one for the pill's fill: ${JSON.stringify(row.track)}`);
   assert.deepEqual(row.overlaps, [], `${what}: nothing overlaps its neighbour`);
   assert.equal(row.overflowing, false, `${what}: the page does not scroll sideways`);
   return row;
