@@ -208,6 +208,10 @@ async function setup(label: string, agent = "claude", screen = "› Message\n", 
     while (!bytes().endsWith(ending)) { if (Date.now() >= deadline) throw new Error(`input timeout: ${JSON.stringify(bytes())}`); await Bun.sleep(25); }
   };
   const state = async (value: string, reader = socket) => {
+    // what herdr held the pane at just before this report, for a timeout below to tell whether the report could have
+    // changed anything (unconfirmed: herdr may send no event for a status the pane already has) from an event the
+    // server did not pass on. Frames counted from after this read: one told late for an earlier step does not count
+    const before = await herdrClient.paneGet(pane, undefined, 3_000).then((info) => info.agent_status, (failure: unknown) => String(failure));
     const from = reader.seen.length;
     await herdrRpc("pane.report_agent", agent === "pi" && piTranscript
       ? { pane_id: pane, source: "herdr:pi", agent, state: value, seq: piSeq++, agent_session_path: piTranscript }
@@ -221,7 +225,7 @@ async function setup(label: string, agent = "claude", screen = "› Message\n", 
           herdrClient.paneProcessInfo(pane).catch(() => null),
         ]);
         const front = info?.foreground_processes?.map((entry) => ({ pid: entry.pid, argv: entry.argv?.map((arg) => basename(arg)) }));
-        throw new Error(`${error instanceof Error ? error.message : String(error)}; reported ${value} as ${agent}; herdr's pane: ${JSON.stringify(told)}; in front: ${JSON.stringify(front)}`, { cause: error });
+        throw new Error(`${error instanceof Error ? error.message : String(error)}; reported ${value} as ${agent}, herdr had ${before} before it; herdr's pane: ${JSON.stringify(told)}; in front: ${JSON.stringify(front)}`, { cause: error });
       });
   };
   const showScreen = async (text: string, ending = text) => {
