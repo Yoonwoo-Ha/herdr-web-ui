@@ -13,7 +13,7 @@ import { noteSession, SEEN_PCS_MAX } from "../account/seenPcs.ts";
 import { keepFinding, keptOpenFailure } from "./keptPcFacts.ts";
 import { importPublicKey } from "../../../shared/relay-e2ee.ts";
 import { sameSignIn, SignedOutError } from "../account/service.ts";
-import { indexedAccountStore, type AccountProvider, type AccountSession, type PendingPairing } from "../account/store.ts";
+import { indexedAccountStore, type AccountProvider, type AccountSession, type PendingPairing, type SignInKey } from "../account/store.ts";
 import { SIGN_IN_MS, signInReturn } from "../account/signin.ts";
 import { inNativeApp } from "../nativeApp.ts";
 import { thisDeviceLabel } from "../phone.ts";
@@ -64,6 +64,8 @@ const HOLD_RETRY_MAX_MS = 30_000;
  * (server/account/mailbox.ts SIGN_IN_PULL_MS, SIGN_IN_WAIT_MS). The PC itself tells no wait: #5327 took that out.
  */
 const UNSEEN_KEY_RETRY_MS = 65_000;
+/** How many such tries a page makes before it says the PC has not added this device yet: past the PC's own five-minute read (MAILBOX_PULL_MS). */
+const UNSEEN_KEY_TRIES = 5;
 /** How long a confirm waits for the account service before it stops saying "checking": a service that never answers must not hold the Pair button. */
 export { ACCOUNT_READ_WAIT_MS };
 /** How long a failed saved-PC open waits at most for an optional directory relay hint before showing failure or failing over. */
@@ -926,6 +928,54 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     directoryHintRead = { attempt, result };
     return result;
   };
+  /**
+   * D5: the waits for a PC to read this device's sign-in from the account, saying so meanwhile. UNSEEN_KEY_TRIES tries,
+   * UNSEEN_KEY_RETRY_MS apart: past the PC's read for refused sign-ins, at most once a minute (server/account/mailbox.ts
+   * SIGN_IN_PULL_MS), and its own read every five minutes (MAILBOX_PULL_MS). An automatic open starts them once per
+   * sign-in and PC, across tabs; a press and a Try again always do. After the last one the page says the PC has not
+   * added this device yet, with Try again.
+   */
+  const waitForPcRead = async (attempt: Attempt, key: SignInKey): Promise<void> => {
+    const tries = attempt.unseenTries ?? 0;
+    let wait = tries < UNSEEN_KEY_TRIES;
+    if (wait && attempt.unseenTries === undefined && attempt.pressed !== true) {
+      const signIn = key.sign_in_id, pc = attempt.offer.server_id;
+      wait = false;
+      await decisions.update("unseen_retry", (current) => {
+        const pcs = current?.signIn === signIn ? current.pcs : [];
+        if (pcs.includes(pc)) return current;
+        wait = true;
+        return { signIn, pcs: [...pcs, pc] };
+      }).catch(() => { wait = false; });
+    }
+    if (last !== attempt) return;
+    const name = attempt.offer.name ?? null;
+    if (!wait) { show({ kind: "failed", failure: "not-added-yet", name, detail: null, server_id: attempt.offer.server_id }); return; }
+    show({ kind: "connecting", name, waiting: true, unseenRetryAt: Date.now() + UNSEEN_KEY_RETRY_MS });
+    unseenWait = attempt;
+    holdTimer = setTimeout(() => { unseenWait = null; if (last === attempt) void accountOpenAgain(attempt, tries + 1); }, UNSEEN_KEY_RETRY_MS);
+  };
+  /** the attempt whose wait for the PC's read is counting down, until its timer fires: leaving the page ends it (pagehide, below) */
+  let unseenWait: Attempt | null = null;
+  // a page left during that wait tries nothing more, even kept whole by the browser (back/forward cache): coming back
+  // loads it again (`left`, the pageshow above), which asks the one rule anew
+  window.addEventListener("pagehide", () => { if (unseenWait !== null && last === unseenWait) { cancelAttempt(); left = true; } });
+  /**
+   * The account sign-in into `attempt`'s PC once more, by the one rule and the key a read of the account made now gives
+   * (fixed wait: see ACCOUNT_READ_WAIT_MS): a sign-in made again on this device meanwhile signs in with its own key.
+   */
+  const accountOpenAgain = async (attempt: Attempt, tries: number): Promise<void> => {
+    const serverId = attempt.offer.server_id, name = attempt.offer.name ?? null;
+    show({ kind: "connecting", name });
+    const read = await readAccountWithin();
+    const saved = await store.get(serverId);
+    if (last !== attempt) return;
+    const devices = saved === undefined ? [] : [saved];
+    // a press's window may have ended meanwhile: the PC then opens by the rule for any PC of the account
+    const again = !read ? null : (attempt.pressed ? accountWayNow(serverId, devices, "new_pc_press") : null) ?? accountWayNow(serverId, devices);
+    if (again === null) { show({ kind: "failed", failure: read ? "not-added-yet" : "account-unreachable", name, detail: null, server_id: serverId }); return; }
+    await connect({ ...again, unseenTries: tries });
+  };
   const failed = async (error: unknown, attempt: Attempt): Promise<void> => {
     if (last !== attempt) return;
     comparison = null;
@@ -955,9 +1005,8 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     }
     const refusal = attempt.paired ? openRefusalOf(error, attempt.accountOpen !== undefined) : null;
     // a PC answers a key it does not list with a bare auth_failed (server/relay/session.ts): after a press on a new PC's
-    // sheet, that is the account's way refused too, and the join follows; this device was never in, so nothing is removed.
-    // So is it from a PC that never let this device in under its account (a key the account service does not count as
-    // the account's, such as a sign-in without two-step): only one that did says it removed this device
+    // sheet, this device was never in, so nothing is removed. So is it from a PC that never let this device in under its
+    // account (a key the account service does not count as the account's yet): only one that did says it removed this device
     const bareRefusal = error instanceof MuxProtocolError && error.code === "auth_failed";
     let seen = false;
     if (bareRefusal && attempt.accountOpen !== undefined && !attempt.pressed) {
@@ -971,28 +1020,11 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
       }
     }
     if (last !== attempt) return;
-    const unlisted = bareRefusal && (attempt.pressed === true || (attempt.accountOpen !== undefined && !seen));
     // this device's account key (every open key is one the service confirmed) that the PC has not read yet gets the same
-    // bare auth_failed as a key it will never let in: tried once more per sign-in and PC after the PC's next read of the
-    // account can have happened, saying so meanwhile; the join follows as below if that try is refused too. A press asked
-    // for the join, so it goes on at once
-    if (unlisted && attempt.pressed !== true && attempt.accountOpen !== undefined && attempt.retriedUnseenKey !== true) {
-      const signIn = attempt.accountOpen.sign_in_id, pc = attempt.offer.server_id;
-      let retry = false;
-      await decisions.update("unseen_retry", (current) => {
-        const pcs = current?.signIn === signIn ? current.pcs : [];
-        if (pcs.includes(pc)) return current;
-        retry = true;
-        return { signIn, pcs: [...pcs, pc] };
-      }).catch(() => { retry = false; });
-      if (last !== attempt) return;
-      if (retry) {
-        show({ kind: "connecting", name: attempt.offer.name ?? null, waiting: true, unseenRetryAt: Date.now() + UNSEEN_KEY_RETRY_MS });
-        holdTimer = setTimeout(() => { if (last === attempt) void connect({ ...attempt, retriedUnseenKey: true }); }, UNSEEN_KEY_RETRY_MS);
-        return;
-      }
-    }
-    const step = (attempt.accountOpen !== undefined && (error instanceof AccountOpenUnsupportedError || unlisted)) ? { kind: "pair" as const }
+    // bare auth_failed as a key it will never let in. It stays an account sign-in: the codeless join, which a PC takes only
+    // while its own QR code is shown (server/relay/session.ts accountJoin), would end where nobody showed one
+    if (bareRefusal && attempt.accountOpen !== undefined && (attempt.pressed === true || !seen)) { await waitForPcRead(attempt, attempt.accountOpen); return; }
+    const step = (attempt.accountOpen !== undefined && error instanceof AccountOpenUnsupportedError) ? { kind: "pair" as const }
       : refusal === null ? null : nextOpenStep(refusal, attempt.retriedAccountOpen === true);
     if (step !== null) {
       switch (step.kind) {
@@ -1536,6 +1568,9 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     if (shown?.kind === "ready" && shown.enrollment === "failed" && transport && last) { show({ ...shown, enrollment: "pending" }); enroll(transport, last); return; }
     if (last === null || !(shown?.kind === "failed" || shown?.kind === "outdated" || shown?.kind === "compare" && shown.wrong)) return;
     updates.cancel(); transport?.close(); transport = null;
+    // an account sign-in that ended on the PC not having read this device's sign-in, or on the account not answering: the
+    // account sign-in again, by the one rule and the key a read made now gives, never the key the failed attempt carried
+    if (shown.kind === "failed" && (shown.failure === "not-added-yet" || shown.failure === "account-unreachable") && last.accountOpen !== undefined) { void accountOpenAgain(last, 0); return; }
     void connect({ ...last, compared: false });
   };
   const match = (typed?: string): void => {

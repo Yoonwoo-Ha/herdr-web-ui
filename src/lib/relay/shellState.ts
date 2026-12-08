@@ -300,12 +300,11 @@ export interface Attempt {
   readonly fellBack?: true;
   /** this attempt came back from a refusal that told it to come by the key from before: it is not sent round again */
   readonly retriedAccountOpen?: true;
-  /** this attempt is the one more try after the PC could have read this device's sign-in from the account (D5) */
-  readonly retriedUnseenKey?: true;
+  /** how many times this account sign-in was tried again after the PC could have read this device's sign-in from the account (D5) */
+  readonly unseenTries?: number;
   /**
-   * the person's press on the join sheet of a PC inside its 24 hours in the account started this account sign-in: a
-   * refusal goes on to the join that press asked for, with no second press, and a key the PC does not list is one more
-   * refusal, never a removal
+   * the person's press on the join sheet of a PC inside its 24 hours in the account started this account sign-in: a key
+   * the PC does not list yet is waited for as any unread key (D5), never a removal
    */
   readonly pressed?: true;
   readonly holdRetryMs?: number;

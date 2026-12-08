@@ -16,7 +16,7 @@ import { deriveServerId } from "../../../shared/relay-server-proof.ts";
 import { RelayShell, type RelayShellProps } from "../../components/RelayShell.tsx";
 import { beginSignIn } from "../account/signin.ts";
 import { isNewAccountPc } from "../account/myPcs.ts";
-import { memoryAccountStore } from "../account/store.ts";
+import { memoryAccountStore, newKey } from "../account/store.ts";
 import { SettingsProvider } from "../settings.ts";
 import { nativeTransport, setTransport } from "../transport.ts";
 import * as accountController from "./accountController.ts";
@@ -25,7 +25,7 @@ import type { ShellDeviceStore } from "./device.ts";
 import { createShellTestPage } from "./shell.test.tsx";
 import { AccountOpenUnsupportedError } from "../../../shared/relay-channel.ts";
 import { readSeenPcs } from "../account/seenPcs.ts";
-import { mountRelayShell, type RelayShellMount } from "./shell.tsx";
+import { ACCOUNT_READ_WAIT_MS, mountRelayShell, type RelayShellMount } from "./shell.tsx";
 import { markRemovedPc } from "./shellState.ts";
 import { readRemovals } from "./removedPcs.ts";
 
@@ -394,8 +394,6 @@ it("records an admission for the account that opened the channel, not a later si
 const refusals = [
   ["not_listed, twice", () => refused("not_listed"), 2],
   ["admission", () => refused("admission"), 1],
-  // what a PC answers a key it does not list (server/relay/session.ts): never a removal here, since this device was never in
-  ["auth_failed (a key the PC does not list)", () => new MuxProtocolError("auth_failed", ""), 1],
   ["a PC without the account's way in", () => new AccountOpenUnsupportedError(), 1],
 ] as const;
 
@@ -415,7 +413,7 @@ it.each(refusals)("a new PC that refuses the pressed account sign-in (%s) gets t
   });
 });
 
-it("a device its new PC removed gets only the join a press sent before, once: the PC's refusal of it ends the press, and nothing asks again by itself", async () => {
+it("a device its new PC removed sends no join by its press: the press waits for the PC's read, says the PC has not added it, and nothing asks again by itself", async () => {
   const attempts: ("account" | "join")[] = [];
   let shownForApproval = 0;
   const run = await accountPc({ newUntil: inADay(), phoneSheet: true, open: async (_offer, options) => {
@@ -432,20 +430,25 @@ it("a device its new PC removed gets only the join a press sent before, once: th
   const sheet = await newPcSheet(run);
   jest.useFakeTimers();
   run.current().onPair();
-  await run.settled(() => { const { state } = run.current(); return state.kind === "failed" && state.failure === "pair-declined"; });
+  for (let wait = 0; wait < 20; wait++) {
+    await run.settled(() => waitingForTheRead(run) || run.current().state.kind === "failed");
+    if (run.current().state.kind === "failed") break;
+    jest.advanceTimersByTime(65_000);
+  }
+  expect(run.current().state).toMatchObject({ kind: "failed", failure: "not-added-yet" });
   expect(((await run.pending())?.confirmed === true)).toBe(false);
-  // past every hold and retry this page keeps: the account way is not tried again, nor the join
+  // past every wait this page keeps: the account way is not tried again by itself, and no join goes out
   jest.advanceTimersByTime(30 * 60_000);
   for (let turn = 0; turn < 500; turn++) await Promise.resolve();
   expect({ attempts, shownForApproval, apps: run.apps(), navigations: run.navigations, removed: removedMark(run.serverId) }).toEqual({
-    attempts: ["account", "join"], shownForApproval: 1, apps: 0, navigations: [sheet], removed: "removed",
+    attempts: Array(6).fill("account"), shownForApproval: 0, apps: 0, navigations: [sheet], removed: "removed",
   });
   // a reload asks for the press again and sends nothing
   await run.openPage();
-  expect(attempts).toHaveLength(2);
+  expect(attempts).toHaveLength(6);
 });
 
-it("wire: a new PC that does not list this device's key answers auth_failed, and the press goes on to the join", async () => {
+it("wire: a new PC that does not list this device's key answers auth_failed, and the press waits for the PC's read instead of a join", async () => {
   let auths = 0, joins = 0;
   const run = await accountPc({ newUntil: inADay(), phoneSheet: true, open: (offer, options, identity) => {
     if (options?.accountOpensAll !== true) { joins++; throw new RangeError("Stop at the join"); }
@@ -456,8 +459,135 @@ it("wire: a new PC that does not list this device's key answers auth_failed, and
   } });
   const sheet = await newPcSheet(run);
   run.current().onPair();
-  await run.settled(() => joins === 1);
-  expect({ auths, joins, navigations: run.navigations, removed: removedMark(run.serverId) }).toEqual({ auths: 1, joins: 1, navigations: [sheet], removed: undefined });
+  await run.settled(() => waitingForTheRead(run) || run.current().state.kind === "failed");
+  expect({ auths, joins, waiting: waitingForTheRead(run), navigations: run.navigations, removed: removedMark(run.serverId) }).toEqual({ auths: 1, joins: 0, waiting: true, navigations: [sheet], removed: undefined });
+});
+
+/** A press on a new PC whose answers to the account key are `answers` in turn (the last repeats); any codeless join counts in `joins`. */
+async function pressedNewPc(answers: readonly ("refuse" | "admit")[]) {
+  const keys: (string | undefined)[] = [];
+  let joins = 0;
+  const run = await accountPc({ newUntil: inADay(), phoneSheet: true, open: async (offer, options) => {
+    if (options?.accountOpensAll !== true) { joins++; throw new MuxProtocolError("auth_failed", ""); }
+    keys.push((await options.store?.get(offer.server_id))?.public_spki);
+    // what a PC answers a key it has not read from the account yet (server/relay/session.ts): a bare auth_failed
+    if ((answers[keys.length - 1] ?? answers.at(-1)) === "refuse") throw new MuxProtocolError("auth_failed", "");
+    return new Admitted(offer);
+  } });
+  await newPcSheet(run);
+  return { run, keys, joins: () => joins };
+}
+
+const waitingForTheRead = (run: Awaited<ReturnType<typeof accountPc>>): boolean => {
+  const { state } = run.current();
+  return state.kind === "connecting" && state.unseenRetryAt !== undefined;
+};
+
+it("a new PC that has not read the pressed key yet: the press says so, waits, and opens by the account key once the PC lets it in, never by a codeless join", async () => {
+  const { run, keys, joins } = await pressedNewPc(["refuse", "admit"]);
+  jest.useFakeTimers();
+  run.current().onPair();
+  await run.settled(() => waitingForTheRead(run) || run.current().state.kind === "failed");
+  expect({ waiting: waitingForTheRead(run), tries: keys.length, joins: joins() }).toEqual({ waiting: true, tries: 1, joins: 0 });
+  // the sheet says the wait (AddPcSheet's JoinWait: "Desk may not have seen your sign-in yet. Trying again in 65 s.")
+  expect(run.current().state).toMatchObject({ kind: "connecting", waiting: true, name: "Desk" });
+  jest.advanceTimersByTime(65_000);
+  await run.appOpened;
+  jest.useRealTimers();
+  expect({ tries: keys.length, joins: joins(), apps: run.apps(), removed: removedMark(run.serverId) }).toEqual({ tries: 2, joins: 0, apps: 1, removed: undefined });
+});
+
+it("a new PC that never lets the pressed key in ends its bounded waits on 'has not added this device yet', whose Try again asks by the account key again", async () => {
+  const { run, keys, joins } = await pressedNewPc(["refuse"]);
+  jest.useFakeTimers();
+  run.current().onPair();
+  for (let wait = 0; wait < 20; wait++) {
+    await run.settled(() => waitingForTheRead(run) || run.current().state.kind === "failed");
+    if (run.current().state.kind === "failed") break;
+    jest.advanceTimersByTime(65_000);
+  }
+  const failed = run.current().state;
+  // "{name} has not added this device yet" (relayFailureText), never a QR code nobody showed
+  expect({ failure: failed.kind === "failed" ? failed.failure : failed.kind, tries: keys.length, joins: joins() }).toEqual({ failure: "not-added-yet", tries: 6, joins: 0 });
+  run.current().onRetry();
+  await run.settled(() => keys.length === 7);
+  await run.settled(() => waitingForTheRead(run));
+  jest.useRealTimers();
+  expect({ tries: keys.length, joins: joins() }).toEqual({ tries: 7, joins: 0 });
+});
+
+it("the account key tried again after a refusal is the one this device holds then, read again from the account", async () => {
+  const { run, keys } = await pressedNewPc(["refuse", "admit"]);
+  jest.useFakeTimers();
+  run.current().onPair();
+  await run.settled(() => waitingForTheRead(run));
+  // the sign-in's key changed meanwhile (signed in again on this device): the PC lists only the new one
+  const held = await run.accountStore.get("signin_key");
+  if (held === undefined) throw new TypeError("Missing the sign-in's key");
+  const replaced = { ...held, key: await newKey(), no: 8 };
+  await run.accountStore.set("signin_key", replaced);
+  jest.advanceTimersByTime(65_000);
+  await run.appOpened;
+  jest.useRealTimers();
+  expect(keys).toEqual([held.key.public_spki, replaced.key.public_spki]);
+});
+
+it("Try again after a retry's account read did not answer reads the account again and signs in with the key held then", async () => {
+  const { run, keys } = await pressedNewPc(["refuse", "admit"]);
+  jest.useFakeTimers();
+  run.current().onPair();
+  await run.settled(() => waitingForTheRead(run));
+  // the account does not answer the retry's read: the page says so
+  const release = run.holdDirectory();
+  jest.advanceTimersByTime(65_000);
+  await run.settled(() => run.current().state.kind === "connecting" && !waitingForTheRead(run));
+  jest.advanceTimersByTime(ACCOUNT_READ_WAIT_MS);
+  await run.settled(() => run.current().state.kind === "failed");
+  expect(run.current().state).toMatchObject({ kind: "failed", failure: "account-unreachable" });
+  // meanwhile this device signed in again: Try again reads the account and signs in with that sign-in's key
+  const held = await run.accountStore.get("signin_key");
+  if (held === undefined) throw new TypeError("Missing the sign-in's key");
+  const replaced = { ...held, key: await newKey(), no: 8 };
+  await run.accountStore.set("signin_key", replaced);
+  release();
+  run.current().onRetry();
+  await run.appOpened;
+  jest.useRealTimers();
+  expect(keys).toEqual([held.key.public_spki, replaced.key.public_spki]);
+});
+
+it("a page left after its wait ended on a failure keeps that failure and its Try again", async () => {
+  const { run, keys } = await pressedNewPc(["refuse", "admit"]);
+  jest.useFakeTimers();
+  run.current().onPair();
+  await run.settled(() => waitingForTheRead(run));
+  const release = run.holdDirectory();
+  jest.advanceTimersByTime(65_000);
+  await run.settled(() => run.current().state.kind === "connecting" && !waitingForTheRead(run));
+  jest.advanceTimersByTime(ACCOUNT_READ_WAIT_MS);
+  await run.settled(() => run.current().state.kind === "failed");
+  // left once the failure is on screen: nothing of the wait is left to end, so Back finds the same failure
+  window.dispatchEvent(new Event("pagehide"));
+  release();
+  run.current().onRetry();
+  await run.appOpened;
+  jest.useRealTimers();
+  expect({ tries: keys.length, apps: run.apps() }).toEqual({ tries: 2, apps: 1 });
+});
+
+it("a page left while it waits for the PC's read tries nothing more after the wait", async () => {
+  const { run, keys } = await pressedNewPc(["refuse", "admit"]);
+  jest.useFakeTimers();
+  run.current().onPair();
+  await run.settled(() => waitingForTheRead(run));
+  const reads = (): number => run.requests.filter((path) => path === "/v1/pcs").length;
+  const before = reads();
+  window.dispatchEvent(new Event("pagehide"));
+  jest.advanceTimersByTime(10 * 65_000);
+  // a wait still counting would read the account at once, before it signs in again
+  for (let turn = 0; turn < 2_000; turn++) await Promise.resolve();
+  jest.useRealTimers();
+  expect({ reads: reads() - before, tries: keys.length, apps: run.apps() }).toEqual({ reads: 0, tries: 1, apps: 0 });
 });
 
 it("a new PC that holds the pressed account sign-in shows its hold, then opens when the PC lets this device in", async () => {
@@ -498,7 +628,7 @@ it("clearing every cache does not turn a previously admitted PC's refusal into a
   expect({ attempts, navigations: run.navigations }).toEqual({ attempts: [true, true, true], navigations: [] });
 }, 5000);
 
-it("D5: a PC past its 24 hours that answers its page's account sign-in with auth_failed, and never let this device in, is tried once more after its next read of the account, saying so, then leads to the join: nothing says this device was removed", async () => {
+it("D5: a PC past its 24 hours that answers its page's account sign-in with auth_failed, and never let this device in, is tried again after each of its reads of the account, saying so, then says it has not added this device: no join, and nothing says this device was removed", async () => {
   // a key the account service confirmed as this device's (its number, 7) that the PC has not read yet: the PC reads the
   // account's list at most once a minute for such sign-ins (server/account/mailbox.ts), and tells no wait (#5327)
   const attempts: boolean[] = [];
@@ -520,19 +650,17 @@ it("D5: a PC past its 24 hours that answers its page's account sign-in with auth
   for (let turn = 0; turn < 50; turn++) await Promise.resolve();
   expect(attempts).toEqual([true]);
   jest.advanceTimersByTime(1);
-  await run.settled(() => run.navigations.length > 0);
+  await run.settled(() => attempts.length === 2);
+  // refused again: the same wait, by the account key alone, until the last one
+  for (let wait = 0; wait < 20; wait++) {
+    await run.settled(() => { const { state } = run.current(); return (state.kind === "connecting" && state.unseenRetryAt !== undefined) || state.kind === "failed"; });
+    if (run.current().state.kind === "failed") break;
+    jest.advanceTimersByTime(65_000);
+  }
   jest.useRealTimers();
-  // refused again: the join, as before, and no third try by the account key
-  expect({ attempts, navigations: run.navigations, removed: removedMark(run.serverId), confirmed: ((await run.pending())?.confirmed === true) }).toEqual({
-    attempts: [true, true], navigations: [expect.stringContaining(`/s/${run.serverId}/#offer=`)], removed: undefined, confirmed: false,
+  expect({ state: run.current().state, attempts, navigations: run.navigations, removed: removedMark(run.serverId) }).toEqual({
+    state: expect.objectContaining({ kind: "failed", failure: "not-added-yet", server_id: run.serverId }), attempts: Array(6).fill(true), navigations: [], removed: undefined,
   });
-  // the join sheet waits for the press, which sends the join alone
-  run.land(run.navigations[0]!);
-  await run.sheetRead();
-  expect(attempts).toEqual([true, true]);
-  run.current().onPair();
-  await run.settled(() => attempts.length === 3);
-  expect(attempts).toEqual([true, true, false]);
 });
 
 it("D5: the PC that lets the key in on the one more try opens, with no join", async () => {
@@ -562,14 +690,15 @@ it("D5: clearing every cache does not restore a retry spent for this sign-in and
   jest.useFakeTimers();
   await run.openPage();
   await run.settled(() => { const { state } = run.current(); return state.kind === "connecting" && state.unseenRetryAt !== undefined; });
-  jest.advanceTimersByTime(65_000);
-  await run.settled(() => run.navigations.length === 1);
+  run.current().onCancel();
   jest.useRealTimers();
-  // the PC's page again, in the same tab: refused at once, and the join follows with no wait
+  // the PC's page again, in the same tab: refused at once, and it says so with no wait and no join
   localStorage.clear();
   sessionStorage.clear();
   await run.openPage();
-  expect({ attempts, navigations: run.navigations }).toEqual({ attempts: [true, true, true], navigations: [expect.stringContaining(`/s/${run.serverId}/#offer=`), expect.stringContaining(`/s/${run.serverId}/#offer=`)] });
+  expect({ state: run.current().state, attempts, navigations: run.navigations }).toEqual({
+    state: expect.objectContaining({ kind: "failed", failure: "not-added-yet" }), attempts: [true, true], navigations: ["/"],
+  });
 }, 5000);
 
 it("D5: Cancel during the wait ends it: no second try comes after the minute", async () => {
