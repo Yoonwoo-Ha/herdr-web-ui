@@ -981,11 +981,15 @@ describe.skipIf(!existsSync("/proc/self/environ") || !Bun.which("setsid"))("star
       server.kill(); await server.exited;
       return saved;
     };
-    const taken = await copy();
+    // the live server holds the address from the moment it is chosen: free when probed and bound only after the copy's
+    // two shell reads, it could be taken meanwhile by another test file's program (once on CI: EADDRINUSE at this listen)
     const replacement = listenOn(() => {});
     await new Promise<void>((resolve) => replacement.listen(port, "127.0.0.1", () => resolve()));
-    try { expect(await shell(restoreServer(taken), { HOME: home, XDG_STATE_HOME: state })).toBe("taken"); }
-    finally { replacement.close(); }
+    let taken: string;
+    try {
+      taken = await copy();
+      expect(await shell(restoreServer(taken), { HOME: home, XDG_STATE_HOME: state })).toBe("taken");
+    } finally { replacement.close(); }
     expect(existsSync(taken)).toBe(false);
     expect(readFileSync(mark, "utf8")).toBe("x");
     // a log anybody could read is made this account's alone; a link in its place is never followed
