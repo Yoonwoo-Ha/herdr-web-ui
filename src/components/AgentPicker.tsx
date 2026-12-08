@@ -52,6 +52,8 @@ export const AgentPicker = forwardRef<HTMLButtonElement, AgentPickerProps>(funct
   const [active, setActive] = useState(0);
   usePhoneSheetBack(() => setOpen(false), open);
   const [place, setPlace] = useState<CSSProperties>({});
+  // where the anchor stood when the list was placed
+  const placedAt = useRef<{ top: number; left: number } | null>(null);
   const options: AgentKind[] = shell ? [{ kind: "", label: SHELL_LABEL }, ...agents] : agents;
   const selectedIndex = Math.max(0, options.findIndex((option) => option.kind === value));
   const selected = options[selectedIndex]!;
@@ -63,8 +65,16 @@ export const AgentPicker = forwardRef<HTMLButtonElement, AgentPickerProps>(funct
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
     };
     const onMove = (event: Event): void => {
-      // Only an ancestor's scroll can move the anchor; text inputs scroll too.
-      if (event.type === "resize" || (event.target instanceof Node && rootRef.current !== null && event.target.contains(rootRef.current))) setOpen(false);
+      if (event.type === "resize") { setOpen(false); return; }
+      // Only an ancestor's scroll can move the anchor; text inputs scroll too. The browser reports a scroll a frame
+      // late, so one from before the list opened (the tap's own scroll of the dialog) can arrive after it: only a
+      // scroll that moved the anchor from where the list was placed closes it.
+      const root = rootRef.current;
+      const target = event.target as Node | null;
+      if (root === null || typeof target?.contains !== "function" || !target.contains(root)) return;
+      const rect = root.getBoundingClientRect();
+      const at = placedAt.current;
+      if (at === null || Math.abs(rect.top - at.top) > 0.5 || Math.abs(rect.left - at.left) > 0.5) setOpen(false);
     };
     // The open list takes Escape wherever the focus is in its own dialog (Safari leaves it off a
     // button a click opened): it closes the list, not the dialog, which leaves this Escape to the
@@ -110,6 +120,7 @@ export const AgentPicker = forwardRef<HTMLButtonElement, AgentPickerProps>(funct
 
   const show = (): void => {
     const rect = rootRef.current!.getBoundingClientRect();
+    placedAt.current = { top: rect.top, left: rect.left };
     const below = window.innerHeight - rect.bottom - 16;
     const up = below < 160 && rect.top > below;
     const room = up ? rect.top - 16 : below;

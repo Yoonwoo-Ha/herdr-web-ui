@@ -31,6 +31,31 @@ describe("AgentPicker", () => {
   });
 });
 
+describe("AgentPicker's list and the dialog scrolling under it", () => {
+  let page: Page;
+  beforeEach(() => { page = openPage(); });
+  afterEach(async () => { await page.close(); });
+
+  // A phone's tap can scroll the dialog to bring the picker in view; the browser reports that scroll a frame later,
+  // after the list opened (palette-machines-demo-regression's phone pass saw the list shut 7 ms after it opened)
+  it("stays open through a scroll that leaves its anchor where the list was placed, and closes once the anchor moves", async () => {
+    await page.render(createElement("div", { className: "modal-body" }, createElement(AgentPicker, { agents, value: "codex", labelledBy: "agent", onChange: () => {} })));
+    let top = 145;
+    const root = page.one(".agent-picker");
+    Object.defineProperty(root, "getBoundingClientRect", { value: () => new page.window.DOMRect(0, top, 300, 40) });
+    const trigger = page.one('[role="combobox"]');
+    await act(async () => { trigger.click(); });
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    const scroll = () => page.one(".modal-body").dispatchEvent(new page.window.Event("scroll") as unknown as Event);
+    await act(async () => { scroll(); });
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(document.body.querySelectorAll('[role="option"]')).toHaveLength(3);
+    top = 100;
+    await act(async () => { scroll(); });
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  });
+});
+
 describe("AgentPicker's Add another agent row", () => {
   let page: Page;
   beforeEach(() => { page = openPage(); });

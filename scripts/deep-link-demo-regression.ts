@@ -454,11 +454,22 @@ await withDemoBrowser({ tempPrefix: "herdr-deep-link-demo-", afterTransport: DEM
     assert.equal(await trigger.getAttribute("aria-expanded"), "true", "Home keeps the picker open");
     assert.equal(await inView((await trigger.getAttribute("aria-activedescendant"))!), true, "the first row is in view");
     assert.deepEqual(await scrolls(), before, "the keys scroll neither the page nor the dialog");
+    // a scroll the browser reports after the list opened, from before it (a phone tap's own scroll of the dialog):
+    // the anchor is where the list was placed, so the list stays
     await body.evaluate((node) => node.dispatchEvent(new Event("scroll")));
+    await settle();
+    assert.equal(await trigger.getAttribute("aria-expanded"), "true", "a scroll that left the anchor in place keeps the picker open");
+    // the dialog's scroll, then the page's, that moved the anchor: the list goes
+    const moved = (target: "dialog" | "page") => body.evaluate((node, target) => {
+      (node.firstElementChild as HTMLElement).style.marginTop = target === "dialog" ? "40px" : "80px";
+      (target === "dialog" ? node : document).dispatchEvent(new Event("scroll"));
+    }, target);
+    await moved("dialog");
     await menu.waitFor({ state: "detached" });
     await open();
-    await page.evaluate(() => document.dispatchEvent(new Event("scroll")));
+    await moved("page");
     await menu.waitFor({ state: "detached" });
+    await body.evaluate((node) => { (node.firstElementChild as HTMLElement).style.marginTop = ""; });
     await open();
     await page.setViewportSize({ width: 1180, height: 760 });
     await menu.waitFor({ state: "detached" });
