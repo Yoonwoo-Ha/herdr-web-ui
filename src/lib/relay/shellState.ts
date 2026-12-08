@@ -175,7 +175,7 @@ export function offerOf(device: RelayDevice): RelayOffer {
 /** The causes a PC names when it keeps out a join both sides approved (server/relay/session.ts KEPT_OUT_CAUSES). */
 const KEPT_OUT_CAUSES: Readonly<Record<string, RelayFailure>> = { list_held_here: "list-pc-held" };
 
-export function failureOf(error: unknown, attempt: { code: boolean; paired: boolean; compared?: boolean; codeless?: boolean }): RelayFailure {
+export function failureOf(error: unknown, attempt: { code: boolean; paired: boolean; compared?: boolean; codeless?: boolean; approvalPending?: boolean }): RelayFailure {
   if (error instanceof UnsafeRelayDestinationError) return "bad-offer";
   // the relay's own word, whatever the attempt was: the code held or the digits were approved, and the PC's account is past its limits
   if (error instanceof RelayNewSessionsRefusedError) return "new-devices-refused";
@@ -185,7 +185,7 @@ export function failureOf(error: unknown, attempt: { code: boolean; paired: bool
     && error instanceof MuxProtocolError && error.code === "auth_failed") return "pair-unavailable";
   // once digits were shown, only the PC's refusal is a decline; a deadline or a session lost on the way is no answer
   if (attempt.compared && error instanceof MuxProtocolError && error.code === "auth_failed") return Object.hasOwn(KEPT_OUT_CAUSES, error.message) ? KEPT_OUT_CAUSES[error.message]! : "pair-declined";
-  if (attempt.compared && (error instanceof RelayAdmissionTimeoutError || error instanceof RelayUnreachableError
+  if ((attempt.compared || attempt.approvalPending) && (error instanceof RelayAdmissionTimeoutError || error instanceof RelayUnreachableError
     || error instanceof MuxProtocolError && (error.code === "timeout" || error.code === "internal_error"))) return "pair-unanswered";
   if (error instanceof ServerIdentityChangedError) return "identity-changed";
   if (error instanceof RelayRefusedError) return "relay-refused";
@@ -266,6 +266,8 @@ export interface Attempt {
   code: boolean;
   paired: boolean;
   compared?: boolean;
+  /** The PC acknowledged this code pairing with an encrypted KEY_PENDING, before any admission. */
+  approvalPending?: boolean;
   codeless?: boolean;
   refreshed?: boolean;
   /** this attempt paired just now: the PC has not seen the key prove itself on this session yet */

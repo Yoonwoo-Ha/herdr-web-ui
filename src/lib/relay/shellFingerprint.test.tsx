@@ -15,9 +15,10 @@ import { createShellTestPage } from "./shell.test.tsx";
 import { mountRelayShell } from "./shell.tsx";
 import type { RelayShellMount } from "./shellState.ts";
 import { accountOpenPeer } from "./accountOpenPeer.fixture.ts";
+import type { RelaySocket } from "./channel.ts";
 import { openRelayTransport } from "./transport.ts";
 
-async function mountPairing(open: NonNullable<RelayShellMount["open"]>, pc = generateKeyPair(), onRender?: () => void) {
+async function mountPairing(open: NonNullable<RelayShellMount["open"]>, pc = generateKeyPair(), onRender?: (props: RelayShellProps) => void) {
   const browser = createShellTestPage();
   browser.setVisibility("hidden");
   const app = "https://app.ovis.sh";
@@ -32,7 +33,7 @@ async function mountPairing(open: NonNullable<RelayShellMount["open"]>, pc = gen
   let props: RelayShellProps | undefined;
   const render = (node: ReactNode): void => {
     if (!isValidElement<{ readonly children?: ReactNode }>(node)) throw new TypeError("Missing shell");
-    if (node.type === RelayShell && isValidElement<RelayShellProps>(node)) { props = node.props; onRender?.(); return; }
+    if (node.type === RelayShell && isValidElement<RelayShellProps>(node)) { props = node.props; onRender?.(node.props); return; }
     render(node.props.children);
   };
   const current = (): RelayShellProps => {
@@ -90,47 +91,62 @@ it("T71, P11: a code pairing shows the pending fingerprint until the attempt is 
   }
 });
 
-it("T71: pressing Pair offers key proof and shows the fingerprint after the encrypted PC reply", async () => {
+it.each(["waiting", "unanswered"] as const)("T71: code pairing after the encrypted PC reply (%s)", async (outcome) => {
   const pc = generateKeyPair();
   const serverId = deriveServerId(pc.publicKey);
   const challenge = pairChallenge();
   let offered = false;
   let publicKey: string | undefined;
-  let fingerprint: string | undefined;
   const pendingRender = Promise.withResolvers<void>();
+  const failureRender = Promise.withResolvers<void>();
+  const socket = Promise.withResolvers<RelaySocket>();
   const proved = Promise.withResolvers<string>();
   const { current, markup, dispose } = await mountPairing((offer, options) => openRelayTransport(offer, {
     ...options,
-    socket: () => accountOpenPeer(pc, {
-      features: [],
-      auth: () => { throw new Error("Fresh Pair unexpectedly sent AUTH"); },
-      hello: (frame) => { offered = frame.payload.features.includes(KEY_PROOF_FEATURE); },
-      pair: async (frame) => {
-        if (frame.type === FrameType.PAIR) {
-          publicKey = frame.payload.public_key;
-          if (!offered) {
-            proved.reject(new Error("Pair did not offer key-proof-1"));
-            throw new Error("Pair did not offer key-proof-1");
+    socket: () => {
+      const peer = accountOpenPeer(pc, {
+        features: [],
+        auth: () => { throw new Error("Fresh Pair unexpectedly sent AUTH"); },
+        hello: (frame) => { offered = frame.payload.features.includes(KEY_PROOF_FEATURE); },
+        pair: async (frame) => {
+          if (frame.type === FrameType.PAIR) {
+            publicKey = frame.payload.public_key;
+            if (!offered) {
+              proved.reject(new Error("Pair did not offer key-proof-1"));
+              throw new Error("Pair did not offer key-proof-1");
+            }
+            return encodeFrame({ type: FrameType.KEY_CHALLENGE, flags: 0, stream_id: 0, payload: { challenge } });
           }
-          return encodeFrame({ type: FrameType.KEY_CHALLENGE, flags: 0, stream_id: 0, payload: { challenge } });
-        }
-        if (publicKey === undefined || !await verifyPairProof(serverId, challenge, publicKey, frame.payload.signature)) {
-          proved.reject(new Error("The PC did not receive a valid proof"));
-          throw new Error("The PC did not receive a valid proof");
-        }
-        fingerprint = await pairFingerprint(serverId, challenge, publicKey);
-        proved.resolve(fingerprint);
-        return encodeFrame({ type: FrameType.KEY_PENDING, flags: 0, stream_id: 0, payload: {} });
-      },
-    }),
-  }), pc, () => { if (fingerprint !== undefined) pendingRender.resolve(); });
+          if (publicKey === undefined || !await verifyPairProof(serverId, challenge, publicKey, frame.payload.signature)) {
+            proved.reject(new Error("The PC did not receive a valid proof"));
+            throw new Error("The PC did not receive a valid proof");
+          }
+          proved.resolve(await pairFingerprint(serverId, challenge, publicKey));
+          return encodeFrame({ type: FrameType.KEY_PENDING, flags: 0, stream_id: 0, payload: {} });
+        },
+      });
+      socket.resolve(peer);
+      return peer;
+    },
+  }), pc, ({ state }) => {
+    if (state.kind === "connecting" && state.keyFingerprint !== undefined) pendingRender.resolve();
+    if (state.kind === "failed") failureRender.resolve();
+  });
   try {
     current().onPair();
     const expected = await proved.promise;
     await pendingRender.promise;
     expect(markup()).toContain(expected);
+    if (outcome === "unanswered") {
+      // The PC proved its identity and asked for approval, but no answer arrived before the session closed.
+      (await socket.promise).close(4000);
+      await failureRender.promise;
+      expect(markup()).toContain(">No answer from Desk</h1>");
+      expect(markup()).not.toContain(">Off</h1>");
+      expect(markup()).toContain(">Try again</button>");
+    }
   } finally {
     current().onCancel();
     dispose();
   }
-});
+}, 5_000);
