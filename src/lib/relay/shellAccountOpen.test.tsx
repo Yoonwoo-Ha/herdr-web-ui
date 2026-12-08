@@ -27,7 +27,10 @@ import { AccountOpenUnsupportedError, RelayPcOfflineError, RelayUnreachableError
 import { readSeenPcs } from "../account/seenPcs.ts";
 import { ACCOUNT_READ_WAIT_MS, mountRelayShell, type RelayShellMount } from "./shell.tsx";
 import { markRemovedPc, removedPcs } from "./shellState.ts";
-import { readRemovals } from "./removedPcs.ts";
+import { markPcRemoved, readRemovals } from "./removedPcs.ts";
+import { keepOpenFailure } from "./keptPcFacts.ts";
+import { shellAccountActions } from "../account/hostedSignIn.ts";
+import { refreshConnectedPcs } from "../account/removeDevice.ts";
 
 /** Whether this device keeps the PC as removed, in any record of it (removedPcs.readRemovals). */
 const removedMark = (serverId: string): "removed" | undefined => readRemovals().some((entry) => entry.server_id === serverId) ? "removed" : undefined;
@@ -45,10 +48,12 @@ let browser: ReturnType<typeof createShellTestPage>;
 beforeEach(() => { browser = createShellTestPage(); browser.setVisibility("hidden"); });
 afterEach(() => { jest.useRealTimers(); setTransport(nativeTransport); browser.dispose(); });
 
-async function accountPc({ release = true, loseRegistrationReply = false, newUntil = null, seen = true, completed = false, addedAt = new Date().toISOString(), label, phoneSheet = false, admits = false, saved, legacyAdmission = false, countOpen, open }: {
+async function accountPc({ release = true, loseRegistrationReply = false, newUntil = null, seen = true, off = false, completed = false, addedAt = new Date().toISOString(), label, phoneSheet = false, admits = false, saved, legacyAdmission = false, countOpen, open, checkPc }: {
   legacyAdmission?: boolean; release?: boolean; loseRegistrationReply?: boolean; seen?: boolean; completed?: boolean;
   /** a pairing with the PC saved on this device: one that finished (its device id), or one that never did */
-  saved?: "finished" | "unfinished";
+  saved?: "finished" | "unfinished" | "mismatch" | "pending";
+  off?: boolean;
+  checkPc?: RelayShellMount["checkPc"];
   /** what else counts the way each open went (the test's own counter), beside `counted` */
   countOpen?: (way: TelemetryOpenWay) => void;
   /** the account service takes this device's join of the PC (POST /v1/admissions), so the join asks for the account */
@@ -64,10 +69,11 @@ async function accountPc({ release = true, loseRegistrationReply = false, newUnt
 }) {
   const identity = generateKeyPair();
   const serverId = deriveServerId(identity.publicKey);
-  const entry = { server_id: serverId, label: "Desk", public_key: Buffer.from(identity.publicKey).toString("hex"), relay: RELAY, added_at: addedAt, last_seen_at: seen ? new Date().toISOString() : null, new_until: newUntil, ...(completed ? { completed_at: new Date().toISOString() } : {}) };
+  const entry = { server_id: serverId, label: "Desk", public_key: Buffer.from(identity.publicKey).toString("hex"), relay: RELAY, added_at: addedAt, last_seen_at: seen ? new Date(Date.now() - (off ? 3_600_000 : 0)).toISOString() : null, new_until: newUntil, ...(completed ? { completed_at: new Date().toISOString() } : {}) };
   const pairing = saved === undefined ? undefined : {
-    server_id: serverId, server_public_key: exportPublicKey(identity.publicKey), relay: RELAY, name: "Desk", label: "Phone", public_spki: "fixture",
-    device_id: saved === "finished" ? "paired-row" : null,
+    server_id: serverId, server_public_key: exportPublicKey(saved === "mismatch" ? generateKeyPair().publicKey : identity.publicKey), relay: RELAY, name: "Desk", label: "Phone", public_spki: "fixture",
+    device_id: saved === "unfinished" ? null : "paired-row",
+    ...(saved === "pending" ? { pending_consent: { id: "unconsumed", owner: null } } : {}),
     private_key: (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"])).privateKey,
   };
   // the rows of the saved pairing this page forgot, as [PC, row]
@@ -158,7 +164,7 @@ async function accountPc({ release = true, loseRegistrationReply = false, newUnt
     createRoot: () => ({ render, unmount() {} }),
     renderApp: () => { apps++; appOpened.resolve(); wake(); return { render() {}, unmount() {} }; },
     pendingPush: { get: async () => undefined, clear: async () => {} },
-    checkPc: async () => ({ kind: "offline", reason: "relay" }),
+    checkPc: checkPc ?? (async () => ({ kind: "offline", reason: "relay" })),
     navigate: (path) => {
       navigations.push(path);
       navigated.resolve(path);
@@ -197,6 +203,46 @@ async function accountPc({ release = true, loseRegistrationReply = false, newUnt
 class Admitted extends RelayTransport {
   override get server(): { version: string; relayProtocol: typeof RELAY_PROTOCOL } { return { version: "1.0.0", relayProtocol: RELAY_PROTOCOL }; }
 }
+
+it.each(["failed", "revoked", "off", "mismatch", "pending", "ready"] as const)(
+  "Disconnect on the hosted list uses only an automatic open: %s", async condition => {
+    const opened: string[] = [], reads: string[] = [];
+    const run = await accountPc({
+      ...(condition === "pending" || condition === "mismatch" ? { saved: condition } : {}),
+      off: condition === "off",
+      checkPc: async () => ({ kind: "answered", route: "relay", rttMs: 1 }),
+      open: async offer => {
+        opened.push(offer.server_id);
+        return new class extends Admitted {
+          override async fetch(path: RequestInfo | URL) { reads.push(String(path)); return new Response(null, { status: 404 }); }
+        }(offer);
+      },
+    });
+    if (condition === "failed") keepOpenFailure(run.serverId, "pc-unresponsive");
+    if (condition === "revoked") markPcRemoved({ server_id: run.serverId, account: null, why: "revoked", at: Date.now() });
+    await shellAccountActions()!.refreshPcs!("acct_1");
+    expect(opened).toEqual(condition === "ready" ? [run.serverId] : []);
+    expect(reads.length).toBe(condition === "ready" ? 1 : 0);
+    expect(run.apps()).toBe(0);
+  },
+);
+
+it("Disconnect on a PC page refreshes its session once across the shell and the connected roster", async () => {
+  const hints: string[] = [];
+  const run = await accountPc({ open: async offer => new class extends Admitted {
+    override async fetch(input: RequestInfo | URL) {
+      const path = String(input);
+      if (path.includes("account/status?fresh=")) hints.push(path);
+      return Response.json(path.includes("/api/machines") ? { machines: [] } : {});
+    }
+  }(offer) });
+  await run.openPage();
+  await run.appOpened;
+  hints.length = 0;
+  await shellAccountActions()!.refreshPcs!("acct_1");
+  await refreshConnectedPcs();
+  expect(hints).toHaveLength(1);
+});
 
 it.each([false, true])("a hosted account PC page distinguishes the absent wait from a later relay outage (outage: %s)", async outage => {
   const run = await accountPc({ open: async (_offer, options) => {

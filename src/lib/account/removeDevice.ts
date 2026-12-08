@@ -9,6 +9,7 @@ import { LOCAL_MACHINE, machinePath } from "../../../shared/machines.ts";
 import type { PairedDevice } from "../../../shared/protocol.ts";
 import { fetchMachines } from "../api.ts";
 import { apiFetch } from "../api-request-id.ts";
+import { shellAccountActions } from "./hostedSignIn.ts";
 import type { RegisteredDevice } from "./registeredDevices.ts";
 import { AccountServiceError, indexedAccountService, type AccountService } from "./service.ts";
 import { indexedAccountStore, type AccountSession, type AccountStore, type SignInKey } from "./store.ts";
@@ -73,7 +74,12 @@ export async function blockAccountDevice(service: AccountService, account: strin
     // A retry can find the target already gone even though its PC pairings still exist.
     if (!(error instanceof AccountServiceError && error.status === 409 && error.code === "target_removed")) throw error;
   }
+  // The hosted list has no page PC or /api/machines. Start from its authenticated routes as soon as the
+  // removal stands, independent of dialog lifetime, further pairing cleanup, or any old PC's answer.
+  void shellAccountActions()?.refreshPcs?.(account).catch(() => undefined);
 }
+
+export const DISCONNECT_STATUS = "account/status?fresh=1&reason=disconnect";
 
 /**
  * Has this PC and the PCs it is connected to read their account state now, so a removal reaches them at once rather
@@ -83,7 +89,7 @@ export async function blockAccountDevice(service: AccountService, account: strin
  */
 export async function refreshConnectedPcs(): Promise<void> {
   const signal = AbortSignal.timeout(8_000);
-  const pull = (id: string) => apiFetch(machinePath(id, "account/status?fresh=1"), { signal, cache: "no-store" });
+  const pull = (id: string) => apiFetch(machinePath(id, DISCONNECT_STATUS), { signal, cache: "no-store" });
   await Promise.allSettled([pull(LOCAL_MACHINE), fetchMachines(signal).then((machines) =>
     Promise.allSettled(machines.filter((pc) => pc.id !== LOCAL_MACHINE && pc.state === "connected" && !pc.view_only).map((pc) => pull(pc.id))))]);
 }

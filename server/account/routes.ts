@@ -55,7 +55,8 @@ export async function handleAccountRequest(request: Request, pathname: string, c
     setRequestRoute(pathname);
     const mailbox = context.services.accountMailbox;
     // a client about to enroll another PC reads this one's removals after its mailbox, so one waiting there counts too
-    const fresh = new URL(request.url).searchParams.get("fresh") === "1" ? await mailbox.freshen() : undefined;
+    const query = new URL(request.url).searchParams;
+    const fresh = query.get("fresh") === "1" ? await mailbox.freshen(query.get("reason") === "disconnect" ? "disconnect" : "enrollment") : undefined;
     const blocked = [...new Set([...devices.tombstoneKeys(), ...mailbox.waitingRemoveKeys()])];
     // how the owner who named this PC's account signed in to it: a page signed in to another account says which way leads here
     const naming = context.services.relay.savedRelayNaming();

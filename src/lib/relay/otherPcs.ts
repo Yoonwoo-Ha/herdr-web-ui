@@ -120,6 +120,7 @@ export interface OtherPcsDeps {
 
 interface Connection {
   readonly abort: AbortController;
+  opening?: Promise<OtherPcTransport>;
   transport: OtherPcTransport | null;
   stopEvents: (() => void) | null;
   /** the PC's own entry of its roster, once its event stream sent one */
@@ -268,6 +269,16 @@ export class OtherPcs {
 
   /** The session requests for the row `machineId` go through, while it has one. */
   transportOf = (machineId: string): OtherPcTransport | undefined => this.connections.get(machineId)?.transport ?? undefined;
+
+  /** A notification may borrow an existing tree or wait for the list's own open. It never
+   * unfolds a row, consumes a slot, retries a failure or closes the list's connection. */
+  async openingTransport(machineId: string): Promise<OtherPcTransport | undefined> {
+    const connection = this.connections.get(machineId);
+    if (!connection || connection.transport) return connection?.transport ?? undefined;
+    if (!this.wanted().has(machineId)) return undefined;
+    const transport = await connection.opening;
+    return this.connections.get(machineId) === connection ? transport : undefined;
+  }
 
 
   /** Whether a row is folded: a PC's row is folded until it is unfolded here (and stays as it was left). */
@@ -420,7 +431,8 @@ export class OtherPcs {
       this.reconcile();
       for (const listener of this.listeners) listener();
     };
-    this.deps.open(serverId, connection.abort.signal, (error) => failed(error, true)).then((transport) => {
+    connection.opening = this.deps.open(serverId, connection.abort.signal, (error) => failed(error, true));
+    connection.opening.then((transport) => {
       if (this.connections.get(machineId) !== connection) { transport.close(); return; }
       connection.transport = transport;
       // the PC let this device in again: no longer removed (removedPcs)

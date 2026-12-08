@@ -256,6 +256,8 @@ export class AccountMailbox {
   private timer: ReturnType<typeof setInterval> | undefined;
   private stopped = false;
   private pulling: Promise<number> | undefined;
+  private nextFreshAt = -Infinity;
+  private queuedFresh: Promise<number> | undefined;
   /**
    * The last read of the mailbox got no answer from the account service: its calls failed on the way or ran out of time.
    * Only the last drain sets it (a join that starts no read sees an earlier one's, and a drain that stops early leaves
@@ -997,18 +999,47 @@ export class AccountMailbox {
    * read the whole mailbox without an error, so nothing the service holds for this PC is left unread
    * (docs/account.md, "PC API"); true with no account service at all, as there is no mailbox to read.
    */
-  async freshen(): Promise<boolean> {
+  async freshen(reason: "enrollment" | "disconnect" = "enrollment"): Promise<boolean> {
     if (this.options.service instanceof AccountServiceOff) return this.pendingError === null;
     const asked = Date.now();
     // a pull under way may have read the mailbox before this request: the answer waits for one that starts after it,
     // which every request waiting meanwhile shares (pull)
-    if (this.pulling) await this.pulling;
-    await this.pull();
+    if (reason === "disconnect") await this.requestFreshPull();
+    else {
+      // A peer checking an enrollment waits for the account's answer. It does not spend
+      // part of its deadline waiting for a removal hint's rate-limit window to expire.
+      if (this.pulling) await this.pulling;
+      await this.pull();
+    }
     if (this.drainedAt === null || this.drainedAt < asked) return false;
     const account = this.options.devices.account();
     const identity = this.options.identity();
     const current = account === null || !identity ? null : scope(account, identity.server_id, "");
     return this.error === null && current !== null && this.drainedScope === current;
+  }
+
+  /** One trailing read for every request during a pull or the four-second PC-wide gap. A read
+   * already under way may predate the removal; dropping the hint in the gap would lose it. */
+  private requestFreshPull(): Promise<number> {
+    const clock = this.options.devices.waitClock();
+    const start = () => {
+      this.queuedFresh = undefined;
+      if (this.stopped) return Promise.resolve(0);
+      this.nextFreshAt = clock.now() + 4_000;
+      return this.pull();
+    };
+    if (this.queuedFresh) return this.queuedFresh;
+    if (!this.pulling && clock.now() >= this.nextFreshAt) return start();
+    const afterPull = async () => {
+      const wait = this.nextFreshAt - clock.now();
+      if (wait > 0) await new Promise<void>(resolve => clock.setTimeout(resolve, wait));
+      // A periodic pull may have started during the wait. Its result (including failure)
+      // does not answer this request, which needs its own later read.
+      if (this.pulling) await this.pulling.catch(() => undefined);
+      return start();
+    };
+    this.queuedFresh = Promise.resolve(this.pulling).then(afterPull, afterPull);
+    return this.queuedFresh;
   }
 
   settle(): Promise<number> {

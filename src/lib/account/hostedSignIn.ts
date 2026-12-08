@@ -28,6 +28,8 @@ export interface LeaveOutcome {
  * out every device, which answers the same way.
  */
 export interface ShellAccount {
+  /** Best-effort notification after the account confirmed a removal. Each reachable PC reads its own mailbox. */
+  readonly refreshPcs?: (account: string) => Promise<void>;
   /** `shown`: the account the person signed out of, as the page showed it. */
   readonly signOut: (shown?: Shown) => void;
   /** `shown`: what the Disconnect question was drawn for. */

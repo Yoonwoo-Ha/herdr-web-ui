@@ -97,6 +97,7 @@ export function RegisteredDevices({ account, pcHere, settling, legacy, onSignedO
         const record = await signAccountRecord({ v: 1, kind: "remove", account, key: row.key, signer: row.key,
           id: newRecordId(), issued_at: new Date().toISOString() }, key.key.private_key);
         if (await indexedAccountService.forSignIn(session).removeRegisteredDevice(record)) keepAddPcWaiting(null);
+        if (pcHere) void refreshConnectedPcs();
         if (onSignedOut) onSignedOut(); else await read();
       } else {
         const outcome = await blockInAccount(row, { signInAgain: signInToRemove, signal: controller.signal, blocked: setLink }).finally(() => setLink(null));
@@ -105,6 +106,7 @@ export function RegisteredDevices({ account, pcHere, settling, legacy, onSignedO
         if (outcome === "left") { setAsked(null); return; }
         if (outcome === "signed-out") { setAsked(null); await read(); return; }
         if (outcome === "sign-in-failed") throw signInFailed;
+        if (pcHere) void refreshConnectedPcs();
         if (revokePairings) {
           // the account let it go: a sign-in that ended since only leaves this device's pairings outside the account be,
           // never turns the removal into a failure
@@ -113,7 +115,6 @@ export function RegisteredDevices({ account, pcHere, settling, legacy, onSignedO
           if (current !== null) await revokePairings(row.key, current);
         }
       }
-      if (pcHere) void refreshConnectedPcs();
       setAsked(null);
       if (!row.current) await read();
     } catch (error) {
