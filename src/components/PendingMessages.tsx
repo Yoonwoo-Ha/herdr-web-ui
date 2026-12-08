@@ -11,6 +11,8 @@ interface Props {
   active?: boolean;
   connected: boolean;
   agent?: string | null;
+  /** a background task's title while Agy works with background work running: Agy holds what is queued until it is ready */
+  agyBackground?: string | null;
   blocked: boolean;
   inert?: boolean;
   unsaved: boolean;
@@ -25,17 +27,18 @@ interface Props {
  * restored from storage (another tab's live hold, or one from before a reload) is reviewed first,
  * since the tab that held it may still send it.
  */
-export function pendingStatus(message: Pick<PendingMessageView, "state" | "error" | "serverOwned" | "waiting">, busy: boolean, t: (text: string, vars?: Vars) => string): string {
+export function pendingStatus(message: Pick<PendingMessageView, "state" | "error" | "serverOwned" | "waiting">, busy: boolean, t: (text: string, vars?: Vars) => string, agyBackground: string | null = null): string {
   // Only of a row the bridge still has: a copy kept after the connection dropped keeps the field it was last
   // told, and the bridge sends nothing of it by itself
   if (message.waiting === "omp_starting" && message.serverOwned && (message.state === "queued" || message.state === "sending")) return t("Waiting for omp to start…");
   if (busy) return t("Sending…");
-  if (message.state === "queued") return t("Next turn");
+  if (message.state === "queued") return agyBackground === null ? t("Next turn") : t("Waits for Agy to be ready · background: {task} · Send now delivers it at once", { task: agyBackground });
   if (message.error?.code === "pi_transcript_pending") return t("Sent to Pi · waiting for transcript");
   if (message.error?.code === "transcript_unconfirmed" || message.error?.code === "pi_transcript_target_changed") return t("Sent to Pi · transcript confirmation unavailable");
   if (message.state === "held" && !message.error && message.serverOwned) return t("Waits for Send now");
   if (message.state === "uncertain") {
     if (message.error?.code === "pasted_not_sent") return submitNote(message.error.code, message.error.message);
+    if (message.error?.code === "agy_send_now_queued") return t("Not confirmed as sent now · if Agy queued it, it sends when Agy is ready");
     return (message.error ? openCodeRefusalNote(message.error.code, message.error.message, t) ?? grokQueueNote(message.error.code, message.error.message, t) : null)
       ?? t("Not confirmed. Check the terminal before sending again.");
   }
@@ -43,7 +46,7 @@ export function pendingStatus(message: Pick<PendingMessageView, "state" | "error
 }
 
 /** Pending text is separate from the transcript; Send now acts on its ID, never on its text. */
-export function PendingMessages({ messages, active = true, connected, agent, blocked, inert = false, unsaved, isBusy, onSendNow, onEdit, onDiscard }: Props) {
+export function PendingMessages({ messages, active = true, connected, agent, agyBackground = null, blocked, inert = false, unsaved, isBusy, onSendNow, onEdit, onDiscard }: Props) {
   const t = useT();
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -62,7 +65,7 @@ export function PendingMessages({ messages, active = true, connected, agent, blo
       const busy = isBusy(message.id) || message.state === "sending";
       const uncertain = message.state === "uncertain";
       const sent = message.error?.code === "pi_transcript_pending" || message.error?.code === "transcript_unconfirmed" || message.error?.code === "pi_transcript_target_changed";
-      const status = pendingStatus(message, busy, t);
+      const status = pendingStatus(message, busy, t, agyBackground);
       return <li key={message.id} className="pending-message" data-state={message.state}>
         <div className="pending-message-bubble" aria-busy={busy || undefined}>{message.text}</div>
         <div className="pending-message-meta">

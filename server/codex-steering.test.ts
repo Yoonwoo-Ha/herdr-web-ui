@@ -264,9 +264,11 @@ describe("agy's queued messages", () => {
     expect(f.effects).toEqual(["alt+m"]);
   });
 
-  it("confirms a message agy took straight away, with no queued row, without a key", async () => {
+  // taken straight away, or queued in a row drawn where it is not read (agy's subagent rows above its prompt box): no key,
+  // and the send is not told as sent now while agy still works
+  it("presses no key and says not sent now when agy still works with no queued row of the message shown", async () => {
     const f = fixture([{ ...agyWorking, screen: agy(["● Thought for 2s"]) }]);
-    await interruptCodexSteering(true, "send this now", agyWorking, f.io);
+    expect(await interruptCodexSteering(true, "send this now", agyWorking, f.io)).toBe("queued");
     expect(f.effects).toEqual([]); expect(f.elapsed()).toBeGreaterThanOrEqual(1500);
   });
 

@@ -76,6 +76,8 @@ export const COMPOSER_KO: Record<string, string> = {
   "Waiting for omp to start…": "omp가 시작되기를 기다리는 중…",
   "Next turn": "다음 차례",
   "Waits for Send now": "지금 보내기를 누르면 보냅니다",
+  "Waits for Agy to be ready · background: {task} · Send now delivers it at once": "Agy가 준비되면 보냅니다 · 백그라운드: {task} · 지금 보내기를 누르면 바로 전달합니다",
+  "Not confirmed as sent now · if Agy queued it, it sends when Agy is ready": "바로 보냈는지 확인되지 않았습니다 · Agy가 대기열에 넣었다면 준비될 때 보냅니다",
   "Discard saved copy": "저장된 사본 버리기",
   "Update this PC to send messages in the next turn. Your draft stayed here.": "다음 차례에 메시지를 보내려면 이 PC를 업데이트하세요. 작성한 메시지는 여기에 남아 있습니다.",
   "Update this PC to hold messages. Your draft stayed here.": "메시지를 보류하려면 이 PC를 업데이트하세요. 작성한 메시지는 여기에 남아 있습니다.",

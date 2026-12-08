@@ -64,6 +64,7 @@ type Asked = FirstMessageAsk & { page: Client | undefined; paneId: string | null
   /** what happened to a pane before the request knew which pane is its own (herdr may tell of the pane before it answers the create) */
   early: Map<string, { left: boolean; fault: { code: string; message: string } | null }> };
 const PANE_GONE = "pane_not_found";
+const AGY_SEND_NOW_QUEUED_MESSAGE = "Agy did not show this message to send now. If Agy queued it, it sends it when it is ready.";
 const isClient = (owner: PendingOwner): owner is Client => owner !== FIRST_MESSAGE_OWNER;
 const withoutEscapes = (screen: string): string => screen.replace(/\u001b\[[0-?]*[ -/]*[@-~]/gu, "");
 /** a first message's lease is the delivering connection's, taken at each attempt: none is kept on the record */
@@ -1090,6 +1091,12 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
       if (steeringOutcome === "unconfirmed") {
         watch?.cancel();
         return { ok: false, code: "submit_changed", message: "Pending-message delivery could not be confirmed. Check the terminal before sending again.", keepTurnGate: true };
+      }
+      // Enter went in, but agy still works and showed no queued row of it to send now: it may hold the message in its
+      // own queue until it is ready (its background work ends). The row stays, never typed again, and says so
+      if (steeringOutcome === "queued") {
+        watch?.cancel();
+        return { ok: false, code: "agy_send_now_queued", message: AGY_SEND_NOW_QUEUED_MESSAGE, keepTurnGate: true };
       }
       noteSubmitted(paneId, sent, command, sentAt);
       if (command) watch?.commit(command, prompt, attached);

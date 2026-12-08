@@ -84,8 +84,11 @@ const SEND_NOW: Record<string, { pending: (screen: string, text: string) => bool
   agy: { pending: agySteeringPending, key: "alt+m", restart: false },
 };
 
-/** Enter can leave steering pending until a tool boundary. Only Send now may send it at once, and only for `text`. */
-export async function interruptCodexSteering(explicit: boolean, text: string, submitted: CodexSteeringContext, io: SteeringIO): Promise<"unconfirmed" | undefined> {
+/**
+ * Enter can leave steering pending until a tool boundary. Only Send now may send it at once, and only for `text`.
+ * `queued`: agy still works and no queued row of the message was seen to press alt+m for; Enter went in, so no resend.
+ */
+export async function interruptCodexSteering(explicit: boolean, text: string, submitted: CodexSteeringContext, io: SteeringIO): Promise<"unconfirmed" | "queued" | undefined> {
   const agent = submitted.agent;
   const steer = agent !== null && Object.hasOwn(SEND_NOW, agent) ? SEND_NOW[agent] : undefined;
   if (!explicit || !steer) return;
@@ -119,7 +122,9 @@ export async function interruptCodexSteering(explicit: boolean, text: string, su
     await wait(Math.min(50, deadline - now()));
   }
   // agy draws no queued row for a message it took straight away (e.g. its turn ended before the status
-  // said so), and a missed row only leaves it in agy's own queue: Enter went either way, so no resend
-  if (!steer.restart) return;
+  // said so), and a row drawn where it is not read (its subagents' rows between it and the prompt box)
+  // leaves the message in agy's own queue, held while agy waits on its background work: Enter went either
+  // way, so no resend, and the send is not told as sent now
+  if (!steer.restart) return "queued";
   throw unconfirmed();
 }

@@ -76,6 +76,8 @@ export const COMPOSER_ZH: Record<string, string> = {
   "Waiting for omp to start…": "正在等待 omp 启动…",
   "Next turn": "下一轮",
   "Waits for Send now": "按“立即发送”后发送",
+  "Waits for Agy to be ready · background: {task} · Send now delivers it at once": "Agy 就绪后发送 · 后台：{task} · 按“立即发送”可马上送达",
+  "Not confirmed as sent now · if Agy queued it, it sends when Agy is ready": "未确认已立即发送 · 如果 Agy 已将其排入队列，会在就绪后发送",
   "Discard saved copy": "丢弃已保存的副本",
   "Update this PC to send messages in the next turn. Your draft stayed here.": "请更新这台电脑后再发送下一轮消息。草稿仍保留在这里。",
   "Update this PC to hold messages. Your draft stayed here.": "请更新这台电脑以暂存消息。草稿仍保留在这里。",

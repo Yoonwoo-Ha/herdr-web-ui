@@ -76,6 +76,8 @@ export const COMPOSER_JA: Record<string, string> = {
   "Waiting for omp to start…": "omp の起動を待っています…",
   "Next turn": "次のターン",
   "Waits for Send now": "「今すぐ送信」で送信します",
+  "Waits for Agy to be ready · background: {task} · Send now delivers it at once": "Agy の準備ができたら送信します · バックグラウンド: {task} · 「今すぐ送信」ですぐに届けます",
+  "Not confirmed as sent now · if Agy queued it, it sends when Agy is ready": "すぐに送信されたか確認できません · Agy がキューに入れた場合は準備ができたら送信します",
   "Discard saved copy": "保存したコピーを破棄",
   "Update this PC to send messages in the next turn. Your draft stayed here.": "次のターンにメッセージを送るには、このPCを更新してください。入力したメッセージはここに残っています。",
   "Update this PC to hold messages. Your draft stayed here.": "メッセージを保留するには、このPCを更新してください。入力したメッセージはここに残っています。",

@@ -811,6 +811,9 @@ export async function explore(config: Config, limit = 60_000_000): Promise<Resul
         if (t0.pc === "escaped") add("the restart is not confirmed: uncertain, its turn kept", unconfirmed);
         else if (!loops) add(rereads ? "Codex reads at rest after the Enter: sent" : "sent", (w, inst, task) => { inst.settle(item(inst, task.id)); end(w, task); });
         if (rereads) add("Codex reads at work after the Enter: uncertain, its turn kept", unconfirmed);
+        // codex-steering.ts interruptCodexSteering answers "queued" for a Send now to an agy at work that shows no queued
+        // row of the message to send now (alt+m): its Enter went, and dispatchPending settles it as it does "unconfirmed"
+        if (t0.pc === "entered" && t0.steering && t0.kind === "steer" && config.agent !== "codex") add("agy shows no queued row of it to send now: uncertain, its turn kept", unconfirmed);
         add(loops ? "Codex's immediate delivery is not confirmed in time: uncertain" : "the send's outcome is not known: uncertain", uncertain);
         // codex-steering.ts interruptCodexSteering: read, and Escape once the steering panel shows the message
         if (loops) add("Send now reads the pane for Codex's steering panel", (_w, inst, task) => { task.statusAtRead = inst.current(task.lane) ?? "none"; task.reading = true; task.pc = "loop"; });

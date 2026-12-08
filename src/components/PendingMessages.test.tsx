@@ -90,6 +90,36 @@ describe("a pending row's refusal note", () => {
     expect(html).not.toContain("pending-message-send");
   });
 
+  // Agy holds what Enter queues while it waits on background work, and Send now finds no row of it where it reads
+  it.each(["en", "ko", "ja", "zh"] as const)("says a Send now Agy did not show taking at once may wait in Agy's queue, and offers no second Send now, in %s", (language) => {
+    const note = translate(language, "Not confirmed as sent now · if Agy queued it, it sends when Agy is ready");
+    const expected = renderToStaticMarkup(createElement("span", null, note)).slice("<span>".length, -"</span>".length);
+    const html = render("agy_send_now_queued", "Agy did not show this message to send now.", [language], true, "uncertain");
+    expect(html).toContain(expected);
+    expect(html).not.toContain(translate(language, "Not confirmed. Check the terminal before sending again."));
+    expect(html).not.toContain("pending-message-send");
+  });
+
+  it.each(["en", "ko", "ja", "zh"] as const)("names the background work a queued message waits on in an Agy at work, and keeps Send now, in %s", (language) => {
+    const saved = Object.getOwnPropertyDescriptor(navigator, "languages");
+    Object.defineProperty(navigator, "languages", { configurable: true, value: [language] });
+    try {
+      const queued = (agyBackground: string | null) => renderToStaticMarkup(createElement(SettingsProvider, { children: createElement(PendingMessages, {
+        messages: [{ id: "p1", request_id: 1, text: "ls", state: "queued", created_at: "2026-12-08T00:00:00.000Z", serverOwned: true }],
+        connected: true, blocked: false, unsaved: false, isBusy: () => false, agent: "agy", agyBackground,
+        onSendNow: async () => {}, onEdit: async () => {}, onDiscard: async () => {},
+      }) }));
+      const note = translate(language, "Waits for Agy to be ready · background: {task} · Send now delivers it at once", { task: "apk-builder" });
+      const html = queued("apk-builder");
+      expect(html).toContain(renderToStaticMarkup(createElement("span", null, note)).slice("<span>".length, -"</span>".length));
+      expect(html).toContain("pending-message-send");
+      expect(queued(null)).toContain(translate(language, "Next turn"));
+    } finally {
+      if (saved) Object.defineProperty(navigator, "languages", saved);
+      else Reflect.deleteProperty(navigator, "languages");
+    }
+  });
+
   it("says a held-input refusal in the reader's language, not the raw English reason", () => {
     const held = translate("ko", "Not sent: send or discard the held input first.");
     expect(held).not.toBe("Not sent: send or discard the held input first.");

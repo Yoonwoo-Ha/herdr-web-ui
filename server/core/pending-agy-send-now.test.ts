@@ -160,10 +160,11 @@ describe("Send now on a working agy (#4325)", () => {
     await d.sendNow("X");
     await d.settled();
     expect(d.typed).toEqual(["paste:X", "Enter"]);
-    expect(d.results.at(-1)).toEqual({ ok: true });
+    expect(d.results.at(-1)).toEqual({ ok: false, code: "agy_send_now_queued" });
+    expect(d.rows()).toEqual(["X uncertain"]);
   });
 
-  it("presses nothing for a row of another message, and settles the send once no row of its own shows", async () => {
+  it("presses nothing for a row of another message, and says the send was not confirmed as sent now", async () => {
     const d = pane();
     d.event("working");
     await d.queue("X");
@@ -171,6 +172,26 @@ describe("Send now on a working agy (#4325)", () => {
     await d.sendNow("X");
     await d.settled();
     expect(d.typed).toEqual(["paste:X", "Enter"]);
-    expect(d.results.at(-1)).toEqual({ ok: true });
+    expect(d.results.at(-1)).toEqual({ ok: false, code: "agy_send_now_queued" });
+  });
+
+  // agy holds what Enter queues while its turn waits on a subagent or a background task (its changelog: "Waiting on ...",
+  // "Send Now still sends right away"), and draws its subagents' rows above its prompt box: a queued row Ovis does not
+  // find where it reads it gets no alt+m, and the message waits in agy's own queue. The row says so, never a silent sent
+  it("keeps the row, not confirmed as sent now, when agy still works and its queued row is not where Ovis reads it", async () => {
+    const d = pane();
+    d.event("working");
+    await d.queue("X");
+    d.on.keys = (keys) => { if (keys.includes("Enter")) d.now.screen = agyScreen([queuedRow("X"), "  ● apk-builder · Running · Gemini 4 Neon"]); };
+    await d.sendNow("X");
+    await d.settled();
+    expect(d.typed).toEqual(["paste:X", "Enter"]);
+    expect(d.results.at(-1)).toEqual({ ok: false, code: "agy_send_now_queued" });
+    expect(d.rows()).toEqual(["X uncertain"]);
+    // nothing more is typed by itself: the message is agy's to send now
+    d.on.keys = undefined;
+    d.now.status = "idle"; d.event("idle");
+    await d.settled();
+    expect(d.typed).toEqual(["paste:X", "Enter"]);
   });
 });
