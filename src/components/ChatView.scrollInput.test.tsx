@@ -12,13 +12,19 @@ import type { ChatTimelineProps, ChatTimelineRow } from "./ChatTimeline.tsx";
 import * as timelineLoader from "./chatTimelineLoader.ts";
 const { loadChatTimeline } = timelineLoader;
 
+/** while set, each scrollTop change with where it came from: what moved the view under a held stroke (once in a loaded full fast run) */
+let heldWrites: string[] | null = null;
 class Scroller {
   clientHeight = 758;
   clientWidth = 600;
   scrollHeight = 2000;
   top = 0;
   get scrollTop(): number { return this.top; }
-  set scrollTop(value: number) { this.top = Math.max(0, Math.min(value, this.scrollHeight - this.clientHeight)); }
+  set scrollTop(value: number) {
+    const next = Math.max(0, Math.min(value, this.scrollHeight - this.clientHeight));
+    if (heldWrites && next !== this.top) heldWrites.push(`${this.top} -> ${next} at ${new Error().stack?.split("\n").slice(3, 10).map((line) => line.trim()).join(" < ")}`);
+    this.top = next;
+  }
 }
 
 const descriptors = new Map<string, PropertyDescriptor | undefined>();
@@ -69,6 +75,7 @@ beforeEach(() => {
   // Keep the translator stable across renders, even after suites that mock useT.
   translationSpy = spyOn(i18n, "useT").mockReturnValue(translateEnglish);
   scroller = new Scroller();
+  heldWrites = null;
   const proto = page.window.HTMLElement.prototype;
   const bounds = proto.getBoundingClientRect;
   const query = proto.querySelector;
@@ -410,11 +417,15 @@ test.each(["two fingers", "a cancelled touch"] as const)("%s hold a growing newe
   expect(scroller.scrollTop).toBe(1242);
 
   await act(async () => {
+    heldWrites = [];
     fingers("touchstart", [200]);
     if (input === "two fingers") fingers("touchstart", [200, 300]);
     scroller.scrollHeight += 300;
     measure(400);
   });
+  const moves = heldWrites ?? [];
+  heldWrites = null;
+  if (scroller.scrollTop !== 1242) throw new Error(`the held stroke let the view move to ${scroller.scrollTop}: ${moves.join(" || ")}`);
   expect(scroller.scrollTop).toBe(1242);
   if (input === "two fingers") {
     // the first finger up, the second still down: the stroke goes on
