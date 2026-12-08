@@ -1,6 +1,11 @@
 import type { Machine } from "../../shared/machines.ts";
 import type { AgentStatus, CoreStatusTime, HerdrPane, PaneContext, PlanSummary, ServerMessage, SessionSnapshot } from "../../shared/protocol.ts";
 
+/** Time the PC already waited for herdr, as told by both the roster and the terminal socket. */
+export function snapshotTimeoutMs(error: string | null | undefined): number {
+  return Number(/^herdr session\.snapshot timed out after (\d+)ms$/.exec(error ?? "")?.[1] ?? 0);
+}
+
 const samePlan = (a: PlanSummary | undefined, b: PlanSummary | undefined): boolean =>
   a === b || (a !== undefined && b !== undefined && a.done === b.done && a.total === b.total && a.current === b.current);
 

@@ -15,7 +15,9 @@ import { otherPcRows, rowReach, useShellPcs, type ShellPcsView } from "./ShellPc
 import { useT } from "../lib/i18n.ts";
 import { useUnreached } from "../lib/headerConnection.ts";
 import { getTransport } from "../lib/transport.ts";
-import { fetchMachines } from "../lib/api.ts";
+import { fetchMachines, fetchSession } from "../lib/api.ts";
+import { snapshotTimeoutMs } from "../lib/snapshot.ts";
+import type { HerdrSocket } from "../lib/ws.ts";
 
 interface PageFacts extends Pick<ShellPcsView, "status" | "accountOff" | "recheck"> {
   readonly relayPage: boolean;
@@ -62,10 +64,14 @@ const NO_ROWS: readonly Machine[] = [];
 const noSubscription = () => () => {};
 
 /** The PC page's existing owners. Settings and the sidebar share one sweep and retry the session that actually failed. */
-export function PagePcs({ machines = NO_ROWS, onAdded = () => {}, desktop: supplied, desktopMode, shown, watching = false, accountSource, carrierLost = false, children }: Partial<PageAccountRoster> & { desktop?: DesktopKeyPcs | undefined; desktopMode?: boolean | "links" | undefined; shown: boolean; watching?: boolean; accountSource?: AccountPcsSource | undefined; carrierLost?: boolean; children: ReactNode }) {
+export function PagePcs({ machines = NO_ROWS, onAdded = () => {}, desktop: supplied, desktopMode, shown, watching = false, accountSource, carrierLost = false, terminal, children }: Partial<PageAccountRoster> & { desktop?: DesktopKeyPcs | undefined; desktopMode?: boolean | "links" | undefined; shown: boolean; watching?: boolean; accountSource?: AccountPcsSource | undefined; carrierLost?: boolean; terminal?: HerdrSocket | undefined; children: ReactNode }) {
   const [ownPc] = useState(() => shellMode() === "relay" ? serverIdOfPath(window.location.pathname) : null);
   const relayPage = ownPc !== null;
-  const ownSession = usePagePcWorking(machines, carrierLost, ownPc);
+  const subscribe = useCallback((changed: () => void) => relayPage && terminal ? terminal.on((message) => {
+    if (message.type === "snapshot" || message.type === "error") changed();
+  }) : noSubscription(), [relayPage, terminal]);
+  const snapshotFailed = useSyncExternalStore(subscribe, () => relayPage && terminal?.snapshotFailed === true);
+  const ownSession = usePagePcWorking(machines, carrierLost, ownPc, snapshotFailed);
   const reopenOwn = relayPage && carrierLost && getTransport().reconnectNow !== undefined;
   const unreached = useUnreached();
   const [others] = useState(() => relayPage ? currentOtherPcs() : null);
@@ -87,6 +93,10 @@ export function PagePcs({ machines = NO_ROWS, onAdded = () => {}, desktop: suppl
   const reasons = new Map(account.flatMap(pc => pc.reason === undefined ? [] : [[pc.server_id, pc.reason] as const]));
   const recheck = (id: string) => {
     if (id === ownPc && reopenOwn) { getTransport().reconnectNow?.(); return; }
+    if (id === ownPc && terminal?.snapshotFailed) {
+      void terminal.retrySnapshot(() => fetchSession()).catch(() => { /* herdr still cannot give a snapshot; keep the failure */ });
+      return;
+    }
     if (!hostedFailures.has(id) && desktop && (desktop.failures.has(id) || desktop.pcs.some(pc => pc.server_id === id))) { desktop.recheck(id); return; }
     others?.retry(id);
     hosted.recheck(id);
@@ -192,20 +202,20 @@ export function usePagePcDemand(shown: boolean): void {
  * waits for a roster (NO_ROSTER_MS), it is a failed open, as a tree of it on another page would have found. A session that
  * is only reconnecting says neither.
  */
-export function usePagePcWorking(machines: readonly (Pick<Machine, "id" | "state"> & Partial<Pick<Machine, "error">>)[], carrierLost = false, serverId = shellMode() === "relay" ? serverIdOfPath(window.location.pathname) : null) {
+export function usePagePcWorking(machines: readonly (Pick<Machine, "id" | "state"> & Partial<Pick<Machine, "error">>)[], carrierLost = false, serverId = shellMode() === "relay" ? serverIdOfPath(window.location.pathname) : null, snapshotFailed = false) {
   const own = machines.find((machine) => machine.id === "local");
   const session = own && pcSession(own);
   // The snapshot RPC's deadline (server/herdr/client.ts) is time the PC already waited.
   // A refused socket during a restart supplies no such evidence.
-  const waited = Number(/^herdr session\.snapshot timed out after (\d+)ms$/.exec(own?.error ?? "")?.[1] ?? 0);
-  const waiting = serverId !== null && !carrierLost && session?.errorState === true && waited < NO_ROSTER_MS;
+  const waiting = serverId !== null && !carrierLost && !snapshotFailed && session?.errorState === true && snapshotTimeoutMs(own?.error) < NO_ROSTER_MS;
   const [elapsed, setElapsed] = useState(false);
   useEffect(() => {
     if (!waiting) { setElapsed(false); return; }
     const timer = setTimeout(() => setElapsed(true), NO_ROSTER_MS);
     return () => clearTimeout(timer);
   }, [waiting, serverId]);
-  const shown = waiting && !elapsed ? pcSession({ id: "local", state: "reconnecting" }) : session;
+  const shown = snapshotFailed ? pcSession({ id: "local", state: "error" })
+    : waiting && !elapsed ? pcSession({ id: "local", state: "reconnecting" }) : session;
   const word = shown && pcRow({ session: shown }).word;
   // the page's own connection to its PC is lost: an answer kept of it is no longer what this browser knows (a PC that died
   // reads Unknown or Checking until a check says, never On)
@@ -238,6 +248,13 @@ export function keepRemovedHere(desktop: DesktopKeyPcs | undefined, machine: Pic
 export function usePagePcRow() {
   const page = usePagePcs();
   return (id: string | undefined, given: PcRowFacts) => pagePcRow(page, id, given);
+}
+
+/** The page's own terminal reads the same word and has the same retry as its row, even before a roster arrives. */
+export function useOwnPcRow(machineId: string) {
+  const page = usePagePcs();
+  return machineId === "local" && page.ownPc !== null
+    ? pagePcRow(page, page.ownPc, page.ownSession ? { session: page.ownSession } : {}) : null;
 }
 
 function pagePcRow(page: PageFacts, id: string | undefined, given: PcRowFacts): PcRow & { retryOpen?: () => void; addBack?: () => void } {

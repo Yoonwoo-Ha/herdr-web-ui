@@ -76,6 +76,8 @@ import { terminalLabel } from "../lib/terminalLabel.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { MIRROR_WRAP_QUERY } from "../lib/terminalFold.ts";
 import { useAnnouncedText } from "../lib/useAnnouncedText.ts";
+import { useOwnPcRow } from "./PagePcs.tsx";
+import { pcWordText } from "./relayPcState.tsx";
 import { modalOpen } from "../lib/focus.ts";
 import { connectedSockets } from "../lib/paneTerminalShared.ts";
 import { useTerminalMount, type TerminalSelectionOffer } from "../lib/useTerminalMount.ts";
@@ -168,6 +170,17 @@ function retainHostClass(host: Element, className: string): () => void {
       counts.set(className, remaining);
     }
   };
+}
+
+function TerminalInputStatus({ waiting, showPcFailure }: { waiting: boolean; showPcFailure: boolean }) {
+  const t = useT();
+  const row = useOwnPcRow(useMachineId());
+  const failed = showPcFailure && (row?.word === "off" || row?.word === "failed") ? row : null;
+  const words = useAnnouncedText(failed ? pcWordText(failed.word, t) : waiting ? t("Waiting for terminal input…") : null);
+  return <div className={!failed && words === null ? "visually-hidden" : "terminal-banner"}>
+    <span role="status">{words}</span>
+    {failed?.retryOpen && <button type="button" className="btn terminal-banner-action" onClick={failed.retryOpen}>{t("Check again")}</button>}
+  </div>;
 }
 
 function reconnectHref(machineId: string, paneId: string): string {
@@ -1248,8 +1261,6 @@ export function PaneTerminal({
     return () => { observer.disconnect(); window.removeEventListener("resize", place); };
   }, [inputSlot, lineLast]);
 
-  const waitingWords = useAnnouncedText(paneId !== null && !chatView && !observing && connected && !inputReady && !held && !ended && !released ? t("Waiting for terminal input…") : null);
-
   const findBarShown = presented && findOpen && !chatView && paneId !== null;
   const terminalKeyBarShown = presented && paneId !== null && !secretField && !observing && !chatView && (!foldKeys || keysOpen);
   const chatKeyBarShown = presented && paneId !== null && !secretField && !observing && chatView && coarse && settings.chatKeyRow && keyboardShown;
@@ -1329,7 +1340,8 @@ export function PaneTerminal({
         )}
         {!chatView && inputError && <div className="terminal-banner" role="status">{inputError}<button type="button" className="btn terminal-banner-action" onClick={() => setInputError(null)}>{t("Dismiss")}</button></div>}
         {!chatView && stopRefused && <div className="terminal-banner" role="status">{stopRefused}<button type="button" className="btn terminal-banner-action" onClick={() => setStopRefused(null)}>{t("Dismiss")}</button></div>}
-        <div className={waitingWords === null ? "visually-hidden" : "terminal-banner"} role="status">{waitingWords}</div>
+        <TerminalInputStatus waiting={paneId !== null && !chatView && !observing && connected && !inputReady && !held && !ended && !released}
+          showPcFailure={presented && shown && !inputReady && !held && !released} />
         {paneId !== null && !chatView && released && <div className="terminal-banner" role="status">{t(watching ? idleView ? "View only while you are not typing here · type or click to type" : "View only while you use another window · click to type" : "Paused while you use another window")}</div>}
         {paneId !== null && !chatView && ended && !outputError && (
           <div className="terminal-banner" role="status">

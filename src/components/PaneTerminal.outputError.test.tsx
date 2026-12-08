@@ -1,12 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { act } from "react";
 import type { HerdrPane, SessionSnapshot } from "../../shared/protocol.ts";
+import type { Machine } from "../../shared/machines.ts";
 import { OUTPUT_STALLED_CLOSE_CODE } from "../../shared/terminal-flow.ts";
 import { AppLayoutContext, appLayoutOf } from "../lib/machineContext.tsx";
 import { MachineSessionRegistry } from "../lib/machineSession.ts";
 import { MachineSessionsProvider } from "../lib/machineSessionContext.tsx";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { SettingsProvider } from "../lib/settings.ts";
+import { keptOpenFailure } from "../lib/relay/keptPcFacts.ts";
+import { indexedDeviceStore } from "../lib/relay/device.ts";
+import { getTransport, setTransport } from "../lib/transport.ts";
+import { PagePcs } from "./PagePcs.tsx";
 import { PaneCanvas } from "./PaneCanvas.tsx";
 import { PaneTerminal } from "./PaneTerminal.tsx";
 
@@ -112,6 +117,9 @@ describe("PaneTerminal output overload banner visibility (#5298)", () => {
       Element: page.window.Element,
       Node: page.window.Node,
       Event: page.window.Event,
+      dispatchEvent: page.window.dispatchEvent.bind(page.window),
+      addEventListener: page.window.addEventListener.bind(page.window),
+      removeEventListener: page.window.removeEventListener.bind(page.window),
       CustomEvent: page.window.CustomEvent,
       KeyboardEvent: page.window.KeyboardEvent,
       MouseEvent: page.window.MouseEvent,
@@ -142,36 +150,18 @@ describe("PaneTerminal output overload banner visibility (#5298)", () => {
     descriptors.clear();
   });
 
-  const draw = async (snapshot: SessionSnapshot, selectedPaneId: string) => {
+  const draw = async (snapshot: SessionSnapshot, selectedPaneId: string, hosted?: { machine: Machine; lost?: boolean }) => {
     const selected = snapshot.panes.find((item) => item.pane_id === selectedPaneId) ?? null;
+    const canvas = <PaneCanvas snapshot={snapshot} pane={selected} selectedPaneId={selectedPaneId}
+      onSelect={() => {}} onChanged={() => {}} onNewTab={() => {}} onNewTerminal={async () => {}} onMoveToWorkspace={async () => {}}
+      renderPane={(item, active, split) => <PaneTerminal paneId={item?.pane_id ?? null} terminalId={item?.terminal_id ?? null}
+        title={item?.label ?? null} view="terminal" active={active} split={split} terminalFontSize={13}
+        terminalWheelSpeed={1} terminalFontFamily="monospace" colors={COLORS} />} />;
     await page.render(
       <SettingsProvider>
         <AppLayoutContext.Provider value={TUI}>
           <MachineSessionsProvider machineIds={["local"]} sessions={sessions}>
-            <PaneCanvas
-              snapshot={snapshot}
-              pane={selected}
-              selectedPaneId={selectedPaneId}
-              onSelect={() => {}}
-              onChanged={() => {}}
-              onNewTab={() => {}}
-              onNewTerminal={async () => {}}
-              onMoveToWorkspace={async () => {}}
-              renderPane={(item, active, split) => (
-                <PaneTerminal
-                  paneId={item?.pane_id ?? null}
-                  terminalId={item?.terminal_id ?? null}
-                  title={item?.label ?? null}
-                  view="terminal"
-                  active={active}
-                  split={split}
-                  terminalFontSize={13}
-                  terminalWheelSpeed={1}
-                  terminalFontFamily="monospace"
-                  colors={COLORS}
-                />
-              )}
-            />
+            {hosted ? <PagePcs shown={false} machines={[hosted.machine]} carrierLost={hosted.lost === true} terminal={sessions.get("local").socket}>{canvas}</PagePcs> : canvas}
           </MachineSessionsProvider>
         </AppLayoutContext.Provider>
       </SettingsProvider>,
@@ -181,6 +171,58 @@ describe("PaneTerminal output overload banner visibility (#5298)", () => {
 
   const banners = () => [...page.container.querySelectorAll(".terminal-banner-output-error")];
   const bannerPanes = () => banners().map((node) => node.closest<HTMLElement>(".pane-frame")?.dataset["layoutPane"]);
+
+  it.each(["live", "closed"] as const)("retries a timed-out opening snapshot in the PC's terminal with a %s carrier", async (carrier) => {
+    const id = "a".repeat(32);
+    page.window.history.replaceState({}, "", `/s/${id}/`);
+    document.head.insertAdjacentHTML("beforeend", '<meta name="ovis-shell" content="relay">');
+    const machine: Machine = { id: "local", kind: "local", name: "Desk", state: "connected", enabled: true, error: null, snapshot: twoTabsSnapshot };
+    const before = getTransport();
+    const list = spyOn(indexedDeviceStore, "list").mockResolvedValue([]);
+    let checks = 0, carrierOpens = 0, recovered = false, lost = false;
+    setTransport({ ...before, kind: "relay", get route() { return lost ? undefined : "relay" as const; },
+      get unreached() { return lost ? "pc" as const : undefined; }, reconnectNow: () => { carrierOpens++; }, fetch: async (url) => {
+      if (String(url).endsWith("/session")) {
+        checks++;
+        return recovered ? Response.json({ snapshot: twoTabsSnapshot }) : new Response(null, { status: 504 });
+      }
+      return Response.json({});
+    } });
+    try {
+      await draw(twoTabsSnapshot, "p1", { machine });
+      const socket = FakeSocket.all[0]!;
+      await act(async () => {
+        socket.open();
+        socket.receive({ type: "features", features: ["input-ready"] });
+        socket.receive({ type: "error", code: "timeout", message: "herdr session.snapshot timed out after 10000ms" });
+      });
+      const retry = () => [...page.container.querySelectorAll<HTMLButtonElement>(".terminal-stack button")].find(b => b.textContent === "Check again");
+      expect(retry()).toBeDefined();
+      expect(keptOpenFailure(id)).toBe("pc-unresponsive");
+      if (carrier === "closed") {
+        lost = true;
+        await act(async () => socket.drop(1006));
+        await draw(twoTabsSnapshot, "p1", { machine, lost });
+        await act(async () => retry()!.click());
+        expect([checks, carrierOpens]).toEqual([0, 1]);
+        return;
+      }
+      await act(async () => retry()!.click());
+      expect([checks, FakeSocket.all.length, carrierOpens]).toEqual([1, 1, 0]);
+      recovered = true;
+      await act(async () => retry()!.click());
+      expect([checks, FakeSocket.all.length, carrierOpens]).toEqual([2, 2, 0]);
+      const next = FakeSocket.all[1]!;
+      await act(async () => {
+        next.open();
+        next.receive({ type: "snapshot", snapshot: twoTabsSnapshot, features: ["input-ready"] });
+        next.receive({ type: "input-ready", pane_id: "p1" });
+      });
+      expect(next.sent).toContainEqual(expect.objectContaining({ type: "attach", pane_id: "p1" }));
+      expect(retry()).toBeUndefined();
+      expect(keptOpenFailure(id)).toBeUndefined();
+    } finally { await page.render(null); setTransport(before); list.mockRestore(); }
+  });
 
   it("hides the overload banner on cached off-tab panes and shows it immediately when switching back", async () => {
     await draw(twoTabsSnapshot, "p1");

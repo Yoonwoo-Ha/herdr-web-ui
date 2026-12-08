@@ -1053,7 +1053,7 @@ export function App() {
   );
 
   return (
-    <PagePcs machines={machines} onAdded={actions.connectPc} desktopMode={desktopPcMode} shown={pcListShown} watching={auth?.role === "watch"} carrierLost={carrierLost !== null}>
+    <PagePcs machines={machines} onAdded={actions.connectPc} desktopMode={desktopPcMode} shown={pcListShown} watching={auth?.role === "watch"} carrierLost={carrierLost !== null} terminal={machineSessions.peek("local")?.socket}>
     <MachineRosterContext.Provider value={machinesRef}>
     <SidebarActivityProvider value={activity}>
     <MachineSessionsProvider sessions={machineSessions} machineIds={machines.map((machine) => machine.id)}><MachineContext.Provider value={selectedMachineId}><AppLayoutContext.Provider value={appLayout}><div className={`app${sidebarCollapsed ? " sidebar-collapsed" : ""}${glassHeader ? " has-glass-header" : ""}`} style={sidebarWidth === null && filePanelWidth === null ? undefined : {
