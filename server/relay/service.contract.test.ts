@@ -99,6 +99,8 @@ async function fixture(serveOnly?: boolean, options: Partial<RelayServiceOptions
     get app() { return app; },
     get service() { return service; },
     get attempts() { return attempts; },
+    /** the link's next sync from the relay: it is online from then (a restart starts waiting for a new one) */
+    get synced() { return synced.promise; },
     get dataServed() { return dataServed.promise; },
     get controlLost() { return controlLost.promise; },
     opened, heard, warmOpened: warmOpened.map((entry) => entry.promise),
@@ -799,10 +801,12 @@ it("a bound PC with an unreadable registry refuses identity reset before closing
   writeFileSync(registry, "not JSON", { mode: 0o600 });
   await f.restart();
   expect(f.app.context.services.devices.error).not.toBeNull();
-  const priorPhase = f.service.status().phase;
+  // the restarted link comes online on its own: a phase read before its sync could change under the request
+  await bounded(f.synced);
+  expect(f.service.status().phase).toBe("online");
   const response = await f.request("/reset-identity", "POST");
   expect([response.status, (await response.json()).error?.code, f.service.status().phase, binding() === before[0],
-    identity() === before[1], readFileSync(registry, "utf8") === "not JSON"]).toEqual([503, "gate_unavailable", priorPhase, true, true, true]);
+    identity() === before[1], readFileSync(registry, "utf8") === "not JSON"]).toEqual([503, "gate_unavailable", "online", true, true, true]);
 });
 
 it("rotates identity, closes old sessions, revokes only relay devices and reconnects", async () => {
