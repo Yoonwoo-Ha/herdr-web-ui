@@ -243,7 +243,7 @@ it("gives Settings, the header switch and the map the same non-reach word for ma
   const anchor = page.one<HTMLButtonElement>(".pc-switch");
   anchor.getBoundingClientRect = () => new page.window.DOMRect(10, 10, 120, 40);
   await act(async () => anchor.click());
-  const map = buildOrbitModel({ machines, devices: [], relayStatus: null, watching: false, guest: false, t: (key, vars) => translate("en", key, vars), rowOf: (pc) => pcRow({ session: pcSession(pc) }) });
+  const map = buildOrbitModel({ machines, devices: [], relayStatus: null, watching: false, guest: false, t: (key, vars) => translate("en", key, vars), rowOf: (pc) => pcRow({ session: pcSession(pc) }), links: [] });
   expect([page.one(".settings-description").textContent, document.querySelector(`[data-item="pc:${id}"] .menu-item-hint, [data-item="pc:${id}"] .row-sheet-hint`)?.textContent,
     map.nodes.find(node => node.targetId === id)?.subtitle]).toEqual(["Disconnected", "Disconnected", "Disconnected"]);
 });
@@ -291,6 +291,37 @@ it.each(mapCases)("the map words and dots a PC as its row in the list and its tr
   expect(drawn.map).toEqual([word === "On" ? way : word, listDot]);
   expect(drawn.counted[0]).toBe(drawn.counted[1]);
   if (patch.snapshot) expect(drawn.agentTip).toBe(word);
+});
+
+/** Every other PC the sidebar lists, by name: its word (a tree's state word, a link row's first word), and the same on the map. */
+function sidebarAndMapPcs() {
+  const firstWord = (text: string | null | undefined) => text?.split(" · ")[0] ?? null;
+  const sidebar = Object.fromEntries([
+    ...[...page.container.querySelectorAll(".machine-list [aria-label^='PC ']")].map((group) => [group.getAttribute("aria-label")!.slice("PC ".length), firstWord(group.querySelector(".machine-state")?.textContent)]),
+    ...[...page.container.querySelectorAll("li.shell-pc")].map((link) => [link.querySelector(".shell-pc-name")!.textContent, firstWord(link.querySelector(".shell-pc-off > span")?.textContent)]),
+  ].filter(([name]) => name !== "Local"));
+  const map = Object.fromEntries([...page.container.querySelectorAll("[data-orbit-node]")].map((node) => node.getAttribute("aria-label")!.split(", ")).map(([name, ...word]) => [name, word.join(", ")]));
+  return { sidebar, map, head: page.one(".relay-orbit-summary").textContent };
+}
+
+it("draws on the map every other PC the sidebar lists, its trees and its link rows, each with the sidebar's word", async () => {
+  await RelayOrbitStage.preload();
+  const devices = createDeviceListStore();
+  devices.set([]);
+  const [lab, office, hung, folded] = ["b", "d", "e", "f"].map((c) => c.repeat(32));
+  const roster: Machine[] = [{ ...machine, id: "here", kind: "local", name: "Local" } as Machine, { ...machine, relay: { server_id: id, relay: "wss://relay.example" } },
+    { ...machine, id: `shell-pc-${folded!}`, server_id: folded!, name: "Den", relay: { server_id: folded!, relay: "wss://relay.example" }, state: "disconnected" }];
+  // the desktop window's own PCs that no tree stands for are its link rows: one on, one off, one that would not open
+  const keyed = [{ server_id: id, name: "Desk" }, { server_id: lab!, name: "Lab" }, { server_id: office!, name: "Office" }, { server_id: hung!, name: "Hung" }];
+  await view(<PagePcs shown desktop={{ pcs: keyed, failures: new Map([[hung!, "pc-unresponsive"]]), status: new Map<string, PcStatus>([[id, answered], [lab!, answered], [office!, off], [hung!, answered]]), accountOff: new Set(), signInAgain: null, recheck: noop } as unknown as Parameters<typeof PagePcs>[0]["desktop"]}>
+    {tree(roster)}
+    <RelayOrbitMap machines={roster} devices={devices} relayStatus={null} watching={false} guest={false} selectedTarget={null} onSelectTarget={noop} />
+  </PagePcs>);
+  const { sidebar, map, head } = sidebarAndMapPcs();
+  expect(sidebar).toEqual({ Desk: "On", Den: "Unknown", Lab: "On", Office: "Off", Hung: "Could not reach this machine" });
+  // an open tree the map names by the way it is reached, which its group in the sidebar says beside its name
+  expect(map).toEqual({ ...sidebar, Desk: "Relay" });
+  expect(head).toBe("2 of 5 connected");
 });
 
 it("draws a PC the account holds back as a New PC on the map, as its row in the list says", async () => {

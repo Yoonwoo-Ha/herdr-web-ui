@@ -20,11 +20,11 @@ import { filterSuggestions, machineFilter, sidebarFilter, type SidebarBranchLabe
 import { SidebarFilterProvider, useSidebarFilter } from "../lib/sidebarFilterContext.ts";
 import { UsageMeters } from "./UsageMeters.tsx";
 import { SidebarAccountPcs } from "./SidebarAccountPcs.tsx";
-import { otherPcRows, rowReach, ShellPcs, unlistedShellPcs } from "./ShellPcs.tsx";
+import { rowReach, ShellPcs, unlistedShellPcs } from "./ShellPcs.tsx";
 import { otherPcServer } from "../lib/relay/otherPcs.ts";
 import { ROSTER_POLL_MS } from "../lib/rosterFeed.ts";
 import { DesktopSignInAgain } from "./DesktopSignInAgain.tsx";
-import { useMachineRow, usePagePcs } from "./PagePcs.tsx";
+import { useLinkPcs, useMachineRow, usePagePcs } from "./PagePcs.tsx";
 import { relayFailureText } from "./relayFailureText.ts";
 import { nameTails, tailedName } from "../lib/pcNames.ts";
 import { RowMenu, rowMenuAnchor, type RowMenuItem } from "./RowMenu.tsx";
@@ -154,12 +154,9 @@ export function MachineSidebar(props: Props) {
   const [accountShown, setAccountShown] = useState<readonly { readonly server_id: string; readonly name: string }[]>([]);
   const byKey = useMemo(() => new Set(keyPcs?.pcs.map((pc) => pc.server_id)), [keyPcs?.pcs]);
   const ownWays = new Set([...byKey, ...(relayPage ? pagePcs.pcs.map((pc) => pc.server_id) : [])]);
-  const shellPcs = {
-    pcs: otherPcRows(pagePcs.pcs, keyPcs?.pcs ?? [], listedPcs, listedHere, serverIdOfPath(window.location.pathname)),
-    status: page.status, accountOff: page.accountOff, recheck: page.recheck,
-  };
+  const { rowOf: linkRow, ...shellPcs } = useLinkPcs(listedPcs, listedHere);
   const [offMachines, otherMachines] = splitPcRows(props.machines, machine => machineRow(machine).word === "off");
-  const [offLinks, otherLinks] = splitPcRows(shellPcs.pcs, pc => rowReach(shellPcs, pc.server_id, failures.get(pc.server_id), accountReasons.get(pc.server_id)).word === "off");
+  const [offLinks, otherLinks] = splitPcRows(shellPcs.pcs, pc => linkRow(pc.server_id).word === "off");
   const offCount = offMachines.length + offLinks.length;
   const [offOpen, setOffOpen] = useState(false);
   // the account's rows stand in for this device's own links while those PCs are added: they open them as the links do

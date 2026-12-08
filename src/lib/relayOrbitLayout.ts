@@ -106,8 +106,8 @@ export interface OrbitNode {
   readonly connected: boolean;
   /** True only when confirmed offline/disconnected/errored (never true for unverified watch/portal/cookie devices). */
   readonly offline: boolean;
-  /** Selector attribute value to highlight the matching row in PCs & devices. */
-  readonly targetKind: "machine" | "device";
+  /** Selector attribute value to highlight the matching row in PCs & devices; a link row's PC has none there. */
+  readonly targetKind: "machine" | "device" | "link";
   readonly targetId: string;
 }
 
@@ -213,6 +213,13 @@ function nodePriority(node: OrbitNode): number {
   return 4;
 }
 
+/** Another PC the sidebar lists as a link row (no tree stands for it), with its row. */
+export interface OrbitLink {
+  readonly server_id: string;
+  readonly name: string | null;
+  readonly row: PcRow;
+}
+
 export function buildOrbitModel({
   machines,
   devices,
@@ -221,6 +228,7 @@ export function buildOrbitModel({
   guest,
   t,
   rowOf,
+  links,
   now = Date.now(),
 }: {
   readonly machines: readonly Machine[];
@@ -231,6 +239,8 @@ export function buildOrbitModel({
   readonly t: Translate;
   /** a PC's row as the list under the map has it (PagePcs.useMachineRow): the map says what the list says */
   readonly rowOf: (machine: Machine) => PcRow;
+  /** the other PCs the sidebar lists as link rows (PagePcs.useLinkPcs), each with its row */
+  readonly links: readonly OrbitLink[];
   readonly now?: number;
 }): OrbitModel {
   const local = machines.find((machine) => machine.kind === "local");
@@ -315,8 +325,33 @@ export function buildOrbitModel({
     });
   }
 
+  for (const { server_id, name, row } of links) {
+    // the word of its link row in the sidebar, which names no way it is reached
+    const connected = row.word === "on";
+    const offline = row.word === "off";
+    const words = pcWordText(row.word, t);
+    nodes.push({
+      id: `link:${server_id}`,
+      kind: "pc",
+      label: name ?? t("Unnamed PC"),
+      route: connected ? row.answer?.route ?? "relay" : offline ? "offline" : "unknown",
+      // a time only for a PC that is on: a check that answered says nothing of one that would not open
+      rttMs: connected ? row.answer?.rttMs ?? null : null,
+      status: row.dot ?? null,
+      subtitle: words,
+      routeLabel: words,
+      agents: [],
+      working: 0,
+      blocked: 0,
+      connected,
+      offline,
+      targetKind: "link",
+      targetId: server_id,
+    });
+  }
+
   // the count the map's head says before any of this is worked out, so the two are one count
-  const counts = orbitCounts(machines, devices, rowOf);
+  const counts = orbitCounts(machines, devices, rowOf, links);
   return {
     center: {
       label: local?.name ?? t("This PC"),

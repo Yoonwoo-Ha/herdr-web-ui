@@ -38,7 +38,7 @@ import { nativeModalOver, useFocusTrap } from "../lib/useFocusTrap.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { usePageVisible } from "../lib/visibility.ts";
 import { SLOW_MS } from "./ConnectionLine.tsx";
-import { OrbitLegend, type DeviceListStore, type OrbitTarget } from "./RelayOrbitMap.tsx";
+import { OrbitLegend, useOrbitLinks, type DeviceListStore, type OrbitTarget } from "./RelayOrbitMap.tsx";
 import { Toggle } from "./SettingsControls.tsx";
 import { StatusDot, type StatusDotState } from "./StatusDot.tsx";
 
@@ -464,9 +464,10 @@ function useOrbit({ machines, devices: deviceList, relayStatus, watching, guest,
   const devices = useSyncExternalStore(deviceList.subscribe, deviceList.get);
   // each PC as the list has it, with this page's check of it: a new reader each draw, so the text below decides
   const rowOf = useMachineRow();
+  const links = useOrbitLinks(machines);
   const drawn = useMemo(
-    () => JSON.stringify(buildOrbitModel({ machines, devices: devices ?? NO_DEVICES, relayStatus, watching, guest, t, rowOf })),
-    [machines, devices, relayStatus, watching, guest, t, rowOf],
+    () => JSON.stringify(buildOrbitModel({ machines, devices: devices ?? NO_DEVICES, relayStatus, watching, guest, t, rowOf, links })),
+    [machines, devices, relayStatus, watching, guest, t, rowOf, links],
   );
   const model = useMemo(() => JSON.parse(drawn) as OrbitModel, [drawn]);
   const selectedId = selectedTarget ? `${selectedTarget.kind}:${selectedTarget.id}` : null;

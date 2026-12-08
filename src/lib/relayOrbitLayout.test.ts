@@ -93,7 +93,7 @@ describe("relayOrbitLayout physics", () => {
 });
 
 describe("buildOrbitModel", () => {
-  it("builds nodes for paired devices and remote PCs, excluding local and hosted other-PC entries", () => {
+  it("builds nodes for paired devices and remote PCs, the hosted app's trees too, never this PC", () => {
     const machines: Machine[] = [
       makeMachine({ id: "local", name: "home-server", kind: "local" }),
       makeMachine({
@@ -114,7 +114,7 @@ describe("buildOrbitModel", () => {
         route: "direct",
         direct_via: "tailscale",
       }),
-      // Hosted other-PC entries (otherPcServer) are omitted like MyPcRows does.
+      // a tree the hosted app opens on its own session (otherPcServer) is a PC the sidebar lists, so the map draws it
       makeMachine({ id: `shell-pc-${"b".repeat(32)}`, name: "elsewhere", kind: "relay" }),
     ];
     const devices: PairedDevice[] = [
@@ -134,7 +134,7 @@ describe("buildOrbitModel", () => {
     ];
 
     const model = buildOrbitModel({
-      rowOf: sessionRow,
+      rowOf: sessionRow, links: [],
       machines,
       devices,
       relayStatus: onlineRelay,
@@ -146,8 +146,10 @@ describe("buildOrbitModel", () => {
 
     expect(model.center.label).toBe("home-server");
     expect(model.center.relayLabel).toBe("Seoul relay");
-    expect(model.center.connectedCount).toBe(3);
-    expect(model.center.totalCount).toBe(4);
+    expect(model.center.connectedCount).toBe(4);
+    expect(model.center.totalCount).toBe(5);
+    expect(model.nodes.some((node) => node.id === `machine:shell-pc-${"b".repeat(32)}`)).toBe(true);
+    expect(model.nodes.some((node) => node.targetId === "local")).toBe(false);
 
     const gpu = model.nodes.find((node) => node.targetId === "gpu")!;
     expect(gpu.connected).toBe(true);
@@ -171,7 +173,7 @@ describe("buildOrbitModel", () => {
   it("keeps a relay's address out of everything the map can draw", () => {
     const own = "wss://relay.example.org:8443";
     const model = buildOrbitModel({
-      rowOf: sessionRow,
+      rowOf: sessionRow, links: [],
       machines: [
         makeMachine({ id: "local", name: "Desk", kind: "local" }),
         makeMachine({ id: "far", name: "far-box", kind: "relay", route: "relay", relay: { server_id: "c".repeat(32), relay: own } }),
@@ -200,7 +202,7 @@ describe("buildOrbitModel", () => {
     ];
 
     const watched = buildOrbitModel({
-      rowOf: sessionRow,
+      rowOf: sessionRow, links: [],
       machines,
       devices,
       relayStatus: { ...onlineRelay, relay: GLOBAL_RELAY },
@@ -243,7 +245,7 @@ describe("buildOrbitModel", () => {
       [makeDevice({ id: "d-cur-browser", label: "Chrome", current: true, last_seen_at: "2026-12-06T00:59:30Z" }), false],
       [makeDevice({ id: "d-cur-watch", label: "iPhone · Safari", current: true, via_relay: true, last_seen_at: "2026-12-06T00:59:30Z" }), true],
     ] as const) {
-      const model = buildOrbitModel({ rowOf: sessionRow, machines: [makeMachine({ id: "local", name: "Desk", kind: "local" })], devices: [device], relayStatus: onlineRelay, watching, guest: false, t, now });
+      const model = buildOrbitModel({ rowOf: sessionRow, links: [], machines: [makeMachine({ id: "local", name: "Desk", kind: "local" })], devices: [device], relayStatus: onlineRelay, watching, guest: false, t, now });
       expect(model.center.connectedCount).toBe(1);
       expect(model.nodes[0]!.connected).toBe(true);
       expect(model.nodes[0]!.status).toBe("ready");
@@ -269,7 +271,7 @@ describe("buildOrbitModel", () => {
       makeMachine({ id: "saved", name: "saved", kind: "ssh", state: "disconnected", action_required: "connect" }),
       makeMachine({ id: "setup", name: "setup", kind: "ssh", state: "disconnected", action_required: "setup" }),
     ];
-    const model = buildOrbitModel({ rowOf: sessionRow, machines: [makeMachine({ id: "local", name: "Desk", kind: "local" }), ...pcs], devices: [], relayStatus: onlineRelay, watching: false, guest: false, t });
+    const model = buildOrbitModel({ rowOf: sessionRow, links: [], machines: [makeMachine({ id: "local", name: "Desk", kind: "local" }), ...pcs], devices: [], relayStatus: onlineRelay, watching: false, guest: false, t });
     const drawn = Object.fromEntries(model.nodes.map((node) => [node.targetId, node.status]));
     expect(drawn).toEqual(Object.fromEntries(pcs.map((pc) => [pc.id, machineStatusDot(pc)])));
     // the table reaches every dot the list can draw for a PC, so the comparison above is not about one state
@@ -300,16 +302,26 @@ describe("buildOrbitModel", () => {
       makeDevice({ id: "d-asks", label: "Chrome", current: true }),
       makeDevice({ id: "d-off", label: "iPad · Safari", via_relay: true }),
     ];
-    const model = buildOrbitModel({ rowOf: sessionRow, machines, devices, relayStatus: onlineRelay, watching: false, guest: false, t, now: Date.parse("2026-12-06T01:00:00Z") });
-    const counts = orbitCounts(machines, devices, sessionRow);
+    // two PCs the sidebar lists as link rows: one a check found on, one it found off
+    const links = [
+      { server_id: "c".repeat(32), name: "Lab", row: pcRow({ probe: { kind: "answered", route: "relay", rttMs: 20 } }) },
+      { server_id: "d".repeat(32), name: "Office", row: pcRow({ probe: { kind: "offline", reason: "pc", at: 1 } }) },
+    ];
+    const model = buildOrbitModel({ rowOf: sessionRow, links, machines, devices, relayStatus: onlineRelay, watching: false, guest: false, t, now: Date.parse("2026-12-06T01:00:00Z") });
+    const counts = orbitCounts(machines, devices, sessionRow, links);
     expect(counts).toEqual({ connected: model.nodes.filter((node) => node.connected).length, total: model.nodes.length });
-    // both kinds are on both sides of the count, so the line above is not about an empty roster
-    expect(counts).toEqual({ connected: 3, total: 5 });
+    // every kind is on both sides of the count, so the line above is not about an empty roster
+    expect(counts).toEqual({ connected: 5, total: 8 });
+    // a link row's PC says a time only while it is on, as its row in the sidebar says none otherwise
+    const answered = { kind: "answered", route: "relay", rttMs: 20 } as const;
+    const timed = buildOrbitModel({ rowOf: sessionRow, machines, devices: [], relayStatus: onlineRelay, watching: false, guest: false, t,
+      links: [{ server_id: "e".repeat(32), name: "Hung", row: pcRow({ probe: answered, failure: "pc-unresponsive" }) }, { server_id: "c".repeat(32), name: "Lab", row: pcRow({ probe: answered }) }] });
+    expect(timed.nodes.filter((node) => node.targetKind === "link").map((node) => [node.label, node.rttMs])).toEqual([["Hung", null], ["Lab", 20]]);
   });
 
   it("leaves a device the account let in, seen by a Portal visitor, neither connected nor offline", () => {
     const model = buildOrbitModel({
-      rowOf: sessionRow,
+      rowOf: sessionRow, links: [],
       machines: [makeMachine({ id: "local", name: "Desk", kind: "local" })],
       devices: [makeDevice({ id: "acct", label: "iPhone · Safari", through_account: true, via_relay: true, last_seen_at: "2026-12-01T15:45:00Z" })],
       relayStatus: onlineRelay,
@@ -346,7 +358,7 @@ describe("layoutOrbit", () => {
     }),
   );
   const modelOf = (machines: Machine[]) => buildOrbitModel({
-    rowOf: sessionRow,
+    rowOf: sessionRow, links: [],
     machines: [makeMachine({ id: "local", name: "Host", kind: "local" }), ...machines],
     devices: [],
     relayStatus: onlineRelay,
