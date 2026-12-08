@@ -591,6 +591,9 @@ export async function relayMediaQa(tree: RelayServerTree): Promise<void> {
           } } });
         });
         const page = await pair(ctx, first);
+        // the viewer's chunk can come after its "Opening…" fallback is drawn; React then shows the viewer 300 ms
+        // later (its Suspense fallback throttle), on a timer a paused clock never runs: this page needs no frozen time
+        await page.clock.resume();
         await navigate(page, `${origin}/s/${first.id}/?${new URLSearchParams({ pane: first.pane, file: join(first.dir, "page.html") })}`);
         const copy = page.getByRole("button", { name: "Copy link", exact: true });
         await copy.waitFor();
@@ -600,7 +603,7 @@ export async function relayMediaQa(tree: RelayServerTree): Promise<void> {
           return copied();
         });
         // the click goes to the button itself: a forced click is aimed at where the button was, and the
-        // viewer still settling under a frozen clock can move it from there, so the copy never ran
+        // viewer still settling can move it from there, so the copy never ran
         const [href] = await bounded(Promise.all([copied, copy.dispatchEvent("click")]), "copied-link clipboard event");
         assert.equal(href, origin + readerHref("local", join(first.dir, "page.html"), `/s/${first.id}/`, "relay"));
         await closePage(page);
