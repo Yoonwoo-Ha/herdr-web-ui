@@ -656,10 +656,18 @@ export function Composer({
         if (draw !== first) status.setAttribute("data-model", draw);
       };
       drawModel();
-      // the plan mode icon is never cut: where the row still pushes it out, the plan chip's step steps out for it
+      // the model's name and the plan mode icon come before the plan chip's step: where the row cuts the name or pushes the
+      // icon out, the step steps out for them; where the name would still step out, so does the chip's background part,
+      // and the chip keeps its plan's icon and count
       const mode = status.querySelector<HTMLElement>(".composer-mode");
-      if (surface && mode !== null && mode.getBoundingClientRect().left < status.getBoundingClientRect().left - 0.5) {
+      const modeOut = mode !== null && mode.getBoundingClientRect().left < status.getBoundingClientRect().left - 0.5;
+      const nameOut = (): boolean => status.getAttribute("data-model") === "out";
+      if (surface?.querySelector(".bg-tasks-current") && (modeOut || nameOut() || clipped(".composer-model"))) {
         surface.setAttribute("data-step-out", "");
+        drawModel();
+      }
+      if (surface?.querySelector(".bg-tasks-sep") && nameOut()) {
+        surface.setAttribute("data-step-out", "tasks");
         drawModel();
       }
       const hint = hintRef.current;

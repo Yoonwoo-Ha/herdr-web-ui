@@ -299,8 +299,12 @@
   height: var(--icon-size-xs);
 }
 
-/* where the row has no room for that icon, the plan chip's step gives way to it (fitStatus) */
-.composer-surface[data-step-out] .bg-tasks-current {
+/* where the row has no room for that icon or the model's name, the plan chip's step gives way to them, and where the
+   name would still step out, the chip's background part after its separator too (fitStatus); the toggle in the selector
+   outweighs the compact chip's own count rule (BackgroundTasks.css) */
+.composer-surface[data-step-out] .bg-tasks-current,
+.composer-surface[data-step-out="tasks"] .bg-tasks-toggle .bg-tasks-sep,
+.composer-surface[data-step-out="tasks"] .bg-tasks-toggle .bg-tasks-sep ~ * {
   display: none;
 }
 
