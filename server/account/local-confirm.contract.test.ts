@@ -23,7 +23,7 @@ async function pc(accountOpensAll: boolean, desktop?: { input: ReadableStream<Ui
 }
 
 const confirmsOf = (made: Pc): LocalConfirms => made.app.context.services.localConfirms!;
-const UNLOCK: ScreenAction = { kind: "unlock", lock: "lock-1" };
+const APPROVE: ScreenAction = { kind: "approve_key", pending: "phone", fingerprint: "AAAA-BBBB" };
 
 test("T47: a relay session, a bare loopback window, a forwarded window or the bridge credential cannot answer a screen confirmation", async () => {
   const made = await pc(true);
@@ -31,7 +31,7 @@ test("T47: a relay session, a bare loopback window, a forwarded window or the br
   await vouchFor(made, "acct_1", made.member.key);
   expect(await made.app.context.services.accountMailbox.readSnapshot()).toMatchObject({ committed: true });
   const confirms = confirmsOf(made);
-  const { id } = confirms.request(UNLOCK, { title: "Unlock this PC", lines: [] });
+  const { id } = confirms.request(APPROVE, { title: "Approve this device", lines: [] });
   const path = `/api/account/local-confirm/${id}`;
   const body = { answer: "approve" };
   const tries = [
@@ -46,7 +46,7 @@ test("T47: a relay session, a bare loopback window, a forwarded window or the br
   ];
   for (const tried of tries) expect([tried.status, tried.body.error?.code]).toEqual([403, "local_required"]);
   expect(confirms.pending().map((open) => open.id)).toEqual([id]);
-  expect(confirms.consume(id, UNLOCK)).toBe(false);
+  expect(confirms.consume(id, APPROVE)).toBe(false);
 });
 
 test("R8: the desktop-owner channel and the local confirm listener are the server's screen proof paths", async () => {
@@ -55,15 +55,15 @@ test("R8: the desktop-owner channel and the local confirm listener are the serve
   const input = new ReadableStream<Uint8Array>({ start(controller) { push = (line) => controller.enqueue(new TextEncoder().encode(line)); } });
   const made = await pc(true, { input, write: (line) => { told.push(line); } });
   const confirms = confirmsOf(made);
-  const first = confirms.request(UNLOCK, { title: "Unlock this PC", lines: [] });
+  const first = confirms.request(APPROVE, { title: "Approve this device", lines: [] });
   expect(told.length).toBeGreaterThan(0);
   push(`${JSON.stringify({ approve: first.id })}\n`);
   expect(await bounded(confirms.answer(first.id))).toBe("approved");
-  expect(confirms.consume(first.id, UNLOCK)).toBe(true);
+  expect(confirms.consume(first.id, APPROVE)).toBe(true);
   if (process.platform !== "linux") return;
   const { port } = JSON.parse(readFileSync(join(made.stateDir, LOCAL_CONFIRM_FILE), "utf8")) as { port: number };
   const origin = `http://127.0.0.1:${port}`;
-  const second = confirms.request({ kind: "lock" }, { title: "Lock this PC", lines: [] });
+  const second = confirms.request({ ...APPROVE, pending: "laptop", fingerprint: "CCCC-DDDD" }, { title: "Approve this device", lines: [] });
   const nonce = /name="nonce" value="([^"]+)"/.exec(await (await fetch(`${origin}/confirm/${second.id}`)).text())?.[1];
   const answered = await fetch(`${origin}/confirm/${second.id}`, { method: "POST", headers: { origin, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ nonce: nonce!, answer: "approve" }) });
   expect(answered.status).toBe(200);

@@ -2,10 +2,11 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { FakeAccountService } from "../../shared/account-service-fake.ts";
+import { accountDeviceId } from "../../shared/account-records.ts";
 import { importPublicKey } from "../../shared/relay-e2ee.ts";
 import { ACCOUNT_OPENS_ALL_FEATURE, FrameType, type MuxFrame } from "../../shared/relay-mux.ts";
 import { rotateRelayIdentity } from "../relay/identity.ts";
-import { bounded, relayAccountFixture, relayConnection, relayFixture } from "../relay/test-helpers.ts";
+import { bounded, deferred, relayAccountFixture, relayConnection, relayFixture, TestClock } from "../relay/test-helpers.ts";
 import { PcAccountState } from "./pc-binding.ts";
 
 const ACCOUNT = "acct_1";
@@ -34,7 +35,7 @@ async function pcInAccount(service: { url: string; fetch?: (request: Request) =>
   // the start's own pull is over before the test signs in, so no read is under way
   await fixture.app.context.services.accountMailbox.pull();
   const { devices, accountMailbox } = fixture.app.context.services;
-  return { fixture, member, serverId: identity.server_id, reach, devices, mailbox: accountMailbox, ready: () => { fake.opensAll = true; } };
+  return { fixture, member, serverId: identity.server_id, reach, devices, mailbox: accountMailbox, fake, ready: () => { fake.opensAll = true; } };
 }
 
 /** A device key this PC has never seen, signing in under an id of its own (or the id given). */
@@ -57,6 +58,8 @@ async function signIn(pc: { fixture: ReturnType<typeof relayFixture>; serverId: 
 }
 
 const REFUSED = { code: "auth_failed" } as const;
+
+const mailboxReads = (fake: FakeAccountService) => fake.requests.filter(request => request === "POST /v1/pc/mailbox").length;
 
 /** Date.now as the test moves it. */
 function testTime() {
@@ -82,6 +85,53 @@ test("a key with no row is refused once a read that began after it first asked f
   const device = await stranger();
   pc.ready();
   expect(await signIn(pc, device)).toMatchObject(REFUSED);
+});
+
+test("two newly registered keys sign in after one shared read inside the sign-in window", async () => {
+  const pc = await pcInAccount();
+  const clock = new TestClock();
+  pc.devices.useClock(clock);
+  pc.ready();
+  expect(await signIn(pc, await stranger())).toMatchObject(REFUSED);
+  const reads = mailboxReads(pc.fake);
+  const devices = [];
+  for (const label of ["First phone", "Second phone"]) {
+    const device = await stranger();
+    pc.fake.registerDevice(ACCOUNT, device.publicKey, label);
+    const id = accountDeviceId(pc.serverId, device.publicKey);
+    expect(pc.devices.has(id)).toBe(false);
+    devices.push({ ...device, id });
+  }
+  const both = deferred<void>();
+  const entered = deferred<void>();
+  const refresh = pc.mailbox.pullForRefusedSignIn.bind(pc.mailbox);
+  let arrivals = 0;
+  const restore = spyOn(pc.mailbox, "pullForRefusedSignIn").mockImplementation(async (...args) => {
+    if (++arrivals === 2) both.resolve();
+    await both.promise;
+    const pulled = refresh(...args);
+    if (--arrivals === 0) entered.resolve();
+    await pulled;
+  });
+  try {
+    const replies = Promise.all(devices.map(device => signIn(pc, device)));
+    await bounded(entered.promise);
+    clock.advance(4_000);
+    expect(await bounded(replies)).toEqual(["ok", "ok"]);
+    expect(mailboxReads(pc.fake) - reads).toBe(1);
+  } finally { restore.mockRestore(); }
+});
+
+test("repeat refused sign-ins by the same ID share one mailbox read in a minute", async () => {
+  testTime();
+  const pc = await pcInAccount();
+  const device = await stranger();
+  pc.ready();
+  const reads = mailboxReads(pc.fake);
+  const overlapping = await Promise.all([signIn(pc, device), signIn(pc, device), signIn(pc, device)]);
+  for (const reply of overlapping) expect(reply).toMatchObject(REFUSED);
+  for (let tries = 0; tries < 8; tries++) expect(await signIn(pc, device)).toMatchObject(REFUSED);
+  expect(mailboxReads(pc.fake) - reads).toBe(1);
 });
 
 test("reading the mailbox alone cannot authorize an unlisted key", async () => {
@@ -118,8 +168,6 @@ test("the read a sign-in starts itself refuses it, also in the millisecond it fi
 test("an id with a row and a proof that does not hold is answered as an id with none: the answer tells nobody which ids have a row", async () => {
   const pc = await pcInAccount();
   pc.ready();
-  // the minute's sign-in read is spent, as a peer can arrange with a junk id first
-  await pc.mailbox.pullForRefusedSignIn(0);
   // the member's real id, signed with a key that is not its own, and an id this PC never saw
   const known = await signIn(pc, await stranger(pc.member.id));
   const unknown = await signIn(pc, await stranger());

@@ -17,7 +17,6 @@ import { indexedAccountStore, type AccountSession, type AccountStore, type SignI
 export interface AccountDevices {
   readonly session: AccountSession;
   readonly rows: readonly RegisteredDevice[];
-  readonly olderRemoval: boolean;
   /** null while this sign-in holds no confirmed key of its own that the list names as this device */
   readonly signerNo: number | null;
 }
@@ -33,24 +32,15 @@ export async function readAccountDevices(session: AccountSession, service: Accou
 
 /**
  * Whether this sign-in may remove another device from the account: as My devices offers it, from an app that manages
- * the account (`canManage`), with a key of its own, and only a newer device unless the service removes older ones too.
+ * the account (`canManage`), with a confirmed key of its own. The service decides whether to accept the removal.
  */
 export function removableInAccount(row: RegisteredDevice, devices: AccountDevices, canManage: boolean, settling = false): boolean {
-  return !row.current && devices.signerNo !== null && canManage && !settling && (row.no > devices.signerNo || devices.olderRemoval);
-}
-
-/**
- * A device registered before this sign-in's key: the account removes it only after a fresh sign-in of this device's own
- * (any method, the last ten minutes), which both surfaces ask for in place before the removal ("Sign in again to remove").
- */
-export function signsInAgainFirst(row: Pick<RegisteredDevice, "no">, devices: Pick<AccountDevices, "signerNo">): boolean {
-  return devices.signerNo !== null && row.no < devices.signerNo;
+  return !row.current && devices.signerNo !== null && canManage && !settling;
 }
 
 /**
  * Whether the PC whose list this is lets this caller remove `device` from it: a caller with the PC's own authority gets
- * no verdict and may; any other only a device that joined after every row of its own key (server/devices.ts remoteRevoke).
- * A device that only watches removes nothing, verdict or not (a PC without the account's order sends none).
+ * no verdict and may; other callers follow the PC's verdict. A device that only watches never removes.
  */
 export function revocableHere(device: Pick<PairedDevice, "remote_revoke">, watching: boolean): boolean {
   return !watching && (device.remote_revoke === undefined || device.remote_revoke === "allowed");

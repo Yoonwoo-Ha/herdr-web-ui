@@ -11,7 +11,7 @@ export interface RegisteredDevice {
 }
 
 /** null means the service predates device management, not that the account has no devices. */
-export function registeredDevices(value: unknown): { rows: RegisteredDevice[]; olderRemoval: boolean } | null {
+export function registeredDevices(value: unknown): { rows: RegisteredDevice[] } | null {
   if (!value || typeof value !== "object" || !("devices" in value) || !Array.isArray(value.devices)) throw new TypeError("Invalid device list");
   if (!("device_removal" in value) || value.device_removal !== true) return null;
   const rows: RegisteredDevice[] = [];
@@ -24,5 +24,5 @@ export function registeredDevices(value: unknown): { rows: RegisteredDevice[]; o
     rows.push({ no: row.no, key: row.key, current: row.current, label: "label" in row && typeof row.label === "string" ? accountLabel(row.label) : "",
       os: accountOsOf("os" in row ? row.os : null), lastUse: "last_used_day" in row && typeof row.last_used_day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(row.last_used_day) ? row.last_used_day : null });
   }
-  return { rows, olderRemoval: "older_device_removal" in value && value.older_device_removal === true };
+  return { rows };
 }

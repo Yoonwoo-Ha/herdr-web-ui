@@ -7,7 +7,6 @@ import type { ServerContext } from "../dispatch.ts";
 import { isJsonObject, jsonResponse, readJsonObject, setRequestRoute } from "../http.ts";
 import { sameOrigin } from "../machine-security.ts";
 import { refuseBlock } from "./block-receipt.ts";
-import { parseIntroducedPcs } from "./introductions.ts";
 import { ACCOUNT_HELD_MAX } from "./holds.ts";
 import { AccountAddError } from "../machines.ts";
 import { notePressAsk, pressOnce, waitingForAdd } from "./one-press.ts";
@@ -32,11 +31,10 @@ export async function handleAccountRequest(request: Request, pathname: string, c
   // a device that waits to link (it paired with a code made for a PC in no account; docs/account.md, "Who may admit
   // a device") makes two calls here: it reads its own status, and sends its link
   const waiting = peer.kind === "relay" && peer.device.provisional === true ? peer.device.id : null;
-  // the one route a watching device may use: its own introduction, over its own session
+  // Old joiners (including watching devices) treat a 404 as an empty introduction.
   if (pathname === "/api/account/introduction" && request.method === "GET") {
     setRequestRoute(pathname);
-    const pcs = peer.kind === "relay" ? context.services.accountIntroductions.get(peer.key) : null;
-    return pcs ? reply({ pcs }) : fail("introduction_none", "No introduction waits for this device", 404);
+    return fail("introduction_none", "No introduction waits for this device", 404);
   }
   if (waiting !== null && pathname === "/api/account/status" && request.method === "GET") {
     setRequestRoute(pathname);
@@ -156,12 +154,11 @@ export async function handleAccountRequest(request: Request, pathname: string, c
       return reply({ account: taken.account, server_id: target, relay: taken.relay, ...(taken.unanswered ? { unanswered: true as const } : {}) } satisfies AccountAddTaken);
     }
     case "/api/account/introduce": {
+      // v0.5.15 waits for this receipt before sending its signed add. Keep the
+      // same wait for the joined row, but never store or pass along the PC list.
       setRequestRoute(pathname);
       if (peer.kind !== "relay" || !devices.isAccountApproverSession(peer.device.id, peer.key)) return fail("account_required", "Introduce devices from a device linked to the account", 403);
       if (typeof body.key !== "string" || !devices.wasAddedByMember(body.key)) return fail("introduction_unknown_key", "No account member added that device here", 404);
-      const pcs = parseIntroducedPcs(body.pcs);
-      if (!pcs) return fail("introduction_invalid", "List at most 32 PCs, each with a server_id its key derives", 400);
-      context.services.accountIntroductions.set(body.key, pcs);
       return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
     }
     case "/api/account/link": {

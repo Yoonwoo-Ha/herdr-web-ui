@@ -9,7 +9,7 @@ import { ask, phone } from "./pairing.test-helpers.ts";
 const closes: (() => void)[] = [];
 afterEach(() => { for (const close of closes.splice(0)) close(); });
 
-test("R1/T37: signed-in listed row can Revoke a newer listing but not its older member", async () => {
+test("R1/T37: a signed-in listed row can Revoke both a newer listing and an older member of its account", async () => {
   const { fixture, device, member, serverId, service } = await createListedPc(close => closes.push(close));
   const { accountRows, accountMailbox } = fixture.app.context.services;
   const newer = await phone();
@@ -22,10 +22,8 @@ test("R1/T37: signed-in listed row can Revoke a newer listing but not its older 
   const revoke = (id: string) => ask(link, `/api/devices/${id}`, { method: "DELETE", body: {} });
   expect((await revoke(target.id)).status).toBe(204);
   expect(accountRows?.row(target.id)).toBeNull();
-  const older = await revoke(member.id);
-  expect([older.status, older.body.error?.code]).toEqual([403, "older_device"]);
-  // R1: the refusal says where the older device can be removed
-  expect(older.body.error?.message).toBe("removing an older device is done from that PC or from an older device");
+  expect((await revoke(member.id)).status).toBe(204);
+  expect(fixture.app.context.services.devices.has(member.id)).toBe(false);
 });
 
 async function listedDispatcher() {
@@ -101,15 +99,19 @@ test("R1-R10: every mutation registered by dispatch has an action or a proven ha
   }
 });
 
-test("R5, R6, R8: registered relay controls, introductions, the confirm page and the Tailscale controls refuse account-joined callers at their handler guards", async () => {
+test("R5, R6, R8: registered relay controls, the confirm page and the Tailscale controls refuse account-joined callers at their handler guards", async () => {
   const { rows, device, request, ctx } = await listedDispatcher();
   expect(rows.access(device.id)).toEqual({ ok: true });
-  for (const path of [...Object.values(RELAY_CONTROLS), "/api/account/introduce", "/api/account/confirm-page", ...Object.values(TAILSCALE_CONTROLS)]) {
+  for (const path of [...Object.values(RELAY_CONTROLS), "/api/account/confirm-page", ...Object.values(TAILSCALE_CONTROLS)]) {
     const response = await request("POST", path);
     expect(response?.status, path).toBe(403);
-    const code = path === RELAY_CONTROLS.pairing || path === "/api/account/introduce" ? "account_required" : "local_required";
+    const code = path === RELAY_CONTROLS.pairing ? "account_required" : "local_required";
     expect(await response?.json(), path).toMatchObject({ error: { code } });
   }
+  const receipt = await request("POST", "/api/account/introduce");
+  expect(receipt?.status).toBe(403);
+  expect(await receipt?.json()).toMatchObject({ error: { code: "account_required" } });
+  expect((await request("GET", "/api/account/introduction"))?.status).toBe(404);
   const peerPush = await handleRequest(new Request("https://relay.ovis.invalid/api/usage/peer", {
     method: "POST",
     headers: { "content-type": "application/json", "x-herdr-machine": "1" },

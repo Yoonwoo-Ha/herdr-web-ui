@@ -13,7 +13,7 @@ const registered = (key: string, no: number): RegisteredDevice => ({ key, no, la
 // manages no account; the dialog now opens once the read under way has landed
 it("settles only once the account's read under way has landed, with what it read", async () => {
   const answer = Promise.withResolvers<AccountDevices | null>();
-  const read: AccountDevices = { session: { account: "acct" } as AccountSession, rows: [registered("phone", 3)], olderRemoval: false, signerNo: 2 };
+  const read: AccountDevices = { session: { account: "acct" } as AccountSession, rows: [registered("phone", 3)], signerNo: 2 };
   let hook: ReturnType<typeof useAccountDevices> | undefined;
   function Probe() { hook = useAccountDevices(true, () => answer.promise); return null; }
   const page = openPage();

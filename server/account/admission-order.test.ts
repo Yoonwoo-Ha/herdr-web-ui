@@ -47,6 +47,23 @@ function legacyRow(created_at: string, extra: Partial<StoredDevice> = {}): Store
 }
 
 describe("one admission order per PC (origin and admit_no)", () => {
+  test("a newer account member can revoke an older one after reopening the registry", async () => {
+    const dir = stateDir();
+    const devices = store(dir);
+    const members: string[] = [];
+    for (const label of ["Older", "Newer"]) {
+      const spki = await key();
+      const paired = devices.pairRelay(devices.startPairing().code, label, spki);
+      if (!paired) throw new Error("Could not pair account member");
+      const id = paired.device.id;
+      expect(devices.linkAccountKey(id, spki, spki, "acct_1")).not.toBeNull();
+      members.push(id);
+    }
+    const [older, newer] = members;
+    if (!older || !newer) throw new Error("Missing account members");
+    expect(store(dir).remoteRevoke(newer, older)).toBe("allowed");
+  });
+
   test("a new cookie issued during service opt-out retains its actual order", async () => {
     const dir = stateDir();
     const pc = PcAccountState.open(dir);

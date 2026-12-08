@@ -10,9 +10,6 @@ export type { AccountRow, AccountRowPorts, AccountRowSource, AccessAnswer, DropR
 export { accountRowsFor } from "./account-row-source.ts";
 
 export const ACCOUNT_DEVICES_FILE = "account-devices.json";
-/** Section 5: a row this PC saw no sign-in of for this many days expires here, whatever the service says. */
-/** T56: with no whole read for this long, every account-joined row waits for one again. */
-export const STALE_READ_MS = 60 * 60_000;
 
 const iso = (at: number): string => new Date(at).toISOString();
 const dayOf = (at: number): string => iso(at).slice(0, 10);

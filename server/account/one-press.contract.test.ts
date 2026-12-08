@@ -17,7 +17,6 @@ import { createServer } from "../index.ts";
 import { ask, firstPairingRead, linkRecord, memberRow, pairingPc, phone, provingDevice, sendLink, setUpFor, signedInWith, vouchFor, type Pc, type Phone } from "./pairing.test-helpers.ts";
 import { bounded, relayConnection, TestClock } from "../relay/test-helpers.ts";
 import { ACCOUNT_OPENS_ALL_FEATURE, FrameType, PAIR_INTENT_ACCOUNT, PAIR_SAS_FEATURE } from "../../shared/relay-mux.ts";
-import { STALE_READ_MS } from "./account-devices.ts";
 import { privateStateFs } from "../private-state.ts";
 import { pressOnce } from "./one-press.ts";
 
@@ -850,7 +849,7 @@ test("a device-list outage does not suspend the local pairing of a linked phone"
   await open.auth({ id: paired.id, keys: key.keys, publicKey: key.spki });
   expect(f.devices.isAccountApprover(paired.id)).toBe(true);
   f.account.opensAll = false;
-  clock.advance(STALE_READ_MS);
+  clock.advance(60 * 60_000);
   expect(f.devices.isAccountApprover(paired.id)).toBe(true);
   expect((await ask(open, "/api/health")).status).toBe(200);
   const again = await relayConnection(f);
@@ -938,7 +937,7 @@ test("listing confirmation: an older device snapshot does not invalidate a confi
     return svc.fetch(req);
   } });
   const { device, serverId, clock } = await firstPcWithPhone(f);
-  clock.advance(STALE_READ_MS - 1_000);
+  clock.advance(60 * 60_000 - 1_000);
   // the hour since the last whole read ends while the service is asked
   atAsk = () => clock.advance(1_000);
   expect(await signIn(f, serverId, device, [ACCOUNT_OPENS_ALL_FEATURE, ACCOUNT_LISTING_ERRORS])).toBe("admitted");

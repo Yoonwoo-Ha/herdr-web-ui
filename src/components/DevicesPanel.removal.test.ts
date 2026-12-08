@@ -144,7 +144,7 @@ it.each([
 
 /**
  * A device of the account added before this one (account device 2, this one 5): the account removes it only for a fresh
- * sign-in of this device's own (it answers reauth_required otherwise), which Sign in again to remove does in place, then
+ * sign-in of this device's own when the old service demands one (it answers reauth_required), which Remove handles in place, then
  * with the key that sign-in registers (7).
  */
 const SIGNED_IN = { account: "acct", provider: "github", service: "https://account.example", sign_in_id: "s", access_token: "a", refresh_token: "r", expires_at: Date.now() + 3_600_000 } satisfies AccountSession;
@@ -160,7 +160,7 @@ function signedInAccount(options: { readonly fresh?: boolean; readonly signIn?: 
   const signInsAgain: unknown[][] = [];
   signedInHere.mockImplementation(async () => me.session);
   spies.push(spyOn(AccountService.prototype, "session").mockImplementation(async () => me.session));
-  spies.push(spyOn(AccountService.prototype, "registeredDevices").mockImplementation(async () => ({ rows: accountRows({ no: me.key.no!, key: me.key.key.public_spki }), olderRemoval: true })));
+  spies.push(spyOn(AccountService.prototype, "registeredDevices").mockImplementation(async () => ({ rows: accountRows({ no: me.key.no!, key: me.key.key.public_spki }) })));
   spies.push(spyOn(indexedAccountStore, "get").mockImplementation((async (name: string) => name === "signin_key" ? me.key : name === "session" ? me.session : undefined) as typeof indexedAccountStore.get));
   // the fresh sign-in's key, registered with the account as its newest device
   spies.push(spyOn(SignInKey, "signInKey").mockImplementation(async (_store, _service, fresh) => { me = { session: fresh!, key: keyOf(fresh!.sign_in_id!, 7, "k-new") }; return me.key as Key & { no: number }; }));
@@ -178,7 +178,7 @@ const confirmButton = () => [...dialog()!.querySelectorAll("button")].at(-1)!;
 const olderDesktop = () => device("b", "Ovis Desktop (Windows)", { through_account: true, account_device_key: "k-old", remote_revoke: "older" });
 const openWithAccount = async () => { await open([{ ...phone, account_device_key: "k-me" }, olderDesktop()]); await act(async () => {}); };
 
-it("removes a device added before this one from the account after Sign in again to remove, signed in again in place", async () => {
+it("offers Remove for an older device and signs in again only when the old account service requires it", async () => {
   const { signInsAgain, block } = signedInAccount();
   const revoke = spyOn(Api, "revokeDevice").mockResolvedValue(undefined);
   spies.push(revoke);
@@ -186,7 +186,7 @@ it("removes a device added before this one from the account after Sign in again 
     await openWithAccount();
     await press("Remove Ovis Desktop (Windows)");
     expect(dialog()!.querySelector("h2")!.textContent).toBe("Remove Ovis Desktop (Windows) from your account and every PC?");
-    expect(buttons()).toEqual(["Cancel", "Sign in again to remove"]);
+    expect(buttons()).toEqual(["Cancel", "Remove"]);
     await act(async () => { confirmButton().click(); });
     expect(signInsAgain.map((args) => [(args[0] as AccountSession).sign_in_id, args[2]])).toEqual([["s", "remove-older-device"]]);
     // refused with this device's first sign-in, then removed with the fresh one's key
@@ -233,13 +233,13 @@ it("says a sign-in again that failed in the app's words, never the provider's", 
   } finally { keepShellAccount(null); }
 });
 
-it("offers Manage account's My devices the same Sign in again to remove for a device added before this one", async () => {
+it("offers the same Remove action in My devices and handles an old service's reauthentication request", async () => {
   const { signInsAgain, block } = signedInAccount();
   try {
     await page.render(createElement(SettingsProvider, null, createElement(RegisteredDevices, { account: "acct", pcHere: false, settling: false, legacy: null })));
     await act(async () => {});
     await act(async () => { [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Remove")!.click(); });
-    expect(buttons()).toEqual(["Cancel", "Sign in again to remove"]);
+    expect(buttons()).toEqual(["Cancel", "Remove"]);
     await act(async () => { confirmButton().click(); });
     expect(signInsAgain.map((args) => args[2])).toEqual(["remove-older-device"]);
     expect(signers(block)).toEqual([["acct", "k-old", 2, 5], ["acct", "k-old", 2, 7]]);
@@ -247,20 +247,55 @@ it("offers Manage account's My devices the same Sign in again to remove for a de
   } finally { keepShellAccount(null); }
 });
 
-it("offers no removal of a device added before this one where this page cannot sign in again, on either surface", async () => {
-  signedInAccount({ signIn: null });
+it.each([
+  ["reauth_required", "To remove an older device, sign in again on this device."],
+  ["session_not_fresh", "To remove an older device, sign in again on this device."],
+  ["older_device_removal_disabled", "This service refused the removal."],
+])("My devices keeps the dialog open on an old service's %s, in the app's words where it has them", async (code, shown) => {
+  const { block } = signedInAccount({ fresh: true, signIn: null });
+  spies.push(spyOn(AccountSection, "useSignInAgainHere").mockReturnValue(undefined));
+  block.mockRejectedValue(new AccountServiceError(403, code, "This service refused the removal."));
+  try {
+    await page.render(createElement(SettingsProvider, null, createElement(RegisteredDevices, { account: "acct", pcHere: false, settling: false, legacy: null })));
+    await act(async () => { [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Remove")!.click(); });
+    await act(async () => { confirmButton().click(); });
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe(shown);
+    expect(confirmButton().disabled).toBe(false);
+  } finally { keepShellAccount(null); }
+});
+
+it("a PC's device list points to My devices in the app's words when an old service asks for a sign-in again", async () => {
+  const { block } = signedInAccount({ fresh: true, signIn: null });
+  spies.push(spyOn(AccountSection, "useSignInAgainHere").mockReturnValue(undefined));
+  block.mockRejectedValue(new AccountServiceError(403, "reauth_required", "This service refused the removal."));
+  try {
+    await openWithAccount();
+    await press("Remove Ovis Desktop (Windows)");
+    await act(async () => { confirmButton().click(); });
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe("To remove it from your account, sign in again in Settings → Account → Manage account → My devices.");
+  } finally { keepShellAccount(null); }
+});
+
+it("removes an older account device from either surface without a sign-in-again handler when the service permits it", async () => {
+  const { block } = signedInAccount({ fresh: true, signIn: null });
+  spies.push(spyOn(Api, "revokeDevice").mockResolvedValue(undefined));
   // neither the shell nor this window signs in again
   spies.push(spyOn(AccountSection, "useSignInAgainHere").mockReturnValue(undefined));
   try {
     await page.render(createElement(SettingsProvider, null, createElement(RegisteredDevices, { account: "acct", pcHere: false, settling: false, legacy: null })));
     await act(async () => {});
-    // this device's own row keeps its Remove (a leave); the older device's row offers none
-    const olderRow = [...document.querySelectorAll("li")].find((item) => item.textContent?.includes("Ovis Desktop (Windows)"))!;
-    expect(olderRow.querySelector("button")).toBeNull();
+    const olderRow = [...document.querySelectorAll("li")].find((item) => item.textContent?.includes("Ovis Desktop (Windows)"));
+    const remove = olderRow?.querySelector("button");
+    expect(remove?.textContent).toBe("Remove");
+    await act(async () => { remove?.click(); });
+    await act(async () => { confirmButton().click(); });
+    expect(dialog()).toBeNull();
     await page.render(null);
     await openWithAccount();
     await press("Remove Ovis Desktop (Windows)");
-    expect(buttons()).toEqual(["Close"]);
+    expect(buttons()).toEqual(["Cancel", "Remove"]);
+    await act(async () => { confirmButton().click(); });
+    expect(signers(block)).toEqual([["acct", "k-old", 2, 5], ["acct", "k-old", 2, 5]]);
   } finally { keepShellAccount(null); }
 });
 

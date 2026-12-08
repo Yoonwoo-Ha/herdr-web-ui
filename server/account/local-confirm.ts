@@ -18,16 +18,7 @@ import { CONFIRM_MS } from "../../shared/account-devices-api.ts";
 import { machineForwardingHeaders } from "../access.ts";
 import { writePrivateState } from "../private-state.ts";
 
-export type ScreenAction =
-  | { kind: "lock" }
-  | { kind: "unlock"; lock: string }
-  | { kind: "end_block"; block: string }
-  | { kind: "confirm_device"; row: string }
-  | { kind: "approve_key"; pending: string; fingerprint: string }
-  | { kind: "approve_replacement"; row: string; fingerprint: string }
-  | { kind: "leave_account" }
-  | { kind: "forget_removal"; key: string }
-  | { kind: "forget_revoke"; revoke: string };
+export type ScreenAction = { kind: "approve_key"; pending: string; fingerprint: string };
 
 /** What the screen shows for an act; `fingerprint` is always the one the act itself names, for an act that admits a key. */
 export interface ConfirmShown { title: string; lines: readonly string[]; fingerprint?: string }
@@ -63,8 +54,7 @@ export class LocalConfirms {
       throw new ConfirmsFullError("Too many acts wait for this PC's screen");
     }
     action = frozenCopy(action);
-    const fingerprint = "fingerprint" in action ? action.fingerprint : undefined;
-    shown = frozenCopy({ title: shown.title, lines: shown.lines, ...(fingerprint === undefined ? {} : { fingerprint }) });
+    shown = frozenCopy({ title: shown.title, lines: shown.lines, fingerprint: action.fingerprint });
     const id = randomBytes(16).toString("hex");
     const expiresAt = this.#now() + CONFIRM_MS;
     let settle!: (answer: ConfirmAnswer) => void;

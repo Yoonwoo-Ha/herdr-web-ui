@@ -71,7 +71,7 @@ test("a phone removed from PC A's device list leaves the account, and PC B lets 
   expect(await bounded(Promise.race([again.auth(onB, [ACCOUNT_OPENS_ALL_FEATURE]).then(() => "let in", () => "refused"), again.serverError.then(() => "refused")]))).toBe("refused");
 });
 
-test("a device older than this sign-in's key is not offered for removal from the account", async () => {
+test("a newer signed-in managing device can disconnect an older device", async () => {
   const service = new FakeAccountService();
   service.opensAll = true;
   service.deviceRemoval = true;
@@ -87,8 +87,7 @@ test("a device older than this sign-in's key is not offered for removal from the
   const devices = await readAccountDevices((await client.session())!, client, store);
   if (devices === "legacy") throw new Error("The account lists no devices to remove");
   const row = accountRowOf({ through_account: true, account_device_key: phone.spki }, devices.rows)!;
-  expect(removableInAccount(row, devices, true)).toBe(false);
-  expect(removableInAccount(row, { ...devices, olderRemoval: true }, true)).toBe(true);
+  expect(removableInAccount(row, devices, true)).toBe(true);
   // a page that manages no account (a plain browser on the PC's address) removes it from that PC alone
-  expect(removableInAccount(row, { ...devices, olderRemoval: true }, false)).toBe(false);
+  expect(removableInAccount(row, devices, false)).toBe(false);
 });

@@ -1131,7 +1131,7 @@ it.each([
     } finally { fsync.mockRestore(); }
     const remote = await revoke({ "x-forwarded-for": "100.64.0.9" });
     expect(remote.status).toBe(403);
-    expect(await remote.json()).toMatchObject({ error: { code: target === "all devices" ? "local_required" : "older_device" } });
+    expect(await remote.json()).toMatchObject({ error: { code: "local_required" } });
     expect((await revoke()).status).toBe(target === "all devices" ? 200 : 204);
     expect(new DeviceStore(root).match(paired.token)).toBeNull();
   } finally { server.stop(); rmSync(root, { recursive: true, force: true }); }

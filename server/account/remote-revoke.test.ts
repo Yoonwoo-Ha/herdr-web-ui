@@ -55,20 +55,17 @@ const local = (f: ReturnType<typeof relayFixture>) => async (method: string, tar
   return { status: response.status };
 };
 
-describe("remote Revokes reach the caller itself and the rows that joined after it (rule B)", () => {
-  test("T19: remote self or all-newer targets pass, but older or incomparable duplicates refuse the whole Revoke", async () => {
+describe("remote Revokes reach account rows regardless of age", () => {
+  test("T19: an account member can revoke older and newer members without authorizing unrelated duplicates", async () => {
     const { f, devices } = pc();
     const [older, caller, newer, self] = [await member(devices), await member(devices), await member(devices), await member(devices)];
     const ask = await remote(f, caller);
     // the device list says, for this caller, what it may Revoke from afar
     const listed = (await ask("GET", "/api/devices")).body;
-    expect(Object.fromEntries(listed.devices!.map((row) => [row.id, row.remote_revoke]))).toMatchObject({ [older.id]: "older", [caller.id]: "allowed", [newer.id]: "allowed" });
+    expect(Object.fromEntries(listed.devices!.map((row) => [row.id, row.remote_revoke]))).toMatchObject({ [older.id]: "allowed", [caller.id]: "allowed", [newer.id]: "allowed" });
     expect(listed.revoke_all).toBe("local_only");
-    // an older row is refused, with the words that say where it is done
-    const refused = await ask("DELETE", `/api/devices/${older.id}`);
-    expect(refused.status).toBe(403);
-    expect(refused.body.error).toEqual({ code: "older_device", message: "removing an older device is done from that PC or from an older device" });
-    expect(devices.has(older.id)).toBe(true);
+    expect((await ask("DELETE", `/api/devices/${older.id}`)).status).toBe(204);
+    expect(devices.has(older.id)).toBe(false);
     // a newer row, and itself, pass
     expect((await ask("DELETE", `/api/devices/${newer.id}`)).status).toBe(204);
     expect(devices.has(newer.id)).toBe(false);
@@ -83,7 +80,8 @@ describe("remote Revokes reach the caller itself and the rows that joined after 
     const middle = await member(devices);
     const second = devices.pairRelay(devices.startPairing().code, "New", shared.spki)!.device.id;
     const fromMiddle = await remote(f, middle);
-    expect((await fromMiddle("DELETE", `/api/devices/${second}`)).status).toBe(403);
+    expect((await fromMiddle("GET", "/api/devices")).body.devices).toContainEqual(expect.objectContaining({ id: second, remote_revoke: "older" }));
+    expect(await fromMiddle("DELETE", `/api/devices/${second}`)).toMatchObject({ status: 403, body: { error: { code: "older_device" } } });
     expect(devices.has(first) && devices.has(second)).toBe(true);
   });
 
@@ -197,42 +195,47 @@ describe("remote Revokes reach the caller itself and the rows that joined after 
     ]));
   });
 
-  test("P21/T36: a member cannot sign a remove when the target has no known admission age", async () => {
+  test("T36: a member cannot sign a remove for a totally unknown key", async () => {
     const { devices } = pc();
     const signer = await member(devices);
     const target = await key();
 
-    expect(devices.removeAuthority(signer.spki, target.spki, ACCOUNT)).toBe(false);
+    expect(devices.removeRefusal(signer.spki, target.spki, ACCOUNT)).toBe("record_invalid");
   });
 
 
-  test("T36: signed leave or an older member's authorized remove can commit, with all duplicates checked", async () => {
+  test("T36: signed leaves and membership removals ignore age, without granting authority over unrelated rows", async () => {
     const { fixture, firstRead } = memberSnapshotPc();
     fixtures.push(fixture);
     const { devices } = fixture.app.context.services;
     const [older, target, leaving] = [await member(devices), await member(devices), await member(devices)];
     await firstRead();
     const remove = (of: string, by: Key) => signAccountRecord({ v: 1, kind: "remove", account: ACCOUNT, key: of, issued_at: new Date().toISOString(), id: newRecordId(), signer: by.spki }, by.keys.privateKey);
-    // a newer member signs the remove of an older one: refused, nothing changes
-    expect((await applyAccountRecords(devices, [await remove(older.spki, leaving)], SERVER_ID))[0]).toMatchObject({ outcome: "refused", code: "older_device" });
-    expect(devices.has(older.id)).toBe(true);
     // an older member's remove of a newer one commits
     expect((await applyAccountRecords(devices, [await remove(target.spki, older)], SERVER_ID))[0]!.outcome).toBe("applied");
     expect(devices.has(target.id)).toBe(false);
+    expect((await applyAccountRecords(devices, [await remove(older.spki, leaving)], SERVER_ID))[0]).toMatchObject({ outcome: "applied" });
+    expect(devices.has(older.id)).toBe(false);
     // a signed leave always commits
     expect((await applyAccountRecords(devices, [await remove(leaving.spki, leaving)], SERVER_ID))[0]!.outcome).toBe("applied");
     expect(devices.has(leaving.id)).toBe(false);
-    // a key that also has a row older than the signer: the whole remove is refused
+    // An account row sharing its key with an ordinary pairing does not get the account-only exemption.
     const shared = await key();
     const early = devices.pairRelay(devices.startPairing().code, "Early", shared.spki)!.device.id;
     devices.linkAccountKey(early, shared.spki, shared.spki, ACCOUNT);
     const signer = await member(devices);
     devices.pairRelay(devices.startPairing().code, "Late", shared.spki);
-    expect((await applyAccountRecords(devices, [await remove(shared.spki, signer)], SERVER_ID))[0]).toMatchObject({ outcome: "refused", code: "older_device" });
+    expect((await applyAccountRecords(devices, [await remove(shared.spki, signer)], SERVER_ID))[0]).toMatchObject({ outcome: "refused", code: "record_invalid" });
     expect(devices.has(early)).toBe(true);
+    // An ordinary pairing that joined before the signer keeps the legacy order rule, with the same code as DELETE.
+    const paired = await key();
+    const ordinary = devices.pairRelay(devices.startPairing().code, "Paired", paired.spki)!.device.id;
+    const later = await member(devices);
+    expect((await applyAccountRecords(devices, [await remove(paired.spki, later)], SERVER_ID))[0]).toMatchObject({ outcome: "refused", code: "older_device" });
+    expect(devices.has(ordinary)).toBe(true);
   });
 
-  test("T37: account-joined row Revoke of a newer row grants no signed remove authority", async () => {
+  test("T37: an existing paired member can Revoke a newer pairing and send a signed remove for an older member", async () => {
     const { fixture: f, firstRead } = memberSnapshotPc();
     fixtures.push(f);
     const { devices } = f.app.context.services;
@@ -241,10 +244,10 @@ describe("remote Revokes reach the caller itself and the rows that joined after 
     const added = devices.pairRelay(devices.startPairing().code, "Added", (await key()).spki)!.device.id;
     // the caller may Revoke the row that joined after it, from afar
     expect((await (await remote(f, caller))("DELETE", `/api/devices/${added}`)).status).toBe(204);
-    // and that gives it no right to sign the remove of a key that joined before it
+    // Its member signature is enough to remove another member, regardless of the age of either row.
     const remove = await signAccountRecord({ v: 1, kind: "remove", account: ACCOUNT, key: first.spki, issued_at: new Date().toISOString(), id: newRecordId(), signer: caller.spki }, caller.keys.privateKey);
-    expect((await applyAccountRecords(devices, [remove], SERVER_ID))[0]).toMatchObject({ outcome: "refused", code: "older_device" });
-    expect(devices.has(first.id)).toBe(true);
+    expect((await applyAccountRecords(devices, [remove], SERVER_ID))[0]).toMatchObject({ outcome: "applied" });
+    expect(devices.has(first.id)).toBe(false);
   });
 
   test("T20: a valid non-local reset request reaches the reset authorization check", async () => {

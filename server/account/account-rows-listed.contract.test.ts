@@ -48,7 +48,8 @@ test("the account-joined row's own session sees itself as this device, and the P
   expect(answer.status).toBe(200);
   const seen = (answer.body as unknown as { devices: PairedDevice[] }).devices;
   expect(seen.find(row => row.id === device.id)).toMatchObject({ current: true, through_account: true, remote_revoke: "allowed" });
-  expect(seen.find(row => row.id === member.id)).toMatchObject({ current: false, remote_revoke: "older" });
+  // an older member of the same account: an account device may Revoke any row of its account here, whatever their order
+  expect(seen.find(row => row.id === member.id)).toMatchObject({ current: false, remote_revoke: "allowed" });
   expect(seen.filter(row => row.current)).toHaveLength(1);
   expect((await ownList(fixture.app.port)).some(row => row.current)).toBe(false);
 });

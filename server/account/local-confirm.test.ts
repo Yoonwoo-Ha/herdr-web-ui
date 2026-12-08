@@ -38,17 +38,19 @@ function desktop(confirms: LocalConfirms) {
   return { told, send: (message: unknown) => push(`${typeof message === "string" ? message : JSON.stringify(message)}\n`) };
 }
 
-const LOCK: ScreenAction = { kind: "lock" };
+const PHONE: ScreenAction = { kind: "approve_key", pending: "phone", fingerprint: "AAAA-BBBB" };
+const LAPTOP: ScreenAction = { kind: "approve_key", pending: "laptop", fingerprint: "1111-2222" };
+const SHOWN = { title: "Approve this device", lines: [] };
 
-test("T46: a screen confirmation binds one named lock action and is consumed once", async () => {
+test("T46: a screen confirmation binds one pending approval and is consumed once", async () => {
   const { confirms } = clocked();
   const screen = desktop(confirms);
-  const { id } = confirms.request(LOCK, { title: "Lock this PC", lines: [] });
+  const { id } = confirms.request(PHONE, SHOWN);
   screen.send({ approve: id });
   expect(await bounded(confirms.answer(id))).toBe("approved");
-  expect(confirms.consume(id, { kind: "unlock", lock: "l1" })).toBe(false);
-  expect(confirms.consume(id, LOCK)).toBe(true);
-  expect(confirms.consume(id, LOCK)).toBe(false);
+  expect(confirms.consume(id, LAPTOP)).toBe(false);
+  expect(confirms.consume(id, PHONE)).toBe(true);
+  expect(confirms.consume(id, PHONE)).toBe(false);
 });
 
 test("T46: a confirmation of one key approves no other key", async () => {
@@ -81,53 +83,53 @@ test("T46: an act is held as it was asked for, whatever its asker changes afterw
 test("T46: an act that admits a key shows that key's fingerprint, whatever the asker passed to show", () => {
   const { confirms } = clocked();
   confirms.request({ kind: "approve_key", pending: "p1", fingerprint: "AAAA-BBBB" }, { title: "Approve this device", lines: [], fingerprint: "EEEE-FFFF" });
-  confirms.request({ kind: "approve_replacement", row: "r1", fingerprint: "1111-2222" }, { title: "Replace this key", lines: [] });
+  confirms.request(LAPTOP, SHOWN);
   expect(confirms.pending().map((open) => open.shown.fingerprint)).toEqual(["AAAA-BBBB", "1111-2222"]);
 });
 
 test("T46: a confirmation expires unused and is then neither approved nor consumed", async () => {
   const { confirms, advance } = clocked();
   const screen = desktop(confirms);
-  const { id } = confirms.request(LOCK, { title: "Lock this PC", lines: [] });
+  const { id } = confirms.request(PHONE, SHOWN);
   advance(CONFIRM_MS + 1);
   expect(confirms.pending().map((open) => open.id)).not.toContain(id);
   screen.send({ approve: id });
-  const later = confirms.request({ kind: "leave_account" }, { title: "Leave the account", lines: [] });
+  const later = confirms.request(LAPTOP, SHOWN);
   screen.send({ approve: later.id });
   // the channel answers in order: the later act's approval came after the expired one's
   expect(await bounded(confirms.answer(later.id))).toBe("approved");
-  expect(confirms.consume(id, LOCK)).toBe(false);
+  expect(confirms.consume(id, PHONE)).toBe(false);
 });
 
 test("T46: an approval used after its confirm expired authorizes nothing", async () => {
   const { confirms, advance } = clocked();
   const screen = desktop(confirms);
-  const { id } = confirms.request(LOCK, { title: "Lock this PC", lines: [] });
+  const { id } = confirms.request(PHONE, SHOWN);
   screen.send({ approve: id });
   expect(await bounded(confirms.answer(id))).toBe("approved");
   advance(CONFIRM_MS + 1);
-  expect(confirms.consume(id, LOCK)).toBe(false);
+  expect(confirms.consume(id, PHONE)).toBe(false);
 });
 
 test("T46: an unanswered or declined confirmation authorizes nothing", async () => {
   const { confirms } = clocked();
   const screen = desktop(confirms);
-  const { id } = confirms.request(LOCK, { title: "Lock this PC", lines: [] });
-  expect(confirms.consume(id, LOCK)).toBe(false);
+  const { id } = confirms.request(PHONE, SHOWN);
+  expect(confirms.consume(id, PHONE)).toBe(false);
   screen.send({ decline: id });
   expect(await bounded(confirms.answer(id))).toBe("declined");
-  expect(confirms.consume(id, LOCK)).toBe(false);
+  expect(confirms.consume(id, PHONE)).toBe(false);
 });
 
 test("R8: the desktop-owner channel is told every open act and answers only an open one by its id", async () => {
   const { confirms } = clocked();
   const screen = desktop(confirms);
-  const { id } = confirms.request(LOCK, { title: "Lock this PC", lines: ["2 devices will be signed out"] });
-  expect(screen.told.at(-1)).toEqual({ pending: [{ id, action: LOCK, shown: { title: "Lock this PC", lines: ["2 devices will be signed out"] } }] });
+  const { id } = confirms.request(PHONE, SHOWN);
+  expect(screen.told.at(-1)).toEqual({ pending: [{ id, action: PHONE, shown: { ...SHOWN, fingerprint: PHONE.fingerprint } }] });
   screen.send("not json");
   screen.send({ approve: "no-such-id" });
   screen.send({ approve: [id] });
-  const other = confirms.request({ kind: "leave_account" }, { title: "Leave the account", lines: [] });
+  const other = confirms.request(LAPTOP, SHOWN);
   screen.send({ approve: other.id });
   expect(await bounded(confirms.answer(other.id))).toBe("approved");
   expect(confirms.pending().map((open) => open.id)).toEqual([id]);
@@ -172,19 +174,19 @@ test.if(linux)("R8: the local confirm listener approves an act from its own page
 test.if(linux)("Q20: a page's nonce is used up by one answer", async () => {
   const { confirms } = clocked();
   const { origin } = listener(confirms);
-  const { id } = confirms.request(LOCK, { title: "Lock this PC", lines: [] });
+  const { id } = confirms.request(PHONE, SHOWN);
   const shown = await page(origin, id);
   expect((await answer(origin, id, { nonce: shown.nonce!, answer: "decline" })).status).toBe(200);
   expect(await bounded(confirms.answer(id))).toBe("declined");
   expect((await answer(origin, id, { nonce: shown.nonce!, answer: "approve" })).status).toBe(403);
-  expect(confirms.consume(id, LOCK)).toBe(false);
+  expect(confirms.consume(id, PHONE)).toBe(false);
 });
 
 test.if(linux)("Q20: a nonce minted for one confirm answers no other", async () => {
   const { confirms } = clocked();
   const { origin } = listener(confirms);
-  const first = confirms.request(LOCK, { title: "Lock this PC", lines: [] });
-  const second = confirms.request({ kind: "leave_account" }, { title: "Leave the account", lines: [] });
+  const first = confirms.request(PHONE, SHOWN);
+  const second = confirms.request(LAPTOP, SHOWN);
   const shown = await page(origin, first.id);
   expect((await answer(origin, second.id, { nonce: shown.nonce!, answer: "approve" })).status).toBe(403);
   expect(confirms.pending().map((open) => open.id).sort()).toEqual([first.id, second.id].sort());
@@ -193,7 +195,7 @@ test.if(linux)("Q20: a nonce minted for one confirm answers no other", async () 
 test.if(linux)("Q20: opening a confirm's page again ends the nonce its earlier page was given", async () => {
   const { confirms } = clocked();
   const { origin } = listener(confirms);
-  const { id } = confirms.request(LOCK, { title: "Lock this PC", lines: [] });
+  const { id } = confirms.request(PHONE, SHOWN);
   const earlier = await page(origin, id);
   const later = await page(origin, id);
   expect((await answer(origin, id, { nonce: earlier.nonce!, answer: "approve" })).status).toBe(403);
@@ -203,17 +205,17 @@ test.if(linux)("Q20: opening a confirm's page again ends the nonce its earlier p
 test.if(linux)("Q20: a nonce expires with its confirm", async () => {
   const { confirms, advance } = clocked();
   const { origin } = listener(confirms);
-  const { id } = confirms.request(LOCK, { title: "Lock this PC", lines: [] });
+  const { id } = confirms.request(PHONE, SHOWN);
   const shown = await page(origin, id);
   advance(CONFIRM_MS + 1);
   expect((await answer(origin, id, { nonce: shown.nonce!, answer: "approve" })).status).toBe(403);
-  expect(confirms.consume(id, LOCK)).toBe(false);
+  expect(confirms.consume(id, PHONE)).toBe(false);
 });
 
 test.if(linux)("Q20: the listener refuses a request that came through a proxy", async () => {
   const { confirms } = clocked();
   const { origin } = listener(confirms);
-  const { id } = confirms.request(LOCK, { title: "Lock this PC", lines: [] });
+  const { id } = confirms.request(PHONE, SHOWN);
   for (const header of ["x-forwarded-for", "forwarded", "via", "x-real-ip", "tailscale-user-login", "cf-connecting-ip"]) {
     expect((await page(origin, id, { [header]: "100.64.0.9" })).response.status).toBe(403);
   }
@@ -225,7 +227,7 @@ test.if(linux)("Q20: the listener refuses a request that came through a proxy", 
 test.if(linux)("Q20: the listener refuses a Host that is a name or another address", async () => {
   const { confirms } = clocked();
   const { origin, port } = listener(confirms);
-  const { id } = confirms.request(LOCK, { title: "Lock this PC", lines: [] });
+  const { id } = confirms.request(PHONE, SHOWN);
   for (const host of [`localhost:${port}`, `rebound.example:${port}`, "127.0.0.1", `127.0.0.1:${port + 1}`]) {
     expect((await page(origin, id, { host })).response.status).toBe(403);
   }
@@ -234,7 +236,7 @@ test.if(linux)("Q20: the listener refuses a Host that is a name or another addre
 test.if(linux)("Q20: an answer must come from the listener's own page origin", async () => {
   const { confirms } = clocked();
   const { origin, port } = listener(confirms);
-  const { id } = confirms.request(LOCK, { title: "Lock this PC", lines: [] });
+  const { id } = confirms.request(PHONE, SHOWN);
   for (const headers of [{} as Record<string, string>, { origin: "http://evil.example" }, { origin: `http://localhost:${port}` }, { origin: "null" }]) {
     const shown = await page(origin, id);
     expect((await answer(origin, id, { nonce: shown.nonce!, answer: "approve" }, headers)).status).toBe(403);
@@ -245,7 +247,7 @@ test.if(linux)("Q20: an answer must come from the listener's own page origin", a
 test.if(linux)("Q20: the listener refuses a peer of another user, and one whose user it cannot tell", async () => {
   const { confirms } = clocked();
   const own = process.getuid!();
-  const { id } = confirms.request(LOCK, { title: "Lock this PC", lines: [] });
+  const { id } = confirms.request(PHONE, SHOWN);
   for (const uid of [own + 1, null]) {
     const { origin } = listener(confirms, () => uid);
     expect((await page(origin, id)).response.status).toBe(403);
@@ -255,7 +257,7 @@ test.if(linux)("Q20: the listener refuses a peer of another user, and one whose 
 test.if(linux)("Q20: the listener sends no CORS header and cannot be framed", async () => {
   const { confirms } = clocked();
   const { origin } = listener(confirms);
-  const { id } = confirms.request(LOCK, { title: "Lock this PC", lines: [] });
+  const { id } = confirms.request(PHONE, SHOWN);
   const preflight = await fetch(`${origin}/confirm/${id}`, { method: "OPTIONS", headers: { origin: "http://evil.example", "access-control-request-method": "POST" } });
   const shown = await page(origin, id);
   for (const response of [preflight, shown.response]) {
@@ -352,7 +354,7 @@ test.if(linux)("N6: a process that is not the server drops the argument and clos
 test.if(linux)("Q20: a page's nonce is used up even by an answer that was refused", async () => {
   const { confirms } = clocked();
   const { origin } = listener(confirms);
-  const { id } = confirms.request(LOCK, { title: "Lock this PC", lines: [] });
+  const { id } = confirms.request(PHONE, SHOWN);
   const shown = await page(origin, id);
   expect((await answer(origin, id, { nonce: shown.nonce!, answer: "maybe" })).status).toBe(403);
   expect((await answer(origin, id, { nonce: shown.nonce!, answer: "approve" })).status).toBe(403);
@@ -369,7 +371,7 @@ test("N6: a channel that fails ends loudly and answers nothing more", async () =
     const input = new ReadableStream<Uint8Array>({ start() {} });
     desktopOwnerChannel(confirms, { input, write: () => { if (fail) throw new Error("EPIPE"); } });
     fail = true;
-    confirms.request(LOCK, { title: "Lock this PC", lines: [] });
+    confirms.request(PHONE, SHOWN);
     expect(logged.join("\n")).toContain("EPIPE");
   } finally { console.error = original; }
 });
@@ -390,7 +392,7 @@ test("Q20: the peer's user is the one of the exact connection, not of another lo
 test.if(linux)("Q20: the confirm page lets a browser's own form send its origin", async () => {
   const { confirms } = clocked();
   const { origin } = listener(confirms);
-  const { id } = confirms.request(LOCK, { title: "Lock this PC", lines: [] });
+  const { id } = confirms.request(PHONE, SHOWN);
   expect((await page(origin, id)).response.headers.get("referrer-policy")).toBe("same-origin");
 });
 

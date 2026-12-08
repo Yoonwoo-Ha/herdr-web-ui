@@ -15,6 +15,6 @@ export async function pullForRefusedSignIn(
   const joined = devices.opensAll() ? await devices.matchAccountRelay(deviceId, nonce, signature, options.serverId) : null;
   if ((devices.opensAll() && !mux.active) || (joined !== null && "match" in joined)) return mux.active;
   mux.extendSetup(SIGN_IN_WAIT_MS + 10_000);
-  await accountMailbox.pullForRefusedSignIn(SIGN_IN_WAIT_MS);
+  await accountMailbox.pullForRefusedSignIn(deviceId, SIGN_IN_WAIT_MS);
   return mux.active;
 }

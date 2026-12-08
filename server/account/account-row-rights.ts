@@ -1,5 +1,5 @@
 /**
- * Dispatcher policy for an account-joined row on this PC. Row Revoke uses the PC's admission order;
+ * Dispatcher policy for an account-joined row on this PC. Row Revoke uses the device store's verdict;
  * signed records, including a signed remove, are independently authorized by their handler.
  */
 import { DISPATCH_READS, LOCAL_DRIVE_POSTS, MEMORY_POSTS, RELAY_CONTROLS, SERVER_BROWSER_DRIVES, SERVER_BROWSER_READS, TAILSCALE_CONTROLS } from "../dispatch-routes.ts";
@@ -8,13 +8,12 @@ export interface AccountCaller {
   readonly rowId: string;
   readonly key: string;
   readonly state: "live" | "hold" | "expired";
-  readonly mayRevoke: (targetId: string) => boolean;
+  readonly revokeVerdict: (targetId: string) => "allowed" | "older" | "unorderable";
 }
 
 export type RowAction =
   | { readonly action: "remove"; readonly key: string }
   | { readonly action: "revoke" | "label"; readonly rowId: string }
-  | { readonly action: "block" | "lift"; readonly targetNewer: boolean }
   | { readonly action: "route"; readonly machine: string }
   | { readonly action: "drive" | "records" | "read" | "local_control" | "add" | "revoke_all" | "link" | "pair_start" | "pair_cancel" | "enroll" | "approve" | "relay_account" | "lock" | "unlock" | "leave_account" | "forget" | "confirm" | "push_subscribe" | "webhook" };
 
@@ -32,13 +31,11 @@ export function accountRowMay(caller: AccountCaller, request: RowAction): RowVer
     // Each signed record is independently authorized at its production owner.
     case "records": return OK;
     case "remove": return request.key === caller.key ? OK : refuse("not_yours");
-    case "revoke": return caller.mayRevoke(request.rowId) ? OK : refuse("older_device");
+    case "revoke": {
+      const verdict = caller.revokeVerdict(request.rowId);
+      return verdict === "allowed" ? OK : refuse(verdict === "older" ? "older_device" : "local_required");
+    }
     case "label": return request.rowId === caller.rowId ? OK : refuse("not_yours");
-    case "block":
-    case "lift":
-      // in its join hold a row signs nothing but its own leave
-      if (caller.state !== "live") return refuse("join_hold");
-      return request.targetNewer ? OK : refuse("older_device");
     case "route": return request.machine === "local" ? OK : refuse("local_only");
     case "push_subscribe": return OK;
     case "add": return refuse("not_yours");

@@ -704,7 +704,7 @@ export class RelaySession {
 
   /**
    * A sign-in a PC in an account would refuse: a member may have added the device on another PC a
-   * moment ago, so the PC reads its mailbox first (at most once a minute and for at most 5 seconds,
+   * moment ago, so the PC reads its mailbox first (bounded per ID, waiting for at most 5 seconds,
    * server/account/mailbox.ts); the caller then checks the sign-in as ever. Whatever fails, an id with
    * no row here or a signature that does not hold, takes this same way, so how long the refusal takes
    * does not tell which ids have a row. A sign-in that holds calls nothing. False when the session

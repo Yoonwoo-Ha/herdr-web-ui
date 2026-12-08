@@ -101,9 +101,9 @@ describe("S2-25 an account-joined row signs in by relay AUTH (S21, S25, T35)", (
     const older = await member(devices);
     const [joined, newer] = [await key(), await key()];
     rows.commitList(listed(joined, newer));
-    expect(devices.removeAuthority(joined.spki, newer.spki, ACCOUNT)).toBe(false);
-    expect(devices.removeAuthority(joined.spki, joined.spki, ACCOUNT)).toBe(true);
-    expect(devices.removeAuthority(older.spki, newer.spki, ACCOUNT)).toBe(true);
+    expect(devices.removeRefusal(joined.spki, newer.spki, ACCOUNT)).toBe("record_invalid");
+    expect(devices.removeRefusal(joined.spki, joined.spki, ACCOUNT)).toBeNull();
+    expect(devices.removeRefusal(older.spki, newer.spki, ACCOUNT)).toBeNull();
   });
 
   for (const [name, leave] of [
@@ -139,15 +139,15 @@ describe("S2-25 an account-joined row signs in by relay AUTH (S21, S25, T35)", (
     expect((JSON.parse(readFileSync(join(dir, ACCOUNT_DEVICES_FILE), "utf8")) as { devices: unknown[] }).devices).toEqual([]);
   });
 
-  test("Rule B, T19, T36: every target row must have joined after every row of the caller's or signer's key", async () => {
+  test("T19, T36: a newer account member can revoke an older member, regardless of how many rows the caller has", async () => {
     const { devices } = pc();
-    const caller = await member(devices);
     const target = await member(devices);
+    const caller = await member(devices);
     // a second row of the caller's key that joined after the target
     const later = devices.pairRelay(devices.startPairing().code, "Later", caller.spki);
     expect(later).not.toBeNull();
-    expect(devices.remoteRevoke(caller.id, target.id)).toBe("older");
-    expect(devices.removeAuthority(caller.spki, target.spki, ACCOUNT)).toBe(false);
+    expect(devices.remoteRevoke(caller.id, target.id)).toBe("allowed");
+    expect(devices.removeRefusal(caller.spki, target.spki, ACCOUNT)).toBeNull();
   });
 
   test("T53: once its hold is over, the row signs in as a drive principal", async () => {

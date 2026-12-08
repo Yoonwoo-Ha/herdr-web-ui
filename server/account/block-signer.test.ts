@@ -85,7 +85,7 @@ describe("a block holds only while its signer is a member here (P16, P19, T73)",
     expect(devices.has(target.id)).toBe(false);
   });
 
-  test("P21, T36: a waiting removal whose signer joins after its target is refused, not kept", async () => {
+  test("T36: a waiting removal takes effect when its signer joins, even after its target", async () => {
     const { dir, devices } = pc();
     const target = await member(devices);
     const signer = await key();
@@ -100,11 +100,8 @@ describe("a block holds only while its signer is a member here (P16, P19, T73)",
     if (pairing === null) throw new Error("Fixture pairing was refused");
     expect(devices.linkAccountKey(pairing.device.id, signer.spki, signer.spki, ACCOUNT)).not.toBeNull();
     expect(mailbox.waitingRemoveKeys()).toEqual([target.spki]);
-    expect(await applyAccountRecords(devices, [removal], identity.server_id, Date.now(), mailbox.gates()))
-      .toEqual([{ id: removal.id, outcome: "refused", code: "older_device" }]);
-
-    expect(await mailbox.settle()).toBe(0);
-    expect(devices.has(target.id)).toBe(true);
+    expect(await mailbox.settle()).toBe(1);
+    expect(devices.has(target.id)).toBe(false);
     expect(mailbox.waitingRemoveKeys()).toEqual([]);
     expect(JSON.parse(readFileSync(pendingPath, "utf8"))).toEqual([]);
   });

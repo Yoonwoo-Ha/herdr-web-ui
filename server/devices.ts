@@ -1009,7 +1009,7 @@ export class DeviceStore {
       ((access.via === "tailscale" || access.via === "token") && this.accountError === null);
   }
 
-  /** R1/T19: Revoke is key-wide, so a remote caller may revoke its own row alone or a set of entirely newer rows. */
+  /** Revoke is key-wide. Rows marked with this PC's account use membership, irrespective of how they were linked. */
   remoteRevoke(callerId: string | null, targetId: string): "allowed" | "older" | "unorderable" {
     if (this.accountError !== null) return "unorderable";
     const caller = callerId === null ? undefined : this.anyRow(callerId);
@@ -1017,7 +1017,9 @@ export class DeviceStore {
     if (caller === undefined || target === undefined || caller.untrusted_created_at === caller.created_at) return "unorderable";
     const rows = target.relay_public_key === undefined ? [target] : this.rowsOfKey(target.relay_public_key);
     if (rows.some((row) => row.id === caller.id)) return rows.length === 1 ? "allowed" : "unorderable";
-    // rule B: every row of the target joined after every row of the caller's key, in both stores
+    const account = this.account();
+    if (account !== null && caller.account === account && rows.every(row => row.account === account)) return "allowed";
+    // Ordinary pairings still have the older app's Revoke rules, not account authority.
     const callers = caller.relay_public_key === undefined ? [caller] : this.rowsOfKey(caller.relay_public_key);
     const verdicts = rows.flatMap((row) => callers.map((from) => compareAdmission(from, row)));
     if (verdicts.every((verdict) => verdict === "older")) return "allowed";
@@ -1025,17 +1027,21 @@ export class DeviceStore {
   }
 
   /**
-   * Admission-order authority (P21/T36): a self-leave needs no age; another key needs at least one target row,
-   * and every target row must be newer than every member row of the signer.
+   * Legacy signed removes need a known target. The account members that could already sign them
+   * can target any other member of that account without comparing their ages.
    */
-  removeAuthority(signer: string, key: string, account: string): boolean {
-    if (signer === key) return true;
+  removeRefusal(signer: string, key: string, account: string): "record_invalid" | "older_device" | null {
+    if (signer === key) return null;
     // an account-joined key signs only its own remove (P5, ruling 1): only devices.json member rows count here
-    if (!this.memberRows(signer, account).some((row) => this.devices.includes(row))) return false;
-    // rule B: every target row joined after every row of the signer's key, account-joined rows included
-    const signers = this.rowsOfKey(signer);
+    if (!this.memberRows(signer, account).some((row) => this.devices.includes(row))) return "record_invalid";
     const targets = this.rowsOfKey(key);
-    return signers.length > 0 && targets.length > 0 && targets.every((target) => signers.every((row) => compareAdmission(row, target) === "older"));
+    if (targets.length === 0) return "record_invalid";
+    if (targets.every(target => target.account === account)) return null;
+    // Outside the same-account case, keep the legacy signed-remove policy for paired rows.
+    const signers = this.rowsOfKey(signer);
+    const verdicts = targets.flatMap(target => signers.map(row => compareAdmission(row, target)));
+    if (verdicts.length > 0 && verdicts.every(verdict => verdict === "older")) return null;
+    return targets.every(target => target.account === undefined) && verdicts.includes("newer") ? "older_device" : "record_invalid";
   }
 
   /** The origin of the row `id` in devices.json (P22), or null for a row this PC holds no origin of. */
@@ -3332,7 +3338,7 @@ export async function handleDeviceRequest(request: Request, pathname: string, st
   }
   // A bearer takes precedence over loopback authentication. The verified, non-forwarded owner request may
   // retry a failed disk write even when remote management is closed pending repair.
-  const orderedRevoke = store.accountPolicyActive() && access.level === "full" && !(ownWindow && access.via === "token") && !store.canRevokeAsPc(access);
+  const restrictedRevoke = store.accountPolicyActive() && access.level === "full" && !(ownWindow && access.via === "token") && !store.canRevokeAsPc(access);
   if (pathname === "/api/devices") {
     setRequestRoute(pathname);
     if (request.method !== "GET") return badRequest("method_not_allowed", "use GET");
@@ -3346,8 +3352,8 @@ export async function handleDeviceRequest(request: Request, pathname: string, st
     const callerId = access.level === "full" ? access.device?.id ?? null : null;
     const devices = [...store.list(callerId, drive), ...store.listAccountJoined(callerId, manager)]
       .map((device) => { const connection = live.get(device.id); return connection ? { ...device, connection } : device; })
-      .map((device) => orderedRevoke ? { ...device, remote_revoke: drive ? store.remoteRevoke(callerId, device.id) : "read_only" as const } : device);
-    return jsonResponse({ devices, ...(orderedRevoke ? { revoke_all: "local_only" as const } : {}) }, 200, { "cache-control": "no-store" });
+      .map((device) => restrictedRevoke ? { ...device, remote_revoke: drive ? store.remoteRevoke(callerId, device.id) : "read_only" as const } : device);
+    return jsonResponse({ devices, ...(restrictedRevoke ? { revoke_all: "local_only" as const } : {}) }, 200, { "cache-control": "no-store" });
   }
   if (!sameOrigin(request) || request.headers.get("x-herdr-machine") !== "1") return jsonResponse({ error: { code: "invalid_origin", message: "Manage devices from this app" } }, 403);
   if (access.level === "full" && access.role === "watch") return jsonResponse({ error: { code: "read_only", message: "this device can only watch" } }, 403);
@@ -3393,7 +3399,7 @@ export async function handleDeviceRequest(request: Request, pathname: string, st
   if (pathname === "/api/devices/revoke-all") {
     setRequestRoute("/api/devices/revoke-all");
     if (request.method !== "POST") return badRequest("method_not_allowed", "use POST");
-    if (orderedRevoke) return jsonResponse({ error: { code: "local_required", message: "Revoke all is done at that PC" } }, 403);
+    if (restrictedRevoke) return jsonResponse({ error: { code: "local_required", message: "Revoke all is done at that PC" } }, 403);
     const revoked = store.revokeAll();
     onRevoked?.(revoked);
     // the caller's own device cookie, if it holds one, names a device that is gone, under either name
@@ -3411,9 +3417,10 @@ export async function handleDeviceRequest(request: Request, pathname: string, st
     // and the revoke are one step here, so no link comes between them. Membership is what the row says: a first
     // member linked itself and named its account, which nothing here proves (docs/account.md, rule 4)
     const unless = request.headers.get("x-ovis-unless-account");
-    // Without PC-level authority, a paired caller can only Revoke by admission order (T19).
-    if (orderedRevoke && store.has(id) && store.remoteRevoke(access.device?.id ?? null, id) !== "allowed") {
-      return jsonResponse({ error: { code: "older_device", message: "removing an older device is done from that PC or from an older device" } }, 403);
+    if (restrictedRevoke && store.has(id)) {
+      const verdict = store.remoteRevoke(access.device?.id ?? null, id);
+      if (verdict === "older") return jsonResponse({ error: { code: "older_device", message: "removing an older device is done from that PC or from an older device" } }, 403);
+      if (verdict === "unorderable") return jsonResponse({ error: { code: "local_required", message: "Remove this device at that PC" } }, 403);
     }
     if (unless !== null && store.isMemberOf(id, unless)) return jsonResponse({ error: { code: "account_member", message: "that device is a member of the account by now" } }, 409);
     // a revoke takes the key's other rows too (DeviceStore.revoke): each one's cleanup runs, not the named row's alone

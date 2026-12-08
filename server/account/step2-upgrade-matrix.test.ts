@@ -14,7 +14,7 @@ import { readDeviceRegistry } from "../devices.ts";
 import { DirectCarrier } from "../relay/direct.ts";
 import { relayIdentityPath, rotateRelayIdentity, savedServerId } from "../relay/identity.ts";
 import { bounded, deferred, relayConnection, TestClock } from "../relay/test-helpers.ts";
-import { ACCOUNT_DEVICES_FILE, STALE_READ_MS } from "./account-devices.ts";
+import { ACCOUNT_DEVICES_FILE } from "./account-devices.ts";
 import { ACCOUNT, registerSnapshotPc } from "./listed-pc.test-helpers.ts";
 import { ask, phone } from "./pairing.test-helpers.ts";
 import { PcAccountState } from "./pc-binding.ts";
@@ -362,7 +362,7 @@ test.skipIf(!available).each(["several-boots", "fresh-then-stale", "configured-o
     if (history === "fresh-then-stale") {
       available = false;
       expect(await accountMailbox.readSnapshot()).toMatchObject({ committed: false });
-      clock.advance(STALE_READ_MS);
+      clock.advance(60 * 60_000);
       expect(devices.sessionRow(newcomerId)?.key).toBe(newcomer.spki);
       expect(await credentialStatus(app.port, cookie)).toBe(200);
       available = true;
