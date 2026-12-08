@@ -98,12 +98,21 @@ describe("runSupervised", () => {
 
   it("reports the end of an entry whose stderr a descendant keeps open, without signalling the descendant", async () => {
     const env = markedEnv();
-    const run = runSupervised({ entry: ["sh", "-c", "printf err >&2; sleep 6 >&2 & exit 0"], env });
+    // The PTY host hangs up and kills the entry's group as the run ends, and exits without waiting for a descendant
+    // it never started: the descendant can still be alive a moment after `exited` (once on CI under load). It holds
+    // this FIFO's only writer, so its reader's end of file is the descendant's end. Its 30 s stay above the reader's
+    // 10 s bound, so a host that never killed it fails here instead of passing on the sleep's own end.
+    const fifo = join(env.HOME, "descendant");
+    expect(Bun.spawnSync(["mkfifo", fifo]).exitCode).toBe(0);
+    const descendantEnd = Bun.spawn(["cat", fifo], { stdout: "ignore", stderr: "ignore", timeout: 10_000 });
+    const run = runSupervised({ entry: ["sh", "-c", 'printf err >&2; sleep 30 >&2 3>"$DESCENDANT_FIFO" & exit 0'], env: { ...env, DESCENDANT_FIFO: fifo } });
     const end = await run.ended;
     expect(end.code).toBe(0);
     expect(end.stderr).toContain("err");
     expect(end.stderr).toContain("stderr stayed open");
     await run.exited;
+    await descendantEnd.exited;
+    expect(descendantEnd.signalCode).toBeNull();
     expect(processesWith(`PTY_TEST_MARK=${env.PTY_TEST_MARK}`, env.HOME)).toEqual([]);
   }, TEST_MS);
 
