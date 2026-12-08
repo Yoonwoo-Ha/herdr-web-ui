@@ -13,7 +13,7 @@ import { SettingsProvider } from "../lib/settings.ts";
 import { DEVICES_CHANGED_EVENT } from "../lib/useRelay.ts";
 import { DevicesPanel } from "./DevicesPanel.tsx";
 import { createDeviceListStore, ORBIT_EMPTY_KEY, RelayOrbitDialog, RelayOrbitMap, RelayOrbitStage, useOrbitSelection, type RelayOrbitMapProps } from "./RelayOrbitMap.tsx";
-import { SettingsQuery } from "./SettingsControls.tsx";
+import { SettingsGroup, SettingsQuery } from "./SettingsControls.tsx";
 import { MyPcRow } from "./SettingsDevicesPage.tsx";
 
 const pane = (agent: string, status: HerdrPane["agent_status"]): HerdrPane => ({
@@ -528,6 +528,36 @@ it("draws one ring of nodes in its place and all that fit over the app, says how
   expect(document.querySelectorAll('.relay-orbit-node:not([role="button"])')).toHaveLength(0);
   expect(dialog()!.querySelector(".relay-orbit-folded")?.textContent).toBe("40 of 45 shown");
 });
+
+for (const fullscreen of [false, true]) {
+  it(`opens the full list from the folded count ${fullscreen ? "in the dialog" : "on the card"}`, async () => {
+    const many = Array.from({ length: 45 }, (_, index): Machine => ({ ...gpuPc, id: `pc-${index}`, name: `pc-${index}`, snapshot: null }));
+    const scrolled: HTMLElement[] = [];
+    page.window.HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+      expect(dialog()).toBeNull();
+      scrolled.push(this);
+    };
+    await page.render(
+      <SettingsProvider>
+        <div className="settings-dialog">
+          {map({ machines: [localPc, ...many], devices: [] })}
+          <SettingsGroup section="devices"><ul>{many.map((machine) => <li key={machine.id}>{machine.name}</li>)}</ul></SettingsGroup>
+        </div>
+      </SettingsProvider>,
+    );
+    if (fullscreen) await openMap();
+
+    const surface = fullscreen ? dialog() : card();
+    const button = surface?.querySelector<HTMLButtonElement>("button.relay-orbit-folded");
+    expect(button?.textContent).toBe(`${fullscreen ? 40 : INLINE_ORBIT_NODES} of 45 shown`);
+    await act(async () => { button?.click(); });
+
+    const list = page.one('[data-section="devices"]');
+    expect(dialog()).toBeNull();
+    expect(scrolled).toEqual([list]);
+    expect(document.activeElement).toBe(list);
+  });
+}
 
 it("draws each PC in the state its row of the list shows", async () => {
   const pcs = [

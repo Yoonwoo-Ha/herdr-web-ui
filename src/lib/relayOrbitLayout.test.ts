@@ -392,6 +392,38 @@ describe("layoutOrbit", () => {
     expect(layoutOrbit(modelOf(disconnected(5)).nodes, 360, 600, { compact: true, showAgents: false }).foldedCount).toBe(0);
   });
 
+  it("keeps a failed open and PCs needing attention on a compact map, breaking twin ties by list order", () => {
+    const pc = (id: string, fields: Partial<Machine> = {}) => makeMachine({ id, name: id, kind: "ssh", ...fields });
+    const snapshot = (status: "working" | "blocked"): NonNullable<Machine["snapshot"]> => ({
+      workspaces: [], panes: [makePane("Claude", status)], tabs: [], agents: [], layouts: [], protocol: 1, version: "test",
+    });
+    const machines = [
+      pc("off-first", { state: "disconnected" }),
+      pc("plain"),
+      pc("twin-z", { name: "Twin", server_id: "a".repeat(32) }),
+      pc("twin-a", { name: "Twin", server_id: "b".repeat(32) }),
+      pc("checking", { state: "reconnecting" }),
+      pc("off-last", { state: "disconnected" }),
+      pc("working", { snapshot: snapshot("working") }),
+      pc("needs-you", { state: "disconnected", action_required: "setup" }),
+      pc("blocked", { snapshot: snapshot("blocked") }),
+      pc("failed-open"),
+    ];
+    const draw = (order: readonly Machine[]) => {
+      const model = buildOrbitModel({
+        machines: order, devices: [], links: [], relayStatus: null, watching: false, guest: false, t,
+        rowOf: (machine) => machine.id === "failed-open"
+          ? pcRow({ session: pcSession(machine), failure: "pc-unresponsive" })
+          : sessionRow(machine),
+      });
+      return layoutOrbit(model.nodes, 390, 600, { compact: true, showAgents: true }).nodes.map(({ node }) => node.targetId);
+    };
+
+    const expected = ["needs-you", "blocked", "failed-open", "working", "plain", "twin-z"];
+    expect(draw(machines)).toEqual(expected);
+    expect(draw(machines.map((machine) => ({ ...machine })))).toEqual(expected);
+  });
+
   it("draws one ring where the map's place on the page is as tall whatever it holds, and no more than a phone's width holds", () => {
     const nodes = modelOf(disconnected(15)).nodes;
     const placed = layoutOrbit(nodes, 700, 320, { compact: false, showAgents: false, limit: INLINE_ORBIT_NODES });

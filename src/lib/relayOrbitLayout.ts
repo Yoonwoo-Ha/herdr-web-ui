@@ -210,7 +210,7 @@ function seenWhen(device: PairedDevice, now: number): string {
 }
 
 function nodePriority(node: OrbitNode): number {
-  if (node.blocked > 0) return 0;
+  if (node.blocked > 0 || node.status === "needs-you" || node.status === "failed") return 0;
   if (node.working > 0) return 1;
   if (node.connected) return 2;
   if (!node.offline) return 3;
@@ -403,6 +403,7 @@ export function layoutOrbit(
 ): OrbitLayout {
   const { compact, showAgents } = options;
   const limit = Math.min(options.limit ?? MAX_ORBIT_NODES, compact ? COMPACT_NODE_LIMIT : MAX_ORBIT_NODES);
+  // Stable sort: equal priorities keep the list's input order, including same-name PCs at the cutoff.
   const shown = nodes.length > limit ? [...nodes].sort((a, b) => nodePriority(a) - nodePriority(b)).slice(0, limit) : nodes;
 
   const center: OrbitPoint = { x: round(width / 2), y: round(height / 2) };

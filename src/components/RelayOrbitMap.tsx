@@ -1,5 +1,6 @@
 import { rowOnline, type PcRow } from "../lib/relay/pcRow.ts";
 import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import { Maximize2 } from "lucide-react";
 
 import "./RelayOrbitMap.css";
@@ -168,6 +169,21 @@ function useMapDialog() {
     void RelayOrbitDialog.preload().then(() => setMap("open"), () => setMap("failed"));
   };
   const close = useCallback(() => setMap("closed"), []);
+  const showList = useCallback(() => {
+    const settings = opener.current?.closest(".settings-dialog");
+    if (!settings) return;
+    // Leave a filtered search through the existing page tab. Commit the close and its focus return before
+    // focusing and scrolling the full list, not the result behind the dialog.
+    flushSync(() => {
+      close();
+      if (settings.classList.contains("is-searching")) {
+        settings.querySelector<HTMLButtonElement>('[data-settings-page="environments"]')?.click();
+      }
+    });
+    const list = settings.querySelector<HTMLElement>('[data-section="devices"]');
+    list?.focus({ preventScroll: true });
+    list?.scrollIntoView?.({ block: "start" });
+  }, [close]);
 
   // the keyboard goes back to the button without scrolling to it: the picked row stays where the list was left
   useEffect(() => {
@@ -175,7 +191,7 @@ function useMapDialog() {
     wasOpen.current = open;
   }, [open]);
 
-  return { map, open, opener, openMap, close };
+  return { map, open, opener, openMap, close, showList };
 }
 
 export function OrbitLegend() {
@@ -223,8 +239,8 @@ function OrbitCard({ machines, devices, relayStatus, watching, guest, selectedTa
   const rowOf = useMachineRow();
   const links = useOrbitLinks(machines);
   const [showAgents, setShowAgents] = useState(false);
-  const { map, open, opener, openMap, close } = useMapDialog();
-  const drawn = { machines, devices, relayStatus, watching, guest, selectedTarget, onSelectTarget, showAgents };
+  const { map, open, opener, openMap, close, showList } = useMapDialog();
+  const drawn = { machines, devices, relayStatus, watching, guest, selectedTarget, onSelectTarget, showAgents, onShowList: showList };
   return (
     <SettingsGroup title={t("Connection map")} section="connection-map">
       <div className="relay-orbit-card" data-agents={showAgents ? "" : undefined} data-testid="relay-orbit-map">
@@ -257,7 +273,7 @@ function OrbitCard({ machines, devices, relayStatus, watching, guest, selectedTa
 function OrbitRow({ selectedTarget, onSelectTarget, nothingPaired: _nothingPaired, ...roster }: RelayOrbitMapProps) {
   const t = useT();
   const [showAgents, setShowAgents] = useState(false);
-  const { map, open, opener, openMap, close } = useMapDialog();
+  const { map, open, opener, openMap, close, showList } = useMapDialog();
 
   // with no map on the page to clear it in, the pick is marked while the map is open and a moment after, then the mark goes
   useEffect(() => {
@@ -279,7 +295,7 @@ function OrbitRow({ selectedTarget, onSelectTarget, nothingPaired: _nothingPaire
         )}
       </SettingsRow>
       {open && (
-        <RelayOrbitDialog {...roster} selectedTarget={selectedTarget} onSelectTarget={onSelectTarget} showAgents={showAgents} onToggleAgents={setShowAgents} onClose={close} />
+        <RelayOrbitDialog {...roster} selectedTarget={selectedTarget} onSelectTarget={onSelectTarget} showAgents={showAgents} onToggleAgents={setShowAgents} onClose={close} onShowList={showList} />
       )}
     </SettingsGroup>
   );

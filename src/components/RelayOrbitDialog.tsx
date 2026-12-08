@@ -260,12 +260,13 @@ interface OrbitCanvasProps {
   readonly showAgents: boolean;
   readonly selectedId: string | null;
   readonly onSelect: (node: OrbitNode | null) => void;
+  readonly onShowList: () => void;
   /** the most nodes drawn where the box is not the whole screen: the rest are in the list, and in the map opened over the app */
   readonly limit?: number;
 }
 
 /** Drawn again only when what it is given differs: a tick of the roster that changes nothing in the picture stops at the model. */
-const OrbitCanvas = memo(function OrbitCanvas({ model, pending, showAgents, selectedId, onSelect, limit }: OrbitCanvasProps) {
+const OrbitCanvas = memo(function OrbitCanvas({ model, pending, showAgents, selectedId, onSelect, onShowList, limit }: OrbitCanvasProps) {
   const t = useT();
   const [stageRef, box] = useContainerBox();
   const svgRef = useRef<SVGSVGElement>(null);
@@ -417,9 +418,8 @@ const OrbitCanvas = memo(function OrbitCanvas({ model, pending, showAgents, sele
           </g>
         </svg>
       </div>
-      {/* in a corner, which no ring reaches: nothing drawn lies under the words, and the drawing keeps the whole box whether or not they are there */}
       {layout.foldedCount > 0 && (
-        <p className="relay-orbit-folded">{t("{shown} of {total} shown", { shown: layout.nodes.length, total: nodes.length })}</p>
+        <button type="button" className="relay-orbit-folded" onClick={onShowList}>{t("{shown} of {total} shown", { shown: layout.nodes.length, total: nodes.length })}</button>
       )}
     </div>
   );
@@ -486,6 +486,7 @@ export interface RelayOrbitStageProps extends OrbitRoster {
   readonly showAgents: boolean;
   /** the map is open over the app: this place is kept as it is, and nothing is drawn in it a second time */
   readonly covered: boolean;
+  readonly onShowList: () => void;
 }
 
 /**
@@ -493,13 +494,13 @@ export interface RelayOrbitStageProps extends OrbitRoster {
  * is drawn whether or not the map is open over the app, so the list is where it will be when the picked row is
  * brought into view.
  */
-export function RelayOrbitStage({ showAgents, covered, ...roster }: RelayOrbitStageProps) {
+export function RelayOrbitStage({ showAgents, covered, onShowList, ...roster }: RelayOrbitStageProps) {
   const { model, pending, selected, onSelect } = useOrbit(roster);
   return (
     <>
       {covered
         ? <div className="relay-orbit-stage" />
-        : <OrbitCanvas model={model} pending={pending} showAgents={showAgents} selectedId={selected?.id ?? null} onSelect={onSelect} limit={INLINE_ORBIT_NODES} />}
+        : <OrbitCanvas model={model} pending={pending} showAgents={showAgents} selectedId={selected?.id ?? null} onSelect={onSelect} onShowList={onShowList} limit={INLINE_ORBIT_NODES} />}
       {selected !== null && <OrbitInspector node={selected} onClear={() => onSelect(null)} />}
     </>
   );
@@ -509,10 +510,11 @@ export interface RelayOrbitDialogProps extends OrbitRoster {
   readonly showAgents: boolean;
   readonly onToggleAgents: (next: boolean) => void;
   readonly onClose: () => void;
+  readonly onShowList: () => void;
 }
 
 /** The map over the app, with room for every node the roster has. */
-export function RelayOrbitDialog({ showAgents, onToggleAgents, onClose, ...roster }: RelayOrbitDialogProps) {
+export function RelayOrbitDialog({ showAgents, onToggleAgents, onClose, onShowList, ...roster }: RelayOrbitDialogProps) {
   const t = useT();
   const titleId = useId();
   const surface = useFocusTrap<HTMLDivElement>(true);
@@ -557,7 +559,7 @@ export function RelayOrbitDialog({ showAgents, onToggleAgents, onClose, ...roste
           </button>
         </div>
       </div>
-      <OrbitCanvas model={model} pending={pending} showAgents={showAgents} selectedId={selected?.id ?? null} onSelect={onSelect} />
+      <OrbitCanvas model={model} pending={pending} showAgents={showAgents} selectedId={selected?.id ?? null} onSelect={onSelect} onShowList={onShowList} />
       {selected !== null && <OrbitInspector node={selected} onClear={() => onSelect(null)} />}
       <div className="relay-orbit-footer">
         <OrbitLegend />

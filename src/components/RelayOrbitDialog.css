@@ -26,11 +26,25 @@
 .relay-orbit-folded {
   position: absolute;
   top: var(--space-2);
-  left: var(--space-3);
-  margin: 0;
+  inset-inline-start: var(--space-3);
+  min-height: var(--pointer-target);
+  padding-inline: var(--space-2);
+  border: var(--hairline) solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
   font-size: var(--fs-2xs);
-  color: var(--text-dim);
-  pointer-events: none;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.relay-orbit-folded:hover {
+  background: var(--bg-hover);
+}
+
+@media (pointer: coarse) {
+  .relay-orbit-folded {
+    min-height: var(--touch-target);
+  }
 }
 
 .relay-orbit-ring {
