@@ -13,7 +13,7 @@ import { SettingsProvider } from "../lib/settings.ts";
 import { DEVICES_CHANGED_EVENT } from "../lib/useRelay.ts";
 import { DevicesPanel } from "./DevicesPanel.tsx";
 import { createDeviceListStore, ORBIT_EMPTY_KEY, RelayOrbitDialog, RelayOrbitMap, RelayOrbitStage, useOrbitSelection, type RelayOrbitMapProps } from "./RelayOrbitMap.tsx";
-import { SettingsGroup, SettingsQuery } from "./SettingsControls.tsx";
+import { SettingsQuery } from "./SettingsControls.tsx";
 import { MyPcRow } from "./SettingsDevicesPage.tsx";
 
 const pane = (agent: string, status: HerdrPane["agent_status"]): HerdrPane => ({
@@ -516,48 +516,18 @@ it("is found by Settings search as one row, by its name and its words, with no d
   }
 });
 
-it("draws one ring of nodes in its place and all that fit over the app, says how many it shows, and nothing in the drawing is not a button", async () => {
+it("draws one ring on the card and all nodes that fit in the dialog, with a plain count when there is no list action", async () => {
   const many = Array.from({ length: 45 }, (_, index) => ({ id: `pc-${index}`, kind: "ssh", name: `pc-${index}`, enabled: true, state: "disconnected", snapshot: null, error: null }) as unknown as Machine);
   await page.render(<SettingsProvider>{map({ machines: [localPc, ...many], devices: [] })}</SettingsProvider>);
   expect(nodes()).toHaveLength(INLINE_ORBIT_NODES);
-  expect(card()!.querySelector(".relay-orbit-folded")?.textContent).toBe(`${INLINE_ORBIT_NODES} of 45 shown`);
+  expect(card()!.querySelector("p.relay-orbit-folded")?.textContent).toBe(`${INLINE_ORBIT_NODES} of 45 shown`);
   expect(summary()).toBe("0 of 45 connected");
 
   await openMap();
   expect(nodes(dialog())).toHaveLength(40);
   expect(document.querySelectorAll('.relay-orbit-node:not([role="button"])')).toHaveLength(0);
-  expect(dialog()!.querySelector(".relay-orbit-folded")?.textContent).toBe("40 of 45 shown");
+  expect(dialog()!.querySelector("p.relay-orbit-folded")?.textContent).toBe("40 of 45 shown");
 });
-
-for (const fullscreen of [false, true]) {
-  it(`opens the full list from the folded count ${fullscreen ? "in the dialog" : "on the card"}`, async () => {
-    const many = Array.from({ length: 45 }, (_, index): Machine => ({ ...gpuPc, id: `pc-${index}`, name: `pc-${index}`, snapshot: null }));
-    const scrolled: HTMLElement[] = [];
-    page.window.HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
-      expect(dialog()).toBeNull();
-      scrolled.push(this);
-    };
-    await page.render(
-      <SettingsProvider>
-        <div className="settings-dialog">
-          {map({ machines: [localPc, ...many], devices: [] })}
-          <SettingsGroup section="devices"><ul>{many.map((machine) => <li key={machine.id}>{machine.name}</li>)}</ul></SettingsGroup>
-        </div>
-      </SettingsProvider>,
-    );
-    if (fullscreen) await openMap();
-
-    const surface = fullscreen ? dialog() : card();
-    const button = surface?.querySelector<HTMLButtonElement>("button.relay-orbit-folded");
-    expect(button?.textContent).toBe(`${fullscreen ? 40 : INLINE_ORBIT_NODES} of 45 shown`);
-    await act(async () => { button?.click(); });
-
-    const list = page.one('[data-section="devices"]');
-    expect(dialog()).toBeNull();
-    expect(scrolled).toEqual([list]);
-    expect(document.activeElement).toBe(list);
-  });
-}
 
 it("draws each PC in the state its row of the list shows", async () => {
   const pcs = [
@@ -583,11 +553,16 @@ it("draws each PC in the state its row of the list shows", async () => {
   const inMap = Object.fromEntries(pcs.map((pc) => [pc.id, dialog()?.querySelector(`[data-orbit-node="machine:${pc.id}"] .relay-orbit-status`)?.getAttribute("data-state")]));
   expect(inMap).toEqual(inList);
   expect(inMap).toMatchObject({ refused: "failed", off: "offline" });
-  // the map names each PC's state with the word its list row says, one word per fact (a connected PC is named by its way)
-  for (const pc of pcs.filter((pc) => pc.state !== "connected")) {
-    const listWord = document.querySelector(`li[data-machine="${pc.id}"] .settings-description`)?.textContent;
-    expect(dialog()?.querySelector(`[data-orbit-node="machine:${pc.id}"]`)?.getAttribute("aria-label")).toBe(`${pc.id}, ${listWord}`);
+  // The dot and the accessible name say the list's state. The connected PC keeps its route beside the dot.
+  for (const pc of pcs) {
+    const row = page.one(`li[data-machine="${pc.id}"]`);
+    const listWord = row.querySelector(".settings-description")?.textContent;
+    const way = pc.id === "ok" ? row.querySelector(".devices-kind")?.textContent : null;
+    const drawn = dialog()?.querySelector(`[data-orbit-node="machine:${pc.id}"]`);
+    expect(drawn?.getAttribute("aria-label")).toBe([pc.id, listWord, way].filter(Boolean).join(", "));
+    expect(drawn?.querySelector(".relay-orbit-status > title")?.textContent).toBe(listWord);
   }
+  expect(dialog()?.querySelector('[data-orbit-node="machine:ok"] .relay-orbit-sub')?.textContent).toBe("SSH");
   // a session that merely ended is not a PC found off
   for (const [id, word] of [["refused", "Could not reach this machine"], ["old-bridge", "Update needed"], ["off", "Disconnected"], ["manual", "Disconnected"]]) {
     expect(dialog()?.querySelector(`[data-orbit-node="machine:${id}"]`)?.getAttribute("aria-label")).toBe(`${id}, ${word}`);

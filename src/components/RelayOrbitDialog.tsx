@@ -68,9 +68,10 @@ function NodeGlyph({ kind, size = 14 }: { readonly kind: OrbitNodeKind; readonly
   }
 }
 
-function OrbitStatusGlyph({ state, x, y }: { readonly state: StatusDotState; readonly x: number; readonly y: number }) {
+function OrbitStatusGlyph({ state, label, x, y }: { readonly state: StatusDotState; readonly label: string; readonly x: number; readonly y: number }) {
   return (
     <g className="relay-orbit-status" data-state={state} transform={`translate(${x} ${y})`} aria-hidden="true">
+      <title>{label}</title>
       <circle r={6} className="relay-orbit-status-halo" />
       {state === "checking" ? (
         <path d="M0 -3.5a3.5 3.5 0 1 1 -3.5 3.5" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" />
@@ -260,7 +261,7 @@ interface OrbitCanvasProps {
   readonly showAgents: boolean;
   readonly selectedId: string | null;
   readonly onSelect: (node: OrbitNode | null) => void;
-  readonly onShowList: () => void;
+  readonly onShowList: (() => void) | undefined;
   /** the most nodes drawn where the box is not the whole screen: the rest are in the list, and in the map opened over the app */
   readonly limit?: number;
 }
@@ -296,6 +297,7 @@ const OrbitCanvas = memo(function OrbitCanvas({ model, pending, showAgents, sele
 
   const nodeRadius = layout.compact ? 16 : 18;
   const statusOffset = Math.round(nodeRadius * 0.72);
+  const folded = layout.foldedCount > 0 ? t("{shown} of {total} shown", { shown: layout.nodes.length, total: nodes.length }) : null;
   const relayOff = model.center.relayPhase === "off";
   const centerSub = relayOff
     ? t("Relay off")
@@ -366,13 +368,16 @@ const OrbitCanvas = memo(function OrbitCanvas({ model, pending, showAgents, sele
             };
             const isSlow = node.rttMs !== null && node.rttMs > SLOW_MS;
             const subTone = node.route === "relay" ? (isSlow ? " is-slow" : " is-relay") : "";
+            const words = node.kind === "pc" && node.state !== node.subtitle
+              ? [node.label, node.state, node.subtitle]
+              : [node.label, node.subtitle];
             return (
               <g
                 key={node.id}
                 role="button"
                 tabIndex={0}
                 aria-pressed={selected}
-                aria-label={[node.label, node.subtitle].filter(Boolean).join(", ")}
+                aria-label={words.join(", ")}
                 data-orbit-node={node.id}
                 data-sheet-stroke="own"
                 transform={`translate(${at.x} ${at.y})`}
@@ -384,12 +389,12 @@ const OrbitCanvas = memo(function OrbitCanvas({ model, pending, showAgents, sele
                 onPointerUp={(event) => { release(event); }}
                 onPointerCancel={(event) => { release(event, true); }}
               >
-                <title>{[node.label, node.subtitle].filter(Boolean).join("\n")}</title>
+                <title>{words.join("\n")}</title>
                 <circle r={NODE_REACH} className="relay-orbit-node-reach" />
                 <g className="relay-orbit-node-mark">
                   <circle r={nodeRadius} className={`relay-orbit-node-ring ${ringToneClass(node, selected)}`} />
                   <g className="relay-orbit-node-icon"><NodeGlyph kind={node.kind} size={layout.compact ? 13 : 14} /></g>
-                  {node.status !== null && <OrbitStatusGlyph state={node.status} x={statusOffset} y={statusOffset} />}
+                  {node.status !== null && <OrbitStatusGlyph state={node.status} label={node.state} x={statusOffset} y={statusOffset} />}
                 </g>
                 <text y={nodeRadius + 14} textAnchor="middle" className="relay-orbit-label">
                   {truncateTailedLabel(node.label, node.tail, layout.labelChars)}
@@ -418,8 +423,10 @@ const OrbitCanvas = memo(function OrbitCanvas({ model, pending, showAgents, sele
           </g>
         </svg>
       </div>
-      {layout.foldedCount > 0 && (
-        <button type="button" className="relay-orbit-folded" onClick={onShowList}>{t("{shown} of {total} shown", { shown: layout.nodes.length, total: nodes.length })}</button>
+      {/* The corner is clear of the rings, so the count takes no space from the drawing. */}
+      {folded !== null && (onShowList === undefined
+        ? <p className="relay-orbit-folded">{folded}</p>
+        : <button type="button" className="relay-orbit-folded" onClick={onShowList}>{folded}</button>
       )}
     </div>
   );
@@ -486,7 +493,7 @@ export interface RelayOrbitStageProps extends OrbitRoster {
   readonly showAgents: boolean;
   /** the map is open over the app: this place is kept as it is, and nothing is drawn in it a second time */
   readonly covered: boolean;
-  readonly onShowList: () => void;
+  readonly onShowList: (() => void) | undefined;
 }
 
 /**
@@ -510,7 +517,7 @@ export interface RelayOrbitDialogProps extends OrbitRoster {
   readonly showAgents: boolean;
   readonly onToggleAgents: (next: boolean) => void;
   readonly onClose: () => void;
-  readonly onShowList: () => void;
+  readonly onShowList: (() => void) | undefined;
 }
 
 /** The map over the app, with room for every node the roster has. */

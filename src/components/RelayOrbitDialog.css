@@ -27,23 +27,41 @@
   position: absolute;
   top: var(--space-2);
   inset-inline-start: var(--space-3);
+  margin: 0;
+  font-size: var(--fs-2xs);
+  color: var(--text-dim);
+}
+
+button.relay-orbit-folded {
   min-height: var(--pointer-target);
   padding-inline: var(--space-2);
   border: var(--hairline) solid var(--border);
   border-radius: var(--radius-md);
   background: var(--bg-panel);
-  font-size: var(--fs-2xs);
   color: var(--text);
   cursor: pointer;
 }
 
-.relay-orbit-folded:hover {
-  background: var(--bg-hover);
+@media (hover: hover) {
+  button.relay-orbit-folded:hover {
+    background: var(--bg-hover);
+  }
 }
 
 @media (pointer: coarse) {
-  .relay-orbit-folded {
+  button.relay-orbit-folded {
     min-height: var(--touch-target);
+  }
+}
+
+@container (width < 460px) {
+  /* The outer agent ring comes up to this corner on the short card. Keep the card height fixed. */
+  .relay-orbit-card[data-agents] > .relay-orbit-stage:has(> button.relay-orbit-folded) {
+    padding-block-start: var(--space-6);
+  }
+
+  .relay-orbit-card[data-agents] button.relay-orbit-folded {
+    top: var(--space-1);
   }
 }
 

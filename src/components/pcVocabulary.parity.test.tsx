@@ -256,7 +256,7 @@ it("gives Settings, the header switch and the map the same non-reach word for ma
   await act(async () => anchor.click());
   const map = buildOrbitModel({ machines, devices: [], relayStatus: null, watching: false, guest: false, t: (key, vars) => translate("en", key, vars), rowOf: (pc) => pcRow({ session: pcSession(pc) }), links: [] });
   expect([page.one(".settings-description").textContent, document.querySelector(`[data-item="pc:${id}"] .menu-item-hint, [data-item="pc:${id}"] .row-sheet-hint`)?.textContent,
-    map.nodes.find(node => node.targetId === id)?.subtitle]).toEqual(["Disconnected", "Disconnected", "Disconnected"]);
+    map.nodes.find(node => node.targetId === id)?.state]).toEqual(["Disconnected", "Disconnected", "Disconnected"]);
 });
 
 /** The PC `machine` in Settings' list, in the sidebar's tree and on the map, drawn from the same page facts: each one's word and dot. */
@@ -279,7 +279,8 @@ async function listTreeAndMap(pc: Machine, desktop: Parameters<typeof PagePcs>[0
     // the map's head counts the PC connected as its row in the list draws it open
     counted: [page.one(".relay-orbit-summary").textContent, row.classList.contains("is-away") ? "0 of 1 connected" : "1 of 1 connected"],
     // the words in full, as the node reads them out: the drawing shortens a long one
-    map: [node.getAttribute("aria-label")?.slice(`${pc.name}, `.length), node.querySelector(".relay-orbit-status")?.getAttribute("data-state")],
+    map: [node.getAttribute("aria-label"), node.querySelector(".relay-orbit-status")?.getAttribute("data-state"),
+      node.querySelector(".relay-orbit-status > title")?.textContent],
   };
 }
 
@@ -298,8 +299,7 @@ it.each(mapCases)("the map words and dots a PC as its row in the list and its tr
   const drawn = await listTreeAndMap(pc, { pcs: [desk], failures: new Map(failure ? [[id, failure]] : []), status: new Map(status ? [[id, status]] : []), accountOff: new Set(), signInAgain: null, account: undefined, remove: () => {}, restore: () => {}, recheck: noop });
   const [listWord, listDot, way] = drawn.list;
   expect([listWord, drawn.tree]).toEqual([word, tree]);
-  // an open PC the map names by the way it is reached, which its row in the list says beside its name
-  expect(drawn.map).toEqual([word === "On" ? way : word, listDot]);
+  expect(drawn.map).toEqual([[pc.name, listWord, listWord === "On" ? way : null].filter(Boolean).join(", "), listDot, listWord]);
   expect(drawn.counted[0]).toBe(drawn.counted[1]);
   if (patch.snapshot) expect(drawn.agentTip).toBe(word);
 });
@@ -311,7 +311,7 @@ function sidebarAndMapPcs() {
     ...[...page.container.querySelectorAll(".machine-list [aria-label^='PC ']")].map((group) => [group.getAttribute("aria-label")!.slice("PC ".length), firstWord(group.querySelector(".machine-state")?.textContent)]),
     ...[...page.container.querySelectorAll("li.shell-pc")].map((link) => [link.querySelector(".shell-pc-name")!.textContent, firstWord(link.querySelector(".shell-pc-off > span")?.textContent)]),
   ].filter(([name]) => name !== "Local"));
-  const map = Object.fromEntries([...page.container.querySelectorAll("[data-orbit-node]")].map((node) => node.getAttribute("aria-label")!.split(", ")).map(([name, ...word]) => [name, word.join(", ")]));
+  const map = Object.fromEntries([...page.container.querySelectorAll("[data-orbit-node]")].map((node) => node.getAttribute("aria-label")!.split(", ", 2)));
   return { sidebar, map, head: page.one(".relay-orbit-summary").textContent };
 }
 
@@ -353,8 +353,11 @@ it("draws on the map every other PC the sidebar lists, its trees and its link ro
   </PagePcs>);
   const { sidebar, map, head } = sidebarAndMapPcs();
   expect(sidebar).toEqual({ Desk: "On", Den: "Unknown", Lab: "On", Office: "Off", Hung: "Could not reach this machine" });
-  // an open tree the map names by the way it is reached, which its group in the sidebar says beside its name
-  expect(map).toEqual({ ...sidebar, Desk: "Relay" });
+  expect(map).toEqual(sidebar);
+  for (const [pc, name] of [[lab, "Lab"], [office, "Office"], [hung, "Hung"]] as const) {
+    const dotTitle = page.one(`[data-orbit-node="link:${pc}"] .relay-orbit-status > title`);
+    expect(dotTitle.textContent).toBe(sidebar[name] ?? null);
+  }
   expect(head).toBe("2 of 5 connected");
 });
 
@@ -405,8 +408,9 @@ it("draws a PC the account holds back as a New PC on the map, as its row in the 
   try {
     const pc: Machine = { ...machine, relay: { server_id: id, relay: "wss://relay.example" } };
     const drawn = await listTreeAndMap(pc, { pcs: [desk], failures: new Map([[id, "pc-offline"]]), status: new Map([[id, answered]]), accountOff: new Set(), signInAgain: null, account: undefined, remove: () => {}, restore: () => {}, recheck: noop });
-    expect(drawn.list.slice(0, 2)).toEqual(["New PC", "needs-you"]);
-    expect(drawn.map).toEqual(["New PC", "needs-you"]);
+    const [word, dot] = drawn.list;
+    expect([word, dot]).toEqual(["New PC", "needs-you"]);
+    expect(drawn.map).toEqual([`${pc.name}, ${word}`, dot, word]);
   } finally { await page.render(null); installOtherPcs(null); probe.mockRestore(); saved.mockRestore(); }
 });
 

@@ -42,7 +42,7 @@ function words(page: Page) {
   return {
     sidebar: rows(".account-pc-group", ".machine-name", ".machine-state"),
     settings: rows(".my-pcs [data-account-pc]", ".settings-label", ".settings-description"),
-    map: rows("[data-orbit-node]", ".relay-orbit-label", ".relay-orbit-sub"),
+    map: [...page.container.querySelectorAll("[data-orbit-node]")].map(node => node.getAttribute("aria-label")?.split(", ", 2)).sort(),
   };
 }
 
@@ -94,6 +94,12 @@ it("lists the same account-only PCs with their checked words in the sidebar, My 
     await draw(machines);
     const expected = [["Desk", "On"], ["Lab", "Off"]];
     expect(words(page)).toEqual({ sidebar: expected, settings: expected, map: expected });
+    for (const pc of pcs) {
+      const row = page.one(`[data-account-pc="${pc.server_id}"] .settings-description`);
+      const state = row.textContent?.split(" · ")[0];
+      if (!state) throw new Error(`Missing list state for ${pc.name}`);
+      expect(page.one(`[data-orbit-node="account:${pc.server_id}"] .relay-orbit-status > title`).textContent).toBe(state);
+    }
     expect(page.one(".relay-orbit-summary").textContent).toBe("1 of 2 connected");
     commits.length = 0;
     await act(async () => { page.window.dispatchEvent(new page.window.Event(ACCOUNT_PCS_CHANGED_EVENT)); });

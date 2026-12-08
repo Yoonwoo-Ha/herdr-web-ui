@@ -6,6 +6,7 @@ import type { HerdrPane, RelayStatus } from "../../shared/protocol.ts";
 import { GLOBAL_RELAY, SEOUL_RELAY } from "../../shared/relay-regions.ts";
 import { machineStatusDot } from "../components/MachineSidebar.tsx";
 import { orbitCounts } from "../components/RelayOrbitMap.tsx";
+import { pcWordText } from "../components/relayPcState.tsx";
 import { pcRow } from "./relay/pcRow.ts";
 import { pcSession } from "./relay/pcSession.ts";
 import { translate } from "./i18n.ts";
@@ -283,6 +284,9 @@ describe("buildOrbitModel", () => {
       // a session that merely ended says nothing of the PC: Disconnected, as its list row says, never Off
       broken: "Could not reach this machine", off: "Disconnected", "old-bridge": "Update needed", signin: "Reconnecting…", conflict: "Disconnected", saved: "Disconnected", setup: "Disconnected" });
     expect([words["ok"], words["core"], words["legacy"]]).toEqual(["SSH", "On", "On"]);
+    expect(Object.fromEntries(model.nodes.map((node) => [node.targetId, node.state]))).toEqual(
+      Object.fromEntries(pcs.map((pc) => [pc.id, pcWordText(sessionRow(pc).word, t)])),
+    );
 
     const byId = (id: string) => model.nodes.find((node) => node.targetId === id)!;
     expect([byId("core").route, byId("legacy").route]).toEqual(["hc", "direct"]);
@@ -377,6 +381,27 @@ describe("layoutOrbit", () => {
     t,
   });
 
+  it.each([{ width: 700, compact: false }, { width: 390, compact: true }])("gives unknown and off PCs slots before stale devices at $width px", ({ width, compact }) => {
+    const pcs = Array.from({ length: 6 }, (_, index) =>
+      makeMachine({ id: `pc-${index}`, name: `PC ${index}`, kind: "ssh", state: "disconnected" }),
+    );
+    const stale = Array.from({ length: 18 }, (_, index) =>
+      makeDevice({ id: `stale-${index}`, label: "Chrome", via_relay: true, through_account: true }),
+    );
+    const current = makeDevice({ id: "current", label: "Chrome", current: true });
+    const model = buildOrbitModel({
+      machines: pcs, devices: [...stale, current], links: [], relayStatus: onlineRelay, watching: false, guest: false, t,
+      rowOf: (pc) => pc.id === "pc-1" || pc.id === "pc-3" || pc.id === "pc-5"
+        ? pcRow({ probe: { kind: "offline", reason: "pc" } }) : pcRow({}),
+    });
+
+    const drawn = layoutOrbit(model.nodes, width, 320, { compact, showAgents: false, limit: INLINE_ORBIT_NODES });
+
+    expect(drawn.nodes.map(({ node }) => node.targetId)).toEqual(compact
+      ? ["current", "pc-0", "pc-1", "pc-2", "pc-3", "pc-4"]
+      : ["current", "pc-0", "pc-1", "pc-2", "pc-3", "pc-4", "pc-5", "stale-0"]);
+  });
+
   it("draws only as many nodes as fit, the busy ones first, and says how many it left to the list", () => {
     const compact = layoutOrbit(modelOf(disconnected(9)).nodes, 360, 600, { compact: true, showAgents: true });
     expect(compact.nodes).toHaveLength(COMPACT_NODE_LIMIT);
@@ -400,11 +425,11 @@ describe("layoutOrbit", () => {
     const machines = [
       pc("off-first", { state: "disconnected" }),
       pc("plain"),
+      pc("working", { snapshot: snapshot("working") }),
       pc("twin-z", { name: "Twin", server_id: "a".repeat(32) }),
       pc("twin-a", { name: "Twin", server_id: "b".repeat(32) }),
       pc("checking", { state: "reconnecting" }),
       pc("off-last", { state: "disconnected" }),
-      pc("working", { snapshot: snapshot("working") }),
       pc("needs-you", { state: "disconnected", action_required: "setup" }),
       pc("blocked", { snapshot: snapshot("blocked") }),
       pc("failed-open"),
@@ -419,7 +444,7 @@ describe("layoutOrbit", () => {
       return layoutOrbit(model.nodes, 390, 600, { compact: true, showAgents: true }).nodes.map(({ node }) => node.targetId);
     };
 
-    const expected = ["needs-you", "blocked", "failed-open", "working", "plain", "twin-z"];
+    const expected = ["needs-you", "blocked", "failed-open", "plain", "working", "twin-z"];
     expect(draw(machines)).toEqual(expected);
     expect(draw(machines.map((machine) => ({ ...machine })))).toEqual(expected);
   });

@@ -64,9 +64,12 @@ export function changePcDescription(t: Translate, demo: boolean, host: string): 
   return demo ? t("This is the demo. Go back to the app's list of PCs to open yours.") : t("This app shows {address}. Go back to its list of PCs to open another.", { address: host });
 }
 
-export function DevicesPage({ auth, security, onSignOut, onRevokedAll, machines, pcSettings, pcSettingsError, onPcSettings, openAddPc, connectPc, onHome, opensAll, withdrawn }: {
+export const DEVICES_SECTION = "devices";
+
+export function DevicesPage({ auth, security, onSignOut, onRevokedAll, machines, pcSettings, pcSettingsError, onPcSettings, openAddPc, connectPc, onHome, onShowDevicesFromSearch, opensAll, withdrawn }: {
   /** closes Settings onto the main screen, after a sign-in in the sheet the setup checklist opened (closedBySignIn) */
   onHome: () => void;
+  onShowDevicesFromSearch: () => void;
   opensAll?: (() => boolean) | undefined;
   withdrawn?: (() => boolean) | undefined;
   auth: HealthAuth | null; security: SecurityFacts; onSignOut: (() => Promise<void>) | null; onRevokedAll: () => void;
@@ -174,6 +177,11 @@ export function DevicesPage({ auth, security, onSignOut, onRevokedAll, machines,
   const watching = auth?.role === "watch";
   const [pairedDevices] = useState(createDeviceListStore);
   const [selectedOrbit, selectOrbit] = useOrbitSelection();
+  const devicesGroup = useRef<HTMLElement>(null);
+  const showDevices = useCallback(() => {
+    devicesGroup.current?.focus({ preventScroll: true });
+    devicesGroup.current?.scrollIntoView({ block: "start" });
+  }, []);
   const accountGroups = <>
     {/* a PC page the hosted app opened has no PC sign-in of its own: the hosted one, with its Sign out and Manage account */}
     {accountService === null && <HostedAccountGroup signIn={hostedSignIn} watching={watching} />}
@@ -189,9 +197,10 @@ export function DevicesPage({ auth, security, onSignOut, onRevokedAll, machines,
 
       {/* above the list, in a place it keeps from the page's first frame: reading the devices moves nothing under it */}
       <RelayOrbitMap machines={machines} devices={pairedDevices} relayStatus={relay.status} watching={watching} guest={auth?.via === "portal"}
-        nothingPaired={security.state === "known" && security.summary.pairing_gate === "open"} selectedTarget={selectedOrbit} onSelectTarget={selectOrbit} />
+        nothingPaired={security.state === "known" && security.summary.pairing_gate === "open"} selectedTarget={selectedOrbit} onSelectTarget={selectOrbit}
+        onShowList={searching ? onShowDevicesFromSearch : showDevices} />
 
-      <SettingsGroup section="devices">
+      <SettingsGroup section={DEVICES_SECTION} ref={devicesGroup}>
         <ListReason />
         <div className="settings-item my-devices">
           <MyPcRows machines={machines} accountPcs={account.pcs} accountReachable={account.reachable} onAccountChanged={readAccountAgain} watching={watching}

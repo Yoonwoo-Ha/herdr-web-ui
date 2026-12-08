@@ -100,6 +100,8 @@ export interface OrbitNode {
   readonly rttMs: number | null;
   /** Null when live presence cannot be verified (cookie browser, Watch/Portal caller, or recently seen without an active session). */
   readonly status: StatusDotState | null;
+  /** The state word from the list, separate from any route shown beside the dot. */
+  readonly state: string;
   readonly subtitle: string;
   readonly routeLabel: string;
   readonly agents: readonly OrbitAgent[];
@@ -210,11 +212,9 @@ function seenWhen(device: PairedDevice, now: number): string {
 }
 
 function nodePriority(node: OrbitNode): number {
-  if (node.blocked > 0 || node.status === "needs-you" || node.status === "failed") return 0;
-  if (node.working > 0) return 1;
-  if (node.connected) return 2;
-  if (!node.offline) return 3;
-  return 4;
+  if (node.kind === "pc" && (node.blocked > 0 || node.status === "needs-you" || node.status === "failed")) return 0;
+  if (node.connected || node.working > 0) return 1;
+  return node.kind === "pc" ? 2 : 3;
 }
 
 /** A PC without a roster group: its own link, or an account row that can be picked in Settings. */
@@ -270,19 +270,14 @@ export function buildOrbitModel({
     const offline = !connected && device.via_relay === true && !watching && !guest && !seenLately;
     const route: OrbitRouteKind = confirmed ? conn.route : offline ? "offline" : "unknown";
     const when = connected ? "" : seenWhen(device, now);
+    const state = connected ? t("Connected") : offline ? t("Offline") : t("Last seen {when}", { when });
     // the words of this device's row in the list, so a relay is named there and here alike
     const routeText = confirmed
       ? routeWords(conn.route, conn.relay, t)
-      : connected
-        ? t("Connected")
-        : offline
-          ? t("Offline · last seen {when}", { when })
-          : t("Last seen {when}", { when });
+      : offline ? t("Offline · last seen {when}", { when }) : state;
     const subtitle = confirmed
       ? (conn.rtt_ms !== null ? `${routeText} · ${t("{n} ms", { n: conn.rtt_ms })}` : routeText)
-      : offline
-        ? t("Offline")
-        : routeText;
+      : state;
     nodes.push({
       id: `device:${device.id}`,
       kind: deviceKindOf(device.label),
@@ -290,6 +285,7 @@ export function buildOrbitModel({
       route,
       rttMs: conn?.rtt_ms ?? null,
       status: connected ? "ready" : offline ? "offline" : null,
+      state,
       subtitle,
       routeLabel: routeText,
       agents: [],
@@ -319,7 +315,8 @@ export function buildOrbitModel({
             ? "hc"
             : "unknown";
     // an open PC by the way it is reached, which its row in the list names beside it
-    const words = row.word === "on" && way !== null ? pcWayWord(way, t) : pcWordText(row.word, t);
+    const state = pcWordText(row.word, t);
+    const words = row.word === "on" && way !== null ? pcWayWord(way, t) : state;
     const { agents, working, blocked } = connected ? extractAgents(machine.snapshot?.panes) : { agents: [], working: 0, blocked: 0 };
     nodes.push({
       id: `machine:${machine.id}`,
@@ -329,6 +326,7 @@ export function buildOrbitModel({
       route,
       rttMs: null,
       status,
+      state,
       subtitle: words,
       routeLabel: words,
       agents,
@@ -345,7 +343,7 @@ export function buildOrbitModel({
     // Both lists say the checked word. A ready account PC has not opened a route yet.
     const connected = row.word === "on";
     const offline = row.word === "off";
-    const words = pcWordText(row.word, t);
+    const state = pcWordText(row.word, t);
     nodes.push({
       id: `${kind}:${server_id}`,
       kind: "pc",
@@ -355,8 +353,9 @@ export function buildOrbitModel({
       // a time only for a PC that is on: a check that answered says nothing of one that would not open
       rttMs: connected ? row.answer?.rttMs ?? null : null,
       status: row.dot ?? null,
-      subtitle: words,
-      routeLabel: words,
+      state,
+      subtitle: state,
+      routeLabel: state,
       agents: [],
       working: 0,
       blocked: 0,

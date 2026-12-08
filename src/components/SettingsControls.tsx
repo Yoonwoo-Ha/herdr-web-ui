@@ -1,4 +1,4 @@
-import { Children, cloneElement, createContext, Fragment, isValidElement, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type FocusEvent as ReactFocusEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
+import { Children, cloneElement, createContext, Fragment, isValidElement, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type FocusEvent as ReactFocusEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, ChevronRight, Minus, Plus, RotateCcw, type LucideIcon } from "lucide-react";
 
@@ -63,12 +63,12 @@ export function SettingsFold({ kind, keys, elsewhere = 0, children }: { kind: "m
 }
 
 /** `where`: whose settings the group holds, said after its title when that is not the device's own (another PC's name). */
-export function SettingsGroup({ title, where = null, note, className, section, heading = false, keepNote = false, children }: { title?: string; where?: string | null; note?: ReactNode; className?: string; section?: string; heading?: boolean; keepNote?: boolean; children: ReactNode }) {
+export function SettingsGroup({ title, where = null, note, className, section, heading = false, keepNote = false, ref, children }: { title?: string; where?: string | null; note?: ReactNode; className?: string; section?: string; heading?: boolean; keepNote?: boolean; ref?: Ref<HTMLElement>; children: ReactNode }) {
   const words = useContext(SettingsQuery);
   const bare = useContext(SettingsBare);
   const titled = words.length > 0 && title !== undefined && matchesSettingsQuery(words, title, where);
   return (
-    <section className={className ? `settings-section ${className}` : "settings-section"} data-section={section} data-found={titled ? "" : undefined} tabIndex={section ? -1 : undefined}>
+    <section ref={ref} className={className ? `settings-section ${className}` : "settings-section"} data-section={section} data-found={titled ? "" : undefined} tabIndex={section ? -1 : undefined}>
       {/* the title and the name are a run each: only the title is set as a label */}
       {(bare !== true || heading) && title !== undefined && <h3>{where === null ? title : <><span>{title}</span><span className="settings-title-where"> · {where}</span></>}</h3>}
       {(!bare || keepNote) && note !== undefined && <p className="settings-description settings-note">{note}</p>}
