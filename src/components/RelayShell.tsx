@@ -42,7 +42,7 @@ export interface RelayShellProps {
   state: RelayShellState;
   pcStatus?: ReadonlyMap<string, PcStatus>;
   onCheckPcs?: () => void;
-  onCheckPc?: (serverId: string) => void;
+  onCheckPc?: (serverId: string, reopen?: boolean) => void;
   /** the front page's Check again when no PC answered a launch (`noneOnline`): opens the first saved PC that answers */
   onFindPc?: () => void;
   onRefreshAccount?: () => void | Promise<void>;

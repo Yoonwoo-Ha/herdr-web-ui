@@ -397,7 +397,7 @@ export function MyPcs({ devices, accountPcs = null, knownPcs, accountUnread = fa
   readonly phone: ReturnType<typeof usePhoneSaved>;
   /** forgets one of this phone's pairings */
   readonly onForget?: ((serverId: string) => void) | undefined;
-  readonly onCheckPc?: ((serverId: string) => void) | undefined;
+  readonly onCheckPc?: ((serverId: string, reopen?: boolean) => void) | undefined;
   readonly inUse?: string | null;
   readonly onBack?: (() => void) | undefined;
   readonly onAdd?: (() => void) | undefined;
@@ -484,7 +484,7 @@ export function MyPcs({ devices, accountPcs = null, knownPcs, accountUnread = fa
     return {
       key: pc.server_id, serverId: pc.server_id, name: pc.name ?? t("Unnamed PC"), way: "relay", ...(used && goBack ? { open: goBack } : accountWay(pc)),
       dot: pc.display.dot, word: used ? "in-use" : pc.display.word, forget: forgetRelay(pc), kept: relayKept(pc), back: used ? undefined : addBack(pc),
-      ...(!used && pc.display.actions.recheck && onCheckPc ? { recheck: () => onCheckPc(pc.server_id) } : {}),
+      ...(!used && pc.display.actions.recheck && onCheckPc ? { recheck: () => onCheckPc(pc.server_id, pc.display.failure === "pc-unresponsive") } : {}),
     };
   };
   const phoneLine = (pc: PhoneSavedPc): WayLine => ({ key: pc.origin, way: pc.way, address: pc.host, forget: pc.way === "ssh" ? undefined : forgetSaved(pc), kept: pc.way === "ssh" ? "ssh" : undefined, inUse: isCurrent(pc.origin, current) });

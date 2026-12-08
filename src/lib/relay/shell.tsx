@@ -516,7 +516,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     shell ??= (mount.createRoot ?? createRoot)(mount.container);
     shell.render(createElement(StrictMode, null, createElement(SettingsProvider, null, createElement(RelayShell, {
       state: displayed, scoped, iosTab, wiped, addEntry: !scoped && entryHash === "#add", pcStatus, onCheckPcs: sweep.check, onFindPc: () => void findPc(), onPair: confirmed, onRetry: retry, onCancel: cancel, onBack: toFront, onForget: forget, onForgetSaved: forgetSaved,
-      onCheckPc: (id: string) => void (keptOpenFailure(id) ? findPc(id) : sweep.checkOne(id)), onUpdate: updates.update, onMatch: match, onCodeStart: codeStart, onCodeSubmit: codeSubmit, onCodeMatch: codeMatch, onOpenPc: openPc,
+      onCheckPc: (id: string, reopen = keptOpenFailure(id) !== undefined) => void (reopen ? findPc(id) : sweep.checkOne(id, "front", { devices: state.kind === "list" ? state.devices : [] })), onUpdate: updates.update, onMatch: match, onCodeStart: codeStart, onCodeSubmit: codeSubmit, onCodeMatch: codeMatch, onOpenPc: openPc,
       sheetJoin, launchJoin: entry.serverId !== null && launchJoinFor(entry.serverId), onWaitAgain: () => void waitAgain(),
       signedIn: account.state?.kind === "signed-in", onAskAgain: askAgain,
       ...(account.enabled ? { onSignIn: signInFirst ? signInToPair : unpaired !== null ? signInForPc : account.signIn,
@@ -778,11 +778,14 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     if (left || !frontUp()) return;
     const loaded = entries, address = window.location.href;
     if (picked === undefined) keepLaunchTried([]);
-    const devices = await store.list();
+    // The row already has a route. Queue its press in this turn, not after an IndexedDB read
+    // during which another tab could take the next seat. Re-read the pairings before opening it.
+    let devices = picked !== undefined && (shown?.kind === "list" || shown?.kind === "empty")
+      ? (shown.kind === "list" ? shown.devices : []) : await store.list();
     if (entries !== loaded || left || !frontUp() || window.location.href !== address) return;
     const eligible = candidates(devices);
     const order = picked === undefined ? eligible.slice(0, LAUNCH_PCS) : eligible.filter(pc => pc.server_id === picked);
-    if (order.length === 0) { if (picked !== undefined) await sweep.checkOne(picked); return; }
+    if (order.length === 0) { if (picked !== undefined) await sweep.checkOne(picked, "front", { devices }); return; }
     const asking: RelayShellState = { kind: "connecting", name: order[0]?.target.name ?? null };
     show(asking);
     // a navigation in this document while the checks run (another fragment, Back) is the person's: no PC is left for then
@@ -791,7 +794,14 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     window.addEventListener("hashchange", move);
     window.addEventListener("popstate", move);
     let pc: string | null;
-    try { pc = picked === undefined ? await reachable(order, true) : await answering(order, "front"); }
+    try {
+      pc = picked === undefined ? await reachable(order, true) : await answering(order, "front");
+      if (picked !== undefined && pc !== null) {
+        devices = await store.list();
+        if (!candidates(devices).some(item => item.server_id === picked && item.source === order[0]?.source
+          && item.target.server_public_key === order[0].target.server_public_key)) pc = null;
+      }
+    }
     finally { window.removeEventListener("hashchange", move); window.removeEventListener("popstate", move); }
     // a Cancel meanwhile owns the page
     if (entries !== loaded || shown !== asking) return;
@@ -799,11 +809,9 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     if (chosen !== undefined && directoryRowEligible(chosen) && !moved) {
       syncRelayHints(devices);
       if (picked === undefined) { await leaveFor(chosen.server_id, true); return; }
-      // No automatic failover: this is the person's row, not a launch. A working roster elsewhere ends its failed open.
-      if (keptOpenFailure(picked)) {
-        if (launchJoinFor(picked)) keepLaunchJoin(null);
-        left = true; newnessOf(picked); navigate(serverScopePath(picked)); return;
-      }
+      // Another tab recovering clears the displayed failure, not this tab's explicit choice.
+      if (launchJoinFor(picked)) keepLaunchJoin(null);
+      left = true; newnessOf(picked); navigate(serverScopePath(picked)); return;
     }
     await showFront();
   };
