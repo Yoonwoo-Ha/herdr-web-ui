@@ -17,8 +17,14 @@ else
   if [ -n "${CI:-}" ]; then
     printf '%s\n' "[setup] Installing Chromium system dependencies..." >&2
     bun_path="$(command -v bun)"
-    # Run apt as root so the bounded retry can kill a timed-out apt process.
-    if sudo bash scripts/ci-bounded-retry.sh 300 "$bun_path" "$cli" install-deps chromium >&2; then
+    # Run apt as root so the bounded retry can kill a timed-out apt process. The packages are downloaded first
+    # (APT::Get::Download-Only): an attempt killed at its limit is then killed while apt downloads, never while dpkg
+    # installs. A dpkg killed mid-way kept its lock and left an interrupted install, which failed the next attempts.
+    # The install that follows takes them from apt's cache.
+    download_only="$(mktemp)"
+    printf '%s\n' 'APT::Get::Download-Only "true";' > "$download_only"
+    if sudo env APT_CONFIG="$download_only" bash scripts/ci-bounded-retry.sh 300 "$bun_path" "$cli" install-deps chromium >&2 \
+      && sudo bash scripts/ci-bounded-retry.sh 300 "$bun_path" "$cli" install-deps chromium >&2; then
       :
     else
       status=$?
