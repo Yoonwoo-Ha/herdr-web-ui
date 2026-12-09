@@ -10,7 +10,7 @@ const procedure = `Collector or wire code changed in the declarations below.
    for run in $(bun "$check" --list); do bun "$check" "$run" || break; done
    (each run is one process; growth, the longest, takes about seven minutes on a loaded P620)
 3. Read each path: real runs must hold unless documented as a finding; every broken-* must break its named rule. Investigate WRONG as described in the README. Do not weaken a check or just re-record.
-4. After verifying the runs, update their receipts and run bun scripts/verify-status-collector.ts --record; commit the new pins with the change.`;
+4. After verifying the runs, run bun scripts/verify-status-collector.ts --record and commit the new pins with the change. Give the runs' results in the pull request, not in README.md.`;
 
 it("keeps the verified collector and wire declarations in sync", () => fail(drift(), procedure));
 

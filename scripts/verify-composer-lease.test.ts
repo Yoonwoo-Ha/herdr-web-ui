@@ -13,7 +13,7 @@ const procedure = `Composer send-lease code changed. Before recording new pins:
 3. ComposerLease.cfg and passing-* must exhaust. Each finding-* and broken-* must violate its named rule.
    Compare with README.md and validate new traces against the actual code. When a finding is fixed,
    restore its timing to the main run; do not weaken an invariant or simply record new pins.
-4. Update the run table and only then run bun scripts/verify-composer-lease.ts --record and commit pins.json.`;
+4. Only then run bun scripts/verify-composer-lease.ts --record and commit pins.json. Give the runs' results in the pull request, not in README.md.`;
 
 it("keeps the composer lease AST pins in sync with the checked model", () => {
   fail(drift(), procedure);

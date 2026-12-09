@@ -1,66 +1,103 @@
-# Terminal output control and the Bun PTY comparison
+# Terminal output control
 
-Checked on 2026-09-22: Linux x64, Bun 1.4.2, Node 24.18.0, node-pty 1.1.0, xterm 5.5.0, herdr 0.9.0. Since 2026-09-26 node-pty comes as `@lydell/node-pty` 1.1.0, the same code with a prebuilt binary per platform, so nothing compiles at install.
-
-## Decision
-
-Keep a PTY host outside Bun with output read control. That host was the Node sidecar (node-pty) when this was checked; since 2026-11 it is the Rust PTY host (`crates/pty-sidecar`) alone, which stops reading the pty on a pause frame the same way. Bun.Terminal successfully handled the tested interactive operations and real herdr attaches, but its public API has no output `pause()`/`resume()`. Its `drain` callback concerns `terminal.write()` input, not consumption of child output. Moving to it would remove the upstream read control used below. Do not substitute `unref()` or suspend the whole attach process: input, including Ctrl+C, must remain live.
-
-This corrects the previous statement that Bun had no PTY API. [Bun.Terminal was introduced in 1.3.5](https://bun.com/blog/bun-v1.3.5). See the [current API](https://bun.com/reference/bun/Terminal) and [xterm flow-control guide](https://xtermjs.org/docs/guides/flowcontrol/). Revisit migration when native output control is available, or after validating another bounded, lossless approach. As of 2026-10-20 neither Bun 1.4.3 nor the 1.4.4 canary has it: the request is [oven-sh/bun#41410](https://github.com/oven-sh/bun/issues/41410), and [oven-sh/bun#41411](https://github.com/oven-sh/bun/pull/41411) adds `Terminal.pause()`/`resume()`, open and unmerged. Revisit once it ships. WebGL remains a separate rendering experiment.
+The Rust PTY host (`crates/pty-sidecar`) stops reading the pty on a pause frame. A PTY host must be
+able to stop reading child output: Bun.Terminal has no output `pause()`/`resume()` (its `drain`
+concerns input written to the terminal), so it cannot replace the host. Do not substitute `unref()`
+or suspending the whole attach process: input, including Ctrl+C, must remain live while output is
+paused.
 
 ## Implemented behavior
 
-1. The browser attaches with `flow_control: "ack"`. Each subscription gets a fresh `stream_id`; each `pty-data.flow.offset` counts cumulative UTF-8 payload bytes, including the initial replay.
+The limits named below are constants in `server/output-window.ts` unless another file is named.
 
-   On herdr-core, hc sends a burst as thousands of small chunks. Output that follows a frame within 8 ms goes out with the next one, so a burst leaves as one frame of at most 40 KiB every 8 ms; a chunk after a quiet spell goes out at once, so typing echo waits for nothing (`server/core/attach-batch.ts`). Each frame costs its JSON, a WebSocket frame and an ACK, and on the relay a sealed record and a mux frame each way: `seq 1 200000` went from about 2,800 frames to about 40 on a direct connection, and from about 9,000 to about 290 on the relay. A frame's envelope counts against the 1 MiB transport budget but not against the flow window, so thousands of small frames could fill that budget before the window paused the stream (an unprompted 4008 on the relay); 40 KiB frames make the envelopes negligible. At most 40 KiB is gathered at a time, so the window still pauses hc's credit within one frame of its watermark.
-2. Only xterm's `write(data, callback)` callback sends `pty-ack`. This acknowledges parsing, not painting. Callbacks capture both the connection and pane subscription, so stale callbacks cannot acknowledge a new attach. ACKs are never queued while disconnected.
-3. At 256 KiB outstanding, pause PTY reads. Resume when all remaining consumers are below their application watermark (<=64 KiB) and their transport queues have room. Input and resize remain available while output is paused.
-4. A blocked client whose ACKs have not advanced for 2 seconds, plus the time its oldest unacknowledged frame needs to cross a 32 KiB/s link as serialized (that ACK cannot come sooner), is closed with code 4008 and removed from all attachments, releasing healthy peers. Every ACK that moves restarts that clock, so a client still draining a large backlog is not closed; one client may still hold the PTY paused for at most 10 s in a row, however it acknowledges, so a byte-at-a-time ACK or a very slow phone cannot cap its peers at its own rate. A client that is a herdr-core pane's only viewer holds back no peer, so its bound is 60 s instead: a slow phone parsing a burst of wide text (Korean, emoji) keeps acknowledging well past 10 s. Nor is that viewer closed when its ACKs stand still for 2 s (a link that froze for a few seconds, a phone put away mid-burst): it is held, with hc's credit held back, until they move again or the 60 s bound ends it. hc keeps the screen, and once it has queued more than 4 MiB for that viewer it drops the queue and paints the screen again when credit returns, so the viewer comes back to the current screen without a Reconnect; the output it skipped is missing from its scrollback only. Once a second viewer shares the pane, a held viewer is closed with 4008 at the next check, so it never holds back a peer. A herdr attach keeps 10 s and the 2 s stall even alone, as its PTY host gives up an exited attach's held output 15 s into a pause. A late joiner's first ACK can only come once its whole replay frame has crossed the link and been parsed, so until then it gets a budget sized to that frame as serialized, JSON escaping included, plus whatever the socket already had queued ahead of it (on a reconnect every attached pane's replay goes out back to back): 2 s plus those bytes at 32 KiB/s, at most 15 s. A joiner within that budget never pauses the PTY the other clients share; its own window is still bounded by the hard budget. The WebSocket send queue is shared by every pane on the connection, so it counts against a pane only while that pane has more than the low watermark of its own outstanding: a quiet, acknowledged split pane is never paused or closed for its neighbour's backlog (the neighbour's own window answers for it, and the 1 MiB transport budget still applies). There is a 1 MiB hard payload budget per ACK subscription and a separate 1 MiB WebSocket transport budget, including JSON escaping. Already-read pipe data can arrive after pausing; the hard budget covers that overshoot.
-5. The browser shows an overload notice and a Reconnect button, and does not automatically reconnect into another overload. The button attaches the selected pane again in place with a fresh terminal (no page reload); switching panes also reconnects. One exception: a 4008 that came while the page was hidden, or within 5 seconds of it being shown again (a frozen page sends no ACKs, and reads the close only once it resumes), is the page's freeze rather than a slow device, so the pane attaches again by itself once, when the page is back in use. A 4008 while the page stays in use is final. A new attach waits for the retiring process to release herdr's attach slot. The original herdr pane is not killed.
-6. The sidecar also honors `stdout.write() === false` and `drain`. This gate and the browser pause gate must both clear to resume. The parent consumes the final stdout bytes before reporting process exit; terminating a paused sidecar resumes its reader to observe EOF and bounds forced cleanup.
+1. The browser attaches with `flow_control: "ack"`. Each subscription gets a fresh `stream_id`; each
+   `pty-data.flow.offset` counts cumulative UTF-8 payload bytes, including the initial replay. On
+   herdr-core, output that follows a frame closely goes out with the next one, up to a frame size,
+   and a chunk after a quiet spell goes out at once, so typing echo waits for nothing
+   (`ATTACH_STREAM_COALESCE_MS` and `ATTACH_FRAME_BYTES` in `server/core/attach-batch.ts`). A frame's
+   envelope counts against the transport budget but not against the flow window.
+2. Only the terminal's parse callback sends `pty-ack` (`outputAcknowledgement` in `src/lib/ws.ts`).
+   An ACK acknowledges parsing, not painting. Callbacks capture both the connection and the pane
+   subscription, so a stale callback cannot acknowledge a new attach. ACKs are never queued while
+   disconnected.
+3. At `OUTPUT_HIGH_BYTES` outstanding, PTY reads pause. They resume when every remaining consumer is
+   below `OUTPUT_LOW_BYTES` and its transport queue has room. Input and resize remain available
+   while output is paused.
+4. A slow client never holds its peers for long. A client whose ACKs stand still past
+   `OUTPUT_STALL_MS` (plus the time its oldest unacknowledged frame needs to cross a
+   `OUTPUT_JOIN_BYTES_PER_SECOND` link) is closed with code 4008 and removed from all attachments.
+   An ACK that moves restarts that clock, but one client may hold the PTY paused for at most
+   `OUTPUT_PAUSE_MAX_MS` in a row. A herdr-core pane's only viewer holds back no peer, so it gets
+   `OUTPUT_PAUSE_ALONE_MAX_MS` and is held rather than closed when its ACKs stand still; once a
+   second viewer shares the pane, a held viewer is closed with 4008 at the next check. hc keeps the
+   screen and repaints it when credit returns to a viewer whose queue it dropped; the output it
+   skipped is missing from that viewer's scrollback. A late joiner gets
+   a budget sized to its replay frame as serialized, at most `OUTPUT_JOIN_MAX_MS`, and never pauses
+   the PTY the other clients share. The WebSocket send queue counts against a pane only while that
+   pane has more than the low watermark of its own outstanding, so a quiet split pane is never
+   paused or closed for its neighbour's backlog. `OUTPUT_HARD_BYTES` bounds both the payload per
+   ACK subscription and the WebSocket transport, JSON escaping included; it also covers pipe data
+   already read when a pause arrives.
+5. The browser shows an overload notice and a Reconnect button, and does not automatically reconnect
+   into another overload. The button attaches the selected pane again in place with a fresh
+   terminal; switching panes also reconnects. One exception: a 4008 that came while the page was
+   hidden, or just after it was shown again, is the page's freeze rather than a slow device, so the
+   pane attaches again by itself once. A 4008 while the page stays in use is final. A new attach
+   waits for the retiring process to release herdr's attach slot. The original herdr pane is not
+   killed.
+6. The server reads the host's final output before it reports the process's exit, and ending a
+   paused host releases what it held.
 
-`send() === -1` means Bun already queued the frame; resending would duplicate terminal bytes. A failed delivery stops the connection. Duplicate attaches no longer replay bytes twice. Duplicate, stale or out-of-order ACKs cannot release additional credit; future/non-integer offsets in the active subscription receive `invalid_ack`. Observers can ACK but still cannot type or resize.
+`send() === -1` means Bun already queued the frame; resending would duplicate terminal bytes. A
+failed delivery stops the connection. Duplicate, stale or out-of-order ACKs cannot release
+additional credit; future or non-integer offsets in the active subscription receive `invalid_ack`.
+Observers can ACK but still cannot type or resize. Clients without `flow_control` keep wire
+compatibility and the transport cap, but have no parse credit.
 
-Clients without `flow_control` retain wire compatibility and the transport cap, but have no xterm parser credit. Reload an older browser client to use the complete path.
+The browser parses every byte as it comes, but does not draw every animation frame of a flood: a
+run of frames that each followed a large output paces the next draw by what drawing cost
+(`src/lib/ghostty/drawPace.ts`). A key the user types ends the pause at once, and a scroll, resize
+or selection is drawn in the next frame. ACKs follow parsing, so the pause never holds the stream
+back. On a herdr-core stream the screen is read for a masked prompt on a throttle while no prompt
+has been seen; any key, paste, composition or press on the page, and a dropped connection, first
+runs a read still waiting, so nothing typed is judged on an older screen than the one parsed
+(`throttledReads` in `src/lib/secretScreen.ts`).
 
-The browser parses every byte as it comes, but does not draw every animation frame of a flood. Once three drawn frames in a row each followed more than 4,096 characters of output (bytes of binary output), the next frame for output waits until three times what the last one cost to draw and lay out has passed (at least 0.1 s, at most 0.5 s), so a slow device spends about a quarter of a flood drawing instead of nearly all of it ([`src/lib/ghostty/drawPace.ts`](../src/lib/ghostty/drawPace.ts)). The flood is told by how much output came between frames, not by the number of frames: typing and a TUI redrawing a screen at a time never reach it, a key the user types (in the terminal, its input line or the composer) ends the pause at once, and a scroll, a resize or a selection is drawn in the next frame. ACKs follow parsing (2), so the pause never holds the stream back. On a herdr-core stream, which comes a chunk at a time, the screen is read for a masked prompt at most every 50 ms while no prompt has been seen, instead of after every chunk; once one is seen every chunk is read again, as the screens in between tell whether it was answered. Any key, paste, composition or press on the page, and a dropped connection, first runs a read still waiting, so nothing typed is judged on an older screen than the one parsed (`throttledReads` in [`src/lib/secretScreen.ts`](../src/lib/secretScreen.ts)).
+The replay tail (`MAX_REPLAY_BYTES` in `server/core/terminal-process.ts`) is half the high
+watermark, so a join does not block the joiner's window by itself. It avoids splitting a code
+point. It is a stream tail, not a serialized terminal snapshot: arbitrary ANSI state cannot be
+reconstructed reliably from every possible tail. Overload does not silently discard chunks and
+continue displaying a supposedly complete live stream.
 
-The replay tail is 128 KiB, half the high-water mark, so a join does not block the joiner's window by itself. It counts UTF-8 bytes and avoids splitting a code point. It is still a stream tail, not a serialized terminal snapshot: arbitrary ANSI state cannot be reconstructed reliably from every possible tail. Overload does not silently discard chunks and continue displaying a supposedly complete live stream. Ordinary/manual reattachment retains the existing replay limitation.
+`server/pty/session.test.ts` checks the PTY host: a final burst delivered whole before the exit
+code, reads paused and resumed without loss, and cleanup when the last client leaves while output
+is paused. `server/output.contract.test.ts` and `scripts/output-browser-qa.ts` check these rules on
+real herdr traffic in owned `ovis-test-*` workspaces.
 
 ## Compression
 
-An app offers `compress: "zstd"` on each `attach`. A server that knows the offer keeps one zstd stream (level 3, 1 MiB window) per attachment stream, that is per client, pane and `stream_id`, and sends a frame of 256 bytes or more as `zstd` (base64) with an empty `data`. Each frame is flushed, so it decodes on arrival, while later frames still refer back to everything before them: small coalesced frames compress about as well as one large block. The app decodes in the WebSocket message handler, synchronously, before any listener sees the frame, so an exit or a geometry after it keeps its order ([`shared/terminal-zstd.ts`](../shared/terminal-zstd.ts), [`server/output-zstd.ts`](../server/output-zstd.ts)). A new `stream_id` starts a new stream on both ends. A stream's frames come in order from offset 0, so each compressed frame must decode to exactly the bytes its `flow.offset` moved by; one that does not drops the connection, and the reconnect attaches with a fresh replay. Compressed frames still in flight for a pane the page let go of are dropped, as their decoder went with the pane. An older app never offers and an older server ignores the offer: both keep plain `data`.
+An app offers `compress: "zstd"` on each `attach`. A server that knows the offer keeps one zstd
+stream per attachment stream, that is per client, pane and `stream_id`, and sends a frame of
+`TERMINAL_ZSTD_MIN_BYTES` or more as `zstd` (base64) with an empty `data` (`server/output-zstd.ts`,
+`shared/terminal-zstd.ts`). Each frame is flushed, so it decodes on arrival, while later frames
+still refer back to everything before them. The app decodes synchronously in the WebSocket message
+handler, before any listener sees the frame, so an exit or a geometry after it keeps its order. A
+new `stream_id` starts a new stream on both ends. Each compressed frame must decode to exactly the
+bytes its `flow.offset` moved by; one that does not drops the connection, and the reconnect attaches
+with a fresh replay. An older app never offers and an older server ignores the offer: both keep
+plain `data`.
 
-It is end to end above the transport: the relay carries the same JSON frame as the direct path, inside the Noise encryption (compressed first, then sealed), and a PC that forwards a remote PC's pane passes the offer and the frames through.
+It is end to end above the transport: the relay carries the same JSON frame as the direct path,
+inside the Noise encryption (compressed first, then sealed), and a PC that forwards a remote PC's
+pane passes the offer and the frames through. Flow credit and `flow.offset` still count the UTF-8
+payload; the transport budget and the stall clock use the frame as sent.
 
-- Flow credit and `flow.offset` still count the UTF-8 payload, so the windows above are unchanged; the transport budget and the stall clock's crossing time use the frame as sent, which is now the compressed one.
-- Frames under 256 bytes go as text: typing echo is the frame it always was, with nothing to compress or decode.
-- node:zlib has no synchronous call that keeps a context between chunks (its sync path closes the engine after one), and an asynchronous one would let later frames overtake the output: the engine's native handle is written synchronously. `shared/terminal-zstd.test.ts` fails if a Bun upgrade moves it.
-- zstd won on measurement against deflate (which browsers decode natively, but asynchronously): in 40 KiB frames `seq 1 200000` became 21x smaller (deflate 3.6x), wide Korean/emoji text 23x (6x), a coloured test log 32x (9x), and zstd compressed and decoded faster. The decoder is fzstd (about 8 KB minified, pure JS), so every WebView Ovis ships on decodes it the same way.
-- Compressing before encrypting can leak through sizes (CRIME/BREACH) when a secret and data an attacker chooses share a context and an observer sees each frame's size. Here a context is one viewer's stream of one pane, never shared across panes or clients; input (keys, secrets typed into masked prompts) is never compressed, and a masked prompt does not echo, so a typed password is not in the stream; keystroke-sized frames, including a `*` echo, stay uncompressed. What remains is a secret printed into a pane (a token a command shows): a flush keeps the history, so every later compressed frame can refer back to it until another 1 MiB has gone through that viewer's compressor (only frames of 256 bytes or more do), and one printing is enough. Someone who can make the same pane print chosen guesses in that span, frame after frame, and who sees that viewer's frame sizes (the relay, or the network on a direct path) could learn from which guesses compress better. SSH's compression has the same exposure for the same terminal output. We judged that too narrow to give up compression for, and said so in the pull request.
-
-## Verification and comparison
-
-Reproduce using only newly created `ovis-test-*` workspaces:
-
-```sh
-bun test server/pty/session.test.ts server/output-window.test.ts server/output.contract.test.ts
-bun scripts/pty-compare.ts 30
-bun run build
-bun scripts/output-browser-qa.ts
-bun scripts/ui-regression.ts
-```
-
-The comparison script's native adapter is experimental and is never selected by the server. Both backends passed TTY detection, Korean/emoji input, resize, Ctrl+C input, final output, exit-code reporting, a real `herdr terminal attach`, and attach-process cleanup. Each then streamed 49,152,000 bytes of Korean/emoji output over roughly 30 seconds; SHA-256 and byte counts matched exactly.
-
-| One comparison run | Node sidecar | Bun.Terminal |
-|---|---:|---:|
-| Interactive startup | 51 ms | 21 ms |
-| Ctrl+C response, polled every 10 ms | 10 ms | 10 ms |
-| Sustained-output elapsed time | 30,632 ms | 32,104 ms |
-| Sampled peak process-tree RSS | 167,204 KiB | 105,384 KiB |
-| Output read pause/resume available | Yes | No |
-
-RSS includes the comparison runner and producer, plus the Node host for the sidecar case. The same runner executes the cases sequentially; warm-up, garbage collection and other machine activity were not controlled. These are one-run observations, not a general performance ranking, a leak verdict or a multi-hour soak test.
-
-The contract tests use real herdr redraw traffic to verify stalled-observer eviction, bounded outstanding bytes, operator continuation, live Ctrl+C input, stale ACK rejection and valid-ACK resumption. PTY tests separately verify split UTF-8, final multi-megabyte output before exit, paused output with working input, and cleanup while paused. Browser QA drives the real built UI and xterm, withholding only outgoing ACKs to verify the notice, absence of an automatic reconnect loop, recovery by the Reconnect button and by pane selection, and the one re-attach when a page put away (visibility faked) is shown again. Test workspaces and servers are cleaned up.
+Compressing before encrypting can leak through sizes (CRIME/BREACH) when a secret and data an
+attacker chooses share a context and an observer sees each frame's size. Here a context is one
+viewer's stream of one pane, never shared across panes or clients. Input (keys, secrets typed into
+masked prompts) is never compressed, a masked prompt does not echo, and keystroke-sized frames stay
+uncompressed. The remaining exposure is a secret printed into a pane: it stays in that viewer's
+compression context until the window has moved past it, so someone who can make the same pane
+print chosen guesses in that span and who sees that viewer's frame sizes (the relay, or the network
+on a direct path) could learn from which guesses compress better. SSH's compression has the same
+exposure for the same terminal output.

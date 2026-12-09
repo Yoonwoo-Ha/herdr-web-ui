@@ -45,7 +45,7 @@ export const CONFIGS: Config[] = [
   broken("lost-end-ends-wait", "QueueWaitsForTurnEvidence", { free: true, served: true }),
   broken("told-wait-not-counted", "QueueWaitsForTurnEvidence", { free: true, served: true }),
   broken("ready-without-working", "NoAutomaticEnterIntoQueuedTurn"),
-  // what the code does today: see README.md, "What it has found"
+  // what the code does today: see README.md, "Open finding"
   { ...small, name: "finding-late-status-events", agent: "claude", overtake: true, lateEvents: true, rules: turn, expect: "NoAutomaticEnterIntoQueuedTurn" },
   // what status evidence cannot tell: see README.md, "What the check assumes"
   { ...small, name: "limit-slow-enter", agent: "claude", slowEnter: true, rules: turn, expect: "NoAutomaticEnterIntoQueuedTurn" },

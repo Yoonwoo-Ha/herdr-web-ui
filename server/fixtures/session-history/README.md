@@ -16,8 +16,7 @@ The Codex store here has the header shape of a Codex older than `thread_source` 
 (made-up `cli_version`). Which Codex rollout headers count as an interactive conversation of
 their own is pinned by `../codex-rollout-headers.json`, a table that `server/codex.test.ts`,
 `server/session-history.test.ts` and `server/codex-binding.contract.test.ts` all read. Its
-`native` rows are first lines that Codex 0.162.1 (TUI, `codex exec`) and 0.163.0 (Codex Desktop
-thread and subagent) wrote on Linux in October 2026, with every id, path, account id, git detail
-and instruction text replaced and the relations between ids kept (a subagent's `session_id` and
-`parent_thread_id` name its parent, as openai/codex#29327 has it). Its `synthetic` rows vary one
-field of those shapes each.
+`native` rows are first lines real Codex versions wrote, with every id, path, account id, git
+detail and instruction text replaced and the relations between ids kept (a subagent's
+`session_id` and `parent_thread_id` name its parent). Its `synthetic` rows vary one field of
+those shapes each.

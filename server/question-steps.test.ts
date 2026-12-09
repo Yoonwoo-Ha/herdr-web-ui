@@ -18,7 +18,10 @@ import { ConversationNotStarted, ConversationUnavailable } from "./conversation-
 // Tab and Shift+Tab, Codex's ←/→, Hermes's Tab and Shift+Tab.
 
 const fixture = (name: string): string => readFileSync(join(import.meta.dir, "fixtures", `question-steps-${name}`), "utf8");
-// omo 5.1.51 and Codex 0.166 as captured in a 120x40 herdr pane (fixtures/question-steps-captures.md)
+// omo 5.1.51 and Codex 0.166 as captured in a 120x40 herdr pane. Each screen is `herdr pane read --source visible
+// --format ansi|text` output as it came, CRLF turned into LF; no form text is made up. The jsonl keeps only the
+// `ask_user_question` call, its metadata and its result, with no paths or credentials. Codex's q1 is byte-identical
+// after going back from q2.
 const OMO_SCREENS = ["q1", "q2", "q3", "review"].map((state) => fixture(`omo-5.1.51-${state}.txt`));
 const omo = (at: number): string => OMO_SCREENS[at]!;
 const OMO_TYPING = fixture("omo-5.1.51-q1-typing.txt");

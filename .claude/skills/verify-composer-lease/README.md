@@ -40,26 +40,19 @@ but rereads the storage visible **at delivery**, which can already include later
 `EditBox` and `Retype` are separate input tasks. `Expire` advances past an abandoned
 sender's lease deadline; it does not delete a storage key.
 
-## What it has found
+## Open findings
 
-All five `finding-*` configurations use unmutated code behavior.
+All five `finding-*` configurations use unmutated code behavior:
 
-| Config | Reachable order | Interpretation |
-| --- | --- | --- |
-| `finding-http-claim` | Send is pressed in both tabs without Web Locks. The second tab's entire claim still sees the prefix before the first tab published its lease. | Two handoffs from the same key; a late storage **event** alone isn't enough if the lease is already visible. |
-| `finding-http-move` | Without Web Locks one tab claims the old key. The mover still sees the pre-claim prefix, moves the draft in one task, then sends from the new key. | Two handoffs at different keys. No callback interrupts `move`. |
-| `finding-ack-edit` | The other tab has committed an append. The acknowledging tab has not received it: its entire `settle` reads the original and writes an empty remainder. | Last writer wins. The append precedes the ACK task, not a point between two of its instructions. |
-| `finding-retyped` | The other tab clears, then retypes the same bytes. The ACK sees the **latest** text, but the sender has not noticed the intervening empty box. | `pending.edited` is still false. A fresh read does not recover edit history. |
-| `finding-expired` | A second tab explicitly retries after the abandoned lease is strictly more than 120,000 ms old. | Intended recovery; absolute at-most-once is stronger than the live-lease contract. |
-
-**Withdrawn: `finding-secure-move` was a model error, not a product bug.** Once the claim has
-released the source lock, the mover's view includes the claim. Its possible prefixes show
-(original text, live lease), (cleared text, live lease), or (cleared text, released lease).
-None permits copying the acknowledged original. The old trace combined text from before the
-ACK with a lease read after it, inside one synchronous `move`. A fake storage getter that runs
-the ACK between those reads does not reproduce the task semantics of Chromium, Firefox or
-WebKit assumed here. `passing-secure-move-keys` now checks **both** move and send rules, with
-no scheduling exclusion for an acknowledgement near a move.
+- `finding-http-claim`: without Web Locks, Send pressed in two tabs can hand off the same draft twice.
+- `finding-http-move`: without Web Locks, a move that still sees the pre-claim prefix can hand off
+  the draft at both keys.
+- `finding-ack-edit`: an acknowledgement can erase an append another tab committed but this tab
+  has not received (last writer wins).
+- `finding-retyped`: a clear followed by a retype of the same bytes goes unnoticed, so the
+  acknowledgement takes the retyped text as sent.
+- `finding-expired`: a tab may retry once an abandoned lease is more than 120,000 ms old; this is
+  the intended recovery, weaker than absolute at-most-once.
 
 ## Bounds and limits
 
@@ -93,53 +86,11 @@ no scheduling exclusion for an acknowledgement near a move.
 - Only text, mark and lease keys are represented. Pane retirement, failed storage writes,
   attachments, reply-comment queues, receipt IDs and transport behavior are out of scope.
 
-## Run the check
-
-From the repository root, set `TLA2TOOLS_JAR` to the absolute jar path. Copy the folder: TLC
-writes beside the model.
-
-```sh
-export TMPDIR="$HOME/.cache/ovis-tmp/composer-lease"
-mkdir -p "$TMPDIR"
-dir=$(mktemp -d "$TMPDIR/tlc-XXXXXX")
-cp -R .claude/skills/verify-composer-lease/. "$dir/"
-cd "$dir"
-for cfg in *.cfg; do
-  name=${cfg%.cfg}
-  java -Djava.io.tmpdir="$TMPDIR" -cp "$TLA2TOOLS_JAR" tlc2.TLC -workers 8 \
-    -config "$cfg" -metadir "$dir/meta-$name" ComposerLease.tla > "$name.log" 2>&1
-  printf '%s: exit %s\n' "$cfg" "$?"
-done
-```
-
-### Tell a real bug from a wrong model
+## Tell a real bug from a wrong model
 
 Find the code named on each action. Identify the task boundary, its single read prefix, its
 ordered writes and any lock handoff. Reject a trace that needs an update to land **inside**
 one tab's synchronous task or a later write to arrive without its predecessor. A two-store
 replay must reproduce the relevant tab views, not just share a map and interrupt getters.
-`view.ts` labels actions for `/statechart`. When a pin drifts, follow the procedure printed by
-`bun test scripts/verify-composer-lease.test.ts`: update the model, check every config, then
-`bun scripts/verify-composer-lease.ts --record` only after verifying the changed code.
-
-### Recorded run
-
-TLC 2.19 (tla2tools 1.7.4), Temurin 21, eight workers. Counts are distinct states; depth is
-TLC's search depth, not necessarily witness length. Wall time includes startup, not slot wait.
-Passing runs exhaust the graph; parallel early-stop counts can vary.
-
-| Config (`.cfg`) | States | Depth | Wall | Verdict |
-| --- | ---: | ---: | ---: | --- |
-| `ComposerLease` | 1,030 | 10 | 1.28 s | No error, all four rules within the main bounds |
-| `finding-http-claim` | 10 | 3 | 1.06 s | `SentAtMostOnce` violated |
-| `finding-http-move` | 94 | 5 | 1.04 s | `MoveNeverDuplicates` violated |
-| `finding-ack-edit` | 72 | 5 | 1.05 s | `AckRemovesOnlySent` violated |
-| `finding-retyped` | 98 | 6 | 1.03 s | `AckRemovesOnlySent` violated |
-| `finding-expired` | 45 | 5 | 1.04 s | `SentAtMostOnce` violated (intended retry) |
-| `passing-secure-claim` | 240 | 8 | 1.14 s | No error |
-| `passing-secure-move-keys` | 158 | 9 | 1.15 s | No error, both move and send rules |
-| `passing-marked` | 848 | 10 | 1.30 s | No unrestricted marked handoff |
-| `broken-lease` | 10 | 3 | 1.05 s | `SentAtMostOnce` violated |
-| `broken-move` | 35 | 5 | 1.05 s | `MoveNeverDuplicates` violated |
-| `broken-prefix` | 48 | 5 | 1.03 s | `AckRemovesOnlySent` violated |
-| `broken-restriction` | 4 | 2 | 1.02 s | `AgentOnlyNeverToShell` violated |
+`view.ts` labels actions for `/statechart`. When a pin drifts,
+`bun test scripts/verify-composer-lease.test.ts` prints how to run every config.

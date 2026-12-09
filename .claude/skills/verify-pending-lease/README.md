@@ -25,28 +25,10 @@ checker.
 
 ## Run the check
 
-The model is `PendingLease.tla` in this folder. Read every result with the pstack `/statechart`
-skill (`/pstack:statechart` in Claude Code): give it `PendingLease.tla`, the config
-`PendingLease.cfg` and the view `view.ts`, and a new output folder outside the repo. `/statechart`
-installs TLC and Java itself when `mise` is on the PATH. On this PC give it a `TMPDIR` under
-`~/.cache/ovis-tmp/`: `/tmp` runs out of files (inodes) there.
-
-A run that is back where it should be says that the seven rules above and `NoDeadlock` hold.
-TLC exhausted 8,447,570 distinct states (depth 32) on 8 workers. The model has more states than `/statechart` draws, so a
-passing run has no chart. A rule that breaks comes with its shortest path, in plain words, and a
-chart of that path.
-
-Without `/statechart`, TLC runs by itself and says the same in its own words (`Model checking
-completed. No error has been found.`, or `Invariant <rule> is violated.` with the states of the
-path). Copy this folder out of the repo first, as TLC writes beside the model:
-`java -cp tla2tools.jar tlc2.TLC -workers 8 -config <config> -metadir <a folder outside the repo> PendingLease.tla`.
-
-Each rule has at least one config that breaks the code it guards, to show that the rule can fail. Run them the
-same way, each with its own output folder, after every change to the model. One that stops
-breaking means the model no longer checks that rule.
-
-Each of these configs names its rule alone, because `/statechart` checks the other rules after a
-break only up to a bound.
+The model is `PendingLease.tla` in this folder. `scripts/verify-pending-lease.test.ts` prints how
+to run TLC on `PendingLease.cfg` and every `broken-*.cfg`, and what each must say, when the covered
+code changes. Each `broken-*` config breaks the code one rule guards and names that rule alone; one
+that stops breaking means the model no longer checks that rule.
 
 ## Tell a real bug from a wrong model
 
@@ -75,31 +57,10 @@ and every `broken-*` config again.
    code. Keep one action per stretch of code without an I/O `await`. A new event that takes the
    pane or the right to type from a connection also calls `Lose`, which is what the rules are
    stated on. A new way to type a pending message goes through `Write`.
-2. Run `PendingLease.cfg`. A break here is your change, or your edit of the model: see above.
-3. Run all eleven `broken-*` configs. Each must break its rule. A new rule gets a `Break…` constant
-   and a config of its own.
-4. Run `bun scripts/verify-pending-lease.ts --record` and commit `pins.json` with your change: that
-   updates the targeted AST pin checked by `scripts/verify-pending-lease.test.ts` in `bun run check
-   fast`. Do it only after you have read the covered functions as they are now and confirmed that the
-   model describes them, never to make `verify-pending-lease.test.ts` quiet.
+2. A new rule gets a `Break…` constant and a config of its own.
 
 Never weaken a rule or delete an event to make a run pass. When the product should behave
 differently, say so to the maintainer first.
-
-## What it has found
-
-Three orders that tests had not reached, all fixed in the change that added this check, each with
-tests (`server/core/pending-left-lease.test.ts`, and one at the create route in
-`server/pending-input.contract.test.ts`) and a `broken-*` config that brings it back:
-
-- A queued message whose sender left the pane during its automatic send went back to `queued`
-  when that send was only put off (`agent_blocked`), so its row said it still waited. Nothing was
-  typed.
-- A first message was listed as queued, and later typed on its own, although its page had
-  switched to watching and back while `queueFirstMessage` awaited herdr.
-- The same during the minute the create route may take to launch the agent, before
-  `queueFirstMessage` was called at all. A review of the first fix found this one: the model
-  then started from a message already listed, and so assumed what it should have checked.
 
 ## What the model covers and assumes
 

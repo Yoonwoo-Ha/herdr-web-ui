@@ -4,13 +4,7 @@ Two real `MuxEngine`s open streams, send encoded frames and consume actual bodie
 The only carrier is a pair of in-memory FIFOs. A successful local send appends bytes; it does not
 deliver them or acknowledge them. Delivery passes the unchanged head to the peer's `receive`.
 There is no socket, relay, account, random sampling, production patch or snapshot of a JS promise.
-
-```sh
-bun .claude/skills/verify-relay-mux/check.ts --list
-bun .claude/skills/verify-relay-mux/check.ts mixed    # one run
-bun .claude/skills/verify-relay-mux/check.ts          # all, sequentially
-bun test scripts/verify-relay-mux.test.ts             # fast pin, live smoke and mutation tests
-```
+`scripts/verify-relay-mux.ts` prints how to run the check when a covered decision changes.
 
 ## What can happen next
 
@@ -90,13 +84,7 @@ unbounded traffic, loss, arbitrary send-promise delays, or interleavings *inside
 It does not cover setup races, reauthentication, reordered frames, untrusted peers, reconnection,
 large-message negotiation or WS rejection. Those are outside the modeled inputs.
 
-## Source changes and counterexamples
-
-`scripts/verify-relay-mux.ts` hashes comment-stripped AST declarations, grouped by wire policy,
-selection, receipt/credit dispatch, retirement and each kind of stream. The test prints the
-re-verification procedure on drift. Read the changed decision, update the workload or independence
-argument as needed, run all names, then `bun scripts/verify-relay-mux.ts --record`. Do not record
-a new pin just to silence the test.
+## Broken runs and counterexamples
 
 `broken-*` changes one uniquely matched expression or block in a temporary engine module. Both
 endpoints load that copy; it imports the same real codec. The oracle is unchanged. The CLI prints
@@ -106,40 +94,5 @@ For an unexpected real path, check that its API operations and cost are legal, t
 `shared/relay-mux-engine.test.ts` using `pair()`. Do not weaken the rule or change a bound to
 discard the path.
 
-## Measured runs
-
-Engine blob `4b16c994b937` (client OPEN pacing, lane ru-bigpc), Bun 1.4.4 on Linux x64 (pen-cc-04). **Executions** are fresh pairs, including prefixes
-cut off by sleep sets; **finished** counts maximal schedules checked at normal search termination,
-not the number of unreduced permutations. Depth is the maximum number of post-setup external steps
-visited, including deterministic continuations. Time is observed search wall time, excluding process
-startup and mutation loading. It is not a performance threshold.
-
-| Real run | Order bound | Executions | Finished | Depth | Time | Verdict |
-| --- | --- | ---: | ---: | ---: | ---: | --- |
-| http | all | 1,106 | 390 | 16 | 0.166 s | holds |
-| ws | all | 1,967 | 527 | 17 | 0.273 s | holds |
-| stop | D ≤ 3 | 20,361 | 20,361 | 32 | 4.305 s | holds |
-| reset | all | 10,937 | 3,504 | 20 | 1.591 s | holds |
-| timeout | all | 20,384 | 4,598 | 20 | 3.307 s | holds |
-| mixed | D ≤ 3 | 24,992 | 24,992 | 33 | 7.497 s | holds |
-| credit | D ≤ 2 | 8,643 | 8,643 | 116 | 7.252 s | holds |
-| pressure | D ≤ 2 | 20,157 | 20,157 | 111 | 21.252 s | holds |
-| ws-window | D ≤ 1 | 210 | 210 | 285 | 0.700 s | holds |
-
-No real counterexample within these bounds. Each mutation below must fail with the indicated rule;
-a green CLI exit means **the expected failure was observed**, not that the mutant was correct.
-
-| Broken run | Workload / D | Executions | Depth | Time | Rule broken |
-| --- | --- | ---: | ---: | ---: | --- |
-| broken-credit | credit / 0 | 1 | 2 | 4 ms | CreditRespected |
-| broken-bulk | pressure / 0 | 1 | 4 | 4 ms | FlightCaps |
-| broken-ordinary | pressure / 0 | 1 | 41 | 7 ms | FlightCaps |
-| broken-control | pressure / 0 | 1 | 7 | 3 ms | FlightCaps |
-| broken-receipt-bypass | pressure / 0 | 1 | 7 | 4 ms | Progress |
-| broken-receipt | http / 0 | 1 | 0 | 2 ms | ReceiptSymmetry |
-| broken-count-received | http / 0 | 1 | 0 | 2 ms | ReceiptSymmetry |
-| broken-progress | credit / 0 | 1 | 104 | 5 ms | Progress |
-| broken-unread-end | http / all | 216 | 16 | 49 ms | Progress |
-| broken-ws-window | ws-window / 0 | 1 | 152 | 7 ms | Progress |
-| broken-reservation | http / 0 | 1 | 8 | 2 ms | ReservationBalance |
-| broken-cleanup | reset / 0 | 1 | 7 | 2 ms | ReservationBalance |
+Each `broken-*` run must fail with the rule its `mutation.rule` in `check.ts` names; a green CLI
+exit means **the expected failure was observed**, not that the mutant was correct.
