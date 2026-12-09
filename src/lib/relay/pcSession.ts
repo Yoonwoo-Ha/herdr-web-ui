@@ -3,7 +3,7 @@ import { otherPcServer } from "./otherPcs.ts";
 import { sshFailure } from "../userError.ts";
 import { NO_ROSTER_MS } from "./pcHub.ts";
 
-type SessionMachine = Pick<Machine, "state"> & Partial<Pick<Machine, "kind" | "enabled" | "error" | "action_required" | "updating" | "herdr_profile_id" | "failing_ms">>;
+type SessionMachine = Pick<Machine, "state"> & Partial<Pick<Machine, "kind" | "enabled" | "error" | "action_required" | "updating" | "herdr_profile_id" | "failing_ms" | "pairing_refused">>;
 
 // ssh's own lines that it could not connect (its address, name or key did not get it in), never this app's words after it
 const SSH_DID_NOT_CONNECT = /connect to host|Could not resolve hostname|Permission denied \(/i;
@@ -72,12 +72,17 @@ export interface PcSession {
   readonly update: boolean;
   /** its login waits on the person's approval (Tailscale SSH in check mode): no failure, and no try fixes it but theirs */
   readonly approval?: boolean;
+  /** the PC refused this saved pairing's key, and that ended the session (Machine.pairing_refused) */
+  readonly pairingRefused?: true;
 }
 
 export function pcSession(machine: SessionMachine & Pick<Machine, "id">): PcSession {
   // An intentionally closed session has no observation about whether the PC itself is off.
   const resting = machine.state === "disconnected" && otherPcServer(machine.id) !== null;
-  return { resting, errorState: machine.state === "error", state: machine.state, away: machineAway(machine), update: machine.action_required === "update_bridge", approval: machine.enabled !== false && machine.action_required === "tailscale_check" };
+  const errorState = machine.state === "error";
+  return { resting, errorState, state: machine.state, away: machineAway(machine), update: machine.action_required === "update_bridge",
+    approval: machine.enabled !== false && machine.action_required === "tailscale_check",
+    ...(errorState && machine.pairing_refused === true ? { pairingRefused: true as const } : {}) };
 }
 
 /** The host roster is stale after carrier loss; viewer-opened trees have independent connections. */

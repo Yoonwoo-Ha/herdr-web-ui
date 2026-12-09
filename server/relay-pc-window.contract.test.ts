@@ -226,6 +226,20 @@ test.each(["auth_failed", "auth_revoked", "held", "not_listed", "admission", "bo
   },
 );
 
+test("a saved pairing's refusal ends when a later try fails for good for another reason", async () => {
+  const id = crypto.randomUUID();
+  let attempt = 0;
+  const { source } = await sourceWindow({
+    id, openChannel: async () => {
+      throw ++attempt === 1 ? new MuxProtocolError("held", "held") : new MuxProtocolError("unsupported_version", "unsupported_version");
+    },
+  });
+  expect(await savedRow(source, id, attemptEnded)).toMatchObject({ state: "reconnecting", pairing_refused: true });
+  const ended = await savedRow(source, id, row => row.state === "error");
+  expect(ended.error).toBe("That PC runs a version of Ovis this app cannot talk to. Update both PCs.");
+  expect(ended.pairing_refused).toBeUndefined();
+});
+
 test("desktop pairing fallback: a failed retry keeps the window PC until the saved pairing reconnects", async () => {
   const id = crypto.randomUUID();
   const original = channels.openRelayChannel;

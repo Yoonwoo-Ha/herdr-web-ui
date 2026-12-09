@@ -331,7 +331,8 @@ async function listTreeAndMap(pc: Machine, desktop: Parameters<typeof PagePcs>[0
   };
 }
 
-const mapCases: { name: string; patch: Partial<Machine>; status?: PcStatus; failure?: RelayFailure; word: string; tree?: string }[] = [
+const pairingRecovery = "That PC removed this PC's access. Add it again with a new pairing link.";
+const mapCases: { name: string; patch: Partial<Machine>; status?: PcStatus; failure?: RelayFailure; fallback?: boolean; word: string; tree?: string; detail?: string }[] = [
   { name: "on", patch: { runtime: "herdr", herdr: { protocol: 1, version: "0.9.5" } }, status: answered, word: "On" },
   { name: "off with its reason, over a session still trying", patch: { state: "reconnecting", snapshot: { workspaces: [{ workspace_id: "w1", label: "main", number: 1, focused: false, pane_count: 1, tab_count: 1, active_tab_id: "t1" }], tabs: [], layouts: [], agents: [], protocol: 1, version: "test", panes: [{ pane_id: "p1", workspace_id: "w1", tab_id: "t1", terminal_id: "term-1", focused: false, revision: 1, agent: "claude", display_agent: "Claude", agent_status: "working" }] } as unknown as Machine["snapshot"] }, status: off, word: "Off" },
   // another PC this page opens itself, folded: no session, and the page's check found it on
@@ -339,17 +340,21 @@ const mapCases: { name: string; patch: Partial<Machine>; status?: PcStatus; fail
   { name: "failed to open", patch: { runtime: "herdr", herdr: { protocol: 1, version: "0.9.5" } }, status: answered, failure: "pc-unresponsive", word: "Could not reach this machine" },
   { name: "off after a failed open", patch: {}, status: off, failure: "pc-unresponsive", word: "Off" },
   { name: "not checked yet, its session ended by hand", patch: { state: "disconnected" }, word: "Disconnected" },
-  { name: "its session failing", patch: { state: "error", error: "boom" }, word: "Could not reach this machine" },
+  { name: "its session failing", patch: { state: "error", error: "The relay could not be reached" }, word: "Could not reach this machine", detail: "The relay could not be reached" },
+  { name: "the PC refused its saved pairing", patch: { state: "error", pairing_refused: true, error: pairingRecovery }, word: "Pairing refused", detail: pairingRecovery },
+  // the account key reopening it is the newer fact: the refusal is said again once that hand-off ends (the row above)
+  { name: "the PC refused its saved pairing while the account key reopens it", patch: { state: "error", pairing_refused: true, error: pairingRecovery }, fallback: true, word: "Reconnecting…" },
   // the tree says it in its update notice, not as the state word
   { name: "an update needed", patch: { action_required: "update_bridge" }, status: answered, word: "Update needed", tree: "" },
   // an SSH login Tailscale holds for the person's approval: no failure, no Reconnecting…; the tree says it in its notice
   { name: "an SSH login waiting on its Tailscale approval", patch: { kind: "ssh", state: "reconnecting", action_required: "tailscale_check", failing_ms: 60_000, error: "# Tailscale SSH requires an additional check.\n# To authenticate, visit: https://login.tailscale.com/a/check1" }, word: "Waiting for your approval", tree: "" },
 ];
-it.each(mapCases)("the map words and dots a PC as its row in the list and its tree do: $name", async ({ patch, status, failure, word, tree = word }) => {
+it.each(mapCases)("the map words and dots a PC as its row in the list and its tree do: $name", async ({ patch, status, failure, fallback, word, tree = word, detail }) => {
   const pc: Machine = { ...machine, relay: { server_id: id, relay: "wss://relay.example" }, ...patch };
-  const drawn = await listTreeAndMap(pc, { fallbackFor: () => false, pcs: [desk], failures: new Map(failure ? [[id, failure]] : []), status: new Map(status ? [[id, status]] : []), accountOff: new Set(), signInAgain: null, account: undefined, remove: () => {}, restore: () => {}, recheck: noop });
+  const drawn = await listTreeAndMap(pc, { fallbackFor: (machineId) => fallback === true && machineId === pc.id, pcs: [desk], failures: new Map(failure ? [[id, failure]] : []), status: new Map(status ? [[id, status]] : []), accountOff: new Set(), signInAgain: null, account: undefined, remove: () => {}, restore: () => {}, recheck: noop });
   const [listWord, listDot, way] = drawn.list;
   expect([listWord, drawn.tree]).toEqual([word, tree]);
+  if (detail !== undefined) expect(page.one(".machine-group .machine-state").textContent).toBe(`${tree} · ${detail}`);
   expect(drawn.map).toEqual([[pc.name, listWord, listWord === "On" ? way : null].filter(Boolean).join(", "), listDot, listWord]);
   expect(drawn.counted[0]).toBe(drawn.counted[1]);
   // the list recedes exactly the rows whose dot is not green, which are the ones the map's head does not count

@@ -8,6 +8,7 @@ export const RELAY_JA: Record<string, string> = {
   "Unknown|pc state": "不明",
   "Off|pc state": "オフ",
   "Could not reach this machine": "このマシンに接続できません",
+  "Pairing refused": "ペアリング拒否",
   "The relay turned this device away. Wait a minute, then check again.": "リレーがこのデバイスの接続を断りました。1分ほど待ってから、もう一度確認してください。",
   "Last seen {when}.": "最終確認: {when}。",
   "Checked {when}.": "確認: {when}。",

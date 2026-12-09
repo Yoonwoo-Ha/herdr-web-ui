@@ -565,13 +565,13 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
     finally { inFlight.current = false; setBusy(false); }
   };
   const recheck = useRecheck(machine.id, async () => { row.retryOpen?.(); if (canAskServer) await askMachineRetry(machine.id); }, away !== null || row.retryOpen !== undefined);
-  // A relay tree normally uses its dot alone. One that is off or could not be reached says so with its reason and Check again.
+  // A relay tree normally uses its dot alone. A failed row says why, with Check again when it can retry.
   const quiet = machine.kind === "relay" && !noticed;
-  const unreached = row.word === "off" || row.word === "failed";
+  const failed = row.dot === "failed";
   // why, when the session does not say: what this page's check found (an off PC), or the PC's own word on its herdr
-  const reason = carrierWords?.reason ?? awayReason ?? (row.word === "off" ? outOfReachReason(row, null, t) : row.word === "failed" && machine.error !== null ? machineErrorText(machine.error, t) : null);
+  const reason = carrierWords?.reason ?? awayReason ?? (row.word === "off" ? outOfReachReason(row, null, t) : failed && machine.error !== null ? machineErrorText(machine.error, t) : null);
   // a removed PC's tree says so with its one way back, Add back, where another would offer Check again
-  const showRecheckLine = (quiet ? unreached : away !== null) || row.retryOpen !== undefined || row.addBack !== undefined;
+  const showRecheckLine = (quiet ? row.word === "off" || failed : away !== null) || row.retryOpen !== undefined || row.addBack !== undefined;
   const quietWords = reason ? `${words} · ${reason}` : words;
   const closeMenu = useCallback(() => setMenu(null), []);
   const endRename = (save: boolean) => {

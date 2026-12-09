@@ -44,7 +44,7 @@ export interface PcRowFacts {
 
 type GateFacts = PcRowFacts & { readonly pc: MyPc; readonly here: PcOpenHere };
 type DisplayOnly = PcRowFacts & { readonly here?: never };
-export type PcRowWord = "on" | "off" | "seen" | "checking" | "unknown" | "update" | "removed" | "connecting" | "reconnecting" | "failed" | "disconnected" | "approval";
+export type PcRowWord = "on" | "off" | "seen" | "checking" | "unknown" | "update" | "removed" | "connecting" | "reconnecting" | "failed" | "pairing-refused" | "disconnected" | "approval";
 
 export interface PcRow extends PcReachability {
   /** The open failure still relevant to this row, not one superseded by a definitive off check. */
@@ -62,7 +62,7 @@ export interface PcRow extends PcReachability {
 }
 
 const DOT: Readonly<Record<PcRowWord, PcRow["dot"]>> = {
-  disconnected: "offline", connecting: "checking", reconnecting: "checking", failed: "failed",
+  disconnected: "offline", connecting: "checking", reconnecting: "checking", failed: "failed", "pairing-refused": "failed",
   on: "ready", off: "offline", checking: "checking", update: "needs-you", approval: "needs-you", seen: undefined, unknown: undefined, removed: undefined,
 };
 
@@ -71,13 +71,21 @@ export function pcRowRank(pc: AccountFacts): number {
   return pc.outdated ? 1 : pc.offline ? 3 : pc.paired ? 0 : 2;
 }
 
+/** The PC refused the saved pairing, and no account-key open is replacing it. */
+function refusalShown(facts: PcRowFacts): boolean {
+  return facts.session?.pairingRefused === true && facts.accountFallback !== true;
+}
+
 function rowWord(facts: PcRowFacts, reach: PcReachability["reach"], firstCheck: boolean, failure: RelayFailure | undefined): PcRowWord {
-  // Removed > update > failure > session > check/directory. None of these words grants admission.
+  // Removed > update > the PC's refusal of the saved pairing > failure > session > check/directory: a refusal also
+  // outranks a check that found the PC off, unless the account key is reopening the PC (accountFallback), whose session
+  // word (after any reason the server knows) is the newer fact. None of these words grants admission.
   if (facts.removed) return "removed";
   if (facts.savedOutdated || failure === "needs-update" || facts.session?.update || facts.accountCheck?.state === "outdated") return "update";
   // `pc.outdated` is this device's own record of a version it saw too old (shell.tsx), not the directory's word: it
   // gives way only to a newer observation on the pairing itself (`savedOutdated` false) that the check confirms
   if (facts.pc?.outdated && (facts.savedOutdated === undefined || reach.kind === "unknown" || (reach.kind === "off" && reach.reason === "account"))) return "update";
+  if (refusalShown(facts)) return "pairing-refused";
   if (facts.failure && !facts.openReason) {
     // A newer definitive off check can replace the open failure even when a stale roster still says connected.
     return failure === undefined || failure === "pc-offline" ? "off" : "failed";
@@ -153,8 +161,8 @@ export function pcRow(facts: GateFacts | DisplayOnly): PcRow | (PcRow & { readon
   const status = pcReachability({ probe: facts.probe, accountOff: !facts.unread && facts.pc?.offline === true });
   const found = facts.probe?.kind === "checking" ? facts.probe.previous : facts.probe;
   const firstCheck = status.checking && status.reach.kind === "unknown" && status.reach.reason === "unchecked";
-  // A check that reached the relay and found no PC supersedes a kept open failure; an account hint alone does not.
-  const failure = facts.openReason !== undefined || (status.reach.kind === "off" && status.reach.reason === "pc") ? undefined : facts.failure;
+  // A saved pairing's explicit refusal or a check that found no PC supersedes a kept open failure; an account hint does not.
+  const failure = refusalShown(facts) || facts.openReason !== undefined || (status.reach.kind === "off" && status.reach.reason === "pc") ? undefined : facts.failure;
   // a removed PC's Add is the way back to it: offered when the PC is ready, as for any other
   const known = rowWord({ ...facts, removed: false }, status.reach, firstCheck, failure);
   const word = facts.removed ? "removed" : known;

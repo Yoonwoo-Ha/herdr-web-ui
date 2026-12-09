@@ -206,6 +206,7 @@ const BASE: Record<string, string> = {
   "The last health check failed. Last seen: herdr-core {version} · protocol {protocol}": "直近の状態確認に失敗しました。最後に確認した状態: herdr-core {version} · プロトコル {protocol}",
   "The health check failed": "状態確認に失敗しました",
   "Start herdr on this PC, or check HERDR_SOCKET.": "この PC で herdr を起動するか、HERDR_SOCKET を確認してください。",
+  "That PC removed this PC's access. Add it again with a new pairing link.": "相手の PC がこの PC のアクセスを取り消しました。新しいペアリングリンクで追加し直してください。",
   "The other PC's answer was larger than this app accepts": "別の PC の応答が、このアプリで受け取れるサイズを超えています",
   "The other PC's answer could not be read": "別の PC の応答を読み取れませんでした",
   "Can't add a PC right now. Try again in a moment.": "今は PC を追加できません。しばらくしてからもう一度お試しください。",

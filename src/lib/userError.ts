@@ -93,6 +93,7 @@ export function saysHerdrAway(words: string): boolean {
 export function machineErrorText(words: string, translateIn: Translate): string {
   const t = translateIn;
   const known: ReadonlyArray<[string, string]> = [
+    ["That PC removed this PC's access. Add it again with a new pairing link.", t("That PC removed this PC's access. Add it again with a new pairing link.")],
     ["The other PC's answer was larger than this app accepts", t("The other PC's answer was larger than this app accepts")],
     ["The other PC's answer could not be read", t("The other PC's answer could not be read")],
     ["Start Ovis on that PC, or start a new herdr here", t("Start Ovis on that PC, or start a new herdr here")],

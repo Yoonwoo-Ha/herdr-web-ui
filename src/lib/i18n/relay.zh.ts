@@ -8,6 +8,7 @@ export const RELAY_ZH: Record<string, string> = {
   "Unknown|pc state": "未知",
   "Off|pc state": "已关闭",
   "Could not reach this machine": "无法连接此机器",
+  "Pairing refused": "配对被拒绝",
   "The relay turned this device away. Wait a minute, then check again.": "中继拒绝了此设备的连接。请等一分钟后再检查。",
   "Last seen {when}.": "上次在线：{when}。",
   "Checked {when}.": "检查于：{when}。",

@@ -204,6 +204,7 @@ const BASE: Record<string, string> = {
   "The last health check failed. Last seen: herdr-core {version} · protocol {protocol}": "마지막 상태 확인에 실패했습니다. 마지막으로 확인한 상태: herdr-core {version} · 프로토콜 {protocol}",
   "The health check failed": "상태 확인에 실패했습니다",
   "Start herdr on this PC, or check HERDR_SOCKET.": "이 PC에서 herdr를 시작하거나 HERDR_SOCKET을 확인하세요.",
+  "That PC removed this PC's access. Add it again with a new pairing link.": "상대 PC가 이 PC의 접근을 해제했습니다. 새 페어링 링크로 다시 추가하세요.",
   "The other PC's answer was larger than this app accepts": "다른 PC의 응답이 이 앱이 받을 수 있는 크기보다 큽니다",
   "The other PC's answer could not be read": "다른 PC의 응답을 읽을 수 없습니다",
   "Can't add a PC right now. Try again in a moment.": "PC를 지금 추가할 수 없어요. 잠시 후 다시 시도하세요.",

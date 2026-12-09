@@ -208,6 +208,7 @@ const BASE: Record<string, string> = {
   "The last health check failed. Last seen: herdr-core {version} · protocol {protocol}": "最近一次状态检查失败。上次确认：herdr-core {version} · 协议 {protocol}",
   "The health check failed": "状态检查失败",
   "Start herdr on this PC, or check HERDR_SOCKET.": "请在此电脑上启动 herdr，或检查 HERDR_SOCKET。",
+  "That PC removed this PC's access. Add it again with a new pairing link.": "对方电脑已撤销此电脑的访问权限。请使用新的配对链接重新添加。",
   "The other PC's answer was larger than this app accepts": "另一台电脑的响应超出了此应用可接受的大小",
   "The other PC's answer could not be read": "无法读取另一台电脑的响应",
   "Can't add a PC right now. Try again in a moment.": "暂时无法添加 PC。请稍后再试。",

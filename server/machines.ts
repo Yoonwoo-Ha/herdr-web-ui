@@ -2431,6 +2431,8 @@ export class MachineManager {
     if (!runtime.windowKey && runtime.machine.kind === "relay" && keyRefused(cause)) runtime.machine.pairing_refused = true;
     // the other PC turned this one away for good (revoked it, say): trying again could only fail the same way
     if (error instanceof RelayPcRefused || error instanceof AddressPcRefused) {
+      // an end for another reason (a version or identity the PC cannot take) replaces an earlier refusal of its key
+      if (!keyRefused(cause)) this.clearPairingRefusal(runtime);
       runtime.machine.state = "error"; runtime.machine.action_required = null;
       this.emit();
       return;
