@@ -258,9 +258,13 @@ describe("pane layout routes: herdr's layout changes", () => {
         await Bun.sleep(100);
       }
     };
-    await paneSendText(root, `echo ${marker}`);
+    // typed with an empty "" inside, which the shell drops: no typed row, wrapped or not, reads as the marker
+    await paneSendText(root, `echo ${marker.slice(0, 4)}""${marker.slice(4)}`);
     await paneSendKeys(root, ["Enter"]);
-    await untilScreen((text) => text.includes(marker), "the marker on the root's screen");
+    // the typed command shows before the shell has taken the Enter: a clear then leaves that line drawn (the shell
+    // still holds it) and the output follows it. The output, the marker on a line of its own, comes after the
+    // Enter was taken: a clear after it is the last word on the screen
+    await untilScreen((text) => text.split("\n").some((line) => line.trim() === marker), "the marker's output on the root's screen");
     const response = await post("clear", { pane_id: root });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });
