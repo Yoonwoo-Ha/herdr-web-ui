@@ -18,7 +18,7 @@ export const WINDOW_PC_GRACE_MS = 15_000;
 export const windowPcId = (serverId: string): string => `account-${serverId}`;
 export const isWindowPc = (machineId: string): boolean => machineId.startsWith("account-");
 export const BRIDGE_PROTOCOL = 1;
-export const REMOTE_BUNDLE_VERSION = "59";
+export const REMOTE_BUNDLE_VERSION = "60";
 export interface PaneTarget { machine_id: string; pane_id: string }
 export type MachineState = "connecting" | "connected" | "reconnecting" | "disconnected" | "error";
 export interface SshTarget {
