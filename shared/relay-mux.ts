@@ -130,7 +130,7 @@ export const RESPONSE_HEADERS = [
   "x-server-time",
 ] as const;
 /** The only read-only routes a browser resource may load through a shell worker. */
-export const RELAY_RESOURCE_ROUTES = ["fs/file", "fs/favicon", "pane/conversation/image", "browser/results/[A-Za-z0-9_-]{1,64}"] as const;
+export const RELAY_RESOURCE_ROUTES = ["fs/file", "fs/favicon", "pane/conversation/image"] as const;
 /** Also stamped into the classic service worker, from this one allowlist. Never decode the query. */
 export const RELAY_RESOURCE_TARGET = `^/api/(?:machines/(?!(?:\\.|%2[eE]){1,2}/)(?:[A-Za-z0-9_!~*'().-]|%[0-9A-Fa-f]{2})+/)?(?:${RELAY_RESOURCE_ROUTES.join("|")})(?:\\?[^#\\r\\n]*)?$(?![\\s\\S])`;
 

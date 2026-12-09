@@ -99,11 +99,8 @@ describe("environments", () => {
     for (const name of ["HERDR_PLUGIN_ROOT", "OVIS_MANAGED", "HERDR_SOCKET", "OVIS_TOKEN"]) expect(env).not.toHaveProperty(name);
   });
 
-  it("passes the built-in browser's endpoint file only when the app names one, never one it was started with", async () => {
-    const inherited = { OVIS_BROWSER_CDP: "/elsewhere/cdp.json" };
-    expect(await serverEnv(inherited, { hc: "/hc", stateDir: "/s", port: 1 })).not.toHaveProperty("OVIS_BROWSER_CDP");
-    expect(await serverEnv(inherited, { hc: "/hc", stateDir: "/s", port: 1, browserDoor: "/app/cdp.json" })).toHaveProperty("OVIS_BROWSER_CDP", "/app/cdp.json");
-    expect(await serverEnv(inherited, { hc: "/hc", stateDir: "/s", port: 1, commandDir: "/app/cli" })).toHaveProperty("OVIS_TERMINAL_COMMAND_DIR", "/app/cli");
+  it("passes the terminal command folder when the app names one", async () => {
+    expect(await serverEnv({}, { hc: "/hc", stateDir: "/s", port: 1, commandDir: "/app/cli" })).toHaveProperty("OVIS_TERMINAL_COMMAND_DIR", "/app/cli");
   });
 
   it("passes the own window's secret only when the app made one, never one it was started with", async () => {

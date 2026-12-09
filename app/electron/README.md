@@ -51,8 +51,7 @@ when the Ovis pages have it (Korean, Japanese, Chinese; `src/text.ts`), English 
   default browser. A blank window a page opens for a sign-in sends its address to the default
   browser and closes. Only the microphone (dictation, never the camera), the clipboard,
   notifications and full screen are granted, and only to the server's own pages.
-- **Browser for links** (Settings → Chat → Files; until one is chosen, the built-in browser while it
-  is on and the system default otherwise): a web link the
+- **Browser for links** (Settings → Chat → Files; the system default unless one is chosen): a web link the
   page opens (`kind` link in `src/lib/externalLink.ts`, through the `ovisBrowsers` bridge) opens in
   the browser chosen there; sign-ins, Ovis pages and mailto stay with the default browser.
   `src/browsers.ts` lists the browsers: Linux's `.desktop` files that take https, Windows'

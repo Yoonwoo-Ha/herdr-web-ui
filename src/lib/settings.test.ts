@@ -1782,13 +1782,6 @@ it("keeps each agent's permission only where its launch takes it, and none by de
   expect(sanitizeSettings({}).agentPermissions).toEqual({});
 });
 
-it("keeps a known browser tool only for an agent that takes one, none by default", () => {
-  expect(DEFAULT_SETTINGS.agentBrowserTools).toEqual({});
-  expect(sanitizeSettings({ agentBrowserTools: { claude: "playwright", copilot: "chrome-devtools", grok: "playwright", codex: "npx evil" } }).agentBrowserTools)
-    .toEqual({ claude: "playwright", copilot: "chrome-devtools" });
-  expect(sanitizeSettings({ agentBrowserTools: "playwright" }).agentBrowserTools).toEqual({});
-});
-
 it("keeps pi's approvals on unless turned off", () => {
   expect(DEFAULT_SETTINGS.piApprovals).toBe(true);
   expect(sanitizeSettings({ piApprovals: false }).piApprovals).toBe(false);

@@ -71,7 +71,7 @@ irm https://ovis.sh/install.ps1 | iex
 - **真正的终端，一键即达。** 手机上还有按键栏。
 - **随时随地启动新智能体。** 在桌面或手机上选好文件夹即可。
 - **所有工作区，一个列表。** 也包括通过中继或 SSH 连接的你的其他电脑。
-- **用你选的浏览器。** 在 **设置 → 浏览器** 中给 Claude Code、Codex 或 GitHub Copilot 配上浏览器工具（Chrome DevTools MCP 或 Playwright MCP），桌面应用也能用你选的浏览器打开链接。
+- **用你选的浏览器打开链接。** 桌面应用可以用你选的浏览器打开网页链接（**设置 → 聊天 → 文件**）。
 
 [全部功能 →](docs/guide.md#features)
 

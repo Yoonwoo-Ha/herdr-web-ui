@@ -1,6 +1,6 @@
 import { expect, it } from "bun:test";
 import { CONTENT_SECURITY_POLICY } from "../../../server/static.ts";
-import { desktopRelays, onPcPage, widenedHeaders, withRelays } from "./relayPages.ts";
+import { desktopRelays, onPcPage, serverFrame, serverRequest, widenedHeaders, withRelays } from "./relayPages.ts";
 
 const ID = "0123456789abcdef0123456789abcdef";
 
@@ -41,4 +41,28 @@ it("knows a PC's page of the app's own server, and nothing else", () => {
   expect(onPcPage(`http://127.0.0.1:9999/s/${ID}/`, origin)).toBe(false);
   expect(onPcPage(`${origin}/s/${ID}/`, null)).toBe(false);
   expect(onPcPage("file:///connect.html", origin)).toBe(false);
+});
+
+const server = "http://127.0.0.1:4321";
+
+it("answers the window secret to the server's own top page only", () => {
+  expect(serverFrame({ parent: null, origin: server, url: `${server}/?ws=a` }, server)).toBe(true);
+  // a subframe of it, a file's HTML in an opaque origin, another site, no server yet, no frame
+  expect(serverFrame({ parent: {}, origin: server, url: `${server}/x` }, server)).toBe(false);
+  expect(serverFrame({ parent: null, origin: "null", url: `${server}/api/file?path=a.html` }, server)).toBe(false);
+  expect(serverFrame({ parent: null, origin: "https://evil.example", url: "https://evil.example/" }, server)).toBe(false);
+  expect(serverFrame({ parent: null, origin: server, url: "https://evil.example/" }, server)).toBe(false);
+  expect(serverFrame({ parent: null, origin: server, url: `${server}/` }, null)).toBe(false);
+  expect(serverFrame(null, server)).toBe(false);
+});
+
+it("marks the window's requests to its own server, its WebSocket included, and nothing else", () => {
+  expect(serverRequest(`${server}/api/machines`, server)).toBe(true);
+  expect(serverRequest("ws://127.0.0.1:4321/ws", server)).toBe(true);
+  expect(serverRequest("wss://127.0.0.1:4321/ws", "https://127.0.0.1:4321")).toBe(true);
+  expect(serverRequest("ws://127.0.0.1:4322/ws", server)).toBe(false);
+  expect(serverRequest("wss://127.0.0.1:4321/ws", server)).toBe(false);
+  expect(serverRequest("https://evil.example/", server)).toBe(false);
+  expect(serverRequest(`${server}/`, null)).toBe(false);
+  expect(serverRequest("not a url", server)).toBe(false);
 });

@@ -12,9 +12,7 @@ import { onSettingsHistory, recordSettings, settingsEntry, settingsLevels, type 
 import { foldSettingsText, SettingsQuery, settingsQueryWords } from "./SettingsControls.tsx";
 import type { UpdatesModel } from "../lib/updates.ts";
 import type { UserError } from "../lib/userError.ts";
-import { LOCAL_MACHINE, type HerdrCoreFacts, type HerdrRuntimeFacts, type Machine, type MachineSettings } from "../../shared/machines.ts";
-import { DESKTOP_APP_UPDATES } from "../../shared/update.ts";
-import { ownWindowHere } from "../lib/account/addThisPc.ts";
+import type { HerdrCoreFacts, HerdrRuntimeFacts, Machine, MachineSettings } from "../../shared/machines.ts";
 import { fetchMemory, machineRequest } from "../lib/api.ts";
 import type { PushActionResult } from "../lib/pushHealth.ts";
 import type { HealthAuth } from "../../shared/protocol.ts";
@@ -30,7 +28,6 @@ import { ShortcutsPage } from "./SettingsShortcutsPage.tsx";
 import { DEVICES_SECTION, DevicesPage } from "./SettingsDevicesPage.tsx";
 import { AboutPage } from "./SettingsAboutPage.tsx";
 import { ThisPcRuntime } from "./SettingsEnvironmentsPage.tsx";
-import { BrowserPage } from "./SettingsBrowserPage.tsx";
 import { ModelsPage, PermissionsPage, UsagePage } from "./SettingsAgentTopics.tsx";
 import { AgentCallsPage } from "./AgentCallsRows.tsx";
 import { useMachineId } from "../lib/machineContext.tsx";
@@ -43,7 +40,6 @@ import { CrashProbe, RegionCrash } from "./AppCrash.tsx";
 import { RenderBoundary } from "./RenderBoundary.tsx";
 import { requestedSettingsPage, requestSettingsPage } from "../lib/paletteSettings.ts";
 import { currentSettingsPage } from "../lib/deepLink.ts";
-import "./BrowserPanel.css";
 
 export interface SettingsDialogProps {
   open: boolean;
@@ -116,10 +112,10 @@ function shownBy(entry: SettingsLevel | null): { page: SettingsPage | null; keyB
   return page === null && entry.page !== null ? null : { page, keyBar: entry.keyBar && page === "terminal" };
 }
 
-const MOVED_GROUPS: Readonly<Record<string, string>> = { "agent-claude": "agent-models", "agent-codex": "agent-models", phone: "devices", remote: "devices", portal: "devices", "chat-more": "conversation" };
+const MOVED_GROUPS: Readonly<Record<string, string>> = { "agent-claude": "agent-models", "agent-codex": "agent-models", phone: "devices", remote: "devices", portal: "devices", "chat-more": "conversation", links: "file-viewer" };
 
 /** the groups that left a page for one of their own: a link or a request for the old page lands on the new one */
-const MOVED_TO_PAGE: Readonly<Record<string, SettingsPage>> = { connect: "environments", "plan-limits": "usage", "other-accounts": "usage", "usage-connection": "usage", "agent-claude": "models", "agent-codex": "models", runtime: "runtime", account: "environments", pcs: "environments", remote: "environments", portal: "environments", "connect-others": "environments", "sidebar-pcs": "environments", "remote-more": "environments", links: "browser", "agent-browser-tools": "browser", "agent-calls": "agent-calls" };
+const MOVED_TO_PAGE: Readonly<Record<string, SettingsPage>> = { connect: "environments", "plan-limits": "usage", "other-accounts": "usage", "usage-connection": "usage", "agent-claude": "models", "agent-codex": "models", runtime: "runtime", account: "environments", pcs: "environments", remote: "environments", portal: "environments", "connect-others": "environments", "sidebar-pcs": "environments", "remote-more": "environments", "agent-calls": "agent-calls" };
 
 function pageOf(page: SettingsPage | null, section: string | null | undefined): SettingsPage | null {
   const moved = section ? MOVED_TO_PAGE[section] : undefined;
@@ -225,7 +221,7 @@ function OpenSettingsDialog({ section = null, linkPage = null, linkSection = nul
   const shown = useRef<{ page: SettingsPage | null; keyBar: boolean } | null>(null);
   const following = useRef<{ group: HTMLElement; page: SettingsPage | null } | null>(null);
   const awaited = useRef<{ named: string; page: SettingsPage | null } | null>(null);
-  const label = (id: SettingsPage): string => t(id === "appearance" ? "Appearance" : id === "chat" ? "Chat" : id === "terminal" ? "Terminal" : id === "alerts" ? "Alerts" : id === "agents" ? "Agents" : id === "agent-calls" ? "Agent calls" : id === "memory" ? "Memory|notes" : id === "shortcuts" ? "Shortcuts" : id === "runtime" ? "Runtime" : id === "environments" ? "PCs & devices" : id === "permissions" ? "Permissions" : id === "models" ? "Models" : id === "usage" ? "Usage" : id === "browser" ? "Browser" : id === "experimental" ? "Experimental" : "About");
+  const label = (id: SettingsPage): string => t(id === "appearance" ? "Appearance" : id === "chat" ? "Chat" : id === "terminal" ? "Terminal" : id === "alerts" ? "Alerts" : id === "agents" ? "Agents" : id === "agent-calls" ? "Agent calls" : id === "memory" ? "Memory|notes" : id === "shortcuts" ? "Shortcuts" : id === "runtime" ? "Runtime" : id === "environments" ? "PCs & devices" : id === "permissions" ? "Permissions" : id === "models" ? "Models" : id === "usage" ? "Usage" : id === "experimental" ? "Experimental" : "About");
   const openPage = (id: SettingsPage): void => { setKeyBarOpen(false); setChosen(id); };
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
@@ -398,10 +394,6 @@ function OpenSettingsDialog({ section = null, linkPage = null, linkSection = nul
         onShowDevicesFromSearch={() => openFromSearch("environments", [DEVICES_SECTION])}
         machines={machines} pcSettings={pcSettings} pcSettingsError={pcSettingsError} onPcSettings={(patch) => void updatePcSettings(patch)} />;
       case "agent-calls": return <AgentCallsPage watching={auth?.role === "watch"} />;
-      // on another device the browsers listed are this PC's, so its name is said; a server that is part of the desktop
-      // app (its update status says so) has that app's built-in browser for its Ovis browser
-      case "browser": return <BrowserPage pcName={auth === null || ownWindowHere(auth) ? null : machines.find((machine) => machine.id === LOCAL_MACHINE)?.name ?? null}
-        appPc={updates.status?.blocked_reason === DESKTOP_APP_UPDATES} />;
       case "permissions": return <PermissionsPage watching={auth?.role === "watch"} />;
       case "models": return <ModelsPage />;
       case "usage": return <>

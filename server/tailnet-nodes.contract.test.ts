@@ -8,7 +8,6 @@ import { exportAccountKey, newRecordId } from "../shared/account-records.ts";
 import { PcAccountState } from "./account/pc-binding.ts";
 import { bounded } from "./relay/test-helpers.ts";
 import { DeviceStore } from "./devices.ts";
-import { MachineManager } from "./machines.ts";
 import { createServer } from "./index.ts";
 import { privateStateFs } from "./private-state.ts";
 import { handleTailnetNodeRequest, mergeTailnetNodes, TAILNET_NODES_FILE, tailnetNodeGate, TailnetNodes } from "./tailnet-nodes.ts";
@@ -131,25 +130,6 @@ describe("owner decision #13: a device removed on the PC stays out over Tailscal
       expect([event.code, event.reason]).toEqual([1008, "Device access revoked"]);
       expect(laptop.readyState).toBe(WebSocket.OPEN);
     } finally { tablet.close(); laptop.close(); }
-  });
-
-  it("closes a live watch of another PC's browser the moment its node is blocked, as /ws", async () => {
-    // another PC that keeps the watch open, reached through this one
-    const other = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (request, instance) => instance.upgrade(request) ? undefined : new Response(null, { status: 426 }), websocket: { message() {} } });
-    const endpoint = spyOn(MachineManager.prototype, "endpoint").mockImplementation((id) => id === "remote" ? { url: `http://127.0.0.1:${other.port}`, token: "remote" } : undefined);
-    const pc = start(stateDir("live-watch"));
-    try {
-      expect(await pc.auth(over("100.64.0.10"))).toMatchObject({ authenticated: true, via: "tailscale" });
-      const watch = new WebSocket(`${pc.base.replace("http", "ws")}/api/machines/remote/browser/live?tab=T1`, { headers: over("100.64.0.10") } as unknown as string[]);
-      await bounded(new Promise((resolve, reject) => { watch.addEventListener("open", resolve, { once: true }); watch.addEventListener("close", reject, { once: true }); }), 5000);
-      const closed = new Promise<CloseEvent>((resolve) => watch.addEventListener("close", resolve, { once: true }));
-      expect((await pc.post("/api/devices/tailnet-nodes/block", { ids: ["nTablet2CNTRL"] })).status).toBe(200);
-      const event = await bounded(closed, 5000);
-      expect([event.code, event.reason]).toEqual([1008, "Device access revoked"]);
-    } finally {
-      endpoint.mockRestore();
-      other.stop(true);
-    }
   });
 
   it.each([["by the owner's login", over], ["tagged", tagged]] as const)("pairing a removed device again with a code lets its node (%s) back in after restart (#5022)", async (_, via) => {

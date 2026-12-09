@@ -1,14 +1,38 @@
 import { refuse } from "../../shared/harness-tool.ts";
-import { dirname, join } from "node:path";
-import { BROWSER_TOOL_SERVER, BUILT_IN_BROWSER_TOOL, browserToolChoices, browserToolCommand, isBrowserToolAgent, mcpLaunchArgs, mcpLaunchConfig, takesMcpArgs, withBrowserToolArgs, type BuiltInBrowserLaunch } from "../../shared/browser-tools.ts";
-import { coreConnection, hcMachine, terminalPath } from "../herdr-core/runtime.ts";
-import { paneProofOffered } from "./pane-proof.ts";
+import { join } from "node:path";
+import { coreConnection, hcMachine } from "../herdr-core/runtime.ts";
 import { capabilities } from "../runtime/capabilities.ts";
 import type { AgentToolHub } from "./hub.ts";
 import { privateDir, writePrivate } from "./runs.ts";
-import { projectSafeCommand } from "../entries.ts";
 import { lockSessionResume, resumeSessionId, type ResumeLock } from "../session-resume.ts";
 import type { PaneInfo } from "../../shared/herdr-api.generated.ts";
+
+/** Agents that take an MCP server on their command line without editing the user's settings files. */
+export const MCP_ARGS_AGENTS = ["claude", "codex", "copilot"] as const;
+export type McpArgsAgent = (typeof MCP_ARGS_AGENTS)[number];
+export const takesMcpArgs = (kind: string): kind is McpArgsAgent => (MCP_ARGS_AGENTS as readonly string[]).includes(kind);
+
+interface LaunchServer { readonly name: string; readonly command: string; readonly args: readonly string[] }
+export function mcpLaunchConfig(agent: Exclude<McpArgsAgent, "codex">, servers: readonly LaunchServer[]): string {
+  return `${JSON.stringify({ mcpServers: Object.fromEntries(servers.map(({ name, command, args }) => [name,
+    agent === "claude" ? { type: "stdio", command, args } : { type: "local", command, args, tools: ["*"] }])) }, null, 2)}\n`;
+}
+/** Preserve the literal form for PowerShell; a path containing a quote needs TOML's escaped form. */
+const literal = (text: string): string => /['\u0000-\u001f\u007f]/.test(text) ? JSON.stringify(text) : `'${text}'`;
+
+export function mcpLaunchArgs(agent: McpArgsAgent, servers: readonly LaunchServer[], file: string): string[] {
+  if (agent === "claude") return ["--mcp-config", file];
+  if (agent === "copilot") return ["--additional-mcp-config", `@${file}`];
+  return servers.flatMap(({ name, command, args }) => [
+    "-c", `mcp_servers.${name}.command=${literal(command)}`, "-c", `mcp_servers.${name}.args=[${args.map(literal).join(",")}]`,
+  ]);
+}
+
+/** `args` with `added` put before a `--` that ends the options (Codex's prompt follows it), else at the end. */
+function withLaunchArgs(args: readonly string[], added: readonly string[]): string[] {
+  const end = args.indexOf("--");
+  return end < 0 ? [...args, ...added] : [...args.slice(0, end), ...added, ...args.slice(end)];
+}
 
 /**
  * Agents that take the relay from an extension Ovis writes for the launch and adds with `-e <file>`, which loads it for
@@ -109,8 +133,7 @@ export async function markLocalAgentLaunch(pane: string, platform: string): Prom
   await coreConnection().call("terminal.label", { terminal: pane, labels: { [OVIS_AGENT_LAUNCH_LABEL]: "1" } });
   hub?.runs.forgetPaneRun(pane);
 }
-/** `builtIn` issues the desktop app's built-in browser launch (server/agent-launch.ts), asked only when it is the agent's choice; null leaves the tool out. */
-export function launchHarnessTool(pane: string, kind: string, options: { args?: string[]; platform: string; browsers: unknown; builtIn?: () => BuiltInBrowserLaunch | null }) {
+export function launchHarnessTool(pane: string, kind: string, options: { args?: string[]; platform: string }) {
   if (!hub || hcMachine() !== null || !capabilities().acpChildren || options.platform === "win32") return null;
   const extension = Object.hasOwn(EXTENSION_AGENTS, kind) ? EXTENSION_AGENTS[kind] : null;
   if (!(extension || takesMcpArgs(kind)) || hub.setting.level === "off") return null;
@@ -118,14 +141,6 @@ export function launchHarnessTool(pane: string, kind: string, options: { args?: 
   try {
     const relay = hub.command(r.tokenFile);
     const tools = [{ name: relay.name, command: relay.command, args: relay.args }];
-    const browser = isBrowserToolAgent(kind) ? browserToolChoices(options.browsers)[kind] : undefined;
-    // the built-in browser comes through this door's own browser calls; its grant is issued for the agent's environment
-    if (browser === BUILT_IN_BROWSER_TOOL) options.builtIn?.();
-    else if (browser !== undefined && browser !== "none" && !npxFound()) console.warn(`browser tool: not added to ${kind}: it is started with npx, which neither this server nor its terminals find (install Node.js)`);
-    else if (browser !== undefined && browser !== "none") {
-      const [command, ...rest] = browserToolCommand(browser, options.platform);
-      tools.push({ name: BROWSER_TOOL_SERVER, command, args: rest });
-    }
     let args: string[];
     if (takesMcpArgs(kind)) {
       let file = "";
@@ -133,7 +148,7 @@ export function launchHarnessTool(pane: string, kind: string, options: { args?: 
         file = privateFile(hub, `${r.id}.json`);
         writePrivate(file, mcpLaunchConfig(kind, tools));
       }
-      args = withBrowserToolArgs(options.args ?? [], mcpLaunchArgs(kind, tools, file));
+      args = withLaunchArgs(options.args ?? [], mcpLaunchArgs(kind, tools, file));
     } else {
       const file = privateFile(hub, `${r.id}.js`);
       writePrivate(file, extensionSource(tools, extension!));
@@ -149,48 +164,6 @@ export function launchHarnessTool(pane: string, kind: string, options: { args?: 
     };
     return { id: r.id, args, cancel: r.cancel, socket: hub.address, tokenFile: r.tokenFile, confirmed };
   } catch (error) { r.cancel(); throw error; }
-}
-
-/**
- * Whether npx, which starts the MCP server of a browser tool's package, is on this server's PATH or the one its
- * terminals get from the login shell (an agent's shell may find Node through nvm when the server does not). Windows
- * finds `npx.cmd` through PATHEXT, as `cmd /c npx` does.
- */
-export function npxFound(): boolean {
-  // the herdr runtime's terminals take their PATH from herdr, and another machine's from that machine, neither of which
-  // this server reads: the tool is given there, as before
-  if (capabilities().attach !== "hc" || hcMachine() !== null) return true;
-  return [process.env["PATH"], terminalPath()].some((path) => path !== undefined && path !== "" && Bun.which("npx", { PATH: path }) !== null);
-}
-
-/**
- * The `ovis-agent` door with the browser calls alone (mcp.ts PaneDoor), for an agent this PC starts with the built-in
- * browser while its agent tools give it no door (they are off): its calls are made as the pane it runs in. Null where
- * this PC has no agent tool socket (Windows, a server on another machine of the core).
- */
-export function browserPaneDoor(platform: string): { name: string; command: string; args: string[] } | null {
-  // a door whose pane cannot be proved here (Windows, Linux before 6.5) would list calls it can never make
-  if (!hub || hcMachine() !== null || !paneProofOffered(platform)) return null;
-  const [command, ...args] = projectSafeCommand("agent-mcp");
-  return command ? { name: "ovis-agent", command, args: [...args, "--socket", hub.address, "--pane"] } : null;
-}
-
-/**
- * The arguments that give an agent of a launch extension the built-in browser alone, for a launch without the agent tools
- * (they are off): its own extension with the browser door, written at `file`; where this PC has no agent tool socket,
- * Playwright MCP on the browser's endpoint, while npx is there to start it. Null for an agent that takes no extension.
- */
-export function browserExtension(kind: string, file: string, builtIn: BuiltInBrowserLaunch, platform: string): string[] | null {
-  const fields = Object.hasOwn(EXTENSION_AGENTS, kind) ? EXTENSION_AGENTS[kind]! : null;
-  if (fields === null) return null;
-  const door = browserPaneDoor(platform);
-  const playwright = door === null && npxFound()
-    ? (([command, ...args]) => ({ name: BROWSER_TOOL_SERVER, command, args }))(browserToolCommand(BUILT_IN_BROWSER_TOOL, platform, builtIn)) : null;
-  const server = door ?? playwright;
-  if (server === null) return null;
-  privateDir(dirname(file));
-  writePrivate(file, extensionSource([server], fields));
-  return ["-e", file];
 }
 
 function privateFile(current: AgentToolHub, name: string): string {

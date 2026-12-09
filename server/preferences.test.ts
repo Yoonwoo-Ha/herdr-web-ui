@@ -181,16 +181,14 @@ describe("shared preferences", () => {
     expect(store.get().settings).toEqual(expected);
   });
 
-  // #5263 review: a stale save took another server's settings without telling the listeners, so devices kept
-  // hearing of a browser turned off there while it had been turned on
   it("tells its listeners of the settings another server on its folder saved, which a stale save takes", () => {
     const dir = root();
     const store = new PreferenceStore(dir);
     const heard: unknown[] = [];
-    store.subscribe((preferences) => heard.push(preferences.settings.builtInBrowser));
-    new PreferenceStore(dir).set({ settings: { builtInBrowser: true } });
+    store.subscribe((preferences) => heard.push(preferences.settings.autoSendQueued));
+    new PreferenceStore(dir).set({ settings: { autoSendQueued: true } });
     expect(() => store.set({ settings: { showThinking: false } }, 0)).toThrow();
-    expect([store.get().settings.builtInBrowser, heard]).toEqual([true, [true]]);
+    expect([store.get().settings.autoSendQueued, heard]).toEqual([true, [true]]);
   });
 
   it("serves the default policy without storing it, keeps only shared names, and survives a restart", async () => {

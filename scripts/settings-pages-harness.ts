@@ -1,7 +1,7 @@
 import type { Page } from "playwright-core";
 import { pressInSettings, sheetRisen } from "./settings-page.ts";
 
-const PAGES = ["Appearance", "Chat", "Terminal", "Alerts", "Shortcuts", "Agents", "Permissions", "Models", "Usage", "Browser", "Runtime", "PCs & devices", "Experimental", "About"];
+const PAGES = ["Appearance", "Chat", "Terminal", "Alerts", "Shortcuts", "Agents", "Permissions", "Models", "Usage", "Runtime", "PCs & devices", "Experimental", "About"];
 const SETTINGS = { language: "en", showUsage: true, voiceInput: true, showQuickReplies: true, fileOpen: "panel" };
 
 const dialogOf = (page: Page) => page.getByRole("dialog", { name: "Settings", exact: true });

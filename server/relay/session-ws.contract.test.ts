@@ -318,7 +318,7 @@ it("keeps a socket open past the deadline its /api/ route set before the upgrade
   const clock = new TestClock();
   const { link } = await connection(f, "drive", {
     clock,
-    // as dispatch.ts gives every /api/ request a deadline before a route of it upgrades (a live watch of a browser tab)
+    // as dispatch.ts gives every /api/ request a deadline before a route of it upgrades
     dispatch: (request, context) => {
       context.timeout(request, 60);
       return handleRequest(new Request(new URL("/ws", request.url), { headers: request.headers }), context);
@@ -326,7 +326,7 @@ it("keeps a socket open past the deadline its /api/ route set before the upgrade
   });
   const resets: string[] = [];
   link.onFrame = (frame) => { if (frame.type === FrameType.RESET) resets.push(frame.payload.code); };
-  const socket = link.openSocket("/api/browser/live?tab=T1");
+  const socket = link.openSocket("/api/machines/remote/ws");
   await socket.opened;
   clock.advance(61_000);
   socket.send({ type: "ping", id: 7 });

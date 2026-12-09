@@ -338,4 +338,6 @@ export const DEVICES_JA: Record<string, string> = {
   "The Tailscale devices could not be kept out. Try again.": "Tailscale デバイスを締め出せませんでした。もう一度試してください。",
   "Nothing was revoked. Try again.": "何も取り消されていません。もう一度試してください。",
   "Remove them on that PC, or from a device that was added to that PC before them.": "そのPCで削除するか、それらより前にそのPCに追加したデバイスから削除してください。",
+  "Choose…": "選ぶ…",
+  "Stop": "停止",
 };

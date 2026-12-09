@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AppWindow, AudioLines, Brain, ClipboardPaste, CornerDownLeft, FileClock, FilePen, Languages, Layers, ListCollapse, MessageSquareReply, Mic, MoveHorizontal, PanelRight, Plus, Send, Sparkles, TextCursorInput, WandSparkles, WrapText, X, type LucideIcon } from "lucide-react";
+import { AppWindow, AudioLines, Brain, ClipboardPaste, CornerDownLeft, ExternalLink as ExternalLinkIcon, FileClock, FilePen, Globe, Languages, Layers, ListCollapse, MessageSquareReply, Mic, MoveHorizontal, PanelRight, Plus, Send, Sparkles, TextCursorInput, WandSparkles, WrapText, X, type LucideIcon } from "lucide-react";
 
 import { FILE_OPEN_TARGETS } from "../lib/filePresentation.ts";
+import { WEB_LINK_TARGETS } from "../lib/webPanel.ts";
+import { canReuseExternalLinkTab } from "../lib/externalLink.ts";
 import { CHAT_WIDTHS, DEFAULT_SETTINGS, QUICK_REPLIES_MAX, QUICK_REPLY_MAX_CHARS, DICTATION_LANGUAGES, VOICE_BUTTONS, VOICE_ENGINES, enterSendsOn, useSettings, forgetPaneViews, type DictationLanguage, type VoiceButton } from "../lib/settings.ts";
 import { useLocale, useT } from "../lib/i18n.ts";
 import { FilesPanelRow } from "./FilesPanelRow.tsx";
+import { LinkBrowserRow } from "./LinkBrowserRow.tsx";
 import { SettingsBare, Segmented, SettingsFold, SettingsGroup, SettingsRow, SettingsSelect, Toggle, useTouchPhone } from "./SettingsControls.tsx";
 import { fetchVoiceStatus, saveVoiceConfig } from "../lib/api.ts";
 import type { VoiceStatus } from "../../shared/voice.ts";
@@ -19,7 +22,6 @@ const WRAP_PREVIEW_CODE = "const total = items.reduce(sum, 0);";
 
 export function ChatPage() {
   const { settings, update } = useSettings();
-  // outside the desktop app, which lends its own built-in browser
   const t = useT();
   const touch = useMediaQuery("(pointer: coarse)");
   const filePanelAvailable = useMediaQuery(FILE_PANEL_DOCK_QUERY);
@@ -99,16 +101,19 @@ export function ChatPage() {
         </div>}
       </SettingsGroup>
 
-      {/* a narrow screen opens every file in a popup: the choice, the group's one row, is left out there */}
-      {filePanelAvailable && <SettingsGroup title={t("Files")} section="file-viewer">
-        <SettingsRow icon={PanelRight} label={t("Open files")} description={t("Where a file opens when you press its name in the chat, the terminal or Files; the viewer's header button then moves an open file. Beside the pane is for text and code on a wide window: pictures, PDFs and folders always open in a popup.")} wide reset={["fileOpen"]}>
+      <SettingsGroup title={t("Files")} section="file-viewer">
+        {filePanelAvailable && <SettingsRow icon={PanelRight} label={t("Open files")} description={t("Where a file opens when you press its name in the chat, the terminal or Files; the viewer's header button then moves an open file. Beside the pane is for text and code on a wide window: pictures, PDFs and folders always open in a popup.")} wide reset={["fileOpen"]}>
           <Segmented label={t("Open files")} value={settings.fileOpen} onChange={(fileOpen) => update({ fileOpen })} options={FILE_OPEN_TARGETS.map((fileOpen) => ({ value: fileOpen, label: fileOpen === "panel" ? t("Beside the pane") : t("In a popup") }))} />
+        </SettingsRow>}
+        <SettingsRow icon={Globe} label={t("Web links")} description={t(filePanelAvailable ? "Where a web address opens when you click it; Shift-click opens it the other way. Only a page this PC serves, such as a dev server on localhost, can open beside the pane: any other site opens in a new tab." : "Where a web address opens when you press it; Shift-click opens it the other way. Only a page this PC serves, such as a dev server on localhost, can open in the app: any other site opens in a new tab.")} wide reset={["webLinks"]}>
+          <Segmented label={t("Web links")} value={settings.webLinks} onChange={(webLinks) => update({ webLinks })} options={WEB_LINK_TARGETS.map((webLinks) => ({ value: webLinks, label: webLinks === "panel" ? t(filePanelAvailable ? "Beside the pane" : "In the app") : t("In a new tab") }))} />
         </SettingsRow>
-      </SettingsGroup>}
+        <LinkBrowserRow />
+      </SettingsGroup>
 
       <VoiceMain />
 
-      <SettingsFold kind="more" keys={["autoSendQueued", "wrapCode", "editTextFiles", "reopenFileOnReturn", "filesPanel", ...(settings.voiceInput === "off" ? [] : ["voiceLanguage", "voiceEngine", "voicePolishChat", "voicePolishTerminal"] as const)]}>
+      <SettingsFold kind="more" keys={["autoSendQueued", "wrapCode", "editTextFiles", "reopenFileOnReturn", "filesPanel", "reuseExternalLinkTab", ...(settings.voiceInput === "off" ? [] : ["voiceLanguage", "voiceEngine", "voicePolishChat", "voicePolishTerminal"] as const)]}>
         <SettingsGroup title={t("Composer")} section="composer-more">
           <SettingsRow icon={Send} label={t("Send queued messages automatically")} description={t("On every device, a message sent while the agent is working goes by itself when the agent finishes. When off, it waits until you press Send now.")} reset={["autoSendQueued"]}>
             <Toggle label={t("Send queued messages automatically")} checked={settings.autoSendQueued} onChange={(autoSendQueued) => update({ autoSendQueued })} />
@@ -125,6 +130,10 @@ export function ChatPage() {
             <Toggle label={t("Reopen files on return")} checked={settings.reopenFileOnReturn} onChange={(reopenFileOnReturn) => update({ reopenFileOnReturn })} />
           </SettingsRow>
           <FilesPanelRow />
+          {canReuseExternalLinkTab() && <SettingsRow icon={ExternalLinkIcon} label={t("Reuse tab for external links")} description={t("Links that open outside Ovis reuse one browser tab and do not open a new one each time.")} reset={["reuseExternalLinkTab"]}
+            condition={<span className="settings-condition">{t("The site in that tab can see and navigate this Ovis tab.")}</span>}>
+            <Toggle label={t("Reuse tab for external links")} checked={settings.reuseExternalLinkTab} onChange={(reuseExternalLinkTab) => update({ reuseExternalLinkTab })} />
+          </SettingsRow>}
         </SettingsGroup>
         <VoiceMore />
       </SettingsFold>

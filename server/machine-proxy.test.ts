@@ -3,10 +3,10 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { agentRowTokens } from "./herdr-sidebar.ts";
 import { handleMachineRequest } from "./machine-api.ts";
 import type { MachineManager } from "./machines.ts";
+const LARGE_DOWNLOAD = 64 * 1024 * 1024 + 1;
 
 const asked: (string | null)[] = [];
 /** one byte past REMOTE_LIMITS.proxy */
-const LARGE_DOWNLOAD = 64 * 1024 * 1024 + 1;
 const promptAsked: (string | null)[] = [];
 const PLAN_CARD = { id: "claude-plan:abc", agent: "claude", kind: "plan", title: "Plan", question: "Would you like to proceed?", options: [{ label: "Yes", description: null }], multi_select: false, custom_option_index: null };
 const historyAsked: (string | null)[] = [];
@@ -47,9 +47,9 @@ const remote = Bun.serve({
     if (path === "/api/fs/file" && new URL(request.url).searchParams.get("path")?.endsWith(".html")) {
       return new Response("<script>parent.document.title = 'ran'</script>", { headers: { "content-type": "text/html", "content-security-policy": "script-src *", "x-content-type-options": "sniff" } });
     }
+    // a file may be larger than any answer this server holds
+    if (path === "/api/fs/file" && new URL(request.url).searchParams.get("path")?.endsWith("big.bin")) return new Response(new Uint8Array(LARGE_DOWNLOAD), { headers: { "content-type": "application/octet-stream", "content-disposition": "attachment; filename*=UTF-8''big.bin" } });
     if (path === "/api/fs/file") return new Response("%PDF-1.7", { headers: { "content-type": "application/pdf" } });
-    // what an agent's tab downloaded may be larger than any answer this server holds (a browser keeps up to 200 MiB)
-    if (path === "/api/browser/results/big") return new Response(new Uint8Array(LARGE_DOWNLOAD), { headers: { "content-type": "application/octet-stream", "content-disposition": "attachment; filename*=UTF-8''big.bin" } });
     if (path === "/api/session") return Response.json({ snapshot: { workspaces: [], tabs: [], panes: [{ pane_id: "w1:p1", workspace_id: "w1", tab_id: "t1", agent: "claude", tokens: { quota: "off · private", eta: "soon" } }], agents: [] } });
     if (path === "/api/sessions/history") {
       historyAsked.push(request.headers.get("authorization"));
@@ -258,8 +258,8 @@ it("never asks a PC for a repository's checkouts for a watching device (#2250)",
   expect(worktreesAsked).toEqual(["/api/worktree/list"]);
 });
 
-it("passes on what an agent's tab of a PC's own browser downloaded as it comes, past the size of an answer held here", async () => {
-  const response = await handleMachineRequest(new Request("http://127.0.0.1/api/machines/pc1/browser/results/big"), manager);
+it("passes on a PC's file as it comes, past the size of an answer held here", async () => {
+  const response = await handleMachineRequest(new Request("http://127.0.0.1/api/machines/pc1/fs/file?path=%2Fwork%2Fbig.bin"), manager);
   expect(response.status).toBe(200);
   expect(response.headers.get("content-disposition")).toBe("attachment; filename*=UTF-8''big.bin");
   expect((await response.arrayBuffer()).byteLength).toBe(LARGE_DOWNLOAD);

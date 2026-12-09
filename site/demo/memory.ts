@@ -13,7 +13,7 @@ const note = (id: string, title: string, change: Partial<MemoryItem> & { origin:
 const fromScreen = (day: string): MemoryOrigin => ({ by: "human", surface: "screen", machine: MACHINE, at: at(day) });
 
 let items: MemoryItem[] = [
-  note("01KA81B6YH3D0V7KQ2MZT4NP01", "Never edit an agent's settings files. Hooks and tools go in as launch arguments.", { body: "See shared/browser-tools.ts. Leave the user's AGENTS.md and CLAUDE.md alone too.", rev: 2, origin: { by: "agent", harness: "Claude Code", harness_version: "2.1.40", drive: "terminal", machine: MACHINE, run: "r_checkout", session: "checkout-api", turn: 14, exposure: "none", at: at("2026-11-22T09:12") } }),
+  note("01KA81B6YH3D0V7KQ2MZT4NP01", "Never edit an agent's settings files. Hooks and tools go in as launch arguments.", { body: "See server/agent-tools/launch.ts. Leave the user's AGENTS.md and CLAUDE.md alone too.", rev: 2, origin: { by: "agent", harness: "Claude Code", harness_version: "2.1.40", drive: "terminal", machine: MACHINE, run: "r_checkout", session: "checkout-api", turn: 14, exposure: "none", at: at("2026-11-22T09:12") } }),
   note("01KA81B6YH3D0V7KQ2MZT4NP02", "PR titles are in English, with the issue number on the body's first line.", { expires: "2027-05-10", origin: fromScreen("2026-11-20T08:00") }),
   note("01KA81B6YH3D0V7KQ2MZT4NP03", "Tests pass in one bun test run. No fixed sleeps.", { kind: "fact", expires: "2027-04-30", origin: { by: "human", surface: "cli", machine: MACHINE, at: at("2026-11-19T10:30") } }),
   note("01KA81B6YH3D0V7KQ2MZT4NP04", "Merges go through pr-merge only.", { expires: "2027-04-12", origin: fromScreen("2026-11-18T11:00") }),

@@ -5,7 +5,6 @@
 
 import type { TelemetrySettings } from "../../shared/telemetry.ts";
 import { MAX_PINS, mirrorPalette, SHARED_SETTING_KEYS, type SharedSettingKey } from "../../shared/preferences.ts";
-import { browserBlockedSites } from "../../shared/browser-policy.ts";
 import { cutText } from "../../shared/cut-text.ts";
 import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DEFAULT_THEME, terminalColors, themeColor as themeTableColor, type DrawnTheme, type ThemeId } from "./themes.ts";
@@ -70,8 +69,6 @@ import type { StatusIndicators } from "./status.ts";
 import { sanitizeGroupNames, sanitizeGroupOf } from "./namedAgentGroups.ts";
 import { WEB_LINK_TARGETS, type WebLinkTarget } from "./webPanel.ts";
 import { FILE_OPEN_TARGETS, type FilePresentation } from "./filePresentation.ts";
-import { browserToolChoices, type BrowserToolChoices } from "../../shared/browser-tools.ts";
-import { agentBrowserChoice, OVIS_AGENT_BROWSER, type AgentBrowserChoice } from "../../shared/browser-own.ts";
 import { CLAUDE_EFFORTS, CLAUDE_LAUNCH_MODES, CODEX_EFFORTS, CODEX_LAUNCH_MODES, launchChoiceFault, sanitizeAgentModels, sanitizeAgentPermissions, type AgentModels, type AgentPermissions, type ClaudeLaunchMode, type CodexLaunchMode } from "./agentLaunchMode.ts";
 
 /** Settings → the switch atop the sidebar: the PCs and workspaces list and the Agents list, or one of them alone */
@@ -253,11 +250,6 @@ export interface Settings {
   filesPanel: boolean;
   webLinks: WebLinkTarget;
   reuseExternalLinkTab: boolean;
-  /** the desktop app's built-in browser (app/electron/src/browserTabs.ts), which its main process reads from the server's
-   *  preferences: off until chosen, and then nothing of it (tabs, profiles, the agents' way in) exists */
-  builtInBrowser: boolean;
-  /** the sites the built-in browser never loads, with their subdomains, as shared/browser-policy.ts blockedSite keeps them */
-  browserBlockedSites: string[];
   /** the mode a Claude Code started from the new workspace, tab and worktree dialogs runs in (lib/agentLaunchMode.ts); default adds no flag */
   claudeLaunchMode: ClaudeLaunchMode;
   /** the same for Codex: a sandbox and approval preset */
@@ -270,10 +262,6 @@ export interface Settings {
   codexLaunchModel: string;
   /** and Codex's effort (`-c model_reasoning_effort=`) */
   codexLaunchEffort: (typeof CODEX_EFFORTS)[number] | "";
-  /** the browser tool each agent this PC's server starts is given (shared/browser-tools.ts); an agent absent gets none */
-  agentBrowserTools: BrowserToolChoices;
-  /** the browser agents' browser calls drive on the PC: the Ovis one, or the person's own (shared/browser-own.ts) */
-  agentBrowser: AgentBrowserChoice;
   agentHarnessTool: HarnessToolSetting;
   /** Settings -> Agents -> pi: a pi this PC's server starts asks before each shell command (server/approvals/pi.ts); off, it gets no approval extension */
   piApprovals: boolean;
@@ -290,8 +278,8 @@ export type DiffStyle = (typeof DIFF_STYLES)[number];
  * Settings field in the projection makes a new field require an explicit collection decision. */
 type TelemetrySourceSettings = Omit<Settings,
   "keyBarExtras" | "keyBarItems" | "keyBarCustomItems" | "keyBarOwnKeys" | "keyBarRevision" | "keyBarCustomStyle" | "shortcutOverrides" | "herdrPrefixKeys" | "terminalFontFamily" | "chatFontFamily" | "uiFontFamily"
-  | "quickReplies" | "agentLocks" | "lockedAgents" | "opencodeParentEnds" | "ompHeldFiles" | "restoreReplacedServer" | "restoreLostScreen" | "agentNamedGroups" | "agentGroupNames" | "agentGroupOf" | "usageOrder" | "usageHidden" | "fileOpen" | "filesPanel" | "webLinks" | "reuseExternalLinkTab" | "builtInBrowser" | "browserBlockedSites" | "claudeLaunchMode" | "codexLaunchMode"
-  | "claudeLaunchModel" | "claudeLaunchEffort" | "codexLaunchModel" | "codexLaunchEffort" | "agentBrowserTools" | "agentBrowser"
+  | "quickReplies" | "agentLocks" | "lockedAgents" | "opencodeParentEnds" | "ompHeldFiles" | "restoreReplacedServer" | "restoreLostScreen" | "agentNamedGroups" | "agentGroupNames" | "agentGroupOf" | "usageOrder" | "usageHidden" | "fileOpen" | "filesPanel" | "webLinks" | "reuseExternalLinkTab" | "claudeLaunchMode" | "codexLaunchMode"
+  | "claudeLaunchModel" | "claudeLaunchEffort" | "codexLaunchModel" | "codexLaunchEffort"
   | "agentHarnessTool" | "piApprovals" | "agentPermissions" | "agentModels"
   | "followHerdrFocus" | "sidebarPeek" | "sidebarBackgroundWorkspaces" | "codexDrag" | "memoryNotes" | "composerArtifacts" | "composerPasteSend" | "composerAttachLongPaste" | "composerBtw" | "terminalMirrorWrap" | "sidebarFilter" | "sidebarContext" | "sidebarAgentTree" | "sidebarHideAgentsList" | "sidebarListSwitch" | "sidebarLists" | "foldHelpers" | "pcLoad"
   | "expandThinking" | "foldWork" | "customThemes" | "markdownStyle" | "autoTabNames" | "voiceEngine" | "agentGroups" | "agentGroupSort" | "agentSort" | "terminalImages" | "terminalAttachButton"
@@ -363,7 +351,7 @@ export function telemetrySettingsSnapshot(settings: Settings): TelemetrySettings
 
 export const SETTING_SCOPE = {
   theme: "shared", palette: "shared", darkTheme: "shared", lightTheme: "shared", markdownStyle: "shared", language: "shared", sidebarRows: "shared", agentOrder: "shared",
-  agentMarks: "shared", agentLocks: "shared", lockedAgents: "shared", opencodeParentEnds: "shared", ompHeldFiles: "shared", restoreReplacedServer: "shared", restoreLostScreen: "shared", agentNamedGroups: "shared", agentGroupNames: "shared", agentGroupOf: "shared", autoSendQueued: "shared", autoTabNames: "shared", showThinking: "shared", quickReplies: "shared", builtInBrowser: "shared", browserBlockedSites: "shared",
+  agentMarks: "shared", agentLocks: "shared", lockedAgents: "shared", opencodeParentEnds: "shared", ompHeldFiles: "shared", restoreReplacedServer: "shared", restoreLostScreen: "shared", agentNamedGroups: "shared", agentGroupNames: "shared", agentGroupOf: "shared", autoSendQueued: "shared", autoTabNames: "shared", showThinking: "shared", quickReplies: "shared",
   showQuickReplies: "shared", showUsage: "shared", usageCount: "shared",
   usageGlance: "shared", usageOrder: "shared", usageHidden: "shared", defaultView: "device", suggestionChip: "device",
   terminalInputMode: "device", keyBarExtras: "device", keyBarItems: "device", keyBarCustomItems: "device", keyBarOwnKeys: "device", keyBarRevision: "device", keyBarCustomStyle: "device", shortcutOverrides: "device", herdrPrefixKeys: "device", density: "device", phoneTabs: "device",
@@ -405,8 +393,6 @@ export const SETTING_SCOPE = {
   wrapCode: "device", editTextFiles: "device", reopenFileOnReturn: "device", diffStyle: "device", fileOpen: "device", filesPanel: "device", webLinks: "device", reuseExternalLinkTab: "device",
   claudeLaunchMode: "shared", codexLaunchMode: "shared",
   claudeLaunchModel: "shared", claudeLaunchEffort: "shared", codexLaunchModel: "shared", codexLaunchEffort: "shared",
-  agentBrowserTools: "shared",
-  agentBrowser: "shared",
   agentHarnessTool: "shared",
   piApprovals: "shared",
   agentPermissions: "shared",
@@ -527,16 +513,12 @@ export const DEFAULT_SETTINGS: Settings = {
   filesPanel: false,
   webLinks: "tab",
   reuseExternalLinkTab: false,
-  builtInBrowser: false,
-  browserBlockedSites: [],
   claudeLaunchMode: "default",
   codexLaunchMode: "default",
   claudeLaunchModel: "",
   claudeLaunchEffort: "",
   codexLaunchModel: "",
   codexLaunchEffort: "",
-  agentBrowserTools: {},
-  agentBrowser: OVIS_AGENT_BROWSER,
   agentHarnessTool: HARNESS_TOOL_DEFAULT,
   piApprovals: true,
   agentPermissions: {},
@@ -770,8 +752,6 @@ export function sanitizeSettings(raw: unknown): Settings {
     filesPanel: typeof record["filesPanel"] === "boolean" ? record["filesPanel"] : DEFAULT_SETTINGS.filesPanel,
     webLinks: WEB_LINK_TARGETS.find((target) => target === record["webLinks"]) ?? DEFAULT_SETTINGS.webLinks,
     reuseExternalLinkTab: typeof record["reuseExternalLinkTab"] === "boolean" ? record["reuseExternalLinkTab"] : DEFAULT_SETTINGS.reuseExternalLinkTab,
-    builtInBrowser: record["builtInBrowser"] === true,
-    browserBlockedSites: browserBlockedSites(record["browserBlockedSites"]),
     claudeLaunchMode: CLAUDE_LAUNCH_MODES.find((mode) => mode === record["claudeLaunchMode"]) ?? DEFAULT_SETTINGS.claudeLaunchMode,
     codexLaunchMode: CODEX_LAUNCH_MODES.find((mode) => mode === record["codexLaunchMode"]) ?? DEFAULT_SETTINGS.codexLaunchMode,
     // only a name the agent's launch takes: anything else would start it on a flag nobody chose
@@ -779,8 +759,6 @@ export function sanitizeSettings(raw: unknown): Settings {
     claudeLaunchEffort: CLAUDE_EFFORTS.find((level) => level === record["claudeLaunchEffort"]) ?? DEFAULT_SETTINGS.claudeLaunchEffort,
     codexLaunchModel: launchModel("codex", record["codexLaunchModel"]),
     codexLaunchEffort: CODEX_EFFORTS.find((level) => level === record["codexLaunchEffort"]) ?? DEFAULT_SETTINGS.codexLaunchEffort,
-    agentBrowserTools: browserToolChoices(record["agentBrowserTools"]),
-    agentBrowser: agentBrowserChoice(record["agentBrowser"]),
     agentHarnessTool: harnessToolSetting(record["agentHarnessTool"]),
     piApprovals: typeof record["piApprovals"] === "boolean" ? record["piApprovals"] : DEFAULT_SETTINGS.piApprovals,
     agentPermissions: sanitizeAgentPermissions(record["agentPermissions"]),

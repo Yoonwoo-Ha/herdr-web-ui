@@ -72,8 +72,7 @@ function homeFolder(home: string | undefined): string {
  * libraries that only ask whether the name is there (consola, colorette, kleur).
  */
 /**
- * The `ovis` command that reaches this server, for an agent typed in one of its terminals (`ovis browser`, `ovis agent
- * call`), without it being added to the user's own PATH or profile (applied to forCore's merge). OVIS_CLI names it in
+ * The `ovis` command that reaches this server, for an agent typed in one of its terminals (`ovis agent call`), without it being added to the user's own PATH or profile (applied to forCore's merge). OVIS_CLI names it in
  * full: a shell profile that sets PATH afresh drops a folder given on it (seen on macOS and Linux), and the agent hints
  * run `"${OVIS_CLI:-ovis}"`. The desktop app's own (OVIS_TERMINAL_COMMAND_DIR, app/electron/src/terminalCommand.ts) goes
  * first on the PATH: another `ovis` there (install.sh's) runs another server, which knows none of these terminals.

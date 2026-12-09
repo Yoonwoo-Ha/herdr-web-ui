@@ -4,7 +4,6 @@ import { ACCOUNT_OPENS_ALL_CAPABILITY, type NoticeAnswer, type NoticeSeen } from
 import { OUTPUT_STALLED_CLOSE_CODE } from "../../shared/terminal-flow.ts";
 import { promptSet } from "../../shared/secret-prompt.ts";
 import { opensZstdStream, TERMINAL_ZSTD, zstdStream } from "../../shared/terminal-zstd.ts";
-import type { BrowserInput } from "../../shared/browser-input.ts";
 import { MACHINE_ACTIONS } from "../../shared/machines.ts";
 import { ConnectionTrace } from "./connectionTrace.ts";
 import { snapshotTimeoutMs } from "./snapshot.ts";
@@ -160,8 +159,6 @@ export class HerdrSocket {
   private terminalHistory = false;
   private machineEventsOffered: boolean | null = null;
   private machineEventsNotifyOffered = false;
-  /** the `server-browser…` words of this connection's latest features frame (trusted or not) or snapshot: the PC's browser is the PC's, not one herdr's */
-  private browserFeatures = new Set<ServerFeature>();
   private readonly outputSeen = new Set<string>();
   /**
    * per pane, its output stream (`flow.stream_id`) on this connection: the offset it reached, its zstd decoder once
@@ -405,7 +402,6 @@ export class HerdrSocket {
     this.lifetime = null;
     this.terminalHistory = false;
     this.machineEventsOffered = null;
-    this.browserFeatures = new Set();
     this.featuresSeen = new Promise((resolve) => { this.markFeatures = resolve; });
     this.clearConnectTimer();
     this.connectTimer = window.setTimeout(() => {
@@ -536,7 +532,6 @@ export class HerdrSocket {
         this.terminalHistory = (message.features ?? []).includes("terminal-history");
         this.machineEventsOffered = message.features?.includes("machine-events") ?? false;
         this.machineEventsNotifyOffered = message.features?.includes("machine-events-notify") ?? false;
-        this.browserFeatures = new Set((message.features ?? []).filter((feature) => feature.startsWith("server-browser")));
       }
       if ((message.type === "features" && this.featuresTrusted(message)) || message.type === "snapshot") {
         const first = !this.featuresKnown;
@@ -1199,39 +1194,6 @@ export class HerdrSocket {
 
   canSearchConversation(): boolean {
     return this.features.has("conversation-search");
-  }
-
-  /** whether the PC runs a browser of its own for its agents (server/browser-host/host.ts) */
-  hostsBrowser(): boolean {
-    return this.browserFeatures.has("server-browser");
-  }
-
-  /**
-   * whether it runs one with its setting on, so its agents' tabs are there to read: a PC that has one turned off says
-   * `server-browser-off` (one from before that word was there says nothing and is read as on)
-   */
-  runsBrowser(): boolean {
-    return this.hostsBrowser() && !this.browserFeatures.has("server-browser-off");
-  }
-
-  /** whether the PC would, but has no Chrome or Edge, so its owner may download Chrome for Testing for it (server/browser-host/download.ts) */
-  offersBrowserDownload(): boolean {
-    return this.browserFeatures.has("server-browser-download");
-  }
-
-  /** whether this connection may take an agent's tab of that browser from its agent (server/browser-host/control.ts) */
-  controlsBrowser(): boolean {
-    return this.connected && this.mode === "interact" && this.features.has("browser-control");
-  }
-
-  /** takes an agent's tab of the PC's own browser, or gives it back; never queued or replayed: a hold ends with its connection */
-  browserControl(tab: string, action: "take" | "give"): void {
-    this.send({ type: "browser-control", tab, action });
-  }
-
-  /** the holder's input in that tab */
-  browserInput(tab: string, input: BrowserInput): void {
-    this.send({ type: "browser-input", tab, input });
   }
 
   /** Whether this connection may take a held pane from another web bridge: a server that knows how, and not observing. */

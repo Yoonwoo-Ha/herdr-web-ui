@@ -1,7 +1,7 @@
 import type { WebSocketHandler } from "bun";
 import { ACCOUNT_OPENS_ALL_CAPABILITY, accountOpensAll } from "../../shared/account-devices-api.ts";
 import { refuseBlock } from "../account/block-receipt.ts";
-import type { ClientMessage, ClientRole, ServerBrowserFeature, ServerFeature, SessionSnapshot } from "../../shared/protocol.ts";
+import type { ClientMessage, ClientRole, ServerFeature, SessionSnapshot } from "../../shared/protocol.ts";
 import { ConnectionDiagnostics } from "../connection-diagnostics.ts";
 import { faultOf, HerdrError, type HerdrFailureView, LARGE_REPLY_BYTES } from "../herdr/client.ts";
 import { OUTPUT_HARD_BYTES } from "../output-window.ts";
@@ -48,7 +48,7 @@ function watchablePane(paneId: unknown): paneId is string {
   return typeof paneId === "string" && paneId.length <= 256 && paneId.trim() !== "" && !paneId.trim().startsWith("-") && !/[\u0000-\u001f\u007f]/.test(paneId);
 }
 
-export function createSocket({ clients, present, stopped, admit, setRole, watchable, terminalHistory, terminalModes, watchPane, unwatchPane, end, holdPending, attachments, clientSnapshot, herdrLifetime, browserSnapshot, countVisit, drainOutput, frames, herdrFailure, chatLeft, accountEnabled = accountOpensAll(), rosterNotify = () => process.env["OVIS_MACHINE_EVENTS_NOTIFY"] !== "0", serverBrowser = () => null, serverBrowserOff = () => false }: {
+export function createSocket({ clients, present, stopped, admit, setRole, watchable, terminalHistory, terminalModes, watchPane, unwatchPane, end, holdPending, attachments, clientSnapshot, herdrLifetime, browserSnapshot, countVisit, drainOutput, frames, herdrFailure, chatLeft, accountEnabled = accountOpensAll(), rosterNotify = () => process.env["OVIS_MACHINE_EVENTS_NOTIFY"] !== "0" }: {
   chatLeft?: () => void;
   herdrFailure?: HerdrFailureView;
   clients: Set<Client>;
@@ -79,10 +79,6 @@ export function createSocket({ clients, present, stopped, admit, setRole, watcha
   accountEnabled?: boolean | undefined;
   /** whether a subscription may ask for the roster's revision in its place (machine-events-notify); OVIS_MACHINE_EVENTS_NOTIFY=0 turns it off */
   rosterNotify?: () => boolean;
-  /** what this PC's own browser offers (server/browser-host): running one, or Chrome for Testing to download for it */
-  serverBrowser?: () => ServerBrowserFeature | null;
-  /** that browser's setting is off: devices read none of its tabs (`server-browser-off`) */
-  serverBrowserOff?: () => boolean;
 }): SocketHandler {
   const websocketDiagnostics = new ConnectionDiagnostics("websocket");
   const connectionFrames = {
@@ -156,11 +152,6 @@ export function createSocket({ clients, present, stopped, admit, setRole, watcha
       if (rosterNotify()) features.push("machine-events-notify");
     }
     if (accountEnabled) features.push(ACCOUNT_OPENS_ALL_CAPABILITY);
-    const browser = serverBrowser();
-    if (browser !== null) features.push(browser);
-    if (browser === "server-browser" && serverBrowserOff()) features.push("server-browser-off");
-    // a tab is there to take only once the PC has a browser to run
-    if (browser === "server-browser") features.push("browser-control");
     return features;
   };
   const sendFeatures = (client: Client, features: ServerFeature[]): void => {
@@ -188,7 +179,6 @@ export function createSocket({ clients, present, stopped, admit, setRole, watcha
     async open(client) {
       if (!admit(client)) return;
       if (client.data.relay) { client.data.relay.bind(relayClient(client)); return; }
-      if (client.data.browserLive) { client.data.browserLive.open(client); return; }
       clients.add(client);
       sendFeatures(client, featuresOf(client));
       const snapshot = clientSnapshot();
@@ -205,7 +195,6 @@ export function createSocket({ clients, present, stopped, admit, setRole, watcha
 
     async message(client, raw) {
       if (stopped() || connectionOf(client).closing) return;
-      if (client.data.browserLive) { client.data.browserLive.message(raw); return; }
       const presence = presenceOf(raw);
       if (presence === true) {
         present.add(client);
@@ -253,8 +242,6 @@ export function createSocket({ clients, present, stopped, admit, setRole, watcha
         const operation = client.data.relay ? "remote" : "local";
         websocketDiagnostics.failed(operation, "closed", { operation, close_code: code });
       }
-      // a live watch of a browser tab leaves the tab (server/browser-host/live.ts); a revoked one is closed here too
-      client.data.browserLive?.close();
       end(client, "closed");
       chatLeft?.();
     },

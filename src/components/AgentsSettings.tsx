@@ -1,10 +1,8 @@
 import { Fragment, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { CalendarClock, Check, ChevronDown, ChevronRight, ChevronUp, Compass, Eye, EyeOff, Gauge, Globe, History, KeyRound, Network, Plus, RotateCw, Shield, ShieldCheck, SquareTerminal, Users } from "lucide-react";
+import { CalendarClock, Check, ChevronDown, ChevronRight, ChevronUp, Compass, Eye, EyeOff, Gauge, History, KeyRound, Network, Plus, RotateCw, Shield, ShieldCheck, SquareTerminal, Users } from "lucide-react";
 
 import type { AgentCatalogRow } from "../../shared/agent-catalog.ts";
 import type { AgentModelChoice, AgentModelsMissing } from "../../shared/agent-models.ts";
-import { BROWSER_TOOLS, BUILT_IN_BROWSER_TOOL, browserToolsFor, type BrowserToolAgent, type BrowserToolChoice } from "../../shared/browser-tools.ts";
-import { ownBrowser } from "../../shared/browser-own.ts";
 import type { AgentIntegration, CLIProxyStatus, ProviderUsage, UsageProviderId } from "../../shared/protocol.ts";
 import type { UsageLoginRequest } from "../../shared/usage-login.ts";
 
@@ -19,7 +17,6 @@ import { lastSeen } from "../lib/lastSeen.ts";
 import { useMachineApi, useMachineId } from "../lib/machineContext.tsx";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { useSettings } from "../lib/settings.ts";
-import { browserHolders, builtInBrowserForAgents, inDesktopApp, useServerBrowser } from "../lib/desktopBrowser.ts";
 import { openSetupGuide } from "../lib/setupGuide.ts";
 import { canSignInAgain, glanceWindow, isHubAccount, isSignIn, meterText, moveInOrder, orderProviders, PROVIDER_MARK, PROVIDER_NAME, recordedBy, recordedNote, startedOver, usageName, useStatuslineSwitch, useUsage, windowLabel, type ShownUsage } from "../lib/usage.ts";
 import { userErrorMessage, type UserError } from "../lib/userError.ts";
@@ -145,85 +142,7 @@ export function LaunchDefaultRow({ agent, name, mark, model, effort, efforts, on
   );
 }
 
-/**
- * The browser tool this PC's server adds when it starts the agent (shared/browser-tools.ts). The choice is kept on
- * the PC whose page this is, so another PC's agents are not offered it here.
- */
-/** the browser tool an agent drives; Settings → Browser lists it for every agent by the agent's name */
-export function BrowserToolRow({ agent, label, mark }: { agent: BrowserToolAgent; label?: string; mark?: ReactNode }) {
-  const { settings, update } = useSettings();
-  const t = useT();
-  const local = useMachineId() === "local";
-  const tool = settings.agentBrowserTools[agent];
-  const id = `settings-${agent}-browser-tool`;
-  const choose = (next?: BrowserToolChoice): void => {
-    const { [agent]: _was, ...rest } = settings.agentBrowserTools;
-    update({ agentBrowserTools: next === undefined ? rest : { ...rest, [agent]: next } });
-  };
-  const serverBrowser = useServerBrowser();
-  // the person's own browser, where they chose it for agents (Settings → Browser → Browser agents use): the tool drives it
-  const own = ownBrowser(settings.agentBrowser);
-  // the desktop app's built-in browser, offered while its setting is on and the app can let agents in (not on Windows
-  // yet), or the browser this PC's server runs for its agents, or the person's own
-  const offered = browserToolsFor(agent).filter((known) => known !== BUILT_IN_BROWSER_TOOL || own !== null || (settings.builtInBrowser && (builtInBrowserForAgents() || serverBrowser)));
-  // a choice kept from where it was offered: on another device (a phone, a browser) this page cannot tell what the
-  // desktop app's server will do, so it shows it, not to be picked; in a desktop app that cannot let agents in it is none
-  const elsewhere = tool === BUILT_IN_BROWSER_TOOL && !offered.includes(tool) && !inDesktopApp();
-  const shown = tool !== undefined && tool !== "none" && (offered.includes(tool) || elsewhere) ? tool : undefined;
-  const builtIn = shown === BUILT_IN_BROWSER_TOOL;
-  // the desktop app tells which running agents hold its built-in browser; the server, which also drives the person's own, is not asked yet
-  const holders = useBrowserHolders(local && builtIn && own === null && !elsewhere && inDesktopApp(), agent);
-  if (!local || (offered.length === 0 && shown === undefined)) return null;
-  // each offered tool by the name its choice shows: a search finds the row by it too
-  const toolName = (known: (typeof offered)[number]): string => known !== BUILT_IN_BROWSER_TOOL ? BROWSER_TOOLS[known].name : own !== null ? t("Your {browser}", { browser: own.name }) : t("Ovis built-in browser");
-  return (
-    <SettingsRow icon={Globe} mark={mark} label={label ?? t("Browser tool")} keywords={[t("None"), ...offered.map(toolName)].join(" ")} htmlFor={id} wide resetAlso={{ changed: tool !== undefined, restore: () => choose() }}
-      description={builtIn && own !== null
-        ? t("The agent drives windows of its own in {browser}, signed in as you: Ovis adds Playwright MCP pointed at them, and gives the agent their address for a browser tool of its own. Your blocked sites apply. Applies from the next start; an agent started from a terminal is not changed.", { browser: own.name })
-        : builtIn && serverBrowser
-        ? t("The agent drives tabs of its own in the browser this PC runs for it: Ovis adds Playwright MCP pointed at them, and gives the agent their address for a browser tool of its own. Your blocked sites apply. Applies from the next start; an agent started from a terminal is not changed.")
-        : builtIn
-        ? t("The agent drives tabs of its own in this app's built-in browser: Ovis adds Playwright MCP pointed at them, and gives the agent their address for a browser tool of its own. Your blocked sites apply, and its tabs keep cookies apart from yours. Applies from the next start; an agent started from a terminal is not changed.")
-        : t("A browser the agent can drive: Ovis adds an MCP server at a fixed version when it starts this agent. That browser uses a profile of its own, without your sign-ins, and Ovis does not watch or limit it. Applies from the next start; an agent started from a terminal is not changed.")}
-      // where the tool's start command was: Ovis adds the tool only to an agent it starts (the built-in browser's with an
-      // endpoint and token it fills in then), so a copied command did nothing; the line says which agents get it instead.
-      // An agent typed in a terminal reaches the built-in browser through the `ovis browser` command.
-      condition={shown === undefined ? undefined : <>
-        <span className="settings-condition">{builtIn
-          ? t("Agents Ovis starts get it as tools; one typed in a terminal uses ovis browser.")
-          : t("Only agents Ovis starts (+, New worktree) get it: {command} typed in a terminal does not.", { command: agent })}</span>
-        {holders !== null && <span className="settings-condition" role="status">{holders > 0
-          ? t("Running now with this browser: {count}", { count: holders })
-          : t("None running has it yet: start a new one from Ovis.")}</span>}
-      </>}>
-      <SettingsSelect id={id} value={shown ?? (tool === "none" ? tool : "")} onChange={(event) => {
-        const value = event.target.value;
-        choose(value === "none" ? value : offered.find((known) => known === value));
-      }}>
-        <option value="" hidden disabled>{t("None")}</option>
-        <option value="none">{t("None")}</option>
-        {offered.map((known) => <option key={known} value={known}>{toolName(known)}</option>)}
-        {elsewhere && <option value={BUILT_IN_BROWSER_TOOL} disabled>{t("Ovis built-in browser")}</option>}
-      </SettingsSelect>
-    </SettingsRow>
-  );
-}
-
-/** how many of this agent's running launches hold the built-in browser now, read again when the window comes back to the front; null when not asked */
-function useBrowserHolders(asked: boolean, agent: BrowserToolAgent): number | null {
-  const [count, setCount] = useState<number | null>(null);
-  useEffect(() => {
-    if (!asked) { setCount(null); return; }
-    let live = true;
-    const read = () => void browserHolders().then((held) => { if (live) setCount(held === null ? null : held.filter((holder) => holder.kind === agent).length); });
-    read();
-    window.addEventListener("focus", read);
-    return () => { live = false; window.removeEventListener("focus", read); };
-  }, [asked, agent]);
-  return count;
-}
-
-/** Whether a pi this PC's server starts asks before each shell command (server/approvals/pi.ts). Kept on this PC, as the browser tool is. */
+/** Whether a pi this PC's server starts asks before each shell command (server/approvals/pi.ts). */
 export function PiApprovalsRow({ name, mark }: { name?: string; mark?: ReactNode }) {
   const { settings, update } = useSettings();
   const t = useT();

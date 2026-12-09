@@ -338,4 +338,6 @@ export const DEVICES_KO: Record<string, string> = {
   "The Tailscale devices could not be kept out. Try again.": "Tailscale 기기를 막지 못했어요. 다시 시도하세요.",
   "Nothing was revoked. Try again.": "아무것도 폐기되지 않았습니다. 다시 시도하세요.",
   "Remove them on that PC, or from a device that was added to that PC before them.": "그 PC에서 빼거나, 그 기기들보다 먼저 그 PC에 추가된 기기에서 빼세요.",
+  "Choose…": "고르기…",
+  "Stop": "중지",
 };

@@ -1013,8 +1013,8 @@ scope, `/s/<server_id>/~/api/…`, which that PC's service worker answers
   so a video can skip ahead. Nothing is cached. The worker adds a policy of its own to every file:
   it runs in a sandbox with no scripts, and a PDF, which the browser's viewer won't open in a
   sandbox, still gets the no-script policy. The app's address is shared by every PC it's paired
-  with, so a file from one PC can't reach the others or the app's keys. The worker answers GET requests for four read-only
-  routes only, `fs/file`, `fs/favicon`, `pane/conversation/image` and a browser call's `browser/results/<id>`, on this PC or on a remote PC
+  with, so a file from one PC can't reach the others or the app's keys. The worker answers GET requests for three read-only
+  routes only, `fs/file`, `fs/favicon` and `pane/conversation/image`, on this PC or on a remote PC
   behind it (`/api/machines/<id>/…`), from one list (`RELAY_RESOURCE_ROUTES` in
   [`shared/relay-mux.ts`](../shared/relay-mux.ts)). With no window of that PC connected, it answers
   503 ("Open this PC in Ovis to load its files."). It answers only this PC's own app window, as

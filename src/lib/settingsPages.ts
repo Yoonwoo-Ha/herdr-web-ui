@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Bell, Bot, Cpu, FlaskConical, Gauge, Globe, Info, Keyboard, Layers, MessageSquare, Network, NotebookPen, Palette, Server, ShieldCheck, SquareTerminal, type LucideIcon } from "lucide-react";
+import { Bell, Bot, Cpu, FlaskConical, Gauge, Info, Keyboard, Layers, MessageSquare, Network, NotebookPen, Palette, Server, ShieldCheck, SquareTerminal, type LucideIcon } from "lucide-react";
 
 import { useLocalPcOnWindows } from "./localPlatform.ts";
 import type { SettingsPageId } from "./paletteSettings.ts";
@@ -23,7 +23,6 @@ export const SETTINGS_PAGES: readonly { id: SettingsPage; icon: LucideIcon; grou
   { id: "models", icon: Cpu, group: "agents" },
   { id: "usage", icon: Gauge, group: "agents" },
   { id: "memory", icon: NotebookPen, group: "agents" },
-  { id: "browser", icon: Globe, group: "agents" },
   { id: "runtime", icon: Layers, group: "connections" },
   { id: "environments", icon: Server, group: "connections" },
   { id: "experimental", icon: FlaskConical, group: "more" },

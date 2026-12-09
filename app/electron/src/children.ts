@@ -62,7 +62,7 @@ export function coreEnv(base: Env, execPath: string = process.execPath): Env {
  * with its state in the app's own folder. A herdr plugin's or supervisor's settings the app was
  * started under are dropped: this server is neither.
  */
-export async function serverEnv(base: Env, options: { hc: string; stateDir: string; port: number; browserDoor?: string; commandDir?: string; windowSecret?: string; terminalPath?: () => Promise<string | null> }, platform: NodeJS.Platform = process.platform): Promise<Env> {
+export async function serverEnv(base: Env, options: { hc: string; stateDir: string; port: number; commandDir?: string; windowSecret?: string; terminalPath?: () => Promise<string | null> }, platform: NodeJS.Platform = process.platform): Promise<Env> {
   const env: Env = {
     ...coreEnv(base),
     OVIS_RUNTIME: "herdr-core",
@@ -73,15 +73,12 @@ export async function serverEnv(base: Env, options: { hc: string; stateDir: stri
     HOST: "127.0.0.1",
     PORT: String(options.port),
     OVIS_DESKTOP_APP: "1",
-    // where the built-in browser's endpoint for agents is written (browserCdp.ts); the server offers it only with this
-    ...(options.browserDoor ? { OVIS_BROWSER_CDP: options.browserDoor } : {}),
     // the folder of the app's `ovis` command (terminalCommand.ts), put last on its terminals' PATH (server/herdr-core/terminal-env.ts)
     ...(options.commandDir ? { OVIS_TERMINAL_COMMAND_DIR: options.commandDir } : {}),
     // what the app's own window proves itself with (main.ts markOwnWindow); only the one made for this launch
     ...(options.windowSecret ? { [WINDOW_SECRET_ENV]: options.windowSecret } : {}),
   };
-  // an endpoint the app did not name (none on Windows) is not taken from the environment it was started in
-  const dropped = new Set(["HERDR_PLUGIN_ROOT", "HERDR_SOCKET", "OVIS_MANAGED", "OVIS_BOOT_ID", "OVIS_TOKEN", ...(options.browserDoor ? [] : ["OVIS_BROWSER_CDP"]), ...(options.windowSecret ? [] : [WINDOW_SECRET_ENV])]);
+  const dropped = new Set(["HERDR_PLUGIN_ROOT", "HERDR_SOCKET", "OVIS_MANAGED", "OVIS_BOOT_ID", "OVIS_TOKEN", ...(options.windowSecret ? [] : [WINDOW_SECRET_ENV])]);
   // the server would take a dropped setting back from its name before the rename (server/legacy-env.ts)
   for (const name of Object.keys(env)) if (dropped.has(name) || dropped.has(ovisName(name) ?? "")) delete env[name];
   if (platform === "darwin" && options.terminalPath) {

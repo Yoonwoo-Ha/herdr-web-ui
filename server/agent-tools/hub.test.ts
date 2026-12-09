@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FAP_CONTRACT, FAP_FACE, LEGACY_CONTRACT, harnessToolSetting, type HarnessToolSetting } from "../../shared/harness-tool.ts";
-import { AcpChildren, AcpUnavailable, type AcpStart } from "../acp/children.ts";
+import { AcpChildren } from "../acp/children.ts";
 import { lineCall } from "../line-call.ts";
 import { PreferenceStore } from "../preferences.ts";
 import { AgentToolHub } from "./hub.ts";
@@ -237,27 +237,4 @@ it("depth holds from another process that uses the child's token", async () => {
   expect(await relay.exited).toBe(0);
   expect(response.result.structuredContent).toMatchObject({ error: { code: "depth_exceeded" } });
   expect(await call("send", { session: "t1", task: "x" }, readFileSync(child.tokenFile, "utf8"))).toMatchObject({ error: { code: "ancestor_target" } });
-});
-it("a child of a harness given the built-in browser starts with its endpoint and only its own door, which carries the browser calls, and its token goes when the start fails", async () => {
-  hub.close();
-  const issued: string[] = [], dropped: string[] = [], bound: string[] = [];
-  const acp = new AcpChildren(join(dir, "acp"));
-  hub = new AgentToolHub({ dir, setting: () => ({ level: "start", depth: 1, harnesses: ["codex"] }), acp, resolve: () => ({ argv: ["/opt/codex-acp"] }),
-    browser: {
-      issue: (kind) => {
-        issued.push(kind);
-        return { command: ["/opt/ovis/ovis-server", "browser-cdp"], url: "http://127.0.0.1:4321", tokenFile: "/state/browser-tokens/codex-k.token", key: "codex-k", bind: (pane) => bound.push(pane) };
-      },
-      drop: (key) => dropped.push(key),
-    } });
-  hub.listen();
-  let given: AcpStart | undefined;
-  const started = spyOn(acp, "start").mockImplementation(async (options) => { given = options; throw new AcpUnavailable("no_keeper", "fixture"); });
-  try {
-    expect(await call("start", { harness: "codex", cwd: dir })).toMatchObject({ error: { code: "start_failed" } });
-  } finally { started.mockRestore(); }
-  expect(issued).toEqual(["codex"]);
-  expect(given?.env).toMatchObject({ OVIS_BROWSER_CDP_URL: "http://127.0.0.1:4321", OVIS_BROWSER_TOKEN_FILE: "/state/browser-tokens/codex-k.token" });
-  expect(given?.mcpServers?.map((server) => server.name)).toEqual(["ovis-agent"]);
-  expect([dropped, bound]).toEqual([["codex-k"], []]);
 });

@@ -1,6 +1,6 @@
 import { realpathSync } from "node:fs";
 import { delimiter, isAbsolute } from "node:path";
-import { isBrowserToolAgent } from "../../shared/browser-tools.ts";
+import { takesMcpArgs } from "./launch.ts";
 import { isRecord, UNASKED_HARNESSES } from "../../shared/harness-tool.ts";
 import { acpWire, modeHeld, terminalWire } from "../../shared/agent-descriptions.ts";
 import { meetsMinVersion } from "../../shared/agent-catalog.ts";
@@ -155,7 +155,7 @@ export function harnessPresets(kind: string): string[] {
  * proven path always gives, never the best it sometimes gives.
  */
 export function harnessCapabilities(kind: string, hasHook: boolean, version: string | null = null, spec?: AcpSpec): Capabilities {
-  const acp = resolveHarness(kind, spec) !== null, browser = isBrowserToolAgent(kind);
+  const acp = resolveHarness(kind, spec) !== null, mcp = takesMcpArgs(kind);
   const wire = terminalOpens(kind) ? terminalWire(kind) : null;
   const sdk = wire !== null && sdkServes(kind, version);
   const from = wire === null ? [] : wire.turn_end.filter(source => source === "sdk" ? sdk : source === "hook" ? hasHook : source !== "screen");
@@ -165,8 +165,8 @@ export function harnessCapabilities(kind: string, hasHook: boolean, version: str
     approvals: ["keys", ...(hasHook ? ["hook"] : []), ...(acp ? ["acp"] : [])], transcript: acp ? "acp" : wire?.transcript ? "file" : "none",
     // a terminal wire always may give a weak end (a task typed before its server knows the thread, a server that is down)
     turn_end: acp ? "strong" : ends.length ? "weak" : "none", turn_end_from: ends,
-    model_switch: "none", resume: wire?.launch.resume_args !== undefined, images: false, slash_commands: false, subagents: false, tool_delivery: browser || acp ? ["mcp", "shell"] : [],
-    browser_tool: browser, memory_tool: false,
+    model_switch: "none", resume: wire?.launch.resume_args !== undefined, images: false, slash_commands: false, subagents: false, tool_delivery: mcp || acp ? ["mcp", "shell"] : [],
+    memory_tool: false,
   };
 }
 

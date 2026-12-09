@@ -69,7 +69,7 @@ Sign in to your Ovis account with GitHub, Google or Apple (your first sign-in ma
 - **The real terminal, one click away.** With a key bar on phones.
 - **New agents from anywhere.** In a folder you pick, from the desktop or the phone.
 - **Every workspace in one list.** Your other PCs too, over the relay or SSH.
-- **A browser of your choice.** Give Claude Code, Codex or GitHub Copilot a browser tool (Chrome DevTools MCP or Playwright MCP) in **Settings → Browser**, and have the desktop app open links in the browser you pick.
+- **Links in your browser.** Have the desktop app open web links in the browser you pick (**Settings → Chat → Files**).
 
 [All features →](docs/guide.md#features)
 

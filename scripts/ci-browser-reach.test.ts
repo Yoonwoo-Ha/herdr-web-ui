@@ -50,7 +50,7 @@ describe("a pull request's reach into the browser jobs", () => {
     ["a browser script", [["scripts/sidebar-filter-demo-regression.ts"]]],
     ["the demo", [["site/demo/transport.ts"]]],
     ["the relay", [["relay/src/worker.ts"]]],
-    ["the desktop app", [["app/electron/src/browserTabs.ts"]]],
+    ["the desktop app", [["app/electron/src/main.ts"]]],
     ["the PTY host", [["crates/pty-sidecar/src/main.rs"]]],
     ["a dependency", [["bun.lock"]]],
     ["ci.yml itself", [[".github/workflows/ci.yml"]]],

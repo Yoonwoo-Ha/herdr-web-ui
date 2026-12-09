@@ -94,22 +94,6 @@ test("R3: a signed-in account row renames devices on this PC as a paired device 
   expect(accountRows?.row(device.id)?.label).toBe("Work laptop");
 });
 
-test("P5: an account device sees the browser this PC runs for its agents as it sees a pane, and gives files to a tab it holds", async () => {
-  const { rows, device, request } = await listedDispatcher();
-  expect(rows.access(device.id)).toEqual({ ok: true });
-  for (const [method, path] of [
-    ["GET", "/api/browser/tabs"], ["GET", "/api/machines/local/browser/tabs"], ["GET", "/api/browser/tabs/T1/picture"],
-    ["GET", "/api/browser/results"], ["GET", "/api/browser/results/R1"], ["POST", "/api/browser/tabs/T1/files"], ["PUT", "/api/browser/tabs/T1/files/0"],
-  ] as const) {
-    // this PC answers it runs no browser of its own
-    const response = await request(method, path);
-    expect({ method, path, code: (await response?.json())?.error?.code }).toEqual({ method, path, code: "no_server_browser" });
-  }
-  expect((await request("GET", "/api/browser/live"))?.status).not.toBe(403);
-  // what the agents did in a browser, told by a PC whatever browser it drives for them
-  for (const path of ["/api/browser/steps", "/api/machines/local/browser/steps"]) expect(await (await request("GET", path))?.json()).toEqual({ panes: [] });
-});
-
 test("R5, R6, R8: registered relay controls, the confirm page and the Tailscale controls refuse relayed callers at their handler guards", async () => {
   const { rows, device, request, ctx } = await listedDispatcher();
   expect(rows.access(device.id)).toEqual({ ok: true });

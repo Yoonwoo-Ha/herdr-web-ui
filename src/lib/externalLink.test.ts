@@ -1,8 +1,7 @@
-import { describe, expect, it, spyOn } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createWebLinkOpener, ExternalLink, isWebLink, openExternal, reserveTab } from "./externalLink.ts";
-import { getTransport, nativeTransport, setTransport } from "./transport.ts";
 
 /** Runs `run` with `window.open` answering `answer`, and gives back each call's arguments. */
 function withWindowOpen(answer: (url: string) => unknown, run: () => void): unknown[][] {
@@ -36,82 +35,6 @@ describe("openExternal", () => {
   it("gives an address that is not http(s) a tab of its own, with no opener or referrer", () => {
     const calls = withWindowOpen(() => null, () => openExternal("mailto:team@ovis.sh", "link", true));
     expect(calls).toEqual([["mailto:team@ovis.sh", "_blank", "noopener,noreferrer"]]);
-  });
-
-  it("forwards SSH links only into the built-in browser and preserves the original HTTPS hostname", async () => {
-    const opened: string[] = [];
-    const builtIn: string[] = [];
-    let available = true;
-    const originals = { window: Object.getOwnPropertyDescriptor(globalThis, "window"), location: Object.getOwnPropertyDescriptor(globalThis, "location") };
-    Object.defineProperty(globalThis, "window", { configurable: true, value: {
-      ovisBrowsers: {
-        list: async () => null, choose: async () => {}, open: (url: string) => opened.push(url),
-        canForward: () => available, openForwarded: async (url: string) => { if (!available) return false; builtIn.push(url); return true; },
-      },
-    } });
-    Object.defineProperty(globalThis, "location", { configurable: true, value: new URL("http://127.0.0.1:7317") });
-    const request = spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ url: "http://127.0.0.1:42001" }));
-    const warn = spyOn(console, "warn").mockImplementation(() => {});
-    const transport = getTransport();
-    try {
-      setTransport(nativeTransport);
-      await openExternal("https://localhost:5173/preview?q=one#two", "link", false, { id: "ssh-pc", kind: "ssh" });
-      expect(builtIn).toEqual(["https://localhost:42001/preview?q=one#two"]);
-      expect(opened).toEqual([]);
-      expect(request).toHaveBeenCalledWith("/api/machines/ssh-pc/forward", expect.objectContaining({
-        method: "POST", body: JSON.stringify({ port: 5173 }),
-      }));
-      request.mockClear();
-      await openExternal("http://localhost:5173/local", "link", false, { id: "local", kind: "local" });
-      await openExternal("http://localhost:5173/relay", "link", false, { id: "paired-pc", kind: "relay" });
-      await openExternal("https://example.com/", "link", false, { id: "ssh-pc", kind: "ssh" });
-      Object.defineProperty(globalThis, "location", { configurable: true, value: new URL("https://ovis.example.com") });
-      await openExternal("http://localhost:5173/nonlocal", "link", false, { id: "ssh-pc", kind: "ssh" });
-      Object.defineProperty(globalThis, "location", { configurable: true, value: new URL("capacitor://localhost") });
-      await openExternal("http://localhost:5173/packaged", "link", false, { id: "ssh-pc", kind: "ssh" });
-      Object.defineProperty(globalThis, "location", { configurable: true, value: new URL("http://localhost:7317") });
-      setTransport({ ...nativeTransport, kind: "relay" });
-      await openExternal("http://localhost:5173/relayed", "link", false, { id: "ssh-pc", kind: "ssh" });
-      setTransport(nativeTransport);
-      expect(request).not.toHaveBeenCalled();
-      expect(opened).toEqual([
-        "http://localhost:5173/local", "http://localhost:5173/relay", "https://example.com/", "http://localhost:5173/nonlocal",
-        "http://localhost:5173/packaged", "http://localhost:5173/relayed",
-      ]);
-      Object.defineProperty(globalThis, "location", { configurable: true, value: new URL("http://[::1]:7317") });
-      available = false;
-      await openExternal("http://127.0.0.1:8080/system-browser", "link", false, { id: "ssh-pc", kind: "ssh" });
-      expect(request).not.toHaveBeenCalled();
-      expect(opened.at(-1)).toBe("http://127.0.0.1:8080/system-browser");
-      available = true;
-      request.mockResolvedValueOnce(Response.json({ url: "http://[::1]:42002" }));
-      await openExternal("http://[::1]:8080/ipv6", "link", false, { id: "ssh-pc", kind: "ssh" });
-      expect(builtIn.at(-1)).toBe("http://[::1]:42002/ipv6");
-      expect(request).toHaveBeenLastCalledWith("/api/machines/ssh-pc/forward", expect.objectContaining({
-        body: JSON.stringify({ port: 8080, bind: "[::1]" }),
-      }));
-      const beforeFailure = [...opened];
-      const beforeBuiltInFailure = [...builtIn];
-      request.mockResolvedValueOnce(Response.json({ url: "http://127.0.0.1:7317" }));
-      await openExternal("http://127.0.0.1:8080/", "link", false, { id: "ssh-pc", kind: "ssh" });
-      request.mockRejectedValueOnce(new Error("connection failed"));
-      await openExternal("http://[::1]:8080/", "link", false, { id: "ssh-pc", kind: "ssh" });
-      request.mockResolvedValueOnce(Response.json({ url: "http://127.0.0.1:42001" }));
-      const switching = openExternal("http://localhost:8080/", "link", false, { id: "ssh-pc", kind: "ssh" });
-      available = false;
-      await switching;
-      expect(opened).toEqual(beforeFailure);
-      expect(builtIn).toEqual(beforeBuiltInFailure);
-      expect(warn).toHaveBeenCalledTimes(3);
-    } finally {
-      setTransport(transport);
-      request.mockRestore();
-      warn.mockRestore();
-      for (const name of ["window", "location"] as const) {
-        if (originals[name]) Object.defineProperty(globalThis, name, originals[name]);
-        else Reflect.deleteProperty(globalThis, name);
-      }
-    }
   });
 });
 

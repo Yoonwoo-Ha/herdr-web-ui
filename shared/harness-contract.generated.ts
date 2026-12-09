@@ -49,7 +49,6 @@ export interface Harness {
 export interface Capabilities {
   acp_protocol: number | null;
   approvals: ("acp" | "hook" | "keys" | (string & {}))[];
-  browser_tool: boolean;
   drive: Wire[];
   images: boolean;
   level: "structured" | "terminal" | (string & {});

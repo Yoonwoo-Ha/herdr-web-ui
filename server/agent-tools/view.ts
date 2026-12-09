@@ -67,7 +67,7 @@ export class HarnessView {
             // an agent that speaks FAP enforces its preset itself, so it takes all four
             return { kind: spec.id, installed, version: null, signed_in: null, tier: installed ? "A" : null, fork: false, presets: ["full-access", "auto", "accept-edits", "read-only"],
               capabilities: { level: "structured", drive: ["fap"], acp_protocol: null, transcript: "none", approvals: [], turn_end: "strong", turn_end_from: ["fap"], model_switch: "launch",
-                resume: spec.resume === true, images: false, slash_commands: false, subagents: false, tool_delivery: [], browser_tool: false, memory_tool: false },
+                resume: spec.resume === true, images: false, slash_commands: false, subagents: false, tool_delivery: [], memory_tool: false },
               fap: { ...external, steer: spec.steer === true } };
           })), rejected: attached.rejected });
       }

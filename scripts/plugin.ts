@@ -65,7 +65,6 @@ if (early.kind === "help" && (words[0] === "tui" || words[1] === "tui")) {
   process.exit(0);
 }
 if (early.kind === "run" && early.command === "agent") process.exit(await (await import("./plugin-agent.ts")).runAgent(early.args));
-if (early.kind === "run" && early.command === "browser") process.exit(await (await import("./plugin-browser.ts")).runBrowser(early.args));
 if (early.kind === "run" && early.command === "tui") process.exit(await runTui(early.args));
 if (import.meta.main || COMPILED) {
   const opened = await runBareTui(words);
@@ -1934,7 +1933,6 @@ export async function runPlugin(): Promise<void> {
   if (checkout !== null) process.exit(await handOn(join(checkout, "scripts", "plugin.ts"), words, process.env["HERDR_PLUGIN_ROOT"] === undefined ? {} : { HERDR_PLUGIN_ROOT: checkout }));
   switch (command) {
     case "agent": process.exit(await (await import("./plugin-agent.ts")).runAgent(args));
-    case "browser": process.exit(await (await import("./plugin-browser.ts")).runBrowser(args));
     case "start": process.exit(await start());
     case "stop": process.exit(await stop(stopDependencies, { ifDown: args.includes("--if-down") }));
     case "status": process.exit(await status(args));

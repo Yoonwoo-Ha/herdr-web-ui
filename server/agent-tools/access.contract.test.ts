@@ -37,7 +37,7 @@ it("a verified agent run token is not an HTTP credential", async () => {
     await app.statusReady;
     const local = spyOn(capabilities, "capabilities").mockReturnValue(capabilities.HERDR_CORE);
     let key;
-    try { key = launchHarnessTool("t1", "claude", { platform: "linux", browsers: {} }); }
+    try { key = launchHarnessTool("t1", "claude", { platform: "linux" }); }
     finally { local.mockRestore(); }
     if (!key) throw new Error("The app did not issue an agent credential.");
     const token = readFileSync(key.tokenFile, "utf8");

@@ -1,7 +1,6 @@
 import type { TailnetPcsOptions } from "../tailnet-pcs.ts";
 import type { SshCandidatesOptions } from "../ssh-candidates.ts";
 import { createAlertWebhook } from "../alert-webhook.ts";
-import { forgetBuiltInBrowserToken, keepBuiltInBrowserTokens, moveBuiltInBrowserToken } from "../agent-launch.ts";
 import { closeSync, openSync, readSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { RelaySocket } from "../../shared/relay-channel.ts";
@@ -897,7 +896,6 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
       agentSession.delete(paneId);
       const last = lastPanes?.get(paneId);
       if (ran || last?.agent) {
-        if (!replay) forgetBuiltInBrowserToken(paneId, true);
         const exitedAt = opencodeAgents.beginRead();
         agentExited.set(paneId, exitedAt);
         agentChangedAt.set(paneId, exitedAt);
@@ -1329,16 +1327,6 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
       for (const pane of panes) {
         if (pane.terminal_id) roster.set(pane.terminal_id, roster.has(pane.terminal_id) ? null : pane.pane_id);
       }
-      // Hand a terminal's grant to the pane ID this roster already shows for it before the snapshot takes the old
-      // ID for gone: herdr renames a moved pane, but its terminal_id stays, and the move event may still be in transit.
-      for (const [terminal, pane] of roster) {
-        const before = alertRoster.get(terminal);
-        if (before && pane && before !== pane) moveBuiltInBrowserToken(before, pane);
-      }
-      // A pane can still be there after its agent has exited. Newer events and launches in flight
-      // win over a snapshot that only saw the shell.
-      const withAgent = new Set(panes.filter((pane) => pane.agent != null).map((pane) => pane.pane_id));
-      keepBuiltInBrowserTokens(new Set([...withAgent, ...panes.filter((pane) => newer.has(pane.pane_id)).map((pane) => pane.pane_id)]), askedAt, new Set(panes.map((pane) => pane.pane_id)), withAgent);
       const projected = panes.map((pane) => ({ ...pane, agent_status: resting(pane.pane_id, pane.agent, pane.agent_status) }));
       for (const pane of projected) if (pane.agent === "claude" || pane.agent === "opencode" || holdsTaskTurn(pane.agent)) waits.seed(pane.pane_id, pane.agent_status);
       const reported = projected.map((pane) => ({ ...pane, agent_status: alertStatus(pane.agent_status, waitingOn(pane.pane_id)) }));
@@ -1405,14 +1393,12 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
     },
     onPaneEnded: (paneId) => {
       paneGone(paneId);
-      forgetBuiltInBrowserToken(paneId);
       options.paneVacated?.(paneId);
       broadcastAll({ type: "pane-exited", pane_id: paneId });
       push.onEnded(paneId).catch(logPushError);
     },
     onPaneClosed: (paneId) => {
       paneGone(paneId);
-      forgetBuiltInBrowserToken(paneId);
       options.paneVacated?.(paneId);
       push.closed(paneId);
     },
@@ -1425,9 +1411,7 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
       push.onTerminalsLost().catch(logPushError);
     },
     onPaneMoved: (from, to, status) => {
-      moveBuiltInBrowserToken(from, to);
-      // Keep the roster this reconcile reads in step with the move: a snapshot taken while the next move is in
-      // flight already shows the newer pane, and it must transfer the grant from where the grant is now.
+      // Keep the roster this reconcile reads in step with the move.
       for (const [terminal, pane] of alertRoster) {
         if (pane === from) alertRoster.set(terminal, to);
       }

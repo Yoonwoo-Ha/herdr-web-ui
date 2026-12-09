@@ -1,11 +1,9 @@
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, it, jest, setSystemTime, spyOn } from "bun:test";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { tokenOwner } from "../../shared/browser-cdp-door.ts";
 import { WINDOWS_CTRL_ENTER } from "../../shared/herdr-input.ts";
 import type { HerdrPane } from "../../shared/protocol.ts";
-import { readBrowserToolSetting, builtInBrowserFor, withBrowserTool } from "../agent-launch.ts";
 import * as claudeStore from "../claude-store.ts";
 import * as conversation from "../conversation.ts";
 import { CopilotActivity } from "../copilot-activity.ts";
@@ -26,99 +24,6 @@ import { connectionData, type Client } from "./connections.ts";
 import { createPendingDelivery } from "./pending.ts";
 import { at, claude, collectorSnapshot, handlers, hub, line, opencode, originalCollector, root, workingClaude } from "./status.fake.ts";
 import { notePaneFolders, otherHostsShare } from "../windows-share.ts";
-
-it.each(["event", "snapshot"] as const)("revokes a pane's browser grant when its agent leaves (%s)", (via) => {
-  hub();
-  const dir = mkdtempSync(join(root, "browser-grant-"));
-  const door = join(dir, "cdp.json");
-  writeFileSync(door, JSON.stringify({ port: 4321 }));
-  readBrowserToolSetting(() => ({ claude: "ovis" }), dir, { enabled: () => true, door: () => door, tokensDir: dir, command: ["ovis", "browser-cdp"] });
-  const pane = { ...claude, pane_id: "browser-owner", agent_status: "idle" };
-  try {
-    const config = withBrowserTool("claude", [], "linux", builtInBrowserFor("claude", pane.pane_id))?.[1];
-    if (!config) throw new Error("The launch did not get a browser config");
-    handlers.onStatus(pane.pane_id, "idle", "claude");
-    // each snapshot asked after the one before, never in the grant's own millisecond: one asked then has not seen the
-    // agent, and its pane would stay in its startup (agent-launch.ts keepBuiltInBrowserTokens)
-    const issued = Date.now();
-    handlers.onBaseline([pane], new Set(), issued + 1);
-    expect(existsSync(config)).toBe(true);
-    if (via === "event") handlers.onStatus(pane.pane_id, "unknown", null);
-    else handlers.onBaseline([{ ...pane, agent: null }], new Set(), issued + 2);
-    expect(existsSync(config)).toBe(false);
-  } finally {
-    readBrowserToolSetting(() => undefined, dir);
-  }
-});
-
-it.each(["move event first", "roster first"] as const)("keeps a moved pane's browser grant whichever of its move event and roster is heard first (%s)", (first) => {
-  hub();
-  const dir = mkdtempSync(join(root, "browser-move-"));
-  const door = join(dir, "cdp.json");
-  writeFileSync(door, JSON.stringify({ port: 4321 }));
-  readBrowserToolSetting(() => ({ claude: "ovis" }), dir, { enabled: () => true, door: () => door, tokensDir: dir, command: ["ovis", "browser-cdp"] });
-  const before = { ...claude, pane_id: "browser-old", terminal_id: "browser-terminal", agent_status: "idle" };
-  const after = { ...before, pane_id: "browser-new" };
-  try {
-    const args = withBrowserTool("claude", [], "linux", builtInBrowserFor("claude", before.pane_id));
-    const config = args?.[1];
-    if (!config) throw new Error("The launch did not get a browser config");
-    const tool = JSON.parse(readFileSync(config, "utf8")).mcpServers["ovis-browser"];
-    const tokenFile = tool.args[tool.args.indexOf("--token-file") + 1] as string;
-    const owner = () => tokenOwner(dir, readFileSync(tokenFile, "utf8"))?.pane;
-    // the roster that knows the terminal under its old pane ID, and the grant on it
-    const issued = Date.now();
-    handlers.onBaseline([before], new Set(), issued + 1);
-    expect(owner()).toBe(before.pane_id);
-    if (first === "move event first") {
-      handlers.onPaneMoved(before.pane_id, after.pane_id, "idle");
-      expect(owner()).toBe(after.pane_id);
-      handlers.onBaseline([after], new Set(), issued + 2);
-    } else {
-      // herdr's roster already names the terminal under its new pane ID while the move event is in transit
-      handlers.onBaseline([after], new Set(), issued + 2);
-      expect(existsSync(config)).toBe(true);
-      expect(owner()).toBe(after.pane_id);
-      handlers.onPaneMoved(before.pane_id, after.pane_id, "idle");
-    }
-    handlers.onBaseline([after], new Set(), issued + 3);
-    expect(existsSync(config)).toBe(true);
-    expect(owner()).toBe(after.pane_id);
-  } finally {
-    readBrowserToolSetting(() => undefined, dir);
-  }
-});
-
-it("keeps the grant across two moves when a roster already shows the newer pane", () => {
-  hub();
-  const dir = mkdtempSync(join(root, "browser-move-twice-"));
-  const door = join(dir, "cdp.json");
-  writeFileSync(door, JSON.stringify({ port: 4321 }));
-  readBrowserToolSetting(() => ({ claude: "ovis" }), dir, { enabled: () => true, door: () => door, tokensDir: dir, command: ["ovis", "browser-cdp"] });
-  const first = { ...claude, pane_id: "browser-one", terminal_id: "browser-terminal", agent_status: "idle" };
-  const second = { ...first, pane_id: "browser-two" };
-  const third = { ...first, pane_id: "browser-three" };
-  try {
-    const args = withBrowserTool("claude", [], "linux", builtInBrowserFor("claude", first.pane_id));
-    const config = args?.[1];
-    if (!config) throw new Error("The launch did not get a browser config");
-    const tool = JSON.parse(readFileSync(config, "utf8")).mcpServers["ovis-browser"];
-    const tokenFile = tool.args[tool.args.indexOf("--token-file") + 1] as string;
-    const owner = () => tokenOwner(dir, readFileSync(tokenFile, "utf8"))?.pane;
-    const issued = Date.now();
-    handlers.onBaseline([first], new Set(), issued + 1);
-    // The first move is heard, the second is still in flight while the roster shows its pane.
-    handlers.onPaneMoved(first.pane_id, second.pane_id, "idle");
-    handlers.onBaseline([third], new Set(), issued + 2);
-    expect(existsSync(config)).toBe(true);
-    expect(owner()).toBe(third.pane_id);
-    // The late move event for the pane the grant already left changes nothing.
-    handlers.onPaneMoved(second.pane_id, third.pane_id, "idle");
-    expect(owner()).toBe(third.pane_id);
-  } finally {
-    readBrowserToolSetting(() => undefined, dir);
-  }
-});
 
 it.skipIf(process.platform !== "linux")("exposes a Copilot badge change without announcing a Chat session change", async () => {
   jest.useFakeTimers();

@@ -580,7 +580,7 @@ export async function tabClose(tabId: string, socketPath?: string): Promise<void
  * file, run with its args, the adapter's only too (one only an alias of the user's shell names, agent-launch.ts).
  */
 export async function agentStart(
-  options: { name: string; kind: string; paneId: string; args?: string[]; timeoutMs?: number; program?: string; agentProgram?: string; toolDoor?: { socket: string; tokenFile: string }; browserDoor?: { url: string; tokenFile: string } },
+  options: { name: string; kind: string; paneId: string; args?: string[]; timeoutMs?: number; program?: string; agentProgram?: string; toolDoor?: { socket: string; tokenFile: string } },
   socketPath?: string,
 ): Promise<unknown> {
   return herdrRpc(
@@ -595,7 +595,6 @@ export async function agentStart(
       ...(options.program === undefined ? {} : { program: options.program } as unknown as Partial<AgentStartParams>),
       ...(options.agentProgram === undefined ? {} : { agent_program: options.agentProgram } as unknown as Partial<AgentStartParams>),
       ...(options.toolDoor ? { ovis_agent_socket: options.toolDoor.socket, ovis_agent_token_file: options.toolDoor.tokenFile } : {}),
-      ...(options.browserDoor ? { ovis_browser_url: options.browserDoor.url, ovis_browser_token_file: options.browserDoor.tokenFile } : {}),
     } satisfies AgentStartParams,
     socketPath,
     options.timeoutMs,

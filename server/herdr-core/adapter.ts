@@ -15,7 +15,6 @@ import { foreignLayout, OVIS_LAYOUT_DOC, type PaneDirection } from "./layout-doc
 import { isCmdProcess, isHermesInstalledLauncher, OPENCODE_UNTITLED_TITLE, paneSession } from "../agent-identity.ts";
 import { AGENT_CATALOG } from "../../shared/agent-catalog.ts";
 import { AGENT_INPUT_DRAFT_MESSAGE } from "../../shared/submit-outcome.ts";
-import { BROWSER_CDP_ENV } from "../../shared/browser-tools.ts";
 import { agentInfoOf, agentOfStatus, agyPlanReview, type CoreHost, coreHost, type FirstTurn, opencodeRecords, type SessionOf, type HcStatus, type HcTerminal, hcKeyName, HERDR_PROTOCOL, isRecord, keyBytes, LAYOUT_DOC, onOtherMachine, OTHER_WORKSPACE_ID, processInfoOf, runsCommandString, SPACE_LABEL, statusTimeSupported, TAB_LABEL, WORKSPACE_NAME_LABEL } from "./snapshot.ts";
 import { type CoreChange, coreModel, type HcEvent, type SessionNote } from "./core-model.ts";
 import { restoreScreenSupported } from "./restore-screen.ts";
@@ -1065,16 +1064,7 @@ function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurns: (liv
         const door = socket !== undefined || tokenFile !== undefined;
         if (door && (platform === "win32" || typeof socket !== "string" || typeof tokenFile !== "string" || !isAbsolute(socket) || !isAbsolute(tokenFile)
           || /[\u0000-\u001f\u007f\\]/.test(socket + tokenFile))) throw new AdapterError("invalid_params", "invalid agent tool paths");
-        // the built-in browser's endpoint and the file its token is in (shared/browser-tools.ts BROWSER_CDP_ENV): typed
-        // where the pane shows them, so the token itself never is
-        const browserUrl = params["ovis_browser_url"], browserTokenFile = params["ovis_browser_token_file"];
-        const browser = browserUrl !== undefined || browserTokenFile !== undefined;
-        if (browser && (platform === "win32" || typeof browserUrl !== "string" || !/^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(browserUrl)
-          || typeof browserTokenFile !== "string" || !isAbsolute(browserTokenFile) || /[\u0000-\u001f\u007f\\]/.test(browserTokenFile))) throw new AdapterError("invalid_params", "invalid built-in browser endpoint");
-        const env = [
-          ...(door ? [`OVIS_AGENT_SOCKET=${socket}`, `OVIS_AGENT_TOKEN_FILE=${tokenFile}`] : []),
-          ...(browser ? [`${BROWSER_CDP_ENV.url}=${browserUrl}`, `${BROWSER_CDP_ENV.tokenFile}=${browserTokenFile}`] : []),
-        ];
+        const env = door ? [`OVIS_AGENT_SOCKET=${socket}`, `OVIS_AGENT_TOKEN_FILE=${tokenFile}`] : [];
         const line = env.length > 0 ? startLine(shell, "/usr/bin/env", [...env, run, ...agentArgs]) : startLine(shell, run, agentArgs);
         // and a plain shell in front now: a program it runs, or one it `exec`ed (same pid, `exec bash -c …` too), would take the line
         if (!ready.pid || front?.pid !== ready.pid || startShellOf(frontArgv, platform) === null) throw new AdapterError("agent_pane_busy", `pane ${paneId} has no idle shell in front`);

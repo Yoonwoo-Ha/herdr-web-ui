@@ -147,7 +147,7 @@ ovis --help    # every command; ovis <command> --help for one
 
 **In the desktop app**, **Settings → About → Terminal command → Add the command** puts `ovis` on your PATH (`~/.local/bin/ovis` on a Mac and Linux, the app's `cli` folder on Windows), running against the app's own server; open a new terminal window afterwards. An `ovis` another install put there is never replaced: Settings names it instead.
 
-A terminal Ovis opens needs none of this: it has the app's `ovis` first on its PATH, and its full path in `OVIS_CLI` (on a one-line install, the installer's `~/.local/bin/ovis`), so an agent typed in it runs `ovis browser` and `ovis agent call`. zsh and bash keep that folder first without any file of yours being changed; in another shell, `"$OVIS_CLI"` still works.
+A terminal Ovis opens needs none of this: it has the app's `ovis` first on its PATH, and its full path in `OVIS_CLI` (on a one-line install, the installer's `~/.local/bin/ovis`), so an agent typed in it runs `ovis agent call`. zsh and bash keep that folder first without any file of yours being changed; in another shell, `"$OVIS_CLI"` still works.
 
 **A pairing code, on a PC with no browser of its own:** `ovis pair` prints the code, the address the phone opens when Tailscale serves one, and that address as a QR code. While the [Ovis relay](#through-the-ovis-relay) is online, it also prints the relay's pairing link and its QR code.
 

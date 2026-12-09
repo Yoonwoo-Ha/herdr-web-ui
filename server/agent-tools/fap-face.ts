@@ -1,4 +1,4 @@
-import { BROWSER_CALLS, FAP_CALL_SCHEMAS, FAP_STREAM_SCHEMAS, fapCallName, isRecord, type FapCallName } from "../../shared/harness-tool.ts";
+import { FAP_CALL_SCHEMAS, FAP_STREAM_SCHEMAS, fapCallName, isRecord, type FapCallName } from "../../shared/harness-tool.ts";
 import type { FapRequest, SessionRef, SessionState } from "../../shared/harness-contract.generated.ts";
 import { LineStream } from "./connections.ts";
 import { fail, fromRefusal, type Failure } from "./fap-errors.ts";
@@ -140,7 +140,7 @@ export function faceCalls(verbs: readonly string[], device = false): FapCallName
   if (has("model")) names.push("models", "thread_set_model", "thread_set_reasoning");
   if (has("report")) names.push("ovis_report");
   if (has("claim")) names.push("ovis_claim");
-  return [...names, ...BROWSER_CALLS.filter(has)];
+  return names;
 }
 
 /** what a FAP agent is handed in its environment, as the spec lists them */
@@ -429,8 +429,6 @@ export async function faceCall(name: FapCallName, params: Json, port: FacePort):
       const r = await port.exec("claim", { session, secret: params.secret });
       return refused(r) ? fromRefusal(r) : ok({ thread: session, ovis: body(r) });
     }
-    // an agent's calls, for the pane it runs in (hub.ts browse): a person's device has its own way to the browser
-    default: return fail("unsupported", `Ovis does not offer ${name} here.`, "Use the browser in Ovis's right panel.", { op: name });
   }
 }
 

@@ -83,7 +83,6 @@
   "scripts/droplet-demo-regression.ts": 13,
   "scripts/math-browser-qa.ts": 12,
   "scripts/phone-glass-header-demo-regression.ts": 12,
-  "scripts/built-in-browser-demo-regression.ts": 11,
   "scripts/pwa-update-browser-qa.ts": 11,
   "scripts/palette-machines-demo-regression.ts": 11,
   "scripts/terminal-arrows-clicks-regression.ts": 10,

@@ -1634,20 +1634,6 @@ it("keeps a pane's scrollback on from a features frame it does not trust yet", (
   } finally { client.close(); }
 });
 
-// #5263 review: the PC's browser is the PC's, not one herdr's: turned off or on, it is heard also while herdr is not proven
-it("follows the PC's browser turned off and on from features frames it does not trust", () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.trustFeatures(() => false);
-  try {
-    client.connect();
-    FakeSocket.last.open();
-    FakeSocket.last.receive({ type: "features", features: ["submit", "server-browser"], connection: "c1" });
-    expect([client.hostsBrowser(), client.runsBrowser()]).toEqual([true, true]);
-    FakeSocket.last.receive({ type: "features", features: ["submit", "server-browser", "server-browser-off"], connection: "c1" });
-    expect([client.hostsBrowser(), client.runsBrowser()]).toEqual([true, false]);
-  } finally { client.close(); }
-});
-
 it("types a plain arrow as xterm encodes it only for a server whose attach carries the program's modes", () => {
   const client = new HerdrSocket("ws://test/ws");
   let trusted = false;

@@ -117,12 +117,12 @@ export class AcpDriver implements SessionDriver {
     this.turns.forget(child);
     return null;
   }
-  async open({ run, kind, cwd, key, args, regranted, browser }: Launch): Promise<ToolChild | Refusal> {
+  async open({ run, kind, cwd, key, args, regranted }: Launch): Promise<ToolChild | Refusal> {
     const { acp, ledger, runs } = this.options;
     const spec = acpSpec(kind, this.options.specsDir);
     const command = this.resolve(kind, spec);
     if (!command) return refuse("start_failed", "This harness has no supported ACP adapter.");
-    const launch = { ...command, cwd, env: { ...command.env, ...browser?.env, OVIS_AGENT_SOCKET: this.options.address, OVIS_AGENT_TOKEN_FILE: key.tokenFile } };
+    const launch = { ...command, cwd, env: { ...command.env, OVIS_AGENT_SOCKET: this.options.address, OVIS_AGENT_TOKEN_FILE: key.tokenFile } };
     let started: { id: string } | null = null;
     try {
       const executable = spec ? undefined : harnessVersionExecutable(kind, command);

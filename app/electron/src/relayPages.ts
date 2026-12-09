@@ -57,3 +57,26 @@ export function onPcPage(url: string, origin: string | null): boolean {
     return origin !== null && page.origin === origin && id !== undefined && SERVER_ID_PATTERN.test(id);
   } catch { return false; }
 }
+
+/** A request to the server at `server` (its http origin), its WebSocket (`ws:`/`wss:`, as webRequest names it) included. */
+export function serverRequest(url: string, server: string | null): boolean {
+  if (server === null) return false;
+  try {
+    const target = new URL(url);
+    if (target.protocol === "ws:") target.protocol = "http:";
+    else if (target.protocol === "wss:") target.protocol = "https:";
+    return target.origin === server;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether a frame is the app's server page: a top frame whose real origin is the server's and whose address is on it. */
+export function serverFrame(frame: { parent: unknown; origin: string; url: string } | null | undefined, server: string | null): boolean {
+  if (frame == null || frame.parent !== null || server === null || frame.origin !== server) return false;
+  try {
+    return new URL(frame.url).origin === server;
+  } catch {
+    return false;
+  }
+}

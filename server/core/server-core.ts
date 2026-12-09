@@ -1,5 +1,5 @@
 import type { WebSocketHandler } from "bun";
-import type { PaneContext, ServerBrowserFeature, SessionSnapshot } from "../../shared/protocol.ts";
+import type { PaneContext, SessionSnapshot } from "../../shared/protocol.ts";
 import type { DeviceStore } from "../devices.ts";
 import type { AcpChildren } from "../acp/children.ts";
 import { acpPrompt } from "../approvals/acp.ts";
@@ -23,8 +23,6 @@ import { createSocket } from "./socket.ts";
 import { createStatusHub } from "./status.ts";
 import { ATTACH_HELD_RETRY_MS, ATTACH_HOLD_MS, ATTACH_RELOOKUP_FOR_MS, ATTACH_RETRY_FOR_MS } from "./terminal-process.ts";
 import { createTerminalRegistry } from "./terminals.ts";
-import { createBrowserControl } from "./browser-control.ts";
-import type { ServerBrowser } from "../browser-host/host.ts";
 import { onConversationDelta } from "../conversation-delta.ts";
 
 type CoreOptions = Parameters<typeof createTerminalRegistry>[0]["options"] & Parameters<typeof createSubmitText>[0]["options"]
@@ -38,12 +36,6 @@ type CoreOptions = Parameters<typeof createTerminalRegistry>[0]["options"] & Par
     attachRelookupForMs?: number;
     attachHoldMs?: number;
     accountOpensAll?: boolean;
-    /** the browser the server runs of its own for its agents (server/browser-host/host.ts), if it does */
-    serverBrowser?: ServerBrowser | null;
-    /** what this PC's own browser offers its devices (server/browser-host, socket.ts), null where it runs none */
-    serverBrowserFeature?: () => ServerBrowserFeature | null;
-    /** that browser's setting is off (socket.ts `server-browser-off`) */
-    serverBrowserOff?: () => boolean;
   };
 
 export function createCore({ options, devices, preferences, usage, usageLogin, browserSnapshot, TYPED_SETTLE_MS, KEY_SETTLE_MS, SUBMIT_DEADLINE_MS, SUBMIT_DELAY_MS, DRAFT_CLEAR_WAIT_MS, DRAFT_CLEAR_POLL_MS }: {
@@ -101,7 +93,6 @@ export function createCore({ options, devices, preferences, usage, usageLogin, b
   });
   const { mayType, chatConnected, authorizeSocket, admit, setRole, watchPane, unwatchPane, killWatches, end } = createConnections({ clients, present, pending: { close: closeConnection }, devices, detachClaimed,
     dropClaims: (client) => { dropClaims(client); promptWatch.drop(client); fapEvents.drop(client); } });
-  const browserControl = createBrowserControl(options.serverBrowser ?? null, clients);
   const { push, alertWebhook, omo, gjc, letta, claudeAgents, opencodeAgents, taskAgents, plans, cards, clientSnapshot, deliverySnapshot, currentHerdrLifetime, queueHeld, countVisit, machines, broadcastAll, logPushError, collector, waitTimer, hookTurn, contextChanged, sidebarTurns } = createStatusHub({ options, devices, preferences, clients, present, pending, drainPending, holdPendingPane, usage, usageLogin,
     // the messages first: the old ID's terminal closing holds what it still leases
     paneMoved: (from, to) => { movePendingPane(from, to); paneMoved(from, to); } });
@@ -109,8 +100,6 @@ export function createCore({ options, devices, preferences, usage, usageLogin, b
     chatLeft: options.chatLeft,
     herdrFailure: options.herdrFailure,
     accountEnabled: options.accountOpensAll,
-    serverBrowser: options.serverBrowserFeature,
-    serverBrowserOff: options.serverBrowserOff,
     clients, present, stopped: () => stopped, admit, setRole: (client, mode) => { setRole(client, mode); if (mode === "observe") releaseFit(client); }, watchable: () => capabilities().attach === "pty-cli", terminalHistory: () => capabilities().attach !== "pty-cli", terminalModes: () => capabilities().attach === "hc", watchPane, unwatchPane, end, holdPending, attachments, clientSnapshot, herdrLifetime: currentHerdrLifetime, browserSnapshot, countVisit, drainOutput,
     // each frame type by name, with the handler of the module that owns it: anything else on a frame object never
     // becomes a frame a client can send, and a type named twice fails the build instead of replacing a handler
@@ -130,22 +119,14 @@ export function createCore({ options, devices, preferences, usage, usageLogin, b
       insert: inputFrames.insert,
       submit: pendingFrames.submit,
       "pending-action": pendingFrames["pending-action"],
-      "browser-control": browserControl.frames["browser-control"],
-      "browser-input": browserControl.frames["browser-input"],
     },
   });
-  // however a connection ends (closed, revoked, stalled), its socket closes: the tabs it held go back to their agents.
-  // Bun's own sockets and a relay session's (server/relay/link.ts, direct.ts) both close through these
-  const connectionHandlers: typeof socketHandlers = {
-    ...socketHandlers,
-    close: (client, code, reason) => { socketHandlers.close(client, code, reason); browserControl.leave(client); },
-  };
   const websocket: WebSocketHandler<SocketData> = {
-    ...connectionHandlers,
-    open: (ws) => connectionHandlers.open(ws),
-    message: (ws, message) => connectionHandlers.message(ws, message),
-    close: (ws, code, reason) => connectionHandlers.close(ws, code, reason),
-    drain: (ws) => connectionHandlers.drain(ws),
+    ...socketHandlers,
+    open: (ws) => socketHandlers.open(ws),
+    message: (ws, message) => socketHandlers.message(ws, message),
+    close: (ws, code, reason) => socketHandlers.close(ws, code, reason),
+    drain: (ws) => socketHandlers.drain(ws),
   };
   let outputTimer: ReturnType<typeof setInterval> | undefined;
 
@@ -172,7 +153,7 @@ export function createCore({ options, devices, preferences, usage, usageLogin, b
       if (agent !== "claude") return null;
       try { return claudeInputEmpty(...await claudeBoxReads(paneId)); } catch { return false; }
     },
-    socketHandlers: connectionHandlers,
+    socketHandlers,
     start(): void {
       // ACKs can stop arriving entirely (a suspended tab). Bound the pause even then.
       outputTimer = setInterval(() => {
