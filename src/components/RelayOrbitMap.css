@@ -81,10 +81,7 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background:
-    radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 46%),
-    radial-gradient(color-mix(in srgb, var(--text) 10%, transparent) 1px, transparent 1px) center / var(--space-4) var(--space-4);
-  mask-image: radial-gradient(ellipse at center, var(--text) 35%, transparent 82%);
+  background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--accent) 6%, transparent), transparent 48%);
 }
 
 .relay-orbit-stage.is-failed {
@@ -135,4 +132,10 @@
 .relay-orbit-legend-line.is-relay {
   border-top-color: var(--accent);
   border-top-style: dashed;
+}
+
+.relay-orbit-legend-line.is-ssh {
+  border-top-color: var(--status-working);
+  border-radius: var(--radius-pill);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--status-working) 22%, transparent);
 }

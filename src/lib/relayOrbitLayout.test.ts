@@ -15,8 +15,10 @@ import {
   COMPACT_NODE_LIMIT,
   INLINE_ORBIT_NODES,
   isDirectOrbitRoute,
+  isSshOrbitRoute,
   layoutOrbit,
   MAX_ORBIT_NODES,
+  orbitRelayHub,
   orbitSize,
   PULL_REACH,
   rubberBand,
@@ -511,5 +513,30 @@ describe("layoutOrbit", () => {
     ]);
     expect(layoutOrbit(model.nodes, 680, 600, { compact: false, showAgents: false }).nodes[0]!.agents).toHaveLength(0);
     expect(layoutOrbit(model.nodes, 680, 600, { compact: false, showAgents: true }).nodes[0]!.agents).toHaveLength(1);
+  });
+
+  it("places a shared 1-hop relay hub only for connected relay nodes, clear of center and its label", () => {
+    expect(isSshOrbitRoute("ssh")).toBe(true);
+    expect(isSshOrbitRoute("tailscale")).toBe(false);
+    expect(isSshOrbitRoute("relay")).toBe(false);
+
+    const directOnly = modelOf([
+      makeMachine({ id: "ts", name: "ts", kind: "relay", route: "direct", direct_via: "tailscale" }),
+      makeMachine({ id: "ssh", name: "ssh", kind: "ssh" }),
+      makeMachine({ id: "off", name: "off", kind: "relay", route: "relay", state: "disconnected" }),
+    ]);
+    expect(layoutOrbit(directOnly.nodes, 680, 400, { compact: false, showAgents: false }).relayHub).toBeNull();
+
+    // Two connected relay nodes on opposite sides cancel out to center; hub parks cleanly above center, clear of the label below.
+    const center = { x: 340, y: 200 };
+    const inner = { rx: 210, ry: 120 };
+    const opposite = orbitRelayHub(center, [{ x: 130, y: 200 }, { x: 550, y: 200 }], inner, false);
+    expect(opposite).not.toBeNull();
+    expect(opposite!.y).toBeLessThan(center.y - 40);
+
+    // A relay node directly below center nudges the hub out of the center label band.
+    const bottom = orbitRelayHub(center, [{ x: 340, y: 320 }], inner, false);
+    expect(bottom).not.toBeNull();
+    expect(Math.abs(bottom!.x - center.x)).toBeGreaterThan(25);
   });
 });

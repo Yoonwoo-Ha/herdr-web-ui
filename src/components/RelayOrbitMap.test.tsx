@@ -398,9 +398,8 @@ it("does not draw direct edges or ready dots for unverified devices and reconnec
   );
 
   expect(summary()).toBe("0 of 3 connected");
-  expect(document.querySelectorAll(".relay-orbit-edge.is-direct")).toHaveLength(0);
-  expect(document.querySelectorAll(".relay-orbit-edge.is-unknown")).toHaveLength(2);
-  expect(document.querySelectorAll(".relay-orbit-edge.is-checking")).toHaveLength(1);
+  // a line is how this PC reaches a node now: none to a device not seen connected or a PC still reconnecting
+  expect(document.querySelectorAll(".relay-orbit-edge")).toHaveLength(0);
   expect(document.querySelectorAll('.relay-orbit-status[data-state="ready"]')).toHaveLength(0);
   const inspector = document.querySelector('[data-testid="orbit-inspector"]')!;
   expect(inspector.textContent).toContain("Last seen");
@@ -784,5 +783,64 @@ it("leaves the row picked in a map a search opened marked for a moment after tha
   } finally {
     jest.useRealTimers();
     devices.restore();
+  }
+});
+
+it("distinguishes Direct, 1-hop Relay and SSH tunnel edges, omits decorative rings and offline wires, and respects reduced motion", async () => {
+  const tsPc = { id: "ts-pc", kind: "relay", name: "macbook", enabled: true, state: "connected", route: "direct", direct_via: "tailscale", snapshot: null, error: null } as unknown as Machine;
+  const sshPc = { id: "ssh-pc", kind: "ssh", name: "gpu-ssh", enabled: true, state: "connected", snapshot: null, error: null } as unknown as Machine;
+  const offPc = { id: "off-pc", kind: "ssh", name: "old-box", enabled: true, state: "disconnected", snapshot: null, error: null } as unknown as Machine;
+  const realMatchMedia = window.matchMedia;
+  let reduced = false;
+  window.matchMedia = ((query: string) => ({
+    matches: reduced && query === "(prefers-reduced-motion: reduce)",
+    media: query,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  })) as typeof window.matchMedia;
+  const visibility = Object.getOwnPropertyDescriptor(document, "visibilityState");
+  try {
+    await page.render(<SettingsProvider>{map({ machines: [localPc, gpuPc, tsPc, sshPc, offPc], devices: [] })}</SettingsProvider>);
+
+    // No decorative orbit rings or center halo; no edge drawn to confirmed-offline PC.
+    expect(document.querySelectorAll(".relay-orbit-ring, .relay-orbit-center-ring")).toHaveLength(0);
+    expect(document.querySelectorAll(".relay-orbit-edge.is-offline")).toHaveLength(0);
+
+    // Distinct transport styles: 1 Direct (Tailscale), 1 Relay (trunk + leg via shared hub), 1 SSH (core + tunnel sleeve).
+    expect(document.querySelectorAll(".relay-orbit-edge.is-direct")).toHaveLength(1);
+    expect(document.querySelectorAll(".relay-orbit-edge.is-relay")).toHaveLength(2);
+    expect(document.querySelectorAll("[data-orbit-relay-hub]")).toHaveLength(1);
+    expect(document.querySelector("[data-orbit-relay-hub]")!.textContent).toBe("Seoul relay");
+    expect(document.querySelectorAll(".relay-orbit-edge.is-ssh")).toHaveLength(1);
+    expect(document.querySelectorAll(".relay-orbit-edge-sleeve.is-ssh")).toHaveLength(1);
+    expect(card()!.querySelector(".relay-orbit-legend-line.is-ssh")).not.toBeNull();
+
+    // Packet flow runs for all three live transports while visible and motion is allowed.
+    expect(document.querySelectorAll('[data-orbit-flow="direct"]')).toHaveLength(1);
+    expect(document.querySelectorAll('[data-orbit-flow="relay-trunk"]')).toHaveLength(1);
+    expect(document.querySelectorAll('[data-orbit-flow="relay-leg"]')).toHaveLength(1);
+    expect(document.querySelectorAll('[data-orbit-flow="ssh"]')).toHaveLength(1);
+
+    // Hidden tab stops all packet flow and hub beat.
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+    await act(async () => { document.dispatchEvent(new page.window.Event("visibilitychange") as unknown as Event); });
+    expect(document.querySelectorAll("[data-orbit-flow]")).toHaveLength(0);
+    expect(document.querySelectorAll(".relay-orbit-relay-hub-box.is-live")).toHaveLength(0);
+
+    // Reduced motion also renders zero packet flow even when visible.
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
+    reduced = true;
+    await page.render(null);
+    await page.render(<SettingsProvider>{map({ machines: [localPc, gpuPc, tsPc, sshPc, offPc], devices: [] })}</SettingsProvider>);
+    expect(document.querySelectorAll("[data-orbit-flow]")).toHaveLength(0);
+    expect(document.querySelectorAll(".relay-orbit-relay-hub-box.is-live")).toHaveLength(0);
+  } finally {
+    window.matchMedia = realMatchMedia;
+    if (visibility) Object.defineProperty(document, "visibilityState", visibility);
+    else Reflect.deleteProperty(document, "visibilityState");
   }
 });

@@ -77,23 +77,6 @@ button.relay-orbit-folded {
   }
 }
 
-.relay-orbit-ring {
-  fill: none;
-  stroke: color-mix(in srgb, var(--text) 14%, transparent);
-  stroke-dasharray: 6 8;
-  stroke-linecap: round;
-}
-
-.relay-orbit-ring.is-outer {
-  opacity: 0.45;
-}
-
-.relay-orbit-center-ring {
-  fill: none;
-  stroke: color-mix(in srgb, var(--accent) 52%, transparent);
-  stroke-dasharray: 3 7;
-}
-
 .relay-orbit-center-core {
   fill: var(--accent);
   stroke: var(--border-strong);
@@ -122,19 +105,132 @@ button.relay-orbit-folded {
 
 .relay-orbit-edge.is-direct {
   stroke: var(--status-done);
-  stroke-opacity: 0.72;
+  stroke-opacity: 0.78;
 }
 
 .relay-orbit-edge.is-relay {
   stroke: var(--accent);
   stroke-dasharray: 5 4;
-  stroke-opacity: 0.82;
+  stroke-opacity: 0.84;
 }
 
 .relay-orbit-edge.is-slow {
   stroke: var(--notice);
-  stroke-dasharray: 5 4;
+  stroke-dasharray: 3 4;
   stroke-opacity: 0.92;
+}
+
+.relay-orbit-edge.is-ssh {
+  stroke: var(--status-working);
+  stroke-opacity: 0.9;
+}
+
+.relay-orbit-edge-sleeve {
+  fill: none;
+  stroke: var(--status-working);
+  stroke-width: 5.5px;
+  stroke-opacity: 0.16;
+  stroke-linecap: round;
+  transition: stroke-opacity var(--dur-fast) var(--ease-out), stroke-width var(--dur-fast) var(--ease-out);
+}
+
+.relay-orbit-edge-sleeve.is-active {
+  stroke-width: 7px;
+  stroke-opacity: 0.28;
+}
+
+.relay-orbit-edge-sleeve.is-dim {
+  stroke-opacity: 0.06;
+}
+
+.relay-orbit-trunk.is-dim {
+  opacity: 0.24;
+}
+
+.relay-orbit-relay-hub {
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.relay-orbit-relay-hub.is-dim {
+  opacity: 0.24;
+}
+
+.relay-orbit-relay-hub-box {
+  fill: var(--bg-panel);
+  stroke: var(--accent);
+  stroke-width: 1.3px;
+  stroke-dasharray: 3 2.5;
+}
+
+.relay-orbit-relay-hub.is-active .relay-orbit-relay-hub-box {
+  stroke-width: 2px;
+}
+
+.relay-orbit-relay-hub-box.is-slow {
+  stroke: var(--notice);
+}
+
+@keyframes orbit-hub-beat {
+  0%, 42%, 100% { stroke-opacity: 0.7; }
+  50% { stroke-opacity: 1; }
+}
+
+.relay-orbit-relay-hub-box.is-live {
+  animation: orbit-hub-beat 2.2s var(--ease-out) infinite;
+}
+
+.relay-orbit-relay-hub-box.is-live.is-slow {
+  animation-duration: 3.6s;
+}
+
+.relay-orbit-relay-hub-icon {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.35px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.relay-orbit-relay-hub.is-slow .relay-orbit-relay-hub-icon {
+  stroke: var(--notice);
+}
+
+.relay-orbit-relay-hub-label {
+  font-family: var(--font-ui);
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-medium);
+  fill: var(--accent);
+}
+
+.relay-orbit-relay-hub.is-slow .relay-orbit-relay-hub-label {
+  fill: var(--notice);
+}
+
+.relay-orbit-flow {
+  pointer-events: none;
+}
+
+.relay-orbit-flow.is-direct {
+  fill: var(--status-done);
+}
+
+.relay-orbit-flow.is-relay {
+  fill: var(--accent);
+}
+
+.relay-orbit-flow.is-slow {
+  fill: var(--notice);
+}
+
+.relay-orbit-flow.is-ssh {
+  fill: var(--status-working);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .relay-orbit-relay-hub-box.is-live {
+    animation: none;
+  }
 }
 
 .relay-orbit-edge.is-checking {
@@ -233,6 +329,10 @@ button.relay-orbit-folded {
   stroke: color-mix(in srgb, var(--status-done) 65%, var(--border-strong));
 }
 
+.relay-orbit-node-ring.is-ssh {
+  stroke: color-mix(in srgb, var(--status-working) 72%, var(--border-strong));
+}
+
 .relay-orbit-node-ring.is-checking {
   stroke: var(--status-working);
 }
@@ -312,6 +412,10 @@ button.relay-orbit-folded {
 
 .relay-orbit-sub.is-relay {
   fill: var(--accent);
+}
+
+.relay-orbit-sub.is-ssh {
+  fill: var(--status-working);
 }
 
 .relay-orbit-sub.is-slow {

@@ -19,8 +19,11 @@ import {
   buildOrbitModel,
   INLINE_ORBIT_NODES,
   isDirectOrbitRoute,
+  isSshOrbitRoute,
   layoutOrbit,
   orbitEdge,
+  orbitLine,
+  orbitRelayLeg,
   orbitSize,
   PULL_REACH,
   rubberBand,
@@ -239,6 +242,7 @@ function edgeToneClass(node: OrbitNode): string {
   if (node.status === "needs-you" || node.status === "failed") return "is-offline";
   if (!node.connected) return "is-unknown";
   if (node.route === "relay") return node.rttMs !== null && node.rttMs > SLOW_MS ? "is-slow" : "is-relay";
+  if (isSshOrbitRoute(node.route)) return "is-ssh";
   if (isDirectOrbitRoute(node.route)) return "is-direct";
   return "is-unknown";
 }
@@ -250,8 +254,66 @@ function ringToneClass(node: OrbitNode, selected: boolean): string {
   if (node.status === "checking") return "is-checking";
   if (!node.connected) return "is-unknown";
   if (node.route === "relay") return "is-relay";
+  if (isSshOrbitRoute(node.route)) return "is-ssh";
   if (isDirectOrbitRoute(node.route)) return "is-direct";
   return "is-unknown";
+}
+
+/**
+ * Transport-specific packet flow on active edges: fast direct pulse for Tailscale/LAN,
+ * synchronized 2-hop baton pass through the relay hub, and bidirectional terminal stream inside SSH tunnels.
+ * Rendered only when motion is allowed and the page is visible.
+ */
+function OrbitFlow({
+  kind,
+  path,
+  reversePath,
+  slow = false,
+}: {
+  readonly kind: "direct" | "lan" | "relay-trunk" | "relay-leg" | "ssh";
+  readonly path: string;
+  readonly reversePath?: string;
+  readonly slow?: boolean;
+}) {
+  if (kind === "relay-trunk") {
+    const dur = slow ? "3.6s" : "2.2s";
+    return (
+      <circle r={2.5} className={`relay-orbit-flow ${slow ? "is-slow" : "is-relay"}`} data-orbit-flow="relay-trunk" aria-hidden="true">
+        <animateMotion dur={dur} repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.48;1" calcMode="linear" path={path} />
+        <animate attributeName="opacity" dur={dur} repeatCount="indefinite" values="0;1;1;0;0" keyTimes="0;0.06;0.46;0.50;1" />
+      </circle>
+    );
+  }
+  if (kind === "relay-leg") {
+    const dur = slow ? "3.6s" : "2.2s";
+    return (
+      <circle r={2.3} className={`relay-orbit-flow ${slow ? "is-slow" : "is-relay"}`} data-orbit-flow="relay-leg" aria-hidden="true">
+        <animateMotion dur={dur} repeatCount="indefinite" keyPoints="0;0;1" keyTimes="0;0.50;1" calcMode="linear" path={path} />
+        <animate attributeName="opacity" dur={dur} repeatCount="indefinite" values="0;0;1;1;0" keyTimes="0;0.48;0.53;0.94;1" />
+      </circle>
+    );
+  }
+  if (kind === "ssh") {
+    return (
+      <g className="relay-orbit-flow is-ssh" data-orbit-flow="ssh" aria-hidden="true">
+        <rect x={-3} y={-1.5} width={6} height={3} rx={1.5}>
+          <animateMotion dur="2.1s" repeatCount="indefinite" rotate="auto" path={path} />
+        </rect>
+        {reversePath !== undefined && (
+          <rect x={-2.4} y={-1.2} width={4.8} height={2.4} rx={1.2} opacity={0.58}>
+            <animateMotion dur="2.1s" begin="1.05s" repeatCount="indefinite" rotate="auto" path={reversePath} />
+          </rect>
+        )}
+      </g>
+    );
+  }
+  const dur = kind === "lan" ? "0.95s" : "1.25s";
+  return (
+    <circle r={2.4} className="relay-orbit-flow is-direct" data-orbit-flow="direct" aria-hidden="true">
+      <animateMotion dur={dur} repeatCount="indefinite" path={path} />
+      <animate attributeName="opacity" dur={dur} repeatCount="indefinite" values="0.2;1;1;0.2" keyTimes="0;0.1;0.9;1" />
+    </circle>
+  );
 }
 
 interface OrbitCanvasProps {
@@ -277,6 +339,8 @@ const OrbitCanvas = memo(function OrbitCanvas({ model, pending, nothing, showAge
   const visible = usePageVisible();
   // a working agent and a connecting PC pulse only on request, never under reduced motion or on a hidden page
   const pulsing = showAgents && !reduced && visible;
+  // transport packet flow runs whenever motion is allowed and the tab is visible
+  const flowing = !reduced && visible;
 
   const nodes = pending ? NO_NODES : model.nodes;
   const sized = useMemo(() => orbitSize(box.width, box.height), [box.width, box.height]);
@@ -289,13 +353,32 @@ const OrbitCanvas = memo(function OrbitCanvas({ model, pending, nothing, showAge
   const placed = useMemo(() => layout.nodes.map((entry) => {
     const offset = offsets.get(entry.node.id);
     const at = addOffset(entry, offset);
+    const usesRelayHub = layout.relayHub !== null && entry.node.connected && !entry.node.offline && entry.node.route === "relay";
+    const usesSsh = entry.node.connected && !entry.node.offline && isSshOrbitRoute(entry.node.route);
+    const edge = usesRelayHub
+      ? orbitRelayLeg(layout.relayHub!, at)
+      : usesSsh
+        ? orbitLine(layout.center, at)
+        : offset === undefined
+          ? entry.edge
+          : orbitEdge(layout.center, at);
     return {
       node: entry.node,
       at,
-      edge: offset === undefined ? entry.edge : orbitEdge(layout.center, at),
+      edge,
+      reverseEdge: usesSsh ? orbitLine(at, layout.center) : undefined,
+      usesRelayHub,
       agents: entry.agents.map((agent) => ({ agent, at: addOffset(agent, offset, AGENT_FOLLOW) })),
     };
-  }), [layout.nodes, layout.center, offsets]);
+  }), [layout.nodes, layout.center, layout.relayHub, offsets]);
+
+  const relayNodes = placed.filter((item) => item.usesRelayHub);
+  const relaySlow = relayNodes.some(({ node }) => node.rttMs !== null && node.rttMs > SLOW_MS);
+  const relaySelected = selectedId !== null && relayNodes.some(({ node }) => node.id === selectedId);
+  const relayDim = selectedId !== null && !relaySelected;
+  const relayTrunk = layout.relayHub !== null ? orbitLine(layout.center, layout.relayHub) : null;
+  const relayHubLabel = truncateOrbitLabel(model.center.relayLabel ?? t("Relay"), layout.compact ? 12 : 16);
+  const relayHubWidth = Math.max(layout.compact ? 64 : 78, Math.round(relayHubLabel.length * 6.4 + 26));
 
   const nodeRadius = layout.compact ? 16 : 18;
   const statusOffset = Math.round(nodeRadius * 0.72);
@@ -314,18 +397,46 @@ const OrbitCanvas = memo(function OrbitCanvas({ model, pending, nothing, showAge
     <div className="relay-orbit-stage">
       <div ref={stageRef} className="relay-orbit-canvas">
         <svg ref={svgRef} viewBox={`0 0 ${layout.width} ${layout.height}`} className="relay-orbit-svg" role="group" aria-label={t("Connection map")}>
-          <ellipse cx={layout.center.x} cy={layout.center.y} rx={layout.inner.rx} ry={layout.inner.ry} className="relay-orbit-ring" />
-          {showAgents && <ellipse cx={layout.center.x} cy={layout.center.y} rx={layout.outer.rx} ry={layout.outer.ry} className="relay-orbit-ring is-outer" />}
+          {relayTrunk !== null && (
+            <g className={`relay-orbit-trunk${relayDim ? " is-dim" : ""}`}>
+              <path
+                d={relayTrunk}
+                className={`relay-orbit-edge ${relaySlow ? "is-slow" : "is-relay"}${relaySelected ? " is-active" : ""}${relayDim ? " is-dim" : ""}`}
+              />
+              {flowing && !relayDim && <OrbitFlow kind="relay-trunk" path={relayTrunk} slow={relaySlow} />}
+            </g>
+          )}
 
-          {placed.map(({ node, edge, at, agents }) => {
+          {placed.map(({ node, edge, reverseEdge, usesRelayHub, at, agents }) => {
             const selected = selectedId === node.id;
+            const dim = selectedId !== null && !selected;
             const tone = edgeToneClass(node);
+            // A line is how this PC reaches the node now: none to a node it does not reach (off, failing, checking or not
+            // known yet), whose own word says why, so a waiting line never reads as the legend's Relay or Direct.
+            const drawEdge = node.connected;
             return (
               <g key={`edge:${node.id}`}>
-                <path
-                  d={edge}
-                  className={`relay-orbit-edge ${tone}${pulsing && tone === "is-checking" ? " is-pulsing" : ""}${selected ? " is-active" : ""}${selectedId !== null && !selected ? " is-dim" : ""}`}
-                />
+                {drawEdge && tone === "is-ssh" && (
+                  <path
+                    d={edge}
+                    className={`relay-orbit-edge-sleeve is-ssh${selected ? " is-active" : ""}${dim ? " is-dim" : ""}`}
+                  />
+                )}
+                {drawEdge && (
+                  <path
+                    d={edge}
+                    className={`relay-orbit-edge ${tone}${pulsing && tone === "is-checking" ? " is-pulsing" : ""}${selected ? " is-active" : ""}${dim ? " is-dim" : ""}`}
+                  />
+                )}
+                {drawEdge && flowing && !dim && (
+                  usesRelayHub
+                    ? <OrbitFlow kind="relay-leg" path={edge} slow={relaySlow} />
+                    : tone === "is-ssh"
+                      ? <OrbitFlow kind="ssh" path={edge} reversePath={reverseEdge} />
+                      : tone === "is-direct"
+                        ? <OrbitFlow kind={node.route === "lan" ? "lan" : "direct"} path={edge} />
+                        : null
+                )}
                 {agents.map(({ agent, at: agentAt }) => (
                   <line
                     key={`link:${agent.key}`}
@@ -339,6 +450,47 @@ const OrbitCanvas = memo(function OrbitCanvas({ model, pending, nothing, showAge
               </g>
             );
           })}
+
+          {layout.relayHub !== null && (
+            <g
+              className={`relay-orbit-relay-hub${relaySlow ? " is-slow" : ""}${relaySelected ? " is-active" : ""}${relayDim ? " is-dim" : ""}`}
+              data-orbit-relay-hub=""
+              transform={`translate(${layout.relayHub.x} ${layout.relayHub.y})`}
+              aria-hidden="true"
+            >
+              {layout.compact ? (
+                <>
+                  <circle
+                    r={11}
+                    className={`relay-orbit-relay-hub-box${flowing && !relayDim ? " is-live" : ""}${relaySlow ? " is-slow" : ""}`}
+                  />
+                  <path
+                    d="M-3 2.5h5.8a2.2 2.2 0 0 0 .3-4.35A3.2 3.2 0 0 0 -3.1 -0.6 2 2 0 0 0 -3 2.5z"
+                    className="relay-orbit-relay-hub-icon"
+                  />
+                </>
+              ) : (
+                <>
+                  <rect
+                    x={-relayHubWidth / 2}
+                    y={-12}
+                    width={relayHubWidth}
+                    height={24}
+                    rx={12}
+                    className={`relay-orbit-relay-hub-box${flowing && !relayDim ? " is-live" : ""}${relaySlow ? " is-slow" : ""}`}
+                  />
+                  <path
+                    d="M-3 2.5h5.8a2.2 2.2 0 0 0 .3-4.35A3.2 3.2 0 0 0 -3.1 -0.6 2 2 0 0 0 -3 2.5z"
+                    transform={`translate(${-relayHubWidth / 2 + 12} 0)`}
+                    className="relay-orbit-relay-hub-icon"
+                  />
+                  <text x={-relayHubWidth / 2 + 21} y={3.5} className="relay-orbit-relay-hub-label">
+                    {relayHubLabel}
+                  </text>
+                </>
+              )}
+            </g>
+          )}
 
           {showAgents && placed.flatMap(({ agents }) =>
             agents.map(({ agent, at }) => {
@@ -370,7 +522,11 @@ const OrbitCanvas = memo(function OrbitCanvas({ model, pending, nothing, showAge
               }
             };
             const isSlow = node.rttMs !== null && node.rttMs > SLOW_MS;
-            const subTone = node.route === "relay" ? (isSlow ? " is-slow" : " is-relay") : "";
+            const subTone = node.route === "relay"
+              ? (isSlow ? " is-slow" : " is-relay")
+              : isSshOrbitRoute(node.route) && node.connected
+                ? " is-ssh"
+                : "";
             const words = node.kind === "pc" && node.state !== node.subtitle
               ? [node.label, node.state, node.subtitle]
               : [node.label, node.subtitle];
@@ -412,7 +568,6 @@ const OrbitCanvas = memo(function OrbitCanvas({ model, pending, nothing, showAge
           })}
 
           <g transform={`translate(${layout.center.x} ${layout.center.y})`}>
-            <circle r={29} className="relay-orbit-center-ring" />
             <circle r={22} className={`relay-orbit-center-core${relayOff ? " is-off" : ""}`} />
             <g className={`relay-orbit-center-icon${relayOff ? " is-off" : ""}`}>
               <Laptop x={-9} y={-9} width={18} height={18} aria-hidden="true" />

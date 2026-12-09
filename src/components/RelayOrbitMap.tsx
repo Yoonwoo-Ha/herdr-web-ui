@@ -188,6 +188,10 @@ export function OrbitLegend() {
         {t("Relay")}
       </span>
       <span className="relay-orbit-legend-item">
+        <span className="relay-orbit-legend-line is-ssh" aria-hidden="true" />
+        SSH
+      </span>
+      <span className="relay-orbit-legend-item">
         <StatusDot state="ready" size="inline" />
         {t("Connected")}
       </span>
