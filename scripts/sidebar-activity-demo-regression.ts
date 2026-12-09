@@ -192,7 +192,7 @@ function installSidebarFixture(): void {
         set: (handler: EventSource["onmessage"]) => { receive = handler; },
       });
     }
-    close(): void { sources.delete(this); super.close(); }
+    override close(): void { sources.delete(this); super.close(); }
   };
   const publish = async (): Promise<void> => {
     sessionStorage.setItem(key, JSON.stringify(state));

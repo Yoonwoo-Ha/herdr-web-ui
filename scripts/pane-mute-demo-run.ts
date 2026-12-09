@@ -102,7 +102,7 @@ function installMuteFixture(): void {
         set: (handler: (event: MessageEvent<string>) => void) => { handlers.set(this, handler); },
       });
     }
-    close(): void { handlers.delete(this); super.close(); }
+    override close(): void { handlers.delete(this); super.close(); }
   };
   const feed = new DemoSource("/fixture/preferences/events");
   feed.onmessage = (event: MessageEvent<string>) => {

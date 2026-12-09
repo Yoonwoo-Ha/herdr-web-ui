@@ -193,7 +193,7 @@ class OfflineUnshallow extends Updater {
   leaves: string[] = [];
   succeeds = false;
   failure = "unshallow fixture offline";
-  protected async unshallowFetch(timeout: number, _run?: typeof runCommand): Promise<string> {
+  protected override async unshallowFetch(timeout: number, _run?: typeof runCommand): Promise<string> {
     this.fetches++;
     this.timeouts.push(timeout);
     const packDir = join(this.options.root, ".git", "objects", "pack");
@@ -216,7 +216,7 @@ class OfflineUnshallow extends Updater {
  */
 class CancelledTagFetch extends Updater {
   fetches = 0;
-  protected async tagFetch(): Promise<string> {
+  protected override async tagFetch(): Promise<string> {
     this.fetches++;
     const packDir = join(this.options.root, ".git", "objects", "pack");
     writeFileSync(join(packDir, `tmp_pack_${this.fetches}`), "half-written");
@@ -248,7 +248,7 @@ describe("managed source updates with real Git repositories and builds", () => {
     const longTimers = () => timers.mock.calls.filter((call) => call[1] === 5 * 60_000).length;
     class Timed extends Updater {
       during: number | null = null;
-      protected tagFetch(betas: string[]): Promise<string> {
+      protected override tagFetch(betas: string[]): Promise<string> {
         const before = longTimers();
         const fetched = super.tagFetch(betas);
         this.during = longTimers() - before;
@@ -275,7 +275,7 @@ describe("managed source updates with real Git repositories and builds", () => {
     writeFileSync(join(stalled, "git"), `#!/bin/sh\ncase "$*" in *refs/tags/v*) exec sleep 600;; esac\nexec ${Bun.which("git")} "$@"\n`, { mode: 0o755 });
     const fetching = Promise.withResolvers<void>();
     class Watched extends Updater {
-      protected tagFetch(betas: string[]): Promise<string> {
+      protected override tagFetch(betas: string[]): Promise<string> {
         const fetched = super.tagFetch(betas);
         fetching.resolve();
         return fetched;
@@ -1175,7 +1175,7 @@ describe("managed source updates with real Git repositories and builds", () => {
     let activations = 0;
     const reached = Promise.withResolvers<void>(), go = Promise.withResolvers<void>();
     class PausedDiscover extends Updater {
-      protected async tagFetch(betas: string[]): Promise<string> {
+      protected override async tagFetch(betas: string[]): Promise<string> {
         reached.resolve();
         await go.promise;
         return super.tagFetch(betas);

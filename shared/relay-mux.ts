@@ -1,4 +1,4 @@
-import { createScanner, ScanError, SyntaxKind } from "jsonc-parser";
+import { createScanner, type ScanError as ScanErrors, type SyntaxKind as SyntaxKinds } from "jsonc-parser";
 import { isDeviceKind, type DeviceKind } from "./access.ts";
 import { AccountDevicesApiError, parseBlockReceipt, parseHoldState, type BlockReceipt, type HoldState } from "./account-devices-api.ts";
 
@@ -508,6 +508,12 @@ function wsFragment(flags: number, data: Uint8Array, total: unknown): Payloads[0
   return { data };
 }
 
+/** jsonc-parser declares these as ambient const enums, which verbatimModuleSyntax cannot read: the values used here, checked against them. */
+const SyntaxKind = {
+  OpenBraceToken: 1, CloseBraceToken: 2, ColonToken: 6, StringLiteral: 10, LineBreakTrivia: 14, Trivia: 15, Unknown: 16, EOF: 17,
+} as const satisfies { readonly [K in keyof typeof SyntaxKinds]?: (typeof SyntaxKinds)[K] };
+const ScanError = { None: 0 } as const satisfies { readonly [K in keyof typeof ScanErrors]?: (typeof ScanErrors)[K] };
+
 /** Iterative scan catches escaped duplicate keys, including unknown nested metadata. */
 function parseMetadata(bytes: Uint8Array): unknown {
   let source: string;
@@ -518,7 +524,7 @@ function parseMetadata(bytes: Uint8Array): unknown {
   }
   const scanner = createScanner(source);
   const objects: Set<string>[] = [];
-  let previous = SyntaxKind.Unknown;
+  let previous: SyntaxKinds = SyntaxKind.Unknown;
   let stringValue = "";
   for (let token = scanner.scan(); token !== SyntaxKind.EOF; token = scanner.scan()) {
     requireProtocol(scanner.getTokenError() === ScanError.None, "Invalid JSON token");
