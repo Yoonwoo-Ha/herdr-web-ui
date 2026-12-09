@@ -67,8 +67,8 @@
   /**
    * The line under the download rows, from GitHub's latest release: the one the download links'
    * releases/latest/download/ addresses (_redirects) hand out. Only a release that holds every
-   * installer the rows link gets a line (mac-dmg.yml and windows-app.yml can make a release latest
-   * with only Ovis.dmg and Ovis.exe), so it never names a version whose files are not there.
+   * installer the rows link gets a line (a release can lack one if an upload did not finish or
+   * predates the desktop app), so it never names a version whose files are not there.
    * @param {{ tag_name?: unknown, published_at?: unknown, assets?: unknown } | null} release the answer of GET /repos/ovis-sh/ovis/releases/latest
    * @returns {{ text: string, href: string } | undefined}
    */

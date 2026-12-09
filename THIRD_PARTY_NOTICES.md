@@ -25,12 +25,6 @@ The MIT license text below applies, with these copyright notices:
 It also bundles `tweetnacl` 1.0.3, which its authors released into the public domain (the
 Unlicense).
 
-## QR Code generator
-
-`app/windows/src/QrCode.cs` ports the byte-mode encoder from
-[Project Nayuki's QR Code generator](https://github.com/nayuki/QR-Code-generator),
-under MIT, Copyright (c) Project Nayuki. The MIT license text below applies.
-
 ## Herdr app tab bar and status line
 
 The desktop header's one row (`src/App.tsx` `stripInHeader`, `src/styles.css` `.header-tabs`) and

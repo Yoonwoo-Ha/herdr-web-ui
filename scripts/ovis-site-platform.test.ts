@@ -106,7 +106,7 @@ describe("releaseLine", () => {
   });
 
   it("shows nothing for a release missing an installer the rows link, whose button would fail", () => {
-    // mac-dmg.yml and windows-app.yml can make a release latest with only the older Ovis.dmg and Ovis.exe
+    // older releases before the Electron desktop app only attached Ovis.dmg and Ovis.exe
     expect(releaseLine({ ...release, assets: [{ name: "Ovis.dmg", state: "uploaded" }, { name: "Ovis.exe", state: "uploaded" }] })).toBeUndefined();
     for (const state of ["open", "starter"]) {
       expect(releaseLine({ ...release, assets: assets.map((asset) => (asset.name === "Ovis-linux-x64.deb" ? { ...asset, state } : asset)) })).toBeUndefined();

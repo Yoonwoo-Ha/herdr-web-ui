@@ -629,8 +629,6 @@ describe("names from before Ovis", () => {
     "install.ps1": "an install the plugin has not started since the rename still names its state dir, ref, runtime and hc under the old names",
     "scripts/install-herdr-core.test.ts": "tests that install.sh replaces an earlier install's runtime under its old name",
     "scripts/install-ovis-command.test.ts": "tests that the ovis command reads an earlier install's state dir under its old name",
-    "app/windows/src/Setup.cs": "reads the token of an install the plugin has not started since the rename, as install.ps1 does",
-    "app/windows/tests/SetupTests.cs": "tests that read",
     "crates/pty-sidecar/src/pty.rs": "keeps the old token name out of the attach environment (prebuilt crate binary is unchanged)",
     "shared/telemetry.ts": "pinned to the deployed telemetry Worker, so not even a comment changes",
   };

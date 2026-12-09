@@ -506,13 +506,13 @@ describe("jobs that hold a write permission, an environment or a secret", () => 
     expect(GITHUB_HOSTED_LABELS.filter((label) => !coveredLabels(repository).includes(label))).toEqual([]);
   });
 
-  test("the Pages deploy, the release's publish job and the Mac app's gate count as privileged", () => {
+  test("the Pages deploy, the release's publish job and the desktop app's build count as privileged", () => {
     expect(privileges(repository, "pages.yml", repository["pages.yml"]!.jobs.deploy!)).toEqual(["pages: write", "id-token: write", "environment"]);
     expect(privileges(repository, "release.yml", repository["release.yml"]!.jobs.publish!)).toEqual(["contents: write"]);
-    // Release hands the Mac app workflow every secret; its gate reads whether the signing ones are set
-    expect(repository["release.yml"]!.jobs["mac-dmg"]!).toMatchObject({ secrets: "inherit" });
-    const gate = privileges(repository, "mac-dmg.yml", repository["mac-dmg.yml"]!.jobs.gate!);
-    expect(gate).toEqual(["secrets.MAC_DEVELOPER_ID_P12", "secrets.MAC_DEVELOPER_ID_P12_PASSWORD", "secrets.MAC_NOTARY_KEY_P8", "secrets.MAC_NOTARY_KEY_ID", "secrets.MAC_NOTARY_ISSUER"]);
+    // Release hands the desktop workflow the Mac and Windows signing secrets; its build reads them
+    expect(repository["release.yml"]!.jobs.desktop!.secrets).toBeDefined();
+    const build = privileges(repository, "desktop.yml", repository["desktop.yml"]!.jobs.build!);
+    expect(build).toEqual(["secrets.MAC_NOTARY_KEY_P8", "secrets.MAC_DEVELOPER_ID_P12", "secrets.MAC_DEVELOPER_ID_P12_PASSWORD", "secrets.MAC_NOTARY_KEY_ID", "secrets.MAC_NOTARY_ISSUER", "secrets.WIN_CSC_LINK", "secrets.WIN_CSC_KEY_PASSWORD"]);
   });
 
   const cases: [string, Workflows, number][] = [
@@ -786,7 +786,7 @@ describe("a whole-run run (a Pages run, or one whose privileged job takes an art
   });
 
   test("finds every whole-run run in the repository: Pages, and each run with a privileged job that takes an artifact", () => {
-    expect(wholeRunRoots(repository)).toEqual(["beta.yml", "desktop-rollout.yml", "desktop.yml", "pages.yml", "pty-sidecar-attach.yml", "pty-sidecar.yml", "release.yml", "remote-bundles.yml", "shell-preview.yml", "windows-app.yml"]);
+    expect(wholeRunRoots(repository)).toEqual(["beta.yml", "desktop-rollout.yml", "desktop.yml", "pages.yml", "pty-sidecar-attach.yml", "pty-sidecar.yml", "release.yml", "remote-bundles.yml", "shell-preview.yml"]);
   });
 
   test("does not throw on a null environment", () => {

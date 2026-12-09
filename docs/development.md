@@ -31,7 +31,6 @@ When a job fails:
   changing the limits in `scripts/render-bench-report.ts`, never by skipping the check.
 - After the tag: repair the GitHub release; never move the tag.
 - `server-binary-sign`: see [the signing key](#the-server-binarys-signing-key).
-- `mac-dmg` or `windows-app`: run **Actions → Mac app** or **Actions → Windows app** for the tag.
 - `desktop`: **Re-run failed jobs** on the Release run.
 - No Rust PTY host on the release: run **Actions → Attach the Rust PTY host** with its tag.
 - The hosted shell was not deployed: see [its deploy](#the-hosted-shells-deploy).

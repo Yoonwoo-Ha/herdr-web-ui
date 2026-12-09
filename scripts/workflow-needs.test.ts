@@ -109,9 +109,7 @@ test("a job behind one that decides for itself is found, however far behind, unl
 
 test("no workflow leaves a job to be skipped behind one that ran", () => {
   const found = files.flatMap((file) => skippedBehindDecidingJobs(parseWorkflow(join(dir, file))).map((job) => `${file}: ${job}`));
-  expect(found).toEqual([
-    "windows-app.yml: attach",
-  ]);
+  expect(found).toEqual([]);
 });
 
 test("Beta uploads the desktop builds whenever they passed, whatever became of the host's own jobs", () => {

@@ -374,7 +374,7 @@ export function useShortcuts(actions: AppActions, enabled: boolean): void {
           break;
       }
     };
-    // Ovis for Mac's Settings… menu item (app/mac WebPage.swift): Settings opens whatever key it has, or none
+    // The retired Ovis for Mac wrapper's Settings… menu item: Settings opens whatever key it has, or none
     const onSettingsMenu = (event: Event): void => {
       event.preventDefault();
       tally(() => actions.counted?.("settings", "menu"));

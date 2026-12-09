@@ -70,7 +70,7 @@ export function workflowFileProblems(base = root): string[] {
 }
 
 /** The GitHub-hosted runner labels the workflows may name for a job that must never reach a self-hosted runner. */
-export const GITHUB_HOSTED_LABELS = ["ubuntu-24.04", "ubuntu-24.04-arm", "windows-latest", "windows-2025", "macos-15", "macos-15-intel", "macos-latest"];
+export const GITHUB_HOSTED_LABELS = ["ubuntu-24.04", "ubuntu-24.04-arm", "windows-latest", "windows-2025", "macos-15", "macos-15-intel"];
 export const parseWorkflow = (path: string): Workflow => Bun.YAML.parse(readFileSync(path, "utf8")) as Workflow;
 
 /** The only actions a job holding the Cloudflare token may use, each at its full commit SHA. */

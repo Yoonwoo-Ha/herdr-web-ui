@@ -23,7 +23,7 @@ export interface LinkBrowserChoices {
   chosen: string | null;
 }
 
-/** The desktop and Mac apps' browsers for web links (app/electron/src/browsers.ts, app/mac/.../LinkBrowsers.swift); a page names one by its id. */
+/** The desktop and retired Mac apps' browsers for web links (app/electron/src/browsers.ts); a page names one by its id. */
 export interface LinkBrowsers {
   list(): Promise<LinkBrowserChoices | null>;
   choose(id: string | null): Promise<void>;

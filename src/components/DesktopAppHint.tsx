@@ -30,7 +30,7 @@ function readDismissed(): boolean {
 }
 
 /**
- * One line in the older Mac app (app/mac, which has no updater of its own, so only the page it shows can say
+ * One line in the retired Mac wrapper (which has no updater of its own, so only the page it shows can say
  * anything): the desktop app is out, and its account sign-in reaches the other PCs. Nobody is moved; the second
  * line says why one might stay, since the desktop app runs its own herdr-core and this Mac's herdr terminals do
  * not show there, and how to keep both: both apps are named Ovis.app, so Finder offers to replace this one.

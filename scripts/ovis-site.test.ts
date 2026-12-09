@@ -334,8 +334,7 @@ describe("ovis.sh download links", () => {
   const desktopYml = read(".github/workflows/desktop.yml");
   const checked = /for name in (latest-linux\.yml [\s\S]*?); do/.exec(desktopYml)?.[1] ?? "";
   const desktop = checked.replace(/\\\n/g, " ").split(/\s+/).filter((name) => /^Ovis-[\w-]+\.(dmg|exe|deb|AppImage)$/.test(name));
-  const older = ["mac-dmg.yml", "windows-app.yml"].flatMap((file) => [...read(`.github/workflows/${file}`).matchAll(/\bOvis\.(?:dmg|exe)\b/g)].map(([name]) => name));
-  const released = new Set([...desktop, ...older]);
+  const released = new Set(desktop);
   const rules = new Map(read("ovis-site/_redirects").split("\n").filter((line) => line.trim() && !line.startsWith("#")).map((line) => line.trim().split(/\s+/) as [string, string]));
   const sources = [...PAGES, "ovis-site/assets/platform.js", "README.md", "README.ko.md", "README.ja.md", "README.zh-CN.md"];
   const linked = new Map<string, string>();
@@ -362,6 +361,15 @@ describe("ovis.sh download links", () => {
 
   it("offer every installer the desktop app ships", () => {
     fail(desktop.filter((name) => !rules.has(`/${name}`)).map((name) => `${name}: no rule in ovis-site/_redirects`), "Give each desktop installer the release uploads an ovis.sh address in ovis-site/_redirects:");
+  });
+
+  it("redirect legacy Ovis.dmg to the home page, which picks the Mac's build, and Ovis.exe to the Windows installer", () => {
+    const legacy: Array<[string, string]> = [
+      ["/Ovis.dmg", "/"],
+      ["/Ovis.exe", "https://github.com/ovis-sh/ovis/releases/latest/download/Ovis-win-x64.exe"],
+    ];
+    fail(legacy.filter(([from, to]) => rules.get(from) !== to).map(([from, to]) => `${from}: points at ${rules.get(from) ?? "nothing"}, not ${to}`),
+      "Keep legacy /Ovis.dmg on the home page (the old dmg ran on both Mac CPUs) and /Ovis.exe on the newest Windows installer in ovis-site/_redirects:");
   });
 });
 

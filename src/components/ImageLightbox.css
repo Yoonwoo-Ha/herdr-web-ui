@@ -225,7 +225,7 @@
   }
 }
 
-/* Ovis for Mac folds its title bar into the page too (app/mac/Resources/title-bar.js): keep the
+/* The retired Ovis for Mac wrapper folds its title bar into the page too: keep the
    lightbox bar and fitted picture below the folded bar's height, as under window-controls-overlay. */
 :root[data-mac-title-bar] .image-lightbox-bar {
   top: calc(var(--space-3) + var(--mac-title-bar-h, 0px));

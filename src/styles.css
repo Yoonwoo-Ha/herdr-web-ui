@@ -3013,7 +3013,7 @@ button {
   }
 }
 
-/* Ovis for Mac's window folds its title bar away too (app/mac/Resources/title-bar.js), and marks the
+/* The retired Ovis for Mac wrapper's window folds its title bar away too, and marks the
    traffic lights' corner as an iPad window's (the rules below): the wide header takes the bar's height,
    which the app hands in with the lights' right edge. The narrow one keeps its own, which its 44px
    buttons need. The app moves the window from the top bars itself. */

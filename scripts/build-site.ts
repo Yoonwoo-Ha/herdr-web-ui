@@ -6,9 +6,6 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(root, "_site");
 
 const copies: Array<[from: string, to: string]> = [
-  ["site/index.html", "index.html"],
-  ["site/zh/index.html", "zh/index.html"],
-  ["site/googlec8861932279eca6b.html", "googlec8861932279eca6b.html"],
   ["install.sh", "install.sh"],
   ["install.ps1", "install.ps1"],
   ["public/favicon.svg", "favicon.svg"],
