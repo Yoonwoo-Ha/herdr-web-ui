@@ -1176,6 +1176,10 @@ Component-level implementation details live in `src/components/` and Git history
   nothing in the drawing. **Open map** shows the same drawing over the app, where a wide screen has room for the
   rest.
   A block set above a list that waits on a read follows this rule: it takes its place before the read.
+  The account row above the map keeps what the last read of this device's sign-in found: while the page's first read of
+  the sign-in is out, the row it showed last holds its place, drawn hidden and out of reach, and a page that last found
+  nobody signed in holds none. A device's first sign-in has no place held, and a sign-in that ended elsewhere since (a
+  revoked token, another app's sign-out) gives the place back once.
 - Its list is the account's where a device came in through the account (owner, 2026-12-06: lists must stay in sync): such a
   row's trash removes the device from the account, so every PC lets it go; a row paired with a code says **Remove from
   this PC**. Such a row is last used on the account's day (any PC), and **Connected** speaks of this PC only. The older

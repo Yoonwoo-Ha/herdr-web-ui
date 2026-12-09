@@ -172,6 +172,24 @@
   min-height: 0;
 }
 
+/* PCs & devices: the account row the last read showed holds its place, hidden, until the row itself is drawn, so the
+   map and the list under it never move when the stored sign-in is read again (SettingsDevicesPage, accountRowHint.ts) */
+.settings-account-slot {
+  display: contents;
+}
+
+.settings-account-slot > * {
+  flex: 0 0 auto;
+}
+
+.settings-account-held {
+  visibility: hidden;
+}
+
+.settings-account-slot:has(> [data-section="account"] .account-head) > .settings-account-held {
+  display: none;
+}
+
 .account-who {
   display: flex;
   flex: 1 1 auto;

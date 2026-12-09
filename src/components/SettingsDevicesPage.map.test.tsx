@@ -12,10 +12,13 @@ import { windowPcId, type Machine } from "../../shared/machines.ts";
 import { base64url } from "../../shared/relay-device.ts";
 import { exportPublicKey, generateKeyPair } from "../../shared/relay-e2ee.ts";
 import { deriveServerId } from "../../shared/relay-server-proof.ts";
+import { noteAccountRow } from "../lib/account/accountRowHint.ts";
 import { readKeyPcs, type DesktopKeyPcs } from "../lib/account/desktopPcs.ts";
 import { desktopSignedIn } from "../lib/account/desktopSignedIn.test-helpers.ts";
+import { keepShellAccount } from "../lib/account/hostedSignIn.ts";
+import { indexedAccountService } from "../lib/account/service.ts";
 import type { MyPc } from "../lib/account/myPcs.ts";
-import { indexedAccountStore } from "../lib/account/store.ts";
+import { indexedAccountStore, type AccountSession } from "../lib/account/store.ts";
 import { translate } from "../lib/i18n.ts";
 import { fakeIndexedDB } from "../lib/indexedDB.fake.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
@@ -138,6 +141,63 @@ function pickNode(node: SVGGElement): Promise<void> {
     node.dispatchEvent(new page.window.MouseEvent("click", { bubbles: true }) as unknown as Event);
   });
 }
+
+const heldRow = () => page.container.querySelector<HTMLElement>(".settings-account-held");
+const heldName = () => heldRow()?.querySelector(".account-head .settings-label")?.textContent ?? null;
+const googleSignIn: AccountSession = { service: "https://account.fixture.test", account: "fixture", provider: "google",
+  access_token: "fixture-access", refresh_token: "fixture-refresh", expires_at: 1_900_000_000_000 };
+
+it("holds the place of the account row the last read showed while a hosted PC page reads its stored sign-in again", async () => {
+  const here = "d".repeat(32);
+  page.window.history.replaceState({}, "", `/s/${here}/`);
+  document.head.insertAdjacentHTML("beforeend", '<meta name="ovis-shell" content="relay">');
+  const pairings = spyOn(indexedDeviceStore, "list").mockReturnValue(new Promise(() => {}));
+  // every read of the stored sign-in waits for the test to answer it; nothing else is stored
+  const reads: { readonly resolve: (session: AccountSession | undefined) => void }[] = [];
+  const stored = spyOn(indexedAccountStore, "get").mockImplementation(((name: string) => {
+    if (name !== "session") return Promise.resolve(undefined);
+    const read = Promise.withResolvers<AccountSession | undefined>();
+    reads.push(read);
+    return read.promise;
+  }) as typeof indexedAccountStore.get);
+  const answer = (session: AccountSession | undefined) => act(async () => { for (const read of reads.splice(0)) read.resolve(session); });
+  keepShellAccount({ signOut: noop, leave: async () => ({ left: false, message: null }), deleteAccount: async () => null, signOutEverywhere: async () => null });
+  undo.push(() => { pairings.mockRestore(); stored.mockRestore(); keepShellAccount(null); });
+  const local = { ...host, server_id: here };
+
+  await page.render(settingsPage([local], gate("closed")));
+  await until(() => reads.length > 0, "the hosted sign-in to be read");
+  await answer(googleSignIn);
+  await until(() => page.container.querySelector('[data-section="account"] [data-action="manage-account"]') !== null, "the hosted account row");
+  // Settings closed, then opened again: its stored sign-in is read again
+  await page.render(<></>);
+  await page.render(settingsPage([local], gate("closed")));
+  await until(() => reads.length > 0, "the hosted sign-in to be read again");
+
+  // before any answer, the row the last read showed holds its place, hidden and out of reach, and nothing else is drawn there
+  expect([heldName(), heldRow()?.getAttribute("aria-hidden"), heldRow()?.hasAttribute("inert")]).toEqual(["Signed in with Google", "true", true]);
+  expect(page.container.querySelector('[data-section="account"]')).toBeNull();
+
+  await answer(undefined);
+  // the read found nobody signed in: nothing holds a place any more
+  await until(() => heldRow() === null, "the held row to go once nobody is signed in");
+});
+
+it("holds the account row's place in the desktop window only while its first read of the stored sign-in is out", async () => {
+  noteAccountRow("github");
+  Object.assign(page.window, { ovisAccount: { service: "https://account.fixture.test", start: noop, open: noop } });
+  const session = Promise.withResolvers<AccountSession | undefined>();
+  const read = spyOn(indexedAccountService, "session").mockReturnValue(session.promise);
+  undo.push(() => { read.mockRestore(); Reflect.deleteProperty(page.window, "ovisAccount"); });
+
+  await page.render(settingsPage([host], gate("closed")));
+  // the account section draws nothing before its first read answers: the held row alone takes the place
+  expect(heldName()).toBe("Signed in with GitHub");
+  expect(page.container.querySelector('[data-section="account"]')).toBeNull();
+
+  await act(async () => { session.resolve(undefined); });
+  await until(() => heldRow() === null, "the held row to go once the first read finds nobody signed in");
+});
 
 it("lists and scrolls to a live roster PC before the Settings account read knows it", async () => {
   const here = "d".repeat(32);
