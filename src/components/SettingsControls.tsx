@@ -62,15 +62,13 @@ export function SettingsFold({ kind, keys, elsewhere = 0, children }: { kind: "m
   );
 }
 
-/** `where`: whose settings the group holds, said after its title when that is not the device's own (another PC's name). */
-export function SettingsGroup({ title, where = null, note, className, section, heading = false, keepNote = false, ref, children }: { title?: string; where?: string | null; note?: ReactNode; className?: string; section?: string; heading?: boolean; keepNote?: boolean; ref?: Ref<HTMLElement>; children: ReactNode }) {
+export function SettingsGroup({ title, note, className, section, heading = false, keepNote = false, ref, children }: { title?: string; note?: ReactNode; className?: string; section?: string; heading?: boolean; keepNote?: boolean; ref?: Ref<HTMLElement>; children: ReactNode }) {
   const words = useContext(SettingsQuery);
   const bare = useContext(SettingsBare);
-  const titled = words.length > 0 && title !== undefined && matchesSettingsQuery(words, title, where);
+  const titled = words.length > 0 && title !== undefined && matchesSettingsQuery(words, title);
   return (
     <section ref={ref} className={className ? `settings-section ${className}` : "settings-section"} data-section={section} data-found={titled ? "" : undefined} tabIndex={section ? -1 : undefined}>
-      {/* the title and the name are a run each: only the title is set as a label */}
-      {(bare !== true || heading) && title !== undefined && <h3>{where === null ? title : <><span>{title}</span><span className="settings-title-where"> · {where}</span></>}</h3>}
+      {(bare !== true || heading) && title !== undefined && <h3>{title}</h3>}
       {(!bare || keepNote) && note !== undefined && <p className="settings-description settings-note">{note}</p>}
       <div className="settings-card">{titled ? <SettingsQuery.Provider value={[]}>{children}</SettingsQuery.Provider> : children}</div>
     </section>
@@ -119,8 +117,7 @@ export function placeSentence(row: ScreenBox, name: ScreenBox, clear: number, un
   return { left, top: Math.max(SENTENCE_EDGE, Math.min(under + SENTENCE_GAP, screen.height - size.height - SENTENCE_EDGE)), side: "below" };
 }
 
-/** what a press on a row is the control's own, not a question about the row: a radio's whole hit box too (SettingsRadio) */
-const CONTROLS = "button, a, input, select, textarea, .settings-radio";
+const CONTROLS = "button, a, input, select, textarea";
 const SENTENCE_REST_MS = 450;
 const SENTENCE_FOLLOW_MS = 400;
 let closeSentence: (() => void) | null = null;
@@ -373,18 +370,14 @@ function describedByRow(children: ReactNode, sentence: string | undefined): Reac
   });
 }
 
-export function SettingsRow({ label, description, keywords, held = false, htmlFor, wide = false, reset, onReset, resetAlso, icon: Icon, mark, lead, preview, condition, children }: { label: string; description?: ReactNode; keywords?: string; held?: boolean; htmlFor?: string; wide?: boolean; reset?: readonly (keyof Settings)[];
+export function SettingsRow({ label, description, keywords, held = false, htmlFor, wide = false, reset, onReset, resetAlso, icon: Icon, mark, preview, condition, children }: { label: string; description?: ReactNode; keywords?: string; held?: boolean; htmlFor?: string; wide?: boolean; reset?: readonly (keyof Settings)[];
   onReset?: () => void;
   resetAlso?: { changed: boolean; restore: () => void };
   icon?: LucideIcon;
-  /** an agent's own mark in the icon's place (Settings → Permissions, Models, Browser) */
   mark?: ReactNode;
-  /** the row's own control before its icon and name, where rows are the choices of one question (SettingsRadio) */
-  lead?: ReactNode;
   preview?: ReactNode;
   condition?: ReactNode;
-  /** the row's control at its end; none where its `lead` is all it has */
-  children?: ReactNode }) {
+  children: ReactNode }) {
   const words = useContext(SettingsQuery);
   const bare = useContext(SettingsBare);
   const { settings, update } = useSettings();
@@ -405,9 +398,8 @@ export function SettingsRow({ label, description, keywords, held = false, htmlFo
   return (
     <div ref={sentence.row} className={`settings-row${wide ? " is-wide" : ""}${sentence.opened ? " is-explained" : ""}`} data-setting="" {...sentence.rowEvents}>
       <div className={`settings-row-text${Icon !== undefined || mark !== undefined ? " has-icon" : ""}`}>
-        {changed || Icon !== undefined || mark !== undefined || lead !== undefined ? (
+        {changed || Icon !== undefined || mark !== undefined ? (
           <span className="settings-label-line">
-            <SettingsRowSentence.Provider value={description !== undefined ? sentenceId : undefined}>{describedByRow(lead, description !== undefined ? sentenceId : undefined)}</SettingsRowSentence.Provider>
             {mark !== undefined ? <span className="settings-row-icon settings-row-mark" aria-hidden="true">{mark}</span> : Icon !== undefined && <Icon className="settings-row-icon" aria-hidden="true" />}
             {label_}
             {changed && <button type="button" className="settings-reset" title={t("Restore defaults")} aria-label={`${t("Restore defaults")}: ${label}`} onClick={(event) => {
@@ -438,16 +430,6 @@ export function Toggle({ checked, label, onChange, disabled, id, describedBy }: 
       <span className="settings-toggle-thumb" />
     </button>
   );
-}
-
-/**
- * One choice of a question whose choices are rows of their own: a row's `lead`, named by the row's label (`id` is the
- * label's `htmlFor`). The radios of one `name` are one question: the arrow keys move the choice between them.
- */
-export function SettingsRadio({ id, name, checked, onChoose }: { id: string; name: string; checked: boolean; onChoose: () => void }) {
-  // a component of its own, so the row's sentence is given here (describedByRow reaches only native controls)
-  const sentence = useContext(SettingsRowSentence);
-  return <label className="settings-radio"><input type="radio" id={id} name={name} checked={checked} onChange={onChoose} aria-describedby={sentence} /></label>;
 }
 
 export function SettingsSelect({ className, children, ...props }: ComponentProps<"select">) {

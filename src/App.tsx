@@ -47,7 +47,7 @@ import { linksSomewhere, readLink } from "./lib/deepLink.ts";
 import { pageSearch } from "./lib/pageQuery.ts";
 import { copyText } from "./lib/clipboard.ts";
 import { CommandPalette } from "./components/CommandPalette.tsx";
-import { AppLayoutContext, appLayoutOf, MachineContext, MachineRosterContext } from "./lib/machineContext.tsx";
+import { AppLayoutContext, appLayoutOf, MachineContext } from "./lib/machineContext.tsx";
 import { addPcExit, addPcMoreItem, MachineActionBanner, MachineSidebar } from "./components/MachineSidebar.tsx";
 import { HeaderPcSwitch } from "./components/HeaderPcSwitch.tsx";
 import { machineTitle } from "./lib/relay/otherPcs.ts";
@@ -1009,7 +1009,6 @@ export function App() {
 
   return (
     <PagePcs machines={machines} onAdded={actions.connectPc} desktopMode={desktopPcMode} desktopAccountVisible={desktopAccountVisible} shown={pcListShown} watching={auth?.role === "watch"} carrierLost={carrierLost !== null} terminal={machineSessions.peek("local")?.socket}>
-    <MachineRosterContext.Provider value={machinesRef}>
     <SidebarActivityProvider value={activity}>
     <MachineSessionsProvider sessions={machineSessions} machineIds={machines.map((machine) => machine.id)}><MachineContext.Provider value={selectedMachineId}><AppLayoutContext.Provider value={appLayout}><div className={`app${sidebarCollapsed ? " sidebar-collapsed" : ""}${glassHeader ? " has-glass-header" : ""}`} style={sidebarWidth === null && filePanelWidth === null ? undefined : {
       ...(sidebarWidth === null ? {} : { "--sidebar-user-w": `${sidebarWidth}px` }),
@@ -1490,7 +1489,6 @@ export function App() {
       <MarkdownLinkMenu />
     </div></AppLayoutContext.Provider></MachineContext.Provider></MachineSessionsProvider>
     </SidebarActivityProvider>
-    </MachineRosterContext.Provider>
     </PagePcs>
   );
 }

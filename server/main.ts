@@ -25,8 +25,6 @@ if (name === undefined || !Object.hasOwn(ENTRIES, name)) {
   process.exit(2);
 }
 const rest = process.argv.slice(3);
-// an entry that does not read -h or --help would run instead: `serve --help` started a listening server. Only serve,
-// which takes no value, is asked anywhere; the others only first, where no option's value can be (`--token-file --help`)
 if (!OWN_HELP.has(name) && (name === "serve" ? rest.some(isHelp) : isHelp(rest[0]))) {
   console.log(USAGE);
   process.exit(0);

@@ -282,11 +282,6 @@ export interface MachineForwardResponse { readonly url: string }
 export function isForwardBind(host: string): boolean {
   return host === "[::1]" || /^127(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/.test(host);
 }
-
-/** A hostname a browser uses for loopback. `localhost` names use the default listener. */
-export function isForwardLoopbackHost(host: string): boolean {
-  return isForwardBind(host) || /^(?:[a-z0-9-]+\.)*localhost$/i.test(host);
-}
 /**
  * The herdr behind a PC, as its bridge can serve it. terminal_attach is false on a Windows
  * host: herdr has no `terminal attach` there yet (herdrdev/herdr#4821), and it is false on

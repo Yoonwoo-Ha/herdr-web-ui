@@ -21,15 +21,13 @@ type Frame<K extends ClientMessage["type"]> = Extract<ClientMessage, { type: K }
  */
 type AccountNoticeFrame = "notice-seen" | "notice-answer";
 
-export type FrameHandlers = { [K in Exclude<ClientMessage["type"], "presence" | AccountNoticeFrame>]: (client: Client, message: Frame<K>) => void | Promise<void> };
+type FrameHandlers = { [K in Exclude<ClientMessage["type"], "presence" | AccountNoticeFrame>]: (client: Client, message: Frame<K>) => void | Promise<void> };
 
 export type SocketHandler = Omit<WebSocketHandler<SocketData>, "open" | "message" | "close" | "drain"> & {
   open(client: Client): void | Promise<void>;
   message(client: Client, message: string | Buffer): void | Promise<void>;
   close(client: Client, code: number, reason: string): void;
   drain(client: Client): void;
-  /** tells every connected device its features again, after one changed (this PC's browser was downloaded) */
-  featuresChanged(): void;
 };
 
 type ConnectionFrame = "ping" | "watch" | "unwatch" | "role" | "machine-events";
@@ -162,9 +160,6 @@ export function createSocket({ clients, present, stopped, admit, setRole, watcha
   };
 
   return {
-    featuresChanged(): void {
-      for (const client of clients) sendFeatures(client, featuresOf(client));
-    },
     // Only a last guard: send() holds each client to OUTPUT_HARD_BYTES itself, past which Bun would drop
     // the next frame, and the queue may also hold larger frames (connections.ts `backlog`), a snapshot among
     // them, as large as herdr's largest reply together (#2566, #2573).
@@ -184,7 +179,6 @@ export function createSocket({ clients, present, stopped, admit, setRole, watcha
       countVisit(snapshot, { surface: client.data.surface, ingress: client.data.ingress });
       try {
         const read = await snapshot;
-        // listed again: a feature can change while the snapshot is read (the browser downloaded meanwhile)
         send(client, { type: "snapshot", snapshot: client.data.bridge ? read : browserSnapshot(read), features: featuresOf(client), connection: client.data.connectionId });
       } catch (error) {
         const fault = faultOf(error, "snapshot_failed", herdrFailure);

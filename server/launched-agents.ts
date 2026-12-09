@@ -15,7 +15,7 @@ const SOURCES: Record<string, RecognizedConversation["source"]> = {
   omp: "omp-transcript", opencode: "opencode-transcript", pi: "pi-transcript",
 };
 
-export const STARTUP_MS = 30_000;
+const STARTUP_MS = 30_000;
 
 interface Launch { source: RecognizedConversation["source"]; serial: number; at: number; rested: boolean }
 

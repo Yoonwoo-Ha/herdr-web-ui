@@ -769,9 +769,6 @@ export function routedTransport(base: Transport, pcs: Pick<OtherPcs, "transportO
   };
   const socketTarget = (input: string): { transport: Transport; target: string } => {
     const url = new URL(input, "https://ovis.invalid");
-    // a socket that names its PC in the path, as a request does
-    const byPath = routedPath(url.pathname + url.search);
-    if (byPath !== null) return { transport: pick(byPath.machineId), target: `${url.protocol}//${url.host}${byPath.path}` };
     const machineId = routedQuery(url);
     return machineId === null ? { transport: base, target: input } : { transport: pick(machineId), target: url.href };
   };
