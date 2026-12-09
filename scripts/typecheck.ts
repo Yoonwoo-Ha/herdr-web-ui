@@ -24,8 +24,11 @@ if (existsSync(vendor)) {
   if (code !== 0) process.exit(code);
 }
 
-// tui/ has a project of its own without the DOM library: the terminal screen must not need it.
-for (const args of [[], ["-p", "tsconfig.tools.json"], ["-p", "tui/tsconfig.json"]]) {
+// tui/ has a project of its own without the DOM library: the terminal screen must not need it. The browser code
+// has one without Bun's and Node's types (tsconfig.web.json): what runs in a browser must not call them. Its tests,
+// fixtures, fakes and test helpers run on Bun and stay in tsconfig.json; its ES2024.Promise is Promise.withResolvers,
+// which src/lib/builtins.ts fills in where Safari lacks it.
+for (const args of [[], ["-p", "tsconfig.tools.json"], ["-p", "tui/tsconfig.json"], ["-p", "tsconfig.web.json"]]) {
   const child = Bun.spawn([process.execPath, "--bun", "tsc", "--noEmit", ...args], {
     env, stdin: "inherit", stdout: "inherit", stderr: "inherit",
   });

@@ -482,6 +482,18 @@ describe("the tools typecheck", () => {
   });
 });
 
+describe("the browser typecheck", () => {
+  const config = JSON.parse(read("tsconfig.web.json")) as { include?: unknown; exclude?: unknown; files?: unknown; compilerOptions?: { types?: string[] } };
+
+  it("checks all of src/ without Bun's or Node's types, leaving out only test code", () => {
+    expect([config.include, config.files], "tsconfig.web.json checks src/ whole and names no files.").toEqual([["src"], undefined]);
+    expect(config.exclude, "tsconfig.web.json leaves out only test code (tests, fixtures, fakes, test helpers): fix a browser file's type errors instead of excluding it.")
+      .toEqual(["src/**/*.test.ts", "src/**/*.test.tsx", "src/**/*.fixture.ts", "src/**/*.fake.ts", "src/**/*test-helpers.ts"]);
+    expect(config.compilerOptions?.types?.filter((name) => /^(?:bun|bun-types|node)$/.test(name)), "Browser code runs without Bun and Node: keep their types out of tsconfig.web.json.").toEqual([]);
+    expect(read("scripts/typecheck.ts"), "bun run typecheck runs the browser program.").toContain('["-p", "tsconfig.web.json"]');
+  });
+});
+
 describe("the demo app's file server", () => {
   const OWN_SERVER: Record<string, string> = {
     "scripts/boot-loading-demo-regression.ts": "sends the page's CSP header",

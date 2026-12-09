@@ -7,7 +7,7 @@ import { isReleaseFolder, NOTES_FILE_LIMIT, readNotesFile, RELEASE_FOLDER_REASON
 import { updateStateDir } from "./update-state.ts";
 import { spawnSync } from "node:child_process";
 import { symlinkSync } from "node:fs";
-import { HERDR_SOCKET_PATH } from "../shared/protocol.ts";
+import { HERDR_SOCKET_PATH } from "../shared/herdr-socket-path.ts";
 import { latestTag, taggedVersion, type UpdateCommand } from "../shared/update.ts";
 
 let directory: string, upstream: string, root: string, stateDir: string;

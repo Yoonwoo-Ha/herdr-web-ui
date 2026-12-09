@@ -19,7 +19,7 @@ import { isAccountId } from "../shared/pc-invite.ts";
 import { blockMade, saveLocalRevokes } from "./account/legacy-state.ts";
 import { RevokeAllIntent } from "./account/revoke-all-intent.ts";
 import type { AccessAnswer, AccountRow, AccountRowSource, ListCommit } from "./account/account-devices.ts";
-import { accountOpensAll } from "../shared/account-devices-api.ts";
+import { accountOpensAll, OVIS_ACCOUNT_OPENS_ALL } from "../shared/account-devices-api.ts";
 import { accountDeviceId, AccountRecordError, isIsoTime, parseAccountRecord, type AddRecord, type RemoveRecord } from "../shared/account-records.ts";
 import { verifyRelayProof } from "./relay/auth-proof.ts";
 import { logAccess } from "./connection-diagnostics.ts";
@@ -393,7 +393,7 @@ export function isDeviceRole(value: unknown): value is DeviceRole {
  */
 export type DeviceRegistry = { kind: "missing" } | { kind: "ok"; gateClosedAt: string | null; devices: StoredDevice[]; placeholder: boolean } | { kind: "bad" };
 
-export function readDeviceRegistry(path: string, opensAll = accountOpensAll()): DeviceRegistry {
+export function readDeviceRegistry(path: string, opensAll = accountOpensAll(process.env[OVIS_ACCOUNT_OPENS_ALL])): DeviceRegistry {
   // one another account could write is as unreadable as a damaged one: the gate stays closed
   const refused = privateStateRefusal(path);
   if (refused !== null) {

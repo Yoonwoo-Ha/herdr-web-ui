@@ -116,7 +116,7 @@ export function shellContentSecurityPolicy(connect: readonly string[] = []): str
  * The account service the PC's own pages sign in to: OVIS_ACCOUNT_SERVICE_URL's origin when it is
  * https, account.ovis.sh when it is unset, and none when it is `off` or not https.
  */
-export function accountServiceOrigin(value = process.env["OVIS_ACCOUNT_SERVICE_URL"] ?? DEFAULT_ACCOUNT_SERVICE): string | null {
+export function accountServiceOrigin(value: string): string | null {
   if (!value || accountServiceOff(value)) return null;
   try {
     const url = new URL(value);
@@ -139,7 +139,7 @@ export interface FrameAncestorsResult {
  * Any invalid entry (non-HTTPS, wildcard, path, query, fragment, credentials, bad host/port, or
  * more than 32 entries) rejects the whole value so the server fails closed to `'none'`.
  */
-export function parseFrameAncestors(value = process.env["OVIS_FRAME_ANCESTORS"]): FrameAncestorsResult {
+export function parseFrameAncestors(value: string | undefined): FrameAncestorsResult {
   const trimmed = value?.trim() ?? "";
   if (trimmed === "") return { origins: [], invalid: false };
   const tokens = trimmed.split(/\s+/);

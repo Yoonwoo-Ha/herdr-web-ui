@@ -64,7 +64,7 @@ const warnedFrameAncestors = new Set<string>();
 
 /** The policy for a request from `origin` (requestOrigin): its host's other ports may be framed. */
 export function contentSecurityPolicy(origin?: string, options?: { allowFrameAncestors?: boolean }): string {
-  const account = accountServiceOrigin();
+  const account = accountServiceOrigin(process.env["OVIS_ACCOUNT_SERVICE_URL"] ?? DEFAULT_ACCOUNT_SERVICE);
   const rawAncestors = options?.allowFrameAncestors === false ? "" : (process.env["OVIS_FRAME_ANCESTORS"] ?? "");
   const key = `${origin ?? ""}\0${account ?? ""}\0${rawAncestors}`;
   const cached = cspCache.get(key);
@@ -166,7 +166,7 @@ export function renameShell(html: string, name: string): string {
  * none when the account is off. The hosted shell's `ovis-account-service` is another meta.
  */
 export function accountShell(html: string): string {
-  const origin = accountServiceOrigin();
+  const origin = accountServiceOrigin(process.env["OVIS_ACCOUNT_SERVICE_URL"] ?? DEFAULT_ACCOUNT_SERVICE);
   return origin === null ? html : html.replace("</head>", `<meta name="ovis-pc-account-service" content="${origin}" />\n</head>`);
 }
 

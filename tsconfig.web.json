@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "ES2024.Promise", "DOM", "DOM.Iterable"],
+    "types": ["react", "react-dom", "vite/client"]
+  },
+  "references": [{ "path": "./shared/vendor/paseo-e2ee" }],
+  "include": ["src"],
+  "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx", "src/**/*.fixture.ts", "src/**/*.fake.ts", "src/**/*test-helpers.ts"]
+}
