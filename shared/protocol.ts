@@ -2,6 +2,7 @@ import type { HerdrKeys } from "./herdr-keys.ts";
 import type { ACCOUNT_OPENS_ALL_CAPABILITY, BlockReceipt, DeviceNotice, NoticeAnswer, NoticeReplay, NoticeSeen, SignInMethod } from "./account-devices-api.ts";
 import type { MachineEvent } from "./machines.ts";
 import type { BrowserInput } from "./browser-input.ts";
+export type { PcLinks } from "./pc-links.ts";
 /**
  * Ovis's own HTTP/WebSocket contract, shared by the Bun server and the React client.
  *

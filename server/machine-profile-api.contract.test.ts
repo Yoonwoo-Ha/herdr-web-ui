@@ -202,7 +202,7 @@ it("still asks which one when two safe sessions run", async () => {
   expect(await (await owner(dir, "/api/health", { headers })).json()).toMatchObject({ machine_profile: { runtime_down: true, reason: "Several herdr sessions are running; select one with HERDR_REMOTE_SOCKET" } });
 });
 
-it.each(["/api/session", "/api/machines"])("looks for a herdr that started after it on a request for %s too, before any health check", async (path) => {
+it.each(["/api/session", "/api/machines", "/api/pc-links"])("looks for a herdr that started after it on a request for %s too, before any health check", async (path) => {
   const dir = state();
   const config = herdrConfig();
   const server = launch(dir, { XDG_CONFIG_HOME: config, HERDR_REMOTE_SOCKET: "", HERDR_REMOTE_SESSION: "", HERDR_SOCKET: undefined });
@@ -227,7 +227,7 @@ it("answers /api/session with its health's reason while its herdr is down", asyn
   expect(response.headers.get("cache-control")).toBe("no-store");
 });
 
-it.each(["/api/session", "/api/machines"])("answers a herdr read that fails on %s while herdr answers its health with one sentence of its own", async (path) => {
+it.each(["/api/session", "/api/machines", "/api/pc-links"])("answers a herdr read that fails on %s while herdr answers its health with one sentence of its own", async (path) => {
   const dir = state();
   const config = herdrConfig();
   const socket = join(config, "herdr", "sessions", "a", "herdr.sock");
@@ -309,7 +309,7 @@ it("refuses every other route of /api/machines to its owner, as the routes betwe
 const restricted = [
   "/api/herdr/update", "/api/runtime", "/api/runtime/move", "/api/runtime/move/install",
   "/api/runtime/move/stop", "/api/runtime/move/stop-all", "/api/runtime/move/start", "/api/runtime/move/cancel",
-  "/api/portal", "/api/portal/start", "/api/relay/direct", "/api/machines", "/api/machines/ssh-candidates",
+  "/api/portal", "/api/portal/start", "/api/relay/direct", "/api/machines", "/api/pc-links", "/api/machines/ssh-candidates",
   "/api/fleet/machines", "/api/fleet/invites", "/api/fleet/restore/confirm", "/api/bridge", "/api/devices/pair/start",
 ];
 it.each(restricted)("refuses %s even to an owner in the machine profile", async (path) => {
@@ -612,7 +612,8 @@ it.each(["refusing every call", "answering only its snapshot and panes", "not li
     expect(worded.length).toBeGreaterThan(0);
     for (const answer of worded) expect([answer.route, answer.headers]).toEqual([answer.route, expect.stringContaining("no-store")]);
     const ordinary = await bounded(launch(state(), { OVIS_PROFILE: "", OVIS_PREVIEW: undefined, HERDR_SOCKET: socket }).ready, 20_000);
-    for (const answer of worded.filter((each) => each.route !== "GET /api/machines")) {
+    // Only the machine profile reads herdr for its roster and the links projection of that roster.
+    for (const answer of worded.filter((each) => each.route !== "GET /api/machines" && each.route !== "GET /api/pc-links")) {
       const [method, path] = answer.route.split(" ") as [string, string];
       const own = OWN[path] ?? {};
       const response = await fetch(`${ordinary}${path}${walkQuery}&${new URLSearchParams(own).toString()}`, { method, headers: { ...headers, origin: ordinary, "content-type": "application/json" },

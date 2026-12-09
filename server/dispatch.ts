@@ -1,5 +1,7 @@
-import { machineFailure, machineHealth, machineLayoutReason, machineReadError, machineRoster, machineRouteRestricted, machineTcpAnswer, machineUnauthorized } from "./machine-profile.ts";
+import { machineFailure, machineHealth, machineLayoutReason, machineReadError, machineRoster, machineRosterPath, machineRouteRestricted, machineTcpAnswer, machineUnauthorized } from "./machine-profile.ts";
 import { handleWorkspaceRequest } from "./workspace-routes.ts";
+import { pcLinks } from "../shared/pc-links.ts";
+import { listedDevices } from "./listed-devices.ts";
 import { handleAlertWebhookRequest } from "./alert-webhook.ts";
 import { connectionData, type createCore, type SocketData } from "./core/index.ts";
 import type { ClientConnectionLog } from "./client-connection-log.ts";
@@ -80,7 +82,7 @@ import type { UsageAccountList } from "./usage-account-list.ts";
 import type { PeerUsageSync } from "./usage-peer.ts";
 import { handleVoiceRequest } from "./voice.ts";
 import { handleMemoryRequest } from "./memory/routes.ts";
-import { BRIDGE_PROTOCOL } from "../shared/machines.ts";
+import { BRIDGE_PROTOCOL, type MachineRoster } from "../shared/machines.ts";
 import { bridgeIdentity } from "./bridge.ts";
 import { discoverHerdrSessions } from "./herdr-discovery.ts";
 import { ACCOUNT_PC_OWNER_ONLY, handleMachineRequest, nonCanonicalPath, slowMachinePath, WINDOW_PC_PATH, windowPcOnly, type EventStreamBudget } from "./machine-api.ts";
@@ -413,7 +415,8 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
     setRequestRoute("machine-profile-refusal");
     return jsonResponse({ error: { code: "machine_profile", message: "This control is unavailable in the machine profile" } }, 409);
   }
-  const engineRefusal = options.profile === "machine" && (pathname === "/api/session" || pathname === "/api/machines" || pathname === "/ws") ? await options.machineRefusal?.() : undefined;
+  const profileRoster = options.profile === "machine" && machineRosterPath(pathname);
+  const engineRefusal = profileRoster || (options.profile === "machine" && (pathname === "/api/session" || pathname === "/ws")) ? await options.machineRefusal?.() : undefined;
 
   const readOnly = access.level === "full" && access.role === "watch";
   // who started a followed sign-in: only that device (or that signed-in browser) reaches it again
@@ -603,16 +606,23 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
       return jsonResponse(discover ? { ...identity, found_herdr_sessions: await discoverHerdrSessions() } : identity);
     } catch (error) { return errorResponse(error); }
   }
-  if (pathname === "/api/machines" || pathname.startsWith("/api/machines/")) {
-    // the machine profile manages no other PC: its list is this machine alone, and every other route here was refused above
-    if (options.profile === "machine") {
-      setRequestRoute("/api/machines");
-      if (!sameOrigin(request)) return jsonResponse({ error: { code: "invalid_origin", message: "Use PC controls from this app" } }, 403);
+  if (profileRoster || pathname === "/api/pc-links") {
+    setRequestRoute(pathname);
+    if (!sameOrigin(request)) return jsonResponse({ error: { code: "invalid_origin", message: "Use PC controls from this app" } }, 403);
+    if (request.method !== "GET") return badRequest("method_not_allowed", "use GET");
+    const links = pathname === "/api/pc-links";
+    if (links && !ownWindow && (access.level !== "full" || !access.device)) return unauthorizedJson("pairing_required");
+    let roster: MachineRoster | undefined;
+    if (profileRoster) {
       try {
-        const roster = await machineRoster(url, async () => browserSnapshot(await clientSnapshot()), { bootId, serverId: ctx.services.relay.serverId() }, options.machineEngine ?? "herdr", engineRefusal);
-        return jsonResponse(roster, 200, { "cache-control": "no-store" });
+        roster = await machineRoster(url, async () => browserSnapshot(await clientSnapshot()), { bootId, serverId: ctx.services.relay.serverId() }, options.machineEngine ?? "herdr", engineRefusal);
       } catch (error) { return machineReadError(error, options.machineEngine ?? "herdr", engineRefusal); }
+      if (!links) return jsonResponse(roster, 200, { "cache-control": "no-store" });
     }
+    if (devices.error !== null) return jsonResponse({ error: { code: "device_store_unavailable", message: "Device list unavailable" } }, 503);
+    return jsonResponse(pcLinks(roster?.machines ?? machines?.list() ?? [], listedDevices(devices, access, () => ctx.services.relay.connections())), 200, { "cache-control": "no-store" });
+  }
+  if (pathname === "/api/machines" || pathname.startsWith("/api/machines/")) {
     // another PC's browser cards, as this PC's own: a device of this PC's sees them, an open install or Portal does not
     if (/^\/api\/machines\/[^/]+\/browser\//.test(pathname) && !bridgeAuthorized && (access.level !== "full" || access.via === "open" || access.via === "portal")) {
       setRequestRoute("/api/browser");

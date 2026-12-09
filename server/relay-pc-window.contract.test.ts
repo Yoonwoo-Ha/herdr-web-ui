@@ -157,6 +157,16 @@ async function savedRow(source: ReturnType<typeof relayFixture>, id: string, mat
 
 const attemptEnded = (row: Machine) => row.state === "error" || row.retry_in_ms !== undefined;
 
+test("the desktop reads the target's links through its window tunnel, not the source's roster", async () => {
+  const { opened, request, target } = await sourceWindow();
+  const { machine } = await opened();
+  const path = `/api/machines/${machine.id}/pc-links`;
+  expect((await request(path, "GET", undefined, false)).status).toBe(403);
+  const response = await request(path);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ v: 1, browsers: [expect.objectContaining({ id: target.member.id })] });
+});
+
 test.each(["auth_failed", "auth_revoked", "held", "not_listed", "admission", "both keys refused", "timeout"] as const)(
   "desktop pairing fallback: saved pairing outcome %s controls retry and window key access", async (code) => {
     const id = crypto.randomUUID();

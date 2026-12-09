@@ -235,7 +235,9 @@ export async function handleMachineRequest(request: Request, manager: MachineMan
   // that PC would pair itself with the PC named, by this server's word: only this PC's owner asks it, as for this PC's
   // own routes (dispatch.ts); a watching device was refused before (read_only)
   const accountPc = request.method === "POST" && ACCOUNT_PC_PATH.test(path);
-  const proxyPath = MACHINE_PROXY_PATH.test(path) || accountRecords || accountPc;
+  // Only the viewing window may read over its own existing tunnel, never a server-to-server connection.
+  const windowLinks = ownWindow && request.method === "GET" && path === "pc-links" && manager.ownWindowDrives(parts[0] ?? "");
+  const proxyPath = MACHINE_PROXY_PATH.test(path) || accountRecords || accountPc || windowLinks;
   if (accountRecords && !owner) return fail("owner_only", "Manage the account from this PC itself, or from a paired device.", 403);
   if (accountPc && !owner) return fail("owner_only", ACCOUNT_PC_OWNER_ONLY, 403);
   const managing = !["GET", "HEAD", "OPTIONS"].includes(request.method) && !proxyPath;
@@ -606,7 +608,7 @@ export async function handleMachineRequest(request: Request, manager: MachineMan
       if (readOnly && !["GET", "HEAD", "OPTIONS"].includes(request.method)) return fail("read_only", "this device can only watch", 403);
       const endpoint = manager.endpoint(id);
       if (!endpoint) {
-        manager.retryNow(id);
+        if (!windowLinks) manager.retryNow(id);
         return fail("machine_offline", "This PC is disconnected", 503);
       }
       // Explicit header allowlist: cookies, browser Authorization, forwarded headers

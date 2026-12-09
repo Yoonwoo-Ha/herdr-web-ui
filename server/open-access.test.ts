@@ -290,6 +290,15 @@ describe("a Portal that signs its visitors in", () => {
     }
   });
 
+  it("refuses the PC links read even to a signed-in Portal visitor with a drive role", async () => {
+    const portal = serving(undefined, true);
+    const visitor = { ...identity, "x-portal-proof": await portal.start(credential) };
+    expect(await health(portal.main, visitor)).toMatchObject({ via: "portal", role: "drive" });
+    const response = await fetch(`${portal.main}/api/pc-links`, { headers: visitor });
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: { code: "unauthorized", message: expect.any(String) } });
+  });
+
   it("refuses pairing redemption by a saved-drive visitor without creating a device or spending the owner's code", async () => {
     const portal = serving(undefined, true);
     const visitor = { ...identity, "x-portal-proof": await portal.start(credential) };

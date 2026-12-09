@@ -302,10 +302,13 @@ export async function machineReadError(error: unknown, engine: string, refusal: 
  * handed out. Of /api/machines only its list is read (GET, machineRoster), and it holds this machine alone.
  */
 export function machineRouteRestricted(path: string, method: string): boolean {
-  if (path === "/api/machines" && method === "GET") return false;
+  if (machineRosterPath(path)) return method !== "GET";
   return /^\/api\/(?:herdr\/update$|runtime(?:\/|$)|portal(?:\/|$)|access\/tailscale\/|fleet(?:\/|$)|machines(?:\/|$)|bridge$|devices\/pair(?:\/start)?$)/.test(path)
     || path === "/api/relay/direct" && !MACHINE_DIRECT_CARRIER_ENABLED;
 }
+
+/** The machine profile's own roster and its display-only projection are reads of the same engine. */
+export const machineRosterPath = (path: string): boolean => path === "/api/machines" || path === "/api/pc-links";
 
 /**
  * GET /api/machines: this machine alone, as an ordinary server lists its own PC (server/machines.ts list()), so the app's

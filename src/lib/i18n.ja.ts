@@ -762,6 +762,7 @@ const BASE: Record<string, string> = {
   "Do this on that PC itself.": "そのPC本体で操作してください。",
   "This can only be done on that PC itself.": "これはそのPC本体でしかできません。",
   "This PC is locked: only devices approved on its own screen can open it.": "このPCはロックされています。このPCの画面で承認したデバイスだけが開けます。",
+  "Last checked {when}": "最終確認: {when}",
 };
 
 export const JA_PARTS: Record<string, Record<string, string>> = {

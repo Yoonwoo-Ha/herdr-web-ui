@@ -55,7 +55,6 @@ export const UPDATES_ZH: Record<string, string> = {
   "Checking the new version": "正在检查新版本",
   "Building the app": "正在构建应用",
   "Restarting the app": "正在重启应用",
-  "Last checked {when}": "上次检查：{when}",
   "This server is part of the Ovis app, which updates them together: updates come with the app, not from here.": "此服务器是 Ovis 应用的一部分，会随应用一起更新：更新来自应用，而不是这里。",
   "Start with bun run start or the herdr plugin to enable updates.": "只有通过 herdr 插件或 bun run start 启动的 Ovis 才能在此更新。请按安装方式更新。",
   "Switch the source checkout to main to update.": "请先将源码检出切换到 main 分支，再更新。",

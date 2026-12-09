@@ -27,6 +27,7 @@ import { deviceKindFromUserAgent, inferDeviceKind, isDeviceKind, type DeviceKind
 import { type AccountPairing, type AccountPairingEnd, type AccountPairingState, type AccountPairingTurnedAway, type DevicePairedEvent, type DeviceRemovedEvent, type DevicePairToken, type DeviceRole, type DevicesRevokedAll, type PairedDevice, type DeviceConnection, STREAM_COOKIE_PREFIX } from "../shared/protocol.ts";
 import type { MuxClock } from "../shared/relay-mux-engine.ts";
 import { ownerAccess, type Access } from "./access.ts";
+import { listedDevices, managesDevices } from "./listed-devices.ts";
 import { CLEAR_LEGACY_DEVICE_COOKIE, COOKIE_MAX_AGE_SECONDS, DEVICE_COOKIE_CLEARED, deviceCookie, isSecureRequest, noContent, parseCookies } from "./auth.ts";
 import { badRequest, isJsonObject, jsonResponse, setRequestRoute } from "./http.ts";
 import { sameOrigin } from "./machine-security.ts";
@@ -3347,13 +3348,10 @@ export async function handleDeviceRequest(request: Request, pathname: string, st
     const drive = access.level === "full" && access.role === "drive";
     // how the other devices are connected, and pinging them all, is for a caller that may manage them:
     // not a watching device, nor a Portal visitor, who see the list as before
-    const manager = drive && access.via !== "portal";
-    if (manager && connections && new URL(request.url).searchParams.get("check") === "1") await connections.check(CHECK_MS);
-    const live = manager ? connections?.list() ?? new Map<string, DeviceConnection>() : new Map<string, DeviceConnection>();
+    if (managesDevices(access) && connections && new URL(request.url).searchParams.get("check") === "1") await connections.check(CHECK_MS);
     // Callers without PC-level Revoke authority get their verdict for each row (T19, T20).
     const callerId = access.level === "full" ? access.device?.id ?? null : null;
-    const devices = [...store.list(callerId, drive), ...store.listAccountJoined(callerId, manager)]
-      .map((device) => { const connection = live.get(device.id); return connection ? { ...device, connection } : device; })
+    const devices = listedDevices(store, access, () => connections?.list() ?? new Map())
       .map((device) => restrictedRevoke ? { ...device, remote_revoke: drive ? store.remoteRevoke(callerId, device.id) : "read_only" as const } : device);
     return jsonResponse({ devices, ...(restrictedRevoke ? { revoke_all: "local_only" as const } : {}) }, 200, { "cache-control": "no-store" });
   }

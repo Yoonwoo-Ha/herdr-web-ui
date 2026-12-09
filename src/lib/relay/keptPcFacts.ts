@@ -15,6 +15,7 @@
 import { OFFLINE_AFTER_MS } from "../account/myPcs.ts";
 import type { PcFinding, PcStatus, ProbeTarget } from "./pcStatus.ts";
 import type { RelayFailure } from "./shellState.ts";
+import { PC_LINKS_PREFIX } from "./pcLinksCache.ts";
 
 const FOUND = "ovis-pc-found:";
 const FAILED = "ovis-pc-open-failed:";
@@ -147,7 +148,7 @@ export function dropKeptPcFacts(): void {
     const keys: string[] = [];
     for (let index = 0; index < kept.length; index++) {
       const key = kept.key(index);
-      if (key !== null && (key.startsWith(FOUND) || key.startsWith(FAILED))) keys.push(key);
+      if (key !== null && (key.startsWith(FOUND) || key.startsWith(FAILED) || key.startsWith(PC_LINKS_PREFIX))) keys.push(key);
     }
     for (const key of keys) kept.removeItem(key);
   } catch { return; }

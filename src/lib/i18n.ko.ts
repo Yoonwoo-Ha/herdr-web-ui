@@ -760,6 +760,7 @@ const BASE: Record<string, string> = {
   "Do this on that PC itself.": "그 PC에서 직접 하세요.",
   "This can only be done on that PC itself.": "그 PC에서만 할 수 있어요.",
   "This PC is locked: only devices approved on its own screen can open it.": "이 PC는 잠겨 있어요. 이 PC 화면에서 승인한 기기만 열 수 있어요.",
+  "Last checked {when}": "마지막 확인: {when}",
 };
 
 export const KO_PARTS: Record<string, Record<string, string>> = {

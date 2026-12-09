@@ -767,6 +767,7 @@ const BASE: Record<string, string> = {
   "Do this on that PC itself.": "请在那台电脑本机上操作。",
   "This can only be done on that PC itself.": "这只能在那台电脑本机上完成。",
   "This PC is locked: only devices approved on its own screen can open it.": "这台电脑已锁定：只有在它自己的屏幕上批准过的设备才能打开它。",
+  "Last checked {when}": "上次检查：{when}",
 };
 
 export const ZH_PARTS: Record<string, Record<string, string>> = {

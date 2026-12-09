@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it } from "bun:test";
 import { OFFLINE_AFTER_MS } from "../account/myPcs.ts";
 import { dropKnownPcs } from "../account/knownPcs.ts";
-import { forgetOpenFailure, keepFinding, keepOpenFailure, keptFinding, keptOpenFailure } from "./keptPcFacts.ts";
+import { dropKeptPcFacts, forgetOpenFailure, keepFinding, keepOpenFailure, keptFinding, keptOpenFailure } from "./keptPcFacts.ts";
 
 const descriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
 beforeEach(() => {
@@ -21,6 +21,13 @@ afterEach(() => {
 
 const pc = "a".repeat(32);
 const route = { server_public_key: "key", relay: "wss://relay.ovis.sh" };
+
+it("forgets every PC's cached map when account facts are dropped, not other storage", () => {
+  const first = `ovis:pc-links:${pc}`, second = `ovis:pc-links:${"b".repeat(32)}`;
+  for (const key of [first, second, "other-setting"]) localStorage.setItem(key, "kept");
+  dropKeptPcFacts();
+  expect([first, second, "other-setting"].map(key => localStorage.getItem(key))).toEqual([null, null, "kept"]);
+});
 
 it("says a kept check only for the route it checked, a live session's for any, and neither once 15 minutes passed", () => {
   const at = Date.now();

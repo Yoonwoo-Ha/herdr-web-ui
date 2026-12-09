@@ -55,7 +55,6 @@ export const UPDATES_JA: Record<string, string> = {
   "Checking the new version": "新しいバージョンを確認中",
   "Building the app": "アプリをビルド中",
   "Restarting the app": "アプリを再起動中",
-  "Last checked {when}": "最終確認: {when}",
   "This server is part of the Ovis app, which updates them together: updates come with the app, not from here.": "このサーバーは Ovis アプリの一部で、アプリと一緒にアップデートされます。アップデートはここではなくアプリから届きます。",
   "Start with bun run start or the herdr plugin to enable updates.": "更新は herdr プラグインか bun run start で起動した Ovis でのみ行えます。インストールした方法で更新してください。",
   "Switch the source checkout to main to update.": "ソースのチェックアウトを main に切り替えてから更新してください。",
