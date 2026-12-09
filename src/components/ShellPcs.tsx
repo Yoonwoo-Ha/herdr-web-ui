@@ -7,6 +7,7 @@ import type { Machine } from "../../shared/machines.ts";
 import { useT } from "../lib/i18n.ts";
 import { serverIdOfPath, serverScopePath } from "../lib/shellMode.ts";
 import type { AccountOtherPc } from "../lib/relay/otherPcs.ts";
+import type { AccountPcState } from "../lib/api.ts";
 import { accountRowFacts, pcRow, type PcRow } from "../lib/relay/pcRow.ts";
 import { pcOpenOrder } from "../lib/relay/pcHub.ts";
 import type { PcStatus, ProbeTarget } from "../lib/relay/pcStatus.ts";
@@ -147,9 +148,9 @@ export function useShellPcs(on: boolean, shown: boolean, load: () => Promise<She
 }
 
 /** What a row of `view` says of its PC: this device's check of it and the account's word, as every list says it. */
-export function rowReach(view: Pick<ShellPcsView, "status" | "accountOff"> & { readonly removed?: (serverId: string) => boolean; readonly removedBy?: (serverId: string) => "account" | undefined; readonly awaitingRegistration?: ReadonlySet<string> | undefined }, shown: Pick<ShellPc, "server_id" | "lastSeenAt">, failure?: RelayFailure, openReason?: PcOpenReason): PcRow {
+export function rowReach(view: Pick<ShellPcsView, "status" | "accountOff"> & { readonly removed?: (serverId: string) => boolean; readonly removedBy?: (serverId: string) => "account" | undefined; readonly awaitingRegistration?: ReadonlySet<string> | undefined; readonly accountAnswers?: ReadonlyMap<string, AccountPcState> }, shown: Pick<ShellPc, "server_id" | "lastSeenAt">, failure?: RelayFailure, openReason?: PcOpenReason): PcRow {
   const serverId = shown.server_id;
-  return pcRow({ probe: view.status.get(serverId), pc: accountRowFacts(view.accountOff, shown), failure, openReason, awaitingRegistration: view.awaitingRegistration?.has(serverId), canRecheck: true, removed: view.removed?.(serverId) === true, removedBy: view.removedBy?.(serverId) });
+  return pcRow({ probe: view.status.get(serverId), accountAnswer: view.accountAnswers?.get(serverId), pc: accountRowFacts(view.accountOff, shown), failure, openReason, awaitingRegistration: view.awaitingRegistration?.has(serverId), canRecheck: true, removed: view.removed?.(serverId) === true, removedBy: view.removedBy?.(serverId) });
 }
 
 /**
@@ -159,8 +160,10 @@ export function rowReach(view: Pick<ShellPcsView, "status" | "accountOff"> & { r
  * instead; a tap on the row still opens its page. `tails`: the start of a PC's relay ID by `pc:<server_id>`, where another PC
  * listed has its name (lib/pcNames.ts).
  */
-export function ShellPcs({ pcs, status, accountOff, recheck, tails, failures, reasons, removed, removedBy, addBack, awaitingRegistration }: Omit<ShellPcsView, "found"> & {
+export function ShellPcs({ pcs, status, accountOff, accountAnswers, recheck, tails, failures, reasons, removed, removedBy, addBack, awaitingRegistration }: Omit<ShellPcsView, "found"> & {
   readonly awaitingRegistration?: ReadonlySet<string> | undefined;
+  /** what the page's account check found of a PC (PagePcs `accountAnswers`) */
+  readonly accountAnswers?: ReadonlyMap<string, AccountPcState>;
   readonly tails?: ReadonlyMap<string, string>; readonly failures?: ReadonlyMap<string, RelayFailure>;
   readonly reasons?: ReadonlyMap<string, PcOpenReason>; readonly removed?: (serverId: string) => boolean;
   readonly removedBy?: (serverId: string) => "account" | undefined;
@@ -173,7 +176,7 @@ export function ShellPcs({ pcs, status, accountOff, recheck, tails, failures, re
     <ul className="shell-pcs" aria-label={t("Other PCs")}>
       {pcs.map((pc) => {
         const held = reasons?.get(pc.server_id);
-        const row = rowReach({ status, accountOff, removed, removedBy, awaitingRegistration }, pc, failures?.get(pc.server_id), held);
+        const row = rowReach({ status, accountOff, accountAnswers, removed, removedBy, awaitingRegistration }, pc, failures?.get(pc.server_id), held);
         const { word, dot, checking, actions, failure } = row;
         const name = pc.name ?? t("Unnamed PC");
         const text = pcWordText(word, t);

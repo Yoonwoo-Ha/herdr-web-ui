@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { isWindowPc, type Machine } from "../../shared/machines.ts";
 import { usePageAccountCheck, type ListedAccountPc, type AccountPcsSource } from "../lib/account/useAccountPcs.ts";
+import { useLiveAnswers } from "../lib/account/liveAnswers.ts";
 import { useDesktopKeyPcs, type DesktopKeyPcs } from "../lib/account/desktopPcs.ts";
 import { currentOtherPcs, otherPcServer, useAccountOtherPcs, useAccountPcsSettled, useOtherPcFailures, type AccountOtherPc, type OtherPcs } from "../lib/relay/otherPcs.ts";
 import { accountRowFacts, pcRow, type PcRow, type PcRowFacts } from "../lib/relay/pcRow.ts";
@@ -15,7 +16,7 @@ import { otherPcRows, rowReach, useShellPcs, type ShellPcsView } from "./ShellPc
 import { useT } from "../lib/i18n.ts";
 import { useUnreached } from "../lib/headerConnection.ts";
 import { getTransport } from "../lib/transport.ts";
-import { fetchMachines, fetchSession } from "../lib/api.ts";
+import { fetchMachines, fetchSession, type AccountPcState } from "../lib/api.ts";
 import { snapshotTimeoutMs } from "../lib/snapshot.ts";
 import type { HerdrSocket } from "../lib/ws.ts";
 
@@ -29,6 +30,8 @@ interface PageFacts extends Pick<ShellPcsView, "status" | "accountOff" | "rechec
   readonly hosted: ShellPcsView;
   readonly failures: ReadonlyMap<string, RelayFailure>;
   readonly reasons: ReadonlyMap<string, PcOpenReason>;
+  /** what the page's account check found of each account PC, for the key and relay the account lists now (pcRow `accountAnswer`) */
+  readonly accountAnswers: ReadonlyMap<string, AccountPcState>;
   /** a device that only watches: it may read why a PC failed, and is offered no retry of it anywhere */
   readonly watching: boolean;
   /** whether this page checks and opens the PC `serverId` itself (its lists' PCs): its check and its Check again are the page's */
@@ -62,7 +65,7 @@ export interface PageAccountRoster {
   readonly onAdded: (machine: Machine) => void;
 }
 const empty: ShellPcsView = { pcs: [], status: new Map(), found: new Map(), accountOff: new Set(), recheck: () => {} };
-const PageContext = createContext<PagePcsView>({ ...empty, ownId: null, refreshOwnId: () => {}, accountPcs: [], directoryRows: new Map(), accountCheck: null, refreshAccount: () => {}, addDemand: () => () => {}, relayPage: false, ownPc: null, reopenOwn: false, hosted: empty, others: null, account: [], failures: new Map(), reasons: new Map(), watching: false, owns: () => false, removed: () => false, removedBy: () => undefined, addBack: () => undefined });
+const PageContext = createContext<PagePcsView>({ ...empty, ownId: null, refreshOwnId: () => {}, accountPcs: [], directoryRows: new Map(), accountCheck: null, refreshAccount: () => {}, addDemand: () => () => {}, relayPage: false, ownPc: null, reopenOwn: false, hosted: empty, others: null, account: [], failures: new Map(), reasons: new Map(), accountAnswers: new Map(), watching: false, owns: () => false, removed: () => false, removedBy: () => undefined, addBack: () => undefined });
 const NO_ROWS: readonly Machine[] = [];
 const noSubscription = () => () => {};
 
@@ -143,21 +146,31 @@ export function PagePcs({ machines = NO_ROWS, onAdded = () => {}, desktop: suppl
     ...pageLinks(facts, machines).map(pc => pc.server_id)]);
   const live = connectedPcSessions(machines, carrierLost);
   const checking = new Map(accountCheck?.pcs.pcs?.map(pc => [pc.server_id, pc]));
-  const directory = accountCheck?.pcs.directory.filter(pc => ownId !== null && !self.has(pc.server_id)).map(pc => {
+  // A reread makes new objects, but a changed key or relay must earn its own check.
+  const checkedNow = (pc: ListedAccountPc) => {
     const target = checking.get(pc.server_id);
-    // A reread makes new objects, but a changed key or relay must earn its own check.
-    const checked = accountCheck.joined && "server_public_key" in pc && target?.server_public_key === pc.server_public_key && target.relay === pc.relay;
+    return accountCheck?.joined === true && "server_public_key" in pc && target?.server_public_key === pc.server_public_key && target.relay === pc.relay;
+  };
+  // what the account check says of each PC it checked with the key and relay listed now; undefined while it is asking
+  const checked = new Map(accountCheck?.pcs.directory.flatMap(pc => checkedNow(pc) ? [[pc.server_id, accountCheck.pcs.stateOf(pc.server_id)] as const] : []));
+  // the first-check gap: a PC that took its place but never checked in, and that the account does not call off
+  const accountAnswers = useLiveAnswers(new Map(accountCheck?.pcs.directory.flatMap(pc => {
+    const answer = checked.has(pc.server_id) ? accountCheck.pcs.answerOf(pc.server_id) : undefined;
+    return answer !== undefined && "last_seen_at" in pc && pc.last_seen_at === null && !pc.offline ? [[pc.server_id, answer] as const] : [];
+  })));
+  const page = { ...facts, accountAnswers };
+  const directory = accountCheck?.pcs.directory.filter(pc => ownId !== null && !self.has(pc.server_id)).map(pc => {
     const canAdd = !listed.has(pc.server_id);
     const session = live.get(pc.server_id);
-    return { pc, row: pagePcRow(facts, pc.server_id, {
+    return { pc, row: pagePcRow(page, pc.server_id, {
       ...(session && { session }),
-      ...(checked ? { accountCheck: { state: accountCheck.pcs.stateOf(pc.server_id), adding: canAdd && accountCheck.pcs.pairing?.server_id === pc.server_id }, canAdd }
+      ...(checked.has(pc.server_id) ? { accountCheck: { state: checked.get(pc.server_id), adding: canAdd && accountCheck.pcs.pairing?.server_id === pc.server_id }, canAdd }
         : "last_seen_at" in pc ? { pc } : {}),
     }) };
   }) ?? [];
   const directoryRows = new Map(directory.map(entry => [entry.pc.server_id, entry]));
   const accountPcs = directory.filter(({ pc }) => !listed.has(pc.server_id));
-  return <PageContext.Provider value={{ ...facts, ownId, ownSession, refreshOwnId, accountPcs, directoryRows, accountCheck, refreshAccount, addDemand }}>{children}</PageContext.Provider>;
+  return <PageContext.Provider value={{ ...page, ownId, ownSession, refreshOwnId, accountPcs, directoryRows, accountCheck, refreshAccount, addDemand }}>{children}</PageContext.Provider>;
 }
 
 /**
@@ -276,7 +289,8 @@ export function useOwnPcRow(machineId: string) {
 }
 
 function pagePcRow(page: PageFacts, id: string | undefined, given: PcRowFacts): PcRow & { retryOpen?: () => void; addBack?: () => void } {
-  const facts = given.removed === undefined && id !== undefined && page.removed(id) ? { ...given, removed: true, removedBy: page.removedBy(id) } : given;
+  const answered = id === undefined ? given : { accountAnswer: page.accountAnswers.get(id), ...given };
+  const facts = given.removed === undefined && id !== undefined && page.removed(id) ? { ...answered, removed: true, removedBy: page.removedBy(id) } : answered;
   const addBack = facts.removed === true && id !== undefined ? page.addBack(id) : undefined;
   if (addBack !== undefined) return { ...pcRow(facts), addBack };
   if (id === undefined || !page.owns(id)) return pcRow(facts);
@@ -315,7 +329,7 @@ export function useMachineRow() {
   };
 }
 
-function pageLinks(page: PageFacts, listed: readonly Pick<Machine, "server_id" | "relay" | "view_only">[]) {
+function pageLinks(page: Pick<PageFacts, "hosted" | "desktop">, listed: readonly Pick<Machine, "server_id" | "relay" | "view_only">[]) {
   return otherPcRows(page.hosted.pcs, page.desktop?.pcs ?? [], listed, serverIdOfPath(window.location.pathname));
 }
 
@@ -328,7 +342,7 @@ export function useLinkPcs(listed: readonly Pick<Machine, "server_id" | "relay" 
   const page = usePagePcs();
   const view = {
     pcs: pageLinks(page, listed),
-    status: page.status, accountOff: page.accountOff, recheck: page.recheck, removed: page.removed, removedBy: page.removedBy, addBack: page.addBack, awaitingRegistration: page.desktop?.awaitingRegistration,
+    status: page.status, accountOff: page.accountOff, accountAnswers: page.accountAnswers, recheck: page.recheck, removed: page.removed, removedBy: page.removedBy, addBack: page.addBack, awaitingRegistration: page.desktop?.awaitingRegistration,
   };
   const byId = new Map(view.pcs.map(pc => [pc.server_id, pc]));
   return { ...view, rowOf: (serverId: string): PcRow => rowReach(view, byId.get(serverId) ?? { server_id: serverId }, page.failures.get(serverId), page.reasons.get(serverId)) };

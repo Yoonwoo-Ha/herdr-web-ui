@@ -206,6 +206,9 @@ function clearDeferredTimer(round: Round): void {
 /** an Add under way: `waiting` once that PC took the request and waits for a member's approval on another device */
 export type Pairing = { server_id: string; waiting: boolean; abort: AbortController };
 
+/** A PC's answer and when it arrived (Date.now()): each answer, the same word as before or not, has its own time. */
+export interface AccountPcAnswer { readonly state: AccountPcState; readonly at: number }
+
 /** The account's other PCs as the sidebar uses them: which would pair, and Add, which pairs one once a member approves it. */
 export interface AccountPcs {
   /** the account's PCs but this one; null until read, when not signed in, or when this PC will not check them */
@@ -239,7 +242,7 @@ function failureWords(error: unknown, t: ReturnType<typeof useT>): string {
  * is signed in to another account or none. Reading the directory doesn't need this PC's relay; losing permission to
  * check ends a pairing under way without losing the directory.
  */
-export function useAccountPcs({ machines, source, enabled = true, canCheck = enabled, expect, refresh = 0, onAdded }: { machines: readonly Machine[]; source?: AccountPcsSource; enabled?: boolean; canCheck?: boolean; expect?: string; /** bumped to read the list again (a window that came back), with a pairing under way kept */ refresh?: number; onAdded: (machine: Machine) => void }): AccountPcs & { directory: readonly ListedAccountPc[] } {
+export function useAccountPcs({ machines, source, enabled = true, canCheck = enabled, expect, refresh = 0, onAdded }: { machines: readonly Machine[]; source?: AccountPcsSource; enabled?: boolean; canCheck?: boolean; expect?: string; /** bumped to read the list again (a window that came back), with a pairing under way kept */ refresh?: number; onAdded: (machine: Machine) => void }): AccountPcs & { directory: readonly ListedAccountPc[]; answerOf(serverId: string): AccountPcAnswer | undefined } {
   const t = useT();
   const account = useRef<AccountPcsSource | null>(null);
   account.current ??= source ?? signedInAccount();
@@ -251,7 +254,7 @@ export function useAccountPcs({ machines, source, enabled = true, canCheck = ena
     window.addEventListener(ACCOUNT_PCS_CHANGED_EVENT, changed);
     return () => { window.removeEventListener(ACCOUNT_PCS_CHANGED_EVENT, changed); };
   }, []);
-  const [states, setStates] = useState<ReadonlyMap<string, AccountPcState>>(new Map());
+  const [states, setStates] = useState<ReadonlyMap<string, AccountPcAnswer>>(new Map());
   const [pairing, setPairing] = useState<Pairing | null>(null);
   const [failure, setFailure] = useState<AccountPcFailure | null>(null);
   const own = machines.find((machine) => machine.kind === "local")?.server_id;
@@ -347,7 +350,7 @@ export function useAccountPcs({ machines, source, enabled = true, canCheck = ena
         round.failed.delete(update.server_id);
         round.retryAfter.delete(update.server_id);
       }
-      setStates((current) => current.get(update.server_id) === update.state ? current : new Map(current).set(update.server_id, update.state));
+      setStates((current) => new Map(current).set(update.server_id, { state: update.state, at: update.at }));
     };
     const onWindow = (event: Event): void => applyShared((event as CustomEvent<unknown>).detail);
     window.addEventListener(ACCOUNT_PC_STATE_EVENT, onWindow);
@@ -499,7 +502,7 @@ export function useAccountPcs({ machines, source, enabled = true, canCheck = ena
           round.failed.delete(pc.server_id);
           round.retryAfter.delete(pc.server_id);
         }
-        setStates((current) => new Map(current).set(checked.server_id, checked.state));
+        setStates((current) => new Map(current).set(checked.server_id, { state: checked.state, at }));
         if (round.scope !== null) publishSharedState({ scope: round.scope, server_id: checked.server_id, server_public_key: pc.server_public_key, relay: pc.relay, state: checked.state, startedAt, at });
       }, (error: unknown) => {
         // a newer ask of this PC (a later look) has the say: an older one failing changes nothing
@@ -529,7 +532,7 @@ export function useAccountPcs({ machines, source, enabled = true, canCheck = ena
         round.failed.delete(pc.server_id);
         round.failed.add(pc.server_id);
         round.retryAfter.set(pc.server_id, at + ACCOUNT_PC_RETRY_GAP_MS);
-        setStates((current) => new Map(current).set(pc.server_id, "unreachable"));
+        setStates((current) => new Map(current).set(pc.server_id, { state: "unreachable", at }));
         if (round.scope !== null) publishSharedState({ scope: round.scope, server_id: pc.server_id, server_public_key: pc.server_public_key, relay: pc.relay, state: "unreachable", startedAt, at });
       }).finally(() => {
         round.running -= 1;
@@ -624,7 +627,7 @@ export function useAccountPcs({ machines, source, enabled = true, canCheck = ena
           startedRound.failed.delete(pc.server_id);
           startedRound.failed.add(pc.server_id);
           startedRound.retryAfter.set(pc.server_id, now + ACCOUNT_PC_RETRY_GAP_MS);
-          setStates((current) => new Map(current).set(pc.server_id, "outdated"));
+          setStates((current) => new Map(current).set(pc.server_id, { state: "outdated", at: now }));
         }
       }
       // the page's sign-in went (or is another account's) on the way: the row asks to sign in again, and is tried once it is
@@ -632,7 +635,8 @@ export function useAccountPcs({ machines, source, enabled = true, canCheck = ena
       setFailure({ server_id: pc.server_id, message: failureWords(error, t), ...(error instanceof ApiError && error.code !== null ? { code: error.code } : {}) });
     }
   };
-  return { directory: read?.pcs ?? [], pcs, stateOf: (serverId) => canCheck ? states.get(serverId) : undefined, pairing, failure, add };
+  const answerOf = (serverId: string) => canCheck ? states.get(serverId) : undefined;
+  return { directory: read?.pcs ?? [], pcs, stateOf: (serverId) => answerOf(serverId)?.state, answerOf, pairing, failure, add };
 }
 
 /** The page's one account-PC read. No PC is asked until this page is signed in and its own relay belongs to that account. */

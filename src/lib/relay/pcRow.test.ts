@@ -1,6 +1,6 @@
 import { expect, it } from "bun:test";
 import type { MyPc } from "../account/myPcs.ts";
-import { pcRow } from "./pcRow.ts";
+import { pcRow, type PcRowFacts, type PcRowWord } from "./pcRow.ts";
 
 it("says Checking for a newly joined PC until its first relay finding", () => {
   const pc = { listed: true, joined: true, last_seen_at: null } as const;
@@ -22,6 +22,36 @@ it("draws no running check and offers Check again for a newly joined PC while no
   // the account's own pending check of a PC is under way: its row keeps the running dot and no button
   const asking = pcRow({ accountCheck: { state: undefined, adding: false }, canRecheck: true });
   expect([asking.word, asking.dot, asking.actions.recheck]).toEqual(["checking", "checking", false]);
+});
+
+it("says what the account check found of a newly joined PC only while this page has no finding of its own", () => {
+  const pc = { listed: true, joined: true, last_seen_at: null } as const;
+  const ready = pcRow({ pc, accountAnswer: "ready", canRecheck: true });
+  expect([ready.word, ready.dot, ready.actions.recheck]).toEqual(["on", "ready", false]);
+  expect(pcRow({ pc, accountAnswer: "offline" }).word).toBe("off");
+  // a check of its own just started still knows nothing: the answer stands
+  expect(pcRow({ pc, accountAnswer: "ready", probe: { kind: "checking" } }).word).toBe("on");
+  // this page's own finding is the row's word
+  expect(pcRow({ pc, accountAnswer: "ready", probe: { kind: "offline", reason: "pc" } }).word).toBe("off");
+  // the account calls it off (missed mailbox pulls): an older ready answer never turns that On
+  expect(pcRow({ pc: { ...pc, offline: true }, accountAnswer: "ready" })).toMatchObject({ word: "off", dot: "offline" });
+});
+
+it("lets every stronger fact of a row outrank the account check's answer", () => {
+  const pc = { listed: true, joined: true, last_seen_at: null } as const;
+  const resting = { resting: true, errorState: false, state: "disconnected" as const, away: null, update: false };
+  const trying = { ...resting, resting: false, state: "reconnecting" as const };
+  const cases: { name: string; facts: PcRowFacts; word: PcRowWord }[] = [
+    { name: "account off", facts: { pc: { ...pc, offline: true } }, word: "off" },
+    { name: "kept failed open", facts: { pc, failure: "pc-unresponsive" as const }, word: "failed" },
+    { name: "removed", facts: { pc, removed: true }, word: "removed" },
+    { name: "pairing refused", facts: { pc, session: { ...trying, state: "error" as const, errorState: true, pairingRefused: true } }, word: "pairing-refused" },
+    { name: "account key hand-off", facts: { pc, session: { ...trying, state: "error" as const, errorState: true, pairingRefused: true }, accountFallback: true }, word: "reconnecting" },
+    { name: "session away", facts: { pc, session: { ...trying, away: "off" as const } }, word: "off" },
+    { name: "outdated", facts: { pc: { ...pc, outdated: true } }, word: "update" },
+    { name: "saved pairing outdated", facts: { pc, savedOutdated: true }, word: "update" },
+  ];
+  for (const { name, facts, word } of cases) expect([name, pcRow({ ...facts, accountAnswer: "ready" }).word]).toEqual([name, word]);
 });
 
 it("keeps the live finding while rechecking a newly listed PC", () => {
