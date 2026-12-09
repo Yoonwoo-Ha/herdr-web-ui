@@ -18,6 +18,7 @@ const textAsked: { method: string; body: string; authorization: string | null; c
 const diffAsked: { path: string; search: string; authorization: string | null; cookie: string | null; forwarded: string | null }[] = [];
 const catalogAsked: string[] = [];
 const summaryAsked: { search: string; authorization: string | null }[] = [];
+const statusAsked: { search: string; authorization: string | null; cookie: string | null }[] = [];
 const remote = Bun.serve({
   port: 0,
   fetch(request) {
@@ -81,6 +82,10 @@ const remote = Bun.serve({
     if (path === "/api/pane/summary") {
       summaryAsked.push({ search: new URL(request.url).search, authorization: request.headers.get("authorization") });
       return Response.json({ server_time: "2026-11-12T10:00:00.000Z", summaries: { "w1:p1": { role: "assistant", text: "Done.", at: "2026-11-12T09:59:00Z", asked_at: null } } }, { headers: { "cache-control": "no-store" } });
+    }
+    if (path === "/api/account/status") {
+      statusAsked.push({ search: new URL(request.url).search, authorization: request.headers.get("authorization"), cookie: request.headers.get("cookie") });
+      return Response.json({ account: "acct_1", fresh: true });
     }
     if (path === "/api/agent-catalog" || path === "/api/agents") {
       catalogAsked.push(new URL(request.url).search);
@@ -168,6 +173,30 @@ it("never forwards a PC's session history to a watching device, nor a route spel
   expect(driven.status).toBe(200);
   expect(JSON.stringify(await driven.json())).toContain("a private prompt");
   expect(historyAsked).toEqual(["Bearer remote-token"]);
+});
+
+it("has a connected PC read its account now for a Disconnect, with the PC's credential, never for a watching device or another site", async () => {
+  const url = "http://127.0.0.1/api/machines/pc1/account/status?fresh=1&reason=disconnect";
+  const watched = await handleMachineRequest(new Request(url), manager, undefined, undefined, true);
+  expect([watched.status, ((await watched.json()) as { error: { code: string } }).error.code]).toEqual([403, "read_only"]);
+  const foreign = await handleMachineRequest(new Request(url, { headers: { origin: "http://evil.example" } }), manager);
+  expect(foreign.status).toBe(403);
+  for (const path of ["account/status/", "account//status", "account%2Fstatus", "account/records", "account/link"]) {
+    expect([path, (await handleMachineRequest(new Request(`http://127.0.0.1/api/machines/pc1/${path}`), manager)).status]).toEqual([path, 404]);
+  }
+  expect(statusAsked).toEqual([]);
+  const driven = await handleMachineRequest(new Request(url, { headers: { cookie: "ovis_token=browser-secret" } }), manager);
+  expect([driven.status, await driven.json()]).toEqual([200, { account: "acct_1", fresh: true }]);
+  expect(statusAsked).toEqual([{ search: "?fresh=1&reason=disconnect", authorization: "Bearer remote-token", cookie: null }]);
+});
+
+it("has a PC read its account now through here only for a Disconnect, which waits for that PC's gap between reads", async () => {
+  const base = "http://127.0.0.1/api/machines/pc1/account/status";
+  statusAsked.length = 0;
+  for (const search of ["?fresh=1", "?fresh=1&reason=enrollment", "?reason=other&fresh=1&x=1", "?fresh=1&reason=disconnect", ""]) {
+    expect((await handleMachineRequest(new Request(`${base}${search}`), manager)).status).toBe(200);
+  }
+  expect(statusAsked.map(asked => asked.search)).toEqual(["", "?reason=enrollment", "?reason=other&x=1", "?fresh=1&reason=disconnect", ""]);
 });
 
 it("never asks a PC for a pane's or a folder's command rows for a watching device (#2132)", async () => {

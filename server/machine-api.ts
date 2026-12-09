@@ -176,7 +176,9 @@ export const slowMachinePath = (path: string): boolean => path === "worktree/cre
  * forwards, so such a path must be no route at all rather than "some other route".
  */
 export const nonCanonicalPath = (pathname: string): boolean => pathname.includes("//") || (pathname.length > 1 && pathname.endsWith("/")) || /%2f|%5c/i.test(pathname);
-export const MACHINE_PROXY_PATH = /^(?:session|fap|sessions\/(?:history|resume)|agents(?:\/models)?|agent-catalog(?:\/(?:install|sign-in))?|integrations|system|usage\/statusline|pane\/(?:read|scroll|find|selection|conversation(?:\/image|\/tool-output)?|summary|commands|files|docs|omo-tasks|background-agent|plan|artifacts|btw|side-question(?:\/close)?|model|prompt|prompt\/answer|turn\/(?:cancel(?:-children)?|release)|input|keys|close|rename|image|split|zoom|swap|move|resize|clear|focus)|workspace\/(?:create|rename|move|close|directories|diff\/files|diff\/file|diff\/refs|git\/log|git\/branches|git\/show|pr|pr\/log|pr\/merge)|worktree\/(?:create|list|inventory|open|remove)|tab\/(?:create|rename|close|move|move-to-workspace)|layout\/ratio|agent\/(?:rename|commands)|plugins\/actions|plugin\/action|browser\/tabs(?:\/[A-Za-z0-9_-]{1,64}\/(?:picture|front|files(?:\/\d{1,2})?))?|browser\/results(?:\/[A-Za-z0-9_-]{1,64})?|browser\/own|browser\/steps|fs\/(?:stat|file|favicon|text))$/;
+// account/status: a Disconnect here has that PC read its account now (removeDevice.ts refreshConnectedPcs), as the hosted
+// list does over its own session; read-only, and refused to a watching device below as that PC refuses one (account/routes.ts)
+export const MACHINE_PROXY_PATH = /^(?:session|fap|account\/status|sessions\/(?:history|resume)|agents(?:\/models)?|agent-catalog(?:\/(?:install|sign-in))?|integrations|system|usage\/statusline|pane\/(?:read|scroll|find|selection|conversation(?:\/image|\/tool-output)?|summary|commands|files|docs|omo-tasks|background-agent|plan|artifacts|btw|side-question(?:\/close)?|model|prompt|prompt\/answer|turn\/(?:cancel(?:-children)?|release)|input|keys|close|rename|image|split|zoom|swap|move|resize|clear|focus)|workspace\/(?:create|rename|move|close|directories|diff\/files|diff\/file|diff\/refs|git\/log|git\/branches|git\/show|pr|pr\/log|pr\/merge)|worktree\/(?:create|list|inventory|open|remove)|tab\/(?:create|rename|close|move|move-to-workspace)|layout\/ratio|agent\/(?:rename|commands)|plugins\/actions|plugin\/action|browser\/tabs(?:\/[A-Za-z0-9_-]{1,64}\/(?:picture|front|files(?:\/\d{1,2})?))?|browser\/results(?:\/[A-Za-z0-9_-]{1,64})?|browser\/own|browser\/steps|fs\/(?:stat|file|favicon|text))$/;
 
 
 function transportFailure(id: string, path: string, error: unknown): Response {
@@ -594,7 +596,8 @@ export async function handleMachineRequest(request: Request, manager: MachineMan
     // earlier sessions carry their first prompts, and a folder's command files name what is in it (the new-tab
     // dialog's agent commands, a pane's command rows), as do the paths under a pane's folder and a plugin run's
     // output, and a repository's checkouts: never asked for a watching device with the PC's credential
-    if (readOnly && (path === "sessions/history" || path === "agent/commands" || path === "pane/commands" || path === "pane/files" || path === "pane/docs" || path === "plugin/action" || path === "worktree/list" || path === "worktree/inventory")) return fail("read_only", "this device can only watch", 403);
+    // and a PC's account and its members, which that PC tells a device that drives only
+    if (readOnly && (path === "account/status" || path === "sessions/history" || path === "agent/commands" || path === "pane/commands" || path === "pane/files" || path === "pane/docs" || path === "plugin/action" || path === "worktree/list" || path === "worktree/inventory")) return fail("read_only", "this device can only watch", 403);
     const movePath = PC_MOVE_PATH.test(path);
     // a move's plan names every pane's folder and conversation, and the rest move or end them: a driving device's only
     if (readOnly && movePath) return fail("read_only", "this device can only watch", 403);
@@ -674,6 +677,9 @@ export async function handleMachineRequest(request: Request, manager: MachineMan
         target.searchParams.delete("recheck");
         target.searchParams.set("profile-recheck", "0");
       }
+      // a read of that PC's account now only for a Disconnect, which waits for that PC's gap between reads; any other
+      // fresh read would have it ask the account service at once, as often as asked (account/mailbox.ts freshen)
+      if (path === "account/status" && target.searchParams.get("reason") !== "disconnect") target.searchParams.delete("fresh");
       let sent: BodyInit | null | undefined = ["GET", "HEAD"].includes(request.method) ? undefined : request.body;
       // a person's FAP call reaches that PC as theirs: the `pc` principal (`caller`) is an approved agent start's, made by
       // this server alone after a card (agent-tools/drivers/remote.ts), and never passed on for a device

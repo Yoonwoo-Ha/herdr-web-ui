@@ -17,6 +17,11 @@ export const WINDOW_PC_GRACE_MS = 15_000;
 /** The roster ID of an account PC the own window opened: the same each time it opens it again (no other PC's starts so). */
 export const windowPcId = (serverId: string): string => `account-${serverId}`;
 export const isWindowPc = (machineId: string): boolean => machineId.startsWith("account-");
+/**
+ * Whether the page reading this roster drives `pc`: a PC it does not only watch, or one the own desktop window opened
+ * with its sign-in key and drives (`own_window_drives`; every other device watches it, and only that window is shown it).
+ */
+export const drivenHere = (pc: Pick<Machine, "view_only" | "own_window_drives">): boolean => pc.view_only !== true || pc.own_window_drives === true;
 export const BRIDGE_PROTOCOL = 1;
 export const REMOTE_BUNDLE_VERSION = "60";
 export interface PaneTarget { machine_id: string; pane_id: string }

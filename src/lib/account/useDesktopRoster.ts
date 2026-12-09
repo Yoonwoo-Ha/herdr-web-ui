@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { isWindowPc, type Machine } from "../../../shared/machines.ts";
+import { drivenHere, isWindowPc, type Machine } from "../../../shared/machines.ts";
 import { ACCOUNT_SIGN_OUT_EVENT } from "./service.ts";
 import { ACCOUNT_SESSION_EVENT, indexedAccountStore } from "./store.ts";
 
@@ -38,9 +38,10 @@ export function useDesktopRoster(roster: Machine[], desktopDrive: boolean) {
   const own = useMemo<Machine[]>(() => {
     if (!desktopDrive) return roster;
     if (signedIn === false) return roster.some((pc) => isWindowPc(pc.id)) ? roster.filter((pc) => !isWindowPc(pc.id)) : roster;
-    if (!roster.some((pc) => pc.own_window_drives === true && pc.view_only === true)) return roster;
+    const drivenWatched = (pc: Machine): boolean => pc.view_only === true && drivenHere(pc);
+    if (!roster.some(drivenWatched)) return roster;
     return roster.map((pc) => {
-      if (pc.own_window_drives !== true || pc.view_only !== true) return pc;
+      if (!drivenWatched(pc)) return pc;
       const { view_only, ...driving } = pc;
       return driving;
     });

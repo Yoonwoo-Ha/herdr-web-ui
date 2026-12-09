@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { newRecordId, signSafetyRecord } from "../../../shared/account-records.ts";
-import { LOCAL_MACHINE, machinePath } from "../../../shared/machines.ts";
+import { drivenHere, LOCAL_MACHINE, machinePath } from "../../../shared/machines.ts";
 import type { PairedDevice } from "../../../shared/protocol.ts";
 import { fetchMachines } from "../api.ts";
 import { apiFetch } from "../api-request-id.ts";
@@ -85,13 +85,13 @@ export const DISCONNECT_STATUS = "account/status?fresh=1&reason=disconnect";
  * Has this PC and the PCs it is connected to read their account state now, so a removal reaches them at once rather
  * than at their next mailbox pull (every five minutes); a PC out of reach reads it then. Each connected PC pulls its
  * own account state: no account key, token or list is sent across those connections, and a reverse-order block is
- * never handed to a PC as a local freeze line.
+ * never handed to a PC as a local freeze line. On the desktop the account's PCs are the ones its own window drives.
  */
 export async function refreshConnectedPcs(): Promise<void> {
   const signal = AbortSignal.timeout(8_000);
   const pull = (id: string) => apiFetch(machinePath(id, DISCONNECT_STATUS), { signal, cache: "no-store" });
   await Promise.allSettled([pull(LOCAL_MACHINE), fetchMachines(signal).then((machines) =>
-    Promise.allSettled(machines.filter((pc) => pc.id !== LOCAL_MACHINE && pc.state === "connected" && !pc.view_only).map((pc) => pull(pc.id))))]);
+    Promise.allSettled(machines.filter((pc) => pc.id !== LOCAL_MACHINE && pc.state === "connected" && drivenHere(pc)).map((pc) => pull(pc.id))))]);
 }
 
 /** This browser's sign-in and its account's devices, read now; null when signed out or from before device management. */
