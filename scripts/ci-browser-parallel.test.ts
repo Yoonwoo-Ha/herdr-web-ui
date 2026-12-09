@@ -382,16 +382,26 @@ TypeError: closed
   // Every process here is one this test started for the purpose, its handle kept: nothing else is signalled.
   it.skipIf(process.platform !== "linux" && process.platform !== "darwin")("ends a recorded stand-in only, never another process its pid names", async () => {
     const start = (command: string[]) => Bun.spawn(command, { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+    // Spawn returns before the child has exec'd: /proc/<pid>/cmdline then reads empty, and standIn
+    // would refuse the very process it should end.
+    const execd = async (child: { pid: number }, command: string[]) => {
+      const deadline = Date.now() + 3_000;
+      while (commandLine(child.pid)?.join("\0") !== command.join("\0")) {
+        if (Date.now() > deadline) throw new Error(`${command.join(" ")} (pid ${child.pid}) has not exec'd: ${JSON.stringify(commandLine(child.pid))}`);
+        await Bun.sleep(5);
+      }
+    };
     const recorded = start(STAND_IN);
     const later = start(STAND_IN);
     const other = start(["sleep", "999"]);
-    const startOf = (pid: number) => processStart(pid) ?? "";
-    const records = [
-      `${recorded.pid} ${startOf(recorded.pid)}\n`,
-      `${later.pid} ${startOf(later.pid).replace(/\d+$/, (n) => String(Number(n) - 1))}\n`,
-      `${other.pid} ${startOf(other.pid)}\n`,
-    ];
     try {
+      await Promise.all([execd(recorded, STAND_IN), execd(later, STAND_IN), execd(other, ["sleep", "999"])]);
+      const startOf = (pid: number) => processStart(pid) ?? "";
+      const records = [
+        `${recorded.pid} ${startOf(recorded.pid)}\n`,
+        `${later.pid} ${startOf(later.pid).replace(/\d+$/, (n) => String(Number(n) - 1))}\n`,
+        `${other.pid} ${startOf(other.pid)}\n`,
+      ];
       expect(standIn(records[0]!)).toBe(recorded.pid);
       for (const record of records) stopStandIn(record);
       // a SIGKILL sent above would end them before the SIGTERM sent here
