@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { MovePlan } from "../../../../packages/protocol/runtime-move.ts";
 import { runMove, type MoveDestination, type MoveSource } from "./runtime-move-run.ts";
+import { planMove, type MoveFacts } from "./runtime-move.ts";
+import { herdrSource, sessionAwarePane, withAgentSessions, type AgentReaders } from "./runtime-move-service.ts";
 import { journalStatus, readJournal, settleJournal, type MoveJournal } from "./runtime-move-journal.ts";
 
 /** the journal a settle leaves, null for none or one set aside; one a live writer holds fails the test */
@@ -316,5 +318,118 @@ describe("settleJournal", () => {
       await Bun.write(join(dir, `runtime-move-${PORT}.json`), JSON.stringify({ id: "m1", state: "interrupted", reason, ended, left: [{ pane_id: "p1", agent: "claude", why }] }));
       expect(journalStatus(settled(dir, PORT, "herdr"))).toEqual({ state: "interrupted", reason, left: [{ pane_id: "p1", agent: "claude", why: "unchecked" }] });
     }
+  });
+});
+
+describe("an Agy, planned and moved", () => {
+  // herdr's view of one idle Agy pane "c" that names no conversation, and what Ovis reads of its store
+  // `at`: the folder and agent herdr names for the pane at each read, which a test may change during a lookup
+  const agyMove = (store: () => Promise<{ session: string | null } | null>, fresh: () => Promise<boolean>,
+    findResume: MoveFacts["findResume"] = async () => null, at: { cwd: string; agent: string; session?: string } = { cwd: process.cwd(), agent: "agy" }) => {
+    const { world, source, destination, options } = fakes();
+    world.herdr.set("c", { agent: "agy", status: "idle", session: null, shellInFront: false });
+    const readers: AgentReaders = { agyStore: store, agyFresh: fresh };
+    const info = { pane_id: "c", terminal_id: "term-c", workspace_id: "w1", tab_id: "w1:t1", focused: false, cwd: process.cwd(), agent: "agy", agent_status: "idle", agent_session: null, revision: 0 } as const;
+    const snapshot = { agents: [], layouts: [], panes: [info], protocol: 1, version: "0.9.5",
+      tabs: [{ tab_id: "w1:t1", workspace_id: "w1", label: "1", number: 1, pane_count: 1, focused: false, agent_status: "unknown" }],
+      workspaces: [{ workspace_id: "w1", label: "ovis", number: 1, active_tab_id: "w1:t1", focused: false, agent_status: "unknown", pane_count: 1, tab_count: 1 }] } as never;
+    const facts: MoveFacts = { findResume, processInfo: async () => undefined, inputEmpty: async () => true, holdsPending: () => false };
+    const typed: string[] = [];
+    const real = herdrSource(() => false, async () => true, (_pane, task) => Promise.resolve().then(task),
+      async (pane, text) => { typed.push(`${pane} ${text}`); world.herdr.set(pane, { agent: null, status: "unknown", session: null, shellInFront: true }); },
+      (paneId) => sessionAwarePane(paneId, (async () => ({ ...info, cwd: at.cwd, agent: at.agent, agent_session: at.session ? { source: "herdr:antigravity_cli", agent: "agy", kind: "id", value: at.session } : null })) as never, readers));
+    const moved: MoveSource = { ...source, sendExit: real.sendExit };
+    return { world, typed, plan: async () => planMove(await withAgentSessions(snapshot, readers), facts), move: (plan: MovePlan) => runMove(stateDir(), PORT, "m1", plan, moved, destination, options) };
+  };
+
+  it("moves a new Agy that holds no conversation, ending it and starting it afresh", async () => {
+    const { world, typed, plan, move } = agyMove(async () => null, async () => true);
+    const planned = await plan();
+    expect(planned.panes[0]!.verdict.kind).toBe("fresh");
+    const journal = await move(planned);
+    expect(journal.state).toBe("committed");
+    expect(typed).toEqual(["c /exit"]);
+    expect(world.calls.some((call) => call.endsWith(" agy"))).toBe(true);
+  });
+
+  it("stops for an Agy whose store could not be read, instead of ending it afresh", async () => {
+    const { typed, plan, move } = agyMove(async () => { throw new Error("lock read failed"); }, async () => false);
+    const planned = await plan();
+    expect(planned.panes[0]!.verdict.kind).toBe("needs_you");
+    expect((await move(planned)).reason).toBe("not_ready");
+    expect(typed).toEqual([]);
+  });
+
+  it("ends no Agy planned with no conversation that holds one by its exit", async () => {
+    let held: string | null = null;
+    const { typed, plan, move } = agyMove(async () => (held === null ? null : { session: held }), async () => held === null);
+    const planned = await plan();
+    expect(planned.panes[0]!.verdict.kind).toBe("fresh");
+    held = "conv-2";
+    const journal = await move(planned);
+    expect(journal.reason).toBe("plan_changed");
+    expect(journal.ended).toEqual([]);
+    expect(typed).toEqual([]);
+  });
+
+  describe("whose pane changes while its conversation is looked up at its exit", () => {
+    const resumes: MoveFacts["findResume"] = async (agent, id) => [agent, "--conversation", id];
+
+    it("ends no Agy planned with none once its folder changed", async () => {
+      const at = { cwd: process.cwd(), agent: "agy" };
+      let exiting = false;
+      const { typed, plan, move } = agyMove(async () => { if (exiting) at.cwd = "/elsewhere"; return null; }, async () => true, undefined, at);
+      const planned = await plan();
+      expect(planned.panes[0]!.verdict.kind).toBe("fresh");
+      exiting = true;
+      const journal = await move(planned);
+      expect([journal.reason, journal.ended, typed]).toEqual(["plan_changed", [], []]);
+    });
+
+    it("ends no Agy planned to resume once its folder changed", async () => {
+      const at = { cwd: process.cwd(), agent: "agy" };
+      let exiting = false;
+      const { world, typed, plan, move } = agyMove(async () => { if (exiting) at.cwd = "/elsewhere"; return { session: "conv-1" }; }, async () => false, resumes, at);
+      const planned = await plan();
+      expect(planned.panes[0]!.verdict).toMatchObject({ kind: "resume", session_id: "conv-1" });
+      world.herdr.set("c", { agent: "agy", status: "idle", session: "conv-1", shellInFront: false });
+      exiting = true;
+      const journal = await move(planned);
+      expect([journal.reason, journal.ended, typed]).toEqual(["plan_changed", [], []]);
+    });
+
+    const agyMoveOf = (store: () => Promise<{ session: string | null } | null>, at: { cwd: string; agent: string; session?: string }) => agyMove(store, async () => false, resumes, at);
+    it("ends no Agy planned to resume whose folder changed, though herdr names the planned conversation by then", async () => {
+      const at: { cwd: string; agent: string; session?: string } = { cwd: process.cwd(), agent: "agy" };
+      let exiting = false;
+      const { world, typed, plan, move } = agyMoveOf(async () => { if (exiting) { at.cwd = "/elsewhere"; at.session = "conv-1"; } return { session: "conv-1" }; }, at);
+      const planned = await plan();
+      expect(planned.panes[0]!.verdict).toMatchObject({ kind: "resume", session_id: "conv-1" });
+      world.herdr.set("c", { agent: "agy", status: "idle", session: "conv-1", shellInFront: false });
+      exiting = true;
+      const journal = await move(planned);
+      expect([journal.reason, journal.ended, typed]).toEqual(["plan_changed", [], []]);
+    });
+
+    it("still ends and reopens an Agy whose folder stayed, as herdr names the planned conversation by then", async () => {
+      const at: { cwd: string; agent: string; session?: string } = { cwd: process.cwd(), agent: "agy" };
+      let exiting = false;
+      const { world, typed, plan, move } = agyMoveOf(async () => { if (exiting) at.session = "conv-1"; return { session: "conv-1" }; }, at);
+      const planned = await plan();
+      world.herdr.set("c", { agent: "agy", status: "idle", session: "conv-1", shellInFront: false });
+      exiting = true;
+      expect((await move(planned)).state).toBe("committed");
+      expect(typed).toEqual(["c /exit"]);
+    });
+
+    it("ends no Agy once another agent took its pane", async () => {
+      const at = { cwd: process.cwd(), agent: "agy" };
+      let exiting = false;
+      const { typed, plan, move } = agyMove(async () => { if (exiting) at.agent = "claude"; return null; }, async () => true, undefined, at);
+      const planned = await plan();
+      exiting = true;
+      const journal = await move(planned);
+      expect([journal.reason, typed]).toEqual(["agent_busy", []]);
+    });
   });
 });

@@ -3,12 +3,12 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type { HerdrRuntimeFacts, RuntimeName } from "../../../../packages/protocol/machines.ts";
-import type { PaneInfo, PaneProcessInfo, SessionSnapshot } from "../../../../packages/protocol/runtime-api.ts";
+import type { AgentSessionInfo, PaneInfo, PaneProcessInfo, SessionSnapshot } from "../../../../packages/protocol/runtime-api.ts";
 import type { MoveEndPreviousOffer, MoveEndPreviousResponse, MovePlan, MovePlanResponse, MovePrevious, MoveReopenResponse, MoveStatus, MoveStopAllOffer, MoveUnavailable } from "../../../../packages/protocol/runtime-move.ts";
 import { agentLaunch } from "../../panes/agent-launch.ts";
 import { beginPersonResume, storedSessionOfLaunch } from "../../panes/session-resume.ts";
 import { freeAgentName } from "../../panes/agent-name.ts";
-import { type agentPrompt, HerdrError, layoutSetSplitRatio, paneGet, paneProcessInfo, paneRename, paneSplitForMove, sessionSnapshot, tabCreate, tabRename, workspaceCreate } from "../../herdr/client.ts";
+import { type agentPrompt, HerdrError, layoutSetSplitRatio, paneGet, paneProcessInfo, paneRead, paneRename, paneSplitForMove, sessionSnapshot, tabCreate, tabRename, workspaceCreate } from "../../herdr/client.ts";
 import { ovisWriter, inputController } from "../../terminal/input-ledger.ts";
 import { startCoreWire } from "../../herdr-core/core-wire.ts";
 import { HcConnection } from "../../../../packages/hc/connection.ts";
@@ -19,7 +19,7 @@ import { hcEnv } from "../../herdr-core/runtime.ts";
 import { coreEndpoint, CoreLockRefusal, takeCoreLock } from "../../herdr-core/core-lock.ts";
 import { coreSocket } from "../../../../packages/hc/core-socket.ts";
 import { LAYOUT_DOC } from "../../../../packages/hc/snapshot.ts";
-import { importUnavailable, moveUnavailable, planMove, storeResume, type MoveFacts } from "./runtime-move.ts";
+import { importUnavailable, moveUnavailable, planMove, REOPEN_OR_STOP, storeResume, type MoveFacts } from "./runtime-move.ts";
 import { MoveLockUnsafe, moveLockPath, takeMoveLock, type MoveLockHandle } from "./runtime-move-lock.ts";
 import { interruptedStatus, listCore, reopenAgents, type CoreListing, type HerdrAt, type ReopenFacts } from "./runtime-move-reopen.ts";
 import { runMove, type MoveDestination, type MoveSource } from "./runtime-move-run.ts";
@@ -27,6 +27,7 @@ import { archiveJournal, journalPath, journalStatus, ownMoveIds, settleJournal, 
 import { endableShells, endShells, hcPreviousMoveCore, lookAtCore, previousMove, type CoreLook, type PreviousMoveCore, type ShellTarget } from "./runtime-move-previous.ts";
 import type { SessionHistoryOptions } from "../../panes/session-history.ts";
 import { MOVE_LABEL } from "../../herdr-core/core-wire-parts.ts";
+import { agyFreshSession, resolveAgyStore } from "../../agents/agy/agy-store.ts";
 
 const WAIT_LOOK_MS = 2_000;
 const FORCE_AFTER_MS = 3_000;
@@ -154,12 +155,73 @@ export function herdrAtSocket(socket: string): HerdrAt {
   };
 }
 
+type Pane = SessionSnapshot["panes"][number];
+
+/** Where the move reads what herdr does not tell it of an Agy: the conversation its store names, and whether it holds none. */
+export interface AgentReaders {
+  agyStore: (pane: Pane) => Promise<{ session: string | null } | null>;
+  /** whether the pane's Agy is proven to have started on no conversation and to hold none yet (agyFreshSession) */
+  agyFresh: (pane: Pane) => Promise<boolean>;
+}
+
+const agentReaders: AgentReaders = {
+  agyStore: resolveAgyStore,
+  agyFresh: async (pane) => (await agyFreshSession(pane, (await paneRead({ paneId: pane.pane_id, source: "detection", format: "text" })).text)) !== null,
+};
+
+/**
+ * A conversation a pane holds that could not be read: there is no id to reopen it by, so the move stops for it
+ * (verdictOf, REOPEN_OR_STOP), and a pane planned with none that reads like this by its exit is not ended (sendExit).
+ */
+const unreadSession = (agent: string): AgentSessionInfo => ({ source: `ovis:${agent}`, agent, kind: "id", value: "" });
+
+/**
+ * An Agy started on a conversation (`agy --conversation <id>`) tells herdr that conversation only at its next turn:
+ * until then the pane names none, and the move would start it new. Its own store names it (agy-store.ts). A store not
+ * read is no proof of none: only an Agy shown to have started on no conversation and to hold none is taken for one.
+ */
+async function agySession(pane: Pane, readers: AgentReaders): Promise<AgentSessionInfo | null> {
+  if (pane.agent !== "agy" || pane.agent_session) return pane.agent_session ?? null;
+  const own = await readers.agyStore(pane).catch(() => null);
+  if (own?.session) return { source: "ovis:agy", agent: "agy", kind: "id", value: own.session };
+  return (await readers.agyFresh(pane).catch(() => false)) ? null : unreadSession("agy");
+}
+
+/** The snapshot with each Agy that herdr names no conversation for bound to the one its store names (agySession). */
+export async function withAgentSessions(snapshot: SessionSnapshot, readers: AgentReaders = agentReaders): Promise<SessionSnapshot> {
+  const found = new Map<string, AgentSessionInfo>();
+  await Promise.all(snapshot.panes.map(async (pane) => {
+    if (pane.agent !== "agy" || pane.agent_session) return;
+    const session = await agySession(pane, readers);
+    if (session) found.set(pane.pane_id, session);
+  }));
+  return found.size === 0 ? snapshot : { ...snapshot, panes: snapshot.panes.map((pane) => found.has(pane.pane_id) ? { ...pane, agent_session: found.get(pane.pane_id)! } : pane) };
+}
+
+/**
+ * paneGet with an Agy bound as withAgentSessions does: what the plan read is what each step checks. Its status is read
+ * again after the store lookup, so the pane a step checks (sendExit's idle check) is the pane as it is at the end of
+ * the read, not before the lookup's wait; and the conversation found stands only while the pane names the same agent
+ * and folder.
+ */
+export async function sessionAwarePane(paneId: string, get: typeof paneGet = paneGet, readers: AgentReaders = agentReaders): Promise<Pick<PaneInfo, "agent" | "agent_status" | "agent_session">> {
+  const before = await get(paneId);
+  if (before.agent !== "agy" || before.agent_session) return before;
+  const session = await agySession(before, readers);
+  const now = await get(paneId);
+  // the lookup stands only for the agent and folder it was made for: a pane that changed under it holds a
+  // conversation unread, which no step takes for none (sendExit holds a fresh plan and a resumed one alike), whatever
+  // herdr names for it by now: a conversation named in another folder is no proof of the one planned
+  if (now.agent !== before.agent || now.cwd !== before.cwd) return { ...now, agent_session: unreadSession("agy") };
+  return { ...now, agent_session: now.agent_session ?? session };
+}
+
 export function herdrSource(
   holdsPending: (paneId: string) => boolean,
   inputEmpty: MoveSource["inputEmpty"],
   lane: InputLane,
   prompt: typeof agentPrompt = (target, text, _socketPath, guard) => inputController.promptAgent(ovisWriter("agent"), target, text, guard),
-  read: (paneId: string) => Promise<Pick<PaneInfo, "agent" | "agent_status" | "agent_session">> = paneGet,
+  read: (paneId: string) => Promise<Pick<PaneInfo, "agent" | "agent_status" | "agent_session">> = (paneId) => sessionAwarePane(paneId),
 ): MoveSource {
   return {
     pane: (paneId) => paneNow(read, paneId),
@@ -177,6 +239,8 @@ export function herdrSource(
       const now = await read(paneId).catch(() => null);
       if (now == null || now.agent !== agent || (now.agent_status !== "idle" && now.agent_status !== "done")) return "agent_busy";
       if (session !== null && now.agent_session?.value !== session) return "plan_changed";
+      // planned with no conversation: one the pane holds by now, or one that cannot be read, would be lost by its end
+      if (session === null && REOPEN_OR_STOP.has(agent) && now.agent_session) return "plan_changed";
       try {
         await prompt(paneId, command, undefined, () => !holdsPending(paneId));
       } catch (error) {
@@ -191,7 +255,7 @@ export function herdrSource(
       }
       return "sent";
     }),
-    runsConversation: async (agent, session) => (await sessionSnapshot()).panes.some((pane) => pane.agent === agent && pane.agent_session?.value === session),
+    runsConversation: async (agent, session) => (await withAgentSessions(await sessionSnapshot())).panes.some((pane) => pane.agent === agent && pane.agent_session?.value === session),
     start: async (paneId, argv) => {
       const started = await agentLaunch(paneId, { kind: argv[0]!, args: argv.slice(1) });
       // its code says whether herdr refused it or its answer was lost (runtime-move-reopen.ts REFUSED)
@@ -470,7 +534,7 @@ export function moveService(given: MoveServiceOptions): MoveService {
     const at = herdrAt();
     // one plan reads one herdr: its snapshot and every pane's process at the address taken for it, never looked up again
     const reads = at === undefined || options.stopDeps !== undefined ? deps : herdrStopDeps(() => at);
-    const current = await planMove(await reads.snapshot(), { ...facts, processInfo: reads.processInfo });
+    const current = await planMove(await withAgentSessions(await reads.snapshot()), { ...facts, processInfo: reads.processInfo });
     // an import's plan names the herdr it was read from: the same panes read from another herdr are another plan
     return at === undefined ? current : { ...current, revision: Bun.hash(`${current.revision}\0${at}`).toString(36) };
   };

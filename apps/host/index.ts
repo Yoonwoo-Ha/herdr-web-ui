@@ -716,7 +716,14 @@ export function createServer(
       lock: { path: moveLockPath(herdrSocketPath()) },
       herdrSocket: herdrSocketPath(),
       stores: { codexHome: options.codexHome, opencodeDb: options.opencodeDb, hermesHome: options.hermesHome, piReader },
-      holdsPending: core.holdsPending,
+      // an Agy whose background task still runs reads idle to herdr: ending it would end the task. Its count is read
+      // from its transcript now (poll), not the last timer's: a task begun since would otherwise read as none
+      holdsPending: (paneId: string) => {
+        if (core.holdsPending(paneId)) return true;
+        const tasks = core.readPaneServices().taskAgents;
+        tasks.poll(paneId);
+        return tasks.countOf(paneId, "agy") > 0;
+      },
       inputEmpty: core.inputEmpty,
       lane: core.serialize,
       settleAfterTyping: core.settleAfterTyping,
