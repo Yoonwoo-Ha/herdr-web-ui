@@ -11,7 +11,7 @@ const heldKeys = (skipped: readonly HeldKey[]): string => skipped.map(({ key, ho
 export const STRINGS = {
   // Sidebar & header
   sessionHeader: (session: string): string => `hc:${session}`,
-  /** herdr's lower-case words in the sidebar (C2); the switcher keeps the web's `Agents` */
+  /** herdr's lower-case words in the sidebar; the switcher keeps the web's `Agents` */
   workspacesSection: "spaces",
   sidebarAgents: "agents",
   agentsSection: "Agents",
@@ -45,7 +45,7 @@ export const STRINGS = {
   glyphWorking: "~",
   glyphIdle: "-",
   glyphUnknown: "·",
-  /** herdr's state dots in the sidebar (S8) */
+  /** herdr's state dots in the sidebar */
   dotFull: "●",
   dotEmpty: "○",
 
@@ -117,7 +117,7 @@ export const STRINGS = {
   helpFooter: " search / · scroll j/k/↑↓/pgup/pgdn · close esc/enter",
   /** the help's section headings, in herdr's words */
   helpHeadings: { global: "global", navigation: "navigation", workspaces: "workspaces / tabs", panes: "panes" },
-  /** the help's words for each command, herdr's but for its own name (C2: herdr says `keybinds`) */
+  /** the help's words for each command, herdr's but for its own name (herdr says `keybinds`) */
   helpWords: {
     prefix: "prefix mode", help: "help", settings: "settings", detach: "detach", reload_config: "reload config",
     open_notification_target: "open notification target",
@@ -170,7 +170,7 @@ export const STRINGS = {
   pickerFooter: " ↑↓/j/k rows · ←→ workspace · / search · enter open · esc close",
   pickerSearchFooter: " edit ←→/home/end · kill ^u/^k · yank ^y · scroll ↑↓ · back esc",
   menuTitle: "menu",
-  /** herdr's menu entries; the keys' help keeps the screen's word for it (C2: herdr says `keybinds`) */
+  /** herdr's menu entries; the keys' help keeps the screen's word for it (herdr says `keybinds`) */
   menuEntries: { settings: "settings", help: "help", reload_config: "reload config", detach: "detach" } as const,
   /** the right-click menus' entries (tui/model/context.ts), as herdr writes them */
   contextEntries: {

@@ -23,7 +23,7 @@ afterEach(async () => {
 });
 
 /**
- * herdr's right-click world (docs/tui/visual-parity.md R1-R8): a tab split in LEFT and RIGHT and a second tab, a second
+ * herdr's right-click world: a tab split in LEFT and RIGHT and a second tab, a second
  * workspace; with `git`, a repository and a linked worktree of it on disk, each shown by a workspace of its own.
  */
 async function start(options: { git?: boolean; mouse?: boolean; nested?: boolean; server?: OvisServer } = {}): Promise<Run> {
@@ -102,7 +102,7 @@ async function choose(run: Run, at: { x: number; y: number }, label: string): Pr
   await run.advance(300);
 }
 
-describe("herdr's right-click menus: where they open (R1)", () => {
+describe("herdr's right-click menus: where they open", () => {
   it("on any cell of a pane's box, a tab and a workspace's row, at the pressed cell and with no focus change; nowhere else", async () => {
     const run = await start();
     const before = focusOf(run);
@@ -132,7 +132,7 @@ describe("herdr's right-click menus: where they open (R1)", () => {
   }, TEST_MS);
 });
 
-describe("the menu's keys and pointer (R3)", () => {
+describe("the menu's keys and pointer", () => {
   it("up and down stop at the ends, the pointer chooses, a left press elsewhere only closes it, a right press does nothing", async () => {
     const run = await start();
     const before = focusOf(run);
@@ -160,7 +160,7 @@ describe("the menu's keys and pointer (R3)", () => {
   }, TEST_MS);
 });
 
-describe("the pointer chooses in every menu, from the host's own motion reports (row 78)", () => {
+describe("the pointer chooses in every menu, from the host's own motion reports", () => {
   it("a button-less motion report (ESC[<35;x;yM, what a host in mode 1003 sends) moves the choice in the right-click menu, the menu, the picker and the switcher; a program that asked for 1002 gets none of it", async () => {
     const run = await start({ mouse: true });
     // the screen asks the host for any-motion reports, as herdr does
@@ -242,7 +242,7 @@ describe("the pointer chooses in every menu, from the host's own motion reports 
   }, TEST_MS);
 });
 
-describe("a pane's entries (R4)", () => {
+describe("a pane's entries", () => {
   it("clear its name, swap it with the focused pane (the focus stays), zoom it (and focus it), split it, close it at once", async () => {
     const run = await start();
     const left = paneId(run, "LEFT");
@@ -312,7 +312,7 @@ describe("a pane's entries (R4)", () => {
   }, TEST_MS);
 });
 
-describe("a tab's and a workspace's entries (R5, R6)", () => {
+describe("a tab's and a workspace's entries", () => {
   it("a tab's entry first brings that tab to the front: New tab with the next number, Rename with its name, Close at once", async () => {
     const run = await start();
     await choose(run, cellOf(run, "two", 0), "New tab");
@@ -336,7 +336,7 @@ describe("a tab's and a workspace's entries (R5, R6)", () => {
   }, TEST_MS);
 });
 
-describe("a git workspace's entries (R7)", () => {
+describe("a git workspace's entries", () => {
   it("a repository of its own inside the checkout, listed first, is not taken for the checkout's workspace (the server's rule)", async () => {
     const run = await start({ git: true, nested: true });
     await choose(run, cellOf(run, " repo"), "Open worktree...");
@@ -385,7 +385,7 @@ describe("a git workspace's entries (R7)", () => {
   }, TEST_MS);
 });
 
-describe("New worktree and Delete worktree checkout... through the Ovis server (row 83)", () => {
+describe("New worktree and Delete worktree checkout... through the Ovis server", () => {
   /** a stand-in for the server's two routes: what was asked, and the answer the server gives (its shape and status) */
   const standIn = (answers: Record<string, (body: Record<string, unknown>) => Response>) => {
     const asked: { url: string; body: unknown }[] = [];

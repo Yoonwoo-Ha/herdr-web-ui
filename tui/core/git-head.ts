@@ -1,5 +1,5 @@
 /**
- * The branch of the git checkout a folder is in, for the sidebar's branch row (docs/tui/visual-parity.md S4). The screen
+ * The branch of the git checkout a folder is in, for the sidebar's branch row. The screen
  * starts no process and never asks the Ovis server, so it reads git's own files: `.git` found walking up from the folder
  * as git does (a linked worktree's `.git` is a file naming its git folder), then that folder's `HEAD`. Ahead and behind
  * would need git's object store, so the screen shows the branch alone. Open worktree... lists a repository's checkouts

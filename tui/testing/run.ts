@@ -288,7 +288,7 @@ export class Run {
   /**
    * Empties what the run keeps for its tests: the frames the screen sent, the write times, the fake core's log and the
    * headless host's kept writes. A long run calls it before it measures memory, so it measures the screen and not this
-   * tooling. The headless host (row 21's) keeps every write and has no call to drop them: its two lists are emptied here.
+   * tooling. The headless host keeps every write and has no call to drop them: its two lists are emptied here.
    */
   forget(): void {
     this.sent.length = 0;

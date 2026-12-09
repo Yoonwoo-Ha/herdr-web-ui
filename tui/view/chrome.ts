@@ -1,5 +1,5 @@
 /**
- * The terminal screen's chrome, drawn as herdr's own client draws its screen (docs/tui/visual-parity.md): the sidebar
+ * The terminal screen's chrome, drawn as herdr's own client draws its screen: the sidebar
  * (workspaces above, agents below, a rule between, the new and menu buttons, the collapse mark) or its collapsed rail,
  * the tab bar or the narrow screen's header, pane borders in box-drawing lines with a title only, the mode bar
  * over the panes' last row outside terminal mode, and the overlays (the help from the one key table, the text field and the
@@ -250,7 +250,7 @@ const AGENT_HEADER_ROWS = 3;
 
 /** `fold`: a repository's workspace with worktree workspaces under it, unfolded or folded (`▾`, `▸` at its row's end) */
 interface WorkspaceLine { readonly id: string; readonly status: KnownStatus; readonly name: string; readonly branch: string | null; readonly child: "" | "middle" | "last"; readonly front: boolean; readonly chosen: boolean; readonly fold?: "open" | "folded" }
-/** A row of the sidebar's workspaces: a workspace, or the branch row under one that is a git checkout (S4). */
+/** A row of the sidebar's workspaces: a workspace, or the branch row under one that is a git checkout. */
 type WorkspaceRow = { readonly kind: "workspace" | "branch"; readonly line: WorkspaceLine };
 
 /** The workspaces in the sidebar's order (linked worktrees under their repository's), each with what marks it. */
@@ -271,14 +271,14 @@ function workspaceLines(state: ModelState, world: CoreView): WorkspaceLine[] {
 }
 
 /**
- * herdr's state dots in the sidebar (S8): `●` for working, blocked and done, told apart by colour, `○` for idle, `·`
+ * herdr's state dots in the sidebar: `●` for working, blocked and done, told apart by colour, `○` for idle, `·`
  * for none. herdr's done is teal and its idle green; the theme has one green, so done and idle share it and differ by
  * their shape, as idle does from the rest in herdr.
  */
 /**
  * herdr's own colours in its sidebar and rail: the values its default theme writes there on any host, dark or light, as
- * its captures show (tui/testing/herdr-captures/). The owner chose herdr's colours for the sidebar over the theme's
- * (docs/tui/visual-parity.md, row 76); everywhere else the screen keeps the theme's.
+ * its captures show (tui/testing/herdr-captures/). The sidebar takes herdr's colours; everywhere else the screen keeps
+ * the theme's.
  */
 const HERDR_SIDEBAR = {
   /** the name in the row in front */
@@ -323,7 +323,7 @@ const DOT_LOOK: Readonly<Record<KnownStatus, { glyph: string; role: keyof Sideba
   unknown: { glyph: STRINGS.glyphUnknown, role: "label" },
 };
 
-/** An agent of the sidebar (S7): its pane, its state, the workspace and tab it stands in, and what agent it is. */
+/** An agent of the sidebar: its pane, its state, the workspace and tab it stands in, and what agent it is. */
 interface SidebarAgent { readonly id: string; readonly status: KnownStatus; readonly workspace: string; readonly tab: string | null; readonly agent: string; readonly front: boolean }
 
 /**
@@ -349,9 +349,9 @@ function sidebarAgents(world: CoreView, frontPane: string | null): SidebarAgent[
 const AGENT_ROWS = 2;
 
 /**
- * The sidebar as herdr draws it: its own cells write no background, so the host's shows (C1 inside the sidebar), and
- * only the shown workspace's and agent's rows are lit; herdr's lower-case words (C2), its dots (S8), its two-row agents
- * (S7) and the branch row of a checkout (S4).
+ * The sidebar as herdr draws it: its own cells write no background, so the host's shows, and only the shown
+ * workspace's and agent's rows are lit; herdr's lower-case words, its dots, its two-row agents and the branch row of a
+ * checkout.
  */
 function sidebarPart(input: ChromeInput, colors: SidebarColors, look: string): Part {
   const { regions, state, world } = input;
@@ -869,7 +869,7 @@ function fieldOverlay(width: number, height: number, title: string, field: Field
 }
 
 /**
- * herdr's New worktree (R7): the branch to make (herdr's suggestion, edited in place) and the folder the checkout goes to
+ * herdr's New worktree: the branch to make (herdr's suggestion, edited in place) and the folder the checkout goes to
  * (`<home>/.herdr/worktrees/<repository>/<branch, slashes as dashes>`, the server's own default), then create and open.
  */
 function newWorktreePart(width: number, height: number, field: Field, repo: string, colors: Colors): { overlay: Part; input: Scene["input"] } | null {
@@ -898,7 +898,7 @@ function newWorktreePart(width: number, height: number, field: Field, repo: stri
   return { overlay, input: { col: rect.x + 2 + view.cursor, row: rect.y + 4 } };
 }
 
-/** herdr's Delete worktree checkout... (R7): the folder that goes, and what stays, before anything is removed. */
+/** herdr's Delete worktree checkout...: the folder that goes, and what stays, before anything is removed. */
 function removeWorktreePart(width: number, height: number, path: string, colors: Colors): Part | null {
   const rect = dialogRect(width, height, 72, 10);
   // Both the question and the checkout row must fit inside the border.
@@ -1017,7 +1017,7 @@ function helpPart(width: number, height: number, state: ModelState, help: Extrac
         }
       });
       // the scrollbar while there is more than the window shows: herdr's thumb is a lighter grey than its track, and the
-      // theme has one dim text for both (C1), so the thumb shows no place of its own
+      // theme has one dim text for both, so the thumb shows no place of its own
       if (lines.length > view) for (let at = 0; at < view && first + at < inner.y + inner.height - 2; at++) canvas.put(inner.x + inner.width - 1, first + at, "▐", 1, dim);
       printFit(canvas, inner.x, inner.y + inner.height - 1, help.filtering ? STRINGS.helpFilterFooter : STRINGS.helpFooter, inner.width, dim);
     },
@@ -1112,7 +1112,7 @@ function buildOverlays(input: ChromeInput, colors: Colors): { overlays: Part[]; 
 const CONTEXT_LEAST = 14;
 
 /**
- * A right-click menu (docs/tui/visual-parity.md R2): a box whose top left corner is the pressed cell, moved left and up
+ * A right-click menu: a box whose top left corner is the pressed cell, moved left and up
  * just enough to fit the screen; an accent frame on the panel, each entry in the first inner column, the chosen one in
  * bold on the accent across the box. Each entry is a click target.
  */
@@ -1142,7 +1142,7 @@ const WORKTREES_WIDTH = 96;
 const WORKTREES_HEIGHT = 12;
 
 /**
- * herdr's Open worktree... (R7): its title, the filter row with the count of checkouts at its right, a rule, then each
+ * herdr's Open worktree...: its title, the filter row with the count of checkouts at its right, a rule, then each
  * checkout in two rows, its name (and `open` at the right when a workspace shows it) and its folder, the chosen one on the
  * accent; its keys at the foot. Each checkout is a click target.
  */
@@ -1293,7 +1293,7 @@ interface SwitcherLine { readonly pieces: readonly (readonly [text: string, fg: 
 /**
  * herdr's switcher (switcher.ts), over the whole narrow screen: its title, the close button at the right of its first two
  * rows, a rule, then its sections, each under an underlined heading: the agents (each on two rows: its state mark, the PC
- * and its workspace, then its tab, its state and its name, in the screen's order: S7), the workspaces (its state mark,
+ * and its workspace, then its tab, its state and its name, in the screen's order), the workspaces (its state mark,
  * the PC and its name, then what runs in its shown pane and its shown tab), the shown workspace's tabs (the shown one on
  * the raised background), and the menu. The cursor's entry is on the hover background and kept in view; a scrollbar in
  * the first column shows while the rows do not fit. Every entry is a click target.
@@ -1416,8 +1416,8 @@ function menuPart(regions: Regions, menu: Extract<Overlay, { kind: "menu" }>, co
 }
 
 /**
- * The banner of a pane drawn without a border (a tab's only pane): why its picture is not live, or who sizes it
- * (docs/tui/parity.md). With no border to carry it, it goes in the row above the pane (the tab bar, or the narrow
+ * The banner of a pane drawn without a border (a tab's only pane): why its picture is not live, or who sizes it.
+ * With no border to carry it, it goes in the row above the pane (the tab bar, or the narrow
  * screen's header) at that row's right end, clear of the narrow header's menu mark, so it never covers the pane's own
  * text. herdr has no such state on a pane, so there is no herdr place for it.
  */

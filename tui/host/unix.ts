@@ -165,7 +165,7 @@ const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
 /**
  * The host terminal of this process: stdin, stdout and their tty. Writes are synchronous, one
- * frame at a time (probe d: Bun writes to a tty synchronously and `drain` never fires); stdin is
+ * frame at a time (Bun writes to a tty synchronously and `drain` never fires); stdin is
  * read in paused mode, a `readable` event then `read()` until null, in whole chunks. The parts are
  * replaceable so its wiring can be tested without a terminal; the defaults are this process's own.
  */

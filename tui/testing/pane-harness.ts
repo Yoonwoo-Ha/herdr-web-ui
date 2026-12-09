@@ -20,7 +20,7 @@ import { createEmulator } from "../emulator/ghostty.ts";
 import type { Emulator, EmulatorError, EmulatorOptions, EmulatorResult } from "../emulator/index.ts";
 import { type Mods, typedKey } from "../input/decode.ts";
 
-/** the credit a frame pass of the loop hands out at most (row 25) */
+/** the credit a frame pass of the loop hands out at most */
 export const PASS_BUDGET = 512 * 1024;
 const SETTLE_LIMIT_MS = 10_000;
 /** the call `settle` sends down a socket line to learn that everything before it arrived */

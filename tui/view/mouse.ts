@@ -449,7 +449,7 @@ export class Pointer {
 }
 
 /**
- * Where herdr's right press goes (R1, R8): a menu on a pane's box (any of its cells), a tab or a workspace's row of the
+ * Where herdr's right press goes: a menu on a pane's box (any of its cells), a tab or a workspace's row of the
  * expanded sidebar, with no focus change; nowhere else (null). A pane set to pass right presses on hands one in its text
  * to a program that asked for the mouse, unless shift is held.
  */

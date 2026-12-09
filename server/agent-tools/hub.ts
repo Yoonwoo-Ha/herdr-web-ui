@@ -110,7 +110,7 @@ interface Options extends ViewOptions {
   readonly reach?: (machine: string) => { url: string; token: string } | undefined;
   /** runs a program on another machine of herdr-core (its `machine.exec`): a child there is held to the version it tells */
   readonly machineExec?: (on: string, argv: string[], cwd: string | null) => Promise<{ code?: number | null; stdout: string; stderr: string }>;
-  /** the starts on another PC that wait for a person (the G3 cards); tests give their own */
+  /** the starts on another PC that wait for a person's approval card; tests give their own */
   readonly cards?: CrossPcCards;
   /** the most one call waits for a person's answer to its card (its own time otherwise); tests give their own */
   readonly cardWaitMs?: number;
@@ -239,8 +239,8 @@ export class AgentToolHub {
     });
   }
   /**
-   * A person typed into a pane through Ovis: a terminal child there is theirs from now on (G9). Returns what hands it
-   * back, as it was, when nothing they sent reached it.
+   * A person typed into a pane through Ovis: a terminal child there is theirs from now on, since a person wins. Returns
+   * what hands it back, as it was, when nothing they sent reached it.
    */
   personTyped(paneId: string): () => void {
     const took = this.terminal.personTyped(paneId);
@@ -1166,7 +1166,7 @@ export class AgentToolHub {
    * that watches gets the view calls; one that drives reads, sends to, interrupts and closes any session, as it can
    * already type into any pane. Its sends and interrupts on a terminal go through the terminal driver as the person's
    * own (no takeover, mode or command checks: those guard agents), so they get turn ids, ends and receipts; an agent's
-   * child it touches becomes the person's (G9). It opens nothing through FAP: Ovis's own New session does that.
+   * child it touches becomes the person's. It opens nothing through FAP: Ovis's own New session does that.
    */
   async device(input: unknown, who: { id: string; role: "drive" | "watch" }, signal: AbortSignal, content?: ContentMessage): Promise<object> {
     // another PC's agent calls as itself (`caller`) in fap/1 only (drivers/remote.ts): the face has no caller, so one sent
@@ -1233,8 +1233,8 @@ export class AgentToolHub {
       if (!pane?.agent && verb !== "close") return refuse("unknown_session", "No agent runs in that session.");
       const unsupported = content?.unsupported(pane?.agent ?? "", this.terminal.content(pane?.agent ?? ""));
       if (unsupported) return contentRefusal(unsupported);
-      // an agent's child a person acts on is theirs from now on (G9): held before anything goes, so the parent's own send
-      // cannot slip in; a send that then types nothing hands it back as it was
+      // a person wins: an agent's child a person acts on is theirs from now on, held before anything goes, so the parent's
+      // own send cannot slip in; a send that then types nothing hands it back as it was
       const heldBefore = child?.held === true, lastBefore = child?.turns.at(-1);
       if (child) this.terminal.personTyped(session);
       const row = this.terminal.adopt(session, pane?.agent ?? "");
@@ -1273,7 +1273,7 @@ export class AgentToolHub {
   }
 
   /**
-   * `open {on}` (FAP design 5.1, stage 5): a start on another PC waits for a person's card (G3) each time, raised once per
+   * `open {on}` (FAP design 5.1, stage 5): a start on another PC waits for a person's approval card each time, raised once per
    * key and shown on the caller's pane. The call waits for the answer within its own time; a repeated call with the same
    * key reads the same card's outcome and never raises a second one. A person's Allow starts at once (`launch`), exactly
    * what the card showed, once; the call answers that start's outcome when it is in.

@@ -94,7 +94,7 @@ export function personHeldReceipt(pane: string, who: string): object | null {
 export function typeAgentCommand(pane: string, harness: string, text: string, runs: () => Promise<boolean>): Promise<ReturnType<typeof refuse> | null> | null {
   return hub?.typeCommand(pane, harness, text, runs) ?? null;
 }
-/** A person typed into `pane` through Ovis: a FAP terminal child there becomes theirs (G9). Returns what hands it back when nothing they sent reached it. */
+/** A person typed into `pane` through Ovis: a FAP terminal child there becomes theirs, since a person wins over the parent. Returns what hands it back when nothing they sent reached it. */
 export function personTypedInto(pane: string): () => void { return hub?.personTyped(pane) ?? (() => {}); }
 /** A person closed `pane` in Ovis: an agent's child there is written as their close (AgentToolHub.personClosed). */
 export function personClosedPane(pane: string, who: string): void {

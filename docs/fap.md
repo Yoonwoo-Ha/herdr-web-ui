@@ -7,8 +7,8 @@ Ovis follows that spec for what a caller sees and keeps its own implementation a
 This page lists only what Ovis adds and where it differs; for the calls themselves, read the spec.
 A second host is held to [Schema][schema], "What a host must offer": Ovis offers every core call
 there, and a call it leaves out answers `unsupported` with `details.op`.
-How a child is run and held is in [Ask another coding agent](harness-tool.md), the design record and
-the safety rules in [Harness contract](harness-contract.md).
+How a child is run and held is in [Ask another coding agent](harness-tool.md); the shapes of Ovis's
+calls and answers are in `shared/harness-contract.schema.json`.
 
 ## Where the calls are
 
@@ -19,8 +19,8 @@ the safety rules in [Harness contract](harness-contract.md).
 | A program on the hub's socket | one line `{"contract": "fap", "token" or "principal": "pane", "verb": "<call>", "args": {...}}` |
 | A person's device | `POST /api/fap` with `{"contract": "fap", "verb", "args"}` |
 
-Each call rides on Ovis's own calls (`server/agent-tools/fap-face.ts`), so every rule of the
-[safety rules](harness-contract.md#safety-rules-g1g12) holds whichever name is used:
+Each call rides on Ovis's own calls (`server/agent-tools/fap-face.ts`), so the same checks hold
+whichever name is used:
 
 | Spec call | Ovis's own call |
 | --- | --- |
@@ -112,8 +112,8 @@ Each call rides on Ovis's own calls (`server/agent-tools/fap-face.ts`), so every
   the envelope; the local socket also admits content calls within a shared 64 MiB request budget.
   A device still starts threads in Ovis and sends to ACP children from their chat, not this route.
 - **Safety**: a person's terminal (`ovis.owner=user`) and a child a person took over refuse an
-  agent's send, interrupt and close; only a person answers a permission card (G8); a start on
-  another PC waits for the owner's card or his Always allow (G3); a person's device acts as that
+  agent's send, interrupt and close; only a person answers a permission card; a start on
+  another PC waits for the owner's card or his Always allow; a person's device acts as that
   person, with its own principal in the audit log.
 - **Antigravity (`agy`)**: an agent opens it like any other harness, through its supported
   interface only: the unmodified `agy acp` over ACP. FAP never reads or reuses Antigravity's OAuth
@@ -186,7 +186,7 @@ preset when a lead asks for one.
   stopped before it runs and later sends are refused; OmO's is held by its launch flag alone. What each mode lets through is the agent's own rule (OmO
   5.1.86's `auto` still asks before a file edit). Each harness lists in `capabilities.presets` only the
   presets it can hold here; another, and any preset wider than `read-only` on another PC, answers
-  `unsupported`. What the agent still asks goes to a person, as in every mode (G8). A create that names
+  `unsupported`. What the agent still asks goes to a person, as in every mode. A create that names
   no preset gets the ordinary mode, never the spec's default of `full-access` ([Schema][schema], "What
   a host must offer"): a wider mode is always asked for.
 - **Requests** ([Requests][requests]): `thread_create` takes `requests: "wait"` and shows that

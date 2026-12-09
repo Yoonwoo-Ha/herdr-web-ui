@@ -318,7 +318,7 @@ describe("read state through herdr.seen (UB Q7)", () => {
     await select(run, "t2");
     await endTurn(run, "t2");
     expect(seenWrites(run)).toEqual([{ terminal: "t2", seen: "1" }]);
-    // another client zooms t1: the focus follows the shared zoom (row 35), t2 stays attached and covered
+    // another client zooms t1: the focus follows the shared zoom, t2 stays attached and covered
     const otherClient = new HcConnection(() => run.core.transport());
     const doc = (zoomed: string | null) => ({ schema: 1, workspaces: [{ id: "w", tabs: [{ id: "t", root: { split: "right", ratio: 0.5, first: { leaf: "t1" }, second: { leaf: "t2" } }, zoomed }] }] });
     await otherClient.call("doc.set", { name: OVIS_LAYOUT_DOC, value: doc("t1"), version: run.core.docs.get(OVIS_LAYOUT_DOC)?.version ?? 0 });

@@ -252,7 +252,7 @@ sets that hold and **Hand back** releases it; the sidebar marks a held child **S
 `failed` (panes that did not take the hold).
 A driving device can cancel with agent tools off; with them on, the answer also carries the hold's
 `receipt`. A device may also read, send, interrupt and close through `POST /api/fap` (it opens nothing there) (see
-[the contract](harness-contract.md#fap1)).
+[FAP in Ovis](fap.md)).
 
 The token travels only over the private Unix socket, not HTTP. A same-account program can read
 the token file: this is run attribution, not isolation from other programs of the same OS user.
@@ -263,7 +263,9 @@ this PC. Such a child is `drive: "terminal"`, `real_tui: "attached"`; a Codex ch
 app server and its results say `end_from: "sdk"`. A `place` of `{"workspace": "<your workspace>"}` puts it in a new tab
 there; another workspace answers `not_granted`. Its tasks are one line, and its results say
 `end_from: "hook"` with `turn_end: "strong"` when Claude's Stop hook and a second fact agree.
-See [the terminal wire](harness-contract.md#capability-flags) for every rule.
+Each agent's terminal wire is in `shared/agents/<id>.json`, in the shape `TerminalWire` in
+`shared/harness-contract.schema.json` describes (read with a type cast; nothing validates it); `harnessCapabilities` in `server/agent-tools/harnesses.ts`
+builds what `harnesses` reports from it.
 
 A start on another PC (`thread_create` with `device`: a PC `devices` lists, and an `idempotency_key`) shows a card on your
 pane that the owner answers; nothing starts there before an Allow. When the owner chose "Always allow this agent

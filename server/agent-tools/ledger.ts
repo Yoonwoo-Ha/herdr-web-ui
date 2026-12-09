@@ -140,7 +140,7 @@ function isChild(row: unknown): row is ToolChild {
     && (row.cwd === undefined || typeof row.cwd === "string") && (row.resumedSession === undefined || typeof row.resumedSession === "string" && SESSION_ID.test(row.resumedSession))
     && (row.name === undefined || typeof row.name === "string") && isQueuePart(row) && (row.schema === undefined || isRecord(row.schema)) && isLaunch(row) && isLeadPart(row);
 }
-/** What an answer that changed something carries: its audit row, named by the row's id (G6). */
+/** What an answer that changed something carries: its audit row, named by the row's id (each act of a parent on its child is recorded). */
 export function receiptOf(record: AuditRecord, verb: Receipt["verb"], key: string | null, duplicate: boolean, delivery: Receipt["delivery"]): Receipt {
   return { id: record.id, verb, at: record.at, session: record.child, turn_id: record.turn_id, key, duplicate, via: record.via, delivery };
 }
@@ -223,7 +223,7 @@ export class Ledger {
     return this.write({ ...extra, id: randomBytes(8).toString("hex"), at: new Date().toISOString(), principal: row.principal ?? "agent", via: row.drive ?? "acp",
       run: row.starter, parent: row.parent, child: row.terminal, machine: row.machine ?? "local", harness: row.harness, verb, turn_id: turn === null ? null : `${row.id}.${turn}`, stop_reason: end });
   }
-  /** A person's answer to a start on another PC (the G3 card): which device, for which run and pane, where and what. Never the task. */
+  /** A person's answer on the card that approves a start on another PC: which device, for which run and pane, where and what. Never the task. */
   auditApproval(card: { id: string; run: string; pane: string; machine: string; harness: string }, by: string, answer: "allowed" | "denied" | "always"): AuditRecord {
     return this.write({ id: randomBytes(8).toString("hex"), at: new Date().toISOString(), principal: "device", via: "terminal", run: `device:${by}`, parent: card.pane,
       child: card.id, machine: card.machine, harness: card.harness, verb: "approve", turn_id: null, stop_reason: answer, asked_by: card.run });

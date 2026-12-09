@@ -36,7 +36,7 @@ export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, acp, 
   const lastTyped = new Map<string, number>();
   const typedInto = new Map<string, number>();
   const personTyped = (paneId: string): void => {
-    // every way a person's input reaches a pane comes here: a FAP terminal child there becomes theirs (G9)
+    // every way a person's input reaches a pane comes here: a FAP terminal child there becomes theirs, since a person wins
     personTypedInto(paneId);
     const count = (typedInto.get(paneId) ?? 0) + 1;
     typedInto.delete(paneId);

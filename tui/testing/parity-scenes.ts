@@ -1,5 +1,5 @@
 /**
- * The scenes herdr's TUI and the screen are compared in (docs/tui/visual-parity.md): four worlds of workspaces, tabs
+ * The scenes herdr's TUI and the screen are compared in: four worlds of workspaces, tabs
  * and panes, the keys that open each scene from a world's first picture, and the sizes. Shared by the capture script
  * (tui/testing/herdr-capture.ts) and the parity cases (tui/view/parity.test.ts), so both sides get the same scene.
  */
@@ -43,7 +43,7 @@ export interface World {
 
 export type WorldName = "main" | "agents" | "ended" | "empty" | "git" | "rc" | "mouse";
 
-/** The right-click worlds were measured at the two wide sizes (docs/tui/visual-parity.md R1-R8). */
+/** The right-click worlds were measured at the two wide sizes. */
 const WIDE = [[120, 40], [80, 24]] as const;
 
 export const WORLDS: Readonly<Record<WorldName, World>> = {
@@ -79,7 +79,7 @@ export const WORLDS: Readonly<Record<WorldName, World>> = {
   },
   /** nothing at all */
   empty: { panes: [], ready: () => true },
-  /** a plain shell in front, and a second workspace in a git checkout (the sidebar's branch row, S4) */
+  /** a plain shell in front, and a second workspace in a git checkout (the sidebar's branch row) */
   git: {
     panes: [
       { workspace: "home", tab: "sh", name: "SHELL" },
@@ -104,7 +104,7 @@ export const WORLDS: Readonly<Record<WorldName, World>> = {
     freshServer: true,
     ready: (text) => text.includes("LEFT-READY"),
   },
-  /** a plain pane beside a program that asked for the mouse (R8) */
+  /** a plain pane beside a program that asked for the mouse, for the pane's Send right-clicks to pane */
   mouse: {
     panes: [
       { workspace: "work", tab: "one", name: "LEFT" },
@@ -156,7 +156,7 @@ const both = (keys: SceneKeys) => ({ herdr: keys, ovis: keys });
 const rclick = (label: string, dx = 0, row?: number): SceneKeys => ({ kind: "rclick", label, dx, ...(row === undefined ? {} : { row }) });
 const click = (label: string): SceneKeys => ({ kind: "click", labels: [label] });
 const steps = (...keys: SceneKeys[]): SceneKeys => ({ kind: "steps", steps: keys });
-/** the repository's menu, Open worktree..., down to the linked worktree's checkout and Enter: its workspace grouped (R7) */
+/** the repository's menu, Open worktree..., down to the linked worktree's checkout and Enter: its workspace grouped under the repository's */
 const GROUP = steps(rclick("repo", 0, 4), click("Open worktree..."), type("\x1b[B"), type("\r"));
 /** the group made, and back on the first workspace, where herdr's next client opens */
 const GROUPED = steps(GROUP, click("work"));
@@ -212,8 +212,8 @@ export const SCENES: Readonly<Record<WorldName, readonly Scene[]>> = {
     { id: "rc-open-worktree", ...both(steps(rclick("repo", 0, 4), click("Open worktree..."))) },
     { id: "rc-new-worktree", ...both(steps(rclick("repo", 0, 4), click("New worktree"))) },
     { id: "rc-delete-worktree", ...both(steps(GROUPED, rclick("└─", 5), click("Delete worktree checkout..."))) },
-    // Enter on the linked worktree's checkout in Open worktree... goes to its workspace and groups it under the repository's
-    // (R7): herdr keeps the group from here on, so on herdr each scene below starts where the one before it ended, and on
+    // Enter on the linked worktree's checkout in Open worktree... goes to its workspace and groups it under the repository's:
+    // herdr keeps the group from here on, so on herdr each scene below starts where the one before it ended, and on
     // the screen from the world's start
     { id: "rc-group", herdr: GROUP, ovis: GROUP, herdrLeave: type("") },
     { id: "rc-workspace-group", herdr: rclick("repo", 0, 4), ovis: steps(GROUPED, rclick("repo", 0, 4)) },

@@ -1,12 +1,12 @@
 /**
- * The parity comparison (docs/tui/visual-parity.md): the screen's picture of a scene, drawn by the real loop over the
+ * The parity comparison: the screen's picture of a scene, drawn by the real loop over the
  * headless host and the fake core and read back through the same emulator herdr's captures were read through, against
  * herdr's stored capture of that scene, size and host palette (tui/testing/herdr-captures/, written only by
  * tui/testing/herdr-capture.ts).
  *
- * herdr's picture is first carried through the lines the owner keeps or settles later and the forced one, each by name
- * (`decisionsFor`): C1 maps herdr's palette onto the screen's theme roles, C2 puts the screen's own words where herdr
- * has its words, and the others leave out the cells their difference covers. Every other cell must then be the same:
+ * herdr's picture is first carried through the lines where the screen draws something else, each by its id in
+ * `PARITY_LINES` (`decisionsFor`): C1 maps herdr's palette onto the screen's theme roles, C2 puts the screen's own words
+ * where herdr has its words, and the others leave out the cells their difference covers. Every other cell must then be the same:
  * its text, its attributes, its background, its foreground where a glyph shows it; and the host cursor (`compare`).
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -19,6 +19,30 @@ import { place } from "./fixtures/fixture.ts";
 import { backgroundAnswer, type Cell, type Cells, decodeGrid, gridText, LOOK_BOLD, LOOK_REVERSE, LOOK_STRIKE, LOOK_UNDERLINE, type PaletteName, Screen, type StoredGrid, type Written } from "./herdr-grid.ts";
 import { CAPTURE_FOLDER, type PaneSpec, type Scene, type SceneKeys, WORLDS, type WorldName } from "./parity-scenes.ts";
 import { Run } from "./run.ts";
+
+/**
+ * Every line of the comparison, by its id: what herdr 0.9.5's client draws there and how the comparison treats it. The
+ * holes, words and left-out scenes below name these ids, and this table is where each id is defined.
+ */
+const PARITY_LINES = {
+  C1: "colours: outside the sidebar herdr's palette is compared by the screen's theme role (no background counts as the theme's); in the sidebar and its rail, as exact values",
+  C2: "words: where herdr writes its word the screen writes its own, in herdr's look for that word; cells a longer word shifts are left out",
+  S7: "the narrow switcher's agent rows: the screen keeps its own order and words there, so those rows are left out",
+  S8: "state marks: the sidebar draws herdr's dots; elsewhere each state keeps the screen's own glyph, so the glyph and its colour are left out",
+  S9: "the sidebar writes no background, and its separator is `│` in `#1e1e2e`",
+  P2: "the focused pane's border is the accent and the others overlay0, with no background written",
+  P6: "a second, smaller viewer of one terminal: a herdr-core terminal has one size for all viewers, so no case draws a second viewer",
+  O2: "a dialog is an accent box on the panel background; a cell it only writes a character over keeps the old cell's bold or whole look, and those are left out",
+  O7: "the picker: its foot names herdr's pane ids and scratch folder, and its keys row lists state filters the screen has not, so those are left out",
+  O10: "herdr's settings overlay (prefix+s): the screen has none, so the scene is not compared",
+  L6: "64 columns or fewer: a two-row header with the switch button, and no sidebar or tab bar",
+  L8: "the narrow switcher (prefix+w): a full-screen list of agents, workspaces, tabs and the menu",
+  R4: "a pane's right-click menu: its Rename pane opens a name dialog titled in the screen's words, where herdr's says `rename pane`",
+  R7: "a git workspace's worktree entries: their dialogs show each run's scratch folder and a random branch, so those cells are left out",
+  N1: "the copy toast: a three-row box at the bottom centre of the panes, framed and marked in the done colour, its text bold",
+  N2: "herdr's agent toast card, captured with herdr's toasts on: the screen draws no agent toast, so the card is left out",
+} as const;
+export type ParityLine = keyof typeof PARITY_LINES;
 
 /** herdr's stored picture of a scene, or null when the capture script has not written it. */
 export function herdrPicture(scene: string, cols: number, rows: number, palette: PaletteName): Cells | null {
@@ -135,7 +159,7 @@ async function apply(run: Run, keys: SceneKeys, addresses: ReadonlyMap<string, s
       return;
     }
     case "viewer":
-      // P6 (forced): no case draws a second viewer (LEFT_OUT)
+      // P6: no case draws a second viewer (LEFT_OUT)
       throw new Error("the viewers scene is not drawn on the screen's side: it is left out of the comparison (P6)");
     case "rclick":
     case "rclickAt": {
@@ -210,11 +234,11 @@ const sameColor = (a: Written, b: Written): boolean => JSON.stringify(a) === JSO
 export interface Word { readonly herdr: string; readonly ovis: string; readonly align?: "right"; readonly shift?: true; readonly row?: number; readonly col?: number }
 
 /**
- * A rectangle of cells a kept, owner's, part-2 or forced line covers, with that line's id, in the coordinates of the
- * picture it names. `glyph`: only the text and the foreground are left out (a state's own glyph and colour, S8); the
- * background and attributes still count. `bold`: only the bold attribute is left out.
+ * A rectangle of cells one of `PARITY_LINES` covers, with that line's id, in the coordinates of the picture it names.
+ * `glyph`: only the text and the foreground are left out (a state's own glyph and colour, S8); the background and
+ * attributes still count. `bold`: only the bold attribute is left out.
  */
-export interface Hole { readonly line: string; readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly glyph?: true; readonly bold?: true }
+export interface Hole { readonly line: ParityLine; readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly glyph?: true; readonly bold?: true }
 
 /** How herdr's picture is carried over before its cells are compared: C2's words, and holes in herdr's picture and in the screen's. */
 export interface Decisions {
@@ -327,7 +351,7 @@ export function compare(herdr: Cells, ovis: Cells, palette: PaletteName, decisio
   const theme = TUI_THEMES[palette];
   const { cells: expected, holes: shifted } = withWords(herdr, decisions.words);
   const herdrHeld = held([...decisions.holes, ...shifted], herdr.cols, herdr.rows);
-  const exact = held((decisions.exact ?? []).map((rect) => ({ ...rect, line: "C1" })), herdr.cols, herdr.rows);
+  const exact = held((decisions.exact ?? []).map((rect) => ({ ...rect, line: "C1" as const })), herdr.cols, herdr.rows);
   const ovisHeld = held(decisions.ovisHoles ?? [], ovis.cols, ovis.rows);
   const placeOf = (x: number, y: number): readonly [number, number] | null => {
     const hold = herdrHeld.get(y * herdr.cols + x);
@@ -414,9 +438,9 @@ const DIALOGS: Readonly<Record<string, readonly [number, number]>> = {
  * The scenes no case compares, by the line that covers them: every cell of them, or every cell another case compares
  * already. `narrow`: only at 64 columns or fewer.
  */
-export const LEFT_OUT: readonly { readonly scene: string; readonly line: string; readonly why: string; readonly narrow?: true }[] = [
-  { scene: "settings", line: "O10", why: "herdr's settings screen; the screen has none yet" },
-  { scene: "viewers", line: "P6", why: "forced; this harness draws no second viewer, so the screen's side is the main scene" },
+export const LEFT_OUT: readonly { readonly scene: string; readonly line: ParityLine; readonly why: string; readonly narrow?: true }[] = [
+  { scene: "settings", line: "O10", why: "herdr's settings screen; the screen has none" },
+  { scene: "viewers", line: "P6", why: "this harness draws no second viewer, so the screen's side is the main scene" },
   { scene: "collapsed", line: "L6", why: "no sidebar at 64 columns or fewer on either side: the main scene again", narrow: true },
   { scene: "agents-collapsed", line: "L6", why: "no sidebar at 64 columns or fewer on either side: the agents scene again", narrow: true },
 ];
@@ -427,7 +451,7 @@ export function comparedScene(scene: string, cols: number): boolean {
 }
 
 /**
- * What a scene's comparison leaves out or carries over, each by its line in docs/tui/visual-parity.md: C2's words (the
+ * What a scene's comparison leaves out or carries over, each by its line: C2's words (the
  * screen keeps its own: `Workspaces`, `Agents`, `Menu`, `Rename tab`, `New tab name`, `Copied`, and on the mode bar
  * `navigate` and `help`), S8's state glyphs, S7's agent rows, the picker's (`pickerHoles`) and herdr's opt-in toast card
  * (N2). C1's colours are carried by `compare` itself, which also takes
@@ -556,7 +580,7 @@ function pickerHoles(herdr: Cells, ovisHoles: Hole[], cols: number, rows: number
     for (let x = box.x + 3; x < box.x + box.width - 1; x++) if ("●○·".includes(text[y]![x]!) && /─ |◆ /.test(text[y]!.slice(x - 2, x))) holes.push({ line: "S8", x, y, width: 1, height: 1, glyph: true });
   }
   if (box.width - 2 >= 70) {
-    const state = { line: "C2", x: box.x + box.width - 1 - 11, y: box.y + 3, width: 11, height: Math.max(0, box.height - 7) };
+    const state: Hole = { line: "C2", x: box.x + box.width - 1 - 11, y: box.y + 3, width: 11, height: Math.max(0, box.height - 7) };
     holes.push(state);
     ovisHoles.push(state);
   }
@@ -565,7 +589,7 @@ function pickerHoles(herdr: Cells, ovisHoles: Hole[], cols: number, rows: number
   ovisHoles.push({ line: "O7", x: box.x + 1, y: foot, width: box.width - 2, height: 2 });
   const keys = (text[foot + 2] ?? "").indexOf(" · a/b/w/i/d");
   if (keys >= 0) {
-    const cut = { line: "O7", x: keys, y: foot + 2, width: box.x + box.width - 1 - keys, height: 1 };
+    const cut: Hole = { line: "O7", x: keys, y: foot + 2, width: box.x + box.width - 1 - keys, height: 1 };
     holes.push(cut);
     ovisHoles.push(cut);
   }

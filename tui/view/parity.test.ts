@@ -4,10 +4,10 @@ import { compare, comparedScene, copyToastShape, decisionsFor, herdrPicture, ovi
 import { SCENES, sizesOf, type WorldName } from "../testing/parity-scenes.ts";
 
 /**
- * The screen draws each scene of docs/tui/visual-parity.md as herdr's TUI does: its styled cell grid (text, attributes,
+ * The screen draws each scene of tui/testing/parity-scenes.ts as herdr's TUI does: its styled cell grid (text, attributes,
  * colour roles) and its host cursor equal herdr's stored capture (tui/testing/herdr-captures/, written only by
- * tui/testing/herdr-capture.ts) once that capture is carried through the lines the owner keeps or settles later
- * (tui/testing/parity.ts `decisionsFor` names each). A scene whose every cell those lines cover, or another case
+ * tui/testing/herdr-capture.ts) once that capture is carried through the lines where the screen draws something else
+ * (`PARITY_LINES` in tui/testing/parity.ts, applied by `decisionsFor`). A scene whose every cell those lines cover, or another case
  * compares already, has no case (`LEFT_OUT`); every case compares at least one cell.
  */
 
@@ -41,7 +41,7 @@ for (const world of Object.keys(SCENES) as WorldName[]) {
             expect(compared).toBeGreaterThan(0);
             if (differences.length > 0) throw new Error(report(herdr, ovis, differences));
             if (scene.id === "toast") {
-              // the toast's cells are left out of the comparison (C2 makes its text shorter): its place, shape and colours here
+              // the toast's cells are left out of the comparison (the screen's `Copied` makes its text shorter): its place, shape and colours here
               const panes = cols <= 64 ? { x: 0, width: cols } : { x: 26, width: cols - 26 };
               expect(copyToastShape(ovis, palette, panes)).toBeNull();
             }

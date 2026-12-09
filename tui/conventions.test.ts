@@ -36,7 +36,7 @@ describe("import closure of tui/main.ts", () => {
   it("stays inside tui/, shared/ and the listed server files", () => {
     const { reached, offenders } = closure("tui/main.ts", (path) => existsSync(join(repo, path)) ? read(path) : undefined);
     expect(reached).toContain("package.json");
-    fail(offenders, "tui/main.ts reaches these files outside tui/, shared/ and OUTSIDE_ALLOWED (tui/conventions.test.ts): move what the screen needs into shared/ or a listed server/herdr-core/ file that carries no server state, and import it from there. Do not add a file to OUTSIDE_ALLOWED unless the plan names it.");
+    fail(offenders, "tui/main.ts reaches these files outside tui/, shared/ and OUTSIDE_ALLOWED (tui/conventions.test.ts): move what the screen needs into shared/ or a listed server/herdr-core/ file that carries no server state, and import it from there. Add a file to OUTSIDE_ALLOWED only when it carries no server state.");
   });
 
   it("refuses a reachable import that TypeScript cannot parse", () => {
@@ -120,7 +120,7 @@ describe("the screen's product code", () => {
   });
 
   it("reaches the Ovis server only through tui/core/ovis-server.ts, and only its worktree routes", () => {
-    // herdr's New worktree and Delete worktree checkout... run git, which only the Ovis server does (row 83): that one
+    // herdr's New worktree and Delete worktree checkout... run git, which only the Ovis server does: that one
     // file may call it, on the two checked worktree routes and nothing else
     const door = "tui/core/ovis-server.ts";
     const routes = [...read(door).matchAll(/\/api\/[^`"'\s)]*/g)].map((match) => match[0]);

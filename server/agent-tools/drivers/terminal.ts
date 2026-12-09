@@ -157,7 +157,7 @@ interface TerminalDriverOptions {
   readonly repository?: (folder: string) => Promise<Repository>;
   /** the home folder a write-mode child may not be given, nor any folder above it; tests give their own */
   readonly home?: string;
-  /** the guards a send and an interrupt pass; tests take one out at a time (G12) */
+  /** the guards a send and an interrupt pass; tests take one out at a time to show each one is needed */
   readonly guards?: { readonly send?: readonly Guard<SendCheck>[]; readonly interrupt?: readonly Guard<InterruptCheck>[] };
 }
 /** how long hc watches for the turn to stop after it pressed the interrupt key */
@@ -195,7 +195,7 @@ const programGone = (t: Terminal, row: Pick<ToolChild, "pid">): boolean => t.fin
 const waitsOnPerson = (t: Terminal | null, approvals: TerminalApprovals | null, row: ToolChild) => t?.status?.state === "blocked" || (approvals?.held(row.terminal).length ?? 0) > 0;
 /**
  * Every check a send passes before anything is typed (FAP design 3.4), in order; `before` the idempotency key is looked
- * up, `after` it. One named guard each, so that removing any one turns its test red (G12, drivers/terminal.test.ts).
+ * up, `after` it. One named guard each, so that removing any one turns its test red (drivers/terminal.test.ts).
  */
 export const SEND_GUARDS: readonly Guard<SendCheck>[] = [
   { id: "taken_over", stage: "before", check: c => c.row.held ? refuse("taken_over", "A person holds this session.") : null },
@@ -339,7 +339,7 @@ export class TerminalDriver implements SessionDriver {
   }
 
   /**
-   * A person typed into a child's terminal through Ovis (G9): from then on the parent's sends and interrupts are
+   * A person typed into a child's terminal through Ovis: a person wins, so from then on the parent's sends and interrupts are
    * refused (`taken_over`) and the child is the person's, until it is closed. True: this call took it.
    */
   personTyped(paneId: string): boolean {

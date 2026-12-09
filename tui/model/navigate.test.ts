@@ -218,7 +218,7 @@ describe("navigate mode on screen", () => {
     await run.keys("ctrl+b,w");
     for (const [step, pane] of [["l", "t2"], ["l", "t3"], ["h", "t2"]] as const) {
       await run.keys(step);
-      // the pane the zoom now shows is attached again at its new size before the next key is read (row 23's drain)
+      // the pane the zoom now shows is attached again at its new size before the next key is read (the resize drain)
       await run.live();
       await run.advance(1);
       const zoomed = (run.core.docs.get(OVIS_LAYOUT_DOC)?.value as { workspaces: { tabs: { zoomed: string | null }[] }[] }).workspaces[0]!.tabs[0]!.zoomed;

@@ -254,6 +254,3 @@ running in herdr-core. Run it again and it opens where you were.
 - A branch's ahead and behind counts in the sidebar: they need git itself, and the screen starts no
   program.
 - An import from herdr: use **Move everything to herdr-core** in the web UI.
-
-[docs/tui/parity.md](tui/parity.md) lists every difference from the browser and from herdr, with
-its reason and what was measured.

@@ -8,8 +8,8 @@ import { FakeHcCore, type FakeProgram } from "./core.fake.ts";
 import { connectCoreSocket } from "./socket-transport.ts";
 
 /**
- * Keeps the fake honest: one script of viewer actions (probe c's c2, c4-c8, its verifier's steps
- * 3a-3c, and k1: what a lone viewer's close and attach do to the size) runs against an isolated real hc and against the fake configured like it (its
+ * Keeps the fake honest: one script of viewer actions (cases c2, c4-c8, 3a-3c and k1: what
+ * a lone viewer's close and attach do to the size) runs against an isolated real hc and against the fake configured like it (its
  * version and hello features, so a 0.1.17 has no automatic input), and both must give the same
  * terminal sizes, `size` events per viewer, attach replies, CLOSE payloads and bytes the program
  * saw; k2 compares the order in which one line hears its attach's reply, its stream's first bytes

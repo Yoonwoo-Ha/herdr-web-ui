@@ -6,9 +6,8 @@ import { type Screen, Stage } from "../testing/pane-harness.ts";
 import type { PaneView } from "./pane.ts";
 import { attachSent, attachSize, clipTop, detached, newPaneSize, overtaken, type PaneSize, reattachDue, reattaching, rectangleChanged, replied, sizedBy, sizeHeard, sizeTold, took } from "./size.ts";
 
-// The size rules of the pane machine on the fake core, which carries herdr-core's own size rule as
-// probe c measured it: the eleven cases of the design (UB Q3) as row 23 narrows them (only the
-// user's input in a pane sends a RESIZE or a FOCUS), and the cases row 23 adds.
+// The size rules of the pane machine on the fake core, which carries herdr-core's own size rule
+// (server/herdr-core/core.fake.ts): only the user's input in a pane sends a RESIZE or a FOCUS.
 
 const stages: Stage[] = [];
 afterEach(async () => {
@@ -1082,7 +1081,7 @@ describe("a repaint advertises the size the last viewer chose", () => {
   it("the one order left open: a choice overtaken by the reply of a repaint that left beside another viewer is not seen", async () => {
     // herdr-core lets an attach's reply overtake the event of a change made just before it: beside an idle viewer that stays, in 683
     // of 1,197 (hc 0.1.18) and 695 of 1,195 (hc 0.1.17) races where two attaches were written in one turn and the other was applied
-    // first, and in 245 of 1,197 and 594 of 1,199 in an independent run (docs/tui/parity.md has the other rates). Such an event
+    // first, and in 245 of 1,197 and 594 of 1,199 in an independent run. Such an event
     // behind the reply reads like that viewer coming and going (the case above), so the repaint is not made again: the terminal
     // keeps the older size until the next input
     const { core, stage, screen, t } = await scene();
@@ -1239,7 +1238,7 @@ describe("a repaint advertises the size the last viewer chose", () => {
 
 describe("three screens on one terminal: what holds when two of them repaint in one turn", () => {
   // On the wire another screen's repaint and a viewer's choice are the same resumed attach, so a repaint that hears one ahead of its
-  // reply cannot tell which it was: with three screens the terminal can end at an older size (docs/tui/parity.md). What holds is
+  // reply cannot tell which it was: with three screens the terminal can end at an older size. What holds is
   // pinned here, in three firing orders of the same sequence: the user types in A (80x24) beside B (110x35) and C (90x28), A's window
   // becomes 100x30, and 150 ms later all three are due in one turn
   const three = async (options: FakeCoreOptions, order: string) => {

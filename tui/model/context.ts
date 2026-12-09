@@ -1,5 +1,5 @@
 /**
- * herdr's right-click menus (docs/tui/visual-parity.md R1-R8): a pane's, a tab's and a workspace's, each with herdr's
+ * herdr's right-click menus: a pane's, a tab's and a workspace's, each with herdr's
  * entries in herdr's order. A workspace in a git checkout adds herdr's worktree entries: `New worktree` and `Delete worktree
  * checkout...` (on a worktree grouped under its repository) are done by the Ovis server, which runs git (ovis-server.ts);
  * `Open worktree...` reads the checkouts from git's own files; a repository's workspace with worktrees under it adds

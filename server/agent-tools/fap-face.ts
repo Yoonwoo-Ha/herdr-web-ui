@@ -24,7 +24,7 @@ export type FaceExecOptions = { content: ContentMessage; defer?: boolean; reques
 export interface FacePort {
   /** one of Ovis's own fap/1 calls, answered in fap/1 */
   exec(verb: string, args: Json, options?: FaceExecOptions): Promise<Json>;
-  /** A person's cards; an agent never sees a permission card (G8). */
+  /** A person's cards; an agent never sees a permission card, since only people answer permission requests. */
   cards?(session: string): Promise<FapRequest[]>;
   /** the session a thread selector names: an address, or the caller's own child by its name or a unique prefix */
   resolve(thread: string): string | Failure;
@@ -336,7 +336,7 @@ export async function faceCall(name: FapCallName, params: Json, port: FacePort):
       const state = await port.exec("read", { session, what: "state", ...(waitS !== undefined && { wait_s: waitS }) });
       if (refused(state)) return fromRefusal(state);
       const now = isRecord(state.state) ? state.state as unknown as SessionState : null;
-      // a person's own pane offers no result, and a child waiting on a card shows no text (G8): both read as none
+      // a person's own pane offers no result, and a child waiting on a person's card shows no text: both read as none
       const result = await port.exec("read", { session, what: "result", ...(params.turn !== undefined && { turn: params.turn }) });
       const transcript = await port.exec("read", { session, what: "transcript", ...(params.cursor !== undefined && { cursor: params.cursor }) });
       const ref = child ? null : (await port.exec("ls", {})).sessions;

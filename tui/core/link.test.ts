@@ -18,7 +18,7 @@ const WAIT_MS = 5000;
 const standInRun = process.env["OVIS_STANDIN_RUN"];
 /** the cases of the first block: the last block checks that the stand-in run passed every one */
 const LINK_CASES = 34;
-/** the cases the plan names (row 22), which the last block finds by name among those that passed */
+/** the named cases, which the last block finds by name among those that passed */
 const NAMED = ["EOF", "missed", "stale socket", "incompatible names the methods", "a call while offline opens no socket"];
 
 /** every method a fake core answers, for a core that leaves some out */

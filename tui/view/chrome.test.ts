@@ -235,7 +235,7 @@ describe("each visible state has its own mark, told apart without colour", () =>
     // a zoomed tab says so in its own label only
     ["zoomed", { docs: { [OVIS_LAYOUT_DOC]: { schema: 1, workspaces: [{ id: "w1", tabs: [{ id: "tab1", root: { split: "right", ratio: 0.5, first: { leaf: "t1" }, second: { leaf: "t2" } }, zoomed: "t1" }] }] } } }, "  tab Z  ", 26, 0],
     ["the Herdr app arranges this core", { docs: { [LAYOUT_DOC]: { spaces: [{ id: "w1", name: "work", tabs: [{ id: "tab1", name: "tab", root: { type: "row", children: [{ content: { terminal: "t1" } }, { content: { terminal: "t2" } }] } }] }] } } }, " the Herdr app arranges this core ", 86, 0],
-    // an empty core gets a first workspace from the loop (docs/tui/visual-parity.md E1): until then no tab, the new-tab button alone
+    // an empty core gets a first workspace from the loop: until then no tab, the new-tab button alone
     ["empty core", { terminals: [] }, " + ", 26, 0],
     ["empty core, offline", { terminals: [], link: { online: false, code: "no_core" } }, "herdr-core is not answering: hc server start (no_core)", 28, 19],
   ];

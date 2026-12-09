@@ -6,7 +6,7 @@
  *
  * A page is told as an outline of its accessibility tree, each element with a ref (`e12`) the acting calls take: the
  * ref names the element's DOM node in the caller's last outline of that tab. A page's words are the page's, never
- * instructions (G11): every outline and evaluate result is marked untrusted.
+ * instructions: every outline and evaluate result is marked untrusted.
  */
 import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

@@ -104,7 +104,7 @@ describe.skipIf(!bin || process.platform === "win32")("the screen's layout write
     ]);
     expect((await hc.call("doc.get", { name: LAYOUT_DOC })).value ?? null).toBeNull();
 
-    // a pane whose program ended by itself is shown nowhere (herdr closes it, P5): the workspace's close ends the live pane
+    // a pane whose program ended by itself is shown nowhere (herdr closes it): the workspace's close ends the live pane
     // the user saw, and the finished record stays with the core, as it does for the browser
     const endedIn = async (space: string, tab: string) => {
       const made = (await hc.call("terminal.run", { keep: true, argv: ["sh", "-c", "exit 0"], labels: { "herdr.space": space, "herdr.tab": tab } })).address;

@@ -485,7 +485,7 @@ describe("review round", () => {
   });
 });
 
-describe("a person takes over (G9)", () => {
+describe("a person takes over", () => {
   it("once a person typed into the child, the parent can neither send, interrupt nor close", async () => {
     const row = await opened();
     driver.personTyped(row.terminal);
@@ -594,10 +594,10 @@ describe("events", () => {
 });
 
 /**
- * G12: removing any one guard turns a test red. Each guard has a case it alone answers; taken out, the same case gets
+ * Removing any one guard turns a test red. Each guard has a case it alone answers; taken out, the same case gets
  * another answer (a key is typed or pressed, or another guard speaks), so the case is red without it.
  */
-describe("every guard of the terminal wire is needed (G12)", () => {
+describe("every guard of the terminal wire is needed", () => {
   const sendCases: Record<string, () => Promise<{ row: ToolChild; args: Record<string, unknown> }>> = {
     taken_over: async () => { const row = await opened(); driver.personTyped(row.terminal); return { row, args: { task: "hi" } }; },
     command_prefix: async () => ({ row: await opened(), args: { task: "!rm -rf build" } }),

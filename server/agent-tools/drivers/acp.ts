@@ -28,7 +28,7 @@ interface AcpDriverOptions {
   readonly signInNeeded: Set<string>;
   readonly events?: FapEvents;
 }
-/** The ACP wire: the keeper in an hc terminal holds the agent, Ovis is its only ACP client (docs/harness-contract.md). */
+/** The ACP wire: the keeper in an hc terminal holds the agent, Ovis is its only ACP client. */
 export class AcpDriver implements SessionDriver {
   readonly wire = "acp" as const;
   readonly turns: ChildTurns;

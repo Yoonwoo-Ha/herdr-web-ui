@@ -459,7 +459,7 @@ class Pane {
     this.fail("attach", `${kind}: ${messageOf(error)}`);
   }
 
-  /** Gives the emulator the terminal's real size (S6); false when it cannot be fed now. */
+  /** Gives the emulator the terminal's real size, as the attach reply and `size` events report it; false when it cannot be fed now. */
   private fit(attempt: Attempt): boolean {
     const actual = this.size.actual;
     if (!actual || sameSize(attempt.grid, actual)) return true;

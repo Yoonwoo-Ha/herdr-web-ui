@@ -39,7 +39,7 @@ export const LINE_SILENCE_MS = 40_000;
 /** Backoff after a failed terminal list read on a live line; after these retries, wait for a fresh change. */
 export const TERMINAL_LIST_RETRY_MS = [250, 500, 1_000] as const;
 
-/** A drain of stdin ends when no more bytes arrive within this long (probe d: one `readable` wait, repeated). */
+/** A drain of stdin ends when no more bytes arrive within this long (one `readable` wait, repeated). */
 export const DRAIN_WAIT_MS = 50;
 /** After a signal gave the terminal back, the host ends the process once its end listeners settle, or after this long. */
 export const SIGNAL_END_WAIT_MS = 2000;

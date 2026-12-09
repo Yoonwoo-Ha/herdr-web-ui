@@ -63,8 +63,8 @@
  *   is another viewer's choice of that very size, and a size heard behind the reply of a repaint
  *   that changed nothing is another viewer's later doing, as on any attach in use: neither is a
  *   sign of this repaint.
- * Three cases are left open, each until someone types or changes a window (docs/tui/parity.md says
- * what the user sees): an idle viewer whose window is exactly UNVIEWED attaching inside the pane's
+ * Three cases are left open, each until someone types or changes a window:
+ * an idle viewer whose window is exactly UNVIEWED attaching inside the pane's
  * gap, which nothing tells from nobody; a viewer attaching as a repaint leaves beside an idle viewer
  * that stays, when the core's reply overtakes that viewer's event (the repaint reads it as a later
  * choice and keeps the older size); and three or more viewers of which two repaint in one turn: on

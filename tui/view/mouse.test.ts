@@ -118,7 +118,7 @@ const RULES: [name: string, focus: string, programMouse: boolean, events: Ev[], 
   ["a click on an agent row selects its pane", "a", false, [["press", "left", 12, 0]], [[{ kind: "select", target: { kind: "pane", id: "b" } }]]],
   ["a click on the sidebar toggle runs it", "a", false, [["press", "left", 4, 0]], [[{ kind: "action", action: "toggle_sidebar" }]]],
   ["a click on the chrome's empty cells does nothing", "a", true, [["press", "left", 16, 0]], [[]]],
-  ["a right click on a tab opens its menu at the pressed cell (herdr's, R1)", "a", false, [["press", "right", 1, 0]], [[{ kind: "context", target: { kind: "tab", id: "T2" }, cell: { x: 1, y: 0 } }]]],
+  ["a right click on a tab opens its menu at the pressed cell, as herdr's does", "a", false, [["press", "right", 1, 0]], [[{ kind: "context", target: { kind: "tab", id: "T2" }, cell: { x: 1, y: 0 } }]]],
   ["a divider follows the pointer from where it was grabbed, and the release writes the last ratio", "a", false,
     [["press", "left", 10, 3], ["motion", "left", 4, 3], ["motion", "left", 6, 3], ["release", "left", 6, 3]], [
       [],
@@ -353,7 +353,7 @@ const osc52Of = (text: string): string => `\x1b]52;c;${Buffer.from(text, "utf8")
 /**
  * The host's screen as the bytes written to it draw it: every write replayed into an emulator standing in for the host
  * terminal. `text` of row `row` from column `from` to `to`; `inverted` only the cells drawn selected: with inverse video, or
- * with a mouse selection's background (herdr's look for it, docs/tui/visual-parity.md P8).
+ * with a mouse selection's background (herdr's look for it).
  */
 async function hostScreen(run: Run) {
   const made = await createEmulator({ cols: 120, rows: 40, events: {} });

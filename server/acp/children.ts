@@ -1,8 +1,8 @@
 /**
  * The ACP children this server runs: each agent Ovis drives over ACP runs under its own keeper (crates/acp-keeper) in a
- * herdr-core terminal of this PC, which sits under its parent's terminal (G1) and is labelled `ovis.acp` with the
- * child's id. The keeper's ROOT is `<state>/acp/<id>`, private to this user, and this server is the keeper's ACP client
- * (KeeperClient). Stopping the server closes the clients but leaves the keepers: a keeper keeps its turn across an Ovis
+ * herdr-core terminal of this PC, which sits under its parent's terminal, where a person sees it and can take it over,
+ * and is labelled `ovis.acp` with the child's id. The keeper's ROOT is `<state>/acp/<id>`, private to this user, and
+ * this server is the keeper's ACP client (KeeperClient). Stopping the server closes the clients but leaves the keepers: a keeper keeps its turn across an Ovis
  * restart, and the next start re-attaches to it (`restore`). Only this server's own ROOTs and the terminals they name are
  * ever touched.
  */

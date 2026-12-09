@@ -74,8 +74,8 @@ export interface Host {
   /** Ask for the current colors and cell size again after a scheme notification. */
   refreshDisplay(): void;
   /**
-   * Reads what already waits on stdin and settles once no more arrives within DRAIN_WAIT_MS (probe d's
-   * recipe). What it reads goes to `onInput` as it comes, as any input does. At once when not entered.
+   * Reads what already waits on stdin and settles once no more arrives within DRAIN_WAIT_MS (one `readable` wait,
+   * repeated: Bun hands over bytes typed during a busy turn only after the loop turns). What it reads goes to `onInput` as it comes, as any input does. At once when not entered.
    */
   drain(): Promise<void>;
 }

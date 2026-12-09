@@ -1,6 +1,6 @@
 /**
- * The G3 card (FAP design 5.1, stage 5): a person's approval for one start on another PC, asked each time. The card shows
- * on the caller's own pane through the existing card surface (GET /api/pane/prompt, the prompt watch, the waiting status)
+ * The card that approves a start on another PC (FAP design 5.1, stage 5): a person's approval for one such start, asked
+ * each time. The card shows on the caller's own pane through the existing card surface (GET /api/pane/prompt, the prompt watch, the waiting status)
  * and is answered only by POST /api/pane/prompt/answer from the owner (access.ts ownerAccess). Its id is a fresh random
  * nonce, and it is tied to exactly what it shows: one run, one PC, one harness, folder and task, under the caller's key.
  * An answer settles that card once; a start runs at most once for it. Cards are kept on disk with their outcome, so a

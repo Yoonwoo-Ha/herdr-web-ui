@@ -131,7 +131,7 @@ describe.skipIf(!bin || process.platform === "win32")("terminal fidelity through
       await run.until(new RegExp(`^[\\s\\S]{${run.output().length + 1}}`), "the left pane gone");
     }
     // the right pane grew: the prefix is the user's first key there, so the screen takes the terminal's new size
-    // (docs/tui/parity.md, P6) and attaches again; a key is the pane's again once it is live
+    // and attaches again; a key is the pane's again once it is live
     await action(run, "\x02l");
     const reattaching = /sized by another viewer|closing stream|opening terminal|loading screen/;
     for (let grid = await gridText(run.output(), 100, 30); reattaching.test(grid.split("\n")[0]!); grid = await gridText(run.output(), 100, 30)) {
