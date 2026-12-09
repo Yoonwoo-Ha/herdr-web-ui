@@ -157,7 +157,7 @@ export const RELAY_JA: Record<string, string> = {
   "Or pair with a code": "またはコードでペアリング",
   "{name} is not answering. Check that Ovis is running on it.": "{name} が応答しません - Ovis が実行中か確認してください",
   "Not approved. Ask again, then press [Approve] on {name}.": "承認されませんでした - もう一度依頼してから {name} で [承認] を押してください",
-  "This device was removed from {name}. Ask again to join it.": "この端末は {name} から削除されました - もう一度依頼してください",
+  "Ask again, then press [Approve] on {name}.": "もう一度依頼してから {name} で [承認] を押してください",
   "Sign in with the same account on the PC where Ovis runs": "Ovis を起動した PC で同じアカウントにサインインしてください",
   "Ask again": "もう一度依頼",
   "No answer from {name}": "{name} から応答がありません",

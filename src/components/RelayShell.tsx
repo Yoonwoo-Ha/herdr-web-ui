@@ -402,11 +402,15 @@ export function RelayShell(props: RelayShellProps) {
     );
   }
 
-  // #16: a signed-in device removed from a PC it had opened says so in one line, with Ask again
-  if (scoped && state.kind === "failed" && state.failure === "revoked" && props.signedIn === true && props.onAskAgain) {
+  // #16: a PC that removed this device says so on one screen, whether it ended the session or refused the next sign-in,
+  // and whether or not this page has heard of a sign-out yet, with its way back to the PC's approval: Ask again (a join
+  // the PC approves) for a device that came by its account or is signed in. A pairing with no sign-in has no join to
+  // ask: its card says to scan a new QR code on the PC, with Back
+  const byAccount = state.kind === "failed" && state.accountSignIn === true;
+  if (scoped && state.kind === "failed" && state.failure === "revoked" && (byAccount || props.signedIn === true) && props.onAskAgain) {
     return (
       <main className="relay-shell-screen" data-relay-state={stateName}>
-        <PcApprovalWait reason="removed" name={pc} onQr={qrOrCode(onCodeStart)} onAskAgain={props.onAskAgain} />
+        <PcApprovalWait reason="removed" name={pc} flow={byAccount ? "account-key" : undefined} onQr={qrOrCode(onCodeStart)} onAskAgain={props.onAskAgain} />
         <OpenState open={scan} />
       </main>
     );

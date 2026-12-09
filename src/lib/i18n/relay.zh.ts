@@ -157,7 +157,7 @@ export const RELAY_ZH: Record<string, string> = {
   "Or pair with a code": "或用代码配对",
   "{name} is not answering. Check that Ovis is running on it.": "{name} 没有应答 - 请确认 Ovis 正在运行",
   "Not approved. Ask again, then press [Approve] on {name}.": "未获批准 - 请重新请求，然后在 {name} 上点按 [批准]",
-  "This device was removed from {name}. Ask again to join it.": "此设备已从 {name} 移除 - 请重新请求",
+  "Ask again, then press [Approve] on {name}.": "请重新请求，然后在 {name} 上点按 [批准]",
   "Sign in with the same account on the PC where Ovis runs": "请在运行 Ovis 的 PC 上登录同一个账户",
   "Ask again": "重新请求",
   "No answer from {name}": "{name} 没有响应",

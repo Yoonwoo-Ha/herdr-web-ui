@@ -2405,7 +2405,8 @@ describe("#16 sweep, folded into My PCs: a signed-in front page with nothing on 
     expect(unanswered).not.toContain("Not approved");
     const removed = failed("revoked");
     expect(plain(removed)).toBe("removed");
-    expect(removed).toContain("This device was removed from Mac. Ask again to join it.");
+    expect(removed).toContain("This device was removed from Mac");
+    expect(removed).toContain('data-action="ask-again"');
     // refused before anybody was asked (a PC in no account yet, one paused after too many tries): nobody declined it
     const refused = failed("pair-unavailable");
     expect(plain(refused)).toBe("refused");
@@ -2422,5 +2423,22 @@ describe("#16 sweep, folded into My PCs: a signed-in front page with nothing on 
     const html = render({ ...props({ kind: "failed", failure: "revoked", name: "Mac", detail: null, server_id: id }), signedIn: true, onAskAgain: none });
     expect(plain(html)).toBe("removed");
     expect(html).toContain('data-action="ask-again"');
+  });
+
+  it("a device the PC removed sees one screen with its way back to the PC's approval, before and after a sign-out is known", () => {
+    // by the account's key: Ask again asks the PC to approve a join, whether this page still thinks it is signed in or not
+    const byAccount = props({ kind: "failed", failure: "revoked", accountSignIn: true, name: "Mac", detail: null, server_id: id });
+    const signedOut = render({ ...byAccount, signedIn: false, onAskAgain: none });
+    expect(render({ ...byAccount, signedIn: true, onAskAgain: none })).toBe(signedOut);
+    expect(plain(signedOut)).toBe("removed");
+    expect(signedOut).toContain("This device was removed from Mac");
+    expect(signedOut).toContain("Ask again, then press [Approve] on Mac.");
+    expect(signedOut).toContain('data-action="ask-again"');
+    // a pairing on a device with no sign-in has no join to ask: the same words, and its way back is a new QR code on the PC
+    const paired = render({ ...props({ kind: "failed", failure: "revoked", name: "Mac", detail: null, server_id: id }), signedIn: false, onAskAgain: none });
+    expect(paired).toContain(">This device was removed from Mac</h1>");
+    expect(paired).toContain("To pair again, scan a new QR code on the PC.");
+    expect(paired).toMatch(/<button[^>]*>Back<\/button>/);
+    expect(paired).not.toContain('data-action="ask-again"');
   });
 });

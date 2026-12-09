@@ -12,7 +12,8 @@ export function relayFailureDetail(detail: string | null | undefined): string | 
   return detail;
 }
 
-export type RelayFailureFlow = "new" | "join" | "typed-code" | "key-link";
+/** How this device came to the PC: the sheet's flow, a code or link pairing that waited on the PC's approval, or its account's key. */
+export type RelayFailureFlow = "new" | "join" | "typed-code" | "key-link" | "account-key";
 
 /** Failures that say this device could not reach the PC (off, silent, the relay's way down or refused): a PC's own page
  * re-checks those with the word every list of PCs uses, Check again. Any other failure (a pairing, a sign-in, the account)
@@ -57,7 +58,9 @@ export function relayFailureText(t: Translate, failure: RelayFailure, name: stri
     case "relay-unreachable": return { title: pcWordText(pcRow({ failure }).word, t), copy: t("This device could not reach the relay. Check this device's network."), detail: filtered, retry: true };
     case "relay-refused": return { title: pcWordText(pcRow({ failure }).word, t), copy: t("The relay turned this device away. Wait a minute, then try again."), detail: filtered, retry: true };
     case "needs-update": return { title: pcWordText(pcRow({ failure }).word, t), copy: t("{name} and this app speak different versions of the relay protocol. Update Ovis on the PC, then try again.", { name }), detail: filtered, retry: true };
-    case "revoked": return { title: t("This device was removed from {name}", { name }), copy: t("Its pairing was revoked on the PC, so this device's key for it is gone. To pair again, scan a new QR code on the PC."), detail: filtered, retry: false };
+    // the way back is the PC's approval either way: a join it approves for the account's key, a new QR code for a pairing
+    case "revoked": return { title: t("This device was removed from {name}", { name }), copy: flow === "account-key" ? t("Ask again, then press [Approve] on {name}.", { name })
+      : t("Its pairing was revoked on the PC, so this device's key for it is gone. To pair again, scan a new QR code on the PC."), detail: filtered, retry: false };
     case "identity-changed": return { title: t("{name} has a new identity", { name }), copy: t("The PC's relay key is not the one this device paired with, so the saved pairing cannot be trusted. Forget it, then pair again from a new QR code on the PC."), detail: filtered, retry: false };
     case "code-expired": return { title: t("That pairing code no longer works"), copy: t("The code was wrong, used up or expired. Scan a new QR code on the PC."), detail: filtered, retry: false };
     case "bad-offer": return { title: t("This pairing link is damaged"), copy: t("Part of the link is missing or changed. Scan the QR code on the PC again, or copy its link whole."), detail: filtered, retry: false };

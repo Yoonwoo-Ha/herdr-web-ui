@@ -4,7 +4,7 @@ import { shellRoute, setShellRoute } from "./shellRoute.ts";
 import { afterEach, beforeEach, expect, it, jest } from "bun:test";
 import { createElement, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { openPage as openDomPage } from "../page.fixture.ts";
+import { openPage as openDomPage, reactProps } from "../page.fixture.ts";
 import { FakeAccountService, WEB_REDIRECT } from "../../../shared/account-service-fake.ts";
 import type { HoldState } from "../../../shared/account-devices-api.ts";
 import { accountDeviceId } from "../../../shared/account-records.ts";
@@ -45,6 +45,27 @@ const store: ShellDeviceStore = {
   get: async () => undefined, list: async () => [], remove: async () => {},
   removeRow: async () => false, update: async (_id, change) => change(undefined),
 };
+
+/**
+ * What a press on the screen's `action` button runs: the click handler React rendered on that button for `props`. The
+ * screen is drawn on a page of its own, whose window the shell under test does not share, so the press runs after it.
+ */
+async function onScreen(props: RelayShellProps, action: string): Promise<() => unknown> {
+  const page = openDomPage(APP);
+  const element = Object.getOwnPropertyDescriptor(globalThis, "HTMLElement");
+  Object.defineProperty(globalThis, "HTMLElement", { configurable: true, value: page.window.HTMLElement });
+  try {
+    await page.render(createElement(SettingsProvider, null, createElement(RelayShell, props)));
+    const press = reactProps(page.one(`button[data-action="${action}"]`))["onClick"];
+    if (typeof press !== "function") throw new TypeError(`The ${action} button runs nothing`);
+    return press as () => unknown;
+  } finally {
+    try { await page.close(); } finally {
+      if (element) Object.defineProperty(globalThis, "HTMLElement", element);
+      else Reflect.deleteProperty(globalThis, "HTMLElement");
+    }
+  }
+}
 
 let browser: ReturnType<typeof createShellTestPage>;
 beforeEach(() => { browser = createShellTestPage(); browser.setVisibility("hidden"); });
@@ -784,7 +805,7 @@ it("D5: Cancel during the wait ends it: no second try comes after the minute", a
   expect({ attempts, navigations: run.navigations }).toEqual({ attempts: [true], navigations: ["/"] });
 });
 
-it("Ask again on the line that says this device was removed asks that PC to let it join, at once: it does not open the PC by the account key again", async () => {
+it("a PC that removed this account device keeps Ask again on its page, Add back's reload included, and Ask again asks it to approve a join instead of trying the account key again", async () => {
   const attempts: boolean[] = [];
   const run = await accountPc({ open: async (_offer, options) => {
     attempts.push(options?.accountOpensAll === true);
@@ -794,13 +815,18 @@ it("Ask again on the line that says this device was removed asks that PC to let 
   await run.accountStore.set("admitted_pcs", { acct_1: [run.endpoint] });
   await run.openPage();
   expect(run.current().state).toEqual(expect.objectContaining({ kind: "failed", failure: "revoked" }));
-  await run.current().onAskAgain?.();
+  // Add back on the PC's Removed row loads its page again (PagePcs.addBack): the PC refuses the account key as before,
+  // and the page says so with the same way back, never a screen whose only way leads here again
+  await run.openPage();
+  await run.settled(() => attempts.length === 2 && run.current().state.kind === "failed");
+  expect(run.current().state).toEqual(expect.objectContaining({ kind: "failed", failure: "revoked" }));
+  await (await onScreen(run.current(), "ask-again"))();
   // the PC's join, on its own page, asked at once as a launch asks it (#16): no second press
   expect(run.navigations).toEqual([expect.stringContaining(`/s/${run.serverId}/#offer=`)]);
   expect(shellRoute().join).toBe(run.serverId);
   run.land(run.navigations[0]!);
-  await run.settled(() => attempts.length === 2);
-  expect(attempts).toEqual([true, false]);
+  await run.settled(() => attempts.length === 3);
+  expect(attempts).toEqual([true, true, false]);
 });
 
 it("a new PC that ends an account session with auth_failed says the device was removed without trying to pair", async () => {

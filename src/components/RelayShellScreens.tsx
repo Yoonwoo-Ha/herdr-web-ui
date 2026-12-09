@@ -17,7 +17,7 @@ import { JoinWait } from "./JoinWait.tsx";
 import { KeyId } from "./KeyId.tsx";
 import { KeyFingerprintWait } from "./PendingKeys.tsx";
 import { approveOnLine } from "./approveOnLine.ts";
-import { relayFailureText, reachFailure } from "./relayFailureText.ts";
+import { relayFailureText, reachFailure, type RelayFailureFlow } from "./relayFailureText.ts";
 import { CodeEntry, ReadyCheckpoint, type RelayShellProps } from "./RelayShell.tsx";
 import { canScanQr } from "./RelayAddPc.tsx";
 import { SheepMascot } from "./SheepMascot.tsx";
@@ -31,11 +31,14 @@ export type PlainReason = "allow" | "type" | "off" | "declined" | "refused" | "u
  * this number, turn Ovis on, ask again after a decline, a refusal or a removal), the number when the join shows one, and under it
  * the PC screen's QR way in (a code in a browser). No tabs, no banner, no list.
  */
-export function PcApprovalWait({ reason, name, digits = null, onQr, onCheck, onAskAgain }: {
+export function PcApprovalWait({ reason, name, digits = null, flow, onQr, onCheck, onAskAgain }: {
   readonly reason: PlainReason; readonly name: string | null; readonly digits?: string | null;
+  /** for a removal: how this device came to the PC, which says its way back (relayFailureText) */
+  readonly flow?: RelayFailureFlow | undefined;
   readonly onQr: () => void; readonly onCheck?: (() => void) | undefined; readonly onAskAgain?: (() => void) | undefined;
 }) {
   const t = useT();
+  const removed = reason === "removed" ? relayFailureText(t, "revoked", name ?? t("this PC"), null, flow) : null;
   const line = (() => {
     switch (reason) {
       case "allow": return t("Press [Approve] on {name}", { name: name ?? t("this PC") });
@@ -45,7 +48,7 @@ export function PcApprovalWait({ reason, name, digits = null, onQr, onCheck, onA
       // the PC turned the request down before anybody was asked (in no account yet, paused after too many tries): nobody declined it
       case "refused": return t("{name} cannot take this device yet", { name: name ?? t("this PC") });
       case "unanswered": return t("No answer from {name}", { name: name ?? t("this PC") });
-      case "removed": return t("This device was removed from {name}. Ask again to join it.", { name: name ?? t("this PC") });
+      case "removed": return removed!.title;
       default: {
         const exhaustive: never = reason;
         return exhaustive;
@@ -58,6 +61,7 @@ export function PcApprovalWait({ reason, name, digits = null, onQr, onCheck, onA
     <div className="relay-shell account-centered relay-approval-wait" data-approval-wait={name === null && reason === "off" ? "no-pc" : reason === "allow" || reason === "type" ? "pc" : reason}>
       {name !== null && <h1 className="relay-shell-title">{name}</h1>}
       <p className={problem ? "relay-shell-copy add-pc-problem" : "relay-shell-copy"} role={problem ? "alert" : "status"}>{line}</p>
+      {removed !== null && <p className="relay-shell-copy">{removed.copy}</p>}
       {digits !== null && digits !== "" && <p className="relay-shell-digits" aria-label={digits.split("").join(" ")}>{`${digits.slice(0, 3)} ${digits.slice(3)}`}</p>}
       {waiting && <div className="relay-shell-wait"><div className="boot-spinner" aria-hidden="true" /></div>}
       {onAskAgain && <button type="button" className="btn btn-primary" data-action="ask-again" onClick={onAskAgain}>{t("Ask again")}</button>}
