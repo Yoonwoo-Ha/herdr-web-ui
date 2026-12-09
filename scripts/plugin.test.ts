@@ -39,6 +39,17 @@ async function run(command: string, extra: Record<string, string | undefined> = 
 /** Preloaded into each command and the Bun processes it starts: stops them at a real port (scripts/real-ports-guard.ts). */
 const GUARD = join(import.meta.dir, "real-ports-guard.ts");
 
+/**
+ * Gone, or exited and not yet reaped by whatever adopted it: stop counts a zombie as gone, and signal 0
+ * still reaches one; without /proc (macOS) signal 0 is all there is.
+ */
+function expectGone(pid: number): void {
+  if (existsSync("/proc/self/stat")) {
+    const stat = (() => { try { return readFileSync(`/proc/${pid}/stat`, "utf8"); } catch { return null; } })();
+    expect(stat === null ? "gone" : stat.slice(stat.lastIndexOf(")") + 2).split(" ")[0]).toMatch(/^(gone|Z)$/);
+  } else expect(() => process.kill(pid, 0)).toThrow();
+}
+
 /** KEY=VALUE lines, as scripts/plugin.ts reads its settings files. */
 const settingsIn = (file: string): Record<string, string> => !existsSync(file) ? {} : Object.fromEntries(readFileSync(file, "utf8").split("\n")
   .map((line) => line.trim()).filter((line) => line !== "" && !line.startsWith("#") && line.indexOf("=") > 0)
@@ -609,7 +620,7 @@ describe.skipIf(process.platform === "win32")("the Rust launcher", () => {
     expect(readFileSync(join(scratch, "state", "server.log"), "utf8")).toContain(`The Rust launcher (pid ${launcherPid}) runs Ovis in place of the TypeScript launcher`);
     const stopped = await run("stop", { HERDR_PLUGIN_ROOT: root, PORT: port });
     expect([stopped.exitCode, stopped.out]).toEqual([0, `stopped Ovis (pid ${launcherPid})\n`]);
-    expect(() => process.kill(launcherPid, 0)).toThrow();
+    expectGone(launcherPid);
   });
 
   it("leaves no launcher running, and records none, in place of a server the plugin does not record", async () => {
@@ -743,12 +754,7 @@ describe("starts at the same moment", () => {
       const stopped = await run("stop", { HERDR_PLUGIN_ROOT: root, PORT: port });
       expect(stopped.exitCode, stopped.err).toBe(0);
       expect(stopped.out).toContain(`stopped Ovis (pid ${pid})`);
-      // gone, or exited and not yet reaped by whatever adopted it: stop counts a zombie as gone, and
-      // signal 0 still reaches one; without /proc (macOS) signal 0 is all there is
-      if (existsSync("/proc/self/stat")) {
-        const stat = (() => { try { return readFileSync(`/proc/${pid}/stat`, "utf8"); } catch { return null; } })();
-        expect(stat === null ? "gone" : stat.slice(stat.lastIndexOf(")") + 2).split(" ")[0]).toMatch(/^(gone|Z)$/);
-      } else expect(() => process.kill(pid, 0)).toThrow();
+      expectGone(pid);
     } finally {
       for (const { pid } of servers) try { process.kill(-pid, "SIGKILL"); } catch {}
       listener.stop(true);
