@@ -5,8 +5,11 @@ export interface PcOpenHere {
   readonly keyed: boolean;
 }
 
-/** `off`: the account has not heard from it lately (myPcs `offline`), so it is off until a check answers */
-export type AccountTarget = ProbeTarget & { readonly off?: true };
+/**
+ * `off`: the account has not heard from it lately (myPcs `offline`), so it is off until a check answers. `lastSeenAt`: a
+ * joined PC's last check-in, null before its first, so its link row says what the account's own row says (accountRowFacts).
+ */
+export type AccountTarget = ProbeTarget & { readonly off?: true; readonly lastSeenAt?: string | null };
 export type PcOpenReason = "no_key" | "not_trusted";
 export type PcOpenability = { readonly open: true; readonly target: AccountTarget } | { readonly open: false; readonly reason: PcOpenReason };
 
@@ -21,5 +24,6 @@ export function pcOpenability(pc: MyPc, here: PcOpenHere): PcOpenability {
   // myPcs keeps a route only when its key is the one the PC's id names.
   const route = pc.accountOpen === true ? pc.join ?? pc.accountRoute : undefined;
   if (route === undefined) return { open: false, reason: "not_trusted" };
-  return { open: true, target: { server_id: pc.server_id, server_public_key: route.server_public_key, relay: route.relay, name: pc.name, ...(accountLaunchOff(pc) ? { off: true as const } : {}) } };
+  return { open: true, target: { server_id: pc.server_id, server_public_key: route.server_public_key, relay: route.relay, name: pc.name, ...(accountLaunchOff(pc) ? { off: true as const } : {}),
+    ...(pc.joined === true ? { lastSeenAt: pc.last_seen_at } : {}) } };
 }

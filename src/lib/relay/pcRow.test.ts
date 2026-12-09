@@ -2,6 +2,28 @@ import { expect, it } from "bun:test";
 import type { MyPc } from "../account/myPcs.ts";
 import { pcRow } from "./pcRow.ts";
 
+it("says Checking for a newly joined PC until its first relay finding", () => {
+  const pc = { listed: true, joined: true, last_seen_at: null } as const;
+  expect(pcRow({ pc }).word).toBe("checking");
+  expect(pcRow({ pc, probe: { kind: "checking" } }).word).toBe("checking");
+  expect(pcRow({ pc, probe: { kind: "answered", route: "relay", rttMs: 8 } }).word).toBe("on");
+  expect(pcRow({ pc, probe: { kind: "offline", reason: "pc" } }).word).toBe("off");
+  expect(pcRow({ pc: { ...pc, last_seen_at: "2026-12-01" } }).word).toBe("seen");
+  expect(pcRow({ pc, unread: true }).word).toBe("unknown");
+});
+
+it("draws no running check and offers Check again for a newly joined PC while no check of it is under way", () => {
+  const pc = { listed: true, joined: true, last_seen_at: null } as const;
+  // the sweep skipped it (budget, a refused relay, no shared locks): nothing runs, so the person can start one
+  const idle = pcRow({ pc, canRecheck: true });
+  expect([idle.word, idle.dot, idle.actions.recheck]).toEqual(["checking", undefined, true]);
+  const running = pcRow({ pc, canRecheck: true, probe: { kind: "checking" } });
+  expect([running.word, running.dot, running.actions.recheck]).toEqual(["checking", "checking", false]);
+  // the account's own pending check of a PC is under way: its row keeps the running dot and no button
+  const asking = pcRow({ accountCheck: { state: undefined, adding: false }, canRecheck: true });
+  expect([asking.word, asking.dot, asking.actions.recheck]).toEqual(["checking", "checking", false]);
+});
+
 it("keeps the live finding while rechecking a newly listed PC", () => {
   const pc = {
     server_id: "desk", name: "Desk", paired: false, offline: true, outdated: false,

@@ -177,8 +177,9 @@ describe("listedPcStateText", () => {
   const t = (key: string) => key;
 
   it("says a listed PC is in the account where no pairing can tell whether it waits for an approval", () => {
-    expect(listedPcStateText(pc({ joined: true }), t as never)).toBe("In your account");
-    expect(accountPcStateText(pc({ joined: true }), t as never)).toBe("Needs approval");
+    // joined but never checked in: Checking… until its first check, as every list says it, then the pairing fact
+    expect(listedPcStateText(pc({ joined: true }), t as never)).toBe("Checking… · In your account");
+    expect(accountPcStateText(pc({ joined: true }), t as never)).toBe("Checking… · Needs approval");
   });
 
   // r14b: an SSH add refused for an old sign-in left the PC listed, and this list already said it was in the account

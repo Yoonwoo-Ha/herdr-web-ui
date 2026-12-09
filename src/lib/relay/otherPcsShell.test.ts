@@ -39,10 +39,10 @@ describe("the account's PCs the sidebar lists (shellOtherPcs, pcOpenability)", (
   };
 
   it("opens a row by the account key when the account's read answered", async () => {
-    expect(await listed(null)).toEqual([{ server_id: row.server_id, name: "Desk", relay: "wss://relay.example", server_public_key: "server-key", open: true, off: false }]);
+    expect(await listed(null)).toEqual([{ server_id: row.server_id, name: "Desk", relay: "wss://relay.example", server_public_key: "server-key", open: true, off: false, lastSeenAt: row.last_seen_at }]);
   });
 
-  it("opens none by the account key from the rows a failed read kept, and says why", async () => {
+  it("keeps the verified route but not the last seen fact when the account read fails", async () => {
     expect(await listed("The account service could not be reached.")).toEqual([{ server_id: row.server_id, name: "Desk", relay: "wss://relay.example", server_public_key: "server-key", open: true, off: false }]);
   });
 

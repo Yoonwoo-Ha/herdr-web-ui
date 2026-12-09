@@ -14,5 +14,6 @@ export function machineStatusDot(machine: Machine, row = pcRow({ session: pcSess
   const id = machine.relay?.server_id ?? machine.server_id;
   const account = id === undefined ? undefined : directory?.get(id);
   if (account && (row.dot === undefined || (row.word === "disconnected" && account.row.dot === undefined))) return null;
-  return row.dot ?? "offline";
+  // a newly joined PC no check of runs yet (pcRow's idle Checking…) waits for one: never drawn as an off PC
+  return row.dot ?? (row.word === "checking" ? "checking" : "offline");
 }

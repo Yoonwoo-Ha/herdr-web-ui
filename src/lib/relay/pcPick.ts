@@ -18,14 +18,15 @@ export function openablePcs(devices: readonly RelayDevice[]): RelayDevice[] {
  * pcOpenability's: a row that does not open says why. A pairing here that never finished lists nothing of its own, so its
  * PC is listed here, and the account key opens it (change 8).
  */
-export function accountOtherRows(pcs: readonly MyPc[], here: PcOpenHere & { readonly devices: readonly RelayDevice[] }): AccountOtherPc[] {
+export function accountOtherRows(pcs: readonly MyPc[], here: PcOpenHere & { readonly devices: readonly RelayDevice[]; readonly unread?: boolean }): AccountOtherPc[] {
   return pcs.flatMap((pc): AccountOtherPc[] => {
     if (pc.joined !== true || pc.join === undefined) return [];
     // a pairing here lists it already (this device's own rows)
     const saved = here.devices.find((device) => device.server_id === pc.server_id);
     if (pc.paired || (saved !== undefined && saved.device_id !== null)) return [];
     const { open: openability } = pcRow({ pc, here });
-    const row = { server_id: pc.server_id, name: pc.name, relay: pc.join.relay, server_public_key: pc.join.server_public_key, off: accountLaunchOff(pc) };
+    const row = { server_id: pc.server_id, name: pc.name, relay: pc.join.relay, server_public_key: pc.join.server_public_key, off: accountLaunchOff(pc),
+      ...(here.unread ? {} : { lastSeenAt: pc.last_seen_at }) };
     return [openability.open ? { ...row, open: true } : { ...row, open: false, reason: openability.reason }];
   });
 }

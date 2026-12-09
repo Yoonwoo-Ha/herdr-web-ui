@@ -144,7 +144,7 @@ export function shellOtherPcs({ label, directSocket, directTailnet, account, ope
           const view = account?.state, signedIn = account?.signedInAs, key = account?.openKey ?? null;
           if (mine !== reads) return false;
           const directory = view?.kind === "signed-in" && view.pcs !== null && signedIn !== undefined
-            ? { pcs: view.pcs, account: signedIn.account } : null;
+            ? { pcs: view.pcs, account: signedIn.account, unread: view.error !== null } : null;
           // Discard signed-out rows even if reading this device's pairing next fails.
           if (directory === null) clear();
           const devices = pageId !== null || directory !== null ? await indexedDeviceStore.list() : [];
@@ -164,7 +164,7 @@ export function shellOtherPcs({ label, directSocket, directTailnet, account, ope
           // A failed read can keep this account’s verified routes; the PC still decides whether the key opens it.
           const { pcs } = directory;
           byAccount = new Map(key === null ? [] : accountOpenablePcs(pcs).map((target) => [target.server_id, { target, account: directory.account }]));
-          accountRows = accountOtherRows(pcs, { devices, keyed: key !== null });
+          accountRows = accountOtherRows(pcs, { devices, keyed: key !== null, unread: directory.unread });
           rowsFor = directory.account;
           return true;
         },

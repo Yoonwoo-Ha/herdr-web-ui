@@ -9,6 +9,8 @@ import type { AccountPcState } from "../lib/api.ts";
 import { sweepLocks } from "../lib/relay/pcSweepLocks.fixture.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { pcRow } from "../lib/relay/pcRow.ts";
+import { accountOpenablePcs, accountOtherRows } from "../lib/relay/pcPick.ts";
+import { windowLinkPcs } from "../lib/account/desktopPcs.ts";
 import { pcSession } from "../lib/relay/pcSession.ts";
 import * as probes from "../lib/relay/pcStatus.ts";
 import type { PcStatus } from "../lib/relay/pcStatus.ts";
@@ -98,6 +100,37 @@ it("link rows: a failed session and a missing account key outrank the probe with
   const failures = new Map<string, RelayFailure>([[id, "pc-unresponsive"]]);
   renders(<ShellPcs {...props} failures={failures} />, selector, "Could not reach this machine", ["Check again"]);
   renders(<ShellPcs {...props} failures={failures} reasons={new Map([[id, "no_key"]])} />, selector, "On");
+});
+
+it("the My PCs list and drawer say Checking for a newly joined PC, with or without a sweep under way", () => {
+  const pc = { ...desk, last_seen_at: null, accountOpen: true } satisfies MyPc;
+  const pcs = accountOtherRows([pc], { devices: [], keyed: true });
+  const checking = new Map<string, PcStatus>([[id, { kind: "checking" }]]);
+  // no check under way offers one; a running check offers none
+  for (const [status, actions] of [[new Map<string, PcStatus>(), ["Check again"]], [checking, []]] as const) {
+    renders(<MyPcs devices={[]} accountPcs={[pc]} checked={status} phone={phone} />, ".my-pc-state", "Checking…");
+    renders(<ShellPcs pcs={pcs} status={status} accountOff={new Set()} recheck={noop} />, ".shell-pc-off > span:first-child", "Checking…", [...actions]);
+  }
+});
+
+it("the desktop window's link row, PC switch and Settings say one word before the first check, for a PC seen lately and one never checked in", async () => {
+  const fresh = "b".repeat(32);
+  const pcs: MyPc[] = [{ ...desk, accountOpen: true }, { ...desk, server_id: fresh, name: "Fresh", last_seen_at: null, accountOpen: true }];
+  // the window's first check of Desk is under way; Fresh's has not started yet
+  const status = new Map<string, PcStatus>([[id, { kind: "checking" }]]);
+  const roster: Machine[] = [{ ...machine, id: "here", kind: "local", name: "Local", server_id: "c".repeat(32) } as Machine];
+  page.window.happyDOM.setViewport({ width: 390, height: 844 });
+  await view(<PagePcs shown desktop={{ fallbackFor: () => false, pcs: windowLinkPcs(accountOpenablePcs(pcs)), failures: new Map(), status, accountOff: new Set(), signInAgain: null, account: "acct", remove: noop, restore: noop, recheck: noop }}>
+    <HeaderPcSwitch name="Local" className="test" machines={roster} selectedMachineId="here" onPick={noop} />
+    {tree(roster)}
+    <ul>{pcs.map((pc) => <SettingsAccountRow key={pc.server_id} pc={pc} />)}</ul>
+  </PagePcs>);
+  const link = (serverId: string) => page.one(`a[href="/s/${serverId}/"]`).closest("li")!.querySelector(".shell-pc-off > span")?.textContent?.split(" · ")[0];
+  const settingsWords = [...page.container.querySelectorAll("li.devices-row .settings-description")].map((el) => el.textContent?.split(" · ")[0]);
+  await act(async () => page.one<HTMLButtonElement>(".pc-switch").click());
+  const switchWord = (serverId: string) => document.querySelector(`[data-item="link:${serverId}"] .row-sheet-hint`)?.textContent;
+  expect({ link: [link(id), link(fresh)], switch: [switchWord(id), switchWord(fresh)], settings: settingsWords })
+    .toEqual({ link: ["Seen recently", "Checking…"], switch: ["Seen recently", "Checking…"], settings: ["Seen recently", "Checking…"] });
 });
 
 it("the tree reads its actual relay session, not the directory or a synthetic check", async () => {
@@ -262,6 +295,15 @@ it("gives Settings, the header switch and the map the same non-reach word for ma
   const map = buildOrbitModel({ machines, devices: [], relayStatus: null, watching: false, guest: false, t: (key, vars) => translate("en", key, vars), rowOf: (pc) => pcRow({ session: pcSession(pc) }), links: [] });
   expect([page.one(".settings-description").textContent, document.querySelector(`[data-item="pc:${id}"] .menu-item-hint, [data-item="pc:${id}"] .row-sheet-hint`)?.textContent,
     map.nodes.find(node => node.targetId === id)?.state]).toEqual(["Disconnected", "Disconnected", "Disconnected"]);
+});
+
+it("the map draws a newly joined PC no check of runs as Checking…, never as an off PC", () => {
+  const folded: Machine = { ...machine, id: `shell-pc-${id}`, relay: { server_id: id, relay: "wss://relay.example" }, state: "disconnected" };
+  const machines = [{ ...machine, id: "here", name: "Local" }, folded];
+  const idle = (pc: Machine) => pcRow({ session: pcSession(pc), pc: { listed: true, joined: true, last_seen_at: null }, canRecheck: true });
+  const node = buildOrbitModel({ machines, devices: [], relayStatus: null, watching: false, guest: false, t: (key, vars) => translate("en", key, vars), rowOf: idle, links: [] })
+    .nodes.find((n) => n.targetId === folded.id);
+  expect([node?.state, node?.offline, node?.route]).toEqual(["Checking…", false, "unknown"]);
 });
 
 /** The PC `machine` in Settings' list, in the sidebar's tree and on the map, drawn from the same page facts: each one's word and dot. */
@@ -572,6 +614,34 @@ it("shows the same reachability on the map and list for a PC with no registered 
     expect([word, dot]).toEqual(["On", "ready"]);
     expect(drawn.map).toEqual([`${pc.name}, ${word}, Relay`, dot, word]);
   } finally { await page.render(null); installOtherPcs(null); probe.mockRestore(); saved.mockRestore(); }
+});
+
+// Before any check: what the account says of the PC (never checked in, heard from lately, not heard from for hours) is
+// the one word its folded tree, its link row and My PCs all say
+it.each([
+  { account: "a PC that has never checked in", off: false, lastSeenAt: null, word: "Checking…" },
+  { account: "a PC heard from lately", off: false, lastSeenAt: seen, word: "Seen recently" },
+  { account: "a PC not heard from for hours", off: true, lastSeenAt: "2026-12-06T09:00:00Z", word: "Off" },
+])("a folded tree, the link row and My PCs say one word before any check for $account", async ({ off, lastSeenAt, word }) => {
+  page.window.history.replaceState({}, "", `/s/${"c".repeat(32)}/`);
+  document.head.insertAdjacentHTML("beforeend", '<meta name="ovis-shell" content="relay">');
+  const saved = spyOn(indexedDeviceStore, "list").mockResolvedValue([]);
+  // no check settles while the rows are read: each stays before its first check
+  const probe = spyOn(probes, "checkPc").mockReturnValue(new Promise(() => {}));
+  const row = { server_id: id, name: "NewPC", relay: "wss://relay.example", server_public_key: "key", open: true, off, lastSeenAt };
+  const others = new OtherPcs({ hidden: () => false, onVisibility: () => noop, setTimeout: () => noop, storage: null, foldKey: key => key,
+    open: () => new Promise(() => {}), events: () => noop, account: { read: async () => true, rows: () => [row] } });
+  await others.readAccount();
+  installOtherPcs(others);
+  try {
+    renders(<ShellPcs pcs={[row]} status={new Map()} accountOff={new Set(off ? [id] : [])} recheck={noop} />, ".shell-pc-off > span:first-child", word, off || lastSeenAt === null ? ["Check again"] : []);
+    renders(<MyPcs devices={[]} accountPcs={[{ ...desk, offline: off, last_seen_at: lastSeenAt }]} checked={new Map()} phone={phone} />, ".my-pc-state", word);
+    const folded: Machine = { ...machine, id: `shell-pc-${id}`, name: "NewPC", relay: { server_id: id, relay: "wss://relay.example" }, state: "disconnected" };
+    for (const shown of [false, true]) {
+      await view(<PagePcs shown={shown}>{tree([folded])}</PagePcs>);
+      expect(page.one('[aria-label="PC NewPC"] .machine-state').textContent?.split(" · ")[0]).toBe(word);
+    }
+  } finally { await page.render(null); others.dispose(); installOtherPcs(null); probe.mockRestore(); saved.mockRestore(); }
 });
 
 it("keeps an account twin without a trusted route as a link next to its namesake tree", async () => {

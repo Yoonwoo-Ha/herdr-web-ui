@@ -113,7 +113,8 @@ export interface RelayTabPc {
  * (`status`, RelayShell); an account PC's check that settled (`checked`). Then the account: too old needs an update, off
  * is off, and one it heard from in the last 15 minutes was seen recently, never on: only a check says on, which is what
  * the sidebar's rows go by too. That holds whether or not this phone is let into it yet (its own page asks for that), and
- * for a pairing of this phone's that the directory lists; one the account never heard from, or does not list, gets no word. One
+ * for a pairing of this phone's that the directory lists. A newly joined PC waits for its first finding; a PC with no
+ * finding that has not joined or is not listed gets no word. One
  * that turned this phone away as removed (`removed`, shellState removedPcs) says so, never on, until this phone opens it
  * again, and is left out once forgotten from the list; one whose pairing that removal forgot is still listed, by the name
  * its removal kept (`removals`, removedPcs.removedPairingPcs). While the account cannot be read now (`unread`: no internet, or

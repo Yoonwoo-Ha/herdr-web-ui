@@ -88,8 +88,14 @@ const loadDeps = async (): Promise<KeyPcsDeps> => {
   };
 };
 
+/** The PCs the window's key opens, as its link rows list them (DesktopKeyPcs `pcs`). */
+export function windowLinkPcs(targets: readonly AccountTarget[]): DesktopKeyPcs["pcs"] {
+  return targets.map((pc) => ({ server_id: pc.server_id, name: pc.name ?? null, ...(pc.lastSeenAt === undefined ? {} : { lastSeenAt: pc.lastSeenAt }) }));
+}
+
 export interface DesktopKeyPcs {
-  readonly pcs: readonly { readonly server_id: string; readonly name: string | null }[];
+  /** `lastSeenAt`: a joined PC's last check-in (AccountTarget), for its link row's word before a check */
+  readonly pcs: readonly { readonly server_id: string; readonly name: string | null; readonly lastSeenAt?: string | null }[];
   readonly status: ReadonlyMap<string, PcStatus>;
   readonly failures: ReadonlyMap<string, RelayFailure>;
   readonly awaitingRegistration?: ReadonlySet<string>;
@@ -301,7 +307,7 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
     },
   });
 
-  const pcs = useMemo(() => listedTargets.map((pc) => ({ server_id: pc.server_id, name: pc.name ?? null })), [listedTargets]);
+  const pcs = useMemo(() => windowLinkPcs(listedTargets), [listedTargets]);
   const accountOff = useMemo(() => new Set(targets.flatMap((pc) => pc.off === true ? [pc.server_id] : [])), [targets]);
   return {
     pcs,

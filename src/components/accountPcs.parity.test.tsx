@@ -108,7 +108,7 @@ it("reads the page's account rows when Settings finds a sign-in after page load"
     expect(list).not.toHaveBeenCalled();
     account = "acct"; // The sign-in was stored without a focus or session event on this page.
     await draw(true);
-    expect(words(page).settings).toEqual([["Desk", "Unknown"], ["Lab", "Unknown"]]);
+    expect(words(page).settings).toEqual([["Desk", "Checking…"], ["Lab", "Checking…"]]);
     await draw(true);
     expect(list).toHaveBeenCalledTimes(1);
   } finally {
@@ -191,7 +191,7 @@ it("waits for this PC's identity and excludes the hosted, roster and freshly res
       <RelayOrbitMap machines={roster} devices={devices} relayStatus={null} guest={false} watching selectedTarget={null} onSelectTarget={noop} />
     </PagePcs></SettingsProvider>);
     const expectRows = (names: readonly string[]) => {
-      const rows = names.map(name => [name, "Unknown"]);
+      const rows = names.map(name => [name, "Checking…"]);
       expect(words(page)).toEqual({ sidebar: rows, settings: rows, map: rows });
     };
     readRoster.mockResolvedValueOnce([]);

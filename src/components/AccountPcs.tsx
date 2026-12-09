@@ -137,7 +137,8 @@ export function AccountSignIn({
 function accountDescription(row: PcRow, pc: MyPc, pairing: string, t: ReturnType<typeof useT>): string {
   if (row.word === "unknown") return pairing;
   const word = pcWordText(row.word, t);
-  const detail = row.word === "seen" ? pairing : row.word === "off" ? outOfReachReason(row, pc.last_seen_at, t) : null;
+  // Seen recently and Checking… both say no check has settled yet, so the pairing fact still follows the word
+  const detail = row.word === "seen" || row.word === "checking" ? pairing : row.word === "off" ? outOfReachReason(row, pc.last_seen_at, t) : null;
   return detail ? `${word} · ${detail}` : word;
 }
 
