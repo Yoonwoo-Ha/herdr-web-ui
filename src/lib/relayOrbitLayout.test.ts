@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import type { PairedDevice } from "../../shared/access.ts";
 import type { Machine } from "../../shared/machines.ts";
-import type { HerdrPane, RelayStatus } from "../../shared/protocol.ts";
+import type { RelayStatus } from "../../shared/protocol.ts";
 import { GLOBAL_RELAY, SEOUL_RELAY } from "../../shared/relay-regions.ts";
 import { machineStatusDot } from "../components/machineStatusDot.ts";
 import { orbitCounts, orbitInventory } from "./orbitInventory.ts";
@@ -30,20 +30,6 @@ import {
 /** A PC's row from its session alone: what the list says of a PC this page has no check of. */
 const sessionRow = (machine: Machine) => pcRow({ session: pcSession(machine) });
 const t = (key: string, vars?: Record<string, string | number>) => translate("en", key, vars);
-
-function makePane(agent: string, status: HerdrPane["agent_status"]): HerdrPane {
-  return {
-    pane_id: `${agent}-${status}`,
-    workspace_id: "ws-1",
-    tab_id: "tab-1",
-    terminal_id: "term-1",
-    focused: false,
-    revision: 1,
-    agent,
-    display_agent: agent,
-    agent_status: status,
-  };
-}
 
 function makeMachine(partial: Partial<Machine> & Pick<Machine, "id" | "name" | "kind">): Machine {
   return {
@@ -141,10 +127,6 @@ describe("buildOrbitModel", () => {
         kind: "relay",
         route: "relay",
         relay: { server_id: "a".repeat(32), relay: SEOUL_RELAY },
-        snapshot: {
-          workspaces: [],
-          panes: [makePane("Claude", "working"), makePane("Codex", "blocked")],
-        } as unknown as Machine["snapshot"],
       }),
       makeMachine({
         id: "mbp",
@@ -193,8 +175,6 @@ describe("buildOrbitModel", () => {
     const gpu = model.nodes.find((node) => node.targetId === "gpu")!;
     expect(gpu.connected).toBe(true);
     expect(gpu.route).toBe("relay");
-    expect([gpu.working, gpu.blocked]).toEqual([1, 1]);
-    expect(gpu.agents.map((a) => `${a.label}:${a.state}`)).toEqual(["Codex:blocked", "Claude:working"]);
 
     const phone = model.nodes.find((node) => node.targetId === "d-phone")!;
     expect(phone.connected).toBe(true);
@@ -391,14 +371,6 @@ describe("buildOrbitModel", () => {
     expect([model.center.connectedCount, green]).toEqual([2, 2]);
   });
 
-  it("draws a session's agents only while its row says nothing against it", () => {
-    const busy = makeMachine({ id: "busy", name: "busy", kind: "relay", snapshot: { workspaces: [], panes: [makePane("Claude", "working")] } as unknown as Machine["snapshot"] });
-    const agentsWith = (row: ReturnType<typeof pcRow>) => buildOrbitModel({ rowOf: () => row, links: [], machines: [makeMachine({ id: "local", name: "Desk", kind: "local" }), busy], devices: [], relayStatus: onlineRelay, watching: false, guest: false, t }).nodes[0]!.agents.length;
-    expect(agentsWith(sessionRow(busy))).toBe(1);
-    // a kept open failure over a roster that still says connected: the stale session's agents are not drawn
-    expect(agentsWith(pcRow({ session: pcSession(busy), failure: "pc-unresponsive" }))).toBe(0);
-  });
-
   it("leaves a device the account let in, seen by a Portal visitor, neither connected nor offline", () => {
     const model = buildOrbitModel({
       rowOf: sessionRow, links: [],
@@ -441,9 +413,6 @@ describe("layoutOrbit", () => {
       name: `pc-${index}`,
       kind: "ssh",
       state: index === count - 1 ? "connected" : "disconnected",
-      snapshot: index === count - 1
-        ? ({ workspaces: [], panes: [makePane("Claude", "blocked")] } as unknown as Machine["snapshot"])
-        : null,
     }),
   );
   const modelOf = (machines: Machine[]) => buildOrbitModel({
@@ -470,43 +439,39 @@ describe("layoutOrbit", () => {
         ? pcRow({ probe: { kind: "offline", reason: "pc" } }) : pcRow({}),
     });
 
-    const drawn = layoutOrbit(model.nodes, width, 320, { compact, showAgents: false, limit: INLINE_ORBIT_NODES });
+    const drawn = layoutOrbit(model.nodes, width, 320, { compact, limit: INLINE_ORBIT_NODES });
 
     expect(drawn.nodes.map(({ node }) => node.targetId)).toEqual(compact
       ? ["current", "pc-0", "pc-1", "pc-2", "pc-3", "pc-4"]
       : ["current", "pc-0", "pc-1", "pc-2", "pc-3", "pc-4", "pc-5", "stale-0"]);
   });
 
-  it("draws only as many nodes as fit, the busy ones first, and says how many it left to the list", () => {
-    const compact = layoutOrbit(modelOf(disconnected(9)).nodes, 360, 600, { compact: true, showAgents: true });
+  it("draws only as many nodes as fit, the connected PC first, and says how many it left to the list", () => {
+    const compact = layoutOrbit(modelOf(disconnected(9)).nodes, 360, 600, { compact: true });
     expect(compact.nodes).toHaveLength(COMPACT_NODE_LIMIT);
     expect(compact.foldedCount).toBe(9 - COMPACT_NODE_LIMIT);
-    const busy = compact.nodes.find((placed) => placed.node.targetId === "pc-8")!;
-    expect(busy.agents).toHaveLength(1);
+    expect(compact.nodes[0]?.node.targetId).toBe("pc-8");
 
-    const wide = layoutOrbit(modelOf(disconnected(45)).nodes, 960, 800, { compact: false, showAgents: false });
+    const wide = layoutOrbit(modelOf(disconnected(45)).nodes, 960, 800, { compact: false });
     expect(wide.nodes).toHaveLength(MAX_ORBIT_NODES);
     expect(wide.foldedCount).toBe(5);
     expect(wide.nodes.some((placed) => placed.node.targetId === "pc-44")).toBe(true);
 
-    expect(layoutOrbit(modelOf(disconnected(5)).nodes, 360, 600, { compact: true, showAgents: false }).foldedCount).toBe(0);
+    expect(layoutOrbit(modelOf(disconnected(5)).nodes, 360, 600, { compact: true }).foldedCount).toBe(0);
   });
 
   it("keeps a failed open and PCs needing attention on a compact map, breaking twin ties by list order", () => {
     const pc = (id: string, fields: Partial<Machine> = {}) => makeMachine({ id, name: id, kind: "ssh", ...fields });
-    const snapshot = (status: "working" | "blocked"): NonNullable<Machine["snapshot"]> => ({
-      workspaces: [], panes: [makePane("Claude", status)], tabs: [], agents: [], layouts: [], protocol: 1, version: "test",
-    });
     const machines = [
       pc("off-first", { state: "disconnected" }),
       pc("plain"),
-      pc("working", { snapshot: snapshot("working") }),
+      pc("another"),
+      pc("also-on"),
       pc("twin-z", { name: "Twin", server_id: "a".repeat(32) }),
       pc("twin-a", { name: "Twin", server_id: "b".repeat(32) }),
       pc("checking", { state: "reconnecting" }),
       pc("off-last", { state: "disconnected" }),
       pc("needs-you", { state: "disconnected", action_required: "setup" }),
-      pc("blocked", { snapshot: snapshot("blocked") }),
       pc("failed-open"),
     ];
     const draw = (order: readonly Machine[]) => {
@@ -516,17 +481,17 @@ describe("layoutOrbit", () => {
           ? pcRow({ session: pcSession(machine), failure: "pc-unresponsive" })
           : sessionRow(machine),
       });
-      return layoutOrbit(model.nodes, 390, 600, { compact: true, showAgents: true }).nodes.map(({ node }) => node.targetId);
+      return layoutOrbit(model.nodes, 390, 600, { compact: true }).nodes.map(({ node }) => node.targetId);
     };
 
-    const expected = ["needs-you", "blocked", "failed-open", "plain", "working", "twin-z"];
+    const expected = ["needs-you", "failed-open", "plain", "another", "also-on", "twin-z"];
     expect(draw(machines)).toEqual(expected);
     expect(draw(machines.map((machine) => ({ ...machine })))).toEqual(expected);
   });
 
   it("draws one ring where the map's place on the page is as tall whatever it holds, and no more than a phone's width holds", () => {
     const nodes = modelOf(disconnected(15)).nodes;
-    const placed = layoutOrbit(nodes, 700, 320, { compact: false, showAgents: false, limit: INLINE_ORBIT_NODES });
+    const placed = layoutOrbit(nodes, 700, 320, { compact: false, limit: INLINE_ORBIT_NODES });
     expect([placed.nodes.length, placed.foldedCount]).toEqual([INLINE_ORBIT_NODES, 15 - INLINE_ORBIT_NODES]);
     expect(placed.nodes.some((drawn) => drawn.node.targetId === "pc-14")).toBe(true);
     // every node drawn lies on the one ring: none is pushed out to a second band, which the box has no room for
@@ -534,20 +499,7 @@ describe("layoutOrbit", () => {
       expect(Math.hypot((drawn.x - placed.center.x) / placed.inner.rx, (drawn.y - placed.center.y) / placed.inner.ry)).toBeCloseTo(1, 2);
     }
 
-    expect(layoutOrbit(nodes, 360, 320, { compact: true, showAgents: false, limit: INLINE_ORBIT_NODES }).nodes).toHaveLength(COMPACT_NODE_LIMIT);
-  });
-
-  it("omits outer agent nodes when showAgents is false", () => {
-    const model = modelOf([
-      makeMachine({
-        id: "gpu",
-        name: "gpu",
-        kind: "ssh",
-        snapshot: { workspaces: [], panes: [makePane("Claude", "working")] } as unknown as Machine["snapshot"],
-      }),
-    ]);
-    expect(layoutOrbit(model.nodes, 680, 600, { compact: false, showAgents: false }).nodes[0]!.agents).toHaveLength(0);
-    expect(layoutOrbit(model.nodes, 680, 600, { compact: false, showAgents: true }).nodes[0]!.agents).toHaveLength(1);
+    expect(layoutOrbit(nodes, 360, 320, { compact: true, limit: INLINE_ORBIT_NODES }).nodes).toHaveLength(COMPACT_NODE_LIMIT);
   });
 
   it("places a shared 1-hop relay hub only for connected relay nodes, clear of center and its label", () => {
@@ -560,7 +512,7 @@ describe("layoutOrbit", () => {
       makeMachine({ id: "ssh", name: "ssh", kind: "ssh" }),
       makeMachine({ id: "off", name: "off", kind: "relay", route: "relay", state: "disconnected" }),
     ]);
-    expect(layoutOrbit(directOnly.nodes, 680, 400, { compact: false, showAgents: false }).relayHub).toBeNull();
+    expect(layoutOrbit(directOnly.nodes, 680, 400, { compact: false }).relayHub).toBeNull();
 
     // Two connected relay nodes on opposite sides cancel out to center; hub parks cleanly above center, clear of the label below.
     const center = { x: 340, y: 200 };

@@ -191,8 +191,6 @@ function ListAndMap(props: MapProps) {
     </div>
   );
 }
-const agentsSwitch = (within: ParentNode | null = card()) => within!.querySelector<HTMLButtonElement>('[role="switch"]')!;
-const pulsing = () => document.querySelectorAll(".is-pulsing").length;
 
 /** GET /api/devices answered by the test, one read at a time. */
 function heldDeviceReads() {
@@ -207,67 +205,11 @@ function heldDeviceReads() {
   return { reads, restore: () => spy.mockRestore() };
 }
 
-it("draws the map in its place on the page, with agents and motion off until switched on", async () => {
+it("draws the map in its place on the page", async () => {
   await page.render(<SettingsProvider>{map()}</SettingsProvider>);
   expect(nodes()).toHaveLength(2);
   expect(dialog()).toBeNull();
   expect(summary()).toBe("2 of 2 connected");
-  expect(document.querySelectorAll(".relay-orbit-agent-circle")).toHaveLength(0);
-  expect(agentsSwitch().getAttribute("aria-checked")).toBe("false");
-  expect(pulsing()).toBe(0);
-
-  await act(async () => { agentsSwitch().click(); });
-  expect(agentsSwitch().getAttribute("aria-checked")).toBe("true");
-  expect(document.querySelectorAll(".relay-orbit-agent-circle")).toHaveLength(1);
-  expect(pulsing()).toBe(1);
-  // what the taller box for the agents' ring is keyed on (RelayOrbitMap.css)
-  expect(card()!.hasAttribute("data-agents")).toBe(true);
-});
-
-it("draws no count of a PC's agents on its node, only its name and words, and still marks one an agent waits on", async () => {
-  const busyPc = { ...gpuPc, snapshot: { workspaces: [], panes: [pane("Claude", "working"), pane("Codex", "blocked")] } } as unknown as Machine;
-  await page.render(<SettingsProvider>{map({ machines: [localPc, busyPc] })}</SettingsProvider>);
-  const pc = node("machine:gpu-box");
-  const words = (text: Element) => text.classList.contains("relay-orbit-label") || text.classList.contains("relay-orbit-sub");
-  expect([...pc.querySelectorAll("text")].filter((text) => !words(text)).map((text) => text.textContent)).toEqual([]);
-  expect(pc.querySelector(".relay-orbit-node-ring")!.classList.contains("is-attention")).toBe(true);
-});
-
-it("shows the agents without any pulse under reduced motion, and stops the pulse while the page is hidden", async () => {
-  const realMatchMedia = window.matchMedia;
-  let reduced = true;
-  window.matchMedia = ((query: string) => ({
-    matches: reduced && query === "(prefers-reduced-motion: reduce)",
-    media: query,
-    onchange: null,
-    addListener: () => {},
-    removeListener: () => {},
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    dispatchEvent: () => false,
-  })) as typeof window.matchMedia;
-  const visibility = Object.getOwnPropertyDescriptor(document, "visibilityState");
-  try {
-    await page.render(<SettingsProvider>{map()}</SettingsProvider>);
-    await act(async () => { agentsSwitch().click(); });
-    expect(document.querySelectorAll(".relay-orbit-agent-circle")).toHaveLength(1);
-    expect(pulsing()).toBe(0);
-
-    reduced = false;
-    await page.render(null);
-    await page.render(<SettingsProvider>{map()}</SettingsProvider>);
-    await act(async () => { agentsSwitch().click(); });
-    expect(pulsing()).toBe(1);
-
-    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
-    await act(async () => { document.dispatchEvent(new page.window.Event("visibilitychange") as unknown as Event); });
-    expect(pulsing()).toBe(0);
-    expect(document.querySelectorAll(".relay-orbit-agent-circle")).toHaveLength(1);
-  } finally {
-    window.matchMedia = realMatchMedia;
-    if (visibility) Object.defineProperty(document, "visibilityState", visibility);
-    else Reflect.deleteProperty(document, "visibilityState");
-  }
 });
 
 it("activates nodes via standalone click, pointer tap, or keyboard, and suppresses post-drag click", async () => {
@@ -691,8 +633,8 @@ it("draws nothing again when the roster ticks with nothing the map shows changed
   await draw([localPc, gpuPc]);
   const first = drawing();
 
-  // a tick of the roster: the same PCs and panes in new objects, as every event of the roster brings them
-  await draw([{ ...localPc }, { ...gpuPc, snapshot: { workspaces: [], panes: [pane("Claude", "working")] } } as unknown as Machine]);
+  // a tick of the roster changes a pane, but no PC or device connection
+  await draw([{ ...localPc }, { ...gpuPc, snapshot: { workspaces: [], panes: [pane("Claude", "blocked")] } } as unknown as Machine]);
   expect(drawing()).toBe(first);
 
   // a tick the map does show is drawn: the check above is not of a map that stopped listening

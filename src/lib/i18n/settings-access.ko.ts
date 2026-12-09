@@ -17,7 +17,6 @@ export const SETTINGS_ACCESS_KO: Record<string, string> = {
   "machines computers ssh bridge plugins phone pair relay QR code Remote PCs": "기기 컴퓨터 ssh 브리지 플러그인 폰 페어링 릴레이 QR 코드 원격 PC",
   "Connected to this PC": "이 PC에 연결된 기기",
   "Connection map": "연결 맵",
-  "Agents & motion": "에이전트와 움직임",
   "Open map": "맵 열기",
   "Direct": "직접 연결",
   "Clear selection": "선택 해제",
@@ -27,9 +26,7 @@ export const SETTINGS_ACCESS_KO: Record<string, string> = {
   "{on} of 1 PC on": "PC 1대 중 {on}대 켜짐",
   "{devices} devices": "기기 {devices}대",
   "1 device": "기기 1대",
-  "+{n} more": "+{n}개 더",
   "{shown} of {total} shown": "{total}대 중 {shown}대 표시",
-  "{n} active agents": "실행 중인 에이전트 {n}개",
   "Relay off": "릴레이 꺼짐",
   "connection map orbit topology network relay direct": "연결 맵 오빗 토폴로지 네트워크 릴레이 직접 연결",
 };

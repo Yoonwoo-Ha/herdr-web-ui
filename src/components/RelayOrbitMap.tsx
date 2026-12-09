@@ -14,7 +14,7 @@ import { lazyComponent } from "../lib/lazyChunk.ts";
 import { deviceListWords } from "./DevicesPanel.tsx";
 import { useLinkPcs, useMachineRow, usePagePcDemand, usePagePcs } from "./PagePcs.tsx";
 import { RenderBoundary } from "./RenderBoundary.tsx";
-import { SettingsGroup, SettingsQuery, SettingsRow, Toggle } from "./SettingsControls.tsx";
+import { SettingsGroup, SettingsQuery, SettingsRow } from "./SettingsControls.tsx";
 import { StatusDot } from "./StatusDot.tsx";
 
 /** How long the picked node's row stays marked in the list once the map a search found is closed: long enough to find it there. */
@@ -218,20 +218,15 @@ function OrbitCard({ machines, devices, accountDevices, relayStatus, watching, g
   const t = useT();
   const rowOf = useMachineRow();
   const links = useOrbitLinks(machines);
-  const [showAgents, setShowAgents] = useState(false);
   const { map, open, opener, openMap, close, showList } = useMapDialog(onShowList);
-  const drawn = { machines, devices, accountDevices, relayStatus, watching, guest, openGate, selectedTarget, onSelectTarget, showAgents };
+  const drawn = { machines, devices, accountDevices, relayStatus, watching, guest, openGate, selectedTarget, onSelectTarget };
   return (
     <SettingsGroup title={t("Connection map")} section="connection-map">
-      <div className="relay-orbit-card" data-agents={showAgents ? "" : undefined} data-testid="relay-orbit-map">
+      <div className="relay-orbit-card" data-testid="relay-orbit-map">
         <div className="relay-orbit-head">
           {/* one line whatever it says: the head is as tall before the devices are read as after */}
           <span className="relay-orbit-summary">{orbitSummary(t, list, orbitCounts(orbitInventory(machines, list ?? NO_DEVICES, links, accountDevices), rowOf))}</span>
           <div className="relay-orbit-actions">
-            <label className="relay-orbit-toggle">
-              {t("Agents & motion")}
-              <Toggle checked={showAgents} label={t("Agents & motion")} onChange={setShowAgents} />
-            </label>
             <button ref={opener} type="button" className="icon-button" aria-label={t("Open map")} title={t("Open map")} aria-haspopup="dialog" aria-expanded={open} disabled={map === "failed"} data-testid="relay-orbit-open" onClick={openMap}>
               <Maximize2 aria-hidden="true" />
             </button>
@@ -244,7 +239,7 @@ function OrbitCard({ machines, devices, accountDevices, relayStatus, watching, g
         </RenderBoundary>
         <div className="relay-orbit-footer"><OrbitLegend /></div>
       </div>
-      {open && <RelayOrbitDialog {...drawn} onToggleAgents={setShowAgents} onClose={close} onShowList={showList} />}
+      {open && <RelayOrbitDialog {...drawn} onClose={close} onShowList={showList} />}
     </SettingsGroup>
   );
 }
@@ -252,7 +247,6 @@ function OrbitCard({ machines, devices, accountDevices, relayStatus, watching, g
 /** What a search of the settings finds: one row by the map's name and its words, whose button opens the map over the app. */
 function OrbitRow({ selectedTarget, onSelectTarget, onShowList, openGate = false, ...roster }: RelayOrbitMapProps) {
   const t = useT();
-  const [showAgents, setShowAgents] = useState(false);
   const { map, open, opener, openMap, close, showList } = useMapDialog(onShowList);
 
   usePagePcDemand(open);
@@ -277,7 +271,7 @@ function OrbitRow({ selectedTarget, onSelectTarget, onShowList, openGate = false
         )}
       </SettingsRow>
       {open && (
-        <RelayOrbitDialog {...roster} openGate={openGate} selectedTarget={selectedTarget} onSelectTarget={onSelectTarget} showAgents={showAgents} onToggleAgents={setShowAgents} onClose={close} onShowList={showList} />
+        <RelayOrbitDialog {...roster} openGate={openGate} selectedTarget={selectedTarget} onSelectTarget={onSelectTarget} onClose={close} onShowList={showList} />
       )}
     </SettingsGroup>
   );

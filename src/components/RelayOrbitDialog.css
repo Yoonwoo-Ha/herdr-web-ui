@@ -66,17 +66,6 @@ button.relay-orbit-folded {
   pointer-events: none;
 }
 
-@container (width < 460px) {
-  /* The outer agent ring comes up to this corner on the short card. Keep the card height fixed. */
-  .relay-orbit-card[data-agents] > .relay-orbit-stage:has(> button.relay-orbit-folded) {
-    padding-block-start: var(--space-6);
-  }
-
-  .relay-orbit-card[data-agents] button.relay-orbit-folded {
-    top: var(--space-1);
-  }
-}
-
 .relay-orbit-center-core {
   fill: var(--accent);
   stroke: var(--border-strong);
@@ -259,31 +248,6 @@ button.relay-orbit-folded {
   stroke-opacity: 0.24;
 }
 
-.relay-orbit-agent-link {
-  stroke: var(--border-strong);
-  stroke-width: 1.1px;
-  stroke-dasharray: 2 4;
-}
-
-.relay-orbit-agent-link.is-working {
-  stroke: var(--status-working);
-  stroke-opacity: 0.65;
-  stroke-dasharray: none;
-}
-
-.relay-orbit-agent-link.is-blocked {
-  stroke: var(--notice);
-  stroke-opacity: 0.75;
-  stroke-dasharray: none;
-}
-
-/* the only motion that runs by itself, and only with Agents & motion on: a working agent's mark and a connecting PC's
-   line pulse in steps, as the working and reconnecting dots do everywhere else */
-.relay-orbit-edge.is-pulsing,
-.relay-orbit-agent-circle.is-pulsing {
-  animation: pulse var(--dur-pulse) var(--ease-pulse) infinite;
-}
-
 /* the keyboard's ring is the app's own (:focus-visible), around the node and its name */
 .relay-orbit-node {
   cursor: grab;
@@ -364,31 +328,9 @@ button.relay-orbit-folded {
   color: var(--text-dim);
 }
 
-.relay-orbit-agent-circle {
-  fill: var(--bg-panel);
-  stroke: var(--text-dim);
-  stroke-width: 1.4px;
-}
-
-.relay-orbit-agent-circle.is-working {
-  stroke: var(--status-working);
-}
-
-.relay-orbit-agent-circle.is-blocked {
-  stroke: var(--notice);
-}
-
-.relay-orbit-agent-initial {
-  fill: var(--text-strong);
-  font-family: var(--font-mono);
-  font-size: var(--fs-2xs);
-  font-weight: var(--fw-bold);
-}
-
 /* every word in the drawing is the smallest type token: the drawing is never scaled below one unit a pixel */
 .relay-orbit-label,
-.relay-orbit-sub,
-.relay-orbit-agent-label {
+.relay-orbit-sub {
   font-family: var(--font-ui);
   font-size: var(--fs-2xs);
   paint-order: stroke;
@@ -403,7 +345,6 @@ button.relay-orbit-folded {
 }
 
 .relay-orbit-sub,
-.relay-orbit-agent-label,
 .relay-orbit-node.is-away .relay-orbit-label,
 .relay-orbit-node.is-dim .relay-orbit-label,
 .relay-orbit-node.is-dim .relay-orbit-sub {

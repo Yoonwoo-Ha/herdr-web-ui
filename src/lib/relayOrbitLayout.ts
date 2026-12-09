@@ -3,30 +3,26 @@ import { pcWordText } from "../components/relayPcState.tsx";
  * Radial orbit layout and spring physics for the PCs & devices connection map.
  * Orbit geometry and rubber-band/spring motion adapted from GOAT's FleetGraph
  * (https://github.com/goat-si/goat, MIT license), tailored to Ovis's hub-and-spoke
- * model (this PC at the center, paired devices & remote PCs on the inner orbit,
- * and optional active agents on the outer orbit).
+ * model (this PC at the center, with paired devices and remote PCs around it).
  */
 import type { PairedDevice } from "../../shared/access.ts";
 import type { Machine } from "../../shared/machines.ts";
-import type { HerdrPane, RelayStatus } from "../../shared/protocol.ts";
+import type { RelayStatus } from "../../shared/protocol.ts";
 import { routeWords } from "../components/ConnectionLine.tsx";
 import { machineStatusDot } from "../components/machineStatusDot.ts";
 import { registeredDeviceLastUse, registeredDeviceName, type RegisteredDevice } from "./account/registeredDevices.ts";
 import { hostRoutes, orbitCounts, orbitDeviceConnected, orbitInventory, type HostRoute, type OrbitLink } from "./orbitInventory.ts";
 import type { StatusDotState } from "../components/StatusDot.tsx";
-import { fallbackInitial } from "./agentMark.ts";
 import { currentLocale, type Translate } from "./i18n.ts";
 import { lastSeen } from "./lastSeen.ts";
 import { nameTails, tailedName } from "./pcNames.ts";
 import { pcWay, pcWayWord } from "./pcWay.ts";
-import { pcRowLatency, rowOnline, rowSessionUp, type PcRow } from "./relay/pcRow.ts";
+import { pcRowLatency, rowOnline, type PcRow } from "./relay/pcRow.ts";
 import { labelDevice } from "./phone.ts";
-import { paneStatus } from "./status.ts";
 
 export const MAX_ORBIT_NODES = 40;
 export const COMPACT_NODE_LIMIT = 6;
 export const PULL_REACH = 88;
-export const AGENT_FOLLOW = 0.7;
 
 const SINGLE_RING_LIMIT = 12;
 /**
@@ -35,7 +31,6 @@ const SINGLE_RING_LIMIT = 12;
  */
 export const INLINE_ORBIT_NODES = 8;
 const COMPACT_WIDTH = 460;
-const MAX_AGENTS_PER_NODE = 4;
 /** The drawing is as wide as its box up to this, so its text is never drawn smaller than its token. */
 const MAX_WIDTH = 960;
 const MIN_WIDTH = 300;
@@ -89,13 +84,6 @@ export function isSshOrbitRoute(route: OrbitRouteKind): boolean {
   return route === "ssh";
 }
 
-export interface OrbitAgent {
-  readonly key: string;
-  readonly label: string;
-  readonly initial: string;
-  readonly state: "working" | "blocked" | "idle";
-}
-
 export type OrbitNode = {
   readonly id: string;
   readonly kind: OrbitNodeKind;
@@ -112,9 +100,6 @@ export type OrbitNode = {
   readonly state: string;
   readonly subtitle: string;
   readonly routeLabel: string;
-  readonly agents: readonly OrbitAgent[];
-  readonly working: number;
-  readonly blocked: number;
   /** True only when live connectivity is confirmed (active device connection or connected remote PC). */
   readonly connected: boolean;
   /** True only when confirmed offline/disconnected/errored (never true for unverified watch/portal/cookie devices). */
@@ -137,17 +122,9 @@ export interface OrbitModel {
   readonly nodes: readonly OrbitNode[];
 }
 
-export interface PlacedAgent extends OrbitPoint {
-  readonly key: string;
-  readonly agent: OrbitAgent | null;
-  readonly foldedCount: number;
-  readonly labelBelow: boolean;
-}
-
 export interface PlacedOrbitNode extends OrbitPoint {
   readonly node: OrbitNode;
   readonly edge: string;
-  readonly agents: readonly PlacedAgent[];
 }
 
 export interface OrbitLayout {
@@ -155,7 +132,6 @@ export interface OrbitLayout {
   readonly height: number;
   readonly center: OrbitPoint;
   readonly inner: { readonly rx: number; readonly ry: number };
-  readonly outer: { readonly rx: number; readonly ry: number };
   /** Shared 1-hop gateway point for connected relay nodes; null when no placed node uses the relay. */
   readonly relayHub: OrbitPoint | null;
   readonly compact: boolean;
@@ -266,34 +242,6 @@ function deviceKindOf(label: string): OrbitNodeKind {
   return "browser";
 }
 
-function extractAgents(panes: readonly HerdrPane[] | undefined): { agents: OrbitAgent[]; working: number; blocked: number } {
-  if (!panes || panes.length === 0) return { agents: [], working: 0, blocked: 0 };
-  const grouped = new Map<string, { label: string; state: "working" | "blocked" | "idle"; count: number }>();
-  let working = 0;
-  let blocked = 0;
-  for (const pane of panes) {
-    const raw = (pane.display_agent ?? pane.agent ?? "").trim();
-    if (!raw) continue;
-    const status = paneStatus(pane);
-    const rank = status === "blocked" ? "blocked" : status === "working" || status === "waiting" ? "working" : "idle";
-    if (rank === "blocked") blocked += 1;
-    else if (rank === "working") working += 1;
-    const key = raw.toLowerCase();
-    const existing = grouped.get(key);
-    if (!existing) {
-      grouped.set(key, { label: raw, state: rank, count: 1 });
-    } else {
-      existing.count += 1;
-      if (rank === "blocked" || (rank === "working" && existing.state === "idle")) existing.state = rank;
-    }
-  }
-  const priority = { blocked: 0, working: 1, idle: 2 } as const;
-  const agents = [...grouped.entries()]
-    .sort((a, b) => priority[a[1].state] - priority[b[1].state] || b[1].count - a[1].count)
-    .map(([key, item]): OrbitAgent => ({ key, label: item.label, initial: fallbackInitial(item.label), state: item.state }));
-  return { agents, working, blocked };
-}
-
 function seenWhen(device: PairedDevice, now: number): string {
   // Matches DevicesPanel: an account-admitted device is shown by its UTC day, never time of day.
   if (device.through_account && device.last_seen_at !== null) {
@@ -303,8 +251,8 @@ function seenWhen(device: PairedDevice, now: number): string {
 }
 
 function nodePriority(node: OrbitNode): number {
-  if (node.kind === "pc" && (node.blocked > 0 || node.status === "needs-you" || node.status === "failed")) return 0;
-  if (node.connected || node.working > 0) return 1;
+  if (node.kind === "pc" && (node.status === "needs-you" || node.status === "failed")) return 0;
+  if (node.connected) return 1;
   return node.kind === "pc" ? 2 : 3;
 }
 
@@ -357,7 +305,7 @@ export function buildOrbitModel({
     const label = registeredDeviceName(row, t);
     nodes.push({ id: `account-device:${row.key}`, label, kind: deviceKindOf(label), route: "unknown", hostRoutes: conn ? [conn.route] : [],
       state, subtitle: state, routeLabel: conn ? routeWords(conn.route, conn.relay, t) : state, rttMs: conn?.rtt_ms ?? null,
-      status: null, connected: false, offline: false, agents: [], working: 0, blocked: 0,
+      status: null, connected: false, offline: false,
       ...(paired ? { targetKind: "device", targetId: paired.id } as const : { targetKind: null, targetId: null }) });
   }
 
@@ -388,9 +336,6 @@ export function buildOrbitModel({
       state,
       subtitle,
       routeLabel: routeText,
-      agents: [],
-      working: 0,
-      blocked: 0,
       connected,
       offline,
       targetKind: "device",
@@ -417,8 +362,6 @@ export function buildOrbitModel({
     // an open PC by the way it is reached, which its row in the list names beside it
     const state = pcWordText(row.word, t);
     const words = row.word === "on" && way !== null ? pcWayWord(way, t) : state;
-    // agents are the open session's: a folded tree that is On has none to show
-    const { agents, working, blocked } = rowSessionUp(machine, row) ? extractAgents(machine.snapshot?.panes) : { agents: [], working: 0, blocked: 0 };
     nodes.push({
       id: `machine:${machine.id}`,
       kind: "pc",
@@ -431,9 +374,6 @@ export function buildOrbitModel({
       state,
       subtitle: words,
       routeLabel: words,
-      agents,
-      working,
-      blocked,
       connected,
       offline,
       targetKind: "machine",
@@ -449,7 +389,6 @@ export function buildOrbitModel({
     const registrations = inventory.registrations.get(server_id) ?? [];
     const machine = registrations.find(m => hostRoutes(m).length > 0) ?? registrations[0];
     const routes = [...new Set(registrations.flatMap(hostRoutes))];
-    const session = registrations.find(m => rowSessionUp(m, rowOf(m)));
     nodes.push({
       id: `${kind}:${server_id}`,
       kind: "pc",
@@ -462,7 +401,6 @@ export function buildOrbitModel({
       state,
       subtitle: state,
       routeLabel: state,
-      ...extractAgents(session?.snapshot?.panes),
       connected,
       offline,
       targetKind: machine ? "machine" : kind,
@@ -504,26 +442,21 @@ export function layoutOrbit(
   nodes: readonly OrbitNode[],
   width: number,
   height: number,
-  options: { readonly compact: boolean; readonly showAgents: boolean; readonly limit?: number },
+  options: { readonly compact: boolean; readonly limit?: number },
 ): OrbitLayout {
-  const { compact, showAgents } = options;
+  const { compact } = options;
   const limit = Math.min(options.limit ?? MAX_ORBIT_NODES, compact ? COMPACT_NODE_LIMIT : MAX_ORBIT_NODES);
   // Stable sort: equal priorities keep the list's input order, including same-name PCs at the cutoff.
   const shown = nodes.length > limit ? (nodes[0]?.hostRoutes === undefined ? [...nodes].sort((a, b) => nodePriority(a) - nodePriority(b)) : nodes).slice(0, limit) : nodes;
 
   const center: OrbitPoint = { x: round(width / 2), y: round(height / 2) };
-  const outer = {
-    rx: Math.max(80, round(width / 2 - (compact ? 38 : 66))),
-    ry: Math.max(72, round(height / 2 - (compact ? 36 : 44))),
-  };
   const staggered = !compact && shown.length > SINGLE_RING_LIMIT;
   const inner = {
-    rx: compact ? round(width * 0.3) : showAgents ? round(Math.min(width * 0.26, outer.rx - 72)) : round(width * (staggered ? 0.27 : 0.31)),
-    ry: compact ? round(height * 0.28) : showAgents ? round(Math.min(height * 0.25, outer.ry - 58)) : round(height * (staggered ? 0.27 : 0.3)),
+    rx: compact ? round(width * 0.3) : round(width * (staggered ? 0.27 : 0.31)),
+    ry: compact ? round(height * 0.28) : round(height * (staggered ? 0.27 : 0.3)),
   };
 
   const angles = nodeAngles(shown.length, compact);
-  const slotStep = shown.length > 0 ? (2 * Math.PI) / shown.length : Math.PI;
 
   const placed = shown.map((node, index): PlacedOrbitNode => {
     const angle = angles[index] ?? 0;
@@ -531,28 +464,7 @@ export function layoutOrbit(
     const x = round(center.x + inner.rx * band * Math.cos(angle));
     const y = round(center.y + inner.ry * band * Math.sin(angle));
 
-    const agents: PlacedAgent[] = [];
-    if (showAgents && node.agents.length > 0) {
-      const agentLimit = compact ? 2 : MAX_AGENTS_PER_NODE;
-      const shownAgents = node.agents.length > agentLimit ? node.agents.slice(0, agentLimit - 1) : node.agents;
-      const foldedAgents = node.agents.length - shownAgents.length;
-      const agentSlots: readonly (OrbitAgent | null)[] = foldedAgents > 0 ? [...shownAgents, null] : shownAgents;
-      const spread = Math.min(0.36, slotStep / (agentSlots.length + 0.6));
-      agentSlots.forEach((agent, agentIndex) => {
-        const agentAngle = angle + (agentIndex - (agentSlots.length - 1) / 2) * spread;
-        const ay = round(center.y + outer.ry * Math.sin(agentAngle));
-        agents.push({
-          key: agent ? `${node.id}:agent:${agent.key}` : `${node.id}:agent:more`,
-          agent,
-          foldedCount: agent ? 0 : foldedAgents,
-          x: round(center.x + outer.rx * Math.cos(agentAngle)),
-          y: ay,
-          labelBelow: ay >= center.y - 4,
-        });
-      });
-    }
-
-    return { node, x, y, edge: orbitEdge(center, { x, y }), agents };
+    return { node, x, y, edge: orbitEdge(center, { x, y }) };
   });
 
   const relayPoints = placed
@@ -560,7 +472,7 @@ export function layoutOrbit(
     .map(({ x, y }) => ({ x, y }));
   const relayHub = orbitRelayHub(center, relayPoints, inner, compact, placed);
 
-  return { width, height, center, inner, outer, relayHub, compact, labelChars: compact ? 13 : staggered ? 14 : 18, nodes: placed, foldedCount: nodes.length - shown.length };
+  return { width, height, center, inner, relayHub, compact, labelChars: compact ? 13 : staggered ? 14 : 18, nodes: placed, foldedCount: nodes.length - shown.length };
 }
 
 export function truncateOrbitLabel(text: string, max: number): string {

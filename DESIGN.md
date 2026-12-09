@@ -1342,12 +1342,12 @@ The values are the ones in `src/styles.css`.
   still under reduced motion. React's first frame replaces it. It follows T3 Code's `index.html`
   boot shell, which React also replaces; Ovis draws a spinner rather than a still logo, because
   on a slow link a still picture is what looked frozen.
-- The connection map (Settings → PCs & devices, on the page and over the app) is still until
-  **Agents & motion** is switched on. Then a working agent's mark and a connecting PC's line pulse as
-  the working and reconnecting dots do (`--dur-pulse`, `--ease-pulse`); nothing else in it moves by
-  itself. A dragged node follows the pointer and springs back when let go; under reduced motion it
-  returns at once and nothing pulses. On the page a finger moving up or down on the map scrolls the
-  page, from a node too; over the app one finger drags a node whichever way it moves.
+- The connection map (Settings → PCs & devices, on the page and over the app) shows packet flow on
+  live direct, relay and SSH paths only while the page is visible and reduced motion is off; the relay
+  hub's beat starts and stops with those flows.
+  A dragged node follows the pointer and springs back when let go; under reduced motion it returns
+  at once. On the page a finger moving up or down on the map scrolls the page, from a node too;
+  over the app one finger drags a node whichever way it moves.
 
 ## 7. Depth & Surface
 

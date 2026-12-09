@@ -5,7 +5,6 @@
 .relay-orbit-card {
   /* the box the drawing fills is as tall whatever is in it: the list under it does not move when the devices arrive */
   --orbit-stage: calc(var(--space-8) * 10);
-  container-type: inline-size;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -13,7 +12,7 @@
   border-radius: calc(var(--radius-lg) - var(--hairline));
 }
 
-/* one line whatever it says: a longer count is cut short, never wrapped under the switch */
+/* one line whatever it says: a longer count is cut short rather than wrapping */
 .relay-orbit-head {
   display: flex;
   align-items: center;
@@ -41,17 +40,6 @@
   margin-left: auto;
 }
 
-.relay-orbit-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--fs-xs);
-  color: var(--text-dim);
-  cursor: pointer;
-  user-select: none;
-  -webkit-tap-highlight-color: transparent;
-}
-
 .relay-orbit-stage {
   position: relative;
   display: flex;
@@ -66,14 +54,6 @@
 .relay-orbit-card > .relay-orbit-stage {
   flex: none;
   height: var(--orbit-stage);
-}
-
-/* the agents take a ring of their own outside the devices and PCs: the box grows for it when its switch is turned on,
-   from the width the drawing stops being a phone's (COMPACT_WIDTH in lib/relayOrbitLayout.ts) */
-@container (min-width: 460px) {
-  .relay-orbit-card[data-agents] > .relay-orbit-stage {
-    height: calc(var(--space-8) * 12);
-  }
 }
 
 .relay-orbit-stage::before {

@@ -17,7 +17,6 @@ export const SETTINGS_ACCESS_JA: Record<string, string> = {
   "machines computers ssh bridge plugins phone pair relay QR code Remote PCs": "マシン コンピューター ssh ブリッジ プラグイン スマートフォン ペアリング リレー QR コード リモート PC",
   "Connected to this PC": "このPCに接続されたデバイス",
   "Connection map": "接続マップ",
-  "Agents & motion": "エージェントと動き",
   "Open map": "マップを開く",
   "Direct": "直接接続",
   "Clear selection": "選択を解除",
@@ -27,9 +26,7 @@ export const SETTINGS_ACCESS_JA: Record<string, string> = {
   "{on} of 1 PC on": "PC 1台中{on}台がオン",
   "{devices} devices": "デバイス{devices}台",
   "1 device": "デバイス1台",
-  "+{n} more": "ほか {n}件",
   "{shown} of {total} shown": "{total}台のうち{shown}台を表示",
-  "{n} active agents": "稼働中のエージェント {n}件",
   "Relay off": "リレー オフ",
   "connection map orbit topology network relay direct": "接続 マップ オービット トポロジー ネットワーク リレー 直接接続",
 };

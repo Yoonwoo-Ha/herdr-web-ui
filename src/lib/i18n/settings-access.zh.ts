@@ -17,7 +17,6 @@ export const SETTINGS_ACCESS_ZH: Record<string, string> = {
   "machines computers ssh bridge plugins phone pair relay QR code Remote PCs": "机器 电脑 ssh 桥接 插件 手机 配对 中继 QR 代码 远程 PC",
   "Connected to this PC": "已连接到此电脑的设备",
   "Connection map": "连接拓扑图",
-  "Agents & motion": "Agent 与动效",
   "Open map": "打开拓扑图",
   "Direct": "直连",
   "Clear selection": "清除选择",
@@ -27,9 +26,7 @@ export const SETTINGS_ACCESS_ZH: Record<string, string> = {
   "{on} of 1 PC on": "1 台电脑中有 {on} 台开机",
   "{devices} devices": "{devices} 台设备",
   "1 device": "1 台设备",
-  "+{n} more": "另有 {n} 个",
   "{shown} of {total} shown": "显示 {shown}/{total}",
-  "{n} active agents": "{n} 个活跃 Agent",
   "Relay off": "中继已关闭",
   "connection map orbit topology network relay direct": "连接 拓扑图 轨道 网络 中继 直连",
 };

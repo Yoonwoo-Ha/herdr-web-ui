@@ -30,8 +30,8 @@ const focusOf = (target: Locator): Promise<Focus> => target.evaluate((node) => {
 });
 
 /**
- * One drawing of the map: its card on the page, or the map over the app. Tab reaches the two buttons above the
- * drawing (Agents & motion, then Open map or Close) and then the first node.
+ * One drawing of the map: its card on the page, or the map over the app. Its header button (Open map or Close)
+ * is directly before the first node in keyboard order.
  */
 async function check(page: Page, surface: Locator, where: string, phone: boolean, pick: number): Promise<void> {
   await surface.locator("[data-orbit-node]").first().waitFor();
@@ -59,11 +59,11 @@ async function check(page: Page, surface: Locator, where: string, phone: boolean
     assert.equal(await dragged.getAttribute("aria-pressed"), "false", `${where}: a drag picks nothing`);
   }
 
-  const buttons = surface.locator(".relay-orbit-actions button");
-  await buttons.first().focus();
-  await page.keyboard.press("Tab");
-  const ring = await focusOf(buttons.nth(1));
-  assert.ok(ring.active && ring.focusVisible && ring.outline !== "none", `${where}: Tab reaches the map's button with a ring: ${JSON.stringify(ring)}`);
+  const button = surface.locator(".relay-orbit-actions button");
+  await node(0).focus();
+  await page.keyboard.press("Shift+Tab");
+  const ring = await focusOf(button);
+  assert.ok(ring.active && ring.focusVisible && ring.outline !== "none", `${where}: Shift+Tab reaches the map's button with a ring: ${JSON.stringify(ring)}`);
   await page.keyboard.press("Tab");
   assert.deepEqual(await focusOf(node(0)), ring, `${where}: a node the keyboard reaches draws the ring the map's button draws`);
 }
