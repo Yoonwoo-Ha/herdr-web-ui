@@ -1,7 +1,7 @@
 import { isRemoteRosterPc } from "../lib/relay/pcSession.ts";
-import { rowOnline, rowSessionUp } from "../lib/relay/pcRow.ts";
+import { rowOnline, rowSessionUp, type PcRow } from "../lib/relay/pcRow.ts";
 import { CheckOpenAgain, AddBack, keepRemovedHere, useLinkPcs, useMachineRow, usePagePcs } from "./PagePcs.tsx";
-import { pcWordText } from "./relayPcState.tsx";
+import { pcRemovalReason, pcWordText } from "./relayPcState.tsx";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Download, EyeOff, Pencil, Plug, Plus, RefreshCw, Trash2, Unplug } from "lucide-react";
 
@@ -414,6 +414,7 @@ export function MyPcRows({ machines, accountPcs, accountReachable, onAccountChan
             <div className="devices-name">
               <span className="settings-label">{pc.name ?? t("Unnamed PC")}<NameTail tail={tails.get(key)} /><span className="devices-kind">PC</span></span>
               <span className="settings-description">{pcWordText(row.word, t)}</span>
+              <RemovalReason row={row} />
             </div>
             <CheckOpenAgain retry={!watching && row.actions.recheck ? () => links.recheck(pc.server_id) : undefined} />
             <AddBack run={row.word === "removed" ? links.addBack(pc.server_id) : undefined} />
@@ -429,6 +430,13 @@ export function MyPcRows({ machines, accountPcs, accountReachable, onAccountChan
         }} onClose={() => setRemoving(null)} />}
     </>
   );
+}
+
+/** Why a Removed row is removed, as the sidebar's rows say it (pcRemovalReason). */
+function RemovalReason({ row }: { row: Pick<PcRow, "removedBy"> }) {
+  const t = useT();
+  const reason = pcRemovalReason(row, t);
+  return reason === null ? null : <span className="settings-description">{reason}</span>;
 }
 
 /**
@@ -470,6 +478,7 @@ export function MyPcRow({ machine, outside, items, rename = null, tail, selected
           : <span className="settings-label">{machine.name}<NameTail tail={tail} /><span className="devices-kind">{way === null ? "PC" : wayWord(way)}</span>
             {outside && <button type="button" className="devices-kind is-outside" aria-expanded={why} onClick={() => setWhy(!why)}>{t("Outside the account")}</button>}</span>}
         <span className="settings-description">{pcWordText(row.word, t)}</span>
+        <RemovalReason row={row} />
         {runtime !== null && <span className="settings-description">{runtime}</span>}
         {why && <span className="settings-description devices-outside-why">{t("Sign in to this account in that PC's own Ovis, and it is reached through the relay instead.")}</span>}
       </div>

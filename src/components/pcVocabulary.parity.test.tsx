@@ -1,10 +1,18 @@
 import { afterEach, beforeEach, expect, it, jest, spyOn } from "bun:test";
 import { readFileSync } from "node:fs";
-import { act, type ReactNode } from "react";
+import { act, useEffect, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Machine } from "../../shared/machines.ts";
 import type { AppActions } from "../lib/actions.ts";
 import type { MyPc } from "../lib/account/myPcs.ts";
+import { desktopSignedIn } from "../lib/account/desktopSignedIn.test-helpers.ts";
+import { readKeyPcs, useDesktopKeyPcs } from "../lib/account/desktopPcs.ts";
+import { AccountService } from "../lib/account/service.ts";
+import { ACCOUNT_PCS_CHANGED_EVENT } from "../lib/account/myPcs.ts";
+import { ACCOUNT_SESSION_EVENT } from "../lib/account/store.ts";
+import { requestedSettingsPage } from "../lib/paletteSettings.ts";
+import { takeAddConnection } from "../lib/addConnectionRequest.ts";
+import { bounded } from "../../server/relay/test-helpers.ts";
 import type { AccountPcState } from "../lib/api.ts";
 import { sweepLocks } from "../lib/relay/pcSweepLocks.fixture.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
@@ -18,7 +26,7 @@ import type { RelayFailure } from "../lib/relay/shellState.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import * as Manage from "./AccountManage.tsx";
 import { AccountPcList, AccountPcRows } from "./AccountPcs.tsx";
-import { MyPcRow } from "./SettingsDevicesPage.tsx";
+import { MyPcRow, MyPcRows } from "./SettingsDevicesPage.tsx";
 import { HeaderPcSwitch } from "./HeaderPcSwitch.tsx";
 import { buildOrbitModel } from "../lib/relayOrbitLayout.ts";
 import { translate } from "../lib/i18n.ts";
@@ -520,6 +528,82 @@ it("draws on the map every other PC the sidebar lists, its trees and its link ro
     expect(dotTitle.textContent).toBe(sidebar[name] ?? null);
   }
   expect(head).toBe("2 of 5 connected");
+});
+
+it("a sign-in the account service says was removed reads Removed with its reason on every surface while signed out, and a code pairing stays On", async () => {
+  const { deps, store } = await desktopSignedIn("removed-window", "fresh");
+  await readKeyPcs(deps, "Desktop");
+  const pair = generateKeyPair();
+  const deskId = deriveServerId(pair.publicKey);
+  const listed = { server_id: deskId, label: "Desk", added_at: seen, last_seen_at: new Date().toISOString(), public_key: Buffer.from(pair.publicKey).toString("hex"),
+    relay: "wss://relay.example", new_until: null, admitted_at: seen, admitted_before_you: true };
+  let removed = false;
+  // the write that ends the stored sign-in, as the browser's store announces it (store.ts ACCOUNT_SESSION_EVENT)
+  const ended = Promise.withResolvers<void>();
+  const watched: typeof store = { ...store, updateMany: async (names, change) => {
+    await store.updateMany(names, change);
+    if (await store.get("session") === undefined) ended.resolve();
+  } };
+  const service = new AccountService({ store: watched, fetch: async (input) => {
+    const path = new URL(String(input)).pathname;
+    if (path === "/v1/pcs") return removed ? Response.json({ error: { code: "unauthorized", reason: "device_removed" } }, { status: 401 }) : Response.json({ pcs: [listed] });
+    throw new Error(`Unexpected account request: ${path}`);
+  } });
+  const load = async () => ({ ...deps, store: watched, service, openable: accountOpenablePcs, check: async () => answered });
+  const paired = { ...machine, id: "independent", server_id: "b".repeat(32), name: "Paired" };
+  const roster: Machine[] = [{ ...machine, id: "local", name: "Local", kind: "local", server_id: "c".repeat(32) }, paired];
+  const devices = createDeviceListStore();
+  devices.set([]);
+  await RelayOrbitStage.preload();
+  let settingsOpened = 0;
+  const sidebarActions = new Proxy({}, { get: (_target, name) => name === "openSettings" ? () => { settingsOpened++; } : noop }) as AppActions;
+  const listedSeen = Promise.withResolvers<void>(), removedSeen = Promise.withResolvers<void>();
+  // `visible`: what the roster says of the stored sign-in (useDesktopRoster): gone once the removal ended it
+  function Surface({ visible }: { visible: boolean }) {
+    const desktop = useDesktopKeyPcs("links", true, load, roster);
+    useEffect(() => { if (desktop.pcs.some((pc) => pc.server_id === deskId)) listedSeen.resolve(); }, [desktop.pcs]);
+    useEffect(() => { if (desktop.removedSignIn !== undefined) removedSeen.resolve(); }, [desktop.removedSignIn]);
+    return <PagePcs shown machines={roster} desktop={desktop} desktopAccountVisible={visible}>
+      <MachineSidebar machines={roster} actions={sidebarActions} selectedMachineId="local" selectedPaneId={null}
+        activity={{ seqs: () => new Map(), status: () => undefined }} onSelect={noop} onNew={noop} onSetup={noop} onUsageLogin={noop} />
+      <MyPcRows machines={roster} accountPcs={null} accountReachable onAccountChanged={noop} relayKey="" watching={false} onSetup={noop} />
+      <HeaderPcSwitch name="Local" className="test" machines={roster} selectedMachineId="local" onPick={noop} />
+      <RelayOrbitMap machines={roster} devices={devices} relayStatus={null} watching={false} guest={false} selectedTarget={null} onSelectTarget={noop} />
+    </PagePcs>;
+  }
+  page.window.happyDOM.setViewport({ width: 390, height: 844 });
+  await view(<Surface visible />);
+  await bounded(listedSeen.promise, 4_000, "the account's PC listed");
+  await view(<Surface visible />);
+  expect(sidebarAndMapPcs().map.Desk).toBe("On");
+  removed = true;
+  await act(async () => { page.window.dispatchEvent(new page.window.Event(ACCOUNT_PCS_CHANGED_EVENT)); });
+  await bounded(ended.promise, 4_000, "the sign-in ended");
+  await act(async () => { page.window.dispatchEvent(new page.window.Event(ACCOUNT_SESSION_EVENT)); });
+  await bounded(removedSeen.promise, 4_000, "the removal read");
+  await view(<Surface visible={false} />);
+  const reason = "This device was removed from your account. Sign in again to connect to your other PCs.";
+  const { sidebar, map, head } = sidebarAndMapPcs();
+  expect({ sidebar: sidebar.Desk, map: map.Desk, paired: map.Paired }).toEqual({ sidebar: "Removed", map: "Removed", paired: "On" });
+  expect(head).toContain("1 of 2 connected");
+  const link = page.one("li.shell-pc");
+  expect({ reason: link.querySelector(".shell-pc-reason")?.textContent, actions: [...link.querySelectorAll("button")].map((button) => button.textContent) }).toEqual({ reason, actions: [] });
+  expect([...page.one(`li[data-pc-link="${deskId}"]`).querySelectorAll(".settings-description")].map((line) => line.textContent)).toEqual(["Removed", reason]);
+  expect(page.window.localStorage.getItem("ovis-account-pcs")).toBeNull();
+  const notice = page.one(".update-notice");
+  expect(notice.querySelector("span")?.textContent).toBe(reason);
+  // the app makes its window events with the global Event, which this test page's window takes only as its own
+  const ownEvent = globalThis.Event;
+  globalThis.Event = page.window.Event as unknown as typeof Event;
+  try {
+    await act(async () => [...notice.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Sign in again")!.click());
+  } finally { globalThis.Event = ownEvent; }
+  // the sign-in a signed-out desktop has: Add a connection's relay tab, on PCs & devices
+  expect({ asked: requestedSettingsPage(), tab: takeAddConnection(), settingsOpened }).toEqual({ asked: { page: "environments" }, tab: "relay", settingsOpened: 1 });
+  await act(async () => page.one<HTMLButtonElement>(".pc-switch").click());
+  const item = document.querySelector(`[data-item="link:${deskId}"]`);
+  expect(item?.textContent).toContain("Removed");
+  expect(item?.parentElement?.querySelector('[aria-label="Add back"], [aria-label="Check again"]')).toBeNull();
 });
 
 it("a PC removed here reads Removed with one Add back on the sidebar, the header switch, Settings and the map, and Add back ends the removal", async () => {

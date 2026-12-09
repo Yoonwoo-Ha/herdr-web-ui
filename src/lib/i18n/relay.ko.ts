@@ -193,4 +193,5 @@ export const RELAY_KO: Record<string, string> = {
   "Waiting to be added": "추가 대기 중",
   "No PC matches.": "맞는 PC가 없어요.",
   "Tailscale address": "Tailscale 주소",
+  "This device was removed from your account. Sign in again to connect to your other PCs.": "이 기기는 계정에서 제거되었습니다. 다른 PC에 연결하려면 다시 로그인하세요.",
 };

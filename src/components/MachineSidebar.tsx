@@ -24,6 +24,8 @@ import { rowReach, ShellPcs, unlistedShellPcs } from "./ShellPcs.tsx";
 import { otherPcServer } from "../lib/relay/otherPcs.ts";
 import { ROSTER_POLL_MS } from "../lib/rosterFeed.ts";
 import { DesktopSignInAgain } from "./DesktopSignInAgain.tsx";
+import { askAddConnection } from "../lib/addConnectionRequest.ts";
+import { requestSettingsPage } from "../lib/paletteSettings.ts";
 import { keepRemovedHere, useLinkPcs, useMachineRow, usePagePcs } from "./PagePcs.tsx";
 import { relayFailureText } from "./relayFailureText.ts";
 import { nameTails, tailedName } from "../lib/pcNames.ts";
@@ -53,7 +55,7 @@ import { MachineOffLine, retryDeadline, useRecheck } from "./MachineOffLine.tsx"
 import { ProgressLine } from "./ProgressBar.tsx";
 import { machineOnline, machineSessionEnded, pcSession } from "../lib/relay/pcSession.ts";
 import { asksWhatToConnect, machineStatusDot } from "./machineStatusDot.ts";
-import { carrierLostWords, outOfReachReason, pcWordText } from "./relayPcState.tsx";
+import { carrierLostWords, outOfReachReason, pcRemovalReason, pcWordText } from "./relayPcState.tsx";
 import { useUnreached } from "../lib/headerConnection.ts";
 
 export const DRAWER_QUERY = "(max-width: 768px)";
@@ -352,13 +354,21 @@ export function MachineSidebar(props: Props) {
   // another PC the page opens itself is driven or watched as that PC admitted this device, whatever the page's PC did
   const group = (machine: Machine, neighbours: readonly Machine[], offlineFolded = false) => <MachineGroup key={machine.id} {...props} agentOwnItems={(paneId) => { const row = ownMenu.rowOf(machine.id, paneId); return row === undefined ? [] : ownMenu.items(row, { listed: !hideAgentsList }); }} watching={otherPcServer(machine.id) === null ? props.watching || machine.view_only === true : machine.view_only === true} machine={machine} headerless={headerless && machine.id === loneHost} offlineFolded={offlineFolded} canHide={canHideMachine(roster, hiddenIds, machine.id)} onHide={() => hideMachine(machine.id)} tail={tails.get(machine.id)} arrange={offlineFolded ? null : pcArrange(machine.id, neighbours)} />;
   // One keyed row list: a recovering PC moves up without remounting, so Check again can return focus to its header.
+  const signInNotice = keyPcs?.removedSignIn !== undefined
+    // a signed-out desktop signs in on Add a connection's relay tab (AccountSection signInElsewhere), not in an account group
+    ? <DesktopSignInAgain key={keyPcs.removedSignIn.sign_in_id} removed={keyPcs.removedSignIn} onSignIn={() => {
+        requestSettingsPage({ page: "environments" });
+        askAddConnection("relay");
+        props.actions.openSettings();
+      }} />
+    : keyPcs?.signInAgain && <DesktopSignInAgain key={keyPcs.signInAgain.sign_in_id} session={keyPcs.signInAgain} />;
   const pcRows = [
     ...otherMachines.map((machine) => group(machine, otherMachines)),
     <Fragment key="other-pcs">
       <SidebarAccountPcs hidden={filter.active} tails={tails} />
       <p className={loadingWords === null ? "visually-hidden" : "tree-state"} role="status">{loadingWords}</p>
       <ShellPcs {...shellPcs} pcs={otherLinks} tails={tails} failures={failures} reasons={accountReasons} />
-      {!agentsOnly && keyPcs?.signInAgain && <DesktopSignInAgain key={keyPcs.signInAgain.sign_in_id} session={keyPcs.signInAgain} />}
+      {!agentsOnly && signInNotice}
     </Fragment>,
     offCount > 0 && <div key="offline-pcs" className="machine-header is-compact">
       <button type="button" className="machine-title machine-offline-toggle" aria-expanded={offShown} onClick={() => setOffOpen(!offShown)}>
@@ -397,7 +407,7 @@ export function MachineSidebar(props: Props) {
     {/* Agents alone: the PCs list below stays mounted out of sight (its branch labels feed the filter, its edge fades
         keep their list), so the note when the filter keeps no agent and the desktop app's Sign in again stand here */}
     {agentsOnly && <p className={noMatchWords === null ? "visually-hidden" : "tree-state sidebar-filter-empty"} role="status">{noMatchWords}</p>}
-    {agentsOnly && keyPcs?.signInAgain && <DesktopSignInAgain key={keyPcs.signInAgain.sign_in_id} session={keyPcs.signInAgain} />}
+    {agentsOnly && signInNotice}
     {/* a PC waiting for its first Connect has no notice but its row's (machineNotice.ts), out of sight here: it stands above the agents */}
     {agentsOnly && props.machines.filter((machine) => machine.action_required === "connect").map((machine) => <section key={machine.id} className="sidebar-alone-pc" aria-label={machine.name}>
       <p className="sidebar-alone-pc-name">{machine.name}</p>
@@ -531,13 +541,13 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
     }
   })();
   const away = session.away;
-  const awayReason = row.failure ? relayFailureText(t, row.failure, machine.name).copy : away === null ? null
+  const awayReason = pcRemovalReason(row, t) ?? (row.failure ? relayFailureText(t, row.failure, machine.name).copy : away === null ? null
     : away === "unresponsive" ? relayFailureText(t, "pc-unresponsive", machine.name).copy
     : machine.kind === "ssh" ? sshWords
     // the relay said it had nobody for this PC (RELAY_PC_SILENT)
     : away === "off" ? t("The relay answered, but the PC did not.")
     // the relay's own words: #4230's reasons for it name the viewing device's network, and this is this server's
-    : machineErrorText(machine.error!, t);
+    : machineErrorText(machine.error!, t));
   const nextStep = !noticed && machine.kind === "local" && machine.error !== null && saysHerdrAway(machine.error) ? t("Start herdr on this PC, or check HERDR_SOCKET.")
     : ssh !== null ? t("Reconnect or change its address from its menu: right-click its name, or press and hold it.") : null;
   // one request at a time: a double-clicked Disconnect/Connect can otherwise race and leave this

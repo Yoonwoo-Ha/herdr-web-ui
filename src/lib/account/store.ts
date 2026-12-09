@@ -34,6 +34,9 @@ export interface AccountSession {
   readonly signed_in_at?: number;
 }
 
+/** An account PC's relay ID and the name it was listed with. */
+export interface ListedPcName { readonly server_id: string; readonly name: string | null }
+
 /** The sign-in a redirect link belongs to, without any credentials. */
 export interface LinkSignIn {
   readonly account: string;
@@ -135,6 +138,16 @@ interface Records {
   linking: Readonly<Record<string, string>>;
   /** the key this sign-in registered with the account service (account/signInKey.ts) and its place in the account's order */
   signin_key: SignInKey;
+  /**
+   * The names of the account's PCs the desktop app's sign-in last listed (desktopPcs.ts), kept while that sign-in lasts:
+   * what its rows say Removed with if the account service later says it was removed, after a restart too.
+   */
+  listed_pcs: LinkSignIn & { readonly pcs: readonly ListedPcName[] };
+  /**
+   * The sign-in the account service said was removed (its own credentials refused with reason device_removed), with
+   * the names `listed_pcs` held for it, for its rows to say Removed. No token or key; a new sign-in drops it.
+   */
+  removed_signin: LinkSignIn & { readonly pcs?: readonly ListedPcName[] };
   /** what this phone put as the doorbell of its sign-in (account/doorbell.ts), which its sign-out takes away (service.ts) */
   doorbell: Doorbell;
 }

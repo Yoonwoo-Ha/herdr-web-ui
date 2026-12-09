@@ -193,4 +193,5 @@ export const RELAY_ZH: Record<string, string> = {
   "Waiting to be added": "等待添加",
   "No PC matches.": "没有匹配的电脑。",
   "Tailscale address": "Tailscale 地址",
+  "This device was removed from your account. Sign in again to connect to your other PCs.": "此设备已从你的账户中移除。请重新登录以连接你的其他电脑。",
 };

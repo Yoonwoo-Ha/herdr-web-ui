@@ -193,4 +193,5 @@ export const RELAY_JA: Record<string, string> = {
   "Waiting to be added": "追加待ち",
   "No PC matches.": "一致する PC はありません。",
   "Tailscale address": "Tailscaleアドレス",
+  "This device was removed from your account. Sign in again to connect to your other PCs.": "このデバイスはアカウントから削除されました。ほかの PC に接続するには、もう一度サインインしてください。",
 };

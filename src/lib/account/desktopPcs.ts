@@ -19,7 +19,7 @@ import { useWindowPcTunnels } from "./windowPcTunnels.ts";
 import { ACCOUNT_PCS_CHANGED_EVENT, myPcs } from "./myPcs.ts";
 import { accountNow, AccountServiceError, indexedAccountService, SIGN_IN_AGAIN_CODES, SignedOutError, type AccountService } from "./service.ts";
 import { signInKey } from "./signInKey.ts";
-import { ACCOUNT_SESSION_EVENT, indexedAccountStore, type AccountSession, type AccountStore } from "./store.ts";
+import { ACCOUNT_SESSION_EVENT, indexedAccountStore, type AccountSession, type AccountStore, type LinkSignIn, type ListedPcName } from "./store.ts";
 
 /** A PC is checked again at most this often by a read, and the list is read again this often while shown; Check again asks at once. */
 export { PC_RECHECK_MS as RECHECK_MS, WINDOW_RETRY_MS as OPEN_RETRY_MS } from "../relay/pcHub.ts";
@@ -35,6 +35,8 @@ export interface KeyPcsDeps {
 
 export type KeyPcsRead =
   | { readonly kind: "signed-out" }
+  /** the service refused this sign-in's own credentials as removed (store `removed_signin`): its PCs' last names */
+  | { readonly kind: "removed"; readonly account: string; readonly sign_in_id: string; readonly pcs?: readonly ListedPcName[] }
   /** the sign-in has no key of its own, and the service would not take one now */
   | { readonly kind: "no-key"; readonly session: AccountSession }
   | { readonly kind: "listed"; readonly pcs: readonly AccountTarget[]; readonly publicKey?: string; readonly account?: string };
@@ -44,7 +46,10 @@ const refused = new Set<string>();
 
 export async function readKeyPcs(deps: Omit<KeyPcsDeps, "check">, label: string, keyReady?: (publicKey: string) => void): Promise<KeyPcsRead> {
   const session = await deps.service.session();
-  if (session === undefined || session.sign_in_id === undefined) return { kind: "signed-out" };
+  if (session === undefined || session.sign_in_id === undefined) {
+    const removed = await deps.store.get("removed_signin");
+    return removed === undefined ? { kind: "signed-out" } : { kind: "removed", account: removed.account, sign_in_id: removed.sign_in_id, ...(removed.pcs === undefined ? {} : { pcs: removed.pcs }) };
+  }
   let key = await deps.store.get("signin_key");
   if (key === undefined || key.account !== session.account || key.sign_in_id !== session.sign_in_id || key.no === null) {
     const signIn = `${session.account} ${session.sign_in_id}`;
@@ -77,7 +82,29 @@ export async function readKeyPcs(deps: Omit<KeyPcsDeps, "check">, label: string,
     const removal = removals.find((entry) => entry.server_id === pc.server_id && entry.why === "here" && entry.account === session.account);
     if (removal !== undefined && supersededBy(removal, pc)) clearPcRemoved(pc.server_id);
   }
-  return { kind: "listed", publicKey: key.key.public_spki, account: session.account, pcs: deps.openable(mine) };
+  const pcs = deps.openable(mine);
+  await keepListedNames(deps.store, { account: session.account, sign_in_id: session.sign_in_id }, pcs);
+  return { kind: "listed", publicKey: key.key.public_spki, account: session.account, pcs };
+}
+
+/**
+ * Keeps the names of the PCs this sign-in lists (store `listed_pcs`), written only while it is still the stored sign-in
+ * and only when they changed: a removal of it said later, after a restart too, takes them for its Removed rows.
+ */
+async function keepListedNames(store: AccountStore, signIn: LinkSignIn, targets: readonly AccountTarget[]): Promise<void> {
+  const pcs = targets.map((pc) => ({ server_id: pc.server_id, name: pc.name ?? null }));
+  try {
+    await store.updateMany(["session", "listed_pcs"], (current) => {
+      if (current.session?.account !== signIn.account || current.session.sign_in_id !== signIn.sign_in_id) return current;
+      const kept = current.listed_pcs;
+      const same = kept?.account === signIn.account && kept.sign_in_id === signIn.sign_in_id && kept.pcs.length === pcs.length
+        && kept.pcs.every((pc, i) => pc.server_id === pcs[i]!.server_id && pc.name === pcs[i]!.name);
+      return same ? current : { ...current, listed_pcs: { ...signIn, pcs } };
+    });
+  } catch (error) {
+    // the list still shows: only the names a later removal would say Removed with are not kept
+    console.warn("Ovis: the account's PC names could not be kept", error);
+  }
 }
 
 const loadDeps = async (): Promise<KeyPcsDeps> => {
@@ -107,6 +134,8 @@ export interface DesktopKeyPcs {
   readonly signInAgain: AccountSession | null;
   /** the account the window's key opens PCs of, once read */
   readonly account: string | undefined;
+  /** this window's own sign-in, which the account service said was removed (not a refusal from one of its PCs) */
+  readonly removedSignIn?: LinkSignIn | undefined;
   /** "Remove PC…" on a PC the window opened, done: kept as removed here (removedPcs), so the window no longer opens it, after a restart or an update either */
   readonly remove: (serverId: string) => void;
   /** the person connects a PC removed here again: the removal ends, and the window checks and opens it as any other */
@@ -125,6 +154,7 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
   const [publicKey, setPublicKey] = useState<string | undefined>(undefined);
   const [expiredKey, setExpiredKey] = useState<string>();
   const [signInAgain, setSignInAgain] = useState<AccountSession | null>(null);
+  const [removed, setRemoved] = useState<LinkSignIn & { readonly pcs: readonly ListedPcName[] }>();
   const [status, setStatus] = useState<ReadonlyMap<string, PcStatus>>(new Map());
   const [reads, setReads] = useState(0);
   const deps = useRef<KeyPcsDeps | null>(null);
@@ -230,6 +260,7 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
       deps.current = loaded;
       const next = read.kind === "listed" ? read.publicKey : undefined;
       setPublicKey(next);
+      setRemoved(read.kind === "removed" ? { account: read.account, sign_in_id: read.sign_in_id, pcs: read.pcs ?? [] } : undefined);
       const nextTargets = read.kind === "listed" ? read.pcs : [];
       const routeWas = routes.current;
       routes.current = new Map(nextTargets.map((pc) => [pc.server_id, targetRouteKey(pc)]));
@@ -307,7 +338,7 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
     },
   });
 
-  const pcs = useMemo(() => windowLinkPcs(listedTargets), [listedTargets]);
+  const pcs = useMemo(() => removed?.pcs ?? windowLinkPcs(listedTargets), [listedTargets, removed]);
   const accountOff = useMemo(() => new Set(targets.flatMap((pc) => pc.off === true ? [pc.server_id] : [])), [targets]);
   return {
     pcs,
@@ -323,6 +354,7 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
       if (pc !== undefined && visible.current) check(pc, true);
     },
     signInAgain,
+    removedSignIn: removed === undefined ? undefined : { account: removed.account, sign_in_id: removed.sign_in_id },
     account,
     remove: (serverId) => {
       if (account !== undefined) markPcRemoved({ server_id: serverId, account, why: "here", at: accountNow() });

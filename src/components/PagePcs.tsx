@@ -35,6 +35,8 @@ interface PageFacts extends Pick<ShellPcsView, "status" | "accountOff" | "rechec
   readonly owns: (serverId: string) => boolean;
   /** removed here or by the PC (removedPcs): every row of it says Removed, until the removal ends */
   readonly removed: (serverId: string) => boolean;
+  /** a removal the account service said of this window's own sign-in, not of one PC: its rows give that reason */
+  readonly removedBy: (serverId: string) => "account" | undefined;
   /**
    * a removed PC's one way back, its rows' Add back: on the desktop, a PC removed here, which ends the removal; on the
    * hosted page, a PC that removed this device, whose own page asks to join it again (the removal ends once it lets this
@@ -60,7 +62,7 @@ export interface PageAccountRoster {
   readonly onAdded: (machine: Machine) => void;
 }
 const empty: ShellPcsView = { pcs: [], status: new Map(), found: new Map(), accountOff: new Set(), recheck: () => {} };
-const PageContext = createContext<PagePcsView>({ ...empty, ownId: null, refreshOwnId: () => {}, accountPcs: [], directoryRows: new Map(), accountCheck: null, refreshAccount: () => {}, addDemand: () => () => {}, relayPage: false, ownPc: null, reopenOwn: false, hosted: empty, others: null, account: [], failures: new Map(), reasons: new Map(), watching: false, owns: () => false, removed: () => false, addBack: () => undefined });
+const PageContext = createContext<PagePcsView>({ ...empty, ownId: null, refreshOwnId: () => {}, accountPcs: [], directoryRows: new Map(), accountCheck: null, refreshAccount: () => {}, addDemand: () => () => {}, relayPage: false, ownPc: null, reopenOwn: false, hosted: empty, others: null, account: [], failures: new Map(), reasons: new Map(), watching: false, owns: () => false, removed: () => false, removedBy: () => undefined, addBack: () => undefined });
 const NO_ROWS: readonly Machine[] = [];
 const noSubscription = () => () => {};
 
@@ -83,7 +85,9 @@ export function PagePcs({ machines = NO_ROWS, onAdded = () => {}, desktop: suppl
   }, []);
   const listShown = shown || surfaces > 0;
   const keyed = useDesktopKeyPcs(desktopMode ?? false, listShown, undefined, machines);
-  const desktop = !desktopAccountVisible ? undefined : desktopMode === undefined ? supplied : keyed;
+  const chosen = desktopMode === undefined ? supplied : keyed;
+  // a signed-out window hides the account's rows, except those of a sign-in the service said was removed: they say so
+  const desktop = desktopAccountVisible || chosen?.removedSignIn !== undefined ? chosen : undefined;
   const account = useAccountOtherPcs(others, listShown);
   const settled = useAccountPcsSettled(others);
   const hosted = useShellPcs(relayPage, listShown, undefined, settled ? account : null);
@@ -104,16 +108,19 @@ export function PagePcs({ machines = NO_ROWS, onAdded = () => {}, desktop: suppl
   };
   const owns = (id: string) => id === ownPc || failures.has(id) || desktop?.pcs.some(pc => pc.server_id === id) === true || hosted.pcs.some(pc => pc.server_id === id);
   const removals = useRemovals();
-  const removed = (id: string) => pcRemoval(removals, id, desktop?.account) !== undefined;
+  const accountKeyRemoved = (id: string) => desktop?.removedSignIn !== undefined &&
+    (desktop.pcs.some(pc => pc.server_id === id) || machines.some(m => isWindowPc(m.id) && (m.relay?.server_id ?? m.server_id) === id));
+  const removed = (id: string) => accountKeyRemoved(id) || pcRemoval(removals, id, desktop?.account) !== undefined;
+  const removedBy = (id: string): "account" | undefined => accountKeyRemoved(id) ? "account" : undefined;
   const addBack = (id: string): (() => void) | undefined => {
-    if (watching) return undefined;
+    if (watching || accountKeyRemoved(id)) return undefined;
     if (desktop !== undefined) return removals.some((entry) => entry.server_id === id && entry.why === "here" && entry.account === desktop.account) ? () => desktop.restore(id) : undefined;
     return relayPage && pcRemoval(removals, id, null)?.why === "revoked" ? () => window.location.assign(serverScopePath(id)) : undefined;
   };
   useSessionLossCheck(others, hosted.recheck);
   const status = new Map([...(desktop?.status ?? []), ...hosted.status]);
   if (ownPc !== null && carrierLost && unreached === "relay") status.set(ownPc, { kind: "offline", reason: "relay" });
-  const facts = { desktop, relayPage, ownPc, reopenOwn, others, account, hosted, failures, reasons, recheck, watching, owns, removed, addBack,
+  const facts = { desktop, relayPage, ownPc, reopenOwn, others, account, hosted, failures, reasons, recheck, watching, owns, removed, removedBy, addBack,
     status, accountOff: new Set([...(desktop?.accountOff ?? []), ...hosted.accountOff]) };
   const { accountCheck: checkedAccount, refreshAccount } = usePageAccountCheck(machines, onAdded, watching, accountSource);
   const accountCheck = desktopAccountVisible ? checkedAccount : null;
@@ -269,7 +276,7 @@ export function useOwnPcRow(machineId: string) {
 }
 
 function pagePcRow(page: PageFacts, id: string | undefined, given: PcRowFacts): PcRow & { retryOpen?: () => void; addBack?: () => void } {
-  const facts = given.removed === undefined && id !== undefined && page.removed(id) ? { ...given, removed: true } : given;
+  const facts = given.removed === undefined && id !== undefined && page.removed(id) ? { ...given, removed: true, removedBy: page.removedBy(id) } : given;
   const addBack = facts.removed === true && id !== undefined ? page.addBack(id) : undefined;
   if (addBack !== undefined) return { ...pcRow(facts), addBack };
   if (id === undefined || !page.owns(id)) return pcRow(facts);
@@ -321,7 +328,7 @@ export function useLinkPcs(listed: readonly Pick<Machine, "server_id" | "relay" 
   const page = usePagePcs();
   const view = {
     pcs: pageLinks(page, listed),
-    status: page.status, accountOff: page.accountOff, recheck: page.recheck, removed: page.removed, addBack: page.addBack, awaitingRegistration: page.desktop?.awaitingRegistration,
+    status: page.status, accountOff: page.accountOff, recheck: page.recheck, removed: page.removed, removedBy: page.removedBy, addBack: page.addBack, awaitingRegistration: page.desktop?.awaitingRegistration,
   };
   const byId = new Map(view.pcs.map(pc => [pc.server_id, pc]));
   return { ...view, rowOf: (serverId: string): PcRow => rowReach(view, byId.get(serverId) ?? { server_id: serverId }, page.failures.get(serverId), page.reasons.get(serverId)) };

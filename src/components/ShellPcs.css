@@ -55,7 +55,7 @@
   white-space: nowrap;
 }
 
-.shell-pc[data-pc-state="failed"] .shell-pc-off { flex: 0 1 auto; min-width: 0; }
+.shell-pc:is([data-pc-state="failed"], [data-pc-state="removed"]) .shell-pc-off { flex: 0 1 auto; min-width: 0; }
 
 .shell-pc-check {
   min-height: var(--touch-target);

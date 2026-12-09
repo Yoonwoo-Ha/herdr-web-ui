@@ -117,6 +117,66 @@ describe("the desktop app's own key to the account's PCs", () => {
     expect(await readKeyPcs(deps, "Ovis Desktop (Mac)")).toEqual({ kind: "signed-out" });
     expect(registered).toEqual([]);
   });
+
+  it.each([
+    { said: "with reason device_removed", reason: "device_removed", kind: "removed" },
+    { said: "without a reason", reason: undefined, kind: "signed-out" },
+  ] as const)("a request refused $said reads $kind, and asks the account for its PCs alone", async ({ reason, kind }) => {
+    const { deps, store } = await desktopSignedIn(`refused-${kind}`, "fresh");
+    await readKeyPcs(deps, "Desktop");
+    const session = await deps.service.session();
+    if (session?.sign_in_id === undefined) throw new Error("Expected a sign-in");
+    const asked: string[] = [];
+    const service = new AccountService({ store, fetch: async (input) => {
+      const path = new URL(String(input)).pathname;
+      asked.push(path);
+      return path === "/v1/token" ? Response.json({ error: { code: "invalid_grant" } }, { status: 400 })
+        : Response.json({ error: { code: "unauthorized", message: "device_removed", ...(reason === undefined ? {} : { reason }) } }, { status: 401 });
+    } });
+    const read = () => readKeyPcs({ ...deps, service }, "Desktop");
+    await expect(read()).rejects.toBeInstanceOf(SignedOutError);
+    expect(await read()).toEqual(kind === "removed" ? { kind, account: session.account, sign_in_id: session.sign_in_id, pcs: [] } : { kind });
+    expect(asked.filter((path) => path !== "/v1/token")).toEqual(["/v1/pcs"]);
+  });
+
+  it("a removal first said after a restart keeps the names the sign-in last listed, and a sign-out drops them", async () => {
+    const pair = generateKeyPair();
+    const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+    const office = { server_id: deriveServerId(pair.publicKey), label: "Office", added_at: ago(3 * 864e5), last_seen_at: ago(60_000), public_key: bytesToHex(pair.publicKey),
+      relay: "wss://relay.ovis.sh", new_until: null, admitted_at: ago(3 * 864e5), admitted_before_you: true };
+    const { deps, store } = await desktopSignedIn("restart-removed", "fresh", () => [office]);
+    await readKeyPcs({ ...deps, openable: accountOpenablePcs }, "Desktop");
+    const session = await deps.service.session();
+    if (session?.sign_in_id === undefined) throw new Error("Expected a sign-in");
+    // a restart: a new service on the same store, whose first request this sign-in makes is refused as removed
+    const restarted = new AccountService({ store, fetch: async () => Response.json({ error: { code: "unauthorized", reason: "device_removed" } }, { status: 401 }) });
+    const read = () => readKeyPcs({ ...deps, service: restarted, openable: accountOpenablePcs }, "Desktop");
+    await expect(read()).rejects.toBeInstanceOf(SignedOutError);
+    expect(await read()).toEqual({ kind: "removed", account: session.account, sign_in_id: session.sign_in_id, pcs: [{ server_id: office.server_id, name: "Office" }] });
+    expect(await store.get("listed_pcs")).toBeUndefined();
+
+    const other = await desktopSignedIn("restart-signed-out", "fresh", () => [office]);
+    await readKeyPcs({ ...other.deps, openable: accountOpenablePcs }, "Desktop");
+    expect((await other.store.get("listed_pcs"))?.pcs).toEqual([{ server_id: office.server_id, name: "Office" }]);
+    await other.deps.service.signOut();
+    expect(await other.store.get("listed_pcs")).toBeUndefined();
+  });
+
+  it.each(["expired", "removed", "new-sign-in"] as const)("a refresh refused as %s only retires the proven sign-in", async (kind) => {
+    const { deps, store } = await desktopSignedIn(`refresh-${kind}`, "fresh");
+    await readKeyPcs(deps, "Desktop");
+    const session = await deps.service.session();
+    if (!session) throw new Error("Expected a sign-in");
+    await store.set("session", { ...session, expires_at: 0 });
+    const service = new AccountService({ store, fetch: async (input) => {
+      expect(new URL(String(input)).pathname).toBe("/v1/token");
+      if (kind === "new-sign-in") await store.set("session", { ...session, sign_in_id: "replacement", refresh_token: "replacement" });
+      return Response.json({ error: { code: "invalid_grant", message: "device_removed", ...(kind === "expired" ? {} : { reason: "device_removed" }) } }, { status: 400 });
+    } });
+    await expect(service.listPcs()).rejects.toBeInstanceOf(SignedOutError);
+    expect((await service.session())?.sign_in_id).toBe(kind === "new-sign-in" ? "replacement" : undefined);
+    expect((await store.get("removed_signin"))?.sign_in_id).toBe(kind === "removed" ? session.sign_in_id : undefined);
+  });
 });
 
 const office = { server_id: "b".repeat(32), server_public_key: "pinned-key", relay: "wss://relay.example", name: "Office" };
