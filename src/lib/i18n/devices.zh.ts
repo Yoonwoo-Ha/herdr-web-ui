@@ -9,9 +9,6 @@
 export const DEVICES_ZH: Record<string, string> = {
   "Sign-in removed. Check this device's pairings on your PCs.": "已退出登录。请在各台 PC 上检查此设备的配对。",
   "My devices": "我的设备",
-  "Device {number}": "设备 {number}",
-  "Last used {date}": "上次使用 {date}",
-  "Last use unknown": "无使用记录",
   "No registered devices.": "没有已注册的设备。",
   "This signs the device out. Pairings outside the account stay.": "此设备将退出登录。账号以外的配对不受影响。",
   "To remove an older device, sign in again on this device.": "要移除更早注册的设备，请在此设备上重新登录。",

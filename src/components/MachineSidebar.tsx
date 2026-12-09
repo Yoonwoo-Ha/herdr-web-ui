@@ -35,7 +35,7 @@ import "./Machines.css";
 import type { StatusDotState } from "./StatusDot.tsx";
 import "./SidebarSections.css";
 import { t, useT } from "../lib/i18n.ts";
-import { asksChoice, FoundHerdrChoices } from "./FoundHerdrChoices.tsx";
+import { FoundHerdrChoices } from "./FoundHerdrChoices.tsx";
 import { shownSidebarLists, showsWorkspaceTree, useSettings } from "../lib/settings.ts";
 import { useAnnouncedText } from "../lib/useAnnouncedText.ts";
 import { machineErrorText, saysHerdrAway, sshFailure } from "../lib/userError.ts";
@@ -51,7 +51,7 @@ import { ExternalLink } from "../lib/externalLink.ts";
 import { MachineOffLine, retryDeadline, useRecheck } from "./MachineOffLine.tsx";
 import { ProgressLine } from "./ProgressBar.tsx";
 import { machineOnline, machineSessionEnded, pcSession } from "../lib/relay/pcSession.ts";
-import { pcRow } from "../lib/relay/pcRow.ts";
+import { asksWhatToConnect, machineStatusDot } from "./machineStatusDot.ts";
 import { carrierLostWords, outOfReachReason, pcWordText } from "./relayPcState.tsx";
 import { useUnreached } from "../lib/headerConnection.ts";
 
@@ -94,10 +94,6 @@ export async function openAddPc(exit: "app" | "shell"): Promise<void> {
   if (exit === "app") { await chooseAnotherPc(); return; }
   try { sessionStorage.setItem(ADD_PC_FROM_KEY, window.location.pathname); } catch { /* no storage: Back drops #add and stays */ }
   leavePageFromSheet("/#add");
-}
-
-function asksWhatToConnect(machine: Machine): boolean {
-  return machine.action_required === "choose_herdr" && asksChoice(machine.error, machine.found_herdr_sessions ?? [], machine.found_ovis ?? []);
 }
 
 interface Props { machines: Machine[]; footerStart?: ReactNode; afterPcs?: ReactNode; allMachines?: Machine[]; selectedMachineId: string; selectedPaneId: string | null; activity: SidebarActivity; actions: AppActions; watching?: boolean; appLayout?: (machineId: string) => LayoutOffer; drawerOpen?: boolean; filterRequest?: number; onSelect(machineId: string, paneId: string | null): void; onNew(machineId: string): void; onSetup(machine: Machine, update?: boolean): void; onUsageLogin(paneId: string): void;
@@ -441,21 +437,14 @@ function splitPcRows<T>(rows: readonly T[], off: (row: T) => boolean): [off: T[]
 export { machineAway, type MachineAway } from "../lib/relay/pcSession.ts";
 
 /** The legacy header styles have separate animation classes for a first connection and a reconnect. */
-function machineDotState(row: ReturnType<typeof pcRow>, setup: boolean): string {
-  if (setup) return "setup";
-  switch (row.dot) {
+function machineDotState(dot: StatusDotState, word: string): string {
+  switch (dot) {
     case "ready": return "connected";
-    case "checking": return row.word === "reconnecting" ? "reconnecting" : "connecting";
+    case "checking": return word === "reconnecting" ? "reconnecting" : "connecting";
     case "needs-you": return "setup";
     case "failed": return "error";
     default: return "disconnected";
   }
-}
-
-/** Settings and the map use the same dot as the tree; setup is an outstanding action, not reach. */
-export function machineStatusDot(machine: Machine, row = pcRow({ session: pcSession(machine) })): StatusDotState {
-  if (machine.action_required === "setup" || asksWhatToConnect(machine)) return "needs-you";
-  return row.dot ?? "offline";
 }
 
 export type ManageAction = "rename" | "toggle" | "setup" | "update" | "hide" | "remove";
@@ -522,6 +511,7 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
   // a PC this page's server keeps trying on its own (`away`) is asked to try now; a relay PC the relay found off too
   const canAskServer = !props.watching && !otherPc && !(machine.id === "local" && page.relayPage) && session.away !== null;
   const row = machineRow(machine, props.watching || canAskServer ? { canRecheck: canAskServer } : {});
+  const dot = machineStatusDot(machine, row, page.directoryRows);
   const carrierWords = lost === null ? null : carrierLostWords(found, lost.at, t);
   // A relay we did not reach still needs the carrier's explanation menu. A confirmed absent PC can say Off inline.
   const lostWords = found === "pc" && row.retryOpen !== undefined ? null : carrierWords;
@@ -671,7 +661,7 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
     data-drop={arrange?.drop} onDragOver={arrange?.onDragOver} onDragLeave={arrange?.onDragLeave} onDrop={arrange?.onDrop}>
     {!headerless && <MachineHeader machine={machine} folded={folded} onToggle={toggle} compact={compact || machine.own_window_drives === true} current={current} name={renameField} tail={tail} titleRef={titleButton}
       // connected with its roster read every few seconds (relay/otherPcs.ts polling): a ring, not the live stream's nothing
-      dot={online && !row.retryOpen && machine.polling ? { state: "polling", title: t("{state} · updated every {seconds} s", { state: words, seconds: ROSTER_POLL_MS / 1000 }) } : ((online || resting) && !row.retryOpen) || lostWords !== null ? null : { state: machineDotState(row, machine.action_required === "setup" || asksWhatToConnect(machine)), title: quiet ? quietWords : stateWords }}
+      dot={online && !row.retryOpen && machine.polling ? { state: "polling", title: t("{state} · updated every {seconds} s", { state: words, seconds: ROSTER_POLL_MS / 1000 }) } : ((online || resting) && !row.retryOpen) || lostWords !== null || dot === null ? null : { state: machineDotState(dot, row.word), title: quiet ? quietWords : stateWords }}
       actions={lostWords !== null ? <button type="button" className="sidebar-row-action machine-lost" aria-label={lostWords.word} title={lostWords.word} aria-haspopup={sheet ? "dialog" : "menu"} aria-expanded={lostMenu !== null} onClick={(event) => setLostMenu(lostMenu === null ? event.currentTarget : null)}><span className="machine-dot is-error" aria-hidden="true" /></button> : null}
       menu={{ handlers: pressMenu, open: menu !== null, sheet, onOpen: (anchor) => setMenu({ anchor, point: undefined }) }}
       arrange={arrange === null ? undefined : { onDragStart: arrange.onDragStart, onDragEnd: arrange.onDragEnd, onMove: movePc }}

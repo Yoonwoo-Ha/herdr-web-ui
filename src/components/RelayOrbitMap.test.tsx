@@ -14,6 +14,7 @@ import { DEVICES_CHANGED_EVENT } from "../lib/useRelay.ts";
 import { DevicesPanel } from "./DevicesPanel.tsx";
 import { createDeviceListStore, RelayOrbitDialog, RelayOrbitMap, RelayOrbitStage, useOrbitSelection, type RelayOrbitMapProps } from "./RelayOrbitMap.tsx";
 import { SettingsQuery } from "./SettingsControls.tsx";
+import { PagePcs } from "./PagePcs.tsx";
 import { MyPcRow } from "./SettingsDevicesPage.tsx";
 
 const pane = (agent: string, status: HerdrPane["agent_status"]): HerdrPane => ({
@@ -118,6 +119,49 @@ const map = ({ devices = [iphone], ...props }: MapProps & { readonly devices?: r
   if (devices !== null) list.set(devices);
   return <RelayOrbitMap machines={[localPc, gpuPc]} devices={list} relayStatus={relayStatus} watching={false} guest={false} selectedTarget={null} onSelectTarget={select} {...props} />;
 };
+const signedIn = (props: Parameters<typeof map>[0]) => <SettingsProvider><PagePcs shown watching
+  accountSource={{ account: async () => "viewer", list: async () => ({ account: "viewer", pcs: [] }), admit: async () => {} }}>
+  {map({ ...props, machines: [localPc] })}</PagePcs></SettingsProvider>;
+const registered = { key: "viewer-key", no: 1, label: "Account phone", current: true, lastUse: null, os: null };
+
+it("retains the host device row when the signed-in account directory is unavailable or has no match", async () => {
+  const paired = { ...lanPhone, current: false, through_account: true as const, account_device_key: "foreign" };
+  for (const accountDevices of [undefined, [], [registered]]) {
+    await page.render(signedIn({ accountDevices, devices: [paired] }));
+    const ids = nodes().map(el => el.getAttribute("data-orbit-node"));
+    expect(ids).toContain(`device:${paired.id}`);
+    expect(page.one(".relay-orbit-edge.is-direct")).toBeDefined();
+    expect(summary()).toBe(accountDevices?.length ? "0 of 0 PCs on · 2 devices" : "0 of 0 PCs on · 1 device");
+  }
+});
+
+it("offers no list selection on tapping an account device until this host has its row", async () => {
+  const picked = mock((_target: Parameters<RelayOrbitMapProps["onSelectTarget"]>[0]) => {});
+  const draw = (devices: readonly PairedDevice[]) => page.render(signedIn({ devices, accountDevices: [registered], onSelectTarget: picked }));
+  const id = `account-device:${registered.key}`;
+  await draw([]);
+  await pick(id);
+  expect(picked).not.toHaveBeenCalled();
+  expect(node(id).getAttribute("role")).not.toBe("button");
+  await draw([{ ...lanPhone, through_account: true, account_device_key: registered.key }]);
+  await pick(id);
+  expect(picked.mock.calls).toEqual([[{ kind: "device", id: lanPhone.id }]]);
+});
+
+it("draws the code-paired viewer once, on its host route, without merging another device of the same name", async () => {
+  const picked = mock((_target: Parameters<RelayOrbitMapProps["onSelectTarget"]>[0]) => {});
+  const twin: PairedDevice = { ...iphone, id: "twin", label: registered.label, current: false };
+  await page.render(signedIn({ accountDevices: [registered], devices: [lanPhone, twin], onSelectTarget: picked }));
+  const id = `account-device:${registered.key}`;
+  expect(nodes().map(el => el.getAttribute("data-orbit-node")).sort()).toEqual([id, "device:twin"]);
+  expect(node(id).getAttribute("aria-label")).toBe("Account phone, In use now");
+  expect(node(id).querySelector(".relay-orbit-sub")?.textContent).toBe("In use now");
+  expect(node(id).querySelector(".relay-orbit-status")).toBeNull();
+  expect(page.container.querySelectorAll(".relay-orbit-edge.is-direct")).toHaveLength(1);
+  await pick(id);
+  expect(picked.mock.calls).toEqual([[{ kind: "device", id: lanPhone.id }]]);
+});
+
 /** The map's place at the top of the page. */
 const card = () => document.querySelector<HTMLElement>('[data-testid="relay-orbit-map"]');
 const summary = () => card()?.querySelector(".relay-orbit-summary")?.textContent ?? null;

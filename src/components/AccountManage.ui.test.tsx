@@ -5,6 +5,7 @@ import { openPage, type Page } from "../lib/page.fixture.ts";
 import type { PairedDevice } from "../../shared/protocol.ts";
 import * as Api from "../lib/api.ts";
 import * as Leave from "../lib/account/leave.ts";
+import { registeredDevices } from "../lib/account/registeredDevices.ts";
 import { ACCOUNT_PCS_CHANGED_EVENT } from "../lib/account/myPcs.ts";
 import * as Service from "../lib/account/service.ts";
 import * as Store from "../lib/account/store.ts";
@@ -178,8 +179,19 @@ describe("Manage account's devices and PCs", () => {
     expect(shown[0]).toContain("Last use unknown");
     expect(shown[0]).not.toContain("This device");
     expect(shown[1]).toContain("This device");
-    expect(shown[1]).toContain("Last used 2026-11-30");
+    expect(shown[1]).toContain("In use now");
     expect(deviceReads).toBe(0);
+  });
+
+  it("shows the current Mac in use even when the account has no last-used day", async () => {
+    const response = registeredDevices({ device_removal: true, devices: [{ key: MY_KEY, no: 1, label: "Ovis Desktop (Mac)",
+      os: "macos", last_used_day: null, current: true, removed: false }] });
+    if (!response) throw new Error("Expected a device-management response");
+    registered = [...response.rows, { key: "phone", no: 2, label: "Phone", os: "android", lastUse: "2026-12-09", current: false }];
+    const root = await mount();
+    const names = [...one(root, '[data-testid="account-devices"]').querySelectorAll(".account-manage-name")];
+    expect(names.map(el => el.querySelector(".account-device-meta")?.textContent)).toEqual(["macOS · In use now", "Android · Last used 2026-12-09"]);
+    expect(names[0]?.textContent).toContain("Ovis Desktop (Mac) · This device");
   });
 
   describe("a My devices list left open", () => {

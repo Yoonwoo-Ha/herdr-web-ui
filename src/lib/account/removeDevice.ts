@@ -107,7 +107,7 @@ async function readSignedInDevices(): Promise<AccountDevices | null> {
  * read under way, if one is, has landed: a removal asked about before the first read ends would otherwise be told this
  * page manages no account (staging QA: a phone's dialog opened 180 ms before it).
  */
-export function useAccountDevices(on: boolean, load: () => Promise<AccountDevices | null> = readSignedInDevices): { readonly devices: AccountDevices | null; readonly reread: () => void; readonly settled: () => Promise<void> } {
+export function useAccountDevices(on: boolean, load: () => Promise<AccountDevices | null> = readSignedInDevices, account?: string): { readonly devices: AccountDevices | null; readonly reread: () => void; readonly settled: () => Promise<void> } {
   const [devices, setDevices] = useState<AccountDevices | null>(null);
   const reads = useRef(0);
   const lastRead = useRef(0);
@@ -125,6 +125,6 @@ export function useAccountDevices(on: boolean, load: () => Promise<AccountDevice
     const focus = () => { if (Date.now() - lastRead.current >= 30_000) void read(); };
     window.addEventListener("focus", focus);
     return () => { reads.current++; window.removeEventListener("focus", focus); };
-  }, [on, read]);
-  return { devices: on ? devices : null, reread: () => { void read(); }, settled: () => pending.current };
+  }, [on, read, account]);
+  return { devices: on && (account === undefined || devices?.session.account === account) ? devices : null, reread: () => { void read(); }, settled: () => pending.current };
 }

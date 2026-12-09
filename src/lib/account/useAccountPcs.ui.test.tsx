@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, jest, mock } from "bun:test";
 import { act, createElement } from "react";
 
-import { PagePcs, type PageAccountRoster } from "../../components/PagePcs.tsx";
+import { PagePcs, usePagePcs, type PageAccountRoster } from "../../components/PagePcs.tsx";
 import type { Machine } from "../../../shared/machines.ts";
 import * as Api from "../api.ts";
 import { openPage, type Page } from "../page.fixture.ts";
@@ -455,6 +455,39 @@ it("defers Add cleanly when startAccountPc is throttled instead of reporting an 
     expect(latest?.stateOf(OTHER_ID)).toBe("ready");
   } finally {
     customStart = null;
+  }
+});
+
+it("keeps the probe word and offers no second Add when the first pairing is still pending in the roster", async () => {
+  const pc = { server_id: OTHER_ID, server_public_key: "key", relay: "wss://relay-ap.ovis.sh", name: "Desk" };
+  const source = { store: memoryAccountStore(), account: async () => "acct", list: async () => ({ account: "acct", pcs: [pc] }), admit: async () => {} };
+  const added = mock((_m: Machine) => {});
+  const registered: Machine = { ...LOCAL_MACHINE, id: "pending", server_id: OTHER_ID, kind: "relay", name: "Desk", state: "connecting" };
+  const pairing = Promise.withResolvers<Machine>();
+  const started = Promise.withResolvers<void>();
+  const saved = globalThis.fetch;
+  globalThis.fetch = Object.assign(async () => Response.json({ account: "acct" }), { preconnect: saved.preconnect });
+  nextState = "ready";
+  customPair = () => { started.resolve(); return pairing.promise; };
+  function Presence() {
+    const { directoryRows } = usePagePcs();
+    const row = directoryRows.get(OTHER_ID)?.row;
+    return <output>{row?.word}:{String(row?.actions.add)}</output>;
+  }
+  const draw = (machines: Machine[]) => page.render(<SettingsProvider><PagePcs shown machines={machines} accountSource={source} onAdded={added}>
+    <SidebarAccountPcs /><Presence />
+  </PagePcs></SettingsProvider>);
+  try {
+    await draw([LOCAL_MACHINE]);
+    await act(async () => { page.one<HTMLButtonElement>(".account-pc-add").click(); await started.promise; });
+    await draw([LOCAL_MACHINE, registered]);
+    expect(added).not.toHaveBeenCalled();
+    expect(page.one("output").textContent).toBe("on:false");
+    expect(page.container.querySelector(".account-pc-add")).toBeNull();
+  } finally {
+    await act(async () => { pairing.resolve(registered); });
+    customPair = null;
+    globalThis.fetch = saved;
   }
 });
 

@@ -1,4 +1,5 @@
 import { accountLabel, accountOsOf, type AccountOs } from "../../../shared/account-asker.ts";
+import type { Translate } from "../i18n.ts";
 import { isAccountKeyEncoding } from "../../../shared/account-records.ts";
 
 export interface RegisteredDevice {
@@ -8,6 +9,15 @@ export interface RegisteredDevice {
   readonly os: AccountOs | null;
   readonly lastUse: string | null;
   readonly current: boolean;
+}
+
+export function registeredDeviceName(row: RegisteredDevice, t: Translate): string {
+  return row.label || t("Device {number}", { number: row.no });
+}
+
+export function registeredDeviceLastUse(row: RegisteredDevice, t: Translate): string {
+  if (row.current) return t("In use now|pc state");
+  return row.lastUse ? t("Last used {date}", { date: row.lastUse }) : t("Last use unknown");
 }
 
 /** null means the service predates device management, not that the account has no devices. */

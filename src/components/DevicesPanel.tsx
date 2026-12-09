@@ -90,6 +90,7 @@ const REFRESH_MS = 30_000;
 const TAILNET_RECENT_MS = 30 * 24 * 60 * 60_000;
 
 export interface DevicesPanelProps {
+  readonly accountList?: ReturnType<typeof useAccountDevices> | undefined;
   onDevicePaired?: () => void;
   auth: HealthAuth | null;
   onPaired?: () => void;
@@ -110,7 +111,7 @@ export interface DevicesPanelProps {
 
 
 
-export function DevicesPanel({ onDevicePaired, auth, onPaired, onRevokedAll, onDevices, selectedDeviceId = null, kindOf, currentAction = null, more = null, checkSlot = null }: DevicesPanelProps) {
+export function DevicesPanel({ accountList, onDevicePaired, auth, onPaired, onRevokedAll, onDevices, selectedDeviceId = null, kindOf, currentAction = null, more = null, checkSlot = null }: DevicesPanelProps) {
   const t = useT();
   const [devices, setDevices] = useState<PairedDevice[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -133,7 +134,8 @@ export function DevicesPanel({ onDevicePaired, auth, onPaired, onRevokedAll, onD
   const [pruning, setPruning] = useState<{ readonly newest: PairedDevice; readonly older: readonly PairedDevice[] } | null>(null);
   const [removedNote, setRemovedNote] = useState<string | null>(null);
   // the account's own word on its devices, for this browser's sign-in: where a row is removed from, and when it was used
-  const { devices: account, reread: rereadAccount, settled: accountRead } = useAccountDevices(auth?.role !== "watch" && auth?.via !== "portal");
+  const ownList = useAccountDevices(accountList === undefined && auth?.role !== "watch" && auth?.via !== "portal");
+  const { devices: account, reread: rereadAccount, settled: accountRead } = accountList ?? ownList;
   const canManage = !!shellAccountActions() || desktopAccount() !== null;
   // a device added before this one goes after a fresh sign-in of this device's own, as in My devices; `signInLink`: the
   // sign-in page a browser would not open by itself

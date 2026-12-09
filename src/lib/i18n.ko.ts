@@ -33,6 +33,10 @@ import { APP_NAMES_KO } from "./i18n/app-names.ts";
  * braces keep their English names.
  */
 const BASE: Record<string, string> = {
+  "Device {number}": "기기 {number}",
+  "Last used {date}": "마지막 사용 {date}",
+  "Last use unknown": "마지막 사용 기록 없음",
+  "In use now|pc state": "지금 사용 중",
   "Connect devices": "기기 연결",
   "PCs & devices": "PC와 기기",
   "Rename…": "이름 바꾸기…",

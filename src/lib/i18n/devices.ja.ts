@@ -9,9 +9,6 @@
 export const DEVICES_JA: Record<string, string> = {
   "Sign-in removed. Check this device's pairings on your PCs.": "サインアウトしました。各 PC でこのデバイスのペアリングを確認してください。",
   "My devices": "自分のデバイス",
-  "Device {number}": "デバイス {number}",
-  "Last used {date}": "最終使用日 {date}",
-  "Last use unknown": "使用履歴なし",
   "No registered devices.": "登録済みのデバイスはありません。",
   "This signs the device out. Pairings outside the account stay.": "このデバイスからサインアウトします。アカウント外のペアリングは残ります。",
   "To remove an older device, sign in again on this device.": "先に登録したデバイスを削除するには、このデバイスでもう一度サインインしてください。",

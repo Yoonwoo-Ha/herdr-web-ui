@@ -16,7 +16,6 @@ export const RELAY_ZH: Record<string, string> = {
   "On|pc state": "已开启",
   "Seen recently|pc state": "最近在线",
   "Update needed|pc state": "需要更新",
-  "In use now|pc state": "正在使用",
   "Forget {name}": "移除 {name}",
   "Forget|this phone's PC": "移除",
   "This is the PC in use now. Forget it?": "这是正在使用的电脑。要移除吗？",

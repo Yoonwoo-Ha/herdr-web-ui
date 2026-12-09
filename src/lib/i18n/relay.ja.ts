@@ -16,7 +16,6 @@ export const RELAY_JA: Record<string, string> = {
   "On|pc state": "オン",
   "Seen recently|pc state": "最近接続あり",
   "Update needed|pc state": "更新が必要",
-  "In use now|pc state": "使用中",
   "Forget {name}": "{name} を削除",
   "Forget|this phone's PC": "削除",
   "This is the PC in use now. Forget it?": "いま使っているPCです。削除しますか？",

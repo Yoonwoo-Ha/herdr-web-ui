@@ -46,6 +46,54 @@ function words(page: Page) {
   };
 }
 
+it("checks the same directory PC from two centers without granting Add for a registered PC", async () => {
+  const page = openPage();
+  const saved = globalThis.fetch;
+  globalThis.fetch = Object.assign(async () => Response.json({ account: "acct" }), { preconnect: saved.preconnect });
+  const peer = { ...pcs[0]!, last_seen_at: "2026-12-08T00:00:00Z" };
+  const source = { account: async () => "acct", list: async () => ({ account: "acct", pcs: [peer] }), admit: async () => {} };
+  const list = createDeviceListStore();
+  list.set([]);
+  function AddAllowed() { return <output>{String(usePagePcs().directoryRows.get(peer.server_id)?.row.actions.add)}</output>; }
+  try {
+    await RelayOrbitStage.preload();
+    const results = [];
+    for (const registered of [false, true]) {
+      const host = { ...machines[0]!, server_id: (registered ? "a" : "c").repeat(32) };
+      const roster: Machine[] = registered ? [host, { ...host, id: "alias", kind: "ssh", name: "Alias", server_id: peer.server_id }] : [host];
+      await page.render(<SettingsProvider><PagePcs key={host.server_id} shown machines={roster} accountSource={source}>
+        <RelayOrbitMap machines={roster} devices={list} relayStatus={null} watching={false} guest={false} selectedTarget={null} onSelectTarget={noop} />
+        <AddAllowed />
+      </PagePcs></SettingsProvider>);
+      const node = page.one(`[data-orbit-node="account:${peer.server_id}"]`);
+      results.push([node.getAttribute("aria-label"), node.querySelector(".relay-orbit-status")?.getAttribute("data-state"),
+        page.one(".relay-orbit-summary").textContent, page.container.querySelectorAll(".relay-orbit-edge.is-ssh").length, page.one("output").textContent]);
+    }
+    expect(results).toEqual([["Desk, On", "ready", "1 of 1 PC on · 0 devices", 0, "true"], ["Desk, On", "ready", "1 of 1 PC on · 0 devices", 1, "false"]]);
+  } finally { await page.close(); globalThis.fetch = saved; }
+});
+
+it("uses a live registration over an offline probe, but a retry contributes no presence", async () => {
+  const page = openPage();
+  const saved = globalThis.fetch;
+  globalThis.fetch = Object.assign(async () => Response.json({ account: "acct" }), { preconnect: saved.preconnect });
+  const source = { account: async () => "acct", list: async () => ({ account: "acct", pcs }), admit: async () => {} };
+  const devices = createDeviceListStore();
+  devices.set([]);
+  try {
+    await RelayOrbitStage.preload();
+    for (const state of ["connected", "reconnecting"] as const) {
+      const roster: Machine[] = [...machines, ...pcs.map(pc => ({ ...machines[0]!, kind: "ssh" as const, id: `ssh-${pc.name}`, server_id: pc.server_id, state }))];
+      await page.render(<SettingsProvider><PagePcs shown machines={roster} accountSource={source}>
+        <RelayOrbitMap machines={roster} devices={devices} relayStatus={null} watching={false} guest={false} selectedTarget={null} onSelectTarget={noop} />
+      </PagePcs></SettingsProvider>);
+      expect(words(page).map).toEqual([["Desk", "On"], ["Lab", state === "connected" ? "On" : "Off"]]);
+      expect(page.one(".relay-orbit-summary").textContent).toBe(`${state === "connected" ? 2 : 1} of 2 PCs on · 0 devices`);
+      expect(page.container.querySelectorAll(".relay-orbit-edge.is-ssh")).toHaveLength(state === "connected" ? 2 : 0);
+    }
+  } finally { await page.close(); globalThis.fetch = saved; }
+});
+
 it("reads the page's account rows when Settings finds a sign-in after page load", async () => {
   const page = openPage();
   let account: string | null = null;
@@ -100,7 +148,7 @@ it("lists the same account-only PCs with their checked words in the sidebar, My 
       if (!state) throw new Error(`Missing list state for ${pc.name}`);
       expect(page.one(`[data-orbit-node="account:${pc.server_id}"] .relay-orbit-status > title`).textContent).toBe(state);
     }
-    expect(page.one(".relay-orbit-summary").textContent).toBe("1 of 2 connected");
+    expect(page.one(".relay-orbit-summary").textContent).toBe("1 of 2 PCs on · 0 devices");
     commits.length = 0;
     await act(async () => { page.window.dispatchEvent(new page.window.Event(ACCOUNT_PCS_CHANGED_EVENT)); });
     expect(commits.length).toBeGreaterThan(0);
@@ -113,7 +161,7 @@ it("lists the same account-only PCs with their checked words in the sidebar, My 
     await draw([...machines, desk], { pcs: [lab], status: new Map(), failures: new Map(), accountOff: new Set(), account: "acct", signInAgain: null, recheck: noop, remove: noop, restore: noop });
     expect(page.container.querySelectorAll(".account-pc-group, .my-pcs [data-account-pc]")).toHaveLength(0);
     expect([...page.container.querySelectorAll(".my-pcs .settings-label")].map(label => label.firstChild?.textContent)).toEqual(["Desk", "Lab"]);
-    expect([...page.container.querySelectorAll("[data-orbit-node]")].map(node => node.getAttribute("data-orbit-node")).sort()).toEqual([`link:${lab.server_id}`, "machine:desk"]);
+    expect([...page.container.querySelectorAll("[data-orbit-node]")].map(node => node.getAttribute("data-orbit-node")).sort()).toEqual([`account:${pcs[0]?.server_id}`, `account:${lab.server_id}`]);
   } finally {
     await page.close();
     globalThis.fetch = savedFetch;

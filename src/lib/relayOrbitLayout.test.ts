@@ -4,8 +4,8 @@ import type { PairedDevice } from "../../shared/access.ts";
 import type { Machine } from "../../shared/machines.ts";
 import type { HerdrPane, RelayStatus } from "../../shared/protocol.ts";
 import { GLOBAL_RELAY, SEOUL_RELAY } from "../../shared/relay-regions.ts";
-import { machineStatusDot } from "../components/MachineSidebar.tsx";
-import { orbitCounts } from "../components/RelayOrbitMap.tsx";
+import { machineStatusDot } from "../components/machineStatusDot.ts";
+import { orbitCounts, orbitInventory } from "./orbitInventory.ts";
 import { pcWordText } from "../components/relayPcState.tsx";
 import { pcRow } from "./relay/pcRow.ts";
 import { pcSession } from "./relay/pcSession.ts";
@@ -97,6 +97,41 @@ describe("relayOrbitLayout physics", () => {
 });
 
 describe("buildOrbitModel", () => {
+  it("keeps account peers and device identities stable while only the host's routes change", () => {
+    const links = ["C", "B", "A"].map(server_id => ({ kind: "account" as const, server_id, name: server_id,
+      row: pcRow({ probe: { kind: "answered", route: "lan", rttMs: 4 } }) }));
+    const accountDevices = [{ key: "viewer", no: 2, label: "Viewer", os: null, lastUse: null, current: true },
+      { key: "phone", no: 1, label: "Phone", os: null, lastUse: "2026-12-08", current: false }];
+    const draw = (host: string, roster: Machine[], devices: PairedDevice[]) => buildOrbitModel({
+      machines: [makeMachine({ id: "local", kind: "local", name: host, server_id: host }), ...roster],
+      links, accountDevices, devices, rowOf: sessionRow, relayStatus: null, watching: false, guest: false, t,
+    });
+    const a = draw("A", [makeMachine({ id: "ssh-b", kind: "ssh", name: "Alias", server_id: "B" })],
+      [makeDevice({ id: "local-phone", label: "Alias", account_device_key: "phone", through_account: true,
+        connection: { route: "relay", rtt_ms: 5, since: "2026-12-09T00:00:00Z" } })]);
+    const b = draw("B", [], []);
+    for (const [model, peer] of [[a, "B"], [b, "A"]] as const) {
+      expect(model.nodes.map(n => [n.id, n.state, n.status])).toEqual([
+        [`account:${peer}`, "On", "ready"], ["account:C", "On", "ready"],
+        ["account-device:phone", "Last used 2026-12-08", null], ["account-device:viewer", "In use now", null],
+      ]);
+      expect(model.center.connectedCount).toBe(model.nodes.filter(n => n.kind === "pc" && n.status === "ready").length);
+    }
+    expect(a.nodes.map(n => n.hostRoutes)).toEqual([["ssh"], [], ["relay"], []]);
+    expect(b.nodes.map(n => n.hostRoutes)).toEqual([[], [], [], []]);
+    expect(a.nodes.map(n => n.targetId)).toEqual(["ssh-b", "C", "local-phone", null]);
+  });
+
+  it("keeps same-name registrations separate and draws no route for a reconnect or viewer-opened tree", () => {
+    const machine = makeMachine({ id: "ssh", kind: "ssh", name: "Twin", state: "reconnecting" });
+    const tree = makeMachine({ id: `shell-pc-${"b".repeat(32)}`, kind: "relay", name: "Phone tree" });
+    const model = buildOrbitModel({ machines: [machine, tree], links: [{ kind: "account", server_id: "other", name: "Twin", row: pcRow({}) }],
+      accountDevices: [], devices: [], rowOf: sessionRow, relayStatus: null, watching: false, guest: false, t });
+    expect(model.nodes.map(n => [n.id, n.state, n.hostRoutes])).toEqual([
+      [`machine:${tree.id}`, "On", []], ["account:other", "Unknown", []], ["machine:ssh", "Reconnecting…", []],
+    ]);
+  });
+
   it("builds nodes for paired devices and remote PCs, the hosted app's trees too, never this PC", () => {
     const machines: Machine[] = [
       makeMachine({ id: "local", name: "home-server", kind: "local" }),
@@ -325,7 +360,7 @@ describe("buildOrbitModel", () => {
       { server_id: "d".repeat(32), name: "Office", row: pcRow({ probe: { kind: "offline", reason: "pc", at: 1 } }) },
     ];
     const model = buildOrbitModel({ rowOf: sessionRow, links, machines, devices, relayStatus: onlineRelay, watching: false, guest: false, t, now: Date.parse("2026-12-06T01:00:00Z") });
-    const counts = orbitCounts(machines, devices, sessionRow, links);
+    const counts = orbitCounts(orbitInventory(machines, devices, links), sessionRow);
     expect(counts).toEqual({ connected: model.nodes.filter((node) => node.connected).length, total: model.nodes.length });
     // every kind is on both sides of the count, so the line above is not about an empty roster
     expect(counts).toEqual({ connected: 5, total: 8 });
@@ -352,7 +387,7 @@ describe("buildOrbitModel", () => {
       .toEqual({ status: "ready", subtitle: "Relay", connected: true, offline: false, route: "relay" });
     // the head counts exactly the green dots it draws
     const green = model.nodes.filter((drawn) => drawn.status === "ready").length;
-    expect(orbitCounts(machines, [], rowOf, links)).toEqual({ connected: green, total: model.nodes.length });
+    expect(orbitCounts(orbitInventory(machines, [], links), rowOf)).toEqual({ connected: green, total: model.nodes.length });
     expect([model.center.connectedCount, green]).toEqual([2, 2]);
   });
 

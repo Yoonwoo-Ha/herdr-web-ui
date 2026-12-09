@@ -210,8 +210,6 @@ export type Pairing = { server_id: string; waiting: boolean; abort: AbortControl
 export interface AccountPcs {
   /** the account's PCs but this one; null until read, when not signed in, or when this PC will not check them */
   pcs: readonly AccountPcRow[] | null;
-  /** the PC of this app's roster an account PC already is */
-  added(serverId: string): Machine | undefined;
   /** what the PC answered when asked whether it would pair; undefined while it is asked */
   stateOf(serverId: string): AccountPcState | undefined;
   pairing: Pairing | null;
@@ -234,7 +232,7 @@ function failureWords(error: unknown, t: ReturnType<typeof useT>): string {
 }
 
 /**
- * `enabled` gates the directory read. With `canCheck`, each eligible PC not in this app yet is asked whether it would pair, so a
+ * `enabled` gates the directory read. With `canCheck`, each eligible peer is asked whether it would pair, so a
  * PC slow to answer (offline) holds no other row on Checking…. Add has this PC's server pair with it through the relay
  * once a member of the account approves it on another device (docs/account.md, "Adding a PC of your account"), then
  * hands the new PC to `onAdded`. With `expect`, only that account's PCs are kept, and a press asks nothing once this page
@@ -259,7 +257,6 @@ export function useAccountPcs({ machines, source, enabled = true, canCheck = ena
   const own = machines.find((machine) => machine.kind === "local")?.server_id;
   const ownRef = useRef(own);
   ownRef.current = own;
-  const added = (serverId: string): Machine | undefined => machines.find((machine) => machine.kind !== "local" && (machine.relay?.server_id ?? machine.server_id) === serverId);
   const listed = useRef<Round>(emptyRound());
   // closing the list cancels a comparison under way: that PC's server ends it, and nothing is kept
   const running = useRef<AbortController | null>(null);
@@ -548,9 +545,9 @@ export function useAccountPcs({ machines, source, enabled = true, canCheck = ena
   useEffect(() => {
     if (!canCheck || pcs === null) return;
     const round = listed.current;
-    // A signed PC still finishing its first Add cannot pair yet, even if its relay is reachable.
-    for (const pc of pcs) if (round.targets.get(pc.server_id)?.tuple === targetTuple(pc) && added(pc.server_id) === undefined && !round.asked.has(pc.server_id)) check(pc, round);
-  }, [canCheck, pcs, machines, deferredTick]);
+    // Presence is checked even for a PC already registered here. Only the Add action depends on the roster.
+    for (const pc of pcs) if (round.targets.get(pc.server_id)?.tuple === targetTuple(pc) && !round.asked.has(pc.server_id)) check(pc, round);
+  }, [canCheck, pcs, deferredTick]);
   useEffect(() => () => { clearDeferredTimer(listed.current); listed.current = emptyRound(); }, []);
   useEffect(() => () => running.current?.abort(), []);
   /** this page is still signed in to the account the list was read for */
@@ -635,7 +632,7 @@ export function useAccountPcs({ machines, source, enabled = true, canCheck = ena
       setFailure({ server_id: pc.server_id, message: failureWords(error, t), ...(error instanceof ApiError && error.code !== null ? { code: error.code } : {}) });
     }
   };
-  return { directory: read?.pcs ?? [], pcs, added, stateOf: (serverId) => canCheck ? states.get(serverId) : undefined, pairing, failure, add };
+  return { directory: read?.pcs ?? [], pcs, stateOf: (serverId) => canCheck ? states.get(serverId) : undefined, pairing, failure, add };
 }
 
 /** The page's one account-PC read. No PC is asked until this page is signed in and its own relay belongs to that account. */

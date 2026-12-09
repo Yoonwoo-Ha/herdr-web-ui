@@ -9,9 +9,6 @@
 export const DEVICES_KO: Record<string, string> = {
   "Sign-in removed. Check this device's pairings on your PCs.": "로그인을 종료했습니다. 각 PC에서 이 기기의 페어링을 확인하세요.",
   "My devices": "내 기기",
-  "Device {number}": "기기 {number}",
-  "Last used {date}": "마지막 사용 {date}",
-  "Last use unknown": "마지막 사용 기록 없음",
   "No registered devices.": "등록된 기기가 없습니다.",
   "This signs the device out. Pairings outside the account stay.": "이 기기에서 로그아웃합니다. 계정 밖에서 직접 연결한 PC는 그대로입니다.",
   "To remove an older device, sign in again on this device.": "먼저 등록한 기기를 빼려면 이 기기에서 다시 로그인하세요.",

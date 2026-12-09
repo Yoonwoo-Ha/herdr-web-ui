@@ -4,7 +4,7 @@ import { newRecordId, signAccountRecord } from "../../shared/account-records.ts"
 import { keepAddPcWaiting } from "../lib/account/addThisPc.ts";
 import { desktopAccount } from "../lib/account/desktop.ts";
 import { shellAccountActions } from "../lib/account/hostedSignIn.ts";
-import type { RegisteredDevice } from "../lib/account/registeredDevices.ts";
+import { registeredDeviceName, registeredDeviceLastUse, type RegisteredDevice } from "../lib/account/registeredDevices.ts";
 import { readAccountDevices, refreshConnectedPcs, removableInAccount, type AccountDevices } from "../lib/account/removeDevice.ts";
 import { AccountServiceError, indexedAccountService, sameSignIn, SignedOutError } from "../lib/account/service.ts";
 import { indexedAccountStore, type AccountSession } from "../lib/account/store.ts";
@@ -71,7 +71,7 @@ export function RegisteredDevices({ account, pcHere, settling, legacy, onSignedO
   const attempt = useRef<AbortController | null>(null);
   useEffect(() => () => attempt.current?.abort(), []);
   if (list === "legacy" || (pcHere && list === "failed")) return <>{legacy}</>;
-  const name = (row: RegisteredDevice) => row.label || t("Device {number}", { number: row.no });
+  const name = (row: RegisteredDevice) => registeredDeviceName(row, t);
   const remove = async (row: RegisteredDevice, session: AccountSession) => {
     // called off when the list goes or the dialog closes, from the first read on
     attempt.current?.abort();
@@ -143,7 +143,7 @@ export function RegisteredDevices({ account, pcHere, settling, legacy, onSignedO
         : list.rows.length === 0 && !leaveButton ? <li className="account-manage-dim">{t("No registered devices.")}</li>
         : list.rows.map((row) => <li key={row.key} className="account-manage-row">
           <span className="account-manage-name">{name(row)}{row.current && <> · {t("This device")}</>}
-            <small className="account-device-meta">{[row.os && ACCOUNT_OS_NAMES[row.os], row.lastUse ? t("Last used {date}", { date: row.lastUse }) : t("Last use unknown")].filter(Boolean).join(" · ")}</small>
+            <small className="account-device-meta">{[row.os && ACCOUNT_OS_NAMES[row.os], registeredDeviceLastUse(row, t)].filter(Boolean).join(" · ")}</small>
           </span>
           {row.current && leaveButton ? leaveButton : canRemove(row) && <button type="button" className="btn account-head-btn" onClick={() => setAsked({ row, session: list.session })}>{t("Remove")}</button>}
         </li>)}

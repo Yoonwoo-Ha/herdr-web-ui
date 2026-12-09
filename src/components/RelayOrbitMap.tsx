@@ -1,4 +1,5 @@
-import { rowOnline, type PcRow } from "../lib/relay/pcRow.ts";
+import { orbitCounts, orbitInventory, type OrbitCounts, type OrbitLink } from "../lib/orbitInventory.ts";
+import type { RegisteredDevice } from "../lib/account/registeredDevices.ts";
 import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { Maximize2 } from "lucide-react";
@@ -10,9 +11,8 @@ import type { Machine } from "../../shared/machines.ts";
 import type { RelayStatus } from "../../shared/protocol.ts";
 import { useT, type Translate } from "../lib/i18n.ts";
 import { lazyComponent } from "../lib/lazyChunk.ts";
-import type { OrbitLink } from "../lib/relayOrbitLayout.ts";
 import { deviceListWords } from "./DevicesPanel.tsx";
-import { isRemoteRosterPc, useLinkPcs, useMachineRow, usePagePcDemand, usePagePcs } from "./PagePcs.tsx";
+import { useLinkPcs, useMachineRow, usePagePcDemand, usePagePcs } from "./PagePcs.tsx";
 import { RenderBoundary } from "./RenderBoundary.tsx";
 import { SettingsGroup, SettingsQuery, SettingsRow, Toggle } from "./SettingsControls.tsx";
 import { StatusDot } from "./StatusDot.tsx";
@@ -28,7 +28,6 @@ export const RelayOrbitStage = lazyComponent(() => import("./RelayOrbitDialog.ts
 export const RelayOrbitDialog = lazyComponent(() => import("./RelayOrbitDialog.tsx").then((m) => m.RelayOrbitDialog));
 
 export interface OrbitTarget {
-  /** `link`: a PC the sidebar lists as a link row, which has no row in this list */
   readonly kind: "machine" | "device" | "link" | "account";
   readonly id: string;
 }
@@ -42,9 +41,10 @@ export function useOrbitSelection(): readonly [OrbitTarget | null, (target: Orbi
   const [selected, select] = useState<OrbitTarget | null>(null);
   useLayoutEffect(() => {
     if (selected === null || selected.kind === "link") return;
-    const attr = selected.kind === "machine" ? "data-machine" : selected.kind === "account" ? "data-account-pc" : "data-device";
-    for (const row of document.querySelectorAll<HTMLElement>(`.settings-dialog [${attr}]`)) {
-      if (row.getAttribute(attr) !== selected.id) continue;
+    const attrs = selected.kind === "account" ? ["data-account-pc", "data-pc-link"]
+      : [selected.kind === "machine" ? "data-machine" : "data-device"];
+    for (const row of document.querySelectorAll<HTMLElement>(attrs.map(attr => `.settings-dialog [${attr}]`).join(","))) {
+      if (!attrs.some(attr => row.getAttribute(attr) === selected.id)) continue;
       row.scrollIntoView?.({ block: "nearest" });
       break;
     }
@@ -78,26 +78,9 @@ const NO_DEVICES: readonly PairedDevice[] = [];
 /** PCs without roster groups, with the same rows the page shows in its link and account lists. */
 export function useOrbitLinks(machines: readonly Machine[]): readonly OrbitLink[] {
   const links = useLinkPcs(machines);
-  const { accountPcs } = usePagePcs();
+  const { directoryRows } = usePagePcs();
   return [...links.pcs.map((pc) => ({ server_id: pc.server_id, name: pc.name, row: links.rowOf(pc.server_id) })),
-    ...accountPcs.map(({ pc, row }) => ({ kind: "account" as const, server_id: pc.server_id, name: pc.name, row }))];
-}
-
-/** A device the map counts as connected: one of its sessions is up, or it is the device that asks. */
-export function orbitDeviceConnected(device: PairedDevice): boolean {
-  return device.connection !== undefined || device.current;
-}
-
-/**
- * How many of the devices and PCs around this one are connected, counted as the map draws them (buildOrbitModel): every
- * PC by its row in the list being On (`rowOnline`; `rowOf`, PagePcs.useMachineRow), the word its green dot is drawn from.
- */
-export function orbitCounts(machines: readonly Machine[], devices: readonly PairedDevice[], rowOf: (machine: Machine) => PcRow, links: readonly OrbitLink[]): { readonly connected: number; readonly total: number } {
-  const pcs = machines.filter(isRemoteRosterPc);
-  return {
-    connected: devices.filter(orbitDeviceConnected).length + pcs.filter((machine) => rowOnline(rowOf(machine))).length + links.filter((link) => rowOnline(link.row)).length,
-    total: devices.length + pcs.length + links.length,
-  };
+    ...[...directoryRows.values()].map(({ pc, row }) => ({ kind: "account" as const, server_id: pc.server_id, name: pc.name, row }))];
 }
 
 /**
@@ -105,9 +88,15 @@ export function orbitCounts(machines: readonly Machine[], devices: readonly Pair
  * the map says then (DevicesPanel `deviceListWords`); with nothing around this PC there is nothing to count, and the
  * drawing says so under this PC instead (`orbitNothing`).
  */
-export function orbitSummary(t: Translate, devices: readonly PairedDevice[] | null, counts: { readonly connected: number; readonly total: number }): string {
+export function orbitSummary(t: Translate, devices: readonly PairedDevice[] | null, counts: OrbitCounts): string {
   if (devices === null) return deviceListWords(devices, t);
-  return counts.total === 0 ? "" : t("{connected} of {total} connected", counts);
+  if (counts.devices !== undefined) {
+    const pcs = counts.total - counts.devices;
+    const on = pcs === 1 ? t("{on} of 1 PC on", { on: counts.connected }) : t("{on} of {pcs} PCs on", { on: counts.connected, pcs });
+    const devicesWord = counts.devices === 1 ? t("1 device") : t("{devices} devices", { devices: counts.devices });
+    return `${on} · ${devicesWord}`;
+  }
+  return counts.total === 0 ? "" : t("{connected} of {total} connected", { connected: counts.connected, total: counts.total });
 }
 
 /**
@@ -123,6 +112,7 @@ export function orbitNothing(t: Translate, devices: readonly PairedDevice[] | nu
 export interface RelayOrbitMapProps {
   readonly machines: readonly Machine[];
   readonly devices: DeviceListStore;
+  readonly accountDevices?: readonly RegisteredDevice[] | undefined;
   readonly relayStatus: RelayStatus | null;
   readonly watching: boolean;
   readonly guest: boolean;
@@ -144,7 +134,9 @@ export function RelayOrbitMap(props: RelayOrbitMapProps) {
   const searching = useContext(SettingsQuery).length > 0;
   const list = useSyncExternalStore(props.devices.subscribe, props.devices.get);
   usePagePcDemand(!searching);
-  return searching ? <OrbitRow {...props} /> : <OrbitCard {...props} list={list} />;
+  const { accountCheck } = usePagePcs();
+  const accountDevices = accountCheck === null ? undefined : props.accountDevices ?? [];
+  return searching ? <OrbitRow {...props} accountDevices={accountDevices} /> : <OrbitCard {...props} accountDevices={accountDevices} list={list} />;
 }
 
 /** The map over the app: asked for by a button, which takes the keyboard back when it closes. */
@@ -218,19 +210,19 @@ function StageFailed() {
  * The map in its place: a head, the box the drawing fills and a legend, all drawn here so the place is whole before
  * the drawing is.
  */
-function OrbitCard({ machines, devices, relayStatus, watching, guest, openGate = false, selectedTarget, onSelectTarget, onShowList, list }: RelayOrbitMapProps & { readonly list: readonly PairedDevice[] | null }) {
+function OrbitCard({ machines, devices, accountDevices, relayStatus, watching, guest, openGate = false, selectedTarget, onSelectTarget, onShowList, list }: RelayOrbitMapProps & { readonly list: readonly PairedDevice[] | null }) {
   const t = useT();
   const rowOf = useMachineRow();
   const links = useOrbitLinks(machines);
   const [showAgents, setShowAgents] = useState(false);
   const { map, open, opener, openMap, close, showList } = useMapDialog(onShowList);
-  const drawn = { machines, devices, relayStatus, watching, guest, openGate, selectedTarget, onSelectTarget, showAgents };
+  const drawn = { machines, devices, accountDevices, relayStatus, watching, guest, openGate, selectedTarget, onSelectTarget, showAgents };
   return (
     <SettingsGroup title={t("Connection map")} section="connection-map">
       <div className="relay-orbit-card" data-agents={showAgents ? "" : undefined} data-testid="relay-orbit-map">
         <div className="relay-orbit-head">
           {/* one line whatever it says: the head is as tall before the devices are read as after */}
-          <span className="relay-orbit-summary">{orbitSummary(t, list, orbitCounts(machines, list ?? NO_DEVICES, rowOf, links))}</span>
+          <span className="relay-orbit-summary">{orbitSummary(t, list, orbitCounts(orbitInventory(machines, list ?? NO_DEVICES, links, accountDevices), rowOf))}</span>
           <div className="relay-orbit-actions">
             <label className="relay-orbit-toggle">
               {t("Agents & motion")}
