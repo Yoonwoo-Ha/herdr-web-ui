@@ -17,6 +17,8 @@ export interface MoveJournal {
   id: string;
   state: Phase | "committed" | "done" | "rolled_back" | "interrupted";
   reason?: string;
+  /** which pane and which check stopped the move (reason alone names neither) */
+  detail?: string;
   /**
    * the agents ended in herdr: what a rollback puts back. `reopen`: the person asked to reopen it after an interruption,
    * written before its start (`claimed`, which stays when the start's answer was lost), then `started` or `failed: …`
