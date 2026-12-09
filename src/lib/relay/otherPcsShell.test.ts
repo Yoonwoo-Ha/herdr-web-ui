@@ -46,6 +46,36 @@ describe("the account's PCs the sidebar lists (shellOtherPcs, pcOpenability)", (
     expect(await listed("The account service could not be reached.")).toEqual([{ server_id: row.server_id, name: "Desk", relay: "wss://relay.example", server_public_key: "server-key", open: true, off: false }]);
   });
 
+  it("drops hosted account links and trees on sign-out without waiting for a directory read", async () => {
+    const before = signedIn(null);
+    const pending = Promise.withResolvers<void>();
+    let signedInNow = true;
+    const account: ShellAccount = {
+      get state(): ShellAccount["state"] { return signedInNow ? before.state : { kind: "signed-out", error: null }; },
+      get signedInAs() { return signedInNow ? before.signedInAs : undefined; },
+      get openKey() { return signedInNow ? before.openKey : null; },
+      reread: () => signedInNow ? Promise.resolve() : pending.promise,
+    };
+    const pcs = shellOtherPcs({ label: "test", account });
+    const codeId = "b".repeat(32);
+    const code = { server_id: codeId, name: "Code PC", relay: "wss://relay.example" };
+    try {
+      await pcs.readAccount();
+      pcs.setCandidates([code, ...pcs.accountPcs()]);
+      expect(pcs.rows().map((pc) => pc.id)).toEqual([otherPcId(codeId), otherPcId(row.server_id)]);
+
+      signedInNow = false;
+      const reread = pcs.readAccount();
+      try {
+        expect({ links: pcs.accountPcs().map((pc) => pc.server_id), trees: pcs.rows().map((pc) => pc.id) })
+          .toEqual({ links: [], trees: [otherPcId(codeId)] });
+      } finally {
+        pending.resolve();
+        await reread;
+      }
+    } finally { pcs.dispose(); }
+  });
+
   // change 8: the account key first for the account's PCs; a finished pairing here is the fallback for a PC that does not take it
   describe("which way a tree opens", () => {
     const saved = async (deviceId: string | null): Promise<RelayDevice> => {

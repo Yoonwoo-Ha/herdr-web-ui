@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import type { DevicePairedEvent, DeviceRemovedEvent, Machine, MachineEvent, PendingKey, RelayPairingRequest, RemotePairingRequest } from "../../shared/machines.ts";
 import type { ServerMessage } from "../../shared/protocol.ts";
+import { useDesktopRoster } from "./account/useDesktopRoster.ts";
 import { ApiError, authenticate, fetchMachines, observePaneSessions, paneSessionEvents, paneSessionsMoving, verifySourceBoot } from "./api.ts";
 import { passingFolder, recentDirectories } from "./recent-directories.ts";
 import { keepRosterFeed } from "./rosterFeed.ts";
@@ -90,21 +91,15 @@ export function useRosterState(desktopDrive = false) {
   useEffect(() => () => machineSessions.closeAll(), [machineSessions]);
   const [roster, setMachines] = useState<Machine[]>([]);
   const { others, pagePc } = useOtherPcRows();
-  // Keep the wire roster intact. Every view in the own desktop window sees these PCs as driving.
+  const { own, desktopAccountVisible } = useDesktopRoster(roster, desktopDrive);
   const machines = useMemo<Machine[]>(() => {
-    const own: Machine[] = desktopDrive && roster.some((pc) => pc.own_window_drives === true && pc.view_only === true)
-      ? roster.map((pc) => {
-        if (pc.own_window_drives !== true || pc.view_only !== true) return pc;
-        const { view_only, ...driving } = pc;
-        return driving;
-      }) : roster;
     // a PC the page's PC only lets this device watch is listed once, as the tree this device opens itself
     if (others.length === 0) return withOtherPcs(own, others, pagePc);
     const trees = new Set(others.map((pc) => pc.server_id));
     return withOtherPcs(own.filter((pc) => !(pc.view_only === true && trees.has(pc.relay?.server_id ?? pc.server_id ?? ""))), others, pagePc);
-  }, [desktopDrive, roster, others, pagePc]);
+  }, [own, others, pagePc]);
   const [machineRosterLoaded, setMachineRosterLoaded] = useState(false);
-  return { machineSessions, machines, setMachines, machineRosterLoaded, setMachineRosterLoaded };
+  return { machineSessions, machines, setMachines, machineRosterLoaded, setMachineRosterLoaded, desktopAccountVisible };
 }
 
 /**

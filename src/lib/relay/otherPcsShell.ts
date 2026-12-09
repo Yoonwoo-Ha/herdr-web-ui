@@ -132,10 +132,13 @@ export function shellOtherPcs({ label, directSocket, directTailnet, account, ope
       account: {
         rows: () => accountRows,
         pagePc: () => pagePc,
+        discardEnded: () => {
+          if (rowsFor === null || account?.signedInAs?.account === rowsFor) return false;
+          clear();
+          return true;
+        },
         read: async () => {
           const mine = ++reads;
-          // rows of an account signed out or switched since are never listed again, whatever the read below finds
-          if (rowsFor !== null && account?.signedInAs?.account !== rowsFor) clear();
           // a read of the account that failed leaves what the controller holds now, which is read below as it is
           await account?.reread().catch(() => undefined);
           const view = account?.state, signedIn = account?.signedInAs, key = account?.openKey ?? null;

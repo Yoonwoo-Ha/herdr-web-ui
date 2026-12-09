@@ -115,7 +115,7 @@ export interface OtherPcsDeps {
    * the account's PCs with no pairing here, read again by `read` (signed out: none); `read` says whether its answer is
    * the one `rows` now holds (false: a newer read, or a sign-in change, overtook it and its answer was dropped)
    */
-  readonly account?: { rows(): readonly AccountOtherPc[]; pagePc?(): PcNameSources | null; read(): Promise<boolean> };
+  readonly account?: { rows(): readonly AccountOtherPc[]; pagePc?(): PcNameSources | null; discardEnded?(): boolean; read(): Promise<boolean> };
 }
 
 interface Connection {
@@ -209,6 +209,14 @@ export class OtherPcs {
     const account = this.deps.account;
     if (account === undefined) return Promise.resolve();
     const started = ++this.readsStarted;
+    if (account.discardEnded?.() === true) {
+      // Its links and trees leave together, even if the directory read below is held up by the ended sign-in.
+      const ended = new Set(this.accountShown.map((pc) => pc.server_id));
+      this.accountShown = [];
+      this.own = account.pagePc?.() ?? null;
+      this.setCandidates(this.candidates.filter((pc) => !ended.has(pc.server_id)));
+      for (const listener of this.listeners) listener();
+    }
     const show = (retry: boolean): void => {
       // a read that ends after the list was disposed opens nothing again
       if (this.disposed) return;

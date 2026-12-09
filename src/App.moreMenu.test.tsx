@@ -5,7 +5,7 @@ import type { SessionSnapshot } from "../shared/protocol.ts";
 import { App } from "./App.tsx";
 import * as desktopPcs from "./lib/account/desktopPcs.ts";
 import { desktopSignedIn } from "./lib/account/desktopSignedIn.test-helpers.ts";
-import { indexedAccountStore } from "./lib/account/store.ts";
+import { indexedAccountStore, type AccountStore } from "./lib/account/store.ts";
 import { DeviceNoticeWire, NOTICE_SNAPSHOT } from "./lib/deviceNoticeWire.fixture.ts";
 import { openPage, type Page } from "./lib/page.fixture.ts";
 import { CRAMPED_QUERY } from "./lib/paneCanvas.ts";
@@ -25,7 +25,8 @@ let page: Page;
 beforeEach(() => { page = openPage("http://localhost:4880/"); });
 afterEach(async () => { await page.close(); });
 
-async function withNarrowHeader(check: (page: Page, dismissKeyboard: () => Promise<void>) => Promise<void>, desktop = false): Promise<void> {
+async function withNarrowHeader(check: (page: Page, dismissKeyboard: () => Promise<void>) => Promise<void>, accountStore?: AccountStore): Promise<void> {
+  const desktop = accountStore !== undefined;
   const originals = new Map<string, PropertyDescriptor | undefined>();
   const install = (key: string, value: unknown): void => {
     originals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
@@ -57,7 +58,7 @@ async function withNarrowHeader(check: (page: Page, dismissKeyboard: () => Promi
   install("WebSocket", DeviceNoticeWire);
   install("EventSource", class extends EventTarget { close() {} });
   install("__HERDR_TEST_HOOKS__", false);
-  const account = spyOn(indexedAccountStore, "get").mockResolvedValue(undefined);
+  const account = spyOn(indexedAccountStore, "get").mockImplementation(accountStore?.get ?? (async () => undefined));
   const fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: RequestInfo | URL) => {
     const { pathname } = new URL(String(input), window.location.href);
     if (pathname === "/api/health") return Response.json({ auth: { required: false, authenticated: true, role: "drive", ...(desktop ? { via: "local" } : {}) }, herdr: { version: "0.9.5", protocol: 22 } });
@@ -119,7 +120,7 @@ it.each([
 
 it("the narrow header PC switch shows the sidebar's failed word without opening the drawer", async () => {
   const pc = { server_id: "b".repeat(32), server_public_key: "test-key", name: "NoRoster", relay: "wss://relay.example" };
-  const { deps } = await desktopSignedIn("narrow-window", "fresh");
+  const { deps, store } = await desktopSignedIn("narrow-window", "fresh");
   await desktopPcs.readKeyPcs(deps, "Desktop");
   let checks = 0;
   const load = async (): Promise<desktopPcs.KeyPcsDeps> => ({ ...deps, openable: () => [pc], check: async () => {
@@ -148,6 +149,6 @@ it("the narrow header PC switch shows the sidebar's failed word without opening 
         expect(page.one(`a[href="/s/${pc.server_id}/"]`).closest("li")?.querySelector(".shell-pc-reason")?.textContent).toBe(word);
         expect(checks).toBe(1);
       } finally { jest.useRealTimers(); }
-    }, true);
+    }, store);
   } finally { source.mockRestore(); }
 });
