@@ -31,7 +31,7 @@ export interface PcRowFacts {
 
 type GateFacts = PcRowFacts & { readonly pc: MyPc; readonly here: PcOpenHere };
 type DisplayOnly = PcRowFacts & { readonly here?: never };
-export type PcRowWord = "on" | "off" | "seen" | "checking" | "unknown" | "update" | "removed" | "connecting" | "reconnecting" | "failed" | "disconnected";
+export type PcRowWord = "on" | "off" | "seen" | "checking" | "unknown" | "update" | "removed" | "connecting" | "reconnecting" | "failed" | "disconnected" | "approval";
 
 export interface PcRow extends PcReachability {
   /** The open failure still relevant to this row, not one superseded by a definitive off check. */
@@ -50,7 +50,7 @@ export interface PcRow extends PcReachability {
 
 const DOT: Readonly<Record<PcRowWord, PcRow["dot"]>> = {
   disconnected: "offline", connecting: "checking", reconnecting: "checking", failed: "failed",
-  on: "ready", off: "offline", checking: "checking", update: "needs-you", seen: undefined, unknown: undefined, removed: undefined,
+  on: "ready", off: "offline", checking: "checking", update: "needs-you", approval: "needs-you", seen: undefined, unknown: undefined, removed: undefined,
 };
 
 /** The directory sort, independent of a check changing while someone is reading the list. */
@@ -75,6 +75,8 @@ function rowWord(facts: PcRowFacts, reach: PcReachability["reach"], firstCheck: 
     // A session that is not up says only that it is trying; a check that reached the relay and found no PC says the PC is
     // off, however long the session goes on trying (a stale reconnect never hides a fresh pc_online=false).
     if (facts.session.state !== "connected" && reach.kind === "off" && reach.reason === "pc") return "off";
+    // its login waits on the person's approval: neither a failure nor a try that is still under way
+    if (facts.session.approval && facts.session.state !== "connected") return "approval";
     if (facts.session.away) return facts.session.away === "off" ? "off" : "failed";
     switch (facts.session.state) {
       case "connected": return "on";

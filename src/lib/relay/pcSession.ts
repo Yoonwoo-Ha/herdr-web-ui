@@ -64,10 +64,20 @@ export function machineSessionEnded(machine: Pick<Machine, "state">): boolean {
   return machine.state === "disconnected" || machine.state === "error";
 }
 
-export function pcSession(machine: SessionMachine & Pick<Machine, "id">) {
+export interface PcSession {
+  readonly resting: boolean;
+  readonly errorState: boolean;
+  readonly state: Machine["state"];
+  readonly away: MachineAway | null;
+  readonly update: boolean;
+  /** its login waits on the person's approval (Tailscale SSH in check mode): no failure, and no try fixes it but theirs */
+  readonly approval?: boolean;
+}
+
+export function pcSession(machine: SessionMachine & Pick<Machine, "id">): PcSession {
   // An intentionally closed session has no observation about whether the PC itself is off.
   const resting = machine.state === "disconnected" && otherPcServer(machine.id) !== null;
-  return { resting, errorState: machine.state === "error", state: machine.state, away: machineAway(machine), update: machine.action_required === "update_bridge" };
+  return { resting, errorState: machine.state === "error", state: machine.state, away: machineAway(machine), update: machine.action_required === "update_bridge", approval: machine.enabled !== false && machine.action_required === "tailscale_check" };
 }
 
 /** The host roster is stale after carrier loss; viewer-opened trees have independent connections. */

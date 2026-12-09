@@ -300,6 +300,8 @@ const mapCases: { name: string; patch: Partial<Machine>; status?: PcStatus; fail
   { name: "its session failing", patch: { state: "error", error: "boom" }, word: "Could not reach this machine" },
   // the tree says it in its update notice, not as the state word
   { name: "an update needed", patch: { action_required: "update_bridge" }, status: answered, word: "Update needed", tree: "" },
+  // an SSH login Tailscale holds for the person's approval: no failure, no Reconnecting…; the tree says it in its notice
+  { name: "an SSH login waiting on its Tailscale approval", patch: { kind: "ssh", state: "reconnecting", action_required: "tailscale_check", failing_ms: 60_000, error: "# Tailscale SSH requires an additional check.\n# To authenticate, visit: https://login.tailscale.com/a/check1" }, word: "Waiting for your approval", tree: "" },
 ];
 it.each(mapCases)("the map words and dots a PC as its row in the list and its tree do: $name", async ({ patch, status, failure, word, tree = word }) => {
   const pc: Machine = { ...machine, relay: { server_id: id, relay: "wss://relay.example" }, ...patch };

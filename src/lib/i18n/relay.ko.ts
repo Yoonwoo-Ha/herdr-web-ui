@@ -16,6 +16,7 @@ export const RELAY_KO: Record<string, string> = {
   "On|pc state": "켜짐",
   "Seen recently|pc state": "최근 접속",
   "Update needed|pc state": "업데이트 필요",
+  "Waiting for your approval|pc state": "승인 대기 중",
   "Forget {name}": "{name} 지우기",
   "Forget|this phone's PC": "지우기",
   "This is the PC in use now. Forget it?": "지금 쓰는 PC예요. 지울까요?",

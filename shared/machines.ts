@@ -96,7 +96,10 @@ export interface Machine {
    * failed, once it is connected, and from an older server.
    */
   failing_ms?: number;
-  /** Attention needed; windows_login retries, windows_start_failed waits for a startup decision. */
+  /**
+   * Attention needed; windows_login retries, windows_start_failed waits for a startup decision, tailscale_check waits on
+   * the person approving the SSH login in Tailscale (`error` holds ssh's lines with the link).
+   */
   action_required?: MachineAction | null;
   /** herdr daemons found on the PC before this bridge was started */
   found_herdr_sessions?: FoundHerdrSession[];
@@ -369,8 +372,11 @@ export interface FoundHerdrSession { socket_path: string; session?: string; labe
  * `newer_than_app`: it runs a newer release than this app, which must be updated before it can connect.
  */
 export interface FoundOvis { socket_path: string; runtime: "herdr-core"; port?: number; newer_than_app?: true }
-/** `install_ovis`: an account add over SSH found no Ovis of that PC's own there; installing Ovis there (PcInstallJob) is the way on */
-export type MachineAction = "connect" | "update_bridge" | "setup" | "bridge_conflict" | "windows_login" | "windows_start_failed" | "choose_herdr" | "install_ovis";
+/**
+ * `install_ovis`: an account add over SSH found no Ovis of that PC's own there; installing Ovis there (PcInstallJob) is the way on.
+ * `tailscale_check`: Tailscale SSH in check mode holds the PC's login until the person approves it in a browser.
+ */
+export type MachineAction = "connect" | "update_bridge" | "setup" | "bridge_conflict" | "windows_login" | "windows_start_failed" | "choose_herdr" | "install_ovis" | "tailscale_check";
 /** `ovis`: the PC's own Ovis updates itself (Machine.remote_ovis); absent for a bridge this app installs */
 export interface MachineUpdate {
   /** what cancels it: DELETE /api/machines/:id/update (any update), or a setup job's cancel; empty while `queued` */

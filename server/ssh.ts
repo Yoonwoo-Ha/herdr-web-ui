@@ -166,6 +166,18 @@ function listening(port: number): Promise<boolean> {
 }
 
 /**
+ * Tailscale SSH in check mode holds a login until the person approves it in a browser: it says so in the ssh banner, which
+ * ssh writes to stderr even with BatchMode, with the link, and then nothing more arrives (ssh gives such a login up after
+ * ServerAliveInterval × ServerAliveCountMax). The approval is the person's, for Tailscale's check period, so a later try
+ * gets in once it is given.
+ */
+const TAILSCALE_CHECK = /Tailscale SSH requires an additional check/;
+
+export function waitsOnTailscale(text: string | null | undefined): boolean {
+  return typeof text === "string" && TAILSCALE_CHECK.test(text);
+}
+
+/**
  * What ssh said last, for the setup dialog: some messages ask the user to act while ssh keeps
  * waiting (Tailscale SSH's browser check URL), and the exit error is too late for those.
  * Control characters go (a terminal's colours and cursor moves mean nothing in a dialog).

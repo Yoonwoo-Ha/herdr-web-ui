@@ -10,12 +10,11 @@ import { AccountService } from "../lib/account/service.ts";
 import { addOverSsh, sshAddListed, type SshAddOutcome } from "../lib/account/sshAdd.ts";
 import { indexedAccountStore, type AccountSession } from "../lib/account/store.ts";
 import { hostKeyFingerprints } from "../lib/hostKey.ts";
-import { sshOutputParts } from "../lib/sshOutput.ts";
 import { useAnnouncedText } from "../lib/useAnnouncedText.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
 import { machineErrorText, previewVersion, setupErrorLines, setupStepText } from "../lib/userError.ts";
 import { describeProgress } from "../lib/bridgeProgress.ts";
-import { OwnOvisAddress, ownOvisAction } from "./MachineSidebar.tsx";
+import { OwnOvisAddress, ownOvisAction, SshOutput } from "./MachineSidebar.tsx";
 import "./Machines.css";
 import { useT } from "../lib/i18n.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
@@ -357,11 +356,6 @@ function addedWords(outcome: SshAddOutcome | "adding" | "other-pc", t: ReturnTyp
     case "account-changed": return t("This PC's account changed while that PC was being added. Look for that PC in the account you added it to.");
     case "refused": case "disconnected": return t("It was not added to your account. Try again.");
   }
-}
-
-function SshOutput({ text }: { text: string }) {
-  const t = useT();
-  return <pre className="machine-ssh-output" aria-label={t("SSH output")}>{sshOutputParts(text).map((part, i) => part.type === "link" ? <ExternalLink kind="link" key={i} href={part.href}>{part.value}</ExternalLink> : part.value)}</pre>;
 }
 
 /**
