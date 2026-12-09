@@ -1,14 +1,14 @@
 /**
- * The Rust PTY host (crates/pty-sidecar), the ACP keeper (crates/acp-keeper) and the Ovis launcher (crates/ovis-launcher)
+ * The Rust PTY host (crates/pty-sidecar) and the Ovis launcher (crates/ovis-launcher)
  * as a release ships them, on Linux and macOS, and the launcher alone on Windows:
  *
  *   bun scripts/pty-sidecar.ts build <linux-x64|linux-arm64|darwin-universal|windows-x64> <dir>   CI: each binary's asset into <dir>
- *   bun scripts/pty-sidecar.ts manifest <dir>   CI: ovis-pty-sidecar.json, ovis-acp-keeper.json, ovis-launcher.json and SHA256SUMS for the assets in <dir>
- *   bun scripts/pty-sidecar.ts install [--strict]   this checkout: the release's binaries into bin/ovis-pty-sidecar, bin/ovis-acp-keeper and bin/ovis-launcher
+ *   bun scripts/pty-sidecar.ts manifest <dir>   CI: ovis-pty-sidecar.json, ovis-launcher.json and SHA256SUMS for the assets in <dir>
+ *   bun scripts/pty-sidecar.ts install [--strict]   this checkout: the release's binaries into bin/ovis-pty-sidecar and bin/ovis-launcher
  *
  * Each binary has its own crate tree, assets, manifest and record, and installs on its own: one that cannot be installed
  * never keeps the other out. Both are published beside each other, in the release and in the beta prerelease named
- * after both crate trees. What follows says "host"; the keeper is checked the same way.
+ * after both crate trees.
  *
  * Linux assets are static (musl), so they run on any distribution; the macOS one is universal
  * (arm64 and x86_64) and ad-hoc signed. `install` runs at every herdr plugin install, every update
@@ -16,9 +16,9 @@
  * package.json's version, only when that release was built from this checkout's crate sources
  * (their git tree), checks its SHA-256 against the release's manifest and that it runs here, and
  * moves it into place in one rename. A checkout whose crate sources no release was built from (a beta
- * build of main, .github/workflows/beta.yml) takes the host of the `pty-sidecar-<host tree>-<keeper tree>-<launcher tree>` prerelease
+ * build of main, .github/workflows/beta.yml) takes the host of the `pty-sidecar-<host tree>-<launcher tree>` prerelease
  * the beta workflow publishes for those sources instead, checked the same way. Without one, it says
- * why and exits 0: the server then mirrors herdr's panes and runs no ACP keeper. `--strict` exits 1 instead.
+ * why and exits 0: the server then mirrors herdr's panes. `--strict` exits 1 instead.
  */
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -48,15 +48,11 @@ export const PTY_HOST: Part = {
   crate: "crates/pty-sidecar", name: "ovis-pty-sidecar", usage: "pty-sidecar: usage:", label: "Rust PTY host", assets: UNIX_ASSETS,
   without: "herdr's terminals are mirrored until a host runs here: build one with cargo build --release --manifest-path crates/pty-sidecar/Cargo.toml (a checkout of main whose crates/pty-sidecar no release was built from gets one from the next daily beta's prerelease), or set OVIS_PTY_SIDECAR_BIN to a built one",
 };
-export const ACP_KEEPER: Part = {
-  crate: "crates/acp-keeper", name: "ovis-acp-keeper", usage: "Usage: ovis-acp-keeper ", label: "ACP keeper", assets: UNIX_ASSETS,
-  without: "Ovis runs no ACP agent through a keeper of its own",
-};
 export const OVIS_LAUNCHER: Part = {
   crate: "crates/ovis-launcher", name: "ovis-launcher", usage: "Usage: ovis-launcher ", label: "Ovis launcher", assets: Object.keys(ASSETS),
   without: "the plugin keeps Ovis running with its Bun launcher",
 };
-export const PARTS = [PTY_HOST, ACP_KEEPER, OVIS_LAUNCHER] as const;
+export const PARTS = [PTY_HOST, OVIS_LAUNCHER] as const;
 const manifestOf = (part: Part): string => `${part.name}.json`;
 const exe = (asset: string): string => (asset === "windows-x64" ? ".exe" : "");
 export const assetFile = (part: Part, asset: string): string => `${part.name}-${asset}${exe(asset)}`;

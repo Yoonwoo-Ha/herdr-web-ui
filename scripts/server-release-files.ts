@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { closeSync, constants, existsSync, fstatSync, openSync, readSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkKeeperManifest, checkLauncherManifest, checkManifest, DIST_ARCHIVE, MANIFEST, RELEASE_PUBLIC_KEY, type ReleaseAsset } from "./server-manifest.ts";
-import { KEEPER_MANIFEST, LAUNCHER_MANIFEST } from "./release-assets.ts";
+import { checkLauncherManifest, checkManifest, DIST_ARCHIVE, MANIFEST, RELEASE_PUBLIC_KEY, type ReleaseAsset } from "./server-manifest.ts";
+import { LAUNCHER_MANIFEST } from "./release-assets.ts";
 
 /**
  * The bytes at `url`, refused once they pass `limit` (a file larger than its manifest says is never read whole), or
@@ -99,11 +99,9 @@ export async function signedHelpers(at: string, version: string, publicKey = REL
   const serverBytes = await required(MANIFEST, 65536);
   const server = checkManifest(serverBytes, (await required(MANIFEST + ".sig", 1024)).toString(), publicKey, { version });
   if (typeof server === "string") throw new Error(server);
-  const keepers = checkKeeperManifest(await required(KEEPER_MANIFEST, 65536), (await required(KEEPER_MANIFEST + ".sig", 1024)).toString(), { version, publicKey, serverBytes });
-  if (typeof keepers === "string") throw new Error(keepers);
   // a release from before the launcher has no companion for it; one it has must verify
   const launcherDocument = await download(at + "/" + LAUNCHER_MANIFEST, 65536, LAUNCHER_MANIFEST);
   const launchers = launcherDocument && checkLauncherManifest(Buffer.from(launcherDocument), (await required(LAUNCHER_MANIFEST + ".sig", 1024)).toString(), { version, publicKey, serverBytes });
   if (typeof launchers === "string") throw new Error(launchers);
-  return { hosts: server.pty, keepers, launchers };
+  return { hosts: server.pty, launchers };
 }

@@ -151,21 +151,7 @@ describe("machine boundaries", () => {
       expect(received).toEqual([other, card]);
     } finally { endpoint.mockRestore(); bridge.stop(true); manager.stop(); rmSync(dir, { recursive: true, force: true }); }
   });
-  it("passes a device's FAP call to another PC as the device's own, never as an approved agent start (caller)", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "herdr-fap-proxy-"));
-    const manager = new MachineManager(dir, {} as PushService, new CompletionTracker(null), async () => { throw new Error("fixture offline"); });
-    const received: unknown[] = [];
-    const bridge = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: async request => { received.push(await request.json()); return Response.json({ contract: "fap/1", kind: "interrupted" }); } });
-    const endpoint = spyOn(manager, "endpoint").mockReturnValue({ url: `http://127.0.0.1:${bridge.port}`, token: "fixture" });
-    const call = (body: object) => handleMachineRequest(new Request("http://localhost/api/machines/fixture/fap", { method: "POST", headers: { "x-herdr-machine": "1", "content-type": "application/json" }, body: JSON.stringify(body) }), manager);
-    try {
-      const own = { contract: "fap/1", verb: "interrupt", args: { session: "t1" } };
-      expect((await call(own)).status).toBe(200);
-      const asAgent = await call({ contract: "fap/1", verb: "open", args: { harness: "claude" }, caller: { run: "x" } });
-      expect(asAgent.status).toBe(400);
-      expect(received).toEqual([own]);
-    } finally { endpoint.mockRestore(); bridge.stop(true); manager.stop(); rmSync(dir, { recursive: true, force: true }); }
-  });
+
   for (const older of [false, true]) it(`strips command previews for observers while preserving ${older ? "older" : "current"} bridge responses`, async () => {
     const dir = mkdtempSync(join(tmpdir(), "herdr-outcome-proxy-"));
     const manager = new MachineManager(dir, {} as PushService, new CompletionTracker(null), async () => { throw new Error("fixture offline"); });
@@ -399,8 +385,7 @@ describe("machine boundaries", () => {
     for (const path of ["pane/focus", "pane/move", "layout/ratio", "tab/move"]) expect(MACHINE_PROXY_PATH.test(path)).toBe(true);
     for (const path of ["pane/focus/extra", "pane/move/extra", "layout/apply", "layout/ratio/extra", "layout/../auth", "agent/commands/extra", "agent/start"]) expect(MACHINE_PROXY_PATH.test(path)).toBe(false);
     for (const path of ["agent/rename", "agent/commands"]) expect(MACHINE_PROXY_PATH.test(path)).toBe(true);
-    for (const path of ["pane/turn/cancel", "pane/turn/release", "pane/turn/cancel-children"]) expect(MACHINE_PROXY_PATH.test(path)).toBe(true);
-    expect(MACHINE_PROXY_PATH.test("pane/turn/cancel-children/extra")).toBe(false);
+    for (const path of ["pane/turn/cancel", "pane/turn/release", "pane/turn/cancel-children", "pane/turn/cancel-children/extra"]) expect(MACHINE_PROXY_PATH.test(path)).toBe(false);
     // the install catalog a PC answers for itself, and an install or sign-in started on that PC; nothing else under it
     for (const path of ["agent-catalog", "agent-catalog/install", "agent-catalog/sign-in"]) expect(MACHINE_PROXY_PATH.test(path)).toBe(true);
     for (const path of ["agent-catalog/uninstall", "agent-catalog/install/extra", "agent-catalog/../auth"]) expect(MACHINE_PROXY_PATH.test(path)).toBe(false);

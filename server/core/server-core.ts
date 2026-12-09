@@ -1,9 +1,6 @@
 import type { WebSocketHandler } from "bun";
 import type { PaneContext, SessionSnapshot } from "../../shared/protocol.ts";
 import type { DeviceStore } from "../devices.ts";
-import type { AcpChildren } from "../acp/children.ts";
-import { acpPrompt } from "../approvals/acp.ts";
-import { crossPcCards } from "../agent-tools/cards.ts";
 import { ping, HerdrError } from "../herdr/client.ts";
 import { windowsControlBinary } from "../windows-control.ts";
 import { capabilities } from "../runtime/capabilities.ts";
@@ -18,7 +15,6 @@ import { type Client, createConnections, type SocketData } from "./connections.t
 import { createInputLane } from "./input.ts";
 import { createPendingDelivery } from "./pending.ts";
 import { createPromptWatch } from "./prompt-watch.ts";
-import { createFapEvents } from "./fap-events.ts";
 import { createSocket } from "./socket.ts";
 import { createStatusHub } from "./status.ts";
 import { ATTACH_HELD_RETRY_MS, ATTACH_HOLD_MS, ATTACH_RELOOKUP_FOR_MS, ATTACH_RETRY_FOR_MS } from "./terminal-process.ts";
@@ -27,7 +23,6 @@ import { onConversationDelta } from "../conversation-delta.ts";
 
 type CoreOptions = Parameters<typeof createTerminalRegistry>[0]["options"] & Parameters<typeof createSubmitText>[0]["options"]
   & Parameters<typeof createPendingDelivery>[0]["options"] & Parameters<typeof createStatusHub>[0]["options"] & {
-    acp?: AcpChildren | null;
     chatLeft?: () => void;
     terminalAttach?: boolean | (() => Promise<boolean>);
     sidecar?: boolean | (() => boolean);
@@ -73,7 +68,7 @@ export function createCore({ options, devices, preferences, usage, usageLogin, b
   const { attachments, conversations, notifyConversation, notifyConversationDelta, reconcileOutput, closeAttachments, paneMoved, detachClaimed, dropClaims, releaseFit, sight, poke, drainOutput, terminalFrames } = createTerminalRegistry({ options, clients, stopped: () => stopped, terminalAttach, nativeControl, holdFor, heldRetry, retryFor, relookupFor, holdPending: (owner, paneId) => holdPending(owner, paneId), holdPendingPane: (paneId, fault) => holdPendingPane(paneId, fault), attached: (client, paneId) => attached(client, paneId), transcriptChanged: async (paneId) => { await Promise.all([reconcilePiDeliveries(paneId), reconcileCodexDeliveries(paneId)]); }, inputReady: (paneId) => drainPending(paneId), end: (client, reason) => end(client, reason) });
   const stopConversationDeltas = onConversationDelta(notifyConversationDelta);
 
-  const { serialize, settleAfterTyping, lastTyped, typedInto, personTyped, inputFrames } = createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, acp: options.acp, sight, poke, terminalAttach, terminalAttachKnown: () => terminalAttachKnown, mayType: (client) => mayType(client), authorizeSocket: (client) => authorizeSocket(client) });
+  const { serialize, settleAfterTyping, lastTyped, typedInto, personTyped, inputFrames } = createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight, poke, terminalAttach, terminalAttachKnown: () => terminalAttachKnown, mayType: (client) => mayType(client), authorizeSocket: (client) => authorizeSocket(client) });
 
   const submitText = createSubmitText({ options, lastTyped, attachments, terminalAttach, SUBMIT_DEADLINE_MS, TYPED_SETTLE_MS, DRAFT_CLEAR_WAIT_MS, DRAFT_CLEAR_POLL_MS, SUBMIT_DELAY_MS });
 
@@ -81,19 +76,13 @@ export function createCore({ options, devices, preferences, usage, usageLogin, b
 
   const watchedOpenCode = new OpenCodePromptState();
   const watchedOmp: OmpLookups = new Map();
-  const fapEvents = createFapEvents();
-  const promptWatch = createPromptWatch({ clients, read: async (pane, panes) => {
-    const child = options.acp?.forPane(pane.pane_id);
-    // an ACP child that asks for a start on another PC shows that card before its keeper's (shownPromptText does it for any other pane)
-    return child ? crossPcCards.shown(pane.pane_id)?.id ?? acpPrompt(child)?.id ?? null : shownPromptText(pane, panes, { codexHome: options.codexHome, openCodeStateDir: options.openCodeStateDir, openCodeState: watchedOpenCode, ompLookups: watchedOmp, answers: options.openCodeState });
-  } });
-
-  const stopAcp = options.acp?.onStatus(child => {
-    if (child.client.status === "unknown") holdPendingPane(child.terminal, { code: "input_not_ready", message: "The ACP connection changed; review the pending message before sending" });
+  const promptWatch = createPromptWatch({ clients, read: async (pane, panes) =>
+    shownPromptText(pane, panes, { codexHome: options.codexHome, openCodeStateDir: options.openCodeStateDir, openCodeState: watchedOpenCode, ompLookups: watchedOmp, answers: options.openCodeState }),
   });
+
   const { mayType, chatConnected, authorizeSocket, admit, setRole, watchPane, unwatchPane, killWatches, end } = createConnections({ clients, present, pending: { close: closeConnection }, devices, detachClaimed,
-    dropClaims: (client) => { dropClaims(client); promptWatch.drop(client); fapEvents.drop(client); } });
-  const { push, alertWebhook, omo, gjc, letta, claudeAgents, opencodeAgents, taskAgents, plans, cards, clientSnapshot, deliverySnapshot, currentHerdrLifetime, queueHeld, countVisit, machines, broadcastAll, logPushError, collector, waitTimer, hookTurn, contextChanged, sidebarTurns } = createStatusHub({ options, devices, preferences, clients, present, pending, drainPending, holdPendingPane, usage, usageLogin,
+    dropClaims: (client) => { dropClaims(client); promptWatch.drop(client); } });
+  const { push, alertWebhook, omo, gjc, letta, claudeAgents, opencodeAgents, taskAgents, plans, cards, clientSnapshot, deliverySnapshot, currentHerdrLifetime, queueHeld, countVisit, machines, broadcastAll, logPushError, collector, waitTimer, hookTurn, contextChanged } = createStatusHub({ options, devices, preferences, clients, present, pending, drainPending, holdPendingPane, usage, usageLogin,
     // the messages first: the old ID's terminal closing holds what it still leases
     paneMoved: (from, to) => { movePendingPane(from, to); paneMoved(from, to); } });
   const { featuresChanged, ...socketHandlers } = createSocket({
@@ -109,7 +98,6 @@ export function createCore({ options, devices, preferences, usage, usageLogin, b
       detach: terminalFrames.detach,
       "conversation-watch": terminalFrames["conversation-watch"],
       "prompt-watch": promptWatch.frames["prompt-watch"],
-      "fap-events": fapEvents.frames["fap-events"],
       "pty-ack": terminalFrames["pty-ack"],
       resize: terminalFrames.resize,
       "release-size": terminalFrames["release-size"],
@@ -133,10 +121,9 @@ export function createCore({ options, devices, preferences, usage, usageLogin, b
   return {
     featuresChanged,
     sidecar, serialize, settleAfterTyping, personTyped, push, alertWebhook, logPushError, omo, gjc, claudeAgents, opencodeAgents, taskAgents, plans, clientSnapshot, machines, broadcastAll, collector, websocket, queueFirstMessage, askFirstMessage, hookTurn,
-    chatConnected, sidebarTurns,
+    chatConnected,
     /**
-     * Readies an agent's input box for a send that is not the chat's (a FAP terminal child): for Claude Code, `sent` is
-     * that sender's own last message, whose copy Claude put back may be cleared; any other text there throws input_draft.
+     * Readies an agent's input box before typing a command (such as Claude Code's `/model` switch).
      */
     freeAgentInput(paneId: string, kind: string, sent: string | null, deadline: number, mayType: () => boolean): Promise<void> {
       // asked before each key it presses: a person who took the child over meanwhile stops it
@@ -164,7 +151,6 @@ export function createCore({ options, devices, preferences, usage, usageLogin, b
     },
     stop(beforeTerminals: () => void): Promise<void> | undefined {
       stopped = true;
-      stopAcp?.();
       stopConversationDeltas();
       conversations.stop();
       promptWatch.stop();

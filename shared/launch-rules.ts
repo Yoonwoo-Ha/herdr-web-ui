@@ -68,8 +68,7 @@ export function firstMessageFault(value: unknown, agent: unknown): string | null
 }
 
 /**
- * The flag that adds an MCP server to an agent's launch, which only the server sets (server/agent-tools/launch.ts):
- * a client names no MCP command. Codex's `-c mcp_servers…` is refused below. Their `mcp` subcommands, which add a server to the agent's own settings, are refused too.
+ * The flag that adds an MCP server to an agent's launch: a client names no MCP command. Codex's `-c mcp_servers…` is refused below. Their `mcp` subcommands, which add a server to the agent's own settings, are refused too.
  */
 const MCP_FLAGS: Readonly<Record<string, string>> = { claude: "--mcp-config", copilot: "--additional-mcp-config" };
 /**

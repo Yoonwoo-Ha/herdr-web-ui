@@ -5,7 +5,6 @@ import { ConversationNotStarted, ConversationUnavailable, paneTranscript, type N
 import { agyDatabasePath } from "./agy.ts";
 import { servedStatus } from "./approvals/codex.ts";
 import { rolloutThread } from "./codex.ts";
-import { coreAcp } from "./herdr-core/runtime.ts";
 import { sessionSnapshot } from "./herdr/client.ts";
 
 const STAT_INTERVAL_MS = 250;
@@ -87,12 +86,6 @@ export class ConversationMonitor {
         this.publish(paneId, state, settings === undefined ? state.unavailable : `${state.unavailable}\0${JSON.stringify(settings)}`);
       }
       return false;
-    }
-    if (transcript.source === "acp") {
-      const history = coreAcp()?.forPane(paneId)?.client.history;
-      if (!history || history.path !== transcript.path) { state.nextResolve = 0; return false; }
-      this.publish(paneId, state, `${history.path}:${history.signature}`);
-      return true;
     }
     const identity = fileIdentity(transcript.path);
     const database = transcript.source === "devin-transcript" || transcript.source === "opencode-transcript" || transcript.source === "hermes-transcript";

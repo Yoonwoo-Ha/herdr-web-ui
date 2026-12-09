@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { act, createElement, type ReactElement } from "react";
+import { createElement, type ReactElement } from "react";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 
 import type { Machine } from "../../shared/machines.ts";
@@ -65,14 +65,6 @@ describe("a finish that was read", () => {
   it("marks the tab again once the agent finishes a later turn", async () => {
     await under({ read: 2 }, strip);
     expect(tabMark("t2")).toBe("done");
-  });
-
-  it("asks before closing a tab it draws at work while herdr still reads the pane at rest", async () => {
-    const working: SessionSnapshot = { ...snapshot, panes: [snapshot.panes[0]!, pane("hinted", "t2", { fap_working: true }), snapshot.panes[2]!] };
-    await under({}, createElement(TabStrip, { snapshot: working, workspace, selectedPane: working.panes[0]!, onSelectPane: () => {}, onNewTab: () => {}, onNewTerminal: async () => {}, onMoveToWorkspace: async () => {} }));
-    expect(tabMark("t2")).toBe("working");
-    await act(async () => { page.one('[data-tab-id="t2"]').dispatchEvent(new window.MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 })); });
-    expect(page.window.document.body.textContent).toContain("An agent in it is still at work, and stops with the tab.");
   });
 
   it("reads Ready in the palette and is counted there, not under Done", async () => {

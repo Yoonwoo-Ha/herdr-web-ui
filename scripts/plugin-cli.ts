@@ -6,9 +6,7 @@
  * internal names. Nothing here reads a file or the network.
  */
 
-import { HARNESS_SKILL } from "../shared/harness-skill.ts";
-
-export type Command = "start" | "stop" | "status" | "pair" | "link" | "join" | "logout" | "phone" | "phone-setup" | "tui" | "agent";
+export type Command = "start" | "stop" | "status" | "pair" | "link" | "join" | "logout" | "phone" | "phone-setup" | "tui";
 
 export type Parsed =
   | { readonly kind: "help"; readonly text: string }
@@ -53,7 +51,6 @@ const LOGIN: Spec = {
 };
 
 const SPECS: Readonly<Record<string, Spec>> = {
-  agent: { command: "agent", passThrough: true, summary: "Use this coding agent's local harness tools", usage: "ovis agent call <harnesses|devices|thread_create|thread_send|thread_read|thread_interrupt|thread_close|thread_rename|models|thread_set_model|thread_set_reasoning|thread_list|events> [--params '<json>']  (FAP; the JSON may come on stdin)\n  ovis agent <scope|machines|harnesses|ls|open|send|read|interrupt|close|events> [arguments] --json  (Ovis's earlier fap/1 names, for one release)\n  ovis agent events [--session <session>] [--after-epoch <epoch> --after-seq <seq>] --json  (one line per event until stopped)\n  ovis agent send <session> --question-id <id> [--choice <index>] --json  (when waiting_parent)\n  start, wait, result, ask, answer and stop still work for one release (ovis-harness/0)", more: HARNESS_SKILL },
   login: LOGIN,
   add: LOGIN,
   link: LOGIN,
@@ -114,7 +111,7 @@ const SPECS: Readonly<Record<string, Spec>> = {
 
 const GROUPS: readonly (readonly [string, readonly string[]])[] = [
   ["Connect", ["login", "join", "logout", "pair", "approve", "phone"]],
-  ["Run", ["status", "start", "stop", "tui", "agent"]],
+  ["Run", ["status", "start", "stop", "tui"]],
 ];
 
 export const GUIDE = "https://github.com/ovis-sh/ovis/blob/main/docs/guide.md";

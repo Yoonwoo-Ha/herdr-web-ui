@@ -13,8 +13,7 @@ import { DSH_EFFORTS, launchArgsFault } from "../shared/launch-rules.ts";
 import { hcMachine } from "./herdr-core/runtime.ts";
 import { capabilities } from "./runtime/capabilities.ts";
 import { userHome } from "./user-home.ts";
-import { beginPersonResume, forgetLocalRun, launchHarnessTool, markLocalAgentLaunch } from "./agent-tools/launch.ts";
-import { storedSessionOfLaunch, type ResumeLock } from "./session-resume.ts";
+import { beginPersonResume, markLocalAgentLaunch, storedSessionOfLaunch, type ResumeLock } from "./session-resume.ts";
 
 export type AgentPayload = { kind?: unknown; name?: unknown; args?: unknown };
 
@@ -113,7 +112,6 @@ export function readAgentAliases(read: (kind: string) => Promise<string | null>)
 
 export async function agentLaunch(paneId: string, agent: AgentPayload, launched?: (pid: number) => void, locator?: ShellAgentLocator, options: { platform?: string; settingsDir?: string; home?: string; resumeLock?: ResumeLock } = {}): Promise<{ agent_started: true } | { agent_started: false; error: { code: string; message: string } }> {
   let program: string | undefined;
-  let tool: ReturnType<typeof launchHarnessTool> = null;
   let resumeLock: ResumeLock | undefined;
   try {
     const kind = agent.kind as string;
@@ -144,22 +142,15 @@ export async function agentLaunch(paneId: string, agent: AgentPayload, launched?
     await markLocalAgentLaunch(paneId, options.platform ?? process.platform);
     if (shell && !coreCmd) {
       const shellOptions = locator ? { locator } : {};
-      const platform = options.platform ?? process.platform;
-      tool = kind === "dsh-tui" ? null : launchHarnessTool(paneId, kind, { args, platform });
-      const env: Record<string, string> = tool ? { OVIS_AGENT_SOCKET: tool.socket, OVIS_AGENT_TOKEN_FILE: tool.tokenFile } : {};
       const pid = kind === "dsh-tui" && args !== undefined
         ? await startDshTui(paneId, args, shellOptions, options.home ?? userHome())
-        : await startShellAgent(kind, paneId, tool?.args ?? args, Object.keys(env).length > 0 ? { ...shellOptions, env } : shellOptions);
+        : await startShellAgent(kind, paneId, args, shellOptions);
       if (pid !== null) launched?.(pid);
-      await tool?.confirmed();
     }
     else {
       const given = typeof agent.name === "string" && agent.name.length > 0 ? agent.name : null;
       // on Windows a Claude Code's inline JSON --settings goes as a file's path (server/claude-settings-file.ts)
-      const platform = options.platform ?? process.platform;
-      tool = launchHarnessTool(paneId, kind, { args, platform });
-      const launchArgs = tool?.args ?? args;
-      const startArgs = launchArgs === undefined ? undefined : agentStartArgs(kind, launchArgs, { platform: options.platform, dir: options.settingsDir });
+      const startArgs = args === undefined ? undefined : agentStartArgs(kind, args, { platform: options.platform, dir: options.settingsDir });
       // an agent only an alias names (#3727) starts by that file where the start line quotes the name, which no shell
       // expands as an alias; herdr types the name as it is. Without the Codex launcher, which starts `codex` by name.
       const aliased = program === undefined && coreCmdProgram === null && capabilities().launcher && hcMachine() === null ? await aliasOf(kind) : null;
@@ -179,10 +170,8 @@ export async function agentLaunch(paneId: string, agent: AgentPayload, launched?
             ...(startArgs === undefined ? {} : { args: startArgs }),
             ...(executable === undefined ? {} : { program: executable }),
             ...(aliased === null ? {} : { agentProgram: aliased }),
-            ...(tool ? { toolDoor: { socket: tool.socket, tokenFile: tool.tokenFile } } : {}),
             timeoutMs: 60_000,
           });
-          await tool?.confirmed();
           break;
         } catch (error) {
           if (!(error instanceof HerdrError)) throw error;
@@ -195,12 +184,10 @@ export async function agentLaunch(paneId: string, agent: AgentPayload, launched?
         }
       }
     }
-    forgetLocalRun(paneId, tool?.id);
     launchedAgents.launched(paneId, kind);
     return { agent_started: true };
   } catch (error) {
     // a launcher that never ran: its folder goes, and Ovis stops waiting for its server
-    tool?.cancel();
     if (program !== undefined && agent.kind === "codex") approvals?.codex?.abandon(paneId, program);
     if (program !== undefined && agent.kind === "cmd") approvals?.hub.forget(paneId);
     return {

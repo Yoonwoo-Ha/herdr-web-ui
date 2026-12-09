@@ -9,12 +9,12 @@ const local = (settings: Settings, pins: readonly string[], muted: readonly stri
 const light: Settings = { ...DEFAULT_SETTINGS, theme: "light" };
 
 describe("preferences sync", () => {
-  it("replaces the pre-upgrade cached view policy without writing it back", () => {
-    const cached: Settings = { ...DEFAULT_SETTINGS, agentHarnessTool: { level: "view", depth: 1, harnesses: [] } };
-    const remote = { revision: 0, settings: { agentHarnessTool: DEFAULT_SETTINGS.agentHarnessTool } };
-    const taken = takePreferences(base(cached, null), local(cached, []), remote, null);
-    expect(taken.patch.agentHarnessTool).toEqual(remote.settings.agentHarnessTool);
-    expect(preferencesChange(taken.base, local({ ...cached, ...taken.patch }, []))).toBeNull();
+  it("ignores removed legacy fields such as agentHarnessTool in remote preferences", () => {
+    const remote = { revision: 0, settings: { agentHarnessTool: { level: "view", depth: 1, harnesses: [] }, theme: "light" } };
+    const taken = takePreferences(base(DEFAULT_SETTINGS, null), local(DEFAULT_SETTINGS, []), remote, null);
+    expect(taken.patch).toEqual({ theme: "light" });
+    expect("agentHarnessTool" in taken.patch).toBe(false);
+    expect(preferencesChange(taken.base, local({ ...DEFAULT_SETTINGS, ...taken.patch }, []))).toBeNull();
   });
 
   it("keeps another device's reset of one agent's permission while this one changes another agent's", () => {

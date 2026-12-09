@@ -726,7 +726,6 @@ const BASE: Record<string, string> = {
   "Add a note": "メモを追加",
   "Note": "メモ",
   "Memory|notes": "メモリー",
-  "Stopped by you. The agent that called it cannot give it new work.": "あなたが停止 · 呼び出したエージェントは新しい作業を渡せません。",
   "History": "履歴",
   "Paste": "貼り付け",
   "Not pasted: the terminal is not ready.": "未貼り付け: ターミナルの準備ができていません。",

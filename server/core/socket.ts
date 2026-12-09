@@ -6,13 +6,12 @@ import { ConnectionDiagnostics } from "../connection-diagnostics.ts";
 import { faultOf, HerdrError, type HerdrFailureView, LARGE_REPLY_BYTES } from "../herdr/client.ts";
 import { OUTPUT_HARD_BYTES } from "../output-window.ts";
 import { pasteDirectoryForAll } from "../paste.ts";
-import { fapRunning } from "../agent-tools/launch.ts";
 import { type Client, connectionOf, presenceOf, relayClient, send, drainMachineEvents, setMachineEvents, type SocketData } from "./connections.ts";
 import { type AttachmentView, validGeometry } from "./terminals.ts";
 import type { TelemetryIngress, TelemetrySurface } from "../../shared/telemetry.ts";
 import { knownMachineActions } from "../../shared/machines.ts";
 
-const SERVER_FEATURES: ServerFeature[] = ["submit", "pending-input", "pending-hold", "secret-input", "input-ready", "take-over", "watch", "conversation-watch", "ping", "terminal-insert", "agent-only", "input-receipt", "conversation-search", "conversation-watch-detached", "prompt-watch", "secret-prompts-2", "secret-prompts-3", "fap-events"];
+const SERVER_FEATURES: ServerFeature[] = ["submit", "pending-input", "pending-hold", "secret-input", "input-ready", "take-over", "watch", "conversation-watch", "ping", "terminal-insert", "agent-only", "input-receipt", "conversation-search", "conversation-watch-detached", "prompt-watch", "secret-prompts-2", "secret-prompts-3"];
 
 type Frame<K extends ClientMessage["type"]> = Extract<ClientMessage, { type: K }>;
 
@@ -144,7 +143,7 @@ export function createSocket({ clients, present, stopped, admit, setRole, watcha
   };
   const handlers: FrameHandlers = { ...connectionFrames, ...frames };
   const featuresOf = (client: Client): ServerFeature[] => {
-    const features: ServerFeature[] = SERVER_FEATURES.filter((feature) => (feature !== "watch" || watchable()) && (feature !== "fap-events" || fapRunning()));
+    const features: ServerFeature[] = SERVER_FEATURES.filter((feature) => feature !== "watch" || watchable());
     if (terminalHistory()) features.push("terminal-history");
     if (terminalModes()) features.push("terminal-modes");
     if (client.data.machineEvents) {

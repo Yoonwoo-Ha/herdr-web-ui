@@ -19,7 +19,6 @@ describe("a turn that failed", () => {
     expect(paneStatus(pane({ agent_status: "working", turn_failed: true }))).toBe("working");
     expect(shownStatus(pane({ agent_status: "blocked", turn_failed: true }), null)).toBe("blocked");
     expect(paneStatus(pane({ turn_failed: true, background_wait: true }))).toBe("waiting");
-    expect(shownStatus(pane({ turn_failed: true, fap_working: true }), null)).toBe("working");
     expect(paneStatus(pane())).toBe("idle");
   });
 
@@ -33,9 +32,9 @@ describe("a turn that failed", () => {
   });
 
   it("comes and goes with the status frames that say it, in this PC's roster and a relayed one's", () => {
-    const failed = applyPaneStatus(snapshot([pane()]), "p1", "idle", undefined, false, undefined, undefined, undefined, undefined, undefined, undefined, undefined, true);
+    const failed = applyPaneStatus(snapshot([pane()]), "p1", "idle", undefined, false, undefined, undefined, undefined, undefined, undefined, undefined, true);
     expect(failed.panes[0]!.turn_failed).toBe(true);
-    expect(applyPaneStatus(failed, "p1", "idle", undefined, false, undefined, undefined, undefined, undefined, undefined, undefined, undefined, true)).toBe(failed);
+    expect(applyPaneStatus(failed, "p1", "idle", undefined, false, undefined, undefined, undefined, undefined, undefined, undefined, true)).toBe(failed);
     expect(applyPaneStatus(failed, "p1", "working").panes[0]!.turn_failed).toBeUndefined();
     const relayed = paneAfterStatus(pane(), { type: "pane-status", pane_id: "p1", agent_status: "idle", turn_failed: true });
     expect(relayed.turn_failed).toBe(true);

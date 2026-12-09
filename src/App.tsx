@@ -1347,8 +1347,6 @@ export function App() {
                         agentStatus={item?.agent_status}
                         agentSession={item ? paneSessionKey(item) : null}
                         agentSessionLastSeen={item?.agent_session?.source === OPENCODE_LAST_SEEN_SOURCE}
-                        acpChild={item?.acp_child === true}
-                        acpHold={item?.acp_hold}
                         backgroundTasks={item?.background_tasks ?? 0}
                         plan={machine?.state === "connected" ? (item as HerdrPane | undefined)?.plan ?? null : null}
                         backgroundWait={item?.background_wait === true}
@@ -1488,7 +1486,7 @@ export function App() {
       }} />}
       {unsentFor && <UnsentTextDialog machines={machines} target={unsentFor} canRecover={unsentFor.pane.agent != null} onClose={closeUnsent} onRecover={recover} />}
       <CommandPalette key={selectedMachineId} machines={sidebarMachines} onSelect={selectTarget} open={paletteOpen} initialQuery={paletteQuery} onClose={() => setPaletteOpen(false)} snapshot={snapshot} online={selectedMachine?.state === "connected"} selectedPaneId={selectedPaneId}
-        view={terminalPeek !== null ? "terminal" : view} actions={actions} watching={viewOnly(selectedMachineId)} agentCalls={shownHealth?.herdr?.runtime === "herdr-core"} />
+        view={terminalPeek !== null ? "terminal" : view} actions={actions} watching={viewOnly(selectedMachineId)} />
       <MarkdownLinkMenu />
     </div></AppLayoutContext.Provider></MachineContext.Provider></MachineSessionsProvider>
     </SidebarActivityProvider>

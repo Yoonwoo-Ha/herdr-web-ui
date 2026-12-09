@@ -1,5 +1,7 @@
 import type { AgentModelChoice } from "../shared/agent-models.ts";
-import { record, text } from "./acp/messages.ts";
+
+export const record = (value: unknown): Record<string, unknown> | null => typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null;
+export const text = (value: unknown): string | null => typeof value === "string" ? value : null;
 
 function modelRows(output: string, heading: RegExp): string[] {
   const lines = Bun.stripANSI(output).split(/\r?\n/);

@@ -45,8 +45,6 @@ export interface ArtifactOptions {
   platform: ServerPlatform;
   dir: string;
   ptySidecar?: { binary: string; record?: string; sha256?: string };
-  /** the ACP keeper (crates/acp-keeper), carried and vouched for as the PTY host is */
-  acpKeeper?: { binary: string; record?: string; sha256?: string };
   build?: (platform: ServerPlatform, outfile: string) => Promise<void>;
   dist?: string;
 }
@@ -61,7 +59,7 @@ export async function stageServerArtifact(options: ArtifactOptions): Promise<voi
   chmodSync(join(dir, binaryName(platform)), 0o755);
   cpSync(dist, join(dir, "dist"), { recursive: true });
   await integrations(dir);
-  for (const [name, carried] of [["ovis-pty-sidecar", options.ptySidecar], ["ovis-acp-keeper", options.acpKeeper]] as const) {
+  for (const [name, carried] of [["ovis-pty-sidecar", options.ptySidecar]] as const) {
     if (!carried) continue;
     const binary = join(dir, "bin", name);
     mkdirSync(join(dir, "bin"), { recursive: true });

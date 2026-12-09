@@ -7,7 +7,7 @@
  */
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { REMOTE_BUNDLE_VERSION } from "../shared/machines.ts";
 import { architectures, runsHere } from "./pty-sidecar.ts";
 import { binaryName, stageServerArtifact } from "./server-artifact.ts";
@@ -65,28 +65,16 @@ function verifyMachO(path: string): void {
   if (bytes.readUInt32LE(0) !== 0xfeedfacf || bytes.readUInt32LE(4) !== cpu) throw new Error(`Wrong macOS architecture: ${path}`);
 }
 
-/** the ACP keeper `scripts/pty-sidecar.ts build` puts beside the PTY host it names (ovis-acp-keeper-<asset> beside ovis-pty-sidecar-<asset>) */
-function keeperBeside(host: string): string | undefined {
-  const name = basename(host);
-  const keeper = join(dirname(host), name.replace(/^ovis-pty-sidecar/, "ovis-acp-keeper"));
-  return name.startsWith("ovis-pty-sidecar") && existsSync(keeper) ? keeper : undefined;
-}
-
 try {
   const ptySidecar = windows ? undefined : process.env["HERDR_BUNDLE_PTY_SIDECAR"];
-  const acpKeeper = ptySidecar ? keeperBeside(ptySidecar) : undefined;
   const want = `${mac ? "macho" : "elf"}-${platform.endsWith("arm64") ? "aarch64" : "x86_64"}`;
-  for (const binary of [ptySidecar, acpKeeper]) {
-    if (binary && !architectures(binary).includes(want)) throw new Error(`${binary} has no ${want} code: ${architectures(binary).join(", ")}`);
-  }
+  if (ptySidecar && !architectures(ptySidecar).includes(want)) throw new Error(`${ptySidecar} has no ${want} code: ${architectures(ptySidecar).join(", ")}`);
   // the bundle's only PTY host: without it no terminal of the PC could attach
   if (!ptySidecar && !windows) throw new Error(`${platform}: set HERDR_BUNDLE_PTY_SIDECAR to the Rust PTY host for it (bun scripts/pty-sidecar.ts build <asset> <dir> builds one, or take ovis-pty-sidecar-<asset> from a release)`);
-  if (ptySidecar && !acpKeeper) console.log(`${platform}: no ovis-acp-keeper beside ${ptySidecar}, so this bundle has no ACP keeper`);
   // nothing native on Windows: without a PTY host the server mirrors panes (server/pty/sidecar.ts)
   await stageServerArtifact({
     platform: serverPlatform, dir: stage,
     ...(ptySidecar ? { ptySidecar: { binary: ptySidecar } } : {}),
-    ...(acpKeeper ? { acpKeeper: { binary: acpKeeper } } : {}),
   });
   const bundle = { version: REMOTE_BUNDLE_VERSION, platform, server: (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version: string }).version, bun: Bun.version };
   if (windows) {

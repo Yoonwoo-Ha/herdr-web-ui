@@ -1,8 +1,8 @@
 import fs, { chmodSync, mkdirSync, mkdtempSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { ACP_KEEPER, OVIS_LAUNCHER, type Part, runsHere } from "./pty-sidecar.ts";
-import { type Companion, KEEPER, LAUNCHER, type LauncherAsset, type PtyAsset, sha256 } from "./release-assets.ts";
+import { OVIS_LAUNCHER, type Part, runsHere } from "./pty-sidecar.ts";
+import { type Companion, LAUNCHER, type LauncherAsset, sha256 } from "./release-assets.ts";
 import { checkCompanionManifest } from "./server-manifest.ts";
 import { checked, download } from "./server-release-files.ts";
 
@@ -66,7 +66,5 @@ async function installCompanion<B extends string>(companion: Companion<B>, part:
   }
 }
 
-export const installKeeper = (bin: string, build: PtyAsset, release: SignedRelease): Promise<string> =>
-  installCompanion(KEEPER, ACP_KEEPER, ".keeper-", bin, build, release);
 export const installLauncher = (bin: string, build: LauncherAsset, release: SignedRelease): Promise<string> =>
   installCompanion(LAUNCHER, OVIS_LAUNCHER, ".launcher-", bin, build, release);

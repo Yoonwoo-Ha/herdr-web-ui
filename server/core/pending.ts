@@ -16,10 +16,8 @@
  * process and session in front when it is queued, and what herdr says of that agent at each event of the
  * pane after, so another session or process of the same kind gets none.
  */
-import type { AcpChildren } from "../acp/children.ts";
 import { servedStatus, type CodexServers } from "../approvals/codex.ts";
 import { codexDisagrees, sendCodexTextAsData } from "../command-data-send.ts";
-import { chatSentThroughFap } from "../agent-tools/launch.ts";
 import { AGENT_PICKER_MESSAGE, CLAUDE_DIALOG_POLL_MS, CLAUDE_DIALOG_WAIT_MS, claudeDialogClosed, ClaudeDialogRefusal, closeBackslash, closeMention, codexTakesAsData, type createSubmitText, freeAgentInput, freeClaudeBox, freeHermesInput, InputDraftError, modelSwitchText, OMP_REPORT_POLL_MS, OMP_STARTUP_MS, ompStartingUntil, pendingFault, pendingIdentity, pendingText, refusedFirstWrite, submitFraming, untilOmpReported } from "./composer.ts";
 import { grokEcho, grokQueue, sendGrokQueuedNow } from "./grok-queue.ts";
 import { type Client, connectionOf, send } from "./connections.ts";
@@ -145,7 +143,7 @@ const TYPED_WHILE_WAITING = { code: "typed_while_waiting", message: "Something w
 const FIRST_MESSAGE_RECEIPTS = 8;
 
 export function createPendingDelivery({ options, clients, attachments, sight, serialize, lastTyped, typedInto = () => 0, submitText, authorizeSocket, clientSnapshot, omo, queueHeld = () => false, cardWaiting = () => false, SUBMIT_DEADLINE_MS, SUBMIT_DELAY_MS, TYPED_SETTLE_MS }: {
-  options: { acp?: Pick<AcpChildren, "forPane"> | null; pendingStartTimeoutMs?: number; piReceiptLimit?: number; submitDeadlineMs?: number; submitDelayMs?: number; ompReportPollMs?: number; ompStartupMs?: number; claudeDialogPollMs?: number; openCodeStateDir?: string; codexHome?: string;
+  options: { pendingStartTimeoutMs?: number; piReceiptLimit?: number; submitDeadlineMs?: number; submitDelayMs?: number; ompReportPollMs?: number; ompStartupMs?: number; claudeDialogPollMs?: number; openCodeStateDir?: string; codexHome?: string;
     codexServers?: Pick<CodexServers, "steerTarget">; stateDir?: string; herdrFailure?: HerdrFailureView };
   clients: Set<Client>;
   attachments: ReadonlyMap<string, AttachmentView>;
@@ -600,8 +598,6 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
     held: { pid: number; started: number | null } | null }> {
     const pane = (await clientSnapshot()).panes.find((candidate) => candidate.pane_id === paneId);
     if (!pane) throw new HerdrError("pane_not_found", `pane ${paneId} not found`);
-    const child = options.acp?.forPane(paneId);
-    if (child) return { pane: { ...pane, agent: child.harness, agent_status: child.client.status }, identity: { agent: child.harness, terminalId: paneId, session: `acp:${child.id}:${child.client.session}` }, recognized: true, shellPid: null, processes: undefined, held: null };
     const base = pendingIdentity(pane);
     const pick = async (info: ProcessInfo | undefined): Promise<{ pid: number | null; held: { pid: number; started: number | null } | null }> => {
       const held = base.agent === "omo" ? await heldOmoProcess(pane, info?.foreground_processes ?? [], undefined, bound) : null;
@@ -717,7 +713,7 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
     if (unknown()) ({ pane, identity: current, processes, held: holder, recognized } = await currentIdentity(paneId, identity?.processPid ?? null));
     const lost = unknown();
     const lostPi = identity?.agent === "pi" && identity.piSession === undefined && identity.session !== null && current.session === null;
-    if (identity && (!samePendingIdentity(identity, current) || (identity.session?.startsWith("acp:") && identity.session !== current.session) || lost || lostPi)) {
+    if (identity && (!samePendingIdentity(identity, current) || lost || lostPi)) {
       throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
     }
     if (identity) {
@@ -726,12 +722,6 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
       identity.processBirth ??= current.processBirth;
       identity.omoSession ??= current.omoSession;
       identity.claudeSession ??= current.claudeSession;
-    }
-    if (current.session?.startsWith("acp:")) {
-      authorizePending(owner, paneId, lease);
-      if (pane.agent_status === "blocked") throw new HerdrError("agent_blocked", "Answer the approval card first");
-      if (pane.agent_status === "unknown") throw new HerdrError("agent_not_ready", "The ACP agent is not ready");
-      return { pane, identity: current, working: pane.agent_status === "working", screen: "", processes, held: null, collapsed: false, agentInFront: true, cardBlocked: false };
     }
     // the live screen, not the viewport: a pane scrolled into its history still draws its next
     // menu or password prompt at the bottom (server/prompt.ts liveScreen)
@@ -787,20 +777,6 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
       if (typed < TYPED_SETTLE_MS) await Bun.sleep(TYPED_SETTLE_MS - typed);
       mark = pending.mark(paneId);
       let context = await pendingContext(owner, paneId, lease, identity);
-      if (context.identity.session?.startsWith("acp:")) {
-        const child = options.acp?.forPane(paneId);
-        if (!child || context.identity.session !== `acp:${child.id}:${child.client.session}`) throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
-        const status = child.client.status;
-        if (status === "working") { pending.observe(paneId, status, mark); throw new HerdrError("pending_wait", "The ACP turn is still running"); }
-        if (status === "blocked") throw new HerdrError("agent_blocked", "Answer the approval card first");
-        if (status === "unknown") throw new HerdrError("agent_not_ready", "The ACP agent is not ready");
-        authorizePending(owner, paneId, lease);
-        if (row.withdrawn?.() || Date.now() - arrivedAt > (options.submitDeadlineMs ?? SUBMIT_DEADLINE_MS)) throw new HerdrError("submit_timeout", "The message expired before delivery");
-        committing(false, false, mark);
-        wrote = true;
-        await child.client.submit(text);
-        return { ok: true };
-      }
       // omp draws its input box, and herdr shows it at rest, before it takes an Enter: typed then, the message stays in
       // the box and never runs while its row says sent.
       let waitedForOmp = false, endsOmpStart = false;
@@ -1143,14 +1119,7 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
     // a paste left in the input line (#511) is uncertain like a delivery not confirmed: the pane's queue stops behind it, and
     // only the user copies or discards it
     const { keepTurnGate, ...result } = reply;
-    // a message the queue typed once the agent was free is a turn the terminal driver keeps, as one typed at once is: its id
-    // and receipt go with its removal. A Send now may join the turn that runs (Codex's steer), so it starts none of its own
-    const sentAt = Date.parse(item.message.sending_at ?? "");
-    const sender = isClient(item.owner) ? item.owner : requester ?? null;
-    const fap = reply.ok && automatic && item.identity.agent ? chatSentThroughFap(item.paneId, item.identity.agent, item.message.text,
-      sender?.data.deviceId ?? "window", Number.isFinite(sentAt) ? sentAt : arrivedAt) : null;
-    pending.settle(item, fault, keepTurnGate ? "preserve-turn" : reply.code === "submit_changed" || reply.code === "pasted_not_sent", retry && left === undefined,
-      fap ? { turn_id: fap.turn_id, receipt: fap.receipt as Record<string, unknown> } : undefined);
+    pending.settle(item, fault, keepTurnGate ? "preserve-turn" : reply.code === "submit_changed" || reply.code === "pasted_not_sent", retry && left === undefined);
     // The messages queued behind one held for a screen of Codex's own are held with it, in the same step: tried one
     // by one, a later one would be typed ahead of it if the screen closed between two tries.
     if (automatic && reply.unannounced === true && fault !== undefined) pending.holdPane(item.paneId, fault);
@@ -1604,8 +1573,6 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
       let claim: { key: string; hash: string } | undefined;
       let uncertain = false;
       const afterWriteFailure = (): void => { uncertain = true; };
-      // the agent a message typed at once went to, as the submit read it: its FAP turn is kept under that kind
-      let typedAgent: string | null = null;
       const result = (ok: boolean, code?: string, text?: string, accepted?: PendingMessage, draft?: string | null, box?: string | null, typedNow = false, sendingAt?: string) => {
         const fault = !ok && code && uncertain ? { code, message: text } : undefined;
         if ((ok || fault) && claim) {
@@ -1614,14 +1581,11 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
             state: message.delivery === "hold" ? "held" as const : "queued" as const };
           commands.set(claim.key, { hash: claim.hash, at: elapsed(), pending, fault });
         }
-        const frame = {
-          type: "submit-result" as const, id: message.id, pane_id: message.pane_id, ok, ...(accepted ? { pending: accepted } : {}), ...(typedNow ? { typed_now: true as const } : {}), ...(code ? { code, message: text } : {}),
+        send(client, {
+          type: "submit-result", id: message.id, pane_id: message.pane_id, ok, ...(accepted ? { pending: accepted } : {}), ...(typedNow ? { typed_now: true as const } : {}), ...(code ? { code, message: text } : {}),
           ...(ok && sendingAt ? { sending_at: sendingAt } : {}),
           ...(draft ? { draft } : {}), ...(!draft && typeof box === "string" ? { box } : {}),
-        };
-        // a message typed now is a turn the terminal driver keeps (FAP design 2.5): its id and receipt go with the answer
-        const fap = ok && !accepted && sendingAt && typedAgent ? chatSentThroughFap(message.pane_id, typedAgent, message.text, client.data.deviceId ?? "window", Date.parse(sendingAt)) : null;
-        send(client, fap ? { ...frame, turn_id: fap.turn_id, receipt: fap.receipt as Record<string, unknown> } : frame);
+        });
       };
       if (!Number.isSafeInteger(message.id) || typeof message.pane_id !== "string" || !message.pane_id
         || typeof message.text !== "string" || typeof message.payload !== "string") {
@@ -1711,20 +1675,16 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
           submitting.add(key);
           claim = { key, hash };
         }
-        const child = message.typed === true ? undefined : options.acp?.forPane(message.pane_id);
-        if (child && (message.clear_draft !== undefined || message.send_anyway)) throw new HerdrError("pending_target_changed", "The terminal draft no longer belongs to this session");
-        if (waits || (child && !message.resend_id)) {
+        if (waits) {
           const book = requestBook(client);
           const fingerprint = requestFingerprint(message, agentOnly);
           const previous = book.get(message.id, fingerprint);
           const lease = previous ? null : pendingLease(client, message.pane_id);
           const reply = previous ?? book.run(message.id, fingerprint, () => serialize(message.pane_id, async (): Promise<SubmitReply> => {
-            if (child && options.acp?.forPane(message.pane_id) !== child) throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
             const text = pendingText(message.text);
             const mark = pending.mark(message.pane_id);
             const acceptWaitingCard = capabilities().agents === "reported" || message.delivery === "hold" || cardWaiting(message.pane_id);
             const context = await pendingContext(client, message.pane_id, lease!, undefined, false, false, acceptWaitingCard);
-            if (child && context.identity.session !== `acp:${child.id}:${child.client.session}`) throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
             const noPiSession = await pinPiSession(message.pane_id, context.identity);
             if (Date.now() - arrivedAt > (options.submitDeadlineMs ?? SUBMIT_DEADLINE_MS)) throw new HerdrError("submit_timeout", "This pending message waited too long; nothing was typed");
             if (agentOnly && !context.agentInFront) throw new HerdrError(AGENT_NOT_READY.code, AGENT_NOT_READY.message);
@@ -1741,8 +1701,6 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
                 const sendingAt = new Date().toISOString();
                 const typed = await dispatchPendingText(client, message.pane_id, text, lease!, context.identity, false, arrivedAt,
                   (working) => pending.typedAtOnce(message.pane_id, working), false, message.id, agentOnly, true, { uncertain: afterWriteFailure });
-                // typed at once, as a message sent at once is: its FAP turn goes with the answer (result)
-                if (typed.ok) typedAgent = context.identity.agent;
                 if (typed.ok || typed.code !== "pending_wait") return typed.ok ? { ...typed, sending_at: sendingAt } : typed;
                 waited = true;
               }
@@ -1808,14 +1766,6 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
             return;
           }
           if (message.typed === true && ompStarts.has(message.pane_id)) linesTyped.set(message.pane_id, (linesTyped.get(message.pane_id) ?? 0) + 1);
-          if (child) {
-            const lease = pendingLease(client, message.pane_id);
-            if (options.acp?.forPane(message.pane_id) !== child) throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
-            const context = await pendingContext(client, message.pane_id, lease);
-            const answer = await dispatchPendingText(client, message.pane_id, framed.text, lease, context.identity, false, arrivedAt);
-            if (!answer.ok) throw new HerdrError(answer.code ?? "submit_changed", answer.message ?? "Delivery could not be confirmed");
-            return;
-          }
           const current = message.typed === true ? null : await currentIdentity(message.pane_id);
           if (agentOnly && (current === null || !agentRuns(current.identity, current.recognized))) throw new HerdrError(AGENT_NOT_READY.code, AGENT_NOT_READY.message);
           const identity = current === null || (current.identity.agent === "pi" && piRunsCommand(current.pane, framed.text)) ? null : current.identity;
@@ -1824,7 +1774,6 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
             const receiptText = identity === null ? undefined : piReceiptText(identity, framed.text);
             const piAnchor = identity === null ? null : await preparePiReceipt(message.pane_id, identity).catch(() => null);
             sendingAt = new Date().toISOString();
-            typedAgent = current?.pane.agent ?? null;
             const turn = await submitText(message.pane_id, framed.text, framed.payload, arrivedAt, message.typed === true, () => authorizeSocket(client), message.clear_draft,
               draftConfirmations.get(client)?.get(message.pane_id), message.send_anyway === true, agentOnly, message.resend_id !== undefined, afterWriteFailure);
             // sent at once as a turn of Codex's thread: what is queued from here on waits for that turn's own end

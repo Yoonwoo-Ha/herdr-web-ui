@@ -12,7 +12,7 @@
 import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { type Companion, companionAssets, companionManifestText, isAsset, KEEPER, LAUNCHER, type LauncherAsset, nativeAssets, type NativeAssets, PTY_ASSETS, type PtyAsset, sameKeys, sha256 } from "./release-assets.ts";
+import { type Companion, companionAssets, companionManifestText, isAsset, LAUNCHER, type LauncherAsset, nativeAssets, PTY_ASSETS, type PtyAsset, sameKeys, sha256 } from "./release-assets.ts";
 export { PTY_ASSETS, type PtyAsset } from "./release-assets.ts";
 
 export const SERVER_PLATFORMS = ["linux-x64", "linux-arm64", "darwin-arm64", "darwin-x64", "windows-x64"] as const;
@@ -53,7 +53,7 @@ export interface ServerManifest {
   pty: Record<PtyAsset, ReleaseAsset>;
 }
 /** each signed in its own document, so ovis-server.json stays what every older reader reads */
-const COMPANIONS = [KEEPER, LAUNCHER] as readonly Companion[];
+const COMPANIONS = [LAUNCHER] as readonly Companion[];
 const companionFiles = (companions: readonly Companion[]): string[] => companions.flatMap((companion) => companion.builds.map(companion.file));
 const releaseFiles = (companions: readonly Companion[]): string[] => [...SERVER_PLATFORMS.map(releaseFile), DIST_ARCHIVE, ...PTY_ASSETS.map(ptyFile), ...companionFiles(companions)];
 
@@ -234,8 +234,6 @@ export function checkManifest(bytes: Buffer, signatureText: string, publicKey: s
 export function checkCompanionManifest<B extends string>(companion: Companion<B>, bytes: Buffer, signature: string, release: { publicKey: string; version: string; serverBytes: Uint8Array }): Record<B, ReleaseAsset> | string {
   return signatureProblem(companion.manifest, bytes, signature, release.publicKey) ?? companionAssets(companion, bytes, release.version, release.serverBytes);
 }
-export const checkKeeperManifest = (bytes: Buffer, signature: string, release: { publicKey: string; version: string; serverBytes: Uint8Array }): NativeAssets | string =>
-  checkCompanionManifest(KEEPER, bytes, signature, release);
 export const checkLauncherManifest = (bytes: Buffer, signature: string, release: { publicKey: string; version: string; serverBytes: Uint8Array }): Record<LauncherAsset, ReleaseAsset> | string =>
   checkCompanionManifest(LAUNCHER, bytes, signature, release);
 
@@ -268,7 +266,7 @@ export function verifyRelease(dir: string, publicKey: string, expected: { versio
       const result = checkCompanionManifest(companion, readFileSync(join(dir, companion.manifest)), readFileSync(join(dir, `${companion.manifest}.sig`), "utf8"), { publicKey, version: manifest.version, serverBytes });
       if (typeof result === "string") return { ok: false, problems: [result] };
       for (const build of companion.builds) {
-        entries.push([`${companion === KEEPER ? "ACP keeper" : "Ovis launcher"} ${build}`, result[build]!]);
+        entries.push([`Ovis launcher ${build}`, result[build]!]);
         signedIn.set(result[build]!.file, companion.manifest);
       }
     }

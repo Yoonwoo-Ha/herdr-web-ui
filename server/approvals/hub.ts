@@ -591,8 +591,7 @@ export class ApprovalHub {
   }
 
   /**
-   * Moves the launches made for `from` to the terminal `to`: FAP's terminal wire adds the hook before hc has run the
-   * agent, so it names the pane only once hc answered (server/agent-tools/drivers/terminal.ts).
+   * Moves the launches made for `from` to the terminal `to`.
    */
   rebind(from: string, to: string): void {
     if (from === to) return;

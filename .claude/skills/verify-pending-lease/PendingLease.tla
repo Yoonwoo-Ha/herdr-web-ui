@@ -503,7 +503,7 @@ Paste(ok) ==
   /\ lane' = [lane EXCEPT !.pc = "pasted"]
   /\ Write(ok) /\ Wrote /\ UNCHANGED enters
 
-\* The agent's data channel is asked before anything is typed, once per send: ACP `child.client.submit`, Codex's
+\* The agent's data channel is asked before anything is typed, once per send: Codex's
 \* app-server `turn/steer` (`writing`) or `turn/start` (sendCodexTextAsData `mayWrite`). It took nothing (no
 \* connection, another thread loaded, a question waiting): the message is typed as before
 DataUnsent ==

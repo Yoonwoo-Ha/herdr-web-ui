@@ -1,5 +1,4 @@
 import { type Client, connectionOf, send } from "./connections.ts";
-import type { AcpChildren } from "../acp/children.ts";
 import { ATTACH_HELD_MESSAGE } from "./terminal-process.ts";
 import { paneAgentOf } from "../pane-context.ts";
 import type { TerminalSighting } from "./terminals.ts";
@@ -11,7 +10,6 @@ import { insertTextProblem } from "../../shared/terminal-insert.ts";
 import { mirrorInput, needsMirrorPaste } from "../mirror-input.ts";
 import { WindowsControl } from "../windows-control.ts";
 import { CoreAttachSession, CURSOR_KEY, CURSOR_KEY_NAMES } from "../herdr-core/attach-session.ts";
-import { personTypedInto } from "../agent-tools/launch.ts";
 
 /** Keys that may wait to join one `pane.send_keys` while herdr answers the one before (a held arrow repeats ~30/s). */
 const MAX_WAITING_KEYS = 256;
@@ -20,8 +18,7 @@ const INSERT_DEADLINE_MS = 45_000;
 
 type Frame<T extends ClientMessage["type"]> = Extract<ClientMessage, { type: T }>;
 
-export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, acp, sight, poke, terminalAttach, terminalAttachKnown, mayType, authorizeSocket }: {
-  acp?: Pick<AcpChildren, "forPane"> | null;
+export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight, poke, terminalAttach, terminalAttachKnown, mayType, authorizeSocket }: {
   TYPED_SETTLE_MS: number;
   KEY_SETTLE_MS: number;
   clients: Set<Client>;
@@ -36,8 +33,6 @@ export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, acp, 
   const lastTyped = new Map<string, number>();
   const typedInto = new Map<string, number>();
   const personTyped = (paneId: string): void => {
-    // every way a person's input reaches a pane comes here: a FAP terminal child there becomes theirs, since a person wins
-    personTypedInto(paneId);
     const count = (typedInto.get(paneId) ?? 0) + 1;
     typedInto.delete(paneId);
     typedInto.set(paneId, count);
@@ -82,20 +77,6 @@ export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, acp, 
         if (clients.has(client)) send(client, { type: "error", code: "input_failed", message: "Terminal input could not be confirmed. Check the terminal before typing again.", pane_id: message.pane_id });
         receipt(false, "input_failed");
       };
-      const child = message.stop === true && (message.text === "\x1b" || message.text === "\x03") ? acp?.forPane(message.pane_id) : undefined;
-      if (child && !child.client.terminalReady) {
-        const sessionId = child.client.session;
-        const roles = connectionOf(client).roles;
-        void serialize(message.pane_id, async () => {
-          if (!clients.has(client)) return;
-          authorizeSocket(client);
-          if (!mayType(client) || connectionOf(client).roles !== roles || !typingGuards.queuedTyping(sighting.facts())
-            || acp?.forPane(message.pane_id) !== child || !sessionId || child.client.session !== sessionId || !child.client.connected) { inputFailed(); return; }
-          await child.client.hold(sessionId);
-          receipt(true);
-        }).catch(inputFailed);
-        return;
-      }
       // without a pty (Windows: no terminal, or a mirrored one) typing, the key bar's Enter,
       // Stop and arrows go through herdr itself, each in its turn behind a message in flight.
       // The turn is taken before herdr is asked what it can do: a message sent while

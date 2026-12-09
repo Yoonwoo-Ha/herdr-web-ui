@@ -6,7 +6,7 @@ import type { HerdrRuntimeFacts, RuntimeName } from "../shared/machines.ts";
 import type { PaneInfo, PaneProcessInfo, SessionSnapshot } from "../shared/herdr-api.generated.ts";
 import type { MovePlan, MovePlanResponse, MoveStatus, MoveStopAllOffer } from "../shared/runtime-move.ts";
 import { agentLaunch } from "./agent-launch.ts";
-import { beginPersonResume, OVIS_AGENT_LAUNCH_LABEL } from "./agent-tools/launch.ts";
+import { beginPersonResume, OVIS_AGENT_LAUNCH_LABEL, storedSessionOfLaunch } from "./session-resume.ts";
 import { freeAgentName } from "./agent-name.ts";
 import { agentPrompt, agentStart, HerdrError, layoutSetSplitRatio, paneGet, paneProcessInfo, paneRename, paneSendKeys, paneSplitForMove, sessionSnapshot, tabCreate, tabRename, workspaceCreate } from "./herdr/client.ts";
 import { MOVE_LABEL, startHerdrCoreAdapter } from "./herdr-core/adapter.ts";
@@ -20,7 +20,6 @@ import { moveUnavailable, planMove, storeResume, type MoveFacts } from "./runtim
 import { MoveLockUnsafe, takeMoveLock, type MoveLockHandle } from "./runtime-move-lock.ts";
 import { journalStatus, runMove, setAsideJournal, settleJournal, switchedMove, type MoveDestination, type MoveSource } from "./runtime-move-run.ts";
 import type { SessionHistoryOptions } from "./session-history.ts";
-import { storedSessionOfLaunch } from "./session-resume.ts";
 
 const WAIT_LOOK_MS = 2_000;
 const FORCE_AFTER_MS = 3_000;

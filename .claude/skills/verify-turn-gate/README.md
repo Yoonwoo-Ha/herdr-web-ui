@@ -176,9 +176,7 @@ behave differently, say so to the maintainer first.
   late verdicts (`claudeLate`, `codexRest`), `tellQueue`. The `gate` runs cover them as far as the
   class goes (any status at any time); the `turns-*` runs do not describe them.
 - A pane's first message (`FIRST_MESSAGE_OWNER`, `holdItem`, `rehold`), omp's start
-  (`waitingFor`, `holdQueued`, a message queued behind a starting omp with no `observe`), ACP child
-  sessions (`acp:`, whose single-step `committing` and Send now `observe("working", mark)` call the
-  same `PendingInputs` methods), a message for an agent alone, Grok's second Enter after a Send now,
+  (`waitingFor`, `holdQueued`, a message queued behind a starting omp with no `observe`), a message for an agent alone, Grok's second Enter after a Send now,
   agy's alt+m after a Send now (it joins the turn at work, so it arms no restart: `SEND_NOW` in
   `server/codex-steering.ts`), Pi's receipt.
 - `close` and the 60 s after it (a closed owner's rows are held first, then dropped). The

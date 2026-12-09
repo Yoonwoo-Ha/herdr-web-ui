@@ -105,7 +105,6 @@ import type {
   WorktreeOpened,
   WorktreeRemoved,
   ZoomPaneRequest,
-  AcpHold,
 } from "../../shared/protocol.ts";
 import { SUPPORTED_AGENT_KINDS } from "../../shared/supported-agents.ts";
 import type { PaneScrollInfo } from "../../shared/herdr-api.generated.ts";
@@ -1102,51 +1101,6 @@ export async function closePane(paneId: string, machineId = "local"): Promise<vo
 /** POST /api/pane/focus: herdr brings this pane and its tab/workspace to the front. */
 export async function focusPane(paneId: string, machineId = "local"): Promise<void> {
   await sendJson(machinePath(machineId, "pane/focus"), "POST", { pane_id: paneId } satisfies FocusPaneRequest);
-}
-
-/** POST /api/pane/turn/cancel: a person's Stop on an ACP child. Its turn is cancelled and the agent that started it gets no new turn until it is handed back. */
-export async function holdAcpChild(paneId: string, machineId = "local"): Promise<void> {
-  await sendJson(machinePath(machineId, "pane/turn/cancel"), "POST", { pane_id: paneId });
-}
-
-/**
- * POST /api/fap `interrupt`: a person's Stop through the terminal driver (FAP design 2.5, step 2), which presses the
- * agent's stop key only while hc says its turn runs. Nothing more when FAP answered with an outcome, or `unavailable`
- * (hc may have pressed the key already). `refused` when it kept the key back on purpose: a dialog is open, where Esc
- * would answer it (Codex reads it as "No"), or a person holds the session; no key may go then. `press` on another
- * refusal, a failed request or an older PC, where the caller presses the Stop key itself as before.
- */
-export async function fapInterrupt(paneId: string, machineId: string, press: () => void, refused: (why: "waiting_human" | "taken_over") => void): Promise<void> {
-  let code: unknown;
-  try {
-    const answer = await (await sendJson(machinePath(machineId, "fap"), "POST", { contract: "fap/1", verb: "interrupt", args: { session: paneId } })).json() as { kind?: unknown; error?: { code?: unknown } };
-    if (answer.kind === "interrupted") return;
-    code = answer.error?.code;
-  } catch { return press(); }
-  if (code === "waiting_human" || code === "taken_over") refused(code);
-  else if (code !== "unavailable") press();
-}
-
-/** One of the owner's "Always allow" pairs: an agent (as its card named it) that starts on another PC with no card. */
-export interface AlwaysPair { readonly id: string; readonly caller: string; readonly pane: string; readonly machine: { readonly id: string; readonly name: string }; readonly by: string; readonly at: number }
-/** GET /api/agent-tools/always: this PC's pairs; none where agent tools do not run (an older PC, the demo). */
-export async function alwaysPairs(): Promise<readonly AlwaysPair[]> {
-  try { return (await getJson<{ pairs: AlwaysPair[] }>("/api/agent-tools/always")).pairs; } catch { return []; }
-}
-/** DELETE /api/agent-tools/always: takes a pair back at once; its agent asks again for its next start there. */
-export async function revokeAlwaysPair(id: string): Promise<void> {
-  await sendJson(`/api/agent-tools/always?id=${encodeURIComponent(id)}`, "DELETE", {});
-}
-
-/** POST /api/pane/turn/release: hands a stopped ACP child back, for the hold its pane reports (HerdrPane `acp_hold`). */
-export async function releaseAcpChild(paneId: string, hold: AcpHold, machineId = "local"): Promise<void> {
-  await sendJson(machinePath(machineId, "pane/turn/release"), "POST", { pane_id: paneId, ...hold });
-}
-
-/** POST /api/pane/turn/cancel-children: the same Stop on every ACP child the pane started; `failed` names the panes that did not take it. */
-export async function holdAcpChildren(paneId: string, machineId = "local"): Promise<{ failed: string[] }> {
-  const answer = await (await sendJson(machinePath(machineId, "pane/turn/cancel-children"), "POST", { pane_id: paneId })).json() as { failed?: unknown };
-  return { failed: Array.isArray(answer.failed) ? answer.failed.filter((pane): pane is string => typeof pane === "string") : [] };
 }
 
 /** GET /api/pane/model: the models and efforts the pane's agent offers and runs; 404 where it cannot be changed from here. */

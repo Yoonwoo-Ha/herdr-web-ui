@@ -1,7 +1,6 @@
 /**
  * What the server checks before it runs a native binary a release ships beside it (the Rust PTY host,
- * server/pty/host.ts; the ACP keeper, server/acp/keeper-bin.ts): the record that vouches for an
- * installed one, and whether a binary answers as the one it is meant to be.
+ * server/pty/host.ts): the record that vouches for an installed one, and whether a binary answers as the one it is meant to be.
  */
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";

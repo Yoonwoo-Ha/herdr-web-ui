@@ -5,7 +5,7 @@ import { checked, signedHelpers } from "./server-release-files.ts";
 /** Read the published documents, but hash the private snapshot the repair job will upload. */
 export async function verifyRepair(assets: string, docs: string, version: string) {
   const signed = await signedHelpers(pathToFileURL(resolve(docs)).href, version);
-  for (const entry of [...Object.values(signed.hosts), ...Object.values(signed.keepers), ...Object.values(signed.launchers ?? {})]) {
+  for (const entry of [...Object.values(signed.hosts), ...Object.values(signed.launchers ?? {})]) {
     await checked(pathToFileURL(resolve(assets)).href, entry);
   }
 }

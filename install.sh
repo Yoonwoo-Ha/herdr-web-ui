@@ -919,10 +919,6 @@ rust_host_runs() {
   bounded 3 "$1" 1 1 true </dev/null >/dev/null 2>&1
 }
 
-keeper_runs() {
-  answers_usage "$1" "Usage: ovis-acp-keeper "
-}
-
 launcher_runs() {
   answers_usage "$1" "Usage: ovis-launcher "
 }
@@ -1117,7 +1113,6 @@ binary_helper() {
   helper_dir="${2:-$stage/bin}"
   case "$1" in
     pty) helper_name=ovis-pty-sidecar helper_label="Rust PTY host" helper_probe=rust_host_runs helper_fetch=fetch without="terminals are mirrored" ;;
-    acpKeeper) helper_name=ovis-acp-keeper helper_label="ACP keeper" helper_probe=keeper_runs helper_fetch=companion_fetch without="ACP children are unavailable" helper_builds="linux-x64 linux-arm64 darwin-universal" ;;
     launcher) helper_name=ovis-launcher helper_label="Ovis launcher" helper_probe=launcher_runs helper_fetch=companion_fetch without="the plugin keeps Ovis running with its Bun launcher" helper_builds="linux-x64 linux-arm64 darwin-universal windows-x64" ;;
     *) return 1 ;;
   esac
@@ -1179,11 +1174,10 @@ binary_helper() {
 }
 
 # A failed or interrupted optional download is never inside the release being activated.
-# stage_companion <pty|acpKeeper|launcher> [repair]
+# stage_companion <pty|launcher> [repair]
 stage_companion() (
   case "$1" in
     pty) companion_name=ovis-pty-sidecar companion_label="Rust PTY host" companion_kind=pty ;;
-    acpKeeper) companion_name=ovis-acp-keeper companion_label="ACP keeper" companion_kind=keeper ;;
     launcher) companion_name=ovis-launcher companion_label="Ovis launcher" companion_kind=launcher ;;
     *) return 0 ;;
   esac
@@ -1287,7 +1281,7 @@ install_binary() {
   fi
   install_lock
   if binary_current; then
-    (stage="$OVIS_HOME/bin"; stage_companion pty repair; stage_companion acpKeeper repair; stage_companion launcher repair)
+    (stage="$OVIS_HOME/bin"; stage_companion pty repair; stage_companion launcher repair)
     install_unlock
     say "Ovis $version is installed already in $OVIS_HOME; nothing to do for the server"
     return 0
@@ -1321,7 +1315,6 @@ install_binary() {
   [ -f "$stage/dist/index.html" ] || refuse "ovis-dist.tar.gz holds no index.html"
   rm -f "$stage/ovis-dist.tar.gz"
   binary_helper pty || :
-  stage_companion acpKeeper
   stage_companion launcher
   rm -rf "$verify_dir"
   release_name="$version-${stage##*.stage-}"

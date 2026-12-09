@@ -5,7 +5,7 @@ import type { ReleaseAsset } from "./server-manifest.ts";
 
 export const PTY_ASSETS = ["linux-x64", "linux-arm64", "darwin-universal"] as const;
 export type PtyAsset = typeof PTY_ASSETS[number];
-/** the launcher also runs on Windows, where neither the PTY host nor the ACP keeper does */
+/** the launcher also runs on Windows, where the PTY host does not */
 export const LAUNCHER_ASSETS = [...PTY_ASSETS, "windows-x64"] as const;
 export type LauncherAsset = typeof LAUNCHER_ASSETS[number];
 export const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
@@ -26,16 +26,11 @@ export const nativeAssets = (asset: (build: PtyAsset) => ReleaseAsset): NativeAs
  * reader: its own document (`schema: 1, version, serverSha256, assets`) and `.sig`, by the same key.
  */
 export interface Companion<B extends string = string> { manifest: string; label: string; builds: readonly B[]; file(build: B): string }
-export const KEEPER: Companion<PtyAsset> = {
-  manifest: "ovis-acp-keeper-server.json", label: "keeper", builds: PTY_ASSETS, file: (build) => `ovis-acp-keeper-${build}`,
-};
 export const LAUNCHER: Companion<LauncherAsset> = {
   manifest: "ovis-launcher-server.json", label: "launcher", builds: LAUNCHER_ASSETS,
   file: (build) => `ovis-launcher-${build}${build === "windows-x64" ? ".exe" : ""}`,
 };
-export const KEEPER_MANIFEST = KEEPER.manifest;
 export const LAUNCHER_MANIFEST = LAUNCHER.manifest;
-export const keeperFile = KEEPER.file;
 export const launcherFile = LAUNCHER.file;
 
 /** The bytes signed before release, reproduced from the actual upload's files before publication. */
@@ -47,7 +42,6 @@ export function companionManifestText<B extends string>(companion: Companion<B>,
   }));
   return `${JSON.stringify({ schema: 1, version, serverSha256: sha256(serverBytes), assets }, null, 2)}\n`;
 }
-export const keeperManifestText = (dir: string, version: string, serverBytes: Uint8Array): string => companionManifestText(KEEPER, dir, version, serverBytes);
 
 /** Only called after the companion's signature is checked. Bind it to the exact server release, not just its version. */
 export function companionAssets<B extends string>(companion: Companion<B>, bytes: Buffer, version: string, serverBytes: Uint8Array): Record<B, ReleaseAsset> | string {
@@ -62,4 +56,3 @@ export function companionAssets<B extends string>(companion: Companion<B>, bytes
   if (!bytes.equals(Buffer.from(`${JSON.stringify(parsed, null, 2)}\n`))) return `${name} is not in its canonical form`;
   return assets as Record<B, ReleaseAsset>;
 }
-export const keeperAssets = (bytes: Buffer, version: string, serverBytes: Uint8Array): NativeAssets | string => companionAssets(KEEPER, bytes, version, serverBytes);

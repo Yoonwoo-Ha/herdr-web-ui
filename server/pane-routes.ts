@@ -25,7 +25,6 @@ import { claudeRewindOpen } from "./prompt.ts";
 import { expandedDirectory } from "./directories.ts";
 import { ConversationDiagnostics } from "./conversation-diagnostics.ts";
 import type { ApprovalHub } from "./approvals/hub.ts";
-import { personClosedPane, personTypedInto } from "./agent-tools/launch.ts";
 
 const conversationDiagnostics = new ConversationDiagnostics();
 
@@ -63,7 +62,7 @@ async function paneReason(paneId: string, reason: ReturnType<typeof unavailableR
   }
 }
 
-export type PaneStores = { codexHome?: string; grokHome?: string; museData?: string; opencodeDb?: string; devinDbPath?: string; hermesHome?: string; openCodeStateDir?: string; approvals?: Pick<ApprovalHub, "contextOf">; /** the device that asks, as FAP's audit names it */ closer?: string; serialize?: <T>(paneId: string, task: () => Promise<T>) => Promise<T>; settleAfterTyping?: (paneId: string) => Promise<void>; personTyped?: (paneId: string) => void };
+export type PaneStores = { codexHome?: string; grokHome?: string; museData?: string; opencodeDb?: string; devinDbPath?: string; hermesHome?: string; openCodeStateDir?: string; approvals?: Pick<ApprovalHub, "contextOf">; serialize?: <T>(paneId: string, task: () => Promise<T>) => Promise<T>; settleAfterTyping?: (paneId: string) => Promise<void>; personTyped?: (paneId: string) => void };
 
 /** the sides herdr's pane.swap and pane.resize take, and a move's side of its target; anything else is refused before the RPC, which would answer invalid_request */
 const isPaneDirection = (value: unknown): value is PaneDirection => value === "left" || value === "right" || value === "up" || value === "down";
@@ -449,7 +448,7 @@ export async function handlePaneRequest(request: Request, url: URL, pathname: st
     if (typeof payload.pane_id !== "string" || !payload.pane_id.trim()) return badRequest("missing_pane_id", "pane_id is required");
     const paneId = payload.pane_id;
     const serialize = options.serialize ?? (<T>(_paneId: string, task: () => Promise<T>) => task());
-    const personTyped = options.personTyped ?? personTypedInto;
+    const personTyped = options.personTyped;
     if (pathname === "/api/pane/input") {
       if (typeof payload.text !== "string") return badRequest("missing_text", "text is required");
       const text = payload.text;
@@ -462,9 +461,8 @@ export async function handlePaneRequest(request: Request, url: URL, pathname: st
           if (agent === "claude" && claudeRewindOpen((await paneRead({ paneId, source: "detection", format: "text" })).text)) {
             return conflictResponse("rewind_dialog_open", CLAUDE_REWIND_OPEN_MESSAGE);
           }
-          // a person types here, as through the chat or the terminal: an agent's FAP child in this pane is theirs from now on
-          // and pending's omp start guard counts it, before the first key lands, so its parent's next call cannot slip in between
-          if (text) personTyped(paneId);
+          // pending's omp start guard counts typing before the first key lands
+          if (text) personTyped?.(paneId);
           // a line typed into a shell ends with the Enter a person presses (CR), as Ovis's own start lines do
           // (shell-agent.ts): herdr-core holds a send for up to a minute while a typed line has no CR, Ctrl+C or Ctrl+U,
           // so one ended with LF, which the shell runs all the same, would hold the chat of the agent it started (#5525).
@@ -483,7 +481,7 @@ export async function handlePaneRequest(request: Request, url: URL, pathname: st
     try {
       return await serialize(paneId, async () => {
         await options.settleAfterTyping?.(paneId);
-        if (keys.length) personTyped(paneId);
+        if (keys.length) personTyped?.(paneId);
         await paneSendKeys(paneId, keys);
         return jsonResponse({ ok: true });
       });
@@ -503,8 +501,6 @@ export async function handlePaneRequest(request: Request, url: URL, pathname: st
       // every client refetches and the pane leaves sidebars on its own
       await paneClose(payload.pane_id);
       forgetPaneTranscriptState(payload.pane_id);
-      // an agent's child closed here is the person's close, written as a device's close through FAP would be
-      personClosedPane(payload.pane_id, options.closer ?? "unknown");
       return jsonResponse({ ok: true });
     } catch (error) {
       return errorResponse(error);

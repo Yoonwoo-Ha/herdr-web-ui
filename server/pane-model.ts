@@ -1,24 +1,19 @@
 /**
  * GET and POST /api/pane/model (shared/pane-model.ts): the composer's model switch, for the panes whose agent Ovis can
- * ask and tell as data. The FAP session drivers own how each wire asks and tells (agent-tools/drivers: ModelControl);
- * which wire a pane has is decided here, once: an ACP child this server drives, else the TUI in its terminal. A change
- * names one of the choices the agent listed just before, and the answer is what the agent reports right after: nothing
- * here guesses a value.
+ * ask and tell as data (pane-models/: ModelControl). A change names one of the choices the agent listed just before,
+ * and the answer is what the agent reports right after: nothing here guesses a value.
  */
 import { changeApplied, type PaneModelChange } from "../shared/pane-model.ts";
-import type { AcpChildren } from "./acp/children.ts";
-import { acpModelControl } from "./agent-tools/drivers/acp-model.ts";
-import { ModelChangeFailed, type ModelControl } from "./agent-tools/drivers/driver.ts";
-import { terminalModelControl } from "./agent-tools/drivers/terminal-model.ts";
+import { ModelChangeFailed, type ModelControl } from "./pane-models/model-control.ts";
+import { terminalModelControl } from "./pane-models/terminal-model.ts";
 import { badRequest, conflictResponse, errorResponse, jsonResponse, readJsonObject, setRequestRoute } from "./http.ts";
 
 // the controls a source hands this route, and the failure that becomes its 409
 export { ModelChangeFailed, type ModelControl };
 
 /** The pane's model controls, or null where its agent cannot be asked as data. */
-export async function paneModelControl(paneId: string, acp: Pick<AcpChildren, "forPane"> | null, confirm?: Parameters<typeof terminalModelControl>[1]): Promise<ModelControl | null> {
-  const child = acp?.forPane(paneId);
-  return child ? acpModelControl(child.client) : terminalModelControl(paneId, confirm);
+export async function paneModelControl(paneId: string, confirm?: Parameters<typeof terminalModelControl>[1]): Promise<ModelControl | null> {
+  return terminalModelControl(paneId, confirm);
 }
 
 /** 404: `model_in_terminal` with the reason where the agent's own terminal is the place to pick (an older client shows the words alone either way) */

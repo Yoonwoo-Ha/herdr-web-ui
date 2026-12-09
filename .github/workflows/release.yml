@@ -87,11 +87,11 @@ jobs:
         with:
           name: ovis-pty-sidecar
           path: ${{ runner.temp }}/pty-sidecar
-      - name: Build the server manifest and the separate ACP keeper and Ovis launcher manifests
+      - name: Build the server manifest and the separate Ovis launcher manifest
         run: |
           bun run build
           bun scripts/build-server.ts release "$RUNNER_TEMP/server-binary"
-          for file in ovis-{pty-sidecar,acp-keeper,launcher}-{linux-x64,linux-arm64,darwin-universal} ovis-launcher-windows-x64.exe; do
+          for file in ovis-{pty-sidecar,launcher}-{linux-x64,linux-arm64,darwin-universal} ovis-launcher-windows-x64.exe; do
             cp "$RUNNER_TEMP/pty-sidecar/$file" "$RUNNER_TEMP/server-binary/$file"
           done
           bun scripts/build-server.ts manifest "$RUNNER_TEMP/server-binary"
@@ -173,7 +173,6 @@ jobs:
             server-binary/ovis-server-*
             server-binary/ovis-dist.tar.gz
             server-binary/ovis-server.json
-            server-binary/ovis-acp-keeper-server.json
             server-binary/ovis-launcher-server.json
             server-binary/ovis-server.SHA256SUMS
   publish:
@@ -226,12 +225,11 @@ jobs:
           test "$(bun -e 'console.log((await Bun.file(process.argv[1]).json()).version)' "$RUNNER_TEMP/pty-sidecar/ovis-pty-sidecar.json")" = "$RELEASE_VERSION"
           # the server's files by name, and only once they verify for this version against the committed key (not one the
           # sign job reports about itself): a file anything else left in the folder is refused, never attached
-          server_files=(ovis-server-linux-x64 ovis-server-linux-arm64 ovis-server-darwin-arm64 ovis-server-darwin-x64 ovis-server-windows-x64.exe ovis-dist.tar.gz ovis-server.json ovis-server.json.sig ovis-server.SHA256SUMS ovis-acp-keeper-server.json ovis-acp-keeper-server.json.sig ovis-launcher-server.json ovis-launcher-server.json.sig)
+          server_files=(ovis-server-linux-x64 ovis-server-linux-arm64 ovis-server-darwin-arm64 ovis-server-darwin-x64 ovis-server-windows-x64.exe ovis-dist.tar.gz ovis-server.json ovis-server.json.sig ovis-server.SHA256SUMS ovis-launcher-server.json ovis-launcher-server.json.sig)
           bun scripts/build-server.ts verify "$RUNNER_TEMP/server-binary" --expect-version "$RELEASE_VERSION"
-          bun scripts/build-server.ts keeper-manifest "$RUNNER_TEMP/pty-sidecar" "$RUNNER_TEMP/server-binary/ovis-server.json" "$RELEASE_VERSION" | cmp - "$RUNNER_TEMP/server-binary/ovis-acp-keeper-server.json"
           bun scripts/build-server.ts launcher-manifest "$RUNNER_TEMP/pty-sidecar" "$RUNNER_TEMP/server-binary/ovis-server.json" "$RELEASE_VERSION" | cmp - "$RUNNER_TEMP/server-binary/ovis-launcher-server.json"
           # attach only the native binaries whose exact bytes the signed manifest covers
-          for file in ovis-{pty-sidecar,acp-keeper,launcher}-{linux-x64,linux-arm64,darwin-universal} ovis-launcher-windows-x64.exe; do
+          for file in ovis-{pty-sidecar,launcher}-{linux-x64,linux-arm64,darwin-universal} ovis-launcher-windows-x64.exe; do
             cmp "$RUNNER_TEMP/pty-sidecar/$file" "$RUNNER_TEMP/server-binary/$file"
           done
           gh release create "v$RELEASE_VERSION" "$RUNNER_TEMP"/pty-sidecar/* "${server_files[@]/#/$RUNNER_TEMP/server-binary/}" --target "$GITHUB_SHA" --title "Ovis v$RELEASE_VERSION" --notes-file "$RUNNER_TEMP/release-notes.md" --latest=false

@@ -30,18 +30,18 @@ const codesign = async (_file: string, args: string[]) => {
 };
 
 describe("signHostAndRecordHash", () => {
-  it("re-signs the keeper before the app seal, refreshes its record and skips a second signing, even without the host", async () => {
-    const app = mkdtempSync(join(tmpdir(), "ovis-sign-keeper-"));
+  it("re-signs the host before the app seal, refreshes its record and skips a second signing", async () => {
+    const app = mkdtempSync(join(tmpdir(), "ovis-sign-host-"));
     dirs.push(app);
     const bin = join(app, "Contents/Resources/ovis/server/bin");
     mkdirSync(bin, { recursive: true });
-    const keeper = join(bin, "ovis-acp-keeper");
-    writeFileSync(keeper, "unsigned keeper");
-    writeFileSync(`${keeper}.json`, JSON.stringify({ version: "1.2.3", sha256: createHash("sha256").update("unsigned keeper").digest("hex") }));
+    const host = join(bin, "ovis-pty-sidecar");
+    writeFileSync(host, "unsigned host");
+    writeFileSync(`${host}.json`, JSON.stringify({ version: "1.2.3", sha256: createHash("sha256").update("unsigned host").digest("hex") }));
     const ignore = await signNativeBinaries({ app, identity: "HASH", ignore: (file) => file === "already ignored", optionsForFile: () => ({}) }, codesign);
-    expect(readFileSync(keeper, "utf8")).toBe("unsigned keeper + signature");
-    expect(JSON.parse(readFileSync(`${keeper}.json`, "utf8"))).toEqual({ version: "1.2.3", sha256: createHash("sha256").update("unsigned keeper + signature").digest("hex") });
-    expect(ignore(keeper)).toBe(true);
+    expect(readFileSync(host, "utf8")).toBe("unsigned host + signature");
+    expect(JSON.parse(readFileSync(`${host}.json`, "utf8"))).toEqual({ version: "1.2.3", sha256: createHash("sha256").update("unsigned host + signature").digest("hex") });
+    expect(ignore(host)).toBe(true);
     expect(ignore("already ignored")).toBe(true);
     expect(ignore(join(app, "Contents/Resources/ovis/server/ovis-server"))).toBe(false);
   });
@@ -65,9 +65,9 @@ describe("signHostAndRecordHash", () => {
   });
 });
 
-it("refuses to sign a changed keeper without refreshing its record", async () => {
+it("refuses to sign a changed host without refreshing its record", async () => {
   const dir = mkdtempSync(join(tmpdir(), "ovis-changed-")); dirs.push(dir);
-  const file = join(dir, "ovis-acp-keeper");
+  const file = join(dir, "ovis-pty-sidecar");
   writeFileSync(file, "changed bytes");
   writeFileSync(file + ".json", JSON.stringify({ sha256: "0".repeat(64) }));
   await expect(signHostAndRecordHash(file, { identity: "HASH" }, codesign)).rejects.toThrow("SHA-256");

@@ -1,7 +1,7 @@
 import { afterEach, expect, it, jest } from "bun:test";
 import { MAX_ATTACHMENT_BYTES } from "../../shared/attachments.ts";
 import { NOTICE_VERSION } from "../../shared/telemetry-notice.ts";
-import { AttachmentTooLargeError, ApiError, cancelUsageLogin, changeTelemetry, errorFrom, fapInterrupt, fetchAgentCatalog, fetchAgentKinds, fetchPanePromptState, fetchTelemetry, movePaneBeside, addAddressPc, openAccountPc, requestRelay, swapPaneWith, uploadPaneImage, verifySourceBoot } from "./api.ts";
+import { AttachmentTooLargeError, ApiError, cancelUsageLogin, changeTelemetry, errorFrom, fetchAgentCatalog, fetchAgentKinds, fetchPanePromptState, fetchTelemetry, movePaneBeside, addAddressPc, openAccountPc, requestRelay, swapPaneWith, uploadPaneImage, verifySourceBoot } from "./api.ts";
 import { chatReadDeadlineMs } from "./chatReadDeadline.ts";
 import { movingHerdrFocusOn } from "./followFocus.ts";
 import { setCurrentLanguage } from "./i18n.ts";
@@ -42,22 +42,6 @@ afterEach(() => {
   globalThis.fetch = realFetch;
   Object.defineProperties(AbortSignal, { any: abortSignalStatics.any!, timeout: abortSignalStatics.timeout! });
   jest.useRealTimers();
-});
-
-it.each([
-  ["an outcome", Response.json({ kind: "interrupted", session: "t7", outcome: "stopped" }), []],
-  ["unavailable", Response.json({ error: { code: "unavailable" } }), []],
-  // a dialog is open (Esc would answer it: Codex reads it as "No") or a person holds the session: no Stop key may go
-  ["waiting_human", Response.json({ error: { code: "waiting_human" } }), ["refused waiting_human"]],
-  ["taken_over", Response.json({ error: { code: "taken_over" } }), ["refused taken_over"]],
-  ["another refusal", Response.json({ error: { code: "unsupported" } }), ["key"]],
-  ["an older PC", Response.json({ error: { code: "not_found" } }, { status: 404 }), ["key"]],
-] as const)("a person's Stop through FAP answered with %s presses the Stop key only where FAP left it to the client", async (_answer, response, expected) => {
-  const requests: unknown[] = [], done: string[] = [];
-  globalThis.fetch = (async (url: string, init: RequestInit) => { requests.push([url, JSON.parse(String(init.body))]); return response.clone(); }) as typeof fetch;
-  await fapInterrupt("t7", "local", () => done.push("key"), (why) => done.push(`refused ${why}`));
-  expect(done).toEqual([...expected]);
-  expect(requests).toEqual([["/api/fap", { contract: "fap/1", verb: "interrupt", args: { session: "t7" } }]]);
 });
 
 it("reports a refused cancellation instead of allowing a terminal handoff", async () => {

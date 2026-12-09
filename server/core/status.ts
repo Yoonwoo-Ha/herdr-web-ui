@@ -57,7 +57,6 @@ import type { Telemetry, VisitPane } from "../telemetry.ts";
 import type { UsageLoginService } from "../usage-login.ts";
 import type { UsageService } from "../usage.ts";
 import { broadcastMessage, type Client } from "./connections.ts";
-import { SidebarTurns } from "./sidebar-turns.ts";
 import type { TelemetryIngress, TelemetrySurface } from "../../shared/telemetry.ts";
 
 const VISIT_READ_MS = 10 * 60_000;
@@ -151,10 +150,6 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
   // on herdr-core every status is the program's own report (completion.ts reportedOnly)
   const completions = new CompletionTracker(join(options.stateDir ?? defaultStateDir(), "completions.json"), undefined, () => capabilities().agents === "reported");
   const finishes = new Finishes(options.herdrIdentity);
-  const sidebarTurns = new SidebarTurns({ now: options.statusNow ?? Date.now, epoch: () => finishes.epoch,
-    agent: pane => agentNow.get(pane), revision: pane => lastPanes?.get(pane)?.revision,
-    publish: frame => broadcastAll(frame),
-  });
   const remoteHc = hcMachine() !== null;
   let liveHerdr: string | null = null;
   const omo = new OmoStatus({
@@ -222,7 +217,6 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
   const cards = new CardWaits(
     (pane, panes) => waitingCard(pane, panes, { codexHome: options.codexHome, openCodeStateDir: options.openCodeStateDir, openCodeState: cardOpenCode, ompLookups: cardOmp }),
     (paneId, waiting) => cardChanged(paneId, waiting),
-    snapshot => sidebarTurns.apply(snapshot),
   );
   /** The status a client and an alert are told for what the pane's agent reported: a card it waits on first, then a failure told of it (displayStatus). */
   const shownStatus = (paneId: string, status: AgentStatus): AgentStatus => cards.status(paneId, displayStatus(paneId, status));
@@ -248,7 +242,7 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
   /** when (opencodeAgents.beginRead) each pane's agent last changed or exited: snapshots begun before then cannot restore an older session or bump lifetime */
   const agentChangedAt = new Map<string, number>();
   const copilotActivity = new CopilotActivity();
-  const handsChanged = (paneId: string): void => { sidebarTurns.vacated(paneId); copilotActivity.forget(paneId); agentLifetime.set(paneId, (agentLifetime.get(paneId) ?? 0) + 1); };
+  const handsChanged = (paneId: string): void => { copilotActivity.forget(paneId); agentLifetime.set(paneId, (agentLifetime.get(paneId) ?? 0) + 1); };
   const eventAgent = new Map<string, { agent: string | null; since: number }>();
   const statusNow = options.statusNow ?? Date.now;
   function newLifetime(paneId: string, keep: string | null): void {
@@ -546,13 +540,7 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
     const codexRead = codex.beginRead();
     const promptCheckpoint = options.openCodeState?.checkpoint();
     const read = opencodeAgents.beginRead();
-    const before = sidebarTurns.checkpoint();
-    const readRaw = async () => {
-      const raw = await sessionSnapshot();
-      if (before.size) for (const pane of raw.panes) if ((agentRead.get(pane.pane_id) ?? 0) <= read) sidebarTurns.observe(pane, before);
-      return raw;
-    };
-    const snapshot = remoteHc ? await readRaw() : await readOmoSnapshot(readRaw, omo);
+    const snapshot = remoteHc ? await sessionSnapshot() : await readOmoSnapshot(sessionSnapshot, omo);
     if (stopped) return snapshot;
     if (!remoteHc) {
       await gjc.refresh(snapshot.panes);
@@ -632,7 +620,6 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
     }
     for (const paneId of [...agentNow.keys()]) {
       if (ids.has(paneId) || (agentRead.get(paneId) ?? 0) > read) continue;
-      sidebarTurns.vacated(paneId);
       if (codex.turnOf(paneId) !== undefined) codex.working(paneId, false);
       agentNow.delete(paneId);
       agentRead.delete(paneId);
@@ -767,7 +754,6 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
   }) : null;
 
   function broadcastAll(message: ServerMessage): void {
-    if (message.type === "pane-status") message = sidebarTurns.frame(message);
     if (message.type === "pane-status" || message.type === "pane-exited" || message.type === "session-changed") desktopActivity?.changed();
     machines?.localMessage(message);
     broadcastMessage(clients, message);
@@ -884,7 +870,6 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
       if (!replay) releaseOpenCodePane(paneId);
     }
     const ran = agentNow.get(paneId);
-    if (!replay) sidebarTurns.observe({ pane_id: paneId, agent_status: read });
     if (agent !== "copilot") copilotActivity.forget(paneId);
     agentNow.set(paneId, agent);
     // its agent is gone (it exited at its card): the wait goes with it, so does a read of its screen under way, and the
@@ -931,7 +916,6 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
     if (!gjc.runs(paneId)) forgetGjcWait(paneId);
     const named = [{ pane_id: paneId, agent: ownStatus.wrapper(paneId)?.agent ?? agent }];
     if (machines) machines.localAgents(named); else bridgeAgents!.status(named);
-    if (ran && !named[0]!.agent) sidebarTurns.vacated(paneId);
     const readAt = opencodeAgents.beginRead();
     if (named[0]!.agent && changedHands({ agent: ran }, named[0]!)) {
       handsChanged(paneId);
@@ -1266,7 +1250,6 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
   const shellSnapshots = new WeakSet<HerdrPane>();
   const snapshotVerifications = new WeakMap<HerdrPane, number>();
   function paneGone(paneId: string): void {
-    sidebarTurns.vacated(paneId);
     copilotActivity.forget(paneId);
     cards.forget(paneId);
     forgetPromptAsking(paneId);
@@ -1415,7 +1398,6 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
       for (const [terminal, pane] of alertRoster) {
         if (pane === from) alertRoster.set(terminal, to);
       }
-      sidebarTurns.vacated(from);
       options.paneVacated?.(from);
       const renumber = finishes.moved(from, to);
       codex.moved(from, to);
@@ -1512,7 +1494,7 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
   if (!remoteHc) plans.start();
 
   const untrackOpenCode = trackVerifiedOpenCodePanes((paneId) => collector.trackPane(paneId), () => collector.refresh());
-  const tracked = { ...collector, stop() { stopped = true; cardsStopped = true; cardFollowUp.clear(); for (const timer of codexLookTimers) clearTimeout(timer); codexLookTimers.clear(); sidebarTurns.clear(); clearInterval(activityTimer); copilotActivity.stop(); untrackOpenCode(); stopMutes(); stopSubmitted(); stopAnswered(); stopCardTimer(); desktopActivity?.stop(); taskAgents.stop(); stopServed(); collector.stop(); } };
+  const tracked = { ...collector, stop() { stopped = true; cardsStopped = true; cardFollowUp.clear(); for (const timer of codexLookTimers) clearTimeout(timer); codexLookTimers.clear(); clearInterval(activityTimer); copilotActivity.stop(); untrackOpenCode(); stopMutes(); stopSubmitted(); stopAnswered(); stopCardTimer(); desktopActivity?.stop(); taskAgents.stop(); stopServed(); collector.stop(); } };
 
   /**
    * `fresh` is asked of every caller: a wiring that dropped it would make delivery's last checks read an answer up
@@ -1532,5 +1514,5 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
     const identity = finishes.herdrIdentity();
     return identity === null || identity !== liveHerdr ? undefined : herdrLifetime(identity);
   };
-  return { push, alertWebhook, omo, gjc, letta, claudeAgents, opencodeAgents, taskAgents, plans, cards, cardTick, clientSnapshot, deliverySnapshot, currentHerdrLifetime, queueHeld, countVisit, machines, broadcastAll, logPushError, collector: tracked, waitTimer, hookTurn, contextChanged, codexLooks: () => codex.looks(), sidebarTurns };
+  return { push, alertWebhook, omo, gjc, letta, claudeAgents, opencodeAgents, taskAgents, plans, cards, cardTick, clientSnapshot, deliverySnapshot, currentHerdrLifetime, queueHeld, countVisit, machines, broadcastAll, logPushError, collector: tracked, waitTimer, hookTurn, contextChanged, codexLooks: () => codex.looks() };
 }

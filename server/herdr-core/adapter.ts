@@ -13,7 +13,6 @@ import { PAINT_END } from "./attach-session.ts";
 import { type HcConnection, HcError, HcReplyError } from "./connection.ts";
 import { foreignLayout, OVIS_LAYOUT_DOC, type PaneDirection } from "./layout-doc.ts";
 import { isCmdProcess, isHermesInstalledLauncher, OPENCODE_UNTITLED_TITLE, paneSession } from "../agent-identity.ts";
-import { AGENT_CATALOG } from "../../shared/agent-catalog.ts";
 import { AGENT_INPUT_DRAFT_MESSAGE } from "../../shared/submit-outcome.ts";
 import { agentInfoOf, agentOfStatus, agyPlanReview, type CoreHost, coreHost, type FirstTurn, opencodeRecords, type SessionOf, type HcStatus, type HcTerminal, hcKeyName, HERDR_PROTOCOL, isRecord, keyBytes, LAYOUT_DOC, onOtherMachine, OTHER_WORKSPACE_ID, processInfoOf, runsCommandString, SPACE_LABEL, statusTimeSupported, TAB_LABEL, WORKSPACE_NAME_LABEL } from "./snapshot.ts";
 import { type CoreChange, coreModel, type HcEvent, type SessionNote } from "./core-model.ts";
@@ -95,7 +94,6 @@ export type SeenObserver = (address: string, turn: number, labels: Record<string
  * and a Windows PC, which reads what runs in a pane off its own processes, starts no agent there.
  */
 export interface AdapterOptions {
-  acp?: import("../acp/children.ts").AcpChildren | null;
   otherMachine?: boolean;
   /** the OpenCode sessions whose terminal title this is (opencode.ts `opencodeSessionsTitled`); unset, no OpenCode pane shows a session */
   opencodeTitled?: (terminalTitle: string) => readonly string[];
@@ -246,7 +244,7 @@ export async function startHerdrCoreAdapter(hc: HcConnection, socketPath: string
             first = false;
             const request = parseRequest(line);
             if (!request) { send(socket, `${JSON.stringify({ id: "", error: { code: "bad_frame", message: "not a herdr request" } })}\n`, true); return; }
-            if (request.method === "events.subscribe") { void subscribe(hc, socket, request, firstTurn, coreHost(options.otherMachine, options.platform), layoutWatchers, places, observeSeen, noteSession, options.acp); return; }
+            if (request.method === "events.subscribe") { void subscribe(hc, socket, request, firstTurn, coreHost(options.otherMachine, options.platform), layoutWatchers, places, observeSeen, noteSession); return; }
             void answers(request).then((reply) => send(socket, `${JSON.stringify({ id: request.id, ...reply })}\n`, true));
           }, () => socket.end()),
         };
@@ -586,12 +584,6 @@ class PanePlaces {
   }
 }
 
-function acpChildOf(terminal: HcTerminal, registry: AdapterOptions["acp"]) {
-  if (!terminal.labels?.["ovis.acp"]) return undefined;
-  const child = registry?.forPane(terminal.address);
-  return child && child.id === terminal.labels?.["ovis.acp"] ? child : undefined;
-}
-
 function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurns: (live: ReadonlySet<string>) => void, options: AdapterOptions, layoutChanged: () => void, places: PanePlaces, sessionOf?: SessionOf): (request: Request) => Promise<Reply> {
   const platform = options.platform ?? process.platform;
   const processTable = options.processTable ?? windowsProcessTable;
@@ -678,12 +670,7 @@ function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurns: (liv
       firstTurn, sessionOf, host: coreHost(options.otherMachine, platform),
       shown: (terminals) => {
         forgetTurns(new Set(terminals.map((terminal) => terminal.address)));
-        return terminals.map(terminal => {
-          const child = acpChildOf(terminal, options.acp);
-          if (!child) return terminal;
-          const name = terminal.name && terminal.name !== terminal.address ? terminal.name : AGENT_CATALOG.find(entry => entry.id === child.harness)?.name ?? child.harness;
-          return { ...terminal, name, acp: { agent: child.client.agentGone ? null : child.harness, status: child.client.status, plan: child.client.history.plan, ...(child.client.holdGeneration === null ? {} : { hold: { child_id: child.id, generation: child.client.holdGeneration } }) } };
-        });
+        return terminals;
       },
     });
     const gitIds = new Map<string, string | null>();
@@ -1060,12 +1047,7 @@ function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurns: (liv
         if ([own[0], frontArgv[0]].some((program) => /(?:^|\/)-?fish$/u.test(program ?? "")) && args.some((arg) => arg.includes("\\"))) throw new AdapterError("invalid_params", "fish would read a backslash in an argument differently");
         // Command Code's program is the agent itself; the Codex launcher already carries its args.
         const agentArgs = program === undefined || kind === "cmd" ? args : [];
-        const socket = params["ovis_agent_socket"], tokenFile = params["ovis_agent_token_file"];
-        const door = socket !== undefined || tokenFile !== undefined;
-        if (door && (platform === "win32" || typeof socket !== "string" || typeof tokenFile !== "string" || !isAbsolute(socket) || !isAbsolute(tokenFile)
-          || /[\u0000-\u001f\u007f\\]/.test(socket + tokenFile))) throw new AdapterError("invalid_params", "invalid agent tool paths");
-        const env = door ? [`OVIS_AGENT_SOCKET=${socket}`, `OVIS_AGENT_TOKEN_FILE=${tokenFile}`] : [];
-        const line = env.length > 0 ? startLine(shell, "/usr/bin/env", [...env, run, ...agentArgs]) : startLine(shell, run, agentArgs);
+        const line = startLine(shell, run, agentArgs);
         // and a plain shell in front now: a program it runs, or one it `exec`ed (same pid, `exec bash -c …` too), would take the line
         if (!ready.pid || front?.pid !== ready.pid || startShellOf(frontArgv, platform) === null) throw new AdapterError("agent_pane_busy", `pane ${paneId} has no idle shell in front`);
         // on Windows the shell is in front whatever it runs: what it runs is below it
@@ -1141,9 +1123,6 @@ function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurns: (liv
       await inTurn(paneId, async () => {
         const pane = await paneOf(paneId, "agent_not_found");
         const current = await terminal(paneId, "agent_not_found");
-        if (current.labels?.["ovis.acp"] && !acpChildOf(current, options.acp)?.client.terminalReady) {
-          throw new AdapterError("acp_prompt_required", "This pane takes prompts through the ACP chat, not terminal input.");
-        }
         if (!pane.agent) throw new AdapterError("agent_not_found", `no agent in pane ${paneId}`);
         const force = agyPlanReview(current.status);
         // past hc's quiet pause, a send it still holds waits for a draft typed in the terminal (hc 0.1.20+), which the
@@ -1439,7 +1418,7 @@ const LIFECYCLE = {
  * subscriber that fell behind on hc (`missed`), or a line to hc that ended, ends this connection:
  * the status collector reopens it and reads what it missed from a fresh snapshot.
  */
-async function subscribe(hc: HcConnection, socket: Socket<ConnectionState>, request: Request, firstTurn: FirstTurn, host: CoreHost, layoutWatchers: Set<() => void>, places: PanePlaces, observeSeen?: SeenObserver, noteSession?: SessionNote, acp?: AdapterOptions["acp"]): Promise<void> {
+async function subscribe(hc: HcConnection, socket: Socket<ConnectionState>, request: Request, firstTurn: FirstTurn, host: CoreHost, layoutWatchers: Set<() => void>, places: PanePlaces, observeSeen?: SeenObserver, noteSession?: SessionNote): Promise<void> {
   const subscriptions = Array.isArray(request.params["subscriptions"]) ? request.params["subscriptions"].filter(isRecord) : [];
   const statusPanes = new Set(subscriptions.flatMap((entry) => entry["type"] === STATUS_EVENT && typeof entry["pane_id"] === "string" ? [entry["pane_id"]] : []));
   const structure = subscriptions.some((entry) => typeof entry["type"] === "string" && !NOT_STRUCTURE.has(entry["type"]));
@@ -1474,7 +1453,7 @@ async function subscribe(hc: HcConnection, socket: Socket<ConnectionState>, requ
   };
   let timed = false;
   const tell = (change: Extract<CoreChange, { type: "status" }>) => {
-    if (!acp?.forPane(change.terminal) && statusPanes.has(change.terminal)) emit(STATUS_EVENT, { pane_id: change.terminal, agent_status: change.shown, agent: change.agent, core_status_time: timed ? change.core_status_time : undefined });
+    if (statusPanes.has(change.terminal)) emit(STATUS_EVENT, { pane_id: change.terminal, agent_status: change.shown, agent: change.agent, core_status_time: timed ? change.core_status_time : undefined });
   };
   const deliver = (changes: readonly CoreChange[]) => {
     for (const change of changes) {
@@ -1506,17 +1485,12 @@ async function subscribe(hc: HcConnection, socket: Socket<ConnectionState>, requ
     }
     // a change hc has no event for (a late git answer): the rows refresh as for a label
     const layoutChanged = () => lifecycle({ type: "layout" });
-    const offAcp = acp?.onStatus(child => {
-      if (statusPanes.has(child.terminal)) emit(STATUS_EVENT, { pane_id: child.terminal, agent_status: child.client.status, agent: child.client.agentGone ? null : child.harness });
-      layoutChanged();
-    });
     if (structure) layoutWatchers.add(layoutChanged);
     places.hearingChanged(true);
     let hearing = true;
     socket.data.unsubscribe = () => {
       if (hearing) places.hearingChanged(false);
       hearing = false;
-      offAcp?.();
       layoutWatchers.delete(layoutChanged);
       void channel.close();
     };

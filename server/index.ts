@@ -27,13 +27,11 @@ import { PreferenceStore } from "./preferences.ts";
 import { readOmpHeldFilesSetting } from "./omp.ts";
 import { readAgentAliases, useApprovalHub } from "./agent-launch.ts";
 import { ApprovalHub } from "./approvals/hub.ts";
-import { AgentToolHub } from "./agent-tools/hub.ts";
-import { useAgentToolHub } from "./agent-tools/launch.ts";
-import { harnessToolSetting } from "../shared/harness-tool.ts";
+import { useTerminalCommandDeps } from "./pane-models/type-command.ts";
+import { endLeftoverAcpKeepers } from "./acp-leftovers.ts";
 
 import { APPROVAL_ADAPTERS } from "./approvals/adapters.ts";
-import { terminalWire } from "../shared/agent-descriptions.ts";
-import { CodexServers, servedStatus, servedTurn, servedTurnEnd } from "./approvals/codex.ts";
+import { CodexServers } from "./approvals/codex.ts";
 import { SeenStore } from "./seen.ts";
 import type { SeenFinish } from "../shared/seen.ts";
 import { TailnetIdentitySource } from "./tailscale.ts";
@@ -45,7 +43,7 @@ import { AGENT_CATALOG, catalogPlatform } from "../shared/agent-catalog.ts";
 import { AgentInstaller } from "./agent-catalog-install.ts";
 import { type BackgroundAgentDeps } from "./background-agent.ts";
 import { herdrSocketPath, ping } from "./herdr/client.ts";
-import { coreAcp, coreConnection, coreEnvironmentSettled, coreRestoreScreen, coreSeenMarker, hcBin, hcMachine, NoHerdrCoreError, runtime, setRuntime, startRuntime } from "./herdr-core/runtime.ts";
+import { coreConnection, coreRestoreScreen, coreSeenMarker, hcBin, hcMachine, NoHerdrCoreError, runtime, setRuntime, startRuntime } from "./herdr-core/runtime.ts";
 import { capabilities } from "./runtime/capabilities.ts";
 import { chooseRuntime, runtimeService, type RuntimeChoice, type RuntimeService } from "./herdr-core/runtime-choice.ts";
 import { moveService, type HcInstaller } from "./runtime-move-service.ts";
@@ -60,7 +58,7 @@ import { mergeSiblingState, recordedLegacyCredential, siblingStateDir } from "./
 import { mergeTailnetNodes, TailnetNodes } from "./tailnet-nodes.ts";
 import { moveLegacyStateDir } from "./update-state.ts";
 import { sweepSshDirs } from "./ssh.ts";
-import { noteHookCommand, onChatSubmitted, OpenCodePromptState, readHeldApprovals } from "./prompt.ts";
+import { noteHookCommand, OpenCodePromptState, readHeldApprovals } from "./prompt.ts";
 import { readToldModes, readToldSessions } from "./conversation.ts";
 import { publishConversationDelta } from "./conversation-delta.ts";
 import { connectUpdater, type UpdateService } from "./update-api.ts";
@@ -97,7 +95,7 @@ import { loopbackRelay, registerBridge, relayTarget } from "./bridge.ts";
 import { PiSessionReader } from "./pi-session-metadata.ts";
 import { HerdrSidebarConfig, herdrConfigPath, snapshotWithoutHiddenTokens } from "./herdr-sidebar.ts";
 import { closeCodexDaemonSources } from "./codex-daemon.ts";
-import { holdOpenCodeNative , openCodeNativeState } from "./opencode-native.ts";
+import { holdOpenCodeNative } from "./opencode-native.ts";
 import { holdCommandHistory } from "./claude-command-history.ts";
 import { holdFilePool } from "./file-pool.ts";
 import type { MachineHc } from "./herdr-core/machine-files.ts";
@@ -398,7 +396,7 @@ export function createServer(
   // before the core below starts an agent
   const approvals = new ApprovalHub(join(stateDir, "approval hooks"), APPROVAL_ADAPTERS, {
     chatConnected: (paneId): boolean => core.chatConnected(paneId),
-    onTurn: (paneId, kind, turn) => { core.hookTurn(paneId, kind, turn); agentTools?.hookTurn(paneId, turn); },
+    onTurn: (paneId, kind, turn) => core.hookTurn(paneId, kind, turn),
     onCommand: (paneId, kind, command) => noteHookCommand(paneId, kind, command),
     onContext: (paneId, context) => core.hookContextChanged(paneId, context),
     onDelta: (paneId, _kind, delta) => publishConversationDelta(paneId, delta),
@@ -406,13 +404,6 @@ export function createServer(
     wanted: (kind) => kind !== "pi" || preferences.get().settings.piApprovals !== false,
   });
   const codexServers = new CodexServers(approvals);
-  // the agents this server drives over ACP run under keepers in this PC's own herdr-core; the ones an earlier run
-  // started are taken up again, as their keepers outlive the server
-  const acp = coreAcp();
-  const acpReady = acp ? coreEnvironmentSettled().then(() => acp.restore()).then(() => true, (error: unknown) => {
-    console.warn(`acp: could not take up the earlier run's children: ${error instanceof Error ? error.message : String(error)}`);
-    return false;
-  }) : undefined;
   // on herdr-core an agent pinned here is pinned in the Herdr app and its other clients too
   const stopPinBridge = capabilities().pins ? bridgePins(coreConnection(), preferences, LOCAL_MACHINE, stateDir) : null;
   try {
@@ -582,12 +573,11 @@ export function createServer(
   // the credential it registered as its token: that server applies its own rows, so it gets every snapshot whole.
   const shownSnapshot = <S extends SessionSnapshot>(snapshot: S): S => options.bridgeOnly ? snapshot : snapshotWithoutHiddenTokens(herdrSidebar.get(), snapshot);
   const browserSnapshot = options.profile === "machine" ? <S extends SessionSnapshot>(snapshot: S): S => machineSnapshot(shownSnapshot(snapshot)) : shownSnapshot;
-  let agentTools: AgentToolHub | null = null;
-  const core = createCore({ options: { ...options, acp, codexServers, stateDir, openCodeState, orderSequence, ...(options.profile === "machine" ? { herdrFailure: machineFailure } : {}), serverId: () => ovisRelay.serverId(), seenMoved: (from, to, renumber) => { void seen.moved(LOCAL_MACHINE, from, to, renumber).catch((error) => console.warn("seen: could not carry local reads:", error)); },
+  const core = createCore({ options: { ...options, codexServers, stateDir, openCodeState, orderSequence, ...(options.profile === "machine" ? { herdrFailure: machineFailure } : {}), serverId: () => ovisRelay.serverId(), seenMoved: (from, to, renumber) => { void seen.moved(LOCAL_MACHINE, from, to, renumber).catch((error) => console.warn("seen: could not carry local reads:", error)); },
     hookContextOf: (paneId, kind) => approvals.contextOf(paneId, kind),
     chatLeft: () => approvals.releaseUnwatched(),
     observeHookAgent: (paneId, kind) => approvals.observeContextAgent(paneId, kind),
-    paneVacated: (paneId) => { approvals.forget(paneId); codexServers.forget(paneId); agentTools?.runs.forgetTerminal(paneId); },
+    paneVacated: (paneId) => { approvals.forget(paneId); codexServers.forget(paneId); },
   }, devices, preferences, usage, usageLogin, browserSnapshot, TYPED_SETTLE_MS, KEY_SETTLE_MS, SUBMIT_DEADLINE_MS, SUBMIT_DELAY_MS, DRAFT_CLEAR_WAIT_MS, DRAFT_CLEAR_POLL_MS });
   const { machines, collector, queueFirstMessage, push } = core;
   const seen = new SeenStore(stateDir, (pc, epoch) => machines?.finishEnded(pc, epoch) ?? false);
@@ -750,7 +740,7 @@ export function createServer(
       switchRuntime: () => { const answer = options.runtimeService!.request("herdr-core"); return answer.ok ? null : answer.message; },
       ...(options.herdrCoreInstaller ? { installer: options.herdrCoreInstaller } : {}),
     }) : null,
-    options, relay: ovisRelay, relayReceiptIds: new RelayReceiptIds(), hostname, token, windowSecret, bridgeToken, bootId, devices, joins, accountMailbox, accountHolds, accountRows, preferences, herdrSidebar, identityOf, serveOnly, tailnetNodes, whoisNode: (address: string) => tailnet.node(address), portalGuards, shellAgents, agentDetector, agentOffered, agentInstaller, openCodeState, approvals, acp, cliProxyRoutes, usageLogin, usage, usageAccounts, peerUsageSync, systemSampler, fontsDir: join(stateDir, "fonts"), voice, memory, browserSnapshot, core, seen, piReader, orderSequence, clientConnectionLog, requestLog, portalStartup,
+    options, relay: ovisRelay, relayReceiptIds: new RelayReceiptIds(), hostname, token, windowSecret, bridgeToken, bootId, devices, joins, accountMailbox, accountHolds, accountRows, preferences, herdrSidebar, identityOf, serveOnly, tailnetNodes, whoisNode: (address: string) => tailnet.node(address), portalGuards, shellAgents, agentDetector, agentOffered, agentInstaller, openCodeState, approvals, cliProxyRoutes, usageLogin, usage, usageAccounts, peerUsageSync, systemSampler, fontsDir: join(stateDir, "fonts"), voice, memory, browserSnapshot, core, seen, piReader, orderSequence, clientConnectionLog, requestLog, portalStartup,
     accountMove,
     get localConfirms() { return devices.accountPolicyActive() ? localConfirms : undefined; },
     get pendingRedemptions() { return devices.accountPolicyActive() ? pendingRedemptions : undefined; },
@@ -823,42 +813,17 @@ export function createServer(
   const releaseCommandHistory = holdCommandHistory();
   core.start();
 
-  // No deferred listener from a failed HTTP/LAN bind may replace a running server's hub.
-  if (acp && process.platform !== "win32" && hcMachine() === null) {
-    try {
-      agentTools = new AgentToolHub({ dir: join(stateDir, "agent-tools"), acp, sidebar: core.sidebarTurns, detector: agentDetector,
-        // the account PCs the desktop window opened are that window's alone: no agent lists or reaches them
-        machines: () => machines?.list().filter((pc) => !machines.ownWindowDrives(pc.id)) ?? [], reach: id => machines?.ownWindowDrives(id) ? undefined : machines?.endpoint(id), hasHook: kind => approvals.answers(kind), approvals, freeInput: (pane, kind, sent, deadline, mayType) => core.freeAgentInput(pane, kind, sent, deadline, mayType), inputEmpty: (pane, kind) => core.inputEmpty(pane, kind),
-        servedBy: (pane, kind) => {
-          const sdk = terminalWire(kind)?.sdk;
-          return sdk === "codex-server" ? servedStatus(pane) !== null : sdk === "opencode-service" ? openCodeNativeState().panes.includes(pane) : false;
-        },
-        servers: { codex: {
-          launch: (pane, args, version) => codexServers.launch(pane, args, version), rebind: (from, to) => codexServers.rebind(from, to), forget: pane => codexServers.forget(pane),
-          serving: pane => servedStatus(pane) !== null,
-          lastEnd: pane => { const end = servedTurnEnd(pane); return end === "answered" || end === "failed" ? end : null; },
-          startTurn: async (pane, input, clientId, mayWrite, outputSchema) => { const thread = servedStatus(pane)?.threadId; return thread ? servedTurn(pane, thread, input, clientId, mayWrite, outputSchema) : "unsent"; },
-        } }, setting: () => harnessToolSetting(preferences.get().settings.agentHarnessTool), paneRunEpoch: () => preferences.paneRunEpoch });
-      const hub = agentTools;
-      void acpReady?.then(async restored => {
-        if (!restored) throw new Error("ACP restore incomplete.");
-        const terminals = await hub.reconcileLaunches();
-        if (agentTools !== hub) return;
-        hub.runs.reconcile(terminals, pane => acp.forPane(pane)?.id, run => hub.ownsNativeRun(run));
-        await hub.reconcilePanes().catch(() => undefined);
-        if (agentTools !== hub) return;
-        hub.listen();
-        useAgentToolHub(hub);
-        // a message a person sends from the chat is their input too: a FAP terminal child there becomes theirs, since a person wins
-        onChatSubmitted(pane => agentTools?.personTyped(pane));
-      }).catch((error: unknown) => {
-        console.warn(`Agent tools are off: ${error instanceof Error ? error.message : String(error)}`);
-        hub.close(); if (agentTools === hub) agentTools = null;
-      });
-      preferences.subscribe(() => agentTools?.settingsChanged());
-    } catch { console.warn("Agent tools unavailable for this state directory."); }
+  // Safe single-line terminal command typing (e.g. Claude Code /model & /effort switches) on local herdr-core.
+  if (capabilities().attach === "hc" && process.platform !== "win32" && hcMachine() === null) {
+    useTerminalCommandDeps({
+      heldApprovals: (pane) => approvals.held(pane),
+      freeInput: (pane, kind, sent, deadline, mayType) => core.freeAgentInput(pane, kind, sent, deadline, mayType),
+      inputEmpty: (pane, kind) => core.inputEmpty(pane, kind),
+    });
+    // keepers an older Ovis started for agent-called agents outlive it in their terminals: end them once
+    void endLeftoverAcpKeepers(stateDir).catch((error: unknown) => console.warn(`acp: an older Ovis's keepers were not ended: ${error instanceof Error ? error.message : String(error)}`));
   }
-  // an agent an earlier run started keeps its hook for its whole life: once the core and the agent tools are here to
+  // an agent an earlier run started keeps its hook for its whole life: once the core is here to
   // take what it tells, its launch is taken up again, so its turns still end and its cards still show (resume)
   approvals.resume();
 
@@ -900,8 +865,7 @@ export function createServer(
       useApprovalHub(null);
       codexServers.stop();
       approvals.stop();
-      acp?.close();
-      useAgentToolHub(null); agentTools?.close(); agentTools = null;
+      useTerminalCommandDeps(null);
       agentDetector.close();
       server.stop(true);
       ipv6?.stop(true);

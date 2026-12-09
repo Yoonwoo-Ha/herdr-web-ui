@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { PI_ASK_EVENTS, type PiAskBridgeState, type PiBridgeCommands, type PiBridgeModelReply, type PiBridgeModelState } from "../shared/pi-ask-bridge.ts";
 import { createPiAskBridge, piAgentDir, type PiAskBridge, type PiEventBus, type PiModelHost } from "./pi-ask.ts";
 import fixture from "../server/fixtures/pi-ask-user-1.2.0-bridge.json";
-import { piModelControl } from "../server/agent-tools/drivers/pi-model.ts";
+import { piModelControl } from "../server/pane-models/pi-model.ts";
 import { handlePaneModelRequest } from "../server/pane-model.ts";
 
 const posix = process.platform !== "win32";

@@ -285,39 +285,6 @@ describe("AgentSidebar phone sheet live row", () => {
     expect(row().hidden).toBe(false);
   });
 
-  it("stops the agents a row called from its menu, counting those still taking its work, and marks a stopped one", async () => {
-    const sent: { url: string; body: unknown }[] = [];
-    const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (url: string | URL | Request, init?: RequestInit) => {
-      sent.push({ url: String(url), body: JSON.parse(String(init?.body)) });
-      return Response.json({ ok: true, held: [], failed: [] });
-    }, { preconnect: globalThis.fetch.preconnect }));
-    const called = roster().map((machine) => {
-      const parent = machine.snapshot?.panes.find((pane) => pane.pane_id === paneId);
-      if (!machine.snapshot || !parent) return machine;
-      const child = (id: string, held: boolean) => ({ ...parent, pane_id: id, terminal_id: id, agent: "opencode", label: "OpenCode", tokens: {}, acp_child: true as const, parent_pane_id: paneId,
-        ...(held ? { acp_hold: { child_id: "aaaaaaaaaaaa", generation: 2 } } : {}) });
-      return { ...machine, snapshot: { ...machine.snapshot, panes: [...machine.snapshot.panes, child("w1C:c1", false), child("w1C:c2", true)] } };
-    });
-    try {
-      await page.render(view(called));
-      const held = (id: string) => rowOf(id).querySelectorAll('[class="agent-held"]').length;
-      expect([held("w1C:c1"), held("w1C:c2")]).toEqual([0, 1]);
-      await act(async () => { rowOf(paneId).querySelector('[class="sidebar-row-action row-menu-toggle"]')!.click(); });
-      const stop = menuItem("stop-called");
-      expect(stop.querySelector(".row-sheet-label")?.textContent).toBe("Stop agents it called (1)");
-      await act(async () => { stop.click(); });
-      expect(sent).toEqual([{ url: "/api/pane/turn/cancel-children", body: { pane_id: paneId } }]);
-      expect(all('[role="alert"]')).toHaveLength(0);
-    } finally {
-      fetchSpy.mockRestore();
-    }
-  });
-
-  it("offers no stop for a row that called no agent", async () => {
-    await open();
-    expect(menuItems().map((item) => item.dataset.item)).not.toContain("stop-called");
-  });
-
   it("updates the open sheet when a plugin value changes", async () => {
     const { update } = await open();
     await update(roster({ quota: "40%" }));
@@ -1319,10 +1286,10 @@ describe("AgentSidebar fold memory", () => {
 
   it("keeps a helper with the agent that started it across the resting line, whichever of the two is resting", async () => {
     stored.set("ovis:settings", JSON.stringify({ agentOrder: "waiting" }));
-    // an ACP child that finished while the agent that asked it still works, then one still working under a resting agent
+    // a helper that finished while the agent that asked it still works, then one still working under a resting agent
     const family = (parent: AgentStatus, helper: AgentStatus) => roster().map((machine) => ({ ...machine, snapshot: machine.snapshot && {
       ...machine.snapshot, panes: machine.snapshot.panes.map((pane) => pane.pane_id === "w1D:p1" ? { ...pane, agent_status: parent }
-        : pane.pane_id === "w1E:p1" ? { ...pane, agent_status: helper, parent_pane_id: "w1D:p1", acp_child: true as const } : pane),
+        : pane.pane_id === "w1E:p1" ? { ...pane, agent_status: helper, parent_pane_id: "w1D:p1" } : pane),
     } }));
     const renderList = (machines: Machine[]) => <SettingsProvider>
       <SidebarFilterProvider value={{ filter: inactive, reportBranches: () => {} }}>
@@ -1348,7 +1315,7 @@ describe("AgentSidebar fold memory", () => {
     const helped = (helper: boolean) => scene((panes: Panes) => panes.flatMap((pane) => pane.pane_id === "w1D:p1" ? [{ ...pane, agent_status: "idle" as const }]
       : pane.pane_id === "w1E:p1" ? helper ? [{ ...pane, agent_status: "working" as const, parent_pane_id: "w1D:p1" }] : [] : [pane]));
     const working = (newHelper: boolean) => scene((panes: Panes) => panes.flatMap((pane) => pane.pane_id !== "w1D:p1" ? [pane]
-      : [{ ...pane, agent_status: "working" as const }, ...newHelper ? [{ ...pane, pane_id: "w1D:p9", terminal_id: "w1D:p9", agent_status: "done" as const, parent_pane_id: "w1D:p1", acp_child: true as const }] : []]));
+      : [{ ...pane, agent_status: "working" as const }, ...newHelper ? [{ ...pane, pane_id: "w1D:p9", terminal_id: "w1D:p9", agent_status: "done" as const, parent_pane_id: "w1D:p1" }] : []]));
     const renderList = (machines: Machine[]) => <SettingsProvider>
       <SidebarFilterProvider value={{ filter: inactive, reportBranches: () => {} }}>
         <AgentSidebar machines={machines} selectedMachineId="local" selectedPaneId={null} stateWord={(machine) => machine.state} onSelect={() => {}} />

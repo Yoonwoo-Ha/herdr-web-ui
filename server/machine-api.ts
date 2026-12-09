@@ -26,8 +26,6 @@ const fail = (code: string, message: string, status: number) => jsonResponse({ e
  * Updating this PC's PCs, as switching its own runtime (dispatch.ts): only its owner, from this app's own page (the
  * update header, same origin, no query).
  */
-/** the most of one FAP call passed to another PC: a task is far smaller (shared/launch-rules.ts) */
-const FAP_CALL_MAX = 256 * 1024;
 const OWNER_ONLY = "Only the owner's own signed-in or paired devices can change this PC's PCs, from this app's own page.";
 const MOVE_OWNER_ONLY = "Only the owner, from a device signed in or paired to drive this PC, can move another PC";
 const MOVE_FROM_PAGE = "A move must come from this app's own page";
@@ -178,7 +176,7 @@ export const slowMachinePath = (path: string): boolean => path === "worktree/cre
 export const nonCanonicalPath = (pathname: string): boolean => pathname.includes("//") || (pathname.length > 1 && pathname.endsWith("/")) || /%2f|%5c/i.test(pathname);
 // account/status: a Disconnect here has that PC read its account now (removeDevice.ts refreshConnectedPcs), as the hosted
 // list does over its own session; read-only, and refused to a watching device below as that PC refuses one (account/routes.ts)
-export const MACHINE_PROXY_PATH = /^(?:session|fap|account\/status|sessions\/(?:history|resume)|agents(?:\/models)?|agent-catalog(?:\/(?:install|sign-in))?|integrations|system|usage\/statusline|pane\/(?:read|scroll|find|selection|conversation(?:\/image|\/tool-output)?|summary|commands|files|docs|omo-tasks|background-agent|plan|artifacts|btw|side-question(?:\/close)?|model|prompt|prompt\/answer|turn\/(?:cancel(?:-children)?|release)|input|keys|close|rename|image|split|zoom|swap|move|resize|clear|focus)|workspace\/(?:create|rename|move|close|directories|diff\/files|diff\/file|diff\/refs|git\/log|git\/branches|git\/show|pr|pr\/log|pr\/merge)|worktree\/(?:create|list|inventory|open|remove)|tab\/(?:create|rename|close|move|move-to-workspace)|layout\/ratio|agent\/(?:rename|commands)|plugins\/actions|plugin\/action|fs\/(?:stat|file|favicon|text))$/;
+export const MACHINE_PROXY_PATH = /^(?:session|account\/status|sessions\/(?:history|resume)|agents(?:\/models)?|agent-catalog(?:\/(?:install|sign-in))?|integrations|system|usage\/statusline|pane\/(?:read|scroll|find|selection|conversation(?:\/image|\/tool-output)?|summary|commands|files|docs|omo-tasks|background-agent|plan|artifacts|btw|side-question(?:\/close)?|model|prompt|prompt\/answer|input|keys|close|rename|image|split|zoom|swap|move|resize|clear|focus)|workspace\/(?:create|rename|move|close|directories|diff\/files|diff\/file|diff\/refs|git\/log|git\/branches|git\/show|pr|pr\/log|pr\/merge)|worktree\/(?:create|list|inventory|open|remove)|tab\/(?:create|rename|close|move|move-to-workspace)|layout\/ratio|agent\/(?:rename|commands)|plugins\/actions|plugin\/action|fs\/(?:stat|file|favicon|text))$/;
 
 
 function transportFailure(id: string, path: string, error: unknown): Response {
@@ -681,18 +679,8 @@ export async function handleMachineRequest(request: Request, manager: MachineMan
       // fresh read would have it ask the account service at once, as often as asked (account/mailbox.ts freshen)
       if (path === "account/status" && target.searchParams.get("reason") !== "disconnect") target.searchParams.delete("fresh");
       let sent: BodyInit | null | undefined = ["GET", "HEAD"].includes(request.method) ? undefined : request.body;
-      // a person's FAP call reaches that PC as theirs: the `pc` principal (`caller`) is an approved agent start's, made by
-      // this server alone after a card (agent-tools/drivers/remote.ts), and never passed on for a device
-      if (path === "fap") {
-        const text = await request.text();
-        if (text.length > FAP_CALL_MAX) return fail("too_large", "A FAP call is at most 256 KiB.", 413);
-        let call: unknown = null;
-        try { call = JSON.parse(text); } catch { /* answered below as not a call */ }
-        if (!isJsonObject(call) || "caller" in call) return fail("bad_request", "A device calls FAP on another PC as itself.", 400);
-        sent = text;
-      }
-      // that PC takes this PC's own credential as its owner's: a start on it an agent asks for is answered only by the
-      // owner here too, never by a visitor of this PC (an open install's, Portal's) who may drive its panes
+      // an older PC (0.5.16) still raises `fap-on.` cards (an agent's start on another PC) and takes this PC's own
+      // credential as its owner's: only this PC's owner answers one through here, never a visitor who may drive its panes
       if (path === "pane/prompt/answer" && request.method === "POST" && !owner) {
         const text = await request.text();
         let answer: unknown = null;

@@ -16,7 +16,6 @@ import { createServer } from "./index.ts";
 import { paneAgentOf, resolveAgent } from "./pane-context.ts";
 import { openCodeServiceOptions } from "./opencode-service.ts";
 import * as conversation from "./conversation.ts";
-import * as agentLaunch from "./agent-tools/launch.ts";
 import * as processStart from "./process-start.ts";
 import { requestIdContext } from "./http.ts";
 import { HERDR, HERDR_CORE, serveRuntime } from "./runtime/capabilities.ts";
@@ -1101,10 +1100,6 @@ it("reports non-empty HTTP /api/pane/input and /api/pane/keys through options.pe
   const readSpy = spyOn(herdr, "paneRead").mockResolvedValue({
     pane_id: "w:claude", tab_id: "w:t1", workspace_id: "w", format: "text", source: "detection", text: rewindScreen, revision: 1, truncated: false,
   });
-  const fallbackSpy = spyOn(agentLaunch, "personTypedInto").mockImplementation((paneId) => {
-    events.push(`fallback:${paneId}`);
-    return () => {};
-  });
   panes["w:claude"] = { agent: "claude", process: [] };
   const post = (pathname: "/api/pane/input" | "/api/pane/keys", body: unknown, stores: Parameters<typeof handlePaneRequest>[3]) =>
     handlePaneRequest(
@@ -1127,10 +1122,9 @@ it("reports non-empty HTTP /api/pane/input and /api/pane/keys through options.pe
       "typed:w:p1", "keys:w:p1:Enter",
       "text:w:p1:",
       "keys:w:p1:",
-      "fallback:w:p2", "text:w:p2:direct",
+      "text:w:p2:direct",
     ]);
   } finally {
-    fallbackSpy.mockRestore();
     readSpy.mockRestore();
     sendText.mockRestore();
     sendKeys.mockRestore();

@@ -2,7 +2,6 @@ import type { ClientMessage } from "../../shared/protocol.ts";
 import { sessionSnapshot } from "../herdr/client.ts";
 import { onOpenCodePromptChange } from "../opencode-native.ts";
 import { PromptMonitor, type PromptReader } from "../prompt-monitor.ts";
-import { crossPcCards } from "../agent-tools/cards.ts";
 import { type Client, connectionOf, send } from "./connections.ts";
 
 const PROMPT_WATCHES = 32;
@@ -23,7 +22,6 @@ export function createPromptWatch({ clients, read }: { clients: Set<Client>; rea
   });
   // the polling stays: a pane that holds no verified OpenCode stream, or an event the stream missed, is read on the tick
   const stopOpenCodeWakes = onOpenCodePromptChange((paneId) => monitor.wake(paneId));
-  const stopCardWakes = crossPcCards.onRaise((card) => monitor.wake(card.ask.pane));
 
   function release(paneId: string): void {
     for (const client of clients) if (open(client) && client.data.promptWatches.has(paneId)) return;
@@ -58,6 +56,6 @@ export function createPromptWatch({ clients, read }: { clients: Set<Client>; rea
       client.data.promptWatches.clear();
       for (const paneId of watched) release(paneId);
     },
-    stop(): void { stopOpenCodeWakes(); stopCardWakes(); monitor.stop(); },
+    stop(): void { stopOpenCodeWakes(); monitor.stop(); },
   };
 }

@@ -4,7 +4,7 @@
  * (supportsCodexServer). Outside them Ovis adds nothing and falls back to reading the agent's terminal without a word
  * (and pi, which asks nothing itself, runs commands without the approval dialog the hook adds), so a new release
  * (Codex 0.172) turns cards and turn ends back into screen reading on the day it ships. Prime Agent's link is its daemon's
- * protocol, which its ACP child and its pane's chat depend on (server/prime.ts, server/agent-tools/harnesses.ts).
+ * protocol, which its pane's chat depends on (server/prime.ts).
  *
  *   bun scripts/harness-drift.ts
  *

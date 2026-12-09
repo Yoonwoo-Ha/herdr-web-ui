@@ -17,8 +17,6 @@ import { PendingInputs } from "../pending-input.ts";
 import * as processStart from "../process-start.ts";
 import { connectionData } from "./connections.ts";
 import { createPendingDelivery } from "./pending.ts";
-import { useAgentToolHub } from "../agent-tools/launch.ts";
-import type { AgentToolHub } from "../agent-tools/hub.ts";
 import { claude, handlers, hub, originalCollector, root } from "./status.fake.ts";
 
 afterEach(() => { mock.restore(); });
@@ -1101,47 +1099,5 @@ describe("a Codex whose own server tells its turns", () => {
     d.event("idle");
     expect(d.delivery.pending.next("p")).toBeNull();
     expect(d.typed).toEqual([]);
-  });
-});
-
-describe("a message the queue types later, in FAP", () => {
-  it("gets its FAP turn and receipt with its removal, as one typed at once gets them in submit-result", async () => {
-    const kept: { pane: string; agent: string; text: string }[] = [];
-    useAgentToolHub({ chatSent: (pane: string, agent: string, text: string) => { kept.push({ pane, agent, text }); return { turn_id: "row.1", receipt: { id: "audit-1", verb: "send" } }; } } as unknown as AgentToolHub);
-    try {
-      const d = pane();
-      d.event("working");
-      await d.queue("X");
-      d.now.status = "idle";
-      d.event("idle");
-      await d.settled();
-      expect(d.typed).toEqual(["paste:X", "Enter"]);
-      expect(kept).toEqual([{ pane: "p", agent: "codex", text: "X" }]);
-      const removed = d.frames.flatMap((frame) => frame.type === "pending-messages" ? frame.removed ?? [] : []);
-      expect(removed).toContainEqual(expect.objectContaining({ outcome: "sent", turn_id: "row.1", receipt: { id: "audit-1", verb: "send" } }));
-    } finally { useAgentToolHub(null); }
-  });
-
-  it("a Send now starts no FAP turn of its own (it may join the turn that runs), and a queued message typed at once gets its turn with its answer", async () => {
-    const kept: string[] = [];
-    useAgentToolHub({ chatSent: (_pane: string, _agent: string, text: string) => { kept.push(text); return { turn_id: `row.${kept.length}`, receipt: { id: `audit-${kept.length}` } }; } } as unknown as AgentToolHub);
-    try {
-      const d = pane();
-      d.event("working");
-      // held: only its Send now types it, never the queue
-      await d.delivery.pendingFrames.submit(d.page as never, { type: "submit", id: 900, pane_id: "p", text: "X", payload: "X", delivery: "hold" } as never);
-      d.now.status = "idle"; d.event("idle");
-      await d.settled();
-      await d.sendNow("X");
-      await d.settled();
-      expect(d.typed).toContain("paste:X");
-      expect(kept).toEqual([]);
-      // X's turn is seen to start and end: a message sent with delivery "queue" now finds the agent free and is typed at once
-      await d.turnSeen();
-      await d.queue("Y");
-      await d.settled();
-      expect(kept).toEqual(["Y"]);
-      expect(d.frames).toContainEqual(expect.objectContaining({ type: "submit-result", turn_id: "row.1" }));
-    } finally { useAgentToolHub(null); }
   });
 });

@@ -1,8 +1,7 @@
 import { homedir } from "node:os";
 import type { AgentModelChoice, AgentModels, AgentModelsMissing } from "../shared/agent-models.ts";
-import { record } from "./acp/messages.ts";
 import { modelPage } from "./approvals/codex-models.ts";
-import { cliModelList, type CliModelList } from "./agent-model-cli.ts";
+import { cliModelList, record, type CliModelList } from "./agent-model-cli.ts";
 import { hcMachine } from "./herdr-core/runtime.ts";
 
 /**

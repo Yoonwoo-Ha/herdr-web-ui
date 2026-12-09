@@ -3,7 +3,7 @@ import { constants, closeSync, fstatSync, openSync, readSync, realpathSync, stat
 import { basename, dirname } from "node:path";
 import type { ConversationTurn, ConversationResponse } from "../shared/protocol.ts";
 import { imageType } from "./codex-images.ts";
-import { digestOf, projectUpdates, UpdateUnavailable as GrokUnavailable, updatePictures } from "./acp/updates.ts";
+import { digestOf, projectUpdates, UpdateUnavailable as GrokUnavailable, updatePictures } from "./grok-updates.ts";
 import { openBound } from "./conversation-shared.ts";
 export { GrokUnavailable };
 

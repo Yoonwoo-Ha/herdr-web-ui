@@ -82,7 +82,7 @@ jobs:
           name: pty-sidecar-${{ matrix.asset }}
           path: pty-sidecar/*
           if-no-files-found: error
-  # the Ovis launcher alone: the PTY host and the ACP keeper have no Windows build
+  # the Ovis launcher alone: the PTY host has no Windows build
   build-windows:
     name: build (windows-x64)
     runs-on: windows-2025
@@ -162,5 +162,4 @@ jobs:
         with:
           subject-path: |
             pty-sidecar/ovis-pty-sidecar-*
-            pty-sidecar/ovis-acp-keeper-*
             pty-sidecar/ovis-launcher-*

@@ -15,7 +15,7 @@ import { accessSync, constants, chmodSync, existsSync, lstatSync, mkdirSync, mkd
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { checked, download, unpack } from "./server-release-files.ts";
-import { installKeeper, installLauncher } from "./install-keeper.ts";
+import { installLauncher } from "./install-keeper.ts";
 export { download } from "./server-release-files.ts";
 import { PTY_HOST, runsHere } from "./pty-sidecar.ts";
 import { binaryName, checkManifest, DIST_ARCHIVE, MANIFEST, oldShapeRelease, ptyAssetFor, RELEASE_PUBLIC_KEY, releaseFile, SERVER_PLATFORMS, type ReleaseAsset, type ServerPlatform, SIGNATURE } from "./server-manifest.ts";
@@ -282,7 +282,6 @@ async function installLocked(options: InstallServerOptions, platform: ServerPlat
       const build = ptyAssetFor(platform);
       if (build) {
         notes.push(await installPty(join(current, "bin"), releases, release.at, installed.pty[build], options, AbortSignal.timeout(12_000)));
-        notes.push(await installKeeper(join(current, "bin"), build, release));
       }
       notes.push(await installLauncher(join(current, "bin"), launcherAssetFor(platform), release));
     }
@@ -326,8 +325,7 @@ async function installLocked(options: InstallServerOptions, platform: ServerPlat
     const release = { releases, at, version, publicKey, serverBytes: manifestBytes, fetchFile: options.fetchFile };
     if (build) {
       native.push(await installPty(bin, releases, at, manifest.pty[build], options));
-      native.push(await installKeeper(bin, build, release));
-    } else native.push("no Rust PTY host or ACP keeper on this platform");
+    } else native.push("no Rust PTY host on this platform");
     native.push(await installLauncher(bin, launcherAssetFor(platform), release));
     await options.inWindow?.();
     // the release bin names now: a server started from it may still run, so it stays until the next install
