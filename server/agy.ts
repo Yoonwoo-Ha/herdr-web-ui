@@ -56,7 +56,17 @@ function readAgyDatabase<T>(dbPath: string, read: (db: Database) => T, cache: Sn
  */
 const STOPPED_STATUS = 6;
 
-/** The database's step indices, and the last step when it is a stopped one. */
+/**
+ * The step Agy (1.5.24) writes when its agent fails, as on a model request answered 404 or 503 ("Agent execution
+ * terminated due to error."): `step_type` 17, kept only in the database, as a stopped reply is. Its turn is over.
+ */
+const ERROR_STEP_TYPE = 17;
+function agyErrorStep(db: Database, idx: number): boolean {
+  if (db.query("SELECT 1 FROM pragma_table_info('steps') WHERE name = 'step_type'").get() === null) return false;
+  return db.query<{ step_type: number }, [number]>("SELECT step_type FROM steps WHERE idx = ?").get(idx)?.step_type === ERROR_STEP_TYPE;
+}
+
+/** The database's step indices, and the last step when it is a stopped one or its agent's failure. */
 export interface AgyCatalogRows { indices: number[]; stopped: number | null }
 
 export function agyCatalog(path: string, beforeOpen?: () => void): Set<number> {
@@ -77,7 +87,7 @@ export function agyCatalogRows(path: string, beforeOpen?: () => void): AgyCatalo
     const rows = db.query<{ idx: number; status: number }, []>(`SELECT idx, status FROM steps ORDER BY idx LIMIT ${MAX_ENTRIES + 1}`).all();
     if (rows.length > MAX_ENTRIES || rows.some((row) => !Number.isSafeInteger(row.idx) || row.idx < 0)) throw new AgyUnavailable();
     const last = rows.at(-1);
-    return { indices: rows.map((row) => row.idx), stopped: last?.status === STOPPED_STATUS ? last.idx : null };
+    return { indices: rows.map((row) => row.idx), stopped: last !== undefined && (last.status === STOPPED_STATUS || agyErrorStep(db, last.idx)) ? last.idx : null };
   }, cache, beforeOpen);
 }
 

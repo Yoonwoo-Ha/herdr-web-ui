@@ -4141,6 +4141,24 @@ describe("Agy native ledger through shared paging", () => {
     add(3, "CHECKPOINT", "# Resuming from a compaction");
     expect((await page()).activity).toBe("working");
   });
+  it("ends activity at the error step Agy 1.5.24 keeps only in its database", async () => {
+    db.exec("ALTER TABLE steps ADD COLUMN step_type INTEGER");
+    add(0, "USER_INPUT", "check the logs");
+    add(1, "PLANNER_RESPONSE", "", { tool_calls: [{ name: "run_command", args: { CommandLine: "tail log" } }] });
+    add(2, "GENERIC", "ran");
+    expect((await page()).activity).toBe("working");
+    // the model request that follows failed (404, 503): Agy ends the turn with a database step the ledger never gets
+    db.exec("INSERT INTO steps(idx, status, step_type) VALUES (3, 3, 17)");
+    expect((await page()).activity).toBe("idle");
+    forgetTranscriptState();
+    expect((await page()).activity).toBe("idle");
+    // another database-only step is no such end
+    db.exec("UPDATE steps SET step_type = 15 WHERE idx = 3");
+    expect((await page()).activity).toBe("working");
+    db.exec("UPDATE steps SET step_type = 17 WHERE idx = 3");
+    add(4, "USER_INPUT", "try again");
+    expect((await page()).activity).toBe("working");
+  });
   it("ends activity when the person stops a reply, which Agy 1.5.19 keeps only in its database", async () => {
     add(0, "USER_INPUT", "write a long poem");
     // the reply being written is a database step the ledger does not have yet
