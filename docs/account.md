@@ -35,7 +35,9 @@ they are ([Ovis Mux v1](relay.md#ovis-mux-v1)).
   `ovis approve` work as before. This is optional, never a gate: an account sign-in still opens every
   PC with no approval.
 - **Disconnect is the one control.** Disconnecting a device in Manage account retires its key at the service. The
-  app asks the PCs it can reach to read the account again. Each PC closes the key's sessions
+  app uses existing PC connections to ask those PCs to read the account again. From My PCs or a PC
+  page, in the hosted app or a phone app, it also tries short-lived connections to other account
+  PCs it can open automatically, including PCs folded in the sidebar. Each PC closes the key's sessions
   (`auth_revoked`) when its own snapshot shows the removal. An online PC the app cannot reach
   checks every five minutes; an offline PC checks when it comes back. Independent pairings stay.
   A device may disconnect any other device of the account, older or newer.

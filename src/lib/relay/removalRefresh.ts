@@ -7,8 +7,8 @@ import { pairingTakesOver } from "./pcHub.ts";
 import { pcOpenability } from "./pcOpenability.ts";
 import { DISCONNECT_STATUS } from "../account/removeDevice.ts";
 
-/** Notify existing sessions first. A PC on the hosted list can also be reached by the
- * same authenticated ways as its page, without starting a pairing or navigating there. */
+/** Reuse existing sessions. Other eligible account PCs can be reached by the same
+ * authenticated ways as their pages, without starting a pairing or navigating there. */
 export async function refreshAccountPeers(pcs: readonly MyPc[], here: {
   devices: readonly RelayDevice[]; key: SignInKey | null;
   live: (serverId: string) => Pick<Transport, "fetch"> | Promise<Pick<Transport, "fetch"> | undefined> | null | undefined;

@@ -378,9 +378,9 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
       const [devices, stored] = await Promise.all([store.list(), account.stored()]);
       const view = account.state, signedIn = account.signedInAs, key = account.openKey;
       if (stored?.account !== owner || signedIn?.account !== owner || !sameSignIn(stored, signedIn) || view?.kind !== "signed-in" || !view.pcs) return;
-      // The page PC and its own roster are notified by refreshConnectedPcs. Its sidebar owns
-      // its other connections; on that page never start a competing open outside the sidebar.
-      const targets = entry.serverId === null ? candidates(devices) : [];
+      // Both surfaces use the launch candidates. Below, reuse sidebar sessions when present
+      // and leave the page PC to refreshConnectedPcs.
+      const targets = candidates(devices);
       // A hint may wait for the next mailbox pull. Unlike a launch, it need not probe a
       // PC the directory marks off: even a local clock ahead of the service can cause that mark.
       const hintTarget = (item: LaunchTarget): boolean => {

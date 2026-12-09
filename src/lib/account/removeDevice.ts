@@ -74,8 +74,8 @@ export async function blockAccountDevice(service: AccountService, account: strin
     // A retry can find the target already gone even though its PC pairings still exist.
     if (!(error instanceof AccountServiceError && error.status === 409 && error.code === "target_removed")) throw error;
   }
-  // The hosted list has no page PC or /api/machines. Start from its authenticated routes as soon as the
-  // removal stands, independent of dialog lifetime, further pairing cleanup, or any old PC's answer.
+  // Start notifying the shell's account peers as soon as the removal stands, independent of
+  // dialog lifetime, further pairing cleanup, or any old PC's answer.
   void shellAccountActions()?.refreshPcs?.(account).catch(() => undefined);
 }
 
