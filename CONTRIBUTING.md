@@ -1,20 +1,13 @@
 # Contributing
 
 Thanks for helping. Questions and chat go to the [Ovis Discord](https://ovis.sh/discord). Bugs and
-ideas go in an [issue](https://github.com/ovis-sh/ovis/issues/new/choose); security problems never
-do: see [SECURITY.md](SECURITY.md). For a larger change, open an issue first so
-the approach can be agreed before you build it. Small fixes can go straight to a PR.
+ideas go in an [issue](https://github.com/ovis-sh/ovis/issues); security problems never do: see
+[SECURITY.md](SECURITY.md). Releases and the settings made once outside the repository are in the
+[development guide](docs/development.md), and the UI's design rules in [DESIGN.md](DESIGN.md).
 
-**Features (outside contributors).** Open a [feature request](https://github.com/ovis-sh/ovis/issues/new?template=feature_request.yml)
-and wait for a maintainer's yes before you write code; a feature PR without one may be closed, however
-well it is built.
-
-Everything a PR is checked against is in this repository: this file, the
-[review rules](.github/REVIEW.md), the [development guide](docs/development.md),
-[DESIGN.md](DESIGN.md) and [AGENTS.md](AGENTS.md), which holds how work is done on the maintainer's PC.
-Contributions are accepted under the repository's [MIT license](LICENSE): opening a PR licenses
-your changes under it, and there is nothing else to sign. Say in the PR when code is adapted from
-another project, with its license.
+Contributions are under the repository's [MIT license](LICENSE): opening a PR licenses your changes
+under it, and there is nothing else to sign. Say in the PR when code is adapted from another
+project, with its license.
 
 ## Set up
 
@@ -32,7 +25,7 @@ bun run server   # API + WebSocket on :7317
 bun run dev      # Vite on :5173, proxies /api and /ws; run it in a second terminal
 ```
 
-Neither command updates itself; only `bun run start` and the plugin run the updater.
+Neither command updates itself; only `bun run start` and an installed Ovis run the updater.
 
 ## Branches and pull requests
 
@@ -101,17 +94,12 @@ the context does not make it clear. The dialog that makes a workspace is
   `*.contract.test.ts`.
 - **Stored formats:** a change to the structure of a stored browser record or state-directory
   file follows the [stored-format rules](docs/development.md#stored-format-changes).
-- **UI languages:** the app keeps English, Korean, Japanese and Simplified Chinese and does not take
-  new ones. Every language has to translate each later string, so a PR that adds a language is
-  closed.
-- **Themes:** besides the app's own Amber, Charcoal, Codex, Catppuccin and Black, a theme is added only when
-  herdr ships it as a built-in; a PR with any other theme is closed. Any other theme is a
-  [theme file](docs/themes.md) its users import, published from its author's own repository. To add
-  a built-in theme, start from `bun scripts/herdr-theme-proposal.ts`, write its block in
+- **A built-in theme herdr ships:** start from `bun scripts/herdr-theme-proposal.ts`, write its block in
   `src/styles.css` by hand, record each role that differs from herdr's mapping in
-  `scripts/herdr-theme-overrides.ts`, then run `bun run generate:themes`.
+  `scripts/herdr-theme-overrides.ts`, then run `bun run generate:themes`. A theme can also be a
+  [theme file](docs/themes.md) its users import.
 - **Changelog:** a change users notice gets a small file in [changelog.d/](changelog.d/README.md)
   with its `### Added`, `### Changed` or `### Fixed` lines; do not edit CHANGELOG.md, and do not
   bump versions. The link to your PR and your name are added at release, so you can leave them out.
 
-Releases are for maintainers: see [development](docs/development.md#releasing).
+Releasing is in [development](docs/development.md#releasing).

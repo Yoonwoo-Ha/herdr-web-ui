@@ -23,40 +23,38 @@ web server on port `7317` and never replaces herdr, its sessions or the user's o
 ## 1. Check prerequisites
 
 ```bash
-bun --version        # need 1.4 or newer
-herdr --version      # need 0.9.0 or newer
-herdr status server  # the herdr server must be running
-git --version
+herdr --version      # 0.9.0 or newer, where herdr is installed
+herdr status server  # whether the herdr server runs
 ```
 
-- A missing tool: **Ask** the user before installing it. Bun: `curl -fsSL https://bun.sh/install | bash`.
-  herdr: <https://herdr.dev>.
-- herdr not running: ask the user to start `herdr` in a terminal, then check again.
-- Node, a compiler and Python are not needed.
 - Supported platforms: Linux x64 and arm64, macOS, Windows x64. Windows uses the [screen mirror](docs/remote-pcs.md#windows-pcs) and has no Rust PTY host. Other platforms (Alpine, 32-bit ARM) have no build.
+- herdr missing: the installer in step 2 installs it for the user. herdr not running: the installer
+  starts it, or the user starts `herdr` in a terminal first. Say which when you **Ask** in step 2.
+  herdr: <https://herdr.dev>.
+- Bun, Node, a compiler and Python are not needed. Windows needs Git for Windows.
 
-## 2. Choose the install method
+## 2. Install
 
-| Method | When | Updates |
-| --- | --- | --- |
-| **A. herdr plugin** (default) | The user wants it to start with herdr | In-app: Settings → About |
-| **B. Source checkout** | The user wants to develop it, or asks for a clone | In-app, while the checkout stays on a clean `main` |
-| **C. One-line installer** | The user agrees to install herdr where it is missing, to let Tailscale serve the app, and, where herdr is not running, to have herdr started at login (and at boot, with lingering) | In-app, like A |
+<a id="2-choose-the-install-method"></a>**Ask** the user first. On Linux or macOS:
 
-Use A unless the user says otherwise. C is A plus the prerequisites and step 5 in one command,
-`curl -fsSL https://ovis.sh/install.sh | sh`: it installs herdr for the user only (no sudo) where it is
-missing, and the release's signed, compiled server into `~/.local/share/ovis`, with no Bun or Node (a source install, below, installs Bun),
-linked into herdr as a plugin. When Tailscale runs on the PC, it serves the app to the tailnet
-(`tailscale serve`) and prints the address as a QR code. That changes the user's Tailscale
-configuration, so it needs the same **Ask** as step 5.
+```bash
+curl -fsSL https://ovis.sh/install.sh | sh
+```
 
-Where herdr is not running, C starts herdr's server headless, and the app with it, and sets up what
+It installs herdr for the user only (no sudo) where it is missing, and the release's signed,
+compiled server into `~/.local/share/ovis`, with no Bun or Node (a source install, below, installs
+Bun). It links that server into herdr (a small plugin folder, `~/.local/share/ovis/plugin`, under the
+id `devswha.ovis`), so Ovis starts with herdr, and starts it now when herdr runs. When Tailscale runs
+on the PC, it serves the app to the tailnet (`tailscale serve`) and prints the address as a QR code.
+That changes the user's Tailscale configuration, so it needs the same **Ask** as step 5.
+
+Where herdr is not running, the installer starts herdr's server headless, and the app with it, and sets up what
 starts herdr again: on a Linux PC used without a desktop, the user service `ovis-herdr`
 (`systemctl --user`), only where lingering is on or can be turned on without a password; on a Mac, the
 `sh.ovis.herdr-server` LaunchAgent. Elsewhere it starts herdr once. That is a service and possibly
 lingering for the user's account: say so when you **Ask**, and pass `--no-service`
 (`OVIS_NO_SERVICE=1`) if the user does not want them. A herdr that runs is left as it is, and nothing
-C sets up stops herdr. It ends by saying what runs and what starts it again, `ovis status` to see it
+it sets up stops herdr. It ends by saying what runs and what starts it again, `ovis status` to see it
 and `ovis stop` to stop it.
 
 On a first install it may ask at a terminal about a GitHub star: do not answer the question, and do
@@ -64,17 +62,18 @@ not star the repository for the user. `sh -s -- --help` lists the options; `OVIS
 `OVIS_FROM_SOURCE=1` and `OVIS_RELEASES_URL` change what it installs ([one rule](#binary-or-source)).
 
 On a Linux or macOS PC that has herdr-core (`hc`, the core the Herdr desktop app runs on) and no herdr,
-C installs neither herdr nor the plugin: Ovis runs on herdr-core, started at login by a user service
-(`ovis.service` with `systemctl --user` on Linux, the `sh.ovis.server` LaunchAgent on macOS).
-`OVIS_RUNTIME=herdr` or `OVIS_RUNTIME=herdr-core` before `sh` picks the runtime instead. Where the herdr
-plugin already runs Ovis, it adds no second one and says how to switch the plugin to herdr-core.
+the installer installs no herdr and links nothing into it: Ovis runs on herdr-core, started at login by a
+user service (`ovis.service` with `systemctl --user` on Linux, the `sh.ovis.server` LaunchAgent on macOS).
+`OVIS_RUNTIME=herdr` or `OVIS_RUNTIME=herdr-core` before `sh` picks the runtime instead. Where herdr
+already runs Ovis, it adds no second one and says how to switch that one to herdr-core.
 
 On Windows x64, use `irm https://ovis.sh/install.ps1 | iex` in PowerShell. It requires Git for
-Windows, installs a missing herdr for the user (no Node or WSL, and Bun only for a source install), and starts the plugin when herdr
-runs. Phone access stays optional: use the **Phone setup** action. Where herdr is installed, it
-installs the herdr plugin, even where herdr-core is installed; **Settings → Runtime** then switches to
-the Herdr app's terminals. On a PC with herdr-core and no herdr, or with `OVIS_RUNTIME=herdr-core`, it
-installs neither herdr nor the plugin, and Ovis starts at every sign-in on herdr-core. To update a
+Windows, installs a missing herdr for the user (no Node or WSL, and Bun only for a source install),
+installs the compiled server into `%LOCALAPPDATA%\ovis` and links it into herdr, which starts it when
+herdr runs. Phone access stays optional: use the **Phone setup** action. Where herdr is installed, it
+links Ovis into herdr, even where herdr-core is installed; **Settings → Runtime** then switches to the
+Herdr app's terminals. On a PC with herdr-core and no herdr, or with `OVIS_RUNTIME=herdr-core`, it
+installs no herdr and links nothing into it, and Ovis starts at every sign-in on herdr-core. To update a
 Windows install, run the installer again.
 
 Where herdr is not running, the Windows installer starts herdr's server with no window, and the app
@@ -88,6 +87,37 @@ programs in its terminals cannot use the desktop and some Codex commands fail, s
 **Ask**, and pass `-NoService` if the user does not want one. `irm | iex` passes no arguments: give
 them as `& ([scriptblock]::Create((irm https://ovis.sh/install.ps1))) -NoService`, or as the variables.
 `-Help` lists the options.
+
+<a id="binary-or-source"></a>**Binary or source.** Ovis builds from source instead (`bun install`, `bun run build`,
+and `scripts/plugin.ts` run by Bun) with `OVIS_FROM_SOURCE=1`, for a release with no `ovis-server.json`
+(up to v0.5.3), and for a checkout whose `server/` and `shared/` are not the sources the signed manifest
+names (a branch, or `main` between releases). A manifest that fails its signature, version, size or
+SHA-256 check fails the install, and so do a server error and a network failure. When `install.sh`'s
+manifest probe gets an HTTP error, it reads the release as one from before the compiled server: it
+builds that tag from source, or, where a compiled server is already installed, leaves Ovis as it is and
+exits 0.
+
+### Start, stop and settings
+
+- Success: the installer exits 0 and ends by saying what runs and what starts it again. `ovis status`
+  (`~/.local/bin/ovis`; Windows `& "$env:LOCALAPPDATA\ovis\cmd\ovis.cmd" status`) says `running`, and
+  on herdr, `herdr plugin list` shows `devswha.ovis`. Check it with step 4.
+- herdr starts Ovis with itself. To start or stop it now:
+
+  ```bash
+  herdr plugin action invoke devswha.ovis.start
+  herdr plugin action invoke devswha.ovis.stop
+  ```
+
+  On Windows, the IDs are `devswha.ovis.start-windows` and `devswha.ovis.stop-windows`. The menu titles
+  are the same on every platform. The command only queues the action and prints herdr's JSON
+  acknowledgement; the action's own output (`Ovis listening at http://127.0.0.1:7317`, and possibly
+  `no token set: ...`, expected for a local-only install) goes to herdr's plugin log
+  (`herdr plugin log list`).
+- Settings do **not** come from the user's shell. They go in an `env` file (no dot) of `KEY=value`
+  lines, in the folder `herdr plugin config-dir devswha.ovis` prints (on herdr-core,
+  `~/.config/ovis/env`). A `.env` there is read too, and wins where both set a key. `ovis status`
+  names the files it read. After editing, stop and start Ovis.
 
 ### Add the PC to an account
 
@@ -114,68 +144,9 @@ sign-in address and code as soon as the log shows them, read it until it ends wi
 and check the PC with `ovis status --json`. With an invite line the user already has (one line,
 `ovis-join:1:…`), follow the skill's [With an invite line](skills/ovis-setup/SKILL.md#with-an-invite-line).
 
-## 3A. Install as a herdr plugin
+## 3. From a source checkout (developers)
 
-```bash
-herdr plugin install ovis-sh/ovis --yes
-```
-
-herdr clones the repository and runs `scripts/plugin-launch.ts install`, which downloads this
-version's signed, compiled server from its release. This takes about a minute.
-
-<a id="binary-or-source"></a>**Binary or source.** Ovis builds from source instead (`bun install`, `bun run build`,
-and `scripts/plugin.ts` run by Bun) with `OVIS_FROM_SOURCE=1`, for a release with no `ovis-server.json`
-(up to v0.5.3), and for a checkout whose `server/` and `shared/` are not the sources the signed manifest
-names (a branch, or `main` between releases). A manifest that fails its signature, version, size or
-SHA-256 check fails the install, and so do a server error and a network failure. When `install.sh`'s
-manifest probe gets an HTTP error, it reads the release as one from before the compiled server: it
-builds that tag from source, or, where a compiled server is already installed, leaves Ovis as it is and
-exits 0.
-
-- Success: the command exits 0 and `herdr plugin list` shows `devswha.ovis`.
-- The first build step is a check that prints, in one line, what is missing (`bun`, or a version
-  too old) and how to fix it. `bun` not found means herdr runs build commands
-  with **its own** environment: make sure it is on the `PATH` of the shell that started herdr
-  (Bun installs to `~/.bun/bin`), ask the user to restart herdr from that shell, then retry.
-- "installing over a locally linked plugin is refused": run `herdr plugin unlink devswha.ovis`
-  first.
-
-Start it now. Otherwise it starts the next time herdr starts:
-
-```bash
-herdr plugin action invoke devswha.ovis.start
-```
-
-On Windows, the start and stop action IDs are `devswha.ovis.start-windows` and
-`devswha.ovis.stop-windows`. The menu titles are the same on every platform.
-
-The command only queues the action and prints herdr's JSON acknowledgement; the action's own output
-(`Ovis listening at http://127.0.0.1:7317`, and possibly `no token set: ...`, expected for a
-local-only install) goes to the plugin log (`herdr plugin log list`). Check it with step 4.
-
-Plugin settings do **not** come from the user's shell. They go in an `env` file (no dot):
-
-```bash
-CONFIG_DIR="$(herdr plugin config-dir devswha.ovis)"
-echo "$CONFIG_DIR/env"
-```
-
-The file holds `KEY=value` lines. A `.env` there is read too, and wins where both set a key. To see
-which files it read, run:
-
-```bash
-root=$(herdr plugin list --json | bun -e 'const d = JSON.parse(await Bun.stdin.text()); console.log(d.result.plugins.find((p) => p.plugin_id === "devswha.ovis")?.plugin_root ?? "")')
-bun "$root/scripts/plugin.ts" status
-```
-
-After editing, restart the plugin:
-
-```bash
-herdr plugin action invoke devswha.ovis.stop
-herdr plugin action invoke devswha.ovis.start
-```
-
-## 3B. Install from source
+A checkout is for developing Ovis, not for a user's install. It needs Bun 1.4 or newer and git.
 
 ```bash
 git clone https://github.com/ovis-sh/ovis.git
@@ -216,13 +187,13 @@ curl -s http://127.0.0.1:7317/api/health
 Success is JSON with `"ok":true` and a `herdr` object, for example
 `{"ok":true,"herdr":{"version":"0.9.0","protocol":...},"auth":{"required":false,...},...}`.
 
-- Connection refused: the server is not running. For the plugin, run the `status` action. Command
-  logs are listed by `herdr plugin log list`; the server's own log is `server.log` in the plugin's
-  state directory. Port `7317` in use: set `PORT` (see the [user guide](docs/guide.md#configuration)) and restart.
+- Connection refused: the server is not running. Run `ovis status`. What herdr's actions said is
+  listed by `herdr plugin log list`; the server's own log is `server.log` in the state directory herdr
+  gives Ovis. Port `7317` in use: set `PORT` (see the [user guide](docs/guide.md#configuration)) and restart.
 - An error mentioning the herdr socket: herdr is not running, or it uses a named session. For a
-  named session, set `HERDR_SOCKET=~/.config/herdr/sessions/<name>/herdr.sock`. The plugin follows
-  herdr's session automatically (herdr passes it `HERDR_SOCKET_PATH`); a `HERDR_SOCKET` in the plugin
-  config overrides that.
+  named session, set `HERDR_SOCKET=~/.config/herdr/sessions/<name>/herdr.sock`. Ovis started by
+  herdr follows herdr's session automatically (herdr passes it `HERDR_SOCKET_PATH`); a `HERDR_SOCKET`
+  in its settings file overrides that.
 
 Tell the user to open <http://127.0.0.1:7317>.
 
@@ -235,8 +206,8 @@ Without HTTPS, a phone can view the app but cannot install it or receive alerts.
 tailscale serve --bg --https=443 http://127.0.0.1:7317
 ```
 
-Or run the one-line installer (method C) again, which installs nothing when the app is there, or
-`bun scripts/plugin.ts phone` from a source checkout: it runs that command on the first
+Or run the installer again, which installs nothing when the app is there, or `ovis phone`
+(`bun scripts/plugin.ts phone` in a source checkout): it runs that command on the first
 free HTTPS port (only on `OVIS_TAILSCALE_HTTPS_PORT` when the user set one, for a user who
 keeps 443 for something else) when Tailscale runs and does not serve the app yet, says how to undo it, and prints the
 address as a QR code. **Settings → PCs & devices** in the app shows this step's state: the address that already works as a QR
@@ -249,17 +220,12 @@ code, or the exact command still to run. Who gets in:
   ([Access and safety](docs/guide.md#access-and-safety)).
 - Any other device (someone else's, or a LAN or public address) is paired: **Settings → PCs & devices**
   on the PC shows a six-digit code and a QR code; the device enters it once. On a headless PC with
-  no browser, find the plugin path with `herdr plugin list`, then run:
-
-  ```bash
-  root=$(herdr plugin list --json | bun -e 'const d = JSON.parse(await Bun.stdin.text()); console.log(d.result.plugins.find((p) => p.plugin_id === "devswha.ovis")?.plugin_root ?? "")')
-  bun "$root/scripts/plugin.ts" pair
-  ```
-
-  This prints the code in the terminal. Do this with the user present; never read a code aloud into
+  no browser, run `ovis pair` (`bun scripts/plugin.ts pair` in a source checkout). This prints the
+  code in the terminal. Do this with the user present; never read a code aloud into
   a log.
 - A token (`OVIS_TOKEN`) is for scripts and proxies. Only when the user asks for one, create it
-  without printing it. For the plugin:
+  without printing it. For the install from step 2 on herdr (on herdr-core, the file is
+  `~/.config/ovis/env`):
 
    ```bash
    CONFIG_ENV="$(herdr plugin config-dir devswha.ovis)/env"
@@ -285,26 +251,27 @@ it holds push keys, device subscriptions and saved PCs.
 ## Update
 
 - Settings → **About** → **Update and restart** when a new release (`vX.Y.Z`) is out. It works for
-  both install methods. The new
+  the Linux or macOS install from step 2 and for a source checkout. The new
   version is built separately and the app restarts only if the build and health check pass.
   An install of the compiled server on Linux or macOS downloads the new release's checked binary
   instead of building it. A new version that keeps stopping in its first minutes is replaced by the
   previous one by itself, and Settings says so.
 - Windows install of the compiled server: run the installer again (`irm https://ovis.sh/install.ps1 | iex`).
-- Plugin alternative: `herdr plugin install ovis-sh/ovis --yes` again. It replaces the
-  checkout; restart the plugin afterwards.
-- Source alternative: `git pull` on `main`, then restart `bun run start`. The in-app updater only
+- Source checkout: `git pull` on `main`, then restart `bun run start`. The in-app updater only
   offers published releases (`vX.Y.Z` tags); `main` can be ahead of the latest release.
 
 ## Uninstall
 
+Stop Ovis, take it out of herdr, and remove the compiled server:
+
 ```bash
 # an install from before the rename runs, or is registered, under its old id until the installer moves it
-herdr plugin action invoke devswha.ovis.stop || herdr plugin action invoke devswha.herdr-web-ui.stop
+ovis stop || herdr plugin action invoke devswha.ovis.stop || herdr plugin action invoke devswha.herdr-web-ui.stop
 herdr plugin uninstall devswha.ovis || herdr plugin uninstall devswha.herdr-web-ui
+rm -rf ~/.local/share/ovis/bin ~/.local/share/ovis/releases ~/.local/share/ovis/plugin   # Linux and macOS
 ```
 
-Where the one-line installer started herdr, also remove its service, without stopping herdr (it may
+Where the installer started herdr, also remove its service, without stopping herdr (it may
 hold the user's agents), and turn lingering off only where the installer turned it on:
 
 ```bash
@@ -317,17 +284,18 @@ A herdr the service started ends at the user's next logout once lingering is off
 lingering off: something else on the PC may rely on it. `launchctl disable` leaves the label listed as
 disabled in launchd's per-user overrides, which is harmless.
 
-An install on herdr-core (no herdr) has no plugin: stop it and remove its service and checkout.
+An install on herdr-core (no herdr) is not in herdr: stop it and remove its service and checkout.
 
 ```bash
-bun ~/.local/share/ovis/app/scripts/plugin.ts stop
+ovis stop
 systemctl --user disable --now ovis && rm ~/.config/systemd/user/ovis.service   # Linux
 launchctl bootout gui/$(id -u)/sh.ovis.server; rm ~/Library/LaunchAgents/sh.ovis.server.plist   # macOS
 rm -rf ~/.local/share/ovis/app
 ```
 
-On Windows the actions are `devswha.ovis.stop-windows` and the uninstall the same. Where the
-installer set herdr to start at sign-in, remove that too, and only that (the Ovis app's **Remove**
+On Windows the stop action is `devswha.ovis.stop-windows`, the uninstall the same, and the compiled
+server is in `%LOCALAPPDATA%\ovis` (`bin`, `releases` and `plugin`). Where the installer set herdr to
+start at sign-in, remove that too, and only that (the Ovis app's **Remove**
 removes its own); herdr keeps running:
 
 ```powershell
@@ -339,7 +307,7 @@ Remove-Item "$env:LOCALAPPDATA\ovis\start-herdr.ps1" -ErrorAction SilentlyContin
 On herdr-core (no herdr), stop Ovis with its own settings and state, and remove its sign-in start (only
 the installer's) and its files; `~\.config\ovis` stays (on an install from before the rename, where only
 `~\.config\herdr-web-ui` exists, use the `herdr-web-ui` folders below). Where `herdr plugin list` still shows
-`devswha.ovis`, the plugin shares `%LOCALAPPDATA%\ovis`: remove only `start-ovis.ps1` and `runtime`
+`devswha.ovis`, the install on herdr shares `%LOCALAPPDATA%\ovis`: remove only `start-ovis.ps1` and `runtime`
 there, not the folder.
 
 ```powershell
@@ -350,6 +318,6 @@ if ("$((Get-ItemProperty $run -Name 'Ovis on herdr-core' -ErrorAction SilentlyCo
 Remove-Item -Recurse "$env:LOCALAPPDATA\ovis"
 ```
 
-Uninstall removes herdr's managed checkout. It does not touch `~/.config/ovis` (push
-subscriptions, saved PCs, update builds). Check whether the plugin config directory (it holds the
-token) is still there. Delete either one only if the user asks.
+None of it touches `~/.config/ovis` (push subscriptions, saved PCs, update builds). Check whether
+the settings folder `herdr plugin config-dir devswha.ovis` printed (it holds the token) is still there.
+Delete either one only if the user asks.

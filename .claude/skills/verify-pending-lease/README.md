@@ -29,7 +29,7 @@ The model is `PendingLease.tla` in this folder. Read every result with the pstac
 skill (`/pstack:statechart` in Claude Code): give it `PendingLease.tla`, the config
 `PendingLease.cfg` and the view `view.ts`, and a new output folder outside the repo. `/statechart`
 installs TLC and Java itself when `mise` is on the PATH. On this PC give it a `TMPDIR` under
-`~/.cache/ovis-tmp/`, as AGENTS.md says of `/tmp`.
+`~/.cache/ovis-tmp/`: `/tmp` runs out of files (inodes) there.
 
 A run that is back where it should be says that the seven rules above and `NoDeadlock` hold.
 TLC exhausted 8,447,570 distinct states (depth 32) on 8 workers. The model has more states than `/statechart` draws, so a

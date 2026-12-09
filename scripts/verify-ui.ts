@@ -100,7 +100,7 @@ export function assertSafeVerifyUrl(raw: string, options: { readonly tailnetSuff
   if (suffix !== null && (host === suffix || host.endsWith(`.${suffix}`))) return parsed;
 
   if (host === "0.0.0.0" || host === "[::]" || host === "::" || host.startsWith("[::ffff:0:")) {
-    throw new Error(`Refusing wildcard host ${parsed.hostname} (bind 127.0.0.1 for tests or the Tailscale IP for previews, never 0.0.0.0; see AGENTS.md).`);
+    throw new Error(`Refusing wildcard host ${parsed.hostname}: it opens the server to every network. Bind 127.0.0.1 for tests or the Tailscale IP for previews.`);
   }
   throw new Error(`Refusing non-local/non-tailnet host ${parsed.hostname}; pass a loopback (127.0.0.1) or own-tailnet URL.`);
 }
@@ -153,7 +153,7 @@ export function sanitizedVerifyEnv(
   Object.assign(env, overrides);
   const host = env["HOST"]?.trim();
   if (host && bindScope(host) === "other") {
-    throw new Error(`Refusing HOST=${host} (bind 127.0.0.1 or the Tailscale IP, never 0.0.0.0 or LAN; see AGENTS.md).`);
+    throw new Error(`Refusing HOST=${host}: bind 127.0.0.1 or the Tailscale IP, never 0.0.0.0 or a LAN address, which open the server beyond this PC and the tailnet.`);
   }
   return env;
 }

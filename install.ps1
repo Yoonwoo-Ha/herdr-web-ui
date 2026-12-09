@@ -856,7 +856,7 @@ function Start-Headless([string]$CommandLine, [string]$What, [scriptblock]$Ready
     }
     & $Ready
 }
-# herdr, running for Ovis, as install.sh leaves it on Linux and macOS (INSTALL.md, method C): a herdr that runs is left as
+# herdr, running for Ovis, as install.sh leaves it on Linux and macOS: a herdr that runs is left as
 # it is (-NoService takes away only the sign-in start an earlier run wrote). Where none runs, the sign-in start is set up
 # (none with -NoService), and herdr's server is started with no window in this account's desktop, or with nobody signed
 # in, given -Headless, without one; the plugin's startup hook then starts Ovis. Started: '' (herdr ran already), 'desktop',
@@ -1669,7 +1669,7 @@ if (-not $plugin) {
                 $tips = @(@($refs["refs/heads/$Ref"], $tag) | Where-Object { $_ })
                 if ($installedCommit -notin $tips) {
                     $at = if ($tips) { "and $Ref is at $($tips[0].Substring(0, 12))" } elseif ($commitId) { "not $Ref" } else { "and GitHub has no branch or tag $Ref" }
-                    throw "The installed plugin is at commit $($installedCommit.Substring(0, 12)), $at. This installer does not move an installed plugin to another branch or commit, or to where its branch has moved since, so $unchanged. To install $Ref, stop Ovis (herdr plugin action invoke $pluginId.stop-windows), run `$env:OVIS_FROM_SOURCE = '1'; herdr plugin install ovis-sh/ovis --ref $Ref --yes (INSTALL.md, Update: it replaces the checkout), then run this again."
+                    throw "The installed plugin is at commit $($installedCommit.Substring(0, 12)), $at. This installer does not move an installed plugin to another branch or commit, or to where its branch has moved since, so $unchanged. To install $Ref, stop Ovis (herdr plugin action invoke $pluginId.stop-windows), run `$env:OVIS_FROM_SOURCE = '1'; herdr plugin install ovis-sh/ovis --ref $Ref --yes (it replaces the checkout), then run this again."
                 }
             }
             $kept = Join-Path $plugin.plugin_root '.ovis\server\bin'

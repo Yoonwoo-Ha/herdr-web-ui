@@ -36,4 +36,4 @@ mkdir -p ~/.claude/skills/ovis-setup && curl -fsSL https://raw.githubusercontent
 mkdir -p ~/.agents/skills/ovis-setup && curl -fsSL https://raw.githubusercontent.com/ovis-sh/ovis/main/skills/ovis-setup/SKILL.md -o ~/.agents/skills/ovis-setup/SKILL.md
 ```
 
-[INSTALL.md](../INSTALL.md) covers every other way to install, step by step.
+[INSTALL.md](../INSTALL.md) covers the same install step by step, with its options.

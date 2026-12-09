@@ -67,7 +67,7 @@ curl -fsSL https://ovis.sh/install.sh | sh
 It does, in order, only what is not done yet:
 
 - **herdr.** [herdr](https://github.com/herdrdev/herdr) 0.9.0+, installed when it is missing, for your user only and without sudo, into `~/.local/bin`.
-- **The app**: the latest release's compiled server, in `~/.local/share/ovis`, taken only once the release's signature and checksums verify. It needs no Bun or Node. It runs as a herdr plugin, which herdr starts along with itself, on `127.0.0.1:7317`, following the socket of the current herdr session. Terminals run on the Rust PTY host each release ships; where it cannot run, panes are mirrored, and the server's log says why. `OVIS_REF=<branch>` or `OVIS_FROM_SOURCE=1` installs from source instead, with Bun (into `~/.bun`).
+- **The app**: the latest release's compiled server, in `~/.local/share/ovis`, taken only once the release's signature and checksums verify. It needs no Bun or Node. The installer links it into herdr, which starts it along with itself, on `127.0.0.1:7317`, following the socket of the current herdr session. Terminals run on the Rust PTY host each release ships; where it cannot run, panes are mirrored, and the server's log says why. `OVIS_REF=<branch>` or `OVIS_FROM_SOURCE=1` installs from source instead, with Bun (into `~/.bun`).
 - **herdr, running.** When herdr is not running, the installer starts its server headless, and the app with it, and sets up what starts herdr again: on a Linux PC used without a desktop, the user service `ovis-herdr` (`systemctl --user`), where lingering is on or can be turned on without a password, so herdr starts at boot and runs after you log out; on a Mac, the `sh.ovis.herdr-server` LaunchAgent the [Mac app](../app/mac/README.md) sets up too, at login. Elsewhere (no lingering, a Linux desktop, no service manager, or `--no-service` / `OVIS_NO_SERVICE=1`), it starts herdr once, sets up nothing, and its last lines say what starts herdr after a restart. The service never stops herdr, and terminals herdr opens get its environment: your PATH as the installer saw it, not what your login profile exports. A herdr that already runs is left as it is. The [Uninstall](#uninstall) steps remove the service.
 - **The phone address.** When Tailscale runs on this PC, it serves the app to your tailnet (`tailscale serve`, see [On your phone](#on-your-phone)), tells you the command that undoes it, and prints the address as a QR code. Without Tailscale, it says what to set up.
 - **The app in your browser.** On a new install, on a PC with a desktop, it opens `http://127.0.0.1:7317`: click **Install** in the address bar to add the app. In CI, over SSH, or with `OVIS_NO_OPEN=1` it prints the address instead; over SSH, with the tunnel to run from your own computer, `ssh -L 7317:127.0.0.1:7317 <this-pc>`.
@@ -79,13 +79,7 @@ Run it again at any time, for example after setting up Tailscale: it keeps what 
 
 **On Windows** (x64), in PowerShell: `irm https://ovis.sh/install.ps1 | iex`. It needs Git for Windows, installs herdr when it is missing and the release's compiled server, for your user only, with no administrator and no Bun. Where herdr is not running, it starts herdr's server with no window, and the app with it, and sets herdr to start at your sign-in (**Ovis** in Task Manager's Startup apps). Signing out of Windows ends herdr with every terminal in it; lock the PC instead. `-Help` lists its options; [INSTALL.md](../INSTALL.md) describes them.
 
-**The plugin alone**, when herdr and Bun are there already: it runs the release's compiled server, checked against the release's signed manifest. Choose the plugin's **Phone setup** action inside herdr to see the address, QR and a pairing code.
-
-```bash
-herdr plugin install ovis-sh/ovis
-```
-
-**From a checkout:**
+**From a checkout**, for developing Ovis:
 
 ```bash
 git clone https://github.com/ovis-sh/ovis.git
@@ -119,7 +113,7 @@ how many are still working or waiting for you.
 
 ### The desktop app
 
-The desktop app carries everything Ovis needs: the Ovis server, herdr-core (`hc`) for its terminals, and Bun to run the server. Nothing else has to be installed, neither herdr nor the plugin.
+The desktop app carries everything Ovis needs: the Ovis server, herdr-core (`hc`) for its terminals, and Bun to run the server. Nothing else has to be installed, not even herdr.
 
 - **Mac:** [Apple silicon](https://ovis.sh/Ovis-mac-arm64.dmg) or [Intel](https://ovis.sh/Ovis-mac-x64.dmg); drag it to **Applications**.
 - **Windows (x64):** [Ovis-win-x64.exe](https://ovis.sh/Ovis-win-x64.exe); run it. If Windows shows **Windows protected your PC**, choose **More info** → **Run anyway**.
@@ -155,7 +149,7 @@ A terminal Ovis opens needs none of this: it has the app's `ovis` first on its P
 
 To install and add in one line, give the installer `--add` (`curl -fsSL https://ovis.sh/install.sh | sh -s -- --add`, or `OVIS_ADD=1`); where nobody can answer, as when a script or a coding agent sets up a new server, also name the account (`--add --account <id>`, or `OVIS_ADD_ACCOUNT=<id>`), and the installer exits non-zero when the PC was not added. With an invite line you already have (one line, `ovis-join:1:…`, single use, 15 minutes; the Ovis apps no longer make invites), `--join-file ./ovis-invite.txt --account <id>` joins the PC with no sign-in. The line is a key: give it in a file or in `OVIS_JOIN`, since `--join <line>` puts it in the process list. On a PC other people log in to, set `OVIS_TOKEN` first ([Who counts as this PC](relay.md#a-pc-with-no-screen)).
 
-The actions start, stop and report on the server:
+The actions the installer adds to herdr start, stop and report on the server:
 
 ```bash
 herdr plugin action invoke devswha.ovis.start    # leaves a running server alone
@@ -164,7 +158,7 @@ herdr plugin action invoke devswha.ovis.phone    # visible phone setup pane
 herdr plugin action invoke devswha.ovis.stop
 ```
 
-Its PID and log live under `HERDR_PLUGIN_STATE_DIR`. For persistent settings (see [Configuration](#configuration)), add `KEY=value` lines to the `.env` or `env` file in the directory that `herdr plugin config-dir devswha.ovis` prints; `.env` wins where both set a key. The plugin's `status` prints the files it read. Protect that file if it holds a token.
+Its PID and log live under `HERDR_PLUGIN_STATE_DIR`. For persistent settings (see [Configuration](#configuration)), add `KEY=value` lines to the `.env` or `env` file in the directory that `herdr plugin config-dir devswha.ovis` prints; `.env` wins where both set a key. The `status` action prints the files it read. Protect that file if it holds a token.
 
 ### Uninstall
 
@@ -811,9 +805,10 @@ passed over and why: set `OVIS_HC_BIN` to the `hc` you trust, or, for an install
 offers **Switch**, which saves the choice and restarts Ovis on it. Text left unsent in one
 runtime's panes waits in **Recover unsent text**. A start that fails on the chosen runtime goes back
 to the previous one. Only a device that drives this PC can switch, and only under Ovis's own
-launcher (the herdr plugin or `bun run start`); when `OVIS_RUNTIME` is set, it decides. On Windows
+launcher (the one-line install or `bun run start`); when `OVIS_RUNTIME` is set, it decides. On Windows
 the automatic choice stays on herdr. The desktop app always serves its own bundled herdr-core, and
-Settings cannot switch it: to see herdr TUI's terminals, run Ovis as a herdr plugin instead.
+Settings cannot switch it: to see herdr TUI's terminals, install Ovis with the one-line installer
+instead.
 
 **Moving everything to herdr-core.** On a Linux or macOS PC where Ovis serves herdr's TUI through
 its own launcher and no Herdr app is installed, **Settings → Runtime** offers **Move everything to
@@ -825,7 +820,7 @@ first (checked against a pinned checksum, no sudo). [Moving herdr's session to
 herdr-core](runtime-move.md) has the details.
 
 On a Linux or macOS PC with herdr-core and no herdr, the one-line installer sets this up by itself:
-no herdr and no plugin, the release's compiled server on herdr-core, and a user service that starts
+no herdr, the release's compiled server on herdr-core, and a user service that starts
 it at login (`systemctl --user status ovis` on Linux, the `sh.ovis.server` LaunchAgent on macOS).
 See [INSTALL.md](../INSTALL.md#2-choose-the-install-method).
 
@@ -863,9 +858,9 @@ The `HERDR_WEB_*` names these settings had before Ovis took its name (`HERDR_WEB
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `HOST` | `127.0.0.1` | Bind address. Use `0.0.0.0` or a LAN address only with `OVIS_TOKEN` set or once a device is paired: until then that address is open to any other device that reaches it (see [Access and safety](#access-and-safety)) |
-| `PORT` | `7317` | HTTP and WebSocket port. Left unset, the plugin takes the next of 17317, 27317, 37317 and 47317 when 7317 cannot be opened, keeps that port for later starts, and the installer and the **Ovis status** action print the address. A port set here is never changed |
-| `HERDR_SOCKET` | `~/.config/herdr/herdr.sock` | herdr socket for API calls and terminal attach; for a named session, `~/.config/herdr/sessions/<name>/herdr.sock`. A plugin install follows the socket of the herdr session that starts it, unless this is set in the plugin's config |
-| `HERDR_RPC_COUNT` | unset (off) | `1` counts the server's requests to herdr's socket API per method and writes the tally as one line on standard error when the server exits cleanly (a plugin install keeps it in its server log). The counts are sent nowhere |
+| `PORT` | `7317` | HTTP and WebSocket port. Left unset, the one-line install takes the next of 17317, 27317, 37317 and 47317 when 7317 cannot be opened, keeps that port for later starts, and the installer and the **Ovis status** action print the address. A port set here is never changed |
+| `HERDR_SOCKET` | `~/.config/herdr/herdr.sock` | herdr socket for API calls and terminal attach; for a named session, `~/.config/herdr/sessions/<name>/herdr.sock`. The one-line install follows the socket of the herdr session that starts it, unless its settings file sets this ([In a terminal](#in-a-terminal)) |
+| `HERDR_RPC_COUNT` | unset (off) | `1` counts the server's requests to herdr's socket API per method and writes the tally as one line on standard error when the server exits cleanly (the one-line install keeps it in its server log). The counts are sent nowhere |
 | `OVIS_TOKEN` | unset | Shared token for scripts and proxies. Once set, every client that is not a paired device needs it, this computer and your own Tailscale login included |
 | `OVIS_LAN_HTTPS_PORT` | unset (off) | Opens an HTTPS listener on this port for devices on the same network, beside the main one; only the token or a paired device gets in there (see [On your LAN over HTTPS](#on-your-lan-over-https)) |
 | `OVIS_LAN_HTTPS_HOST` | unset (every private IPv4 address) | The one IPv4 address that listener binds instead; `0.0.0.0` only when written |
@@ -897,14 +892,16 @@ The `HERDR_WEB_*` names these settings had before Ovis took its name (`HERDR_WEB
 
 ## Updates
 
-`bun run start` and the plugin look for a newer **release** 10 seconds after start and then every 5 minutes. A release is a `vX.Y.Z` tag ([changelog](../CHANGELOG.md)); commits between releases never reach installs. When a new version is out, a line under the header names it, and its **Update** button installs it and shows the install's steps; **Settings → About** has the same controls and the full error when an install fails. The release's notes are there too, under **What's new**, in the app's language, with **Show every change** opening that release's changelog. After the update and the reload, the line says which version now runs until you close it, and **Settings → About** keeps the notes under **What the last update brought**. To install releases without asking, set `OVIS_AUTO_UPDATE=1`.
+The one-line install on Linux and macOS, and `bun run start`, look for a newer **release** 10 seconds after start and then every 5 minutes. A release is a `vX.Y.Z` tag ([changelog](../CHANGELOG.md)); commits between releases never reach installs. When a new version is out, a line under the header names it, and its **Update** button installs it and shows the install's steps; **Settings → About** has the same controls and the full error when an install fails. The release's notes are there too, under **What's new**, in the app's language, with **Show every change** opening that release's changelog. After the update and the reload, the line says which version now runs until you close it, and **Settings → About** keeps the notes under **What the last update brought**. To install releases without asking, set `OVIS_AUTO_UPDATE=1`.
 
 An update is installed beside the running server, which keeps serving meanwhile: on Linux and macOS, the compiled server the one-line installer put in place downloads the new release's server and checks its signature, and a source install builds and typechecks the release in a private checkout. The new server must pass a health check, or the previous one comes back. herdr and your agents keep running, and a **Reload app** notice lets you save drafts before the new frontend loads.
 
-After a herdr plugin reinstall, or a `git pull` and a build, in the checkout the app runs from, reloading the page cannot bring the update in: the server keeps running its old code. The page says so in place of the **Reload app** notice and asks you to restart Ovis on the PC:
+On Windows, the one-line install of the compiled server does not update itself: **Settings → About** says to run the installer again (`irm https://ovis.sh/install.ps1 | iex`), which stops the running server, puts the new release in its place and starts it.
+
+After a `git pull` and a build in the checkout the app runs from, reloading the page cannot bring the update in: the server keeps running its old code. The page says so in place of the **Reload app** notice and asks you to restart Ovis on the PC. On herdr-core, the one-line install restarts with `ovis stop`, then `ovis start`; on herdr, with its actions in herdr:
 
 ```sh
-herdr plugin action invoke devswha.ovis.stop    # plugin install
+herdr plugin action invoke devswha.ovis.stop
 herdr plugin action invoke devswha.ovis.start
 herdr plugin action invoke devswha.ovis.stop-windows    # on Windows
 herdr plugin action invoke devswha.ovis.start-windows
@@ -912,7 +909,7 @@ herdr plugin action invoke devswha.ovis.start-windows
 
 From a checkout, stop `bun run start` and run it again.
 
-A source install updates only from a clean checkout: `main`, or herdr's plugin checkout. Local changes block an update, and they are never overwritten. More in [app updates](app-updates.md).
+A source install updates only from a clean checkout: `main`, or the one the installer made. Local changes block an update, and they are never overwritten. More in [app updates](app-updates.md).
 
 ### Beta builds
 
@@ -945,7 +942,7 @@ This is for Linux and macOS. On Windows, and for a remote PC, update herdr on th
 
 The app tells its maintainer how many installs there are, which versions they run, which countries the messages come from, which app settings people choose and how often the app's buttons are used. It sends one message when it is first installed and one each time it runs a new version, plus a daily active message and, once that day has ended, a counts message, both described below. The first time you open the app, a line under the header says so. Tapping its text opens **Settings → About → Anonymous usage counts** with its switch, and **Turn off** on the line turns the counts off in one tap. Nothing is sent or kept before that line has been shown, but the random install ID, made on this PC. The first message waits ten minutes after it, so turning the switch off there stops it. An existing choice to turn counts off stays off.
 
-A message holds the event (`install` or `update`), a random ID made on this PC, the app's version and the version an update replaced, the OS and CPU architecture, how the app was installed (herdr plugin, `bun run start`, or `bun run server`), the terminal runtime its server serves (`herdr` or `herdr-core`), and an allowlisted `settings` snapshot. The snapshot contains actual choices for appearance, terminal and chat behavior, notifications, language, voice controls, usage-meter display and the file viewer, including defaults. Custom fonts, shortcuts, key-bar layouts, quick replies and the usage meters' account order are represented by customization flags, not their text, key combinations or account names; quick replies and hidden usage accounts also have counts. Account identifiers and the order itself, paths, addresses, credentials, commands, terminal content, conversations and files are not collected.
+A message holds the event (`install` or `update`), a random ID made on this PC, the app's version and the version an update replaced, the OS and CPU architecture, how the app is started (by herdr, by `bun run start`, or by `bun run server`), the terminal runtime its server serves (`herdr` or `herdr-core`), and an allowlisted `settings` snapshot. The snapshot contains actual choices for appearance, terminal and chat behavior, notifications, language, voice controls, usage-meter display and the file viewer, including defaults. Custom fonts, shortcuts, key-bar layouts, quick replies and the usage meters' account order are represented by customization flags, not their text, key combinations or account names; quick replies and hidden usage accounts also have counts. Account identifiers and the order itself, paths, addresses, credentials, commands, terminal content, conversations and files are not collected.
 
 The daily active message goes out at most once per UTC day on which the app is opened in a browser, dated with that day even when it goes out later, and again the same day only when a new kind of coding agent shows up or, at most once an hour, when the day's usage below changed. It holds the event (`active`), the day, the random ID, the app's version, the OS and CPU architecture, how the app was installed, the terminal runtime, `harnesses`: the kinds of coding agents running in herdr panes, taken from a fixed list (such as `claude` or `codex`), with any other agent counted as `other`, and `usage`:
 

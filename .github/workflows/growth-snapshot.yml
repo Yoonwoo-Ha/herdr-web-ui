@@ -2,7 +2,10 @@ name: Growth snapshot
 # Once a week, the repository's stars (their dates, never who) and its traffic (views, clones,
 # referrers, paths), which GitHub keeps for 14 days only: scripts/growth-snapshot.ts. The result is
 # encrypted before upload, because anyone signed in to GitHub can download the artifacts of a public
-# repository. Secrets and reading the result: docs/development.md, "Growth snapshot".
+# repository. It needs two repository secrets: GROWTH_METRICS_TOKEN, a fine-grained token for this repository with
+# Administration and Metadata read-only, and GROWTH_SNAPSHOT_KEY, the encryption password (keep a copy outside GitHub).
+# To read an artifact: gh run download <run-id> -R ovis-sh/ovis -n growth-snapshot-<run-id>, then
+# openssl enc -d -aes-256-cbc -pbkdf2 -pass env:GROWTH_SNAPSHOT_KEY -in growth.tar.gz.enc | tar xzf -
 on:
   schedule:
     - cron: "17 3 * * 1"
@@ -28,7 +31,7 @@ jobs:
           GROWTH_SNAPSHOT_KEY: ${{ secrets.GROWTH_SNAPSHOT_KEY }}
         run: |
           if [ -z "$GROWTH_METRICS_TOKEN" ] || [ -z "$GROWTH_SNAPSHOT_KEY" ]; then
-            echo "growth snapshot secrets are not set: see docs/development.md, Growth snapshot"
+            echo "growth snapshot secrets are not set: GROWTH_METRICS_TOKEN and GROWTH_SNAPSHOT_KEY (see this workflow's header)"
             echo "ready=false" >> "$GITHUB_OUTPUT"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"

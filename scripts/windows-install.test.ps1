@@ -832,7 +832,7 @@ exit /b 1
         $global:herdrInstallOpened = @()
     }
 
-    # herdr where it was not running, as install.sh leaves Linux and macOS (INSTALL.md, method C): started once in this
+    # herdr where it was not running, as install.sh leaves Linux and macOS: started once in this
     # account's desktop by a one-shot task that is removed again, which runs the launcher herdr's sign-in start runs too
     # (the value Ovis under HKCU's Run key), unless -NoService; a herdr that runs is left as it is. `irm | iex` takes no
     # arguments, so the installer runs here as a script block, the way INSTALL.md gives them.

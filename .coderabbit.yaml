@@ -25,16 +25,14 @@ reviews:
   path_instructions:
     - path: 'server/**'
       instructions: >-
-        Follow .github/REVIEW.md. Pass
-        --takeover to herdr terminal attach only on a user's explicit request for
-        that pane, never on an automatic attach or retry. Verify attach cancellation, shared
+        Pass --takeover to herdr terminal attach only on a user's explicit
+        request for that pane, never on an automatic attach or retry. Verify attach cancellation, shared
         pending attaches and last-client cleanup. Observe clients must never send
         input or resize a pane. Tests mutate only owned panes and use temporary state directories.
         Malformed VAPID state must fail without rotating the key.
     - path: 'src/**'
       instructions: >-
-        Follow .github/REVIEW.md. Never queue terminal input while
-        disconnected. Render the append-only PTY stream with term.write. Keep
+        Never queue terminal input while disconnected. Render the append-only PTY stream with term.write. Keep
         observe and ended panes read-only. Preserve IME input and native clipboard behavior.
     - path: '{shared,scripts}/**'
       instructions: >-
@@ -51,6 +49,5 @@ knowledge_base:
   code_guidelines:
     enabled: true
     filePatterns:
-      - '.github/REVIEW.md'
       - 'CONTRIBUTING.md'
       - '**/AGENTS.md'
