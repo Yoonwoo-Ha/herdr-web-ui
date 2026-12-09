@@ -333,7 +333,7 @@ export function MachineSidebar(props: Props) {
   useEffect(() => { if (!drawerOpen) { setQuery(""); setFilterAsked(false); } }, [drawerOpen]);
   const loadingWords = useAnnouncedText(props.machines.length === 0 ? t("Loading PCs…") : null);
   const unanswered = props.machines.some((machine) => machine.snapshot === null);
-  // the switch atop the sidebar, when Settings → Appearance turns it on (DESIGN.md): both lists as before, or one of them
+  // the switch atop the sidebar, when Settings → Appearance turns it on: both lists as before, or one of them
   // alone at full height; null while it is off
   const lists = shownSidebarLists(settings);
   const agentsOnly = lists === "agents";

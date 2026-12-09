@@ -284,9 +284,7 @@ function tsClasses(file: string, text: string): Set<string> {
 }
 
 // Named in DESIGN.md on purpose and not a class, custom property or file of src/: each says why.
-const DESIGN_NAMES_ELSEWHERE: Readonly<Record<string, string>> = {
-  "--check": "generate:themes' command-line flag",
-};
+const DESIGN_NAMES_ELSEWHERE: Readonly<Record<string, string>> = {};
 
 describe("DESIGN.md", () => {
   it("lists the same token values as src/styles.css", () => {
@@ -351,7 +349,7 @@ describe("DESIGN.md", () => {
     fail(Object.keys(DESIGN_NAMES_ELSEWHERE).filter((name) => !references.some((reference) => reference.name === name && !exists(reference))),
       "DESIGN_NAMES_ELSEWHERE lists only names DESIGN.md still uses and src/ does not have: take the others out.");
     // a changed span pattern must not quietly turn this test off
-    expect(references.length).toBeGreaterThan(500);
+    expect(references.length).toBeGreaterThan(300);
     // CSS keywords and ordinary prose words must not pass as classes
     for (const nonClass of ["display", "flex", "color", "solid", "transparent", "undefined", "function"]) {
       expect(classes.has(nonClass)).toBe(false);

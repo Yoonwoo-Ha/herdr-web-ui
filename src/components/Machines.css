@@ -575,7 +575,7 @@ p.machine-own-address {
 
 /* each PC after the first opens with a line, so its row reads as the head of the workspaces under it
    and not as one more workspace (the row is the same height, icon and inset as theirs); the line takes no
-   space, so a folded PC still meets the next and an open one keeps its --space-2 gap (DESIGN.md, issue 2617) */
+   space, so a folded PC still meets the next and an open one keeps its --space-2 gap (issue 2617) */
 .machine-group:not([hidden]) ~ .machine-group:not([hidden]),
 .machine-group:not([hidden]) ~ .machine-header {
   border-top: var(--hairline) solid var(--border);

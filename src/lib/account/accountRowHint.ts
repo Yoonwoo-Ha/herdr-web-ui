@@ -1,6 +1,6 @@
 /**
  * The provider Settings → PCs & devices last showed in its account row on this origin, kept on this device so the page
- * holds that row's place while the stored sign-in is read again (DESIGN.md: a block above a list that waits on a read
+ * holds that row's place while the stored sign-in is read again (a block above a list that waits on a read
  * takes its place before the read). Only a place: nothing is signed in, shown as signed in or opened from it.
  */
 import { useSyncExternalStore } from "react";

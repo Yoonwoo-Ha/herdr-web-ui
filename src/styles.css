@@ -805,7 +805,7 @@
   --shadow-card: 0 4px 16px rgba(0, 0, 0, 0.35);
 }
 
-/* Black: Tokyo Night colors on black surfaces; see DESIGN.md. */
+/* Black: Tokyo Night colors on black surfaces. */
 [data-theme="dark"][data-palette="black"] {
   --droplet-ring: var(--border-strong);
   --bg: #000000;
@@ -1774,10 +1774,11 @@ body {
   }
 }
 
-/* The UI language is <html lang> (lib/settings.ts applyToDocument). Set on body alone so that every
-   text inherits it once and no descendant sets it again: Korean keeps each word whole (keep-all
-   breaks at spaces and punctuation only, never "시도하 / 세요."), Japanese and Chinese take strict
-   kinsoku (no line starts with 。」 or a small kana). English keeps the browser's defaults. */
+/* The UI language is <html lang> (lib/settings.ts applyToDocument). Set on body so that every text
+   inherits it, unless the reset below or a rule for one kind of text sets it again: Korean keeps
+   each word whole (keep-all breaks at spaces and punctuation only, never "시도하 / 세요."), Japanese
+   and Chinese take strict kinsoku (no line starts with 。」 or a small kana). English keeps the
+   browser's defaults. */
 html:lang(ko) body {
   word-break: keep-all;
 }

@@ -31,7 +31,7 @@ export const STRINGS = {
   tabsAfter: " > ",
   tabsCut: "…",
 
-  // State words (matching src/lib/inboxRow.ts and DESIGN.md)
+  // State words (matching src/lib/status.ts)
   stateBlocked: "Needs you",
   stateWorking: "Working",
   stateDone: "Done",

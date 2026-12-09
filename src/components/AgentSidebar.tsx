@@ -919,7 +919,7 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
       <span>{t("Agents")}</span>
       {allRows.length > 0 && !compact && <span className="agent-section-count">{allRows.length}</span>}
     </button>}
-    {/* the list's sort, the choices of Settings → Agents order with Name and a direction: at the end of the list's head (DESIGN.md) */}
+    {/* the list's sort, the choices of Settings → Agents order with Name and a direction: at the end of the list's head */}
     {!alone && <button type="button" className="sidebar-row-action agent-sort-toggle" aria-label={t("Sort agents")} title={t("Sort agents")} aria-haspopup={sheet ? "dialog" : "menu"} aria-expanded={sortMenu !== null}
       onClick={(event) => setSortMenu(sortMenu === null ? event.currentTarget : null)}><ArrowDownUp aria-hidden="true" /></button>}
     <div ref={listRef} className="agent-list-contents" id={listId} hidden={folded}>

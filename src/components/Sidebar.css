@@ -1072,7 +1072,7 @@ button.sidebar-section-label:focus-visible { outline-offset: calc(var(--ring-off
   .machine-workspaces:not(.is-two-line) .workspace-header:not(:hover, :focus-within):not(:has(> .workspace-actions [aria-expanded="true"])) .workspace-branch-tail { visibility: hidden; }
 }
 
-/* the switch atop the sidebar (MachineSidebar.tsx, DESIGN.md): both lists, or one of them alone */
+/* the switch atop the sidebar (MachineSidebar.tsx): both lists, or one of them alone */
 .sidebar-lists {
   display: flex;
   flex: 0 0 auto;

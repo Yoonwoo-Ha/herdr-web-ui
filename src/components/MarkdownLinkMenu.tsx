@@ -1,6 +1,6 @@
 /**
  * A long press on a rendered Markdown link in the Android app and the iOS Home Screen app opens the
- * phone's link sheet; why and how: DESIGN.md, Markdown.
+ * phone's link sheet, since those WebViews draw no usable link menu of their own.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ExternalLink, Link2, Share2 } from "lucide-react";
