@@ -904,6 +904,21 @@ describe("a commit waiting for its echo", () => {
     expect(held()).toBe("");
   });
 
+  it("gives a syllable committed while one waits its own 400 ms, not what is left of the first one's", () => {
+    const { compose, commit, held } = korean();
+    compose("\uc548");
+    commit("\uc548");
+    jest.advanceTimersByTime(300);
+    compose("\ub155");
+    commit("\ub155");
+    expect(held()).toBe("\uc548\ub155");
+    // 410 ms after the first commit, 110 ms after the second: the second's echo can still come
+    jest.advanceTimersByTime(110);
+    expect(held()).toBe("\uc548\ub155");
+    jest.advanceTimersByTime(300);
+    expect(held()).toBe("");
+  });
+
   it("draws nothing it sent at a masked prompt", () => {
     const { e, compose, commit, held } = korean();
     e.host.secretUp = () => true;

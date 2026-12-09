@@ -19,7 +19,7 @@ const MODIFIER_KEYS = [16, 17, 18, 20, 91, 93];
  * keyup must not keep it armed: dictation's hypotheses would then reach the PTY one by one.
  */
 const DELAYED_229_MS = 1000;
-/** How long sent text stays drawn waiting for the pty's echo of it (see _echo): an echo that never comes lets it go. */
+/** How long held text stays drawn after the last of it was sent or a drawn frame last showed part of it (see _echo): an echo that never comes lets it go. */
 const ECHO_HOLD_MS = 400;
 /** A control character (Backspace, Enter, an arrow, a report) moves the pty's cursor where held text cannot follow. */
 const CONTROL = /[\x00-\x1f\x7f-\x9f]/;
@@ -726,8 +726,11 @@ export class CompositionHelper {
       return;
     }
     if (echo) {
+      // what was just sent waits its own hold for its echo, not what is left of the text before it
+      clearTimeout(echo.timer);
       echo.text = text;
       echo.width = width;
+      echo.timer = setTimeout(() => this._dropEcho(), ECHO_HOLD_MS);
     } else this._echo = { text, x: at.x, y: at.y, width, timer: setTimeout(() => this._dropEcho(), ECHO_HOLD_MS) };
     this._drawEcho();
     this.updateCompositionElements(true);
