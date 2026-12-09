@@ -19,7 +19,7 @@ import { currentLocale, type Translate } from "./i18n.ts";
 import { lastSeen } from "./lastSeen.ts";
 import { nameTails, tailedName } from "./pcNames.ts";
 import { pcWay, pcWayWord } from "./pcWay.ts";
-import { pcRowLatency, rowOnline, type PcRow } from "./relay/pcRow.ts";
+import { pcRowLatency, rowOnline, rowSessionUp, type PcRow } from "./relay/pcRow.ts";
 import { labelDevice } from "./phone.ts";
 import { paneStatus } from "./status.ts";
 
@@ -303,11 +303,11 @@ export function buildOrbitModel({
     const way = pcWay(machine);
     // the dot and the words of this PC's row in the list, so the two never disagree
     const row = rowOf(machine);
-    const connected = rowOnline(machine, row);
+    const connected = rowOnline(row);
     const status = machineStatusDot(machine, row);
     const offline = !connected && status !== "checking" && status !== "needs-you";
     const route: OrbitRouteKind = !connected
-      ? (status === "checking" ? "unknown" : "offline")
+      ? (offline ? "offline" : "unknown")
       : way !== null
         ? way
         : machine.kind === "relay" && machine.route === "direct"
@@ -318,7 +318,8 @@ export function buildOrbitModel({
     // an open PC by the way it is reached, which its row in the list names beside it
     const state = pcWordText(row.word, t);
     const words = row.word === "on" && way !== null ? pcWayWord(way, t) : state;
-    const { agents, working, blocked } = connected ? extractAgents(machine.snapshot?.panes) : { agents: [], working: 0, blocked: 0 };
+    // agents are the open session's: a folded tree that is On has none to show
+    const { agents, working, blocked } = rowSessionUp(machine, row) ? extractAgents(machine.snapshot?.panes) : { agents: [], working: 0, blocked: 0 };
     nodes.push({
       id: `machine:${machine.id}`,
       kind: "pc",
@@ -342,7 +343,7 @@ export function buildOrbitModel({
 
   for (const { kind = "link", server_id, name, row } of links) {
     // Both lists say the checked word. A ready account PC has not opened a route yet.
-    const connected = row.word === "on";
+    const connected = rowOnline(row);
     const offline = row.word === "off";
     const state = pcWordText(row.word, t);
     nodes.push({
