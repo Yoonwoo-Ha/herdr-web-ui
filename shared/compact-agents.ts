@@ -1,5 +1,5 @@
 import type { AgentInfo, PaneInfo, SessionSnapshot } from "./protocol.ts";
-import type { Machine, MachineEvent } from "./machines.ts";
+import { knownMachineActions, type Machine, type MachineAction, type MachineEvent } from "./machines.ts";
 
 // Fixed v1 contract: adding inherited fields requires a new negotiation/version, for cached clients.
 const SHARED_FIELDS = [
@@ -88,12 +88,33 @@ export function expandSnapshot(snapshot: SessionSnapshot | CompactSnapshot): Ses
   return { ...rest, agents };
 }
 
-/** A machine as a client takes it: compact when it asked, and never with a PC's own marker. */
-export function wireMachine(machine: Machine, compact: false): Machine;
-export function wireMachine(machine: Machine, compact: boolean): WireMachine;
-export function wireMachine(machine: Machine, compact: boolean): WireMachine {
-  if (!machine.snapshot) return machine;
-  return { ...machine, snapshot: compact ? compactSnapshot(machine.snapshot) : withoutCompactMarkers(machine.snapshot) };
+/** What a client asked of the roster's form: compact agents, and the actions it words (knownMachineActions). */
+export interface RosterWire { readonly compact: boolean; readonly actions: ReadonlySet<MachineAction> }
+
+/** A POST answer's one PC row: never compact, with the actions the body named (`actions`, MACHINE_ACTIONS_QUERY). */
+export function postedWire(body: Record<string, unknown>): RosterWire & { compact: false } {
+  return { compact: false, actions: knownMachineActions(body["actions"]) };
+}
+
+/** A client that asked nothing of the form: full agents, and only the actions every client words. */
+export const UNASKED_ROSTER_WIRE: RosterWire = { compact: false, actions: knownMachineActions(null) };
+
+/** A roster read's or event stream's query: `compact_agents=1` and `actions=`. */
+export function rosterWire(query: URLSearchParams): RosterWire {
+  return { compact: query.get("compact_agents") === "1", actions: knownMachineActions(query.get("actions")) };
+}
+
+/**
+ * A machine as a client takes it: compact when it asked, never with a PC's own marker, and with no action it did not
+ * name. Such a PC reaches it as its state and `error` alone, the shape a PC from before that action sent.
+ */
+export function wireMachine(machine: Machine, wire: RosterWire & { compact: false }): Machine;
+export function wireMachine(machine: Machine, wire: RosterWire): WireMachine;
+export function wireMachine(machine: Machine, wire: RosterWire): WireMachine {
+  const action = machine.action_required;
+  const told = action === undefined || action === null || wire.actions.has(action) ? machine : { ...machine, action_required: null };
+  if (!told.snapshot) return told;
+  return { ...told, snapshot: wire.compact ? compactSnapshot(told.snapshot) : withoutCompactMarkers(told.snapshot) };
 }
 
 export function expandMachine(machine: WireMachine): Machine {
@@ -101,11 +122,11 @@ export function expandMachine(machine: WireMachine): Machine {
 }
 
 /** A machine event as a client takes it: compact when it asked, and never with a PC's own marker. */
-export function wireMachineEvent(event: MachineEvent, compact: boolean): WireMachineEvent {
-  if (event.type === "machines") return { ...event, machines: event.machines.map((machine) => wireMachine(machine, compact)) };
+export function wireMachineEvent(event: MachineEvent, wire: RosterWire): WireMachineEvent {
+  if (event.type === "machines") return { ...event, machines: event.machines.map((machine) => wireMachine(machine, wire)) };
   if (event.type === "machine-message" && event.message.type === "snapshot") {
     const { snapshot } = event.message;
-    return { ...event, message: { ...event.message, snapshot: compact ? compactSnapshot(snapshot) : withoutCompactMarkers(snapshot) } };
+    return { ...event, message: { ...event.message, snapshot: wire.compact ? compactSnapshot(snapshot) : withoutCompactMarkers(snapshot) } };
   }
   return event;
 }

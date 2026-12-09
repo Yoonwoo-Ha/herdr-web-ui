@@ -1,5 +1,5 @@
 import { beforeEach, expect, it } from "bun:test";
-import type { Machine } from "../../shared/machines.ts";
+import { MACHINE_ACTIONS_QUERY, type Machine } from "../../shared/machines.ts";
 import type { EventSourceLike } from "./transport.ts";
 import { keepStreamOrReads } from "./rosterFeed.ts";
 
@@ -57,7 +57,7 @@ it("says the row is fed by reads from the first read that works until the stream
 
 it("reads the roster of a PC that refuses its event stream (an account-joined device's local_only), until the stream opens", async () => {
   refuse();
-  expect(reads.map((read) => read.path)).toEqual(["/api/machines?compact_agents=1"]);
+  expect(reads.map((read) => read.path)).toEqual([`/api/machines?compact_agents=1&${MACHINE_ACTIONS_QUERY}`]);
   await reads[0]!.answer(roster("Desk"));
   expect(said).toEqual(["closed", "opened"]);
   expect(rosters).toEqual([["Desk"]]);
@@ -86,7 +86,7 @@ it("reads the roster at once and every five seconds, never asking for the stream
   stop();
   start("poll");
   expect(streams).toBe(0);
-  expect(reads.map((read) => read.path)).toEqual(["/api/machines?compact_agents=1"]);
+  expect(reads.map((read) => read.path)).toEqual([`/api/machines?compact_agents=1&${MACHINE_ACTIONS_QUERY}`]);
   await reads[0]!.answer(roster("Desk"));
   expect(said).toEqual(["opened"]);
   tick!();

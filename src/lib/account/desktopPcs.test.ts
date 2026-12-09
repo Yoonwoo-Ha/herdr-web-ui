@@ -1,7 +1,7 @@
 import { describe, expect, it, setSystemTime, spyOn } from "bun:test";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { act, createElement } from "react";
-import { WINDOW_PC_GRACE_MS, type Machine } from "../../../shared/machines.ts";
+import { MACHINE_ACTIONS, WINDOW_PC_GRACE_MS, type Machine } from "../../../shared/machines.ts";
 import { base64url } from "../../../shared/relay-device.ts";
 import { fromBase64Url } from "../../../shared/relay-pair-sas.ts";
 import { generateKeyPair } from "../../../shared/relay-e2ee.ts";
@@ -406,7 +406,7 @@ it("opens an answered PC on the window's server, and opens it again after the si
     await act(async () => { checked.resolve(answered); });
     const key = await store.get("signin_key");
     expect(key?.key.public_spki).toBeDefined();
-    const expected = { pc: office, public_key: key?.key.public_spki };
+    const expected = { pc: office, public_key: key?.key.public_spki, actions: [...MACHINE_ACTIONS] };
     expect(await first.promise).toEqual(expected);
     stream?.close();
     expect(await reopened.promise).toEqual(expected);

@@ -1,11 +1,12 @@
 import { afterEach, expect, it, jest } from "bun:test";
 import { MAX_ATTACHMENT_BYTES } from "../../shared/attachments.ts";
 import { NOTICE_VERSION } from "../../shared/telemetry-notice.ts";
-import { AttachmentTooLargeError, ApiError, cancelUsageLogin, changeTelemetry, errorFrom, fapInterrupt, fetchAgentCatalog, fetchAgentKinds, fetchPanePromptState, fetchTelemetry, movePaneBeside, requestRelay, swapPaneWith, uploadPaneImage, verifySourceBoot } from "./api.ts";
+import { AttachmentTooLargeError, ApiError, cancelUsageLogin, changeTelemetry, errorFrom, fapInterrupt, fetchAgentCatalog, fetchAgentKinds, fetchPanePromptState, fetchTelemetry, movePaneBeside, addAddressPc, openAccountPc, requestRelay, swapPaneWith, uploadPaneImage, verifySourceBoot } from "./api.ts";
 import { chatReadDeadlineMs } from "./chatReadDeadline.ts";
 import { movingHerdrFocusOn } from "./followFocus.ts";
 import { setCurrentLanguage } from "./i18n.ts";
 import { DEFAULT_SETTINGS, telemetrySettingsSnapshot } from "./settings.ts";
+import { MACHINE_ACTIONS, MACHINE_ACTIONS_QUERY } from "../../shared/machines.ts";
 
 const realFetch = globalThis.fetch;
 it.each([
@@ -320,7 +321,7 @@ it("proves a PC's source boot on a browser without AbortSignal.any, and lets go 
   const caller = new AbortController();
 
   const proof = verifySourceBoot("pc 2", caller.signal);
-  expect(requests.map((request) => request.url)).toEqual(["/api/machines?verify_source_boot=pc%202"]);
+  expect(requests.map((request) => request.url)).toEqual([`/api/machines?verify_source_boot=pc%202&${MACHINE_ACTIONS_QUERY}`]);
   requests[0]!.answer(Response.json({ machines: [], verified_source_boot: { machine_id: "pc 2", boot_id: "boot-b" } }));
   expect(await proof).toEqual({ machines: [], boot_id: "boot-b" });
 
@@ -401,4 +402,12 @@ it("offers Letta Code in the agent menus where it is installed, and from an olde
   agents = [unsaid];
   expect(await fetchAgentKinds("remote-pc")).toEqual([unsaid]);
   expect(requests).toEqual(["/api/agents", "/api/agents", "/api/machines/remote-pc/agents"]);
+});
+
+it("names the actions this client words in each POST whose answer carries a PC row, with no query a managing POST refuses", async () => {
+  const sent: { url: string; actions: unknown }[] = [];
+  globalThis.fetch = (async (url: string, init?: RequestInit) => { sent.push({ url, actions: JSON.parse(String(init?.body)).actions }); return Response.json({ machine: { id: "pc" } }); }) as typeof fetch;
+  await openAccountPc({ server_id: "s".repeat(32), server_public_key: "k", relay: "wss://relay.example" }, "key", new AbortController().signal);
+  await addAddressPc("https://desk.example", "123456");
+  expect(sent).toEqual([{ url: "/api/machines/relay/account/open", actions: [...MACHINE_ACTIONS] }, { url: "/api/machines/address", actions: [...MACHINE_ACTIONS] }]);
 });

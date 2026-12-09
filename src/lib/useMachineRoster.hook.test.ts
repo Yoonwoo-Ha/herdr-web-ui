@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { act, createElement, useCallback, useRef, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { Machine, MachineEvent, PendingKey } from "../../shared/machines.ts";
+import { MACHINE_ACTIONS_QUERY, type Machine, type MachineEvent, type PendingKey } from "../../shared/machines.ts";
 import { signPairProof } from "../../shared/pair-fingerprint.ts";
 import { memberRow, pairingPc, phone } from "../../server/account/pairing.test-helpers.ts";
 import { bounded } from "../../server/relay/test-helpers.ts";
@@ -14,8 +14,11 @@ import type { ServerMessage } from "../../shared/protocol.ts";
 import { SettingsProvider } from "./settings.ts";
 import { CarrierDownError, getTransport, setTransport, type EventSourceLike } from "./transport.ts";
 import { sameData, useRosterEvents, useRosterLoader } from "./useMachineRoster.ts";
-import { expandMachineEvent, wireMachineEvent } from "../../shared/compact-agents.ts";
+import { expandMachineEvent, UNASKED_ROSTER_WIRE, wireMachineEvent } from "../../shared/compact-agents.ts";
 import { HerdrSocket } from "./ws.ts";
+
+const ROSTER_READ = `/api/machines?compact_agents=1&${MACHINE_ACTIONS_QUERY}`;
+const FULL_READ = `/api/machines?${MACHINE_ACTIONS_QUERY}`;
 
 const local = (state: Machine["state"] = "connected"): Machine => ({ id: "local", name: "This PC", kind: "local", enabled: true, state, error: null, snapshot: null });
 const noop = () => {};
@@ -100,7 +103,7 @@ describe("roster and health polling beside the event stream", () => {
     setTransport({ ...transport, openEventSource: () => source, async fetch(input) {
       const path = String(input); reads.push(path);
       if (!carrierUp && path.startsWith("/api/machines")) throw new CarrierDownError();
-      if (path === "/api/machines?compact_agents=1" || path === "/api/machines") return Response.json({ machines: [local(readState)] });
+      if (path === ROSTER_READ || path === FULL_READ) return Response.json({ machines: [local(readState)] });
       return path === "/api/health" && !healthUp ? Response.json({ error: { code: "down" } }, { status: 500 }) : Response.json({ ok: true });
     } });
     await page.render(createElement(Probe));
@@ -136,10 +139,10 @@ describe("roster and health polling beside the event stream", () => {
     });
   }
   async function healthyStream() { await stream("opened"); await stream([local()]); }
-  const counts = () => ["/api/machines?compact_agents=1", "/api/health", "/api/health?scope=bridge"].map((path) => reads.filter((read) => read === path).length);
+  const counts = () => [ROSTER_READ, "/api/health", "/api/health?scope=bridge"].map((path) => reads.filter((read) => read === path).length);
 
   describe("a resume reconnect of the relay carrier", () => {
-    const rosterReads = () => reads.filter((read) => read === "/api/machines?compact_agents=1").length;
+    const rosterReads = () => reads.filter((read) => read === ROSTER_READ).length;
     async function dropCarrier() {
       await healthyStream();
       saids = [];
@@ -329,9 +332,9 @@ describe("roster and health polling beside the event stream", () => {
     const unreadable = { ...local(), snapshot: { version: "test", protocol: 22, workspaces: [], tabs: [], layouts: [], panes: [], agent_refs: [{ pane_id: "gone" }] } };
     await act(async () => { source.onmessage?.(new MessageEvent("message", { data: JSON.stringify({ type: "machines", machines: [unreadable] }) })); });
     await act(async () => { source.onmessage?.(new MessageEvent("message", { data: JSON.stringify({ type: "machines", machines: [unreadable] }) })); });
-    expect(reads).not.toContain("/api/machines");
+    expect(reads).not.toContain(FULL_READ);
     await advance(500);
-    expect(reads.filter((read) => read === "/api/machines")).toHaveLength(1);
+    expect(reads.filter((read) => read === FULL_READ)).toHaveLength(1);
   });
 
   it("shows the full read's snapshot for a PC whose compact ones cannot be read, while such events come every 100 ms for 5 s", async () => {
@@ -340,13 +343,13 @@ describe("roster and health polling beside the event stream", () => {
     const fullReads: { promise: Promise<void>; resolve: () => void }[] = [];
     setTransport({ ...transport, openEventSource: () => source, async fetch(input) {
       const path = String(input); reads.push(path);
-      if (path === "/api/machines") {
+      if (path === FULL_READ) {
         const answer = Promise.withResolvers<void>();
         fullReads.push(answer);
         await answer.promise;
         return Response.json({ machines: [local(), remote("full read")] });
       }
-      if (path === "/api/machines?compact_agents=1") return Response.json({ machines: [local(), remote("polled")] });
+      if (path === ROSTER_READ) return Response.json({ machines: [local(), remote("polled")] });
       return Response.json({ ok: true });
     } });
     await stream("opened");
@@ -360,8 +363,8 @@ describe("roster and health polling beside the event stream", () => {
       await act(async () => { for (const read of out) read.resolve(); });
       await advance(100);
     }
-    expect(reads).not.toContain("/api/machines?compact_agents=1");
-    expect(reads.filter((read) => read === "/api/machines").length).toBeGreaterThan(0);
+    expect(reads).not.toContain(ROSTER_READ);
+    expect(reads.filter((read) => read === FULL_READ).length).toBeGreaterThan(0);
     expect(remoteShown()).toBe("full read");
   });
 
@@ -373,13 +376,13 @@ describe("roster and health polling beside the event stream", () => {
     const answer = { machine: remote("full read") };
     setTransport({ ...transport, openEventSource: () => source, async fetch(input) {
       const path = String(input); reads.push(path);
-      if (path === "/api/machines") {
+      if (path === FULL_READ) {
         const gate = Promise.withResolvers<void>();
         fullReads.push(gate);
         await gate.promise;
         return Response.json({ machines: [local(), answer.machine] });
       }
-      return Response.json(path === "/api/machines?compact_agents=1" ? { machines: [local(), remote("polled")] } : { ok: true });
+      return Response.json(path === ROSTER_READ ? { machines: [local(), remote("polled")] } : { ok: true });
     } });
     const unreadable = { ...remote("pushed"), snapshot: { version: "unreadable", protocol: 22, workspaces: [], tabs: [], layouts: [], panes: [], agent_refs: [{ pane_id: "gone" }] } } as unknown as Machine;
     const shownRemote = () => shown.find((machine) => machine.id === "remote")?.snapshot;
@@ -840,7 +843,7 @@ describe("sameData", () => {
     const pane = { pane_id: "w1:p1", terminal_id: "terminal", workspace_id: "w1", tab_id: "w1:t1", focused: true, revision: 1,
       agent: "codex", agent_status: "working" as const, cwd: "/work/project/with/a/long/path", terminal_title: "An agent working on the project" };
     const machines: Machine[] = [{ ...local(), snapshot: { version: "test", protocol: 22, workspaces: [], tabs: [], layouts: [], panes: [pane], agents: [{ ...pane, state_change_seq: 3 }] } }];
-    const event = expandMachineEvent(JSON.parse(JSON.stringify(wireMachineEvent({ type: "machines", machines }, true))));
+    const event = expandMachineEvent(JSON.parse(JSON.stringify(wireMachineEvent({ type: "machines", machines }, { ...UNASKED_ROSTER_WIRE, compact: true }))));
     const restored = event.type === "machines" ? event.machines : [];
     expect(JSON.stringify(restored)).not.toBe(JSON.stringify(machines));
     expect(sameData(machines, restored)).toBe(true);

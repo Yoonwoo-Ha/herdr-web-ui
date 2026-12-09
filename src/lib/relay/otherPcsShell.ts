@@ -1,4 +1,4 @@
-import { LOCAL_MACHINE, type Machine } from "../../../shared/machines.ts";
+import { LOCAL_MACHINE, MACHINE_ACTIONS_QUERY, type Machine } from "../../../shared/machines.ts";
 import type { TelemetryOpenWay } from "../../../shared/telemetry.ts";
 import { usageCounters } from "../usageCounters.ts";
 import { collapsedKey } from "../../components/MachineHeader.tsx";
@@ -108,7 +108,7 @@ export function shellOtherPcs({ label, directSocket, directTailnet, account, ope
         // a pushed roster this page could not read in full: that PC's own full read takes its place
         unreadable: () => {
           const ticket = ledger.begin();
-          void transport.fetch("/api/machines").then(async (response) => {
+          void transport.fetch(`/api/machines?${MACHINE_ACTIONS_QUERY}`).then(async (response) => {
             const read = response.ok ? ((await response.json()) as { machines: Machine[] }).machines : null;
             const answer = read === null ? null : ledger.answer(read, ticket);
             if (read === null) ledger.end(ticket);

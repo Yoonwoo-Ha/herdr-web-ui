@@ -9,10 +9,12 @@ import type { MachineEventDocument } from "../machine-events.ts";
 import type { ServerMessage } from "../../shared/protocol.ts";
 import type { SharedPreferences } from "../../shared/preferences.ts";
 import type { AgentInfo, HerdrPane, SessionSnapshot } from "../../shared/protocol.ts";
-import { expandMachineEvent, type WireMachineEvent } from "../../shared/compact-agents.ts";
+import { expandMachineEvent, UNASKED_ROSTER_WIRE, type WireMachineEvent } from "../../shared/compact-agents.ts";
 import type { MachineEvent } from "../../shared/machines.ts";
 import { backlog, type Client, connectionData, connectionOf, createConnections, drainMachineEvents, send, setMachineEvents } from "./connections.ts";
 import { withTempDir } from "../../shared/fs-test-helpers.ts";
+
+const COMPACT = { ...UNASKED_ROSTER_WIRE, compact: true };
 
 function harness({ deviceId, readOnly = false, relay, revokedAlready = false, store, machineEvents, open = false }: { deviceId?: string; readOnly?: boolean; relay?: MachineRelay; revokedAlready?: boolean; store?: DeviceStore; open?: boolean; machineEvents?: MachineEventDocument } = {}) {
   const log: string[] = [];
@@ -389,7 +391,7 @@ it("sends a roster that crosses 64 KiB over seven compact subscriptions while le
     const { client } = harness({ machineEvents });
     const sent: string[] = [];
     Object.assign(client, { send: (raw: string) => { sent.push(raw); return raw.length; } });
-    setMachineEvents(client, true, true);
+    setMachineEvents(client, true, COMPACT);
     expect(sent).toHaveLength(1);
     expect(Buffer.byteLength(sent[0]!)).toBeLessThan(OUTPUT_LOW_BYTES);
     const frame = JSON.parse(sent[0]!) as { type: string; event: WireMachineEvent };
@@ -421,7 +423,7 @@ it("sends no client a PC's own agent_refs, so none restores a row or a value thi
     const { client } = harness({ machineEvents });
     const sent: string[] = [];
     Object.assign(client, { send: (raw: string) => { sent.push(raw); return raw.length; } });
-    setMachineEvents(client, true, compact);
+    setMachineEvents(client, true, { ...UNASKED_ROSTER_WIRE, compact });
     const roster = sent.find((raw) => raw.includes('"type":"machines"'))!;
     expect(roster).not.toContain("agent_refs");
     expect(roster).not.toContain("SECRET");
@@ -438,7 +440,7 @@ it("sends a PC's snapshot without agents to a compact client as it came, rather 
   const { client } = harness({ machineEvents });
   const sent: string[] = [];
   Object.assign(client, { send: (raw: string) => { sent.push(raw); return raw.length; } });
-  setMachineEvents(client, true, true);
+  setMachineEvents(client, true, COMPACT);
   expect(sent.map((raw) => JSON.parse(raw))).toEqual([{ type: "machine-event", event }]);
 });
 
@@ -475,7 +477,7 @@ it("tells a connection that asked for notice each roster's revision, never the r
   const { client } = harness({ machineEvents: document.machineEvents });
   const sent: unknown[] = [];
   Object.assign(client, { send: (raw: string) => { sent.push(JSON.parse(raw)); return raw.length; } });
-  setMachineEvents(client, true, true, true);
+  setMachineEvents(client, true, COMPACT, true);
   document.tell();
   document.tell();
   const paired = { type: "device-paired", device: { device_id: "d1" } } as unknown as PairingEvent;
@@ -490,7 +492,7 @@ it("keeps a notice a full socket refused and sends the newest revision once the 
   // a slow carrier's socket, its queue full of terminal output: it refuses every frame until it drains
   let full = true;
   Object.assign(client, { send: (raw: string) => { if (full) return 0; sent.push(JSON.parse(raw)); return raw.length; } });
-  setMachineEvents(client, true, true, true);
+  setMachineEvents(client, true, COMPACT, true);
   document.tell();
   document.tell();
   document.tell();
@@ -510,7 +512,7 @@ it("drops a refused roster notice when the subscription ends: a later drain send
   const sent: unknown[] = [];
   let full = true;
   Object.assign(client, { send: (raw: string) => { if (full) return 0; sent.push(JSON.parse(raw)); return raw.length; } });
-  setMachineEvents(client, true, true, true);
+  setMachineEvents(client, true, COMPACT, true);
   document.tell();
   setMachineEvents(client, false);
   full = false;
@@ -524,7 +526,7 @@ it("names the event stream to turn to when it ends machine events", () => {
   const sent: ServerMessage[] = [];
   // the socket refuses the roster, as a carrier with 64 KiB queued does
   Object.assign(client, { send: (raw: string) => { const frame = JSON.parse(raw) as ServerMessage; sent.push(frame); return frame.type === "machine-event" ? 0 : 1; } });
-  setMachineEvents(client, true, true);
+  setMachineEvents(client, true, COMPACT);
   expect(sent.filter((frame) => frame.type !== "machine-event")).toEqual([{ type: "machine-events-ended", use: "sse" }]);
 });
 

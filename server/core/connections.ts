@@ -1,5 +1,5 @@
 import { subscribeMachineEvents, type MachineEventDocument } from "../machine-events.ts";
-import { wireMachineEvent } from "../../shared/compact-agents.ts";
+import { UNASKED_ROSTER_WIRE, wireMachineEvent, type RosterWire } from "../../shared/compact-agents.ts";
 import type { ClientRole, ServerMessage } from "../../shared/protocol.ts";
 import { OUTPUT_STALLED_CLOSE_CODE } from "../../shared/terminal-flow.ts";
 import type { DeviceStore } from "../devices.ts";
@@ -46,7 +46,7 @@ export interface SocketData {
 interface ConnectionState {
   closing: boolean;
   stopMachineEvents?: () => void;
-  compactMachineAgents?: boolean;
+  machineWire?: RosterWire;
   /** a roster notice the socket refused, sent again when it drains (drainMachineEvents) */
   pendingNotice?: () => void;
   revoked: boolean;
@@ -94,13 +94,13 @@ export function drainMachineEvents(client: Client): void {
  * `notify`: the client reads the roster itself (GET /api/machines) when told its revision, so a roster too big for a
  * slow carrier's queue never ends the subscription; the other documents still come whole.
  */
-export function setMachineEvents(client: Client, enabled: boolean, compactAgents = false, notify = false): void {
+export function setMachineEvents(client: Client, enabled: boolean, wire: RosterWire = UNASKED_ROSTER_WIRE, notify = false): void {
   const state = stateOf(client);
   if (!enabled) { state.stopMachineEvents?.(); state.stopMachineEvents = undefined; return; }
   if (state.closing || state.stopMachineEvents) return;
   const { machineEvents } = client.data;
   if (!machineEvents) return;
-  state.compactMachineAgents = compactAgents;
+  state.machineWire = wire;
   let stop: (() => void) | undefined;
   let overflowed = false;
   const end = () => {
@@ -177,7 +177,7 @@ export function send(client: Client, message: ServerMessage, overflow?: () => vo
   let encoded: string;
   try {
     encoded = JSON.stringify(message.type === "machine-event"
-      ? { ...message, event: wireMachineEvent(message.event, stateOf(client).compactMachineAgents === true) } : message);
+      ? { ...message, event: wireMachineEvent(message.event, stateOf(client).machineWire ?? UNASKED_ROSTER_WIRE) } : message);
   } catch { return 0; }
   return sendEncoded(client, encoded, overflow);
 }

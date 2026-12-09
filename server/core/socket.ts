@@ -10,6 +10,7 @@ import { fapRunning } from "../agent-tools/launch.ts";
 import { type Client, connectionOf, presenceOf, relayClient, send, drainMachineEvents, setMachineEvents, type SocketData } from "./connections.ts";
 import { type AttachmentView, validGeometry } from "./terminals.ts";
 import type { TelemetryIngress, TelemetrySurface } from "../../shared/telemetry.ts";
+import { knownMachineActions } from "../../shared/machines.ts";
 
 const SERVER_FEATURES: ServerFeature[] = ["submit", "pending-input", "pending-hold", "secret-input", "input-ready", "take-over", "watch", "conversation-watch", "ping", "terminal-insert", "agent-only", "input-receipt", "conversation-search", "conversation-watch-detached", "prompt-watch", "secret-prompts-2", "secret-prompts-3", "fap-events"];
 
@@ -90,7 +91,7 @@ export function createSocket({ clients, present, stopped, admit, setRole, watcha
         send(client, { type: "error", code: "invalid_subscription", message: "enabled must be a boolean" });
         return;
       }
-      setMachineEvents(client, message.enabled, message.compact_agents === true, message.notify === true && rosterNotify());
+      setMachineEvents(client, message.enabled, { compact: message.compact_agents === true, actions: knownMachineActions(message.actions) }, message.notify === true && rosterNotify());
     },
     ping(client: Client, message: Frame<"ping">): void {
       if (!Number.isSafeInteger(message.id)) {
