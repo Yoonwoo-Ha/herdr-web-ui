@@ -1,7 +1,7 @@
 import type { WebSocketHandler } from "bun";
 import type { PaneContext, SessionSnapshot } from "../../shared/protocol.ts";
 import type { DeviceStore } from "../devices.ts";
-import { ping, HerdrError } from "../herdr/client.ts";
+import { paneRead, ping, HerdrError } from "../herdr/client.ts";
 import { windowsControlBinary } from "../windows-control.ts";
 import { capabilities } from "../runtime/capabilities.ts";
 import type { PreferenceStore } from "../preferences.ts";
@@ -11,6 +11,7 @@ import type { UsageLoginService } from "../usage-login.ts";
 import type { UsageService } from "../usage.ts";
 import { claudeBoxReads, createSubmitText, freeAgentInput, freeClaudeBox } from "./composer.ts";
 import { claudeInputEmpty } from "../claude-input.ts";
+import { promptBoxEmpty, promptBoxHintOnly } from "../start-screen.ts";
 import { type Client, createConnections, type SocketData } from "./connections.ts";
 import { createInputLane } from "./input.ts";
 import { createPendingDelivery } from "./pending.ts";
@@ -136,6 +137,18 @@ export function createCore({ options, devices, preferences, usage, usageLogin, b
     },
     holdsPending: (paneId: string): boolean => pending.holds(paneId),
     inputEmpty: async (paneId: string, agent: string): Promise<boolean | null> => {
+      // Agy's input box is read from the live screen (start-screen.ts promptBoxEmpty)
+      if (agent === "agy") {
+        try {
+          const screen = (await paneRead({ paneId, source: "detection", format: "text" })).text;
+          const empty = promptBoxEmpty(screen, ">");
+          if (empty !== false) return empty;
+          // a fresh Agy shows a grey hint in its box: its colors tell it from typed text. herdr's detection read drops
+          // them even as ansi, the visible screen keeps them (a scrolled view shows no box row of the same text: a draft)
+          const ansi = (await paneRead({ paneId, source: "visible", format: "ansi" })).text;
+          return promptBoxHintOnly(screen, ansi, ">") && (await paneRead({ paneId, source: "detection", format: "text" })).text === screen;
+        } catch { return false; }
+      }
       if (agent !== "claude") return null;
       try { return claudeInputEmpty(...await claudeBoxReads(paneId)); } catch { return false; }
     },

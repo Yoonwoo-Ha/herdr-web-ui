@@ -1,7 +1,7 @@
 import { expect, it } from "bun:test";
 import type { MovePane, MovePlan } from "../shared/runtime-move.ts";
 import { HerdrError } from "./herdr/client.ts";
-import { herdrSource, sameShape } from "./runtime-move-service.ts";
+import { herdrSource, sameShape, withAgentSessions } from "./runtime-move-service.ts";
 
 const plan = (panes: MovePane[]): MovePlan => ({ ready: true, revision: "r", workspaces: [{ workspace_id: "w1", name: "ovis", tabs: [{ tab_id: "t1", name: "1", root: { pane: "a" } }] }], panes });
 const shown = plan([
@@ -113,4 +113,14 @@ it("asks the queue again at herdr's write, and counts what herdr refuses before 
   for (const [code, fromReply] of [["connect_failed", true], ["cancelled", true], ["agent_blocked", false], ["agent_not_found", false], ["toString", true]] as const) {
     expect(await refusing(code, fromReply).then((answer) => `answered ${String(answer)}`, (error: Error) => error.message)).toBe(`herdr said ${code}`);
   }
+});
+
+it("binds an Agy herdr names no conversation for to the one its store names, and leaves every other pane", async () => {
+  const pane = (pane_id: string, agent: string | null, agent_session: unknown = null) => ({ pane_id, agent, agent_status: "idle", agent_session, tab_id: "t1", workspace_id: "w1", cwd: "/w" }) as never;
+  const herdr = { source: "herdr:antigravity_cli", agent: "agy", kind: "id", value: "from-herdr" };
+  const snapshot = { workspaces: [], tabs: [], layouts: [], agents: [], panes: [pane("fresh", "agy"), pane("known", "agy", herdr), pane("lost", "agy"), pane("shell", null)] } as never;
+  const asked: string[] = [];
+  const bound = await withAgentSessions(snapshot, async (each) => { asked.push(each.pane_id); return each.pane_id === "fresh" ? { session: "c1" } : null; });
+  expect(bound.panes.map((each) => [each.pane_id, each.agent_session?.value ?? null])).toEqual([["fresh", "c1"], ["known", "from-herdr"], ["lost", null], ["shell", null]]);
+  expect(asked.sort()).toEqual(["fresh", "lost"]);
 });

@@ -726,7 +726,8 @@ export function createServer(
       stateDir, port: server.port ?? DEFAULT_PORT, serving: runtime, facts: () => options.runtimeService?.facts(),
       lock: { path: moveLockPath(herdrSocketPath()) },
       stores: { codexHome: options.codexHome, opencodeDb: options.opencodeDb, hermesHome: options.hermesHome, piReader },
-      holdsPending: core.holdsPending,
+      // an Agy whose background task still runs reads idle to herdr: ending it would end the task
+      holdsPending: (paneId: string) => core.holdsPending(paneId) || core.taskAgents.countOf(paneId, "agy") > 0,
       inputEmpty: core.inputEmpty,
       lane: core.serialize,
       settleAfterTyping: core.settleAfterTyping,

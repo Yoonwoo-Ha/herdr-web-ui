@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { agyStartScreenUnused, codexStartScreenUnused, opencodeStartScreenUnused, readsStartScreen, startScreenMetadata } from "./start-screen.ts";
+import { agyStartScreenUnused, codexStartScreenUnused, opencodeStartScreenUnused, promptBoxEmpty, promptBoxHintOnly, readsStartScreen, startScreenMetadata } from "./start-screen.ts";
 
 const AGY = [
   "❯ agy",
@@ -235,3 +235,27 @@ describe("startScreenMetadata", () => {
   });
 });
 
+
+describe("Agy's input box, as the move reads it", () => {
+  const rule = "─".repeat(60);
+  const screen = (row: string) => ["● answer", "", rule, row, rule, "? for shortcuts                       auto · Gemini 4 Neon · high", ""].join("\n");
+
+  it("reads empty only when the prompt mark stands alone in it", () => {
+    expect(promptBoxEmpty(screen(">"), ">")).toBe(true);
+    expect(promptBoxEmpty(screen("> half a thought"), ">")).toBe(false);
+    expect(promptBoxEmpty(screen("> first line\n  second line"), ">")).toBe(false);
+    // a dialog under the box, or no box at the end: unread, never empty
+    expect(promptBoxEmpty(screen(">") + "Run this command?\n> 1. Yes\n  2. No\n  ↑/↓ Navigate\nesc to cancel\n", ">")).toBeNull();
+    expect(promptBoxEmpty("● answer\n  more output\n", ">")).toBeNull();
+  });
+
+  it("takes a fresh Agy's grey hint for an empty box, and typed text for a draft", () => {
+    const hint = screen("> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)");
+    expect(promptBoxEmpty(hint, ">")).toBe(false);
+    expect(promptBoxHintOnly(hint, screen("\x1b[0m\x1b[38;5;12m> \x1b[0m\x1b[38;5;8mAuto mode: edits & safe commands auto-approved (shift+tab to cycle)\x1b[0m\r"), ">")).toBe(true);
+    expect(promptBoxHintOnly(screen("> typed draft"), screen("\x1b[0m\x1b[38;5;12m> \x1b[0mtyped draft\r"), ">")).toBe(false);
+    expect(promptBoxHintOnly(screen("> hint typed"), screen("\x1b[38;5;12m> \x1b[0m\x1b[38;5;8mhint\x1b[0m typed"), ">")).toBe(false);
+    // the colors dropped (herdr's detection read): no grey seen, so not taken for empty
+    expect(promptBoxHintOnly(hint, hint, ">")).toBe(false);
+  });
+});

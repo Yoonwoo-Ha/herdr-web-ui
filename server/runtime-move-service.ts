@@ -3,7 +3,7 @@ import { chmodSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { HerdrRuntimeFacts, RuntimeName } from "../shared/machines.ts";
-import type { PaneInfo, PaneProcessInfo, SessionSnapshot } from "../shared/herdr-api.generated.ts";
+import type { AgentSessionInfo, PaneInfo, PaneProcessInfo, SessionSnapshot } from "../shared/herdr-api.generated.ts";
 import type { MovePlan, MovePlanResponse, MoveStatus, MoveStopAllOffer } from "../shared/runtime-move.ts";
 import { agentLaunch } from "./agent-launch.ts";
 import { beginPersonResume, OVIS_AGENT_LAUNCH_LABEL, storedSessionOfLaunch } from "./session-resume.ts";
@@ -20,6 +20,7 @@ import { moveUnavailable, planMove, storeResume, type MoveFacts } from "./runtim
 import { MoveLockUnsafe, takeMoveLock, type MoveLockHandle } from "./runtime-move-lock.ts";
 import { journalStatus, runMove, setAsideJournal, settleJournal, switchedMove, type MoveDestination, type MoveSource } from "./runtime-move-run.ts";
 import type { SessionHistoryOptions } from "./session-history.ts";
+import { resolveAgyStore } from "./agy-store.ts";
 
 const WAIT_LOOK_MS = 2_000;
 const FORCE_AFTER_MS = 3_000;
@@ -84,12 +85,41 @@ export interface MoveService {
 
 export type InputLane = <T>(paneId: string, task: () => T | Promise<T>) => Promise<T>;
 
+type AgyStoreOf = (pane: SessionSnapshot["panes"][number]) => Promise<{ session: string | null } | null>;
+
+/**
+ * An Agy started on a conversation (`agy --conversation <id>`) tells herdr that conversation only at its next turn:
+ * until then the pane names none, and the move would start it new. Its own store names it (agy-store.ts).
+ */
+async function agySession(pane: SessionSnapshot["panes"][number], store: AgyStoreOf): Promise<AgentSessionInfo | null> {
+  if (pane.agent !== "agy" || pane.agent_session) return pane.agent_session ?? null;
+  const own = await store(pane).catch(() => null);
+  return own?.session ? { source: "ovis:agy", agent: "agy", kind: "id", value: own.session } : null;
+}
+
+/** The snapshot with each Agy that herdr names no conversation for bound to the one its store names (agySession). */
+export async function withAgentSessions(snapshot: SessionSnapshot, store: AgyStoreOf = resolveAgyStore): Promise<SessionSnapshot> {
+  const found = new Map<string, AgentSessionInfo>();
+  await Promise.all(snapshot.panes.map(async (pane) => {
+    if (pane.agent !== "agy" || pane.agent_session) return;
+    const session = await agySession(pane, store);
+    if (session) found.set(pane.pane_id, session);
+  }));
+  return found.size === 0 ? snapshot : { ...snapshot, panes: snapshot.panes.map((pane) => found.has(pane.pane_id) ? { ...pane, agent_session: found.get(pane.pane_id)! } : pane) };
+}
+
+/** paneGet with an Agy bound as withAgentSessions does: what the plan read is what each step checks. */
+async function sessionAwarePane(paneId: string): Promise<Pick<PaneInfo, "agent" | "agent_status" | "agent_session">> {
+  const pane = await paneGet(paneId);
+  return pane.agent === "agy" && !pane.agent_session ? { ...pane, agent_session: await agySession(pane, resolveAgyStore) } : pane;
+}
+
 export function herdrSource(
   holdsPending: (paneId: string) => boolean,
   inputEmpty: MoveSource["inputEmpty"],
   lane: InputLane,
   prompt: typeof agentPrompt = agentPrompt,
-  read: (paneId: string) => Promise<Pick<PaneInfo, "agent" | "agent_status" | "agent_session">> = paneGet,
+  read: (paneId: string) => Promise<Pick<PaneInfo, "agent" | "agent_status" | "agent_session">> = sessionAwarePane,
 ): MoveSource {
   return {
     pane: async (paneId) => {
@@ -128,7 +158,7 @@ export function herdrSource(
       }
       return "sent";
     }),
-    runsConversation: async (agent, session) => (await sessionSnapshot()).panes.some((pane) => pane.agent === agent && pane.agent_session?.value === session),
+    runsConversation: async (agent, session) => (await withAgentSessions(await sessionSnapshot())).panes.some((pane) => pane.agent === agent && pane.agent_session?.value === session),
     start: async (paneId, argv) => {
       const started = await agentLaunch(paneId, { kind: argv[0]!, args: argv.slice(1) });
       if (!started.agent_started) throw new Error(started.error.message);
@@ -297,7 +327,7 @@ export function moveService(options: MoveServiceOptions): MoveService {
     inputEmpty: options.inputEmpty,
     holdsPending: options.holdsPending,
   };
-  const plan = async (): Promise<MovePlan> => planMove(await deps.snapshot(), facts);
+  const plan = async (): Promise<MovePlan> => planMove(await withAgentSessions(await deps.snapshot()), facts);
   let held: MoveLockHandle | null = null;
   const release = (): void => { const handle = held; held = null; handle?.release(); };
   const go = async (current: MovePlan): Promise<void> => {

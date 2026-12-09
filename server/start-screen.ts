@@ -160,6 +160,54 @@ function gjcScreen(lines: string[]): Screen {
  * and a missing or cut-off row names none.
  */
 const AGY_EFFORT = new RegExp(`^(?:${EFFORT}|extra-low)$`, "u");
+/**
+ * Whether the input box at the bottom of an agent's screen (Agy draws `>`) holds nothing: the
+ * last two full rules bound it, and between them stands the prompt mark alone. Null when no such box ends the screen
+ * (a dialog, a scrolled view, a panel), so the caller never takes an unread box for empty.
+ */
+const PROMPT_BOX_RULE = /^\s*─{10,}\s*$/u;
+export function promptBoxEmpty(screen: string, mark: ">" | "❯"): boolean | null {
+  const lines = screen.split("\n");
+  let bottom = lines.length - 1;
+  while (bottom >= 0 && !PROMPT_BOX_RULE.test(lines[bottom]!)) bottom--;
+  // the status rows under the box: Agy draws one
+  if (bottom < 0 || lines.slice(bottom + 1).filter((line) => line.trim() !== "").length > 4) return null;
+  let top = bottom - 1;
+  while (top >= 0 && !PROMPT_BOX_RULE.test(lines[top]!)) top--;
+  if (top < 0) return null;
+  const box = lines.slice(top + 1, bottom).filter((line) => line.trim() !== "");
+  if (box.length === 0 || !box[0]!.trimStart().startsWith(mark)) return null;
+  return box.length === 1 && box[0]!.trim() === mark;
+}
+
+/**
+ * Whether the one row of Agy's input box holds only its grey hint (`Auto mode: … (shift+tab to cycle)`,
+ * 256-color 8 after the `> ` mark), as a fresh Agy shows it: typed text is drawn in the default color. `ansi` is the
+ * same screen read with its colors; the row is matched by its text.
+ */
+export function promptBoxHintOnly(screen: string, ansi: string, mark: ">" | "❯"): boolean {
+  const lines = screen.split("\n");
+  let bottom = lines.length - 1;
+  while (bottom >= 0 && !PROMPT_BOX_RULE.test(lines[bottom]!)) bottom--;
+  let top = bottom - 1;
+  while (top >= 0 && !PROMPT_BOX_RULE.test(lines[top]!)) top--;
+  const box = top < 0 ? [] : lines.slice(top + 1, bottom).filter((line) => line.trim() !== "");
+  if (box.length !== 1 || !box[0]!.trimStart().startsWith(mark + " ")) return false;
+  const plain = (row: string) => row.replace(/\x1b\[[0-9;]*m/g, "").replace(/\r$/, "");
+  const row = ansi.split("\n").map((line) => line.replace(/\r$/, "")).reverse().find((line) => plain(line).trimEnd() === box[0]!.trimEnd());
+  if (row === undefined) return false;
+  const after = row.slice(row.indexOf(mark) + mark.length);
+  let grey = false, seen = false;
+  for (const part of after.split(/(\x1b\[[0-9;]*m)/)) {
+    const sgr = /^\x1b\[([0-9;]*)m$/.exec(part);
+    if (sgr) { const codes = sgr[1]!.split(";"); if (codes.includes("0") || sgr[1] === "") grey = false; if (/(^|;)(38;5;8|90|2)(;|$)/.test(sgr[1]!)) grey = true; continue; }
+    if (part.trim() === "") continue;
+    if (!grey) return false;
+    seen = true;
+  }
+  return seen;
+}
+
 /** While background tasks run, Agy (1.5.24) ends the status row with `· N task(s) · /tasks` */
 export const AGY_TASKS_SUFFIX = / · \d+ tasks?\(s\) · \/tasks\s*$/u;
 
