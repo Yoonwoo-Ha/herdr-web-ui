@@ -126,6 +126,24 @@ describe("runMove", () => {
   });
 });
 
+describe("runMove, an agent read busy for a moment", () => {
+  it("waits for it to settle back and goes on", async () => {
+    const { world, source, destination, options } = fakes();
+    world.herdr.set("c", { agent: "codex", status: "working", session: null, shellInFront: false });
+    let looks = 0;
+    const journal = await runMove(stateDir(), PORT, "m1", plan, source, destination, { ...options, pause: async () => { if (++looks === 2) world.herdr.set("c", { agent: "codex", status: "idle", session: null, shellInFront: false }); } });
+    expect(journal.state).toBe("committed");
+    expect(world.calls).toContain("herdr exit c /quit");
+  });
+
+  it("names the pane and the check when it stays busy", async () => {
+    const { world, source, destination, options } = fakes();
+    world.herdr.set("c", { agent: "codex", status: "working", session: null, shellInFront: false });
+    const journal = await runMove(stateDir(), PORT, "m1", plan, source, destination, options);
+    expect([journal.state, journal.reason, journal.detail]).toEqual(["rolled_back", "agent_busy", "c codex: herdr working"]);
+  });
+});
+
 describe("runMove, a conversation that does not reopen", () => {
   it("does not switch when a started agent is not running its conversation, and puts herdr back", async () => {
     const { world, source, destination, options } = fakes({ notResumed: "s1" });
