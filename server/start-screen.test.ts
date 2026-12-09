@@ -259,3 +259,15 @@ describe("Agy's input box, as the move reads it", () => {
     expect(promptBoxHintOnly(hint, hint, ">")).toBe(false);
   });
 });
+
+describe("OmO's input box, as the move reads it", () => {
+  const rule = "─".repeat(60);
+  const screen = (row: string) => ["answer", "", rule, row, rule, "~/proj • main • 71K/1M (7.1%) (auto)        (team) claude:medium", "(OmO) mem:proj done", ""].join("\n");
+
+  it("reads empty only when its mark stands alone in it", () => {
+    expect(promptBoxEmpty(screen("❯"), "❯")).toBe(true);
+    expect(promptBoxEmpty(screen("❯ draft"), "❯")).toBe(false);
+    // another agent's mark is no OmO box
+    expect(promptBoxEmpty(screen("❯"), ">")).toBeNull();
+  });
+});

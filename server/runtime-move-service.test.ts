@@ -1,4 +1,7 @@
-import { expect, it } from "bun:test";
+import { afterAll, expect, it } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { MovePane, MovePlan } from "../shared/runtime-move.ts";
 import { HerdrError } from "./herdr/client.ts";
 import { herdrSource, sameShape, withAgentSessions } from "./runtime-move-service.ts";
@@ -120,7 +123,36 @@ it("binds an Agy herdr names no conversation for to the one its store names, and
   const herdr = { source: "herdr:antigravity_cli", agent: "agy", kind: "id", value: "from-herdr" };
   const snapshot = { workspaces: [], tabs: [], layouts: [], agents: [], panes: [pane("fresh", "agy"), pane("known", "agy", herdr), pane("lost", "agy"), pane("shell", null)] } as never;
   const asked: string[] = [];
-  const bound = await withAgentSessions(snapshot, async (each) => { asked.push(each.pane_id); return each.pane_id === "fresh" ? { session: "c1" } : null; });
+  const bound = await withAgentSessions(snapshot, { agyStore: async (each) => { asked.push(each.pane_id); return each.pane_id === "fresh" ? { session: "c1" } : null; }, runsOmo: async () => false, omoSessionPath: async () => null });
   expect(bound.panes.map((each) => [each.pane_id, each.agent_session?.value ?? null])).toEqual([["fresh", "c1"], ["known", "from-herdr"], ["lost", null], ["shell", null]]);
   expect(asked.sort()).toEqual(["fresh", "lost"]);
+});
+
+const sessions = mkdtempSync(join(tmpdir(), "ovis-move-omo-"));
+afterAll(() => rmSync(sessions, { recursive: true, force: true }));
+
+it("names an OmO pane omo and binds it to the session its file names, whatever herdr calls it", async () => {
+  const file = join(sessions, "2026-12-09T09-33-26-030Z_s-omo.jsonl");
+  writeFileSync(file, JSON.stringify({ type: "session", version: 3, id: "s-omo", cwd: "/w" }) + "\n" + JSON.stringify({ type: "message" }) + "\n");
+  const pane = (pane_id: string, agent: string | null) => ({ pane_id, agent, agent_status: "idle", agent_session: null, tab_id: "t1", workspace_id: "w1", cwd: "/w" }) as never;
+  const snapshot = { workspaces: [], tabs: [], layouts: [], agents: [{ pane_id: "omo", agent: "pi" }, { pane_id: "child", agent: "claude" }] as never, panes: [pane("omo", "pi"), pane("child", "claude"), pane("unbound", "pi"), pane("pi", "pi")] } as never;
+  const bound = await withAgentSessions(snapshot, {
+    agyStore: async () => null,
+    runsOmo: async (id) => id !== "pi",
+    omoSessionPath: async (id) => id === "unbound" ? null : file,
+  });
+  expect(bound.panes.map((each) => [each.pane_id, each.agent, each.agent_session?.value ?? null])).toEqual([["omo", "omo", "s-omo"], ["child", "omo", "s-omo"], ["unbound", "omo", null], ["pi", "pi", null]]);
+  expect(bound.agents.map((each) => each.agent)).toEqual(["omo", "omo"]);
+});
+
+it("types OmO's exit into its box instead of herdr's agent.prompt, which refuses an OmO pane", async () => {
+  const prompted: string[] = [];
+  const typed: string[] = [];
+  const omo = async () => ({ agent: "omo", agent_status: "idle" as const, agent_session: { value: "s-omo" } as never });
+  const source = herdrSource(() => false, async () => true, inline, async (pane, text) => { prompted.push(`${pane} ${text}`); }, omo, async (pane, text) => { typed.push(`${pane} ${text}`); });
+  expect(await source.sendExit("p1", "omo", "s-omo", "/quit")).toBe("sent");
+  expect([prompted, typed]).toEqual([[], ["p1 /quit"]]);
+  const claude = herdrSource(() => false, async () => true, inline, async (pane, text) => { prompted.push(`${pane} ${text}`); }, idle, async (pane, text) => { typed.push(`${pane} ${text}`); });
+  expect(await claude.sendExit("p2", "claude", "s1", "/exit")).toBe("sent");
+  expect([prompted, typed]).toEqual([["p2 /exit"], ["p1 /quit"]]);
 });
