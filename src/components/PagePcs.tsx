@@ -293,6 +293,7 @@ export function useMachineRow() {
   const pageRow = usePagePcRow();
   return (machine: Parameters<typeof pcSession>[0] & Pick<Machine, "id" | "relay" | "server_id">, facts: Omit<PcRowFacts, "session"> = {}) => pageRow((machine.id === "local" ? page.ownPc : null) ?? machine.relay?.server_id ?? machine.server_id, {
     session: (machine.id === "local" ? page.ownSession : undefined) ?? pcSession(machine),
+    accountFallback: page.desktop?.fallbackFor(machine.id),
     // a removal is this device's own way to the PC: a tree another PC's server holds to it is that server's connection
     ...(otherPcServer(machine.id) === null && !isWindowPc(machine.id) ? { removed: false } : {}),
     ...facts,

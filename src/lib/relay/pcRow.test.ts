@@ -59,6 +59,21 @@ it("offers Check again on a session in error only where the page can check or re
   expect(pcRow({ session: { ...error, errorState: false, state: "connected" }, canRecheck: true, retrySession: true }).actions.recheck).toBe(false);
 });
 
+it("shows reconnection instead of a failed pairing while the account takes over", () => {
+  const facts = {
+    session: { resting: false, errorState: true, state: "error" as const, away: null, update: false },
+    accountFallback: true,
+    canRecheck: true,
+    retrySession: true,
+  };
+  expect(pcRow(facts)).toMatchObject({ word: "reconnecting", actions: { recheck: false } });
+  expect(pcRow({ ...facts, accountFallback: false })).toMatchObject({ word: "failed", actions: { recheck: true } });
+  expect(pcRow({ ...facts, removed: true }).word).toBe("removed");
+  expect(pcRow({ ...facts, probe: { kind: "offline", reason: "pc" } }).word).toBe("off");
+  const unreachable = { ...facts.session, errorState: false, state: "reconnecting" as const, away: "unreachable" as const };
+  expect(pcRow({ ...facts, session: unreachable }).word).toBe("failed");
+});
+
 it("words a folded tree's PC as its check found it, and as a link row with no check before one answers", () => {
   const resting = { resting: true, errorState: false, state: "disconnected" as const, away: null, update: false };
   expect(pcRow({ session: resting, probe: { kind: "answered", route: "relay", rttMs: 9 } }).word).toBe("on");

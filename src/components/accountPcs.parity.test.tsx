@@ -158,7 +158,7 @@ it("lists the same account-only PCs with their checked words in the sidebar, My 
     const desk: Machine = { id: "desk", name: "Desk", kind: "relay", enabled: true, state: "connected", error: null, snapshot: null,
       relay: { server_id: "b".repeat(32), relay: "wss://relay.example" } };
     const lab = { server_id: "c".repeat(32), name: "Lab" };
-    await draw([...machines, desk], { pcs: [lab], status: new Map(), failures: new Map(), accountOff: new Set(), account: "acct", signInAgain: null, recheck: noop, remove: noop, restore: noop });
+    await draw([...machines, desk], { fallbackFor: () => false, pcs: [lab], status: new Map(), failures: new Map(), accountOff: new Set(), account: "acct", signInAgain: null, recheck: noop, remove: noop, restore: noop });
     expect(page.container.querySelectorAll(".account-pc-group, .my-pcs [data-account-pc]")).toHaveLength(0);
     expect([...page.container.querySelectorAll(".my-pcs .settings-label")].map(label => label.firstChild?.textContent)).toEqual(["Desk", "Lab"]);
     expect([...page.container.querySelectorAll("[data-orbit-node]")].map(node => node.getAttribute("data-orbit-node")).sort()).toEqual([`account:${pcs[0]?.server_id}`, `account:${lab.server_id}`]);

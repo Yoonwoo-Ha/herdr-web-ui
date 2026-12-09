@@ -25,7 +25,7 @@ it.each([
     const pc: MyPc = { server_id: id, name, listed: true, joined: true, paired: false, linked: false, offline: false, outdated: false, added_at: null, last_seen_at: null };
     const actions: string[] = [];
     const desktop: DesktopKeyPcs = {
-      account, pcs: [pc], signInAgain: null, accountOff: new Set(),
+      account, pcs: [pc], signInAgain: null, accountOff: new Set(), fallbackFor: () => false,
       status: new Map([[id, { kind: "answered", route: "relay", rttMs: 3 }]]),
       failures: state === "failed" ? new Map([[id, "pc-unresponsive"]]) : new Map(),
       remove: noop, restore: (key) => actions.push(`restore:${key}`), recheck: (key) => actions.push(`recheck:${key}`),

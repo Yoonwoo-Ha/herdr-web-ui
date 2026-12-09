@@ -44,6 +44,7 @@ const accountPc = (name: string, serverId: string): MyPc => ({ server_id: server
 const ownWindow = (listed: readonly MyPc[]): DesktopKeyPcs => ({
   account: "acct", pcs: listed, signInAgain: null, accountOff: new Set(listed.map((pc) => pc.server_id)),
   status: new Map(listed.map((pc) => [pc.server_id, off])), failures: new Map(), remove: noop, restore: noop, recheck: noop,
+  fallbackFor: () => false,
 });
 
 const GLOBALS = ["ResizeObserver", "MutationObserver", "CSS", "Element", "HTMLElement", "SVGElement", "requestAnimationFrame", "__HERDR_TEST_HOOKS__", "__APP_VERSION__"] as const;

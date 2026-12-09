@@ -121,7 +121,7 @@ it("keeps the remaining twin's name tail when the other twin becomes a removed d
   const current = [first];
   const fetched = spyOn(Api, "fetchMachines").mockResolvedValue(current);
   const noop = () => {};
-  const desktop = { account: "acct", pcs: twins, status: new Map(), failures: new Map(), accountOff: new Set<string>(), signInAgain: null, recheck: noop, restore: noop, remove: noop };
+  const desktop = { account: "acct", pcs: twins, status: new Map(), failures: new Map(), accountOff: new Set<string>(), signInAgain: null, recheck: noop, restore: noop, remove: noop, fallbackFor: () => false };
   try {
     page.window.localStorage.setItem("ovis:removed-pcs", JSON.stringify([{ server_id: second.server_id, why: "here", account: "acct", at: 1 }]));
     await page.render(<SettingsProvider><PagePcs shown machines={current} desktop={desktop}>

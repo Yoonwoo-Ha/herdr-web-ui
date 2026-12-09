@@ -93,6 +93,7 @@ export interface DesktopKeyPcs {
   readonly status: ReadonlyMap<string, PcStatus>;
   readonly failures: ReadonlyMap<string, RelayFailure>;
   readonly awaitingRegistration?: ReadonlySet<string>;
+  readonly fallbackFor: (machineId: string) => boolean;
   /** the PCs the account has not heard from lately (AccountTarget `off`): off until a check finds them (pcReachability) */
   readonly accountOff: ReadonlySet<string>;
   readonly recheck: (serverId: string) => void;
@@ -307,6 +308,7 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
     status,
     failures: tunnels.failures,
     awaitingRegistration: tunnels.awaitingRegistration,
+    fallbackFor: tunnels.fallbackFor,
     accountOff,
     recheck: (serverId) => {
       // a PC whose roster did not come answers its checks all the same: the press offers it again, beside a new check

@@ -21,6 +21,8 @@ export interface PcRowFacts {
   readonly probe?: PcStatus | undefined;
   /** The desktop open expired before the server listed the tunnel; its retry has no verdict yet. */
   readonly awaitingRegistration?: boolean | undefined;
+  /** A refused saved pairing is being replaced by an account-key open, not waiting for a new pairing. */
+  readonly accountFallback?: boolean | undefined;
   /** A pairing's current version observation. A definitive check also outranks an older directory read of that pairing. */
   readonly savedOutdated?: boolean;
   /** removed here, or this device removed by the PC (removedPcs): the row says Removed whatever else it knows */
@@ -78,6 +80,8 @@ function rowWord(facts: PcRowFacts, reach: PcReachability["reach"], firstCheck: 
     // its login waits on the person's approval: neither a failure nor a try that is still under way
     if (facts.session.approval && facts.session.state !== "connected") return "approval";
     if (facts.session.away) return facts.session.away === "off" ? "off" : "failed";
+    // after the server's own reason: the account key's try replaces only the refused pairing's error, never a reason it knows
+    if (facts.accountFallback && facts.session.state !== "connected") return "reconnecting";
     switch (facts.session.state) {
       case "connected": return "on";
       case "disconnected": return "disconnected";
