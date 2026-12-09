@@ -104,6 +104,10 @@ describe("deleting the account from Settings", () => {
     await page.close();
     setTransport(nativeTransport);
     mock.restore();
+    // bun's restore leaves the instance an own `session` holding the original (the spy in "asks nothing after Manage account closed"),
+    // which would hide a later test file's spy on AccountService.prototype in the same process
+    const { indexedAccountService } = await import("../lib/account/service.ts");
+    Reflect.deleteProperty(indexedAccountService, "session");
     for (const [key, descriptor] of descriptors) {
       if (descriptor) Object.defineProperty(globalThis, key, descriptor);
       else Reflect.deleteProperty(globalThis, key);

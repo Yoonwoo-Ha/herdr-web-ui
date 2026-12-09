@@ -33,6 +33,9 @@ beforeEach(() => {
 afterEach(async () => {
   extraRows = [];
   for (const spy of spies.splice(0)) spy.mockRestore();
+  // bun's mockRestore leaves the instance an own `session` holding the original, which would hide a later test
+  // file's spy on AccountService.prototype in the same process: the service goes back to the prototype's method
+  Reflect.deleteProperty(indexedAccountService, "session");
   await page.close();
   if (htmlElement) Object.defineProperty(globalThis, "HTMLElement", htmlElement);
   else Reflect.deleteProperty(globalThis, "HTMLElement");
