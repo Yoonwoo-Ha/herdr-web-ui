@@ -1,4 +1,4 @@
-import { Bot, Lock, MessageSquare, MessagesSquare, MousePointer2, NotebookPen, Server, Tags } from "lucide-react";
+import { Bot, Lock, MessageSquare, MessagesSquare, MousePointer2, Server, Tags } from "lucide-react";
 
 import { useSettings } from "../lib/settings.ts";
 import { useT } from "../lib/i18n.ts";
@@ -22,9 +22,6 @@ export function ExperimentalPage() {
         <SettingsRow label={t("Codex panes: let Codex select and scroll")} icon={MousePointer2} reset={["codexDrag"]} description={t("On this device, a drag in a Codex pane goes to Codex, which selects through its whole history and scrolls while the drag is held past the edge. On herdr's TUI, Codex's own copy does not reach this device's clipboard; Shift+drag (Option+drag on a Mac) still selects and copies in Ovis.")}>
           <Toggle label={t("Codex panes: let Codex select and scroll")} checked={settings.codexDrag} onChange={(codexDrag) => update({ codexDrag })} />
         </SettingsRow>
-      <SettingsRow label={t("Memory|notes")} icon={NotebookPen} description={t("On this device, adds the Memory page to Settings: notes kept for your agents, which agents do not get yet.")} reset={["memoryNotes"]}>
-        <Toggle label={t("Memory|notes")} checked={settings.memoryNotes} onChange={(memoryNotes) => update({ memoryNotes })} />
-      </SettingsRow>
     </SettingsGroup>
     {/* one agent's own experiments, moved here from its row on Agents */}
     <SettingsGroup title={t("Agents")} section="experimental-agents" heading>

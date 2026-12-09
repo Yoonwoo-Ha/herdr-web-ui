@@ -328,8 +328,7 @@ async function foldedGroups(browser: import("playwright-core").Browser, url: str
       await more.locator("> summary").click();
       await panel.getByRole("switch", { name: "Background workspaces apart", exact: true }).waitFor();
       assert.equal(await panel.getByRole("switch", { name: "Show the sidebar on hover", exact: true }).count(), width === 390 ? 0 : 1, `${width}px: the hover peek is offered only with a pointer`);
-      // Memory waits behind its Experimental switch, and a phone has no keyboard for Shortcuts
-      assert.equal(await dialog.getByRole("tab", { name: "Memory", exact: true }).count(), 0, `${width}px: no Memory page`);
+      // a phone has no keyboard for Shortcuts
       assert.equal(await dialog.getByRole("tab", { name: "Shortcuts", exact: true }).count(), width === 390 ? 0 : 1, `${width}px: Shortcuts only beside a keyboard`);
 
       await closeSettings(page);

@@ -636,7 +636,6 @@
   "server/machines-account-pc-check.test.ts": 0,
   "server/machines-account-pc-failure.test.ts": 0,
   "server/machines-local-timeout.test.ts": 0,
-  "server/memory/secrets.test.ts": 0,
   "server/mirror-input.test.ts": 0,
   "server/omo-identity.test.ts": 0,
   "server/omo-state-dir.test.ts": 0,

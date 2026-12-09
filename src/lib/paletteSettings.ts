@@ -1,6 +1,6 @@
 import type { Translate } from "./i18n.ts";
 
-export type SettingsPageId = "appearance" | "chat" | "terminal" | "alerts" | "agents" | "memory" | "shortcuts" | "permissions" | "models" | "usage" | "runtime" | "environments" | "experimental" | "about";
+export type SettingsPageId = "appearance" | "chat" | "terminal" | "alerts" | "agents" | "shortcuts" | "permissions" | "models" | "usage" | "runtime" | "environments" | "experimental" | "about";
 
 export interface SettingsPageEntry {
   id: SettingsPageId;
@@ -21,14 +21,13 @@ export function settingsPageEntries(t: Translate): SettingsPageEntry[] {
     { id: "terminal", label: t("Terminal"), aliases: t("terminal key bar keyboard clipboard") },
     { id: "alerts", label: t("Alerts"), aliases: t("notifications sound push bell needs input finished") },
     { id: "agents", label: t("Agents"), aliases: [t("agents hooks claude codex install"), t("Agent integrations")].join(" ") },
-    { id: "memory", label: t("Memory|notes"), aliases: t("notes remember agents confirm") },
     { id: "shortcuts", label: t("Shortcuts"), aliases: t("keyboard keys bindings hotkeys") },
     { id: "permissions", label: t("Permissions"), aliases: [t("Permission mode"), t("Sandbox and approvals"), t("Ask before shell commands"), t("Skip confirmations for every agent")].join(" ") },
     { id: "models", label: t("Models"), aliases: [t("Model"), t("Effort")].join(" ") },
     { id: "usage", label: t("Usage"), aliases: [t("Plan limits"), t("Subscription usage"), t("plan limits quota meters")].join(" ") },
     { id: "runtime", label: t("Runtime"), aliases: [t("Terminal runtime"), t("In use")].join(" ") },
     { id: "environments", label: t("PCs & devices"), aliases: [t("Connect devices"), t("Other PCs"), t("Add PC"), t("Show in sidebar"), t("phone install keep screen on app")].join(" ") },
-    { id: "experimental", label: t("Experimental"), aliases: `${t("Start a replaced server again")} ${t("Named agent groups")} ${t("Lock pinned agents")} ${t("Codex panes: let Codex select and scroll")} ${t("OMP: side conversations chip")} ${t("Memory|notes")}` },
+    { id: "experimental", label: t("Experimental"), aliases: `${t("Start a replaced server again")} ${t("Named agent groups")} ${t("Lock pinned agents")} ${t("Codex panes: let Codex select and scroll")} ${t("OMP: side conversations chip")}` },
     { id: "about", label: t("About"), aliases: t("version update release herdr") },
     { id: "chat", section: "voice", label: t("Voice input"), aliases: t("dictation microphone speech openai") },
     { id: "chat", section: "voice-more", label: t("Dictation language"), aliases: "" },

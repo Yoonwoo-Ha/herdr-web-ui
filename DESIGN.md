@@ -146,8 +146,7 @@ The glass and alias tokens are expressions over the palette above:
 
 ### Notice tint
 
-`--notice-tint` is the surface of a Settings part that needs the user (`.settings-steps`,
-`.settings-tab-count`, `.memory-inbox-row`, and `.memory-chip` when `.is-warn` or `.is-changed`): `--notice` mixed over `--bg-panel`,
+`--notice-tint` is the surface of a Settings part that needs the user (`.settings-steps`): `--notice` mixed over `--bg-panel`,
 12% in dark and 6% in light, rounded once to an opaque colour. Text on it (`--notice`, `--text`,
 `--text-strong`) is at least 4.5:1 in every theme. It is not one of the runtime roles in
 `src/lib/themeRoles.ts`; `src/lib/themeDerive.ts` derives it for an imported theme.

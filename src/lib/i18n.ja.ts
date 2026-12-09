@@ -20,7 +20,6 @@ import { PALETTE_JA } from "./i18n/palette.ja.ts";
 import { RELAY_JA } from "./i18n/relay.ja.ts";
 import { DASHBOARD_JA } from "./i18n/dashboard.ja.ts";
 import { RUNTIME_MOVE_JA } from "./i18n/runtime-move.ja.ts";
-import { MEMORY_JA } from "./i18n/memory.ja.ts";
 import { APP_NAMES_JA } from "./i18n/app-names.ts";
 
 /**
@@ -721,11 +720,6 @@ const BASE: Record<string, string> = {
   "Show QR code": "QR コードを表示",
   "Address": "アドレス",
   "Disconnect": "切断",
-  "Confirm": "確認",
-  "Project": "プロジェクト",
-  "Add a note": "メモを追加",
-  "Note": "メモ",
-  "Memory|notes": "メモリー",
   "History": "履歴",
   "Paste": "貼り付け",
   "Not pasted: the terminal is not ready.": "未貼り付け: ターミナルの準備ができていません。",
@@ -762,7 +756,6 @@ export const JA_PARTS: Record<string, Record<string, string>> = {
   relay: RELAY_JA,
   dashboard: DASHBOARD_JA,
   "runtime-move": RUNTIME_MOVE_JA,
-  memory: MEMORY_JA,
 };
 
 export const JA: Record<string, string> = Object.assign({}, ...Object.values(JA_PARTS));

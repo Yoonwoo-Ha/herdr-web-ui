@@ -1,8 +1,7 @@
 import { useMemo } from "react";
-import { Bell, Bot, Cpu, FlaskConical, Gauge, Info, Keyboard, Layers, MessageSquare, NotebookPen, Palette, Server, ShieldCheck, SquareTerminal, type LucideIcon } from "lucide-react";
+import { Bell, Bot, Cpu, FlaskConical, Gauge, Info, Keyboard, Layers, MessageSquare, Palette, Server, ShieldCheck, SquareTerminal, type LucideIcon } from "lucide-react";
 
 import type { SettingsPageId } from "./paletteSettings.ts";
-import { useSettings } from "./settings.ts";
 import { useTouchPhone } from "../components/SettingsControls.tsx";
 
 export type SettingsPage = SettingsPageId;
@@ -20,16 +19,14 @@ export const SETTINGS_PAGES: readonly { id: SettingsPage; icon: LucideIcon; grou
   { id: "permissions", icon: ShieldCheck, group: "agents" },
   { id: "models", icon: Cpu, group: "agents" },
   { id: "usage", icon: Gauge, group: "agents" },
-  { id: "memory", icon: NotebookPen, group: "agents" },
   { id: "runtime", icon: Layers, group: "connections" },
   { id: "environments", icon: Server, group: "connections" },
   { id: "experimental", icon: FlaskConical, group: "more" },
   { id: "about", icon: Info, group: "more" },
 ];
 
-/** The pages this device lists: Memory once its Experimental switch is on, no Shortcuts on a phone. */
+/** The pages this device lists: no Shortcuts on a phone. */
 export function useSettingsPages(): readonly { id: SettingsPage; icon: LucideIcon; group: PageGroup }[] {
-  const { settings } = useSettings();
   const phone = useTouchPhone();
-  return useMemo(() => SETTINGS_PAGES.filter(({ id }) => (id !== "memory" || settings.memoryNotes) && (id !== "shortcuts" || !phone)), [settings.memoryNotes, phone]);
+  return useMemo(() => SETTINGS_PAGES.filter(({ id }) => id !== "shortcuts" || !phone), [phone]);
 }

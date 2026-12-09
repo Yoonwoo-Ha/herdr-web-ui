@@ -20,7 +20,6 @@ import { PALETTE_ZH } from "./i18n/palette.zh.ts";
 import { RELAY_ZH } from "./i18n/relay.zh.ts";
 import { DASHBOARD_ZH } from "./i18n/dashboard.zh.ts";
 import { RUNTIME_MOVE_ZH } from "./i18n/runtime-move.zh.ts";
-import { MEMORY_ZH } from "./i18n/memory.zh.ts";
 import { APP_NAMES_ZH } from "./i18n/app-names.ts";
 
 /**
@@ -726,11 +725,6 @@ const BASE: Record<string, string> = {
   "Show QR code": "显示二维码",
   "Address": "地址",
   "Disconnect": "断开连接",
-  "Confirm": "确认",
-  "Project": "项目",
-  "Add a note": "添加备注",
-  "Note": "备注",
-  "Memory|notes": "记忆",
   "History": "历史",
   "Paste": "粘贴",
   "Not pasted: the terminal is not ready.": "未粘贴：终端尚未就绪。",
@@ -767,7 +761,6 @@ export const ZH_PARTS: Record<string, Record<string, string>> = {
   relay: RELAY_ZH,
   dashboard: DASHBOARD_ZH,
   "runtime-move": RUNTIME_MOVE_ZH,
-  memory: MEMORY_ZH,
 };
 
 export const ZH: Record<string, string> = Object.assign({}, ...Object.values(ZH_PARTS));
