@@ -116,10 +116,6 @@ export async function linkThisDevice(options: { fetch: PcFetch; device: RelayDev
   });
 }
 
-// The old server PC-to-PC contract still imports these names; no app path calls them.
-export { approveJoin, vouchedAdmission } from "./legacyJoinContract.ts";
-
-
 type KnownDevices = Readonly<Record<string, AddRecord | RemoveRecord>>;
 
 /** `known` with `record` for its key, unless a record signed later is there (a removal wins a tie). */

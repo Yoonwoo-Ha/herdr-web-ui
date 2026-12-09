@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { startBunRelay } from "../relay/bun.ts";
 import { FakeAccountService } from "../shared/account-service-fake.ts";
-import { approveJoin, vouchedAdmission } from "../src/lib/account/join.ts";
 import { AccountService } from "../src/lib/account/service.ts";
 import { memoryAccountStore } from "../src/lib/account/store.ts";
 import { vouchedPcName } from "../src/lib/account/vouched-pc.ts";
@@ -183,10 +182,7 @@ it("adds a PC of the account with one member tap, announces its watch row, and p
   })) } };
   const shownPc = await vouchedPcName(account, { ...request, through: pc.server_id }, evidence);
   expect(shownPc).toBe("Source PC");
-  await approveJoin({ service: account, request, through: pc.server_id, pc: evidence, shownPc,
-    shown: vouchedAdmission(await account.recentAdmissions(), pc.server_id, request.key, Date.now()) ?? null,
-    decide: async (answer, digits) => { expect(digits).toBeUndefined(); expect(await member0.decide(request.id, answer, digits)).toBe(200); },
-    admit: async () => { throw new Error("The PC must not become an account member"); } });
+  expect(await member0.decide(request.id, "approve")).toBe(200);
   const { machine } = await next();
   expect(machine).toMatchObject({ kind: "relay", name: "Desk", relay: { server_id: pc.server_id } });
 

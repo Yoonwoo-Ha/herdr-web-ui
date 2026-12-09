@@ -1573,45 +1573,6 @@ async function linkCommand(args: readonly string[]): Promise<number> {
   });
 }
 
-/** `ovis join` (scripts/plugin-join.ts): this PC joins an account with an invite, through the same add as `ovis add`. */
-async function joinCommand(args: readonly string[]): Promise<number> {
-  const [{ absoluteInviteFile, join: joinPc, INVITE_READ_MAX, readInviteFile }, { linkSettings }] = await Promise.all([import("./plugin-join.ts"), import("./plugin-link.ts")]);
-  const active = activePluginScript(ROOT, port, APP_STATE_DIR);
-  // the release runs in its own folder: a relative invite file is named from here
-  if (active !== join(resolve(ROOT), "scripts", "plugin.ts") && resolve(active) !== resolve(import.meta.filename)) return await handOn(active, ["join", ...absoluteInviteFile(args, process.cwd())]);
-  // Ctrl+C ends the run from here on, while the invite is read too (handOn passes signals on to a release instead)
-  const signal = stopOnSignals();
-  const running = await health();
-  const headers: Record<string, string> = {};
-  if ((env["OVIS_TOKEN"] ?? "") !== "") headers["authorization"] = `Bearer ${env["OVIS_TOKEN"]}`;
-  const json = args.includes("--json");
-  return joinPc(args, {
-    ...ownerCalls(), headers, signal, running,
-    accountService: accountServiceOrigin(env["OVIS_ACCOUNT_SERVICE_URL"] ?? DEFAULT_ACCOUNT_SERVICE),
-    ...linkSettings(env),
-    out: (text) => process.stdout.write(text),
-    err: (text) => process.stderr.write(text),
-    lines: console[Symbol.asyncIterator](),
-    terminal: process.stdin.isTTY === true,
-    discard: discardTyped,
-    // what a person reads goes to stderr with --json: that is where the question is asked
-    isTty: (json ? process.stderr : process.stdout).isTTY === true,
-    // the caller's own environment only: an invite belongs in no settings file
-    ...process.env["OVIS_INVITE"] === undefined ? {} : { inviteEnv: process.env["OVIS_INVITE"] },
-    readFile: readInviteFile,
-    readStdin: async () => {
-      const chunks: Uint8Array[] = [];
-      let size = 0;
-      for await (const chunk of Bun.stdin.stream()) {
-        chunks.push(chunk);
-        size += chunk.length;
-        if (size > INVITE_READ_MAX) break;
-      }
-      return Buffer.concat(chunks).toString("utf8");
-    },
-  });
-}
-
 /**
  * When Tailscale runs on this PC but does not yet serve the app, this is the one place that changes it:
  * `tailscale serve` of the app's port on the first free HTTPS port, or only on the one
@@ -1942,7 +1903,6 @@ export async function runPlugin(): Promise<void> {
     case "status": process.exit(await status(args));
     case "pair": process.exit(await pair(args));
     case "link": process.exit(await linkCommand(args));
-    case "join": process.exit(await joinCommand(args));
     case "logout": process.exit(await logout());
     case "phone": process.exit(await phone());
     case "phone-setup": process.exit(await phoneSetup());

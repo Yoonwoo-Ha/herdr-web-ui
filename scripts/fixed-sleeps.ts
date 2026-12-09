@@ -33,7 +33,7 @@ const BOUND = /Date\.now\(\)|performance\.now\(\)|[Dd]eadline|\b\w+\s*<=?\s*(?:\
 const MARKER = /\/\/\s*fixed wait:\s*\S/;
 
 export const sleepFiles = (): string[] => files("{server,src,shared,scripts,site,telemetry,tui}/**/*.{ts,tsx,mjs,js}")
-  .filter((file) => !file.startsWith("scripts/film/") && !file.startsWith("scripts/readme-media/") && file !== "scripts/fixed-sleeps.ts" && file !== "scripts/conventions.test.ts");
+  .filter((file) => file !== "scripts/fixed-sleeps.ts" && file !== "scripts/conventions.test.ts");
 
 /** The innermost loop whose braces hold `at`: its condition line (a do's `while`) and body. Null outside one, or in a function inside one. */
 function loopAround(code: string, at: number): { head: string; body: string } | null {

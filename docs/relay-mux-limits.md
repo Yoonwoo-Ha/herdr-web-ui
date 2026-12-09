@@ -103,13 +103,6 @@ socket buffers, or whole-file blobs owned by the application.
 ## Reproduce
 
 ```sh
-# Discrete-event clock; no wall-clock sleeps. All 0/20/50/100 ms RTT rows.
-bun scripts/relay-mux-benchmark.ts
-bun scripts/relay-mux-benchmark.ts --base64
-
-# Separate real-clock run of the same FIFO model; timers and host load affect it.
-timeout 1200 bun scripts/relay-mux-benchmark.ts --real
-
 # Deterministic acceptance and original credit/fairness/isolation/deadlock tests.
 bun test shared/relay-mux-throughput.test.ts shared/relay-mux-engine.test.ts
 ```

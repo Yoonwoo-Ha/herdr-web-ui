@@ -66,6 +66,13 @@ export function isAccountKeyEncoding(text: unknown): text is string {
   return bytes.length === SPKI_BYTES && toBase64Url(bytes) === text && SPKI_PREFIX.every((byte, index) => bytes[index] === byte);
 }
 
+const ACCOUNT_FORM = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** An account's id as the account service writes it: 1 to 64 of `A-Z a-z 0-9 _ -`. */
+export function isAccountId(text: string): boolean {
+  return ACCOUNT_FORM.test(text);
+}
+
 const ISO_MS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 /** A time as this PC writes it: a four-digit-year ISO string with milliseconds that reads back as itself. */
@@ -73,7 +80,7 @@ export function isIsoTime(v: unknown): v is string {
   return typeof v === "string" && ISO_MS.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString() === v;
 }
 const checks: Record<string, (value: unknown) => boolean> = {
-  account: (v) => typeof v === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(v),
+  account: (v) => typeof v === "string" && isAccountId(v),
   key: isAccountKeyEncoding,
   signer: isAccountKeyEncoding,
   old_key: isAccountKeyEncoding,

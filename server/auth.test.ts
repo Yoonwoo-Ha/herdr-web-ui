@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { AUTH_CLIENTS_MAX, authClient, deviceCookieValue, forgetAuthAttempts, handleAuthRequest, isAuthenticated, isSecureRequest, parseCookies, presentedToken, recordPresentedTokenFailure, sharedFailuresSize } from "./auth.ts";
+import { AUTH_CLIENTS_MAX, authClient, forgetAuthAttempts, handleAuthRequest, isSecureRequest, presentedToken, recordPresentedTokenFailure, sharedFailuresSize } from "./auth.ts";
 import { sameOrigin } from "./machine-security.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "herdr-auth-"));
@@ -195,34 +195,4 @@ describe("sameOrigin", () => {
     expect(sameOrigin(new Request("http://host/api/machines/local/workspace/create", { method: "POST", headers: page }))).toBe(false);
   });
 
-});
-
-describe("the cookies a browser signed in before the rename holds", () => {
-  afterEach(() => forgetAuthAttempts());
-
-  it("still sign it in, and a wrong one still counts as wrong", () => {
-    const legacy = (value: string): Request => new Request("http://h/api/health", { headers: { cookie: `herdr_web_token=${value}` } });
-    expect(isAuthenticated(legacy(TOKEN), TOKEN)).toBe(true);
-    expect(isAuthenticated(legacy("guess"), TOKEN)).toBe(false);
-    expect(presentedToken(legacy("guess"), TOKEN, "100.64.0.20")).toBe("wrong");
-  });
-
-  it("name a paired device, the new name first", () => {
-    expect(deviceCookieValue(parseCookies("herdr_web_device=old"))).toBe("old");
-    expect(deviceCookieValue(parseCookies("herdr_web_device=old; ovis_device=new"))).toBe("new");
-  });
-
-  it("mark a request as session-bearing, so a forged mutation is refused", () => {
-    expect(sameOrigin(new Request("http://host/api/pane/close", { method: "POST", headers: { cookie: "herdr_web_token=abc" } }))).toBe(false);
-    expect(sameOrigin(new Request("http://host/api/pane/close", { method: "POST", headers: { cookie: "herdr_web_device=def" } }))).toBe(false);
-  });
-
-  it("are replaced at sign-in and cleared at sign-out", async () => {
-    const signIn = await handleAuthRequest(new Request("http://h/api/auth", { method: "POST", body: JSON.stringify({ token: TOKEN }) }), TOKEN, "100.64.0.21");
-    const set = signIn.headers.getSetCookie();
-    expect(set.some((cookie) => cookie.startsWith(`ovis_token=${TOKEN};`))).toBe(true);
-    expect(set).toContain("herdr_web_token=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0");
-    const signOut = await handleAuthRequest(new Request("http://h/api/auth", { method: "DELETE" }), TOKEN);
-    expect(signOut.headers.getSetCookie().map((cookie) => cookie.split("=")[0]).sort()).toEqual(["herdr_web_device", "herdr_web_token", "ovis_device", "ovis_token"]);
-  });
 });

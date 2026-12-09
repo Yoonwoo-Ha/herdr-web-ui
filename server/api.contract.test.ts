@@ -1,6 +1,6 @@
 import type { SystemReport } from "../shared/system.ts";
 import { describe, expect, it, beforeAll, afterAll, spyOn } from "bun:test";
-import { CLEAR_LEGACY_DEVICE_COOKIE, DEVICE_COOKIE_CLEARED } from "./auth.ts";
+import { DEVICE_COOKIE_CLEARED } from "./auth.ts";
 import { Database } from "bun:sqlite";
 import { appendFileSync, chmodSync, closeSync, constants as fsConstants, copyFileSync, mkdirSync, mkdtempSync, existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync, openSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, watch, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -4543,7 +4543,7 @@ describe("pairing and identity", () => {
       expect(revoked.headers.get("content-type")).toContain("application/json");
       expect(revoked.headers.get("cache-control")).toBe("no-store");
       expect(await revoked.json()).toEqual({ revoked: 2 });
-      expect(revoked.headers.getSetCookie()).toEqual([DEVICE_COOKIE_CLEARED, CLEAR_LEGACY_DEVICE_COOKIE]);
+      expect(revoked.headers.getSetCookie()).toEqual([DEVICE_COOKIE_CLEARED]);
       for (const cookie of [phone, tablet]) expect(await auth({ ...proxied(), cookie })).toMatchObject({ authenticated: false, reason: "pairing_required" });
       expect(((await (await fetch(`${base()}/api/devices`)).json()) as { devices: unknown[] }).devices).toEqual([]);
       // The gate stays shut to strangers; the PC and its Tailscale owner remain signed in.

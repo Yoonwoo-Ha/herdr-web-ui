@@ -131,7 +131,6 @@ Its terminals are its own. The app starts a herdr-core of its own (the session `
 ovis           # at a terminal with a running herdr-core: its terminals; otherwise: ovis status
 ovis tui       # herdr-core's terminals in this terminal, with herdr's keys (Linux and macOS)
 ovis login     # add this PC to your Ovis account (also: ovis add): sign in, type yes, then press Add on your phone
-ovis join --invite-file ./ovis-invite.txt   # the same with an invite line you already have (your file's path), no sign-in here
 ovis logout    # take this PC out of its account: Revoke all (code-paired devices too), after a typed yes
 ovis pair      # a pairing code (--relay: the relay's code, renewed until Ctrl+C)
 ovis approve   # approve or decline the devices that wait to pair, or type the six digits a new phone shows
@@ -147,7 +146,7 @@ A terminal Ovis opens needs none of this: it has the app's `ovis` first on its P
 
 **Adding the PC to your account, from its terminal:** `ovis login` signs the PC in to your Ovis account with a code you enter on any device. Whoever signs in with that code names the account the PC joins, so keep it to yourself: before anything is listed, the command shows the start of the account's id and asks you to type `yes`. Compare that id with **Settings → PCs & devices → Manage account → Account ID**, or `ovis status` on a PC you already use: another account can name its PCs like yours. `--account <id>` checks that id instead of asking, which is the way to run it where nobody can type. Then open Ovis on your phone or another PC signed in to that account: it asks **Add this PC to your account?**, and **Add** adds it. If the phone shows six digits instead, type them at the terminal, or run `ovis approve` on the PC. On Ctrl+C, or after 10 minutes without Add, it tries to take the PC off the account's list again and says what is left.
 
-To install and add in one line, give the installer `--add` (`curl -fsSL https://ovis.sh/install.sh | sh -s -- --add`, or `OVIS_ADD=1`); where nobody can answer, as when a script or a coding agent sets up a new server, also name the account (`--add --account <id>`, or `OVIS_ADD_ACCOUNT=<id>`), and the installer exits non-zero when the PC was not added. With an invite line you already have (one line, `ovis-join:1:…`, single use, 15 minutes; the Ovis apps no longer make invites), `--join-file ./ovis-invite.txt --account <id>` joins the PC with no sign-in. The line is a key: give it in a file or in `OVIS_JOIN`, since `--join <line>` puts it in the process list. On a PC other people log in to, set `OVIS_TOKEN` first ([Who counts as this PC](relay.md#a-pc-with-no-screen)).
+To install and add in one line, give the installer `--add` (`curl -fsSL https://ovis.sh/install.sh | sh -s -- --add`, or `OVIS_ADD=1`); where nobody can answer, as when a script or a coding agent sets up a new server, also name the account (`--add --account <id>`, or `OVIS_ADD_ACCOUNT=<id>`), and the installer exits non-zero when the PC was not added. On a PC other people log in to, set `OVIS_TOKEN` first ([Who counts as this PC](relay.md#a-pc-with-no-screen)).
 
 The actions the installer adds to herdr start, stop and report on the server:
 

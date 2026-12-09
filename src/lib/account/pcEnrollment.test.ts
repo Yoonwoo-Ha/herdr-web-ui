@@ -1,8 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { v057Fixture } from "../../../server/account/step2-upgrade-v057.test-helpers.ts";
 import type { AccountMailbox as CurrentMailbox } from "../../../server/account/mailbox.ts";
 import { rotateRelayIdentity } from "../../../server/relay/identity.ts";
 import type { RelayIdentity } from "../../../server/relay/identity.ts";
@@ -34,7 +33,11 @@ let relayDevice: typeof CurrentRelayHelpers.relayDevice;
 let relayConnection: typeof CurrentRelayHelpers.relayConnection;
 let AccountMailbox: typeof CurrentMailbox;
 beforeAll(async () => {
-  await v057Fixture(releaseRoot);
+  const repo = join(import.meta.dir, "../../..");
+  const archive = Bun.spawnSync(["git", "archive", "acab7685663bebc0ce2e93c75b4e3c4048d9f0bb"], { cwd: repo, env: { ...process.env, GIT_MASTER: "1" } });
+  if (archive.exitCode !== 0) throw new Error(`Need the v0.5.7 release object (git fetch origin tag v0.5.7): ${archive.stderr.toString()}`);
+  await new Bun.Archive(archive.stdout).extract(releaseRoot);
+  symlinkSync(join(repo, "node_modules"), join(releaseRoot, "node_modules"), "junction");
   ({ relayFixture, relayDevice, relayConnection } = await import(join(releaseRoot, "server/relay/test-helpers.ts")));
   ({ AccountMailbox } = await import(join(releaseRoot, "server/account/mailbox.ts")));
 }, 30_000);

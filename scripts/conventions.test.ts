@@ -272,7 +272,7 @@ describe("fixed sleeps", () => {
  */
 const KILLS_BY_NAME = /\b(pkill|killall|pgrep)\b/g;
 /** They run these commands only inside a container they start. */
-const IN_A_CONTAINER = ["scripts/fresh-install-docker.ts", "scripts/join/join.contract.test.ts"];
+const IN_A_CONTAINER = ["scripts/fresh-install-docker.ts"];
 
 /** One argument of the command, quoted or bare, or what ends the command (`]`, `)`, `;`, `||`, a redirection …). */
 const ARGUMENT = /`(?:[^`\\]|\\.)*`|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\|\||&&|[)\];|<>]|(?:\$\{[^}]*\}|[^\s"'`,[\]();|&<>])+(?:\([^()]*\))?/g;
@@ -503,8 +503,6 @@ describe("the demo app's file server", () => {
     "scripts/diff-find-demo-regression.ts": "serves /icons/ beside the app",
     "scripts/diff-line-notes-demo-regression.ts": "serves /icons/ beside the app",
     "scripts/droplet-demo-regression.ts": "rewrites the CSS safe-area inset",
-    "scripts/film/capture.ts": "serves the built site, not the demo app",
-    "scripts/film/render.ts": "serves the film's stage page and footage",
     "scripts/old-safari-demo-regression.ts": "sends the page's CSP header",
     "scripts/pages-static.ts": "serves the built Pages site as GitHub Pages does",
     "scripts/pane-mute-demo-run.ts": "answers /fixture/preferences",
@@ -627,10 +625,6 @@ describe("names from before Ovis", () => {
     "server/legacy-env.test.ts": "tests that a setting under its old name moves to its new one",
     "scripts/plugin-settings.test.ts": "tests that Ovis's settings files and a shell's old names move once, the token above all",
     "docs/guide.md": "tells users their old names are renamed on the first start",
-    "src/lib/legacyStorage.ts": "moves old browser storage keys",
-    "src/lib/legacyStorage.test.ts": "tests that move",
-    "server/auth.ts": "still accepts and clears the old cookies",
-    "server/auth.test.ts": "tests the old cookies",
     "install.sh": "an install the plugin has not started since the rename still names its state dir, ref and runtime under the old names",
     "install.ps1": "an install the plugin has not started since the rename still names its state dir, ref, runtime and hc under the old names",
     "scripts/install-herdr-core.test.ts": "tests that install.sh replaces an earlier install's runtime under its old name",

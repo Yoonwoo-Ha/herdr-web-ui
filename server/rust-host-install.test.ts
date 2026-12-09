@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { closeSync, constants, createReadStream, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, watch, writeFileSync } from "node:fs";
+import { closeSync, constants, createReadStream, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { updateStateDir } from "./update-state.ts";
@@ -15,7 +15,7 @@ describe("supervisor Rust PTY host install and state dir migration", () => {
   };
   const port = 59_997;
 
-  function installedRelease(stateName: "ovis" | "herdr-web-ui" = "ovis") {
+  function installedRelease() {
     const directory = mkdtempSync(join(tmpdir(), "ovis-rust-host-install-"));
     roots.push(directory);
     const root = join(directory, "checkout"), config = join(directory, "config");
@@ -24,7 +24,7 @@ describe("supervisor Rust PTY host install and state dir migration", () => {
     writeFileSync(join(root, "package.json"), JSON.stringify({ name: "supervisor-fixture", version: "0.5.0" }));
     git(root, "add", ".");
     git(root, "commit", "-qm", "0.5.0");
-    const updates = updateStateDir(root, port, join(config, stateName));
+    const updates = updateStateDir(root, port, join(config, "ovis"));
     const release = join(updates, "release-next");
     mkdirSync(updates, { recursive: true });
     git(directory, "clone", "-q", root, release);
@@ -228,11 +228,4 @@ describe("supervisor Rust PTY host install and state dir migration", () => {
       if (existsSync(pids)) for (const pid of JSON.parse(readFileSync(pids, "utf8")) as number[]) { try { process.kill(pid, "SIGKILL"); } catch {} }
     }
   }, 40_000);
-
-  it("moves the legacy state dir when started", async () => {
-    const { directory, root, config } = installedRelease("herdr-web-ui");
-    const [bridge] = await startBridge(directory, config, { OVIS_SOURCE_ROOT: root, OVIS_LAUNCHER: "1" });
-    expect(bridge!.stateDir).toBe(join(config, "ovis"));
-    expect(lstatSync(join(config, "herdr-web-ui")).isSymbolicLink()).toBe(true);
-  }, 20_000);
 });

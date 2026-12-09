@@ -20,7 +20,7 @@ import { COMPILED, ENTRIES, ROOT } from "./entries.ts";
 import { restoreRuntime } from "./herdr-core/runtime-file.ts";
 import { herdrSocketPath } from "./herdr/client.ts";
 import { profileFolderRefusal } from "./profile-marker.ts";
-import { defaultStateDir, moveLegacyStateDir, updateStateDir } from "./update-state.ts";
+import { defaultStateDir, updateStateDir } from "./update-state.ts";
 import { installedBinaryAt, pluginBinaryOf, Updater } from "./updater.ts";
 
 type Env = Record<string, string | undefined>;
@@ -54,7 +54,6 @@ export async function launchPlan(env: Env = process.env, platform: NodeJS.Platfo
   const supervisor = { root, port, directory: server.root };
   const marked = profileFolderRefusal(resolve(defaultStateDir(env, supervisor)));
   if (marked !== null) return marked;
-  moveLegacyStateDir(env, supervisor);
   const appStateDir = resolve(defaultStateDir(env, supervisor));
   const stateDir = updateStateDir(root, port, appStateDir);
   mkdirSync(stateDir, { recursive: true, mode: 0o700 });

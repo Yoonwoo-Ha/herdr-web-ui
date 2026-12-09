@@ -24,7 +24,7 @@
  *   16. a display manager enabled, the line again with herdr running: the unit goes, herdr runs on;
  *   17. after a reboot, the line in an SSH login: no unit, herdr started once, said as this PC having a desktop.
  *
- * The containers are pinned to CPUs 112-127, as the repository's other container tests are (scripts/join): a host without
+ * The containers are pinned to CPUs 112-127: a host without
  * them names its own with OVIS_HEAVY_CPUS.
  *
  *   bun scripts/install-service-docker.ts      KEEP=1 leaves the containers behind

@@ -8,6 +8,7 @@ import { pairedAfterRemoval, parseTombstones, readDeviceRegistry, type AccountTo
 import { isJsonObject } from "../http.ts";
 import { privateStateRefusal, writePrivateState } from "../private-state.ts";
 
+// Keep this conversion until a release after 0.5.16 is the floor every updater passes through: a 0.5.7-0.5.15 PC jumps to the newest tag and must keep its local Revokes.
 const RETIRED = ["account-log.json", "account-log-overflowed.json", "account-order.json", "account-held.json",
   "account-enrolling.json", "account-removed.json", "device-journal.json", "account-handed-lifts.json", "account-approval.json", "restamp.json", "restamp-rollback.json",
   "restamp-participant.json", "restamp-folder-id.json", "restamp-done.json", "restamp-refused.json"];

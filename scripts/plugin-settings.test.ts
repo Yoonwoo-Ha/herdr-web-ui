@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { adoptLegacyEnv } from "../server/legacy-env.ts";
-import { ENV_FILES, fileSettings, readEnvFile, readPluginSettings, renameLegacySettings } from "./plugin-settings.ts";
+import { ENV_FILES, fileSettings, ownDir, readEnvFile, readPluginSettings, renameLegacySettings } from "./plugin-settings.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -147,5 +147,18 @@ describe("settings under their names from before the rename", () => {
     const settings = readPluginSettings({ HERDR_PLUGIN_CONFIG_DIR: dir, OVIS_STATE_DIR: "/from-shell" }, dir);
     expect(settings).toEqual({ OVIS_TOKEN: "s3cret" });
     expect(start(dir, { OVIS_STATE_DIR: "/from-shell" })["OVIS_STATE_DIR"]).toBe("/from-shell");
+  });
+});
+
+describe("ownDir", () => {
+  it("keeps a checkout on its dir from before the rename while only that one exists", () => {
+    const parent = mkdtempSync(join(tmpdir(), "ovis-own-dir-"));
+    try {
+      expect(ownDir(parent)).toBe(join(parent, "ovis"));
+      mkdirSync(join(parent, "herdr-web-ui"));
+      expect(ownDir(parent)).toBe(join(parent, "herdr-web-ui"));
+      mkdirSync(join(parent, "ovis"));
+      expect(ownDir(parent)).toBe(join(parent, "ovis"));
+    } finally { rmSync(parent, { recursive: true, force: true }); }
   });
 });

@@ -6,7 +6,6 @@
   "scripts/mobile-viewport-regression.ts": 1,
   "scripts/output-browser-qa.ts": 4,
   "scripts/prompt-dock-demo-regression.ts": 1,
-  "scripts/pty-compare.ts": 1,
   "scripts/remote-bundle-smoke.ts": 1,
   "scripts/terminal-command-backspace-regression.ts": 3,
   "scripts/terminal-copy-regression.ts": 14,

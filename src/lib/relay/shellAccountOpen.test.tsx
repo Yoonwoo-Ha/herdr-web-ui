@@ -71,8 +71,8 @@ let browser: ReturnType<typeof createShellTestPage>;
 beforeEach(() => { browser = createShellTestPage(); browser.setVisibility("hidden"); });
 afterEach(() => { jest.useRealTimers(); setTransport(nativeTransport); browser.dispose(); });
 
-async function accountPc({ release = true, loseRegistrationReply = false, newUntil = null, seen = true, off = false, completed = false, addedAt = new Date().toISOString(), label, phoneSheet = false, admits = false, saved, legacyAdmission = false, peerKey, countOpen, open, checkPc }: {
-  legacyAdmission?: boolean; release?: boolean; loseRegistrationReply?: boolean; seen?: boolean; completed?: boolean;
+async function accountPc({ release = true, loseRegistrationReply = false, newUntil = null, seen = true, off = false, completed = false, addedAt = new Date().toISOString(), label, phoneSheet = false, admits = false, saved, peerKey, countOpen, open, checkPc }: {
+  release?: boolean; loseRegistrationReply?: boolean; seen?: boolean; completed?: boolean;
   /** a pairing with the PC saved on this device: one that finished (its device id), or one that never did */
   saved?: "finished" | "unfinished" | "mismatch" | "pending";
   off?: boolean;
@@ -211,7 +211,6 @@ async function accountPc({ release = true, loseRegistrationReply = false, newUnt
   const leave = (): void => {
     for (const { type, load, listener } of pageListeners) if (type === "pagehide" && load === loads) listener(new Event("pagehide"));
   };
-  if (legacyAdmission) localStorage.setItem("ovis:seen-pcs:acct_1", JSON.stringify({ v: 1, account: "acct_1", pcs: { [entry.public_key]: { since: 1, last: 1, how: "none" } } }));
   await mountAt(`${APP}/${new URL(returned).hash}`);
   const current = (): RelayShellProps => { if (props === undefined) throw new TypeError("Missing shell props"); return props; };
   // what the account's row lets this device do with the PC: open it by the account's key, or ask to join it
@@ -433,47 +432,15 @@ it("a launch's existing pairing handoff asks to join and never opens by the acco
   expect({ attempts, apps: run.apps() }).toEqual({ attempts: [false], apps: 0 });
 });
 
-it("clearing every cache leaves an imported join restriction waiting for a press", async () => {
-  const attempts: string[] = [];
-  const run = await accountPc({ open: async (offer) => { attempts.push(offer.server_id); throw new RangeError("Unexpected open"); } });
-  sessionStorage.setItem("ovis-launch-join", run.serverId);
-  for (const clear of [false, true]) {
-    if (clear) { localStorage.clear(); sessionStorage.clear(); }
-    await run.openPage();
-    await run.follow(run.navigations.at(-1)!);
-    await run.sheetRead();
-    expect(run.current().state.kind).toBe("confirm");
-    expect(attempts).toEqual([]);
-  }
-}, 5000);
-
-it.each(["legacy", "signed out"] as const)("keeps a prior admission as a restriction on refusal (%s)", async (source) => {
-  const run = await accountPc({ legacyAdmission: source === "legacy", open: async () => { throw new MuxProtocolError("auth_failed", ""); } });
-  if (source === "legacy") localStorage.clear();
-  else {
-    const session = await run.accountStore.get("session"), key = await run.accountStore.get("signin_key");
-    await run.accountStore.set("admitted_pcs", { acct_1: [run.endpoint] });
-    await run.accountStore.clear();
-    await run.accountStore.set("session", session); await run.accountStore.set("signin_key", key);
-  }
+it("keeps a prior admission as a restriction on refusal after sign-out", async () => {
+  const run = await accountPc({ open: async () => { throw new MuxProtocolError("auth_failed", ""); } });
+  const session = await run.accountStore.get("session"), key = await run.accountStore.get("signin_key");
+  await run.accountStore.set("admitted_pcs", { acct_1: [run.endpoint] });
+  await run.accountStore.clear();
+  await run.accountStore.set("session", session); await run.accountStore.set("signin_key", key);
   await run.openPage();
   expect(run.current().state).toMatchObject({ kind: "failed", failure: "revoked" });
   expect(run.navigations).toEqual([]);
-}, 5000);
-
-it("shows removed when an older tab records admission after the new page starts opening", async () => {
-  const waiting = Promise.withResolvers<void>(), refuse = Promise.withResolvers<void>();
-  const run = await accountPc({ open: async () => { waiting.resolve(); await refuse.promise; throw new MuxProtocolError("auth_failed", ""); } });
-  const opening = run.openPage();
-  await waiting.promise;
-  // The old tab records its completed session while the new tab is waiting for the PC's reply.
-  localStorage.setItem("ovis:seen-pcs:acct_1", JSON.stringify({ v: 1, account: "acct_1", pcs: { [run.endpoint]: { since: 1, last: 2, how: "paired" } } }));
-  refuse.resolve(); await opening;
-  expect(run.current().state).toMatchObject({ kind: "failed", failure: "revoked" });
-  expect(run.navigations).toEqual([]);
-  localStorage.clear();
-  await run.openPage();
-  expect(run.current().state).toMatchObject({ kind: "failed", failure: "revoked" });
 }, 5000);
 
 it("records an admission for the account that opened the channel, not a later sign-in", async () => {

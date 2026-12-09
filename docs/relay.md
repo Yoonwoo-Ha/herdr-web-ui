@@ -333,8 +333,6 @@ ovis login --qr         # the same sign-in, then scan this PC's QR code with a d
 ovis login --approve    # the same sign-in, then approve here the device that adds this PC
 ovis login --google     # either, at Google's own device page (--github: GitHub's)
 ovis login --no-browser # show the address and code only (the default over SSH or without a desktop)
-ovis join --invite-file ./ovis-invite.txt # with an invite line you already have (your invite file), no sign-in here
-ovis join -             # the same, with the invite on standard input
 ovis pair --relay       # a code to type and the relay QR code, renewed until Ctrl+C (was: ovis link --code)
 ```
 
@@ -356,22 +354,6 @@ It runs `ovis add --account <id>` and exits non-zero when the PC was not added. 
 does not take `--account` (before 0.5.10) is not started that way, since it would not check the
 account; the installer says to update first. Afterwards `ovis status --json` on the PC names the
 account it is in.
-
-The Ovis apps no longer make invites, so that is the way to add a PC. With an invite line you already
-have (`ovis join`, below), nothing is signed in to on the PC, and the installer runs `ovis join` with the
-line in its environment (`OVIS_INVITE`), never on a command line:
-
-```bash
-curl -fsSL https://ovis.sh/install.sh | sh -s -- --join-file ./ovis-invite.txt --account <id>
-```
-
-`OVIS_JOIN=<line>` does the same where arguments cannot be given; `--join <line>` too, but the line then
-shows in the process list while the installer runs. A line that is not one (`ovis-join:1:` and
-base64url) is refused before anything is installed, and so is `--join` with `--add`. `--account` is
-the account the invite must be for; without it the installer runs `ovis join` at a terminal, which
-asks, and where nobody can answer it refuses before installing anything, naming `--account <id>`. It exits non-zero unless the PC joined, with one line for what
-`ovis join` reported (a used or expired invite, a PC in another account, an account service that did
-not answer, …).
 
 `login`, `add` and `link` are one command under three names. On a desktop, `login` opens the sign-in
 page in the browser itself, as `codex login` does; the address and code stay on screen for another device. Every way turns the relay on first when
@@ -700,88 +682,16 @@ for it before they show or ask anything.
   machine profile makes no such code (409 `machine_profile`): it takes devices through its Ovis
   account, so `link --code` says so, points to `add`, and has nothing to take back.
 
-- **`join`** adds this PC to an account with an **invite** you already have: a join line
-  (`ovis-join:1:`, [PC invites](account.md#pc-invites)), which works once, for 15 minutes. The Ovis
-  apps no longer make invites; without one, add the PC with `login` (`add`). It names the account
-  service, the account, and carries the invite's private key. Nothing is signed in to on the PC. Give
-  it the invite in a file (`--invite-file <path>`: a regular file, read up to 4 KiB; a FIFO or a device
-  is refused at once),
-  on standard input (`ovis join -`) or in `OVIS_INVITE`; `ovis join <invite>` works too, but a line
-  on the command line shows in the process list to every user of the PC and lands in the shell's
-  history, so a script or an agent writes it to a file only it can read. The command trims the line
-  and reads it in its one form before anything else, and refuses any other line with nothing sent.
-  It acts only on a line for the account service this PC uses (`OVIS_ACCOUNT_SERVICE_URL`, so a
-  staging PC takes staging lines); a line that names a signed list (as Ovis 0.5.10 to 0.5.13 made for
-  an account with one) is refused, with nothing sent. The line never leaves the
-  command: it is not printed, logged, written or sent, not even to the Ovis on this PC, and the PC
-  proves it holds it by a signature (below).
-
-  Whoever handed over the invite chose the account, so before anything is sent the command shows
-  that account's id, says where to compare it, and asks you to type `yes`, as `add` does
-  (**This invite adds this PC to Ovis account …. Is this your account? Type yes to add this PC to
-  it**). Anything else ends the run with the invite unused. `--account <id>` checks the id instead of
-  asking: all of it, or its first 12 characters or more as Settings and `ovis status` show it, as
-  `add --account` takes it. Another account ends the run with nothing sent at all, and the refusal
-  does not name the invite's account (`ovis status --json` on a PC already in yours shows its full
-  id). Where nobody can type (no terminal, the invite came on standard input, or `--json`) it runs
-  only with `--account`. Under the fleet preview it asks at a terminal even with `--account`, and
-  refuses anywhere else, as `add` does. A PC in that account already says so and ends well without
-  using the invite; a PC in another account is refused, and the command names `ovis logout`.
-
-  Then it turns the relay on, and lists this PC in the account with its own key's proof (`POST
-  /api/account/pc-proof`, then `POST /v1/pc-invites/redeem` with the listing `add` would make: the
-  PC's name, relay key and relay, and its system). Beside them go the invite's public key and its
-  signature, by the line's private key, over the account, this PC's ID and relay key, and that
-  proof's challenge, made again for every try; the redeem goes to that service alone, never
-  through a redirect. An answer that does not come, or comes unreadable (a dropped connection, a
-  proxy's 5xx, a 200 it cannot read), may hide a listing the service made: the redeem is asked again
-  (the same PC and key get the same answer), and when it still says nothing the command takes the
-  PC off the list and says the invite may be spent. Then it names the account for its relay pass.
-  From there it is `add`: with a **plain** invite it says to press **Add** for the PC on a device
-  of the account, and waits for it as `add` waits, asking this PC every 6 seconds to take the
-  admission (`POST /api/account/one-press`), for as long as the service says the card offers Add
-  (`card_until`, counted on the service's clock: less on a rerun), and once more as that ends. An
-  **auto** invite needs no Add: the first ask takes it, and the command asks a few times before it
-  gives up. Either way the PC is then in the account, its relay comes online, and the command says
-  **Added.** and, at a terminal, goes on to the first device's six digits as `add` does.
-
-  A run that ends with this PC in no account (Ctrl+C, the card's time, an auto admission that is not
-  there, a refusal, an error of its own) takes this PC off that account's list by its own proof
-  (`POST /v1/pcs/{server_id}/leave`), and says so or says what to do when it could not. That removes
-  this PC's listing in that account whoever made it, an earlier `ovis add`'s included. It also puts
-  back what it changed here: the account it named for the relay pass (back to the one named before,
-  or none), the approve-here window that listing opened, and the relay, turned off again when it
-  was off before the run. Stopped, it takes the PC off the list first, within the ten seconds a
-  stopped run has, and still prints its JSON object. Run with the same invite again within its 15
-  minutes, the command picks up where a run that could not take the PC off the list stopped: the
-  account service answers the same PC and key with the same listing.
-
-  `--json` prints one JSON object on standard output at the end, whatever ends the run, and
-  everything else on standard error. With it the command asks nothing (`--account` is needed) and
-  never waits for a first device's digits.
-
-  ```
-  { "ok": true, "account": "<id>", "added": true, "online": true }
-  { "ok": true, "account": "<id>", "added": false, "online": null }    (in that account already)
-  { "ok": false, "error": "<name>", "message": "<one line>" }
-  ```
-
-  `online` says whether the relay came online within 30 seconds (the PC is added either way).
-  `rate_limited` and `pc_add_cap` carry `retry_after` (seconds, or null when the service named none);
-  an error after the PC may have been listed carries `listed`: whether the account still lists it
-  (null: not known). Each name has its exit code (`not_added` and `stopped` share 1): `ovis join --help` lists
-  them, and `JOIN_EXIT` in `scripts/plugin-join.ts` is the source.
-
-  `ovis status --json` prints where the PC stands, for an agent to read before or after:
-  `{ "version", "running", "server_id", "relay": { "on", "connected", "phase" } | null, "account",
-  "account_known", "waiting_for_add", "problem" }`. `account` is the id of the account the PC is in (null for
-  none), told only to the app's owner, as `ovis status` names it: `account_known` is false where the
-  command was not let in as the owner. `waiting_for_add` is true while a run of `add` or `join`
-  (or the PC's own window) asked for its admission in the last 30 seconds and found none yet (null
-  from an older Ovis). `problem` is null unless the PC answered that it cannot read
-  its own account state and lets only itself in: then it is what the PC could not read (a file, a
-  folder), and the other account fields are unknown. `server_id` comes from this PC's own window or CLI only (`GET /api/relay`
-  names it, and the account named for the relay pass, `relay_account`, to no other caller). Nothing in it is a token, a key or an e-mail address.
+`ovis status --json` prints where the PC stands, for an agent to read before or after:
+`{ "version", "running", "server_id", "relay": { "on", "connected", "phase" } | null, "account",
+"account_known", "waiting_for_add", "problem" }`. `account` is the id of the account the PC is in (null for
+none), told only to the app's owner, as `ovis status` names it: `account_known` is false where the
+command was not let in as the owner. `waiting_for_add` is true while a run of `add`
+(or the PC's own window) asked for its admission in the last 30 seconds and found none yet (null
+from an older Ovis). `problem` is null unless the PC answered that it cannot read
+its own account state and lets only itself in: then it is what the PC could not read (a file, a
+folder), and the other account fields are unknown. `server_id` comes from this PC's own window or CLI only (`GET /api/relay`
+names it, and the account named for the relay pass, `relay_account`, to no other caller). Nothing in it is a token, a key or an e-mail address.
 
 **Which copy runs.** An in-app update (**Settings → About**) installs a new release beside the
 plugin checkout and does not replace the checkout. `link` follows the release that runs, as

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, statSync, symlinkSync, unlinkSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
@@ -8,6 +8,7 @@ type SupervisorRelease = { readonly root: string; readonly port: number; readonl
 export function defaultStateDir(env: Record<string, string | undefined> = process.env, supervisor?: SupervisorRelease): string {
   const override = env["OVIS_STATE_DIR"];
   if (override) return override;
+  const { legacy, next } = stateDirNames(env);
   if (supervisor) {
     const directory = resolve(supervisor.directory);
     const stateDir = resolve(directory, "../../..");
@@ -16,11 +17,9 @@ export function defaultStateDir(env: Record<string, string | undefined> = proces
       // ~/.config is found under the real one here, where the launcher and the source checkout's
       // supervisor name it through the link. The launcher's name is kept: a launcher from before
       // this fix takes only a release recorded under its own (#2029).
-      const { legacy, next } = stateDirNames(env);
       return [next, legacy].find((dir) => sameDir(dir, stateDir)) ?? stateDir;
     }
   }
-  const { legacy, next } = stateDirNames(env);
   return currentStateDir(legacy, next);
 }
 
@@ -81,190 +80,18 @@ function holdsOwnState(legacy: string, next: string): boolean {
 }
 
 /**
- * The old dir wins while it holds state of its own: the bridge registry alone is not, or a fresh
+ * An install whose state never moved (the move refused or failed, or a checkout from before 0.4.14 that
+ * was never started since) keeps using it: the move itself is gone. The old dir wins while it holds state of its own: the bridge registry alone is not, or a fresh
  * install would leave its state at its first restart.
  */
 export function currentStateDir(legacy: string, next: string): string {
   return holdsOwnState(legacy, next) ? legacy : next;
 }
 
-/**
- * A launcher from before 0.4.16 takes an old dir that is not empty for the state, the bridge
- * registry alone included, and an update never replaces a running launcher, nor the one its
- * checkout starts next.
- *
- * A bridge that runs writes its state under the old name by path, so the move waits until no
- * bridge registered there runs. A step that fails leaves the rest for the next start; the old dir
- * meanwhile gets a closed copy of the paired devices from every server start (state-merge.ts).
- */
-export function linkLegacyRegistry(legacy: string, next: string): void {
-  finishInterruptedLink(legacy, next);
-  if (legacyContents(legacy, next) !== "registry" || !isDir(next)) return;
-  try { if (lstatSync(legacy).isSymbolicLink()) return; } catch { return; }
-  const from = join(legacy, BRIDGE_REGISTRY);
-  const to = join(next, BRIDGE_REGISTRY);
-  if (liveBridge(from)) return;
-  const link = `${legacy}.link-${process.pid}`;
-  removeLink(link);
-  try { symlinkSync(next, link, "junction"); }
-  catch (error) {
-    console.error(`cannot link ${legacy} to ${next}, so it stays a dir of its own, with a closed copy of the paired devices: ${(error as Error).message}`);
-    return;
-  }
-  try {
-    if (!existsSync(from)) { }
-    else if (!existsSync(to)) renameSync(from, to);
-    else moveInto(from, to);
-    for (const entry of readdirSync(legacy)) {
-      const source = join(legacy, entry);
-      if (entry === MERGE_BACKUPS) {
-        if (!existsSync(join(next, MERGE_BACKUPS))) renameSync(source, join(next, MERGE_BACKUPS));
-        else moveInto(source, join(next, MERGE_BACKUPS));
-      } else if (MERGE_COPIES.includes(entry) && sameFile(source, join(next, entry))) unlinkSync(source);
-    }
-    try { rmdirSync(legacy); }
-    catch (error) {
-      if (!existsSync(from) || !["ENOTEMPTY", "EEXIST"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
-      moveInto(from, to);
-      rmdirSync(legacy);
-    }
-  } catch (error) {
-    removeLink(link);
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.error(`cannot link ${legacy} to ${next}, so it stays a dir of its own, with a closed copy of the paired devices; what moved is in ${to}: ${(error as Error).message}`);
-    return;
-  }
-  try { renameSync(link, legacy); }
-  catch (error) {
-    removeLink(link);
-    if (["EEXIST", "ENOTEMPTY", "EISDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return;
-    // The old name must not be left free: a bridge would make it again with its registry alone, where
-    // a launcher from before 0.4.16 starts ungated. Empty, those launchers pass it by, and the merge
-    // leaves its closed copy of the devices in it (state-merge.ts).
-    try { mkdirSync(legacy, { mode: 0o700 }); } catch { }
-    console.error(`moved the bridge registry into ${next} but cannot link ${legacy} to it, so it stays a dir of its own, with a closed copy of the paired devices: ${(error as Error).message}`);
-  }
-}
-
-function finishInterruptedLink(legacy: string, next: string): void {
-  const prefix = `${basename(legacy)}.link-`;
-  let leftovers: string[];
-  try { leftovers = readdirSync(dirname(legacy)).filter((entry) => entry.startsWith(prefix)).map((entry) => join(dirname(legacy), entry)); }
-  catch { return; }
-  for (const link of leftovers) {
-    let pointsAtNext = false;
-    try { pointsAtNext = lstatSync(link).isSymbolicLink() && sameDir(link, next); } catch { }
-    // another process of this install may be making its own right now: only a dead one's is left over
-    if (link === `${legacy}.link-${process.pid}` || livePid(Number(link.slice(link.lastIndexOf("-") + 1)))) continue;
-    if (pointsAtNext && !existsSync(legacy)) {
-      try { renameSync(link, legacy); continue; }
-      catch (error) {
-        // the name must not stay free (as in linkLegacyRegistry): empty, older launchers pass it by,
-        // and the merge leaves its closed copy of the devices in it
-        try { mkdirSync(legacy, { mode: 0o700 }); }
-        catch {
-          console.error(`cannot finish linking ${legacy} to ${next}, and cannot make it again: ${(error as Error).message}`);
-          continue;
-        }
-        console.error(`cannot finish linking ${legacy} to ${next}, so it stays a dir of its own, with a closed copy of the paired devices: ${(error as Error).message}`);
-      }
-    }
-    removeLink(link);
-  }
-}
-
 const sameDir = (left: string, right: string): boolean => {
   if (resolve(left) === resolve(right)) return true;
   try { return realpathSync(left) === realpathSync(right); } catch { return false; }
 };
-
-function liveBridge(registry: string): boolean {
-  let entries: string[];
-  try { entries = readdirSync(registry); } catch { return false; }
-  for (const entry of entries) {
-    if (!entry.endsWith(".json")) continue;
-    let pid: unknown;
-    try { pid = (JSON.parse(readFileSync(join(registry, entry), "utf8")) as { pid?: unknown }).pid; } catch { continue; }
-    if (typeof pid !== "number" || pid === process.pid) continue;
-    if (livePid(pid)) return true;
-  }
-  return false;
-}
-
-/** Whether `pid` names a running process (one of another user's counts). */
-function livePid(pid: number): boolean {
-  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
-  try { process.kill(pid, 0); return true; }
-  catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; }
-}
-
-function moveInto(from: string, to: string): void {
-  for (const entry of readdirSync(from)) {
-    const source = join(from, entry);
-    const target = join(to, entry);
-    if (!existsSync(target)) renameSync(source, target);
-    else if (lstatSync(source).isDirectory() && lstatSync(target).isDirectory()) moveInto(source, target);
-    else if (!lstatSync(source).isDirectory() && !lstatSync(target).isDirectory()) renameSync(source, target);
-  }
-  rmdirSync(from);
-}
-
-/** Removes a link this code made, where it is; a junction on Windows is removed as a dir. */
-function removeLink(path: string): void {
-  try { unlinkSync(path); }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
-    try { rmdirSync(path); } catch { }
-  }
-}
-
-let moved = false;
-
-/**
- * Only the processes that own the state call it (launcher, supervisor, server), before they read
- * it; anything else, a test included, only resolves where the state is (defaultStateDir).
- */
-export function moveLegacyStateDir(env: Record<string, string | undefined> = process.env, supervisor?: SupervisorRelease): void {
-  if (moved) return;
-  const { legacy, next } = stateDirNames(env);
-  const told = env["OVIS_STATE_DIR"];
-  if (!told || [legacy, next].some((dir) => sameDir(told, dir))) linkLegacyRegistry(legacy, next);
-  if (told) return;
-  if (supervisor && defaultStateDir(env, supervisor) !== defaultStateDir(env)) return;
-  moved = true;
-  adoptLegacyDir(legacy, next);
-}
-
-/** A link at `legacy` moves as a link, so state kept elsewhere stays there. */
-export function adoptLegacyDir(legacy: string, next: string): void {
-  const contents = legacyContents(legacy, next);
-  if (contents === null) return;
-  if (contents === "registry" && isDir(next) && readdirSync(next).length > 0) return linkLegacyRegistry(legacy, next);
-  try {
-    if (isDir(next)) rmdirSync(next);
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code !== "ENOENT") {
-      if (holdsOwnState(legacy, next)) console.error(code === "ENOTEMPTY" || code === "EEXIST"
-        ? `both ${legacy} and ${next} hold files, so the state in ${legacy} stays in use; move what you keep into one of them`
-        : `cannot move ${legacy} to ${next}, so the old state dir stays in use: ${(error as Error).message}`);
-      return;
-    }
-  }
-  try {
-    renameSync(legacy, next);
-  } catch (error) {
-    if (legacyContents(legacy, next) === null) return;
-    console.error(`cannot move ${legacy} to ${next}, so the old state dir stays in use: ${(error as Error).message}`);
-    return;
-  }
-  try {
-    // "junction" needs no privilege on Windows; other platforms ignore the type
-    symlinkSync(next, legacy, "junction");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST") return;
-    console.error(`moved ${legacy} to ${next} but cannot link the old name to it: ${(error as Error).message}`);
-  }
-}
 
 export function updateStateDir(root: string, port: number, stateDir = defaultStateDir()): string {
   return join(resolve(stateDir), "updates",

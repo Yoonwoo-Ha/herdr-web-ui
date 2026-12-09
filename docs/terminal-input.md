@@ -105,9 +105,6 @@ Synthetic composition events exercise event handling, not a real Samsung, Gboard
 Validate rapid Hangul, final-consonant movement, Enter, Backspace, dictation, keyboard-app round
 trips and pane changes on those keyboards before claiming universal IME compatibility.
 
-`scripts/terminal-ime-diagnostic.ts` traces a native IME on an owned pane: open the printed URL,
-type with the OS input method, and compare the intended text with every boundary it records (DOM
-events, outgoing frames, received bytes), since all of them can agree on already-corrupted input.
 Do not adopt an input workaround from an unrelated IME issue without matching its event sequence.
 When bytes are corrupted downstream, check the spawned session's locale first; do not replace a
 locale the user configured.

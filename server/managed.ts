@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DEFAULT_PORT } from "../shared/protocol.ts";
 import { entryCommand, ROOT } from "./entries.ts";
-import { HANDOVER_EXIT, moveLegacyStateDir, releaseIn, updateStateDir } from "./update-state.ts";
+import { HANDOVER_EXIT, releaseIn, updateStateDir } from "./update-state.ts";
 
 export function releaseSupervisor(root: string, stateDir: string): string | null {
   try {
@@ -24,7 +24,6 @@ export function releaseSupervisor(root: string, stateDir: string): string | null
 
 export async function runManaged(root = ROOT) {
   root = resolve(root);
-  moveLegacyStateDir();
   const stateDir = updateStateDir(root, Number(process.env["PORT"] ?? DEFAULT_PORT));
   // the compiled binary has no supervisor.ts: there it runs as `ovis-server supervisor`
   const own = entryCommand("supervisor")[1];

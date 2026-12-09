@@ -141,8 +141,7 @@ command line would lose them.)
 
 Then follow step 3 of the [ovis-setup skill](skills/ovis-setup/SKILL.md#steps): give the user the
 sign-in address and code as soon as the log shows them, read it until it ends with `install-exit=<n>`,
-and check the PC with `ovis status --json`. With an invite line the user already has (one line,
-`ovis-join:1:…`), follow the skill's [With an invite line](skills/ovis-setup/SKILL.md#with-an-invite-line).
+and check the PC with `ovis status --json`.
 
 ## 3. From a source checkout (developers)
 

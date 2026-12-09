@@ -40,7 +40,6 @@ import { refreshAccountPeers } from "./removalRefresh.ts";
 import { offerFromCode, shellRelayOf, TypedCodeError } from "./pairCode.ts";
 import { ADMISSION_WAIT_MS, ConsentChangedError, createAccountController } from "./accountController.ts";
 import { pairingSubject, endPairingSubject, withPairingConsent, prepareHandoff, takeHandoff, type PairingHandoff } from "./pairingHandoff.ts";
-import { importAdmissions, migratePageRestriction } from "./legacyOpenPolicy.ts";
 import { PC_LIST_URL, firstTabVisit, markTabVisited, issueLaunch, takeLaunch, goToShell, reloadOnForeignTraversal, setShellRoute, shellRoute } from "./shellRoute.ts";
 import { keepShellAccount } from "../account/hostedSignIn.ts";
 import { AccountPcError } from "../account/join.ts";
@@ -157,7 +156,6 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
   const launchedPc = claimed ? incoming.launchedPc : undefined;
   let lastPc: string | null = null;
   const lastRead = decisions.get("last_pc").then((id) => { lastPc ??= id ?? null; }, () => undefined);
-  const admissionsRead = importAdmissions(decisions).then(() => true, () => false);
   const kept = mount.kept ?? null;
   await loadObservedVersions(store);
   const open = mount.open ?? openRelayTransport;
@@ -169,7 +167,6 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
   const label = mount.label ?? thisDeviceLabel();
   let entry = shellEntry(mount.entryUrl);
   if (commanded && !claimed && entry.serverId !== null && entry.serverId === incoming.launchedPc && entry.offer === null) { replace("/"); return; }
-  if (entry.serverId !== null) await migratePageRestriction(decisions, entry.serverId);
   // bumped by every link this page takes after it loaded, and by Cancel or Back: a step of the page's own load that
   // waited meanwhile is stale and does nothing
   let entries = 0;
@@ -1061,8 +1058,6 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     let seen = false;
     if (bareRefusal && attempt.accountOpen !== undefined) {
       try {
-        if (!await admissionsRead) throw new Error("Admission history is unavailable");
-        await importAdmissions(decisions, attempt.accountOpen.account);
         seen = (await decisions.get("admitted_pcs"))?.[attempt.accountOpen.account]?.includes(endpointOf(attempt.offer)) === true;
       } catch {
         if (last === attempt) show({ kind: "failed", failure: "account-unreachable", name: attempt.offer.name ?? null, detail: null, server_id: attempt.offer.server_id }, attempt);

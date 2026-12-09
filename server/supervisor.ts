@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { DEFAULT_PORT } from "../shared/protocol.ts";
 import { readUpdateIpcRequest } from "../shared/update.ts";
 import { restoreRuntime } from "./herdr-core/runtime-file.ts";
-import { defaultStateDir, HANDOVER_EXIT, moveLegacyStateDir, updateStateDir } from "./update-state.ts";
+import { defaultStateDir, HANDOVER_EXIT, updateStateDir } from "./update-state.ts";
 import { herdrMayListen, herdrSocketPath } from "./herdr/client.ts";
 import { COMPILED, ENTRIES, entryCommand, ROOT } from "./entries.ts";
 import { installedBinaryAt, pluginBinaryOf } from "./updater.ts";
@@ -30,7 +30,6 @@ export async function runSupervisor(root = ROOT) {
     console.error(marked);
     process.exit(1);
   }
-  moveLegacyStateDir(process.env, supervisor);
   const appStateDir = resolve(defaultStateDir(process.env, supervisor));
   const socketPath = resolve(herdrSocketPath());
   const stateDir = updateStateDir(root, port, appStateDir);

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { isAccountId } from "../../shared/pc-invite.ts";
+import { isAccountId } from "../../shared/account-records.ts";
 import { isIsoTime } from "../../shared/account-records.ts";
 import { isSignInMethod, type SignInMethod } from "../../shared/account-devices-api.ts";
 import type { AccountMoveAborted } from "../../shared/protocol.ts";
