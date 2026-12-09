@@ -7,7 +7,6 @@ import { readUpdateIpcRequest } from "../shared/update.ts";
 import { restoreRuntime } from "./herdr-core/runtime-file.ts";
 import { defaultStateDir, HANDOVER_EXIT, moveLegacyStateDir, updateStateDir } from "./update-state.ts";
 import { herdrMayListen, herdrSocketPath } from "./herdr/client.ts";
-import { legacyLauncherStateDir, withLegacyNames } from "./legacy-env.ts";
 import { COMPILED, ENTRIES, entryCommand, ROOT } from "./entries.ts";
 import { installedBinaryAt, pluginBinaryOf } from "./updater.ts";
 import { acquireOwnerDirectory } from "./owner-guard.ts";
@@ -23,19 +22,16 @@ export async function runSupervisor(root = ROOT) {
   const host = process.env["HOST"] ?? "127.0.0.1";
   const probeHost = host === "0.0.0.0" ? "127.0.0.1" : host === "::" ? "[::1]" : host.includes(":") ? `[${host}]` : host;
   const origin = `http://${probeHost}:${port}`;
-  // a launcher from before the rename finds its releases only under the old state dir: the move
-  // waits for a launcher of this version
-  const legacyStateDir = legacyLauncherStateDir(process.env);
   const supervisor = { root, port, directory: ROOT };
   // a folder a machine profile marked is its own: nothing of this launch happens there, the legacy move included
   // (server/profile-marker.ts)
-  const marked = profileFolderRefusal(resolve(legacyStateDir ?? defaultStateDir(process.env, supervisor)));
+  const marked = profileFolderRefusal(resolve(defaultStateDir(process.env, supervisor)));
   if (marked !== null) {
     console.error(marked);
     process.exit(1);
   }
-  if (legacyStateDir === null) moveLegacyStateDir(process.env, supervisor);
-  const appStateDir = resolve(legacyStateDir ?? defaultStateDir(process.env, supervisor));
+  moveLegacyStateDir(process.env, supervisor);
+  const appStateDir = resolve(defaultStateDir(process.env, supervisor));
   const socketPath = resolve(herdrSocketPath());
   const stateDir = updateStateDir(root, port, appStateDir);
   mkdirSync(stateDir, { recursive: true, mode: 0o700 });
@@ -44,7 +40,7 @@ export async function runSupervisor(root = ROOT) {
   // moves it, so this release's Rust launcher takes over here (scripts/plugin.ts launcherHandover) and this chain exits.
   const ownLauncher = process.env["OVIS_TS_LAUNCHER"] === "1";
   delete process.env["OVIS_TS_LAUNCHER"];
-  if (typeof process.send === "function" && process.env["OVIS_LAUNCHER"] === "1" && !ownLauncher && legacyStateDir === null && resolve(ROOT) !== root) {
+  if (typeof process.send === "function" && process.env["OVIS_LAUNCHER"] === "1" && !ownLauncher && resolve(ROOT) !== root) {
     const handover = Bun.spawn([...entryCommand("plugin"), "launcher-handover", String(process.ppid)], {
       cwd: root, windowsHide: true, stdin: "ignore", stdout: "inherit", stderr: "inherit",
     });
@@ -91,9 +87,7 @@ export async function runSupervisor(root = ROOT) {
     const settings = { OVIS_MANAGED: "1", OVIS_RUNTIME_SWITCH: "1", OVIS_BOOT_ID: bootId, OVIS_STATE_DIR: appStateDir, OVIS_REVISION: release?.revision ?? "" };
     const candidate = Bun.spawn(COMPILED ? entryCommand("serve") : [process.execPath, ENTRIES.serve], {
       cwd: release?.directory ?? root, windowsHide: true, stdin: "ignore", stdout: "inherit", stderr: "inherit",
-      // a launcher from before the rename runs from a checkout from before it, where a release that
-      // fails falls back to: that bridge reads its settings under the old names
-      env: { ...process.env, ...(legacyStateDir === null ? settings : withLegacyNames(settings)), HERDR_SOCKET: socketPath },
+      env: { ...process.env, ...settings, HERDR_SOCKET: socketPath },
       ipc(message) {
         if (message?.type === "update-status-request") publish();
         if (message?.type === "runtime-restart" && typeof message.id === "string") {

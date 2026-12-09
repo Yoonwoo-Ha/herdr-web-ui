@@ -264,8 +264,9 @@ open_app() {
 # JavaScript, with no single quote in it, since the launcher keeps it in one. It finds what
 # scripts/plugin.ts finds, the same way:
 # - the settings: the shell's own, then the plugin's `env` and `.env` files (KEY=value lines, read and
-#   never run; `.env` wins, and a file wins over the shell), each with its names from before the rename
-#   (readEnvFile, mergeEnvLayers). The files are in HERDR_PLUGIN_CONFIG_DIR, else the folder herdr
+#   never run; `.env` wins, and a file wins over the shell), and the state dir under its name from before
+#   the rename where the new one is set nowhere (server/legacy-env.ts: the plugin's first start renames it).
+#   The files are in HERDR_PLUGIN_CONFIG_DIR, else the folder herdr
 #   names for the plugin, else ~/.config/ovis;
 # - the release: updates/<the first 16 of sha256("<checkout>:<port>")>/current.json and no other
 #   folder, taken only while it names the checkout's commit and a release-* folder of its own
@@ -310,16 +311,9 @@ release_js() {
       }
       return vars;
     };
-    const env = {};
-    for (const layer of [process.env, ...FILES.map((name) => join(config, name)).filter((file) => existsSync(file)).map(read)]) {
-      const named = { ...layer };
-      for (const [name, value] of Object.entries(layer)) {
-        if (!name.startsWith("HERDR_WEB_") || value === undefined) continue;
-        const next = name === "HERDR_WEB_UI_REF" ? "OVIS_REF" : "OVIS_" + name.slice("HERDR_WEB_".length);
-        if (named[next] === undefined) named[next] = value;
-      }
-      Object.assign(env, named);
-    }
+    const env = Object.assign({}, process.env, ...FILES.map((name) => join(config, name)).filter((file) => existsSync(file)).map(read));
+    // an install the plugin has not started since the rename keeps the old name (server/legacy-env.ts); the new one wins
+    env.OVIS_STATE_DIR = env.OVIS_STATE_DIR ?? env.HERDR_WEB_STATE_DIR;
     const isDir = (path) => { try { return statSync(path).isDirectory(); } catch { return false; } };
     const same = (left, right) => { try { return readFileSync(left).equals(readFileSync(right)); } catch { return false; } };
     const COPIES = ["devices.json", "preferences.json", "muted-panes.json", "preferences-id.json", "state-merge.json", "state-merge-devices-incomplete.json"];

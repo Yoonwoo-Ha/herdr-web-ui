@@ -333,11 +333,9 @@ export interface HerdrCoreLayout {
 }
 export const HC_OTHER_WORKSPACE_ID = "hc-other";
 /**
- * A runtime a server can be asked to serve: herdr's TUI server, herdr-core (the Herdr app's core), or
- * `alt-runtime`. `alt-runtime` is never picked from what the PC has, only by OVIS_RUNTIME or a choice
- * saved from Settings, and a saved choice of it that cannot start falls back to herdr.
+ * A runtime a server can be asked to serve: herdr's TUI server or herdr-core (the Herdr app's core).
  */
-export type RuntimeName = "herdr" | "herdr-core" | "alt-runtime";
+export type RuntimeName = "herdr" | "herdr-core";
 /** where this server's runtime came from: OVIS_RUNTIME, the choice saved from Settings, or what the PC has */
 export type RuntimeSource = "env" | "saved" | "detected";
 /** why Settings cannot switch the runtime: the desktop app always serves its own herdr-core, OVIS_RUNTIME decides, the server was not started by Ovis's launcher, or herdr-core is not served on this OS */
@@ -345,8 +343,8 @@ export type RuntimeLock = "desktop" | "env" | "unmanaged" | "platform";
 /**
  * Which runtime this server serves and what Settings may switch it to (GET /api/health, a driving
  * owner only). `switch_to`: the other runtime when this PC has it and nothing locks the choice.
- * `fallback`: the saved choice was herdr-core, but no herdr-core answered (`no_herdr_core`), or it was
- * alt-runtime, which could not start (`no_alt_runtime`), so herdr is served.
+ * `fallback`: the saved choice was herdr-core, but no herdr-core answered (`no_herdr_core`), so herdr
+ * is served.
  */
 export interface HerdrRuntimeFacts {
   serving: RuntimeName;
@@ -355,7 +353,7 @@ export interface HerdrRuntimeFacts {
   app_installed: boolean;
   switch_to: RuntimeName | null;
   locked: RuntimeLock | null;
-  fallback?: "no_herdr_core" | "no_alt_runtime";
+  fallback?: "no_herdr_core";
 }
 /**
  * What this PC has of herdr-core, the Herdr app's runtime, whichever runtime the server serves

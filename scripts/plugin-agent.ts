@@ -1,7 +1,6 @@
 import { FAP_CONTRACT, FAP_FACE, LEGACY_CONTRACT, LEGACY_TOOL_SCHEMAS, TOOL_SCHEMAS, fapCallName, harnessVerb, isRecord, legacyVerb, refuse, type Contract } from "../shared/harness-tool.ts";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { mergeEnvLayers } from "../server/legacy-env.ts";
 import { callAsPane, callHarness, streamEvents } from "../server/agent-tools/mcp.ts";
 import { defaultStateDir } from "../server/update-state.ts";
 import { readPluginSettings } from "./plugin-settings.ts";
@@ -62,7 +61,7 @@ export async function runAgent(words: readonly string[]): Promise<number> {
   const value = socket !== undefined || tokenFile !== undefined
     ? socket && tokenFile ? await callHarness({ socket, tokenFile }, verb, args, contract) : refuse("not_granted", "This shell has no Ovis agent run.")
     // the state folder the running Ovis uses: a settings file may set OVIS_STATE_DIR over the environment, as plugin.ts reads it
-    : await callAsPane(join(defaultStateDir(mergeEnvLayers([process.env, readPluginSettings(process.env, homedir())])), "agent-tools", "hub.sock"), verb, args, process.env["HC_TERMINAL_ID"], contract);
+    : await callAsPane(join(defaultStateDir({ ...process.env, ...readPluginSettings(process.env, homedir()) }), "agent-tools", "hub.sock"), verb, args, process.env["HC_TERMINAL_ID"], contract);
   console.log(JSON.stringify(value));
   return value.kind === "refusal" ? 1 : 0;
 }
@@ -72,7 +71,7 @@ function door(): { door: { socket: string; tokenFile: string } } | { pane: strin
   const socket = process.env["OVIS_AGENT_SOCKET"], tokenFile = process.env["OVIS_AGENT_TOKEN_FILE"];
   if (socket !== undefined || tokenFile !== undefined) return socket && tokenFile ? { door: { socket, tokenFile } } : null;
   // the state folder the running Ovis uses: a settings file may set OVIS_STATE_DIR over the environment, as plugin.ts reads it
-  return { pane: join(defaultStateDir(mergeEnvLayers([process.env, readPluginSettings(process.env, homedir())])), "agent-tools", "hub.sock"), hint: process.env["HC_TERMINAL_ID"] };
+  return { pane: join(defaultStateDir({ ...process.env, ...readPluginSettings(process.env, homedir()) }), "agent-tools", "hub.sock"), hint: process.env["HC_TERMINAL_ID"] };
 }
 
 /** `ovis agent call <name> [--params '<json>']`: one FAP call; `events` prints one line per event until its stream ends. */
@@ -131,7 +130,7 @@ async function events(words: readonly string[], bad: () => number): Promise<numb
     if (!socket || !tokenFile) { print(refuse("not_granted", "This shell has no Ovis agent run.")); return 1; }
     await streamEvents({ door: { socket, tokenFile } }, args, print);
   } else {
-    await streamEvents({ pane: join(defaultStateDir(mergeEnvLayers([process.env, readPluginSettings(process.env, homedir())])), "agent-tools", "hub.sock"), hint: process.env["HC_TERMINAL_ID"] }, args, print);
+    await streamEvents({ pane: join(defaultStateDir({ ...process.env, ...readPluginSettings(process.env, homedir()) }), "agent-tools", "hub.sock"), hint: process.env["HC_TERMINAL_ID"] }, args, print);
   }
   return refused ? 1 : 0;
 }

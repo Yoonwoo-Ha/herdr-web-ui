@@ -182,11 +182,10 @@ export const posixHost: RemoteHost = {
   },
   stop: async (ssh, pid) => { await ssh.run(`kill -TERM ${pid}`); },
   async start(ssh, { session, herdrPath, inspection, herdr_socket, start_new_herdr }) {
-    // a bundle published before the rename reads HERDR_WEB_HERDR_BIN
     const remoteHerdr = shellQuote(herdrPath || `${inspection.home}/${BUNDLE_DIR}/bin/herdr`);
     if (herdr_socket !== undefined && !validHerdrSocket(herdr_socket)) throw new Error("Invalid herdr socket path");
     inspection.startupResult = `${inspection.registryDir}/startup-${randomUUID()}.result`;
-    await ssh.run(REMOTE_PATH + `umask 077; mkdir -p "$HOME/.config/herdr-web-ui/bridges"; HERDR_REMOTE_SESSION=${shellQuote(session ?? "")} HERDR_REMOTE_SOCKET=${shellQuote(herdr_socket ?? "")} HERDR_REMOTE_START_NEW=${shellQuote(start_new_herdr ? "1" : "")} HERDR_REMOTE_RESULT=${shellQuote(inspection.startupResult)} OVIS_HERDR_BIN=${remoteHerdr} HERDR_WEB_HERDR_BIN=${remoteHerdr} nohup "$HOME/${BUNDLE_DIR}/ovis-server" remote </dev/null >>"$HOME/.config/herdr-web-ui/bridges/bridge.log" 2>&1 &`);
+    await ssh.run(REMOTE_PATH + `umask 077; mkdir -p "$HOME/.config/herdr-web-ui/bridges"; HERDR_REMOTE_SESSION=${shellQuote(session ?? "")} HERDR_REMOTE_SOCKET=${shellQuote(herdr_socket ?? "")} HERDR_REMOTE_START_NEW=${shellQuote(start_new_herdr ? "1" : "")} HERDR_REMOTE_RESULT=${shellQuote(inspection.startupResult)} OVIS_HERDR_BIN=${remoteHerdr} nohup "$HOME/${BUNDLE_DIR}/ovis-server" remote </dev/null >>"$HOME/.config/herdr-web-ui/bridges/bridge.log" 2>&1 &`);
   },
   async foundSessions(ssh, inspection) {
     if (!inspection.startupResult) return null;
@@ -388,7 +387,6 @@ export const windowsHost: RemoteHost = {
       `set "HERDR_REMOTE_SESSION=${cmdValue(session ?? "")}"`,
       `set "OVIS_WINDOWS_HEADLESS_START=${headless ? "1" : ""}"`,
       `set "OVIS_HERDR_BIN=${cmdValue(herdrPath)}"`,
-      `set "HERDR_WEB_HERDR_BIN=${cmdValue(herdrPath)}"`,
       `cd /d "${cmdValue(inspection.home)}" || exit /b 1`,
       // the log beside this launcher (%~dp0, the folder it was started in): the registry's resolved folder, never the
       // legacy path, whose migration junction cmd.exe refuses to traverse when an SSH session started it

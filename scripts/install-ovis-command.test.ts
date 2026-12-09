@@ -648,7 +648,9 @@ describe.skipIf(platform() === "win32")("the ovis launcher install.sh writes", (
     legacy.pc.release(legacy.root, "add", { state: join(legacy.pc.scratch, "old-name"), label: "in HERDR_WEB_STATE_DIR" });
     legacy.pc.release(legacy.root, "add", { state: join(legacy.pc.scratch, "shell"), label: "in the shell's" });
     legacy.pc.settings("env", `HERDR_WEB_STATE_DIR='${join(legacy.pc.scratch, "old-name")}'\n`);
-    expect(ran(legacy.pc, legacy.root, { OVIS_STATE_DIR: join(legacy.pc.scratch, "shell") })).toBe("in HERDR_WEB_STATE_DIR");
+    // until the plugin's first start renames it, as scripts/plugin.ts reads it: the old name where the new one is set nowhere
+    expect(ran(legacy.pc, legacy.root)).toBe("in HERDR_WEB_STATE_DIR");
+    expect(ran(legacy.pc, legacy.root, { OVIS_STATE_DIR: join(legacy.pc.scratch, "shell") })).toBe("in the shell's");
 
     const port = pc();
     port.pc.release(port.root, "add", { label: "port 7317" });

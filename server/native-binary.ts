@@ -8,7 +8,6 @@ import { readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { version as builtVersion } from "../package.json";
 import { COMPILED } from "./entries.ts";
-import { legacyName } from "./legacy-env.ts";
 
 const digests = new Map<string, { state: string; sha256: string }>();
 
@@ -52,15 +51,13 @@ export function spawnErrorReason(error: unknown): string {
 }
 
 /**
- * Runs `argv` with no input and without the bridge token (under either name) in at most `timeoutMs`:
+ * Runs `argv` with no input and without the bridge token in at most `timeoutMs`:
  * a run past its time is killed with SIGKILL, since the binary (or one posing as it) may outlive
  * SIGTERM. Its exit code and first stderr line, or why it gave none.
  */
 export function runBounded(argv: string[], env: Record<string, string | undefined>, timeoutMs: number): { exitCode: number; first: string } | { reason: string } {
   const clean = { ...env };
   delete clean["OVIS_TOKEN"];
-  const legacyToken = legacyName("OVIS_TOKEN");
-  if (legacyToken !== null) delete clean[legacyToken];
   try {
     const result = Bun.spawnSync(argv, { env: clean, stdin: "ignore", stdout: "ignore", stderr: "pipe", timeout: timeoutMs, killSignal: "SIGKILL" });
     if (result.exitedDueToTimeout) return { reason: `no answer in ${timeoutMs} ms` };

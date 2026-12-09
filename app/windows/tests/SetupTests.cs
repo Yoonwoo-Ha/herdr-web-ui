@@ -187,6 +187,8 @@ namespace Ovis
                     Equal("a", Setup.EnvToken(new[] { "OVIS_TOKEN=a\n", "PORT=1\n" }));
                     Equal("new", Setup.EnvToken(new[] { "HERDR_WEB_TOKEN=old\nOVIS_TOKEN=new\n" }));
                     Equal("old", Setup.EnvToken(new[] { "HERDR_WEB_TOKEN=old\n" }));
+                    // as scripts/plugin.ts merges them: the new name in any layer over the old one in a later layer
+                    Equal("new", Setup.EnvToken(new[] { "OVIS_TOKEN=new\n", "HERDR_WEB_TOKEN=old\n" }));
                     Equal(null, Setup.EnvToken(new[] { "OVIS_TOKEN=\n", "PORT=1" }));
                     // the environment as a layer under the files: only the old name set there still counts
                     var oldOnly = new Dictionary<string, string> { { "HERDR_WEB_TOKEN", "legacy" } };

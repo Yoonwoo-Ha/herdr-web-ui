@@ -11,7 +11,6 @@
  * `launch-plan restore-runtime <id>`: puts back the runtime from before the switch `id` (exit 0), or exits 1
  * when that switch is not the saved one; the launcher asks it when the server failed to start on the choice.
  */
-import "./adopt-legacy-env.ts";
 import { mkdirSync, realpathSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { DEFAULT_PORT } from "../shared/protocol.ts";

@@ -853,7 +853,7 @@ See [INSTALL.md](../INSTALL.md#2-choose-the-install-method).
 
 ## Configuration
 
-The `HERDR_WEB_*` names these settings had before Ovis took its name (`HERDR_WEB_UI_REF` for `OVIS_REF`) still work; where both are set, the `OVIS_*` one wins.
+The `HERDR_WEB_*` names these settings had before Ovis took its name (`HERDR_WEB_UI_REF` for `OVIS_REF`) are renamed once, the first time Ovis starts through the plugin or the `ovis` command after the update: in the plugin's `env` and `.env` files the line is rewritten in place (the old file is kept beside it as `.bak`), and one set anywhere else, such as a shell or a service unit, is used for that start and written to the plugin's `env` file. A server started directly (`bun run server`, or a service unit that runs it) reads an old name it is started with but writes it nowhere, so rename the setting in that unit or shell yourself before you remove the old name. Where both names are set, the `OVIS_*` one wins and nothing is rewritten.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |

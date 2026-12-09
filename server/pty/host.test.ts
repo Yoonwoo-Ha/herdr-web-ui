@@ -171,9 +171,9 @@ describe.skipIf(process.platform === "win32")("probeRustHost", () => {
     expect(refused(binary, 200)).toContain("200 ms");
   });
 
-  it("scrubs both bridge tokens from both probe legs without changing the caller env", () => {
+  it("scrubs the bridge token from both probe legs without changing the caller env", () => {
     const binary = fakeHost(`${IDENTITY}\nexit 0`);
-    const env = { ...process.env, OVIS_TOKEN: "fixture", HERDR_WEB_TOKEN: "fixture" };
+    const env = { ...process.env, OVIS_TOKEN: "fixture" };
     const spawn = spyOn(Bun, "spawnSync");
     try {
       expect(probeRustHost(binary, env, 250)).toEqual({ ok: true });
@@ -181,10 +181,8 @@ describe.skipIf(process.platform === "win32")("probeRustHost", () => {
       expect(spawn.mock.calls.map((call) => call[0])).toEqual([[binary], [binary, "1", "1", "true"]]);
       for (const call of spawn.mock.calls) {
         expect(call[1]?.env).not.toHaveProperty("OVIS_TOKEN");
-        expect(call[1]?.env).not.toHaveProperty("HERDR_WEB_TOKEN");
       }
       expect(env.OVIS_TOKEN).toBe("fixture");
-      expect(env.HERDR_WEB_TOKEN).toBe("fixture");
     } finally { spawn.mockRestore(); }
   });
 });
@@ -410,13 +408,13 @@ describe.skipIf(!built)("PtySession on the Rust PTY host", () => {
     const spawn = spyOn(Bun, "spawn");
     let started: Run | undefined;
     try {
-      started = run("sh", ["-c", 'printf "[%s|%s|%s|%s]" "$HERDR_SOCKET_PATH" "$TERM" "${OVIS_TOKEN-unset}" "${HERDR_WEB_TOKEN-unset}"'], {
-        env: { HERDR_SOCKET_PATH: "/tmp/ovis-host-parity.sock", HERDR_WEB_TOKEN: token },
+      started = run("sh", ["-c", 'printf "[%s|%s|%s]" "$HERDR_SOCKET_PATH" "$TERM" "${OVIS_TOKEN-unset}"'], {
+        env: { HERDR_SOCKET_PATH: "/tmp/ovis-host-parity.sock" },
       });
       expect(await started.exited).toBe(0);
       const argv = (spawn.mock.calls[0] as unknown as [string[]])[0];
       expect(argv[0]).toBe(RUST_HOST ?? "");
-      expect(started.output()).toContain("[/tmp/ovis-host-parity.sock|xterm-256color|unset|unset]");
+      expect(started.output()).toContain("[/tmp/ovis-host-parity.sock|xterm-256color|unset]");
       // compared as a boolean so a failure never prints the token
       expect(started.output().includes(token)).toBe(false);
     } finally {

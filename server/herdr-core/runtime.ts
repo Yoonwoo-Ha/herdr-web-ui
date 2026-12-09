@@ -32,8 +32,8 @@ export function runtime(): Runtime {
   if (chosen !== null) return chosen;
   const value = process.env["OVIS_RUNTIME"];
   if (value === undefined || value === "" || value === "herdr") return "herdr";
-  if (value === "herdr-core" || value === "alt-runtime") return value;
-  throw new Error(`OVIS_RUNTIME=${value} is not a runtime Ovis knows: use herdr (the default), herdr-core or alt-runtime`);
+  if (value === "herdr-core") return value;
+  throw new Error(`OVIS_RUNTIME=${value} is not a runtime Ovis knows: use herdr (the default) or herdr-core`);
 }
 
 let found: string | null = null;
@@ -74,13 +74,6 @@ export class NoHerdrCoreError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "NoHerdrCoreError";
-  }
-}
-
-export class NoAltRuntimeError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "NoAltRuntimeError";
   }
 }
 
@@ -193,7 +186,6 @@ export async function coreRestoreScreen(on: boolean): Promise<void> {
 
 export async function startRuntime(stateDir: string, find: (onRefused?: (bin: string, reason: string) => void) => Promise<FoundHc | null> = (onRefused) => findHc(onRefused ? { onRefused } : {}),
   terminalEnv: () => Promise<Record<string, string>> = () => userTerminalEnv(hcEnv() ?? process.env)): Promise<HerdrCoreAdapter | null> {
-  if (runtime() === "alt-runtime") throw new NoAltRuntimeError("this Ovis cannot start alt-runtime yet");
   if (runtime() !== "herdr-core") return null;
   const platform = process.platform;
   if (platform !== "linux" && platform !== "darwin" && platform !== "win32") {

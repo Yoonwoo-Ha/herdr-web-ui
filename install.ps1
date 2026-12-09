@@ -148,17 +148,22 @@ $coreMarker = Join-Path $ovisHome 'runtime'
 # only for a plugin, so the two never stand in for each other
 $coreSignInName = 'Ovis on herdr-core'
 # One setting from a folder's env and .env, .env winning, as scripts/plugin-settings.ts reads them; '' where neither sets it
+# The first of $Names the files set (`.env` over `env`): a name from before the rename comes after its new one, as
+# scripts/plugin.ts reads them, where the new one wins (server/legacy-env.ts)
 function Get-Setting([string]$Dir, [string[]]$Names) {
-    $value = ''
-    if (-not $Dir) { return $value }
-    foreach ($file in 'env', '.env') {
-        $path = Join-Path $Dir $file
-        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
-        foreach ($line in [IO.File]::ReadAllLines($path)) {
-            if ($line -match '^\s*([^=#\s][^=]*?)\s*=(.*)$' -and $Matches[1] -in $Names) { $value = $Matches[2].Trim().Trim('"', "'") }
+    if (-not $Dir) { return '' }
+    foreach ($name in $Names) {
+        $value = ''
+        foreach ($file in 'env', '.env') {
+            $path = Join-Path $Dir $file
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+            foreach ($line in [IO.File]::ReadAllLines($path)) {
+                if ($line -match '^\s*([^=#\s][^=]*?)\s*=(.*)$' -and $Matches[1] -eq $name) { $value = $Matches[2].Trim().Trim('"', "'") }
+            }
         }
+        if ($value) { return $value }
     }
-    $value
+    ''
 }
 # Whether $Path is herdr-core: it exits 0 from --version within 5 s and its first line is `hc <version>`, as install.sh's
 # is_core asks it. Only --version is run: any other hc command starts a core, and other programs are called hc too.

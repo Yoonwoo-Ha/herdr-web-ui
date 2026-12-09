@@ -177,7 +177,8 @@ namespace Ovis
         /// </summary>
         public static string EnvToken(IEnumerable<string> files)
         {
-            string token = null;
+            // the old name, set only until the plugin's first start renames it, counts where the new one is set in no layer
+            string token = null, legacy = null;
             foreach (var text in files)
             {
                 if (text == null) continue;
@@ -190,9 +191,10 @@ namespace Ovis
                     vars[line.Substring(0, eq).Trim()] = line.Substring(eq + 1).Trim().Trim('"', '\'');
                 }
                 string value;
-                if ((vars.TryGetValue("OVIS_TOKEN", out value) || vars.TryGetValue("HERDR_WEB_TOKEN", out value)) && value.Length > 0) token = value;
+                if (vars.TryGetValue("OVIS_TOKEN", out value) && value.Length > 0) token = value;
+                if (vars.TryGetValue("HERDR_WEB_TOKEN", out value) && value.Length > 0) legacy = value;
             }
-            return token;
+            return token ?? legacy;
         }
 
         /// <summary>

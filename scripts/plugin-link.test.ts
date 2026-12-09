@@ -11,7 +11,6 @@ import { encodeOffer } from "../shared/relay-offer.ts";
 import { DEFAULT_ACCOUNT_SERVICE } from "../shared/web-policy.ts";
 import { loadRelayIdentity } from "../server/relay/identity.ts";
 import { updateStateDir } from "../server/update-state.ts";
-import { mergeEnvLayers } from "../server/legacy-env.ts";
 import { approveJoins, approveWaiting, link, linkSettings, type JoinOutcome, type OwnJoin, type WaitingDevice } from "./plugin-link.ts";
 import { COMMAND_ALIASES } from "./plugin-runtime.ts";
 
@@ -2510,13 +2509,13 @@ describe("ovis link, on the PC itself", () => {
 
   it("takes the fleet preview from the plugin's settings as the plugin merges them: its settings file after its environment", async () => {
     for (const environment of [{}, { OVIS_PREVIEW: "other" }]) {
-      const named = await scanning({ settings: mergeEnvLayers([environment, FLEET]), discard: true, confirm: "no", step: joins });
+      const named = await scanning({ settings: { ...environment, ...FLEET }, discard: true, confirm: "no", step: joins });
       expect(named.out).toContain(NAMED);
       expect([named.code, named.out.at(-1), named.offers]).toEqual([1, NOT_SHOWN, []]);
-      const refused = await scanning({ settings: mergeEnvLayers([environment, FLEET]), args: ["--print"], isTty: false, step: joins });
+      const refused = await scanning({ settings: { ...environment, ...FLEET }, args: ["--print"], isTty: false, step: joins });
       expect([refused.code, refused.text]).toEqual([1, NEEDS_TERMINAL]);
     }
-    const off = await scanning({ settings: mergeEnvLayers([FLEET, { OVIS_PREVIEW: "" }]), discard: true, confirm: "no", step: joins });
+    const off = await scanning({ settings: { ...FLEET, OVIS_PREVIEW: "" }, discard: true, confirm: "no", step: joins });
     expect([off.code, off.listedAtName, off.offers]).toEqual([0, [], ["100001"]]);
   });
 

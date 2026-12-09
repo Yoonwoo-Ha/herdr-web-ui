@@ -630,25 +630,20 @@ describe("demo transport", () => {
 
 describe("names from before Ovis", () => {
   const CARRY_OVER: Record<string, string> = {
-    "server/legacy-env.ts": "maps each old setting to its new name",
-    "server/legacy-env.test.ts": "tests that mapping",
+    "server/legacy-env.test.ts": "tests that a setting under its old name moves to its new one",
+    "scripts/plugin-settings.test.ts": "tests that Ovis's settings files and a shell's old names move once, the token above all",
+    "docs/guide.md": "tells users their old names are renamed on the first start",
     "src/lib/legacyStorage.ts": "moves old browser storage keys",
     "src/lib/legacyStorage.test.ts": "tests that move",
     "server/auth.ts": "still accepts and clears the old cookies",
     "server/auth.test.ts": "tests the old cookies",
-    "server/pty/session.ts": "keeps the token from the PTY host under either name",
-    "crates/pty-sidecar/src/pty.rs": "keeps the token from the attach under either name",
-    "server/pty/host.test.ts": "tests that the PTY host keeps the token from the command under either name",
-    "server/remote-host.ts": "a remote bundle published before the rename reads the old name",
-    "install.sh": "reads the old settings of an earlier install",
-    "scripts/plugin-tui.ts": "withholds the old token name from ovis tui too, as a shell set up for an earlier install may export it",
-    "scripts/plugin-tui.test.ts": "tests that ovis tui gets the old token name no more than the new one",
+    "install.sh": "an install the plugin has not started since the rename still names its state dir, ref and runtime under the old names",
+    "install.ps1": "an install the plugin has not started since the rename still names its state dir, ref, runtime and hc under the old names",
     "scripts/install-herdr-core.test.ts": "tests that install.sh replaces an earlier install's runtime under its old name",
-    "scripts/install-ovis-command.test.ts": "tests that the ovis command reads an earlier install's state dir setting under its old name",
-    "install.ps1": "reads the old settings of an earlier install",
-    "app/windows/src/Setup.cs": "reads the token of an earlier install's settings, as install.ps1 does",
+    "scripts/install-ovis-command.test.ts": "tests that the ovis command reads an earlier install's state dir under its old name",
+    "app/windows/src/Setup.cs": "reads the token of an install the plugin has not started since the rename, as install.ps1 does",
     "app/windows/tests/SetupTests.cs": "tests that read",
-    "docs/guide.md": "tells users the old names still work",
+    "crates/pty-sidecar/src/pty.rs": "keeps the old token name out of the attach environment (prebuilt crate binary is unchanged)",
     "shared/telemetry.ts": "pinned to the deployed telemetry Worker, so not even a comment changes",
   };
   // released notes keep the names they shipped with; telemetry/ is the deployed Worker's source

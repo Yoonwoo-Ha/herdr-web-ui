@@ -1,8 +1,7 @@
 /**
- * Imported first by every server entry point, before any module reads its settings: the settings
- * this process was started with under their names from before the rename (legacy-env.ts) fill
- * the OVIS_* names they now go by.
+ * Imported first by every entry point a process tree starts from, before any module reads its settings: a setting this
+ * process was started with under its name from before the rename (legacy-env.ts) moves to its OVIS_* name.
  */
-import { adoptLegacyEnv } from "./legacy-env.ts";
+import { adoptLegacyEnv, logRenamed } from "./legacy-env.ts";
 
-adoptLegacyEnv(process.env);
+logRenamed(adoptLegacyEnv(process.env));

@@ -36,7 +36,6 @@ export function writeLine(sink: import("bun").FileSink, line: string): boolean {
 export function terminalEnv(overrides?: Record<string, string>, inherit = true): NodeJS.ProcessEnv {
   const env = { ...(inherit ? process.env : {}), ...overrides };
   delete env["OVIS_TOKEN"];
-  delete env["HERDR_WEB_TOKEN"];
   return env;
 }
 

@@ -8,7 +8,6 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { COMMAND_ALIASES } from "./plugin-runtime.ts";
 import { herdrStateDir } from "./plugin-state.ts";
 import { savedPort } from "./plugin-port.ts";
-import { mergeEnvLayers } from "../server/legacy-env.ts";
 import { quietPort, REAL_PORTS } from "./quiet-port.ts";
 import { readProcessBirth } from "../server/process-owner.ts";
 import { updateStateDir } from "../server/update-state.ts";
@@ -62,7 +61,7 @@ const settingsIn = (file: string): Record<string, string> => !existsSync(file) ?
  */
 function portFor(env: Record<string, string | undefined>): string | null {
   const dir = env["HERDR_PLUGIN_CONFIG_DIR"] ?? configDir;
-  const merged = mergeEnvLayers([env, ...["env", ".env"].map((name) => settingsIn(join(dir, name)))]);
+  const merged: Record<string, string | undefined> = Object.assign({}, env, ...["env", ".env"].map((name) => settingsIn(join(dir, name))));
   if ((merged["PORT"] ?? "") !== "") return merged["PORT"]!;
   const config = merged["XDG_CONFIG_HOME"] || join(scratch, ".config");
   const kept = savedPort(join(merged["OVIS_STATE_DIR"] || join(config, "ovis"), "plugin-port")) ?? savedPort(join(config, "herdr-web-ui", "plugin-port"));

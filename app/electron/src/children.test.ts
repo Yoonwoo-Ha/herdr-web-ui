@@ -4,9 +4,9 @@ import { createServer, type Server } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { legacyName } from "../../../server/legacy-env.ts";
 import { readSaved } from "../../../shared/desktop-command-listener.ts";
 import { processStart, processStartSync, withoutInherited } from "../../../shared/desktop-process.ts";
+import { RENAMED } from "../../../server/legacy-env.ts";
 import { choosePort, compareVersions, coreEnv, endLeftover, installCore, layout, openLog, portFree, processCommand, serverEnv, startCore, startServer, stopServer, writeSaved } from "./children.ts";
 
 const dirs: string[] = [];
@@ -103,17 +103,17 @@ describe("environments", () => {
     expect(await serverEnv({}, { hc: "/hc", stateDir: "/s", port: 1, commandDir: "/app/cli" })).toHaveProperty("OVIS_TERMINAL_COMMAND_DIR", "/app/cli");
   });
 
+  it("drops a token set under its name from before the rename, which the server would take back", async () => {
+    const old = (name: string) => Object.keys(RENAMED).find((legacy) => RENAMED[legacy] === name)!;
+    const env = await serverEnv({ [old("OVIS_TOKEN")]: "t", [old("OVIS_TELEMETRY")]: "0" }, { hc: "/hc", stateDir: "/s", port: 1 });
+    expect(env).not.toHaveProperty(old("OVIS_TOKEN"));
+    expect(env).toHaveProperty(old("OVIS_TELEMETRY"), "0");
+  });
+
   it("passes the own window's secret only when the app made one, never one it was started with", async () => {
     const inherited = { OVIS_WINDOW_SECRET: "from-elsewhere" };
     expect(await serverEnv(inherited, { hc: "/hc", stateDir: "/s", port: 1 })).not.toHaveProperty("OVIS_WINDOW_SECRET");
     expect(await serverEnv(inherited, { hc: "/hc", stateDir: "/s", port: 1, windowSecret: "this-launch" })).toHaveProperty("OVIS_WINDOW_SECRET", "this-launch");
-  });
-
-  it("drops a token set under its name from before the rename, which the server would take back", async () => {
-    const old = legacyName("OVIS_TOKEN")!;
-    const env = await serverEnv({ [old]: "t", [legacyName("OVIS_TELEMETRY")!]: "0" }, { hc: "/hc", stateDir: "/s", port: 1 });
-    expect(env).not.toHaveProperty(old);
-    expect(env).toHaveProperty(legacyName("OVIS_TELEMETRY")!, "0");
   });
 });
 

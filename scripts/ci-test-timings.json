@@ -46,7 +46,7 @@
   "server/account/step2-upgrade-matrix.test.ts": 10,
   "server/codex-processes.test.ts": 10,
   "server/conventions.test.ts": 10,
-  "server/legacy-env.test.ts": 10,
+  "server/rust-host-install.test.ts": 10,
   "server/question-steps.test.ts": 10,
   "server/session-history.test.ts": 10,
   "src/lib/relay/transport.direct.test.ts": 10,

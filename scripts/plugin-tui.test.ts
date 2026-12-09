@@ -6,6 +6,7 @@ import { writeSaved } from "../app/electron/src/children.ts";
 import { processStartSync } from "../shared/desktop-process.ts";
 import { recordDesktopListener } from "../server/desktop-listener.ts";
 import { ENTRIES } from "../server/entries.ts";
+import { RENAMED } from "../server/legacy-env.ts";
 import { DEFAULT_PORT } from "../shared/protocol.ts";
 import { ovisServer } from "../tui/core/ovis-server.ts";
 import { type Held, LEAVE, LEAVE_ALL } from "../tui/host/guard.ts";
@@ -15,6 +16,9 @@ import { importClosure, read } from "./source-scan.ts";
 import { answersWithin, callerEnv, launchBareTui, launchTui, readLine, screenStart, shellEnv, systemParts, tuiEnv, WINDOWS_MESSAGE, type LaunchParts, type Probe } from "./plugin-tui.ts";
 
 const ROOT = join(import.meta.dir, "..");
+const oldName = (name: string) => Object.keys(RENAMED).find((legacy) => RENAMED[legacy] === name)!;
+const OLD_TOKEN = oldName("OVIS_TOKEN");
+const OLD_STATE_DIR = oldName("OVIS_STATE_DIR");
 let scratch: string;
 
 beforeEach(() => {
@@ -332,6 +336,13 @@ describe("core choice", () => {
       [{ OVIS_STATE_DIR: scratch, HOST: "example.test", PORT: "18555" }, ""],
     ] as const) {
       const run = fake({ over: { settings, caller: { HOME, HC_SOCKET: SOCKET, OVIS_TUI_SERVER: "http://evil.test:80" } } });
+      expect(await launchTui([], run.parts)).toBe(0);
+      expect(run.runs[0]?.env["OVIS_TUI_SERVER"]).toBe(address);
+    }
+    // a server started before the rename, whose state dir only the caller's old name holds: the settings' new name still wins
+    const legacy = { [OLD_STATE_DIR]: scratch, HOME, HC_SOCKET: SOCKET };
+    for (const [settings, address] of [[{}, "http://127.0.0.1:17551"], [{ OVIS_STATE_DIR: join(scratch, "none") }, `http://127.0.0.1:${DEFAULT_PORT}`]] as const) {
+      const run = fake({ over: { settings, caller: legacy } });
       expect(await launchTui([], run.parts)).toBe(0);
       expect(run.runs[0]?.env["OVIS_TUI_SERVER"]).toBe(address);
     }
@@ -666,7 +677,7 @@ describe("the screen's start", () => {
   });
 
   /** Ovis's own names as a shell that also runs the server exports them: a token, keys and secrets, by the name of today and the one before */
-  const SERVER = { OVIS_TOKEN: "exported", OVIS_URL: "http://127.0.0.1:9", OVIS_OPENAI_API_KEY: "sk-canary", OVIS_PORTAL_OIDC_CLIENT_SECRET: "canary", OVIS_HC_BIN: "/bin/hc", HERDR_WEB_TOKEN: "old-name", HERDR_WEB_PASSWORD: "old-name" };
+  const SERVER = { OVIS_TOKEN: "exported", OVIS_URL: "http://127.0.0.1:9", OVIS_OPENAI_API_KEY: "sk-canary", OVIS_PORTAL_OIDC_CLIENT_SECRET: "canary", OVIS_HC_BIN: "/bin/hc", [OLD_TOKEN]: "old-name" };
 
   it("gives the screen the caller's environment with none of Ovis's own names but the two it reads", () => {
     expect(tuiEnv({ TERM: "xterm", HC_SESSION: "s", HERDR_CONFIG_PATH: "/keys.toml", ...SERVER, OVIS_TUI_STATE_DIR: "/state", OVIS_ALLOW_LIVE_HERDR: "1" }))
@@ -723,11 +734,11 @@ describe.skipIf(process.platform === "win32")("a recording stand-in hc", () => {
     const { bin, record } = standIn();
     mkdirSync(join(scratch, ".config", "ovis"), { recursive: true });
     writeFileSync(join(scratch, ".config", "ovis", "env"), `OVIS_HC_BIN=${bin}\nOVIS_TOKEN=only-in-the-settings\nPORT=7317\n`);
-    const caller = { PATH: process.env["PATH"] ?? "/usr/bin:/bin", HOME: scratch, HC_SOCKET: join(scratch, "run", "hc.sock"), OVIS_URL: "http://127.0.0.1:7317", HERDR_WEB_TOKEN: "old-name" };
+    const caller = { PATH: process.env["PATH"] ?? "/usr/bin:/bin", HOME: scratch, HC_SOCKET: join(scratch, "run", "hc.sock"), OVIS_URL: "http://127.0.0.1:7317", [OLD_TOKEN]: "old-name" };
     const run = parts("y", caller);
     expect(await launchTui([], run.parts)).toBe(0);
     for (const file of [`${record}.version`, record]) {
-      expect(Object.keys(recorded(file)).filter((name) => /^(?:OVIS_|HERDR_WEB_|PORT$)/.test(name)), file).toEqual([]);
+      expect(Object.keys(recorded(file)).filter((name) => /^(?:OVIS_|PORT$)/.test(name) || name in RENAMED), file).toEqual([]);
     }
   });
 
