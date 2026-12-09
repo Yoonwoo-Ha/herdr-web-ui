@@ -35,24 +35,18 @@ token: the token itself never leaves the relay.
   keeps the 32 endpoints registered last, and registering a 33rd drops the oldest. An endpoint
   neither registered nor pushed to for 60 days is deleted by a daily cron; the PC's next push
   then gets `404` and drops the subscription, and the app registers again.
-- Registrations are limited before anything is written, by Cloudflare's Rate Limiting bindings
-  (`wrangler.toml`), whose counts are per Cloudflare location and approximate (a burst can pass a
-  few more). Past either limit the answer is
-  `429` with `Retry-After: 60`.
-  - `REGISTER_LIMITER`: 10 a minute per address (`CF-Connecting-IP`). The address is the
-    limiter's key only, and is not stored.
-  - `REGISTER_GLOBAL_LIMITER`: 60 a minute from all addresses together, a backstop for many
-    addresses at once. It is asked only once an address's own limit lets a registration through,
-    so one address over its limit never uses up the cap every phone shares. One fixed key alone
-    would let a single abuser block every phone's registration.
+- Registrations are limited per address and in total by Cloudflare's Rate Limiting bindings
+  (`wrangler.toml`), before anything is written. Both counts are per Cloudflare location and
+  approximate, so traffic through several locations can pass the total. The address is the limiter's key only, and is not
+  stored.
 
 What registration does not do: it does not prove that the caller holds the token. Anyone who
 knows a phone's device token can register endpoints for it with a key of their own, push to it
-(the phone then shows "herdr needs you", which it cannot decrypt, within the limits below), and
+(the phone then shows "herdr needs you", which it cannot decrypt, within the rate limits), and
 by registering 32 of them drop the phone's real endpoints (each PC then gets `404` and the app
 has to register again). A device token is known only to the phone, APNs and whoever the app gave
-it to (this relay), so this needs a leaked token. Proving the app is genuine (App Attest) would
-close it, and is not done.
+it to (this relay), so this needs a leaked token. The relay does not check that the app is genuine
+(no App Attest).
 
 `POST /v1/push/<id>` (the PC) is a Web Push request (RFC 8030): an `aes128gcm` body of at most
 4096 bytes, a `TTL` header, optionally `Urgency` and `Topic`, and a VAPID `Authorization: vapid
@@ -61,35 +55,15 @@ t=..., k=...` header (RFC 8292) whose token names this relay's origin as its aud
 - A push signed by a key other than the endpoint's (`vapid_key` at registration) is refused
   (`403`), so knowing an endpoint is not enough to send to a phone. A missing, expired or forged
   token is `401`.
-- An endpoint takes at most 60 pushes per 10 minutes, and a phone (a device token) at most 120
-  across all its endpoints, so registering more endpoints buys no more pushes. Past either the
-  answer is `429` with `Retry-After` until the window ends. A refused push does not count.
-- The push goes to APNs as a `mutable-content` alert:
-  `{"aps":{"alert":{"body":"herdr needs you"},"mutable-content":1},"ovis":"<ciphertext, base64>"}`.
-  The extension replaces the alert with the decrypted title and body; the line in `aps` is what
-  the phone shows when it cannot. `Urgency: high` becomes APNs priority 10 (any other, 5), `TTL`
-  becomes `apns-expiration` (at most 28 days; `0` delivers now or never), and `Topic` becomes
-  `apns-collapse-id`, so a newer push with the same topic replaces one still waiting.
-- To an FCM token the push goes as an FCM HTTP v1 data message,
-  `{"message":{"token":"...","data":{"ovis":"<ciphertext, base64>"},"android":{...}}}`, with no
-  notification part: Android hands it to the app, which decrypts it and shows the PC's title and
-  body (or "herdr needs you" when it cannot). `Urgency: high` becomes FCM priority `HIGH` (any
-  other, `NORMAL`), `TTL` becomes `android.ttl`, and `Topic` becomes `android.collapse_key`. The
-  relay signs in with the service account (Google's OAuth JWT flow) and reuses the access token
-  for 50 minutes; FCM refusing it makes the relay get a new one and send the push once more.
-- The answer is `201` once APNs or FCM takes the push. APNs saying the token is gone (`410`, or
-  `400` with `BadDeviceToken` or `DeviceTokenNotForTopic`), or FCM saying so (`UNREGISTERED`,
-  `SENDER_ID_MISMATCH`, or `INVALID_ARGUMENT` naming no field but `message.token`, its answer to a
-  token that is not one), deletes that token's endpoints for the same service (for APNs, the same
-  environment) and answers `410`, which the PC takes as an unsubscribe; an unknown endpoint is
-  `404`, which it takes the same way (another PC's next push to the token's endpoints gets it).
-  Endpoints of the token in the other APNs environment, or for the other service, stay: APNs
-  answers `BadDeviceToken` to a production token sent to the sandbox, so a leaked token registered
-  once as the other environment cannot wipe the phone's real endpoints. APNs refusing the
-  relay's provider token as expired or invalid makes the relay sign a new one and send the push
-  once more. A
-  body that no longer fits APNs' 4 KB once base64-encoded is `413`, a content encoding other than
-  `aes128gcm` is `415`, APNs or FCM throttling is `429`, and any other failure is `502`.
+- Pushes are rate limited per endpoint and per phone across all its endpoints
+  (`push-relay/worker.ts`), so registering more endpoints buys no more pushes.
+- The ciphertext goes to APNs as a `mutable-content` alert, or to FCM as a data message with no
+  notification part; the phone decrypts it and shows the PC's title and body ("herdr needs you"
+  when it cannot).
+- APNs or FCM saying a token is gone deletes that token's endpoints for the same service (for APNs,
+  the same environment), and the PC takes the `410` as an unsubscribe. Endpoints of the token in
+  the other APNs environment, or for the other service, stay, so a leaked token registered once as
+  the other environment cannot wipe the phone's real endpoints.
 
 ## What it keeps
 
@@ -168,11 +142,3 @@ The relay is open so anyone can run one: change `name`, the route and `APNS_TOPI
 `wrangler.toml` to your own domain and app, and follow the steps above with your own Cloudflare
 and Apple accounts (and Firebase project, for Android). Endpoints name the origin the registration came to, so they follow the
 domain without a code change.
-
-## Tests
-
-`bun test ./push-relay` from the repository root. The tests sign and encrypt pushes with
-`web-push`, as `server/push.ts` does, and run the Worker over a real SQLite table built from
-`schema.sql`, a fake registration limiter, a fake APNs, and a fake FCM with Google's token
-endpoint (`test-push.ts` above is the check against the real APNs and FCM). In CI they run with
-the unit tests in Fast checks (`scripts/ci-tests.ts`), as does the typecheck.

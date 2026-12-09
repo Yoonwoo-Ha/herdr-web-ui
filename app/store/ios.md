@@ -1,50 +1,45 @@
 # App Store: TestFlight, then review
 
-Everything for the first App Store release of the iOS app that does not need the owner's Apple
-login: what the project already sets, the clicks in Apple's sites, the listing, the privacy and
-age answers, and the review notes. Screenshots are in `app/store/ios/`.
-
-The first release has no push notifications (they need an APNs key and the Notification Service
-Extension, a later build; see [Later builds](#later-builds)).
+Everything for an App Store upload of the iOS app that does not need the owner's Apple login: the
+build, the listing, the privacy and age answers, and the review notes. Screenshots are in
+`app/store/ios/`.
 
 ## 1. What the project sets
 
-| Setting | Value | Where |
-|---|---|---|
-| Bundle ID | `sh.ovis.app` | `PRODUCT_BUNDLE_IDENTIFIER`, `app/ios/App/App.xcodeproj` |
-| Version | `1.0.7` | `MARKETING_VERSION`, in the project's build settings, which the app and its extension share (not a target's General tab) |
-| Build | `16` | `CURRENT_PROJECT_VERSION`, in the project's build settings too; raise it by one for every upload, TestFlight included |
-| Devices | iPhone and iPad | `TARGETED_DEVICE_FAMILY = "1,2"`, so the listing needs iPad screenshots too |
-| Minimum iOS | 15.0 | `IPHONEOS_DEPLOYMENT_TARGET` |
-| Signing | Automatic, no team yet | the owner picks the team in Xcode (section 3) |
-| Camera text | "Scan the QR code your PC shows under Settings → Devices and PCs → Add a connection." (Korean in `ko.lproj/InfoPlist.strings`) | `NSCameraUsageDescription`, `Info.plist` |
-| Microphone text | "Dictate messages and commands to your agents with voice input." | `NSMicrophoneUsageDescription`, `Info.plist` |
-| Speech recognition text | "Turn what you say into text for your agents when no OpenAI key is set." | `NSSpeechRecognitionUsageDescription`, `Info.plist` |
-| Export compliance | no non-exempt encryption (only Apple's HTTPS) | `ITSAppUsesNonExemptEncryption = false`, so uploads skip the question |
-| Privacy manifest | no tracking; product interaction, device ID and coarse location collected for analytics, linked to the PC's install ID, not tracking (the PC's usage counts, section 5); user ID and email address (a keyed hash of the verified address, for the sign-in hint) collected for app functionality, linked, not tracking (the account sign-in, section 5); UserDefaults for the app's own settings (reason `CA92.1`) | `app/ios/App/App/PrivacyInfo.xcprivacy` |
+`app/ios/App/App.xcodeproj` sets the bundle ID `sh.ovis.app`, iPhone and iPad
+(`TARGETED_DEVICE_FAMILY = "1,2"`, so the listing needs iPad screenshots too), and the version
+(`MARKETING_VERSION`) and build (`CURRENT_PROJECT_VERSION`) in the project's build settings, which
+the app and its extension share (not a target's General tab). Signing is automatic with no team
+set: the owner picks the team in Xcode (section 3). `Info.plist` holds the camera, microphone and
+speech recognition texts and `ITSAppUsesNonExemptEncryption = false`, so uploads skip the export
+compliance question. The privacy manifest is `app/ios/App/App/PrivacyInfo.xcprivacy` (section 5).
 
-## 2. Apple's sites, click by click (the owner)
+## 2. Apple's sites (the owner)
 
-1. **App ID**: developer.apple.com > Account > Certificates, Identifiers & Profiles > Identifiers
-   > + > App IDs > App. Description `Ovis`, Bundle ID Explicit `sh.ovis.app`. No capabilities
-   for now (Push Notifications comes with the push build). Continue, Register.
-2. **App record**: appstoreconnect.apple.com > Apps > + > New App. Platform iOS, Name
-   `Ovis for herdr` (if Apple says the name is taken, try `Ovis - herdr on your phone`), Primary
-   language English (U.S.), Bundle ID `sh.ovis.app`, SKU `ovis-ios`, User access Full Access.
-3. **API key** (only if uploads should run from the command line instead of Xcode): App Store
-   Connect > Users and Access > Integrations > App Store Connect API > Team Keys > +, name
-   `ovis-upload`, access App Manager. Download the `.p8` once and keep it with the Key ID and
-   Issuer ID in your password manager; it never goes into the repository. Xcode's own upload
-   needs no key.
+The App Store Connect record: name `Ovis for herdr`, primary language English (U.S.), bundle ID
+`sh.ovis.app`, SKU `ovis-ios`.
+
+**API key**, only if uploads should run from the command line instead of Xcode: App Store Connect > Users and
+Access > Integrations > App Store Connect API > Team Keys > +, name `ovis-upload`, access App
+Manager. Download the `.p8` once and keep it with the Key ID and Issuer ID in your password
+manager; it never goes into the repository. Xcode's own upload needs no key.
 
 ## 3. Build and upload (the owner, on his Mac with Xcode)
 
-Version 1.0.7 build 16 is built from the tag `v0.5.15` with that release's shell, for internal TestFlight testing
-only. Version 1.0.6 build 15 was built from the tag `v0.5.14` the same way. Version 1.0.5 build 14 was built from the tag `v0.5.13` the same way. Version 1.0.4 build 13 was built from the tag `v0.5.12` the same way. Before it, version 1.0.3 build 12, built from the tag `v0.5.11` (`ba4d41e3`) with that release's shell,
-was uploaded on 2026-11-27 for internal TestFlight testing only (not submitted for review). The App Store has version
-1.0.2 build 11, built from main at `d30527fd` (the app opens on the account sign-in, #4256, with the privacy manifest
-of #4273), approved and on sale since 2026-11-20; build 10, from `0c4f0673`, came before it. Check App Store Connect before uploading in case a later build has already been uploaded. The App and OvisNotifications targets inherit the same project-level
-build number in Debug and Release.
+What App Store Connect has:
+
+| Version (build) | Built from | Where it went |
+|---|---|---|
+| 1.0.7 (16) | tag `v0.5.15` | internal TestFlight testing only |
+| 1.0.6 (15) | tag `v0.5.14` | internal TestFlight testing only |
+| 1.0.5 (14) | tag `v0.5.13` | internal TestFlight testing only |
+| 1.0.4 (13) | tag `v0.5.12` | internal TestFlight testing only |
+| 1.0.3 (12) | tag `v0.5.11` (`ba4d41e3`) | internal TestFlight testing only, not submitted for review |
+| 1.0.2 (11) | main at `d30527fd` | approved, on sale since 2026-11-20 |
+| build 10 | `0c4f0673` | the build before build 11 |
+
+Check App Store Connect for a later build before uploading. The App and OvisNotifications targets
+inherit the same project-level build number in Debug and Release.
 
 The app carries the hosted shell of a release,
 and Xcode archives `sh.ovis.app` only with one: the tag's `dist-shell.tar.gz`, checked against the SHA-256 the release
@@ -52,7 +47,7 @@ published with it, never a shell built on this Mac, and never none. Build from t
 (`app/store/android.md`), so the native code and the shell it serves are one release's:
 
 ```bash
-tag=v0.5.10   # the release whose shell the app carries
+tag=vX.Y.Z   # the release whose shell the app carries
 git switch --detach "$tag"
 sh app/ios/check.sh                                     # the app's Swift tests, which no CI job runs
 bun install && (cd app && bun install)
@@ -71,7 +66,7 @@ The build shows under App Store Connect > the app > TestFlight after Apple proce
 to an hour). Internal testing (you and up to 100 people on your team) needs no review; external
 testers need a short beta review.
 
-## 4. Store listing (App Store Connect > the app > App Store > iOS App 1.0)
+## 4. Store listing (App Store Connect > the app > App Store > the iOS version's page)
 
 **Name** (30 at most): `Ovis for herdr`
 
@@ -109,9 +104,6 @@ testers need a short beta review.
 | Copyright | `2026 devswha` |
 | Price | Free |
 
-A Korean localization can be added later (App Store Connect > the app > App Information >
-Localizable Information).
-
 **Screenshots** (in `app/store/ios/`, from the iOS simulator: the connect screen and the
 bundled demo, no real PC). The connect screens in them predate the hosted Connect a PC screen and its
 look: take them again from a current build before the next upload.
@@ -141,19 +133,15 @@ workflow from each tag and published with its SHA-256, and sends the content onl
 file path or pane the page shows stays in the address's fragment, which is never sent); no code
 of the developer's runs on them and the developer keeps no log of them.
 One route does reach the developer: the app tells the PC the settings chosen in it
-(`TelemetryNotice` in
-`src/components/TelemetryControls.tsx`), and the Ovis server on the PC puts the settings of the
-last browser or phone that opened it into its anonymous usage counts, which it sends to the
-developer's telemetry Worker (`server/telemetry.ts`, stored by `telemetry/worker.ts`). They are on
-by default (opt-out), start only after the client has shown its notice, and stop when turned off
-under Settings > About > Anonymous usage counts (in the app or on the PC), or with
-`OVIS_TELEMETRY=0` on the PC. They hold a random ID made on the PC, the Ovis version (and the one an update replaced, left out of an update still owed across an off and on or made while off, and of a new state's first message; other updates name it), the
-terminal runtime it serves (herdr or herdr-core), the PC's
-operating system, CPU and install method, the allowlisted settings snapshot (no free-form text,
-paths or account names), the kinds of coding agents running, the kinds of screen the app was opened on and how they reached
-the PC, how many prompt answers were sent and alerts delivered and tapped, once a day has ended how often the
-app's buttons were used that day (fixed names, each count a rough range, narrow and wide screens apart, for a few actions whether by button, menu, shortcut or palette,
-and the list of which of these controls were shown, never what was typed or which pane), and the country the receiver reads from the PC's address (the address is not stored).
+(`TelemetryNotice` in `src/components/TelemetryControls.tsx`), and the Ovis server on the PC puts
+the settings of the last browser or phone that opened it into its anonymous usage counts, which it
+sends to the developer's telemetry Worker (`server/telemetry.ts`, stored by `telemetry/worker.ts`).
+They are on by default (opt-out), start only after the client has shown its notice, and stop when
+turned off under Settings > About > Anonymous usage counts (in the app or on the PC), or with
+`OVIS_TELEMETRY=0` on the PC. They hold a random ID made on the PC, the settings snapshot and how
+often the app's buttons were used (never what was typed or which pane), and the country the
+receiver reads from the PC's address (the address is not stored); the full list is in
+[the guide](../../docs/guide.md#anonymous-usage-counts).
 A second route reaches the developer only once the user signs in (signing in is optional): the
 app signs in with the developer's account service, `account.ovis.sh` (`docs/account.md`), which
 keeps a random account ID and, for each sign-in method added, a one-way hash of that provider's
@@ -177,6 +165,10 @@ data from this app.** Then declare:
 | Location > Coarse Location (the country, two letters, of the usage counts; once signed in, the country and city of a join or link-page request) | Analytics, App Functionality | Yes | No |
 | Identifiers > User ID (the random account ID, only when signed in) | App Functionality | Yes | No |
 | Contact Info > Email Address (a keyed hash of the verified address, kept for the sign-in hint, only when signed in with GitHub or Google; Apple counts a hashed identifier as the data type) | App Functionality | Yes | No |
+
+Not yet in these answers: the device's push token, which the push relay keeps per device since push
+shipped with `OvisNotifications` (Device ID, App Functionality, linked, not tracking). The privacy
+manifest needs the same line.
 
 The usage counts count as linked: Apple's definition covers data tied to a device-level identifier, and the
 receiver stores them with the PC's persistent install ID (random, with no account, name or contact
@@ -214,17 +206,7 @@ refuse addresses that are not an Ovis server, which is an app change, not a form
 > turning Voice input on in Settings briefly opens it to ask for access; the mic button or the
 > keyboard shortcut starts dictation.
 
-## 8. Release checklist
-
-- [ ] App ID `sh.ovis.app` registered (section 2.1)
-- [ ] App record made (2.2)
-- [ ] Team set in Xcode, build number raised if this is not the first upload
-- [ ] Archive uploaded, build processed, tried in TestFlight on a phone
-- [ ] Listing texts, URLs, category, screenshots (iPhone and iPad) filled in
-- [ ] App Privacy published (the five types in section 5)
-- [ ] Age rating answered
-- [ ] Review notes and contact filled in
-- [ ] Build selected on the version page > Add for Review > Submit
+## 8. Guideline 4.2
 
 Apple may ask about guideline 4.2 (an app that is "mostly a website"). The first screen, Connect a PC,
 is the hosted page at `app.ovis.sh`, the one a browser shows too, so the answer is what the app does
@@ -235,22 +217,15 @@ natively that no website can:
 - an SSH client: it adds a PC over SSH from the phone, checks and pins its host key, and keeps the
   phone's own SSH key on the device (the setup, Manage and removal screens are the app's);
 - the QR scanner (the camera reads a PC's pairing code);
-- push notifications through the app (`OvisPush`; live once the APNs key and the Notification Service
-  Extension ship, see [Later builds](#later-builds));
+- push notifications through the app (`OvisPush`, with the Notification Service Extension
+  `OvisNotifications`);
 - direct connections to a PC on the same network (`OvisDirect`), which a page cannot open;
 - the bridge the PC's pages use for all of these, and the bundled demo, which runs the whole interface
   offline.
 
-If Apple still objects to a hosted first screen, the fallback plan is a build made with
-`OVIS_APP_HOME=bundled bun run build:web`: its first screen is the app's own connect screen again, with
-the relay sign-in, Tailscale and SSH tabs, and nothing else changes.
+## 9. Every upload
 
-## Later builds
-
-- **Push (APNs)**: an APNs auth key (developer.apple.com > Keys > + > Apple Push Notifications
-  service) for the relay, the Push Notifications capability on `sh.ovis.app`, and the
-  Notification Service Extension target. The App Privacy answer changes then: the device's push
-  token goes to the push relay ("Device ID", app functionality, linked, as the relay keeps it per
-  device, not tracking), and so does the privacy manifest.
-- Every upload: raise `CURRENT_PROJECT_VERSION`; raise `MARKETING_VERSION` for each public
-  release. Both are the project's build settings, so the app and its extension keep one version.
+- Raise `CURRENT_PROJECT_VERSION`; raise `MARKETING_VERSION` for each public release. Both are the
+  project's build settings, so the app and its extension keep one version.
+- Archive and upload as in section 3, and try the build in TestFlight on a phone.
+- For review: select the build on the version page > Add for Review > Submit.

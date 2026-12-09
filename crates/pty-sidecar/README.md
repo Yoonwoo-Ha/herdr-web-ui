@@ -30,8 +30,8 @@ bun run server
 
 `OVIS_PTY_SIDECAR_BIN` points at a binary elsewhere (a leading `~/` is expanded, as the plugin's
 `env` file is not a shell). Name the binary itself, or a wrapper that `exec`s it, so that the
-server sees how the host ended. The Node sidecar was removed: an `OVIS_PTY_SIDECAR=node` left from
-an older setup is reported once and changes nothing.
+server sees how the host ended. `OVIS_PTY_SIDECAR=node` is reported once and changes nothing: this
+is the only host.
 
 ## When it cannot run
 
@@ -59,5 +59,5 @@ bun test server/pty/session.test.ts                        # the session's own t
 ```
 
 The Rust checks in `server/pty/host.test.ts` are skipped when the binary has not been built. CI's
-Rust PTY host job builds it on GitHub's Ubuntu image and runs `cargo test`, `host.test.ts` and
-`session.test.ts` on it; the other jobs run without it.
+Rust PTY host job builds it and runs `cargo test`, `host.test.ts` and `session.test.ts` on it; the
+other jobs run without it.

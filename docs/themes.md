@@ -14,10 +14,8 @@ one.
 **Importing a file again replaces the theme of that name.** Change a color, import the file once
 more, and the new colors take the place of the old ones, on whichever side drew them. Only a theme
 with the same name and the same sides is replaced: a dark file and a light file of one name are
-kept as two themes, and each then says its sides on its card and on its Remove button. A name is
-kept as it is written, with the joiners and the emoji selector that Persian and Indic words and
-emoji need, and without any other character that draws nothing. Two names that look the same
-are the same name.
+kept as two themes, and each then says its sides on its card and on its Remove button. Two names
+that look the same are the same name.
 
 ## The colors
 
@@ -32,7 +30,7 @@ A theme is the sixteen colors of a [Base16](https://github.com/chriskempson/base
 | `base03` | Strong borders, the idle status dot |
 | `base04` | Dim text: secondary lines, line numbers |
 | `base05` | Text, the terminal's text and cursor |
-| `base06`, `base07`, `base0F` | Read and kept, not drawn yet |
+| `base06`, `base07`, `base0F` | Read and kept, not drawn |
 | `base08` | Red: an agent waiting for you, errors; the terminal's red on a light theme |
 | `base09` | Orange: numbers in code |
 | `base0A` | Yellow: notices, types in code |

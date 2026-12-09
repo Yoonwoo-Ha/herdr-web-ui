@@ -1,7 +1,6 @@
 # ovis-acp-keeper
 
-Holds one ACP agent for any number of clients: Ovis, when an agent calls another agent through
-an Ovis tool, and runs nobody watches in a terminal. People see such a session in Ovis (chat and
+Holds one ACP agent for any number of clients. People see such a session in Ovis (chat and
 cards); an agent a person opens runs as its real TUI instead. The keeper starts the agent on pipes
 and is its only ACP client: it sends `initialize` and `session/new` (or `session/load`) itself,
 so the session is open before any client attaches. The Ovis server starts one for each agent it drives over ACP
@@ -57,28 +56,40 @@ F4 and Ctrl+Q, without other modifiers, are the only keys it acts on; every othe
 
 F4, or a client's `_keeper/open_terminal` request, hands the pane to the agent's real TUI on the
 same conversation, once the turn is over and nothing waits (otherwise `_keeper/switch_refused`
-with the reason, and an error answer to the client). Once a switch is accepted nothing new reaches
-the agent; it needs a terminal with job control. The keeper ends the ACP agent with its whole tree
-(approvals it still asked are noted `_keeper/expired`), starts the resume command (`--resume`, or a default for gjc, agy, claude, codex, hermes and
-opencode) in the agent's scope as the terminal's foreground job, and stops reading keys. Client
+with the reason). The keeper ends the ACP agent and runs the resume command (`--resume`, or a
+default for gjc, agy, claude, codex, hermes and opencode) as the terminal's foreground job. Client
 requests in the meantime get an error: one conversation is never driven by ACP and a live TUI at
-once. When the TUI exits, the keeper takes the terminal back, ends what the TUI left, starts the
-ACP agent again (on the terminal settings the pane started with, whatever the TUI left) and loads
-the same session, now with the turns made in the TUI; if it cannot (or the agent does not offer
-`loadSession`), `acp` `failed` says why, no other conversation takes its place, and F4 can still
-reopen it in the TUI. While loading, the agent replays the whole conversation as `session/update`
-rows: the rows between `acp` `start` and `acp` `ready` are that replay, turns made in the TUI
-included, and a client that rebuilds a transcript replaces it with them. A TUI stopped with Ctrl+Z
-is let go on at once (`_keeper/tui_continued`): the pane has no shell to bring it back. `_keeper/mode`
-notes mark each step: `terminal` `start`/`ready`/`failed`, then `acp` `start`/`ready`/`failed`.
-Switching needs job control (the pane's terminal) and is not built for Windows.
+once. When the TUI exits, the keeper starts the ACP agent again and loads the same session; if it
+cannot (or the agent does not offer `loadSession`), `acp` `failed` says why, no other conversation
+takes its place, and F4 can still reopen it in the TUI. The
+rows between `acp` `start` and `acp` `ready` replay the whole conversation, turns made in the TUI
+included, and a client that rebuilds a transcript replaces it with them. `_keeper/mode` notes mark
+each step: `terminal` `start`/`ready`/`failed`, then `acp` `start`/`ready`/`failed`. Switching needs
+job control (the pane's terminal), so a keeper on Windows does not switch.
+
+## Client requests
+
+Besides ACP requests for the agent, a client may send the keeper these:
+
+| Request | What it does |
+|---|---|
+| `_keeper/open_terminal` | hands the pane to the agent's real TUI (above); answers `{"accepted":true,"argv":[…]}` or an error with the reason |
+| `_keeper/hold` (`sessionId`) | a person takes the session: cancels its running turn and its waiting approvals, and answers `{"generation":N}` |
+| `_keeper/release` (`sessionId`, `generation`) | ends that hold; an error `hold changed` when another hold took its place |
+| `_keeper/tool_prompt` (`sessionId`, `prompt`; `expectedMode` beside `params`) | an agent's prompt from an Ovis tool, sent on as `session/prompt` only while nothing holds the session, no turn or decision waits, and the agent's mode is `expectedMode` with allow-all off (`_keeper/no-modes` matches an agent that
+reports no mode, such as Prime Agent); otherwise an error (`held by a person`, `a turn or decision is already pending`, `permission ceiling not proven`) |
+| `_keeper/tool_check` (`sessionId`, `expectedMode`) | answers `true` when ACP has the conversation, `sessionId` is its session and the mode matches as for `_keeper/tool_prompt`; it does not check a hold or a pending turn |
+| `_keeper/tool_stop` | cancels every waiting approval and question, answers `{"stopping":true}`, and the keeper ends with its agent; refused while the session is held or the real TUI has the pane |
 
 ## Notes in the archive
 
 | Note | When |
 |---|---|
 | `_keeper/ready`, `_keeper/session`, `_keeper/agent_exit` | start, session opened or loaded, agent ended |
-| `_keeper/mode`, `_keeper/switch_refused` | the steps of a switch to the real TUI and back; a switch that was not allowed |
+| `_keeper/mode`, `_keeper/switch_refused`, `_keeper/tui_continued` | the steps of a switch to the real TUI and back; a switch that was not allowed; a TUI stopped with Ctrl+Z that was let go on |
+| `_keeper/selections` | the session's mode, model and allow-all after a change |
+| `_keeper/hold_changed` | a hold's `generation` began, or `null` when it ended |
+| `_keeper/delivered` | a client's request (`client`, `id`) was written to the agent |
 | `_keeper/resolved`, `_keeper/dropped` | the answer that went to the agent and who sent it; a later answer that did not (`answering`: another client's answer is still on its way to the agent) |
 | `_keeper/auto_answered` | the agent asked for `fs/*` or `terminal/*`, which the keeper does not offer |
 | `_keeper/client` | a client connected, with its number |
@@ -89,30 +100,18 @@ Switching needs job control (the pane's terminal) and is not built for Windows.
 ## Ending and starting again
 
 The agent leads its own process group. When the keeper ends (SIGTERM, SIGINT, SIGHUP, Ctrl+Q in
-the pane, or the agent exiting with `--headless`) it sends the group SIGTERM, SIGKILL after
-1.5 s, and stops the agent's scope. On
-Linux the agent also dies with a keeper killed outright (`PR_SET_PDEATHSIG`). Where the user's
-systemd is reachable, the agent runs in a transient scope named after ROOT
-(`acp-keeper-<hash>.scope`, its command passed on without `$` expansion), which holds the helpers that leave the group
-(a broker that calls `setsid`); a keeper that starts in a ROOT whose keeper died stops that scope before it starts the
-agent, so the agent's session is free to load. The group and the scope are ended as soon as the
-agent exits, not when the pane closes. A user systemd that cannot be reached leaves the agent
-without a scope (and an earlier scope unstopped).
+the pane, or the agent exiting with `--headless`) it ends the group and, where the user's systemd is
+reachable, the agent's transient scope (`acp-keeper-<hash>.scope`, named after ROOT), which holds the
+helpers that leave the group. On Linux the agent also dies with a keeper killed outright
+(`PR_SET_PDEATHSIG`).
 
 Started again in the same ROOT, the keeper numbers on from the last whole row (a row cut short is
 dropped), notes `_keeper/expired` for each approval nobody answered, and loads the last session it
 noted, unless `--load` names another one. When the agent cannot load the noted session it gets a
 new one; when it cannot load the one `--load` names, the status line says so and there is no session.
-Nothing restarts a keeper by itself yet. A keeper that cannot write its archive (a full disk) stops
+Nothing restarts a keeper by itself. A keeper that cannot write its archive (a full disk) stops
 at once and takes the agent with it, rather than going on without a record; the row it was writing
 is dropped on the next start.
-
-## Memory
-
-The keeper keeps no conversation: the archive file has it. What grows with a session is the
-archive's row index, 8 bytes a row (a million rows, 8 MB), kept so that a replay can start at any
-row. Each reading stream (the agent's stdout and every client) holds at most one line of 64 MiB
-while it frames it.
 
 ## Checks
 

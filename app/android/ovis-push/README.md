@@ -8,42 +8,12 @@ nor Google can read a push.
 
 ## What is here
 
-| File | Does |
-|---|---|
-| `OvisPushPlugin` | the `OvisPush` Capacitor plugin the client calls: `checkPermissions()`, `requestPermissions()`, `subscribe()`, `getSubscription()`, `unsubscribe()`, and for the account's doorbell `subscribeAccount()`, `unsubscribeAccount()`, `takeRing()` |
-| `OvisMessagingService` | receives FCM data messages, decrypts the `ovis` field, shows the notification (the fallback line "herdr needs you" when it cannot); a pane's alert taps through to that pane on the PC whose endpoint it came to (`MainActivity.openAlert`), the account's ring to the shell (`MainActivity.openRing`, `AccountRing`) |
-| `WebPushDecrypt`, `PushKeys` | RFC 8291 / RFC 8188 (`aes128gcm`) decryption and the phone's P-256 keys, tested against RFC 8291's own example |
-| `PushStore` | the keys, each PC's relay endpoint, the doorbell's endpoint apart from them, and the alert proof, in the app's private preferences |
-| `AlertProof` | tells this app's own alert taps from another app's intent (`MainActivity` is exported): only the app's own PendingIntents carry the proof `PushStore` keeps |
-| `OvisPushInitializer` | a startup provider that registers the plugin with the app's `BridgeActivity` |
+The `OvisPush` Capacitor plugin (`OvisPushPlugin`) answers the client's `src/lib/push.ts` like a
+browser's push manager, as the iOS app's plugin does (`app/ios/App/App/OvisPushPlugin.swift`). `OvisMessagingService` receives the FCM data messages,
+decrypts them (`WebPushDecrypt`, RFC 8291 / RFC 8188 `aes128gcm`) and shows them.
 
-The module is wired in from `app/android/settings.gradle`, which adds it to `:app`, and its
-manifest merges into the app's (the service, the provider, `POST_NOTIFICATIONS`). That keeps
-`app/android/app/build.gradle`, `AndroidManifest.xml` and `MainActivity.java` as they are while
-PR #1697 changes them; once it is merged, the dependency and the plugin registration can move
-into those files the usual way and the two hooks go.
-
-## The client's side
-
-From a PC page (Capacitor's bridge is there), the plugin answers like a browser's push manager:
-
-```js
-// applicationServerKey: the PC's VAPID public key (GET /api/push), as for pushManager.subscribe
-const { subscription } = await Capacitor.nativePromise("OvisPush", "subscribe", { applicationServerKey });
-// { endpoint: "https://push.ovis.sh/v1/push/<id>", expirationTime: null, keys: { p256dh, auth } }
-```
-
-That object goes to the PC exactly as a browser's `PushSubscription.toJSON()` does; the client
-does this in `src/lib/push.ts`, and reads the permission from `checkPermissions()` and
-`requestPermissions()` (`{ notifications }`, Capacitor's permission states) where a browser has
-`Notification.permission`. Before Android 13 those answer whether the app's notifications are on,
-as there is no permission to ask. The iOS app's plugin answers the same calls
-(`app/ios/App/App/OvisPushPlugin.swift`). `subscribe()` asks for notifications on
-Android 13 and later, gets the FCM token, and registers it with the relay once per PC, with that
-PC's key, which the relay pins to the endpoint from the start. A new FCM token or a new PC key
-makes a new endpoint at the next `subscribe()`; the old one answers 404 or 410 to the PC, which
-drops it. Errors carry a code: `unavailable` (no Firebase in this build), `permission`,
-`no_pc`, `invalid_key`, `failed`.
+The module is wired in from `app/android/settings.gradle`, which includes it and adds it to
+`:app`, and its manifest merges into the app's (the service, the provider, `POST_NOTIFICATIONS`).
 
 ## Setting it up (the owner)
 
@@ -67,11 +37,10 @@ drops it. Errors carry a code: `unavailable` (no Firebase in this build), `permi
 ## Privacy
 
 The phone's FCM token goes to the relay, which keeps it to forward pushes (push-relay/README.md,
-"What it keeps"). That changes the store answers when this ships: Google Play's data safety form
-gets "Device or other IDs: collected, for app functionality, not shared", and the privacy policy
-says the same. Firebase's own automatic token is off until a PC subscribes
-(`firebase_messaging_auto_init_enabled`), so a phone that never turns alerts on never contacts
-FCM.
+"What it keeps"). Google Play's Data safety answers declare it under Device or other IDs
+(`app/store/android.md`), and the privacy policy says the same. Firebase's own automatic token
+is off until a PC or the account's doorbell subscribes (`firebase_messaging_auto_init_enabled`), so a
+phone that never turns alerts on never contacts FCM.
 
 ## Tests
 

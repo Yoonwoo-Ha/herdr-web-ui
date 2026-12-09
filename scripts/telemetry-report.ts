@@ -1,5 +1,5 @@
 /**
- * The telemetry counts of telemetry/README.md ("Reading the counts") as one markdown report, plus
+ * The telemetry counts (telemetry/README.md, "Reading the counts", says how to run it) as one markdown report, plus
  * daily active installs per country for the last 28 days, and the last 7 finished days' button counts
  * (the counts table): for each counter and width, the share of installs that used it and the median
  * range of the middle install among those that did, never a mean, beside the share that were shown the control at all.
