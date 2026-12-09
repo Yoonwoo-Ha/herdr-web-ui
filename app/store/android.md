@@ -52,7 +52,7 @@ Play holds the app signing key.
 `OVIS_UPLOAD_PROPERTIES` names that file. A missing file or a missing entry fails a release
 build with what is wrong, never a debug build.
 
-The app carries the hosted shell of a release ([The bundled shell](../../docs/native-app.md#the-bundled-shell-android)),
+The app carries the hosted shell of a release,
 and Gradle builds the store app only from one: the tag's `dist-shell.tar.gz`, checked against the SHA-256 the
 release published with it, never a shell built on this machine, which would carry this machine's environment
 (`OVIS_ACCOUNT_SERVICE_URL` and the like) into the app. Build from the same tag:
@@ -291,7 +291,7 @@ service's records, the only data that reaches the developer):
 - **Saving pictures**, from 1.0 (5): Download in Chat's picture viewer saves the picture to the
   phone's Downloads (MediaStore on Android 10 and later), with no storage permission, so the Data
   safety answers stay as they are.
-- **PCs over SSH**, from 1.0.6 (docs/native-app.md, PCs over SSH): the
+- **PCs over SSH**, from 1.0.6: the
   phone signs in to the user's own SSH server and opens that PC's Ovis through a tunnel on the
   phone's loopback. What Play's review needs to hear:
   - **No new permission.** INTERNET and ACCESS_NETWORK_STATE were already there; no

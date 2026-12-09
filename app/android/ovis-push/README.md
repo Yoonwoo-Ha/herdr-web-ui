@@ -1,6 +1,6 @@
 # ovis-push: Android push through FCM
 
-The Android half of the phone app's push (docs/native-app.md, "Notifications"). The PC's
+The Android half of the phone app's push (push-relay/README.md). The PC's
 `server/push.ts` sends Web Push as it does to a browser; the push relay (`push-relay/`) hands
 each push to Firebase Cloud Messaging (FCM) as a data message holding the PC's ciphertext; this
 module receives it, decrypts it with keys only the phone holds, and shows it. Neither the relay
@@ -10,7 +10,7 @@ nor Google can read a push.
 
 | File | Does |
 |---|---|
-| `OvisPushPlugin` | the `OvisPush` Capacitor plugin the client calls: `checkPermissions()`, `requestPermissions()`, `subscribe()`, `getSubscription()`, `unsubscribe()`, and for the account's doorbell `subscribeAccount()`, `unsubscribeAccount()`, `takeRing()` (docs/native-app.md, "Push in the app") |
+| `OvisPushPlugin` | the `OvisPush` Capacitor plugin the client calls: `checkPermissions()`, `requestPermissions()`, `subscribe()`, `getSubscription()`, `unsubscribe()`, and for the account's doorbell `subscribeAccount()`, `unsubscribeAccount()`, `takeRing()` |
 | `OvisMessagingService` | receives FCM data messages, decrypts the `ovis` field, shows the notification (the fallback line "herdr needs you" when it cannot); a pane's alert taps through to that pane on the PC whose endpoint it came to (`MainActivity.openAlert`), the account's ring to the shell (`MainActivity.openRing`, `AccountRing`) |
 | `WebPushDecrypt`, `PushKeys` | RFC 8291 / RFC 8188 (`aes128gcm`) decryption and the phone's P-256 keys, tested against RFC 8291's own example |
 | `PushStore` | the keys, each PC's relay endpoint, the doorbell's endpoint apart from them, and the alert proof, in the app's private preferences |

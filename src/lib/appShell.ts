@@ -1,5 +1,5 @@
 /**
- * The phone app's own copy of the client (docs/native-app.md, "The app carries its client"). The app sets
+ * The phone app's own copy of the client (docs/development.md#the-phone-apps-client). The app sets
  * `window.__ovisAppShell = { bundled: true, platform, appVersion, build }` at document start, before any page
  * script, on every page it serves from its own files. A browser, an installed web app, and an app build that
  * loads the hosted or a preview shell set nothing, and nothing here changes for them. This is the one place

@@ -90,15 +90,16 @@ GitHub, Google, Apple 중 하나로 Ovis 계정에 로그인하세요(처음 로
 
 ## 문서
 
-- **[사용자 가이드](docs/guide.md):** [빠른 시작](docs/guide.md#quick-start) · [지원 에이전트](docs/guide.md#supported-agents) · [휴대폰](docs/guide.md#on-your-phone) · [원격 PC](docs/remote-pcs.md) · [설정](docs/guide.md#configuration) · [자주 묻는 질문](docs/guide.md#faq)
+- **[사용자 가이드](docs/guide.md):** [빠른 시작](docs/guide.md#quick-start) · [지원 에이전트](docs/guide.md#supported-agents) · [휴대폰](docs/guide.md#on-your-phone) · [원격 PC](docs/remote-pcs.md) · [터미널 화면(`ovis tui`)](docs/tui.md) · [설정](docs/guide.md#configuration) · [자주 묻는 질문](docs/guide.md#faq)
 - **[INSTALL.md](INSTALL.md):** 모든 설치 방법을 단계별로.
+- **[코딩 에이전트로 PC 설정하기](docs/agent-setup.md):** 붙여 넣을 문장 하나와, 에이전트가 Ovis를 설치하고 PC를 내 계정에 추가할 때 따르는 [스킬](skills/ovis-setup/SKILL.md).
 - **[데모](https://ovis.sh/demo/)** · **[변경 기록](CHANGELOG.md)**
 
 문서는 영어로 쓰여 있습니다.
 
 ## 기여
 
-준비 과정과 검사는 [CONTRIBUTING.md](CONTRIBUTING.md)에 있고, [개발 문서](docs/development.md), [DESIGN.md](DESIGN.md), [SECURITY.md](SECURITY.md)도 참고하세요. 코딩 에이전트는 누군가의 설치를 도울 때 [INSTALL.md](INSTALL.md)를, 저장소를 바꿀 때 [AGENTS.md](AGENTS.md)와 [리뷰 규칙](.github/REVIEW.md)을 따릅니다.
+준비 과정과 검사는 [CONTRIBUTING.md](CONTRIBUTING.md)에 있고, [개발 문서](docs/development.md), [DESIGN.md](DESIGN.md), [SECURITY.md](SECURITY.md)도 참고하세요. 코딩 에이전트는 누군가의 설치를 도울 때 [INSTALL.md](INSTALL.md)를, PC를 설정해 계정에 추가할 때 [ovis-setup 스킬](skills/ovis-setup/SKILL.md)을, 저장소를 바꿀 때 [AGENTS.md](AGENTS.md)와 [리뷰 규칙](.github/REVIEW.md)을 따릅니다.
 
 ## 감사
 

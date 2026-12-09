@@ -1,6 +1,6 @@
 import Foundation
 
-/// A tapped alert (docs/native-app.md, Push in the app): the saved PC it is about and its pane's chat there, and
+/// A tapped alert: the saved PC it is about and its pane's chat there, and
 /// whether the page on screen is handed the pane or the alert's address opens. The decisions alone, which
 /// OvisPushPlugin and HerdrBridgeViewController carry out (AlertTests); PCStore.alertLink, alertTap and appPage are
 /// the Android twins.

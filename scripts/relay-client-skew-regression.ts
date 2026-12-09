@@ -1,6 +1,6 @@
 /**
  * An older client against this checkout's server, the reverse of `relay-e2e-regression.ts --skew`. The phone app
- * carries its own copy of the client (docs/native-app.md, "The app carries its client"), so a PC must keep working
+ * carries its own copy of the client (docs/development.md#the-phone-apps-client), so a PC must keep working
  * with every app build at or above the oldest client it supports (server/relay/client-floor.ts). This builds the
  * hosted shell of a release tag in a worktree of its own, serves it as Cloudflare Pages would (pages-static.ts) with
  * the app's contract set on the page (lib/appShell.ts), and opens this checkout's PC through the Bun relay: it pairs,

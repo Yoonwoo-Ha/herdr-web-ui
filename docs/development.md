@@ -177,7 +177,7 @@ disable the ruleset.
 
 ## The phone app's client
 
-The store apps carry their own copy of the client ([native-app.md](native-app.md#the-app-carries-its-client)):
+The store apps carry their own copy of the client:
 an app on a phone runs the client of the build it was installed from until the store updates it, whatever
 release its PCs run. Store builds are cut from a release tag's verified shell (the release's
 `dist-shell.tar.gz` and its SHA-256), never from a branch.
@@ -202,6 +202,29 @@ release its PCs run. Store builds are cut from a release tag's verified shell (t
   PC through the relay in a browser: it pairs, attaches a terminal, types and reads the output. It is the reverse of
   `relay-e2e-regression.ts --skew`, which runs this client against an older PC. The browser lane runs it on every
   change that reaches it; a checkout without the tag fetches it from the public repository.
+
+### Cross-app paste on a signed iPhone
+
+An in-app copy and paste does not test access to another app's clipboard. On a signed build, copy a known
+plain-text note from Notes, then a small image from Photos. Paste the text with the terminal input line both
+closed and open; paste the image into the open line. Use a test pane, not a live shell. Check the received text
+or attachment, not just whether a prompt appeared.
+
+Repeat with **Paste from Other Apps** set to Ask, Allow and Deny when the setting is available. Record whether
+iOS prompted, what choice was made, and whether anything reached the pane. A denied or cancelled read must send
+nothing. `UIPasteboard` programmatic reads and a
+[system paste control](https://developer.apple.com/documentation/uikit/uipastecontrol) do not have the same
+permission flow. An empty result on an unsigned simulator does not establish that the source clipboard was empty
+or that a signed phone will show the same prompt.
+
+## GitHub's social preview
+
+GitHub's preview of the repository is a setting of its own: in the
+[repository settings](https://github.com/ovis-sh/ovis/settings), **Social preview → Edit → Upload an image**,
+then pick [`public/social-preview.png`](../public/social-preview.png) (1280 × 640 PNG, under 1 MB;
+[GitHub's instructions](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/customizing-your-repositorys-social-media-preview)).
+`bun scripts/generate-brand.ts` makes that file, with the web app's icons, from the artwork in `app/assets/` and
+`ovis-site/assets/`.
 
 ## Growth snapshot
 

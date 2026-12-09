@@ -46,7 +46,7 @@ was uploaded on 2026-11-27 for internal TestFlight testing only (not submitted f
 of #4273), approved and on sale since 2026-11-20; build 10, from `0c4f0673`, came before it. Check App Store Connect before uploading in case a later build has already been uploaded. The App and OvisNotifications targets inherit the same project-level
 build number in Debug and Release.
 
-The app carries the hosted shell of a release ([The shell inside the app](../../docs/native-app.md#the-shell-inside-the-app-ios)),
+The app carries the hosted shell of a release,
 and Xcode archives `sh.ovis.app` only with one: the tag's `dist-shell.tar.gz`, checked against the SHA-256 the release
 published with it, never a shell built on this Mac, and never none. Build from the same tag, as the Android app is
 (`app/store/android.md`), so the native code and the shell it serves are one release's:
@@ -253,5 +253,4 @@ the relay sign-in, Tailscale and SSH tabs, and nothing else changes.
   token goes to the push relay ("Device ID", app functionality, linked, as the relay keeps it per
   device, not tracking), and so does the privacy manifest.
 - Every upload: raise `CURRENT_PROJECT_VERSION`; raise `MARKETING_VERSION` for each public
-  release. Both are the project's build settings, so the app and its extension keep one version
-  ([docs/native-app.md](../../docs/native-app.md#the-app-app)).
+  release. Both are the project's build settings, so the app and its extension keep one version.

@@ -427,8 +427,8 @@ jobs:
           path: ${{ runner.temp }}/android/Ovis-android-nightly-*.apk
           if-no-files-found: error
   # No checkout or repository code on the runner that holds the Nightly key. The Play key is never used.
-  # The key's secrets live in the environment nightly-signing, whose deployment branches are main alone
-  # (docs/native-app.md), and the signed APK must carry the one Nightly certificate that installs over the last.
+  # The key's secrets live in the environment nightly-signing, whose deployment branches are main alone,
+  # and the signed APK must carry the one Nightly certificate that installs over the last.
   android-sign:
     needs: [pick, android]
     if: github.repository_id == '1374928133' && github.ref == 'refs/heads/main'

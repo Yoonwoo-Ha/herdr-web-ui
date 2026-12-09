@@ -5,7 +5,7 @@ import OvisHomeCore
 import UIKit
 import WebKit
 
-/// The shell inside the app (docs/native-app.md, The shell inside the app): a build made with OVIS_APP_SHELL=bundled
+/// The shell inside the app: a build made with OVIS_APP_SHELL=bundled
 /// carries the hosted app's files (app/bundled-shell, app/scripts/bundled-shell.ts, copied in by carry-shell.sh) and
 /// answers `capacitor://<the hosted origin's host>/…` from them, as the hosted app's host answers the same paths
 /// (ShellRoute, ShellAnswer), with the policy that host sends as a response header: the shell's on every answer, the

@@ -1,5 +1,5 @@
 // The app's own page. Opening a PC goes through the native HerdrShell plugin, which makes the PC's address the WebView's
-// first page: navigating there from this page would cost every launch about 1.5 s (docs/native-app.md, Spike results).
+// first page: navigating there from this page would cost every launch about 1.5 s.
 import { ACCOUNT_SERVICE, ACCOUNT_SIGN_IN, APP_HOME, APP_ORIGIN, barsForScreen, followScheme, knownLogins, listedProviders, localize, openFailure, parseAddress, publicHttp, relayLink, shell, savedPcLabel, sshDetails, sshOrAddress, t, tabPcs, tailnetHost } from "./shell.js";
 
 /**

@@ -11,7 +11,7 @@
 # them.
 #
 # Needs: Docker, the Android SDK (ANDROID_HOME, an AVD of an image with Google APIs), JDK 21
-# (JAVA_HOME), and a build of the app's pages (docs/native-app.md, Build and install). The emulator
+# (JAVA_HOME), and a build of the app's pages (app/store/android.md, The build). The emulator
 # reaches the fixture on this PC as 10.0.2.2. On a PC that others share, run it in a heavy slot
 # (OVIS_HEAVY_CPUS is passed to Docker) and take turns for the emulator.
 set -euo pipefail

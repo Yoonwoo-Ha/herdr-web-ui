@@ -38,12 +38,8 @@ In scope, for example:
   connection or a visitor Portal's own sign-in vouches for with its proof (`server/access.ts`,
   `server/auth.ts`, `server/portal.ts`), including through a proxy or forged headers; and a visitor
   Portal let in using the app's own controls to leave access behind, such as pairing a device,
-  subscribing to push alerts, controlling the relay or issuing a link. Relay mutations answer
-  403 `read_only` for default watch visitors, then 403 `owner_only` for Portal visitors with
-  a saved drive role: the watch guard precedes the owner guard
-  (`handleRequest` in [`server/dispatch.ts`](server/dispatch.ts), its `watch-refusal` before its `owner-refusal`).
-  A watch-only Portal visitor that can type, send
-  keys, resize, read files or perform a write action is also in scope;
+  subscribing to push alerts, controlling the relay or issuing a link. A watch-only Portal visitor
+  that can type, send keys, resize, read files or perform a write action is also in scope;
 - pairing codes, device cookies and revocation (`server/devices.ts`); a revoked or observe-only
   device that can still type, send keys or resize;
 - reading files, transcripts or screens outside what the app shows a signed-in client;
@@ -87,22 +83,8 @@ Test only on PCs and accounts you own.
 
 ## The Ovis relay
 
-Every PC control and data socket proves possession of its static X25519 secret before admission.
-Its `server_id` is the first 16 bytes of the domain-separated SHA-256 hash of its public key;
-the proof is an HMAC-SHA256 over a fresh nonce and the socket's route, keyed by an ephemeral
-X25519 exchange ([wire format](docs/relay.md#how-a-connection-is-made)). This admission proof is
-separate from phone-to-PC Noise encryption and device authentication.
-
-Missing, invalid, expired or timed-out PC proofs close `4401`; it is not always a permanent
-identity failure. The PC retries transient refusals with backoff and stops only on a control
-`4401` naming `server key does not match server_id` or `invalid server key`. An invalid first
-challenge closes locally with retryable `4000`. A 17th pending proof displaces the oldest with
-`1013`. Only clients the PC has answered occupy the eight client slots; at most four unanswered
-clients wait, with oldest-first eviction and a 15-second answer deadline while the PC can answer.
-While no PC is connected, an unanswered client waits at most 30 seconds from its arrival or the
-PC leaving, even with keepalives and across relay evictions. A PC returning in time gives it
-the full 15-second answer deadline again. These client limits close `1013`; lost buffered frames
-after eviction close `1012`.
+How a PC and a phone connect through the relay is in
+[docs/relay.md](docs/relay.md#how-a-connection-is-made).
 
 To report abuse that goes through `relay.ovis.sh`, such as traffic that isn't Ovis's or a flood of
 connections for one PC, write to devswha@gmail.com with the `server_id` involved and when it

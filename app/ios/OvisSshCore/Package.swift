@@ -1,7 +1,7 @@
 // swift-tools-version: 5.9
 import PackageDescription
 
-// PCs added over SSH in the iOS app (docs/native-app.md, PCs over SSH): the SSH client (SwiftNIO SSH, Apache-2.0,
+// PCs added over SSH in the iOS app: the SSH client (SwiftNIO SSH, Apache-2.0,
 // whose cryptography is CryptoKit on Apple platforms), the key store, and the loopback tunnel the WebView loads
 // the PC through. The app's own pieces (Keychain, the setup screen, the plugin) are in App/App/OvisSsh*.swift.
 // `swift test` here on a Mac runs the tests, over the same ssh-test-keys files as the Android app's.

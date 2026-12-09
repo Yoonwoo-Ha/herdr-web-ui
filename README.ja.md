@@ -90,15 +90,16 @@ GitHub、Google、Apple のいずれかで Ovis アカウントにサインイ�
 
 ## ドキュメント
 
-- **[ユーザーガイド](docs/guide.md)：** [クイックスタート](docs/guide.md#quick-start) · [対応エージェント](docs/guide.md#supported-agents) · [スマートフォン](docs/guide.md#on-your-phone) · [リモート PC](docs/remote-pcs.md) · [設定](docs/guide.md#configuration) · [よくある質問](docs/guide.md#faq)
+- **[ユーザーガイド](docs/guide.md)：** [クイックスタート](docs/guide.md#quick-start) · [対応エージェント](docs/guide.md#supported-agents) · [スマートフォン](docs/guide.md#on-your-phone) · [リモート PC](docs/remote-pcs.md) · [ターミナル画面（`ovis tui`）](docs/tui.md) · [設定](docs/guide.md#configuration) · [よくある質問](docs/guide.md#faq)
 - **[INSTALL.md](INSTALL.md)：** すべてのインストール方法を手順を追って説明しています。
+- **[コーディングエージェントで PC をセットアップ](docs/agent-setup.md)：** 貼り付ける 1 文と、エージェントが Ovis をインストールして PC をアカウントに追加するときに従う[スキル](skills/ovis-setup/SKILL.md)。
 - **[デモ](https://ovis.sh/demo/)** · **[変更履歴](CHANGELOG.md)**
 
 ドキュメントは英語で書かれています。
 
 ## コントリビュート
 
-セットアップとチェックの手順は [CONTRIBUTING.md](CONTRIBUTING.md) にあります。[開発ドキュメント](docs/development.md)、[DESIGN.md](DESIGN.md)、[SECURITY.md](SECURITY.md) も参照してください。コーディングエージェントは、インストールを手伝うときは [INSTALL.md](INSTALL.md) に、リポジトリを変更するときは [AGENTS.md](AGENTS.md) と[レビュー規則](.github/REVIEW.md)に従います。
+セットアップとチェックの手順は [CONTRIBUTING.md](CONTRIBUTING.md) にあります。[開発ドキュメント](docs/development.md)、[DESIGN.md](DESIGN.md)、[SECURITY.md](SECURITY.md) も参照してください。コーディングエージェントは、インストールを手伝うときは [INSTALL.md](INSTALL.md) に、PC をセットアップしてアカウントに追加するときは [ovis-setup スキル](skills/ovis-setup/SKILL.md)に、リポジトリを変更するときは [AGENTS.md](AGENTS.md) と[レビュー規則](.github/REVIEW.md)に従います。
 
 ## 謝辞
 

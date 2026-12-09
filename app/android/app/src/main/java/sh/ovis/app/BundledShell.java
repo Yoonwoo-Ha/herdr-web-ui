@@ -26,7 +26,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * The hosted shell this build carries (BuildConfig.SHELL_BUNDLED; docs/native-app.md, "The bundled shell"), answered
+ * The hosted shell this build carries (BuildConfig.SHELL_BUNDLED; app/scripts/bundled-shell.ts), answered
  * at the hosted origin itself (BuildConfig.APP_ORIGIN), with no network: a person who updates from a build that loaded
  * the shell from there keeps that origin's storage, its sign-in, keys and pairings among it.
  *

@@ -1199,7 +1199,7 @@ can be apart.
   `MIN_SERVER_VERSION`; `bun scripts/relay-e2e-regression.ts --skew <tag>` runs that check by hand.
 - **Newer PC.** A PC newer than the app means the app's cached copy is out of date: the app checks
   for a newer version of itself and reloads, once. The phone app's own copy of the client
-  ([native-app.md](native-app.md#the-app-carries-its-client)) never reloads: it opens the PC as it is.
+  ([The phone app's client](development.md#the-phone-apps-client)) never reloads: it opens the PC as it is.
 - **Oldest client.** `WELCOME`'s `min_supported_client` is the oldest client the PC supports,
   `MIN_SUPPORTED_CLIENT_VERSION` in [`server/relay/client-floor.ts`](../server/relay/client-floor.ts),
   now 0.4.20, on the relay and the direct carrier alike. The phone app's own copy below it stops at
@@ -1420,7 +1420,7 @@ added through the relay tries the same network, then Tailscale, within 1.5 s, th
 While listening on private LAN interfaces, the PC also advertises `_ovis._tcp.local.` over LAN mDNS
 ([`server/relay/mdns.ts`](../server/relay/mdns.ts)) so other Ovis PCs on the same network can
 rediscover its current address when DHCP changes it. The iOS and Android apps open it through their OvisDirect
-plugin ([native-app.md](native-app.md#direct-on-the-same-network)); a browser stays on the relay.
+plugin; a browser stays on the relay.
 
 - **Same channel, same trust.** The listener speaks to a phone what the relay does (`/v1/ws`, an
   `assigned` frame, then the phone's Noise records) and hands the socket to the same session a

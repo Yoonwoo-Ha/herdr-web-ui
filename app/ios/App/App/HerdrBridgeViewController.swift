@@ -601,8 +601,8 @@ private final class RefuseRedirects: NSObject, URLSessionTaskDelegate {
 }
 
 /// Capacitor's view controller with the chosen PC as the WebView's first page. Reaching the PC
-/// by navigating from the bundled connect page instead would cost every launch about 1.5 s
-/// (docs/native-app.md, Spike results), so opening a PC builds a new one of these.
+/// by navigating from the bundled connect page instead would cost every launch about 1.5 s,
+/// so opening a PC builds a new one of these.
 class HerdrBridgeViewController: CAPBridgeViewController {
     private var failureProxy: NavigationFailureProxy?
     private var openingView: UIView?

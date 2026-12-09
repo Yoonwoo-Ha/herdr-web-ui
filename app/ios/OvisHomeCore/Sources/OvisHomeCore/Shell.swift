@@ -1,6 +1,6 @@
 import Foundation
 
-/// The shell served from inside the app (docs/native-app.md, The shell inside the app): a build made with
+/// The shell served from inside the app: a build made with
 /// OVIS_APP_SHELL=bundled carries the hosted app's files and serves them itself at `capacitor://<the hosted origin's
 /// host>`, never from the network. What is decided here is carried out by ShellHost.swift, PCStore and the plugins.
 extension Home {

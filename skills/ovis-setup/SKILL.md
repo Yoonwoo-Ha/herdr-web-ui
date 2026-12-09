@@ -17,7 +17,7 @@ you ask them in the chat. The guides for people are [INSTALL.md](../../INSTALL.m
   --json` on a PC already in the account (`account`). The whole id, or its first 12 characters. Never guess
   it, and never take it from an invite.
 - **Nothing else.** The PC is added with a sign-in the person makes on any device, while you wait
-  ([Steps](#steps)). The Ovis apps no longer make invites: never ask for one, and never tell the person where
+  ([Steps](#steps)). The Ovis apps make no invites: never ask for one, and never tell the person where
   to make one. Only if they give you an invite line of their own (one line that starts with `ovis-join:1:`),
   follow [With an invite line](#with-an-invite-line) instead.
 
@@ -39,18 +39,9 @@ If you lack the id, ask for it in one message before you install anything.
 
 ## With no terminal
 
-Your tool's shell is no terminal: nobody can type there. Ovis asks a person to confirm the account a PC goes
-into (whoever signs in with a code, or made an invite, chose that account), and only a terminal can answer.
-So, without the account's id:
-
-- `--add` installs and then only prints the command to add the PC;
-- a join (`--join-file`, `OVIS_JOIN`) is refused before anything is installed: `a join where nobody can answer
-  needs the account the invite is for: add --account <id> …`;
-- `ovis add` and `ovis join` without `--account` refuse in one line (`ovis join` exits 4).
-
-`--account <id>` (Windows `-Account <id>`) is that confirmation: the id the person gave you. Never pipe
-`yes` or anything else into Ovis to answer a question. If a line says the step **needs a terminal** (over
-SSH, `ssh -t`), the person runs it at the PC themselves.
+Your tool's shell is no terminal: nobody can type there, and only a terminal can confirm the account a PC
+goes into. `--account <id>` (Windows `-Account <id>`), with the id the person gave you, is that confirmation.
+Never pipe `yes` or anything else into Ovis to answer a question.
 
 ## Steps
 
@@ -124,11 +115,9 @@ already in the account, tell them the invite stays unused and runs out by itself
 
 The installer exits 1 (on Windows it throws: `install-exit=1`) whenever the PC was not added, or did not
 join; its last `Ovis:` line that matches a row below says why (on a first install, lines about a GitHub
-star may follow it: skip them), and the lines above it hold what `ovis add` or `ovis join` said. The
-Windows lines read the same with `-Add`, `-Account`, and `Settings -> Updates`; there, what is refused before
-anything is installed is the error line itself, just before `install-exit=1`, with no `Ovis:` and a capital
-first letter (`That is not an Ovis invite`, `A join where nobody can answer …`). Match the lines regardless
-of case.
+star may follow it: skip them), and the lines above it hold what `ovis add` or `ovis join` said. On
+Windows, a refusal before anything is installed is the error line just before `install-exit=1`, with no
+`Ovis:`. Match the lines regardless of case.
 
 | The `Ovis:` line starts with | What to do |
 | --- | --- |
