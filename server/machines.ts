@@ -123,6 +123,11 @@ interface Runtime {
   refreshTimer?: ReturnType<typeof setTimeout>;
   abort?: AbortController;
   attempts: number;
+  /**
+   * when, by `now`, the first of the tries to connect that failed in a row since the session was last up failed
+   * (Machine.failing_ms); a session lost is not a failed try, nor a try that waits on a person (a Windows sign-in)
+   */
+  failingSince?: number;
   generation: number;
   refreshing: boolean;
   refreshQueued: boolean;
@@ -749,6 +754,8 @@ export class MachineManager {
       if (runtime.machine.kind !== "hc") runtime.machine.ovis_update = this.updateOffer(runtime);
       if (runtime.retry !== undefined && runtime.retryAt !== undefined) runtime.machine.retry_in_ms = Math.max(0, Math.round(runtime.retryAt - this.now()));
       else delete runtime.machine.retry_in_ms;
+      if (runtime.machine.state === "reconnecting" && runtime.failingSince !== undefined) runtime.machine.failing_ms = Math.max(0, Math.round(this.now() - runtime.failingSince));
+      else delete runtime.machine.failing_ms;
     }
     const machines = [own ? { ...this.local, server_id: own } : this.local, ...[...this.machines.values()].map((r) => r.machine)];
     // Serving a roster never observes changes: it can be a cached snapshot or a read between a
@@ -1299,6 +1306,8 @@ export class MachineManager {
         if (job.accountAdd) job.public.account_add = await this.inspectForAccount(job, ssh, generation);
         if (job.abort.signal.aborted || runtime.generation !== generation || this.stopped) throw new Error("Setup cancelled");
         runtime.machine.enabled = true;
+        // the PC answered and was prepared: what fails from here on is a new run of failures
+        runtime.failingSince = undefined;
         if (!switchingSession) this.machines.set(machineId, runtime);
         await this.observe(runtime);
         if (job.abort.signal.aborted || runtime.generation !== generation || this.stopped) throw new Error("Setup cancelled");
@@ -1363,7 +1372,7 @@ export class MachineManager {
           job.public.error_code = e instanceof MachineActionRequired ? e.code ?? null : null;
           if (moving) { if (!switchingSession && ownsRuntime && runtime.machine.enabled && !this.stopped) { runtime.machine.error = null; runtime.machine.action_required = null; this.retryLater(runtime); } }
           else if (ownsRuntime && existing && runtime.machine.enabled && !this.stopped && e instanceof MachineActionRequired && e.action === "windows_login") { runtime.machine.error = error; runtime.machine.action_required = e.action; this.retryLater(runtime); }
-          else if (ownsRuntime && existing && runtime.machine.enabled && !this.stopped && !(e instanceof MachineActionRequired) && (unreachable || resumeRetry || runtime.machine.action_required === "windows_login")) { runtime.machine.error = error; runtime.machine.action_required = null; this.retryLater(runtime); }
+          else if (ownsRuntime && existing && runtime.machine.enabled && !this.stopped && !(e instanceof MachineActionRequired) && (unreachable || resumeRetry || runtime.machine.action_required === "windows_login")) { runtime.machine.error = error; runtime.machine.action_required = null; runtime.failingSince ??= this.now(); this.retryLater(runtime); }
           else if (ownsRuntime) { runtime.machine.state = "error"; runtime.machine.error = error; runtime.machine.action_required = e instanceof MachineActionRequired ? e.action : job.update && existing ? "update_bridge" : null; runtime.machine.found_herdr_sessions = e instanceof MachineActionRequired ? e.foundHerdrSessions : undefined; runtime.machine.found_ovis = e instanceof MachineActionRequired ? e.foundOvis : undefined; }
           job.public.action_required = e instanceof MachineActionRequired ? e.action : job.update ? "update_bridge" : null;
           job.public.found_herdr_sessions = e instanceof MachineActionRequired ? e.foundHerdrSessions : undefined;
@@ -2311,7 +2320,7 @@ export class MachineManager {
     const generation = runtime.generation;
     await this.refresh(runtime);
     if (generation !== runtime.generation || this.stopped) throw new Error("Connection cancelled");
-    runtime.machine.state = "connected"; runtime.machine.action_required = null; runtime.machine.found_herdr_sessions = undefined; runtime.machine.found_ovis = undefined; runtime.machine.remote_ovis = null; runtime.remoteRevision = undefined; runtime.installFix = undefined; runtime.attempts = 0; runtime.updateCancelled = false;
+    runtime.machine.state = "connected"; runtime.machine.action_required = null; runtime.machine.found_herdr_sessions = undefined; runtime.machine.found_ovis = undefined; runtime.machine.remote_ovis = null; runtime.remoteRevision = undefined; runtime.installFix = undefined; runtime.attempts = 0; runtime.failingSince = undefined; runtime.updateCancelled = false;
     if (runtime.tunnel) { routeFrom(runtime.machine, runtime.tunnel); viewOnlyFrom(runtime, runtime.tunnel); }
     this.openObserver(runtime, generation);
     this.watchOwnOffer(runtime, generation);
@@ -2408,6 +2417,9 @@ export class MachineManager {
   private lost(runtime: Runtime, generation: number, error: unknown): void {
     if (generation !== runtime.generation || !runtime.machine.enabled || this.stopped) return;
     this.remoteDiagnostics.failed(runtime.machine.id, error instanceof MachineActionRequired ? "action_required" : "connection_lost", { operation: "bridge", machine_id: runtime.machine.id });
+    // a session that was up and is lost may come back on the first try again; a try that failed has said something
+    if (runtime.machine.state === "connected" || error instanceof MachineActionRequired) runtime.failingSince = undefined;
+    else runtime.failingSince ??= this.now();
     this.disconnect(runtime);
     runtime.machine.error = error instanceof Error ? error.message : String(error);
     const cause = error instanceof Error ? error.cause ?? error : error;
@@ -2673,7 +2685,8 @@ export class MachineManager {
       this.disconnect(runtime);
       for (const [id, job] of this.jobs) if (job.public.machine_id === runtime.machine.id) this.cancelJob(id);
       if (!patch.enabled) this.dropUpdate(runtime);
-      if (patch.enabled) void this.reconnect(runtime);
+      // turned on again by a person: what fails from here on is a new run of failures
+      if (patch.enabled) { runtime.failingSince = undefined; void this.reconnect(runtime); }
     }
     this.persist(); this.emit();
   }

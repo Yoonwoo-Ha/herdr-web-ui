@@ -541,8 +541,8 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
   })();
   const away = session.away;
   const awayReason = row.failure ? relayFailureText(t, row.failure, machine.name).copy : away === null ? null
-    : machine.kind === "ssh" ? sshWords
     : away === "unresponsive" ? relayFailureText(t, "pc-unresponsive", machine.name).copy
+    : machine.kind === "ssh" ? sshWords
     // the relay said it had nobody for this PC (RELAY_PC_SILENT)
     : away === "off" ? t("The relay answered, but the PC did not.")
     // the relay's own words: #4230's reasons for it name the viewing device's network, and this is this server's

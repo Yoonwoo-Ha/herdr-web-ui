@@ -265,6 +265,14 @@ describe("buildOrbitModel", () => {
       makeMachine({ id: "starting", name: "starting", kind: "ssh", state: "connecting" }),
       makeMachine({ id: "retry", name: "retry", kind: "ssh", state: "reconnecting" }),
       makeMachine({ id: "refused", name: "refused", kind: "ssh", state: "reconnecting", error: "ssh: connect to host 10.0.0.9 port 22: Connection refused" }),
+      makeMachine({ id: "no-name", name: "no-name", kind: "ssh", state: "reconnecting", error: "ssh: Could not resolve hostname macbook: Name or service not known" }),
+      makeMachine({ id: "key-refused", name: "key-refused", kind: "ssh", state: "reconnecting", error: "devswha@macbook: Permission denied (publickey)." }),
+      // ssh got in and what came after kept failing: failing once the server's tries failed for 10 s, never Reconnecting for good
+      makeMachine({ id: "herdr-away", name: "herdr-away", kind: "ssh", state: "reconnecting", failing_ms: 10_000, error: "Remote herdr unavailable (503)" }),
+      makeMachine({ id: "herdr-restarting", name: "herdr-restarting", kind: "ssh", state: "reconnecting", failing_ms: 4_000, error: "Remote herdr unavailable (503)" }),
+      // this app's own words after ssh got in are no ssh refusal: waited for as any failure after it
+      makeMachine({ id: "slow-forward", name: "slow-forward", kind: "ssh", state: "reconnecting", failing_ms: 2_000, error: "SSH port forward timed out" }),
+      makeMachine({ id: "lost", name: "lost", kind: "ssh", state: "reconnecting", error: "SSH connection ended" }),
       makeMachine({ id: "broken", name: "broken", kind: "ssh", state: "error" }),
       makeMachine({ id: "off", name: "off", kind: "ssh", state: "disconnected" }),
       makeMachine({ id: "old-bridge", name: "old-bridge", kind: "ssh", state: "disconnected", action_required: "update_bridge" }),
@@ -281,6 +289,8 @@ describe("buildOrbitModel", () => {
 
     const words = Object.fromEntries(model.nodes.map((node) => [node.targetId, node.subtitle]));
     expect(words).toMatchObject({ starting: "Connecting…", retry: "Reconnecting…", refused: "Could not reach this machine",
+      "no-name": "Could not reach this machine", "key-refused": "Could not reach this machine", "herdr-away": "Could not reach this machine",
+      "herdr-restarting": "Reconnecting…", "slow-forward": "Reconnecting…", lost: "Reconnecting…",
       // a session that merely ended says nothing of the PC: Disconnected, as its list row says, never Off
       broken: "Could not reach this machine", off: "Disconnected", "old-bridge": "Update needed", signin: "Reconnecting…", conflict: "Disconnected", saved: "Disconnected", setup: "Disconnected" });
     expect([words["ok"], words["core"], words["legacy"]]).toEqual(["SSH", "On", "On"]);

@@ -89,6 +89,13 @@ export interface Machine {
    * trying, once it is connected, for a PC it does not retry, and from an older server.
    */
   retry_in_ms?: number;
+  /**
+   * While the server tries this PC again on its own (`reconnecting`), how long ago, as of this read, the first of the tries
+   * to connect that failed in a row since its session was last up failed: a time, not a clock, as `retry_in_ms`. A session
+   * that was up and was lost is not a failed try, nor a try that waits on a Windows sign-in. Absent while no try has
+   * failed, once it is connected, and from an older server.
+   */
+  failing_ms?: number;
   /** Attention needed; windows_login retries, windows_start_failed waits for a startup decision. */
   action_required?: MachineAction | null;
   /** herdr daemons found on the PC before this bridge was started */

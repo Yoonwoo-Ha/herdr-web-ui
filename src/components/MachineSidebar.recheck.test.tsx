@@ -106,6 +106,18 @@ it("asks the server to try an off PC now on Check again, once per hold however o
   }
 });
 
+it("says an SSH PC that got in and kept failing could not be reached once it failed as long as a relay PC's open may, with why and Check again", async () => {
+  await mount([local, sshPc({ id: "away", error: "Remote herdr unavailable (503)", failing_ms: 4_000 })]);
+  const group = () => page.container.querySelector('[aria-label="PC HostHatch"]');
+  expect(group()?.querySelector(".machine-state")?.textContent).toStartWith("Reconnecting…");
+  expect(recheckButtons()).toEqual([]);
+  await page.render(null);
+  await mount([local, sshPc({ id: "away", error: "Remote herdr unavailable (503)", failing_ms: 10_000 })]);
+  expect(group()?.querySelector(".machine-state-word")?.textContent).toBe("Could not reach this machine");
+  expect(group()?.querySelector(".machine-state-detail")?.textContent).toContain("HostHatch answered but did not finish connecting in time.");
+  expect(recheckButtons().map((button) => button.textContent)).toEqual(["Check again"]);
+});
+
 it("says on the off row how long until the server tries the PC again on its own, counting down, and nothing once the time has come", async () => {
   jest.useFakeTimers();
   const retryIn = () => page.container.querySelector(".machine-retry-in")?.textContent ?? null;
