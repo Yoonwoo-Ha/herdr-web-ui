@@ -13,12 +13,7 @@ export const ACCOUNT_READ_WAIT_MS = 8_000;
 export const PAGE_SLOTS = 3;
 export const PAGE_RETRIES = [2_000, 6_000] as const;
 export const WINDOW_RETRY_MS = 10_000;
-/**
- * How long an open PC has to bring a good roster (rosterUsable) before it has failed as `pc-unresponsive`, on either
- * adapter: the page waits one more of it on each of its tries (otherPcs), the window once, and only Check again opens
- * it anew.
- */
-export const NO_ROSTER_MS = 10_000;
+export { NO_ROSTER_MS } from "../../../shared/ssh-failure.ts";
 
 export function probeInSight(shown: boolean, hidden: boolean): boolean {
   return shown && !hidden;

@@ -21,6 +21,7 @@ import { RegisteredDevices } from "./RegisteredDevices.tsx";
 import type { Shown } from "../lib/account/hostedSignIn.ts";
 import { pcWordText } from "./relayPcState.tsx";
 import { StatusDot } from "./StatusDot.tsx";
+import { usePagePcs } from "./PagePcs.tsx";
 import { pcRemovalFailure, usePcRemoval } from "./usePcRemoval.tsx";
 
 /**
@@ -147,7 +148,7 @@ function AccountDevices({ account, pcHere, settling, onLeave, onSignedOut }: { r
     </section>
     );
   };
-  return <><RegisteredDevices account={account} pcHere={pcHere} settling={settling} leaveButton={leaveButton} onSignedOut={onSignedOut}
+  return <><RegisteredDevices account={account} pcHere={pcHere} settling={settling} leaveButton={leaveButton} onSignedOut={onSignedOut} hostDevices={Array.isArray(devices) ? devices : []}
     legacy={pairings(null)} otherPairings={pairings} revokePairings={revokePairings} />
     {asked === "self" && onLeave && <ConfirmDialog title={t("Remove this device?")} body={t("Every PC of the account removes this device. QR pairings outside the account stay.")}
       confirmLabel={t("Disconnect")} onClose={() => setAsked(null)} onConfirm={async () => { await onLeave({ account }); setAsked(null); }} />}
@@ -250,12 +251,17 @@ function AccountPcs({ account, watching, settling }: { readonly account: string;
   );
 }
 
-/** Only Manage counts from addition until the first check-in when deciding whether removal is offered. */
+/**
+ * Only Manage counts from addition until the first check-in when deciding whether removal is offered. The PC's word and dot
+ * are the page's row of it (PagePcs directoryRows), the one the list, the sidebar and the map say; the directory alone
+ * words it only where the page has no row of it.
+ */
 export function DirectoryPcRow({ pc, now, tail, prompt, onRemove }: { pc: DirectoryPc; now: number; tail?: string | undefined; prompt: ReactNode; onRemove?: (() => void) | undefined }) {
   const t = useT();
+  const shared = usePagePcs().directoryRows.get(pc.server_id)?.row;
   const offline = accountSilentSince(pc.last_seen_at ?? pc.added_at, now);
-  const row = pcRow({ pc: { ...pc, offline, listed: true } });
-  const dot = row.dot ?? (row.word === "seen" ? "ready" : undefined);
+  const row = shared ?? pcRow({ pc: { ...pc, offline, listed: true } });
+  const dot = shared !== undefined ? row.dot : row.dot ?? (row.word === "seen" ? "ready" : undefined);
   return <li className={prompt ? "account-manage-row account-manage-row-prompt" : "account-manage-row"} data-pc-id={pc.server_id}>
     {dot && <StatusDot state={dot} />}
     <span className="visually-hidden">{pcWordText(row.word, t)}</span>

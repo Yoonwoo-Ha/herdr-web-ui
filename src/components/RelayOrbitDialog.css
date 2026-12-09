@@ -367,6 +367,63 @@ button.relay-orbit-folded {
   fill: var(--surface-raised);
 }
 
+/* what a PC says of its own (its satellites) and its +N: smaller marks of the node's kind, picked like a node, with the
+   app's own ring for the keyboard and none for a press */
+.relay-orbit-satellite,
+.relay-orbit-chip {
+  cursor: pointer;
+}
+
+.relay-orbit-satellite[role="img"] {
+  cursor: default;
+}
+
+.relay-orbit-satellite:focus:not(:focus-visible),
+.relay-orbit-chip:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.relay-orbit-satellite-ring,
+.relay-orbit-chip-box {
+  fill: var(--bg-panel);
+  stroke: var(--border-strong);
+  stroke-width: 1.2px;
+  transition: stroke var(--dur-fast) var(--ease-out), fill var(--dur-fast) var(--ease-out);
+}
+
+.relay-orbit-satellite-ring.is-selected {
+  stroke: var(--accent);
+  stroke-width: 2px;
+}
+
+/* a satellite of a PC that is off or did not answer: its kept answer, drawn receding, never as on */
+.relay-orbit-satellite.is-dimmed .relay-orbit-satellite-mark {
+  opacity: 0.5;
+}
+
+.relay-orbit-satellite.is-dim .relay-orbit-satellite-mark {
+  opacity: 0.36;
+}
+
+.relay-orbit-satellite.is-dimmed .relay-orbit-label,
+.relay-orbit-satellite.is-dim .relay-orbit-label,
+.relay-orbit-satellite.is-dim .relay-orbit-sub {
+  fill: var(--text-dim);
+}
+
+.relay-orbit-chip-label {
+  font-family: var(--font-ui);
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-medium);
+  fill: var(--text);
+}
+
+@media (hover: hover) {
+  .relay-orbit-chip:hover .relay-orbit-chip-box {
+    fill: var(--bg-hover);
+  }
+}
+
 .relay-orbit-status[data-state="ready"] { color: var(--status-done); }
 .relay-orbit-status[data-state="needs-you"],
 .relay-orbit-status[data-state="updating"] { color: var(--notice); }

@@ -5,7 +5,7 @@
  */
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { Globe, Laptop, Smartphone, Tablet, X } from "lucide-react";
+import { Laptop, X } from "lucide-react";
 
 import "./RelayOrbitDialog.css";
 
@@ -14,6 +14,10 @@ import type { PairedDevice } from "../../shared/access.ts";
 import type { Machine } from "../../shared/machines.ts";
 import type { RelayStatus } from "../../shared/protocol.ts";
 import { useT } from "../lib/i18n.ts";
+import { orbitDrawnCounts, placeSatellites } from "../lib/orbitSatelliteLayout.ts";
+import type { OrbitCounts } from "../lib/orbitInventory.ts";
+import type { PcLinksRead } from "../lib/relay/pcLinksCache.ts";
+import { NodeGlyph, OrbitSatelliteEdges, OrbitSatelliteMarks, OrbitStatusGlyph, type OrbitPick } from "./OrbitMarks.tsx";
 import { useMachineRow } from "./PagePcs.tsx";
 import {
   buildOrbitModel,
@@ -35,7 +39,6 @@ import {
   ZERO_VECTOR,
   type OrbitModel,
   type OrbitNode,
-  type OrbitNodeKind,
   type OrbitPoint,
   type OrbitSpring,
 } from "../lib/relayOrbitLayout.ts";
@@ -45,7 +48,7 @@ import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { usePageVisible } from "../lib/visibility.ts";
 import { SLOW_MS } from "./ConnectionLine.tsx";
 import { OrbitLegend, orbitNothing, orbitSummary, useOrbitLinks, type DeviceListStore, type OrbitTarget } from "./RelayOrbitMap.tsx";
-import { StatusDot, type StatusDotState } from "./StatusDot.tsx";
+import { StatusDot } from "./StatusDot.tsx";
 
 const CLICK_SLOP = 4;
 const DEFAULT_WIDTH = 680;
@@ -53,39 +56,10 @@ const DEFAULT_WIDTH = 680;
 const NODE_REACH = 22;
 const NO_DEVICES: readonly PairedDevice[] = [];
 const NO_NODES: readonly OrbitNode[] = [];
+const NO_MOONS: Pick<OrbitModel, "satellites" | "ties"> = { satellites: [], ties: [] };
 
 function addOffset(point: OrbitPoint, offset: OrbitPoint | undefined): OrbitPoint {
   return offset === undefined ? point : { x: point.x + offset.x, y: point.y + offset.y };
-}
-
-function NodeGlyph({ kind, size = 14 }: { readonly kind: OrbitNodeKind; readonly size?: number }) {
-  const half = -size / 2;
-  switch (kind) {
-    case "phone":
-      return <Smartphone x={half} y={half} width={size} height={size} aria-hidden="true" />;
-    case "tablet":
-      return <Tablet x={half} y={half} width={size} height={size} aria-hidden="true" />;
-    case "browser":
-      return <Globe x={half} y={half} width={size} height={size} aria-hidden="true" />;
-    default:
-      return <Laptop x={half} y={half} width={size} height={size} aria-hidden="true" />;
-  }
-}
-
-function OrbitStatusGlyph({ state, label, x, y }: { readonly state: StatusDotState; readonly label: string; readonly x: number; readonly y: number }) {
-  return (
-    <g className="relay-orbit-status" data-state={state} transform={`translate(${x} ${y})`} aria-hidden="true">
-      <title>{label}</title>
-      <circle r={6} className="relay-orbit-status-halo" />
-      {state === "checking" ? (
-        <path d="M0 -3.5a3.5 3.5 0 1 1 -3.5 3.5" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" />
-      ) : (
-        <circle r={3.5} fill={state === "ready" ? "currentColor" : "none"} stroke="currentColor" strokeWidth={1.5} />
-      )}
-      {state === "needs-you" && <path d="M0 -3.5a3.5 3.5 0 0 0 0 7z" fill="currentColor" />}
-      {state === "failed" && <path d="M-1.8 -1.8L1.8 1.8M1.8 -1.8L-1.8 1.8" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" />}
-    </g>
-  );
 }
 
 function useContainerBox() {
@@ -325,14 +299,16 @@ interface OrbitCanvasProps {
   /** nothing is around this PC: what the list says of that (RelayOrbitMap `orbitNothing`), said at the foot of the drawing */
   readonly nothing: string | null;
   readonly selectedId: string | null;
-  readonly onSelect: (node: OrbitNode | null) => void;
+  readonly onSelect: (node: OrbitPick | null) => void;
   readonly onShowList: (() => void) | undefined;
   /** the most nodes drawn where the box is not the whole screen: the rest are in the list, and in the map opened over the app */
   readonly limit?: number;
+  /** told what this drawing draws (orbitDrawnCounts), which the head of its card says */
+  readonly onDrawn?: ((counts: OrbitCounts) => void) | undefined;
 }
 
 /** Drawn again only when what it is given differs: a tick of the roster that changes nothing in the picture stops at the model. */
-const OrbitCanvas = memo(function OrbitCanvas({ model, pending, nothing, selectedId, onSelect, onShowList, limit }: OrbitCanvasProps) {
+const OrbitCanvas = memo(function OrbitCanvas({ model, pending, nothing, selectedId, onSelect, onShowList, limit, onDrawn }: OrbitCanvasProps) {
   const t = useT();
   const [stageRef, box] = useContainerBox();
   const svgRef = useRef<SVGSVGElement>(null);
@@ -348,6 +324,18 @@ const OrbitCanvas = memo(function OrbitCanvas({ model, pending, nothing, selecte
     [nodes, sized.width, sized.height, sized.compact, limit],
   );
   const { offsets, press, move, release, consumeDragClick } = usePullableNodes(svgRef, reduced);
+  // the PCs whose +N is open: all their satellites drawn
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const moons = useMemo(() => placeSatellites(layout, pending ? NO_MOONS : model, expanded), [layout, pending, model, expanded]);
+  const signedIn = model.center.deviceCount !== undefined;
+  const drawnKey = JSON.stringify(orbitDrawnCounts(layout, moons.satellites, signedIn));
+  const drawnCounts = useMemo(() => JSON.parse(drawnKey) as OrbitCounts, [drawnKey]);
+  useEffect(() => { if (!pending) onDrawn?.(drawnCounts); }, [drawnCounts, pending, onDrawn]);
+  const toggle = useCallback((owner: string) => setExpanded(open => {
+    const next = new Set(open);
+    if (!next.delete(owner)) next.add(owner);
+    return next;
+  }), []);
 
   const placed = useMemo(() => layout.nodes.map((entry) => {
     const offset = offsets.get(entry.node.id);
@@ -380,7 +368,7 @@ const OrbitCanvas = memo(function OrbitCanvas({ model, pending, nothing, selecte
       ? model.center.relayLabel
       : pending || model.center.totalCount === 0 || model.center.deviceCount !== undefined
         ? ""
-        : t("{connected} of {total} connected", { connected: model.center.connectedCount, total: model.center.totalCount });
+        : t("{connected} of {total} connected", { connected: drawnCounts.connected, total: drawnCounts.total });
 
   return (
     <div className="relay-orbit-stage">
@@ -411,6 +399,8 @@ const OrbitCanvas = memo(function OrbitCanvas({ model, pending, nothing, selecte
               </g>
             );
           })}
+
+          <OrbitSatelliteEdges moons={moons} offsets={offsets} selectedId={selectedId} />
 
           {layout.relayHub !== null && (
             <g
@@ -509,6 +499,8 @@ const OrbitCanvas = memo(function OrbitCanvas({ model, pending, nothing, selecte
             );
           })}
 
+          <OrbitSatelliteMarks moons={moons} offsets={offsets} compact={layout.compact} selectedId={selectedId} onSelect={onSelect} onToggle={toggle} />
+
           <g transform={`translate(${layout.center.x} ${layout.center.y})`}>
             <circle r={22} className={`relay-orbit-center-core${relayOff ? " is-off" : ""}`} />
             <g className={`relay-orbit-center-icon${relayOff ? " is-off" : ""}`}>
@@ -534,7 +526,7 @@ const OrbitCanvas = memo(function OrbitCanvas({ model, pending, nothing, selecte
   );
 });
 
-function OrbitInspector({ node, onClear }: { readonly node: OrbitNode; readonly onClear: () => void }) {
+function OrbitInspector({ node, onClear }: { readonly node: Pick<OrbitNode, "status" | "label" | "routeLabel" | "rttMs">; readonly onClear: () => void }) {
   const t = useT();
   return (
     <div className="relay-orbit-inspector" data-testid="orbit-inspector">
@@ -556,6 +548,8 @@ interface OrbitRoster {
   readonly machines: readonly Machine[];
   readonly devices: DeviceListStore;
   readonly accountDevices?: readonly RegisteredDevice[] | undefined;
+  /** what each On PC of the account says of its own (RelayOrbitMap `useOrbitPcLinks`) */
+  readonly pcLinks?: PcLinksRead | undefined;
   readonly relayStatus: RelayStatus | null;
   readonly watching: boolean;
   readonly guest: boolean;
@@ -570,22 +564,22 @@ interface OrbitRoster {
  * object for as long as it would draw the same: it is only words, numbers and flags, so its text tells whether it
  * changed, and a tick of the roster that changes nothing the map shows lays out and draws nothing again.
  */
-function useOrbit({ machines, devices: deviceList, accountDevices, relayStatus, watching, guest, openGate, selectedTarget, onSelectTarget }: OrbitRoster) {
+function useOrbit({ machines, devices: deviceList, accountDevices, pcLinks, relayStatus, watching, guest, openGate, selectedTarget, onSelectTarget }: OrbitRoster) {
   const t = useT();
   const devices = useSyncExternalStore(deviceList.subscribe, deviceList.get);
   // each PC as the list has it, with this page's check of it: a new reader each draw, so the text below decides
   const rowOf = useMachineRow();
   const links = useOrbitLinks(machines);
   const drawn = useMemo(
-    () => JSON.stringify(buildOrbitModel({ machines, accountDevices, devices: devices ?? NO_DEVICES, relayStatus, watching, guest, t, rowOf, links })),
-    [machines, devices, accountDevices, relayStatus, watching, guest, t, rowOf, links],
+    () => JSON.stringify(buildOrbitModel({ machines, accountDevices, pcLinks, devices: devices ?? NO_DEVICES, relayStatus, watching, guest, t, rowOf, links })),
+    [machines, devices, accountDevices, pcLinks, relayStatus, watching, guest, t, rowOf, links],
   );
   const model = useMemo(() => JSON.parse(drawn) as OrbitModel, [drawn]);
   const selected = useMemo(
-    () => model.nodes.find(node => node.targetKind === selectedTarget?.kind && node.targetId === selectedTarget.id) ?? null,
-    [model.nodes, selectedTarget],
+    () => [...model.nodes, ...model.satellites].find(node => node.targetKind === selectedTarget?.kind && node.targetId === selectedTarget.id) ?? null,
+    [model.nodes, model.satellites, selectedTarget],
   );
-  const onSelect = useCallback((node: OrbitNode | null) => {
+  const onSelect = useCallback((node: OrbitPick | null) => {
     if (node === null || node.targetKind !== null) onSelectTarget(node === null ? null : { kind: node.targetKind, id: node.targetId });
   }, [onSelectTarget]);
   return { model, devices, pending: devices === null, nothing: orbitNothing(t, devices, openGate, model.center.totalCount), selected, onSelect };
@@ -595,6 +589,8 @@ export interface RelayOrbitStageProps extends OrbitRoster {
   /** the map is open over the app: this place is kept as it is, and nothing is drawn in it a second time */
   readonly covered: boolean;
   readonly onShowList: (() => void) | undefined;
+  /** told what the card's drawing draws, which the card's head says */
+  readonly onDrawn?: ((counts: OrbitCounts) => void) | undefined;
 }
 
 /**
@@ -602,13 +598,13 @@ export interface RelayOrbitStageProps extends OrbitRoster {
  * is drawn whether or not the map is open over the app, so the list is where it will be when the picked row is
  * brought into view.
  */
-export function RelayOrbitStage({ covered, onShowList, ...roster }: RelayOrbitStageProps) {
+export function RelayOrbitStage({ covered, onShowList, onDrawn, ...roster }: RelayOrbitStageProps) {
   const { model, pending, nothing, selected, onSelect } = useOrbit(roster);
   return (
     <>
       {covered
         ? <div className="relay-orbit-stage" />
-        : <OrbitCanvas model={model} pending={pending} nothing={nothing} selectedId={selected?.id ?? null} onSelect={onSelect} onShowList={onShowList} limit={INLINE_ORBIT_NODES} />}
+        : <OrbitCanvas model={model} pending={pending} nothing={nothing} selectedId={selected?.id ?? null} onSelect={onSelect} onShowList={onShowList} limit={INLINE_ORBIT_NODES} onDrawn={onDrawn} />}
       {selected !== null && <OrbitInspector node={selected} onClear={() => onSelect(null)} />}
     </>
   );
@@ -626,6 +622,7 @@ export function RelayOrbitDialog({ onClose, onShowList, ...roster }: RelayOrbitD
   const surface = useFocusTrap<HTMLDivElement>(true);
   usePhoneSheetBack(onClose, true);
   const { model, devices, pending, nothing, selected, onSelect } = useOrbit(roster);
+  const [drawn, setDrawn] = useState<OrbitCounts | null>(null);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -652,7 +649,7 @@ export function RelayOrbitDialog({ onClose, onShowList, ...roster }: RelayOrbitD
         <div className="relay-orbit-head-text">
           <span id={titleId} className="settings-label">{t("Connection map")}</span>
           <span className="relay-orbit-summary">
-            {orbitSummary(t, devices, { connected: model.center.connectedCount, total: model.center.totalCount, ...(model.center.deviceCount === undefined ? {} : { devices: model.center.deviceCount }) })}
+            {orbitSummary(t, devices, drawn ?? { connected: 0, total: 0 })}
           </span>
         </div>
         <div className="relay-orbit-actions">
@@ -661,7 +658,7 @@ export function RelayOrbitDialog({ onClose, onShowList, ...roster }: RelayOrbitD
           </button>
         </div>
       </div>
-      <OrbitCanvas model={model} pending={pending} nothing={nothing} selectedId={selected?.id ?? null} onSelect={onSelect} onShowList={onShowList} />
+      <OrbitCanvas model={model} pending={pending} nothing={nothing} selectedId={selected?.id ?? null} onSelect={onSelect} onShowList={onShowList} onDrawn={setDrawn} />
       {selected !== null && <OrbitInspector node={selected} onClear={() => onSelect(null)} />}
       <div className="relay-orbit-footer">
         <OrbitLegend />

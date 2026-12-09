@@ -898,7 +898,8 @@ export class FakeAccountService {
       return json({ ...(this.deviceRemoval ? { device_removal: true, ...(this.olderDeviceRemoval ? { older_device_removal: true } : {}) } : {}), methods_version: registry.methods_version, devices: [...registry.devices].sort(([, a], [, b]) => a.no - b.no).map(([key, device]) => ({
         no: device.no, key, registered_at: this.iso(), signed_in: true, removed: device.removed, provider: "github", two_step_set: true,
         eligible: device.eligible && !device.removed,
-        ...(this.deviceRemoval ? { current: this.keyFamily.get(key) === session.family, last_used_day: null } : {}),
+        // the day the account keeps for the key, the one its PCs' snapshots name too: every viewer dates a device alike
+        ...(this.deviceRemoval ? { current: this.keyFamily.get(key) === session.family, last_used_day: this.usedDays.get(`${account}\0${key}`) ?? null } : {}),
         // the name the app sent when its sign-in registered the key, only where it sent one
         ...(device.label === "" ? {} : { label: device.label }),
       })) });

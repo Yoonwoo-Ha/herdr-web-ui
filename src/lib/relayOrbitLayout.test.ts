@@ -6,6 +6,7 @@ import type { RelayStatus } from "../../shared/protocol.ts";
 import { GLOBAL_RELAY, SEOUL_RELAY } from "../../shared/relay-regions.ts";
 import { machineStatusDot } from "../components/machineStatusDot.ts";
 import { orbitCounts, orbitInventory } from "./orbitInventory.ts";
+import { pcLinksDeviceKey } from "../../shared/pc-links.ts";
 import { pcWordText } from "../components/relayPcState.tsx";
 import { pcRow } from "./relay/pcRow.ts";
 import { pcSession } from "./relay/pcSession.ts";
@@ -88,18 +89,20 @@ describe("buildOrbitModel", () => {
       row: pcRow({ probe: { kind: "answered", route: "lan", rttMs: 4 } }) }));
     const accountDevices = [{ key: "viewer", no: 2, label: "Viewer", os: null, lastUse: null, current: true },
       { key: "phone", no: 1, label: "Phone", os: null, lastUse: "2026-12-08", current: false }];
-    const draw = (host: string, roster: Machine[], devices: PairedDevice[]) => buildOrbitModel({
+    const draw = (host: string, roster: Machine[], devices: PairedDevice[], connectedDevices: readonly string[] = []) => buildOrbitModel({
       machines: [makeMachine({ id: "local", kind: "local", name: host, server_id: host }), ...roster],
       links, accountDevices, devices, rowOf: sessionRow, relayStatus: null, watching: false, guest: false, t,
+      pcLinks: { byPc: new Map(), connectedDevices: new Set(connectedDevices), deviceDays: new Map() },
     });
     const a = draw("A", [makeMachine({ id: "ssh-b", kind: "ssh", name: "Alias", server_id: "B" })],
       [makeDevice({ id: "local-phone", label: "Alias", account_device_key: "phone", through_account: true,
         connection: { route: "relay", rtt_ms: 5, since: "2026-12-09T00:00:00Z" } })]);
-    const b = draw("B", [], []);
+    // B reads A's live pc-links answer, which has the phone connected (devices have dots now, lead 2026-12-09)
+    const b = draw("B", [], [], [pcLinksDeviceKey("phone")]);
     for (const [model, peer] of [[a, "B"], [b, "A"]] as const) {
       expect(model.nodes.map(n => [n.id, n.state, n.status])).toEqual([
         [`account:${peer}`, "On", "ready"], ["account:C", "On", "ready"],
-        ["account-device:phone", "Last used 2026-12-08", null], ["account-device:viewer", "In use now", null],
+        ["account-device:phone", "Last used 2026-12-08", "ready"], ["account-device:viewer", "In use now", "ready"],
       ]);
       expect(model.center.connectedCount).toBe(model.nodes.filter(n => n.kind === "pc" && n.status === "ready").length);
     }
@@ -113,9 +116,11 @@ describe("buildOrbitModel", () => {
     const tree = makeMachine({ id: `shell-pc-${"b".repeat(32)}`, kind: "relay", name: "Phone tree" });
     const model = buildOrbitModel({ machines: [machine, tree], links: [{ kind: "account", server_id: "other", name: "Twin", row: pcRow({}) }],
       accountDevices: [], devices: [], rowOf: sessionRow, relayStatus: null, watching: false, guest: false, t });
+    // this PC's own SSH PC is its satellite on an account's map (spec c2), with its word and no line while it reconnects
     expect(model.nodes.map(n => [n.id, n.state, n.hostRoutes])).toEqual([
-      [`machine:${tree.id}`, "On", []], ["account:other", "Unknown", []], ["machine:ssh", "Reconnecting…", []],
+      [`machine:${tree.id}`, "On", []], ["account:other", "Unknown", []],
     ]);
+    expect(model.satellites.map(s => [s.id, s.state, s.lines])).toEqual([[":link:ssh", "Reconnecting…", []]]);
   });
 
   it("builds nodes for paired devices and remote PCs, the hosted app's trees too, never this PC", () => {
@@ -460,7 +465,27 @@ describe("layoutOrbit", () => {
     expect(layoutOrbit(modelOf(disconnected(5)).nodes, 360, 600, { compact: true }).foldedCount).toBe(0);
   });
 
-  it("keeps a failed open and PCs needing attention on a compact map, breaking twin ties by list order", () => {
+  it("keeps the device it is looked at on and every On node on a phone's map, folding Off and failed nodes first, its head the dots it draws", () => {
+    const answered = { kind: "answered", route: "relay", rttMs: 9 } as const;
+    const account = (name: string, row: ReturnType<typeof pcRow>) => ({ kind: "account" as const, server_id: name.padEnd(32, "0"), name, row });
+    const links = [account("A-off", pcRow({ probe: { kind: "offline", reason: "pc", at: 1 } })), account("B-off", pcRow({ probe: { kind: "offline", reason: "pc", at: 1 } })),
+      account("C-failed", pcRow({ probe: answered, failure: "pc-unresponsive" })), account("D-unknown", pcRow({})),
+      account("E-on", pcRow({ probe: answered })), account("F-on", pcRow({ probe: answered })), account("G-on", pcRow({ probe: answered }))];
+    const accountDevices = ["viewer", "laptop", "phone", "tablet"].map((key, i) => ({ key, no: i + 1, label: key, os: null, lastUse: "2026-12-08", current: key === "viewer" }));
+    const devices = [makeDevice({ id: "laptop-row", label: "laptop", through_account: true, account_device_key: "laptop", connection: { route: "relay", rtt_ms: 5, since: "2026-12-09T00:00:00Z" } })];
+    const machines = [makeMachine({ id: "local", kind: "local", name: "Phone host", server_id: "h".repeat(32) })];
+    const model = buildOrbitModel({ machines, devices, links, accountDevices, rowOf: sessionRow, relayStatus: null, watching: false, guest: false, t });
+    expect(model.nodes).toHaveLength(11);
+    const placed = layoutOrbit(model.nodes, 390, 600, { compact: true }).nodes.map(({ node }) => node);
+    const ids = placed.map(node => node.id);
+    expect(ids).toEqual(expect.arrayContaining(["account-device:viewer", "account-device:laptop", ...["E-on", "F-on", "G-on"].map(name => `account:${name.padEnd(32, "0")}`)]));
+    expect(placed.filter(node => node.status === "offline" || node.status === "failed")).toEqual([]);
+    // the head counts the green dots, every one of which the phone's map draws
+    const green = placed.filter(node => node.status === "ready").length;
+    expect([model.center.connectedCount, model.center.devicesOnCount, green]).toEqual([3, 2, 5]);
+  });
+
+  it("keeps On PCs on a compact map before the rest, folding a failed open first, breaking twin ties by list order", () => {
     const pc = (id: string, fields: Partial<Machine> = {}) => makeMachine({ id, name: id, kind: "ssh", ...fields });
     const machines = [
       pc("off-first", { state: "disconnected" }),
@@ -484,7 +509,8 @@ describe("layoutOrbit", () => {
       return layoutOrbit(model.nodes, 390, 600, { compact: true }).nodes.map(({ node }) => node.targetId);
     };
 
-    const expected = ["needs-you", "failed-open", "plain", "another", "also-on", "twin-z"];
+    // On PCs win a place first and a failed open folds first (lead, close-qa 2026-12-09); the rest keep the list's order
+    const expected = ["plain", "another", "also-on", "twin-z", "twin-a", "checking"];
     expect(draw(machines)).toEqual(expected);
     expect(draw(machines.map((machine) => ({ ...machine })))).toEqual(expected);
   });

@@ -1,39 +1,33 @@
-import { useEffect, useReducer, useRef } from "react";
+import { useEffect, useMemo, useReducer, useRef } from "react";
 import { machinePath, pcServerId, windowPcId, type Machine } from "../../../shared/machines.ts";
-import type { PcLinks } from "../../../shared/pc-links.ts";
 import { SERVER_ID_PATTERN } from "../../../shared/relay-id.ts";
-import { useLinkPcs, useMachineRow, usePagePcDemand, usePagePcs } from "../../components/PagePcs.tsx";
-import { currentLocale, t } from "../i18n.ts";
+import { useLinkPcs, useMachineRow, usePagePcs } from "../../components/PagePcs.tsx";
 import { getTransport } from "../transport.ts";
 import { usePageVisible } from "../visibility.ts";
 import { otherPcId } from "./otherPcs.ts";
 import { PC_RECHECK_MS } from "./pcHub.ts";
-import { keepPcLinks, keptPcLinks, pcLinksAnswer, prunePcLinks } from "./pcLinksCache.ts";
+import { keepPcLinks, keptPcLinks, pcLinksAnswer, pcLinksRead, prunePcLinks, type KeptPcLinks, type PcLinksRead } from "./pcLinksCache.ts";
+import { reportRead, reportReached } from "./pcLinksReach.ts";
 import type { PcRowWord } from "./pcRow.ts";
+
 
 interface Target { readonly server_id: string; readonly word: PcRowWord; readonly machineId: string | null }
 
-function display(answer: PcLinks, live: boolean, now: number) {
-  const at = new Date(answer.checked_at);
-  const today = at.toDateString() === new Date(now).toDateString();
-  const when = at.toLocaleString(currentLocale(), { ...(today ? {} : { month: "short", day: "numeric" }), hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-  return { checked_at: answer.checked_at, dimmed: !live, lastChecked: live ? null : t("Last checked {when}", { when }),
-    links: answer.links.map(link => ({ ...link, state: live ? link.state : null, connected: live && link.state === "connected" })),
-    browsers: answer.browsers.map(b => ({ ...b, connected: live && b.connected,
-      folded: b.last_seen_at !== null && now - Date.parse(b.last_seen_at) > 30 * 86_400_000 })),
-    devices: answer.devices.map(d => ({ account_device_key: d.account_device_key, connected: live && d.connected,
-      ...(live && d.connected && d.route ? { route: d.route } : {}) })),
-  };
-}
-
-/** One timer and one cancellation scope per visible On row, unaffected by changes to neighbouring rows. */
-export function usePcLinks(shown: boolean, targets: readonly Target[], selfDeviceKey: string | null) {
+/**
+ * One timer and one cancellation scope per visible On row, unaffected by changes to neighbouring rows. `shown`: a surface
+ * showing other PCs' state is on screen, which is what makes the page check them; this reader asks for no check itself,
+ * so it stops once those surfaces close.
+ */
+export function usePcLinks(shown: boolean, targets: readonly Target[], selfDeviceKey: string | null): PcLinksRead {
   const visible = usePageVisible() && shown;
-  usePagePcDemand(visible);
-  const work = useRef(new Map<string, { machineId: string; stop(): void; answer: PcLinks | null }>());
-  const [, changed] = useReducer((n: number) => n + 1, 0);
+  const work = useRef(new Map<string, { machineId: string; stop(): void; answer: KeptPcLinks | null }>());
+  const [answers, changed] = useReducer((n: number) => n + 1, 0);
+  // each PC's kept answer, read and parsed once until a live read replaces it, not on every draw
+  const kept = useRef(new Map<string, KeptPcLinks | null>());
   useEffect(() => {
-    if (visible) prunePcLinks(Date.now());
+    if (!visible) return;
+    prunePcLinks(Date.now());
+    kept.current.clear();
   }, [visible]);
   useEffect(() => {
     const jobs = work.current;
@@ -59,7 +53,7 @@ export function usePcLinks(shown: boolean, targets: readonly Target[], selfDevic
           if (!lifetime.signal.aborted) { job.answer = null; changed(); }
         };
         signal.addEventListener("abort", expired, { once: true });
-        let answer: PcLinks | null = null;
+        let answer: KeptPcLinks | null = null;
         try {
           const response = await getTransport().fetch(machinePath(machineId, "pc-links"), { signal });
           if (response.ok) {
@@ -67,7 +61,7 @@ export function usePcLinks(shown: boolean, targets: readonly Target[], selfDevic
             answer = pcLinksAnswer(body);
           }
           // An old PC has no route; the window proxy can also return 404 when its row disappeared.
-          if (!signal.aborted && (answer || response.status === 404)) keepPcLinks(id, answer);
+          if (!signal.aborted && (answer || response.status === 404)) { keepPcLinks(id, answer); kept.current.set(id, answer); }
         } catch { /* a failed read has only display history, never live presence */ }
         finally { signal.removeEventListener("abort", expired); }
         if (signal.aborted) return;
@@ -75,34 +69,59 @@ export function usePcLinks(shown: boolean, targets: readonly Target[], selfDevic
         changed();
       };
       const timer = setInterval(() => { void refresh(); }, PC_RECHECK_MS);
-      const job = { machineId, stop: () => { lifetime.abort(); clearInterval(timer); }, answer: null as PcLinks | null };
+      const job = { machineId, stop: () => { lifetime.abort(); clearInterval(timer); }, answer: null as KeptPcLinks | null };
       work.current.set(id, job);
       void refresh();
     }
   });
 
-  const now = Date.now(), connectedDevices = new Set<string>(selfDeviceKey ? [selfDeviceKey] : []);
-  const byPc = new Map<string, ReturnType<typeof display>>();
-  for (const { server_id: id, machineId, word } of targets) {
-    if (!visible || word === "removed" || !SERVER_ID_PATTERN.test(id)) continue;
-    const job = work.current.get(id);
-    const live = word === "on" && job?.machineId === machineId ? job?.answer : null;
-    const answer = live ?? keptPcLinks(id, now);
-    if (!answer) continue;
-    byPc.set(id, display(answer, !!live, now));
-    if (live) for (const d of live.devices) if (d.connected) connectedDevices.add(d.account_device_key);
-  }
-  return { byPc, connectedDevices };
+  // one result while no answer, no row's word and nothing else it is read from changes: the map draws nothing again
+  const asked = targets.map(({ server_id, machineId, word }) => `${server_id}:${machineId ?? ""}:${word}`).join(" ");
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the targets as they were when their key last changed
+  const stable = useMemo(() => targets, [asked]);
+  const { read, reachedKey } = useMemo(() => {
+    const now = Date.now(), answered: { id: string; answer: KeptPcLinks; live: boolean }[] = [];
+    for (const { server_id: id, machineId, word } of stable) {
+      if (!visible || word === "removed" || !SERVER_ID_PATTERN.test(id)) continue;
+      const job = work.current.get(id);
+      const live = word === "on" && job?.machineId === machineId ? job.answer : null;
+      if (!live && !kept.current.has(id)) kept.current.set(id, keptPcLinks(id, now));
+      const answer = live ?? kept.current.get(id) ?? null;
+      if (answer) answered.push({ id, answer, live: !!live });
+    }
+    const { read, reached } = pcLinksRead(answered, selfDeviceKey, now);
+    return { read, reachedKey: [...reached].sort().join(" ") };
+  }, [answers, stable, visible, selfDeviceKey]);
+  useEffect(() => {
+    reportReached(work, reachedKey === "" ? null : reachedKey.split(" "));
+  }, [reachedKey]);
+  useEffect(() => () => reportReached(work, null), []);
+  return read;
 }
 
-/** The map supplies its roster and this device's pcLinksDeviceKey. Only the viewing device's own sessions are read. */
+/**
+ * The one reader of a page (PagePcs mounts it, reading while any surface shows other PCs' state): every On PC's answer
+ * over the sessions this page already has, one request per PC a minute, which the list, the sidebar and the map all read (reached, usePageLinksRead).
+ */
+export function PageLinksReader({ shown, machines }: { readonly shown: boolean; readonly machines: readonly Machine[] }) {
+  const read = useMapPcLinks(shown, machines, null);
+  useEffect(() => { reportRead(read); }, [read]);
+  useEffect(() => () => reportRead(null), []);
+  return null;
+}
+
+/**
+ * The map supplies its roster and this device's pcLinksDeviceKey. Only the viewing device's own sessions are read. The
+ * map's own PC is not read: its roster is its answer (orbitInventory projects it with pcLinks, as its server would).
+ */
 export function useMapPcLinks(shown: boolean, machines: readonly Machine[], selfDeviceKey: string | null) {
   const page = usePagePcs(), rowOf = useMachineRow(), links = useLinkPcs(machines);
+  const own = page.ownPc ?? page.ownId;
   const ids = new Set([...page.account, ...(page.desktop?.pcs ?? []), ...(page.accountCheck?.pcs.directory ?? [])].map(pc => pc.server_id));
+  ids.delete(own ?? "");
   const targets: Target[] = [];
   for (const id of ids) {
-    const own = id === (page.ownPc ?? page.ownId);
-    const machineId = own ? "local" : page.relayPage ? otherPcId(id) : windowPcId(id);
+    const machineId = page.relayPage ? otherPcId(id) : windowPcId(id);
     const machine = machines.find(m => m.id === machineId);
     const listed = machine ?? machines.find(m => pcServerId(m) === id);
     const row = listed ? rowOf(listed) : page.accountPcs.find(item => item.pc.server_id === id)?.row ?? links.rowOf(id);

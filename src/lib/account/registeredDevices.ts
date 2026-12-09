@@ -1,6 +1,8 @@
 import { accountLabel, accountOsOf, type AccountOs } from "../../../shared/account-asker.ts";
 import type { Translate } from "../i18n.ts";
 import { isAccountKeyEncoding } from "../../../shared/account-records.ts";
+import type { PairedDevice } from "../../../shared/access.ts";
+import { pcLinksDeviceKey } from "../../../shared/pc-links.ts";
 
 export interface RegisteredDevice {
   readonly key: string;
@@ -13,6 +15,17 @@ export interface RegisteredDevice {
 
 export function registeredDeviceName(row: RegisteredDevice, t: Translate): string {
   return row.label || t("Device {number}", { number: row.no });
+}
+
+/**
+ * The day a device of the account was last used, as every place that words it says it: the newest day any source has
+ * for its key (the account's own list, a row this PC keeps of it, what each PC of the account says of it, `days` by
+ * pcLinksDeviceKey), so no viewer says "Last use unknown" for a device another one dates.
+ */
+export function accountDeviceDay(row: RegisteredDevice, hostRows: readonly Pick<PairedDevice, "account_device_key" | "account_key" | "last_seen_at">[], days: ReadonlyMap<string, string>): string | null {
+  const host = hostRows.flatMap(d => (d.account_device_key ?? d.account_key) === row.key && d.last_seen_at !== null ? [d.last_seen_at.slice(0, 10)] : []);
+  const found = [row.lastUse, days.get(pcLinksDeviceKey(row.key)) ?? null, ...host].filter((day): day is string => day !== null && /^\d{4}-\d{2}-\d{2}$/.test(day));
+  return found.sort().at(-1) ?? null;
 }
 
 export function registeredDeviceLastUse(row: RegisteredDevice, t: Translate): string {

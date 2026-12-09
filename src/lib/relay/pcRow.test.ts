@@ -1,6 +1,6 @@
 import { expect, it } from "bun:test";
 import type { MyPc } from "../account/myPcs.ts";
-import { pcRow, type PcRowFacts, type PcRowWord } from "./pcRow.ts";
+import { pcRow, sameMachine, type PcRowFacts, type PcRowWord } from "./pcRow.ts";
 
 it("says Checking for a newly joined PC until its first relay finding", () => {
   const pc = { listed: true, joined: true, last_seen_at: null } as const;
@@ -22,6 +22,23 @@ it("draws no running check and offers Check again for a newly joined PC while no
   // the account's own pending check of a PC is under way: its row keeps the running dot and no button
   const asking = pcRow({ accountCheck: { state: undefined, adding: false }, canRecheck: true });
   expect([asking.word, asking.dot, asking.actions.recheck]).toEqual(["checking", "checking", false]);
+  // an account check that could not be made (an older PC's server) says nothing, so nothing of it runs either
+  const unanswerable = pcRow({ pc, accountCheck: { state: "unreachable", adding: false }, canRecheck: true });
+  expect([unanswerable.word, unanswerable.dot, unanswerable.actions.recheck]).toEqual(["checking", undefined, true]);
+});
+
+it("words a route as its PC, keeping the route's own finding as its detail and nothing for a route that knows nothing yet", () => {
+  const pc = { listed: true, joined: true, last_seen_at: null } as const;
+  const machine = pcRow({ pc, probe: { kind: "answered", route: "relay", rttMs: 8 } });
+  const routes = {
+    off: pcRow({ pc, probe: { kind: "offline", reason: "pc" } }),
+    checking: pcRow({ pc }),
+    seen: pcRow({ pc: { ...pc, last_seen_at: "2026-12-01" } }),
+    unknown: pcRow({ pc, unread: true }),
+  };
+  expect(Object.values(routes).map((route) => route.word)).toEqual(["off", "checking", "seen", "unknown"]);
+  expect(Object.values(routes).map((route) => { const row = sameMachine(route, machine); return [row.word, row.dot, row.route]; }))
+    .toEqual([["on", "ready", "off"], ["on", "ready", undefined], ["on", "ready", undefined], ["on", "ready", undefined]]);
 });
 
 it("says what the account check found of a newly joined PC only while this page has no finding of its own", () => {

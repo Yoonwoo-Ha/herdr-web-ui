@@ -1,4 +1,4 @@
-import { orbitCounts, orbitInventory, type OrbitCounts, type OrbitLink } from "../lib/orbitInventory.ts";
+import { chosenRegistration, orbitCounts, orbitInventory, type OrbitCounts, type OrbitLink } from "../lib/orbitInventory.ts";
 import type { RegisteredDevice } from "../lib/account/registeredDevices.ts";
 import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
@@ -11,6 +11,8 @@ import type { Machine } from "../../shared/machines.ts";
 import type { RelayStatus } from "../../shared/protocol.ts";
 import { useT, type Translate } from "../lib/i18n.ts";
 import { lazyComponent } from "../lib/lazyChunk.ts";
+import { usePageLinksRead } from "../lib/relay/pcLinksReach.ts";
+import type { PcLinksRead } from "../lib/relay/pcLinksCache.ts";
 import { deviceListWords } from "./DevicesPanel.tsx";
 import { useLinkPcs, useMachineRow, usePagePcDemand, usePagePcs } from "./PagePcs.tsx";
 import { RenderBoundary } from "./RenderBoundary.tsx";
@@ -82,9 +84,15 @@ const NO_DEVICES: readonly PairedDevice[] = [];
 /** PCs without roster groups, with the same rows the page shows in its link and account lists. */
 export function useOrbitLinks(machines: readonly Machine[]): readonly OrbitLink[] {
   const links = useLinkPcs(machines);
+  const rowOf = useMachineRow();
   const { directoryRows } = usePagePcs();
+  // an account PC the roster has a registration of says what that registration's list row and sidebar tree say
+  const registration = (serverId: string) => chosenRegistration(machines.filter(m => m.id !== "local" && (m.relay?.server_id ?? m.server_id) === serverId));
   return [...links.pcs.map((pc) => ({ server_id: pc.server_id, name: pc.name, row: links.rowOf(pc.server_id) })),
-    ...[...directoryRows.values()].map(({ pc, row }) => ({ kind: "account" as const, server_id: pc.server_id, name: pc.name, row }))];
+    ...[...directoryRows.values()].map(({ pc, row }) => {
+      const listed = registration(pc.server_id);
+      return { kind: "account" as const, server_id: pc.server_id, name: pc.name, row: listed === undefined ? row : rowOf(listed) };
+    })];
 }
 
 /**
@@ -97,7 +105,9 @@ export function orbitSummary(t: Translate, devices: readonly PairedDevice[] | nu
   if (counts.devices !== undefined) {
     const pcs = counts.total - counts.devices;
     const on = pcs === 1 ? t("{on} of 1 PC on", { on: counts.connected }) : t("{on} of {pcs} PCs on", { on: counts.connected, pcs });
-    const devicesWord = counts.devices === 1 ? t("1 device") : t("{devices} devices", { devices: counts.devices });
+    const devicesOn = counts.devicesOn ?? 0;
+    const devicesWord = counts.devices === 0 ? t("{devices} devices", { devices: 0 })
+      : counts.devices === 1 ? t("{on} of 1 device on", { on: devicesOn }) : t("{on} of {devices} devices on", { on: devicesOn, devices: counts.devices });
     return `${on} · ${devicesWord}`;
   }
   return counts.total === 0 ? "" : t("{connected} of {total} connected", { connected: counts.connected, total: counts.total });
@@ -125,6 +135,17 @@ export interface RelayOrbitMapProps {
   readonly selectedTarget: OrbitTarget | null;
   readonly onSelectTarget: (target: OrbitTarget | null) => void;
   readonly onShowList?: () => void;
+}
+
+const NO_LINKS: PcLinksRead = { byPc: new Map(), connectedDevices: new Set(), deviceDays: new Map() };
+
+/**
+ * What every On PC of the account says of its own, as the page's one reader read it (PagePcs, usePageLinksRead): its
+ * satellites, and the account devices it has connected now. Only an account's map draws it.
+ */
+function useOrbitPcLinks(accountDevices: readonly RegisteredDevice[] | undefined): PcLinksRead {
+  const read = usePageLinksRead();
+  return accountDevices === undefined ? NO_LINKS : read;
 }
 
 /**
@@ -218,14 +239,17 @@ function OrbitCard({ machines, devices, accountDevices, relayStatus, watching, g
   const t = useT();
   const rowOf = useMachineRow();
   const links = useOrbitLinks(machines);
+  const pcLinks = useOrbitPcLinks(accountDevices);
   const { map, open, opener, openMap, close, showList } = useMapDialog(onShowList);
-  const drawn = { machines, devices, accountDevices, relayStatus, watching, guest, openGate, selectedTarget, onSelectTarget };
+  const drawn = { machines, devices, accountDevices, pcLinks, relayStatus, watching, guest, openGate, selectedTarget, onSelectTarget };
+  // the head says the dots the drawing under it draws (orbitDrawnCounts); the whole inventory only until it has drawn
+  const [shown, setShown] = useState<OrbitCounts | null>(null);
   return (
     <SettingsGroup title={t("Connection map")} section="connection-map">
       <div className="relay-orbit-card" data-testid="relay-orbit-map">
         <div className="relay-orbit-head">
           {/* one line whatever it says: the head is as tall before the devices are read as after */}
-          <span className="relay-orbit-summary">{orbitSummary(t, list, orbitCounts(orbitInventory(machines, list ?? NO_DEVICES, links, accountDevices), rowOf))}</span>
+          <span className="relay-orbit-summary">{orbitSummary(t, list, shown ?? orbitCounts(orbitInventory(machines, list ?? NO_DEVICES, links, { accountDevices, read: pcLinks }), rowOf))}</span>
           <div className="relay-orbit-actions">
             <button ref={opener} type="button" className="icon-button" aria-label={t("Open map")} title={t("Open map")} aria-haspopup="dialog" aria-expanded={open} disabled={map === "failed"} data-testid="relay-orbit-open" onClick={openMap}>
               <Maximize2 aria-hidden="true" />
@@ -234,7 +258,7 @@ function OrbitCard({ machines, devices, accountDevices, relayStatus, watching, g
         </div>
         <RenderBoundary resetKey={null} fallback={() => <StageFailed />}>
           <Suspense fallback={<div className="relay-orbit-stage" aria-busy="true" />}>
-            <RelayOrbitStage {...drawn} covered={open} onShowList={onShowList} />
+            <RelayOrbitStage {...drawn} covered={open} onShowList={onShowList} onDrawn={setShown} />
           </Suspense>
         </RenderBoundary>
         <div className="relay-orbit-footer"><OrbitLegend /></div>
@@ -248,6 +272,7 @@ function OrbitCard({ machines, devices, accountDevices, relayStatus, watching, g
 function OrbitRow({ selectedTarget, onSelectTarget, onShowList, openGate = false, ...roster }: RelayOrbitMapProps) {
   const t = useT();
   const { map, open, opener, openMap, close, showList } = useMapDialog(onShowList);
+  const pcLinks = useOrbitPcLinks(roster.accountDevices);
 
   usePagePcDemand(open);
 
@@ -271,7 +296,7 @@ function OrbitRow({ selectedTarget, onSelectTarget, onShowList, openGate = false
         )}
       </SettingsRow>
       {open && (
-        <RelayOrbitDialog {...roster} openGate={openGate} selectedTarget={selectedTarget} onSelectTarget={onSelectTarget} onClose={close} onShowList={showList} />
+        <RelayOrbitDialog {...roster} pcLinks={pcLinks} openGate={openGate} selectedTarget={selectedTarget} onSelectTarget={onSelectTarget} onClose={close} onShowList={showList} />
       )}
     </SettingsGroup>
   );

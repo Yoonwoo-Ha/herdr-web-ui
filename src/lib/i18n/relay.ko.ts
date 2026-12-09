@@ -8,6 +8,8 @@ export const RELAY_KO: Record<string, string> = {
   "Unknown|pc state": "알 수 없음",
   "Off|pc state": "꺼짐",
   "Could not reach this machine": "이 머신에 연결할 수 없음",
+  "{way}: {state}": "{way} 경로: {state}",
+  "{way}: could not connect": "{way} 경로: 연결할 수 없음",
   "Pairing refused": "페어링 거절됨",
   "The relay turned this device away. Wait a minute, then check again.": "릴레이가 이 기기의 연결을 거절했습니다. 1분 뒤 다시 확인하세요.",
   "Last seen {when}.": "{when} 마지막으로 확인되었습니다.",

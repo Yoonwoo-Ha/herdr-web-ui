@@ -1,7 +1,7 @@
 import { isRemoteRosterPc } from "../lib/relay/pcSession.ts";
 import { rowOnline, rowSessionUp, type PcRow } from "../lib/relay/pcRow.ts";
 import { CheckOpenAgain, AddBack, keepRemovedHere, useLinkPcs, useMachineRow, usePagePcs } from "./PagePcs.tsx";
-import { pcRemovalReason, pcWordText } from "./relayPcState.tsx";
+import { pcRemovalReason, pcRouteText, pcWordText } from "./relayPcState.tsx";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Download, EyeOff, Pencil, Plug, Plus, RefreshCw, Trash2, Unplug } from "lucide-react";
 
@@ -478,6 +478,7 @@ export function MyPcRow({ machine, outside, items, rename = null, tail, selected
           : <span className="settings-label">{machine.name}<NameTail tail={tail} /><span className="devices-kind">{way === null ? "PC" : wayWord(way)}</span>
             {outside && <button type="button" className="devices-kind is-outside" aria-expanded={why} onClick={() => setWhy(!why)}>{t("Outside the account")}</button>}</span>}
         <span className="settings-description">{pcWordText(row.word, t)}</span>
+        {row.route !== undefined && <span className="settings-description">{pcRouteText(row.route, row.routeWay ?? way, t)}</span>}
         <RemovalReason row={row} />
         {runtime !== null && <span className="settings-description">{runtime}</span>}
         {why && <span className="settings-description devices-outside-why">{t("Sign in to this account in that PC's own Ovis, and it is reached through the relay instead.")}</span>}

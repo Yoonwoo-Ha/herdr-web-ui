@@ -15,6 +15,8 @@ import { DevicesPanel } from "./DevicesPanel.tsx";
 import { createDeviceListStore, RelayOrbitDialog, RelayOrbitMap, RelayOrbitStage, useOrbitSelection, type RelayOrbitMapProps } from "./RelayOrbitMap.tsx";
 import { SettingsQuery } from "./SettingsControls.tsx";
 import { PagePcs } from "./PagePcs.tsx";
+import { reportRead } from "../lib/relay/pcLinksReach.ts";
+import { pcLinksDeviceKey } from "../../shared/pc-links.ts";
 import { MyPcRow } from "./SettingsDevicesPage.tsx";
 
 const pane = (agent: string, status: HerdrPane["agent_status"]): HerdrPane => ({
@@ -131,7 +133,8 @@ it("retains the host device row when the signed-in account directory is unavaila
     const ids = nodes().map(el => el.getAttribute("data-orbit-node"));
     expect(ids).toContain(`device:${paired.id}`);
     expect(page.one(".relay-orbit-edge.is-direct")).toBeDefined();
-    expect(summary()).toBe(accountDevices?.length ? "0 of 0 PCs on · 2 devices" : "0 of 0 PCs on · 1 device");
+    // devices have dots now (lead, 2026-12-09), so the head counts the green ones among them
+    expect(summary()).toBe(accountDevices?.length ? "0 of 0 PCs on · 2 of 2 devices on" : "0 of 0 PCs on · 1 of 1 device on");
   }
 });
 
@@ -153,13 +156,93 @@ it("draws the code-paired viewer once, on its host route, without merging anothe
   const twin: PairedDevice = { ...iphone, id: "twin", label: registered.label, current: false };
   await page.render(signedIn({ accountDevices: [registered], devices: [lanPhone, twin], onSelectTarget: picked }));
   const id = `account-device:${registered.key}`;
-  expect(nodes().map(el => el.getAttribute("data-orbit-node")).sort()).toEqual([id, "device:twin"]);
+  // a code-paired browser of this PC is its satellite on an account's map, never merged into an account device's node
+  expect(nodes().map(el => el.getAttribute("data-orbit-node")).sort()).toEqual([id]);
+  expect(page.one('[data-orbit-satellite$=":browser:twin"]').getAttribute("aria-label")).toBe("Account phone, Connected");
   expect(node(id).getAttribute("aria-label")).toBe("Account phone, In use now");
   expect(node(id).querySelector(".relay-orbit-sub")?.textContent).toBe("In use now");
-  expect(node(id).querySelector(".relay-orbit-status")).toBeNull();
+  // this device is always on for itself (lead, 2026-12-09)
+  expect(node(id).querySelector(".relay-orbit-status")?.getAttribute("data-state")).toBe("ready");
   expect(page.container.querySelectorAll(".relay-orbit-edge.is-direct")).toHaveLength(1);
   await pick(id);
   expect(picked.mock.calls).toEqual([[{ kind: "device", id: lanPhone.id }]]);
+});
+
+it("counts in its head exactly the green dots it draws, this PC's own satellites included", async () => {
+  const ssh = (id: string): Machine => ({ ...localPc, id, kind: "ssh", name: id, target: { destination: `me@${id}.lan` } } as Machine);
+  const list = createDeviceListStore();
+  list.set([]);
+  await page.render(<SettingsProvider><PagePcs shown watching accountSource={{ account: async () => "viewer", list: async () => ({ account: "viewer", pcs: [] }), admit: async () => {} }}>
+    <RelayOrbitMap machines={[localPc, ssh("build"), ssh("lab"), ssh("nas")]} devices={list} accountDevices={[registered]} relayStatus={relayStatus} watching={false} guest={false} selectedTarget={null} onSelectTarget={select} />
+  </PagePcs></SettingsProvider>);
+  const green = card()!.querySelectorAll('svg .relay-orbit-status[data-state="ready"]').length;
+  const numbers = [...summary()!.matchAll(/(\d+) of/g)].map(([, n]) => Number(n));
+  expect(summary()).toBe("3 of 3 PCs on · 1 of 1 device on");
+  expect(numbers.reduce((sum, n) => sum + n, 0)).toBe(green);
+});
+
+it("says in each card's head exactly the green dots that card draws, on the phone's card and on the map over the app", async () => {
+  const tree = (id: string, state: "on" | "off" | "failed"): Machine => ({ ...localPc, id, kind: "relay", name: id, route: "relay",
+    relay: { server_id: id.padEnd(32, "0"), relay: SEOUL_RELAY },
+    ...(state === "on" ? {} : state === "off" ? { state: "reconnecting", error: "The PC did not answer through the relay" } : { state: "error", error: "boom" }) } as Machine);
+  const ssh = (id: string, up: boolean): Machine => ({ ...localPc, id, kind: "ssh", name: id, target: { destination: `me@${id}.lan` },
+    ...(up ? {} : { state: "reconnecting", error: `ssh: connect to host ${id}.lan port 22: Connection refused` }) } as Machine);
+  // ten nodes around this PC, as close-qa K4 had them: seven PCs on, off or failed, and three devices of the account, two
+  // green (this one, and one only by the union): more green nodes than a phone's card has places for
+  const roster = [localPc, tree("on-1", "on"), tree("off-1", "off"), tree("on-2", "on"), tree("on-3", "on"), tree("on-4", "on"),
+    tree("on-5", "on"), tree("failed-1", "failed"), ssh("lab", true), ssh("nas", false)];
+  const accountDevices = [{ key: "viewer-key", no: 1, label: "Viewer", os: null, lastUse: null, current: true },
+    { key: "phone-key", no: 2, label: "Phone", os: null, lastUse: "2026-12-08", current: false }, { key: "tablet-key", no: 3, label: "Tablet", os: null, lastUse: "2026-12-08", current: false }];
+  const list = createDeviceListStore();
+  list.set([]);
+  let box = { width: 358, height: 320 };
+  const size = spyOn(page.window.HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() =>
+    ({ ...box, x: 0, y: 0, top: 0, left: 0, right: box.width, bottom: box.height, toJSON: () => ({}) }) as unknown as ReturnType<typeof page.window.HTMLElement.prototype.getBoundingClientRect>);
+  try {
+    await page.render(<SettingsProvider><PagePcs shown watching accountSource={{ account: async () => "viewer", list: async () => ({ account: "viewer", pcs: [] }), admit: async () => {} }}>
+      <RelayOrbitMap machines={roster} devices={list} accountDevices={accountDevices} relayStatus={relayStatus} watching={false} guest={false} selectedTarget={null} onSelectTarget={select} />
+    </PagePcs></SettingsProvider>);
+    // a PC of the account has the phone connected now: its dot is green by the union
+    await act(async () => reportRead({ byPc: new Map(), connectedDevices: new Set([pcLinksDeviceKey("phone-key")]), deviceDays: new Map() }));
+    const said = (where: Element) => {
+      const head = where.querySelector(".relay-orbit-summary")!.textContent!;
+      const [pcsOn, pcs, devicesOn, devices] = /^(\d+) of (\d+) PCs on · (\d+) of (\d+) devices? on$/.exec(head)!.slice(1).map(Number);
+      const dot = (el: Element) => el.querySelector(".relay-orbit-status")?.getAttribute("data-state");
+      const nodes = [...where.querySelectorAll("svg [data-orbit-node]")], moons = [...where.querySelectorAll("svg [data-orbit-satellite]")];
+      const deviceNodes = nodes.filter(n => n.getAttribute("data-orbit-node")!.startsWith("account-device:"));
+      const pcMarks = [...nodes.filter(n => !deviceNodes.includes(n)), ...moons];
+      return { head: [pcsOn, pcs, devicesOn, devices], drawn: [pcMarks.filter(n => dot(n) === "ready").length, pcMarks.length,
+        deviceNodes.filter(n => dot(n) === "ready").length, deviceNodes.length], shown: where.querySelector(".relay-orbit-folded")?.textContent ?? null };
+    };
+    const phone = said(card()!);
+    expect(phone.head).toEqual(phone.drawn);
+    // the phone's card folds some nodes: they are said by "N of M shown", never as green dots
+    expect(phone.drawn[1]! + phone.drawn[3]!).toBeLessThan(12);
+    box = { width: 1440, height: 800 };
+    await openMap();
+    const full = said(dialog()!);
+    expect(full.head).toEqual(full.drawn);
+    expect(full.drawn).toEqual([6, 9, 2, 3]);
+  } finally { size.mockRestore(); reportRead(null); }
+});
+
+it("keeps the PCs that are on among more satellites than it draws, folds the failed ones first, and counts only what it draws", async () => {
+  const ssh = (id: string, up = true): Machine => ({ ...localPc, id, kind: "ssh", name: id, target: { destination: `me@${id}.lan` },
+    ...(up ? {} : { state: "reconnecting", error: `ssh: connect to host ${id}.lan port 22: Connection refused` }) } as Machine);
+  const list = createDeviceListStore();
+  list.set([]);
+  // listed failed first: an order that would draw them if the fold went by the list
+  const roster = [localPc, ssh("a-down", false), ssh("b-down", false), ssh("c-on"), ssh("d-on"), ssh("e-on"), ssh("f-on")];
+  await page.render(<SettingsProvider><PagePcs shown watching accountSource={{ account: async () => "viewer", list: async () => ({ account: "viewer", pcs: [] }), admit: async () => {} }}>
+    <RelayOrbitMap machines={roster} devices={list} accountDevices={[registered]} relayStatus={relayStatus} watching={false} guest={false} selectedTarget={null} onSelectTarget={select} />
+  </PagePcs></SettingsProvider>);
+  const drawn = [...card()!.querySelectorAll("[data-orbit-satellite]")];
+  expect(drawn.map(el => el.querySelector(".relay-orbit-status")?.getAttribute("data-state"))).toEqual(["ready", "ready", "ready"]);
+  expect(card()!.querySelector("[data-orbit-chip]")?.getAttribute("aria-label")).toBe("3 more");
+  const green = card()!.querySelectorAll('svg .relay-orbit-status[data-state="ready"]').length;
+  const numbers = [...summary()!.matchAll(/(\d+) of/g)].map(([, n]) => Number(n));
+  expect(summary()).toBe("3 of 3 PCs on · 1 of 1 device on");
+  expect(numbers.reduce((sum, n) => sum + n, 0)).toBe(green);
 });
 
 /** The map's place at the top of the page. */
@@ -500,7 +583,8 @@ it("draws one ring on the card and all nodes that fit in the dialog, with a plai
   await page.render(<SettingsProvider>{map({ machines: [localPc, ...many], devices: [] })}</SettingsProvider>);
   expect(nodes()).toHaveLength(INLINE_ORBIT_NODES);
   expect(card()!.querySelector("p.relay-orbit-folded")?.textContent).toBe(`${INLINE_ORBIT_NODES} of 45 shown`);
-  expect(summary()).toBe("0 of 45 connected");
+  // the card's head counts the dots the card draws; the rest are said by "8 of 45 shown" (owner, close-qa K4)
+  expect(summary()).toBe(`0 of ${INLINE_ORBIT_NODES} connected`);
 
   await openMap();
   expect(nodes(dialog())).toHaveLength(40);

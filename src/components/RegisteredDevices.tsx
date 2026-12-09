@@ -4,7 +4,9 @@ import { newRecordId, signAccountRecord } from "../../shared/account-records.ts"
 import { keepAddPcWaiting } from "../lib/account/addThisPc.ts";
 import { desktopAccount } from "../lib/account/desktop.ts";
 import { shellAccountActions } from "../lib/account/hostedSignIn.ts";
-import { registeredDeviceName, registeredDeviceLastUse, type RegisteredDevice } from "../lib/account/registeredDevices.ts";
+import { accountDeviceDay, registeredDeviceName, registeredDeviceLastUse, type RegisteredDevice } from "../lib/account/registeredDevices.ts";
+import { usePageLinksRead } from "../lib/relay/pcLinksReach.ts";
+import type { PairedDevice } from "../../shared/protocol.ts";
 import { readAccountDevices, refreshConnectedPcs, removableInAccount, type AccountDevices } from "../lib/account/removeDevice.ts";
 import { AccountServiceError, indexedAccountService, sameSignIn, SignedOutError } from "../lib/account/service.ts";
 import { indexedAccountStore, type AccountSession } from "../lib/account/store.ts";
@@ -21,13 +23,16 @@ type List = "loading" | "failed" | "legacy" | AccountDevices;
 /** How often My devices, while shown in a visible window, reads the account's devices again, as the PC lists do (#5511). */
 export const DEVICES_REREAD_MS = 60_000;
 
-export function RegisteredDevices({ account, pcHere, settling, legacy, onSignedOut, leaveButton, revokePairings, otherPairings }: {
+export function RegisteredDevices({ account, pcHere, settling, legacy, onSignedOut, leaveButton, revokePairings, otherPairings, hostDevices = [] }: {
   account: string; pcHere: boolean; settling: boolean; legacy: ReactNode; onSignedOut?: (() => void) | undefined;
+  /** this PC's rows of devices (GET /api/devices), whose days word a device as the map does (accountDeviceDay) */
+  hostDevices?: readonly PairedDevice[];
   leaveButton?: ReactNode;
   revokePairings?: (key: string, session: AccountSession) => Promise<void>;
   otherPairings?: (managedKeys: readonly string[]) => ReactNode;
 }) {
   const t = useT();
+  const { deviceDays } = usePageLinksRead();
   const [list, setList] = useState<List>("loading");
   const [asked, setAsked] = useState<{ row: RegisteredDevice; session: AccountSession } | null>(null);
   const [link, setLink] = useState<string | null>(null);
@@ -143,7 +148,7 @@ export function RegisteredDevices({ account, pcHere, settling, legacy, onSignedO
         : list.rows.length === 0 && !leaveButton ? <li className="account-manage-dim">{t("No registered devices.")}</li>
         : list.rows.map((row) => <li key={row.key} className="account-manage-row">
           <span className="account-manage-name">{name(row)}{row.current && <> · {t("This device")}</>}
-            <small className="account-device-meta">{[row.os && ACCOUNT_OS_NAMES[row.os], registeredDeviceLastUse(row, t)].filter(Boolean).join(" · ")}</small>
+            <small className="account-device-meta">{[row.os && ACCOUNT_OS_NAMES[row.os], registeredDeviceLastUse({ ...row, lastUse: accountDeviceDay(row, hostDevices, deviceDays) }, t)].filter(Boolean).join(" · ")}</small>
           </span>
           {row.current && leaveButton ? leaveButton : canRemove(row) && <button type="button" className="btn account-head-btn" onClick={() => setAsked({ row, session: list.session })}>{t("Remove")}</button>}
         </li>)}

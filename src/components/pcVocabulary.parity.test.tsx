@@ -414,7 +414,8 @@ it("keeps a connected bridge update visible in the account map and the roster ro
 it("keeps the matched roster retry and does not apply a viewer removal to the host's SSH registration", async () => {
   window.localStorage.setItem("ovis:removed-pcs", JSON.stringify([{ server_id: id, account: null, why: "revoked", at: 1 }]));
   await matchedRoster({ ...machine, kind: "ssh", state: "reconnecting", error: "ssh: connect to host desk port 22: Connection refused" }, desk);
-  expect(page.one(`[data-orbit-node="account:${id}"]`).getAttribute("aria-label")).toBe("Desk, Removed");
+  // the map reads the row the list reads for a machine the roster registers (lead, 2026-12-09): the host's SSH route's word
+  expect(page.one(`[data-orbit-node="account:${id}"]`).getAttribute("aria-label")).toBe("Desk, Could not reach this machine");
   expect(page.one("[data-machine] .settings-description").textContent).toBe("Could not reach this machine");
   expect(page.one(".machine-group .machine-recheck").textContent).toBe("Check again");
 });
@@ -425,7 +426,8 @@ it("draws no offline dot for an unchecked matched PC when its SSH session is dis
   expect(node.getAttribute("aria-label")).toBe("Desk, Seen recently");
   expect([page.one(".machine-header").querySelectorAll(".machine-dot").length, page.one("[data-machine]").querySelectorAll(".status-dot").length,
     node.querySelectorAll(".relay-orbit-status").length]).toEqual([0, 0, 0]);
-  expect(page.one("[data-machine] .settings-description").textContent).toBe("Disconnected");
+  // one machine, one word (lead, close-qa 2026-12-09): the account's word, the closed SSH session a detail of that route
+  expect([...page.container.querySelectorAll("[data-machine] .settings-description")].map(el => el.textContent)).toEqual(["Seen recently", "SSH: Disconnected"]);
 });
 
 it("counts the checked matched PC once with both host routes and selects its live list row", async () => {
@@ -471,6 +473,286 @@ it("counts the checked matched PC once with both host routes and selects its liv
   expect(scrolled[0]).toContain("is-orbit-selected");
   expect(page.one("[data-orbit-node]").getAttribute("aria-pressed")).toBe("true");
 });
+
+/** This host's SSH registration of a PC, worded in the sidebar's tree, Settings' list and the map, with the account's check of that PC. */
+async function sshOfAccountPc(state: "ready" | "offline", serverId = id, relayRoute = false, { sshUp = false, failedOpen = false, carrierLost = false } = {}) {
+  await RelayOrbitStage.preload();
+  const devices = createDeviceListStore();
+  devices.set([]);
+  const ssh: Machine = { ...machine, id: "ssh-p3", kind: "ssh", name: "cqa-p3@127.0.0.1", server_id: serverId, target: { destination: "cqa-p3@127.0.0.1", port: 1 },
+    ...(sshUp ? { state: "connected", error: null } : { state: "reconnecting", error: "ssh: connect to host 127.0.0.1 port 1: Connection refused" }) };
+  // with `failedOpen`, this desktop window's own relay open of the PC failed earlier and is kept
+  const desktop = failedOpen ? { pcs: [{ server_id: serverId, name: "P3" }], failures: new Map([[serverId, "pc-unresponsive" as const]]), status: new Map<string, PcStatus>(),
+    accountOff: new Set<string>(), signInAgain: null, recheck: noop, fallbackFor: () => false } as unknown as Parameters<typeof PagePcs>[0]["desktop"] : undefined;
+  // with `relayRoute`, this host also reaches the PC through the relay right now
+  const relay: Machine = { ...machine, id: "relay-p3", name: "P3 relay", server_id: undefined, route: "relay", relay: { server_id: serverId, relay: "wss://relay.example" } };
+  const roster: Machine[] = [{ ...machine, id: "local", kind: "local", name: "P1", server_id: "c".repeat(32) }, ssh, ...(relayRoute ? [relay] : [])];
+  const source = { account: async () => "acct", list: async () => ({ account: "acct", pcs: [{ ...desk, name: "P3", ...desk.join }] }), admit: async () => {} };
+  const saved = globalThis.fetch;
+  globalThis.fetch = Object.assign(async (input: RequestInfo | URL) => {
+    const path = String(input);
+    if (path.endsWith("/relay/account/check")) return Response.json({ pcs: [{ server_id: id, state }] });
+    if (path.endsWith("/api/relay")) return Response.json({ phase: "online", blocked: null });
+    if (path.endsWith("/api/account/status")) return Response.json({ account: "acct" });
+    return new Response(null, { status: 404 });
+  }, { preconnect: saved.preconnect });
+  try {
+    await view(<PagePcs shown machines={roster} accountSource={source} desktop={desktop} carrierLost={carrierLost}>
+      {tree([ssh])}<ul className="my-pcs"><MyPcRow machine={ssh} outside={false} items={[]} /></ul>
+      <RelayOrbitMap machines={roster} devices={devices} relayStatus={null} watching={false} guest={false} selectedTarget={null} onSelectTarget={noop} />
+    </PagePcs>);
+  } finally { globalThis.fetch = saved; }
+  const list = [...page.container.querySelectorAll("[data-machine] .settings-description")].map(el => el.textContent);
+  const sidebar = [...page.container.querySelectorAll(".machine-group .machine-state-word")].map(el => el.textContent);
+  return {
+    sidebar: sidebar[0], sidebars: sidebar.length,
+    sidebarDetail: [...page.container.querySelectorAll(".machine-group .machine-state")].map(el => el.textContent).join(" | "),
+    list: list[0], listDetail: list.slice(1),
+    map: [...page.container.querySelectorAll("[data-orbit-node]")].map(node => node.getAttribute("aria-label")),
+    rows: page.container.querySelectorAll(".my-pcs li.devices-row").length,
+    check: page.container.querySelectorAll(".machine-group .machine-recheck").length,
+    edges: [...page.container.querySelectorAll(".relay-orbit-edge")].map(el => el.getAttribute("class") ?? "").sort(),
+  };
+}
+
+it("words an account PC its SSH route cannot reach by the account's fact everywhere, the SSH failure a detail of that route", async () => {
+  const drawn = await sshOfAccountPc("ready");
+  expect([drawn.sidebar, drawn.sidebars, drawn.list, drawn.map]).toEqual(["On", 1, "On", ["P3, On"]]);
+  expect(drawn.listDetail).toEqual(["SSH: could not connect"]);
+  expect(drawn.sidebarDetail).toContain("SSH: could not connect");
+  expect([drawn.rows, drawn.check]).toEqual([1, 1]);
+  // an unreachable route draws no line
+  expect(drawn.edges.filter(edge => edge.includes("is-ssh"))).toEqual([]);
+});
+
+it("words an account PC On while this host's live SSH session to it is up, though the window's relay open of it failed, that failure a detail of the relay route", async () => {
+  const control = await sshOfAccountPc("ready", id, false, { sshUp: true });
+  expect([control.sidebar ?? "On", control.list, control.map]).toEqual(["On", "On", ["P3, On"]]);
+  const drawn = await sshOfAccountPc("ready", id, false, { sshUp: true, failedOpen: true });
+  expect([drawn.list, drawn.map]).toEqual(["On", ["P3, On"]]);
+  expect(drawn.sidebar === undefined || drawn.sidebar === "On").toBe(true);
+  expect(drawn.sidebarDetail).not.toContain("Could not reach this machine");
+  expect(drawn.sidebarDetail).toContain("Relay: could not connect");
+  expect(drawn.listDetail).toEqual(["Relay: could not connect"]);
+});
+
+it("keeps the window's failed relay open of an account PC once this host's carrier is lost, its last roster's SSH session no live route", async () => {
+  const drawn = await sshOfAccountPc("ready", id, false, { sshUp: true, failedOpen: true, carrierLost: true });
+  expect([drawn.list, drawn.map]).toEqual(["Could not reach this machine", ["P3, Could not reach this machine"]]);
+  expect(drawn.sidebarDetail).not.toContain("Relay: could not connect");
+});
+
+it("words an account PC On through its live relay route while its SSH route is down, drawing the relay line and no SSH line", async () => {
+  const drawn = await sshOfAccountPc("ready", id, true);
+  expect([drawn.sidebar, drawn.list, drawn.map]).toEqual(["On", "On", ["P3, On"]]);
+  expect(drawn.listDetail).toEqual(["SSH: could not connect"]);
+  expect(drawn.sidebarDetail).toContain("SSH: could not connect");
+  expect(drawn.sidebarDetail).not.toMatch(/^Could not reach/);
+  expect(drawn.edges.filter(edge => edge.includes("is-ssh"))).toEqual([]);
+  expect(drawn.edges.filter(edge => edge.includes("is-relay"))).toHaveLength(2);
+});
+
+it("words an account PC the account finds off Off everywhere while its SSH route fails too", async () => {
+  const drawn = await sshOfAccountPc("offline");
+  expect([drawn.sidebar, drawn.list, drawn.map]).toEqual(["Off", "Off", ["P3, Off"]]);
+  expect(drawn.listDetail).toEqual(["SSH: could not connect"]);
+});
+
+it("words an SSH PC that is no account PC by its own session, as before", async () => {
+  const drawn = await sshOfAccountPc("ready", "d".repeat(32));
+  expect([drawn.sidebar, drawn.sidebars, drawn.list, drawn.listDetail]).toEqual(["Could not reach this machine", 1, "Could not reach this machine", []]);
+});
+
+it("draws the account PCs whose roster trees an older PC forwards with the word and dot its sidebar trees and list rows say, one node a machine", async () => {
+  await RelayOrbitStage.preload();
+  const devices = createDeviceListStore();
+  devices.set([]);
+  const lab = "b".repeat(32);
+  // a 0.5.15 PC's page: its roster forwards its relay trees to the account's PCs, and it answers no pc-links
+  const forwarded = (key: string, name: string, server: string, state: Machine["state"]): Machine =>
+    ({ ...machine, id: key, kind: "relay", name, server_id: undefined, relay: { server_id: server, relay: "wss://relay.example" }, state });
+  const trees = [forwarded("desk-tree", "Desk", id, "connecting"), forwarded("lab-tree", "Lab", lab, "connected")];
+  const roster: Machine[] = [{ ...machine, id: "local", kind: "local", name: "Old", server_id: "c".repeat(32) }, ...trees];
+  const directory = [{ ...desk, ...desk.join }, { ...desk, ...desk.join, server_id: lab, name: "Lab" }];
+  const source = { account: async () => "acct", list: async () => ({ account: "acct", pcs: directory }), admit: async () => {} };
+  const saved = globalThis.fetch;
+  globalThis.fetch = Object.assign(async (input: RequestInfo | URL) => {
+    const path = String(input);
+    if (path.endsWith("/relay/account/check")) return Response.json({ pcs: [{ server_id: id, state: "ready" }, { server_id: lab, state: "offline" }] });
+    if (path.endsWith("/api/relay")) return Response.json({ phase: "online", blocked: null });
+    if (path.endsWith("/api/account/status")) return Response.json({ account: "acct" });
+    return new Response(null, { status: 404 });
+  }, { preconnect: saved.preconnect });
+  try {
+    await view(<PagePcs shown machines={roster} accountSource={source}>
+      {tree(trees)}<ul className="my-pcs">{trees.map(pc => <MyPcRow key={pc.id} machine={pc} outside={false} items={[]} />)}</ul>
+      <RelayOrbitMap machines={roster} devices={devices} relayStatus={null} watching={false} guest={false} selectedTarget={null} onSelectTarget={noop} />
+    </PagePcs>);
+  } finally { globalThis.fetch = saved; }
+  const firstWord = (text: string | null | undefined) => text?.split(" · ")[0] ?? null;
+  const sidebar = Object.fromEntries([...page.container.querySelectorAll(".machine-list [aria-label^='PC ']")]
+    .map(group => [group.getAttribute("aria-label")!.slice("PC ".length), firstWord(group.querySelector(".machine-state")?.textContent)]));
+  const list = Object.fromEntries(trees.map(pc => [pc.name, page.container.querySelector(`.my-pcs [data-machine="${pc.id}"] .settings-description`)?.textContent]));
+  const map = Object.fromEntries([...page.container.querySelectorAll("[data-orbit-node]")].map(node => node.getAttribute("aria-label")!.split(", ", 2)));
+  expect({ sidebar, list, map }).toEqual({ sidebar: { Desk: "On", Lab: "On" }, list: { Desk: "On", Lab: "On" }, map: { Desk: "On", Lab: "On" } });
+  const listDots = trees.map(pc => page.one(`.my-pcs [data-machine="${pc.id}"]`).querySelector(".status-dot")?.getAttribute("data-state") ?? null);
+  const mapDots = [id, lab].map(server => page.one(`[data-orbit-node="account:${server}"]`).querySelector(".relay-orbit-status")?.getAttribute("data-state") ?? null);
+  expect(mapDots).toEqual(listDots);
+  expect(page.container.querySelectorAll("[data-orbit-node]")).toHaveLength(2);
+});
+
+it("draws an account PC with two registrations here, before the account's first answer, with the row and pick of the one the list goes to, whatever their order", async () => {
+  await RelayOrbitStage.preload();
+  const devices = createDeviceListStore();
+  devices.set([]);
+  const ssh: Machine = { ...machine, id: "ssh-p3", kind: "ssh", name: "p3-ssh", server_id: id, state: "reconnecting",
+    error: "ssh: connect to host p3.lan port 22: Connection refused", target: { destination: "me@p3.lan" } };
+  const tree: Machine = { ...machine, id: "tree-p3", kind: "relay", name: "P3", server_id: undefined, route: "relay", relay: { server_id: id, relay: "wss://relay.example" } };
+  const source = { account: async () => "acct", list: async () => ({ account: "acct", pcs: [{ ...desk, name: "P3", ...desk.join }] }), admit: async () => {} };
+  const saved = globalThis.fetch;
+  // the account's check of P3 never answers: the map draws it before the first answer
+  globalThis.fetch = Object.assign(async (input: RequestInfo | URL) => {
+    const path = String(input);
+    if (path.endsWith("/relay/account/check")) return new Promise<Response>(() => {});
+    if (path.endsWith("/api/relay")) return Response.json({ phase: "online", blocked: null });
+    if (path.endsWith("/api/account/status")) return Response.json({ account: "acct" });
+    return new Response(null, { status: 404 });
+  }, { preconnect: saved.preconnect });
+  const picks: unknown[] = [];
+  const seen = [];
+  try {
+    for (const order of [[ssh, tree], [tree, ssh]]) {
+      const roster: Machine[] = [{ ...machine, id: "local", kind: "local", name: "P1", server_id: "c".repeat(32) }, ...order];
+      await view(<PagePcs key={order[0]!.id} shown machines={roster} accountSource={source}>
+        <ul className="my-pcs">{order.map(pc => <MyPcRow key={pc.id} machine={pc} outside={false} items={[]} />)}</ul>
+        <RelayOrbitMap machines={roster} devices={devices} relayStatus={null} watching={false} guest={false} selectedTarget={null} onSelectTarget={target => picks.push(target)} />
+      </PagePcs>);
+      const node = page.one(`[data-orbit-node="account:${id}"]`);
+      const listed = (pc: Machine) => [page.one(`.my-pcs [data-machine="${pc.id}"] .settings-description`).textContent,
+        page.one(`.my-pcs [data-machine="${pc.id}"]`).querySelector(".status-dot")?.getAttribute("data-state") ?? null];
+      await act(async () => { node.dispatchEvent(new page.window.MouseEvent("click", { bubbles: true }) as unknown as Event); });
+      seen.push({ node: [node.getAttribute("aria-label")?.split(", ")[1], node.querySelector(".relay-orbit-status")?.getAttribute("data-state") ?? null], tree: listed(tree), pick: picks.at(-1) });
+    }
+  } finally { globalThis.fetch = saved; }
+  expect(seen[0]).toEqual(seen[1]);
+  expect(seen[0]?.node).toEqual(seen[0]?.tree);
+  expect(seen[0]?.pick).toEqual({ kind: "machine", id: tree.id });
+});
+
+// B1: what an older PC's page says of the others is what its own check found, never a failure of the account check it
+// cannot make; checked before its own check answers, while it runs, and once it found each on or off
+const oldPageChecks: { name: string; status: PcStatus | null; word: string; head: string }[] = [
+  // the word a folded tree no check has answered says on any PC's page
+  { name: "its own check not answered yet", status: null, word: "Unknown", head: "0 of 3 PCs on" },
+  { name: "its own check running", status: { kind: "checking" }, word: "Checking…", head: "0 of 3 PCs on" },
+  { name: "its own check found them on", status: answered, word: "On", head: "3 of 3 PCs on" },
+  { name: "its own check found them off", status: off, word: "Off", head: "0 of 3 PCs on" },
+];
+it.each(oldPageChecks)("words the account PCs an older PC's page lists by its own check on the sidebar, the list and the map, though that PC's server cannot check them: $name", async ({ status, word, head }) => {
+  // B1 (release-0516-prep, real relays): the page of a 0.5.15 PC, whose server fails the account check it is asked for
+  const own = "c".repeat(32);
+  page.window.history.replaceState({}, "", `/s/${own}/`);
+  document.head.insertAdjacentHTML("beforeend", '<meta name="ovis-shell" content="relay">');
+  const saved = spyOn(indexedDeviceStore, "list").mockResolvedValue([]);
+  const lookup = spyOn(indexedDeviceStore, "get").mockResolvedValue(undefined);
+  await RelayOrbitStage.preload();
+  const devices = createDeviceListStore();
+  devices.set([]);
+  const others = [["N3", "d"], ["N4", "e"], ["O4", "f"]].map(([name, c]) => ({ name: name!, server_id: c!.repeat(32) }));
+  // the PCs this page lists as trees, folded, and its own check of each through the relay as the case has it
+  const trees: Machine[] = others.map(pc => ({ ...machine, id: `shell-pc-${pc.server_id}`, kind: "relay", name: pc.name, server_id: undefined, state: "disconnected",
+    relay: { server_id: pc.server_id, relay: "wss://relay.example" } }));
+  const checked = { pcs: others, failures: new Map(), status: new Map<string, PcStatus>(status === null ? [] : others.map(pc => [pc.server_id, status])), accountOff: new Set<string>(), signInAgain: null,
+    recheck: noop, fallbackFor: () => false } as unknown as Parameters<typeof PagePcs>[0]["desktop"];
+  const roster: Machine[] = [{ ...machine, id: "local", kind: "local", name: "O3", server_id: own }, ...trees];
+  const directory = [{ ...desk, ...desk.join, server_id: own, name: "O3" }, ...others.map(pc => ({ ...desk, ...desk.join, ...pc }))];
+  const source = { account: async () => "acct", list: async () => ({ account: "acct", pcs: directory }), admit: async () => {} };
+  const fetched = globalThis.fetch;
+  globalThis.fetch = Object.assign(async (input: RequestInfo | URL) => {
+    const path = String(input);
+    if (path.endsWith("/relay/account/check")) return Response.json({ error: { code: "not_found", message: "Unknown PC endpoint" } }, { status: 404 });
+    if (path.endsWith("/api/relay")) return Response.json({ phase: "online", blocked: null });
+    if (path.endsWith("/api/account/status")) return Response.json({ account: "acct" });
+    return new Response(null, { status: 404 });
+  }, { preconnect: fetched.preconnect });
+  try {
+    await view(<PagePcs shown machines={roster} accountSource={source} desktop={checked}>
+      {tree(trees)}<ul className="my-pcs">{trees.map(pc => <MyPcRow key={pc.id} machine={pc} outside={false} items={[]} />)}</ul>
+      <RelayOrbitMap machines={roster} devices={devices} accountDevices={[]} relayStatus={null} watching={false} guest={false} selectedTarget={null} onSelectTarget={noop} />
+    </PagePcs>);
+    for (let i = 0; i < 20; i++) await act(async () => {});
+    const sidebar = trees.map(pc => page.container.querySelector(`.machine-list [aria-label="PC ${pc.name}"] .machine-state`)?.textContent?.split(" · ")[0] ?? "");
+    const list = trees.map(pc => page.container.querySelector(`.my-pcs [data-machine="${pc.id}"] .settings-description`)?.textContent?.split(" · ")[0]);
+    const map = others.map(pc => page.container.querySelector(`[data-orbit-node="account:${pc.server_id}"]`)?.getAttribute("aria-label")?.split(", ")[1]);
+    const all = Array(3).fill(word);
+    expect({ sidebar, list, map }).toEqual({ sidebar: all, list: all, map: all });
+    expect(page.one(".relay-orbit-summary").textContent).toStartWith(head);
+  } finally { globalThis.fetch = fetched; await page.render(null); lookup.mockRestore(); saved.mockRestore(); }
+});
+
+/** An account PC whose saved relay pairing here was refused, with or without a live SSH session to it, as all three say it. */
+async function refusedPairing(sshUp: boolean) {
+  await RelayOrbitStage.preload();
+  const devices = createDeviceListStore();
+  devices.set([]);
+  const refused: Machine = { ...machine, id: "relay-p3", name: "P3", server_id: undefined, relay: { server_id: id, relay: "wss://relay.example" },
+    state: "error", pairing_refused: true, error: pairingRecovery };
+  const ssh: Machine = { ...machine, id: "ssh-p3", kind: "ssh", name: "p3-ssh", server_id: id, state: "connected", error: null, target: { destination: "me@p3.lan" } };
+  const regs = sshUp ? [refused, ssh] : [refused];
+  const roster: Machine[] = [{ ...machine, id: "local", kind: "local", name: "P1", server_id: "c".repeat(32) }, ...regs];
+  const source = { account: async () => "acct", list: async () => ({ account: "acct", pcs: [{ ...desk, name: "P3", ...desk.join }] }), admit: async () => {} };
+  const saved = globalThis.fetch;
+  // the account's check of P3 never answers: only a live session to it can say it is on
+  globalThis.fetch = Object.assign(async (input: RequestInfo | URL) => {
+    const path = String(input);
+    if (path.endsWith("/relay/account/check")) return new Promise<Response>(() => {});
+    if (path.endsWith("/api/relay")) return Response.json({ phase: "online", blocked: null });
+    if (path.endsWith("/api/account/status")) return Response.json({ account: "acct" });
+    return new Response(null, { status: 404 });
+  }, { preconnect: saved.preconnect });
+  try {
+    await view(<PagePcs key={String(sshUp)} shown machines={roster} accountSource={source}>
+      {tree([refused])}<ul className="my-pcs"><MyPcRow machine={refused} outside={false} items={[]} /></ul>
+      <RelayOrbitMap machines={roster} devices={devices} relayStatus={null} watching={false} guest={false} selectedTarget={null} onSelectTarget={noop} />
+    </PagePcs>);
+  } finally { globalThis.fetch = saved; }
+  const list = [...page.container.querySelectorAll(`.my-pcs [data-machine="${refused.id}"] .settings-description`)].map(el => el.textContent);
+  return {
+    sidebar: page.one(".machine-group .machine-state").textContent,
+    list,
+    map: page.one(`[data-orbit-node="account:${id}"]`).getAttribute("aria-label")?.split(", ")[1],
+  };
+}
+
+it("words an account PC On with its refused saved pairing a detail of the relay route while another route reaches it live", async () => {
+  const drawn = await refusedPairing(true);
+  expect([drawn.list[0], drawn.map]).toEqual(["On", "On"]);
+  expect(drawn.list.slice(1)).toEqual(["Relay: Pairing refused"]);
+  expect(drawn.sidebar).toStartWith("On · Relay: Pairing refused");
+});
+
+it("words an account PC Pairing refused on all three while nothing live reaches it", async () => {
+  const drawn = await refusedPairing(false);
+  expect([drawn.list[0], drawn.map, drawn.sidebar?.split(" · ")[0]]).toEqual(["Pairing refused", "Pairing refused", "Pairing refused"]);
+  expect(drawn.list).toHaveLength(1);
+});
+
+it("words a PC no check has answered yet Checking… with the same checking dot in the sidebar and on the map, and counts it not On", async () => {
+  await RelayOrbitStage.preload();
+  const devices = createDeviceListStore();
+  devices.set([]);
+  const fresh = "f".repeat(32);
+  const roster: Machine[] = [{ ...machine, id: "here", kind: "local", name: "Local" } as Machine];
+  await view(<PagePcs shown desktop={{ pcs: [{ server_id: fresh, name: "New" }], failures: new Map(), status: new Map<string, PcStatus>([[fresh, { kind: "checking" }]]), accountOff: new Set(), signInAgain: null, recheck: noop, fallbackFor: () => false } as unknown as Parameters<typeof PagePcs>[0]["desktop"]}>
+    {tree(roster)}
+    <RelayOrbitMap machines={roster} devices={devices} relayStatus={null} watching={false} guest={false} selectedTarget={null} onSelectTarget={noop} />
+  </PagePcs>);
+  const link = page.one("li.shell-pc"), node = page.one(`[data-orbit-node="link:${fresh}"]`);
+  expect([link.querySelector(".shell-pc-off > span")?.textContent, node.getAttribute("aria-label")?.split(", ")[1]]).toEqual(["Checking…", "Checking…"]);
+  expect([link.querySelector(".status-dot")?.getAttribute("data-state"), node.querySelector(".relay-orbit-status")?.getAttribute("data-state")]).toEqual(["checking", "checking"]);
+  expect(page.one(".relay-orbit-summary").textContent).toBe("0 of 1 connected");
+});
+
 
 it("a newly joined PC whose first account check answered reads On in its tree, its link row, the PC switch, My PCs and the map, until that answer lapses", async () => {
   await RelayOrbitStage.preload();
@@ -523,8 +805,91 @@ it("a newly joined PC whose first account check answered reads On in its tree, i
     // an answer is live evidence for as long as this page's own would be: past that, each row says what it said before it
     await act(async () => { jest.advanceTimersByTime(OFFLINE_AFTER_MS); });
     const lapsed = await words();
-    expect({ myPcs: lapsed.myPcs, tree: lapsed.tree, link: lapsed.link, switch: lapsed.switch }).toEqual({ myPcs: "Unknown", tree: "Unknown", link: "Checking…", switch: ["Unknown", "Checking…"] });
+    // one machine, one word (#5732): the tree and My PCs say the account row's word of Desk, which says what it said before
+    // the answer (Checking… for a PC that joined and never checked in), as the link row of Fresh does
+    expect({ myPcs: lapsed.myPcs, tree: lapsed.tree, link: lapsed.link, switch: lapsed.switch }).toEqual({ myPcs: "Checking…", tree: "Checking…", link: "Checking…", switch: ["Checking…", "Checking…"] });
+    expect(lapsed.map).toBe("Desk, Checking…");
   } finally { await page.render(null); jest.useRealTimers(); globalThis.fetch = saved; }
+});
+
+it("says the same word for a PC that never checked in on the sidebar, the list and the map once the account's answer of it is 15 minutes old", async () => {
+  await RelayOrbitStage.preload();
+  const devices = createDeviceListStore();
+  devices.set([]);
+  // Desk: a folded tree of a PC that joined and never checked in; the account's check of it answered ready
+  const folded: Machine = { ...machine, id: `shell-pc-${id}`, state: "disconnected", relay: { server_id: id, relay: desk.join!.relay } };
+  const roster: Machine[] = [{ ...machine, id: "local", kind: "local", name: "Here", server_id: "c".repeat(32) }, folded];
+  const fresh: MyPc = { ...desk, last_seen_at: null, accountOpen: true };
+  const source = { account: async () => "acct", list: async () => ({ account: "acct", pcs: [{ ...fresh, ...fresh.join }] }), admit: async () => {} };
+  const saved = globalThis.fetch;
+  globalThis.fetch = Object.assign(async (input: RequestInfo | URL) => {
+    const path = String(input);
+    if (path.endsWith("/relay/account/check")) return Response.json({ pcs: [{ server_id: id, state: "ready" }] });
+    if (path.endsWith("/api/relay")) return Response.json({ phase: "online", blocked: null });
+    if (path.endsWith("/api/account/status")) return Response.json({ account: "acct" });
+    return new Response(null, { status: 404 });
+  }, { preconnect: saved.preconnect });
+  const words = () => {
+    const node = page.one(`[data-orbit-node="account:${id}"]`);
+    return {
+      sidebar: page.one(".machine-group .machine-state").textContent?.split(" · ")[0],
+      list: page.one(`[data-machine="${folded.id}"] .settings-description`).textContent,
+      map: node.getAttribute("aria-label")?.split(", ")[1],
+      mapDot: node.querySelector(".relay-orbit-status")?.getAttribute("data-state") ?? null,
+      head: page.one(".relay-orbit-summary").textContent,
+    };
+  };
+  jest.useFakeTimers();
+  try {
+    await view(<PagePcs shown machines={roster} accountSource={source}>
+      {tree([folded])}<ul><MyPcRow machine={folded} outside={false} items={[]} /></ul>
+      <RelayOrbitMap machines={roster} devices={devices} relayStatus={null} watching={false} guest={false} selectedTarget={null} onSelectTarget={noop} />
+    </PagePcs>);
+    expect(words()).toMatchObject({ sidebar: "On", list: "On", map: "On", mapDot: "ready" });
+    await act(async () => { jest.advanceTimersByTime(OFFLINE_AFTER_MS); });
+    // 15 minutes on, the answer is no longer evidence: the three say one word, none of them On, and the head counts no On
+    const lapsed = words();
+    expect([lapsed.sidebar, lapsed.list, lapsed.map]).toEqual([lapsed.list, lapsed.list, lapsed.list]);
+    expect(lapsed.list).not.toBe("On");
+    expect(lapsed.mapDot).not.toBe("ready");
+    expect(lapsed.head).toStartWith("0 of 1");
+  } finally { await page.render(null); jest.useRealTimers(); globalThis.fetch = saved; }
+});
+
+it("keeps a newly joined PC's checking dot, with no Check again, on the list, its tree and the map while the account's check of it is still asking", async () => {
+  await RelayOrbitStage.preload();
+  const devices = createDeviceListStore();
+  devices.set([]);
+  const folded: Machine = { ...machine, id: `shell-pc-${id}`, state: "disconnected", relay: { server_id: id, relay: desk.join!.relay } };
+  const roster: Machine[] = [{ ...machine, id: "local", kind: "local", name: "Here", server_id: "c".repeat(32) }, folded];
+  const fresh: MyPc = { ...desk, last_seen_at: null, accountOpen: true };
+  const source = { account: async () => "acct", list: async () => ({ account: "acct", pcs: [{ ...fresh, ...fresh.join }] }), admit: async () => {} };
+  const saved = globalThis.fetch;
+  let asked!: () => void;
+  const asking = new Promise<void>((resolve) => { asked = resolve; });
+  globalThis.fetch = Object.assign(async (input: RequestInfo | URL) => {
+    const path = String(input);
+    // the account's check of Desk never answers while the rows are read
+    if (path.endsWith("/relay/account/check")) { asked(); return new Promise<Response>(() => {}); }
+    if (path.endsWith("/api/relay")) return Response.json({ phase: "online", blocked: null });
+    if (path.endsWith("/api/account/status")) return Response.json({ account: "acct" });
+    return new Response(null, { status: 404 });
+  }, { preconnect: saved.preconnect });
+  try {
+    await view(<PagePcs shown machines={roster} accountSource={source}>
+      {tree([folded])}<ul><MyPcRow machine={folded} outside={false} items={[]} /></ul>
+      <RelayOrbitMap machines={roster} devices={devices} relayStatus={null} watching={false} guest={false} selectedTarget={null} onSelectTarget={noop} />
+    </PagePcs>);
+    await act(async () => { await asking; });
+    const row = page.one(`[data-machine="${folded.id}"]`);
+    const node = page.one(`[data-orbit-node="account:${id}"]`);
+    expect({
+      list: [row.querySelector(".settings-description")?.textContent, row.querySelector(".status-dot")?.getAttribute("data-state")],
+      sidebar: page.one(".machine-group .machine-state").textContent?.split(" · ")[0],
+      map: [node.getAttribute("aria-label"), node.querySelector(".relay-orbit-status")?.getAttribute("data-state")],
+      recheck: [...page.window.document.querySelectorAll("button")].filter((button) => button.textContent === "Check again").length,
+    }).toEqual({ list: ["Checking…", "checking"], sidebar: "Checking…", map: ["Desk, Checking…", "checking"], recheck: 0 });
+  } finally { await page.render(null); globalThis.fetch = saved; }
 });
 
 /**
@@ -576,7 +941,8 @@ it("a new answer of a newly joined PC lives its own time, even when it says what
     await act(async () => { jest.advanceTimersByTime(60_000 + 1_000); });
     expect(at.word()).toBe("Off");
     await act(async () => { jest.advanceTimersByTime(OFFLINE_AFTER_MS); });
-    expect(at.word()).toBe("Unknown");
+    // lapsed: the tree says its PC's one word (#5732), the account row's for a PC that joined and never checked in
+    expect(at.word()).toBe("Checking…");
   } finally { at.restore(); await page.render(null); jest.useRealTimers(); }
 });
 
@@ -596,7 +962,8 @@ it("an answer the account read lost for a while never comes back past its time",
     await at.reread();
     await at.until(() => at.reads() > before);
     await act(async () => {});
-    expect([at.word(), at.asks()]).toEqual(["Unknown", 1]);
+    // not On again: the tree says its PC's one word (#5732), the account row's for a PC that joined and never checked in
+    expect([at.word(), at.asks()]).toEqual(["Checking…", 1]);
   } finally { at.restore(); await page.render(null); jest.useRealTimers(); }
 });
 
@@ -1195,10 +1562,12 @@ it("keeps the account retry above its own row separator, outside the link", asyn
   expect(getComputedStyle(link).borderBottomStyle).not.toBe("solid");
 });
 
-it("draws distinct account sidebar glyphs for off, failed and on PCs", () => {
+it("draws distinct account sidebar glyphs for off and on PCs, and none for an account check that could not be made", () => {
   const glyph = (state: AccountPcState) => markup(<SidebarRow state={state} />)
     .querySelector(".machine-title .status-dot")?.getAttribute("data-state");
-  expect([glyph("outdated"), glyph("offline"), glyph("unreachable"), glyph("ready")]).toEqual(["needs-you", "offline", "failed", "ready"]);
+  // "unreachable": the check itself did not finish (an older PC's server, a relay close), which says nothing of the PC:
+  // the row draws what it would with no account check (lead, #5732 r3 HIGH-1); a failed glyph comes from a failed probe
+  expect([glyph("outdated"), glyph("offline"), glyph("unreachable"), glyph("ready")]).toEqual(["needs-you", "offline", undefined, "ready"]);
 });
 
 it("keeps a failed tree readable without offering a watching viewer Check again", async () => {

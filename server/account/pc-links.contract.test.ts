@@ -77,10 +77,13 @@ test("paired and listed devices read only this PC's display facts, never connect
         { id: "ssh-id", name: "SSH PC", kind: "ssh", state: "reconnecting", failing_ms: 19_000, error_kind: "refused" },
       ] });
       expect(result.body.devices).toHaveLength(2);
-      expect(result.body.devices).toEqual(expect.arrayContaining([device, member].map(d => ({
+      // a device's day too, the one its row here says (#5732 r3), where the row has one
+      expect(result.body.devices).toEqual(expect.arrayContaining([device, member].map(d => expect.objectContaining({
         account_device_key: createHash("sha256").update(d.publicKey).digest("hex"), connected: true, route: "relay",
       }))));
-      expect(result.body.browsers).toEqual(expect.arrayContaining([{ id: paired.id, label: "Relay test", connected: true, last_seen_at: expect.any(String) }]));
+      // display facts only: how it is reached now and whether it is the reader's own row (#5732 r3), never a key or an address
+      expect(result.body.browsers).toEqual(expect.arrayContaining([{ id: paired.id, label: "Relay test", connected: true, last_seen_at: expect.any(String),
+        route: "relay", ...(credentials === paired ? { current: true } : {}) }]));
       expect(JSON.stringify(result.body.browsers)).not.toContain(device.id);
       for (const secret of [destination, hostname, '"port":2222', "port 2222", identity, address.address, address.token,
         connection.relay, "snapshot", "Connection refused", paired.publicKey, device.publicKey, member.publicKey]) expect(json).not.toContain(secret);
