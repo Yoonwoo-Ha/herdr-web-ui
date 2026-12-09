@@ -208,7 +208,7 @@ export function DevicesPage({ auth, security, onSignOut, onRevokedAll, machines,
         <div className="settings-item my-devices">
           <MyPcRows machines={machines} accountPcs={account.pcs} accountReachable={account.reachable} onAccountChanged={readAccountAgain} watching={watching}
             selectedMachineId={selectedOrbit?.kind === "machine" ? selectedOrbit.id : null} selectedAccountId={selectedOrbit?.kind === "account" ? selectedOrbit.id : null}
-            relayKey={relay.status?.phase ?? ""} onSetup={connectPc} selfAction={setDevicesCheck}>
+            selectedLinkId={selectedOrbit?.kind === "link" ? selectedOrbit.id : null} relayKey={relay.status?.phase ?? ""} onSetup={connectPc} selfAction={setDevicesCheck}>
             <DevicesPanel accountList={relayReadOnly ? undefined : accountList} onDevicePaired={closeConnectOnPair} auth={auth} onRevokedAll={onRevokedAll} onDevices={pairedDevices.set} selectedDeviceId={selectedOrbit?.kind === "device" ? selectedOrbit.id : null} kindOf={(label) => deviceKind(label, t)} currentAction={selfRelay} more={devicesMore} checkSlot={devicesCheck} />
           </MyPcRows>
           {account.noPcs && account.provider !== null && <NoAccountPcHint provider={account.provider} />}
@@ -332,7 +332,7 @@ function RelayControls({ relay, closesGate, onReset }: { relay: RelayState; clos
   );
 }
 
-export function MyPcRows({ machines, accountPcs, accountReachable, onAccountChanged, relayKey, watching, selectedMachineId = null, selectedAccountId = null, onSetup, selfAction, children }: { machines: readonly Machine[]; accountPcs: readonly MyPc[] | null; relayKey: string;
+export function MyPcRows({ machines, accountPcs, accountReachable, onAccountChanged, relayKey, watching, selectedMachineId = null, selectedAccountId = null, selectedLinkId = null, onSetup, selfAction, children }: { machines: readonly Machine[]; accountPcs: readonly MyPc[] | null; relayKey: string;
   /** the account service answered: a list it could not give is no list to find a PC missing from */
   accountReachable: boolean;
   onAccountChanged: () => void;
@@ -340,6 +340,7 @@ export function MyPcRows({ machines, accountPcs, accountReachable, onAccountChan
   watching: boolean;
   selectedMachineId?: string | null;
   selectedAccountId?: string | null;
+  selectedLinkId?: string | null;
   onSetup: (machine: Machine, update: boolean) => void;
   /** takes the end of this PC's own row, on the line of its name: the place of an action on everything listed under it (DevicesPanel `checkSlot`) */
   selfAction?: (slot: HTMLDivElement | null) => void;
@@ -390,7 +391,7 @@ export function MyPcRows({ machines, accountPcs, accountReachable, onAccountChan
         {links.pcs.map((pc) => {
           const key = `link:${pc.server_id}`;
           const row = links.rowOf(pc.server_id);
-          return <li key={key} className={`devices-row${row.word === "on" ? "" : " is-away"}${selectedAccountId === pc.server_id ? " is-orbit-selected" : ""}`} data-pc-state={row.word} data-pc-link={pc.server_id}>
+          return <li key={key} className={`devices-row${row.word === "on" ? "" : " is-away"}${selectedAccountId === pc.server_id || selectedLinkId === pc.server_id ? " is-orbit-selected" : ""}`} data-pc-state={row.word} data-pc-link={pc.server_id}>
             <div className="devices-name">
               <span className="settings-label">{pc.name ?? t("Unnamed PC")}<NameTail tail={tails.get(key)} /><span className="devices-kind">PC</span></span>
               <span className="settings-description">{pcWordText(row.word, t)}</span>

@@ -9,6 +9,7 @@ import { act, useLayoutEffect } from "react";
 
 import type { HealthAuth, PairedDevice, SecuritySummary } from "../../shared/access.ts";
 import { windowPcId, type Machine } from "../../shared/machines.ts";
+import { base64url } from "../../shared/relay-device.ts";
 import { exportPublicKey, generateKeyPair } from "../../shared/relay-e2ee.ts";
 import { deriveServerId } from "../../shared/relay-server-proof.ts";
 import { readKeyPcs, type DesktopKeyPcs } from "../lib/account/desktopPcs.ts";
@@ -188,11 +189,11 @@ it("shows the measured check latency when a roster PC is picked in Settings", as
 });
 
 /**
- * The map over the list of PCs on the hosted app's page of this PC: this browser's own pairings as IndexedDB gives them
+ * The list of PCs on the hosted app's page of this PC: this browser's own pairings as IndexedDB gives them
  * (`pairings`), what a check of a PC finds (`found`), and the account's PCs it has no pairing for (`account`; none:
  * signed out). The PC's devices are not read yet.
  */
-async function hostedPage({ pairings, found, account }: { readonly pairings: Promise<SavedDevice[]>; readonly found: PcFinding; readonly account?: readonly AccountOtherPc[] }) {
+async function hostedRoster({ pairings, found, account }: { readonly pairings: Promise<SavedDevice[]>; readonly found: PcFinding; readonly account?: readonly AccountOtherPc[] }): Promise<readonly Machine[]> {
   const here = "d".repeat(32);
   page.window.history.replaceState({}, "", `/s/${here}/`);
   document.head.insertAdjacentHTML("beforeend", '<meta name="ovis-shell" content="relay">');
@@ -204,7 +205,12 @@ async function hostedPage({ pairings, found, account }: { readonly pairings: Pro
   undo.push(() => savedPairings.mockRestore(), () => probe.mockRestore(), () => { installOtherPcs(null); others.dispose(); });
   if (account !== undefined) await others.readAccount();
   installOtherPcs(others);
-  const roster: Machine[] = [{ ...host, server_id: here }];
+  return [{ ...host, server_id: here }];
+}
+
+/** The map over that list (`hostedRoster`), with the PC's devices not read yet: the list it draws from, by name. */
+async function hostedPage(options: Parameters<typeof hostedRoster>[0]) {
+  const roster = await hostedRoster(options);
   const devices = createDeviceListStore();
   await page.render(<SettingsProvider><PagePcs machines={roster} shown>
     <RelayOrbitMap machines={roster} devices={devices} relayStatus={null} watching={false} guest={false} selectedTarget={null} onSelectTarget={noop} />
@@ -212,6 +218,31 @@ async function hostedPage({ pairings, found, account }: { readonly pairings: Pro
   </PagePcs></SettingsProvider>);
   return devices;
 }
+
+it("marks and scrolls to the Settings row when an Off link PC is picked on the map", async () => {
+  const pair = generateKeyPair();
+  const key = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
+  const den: SavedDevice = {
+    server_id: deriveServerId(pair.publicKey), server_public_key: exportPublicKey(pair.publicKey),
+    device_id: "device-1", name: "Den", relay: "wss://relay.example", label: "Browser",
+    private_key: key.privateKey, public_spki: base64url(new Uint8Array(await crypto.subtle.exportKey("spki", key.publicKey))),
+  };
+  const roster = await hostedRoster({ pairings: Promise.resolve([den]), found: off });
+  await page.render(settingsPage(roster, gate("closed")));
+  await noDevicesRead();
+  await until(() => pcStates().includes("off"), "the saved PC's row to read Off");
+  const row = page.container.querySelector<HTMLElement>('.my-pcs [data-pc-state="off"]');
+  const node = nodes().find((element) => element.getAttribute("data-orbit-node") === `link:${den.server_id}`);
+  if (!row || !node) throw new Error("expected the Off link PC in the list and on the map");
+  const scrolled: (boolean | ScrollIntoViewOptions | undefined)[] = [];
+  row.scrollIntoView = (options) => { scrolled.push(options); };
+  expect(row.classList.contains("is-orbit-selected")).toBe(false);
+
+  await pickNode(node);
+
+  expect(node.getAttribute("aria-pressed")).toBe("true");
+  expect({ marked: row.classList.contains("is-orbit-selected"), scrolled }).toEqual({ marked: true, scrolled: [{ block: "nearest" }] });
+});
 
 it("draws this PC alone on the page of a PC with nothing around it, and says what the list says of no devices", async () => {
   await page.render(settingsPage([host], gate("closed")));
