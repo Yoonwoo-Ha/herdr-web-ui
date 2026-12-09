@@ -6,8 +6,12 @@ export const repo = join(import.meta.dir, "..");
 
 export const read = (file: string): string => readFileSync(join(repo, file), "utf8");
 
-export const files = (pattern: string): string[] =>
-  [...new Bun.Glob(pattern).scanSync({ cwd: repo })].filter((file) => !file.split("/").includes("node_modules")).sort();
+/** The repository's files matching `pattern`. A pattern that matches none throws: a check over no files passes without checking anything. */
+export function files(pattern: string): string[] {
+  const found = [...new Bun.Glob(pattern).scanSync({ cwd: repo })].filter((file) => !file.split("/").includes("node_modules")).sort();
+  if (found.length === 0) throw new Error(`No file matches ${pattern}: a check over it would pass without checking anything. Fix the pattern (Bun.Glob braces take no "/": write one pattern per folder), or drop the check if its files are gone.`);
+  return found;
+}
 
 export function fail(offenders: string[], instruction: string): void {
   if (offenders.length) throw new Error(`${instruction}\n  ${offenders.join("\n  ")}`);
