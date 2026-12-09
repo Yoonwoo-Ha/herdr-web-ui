@@ -1,4 +1,4 @@
-import { expect, it } from "bun:test";
+import { expect, it, onTestFinished } from "bun:test";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -152,8 +152,20 @@ it("waits for every snapshotted Windows tree member after termination returns", 
 }, 15_000);
 
 it.skipIf(process.platform !== "win32")("starts after its launcher exits, stops its owned tree and restarts on Windows", async () => {
+  // CI's runs take 15-21 s; one ran into the 90 s timeout with no word of where (#5454): a run that does not
+  // finish prints every step it took, each with its time, and the server's log
+  const began = Date.now();
+  const steps: string[] = [];
+  const step = (what: string) => { steps.push(`${Date.now() - began} ms ${what}`); };
+  let finished = false;
   const root = join(import.meta.dir, "..");
   const scratch = mkdtempSync(join(tmpdir(), "herdr windows plugin "));
+  onTestFinished(() => {
+    if (finished) return;
+    console.error(["the test ended before its cleanup did; its steps:", ...steps].join("\n"));
+    const log = join(scratch, "plugin-state", "server.log");
+    if (existsSync(log)) console.error(`server.log:\n${readFileSync(log, "utf8").slice(-4000)}`);
+  });
   const bin = join(scratch, ".bun", "bin");
   mkdirSync(bin, { recursive: true });
   copyFileSync(process.execPath, join(bin, "bun.exe"));
@@ -202,7 +214,12 @@ it.skipIf(process.platform !== "win32")("starts after its launcher exits, stops 
     const entry = command === "start" ? manifest.startup.find(entry => entry.platforms.includes("windows"))
       : manifest.actions.find(entry => entry.id === `${command}-windows` && entry.platforms?.includes("windows"));
     const child = Bun.spawn(entry!.command, { cwd: root, windowsHide: true, env, stdout: "pipe", stderr: "pipe" });
-    const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    step(`${command} started (pid ${child.pid})`);
+    const [out, err, code] = await Promise.all([
+      new Response(child.stdout).text().then(text => { step(`${command} stdout closed`); return text; }),
+      new Response(child.stderr).text().then(text => { step(`${command} stderr closed`); return text; }),
+      child.exited.then(exit => { step(`${command} exited ${exit}`); return exit; }),
+    ]);
     expect(code, err + out + (existsSync(join(state, "server.log")) ? readFileSync(join(state, "server.log"), "utf8") : "")).toBe(expectedCode);
     return out;
   };
@@ -218,7 +235,9 @@ it.skipIf(process.platform !== "win32")("starts after its launcher exits, stops 
     const updates = await (await fetch(`http://127.0.0.1:${port}/api/updates`)).json() as { current_revision: string | null };
     expect(updates.current_revision).toMatch(/^[a-f0-9]{40}$/);
     const pid = Number(readFileSync(join(state, "server.pid"), "utf8").trim());
+    step("process table read");
     const rows = await windowsProcessTable(30_000);
+    step("process table returned");
     // Windows keeps a dead parent's number on its children and hands that number on: a plain parent
     // walk can reach unrelated processes (this test's own runner among them) that never exit
     const owned = new Set([pid, ...descendantProcesses(rows, pid).map(member => member.pid)]);
@@ -237,6 +256,7 @@ it.skipIf(process.platform !== "win32")("starts after its launcher exits, stops 
       expect((await fetch(`http://127.0.0.1:${port}/api/health`)).ok).toBe(true);
     } finally { writeFileSync(join(state, "server.owner"), owner); utimesSync(join(state, "server.pid"), record.atime, record.mtime); }
     await run("stop");
+    step("waiting for the owned tree to end");
     const deadline = Date.now() + 10_000;
     const stillOwned = () => [...owned].filter(member => {
       try { process.kill(member, 0); return true; }
@@ -297,7 +317,9 @@ it.skipIf(process.platform !== "win32")("starts after its launcher exits, stops 
         `);
         const stop = Bun.spawn([process.execPath, "--preload", preload, join(root, "scripts", "plugin.ts"), "stop"],
           { cwd: root, windowsHide: true, env, stdout: "pipe", stderr: "pipe" });
+        step("stop on a reused pid started");
         const [out, err, code] = await Promise.all([new Response(stop.stdout).text(), new Response(stop.stderr).text(), stop.exited]);
+        step("stop on a reused pid exited");
         expect(out, "regression (fails on main): taskkill was sent to a number another process holds now").not.toContain("simulated tree termination");
         expect(code, out + err).toBe(1);
         expect(err).toContain("could not stop Ovis: pid");
@@ -312,8 +334,10 @@ it.skipIf(process.platform !== "win32")("starts after its launcher exits, stops 
       }
     }
   } finally {
+    step("cleanup");
     if (existsSync(join(state, "server.pid"))) await run("stop");
     await new Promise<void>(resolve => peer.close(() => resolve()));
     await removeScratch(scratch);
+    finished = true;
   }
 }, 90_000);
