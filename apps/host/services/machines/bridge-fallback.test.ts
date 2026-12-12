@@ -65,7 +65,7 @@ function pcs() {
     if (script.includes("kill -0")) return "live";
     throw new Error(`Unexpected remote command: ${script}`);
   }));
-  mocks.push(spyOn(SshConnection.prototype, "forward").mockImplementation(async function (this: SshConnection, local: number) {
+  mocks.push(spyOn(SshConnection.prototype, "forward").mockImplementation(async function (this: SshConnection) {
     const at = this.target.destination;
     // a registration only the old folder has is reached the plain way, whatever channel it names
     const descriptor = bridges.get(at) ?? legacy.get(at)!;
@@ -74,9 +74,9 @@ function pcs() {
     const thisForward: string[] = [];
     carried.push(thisForward);
     if (junk.has(at)) {
-      const squatter = Bun.listen({ hostname: "127.0.0.1", port: local, socket: { data(socket) { socket.write("\x00\x00\x00\x05\x09junk"); } } });
+      const squatter = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data(socket) { socket.write("\x00\x00\x00\x05\x09junk"); } } });
       cleanups.push(() => squatter.stop(true));
-      return { listening: () => true, close: async () => { squatter.stop(true); } };
+      return { port: squatter.port, listening: () => true, close: async () => { squatter.stop(true); } };
     }
     const http = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request, server) {
       if (pinsFile && !pinsAtFirstAsk.has(at)) pinsAtFirstAsk.set(at, existsSync(pinsFile) ? readdirSync(pinsFile).length : 0);
@@ -91,9 +91,9 @@ function pcs() {
       if (path === "/ws" && server.upgrade(request)) return;
       return new Response("not found", { status: 404 });
     }, websocket: { message() {} } });
-    const front = channel ? channelInFront(http.port!, local) : tcpForward(local, http.port!);
+    const front = channel ? channelInFront(http.port!) : tcpForward(http.port!);
     cleanups.push(() => http.stop(true), () => front.stop());
-    return { listening: () => true, close: async () => { front.stop(); } };
+    return { port: front.port, listening: () => true, close: async () => { front.stop(); } };
   }));
   return { bridges, heard, forwards, carried, hostKeys, junk, unsafe, legacy, legacyAsked, asked, pinsAtFirstAsk, watchPins: (dir: string) => { pinsFile = join(dir, "bridge-pins"); } };
 }

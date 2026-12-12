@@ -10,7 +10,6 @@
 import { afterAll, afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import * as net from "node:net";
 import { join } from "node:path";
 import { BRIDGE_PROTOCOL, REMOTE_BUNDLE_VERSION, type Machine, type SetupJob, type SshTarget } from "../../../../packages/protocol/machines.ts";
 import { CompletionTracker } from "../../panes/completion.ts";
@@ -195,21 +194,18 @@ async function connect(name: string): Promise<string[]> {
       if (what === "pinned stop" && descriptor) { alive.delete(descriptor.pid); return "stopped"; }
       return "";
     },
-    forward: async (local: number, remote: number) => {
+    forward: async (remote: number) => {
       steps.push(`ssh.forward ${remote}`);
       const descriptor = registered.find((d) => d.channel_port === remote);
-      if (descriptor) {
-        // the bridge as the PC runs it: its protected channel in front of its HTTP side, which says what it was asked
-        const http = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => answer(descriptor, request) });
-        stand.push({ stop: () => http.stop(true) }, channelInFront(http.port!, local));
-      }
-      return { listening: () => true, close: async () => {} };
+      if (!descriptor) return { port: 0, listening: () => true, close: async () => {} };
+      // the bridge as the PC runs it: its protected channel in front of its HTTP side, which says what it was asked
+      const http = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => answer(descriptor, request) });
+      const front = channelInFront(http.port!);
+      stand.push({ stop: () => http.stop(true) }, front);
+      return { port: front.port, listening: () => true, close: async () => {} };
     },
     whenClosed: (stop: () => void) => { stand.push({ stop }); },
   };
-  // the local end of each tunnel: taken before its forward, so a step not waited for shows before it
-  const tcpServer = net.createServer;
-  spyOn(net, "createServer").mockImplementation(((...args: Parameters<typeof net.createServer>) => { steps.push("local port taken"); return tcpServer(...args); }) as typeof net.createServer);
   // what only the asking side knows goes along to the bridge's side, which says it with the step
   spyOn(globalThis, "fetch").mockImplementation((async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
@@ -279,7 +275,6 @@ const EXPECTED: Record<string, string[]> = {
     "detectHost session=- socket=-",
     "host.herdrVersion",
     "host.alive 4100",
-    "local port taken",
     "ssh.forward 41000",
     "fetch GET /api/bridge (bridge 4100)",
     "connected",
@@ -292,7 +287,6 @@ const EXPECTED: Record<string, string[]> = {
     "host.start /usr/local/bin/herdr session=- ",
     "host.start done",
     "host.descriptors",
-    "local port taken",
     "ssh.forward 42000",
     "fetch GET /api/bridge (bridge 4200)",
     "connected",
@@ -308,7 +302,6 @@ const EXPECTED: Record<string, string[]> = {
     "host.start /usr/local/bin/herdr session=- ",
     "host.start done",
     "host.descriptors",
-    "local port taken",
     "ssh.forward 42000",
     "fetch GET /api/bridge (bridge 4200)",
     "connected",
@@ -327,7 +320,6 @@ const EXPECTED: Record<string, string[]> = {
     "host.start /usr/local/bin/herdr session=- ",
     "host.start done",
     "host.descriptors",
-    "local port taken",
     "ssh.forward 42000",
     "fetch GET /api/bridge (bridge 4200)",
     "connected",
@@ -353,7 +345,6 @@ const EXPECTED: Record<string, string[]> = {
     "host.start /usr/local/bin/herdr session=- ",
     "host.start done",
     "host.descriptors",
-    "local port taken",
     "ssh.forward 42000",
     "fetch GET /api/bridge (bridge 4200)",
     "cancelled",
@@ -364,7 +355,6 @@ const EXPECTED: Record<string, string[]> = {
     "detectHost session=- socket=-",
     "host.herdrVersion",
     "host.alive 4100",
-    "local port taken",
     "ssh.forward 41000",
     "fetch GET /api/bridge (bridge 4100)",
     "refused bridge_conflict: The running bridge is incompatible with this app. Another app may have reconnected with a different version. Update or disconnect the other app, then reconnect here. The remote bridge was left running.",
@@ -374,7 +364,6 @@ const EXPECTED: Record<string, string[]> = {
     "detectHost session=- socket=-",
     "host.herdrVersion",
     "host.alive 4100",
-    "local port taken",
     "ssh.forward 41000",
     "fetch GET /api/bridge (bridge 4100)",
     "newer connect",
@@ -388,7 +377,6 @@ const EXPECTED: Record<string, string[]> = {
     "stage installing install_bundle {\"platform\":\"linux-x64\"}",
     "host.installBundle linux-x64",
     "host.installBundle done",
-    "local port taken",
     "ssh.forward 41000",
     "fetch GET /api/bridge (bridge 4100)",
     "stage starting restart_bridge",
@@ -398,7 +386,6 @@ const EXPECTED: Record<string, string[]> = {
     "host.start /usr/local/bin/herdr session=- ",
     "host.start done",
     "host.descriptors",
-    "local port taken",
     "ssh.forward 42000",
     "fetch GET /api/bridge (bridge 4200)",
     "connected",
@@ -408,11 +395,9 @@ const EXPECTED: Record<string, string[]> = {
     "detectHost session=- socket=-",
     "host.alive 4100",
     "ssh.run registration of bridge 4100",
-    "local port taken",
     "ssh.forward 41000",
     "fetch GET /api/bridge?discover=herdr (bridge 4100)",
     "host.alive 4100",
-    "local port taken",
     "ssh.forward 41000",
     "fetch GET /api/bridge (bridge 4100)",
     "ssh.run registration of bridge 4100",
@@ -424,7 +409,6 @@ const EXPECTED: Record<string, string[]> = {
     "detectHost session=- socket=-",
     "host.herdrVersion",
     "host.alive 4100",
-    "local port taken",
     "ssh.forward 41000",
     "fetch GET /api/updates (bridge 4100)",
     "fetch GET /api/access (bridge 4100)",
@@ -435,11 +419,9 @@ const EXPECTED: Record<string, string[]> = {
     "detectHost session=- socket=-",
     "host.herdrVersion",
     "host.alive 4100",
-    "local port taken",
     "ssh.forward 41000",
     "fetch GET /api/updates (bridge 4100)",
     "stage installing own_update_ask {\"target\":\"0.5.17\"}",
-    "local port taken",
     "ssh.forward 41000",
     "fetch GET /api/updates (bridge 4100)",
     "fetch POST /api/updates/install (bridge 4100)",
@@ -447,7 +429,6 @@ const EXPECTED: Record<string, string[]> = {
     "host.descriptors",
     "host.alive 4300",
     "stage starting own_update_connect",
-    "local port taken",
     "ssh.forward 43000",
     "fetch GET /api/bridge (bridge 4300)",
     "connected",
@@ -457,11 +438,9 @@ const EXPECTED: Record<string, string[]> = {
     "detectHost session=- socket=-",
     "host.herdrVersion",
     "host.alive 4100",
-    "local port taken",
     "ssh.forward 41000",
     "fetch GET /api/updates (bridge 4100)",
     "stage installing own_update_ask {\"target\":\"0.5.17\"}",
-    "local port taken",
     "ssh.forward 41000",
     "fetch GET /api/updates (bridge 4100)",
     "refused: That PC offers another release now than the one shown. Look at it again, then update.",
@@ -477,7 +456,6 @@ const EXPECTED: Record<string, string[]> = {
     "detectHost session=- socket=-",
     "host.herdrVersion",
     "host.alive 4100",
-    "local port taken",
     "ssh.forward 41000",
     "fetch GET /api/bridge (bridge 4100)",
     "refused setup: This socket uses an independently managed web server. Update it through its own Settings, then reconnect; it was left running.",
@@ -501,7 +479,6 @@ const EXPECTED: Record<string, string[]> = {
     "stage installing install_bundle {\"platform\":\"linux-x64\"}",
     "host.installBundle linux-x64",
     "host.installBundle done",
-    "local port taken",
     "ssh.forward 41000",
     "fetch GET /api/bridge (bridge 4100)",
     "newer connect",
@@ -512,7 +489,6 @@ const EXPECTED: Record<string, string[]> = {
     "detectHost session=- socket=-",
     "host.herdrVersion",
     "host.alive 4100",
-    "local port taken",
     "ssh.forward 41000",
     "fetch GET /api/bridge (bridge 4100)",
     "connected",
@@ -527,7 +503,6 @@ const EXPECTED: Record<string, string[]> = {
     "host.start C:\\Users\\fixture\\herdr\\herdr.exe session=- ",
     "host.start done",
     "host.descriptors",
-    "local port taken",
     "ssh.forward 42000",
     "fetch GET /api/bridge (bridge 4200)",
     "connected",
@@ -540,7 +515,6 @@ const EXPECTED: Record<string, string[]> = {
     "host.start /usr/local/bin/herdr session=work ",
     "host.start done",
     "host.descriptors",
-    "local port taken",
     "ssh.forward 42000",
     "fetch GET /api/bridge (bridge 4200)",
     "connected",
@@ -551,7 +525,6 @@ const EXPECTED: Record<string, string[]> = {
     "detectHost session=- socket=-",
     "host.herdrVersion",
     "host.alive 4100",
-    "local port taken",
     "ssh.forward 41000",
     "fetch GET /api/bridge (bridge 4100)",
     "connected",

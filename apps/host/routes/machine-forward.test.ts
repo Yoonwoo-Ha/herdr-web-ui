@@ -27,14 +27,17 @@ function fixture() {
   internals.machines.set("relay", internals.runtime({ id: "relay", kind: "relay", name: "Relay", enabled: true, state: "connected", snapshot: null, error: null }));
   const active = new Set<number>();
   const closed: number[] = [];
+  // the local port each stand-in forward reports it chose
+  const local = (remote: number) => 30_000 + remote;
   const open = (remote: number) => {
     active.add(remote);
     return {
+      port: local(remote),
       listening: () => active.has(remote),
       close: async () => { if (active.delete(remote)) closed.push(remote); },
     };
   };
-  const forward = spyOn(ssh, "forward").mockImplementation(async (_local, remote) => open(remote));
+  const forward = spyOn(ssh, "forward").mockImplementation(async (remote) => open(remote));
   const send = (suffix: string, method: string, body?: unknown, options: {
     owner?: boolean; readOnly?: boolean; headers?: HeadersInit; signal?: AbortSignal; onRevoke?: (close: () => void) => () => void;
   } = {}) =>
@@ -43,7 +46,7 @@ function fixture() {
       signal: options.signal ?? null,
     }), manager, options.onRevoke, undefined, options.readOnly ?? false, undefined, undefined, undefined, undefined, options.owner ?? true);
   return {
-    send, forward, active, closed, open, manager,
+    send, forward, active, closed, open, local, manager,
     get masterClosed() { return masterClosed; },
     async [Symbol.asyncDispose]() {
       await manager.stop();
@@ -87,10 +90,8 @@ it("reuses simultaneous and later requests, evicts the oldest at eight, and clos
   expect(first).toEqual(simultaneous);
   expect(await request(5173)).toEqual(first);
   expect(f.forward).toHaveBeenCalledTimes(1);
-  const [local] = f.forward.mock.calls[0]!;
-  expect(first).toEqual({ url: `http://127.0.0.1:${local}` });
-  expect(local).not.toBe(7317);
-  expect(f.forward).toHaveBeenCalledWith(local, 5173, true, "127.0.0.1");
+  expect(first).toEqual({ url: `http://127.0.0.1:${f.local(5173)}` });
+  expect(f.forward).toHaveBeenCalledWith(5173, true, "127.0.0.1");
   await Promise.all(Array.from({ length: 8 }, (_, index) => request(5174 + index)));
   expect([...f.active]).toEqual([5174, 5175, 5176, 5177, 5178, 5179, 5180, 5181]);
   expect(f.closed).toEqual([5173]);
@@ -104,7 +105,7 @@ it("removing a PC closes an in-flight forward without returning its address", as
   await using f = fixture();
   const starting = Promise.withResolvers<void>();
   const bound = Promise.withResolvers<void>();
-  f.forward.mockImplementation(async (_local, remote) => {
+  f.forward.mockImplementation(async (remote) => {
     starting.resolve();
     await bound.promise;
     return f.open(remote);
@@ -122,7 +123,7 @@ it("a request during eviction never receives the retiring port", async () => {
   await using f = fixture();
   const evicting = Promise.withResolvers<void>();
   const finishEviction = Promise.withResolvers<void>();
-  f.forward.mockImplementationOnce(async (_local, remote) => {
+  f.forward.mockImplementationOnce(async (remote) => {
     const opened = f.open(remote);
     return { ...opened, close: async () => {
       evicting.resolve();
@@ -148,7 +149,7 @@ it("a request during eviction never receives the retiring port", async () => {
   }
   expect((await ninth).status).toBe(200);
   expect((await repeated).status).toBe(200);
-  expect(f.forward.mock.calls.filter(([, port]) => port === 5173)).toHaveLength(2);
+  expect(f.forward.mock.calls.filter(([port]) => port === 5173)).toHaveLength(2);
 });
 
 it("does not open a forward for a disconnected or revoked requester", async () => {
@@ -163,7 +164,7 @@ it("rechecks a queued request's authority after another SSH forward finishes", a
   await using f = fixture();
   const binding = Promise.withResolvers<void>();
   const finish = Promise.withResolvers<void>();
-  f.forward.mockImplementationOnce(async (_local, remote) => {
+  f.forward.mockImplementationOnce(async (remote) => {
     binding.resolve();
     await finish.promise;
     return f.open(remote);
@@ -187,7 +188,7 @@ it("one waiter's abort leaves the shared opening to the others", async () => {
   await using f = fixture();
   const binding = Promise.withResolvers<void>();
   const finish = Promise.withResolvers<void>();
-  f.forward.mockImplementationOnce(async (_local, remote) => {
+  f.forward.mockImplementationOnce(async (remote) => {
     binding.resolve();
     await finish.promise;
     return f.open(remote);
@@ -212,8 +213,7 @@ it("one waiter's abort leaves the shared opening to the others", async () => {
     await refusal(aborted, 499, "forward_cancelled");
     const response = await kept;
     expect(response.status).toBe(200);
-    const [port] = f.forward.mock.calls[0]!;
-    expect(await response.json()).toEqual({ url: `http://127.0.0.1:${port}` });
+    expect(await response.json()).toEqual({ url: `http://127.0.0.1:${f.local(5173)}` });
     expect(f.active.has(5173)).toBe(true);
     expect(f.forward).toHaveBeenCalledTimes(1);
   } finally { spy.mockRestore(); }
@@ -223,7 +223,6 @@ it("opens a separate IPv6 listener for a link that must keep its IPv6 address", 
   await using f = fixture();
   const response = await f.send("desk/forward", "POST", { port: 5173, bind: "[::1]" });
   expect(response.status).toBe(200);
-  const [port] = f.forward.mock.calls[0]!;
-  expect(f.forward).toHaveBeenCalledWith(port, 5173, true, "[::1]");
-  expect(await response.json()).toEqual({ url: `http://[::1]:${port}` });
+  expect(f.forward).toHaveBeenCalledWith(5173, true, "[::1]");
+  expect(await response.json()).toEqual({ url: `http://[::1]:${f.local(5173)}` });
 });

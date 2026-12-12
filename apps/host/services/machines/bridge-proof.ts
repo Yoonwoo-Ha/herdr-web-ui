@@ -11,7 +11,6 @@ import { shellQuote } from "../access/machine-security.ts";
 import type { BridgeDescriptor } from "./bridge.ts";
 import { bridgeAdapter, BridgeChannelRefused, openBridgeChannel } from "./bridge-channel.ts";
 import { BRIDGE_ANSWER_MS, BRIDGE_CHANNEL_GONE, BRIDGE_LEGACY_CHANNEL, BridgePortTaken, bridgeUnreachable, MachineActionRequired, UPDATE_BRIDGE } from "./machine-setup.ts";
-import { freePort } from "./port-forward.ts";
 import { parseBirth, type ProcessBirth } from "../../platform/process-owner.ts";
 import { bornAs, posixRegistry, registeredAs, registeredIn, runs } from "./pc-install.ts";
 import { BUNDLE_DIR, type RemoteHost, WINDOWS_BRIDGES, WINDOWS_REGISTRY } from "./remote-host.ts";
@@ -90,8 +89,8 @@ export async function provenTunnel(ssh: SshConnection, descriptor: BridgeDescrip
   if (!Number.isInteger(descriptor.port) || descriptor.port < 1 || descriptor.port > 65535 || typeof descriptor.token !== "string" || !/^[a-f0-9]{64}$/.test(descriptor.token)) throw new Error("Invalid bridge credentials");
   if (bridgeTransport(descriptor, pc) === "plain") return { ...await plainTunnel(ssh, descriptor), transport: "plain" };
   const channel = descriptor as BridgeDescriptor & { bridge_key: string; channel_port: number };
-  const port = await freePort();
-  const forward = await ssh.forward(port, channel.channel_port);
+  const forward = await ssh.forward(channel.channel_port);
+  const { port } = forward;
   try { (await openBridgeChannel(port, channel.bridge_key, AbortSignal.timeout(BRIDGE_ANSWER_MS))).close(); }
   catch (error) {
     await forward.close().catch(() => {});
@@ -133,8 +132,7 @@ export async function reachBridge(ssh: SshConnection, descriptor: BridgeDescript
 
 /** The bridge reached as before the channel, through the SSH forward to its plain port: bridgeTransport's fallback alone. */
 async function plainTunnel(ssh: SshConnection, descriptor: BridgeDescriptor): Promise<{ url: string; token: string }> {
-  const port = await freePort();
-  await ssh.forward(port, descriptor.port);
+  const { port } = await ssh.forward(descriptor.port);
   return { url: `http://127.0.0.1:${port}`, token: descriptor.token };
 }
 

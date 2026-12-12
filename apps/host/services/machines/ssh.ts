@@ -1,7 +1,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { readdir, rmdir, stat } from "node:fs/promises";
-import { connect as tcpConnect, createServer, type Socket } from "node:net";
+import { type AddressInfo, connect, createServer, type Socket } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join, posix, win32 } from "node:path";
 import type { FileSink, Subprocess } from "bun";
@@ -157,7 +157,7 @@ export function stdioSocketForward(version: string): boolean {
 
 function listening(port: number): Promise<boolean> {
   const { promise, resolve } = Promise.withResolvers<boolean>();
-  const socket = tcpConnect({ host: "127.0.0.1", port });
+  const socket = connect({ host: "127.0.0.1", port });
   const done = (open: boolean) => { socket.destroy(); resolve(open); };
   socket.once("connect", () => done(true));
   socket.once("error", () => done(false));
@@ -203,12 +203,65 @@ export function decodeClixml(stderr: string): string {
   return message || stderr.replace(/#< CLIXML[\s\S]*/, "").trim() || "PowerShell failed";
 }
 
+/** a forward's local address as ssh takes it (`[::1]`), as a listener takes it (`::1`) */
+const listenHost = (bind: string): string => bind.replace(/^\[(.*)\]$/, "$1");
+
+/**
+ * A TCP listener on `bind`, on a port the system picks and this process holds from the start, that carries each connection
+ * to the Unix socket at `path`: a shared connection's forward, whose port nothing else can take between being found free and
+ * being listened on. Each direction ends on its own, as ssh's channel does: one side's end of input ends the other's output once
+ * what it was sent has gone, so a request half-closed before its reply, or a reply its reader takes slowly, arrives whole. A
+ * pair is cut only on an error, or when the relay stops. A socket it cannot reach at all means the master's forward is gone:
+ * `unreachable` hears so, while a client that drops cuts only its own pair.
+ */
+async function relayToSocket(bind: string, path: string, unreachable: () => void): Promise<{ port: number; stop(): void }> {
+  const sockets = new Set<Socket>();
+  const server = createServer({ allowHalfOpen: true }, (client) => {
+    const peer = connect({ path, allowHalfOpen: true });
+    let reached = false;
+    peer.once("connect", () => { reached = true; });
+    for (const side of [client, peer]) { sockets.add(side); side.once("close", () => sockets.delete(side)); }
+    const cut = () => { client.destroy(); peer.destroy(); };
+    client.once("error", cut);
+    peer.once("error", () => {
+      if (!reached) unreachable();
+      cut();
+    });
+    client.pipe(peer);
+    peer.pipe(client);
+  });
+  await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(0, listenHost(bind), resolve); });
+  return { port: (server.address() as AddressInfo).port, stop: () => { server.close(); for (const socket of sockets) socket.destroy(); } };
+}
+
+/**
+ * A port free on `bind` for a direct-mode forward, which ssh itself must bind: OpenSSH refuses a local forward on port 0, and
+ * Windows' ssh cannot forward to a Unix socket this process could hold the port in front of. Another program may take it
+ * before ssh binds it, as with the free port its callers found before: the bridge's protected channel refuses that program.
+ */
+async function unusedPort(bind: string): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(0, listenHost(bind), resolve); });
+  const { port } = server.address() as AddressInfo;
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  return port;
+}
+
 export interface SshForward {
+  /** the local port the forward listens on, which it chose itself */
+  readonly port: number;
   listening(): boolean;
   close(): Promise<void>;
 }
 
 class SshCommandInterrupted extends Error {}
+
+/**
+ * The master's answer to a cancel, which comes with exit 0 either way (OpenSSH 9.6 and 10.3): saying nothing, it cancelled;
+ * "port not forwarded", it has no such forward, which is as settled; any other refusal leaves the forward standing.
+ */
+const CANCEL_ABSENT = /forwarding request failed: port not forwarded$/m;
+const CANCEL_REFUSED = /forwarding request failed: |master cancel forward request failed/;
 
 /**
  * One SSH destination for a setup or a connected PC.
@@ -235,6 +288,11 @@ export class SshConnection {
   private master: Subprocess | null = null;
   private children = new Set<Subprocess>();
   private tunnels = new Set<Subprocess>();
+  /**
+   * the master's forwards whose opening failed after the master may have bound them and whose cancel failed too: kept until a
+   * cancel succeeds or the master is gone, and cancelled before any other forward is admitted
+   */
+  private unsettled = new Map<string, () => Promise<void>>();
   private pending = new Set<(error: Error) => void>();
   private broken = false;
   private closed = false;
@@ -484,29 +542,71 @@ export class SshConnection {
     // sftp starts its own build's ssh unless told which
     await this.exec([this.client.sftp, ...(this.client.ssh === "ssh" ? [] : ["-S", this.client.ssh]), ...options, "-b", "-", this.target.destination], put, timeout);
   }
-  async forward(port: number, remotePort: number, requireReady = false, bind = "127.0.0.1"): Promise<SshForward> {
+  /**
+   * A local forward on `bind` to `remotePort` on the PC's loopback, on a local port it chooses itself and reports (its
+   * `port`). Multiplexed, this process listens on that port from the start and carries each connection to the master's
+   * forward at a Unix socket in this connection's own folder; direct, ssh binds it (unusedPort).
+   */
+  async forward(remotePort: number, requireReady = false, bind = "127.0.0.1"): Promise<SshForward> {
     if (this.closed) throw new Error("SSH connection closed");
     // a browser's forward names the remote loopback as localhost, so sshd tries its IPv4 and IPv6 addresses (a dev server
     // started on localhost often listens on ::1 alone); the bridge's own forward keeps 127.0.0.1
     const remoteHost = requireReady ? "localhost" : "127.0.0.1";
-    const spec = `${bind}:${port}:${remoteHost}:${remotePort}`;
     if (this.multiplexed) {
+      for (const [stale, cancelStale] of this.unsettled) {
+        try { await cancelStale(); }
+        catch (error) { throw new Error(`An earlier SSH forward on this connection is still open and could not be cancelled: ${(error as Error).message}`, { cause: error }); }
+        this.unsettled.delete(stale);
+      }
+      const socket = join(this.makeDir(), `fwd-${randomBytes(8).toString("hex")}.sock`);
       // Mux commands read SSH config too: even a master with ClearAllForwardings
       // would accept those extra tunnels here. -O uses only our existing control
       // socket, so no host config is needed; ClearAllForwardings would erase our -L.
       const control = [this.client.ssh, "-F", "none", "-S", this.control, "-O"];
-      const args = ["-L", spec, this.target.destination];
+      const args = ["-L", `${socket}:${remoteHost}:${remotePort}`, this.target.destination];
+      // The master's forward is ended apart from this process's relay: a cancel that fails leaves it standing, so the next
+      // close tries again, and it is done once the master took it or is gone (and its forwards with it).
+      let cancelling: Promise<void> | undefined;
+      const cancel = (): Promise<void> => cancelling ??= (async () => {
+        try {
+          if (this.connected()) {
+            let said = "";
+            try { await this.exec([...control, "cancel", ...args], undefined, undefined, undefined, (stderr) => { said = stderr.replace(/\r/g, ""); }); }
+            catch (error) { if (!CANCEL_ABSENT.test((error as Error).message.replace(/\r/g, ""))) throw error; }
+            if (CANCEL_REFUSED.test(said) && !CANCEL_ABSENT.test(said)) throw new Error(said.trim());
+          }
+        } catch (error) { cancelling = undefined; throw error; }
+        rmSync(socket, { force: true });
+      })();
+      // a cancel that failed is kept for the next forward to send again, while there is a master to send it to
+      const keep = () => { if (!this.closed && this.connected()) this.unsettled.set(socket, cancel); };
       try { await this.exec([...control, "forward", ...args]); }
       catch (error) {
-        // The master might have bound the port without replying: cancel it once, best effort, rather than end the whole
-        // connection (its terminals and bridge) over a clicked link, or leave an
-        // untracked listener; an ordinary mux refusal (for example a bind collision) is not ambiguous.
-        if (requireReady && error instanceof SshCommandInterrupted) await this.exec([...control, "cancel", ...args]).catch(() => undefined);
+        // The master might have bound the socket without replying: cancel it once, best effort, rather than end the whole
+        // connection (its terminals and bridge) over a clicked link, or leave an untracked forward.
+        if (error instanceof SshCommandInterrupted) await cancel().catch(keep);
+        else rmSync(socket, { force: true });
         throw error;
       }
+      let relay: Awaited<ReturnType<typeof relayToSocket>>;
+      // a socket the relay cannot reach ends this forward, so the next request for the port opens a working one
+      try { relay = await relayToSocket(bind, socket, () => { stop(); void cancel().catch(() => undefined); }); }
+      catch (error) { await cancel().catch(keep); throw error; }
+      let open = true;
+      const stop = () => {
+        if (!open) return;
+        open = false;
+        this.closers.delete(stop);
+        relay.stop();
+      };
+      this.whenClosed(stop);
       return {
-        listening: () => this.connected(),
-        close: async () => { if (this.connected()) await this.exec([...control, "cancel", ...args]); },
+        port: relay.port,
+        listening: () => open && this.connected(),
+        close: async () => {
+          stop();
+          await cancel();
+        },
       };
     }
     const told = this.saysReady;
@@ -516,7 +616,10 @@ export class SshConnection {
     if (CONFIG_FORWARD.test(await this.exec([this.client.ssh, "-G", ...this.options(false), this.target.destination]))) {
       throw new Error(`The SSH config for ${this.target.destination} sets LocalForward, RemoteForward or DynamicForward, which the web UI on Windows cannot switch off. Use a host alias without them.`);
     }
+    const port = await unusedPort(bind);
+    // close() may have run while the port was found: it ended only the children it saw, so none may start after it
     if (this.closed) throw new Error("SSH connection closed");
+    const spec = `${bind}:${port}:${remoteHost}:${remotePort}`;
     const proc = Bun.spawn([...this.direct(undefined, false), ...(told ? ["-v"] : []), "-N", "-T", "-o", "ExitOnForwardFailure=yes", "-L", spec, this.target.destination], { stdin: "ignore", stdout: "ignore", stderr: "pipe", env: this.askEnv() });
     this.tunnels.add(proc);
     const stop = async () => {
@@ -524,6 +627,7 @@ export class SshConnection {
       await proc.exited;
     };
     const forward = {
+      port,
       listening: () => !this.closed && this.tunnels.has(proc) && proc.exitCode === null && proc.signalCode === null,
       close: stop,
     };
@@ -652,7 +756,8 @@ export class SshConnection {
     try { if (!this.closed && this.master !== null && this.master.exitCode === null) await this.exec([this.client.ssh, "-F", "none", "-S", this.control, "-O", "cancel", "-L", `${local}:${remote}`, this.target.destination]); }
     finally { rmSync(local, { force: true }); }
   }
-  private async exec(args: string[], input?: Uint8Array | StreamInput, timeout = 30_000, maxOutput?: number): Promise<string> {
+  /** `heard`: what the command said on stderr when it succeeded, for commands that speak there even then (a mux cancel) */
+  private async exec(args: string[], input?: Uint8Array | StreamInput, timeout = 30_000, maxOutput?: number, heard?: (stderr: string) => void): Promise<string> {
     const stream = input !== undefined && !(input instanceof Uint8Array) ? input : undefined;
     const proc = Bun.spawn(args, { stdin: stream ? "pipe" : input ? new Blob([new Uint8Array(input as Uint8Array)]) : "ignore", stdout: "pipe", stderr: "pipe", env: this.askEnv() });
     this.children.add(proc);
@@ -688,6 +793,7 @@ export class SshConnection {
       if (proc.signalCode !== null) throw new SshCommandInterrupted(err.trim().slice(-4096) || `SSH command failed (${code})`);
       if (code !== 0) throw new Error(err.trim().slice(-4096) || `SSH command failed (${code})`);
       if (fed) throw fed instanceof Error ? fed : new Error(String(fed));
+      heard?.(err);
       return out;
     } finally { clearTimeout(timer); this.children.delete(proc); }
   }
@@ -711,6 +817,7 @@ export class SshConnection {
     for (const socket of this.askSockets) socket.destroy();
     this.askServer.close();
     this.typed.clear(); this.answers.clear();
+    this.unsettled.clear();
     if (this.dir) rmSync(this.dir, { recursive: true, force: true });
   }
 }

@@ -45,7 +45,7 @@ describe("the rule for how a PC's bridge is reached (bridgeTransport)", () => {
 
   it("requires the channel where no PC is known, so a registration without it is never forwarded to", async () => {
     let forwards = 0;
-    const ssh = { forward: async () => { forwards++; return { listening: () => true, close: async () => {} }; } } as unknown as SshConnection;
+    const ssh = { forward: async () => { forwards++; return { port: 0, listening: () => true, close: async () => {} }; } } as unknown as SshConnection;
     const refusal = await provenTunnel(ssh, registration({ managed_remote: false })).then(() => null, (error: Error) => error.message);
     expect([refusal, forwards]).toEqual([BRIDGE_CHANNEL_GONE, 0]);
   });

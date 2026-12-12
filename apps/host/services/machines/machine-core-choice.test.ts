@@ -12,7 +12,6 @@ import { posixHost, windowsHost } from "./remote-host.ts";
 import { SshConnection } from "./ssh.ts";
 import { readProcessBirth } from "../../platform/process-owner.ts";
 import { channelInFront, fixtureChannel, tunnelRelays } from "./machine-tunnel.fixture.ts";
-import * as portForward from "./port-forward.ts";
 import { BRIDGE_PORT_TAKEN, OWN_OVIS_UNANSWERED } from "./machine-setup.ts";
 
 const retired = new Set<string>();
@@ -456,10 +455,10 @@ it("keeps why a chosen Ovis gave no channel instead of calling it unanswered: an
     spyOn(SshConnection.prototype, "close").mockImplementation(() => {}),
     // the registration as that PC's own check reads it back (bridge-proof.ts ownedRegistration)
     spyOn(SshConnection.prototype, "run").mockImplementation(async (command) => command.includes("head -c 16384") ? JSON.stringify(descriptor) : ""),
-    spyOn(SshConnection.prototype, "forward").mockImplementation(async (port) => {
-      const squatter = Bun.serve({ port, hostname: "127.0.0.1", fetch: () => new Response("{}", { headers: { "content-type": "application/json" } }) });
+    spyOn(SshConnection.prototype, "forward").mockImplementation(async () => {
+      const squatter = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("{}", { headers: { "content-type": "application/json" } }) });
       squatters.push(squatter);
-      return { listening: () => true, close: async () => { await squatter.stop(true); } };
+      return { port: squatter.port!, listening: () => true, close: async () => { await squatter.stop(true); } };
     }),
     spyOn(posixHost, "legacyDescriptors").mockResolvedValue([]),
     spyOn(posixHost, "inspect").mockResolvedValue({ platform: "linux-x64", home: "/home/fixture", herdrPath: "", expectedSocket: "/home/fixture/.config/herdr/herdr.sock", bundleReady: true, bundleOlder: false, descriptors: [descriptor], runtimeDir: "/runtime", registryDir: "/registry" }),
@@ -580,15 +579,13 @@ it.each([
   const manager = new MachineManager(dir, { seed() {} } as unknown as PushService, new CompletionTracker(null), async () => { throw new Error("isolated"); });
   const forwards: number[] = [];
   const valid = { port: 12345, token: "a".repeat(64), ...fixtureChannel(12345) };
-  // the stand-in bridge's channel on a port of its own, which the tunnel is given as its free port: never a number freed
-  // for it, which another process may take first (machine-tunnel.fixture.ts tunnelRelays)
+  // the stand-in bridge's channel on a port of its own, which the forward reports
   const http = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response(null, { status: 404 }) });
   const front = channelInFront(http.port!);
   const bridges: { stop(): unknown }[] = [{ stop: () => http.stop(true) }, front];
-  const free = spyOn(portForward, "freePort").mockResolvedValue(front.port);
-  const ssh = { whenClosed: () => {}, forward: async (_port: number, remotePort: number) => {
+  const ssh = { whenClosed: () => {}, forward: async (remotePort: number) => {
     forwards.push(remotePort);
-    return { listening: () => true, close: async () => {} };
+    return { port: front.port, listening: () => true, close: async () => {} };
   } } as unknown as SshConnection;
   const tunnel = (manager as unknown as { tunnel(ssh: SshConnection, descriptor: unknown): Promise<{ url: string; token: string }> }).tunnel.bind(manager);
   try {
@@ -600,7 +597,6 @@ it.each([
     await expect(tunnel(ssh, { ...valid, ...change })).rejects.toThrow("Invalid bridge credentials");
     expect(forwards).toEqual([valid.port]);
   } finally {
-    free.mockRestore();
     for (const bridge of bridges) await bridge.stop();
     await manager.stop(); rmSync(dir, { recursive: true, force: true });
   }

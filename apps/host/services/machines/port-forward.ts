@@ -1,8 +1,7 @@
 /**
- * A browser's TCP forward to a port on a PC reached over SSH, and the free local port a forward or a bridge tunnel
- * listens on. MachineManager keeps each PC's open and pending forwards on its runtime; this opens them.
+ * A browser's TCP forward to a port on a PC reached over SSH. MachineManager keeps each PC's open and pending forwards on
+ * its runtime; this opens them.
  */
-import { createServer as tcpServer } from "node:net";
 import { LOCAL_MACHINE, type Machine } from "../../../../packages/protocol/machines.ts";
 import type { SshConnection, SshForward } from "./ssh.ts";
 
@@ -30,15 +29,6 @@ interface ForwardedPc {
   readonly machine: Pick<Machine, "kind" | "state">;
   readonly ssh?: SshConnection | undefined;
   webForwards?: WebForwards | undefined;
-}
-
-/** A free TCP port on `host`, for a local end of an SSH forward. */
-export async function freePort(host = "127.0.0.1"): Promise<number> {
-  const server = tcpServer();
-  await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(0, host, resolve); });
-  const port = (server.address() as { port: number }).port;
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  return port;
 }
 
 /** A browser's local TCP forward is separate from the bridge and belongs to this SSH connection. */
@@ -69,9 +59,10 @@ export async function openWebForward(runtime: ForwardedPc | undefined, id: strin
   if (pending) return wait(pending);
   const reuse = () => {
     const existing = forwards.open.get(key);
-    if (existing?.retiring) return undefined;
-    if (existing?.ssh.listening()) return existing.port;
-    forwards.open.delete(key);
+    if (!existing || existing.retiring) return undefined;
+    if (existing.ssh.listening()) return existing.port;
+    // one that stopped still holds the master's forward until a retirement ends it, and counts against the cap until then
+    existing.retiring = true;
   };
   const existing = reuse();
   if (existing !== undefined) return existing;
@@ -84,8 +75,8 @@ export async function openWebForward(runtime: ForwardedPc | undefined, id: strin
     if (!current()) throw offline();
   };
   const retire = async (key: string, forward: WebForward) => {
-    // A failed cancellation may already have closed the listener. Keep counting it
-    // against the cap, but do not return it as a working forward.
+    // A failed cancellation keeps the entry: counted against the cap, never returned as a working forward, and cancelled
+    // again by the next retirement.
     forward.retiring = true;
     await forward.ssh.close();
     forwards.open.delete(key);
@@ -95,9 +86,6 @@ export async function openWebForward(runtime: ForwardedPc | undefined, id: strin
       check();
       const cached = reuse();
       if (cached !== undefined) return cached;
-      const port = await freePort(bind === "[::1]" ? "::1" : bind);
-      // If Ovis listens only on another interface, freePort may still pick its port number.
-      if (port === ovisPort) throw new Error("That port is in use by Ovis");
       check();
       const same = forwards.open.get(key);
       if (same?.retiring) await retire(key, same);
@@ -106,11 +94,13 @@ export async function openWebForward(runtime: ForwardedPc | undefined, id: strin
         if (oldest) await retire(...oldest);
       }
       check();
-      const tunnel = await ssh.forward(port, remotePort, true, bind);
-      if (!current() || !tunnel.listening()) {
+      const tunnel = await ssh.forward(remotePort, true, bind);
+      // If Ovis listens only on another interface, the forward may still get its port number there.
+      if (!current() || !tunnel.listening() || tunnel.port === ovisPort) {
         await tunnel.close();
-        throw new Error("The port forward is no longer listening");
+        throw new Error("The port forward is no longer listening, or took Ovis's port number");
       }
+      const { port } = tunnel;
       const opened = { port, ssh: tunnel };
       forwards.open.set(key, opened);
       if (shared.signal.aborted) {

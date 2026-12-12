@@ -1,6 +1,7 @@
 import { spyOn } from "bun:test";
+import { type AddressInfo, Server } from "node:net";
+import type { Socket } from "bun";
 import { newBridgeKey, serveBridgeChannel } from "./bridge-channel.ts";
-import * as portForward from "./port-forward.ts";
 import { SshConnection } from "./ssh.ts";
 
 type Relay = ReturnType<typeof Bun.serve>;
@@ -9,9 +10,43 @@ type Relay = ReturnType<typeof Bun.serve>;
 export const FIXTURE_BRIDGE = newBridgeKey();
 export const fixtureChannel = (port: number): { bridge_key: string; channel_port: number } => ({ bridge_key: FIXTURE_BRIDGE.publicKey, channel_port: port });
 
-/** A stand-in bridge's protected channel, carrying each connection to its HTTP stand-in at `target`. */
-export function channelInFront(target: number, port?: number): { port: number; stop(): void } {
-  return serveBridgeChannel(FIXTURE_BRIDGE.keyPair, target, port === undefined ? {} : { port });
+/** A stand-in bridge's protected channel, on a port of its own, carrying each connection to its HTTP stand-in at `target`. */
+export function channelInFront(target: number): { port: number; stop(): void } {
+  return serveBridgeChannel(FIXTURE_BRIDGE.keyPair, target);
+}
+
+/**
+ * Runs `run` each time this process lets go of a TCP port (a node:net server's close), after the port is free and before
+ * whoever closed it hears so. `once`: only the next port let go. Returns its undo.
+ */
+export function onPortRelease(run: (address: AddressInfo) => void, once = false): () => void {
+  const original = Object.getOwnPropertyDescriptor(Server.prototype, "close")!;
+  const close = original.value as (this: Server, done?: (error?: Error) => void) => Server;
+  const restore = () => Object.defineProperty(Server.prototype, "close", original);
+  Server.prototype.close = function (this: Server, done?: (error?: Error) => void) {
+    const address = this.address();
+    if (once) restore();
+    return close.call(this, (error?: Error) => {
+      if (address && typeof address === "object") run(address);
+      done?.(error);
+    });
+  } as typeof Server.prototype.close;
+  return restore;
+}
+
+/**
+ * Another program on this PC that takes a TCP port the moment this process lets go of it, and answers there with `answer`:
+ * what a port found free, let go and listened on again later meets. `once`: only the next port let go. Returns its undo.
+ */
+export function squatReleasedPorts(answer: (socket: Socket<undefined>, data: Buffer) => void = () => {}, once = false): () => void {
+  const squatters: { stop(closeActive?: boolean): void }[] = [];
+  const undo = onPortRelease((address) => {
+    try { squatters.push(Bun.listen({ hostname: address.address, port: address.port, socket: { data: answer } })); } catch {}
+  }, once);
+  return () => {
+    undo();
+    for (const squatter of squatters) squatter.stop(true);
+  };
 }
 
 type Writable = { write(bytes: Uint8Array): number; end(): void };
@@ -45,12 +80,12 @@ export class Queue {
 }
 
 /**
- * ssh's local forward as bytes: each connection to `port` carried, as it is, to `127.0.0.1:target`. `seen` takes each
- * chunk on its way, up (to the target) and down.
+ * ssh's local forward as bytes: each connection to its port, one of its own, carried, as it is, to `127.0.0.1:target`.
+ * `seen` takes each chunk on its way, up (to the target) and down.
  */
-export function tcpForward(port: number, target: number, seen?: (direction: "up" | "down", chunk: Uint8Array) => void): { port: number; stop(): void } {
+export function tcpForward(target: number, seen?: (direction: "up" | "down", chunk: Uint8Array) => void): { port: number; stop(): void } {
   type Side = { toRemote?: Queue; toLocal?: Queue; held: Uint8Array[]; ended: boolean };
-  const listener = Bun.listen<Side>({ hostname: "127.0.0.1", port, socket: {
+  const listener = Bun.listen<Side>({ hostname: "127.0.0.1", port: 0, socket: {
     open(local) {
       local.data = { held: [], ended: false, toLocal: new Queue(local) };
       void Bun.connect<{ local: typeof local }>({ hostname: "127.0.0.1", port: target, data: { local }, socket: {
@@ -80,26 +115,16 @@ export function tcpForward(port: number, target: number, seen?: (direction: "up"
 }
 
 /**
- * Its stand-in serves the bridge's relay (`serve`, given
- * the bridge's port, kept in `relays`) on a port of its own (port 0), never on the number freed for it, which another
- * process on a busy host may take first (port-forward.ts freePort). The port the tunnel is given is the stand-in's protected
- * channel, on port 0 too, which carries each connection to the relay the forward named.
+ * Each forward's stand-in serves the bridge's relay (`serve`, given the bridge's port, kept in `relays`) on a port of its
+ * own, behind a stand-in protected channel on a port of its own too, which is the port the forward reports.
  */
 export function tunnelRelays(relays: Relay[], serve: (remotePort: number) => Relay): { mockRestore(): void }[] {
-  const behind = new Map<number, number>();
   return [
-    spyOn(portForward, "freePort").mockImplementation(async () => {
-      let port = 0;
-      const front = serveBridgeChannel(FIXTURE_BRIDGE.keyPair, () => behind.get(port) ?? 0);
-      port = front.port;
-      relays.push({ stop: async () => front.stop(), port } as unknown as Relay);
-      return port;
-    }),
-    spyOn(SshConnection.prototype, "forward").mockImplementation(async (port, remotePort) => {
+    spyOn(SshConnection.prototype, "forward").mockImplementation(async (remotePort) => {
       const relay = serve(remotePort);
-      relays.push(relay);
-      behind.set(port, relay.port!);
-      return { listening: () => relay.port !== undefined, close: async () => { await relay.stop(true); } };
+      const front = channelInFront(relay.port!);
+      relays.push(relay, { stop: async () => front.stop(), port: front.port } as unknown as Relay);
+      return { port: front.port, listening: () => relay.port !== undefined, close: async () => { await relay.stop(true); } };
     }),
   ];
 }

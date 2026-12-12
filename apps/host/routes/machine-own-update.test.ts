@@ -99,7 +99,7 @@ function pc(remote: Remote, options: { registered?: boolean; autoUpdate?: boolea
   const heldSessions = new Map<string, { reached: ReturnType<typeof Promise.withResolvers<void>>; gate: ReturnType<typeof Promise.withResolvers<number | object>> }>();
   const rosters = new Map<string, object>();
   const heldHealth = new Map<string, { reached: ReturnType<typeof Promise.withResolvers<void>>; gate: ReturnType<typeof Promise.withResolvers<string>> }>();
-  SshConnection.prototype.forward = async function (this: SshConnection, local: number, port: number) {
+  SshConnection.prototype.forward = async function (this: SshConnection, port: number) {
     expect(port).toBe(REGISTERED_PORT);
     const at = this.target.destination;
     const relay = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request, server) {
@@ -147,9 +147,9 @@ function pc(remote: Remote, options: { registered?: boolean; autoUpdate?: boolea
       if (path === "/ws" && server.upgrade(request, { data: undefined })) return;
       return new Response("not found", { status: 404 });
     }, websocket: { open(ws) { if (away) ws.close(); else sockets.add(ws); }, close(ws) { sockets.delete(ws); }, message() {} } });
-    const front = channelInFront(relay.port!, local);
+    const front = channelInFront(relay.port!);
     relays.push(relay, { stop: async () => front.stop() } as unknown as typeof relay);
-    return { listening: () => relay.port !== undefined, close: async () => { front.stop(); } };
+    return { port: front.port, listening: () => relay.port !== undefined, close: async () => { front.stop(); } };
   };
   const ovis = {
     stop(how: "removed" | "stale") { away = how; for (const socket of sockets) socket.close(); },

@@ -30,21 +30,21 @@ function httpBridge(heard: string[] = []) {
 }
 
 /** carries each connection to `target` byte for byte, keeping what went each way */
-function relay(port: number, target: number) {
+function relay(target: number) {
   const up: Uint8Array[] = [], down: Uint8Array[] = [];
-  const forward = tcpForward(port, target, (direction, chunk) => (direction === "up" ? up : down).push(chunk));
+  const forward = tcpForward(target, (direction, chunk) => (direction === "up" ? up : down).push(chunk));
   stops.push(() => forward.stop());
   const text = (chunks: Uint8Array[]) => Buffer.concat(chunks).toString("latin1");
   return { port: forward.port, sent: () => text(up), answered: () => Buffer.concat(down), stop: () => forward.stop() };
 }
 
 /** ssh as the tunnel sees it: each forward made by `forward`, ended with the connection */
-const ssh = (forward: (port: number, remote: number) => { stop(): unknown }) => ({
+const ssh = (forward: (remote: number) => { port: number | undefined; stop(): unknown }) => ({
   whenClosed: (stop: () => void) => stops.push(stop),
-  forward: async (port: number, remote: number) => {
-    const made = forward(port, remote);
+  forward: async (remote: number) => {
+    const made = forward(remote);
     stops.push(() => made.stop());
-    return { listening: () => true, close: async () => { await made.stop(); } };
+    return { port: made.port!, listening: () => true, close: async () => { await made.stop(); } };
   },
 }) as unknown as SshConnection;
 
@@ -60,7 +60,7 @@ function bridge(heard?: string[]) {
 describe("the bridge's protected channel", () => {
   it("carries the app's requests, bodies and WebSockets to the bridge, and its answers back", async () => {
     const { descriptor } = bridge();
-    const endpoint = await provenTunnel(ssh((port, remote) => tcpForward(port, remote)), descriptor);
+    const endpoint = await provenTunnel(ssh((remote) => tcpForward(remote)), descriptor);
     const auth = { authorization: `Bearer ${endpoint.token}` };
     expect(await (await fetch(`${endpoint.url}/api/health`, { headers: auth })).json()).toEqual({ ok: true });
     expect((await fetch(`${endpoint.url}/api/health`)).status).toBe(401);
@@ -97,7 +97,7 @@ describe("the bridge's protected channel", () => {
   it("leaves a program that carries its bytes nothing to read: the token never crosses it in the clear", async () => {
     const { descriptor } = bridge();
     let carrier: ReturnType<typeof relay> | undefined;
-    const endpoint = await provenTunnel(ssh((port, remote) => carrier = relay(port, remote)), descriptor);
+    const endpoint = await provenTunnel(ssh((remote) => carrier = relay(remote)), descriptor);
     expect((await fetch(`${endpoint.url}/api/health`, { headers: { authorization: `Bearer ${endpoint.token}` } })).status).toBe(200);
     const sent = carrier!.sent();
     expect(sent).toContain("e2ee_hello");
@@ -109,7 +109,7 @@ describe("the bridge's protected channel", () => {
   it("refuses a program that answers the forward itself before the endpoint is handed out, and sends it no token", async () => {
     const { descriptor } = bridge();
     const heard: string[] = [];
-    const told = await provenTunnel(ssh((port) => kept(Bun.serve({ hostname: "127.0.0.1", port, fetch: (request) => {
+    const told = await provenTunnel(ssh(() => kept(Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => {
       heard.push(request.headers.get("authorization") ?? "");
       return Response.json({ ok: true });
     } }))), descriptor).then(() => "opened", (error: Error) => error.message);
@@ -124,7 +124,7 @@ describe("the bridge's protected channel", () => {
     const middle = serveBridgeChannel(newBridgeKey().keyPair, descriptor.port);
     stops.push(() => middle.stop());
     let seen: ReturnType<typeof relay> | undefined;
-    const told = await provenTunnel(ssh((port) => seen = relay(port, middle.port)), descriptor).then(() => "opened", (error: Error) => error.message);
+    const told = await provenTunnel(ssh(() => seen = relay(middle.port)), descriptor).then(() => "opened", (error: Error) => error.message);
     expect(told).not.toBe("opened");
     expect(seen!.sent()).toContain("e2ee_hello");
     expect(seen!.sent()).not.toContain(TOKEN);
@@ -133,7 +133,7 @@ describe("the bridge's protected channel", () => {
 
   it("refuses a bridge's answer replayed from an earlier connection", async () => {
     const { descriptor } = bridge();
-    const recorder = relay(0, descriptor.channel_port!);
+    const recorder = relay(descriptor.channel_port!);
     (await openBridgeChannel(recorder.port, descriptor.bridge_key!, AbortSignal.timeout(5_000))).close();
     const recorded = recorder.answered();
     expect(recorded.byteLength).toBeGreaterThan(0);

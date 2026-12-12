@@ -63,10 +63,10 @@ afterEach(() => { for (const stop of tunnels.splice(0)) stop(); });
 /** the app's tunnel to a bridge that registered itself here: through its protected channel, as MachineManager reaches it */
 async function tunnelTo(registered: BridgeDescriptor): Promise<{ endpoint: { url: string; token: string }; close(): void }> {
   const stops: (() => void)[] = [];
-  const ssh = { whenClosed: (stop: () => void) => stops.push(stop), forward: async (local: number, remote: number) => {
-    const forward = tcpForward(local, remote);
+  const ssh = { whenClosed: (stop: () => void) => stops.push(stop), forward: async (remote: number) => {
+    const forward = tcpForward(remote);
     stops.push(() => forward.stop());
-    return { listening: () => true, close: async () => { forward.stop(); } };
+    return { port: forward.port, listening: () => true, close: async () => { forward.stop(); } };
   } } as unknown as SshConnection;
   const close = () => { for (const stop of stops.splice(0)) stop(); };
   tunnels.push(close);

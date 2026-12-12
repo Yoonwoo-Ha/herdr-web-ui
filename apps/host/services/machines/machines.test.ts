@@ -114,15 +114,16 @@ describe("independently managed bridge updates", () => {
       // the old folder, read only as the fallback: nothing there unless a test puts it there
       if (script.includes(".config/herdr-web-ui/bridges/")) return "";
       throw new Error("Unexpected remote mutation");
-    }, forward: async (local: number) => {
+    }, forward: async () => {
       const http = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
         asked.push(`${request.method} ${new URL(request.url).pathname}`);
         if (new URL(request.url).pathname === "/api/updates") return Response.json({ managed: false, phase: "idle", available: false, blocked_reason: "Start with bun run start or the herdr plugin to enable updates." });
         if (new URL(request.url).pathname === "/api/bridge" && bridgeReady) return Response.json({ ...descriptor, socket_id: "fixture:1", herdr: { version: "0.9.3", protocol: 22 } });
         return new Response("not found", { status: 404 });
       } });
-      tunnels.push(http, channelInFront(http.port!, local));
-      return { listening: () => true, close: async () => {} };
+      const front = channelInFront(http.port!);
+      tunnels.push(http, front);
+      return { port: front.port, listening: () => true, close: async () => {} };
     } } as unknown as SshConnection;
     const prepare = (manager as unknown as { prepare(runtime: unknown, job?: unknown): Promise<void> }).prepare.bind(manager);
     const runtime = { generation: 0, ssh, machine: { target: { destination: "pc" } } };
@@ -1181,10 +1182,10 @@ describe("bridge verification failures", () => {
   async function told(port: number, socket = "/home/u/.config/herdr/herdr.sock"): Promise<string> {
     const manager = new MachineManager(temp(), {} as PushService, {} as CompletionTracker);
     stops.push(() => manager.stop());
-    const ssh = { whenClosed: () => {}, forward: async (local: number, remote: number) => {
-      const front = channelInFront(remote, local);
+    const ssh = { whenClosed: () => {}, forward: async (remote: number) => {
+      const front = channelInFront(remote);
       stops.push(() => front.stop());
-      return { listening: () => true, close: async () => {} };
+      return { port: front.port, listening: () => true, close: async () => {} };
     } } as unknown as SshConnection;
     const descriptor: BridgeDescriptor = { port, token: TOKEN, pid: process.pid, socket_path: socket, bridge_protocol: 0, bundle_version: "", ...fixtureChannel(port) };
     const verify = (manager as unknown as { verify(ssh: SshConnection, descriptor: BridgeDescriptor, socket: string): Promise<unknown> }).verify.bind(manager);
@@ -1194,7 +1195,7 @@ describe("bridge verification failures", () => {
     const manager = new MachineManager(temp(), {} as PushService, {} as CompletionTracker);
     stops.push(() => manager.stop());
     const forwards: unknown[][] = [];
-    const ssh = { forward: async (...args: unknown[]) => { forwards.push(args.slice(1)); return { listening: () => true, close: async () => {} }; } } as unknown as SshConnection;
+    const ssh = { forward: async (...args: unknown[]) => { forwards.push(args); return { port: 0, listening: () => true, close: async () => {} }; } } as unknown as SshConnection;
     const descriptor = { port: 18472, token: TOKEN, pid: process.pid, socket_path: "/s", bridge_protocol: 0, bundle_version: "", ...fixtureChannel(18472), ...fields } as BridgeDescriptor;
     const verify = (manager as unknown as { verify(ssh: SshConnection, descriptor: BridgeDescriptor, socket: string): Promise<unknown> }).verify.bind(manager);
     const told = await verify(ssh, descriptor, "/s").then(() => "verified", (error: Error) => error.message);
@@ -1228,10 +1229,10 @@ describe("bridge verification failures", () => {
             throw new Error("Unexpected remote mutation");
           },
           whenClosed: () => {},
-          forward: async (local: number, remote: number) => {
-            const front = channelInFront(remote, local);
+          forward: async (remote: number) => {
+            const front = channelInFront(remote);
             stops.push(() => front.stop());
-            return { listening: () => true, close: async () => {} };
+            return { port: front.port, listening: () => true, close: async () => {} };
           },
         } as unknown as SshConnection;
         const { inspection } = await detectHost(ssh, session);
@@ -1345,10 +1346,10 @@ describe("bridge verification failures", () => {
     // the bridge behind its channel starts its answer and stops: the channel opens, the answer never ends
     const stalled = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data(socket) { socket.write("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 1000\r\n\r\n{\"pid\""); } } });
     stops.push(() => stalled.stop(true));
-    const ssh = { whenClosed: () => {}, forward: async (local: number) => {
-      const front = channelInFront(stalled.port, local);
+    const ssh = { whenClosed: () => {}, forward: async () => {
+      const front = channelInFront(stalled.port);
       stops.push(() => front.stop());
-      return { listening: () => true, close: async () => {} };
+      return { port: front.port, listening: () => true, close: async () => {} };
     } } as unknown as SshConnection;
     const descriptor = { port: 18472, token: TOKEN, pid: process.pid, socket_path: "/s", bridge_protocol: 0, bundle_version: "", ...fixtureChannel(18472) } as BridgeDescriptor;
     const verify = (manager as unknown as { verify(ssh: SshConnection, descriptor: BridgeDescriptor, socket: string): Promise<unknown> }).verify.bind(manager);

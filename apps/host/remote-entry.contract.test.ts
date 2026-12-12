@@ -12,10 +12,10 @@ import { provenTunnel } from "./services/machines/bridge-proof.ts";
 
 /** ssh as the app's tunnel sees it, each forward carried byte for byte (ssh's local forward) and ended with the test */
 function forwardingSsh(stops: (() => void)[]): SshConnection {
-  return { whenClosed: (stop: () => void) => stops.push(stop), forward: async (local: number, remote: number) => {
-    const forward = tcpForward(local, remote);
+  return { whenClosed: (stop: () => void) => stops.push(stop), forward: async (remote: number) => {
+    const forward = tcpForward(remote);
     stops.push(() => forward.stop());
-    return { listening: () => true, close: async () => { forward.stop(); } };
+    return { port: forward.port, listening: () => true, close: async () => { forward.stop(); } };
   } } as unknown as SshConnection;
 }
 
