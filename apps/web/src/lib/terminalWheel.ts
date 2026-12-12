@@ -1,3 +1,4 @@
+import { labelledAgent } from "../../../../packages/protocol/supported-agents.ts";
 import type { GhosttyTerminal } from "./ghostty/terminal.ts";
 import { HERDR_MOUSE_SCROLL_LINES } from "./wheelSteps.ts";
 
@@ -34,7 +35,7 @@ export function canPanTerminalGrid(view: Pick<HTMLElement, "scrollTop" | "scroll
 // Only herdr-core streams the program's own modes. A herdr attach also looks like a
 // fullscreen mouse target, but it takes herdr's wheel step (three rows by default).
 export function oneRowWheel(agent: string | null, terminalHistory: boolean, alternate: boolean, mouse: GhosttyTerminal["mouseTrackingMode"]): boolean {
-  return terminalHistory && alternate && mouse !== "none" && (agent === "codex" || agent === "claude");
+  return terminalHistory && alternate && mouse !== "none" && (agent === "codex" || agent === "claude" || labelledAgent(agent) === "pi");
 }
 
 /** herdr owns history; the input layer owns encoding mouse reports for applications that use them. */

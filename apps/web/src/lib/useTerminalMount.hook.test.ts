@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { act } from "react";
+import { SUPPORTED_AGENT_KINDS } from "../../../../packages/protocol/supported-agents.ts";
 import { viewRows } from "./terminalScreen.ts";
 import { dispatchTouch, PANE, terminalMountHarness, type LayoutBox } from "./useTerminalMount.fixture.ts";
 import { predictionStatus } from "./predictionStatus.ts";
@@ -434,9 +435,8 @@ describe("desktop wheel travel in a mouse-reporting terminal", () => {
 
   const up = "\x1b[<64;5;3M";
   const down = "\x1b[<65;5;3M";
-  for (const [agent, terminalHistory, reports] of [
-    ["codex", true, 3], ["claude", true, 3], ["codex", false, 1], ["claude", false, 1], ["opencode", true, 1],
-  ] as const) {
+  for (const agent of [...SUPPORTED_AGENT_KINDS, "gentle-shell"]) for (const terminalHistory of [false, true]) {
+    const reports = terminalHistory && ["codex", "claude", "pi", "gentle-shell"].includes(agent) ? 3 : 1;
     it(`scrolls ${agent} on ${terminalHistory ? "herdr-core" : "herdr"} at the selected speed without scaling touch steps`, async () => {
       const { wheel, deps } = await fullscreen(agent, terminalHistory);
       expect(wheel(-120)).toBe(up.repeat(reports));
