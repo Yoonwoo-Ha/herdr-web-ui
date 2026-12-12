@@ -17,6 +17,6 @@
   "apps/host/core/terminals.ts#lease-calls": "79357492dd69e8b2057389e0e180259d7d724606672c887ce8bdf417ecd17629",
   "apps/host/core/terminal-process.ts#lease-calls": "90855c9fa218c73e584280af88f3fb8bcbbe73b427d90cfccd9108bae96743a2",
   "apps/host/core/socket.ts#lease-calls": "ee99f5da4d0ea99d4a4cf73e3a7128f75837b740da5d902fb4c41500a29a904c",
-  "apps/host/core/server-core.ts#lease-calls": "a39e014c46adcb84066dc6464c58bd21f4585f1a7e8923794690c8e435a2977e",
+  "apps/host/core/server-core.ts#lease-calls": "86a823fc43fd4dc879fb0455fb475b5ad8dbcc277e87bf49f200e5a520eb706c",
   "apps/host/routes/workspace-routes.ts#lease-calls": "715c544f4992546bc31d4b4f3a48ac50e40f15c1a17f1eb1d502739915f38ae0"
 }

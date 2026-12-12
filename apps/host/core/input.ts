@@ -21,7 +21,7 @@ const INSERT_DEADLINE_MS = 45_000;
 type Frame<T extends ClientMessage["type"]> = Extract<ClientMessage, { type: T }>;
 type Receipt = (ok: boolean, code?: string) => void;
 
-export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight, poke, terminalAttach, terminalAttachKnown, mayType, authorizeSocket }: {
+export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight, poke, terminalAttach, terminalAttachKnown, captureLifetime, mayType, authorizeSocket }: {
   TYPED_SETTLE_MS: number;
   KEY_SETTLE_MS: number;
   clients: Set<Client>;
@@ -29,6 +29,8 @@ export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight
   poke: (paneId: string) => void;
   terminalAttach: () => Promise<boolean>;
   terminalAttachKnown: () => boolean | null;
+  /** the herdr this host talks to now: the returned check turns false once it is replaced */
+  captureLifetime: () => () => boolean;
   mayType: (client: Client) => boolean;
   authorizeSocket: (client: Client) => void;
 }) {
@@ -136,7 +138,7 @@ export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight
       // Stop and arrows go through herdr itself, each in its turn behind a message in flight.
       // The turn is taken before herdr is asked what it can do: a message sent while
       // that answer is on its way must not overtake the typing.
-      if ((!seen.attached || seen.mirror) && (terminalAttachKnown() === false || (!seen.attached && terminalAttachKnown() === null))) {
+      if (seen.mirror || (!seen.attached && terminalAttachKnown() !== true)) {
         // an attach this client is not a member of owns this pane's screen, and typing
         // here would reach past it — the same refusal the pty branch below makes. A
         // pane with no attachment at all is left as it was: that is the key bar, and
@@ -151,11 +153,24 @@ export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight
         const roles = connectionOf(client).roles;
         // checked again right before herdr is written to: its connect is awaited (#545)
         // and into the same attach, or still none: one made while this waited is someone else's (#732)
-        const allowed = () => mayType(client) && connectionOf(client).roles === roles && typingGuards.herdrTyping(sighting.facts());
+        let current = () => true;
+        // and into the herdr the turn began with: a replacement during any await below takes none of it
+        const allowed = () => current() && mayType(client) && connectionOf(client).roles === roles && typingGuards.herdrTyping(sighting.facts());
         void serialize(message.pane_id, async () => {
-          if (await terminalAttach()) { inputFailed(); return; }
+          current = captureLifetime();
+          if (await terminalAttach()) {
+            // a mirror kept from a herdr that has since been replaced by one that attaches directly: typing through it
+            // would reach the replacement, so it is refused, and the person is told how to get a working terminal back
+            if (seen.mirror) {
+              if (clients.has(client)) send(client, { type: "error", code: "input_not_ready", message: "This terminal's server changed since it was opened. Close and reopen the pane to keep typing. Nothing was sent.", pane_id: message.pane_id });
+              receipt(false, "input_not_ready");
+              return;
+            }
+            inputFailed();
+            return;
+          }
           const shaped = await mirrorInput(text, () => paneAgentOf(message.pane_id));
-          if (!typingGuards.herdrTyping(sighting.facts())) { inputFailed(); return; }
+          if (!current() || !typingGuards.herdrTyping(sighting.facts())) { inputFailed(); return; }
           // nothing typed outlives its connection
           if (!clients.has(client)) return;
           authorizeSocket(client);

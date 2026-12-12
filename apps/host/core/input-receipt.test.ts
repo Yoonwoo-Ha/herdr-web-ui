@@ -22,17 +22,17 @@ const heldKeysAttach = (cursorModeCurrent = true, typed: string[] = []): CoreAtt
   typeLiterally: { value: (bytes: string) => { typed.push(`pty ${bytes}`); return true; } },
 }) as CoreAttachSession;
 
-type Told = { type: string; id?: number; pane_id?: string; ok?: boolean; code?: string };
+type Told = { type: string; id?: number; pane_id?: string; ok?: boolean; code?: string; message?: string };
 
 function connection(told: Told[]): Client {
   return { data: connectionData({ deviceId: undefined, readOnly: false }), readyState: WebSocket.OPEN, send: (raw: string) => { told.push(JSON.parse(raw)); return 1; }, getBufferedAmount: () => 0, close: () => {} } as unknown as Client;
 }
 
-function lane(ready = true, pty: unknown = "pty", typed: string[] = []) {
+function lane(ready = true, pty: unknown = "pty", typed: string[] = [], mirror = false, attachSupported = false) {
   const told: Told[] = [];
   const phone = connection(told);
   const other = connection([]);
-  const facts = { attached: true, origin: true, sameAttachment: true, samePty: true, sameClaim: true, claimed: true, member: true, ready, held: false, currentHeld: false, mirror: false, cols: 80 };
+  const facts = { attached: true, origin: true, sameAttachment: true, samePty: true, sameClaim: true, claimed: true, member: true, ready, held: false, currentHeld: false, mirror, cols: 80 };
   const sighting = { origin: "attach", pty, claim: "claim", facts: () => facts, write: (data: string) => { typed.push(`pty ${data}`); return true; } };
   let started!: () => void;
   const keyStarted = new Promise<void>((resolve) => { started = resolve; });
@@ -49,12 +49,31 @@ function lane(ready = true, pty: unknown = "pty", typed: string[] = []) {
   const refusal = { code: null as string | null };
   const { inputFrames, typedInto, personTyped, serialize } = createInputLane({
     TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight: () => sighting, poke: () => {},
-    terminalAttach: async () => false, terminalAttachKnown: () => true, mayType: () => true,
+    terminalAttach: async () => attachSupported, terminalAttachKnown: () => mirror ? null : true, captureLifetime: () => () => true, mayType: () => true,
     authorizeSocket: () => { if (refusal.code !== null) throw new client.HerdrError(refusal.code, "this connection can only watch"); },
   });
   const results = () => told.filter((frame) => frame.type === "input-result");
-  return { typed, results, clients, phone, other, inputFrames, typedInto, personTyped, serialize, keyStarted, answer, refusal };
+  return { typed, told, results, clients, phone, other, inputFrames, typedInto, personTyped, serialize, keyStarted, answer, refusal };
 }
+
+it("tells the person to reopen a mirrored pane whose herdr now attaches directly, and types nothing", async () => {
+  const live = lane(true, "mirror", [], true, true);
+  live.inputFrames.input(live.phone, { type: "input", pane_id: "w:p1", text: "x", id: 1 });
+  await live.serialize("w:p1", () => {});
+  expect(live.typed).toEqual([]);
+  // input_not_ready also clears the pane's input-ready state in the web client, so it stops offering the dead mirror
+  expect(live.told.find((frame) => frame.type === "error")).toMatchObject({ code: "input_not_ready", pane_id: "w:p1" });
+  expect(live.told.find((frame) => frame.type === "error")?.message).toMatch(/reopen/i);
+  expect(live.results()).toMatchObject([{ id: 1, ok: false, code: "input_not_ready" }]);
+});
+
+it("rechecks support before writing to an attached mirror after herdr changes", async () => {
+  const live = lane(true, "mirror", [], true);
+  live.inputFrames.input(live.phone, { type: "input", pane_id: "w:p1", text: "x", id: 1 });
+  await live.serialize("w:p1", () => {});
+  expect(live.typed).toEqual(["text x"]);
+  expect(live.results()).toMatchObject([{ id: 1, ok: true }]);
+});
 
 it("brackets a fitted Windows agent's multiline paste before sending the following Enter", async () => {
   const pane = "w:p1";

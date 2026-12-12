@@ -2,6 +2,8 @@ import { expect, it } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { ServerMessage } from "../../../packages/protocol/protocol.ts";
+import { connectionData, type Client } from "./connections.ts";
 import { createServer } from "../index.ts";
 import { bounded, deferred } from "../relay/test-helpers.ts";
 import { LOCAL_MACHINE, type Machine } from "../../../packages/protocol/machines.ts";
@@ -9,7 +11,7 @@ import { LOCAL_MACHINE, type Machine } from "../../../packages/protocol/machines
 const result = { snapshot: { panes: [], agents: [], workspaces: [], tabs: [], layouts: [], protocol: 1, version: "fixture" } };
 
 /** A herdr socket that answers each request through `handle`, which may hold the reply. */
-function fixture(path: string, handle: (method: string, reply: () => void) => void) {
+function fixture(path: string, handle: (method: string, reply: () => void) => void, direct = false) {
   return Bun.listen<{ buffer: string }>({
     unix: path,
     socket: {
@@ -22,7 +24,8 @@ function fixture(path: string, handle: (method: string, reply: () => void) => vo
         socket.data.buffer = socket.data.buffer.slice(end + 1);
         handle(request.method, () => {
           if (request.method === "events.subscribe") return;
-          socket.end(`${JSON.stringify({ id: request.id, result })}\n`);
+          const answer = request.method === "ping" ? { protocol: 1, version: "fixture", capabilities: { direct_terminal_attach: direct } } : result;
+          socket.end(`${JSON.stringify({ id: request.id, result: answer })}\n`);
         });
       },
     },
@@ -94,6 +97,123 @@ for (const replaced of [false, true]) it(`a snapshot read under way when the hos
     release();
     await bounded(read, 1_000, "the stopped host's snapshot read settling");
     expect({ original: afterStop.includes("session.snapshot"), replacement: requests.includes("session.snapshot") }).toEqual({ original: false, replacement: false });
+  } finally {
+    await app?.stop();
+    first.stop(true);
+    second.stop(true);
+    if (original === undefined) delete process.env["HERDR_SOCKET"];
+    else process.env["HERDR_SOCKET"] = original;
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+const replacements = [
+  { name: "an unattached pane accepts input after a mirror replaces a direct terminal", oldDirect: true, direct: false },
+  { name: "an unattached pane refuses input after a direct terminal replaces a mirror", oldDirect: false, direct: true },
+  { name: "a late mirror ping cannot send old input to a direct terminal or overwrite its capability", oldDirect: false, direct: true, late: true },
+  { name: "a late mirror ping cannot replay old input against another mirror", oldDirect: false, direct: false, late: true },
+  { name: "forced direct attachment survives replacement by a mirror", oldDirect: true, direct: false, override: true },
+  { name: "forced mirroring survives replacement by a direct terminal", oldDirect: false, direct: true, override: false },
+];
+for (const { name, oldDirect, direct, late, override } of replacements) it(name, async () => {
+  const root = mkdtempSync(join(tmpdir(), "ovis-attach-"));
+  const original = process.env["HERDR_SOCKET"];
+  const oldPath = join(root, "old.sock"), newPath = join(root, "new.sock");
+  const held = deferred<() => void>();
+  const first = fixture(oldPath, (method, reply) => {
+    if (late && method === "ping") held.resolve(reply);
+    else reply();
+  }, oldDirect);
+  let writes = 0, pings = 0;
+  const second = fixture(newPath, (method, reply) => {
+    if (method === "pane.send_text") writes++;
+    if (method === "ping") pings++;
+    reply();
+  }, direct);
+  let app: ReturnType<typeof createServer> | undefined;
+  try {
+    process.env["HERDR_SOCKET"] = oldPath;
+    app = createServer({ port: 0, hostname: "127.0.0.1", token: "", machines: false, sidecar: true, registerBridge: false,
+      tailscaleOwner: null, stateDir: join(root, "state"), ...(override === undefined ? {} : { terminalAttach: override }) });
+    const socket = app.context.services.core.socketHandlers;
+    const receipts = new Map<number, (ok: boolean) => void>();
+    const client: Client = {
+      data: connectionData({ deviceId: undefined, readOnly: false }), readyState: WebSocket.OPEN, getBufferedAmount: () => 0, close() {},
+      send(raw) {
+        const frame = JSON.parse(String(raw)) as ServerMessage;
+        if (frame.type === "input-result") receipts.get(frame.id)?.(frame.ok);
+        return 1;
+      },
+    };
+    await socket.open(client);
+    const input = (id: number, pane = "w:p1") => {
+      const receipt = deferred<boolean>();
+      receipts.set(id, receipt.resolve);
+      void socket.message(client, JSON.stringify({ type: "input", id, pane_id: pane, text: "x" }));
+      return bounded(receipt.promise, 2_000, "input receipt");
+    };
+    const old = input(1);
+    if (!late) expect(await old).toBe(!(override ?? oldDirect));
+    const release = late ? await bounded(held.promise, 1_000, "old herdr's ping") : undefined;
+    process.env["HERDR_SOCKET"] = newPath;
+    const mirror = !(override ?? direct);
+    expect(await input(2, "w:p2")).toBe(mirror);
+    if (release) {
+      release();
+      expect(await old).toBe(false);
+    }
+    expect(await input(3)).toBe(mirror);
+    expect(writes).toBe(mirror ? 2 : 0);
+    expect(pings).toBe(override === undefined ? 1 : 0);
+    socket.close(client, 1000, "");
+  } finally {
+    await app?.stop();
+    first.stop(true);
+    second.stop(true);
+    if (original === undefined) delete process.env["HERDR_SOCKET"];
+    else process.env["HERDR_SOCKET"] = original;
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("input whose pane lookup outlives its herdr never reaches the replacement", async () => {
+  const root = mkdtempSync(join(tmpdir(), "ovis-attach-"));
+  const original = process.env["HERDR_SOCKET"];
+  const oldPath = join(root, "old.sock"), newPath = join(root, "new.sock");
+  // the old herdr holds the pane lookup a multi-line mirror paste makes before it is written
+  const held = deferred<() => void>();
+  const first = fixture(oldPath, (method, reply) => {
+    if (method === "pane.process_info") held.resolve(reply);
+    else reply();
+  });
+  let writes = 0;
+  const second = fixture(newPath, (method, reply) => {
+    if (method === "pane.send_text") writes++;
+    reply();
+  });
+  let app: ReturnType<typeof createServer> | undefined;
+  try {
+    process.env["HERDR_SOCKET"] = oldPath;
+    app = createServer({ port: 0, hostname: "127.0.0.1", token: "", machines: false, sidecar: true, registerBridge: false,
+      tailscaleOwner: null, stateDir: join(root, "state") });
+    const socket = app.context.services.core.socketHandlers;
+    const receipt = deferred<boolean>();
+    const client: Client = {
+      data: connectionData({ deviceId: undefined, readOnly: false }), readyState: WebSocket.OPEN, getBufferedAmount: () => 0, close() {},
+      send(raw) {
+        const frame = JSON.parse(String(raw)) as ServerMessage;
+        if (frame.type === "input-result" && frame.id === 1) receipt.resolve(frame.ok);
+        return 1;
+      },
+    };
+    await socket.open(client);
+    void socket.message(client, JSON.stringify({ type: "input", id: 1, pane_id: "w:p1", text: "a\nb" }));
+    const release = await bounded(held.promise, 2_000, "old herdr's pane lookup");
+    process.env["HERDR_SOCKET"] = newPath;
+    release();
+    expect(await bounded(receipt.promise, 2_000, "input receipt")).toBe(false);
+    expect(writes).toBe(0);
+    socket.close(client, 1000, "");
   } finally {
     await app?.stop();
     first.stop(true);

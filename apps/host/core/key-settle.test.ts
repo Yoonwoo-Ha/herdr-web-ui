@@ -33,7 +33,7 @@ function lane() {
   });
   const { inputFrames } = createInputLane({
     TYPED_SETTLE_MS, KEY_SETTLE_MS, clients: new Set([socket]), sight: () => sighting, poke: () => {},
-    terminalAttach: async () => false, terminalAttachKnown: () => true, mayType: () => true, authorizeSocket: () => {},
+    terminalAttach: async () => false, terminalAttachKnown: () => true, captureLifetime: () => () => true, mayType: () => true, authorizeSocket: () => {},
   });
   return {
     events,

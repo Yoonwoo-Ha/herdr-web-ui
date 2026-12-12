@@ -348,7 +348,7 @@ for (const [how, name] of [
     });
     const { inputFrames } = createInputLane({
       TYPED_SETTLE_MS: 0, KEY_SETTLE_MS: 0, clients, sight: registry.sight, poke: registry.poke,
-      terminalAttach: async () => true, terminalAttachKnown: () => true, mayType: () => true, authorizeSocket() {},
+      terminalAttach: async () => true, terminalAttachKnown: () => true, captureLifetime: () => () => true, mayType: () => true, authorizeSocket() {},
     });
     try {
       await registry.terminalFrames.attach(client, { type: "attach", pane_id: "p", cols: 80, rows: 24, keep_size: true });
