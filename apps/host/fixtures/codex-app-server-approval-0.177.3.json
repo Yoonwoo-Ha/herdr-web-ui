@@ -1,0 +1,37 @@
+{
+  "id": 0,
+  "method": "item/commandExecution/requestApproval",
+  "params": {
+    "kind": "command",
+    "threadId": "01a26a3d-1ebc-7640-84cb-b2d2d5f4ffd0",
+    "turnId": "01a26a3d-1ec1-7081-b49a-b2d7ec9d3ffd",
+    "itemId": "call_probe_5",
+    "startedAtMs": 1797078720235,
+    "environmentId": "local",
+    "reason": "The read-only sandbox blocked touch; allow creating ovis-probe.txt in the workspace?",
+    "command": "/bin/bash -lc 'touch ovis-probe.txt'",
+    "cwd": "/home/user/work",
+    "commandActions": [
+      {
+        "type": "unknown",
+        "command": "touch ovis-probe.txt"
+      }
+    ],
+    "proposedExecpolicyAmendment": [
+      "touch",
+      "ovis-probe.txt"
+    ],
+    "availableDecisions": [
+      "accept",
+      {
+        "acceptWithExecpolicyAmendment": {
+          "execpolicy_amendment": [
+            "touch",
+            "ovis-probe.txt"
+          ]
+        }
+      },
+      "cancel"
+    ]
+  }
+}

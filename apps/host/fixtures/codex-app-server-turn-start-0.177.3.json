@@ -1,0 +1,28 @@
+{
+  "recorded": "Codex 0.177.3: turn/start from a client on the idle thread it started on `codex app-server --listen unix://` (no TUI), and its answer; the stub model then answered TWO. Isolated CODEX_HOME, stub model provider, 2026-12-12",
+  "request": {
+    "threadId": "01a26a3d-1b85-7000-a3a8-9da04361f631",
+    "clientUserMessageId": "11111111-2222-4333-8444-555555555555",
+    "input": [
+      {
+        "type": "text",
+        "text": "Reply with exactly: TWO",
+        "text_elements": []
+      }
+    ]
+  },
+  "response": {
+    "turn": {
+      "id": "01a26a3d-1b91-7883-9ad3-d48d080e25b4",
+      "clientTurnId": null,
+      "rootTurnId": "01a26a3d-1b91-7883-9ad3-d48d080e25b4",
+      "items": [],
+      "itemsView": "notLoaded",
+      "status": "inProgress",
+      "error": null,
+      "startedAt": null,
+      "completedAt": null,
+      "durationMs": null
+    }
+  }
+}
