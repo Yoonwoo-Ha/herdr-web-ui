@@ -62,7 +62,7 @@ export function dropOtherReleases(stateDir: string, keep: (string | undefined)[]
 export function launcherUpdates(env: Env = process.env): SupervisorChannel {
   const root = resolve(env["OVIS_SOURCE_ROOT"] || ROOT);
   const port = Number(env["PORT"] || DEFAULT_PORT);
-  const appStateDir = resolve(env["OVIS_STATE_DIR"] || defaultStateDir(env));
+  const appStateDir = resolve(defaultStateDir(env));
   const stateDir = updateStateDir(root, port, appStateDir);
   const listeners: ((message: unknown) => void)[] = [];
   const publish = () => {

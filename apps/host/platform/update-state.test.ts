@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import { defaultStateDir, releaseIn, updateStateDir } from "./update-state.ts";
@@ -41,6 +41,45 @@ describe("defaultStateDir", () => {
     expect(defaultStateDir({ XDG_CONFIG_HOME: config }, { ...supervisor, port: port + 1 })).toBe(join(config, "ovis"));
     expect(defaultStateDir({ XDG_CONFIG_HOME: config }, { ...supervisor, root: join(config, "other") })).toBe(join(config, "ovis"));
     expect(defaultStateDir({ XDG_CONFIG_HOME: config, OVIS_STATE_DIR: "/srv/ovis" }, supervisor)).toBe("/srv/ovis");
+  });
+});
+
+// 0.4.x-0.5.16 moved ~/.config/herdr-web-ui to ~/.config/ovis and left a link in its place, and a launcher from before
+// the rename still hands that link on as OVIS_STATE_DIR (#5776)
+describe.skipIf(process.platform === "win32")("the link the state dir's move left under its old name", () => {
+  const moved = () => {
+    const config = realpathSync(configHome());
+    const next = join(config, "ovis");
+    const legacy = join(config, "herdr-web-ui");
+    mkdirSync(next, { mode: 0o700 });
+    return { config, next, legacy };
+  };
+
+  it("names the state dir it points to when an old launcher sets it as OVIS_STATE_DIR", () => {
+    const { config, next, legacy } = moved();
+    symlinkSync(next, legacy);
+    expect(defaultStateDir({ XDG_CONFIG_HOME: config, OVIS_STATE_DIR: legacy })).toBe(next);
+  });
+
+  it("is the only link that does: any other is kept as named, for the state folder's check to refuse", () => {
+    const planted: [string, (paths: ReturnType<typeof moved>) => string][] = [
+      ["a link to another folder", ({ config, legacy }) => { mkdirSync(join(config, "elsewhere"), { mode: 0o700 }); symlinkSync(join(config, "elsewhere"), legacy); return legacy; }],
+      ["a link that reaches the state dir by another spelling", ({ legacy }) => { symlinkSync("ovis", legacy); return legacy; }],
+      ["a link to a state dir others may write to", ({ next, legacy }) => { chmodSync(next, 0o770); symlinkSync(next, legacy); return legacy; }],
+      ["a link to a state dir that is a link itself", ({ config, next, legacy }) => {
+        rmSync(next, { recursive: true });
+        mkdirSync(join(config, "real"), { mode: 0o700 });
+        symlinkSync(join(config, "real"), next);
+        symlinkSync(next, legacy);
+        return legacy;
+      }],
+      ["the same link under another name", ({ config, next }) => { symlinkSync(next, join(config, "other")); return join(config, "other"); }],
+    ];
+    for (const [name, plant] of planted) {
+      const paths = moved();
+      const given = plant(paths);
+      expect({ name, dir: defaultStateDir({ XDG_CONFIG_HOME: paths.config, OVIS_STATE_DIR: given }) }).toEqual({ name, dir: given });
+    }
   });
 });
 

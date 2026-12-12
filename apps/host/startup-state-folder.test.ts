@@ -144,6 +144,26 @@ it.skipIf(process.platform === "win32")("exits, writing nothing through it, when
   }
 }, 90_000);
 
+// a launcher from before the rename hands on the old name of the state folder, which 0.4.x-0.5.16 left as a link to its
+// new one (#5776): an update from such an install failed its health check here
+it.skipIf(process.platform === "win32")("serves from the state folder when given the link its move left under the old name, and refuses any other link there", async () => {
+  const { dir, port, env } = pc();
+  const next = join(env.XDG_CONFIG_HOME, "ovis");
+  const legacy = join(env.XDG_CONFIG_HOME, "herdr-web-ui");
+  mkdirSync(next, { recursive: true, mode: 0o700 });
+  const target = join(dir, "target");
+  mkdirSync(target, { mode: 0o700 });
+  symlinkSync(target, legacy);
+  const planted = await serve({ ...env, OVIS_STATE_DIR: legacy });
+  expect({ code: planted.code, listened: planted.listened, entries: readdirSync(target) }).toEqual({ code: 1, listened: false, entries: [] });
+  expect(planted.stderr).toContain(`the state directory is a link: ${legacy}`);
+  rmSync(legacy);
+  symlinkSync(next, legacy);
+  const moved = await serve({ ...env, PORT: String(port + 1), OVIS_STATE_DIR: legacy }, { stay: true });
+  // the account's recovery socket too, which a link was refused for (state_dir_unsafe)
+  expect({ listened: moved.listened, recover: existsSync(join(next, "recover", "recover.sock")), target: readdirSync(target) }).toEqual({ listened: true, recover: true, target: [] });
+}, 90_000);
+
 it.skipIf(process.platform === "win32")("exits, writing nothing anywhere, when the state folder's spelling names one folder to a lookup and another to a join", async () => {
   const { dir, env } = pc();
   const target = join(dir, "target");

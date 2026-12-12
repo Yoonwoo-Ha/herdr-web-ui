@@ -1,14 +1,14 @@
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 type SupervisorRelease = { readonly root: string; readonly port: number; readonly directory: string };
 
 export function defaultStateDir(env: Record<string, string | undefined> = process.env, supervisor?: SupervisorRelease): string {
-  const override = env["OVIS_STATE_DIR"];
-  if (override) return override;
   const { legacy, next } = stateDirNames(env);
+  const override = env["OVIS_STATE_DIR"];
+  if (override) return override === legacy && movedHere(legacy, next) ? next : override;
   if (supervisor) {
     const directory = resolve(supervisor.directory);
     const stateDir = resolve(directory, "../../..");
@@ -36,6 +36,23 @@ export function releaseIn(stateDir: string, directory: string): string | null {
     const release = realpathSync(directory);
     return basename(release).startsWith("release-") && dirname(release) === realpathSync(stateDir) ? join(stateDir, basename(release)) : null;
   } catch { return null; }
+}
+
+/**
+ * Whether `legacy` is the link the move of the state dir to its Ovis name left in its place (0.4.x-0.5.16's
+ * moveLegacyStateDir wrote `symlinkSync(next, legacy)`). A launcher from before the rename still hands that link on as
+ * OVIS_STATE_DIR, where every check of the state folder refuses a link (#5776); the folder it stands for is the one used
+ * with no OVIS_STATE_DIR. Only that very link stands for `next`: one of this account's whose target is `next` as written,
+ * where `next` is a real directory of this account's that no one else may write to (as the recovery socket wants it).
+ * Any other link is kept as named, for those checks to refuse.
+ */
+function movedHere(legacy: string, next: string): boolean {
+  if (process.platform === "win32") return false;
+  const own = process.geteuid?.();
+  const link = lstatSync(legacy, { throwIfNoEntry: false });
+  if (link?.isSymbolicLink() !== true || link.uid !== own || readlinkSync(legacy) !== next) return false;
+  const folder = lstatSync(next, { throwIfNoEntry: false });
+  return folder?.isDirectory() === true && folder.uid === own && (folder.mode & 0o022) === 0;
 }
 
 export function stateDirNames(env: Record<string, string | undefined>): { legacy: string; next: string } {
