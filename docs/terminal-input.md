@@ -185,18 +185,65 @@ connection (`SessionLeases`) reads its lease frames and routes each to the pane 
 the page's panes, terminals and connections, so a terminal never answers another pane's grant or revoke; a revoke is
 acked, and a lease the page ends is given back, only once every terminal showing that pane drew a frame without its
 guesses. The first key that could be guessed at a line editor's prompt asks for the lease, and a guess line starts only
-with a key sent while it is held, at a prompt drawn after any key that went unguessed. Keys renew it once half its time
-went, one request at a time; a request unanswered for a grant's life is given up. Giving the permission up in any way
-(it ran out, a pause of a second, the page hidden, frozen or hidden away, a clock jump, the connection or its carrier
-lost, a revoke) forgets the request still open, so its late answer grants nothing, and nothing is asked again until the
-ack or release went. A grant answering nothing open goes back and takes any newer request with it, and no grant at or
+with a key sent while it is held, at a prompt drawn after any key that went unguessed. A prompt asks for it too, ahead
+of any key, so the first key typed there already holds it, but only a prompt the line editor was already seen echoing
+at (a line confirmed at the same prompt text, on the same screen: bracketed paste going on alone does not show that a
+program echoes), and only when it first shows: live (not a replay or a paint), parsed, in the view that has the
+keyboard's focus and is not scrolled back, on a screen open to guesses (not the alternate screen, a masked prompt or an
+IME composition), with prediction on. A prompt that did not qualify then never asks later.
+
+How long the lease is wanted is kept per terminal (`leaseDemand.ts`, `leaseWant.ts`). A terminal wants it while the echo
+of its latest key is still due, at most a grant's life (1.5 s) after that key; for a second after its last key or that
+key's echo; and for `PROMPT_HOLD_MS` (10 s) after a prompt that asked. That hold belongs to the prompt that earned it:
+the first key typed there uses it up (before any grant or draw included), and the next prompt, a composition or any
+other drop retires it, whether or not anything replaces it. Every key counts as the latest write for a want the terminal
+already has (an Enter before the grant included, and a key typed while guessing is suspended on a contradicted line),
+but only a key that could be guessed, or one under a held lease, asks for it. An echo counts only when it shows what
+the key must change: for a key that ends the line (Enter, or any key not guessed as an edit), a new prompt drawn from
+output received after the key, once the line editor stopped as many times as such keys are still outstanding (with two
+Enters in flight, the first one's prompt is not the second's echo); for an edit, the guessed line having nothing left
+awaiting its echo. Output that merely came after the key proves nothing, as it may be an older
+key's echo, and neither does output that arrived before the key and was parsed after it. A terminal wants it
+only while it can draw that pane's guesses: prediction on, a screen open to guesses, the pane shown (and for a
+prompt's hold also the focus, a live view and a line editor), checked each time the lease weighs what wants it, so
+before every request that leaves without a key. One that stops qualifying (a composition, a masked or alternate screen,
+prediction off, the focus gone) wants nothing more, even while its request is out; another terminal's want stays. Once
+nothing wants it, it goes back. While it is wanted it is renewed in time with or without keys: once less than half its
+life, or less than two of its measured round trips (request sent to grant received), is left, one request at a time; a
+request unanswered for a grant's life is given up. Each renewal still lasts its `ttl_ms` from its own send, so keeping
+the lease never stretches the permission past what the PC counts, and a grant whose clocks parted, or whose time already
+ran out when it comes, is given back, never renewed. Giving the permission up in any way (it ran out, nothing wants it
+any more, the page hidden, frozen or hidden away, a clock jump, the connection or its carrier lost, a revoke) forgets
+the request still open and what wanted it, so its late answer grants nothing and no renewal leaves by itself; nothing
+is asked again until the ack or release went and a key or a prompt asks. A grant answering nothing open goes back and takes any newer request with it, and no grant at or
 below a seq the connection gave back is ever taken: the PC renews under the same seq. The carrier's loss is heard as the
 route goes, before any resume is tried. A socket that closes ends its leases with it: an ack or release still waiting
 for an erase is that connection's and never goes on the next one, whose server may number grants anew. Input the page sends a pane outside its typing (an input row's Enter, the composer) ends the line
 too: the PC takes it as the holder's own, so the lease does not hold it back. A cell of the edited line not awaiting an
 echo that changes (a write the PC never saw), wherever the cursor is, ends it like any guess the screen contradicts;
 that is checked at each draw and before each key's edit, the blank an insert would claim included, so a key typed
-before the frame that shows such a write never takes the changed cells for its own.
+before the frame that shows such a write never takes the changed cells for its own. So is a cursor no guess is moving
+any more that is somewhere else (a direct Left): the next key's edit would land in the wrong place. A key typed while output that
+arrived is not parsed yet ends the line (as an unguessed key does): its edit would rest on a screen older than the
+pane's, and what arrived may be such a write.
+
+What a guess line still cannot see, all of it display only (nothing predicted is ever sent as input):
+
+- A write that leaves the same text in a cell (an `s` typed over with `s`): nothing on the screen contradicts the
+  line, so the guesses stay consistent with what the pane shows.
+- Cells outside the edited line: text right of the line's end plus the one cell an insert claims (a right prompt), and
+  other rows. A change there ends the line only when it changes the prompt left of the line, moves the cursor off its
+  row, or contradicts a guess.
+- Output that arrives after the key but was written to the pty before it: the screen at the key cannot know it, and
+  the first draw after it is parsed judges it.
+- Writers outside Ovis (below): the lease cannot hold them back. A guess drawn after such a write went in stays until
+  the screen contradicts it in a way the checks above can see, or it expires (after four echo round trips, but never
+  sooner than 250 ms or later than 2.5 s);
+  a guess whose cell still shows what it covered, or whose cursor is still moving, may outlive the write's own frame.
+  There is no bound of one link delay.
+- A pause longer than the lease is kept: more than `PROMPT_HOLD_MS` at a fresh prompt, or more than a second mid-line,
+  and the next key asks again and gives its line up; so does a key's echo slower than a grant's life (1.5 s), or a
+  link whose round trip leaves a renewal no time to land.
 
 Stamps only end guesses, and which stamp ends them follows what it says. A known `foreign` stamp ends the guess line as
 its frame arrives. An `unknown` stamp alone ends nothing while the lease holds: the server stamps `unknown` whenever no
@@ -211,8 +258,10 @@ Ovis write is still held at the gate while the lease holds (and the fence covers
 
 One residual remains in the paint mark. The attach batch's delivery deadline (`ATTACH_BATCH_MAX_MS`,
 `apps/host/core/attach-batch.ts`) can end the first paint before hc's `PAINT_END`, so history delayed past it goes out
-unmarked and reads as live output, and a bracketed-paste-on inside it can count as a live prompt. That affects only
-what is drawn and doesn't bypass the first-key witness. Fixing it changes the pinned `AttachBatch`, so it is a gate for
+unmarked and reads as live output, and a bracketed-paste-on inside it can count as a live prompt. A line still needs
+the first-key witness, so it never draws a guess by itself. But if that tail shows a prompt the line editor was seen
+echoing at, in the focused live view, it can now ask for the lease before any key, and keep renewing it for that
+prompt's hold (10 s at most), holding other Ovis writers back by one round trip each. Fixing it changes the pinned `AttachBatch`, so it is a gate for
 turning prediction on by default and needs the owner's approval for that pin then.
 
 The guarantee lives at the write gate, the ledger's hand-off. A sink gets its admission from the hand-off before its

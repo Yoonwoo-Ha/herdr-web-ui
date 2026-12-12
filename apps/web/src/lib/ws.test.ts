@@ -5,6 +5,7 @@ import { backoffDelay, HerdrSocket, markTyped } from "./ws.ts";
 import { sendInOrder } from "./sendInOrder.ts";
 import { nativeTransport, setTransport, type WebSocketLike } from "./transport.ts";
 import { sessionLeases } from "./terminalInput/typingLease.ts";
+import { TYPIST } from "./terminalInput/predict.test-support.ts";
 import type { ClientConnectionTrace, PendingMessage } from "../../../../packages/protocol/protocol.ts";
 import { OUTPUT_STALLED_CLOSE_CODE } from "../../../../packages/protocol/terminal-flow.ts";
 import { RECONNECT_GRACE_MS } from "./reconnectGrace.ts";
@@ -3969,7 +3970,7 @@ it("tells the typing leases the moment the relay carrier drops, before any close
     const erased: string[] = [];
     const detach = leases.attach({ pane: () => "w1:p1", lose: () => { erased.push("w1:p1"); } });
     const lease = leases.lease("w1:p1");
-    lease.typing();
+    lease.typing(TYPIST, true);
     const asked = socket.sent.filter((frame) => frame.type === "lease-request").at(-1);
     socket.receive({ type: "lease-grant", pane_id: "w1:p1", seq: 1, ttl_ms: 1_500, id: asked?.id });
     expect(lease.held()).toBe(true);

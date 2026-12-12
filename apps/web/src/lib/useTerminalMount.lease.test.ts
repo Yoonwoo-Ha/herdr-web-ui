@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { act } from "react";
-import { manualClock } from "./terminalInput/predict.test-support.ts";
+import { manualClock, TYPIST } from "./terminalInput/predict.test-support.ts";
 import { sessionLeases } from "./terminalInput/typingLease.ts";
 import type { HerdrSocket } from "./ws.ts";
 import { PANE, terminalMountHarness } from "./useTerminalMount.fixture.ts";
@@ -75,7 +75,7 @@ describe("typing drawn ahead of its echo under the PC's typing lease", () => {
   it("another pane's grant on the same connection is that pane's: this terminal never gives it back", async () => {
     const { ws, deps, leaseFrames } = await leasedLine();
     const sibling = siblingPane(deps.socketRef.current!);
-    sibling.lease.typing();
+    sibling.lease.typing(TYPIST, true);
     const asked = leaseFrames().filter((frame) => frame.type === "lease-request" && frame.pane_id === P2).at(-1);
     expect(asked).toEqual({ type: "lease-request", pane_id: P2, id: expect.any(Number) });
     await act(async () => { ws.receive({ type: "lease-grant", pane_id: P2, seq: 3, ttl_ms: 1_500, id: asked!.id }); });
@@ -86,7 +86,7 @@ describe("typing drawn ahead of its echo under the PC's typing lease", () => {
   it("another pane's revoke waits for that pane's erase: this terminal never acks it, and keeps its own guess", async () => {
     const { ws, deps, shown, leaseFrames } = await leasedLine();
     const sibling = siblingPane(deps.socketRef.current!);
-    sibling.lease.typing();
+    sibling.lease.typing(TYPIST, true);
     const asked = leaseFrames().filter((frame) => frame.type === "lease-request" && frame.pane_id === P2).at(-1);
     await act(async () => { ws.receive({ type: "lease-grant", pane_id: P2, seq: 3, ttl_ms: 1_500, id: asked?.id }); });
     await act(async () => { ws.receive({ type: "lease-revoke", pane_id: P2, seq: 3 }); });

@@ -9,19 +9,25 @@
  * answers another's grant or revoke. The terminals showing a pane draw its guesses (LeaseDrawer): when its permission
  * goes, each of them erases, and the ack or the release goes once every one of them drew the frame without the guesses.
  *
- * The first key a line editor's guesses could start with asks for a pane's lease; keys renew it once half its time went,
- * one request at a time, each with an id its answer must name. A grant answering anything else grants nothing. A grant
+ * The first key a line editor's guesses could start with asks for a pane's lease, and so does a fresh prompt a terminal
+ * may draw guesses at, so that its first key already holds it. How long it is wanted, and by which terminal, is the
+ * LeaseDemand's (leaseDemand.ts); while it is wanted it is renewed in time, keys or none: once less than half its time or
+ * two of its round trips is left, one request at a time, each with an id its answer must name. Once nothing wants it, it
+ * goes back. A grant answering anything else, or one whose time already ran out when it comes, grants nothing. A grant
  * lasts its `ttl_ms` from this page's send of the request it answers, on the elapsed clock, checked each time a guess
- * would be drawn: so the page's permission always ends before the PC's count of it. Giving the permission up in any way
- * (it ran out, a pause in typing, the page put away, the connection or its carrier lost, a revoke) forgets the request
- * still open, and nothing is asked again until the ack or release went; a request unanswered past a grant's life is given
- * up too. The page put away (hidden, frozen, hidden away), the elapsed and wall clocks parting (the elapsed one may stand
- * still while the page sleeps), and the connection or its carrier lost end every permission at once.
+ * would be drawn and before each renewal: so the page's permission always ends before the PC's count of it, whatever
+ * keeps it wanted, and one whose clocks parted is given back, never renewed. Giving the permission up in any way (it ran
+ * out, nothing wants it any more, the page put away, the clocks parted, the connection or its carrier lost, a revoke)
+ * forgets the request still open and what wanted it, and nothing is asked again until the ack or release went and a key
+ * or a prompt asks; a request unanswered past a grant's life is given up too. The page put away (hidden, frozen, hidden
+ * away), the elapsed and wall clocks parting (the elapsed one may stand still while the page sleeps), and the connection
+ * or its carrier lost end every permission at once.
  */
 import type { LeaseClientFrame, LeaseServerFrame } from "../../../../../packages/protocol/typing-lease.ts";
 import type { ServerMessage } from "../../../../../packages/protocol/protocol.ts";
 import type { CarrierNotice } from "../connectionState.ts";
 import { pageTimers, type ReadTimers } from "../secretScreen.ts";
+import { GRANT_LIFE_MS, LeaseDemand, type LeaseWant } from "./leaseDemand.ts";
 
 /** the elapsed clock (`now`) the permission is counted on, and the wall clock it is checked against */
 export interface LeaseTimers extends ReadTimers { wall(): number }
@@ -47,11 +53,6 @@ export interface LeaseLink {
 
 /** how far the elapsed and wall clocks may part between a send and a use before the elapsed one is not trusted */
 const CLOCK_SLIP_MS = 100;
-/** the lease goes back once no key came for this long */
-export const LEASE_IDLE_MS = 1_000;
-/** a request unanswered this long is given up: a grant timed from its send would have little or none of its life left
- *  (the PC's LEASE_TTL_MS is 1.5 s), and an answer its carrier lost never comes */
-const ASK_LIMIT_MS = 1_500;
 /** request ids, unique across every pane, terminal and connection of the page */
 let lastId = 0;
 
@@ -76,7 +77,12 @@ export class TypingLease {
    */
   private given = 0;
   private expiry: unknown = null;
-  private idle: unknown = null;
+  /** which terminals want the lease, and until when */
+  private readonly demand = new LeaseDemand(this);
+  /** the smoothed time from this lease's requests to their grants: renewals leave early enough to land in time */
+  private rtt: number | null = null;
+  /** gives the lease back once nothing wants it, and renews the one held in time while something does */
+  private keeper: unknown = null;
 
   constructor(readonly pane: string, private readonly ports: PanePorts, private readonly timers: LeaseTimers) {}
 
@@ -89,21 +95,28 @@ export class TypingLease {
     return false;
   }
 
-  /** a key the line editor's guesses start or go on with: asks for the lease, or renews it once half its time went */
-  typing(): void {
-    if (this.idle !== null) this.timers.clearTimeout(this.idle);
-    this.idle = this.timers.setTimeout(() => { this.idle = null; this.giveBack(); }, LEASE_IDLE_MS);
-    if (this.going !== null) return;
+  /** a key `by` sent: one that `asks` (the line editor's guesses start or go on with it) asks for the lease or renews it */
+  typing(by: LeaseWant, asks: boolean): void {
     const now = this.timers.now();
-    if (this.asked !== null) {
-      if (now - this.asked.at < ASK_LIMIT_MS) return;
-      this.asked = null;
-    }
-    const grant = this.grant;
-    if (grant !== null && now < (grant.from.at + grant.until) / 2) return;
-    const sent: Sent = { id: ++lastId, at: now, wall: this.timers.wall() };
-    if (this.ports.send({ type: "lease-request", pane_id: this.pane, id: sent.id })) this.asked = sent;
+    if (this.demand.key(by, now, asks)) this.ask(now);
+    this.keep();
   }
+
+  /** `by` saw its latest key echoed */
+  echoed(by: LeaseWant): void {
+    this.demand.echoed(by, this.timers.now());
+    this.keep();
+  }
+
+  /** `by` shows a fresh prompt: asks for the lease ahead of its first key there */
+  prompted(by: LeaseWant): void {
+    const now = this.timers.now();
+    if (this.demand.prompt(by, now)) this.ask(now);
+    this.keep();
+  }
+
+  /** a terminal may have stopped qualifying: what is wanted is weighed again now */
+  recheck(): void { this.keep(); }
 
   receive(frame: LeaseServerFrame): void {
     switch (frame.type) {
@@ -128,8 +141,6 @@ export class TypingLease {
 
   /** the connection closed: the guesses go, and nothing is sent, as the PC already ended every lease of it */
   closed(): void {
-    if (this.idle !== null) this.timers.clearTimeout(this.idle);
-    this.idle = null;
     this.going = null;
     const held = this.grant !== null;
     this.forget();
@@ -138,8 +149,6 @@ export class TypingLease {
 
   /** nobody draws the pane's guesses any more: the lease goes back at once */
   dispose(): void {
-    if (this.idle !== null) this.timers.clearTimeout(this.idle);
-    this.idle = null;
     const grant = this.grant;
     this.forget();
     if (grant !== null) this.ports.send({ type: "lease-release", pane_id: this.pane, seq: grant.seq });
@@ -149,16 +158,20 @@ export class TypingLease {
     const sent = this.asked;
     if (sent !== null && frame.id === sent.id) {
       this.asked = null;
-      if (!this.slipped(sent) && frame.seq > this.given) {
+      const now = this.timers.now();
+      if (!this.slipped(sent) && frame.seq > this.given && now < sent.at + frame.ttl_ms) {
         this.disarm();
+        this.rtt = this.rtt === null ? now - sent.at : this.rtt * 7 / 8 + (now - sent.at) / 8;
         const grant: Grant = { seq: frame.seq, from: sent, until: sent.at + frame.ttl_ms };
         this.grant = grant;
         this.expiry = this.timers.setTimeout(() => { this.expiry = null; if (this.grant === grant) this.giveBack(); },
-          Math.max(0, grant.until - this.timers.now()));
+          Math.max(0, grant.until - now));
+        // nothing may want it any more (the terminal that asked stopped qualifying while it was asked for): it goes back
+        this.keep();
         return;
       }
     }
-    // anything else grants nothing. A grant neither held here nor given back already goes back now, and a request still
+    // anything else grants nothing, a grant already run out when it comes included. A grant neither held here nor given back already goes back now, and a request still
     // open goes with it: the PC may renew this very seq for it before the release arrives, and the next request leaves
     // after the release
     if (frame.seq === this.grant?.seq || frame.seq <= this.given) return;
@@ -185,11 +198,59 @@ export class TypingLease {
     });
   }
 
-  /** no grant and no request open: what was asked before can grant nothing now */
+  /** no grant, no request open, and nothing wanting one: what was asked before can grant nothing now */
   private forget(): void {
     this.grant = null;
     this.asked = null;
     this.disarm();
+    this.demand.clear();
+    if (this.keeper !== null) this.timers.clearTimeout(this.keeper);
+    this.keeper = null;
+  }
+
+  /** asks for the lease, or renews the one held once its renewal is due; one request at a time, none while one goes back */
+  private ask(now: number): void {
+    if (this.going !== null) return;
+    // a grant that ran out, or whose clocks parted, is given back with what wanted it: never renewed
+    if (this.grant !== null && !this.held()) return;
+    if (this.asked !== null) {
+      if (now - this.asked.at < GRANT_LIFE_MS) return;
+      this.asked = null;
+    }
+    const grant = this.grant;
+    if (grant !== null && now < this.renewal(grant)) return;
+    const sent: Sent = { id: ++lastId, at: now, wall: this.timers.wall() };
+    if (this.ports.send({ type: "lease-request", pane_id: this.pane, id: sent.id })) this.asked = sent;
+  }
+
+  /** when a renewal of `grant` leaves: less than half its life left, or less than two round trips, whichever comes first */
+  private renewal(grant: Grant): number {
+    return grant.until - Math.max((grant.until - grant.from.at) / 2, 2 * (this.rtt ?? 0));
+  }
+
+  /**
+   * One timer: the lease goes back once nothing wants it (what no longer qualifies let go first), and the one held is
+   * renewed in time until then (a renewal due already leaves now; one that could not leave waits for a key, as the
+   * connection is down).
+   */
+  private keep(): void {
+    if (this.keeper !== null) this.timers.clearTimeout(this.keeper);
+    this.keeper = null;
+    const now = this.timers.now();
+    const until = this.demand.until();
+    if (now >= until) {
+      this.giveBack();
+      return;
+    }
+    const grant = this.grant;
+    if (grant !== null) {
+      this.ask(now);
+      // it ran out or its clocks parted: given back with what wanted it
+      if (this.grant !== grant) return;
+    }
+    const renew = grant !== null && this.asked === null && this.going === null ? this.renewal(grant) : Infinity;
+    this.keeper = this.timers.setTimeout(() => { this.keeper = null; this.keep(); },
+      Math.max(0, Math.min(until, renew > now ? renew : Infinity) - now));
   }
 
   private disarm(): void {

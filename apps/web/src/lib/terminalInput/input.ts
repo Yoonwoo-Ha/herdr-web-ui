@@ -173,6 +173,7 @@ export class TerminalInput {
       lifetime: () => host.predictionLifetime?.() ?? 0,
       shared: () => host.predictionShared?.() ?? false,
       lineEditorStarted: () => host.lineEditorStarted?.() ?? 0,
+      focused: () => doc.activeElement === textarea,
       typists: () => host.predictionTypists?.() ?? 0,
       untyped: () => host.predictionUntyped?.() ?? 0,
       lease: () => host.predictionLease?.() ?? null,
