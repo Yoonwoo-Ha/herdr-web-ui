@@ -591,56 +591,73 @@ export function createServer(
     peer: { kind: "socket" },
     services,
   });
-  const server = Bun.serve<SocketData>({
-    port: options.port ?? (envPort ? Number(envPort) : DEFAULT_PORT),
-    hostname,
-    maxRequestBodySize: BUN_BODY_CEILING,
+  const listeners: Bun.Server<SocketData>[] = [];
+  async function stopHost(stopBridges?: () => void): Promise<void> {
+    accountMove?.stop();
+    accountMailbox.stop();
+    accountRows?.stop();
+    devices.stop();
+    void ovisRelay.shutdown();
+    settlePortalStartup({ ok: false, error: new Error("Server stopped before Portal startup cleanup completed") });
+    const stoppingMachines = core.stop(() => {
+      clearInterval(draftTimer);
+      openCodeState.clear();
+      stopBridges?.();
+    });
+    piReader.close();
+    stopPinBridge?.stop();
+    void usageLogin.stopAll();
+    void shellAgents.stop();
+    useApprovalHub(null);
+    codexServers.stop();
+    approvals.stop();
+    agentDetector.close();
+    for (const listener of listeners) void listener.stop(true);
+    await Promise.all([seen.close(), stoppingMachines]);
+  }
 
-    fetch: (request, bunServer) => handleRequest(request, socketContext(bunServer)),
-
-    websocket: core.websocket,
-  });
-  let ipv6: Bun.Server<SocketData> | null = null;
-  if (ipv6Loopback) {
-    try {
-      ipv6 = Bun.serve<SocketData>({
+  let server: Bun.Server<SocketData>;
+  try {
+    server = Bun.serve<SocketData>({
+      port: options.port ?? (envPort ? Number(envPort) : DEFAULT_PORT),
+      hostname,
+      maxRequestBodySize: BUN_BODY_CEILING,
+      fetch: (request, bunServer) => handleRequest(request, socketContext(bunServer)),
+      websocket: core.websocket,
+    });
+    listeners.push(server);
+    if (ipv6Loopback) {
+      listeners.push(Bun.serve<SocketData>({
         hostname: "::1", port: server.port!, maxRequestBodySize: BUN_BODY_CEILING,
         fetch: (request, bunServer) => handleRequest(request, socketContext(bunServer)),
         websocket: core.websocket,
-      });
-    } catch (error) {
-      void server.stop(true);
-      core.stop(() => clearInterval(draftTimer))?.catch((stopError: unknown) => console.warn(`machines: not stopped after a failed start: ${stopError instanceof Error ? stopError.message : String(stopError)}`));
-      piReader.close();
-      throw error;
+      }));
     }
-  }
-  // the machine profile's local owner: the caller on <state folder>/serve.sock, which only this account (and
-  // root) can connect to. Bun gives a socket the umask's mode: it is made under 077, the owner's umask comes
-  // back for everything made afterwards, and the file is 0600 before anything is served
-  let ownerListener: Bun.Server<SocketData> | null = null;
-  if (options.profile === "machine") {
-    const path = ownerSocketPath(stateDir);
-    const umask = process.umask(0o077);
-    try {
-      ownerListener = Bun.serve<SocketData>({
-        unix: path, maxRequestBodySize: BUN_BODY_CEILING,
-        // a request with no Host (HTTP/1.0) names no host at all: refused like any other that is not exactly localhost
-        fetch: (request, bunServer) => request.headers.has("host")
-          ? handleRequest(request, { ...socketContext(bunServer), get port() { return server.port; }, ownerSocket: true })
-          : machineUnauthorized(new URL(request.url, "http://localhost").pathname),
-        websocket: core.websocket,
-      });
-      chmodSync(path, 0o600);
-    } catch (error) {
-      void ownerListener?.stop(true);
-      void server.stop(true);
-      core.stop(() => clearInterval(draftTimer))?.catch((stopError: unknown) => console.warn(`machines: not stopped after a failed start: ${stopError instanceof Error ? stopError.message : String(stopError)}`));
-      piReader.close();
-      throw new Error(`The machine profile cannot serve its owner on ${path} (${(error as NodeJS.ErrnoException).code ?? (error instanceof Error ? error.message : String(error))})`, { cause: error });
-    } finally {
-      process.umask(umask);
+    // the machine profile's local owner: the caller on <state folder>/serve.sock, which only this account (and
+    // root) can connect to. Bun gives a socket the umask's mode: it is made under 077, the owner's umask comes
+    // back for everything made afterwards, and the file is 0600 before anything is served
+    if (options.profile === "machine") {
+      const path = ownerSocketPath(stateDir);
+      const umask = process.umask(0o077);
+      try {
+        listeners.push(Bun.serve<SocketData>({
+          unix: path, maxRequestBodySize: BUN_BODY_CEILING,
+          // a request with no Host (HTTP/1.0) names no host at all: refused like any other that is not exactly localhost
+          fetch: (request, bunServer) => request.headers.has("host")
+            ? handleRequest(request, { ...socketContext(bunServer), get port() { return server.port; }, ownerSocket: true })
+            : machineUnauthorized(new URL(request.url, "http://localhost").pathname),
+          websocket: core.websocket,
+        }));
+        chmodSync(path, 0o600);
+      } catch (error) {
+        throw new Error(`The machine profile cannot serve its owner on ${path} (${(error as NodeJS.ErrnoException).code ?? (error instanceof Error ? error.message : String(error))})`, { cause: error });
+      } finally {
+        process.umask(umask);
+      }
     }
+  } catch (error) {
+    void stopHost().catch((stopError: unknown) => console.warn("Host cleanup failed after a listen error:", stopError));
+    throw error;
   }
 
   // listening: the runtime's default is read now, or once the launcher has taken this server (index.ts calls up again)
@@ -831,15 +848,7 @@ export function createServer(
     },
     stop() {
       services.runtimeMove?.stop();
-      accountMove?.stop();
-      accountMailbox.stop();
-      accountRows?.stop();
-      devices.stop();
-      void ovisRelay.shutdown();
-      settlePortalStartup({ ok: false, error: new Error("Server stopped before Portal startup cleanup completed") });
-      const stoppingMachines = core.stop(() => {
-        clearInterval(draftTimer);
-        openCodeState.clear();
+      const stopped = stopHost(() => {
         void options.portal?.shutdown();
         registration?.close();
         bridgeChannel?.stop();
@@ -848,18 +857,7 @@ export function createServer(
         closeCodexDaemonSources();
         releaseOpenCodeNative();
       });
-      piReader.close();
-      stopPinBridge?.stop();
-      void usageLogin.stopAll();
-      void shellAgents.stop();
-      useApprovalHub(null);
-      codexServers.stop();
-      approvals.stop();
       useTerminalCommandDeps(null);
-      agentDetector.close();
-      void server.stop(true);
-      void ipv6?.stop(true);
-      void ownerListener?.stop(true);
       stopBindingWatch?.();
       stopRelayAccountWatch?.();
       confirmListener?.stop();
@@ -869,7 +867,7 @@ export function createServer(
       releaseFilePool();
       releaseCommandHistory();
       requestLog.close();
-      return Promise.all([seen.close(), stoppingMachines]).then(() => undefined);
+      return stopped;
     },
   };
 }
