@@ -306,6 +306,8 @@ work waits above the input card and goes to the agent's next turn; **↑ Send no
 and X discards it. A lost connection pauses that delivery: check the terminal, then send or discard.
 A message is never pasted over text typed in Claude Code's own input box.
 
+See [Control an agent in an Ovis pane](sdk-sessions.md) for the SDK, CLI and MCP commands.
+
 ## Subscription usage
 
 The strip beside the **Settings** gear shows the plan limits of the AI tools signed in on the PC the app's server runs on: for each account its provider's logo and one limit, what is left of its 5-hour session by default, or its week, or the share used, as chosen in Settings (red from 80% used). As many accounts show as the row has room for, the rest as `+N`. Tap it for every limit (5-hour session, week, month, per model where a plan has them) and when each starts over. On a local desktop pane, the composer also shows the agent's provider's limit in short. It is off until you turn it on in **Settings → Usage → Plan limits**: turning it on sends the sign-ins on the server's PC to each provider's usage endpoint (Antigravity's own CLI asks for its limits instead).

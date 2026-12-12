@@ -1,13 +1,10 @@
 import type { MachineRoster } from "../protocol/machines.ts";
 import { type AgentsApi, createAgentsApi } from "./agents.ts";
 import { OvisError, assertKnownKeys, toOvisError } from "./errors.ts";
-import { type OvisEventStream, type OvisEventsOptions, openOvisEvents } from "./events.ts";
-import { type FapLink } from "./fap-client.ts";
-import { type FilesApi, createFilesApi } from "./files.ts";
-import { type TerminalsApi, createTerminalsApi } from "./terminals.ts";
-import { type FapLinkMode, type OvisTransport, assertValidMachineId, requestJson } from "./transport.ts";
-import { type UsageApi, createUsageApi } from "./usage.ts";
-import { type WorkspacesApi, createWorkspacesApi } from "./workspaces.ts";
+import { type OvisEventStream, type OvisEventsOptions } from "./events.ts";
+import type { FapLink, FapLinkMode } from "./fap-client.ts";
+import { createNativeClient, type NativeClient } from "./core.ts";
+import { type OvisTransport, assertValidMachineId, requestJson } from "./transport.ts";
 
 export interface ListMachinesOptions {
   readonly verifySourceBoot?: string | undefined;
@@ -42,14 +39,9 @@ export interface FanoutResult<T> {
   readonly skipped: readonly FanoutSkipped[];
 }
 
-export interface MachineClient extends AsyncDisposable {
+export interface MachineClient extends NativeClient, AsyncDisposable {
   readonly id: string;
   readonly agents: AgentsApi;
-  readonly terminals: TerminalsApi;
-  readonly workspaces: WorkspacesApi;
-  readonly files: FilesApi;
-  readonly usage: UsageApi;
-  events(options?: OvisEventsOptions): OvisEventStream;
   fapLink(mode?: FapLinkMode): FapLink;
   close(): Promise<void>;
 }
@@ -77,26 +69,14 @@ export interface MachineClientFactoryDeps {
 
 /** Creates a machine-scoped client view sharing the parent transport and FAP link lifecycle. */
 export function createMachineClient(id: string, deps: MachineClientFactoryDeps): MachineClient {
-  const normalizedId = assertValidMachineId(id);
-  const scopeId = normalizedId === "local" ? undefined : normalizedId;
-
-  const agents = createAgentsApi(() => deps.getFapLink(scopeId));
-  const terminals = createTerminalsApi(deps.transport, scopeId);
-  const workspaces = createWorkspacesApi(deps.transport, scopeId);
-  const files = createFilesApi(deps.transport, scopeId);
-  const usage = createUsageApi(deps.transport, scopeId);
-
+  const native = createNativeClient({ transport: deps.transport }, id);
+  const scopeId = native.id === "local" ? undefined : native.id;
   const close = (): Promise<void> => deps.closeFapLink(scopeId);
-
   return {
-    id: normalizedId,
-    agents,
-    terminals,
-    workspaces,
-    files,
-    usage,
-    events(options?: OvisEventsOptions): OvisEventStream {
-      return deps.trackEventStream(openOvisEvents(deps.transport, scopeId, options));
+    ...native,
+    agents: createAgentsApi(() => deps.getFapLink(scopeId)),
+    events(options?: OvisEventsOptions) {
+      return deps.trackEventStream(native.events(options));
     },
     fapLink(mode?: FapLinkMode): FapLink {
       return deps.getFapLink(scopeId, mode);

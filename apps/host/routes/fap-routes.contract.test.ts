@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createAgentsApi, createOvisLink } from "../../../packages/sdk/fap.ts";
 import { createServer, type ServerInstance } from "../index.ts";
 import * as fapBridge from "../services/fap/bridge.ts";
 import { MAX_SESSIONS } from "./fap-routes.ts";
@@ -108,6 +109,19 @@ describe("the /ws routes keep today's answers", () => {
 });
 
 describe("/ws/fap", () => {
+  it("lets an SDK orchestrator inspect panes and real FAP threads through one read link", async () => {
+    const link = createOvisLink({ url: `http://127.0.0.1:${app.port}`, token: "owner-token" });
+    try {
+      expect(await link.hello()).toMatchObject({ access: "read" });
+      expect(await createAgentsApi(() => link).list()).toMatchObject({ kind: "ok", threads: [{ name: "codex-c1" }] });
+      expect(await link.call("ovis_session_list", {})).toMatchObject({ kind: "ok", value: expect.any(Array) });
+      expect(await link.call("ovis_session_send", { paneId: "p", message: "hi" }))
+        .toMatchObject({ kind: "error", error: { code: "scope_denied" } });
+    } finally {
+      await link.close();
+    }
+  });
+
   it("refuses signed out 401; drive and owner get operate; watch gets server-enforced read mode even with ?mode=operate", async () => {
     expect(await upgradeAnswer("/ws/fap", "signed out")).toEqual({ status: 401, code: "unauthorized" });
     for (const caller of ["drive", "owner"] as const) {

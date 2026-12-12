@@ -17,6 +17,8 @@ const EXPECTED_PASSIVE_READ_ONLY_TOOLS = [
   "agents.read",
   "files.search_conversation",
   "machines.list",
+  "sessions.list",
+  "sessions.read",
   "terminals.list",
   "terminals.read",
   "workspaces.list",
@@ -307,6 +309,25 @@ describe("ovis sdk CLI", () => {
     expect(captured.auth).toBe("Device dev-tok-9");
     expect(captured.url).toContain("/api/pane/input");
     expect(JSON.parse(captured.body)).toEqual({ pane_id: "w1:p1", text: "ls -la" });
+  });
+
+  it("reads a remote native session page with CLI flags in read-only mode", async () => {
+    const page = { source: "codex-transcript", turns: [], cursor: "older" };
+    const requests: URL[] = [];
+    const createClient = makeFakeFetchClient((url) => {
+      requests.push(new URL(url));
+      return Response.json(page);
+    });
+    const read = await runCaptured([
+      "call", "sessions.read", "--read-only", "--machine-id", "pc2", "--pane-id", "w1:p2",
+      "--prompts", "3", "--before", "page+2", "--since", "page+1",
+    ], { createClient });
+    expect(read.code).toBe(0);
+    expect(JSON.parse(read.stdout)).toEqual(page);
+    expect(requests.map((url) => url.pathname)).toEqual(["/api/machines/pc2/pane/conversation"]);
+    expect(Object.fromEntries(requests[0]!.searchParams)).toEqual({
+      pane_id: "w1:p2", prompts: "3", before: "page+2", since: "page+1",
+    });
   });
 
   it("coerces integer and array flags and rejects invalid arguments", async () => {

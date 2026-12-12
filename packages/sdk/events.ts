@@ -4,8 +4,7 @@ import { OvisError, assertKnownKeys } from "./errors.ts";
 import {
   type OvisTransport,
   type OvisWebSocketLike,
-  machinePath,
-  requestJson,
+  readSnapshot,
   wsEventsPath,
 } from "./transport.ts";
 
@@ -93,16 +92,11 @@ export function openOvisEvents(
     resyncing = true;
     resyncController = new AbortController();
     const resyncSignal = resyncController.signal;
-    const resyncPath = machinePath(role === "observe" ? "/api/session/passive" : "/api/session", machineId);
-    void requestJson<{ snapshot: SessionSnapshot }>(
-      transport,
-      resyncPath,
-      { method: "GET", signal: resyncSignal },
-    )
-      .then((data) => {
+    void readSnapshot(transport, machineId, { passive: role === "observe", signal: resyncSignal })
+      .then((snapshot) => {
         resyncing = false;
         if (closed) return;
-        const snapshotEvent: OvisEvent = { kind: "snapshot", snapshot: data.snapshot };
+        const snapshotEvent: OvisEvent = { kind: "snapshot", snapshot };
         if (queue.length >= maxQueue) {
           // Keep any trailing missed marker and replace stale backlog with the fresh snapshot.
           const last = queue[queue.length - 1];

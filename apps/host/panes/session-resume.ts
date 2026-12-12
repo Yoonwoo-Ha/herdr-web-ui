@@ -1,16 +1,10 @@
 import type { AgentSessionInfo, PaneInfo } from "../../../packages/protocol/runtime-api.ts";
-import type { SessionHistoryAgent } from "../../../packages/protocol/protocol.ts";
+import { STORED_SESSION_ARG, STORED_SESSION_ID, type SessionHistoryAgent } from "../../../packages/protocol/session-history.ts";
+
+export { STORED_SESSION_ARG, STORED_SESSION_ID };
 
 export const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/;
 const FILE_ID = /(?:^|[_-])([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.jsonl$/i;
-export const STORED_SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/;
-
-/** The exact-id CLI forms used by Earlier sessions and runtime moves. */
-export const STORED_SESSION_ARG: Readonly<Record<SessionHistoryAgent, string>> = {
-  claude: "--resume", codex: "resume", pi: "--session", omp: "--resume", gjc: "--resume",
-  cmd: "--session", omo: "--session-id", opencode: "--session", hermes: "--resume",
-  grok: "--resume", agy: "--conversation", devin: "--resume",
-};
 
 export function storedSessionOfLaunch(harness: string, args: readonly string[]): string | null {
   if (!Object.hasOwn(STORED_SESSION_ARG, harness)) return null;

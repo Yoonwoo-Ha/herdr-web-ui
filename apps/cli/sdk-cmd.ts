@@ -214,7 +214,7 @@ export function sdkHelp(subcommand?: string): string {
         "  --token-env <ENV>        Read bearer token from environment variable ENV",
         "  --device-token <tok>     Device token (default: $OVIS_DEVICE_TOKEN)",
         "  --device-token-env <ENV> Read device token from environment variable ENV",
-        "  --read-only              Refuse mutating (write) tool invocations",
+        "  --read-only              Allow only passive reads",
         "  --                       Treat all following --key flags as tool arguments",
         "  -h, --help               Show this help",
         "",
@@ -223,7 +223,8 @@ export function sdkHelp(subcommand?: string): string {
       return [
         "Usage: ovis sdk <command> [arguments]",
         "",
-        "Inspect and invoke Ovis SDK surface tools over an existing Ovis host.",
+        "Inspect and invoke SDK tools on an existing Ovis host.",
+        "Use sessions.* for native Ovis agent panes and agents.* for FAP threads.",
         "",
         "Commands:",
         "  list [--read-only] [--json]               List available SDK tools",

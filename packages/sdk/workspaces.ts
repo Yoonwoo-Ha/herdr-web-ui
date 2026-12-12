@@ -1,5 +1,5 @@
 import type { PaneSplit, SplitPaneDirection } from "../protocol/pane-layout.ts";
-import type { HerdrWorkspace, SessionSnapshot } from "../protocol/protocol.ts";
+import type { HerdrWorkspace } from "../protocol/protocol.ts";
 import type {
   TabCreated,
   WorkspaceCreated,
@@ -8,7 +8,7 @@ import type {
   WorktreeRemoved,
 } from "../protocol/workspace-lifecycle.ts";
 import { OvisError, assertKnownKeys } from "./errors.ts";
-import { type OvisTransport, machinePath, requestJson, sendJson } from "./transport.ts";
+import { type OvisTransport, machinePath, readSnapshot, requestJson, sendJson } from "./transport.ts";
 
 export interface WorkspaceAgentLaunch {
   readonly kind: string;
@@ -161,12 +161,7 @@ export function createWorkspacesApi(transport: OvisTransport, machineId?: string
       if (options !== undefined) {
         assertKnownKeys(options as unknown as Record<string, unknown>, LIST_KEYS, "workspaces.list");
       }
-      const passive = options?.passive ?? true;
-      // a remote PC's passive roster goes through the proxy's passive route, which refuses rather than reading actively
-      const sessionPath = pathOf(passive ? "/api/session/passive" : "/api/session");
-      const init: RequestInit = { method: "GET", ...(options?.signal !== undefined ? { signal: options.signal } : {}) };
-      const body = await requestJson<{ snapshot: SessionSnapshot }>(transport, sessionPath, init);
-      return body.snapshot.workspaces;
+      return (await readSnapshot(transport, machineId, options)).workspaces;
     },
     create(options?: CreateWorkspaceOptions): Promise<WorkspaceCreated> {
       if (options !== undefined) {

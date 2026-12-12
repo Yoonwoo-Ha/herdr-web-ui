@@ -19,6 +19,23 @@ function readSource(file: string): string {
 }
 
 describe("@ovis/sdk boundaries", () => {
+  it("bundles the native client without FAP or a background agent runtime", async () => {
+    const imports = new Set<string>();
+    const build = await Bun.build({
+      entrypoints: [join(SDK_DIR, "core.ts")],
+      target: "browser",
+      plugins: [{
+        name: "native-client-imports",
+        setup(builder) {
+          builder.onLoad({ filter: /\.ts$/ }, ({ path }) => { imports.add(path.split("\\").join("/")); });
+        },
+      }],
+    });
+    expect(build.success).toBe(true);
+    expect([...imports].some(path => path.endsWith("/sdk/sessions.ts"))).toBe(true);
+    expect([...imports].filter(path => /\/(fap-link\/|sdk\/(agents|fap[^/]*)\.ts$)/.test(path))).toEqual([]);
+  });
+
   it("declares zero external runtime dependencies", () => {
     const manifest = JSON.parse(readFileSync(join(SDK_DIR, "package.json"), "utf8")) as {
       dependencies?: Record<string, string>;

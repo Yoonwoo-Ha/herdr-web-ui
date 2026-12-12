@@ -5,13 +5,14 @@ import { AGENT_HELLO_MS } from "../protocol/agent-link.ts";
 import { OvisError } from "./errors.ts";
 import {
   FAP_HELLO_TIMEOUT_MS,
+  type FapAnySocketPath,
   FAP_WIRE,
   LinkUnavailableError,
   StreamEndedError,
   createFapLink,
   createFapSupport,
 } from "./fap-client.ts";
-import type { FapAnySocketPath, OvisWebSocketLike } from "./transport.ts";
+import type { OvisWebSocketLike } from "./transport.ts";
 
 class FakeSocket implements OvisWebSocketLike {
   readonly CONNECTING = 0 as const;

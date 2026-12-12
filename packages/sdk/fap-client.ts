@@ -12,18 +12,38 @@ import type {
 } from "../fap-link/link.ts";
 import { AGENT_HELLO_MS } from "../protocol/agent-link.ts";
 import type {
+  FapSocketPath,
   SocketErrorCode,
   SocketErrorData,
   SocketHello,
   Unavailable,
 } from "../fap-link/socket.ts";
 import { OvisError } from "./errors.ts";
-import {
-  type FapAnySocketPath,
-  type FapLinkMode,
-  type OvisWebSocketLike,
-  fapSocketPath,
-} from "./transport.ts";
+import { assertValidMachineId, type OvisWebSocketLike } from "./transport.ts";
+
+export type FapLinkMode = "operate" | "read";
+export type FapOperateSocketPath = FapSocketPath;
+export type FapReadSocketPath = "/ws/fap?mode=read";
+export type FapAnySocketPath = FapOperateSocketPath | FapReadSocketPath;
+
+/** Returns `/ws/fap` (or `/ws/fap?mode=read` in read mode) for the local host; refuses non-local `machineId`. */
+export function fapSocketPath(machineId?: string, mode?: "operate"): FapOperateSocketPath;
+export function fapSocketPath(machineId: string | undefined, mode: "read"): FapReadSocketPath;
+export function fapSocketPath(machineId?: string, mode?: FapLinkMode): FapAnySocketPath;
+export function fapSocketPath(machineId?: string, mode: FapLinkMode = "operate"): FapAnySocketPath {
+  const normalized = machineId === undefined || machineId === "local" ? undefined : assertValidMachineId(machineId);
+  if (normalized !== undefined) {
+    throw new OvisError({
+      kind: "unsupported",
+      code: "remote_fap_unsupported",
+      message: `Remote FAP agent links are not supported for machine "${normalized}"; FAP is local-only.`,
+      hint: "Connect directly to the target host or target the local machine for FAP agent operations.",
+      retryable: false,
+      details: { machineId: normalized },
+    });
+  }
+  return mode === "read" ? "/ws/fap?mode=read" : "/ws/fap";
+}
 
 /** Initial credit window and top-up threshold per the FAP link specification (64 / 32). */
 const WINDOW = 64;

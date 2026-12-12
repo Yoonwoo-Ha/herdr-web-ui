@@ -3,11 +3,12 @@ import type {
   EventVocabulary,
   Json,
   JsonObject,
+  Link,
   Result,
   StopSignal,
 } from "../fap-link/link.ts";
 import { OvisError, assertKnownKeys, fromFapError } from "./errors.ts";
-import { type FapLink, StreamEndedError } from "./fap-client.ts";
+import { StreamEndedError } from "./fap-client.ts";
 
 export interface FapCallOptions {
   readonly signal?: StopSignal | undefined;
@@ -253,7 +254,7 @@ function unwrapFapResult(result: Result): JsonObject {
   return result;
 }
 
-function isJsonObject(value: unknown): value is JsonObject {
+export function isJsonObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -321,7 +322,7 @@ function assertEnumValue<T extends string>(
 }
 
 /** Creates the FAP-backed `AgentsApi` for a local client. */
-export function createAgentsApi(getFapLink: () => FapLink): AgentsApi {
+export function createAgentsApi(getFapLink: () => Link): AgentsApi {
   const invoke = async (op: string, params: JsonObject, signal?: StopSignal): Promise<JsonObject> => {
     const link = getFapLink();
     const limits = signal !== undefined ? { signal } : undefined;

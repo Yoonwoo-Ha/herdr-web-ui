@@ -65,7 +65,8 @@ const HOST_ERROR_CODES: ReadonlySet<string> = new Set([
   "machine_offline", "watch_roster_unsupported", "pc_update_required", "invalid_query", "invalid_arguments",
   "method_not_allowed", "stale_revision", "file_busy", "pane_not_found", "conflict",
   // the SDK's own name for a terminal refusal that came without a code
-  "submit_refused",
+  "submit_refused", "agent_not_ready", "agent_blocked", "pasted_not_sent", "submit_changed", "pending_target_changed",
+  "no_model_control", "model_in_terminal", "invalid_model_choice", "model_change_failed", "session_history_busy", "session_in_use",
 ]);
 
 /** An upstream code that is safe to show: one the protocol defines. A secret-shaped identifier never passes. */
@@ -250,7 +251,7 @@ export function fromHttpError(status: number, body: unknown, fallbackMessage?: s
   let kind: OvisErrorKind;
   if (code === "writes_held") {
     kind = "writes_held";
-  } else if (code === "unsupported" || code === "unsupported_platform" || status === 501) {
+  } else if (code === "unsupported" || code === "unsupported_platform" || code === "no_model_control" || code === "model_in_terminal" || status === 501) {
     kind = "unsupported";
   } else if (code === "timeout" || status === 408 || status === 504) {
     kind = "timeout";

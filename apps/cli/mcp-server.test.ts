@@ -13,6 +13,8 @@ const EXPECTED_PASSIVE_READ_ONLY_TOOLS = [
   "agents.read",
   "files.search_conversation",
   "machines.list",
+  "sessions.list",
+  "sessions.read",
   "terminals.list",
   "terminals.read",
   "workspaces.list",
@@ -244,6 +246,35 @@ describe("MCP JSON-RPC 2.0 handler & surface filtering", () => {
     expect(parseError.error.code).toBe(-32700);
 
     await client.close();
+  });
+
+  it("exposes native session tools separately from FAP and filters them before dispatch", async () => {
+    const requests: unknown[] = [];
+    const changed = { via: "codex", current: { model: "m1", effort: "high" }, models: [], efforts: [], applied: true };
+    await using client = makeFakeClient((url, init) => {
+      requests.push({ path: new URL(url).pathname, method: init?.method, body: JSON.parse(typeof init?.body === "string" ? init.body : "") });
+      return Response.json(changed);
+    });
+    const options = { client, only: ["sessions.*"] };
+    const watch = createMcpHandler({ ...options, readOnly: true });
+    expect(watch.tools.map((tool) => tool.name)).toEqual(["sessions.list", "sessions.read"]);
+    const call = {
+      jsonrpc: "2.0", id: 1, method: "tools/call",
+      params: { name: "sessions.set_reasoning", arguments: { machineId: "pc2", paneId: "w1:p2", effort: "high" } },
+    };
+    const blocked = (await watch.handleMessage(call)) as JsonRpcSuccessResponse;
+    const refusal = blocked.result as { isError: boolean; content: Array<{ text: string }> };
+    expect(refusal.isError).toBe(true);
+    expect(JSON.parse(refusal.content[0]!.text)).toMatchObject({ error: { code: "read_only" } });
+    expect(requests).toEqual([]);
+
+    const drive = createMcpHandler(options);
+    const response = (await drive.handleMessage(call)) as JsonRpcSuccessResponse;
+    const result = response.result as { content: Array<{ text: string }> };
+    expect(JSON.parse(result.content[0]!.text)).toEqual(changed);
+    expect(requests).toEqual([{
+      path: "/api/machines/pc2/pane/model", method: "POST", body: { pane_id: "w1:p2", effort: "high" },
+    }]);
   });
 
   it("enforces --read-only, --only, and --exclude in both tools/list and tools/call", async () => {
