@@ -2,7 +2,7 @@
 // Adapted for Ovis.
 
 import { C0 } from "./controls.ts";
-import type { TerminalInputHost, TerminalInputModes } from "./input.ts";
+import type { TerminalInputHost, TerminalInputModes, TerminalWheelHandler } from "./input.ts";
 import type { InputPlatform } from "./platform.ts";
 
 type Encoding = TerminalInputModes["mouseEncoding"];
@@ -78,7 +78,7 @@ export class TerminalMouse {
     private readonly cancel: (event: MouseEvent, force?: boolean) => void,
     private readonly send: (data: string) => void,
     private readonly sendBinary: (data: string) => void,
-    private readonly customWheel: (event: WheelEvent) => boolean | undefined,
+    private readonly customWheel: TerminalWheelHandler,
     signal: AbortSignal,
   ) {
     host.element.addEventListener("mousedown", this.mouseDown, { signal });
@@ -165,34 +165,40 @@ export class TerminalMouse {
     this.syncMode(protocol);
     if (protocol !== "none" && protocol !== "x10") {
       const point = getMouseReportCoords(ev, this.host);
-      if (point && this.customWheel(ev) !== false && this.consumeWheel(ev)) {
-        this.report(ev, Button.WHEEL, ev.deltaY < 0 ? Action.UP : Action.DOWN, this.host.modes(), point);
+      const policy = point && this.customWheel(ev);
+      if (point && policy !== false) {
+        const reports = this.consumeWheel(ev, policy?.speed, policy?.maxReports);
+        for (let sent = 0; sent < reports; sent++) {
+          this.report(ev, Button.WHEEL, ev.deltaY < 0 ? Action.UP : Action.DOWN, this.host.modes(), point);
+        }
       }
       this.cancel(ev, true);
       return;
     }
-    if (this.customWheel(ev) === false) return;
+    const policy = this.customWheel(ev);
+    if (policy === false) return;
     const live = this.host.modes();
     if ((live.alternateScreen || this.host.hasScrollback?.() === false) && ev.deltaY !== 0) {
-      if (this.consumeWheel(ev)) this.send(C0.ESC + (live.applicationCursorKeys ? "O" : "[") + (ev.deltaY < 0 ? "A" : "B"));
+      const arrows = this.consumeWheel(ev, policy?.speed);
+      const key = C0.ESC + (live.applicationCursorKeys ? "O" : "[") + (ev.deltaY < 0 ? "A" : "B");
+      for (let sent = 0; sent < arrows; sent++) this.send(key);
       this.cancel(ev, true);
     }
   };
 
-  private consumeWheel(ev: WheelEvent): number {
+  private consumeWheel(ev: WheelEvent, speed = 1, maxReports = 1): number {
     const height = this.host.cell().height;
     if (!ev.deltaY || ev.shiftKey || !(height > 0)) return 0;
-    const sensitivity = this.host.scrollSensitivity ?? 1;
-    let amount = ev.altKey ? ev.deltaY * (this.host.fastScrollSensitivity ?? 5) * sensitivity : ev.deltaY * sensitivity;
-    if (ev.deltaMode === 0) {
-      // Ovis counts the whole pixel delta and only Alt increases the speed.
-      this.wheelRemainder += amount / height;
-      amount = Math.trunc(this.wheelRemainder);
+    if (ev.deltaMode !== 0) return speed * maxReports;
+    const sensitivity = (this.host.scrollSensitivity ?? 1) * (ev.altKey ? this.host.fastScrollSensitivity ?? 5 : 1);
+    const delta = ev.deltaY * sensitivity / height;
+    let reports = 0;
+    for (let step = 0; step < speed; step++) {
+      this.wheelRemainder += delta;
+      reports += Math.min(Math.abs(Math.trunc(this.wheelRemainder)), maxReports);
       this.wheelRemainder %= 1;
-    } else if (ev.deltaMode === 2) {
-      amount *= this.host.rows();
     }
-    return amount;
+    return reports;
   }
 
   private report(ev: MouseEvent, button: number, action: Report["action"], modes: TerminalInputModes, coords = getMouseReportCoords(ev, this.host)): void {

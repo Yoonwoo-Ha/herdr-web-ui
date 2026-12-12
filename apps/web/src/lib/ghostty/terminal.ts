@@ -6,7 +6,7 @@
  * or hidden repaints come; only the user's own scroll (wheel, swipe, page keys, a find) moves it off the bottom, and
  * output that arrives meanwhile keeps the rows in view where they are.
  */
-import { TerminalInput, type TextAreaViewportBounds } from "../terminalInput/input.ts";
+import { TerminalInput, type TerminalWheelHandler, type TextAreaViewportBounds } from "../terminalInput/input.ts";
 import { NO_PREDICTION, type PredictiveEcho, type PredictLease, type PredictStatus } from "../terminalInput/predict.ts";
 import { createLinkifier, createSelection, type ILinkProvider, type Linkifier, type LinkUnderline, type Selection } from "../terminalSelection/index.ts";
 import { holdScreenRows } from "../terminalScreen.ts";
@@ -1088,7 +1088,7 @@ export class GhosttyTerminal {
   unsentComposition(): string { return this.inputLayer?.unsentComposition() ?? ""; }
   markCompositionSent(): void { this.inputLayer?.markCompositionSent(); }
   attachCustomKeyEventHandler(handler: (event: KeyboardEvent) => boolean): void { this.inputLayer?.attachCustomKeyEventHandler(handler); }
-  attachCustomWheelEventHandler(handler: (event: WheelEvent) => boolean): void { this.inputLayer?.attachCustomWheelEventHandler(handler); }
+  attachCustomWheelEventHandler(handler: TerminalWheelHandler): void { this.inputLayer?.attachCustomWheelEventHandler(handler); }
   setTextAreaViewportBounds(bounds: TextAreaViewportBounds | undefined): void { this.inputLayer?.setTextAreaViewportBounds(bounds); }
   /** a provider registered before open (the mount registers its own first) is given to the linkifier when it is made */
   registerLinkProvider(provider: ILinkProvider): Disposable {

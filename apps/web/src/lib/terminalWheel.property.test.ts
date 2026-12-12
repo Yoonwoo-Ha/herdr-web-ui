@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { fc } from "../../../../packages/protocol/property.test-helpers.ts";
+import type { TerminalWheelHandler } from "./terminalInput/input.ts";
 import { attachTerminalWheel } from "./terminalWheel.ts";
 
 test("an interactive fixed mirror converts wheel and touch deltas to history steps, never to terminal input (#1446)", () => {
@@ -7,16 +8,16 @@ test("an interactive fixed mirror converts wheel and touch deltas to history ste
     ctrlKey: fc.boolean(), shiftKey: fc.boolean() });
   fc.assert(fc.property(fc.array(gesture, { minLength: 1, maxLength: 16 }), fc.integer({ min: 1, max: 8 }), (events, speed) => {
     const lines: number[] = [];
-    const handlers: ((event: WheelEvent) => boolean)[] = [];
+    const handlers: TerminalWheelHandler[] = [];
     const term = {
-      attachCustomWheelEventHandler(handler: (event: WheelEvent) => boolean) { handlers.push(handler); },
+      attachCustomWheelEventHandler(handler: TerminalWheelHandler) { handlers.push(handler); },
       hasSelection: () => false,
       clearSelection() {},
       modes: { mouseTrackingMode: "none" as const, bracketedPasteMode: false, synchronizedOutputMode: false,
         applicationCursorKeysMode: false, applicationKeypadMode: false, sendFocusMode: false },
     };
     attachTerminalWheel(term, { current: { speed, omoQuestion: false } }, {
-      drag: () => false, adopted: () => true, mirrored: () => true,
+      oneRow: () => false, drag: () => false, adopted: () => true, mirrored: () => true,
       scroll: (count) => lines.push(count),
     });
     const handler = handlers[0];

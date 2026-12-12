@@ -415,3 +415,61 @@ describe("useTerminalMount follow-cursor typing re-engagement (#3329)", () => {
     expect(typed()).toEqual(["a", "c"]);
   });
 });
+
+describe("desktop wheel travel in a mouse-reporting terminal", () => {
+  const { mountTerminal } = terminalMountHarness();
+
+  async function fullscreen(agent: string, terminalHistory: boolean) {
+    const { term, ws, cellH, deps, receivePty } = await mountTerminal({ terminalHistory, deps: { agentRef: { current: agent } } });
+    await receivePty("\x1b[?1049h\x1b[?1000h\x1b[?1006h");
+    const wheel = (deltaY: number, options: WheelEventInit = {}, trusted = true): string => {
+      const start = ws.sent.length;
+      const event = new MouseEvent("wheel", { bubbles: true, cancelable: true, clientX: 40, clientY: 40, ...options });
+      Object.defineProperties(event, { isTrusted: { value: trusted }, deltaY: { value: deltaY }, deltaMode: { value: options.deltaMode ?? 0 } });
+      term.element!.dispatchEvent(event);
+      return ws.sent.slice(start).filter(frame => frame.type === "input").map(frame => frame.text).join("");
+    };
+    return { wheel, cellH, deps, receivePty, ws };
+  }
+
+  const up = "\x1b[<64;5;3M";
+  const down = "\x1b[<65;5;3M";
+  for (const [agent, terminalHistory, reports] of [
+    ["codex", true, 3], ["claude", true, 3], ["codex", false, 1], ["claude", false, 1], ["opencode", true, 1],
+  ] as const) {
+    it(`scrolls ${agent} on ${terminalHistory ? "herdr-core" : "herdr"} at the selected speed without scaling touch steps`, async () => {
+      const { wheel, deps } = await fullscreen(agent, terminalHistory);
+      expect(wheel(-120)).toBe(up.repeat(reports));
+      deps.wheelStateRef.current.speed = 2;
+      expect(wheel(120)).toBe(down.repeat(reports * 2));
+      expect(wheel(-1, { deltaMode: 1 }, false)).toBe(up);
+    });
+  }
+
+  it("keeps wheel modifiers separate from plain line and page events", async () => {
+    const { wheel } = await fullscreen("codex", true);
+    expect(wheel(1, { deltaMode: 1 })).toBe(down.repeat(3));
+    expect(wheel(-1, { deltaMode: 2 })).toBe(up.repeat(3));
+    expect(wheel(120, { shiftKey: true })).toBe("");
+    expect(wheel(120, { ctrlKey: true })).toBe("\x1b[<81;5;3M");
+    expect(wheel(120, { altKey: true })).toBe("\x1b[<73;5;3M");
+  });
+
+  it("keeps the selected speed for X10 arrow steps without the fullscreen report multiplier", async () => {
+    const { wheel, deps, receivePty, ws } = await fullscreen("codex", true);
+    await receivePty("\x1b[?1000l\x1b[?9h");
+    deps.wheelStateRef.current.speed = 2;
+    wheel(-120);
+    wheel(1, { deltaMode: 1 }, false);
+    expect(ws.sent.filter(frame => frame.type === "keys").flatMap(frame => frame.keys)).toEqual(["up", "up", "down"]);
+  });
+
+  it("keeps fractional trackpad travel and follows an application leaving the alternate screen", async () => {
+    const { wheel, cellH, receivePty } = await fullscreen("codex", true);
+    expect(wheel(cellH / 2)).toBe("");
+    expect(wheel(cellH / 2)).toBe(down);
+    expect(wheel(cellH * 2)).toBe(down.repeat(2));
+    await receivePty("\x1b[?1049l\x1b[?1000h\x1b[?1006h");
+    expect(wheel(120)).toBe(down);
+  });
+});

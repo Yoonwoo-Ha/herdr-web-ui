@@ -21,7 +21,7 @@ import { shouldOpenWebPage } from "./webPanel.ts";
 import { fitLineHeight } from "./terminalLineHeight.ts";
 import { layoutScroll } from "./layoutScroll.ts";
 import type { TouchSelectionHandles } from "./touchSelection.ts";
-import { attachTerminalWheel, canPanTerminalGrid } from "./terminalWheel.ts";
+import { attachTerminalWheel, canPanTerminalGrid, oneRowWheel } from "./terminalWheel.ts";
 import { createTerminalFold, wideGridKey, wideGrids } from "./terminalFold.ts";
 import { terminalScreen, viewRows } from "./terminalScreen.ts";
 import { hyperlinkProvider } from "./ghostty/hyperlinks.ts";
@@ -385,6 +385,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         drag: (event) => mouse.wheel(event),
         adopted: () => adopted(),
         mirrored: () => scrollableMirror(),
+        oneRow: (mode) => oneRowWheel(deps.agentRef.current, socket.hasTerminalHistory(), term.isAlternate, mode),
         pan: (event) => {
           if (!scrollableMirror() || !canPanTerminalGrid(host, event.deltaY)) return false;
           m.panned = true;

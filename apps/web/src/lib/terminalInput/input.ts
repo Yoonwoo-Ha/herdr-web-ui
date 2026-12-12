@@ -86,6 +86,8 @@ export interface TerminalInputHost {
   readonly fastScrollSensitivity?: number;
 }
 
+export type TerminalWheelHandler = (event: WheelEvent) => false | { readonly speed: number; readonly maxReports: number } | undefined;
+
 export interface InputSubscription { dispose(): void }
 export interface TerminalKeyEvent { readonly key: string; readonly domEvent: KeyboardEvent }
 
@@ -121,7 +123,7 @@ export class TerminalInput {
   private readonly focusEvent = new InputEventEmitter<void>();
   private readonly blurEvent = new InputEventEmitter<void>();
   private _customKeyEventHandler: ((event: KeyboardEvent) => boolean) | undefined;
-  private customWheelHandler: ((event: WheelEvent) => boolean) | undefined;
+  private customWheelHandler: TerminalWheelHandler | undefined;
   private _keyDownHandled = false;
   private _keyDownSeen = false;
   private _keyPressHandled = false;
@@ -208,7 +210,7 @@ export class TerminalInput {
     this._customKeyEventHandler = handler;
   }
 
-  public attachCustomWheelEventHandler(handler: (event: WheelEvent) => boolean): void {
+  public attachCustomWheelEventHandler(handler: TerminalWheelHandler): void {
     this.customWheelHandler = handler;
   }
 

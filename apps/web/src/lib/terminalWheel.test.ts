@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import type { TerminalWheelHandler } from "./terminalInput/input.ts";
 import { attachTerminalWheel, canPanTerminalGrid } from "./terminalWheel.ts";
 
 function fixture(mirrored = true, adopted = true, omoQuestion = false, drag = false, pan = false) {
-  let handle!: (event: WheelEvent) => boolean;
+  let handle!: TerminalWheelHandler;
   const lines: number[] = [];
   let cleared = false;
   const term = {
@@ -12,7 +13,7 @@ function fixture(mirrored = true, adopted = true, omoQuestion = false, drag = fa
     modes: { mouseTrackingMode: "none" as const, bracketedPasteMode: false, synchronizedOutputMode: false, applicationCursorKeysMode: false, applicationKeypadMode: false, sendFocusMode: false },
   };
   attachTerminalWheel(term, { current: { speed: 2, omoQuestion } }, {
-    drag: () => drag, pan: () => pan, adopted: () => adopted, mirrored: () => mirrored,
+    oneRow: () => false, drag: () => drag, pan: () => pan, adopted: () => adopted, mirrored: () => mirrored,
     scroll: (count) => lines.push(count),
   });
   const wheel = (deltaY: number, isTrusted = true, ctrlKey = false, shiftKey = false, deltaX = 0) => {

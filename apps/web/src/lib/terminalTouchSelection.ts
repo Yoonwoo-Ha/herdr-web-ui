@@ -6,7 +6,7 @@ import { createTouchFling, createVelocityTracker, FLING_SLOP_PX, TOUCH_GLIDE_STE
 import { createTouchWheelPacer } from "./touchWheelPacer.ts";
 import { terminalTouchSelections, TOUCH_STROKE_CLAIMED } from "./touchClaim.ts";
 import { computeHandleRects, edgeScrollDelta, extractNativeSelectText, normalizeTouchRange, touchSelectionLength, type TouchSelectionRange } from "./touchSelection.ts";
-import { canPanTerminalGrid } from "./terminalWheel.ts";
+import { canPanTerminalGrid, oneRowWheel } from "./terminalWheel.ts";
 import { terminalScreen } from "./terminalScreen.ts";
 import { inUse } from "./paneTerminalShared.ts";
 import { copyOnSelect } from "./herdrUi.ts";
@@ -273,11 +273,7 @@ export function createTouchSelection(m: TerminalMount) {
     const omo = wheelStateRef.current.omoQuestion;
     const route: "line-api" | "app-wheel" | "wheel" = mirror || omo
       ? "line-api"
-      // Codex and Claude Code in fullscreen consume their own wheel reports. Do not infer
-      // a one-row step from mouse mode alone: the bridge and other TUIs use it too. Only
-      // herdr-core streams the program's own modes: herdr's attach is always on the alternate
-      // screen with mouse reporting, and herdr scrolls three rows a report.
-      : socket.hasTerminalHistory() && alternate && mouse !== "none" && (agentRef.current === "codex" || agentRef.current === "claude")
+      : oneRowWheel(agentRef.current, socket.hasTerminalHistory(), alternate, mouse)
         ? "app-wheel"
         : "wheel";
     return {
