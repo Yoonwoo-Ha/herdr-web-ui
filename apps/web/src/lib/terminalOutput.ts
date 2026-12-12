@@ -15,13 +15,46 @@ declare const __HERDR_TEST_HOOKS__: boolean;
 /** a herdr-core stream's screen is read for a masked prompt at most this often (secretScreen.ts throttledReads) */
 const PROMPT_READ_GAP_MS = 50;
 
+/** A readiness change revokes queued frames as proof of the current screen. They still parse for masked prompts. */
+export function createOutputRecovery(invalidateArrowModes: () => void) {
+  let lifetime = 0;
+  let pending: { pane: string; retainedReplay: boolean; rejoined: boolean } | null = null;
+  const ready = (pane: string): void => {
+    if (pending?.pane !== pane) return;
+    invalidateArrowModes();
+    pending = null;
+    lifetime++;
+  };
+  return {
+    get active() { return pending !== null; },
+    get lifetime() { return lifetime; },
+    current: (pane: string | null, frameLifetime: number) => frameLifetime === lifetime && (pending?.pane ?? null) !== pane,
+    start(pane: string, reason: "output-recovering" | "input-ready") {
+      invalidateArrowModes();
+      pending = { pane, retainedReplay: reason === "output-recovering", rejoined: false };
+      lifetime++;
+    },
+    ready,
+    retire(pane: string | null) {
+      if (pending?.pane === pane) pending.rejoined = true;
+      else pending = null;
+    },
+    replay(pane: string) {
+      if (pending?.pane !== pane) return;
+      // The replay promised by output-recovering is the old screen. An unannounced replay on rejoin is current.
+      if (pending.retainedReplay) pending.retainedReplay = false;
+      else if (pending.rejoined) ready(pane);
+    },
+  };
+}
+
 /**
  * The pane's output on its way into the terminal, made inside the terminal mount's effect: frames written one at a time,
  * which frame is being parsed (a replay, a hidden tab's view, retired output), the program's OSC 52 copies and its queries,
  * and the masked prompt read from the screen.
  */
 export function createTerminalOutput(m: TerminalMount) {
-  const { host, term, invalidateArrowModes, endRecovery } = m;
+  const { host, term, invalidateArrowModes, recovery } = m;
   const { frameGateRef, heldRef, hyperlinksRef, mirroredRef, modifyOtherKeysRef, noteClipboard, observeRef, osc52AllowedRef, paneRef, presentedRef, retireOutputRef, secretRef, secretNowRef, setSecret, shownRef } = m.deps;
   let osc52: Disposable | null = null;
   let queryReplies: Disposable[] | null = null;
@@ -110,7 +143,7 @@ export function createTerminalOutput(m: TerminalMount) {
     const owner = parsingOwner = m.outputOwner;
     const mode = frame.mode;
     parsingCurrentPtyOutput = mode !== undefined && mode.pane === paneRef.current
-      && mode.generation === m.outputGeneration && mode.lifetime === m.outputLifetime && m.recoveringPane !== mode.pane;
+      && mode.generation === m.outputGeneration && recovery.current(mode.pane, mode.lifetime);
     parsingModeEpoch = m.arrowModeEpoch;
     parsingModePane = mode?.pane ?? null;
     parsingModeGeneration = mode?.generation ?? -1;
@@ -176,8 +209,7 @@ export function createTerminalOutput(m: TerminalMount) {
     outputFrames.length = 0;
     outputHead = 0;
     cancelCopy();
-    if (m.recoveringPane !== paneRef.current) endRecovery();
-    else if (m.recoveringPane !== null) m.rejoin = true;
+    recovery.retire(paneRef.current);
     frameGateRef.current.reset();
     if (!writingOutput) replayOscOpen = oscMayCopy();
   };
@@ -266,8 +298,7 @@ export function createTerminalOutput(m: TerminalMount) {
     arrowModeWitnesses = (["h", "l"] as const).map((final) => term.parser.registerCsiHandler({ prefix: "?", final }, (params) => {
       const setsCursorMode = params.some((param) => param === 1);
       if (setsCursorMode && parsingCurrentPtyOutput && parsingOwner === m.outputOwner && parsingModeEpoch === m.arrowModeEpoch
-        && parsingModePane === paneRef.current && parsingModeGeneration === m.outputGeneration && parsingModeLifetime === m.outputLifetime
-        && m.recoveringPane !== parsingModePane) {
+        && parsingModePane === paneRef.current && parsingModeGeneration === m.outputGeneration && recovery.current(parsingModePane, parsingModeLifetime)) {
         m.arrowModeEpoch++;
         parsingModeEpoch = m.arrowModeEpoch;
         m.arrowModeWitness = m.arrowModeEpoch;

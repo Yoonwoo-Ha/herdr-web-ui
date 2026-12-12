@@ -17,7 +17,7 @@ declare const __HERDR_TEST_HOOKS__: boolean;
  * (its output, readiness, role, geometry and errors), the carrier's notices, and what a lost connection leaves held.
  */
 export function createSessionListeners(m: TerminalMount) {
-  const { host, term, fit, fold, session, socket, secretScreen, promptReads, waitList, syncInputViewport, adopted, followCursor, keyboardHolds, fitted, cancelCopy, writeOutput, watchedPrompt, showSecret, syncHistory, invalidateArrowModes, endRecovery, failResume, noteInputReady, refit, resume } = m;
+  const { host, term, fit, fold, session, socket, secretScreen, promptReads, waitList, syncInputViewport, adopted, followCursor, keyboardHolds, fitted, cancelCopy, writeOutput, watchedPrompt, showSecret, syncHistory, invalidateArrowModes, recovery, failResume, noteInputReady, refit, resume } = m;
   const { baseFontRef, cancelTouchRef, chatMountedRef, chatOutputRef, chatDeltaRef, chatViewRef, clearModifiers, commitPendingText, draftHeldForRef, draftPaneRef, fixedGridRef, frameGateRef, heldRef, modifyOtherKeysRef, observeRef, onChatSuggestion, onInputRowFrameRef, onRoleAckRef, onServerMessageRef, outputTargetRef, paneRef, pendingEpochRef, pendingScopeRef, presentedRef, reattachRef, redrawGreeting, releasedRef, retireOutputRef, secretRef, setChatInvalidation, setChatRefresh, setChatSent, setConnected, setConversationPushes, setDraft, setEnded, setHeld, setInputError, setInputReady, setObserving, setOutputError, setOutputReady, setParsedTarget, setUnsupported, setWatching, sharedGridRef, sizesPty, stalledRef, t, tRef, watchingRef } = m.deps;
   let rereadHerdrUi = false;
   /** the stream the pane's output comes in now (`flow.stream_id`), and every stream seen: a frame of an older one is no live output */
@@ -84,23 +84,11 @@ export function createSessionListeners(m: TerminalMount) {
       // held as typing offline is, and never goes by itself when a later attach takes input
       if (waitList.pane !== null && (message.type === "pty-exit" || message.type === "error")
         && (message.pane_id === undefined || message.pane_id === waitList.pane)) failResume();
-      if (message.type === "input-ready" || message.type === "output-recovering") {
-        if (message.type === "output-recovering" || message.ready === false) {
-          invalidateArrowModes();
-          m.recoveringPane = message.pane_id;
-          m.joinReplay = message.type === "output-recovering";
-          m.rejoin = false;
-          m.outputLifetime++;
-          setOutputReady(false);
-          setParsedTarget(undefined);
-        } else if (m.recoveringPane === message.pane_id) {
-          // Recovery revokes parses queued before this receipt too. The new stream, not
-          // input permission (which observers never have), proves the screen is current.
-          invalidateArrowModes();
-          endRecovery();
-          m.outputLifetime++;
-        }
-      }
+      if (message.type === "output-recovering" || (message.type === "input-ready" && message.ready === false)) {
+        recovery.start(message.pane_id, message.type);
+        setOutputReady(false);
+        setParsedTarget(undefined);
+      } else if (message.type === "input-ready") recovery.ready(message.pane_id);
       if (message.type === "pty-data") {
         if (message.pane_id !== paneRef.current || releasedRef.current) return;
         if (chatMountedRef.current) chatOutputRef.current?.();
@@ -108,16 +96,9 @@ export function createSessionListeners(m: TerminalMount) {
         const acknowledge = socket.outputAcknowledgement(message);
         const owner = message.pane_id;
         const seq = outputSeq!;
-        if (message.replay === true && m.recoveringPane === owner) {
-          if (m.joinReplay) m.joinReplay = false;
-          else if (m.rejoin) {
-            invalidateArrowModes();
-            endRecovery();
-            m.outputLifetime++;
-          }
-        }
+        if (message.replay === true) recovery.replay(owner);
         const generation = m.outputGeneration;
-        const lifetime = m.outputLifetime;
+        const lifetime = recovery.lifetime;
         const target = outputTargetRef.current;
         const gridMatches = (): boolean => {
           const shared = sharedGridRef.current;
@@ -131,13 +112,13 @@ export function createSessionListeners(m: TerminalMount) {
             modifyOtherKeysRef.current = 0;
             return;
           }
-          if (lifetime === m.outputLifetime && m.recoveringPane !== owner) {
+          if (recovery.current(owner, lifetime)) {
             if (presentedRef.current) releaseViews();
             setOutputReady(true);
             setParsedTarget(target);
           }
           followCursor();
-          const currentOutput = lifetime === m.outputLifetime && m.recoveringPane !== owner;
+          const currentOutput = recovery.current(owner, lifetime);
           const frameGate = frameGateRef.current;
           const frameSettled = frameGate.settle(stamp, currentOutput && gridMatches());
           // A masked prompt does not close the grid: a desktop answers it there, as in any terminal,
@@ -344,7 +325,7 @@ export function createSessionListeners(m: TerminalMount) {
       pendingScopeRef.current = session.scope;
       pendingEpochRef.current = session.epoch;
       m.outputGeneration++;
-      endRecovery();
+      recovery.retire(null);
       retireOutputRef.current();
       setOutputReady(false);
       m.inputWasReady = false;

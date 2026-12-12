@@ -13,7 +13,7 @@ const USER_EVENTS = ["keydown", "beforeinput", "paste", "compositionstart", "com
  * to the window; a stopped or failed terminal attaches again.
  */
 export function createPresence(m: TerminalMount) {
-  const { host, term, fit, socket, promptReads, keepsCoreGrid, mirrorOnly, keyboardHolds, fitted, writeOutput, retireOutput, syncHistory, invalidateArrowModes, endRecovery, failResume, startResume, adoptTypeAhead, noteActivity, armIdle } = m;
+  const { host, term, fit, socket, promptReads, keepsCoreGrid, mirrorOnly, keyboardHolds, fitted, writeOutput, retireOutput, syncHistory, invalidateArrowModes, recovery, failResume, startResume, adoptTypeAhead, noteActivity, armIdle } = m;
   const { cachedRef, watchedRef, cachedReleaseRef, cancelLeaveRef, cancelTouchRef, chatViewRef, coarseRef, composingRef, compositionCommitPendingRef, deferAttachRef, endedRef, findOpenRef, fixedGridRef, followCursorRef, followRef, frameGateRef, heldRef, leaveRef, machineId, mirroredRef, modifyOtherKeysRef, observeRef, paneRef, pendingEpochRef, pendingScopeRef, pendingSubmissionsRef, presentationRef, presentedRef, reassertIfStaleRef, reattachRef, releaseAwayRef, idleReleaseRef, setIdleView, releaseRef, releasedRef, secretRef, setEnded, setHeld, setInputReady, setOutputError, setOutputReady, setReleased, setWatching, setViewHeld, sharedGridRef, shownRef, sizesPty, stackRef, stalledRef, submitRetention, tRef, watchingRef } = m.deps;
   let viewPane: string | null = null;
   let offBeforeReplay: (() => void) | null = null;
@@ -193,7 +193,7 @@ export function createPresence(m: TerminalMount) {
     }
     const generation = ++m.outputGeneration;
     invalidateArrowModes();
-    endRecovery();
+    recovery.retire(null);
     // Reset in stream order: synchronous reset would let old queued writes draw afterward.
     // A frame the old stream left open is not the new one's.
     frameGateRef.current.reset();

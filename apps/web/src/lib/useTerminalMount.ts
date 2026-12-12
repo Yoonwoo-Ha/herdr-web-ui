@@ -36,7 +36,7 @@ import { webLinkProvider } from "./terminalSelection/webLinks.ts";
 import type { TerminalMount, Typed } from "./terminalMountContext.ts";
 import { createKeyEntry, createTyping } from "./terminalTyping.ts";
 import { createMouseSelection } from "./terminalMouseSelection.ts";
-import { createTerminalOutput } from "./terminalOutput.ts";
+import { createOutputRecovery, createTerminalOutput } from "./terminalOutput.ts";
 import { createSessionListeners } from "./terminalSessionListeners.ts";
 import { createTouchSelection } from "./terminalTouchSelection.ts";
 import { createPresence } from "./terminalPresence.ts";
@@ -258,7 +258,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         predictiveEchoUnderline: () => predictiveEchoRef.current.underline,
         // read at every draw: a pane watched, mirrored, followed, recovering, an agent's or holding a draft draws no guess
         predictionAllowed: () => !observeRef.current && !followRef.current && mirroredRef.current !== true && deps.agentRef.current === null
-          && m.recoveringPane === null && draftHeldForRef.current !== paneRef.current,
+          && !m.recovery.active && draftHeldForRef.current !== paneRef.current,
         // a PC that grants the lease end to end: it alone permits guesses, and holds every other Ovis writer for them
         predictionLease: () => (leases !== null && paneRef.current !== null && socket.typingLease() ? leases.lease(paneRef.current) : null),
         // where it does not: another device views the pane, watching it, or sizing it in this tab's place
@@ -333,7 +333,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         panned: false, keyboardHeld: false, heldForce: false, nativeFitPane: null,
         copiedText: null, selectionGeneration: 0, disposed: false,
         outputGeneration: 0, outputOwner: 0, arrowModeEpoch: 0, arrowModeWitness: null, touchWheelDispatching: false,
-        outputLifetime: 0, recoveringPane: null, joinReplay: false, rejoin: false, deferredAttach: false,
+        recovery: createOutputRecovery(() => invalidateArrowModes()), deferredAttach: false,
         viewBuffer: null, viewBytes: 0, viewDropped: false, inputWasReady: false, promptUnknownFor: null,
         lastActivity: 0, idleTimer: null, idleReleased: false, unreadWatched: null,
         typedChord: null, composedChord: null, hangulUnderModifier: false, beganMark: null, pinch: null, pinchWatchPending: false,
@@ -351,7 +351,6 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         fitted: () => fitted(),
         syncHistory: () => syncHistory(),
         invalidateArrowModes: () => invalidateArrowModes(),
-        endRecovery: () => endRecovery(),
         failResume: () => failResume(),
         flushResume: () => flushResume(),
         startResume: (pane, since) => startResume(pane, since),
@@ -568,13 +567,6 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
       // the epoch of the current attachment's DECCKM witness, null before one
       // A new attachment's output (a recovery, a reconnect, another stream) also lets go of typing drawn ahead of its echo
       const invalidateArrowModes = (): void => { m.arrowModeWitness = null; m.arrowModeEpoch++; term.dropPredictions(); };
-      // Bumped by readiness receipts: revokes only the proof that queued output is current, never
-      // the parse itself (a masked prompt must still keep typing out of every draft).
-      const endRecovery = (): void => {
-        m.recoveringPane = null;
-        m.joinReplay = false;
-        m.rejoin = false;
-      };
       // Text composed while the pane could not take input (a dictated phrase still in the editor)
       // was typed offline: when input returns before its commit key, it goes to the draft and
       // waits for Send or Discard like the rest, never to the pane by the next key.
