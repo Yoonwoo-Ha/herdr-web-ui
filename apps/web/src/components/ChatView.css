@@ -69,8 +69,12 @@
   padding-bottom: calc(var(--chat-edge-end) + var(--composer-over, 0px));
   scroll-padding-top: var(--header-over, 0px);
   scroll-padding-bottom: calc(var(--composer-over, 0px) + var(--control-h) + 2 * var(--space-2));
-  background: var(--surface-canvas);
+  background: var(--surface-card);
   scrollbar-width: thin;
+}
+
+.pane-frame:not(.is-single) .chat-view {
+  --chat-edge: var(--space-3);
 }
 
 @media (min-width: 769px) {
@@ -82,7 +86,7 @@
     display: block;
     height: var(--space-5);
     margin: calc(-1 * var(--chat-edge)) calc(-1 * var(--chat-edge)) calc(-1 * var(--space-1));
-    background: linear-gradient(var(--bg), transparent);
+    background: linear-gradient(var(--surface-card), transparent);
     pointer-events: none;
   }
   .terminal-host:first-child .chat-view-virtual::before {
@@ -2570,7 +2574,7 @@ button.chat-turn-file-btn:focus-visible {
 
 .work-block.is-pending .work-block-head,
 .work-block.is-pending .work-block-head:hover {
-  --work-shimmer-surface: var(--surface-canvas);
+  --work-shimmer-surface: var(--surface-card);
   background: transparent;
   cursor: default;
 }
@@ -2621,7 +2625,7 @@ button.chat-turn-file-btn:focus-visible {
 
 .terminal-stack.is-chat {
   padding-top: var(--header-over, 0px);
-  background: var(--bg);
+  background: var(--surface-card);
 }
 
 .terminal-stack.is-chat .composer {

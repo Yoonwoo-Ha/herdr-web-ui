@@ -160,9 +160,8 @@
 
   /* sizes */
   --header-h: 52px;
-  /* the lines that divide the shell's regions (header, sidebar, status bar, the open tab): a step above
-     --border, which stays for lines inside a region */
-  --divider: var(--border-strong);
+  /* the lines that divide the shell's regions (header, sidebar, status bar, the open tab): low-alpha hairline */
+  --divider: var(--border-hairline);
   /* the header from 769px, in either density: one line beside the sidebar's own top row */
   --header-h-wide: 42px;
   --sidebar-w: 320px;
@@ -265,12 +264,17 @@
   --droplet-ring: rgba(255, 255, 255, 0.1);
   --droplet-shadow: rgba(0, 0, 0, 0.35);
 
-  /* semantic surface & navigation hierarchy roles (G-152, G-162) */
+  /* semantic surface & navigation hierarchy roles (G-152, G-162): 3-level chrome -> canvas -> card */
   --surface-canvas: var(--bg);
-  --surface-chrome: var(--bg-panel);
+  --surface-chrome: color-mix(in srgb, var(--bg) 82%, #000);
+  --surface-card: var(--bg-panel);
   --surface-raised: var(--bg-elevated);
   --surface-overlay: var(--bg-elevated);
-  --bg-nav: var(--bg);
+  --bg-nav: var(--surface-chrome);
+  --border-hairline: color-mix(in srgb, var(--text-strong) 10%, transparent);
+  --border-hairline-active: color-mix(in srgb, var(--text-strong) 22%, transparent);
+  --pane-gutter: var(--space-1-5);
+  --pane-card-radius: var(--radius-md);
   --bubble-bg: color-mix(in srgb, var(--accent) 9%, var(--bg));
   --bubble-edge: color-mix(in srgb, var(--accent) 28%, var(--border));
 
@@ -415,9 +419,12 @@
   --syntax-variable: #7a5418;
   --syntax-meta: #5d4791;
   --surface-chrome: var(--bg-elevated);
+  --surface-card: var(--bg-panel);
   --surface-raised: var(--bg-panel);
   --surface-overlay: var(--bg-input);
-  --bg-nav: var(--bg-panel);
+  --bg-nav: var(--surface-chrome);
+  --border-hairline: color-mix(in srgb, var(--text-strong) 11%, transparent);
+  --border-hairline-active: color-mix(in srgb, var(--text-strong) 24%, transparent);
   --switch-thumb-on: var(--accent);
   --switch-track-bg: color-mix(in srgb, var(--text) 6%, transparent);
   --shadow-menu: 0 8px 24px rgba(40, 32, 22, 0.08);
@@ -1870,8 +1877,8 @@ button {
   height: calc(var(--header-h) + env(safe-area-inset-top, 0px));
   padding: env(safe-area-inset-top, 0px) calc(var(--space-3) + env(safe-area-inset-right, 0px)) 0
     calc(var(--space-3) + env(safe-area-inset-left, 0px));
-  background: var(--bg-panel);
-  border-bottom: var(--hairline) solid var(--border);
+  background: var(--surface-chrome);
+  border-bottom: var(--hairline) solid var(--border-hairline);
   /* Keep the header's painted background at the top of the app. The home-screen
      status-bar layout is controlled by index.html, which leaves the status-bar style unset (#164). */
   position: sticky;
@@ -1958,6 +1965,7 @@ button {
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
+  background: var(--surface-canvas);
 }
 
 .pane-slot {
@@ -1973,11 +1981,11 @@ button {
 }
 
 .pane-slot.joins-right {
-  border-right: var(--hairline) solid var(--border-strong);
+  border-right: 0;
 }
 
 .pane-slot.joins-below {
-  border-bottom: var(--hairline) solid var(--border-strong);
+  border-bottom: 0;
 }
 
 .pane-split-divider {
@@ -3859,7 +3867,15 @@ button {
   }
 }
 
+@media (max-width: 768px), (max-height: 500px) {
+  :root {
+    --pane-gutter: 0px;
+    --pane-card-radius: 0px;
+  }
+}
+
 @media (max-width: 768px) {
+
   .app.has-glass-header {
     --header-over: calc(var(--header-h) + env(safe-area-inset-top, 0px));
   }
@@ -4364,8 +4380,8 @@ button, a, [role="button"], [role="tab"], [role="menuitem"], [role="option"], [r
 }
 
 :root[data-fold-cover][data-fold-rail] .app-header > .header-tabs {
-  background: var(--bg-panel);
-  border-bottom: var(--hairline) solid var(--border);
+  background: var(--surface-chrome);
+  border-bottom: var(--hairline) solid var(--border-hairline);
 }
 
 /* a note covers the tab row for as long as it is shown */

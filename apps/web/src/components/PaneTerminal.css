@@ -504,8 +504,17 @@
 /* The WebGL2 text layer draws on one backdrop under the pane grid (webgl/host.ts): every pane element stays above it and
    takes the pointer. The grid's own background is the terminal's, so the frames over it let the backdrop show through
    (the viewport of a pane drawn this way is see-through too, terminal.ts paintViewport). */
-.pane-canvas > .ghostty-backdrop { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.pane-canvas > .ghostty-backdrop { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
 .pane-canvas[data-backdrop] > .pane-frame[data-backdrop-pane] { background: transparent; }
+.pane-canvas[data-backdrop] > .pane-frame[data-backdrop-pane]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--term-bg);
+  z-index: -1;
+  pointer-events: none;
+}
 /* the backdrop draws the selection under the text itself (webgl/rows.ts): the DOM selection layer would sit over it */
 .pane-canvas:not([data-backdrop-lost]) .pane-terminal[data-renderer-kind="webgl2"] .xterm-selection { visibility: hidden; }
 .pane-terminal .ghostty-text.is-mirror .ghostty-row { color: transparent; }

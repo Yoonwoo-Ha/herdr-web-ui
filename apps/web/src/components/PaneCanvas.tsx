@@ -85,6 +85,20 @@ interface Drag {
   timer: ReturnType<typeof setTimeout> | null;
 }
 
+/** Insets a pane card by the full canvas gutter on outer edges and half-gutter on split seams. */
+function paneCardStyle(left: number, top: number, width: number, height: number): { left: string; top: string; width: string; height: string } {
+  const gutterLeft = left <= 0.01 ? "var(--pane-gutter)" : "calc(var(--pane-gutter) / 2)";
+  const gutterRight = left + width >= 99.99 ? "var(--pane-gutter)" : "calc(var(--pane-gutter) / 2)";
+  const gutterTop = top <= 0.01 ? "var(--pane-gutter-top, var(--pane-gutter))" : "calc(var(--pane-gutter) / 2)";
+  const gutterBottom = top + height >= 99.99 ? "var(--pane-gutter)" : "calc(var(--pane-gutter) / 2)";
+  return {
+    left: `calc(${left}% + ${gutterLeft})`,
+    top: `calc(${top}% + ${gutterTop})`,
+    width: `calc(${width}% - ${gutterLeft} - ${gutterRight})`,
+    height: `calc(${height}% - ${gutterTop} - ${gutterBottom})`,
+  };
+}
+
 export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged, renderPane, actionsRef, onOpenInHalf, mirrored = false, onRecoverUnsent, onSearchConversation, onNewTab, onNewTerminal, onMoveToWorkspace, renameRequest = null, closeTabRequest = null, tabsInHeader = false, headInMore = false, watching = false }: Props) {
   const t = useT();
   const { settings, update: updateSettings } = useSettings();
@@ -448,8 +462,8 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
       return <section data-layout-pane={item.pane_id}
         className={`pane-frame${active ? " is-current" : ""}${single ? " is-single" : ""}${hidden ? " is-hidden" : ""}${hasFrameHead ? " has-frame-head" : ""}${hasFindBar ? " has-find-bar" : ""}`}
         aria-label={displayPaneTitle(item)} aria-current={active ? "true" : undefined} aria-hidden={hidden || undefined} inert={hidden || undefined} tabIndex={-1}
-        style={!offTab && (alone === item.pane_id || stacked) ? { left: 0, top: 0, width: "100%", height: "100%" }
-          : { left: `${cell.left}%`, top: `${cell.top}%`, width: `${cell.width}%`, height: `${cell.height}%` }}
+        style={!offTab && (alone === item.pane_id || stacked) ? paneCardStyle(0, 0, 100, 100)
+          : paneCardStyle(cell.left, cell.top, cell.width, cell.height)}
         // a menu asked for from the keyboard (Shift+F10, the Menu key) comes with no pointer: the last touch is not it
         onKeyDownCapture={() => { touchPress.current = false; }}
         onPointerDownCapture={(event) => {

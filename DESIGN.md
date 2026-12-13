@@ -114,10 +114,15 @@ The glass and alias tokens are expressions over the palette above:
 | Glass card | `--card-glass` | `color-mix(in srgb, var(--bg-elevated) 80%, transparent)` | same expression |
 | Glass blur | `--glass-blur` | `saturate(180%) blur(20px)` | same |
 | Surface/canvas | `--surface-canvas` | `var(--bg)` | `var(--bg)` |
-| Surface/chrome | `--surface-chrome` | `var(--bg-panel)` | `var(--bg-elevated)` |
+| Surface/chrome | `--surface-chrome` | `color-mix(in srgb, var(--bg) 82%, #000)` | `var(--bg-elevated)` |
+| Surface/card | `--surface-card` | `var(--bg-panel)` | `var(--bg-panel)` |
 | Surface/raised | `--surface-raised` | `var(--bg-elevated)` | `var(--bg-panel)` |
 | Surface/overlay | `--surface-overlay` | `var(--bg-elevated)` | `var(--bg-input)` |
-| Surface/navigation | `--bg-nav` | `var(--bg)` | `var(--bg-panel)` |
+| Surface/navigation | `--bg-nav` | `var(--surface-chrome)` | `var(--surface-chrome)` |
+| Border/hairline | `--border-hairline` | `color-mix(in srgb, var(--text-strong) 10%, transparent)` | `color-mix(in srgb, var(--text-strong) 11%, transparent)` |
+| Border/hairline active | `--border-hairline-active` | `color-mix(in srgb, var(--text-strong) 22%, transparent)` | `color-mix(in srgb, var(--text-strong) 24%, transparent)` |
+| Pane canvas gutter | `--pane-gutter` | `var(--space-1-5)` | same |
+| Pane card radius | `--pane-card-radius` | `var(--radius-md)` | same |
 | Chat bubble background | `--bubble-bg` | `color-mix(in srgb, var(--accent) 9%, var(--bg))` | same expression |
 | Chat bubble border | `--bubble-edge` | `color-mix(in srgb, var(--accent) 28%, var(--border))` | same expression |
 | Border/input | `--border-input` | `color-mix(in srgb, var(--text-dim) 78%, var(--border-strong))` | same expression |

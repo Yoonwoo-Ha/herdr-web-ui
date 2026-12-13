@@ -5,8 +5,8 @@
   flex: 0 0 auto;
   height: var(--bar-control-h);
   padding: 0 var(--space-3);
-  background: var(--bg-panel);
-  border-top: var(--hairline) solid var(--divider);
+  background: var(--surface-chrome);
+  border-top: var(--hairline) solid var(--border-hairline);
   color: var(--text-dim);
   font-size: var(--fs-meta);
   font-variant-numeric: var(--font-numeric);

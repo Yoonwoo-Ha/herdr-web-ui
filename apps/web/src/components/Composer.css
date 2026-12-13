@@ -1589,7 +1589,7 @@ button.composer-context:not(.is-low):is(:active, [aria-expanded="true"]) {
   .terminal-stack.is-chat:not(.is-greeted) > .terminal-surface + .prompt-dock:empty + .composer:not(.has-notices) {
     z-index: 1;
     margin-top: calc(-1 * var(--composer-over));
-    background: linear-gradient(transparent, var(--bg) var(--composer-over));
+    background: linear-gradient(transparent, var(--surface-card) var(--composer-over));
   }
 
   .terminal-stack.is-chat:not(.is-greeted) > .terminal-surface + .prompt-dock:empty + .composer:not(.has-notices) .composer-surface {

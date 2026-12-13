@@ -199,7 +199,8 @@ process.stdout.write(Array.from({ length: 400 }, (_, n) => "history " + n + "\\r
         const body = await bodyOf(response);
         return body !== undefined && body.scroll?.viewport_rows !== after.viewport_rows;
       });
-      await page.setViewportSize({ width: 390, height: 844 });
+      // Pick a phone height whose grid row count differs from the framed 1280x800 desktop card so the resize is observable via viewport_rows.
+      await page.setViewportSize({ width: 390, height: 780 });
       await page.waitForFunction(() => {
         const screen = document.querySelector(".xterm-screen");
         return screen && screen.getBoundingClientRect().width <= innerWidth;

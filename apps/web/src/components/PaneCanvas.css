@@ -1,11 +1,12 @@
 .pane-canvas {
   position: relative;
+  isolation: isolate;
   width: 100%;
   height: 100%;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: var(--term-bg);
+  background: var(--surface-canvas);
 }
 
 .pane-frame {
@@ -14,15 +15,22 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  border: var(--hairline) solid var(--border-strong);
-  background: var(--term-bg);
+  border: var(--hairline) solid var(--border-hairline);
+  border-radius: var(--pane-card-radius);
+  background: var(--surface-card);
   outline: none;
   overflow: hidden;
+  transition: border-color var(--dur-fast) var(--ease-out);
 }
 
-.pane-frame.is-current { border-color: var(--accent); }
+.pane-frame.is-current:not(.is-single) { border-color: var(--border-hairline-active); }
 .pane-frame.is-hidden { visibility: hidden; pointer-events: none; }
-.pane-frame.is-single { border: 0; }
+.app.has-glass-header .pane-frame.is-single {
+  --pane-gutter-top: 0px;
+  border-top: 0;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
 .pane-frame-head {
   flex: none;
   display: flex;
@@ -32,11 +40,18 @@
   height: var(--control-h);
   padding-inline: var(--space-2);
   color: var(--text-dim);
-  background: var(--term-bg);
+  background: var(--surface-card);
+  border-bottom: var(--hairline) solid var(--border-hairline);
   font-size: var(--fs-meta);
+}
+.pane-frame.is-current:not(.is-single) .pane-frame-head {
+  background: color-mix(in srgb, var(--text-strong) 4%, var(--surface-card));
 }
 .pane-frame.is-current .pane-frame-head { color: var(--accent); }
 .pane-frame.is-current .pane-frame-title { font-weight: var(--fw-selected); }
+@media (prefers-reduced-motion: reduce) {
+  .pane-frame { transition: none; }
+}
 .pane-frame-head.is-swap-target { color: var(--accent); background: var(--accent-tint); box-shadow: inset 0 0 0 calc(var(--hairline) * 2) var(--accent); }
 .pane-frame[data-move-side]::after {
   content: "";
@@ -63,7 +78,7 @@
 .pane-frame-body { flex: 1; min-width: 0; min-height: 0; position: relative; }
 /* A lone pane's head floats over the terminal's top right corner, where a full-screen program may
    draw a control of its own (Claude Code's diff panel close): only its ellipsis takes a press. */
-.pane-frame.is-single > .pane-frame-head { position: absolute; right: 0; top: var(--header-over, 0px); z-index: var(--z-banner); background: transparent; pointer-events: none; }
+.pane-frame.is-single > .pane-frame-head { position: absolute; right: 0; top: var(--header-over, 0px); z-index: var(--z-banner); background: transparent; border-bottom: 0; pointer-events: none; }
 .pane-frame.is-single .pane-frame-title { display: none; }
 @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
   .pane-frame-menu { opacity: 0; pointer-events: none; }
@@ -83,6 +98,9 @@
   background: transparent;
   border: 0;
   padding: 0;
+  /* Delegate the full --pointer-target grab area to ::after so the focusable separator itself does
+     not trigger Chromium touch-adjustment snap over an adjacent pane's header buttons across the card gutter. */
+  pointer-events: none;
 }
 .pane-divider.is-vertical { width: var(--pointer-target); transform: translateX(calc(-1 * var(--pointer-target) / 2)); cursor: col-resize; }
 .pane-divider.is-horizontal { height: var(--pointer-target); transform: translateY(calc(-1 * var(--pointer-target) / 2)); cursor: row-resize; }
@@ -93,11 +111,21 @@
 }
 .pane-divider.is-vertical::before { top: 0; bottom: 0; left: calc(50% - var(--split-hit-w) / 2); width: var(--split-hit-w); }
 .pane-divider.is-horizontal::before { left: 0; right: 0; top: calc(50% - var(--split-hit-w) / 2); height: var(--split-hit-w); }
+.pane-divider::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+}
 .pane-divider:focus-visible { outline: var(--ring); outline-offset: var(--ring-inset-offset); }
 .pane-divider:focus-visible::before { background: var(--accent-tint); }
 .pane-canvas-error { position: absolute; z-index: var(--z-modal); top: var(--space-2); right: var(--space-2); max-width: min(30rem, 90%); padding: var(--space-2); background: var(--bg-elevated); color: var(--status-blocked); border: var(--hairline) solid var(--border); }
 .pane-rename-form { display: flex; flex-direction: column; gap: var(--space-3); }
 .pane-rename-form .field { margin-bottom: 0; }
+@media (max-width: 768px), (max-height: 500px) {
+  .pane-frame { border: 0; }
+}
+
 @media (pointer: coarse) {
   .pane-frame-head { height: var(--touch-target); }
   .pane-frame-menu { min-width: var(--touch-target); height: var(--touch-target); }
