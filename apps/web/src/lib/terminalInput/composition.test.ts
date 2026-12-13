@@ -900,22 +900,25 @@ describe("a commit waiting for its echo", () => {
         column += /[\uac00-\ud7a3]/.test(character) ? 2 : 1;
       }
       parsed(x);
-      e.term.drawn();
+      e.term.drawn(true);
     };
-    // a frame drawn with none of the held text in it
-    const frame = () => e.term.drawn();
-    const held = () => e.echo.style.display === "none" ? "" : e.echo.textContent;
+    // a frame drawn with output, none of the held text in it
+    const frame = () => e.term.drawn(true);
+    // what the next frame paints over the screen for the held text, and the column it starts in
+    const patch = () => e.term.predictFrame();
+    const held = () => (patch().rows.get(start.y) ?? []).map((cell) => cell.text).join("");
+    const column = () => patch().rows.get(start.y)?.[0]?.x;
     const scrollBack = () => { cursor = null; };
-    return { e, shown, compose, commit, parsed, drawn, frame, tick, at, held, scrollBack };
+    return { e, shown, compose, commit, parsed, drawn, frame, tick, at, patch, held, column, scrollBack };
   }
 
   it("keeps the syllable drawn, the next jamo composed after it, until 400 ms after the first frame drawn after it", () => {
-    const { e, compose, commit, parsed, frame, at, held } = korean();
+    const { e, compose, commit, parsed, frame, at, held, patch, column } = korean();
     commit("\uc548");
     compose("\u3134");
     expect(e.sent).toEqual(["\uc548"]);
     expect(held()).toBe("\uc548");
-    expect([e.echo.style.left, e.echo.style.top]).toEqual(["40px", "28px"]);
+    expect([column(), [...patch().rows.keys()]]).toEqual([4, [2]]);
     expect(e.view.style.left).toBe("60px");
     // parsed but not drawn yet: nothing moves
     parsed(6);
@@ -949,7 +952,7 @@ describe("a commit waiting for its echo", () => {
   });
 
   it("puts each of two commits queued before either is sent in its own place, its ends from its own send", () => {
-    const { e, compose, drawn, frame, tick, at, held } = korean();
+    const { e, compose, drawn, frame, tick, at, held, column } = korean();
     // what is held as each send goes out, before the next one is read
     const heldAtSend: string[] = [];
     e.term.onData(() => heldAtSend.push(held()));
@@ -961,19 +964,19 @@ describe("a commit waiting for its echo", () => {
     // a frame before the commits are read is no frame after their sends
     frame();
     tick(1);
-    expect([e.sent, held(), e.echo.style.left]).toEqual([["\uc548", "\ub155"], "\uc548\ub155", "40px"]);
+    expect([e.sent, held(), column()]).toEqual([["\uc548", "\ub155"], "\uc548\ub155", 4]);
     expect(heldAtSend).toEqual(["\uc548\ub155", "\uc548\ub155"]);
     at(1000);
     expect(held()).toBe("\uc548\ub155");
     drawn(6);
-    expect([held(), e.echo.style.left]).toEqual(["\ub155", "60px"]);
+    expect([held(), column()]).toEqual(["\ub155", 6]);
     drawn(8);
     expect(held()).toBe("");
     expect(jest.getTimerCount()).toBe(0);
   });
 
   it("draws a queued commit from where the one before it began when that one sends nothing, where the pty prints it", () => {
-    const { e, compose, drawn, tick, held } = korean();
+    const { e, compose, drawn, tick, held, column } = korean();
     compose("\uc548");
     // its text went out another way (a chord): its commit sends none of it
     e.term.markCompositionSent();
@@ -982,13 +985,13 @@ describe("a commit waiting for its echo", () => {
     dispatch(e.term.textarea, "compositionend", { data: "\ub155" });
     expect([e.sent, held()]).toEqual([[], "\uc548\ub155"]);
     tick(1);
-    expect([e.sent, held(), e.echo.style.left]).toEqual([["\ub155"], "\ub155", "40px"]);
+    expect([e.sent, held(), column()]).toEqual([["\ub155"], "\ub155", 4]);
     drawn(6);
     expect(held()).toBe("");
   });
 
   it("takes no frame before the sends as the echo of a commit not sent yet, though the row shows the same syllable there", () => {
-    const { e, shown, compose, frame, tick, held } = korean();
+    const { e, shown, compose, frame, tick, held, column } = korean();
     // an earlier 안, already on the row where the next one is typed
     shown[4] = "\uc548";
     compose("\uc548");
@@ -996,23 +999,23 @@ describe("a commit waiting for its echo", () => {
     compose("\ub155");
     dispatch(e.term.textarea, "compositionend", { data: "\ub155" });
     frame();
-    expect([held(), e.echo.style.left]).toEqual(["\uc548\ub155", "40px"]);
+    expect([held(), column()]).toEqual(["\uc548\ub155", 4]);
     tick(1);
-    expect([e.sent, held(), e.echo.style.left]).toEqual([["\uc548", "\ub155"], "\uc548\ub155", "40px"]);
+    expect([e.sent, held(), column()]).toEqual([["\uc548", "\ub155"], "\uc548\ub155", 4]);
   });
 
   it("holds what the pty got in the order it got it: a space sent before a queued commit, then the commit, each by its own end", () => {
-    const { e, compose, frame, tick, at, held } = korean();
+    const { e, compose, frame, tick, at, held, column } = korean();
     compose("\uc548");
     dispatch(e.term.textarea, "compositionend", { data: "\uc548" });
     // the embedder's space goes out before the commit is read: the pty gets the space first
     e.term.input(" ");
     tick(1);
-    expect([e.sent, held(), e.echo.style.left]).toEqual([[" ", "\uc548"], " \uc548", "40px"]);
+    expect([e.sent, held(), column()]).toEqual([[" ", "\uc548"], " \uc548", 4]);
     // a frame shows the space (a held space is shown by any cell): only it goes, and the syllable stays after its cell
     at(100);
     frame();
-    expect([held(), e.echo.style.left]).toEqual(["\uc548", "50px"]);
+    expect([held(), column()]).toEqual(["\uc548", 5]);
     // the syllable's own end: 400 ms after the first frame drawn after its send
     at(499);
     expect(held()).toBe("\uc548");
@@ -1027,6 +1030,51 @@ describe("a commit waiting for its echo", () => {
     expect(held()).toBe("\uc548");
     drawn(6);
     expect(held()).toBe("");
+  });
+
+  it("starts no hold on a frame that drew only what it holds: an echo that takes 1.5 s still finds it there", () => {
+    const { e, commit, drawn, at, held } = korean();
+    commit("\uc548");
+    // the frame that paints the held syllable, with nothing of the pty's in it
+    at(16);
+    e.term.drawn(false);
+    at(1500);
+    expect(held()).toBe("\uc548");
+    drawn(6);
+    expect(held()).toBe("");
+  });
+
+  it("takes no frame without output as the echo of a syllable typed before the same one already in its cell", () => {
+    const { e, shown, commit, at, held } = korean();
+    // an 안 already right of the cursor: the one typed goes in before it
+    shown[4] = "\uc548";
+    commit("\uc548");
+    // the frame that paints the held syllable, with nothing of the pty's in it
+    e.term.drawn(false);
+    expect(held()).toBe("\uc548");
+    at(1500);
+    expect(held()).toBe("\uc548");
+  });
+
+  it("holds a syllable written as joining jamo as the one cell the screen draws it in, and lets it go when that cell shows it", () => {
+    const { shown, commit, frame, patch, held } = korean();
+    // 한 as three joining jamo, one grapheme two columns wide
+    const syllable = "\u1112\u1161\u11ab";
+    commit(syllable);
+    expect([patch().rows.get(2), patch().cursor]).toEqual([[{ x: 4, text: syllable, wide: true, held: true }], { x: 6, y: 2 }]);
+    shown[4] = syllable;
+    frame();
+    expect(held()).toBe("");
+  });
+
+  it("lets go of a grapheme spread over two sends at the cells the screen gives it once, keeping what follows in its own cell", () => {
+    const { shown, commit, frame, held, column } = korean();
+    // a woman technologist sent as its first half, then its second half and a syllable
+    commit("\u{1F469}\u200d");
+    commit("\u{1F4BB}\ud55c");
+    shown[4] = "\u{1F469}\u200d\u{1F4BB}";
+    frame();
+    expect([held(), column()]).toEqual(["\ud55c", 6]);
   });
 
   it("stops drawing a commit 2.5 s after it was sent when no echo comes and no frame is drawn", () => {
@@ -1061,7 +1109,7 @@ describe("a commit waiting for its echo", () => {
   });
 
   it("gives a syllable sent while one is held the first frame after its own send, not the one before it", () => {
-    const { e, commit, frame, at, held } = korean();
+    const { commit, frame, at, held, column } = korean();
     commit("\uc548");
     at(100);
     frame();
@@ -1071,7 +1119,7 @@ describe("a commit waiting for its echo", () => {
     at(499);
     expect(held()).toBe("\uc548\ub155");
     at(501);
-    expect([held(), e.echo.style.left]).toEqual(["\ub155", "60px"]);
+    expect([held(), column()]).toEqual(["\ub155", 6]);
     at(799);
     expect(held()).toBe("\ub155");
     frame();
@@ -1082,14 +1130,14 @@ describe("a commit waiting for its echo", () => {
   });
 
   it("keeps the end a frame fixed for what an echo has not reached yet: a frame showing part of the text moves none", () => {
-    const { e, commit, drawn, frame, at, held } = korean();
+    const { commit, drawn, frame, at, held, column } = korean();
     commit("\uc548");
     commit("\ub155");
     at(100);
     frame();
     at(400);
     drawn(6);
-    expect([held(), e.echo.style.left]).toEqual(["\ub155", "60px"]);
+    expect([held(), column()]).toEqual(["\ub155", 6]);
     at(499);
     expect(held()).toBe("\ub155");
     at(501);
@@ -1108,18 +1156,18 @@ describe("a commit waiting for its echo", () => {
   });
 
   it("draws nothing it sent at a masked prompt, at no time and whatever frames come, and lets go of what it held", () => {
-    const { e, commit, frame, at, held } = korean();
+    const { e, commit, frame, at, held, patch } = korean();
     commit("\uc548");
     frame();
     e.host.secretUp = () => true;
     commit("\ube44");
     expect(e.sent).toEqual(["\uc548", "\ube44"]);
-    expect([held(), e.echo.textContent]).toEqual(["", ""]);
+    expect([held(), patch().rows.size]).toEqual(["", 0]);
     expect(jest.getTimerCount()).toBe(0);
     for (let t = 300; t <= 3000; t += 300) {
       at(t);
       frame();
-      expect([held(), e.echo.textContent]).toEqual(["", ""]);
+      expect([held(), patch().rows.size]).toEqual(["", 0]);
     }
   });
 
@@ -1154,10 +1202,10 @@ describe("a commit waiting for its echo", () => {
   });
 
   it("keeps it when the input viewport is set again, as the mount does after every drawn frame", () => {
-    const { e, commit, held } = korean();
+    const { e, commit, held, column } = korean();
     commit("\uc548");
     e.term.setTextAreaViewportBounds({ left: 0, top: 0, right: 800, bottom: 336 });
-    expect([held(), e.echo.style.left]).toEqual(["\uc548", "40px"]);
+    expect([held(), column()]).toEqual(["\uc548", 4]);
   });
 
   it("drops it the moment the view is scrolled back off the cursor, before any frame", () => {

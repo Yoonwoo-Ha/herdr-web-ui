@@ -398,6 +398,8 @@ export class GhosttyTerminal {
       scrollLines: (lines) => this.scrollLines(lines),
       scrollOnUserInput: () => this.scrollToBottom(),
       secretUp: () => this.options.secretUp?.() ?? false,
+      // folded rows (terminalFold.ts) mark a container of the screen and hide these rows (PaneTerminal.css)
+      rowsShown: () => screen.closest("[data-folded]") === null,
       predictionOpen: () => this.predictionOpen(),
       predictiveEcho: () => this.options.predictiveEcho?.() ?? "off",
       requestFrame: () => this.schedule(),
@@ -1025,7 +1027,7 @@ export class GhosttyTerminal {
         shiftNativeSelection(this.selectionLayer, this.drawnSelectionKey, this.subRow);
         if (changed) {
           this.linkifier?.refresh();
-          if (hadOutput || this.fromBottom === 0) this.inputLayer?.drawn();
+          if (hadOutput || this.fromBottom === 0) this.inputLayer?.drawn(hadOutput);
           this.host?.dispatchEvent(new Event(GHOSTTY_DREW_EVENT));
         }
         this.onRenderEmitter.fire({ start: 0, end: this.rows - 1 });
@@ -1050,7 +1052,7 @@ export class GhosttyTerminal {
       if (changed) {
         // a row a link was read from may have been written over: the link under the pointer is read again, once a frame
         this.linkifier?.refresh();
-        this.inputLayer?.drawn();
+        this.inputLayer?.drawn(hadOutput);
         this.host?.dispatchEvent(new Event(GHOSTTY_DREW_EVENT));
       }
       this.onRenderEmitter.fire({ start: 0, end: this.rows - 1 });

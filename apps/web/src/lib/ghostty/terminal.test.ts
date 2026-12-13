@@ -447,9 +447,14 @@ test("a native scroll back off the cursor lets go of a held syllable at once, be
     dispatch(textarea, "compositionupdate", { data: "\uc548" });
     dispatch(textarea, "compositionend", { data: "\uc548" });
     jest.advanceTimersByTime(1);
-    expect([input.sent, input.echo.textContent, input.echo.style.display]).toEqual([["\uc548"], "\uc548", "flex"]);
+    // what the next frame draws for the held text
+    const held = () => [...input.term.predictFrame().rows.values()].flat().map((cell) => cell.text).join("");
+    expect([input.sent, held()]).toEqual([["\uc548"], "\uc548"]);
     priv.handleNativeScroll(10, 0);
-    expect([input.echo.textContent, input.echo.style.display]).toEqual(["", "none"]);
+    expect(held()).toBe("");
+    // let go, not hidden: back at the bottom, nothing is drawn for it
+    priv.handleNativeScroll(0, 0);
+    expect(held()).toBe("");
     term.dispose();
   } finally {
     jest.useRealTimers();

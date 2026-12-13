@@ -461,6 +461,8 @@ export function createTerminalFold(term: GhosttyTerminal, host: HTMLElement, { f
     rows.length = 0;
     drawn.length = 0;
     if (term.element) { term.element.style.top = ""; term.element.style.left = ""; term.element.scrollLeft = 0; }
+    // the grid is what the screen shows again: what was drawn over the folded rows (a held commit) goes to its rows
+    onDrawn();
   };
   // xterm draws only the rows a write changed: those are redrawn here too, after it
   const rendered = term.onRender(({ start, end }) => {

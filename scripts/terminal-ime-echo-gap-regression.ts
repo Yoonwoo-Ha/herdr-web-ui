@@ -2,8 +2,9 @@
  * A syllable a Korean input method commits stays on the screen until the shell's echo of it is drawn. Everything
  * the page receives comes 80 ms late here, as over a relay or a slow link. CDP composes 안녕하세요 in 2-set order
  * (Input.imeSetComposition per jamo, Input.insertText for each commit) in Direct typing, and every animation frame
- * from a commit on shows each syllable committed so far, in the rows or in the input layer's view of what waits for
- * its echo. Before, each one was gone until its echo came. At a masked prompt (`read -s`) nothing sent is drawn.
+ * from a commit on shows each syllable committed so far in the rows: the renderer draws what waits for its echo in its
+ * cells, as the echo will. Before, each one was gone until its echo came. At a masked prompt (`read -s`) nothing sent
+ * is drawn.
  */
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
@@ -16,7 +17,7 @@ import { shownRows } from "./shown-rows.ts";
 
 const ECHO_DELAY_MS = 80;
 
-interface Frame { t: number; rows: string; echo: string }
+interface Frame { t: number; rows: string }
 interface EchoGap { commits: number[]; frames: Frame[]; recording: boolean }
 declare global { interface Window { echoGap: EchoGap } }
 
@@ -26,20 +27,24 @@ function recordCommits(): void {
   document.addEventListener("compositionend", () => { if (state.recording) state.commits.push(performance.now()); }, true);
 }
 
-/** Records, at the start of every animation frame, the pane's rows and the input layer's held text as they are painted. */
+/**
+ * Records, for every animation frame, the pane's rows as they are painted, held text included: read after the frame's
+ * other animation-frame callbacks (the terminal draws held text in its own) and its paint, from a message posted in it.
+ * The rows change only in those callbacks, so the read is the painted frame; it is timed at the frame, since a commit
+ * that comes between the paint and the read is the next frame's to show.
+ */
 function startRecording(rowsSelector: string): void {
   const state = window.echoGap;
   state.frames = [];
   state.commits = [];
   state.recording = true;
-  const shown = (element: HTMLElement | null): string => element && element.style.display !== "none" ? element.textContent ?? "" : "";
+  const painted = new MessageChannel();
+  painted.port1.onmessage = (event: MessageEvent<number>) => {
+    if (state.recording) state.frames.push({ t: event.data, rows: document.querySelector(rowsSelector)?.textContent ?? "" });
+  };
   const frame = (): void => {
     if (!state.recording) return;
-    state.frames.push({
-      t: performance.now(),
-      rows: document.querySelector(rowsSelector)?.textContent ?? "",
-      echo: shown(document.querySelector<HTMLElement>(".composition-echo")),
-    });
+    painted.port2.postMessage(performance.now());
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
@@ -118,18 +123,19 @@ await withLiveBrowser({ tempPrefix: "ovis-ime-echo-gap-" }, async ({ root, origi
     for (const frame of run.frames) {
       const committed = run.commits.filter((t) => t <= frame.t).length;
       const expected = typed.slice(0, committed);
-      if (committed > 0 && !(strip(frame.rows) + strip(frame.echo)).includes(expected)) {
-        missing.push(`${Math.round(frame.t - run.commits[0]!)}ms: wanted ${expected}, rows end ${JSON.stringify(strip(frame.rows).slice(-8))} held ${JSON.stringify(frame.echo)}`);
+      if (committed > 0 && !strip(frame.rows).includes(expected)) {
+        missing.push(`${Math.round(frame.t - run.commits[0]!)}ms: wanted ${expected}, rows end ${JSON.stringify(strip(frame.rows).slice(-8))}`);
       }
     }
     const after = run.frames.filter((frame) => frame.t >= run.commits[0]!).length;
     assert.ok(after >= 10, `frames were recorded while typing (${after})`);
     const commitsAt = run.commits.map((t) => `${Math.round(t - run.commits[0]!)}ms`).join(", ");
     assert.deepEqual(missing, [], `a committed syllable was on no layer in ${missing.length} of ${after} frames at an ${ECHO_DELAY_MS} ms echo (commits at ${commitsAt})`);
-    assert.equal(run.frames.at(-1)!.echo, "", "nothing is held once every echo is drawn");
     console.log(`ok ${typed}: every committed syllable shown in all ${after} frames at an ${ECHO_DELAY_MS} ms echo`);
+    // once every echo is in, the rows show the shell's own line, once: no held text drawn beside or after it
+    await rowsBecome("is", prompt + typed);
 
-    // a masked prompt echoes nothing: the input layer draws none of what is typed there
+    // a masked prompt echoes nothing: none of what is typed there is drawn
     // the line typed above is cleared through the page, the command goes to herdr directly: it waits for the clear
     await page.keyboard.press("Control+U");
     await rowsBecome("is", prompt);
@@ -141,8 +147,8 @@ await withLiveBrowser({ tempPrefix: "ovis-ime-echo-gap-" }, async ({ root, origi
     await animationFrames(page, 30);
     const masked = await stopRecording(page);
     assert.equal(masked.commits.length, 1, "the syllable at the masked prompt was committed");
-    const drawn = masked.frames.filter((frame) => frame.t >= masked.commits[0]! && frame.echo !== "");
-    assert.deepEqual(drawn.map((frame) => frame.echo), [], "nothing typed at a masked prompt is drawn by the input layer");
+    const drawn = masked.frames.filter((frame) => frame.t >= masked.commits[0]! && frame.rows.includes("\ube44"));
+    assert.deepEqual(drawn.map((frame) => frame.rows.trimEnd().slice(-20)), [], "nothing typed at a masked prompt is drawn");
     await page.keyboard.press("Enter");
     await rowsBecome("includes", "read-done");
     console.log("ok masked prompt: nothing held");

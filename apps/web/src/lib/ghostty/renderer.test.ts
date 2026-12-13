@@ -690,6 +690,57 @@ test("a predicted patch paints its cells in the row's own style with the marker,
   }
 });
 
+test("a held syllable is drawn as its echo draws it: both its columns, unmarked, without the inverse of a TUI's cursor under it", async () => {
+  Object.defineProperty(globalThis, "document", { configurable: true, value: { createElement: (tag: string) => makeElement(tag) } });
+  const vt = await GhosttyVt.create(20, 3);
+  try {
+    vt.resize(20, 3, 8, 16);
+    const screen = makeElement("div");
+    const renderer = createRowsRenderer(screen as unknown as HTMLElement, vt, () => ({ fontFamily: "monospace", fontSize: 13, minimumContrastRatio: 4.5 }));
+    renderer.fit(20, 3, 8, 16);
+    const [row] = screen.children[0]!.children[1]!.children;
+    const cursor = screen.children[0]!.children[3]!;
+
+    // the echo of 한
+    vt.write("> \ud55c");
+    renderer.draw(() => null, true, true);
+    const echoed = row!.innerHTML;
+    expect(echoed).toContain("\ud55c");
+
+    // the screen before that echo, 한 held where it was typed: over the TUI's cursor and the cell after it
+    vt.write("\r\x1b[K> \x1b[7m \x1b[m.\x1b[2D");
+    renderer.setPatch({ rows: new Map([[0, [{ x: 2, text: "\ud55c", wide: true, held: true }]]]), cursor: { x: 4, y: 0 } }, true);
+    renderer.draw(() => null, true, true);
+    expect(row!.innerHTML).toBe(echoed);
+    expect(row!.innerHTML).not.toContain("ghostty-predicted");
+    expect(cursor.style["left"]).toBe("32px");
+    renderer.dispose();
+  } finally {
+    vt.dispose();
+  }
+});
+
+test("held syllables over a wide glyph take their columns whole: no held syllable and no half glyph is left out or left over", async () => {
+  Object.defineProperty(globalThis, "document", { configurable: true, value: { createElement: (tag: string) => makeElement(tag) } });
+  const vt = await GhosttyVt.create(20, 3);
+  try {
+    vt.resize(20, 3, 8, 16);
+    const screen = makeElement("div");
+    const renderer = createRowsRenderer(screen as unknown as HTMLElement, vt, () => ({ fontFamily: "monospace", fontSize: 13, minimumContrastRatio: 4.5 }));
+    renderer.fit(20, 3, 8, 16);
+    const [row] = screen.children[0]!.children[1]!.children;
+    const shown = () => row!.innerHTML.replace(/<[^>]*>/g, "").trimEnd();
+    // 안녕 typed before a가X: 안 covers a and the left half of 가, 녕 its right half and X
+    vt.write("> a\uac00X\x1b[3G");
+    renderer.setPatch({ rows: new Map([[0, [{ x: 2, text: "\uc548", wide: true, held: true }, { x: 4, text: "\ub155", wide: true, held: true }]]]), cursor: { x: 6, y: 0 } }, true);
+    renderer.draw(() => null, true, true);
+    expect(shown()).toBe("&gt; \uc548\ub155");
+    renderer.dispose();
+  } finally {
+    vt.dispose();
+  }
+});
+
 test("a picture is placed and sized in CSS pixels from the engine's placement in the pixels of the cell it was given", () => {
   Object.defineProperty(globalThis, "document", { configurable: true, value: { createElement: (tag: string) => makeElement(tag) } });
   const hadWindow = Object.getOwnPropertyDescriptor(globalThis, "window");

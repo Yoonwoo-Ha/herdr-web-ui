@@ -89,8 +89,12 @@ export interface PredictLease {
 /** why guesses are drawn or not, for Settings: `active` draws them once a line is confirmed */
 export type PredictStatus = "active" | "off" | "viewer" | "editor" | "fast";
 
-export interface PredictedCell { readonly x: number; readonly text: string }
-/** what a frame draws over the screen: guessed cells by row, and the cursor where the guesses leave it, if elsewhere */
+/**
+ * a cell drawn over the screen: `wide` takes the column after it too; `held` is text the pty got and has yet to echo
+ * (the composition echo hold, composition.ts), drawn as the program's own text: never marked as a guess, never inverse
+ */
+export interface PredictedCell { readonly x: number; readonly text: string; readonly wide?: true; readonly held?: true }
+/** what a frame draws over the screen: guessed and held cells by row, and the cursor where they leave it, if elsewhere */
 export interface PredictionPatch {
   readonly rows: ReadonlyMap<number, readonly PredictedCell[]>;
   readonly cursor: { readonly x: number; readonly y: number } | null;
