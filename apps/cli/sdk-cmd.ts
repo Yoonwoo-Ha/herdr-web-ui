@@ -4,13 +4,12 @@
  */
 import { DEFAULT_PORT } from "../../packages/protocol/protocol.ts";
 import {
-  OVIS_SDK_SURFACE,
+  createSurface,
+  filterSurfaceEntries,
   OvisError,
   createOvisClient,
   getSurfaceEntry,
-  invokeSurface,
   isSurfaceEntryReadOnly,
-  listSurfaceEntries,
   toOvisError,
   toSafeErrorPayload,
   type OvisClient,
@@ -688,7 +687,7 @@ function handleList(args: readonly string[], stdout: (text: string) => void): nu
     });
   }
 
-  const entries = readOnly ? listSurfaceEntries({ readOnly: true }) : OVIS_SDK_SURFACE;
+  const entries = filterSurfaceEntries({ readOnly });
   if (asJson) {
     stdout(`${JSON.stringify(entries, null, 2)}\n`);
   } else {
@@ -782,10 +781,8 @@ async function handleCall(args: readonly string[], deps: SdkCommandDeps, stdout:
     ...(parsed.readOnly ? { fapMode: "read" as const } : {}),
   });
   try {
-    const result = await invokeSurface(client, parsed.toolName, parsed.input, {
-      readOnly: parsed.readOnly,
-      ...(deps.signal !== undefined ? { signal: deps.signal } : {}),
-    });
+    const surface = createSurface(client, { readOnly: parsed.readOnly });
+    const result = await surface.call(parsed.toolName, parsed.input, deps.signal);
     stdout(`${JSON.stringify(result === undefined ? null : result, null, 2)}\n`);
     return 0;
   } finally {

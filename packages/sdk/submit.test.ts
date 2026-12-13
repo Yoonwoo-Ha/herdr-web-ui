@@ -1,4 +1,5 @@
 import { describe, expect, it, jest } from "bun:test";
+import { createOvisClient, createSurface, isOvisError, toSafeErrorPayload } from "./index.ts";
 import { createTerminalsApi, submitAgentMessageNow } from "./terminals.ts";
 import type { OvisTransport, OvisWebSocketLike } from "./transport.ts";
 
@@ -25,6 +26,96 @@ function fixture() {
 }
 
 describe("agent-only chat submit", () => {
+  it("does not attach when opening the socket aborts the send", async () => {
+    const { transport, ws, sent } = fixture();
+    const control = new AbortController();
+    transport.openSocket = () => { control.abort(); return ws; };
+    await expect(submitAgentMessageNow(transport, undefined, pane, "hi", { signal: control.signal }))
+      .rejects.toMatchObject({ code: "aborted" });
+    expect(ws.readyState).toBe(ws.CLOSED);
+    expect(sent).toEqual([]);
+  });
+
+  it("pins an optional target to a machine and pane, or stops before submission", async () => {
+    const { transport, receive, sent, paths } = fixture();
+    const target = { machineId: "east", paneId: pane, binding: "seen-session" };
+    for (const other of [{ ...target, machineId: "west" }, { ...target, paneId: "other" }]) {
+      await expect(submitAgentMessageNow(transport, "east", pane, "hi", { target: other }))
+        .rejects.toMatchObject({ code: "pending_target_changed", retryable: false });
+    }
+    expect(paths).toEqual([]);
+    const result = submitAgentMessageNow(transport, "east", pane, "hi", { target });
+    target.binding = "changed";
+    receive({ type: "features", features: [...features, "session-target"] });
+    receive(ready);
+    expect(sent[1]).toMatchObject({ expected_target: "seen-session", agent_only: true, delivery: "immediate" });
+    receive({ ...receipt, ok: false, code: "pending_target_changed" });
+    await expect(result).rejects.toMatchObject({ kind: "conflict", retryable: false });
+    expect(paths).toEqual(["/ws?machine_id=east"]);
+  });
+
+  it("forwards the selected session binding from the shared tool surface", async () => {
+    const { transport, paths, sent, receive } = fixture();
+    await using client = createOvisClient({ transport });
+    const target = { machineId: "east", paneId: pane, binding: "selected" };
+    const result = createSurface(client).call("sessions.send", {
+      machineId: "east", paneId: pane, message: "review", target,
+    });
+    receive({ type: "features", features: [...features, "session-target"] });
+    receive(ready);
+    expect(paths).toEqual(["/ws?machine_id=east"]);
+    expect(sent[1]).toMatchObject({ expected_target: "selected", agent_only: true, pane_id: pane, text: "review" });
+    receive(receipt);
+    await expect(result).resolves.toEqual({ ok: true });
+  });
+
+  it("settles the receipt before a synchronous transport close in the same send", async () => {
+    const { transport, ws, receive, sent } = fixture();
+    const write = ws.send.bind(ws);
+    ws.send = raw => {
+      write(raw);
+      if (sent.length === 1) receive(ready);
+      else {
+        receive(receipt);
+        ws.close();
+      }
+    };
+    const result = submitAgentMessageNow(transport, undefined, pane, "hi");
+    receive({ type: "features", features });
+    await expect(result).resolves.toEqual({ ok: true });
+    expect(sent).toHaveLength(2);
+    expect(ws.onmessage).toBeNull();
+  });
+
+  it("never downgrades a targeted send when the remote bridge has only agent-only support", async () => {
+    const { transport, receive, sent } = fixture();
+    const result = submitAgentMessageNow(transport, undefined, pane, "hi", {
+      target: { machineId: "local", paneId: pane, binding: "first" },
+    });
+    receive({ type: "features", features });
+    receive(ready);
+    await expect(result).rejects.toMatchObject({ kind: "unsupported", code: "session_target_unsupported", retryable: false });
+    expect(sent).toEqual([]);
+  });
+
+  it("reports an unsupported session target without retrying against the current occupant", async () => {
+    for (const refusal of [{ ...receipt, ok: false }, { type: "error", pane_id: pane }]) {
+      const { transport, receive, paths, sent } = fixture();
+      const result = submitAgentMessageNow(transport, "east", pane, "hi", {
+        target: { machineId: "east", paneId: pane, binding: "selected" },
+      });
+      receive({ type: "features", features: [...features, "session-target"] });
+      receive(ready);
+      receive({ ...refusal, code: "session_target_unsupported", message: "private" });
+      const error: unknown = await result.catch((reason: unknown) => reason);
+      if (!isOvisError(error)) throw new Error("Expected the host to refuse this target");
+      expect(toSafeErrorPayload(error)).toMatchObject({ kind: "unsupported", code: "session_target_unsupported", retryable: false });
+      expect(paths).toEqual(["/ws?machine_id=east"]);
+      expect(sent).toHaveLength(2);
+      expect(sent[1]).toMatchObject({ expected_target: "selected" });
+    }
+  });
+
   it("attaches without resizing and submits once after the target is ready, even with reordered frames", async () => {
     const { transport, paths, ws, sent, receive } = fixture();
     const result = submitAgentMessageNow(transport, "other-pc", pane, "one\r\ntwo\rthree\n");
@@ -168,6 +259,34 @@ describe("agent-only chat submit", () => {
       }
     });
   }
+
+  for (const code of ["aborted", "socket_error"]) {
+    it(`reports an unknown outcome on ${code} after the socket takes the submit`, async () => {
+      const { transport, receive, sent, ws } = fixture();
+      const controller = new AbortController();
+      const result = submitAgentMessageNow(transport, undefined, pane, "hi", { signal: controller.signal });
+      receive({ type: "features", features });
+      const write = ws.send.bind(ws);
+      ws.send = raw => {
+        write(raw);
+        if (code === "aborted") controller.abort();
+        else throw new Error("Lost confirmation");
+      };
+      receive(ready);
+      expect(sent).toEqual([expect.objectContaining({ type: "attach" }), expect.objectContaining({ type: "submit" })]);
+      await expect(result).rejects.toMatchObject({ kind: "outcome_unknown", code, retryable: false });
+    });
+  }
+
+  it("reports a submit frame the closing socket never took as not sent", async () => {
+    const { transport, receive, sent, ws } = fixture();
+    const result = submitAgentMessageNow(transport, undefined, pane, "hi");
+    receive({ type: "features", features });
+    ws.readyState = ws.CLOSING;
+    receive(ready);
+    await expect(result).rejects.toMatchObject({ kind: "unreachable", code: "socket_closed", retryable: true });
+    expect(sent).toHaveLength(1);
+  });
 });
 
 it("preserves ordinary terminal queue and hold frames and receipts", async () => {
@@ -184,3 +303,105 @@ it("preserves ordinary terminal queue and hold frames and receipts", async () =>
     await expect(result).resolves.toEqual({ ok: true, ...fields });
   }
 });
+
+it("keeps immediate text and named keys as separate raw writes on the selected machine", async () => {
+  const { transport, paths } = fixture();
+  const writes: unknown[] = [];
+  transport.fetch = async (path, init) => {
+    writes.push([path, init?.method, JSON.parse(typeof init?.body === "string" ? init.body : "")]);
+    return Response.json({ ok: true });
+  };
+  const terminal = createTerminalsApi(transport, "other-pc").get(pane);
+  await terminal.send("one\r\ntwo\n", { delivery: "immediate", key: "Enter" });
+  await terminal.send("", { key: "Left" });
+  expect(writes).toEqual([
+    ["/api/machines/other-pc/pane/input", "POST", { pane_id: pane, text: "one\r\ntwo\n" }],
+    ["/api/machines/other-pc/pane/keys", "POST", { pane_id: pane, keys: ["Enter"] }],
+    ["/api/machines/other-pc/pane/keys", "POST", { pane_id: pane, keys: ["Left"] }],
+  ]);
+  expect(paths).toEqual([]);
+});
+
+it("never advises retry of a lost raw write or of text already accepted before a failed key", async () => {
+  for (const failure of ["text", "key", "refusal", "abort", "key-only"]) {
+    const { transport, paths } = fixture();
+    const controller = new AbortController();
+    transport.fetch = async (path) => {
+      paths.push(path);
+      if (path.endsWith("/input") && failure !== "text") {
+        if (failure === "abort") controller.abort();
+        return Response.json({ ok: true });
+      }
+      if (failure === "refusal") return Response.json({ error: { code: "read_only", message: "observe" } }, { status: 403 });
+      throw new Error("lost reply");
+    };
+    const terminal = createTerminalsApi(transport).get(pane);
+    const result = terminal.send(failure === "key-only" ? "" : "hi", { key: "Enter", signal: controller.signal });
+    await expect(result).rejects.toMatchObject({
+      kind: "outcome_unknown", retryable: false,
+      ...(failure === "key" || failure === "refusal" ? { code: "input_incomplete" } : {}),
+    });
+    expect(paths).toEqual(failure === "key-only" ? ["/api/pane/keys"]
+      : failure === "text" || failure === "abort" ? ["/api/pane/input"] : ["/api/pane/input", "/api/pane/keys"]);
+  }
+});
+
+for (const delivery of ["queue", "hold"] as const) {
+  const feature = delivery === "queue" ? "pending-input" : "pending-hold";
+  it(`refuses unsupported ${delivery} without changing delivery or typing fallback input`, async () => {
+    for (const offered of [[feature], ["submit", delivery === "queue" ? "pending-hold" : "pending-input"]]) {
+      const { transport, receive, sent, paths } = fixture();
+      const result = createTerminalsApi(transport).get(pane).send("hi", { delivery });
+      receive({ type: "features", features: offered });
+      receive(ready);
+      await expect(result).rejects.toMatchObject({ kind: "unsupported", retryable: false });
+      expect(sent).toEqual([]);
+      expect(paths).toEqual(["/ws"]);
+    }
+  });
+
+  it(`waits for the final ${delivery} result even after a matching live row`, async () => {
+    const { transport, receive, sent, paths, ws } = fixture();
+    const result = createTerminalsApi(transport, "other-pc").get(pane).send("hi", { delivery });
+    receive({ type: "features", features: ["submit", feature] });
+    receive(ready);
+    const pending = { id: "row", request_id: 1, text: "hi", state: delivery === "queue" ? "queued" as const : "held" as const, created_at: "2026-01-01T00:00:00Z" };
+    const live = { type: "pending-messages", pane_id: pane, messages: [pending] };
+    receive({ ...live, messages: [{ ...pending, state: "uncertain" }] });
+    receive({ ...live, pane_id: "another" });
+    receive({ ...live, messages: [{ ...pending, request_id: 2 }] });
+    receive({ ...receipt, pending: { ...pending, request_id: 2 } });
+    receive({ ...receipt, ok: "true" });
+    expect(ws.readyState).toBe(ws.OPEN);
+    receive(live);
+    expect(ws.readyState).toBe(ws.OPEN);
+    const held = { ...pending, state: "held" as const };
+    receive({ ...live, messages: [held] });
+    receive({ ...receipt, pending: held });
+    await expect(result).resolves.toEqual({ ok: true, pending: held });
+    expect(paths).toEqual(["/ws?machine_id=other-pc"]);
+    expect(sent).toHaveLength(2);
+  });
+
+  it(`keeps a provisional ${delivery} row uncertain when the socket closes before the result`, async () => {
+    const { transport, receive, ws } = fixture();
+    const result = createTerminalsApi(transport).get(pane).send("hi", { delivery });
+    receive({ type: "features", features: ["submit", feature] });
+    receive(ready);
+    receive({ type: "pending-messages", pane_id: pane, messages: [{ id: "row", request_id: 1, state: "queued" }] });
+    ws.close();
+    await expect(result).rejects.toMatchObject({ kind: "outcome_unknown", code: "socket_closed", retryable: false });
+  });
+
+  it(`keeps an unconfirmed ${delivery} uncertain after a late receipt`, async () => {
+    const { transport, receive, sent, ws } = fixture();
+    const result = createTerminalsApi(transport).get(pane).send("hi", { delivery });
+    receive({ type: "features", features: ["submit", feature] });
+    receive(ready);
+    const late = ws.onmessage;
+    receive({ ...receipt, ok: false, code: "submit_changed" });
+    late?.({ data: JSON.stringify(receipt) });
+    await expect(result).rejects.toMatchObject({ kind: "outcome_unknown", retryable: false });
+    expect(sent).toHaveLength(2);
+  });
+}

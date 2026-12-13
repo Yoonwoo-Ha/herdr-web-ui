@@ -229,6 +229,8 @@ describe("OvisError", () => {
     expect(toSafeErrorPayload(unknownFap).message.length).toBeGreaterThan(0);
     // protocol codes still pass
     expect(fromHttpError(409, { error: { code: "watch_roster_unsupported" } }).code).toBe("watch_roster_unsupported");
+    expect(toSafeErrorPayload(fromHttpError(409, { error: { code: "session_target_unsupported" } })))
+      .toMatchObject({ code: "session_target_unsupported", kind: "unsupported", retryable: false });
     expect(toSafeErrorPayload(fromFapError({ code: "cursor_stale", message: "x" })).code).toBe("cursor_stale");
   });
 

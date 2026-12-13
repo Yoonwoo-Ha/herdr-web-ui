@@ -53,6 +53,94 @@ The host refuses the message if the agent has left the pane for a shell. The rec
 submission. Read the conversation for the answer. If you get `outcome_unknown`, inspect the
 pane before trying again.
 
+## Keep a selection across a delay
+
+If a person chooses a pane before a send, pass the selected row's `target`. The SDK checks
+the machine and pane. The host checks the runtime, terminal and reported conversation again
+after waiting for input. A target is a check against a stale selection. It grants no access.
+
+```ts
+const row = (await pc.sessions.list()).find(item => item.paneId === "w1:p1")
+if (!row?.target) throw new Error("No confirmed conversation for this pane")
+const selected = pc.sessions.get(row.paneId)
+await selected.send("Review the last commit", { target: row.target })
+```
+
+A missing runtime identity or an unconfirmed session gives `target: null`. This includes
+terminals where the runtime only knows the last conversation it saw. A targeted send requires
+the `session-target` feature and a driver that can address the selected conversation directly.
+Examples include a Codex turn on a verified thread and commands bound to a specific session.
+
+If the host or driver cannot enforce the target, the SDK returns `session_target_unsupported`
+without typing into the pane. Do not automatically retry without the target. If the target
+has changed, list sessions again and ask the user to pick. A send without a target addresses
+the current agent.
+
+For a model picker, pass the `binding` returned by `model()` with the chosen model or effort.
+The CLI and MCP tools take the same optional `target` and `binding` fields. In the CLI,
+`--target` takes the complete JSON target from `sessions.list` and `--binding` takes the string
+from `sessions.model`. Keep each with the selection that produced it.
+
+```ts
+const choices = await selected.model()
+const next = choices.models.find(choice => choice.id !== choices.current.model)
+if (next && choices.binding) {
+	const result = await selected.setModel(next.id, { binding: choices.binding })
+	console.log(result.applied)
+}
+```
+
+A stale pick fails with HTTP 409. Refresh the choices before trying again. Older clients
+can still submit a model or effort without a binding.
+
+## Answer a question in Chat
+
+Run `ovis sdk call sessions.prompt --pane-id w1:p1` to read the current card.
+Show the question and its options to the person making the choice. When they choose
+an option, pass its zero-based index and the ID of the card they saw.
+
+```ts
+async function choose(promptId: string, optionIndex: number) {
+    await live.answer({ prompt_id: promptId, option_index: optionIndex })
+}
+```
+
+The CLI and MCP take the same fields inside `answer`. For example, this call sends
+the second option. Replace `CARD_ID` with the ID from `prompt.id`.
+
+```sh
+ovis sdk call sessions.answer --pane-id w1:p1 --answer '{"prompt_id":"CARD_ID","option_index":1}'
+```
+
+On `prompt_changed`, fetch the new card and ask for a fresh choice. On
+`outcome_unknown`, inspect the pane before taking any further action. Both prompt tools
+require a driving client. Use Terminal when the agent displays an unsupported menu.
+
+## Watch one pane
+
+`live.events()` observes the selected PC and pane. It starts with a snapshot. A missing
+pane appears as `null`. When the host supports detached watches, the stream also receives
+conversation and prompt changes without attaching a terminal. After a `missed` event,
+use the next snapshot and read the conversation again. A move refreshes the original
+address. Select the new pane ID to follow the move. If the socket closes during recovery,
+the stream raises `resync_failed`. A close before the first snapshot raises
+`snapshot_failed`. A status update with no reliable order relative to a snapshot
+counts as missed. If the host ends the prompt watch, the stream raises
+`prompt_watch_ended`. Reselect the session, reopen its stream and read the current prompt.
+
+```ts
+await using events = live.events({ signal: AbortSignal.timeout(30_000) })
+for await (const event of events) {
+	if (event.kind === "snapshot" && !event.pane) break
+	if (event.kind === "frame" && event.frame.type === "conversation-changed") {
+		console.log(await live.read({ prompts: 1 }))
+	}
+}
+```
+
+Closing a machine handle stops its own event streams. Closing the full client also stops
+the streams on child handles.
+
 ## Resume a saved session
 
 ```sh
@@ -67,8 +155,17 @@ arguments. On a new tab, check `agent_started` and `error`. Resume leaves the or
 
 ## Connect another tool
 
-`ovis mcp --stdio --only 'sessions.*'` offers the same tools as the CLI. Add `--read-only`
-to expose only `sessions.list` and `sessions.read`.
+`ovis mcp --stdio --only 'sessions.*'` exposes session tools except the two prompt tools.
+Add `--read-only` to expose only `sessions.list` and `sessions.read`.
+MCP requires each prompt tool by its exact name in `--only`, even when a wildcard
+matches. To let a client show questions and send a person's chosen answer, run
+
+```sh
+ovis mcp --stdio --only 'sessions.list,sessions.read,sessions.prompt,sessions.answer'
+```
+
+Grant `sessions.answer` only to clients you trust to submit approvals. A prompt ID
+identifies the displayed card. It cannot tell the host who made the choice.
 
 For background FAP threads, keep using `client.agents` and the `agents.*` tools. An orchestrator
 that uses the FAP Link interface can opt into the SDK's Ovis extensions on a host with FAP enabled.
@@ -87,7 +184,8 @@ try {
 ```
 
 The adapter defaults to read access. Request `fapMode: "operate"` for writes. Check the
-operations returned by `hello()`. Each `sessions.NAME` tool becomes `ovis_session_NAME` on
-this link. Use the tool's arguments without `machineId`. The result contains the native reply
-under `value`. The adapter translates these extensions locally. The host's raw `/ws/fap`
-operations stay unchanged. Standard thread calls and subscriptions still use the FAP host.
+operations returned by `hello()`. Supported `sessions.NAME` tools appear as `ovis_session_NAME`.
+Prompt cards and pane events are available through the native SDK. Use the link's tools
+without `machineId`. The result contains the native reply under `value`. The adapter translates
+these extensions locally. The host's raw `/ws/fap` operations stay unchanged. Standard thread
+calls and subscriptions still use the FAP host.

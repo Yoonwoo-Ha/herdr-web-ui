@@ -1,6 +1,7 @@
+import { machinePath } from "../protocol/machines.ts";
 import type { ProviderUsage, UsageProviderId, UsageReport } from "../protocol/usage.ts";
 import { OvisError, assertKnownKeys } from "./errors.ts";
-import { type OvisTransport, machinePath, requestJson, sendJson } from "./transport.ts";
+import { type OvisTransport, assertValidMachineId, requestJson, sendJson } from "./transport.ts";
 
 export interface UsageQuotasOptions {
   readonly refresh?: boolean | undefined;
@@ -62,8 +63,9 @@ function requireAccountKey(account: string, context: string): string {
 }
 
 /** Creates the HTTP-backed `UsageApi` for Ovis subscription quotas and accounts. */
-export function createUsageApi(transport: OvisTransport, machineId?: string): UsageApi {
-  const pathOf = (path: string) => machinePath(path, machineId);
+export function createUsageApi(transport: OvisTransport, machineId = "local"): UsageApi {
+  const pc = assertValidMachineId(machineId);
+  const pathOf = (path: string) => machinePath(pc, path);
 
   const quotas = (options?: UsageQuotasOptions): Promise<UsageReport> => {
     if (options !== undefined) {
@@ -75,7 +77,7 @@ export function createUsageApi(transport: OvisTransport, machineId?: string): Us
       query.set("providers", options.providers.join(","));
     }
     const qs = query.toString();
-    const url = qs.length > 0 ? `${pathOf("/api/usage")}?${qs}` : pathOf("/api/usage");
+    const url = qs.length > 0 ? `${pathOf("usage")}?${qs}` : pathOf("usage");
     const init: RequestInit = { method: "GET", ...(options?.signal !== undefined ? { signal: options.signal } : {}) };
     return requestJson<UsageReport>(transport, url, init);
   };
@@ -92,11 +94,11 @@ export function createUsageApi(transport: OvisTransport, machineId?: string): Us
     },
     async removeAccount(account: string, options?: { readonly signal?: AbortSignal | undefined }): Promise<void> {
       requireAccountKey(account, "usage.removeAccount");
-      await sendJson<void>(transport, "DELETE", pathOf("/api/usage/accounts"), { account }, options?.signal);
+      await sendJson<void>(transport, "DELETE", pathOf("usage/accounts"), { account }, options?.signal);
     },
     async restoreAccount(account: string, options?: { readonly signal?: AbortSignal | undefined }): Promise<void> {
       requireAccountKey(account, "usage.restoreAccount");
-      await sendJson<void>(transport, "POST", pathOf("/api/usage/accounts"), { account }, options?.signal);
+      await sendJson<void>(transport, "POST", pathOf("usage/accounts"), { account }, options?.signal);
     },
   };
 }

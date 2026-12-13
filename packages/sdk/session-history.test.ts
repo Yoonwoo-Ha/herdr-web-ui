@@ -1,6 +1,7 @@
 import { describe, expect, it, setSystemTime } from "bun:test";
 import type { SessionHistoryAgent } from "../protocol/session-history.ts";
-import { createSessionHistoryApi, type SessionHistoryOptions } from "./session-history.ts";
+import { createSessionHistoryApi } from "./session-history.ts";
+import type { SessionHistoryOptions } from "./session-requests.ts";
 import type { OvisTransport } from "./transport.ts";
 
 const id = "12345678-abcd-4000-8000-123456789abc";
@@ -33,6 +34,12 @@ function host(history: unknown, result: unknown = created) {
 }
 
 describe("sessions.history and sessions.resume", () => {
+  it("rejects invalid machine IDs before building a history request", () => {
+    const { transport, requests } = host(codex);
+    expect(() => createSessionHistoryApi(transport, "..")).toThrow();
+    expect(requests).toHaveLength(0);
+  });
+
   it("encodes the source, passes cancellation through and checks a fresh listing on resume", async () => {
     const answer = { ...codex, workspace_id: "w &", sessions: [...codex.sessions] };
     const { transport, requests, writes } = host(answer);

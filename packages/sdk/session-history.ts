@@ -1,19 +1,13 @@
 import {
   claudeResumeRequest, observeRecentResume, paneShowingSession, recentResumeEnded, resumeTabRequest,
   sessionHistoryAgent, STORED_SESSION_ARG, STORED_SESSION_ID,
-  type RecentResume, type SessionHistoryAgent, type SessionHistoryResponse, type SessionResumeResponse,
+  type RecentResume, type SessionHistoryResponse, type SessionResumeResponse,
 } from "../protocol/session-history.ts";
 import type { PaneInfo } from "../protocol/runtime-api.ts";
-import type { TabCreated } from "../protocol/workspace-lifecycle.ts";
+import { createTab, resumeSession, sessionHistory, type SessionHistoryOptions } from "./session-requests.ts";
 import { assertKnownKeys, OvisError } from "./errors.ts";
-import { machinePath, readSnapshot, requestJson, sendSessionChange, type OvisTransport } from "./transport.ts";
+import { assertValidMachineId, readSnapshot, requestJson, sendSessionChange, type OvisTransport } from "./transport.ts";
 
-export interface SessionHistoryOptions {
-  readonly workspaceId: string;
-  readonly agent: SessionHistoryAgent;
-  readonly paneId?: string | undefined;
-  readonly signal?: AbortSignal | undefined;
-}
 
 export interface SessionResumeOptions extends SessionHistoryOptions {
   readonly sessionId: string;
@@ -41,7 +35,8 @@ interface Resumes {
 const resumesByTransport = new WeakMap<OvisTransport, Resumes>();
 
 export function createSessionHistoryApi(transport: OvisTransport, machineId = "local") {
-  const pathOf = (path: string) => machinePath(path, machineId);
+  assertValidMachineId(machineId);
+  const post = <T>(url: string, body: unknown, signal?: AbortSignal) => sendSessionChange<T>(transport, url, body, signal);
   const state = resumesByTransport.get(transport) ?? { pending: new Set<string>(), recent: new Map<string, RecentResume>() };
   resumesByTransport.set(transport, state);
 
@@ -62,11 +57,7 @@ export function createSessionHistoryApi(transport: OvisTransport, machineId = "l
     if (!nonempty(workspaceId) || !sessionHistoryAgent(agent) || (paneId !== undefined && !nonempty(paneId))) {
       throw new OvisError({ kind: "usage", code: "invalid_arguments", message: "Provide a workspace, a supported agent and, if present, a non-empty pane ID." });
     }
-    const query = new URLSearchParams({ workspace_id: workspaceId, agent });
-    if (paneId !== undefined) query.set("pane_id", paneId);
-    const listing = await requestJson<SessionHistoryResponse>(transport, `${pathOf("/api/sessions/history")}?${query}`, {
-      method: "GET", cache: "no-store", ...(signal !== undefined ? { signal } : {}),
-    });
+    const listing = await sessionHistory((url, init) => requestJson(transport, url, init), machineId, { workspaceId, agent, paneId, signal });
     if (listing?.workspace_id !== workspaceId || listing.agent !== agent || !nonempty(listing.cwd) || !Array.isArray(listing.sessions)) {
       throw new OvisError({ kind: "protocol", code: "invalid_session_history", message: "The host returned an invalid or mismatched session listing." });
     }
@@ -114,9 +105,9 @@ export function createSessionHistoryApi(transport: OvisTransport, machineId = "l
 
       const request = agent === "claude" ? claudeResumeRequest(row, workspaceId) : resumeTabRequest(row, workspaceId, listing.cwd);
       if (!request) throw new OvisError({ kind: "conflict", code: "resume_unavailable", message: "The session cannot be resumed." });
-      const answer: SessionResumeResponse = agent === "claude"
-        ? await sendSessionChange<SessionResumeResponse>(transport, pathOf("/api/sessions/resume"), request, signal)
-        : { ...await sendSessionChange<TabCreated>(transport, pathOf("/api/tab/create"), request, signal), action: "created" };
+      const answer: SessionResumeResponse = "store_key" in request
+        ? await resumeSession(post, machineId, request, signal)
+        : { ...await createTab(post, machineId, request, signal), action: "created" };
       if (answer.action === "created" && answer.agent_started) {
         state.recent.set(key, { machineId, workspaceId, agent, id: sessionId, paneId: answer.pane_id, at: Date.now(), seen: false });
       }

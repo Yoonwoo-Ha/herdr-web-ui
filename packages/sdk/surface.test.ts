@@ -6,6 +6,7 @@ import {
   type OvisTransport,
   type OvisWebSocketLike,
   createOvisClient,
+  createSurface,
   encodeBase64,
   getSurfaceEntry,
   invokeSurface,
@@ -109,6 +110,8 @@ describe("optional Ovis operations on a FAP link", () => {
     if ("legacy" in greeting) throw new Error("Expected a versioned link");
     expect(greeting.ops).toContain("ovis_session_set_model");
     expect(greeting.ops).toContain("thread_send");
+    expect(greeting.ops).not.toContain("ovis_session_prompt");
+    expect(greeting.ops).not.toContain("ovis_session_answer");
     const input = { paneId: "p", model: "small" };
     const change = link.call("ovis_session_set_model", input);
     Object.assign(input, { paneId: "another", machineId: "pc2" });
@@ -211,6 +214,23 @@ describe("OVIS_SDK_SURFACE and invokeSurface", () => {
       expect(entry?.readOnly).toBe(false);
     }
     expect(getSurfaceEntry("files.diff")).toBeUndefined();
+  });
+
+  it("keeps discovery and invocation on the same policy and never sends a refused call", async () => {
+    const calls: string[] = [];
+    await using client = createOvisClient({ transport: {
+      async fetch(path) { calls.push(path); return Response.json({}); },
+      openSocket(path) { calls.push(path); throw new Error("Unexpected socket"); },
+    } });
+    const only = ["sessions.*"];
+    const watch = createSurface(client, { only, exclude: ["sessions.read"], readOnly: true });
+    only[0] = "*";
+    expect(watch.entries.map(entry => entry.name)).toEqual(["sessions.list"]);
+    await expect(watch.call("sessions.prompt")).rejects.toMatchObject({ code: "read_only" });
+    await expect(watch.call("sessions.answer")).rejects.toMatchObject({ code: "read_only" });
+    await expect(watch.call("sessions.read")).rejects.toMatchObject({ code: "tool_filtered" });
+    await expect(watch.call("machines.list")).rejects.toMatchObject({ code: "tool_filtered" });
+    expect(calls).toHaveLength(0);
   });
 
   it("withholds side-effecting reads, verifySourceBoot, and operate FAP links in readOnly mode", async () => {

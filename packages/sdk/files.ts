@@ -1,3 +1,5 @@
+import { machinePath } from "../protocol/machines.ts";
+import { attachment, filePath, searchPath } from "./resource-requests.ts";
 import type { ConversationSearchResponse } from "../protocol/conversation-search.ts";
 import type { EditableText, FileInfo } from "../protocol/files.ts";
 import type {
@@ -7,7 +9,7 @@ import type {
   RepoDiffScope,
 } from "../protocol/repo-diff.ts";
 import { OvisError, assertKnownKeys } from "./errors.ts";
-import { type OvisTransport, machinePath, requestJson, sendJson, transportFetch } from "./transport.ts";
+import { type OvisTransport, assertValidMachineId, requestJson, sendJson, transportFetch } from "./transport.ts";
 
 export type { EditableText };
 
@@ -238,8 +240,9 @@ async function readResponseBytesBounded(response: Response, maxBytes: number, si
 }
 
 /** Creates the HTTP-backed `FilesApi` for a local or machine-scoped client. */
-export function createFilesApi(transport: OvisTransport, machineId?: string): FilesApi {
-  const pathOf = (path: string) => machinePath(path, machineId);
+export function createFilesApi(transport: OvisTransport, machineId = "local"): FilesApi {
+  const pc = assertValidMachineId(machineId);
+  const pathOf = (path: string) => machinePath(pc, path);
 
   async function diff(options: FileDiffPatchOptions): Promise<RepoDiffFilePatch>;
   async function diff(options?: FileDiffListOptions): Promise<RepoDiffFileList>;
@@ -270,7 +273,7 @@ export function createFilesApi(transport: OvisTransport, machineId?: string): Fi
       }
     }
 
-    const endpoint = isPatch ? "/api/workspace/diff/file" : "/api/workspace/diff/files";
+    const endpoint = isPatch ? "workspace/diff/file" : "workspace/diff/files";
     const qs = query.toString();
     const url = qs.length > 0 ? `${pathOf(endpoint)}?${qs}` : pathOf(endpoint);
     const init: RequestInit = { method: "GET", ...(options?.signal !== undefined ? { signal: options.signal } : {}) };
@@ -289,12 +292,8 @@ export function createFilesApi(transport: OvisTransport, machineId?: string): Fi
           message: "files.read expects maxBytes to be a positive integer.",
         });
       }
-      const query = new URLSearchParams({ path: options.path });
-      if (options.paneId !== undefined) query.set("pane_id", options.paneId);
-      if (options.download === true) query.set("download", "1");
-      if (options.render === true) query.set("render", "1");
       const init: RequestInit = { method: "GET", ...(options.signal !== undefined ? { signal: options.signal } : {}) };
-      const response = await transportFetch(transport, `${pathOf("/api/fs/file")}?${query.toString()}`, init);
+      const response = await transportFetch(transport, filePath(pc, "file", options.path, options.paneId, options.download, options.render), init);
       const bytes = await readResponseBytesBounded(response, maxBytes, options.signal);
       const contentType = response.headers.get("content-type") ?? "application/octet-stream";
       let cachedText: string | undefined;
@@ -312,31 +311,25 @@ export function createFilesApi(transport: OvisTransport, machineId?: string): Fi
     stat(options: FileStatOptions): Promise<FileInfo> {
       assertKnownKeys(options as unknown as Record<string, unknown>, STAT_KEYS, "files.stat");
       requireNonEmpty(options.path, "path", "files.stat");
-      const query = new URLSearchParams({ path: options.path });
-      if (options.paneId !== undefined) query.set("pane_id", options.paneId);
       const init: RequestInit = { method: "GET", ...(options.signal !== undefined ? { signal: options.signal } : {}) };
-      return requestJson<FileInfo>(transport, `${pathOf("/api/fs/stat")}?${query.toString()}`, init);
+      return requestJson<FileInfo>(transport, filePath(pc, "stat", options.path, options.paneId), init);
     },
     text(options: FileTextOptions): Promise<EditableText> {
       assertKnownKeys(options as unknown as Record<string, unknown>, TEXT_KEYS, "files.text");
       requireNonEmpty(options.paneId, "paneId", "files.text");
       requireNonEmpty(options.path, "path", "files.text");
-      const query = new URLSearchParams({ pane_id: options.paneId, path: options.path });
       const init: RequestInit = { method: "GET", ...(options.signal !== undefined ? { signal: options.signal } : {}) };
-      return requestJson<EditableText>(transport, `${pathOf("/api/fs/text")}?${query.toString()}`, init);
+      return requestJson<EditableText>(transport, filePath(pc, "text", options.path, options.paneId), init);
     },
     diff,
     searchConversation(options: SearchConversationOptions): Promise<ConversationSearchResponse> {
       assertKnownKeys(options as unknown as Record<string, unknown>, SEARCH_KEYS, "files.searchConversation");
       requireNonEmpty(options.paneId, "paneId", "files.searchConversation");
       requireNonEmpty(options.query, "query", "files.searchConversation");
-      const query = new URLSearchParams({ pane_id: options.paneId, q: options.query });
-      if (options.before !== undefined) query.set("before", options.before);
-      if (options.historyId !== undefined) query.set("history_id", options.historyId);
       const init: RequestInit = { method: "GET", ...(options.signal !== undefined ? { signal: options.signal } : {}) };
       return requestJson<ConversationSearchResponse>(
         transport,
-        `${pathOf("/api/pane/conversation/search")}?${query.toString()}`,
+        searchPath(pc, options.paneId, options.query, options),
         init,
       );
     },
@@ -362,13 +355,8 @@ export function createFilesApi(transport: OvisTransport, machineId?: string): Fi
       return sendJson<UploadImageResult>(
         transport,
         "POST",
-        pathOf("/api/pane/image"),
-        {
-          pane_id: options.paneId,
-          content_type: options.contentType,
-          data_base64: dataBase64,
-          ...(options.name !== undefined ? { name: options.name } : {}),
-        },
+        pathOf("pane/image"),
+        attachment(options.paneId, dataBase64, options.contentType, options.name),
         options.signal,
       );
     },

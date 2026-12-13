@@ -35,6 +35,8 @@ const SESSION_PANE_SCHEMA = {
   additionalProperties: false,
 } as const;
 
+const MODEL_BINDING = { type: "string", minLength: 1, description: "Binding returned by sessions.model for the displayed choices." };
+
 const SESSION_HISTORY_SCHEMA = {
   type: "object",
   properties: {
@@ -106,6 +108,45 @@ export const OVIS_SDK_SURFACE: readonly OvisSurfaceEntry[] = [
     },
   },
   {
+    name: "sessions.prompt",
+    category: "sessions",
+    access: "read",
+    readOnly: false,
+    description: "Read the current question or approval card, including its prompt id.",
+    inputSchema: SESSION_PANE_SCHEMA,
+  },
+  {
+    name: "sessions.answer",
+    category: "sessions",
+    access: "write",
+    description: "Submit one answer to the displayed prompt. The host refuses a changed prompt.",
+    inputSchema: {
+      ...SESSION_PANE_SCHEMA,
+      required: ["paneId", "answer"],
+      properties: {
+        ...SESSION_PANE_SCHEMA.properties,
+        answer: {
+          type: "object",
+          required: ["prompt_id"],
+          additionalProperties: false,
+          properties: {
+            prompt_id: { type: "string", minLength: 1 },
+            option_index: { type: "integer", minimum: 0 },
+            option_indices: { type: "array", items: { type: "integer", minimum: 0 } },
+            custom_text: { type: "string" },
+            step_back: { type: "boolean" },
+            step_next: { type: "boolean" },
+            step_index: { type: "integer", minimum: 0 },
+            draft: {
+              type: "object", required: ["option_indices", "custom_text"], additionalProperties: false,
+              properties: { option_indices: { type: "array", items: { type: "integer", minimum: 0 } }, custom_text: { type: "string" } },
+            },
+          },
+        },
+      },
+    },
+  },
+  {
     name: "sessions.commands",
     category: "sessions",
     access: "read",
@@ -128,7 +169,7 @@ export const OVIS_SDK_SURFACE: readonly OvisSurfaceEntry[] = [
     description: "Select a model offered by sessions.model.",
     inputSchema: {
       ...SESSION_PANE_SCHEMA,
-      properties: { ...SESSION_PANE_SCHEMA.properties, model: { type: "string", minLength: 1 } },
+      properties: { ...SESSION_PANE_SCHEMA.properties, binding: MODEL_BINDING, model: { type: "string", minLength: 1 } },
       required: ["paneId", "model"],
     },
   },
@@ -139,7 +180,7 @@ export const OVIS_SDK_SURFACE: readonly OvisSurfaceEntry[] = [
     description: "Select a reasoning effort offered by sessions.model.",
     inputSchema: {
       ...SESSION_PANE_SCHEMA,
-      properties: { ...SESSION_PANE_SCHEMA.properties, effort: { type: "string", minLength: 1 } },
+      properties: { ...SESSION_PANE_SCHEMA.properties, binding: MODEL_BINDING, effort: { type: "string", minLength: 1 } },
       required: ["paneId", "effort"],
     },
   },
@@ -150,7 +191,15 @@ export const OVIS_SDK_SURFACE: readonly OvisSurfaceEntry[] = [
     description: "Submit a message immediately to the agent in an Ovis pane.",
     inputSchema: {
       ...SESSION_PANE_SCHEMA,
-      properties: { ...SESSION_PANE_SCHEMA.properties, message: { type: "string", minLength: 1 } },
+      properties: {
+        ...SESSION_PANE_SCHEMA.properties,
+        message: { type: "string", minLength: 1 },
+        target: {
+          type: "object", description: "Target from sessions.list. Refuse if the pane has changed.",
+          properties: { machineId: { type: "string" }, paneId: { type: "string" }, binding: { type: "string", minLength: 1 } },
+          required: ["machineId", "paneId", "binding"], additionalProperties: false,
+        },
+      },
       required: ["paneId", "message"],
     },
   },

@@ -5,11 +5,10 @@
  */
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import {
-  OVIS_SDK_SURFACE,
+  createSurface,
+  type SurfaceFilter,
   OvisError,
   createOvisClient,
-  getSurfaceEntry,
-  invokeSurface,
   isSurfaceEntryReadOnly,
   toOvisError,
   toSafeErrorPayload,
@@ -27,12 +26,6 @@ export const MCP_SERVER_VERSION = "0.1.0";
 export const LOOPBACK_HOST = "127.0.0.1";
 export const MAX_MCP_FRAME_BYTES = 4 * 1024 * 1024;
 const MAX_HTTP_BODY_BYTES = MAX_MCP_FRAME_BYTES;
-
-export interface McpFilterOptions {
-  readonly readOnly?: boolean;
-  readonly only?: readonly string[];
-  readonly exclude?: readonly string[];
-}
 
 export interface McpToolAnnotations {
   readonly readOnlyHint: boolean;
@@ -77,7 +70,7 @@ export interface McpHandler {
   handleRawJson(text: string, signal?: AbortSignal): Promise<JsonRpcResponse | null>;
 }
 
-export interface McpHandlerOptions extends McpFilterOptions {
+export interface McpHandlerOptions extends SurfaceFilter {
   readonly client: OvisSurfaceClient;
   readonly serverVersion?: string;
 }
@@ -120,7 +113,7 @@ export interface ParsedMcpArgs {
     readonly token?: string;
     readonly deviceToken?: string;
   };
-  readonly filter: McpFilterOptions;
+  readonly filter: SurfaceFilter;
 }
 
 export interface McpCommandDeps {
@@ -154,6 +147,7 @@ export function mcpHelp(): string {
     "Tool Filtering:",
     "  --read-only                   List and allow only passive reads",
     "  --only <csv>                  Allow only matching tools or prefixes (e.g. sessions.*,terminals.read)",
+    "                                Name sessions.prompt and sessions.answer explicitly to enable each",
     "  --exclude <csv>               Exclude matching tools or prefixes (e.g. workspaces.*,files.upload_image)",
     "",
     "Other:",
@@ -164,35 +158,6 @@ export function mcpHelp(): string {
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** Matches a tool entry against an exact name (`agents.list`), domain wildcard (`agents.*`), or category (`agents`). */
-export function matchesToolPattern(entry: OvisSurfaceEntry, rawPattern: string): boolean {
-  const pattern = rawPattern.trim();
-  if (pattern.length === 0) return false;
-  if (pattern === "*") return true;
-  if (pattern.endsWith(".*")) {
-    return entry.name.startsWith(pattern.slice(0, -1));
-  }
-  if (pattern.endsWith("*")) {
-    return entry.name.startsWith(pattern.slice(0, -1));
-  }
-  if (!pattern.includes(".")) {
-    return entry.category === pattern || entry.name.startsWith(`${pattern}.`);
-  }
-  return entry.name === pattern;
-}
-
-/** Filters `OVIS_SDK_SURFACE` according to `--read-only`, `--only`, and `--exclude`. */
-export function filterSurfaceEntries(options: McpFilterOptions = {}): readonly OvisSurfaceEntry[] {
-  const only = options.only?.filter((item) => item.trim().length > 0) ?? [];
-  const exclude = options.exclude?.filter((item) => item.trim().length > 0) ?? [];
-  return OVIS_SDK_SURFACE.filter((entry) => {
-    if (options.readOnly === true && !isSurfaceEntryReadOnly(entry)) return false;
-    if (only.length > 0 && !only.some((pattern) => matchesToolPattern(entry, pattern))) return false;
-    if (exclude.length > 0 && exclude.some((pattern) => matchesToolPattern(entry, pattern))) return false;
-    return true;
-  });
 }
 
 function toMcpToolDefinition(entry: OvisSurfaceEntry): McpToolDefinition {
@@ -292,9 +257,11 @@ function isValidRpcId(id: unknown): id is JsonRpcId {
 /** Creates a transport-independent JSON-RPC 2.0 MCP handler driven strictly by `OVIS_SDK_SURFACE`. */
 export function createMcpHandler(options: McpHandlerOptions): McpHandler {
   const readOnly = options.readOnly === true;
-  const allowedEntries = filterSurfaceEntries(options);
-  const allowedByName = new Map<string, OvisSurfaceEntry>(allowedEntries.map((entry) => [entry.name, entry]));
-  const tools = allowedEntries.map((entry) => toMcpToolDefinition(entry));
+  // Existing MCP grants (including sessions.*) must not gain access to approval cards on upgrade.
+  const named = new Set(options.only?.map(pattern => pattern.trim()));
+  const implicit = ["sessions.prompt", "sessions.answer"].filter(name => !named.has(name));
+  const surface = createSurface(options.client, { ...options, exclude: [...(options.exclude ?? []), ...implicit] });
+  const tools = surface.entries.map(toMcpToolDefinition);
   const serverVersion = options.serverVersion ?? MCP_SERVER_VERSION;
 
   const handleMessage = async (raw: unknown, signal?: AbortSignal): Promise<JsonRpcResponse | null> => {
@@ -362,52 +329,8 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
           return rpcError(id, -32602, "Invalid params: tools/call \"arguments\" must be a JSON object.");
         }
 
-        const entry = getSurfaceEntry(toolName);
-        if (entry === undefined) {
-          return rpcSuccess(
-            id,
-            mcpToolErrorResult(
-              new OvisError({
-                kind: "not_found",
-                code: "unknown_tool",
-                message: `Unknown Ovis SDK tool "${toolName}".`,
-                details: { toolName },
-              }),
-            ),
-          );
-        }
-        if (readOnly && !isSurfaceEntryReadOnly(entry)) {
-          return rpcSuccess(
-            id,
-            mcpToolErrorResult(
-              new OvisError({
-                kind: "forbidden",
-                code: "read_only",
-                message: `Tool "${toolName}" is not permitted in read-only mode.`,
-                details: { toolName, access: entry.access, readOnly: false },
-              }),
-            ),
-          );
-        }
-        if (!allowedByName.has(toolName)) {
-          return rpcSuccess(
-            id,
-            mcpToolErrorResult(
-              new OvisError({
-                kind: "forbidden",
-                code: "tool_filtered",
-                message: `Tool "${toolName}" is disabled by server tool filter policy.`,
-                details: { toolName },
-              }),
-            ),
-          );
-        }
-
         try {
-          const result = await invokeSurface(options.client, toolName, toolArgs ?? {}, {
-            readOnly,
-            ...(signal !== undefined ? { signal } : {}),
-          });
+          const result = await surface.call(toolName, toolArgs ?? {}, signal);
           return rpcSuccess(id, {
             content: [{ type: "text", text: JSON.stringify(result === undefined ? null : result) }],
           });
@@ -1035,7 +958,7 @@ export function parseMcpArgs(argv: readonly string[], env: CliEnv = process.env)
     env,
   );
 
-  const filter: McpFilterOptions = {
+  const filter: SurfaceFilter = {
     readOnly,
     ...(only.length > 0 ? { only } : {}),
     ...(exclude.length > 0 ? { exclude } : {}),

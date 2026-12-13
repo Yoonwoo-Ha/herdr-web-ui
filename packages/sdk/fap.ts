@@ -9,8 +9,14 @@ export type { Link, Hello, Result, FapError } from "../fap-link/link.ts";
 export { createFapLink, type FapLink, type FapLinkMode } from "./fap-client.ts";
 export { createAgentsApi, type AgentsApi } from "./agents.ts";
 
-const extensions = new Map(listSurfaceEntries({ category: "sessions" }).map(entry =>
-  [entry.name.replace("sessions.", "ovis_session_"), entry] as const));
+// New native tools do not implicitly extend the FAP adapter.
+const linkSessions = new Set([
+  "sessions.list", "sessions.read", "sessions.commands", "sessions.model", "sessions.set_model",
+  "sessions.set_reasoning", "sessions.send", "sessions.history", "sessions.resume",
+]);
+const extensions = new Map(listSurfaceEntries({ category: "sessions" })
+  .filter(entry => linkSessions.has(entry.name))
+  .map(entry => [entry.name.replace("sessions.", "ovis_session_"), entry] as const));
 
 function failure(code: FapError["code"], message: string, reason: string): Result {
   return { kind: "error", error: { code, message, details: { reason } } };
@@ -65,7 +71,7 @@ export function createOvisLink(options: OvisClientOptions): Link {
       if (!isJsonObject(params) || Object.hasOwn(params, "machineId")) {
         return failure("invalid_arguments", "Use this host's session parameters without machineId.", "invalid_params");
       }
-      const input = { ...params };
+      const input = structuredClone(params);
       const stop = new AbortController();
       const abort = () => stop.abort();
       lifetime.signal.addEventListener("abort", abort, { once: true });

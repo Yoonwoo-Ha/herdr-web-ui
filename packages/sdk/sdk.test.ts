@@ -6,11 +6,14 @@ import {
   OvisError,
   type OvisTransport,
   type OvisWebSocketLike,
+  createFilesApi,
   createHttpTransport,
   createOvisClient,
+  createTerminalsApi,
+  createUsageApi,
+  createWorkspacesApi,
   encodeBase64,
   fapSocketPath,
-  machinePath,
   openOvisEvents,
   toSafeErrorPayload,
   wsEventsPath,
@@ -258,18 +261,18 @@ describe("createHttpTransport", () => {
   });
 
   it("validates machineId strictly against traversal, encoding, and control chars", () => {
-    // an explicit empty id is invalid too, never silently the local host
-    for (const bad of [".", "..", "a/b", "../x", "a\\b", "%2e%2e", "a%2fb", "a b", "a\x00b", ""]) {
-      expect(() => machinePath("/api/session", bad)).toThrow(OvisError);
-      expect(() => fapSocketPath(bad)).toThrow(OvisError);
-      expect(() => wsEventsPath(bad)).toThrow(OvisError);
-    }
-    expect(machinePath("/api/session")).toBe("/api/session");
-    expect(machinePath("/api/session", "local")).toBe("/api/session");
     const transport: OvisTransport = {
       fetch: async () => jsonResp({ ok: true }),
       openSocket: () => new MockSocket(),
     };
+    // an explicit empty id is invalid too, never silently the local host
+    for (const bad of [".", "..", "a/b", "../x", "a\\b", "%2e%2e", "a%2fb", "a b", "a\x00b", ""]) {
+      for (const create of [createFilesApi, createTerminalsApi, createUsageApi, createWorkspacesApi]) {
+        expect(() => create(transport, bad)).toThrow(OvisError);
+      }
+      expect(() => fapSocketPath(bad)).toThrow(OvisError);
+      expect(() => wsEventsPath(bad)).toThrow(OvisError);
+    }
     const client = createOvisClient({ transport });
     for (const bad of ["", ".", "..", "a/b", "%2e%2e", "a b", "a\nb"]) {
       expect(() => client.machine(bad)).toThrow(OvisError);
@@ -981,10 +984,10 @@ describe("createOvisClient domain APIs", () => {
           ws.open();
           // Send features and an early frame BEFORE snapshot to verify snapshot-first ordering.
           ws.receive({ type: "features", features: ["ping"], connection: "conn-1" });
-          ws.receive({ type: "pane-status", pane_id: "p1", agent_status: "working" });
+          ws.receive({ type: "pane-status", pane_id: "p1", agent_status: "working", changed_at: 2 });
           ws.receive({
             type: "snapshot",
-            snapshot: { protocol: 22, version: "initial", workspaces: [], tabs: [], panes: [], agents: [], layouts: [] },
+            snapshot: { protocol: 22, version: "initial", workspaces: [], tabs: [], panes: [{ pane_id: "p1", agent_status: "idle", changed_at: 1 }], agents: [], layouts: [] },
           });
         });
         return ws;
@@ -1004,7 +1007,7 @@ describe("createOvisClient domain APIs", () => {
     }
 
     const second = await iter.next();
-    expect(second.value?.kind).toBe("frame");
+    expect(second.value).toMatchObject({ kind: "frame", frame: { agent_status: "working", changed_at: 2 } });
 
     // Overflow the bounded queue (maxQueue=2) while consumer isn't reading.
     ws.receive({ type: "session-changed" });

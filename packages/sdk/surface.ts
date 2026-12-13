@@ -41,6 +41,7 @@ export {
 };
 
 export interface InvokeSurfaceOptions {
+  readonly allowedTools?: ReadonlySet<string>;
   readonly readOnly?: boolean | undefined;
   readonly signal?: AbortSignal | undefined;
 }
@@ -84,6 +85,51 @@ export function listSurfaceEntries(filter?: {
       (filter.access === undefined || entry.access === filter.access) &&
       (filter.readOnly === undefined || isSurfaceEntryReadOnly(entry) === filter.readOnly),
   );
+}
+
+export interface SurfaceFilter {
+  readonly readOnly?: boolean;
+  readonly only?: readonly string[];
+  readonly exclude?: readonly string[];
+}
+
+/** Matches a tool entry against an exact name (`agents.list`), domain wildcard (`agents.*`), or category (`agents`). */
+export function matchesToolPattern(entry: OvisSurfaceEntry, rawPattern: string): boolean {
+  const pattern = rawPattern.trim();
+  if (pattern.length === 0) return false;
+  if (pattern === "*") return true;
+  if (pattern.endsWith("*")) {
+    return entry.name.startsWith(pattern.slice(0, -1));
+  }
+  if (!pattern.includes(".")) {
+    return entry.category === pattern || entry.name.startsWith(`${pattern}.`);
+  }
+  return entry.name === pattern;
+}
+
+/** Filters `OVIS_SDK_SURFACE` according to `--read-only`, `--only`, and `--exclude`. */
+export function filterSurfaceEntries(options: SurfaceFilter = {}): readonly OvisSurfaceEntry[] {
+  const only = options.only?.filter((item) => item.trim().length > 0) ?? [];
+  const exclude = options.exclude?.filter((item) => item.trim().length > 0) ?? [];
+  return OVIS_SDK_SURFACE.filter((entry) => {
+    if (options.readOnly === true && !isSurfaceEntryReadOnly(entry)) return false;
+    if (only.length > 0 && !only.some((pattern) => matchesToolPattern(entry, pattern))) return false;
+    if (exclude.length > 0 && exclude.some((pattern) => matchesToolPattern(entry, pattern))) return false;
+    return true;
+  });
+}
+
+/** One policy controls both discovery and execution, even if the caller mutates its filter later. */
+export function createSurface(client: OvisSurfaceClient, filter: SurfaceFilter = {}) {
+  const entries = filterSurfaceEntries(filter);
+  const allowedTools = new Set(entries.map(entry => entry.name));
+  const readOnly = filter.readOnly === true;
+  return {
+    entries,
+    call(toolName: string, input: unknown = {}, signal?: AbortSignal) {
+      return invokeSurface(client, toolName, input, { readOnly, allowedTools, signal });
+    },
+  };
 }
 
 function ownValue(obj: Record<string, unknown>, key: string): unknown {
@@ -487,6 +533,15 @@ export async function invokeSurface(
     });
   }
 
+  if (options?.allowedTools !== undefined && !options.allowedTools.has(toolName)) {
+    throw new OvisError({
+      kind: "forbidden",
+      code: "tool_filtered",
+      message: `Tool "${toolName}" is disabled by server tool filter policy.`,
+      details: { toolName },
+    });
+  }
+
   const args = asObjectInput(input, toolName);
   assertKnownKeys(args, Object.keys(entry.inputSchema.properties), toolName);
   validateAgainstSchema(args, entry.inputSchema as unknown as Record<string, unknown>, "", toolName);
@@ -540,19 +595,35 @@ export async function invokeSurface(
         from: readString(args, "from", toolName),
         signal,
       });
+    case "sessions.prompt":
+      return target.sessions.get(readString(args, "paneId", toolName, true)).prompt({ signal });
+    case "sessions.answer": {
+      const answer = asObjectInput(args["answer"], toolName);
+      await target.sessions.get(readString(args, "paneId", toolName, true))
+        .answer({ ...answer, prompt_id: readString(answer, "prompt_id", toolName, true) }, { signal });
+      return { ok: true };
+    }
     case "sessions.commands":
       return target.sessions.get(readString(args, "paneId", toolName, true)).commands({ signal });
     case "sessions.model":
       return target.sessions.get(readString(args, "paneId", toolName, true)).model({ signal });
     case "sessions.set_model":
       return target.sessions.get(readString(args, "paneId", toolName, true))
-        .setModel(readString(args, "model", toolName, true), { signal });
+        .setModel(readString(args, "model", toolName, true), { binding: readString(args, "binding", toolName), signal });
     case "sessions.set_reasoning":
       return target.sessions.get(readString(args, "paneId", toolName, true))
-        .setReasoning(readString(args, "effort", toolName, true), { signal });
-    case "sessions.send":
-      return target.sessions.get(readString(args, "paneId", toolName, true))
-        .send(readString(args, "message", toolName, true), { signal });
+        .setReasoning(readString(args, "effort", toolName, true), { binding: readString(args, "binding", toolName), signal });
+    case "sessions.send": {
+      const expected = readObject(args, "target", toolName);
+      return target.sessions.get(readString(args, "paneId", toolName, true)).send(readString(args, "message", toolName, true), {
+        signal,
+        target: expected && {
+          machineId: readString(expected, "machineId", toolName, true),
+          paneId: readString(expected, "paneId", toolName, true),
+          binding: readString(expected, "binding", toolName, true),
+        },
+      });
+    }
     case "sessions.history":
     case "sessions.resume": {
       const source = {

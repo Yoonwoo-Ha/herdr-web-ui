@@ -1,14 +1,20 @@
+import type { PanePromptResponse, PromptAnswer } from "../protocol/pane-prompt.ts";
+import { answerPrompt, promptState } from "./resource-requests.ts";
 import { sidebarAgents } from "../protocol/agent-roster.ts";
 import type { ConversationResponse } from "../protocol/conversation.ts";
+import { sessionBinding, type SessionTarget } from "../protocol/live-session.ts";
 import type { PaneModelChange, PaneModelChanged, PaneModelState } from "../protocol/pane-model.ts";
 import type { HerdrPane } from "../protocol/protocol.ts";
 import type { SlashCommand } from "../protocol/slash-commands.ts";
+import { openSessionEvents, type OvisEventsOptions, type SessionEventStream, type TrackEventStream } from "./events.ts";
 import { assertKnownKeys, OvisError } from "./errors.ts";
 import { createSessionHistoryApi, type SessionHistoryApi } from "./session-history.ts";
 import { submitAgentMessageNow, type SessionSendOptions, type TerminalHandle, type TerminalsApi, type TerminalSendResult } from "./terminals.ts";
-import { machinePath, readSnapshot, requestJson, sendSessionChange, type OvisTransport } from "./transport.ts";
+import { conversationUrl, PAGE_KEYS, paneCommands, paneModel, readConversation, updatePaneModel, type ConversationPage } from "./session-requests.ts";
+import { readSnapshot, requestJson, sendSessionChange, type OvisTransport } from "./transport.ts";
 
 export interface LiveSession {
+  readonly target: SessionTarget | null;
   readonly paneId: string;
   readonly terminalId: string;
   readonly workspaceId: string;
@@ -23,22 +29,24 @@ interface RequestOptions {
   readonly signal?: AbortSignal | undefined;
 }
 
-export interface SessionReadOptions extends RequestOptions {
-  readonly before?: string | undefined;
-  readonly since?: string | undefined;
-  readonly from?: string | undefined;
-  readonly prompts?: number | undefined;
+export interface ModelChangeOptions extends RequestOptions {
+  readonly binding?: string | undefined;
 }
+
+export interface SessionReadOptions extends RequestOptions, ConversationPage {}
 
 /** A live pane follows the agent currently in it. A saved conversation has a separate history ID. */
 export interface SessionHandle {
   readonly paneId: string;
   readonly terminal: TerminalHandle;
+  events(options?: OvisEventsOptions): SessionEventStream;
   read(options?: SessionReadOptions): Promise<ConversationResponse>;
+  prompt(options?: RequestOptions): Promise<PanePromptResponse>;
+  answer(answer: Omit<PromptAnswer, "pane_id">, options?: RequestOptions): Promise<void>;
   commands(options?: RequestOptions): Promise<SlashCommand[]>;
   model(options?: RequestOptions): Promise<PaneModelState>;
-  setModel(model: string, options?: RequestOptions): Promise<PaneModelChanged>;
-  setReasoning(effort: string, options?: RequestOptions): Promise<PaneModelChanged>;
+  setModel(model: string, options?: ModelChangeOptions): Promise<PaneModelChanged>;
+  setReasoning(effort: string, options?: ModelChangeOptions): Promise<PaneModelChanged>;
   send(message: string, options?: SessionSendOptions): Promise<TerminalSendResult>;
 }
 
@@ -47,47 +55,62 @@ export interface SessionsApi extends SessionHistoryApi {
   get(paneId: string): SessionHandle;
 }
 
-const PAGE_KEYS = ["before", "since", "from", "prompts"] as const;
-
-export function createSessionsApi(transport: OvisTransport, terminals: TerminalsApi, machineId?: string): SessionsApi {
-  const pathOf = (route: string) => machinePath(`/api/pane/${route}`, machineId);
+export function createSessionsApi(transport: OvisTransport, terminals: TerminalsApi, machineId = "local", track?: TrackEventStream): SessionsApi {
+  const readJson = <T>(url: string, init: RequestInit) => requestJson<T>(transport, url, { cache: "no-store", ...init });
 
   function get(paneId: string): SessionHandle {
     const terminal = terminals.get(paneId);
-    const query = new URLSearchParams({ pane_id: paneId });
-    const change = async (body: PaneModelChange, options: RequestOptions = {}) => {
-      assertKnownKeys({ ...options }, ["signal"], "sessions.model");
+    const change = async (body: PaneModelChange, options: ModelChangeOptions = {}) => {
+      assertKnownKeys({ ...options }, ["signal", "binding"], "sessions.model");
+      if (options.binding !== undefined) {
+        if (typeof options.binding !== "string" || !options.binding) {
+          throw new OvisError({ kind: "usage", code: "invalid_binding", message: "Pass the binding from the pane's model choices." });
+        }
+        body.binding = options.binding;
+      }
       const choice = "model" in body ? body.model : body.effort;
       if (typeof choice !== "string" || !choice.trim()) {
         throw new OvisError({ kind: "usage", code: "invalid_model_choice", message: "Choose a model or effort offered by this pane." });
       }
-      return sendSessionChange<PaneModelChanged>(transport, pathOf("model"), body, options.signal);
+      return updatePaneModel((url, data, signal) => sendSessionChange(transport, url, data, signal), machineId, body, options.signal);
     };
     return {
       paneId,
       terminal,
+      events: (options) => openSessionEvents(transport, machineId, paneId, options, track),
       async read(options = {}) {
-        assertKnownKeys({ ...options }, [...PAGE_KEYS, "signal"], "sessions.read");
-        const page = new URLSearchParams(query);
+        const page = { ...options };
+        assertKnownKeys(page, [...PAGE_KEYS, "signal"], "sessions.read");
         for (const key of PAGE_KEYS) {
-          const value = options[key];
+          const value = page[key];
           if (value === undefined) continue;
           if (key === "prompts" ? typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 50
             : typeof value !== "string" || !value.trim()) {
             throw new OvisError({ kind: "usage", code: "invalid_page", message: `Invalid conversation page option: ${key}.` });
           }
-          page.set(key, String(value));
         }
-        return requestJson<ConversationResponse>(transport, `${pathOf("conversation")}?${page}`, { cache: "no-store", ...(options.signal && { signal: options.signal }) });
+        return readConversation<ConversationResponse>(readJson, conversationUrl(paneId, machineId, page), { signal: page.signal });
+      },
+      async prompt(options = {}) {
+        assertKnownKeys({ ...options }, ["signal"], "sessions.prompt");
+        return promptState(readJson, machineId, paneId, options.signal);
+      },
+      async answer(answer, options = {}) {
+        assertKnownKeys({ ...options }, ["signal"], "sessions.answer");
+        const body = { ...answer };
+        assertKnownKeys(body, ["prompt_id", "option_index", "option_indices", "custom_text", "step_back", "step_next", "step_index", "draft"], "sessions.answer");
+        if (typeof body.prompt_id !== "string" || !body.prompt_id.trim()) {
+          throw new OvisError({ kind: "usage", code: "invalid_prompt", message: "Pass the id of the prompt being answered." });
+        }
+        return answerPrompt((url, data, signal) => sendSessionChange(transport, url, data, signal), machineId, { ...body, pane_id: paneId }, options.signal);
       },
       async commands(options = {}) {
         assertKnownKeys({ ...options }, ["signal"], "sessions.commands");
-        const result = await requestJson<{ commands: SlashCommand[] }>(transport, `${pathOf("commands")}?${query}`, { cache: "no-store", ...(options.signal && { signal: options.signal }) });
-        return result.commands;
+        return paneCommands(readJson, machineId, paneId, options.signal);
       },
       async model(options = {}) {
         assertKnownKeys({ ...options }, ["signal"], "sessions.model");
-        return requestJson<PaneModelState>(transport, `${pathOf("model")}?${query}`, { cache: "no-store", ...(options.signal && { signal: options.signal }) });
+        return paneModel(readJson, machineId, paneId, options.signal);
       },
       setModel: (model, options) => change({ pane_id: paneId, model }, options),
       setReasoning: (effort, options) => change({ pane_id: paneId, effort }, options),
@@ -104,10 +127,14 @@ export function createSessionsApi(transport: OvisTransport, terminals: Terminals
       assertKnownKeys({ ...options }, ["signal"], "sessions.list");
       const snapshot = await readSnapshot(transport, machineId, { signal: options.signal });
       observe(snapshot.panes);
-      return sidebarAgents(snapshot).map(({ pane, canonicalAgent, agentLabel }) => ({
-        paneId: pane.pane_id, terminalId: pane.terminal_id, workspaceId: pane.workspace_id, tabId: pane.tab_id,
-        agent: canonicalAgent, label: agentLabel, status: pane.agent_status, session: pane.agent_session,
-      }));
+      return sidebarAgents(snapshot).map(({ pane, canonicalAgent, agentLabel }) => {
+        const binding = sessionBinding(pane, snapshot.herdr_lifetime);
+        return {
+          target: binding === null ? null : { machineId, paneId: pane.pane_id, binding },
+          paneId: pane.pane_id, terminalId: pane.terminal_id, workspaceId: pane.workspace_id, tabId: pane.tab_id,
+          agent: canonicalAgent, label: agentLabel, status: pane.agent_status, session: pane.agent_session,
+        };
+      });
     },
   };
 }
