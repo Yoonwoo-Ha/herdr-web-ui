@@ -1,4 +1,4 @@
-import type { SystemDisk, SystemReport } from "../../../../packages/protocol/system.ts";
+import type { SystemGpu, SystemDisk, SystemReport } from "../../../../packages/protocol/system.ts";
 import type { Translate } from "./i18n.ts";
 
 export const SYSTEM_HIGH_PERCENT = 85;
@@ -56,11 +56,19 @@ export function parseSystemReport(value: unknown): SystemReport | null {
     if (typeof d !== "object" || d === null || typeof d["path"] !== "string" || !finite(d["used"]) || !finite(d["total"]) || !percentOf(d["percent"])) return null;
     disks.push({ path: d["path"], used: d["used"], total: d["total"], percent: d["percent"] });
   }
+  // local patch 3: GPUs are optional, so a bad entry is left out instead of failing the whole report
+  const gpus: SystemGpu[] = [];
+  for (const item of Array.isArray(r["gpus"]) ? r["gpus"].slice(0, 8) : []) {
+    const g = item as Record<string, unknown> | null;
+    if (typeof g !== "object" || g === null || typeof g["name"] !== "string" || !percentOf(g["percent"]) || !finite(g["memory_used"]) || !finite(g["memory_total"])) continue;
+    gpus.push({ name: g["name"], percent: g["percent"], memory_used: g["memory_used"], memory_total: g["memory_total"] });
+  }
   const platform = r["platform"];
   return {
     sampled_at: r["sampled_at"], uptime_s: r["uptime_s"], cpu_count: r["cpu_count"], cpu_percent: r["cpu_percent"] as number | null,
     platform: platform === "linux" || platform === "darwin" || platform === "win32" ? platform : "other",
     memory: memory as SystemReport["memory"], load: load as SystemReport["load"], disks,
+    ...(gpus.length > 0 ? { gpus } : {}),
   };
 }
 

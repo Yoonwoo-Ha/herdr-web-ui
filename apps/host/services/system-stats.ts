@@ -13,7 +13,7 @@
 import { readFile, stat, statfs } from "node:fs/promises";
 import { cpus, freemem, homedir, loadavg, platform as osPlatform, totalmem, uptime } from "node:os";
 import { parse as parsePath, resolve } from "node:path";
-import type { SystemDisk, SystemReport } from "../../../packages/protocol/system.ts";
+import type { SystemDisk, SystemGpu, SystemReport } from "../../../packages/protocol/system.ts";
 import { jsonResponse } from "../platform/http.ts";
 
 export const FRESH_MS = 1500;
@@ -36,6 +36,40 @@ export interface SystemIo {
   loadavg(): [number, number, number];
   memory(): Promise<{ total: number; used: number } | null>;
   disks(): Promise<SystemDisk[]>;
+  /** local patch 3: NVIDIA GPUs; absent where none is read */
+  gpus?(): Promise<SystemGpu[]>;
+}
+
+/**
+ * `nvidia-smi --query-gpu=name,utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits`:
+ * one GPU a line, memory in MiB. A line with a field that is not a number ([N/A] on some boards) is left out.
+ */
+export function parseNvidiaSmi(text: string): SystemGpu[] {
+  const gpus: SystemGpu[] = [];
+  for (const line of text.split("\n")) {
+    const fields = line.split(",").map((field) => field.trim());
+    if (fields.length !== 4 || fields[0] === "") continue;
+    const [percent, used, total] = fields.slice(1).map(Number);
+    if (![percent, used, total].every((n) => Number.isFinite(n)) || total! <= 0) continue;
+    gpus.push({ name: fields[0]!, percent: round(percent!), memory_used: used! * 1024 * 1024, memory_total: total! * 1024 * 1024 });
+  }
+  return gpus;
+}
+
+/** nvidia-smi on PATH, looked up once: a PC without it never spawns a thing for it again */
+let nvidiaSmi: string | null | undefined;
+
+/** The GPUs nvidia-smi reports, killed after a second and a half; none on another OS or without nvidia-smi. */
+async function readNvidiaGpus(): Promise<SystemGpu[]> {
+  if (osPlatform() !== "linux") return [];
+  nvidiaSmi ??= Bun.which("nvidia-smi") ?? null;
+  if (nvidiaSmi === null) return [];
+  try {
+    const child = Bun.spawn([nvidiaSmi, "--query-gpu=name,utilization.gpu,memory.used,memory.total", "--format=csv,noheader,nounits"],
+      { stdout: "pipe", stderr: "ignore", timeout: DISK_CAP_MS });
+    const text = await new Response(child.stdout).text();
+    return await child.exited === 0 ? parseNvidiaSmi(text) : [];
+  } catch { return []; }
 }
 
 export function cpuTimesOf(list: ReadonlyArray<{ times: { user: number; nice: number; sys: number; idle: number; irq: number } }>): CpuTimes {
@@ -162,6 +196,7 @@ export const realIo: SystemIo = {
     return total > 0 ? { total, used: Math.max(0, total - freemem()) } : null;
   },
   disks: diskReader(),
+  gpus: readNvidiaGpus,
 };
 
 export interface SystemSampler { read(): Promise<SystemReport> }
@@ -208,7 +243,7 @@ export function createSystemSampler(io: SystemIo = realIo, options: { diskCapMs?
     const before = previous;
     const at = io.now();
     const cpu = io.cpuTimes();
-    const [memory, list] = await Promise.all([io.memory(), disks()]);
+    const [memory, list, gpus] = await Promise.all([io.memory(), disks(), io.gpus ? within(io.gpus(), diskCapMs, () => []) : Promise.resolve([])]);
     previous = { at, cpu, cores };
     const win = io.platform === "win32";
     const load = io.loadavg();
@@ -221,6 +256,7 @@ export function createSystemSampler(io: SystemIo = realIo, options: { diskCapMs?
       memory: memory === null ? null : { used: memory.used, total: memory.total, percent: round((memory.used / memory.total) * 100) },
       load: win ? null : [round(load[0], 2), round(load[1], 2), round(load[2], 2)],
       disks: list,
+      ...(gpus.length > 0 ? { gpus } : {}),
     };
   }
 

@@ -1,7 +1,7 @@
 import { machineOnline } from "../lib/relay/pcSession.ts";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type { Machine } from "../../../../packages/protocol/machines.ts";
-import type { SystemDisk, SystemReport } from "../../../../packages/protocol/system.ts";
+import type { SystemDisk, SystemGpu, SystemReport } from "../../../../packages/protocol/system.ts";
 import { useT, type Translate } from "../lib/i18n.ts";
 import { pcLoadOn, useSettings } from "../lib/settings.ts";
 import { SettingsRow, Toggle } from "./SettingsControls.tsx";
@@ -11,6 +11,10 @@ import { cn } from "./ui/cn.ts";
 import { UiFrame, UiFramePanel } from "./ui/Frame.tsx";
 import { UiMeterBar, type MeterTone } from "./ui/Meter.tsx";
 import { UiPopover, UiPopoverContent, UiPopoverTrigger } from "./ui/Popover.tsx";
+
+/** local patch 3: the busiest GPU, the one figure the meters and the status bar give for them all */
+const busiestGpu = (gpus: readonly SystemGpu[] | undefined): SystemGpu | undefined =>
+  gpus?.reduce<SystemGpu | undefined>((most, gpu) => most === undefined || gpu.percent > most.percent ? gpu : most, undefined);
 
 const POPOVER_MARGIN = 8;
 const POPOVER_GAP = 6;
@@ -66,6 +70,7 @@ function DiskRow({ disk }: { disk: SystemDisk }) {
 export function MachineStats({ report }: { report: SystemReport }) {
   const t = useT();
   const disk = fullestDisk(report.disks);
+  const gpu = busiestGpu(report.gpus);
   const showDiskSummary = disk !== null && report.disks.length > 1;
   return <UiFrame className="machine-stats">
     <UiFramePanel padded className="machine-stats-meters flex flex-col gap-2.5">
@@ -77,10 +82,12 @@ export function MachineStats({ report }: { report: SystemReport }) {
           caption={`${formatBytes(report.memory.used)} / ${formatBytes(report.memory.total)}`}
         />
       )}
+      {gpu && <Meter label={t("GPU")} percent={gpu.percent} />}
       {showDiskSummary && <Meter label={t("Disk")} percent={disk.percent} />}
     </UiFramePanel>
     <UiFramePanel padded className="stats-detail flex flex-col gap-2.5">
       <dl className="stats-facts m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 [&_dd]:m-0 [&_dd]:wrap-anywhere [&_dd]:tabular-nums [&_dd]:text-text [&_dt]:text-text-dim">
+        {report.gpus?.map((gpu, index) => <Fragment key={index}><dt title={gpu.name}>{t("GPU")}{report.gpus!.length > 1 ? ` ${index}` : ""}</dt><dd>{formatPercentValue(gpu.percent)} · {formatBytes(gpu.memory_used)} / {formatBytes(gpu.memory_total)}</dd></Fragment>)}
         {report.load && <><dt title={t("Load average over 1, 5 and 15 minutes")}>{t("Load")}</dt><dd>{report.load.map((n) => n.toFixed(2)).join(" · ")}<span className="stats-cores text-text-dim"> · {t("{count} cores", { count: report.cpu_count })}</span></dd></>}
         <dt>{t("Uptime")}</dt><dd>{formatUptime(report.uptime_s, t)}</dd>
       </dl>
@@ -91,18 +98,22 @@ export function MachineStats({ report }: { report: SystemReport }) {
 
 function spoken(t: Translate, report: SystemReport): string {
   const disk = fullestDisk(report.disks);
+  const gpu = busiestGpu(report.gpus);
   return [
     t("CPU {value}", { value: report.cpu_percent === null ? t("Not measured") : formatPercentValue(report.cpu_percent) }),
     ...(report.memory ? [t("Memory {value}", { value: formatPercentValue(report.memory.percent) })] : []),
+    ...(gpu ? [t("GPU {value}", { value: formatPercentValue(gpu.percent) })] : []),
     ...(disk ? [t("Disk {value}", { value: formatPercentValue(disk.percent) })] : []),
   ].join(", ");
 }
 
 export function formatPcLoad(t: Translate, report: SystemReport): string | null {
   const disk = fullestDisk(report.disks);
+  const gpu = busiestGpu(report.gpus);
   const parts = [
     ...(report.cpu_percent !== null ? [t("CPU {value}", { value: formatPercentValue(report.cpu_percent) })] : []),
     ...(report.memory ? [t("Memory {value}", { value: formatPercentValue(report.memory.percent) })] : []),
+    ...(gpu ? [t("GPU {value}", { value: formatPercentValue(gpu.percent) })] : []),
     ...(disk ? [t("Disk {value}", { value: formatPercentValue(disk.percent) })] : []),
   ];
   return parts.length > 0 ? parts.join(" · ") : null;

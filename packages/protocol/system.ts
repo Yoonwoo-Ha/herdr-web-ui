@@ -14,6 +14,16 @@ export interface SystemDisk {
   percent: number;
 }
 
+/** One NVIDIA GPU as nvidia-smi reads it (local patch 3): its busy share and its own memory. */
+export interface SystemGpu {
+  name: string;
+  /** utilization.gpu, the share of the last sample period a kernel ran */
+  percent: number;
+  /** VRAM in use and in all, bytes */
+  memory_used: number;
+  memory_total: number;
+}
+
 export interface SystemReport {
   /** epoch ms of the reading; a client that holds an answer longer than a minute should call it old */
   sampled_at: number;
@@ -27,4 +37,6 @@ export interface SystemReport {
   /** 1, 5 and 15 minute load averages; null on Windows, which has none */
   load: [number, number, number] | null;
   disks: SystemDisk[];
+  /** NVIDIA GPUs on a Linux PC with nvidia-smi; absent when there are none or they did not answer in time */
+  gpus?: SystemGpu[];
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { cpuPercent, cpuTimesOf, createSystemSampler, DISK_STALE_MS, diskOf, diskReader, type ReadPath, handleSystemRequest, parseMeminfo, parseVmStat, realIo, STALE_MS, type SystemIo } from "./system-stats.ts";
+import { cpuPercent, cpuTimesOf, createSystemSampler, DISK_STALE_MS, diskOf, diskReader, type ReadPath, handleSystemRequest, parseMeminfo, parseNvidiaSmi, parseVmStat, realIo, STALE_MS, type SystemIo } from "./system-stats.ts";
 
 const MEMINFO = `MemTotal:       16384000 kB
 MemFree:         1000000 kB
@@ -229,5 +229,29 @@ describe("the sampler", () => {
     const answer = await handleSystemRequest(new Request("http://x/api/system"), null);
     expect(answer.status).toBe(404);
     expect(await answer.json()).toMatchObject({ error: { code: "system_unavailable" } });
+  });
+});
+
+describe("GPUs (local patch 3)", () => {
+  it("reads nvidia-smi's csv, one GPU a line, MiB to bytes, and leaves out a line it cannot read", () => {
+    expect(parseNvidiaSmi("NVIDIA GeForce RTX 5090, 7, 747, 32607\nTesla T4, [N/A], 10, 15360\n\n")).toEqual([
+      { name: "NVIDIA GeForce RTX 5090", percent: 7, memory_used: 747 * 1024 * 1024, memory_total: 32607 * 1024 * 1024 },
+    ]);
+    expect(parseNvidiaSmi("")).toEqual([]);
+  });
+
+  it("adds the GPUs to a reading, and leaves the field out when there are none", async () => {
+    const gpu = { name: "GPU 0", percent: 40, memory_used: 1, memory_total: 2 };
+    const withGpu = await createSystemSampler(fakeIo({ gpus: async () => [gpu] }).io).read();
+    expect(withGpu.gpus).toEqual([gpu]);
+    const without = await createSystemSampler(fakeIo({ gpus: async () => [] }).io).read();
+    expect("gpus" in without).toBe(false);
+  });
+
+  it("does not wait on a GPU read that never answers", async () => {
+    const { io } = fakeIo({ gpus: () => new Promise<never>(() => {}) });
+    const report = await createSystemSampler(io, { diskCapMs: 5 }).read();
+    expect(report.memory).not.toBeNull();
+    expect("gpus" in report).toBe(false);
   });
 });
