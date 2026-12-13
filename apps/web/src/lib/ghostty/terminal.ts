@@ -826,6 +826,9 @@ export class GhosttyTerminal {
   /** a key that left for the pane (terminalTyping.ts); `predictable`: plain typing that may be drawn ahead of its echo */
   predictTyped(data: string, predictable: boolean): void { this.inputLayer?.predictTyped(data, predictable); }
 
+  /** a guess waits to be judged (terminalInput/predict.ts): an input frame outside typing needs a frame to erase it */
+  predictionPending(): boolean { return this.inputLayer?.predictionPending() ?? false; }
+
   /** a new attach: typing drawn ahead of its echo goes, and the next key waits for its echo */
   dropPredictions(): void {
     this.inputLayer?.dropPredictions();

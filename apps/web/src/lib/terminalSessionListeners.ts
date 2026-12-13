@@ -344,8 +344,8 @@ export function createSessionListeners(m: TerminalMount) {
       setConversationPushes(socket.conversationPushes());
     });
     offCarrier = socket.onCarrier((notice) => { setConnected(socket.connected); if (notice.state !== "up") waitList.carrier(notice); });
-    // an input frame left for the pane: the next frame tells whether it was this page's typing, and erases a guess if not
-    offInput = socket.onInputSent((pane) => { if (pane === paneRef.current) term.refresh(); });
+    // an input frame left for the pane: only a pending guess needs the next frame to tell whether it was this page's typing, and erase it if not
+    offInput = socket.onInputSent((pane) => { if (pane === paneRef.current && term.predictionPending()) term.refresh(); });
     offDisconnect = session.onDisconnect(() => {
       // the screen still shows what was parsed: its prompt decides what is kept of the typing the connection lost and
       // of what is typed while it is down. A watched prompt is asked for before retireOutput forgets which watched

@@ -425,6 +425,26 @@ describe("useTerminalMount follow-cursor typing re-engagement (#3329)", () => {
     expect(shown()).toEqual(["$ l", []]);
   });
 
+  it.each([
+    ["predictive echo off", "off", "\x1b[?2004h$ "],
+    ["predictive echo on outside a line editor", "always", "$ "],
+  ] as const)("typing or sending input schedules no redraw when nothing is predicted (%s)", async (_label, mode, prompt) => {
+    const { term, ws, deps, receivePty } = await mountTerminal({ deps: { predictiveEchoRef: { current: { mode, underline: true } } } });
+    await receivePty(prompt);
+    flushRaf();
+    let renders = 0;
+    const sub = term.onRender(() => { renders++; });
+    try {
+      term.input("a");
+      deps.socketRef.current!.sendInput(PANE, "b");
+      expect(ws.sent.filter((frame) => frame.type === "input").map((frame) => frame.text)).toEqual(["a", "b"]);
+      flushRaf();
+      expect(renders).toBe(0);
+    } finally {
+      sub.dispose();
+    }
+  });
+
   it("another client sizing the pane ends the epoch, and the status names the other viewer", async () => {
     const { term, ws, shown } = await confirmedLine();
     const cols = term.cols;
