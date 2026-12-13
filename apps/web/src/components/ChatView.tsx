@@ -184,8 +184,8 @@ const NO_ROWS: readonly Pick<PendingMessage, "id" | "state">[] = [];
 export const ChatView = memo(function ChatView({ paneId, presentationKey, finishEpoch, finishId, active = true, visible: paneVisible = true, pageScroll, refreshKey, invalidationKey = 0, onConversationWatch, onConversationDelta, conversationPushes = false, onTerminalOutput, sentKey = 0, unsentKey = 0, pendingRows = NO_ROWS, localSend, navigation, connected, ended, agent, recap = null, agentStatus, backgroundWait = false, backgroundWaitLine = false, agentSession = null, agentSessionLastSeen = false, onMetadata, onRead, greeted = false, onPrompt, onSuggestion, onRestored, promptRefreshKey = 0, approvalReflowRevision = 0, approvalReflowPromptId, refreshingApproval = false, onApprovalReflowRead, pendingAnswer = null, onPendingAnswerDone, promptDock = null, onPromptAnswered, title = null, onOpenTerminal, covered = false, interactive = false, watching = false, quotable = false, cwd = null, promptContext = null, onCloseSearch, onAnswerMayRemain }: ChatViewProps) {
   const t = useT();
   const { fetchPaneConversation, peekPaneConversation, fetchPanePromptState, fetchPaneTranscript } = useMachineApi();
-  const { showThinking, expandThinking, foldWork, foldUpdates, autoTabNames: autoTabNamesSetting } = useSettingsSelector(
-    (s) => ({ showThinking: s.showThinking, expandThinking: s.expandThinking, foldWork: s.foldWork, foldUpdates: s.foldUpdates, autoTabNames: s.autoTabNames }),
+  const { showThinking, expandThinking, foldWork, foldUpdates, autoTabNames: autoTabNamesSetting, copySelectionAsShown } = useSettingsSelector(
+    (s) => ({ showThinking: s.showThinking, expandThinking: s.expandThinking, foldWork: s.foldWork, foldUpdates: s.foldUpdates, autoTabNames: s.autoTabNames, copySelectionAsShown: s.copySelectionAsShown }),
     shallowEqual,
   );
   const pagePrompts = HISTORY_PROMPTS;
@@ -976,8 +976,9 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
     onFollowed={followed}
     onOpen={readOpened}
     renderRow={renderTurn}
+    copySelectionAsShown={copySelectionAsShown}
   />, [ChatTimeline, listRows, rowPositions, timelineScope, state.conversationSource, rowMemories, header, footer, logLabel,
-    onTimelineScroll, followed, readOpened, renderTurn]);
+    onTimelineScroll, followed, readOpened, renderTurn, copySelectionAsShown]);
   const jumpBase = "btn chat-new-messages chat-virtual-jump bg-surface-overlay border-border-hairline-active hover-fine:hover:enabled:border-border-strong z-[var(--z-popover)] bottom-[calc(var(--space-2)+var(--composer-over,0px))] left-1/2 min-h-[var(--control-h)] -translate-x-1/2 shadow-menu [&_svg]:w-[var(--icon-size)] [&_svg]:h-[var(--icon-size)] [@media(pointer:coarse)]:touch-manipulation";
   const jump = newMessages ? <button type="button" className={jumpBase} onClick={() => scrollToBottom("reader")}>{t("New messages")} <ArrowDown aria-hidden="true" /></button>
     : away && <button type="button" className={`${jumpBase} is-icon w-[var(--control-h)] p-0 justify-center rounded-pill [@media(pointer:coarse)]:w-[var(--touch-target)] [@media(pointer:coarse)]:min-h-[var(--touch-target)]`} aria-label={t("Jump to latest")} title={t("Jump to latest")} onClick={() => scrollToBottom("reader")}><ArrowDown aria-hidden="true" /></button>;

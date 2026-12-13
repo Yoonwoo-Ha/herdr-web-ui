@@ -59,11 +59,12 @@ describe("renderedClipboardPayload", () => {
     expect(html([element("P", [text("Chart"), element("BR", [], { hidden: "" }), text("Title")])])).toBe("<p>Chart<br>Title</p>");
   });
 
-  test("keeps a selected file button's text and an image's fallback label", () => {
+  test("keeps selected file and tool-path buttons' text and an image's fallback label", () => {
     expect(html([element("P", [
       element("BUTTON", [element("CODE", [text("main.ts")])], { class: "markdown-file" }),
+      element("BUTTON", [text("/work/app/src/a.ts")], { "data-raw-path": "/work/app/src/a.ts", onclick: "openFile()" }),
       element("SPAN", [text("diagram")]),
-    ])])).toBe("<p><code>main.ts</code>diagram</p>");
+    ])])).toBe("<p><code>main.ts</code>/work/app/src/a.tsdiagram</p>");
   });
 
   test("exports rich HTML without executable attributes, embedded resources, or unsafe links", () => {

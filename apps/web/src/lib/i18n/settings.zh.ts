@@ -77,6 +77,9 @@ export const SETTINGS_ZH: Record<string, string> = {
   "+ Updates": "含进度",
   "Commands only": "仅命令",
   "Commands & updates": "命令和进度",
+||||||| parent of cae7f61ea (local(chat): copy a chat selection as Markdown unless Copy selection as shown is on)
+  "Copy selection as shown": "按显示内容复制选中文字",
+  "Text you select in the chat copies as it looks, without Markdown marks. Off: as its Markdown source": "在聊天中选中的文字按显示内容复制，不带 Markdown 符号。关闭时按 Markdown 原文复制",
   "Chat width": "聊天宽度",
   "Narrow": "窄",
   "Wide": "宽",

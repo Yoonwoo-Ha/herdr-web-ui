@@ -197,6 +197,8 @@ export interface Settings {
   autoSendQueued: boolean;
   /** true: a tab herdr still names by its number shows a few words of its first message (lib/tabLabels.ts); false keeps tabs as they are */
   autoTabNames: boolean;
+  /** local patch 1: Settings → Chat → Copy selection as shown; off copies a chat selection as Markdown (markdownClipboard.ts) */
+  copySelectionAsShown: boolean;
   composerArtifacts: boolean;
   composerPasteSend: boolean;
   composerAttachLongPaste: boolean;
@@ -353,6 +355,7 @@ export const DEFAULT_SETTINGS: Settings = {
   enterSends: null,
   autoSendQueued: true,
   autoTabNames: true,
+  copySelectionAsShown: false,
   composerArtifacts: false,
   composerPasteSend: false,
   composerAttachLongPaste: true,

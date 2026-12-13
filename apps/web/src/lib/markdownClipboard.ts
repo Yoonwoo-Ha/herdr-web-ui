@@ -1,4 +1,4 @@
-/** Rendered selection -> native plain text and resource-free rich HTML.
+/** Rendered selection -> native or Markdown plain text and resource-free rich HTML.
  * HTML sanitization adapted from t3code's markdown-clipboard.ts (MIT).
  */
 export interface ClipboardNode {
@@ -36,10 +36,88 @@ const RANGE_END_TO_END = 2;
 
 const attr = (node: ClipboardNode, name: string): string | undefined => node.attrs?.[name];
 const children = (node: ClipboardNode): readonly ClipboardNode[] => node.children ?? [];
-const visible = (node: ClipboardNode): boolean => (!OMIT.has(node.tag) || (node.tag === "BUTTON" && (attr(node, "class") ?? "").split(/\s+/).some((name) => name === "markdown-file" || name === "chat-tool-file-link" || name === "chat-turn-file-btn"))) && attr(node, "aria-hidden") !== "true" && attr(node, "hidden") !== "until-found" && !(attr(node, "class") ?? "").split(/\s+/).some((name) => OMIT_CLASSES.has(name));
+const visible = (node: ClipboardNode): boolean => (!OMIT.has(node.tag) || (node.tag === "BUTTON" && (attr(node, "data-raw-path") !== undefined || (attr(node, "class") ?? "").split(/\s+/).some((name) => name === "markdown-file" || name === "chat-tool-file-link" || name === "chat-turn-file-btn")))) && attr(node, "aria-hidden") !== "true" && attr(node, "hidden") !== "until-found" && !(attr(node, "class") ?? "").split(/\s+/).some((name) => OMIT_CLASSES.has(name));
 const escapeHtml = (value: string): string => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const isElement = (node: Node | null): node is Element => node !== null && node.nodeType === 1;
 const isText = (node: Node | null): node is Text => node !== null && node.nodeType === 3;
+const rawText = (node: ClipboardNode): string => node.text ?? children(node).map(rawText).join("");
+
+function inlineMarker(content: string, marker: string): string {
+  return content.replace(/^(\s*)([\s\S]*?)(\s*)$/, (_, before: string, core: string, after: string) => core ? `${before}${marker}${core}${marker}${after}` : content);
+}
+
+function codeMarker(code: string, minimum: number): string {
+  return "`".repeat(Math.max(minimum, ...[...(code.match(/`+/g) ?? [])].map((run) => run.length + 1)));
+}
+
+function markdown(node: ClipboardNode): string {
+  if (!visible(node)) return "";
+  if (node.text !== undefined) return node.text;
+  const content = children(node).map((child) => (node.tag === "LI" && (child.tag === "UL" || child.tag === "OL") ? "\n" : "") + markdown(child)).join("");
+  const heading = /(?:^|\s)markdown-h([1-6])(?:\s|$)/.exec(attr(node, "class") ?? "")?.[1] ?? /^H([1-6])$/.exec(node.tag)?.[1];
+  if (heading) return `${"#".repeat(Number(heading))} ${content.trim()}\n\n`;
+  switch (node.tag) {
+    case "BR": return "\n";
+    case "HR": return "---\n\n";
+    case "P": return `${content.trim()}\n\n`;
+    case "PRE": {
+      const code = rawText(node);
+      const fence = codeMarker(code, 3);
+      return `${fence}${attr(node, "data-language") ?? ""}\n${code}\n${fence}\n\n`;
+    }
+    case "CODE": {
+      if (content.includes("\n") || children(node).some((child) => (attr(child, "class") ?? "").split(" ").includes("hl-line"))) return content;
+      const fence = codeMarker(content, 1);
+      const pad = content.startsWith("`") || content.endsWith("`") ? " " : "";
+      return `${fence}${pad}${content}${pad}${fence}`;
+    }
+    case "STRONG": case "B": return inlineMarker(content, "**");
+    case "EM": case "I": return inlineMarker(content, "*");
+    case "DEL": case "S": return inlineMarker(content, "~~");
+    case "A": {
+      const href = attr(node, "href") ?? "";
+      // a compact link chip copies its full URL when taken whole (withRawToolPaths), and the part taken otherwise
+      if ((attr(node, "class") ?? "").split(/\s+/).includes("is-chip")) return content;
+      return /^(https?:\/\/|mailto:)/i.test(href) && content.trim() && content !== href ? `[${content}](${href})` : content;
+    }
+    case "IMG": return `![${attr(node, "alt") ?? ""}](${attr(node, "src") ?? ""})`;
+    case "UL": case "OL": {
+      const start = Number.parseInt(attr(node, "start") ?? "1", 10) || 1;
+      return children(node).filter((child) => child.tag === "LI").map((item, index) => {
+        const checkbox = children(item).find((child) => attr(child, "role") === "checkbox");
+        const task = checkbox ? `[${attr(checkbox, "aria-checked") === "true" ? "x" : " "}] ` : "";
+        const marker = node.tag === "OL" ? `${start + index}. ${task}` : `- ${task}`;
+        const lines = markdown(item).trim().split("\n");
+        return lines.map((line, lineIndex) => lineIndex === 0 ? marker + line : line ? " ".repeat(marker.length) + line : "").join("\n");
+      }).join("\n") + "\n\n";
+    }
+    case "BLOCKQUOTE": return content.trim().split("\n").map((line) => line ? `> ${line}` : ">").join("\n") + "\n\n";
+    case "TABLE": {
+      const rows = children(node).flatMap((child) => child.tag === "TR" ? [child] : children(child).filter((row) => row.tag === "TR"));
+      return rows.map((row, index) => {
+        const cells = children(row).filter((cell) => cell.tag === "TH" || cell.tag === "TD");
+        const line = `| ${cells.map((cell) => markdown(cell).trim().replace(/\n+/g, " ").replaceAll("|", "\\|")).join(" | ")} |`;
+        return index === 0 ? `${line}\n| ${cells.map(() => "---").join(" | ")} |` : line;
+      }).join("\n") + "\n\n";
+    }
+    case "DIV": case "SECTION": case "ARTICLE": return content && !content.endsWith("\n") ? content + "\n\n" : content;
+    default: return content;
+  }
+}
+
+function markdownText(nodes: readonly ClipboardNode[]): string {
+  const pres: ClipboardNode[] = [];
+  let other = false;
+  const scan = (node: ClipboardNode): void => {
+    if (!visible(node)) return;
+    if (node.tag === "PRE") { pres.push(node); return; }
+    if (node.text?.trim() || node.tag === "IMG" || node.tag === "HR") other = true;
+    children(node).forEach(scan);
+  };
+  nodes.forEach(scan);
+  const soleCode = !other && pres.length === 1 ? pres[0] : undefined;
+  return soleCode ? rawText(soleCode) : nodes.map(markdown).join("").trim();
+}
 
 /** Rebuild, rather than scrub arbitrary HTML: attributes cannot smuggle resources or handlers. */
 function richHtml(node: ClipboardNode, inPre = false): string {
@@ -178,7 +256,9 @@ function elementAttrs(element: Element): Record<string, string> {
 
 function fromDom(node: Node): ClipboardNode {
   if (!isElement(node)) return { tag: "", text: isText(node) ? node.textContent ?? "" : "", children: [...node.childNodes].map(fromDom) };
-  return { tag: node.tagName, attrs: elementAttrs(node), children: [...node.childNodes].map(fromDom) };
+  const attrs = elementAttrs(node);
+  if (node.tagName === "PRE") attrs["data-language"] = node.closest("[data-language]")?.getAttribute("data-language") ?? "";
+  return { tag: node.tagName, attrs, children: [...node.childNodes].map(fromDom) };
 }
 
 function withRawToolPaths<T>(selection: Selection, scope: ParentNode, cache: CopyMemo, read: (grew: boolean) => T): T {
@@ -431,7 +511,8 @@ export function markdownMathSelectionClipboardPayload(selection: Selection, root
   if (ranges.some((range) => !root.contains(range.startContainer) || !root.contains(range.endContainer))) return null;
   const memo = copyMemo();
   if (!selectionTouchesMath(ranges, root, false, memo)) {
-    return withRawToolPaths(selection, root, memo, (grew) => grew ? selectionPayload(selection) : null);
+    // local patch 1: a file preview keeps the native text, as before the chat's Markdown copy choice
+    return withRawToolPaths(selection, root, memo, (grew) => grew ? selectionPayload(selection, true) : null);
   }
   return mathClipboardPayload(ranges, memo);
 }
@@ -442,13 +523,15 @@ export function markdownMathSelectionClipboardPayload(selection: Selection, root
  * expression, so the copy carries clean text; any other keeps native copy, as composer fields and
  * the terminal do. That claim is the browser's plain text alone: rebuilding HTML from the whole
  * page would carry what the plain text leaves out (a composer's unsent draft, a hidden chat).
+ * The optional shown mode deliberately keeps native text and shortened labels instead, except for rendered math.
  */
-export function chatSelectionClipboardPayload(selection: Selection, root: Element): ClipboardPayload | null {
+export function chatSelectionClipboardPayload(selection: Selection, root: Element, asShown = false): ClipboardPayload | null {
   if (selection.isCollapsed || selection.rangeCount === 0) return null;
   const ranges = selectionRanges(selection);
   const memo = copyMemo();
   for (const range of ranges) {
     if (!root.contains(range.startContainer) || !root.contains(range.endContainer)) {
+      if (asShown) return null;
       // a selection with no part in this chat is another chat's (which copies it with its HTML),
       // or the page's: whichever chat's listener runs first must not take it over
       if (!ranges.some((other) => other.intersectsNode(root))) return null;
@@ -460,7 +543,8 @@ export function chatSelectionClipboardPayload(selection: Selection, root: Elemen
     }
   }
   if (!selectionTouchesMath(ranges, root, false, memo)) {
-    return withRawToolPaths(selection, root, memo, () => selectionPayload(selection));
+    // Read shown text before any temporary path expansion, including native multi-range separators.
+    return asShown ? selectionPayload(selection, true) : withRawToolPaths(selection, root, memo, () => selectionPayload(selection, false));
   }
   return mathClipboardPayload(ranges, memo);
 }
@@ -479,8 +563,9 @@ function mathClipboardPayload(ranges: readonly Range[], memo: CopyMemo): Clipboa
   return renderedClipboardPayload(richNodes, plainParts.join(""));
 }
 
-function selectionPayload(selection: Selection): ClipboardPayload | null {
+function selectionPayload(selection: Selection, asShown: boolean): ClipboardPayload | null {
   const nodes: ClipboardNode[] = [];
+  const texts: string[] | null = asShown ? null : [];
   for (let index = 0; index < selection.rangeCount; index++) {
     const range = selection.getRangeAt(index);
     const ancestor = range.commonAncestorContainer;
@@ -499,9 +584,17 @@ function selectionPayload(selection: Selection): ClipboardPayload | null {
         wrapped = parent;
       }
     }
-    nodes.push(...[...wrapped.childNodes].map(fromDom));
+    const rangeNodes = [...wrapped.childNodes].map(fromDom);
+    nodes.push(...rangeNodes);
+    if (texts) {
+      const converted = markdownText(rangeNodes);
+      const nativeText = selection.rangeCount === 1 ? selection.toString() : range.toString();
+      const plain = converted.replace(/\n+/g, "\n") === nativeText.trim().replace(/\n+/g, "\n");
+      const text = element?.closest("pre") || plain ? nativeText : converted;
+      if (text) texts.push(text);
+    }
   }
-  const text = selection.toString();
+  const text = texts ? texts.join("\n\n") : selection.toString();
   // An image-only range can have no plain text; still intercept it so native copy cannot
   // bypass the resource-free HTML representation.
   return renderedClipboardPayload(nodes, text);

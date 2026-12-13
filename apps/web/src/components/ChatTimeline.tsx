@@ -112,13 +112,15 @@ export interface ChatTimelineProps<Row extends ChatTimelineRow> {
   onFollowed: (top: number) => void;
   onOpen: () => void;
   renderRow: (row: Row, index: number) => ReactNode;
+  /** Local patch: Settings → Chat → Copy selection as shown; off copies a selection as Markdown. */
+  copySelectionAsShown?: boolean;
 }
 
 export function ChatTimeline<Row extends ChatTimelineRow>(given: ChatTimelineProps<Row>) {
   const visible = usePageVisible();
   const drawn = useRef(given);
   if (visible) drawn.current = given;
-  const { rows, positions, scope, source, scroller, listRef, following, manualLayout, selecting, followHeld, memories, header, footer, label, onScroll, onFollowed, onOpen, renderRow } = drawn.current;
+  const { rows, positions, scope, source, scroller, listRef, following, manualLayout, selecting, followHeld, memories, header, footer, label, onScroll, onFollowed, onOpen, renderRow, copySelectionAsShown: asShown = false } = drawn.current;
   const [selectionKeys, setSelectionKeys] = useState<string[]>([]);
   const [focusKey, setFocusKey] = useState<string | null>(null);
   useLayoutEffect(() => {
@@ -217,7 +219,7 @@ export function ChatTimeline<Row extends ChatTimelineRow>(given: ChatTimelinePro
       const selection = getSelection();
       if (event.defaultPrevented || !event.clipboardData || !selection) return;
       if (event.target instanceof Element && event.target.closest("input, textarea, [contenteditable=true]")) return;
-      const payload = chatSelectionClipboardPayload(selection, node);
+      const payload = chatSelectionClipboardPayload(selection, node, asShown);
       if (!payload) return;
       event.clipboardData.setData("text/plain", payload.text);
       if (payload.html !== null) event.clipboardData.setData("text/html", payload.html);
@@ -236,7 +238,7 @@ export function ChatTimeline<Row extends ChatTimelineRow>(given: ChatTimelinePro
       node.removeEventListener("click", interaction, true);
       document.removeEventListener("copy", copy);
     };
-  }, [scroller, listRef, positions, rows, onOpen, following, manualLayout]);
+  }, [scroller, listRef, positions, rows, onOpen, following, manualLayout, asShown]);
 
   // The list measures inside a ResizeObserver callback and draws its new total in the microtask React
   // queues for it; this follow runs in a microtask queued after that one, once per batch of measurements,
