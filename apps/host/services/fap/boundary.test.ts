@@ -65,9 +65,9 @@ function computedLoads(sources: readonly { file: string; code: string }[]): stri
   return found;
 }
 
-/** Each file outside services/fap that names omo-harness: the bridge alone knows which program it starts. */
-function namesOmoHarness(sources: readonly { file: string; code: string }[]): string[] {
-  return sources.filter(({ file, code }) => !file.startsWith(`${FAP}/`) && /omo-harness/i.test(code)).map(({ file }) => file);
+/** Each file outside services/fap that names fap-drivers or omo-harness, its old name: the bridge alone knows which program it starts. */
+function namesTheHarness(sources: readonly { file: string; code: string }[]): string[] {
+  return sources.filter(({ file, code }) => !file.startsWith(`${FAP}/`) && /fap-drivers|omo-harness/i.test(code)).map(({ file }) => file);
 }
 
 describe("the agent link's boundaries", () => {
@@ -110,7 +110,7 @@ describe("the agent link's boundaries", () => {
     ]);
   });
 
-  it("finds the name omo-harness in apps/host and packages only under services/fap, in a file of any kind", () => {
+  it("finds the names fap-drivers and omo-harness in apps/host and packages only under services/fap, in a file of any kind", () => {
     const tree = tracked(HOME.host, "packages").flatMap((file) => {
       const code = text(file);
       return code === undefined ? [] : [{ file, code }];
@@ -120,12 +120,14 @@ describe("the agent link's boundaries", () => {
     const scanned = new Map(tree.map(({ file, code }) => [file, code]));
     for (const known of [`${HOME.host}/routes/dispatch.ts`, `${HOME.host}/layers.ts`, "packages/fap-link/link.ts"]) expect([known, scanned.has(known)]).toEqual([known, true]);
     expect(tree.some(({ file }) => !isSource(file) && !file.endsWith(".json") && !file.endsWith(".md"))).toBe(true);
+    expect(/fap-drivers/.test(scanned.get(`${FAP}/link-serve.ts`) ?? "")).toBe(true);
     expect(/omo-harness/.test(scanned.get(`${FAP}/link-serve.ts`) ?? "")).toBe(true);
-    expect(namesOmoHarness(tree)).toEqual([]);
-    expect(namesOmoHarness([
+    expect(namesTheHarness(tree)).toEqual([]);
+    expect(namesTheHarness([
       { file: `${HOME.host}/panes/planted.ts`, code: "// runs omo-harness link serve" },
+      { file: `${HOME.host}/panes/renamed.ts`, code: "// runs fap-drivers link serve" },
       { file: "packages/fap-link/config.toml", code: "command = \"omo-harness\"" },
       { file: `${FAP}/bridge.ts`, code: "// omo-harness" },
-    ])).toEqual([`${HOME.host}/panes/planted.ts`, "packages/fap-link/config.toml"]);
+    ])).toEqual([`${HOME.host}/panes/planted.ts`, `${HOME.host}/panes/renamed.ts`, "packages/fap-link/config.toml"]);
   });
 });

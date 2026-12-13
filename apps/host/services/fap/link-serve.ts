@@ -23,10 +23,10 @@ const disk: Look = {
 };
 
 /**
- * The command that starts omo-harness's `link serve`, resolved before anything is spawned: `OVIS_FAP_LINK_COMMAND` (a
+ * The command that starts fap-drivers' `link serve`, resolved before anything is spawned: `OVIS_FAP_LINK_COMMAND` (a
  * JSON list of words, run with no shell) when set, else the `bun` on PATH (then `~/.bun/bin`, `~/.local/bin`) running
- * the skill where omo-harness installs it. Never this process's own executable, which is the compiled server in a
- * release. Ovis ships none of omo-harness: it only starts it.
+ * the skill where fap-drivers installs it, or where omo-harness, its name before the rename, did. Never this process's
+ * own executable, which is the compiled server in a release. Ovis ships none of fap-drivers: it only starts it.
  */
 export function linkServeCommand(env: Env = process.env, home = homedir(), look: Look = disk): Command {
   const configured = env["OVIS_FAP_LINK_COMMAND"];
@@ -42,8 +42,9 @@ export function linkServeCommand(env: Env = process.env, home = homedir(), look:
     }
     return { argv: words as string[] };
   }
-  const script = join(home, ".agents", "skills", "omo-harness", "scripts", "cli.ts");
-  if (!look.isFile(script)) return { reason: "not_installed", detail: script };
+  const installed = join(home, ".agents", "skills", "fap-drivers", "scripts", "cli.ts");
+  const script = [installed, join(home, ".agents", "skills", "omo-harness", "scripts", "cli.ts")].find((path) => look.isFile(path));
+  if (script === undefined) return { reason: "not_installed", detail: installed };
   const folders = [...(env["PATH"] ?? "").split(delimiter).filter((folder) => isAbsolute(folder)), join(home, ".bun", "bin"), join(home, ".local", "bin")];
   const bun = folders.map((folder) => join(folder, process.platform === "win32" ? "bun.exe" : "bun")).find((path) => look.isExecutable(path));
   if (bun === undefined) return { reason: "runtime_missing" };

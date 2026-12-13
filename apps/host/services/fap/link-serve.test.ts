@@ -6,7 +6,9 @@ import { fileURLToPath } from "node:url";
 import { childEnv, linkServeCommand, type Look, spawnLinkServe } from "./link-serve.ts";
 
 const home = join("/", "home", "u");
-const script = join(home, ".agents", "skills", "omo-harness", "scripts", "cli.ts");
+const skill = (name: string) => join(home, ".agents", "skills", name, "scripts", "cli.ts");
+const script = skill("fap-drivers");
+const renamed = skill("omo-harness");
 const bunIn = (folder: string) => join(folder, process.platform === "win32" ? "bun.exe" : "bun");
 const pathOf = (...folders: string[]) => folders.join(delimiter);
 const disk = (files: string[], executables: string[] = []): Look => ({ isFile: (path) => files.includes(path), isExecutable: (path) => executables.includes(path) });
@@ -23,7 +25,13 @@ describe("linkServeCommand", () => {
     expect(linkServeCommand({ PATH: "bin" }, home, disk([script], [bunIn("bin"), bunIn(local)]))).toEqual({ argv: [bunIn(local), script, "link", "serve"] });
   });
 
-  it("says why there is no command: no skill file, or no executable bun", () => {
+  it("runs fap-drivers when both it and omo-harness, its name before the rename, are installed, and omo-harness when only it is", () => {
+    const usr = join("/", "usr", "bin");
+    expect(linkServeCommand({ PATH: usr }, home, disk([renamed, script], [bunIn(usr)]))).toEqual({ argv: [bunIn(usr), script, "link", "serve"] });
+    expect(linkServeCommand({ PATH: usr }, home, disk([renamed], [bunIn(usr)]))).toEqual({ argv: [bunIn(usr), renamed, "link", "serve"] });
+  });
+
+  it("says why there is no command: neither skill's file, or no executable bun", () => {
     const usr = join("/", "usr", "bin");
     expect(linkServeCommand({ PATH: usr }, home, disk([], [bunIn(usr)]))).toEqual({ reason: "not_installed", detail: script });
     expect(linkServeCommand({ PATH: usr }, home, disk([script]))).toEqual({ reason: "runtime_missing" });
