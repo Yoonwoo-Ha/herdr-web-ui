@@ -5,3 +5,7 @@
   Keep current outside-chat ownership, UNC paths as written, hidden-label handling, resource-free
   rich HTML and explicit MD/TXT copy behavior. This optional choice intentionally differs from
   upstream's always-native selection policy.
+
+### Fixed
+- Recognize server commands (HTTP/dev servers, viewers on a port, *server.py) as listed but not
+  counted OMO background work.

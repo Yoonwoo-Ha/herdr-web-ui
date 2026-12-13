@@ -48,6 +48,8 @@ export interface OmoJob {
   startedAt?: number;
   persistent?: boolean;
   description?: string;
+  /** local patch 2: the command, read whole before its title was cut, serves (serverCommandLine): listed, not counted */
+  server?: true;
   ended?: { at: number; status: Ended; rank?: Rank };
 }
 
@@ -309,11 +311,11 @@ function bindListed(jobs: OmoJobs, items: readonly { id: string; startedAt: numb
 
 /** One answer of a call: a start, a kill or a bash_output result, for the job its call named when it was made. */
 function fromAnswer(jobs: OmoJobs, text: string, at: number, tool: string, named: { seq: number | null } | undefined, bashId: string | null,
-  title: (kind: OmoJob["kind"]) => string, extra: Partial<OmoJob> = {}): OmoJobs {
+  title: (kind: OmoJob["kind"]) => string, extra: Partial<OmoJob> = {}, serves = false): OmoJobs {
   let next = jobs;
   if (tool !== "kill_bash" && tool !== "bash_output") for (const [pattern, kind] of STARTS) {
     const id = text.match(pattern)?.[1];
-    if (id) next = started(next, { id, kind, title: title(kind), at, ...(kind === "monitor" ? extra : {}) });
+    if (id) next = started(next, { id, kind, title: title(kind), at, ...(kind === "monitor" ? extra : {}), ...(kind === "command" && serves ? { server: true as const } : {}) });
   }
   const killed = tool === "kill_bash" ? text.match(KILLED)?.[1] : undefined;
   if (killed) {
@@ -418,9 +420,11 @@ export function omoJobsAfter(jobs: OmoJobs, entry: unknown): OmoJobs {
         const args = row(found["args"]);
         const description = words(args?.["description"]);
         const bashId = typeof args?.["bash_id"] === "string" ? args["bash_id"] as string : null;
+        const command = args?.["command"];
         next = fromAnswer(next, preview, at, (typeof found["name"] === "string" ? found["name"] : ""), bashId === null ? undefined : { seq: newest(next, bashId)?.seq ?? null }, bashId,
-          (kind) => (kind === "monitor" ? description : words(args?.["command"])) ?? fallbackTitle(kind),
-          { ...(description ? { description: args?.["description"] as string } : {}), ...(args?.["persistent"] === true ? { persistent: true } : {}) });
+          (kind) => (kind === "monitor" ? description : words(command)) ?? fallbackTitle(kind),
+          { ...(description ? { description: args?.["description"] as string } : {}), ...(args?.["persistent"] === true ? { persistent: true } : {}) },
+          typeof command === "string" && serverCommandLine(command));
       }
     }
   } else if (tool === "monitor") {
@@ -463,6 +467,124 @@ export function omoJobTasks(jobs: OmoJobs | undefined, since: number | null): Om
   return [...running, ...[...done, ...lost].sort((a, b) => Date.parse(b.ended_at!) - Date.parse(a.ended_at!))];
 }
 
+// Local patch 2: a command that serves (an HTTP server, a dev server, a viewer on a port) runs until it is stopped, so it
+// is listed but never counted as work the pane is waiting on. Judged on the whole command as OmO ran it, before its
+// title is cut; a command that cannot be told (none recorded, a shape not known here) counts as work.
+
+/** Shell words and the operators between them (`&&`, `||`, `;`, `|`, `&`, a newline), quotes and escapes honoured. */
+function shellWords(command: string): (string | { op: string })[] {
+  const out: (string | { op: string })[] = [];
+  let word = "";
+  let started = false;
+  const push = () => { if (started) out.push(word); word = ""; started = false; };
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i]!;
+    if (ch === "'") {
+      const end = command.indexOf("'", i + 1);
+      word += end < 0 ? command.slice(i + 1) : command.slice(i + 1, end);
+      started = true;
+      i = end < 0 ? command.length : end;
+    } else if (ch === '"') {
+      started = true;
+      for (i++; i < command.length && command[i] !== '"'; i++) word += command[i] === "\\" && i + 1 < command.length ? command[++i] : command[i];
+    } else if (ch === "\\") {
+      if (i + 1 < command.length && command[i + 1] !== "\n") { word += command[++i]; started = true; } else i++;
+    } else if (ch === "&" && (/[<>]$/.test(word) || command[i + 1] === ">")) {
+      // a redirection's & (2>&1, >&2, &>log), not a background or a list
+      word += ch;
+      started = true;
+    } else if (ch === "\n" || ch === ";" || ch === "&" || ch === "|") {
+      push();
+      const two = command.slice(i, i + 2);
+      const op = two === "&&" || two === "||" ? two : ch;
+      out.push({ op });
+      i += op.length - 1;
+    } else if (/\s/.test(ch)) push();
+    else { word += ch; started = true; }
+  }
+  push();
+  return out;
+}
+
+/** Words that only prepare what runs (a folder, an exported setting): neither work nor a server. */
+const SETUP = new Set(["cd", "pushd", "popd", "export", "source", ".", "set", "unset", "true"]);
+/** Programs that run the command after them: nohup python …, env PORT=1 vite. */
+const WRAPPERS = new Set(["nohup", "env", "exec", "setsid", "command"]);
+const PACKAGE_RUNNERS = new Set(["npm", "pnpm", "yarn", "bun"]);
+const SERVE_SCRIPTS = new Set(["dev", "serve", "server", "start", "preview"]);
+const SERVER_MODULES = new Set(["http.server", "uvicorn", "gunicorn", "tensorboard"]);
+const SERVER_SCRIPT = /(?:^|[_-])(?:server|serve)\.(?:py|m?js|ts)$/;
+const base = (word: string): string => word.slice(word.lastIndexOf("/") + 1);
+
+/** What one simple command is: setup, a server, or work (anything else, what cannot be told included). */
+function commandKind(raw: readonly string[]): "setup" | "server" | "work" {
+  // redirections go with the words they name (> log, 2>&1, <in)
+  const words: string[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const word = raw[i]!;
+    if (/^\d*[<>]{1,2}&?$/.test(word)) { i++; continue; }
+    if (/^\d*[<>]/.test(word)) continue;
+    words.push(word);
+  }
+  let at = 0;
+  for (;;) {
+    while (at < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[at]!)) at++;
+    const head = words[at];
+    if (head === undefined) return "setup";
+    if (!WRAPPERS.has(base(head))) break;
+    at++;
+    while (at < words.length && words[at]!.startsWith("-")) at++;
+  }
+  const [program = "", ...args] = words.slice(at);
+  const name = base(program);
+  if (SETUP.has(name)) return "setup";
+  if (name === "npx" || name === "pnpx" || name === "bunx") return commandKind(args.filter((arg, index) => index > 0 || !arg.startsWith("-")));
+  if (/^python(?:\d+(?:\.\d+)?)?$/.test(name)) {
+    const module = args.indexOf("-m");
+    if (module >= 0) {
+      const which = args[module + 1] ?? "";
+      const next = args[module + 2];
+      return SERVER_MODULES.has(which) || ((which === "streamlit" || which === "flask") && next === "run") || (which === "jupyter" && (next === "lab" || next === "notebook")) ? "server" : "work";
+    }
+    const script = args.find((arg) => !arg.startsWith("-"));
+    return script !== undefined && SERVER_SCRIPT.test(base(script)) ? "server" : "work";
+  }
+  if (["node", "deno", "tsx", "ts-node"].includes(name) || (name === "bun" && args[0] !== "run" && args[0]?.includes("."))) {
+    const script = args.find((arg) => !arg.startsWith("-") && arg !== "run");
+    return script !== undefined && SERVER_SCRIPT.test(base(script)) ? "server" : "work";
+  }
+  if (["uvicorn", "gunicorn", "tensorboard", "http-server", "serve", "live-server", "jupyter-lab", "jupyter-notebook"].includes(name)) return "server";
+  if ((name === "streamlit" || name === "flask") && args[0] === "run") return "server";
+  if (name === "jupyter" && (args[0] === "lab" || args[0] === "notebook")) return "server";
+  if (PACKAGE_RUNNERS.has(name)) {
+    const script = args[0] === "run" ? args[1] : name === "npm" ? (args[0] === "start" ? "start" : undefined) : args[0];
+    return script !== undefined && SERVE_SCRIPTS.has(script) ? "server" : "work";
+  }
+  if (name === "vite") {
+    // a help or version request answers and exits
+    if (args.some((arg) => ["-h", "--help", "-v", "--version"].includes(arg))) return "work";
+    return args.length === 0 || args[0] === "dev" || args[0] === "preview" || args[0] === "serve" || args[0]!.startsWith("-") ? "server" : "work";
+  }
+  if ((name === "next" || name === "nuxt") && (args[0] === "dev" || args[0] === "start")) return "server";
+  if (["hugo", "mkdocs", "jekyll"].includes(name) && (args[0] === "serve" || args[0] === "server")) return "server";
+  return "work";
+}
+
+/** Whether a whole command line only serves: each of its commands a server or setup, at least one a server. */
+export function serverCommandLine(command: string): boolean {
+  const parts: string[][] = [[]];
+  for (const item of shellWords(command)) {
+    if (typeof item === "string") parts.at(-1)!.push(item);
+    else parts.push([]);
+  }
+  const kinds = parts.filter((words) => words.length > 0).map(commandKind);
+  return kinds.includes("server") && !kinds.includes("work");
+}
+
+export function serverCommand(job: OmoJob): boolean {
+  return job.kind === "command" && job.server === true;
+}
+
 export function omoJobCount(jobs: OmoJobs | undefined, since: number | null): number {
-  return jobs?.running.filter((job) => job.kind !== "cell" && job.persistent !== true && (since === null || job.at >= since)).length ?? 0;
+  return jobs?.running.filter((job) => job.kind !== "cell" && job.persistent !== true && !serverCommand(job) && (since === null || job.at >= since)).length ?? 0;
 }
