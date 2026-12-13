@@ -315,6 +315,59 @@ for (const [key, keyCode, text] of [['"', 222, "”"], [",", 188, ","]] as const
   });
 }
 
+// Recorded on macOS, Firefox 161 (Zen), 2-Set Korean: a period typed on 녕 goes down as keydown(229) while 녕 is
+// composed, the input method ends 녕, and the period goes in in a later task, after the commit's deferred send has
+// read the textarea, with no keypress. Main sent 안녕 and dropped the period. When the period goes in before the
+// commit is read (lateInsert false), that commit sends it.
+for (const lateInsert of [true, false]) {
+  it(`sends a period that ends a Hangul syllable once, after it (Firefox; inserted after the commit read: ${lateInsert})`, () => {
+    const e = fixture({ platform: { platform: "MacIntel", userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:161.0) Gecko/20100101 Firefox/161.0" } });
+    editors.push(e);
+    const { textarea } = e.term;
+    const value = (text: string) => {
+      textarea.value = text;
+      textarea.selectionStart = textarea.selectionEnd = text.length;
+    };
+    const syllable = (head: string, preedits: string[], code: string) => {
+      dispatch(textarea, "keydown", { key: "Process", code, keyCode: 229, isComposing: textarea.value !== head });
+      if (textarea.value === head) dispatch(textarea, "compositionstart");
+      for (const preedit of preedits) {
+        dispatch(textarea, "compositionupdate", { data: preedit });
+        dispatch(textarea, "beforeinput", { inputType: "insertCompositionText", data: preedit, isComposing: true });
+        value(head + preedit);
+        dispatch(textarea, "input", { inputType: "insertCompositionText", data: preedit, isComposing: true });
+      }
+      jest.runOnlyPendingTimers();
+    };
+    syllable("", ["\u3147"], "KeyD");
+    syllable("", ["\uc544"], "KeyK");
+    syllable("", ["\uc548"], "KeyS");
+    dispatch(textarea, "keydown", { key: "Process", code: "KeyS", keyCode: 229, isComposing: true });
+    dispatch(textarea, "compositionend", { data: "\uc548" });
+    dispatch(textarea, "compositionstart");
+    dispatch(textarea, "compositionupdate", { data: "\u3134" });
+    value("\uc548\u3134");
+    dispatch(textarea, "input", { inputType: "insertCompositionText", data: "\u3134", isComposing: true });
+    jest.runOnlyPendingTimers();
+    syllable("\uc548", ["\ub140"], "KeyU");
+    syllable("\uc548", ["\ub155"], "KeyD");
+    expect(e.sent).toEqual(["\uc548"]);
+
+    dispatch(textarea, "keydown", { key: "Process", code: "Period", keyCode: 229, isComposing: true });
+    jest.runOnlyPendingTimers();
+    dispatch(textarea, "compositionend", { data: "\ub155" });
+    dispatch(textarea, "input", { inputType: "insertCompositionText", data: "\ub155", isComposing: false });
+    if (lateInsert) jest.runOnlyPendingTimers();
+    dispatch(textarea, "beforeinput", { inputType: "insertText", data: "." });
+    value("\uc548\ub155.");
+    dispatch(textarea, "input", { inputType: "insertText", data: "." });
+    jest.runAllTimers();
+    dispatch(textarea, "keyup", { key: ".", code: "Period", keyCode: 190 });
+    jest.runAllTimers();
+    expect(e.sent.join("")).toBe("\uc548\ub155.");
+  });
+}
+
 // Recorded on macOS 27, Chrome 158 (#5122): an input method that pairs symbols commits （） for ( and puts the caret between
 // them with no key of its own (Chrome's second keydown carries the move, only selectionchange shows it). Then Pinyin
 // composes 你好 in the pair and its comma goes out from its keypress. Main sent （）好），.

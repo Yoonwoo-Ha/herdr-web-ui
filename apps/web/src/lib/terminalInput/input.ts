@@ -654,7 +654,8 @@ export class TerminalInput {
     // Only support emoji IMEs when screen reader mode is disabled as the event must bubble up to
     // support reading out character input which can doubling up input characters
     // Based on these event traces: https://github.com/xtermjs/xterm.js/issues/3679
-    if (ev.data && ev.inputType === 'insertText' && (!ev.composed || !this._keyDownSeen || this._keyAwaitsKeyPress || this._composition.takeCommitInsert(ev)) && !this.host.screenReaderMode?.()) {
+    if (ev.data && ev.inputType === 'insertText' && (!ev.composed || !this._keyDownSeen || this._keyAwaitsKeyPress || this._composition.takeCommitInsert(ev)
+      || this._composition.takeComposedKeyInsert(ev)) && !this.host.screenReaderMode?.()) {
       if (this._keyPressHandled) {
         return false;
       }

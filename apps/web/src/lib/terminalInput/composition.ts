@@ -93,6 +93,8 @@ export class CompositionHelper {
   private _editAwaitingKey = false;
   /** Text whose insertion ended a replacement after its keydown was held back (keydown 229). */
   private _commitInsert: string | undefined;
+  /** The key now down went down while a composition was under way (keydown 229): see takeComposedKeyInsert. */
+  private _keyInComposition = false;
   /** The preedit is dictation's hypothesis, replaced in place with no key of its own. */
   private _dictation = false;
   private _inputViewportBounds: TextAreaViewportBounds | undefined;
@@ -172,6 +174,7 @@ export class CompositionHelper {
     this._dictation = false;
     this._editAwaitingKey = false;
     this._commitInsert = undefined;
+    this._keyInComposition = false;
     this._pendingSends.length = 0;
     this._notePending();
     this._pendingTextareaChange = undefined;
@@ -290,6 +293,19 @@ export class CompositionHelper {
   public takeCommitInsert(ev: InputEvent): boolean {
     if (this._commitInsert === undefined || ev.inputType !== 'insertText' || ev.data !== this._commitInsert) return false;
     this._commitInsert = undefined;
+    return true;
+  }
+
+  /**
+   * Firefox lets a key that ends a composition (a period typed on 녕) go down as keydown(229) while it is composed, and
+   * puts the key's own character in a task after the commit's deferred send has read the textarea, with no keypress:
+   * nothing else sends it. A commit still waiting to read the textarea sends it itself.
+   */
+  public takeComposedKeyInsert(ev: InputEvent): boolean {
+    if (!this._keyInComposition || ev.inputType !== 'insertText' || !ev.data || ev.isComposing || this._isComposing) return false;
+    this._keyInComposition = false;
+    if (this._pendingSends.length > 0) return false;
+    this._sentUpTo = Math.max(this._sentUpTo, this._textarea.selectionEnd ?? this._textarea.value.length);
     return true;
   }
 
@@ -558,6 +574,7 @@ export class CompositionHelper {
     // Enter, Ctrl+C and Backspace clear the textarea: send the earlier 229 edit before that.
     this._pendingTextareaChange?.(false);
     if (ev.keyCode !== 229) this._open229Keys = 0;
+    this._keyInComposition = ev.keyCode === 229 && this._isComposing && !this._replacementComposition;
     const editBefore = this._editAwaitingKey;
     this._editAwaitingKey = false;
     this._commitInsert = undefined;
