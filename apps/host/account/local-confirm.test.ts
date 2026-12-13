@@ -157,6 +157,23 @@ function answer(origin: string, id: string, form: Record<string, string>, header
 
 const linux = process.platform === "linux";
 
+test.if(linux)("the pending list refreshes with or without a request, but the approval form and result stay put", async () => {
+  const { confirms } = clocked();
+  const { origin } = listener(confirms);
+  const refresh = /<meta http-equiv="refresh" content="[1-9]">/i;
+  expect(await (await fetch(origin)).text()).toMatch(refresh);
+  const { id } = confirms.request(PHONE, SHOWN);
+  const pending = await (await fetch(origin)).text();
+  expect(pending).toMatch(refresh);
+  expect(pending).toContain(`href="/confirm/${id}"`);
+  const shown = await page(origin, id);
+  expect(shown.html).not.toContain("refresh");
+  const result = await answer(origin, id, { nonce: shown.nonce!, answer: "approve" });
+  expect(result.status).toBe(200);
+  expect(await result.text()).not.toContain("refresh");
+  expect(await bounded(confirms.answer(id))).toBe("approved");
+});
+
 test.if(linux)("R8: the local confirm listener approves an act from its own page, which names the act and the key's fingerprint", async () => {
   const { confirms } = clocked();
   const { origin } = listener(confirms);

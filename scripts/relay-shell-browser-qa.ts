@@ -192,7 +192,7 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
         await page.getByRole("heading", { name: "Connect a PC" }).waitFor();
         assert.equal(await page.getByRole("button", { name: "Back" }).count(), 0, "the front page offers no Back");
         assert.deepEqual(await page.locator(".connect-start-tabs > button").evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute("data-tab"))), ["relay", "tailscale", "ssh"], "the front page is Connect a PC's three tabs");
-        assert.deepEqual(await page.locator('[data-tab-panel="relay"] button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute("data-action"))), ["add-code"], "a browser has no scanner, so its code; a relay with no accounts offers no sign-in");
+        assert.deepEqual(await page.locator('[data-tab-panel="relay"] button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute("data-action"))), ["add-code", "add-link"], "a browser on an accountless relay offers a short code and a pairing link");
         assert.equal(await page.locator('[data-view="my-pcs"], .relay-add-saved-pc').count(), 0, "no list with nothing saved");
         await shot(page, `empty-${device}-${theme}`);
         await closeMarked(context);

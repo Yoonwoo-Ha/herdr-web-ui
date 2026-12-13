@@ -440,7 +440,7 @@ export function openOnDesktop(url: string, env: NodeJS.ProcessEnv = process.env,
 
 function listPage(open: readonly OpenConfirm[]): string {
   const items = open.map((entry) => `<li><a href="/confirm/${entry.id}">${escapeHtml(entry.shown.title)}</a></li>`).join("");
-  return `<!doctype html><title>Ovis: confirm on this PC</title><h1>Waiting for this PC</h1>${items === "" ? "<p>Nothing is waiting.</p>" : `<ul>${items}</ul>`}`;
+  return `<!doctype html><title>Ovis: confirm on this PC</title><meta http-equiv="refresh" content="3"><h1>Waiting for this PC</h1>${items === "" ? "<p>Nothing is waiting.</p>" : `<ul>${items}</ul>`}`;
 }
 
 function confirmPage(open: OpenConfirm, nonce: string): string {

@@ -562,25 +562,25 @@ export function MyPcs({ devices, accountPcs = null, knownPcs, accountUnread = fa
 }
 
 /** Scan a QR code, where the phone app can scan: what it read opens as a typed address would (`open`). */
-function ScanWay({ open, failed, disabled = false }: { readonly open: AddressOpen; readonly failed: (cause: unknown) => void; readonly disabled?: boolean }) {
+function ScanWay({ open, failed, disabled = false, onScan }: { readonly open: AddressOpen; readonly failed: (cause: unknown) => void; readonly disabled?: boolean; readonly onScan?: () => void }) {
   const t = useT();
-  return <Way icon={QrCode} title={t("Scan a QR code")} sub={t("The QR on the PC's screen")} action="scan-qr" disabled={disabled} onClick={() => { open.setError(null); scanQr(t, open.scanned, open.ifLive(failed)); }} />;
+  return <Way icon={QrCode} title={t("Scan a QR code")} sub={t("The QR on the PC's screen")} action="scan-qr" disabled={disabled} onClick={() => { onScan?.(); open.setError(null); scanQr(t, open.scanned, open.ifLive(failed)); }} />;
 }
 
-/**
- * The code a PC shows: one small line that opens its field in place. Its Pair looks the code up right here (`code.submit`):
- * while it looks the field is read-only, and after a failure the person can correct it, the same field keeping what was
- * typed, with Cancel; a code that found its PC goes on to the comparison, and that, Cancel or folding the field away ends
- * the lookup and closes the field, so dropping the code. The code stays in its input alone, never in React state.
- */
-function CodeLine({ code, disabled }: { readonly code: CodeWays; readonly disabled: boolean }) {
+function RelayPairingWays({ code, disabled = false }: { readonly code: CodeWays; readonly disabled?: boolean }) {
   const t = useT(), id = useId();
-  const [shown, setShown] = useState(false);
+  const open = useAddressOpen("add");
+  const [shown, setShown] = useState<"code" | "link" | null>(null);
+  const toggle = (field: "code" | "link"): void => {
+    if (code.state.active) code.cancel();
+    open.setError(null);
+    setShown(shown === field ? null : field);
+  };
   // the lookup this field started ended (a PC found, or Cancel): the field closes
   const [wasActive, setWasActive] = useState(false);
   if (code.state.active !== wasActive) {
     setWasActive(code.state.active);
-    if (!code.state.active) setShown(false);
+    if (!code.state.active && shown === "code") setShown(null);
   }
   const submit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
@@ -588,8 +588,9 @@ function CodeLine({ code, disabled }: { readonly code: CodeWays; readonly disabl
   };
   return (
     <>
-      <button type="button" className="connect-address-link" data-action="add-code" disabled={disabled} aria-expanded={shown} onClick={() => { if (shown && code.state.active) code.cancel(); setShown(!shown); }}>{t("Pair with a code")}</button>
-      {shown && (
+      {canScanQr() && <ScanWay open={open} failed={code.start} disabled={disabled} onScan={() => { if (shown === "link") setShown(null); }} />}
+      <button type="button" className="connect-address-link" data-action="add-code" disabled={disabled} aria-expanded={shown === "code"} onClick={() => toggle("code")}>{t("Pair with a code")}</button>
+      {shown === "code" && (
         <form className="relay-shell-code-form" data-code-form="" onSubmit={submit}>
           <label className="relay-shell-field-label" htmlFor={`${id}-code`}>{t("Code from the PC")}</label>
           <input id={`${id}-code`} name="code" className="input relay-shell-code-input" placeholder="XXXXX-XXXXX" disabled={disabled} readOnly={code.state.looking} autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} maxLength={32} required autoFocus onInput={typePairCode} onCompositionEnd={endPairCodeComposition} />
@@ -600,6 +601,9 @@ function CodeLine({ code, disabled }: { readonly code: CodeWays; readonly disabl
           </div>
         </form>
       )}
+      <button type="button" className="connect-address-link" data-action="add-link" disabled={disabled} aria-expanded={shown === "link" && !disabled} onClick={() => toggle("link")}>{t("Paste pairing link")}</button>
+      {shown === "link" && !disabled && <AddressForm kind="pairing-link" label={t("Pairing link")} placeholder="https://…/s/…/#offer=…" submit={t("Connect")} autoFocus />}
+      <OpenError open={open} />
     </>
   );
 }
@@ -616,26 +620,6 @@ export interface CodeWays {
   readonly state: { readonly active: boolean; readonly looking: boolean; readonly failure: TypedCodeFailure | null };
 }
 
-/**
- * The relay tab's way in to a PC: its QR code where the phone app can scan, and its code everywhere (the PC offers both),
- * folded to one line; a scanner that cannot run (the camera refused) leads to the code screen. Both are held while a
- * sign-in is under way (`disabled`).
- */
-function QrOrCode({ code, disabled = false }: { readonly code: CodeWays; readonly disabled?: boolean }) {
-  const open = useAddressOpen("add");
-  return (
-    <>
-      {canScanQr() && <ScanWay open={open} failed={code.start} disabled={disabled} />}
-      <CodeLine code={code} disabled={disabled} />
-      <OpenError open={open} />
-    </>
-  );
-}
-
-/**
- * The relay tab signed out: what an account gives, the sign-in (`signIn`, AccountSignIn), then the PC's QR code or its
- * code, for a PC in no account, and that the other tabs need no sign-in.
- */
 export function SignedOutRelayPanel({ signIn, signingIn, code }: { readonly signIn: ReactNode; readonly signingIn: boolean; readonly code: CodeWays }) {
   const t = useT();
   return (
@@ -643,33 +627,28 @@ export function SignedOutRelayPanel({ signIn, signingIn, code }: { readonly sign
       <p className="relay-shell-copy">{t("Reach your PCs from anywhere with your Ovis account")}</p>
       {signIn}
       <p className="relay-shell-first-time">{t("First time? Your account is made right away.")}</p>
-      <QrOrCode code={code} disabled={signingIn} />
+      <RelayPairingWays code={code} disabled={signingIn} />
       <p className="relay-shell-detail">{t("Tailscale and SSH need no sign-in.")}</p>
     </>
   );
 }
 
-/**
- * The relay tab signed in: a PC joins the account from its own Ovis, signed in with the same account, so this says so; a
- * PC in no account pairs by its QR code where the phone app can scan, or by its code in a browser.
- */
 export function AccountRelayPanel({ code }: { readonly code: CodeWays }) {
   const t = useT();
   return (
     <>
       <p className="relay-shell-copy">{t("Turn on Ovis on the PC and sign in with the same account.")}</p>
-      <QrOrCode code={code} />
+      <RelayPairingWays code={code} />
     </>
   );
 }
 
-/** The relay tab of a relay with no accounts: where the PC shows its QR code, then that QR code or its code. */
 export function AccountlessRelayPanel({ code }: { readonly code: CodeWays }) {
   const t = useT();
   return (
     <>
       <p className="relay-shell-copy">{t("On the PC, open Settings → PCs & devices → Add a connection → Ovis relay and scan the QR code.")}</p>
-      <QrOrCode code={code} />
+      <RelayPairingWays code={code} />
     </>
   );
 }
@@ -733,7 +712,7 @@ function SshPanel({ status }: { readonly status: ReactNode }) {
   const [byAddress, setByAddress] = useState(false);
   return (
     <div className="connect-start-panel" data-tab-panel="ssh">
-      {ssh && <AddressForm open={open} labelShown ssh label="SSH" placeholder="user@host" submit={t("Connect")} />}
+      {ssh && <AddressForm open={open} labelShown kind="ssh" label="SSH" placeholder="user@host" submit={t("Connect")} />}
       <button type="button" className="connect-address-link" aria-expanded={byAddress} onClick={() => { open.setError(null); setByAddress((shown) => !shown); }}>{t("Add by address")}</button>
       {byAddress && <AddressForm open={open} labelShown label={t("PC address")} placeholder="https://my-pc.example.com" submit={t("Connect")} autoFocus />}
       {status}
