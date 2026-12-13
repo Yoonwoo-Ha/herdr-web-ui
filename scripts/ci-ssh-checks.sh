@@ -9,6 +9,7 @@ case "${1:-}" in
     if [ -x /usr/sbin/sshd ] && [ -d /run/sshd ]; then
       echo "sshd is already installed"
     else
+      bash scripts/ci-drop-microsoft-apt.sh
       sudo bash scripts/ci-bounded-retry.sh 300 bash -c 'apt-get update && apt-get install -y openssh-server' && sudo mkdir -p /run/sshd
     fi
     ;;

@@ -41,7 +41,9 @@ jobs:
           no-cache: true
       # e2e.ts gives the app a display of its own
       - name: Xvfb
-        run: sudo apt-get update -q && sudo apt-get install -yq xvfb
+        run: |
+          bash scripts/ci-drop-microsoft-apt.sh
+          sudo apt-get update -q && sudo apt-get install -yq xvfb
       - name: 'Step 1: get the app'
         run: |
           curl -fsSL --retry 2 -o "$RUNNER_TEMP/Ovis-linux-x64.AppImage" https://ovis.sh/Ovis-linux-x64.AppImage

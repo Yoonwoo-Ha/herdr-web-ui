@@ -46,7 +46,7 @@ jobs:
           fi
           echo "base=$base" >> "$GITHUB_OUTPUT"
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ "$known" = false ] || git diff --name-only "$base" HEAD \
-            | grep -qE '^(packages/ghostty-wasm/|(apps/web/)?src/lib/|(apps/web/)?src/fonts/|(apps/web/)?src/components/PaneTerminal|scripts/render-bench-panes/|scripts/(chrome-path|app-context)\.ts$|scripts/ci-chromium\.sh$|package\.json$|bun\.lock$|\.github/workflows/render-bench\.yml$)'; then
+            | grep -qE '^(packages/ghostty-wasm/|(apps/web/)?src/lib/|(apps/web/)?src/fonts/|(apps/web/)?src/components/PaneTerminal|scripts/render-bench-panes/|scripts/(chrome-path|app-context)\.ts$|scripts/(ci-chromium|ci-drop-microsoft-apt)\.sh$|package\.json$|bun\.lock$|\.github/workflows/render-bench\.yml$)'; then
             echo "renderer=true" >> "$GITHUB_OUTPUT"
           else
             echo "renderer=false" >> "$GITHUB_OUTPUT"

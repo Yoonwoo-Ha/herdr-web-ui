@@ -15,6 +15,7 @@ if [ "$self_hosted_ci" -eq 1 ]; then
   printf '%s\n' "[setup] Self-hosted runner: using Chromium from the runner image" >&2
 else
   if [ -n "${CI:-}" ]; then
+    bash scripts/ci-drop-microsoft-apt.sh
     printf '%s\n' "[setup] Installing Chromium system dependencies..." >&2
     bun_path="$(command -v bun)"
     # Run apt as root so the bounded retry can kill a timed-out apt process. The packages are downloaded first
