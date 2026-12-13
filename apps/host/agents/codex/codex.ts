@@ -1211,14 +1211,14 @@ export async function codexTranscriptPath(paneId: string, cwd: string, home = de
     // the path a descriptor named may lead to another file by now: held only for the file proven open
     return { path: only, how: held.has(only) ? "held" : "inferred" };
   }
-  const served = open.size === 0 ? await ownServerRollout(codexProcesses, home) : null;
+  const resumed = resumedThread(codexProcesses.map((process) => process.argv ?? []));
+  const served = open.size === 0 ? await ownServerRollout(codexProcesses, home, resumed === null ? undefined : { paneId, thread: resumed }) : null;
   // the pane's own server is known: no screen or folder evidence stands in for what it does not tell
   if (served === "unproven") return null;
   if (served !== null) {
     proofs?.set(served.path, served.identity);
     return { path: served.path, how: "held" };
   }
-  const resumed = resumedThread(codexProcesses.map((process) => process.argv ?? []));
 
   let db: Database | undefined;
   let paths: string[] = [...open];

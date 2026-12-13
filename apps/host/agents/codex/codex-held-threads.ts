@@ -8,6 +8,7 @@ import { normalizeDisplay, CODEX_TOOL_CALL, saidText, entityForm, stringsIn, par
 /** A lock Codex takes for a thread it loads to write: `<thread>.lock` in `thread-writer-locks`. */
 export const WRITER_LOCK = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.lock$/i;
 export const HELD_THREAD_LIMIT = 32;
+interface HeldThread { loadedAt: number; exec: boolean; pid: number }
 
 /**
  * The ids of the threads a Codex process of this store has loaded right now, each with when it was
@@ -21,12 +22,12 @@ export const HELD_THREAD_LIMIT = 32;
  * file's inode by a process that has that very file open; on macOS, a file a process has open
  * there (lsof). null where neither can be read (Windows).
  */
-export async function heldThreadIds(home: string): Promise<Map<string, { loadedAt: number; exec: boolean }> | null> {
+export async function heldThreadIds(home: string): Promise<Map<string, HeldThread> | null> {
   if (process.platform !== "linux" && process.platform !== "darwin") return null;
   let folder: string;
   try { folder = realpathSync(join(home, "thread-writer-locks")); } catch { return new Map(); }
-  const held = new Map<string, { loadedAt: number; exec: boolean }>();
-  const hold = (id: string, loadedAt: number, exec: boolean) => held.set(id, { loadedAt, exec: exec && (held.get(id)?.exec ?? true) });
+  const held = new Map<string, HeldThread>();
+  const hold = (id: string, loadedAt: number, exec: boolean, pid: string) => held.set(id, { loadedAt, exec: exec && (held.get(id)?.exec ?? true), pid: Number(pid) });
   if (process.platform === "darwin") {
     // no -b here (openRollouts has it): +d must stat the folder, which -b forbids (lsof 4.91)
     const child = Bun.spawn(["/usr/sbin/lsof", "-nPw", "-Fn", "+d", folder], { stdout: "pipe", stderr: "ignore" });
@@ -48,7 +49,7 @@ export async function heldThreadIds(home: string): Promise<Map<string, { loadedA
       }
     } finally { clearTimeout(timer); }
     const runs = await execRuns(holders.map((holder) => holder.pid));
-    for (const { id, born, pid } of holders) hold(id, born, runs.has(pid));
+    for (const { id, born, pid } of holders) hold(id, born, runs.has(pid), pid);
     return held;
   }
   const named = new Map<string, string>();
@@ -94,7 +95,7 @@ export async function heldThreadIds(home: string): Promise<Map<string, { loadedA
           if ((error as NodeJS.ErrnoException).code !== "ENOENT") return null;
         }
       }
-      if (names.has(name)) hold(name.slice(0, -".lock".length).toLowerCase(), born.get(name) ?? 0, execRun(readArgv(lock[1]!)));
+      if (names.has(name)) hold(name.slice(0, -".lock".length).toLowerCase(), born.get(name) ?? 0, execRun(readArgv(lock[1]!)), lock[1]!);
     }
   }
   return held;
