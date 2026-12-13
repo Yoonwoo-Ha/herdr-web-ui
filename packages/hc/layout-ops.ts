@@ -444,8 +444,8 @@ export class LayoutStore {
    * at home once that folder is gone, unless `cwd` says. "Other terminals" is no space of the app's:
    * a tab there is a terminal of its own.
    */
-  async createTab(workspaceId: string, { name, cwd, env, labels }: NewShell & { name?: string | undefined }) {
-    const { shown } = await this.options.snapshot();
+  async createTab(workspaceId: string, { name, cwd, env, labels }: NewShell & { name?: string | undefined }, readWorkspace = this.options.snapshot) {
+    const { shown } = await readWorkspace();
     const workspace = shown.workspaces.find((candidate) => candidate.workspace_id === workspaceId);
     if (!workspace && workspaceId !== OTHER_WORKSPACE_ID) throw new AdapterError("workspace_not_found", `workspace ${workspaceId} not found`);
     const worked = shown.panes.find((pane) => pane.workspace_id === workspaceId)?.cwd || undefined;

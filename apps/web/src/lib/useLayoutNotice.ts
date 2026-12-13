@@ -16,8 +16,9 @@ export function useLayoutNotice() {
 export function useLayoutRefused(setLayoutNotice: Dispatch<SetStateAction<string | null>>, t: Translate) {
   const layoutRefused = useCallback((what: string, err: unknown): void => {
     if (routeMissing(err)) setLayoutNotice(t("This PC's bridge does not offer this yet"));
+    else if (err instanceof ApiError && err.status === 409) setLayoutNotice(err.detail);
     else console.warn(what, err);
-  }, [t]);
+  }, [setLayoutNotice, t]);
   return layoutRefused;
 }
 

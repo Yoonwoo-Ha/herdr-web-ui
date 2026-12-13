@@ -1,5 +1,6 @@
 import type { PaneLayoutRect, PaneLayoutSplit } from "../protocol/runtime-api.ts";
 import { isRecord } from "./record.ts";
+import { AdapterError } from "./errors.ts";
 
 /**
  * Which tab a terminal is in stays in its `herdr.space` and `herdr.tab` labels, so a Herdr app
@@ -160,7 +161,15 @@ export function splitLeaf(root: LayoutNode, target: string, made: string, direct
     }
     return { ...node, first: walk(node.first), second: walk(node.second) };
   };
-  const without = prune(root, (leaf) => leaf !== made);
+  // Reconciliation already placed the new shell by its labels. On a retry it
+  // may have closed or moved to another tab. Never put it back from a stale edit.
+  let shared = false;
+  const without = prune(root, (leaf) => {
+    if (leaf !== made) return true;
+    shared = true;
+    return false;
+  });
+  if (!shared) throw new AdapterError("conflict", `pane ${made} no longer shares a tab with ${target}`);
   const next = without ? walk(without) : null;
   return found ? next : null;
 }

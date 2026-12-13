@@ -8,8 +8,8 @@ import { selectionStill, type SelectionMark } from "./selectionMark.ts";
 /**
  * herdr's layout calls on the selected pane, for the palette and the split shortcuts
  * (components/TabStrip.tsx has the same for the tab's own menu): the new layout reaches every
- * client as session-changed, so only a refusal is left to say, and that is logged as other
- * background failures are. Both are null without a pane, and each on a PC whose herdr does not
+ * client as session-changed, so only a refusal is left to report.
+ * Both are null without a pane, and each on a PC whose herdr does not
  * answer it (lib/machineContext.tsx AppLayoutContext: herdr-core never zooms, and splits only where
  * Ovis keeps its layout), so the palette does not list it and the shortcut does nothing there.
  */

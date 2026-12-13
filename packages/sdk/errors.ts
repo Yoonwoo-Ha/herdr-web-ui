@@ -63,7 +63,7 @@ const HOST_ERROR_CODES: ReadonlySet<string> = new Set([
   "read_only", "owner_only", "drive_only", "outside_pane", "forbidden", "unauthorized", "token_required", "not_found",
   "pane_unknown", "ambiguous_path", "too_large", "not_text", "mixed_line_endings", "machine_not_found",
   "machine_offline", "watch_roster_unsupported", "pc_update_required", "invalid_query", "invalid_arguments",
-  "method_not_allowed", "stale_revision", "file_busy", "pane_not_found", "conflict",
+  "method_not_allowed", "stale_revision", "file_busy", "pane_not_found", "workspace_not_found", "conflict", "layout_not_saved",
   // the SDK's own name for a terminal refusal that came without a code
   "submit_refused", "agent_not_ready", "agent_blocked", "pasted_not_sent", "submit_changed", "pending_target_changed", "session_target_unsupported",
   "prompt_changed", "invalid_answer", "reply_unconfirmed",

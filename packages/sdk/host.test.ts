@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { createHostClient, type HostHttpOptions } from "@ovis/sdk/host";
+import { createNativeClient } from "./core.ts";
 
 function fixture(...answers: Response[]) {
   const calls: { path: string; body: unknown; method: string }[] = [];
@@ -15,6 +16,24 @@ function fixture(...answers: Response[]) {
 }
 
 describe("one host over an injected transport", () => {
+  it("addresses the chosen PC when both have workspace w and pane t1", async () => {
+    const { client, transport, calls } = fixture(
+      Response.json({ pane: { pane_id: "t2" } }), Response.json({ pane: { pane_id: "t3" } }),
+      Response.json({ pane_id: "t4" }), Response.json({ pane_id: "t5" }),
+    );
+    const sdk = createNativeClient({ transport: { ...transport, openSocket() { throw new Error("HTTP only"); } } }, "desk");
+    await client.panes.splitPane("t1", "right", false, "phone");
+    await sdk.workspaces.split("t1", "down");
+    await client.workspaces.createTab({ workspace_id: "w" }, "phone");
+    await sdk.workspaces.createTab("w");
+    expect(calls).toEqual([
+      { path: "/api/machines/phone/pane/split", body: { pane_id: "t1", direction: "right" }, method: "POST" },
+      { path: "/api/machines/desk/pane/split", body: { pane_id: "t1", direction: "down" }, method: "POST" },
+      { path: "/api/machines/phone/tab/create", body: { workspace_id: "w" }, method: "POST" },
+      { path: "/api/machines/desk/tab/create", body: { workspace_id: "w" }, method: "POST" },
+    ]);
+  });
+
   it("expands a compact roster and retries an unreadable one with the full fields", async () => {
     const compact = { id: "pc", snapshot: { panes: [], agent_refs: [] } };
     const broken = { id: "pc", snapshot: { panes: [], agent_refs: [{ pane_id: "unknown" }] } };

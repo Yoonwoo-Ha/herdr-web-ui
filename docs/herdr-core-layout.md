@@ -71,3 +71,15 @@ terminals' sizes. A viewer then sizes each terminal to its pane.
 
 A document whose `schema` is not one a client knows is neither read nor overwritten by it: Ovis
 then lays tabs out from the labels and refuses layout changes.
+
+### App and SDK edits
+
+`workspaces.createTab` and `workspaces.split` use the same host routes as the app. The selected
+PC scopes every workspace and pane ID. Watch-only devices cannot make either change. Before
+adding a tab the host checks that Ovis can place terminals by label on that PC. A new tab gets
+its own ID and needs no document write, so simultaneous additions keep both tabs. Splits also
+require a writable document with a known schema and a pane in a labeled tab.
+
+On a split retry the two panes must still belong to the same tab. If they do not, or both saves
+lose a race, the host returns HTTP 409 (`layout_not_saved`). The shell already started. Read the
+current panes before acting again rather than repeating the split.

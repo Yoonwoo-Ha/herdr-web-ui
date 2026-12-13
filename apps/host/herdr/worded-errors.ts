@@ -33,6 +33,8 @@ function herdrErrorStatus(code: string): number {
       return 400;
     case "agent_blocked":
     case "cancelled":
+    case "conflict":
+    case "layout_not_saved":
     case "worktree_checkout_retained":
     case "worktree_branch_retained":
     case "stale_content":
@@ -55,6 +57,10 @@ export function errorResponse(error: unknown): Response {
   if (error instanceof HerdrError) {
     const status = herdrErrorStatus(error.code);
     const view = failureView();
+    if (error.code === "layout_not_saved") {
+      // A concurrent close or move can invalidate the adapter's original placement.
+      return jsonResponse({ error: { code: error.code, message: "The layout could not be saved. Check the current panes before trying again." } }, status, wordedHeaders());
+    }
     if (view !== undefined && error.failedCall === true) {
       const { code, message } = view(error);
       return jsonResponse({ error: { code, message } }, status, wordedHeaders());
