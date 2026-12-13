@@ -33,7 +33,9 @@ afterEach(async () => { await page.close(); });
 
 type Sent = { pathname: string; body: unknown };
 
-async function renderApp(check: (sent: (pathname: string) => Sent[], wire: DeviceNoticeWire) => Promise<void>): Promise<void> {
+const tabCreated = (): Response => Response.json({ pane_id: "p9", tab_id: "t9", workspace_id: "w1" });
+
+async function renderApp(check: (sent: (pathname: string) => Sent[], wire: DeviceNoticeWire) => Promise<void>, tabCreate: (body: unknown) => Response = tabCreated): Promise<void> {
   // each override registers its own undo as it is made, so a failed setup or a failed unmount still undoes what was done
   const undo: Array<() => void> = [];
   const install = (key: string, value: unknown): void => {
@@ -82,7 +84,7 @@ async function renderApp(check: (sent: (pathname: string) => Sent[], wire: Devic
       if (pathname === "/api/health") return Response.json({ auth: { required: false, authenticated: true, role: "drive" }, herdr: { version: "0.9.5", protocol: 22 } });
       calls.push({ pathname, body: typeof init?.body === "string" ? JSON.parse(init.body) : null });
       if (pathname === "/api/machines") return Response.json({ machines: [{ id: "local", name: "Test PC", kind: "local", enabled: true, state: "connected", error: null, snapshot }] });
-      if (pathname === "/api/tab/create") return Response.json({ pane_id: "p9", tab_id: "t9", workspace_id: "w1" });
+      if (pathname === "/api/tab/create") return tabCreate(calls.at(-1)!.body);
       return new Response(null, { status: 404 });
     }, { preconnect: globalThis.fetch.preconnect }));
     undo.push(() => fetch.mockRestore());
@@ -152,6 +154,18 @@ it("asks for a shell tab in the selected pane's workspace and folder from the he
     await act(async () => { page.one<HTMLButtonElement>("header .header-tabs .tab-strip-add").click(); });
     expect(sent("/api/tab/create").map((call) => call.body)).toEqual([{ workspace_id: "w1", cwd: "/work/alpha", label: null, agent: null }]);
   });
+});
+
+it("asks again without the folder when the workspace's folder is gone, so the server starts the tab at home (#4819)", async () => {
+  const gone = (body: unknown): Response => (body as { cwd: string | null }).cwd === null ? tabCreated()
+    : Response.json({ error: { code: "invalid_cwd", message: "cwd must be an existing directory" } }, { status: 400 });
+  await renderApp(async (sent) => {
+    await act(async () => { page.one<HTMLButtonElement>("header .header-tabs .tab-strip-add").click(); });
+    expect(sent("/api/tab/create").map((call) => call.body)).toEqual([
+      { workspace_id: "w1", cwd: "/work/alpha", label: null, agent: null },
+      { workspace_id: "w1", cwd: null, label: null, agent: null },
+    ]);
+  }, gone);
 });
 
 it("lets the subscribed roster supply the new terminal without an extra machines read", async () => {

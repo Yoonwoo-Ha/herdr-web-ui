@@ -2,6 +2,7 @@ import { useMemo, type Dispatch, type SetStateAction } from "react";
 
 import type { SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
 import { LOCAL_MACHINE, pairedPc, paneStorageId } from "../../../../packages/protocol/machines.ts";
+import { ApiError } from "@ovis/sdk/host";
 import { host } from "./host.ts";
 import { layoutActions } from "./layoutActions.ts";
 import { storedBackgroundFolded, storedWorktreeCollapsed } from "../components/SidebarParts.tsx";
@@ -218,7 +219,13 @@ export function useAppActions({
         const ahead = catchTypeAhead();
         let created: Awaited<ReturnType<typeof host.workspaces.createTab>>;
         try {
-          created = await host.workspaces.createTab({ workspace_id: found.workspace.workspace_id, cwd: found.cwd, label: null, agent: null }, found.machineId);
+          const ask = (cwd: string | null) => host.workspaces.createTab({ workspace_id: found.workspace.workspace_id, cwd, label: null, agent: null }, found.machineId);
+          // the workspace's folder is gone (a removed worktree): asked with no folder, the server starts the tab where a
+          // split would, at home once the workspace's own folder is gone too (#4819)
+          created = await ask(found.cwd).catch((reason: unknown) => {
+            if (found.cwd !== null && reason instanceof ApiError && reason.code === "invalid_cwd") return ask(null);
+            throw reason;
+          });
         } catch (reason) {
           ahead?.drop();
           throw reason;
