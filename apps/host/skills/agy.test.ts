@@ -3,6 +3,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { paneCommands } from "../panes/command-catalog.ts";
+import { commandSendFrom } from "../panes/command-sends.ts";
+import type { CommandForm, HerdrPane } from "../../../packages/protocol/protocol.ts";
 import { source } from "./agy.ts";
 
 const roots: string[] = [];
@@ -80,18 +82,37 @@ it("offers only bundled skills loaded by the CLI", () => {
   expect(commands.filter(({ source }) => source === "skill").map(({ name }) => name)).toEqual([]);
 });
 
-it("retains Chat-usable builtins and omits terminal-only screens", () => {
+it("lists the Chat-usable 1.5.30 builtins and omits terminal-only screens and retired names", () => {
   const commands = paneCommands("agy", null, temp());
+  expect(source.pin).toBe("1.5.30");
   expect(commands.map(({ name }) => name).sort()).toEqual([
     "add-dir", "agy-customizations", "antigravity-guide", "boost", "branch", "browser",
-    "btw", "clear", "compact", "copy", "exit", "fast", "fork", "goal", "grill-me",
-    "learn", "new", "open", "plan", "planning", "quit", "remote-control", "rename", "resume",
-    "schedule", "statusline", "teamwork", "teamwork-preview", "title",
+    "btw", "clear", "compact", "copy", "effort", "exit", "fork", "goal", "grill-me",
+    "learn", "model", "new", "open", "plan", "plugin", "plugins", "quit", "remote-control", "rename", "resume",
+    "schedule", "skills", "statusline", "swarm", "teamwork", "title",
   ].sort());
   expect(commands.every(({ source }) => source === "builtin")).toBeTrue();
-  for (const name of ["model", "config", "permissions", "agents", "hooks", "mcp", "plugin", "skills", "voice", "effort", "keybindings", "usage", "credits", "changelog", "artifact", "diff", "help", "tasks", "rewind", "undo", "feedback", "logout"]) {
+  expect(commands.filter(({ chatPaletteHidden }) => chatPaletteHidden)).toEqual([]);
+  for (const name of ["fast", "planning", "teamwork-preview", "config", "settings", "permissions", "agents", "hooks", "mcp", "voice", "record",
+    "keybindings", "usage", "quota", "credits", "context", "changelog", "artifact", "diff", "help", "tasks", "rewind", "undo",
+    "feedback", "logout", "codesearch", "cs", "search", "switch", "conversation"]) {
     expect(source.builtins).not.toContain(name);
   }
+});
+
+it("gives each builtin its typed forms, with no bare form where a bare send opens a TUI surface", () => {
+  const forms = new Map(paneCommands("agy", null, temp()).map(({ name, forms }) => [name, forms]));
+  const bare: CommandForm[] = [{ match: "bare", interaction: "unknown" }], other: CommandForm[] = [{ match: "other", interaction: "unknown" }];
+  for (const name of ["clear", "new", "exit", "quit", "resume"]) expect(forms.get(name)).toEqual(bare);
+  for (const name of ["agy-customizations", "antigravity-guide", "compact", "copy", "fork", "branch", "grill-me", "learn", "plan",
+    "remote-control", "title"]) expect(forms.get(name)).toEqual([...bare, ...other]);
+  for (const name of ["add-dir", "boost", "browser", "btw", "effort", "goal", "model", "open", "rename", "schedule", "swarm", "teamwork"]) {
+    expect(forms.get(name)).toEqual(other);
+  }
+  const subs = (...names: string[]): CommandForm[] => names.map((sub) => ({ match: { sub }, interaction: "unknown" }));
+  for (const name of ["plugin", "plugins"]) expect(forms.get(name)).toEqual(subs("install", "uninstall", "enable", "disable", "list"));
+  expect(forms.get("skills")).toEqual(subs("reload"));
+  expect(forms.get("statusline")).toEqual(subs("on", "off", "enable", "disable", "reset"));
 });
 
 it("lists only the bundled skills loaded by Antigravity CLI", () => {
@@ -108,11 +129,13 @@ it("lists only the bundled skills loaded by Antigravity CLI", () => {
   expect(commands.filter(({ source, origin }) => source === "skill" && origin === "bundled").map(({ name }) => name)).toEqual([]);
 });
 
-it("includes Chat-usable CLI commands including resume", () => {
+it("marks a bare send of a command that opens a TUI panel terminal-required, and its argument form not", () => {
   const commands = paneCommands("agy", null, temp());
-  expect(commands.map(({ name }) => name)).toEqual(expect.arrayContaining([
-    "fast", "planning", "compact", "resume", "teamwork",
-  ]));
+  const pane = { pane_id: "p", terminal_id: "p", workspace_id: "w", tab_id: "t", agent: "agy", agent_status: "idle", focused: false, revision: 0 } as HerdrPane;
+  for (const text of ["/model", "/skills", "/effort", "/plugin", "/btw"]) expect(commandSendFrom(pane, "agy", commands, text)?.terminalRequired).toBeTrue();
+  for (const text of ["/model gemini-flash summarize this", "/skills reload", "/plan", "/plan add a cache", "/compact"]) {
+    expect(commandSendFrom(pane, "agy", commands, text)?.terminalRequired).toBeUndefined();
+  }
 });
 
 it("lists a skill reached through a symlinked alias root once, identified by its real file", () => {
