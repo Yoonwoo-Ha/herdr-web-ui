@@ -677,7 +677,7 @@ export class DeviceStore {
       dropWaiting: keys => this.removing.dropWaiting(keys), closeAccountSessions: id => this.closeAccountSessions(id),
       endPairing: (match, why) => this.endPairing(match, why), voidPending: why => this.pairing.voidPending(why),
       save: (devices, gateClosedAt) => this.save(devices, gateClosedAt), announceRemoval: (device, by) => this.removing.announceRemoval(device, by),
-      clearAccountBinding: (reason, by) => this.clearAccountBinding(reason, by), endAccountRows: reason => this.accountGroup.endAccountRows(reason),
+      clearAccountBinding: (reason, by, expectedBinding) => this.accountGroup.clearAccountBinding(reason, by, expectedBinding), endAccountRows: reason => this.accountGroup.endAccountRows(reason),
       tellGateClosed: () => this.listeners.tellGateClosed(), recheckListedSessions: () => this.recheckListedSessions(), joinedAsStored: row => this.joinedAsStored(row),
     };
   }

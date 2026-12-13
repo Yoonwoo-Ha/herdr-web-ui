@@ -250,7 +250,8 @@ test("nothing but an account add's inspect and take is ever sent on the forwarde
   const b = await otherPc();
   const socket = recorded(b);
   for (const request of [
-    { act: "admit", pending: "a".repeat(32), fingerprint: "AB12-CD34" }, { act: "revoke_all" }, { act: "lift", blocks: ["a".repeat(64)] },
+    { act: "revoke_all", account: "acct_1", server_id: "0".repeat(32) }, { act: "pc_proof", account: "acct_1", server_id: "0".repeat(32) },
+    { act: "admit", pending: "a".repeat(32), fingerprint: "AB12-CD34" }, { act: "revoke_all" }, { act: "pc_proof" }, { act: "lift", blocks: ["a".repeat(64)] },
     { act: "remove", targets: ["0123456789abcdef"] }, { act: "release", rows: ["0123456789abcdef"] }, { act: "list" },
     { act: "account_add_inspect", rows: ["0123456789abcdef"] }, { act: "account_add_take", account: "acct_1", server_id: "0".repeat(32), pending: "x" },
     // a take names the account and the PC, and nothing beside them: a signed list and its adder neither

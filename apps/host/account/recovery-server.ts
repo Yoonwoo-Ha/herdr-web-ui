@@ -33,6 +33,8 @@ export function openPcAccountSocket(options: { readonly stateDir: string; readon
       return "refused" in taken ? { refused: taken.refused.message, code: taken.refused.code } : taken;
     },
   };
+  const currentAccount = (): string | null => devices.opensAll() ? devices.standingAccountBinding()?.account ?? null : devices.account();
+  let pendingProof: { account: string; server_id: string; lastClear: string | undefined } | undefined;
   const opened = openRecoverySocket({ stateDir, async handle(request) {
     let action;
     try { action = parseRecoveryAction(request); } catch (error) {
@@ -40,11 +42,32 @@ export function openPcAccountSocket(options: { readonly stateDir: string; readon
       throw error;
     }
     switch (action.act) {
-      case "account_status": return { account: devices.account(), members: devices.accountRows().members };
+      case "account_status": {
+        const serverId = relay.currentIdentity()?.server_id;
+        return { account: currentAccount(), members: devices.accountRows().members, ...(serverId ? { server_id: serverId } : {}) };
+      }
       case "revoke_all": {
+        if (currentAccount() !== action.account || relay.currentIdentity()?.server_id !== action.server_id) {
+          return { error: "The PC or account changed. Run ovis logout again to confirm." };
+        }
+        pendingProof = undefined;
         const removed = devices.revokeAll();
         for (const id of removed) forgetPageMedia({ device: id });
+        if (currentAccount() !== null) return { error: "The account changed while devices were being revoked. Check this PC's current account." };
+        pendingProof = { account: action.account, server_id: action.server_id, lastClear: devices.accountClears().at(-1)?.bind_id };
         return { revoked: removed.length };
+      }
+      case "pc_proof": {
+        if (pendingProof?.account !== action.account || pendingProof.server_id !== action.server_id) {
+          return { error: "This PC did not revoke the confirmed account." };
+        }
+        const { lastClear } = pendingProof;
+        pendingProof = undefined;
+        if (currentAccount() !== null || devices.accountClears().at(-1)?.bind_id !== lastClear) {
+          return { error: "This PC's account changed after revocation." };
+        }
+        try { return await accountMailbox.listingProof(action.server_id); }
+        catch (error) { return { error: error instanceof Error ? error.message : String(error) }; }
       }
       case "account_add_inspect": case "account_add_take": {
         const result = action.act === "account_add_inspect" ? accountAdd.inspect() : await accountAdd.take(action.account, action.server_id);

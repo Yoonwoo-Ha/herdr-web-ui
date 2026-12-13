@@ -148,7 +148,7 @@ export class DeviceAccountRows {
   }
 
   /** The PC leaves its account, for one of the named reasons (P12); nothing else clears the binding. */
-  clearAccountBinding(reason: ClearReason, by: string): boolean {
+  clearAccountBinding(reason: ClearReason, by: string, expectedBinding?: string): boolean {
     const pc = this.ports.pc() ?? (existsSync(join(this.ports.stateDir(), "account-pc.json")) ? PcAccountState.open(this.ports.stateDir()) : null);
     // what another Ovis server on this folder wrote after this one read the file is asked of it, before a row is ended
     // for a clear that will not be written
@@ -156,6 +156,7 @@ export class DeviceAccountRows {
     if (reason !== "revoke_all") this.ports.resumeRevokeAll();
     const binding = pc?.binding();
     if (!pc || !binding || pc.strict !== null) return false;
+    if (expectedBinding !== undefined && binding.bind_id !== expectedBinding) return false;
     try {
       // The binding clear is the commit point: after it reaches disk no row can still name the old account.
       this.ports.assertWritable();

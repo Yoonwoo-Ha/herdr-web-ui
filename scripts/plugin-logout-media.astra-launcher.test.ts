@@ -12,8 +12,9 @@ it.skipIf(process.platform === "win32")("logout invalidates device media authori
   try {
     expect(pc.devices.account()).toBe("acct_fixture");
     expect(pc.stored().some(row => row.id === codeDevice.id)).toBe(true);
+    const serverId = pc.app.context.services.relay.ensureIdentity().server_id;
     const result = await runLogout({ platform: "linux", label: "fixture", terminal: true, out() {}, ask: async () => "yes",
-      account: async () => ({ account: pc.devices.account(), members: 1 }), send: request => askRecovery(pc.stateDir, request), leave: async () => true });
+      account: async () => ({ account: pc.devices.account(), members: 1, serverId }), send: request => askRecovery(pc.stateDir, request), leave: async () => true });
     expect(result).toBe(0);
     expect(pc.stored()).toHaveLength(0);
     const after = watchPageMedia();

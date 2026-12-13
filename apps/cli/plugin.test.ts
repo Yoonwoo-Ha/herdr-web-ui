@@ -1590,6 +1590,59 @@ for (const encoding of ["ASCII", "Unicode"]) {
   });
 }
 
+it.skipIf(process.platform === "win32")("logout keeps the original recovery socket when the new plugin starts during confirmation", async () => {
+  const { openRecoverySocket } = await import("../host/account/recovery.ts");
+  const { parseRecoveryAction } = await import("../../packages/protocol/account-devices-api.ts");
+  const root = mkdtempSync("/tmp/ovis-logout-");
+  const legacy = join(root, "devswha.herdr-web-ui");
+  const current = join(root, "devswha.ovis");
+  const requests: string[] = [];
+  const http: string[] = [];
+  const other = serveOffRealPorts({ hostname: "127.0.0.1", port: 0, fetch(request) {
+    http.push(new URL(request.url).pathname);
+    return new Response(null, { status: 503 });
+  } });
+  const sockets: { stop(): void }[] = [];
+  try {
+    for (const stateDir of [legacy, current]) {
+      mkdirSync(stateDir, { mode: 0o700 });
+      const socket = openRecoverySocket({ stateDir, async handle(request) {
+        const { act } = parseRecoveryAction(request);
+        requests.push(`${basename(stateDir)} ${act}`);
+        if (act === "account_status") return { account: "acct_1", members: 1, server_id: "a".repeat(32) };
+        if (act === "revoke_all") return { revoked: 1 };
+        return { error: "No proof available" };
+      } });
+      if ("refused" in socket) throw new Error(socket.refused);
+      sockets.push(socket);
+    }
+    writeFileSync(join(legacy, "server.pid"), String(process.pid));
+    let out = "";
+    let typed = false;
+    const child = Bun.spawn([process.execPath, "apps/cli/plugin.ts", "logout"], {
+      cwd: ROOT, env: launchEnv({ OVIS_STATE_DIR: current, PORT: String(other.port), OVIS_ACCOUNT_SERVICE_URL: "https://account.test" }),
+      timeout: 6_000, killSignal: "SIGKILL",
+      terminal: { cols: 80, rows: 24, data(terminal, bytes) {
+        out += new TextDecoder().decode(bytes);
+        if (typed || !out.includes("Type yes:")) return;
+        typed = true;
+        writeFileSync(join(current, "server.pid"), String(process.pid));
+        terminal.write("yes\n");
+      } },
+    });
+    try {
+      const exit = await child.exited;
+      expect(exit, out).toBe(0);
+      expect(requests).toEqual(["devswha.herdr-web-ui account_status", "devswha.herdr-web-ui revoke_all", "devswha.herdr-web-ui pc_proof"]);
+      expect(http).toEqual([]);
+    } finally { child.terminal?.close(); }
+  } finally {
+    await other.stop(true);
+    for (const socket of sockets) socket.stop();
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 8_000);
+
 describe("the devices status lists apart", () => {
   const GROUPS = { unlinked: [{ id: "6a1f0c9e2b7d4a10", label: "Old phone" }], own_word: [{ id: "0d4c1b7a9e2f3c58", label: "Tab\u001b]0;let\u0007let" }, { id: "1e5d2c8b0a3f4d69", label: "Laptop" }] };
   /** An Ovis on a port of its own whose health answer is `answer` for each request, by the request's authorization. */

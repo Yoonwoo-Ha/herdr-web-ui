@@ -136,7 +136,7 @@ test("T41/S19/P8/P10: a new Revoke-all while the listed registry will not parse 
   try {
     expect(broken.context.services.devices.failsClosed).toBe(true);
     if (process.platform === "win32") expect(broken.context.services.devices.revokeAll()).toEqual([member.id]);
-    else expect(await askRecovery(dir, { act: "revoke_all" })).toEqual({ revoked: 1 });
+    else expect(await askRecovery(dir, { act: "revoke_all", account: ACCOUNT, server_id: serverId })).toEqual({ revoked: 1 });
     expect(broken.context.services.devices.list(null)).toEqual([]);
     expect(existsSync(intent)).toBe(true);
   } finally {

@@ -1,3 +1,4 @@
+import type { RecoveryAction } from "../../packages/protocol/account-devices-api.ts";
 import { shortAccount } from "./plugin-cli.ts";
 
 function terminalText(text: string): string {
@@ -7,18 +8,62 @@ function terminalText(text: string): string {
   });
 }
 
+const SERVER_ID = /^[0-9a-f]{32}$/;
+
+export interface ListingProof {
+  readonly server_id: string;
+  readonly challenge_id: string;
+  readonly proof: string;
+}
+
+export function parseListingProof(value: unknown): ListingProof | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { server_id, challenge_id, proof } = value as { server_id?: unknown; challenge_id?: unknown; proof?: unknown };
+  if (typeof server_id !== "string" || !SERVER_ID.test(server_id) || typeof challenge_id !== "string" || typeof proof !== "string") return null;
+  return { server_id, challenge_id, proof };
+}
+
+export function parseAccountStatusReply(reply: unknown): { readonly account: string | null; readonly members: number; readonly serverId: string | null } | null {
+  if (typeof reply !== "object" || reply === null || !("account" in reply) || !("members" in reply)) return null;
+  const { account, members, server_id } = reply as { account?: unknown; members?: unknown; server_id?: unknown };
+  if (!(typeof account === "string" || account === null) || typeof members !== "number" || !Number.isSafeInteger(members)) return null;
+  const serverId = typeof server_id === "string" && SERVER_ID.test(server_id) ? server_id : null;
+  return { account, members, serverId };
+}
+
+export async function leaveAccountListing(options: {
+  readonly account: string;
+  readonly service: string | null;
+  readonly expectedServerId: string;
+  readonly proofFromSocket: () => Promise<unknown>;
+  readonly postLeave: (url: string, body: string) => Promise<Response>;
+}): Promise<boolean> {
+  if (options.service === null) return false;
+  try {
+    const proof = parseListingProof(await options.proofFromSocket());
+    if (proof === null || proof.server_id !== options.expectedServerId) return false;
+    const left = await options.postLeave(
+      `${options.service}/v1/pcs/${proof.server_id}/leave`,
+      JSON.stringify({ server_id: proof.server_id, account: options.account, challenge_id: proof.challenge_id, proof: proof.proof }),
+    );
+    return left.status === 204;
+  } catch {
+    return false;
+  }
+}
+
 export interface LogoutIo {
   out(text: string): void;
   terminal: boolean;
   platform: NodeJS.Platform;
   ask(question: string): Promise<string>;
-  send(request: { act: "account_status" | "revoke_all" }, timeoutSeconds?: number): Promise<unknown>;
+  send(request: Extract<RecoveryAction, { act: "account_status" | "revoke_all" | "pc_proof" }>, timeoutSeconds?: number): Promise<unknown>;
   /** this PC's name, as `ovis login` lists it */
   label: string;
-  /** the PC's account and its member count; null when Ovis does not answer */
-  account(): Promise<{ readonly account: string | null; readonly members: number } | null>;
+  /** the PC's account, member count, and optional server id; null when Ovis does not answer */
+  account(): Promise<ReturnType<typeof parseAccountStatusReply>>;
   /** takes this PC off `account`'s list at the account service, by its own proof; false where that did not happen */
-  leave(account: string): Promise<boolean>;
+  leave(account: string, serverId: string): Promise<boolean>;
 }
 
 /**
@@ -41,6 +86,10 @@ export async function runLogout(io: LogoutIo): Promise<number> {
     io.out("This PC is in no Ovis account.\n");
     return 0;
   }
+  if (state.serverId === null) {
+    io.out("Ovis could not confirm this PC's server ID. Update Ovis on this PC and try again. Nothing was changed.\n");
+    return 1;
+  }
   if (!io.terminal) {
     io.out("ovis logout asks you to type yes, so it runs only in a terminal on this PC (over ssh, run ssh -t).\n");
     return 1;
@@ -53,14 +102,14 @@ export async function runLogout(io: LogoutIo): Promise<number> {
     return 1;
   }
   let reply: unknown;
-  try { reply = await io.send({ act: "revoke_all" }); } catch {
+  try { reply = await io.send({ act: "revoke_all", account: state.account, server_id: state.serverId }); } catch {
     io.out("Ovis did not answer on its recovery socket. Is it running on this PC, as this user, with recovery turned on?\n");
     return 1;
   }
   const answer = reply as { revoked?: unknown; error?: unknown } | null;
   if (typeof answer?.error === "string") { io.out(`Could not leave the account: ${terminalText(answer.error)}\n`); return 1; }
   if (typeof answer?.revoked !== "number") { io.out("Ovis did not return a recovery result.\n"); return 1; }
-  const unlisted = await io.leave(state.account);
+  const unlisted = await io.leave(state.account, state.serverId);
   io.out([
     `Left. This PC is in no account; ${answer.revoked} device${answer.revoked === 1 ? " was" : "s were"} revoked.`,
     unlisted ? "Taken off your account's list of PCs." : "Your account may still list this PC: remove it in the Ovis app (Settings → PCs & devices → Manage account).",

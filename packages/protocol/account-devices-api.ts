@@ -137,8 +137,9 @@ export type RecoveryAction =
   | { readonly act: "release"; readonly rows: readonly string[] }
   | { readonly act: "undo"; readonly rows: readonly string[] | null }
   | { readonly act: "remove"; readonly targets: readonly string[] }
-  | { readonly act: "revoke_all" }
+  | { readonly act: "revoke_all"; readonly account: string; readonly server_id: string }
   | { readonly act: "account_status" }
+  | { readonly act: "pc_proof"; readonly account: string; readonly server_id: string }
   | { readonly act: "lift"; readonly blocks: readonly string[] }
   | { readonly act: "admit"; readonly pending: string; readonly fingerprint: string }
   // adding this PC to its owner's account from another PC over SSH (docs/account.md, "Adding a PC over SSH")
@@ -187,8 +188,8 @@ export function parseRecoveryAction(value: unknown): RecoveryAction {
   const only = (...fields: string[]) => Object.keys(action).every((name) => name === "act" || fields.includes(name));
   const ok = (() => {
     switch (action.act) {
-      case "list": case "revoke_all": case "account_status": case "account_add_inspect": return only();
-      case "account_add_take": return only("account", "server_id") && typeof action.account === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(action.account)
+      case "list": case "account_status": case "account_add_inspect": return only();
+      case "revoke_all": case "pc_proof": case "account_add_take": return only("account", "server_id") && typeof action.account === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(action.account)
         && typeof action.server_id === "string" && HEX32.test(action.server_id);
       case "release": return only("rows") && ids(action.rows, ROW_ID);
       case "undo": return only("rows") && (action.rows === null || ids(action.rows, ROW_ID));

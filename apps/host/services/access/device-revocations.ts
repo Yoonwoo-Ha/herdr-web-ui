@@ -30,7 +30,7 @@ export interface RevocationPorts {
   voidPending(why: AccountPairingEnd): void;
   save(devices: StoredDevice[], gateClosedAt: string | null): void;
   announceRemoval(device: StoredDevice, by: DeviceRemovedEvent["by"]): void;
-  clearAccountBinding(reason: ClearReason, by: string): boolean;
+  clearAccountBinding(reason: ClearReason, by: string, expectedBinding?: string): boolean;
   endAccountRows(reason: ClearReason): void;
   tellGateClosed(): void;
   recheckListedSessions(): void;
@@ -187,6 +187,7 @@ export class DeviceRevocations {
     const unavailable = this.state.waitingForListedRestore || this.ports.joinedRows()?.blocked() || this.ports.joinedRows()?.missing();
     if (intent.remainingListedOnly && unavailable && !this.state.devices.length) return [];
     if (!unavailable) this.resumeRevokeAll();
+    const bindingId = this.ports.pc()?.binding()?.bind_id;
     const now = this.ports.nextStamp(Date.now());
     // the file names every row it covers, a pending one's too, so it is finished from itself and never from less (T20)
     const gone = this.revokeAllRows();
@@ -225,11 +226,12 @@ export class DeviceRevocations {
         this.state.waitingForListedRestore = true;
         this.ports.tombstone(gone, Date.parse(now));
         this.ports.save([], gate);
-        this.ports.pc()?.clear("revoke_all", "pc");
+        const pc = this.ports.pc();
+        if (pc?.binding()?.bind_id === bindingId) pc?.clear("revoke_all", "pc");
         intent.awaitListed();
         return gone.map(row => row.id);
       }
-      intent.finish(rows => this.completeRevokeAll(intent, rows, gate));
+      intent.finish(rows => this.completeRevokeAll(intent, rows, gate, bindingId));
       this.settleDenies();
     } catch (error) {
       this.state.denyProblem = `Revoke all could not be finished (${error instanceof Error ? error.message : String(error)}): only this PC itself gets in until it is.`;
@@ -250,7 +252,7 @@ export class DeviceRevocations {
    * The one finisher of a Revoke all, new or resumed: only while the listed registry can show every row the intent
    * covers. One that will not read, or is gone while the intent covered listed rows, keeps the intent (S19, T41).
    */
-  completeRevokeAll(intent: RevokeAllIntent, rows: readonly StoredDevice[], gate: string): void {
+  completeRevokeAll(intent: RevokeAllIntent, rows: readonly StoredDevice[], gate: string, bindingId?: string): void {
     this.ports.assertWritable();
     const blocked = this.ports.joinedRows()?.blocked();
     if (blocked) throw new Error(blocked);
@@ -268,7 +270,7 @@ export class DeviceRevocations {
     // the file goes only once the PC has left its account: a binding that cannot be read keeps it (P12)
     const pc = this.ports.pc();
     if (pc?.strict != null) throw new Error(pc.strict);
-    try { this.ports.clearAccountBinding("revoke_all", "pc"); } catch (error) {
+    try { this.ports.clearAccountBinding("revoke_all", "pc", bindingId); } catch (error) {
       this.ports.pc()?.unwritten(error, "Revoke all could not clear this PC's account");
       throw error;
     }

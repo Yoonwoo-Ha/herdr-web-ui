@@ -875,9 +875,10 @@ export class AccountMailbox {
    * it lists the PC again within 30 days of its leave (`ovis logout`). Handed to this PC's own window or CLI alone
    * (POST /api/account/pc-proof), which sends it at once: it is spent by that PUT and lapses after a minute.
    */
-  async listingProof(): Promise<{ server_id: string; challenge_id: string; proof: string }> {
+  async listingProof(expectedServerId?: string): Promise<{ server_id: string; challenge_id: string; proof: string }> {
     const identity = this.options.identity();
     if (!identity) throw new Error("This PC has no relay identity");
+    if (expectedServerId !== undefined && identity.server_id !== expectedServerId) throw new Error("This PC's relay identity changed.");
     return { server_id: identity.server_id, ...await this.prove(identity) };
   }
 
