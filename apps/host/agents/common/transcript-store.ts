@@ -44,7 +44,7 @@ export function transcriptInStore(path: string, sessionDir: string): string | nu
  * transcriptInStore, with what it authorized: the store's real path (`root`) and the identity of the
  * very file it opened there (`identity`, dev:ino), so a caller can hold later reads to that file.
  */
-export function authorizedTranscript(path: string, sessionDir: string): { path: string; root: string; identity: string } | null {
+export function authorizedTranscript(path: string, sessionDir: string): { path: string; root: string; identity: string; size: bigint } | null {
   let canonical: string;
   let root: string;
   try {
@@ -58,7 +58,7 @@ export function authorizedTranscript(path: string, sessionDir: string): { path: 
     fd = openSync(canonical, constants.O_RDONLY | constants.O_NONBLOCK);
     // exact: Windows' file indexes do not fit a number
     const stat = fstatSync(fd, { bigint: true });
-    return stat.isFile() ? { path: canonical, root, identity: `${stat.dev}:${stat.ino}` } : null;
+    return stat.isFile() ? { path: canonical, root, identity: `${stat.dev}:${stat.ino}`, size: stat.size } : null;
   } catch { return null; }
   finally { if (fd !== undefined) closeSync(fd); }
 }

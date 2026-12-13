@@ -45,10 +45,18 @@ export interface PiAskFlow {
   createdAt: number;
 }
 
+export interface PiBranchSelection {
+  /** Changes on navigation, including a return to the same leaf, not on ordinary appends. */
+  readonly generation: string;
+  readonly leaf: string;
+}
+
 export interface PiAskBridgeState {
   version: typeof PI_ASK_BRIDGE_VERSION;
   pid: number;
   sessionFile: string | null;
+  /** Absent on older bridges, null when Pi cannot name a live entry. */
+  selection?: PiBranchSelection | null;
   flows: PiAskFlow[];
   /**
    * The ask_user calls pi-ask still waits on, read from pi's live branch (`getBranch()`): a /tree
@@ -147,6 +155,8 @@ export type PiAskResponse =
 
 export interface PiAskSubmitRequest {
   flowId: string;
+  /** Navigation that displayed this card, including returns to the same tool call. */
+  generation: string;
   /** The form the card was read from: pi-ask reopens a call's form under the same flowId. */
   createdAt: number;
   sessionFile: string;

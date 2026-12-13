@@ -335,8 +335,12 @@ it.skipIf(process.platform !== "linux")("serves the chat of a pane herdr labels 
   // herdr keeps no session for that source: only the web UI's extension, in gentle-shell's home, names it
   expect(await read(target)).toEqual({ source: "scrollback", turns: [], unavailable: "not_found" });
   mkdirSync(join(home, "herdr-web-ui-ask"), { mode: 0o700 });
-  const extension = Bun.serve({ unix: join(home, "herdr-web-ui-ask", `${pid}.sock`), fetch: () => Response.json({ version: 1, flows: [], openCalls: [], pid, sessionFile: file }) });
+  let selection: { generation: string; leaf: string } | undefined;
+  const extension = Bun.serve({ unix: join(home, "herdr-web-ui-ask", `${pid}.sock`),
+    fetch: () => Response.json({ version: 1, flows: [], openCalls: [], pid, sessionFile: file, selection }) });
   try {
+    expect(await read(target)).toEqual({ source: "scrollback", turns: [], unavailable: "not_found" });
+    selection = { generation: "gentle", leaf: "a1" };
     const chat = await read(target);
     expect(chat.source).toBe("pi-transcript");
     expect(chat.turns).toMatchObject([{ role: "user", parts: [{ kind: "text", text: "Gentle prompt" }] }, { role: "assistant", parts: [{ kind: "text", text: "Gentle answer" }] }]);

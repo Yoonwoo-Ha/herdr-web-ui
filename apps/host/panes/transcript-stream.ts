@@ -8,6 +8,7 @@ import { grokProjection } from "../agents/grok/grok.ts";
 import type { AgyProjection } from "../agents/agy/agy.ts";
 import { followKimiUndo } from "../agents/kimi/kimi.ts";
 import { piBranchSegments } from "../agents/pi/pi-tree.ts";
+import type { PiBranchSelection } from "../../../packages/protocol/pi-ask-bridge.ts";
 import { copilotRootRecord } from "../agents/copilot/copilot.ts";
 import { openCopilotFile } from "../agents/copilot/copilot-store.ts";
 import { claudeSetting } from "./conversation-metadata.ts";
@@ -289,9 +290,11 @@ function* windowBytes(opened: RevisionOpen, path: string, stat: { dev: number; i
   } catch { return null; }
 }
 
-export function transcriptStream(source: StreamSource, path: string, stat: { dev: number; ino: number; size: number; mtimeMs: number; ctimeMs: number }, codexHome: string, agy?: AgyProjection, fd?: number, leased = false): TranscriptStream {
+export function transcriptStream(source: StreamSource, path: string, stat: { dev: number; ino: number; size: number; mtimeMs: number; ctimeMs: number }, codexHome: string, projection?: AgyProjection | PiBranchSelection, fd?: number, leased = false): TranscriptStream {
+  const agy = projection && "segments" in projection ? projection : undefined;
+  const selection = projection && "leaf" in projection ? projection : undefined;
   const grok = source === "grok-transcript" ? grokProjection(path, stat) : null;
-  const branch = (source === "pi-transcript" || source === "cmd-transcript") ? piBranchSegments(path, stat.size) : null;
+  const branch = (source === "pi-transcript" || source === "cmd-transcript") ? piBranchSegments(path, stat.size, selection?.leaf) : null;
   if ((source === "pi-transcript" || source === "cmd-transcript") && branch === null) throw new ConversationUnavailable("branch_unreadable");
   const segments: { path: string; start: number; end: number }[] = source === "codex-transcript"
     ? codexHistorySegments(path, codexHome).map((segment) => {
@@ -322,7 +325,7 @@ export function transcriptStream(source: StreamSource, path: string, stat: { dev
     chain = `-agy-${agy.revision}`;
   } else if (branch !== null) {
     const layout = files.map((file, at) => (at === files.length - 1 ? `${file.offset}` : `${file.offset}\0${file.length}`)).join("\n");
-    chain = `-${createHash("sha256").update(layout).digest("base64url").slice(0, 10)}`;
+    chain = `-${createHash("sha256").update(selection ? `${selection.generation}\0${layout}` : layout).digest("base64url").slice(0, 10)}`;
   } else if (source === "codex-transcript") {
     const earlier = files.slice(0, -1).map((file) => {
       const identity = statSync(file.path, { throwIfNoEntry: false });

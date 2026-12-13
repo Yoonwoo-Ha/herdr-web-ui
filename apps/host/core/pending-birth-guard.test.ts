@@ -25,7 +25,9 @@ async function drain({ after = () => {}, afterPaste = () => {}, mode = "gjc", ta
   afterDrain?: (pane: Pane, turn: () => Promise<void>) => Promise<void>;
   behind?: number;
   herdrStatus?: string }) {
-  spyOn(pi, "piTranscriptPath").mockResolvedValue(null);
+  const id = crypto.randomUUID();
+  const path = `/fixture/2026-10-24T01-34-00-000Z_${id}.jsonl`;
+  spyOn(pi, "piTranscriptPath").mockResolvedValue(mode === "pi" ? { unwritten: { id, path } } : null);
   if (mode === "claude") { spyOn(claude, "claudeForegroundSession").mockResolvedValue("session-a"); spyOn(composer, "freeClaudeBox").mockResolvedValue(undefined as never); }
   if (mode === "skill" && !boxCheck) spyOn(composer, "freeAgentInput").mockResolvedValue(undefined);
   if (mode === "skill") { spyOn(prompt, "prepareCommandSend").mockReturnValue({} as never); spyOn(prompt, "bindCommandProcess").mockImplementation(() => {}); spyOn(opencode, "startOpenCodeWatch").mockReturnValue(null); }
@@ -67,7 +69,7 @@ async function drain({ after = () => {}, afterPaste = () => {}, mode = "gjc", ta
   const agent = mode === "skill" || mode === "missing" ? "gjc" : mode === "codex-queued" ? "codex" : mode === "devin-queued" ? "devin" : mode === "kiro-queued" ? "kiro" : mode;
   const pane = {
     pane_id: "p", terminal_id: "p", workspace_id: "w", tab_id: "t", agent, agent_status: "working", cwd: "/tmp", focused: false, revision: 0,
-    ...(mode === "pi" ? { agent_session: { agent: "pi", source: "herdr:pi", kind: "path", value: "/fixture/session-a.jsonl" } } : {}),
+    ...(mode === "pi" ? { agent_session: { agent: "pi", source: "herdr:pi", kind: "path", value: path } } : {}),
   } as HerdrPane;
   const frames: ServerMessage[] = [];
   told = frames;

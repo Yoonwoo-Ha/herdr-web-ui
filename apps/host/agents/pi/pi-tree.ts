@@ -2,10 +2,8 @@
  * pi's session file is an append-only entry tree, not a linear log: entries link to
  * their predecessor by id/parentId, and /tree moves the leaf back to an earlier entry
  * without rewriting the file, so a later append grows a branch beside the abandoned
- * one. The conversation pi shows — and the chat must show — is the path from the last
- * entry written back to its root; entries on a side branch stay in the file, unread.
- * Parents always precede their children (verified against every session in a real
- * store), so the last line is the leaf and one forward pass indexes the tree.
+ * one. Follow the extension's live leaf back to its root. Only file-only readers
+ * use the last append as their leaf.
  */
 import { closeSync, readSync, statSync } from "node:fs";
 import { ConversationReadPending, openBound } from "../common/conversation-shared.ts";
@@ -163,13 +161,14 @@ export function forgetAllPiIndexes(): void {
  * An id repeated (never pi, but never trusted) keeps its last append.
  * Index entry/record budgets still fail closed rather than invent a partial branch.
  */
-export function piBranchSegments(path: string, size: number): TranscriptSegment[] | null {
+export function piBranchSegments(path: string, size: number, leafId?: string): TranscriptSegment[] | null {
   const index = piEntryIndex(path);
   if (index === null || index.entries.length === 0) return null;
   if (index.entries[index.entries.length - 1]!.end > size) return null;
   const byId = new Map<string, PiEntry>();
   for (const entry of index.entries) byId.set(entry.id, entry);
-  const leaf = index.entries[index.entries.length - 1]!;
+  const leaf = leafId === undefined ? index.entries.at(-1) : byId.get(leafId);
+  if (!leaf || (leafId !== undefined && (leaf.type === "session" || byId.size !== index.entries.length))) return null;
   const chain: PiEntry[] = [];
   const seen = new Set<string>();
   let next: PiEntry | undefined = leaf;
@@ -177,6 +176,7 @@ export function piBranchSegments(path: string, size: number): TranscriptSegment[
     seen.add(next.id);
     chain.push(next);
     const parent: PiEntry | undefined = next.parent === null ? undefined : byId.get(next.parent);
+    if (leafId !== undefined && next.parent !== null && (!parent || parent.start >= next.start)) return null;
     next = parent;
   }
   const segments: TranscriptSegment[] = [];
@@ -188,10 +188,10 @@ export function piBranchSegments(path: string, size: number): TranscriptSegment[
   return segments;
 }
 
-export function* piBranchRecordRanges(path: string, size: number): Generator<{ line: string; start: number; end: number }> {
+export function* piBranchRecordRanges(path: string, size: number, leaf?: string): Generator<{ line: string; start: number; end: number }> {
   let branch: TranscriptSegment[] | null, index: PiIndex | null;
   // another file than the one the read is bound to holds no records of it
-  try { branch = piBranchSegments(path, size); index = piEntryIndex(path); } catch { return; }
+  try { branch = piBranchSegments(path, size, leaf); index = piEntryIndex(path); } catch { return; }
   if (!branch || !index || (index.entries.at(-1)?.end ?? 0) > size) return;
   let fd: number;
   try { fd = openBound(path); } catch { return; }
@@ -212,8 +212,8 @@ export function* piBranchRecordRanges(path: string, size: number): Generator<{ l
   } finally { closeSync(fd); }
 }
 
-export function* piBranchRecords(path: string, size: number): Generator<string> {
-  for (const item of piBranchRecordRanges(path, size)) yield item.line;
+export function* piBranchRecords(path: string, size: number, leaf?: string): Generator<string> {
+  for (const item of piBranchRecordRanges(path, size, leaf)) yield item.line;
 }
 
 /** Test/diagnostic summary: metadata estimates only; never session contents. */
@@ -222,22 +222,22 @@ export function piIndexCacheUsage(): { files: number; estimatedBytes: number } {
 }
 
 /**
- * pi keeps the leaf pointer to itself. `branch()` moves it and writes no entry, and no entry type
- * names the leaf, so the only branch a reader of the file can rebuild is the one ending at the
- * last entry written. Every other message in the file was abandoned, and the chat hides it with no
+ * `branch()` moves the live leaf without writing an entry. Every other message off its
+ * path was abandoned, and the chat hides it with no
  * trace it was ever there — which is what this counts, so the reader can say so out loud.
  *
  * `summary` carries pi's own account of the abandoned path when the user answered `/tree`'s
  * "Summarize branch?" with a summary — a `branch_summary` entry written on the new branch.
  */
-export function piAbandonedTurns(path: string, size: number): { count: number; branches: number; summary: string | null } | null {
+export function piAbandonedTurns(path: string, size: number, leafId?: string): { count: number; branches: number; summary: string | null } | null {
   const index = piEntryIndex(path);
   if (index === null || index.entries.length === 0) return null;
   if (index.entries[index.entries.length - 1]!.end > size) return null;
   const byId = new Map<string, PiEntry>();
   for (const entry of index.entries) byId.set(entry.id, entry);
   const live = new Set<string>();
-  let next: PiEntry | undefined = index.entries[index.entries.length - 1]!;
+  let next = leafId === undefined ? index.entries.at(-1) : byId.get(leafId);
+  if (!next) return null;
   while (next !== undefined && !live.has(next.id)) {
     live.add(next.id);
     next = next.parent === null ? undefined : byId.get(next.parent);

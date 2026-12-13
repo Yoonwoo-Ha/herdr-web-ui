@@ -10,6 +10,7 @@ import { withAgyHistory, type AgyProjection } from "../agents/agy/agy.ts";
 import { FileBusyError } from "../platform/file-pool.ts";
 import { withinRetentionBudget } from "../platform/retention-budget.ts";
 import { piAbandonedTurns } from "../agents/pi/pi-tree.ts";
+import type { PiBranchSelection } from "../../../packages/protocol/pi-ask-bridge.ts";
 import { openCopilotFile } from "../agents/copilot/copilot-store.ts";
 import { type MetadataFold, parseConversationMetadata } from "./conversation-metadata.ts";
 import { catalogVersion, piCatalogVersion } from "../agents/pi/pi-models.ts";
@@ -390,7 +391,7 @@ function parseCursor(stream: TranscriptStream, cursor: string): number {
   return offset;
 }
 
-export function transcriptPage(source: Exclude<StreamSource, "agy-transcript">, path: string, page: ConversationPage = {}, codexHome?: string, piAgentDir?: string | null): RecognizedConversation {
+export function transcriptPage(source: Exclude<StreamSource, "agy-transcript">, path: string, page: ConversationPage = {}, codexHome?: string, piAgentDir?: string | null, selection?: PiBranchSelection): RecognizedConversation {
   // the files the page opens are held to the ones it began with (transcriptPageRead binds them)
   return readBound([], () => {
     if (source === "copilot-transcript") {
@@ -403,7 +404,7 @@ export function transcriptPage(source: Exclude<StreamSource, "agy-transcript">, 
       try { return transcriptPageRead(source, path, page, codexHome, undefined, fd, piAgentDir); }
       finally { closeSync(fd); }
     }
-    return transcriptPageRead(source, path, page, codexHome, undefined, undefined, piAgentDir);
+    return transcriptPageRead(source, path, page, codexHome, selection, undefined, piAgentDir);
   });
 }
 
@@ -431,7 +432,7 @@ export async function agyTranscriptPage(path: string, page: ConversationPage = {
   }
 }
 
-function transcriptPageRead(source: StreamSource, path: string, page: ConversationPage, codexHome?: string, agy?: AgyProjection, fd?: number, piAgentDir?: string | null): RecognizedConversation {
+function transcriptPageRead(source: StreamSource, path: string, page: ConversationPage, codexHome?: string, projection?: AgyProjection | PiBranchSelection, fd?: number, piAgentDir?: string | null): RecognizedConversation {
   let stat: { dev: number; ino: number; size: number; mtimeMs: number; ctimeMs: number };
   try {
     stat = statSync(path);
@@ -446,7 +447,7 @@ function transcriptPageRead(source: StreamSource, path: string, page: Conversati
   bindFile(path, stat);
   let stream: TranscriptStream;
   try {
-    stream = transcriptStream(source, path, stat, codexHome ?? defaultCodexHome(), agy, fd);
+    stream = transcriptStream(source, path, stat, codexHome ?? defaultCodexHome(), projection, fd);
     applyHistoryBoundary(path, stream, source);
   } catch (error) {
     if (error instanceof ConversationUnavailable || error instanceof ConversationReadPending) throw error;
@@ -512,7 +513,8 @@ function transcriptPageRead(source: StreamSource, path: string, page: Conversati
   // Record the stat from BEFORE the read: an append during parsing must cause
   // another read on the next poll, not permanently cache a torn tail.
   cache.delete(key);
-  const abandoned = (source === "pi-transcript" || source === "cmd-transcript") ? piAbandonedTurns(path, stat.size) ?? undefined : undefined;
+  const leaf = projection && "leaf" in projection ? projection.leaf : undefined;
+  const abandoned = (source === "pi-transcript" || source === "cmd-transcript") ? piAbandonedTurns(path, stat.size, leaf) ?? undefined : undefined;
   rememberPage(cache, key, { source, signature, turns, metadata, cursor, abandoned }, 32);
   return { source, turns, metadata, cursor, abandoned, history_id: stream.id, version, ...size };
 }

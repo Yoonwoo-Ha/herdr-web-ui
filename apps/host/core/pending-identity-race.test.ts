@@ -188,7 +188,8 @@ it.each(["blocked", "working", "queue held", "foreground changed", "foreground d
   "Pi enqueue session unknown", "idle Pi enqueue session unknown", "workspace first message changes Pi session",
    "workspace first message has no Pi session proof", "foreground changes during Pi proof", "Pi backend session evidence disappears",
    "Pi retry session still unknown", "Pi retry session changes during paste", "Pi owner closed during enqueue proof",
-   "Pi owner detached during enqueue proof"] as const)(
+   "Pi owner detached during enqueue proof", "reported Pi navigates before paste", "reported Pi navigates during paste",
+   "reported Pi loses its live branch", "reported Pi loses only its native report"] as const)(
   "rechecks queued Pi delivery when capture retries and the pane becomes %s", async (change) => {
     const root = mkdtempSync(join(tmpdir(), "ovis-pi-capture-race-"));
     try {
@@ -196,7 +197,8 @@ it.each(["blocked", "working", "queue held", "foreground changed", "foreground d
       writeFileSync(path, JSON.stringify({ type: "session", version: 3, id: "session" }) + "\n"
         + JSON.stringify({ type: "message", id: "base", parentId: null, message: { role: "assistant", content: [] } }));
       const pane: Pick<HerdrPane, "pane_id" | "terminal_id" | "agent" | "agent_status" | "agent_session"> = { pane_id: "p", terminal_id: "p", agent: "pi", agent_status: "working" };
-      if (change === "Pi backend session evidence disappears") {
+      const reported = change.startsWith("reported Pi");
+      if (change === "Pi backend session evidence disappears" || reported) {
         pane.agent_session = { agent: "pi", source: "herdr:pi", kind: "path", value: path };
       }
       const frames: ServerMessage[] = [], writes: string[] = [];
@@ -220,6 +222,7 @@ it.each(["blocked", "working", "queue held", "foreground changed", "foreground d
       spyOn(client, "paneRead").mockResolvedValue({ text: "" } as Awaited<ReturnType<typeof client.paneRead>>);
       spyOn(client, "paneSendText").mockImplementation(async () => {
         writes.push("paste");
+        if (change === "reported Pi navigates during paste") navigate();
         if (change === "Pi switched during paste #4232" || change === "Pi retry session changes during paste") switchSession();
       });
       spyOn(client, "paneSendKeys").mockImplementation(async (_pane, keys, _options, allowed) => {
@@ -227,7 +230,12 @@ it.each(["blocked", "working", "queue held", "foreground changed", "foreground d
         writes.push(...keys);
       });
       const written = statSync(path, { bigint: true });
-      const resolved = spyOn(pi, "piTranscriptPath").mockResolvedValue({ path, agentDir: null, identity: `${written.dev}:${written.ino}` });
+      const file = { path, agentDir: null, identity: `${written.dev}:${written.ino}` };
+      const resolved = spyOn(pi, "piTranscriptPath").mockResolvedValue(reported
+        ? { ...file, selection: { generation: "original", leaf: "base" } } : file);
+      function navigate(): void {
+        resolved.mockResolvedValue({ ...file, selection: { generation: "returned", leaf: "base" } });
+      }
       const capture = piDelivery.capturePiDeliveryAnchorRetrying;
       let waits = 0;
       spyOn(piDelivery, "capturePiDeliveryAnchorRetrying").mockImplementation((file, allowMissing, expected) =>
@@ -295,6 +303,9 @@ it.each(["blocked", "working", "queue held", "foreground changed", "foreground d
         delete pane.agent_session;
         switchSession();
       }
+      if (change === "reported Pi navigates before paste") navigate();
+      if (change === "reported Pi loses its live branch") resolved.mockResolvedValue(file);
+      if (change === "reported Pi loses only its native report") delete pane.agent_session;
       if (change === "foreground changes during Pi proof") resolved.mockImplementationOnce(async () => {
         foreground = [{ pid: 41002, name: "pi" }];
         return { path, agentDir: null, identity: `${written.dev}:${written.ino}` };
@@ -305,7 +316,7 @@ it.each(["blocked", "working", "queue held", "foreground changed", "foreground d
       await settled.promise;
       await serialize("p", () => {});
 
-      if (change === "same-process Pi session changed #4232" || first || unknown
+      if (change === "same-process Pi session changed #4232" || first || unknown || (reported && change !== "reported Pi navigates during paste")
         || change === "foreground changes during Pi proof" || change === "Pi backend session evidence disappears") {
         expect(writes).toEqual([]);
         const observed = first
@@ -335,7 +346,7 @@ it.each(["blocked", "working", "queue held", "foreground changed", "foreground d
         }
         return;
       }
-      if (change === "Pi switched during paste #4232") {
+      if (change === "Pi switched during paste #4232" || change === "reported Pi navigates during paste") {
         expect(writes).toEqual(["paste"]);
         expect(delivery.pending.list(owner, "p")).toMatchObject([{ state: "uncertain", error: { code: "submit_changed" } }]);
         return;

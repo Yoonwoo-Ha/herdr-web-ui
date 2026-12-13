@@ -36,13 +36,8 @@ const MAX_OPTIONS = 50;
 const MAX_TEXT = 12_000;
 const MAX_ANSWERS_JSON = 65_536;
 
-export interface PiAskUserForm {
-  socket: string;
-  pid: number;
-  /** The session file as the extension names it: it checks the same string before it submits. */
-  sessionFile: string;
+export interface PiAskUserForm extends BoundPiAskFlow {
   transcript: string;
-  flow: PiAskFlow;
   stepIndex: number;
   revision: number;
 }
@@ -102,7 +97,7 @@ async function submit(socket: string, request: PiAskSubmitRequest, signal: Abort
   }
 }
 
-export interface BoundPiAskFlow { socket: string; pid: number; sessionFile: string; flow: PiAskFlow }
+export interface BoundPiAskFlow { socket: string; pid: number; sessionFile: string; generation: string; flow: PiAskFlow }
 
 
 async function foregroundPids(paneId: string): Promise<number[]> {
@@ -153,7 +148,7 @@ export async function piAskActivity(paneId: string, signal?: AbortSignal): Promi
 
 export async function bindPiAsk(
   paneId: string,
-  transcript: { path: string; agentDir: string | null },
+  transcript: { path: string; agentDir: string | null; selection?: { generation: string } },
   signal?: AbortSignal,
 ): Promise<BoundPiAskFlow | null> {
   if (process.platform === "win32" || transcript.agentDir === null) return null;
@@ -163,7 +158,8 @@ export async function bindPiAsk(
   if (sockets.length !== 1) return null;
   const { pid, socket } = sockets[0]!;
   const state = await bridgeState(socket, signal);
-  if (!state || state.pid !== pid) return null;
+  const generation = transcript.selection?.generation;
+  if (!state || state.pid !== pid || !generation || state.selection?.generation !== generation) return null;
   if (typeof state.sessionFile !== "string" || !sameFile(state.sessionFile, transcript.path) || !Array.isArray(state.openCalls)) return null;
   // pi's live branch, not the file's last line: a /tree move writes nothing. Only a form whose call
   // pi-ask still waits on there counts: one it dropped without a completed event has its call
@@ -174,7 +170,7 @@ export async function bindPiAsk(
     return typeof toolCallId === "string" && open.includes(toolCallId);
   });
   const flow = waiting.length === 1 ? validFlow(waiting[0]) : null;
-  return flow ? { socket, pid, sessionFile: state.sessionFile, flow } : null;
+  return flow ? { socket, pid, sessionFile: state.sessionFile, generation, flow } : null;
 }
 
 interface Draft { flowId: string; identity: string; stepIndex: number; answers: Record<string, PiAskRemoteAnswer>; revision: number }
@@ -189,7 +185,7 @@ const drafts = new Map<string, Draft>();
 export function piAskUserPrompt(paneId: string, transcript: string, bound: BoundPiAskFlow): ParsedPrompt {
   const { flow } = bound;
   let draft = drafts.get(paneId);
-  const identity = `${flow.createdAt}:${JSON.stringify([flow.title ?? null, flow.questions])}`;
+  const identity = JSON.stringify([bound.generation, flow.toolCallId, flow.createdAt, flow.title ?? null, flow.questions]);
   if (!draft || draft.flowId !== flow.flowId || draft.identity !== identity) {
     draft = { flowId: flow.flowId, identity, stepIndex: 0, answers: answerMap(), revision: (draft?.revision ?? 0) + 1 };
     drafts.delete(paneId);
@@ -240,9 +236,9 @@ export function piAskUserPrompt(paneId: string, transcript: string, bound: Bound
       checkedOptionIndices: [],
       customMenuIndex: custom,
       rejectWithEscapeIndex: null,
-      piAskUser: { socket: bound.socket, pid: bound.pid, sessionFile: bound.sessionFile, transcript, flow, stepIndex, revision: draft.revision },
+      piAskUser: { ...bound, transcript, stepIndex, revision: draft.revision },
     },
-    { call: `${flow.flowId}:${flow.createdAt}:${draft.revision}` },
+    { call: JSON.stringify([bound.generation, flow.flowId, flow.createdAt, draft.revision]) },
   );
 }
 
@@ -329,12 +325,15 @@ export async function answerPiAskUser(paneId: string, parsed: ParsedPrompt, body
   // last, right before the answer leaves
   const transcript = await piTranscriptPath(paneId).catch(() => null);
   const card = transcript && "path" in transcript && sameFile(transcript.path, form.transcript) ? await bindPiAsk(paneId, transcript, signal) : null;
-  if (!card || card.socket !== form.socket || card.pid !== form.pid || !sameFlow(card.flow, form.flow) || !(await foregroundPids(paneId)).includes(form.pid)) {
+  if (!card || card.generation !== form.generation || card.socket !== form.socket || card.pid !== form.pid
+    || !sameFlow(card.flow, form.flow) || !(await foregroundPids(paneId)).includes(form.pid)) {
     drafts.delete(paneId);
     return done(changed());
   }
-  // the extension checks createdAt and the session again as it hands the answer to pi-ask
-  const reply = await submit(form.socket, { flowId: form.flow.flowId, createdAt: form.flow.createdAt, sessionFile: form.sessionFile, response: { kind: "answer", mode: "submit", answers } }, signal);
+  const reply = await submit(form.socket, {
+    flowId: form.flow.flowId, createdAt: form.flow.createdAt, sessionFile: form.sessionFile, generation: form.generation,
+    response: { kind: "answer", mode: "submit", answers },
+  }, signal);
   if (reply === null) {
     return done(jsonResponse({ error: { code: "bridge_unconfirmed", message: "pi did not confirm the answer. Check the question in the terminal before sending again." } }, 504));
   }

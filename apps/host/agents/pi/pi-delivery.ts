@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { openSync, closeSync, readSync, statSync, fstatSync } from "node:fs";
 import { posix, win32 } from "node:path";
+import type { PiBranchSelection } from "../../../../packages/protocol/pi-ask-bridge.ts";
 
 import { MAX_PI_ENTRY_BYTES, MAX_PI_INDEX_ENTRIES } from "./pi-tree.ts";
 import { skillPromptMessage } from "../common/skill-activity.ts";
@@ -11,6 +12,7 @@ export interface PiDeliveryAnchor {
   file: string | null;
   session: string | null;
   leaf: string | null;
+  generation?: string;
   size: number;
   prefix: string;
   /** Wall-clock time of this capture, taken before Ovis pressed Enter. Pi stamps a user message
@@ -24,6 +26,7 @@ export interface PiDeliveryCandidate {
   text: string;
   template?: boolean;
   anchor: PiDeliveryAnchor;
+  selection?: PiBranchSelection | undefined;
 }
 
 export type PiReceiptReservation<Owner extends object> = { readonly owner: Owner; active: boolean };
@@ -266,6 +269,10 @@ export async function capturePiDeliveryAnchorRetrying(path: string, allowMissing
   return null;
 }
 
+// The pending queue owns one entry ledger per pane until its last receipt settles.
+// Keep the accepted IDs for exactly that lifetime, without counting them as disk records.
+const acceptedByLedger = new WeakMap<Set<string>, Set<string>>();
+
 /**
  * Match Ovis-origin typed receipts to durable user records on the active Pi branch.
  * Candidates and matching entries are both FIFO. A record with a send's text is its record; where
@@ -279,7 +286,14 @@ export async function capturePiDeliveryAnchorRetrying(path: string, allowMissing
  * The same text submitted elsewhere after that Enter, or staged by Pi during compaction (stamped
  * only when the stage drains), remains indistinguishable.
  */
-export function matchPiDeliveries(path: string, candidates: readonly PiDeliveryCandidate[], consumedEntries = new Set<string>()): { consumed: string[]; changed: string[]; ambiguous?: string[]; unavailable?: string[]; retry: boolean } {
+export function matchPiDeliveries(path: string, receipts: readonly PiDeliveryCandidate[], consumedEntries = new Set<string>()): { consumed: string[]; changed: string[]; ambiguous?: string[]; unavailable?: string[]; retry: boolean } {
+  // A replay is not another send, including when counting later claims on a transformed record.
+  const unique = new Map<string, PiDeliveryCandidate>();
+  const accepted = acceptedByLedger.get(consumedEntries) ?? new Set<string>();
+  for (const receipt of receipts) {
+    if (!unique.has(receipt.id) && !accepted.has(receipt.id)) unique.set(receipt.id, receipt);
+  }
+  const candidates = [...unique.values()];
   if (candidates.length === 0) return { consumed: [], changed: [], retry: false };
   let fd: number | undefined;
   try {
@@ -292,7 +306,7 @@ export function matchPiDeliveries(path: string, candidates: readonly PiDeliveryC
     let afterMatched = -1;
     for (const [index, candidate] of candidates.entries()) {
       const { anchor } = candidate;
-      if (anchor.path !== path || anchor.file !== null && anchor.file !== file || anchor.session !== session
+      if (anchor.generation !== candidate.selection?.generation || anchor.path !== path || anchor.file !== null && anchor.file !== file || anchor.session !== session
         || size < anchor.size || tailAt(fd, anchor.size) !== anchor.prefix) {
         changed.push(candidate.id); continue;
       }
@@ -300,7 +314,14 @@ export function matchPiDeliveries(path: string, candidates: readonly PiDeliveryC
       updates.set(anchor, state);
       const byId = new Map(state.entries.map((entry) => [entry.id, entry]));
       const chain: BranchEntry[] = [], seen = new Set<string>();
-      let next = state.entries.at(-1), parent = anchor.leaf;
+      // A sibling may append after the selected turn. Only a file-only receipt uses the disk tail.
+      const leaf = candidate.selection?.leaf;
+      let next = leaf === undefined ? state.entries.at(-1) : leaf === anchor.leaf ? undefined : byId.get(leaf);
+      if (leaf !== undefined && leaf !== anchor.leaf && !next) return { consumed: [], changed: [], retry: true };
+      if (leaf !== undefined && (byId.size !== state.entries.length || (anchor.leaf !== null && byId.has(anchor.leaf)))) {
+        changed.push(candidate.id); continue;
+      }
+      let parent = anchor.leaf;
       while (next) {
         if (seen.has(next.id)) throw new Error("Cyclic Pi branch");
         seen.add(next.id); chain.push(next); parent = next.parent;
@@ -367,6 +388,8 @@ export function matchPiDeliveries(path: string, candidates: readonly PiDeliveryC
     }
     for (const [anchor, state] of updates) appends.set(anchor, state);
     for (const key of matchedEntries) consumedEntries.add(key);
+    for (const id of consumed) accepted.add(id);
+    if (consumed.length) acceptedByLedger.set(consumedEntries, accepted);
     return { consumed, changed, ...(ambiguous.length ? { ambiguous } : {}), retry: false };
   } catch (error) {
     if (error instanceof PiDeliveryBudgetExceeded) return { consumed: [], changed: [], unavailable: candidates.map((candidate) => candidate.id), retry: false };

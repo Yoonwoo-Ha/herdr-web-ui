@@ -49,7 +49,8 @@ async function withBridgedPane(run: (pane: {
   mkdirSync(store, { recursive: true });
   const session = join(store, "2026-10-28T06-40-21-815Z_268a1f60-5ac8-45fa-8ecc-5a6b3a0ecdd7.jsonl");
   if (options.written !== false) writeFileSync(session, fixture.transcript.slice(0, 4).map((entry) => JSON.stringify(entry)).join("\n") + "\n");
-  const bridge: Bridge = { state: { ...structuredClone(fixture.state), pid: PID, sessionFile: session } as PiAskBridgeState, reply: fixture.accepted.reply as PiAskSubmitReply, submits: [] };
+  const selection = { generation: randomUUID(), leaf: fixture.transcript[3]!.id };
+  const bridge: Bridge = { state: { ...structuredClone(fixture.state), pid: PID, sessionFile: session, selection } as PiAskBridgeState, reply: fixture.accepted.reply as PiAskSubmitReply, submits: [] };
   const served = options.bridge === false ? null : (() => {
     mkdirSync(join(root, "herdr-web-ui-ask"), { mode: 0o700 });
     return Bun.serve({
@@ -165,7 +166,12 @@ test("pi-ask's form is a card, one question per step, and its answers go to pi-a
     const last = (await pane.read())!;
     expect((await pane.answer(last.id, { custom_text: "Plain and short" })).status).toBe(200);
 
-    expect(pane.bridge.submits).toEqual([{ ...fixture.accepted.request, createdAt: fixture.started.createdAt, sessionFile: pane.session } as PiAskSubmitRequest]);
+    const selection = pane.bridge.state.selection;
+    if (!selection) throw new Error("Missing navigation for the test form");
+    const { kind, mode, answers } = fixture.accepted.request.response;
+    if (kind !== "answer" || mode !== "submit") throw new Error("Expected a submitted answer fixture");
+    expect(pane.bridge.submits).toEqual([{ ...fixture.accepted.request, createdAt: fixture.started.createdAt,
+      sessionFile: pane.session, generation: selection.generation, response: { kind, mode, answers } }]);
     pane.bridge.state = { ...pane.bridge.state, flows: [] };
     appendFileSync(pane.session, JSON.stringify(fixture.transcript[4]) + "\n");
     pane.status = "idle";

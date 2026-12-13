@@ -39,6 +39,7 @@ import { agentProcessInFront } from "../panes/agent-process.ts";
 import { agentProcesses } from "../panes/transcript-paths.ts";
 import { isShellAgentKind, SHELL_AGENTS } from "../agents/shell-agents.ts";
 import { capturePiDeliveryAnchorRetrying, matchPiDeliveries, PiReceiptCapacity, piRecordText, type PiDeliveryAnchor, type PiReceiptReservation } from "../agents/pi/pi-delivery.ts";
+import { checkPiTarget, piTarget } from "./pi-target.ts";
 import { isPiProcess, piTranscriptPath, piUnwrittenHeaderId } from "../agents/pi/pi.ts";
 import { PendingRequestBook } from "../panes/pending-requests.ts";
 import { captureCodexDelivery, CodexDeliveries, type CodexDeliveryAnchor } from "../agents/codex/codex-delivery.ts";
@@ -342,25 +343,35 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
   };
   const preparePiReceipt = async (paneId: string, identity: PendingIdentity): Promise<PiDeliveryAnchor | null | undefined> => {
     if (identity.agent !== "pi") return undefined;
-    const found = await piTranscriptPath(paneId).catch(() => null);
+    const found = await piTranscriptPath(paneId, undefined, { confirmExtensionSession: true, requireBranch: true }).catch(() => null);
     if (found === null) return null;
     const path = "unwritten" in found ? found.unwritten.path : found.path;
-    if (!("unwritten" in found)) return capturePiDeliveryAnchorRetrying(path);
+    if (!identity.piSession || path !== identity.piSession.path
+      || ("path" in found && found.selection?.generation !== identity.piSession.selection)) return null;
+    if (!("unwritten" in found)) {
+      const anchor = await capturePiDeliveryAnchorRetrying(path);
+      if (!anchor || !found.selection) return anchor;
+      // A partial append can complete during capture backoff. Bind the offset to
+      // the selected ancestry at that offset, not to the pre-retry leaf.
+      const current = await piTranscriptPath(paneId, undefined, { confirmExtensionSession: true, requireBranch: true });
+      if (!current || !("path" in current) || current.path !== path || current.identity !== found.identity
+        || current.selection?.generation !== found.selection.generation) return null;
+      return { ...anchor, ...current.selection };
+    }
     // Pi 1.3 names a prospective file `<UTC timestamp>_<session UUID>.jsonl`; its header
     // carries only that UUID. Anything outside the exact contract is confirmation-unavailable.
     const expected = piUnwrittenHeaderId(path);
     return expected === null ? null : capturePiDeliveryAnchorRetrying(path, true, expected);
   };
-  const piSession = async (paneId: string): Promise<PendingIdentity["piSession"]> => {
-    const found = await piTranscriptPath(paneId, undefined, { confirmExtensionSession: true }).catch(() => null);
-    if (found === null) return undefined;
-    return "unwritten" in found ? { path: found.unwritten.path, fileIdentity: null } : { path: found.path, fileIdentity: found.identity };
-  };
-  async function pinPiSession(paneId: string, identity: PendingIdentity): Promise<typeof PI_SESSION_UNKNOWN | undefined> {
-    if (identity.agent !== "pi" || identity.session !== null || identity.piSession !== undefined) return undefined;
-    const pi = await piSession(paneId);
+  async function pinPiSession(submitted: ReturnType<typeof piTarget>, identity: PendingIdentity): Promise<typeof PI_SESSION_UNKNOWN | undefined> {
+    const pi = await submitted;
+    if (identity.agent !== "pi") {
+      if (pi) throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+      return undefined;
+    }
     if (pi === undefined) return PI_SESSION_UNKNOWN;
-    identity.piSession = pi;
+    if (identity.piSession) checkPiTarget(identity.piSession, pi);
+    else identity.piSession = pi;
     return undefined;
   }
   const recordPiTyped = (owner: Client, paneId: string, requestId: number, text: string, identity: PendingIdentity, anchor: PiDeliveryAnchor | null | undefined,
@@ -416,13 +427,14 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
       failPi(paneId, currentItems.filter((item) => !same.includes(item)));
       if (same.length === 0) return;
       let found: Awaited<ReturnType<typeof piTranscriptPath>>;
-      try { found = await piTranscriptPath(paneId); } catch { return; }
+      try { found = await piTranscriptPath(paneId, undefined, { confirmExtensionSession: true, requireBranch: true }); } catch { return; }
       if (found === null) return;
       const path = "unwritten" in found ? found.unwritten.path : found.path;
       let matching = same.filter((item) => activePiReceipt(paneId, item) && path === item.anchor.path);
       failPi(paneId, same.filter((item) => !matching.includes(item)));
       if (matching.length === 0 || "unwritten" in found) return;
-      const candidates = matching.map((item) => ({ id: item.message.id, text: item.match, template: item.template, anchor: item.anchor }));
+      const { selection } = found;
+      const candidates = matching.map((item) => ({ id: item.message.id, text: item.match, template: item.template, anchor: item.anchor, selection }));
       const entries = piConsumed.get(paneId) ?? new Set<string>();
       piConsumed.set(paneId, entries);
       let result = matchPiDeliveries(path, candidates, entries);
@@ -430,6 +442,11 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
       // snapshot, briefly and boundedly; absence of a matching user record is never polled.
       for (let attempt = 0; result.retry && attempt < 4; attempt++) {
         await new Promise((resolve) => setTimeout(resolve, 25));
+        if (selection) {
+          const fresh = await piTranscriptPath(paneId, undefined, { confirmExtensionSession: true, requireBranch: true });
+          if (!fresh || !("path" in fresh) || fresh.path !== path || fresh.selection?.generation !== selection.generation
+            || fresh.selection.leaf !== selection.leaf) return;
+        }
         matching = matching.filter((item) => activePiReceipt(paneId, item));
         if (matching.length === 0) return;
         result = matchPiDeliveries(path, candidates.filter((candidate) => matching.some((item) => item.message.id === candidate.id)), entries);
@@ -665,7 +682,7 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
     if (!samePendingIdentity(pinned, { ...pinned, processBirth: birth })) throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
   }
   /**
-   * The screen once more, right before a write and after every other check: a masked prompt that came up while those were
+   * The screen once more, right before a write: a masked prompt that came up while the other checks were
    * awaited gets no paste and no Enter, and neither does a screen of Codex's own (a list, a field, a pager), which herdr
    * reports as Codex at rest. Then the bound process's start again, which costs no herdr call: one that took
    * its PID during this read is not written to. herdr cannot compare and write in one step, so what changes during the
@@ -673,12 +690,9 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
    */
   async function noMaskedPrompt(paneId: string, cols: number | undefined, pinned: PendingIdentity | null): Promise<void> {
     const pi = pinned?.piSession;
+    if (pinned?.agent === "pi" && !pi) throw new HerdrError(PI_SESSION_UNKNOWN.code, PI_SESSION_UNKNOWN.message);
     if (pinned !== null && pi !== undefined) {
-      const now = await piSession(paneId);
-      if (now?.path !== pi.path || (pi.fileIdentity !== null && now.fileIdentity !== pi.fileIdentity)) {
-        throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
-      }
-      // The extension lookup can yield while the foreground changes. Keep the screen read last.
+      checkPiTarget(pi, await piTarget(paneId));
       await stillInFront(paneId, pinned.processPid, pinned);
     }
     const screen = (await paneRead({ paneId, source: "detection", format: "text" })).text;
@@ -689,6 +703,8 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
     if (own !== null) throw own;
     if (pinned?.agent && agentPickerWaits(pinned.agent, screen)) throw agentPickerRefusal();
     await sameStart(pinned);
+    // /tree can leave and return to the same leaf during either read without changing the PID.
+    if (pi) checkPiTarget(pi, await piTarget(paneId));
   }
   async function pendingContext(owner: Client, paneId: string, lease: PendingLease, identity?: PendingIdentity, pasted = false, agentOnly = false, acceptWaitingCard = false): Promise<PendingContextRead> {
     authorizePending(owner, paneId, lease);
@@ -700,7 +716,7 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
     const unknown = (): boolean => identity?.claudeSession != null && current.claudeSession == null;
     if (unknown()) ({ pane, identity: current, processes, held: holder, recognized } = await currentIdentity(paneId, identity?.processPid ?? null));
     const lost = unknown();
-    const lostPi = identity?.agent === "pi" && identity.piSession === undefined && identity.session !== null && current.session === null;
+    const lostPi = identity?.agent === "pi" && identity.session !== null && current.session === null;
     if (identity && (!samePendingIdentity(identity, current) || lost || lostPi)) {
       throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
     }
@@ -998,6 +1014,7 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
       if (current && !current()) throw new HerdrError("connect_failed", "herdr changed before the first message could be queued");
       if (ask.fault?.code === PANE_GONE) throw new HerdrError(ask.fault.code, ask.fault.message);
     };
+    const submitted = kind === "pi" ? piTarget(paneId) : Promise.resolve(undefined);
     const message = await serialize(paneId, async () => {
       ended();
       // bound to the terminal and the kind launched there, and to the process the launch left in front when
@@ -1014,7 +1031,7 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
         ? { session: identity.session, codexSelection: identity.codexSelection, claudeSelection: submittedClaude,
           omoSession: identity.omoSession ?? null, claudeSession: identity.claudeSession ?? null } : { session: null };
       const target: PendingIdentity = { agent: kind, terminalId: pane.terminal_id, ...sessions, ...launchedProcess };
-      const noPiSession = await pinPiSession(paneId, target);
+      const noPiSession = await pinPiSession(submitted, target);
       // After the last await, a pane that ended has nothing left to discard this message later.
       ended();
       const attended = page !== undefined && present(page) && !ask.left;
@@ -1231,7 +1248,7 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
     return true;
   }
 
-  const pendingFrames = createPendingFrames({ options, clients, attachments, serialize, authorizeSocket, submitText, queueHeld, cardWaiting, SUBMIT_DEADLINE_MS, commands, PI_RESUME_LIMIT, pending, elapsed, resumeKey, PI_RESUME_MS, completed, submitting, requestBook, requestFingerprint, pendingLease, pendingContext, pinPiSession, typedWhileOmpStarted, dispatchPendingText, authorizePending, replayPendingOutcome, draftConfirmations, drainPending, askFirstMessage, pendingRequests, ompWaits, ompStarts, linesTyped, currentIdentity, reservePiReceipt, piReceiptText, preparePiReceipt, behindCodexTurn, recordPiTyped, piCapacity, pushResumed, prunePi, withdrawn, piTyped, discardPiReceipt, bindLaunched, dispatchPending, takenWithPane, FIRST_MESSAGE_OWNER, isClient, agentRuns, TYPED_WHILE_WAITING, LAUNCH_GONE });
+  const pendingFrames = createPendingFrames({ options, clients, attachments, serialize, authorizeSocket, submitText, queueHeld, cardWaiting, SUBMIT_DEADLINE_MS, commands, PI_RESUME_LIMIT, pending, elapsed, resumeKey, PI_RESUME_MS, completed, submitting, requestBook, requestFingerprint, pendingLease, pendingContext, pinPiSession, typedWhileOmpStarted, dispatchPendingText, authorizePending, replayPendingOutcome, draftConfirmations, drainPending, askFirstMessage, pendingRequests, ompWaits, ompStarts, linesTyped, currentIdentity, behindCodexTurn, pushResumed, prunePi, withdrawn, piTyped, discardPiReceipt, bindLaunched, dispatchPending, takenWithPane, FIRST_MESSAGE_OWNER, isClient, agentRuns, TYPED_WHILE_WAITING, LAUNCH_GONE });
 
   return { pending, holdPending, holdPendingPane, movePendingPane, drainPending, pendingFrames, queueFirstMessage, askFirstMessage, attached, closeConnection, reconcilePiDeliveries, reconcileCodexDeliveries };
 }

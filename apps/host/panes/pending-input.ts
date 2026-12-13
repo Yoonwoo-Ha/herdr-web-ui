@@ -14,8 +14,8 @@ export interface PendingIdentity {
   omoSession?: string | null | undefined;
   /** the session Claude's PID record names: it changes with /clear and /resume in the same process, hook or not */
   claudeSession?: string | null | undefined;
-  /** Pi's extension-verified file when the backend does not report the session. */
-  piSession?: { readonly path: string; readonly fileIdentity: string | null };
+  /** Pi can navigate within a file without changing the backend session or inode. */
+  piSession?: { readonly path: string; readonly fileIdentity: string | null; readonly selection?: string | undefined };
 }
 
 /** Whether two reads of a process's start name the same process. macOS allows a second: its birth was once read from

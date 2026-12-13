@@ -49,7 +49,7 @@ export interface PiExtensionAPI {
   getThinkingLevel?(): unknown;
   setModel?(model: unknown): Promise<boolean>;
   setThinkingLevel?(level: string): void;
-  on(event: "session_start" | "session_shutdown", handler: (event: unknown, context: PiSessionContext) => unknown): void;
+  on(event: "session_start" | "session_shutdown" | "session_tree", handler: (event: unknown, context: PiSessionContext) => unknown): void;
 }
 
 export interface PiAskBridgeOptions {
@@ -141,6 +141,9 @@ export function createPiAskBridge(options: PiAskBridgeOptions): PiAskBridge {
   const platform = options.platform ?? process.platform;
   const submitTimeoutMs = options.submitTimeoutMs ?? PI_ASK_SUBMIT_TIMEOUT_MS;
   const flows = new Map<string, PiAskFlow>();
+  const submitting = new WeakSet<PiAskFlow>();
+  let generation = randomUUID();
+  let previousLeaf: string | undefined;
   let context: PiSessionContext | undefined;
   let repaint: (() => void) | undefined;
   let server: Server | null = null;
@@ -162,11 +165,25 @@ export function createPiAskBridge(options: PiAskBridgeOptions): PiAskBridge {
   };
 
   /** pi-ask's own rule, on the branch pi is on now: what it reopens on resume and what /tree changes. */
-  const openCalls = (): string[] | null => {
+  const branchState = () => {
     try {
       const branch = context?.sessionManager?.getBranch?.();
-      return Array.isArray(branch) ? branch.reduce<string[]>(piAskOpenCalls, []) : null;
-    } catch { return null; }
+      if (Array.isArray(branch)) {
+        const last: unknown = branch.at(-1);
+        const leaf = isRecord(last) ? last["id"] : null;
+        // An append retains the previous leaf in its ancestry. A sibling or
+        // rewind seen before Pi announces navigation must invalidate old actions too.
+        if (previousLeaf && !branch.some((entry: unknown) => isRecord(entry) && entry["id"] === previousLeaf)) {
+          generation = randomUUID();
+          flows.clear();
+        }
+        previousLeaf = typeof leaf === "string" ? leaf : undefined;
+        const hasMessage = branch.some((entry: unknown) => isRecord(entry) && entry["type"] === "message");
+        const selection = hasMessage && typeof leaf === "string" && leaf ? { generation, leaf } : null;
+        return { openCalls: branch.reduce<string[]>(piAskOpenCalls, []), selection };
+      }
+    } catch { return { openCalls: null, selection: null }; }
+    return { openCalls: null, selection: null };
   };
 
   /** The extension commands in pi's list, or null when pi cannot say (it throws before its runtime is bound). */
@@ -244,17 +261,28 @@ export function createPiAskBridge(options: PiAskBridgeOptions): PiAskBridge {
     const flowId = body["flowId"];
     // checked in the same turn as the emit below: pi-ask reopens a call's form under the same flowId,
     // and an answer read for one form must never reach the next
-    if (flows.get(flowId)?.createdAt !== body["createdAt"] || sessionFile() !== body["sessionFile"]) {
+    const flow = flows.get(flowId);
+    const branch = branchState();
+    if (!flow || submitting.has(flow) || flow.createdAt !== body["createdAt"] || sessionFile() !== body["sessionFile"]
+      || (body["generation"] !== undefined && (body["generation"] !== generation || !branch.selection
+        || !flow.toolCallId || !branch.openCalls?.includes(flow.toolCallId)))
+      || (body["generation"] === undefined && (flow.source === "tool" || flow.toolCallId))) {
       return { status: 200, reply: { ok: false, error: "flow_not_found", message: "Ask flow is not active." } };
     }
     const requestId = `herdr-web-ui-${randomUUID()}`;
+    const submitted = generation;
+    submitting.add(flow);
     let stopListening = (): void => {};
     let timer: ReturnType<typeof setTimeout> | undefined;
     const settled = new Promise<{ status: number; reply: PiAskSubmitReply }>((done) => {
       stopListening = events.on(PI_ASK_EVENTS.submitResult, (data) => {
-        if (!isRecord(data) || data["requestId"] !== requestId) return;
-        // pi-ask closed the form without a completed event (its component was disposed)
-        if (data["error"] === "flow_not_found" && flows.get(flowId)?.createdAt === body["createdAt"]) flows.delete(flowId);
+        if (!isRecord(data) || data["requestId"] !== requestId || !submitting.delete(flow)) return;
+        if (submitted !== generation || sessionFile() !== body["sessionFile"]) {
+          done({ status: 200, reply: { ok: false, error: "flow_not_found", message: "Ask flow is not active." } });
+          return;
+        }
+        // Either outcome closes this form even if pi-ask never emits a completed event.
+        if ((data["ok"] === true || data["error"] === "flow_not_found") && flows.get(flowId) === flow) flows.delete(flowId);
         done({
           status: 200,
           reply: data["ok"] === true
@@ -262,7 +290,10 @@ export function createPiAskBridge(options: PiAskBridgeOptions): PiAskBridge {
             : { ok: false, error: (["flow_not_found", "invalid_request", "invalid_answer"].includes(data["error"] as string) ? data["error"] : "invalid_request") as "invalid_request", message: typeof data["message"] === "string" ? data["message"] : "pi-ask refused the answer." },
         });
       });
-      timer = setTimeout(() => done({ status: 504, reply: { ok: false, error: "timeout", message: "pi-ask did not confirm the answer." } }), submitTimeoutMs);
+      timer = setTimeout(() => {
+        if (flows.get(flowId) === flow) flows.delete(flowId);
+        done({ status: 504, reply: { ok: false, error: "timeout", message: "pi-ask did not confirm the answer." } });
+      }, submitTimeoutMs);
     });
     try {
       events.emit(PI_ASK_EVENTS.submit, { version: 1, requestId, flowId, response: body["response"] });
@@ -276,7 +307,9 @@ export function createPiAskBridge(options: PiAskBridgeOptions): PiAskBridge {
   const handle = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
     try {
       if (request.url === "/v1/state" && request.method === "GET") {
-        send(response, 200, { version: PI_ASK_BRIDGE_VERSION, pid, sessionFile: sessionFile(), flows: [...flows.values()], openCalls: openCalls() } satisfies PiAskBridgeState);
+        const { openCalls, selection } = branchState();
+        send(response, 200, { version: PI_ASK_BRIDGE_VERSION, pid, sessionFile: sessionFile(), flows: [...flows.values()], openCalls,
+          ...(request.headers["x-ovis-branch"] === "1" ? { selection } : {}) } satisfies PiAskBridgeState);
         return;
       }
       if (request.url === "/v1/commands" && request.method === "GET") {
@@ -331,6 +364,9 @@ export function createPiAskBridge(options: PiAskBridgeOptions): PiAskBridge {
 
   const start = async (next: PiSessionContext): Promise<void> => {
     if (next?.hasUI !== true) return;
+    generation = randomUUID();
+    previousLeaf = undefined;
+    flows.clear();
     context = next;
     repaint = undefined;
     holdRenderer(next);
@@ -389,5 +425,6 @@ export default function piAskBridgeExtension(pi: PiExtensionAPI): void {
       : {}),
   });
   pi.on("session_start", (_event, context) => bridge.start(context));
+  pi.on("session_tree", (_event, context) => bridge.start(context));
   pi.on("session_shutdown", () => bridge.stop());
 }

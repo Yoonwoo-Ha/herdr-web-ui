@@ -16,6 +16,10 @@ import type { TerminalSighting } from "./terminals.ts";
 
 const roots: string[] = [];
 const paths = new Map<string, string>();
+const piWrites: string[] = [];
+function piSighting(): TerminalSighting {
+  return { origin: null, pty: null, claim: null, facts: () => READY, write: () => {} };
+}
 const originalProcessInfo = herdr.paneProcessInfo;
 const { paneSendText, paneSendKeys, paneRead } = herdr;
 const originalTranscriptPath = pi.piTranscriptPath;
@@ -33,14 +37,22 @@ await mock.module("../herdr/client.ts", () => ({
     return processes.get(paneId) ?? { foreground_processes: [], shell_pid: null };
   },
   paneSendText: async (...args: Parameters<typeof paneSendText>) => {
+    if (paths.has(args[0])) {
+      const open = "\u001b[200~", close = "\u001b[201~";
+      if (!args[1].startsWith(open) || !args[1].endsWith(close)) throw new Error("Expected a bracketed Pi paste");
+      piWrites.push(args[1].slice(open.length, -close.length));
+      return;
+    }
     if (!processes.has(args[0])) return paneSendText(...args);
     calls.push(`text ${args[0]}`);
   },
   paneSendKeys: async (...args: Parameters<typeof paneSendKeys>) => {
+    if (paths.has(args[0])) return;
     if (!processes.has(args[0])) return paneSendKeys(...args);
     calls.push(`keys ${args[0]}`);
   },
   paneRead: async (...args: Parameters<typeof paneRead>) => {
+    if (paths.has(args[0].paneId)) return { text: "" };
     if (!processes.has(args[0].paneId)) return paneRead(...args);
     calls.push(`read ${args[0].paneId}`);
     throw new Error("no herdr answers here");
@@ -53,10 +65,11 @@ await mock.module("../agents/pi/pi.ts", () => ({
       const held = lookup; lookup = null;
       held.entered(); await held.release;
     }
-    return { path: paths.get(paneId)! };
+    const path = paths.get(paneId);
+    return path ? { path, identity: path } : null;
   },
 }));
-afterEach(() => { lookup = null; paths.clear(); processes.clear(); calls.length = 0; for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+afterEach(() => { lookup = null; paths.clear(); piWrites.length = 0; processes.clear(); calls.length = 0; for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 afterAll(async () => {
   await mock.module("../herdr/client.ts", () => ({ ...herdr, paneProcessInfo: originalProcessInfo, paneSendText, paneSendKeys, paneRead }));
   await mock.module("../agents/pi/pi.ts", () => ({ ...pi, piTranscriptPath: originalTranscriptPath }));
@@ -824,15 +837,15 @@ it.each(["before close", "after close", "overlapping reload", "same live browser
       owner.data.attached.set("p", { keepSize: false, receiptResumeId });
       clients.add(owner); frames.set(owner, output); return owner;
     };
-    const first = client(), typed: string[] = [], revoked = new Set<Client>();
+    const first = client(), typed = piWrites, revoked = new Set<Client>();
     let queue = Promise.resolve<unknown>(undefined);
     const serialize = <T>(_pane: string, task: () => T | Promise<T>): Promise<T> => {
       const next = queue.catch(() => {}).then(task); queue = next; return next;
     };
     const delivery = createPendingDelivery({
       options: { piReceiptLimit: 1 }, clients, attachments: new Map(), serialize, lastTyped: new Map(),
-      sight: () => { throw new Error("presentation never takes an input lease"); },
-      submitText: async (_pane, text) => { typed.push(text); },
+      sight: piSighting,
+      submitText: async () => { throw new Error("Pi bypassed the guarded writer"); },
       authorizeSocket: (owner) => { if (revoked.has(owner)) throw new Error("revoked"); },
       clientSnapshot: async () => ({ panes: [{ pane_id: "p", terminal_id: "p", agent: "pi", agent_status: "idle" }] }) as SessionSnapshot,
       omo: { sessionOf: () => null }, SUBMIT_DEADLINE_MS: 45_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
@@ -939,7 +952,7 @@ it.each(["identity", "transcript"] as const)("does not release another pane's sl
       + JSON.stringify({ type: "message", id: "a0", parentId: null, message: { role: "assistant", content: [] } }) + "\n");
     paths.set(pane, path);
   }
-  const frames: ServerMessage[] = [], typed: string[] = [];
+  const frames: ServerMessage[] = [], typed = piWrites;
   const owner = {
     data: connectionData({ deviceId: undefined, readOnly: false }),
     getBufferedAmount: () => 0,
@@ -954,9 +967,9 @@ it.each(["identity", "transcript"] as const)("does not release another pane's sl
   };
   const delivery = createPendingDelivery({
     options: { piReceiptLimit: 1 }, clients: new Set([owner]), attachments: new Map(),
-    sight: () => { throw new Error("immediate sends do not take a pending lease"); },
+    sight: piSighting,
     serialize, lastTyped: new Map(),
-    submitText: async (_pane, text) => { typed.push(text); },
+    submitText: async () => { throw new Error("Pi bypassed the guarded writer"); },
     authorizeSocket: () => {},
     clientSnapshot: async () => ({ panes: ["p", "q"].map((pane_id) => ({
       pane_id, terminal_id: pane_id, agent: "pi", agent_status: "idle",

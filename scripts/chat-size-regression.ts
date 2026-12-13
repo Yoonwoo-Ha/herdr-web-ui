@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser, BrowserContext, Page } from "playwright-core";
@@ -519,11 +519,15 @@ export async function checkInactiveAttachLifecycle(browser: Browser, origin: str
           assert.equal(await shellSize(first)(), "40 140");
         }
         if (queueScenario) {
-          const pi = join(root, scenario, "pi");
-          writeFileSync(pi, "#!/bin/sh\nsleep 600\n", { mode: 0o755 });
-          await paneSendText(first, `'${pi}'\n`);
+          const profile = join(root, scenario);
+          const pi = join(profile, "pi");
+          const session = join(profile, "sessions", "test.jsonl");
+          const fixture = join(import.meta.dir, "fixtures", "queue-pi.ts");
+          copyFileSync(process.execPath, pi);
+          await paneSendText(first, `PI_CODING_AGENT_DIR='${profile}' '${pi}' '${fixture}'\n`);
+          await waitUntil(() => existsSync(session), "the foreground Pi bridge did not start");
           await agentListed(origin, first, "pi");
-          const report = { pane_id: first, source: "herdr:pi", agent: "pi", agent_session_path: join(root, scenario, "session.jsonl") };
+          const report = { pane_id: first, source: "herdr:pi", agent: "pi", agent_session_path: session };
           const seq = Date.now() * 1000;
           await herdrRpc("pane.report_agent_session", { ...report, seq, session_start_source: "startup" });
           await herdrRpc("pane.report_agent", { ...report, seq: seq + 1, state: "working" });
@@ -616,7 +620,7 @@ export async function checkInactiveAttachLifecycle(browser: Browser, origin: str
                 frame.features = frame.features.filter((feature: string) => feature !== "watch");
                 raw = JSON.stringify(frame);
               }
-              if (frame.type === "submit-result") acceptedQueue = Boolean(frame.ok && frame.pending);
+              if (frame.type === "submit-result") acceptedQueue = frame.ok && frame.pending?.state === "queued";
               record(raw, "in");
               if (scenario === "mirrored-cache" && frame.type === "input-ready" && frame.pane_id === first) {
                 const geometry = JSON.stringify({ type: "pane-geometry", pane_id: first, cols: 80, rows: 24, fixed: true });
@@ -950,12 +954,11 @@ export async function checkInactiveAttachLifecycle(browser: Browser, origin: str
               assert.ok(releaseSubmit, "the explicit Send is waiting at the server boundary");
               releaseSubmit();
               await waitWire("in", "submit-result");
-              if (acceptedQueue) {
-                const queued = page.locator('.pending-message[data-state="queued"]');
-                await queued.waitFor();
-                await queued.getByRole("button", { name: "Discard", exact: true }).evaluate((button: HTMLElement) => button.click());
-                await waitWire("out", "pending-action");
-              }
+              assert.ok(acceptedQueue, "the server must queue the in-flight follow-up before detach");
+              const queued = page.locator('.pending-message[data-state="queued"]');
+              await queued.waitFor();
+              await queued.getByRole("button", { name: "Discard", exact: true }).evaluate((button: HTMLElement) => button.click());
+              await waitWire("out", "pending-action");
               await waitWire("out", "detach");
             }
           } else if (scenario === "background-cache") {

@@ -8,7 +8,7 @@ import { ompBlobStore } from "../agents/omp/omp.ts";
 import { OPENCODE_IMAGE_REF, opencodeImage } from "../agents/opencode/opencode.ts";
 import { GROK_IMAGE_REF, grokImage } from "../agents/grok/grok.ts";
 import { AGY_MEDIA_REF, agyImage } from "../agents/agy/agy.ts";
-import { piBranchRecords, piBranchSegments } from "../agents/pi/pi-tree.ts";
+import { piBranchRecords } from "../agents/pi/pi-tree.ts";
 import { COPILOT_IMAGE_REF, copilotImage } from "../agents/copilot/copilot.ts";
 import { boundSteps, checkBoundFile, ConversationUnavailable, type FileIdentity, readBound, TRANSCRIPT_WINDOW_BYTES } from "../agents/common/conversation-shared.ts";
 import { isContextClear, omoTaskResults, PI_IMAGE_REF, PI_PROMPT_IMAGE_REF, piImageBlock, piMessage, piNotice, piPromptImages, piResults } from "../agents/common/transcript-records.ts";
@@ -32,7 +32,9 @@ export async function conversationImage(paneId: string, ref: string, codexHome?:
     if (CODEX_TOOL_IMAGE_REF.test(ref)) return codexToolImage(resolved.path, ref, resolved.codexHome ?? codexHome ?? defaultCodexHome());
     return codexPromptImage(resolved.path, ref, pane.cwd, resolved.codexHome ?? codexHome);
   }
-  if (resolved.source === "pi-transcript" || resolved.source === "cmd-transcript") return readAuthorized(resolved.path, () => piTranscriptImage(resolved.path, ref));
+  if (resolved.source === "pi-transcript" || resolved.source === "cmd-transcript") {
+    return readAuthorized(resolved.path, () => piTranscriptImage(resolved.path, ref, resolved.piSelection?.leaf));
+  }
   if (resolved.source === "omo-transcript") {
     const [dev, ino] = resolved.omoFile === undefined ? [] : resolved.omoFile.split(":").map(BigInt);
     return ompTranscriptImage(resolved.path, ref, null, "omo-transcript", dev === undefined || ino === undefined ? undefined : { dev, ino });
@@ -557,22 +559,20 @@ function* pictureInRecordSteps(stream: TranscriptStream, [, uuid, index, nested]
  * The records are read as the parser reads them (parseOmpTranscript): a tool's picture comes only from
  * the result that answers a call it draws, and a prompt's only from a prompt it draws.
  */
-export function piTranscriptImage(path: string, ref: string): { mediaType: string; bytes: Uint8Array<ArrayBuffer> } | null {
+export function piTranscriptImage(path: string, ref: string, leaf?: string): { mediaType: string; bytes: Uint8Array<ArrayBuffer> } | null {
   const tool = PI_IMAGE_REF.exec(ref);
   const match = tool ?? PI_PROMPT_IMAGE_REF.exec(ref);
   if (match === null || match[1] === undefined || match[2] === undefined) return null;
   const [, id, nth] = match;
   let size: number;
-  let branch: ReturnType<typeof piBranchSegments>;
-  try { size = statSync(path).size; branch = piBranchSegments(path, size); } catch { return null; }
-  if (branch === null) return null;
+  try { size = statSync(path).size; } catch { return null; }
   // only a record that can be a clear or names the id is parsed, both however JSON writes them: an
   // escaped clear or id is still one to the parser
   const clears = jsonTextPattern("context_clear").pattern;
   const names = jsonTextPattern(id).pattern;
   let open = false;
   let found: { media_type: string; data: string } | null | undefined;
-  for (const line of piBranchRecords(path, size)) {
+  for (const line of piBranchRecords(path, size, leaf)) {
     const clear = clears.test(line);
     if (!clear && (found !== undefined || !names.test(line))) continue;
     let entry: unknown;

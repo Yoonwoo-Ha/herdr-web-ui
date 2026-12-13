@@ -789,6 +789,8 @@ it.skipIf(process.platform === "win32")("reads the session the pane's pi names t
   const options = { agent, processes, processesAfter: async () => processes, environOf: () => [`PI_CODING_AGENT_DIR=${profile}`], home: root };
   try {
     expect(await piTranscriptPath("core-pane", undefined, options)).toEqual({ path: written, agentDir: profile, identity: expect.any(String) });
+    // Legacy file discovery remains available, but Chat cannot choose a branch from the path.
+    expect(await piTranscriptPath("core-pane", undefined, { ...options, requireBranch: true })).toBeNull();
     // a session pi has named and not written yet
     const fresh = join(sessions, "2026-11-05T09-01-00-000Z_1b0e7f1c-3c62-4a51-9b5e-5d1f2a3b4c5d.jsonl");
     state = { pid: 830, sessionFile: fresh };

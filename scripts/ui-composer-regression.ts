@@ -381,6 +381,19 @@ const fs=require("node:fs");const log=process.argv[2],screen=process.argv[3];pro
     await report("idle");
     await Bun.sleep(300);
     assert.equal(inputs.length, inputCount, "a status change must not dispatch held input");
+    // Layout needs an empty shell. Clear the earlier IME input before starting Pi for the real send.
+    const profile = join(root, "a");
+    const program = join(profile, "pi");
+    copyFileSync(process.execPath, program);
+    const fixture = join(import.meta.dir, "fixtures", "queue-pi.ts");
+    await herdrRpc("pane.send_text", { pane_id: paneA, text: "\x03" });
+    await herdrRpc("pane.send_text", { pane_id: paneA, text: `PI_CODING_AGENT_DIR='${profile}' '${program}' '${fixture}'\n` });
+    const session = join(profile, "sessions", "test.jsonl");
+    await until(() => existsSync(session), "foreground Pi ready");
+    const piReport = { pane_id: paneA, source: "herdr:pi", agent: "pi", agent_session_path: session };
+    const seq = Date.now() * 1000;
+    await herdrRpc("pane.report_agent_session", { ...piReport, seq, session_start_source: "startup" });
+    await herdrRpc("pane.report_agent", { ...piReport, seq: seq + 1, state: "idle" });
     await page.getByRole("button", { name: "Send now", exact: true }).first().click();
     await until(() => inputs.length > inputCount, "explicit queue send");
     assert.equal(inputs.at(-1)?.pane_id, paneA);

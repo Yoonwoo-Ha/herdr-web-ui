@@ -42,6 +42,15 @@ async function state(path: string): Promise<PiAskBridgeState> {
   return await (await fetch("http://localhost/v1/state", { unix: path })).json() as PiAskBridgeState;
 }
 
+const openTool = () => [{ type: "message", id: "open", message: { role: "assistant", stopReason: "toolUse",
+  content: [{ type: "toolCall", id: started.toolCallId, name: "ask_user" }] } }];
+
+async function toolTarget(path: string) {
+  const live = await (await fetch("http://localhost/v1/state", { unix: path, headers: { "x-ovis-branch": "1" } })).json() as PiAskBridgeState;
+  if (!live.selection) throw new Error("missing tool selection");
+  return { flowId: started.flowId, createdAt: started.createdAt, sessionFile: live.sessionFile, generation: live.selection.generation };
+}
+
 async function listed(path: string): Promise<PiBridgeCommands> {
   return await (await fetch("http://localhost/v1/commands", { unix: path })).json() as PiBridgeCommands;
 }
@@ -82,11 +91,11 @@ describe("pi-ask bridge extension", () => {
     const path = socketPath();
     const bridge = createPiAskBridge({ events, socketPath: path, pid: 4242 });
     bridges.push(bridge);
-    await bridge.start(ui());
+    await bridge.start(ui(undefined, openTool));
     events.emit(PI_ASK_EVENTS.started, started);
     const response = { kind: "answer", mode: "submit", answers: { q: { values: ["a"] } } };
 
-    expect(await submit(path, { flowId: "tool:call-1", createdAt: 1, sessionFile: "/sessions/one.jsonl", response })).toEqual({ status: 200, body: { ok: true } });
+    expect(await submit(path, { ...await toolTarget(path), response })).toEqual({ status: 200, body: { ok: true } });
 
     const sent = events.emitted.find((event) => event.channel === PI_ASK_EVENTS.submit)?.data as Record<string, unknown>;
     expect(sent).toMatchObject({ version: 1, flowId: "tool:call-1", response });
@@ -103,12 +112,12 @@ describe("pi-ask bridge extension", () => {
     const path = socketPath();
     const bridge = createPiAskBridge({ events, socketPath: path, pid: 4242 });
     bridges.push(bridge);
-    await bridge.start(ui());
+    await bridge.start(ui(undefined, openTool));
 
-    expect((await submit(path, { flowId: "tool:other", createdAt: 1, sessionFile: "/sessions/one.jsonl", response: { kind: "cancel" } })).body).toMatchObject({ ok: false, error: "flow_not_found" });
+    expect((await submit(path, { ...await toolTarget(path), flowId: "tool:other", response: { kind: "cancel" } })).body).toMatchObject({ ok: false, error: "flow_not_found" });
     expect(events.emitted.some((event) => event.channel === PI_ASK_EVENTS.submit)).toBe(false);
     events.emit(PI_ASK_EVENTS.started, started);
-    expect((await submit(path, { flowId: "tool:call-1", createdAt: 1, sessionFile: "/sessions/one.jsonl", response: { kind: "cancel" } })).body).toEqual({ ok: false, error: "invalid_answer", message: "Unknown option value" });
+    expect((await submit(path, { ...await toolTarget(path), response: { kind: "cancel" } })).body).toEqual({ ok: false, error: "invalid_answer", message: "Unknown option value" });
     expect((await submit(path, { response: {} })).status).toBe(400);
   });
 
@@ -139,10 +148,10 @@ describe("pi-ask bridge extension", () => {
     const path = socketPath();
     const bridge = createPiAskBridge({ events, socketPath: path, pid: 4242 });
     bridges.push(bridge);
-    await bridge.start(ui());
+    await bridge.start(ui(undefined, openTool));
     events.emit(PI_ASK_EVENTS.started, started);
 
-    expect((await submit(path, { flowId: "tool:call-1", createdAt: 1, sessionFile: "/sessions/one.jsonl", response: { kind: "cancel" } })).body).toMatchObject({ ok: false, error: "flow_not_found" });
+    expect((await submit(path, { ...await toolTarget(path), response: { kind: "cancel" } })).body).toMatchObject({ ok: false, error: "flow_not_found" });
     expect((await state(path)).flows).toEqual([]);
   });
 
@@ -178,10 +187,10 @@ describe("pi-ask bridge extension", () => {
     const path = socketPath();
     const bridge = createPiAskBridge({ events, socketPath: path, pid: 4242, submitTimeoutMs: 50 });
     bridges.push(bridge);
-    await bridge.start(ui());
+    await bridge.start(ui(undefined, openTool));
     events.emit(PI_ASK_EVENTS.started, started);
 
-    expect(await submit(path, { flowId: "tool:call-1", createdAt: 1, sessionFile: "/sessions/one.jsonl", response: { kind: "cancel" } })).toEqual({ status: 504, body: { ok: false, error: "timeout", message: "pi-ask did not confirm the answer." } });
+    expect(await submit(path, { ...await toolTarget(path), response: { kind: "cancel" } })).toEqual({ status: 504, body: { ok: false, error: "timeout", message: "pi-ask did not confirm the answer." } });
   });
 
   it("serves nothing without a UI or on Windows, and removes its socket on shutdown", async () => {
