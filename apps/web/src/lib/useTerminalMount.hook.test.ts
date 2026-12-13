@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import { act } from "react";
 import { SUPPORTED_AGENT_KINDS } from "../../../../packages/protocol/supported-agents.ts";
 import { viewRows } from "./terminalScreen.ts";
@@ -7,6 +7,25 @@ import { predictionStatus } from "./predictionStatus.ts";
 
 describe("useTerminalMount pane geometry", () => {
   const { mountTerminal } = terminalMountHarness();
+
+  it("delivers compressed bytes through the mount and acknowledges the parsed frame before plain echo", async () => {
+    const { term, ws, receivePty } = await mountTerminal({ cols: 80, rows: 24 });
+    const write = spyOn(term, "write");
+    const data = new TextEncoder().encode("progress\r".repeat(80) + "\x1b[2K한글 ");
+    const flow = { stream_id: "stream", offset: data.length };
+    try {
+      ws.receive({ type: "pty-data", pane_id: PANE, data: "", zstd: Buffer.from(Bun.zstdCompressSync(data)).toString("base64"), flow });
+      expect(ws.sent.some((message) => message.type === "pty-ack")).toBe(false);
+      await new Promise<void>((resolve) => term.write("", resolve));
+      expect(ws.sent.filter((message) => message.type === "pty-ack")).toEqual([{ type: "pty-ack", pane_id: PANE, ...flow }]);
+      await receivePty("$");
+      expect(term.buffer.active.getLine(0)?.translateToString(true)).toBe("한글 $");
+      expect(write.mock.calls[0]?.[0]).toBeInstanceOf(Uint8Array);
+      expect(write.mock.calls[0]?.[0]).toEqual(data);
+    } finally {
+      write.mockRestore();
+    }
+  });
 
   it("parses queued observer output on the old grid and the repaint on the new grid", async () => {
     const { term, ws, deps } = await mountTerminal({ cols: 80, rows: 24, deps: { observeRef: { current: true } } });

@@ -12,7 +12,7 @@ import { OvisChannel } from "../../../../packages/sdk/channel.ts";
 import { abandonNativeReads, getTransport, type Transport } from "./transport.ts";
 import { backoffDelay, type CarrierNotice, type ConnectionState } from "./connectionState.ts";
 import { defaultUrl, deviceLocal } from "./socketUrl.ts";
-import { dispatchFrame, type Link } from "./wsDispatch.ts";
+import { dispatchFrame, type Link, type TerminalFrame } from "./wsDispatch.ts";
 import * as wsInput from "./wsInput.ts";
 import { IDLE_CHECK_MS, IDLE_PROBE_MS, PROBE_OVERDUE_MS, PROBE_TIMEOUT_MAX_MS, PROBE_TIMEOUT_MS, SocketState, type Handler, type SocketPorts } from "./wsState.ts";
 import * as wsSubmit from "./wsSubmit.ts";
@@ -733,7 +733,7 @@ export class HerdrSocket {
   }
 
   /** Capture connection AND subscription before xterm's asynchronous write. Never queue ACKs. */
-  outputAcknowledgement(message: Extract<ServerMessage, { type: "pty-data" }>): (() => void) | undefined {
+  outputAcknowledgement(message: TerminalFrame): (() => void) | undefined {
     const flow = message.flow;
     if (!flow) return undefined;
     const connection = this.conn.socket;

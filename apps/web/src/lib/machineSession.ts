@@ -8,9 +8,11 @@ import { rememberWaitingSend, stampedBaseline, waitingBaseline, waitingKey, type
 import { watchPageInUse } from "./presence.ts";
 import { defaultUrl } from "./socketUrl.ts";
 import { currentSurface } from "./telemetrySurface.ts";
+import { terminalFrame, type TerminalFrame } from "./wsDispatch.ts";
 import { HerdrSocket } from "./ws.ts";
 
-type Handler = (message: ServerMessage, sent: boolean) => void;
+export type MachineMessage = Exclude<ServerMessage, { type: "pty-data" }> | TerminalFrame;
+type Handler = (message: MachineMessage, sent: boolean) => void;
 type RoleAck = Extract<ServerMessage, { type: "role-ack" }>;
 export interface MachineSessionOptions {
   socket?: HerdrSocket;
@@ -106,7 +108,8 @@ export class MachineSession {
         }
         for (const item of message.removed ?? []) this.going.delete(item.id);
       }
-      for (const handler of this.handlers) handler(message, sent);
+      const frame = message.type === "pty-data" ? terminalFrame(message) : message;
+      for (const handler of this.handlers) handler(frame, sent);
     });
     this.offDisconnect = this.socket.onDisconnect(() => this.disconnected());
     this.offPresence = watchPageInUse((active) => this.socket.setPresence(active));

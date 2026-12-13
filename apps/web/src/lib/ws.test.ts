@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, expect, it, jest } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { backoffDelay, HerdrSocket, markTyped } from "./ws.ts";
+import { terminalFrame, type TerminalFrame } from "./wsDispatch.ts";
 import { sendInOrder } from "./sendInOrder.ts";
 import { nativeTransport, setTransport, type WebSocketLike } from "./transport.ts";
 import { sessionLeases } from "./terminalInput/typingLease.ts";
@@ -896,6 +897,40 @@ it("answers unsupported, sending nothing, when the snapshot lists no masked inpu
 });
 
 const zstdFrame = (text: string) => Buffer.from(Bun.zstdCompressSync(Buffer.from(text))).toString("base64");
+
+it("decodes zstd output as text only if a listener reads data, preserving a leading U+FEFF", () => {
+  const client = new HerdrSocket("ws://test/ws");
+  client.connect();
+  const socket = FakeSocket.last;
+  socket.open();
+  socket.receive(snapshot(["submit"]));
+  client.attach("w1:p1", 80, 24);
+  const text = "\uFEFF한글 출력 🚀 ".repeat(50);
+  const zstd = zstdFrame(text);
+  const flow = { stream_id: "s1", offset: Buffer.byteLength(text) };
+  const seen: TerminalFrame[] = [];
+  const output: TerminalFrame[] = [];
+  client.on((message) => {
+    if (message.type === "pty-data") {
+      seen.push(message);
+      output.push(terminalFrame(message));
+    }
+  });
+  const decode = jest.spyOn(TextDecoder.prototype, "decode");
+  try {
+    socket.receive({ type: "pty-data", pane_id: "w1:p1", data: "", zstd, flow, replay: true, writes: { through: -1 } });
+    socket.receive({ type: "pty-data", pane_id: "w1:p1", data: "$ " });
+    expect(decode).not.toHaveBeenCalled();
+    expect(output[0]).toEqual({ type: "pty-data", pane_id: "w1:p1", data: new TextEncoder().encode(text), flow, replay: true });
+    expect(output[1]).toBe(seen[1]);
+    expect(seen[0]?.data).toBe(text);
+    expect(seen[0]).toEqual({ type: "pty-data", pane_id: "w1:p1", data: text, flow, replay: true });
+    expect(decode).toHaveBeenCalledTimes(1);
+  } finally {
+    decode.mockRestore();
+    client.close();
+  }
+});
 
 it("offers zstd on attach and hands its listeners a zstd frame's output as text, in the order the frames came, beside an older server's plain frames", () => {
   const client = new HerdrSocket("ws://test/ws");

@@ -60,7 +60,7 @@ export class SocketState {
    * per pane, its output stream (`flow.stream_id`) on this connection: the offset it reached, its zstd decoder once
    * compressed output began, and whether the page let the pane go (that stream's late output has nowhere to go)
    */
-  readonly zstdStreams = new Map<string, { stream: string; offset: number; next?: (base64: string, bytes: number) => string; retired?: true }>();
+  readonly zstdStreams = new Map<string, { stream: string; offset: number; next?: (base64: string, bytes: number) => Uint8Array; retired?: true }>();
   readonly inputReady = new Set<string>();
   readonly leaseChanges = new Map<string, number>();
   roleChanges = 0;

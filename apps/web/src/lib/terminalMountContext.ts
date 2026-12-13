@@ -119,7 +119,7 @@ export interface TerminalMount {
   readonly reserveCopy: (pane: string) => void;
   readonly mayReserveCopy: () => boolean;
   readonly onOutputGrid: (kind: "resize" | "stamp", apply: () => void) => void;
-  readonly writeOutput: (data: string, replay?: boolean, done?: () => void, view?: boolean, acknowledge?: () => void, mode?: OutputMode) => void;
+  readonly writeOutput: (data: string | Uint8Array, replay?: boolean, done?: () => void, view?: boolean, acknowledge?: () => void, mode?: OutputMode) => void;
   readonly watchedPrompt: (pane: string | null) => boolean;
   readonly showSecret: (pane: string, prompt: string | null) => void;
   readonly retireOutput: () => void;

@@ -1,12 +1,12 @@
 import { useLayoutEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { HerdrSocket } from "./ws.ts";
 import { PaneWaitList } from "./paneWaitList.ts";
-import { MachineSession, type MachineSessionRegistry } from "./machineSession.ts";
+import { MachineSession, type MachineMessage, type MachineSessionRegistry } from "./machineSession.ts";
 import { terminalChord, NO_STICKY_MODIFIERS, type StickyModifiers } from "./keys.ts";
 import type { InputDraft } from "./draft.ts";
 import { FrameGate } from "./inputRow.ts";
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
-import type { ClientRole, ServerMessage } from "../../../../packages/protocol/protocol.ts";
+import type { ClientRole } from "../../../../packages/protocol/protocol.ts";
 import type { ConversationDeltaFrame } from "./conversationStream.ts";
 import type { Settings } from "./settings-model.ts";
 import type { TerminalColors } from "./themes.ts";
@@ -102,7 +102,7 @@ export interface TerminalMountDeps {
   onChatSuggestion: (pane: string, value: string | null) => void;
   onInputRowFrameRef: RefObject<() => void>;
   onRoleAckRef: RefObject<((mode: ClientRole) => void) | undefined>;
-  onServerMessageRef: RefObject<((message: ServerMessage) => void) | undefined>;
+  onServerMessageRef: RefObject<((message: MachineMessage) => void) | undefined>;
   openFileRef: RefObject<((path: string) => void) | null>;
   openWebRef: RefObject<(uri: string, shiftKey: boolean) => boolean>;
   reuseExternalLinkTabRef: RefObject<boolean>;

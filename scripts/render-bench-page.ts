@@ -6,7 +6,7 @@ interface DemoFrame {
 
 interface BenchFixture {
   readonly ready: () => boolean;
-  readonly terminal: (data: string) => void;
+  readonly terminal: (data: string, compressed?: { zstd: string; flow: { stream_id: string; offset: number } }) => void;
 }
 
 declare global {
@@ -39,7 +39,7 @@ export function installRenderFixture({ pane }: { readonly pane: string }): void 
   Reflect.set(window, "WebSocket", Wrapped);
   window.renderBenchFixture = {
     ready: () => emit !== undefined,
-    terminal: (data) => emit?.({ type: "pty-data", pane_id: pane, data }),
+    terminal: (data, compressed) => emit?.({ type: "pty-data", pane_id: pane, data, ...compressed }),
   };
 }
 

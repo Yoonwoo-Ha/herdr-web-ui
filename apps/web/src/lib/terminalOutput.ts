@@ -1,3 +1,4 @@
+import { terminalText } from "../../../../packages/protocol/terminal-zstd.ts";
 import { modifyOtherKeysLevel } from "./keys.ts";
 import { parseOsc52 } from "./osc52.ts";
 import { reserveOsc52Copy, type Osc52Reservation } from "./osc52Clipboard.ts";
@@ -66,7 +67,7 @@ export function createTerminalOutput(m: TerminalMount) {
   // bridge marked `replay` (the screen from before this attach) is presentation history, and a
   // copy request in it was answered when it was new. The flag holds from the frame's write
   // until its callback; xterm's own parser state says whether a replayed OSC is still open.
-  const outputFrames: ({ data: string; replay: boolean; view?: boolean; done?: (() => void) | undefined; acknowledge?: (() => void) | undefined; mode?: OutputMode | undefined; seq: number } | (() => void) | undefined)[] = [];
+  const outputFrames: ({ data: string | Uint8Array; replay: boolean; view?: boolean; done?: (() => void) | undefined; acknowledge?: (() => void) | undefined; mode?: OutputMode | undefined; seq: number } | (() => void) | undefined)[] = [];
   let outputHead = 0;
   let queuedGridActions = 0;
   let writingOutput = false;
@@ -183,7 +184,7 @@ export function createTerminalOutput(m: TerminalMount) {
       queuedGridActions++;
     } else apply();
   };
-  const writeOutput = (data: string, replay = false, done?: () => void, view = false, acknowledge?: () => void, mode?: OutputMode): void => {
+  const writeOutput = (data: string | Uint8Array, replay = false, done?: () => void, view = false, acknowledge?: () => void, mode?: OutputMode): void => {
     const frame = { data, replay, view, done, acknowledge, mode, seq: ++framesReceived };
     outputFrames.push(frame);
     if (!writingOutput) writeNextOutput();
@@ -264,7 +265,7 @@ export function createTerminalOutput(m: TerminalMount) {
       writeFrame = (data, callback) => {
         inFlight++;
         writes++;
-        if (typeof data === "string") written = (written + data).slice(-4096);
+        written = (written + (typeof data === "string" ? data : terminalText(data))).slice(-4096);
         peakInFlight = Math.max(peakInFlight, inFlight);
         write(data, () => { inFlight--; if (heldCallbacks !== null) heldCallbacks.push(callback); else callback(); });
       };

@@ -5,6 +5,7 @@
  * more), and adds the browser's choices: graphemes laid out in xterm's cells, Kitty images kept, the theme's 256-colour
  * palette and pictures as ImageData.
  */
+import type { ParserHooks } from "./hooks.ts";
 import { EnginePool, type EngineLease } from "../../../../../packages/ghostty-wasm/pool.ts";
 import { GhosttyEngine } from "../../../../../packages/ghostty-wasm/engine.ts";
 import { GhosttyModule } from "../../../../../packages/ghostty-wasm/module.ts";
@@ -254,6 +255,35 @@ export class GhosttyVt {
   /** ends a synchronized update the program left open: the next frame shows what it wrote since */
   releaseHold(): void {
     this.engine.releaseHold();
+  }
+
+  /** Complete, unhooked ASCII runs need neither UTF-8 conversion nor the emoji and private-mode scanner. */
+  tryWriteAscii(bytes: Uint8Array, hooks: ParserHooks): boolean {
+    if (this.csi !== CSI_GROUND) return false;
+    const words = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+    let at = 0;
+    for (; at + 4 <= bytes.length; at += 4) {
+      if (words.getUint32(at) & 0x80808080) return false;
+    }
+    for (; at < bytes.length; at++) if (bytes[at]! >= 0x80) return false;
+
+    let lastCsiEnd = 0;
+    for (let esc = bytes.indexOf(0x1b); esc >= 0; esc = bytes.indexOf(0x1b, lastCsiEnd)) {
+      if (bytes[esc + 1] !== 0x5b) return false;
+      let p = esc + 2;
+      while (p < bytes.length && bytes[p]! >= 0x30 && bytes[p]! <= 0x3b) p++;
+      if (p === bytes.length || bytes[p]! < 0x40 || bytes[p]! > 0x7e || hooks.hasPlainCsiFinal(bytes[p]!)) return false;
+      lastCsiEnd = p + 1;
+    }
+    if (lastCsiEnd > 0) this.broken = true;
+    for (let i = bytes.length - 1; i >= lastCsiEnd; i--) {
+      if (bytes[i]! < 0x20) continue;
+      this.afterZwj = false;
+      this.broken = false;
+      break;
+    }
+    this.engine.write(bytes);
+    return true;
   }
 
   write(data: string | Uint8Array): void {

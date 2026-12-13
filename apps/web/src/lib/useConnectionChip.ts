@@ -1,5 +1,5 @@
 import { useCallback, useState, type Dispatch, type SetStateAction } from "react";
-import type { ServerMessage } from "../../../../packages/protocol/protocol.ts";
+import type { MachineMessage } from "./machineSession.ts";
 
 export function useConnectionChip() {
   const [connected, setConnected] = useState(false);
@@ -11,7 +11,7 @@ export function useConnectionChip() {
 }
 
 export function useServerMessageHandler(setOutputStopped: Dispatch<SetStateAction<boolean>>) {
-  const handleServerMessage = useCallback((message: ServerMessage) => {
+  const handleServerMessage = useCallback((message: MachineMessage) => {
     if (message.type === "error" && message.code === "output_stalled") setOutputStopped(true);
   }, []);
   return handleServerMessage;

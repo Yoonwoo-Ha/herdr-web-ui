@@ -1,10 +1,25 @@
-import { expect, it } from "bun:test";
+import { expect, it, spyOn } from "bun:test";
 import { OutputZstd } from "../../apps/host/terminal/output-zstd.ts";
-import { offersZstd, opensZstdStream, TERMINAL_ZSTD, zstdStream } from "./terminal-zstd.ts";
+import { offersZstd, opensZstdStream, TERMINAL_ZSTD, zstdBytes, zstdStream } from "./terminal-zstd.ts";
 
 it("takes only the app's own offer: an older app's missing field and any other codec keep plain frames", () => {
   expect(offersZstd(TERMINAL_ZSTD)).toBe(true);
   for (const other of [undefined, null, "", "gzip", "ZSTD", ["zstd"], { codec: "zstd" }, 1]) expect(offersZstd(other)).toBe(false);
+});
+
+it.skipIf(!("fromBase64" in Uint8Array))("reads compressed bytes without a binary string when the browser has native base64", () => {
+  const server = new OutputZstd();
+  const atob = spyOn(globalThis, "atob");
+  try {
+    const text = "plain output".repeat(100);
+    const wire = server.compressBase64(text);
+    expect(opensZstdStream(wire)).toBe(true);
+    expect(zstdStream()(wire, text.length)).toBe(text);
+    expect(atob).not.toHaveBeenCalled();
+  } finally {
+    atob.mockRestore();
+    server.close();
+  }
 });
 
 it("decodes each frame the server compresses whole on its arrival, byte for byte, in a stream that refers back across frames", () => {
@@ -33,6 +48,18 @@ it("decodes each frame the server compresses whole on its arrival, byte for byte
     server.close();
   }
   expect(sent * 8).toBeLessThan(frames.join("").length);
+});
+
+it("keeps queued output intact across later frames and joins a frame spanning multiple zstd blocks", () => {
+  const server = new OutputZstd();
+  const next = zstdBytes();
+  const frames = ["\uFEFFline\r\n".repeat(100), "한글 🚀\r\n".repeat(16_000), "last\r\n".repeat(100)];
+  try {
+    const queued = frames.map((text) => next(server.compressBase64(text), Buffer.byteLength(text)));
+    expect(queued).toEqual(frames.map((text) => new TextEncoder().encode(text)));
+  } finally {
+    server.close();
+  }
 });
 
 it("refuses a frame that does not decode to the bytes its offset moved by, or that is not zstd, so the app attaches again rather than draw it", () => {

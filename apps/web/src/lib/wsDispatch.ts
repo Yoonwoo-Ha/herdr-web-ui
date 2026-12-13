@@ -1,6 +1,6 @@
 import { ACCOUNT_OPENS_ALL_CAPABILITY } from "../../../../packages/protocol/account-devices-api.ts";
 import type { ServerFeature, ServerMessage } from "../../../../packages/protocol/protocol.ts";
-import { opensZstdStream, zstdStream } from "../../../../packages/protocol/terminal-zstd.ts";
+import { opensZstdStream, terminalText, zstdBytes } from "../../../../packages/protocol/terminal-zstd.ts";
 import { parseWriteStamp } from "../../../../packages/protocol/input-ledger.ts";
 import { inputReady, submitReceipts } from "../../../../packages/protocol/submit.ts";
 import { snapshotTimeoutMs } from "./snapshot.ts";
@@ -27,9 +27,25 @@ export interface Link {
   readonly pendingNotices: Extract<ServerMessage, { type: "device-notice-replay" | "device-notice" }>[];
 }
 
-/** One frame on its way through the steps: the message (a pty-data frame's decoded in place) and what a step found for a later one. */
+type PtyData = Extract<ServerMessage, { type: "pty-data" }>;
+export type TerminalFrame = Omit<PtyData, "data"> & { data: string | Uint8Array };
+const terminalFrames = new WeakMap<PtyData, TerminalFrame>();
+
+export function terminalFrame(message: PtyData): TerminalFrame {
+  return terminalFrames.get(message) ?? message;
+}
+
+function lazyTextFrame(message: PtyData, bytes: Uint8Array): PtyData {
+  const { zstd: _compressed, ...frame } = message;
+  let text: string | undefined;
+  const output = { ...frame, get data() { return text ??= terminalText(bytes); } };
+  terminalFrames.set(output, { ...frame, data: bytes });
+  return output;
+}
+
 interface Frame {
   message: ServerMessage;
+  bytes?: Uint8Array;
   reclaimFit: AttachState | undefined;
   readyPane: string | null;
   wasReady: boolean;
@@ -70,7 +86,7 @@ const STEPS: readonly Step[] = [
     if (output === "retired") return STOP;
     // output that will not decode leaves the terminal unknowable: attach again for a fresh replay
     if (output === "broken") { link.socket.close(); return STOP; }
-    frame.message = output;
+    if (output) frame.bytes = output;
   }),
   on(["pong"], (message, conn, ports) => {
     for (const [paneId, stale] of conn.superseded) if (stale.fence !== null && message.id >= stale.fence) conn.superseded.delete(paneId);
@@ -263,7 +279,9 @@ const STEPS: readonly Step[] = [
     if (link.earlyNoticeOffer && !conn.featuresKnown) link.pendingNotices.push(message);
     return STOP;
   }),
-  every((message, _conn, ports) => { ports.emit(message); }),
+  every((message, _conn, ports, frame) => {
+    ports.emit(frame.bytes && message.type === "pty-data" ? lazyTextFrame(message, frame.bytes) : message);
+  }),
   on(["pane-geometry"], (message, conn, ports, frame) => {
     const reclaimFit = frame.reclaimFit;
     if (reclaimFit && conn.attached.get(message.pane_id) === reclaimFit
@@ -295,9 +313,9 @@ export function dispatchFrame(conn: SocketState, ports: SocketPorts, link: Link,
  * the bytes its offset moved by. A stream the page detached may still have frames in flight; compressed ones of those
  * are dropped, as their decoder went with the pane, and so are those of a stream first seen while its pane is detached.
  */
-function inflate(conn: SocketState, message: Extract<ServerMessage, { type: "pty-data" }>): Extract<ServerMessage, { type: "pty-data" }> | "retired" | "broken" {
-  const { zstd, ...frame } = message;
-  if (!frame.flow) return zstd === undefined ? message : "broken";
+function inflate(conn: SocketState, frame: PtyData): Uint8Array | undefined | "retired" | "broken" {
+  const { zstd } = frame;
+  if (!frame.flow) return zstd === undefined ? undefined : "broken";
   let stream = conn.zstdStreams.get(frame.pane_id);
   if (stream?.stream !== frame.flow.stream_id) {
     stream = { stream: frame.flow.stream_id, offset: 0, ...(conn.attached.has(frame.pane_id) ? {} : { retired: true as const }) };
@@ -305,12 +323,12 @@ function inflate(conn: SocketState, message: Extract<ServerMessage, { type: "pty
   }
   const from = stream.offset;
   stream.offset = frame.flow.offset;
-  if (zstd === undefined) return message;
+  if (zstd === undefined) return;
   if (stream.retired) return "retired";
   try {
-    if (!stream.next && opensZstdStream(zstd)) stream.next = zstdStream();
+    if (!stream.next && opensZstdStream(zstd)) stream.next = zstdBytes();
     if (!stream.next) throw new Error("compressed output before its stream began");
-    return { ...frame, data: stream.next(zstd, frame.flow.offset - from) };
+    return stream.next(zstd, frame.flow.offset - from);
   } catch {
     conn.zstdStreams.delete(frame.pane_id);
     return "broken";

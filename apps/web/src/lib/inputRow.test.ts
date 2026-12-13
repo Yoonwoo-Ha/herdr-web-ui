@@ -248,6 +248,26 @@ describe("FrameGate", () => {
   const OPEN = "\u001b[?2026h";
   const CLOSE = "\u001b[?2026l";
 
+  test("tracks synchronized updates and history paints across compressed bytes and plain frames", () => {
+    const bytes = new TextEncoder();
+    const gate = new FrameGate();
+    expect(gate.enqueue(bytes.encode("한글\x1b[31m\x1b[?2026h"), true).boundary).toBe(false);
+    expect(gate.enqueue("red\x1b[?20", true).boundary).toBe(false);
+    expect(gate.enqueue(bytes.encode("26l"), true)).toMatchObject({ boundary: true, synchronized: true, whole: true });
+    expect(gate.enqueue(bytes.encode("\x1b[0m\x18\x1b[!p"), true)).toMatchObject({ boundary: false, historyPaint: true });
+    expect(gate.enqueue("\x1b[?9001l", true)).toMatchObject({ boundary: true, whole: true });
+  });
+
+  test("finds frame controls at every byte offset in a subarray", () => {
+    const encoder = new TextEncoder();
+    for (let pad = 0; pad < 8; pad++) {
+      const bytes = encoder.encode("unused" + " ".repeat(pad) + OPEN + "body\x1b[?2026\x1al");
+      const gate = new FrameGate();
+      expect(gate.enqueue(bytes.subarray(6), true).boundary).toBe(false);
+      expect(gate.enqueue(CLOSE, true).synchronized).toBe(true);
+    }
+  });
+
   test("reads a frame only once its synchronized block has closed, however a read cut it", () => {
     const gate = new FrameGate();
     const first = gate.enqueue(`${OPEN}\u001b[1;1Hhalf`, true);

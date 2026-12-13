@@ -101,3 +101,41 @@ compression context until the window has moved past it, so someone who can make 
 print chosen guesses in that span and who sees that viewer's frame sizes (the relay, or the network
 on a direct path) could learn from which guesses compress better. SSH's compression has the same
 exposure for the same terminal output.
+
+## Browser output
+
+The socket checks each decompressed frame's byte count before it notifies listeners. The pane
+receives those bytes directly. Other socket listeners can still read the same text through
+`message.data`. The socket decodes it on first access.
+
+When both parsers are between sequences and no picture is pending, the terminal can pass ASCII
+text and complete, unhooked CSI sequences straight to libghostty. A partial sequence, Unicode,
+a private mode or a registered hook takes the usual parser path. Both paths use the same write
+queue and acknowledge output after parsing.
+
+### Output benchmark
+
+Chromium 157 on Linux, DOM renderer, compared with `b0fac6fd59`. Each entry is the median and
+range of 32 runs after four warmups. Both builds ran in the same browser in alternating order.
+The CPU metric uses renderer main-thread time per decimal MB of uncompressed text. The gap is
+the longest interval between animation callbacks in each run.
+
+| Output | CPU before | CPU after | Gap before, ms | Gap after, ms |
+| --- | ---: | ---: | ---: | ---: |
+| `seq 1 200000`, ms/MB | 41.74 (36.66–52.69) | 38.45 (35.76–47.38) | 31.25 (29.10–34.00) | 31.70 (29.80–38.50) |
+| Styled redraw, ms/MB | 28.08 (25.72–36.77) | 26.79 (22.82–32.15) | 21.60 (20.00–23.60) | 20.60 (19.40–23.20) |
+| 32 one-byte echoes, ms total | 30.15 (24.61–41.39) | 30.49 (21.34–40.48) | 16.80 (16.70–21.10) | 16.80 (16.70–17.00) |
+
+The new path used less CPU in 28 of 32 sequence runs. The median gap on that workload grew by
+0.45 ms, the 95th percentile rose from 33.90 to 34.20 ms, and the maximum rose from 34.00 to
+38.50 ms. The median gap shrank by 1 ms on redraws. Redraw CPU and echo results varied too much
+to call a speedup.
+Separate profiles showed zstd decompression and WASM parsing still taking much of the sequence
+work. The echo profile showed row reads and painting.
+
+Build the baseline with `bun scripts/demo-build.ts /tmp/pty-before` at the commit above, then run
+`OVIS_TEST_RENDERER=dom bun scripts/pty-output-bench.ts /tmp/pty-before` on the candidate.
+Set `PTY_PROFILE=1` for a separate sampling run. The demo sends 40 KiB chunks through the host
+compressor before timing and replays them through the page's socket. It checks the final text,
+marker and write count on every run. Timing includes the demo probe and excludes compression,
+network delay and keyboard input.

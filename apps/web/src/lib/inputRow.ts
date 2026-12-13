@@ -53,6 +53,12 @@ type GateParse = "ground" | "can" | "can-esc" | "can-csi" | "can-bang" | "esc" |
 /** Maximum CSI parameters tracked by the frame gate. */
 const XTERM_MAX_CSI_PARAMS = 32;
 
+function mayContainFrameControl(word: number): boolean {
+  // Map 0x18..0x1b to zero, then test for a zero byte in any lane.
+  const group = (word & 0xfcfcfcfc) ^ 0x18181818;
+  return ((group - 0x01010101) & ~group & 0x80808080) !== 0;
+}
+
 /**
  * herdr wraps each frame it draws in a synchronized-update block (`CSI ? 2026 h` … `l`, including
  * combined private-mode switches such as `CSI ? 25;2026 h`). xterm 6 holds its drawing until a
@@ -116,21 +122,27 @@ export class FrameGate {
     this.paramSub = false;
   }
 
-  enqueue(data: string, geometry: boolean): FrameStamp {
+  enqueue(data: string | Uint8Array, geometry: boolean): FrameStamp {
     let syncWhole = false;
     let paintWhole = false;
     let stalePaintClose = false;
     let historyPaint = this.painting;
     let synchronizedOutput = this.open;
     const groundJump = /[\x18\x1a\x1b]/g;
+    const words = typeof data === "string" ? null : new DataView(data.buffer, data.byteOffset, data.length);
     for (let i = 0; i < data.length; i++) {
       if (this.parse === "ground") {
-        groundJump.lastIndex = i;
-        const found = groundJump.exec(data);
-        if (found === null) break;
-        i = found.index;
+        if (typeof data === "string") {
+          groundJump.lastIndex = i;
+          const found = groundJump.exec(data);
+          if (found === null) break;
+          i = found.index;
+        } else {
+          while (i + 4 <= data.length && !mayContainFrameControl(words!.getUint32(i))) i += 4;
+          if (i === data.length) break;
+        }
       }
-      const code = data.charCodeAt(i);
+      const code = typeof data === "string" ? data.charCodeAt(i) : data[i]!;
       if (code === 0x18) {
         this.resetParser();
         this.parse = "can";

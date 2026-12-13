@@ -1,5 +1,6 @@
-import { afterEach, expect, jest, test } from "bun:test";
+import { afterEach, expect, jest, spyOn, test } from "bun:test";
 import { GhosttyTerminal } from "./terminal.ts";
+import { GhosttyEngine } from "../../../../../packages/ghostty-wasm/engine.ts";
 import { GhosttyVt } from "./vt.ts";
 import { NO_PREDICTION, type PredictionPatch, type PredictStatus } from "../terminalInput/predict.ts";
 import { dispatch, fixture } from "../terminalInput/testDom.test.ts";
@@ -71,6 +72,54 @@ async function framedTerminal(cols: number, rows: number, { holds = false } = {}
     since: (ms: number) => drawn.filter((frame) => frame.t - start >= ms),
   };
 }
+
+test("passes plain and styled bytes to the engine unchanged and still intercepts split hooks", async () => {
+  const t = await framedTerminal(40, 4);
+  const { term } = t;
+  const write = spyOn(GhosttyEngine.prototype, "write");
+  try {
+    const encoder = new TextEncoder();
+    const plain = encoder.encode("one\r\ntwo\r\n");
+    const styled = encoder.encode("\x1b[32mgreen\x1b[0m");
+    const seen: string[] = [];
+    term.parser.registerCsiHandler({ final: "n" }, () => { seen.push("query"); return true; });
+    term.parser.registerOscHandler(52, (data) => { seen.push(data); return true; });
+    term.write(plain);
+    term.write(styled);
+    term.write(encoder.encode("\x1b[6n\x1b]52;c;"));
+    term.write(encoder.encode("QQ==\x07"));
+    t.until(64);
+    expect(seen).toEqual(["query", "c;QQ=="]);
+    expect(term.buffer.active.getLine(2)?.translateToString(true)).toBe("green");
+    expect(write.mock.calls[0]?.[0] === plain).toBe(true);
+    expect(write.mock.calls[1]?.[0] === styled).toBe(true);
+  } finally {
+    write.mockRestore();
+    term.dispose();
+  }
+});
+
+test("keeps split modes, UTF-8 and emoji layout across direct byte writes", async () => {
+  const t = await framedTerminal(40, 4);
+  const { term } = t;
+  try {
+    const encoder = new TextEncoder();
+    const wide = encoder.encode("한");
+    term.write(encoder.encode("\x1b[?20"));
+    term.write(encoder.encode("27h"));
+    term.write("क्ष");
+    term.write(encoder.encode("1"));
+    term.write("\ufe0f\u20e3");
+    term.write(wide.subarray(0, 1));
+    term.write(wide.subarray(1));
+    term.write(encoder.encode("X"));
+    t.until(64);
+    expect(term.buffer.active.getLine(0)?.translateToString(true)).toBe("क्ष1️⃣한X");
+    expect(term.buffer.active.cursorX).toBe(7);
+  } finally {
+    term.dispose();
+  }
+});
 
 test("a synchronized frame whose close arrived before the hold's timeout is drawn whole, however late its parse runs", async () => {
   const t = await framedTerminal(40, 12, { holds: true });
