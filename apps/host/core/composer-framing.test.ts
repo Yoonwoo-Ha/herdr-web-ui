@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HerdrError } from "../herdr/client.ts";
 import { PendingInputError } from "../panes/pending-input.ts";
+import { typingLeases } from "../terminal/typing-lease.ts";
 import { closeBackslash, createSubmitText, pendingFault, pendingText, showsLive, submitFraming } from "./composer.ts";
 
 let root: string;
@@ -50,6 +51,8 @@ beforeEach(() => {
 
 afterEach(() => {
   listener.stop(true);
+  // The lost paste reply leaves this fake pane's writes uncertain until a fresh attach.
+  typingLeases.fresh("w:p1");
   if (socketBefore === undefined) delete process.env["HERDR_SOCKET"];
   else process.env["HERDR_SOCKET"] = socketBefore;
   rmSync(root, { recursive: true, force: true });
