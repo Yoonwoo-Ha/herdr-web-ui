@@ -16,6 +16,7 @@ import { ACCOUNT_PCS_CHANGED_EVENT } from "../account/myPcs.ts";
 import type { PcOpenReason } from "./pcPick.ts";
 import { ACCOUNT_SESSION_EVENT } from "../../../../../packages/account/store.ts";
 import { pcName, type PcNameSources } from "../pcNames.ts";
+import type { RosterStore } from "../rosterStore.ts";
 import { machineWithPaneStatus } from "../snapshot.ts";
 import { CarrierDownError, type EventSourceLike, type Transport, type WebSocketLike } from "../transport.ts";
 import { failureOf, type RelayFailure } from "./shellState.ts";
@@ -650,11 +651,16 @@ export function currentOtherPcs(): OtherPcs | null {
 }
 
 /** The other PCs' rows of the list installed when the app mounted (none outside the hosted app). */
-export function useOtherPcRows() {
+export function useOtherPcRows(store: RosterStore) {
   const [pcs] = useState(currentOtherPcs);
-  const others = useSyncExternalStore(pcs?.subscribe ?? noSubscription, pcs?.rows ?? (() => NO_ROWS));
-  const pagePc = useSyncExternalStore(pcs?.subscribe ?? noSubscription, pcs?.pagePc ?? (() => null));
-  return { others, pagePc };
+  useEffect(() => {
+    if (!pcs) return;
+    const sync = () => store.setOthers(pcs.rows());
+    const stop = pcs.subscribe(sync);
+    sync();
+    return stop;
+  }, [pcs, store]);
+  return useSyncExternalStore(pcs?.subscribe ?? noSubscription, pcs?.pagePc ?? (() => null));
 }
 
 /**

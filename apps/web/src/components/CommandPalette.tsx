@@ -12,6 +12,7 @@ import type { DirectoryListing, HerdrPane, PluginActions, SessionSnapshot, TabIn
 import type { Machine } from "../../../../packages/protocol/machines.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { knownStatus, STATUS_WORD } from "../lib/status.ts";
+import { useRosterMachines } from "../lib/rosterStore.ts";
 import { useSidebarActivity } from "../lib/sidebarActivity.tsx";
 import { zoomMode } from "../lib/layoutMap.ts";
 import type { AppActions, PaneView } from "../lib/actions.ts";
@@ -167,7 +168,8 @@ export function paletteUse(id: string): TelemetryAction | undefined {
   return PALETTE_ACTIONS[id];
 }
 
-export function CommandPalette({ open, initialQuery = "", onClose, machines, onSelect, snapshot, online, selectedPaneId, view, actions, watching = false }: CommandPaletteProps) {
+export function CommandPalette({ open, initialQuery = "", onClose, machines: listed, onSelect, snapshot, online, selectedPaneId, view, actions, watching = false }: CommandPaletteProps) {
+  const machines = useRosterMachines(listed, open);
   const t = useT();
   const { settings } = useSettings();
   const firstLines = useSyncExternalStore(subscribeTabLabels, shownTabLabels, shownTabLabels);

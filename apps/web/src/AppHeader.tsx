@@ -30,8 +30,7 @@ import type { useFilePanels } from "./lib/useFilePanels.ts";
 import type { HerdrIdentity } from "../../../packages/protocol/machines.ts";
 import type { usePaneLens, usePaneViewPicks } from "./lib/usePaneLens.ts";
 import type { alertsBell } from "./lib/alertsBell.ts";
-import type { headerCrumb } from "./lib/headerCrumb.ts";
-import type { TabPosition } from "./lib/headerSessions.ts";
+import { SessionSummaryContext, type SessionSummary, type TabPosition } from "./lib/headerSessions.ts";
 import type { AppActions } from "./lib/actions.ts";
 import type { useHerdrPrefixKeys } from "./lib/herdrKeys.ts";
 import type { useMediaQuery } from "./lib/useMediaQuery.ts";
@@ -159,7 +158,6 @@ export interface AppHeaderProps {
   selectedWorkspace: ReturnType<typeof useSelectedLayout>["selectedWorkspace"];
   targetHerdr: HerdrIdentity | undefined;
   shownHerdr: HerdrIdentity | undefined;
-  selectedTitle: string | null;
   selectedAgent: NonNullable<NonNullable<ReturnType<typeof useSelectedPane>["selectedPane"]>["agent"]> | null;
   terminalAttach: boolean;
   view: ReturnType<typeof usePaneLens>["view"];
@@ -172,7 +170,6 @@ export interface AppHeaderProps {
   session: ReturnType<typeof useSessionStats>;
   sessionLines: ReturnType<typeof sessionMenuLines> | null;
   sessionShort: string[];
-  crumb: ReturnType<typeof headerCrumb> | null;
   position: (TabPosition & { words: string }) | null;
   actions: AppActions;
   herdrPrefixWaiting: ReturnType<typeof useHerdrPrefixKeys>;
@@ -188,18 +185,16 @@ export interface AppHeaderProps {
   closeMore: MoreMenu["closeMore"];
   moreGroup: MoreMenu["group"];
   closeMoreGroup: MoreMenu["closeGroup"];
-  moreWaiting: number;
   groupItems: RowMenuItem[];
-  moreItems: RowMenuItem[];
+  moreItems: (summary: SessionSummary) => RowMenuItem[];
   chatShown: boolean;
   preloadFiles: () => void;
   phoneTabRow: boolean;
   workspaceTabCount: number;
   stripInHeader: boolean;
   statusBarShown: boolean;
-  waitingDot: boolean;
-  moreLabel: string;
-  moreCrumbPath: string | null;
+  showWaiting: boolean;
+  moreBase: string;
   moreCrumbGoal: string | null;
   filesBeside: boolean;
   toggleFiles: () => void;
@@ -213,14 +208,17 @@ export function AppHeader({
   settings, resolvedTheme, auth, selectedMachineId, selectedMachine, snapshot, viewOnly, health, localFreshness, terminalPeek, note, drawerOpen, setDrawerOpen,
   toggleDrawerByButton, secondTapOfOpening, wideScreen, sidebarCollapsed, setSidebarCollapsed, peekToggleRef, peekToggleHandlers, openPalette, renameRequest,
   clearRenameRequest, closeTabRequest, clearCloseTabRequest, addPcTo, paneActionsRef, filesDocked, guideShown, drawerHead, picks, selectPane, selectedPane,
-  selectedWorkspace, targetHerdr, shownHerdr, selectedTitle, selectedAgent, terminalAttach, view, pressPane, setView, alertsOffDot, headerConnection, chipConnected,
-  connWord, session, sessionLines, sessionShort, crumb, position, actions, herdrPrefixWaiting, pcSwitch, shortcutTitle, isSheetWidth, tabsInHeader, tabSheet,
-  toggleTabSheet, closeTabSheet, more, toggleMore, closeMore, moreGroup, closeMoreGroup, moreWaiting, groupItems, moreItems, chatShown, preloadFiles, phoneTabRow,
-  workspaceTabCount, stripInHeader, statusBarShown, waitingDot, moreLabel, moreCrumbPath, moreCrumbGoal, filesBeside, toggleFiles,
+  selectedWorkspace, targetHerdr, shownHerdr, selectedAgent, terminalAttach, view, pressPane, setView, alertsOffDot, headerConnection, chipConnected,
+  connWord, session, sessionLines, sessionShort, position, actions, herdrPrefixWaiting, pcSwitch, shortcutTitle, isSheetWidth, tabsInHeader, tabSheet,
+  toggleTabSheet, closeTabSheet, more, toggleMore, closeMore, moreGroup, closeMoreGroup, groupItems, moreItems, chatShown, preloadFiles, phoneTabRow,
+  workspaceTabCount, stripInHeader, statusBarShown, showWaiting, moreBase, moreCrumbGoal, filesBeside, toggleFiles,
   fapAvailable = false, fapOpen = false, onToggleFap
 }: AppHeaderProps) {
   const t = useT();
-  const moreButton = (
+  const moreButton = <SessionSummaryContext.Consumer>{({ waiting }) => {
+    const waitingDot = showWaiting && waiting > 0;
+    const moreLabel = waitingDot ? `${moreBase} · ${t("{count} waiting for you", { count: waiting })}` : moreBase;
+    return (
     <span className="header-more">
       <button
         type="button"
@@ -233,9 +231,10 @@ export function AppHeader({
       >
         <Ellipsis />
       </button>
-      {waitingDot ? <span className="header-more-dot is-waiting" data-count={moreWaiting} aria-hidden="true" /> : alertsOffDot && <span className="header-more-dot" aria-hidden="true" />}
+      {waitingDot ? <span className="header-more-dot is-waiting" data-count={waiting} aria-hidden="true" /> : alertsOffDot && <span className="header-more-dot" aria-hidden="true" />}
     </span>
-  );
+    );
+  }}</SessionSummaryContext.Consumer>;
   return (
     <>
       <header className={`app-header is-zoned${chatShown ? " is-chat" : ""}${stripInHeader && !phoneTabRow ? " has-tab-row" : ""}${phoneTabRow && stripInHeader ? " has-phone-tabs" : ""}`}>
@@ -305,13 +304,14 @@ export function AppHeader({
               <ChevronDown aria-hidden="true" />
             </button>}
           </div>
-        ) : note !== null ? null : selectedPane && crumb && drawerHead ? (
+        ) : note !== null ? null : selectedPane ? (
+          <SessionSummaryContext.Consumer>{({ title, crumb }) => crumb && (drawerHead ? (
           <DrawerHeadTitle machine={crumb.machine} workspace={crumb.workspace} connection={headerConnection} watching={viewOnly(selectedMachineId)} pcSwitch={pcSwitch} />
-        ) : selectedPane && crumb ? (
+        ) : (
           <div className={`context${headerConnection === null ? "" : " has-connection"}${tabsInHeader && selectedWorkspace && !guideShown ? " has-tabs" : ""}`} title={crumb.tooltip}>
             <div className="context-title">
               {selectedAgent && <AgentMark agent={selectedAgent} size={18} />}
-              <span className="context-title-text" role="group" aria-label={[selectedAgent ? agentName(selectedAgent) : null, crumb.fullContext].filter((part) => part !== null).join(" · ")}>{selectedTitle}</span>
+              <span className="context-title-text" role="group" aria-label={[selectedAgent ? agentName(selectedAgent) : null, crumb.fullContext].filter((part) => part !== null).join(" · ")}>{title}</span>
               {position && <span className="context-position" title={position.words}>
                 <span aria-hidden="true">{position.index}/{position.count}</span>
                 <span className="visually-hidden">{position.words}</span>
@@ -341,6 +341,7 @@ export function AppHeader({
               </div>
             )}
           </div>
+          ))}</SessionSummaryContext.Consumer>
         ) : (
           <><Brand /><span className="machine-context-name">{machineTitle(selectedMachine, selectedMachineId)}</span></>
         )}
@@ -386,7 +387,7 @@ export function AppHeader({
           {!guideShown && <ConnectionChip
             connected={chipConnected}
             word={connWord}
-            quiet={((headerConnection === "reconnecting" || headerConnection === "failed") && note === null && ((crumb !== null && !stripInHeader) || (phoneTabRow && stripInHeader))) || statusBarShown}
+            quiet={((headerConnection === "reconnecting" || headerConnection === "failed") && note === null && ((selectedPane !== null && !stripInHeader) || (phoneTabRow && stripInHeader))) || statusBarShown}
             title={[chipConnected ? null : connWord, shownHerdr ? (shownHerdr.runtime === "herdr-core" ? t("herdr-core {version} · protocol {protocol}", { version: shownHerdr.version, protocol: shownHerdr.protocol }) : t("herdr {version} · protocol {protocol}", { version: shownHerdr.version, protocol: shownHerdr.protocol })) : null].filter((part) => part !== null).join(" · ") || undefined}
           />}
           {selectedMachineId !== "local"
@@ -401,20 +402,20 @@ export function AppHeader({
         </div>
         </div>
       </header>
-      {more && (
+      {more && <SessionSummaryContext.Consumer>{(waiting) => (
         <RowMenu
           anchor={more.anchor}
           title={t("More")}
-          header={crumb && (moreCrumbPath !== null || moreCrumbGoal !== null) ? (
+          header={waiting.crumb && ((!statusBarShown && waiting.crumb.path !== null) || moreCrumbGoal !== null) ? (
             <div className="header-more-crumb">
-              {moreCrumbPath !== null && <span className="header-more-path">{moreCrumbPath}</span>}
+              {!statusBarShown && waiting.crumb.path !== null && <span className="header-more-path">{waiting.crumb.path}</span>}
               {moreCrumbGoal !== null && <span>{moreCrumbGoal}</span>}
             </div>
           ) : undefined}
-          items={moreItems}
+          items={moreItems(waiting)}
           onClose={closeMore}
         />
-      )}
+      )}</SessionSummaryContext.Consumer>}
       {moreGroup && groupItems.length > 0 && <RowMenu anchor={moreGroup.anchor} title={t(moreGroup.kind === "find" ? "Find…" : "Pane and tab…")} items={groupItems} onClose={closeMoreGroup} />}
     </>
   );

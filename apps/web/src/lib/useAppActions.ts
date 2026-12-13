@@ -47,6 +47,7 @@ export interface AppActionInputs {
   selectedPane: ReturnType<typeof useSelectedPane>["selectedPane"];
   reorderCoordinator: ReturnType<typeof useRosterLoader>["reorderCoordinator"];
   load: ReturnType<typeof useRosterLoader>["load"];
+  afterTabCreate: ReturnType<typeof useRosterLoader>["afterTabCreate"];
   settings: ReturnType<typeof useSettings>["settings"];
   updateSettings: ReturnType<typeof useSettings>["update"];
   resolvedTheme: ReturnType<typeof useSettings>["resolvedTheme"];
@@ -105,7 +106,7 @@ export interface AppActionInputs {
 
 /** The app's actions (keys, palette, menus, the sidebar) over App's state, built once per change of what they read. */
 export function useAppActions({
-  selectPane, snapshotRef, selectedPaneId, selectedMachineId, selectedPane, reorderCoordinator, load, settings, updateSettings, resolvedTheme, setView, view,
+  selectPane, snapshotRef, selectedPaneId, selectedMachineId, selectedPane, reorderCoordinator, load, afterTabCreate, settings, updateSettings, resolvedTheme, setView, view,
   terminalPeek, endPeek, setDrawerOpen, setSidebarCollapsed, openSidebarFilter, paneControls, paneActionsRef, setNewSessionMachineId, setNewTab, setNewSessionOpen,
   setSessionHistory, setWorktreeFor, tabStripMounted, appLayout, requestRename, requestCloseTab, selectionRef, movingPanes, selectTarget, selectTargetRef, picks,
   machinesRef, followPaneMove, moveRefused, layoutRefused, openPalette, lenses, setFindRequest, setSettingsSection, setSettingsOpen, setUpdateRemote, addPcFocusReturn,
@@ -222,7 +223,7 @@ export function useAppActions({
           ahead?.drop();
           throw reason;
         }
-        void load();
+        afterTabCreate(() => !machinesRef.current.find((machine) => machine.id === found.machineId)?.snapshot?.panes.some((pane) => pane.pane_id === created.pane_id));
         const still = selectionStill(asked, selectionRef.current);
         ahead?.handTo(found.machineId, created.pane_id, still);
         if (still) selectTargetRef.current(found.machineId, created.pane_id);
@@ -328,7 +329,7 @@ export function useAppActions({
       renameTabOf: auth?.role === "watch" || guideShown ? null : askTabOf(requestRename),
       closeTabOf: auth?.role === "watch" || guideShown ? null : askTabOf(requestCloseTab),
     }),
-    [closeOffered, tabCloseOffered, requestCloseTab, requestRename, auth?.role, guideShown, revealFiles, canReopenPanel, reopenClosedPanel, selectPane, selectTarget, selectedPaneId, selectedPane?.own_tab, selectedMachineId, appLayout, reorderCoordinator, tabStripMounted, setView, view, terminalPeek, endPeek, updateSettings, resolvedTheme, canSignOut, lock, bell.run, enableNotifications, load, layoutRefused, moveRefused, lenses, openSidebarFilter, selectedSearchable, requestSearch, split, soloSlot, settings.webLinks, settings.sidebarBackgroundWorkspaces, openWebPage],
+    [closeOffered, tabCloseOffered, requestCloseTab, requestRename, auth?.role, guideShown, revealFiles, canReopenPanel, reopenClosedPanel, selectPane, selectTarget, selectedPaneId, selectedPane?.own_tab, selectedMachineId, appLayout, reorderCoordinator, tabStripMounted, setView, view, terminalPeek, endPeek, updateSettings, resolvedTheme, canSignOut, lock, bell.run, enableNotifications, load, afterTabCreate, layoutRefused, moveRefused, lenses, openSidebarFilter, selectedSearchable, requestSearch, split, soloSlot, settings.webLinks, settings.sidebarBackgroundWorkspaces, openWebPage],
   );
   return actions;
 }

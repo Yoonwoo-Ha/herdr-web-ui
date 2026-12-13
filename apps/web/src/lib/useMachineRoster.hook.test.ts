@@ -50,6 +50,7 @@ describe("roster and health polling beside the event stream", () => {
     onDisconnect(listener: () => void) { disconnectListeners.add(listener); return () => { disconnectListeners.delete(listener); }; },
   };
   let eventSocket: MachineEventSocket;
+  let afterTabCreate: ReturnType<typeof useRosterLoader>["afterTabCreate"];
   let pendingChanged: (pending: readonly PendingKey[]) => void;
   const machineSessions = { get: () => ({ socket: eventSocket }), closeAll: noop } as unknown as MachineSessionRegistry;
   let healthUp: boolean;
@@ -72,6 +73,7 @@ describe("roster and health polling beside the event stream", () => {
     const loader = useRosterLoader({ locked, healthFailing, lockedRef, refetchTimer, loadHealth, rosterIn: noop, setMachines, setMachineRosterLoaded: noop, setLocked: noop,
       setError: (value) => { errorShown = typeof value === "function" ? value(errorShown) : value; },
       setCarrierLost: (value) => { carrierLost = typeof value === "function" ? value(carrierLost) : value; } });
+    afterTabCreate = loader.afterTabCreate;
     said = loader.rosterConnection; saids.push(said);
     useRosterEvents({
       ...loader, locked, machineSessions, onPaneMoved: noop, receivePreferencesRef: { current: noop }, onRoster: noop,
@@ -144,6 +146,25 @@ describe("roster and health polling beside the event stream", () => {
   }
   async function healthyStream() { await stream("opened"); await stream([local()]); }
   const counts = () => [ROSTER_READ, "/api/health", "/api/health?scope=bridge"].map((path) => reads.filter((read) => read === path).length);
+
+  it("reads a new tab immediately without a stream, and only if still missing after a push had time to arrive", async () => {
+    await act(async () => afterTabCreate(() => true));
+    expect(counts()[0]).toBe(1);
+    await healthyStream();
+    const before = counts()[0]!;
+    let missing = true;
+    afterTabCreate(() => missing);
+    await advance(100);
+    missing = false;
+    await advance(400);
+    expect(counts()[0]).toBe(before);
+    afterTabCreate(() => true);
+    afterTabCreate(() => false);
+    await advance(499);
+    expect(counts()[0]).toBe(before);
+    await advance(1);
+    expect(counts()[0]).toBe(before + 1);
+  });
 
   describe("a resume reconnect of the relay carrier", () => {
     const rosterReads = () => reads.filter((read) => read === ROSTER_READ).length;

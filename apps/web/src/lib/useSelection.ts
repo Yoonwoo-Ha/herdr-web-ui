@@ -8,6 +8,7 @@ import { pageSearch } from "./pageQuery.ts";
 import type { TerminalPeek } from "./terminalPeek.ts";
 import { markSelection, type SelectionMark } from "./selectionMark.ts";
 import { paneAfterClose } from "./paneAfterClose.ts";
+import { useRosterSelection, type RosterStore } from "./rosterStore.ts";
 import { lastViewedPane, rememberViewedPane } from "./lastViewedPane.ts";
 import type { PaneView } from "./actions.ts";
 import type { Translate } from "./i18n.ts";
@@ -338,9 +339,14 @@ export function useNotificationTargets({ machinesRef, selectTargetRef, selection
   return { takeNotificationTarget, takeNotificationTargetRef };
 }
 
-export function useSelectedPane({ snapshot, selectedPaneId }: { snapshot: Machine["snapshot"]; selectedPaneId: string | null }) {
-  const selectedPane = snapshot?.panes.find((pane) => pane.pane_id === selectedPaneId) ?? null;
-  return { selectedPane };
+export function useSelectedPane({ store, selectedMachineId, snapshot, selectedPaneId }: {
+  store: RosterStore;
+  selectedMachineId: string;
+  snapshot: Machine["snapshot"];
+  selectedPaneId: string | null;
+}) {
+  const pane = snapshot?.panes.find((pane) => pane.pane_id === selectedPaneId) ?? null;
+  return { selectedPane: useRosterSelection(store, selectedMachineId, pane) };
 }
 
 export function useSelectedLayout({ selectedPane, snapshot, drawerOpen, selectedMachineId, selectedPaneId, setSelectedPaneId, setAutoSelected }: {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type RefObject, type SetStateAction } from "react";
 import type { DevicePairedEvent, DeviceRemovedEvent, Machine, MachineEvent, PendingKey, RelayPairingRequest, RemotePairingRequest } from "../../../../packages/protocol/machines.ts";
 import type { ServerMessage } from "../../../../packages/protocol/protocol.ts";
 import { useDesktopRoster } from "./account/useDesktopRoster.ts";
@@ -6,6 +6,7 @@ import { ApiError } from "@ovis/sdk/host";
 import { authenticate, fetchMachines, paneSessionsMoving, verifySourceBoot } from "./api.ts";
 import { observePaneSessions, paneSessionEvents } from "./liveSessions.ts";
 import { passingFolder, recentDirectories } from "./recent-directories.ts";
+import { RosterStore, sameData } from "./rosterStore.ts";
 import { keepRosterFeed } from "./rosterFeed.ts";
 import { MachineSessionRegistry } from "./machineSession.ts";
 import { receiveSeen } from "./seenFinishes.ts";
@@ -45,44 +46,7 @@ export function rosterLinkAfter(link: RosterLink, update: RosterStreamUpdate): R
   return link.open ? { open: false, before: link.before } : link;
 }
 
-/**
- * Structural equality for JSON-shaped roster/health records (plain objects, arrays, primitives,
- * treating omitted and `undefined` object fields as equal without allocating `JSON.stringify`).
- */
-export function sameData(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (a === null || b === null || typeof a !== "object" || typeof b !== "object") {
-    return typeof a === "number" && typeof b === "number" && Number.isNaN(a) && Number.isNaN(b);
-  }
-  const aIsArray = Array.isArray(a);
-  if (aIsArray !== Array.isArray(b)) return false;
-  if (aIsArray) {
-    const arrA = a as readonly unknown[];
-    const arrB = b as readonly unknown[];
-    if (arrA.length !== arrB.length) return false;
-    for (let i = 0; i < arrA.length; i += 1) {
-      if (!sameData(arrA[i], arrB[i])) return false;
-    }
-    return true;
-  }
-  const objA = a as Record<string, unknown>;
-  const objB = b as Record<string, unknown>;
-  let countA = 0;
-  for (const key in objA) {
-    if (!Object.prototype.hasOwnProperty.call(objA, key)) continue;
-    const valA = objA[key];
-    if (valA === undefined) continue;
-    countA += 1;
-    if (!Object.prototype.hasOwnProperty.call(objB, key) || !Object.prototype.propertyIsEnumerable.call(objB, key)) return false;
-    if (!sameData(valA, objB[key])) return false;
-  }
-  let countB = 0;
-  for (const key in objB) {
-    if (!Object.prototype.hasOwnProperty.call(objB, key)) continue;
-    if (objB[key] !== undefined) countB += 1;
-  }
-  return countA === countB;
-}
+export { sameData } from "./rosterStore.ts";
 type PaneStatus = Extract<ServerMessage, { type: "pane-status" }>;
 
 const REFETCH_DEBOUNCE_MS = 500;
@@ -91,8 +55,10 @@ const HIDDEN_PANE_STATUS_BATCH_MS = 250;
 export function useRosterState(desktopDrive = false) {
   const [machineSessions] = useState(() => new MachineSessionRegistry());
   useEffect(() => () => machineSessions.closeAll(), [machineSessions]);
-  const [roster, setMachines] = useState<Machine[]>([]);
-  const { others, pagePc } = useOtherPcRows();
+  const [store] = useState(() => new RosterStore(currentOtherPcs()?.rows()));
+  const pagePc = useOtherPcRows(store);
+  useSyncExternalStore(store.subscribe, store.structure, store.structure);
+  const { roster, others, setMachines } = store;
   const { own, desktopAccountVisible } = useDesktopRoster(roster, desktopDrive);
   const machines = useMemo<Machine[]>(() => {
     // a PC the page's PC only lets this device watch is listed once, as the tree this device opens itself
@@ -101,7 +67,7 @@ export function useRosterState(desktopDrive = false) {
     return withOtherPcs(own.filter((pc) => !(pc.view_only === true && trees.has(pc.relay?.server_id ?? pc.server_id ?? ""))), others, pagePc);
   }, [own, others, pagePc]);
   const [machineRosterLoaded, setMachineRosterLoaded] = useState(false);
-  return { machineSessions, machines, setMachines, machineRosterLoaded, setMachineRosterLoaded, desktopAccountVisible };
+  return { machineSessions, machines, store, setMachines, machineRosterLoaded, setMachineRosterLoaded, desktopAccountVisible };
 }
 
 /**
@@ -126,8 +92,10 @@ export function useRecentFolderMemory({ machines }: { machines: Machine[] }) {
   }, [machines]);
 }
 
-export function useMachinesRef({ machines }: { machines: Machine[] }) {
-  const machinesRef = useRef(machines); machinesRef.current = machines;
+export function useMachinesRef({ machines, store }: { machines: Machine[]; store: RosterStore }) {
+  const listed = useRef(machines);
+  listed.current = machines;
+  const machinesRef = useMemo(() => ({ get current() { return store.machines(listed.current); } }), [store]);
   return { machinesRef };
 }
 
@@ -160,7 +128,7 @@ export function useRosterLoader({ locked, healthFailing, rosterIn, setMachines, 
   refetchTimer: RefObject<number | null>;
 }) {
   const ledger = useRef(new RosterLedger());
-  const stream = useRef({ open: false, localConnected: false });
+  const stream = useRef({ open: false, localConnected: false, polling: false });
   const polling = useRef<((readNow: boolean) => void) | null>(null);
   const [link, setLink] = useState<RosterLink>({ open: false, before: false });
   // reads failed on a reconnecting carrier: the header says Reconnecting, and the PC's row waits CARRIER_GRACE_MS from
@@ -174,7 +142,7 @@ export function useRosterLoader({ locked, healthFailing, rosterIn, setMachines, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const rosterConnection: HeaderConnection = useHeaderConnection({ scope: "roster", reportedBy: "roster", connected: link.open, connectedBefore: link.before, outputStopped: false });
-  const onRosterStream = useCallback((update: RosterStreamUpdate) => {
+  const onRosterStream = useCallback((update: RosterStreamUpdate, pollingOnly = false) => {
     setLink((previous) => rosterLinkAfter(previous, update));
     // a roster pushed over the carrier proves it is back, though no read has got through: on a busy PC the PC's own
     // news overtakes every read (RosterLedger), and the lost carrier would be told on long after its return
@@ -184,8 +152,8 @@ export function useRosterLoader({ locked, healthFailing, rosterIn, setMachines, 
     if (Array.isArray(update)) stream.current.localConnected = localConnectedIn(update);
     // Every opening, a switch from SSE to the terminal socket included, waits for its own first
     // roster (each subscription sends one at once) rather than trusting the last transport's.
-    else if (update === "opened") stream.current = { open: true, localConnected: false };
-    else stream.current = { open: false, localConnected: false };
+    else if (update === "opened") stream.current = { open: true, localConnected: false, polling: pollingOnly };
+    else stream.current = { open: false, localConnected: false, polling: false };
     const slow = stream.current.open && stream.current.localConnected;
     const reread = update === "opened" && carrierDown.current !== null;
     // Repeated pushed rosters must not postpone the backstop.
@@ -199,7 +167,7 @@ export function useRosterLoader({ locked, healthFailing, rosterIn, setMachines, 
   }, [healthFailing]);
   useEffect(() => {
     if (locked !== true) return;
-    stream.current = { open: false, localConnected: false };
+    stream.current = { open: false, localConnected: false, polling: false };
     polling.current?.(true);
   }, [locked]);
   const loadRef = useRef<() => Promise<void>>(async () => {});
@@ -288,16 +256,20 @@ export function useRosterLoader({ locked, healthFailing, rosterIn, setMachines, 
     };
   }, [load, loadHealth]);
 
+  const afterCreate = useRef(new Set<() => boolean>());
   const refetchWanted = useRef({ full: false, plain: false });
-  const scheduleRefetch = useCallback((full = false) => {
-    refetchWanted.current[full ? "full" : "plain"] = true;
+  const scheduleRefetch = useCallback((full = false, missing?: () => boolean) => {
+    if (missing) afterCreate.current.add(missing);
+    else refetchWanted.current[full ? "full" : "plain"] = true;
     if (refetchTimer.current !== null) return;
     refetchTimer.current = window.setTimeout(() => {
       refetchTimer.current = null;
       const wanted = refetchWanted.current;
       refetchWanted.current = { full: false, plain: false };
       const fullRead = wanted.full && recovery.current.size > 0;
-      if (lockedRef.current !== true && (fullRead || wanted.plain)) void read(fullRead);
+      const missingTab = [...afterCreate.current].some((missing) => missing());
+      afterCreate.current.clear();
+      if (lockedRef.current !== true && (fullRead || wanted.plain || missingTab)) void read(fullRead);
     }, REFETCH_DEBOUNCE_MS);
   }, [read]);
 
@@ -305,7 +277,12 @@ export function useRosterLoader({ locked, healthFailing, rosterIn, setMachines, 
     if (refetchTimer.current !== null) window.clearTimeout(refetchTimer.current);
     carrierBack();
   }, [carrierBack]);
-  return { ledger, recovery, reorderCoordinator, load, scheduleRefetch, onRosterStream, rosterConnection };
+  const afterTabCreate = useCallback((missing: () => boolean) => {
+    if (!missing()) return;
+    if (stream.current.open && !stream.current.polling) scheduleRefetch(false, missing);
+    else void load();
+  }, [load, scheduleRefetch]);
+  return { ledger, recovery, reorderCoordinator, load, afterTabCreate, scheduleRefetch, onRosterStream, rosterConnection };
 }
 
 /** The rows a roster's answer leaves shown over `previous` (RosterLedger), the same list when they equal it. */
@@ -317,7 +294,7 @@ function shownAfter(previous: Machine[], answer: RosterAnswer): Machine[] {
 export function useRosterEvents({ onPaneMoved, machineSessions, locked, onRosterStream, receivePreferencesRef, ledger, recovery, onRoster, reorderCoordinator, setMachines, rosterIn, setMachineRosterLoaded, machinesRef, onPaneStatus, onPaneExited, onTerminalsLost, followFocusRef, selectionRef, splitShownRef, splitRef, pendingLink, selectionHint, setSelectedPaneId, setNotificationViewTarget, setTerminalPeek, setAutoSelected, scheduleRefetch, preferencesResubscribedRef, preferencesDisconnectedRef, preferencesClosedRef, dropIn, chime, setPairedNotices, setRelayPairings, setRemotePairings, setRemovedNotices, setPendingKeys, getTakeNotificationTargetRef }: {
   machineSessions: MachineSessionRegistry;
   locked: boolean | null;
-  onRosterStream: (update: RosterStreamUpdate) => void;
+  onRosterStream: (update: RosterStreamUpdate, pollingOnly?: boolean) => void;
   receivePreferencesRef: RefObject<ReturnType<typeof usePreferencesSync>["receive"]>;
   ledger: RefObject<RosterLedger>;
   recovery: RefObject<Set<string>>;
@@ -514,9 +491,11 @@ export function useRosterEvents({ onPaneMoved, machineSessions, locked, onRoster
       reorderCoordinator.roster(withOtherPcs(pageRoster(machinesRef.current)), { kind: "event" });
     });
     // the same feed as another PC's row: the socket's events, then the stream, then the roster read in their place
+    let pollingOnly = false;
     const stop = keepRosterFeed(machineSessions.get("local").socket, getTransport(), {
       ledger: ledger.current,
-      opened: () => { flushPaneStatuses(); onRosterStream("opened"); preferencesResubscribedRef.current(); },
+      polling: (on) => { pollingOnly = on; },
+      opened: () => { flushPaneStatuses(); onRosterStream("opened", pollingOnly); preferencesResubscribedRef.current(); },
       // lost (the browser reconnects by itself): a shared-settings save waits for that instead of retrying
       lost: () => { setRemotePairings([]); flushPaneStatuses(); onRosterStream("lost"); preferencesDisconnectedRef.current(); },
       // the browser gave up on it (a proxy's 502 during a restart): a save nobody refused stops waiting for

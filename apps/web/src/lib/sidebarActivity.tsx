@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Machine } from "../../../../packages/protocol/machines.ts";
 import type { AgentStatus, HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import type { SeenFinish, SeenPresentation } from "../../../../packages/protocol/seen.ts";
@@ -8,12 +8,18 @@ import { conversationFinishEvidence } from "./panePresentation.ts";
 import { fetchBridgeHealth } from "./api.ts";
 
 export interface SidebarActivity {
-  seqs(machineId: string): ReadonlyMap<string, number>;
-  status(machineId: string, pane: Pick<HerdrPane, "pane_id" | "agent_status" | "background_wait" | "finish_id" | "turn_failed">): AgentStatus | undefined;
+  seqs: (machineId: string) => ReadonlyMap<string, number>;
+  status: (machineId: string, pane: Pick<HerdrPane, "pane_id" | "agent_status" | "background_wait" | "finish_id" | "turn_failed">) => AgentStatus | undefined;
 }
 const NO_SEQS: ReadonlyMap<string, number> = new Map();
-const SidebarActivityContext = createContext<SidebarActivity>({ seqs: () => NO_SEQS, status: (_machineId, pane) => shownStatus(pane, null) });
-export const SidebarActivityProvider = SidebarActivityContext.Provider;
+const defaultActivity: SidebarActivity = { seqs: () => NO_SEQS, status: (_machineId, pane) => shownStatus(pane, null) };
+const SidebarActivityContext = createContext(defaultActivity);
+const StatusContext = createContext(defaultActivity.status);
+export const useSidebarStatus = () => useContext(StatusContext);
+export function SidebarActivityProvider({ value, children }: { value: SidebarActivity | undefined; children?: ReactNode }) {
+  if (!value) return children;
+  return <SidebarActivityContext.Provider value={value}><StatusContext.Provider value={value.status}>{children}</StatusContext.Provider></SidebarActivityContext.Provider>;
+}
 export const useSidebarActivity = (): SidebarActivity => useContext(SidebarActivityContext);
 
 interface MachineSeen { epoch: string; record: SeenRecord }
@@ -255,12 +261,12 @@ export function useSidebarActivityState(machines: readonly Machine[], selectedMa
     if (!sameSeen(seenRef.current, next)) setSeen(next);
   }, [machines, selectedMachineId, presentedPaneId, panePresence, pageVisible]);
 
+  const status = useMemo<SidebarActivity["status"]>(() => (machineId, pane) => {
+    const epoch = epochsByMachine.get(machineId);
+    const kept = seen.get(machineId);
+    return shownStatus(pane, epoch && kept?.epoch === epoch ? kept.record : null);
+  }, [epochsByMachine, seen]);
   return useMemo<SidebarActivity>(() => ({
-    seqs: (machineId) => seqsByMachine.get(machineId) ?? NO_SEQS,
-    status: (machineId, pane) => {
-      const epoch = epochsByMachine.get(machineId);
-      const kept = seen.get(machineId);
-      return shownStatus(pane, epoch && kept?.epoch === epoch ? kept.record : null);
-    },
-  }), [epochsByMachine, seqsByMachine, seen]);
+    seqs: (machineId) => seqsByMachine.get(machineId) ?? NO_SEQS, status,
+  }), [seqsByMachine, status]);
 }

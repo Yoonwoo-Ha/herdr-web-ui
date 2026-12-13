@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type MutableRefObject } from "react";
+import { createContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, type MutableRefObject } from "react";
 import type { Machine } from "../../../../packages/protocol/machines.ts";
 import type { AgentStatus, HerdrPane, PaneInfo, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
 import { rosterPanes } from "./dagPane.ts";
+import type { HeaderCrumb } from "./headerCrumb.ts";
 import { knownStatus } from "./status.ts";
 import { nativeModalOver, useFocusTrap } from "./useFocusTrap.ts";
 
@@ -21,6 +22,14 @@ export function tabPosition(roster: Roster, selectedPaneId: string | null): TabP
   const index = tabs.findIndex((tab) => tab.tab_id === selected.tab_id);
   return tabs.length < 2 || index < 0 ? null : { index: index + 1, count: tabs.length };
 }
+
+export interface SessionSummary {
+  title: string | null;
+  crumb: HeaderCrumb | null;
+  waiting: number;
+  openNext: (() => void) | null;
+}
+export const SessionSummaryContext = createContext<SessionSummary>({ title: null, crumb: null, waiting: 0, openNext: null });
 
 export interface SessionCounts {
   waiting: number;
