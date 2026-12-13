@@ -2,7 +2,7 @@ import { Visualization } from "./Visualization.tsx";
 import { createContext, Fragment, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { BookOpen, Check, CircleDot, Copy, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, Globe, ImageOff, Info, Lightbulb, Maximize2, MessageSquareWarning, OctagonAlert, TriangleAlert, WrapText } from "lucide-react";
 
-import { foldCode, healStreamingMarkdown, mathNestsTooDeep, parseInline, parseMarkdown, type InlineNode, LIST_NUMBER_LIMIT, type ListBlock, type MarkdownBlock } from "../../../../packages/protocol/markdown.ts";
+import { foldCode, healStreamingMarkdown, mathNestsTooDeep, parseInline, parseMarkdown, type InlineNode, LIST_NUMBER_LIMIT, type ListBlock, type MarkdownBlock, tableCellBreaks } from "../../../../packages/protocol/markdown.ts";
 import { parseCachedMarkdown } from "../lib/markdownCache.ts";
 import { splitStreamingMarkdownBlocks } from "../lib/markdownStreamBlocks.ts";
 import "./MarkdownStream.css";
@@ -504,11 +504,22 @@ function CodeBlock({ language, value, state }: { language: string; value: string
   );
 }
 
+/**
+ * Whether a table cell's `<br>` breaks its line (tableCellBreaks): on for text Ovis parses itself (`Markdown`: Chat and
+ * the agent's words elsewhere), where an escaped `\<br>` and `&lt;br&gt;` still read as written. Off for a file's
+ * Preview (ParsedMarkdown, CommonMark), whose cells already hold those decoded to a plain `<br>`.
+ */
+const TableCellBreaksContext = createContext(false);
+
 function TableBlock({ block }: { block: Extract<MarkdownBlock, { type: "table" }> }) {
   const t = useT();
   const [copied, setCopied] = useState<"md" | "csv" | null>(null);
+  // a cell's <br> breaks its line here, as shown and as copied
+  const breaks = useContext(TableCellBreaksContext);
+  const header = useMemo(() => breaks ? block.header.map(tableCellBreaks) : block.header, [breaks, block.header]);
+  const rows = useMemo(() => breaks ? block.rows.map((row) => row.map(tableCellBreaks)) : block.rows, [breaks, block.rows]);
   const copy = async (format: "md" | "csv"): Promise<void> => {
-    const text = format === "md" ? tableToMarkdown(block.header, block.rows) : tableToCsv(block.header, block.rows);
+    const text = format === "md" ? tableToMarkdown(header, rows) : tableToCsv(header, rows);
     const ok = await copyText(text);
     if (!ok) return;
     setCopied(format);
@@ -517,8 +528,8 @@ function TableBlock({ block }: { block: Extract<MarkdownBlock, { type: "table" }
   return (
     <div className="markdown-table-card">
       <div className="markdown-table-wrap">
-        <table><thead><tr>{block.header.map((cell, cellIndex) => <th key={cellIndex}><Inline nodes={cell} /></th>)}</tr></thead>
-          <tbody>{block.rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, cellIndex) => <td key={cellIndex}><Inline nodes={cell} /></td>)}</tr>)}</tbody>
+        <table><thead><tr>{header.map((cell, cellIndex) => <th key={cellIndex}><Inline nodes={cell} /></th>)}</tr></thead>
+          <tbody>{rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, cellIndex) => <td key={cellIndex}><Inline nodes={cell} /></td>)}</tr>)}</tbody>
         </table>
       </div>
       <div className="markdown-table-bar">
@@ -706,6 +717,7 @@ export const Markdown = memo(function Markdown({ children, className, html = fal
   const wrapperClass = className === undefined ? "markdown" : `markdown ${className}`;
   return (
     <SkillMatcherContext.Provider value={skills ?? around}>
+      <TableCellBreaksContext.Provider value={true}>
       <div className={wrapperClass} data-streaming={animateStreaming ? "true" : undefined}>
         {useIncremental ? (
           splitBlocks.map((blockSource, index) => (
@@ -721,6 +733,7 @@ export const Markdown = memo(function Markdown({ children, className, html = fal
           <Blocks blocks={blocks!} />
         )}
       </div>
+      </TableCellBreaksContext.Provider>
     </SkillMatcherContext.Provider>
   );
 });

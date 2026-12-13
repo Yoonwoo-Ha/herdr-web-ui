@@ -342,6 +342,34 @@ function lineAt(lines: string[], index: number): string {
 function startsTable(lines: string[], index: number): boolean {
   return lineAt(lines, index).includes("|") && isTableSeparator(lineAt(lines, index + 1));
 }
+/** A cell's `<br>`, `<br/>` or `<br />` (any case) with the spaces around it. */
+const CELL_BREAK = /[ \t]*<br\s*\/?>[ \t]*/gi;
+
+/** `value` with each `<br>` a newline, one a backslash escapes (`\<br>`) left as written (charBefore: no lookbehind in the client). */
+function breakLines(value: string): string {
+  return value.replace(CELL_BREAK, (match, at: number) => charBefore(value, at + match.indexOf("<")) === "\\" ? match : "\n");
+}
+
+/**
+ * A table cell's `<br>` as the line break it is on GitHub: a row cannot hold a newline, so agents write one to stack
+ * values in a cell. Applied to the parsed cell, in its text only (bold, emphasis, strikethrough, a link's or a file's
+ * label), so the cell's own Markdown still reads; a code span and math keep it as written. The parse itself is left as
+ * it was: readers that match an answer against a screen (codex-screen-match.ts) see the cell as the agent wrote it.
+ */
+export function tableCellBreaks(nodes: readonly InlineNode[]): InlineNode[] {
+  return nodes.map((node): InlineNode => {
+    switch (node.type) {
+      case "text": {
+        const value = breakLines(node.value);
+        return value === node.value ? node : { ...node, value };
+      }
+      case "strong": case "em": case "del": case "link": case "file": return { ...node, children: tableCellBreaks(node.children) };
+      case "image": return { ...node, fallback: tableCellBreaks(node.fallback) };
+      case "code": case "math": return node;
+    }
+  });
+}
+
 function parseTable(lines: string[], start: number, within = 0): { block: MarkdownBlock; next: number } {
   const header = cells(lineAt(lines, start)).map((cell) => parseInline(cell));
   let index = start + 2;

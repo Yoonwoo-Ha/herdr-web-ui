@@ -27,7 +27,9 @@ function inlinePlain(nodes: readonly InlineNode[]): string {
 }
 
 function escapeMarkdownCell(cell: string): string {
-  return cell.replace(/\r\n?|\n/g, " ").trim().replace(/[\\|`*_[\]~<>]/g, "\\$&");
+  // a line break in a cell (the <br> it was written with, tableCellBreaks) goes back as <br>, one that starts or ends
+  // the cell included: each line is trimmed and escaped, the cell as a whole is not trimmed past its breaks
+  return cell.split(/\r\n?|\n/).map((line) => line.trim().replace(/[\\|`*_[\]~<>]/g, "\\$&")).join("<br>");
 }
 
 export function tableToMarkdown(header: readonly (readonly InlineNode[])[], rows: readonly (readonly (readonly InlineNode[])[])[]): string {
@@ -42,7 +44,9 @@ export function tableToMarkdown(header: readonly (readonly InlineNode[])[], rows
 }
 
 function escapeCsvCell(cell: string): string {
-  const cleaned = cell.replace(/\r?\n/g, " ").trim();
+  // a cell's line breaks stay, inside its quotes, one that starts or ends it included: a spreadsheet takes them as
+  // lines of one cell. Each line is trimmed, as a cell with no break was.
+  const cleaned = cell.split(/\r\n?|\n/).map((line) => line.trim()).join("\n");
   if (/[",\r\n]/.test(cleaned)) return `"${cleaned.replace(/"/g, '""')}"`;
   return cleaned;
 }

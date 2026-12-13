@@ -44,3 +44,19 @@ describe("tableCopy", () => {
     );
   });
 });
+
+describe("tableCopy, a cell's line break", () => {
+  it("copies back as <br> in Markdown, each line escaped, and stays a line inside the CSV cell's quotes", () => {
+    const header: InlineNode[][] = [[{ type: "text", value: "a\nb" }]];
+    const rows: InlineNode[][][] = [[[{ type: "strong", children: [{ type: "text", value: "1*\n2" }] }]]];
+    expect(tableToMarkdown(header, rows)).toBe("| a<br>b |\n| --- |\n| 1\\*<br>2 |");
+    expect(tableToCsv(header, rows)).toBe('"a\nb"\n"1*\n2"');
+  });
+
+  it("keeps a break that starts or ends a cell, and trims each line as a cell with no break was", () => {
+    const header: InlineNode[][] = [[{ type: "text", value: "\nleading" }], [{ type: "text", value: "trailing \n" }], [{ type: "text", value: "  plain  " }]];
+    const rows: InlineNode[][][] = [[[{ type: "text", value: " a \n b " }], [{ type: "text", value: "\n" }], [{ type: "text", value: "x" }]]];
+    expect(tableToMarkdown(header, rows)).toBe("| <br>leading | trailing<br> | plain |\n| --- | --- | --- |\n| a<br>b | <br> | x |");
+    expect(tableToCsv(header, rows)).toBe('"\nleading","trailing\n",plain\n"a\nb","\n",x');
+  });
+});

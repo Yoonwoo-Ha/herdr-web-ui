@@ -1140,6 +1140,8 @@ ol.markdown-list {
   border-bottom: var(--hairline) solid color-mix(in srgb, var(--border) 65%, transparent);
   overflow-wrap: normal;
   text-align: left;
+  /* a cell's <br> is a newline in its text (packages/protocol/markdown.ts tableCellBreaks) */
+  white-space: pre-line;
 }
 
 .markdown th {
