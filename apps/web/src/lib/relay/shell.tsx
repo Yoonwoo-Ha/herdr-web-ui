@@ -618,7 +618,12 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
   let unseenWait: Attempt | null = null;
   // a page left during that wait tries nothing more, even kept whole by the browser (back/forward cache): coming back
   // loads it again (`left`, the pageshow above), which asks the one rule anew
-  window.addEventListener("pagehide", () => { if (unseenWait !== null && last === unseenWait) { cancelAttempt(); left = true; } });
+  window.addEventListener("pagehide", () => {
+    if ((unseenWait !== null && last === unseenWait) || (app === null && opening !== null && last?.approvalPending)) {
+      cancelAttempt();
+      left = true;
+    }
+  });
   // The phone replaces the WebView when choosing another PC. Its original open may be older than a kept fact;
   // carry the carrier it actually has now, never the saved address of one it lost.
   const leavingPc = () => { if (app && transport && last) keepOwnAnswer(transport, last); };

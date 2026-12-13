@@ -53,7 +53,7 @@ async function mountPairing(open: NonNullable<RelayShellMount["open"]>, pc = gen
   const dispose = () => { setTransport(nativeTransport); browser.dispose(); };
   try {
     await mountRelayShell(mount);
-    return { current, markup, mount, destinations, dispose };
+    return { current, markup, mount, destinations, dispose, browser };
   } catch (error) {
     dispose();
     throw error;
@@ -90,7 +90,7 @@ it("T71, P11: a code pairing shows the pending fingerprint until the attempt is 
   }
 });
 
-it.each(["waiting", "unanswered", "expired", "declined"] as const)("T71: code pairing after the encrypted PC reply (%s)", async (outcome) => {
+it.each(["waiting", "return from another app", "Back", "unanswered", "expired", "declined"] as const)("T71: code pairing after the encrypted PC reply (%s)", async (outcome) => {
   const pc = generateKeyPair();
   const serverId = deriveServerId(pc.publicKey);
   const challenge = pairChallenge();
@@ -100,7 +100,7 @@ it.each(["waiting", "unanswered", "expired", "declined"] as const)("T71: code pa
   const failureRender = Promise.withResolvers<void>();
   const socket = Promise.withResolvers<ReturnType<typeof accountOpenPeer>>();
   const proved = Promise.withResolvers<string>();
-  const { current, markup, dispose } = await mountPairing((offer, options) => openRelayTransport(offer, {
+  const { current, markup, dispose, browser, destinations } = await mountPairing((offer, options) => openRelayTransport(offer, {
     ...options,
     socket: () => {
       const peer = accountOpenPeer(pc, {
@@ -132,12 +132,30 @@ it.each(["waiting", "unanswered", "expired", "declined"] as const)("T71: code pa
     if (state.kind === "failed") failureRender.resolve();
   });
   try {
+    if (outcome === "return from another app" || outcome === "Back") browser.setVisibility("visible");
     current().onPair();
     const expected = await proved.promise;
     await pendingRender.promise;
     expect(markup()).toContain(expected);
     if (outcome === "waiting") return;
     const peer = await socket.promise;
+    if (outcome === "Back") {
+      window.dispatchEvent(new Event("pagehide"));
+      expect(peer.readyState).toBe(WebSocket.CLOSED);
+      return;
+    }
+    if (outcome === "return from another app") {
+      browser.setVisibility("hidden");
+      browser.page.dispatchEvent(new Event("visibilitychange"));
+      browser.setVisibility("visible");
+      browser.page.dispatchEvent(new Event("visibilitychange"));
+      expect(peer.readyState).toBe(WebSocket.OPEN);
+      expect(markup()).toContain(expected);
+      current().onCancel();
+      expect(peer.readyState).toBe(WebSocket.CLOSED);
+      expect(destinations).toEqual(["/"]);
+      return;
+    }
     if (outcome === "unanswered") peer.close(4000);
     else await peer.sendFrame({
       type: FrameType.SESSION_ERROR, flags: 0, stream_id: 0,
