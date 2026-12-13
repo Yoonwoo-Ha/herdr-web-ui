@@ -35,10 +35,10 @@ function paint(value: string, colors: Record<string, string>): string {
   throw new Error(`Cannot paint ${value}`);
 }
 
-function mixRule(role: string): { weight: number; base: string } {
-  const match = new RegExp(String.raw`--${role}:\s*color-mix\(in srgb,\s*var\(--accent\)\s*(\d+(?:\.\d+)?)%,\s*var\((--[\w-]+)\)\)`).exec(css);
-  if (!match?.[1] || !match[2]) throw new Error(`Missing color-mix formula for --${role} in styles.css`);
-  return { weight: Number(match[1]) / 100, base: match[2] };
+function mixRule(role: string): { fg: string; weight: number; base: string } {
+  const match = new RegExp(String.raw`--${role}:\s*color-mix\(in srgb,\s*var\((--[\w-]+)\)\s*(\d+(?:\.\d+)?)%,\s*var\((--[\w-]+)\)\)`).exec(css);
+  if (!match?.[1] || !match[2] || !match[3]) throw new Error(`Missing color-mix formula for --${role} in styles.css`);
+  return { fg: match[1], weight: Number(match[2]) / 100, base: match[3] };
 }
 
 describe("theme contrast", () => {
@@ -61,10 +61,9 @@ describe("theme contrast", () => {
       const colors = resolveEntry(blocks, entry.id, entry.mode).resolved;
       const bubbleBgRule = mixRule("bubble-bg");
       const bubbleEdgeRule = mixRule("bubble-edge");
-      const accent = colors["--accent"] ?? "";
       const bg = colors["--bg"] ?? "";
-      const bubbleBg = hex(over(rgb(accent), rgb(colors[bubbleBgRule.base] ?? ""), bubbleBgRule.weight));
-      const bubbleEdge = hex(over(rgb(accent), rgb(colors[bubbleEdgeRule.base] ?? ""), bubbleEdgeRule.weight));
+      const bubbleBg = hex(over(rgb(colors[bubbleBgRule.fg] ?? ""), rgb(colors[bubbleBgRule.base] ?? ""), bubbleBgRule.weight));
+      const bubbleEdge = hex(over(rgb(colors[bubbleEdgeRule.fg] ?? ""), rgb(colors[bubbleEdgeRule.base] ?? ""), bubbleEdgeRule.weight));
 
       for (const role of ["--text-strong", "--text", "--text-dim"] as const) {
         const fg = colors[role] ?? "";

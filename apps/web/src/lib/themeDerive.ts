@@ -127,8 +127,8 @@ function place(seeds: Base16, text: string): { elevated: string; hover: string; 
 }
 
 const NOTICE_TINT = { dark: 0.12, light: 0.06 } as const;
-/** Weight of `--accent` in `:root`'s `--bubble-bg: color-mix(in srgb, var(--accent) 9%, var(--bg))`. */
-export const BUBBLE_TINT = 0.09;
+/** Weight of `--text` in `:root`'s `--bubble-bg: color-mix(in srgb, var(--text) 8%, var(--bg))`. */
+export const BUBBLE_TINT = 0.08;
 
 function fitBubbleAccent(seed: string, bg: string, text: string): string {
   const bgRgb = rgb(bg);
@@ -240,12 +240,10 @@ export function deriveTheme(seeds: Base16): { mode: Mode; vars: Record<RoleName,
   const working = fit(seeds.base0D, statusText);
   const blocked = fit(seeds.base08, statusText);
   const done = fit(seeds.base0B, statusText);
-  // The button's text reads on its fill and on the fill under the pointer: fitted to the first alone it can
-  // drop under its floor on the second.
-  const onFill = [ground(accent, TEXT_FLOOR)];
-  const onBoth = fit(bg, [...onFill, ground(mix(accent, text), TEXT_FLOOR)]);
-  const onPrimary = clears(onBoth, onFill) ? onBoth : fit(bg, onFill);
-  const hovered = [mix(accent, text), mix(accent, bg)].find((fill) => contrast(onPrimary, fill) >= TEXT_FLOOR) ?? accent;
+  // Primary buttons stay neutral ink (text on bg) so accent stays reserved for focus rings, switches, links and dots.
+  const primary = text;
+  const onPrimary = bg;
+  const hovered = [mix(primary, bg), mix(primary, dark ? "#ffffff" : "#000000")].find((fill) => contrast(onPrimary, fill) >= TEXT_FLOOR) ?? primary;
   const statusAlpha = dark ? 0.14 : 0.12;
   const shadow = dark ? "#000000" : text;
 
@@ -254,8 +252,8 @@ export function deriveTheme(seeds: Base16): { mode: Mode; vars: Record<RoleName,
     border: seeds.base02, "border-strong": seeds.base03,
     text, "text-dim": textDim, "text-strong": text,
     accent, "accent-tint": rgba(accent, dark ? 0.13 : 0.1),
-    primary: accent, "primary-hover": hovered, "primary-text": onPrimary,
-    "primary-tint": rgba(accent, dark ? 0.16 : 0.14),
+    primary, "primary-hover": hovered, "primary-text": onPrimary,
+    "primary-tint": rgba(primary, dark ? 0.12 : 0.1),
     "status-idle": fit(seeds.base03, indicator),
     "status-working": working, "status-blocked": blocked, "status-done": done,
     "status-working-tint": rgba(working, statusAlpha), "status-blocked-tint": rgba(blocked, statusAlpha), "status-done-tint": rgba(done, statusAlpha),

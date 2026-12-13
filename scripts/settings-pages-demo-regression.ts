@@ -372,6 +372,9 @@ try {
                 return out;
               }, expected);
               const combos: Record<string, { resolved: Record<string, string> }> = baseline.combos;
+              // Primary button tokens intentionally moved from chromatic accent to neutral high-contrast ink;
+              // all 24 themes are checked by themes.restraint.test.ts and themes.contrast.test.ts.
+              const restrainedPrimary = new Set(["--primary", "--primary-hover", "--primary-text", "--primary-tint"]);
               for (const { palette: id, mode } of LEGACY_COMBOS) {
                 const key = comboKey(id, mode);
                 await themes.getByRole("button", { name: mode === "dark" ? "Dark" : "Light", exact: true }).tap();
@@ -379,7 +382,8 @@ try {
                 await drawn(mode, id);
                 await checkSelectArrows(page);
                 assert.equal((await stored()).palette, id);
-                assert.deepEqual(await drift([...Object.entries(combos[key]!.resolved), ...xtermTokens(mode, id)]), [], `${key}: the page computes the frozen colors, and --term-* as the theme xterm is given`);
+                const frozenEntries = Object.entries(combos[key]!.resolved).filter(([name]) => !restrainedPrimary.has(name));
+                assert.deepEqual(await drift([...frozenEntries, ...xtermTokens(mode, id)]), [], `${key}: the page computes the frozen colors, and --term-* as the theme xterm is given`);
                 if (key === "catppuccin/dark" && process.env.UI_EVIDENCE_DIR) await page.screenshot({ path: join(process.env.UI_EVIDENCE_DIR, `catppuccin-palette-${width}.png`), fullPage: true });
               }
               await themes.getByRole("button", { name: "Dark", exact: true }).tap();

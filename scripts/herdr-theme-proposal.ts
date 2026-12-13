@@ -3,7 +3,7 @@ import { ROLES, SHADOW_GEOMETRY } from "../apps/web/src/lib/themes.ts";
 import type { Mode } from "../apps/web/src/lib/themes.ts";
 import { isHerdrThemeId, KIND, RAW } from "./herdr-themes.ts";
 import type { HerdrThemeId, RawPalette } from "./herdr-themes.ts";
-import { deltaE, fromLab, hex, lab, luminance, mix, over, rgb, rgba } from "../apps/web/src/lib/colorMath.ts";
+import { contrast, deltaE, fromLab, hex, lab, luminance, mix, over, rgb, rgba } from "../apps/web/src/lib/colorMath.ts";
 
 export { contrast, deltaE } from "../apps/web/src/lib/colorMath.ts";
 
@@ -14,14 +14,14 @@ const statusAlpha = (mode: Mode): number => mode === "dark" ? 0.14 : 0.12;
 export const ROLE_DEFAULTS = {
   "bg-input": (r: ThemeRoles) => r["bg-elevated"],
   "text-strong": (r: ThemeRoles) => r.text,
-  "primary-hover": (r: ThemeRoles) => mix(r.primary, r.text),
+  "primary-hover": (r: ThemeRoles) => mix(r.primary, r["bg-panel"]),
   "primary-text": (r: ThemeRoles) => r["bg-panel"],
   "danger-text": (r: ThemeRoles) => r["status-blocked"],
   scrim: (r: ThemeRoles, mode: Mode) => rgba(mode === "dark" ? r.bg : r.text, mode === "dark" ? 0.5 : 0.35),
   "line-number": (r: ThemeRoles) => r["text-dim"],
   "bubble-border": () => "var(--border)",
   "accent-tint": (r: ThemeRoles, mode: Mode) => rgba(r.accent, mode === "dark" ? 0.13 : 0.1),
-  "primary-tint": (r: ThemeRoles, mode: Mode) => rgba(r.primary, mode === "dark" ? 0.16 : 0.14),
+  "primary-tint": (r: ThemeRoles, mode: Mode) => rgba(r.primary, mode === "dark" ? 0.12 : 0.1),
   "status-working-tint": (r: ThemeRoles, mode: Mode) => rgba(r["status-working"], statusAlpha(mode)),
   "status-blocked-tint": (r: ThemeRoles, mode: Mode) => rgba(r["status-blocked"], statusAlpha(mode)),
   "status-done-tint": (r: ThemeRoles, mode: Mode) => rgba(r["status-done"], statusAlpha(mode)),
@@ -31,12 +31,27 @@ export const ROLE_DEFAULTS = {
   "shadow-card": (r: ThemeRoles, mode: Mode) => `${SHADOW_GEOMETRY[mode]["shadow-card"][0]} ${rgba(mode === "dark" ? "#000000" : r.text, mode === "dark" ? 0.35 : 0.07)}`,
 } satisfies Partial<Record<Role, (roles: ThemeRoles, mode: Mode) => string>>;
 
+function neutralInk(color: string, ground: string, mode: Mode): string {
+  const [L, a, b] = lab(rgb(color));
+  const c = Math.hypot(a, b);
+  const scale = c > 0.025 ? 0.025 / c : 1;
+  const na = a * scale, nb = b * scale;
+  let candidate = hex(fromLab([L, na, nb]));
+  const step = mode === "dark" ? 0.02 : -0.02;
+  let l = L;
+  while (contrast(candidate, ground) < 5.5 && l > 0.05 && l < 0.98) {
+    l = Math.max(0.05, Math.min(0.98, l + step));
+    candidate = hex(fromLab([l, na, nb]));
+  }
+  return candidate;
+}
+
 export function mapTheme(id: HerdrThemeId, raw: RawPalette = RAW[id]): ThemeRoles {
   const bg = id === "catppuccin" || id === "vesper" ? raw.surface_dim : raw.panel_bg;
   const roles: ThemeRoles = {
     bg, "bg-panel": raw.panel_bg, "bg-elevated": raw.surface0, "bg-hover": raw.active_row_bg,
     border: raw.surface0, "border-strong": raw.surface1, text: raw.text, "text-dim": raw.subtext0,
-    accent: raw.accent, primary: raw.accent,
+    accent: raw.accent, primary: neutralInk(raw.text, raw.panel_bg, KIND[id]),
     "status-working": raw.blue, "status-blocked": raw.red, "status-done": raw.green,
     "status-idle": raw.overlay1, notice: raw.yellow,
     "term-bg": bg, "term-fg": raw.text, "term-selection": raw.selection_bg, "term-cursor": raw.text,

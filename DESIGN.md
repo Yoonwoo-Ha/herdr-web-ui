@@ -8,7 +8,7 @@ code does not state.
 
 ## 1. Atmosphere & Identity
 
-- The chrome has one colour, the theme's accent: focus, the chosen lens, the terminal cursor and the user's own action (Send, primary buttons). In the sidebar any other colour is a brand mark or a state. In the amber theme agent states never use amber.
+- The chrome stays neutral; the theme's accent is reserved for focus rings, switches, links, small status dots and the terminal cursor, while primary buttons use high-contrast neutral ink (`--primary`). In the sidebar any other colour is a brand mark or a state. In the amber theme agent states never use amber.
 - Messages say only what the person needs now: something to do is one sentence and the control that does it; waiting is one muted phrase in one place; causes stay folded under Details unless they apply, and a known cause is itself the sentence; one situation, one message, one place.
 - Another PC's answer the server will not hold (`apps/host/platform/remote-json.ts`) is said in one of two fixed sentences in the user's language, never with any of the answer, its address or its size.
 - A destructive control looks neutral until it asks to confirm. PC removal is the exception: its danger tint and border show before and after the first click. A hovered danger button keeps its tint and border.
@@ -38,10 +38,10 @@ a `[data-theme][data-palette]` block of `apps/web/src/styles.css`.
 | Text/strong | `--text-strong` | `#f2ebdf` | `#16120d` |
 | Accent | `--accent` | `#f0a830` | `#8c5000` |
 | Accent/tint | `--accent-tint` | `rgba(240, 168, 48, 0.13)` | `rgba(140, 80, 0, 0.1)` |
-| Primary | `--primary` | `#f0a830` | `#c57d12` |
-| Primary/hover | `--primary-hover` | `#f6bb55` | `#d48c1f` |
-| Primary/text | `--primary-text` | `#1b1407` | `#1b1407` |
-| Primary/tint | `--primary-tint` | `rgba(240, 168, 48, 0.16)` | `rgba(197, 125, 18, 0.14)` |
+| Primary | `--primary` | `#e8e0d3` | `#2a251f` |
+| Primary/hover | `--primary-hover` | `#f2ebdf` | `#3d362d` |
+| Primary/text | `--primary-text` | `#181613` | `#faf8f3` |
+| Primary/tint | `--primary-tint` | `rgba(232, 224, 211, 0.12)` | `rgba(42, 37, 31, 0.1)` |
 | Status/idle | `--status-idle` | `#9b9183` | `#685e52` |
 | Status/working | `--status-working` | `#6cb8d6` | `#155a72` |
 | Status/blocked | `--status-blocked` | `#ff7b70` | `#a82323` |
@@ -123,15 +123,15 @@ The glass and alias tokens are expressions over the palette above:
 | Border/hairline active | `--border-hairline-active` | `color-mix(in srgb, var(--text-strong) 22%, transparent)` | `color-mix(in srgb, var(--text-strong) 24%, transparent)` |
 | Pane canvas gutter | `--pane-gutter` | `var(--space-1-5)` | same |
 | Pane card radius | `--pane-card-radius` | `var(--radius-md)` | same |
-| Chat bubble background | `--bubble-bg` | `color-mix(in srgb, var(--accent) 9%, var(--bg))` | same expression |
-| Chat bubble border | `--bubble-edge` | `color-mix(in srgb, var(--accent) 28%, var(--border))` | same expression |
+| Chat bubble background | `--bubble-bg` | `color-mix(in srgb, var(--text) 8%, var(--bg))` | same expression |
+| Chat bubble border | `--bubble-edge` | `color-mix(in srgb, var(--text) 22%, var(--border))` | same expression |
 | Border/input | `--border-input` | `color-mix(in srgb, var(--text-dim) 78%, var(--border-strong))` | same expression |
 | Border/contrast | `--border-contrast` | `var(--border-strong)` | `var(--border-strong)` |
 | Status/reconnecting | `--status-reconnecting` | `var(--notice)` | `var(--notice)` |
 | Marker/idle | `--status-marker-idle` | `var(--text-dim)` | `var(--text-dim)` |
 | Status ink | `--status-ink` | `var(--bg-panel)` | `var(--bg-panel)` |
 | Minimap tick | `--minimap-tick` | `var(--text-dim)` | `var(--text-dim)` |
-| Switch thumb on | `--switch-thumb-on` | `var(--primary)` | `var(--accent)` |
+| Switch thumb on | `--switch-thumb-on` | `var(--accent)` | `var(--accent)` |
 | Switch track | `--switch-track-bg` | `color-mix(in srgb, var(--text) 9%, transparent)` | `color-mix(in srgb, var(--text) 6%, transparent)` |
 | Breathe min opacity | `--breathe-min-opacity` | `0.68` | same |
 | Menu shadow | `--shadow-menu` | `0 8px 24px rgba(0, 0, 0, 0.28)` | `0 8px 24px rgba(40, 32, 22, 0.08)` |

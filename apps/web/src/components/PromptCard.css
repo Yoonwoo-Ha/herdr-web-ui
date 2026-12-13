@@ -496,7 +496,7 @@
   width: var(--icon-size-md);
   height: var(--icon-size-md);
   margin: calc((var(--fs-sm) * var(--lh-base) - var(--icon-size-md)) / 2) 0 0;
-  accent-color: var(--primary);
+  accent-color: var(--accent);
   cursor: inherit;
 }
 

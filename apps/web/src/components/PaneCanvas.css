@@ -47,7 +47,7 @@
 .pane-frame.is-current:not(.is-single) .pane-frame-head {
   background: color-mix(in srgb, var(--text-strong) 4%, var(--surface-card));
 }
-.pane-frame.is-current .pane-frame-head { color: var(--accent); }
+.pane-frame.is-current .pane-frame-head { color: var(--text-strong); }
 .pane-frame.is-current .pane-frame-title { font-weight: var(--fw-selected); }
 @media (prefers-reduced-motion: reduce) {
   .pane-frame { transition: none; }
