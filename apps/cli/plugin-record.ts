@@ -3,7 +3,7 @@
  * or stop takes before it changes the record.
  */
 import { acquireOwnerDirectory, guardPath, type OwnerLease } from "../host/platform/owner-guard.ts";
-import { parseBirth, readProcessBirth } from "../host/platform/process-owner.ts";
+import { parseBirth, readProcessBirth, recordedBirthMatch } from "../host/platform/process-owner.ts";
 import { writeStateDocument } from "../host/platform/state-document.ts";
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { uptime } from "node:os";
@@ -38,7 +38,7 @@ export function recordedServer(pid: number): "ours" | "replaced" | "unrecorded" 
   // a recorded birth alone decides (Linux's carries the boot id): the wall clock can step forward
   // (NTP on a PC without a clock of its own, a resumed VM) and make a live server look older than this boot
   const birth = parseBirth(owner.birth);
-  if (birth !== null && birth.platform === process.platform) return now.state === "unknown" || now.birth.value === birth.value ? "ours" : "replaced";
+  if (birth !== null && birth.platform === process.platform) return recordedBirthMatch(pid, birth, now) === "other" ? "replaced" : "ours";
   if (owner.birth_unknown !== true) return "unrecorded";
   return birthlessReplaced(recordedAt, now.state === "identified" && startedAfter(now.birth.value, recordedAt)) ? "replaced" : "ours";
 }
@@ -58,8 +58,7 @@ export function provenServer(pid: number): boolean {
     const owner = JSON.parse(readFileSync(OWNER_FILE, "utf8")) as { pid?: unknown; birth?: unknown };
     const birth = parseBirth(owner.birth);
     if (owner.pid !== pid || birth === null || birth.platform !== process.platform) return false;
-    const now = readProcessBirth(pid);
-    return now.state === "identified" && now.birth.value === birth.value;
+    return recordedBirthMatch(pid, birth) === "same";
   } catch { return false; }
 }
 

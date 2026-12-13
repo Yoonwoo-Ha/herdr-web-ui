@@ -13,6 +13,8 @@ export interface ProcessRow {
   pid: number; parent: number; path: string | null; commandLine: string | null;
   /** when the process started, in ms since 1970: Windows hands a finished process's number to the next one */
   started?: number;
+  /** `started` came from CIM (the PowerShell table), not the process's handle (process-owner.ts ProcessBirth source) */
+  startedFromCim?: true;
 }
 
 /** A Windows command line as argv: double quotes group, nothing else is special here. */
@@ -64,7 +66,7 @@ export function parseProcessTable(json: string): ProcessRow[] {
     const started = row["Started"];
     return [{
       pid, parent, path: typeof row["ExecutablePath"] === "string" ? row["ExecutablePath"] : null, commandLine: typeof row["CommandLine"] === "string" ? row["CommandLine"] : null,
-      ...(typeof started === "number" ? { started } : {}),
+      ...(typeof started === "number" ? { started, startedFromCim: true as const } : {}),
     }];
   });
 }
@@ -198,6 +200,13 @@ function windowsProcessApi(): WindowsProcessApi | null {
       };
     },
   };
+}
+
+/** When `pid` started, in ms since 1970, through its own handle as the table reads it: undefined when this user cannot open it. */
+export function windowsProcessStarted(pid: number, api: WindowsProcessApi | null = windowsProcessApi()): number | undefined {
+  const handle = api?.open(pid) ?? null;
+  if (handle === null) return undefined;
+  try { return handle.started(); } finally { handle.close(); }
 }
 
 /** The native read when there is one, else (or when it fails) PowerShell's; `command` replaces both. */

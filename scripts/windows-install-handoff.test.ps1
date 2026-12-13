@@ -80,12 +80,17 @@ function Write-ServerRecord($Dir, [int]$ProcessId, [DateTime]$Birth) {
     @{ pid = $ProcessId; birth = @{ platform = 'win32'; value = ([DateTimeOffset]$Birth).ToUnixTimeMilliseconds() } } |
         ConvertTo-Json -Compress | Set-Content -LiteralPath (Join-Path $Dir 'server.owner')
 }
-function Get-Process { param([int]$Id) if ($state.births.ContainsKey($Id)) { @{ Id = $Id } } }
+# 'cim hour off': the handle gives the time the start recorded (StartTime) and CIM one an hour off, as for a process
+# started in the hour repeated as daylight saving time ends; elsewhere only CIM answers, as for an older record
+function Get-Process {
+    param([int]$Id)
+    if ($state.births.ContainsKey($Id)) { if ($state.cimHourOff) { @{ Id = $Id; StartTime = $state.births[$Id] } } else { @{ Id = $Id } } }
+}
 function Get-CimInstance {
     param($Class, $Filter)
     if ($Filter -match '^ProcessId=(\d+)$') {
         $birth = $state.births[[int]$Matches[1]]
-        if ($birth) { return @{ CreationDate = $birth } }
+        if ($birth) { return @{ CreationDate = $(if ($state.cimHourOff) { $birth.AddHours(1) } else { $birth }) } }
     }
     if ($Filter -eq 'SessionId <> 0') { @{ Name = 'explorer.exe'; SessionId = 1 } }
 }
@@ -181,12 +186,12 @@ set "HERDR_PLUGIN_STATE_DIR=%USERPROFILE%\.local\state\ovis"
 '@
     $failures = @(foreach ($case in 'compiled plugin', 'standalone core', 'custom shim', 'foreign listener', 'stale record', 'wrong birth',
         'refused stop', 'build fails', 'compiled build fails', 'start fails', 'unhealthy start', 'beta channel', 'beta build', 'active beta', 'inactive beta',
-        'plugin no service', 'core no service', 'shell stable', 'shell beta', 'newer compiled release') {
+        'plugin no service', 'core no service', 'shell stable', 'shell beta', 'newer compiled release', 'cim hour off') {
         Remove-Item -LiteralPath $marker, $releaseManifest, $betaBuild, (Join-Path $appState 'update-channel'),
             (Join-Path $config 'env'), (Join-Path $pluginState 'server.pid'), (Join-Path $updates 'current.json'), $shim -Force -ErrorAction SilentlyContinue
         $state = @{ old = $true; new = $false; foreign = $case -in 'foreign listener', 'stale record', 'wrong birth', 'start fails'
             refuseStop = $case -eq 'refused stop'; failBuild = $case -in 'build fails', 'compiled build fails'; unhealthy = $case -eq 'unhealthy start'
-            plugin = $compiledRoot; births = @{} }
+            plugin = $compiledRoot; births = @{}; cimHourOff = $case -eq 'cim hour off' }
         $oldState = $pluginState
         $env:OVIS_RUNTIME = 'herdr'
         $env:OVIS_REF = 'beta/v0.5.14-beta.8'

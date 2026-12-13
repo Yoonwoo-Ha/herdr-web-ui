@@ -21,7 +21,7 @@
  */
 
 import { sameSocket } from "../../packages/hc/test-session.ts";
-import { parseBirth, readProcessBirth } from "../host/platform/process-owner.ts";
+import { parseBirth, readProcessBirth, recordedBirthMatch } from "../host/platform/process-owner.ts";
 import { defaultStateDir } from "../host/platform/update-state.ts";
 import { fleetPreview } from "../host/platform/preview.ts";
 import { COMPILED, entryCommand, ROOT as SERVER_ROOT } from "../host/platform/entries.ts";
@@ -275,8 +275,8 @@ function descriptorMatchesLiveProcess(pid: number, recordedBirth: unknown): bool
   if (recordedBirth === undefined) return true;
   const birth = parseBirth(recordedBirth);
   if (birth === null || birth.platform !== process.platform) return false;
-  const now = readProcessBirth(pid);
-  return now.state !== "absent" && (now.state !== "identified" || now.birth.value === birth.value);
+  const now = recordedBirthMatch(pid, birth);
+  return now === "same" || now === "unknown";
 }
 
 /** Bound herdr socket from a live bridge descriptor matching `targetPort` (covers standalone / systemd `ovis-server serve`). */

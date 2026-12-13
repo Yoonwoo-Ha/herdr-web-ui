@@ -1,6 +1,6 @@
 import { expect, it } from "bun:test";
 
-import { nativeProcessRows, type WindowsProcessApi } from "./windows-processes.ts";
+import { nativeProcessRows, type WindowsProcessApi, windowsProcessStarted } from "./windows-processes.ts";
 
 interface FakeProcess { pid: number; parent: number; started: number; commandLine: string | null; listedParent?: number }
 
@@ -67,6 +67,31 @@ it("reads again a command line that could not be read, and only that one", () =>
   const rows = nativeProcessRows(api, known);
   expect(reads).toEqual([102]);
   expect(rows?.find((row) => row.pid === 102)?.commandLine).toBe("omo.exe");
+});
+
+it("reads one process's creation time through one handle it always closes, listing nothing (#6529)", () => {
+  const calls = { list: 0, opened: [] as number[], closed: 0, other: 0 };
+  let failing = false;
+  const api: WindowsProcessApi = {
+    list: () => { calls.list++; return [{ pid: 101, parent: 4 }]; },
+    open: (pid) => {
+      calls.opened.push(pid);
+      if (pid !== 101) return null;
+      return {
+        started: () => { if (failing) throw new Error("GetProcessTimes failed"); return 1_001; },
+        parent: () => { calls.other++; return 4; },
+        path: () => { calls.other++; return null; },
+        commandLine: () => { calls.other++; return null; },
+        close: () => { calls.closed++; },
+      };
+    },
+  };
+  expect(windowsProcessStarted(101, api)).toBe(1_001);
+  expect(windowsProcessStarted(999, api), "a process it cannot open").toBeUndefined();
+  failing = true;
+  expect(() => windowsProcessStarted(101, api)).toThrow("GetProcessTimes failed");
+  expect(calls).toEqual({ list: 0, opened: [101, 999, 101], closed: 2, other: 0 });
+  expect(windowsProcessStarted(101, null), "no Windows API off Windows").toBeUndefined();
 });
 
 it("reads again a number Windows handed on to a new process", () => {

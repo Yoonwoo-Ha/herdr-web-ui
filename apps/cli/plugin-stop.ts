@@ -1,7 +1,7 @@
 /**
  * `ovis stop`, and how a stop tells this plugin's server from another process.
  */
-import { parseBirth } from "../host/platform/process-owner.ts";
+import { parseBirth, recordedBirthMatch, type ProcessBirth } from "../host/platform/process-owner.ts";
 import { ENTRIES, entryCommand } from "../host/platform/entries.ts";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
@@ -130,12 +130,12 @@ function pidReused(pid: number): number {
 }
 
 /** The owner record start wrote for `pid` on Windows: its creation time, or that it has none, and when it was written. */
-function recordedWindowsOwner(pid: number): { birth: number | null; birthless: boolean; recordedAt: number } | null {
+function recordedWindowsOwner(pid: number): { birth: ProcessBirth | null; birthless: boolean; recordedAt: number } | null {
   try {
     const owner = JSON.parse(readFileSync(OWNER_FILE, "utf8")) as { pid?: unknown; birth?: unknown; birth_unknown?: unknown };
     if (owner.pid !== pid) return null;
     const birth = parseBirth(owner.birth);
-    return { birth: birth?.platform === "win32" ? Number(birth.value) : null, birthless: owner.birth_unknown === true, recordedAt: statSync(OWNER_FILE).mtimeMs };
+    return { birth: birth?.platform === "win32" ? birth : null, birthless: owner.birth_unknown === true, recordedAt: statSync(OWNER_FILE).mtimeMs };
   } catch { return null; }
 }
 
@@ -156,13 +156,17 @@ async function stopInTurn(dependencies: StopDependencies): Promise<number> {
     // folder runs this stop: herdr plugin update builds the new version in a new one while the old server runs on.
     const record = recordedWindowsOwner(pid);
     const birth = record?.birth ?? null;
+    // the native table's time is the handle's, its PowerShell fallback's CIM's: recordedBirthMatch compares like with like
+    const match = birth !== null && owner?.started !== undefined
+      ? recordedBirthMatch(pid, birth, { state: "identified", birth: { platform: "win32", value: String(owner.started), source: owner.startedFromCim ? "cim" : "handle" } })
+      : null;
     const identified = owner?.started !== undefined && (birth !== null
-      ? owner.started === birth
+      ? match === "same"
       : owner.started <= recordedAt && startedByThisPlugin(owner.path ?? "", windowsArgv(owner.commandLine ?? "")));
     // what recordedServer calls replaced, where the start goes on: a creation time recorded and read that differ, or a
     // record without one that is from before this boot or older than the process that holds the pid. An unread table proves nothing
     const reused = birth !== null
-      ? owner?.started !== undefined && owner.started !== birth
+      ? match === "other"
       : record?.birthless === true && owner?.started !== undefined && birthlessReplaced(record.recordedAt, owner.started > record.recordedAt);
     if (reused) return pidReused(pid);
     if (!owner || !identified
@@ -177,7 +181,8 @@ async function stopInTurn(dependencies: StopDependencies): Promise<number> {
     })];
     // Windows has no Unix process groups or graceful SIGTERM: include the supervisor and bridge.
     // a handle whose creation time is not the table's ends nothing and fails the stop, keeping the record: the table's time
-    // (CIM, through local time) can be an hour off the handle's around the end of daylight saving time
+    // (CIM, through local time, where the table came from its PowerShell fallback) can be an hour off the handle's around
+    // the end of daylight saving time
     const killed = dependencies.terminateTree(pid, owner.started);
     if (killed.status !== 0 && recordedPid() !== null) {
       process.stderr.write(`could not stop Ovis: ${killed.error?.message ?? killed.stderr.trim()}\n`);
