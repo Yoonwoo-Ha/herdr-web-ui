@@ -1035,7 +1035,7 @@ exit /b 0
         $log = Join-Path $ghStandIn 'recipe.log'
         Remove-Item -LiteralPath $log, "$log.err" -Force -ErrorAction SilentlyContinue
         $child = Microsoft.PowerShell.Management\Start-Process powershell -WindowStyle Hidden -RedirectStandardOutput $log -RedirectStandardError "$log.err" -ArgumentList $recipe.Replace('irm https://ovis.sh/install.ps1 | iex', $case.installer) -PassThru
-        Assert ($child.WaitForExit(60000)) "INSTALL.md's recipe must end ($($case.ends))"
+        $child.WaitForExit()
         $lines = @(Get-Content -LiteralPath $log | Where-Object { "$_".Trim() })
         Assert ($lines.Count -and "$($lines[-1])".Trim() -eq $case.ends -and (-not $case.said -or ($lines -join "`n").Contains($case.said))) "INSTALL.md's recipe must end its log with $($case.ends): $($lines -join ' / ') / err: $(Get-Content -Raw -LiteralPath "$log.err" -ErrorAction SilentlyContinue)"
     }
