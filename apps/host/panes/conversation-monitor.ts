@@ -90,7 +90,7 @@ export class ConversationMonitor {
     }
     const identity = fileIdentity(transcript.path);
     const database = transcript.source === "devin-transcript" || transcript.source === "opencode-transcript" || transcript.source === "hermes-transcript";
-    const wal = database ? fileIdentity(`${transcript.path}-wal`) : "";
+    const wal = database || (transcript.source === "grok-transcript" && transcript.grokDatabase) ? fileIdentity(`${transcript.path}-wal`) : "";
     const session = transcript.source === "hermes-transcript" ? transcript.sessionId : database ? transcript.session : "";
     const cwd = transcript.source === "devin-transcript" ? transcript.cwd : "";
     const catalog = transcript.source === "agy-transcript" ? agyDatabasePath(transcript.path) : null;

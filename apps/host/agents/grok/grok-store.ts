@@ -223,9 +223,13 @@ function reportedSessionPath(home: string, sessionId: string, held: Map<string, 
   return path !== null && dirname(path) === sessionDir ? path : null;
 }
 
+const UNIFIED = /(?:^|\/)agent-host(?:-\d+\.\d+\.\d+-linux-(?:x86_64|aarch64|arm64))?(?: \(deleted\))?$/;
+
 function linuxGrokExecutable(pid: number): boolean {
-  try { return isGrokExecutable(readlinkSync(`/proc/${pid}/exe`)); }
-  catch { return false; }
+  try {
+    const exe = readlinkSync(`/proc/${pid}/exe`);
+    return isGrokExecutable(exe) || UNIFIED.test(exe);
+  } catch { return false; }
 }
 
 /** Direct children of every thread of a Linux process (/proc/<pid>/task/<tid>/children). */
@@ -264,7 +268,7 @@ export function grokOwnerPid(info: GrokProcessInfo, platform: string = process.p
   const launchers: number[] = [];
   for (const p of info.foreground_processes ?? []) {
     const argv = p.argv ?? [];
-    if (isGrokExecutable(argv[0] ?? "")) direct.push(p.pid);
+    if (isGrokExecutable(argv[0] ?? "") || (platform === "linux" && UNIFIED.test(argv[0] ?? ""))) direct.push(p.pid);
     else if (isGrokLauncher(argv)) launchers.push(p.pid);
   }
   if (direct.length > 0) {
@@ -366,6 +370,40 @@ export function grokActiveSession(home: string, pid: number, pidStart: number): 
   return latest !== null && !tied ? latest.id : null;
 }
 
+/** Grok Build 2.0 keeps older session leases across /new. One exclusive lease must
+ * corroborate the session report. No file timestamp selects a conversation. */
+function unifiedSession(home: string, pid: number, started: number, id: string) {
+  const root = join(realpathSync(home), "agent-host");
+  const leases = join(root, "session-leases");
+  const lease = join(leases, `${id}.lock`);
+  const path = join(root, "sessions", id, "session.sqlite");
+  if (realpathSync(lease) !== lease || realpathSync(path) !== path) return null;
+  const lock = statSync(lease, { bigint: true });
+  const db = statSync(path, { bigint: true });
+  if (!lock.isFile() || !db.isFile() || lock.uid !== BigInt(process.getuid!()) || db.uid !== lock.uid) return null;
+  const fds = opendirSync(`/proc/${pid}/fd`);
+  let count = 0;
+  let held = false;
+  try {
+    for (let fd = fds.readSync(); fd; fd = fds.readSync()) {
+      if (++count > MAX_LISTED_FILES) return null;
+      const descriptor = `/proc/${pid}/fd/${fd.name}`;
+      let target: string;
+      try { target = readlinkSync(descriptor); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") continue; throw error; }
+      if (!target.startsWith(leases + sep)) continue;
+      if (target !== lease || held) return null;
+      const actual = statSync(descriptor, { bigint: true });
+      if (actual.dev !== lock.dev || actual.ino !== lock.ino) return null;
+      const info = readFileSync(`/proc/${pid}/fdinfo/${fd.name}`, "utf8");
+      const flock = new RegExp(`^lock:\\s+\\d+: FLOCK\\s+ADVISORY\\s+WRITE\\s+${pid}\\s+[0-9a-f]+:[0-9a-f]+:${lock.ino}\\s+0\\s+EOF$`, "m");
+      if (!flock.test(info)) return null;
+      held = true;
+    }
+  } finally { fds.closeSync(); }
+  return held ? { path, pid, grokDatabase: `${pid}:${started}:${lock.dev}:${lock.ino}:${db.dev}:${db.ino}` } : null;
+}
+
 function herdrReportedGrokSession(pane: HerdrPane): { present: boolean; id: string | null } {
   const session = pane.agent_session;
   if (session?.agent !== "grok" || session.kind !== "id" || session.source !== "herdr:grok") {
@@ -392,19 +430,20 @@ async function resolveDarwinGrokStore(paneId: string, pid: number, started: bigi
 }
 
 /** Bind Herdr's exact ID (or, on Linux when herdr names none, the owner process's latest
- * `active_sessions.json` entry) only when its unique held directory has the newest events.jsonl.
+ * `active_sessions.json` entry) only with a matching held log or the unified host's one lease.
  * Linux reads /proc. macOS reads lsof and the kernel's copy of the environment. Windows stays
  * on the terminal view.
- * Write times confirm that ID; they never select a different conversation. */
+ * Legacy write times confirm that ID. They never select a different conversation. */
 export async function resolveGrokStore(pane: HerdrPane, configuredHome?: string, platform: string = process.platform): Promise<string | null> {
   return (await resolveGrokSession(pane, configuredHome, platform))?.path ?? null;
 }
 
 /**
  * resolveGrokStore's file with the pid of the Grok process that writes it, the same process
- * (its birth identity) before and after the lookup.
+ * (its birth identity) before and after the lookup. A unified database carries the process,
+ * lease and file identities to verify again after the file worker reads the snapshot.
  */
-export async function resolveGrokSession(pane: HerdrPane, configuredHome?: string, platform: string = process.platform): Promise<{ path: string; pid: number } | null> {
+export async function resolveGrokSession(pane: HerdrPane, configuredHome?: string, platform: string = process.platform): Promise<{ path: string; pid: number; grokDatabase?: string } | null> {
   if (pane.agent !== "grok" || (platform !== "linux" && platform !== "darwin")) return null;
   const reported = herdrReportedGrokSession(pane);
   if (reported.present) {
@@ -428,6 +467,11 @@ export async function resolveGrokSession(pane: HerdrPane, configuredHome?: strin
     if (!home) return null;
     const sessionId = reported.present ? reported.id! : grokActiveSession(home, ownerPid, pidStart!);
     if (sessionId === null) return null;
+    if (UNIFIED.test(readlinkSync(`/proc/${ownerPid}/exe`))) {
+      if (grokOwnerPid((await paneProcessInfo(pane.pane_id)) ?? {}, platform) !== ownerPid) return null;
+      const found = unifiedSession(home, ownerPid, started, sessionId);
+      return processStartIdentity(ownerPid) === started ? found : null;
+    }
     const held = grokHeldSessions(ownerPid, home);
     if (!reported.present) {
       // The registry names a session by pid alone: confirm the pid is still this pane's owner, the
@@ -451,7 +495,7 @@ export async function grokHeldTranscript(pane: HerdrPane, configuredHome?: strin
   if (pane.agent !== "grok" || platform !== "linux") return null;
   try {
     const ownerPid = grokOwnerPid((await paneProcessInfo(pane.pane_id)) ?? {}, platform);
-    if (ownerPid === null) return null;
+    if (ownerPid === null || UNIFIED.test(readlinkSync(`/proc/${ownerPid}/exe`))) return null;
     const home = configuredHome ?? grokHomeFromEnvironment(readFileSync(`/proc/${ownerPid}/environ`, "utf8"));
     const held = home ? grokHeldSessions(ownerPid, home) : null;
     if (!home || held === null || held.size !== 1) return null;

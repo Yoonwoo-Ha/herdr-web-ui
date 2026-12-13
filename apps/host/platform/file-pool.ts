@@ -4,7 +4,7 @@ import { threadEntry } from "./entries.ts";
 
 /** The names shared with the worker; request and result shapes belong to the producers. */
 export type FileOpName =
-  | "info" | "named" | "within" | "describe" | "walk" | "documents" | "agy-catalog" | "record-tail"
+  | "info" | "named" | "within" | "describe" | "walk" | "documents" | "agy-catalog" | "grok-history" | "record-tail"
   | "agy-pending" | "hermes-pending" | "letta-output" | "claude-tasks" | "commands" | "render" | "open" | "text-read";
 
 export type FileOperation<Name extends FileOpName, Fields extends object, Result> = {
@@ -166,7 +166,7 @@ function runTask(task: PoolTask, signal?: AbortSignal, onRun?: () => void): Prom
   // failed or was ended mid-task) can still be closed (`abandon`)
   if (task.op === "open" || task.op === "describe") task = { ...task, opened: openedCell() };
   return new Promise((done, fail) => {
-    const deadline = task.op === "commands" ? options.scanDeadlineMs : task.op === "render" || task.op === "walk" || task.op === "documents" || task.op === "claude-tasks" || task.op === "agy-catalog" || task.op === "agy-pending" || task.op === "hermes-pending" || task.op === "letta-output" || task.op === "text-read" ? options.longDeadlineMs : options.deadlineMs;
+    const deadline = task.op === "commands" ? options.scanDeadlineMs : task.op === "render" || task.op === "walk" || task.op === "documents" || task.op === "claude-tasks" || task.op === "agy-catalog" || task.op === "grok-history" || task.op === "agy-pending" || task.op === "hermes-pending" || task.op === "letta-output" || task.op === "text-read" ? options.longDeadlineMs : options.deadlineMs;
     const pending: Pending = { task, done, fail, settled: false, timer: setTimeout(() => expire(pending, "the file system did not answer in time"), deadline), ...(onRun ? { onRun } : {}) };
     if (signal !== undefined) {
       const cancel = () => expire(pending, "the request was cancelled");

@@ -37,7 +37,7 @@ export async function conversationImage(paneId: string, ref: string, codexHome?:
     const [dev, ino] = resolved.omoFile === undefined ? [] : resolved.omoFile.split(":").map(BigInt);
     return ompTranscriptImage(resolved.path, ref, null, "omo-transcript", dev === undefined || ino === undefined ? undefined : { dev, ino });
   }
-  if (resolved.source === "grok-transcript") return grokImage(resolved.path, ref);
+  if (resolved.source === "grok-transcript") return resolved.grokDatabase ? null : grokImage(resolved.path, ref);
   if (resolved.source === "copilot-transcript") return copilotImage(resolved.path, ref);
   if (resolved.source === "agy-transcript") return agyImage(resolved.path, ref);
   // the store is held to the identity it had where the transcript was authorized (ompAuthorizedTranscript):

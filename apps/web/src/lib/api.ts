@@ -221,6 +221,8 @@ export function unpinPaneConversation(paneId: string, machineId = "local"): void
 
 export function peekPaneConversation(paneId: string, machineId = "local", prompts?: number): ConversationResponse | undefined {
   const answer = conversationAnswers.get(conversationUrl(paneId, machineId, prompts === undefined ? {} : { prompts }));
+  // A replacement Grok process can inherit the same terminal key while only the host knows its session.
+  if (answer?.body.source === "grok-transcript" && !namesSession(paneId, machineId)) return undefined;
   return answer?.session === sessionNow(paneKey(paneId, machineId)) ? answer?.body : undefined;
 }
 

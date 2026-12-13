@@ -26,7 +26,7 @@ import { PI_NPM_ENTRY, piTranscriptPath, unwrittenSession } from "../agents/pi/p
 import { cmdTranscriptPath } from "../agents/cmd/cmd.ts";
 import { primeTranscriptPath } from "../agents/prime/prime.ts";
 import { defaultDevinDbPath } from "../agents/devin/devin.ts";
-import { resolveGrokStore } from "../agents/grok/grok-store.ts";
+import { resolveGrokSession } from "../agents/grok/grok-store.ts";
 import { AgyUnavailable, agyCatalogOffThread } from "../agents/agy/agy.ts";
 import { resolveAgyStore, sameAgyStore, type AgyStore } from "../agents/agy/agy-store.ts";
 import { MuseLogUnreadable, resolveMuseSession } from "../agents/muse/muse-store.ts";
@@ -520,7 +520,8 @@ export type ResolvedTranscript =
     omoFile?: string;
     claudeFile?: string;
     codexFile?: string; kimiOwner?: string; letta?: { store: string; agent: string; conversation: string } } & (
-    | { source: Exclude<StreamSource, "copilot-transcript"> }
+    | { source: Exclude<StreamSource, "copilot-transcript" | "grok-transcript"> }
+    | { source: "grok-transcript"; grokDatabase?: string }
     | ({ source: "copilot-transcript" } & CopilotTranscriptBinding)
   ))
   | { source: "opencode-transcript"; path: string; session: string }
@@ -589,9 +590,9 @@ export async function resolveTranscript(pane: HerdrPane, cwd: string, codexHome?
     if (agent === "kiro") return { source: "kiro-transcript", ...await resolveKiroTranscript(known) };
     if (agent === "copilot") return { source: "copilot-transcript", ...await copilotTranscriptPath(pane, panes ?? [pane]) };
     if (agent === "grok") {
-      const found = await resolveGrokStore(pane, grokHome);
+      const found = await resolveGrokSession(pane, grokHome);
       if (!found) throw new ConversationUnavailable("no_session_path");
-      return { source: "grok-transcript", path: found };
+      return { source: "grok-transcript", path: found.path, ...(found.grokDatabase ? { grokDatabase: found.grokDatabase } : {}) };
     }
     if (agent === "muse") {
       const path = await resolveMuseSession(pane, museData, known).catch((error: unknown) => {

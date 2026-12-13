@@ -44,6 +44,7 @@ import { codexFreshSession, codexHistorySegments, defaultCodexHome, readRange, r
 import { finish } from "../agents/common/codex-images.ts";
 import { opencodeDatabasePath, opencodeFreshSession, opencodeReadKey, opencodeToolOutput } from "../agents/opencode/opencode.ts";
 import { DevinHistoryUnavailable } from "../agents/devin/devin.ts";
+import { grokUnifiedPage } from "../agents/grok/grok-unified.ts";
 import { grokProjection, grokToolOutput } from "../agents/grok/grok.ts";
 import { AGY_CATALOG_BYTES, agyDatabasePath, agyToolOutput } from "../agents/agy/agy.ts";
 import { agyFreshSession, resolveAgyStore, sameAgyStore } from "../agents/agy/agy-store.ts";
@@ -260,6 +261,13 @@ async function readPaneConversation(paneId: string, codexHome?: string, page: Co
   if (resolved.source === "kiro-transcript") {
     rememberPaneRead(paneId, resolved.path);
     return await agentDriver("kiro").page(resolved, page);
+  }
+  if (resolved.source === "grok-transcript" && resolved.grokDatabase) {
+    const answer = await grokUnifiedPage(resolved.path, page);
+    const fresh = await paneTranscript(paneId, codexHome, undefined, devinDbPath, opencodeDb, hermesHome, grokHome, museData);
+    if (herdrSocketPath() !== socket || rebound(paneId, resolved) || fresh.source !== resolved.source ||
+      fresh.path !== resolved.path || fresh.grokDatabase !== resolved.grokDatabase) throw new ConversationUnavailable("no_session_id");
+    return answer;
   }
   if (resolved.source === "devin-transcript") {
     try {
@@ -514,6 +522,7 @@ export async function toolOutput(paneId: string, ref: string, codexHome?: string
   rememberPaneRead(paneId, resolved.path);
   if (resolved.source === "dsh-transcript") return await dshToolOutput(resolved, ref);
   if (resolved.source === "kiro-transcript") return await kiroToolOutput(resolved, ref);
+  if (resolved.source === "grok-transcript" && resolved.grokDatabase) return null;
   if (resolved.source === "hermes-transcript") return hermesToolOutput(resolved.sessionId, resolved.path, ref, TOOL_OUTPUT_MAX);
   const transcript = resolved;
   const lookup = (): string | null => {

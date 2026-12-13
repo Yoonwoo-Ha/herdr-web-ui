@@ -13,7 +13,7 @@ export async function resolveAgentTasks(pane: HerdrPane & { agent: TaskAgent }) 
     case "grok": {
       // A restart on the same session keeps the turn; the new lower bound drops older jobs.
       const session = await resolveGrokSession(pane);
-      return session && { path: session.path, started: processStartLowerBound(session.pid), owner: null };
+      return !session || session.grokDatabase ? null : { path: session.path, started: processStartLowerBound(session.pid), owner: null };
     }
     case "agy": {
       const store = await resolveAgyStore(pane);

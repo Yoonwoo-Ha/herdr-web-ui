@@ -45,7 +45,7 @@ function sessionFile(record: AgentRecord, file: (transcript: NativeTranscript) =
 async function grokSessionFile(paneId: string): Promise<string | null> {
   try {
     const found = await paneTranscript(paneId);
-    if (found.source === "grok-transcript") return found.path;
+    if (found.source === "grok-transcript") return found.grokDatabase ? null : found.path;
   } catch (error) {
     if (!(error instanceof ConversationUnavailable)) throw error;
   }

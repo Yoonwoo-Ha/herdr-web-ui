@@ -25,6 +25,34 @@ function named(machine: string, sessions: Record<string, string | null>): void {
 }
 
 describe("conversation polling", () => {
+  it("waits for a new Grok read when the terminal has no session ID", async () => {
+    const pane = "grok-restart";
+    const observe = (value: string | null) => observePaneSessions([{ id: "local", snapshot: { herdr_lifetime: "runtime", panes: [
+      { pane_id: pane, terminal_id: "term", agent: "grok", agent_session: value === null ? null : { agent: "grok", kind: "id", source: "herdr:grok", value } },
+    ] } }], paneSessionEvents());
+    const page = (history: string) => Response.json({ source: "grok-transcript", history_id: history, turns: [] }, { headers: { etag: `"${history}"` } });
+    const next = Promise.withResolvers<Response>();
+    let response = Promise.resolve(page("A"));
+    globalThis.fetch = (() => response) as unknown as typeof fetch;
+    observe(null);
+    const read = () => fetchPaneConversation(pane, "local", { prompts: 10 });
+    const peek = () => peekPaneConversation(pane, "local", 10);
+    expect((await read()).history_id).toBe("A");
+    paneSessionsMoving("local");
+    observe(null);
+    response = next.promise;
+    const pending = read();
+    const duringRestart = peek();
+    next.resolve(page("B"));
+    expect((await pending).history_id).toBe("B");
+    expect(duringRestart).toBeUndefined();
+
+    observe("B");
+    response = Promise.resolve(page("B"));
+    const namedPage = await read();
+    expect(peek()).toBe(namedPage);
+  });
+
   it("invalidates cached conversation and command data on a terminal or source change confined to one PC", async () => {
     const session = { agent: "claude", kind: "id", source: "first-store", value: "same-id" };
     const pane = { pane_id: "reused", agent: "claude", agent_session: session, terminal_id: "original" };
