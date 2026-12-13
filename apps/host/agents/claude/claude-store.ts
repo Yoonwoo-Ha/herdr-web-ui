@@ -26,6 +26,8 @@ import { jobProcessesBelow, type JobProcess } from "../../platform/foreground-jo
 import { descendantProcesses, type ProcessRow } from "../../platform/windows-processes.ts";
 import { userHome } from "../../../../packages/protocol/user-home.ts";
 import { claudeAttachArgs, isClaudeCliScript, isNodeExecutable } from "./claude-argv.ts";
+import { transcriptContinuation } from "./claude-transcript-owner.ts";
+import { ConversationUnavailable } from "../common/conversation-shared.ts";
 import { absent, AmbiguousClaudeStore, attachClientJob, attachedJobs, claudeProcessRecord, claudeProcessSession, claudeStoreKey, defaultClaudeConfigDir, environSource, isClaudeExecutable, isClaudeProcess, knownClaudeStores, MAX_JOB_STATE_BYTES, overrideSource, ownedClaudeFile, ownUid, processClaudeConfigDir, processDirs, processRead, readSmallFile, recordState, SESSION_ID, type ClaudeSource, type SourceRead } from "./claude-sessions.ts";
 
 const MAX_PROJECT_NAME = 200;
@@ -376,18 +378,7 @@ async function transcriptTail(path: string): Promise<{ text: string; identity: s
 async function continuedInSession(path: string): Promise<{ next: string | null; identity: string | null }> {
   const tail = await transcriptTail(path);
   if (tail === null) return { next: null, identity: null };
-  let continued: string | null = null;
-  for (const line of tail.text.split("\n")) {
-    if (line.trim() === "") continue;
-    try {
-      const entry = JSON.parse(line) as { type?: unknown; continuedInSessionId?: unknown };
-      if (entry.type === "user" || entry.type === "assistant") continued = null;
-      else if (entry.type === "continued-in" && typeof entry.continuedInSessionId === "string" && SESSION_ID.test(entry.continuedInSessionId)) {
-        continued = entry.continuedInSessionId;
-      }
-    } catch {}
-  }
-  return { next: continued, identity: tail.identity };
+  return { next: transcriptContinuation(tail.text, basename(path, ".jsonl")), identity: tail.identity };
 }
 
 /**
@@ -613,14 +604,16 @@ export async function claudeForegroundWaiting(
 }
 
 /**
- * `live` is the session the pane's Claude process names in its own PID record. `/branch` moves the
+ * A verified foreground selection wins over a hook even before its first message. A bare session
+ * hint alone can only replace a missing, print-mode or branch origin transcript. `/branch` moves the
  * process to a copy of the conversation, and Herdr's report can stay on the session it was copied
  * from (#2020): the live session's transcript is taken when its records say they were branched
  * from this one (or from a branch of it) in the same project. A live session that is no branch of
  * it, as after a `/resume` back, changes nothing.
  */
 export async function claudeTranscriptFile(
-  home: string, session: string, cwds: readonly (string | null | undefined)[], configDir = join(home, ".claude"), live: string | null = null,
+  home: string, session: string, cwds: readonly (string | null | undefined)[], configDir = join(home, ".claude"),
+  evidence: string | { readonly selected: string | null } | null = null,
   proofs?: Map<string, string>, projectName: string | null = null,
 ): Promise<string | null> {
   const projects = join(configDir, "projects");
@@ -665,7 +658,7 @@ export async function claudeTranscriptFile(
     while (path !== null) {
       const { next, identity } = await continuedInSession(path);
       if (identity !== null) walk.set(path, identity);
-      if (next === null || seen.has(next)) return settle(path);
+      if (next === null || seen.has(next) || basename(path, ".jsonl") === selected) return settle(path);
       seen.add(next);
       // a branch's continuation goes on beside it: the same id in a project an earlier cwd names is another
       // conversation (#2130). One whose file is not there keeps the transcript that named it, unless a
@@ -679,7 +672,19 @@ export async function claudeTranscriptFile(
   };
 
   const seen = new Set<string>();
+  const selected = typeof evidence === "string" ? undefined : evidence?.selected;
+  const live = typeof evidence === "string" ? evidence : selected ?? null;
+  if (selected && selected !== session) {
+    if (!SESSION_ID.test(selected)) throw new ConversationUnavailable("no_session_id");
+    const file = await ownTranscript(ownFolders, selected);
+    if (!file) return null;
+    // A /resume can select a branch of a third session. Its parent need not be the stale hook's session.
+    const entrypoint = await lastEntrypoint(file);
+    if (entrypoint?.startsWith("sdk")) throw new ConversationUnavailable("no_session_id");
+    return follow(selected, seen, file);
+  }
   const path = await follow(session, seen);
+  if (selected === null && path && await printModeTranscript(path)) throw new ConversationUnavailable("no_session_id");
   // a Claude started inside the pane inherits HERDR_PANE_ID and can take Herdr's report of the pane: a session
   // with no transcript, or one print mode wrote, is no conversation of the pane's own Claude (#3260)
   // the live session is looked for only where the pane's conversation can be: beside the report, or with no
@@ -766,16 +771,22 @@ async function ownSessionInstead(
 ): Promise<string | null> {
   if (live === null || !SESSION_ID.test(live) || seen.has(live)) return null;
   if (reported !== null && !await printModeTranscript(reported)) return null;
-  let found: string | null = null;
-  for (const folder of folders) {
-    const candidate = join(folder, `${live}.jsonl`);
-    // a regular file of its own, not a link to something else
-    try { if ((await lstat(candidate)).isFile()) { found = candidate; break; } } catch { /* not there */ }
-  }
+  const found = await ownTranscript(folders, live);
   if (found === null) return null;
   const path = await follow(live, new Set<string>(), found);
   if (path === null || reported === null) return path;
   return await printModeTranscript(path) ? null : path;
+}
+
+async function ownTranscript(folders: readonly string[], live: string): Promise<string | null> {
+  for (const folder of folders) {
+    const candidate = join(folder, `${live}.jsonl`);
+    // a regular file of its own, not a link to something else
+    try { if ((await lstat(candidate)).isFile()) return candidate; } catch (error) {
+      if (!absent(error)) throw error;
+    }
+  }
+  return null;
 }
 
 const claudeTempRoots = (): string[] => [...new Set([tmpdir(), "/tmp"])];

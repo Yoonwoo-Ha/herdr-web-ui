@@ -3,7 +3,8 @@ import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
 import type { PaneProcessInfoProcess } from "../../../packages/protocol/runtime-api.ts";
 import { userHome } from "../../../packages/protocol/user-home.ts";
 import type { SessionHistoryAgent } from "../../../packages/protocol/session-history.ts";
-import { claudeApprovals } from "../approvals/claude.ts";
+import { claudeApprovals, claudeHookSelection } from "../approvals/claude.ts";
+import { claudeGeneration } from "./claude/claude-selection.ts";
 import { cmdApprovals, cmdLauncher } from "../approvals/cmd.ts";
 import type { CodexServers } from "../approvals/codex-servers.ts";
 import { copilotApprovals } from "../approvals/copilot.ts";
@@ -97,7 +98,8 @@ const omoCommands = { route: omoCommand, send: sendOmoCommand };
 const drivers = {
   claude: {
     models: cliProbe("claude"),
-    approval: claudeApprovals, prompt: dialogs("claude", { suggestion: parseClaudeSuggestion }),
+    approval: { ...claudeApprovals, selection: claudeHookSelection, generation: claudeGeneration },
+    prompt: dialogs("claude", { suggestion: parseClaudeSuggestion }),
     stream: streamReaders.claude, resume: sessionResume("claude", "-r"),
     model: (_pane, host) => host.claude(), backslashContinuesLine: true, launch: { projectSettings: true, args: agentStartArgs },
     terminalModelReason: (canType) => canType

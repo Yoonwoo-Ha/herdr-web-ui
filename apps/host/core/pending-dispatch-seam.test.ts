@@ -1,3 +1,4 @@
+import { foregroundChoice, forgetAbsentClaudePanes } from "../agents/claude/claude-selection.ts";
 import { afterEach, expect, it, mock, spyOn } from "bun:test";
 import * as claudeStore from "../agents/claude/claude-store.ts";
 import * as claudeSessions from "../agents/claude/claude-sessions.ts";
@@ -14,7 +15,7 @@ import { createPendingDelivery } from "./pending.ts";
  * context object, so these cases tell apart the inputs it reads (the queue's hold and a waiting card, the lease, the
  * screen) and the keys it presses.
  */
-afterEach(() => { mock.restore(); });
+afterEach(() => { forgetAbsentClaudePanes([]); mock.restore(); });
 
 type Knobs = {
   agent: string; status: string; screen?: string; held?: boolean; card?: boolean; leaveOnPaste?: boolean; leaveBefore?: "text" | "keys";
@@ -44,8 +45,7 @@ function pane(knobs: Knobs) {
   };
   const now = { status: knobs.status, member: true, held: knobs.held ?? false, card: knobs.card ?? false };
   spyOn(processStart, "processStartedAtAsync").mockImplementation(async () => 1000);
-  // what the host would read of a real process with this PID: no Claude session record, no dialog, no Codex home of its own
-  spyOn(claudeSessions, "claudeForegroundSession").mockResolvedValue(null);
+  spyOn(claudeSessions, "claudeForegroundSession").mockResolvedValue("session-a");
   spyOn(claudeStore, "claudeForegroundWaiting").mockResolvedValue(null);
   spyOn(codexAgent, "paneCodexHomePlaced").mockResolvedValue({ home: "/nonexistent", placed: false });
   spyOn(prompt, "noteSubmitted").mockImplementation(() => {});
@@ -108,6 +108,7 @@ const paste = (text: string) => `text ${JSON.stringify(`\u001b[200~${text}\u001b
 
 it.each(["codex", "claude"])("types a message queued for %s at rest at once: its paste, then its Enter", async (agent) => {
   const d = pane({ agent, status: "idle" });
+  if (agent === "claude") await foregroundChoice("p");
   await d.queue("hello");
   await d.until("submit-result ok");
   expect(d.trace).toEqual(["asked card", "asked held last", "asked card", "asked card", "asked held fresh", paste("hello"), "asked card", "asked held fresh", "asked held fresh", "keys Enter went", "submit-result ok"]);
@@ -165,6 +166,7 @@ it("presses no Enter once the page that queued the message left during its paste
 
 it("sends a Send now into a working Claude's turn with Ctrl+Enter", async () => {
   const d = pane({ agent: "claude", status: "working" });
+  await foregroundChoice("p");
   await d.queue("now");
   await d.until("submit-result ok");
   const id = d.delivery.pending.list(d.page, "p")[0]!.id;

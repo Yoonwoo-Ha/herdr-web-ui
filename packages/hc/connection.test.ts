@@ -90,6 +90,22 @@ it("times the hello and the calls from when the transport is ready, so a core st
   }
 });
 
+it("a timeout while confirming a write leaves the healthy hc line open and sends no key", async () => {
+  const core = new FakeHcCore();
+  let connections = 0;
+  const hc = new HcConnection(() => { connections++; return core.transport(); });
+  const pending = Promise.withResolvers<void>();
+  try {
+    await hc.hello();
+    const press = hc.call("terminal.keys", { terminal: "t1", keys: ["Enter"] }, 50, undefined, undefined, () => pending.promise);
+    await expect(press).rejects.toMatchObject({ kind: "timeout" });
+    pending.resolve();
+    await hc.call("terminal.list", {});
+    expect(connections).toBe(1);
+    expect(core.calls().some(call => call.method === "terminal.keys")).toBe(false);
+  } finally { pending.resolve(); hc.close(); }
+});
+
 it("ends a line whole though its onEnd throws: the call waiting on it is refused and the transport killed, then the error reaches the caller", async () => {
   const core = new FakeHcCore();
   let kills = 0;

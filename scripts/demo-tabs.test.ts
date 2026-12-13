@@ -140,11 +140,18 @@ it("the demo reads a resumed session from an agent's own resume flag, never from
       return { id: rows[0].id as string, args: (rows[0].resume.argv as string[]).slice(1) };
     };
 
-    assert.equal(await session("claude", ["--settings", "{\"ultracode\":true}"]), null, "Ultracode's settings object is no session id");
-    assert.equal(await session("claude", ["--effort", "high"]), null, "nor is an effort level");
+    const settings = await session("claude", ["--settings", "{\"ultracode\":true}"]);
+    const effort = await session("claude", ["--effort", "high"]);
+    assert.match(settings.value, /^[0-9a-f-]{36}$/, "settings start a fresh Claude conversation");
+    assert.match(effort.value, /^[0-9a-f-]{36}$/, "an effort level is no session id");
+    assert.notEqual(settings.value, effort.value);
+    assert.notEqual(settings.selection, effort.selection);
     const claude = await resumeArgs("claude");
     assert.deepEqual(claude.args, ["--resume", claude.id]);
-    assert.equal((await session("claude", claude.args))?.value, claude.id);
+    const resumed = await session("claude", claude.args);
+    assert.equal(resumed.value, claude.id);
+    assert.equal(resumed.source, "ovis:claude");
+    assert.notEqual((await session("claude", claude.args)).selection, resumed.selection);
     const codex = await resumeArgs("codex");
     assert.deepEqual(codex.args, ["resume", codex.id]);
     assert.equal((await session("codex", codex.args))?.value, codex.id);

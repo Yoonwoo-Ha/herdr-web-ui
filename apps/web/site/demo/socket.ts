@@ -1,4 +1,5 @@
 /** The demo's /ws: the session, the terminal attach and its shell, and chat submits. */
+import { sessionBinding } from "../../../../packages/protocol/live-session.ts";
 import { NO_AGENT_MESSAGE } from "../../../../packages/protocol/submit-outcome.ts";
 import type { PendingMessage, ServerMessage } from "../../../../packages/protocol/protocol.ts";
 import { insertTextProblem } from "../../../../packages/protocol/terminal-insert.ts";
@@ -11,6 +12,11 @@ import { connectionLost } from "./pcRoutes.ts";
 
 let nextPending = 1;
 let nextConnection = 1;
+
+function matchesTarget(paneId: string, target: unknown): boolean {
+  const pane = paneOf(paneId);
+  return !!pane && typeof target === "string" && sessionBinding(pane, local.snapshot?.herdr_lifetime) === target;
+}
 
 const PROMPT_TEXT = "\x1b[38;5;214mrelease\x1b[0m $ ";
 const NOTICE_LINES = [
@@ -91,7 +97,7 @@ export class DemoSocket extends EventTarget {
       const open = new Event("open");
       this.onopen?.(open);
       this.dispatchEvent(open);
-      this.push({ type: "snapshot", snapshot: readSnapshot(local)!, features: ["submit", "pending-input", "pending-hold", "secret-input", "input-ready", "conversation-watch", "ping", "terminal-insert", "agent-only", "conversation-search"], connection: this.connection });
+      this.push({ type: "snapshot", snapshot: readSnapshot(local)!, features: ["submit", "pending-input", "pending-hold", "secret-input", "input-ready", "conversation-watch", "ping", "terminal-insert", "agent-only", "session-target", "pending-target", "conversation-search"], connection: this.connection });
     }, 20);
     this.timers.add(opening);
   }
@@ -124,10 +130,10 @@ export class DemoSocket extends EventTarget {
 
   send(raw: string): void {
     if (this.readyState !== 1) return;
-    let message: { type: string; pane_id?: string; cols?: number; rows?: number; text?: string; payload?: string; keys?: string[]; id?: number; mode?: string; typed?: unknown; delivery?: unknown; clear_draft?: unknown; send_anyway?: unknown; resend_id?: unknown; resend_generation?: unknown; agent_only?: unknown; pending_id?: string; action?: unknown; enabled?: boolean; stop?: unknown; keep_size?: boolean };
+    let message: { type: string; pane_id?: string; cols?: number; rows?: number; text?: string; payload?: string; keys?: string[]; id?: number; mode?: string; typed?: unknown; delivery?: unknown; clear_draft?: unknown; send_anyway?: unknown; resend_id?: unknown; resend_generation?: unknown; agent_only?: unknown; expected_target?: unknown; pending_target?: unknown; pending_id?: string; action?: unknown; enabled?: boolean; stop?: unknown; keep_size?: boolean };
     try { message = JSON.parse(raw); } catch { return; }
     if ((message.type === "submit" || message.type === "pending-action") && Number.isSafeInteger(message.id)) {
-      const signature = JSON.stringify({ type: message.type, pane_id: message.pane_id, text: message.text, payload: message.payload, typed: message.typed, delivery: message.delivery, clear_draft: message.clear_draft, send_anyway: message.send_anyway, resend_id: message.resend_id, resend_generation: message.resend_generation, agent_only: message.agent_only, pending_id: message.pending_id, action: message.action });
+      const signature = JSON.stringify({ type: message.type, pane_id: message.pane_id, text: message.text, payload: message.payload, typed: message.typed, delivery: message.delivery, clear_draft: message.clear_draft, send_anyway: message.send_anyway, resend_id: message.resend_id, resend_generation: message.resend_generation, agent_only: message.agent_only, expected_target: message.expected_target, pending_target: message.pending_target, pending_id: message.pending_id, action: message.action });
       const previous = this.requests.get(message.id!);
       if (previous) {
         if (previous.signature !== signature) {
@@ -245,6 +251,12 @@ export class DemoSocket extends EventTarget {
             break;
           }
           const queued = message.delivery === "queue" || message.delivery === "hold";
+          if ((message.expected_target !== undefined && !matchesTarget(message.pane_id, message.expected_target))
+            || (message.pending_target !== undefined && !matchesTarget(message.pane_id, message.pending_target))) {
+            this.completeRequest({ type: "submit-result", id: message.id, pane_id: message.pane_id, ok: false,
+              code: "pending_target_changed", message: "The selected demo conversation changed." });
+            break;
+          }
           for (const [key, receipt] of heldCopyResends) if (Date.now() - receipt.at >= 60_000) heldCopyResends.delete(key);
           const text = message.text.replace(/[\r\n]+$/, "").replace(/\r\n?/g, "\n");
           // an immediate submit's framing, as the bridge checks it (apps/host/core/composer.ts submitFraming):
@@ -288,6 +300,7 @@ export class DemoSocket extends EventTarget {
           }
           if (queued && (message.delivery === "hold" || paneOf(message.pane_id)?.agent_status === "working")) {
             const pending: PendingMessage = { id: `demo-pending-${nextPending++}`, request_id: message.id, text, state: message.delivery === "hold" ? "held" : "queued", created_at: now(), ...(message.agent_only === true ? { agent_only: true as const } : {}) };
+            if (typeof message.pending_target === "string") pending.pending_target = message.pending_target;
             this.pending.set(message.pane_id, [...(this.pending.get(message.pane_id) ?? []), pending]);
             const reply: ServerMessage = { type: "submit-result", id: message.id, pane_id: message.pane_id, ok: true, pending: structuredClone(pending) };
             this.rememberRequest(reply);
@@ -429,7 +442,8 @@ export class DemoSocket extends EventTarget {
     // A close, detach or role change can land in the sending notification itself.
     // Revalidate the same claim before the mock turn receives any of its text.
     if (pending.state !== "sending") return false;
-    const code = this.pendingTargetError(paneId);
+    const code = pending.pending_target !== undefined && !matchesTarget(paneId, pending.pending_target)
+      ? "pending_target_changed" : this.pendingTargetError(paneId);
     if (code !== null) {
       pending.state = "held";
       pending.error = { code, message: "The pane changed before delivery. This message will not be sent automatically." };

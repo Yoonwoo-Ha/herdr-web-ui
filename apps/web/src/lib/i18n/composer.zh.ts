@@ -24,7 +24,7 @@ export const COMPOSER_ZH: Record<string, string> = {
   "Not sent: the page that started this agent left before it was ready. Send it now or discard it.": "未发送：启动此代理的页面在其就绪前已离开。请立即发送或丢弃。",
   "Not sent: something was typed in the terminal while omp was starting. Check its input line there, then send this message.": "未发送：omp 启动期间终端里有输入。请先检查终端的输入行，再发送这条消息。",
   "Not sent: the agent started for this message has ended. Review the message before sending it.": "未发送：为这条消息启动的代理已结束。发送前请先检查消息。",
-  "This PC can't send to the selected Codex conversation. Your draft stayed here. Use the terminal.": "这台电脑无法向所选的 Codex 对话发送消息。草稿已保留。请使用终端。",
+  "This PC can't send to the selected conversation. Your draft stayed here. Use the terminal.": "这台电脑无法向所选的对话发送消息。草稿已保留。请使用终端。",
   "Not sent: the pane's terminal or agent session changed. Review the message before sending it again.": "未发送：窗格的终端或代理会话已更改。再次发送前请先检查消息。",
   "Skip question": "跳过问题",
   "Submit ({n})": "提交 ({n})",

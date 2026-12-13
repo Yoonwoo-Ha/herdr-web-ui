@@ -17,6 +17,7 @@ let onProcessInfo: () => void;
 const children: ReturnType<typeof Bun.spawn>[] = [];
 
 const paneInfo = (id: string) => ({
+  agent_status: "idle",
   pane_id: id, workspace_id: "w", tab_id: "w:t1", terminal_id: id, cwd: root, focused: false, revision: 0,
   ...(panes[id]?.agent ? { agent: panes[id]!.agent } : {}),
 });

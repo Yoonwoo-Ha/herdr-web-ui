@@ -5,12 +5,14 @@ type Session = AgentSessionInfo | null | undefined;
 type Occupant = Pick<PaneInfo, "agent" | "agent_session"> & Partial<Pick<PaneInfo, "terminal_id">>;
 
 export const OVIS_CODEX_SOURCE = "ovis:codex";
+export const OVIS_CLAUDE_SOURCE = "ovis:claude";
 
 export function validSessionSelection(session: Partial<AgentSessionInfo>): boolean {
   const { selection } = session;
-  if (selection === undefined) return session.source !== OVIS_CODEX_SOURCE;
+  const owner = session.source === OVIS_CODEX_SOURCE ? "codex" : session.source === OVIS_CLAUDE_SOURCE ? "claude" : null;
+  if (selection === undefined) return owner === null;
   if (typeof selection !== "string" || !/^\S+$/.test(selection)) return false;
-  return session.source !== OVIS_CODEX_SOURCE || (session.agent === "codex" && session.kind === "id"
+  return owner === null || (session.agent === owner && session.kind === "id"
     && typeof session.value === "string" && session.value.trim() !== "");
 }
 

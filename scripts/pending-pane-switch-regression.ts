@@ -1,4 +1,5 @@
 /** Connection-owned pending messages survive navigation, but never a lost connection. */
+import { CLAUDE_RECORDER } from "./claude-recorder.ts";
 import assert from "node:assert/strict";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -38,8 +39,17 @@ try {
   const script = join(root, "record.cjs");
   const log = join(root, "input.jsonl");
   copyFileSync(process.execPath, program); chmodSync(program, 0o755);
-  writeFileSync(script, `const fs=require("node:fs");const out=process.argv[2];process.stdin.setRawMode(true);process.stdin.resume();process.stdout.write("\\x1b[?2004h\\n› Message\\n",()=>fs.writeFileSync(out,""));process.stdin.on("data",c=>fs.appendFileSync(out,JSON.stringify(c.toString("utf8"))+"\\n"));`);
-  await herdrRpc("pane.send_text", { pane_id: pane, text: `exec '${program}' '${script}' '${log}'\n` });
+  writeFileSync(script, `
+    const fs = require("node:fs");
+    const out = process.argv[2];
+    ${CLAUDE_RECORDER}
+    recordClaudeSession();
+    process.stdin.setRawMode(true);
+    process.stdin.resume();
+    process.stdout.write("\\x1b[?2004h\\n› Message\\n", () => fs.writeFileSync(out, ""));
+    process.stdin.on("data", c => fs.appendFileSync(out, JSON.stringify(c.toString("utf8")) + "\\n"));
+  `);
+  await herdrRpc("pane.send_text", { pane_id: pane, text: `exec env CLAUDE_CONFIG_DIR='${root}' '${program}' '${script}' '${log}'\n` });
   await until(() => existsSync(log), "the owned foreground agent records input");
   const bytes = () => readFileSync(log, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line) as string).join("");
   // An explicit observation interval, bounded and checked throughout, proves a negative:

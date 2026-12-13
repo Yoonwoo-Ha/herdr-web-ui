@@ -23,6 +23,7 @@ it("applies the same watch policy to this host, its local alias and a different 
     expect(refusal(watch, prefix + "pane/input", "POST")).toBe("read_only");
     expect(refusal(watch, prefix + "tab/create", "POST")).toBe("read_only");
     expect(refusal(watch, prefix + "pane/split", "POST")).toBe("read_only");
+    expect(refusal(watch, prefix + "pane/prompt/answer", "POST")).toBe("read_only");
     expect(refusal(watch, prefix + "session")).toBeUndefined();
     expect(refusal(watch, prefix + "pane/read")).toBeUndefined();
   }

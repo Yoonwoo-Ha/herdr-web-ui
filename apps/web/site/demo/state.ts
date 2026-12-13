@@ -3,6 +3,7 @@
  * chats and statuses, and the machine events and socket fan-out that report a change.
  */
 import type { AgentIntegration, AgentStatus, ConversationTurn, Machine, MachineEvent, OmoTask, PaneBackgroundAgentDetail, PlanStep, SecuritySummary, ServerMessage, SessionSnapshot, WorkspaceInfo, WorktreeEntry } from "../../../../packages/protocol/protocol.ts";
+import { OVIS_CLAUDE_SOURCE } from "../../../../packages/protocol/live-session.ts";
 import { nextTabLabels, normalizeThemeChange, preferencesConflict, preferencesPutBody, type SharedPreferences } from "../../../../packages/protocol/preferences.ts";
 import { closeLayoutPane, splitLayout } from "../../src/lib/layoutTree.ts";
 import { rollupStatus } from "../../src/lib/status.ts";
@@ -109,13 +110,22 @@ let stateSeq = Math.max(0, ...(local.snapshot?.agents ?? []).map((agent) => agen
 const nextStateSeq = (): number => ++stateSeq;
 /** herdr lists an agent pane under `agents` too, with the counter the sidebar's Activity order reads */
 const agentTemplate = local.snapshot?.agents[0] ? structuredClone(local.snapshot.agents[0]) : null;
+function selectDemoClaude(pane: Pane): void {
+  if (pane.agent !== "claude" || pane.agent_session?.source === OVIS_CLAUDE_SOURCE) return;
+  pane.agent_session = {
+    agent: "claude", kind: "id", source: OVIS_CLAUDE_SOURCE,
+    value: pane.agent_session?.value ?? crypto.randomUUID(), selection: crypto.randomUUID(),
+  };
+}
+
 export function addAgent(pane: Pane): void {
+  selectDemoClaude(pane);
   pane.finish_id = pane.agent_status === "done" ? 1 : 0;
   const snap = snapshot();
   if (!pane.agent || !agentTemplate || snap.agents.some((agent) => agent.pane_id === pane.pane_id)) return;
   snap.agents.push({ ...structuredClone(agentTemplate), pane_id: pane.pane_id, tab_id: pane.tab_id, workspace_id: pane.workspace_id, terminal_id: pane.terminal_id,
     // AgentInfo is pinned to herdr's own type (apps/host/herdr/legacy/herdr-api.compat.test.ts); a pane's unset cwd is left out of the JSON either way
-    agent: pane.agent, agent_status: pane.agent_status, cwd: pane.cwd as string | null, foreground_cwd: pane.foreground_cwd as string | null, state_change_seq: nextStateSeq() });
+    agent: pane.agent, agent_session: pane.agent_session ?? null, agent_status: pane.agent_status, cwd: pane.cwd as string | null, foreground_cwd: pane.foreground_cwd as string | null, state_change_seq: nextStateSeq() });
 }
 
 export const ago = (minutes: number): string => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -232,7 +242,12 @@ function layOutRoster(): void {
   }
 }
 layOutRoster();
-for (const pane of snapshot().panes) if (keyOfPane.get(pane.pane_id) === "api") Object.assign(pane, { plan: { done: 1, total: planSteps.length, current: "Adding the replay metric" } });
+for (const pane of snapshot().panes) {
+  selectDemoClaude(pane);
+  const agent = snapshot().agents.find(entry => entry.pane_id === pane.pane_id);
+  if (agent && pane.agent === "claude") agent.agent_session = pane.agent_session ?? null;
+  if (keyOfPane.get(pane.pane_id) === "api") Object.assign(pane, { plan: { done: 1, total: planSteps.length, current: "Adding the replay metric" } });
+}
 
 const minutesAgo = (minutes: number, seconds = 0): string => new Date(Date.now() - minutes * 60_000 - seconds * 1000).toISOString();
 export const BACKGROUND_TASKS: OmoTask[] = [

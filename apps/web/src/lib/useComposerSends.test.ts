@@ -28,9 +28,15 @@ function savedStorage() {
 
 function sends(pane: string, answer: SubmitResult, shown: string[], extra: Partial<ComposerSendsDeps> = {}) {
   let actions!: ReturnType<typeof useComposerSends>;
+  let claudeTarget = extra.claudeTarget;
+  if ((extra.agent ?? "claude") === "claude" && claudeTarget === undefined) {
+    const item = { pane_id: pane, terminal_id: "term", agent: "claude", agent_session: { agent: "claude", kind: "id", source: "ovis:claude", value: "A", selection: "selected" } };
+    observePaneSessions([{ id: "local", snapshot: { herdr_lifetime: "runtime", panes: [item] } }]);
+    claudeTarget = sessionBinding(item, "runtime");
+  }
   function Composer() {
     const deps: Partial<ComposerSendsDeps> = {
-      agent: "claude", paneId: pane, paneRef: { current: pane }, machineId: "local", queueOwner: paneStorageId("local", pane),
+      agent: "claude", claudeTarget: claudeTarget ?? null, paneId: pane, paneRef: { current: pane }, machineId: "local", queueOwner: paneStorageId("local", pane),
       socketRef: { current: { connected: true } as HerdrSocket }, sessionRef: { current: null }, pendingScopeRef: { current: "scope" },
       heldRef: { current: false }, secretRef: { current: null }, observeRef: { current: false }, draftHeldForRef: { current: null },
       stillOpenRef: { current: null }, stillOpenNotedRef: { current: false }, chatNavigation: { current: 0 }, setChatLocalSend: () => {},
@@ -326,7 +332,7 @@ it.each([
     // the bridge's held receipt proves it untyped for this page: only then is a saved held copy sent again
     pendingMessages.publish(owner, [], [{ id: message.id, outcome: "held", resumed: true, until: Date.now() + 60_000 }], "receipt");
     expect(pendingMessages.read(owner)).toMatchObject([{ id: message.id, state: "held", serverOwned: false }]);
-    await sends(pane, answer, shown, { pendingScopeRef: { current: "now" } }).actOnPending(message.id, "steer");
+    await sends(pane, answer, shown, { agent: "pi", pendingScopeRef: { current: "now" } }).actOnPending(message.id, "steer");
     if (kind === "unconfirmed") {
       expect(pendingMessages.read(owner)).toMatchObject([{ id: message.id, text: "held follow-up", state: "uncertain", error: { code: "submit_unconfirmed" } }]);
       expect(new PendingMessageStore(() => saved.storage).read(owner)).toMatchObject([{ id: message.id, state: "uncertain" }]);
@@ -548,7 +554,7 @@ it("sends a held copy of an agent-only message again as agent-only", async () =>
     new PendingMessageStore(() => saved.storage).accept(owner, message, "earlier");
     // the bridge's held receipt proves it untyped for this page: only then is a saved held copy sent again
     pendingMessages.publish(owner, [], [{ id: message.id, outcome: "held", resumed: true, until: Date.now() + 60_000 }], "receipt");
-    await sends(pane, { ok: true }, [], { pendingScopeRef: { current: "now" }, submitComposerMessage }).actOnPending(message.id, "steer");
+    await sends(pane, { ok: true }, [], { agent: "pi", pendingScopeRef: { current: "now" }, submitComposerMessage }).actOnPending(message.id, "steer");
     expect(calls.map((call) => call[6])).toEqual([true]);
   } finally {
     pendingMessages.removeCopy(owner, message.id);
@@ -610,4 +616,54 @@ it.each([
   });
   expect(await actions.composerSend("next step")).toBe(true);
   expect(deliveries).toEqual([expected]);
+});
+
+it("pins queued and immediate Claude messages to the rendered generation and refuses a stale send", async () => {
+  const pane = "claude-target";
+  const observe = (selection: string) => {
+    const item = { pane_id: pane, terminal_id: "term", agent: "claude", agent_session: { agent: "claude", kind: "id", source: "ovis:claude", value: "A", selection } };
+    observePaneSessions([{ id: "local", snapshot: { herdr_lifetime: "runtime", panes: [item] } }]);
+    return sessionBinding(item, "runtime");
+  };
+  const target = observe("first");
+  if (!target) throw new Error("Missing Claude selection");
+  const calls: [SubmitDelivery, string | undefined][] = [];
+  const make = (agentStatus: "idle" | "working") => sends(pane, { ok: true }, [], {
+    agent: "claude", agentStatus, claudeTarget: target, settings: { autoSendQueued: true },
+    submitComposerMessage: (_text, delivery, _clear, _anyway, _id, _generation, _agentOnly, _hold, _command, selection) => {
+      calls.push([delivery, selection?.expectedTarget]);
+      return Promise.resolve({ ok: true });
+    },
+  });
+  try {
+    const idle = make("idle");
+    await idle.composerSend("hello");
+    await make("working").composerSend("later");
+    observe("resumed");
+    await idle.composerSend("stale");
+    expect(calls).toEqual([["immediate", target], ["queue", target]]);
+  } finally { observePaneSessions([{ id: "local", snapshot: { panes: [] } }]); }
+});
+
+it("keeps an unverified Claude draft in the composer", async () => {
+  const sent: string[] = [];
+  const actions = sends("claude-cold", { ok: true }, sent, { claudeTarget: null });
+  expect(await actions.composerSend("do not send")).toContain("terminal");
+  expect(sent).toEqual([]);
+});
+
+it("does not resend a local Claude copy without its original target", async () => {
+  const saved = savedStorage(), pane = "claude-old-copy", owner = paneStorageId("local", pane);
+  const copy = { id: "unbound", request_id: 1, text: "for A", state: "held" as const, created_at: "2026-10-28T00:00:00Z" };
+  try {
+    new PendingMessageStore(() => saved.storage).accept(owner, copy, "previous");
+    pendingMessages.publish(owner, [], [{ id: copy.id, outcome: "held", resumed: true, until: Date.now() + 60_000 }], "receipt");
+    const sent: string[] = [];
+    const actions = sends(pane, { ok: true }, [], {
+      submitComposerMessage: text => { sent.push(text); return Promise.resolve({ ok: true }); },
+    });
+    await actions.actOnPending(copy.id, "steer");
+    expect(sent).toEqual([]);
+    expect(pendingMessages.read(owner)).toMatchObject([{ id: copy.id, state: "held", error: { code: "pending_target_changed" } }]);
+  } finally { pendingMessages.removeCopy(owner, copy.id); saved.restore(); }
 });

@@ -25,7 +25,7 @@ export async function uiWorkspacesFlow(m: UiShared, s: UiSetup, a: UiMainA, b: U
     NO_SEND_WAIT_MS } = m;
   const { origin, paneB, paneA, browser } = s;
   const { page, workspaceHeader, agentRow, painted, workspaceGroup, composer, pendingReady, planned, pageEvidence } = a;
-  const { setPageHidden, selectPane, pendingPane, reportPending, pendingRows, pendingScreen, pendingWorkspace } = b;
+  const { setPageHidden, selectPane, pendingPane, reportPending, pendingRows, pendingScreen, pendingWorkspace, pendingBytes } = b;
   // the main part's statements as they stood in its block there
   {
     console.log("PASS one pick attaches up to 100 files and names what it left out");
@@ -613,27 +613,20 @@ export async function uiWorkspacesFlow(m: UiShared, s: UiSetup, a: UiMainA, b: U
     await startupPrompt.waitFor({ state: "hidden" });
     console.log("PASS a typed pick answered in the terminal does not wait on the same menu asked again");
 
-    const paintSuggestion = async (pane: string, suggestion: string): Promise<void> => {
-      await herdrRpc("pane.send_text", {
-        pane_id: pane,
-        text: `printf '\\033[2J\\033[H%s\\n\\342\\235\\257 \\033[2m%s\\033[0m\\n%s\\n' "$(printf '\\342\\224\\200%.0s' $(seq 40))" '${suggestion}' "$(printf '\\342\\224\\200%.0s' $(seq 40))"; read -r qa_suggest; clear`,
-      });
-      await herdrRpc("pane.send_keys", { pane_id: pane, keys: ["Enter"] });
-      await until(async () => {
-        const result = await herdrRpc<{ read: { text: string } }>("pane.read", { pane_id: pane, source: "visible", format: "text" });
-        return result.read.text.includes(`❯ ${suggestion}`);
-      }, "suggestion painted");
-    };
-    await selectPane(paneA);
+    // Keep both reads and the send on the verified Claude recorder, including the delayed reply from before Enter.
+    const rule = "─".repeat(40);
+    const paintSuggestion = (suggestion: string) => writeFileSync(pendingScreen, `${rule}\r\n❯ \u001b[2m${suggestion}\u001b[0m\r\n${rule}\r\n`);
+    await selectPane(pendingPane);
     await composer.fill("");
-    await herdrRpc("pane.report_agent", { pane_id: paneA, source: "manual", agent: "claude", state: "idle" });
-    await paintSuggestion(paneA, "run the tests");
+    await reportPending("idle");
+    const beforeSuggestion = pendingBytes();
+    paintSuggestion("run the tests");
     await until(async () => await composer.getAttribute("placeholder") === "run the tests", "suggestion as placeholder");
     await composer.focus();
     await page.keyboard.press("Tab");
     assert.equal(await composer.inputValue(), "run the tests", "Tab takes the suggestion");
     let readBeforeSend = false;
-    await page.route(`**/api/pane/prompt?pane_id=${encodeURIComponent(paneA)}`, async (route) => {
+    await page.route(`**/api/pane/prompt?pane_id=${encodeURIComponent(pendingPane)}`, async (route) => {
       const response = await route.fetch();
       readBeforeSend = true;
       await new Promise((resolve) => setTimeout(resolve, 1500));
@@ -643,12 +636,13 @@ export async function uiWorkspacesFlow(m: UiShared, s: UiSetup, a: UiMainA, b: U
     await composer.press("Enter");
     await until(async () => await composer.getAttribute("placeholder") !== "run the tests", "a send drops the suggestion");
     await until(async () => await composer.inputValue() === "", "the sent box clears");
+    await until(() => pendingBytes() === beforeSuggestion + "\u001b[200~run the tests\u001b[201~\r", "the suggestion reached Claude once");
     for (let check = 0; check < 16; check++) {
       assert.notEqual(await composer.getAttribute("placeholder"), "run the tests", "a read from before the send does not bring the suggestion back");
       await page.waitForTimeout(150);
     }
-    await page.unroute(`**/api/pane/prompt?pane_id=${encodeURIComponent(paneA)}`);
-    await paintSuggestion(paneA, "run the tests");
+    await page.unroute(`**/api/pane/prompt?pane_id=${encodeURIComponent(pendingPane)}`);
+    paintSuggestion("run the tests");
     await until(async () => await composer.getAttribute("placeholder") === "run the tests", "the same suggestion again");
     await herdrRpc("pane.report_agent", { pane_id: paneB, source: "manual", agent: "claude", state: "idle" });
     await page.route(`**/api/pane/prompt?pane_id=${encodeURIComponent(paneB)}`, async (route) => {
@@ -661,7 +655,7 @@ export async function uiWorkspacesFlow(m: UiShared, s: UiSetup, a: UiMainA, b: U
       await page.waitForTimeout(150);
     }
     await page.unroute(`**/api/pane/prompt?pane_id=${encodeURIComponent(paneB)}`);
-    await herdrRpc("pane.send_keys", { pane_id: paneA, keys: ["Enter"] });
+    await herdrRpc("pane.send_keys", { pane_id: pendingPane, keys: ["Enter"] });
     console.log("PASS Claude's suggestion fills the composer with Tab, returns after a send, and stays with its pane");
 
     await selectPane(pendingPane);
@@ -682,8 +676,7 @@ export async function uiWorkspacesFlow(m: UiShared, s: UiSetup, a: UiMainA, b: U
     await pendingReady(pendingPane);
     await reportPending("idle");
     await page.locator('.composer-status:not([data-status="working"])').waitFor();
-    const rule = "─".repeat(40);
-    writeFileSync(pendingScreen, `${rule}\r\n❯ \u001b[2mcheck the diff\u001b[0m\r\n${rule}\r\n`);
+    paintSuggestion("check the diff");
     await until(async () => await composer.getAttribute("placeholder") === "check the diff", "suggestion beside a pending message");
     let releasePromptReads!: () => void;
     const promptReadsHeld = new Promise<void>((resolve) => { releasePromptReads = resolve; });

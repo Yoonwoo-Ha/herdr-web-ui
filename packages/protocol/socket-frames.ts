@@ -160,7 +160,7 @@ export type ClientMessage =
    * pane's input lane and typing lease admit an immediate agent-only send. A draft retry with the
    * same command_key must carry the same target.
    * `pending_target` (feature "pending-target") binds a queued or held agent-only message and its saved resend to the
-   * Codex session selected when the user pressed Send. The queue checks it before acceptance and delivery.
+   * conversation selected when the user pressed Send. The queue checks it before acceptance and delivery.
    * `command_key`: UUID of a draft send, kept across manual retries until edited or acknowledged.
    * The WebSocket upgrade's optional `receipt_resume_id` identifies the browser even before attach.
    * A recent acceptance for this pane, device and browser answers `replayed`; an uncertain result

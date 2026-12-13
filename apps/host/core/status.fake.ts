@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 import type { AgentStatus, HerdrPane, TabInfo } from "../../../packages/protocol/protocol.ts";
 import * as collector from "../herdr-host/collector.ts";
-import * as transcriptClaude from "../panes/transcript-claude.ts";
+import * as transcriptClaude from "../agents/claude/transcript-claude.ts";
 import * as transcriptPaths from "../panes/transcript-paths.ts";
 import * as herdr from "../herdr/client.ts";
 import * as service from "../agents/opencode/opencode-service.ts";

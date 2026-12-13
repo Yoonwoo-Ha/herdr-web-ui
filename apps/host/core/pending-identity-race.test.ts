@@ -1,3 +1,4 @@
+import { foregroundChoice, forgetAbsentClaudePanes } from "../agents/claude/claude-selection.ts";
 import { afterEach, expect, it, mock, spyOn } from "bun:test";
 import { appendFileSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,7 +14,7 @@ import * as processStart from "../platform/process-start.ts";
 import { connectionData, type Client } from "./connections.ts";
 import { createPendingDelivery } from "./pending.ts";
 
-afterEach(() => { mock.restore(); });
+afterEach(() => { forgetAbsentClaudePanes([]); mock.restore(); });
 
 type PendingFrame = Extract<ServerMessage, { type: "pending-messages" }>;
 
@@ -88,20 +89,19 @@ it.each([
 // PID stays in front, so only the session it names tells the message's target went (#2279). `misses` reads after the
 // switch find no session, as a record caught while being rewritten does, before `to` is read.
 it.each([
+  { when: "box", to: "A", misses: 0, label: "a stable input-box read (control)", writes: ["paste", "Enter"] as string[], state: "removed" },
   { when: "box", to: "B", misses: 0, label: "the input-box read before the paste, to a readable session", writes: [] as string[], state: "held" },
   { when: "box", to: null, misses: 0, label: "the input-box read before the paste, to an unreadable session", writes: [] as string[], state: "held" },
-  { when: "box", to: "A", misses: 1, label: "the input-box read before the paste, unreadable for one read (control)", writes: ["paste", "Enter"] as string[], state: "removed" },
+  { when: "box", to: "A", misses: 1, label: "the input-box read before the paste, unreadable for one read", writes: [] as string[], state: "held" },
   { when: "paste", to: "B", misses: 0, label: "the paste, to a readable session", writes: ["paste"] as string[], state: "uncertain" },
   { when: "paste", to: null, misses: 0, label: "the paste, to an unreadable session", writes: ["paste"] as string[], state: "uncertain" },
-  { when: "paste", to: "A", misses: 1, label: "the paste, unreadable for one read (control)", writes: ["paste", "Enter"] as string[], state: "removed" },
-  // the window left (herdr cannot compare and write in one step): a switch during the process read that closes the
-  // last check before the paste reaches the paste, and the check before Enter withholds the Enter
-  { when: "after check", to: "B", misses: 0, label: "the process read that closes the last check before the paste", writes: ["paste"] as string[], state: "uncertain" },
+  { when: "paste", to: "A", misses: 1, label: "the paste, unreadable for one read", writes: ["paste"] as string[], state: "uncertain" },
+  { when: "after check", to: "B", misses: 0, label: "the process read that closes the last check before the paste", writes: [] as string[], state: "held" },
   { when: "replaced before paste", to: "A", misses: 0, label: "the last session read before the paste, to another process", writes: [] as string[], state: "held" },
   { when: "replaced before Enter", to: "A", misses: 0, label: "the last session read before Enter, to another process", writes: ["paste"] as string[], state: "uncertain" },
   { when: "enter", to: "B", misses: 0, label: "the screen read before Enter, to a readable session", writes: ["paste"] as string[], state: "uncertain" },
   { when: "enter", to: null, misses: 0, label: "the screen read before Enter, to an unreadable session", writes: ["paste"] as string[], state: "uncertain" },
-  { when: "enter", to: "A", misses: 1, label: "the screen read before Enter, unreadable for one read (control)", writes: ["paste", "Enter"] as string[], state: "removed" },
+  { when: "enter", to: "A", misses: 1, label: "the screen read before Enter, unreadable for one read", writes: ["paste"] as string[], state: "uncertain" },
 ])("keeps a queued Claude message from another session the same process switched to during $label (#2279)", async ({ when, to, misses: miss, writes: expected, state }) => {
   const settled = Promise.withResolvers<PendingFrame>();
   let session: string | null = "A";
@@ -134,12 +134,16 @@ it.each([
     return { text: "" } as Awaited<ReturnType<typeof client.paneRead>>;
   });
   const writes: string[] = [];
-  spyOn(client, "paneSendText").mockImplementation(async () => {
+  const allowWrite = async (guard?: () => boolean, confirm?: () => Promise<boolean>) => {
+    if ((confirm && !await confirm()) || (guard && !guard())) throw new client.HerdrError("cancelled", "write cancelled");
+  };
+  spyOn(client, "paneSendText").mockImplementation(async (_id, _text, _socket, guard, confirm) => {
+    await allowWrite(guard, confirm);
     writes.push("paste");
     pasted = true;
     if (when === "paste") switchSession();
   });
-  spyOn(client, "paneSendKeys").mockImplementation(async (_pane: string, keys: string[]) => { writes.push(...keys); });
+  spyOn(client, "paneSendKeys").mockImplementation(async (_pane, keys, _socket, guard, confirm) => { await allowWrite(guard, confirm); writes.push(...keys); });
 
   const pane = { pane_id: "p", terminal_id: "p", workspace_id: "w", tab_id: "t", agent: "claude", agent_status: "working", cwd: "/tmp", focused: false, revision: 0 } as HerdrPane;
   const owner = {
@@ -163,6 +167,7 @@ it.each([
     omo: { sessionOf: () => null }, SUBMIT_DEADLINE_MS: 1_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
   });
 
+  await foregroundChoice("p");
   await delivery.pendingFrames.submit(owner, { type: "submit", id: 1, pane_id: "p", text: "FOLLOWUP", payload: "FOLLOWUP", delivery: "queue" });
   expect(delivery.pending.list(owner, "p")).toMatchObject([{ state: "queued" }]);
   expect(sessionReads).toHaveBeenCalled();

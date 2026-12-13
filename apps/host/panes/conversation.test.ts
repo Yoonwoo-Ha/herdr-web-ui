@@ -36,7 +36,7 @@ import { claudeProjectDir } from "../agents/claude/claude-store.ts";
 import { launchedAgents } from "./launched-agents.ts";
 import { ConversationReadPending, ConversationUnavailable, devinSessionForPane, HistoryChanged, isDevinProcess, isOmoProcess, paneConversation, parseClaudeTranscript, unwrapPastes, toolOutput, transcriptToolOutput, TRANSCRIPT_WINDOW_BYTES } from "./conversation.ts";
 import { forgetPaneTranscriptState, forgetTranscriptState } from "./transcript-state.ts";
-import { claudePanePid, claudePaneSession } from "./transcript-claude.ts";
+import { claudePanePid, claudePaneSession } from "../agents/claude/transcript-claude.ts";
 import { ompSessionStore, paneProcessRoots, paneRunsOmo, paneTranscript, stoppedAgentJob } from "./transcript-paths.ts";
 import { transcriptImageAsync } from "./transcript-images.ts";
 import { agyTranscriptPage, transcriptPage } from "./transcript-pages.ts";

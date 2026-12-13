@@ -11,11 +11,26 @@ import { bindCommandProcess, commandSendFrom, noteCommandEvidence, noteHookComma
 import { handlePromptRequest } from "./prompt.ts";
 import { socketAddress } from "../herdr/legacy/socket.ts";
 import { readCommandTranscript } from "./transcript-paths.ts";
+import * as herdr from "../herdr/client.ts";
+import * as claudeSessions from "../agents/claude/claude-sessions.ts";
+import { selectedClaudePane, forgetAbsentClaudePanes } from "../agents/claude/claude-selection.ts";
+import { agentSessionKey } from "../../../packages/protocol/live-session.ts";
 import * as processStart from "../platform/process-start.ts";
 import { registry } from "../dialogs/registry.ts";
 import { source as claudeSource } from "../skills/claude.ts";
 import { source as ompSource } from "../skills/omp.ts";
 import { source as piSource } from "../skills/pi.ts";
+
+async function claudeCard(paneId: string) {
+  const front = spyOn(herdr, "paneProcessInfo").mockResolvedValue({ pane_id: paneId, foreground_processes: [{ pid: 4321, name: "claude", argv: ["claude"] }] });
+  const session = spyOn(claudeSessions, "claudeForegroundSession").mockResolvedValue(crypto.randomUUID());
+  const pane = await selectedClaudePane({ pane_id: paneId, terminal_id: paneId, agent: "claude", agent_status: "blocked",
+    workspace_id: "workspace", tab_id: "tab", focused: true, revision: 0 });
+  return {
+    identity: JSON.stringify([undefined, agentSessionKey(pane.agent_session)]),
+    [Symbol.dispose]() { front.mockRestore(); session.mockRestore(); forgetAbsentClaudePanes([]); },
+  };
+}
 
 const at = Date.parse("2026-10-20T00:00:00Z");
 const row = (name: string, interaction: "none" | "dialog" | "unknown" = "none"): SlashCommand => ({
@@ -245,7 +260,8 @@ it("serves bounded outcomes, strips observer previews, and records only a succes
     agent = "claude";
     status = "blocked";
     screen = " Accessing workspace:\n\n Quick safety check: Is this a project you created or one you trust?\n\n ❯ No, exit\n   Yes, I trust this folder\n\n Enter to confirm · Esc to cancel";
-    const current = { ...send("/myext", "claude", []), at: Date.now() - 1, id: "card-send", identity: JSON.stringify([undefined, undefined]), store: null };
+    using selected = await claudeCard(paneId);
+    const current = { ...send("/myext", "claude", []), at: Date.now() - 1, id: "card-send", identity: selected.identity, store: null };
     noteSubmitted(paneId, current.text, current);
     const shown = await (await handlePromptRequest(new Request(url), url))?.json() as PanePromptResponse;
     expect(shown.prompt).not.toBeNull();
@@ -289,7 +305,7 @@ it("serves bounded outcomes, strips observer previews, and records only a succes
           status = "idle";
           screen = `> /${name}\nfixture-unrecognized-layout`;
           noteSubmitted(paneId, `/${name}`, { ...send(`/${name}`, kind, [row(name, "dialog")]), at: now - 1,
-            id: `settling-${name}`, identity: JSON.stringify([undefined, undefined]), store: null });
+            id: `settling-${name}`, identity: kind === "claude" ? selected.identity : JSON.stringify([undefined, undefined]), store: null });
           expect((await poll())?.state).toBe("accepted");
           now += 1999;
           expect((await poll())?.state).toBe("accepted");
@@ -322,7 +338,7 @@ it("serves bounded outcomes, strips observer previews, and records only a succes
           agent = kind;
           screen = `${tail}\nfixture-chrome: 1s`;
           const silent = { ...send(`/${name}`, kind, [row(name, "dialog")]), at: now - 1, screen,
-            id: `silent-${name}`, identity: JSON.stringify([undefined, undefined]), store: null };
+            id: `silent-${name}`, identity: kind === "claude" ? selected.identity : JSON.stringify([undefined, undefined]), store: null };
           noteSubmitted(paneId, silent.text, silent);
           expect((await poll())?.state).toBe("accepted");
           now += 2100;
@@ -557,7 +573,7 @@ describe("session-scoped command outcomes", () => {
     });
   }
 
-  it("reads the pane's processes and the session once per poll while a command's transcript is open", async () => {
+  it("shares one process lookup for command outcomes after the prompt checks the Claude foreground", async () => {
     const store = mkdtempSync(join(tmpdir(), "outcome-claude-store-"));
     const previous = process.env.CLAUDE_CONFIG_DIR;
     process.env.CLAUDE_CONFIG_DIR = store;
@@ -572,7 +588,7 @@ describe("session-scoped command outcomes", () => {
         const after = calls();
         const made = (method: string) => (after[method] ?? 0) - (before[method] ?? 0);
         expect(made("agent.get")).toBe(1);
-        expect(made("pane.process_info")).toBe(1);
+        expect(made("pane.process_info")).toBe(2);
         expect(made("session.snapshot")).toBe(1);
       });
     } finally {
@@ -673,7 +689,7 @@ describe("session-scoped command outcomes", () => {
     });
   });
 
-  it("drops a resumed session's send once its session changes in the terminal after herdr's lag, and stops reading its process", async () => {
+  it("drops a resumed session's send once its session changes in the terminal after herdr's lag, and leaves only the prompt's foreground lookup", async () => {
     const pane = { ...target(), pid: 2147483645 };
     await withFakeHerdr(pane, async (paneId, _keys, processReads) => {
       const fresh = await resumed(paneId, pane);
@@ -683,7 +699,7 @@ describe("session-scoped command outcomes", () => {
         expect((await served(paneId)).outcomes?.map(({ id }) => id)).toEqual([fresh.id]);
         const reads = processReads();
         expect((await served(paneId)).outcomes?.map(({ id }) => id)).toEqual([fresh.id]);
-        expect(processReads()).toBe(reads);
+        expect(processReads()).toBe(reads + 1);
         pane.agent_session = session("other");
         expect((await served(paneId)).outcomes).toBeUndefined();
       } finally {
@@ -983,8 +999,9 @@ Which evaluation dataset should we use?
 Enter to select · ↑/↓ to navigate · Esc to cancel
 ` };
     await withFakeHerdr(pane, async (paneId) => {
+      using selected = await claudeCard(paneId);
       const current = { ...send("/review", "claude", [{ ...row("review"), source: "skill" }]),
-        at: Date.now() - 10, screen: "fixture-anchor", identity: JSON.stringify([undefined, undefined]), store: null };
+        at: Date.now() - 10, screen: "fixture-anchor", identity: selected.identity, store: null };
       noteSubmitted(paneId, current.text, current);
       const shown = await served(paneId);
       expect(shown.prompt?.kind).toBe("question");
@@ -1006,8 +1023,9 @@ Enter to select · ↑/↓ to navigate · Esc to cancel
     lines[33] = `${"❯ /review".padEnd(99)}│`;
     const pane = { agent: "claude", status: "blocked", screen: lines.join("\n") };
     await withFakeHerdr(pane, async (paneId) => {
+      using selected = await claudeCard(paneId);
       const current = { ...send("/review", "claude", [{ ...row("review"), source: "skill" }]),
-        at: Date.now() - 10, screen, identity: JSON.stringify([undefined, undefined]), store: null };
+        at: Date.now() - 10, screen, identity: selected.identity, store: null };
       noteSubmitted(paneId, current.text, current);
       const shown = await served(paneId);
       expect(shown.prompt).toMatchObject({ kind: "question", question: "Which color?" });
@@ -1022,8 +1040,9 @@ Enter to select · ↑/↓ to navigate · Esc to cancel
       "Which evaluation dataset should we use?", "", "\u276f 1. LM-O", "     Occlusion benchmark.", "  2. YCB-V", "     Household objects.",
       "  3. Type something.", "\u2500".repeat(28), "  4. Chat about this", "", "Enter to select \u00b7 \u2191/\u2193 to navigate \u00b7 Esc to cancel"].join("\n") };
     await withFakeHerdr(pane, async (paneId) => {
+      using selected = await claudeCard(paneId);
       const current = { ...send("/review", "claude", [{ ...row("review"), source: "skill" }]),
-        at: Date.now() - 10, screen: table.join("\n"), identity: JSON.stringify([undefined, undefined]), store: null };
+        at: Date.now() - 10, screen: table.join("\n"), identity: selected.identity, store: null };
       noteSubmitted(paneId, current.text, current);
       const shown = await served(paneId);
       expect(shown.prompt).toMatchObject({ kind: "question", question: "Which evaluation dataset should we use?" });
@@ -1118,8 +1137,9 @@ Enter to select · ↑/↓ to navigate · Esc to cancel
   Enter to set as default · s to use this session only · Esc to cancel
 ` };
     await withFakeHerdr(pane, async (paneId, keys) => {
+      using selected = await claudeCard(paneId);
       const current = { ...send("/model", "claude", [{ ...row("model", "dialog"), forms: claudeSource.forms!.model }]),
-        at: Date.now() - 10, screen: "fixture-anchor", identity: JSON.stringify([undefined, undefined]), store: null };
+        at: Date.now() - 10, screen: "fixture-anchor", identity: selected.identity, store: null };
       noteSubmitted(paneId, current.text, current);
       const shown = await served(paneId);
       expect(shown.outcomes?.at(-1)?.state).toBe("interaction-required");
@@ -1150,8 +1170,9 @@ Enter to select · ↑/↓ to navigate · Esc to cancel
         } };
       await withFakeHerdr(pane, async (paneId, sent) => {
         keys = sent;
+        using selected = await claudeCard(paneId);
         const current = { ...send("/effort", "claude", [{ ...row("effort", "dialog"), forms: claudeSource.forms!.effort }]),
-          at: Date.now() - 10, screen: "fixture-anchor", identity: JSON.stringify([undefined, undefined]), store: null };
+          at: Date.now() - 10, screen: "fixture-anchor", identity: selected.identity, store: null };
         expect(current.form).toEqual({ match: "bare", interaction: "dialog", dialog: "claude-effort" });
         noteSubmitted(paneId, current.text, current);
         const shown = await served(paneId);
@@ -1187,8 +1208,9 @@ Enter to select · ↑/↓ to navigate · Esc to cancel
     const pane = { agent: "claude", status: "blocked",
       screen: "fixture-anchor\n> /review\n Bash command\n\n   pwd\n\n This command requires approval\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n Esc to cancel" };
     await withFakeHerdr(pane, async (paneId) => {
+      using selected = await claudeCard(paneId);
       const current = { ...send("/review", "claude", [{ ...row("review"), source: "skill" }]),
-        at: Date.now() - 10, screen: "fixture-anchor", identity: JSON.stringify([undefined, undefined]), store: null };
+        at: Date.now() - 10, screen: "fixture-anchor", identity: selected.identity, store: null };
       noteSubmitted(paneId, current.text, current);
       const shown = await served(paneId);
       expect(shown.prompt?.kind).toBe("approval");

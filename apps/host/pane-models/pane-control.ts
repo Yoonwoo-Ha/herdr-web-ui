@@ -18,7 +18,7 @@ import { agentDriver } from "../agents/agent-driver.ts";
 import { modelBinding, type LiveControl } from "../agents/agent-model.ts";
 import { omoPaneSocket } from "../panes/omo-pane-socket.ts";
 import { paneConversation } from "../panes/conversation.ts";
-import { paneGet } from "../herdr/client.ts";
+import { selectedPane as paneGet } from "../agents/claude/claude-selection.ts";
 import { ovisWriter, type Writer, admitted, inputController } from "../terminal/input-ledger.ts";
 import { samePaneSession } from "../../../packages/protocol/live-session.ts";
 import type { HerdrPane } from "../../../packages/protocol/protocol.ts";

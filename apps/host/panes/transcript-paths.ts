@@ -46,7 +46,7 @@ import { DevinLockMissing, devinLockProof, devinSessionForPane, isDevinProcess, 
 import { userHome } from "../../../packages/protocol/user-home.ts";
 import { writtenSessions, remember, rememberPaneRead, noteBinding, forgets, forgottenSince, type CommandTranscript, commandTranscripts } from "./transcript-state.ts";
 import { windowStart, chunkDigests, sameOverlap } from "./transcript-stream.ts";
-import { SESSION_ID, claudeTranscriptPath } from "./transcript-claude.ts";
+import { SESSION_ID, claudeTranscriptPath } from "../agents/claude/transcript-claude.ts";
 
 /** The session the hook of a Copilot Ovis started in a pane last told it runs, with the process that told it (the approval hub's). */
 let toldSession: (paneId: string, kind: string) => ToldSession | null = () => null;

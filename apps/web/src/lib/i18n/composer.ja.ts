@@ -24,7 +24,7 @@ export const COMPOSER_JA: Record<string, string> = {
   "Not sent: the page that started this agent left before it was ready. Send it now or discard it.": "未送信: このエージェントを起動したページが準備完了前に閉じられました。今すぐ送信するか破棄してください。",
   "Not sent: something was typed in the terminal while omp was starting. Check its input line there, then send this message.": "未送信: omp の起動中にターミナルへ入力がありました。ターミナルの入力行を確認してから、このメッセージを送信してください。",
   "Not sent: the agent started for this message has ended. Review the message before sending it.": "未送信: このメッセージのために起動したエージェントは終了しました。送信する前にメッセージを確認してください。",
-  "This PC can't send to the selected Codex conversation. Your draft stayed here. Use the terminal.": "この PC から選択した Codex の会話に送信できません。下書きは残っています。ターミナルを使ってください。",
+  "This PC can't send to the selected conversation. Your draft stayed here. Use the terminal.": "この PC から選択した会話に送信できません。下書きは残っています。ターミナルを使ってください。",
   "Not sent: the pane's terminal or agent session changed. Review the message before sending it again.": "未送信: ペインのターミナルまたはエージェントセッションが変わりました。再送信する前にメッセージを確認してください。",
   "Skip question": "質問をスキップ",
   "Submit ({n})": "送信 ({n})",

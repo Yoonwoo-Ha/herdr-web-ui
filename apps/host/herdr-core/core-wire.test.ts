@@ -3459,6 +3459,20 @@ describe("herdr-core adapter, the typing lease's write gate", () => {
     });
   }
 
+  it("writes nothing when a card changes during terminal.attach", async () => {
+    let current = true;
+    const { cores } = await served([terminal("t1")], {
+      "terminal.attach": () => {
+        current = false;
+        return { channel: cores.at(-1)!.channel(), terminal: terminal("t1") };
+      },
+    });
+    const sending = inputController.sendText(ovisWriter("card"), "t1", "y", { confirm: async () => current });
+    await expect(sending).rejects.toMatchObject({ code: "cancelled" });
+    expect(current).toBe(false);
+    expect(cores.flatMap(core => core.typed)).toEqual([]);
+  });
+
   it("asks a card's confirmation again after the revoke: one refused then types nothing (#4)", async () => {
     const { socket, cores } = await setup([terminal("t1")]);
     const lease = holding();

@@ -241,6 +241,9 @@ export async function wireCall(served: Served, id: string, method: string, param
     // the sender asked again once the pane's write gate admits it: a wait there (another's typing lease) can outlast
     // the authority it had above, a card's question ending meanwhile
     const asked = handOff === undefined || (!guard && !confirm) ? handOff : {
+      confirmWrite: confirm ? async () => {
+        if (!await Promise.race([confirm(), timedOut]) || performance.now() >= deadline) throw refused();
+      } : undefined,
       enter: () => {
         const admission = handOff.enter();
         if (admission !== null && guard && !guard()) { admission.leave(); throw refused(); }

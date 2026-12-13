@@ -104,8 +104,10 @@ describe("verify-pending-lease enforcement", () => {
     const composer = read("apps/host/core/composer.ts");
     expect(extractComposerLeaseSlice(composer.replace("TYPED_LINE_MAX = 200", "TYPED_LINE_MAX = 250")))
       .toBe(extractComposerLeaseSlice(composer));
-    expect(extractComposerLeaseSlice(composer.replace("await inputController.sendKeys(writer, paneId, [\"esc\"], { guard: allowed })", "await inputController.sendKeys(writer, paneId, [\"esc\"])")))
-      .not.toBe(extractComposerLeaseSlice(composer));
+    const unguardedEsc = composer.replace('inputController.sendKeys(writer, paneId, ["esc"], { guard: allowed, ',
+      'inputController.sendKeys(writer, paneId, ["esc"], { ');
+    expect(unguardedEsc).not.toBe(composer);
+    expect(extractComposerLeaseSlice(unguardedEsc)).not.toBe(extractComposerLeaseSlice(composer));
 
     const skillAttach = read("apps/host/agents/opencode/opencode-skill-attach.ts");
     expect(extractSkillAttachLeaseSlice(skillAttach.replace("if (!allowed()) throw new HerdrError", "if (false) throw new HerdrError")))

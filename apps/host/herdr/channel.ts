@@ -132,6 +132,8 @@ export interface Subscription {
 export interface HandOff {
   enter(): Admission | null;
   admit(): Promise<Admission>;
+  /** The adapter may have awaited a terminal attachment after admission. */
+  confirmWrite?: (() => Promise<void>) | undefined;
 }
 
 /**

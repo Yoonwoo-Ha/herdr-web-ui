@@ -24,6 +24,7 @@ import { ATTACH_HELD_MESSAGE } from "./terminal-process.ts";
 import type { AttachmentView, TerminalSighting } from "./terminals.ts";
 import type { AgentStatus, ClientMessage, HerdrPane, PendingMessage, PendingRemoval, SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 import { typingGuards } from "../terminal/input-guard.ts";
+import { claudeGeneration, foregroundChoice, localClaude } from "../agents/claude/claude-selection.ts";
 import { claudeForegroundSession, isClaudeProcess } from "../agents/claude/claude-sessions.ts";
 import { HerdrError, type HerdrFailureView, paneGet, paneProcessInfo, paneRead, type ProcessInfo } from "../herdr/client.ts";
 import { claudeHeldIsGrey, isClaudeHeld } from "../agents/claude/claude-input.ts";
@@ -596,7 +597,9 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
     for (let attempt = 1; ; attempt++) {
       const { pid, held } = await pick(info);
       const processBirth = pid === null ? null : await processStartedAtAsync(pid);
-      const claudeSession = base.agent === "claude" ? await claudeForegroundSession(info?.foreground_processes ?? []) : null;
+      const choice = localClaude(base.agent) ? await foregroundChoice(paneId, info ?? null) : null;
+      const claudeSession = localClaude(base.agent) ? choice?.value ?? null
+        : base.agent === "claude" ? await claudeForegroundSession(info?.foreground_processes ?? []) : null;
       const after = await paneProcessInfo(paneId);
       const settled = inFront(after, pid);
       if (settled || attempt === 3) {
@@ -608,9 +611,10 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
         // agent.prompt checks before an immediate send: that program is the agent, as on the other systems (#511)
         // only positive evidence of the agent's own program counts: a session holder record outlives an exec at its PID,
         // so an argv-silent OmO known by that record alone is refused (fail closed)
-        const recognized = entry !== undefined && runsAgentProgram(entry, base.agent) && (process.platform !== "win32" || entry.pid !== after?.shell_pid);
+        const recognized = (settled && choice !== null) || (entry !== undefined && runsAgentProgram(entry, base.agent)
+          && (process.platform !== "win32" || entry.pid !== after?.shell_pid));
         return { pane, shellPid: after?.shell_pid ?? null, processes: after, held: processHeld, recognized, identity: {
-          ...base, processPid, processBirth: settled ? processBirth : null,
+          ...base, claudeSelection: choice?.selection, processPid, processBirth: settled ? processBirth : null,
           omoSession: omo.sessionOf(paneId)?.sessionId ?? null,
           claudeSession: settled ? claudeSession : null,
         } };
@@ -645,7 +649,8 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
     if (pid == null && session === null && !agentOnly) return;
     const foreground = await inFront();
     if (session !== null) {
-      if ((await claudeForegroundSession(foreground) ?? await claudeForegroundSession(foreground)) !== session) throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+      const live = localClaude(pinned?.agent) ? (await foregroundChoice(paneId))?.value : await claudeForegroundSession(foreground);
+      if (live !== session) throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
       await inFront();
     }
     await sameStart(pinned);
@@ -985,6 +990,7 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
    */
   async function queueFirstMessage(paneId: string, raw: string, kind: string, requester: string | null | FirstMessageAsk = null, launchedPid: number | null = null, current = captureLifetime?.()): Promise<PendingMessage> {
     const text = pendingText(raw);
+    const submittedClaude = localClaude(kind) ? claudeGeneration(paneId) : undefined;
     const ask = typeof requester === "object" && requester !== null ? requester as Asked : askFirstMessage(requester) as Asked;
     ask.at(paneId);
     const page = ask.page;
@@ -1005,7 +1011,8 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
           && runsAgentProgram(processes?.foreground_processes?.find((entry) => entry.pid === identity.processPid) ?? {}, kind)
           ? { processPid: identity.processPid, processBirth: identity.processBirth } : {};
       const sessions = identity.agent === kind
-        ? { session: identity.session, codexSelection: identity.codexSelection, omoSession: identity.omoSession ?? null, claudeSession: identity.claudeSession ?? null } : { session: null };
+        ? { session: identity.session, codexSelection: identity.codexSelection, claudeSelection: submittedClaude,
+          omoSession: identity.omoSession ?? null, claudeSession: identity.claudeSession ?? null } : { session: null };
       const target: PendingIdentity = { agent: kind, terminalId: pane.terminal_id, ...sessions, ...launchedProcess };
       const noPiSession = await pinPiSession(paneId, target);
       // After the last await, a pane that ended has nothing left to discard this message later.

@@ -4,10 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "../../index.ts";
 import { forgetTranscriptState } from "../../panes/transcript-state.ts";
-import { claudePaneSession } from "../../panes/transcript-claude.ts";
+import { claudePaneSession } from "./transcript-claude.ts";
+import { selectedPane as paneGet } from "./claude-selection.ts";
 import { claudeProjectDir } from "./claude-store.ts";
 import { startFakePushService } from "../../services/notify/push.fake.ts";
 import { herdrRpc, workspaceClose, workspaceCreate } from "../../herdr/client.ts";
+import { pendingIdentity } from "../../core/composer.ts";
+import { samePendingIdentity } from "../../panes/pending-input.ts";
+import { selectionCurrent } from "../../panes/selection-current.ts";
 import type { ConversationResponse, HerdrPane, OmoActivity, PanePlan, ServerMessage, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
 
 const root = mkdtempSync(join(tmpdir(), "herdr-claude-session-"));
@@ -356,6 +360,29 @@ it.skipIf(!NATIVE)("reads a Claude pane's task list as its plan, and pushes its 
   }
 });
 
+it.skipIf(!NATIVE)("invalidates the previous target even after returning to the same Claude session", async () => {
+  const original = await paneGet(first.pane);
+  expect(original.agent_session).toMatchObject({ source: "ovis:claude", value: FIRST, selection: expect.any(String) });
+  const response = await fetch(`http://127.0.0.1:${server.port}/api/session`);
+  expect(response.status).toBe(200);
+  const { snapshot }: { snapshot: SessionSnapshot } = await response.json();
+  const listed = snapshot.panes.find(pane => pane.pane_id === first.pane);
+  expect(listed?.agent_session).toEqual(original.agent_session);
+  const queued = pendingIdentity(original);
+  const path = join(root, ".claude", "sessions", `${first.pid}.json`);
+  const previous = readFileSync(path, "utf8");
+  try {
+    writeFileSync(path, JSON.stringify({ ...JSON.parse(previous), sessionId: NEXT }));
+    expect((await paneGet(first.pane)).agent_session?.value).toBe(NEXT);
+  } finally { writeFileSync(path, previous); }
+  const returned = await paneGet(first.pane);
+  expect(returned.agent_session?.value).toBe(FIRST);
+  expect(selectionCurrent(original)).toBe(false);
+  expect(selectionCurrent(returned)).toBe(true);
+  expect(samePendingIdentity(queued, pendingIdentity(returned))).toBe(false);
+  expect(samePendingIdentity(queued, pendingIdentity({ ...original, agent_session: null }))).toBe(false);
+});
+
 it.skipIf(!NATIVE)("follows the current PID record without retaining a previous session", async () => {
   const path = join(root, ".claude", "sessions", `${first.pid}.json`);
   const previous = readFileSync(path, "utf8");
@@ -391,7 +418,8 @@ it.skipIf(!NATIVE)("follows a /branch the PID record names while Herdr's report 
     writeFileSync(path, JSON.stringify({ ...record, sessionId: BRANCH }));
     expect((await read(hooked.pane)).turns.at(-1)?.parts[0]).toMatchObject({ text: `Answer in ${BRANCH}` });
     writeFileSync(path, JSON.stringify({ ...record, sessionId: ELSEWHERE }));
-    expect((await read(hooked.pane)).turns.at(-1)?.parts[0]).toMatchObject({ text: `Answer ${FIRST}` });
+    expect((await paneGet(hooked.pane)).agent_session?.value).toBe(ELSEWHERE);
+    expect((await read(hooked.pane)).turns.at(-1)?.parts[0]).toMatchObject({ text: `Answer in ${ELSEWHERE}` });
   } finally {
     writeFileSync(path, JSON.stringify(record));
     rmSync(join(project, `${BRANCH}.jsonl`));

@@ -418,7 +418,7 @@ describe("runtime gates", () => {
     [`${host}/services/machines/runtime-move-journal.ts`]: "the move goes from herdr to herdr-core: its journal settles by the runtime it came back to",
     [`${host}/services/machines/runtime-move-service.ts`]: "the move goes from herdr to herdr-core",
     [`${host}/services/machines/prepare-run.ts`]: "a remote PC's own Ovis is taken by the runtime its identity names",
-    [`${host}/panes/transcript-claude.ts`]: "the name of hc's program in an attach client's argv",
+    [`${host}/agents/claude/transcript-claude.ts`]: "the name of hc's program in an attach client's argv",
     [`${host}/core/agent-controller.ts`]: "herdr itself starts two agent kinds without a manifest",
     [`${host}/services/updates/herdr-update.ts`]: "`herdr update` updates herdr, no other runtime",
   };
@@ -839,10 +839,10 @@ describe("a sink decides its write only once the write gate admitted it", () => 
   const DECISIONS: Record<string, readonly string[]> = {
     [`${host}/pane-models/type-command.ts`]: ["inputEmpty", "freeInput", "heldApprovals", "getTerminal"],
     // the card's own read and its id check (a plan's revision included) decide every key-driven answer
-    [`${host}/panes/prompt-answer.ts`]: ["readPrompt", "withPlanFile", "verifyThenSend", "guardKey", "customEditorReady", "onRow"],
+    [`${host}/panes/prompt-answer.ts`]: ["readPrompt", "withPlanFile", "verifyDialog", "verifyThenSend", "guardKey", "customEditorReady", "onRow"],
     [`${host}/herdr-core/core-wire-answers.ts`]: ["startShellOf"],
-    [`${host}/core/composer.ts`]: ["claudeBoxReads", "freeClaudeBox", "freeAgentInput", "freeHermesInput", "freeCodexInput"],
-    [`${host}/core/pending-dispatch.ts`]: ["pendingContext", "freeClaudeBox", "freeAgentInput", "freeHermesInput"],
+    [`${host}/core/composer.ts`]: ["claudeBoxReads", "claudeInputReady", "freeClaudeBox", "freeAgentInput", "freeHermesInput", "freeCodexInput"],
+    [`${host}/core/pending-dispatch.ts`]: ["pendingContext", "claudeInputReady", "freeClaudeBox", "freeAgentInput", "freeHermesInput"],
     [`${host}/core/server-core.ts`]: ["claudeBoxReads", "freeClaudeBox", "freeAgentInput", "inputEmpty"],
     [`${host}/core/input.ts`]: ["paneRead"],
     [`${host}/core/agent-controller.ts`]: ["claudeRewindOpen", "paneProcessInfo"],

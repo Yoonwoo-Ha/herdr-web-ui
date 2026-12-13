@@ -1,18 +1,20 @@
 import { realpathSync } from "node:fs";
-import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
-import { agentGet, paneProcessInfo } from "../herdr/client.ts";
-import { darwinProcess } from "../platform/darwin-process.ts";
-import { processEnviron } from "../platform/process-env.ts";
-import { claudeTranscriptFile, hintedClaudeSource, jobClaude, processClaudeProjectName, windowsShellClaude } from "../agents/claude/claude-store.ts";
-import { AmbiguousClaudeStore, claudeAttachSession, claudeProcessSession, defaultClaudeConfigDir, isClaudeProcess, processClaudeConfigDir } from "../agents/claude/claude-sessions.ts";
-import { coreSocket } from "../../../packages/hc/core-socket.ts";
-import { coreSocketPath } from "../herdr-core/runtime.ts";
-import { capabilities } from "../runtime/capabilities.ts";
-import { processStartedAtAsync } from "../platform/process-start.ts";
-import { programName } from "../../../packages/hc/agent-identity.ts";
-import { ConversationNotStarted, ConversationUnavailable } from "../agents/common/conversation-shared.ts";
-import { userHome } from "../../../packages/protocol/user-home.ts";
-import type { KnownProcesses } from "./transcript-paths.ts";
+import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
+import { agentGet, paneProcessInfo, type ProcessInfo } from "../../herdr/client.ts";
+import { darwinProcess } from "../../platform/darwin-process.ts";
+import { processEnviron } from "../../platform/process-env.ts";
+import { claudeTranscriptFile, hintedClaudeSource, jobClaude, processClaudeProjectName, windowsShellClaude } from "./claude-store.ts";
+import { AmbiguousClaudeStore, claudeAttachSession, claudeProcessSession, defaultClaudeConfigDir, isClaudeProcess, processClaudeConfigDir } from "./claude-sessions.ts";
+import { coreSocket } from "../../../../packages/hc/core-socket.ts";
+import { coreSocketPath } from "../../herdr-core/runtime.ts";
+import { capabilities } from "../../runtime/capabilities.ts";
+import { processStartedAtAsync } from "../../platform/process-start.ts";
+import { programName } from "../../../../packages/hc/agent-identity.ts";
+import { ConversationNotStarted, ConversationUnavailable } from "../common/conversation-shared.ts";
+import { userHome } from "../../../../packages/protocol/user-home.ts";
+import { observeClaude } from "./claude-generation.ts";
+
+type KnownProcesses = ProcessInfo | null | undefined;
 
 /** Session ids are uuids; refusing anything else keeps the path traversal-free. */
 export const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -89,19 +91,14 @@ export async function claudePanePid(pane: HerdrPane): Promise<number | null> {
   return processes.length === 1 ? processes[0]!.pid : null;
 }
 
-/**
- * Claude's transcript: Herdr's hook, or a unique live Claude's native PID record, in the config dir
- * of the pane's Claude process (a launcher can give each environment its own CLAUDE_CONFIG_DIR). A
- * `claude attach <id|name>` keeps no PID record: only the state of the job it opened, found as Claude
- * finds it, names the session it shows, never the hook's.
- */
-export async function claudeTranscriptPath(paneId: string, cwds: readonly (string | null | undefined)[], onProcess?: (pid: number, attach: boolean) => void, known?: KnownProcesses, proofs?: Map<string, string>): Promise<string> {
+async function transcriptSource(paneId: string, known?: KnownProcesses, onProcess?: (pid: number, attach: boolean) => void) {
   const agent = await agentGet(paneId);
   let session: string | null | undefined = agent.agent_session?.value;
   const home = userHome();
   const facts: KnownProcesses = known !== undefined ? known
     : await paneProcessInfo(paneId).then((info) => info ?? null, () => null);
   const processes = await claudeProcesses(paneId, facts);
+  if (processes.length > 1) throw new ConversationUnavailable("no_session_id");
   const only = processes.length === 1 ? processes[0] : undefined;
   let processDir: string | null = null;
   // the folder under projects/ the process's CLAUDE_CODE_PROJECT_DIR_NAME names, read with its store
@@ -138,10 +135,26 @@ export async function claudeTranscriptPath(paneId: string, cwds: readonly (strin
   } else if (!reported) {
     session = live;
   }
+  return { home, session, live, configDir, projectName, pid: only?.pid, foreground: attach === null ? live : attach.session };
+}
+
+/**
+ * Claude's transcript: Herdr's hook, or a unique live Claude's native PID record, in the config dir
+ * of the pane's Claude process (a launcher can give each environment its own CLAUDE_CONFIG_DIR). A
+ * `claude attach <id|name>` keeps no PID record: only the state of the job it opened, found as Claude
+ * finds it, names the session it shows, never the hook's.
+ */
+export async function claudeTranscriptPath(paneId: string, cwds: readonly (string | null | undefined)[], onProcess?: (pid: number, attach: boolean) => void, known?: KnownProcesses, proofs?: Map<string, string>): Promise<string> {
+  const observe = observeClaude(paneId);
+  const { home, session, live, configDir, projectName, pid, foreground } = await transcriptSource(paneId, known, onProcess).catch(error => {
+    observe(undefined, null);
+    throw error;
+  });
+  observe(pid, foreground);
   if (typeof session !== "string" || !SESSION_ID.test(session)) throw new ConversationUnavailable("no_session_id");
-  const path = await claudeTranscriptFile(home, session, cwds, configDir, live, proofs, projectName);
+  const path = await claudeTranscriptFile(home, session, cwds, configDir, { selected: live }, proofs, projectName);
   // Claude writes the file with its first message: until then the session it reports holds nothing
-  if (!path) throw new ConversationNotStarted(session, "claude-transcript");
+  if (!path) throw new ConversationNotStarted(live ?? session, "claude-transcript");
   return path;
 }
 

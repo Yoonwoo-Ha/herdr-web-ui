@@ -28,7 +28,7 @@ import { StatusVerification } from "./status-verification.ts";
 import type { SessionManager } from "./session-manager.ts";
 import { Finishes } from "../panes/finishes.ts";
 import { forgetPaneTranscriptState, forgetTranscriptState } from "../panes/transcript-state.ts";
-import { claudePanePid, claudePaneSession } from "../panes/transcript-claude.ts";
+import { claudePanePid, claudePaneSession } from "../agents/claude/transcript-claude.ts";
 import { paneTranscript } from "../panes/transcript-paths.ts";
 import { closeOpenCodeNative, releaseOpenCodePane, trackVerifiedOpenCodePanes } from "../panes/opencode-native.ts";
 import { opencodeDatabasePath } from "../agents/opencode/opencode.ts";

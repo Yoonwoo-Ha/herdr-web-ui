@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { afterAll, beforeAll, describe, it } from "bun:test";
+import { sessionBinding } from "../packages/protocol/live-session.ts";
+import type { SessionSnapshot } from "../packages/protocol/protocol.ts";
 import panes from "../apps/web/site/demo/fixtures/panes.json";
 
 /**
@@ -250,6 +252,35 @@ describe("the demo's socket", () => {
     const pong = frame(one.socket, (message) => message.type === "pong");
     say(one.socket, { type: "ping", id: 7 });
     assert.equal((await pong).id, 7);
+  });
+
+  it("uses one selected Claude session across the roster and socket and rejects stale sends", async () => {
+    const created = await send("/api/workspace/create", { cwd: "/home/demo/selected", agent: { kind: "claude" } });
+    const { socket, snapshot: opening } = await connect();
+    assert.ok(opening.features.includes("session-target"));
+    assert.ok(opening.features.includes("pending-target"));
+    const roster: SessionSnapshot = await session();
+    const target = (snapshot: SessionSnapshot, paneId: string) =>
+      sessionBinding(snapshot.panes.find(pane => pane.pane_id === paneId)!, snapshot.herdr_lifetime);
+    const paneId = created.body.pane_id;
+    const current = target(roster, paneId);
+    const other = target(roster, panes.api);
+    assert.ok(current && other);
+    assert.notEqual(current, other);
+    assert.equal(target(opening.snapshot, paneId), current);
+    assert.equal(target(opening.snapshot, panes.api), other);
+    say(socket, { type: "attach", pane_id: paneId, cols: 80, rows: 24, keep_size: true });
+    const submit = async (id: number, options: Record<string, string>) => {
+      const reply = frame(socket, event => event.type === "submit-result" && event.id === id);
+      say(socket, { type: "submit", id, pane_id: paneId, text: "demo message", payload: "demo message", agent_only: true, ...options });
+      return reply;
+    };
+    assert.equal((await submit(1, { expected_target: other })).code, "pending_target_changed");
+    assert.equal((await submit(2, { pending_target: other, delivery: "hold" })).code, "pending_target_changed");
+    assert.equal((await submit(3, { pending_target: current, delivery: "hold" })).pending.pending_target, current);
+    assert.equal((await submit(4, { expected_target: current })).ok, true);
+    const chat = (await call(`/api/pane/conversation?pane_id=${paneId}`)).body;
+    assert.equal(chat.turns.filter((turn: { role: string }) => turn.role === "user").length, 1);
   });
 
   it("draws the demo's notice for an agent, and a shell that answers what is typed", async () => {

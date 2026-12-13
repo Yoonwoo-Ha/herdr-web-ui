@@ -259,6 +259,9 @@ function parseClaudeQuestion(screen: string): ParsedPrompt | null {
     ...(nav ? { steps: nav.steps, can_step_back: nav.index > 0 } : {}),
   }, {
     responder: "claude-question",
+    // Ticking a row can change the tab title. A resize can wrap a label into its description.
+    ...(multiSelect ? { claudeChecks: JSON.stringify([chip, tabs?.tabs.map(tab => tab.label), nav?.index, question, submit,
+      optionRows.map(row => normalizeText(`${row.label} ${row.description ?? ""}`))]) } : {}),
     ...(nav ? { claudeTabs: { identity: nav.identity, index: nav.index } } : {}),
     // one question, no tab bar: the request Claude's hook holds for it is bound by its words (approvals/claude.ts)
     ...(tabs === null ? { approvalCommand: question, approvalKind: "question" } : {}),
@@ -560,7 +563,7 @@ function parseClaudeApproval(screen: string): ParsedPrompt | null {
     if (!sequentialRows(rows) || rows.length < 3 || rows.filter((row) => row.selected).length !== 1) return null;
     const customIndex = rows.findIndex((row) => /^Tell Claude what to change$/i.test(row.label));
     const bodyStart = Math.max(0, findLastIndex(lines.slice(0, planIndex), (line) => /Ready to code\?/i.test(cleanLine(line))));
-    return finishPrompt("claude", {
+    const plan = (rows: NumberedRow[], customIndex: number) => finishPrompt("claude", {
       kind: "plan", title: own("Ready to code?"), question: cleanLine(lines[planIndex]!),
       body: lines.slice(bodyStart, planIndex).map(cleanLine).filter((line) => !isDivider(line)).join("\n") || null,
       options: rows.map((row) => ({ label: row.label, description: null })), multi_select: false,
@@ -569,6 +572,12 @@ function parseClaudeApproval(screen: string): ParsedPrompt | null {
       responder: "claude-plan", menuLabels: rows.map((row) => row.label), selectedIndex: rows.findIndex((row) => row.selected),
       checkedOptionIndices: [], customMenuIndex: customIndex >= 0 ? customIndex : null, rejectWithEscapeIndex: null,
     });
+    const parsed = plan(rows, customIndex);
+    return { ...parsed, customEditorMatches: ({ prompt, text }) => {
+      const at = prompt.customMenuIndex;
+      if (at === null || parsed.selectedIndex !== at || rows[at]?.label !== text) return false;
+      return plan(rows.map((row, index) => index === at ? { ...row, label: prompt.menuLabels[at]! } : row), at).id === prompt.id;
+    } };
   }
 
   const requiredIndex = findLastIndex(lines, (line) => /This command requires approval/i.test(cleanLine(line)));
@@ -599,9 +608,12 @@ function parseClaudeApproval(screen: string): ParsedPrompt | null {
   let title: CardWords;
   let body: string;
   let bashCommand: string | null | undefined;
+  let commandPanel: string | undefined;
+  let incomplete = false;
   if (approvalIndex >= 0 && approvalIndex < questionIndex) {
     // Claude Code 2.1.3xx can draw this line under a Bash panel's command: the panel under its rule names the tool
     const panelRule = requiredIndex === approvalIndex ? findLastIndex(lines.slice(0, approvalIndex), (line) => SOLID_RULE_RE.test(cleanLine(line))) : -1;
+    commandPanel = lines.slice(panelRule + 1, questionIndex).map(line => line.replace(ANSI_RE, "").trimEnd()).join("\n");
     const panelHead = panelRule < 0 || approvalIndex - panelRule > 60 ? undefined : lines.slice(panelRule + 1, approvalIndex).map(cleanLine).find(Boolean);
     // or that panel's top is above the pane: no rule over it, its `│` command block and dashed rule right over the line
     const clipped = requiredIndex === approvalIndex && panelRule < 0 && approvalIndex >= 2
@@ -610,6 +622,7 @@ function parseClaudeApproval(screen: string): ParsedPrompt | null {
       title = panelHead;
       bashCommand = dashedCommand(lines, panelRule, approvalIndex);
     } else if (clipped) {
+      incomplete = true;
       title = own("Command approval");
       bashCommand = null;
     } else title = nearestQuestion(lines, approvalIndex) ?? own("Command approval");
@@ -645,6 +658,7 @@ function parseClaudeApproval(screen: string): ParsedPrompt | null {
     title = scrolled ? own("Command approval") : panel[0]!;
     body = (scrolled ? panel : panel.slice(1)).join("\n");
     // a command panel taller than the pane: its command is not on the screen whole
+    incomplete = scrolled;
     if (scrolled) bashCommand = null;
     else if (/^Bash command\b/.test(panel[0]!)) bashCommand = dashedCommand(lines, ruleIndex, questionIndex);
     // what a held request of Claude's other tools is bound to (apps/host/approvals/claude.ts): a file's path, the address and
@@ -663,7 +677,8 @@ function parseClaudeApproval(screen: string): ParsedPrompt | null {
     responder: "claude-approval", menuLabels: rows.map((row) => row.label), selectedIndex: rows.findIndex((row) => row.selected),
     checkedOptionIndices: [], customMenuIndex: null, rejectWithEscapeIndex: null,
     ...(bashCommand === undefined ? {} : { approvalCommand: bashCommand }),
-  });
+    ...(incomplete ? { approvalHeldOnly: true } : {}),
+  }, { call: commandPanel });
 }
 
 /**

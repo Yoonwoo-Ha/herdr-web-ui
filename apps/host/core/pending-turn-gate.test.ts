@@ -1,3 +1,5 @@
+import { foregroundChoice, forgetAbsentClaudePanes } from "../agents/claude/claude-selection.ts";
+import * as claudeSessions from "../agents/claude/claude-sessions.ts";
 // The queue's turn gate (#4118): once the queue has typed a message and its Enter, it types no further message of the
 // pane until statuses that came after that Enter have shown the turn to start and to finish. A pane with Codex in
 // front and one page, as in pending-left-lease.test.ts: the real createPendingDelivery, PendingInputs and
@@ -23,7 +25,7 @@ import { useStatusFixtures, claude, handlers, originalCollector } from "./status
 
 const { hub, root } = useStatusFixtures();
 
-afterEach(() => { mock.restore(); });
+afterEach(() => { forgetAbsentClaudePanes([]); mock.restore(); });
 
 type Row = { id: string; state: string; text: string; error?: { code: string } };
 const steeringPanel = (entry: string) => `• Working (2s • esc to interrupt)\n• Messages to be submitted after next tool call (press esc to interrupt and send immediately)\n  ↳ ${entry}\n› Ask Codex to do anything\n  gpt-6.1 default · /workspace\n`;
@@ -1013,6 +1015,8 @@ it("treats an uncertain row as waiting so a queued submit is refused instead of 
     omo: { sessionOf: () => null }, SUBMIT_DEADLINE_MS: 45_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
   } as unknown as Parameters<typeof createPendingDelivery>[0]);
   page.data.attached.set("p", { keepSize: false });
+  spyOn(claudeSessions, "claudeForegroundSession").mockResolvedValue("session-a");
+  await foregroundChoice("p");
   // Queue X while held, then Send now fails right after paste (before committing), leaving X uncertain with no committed gate.
   await delivery.pendingFrames.submit(page as never, { type: "submit", id: 1, pane_id: "p", text: "X", payload: "X", delivery: "hold" } as never);
   const xRow = (delivery.pending.list(page as never, "p") as Row[])[0]!;

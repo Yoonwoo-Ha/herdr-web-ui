@@ -1,3 +1,4 @@
+import { foregroundChoice, forgetAbsentClaudePanes } from "../agents/claude/claude-selection.ts";
 import { afterEach, expect, it, mock, setSystemTime, spyOn } from "bun:test";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -14,7 +15,7 @@ import { connectionData, type Client } from "./connections.ts";
 import { createPendingDelivery } from "./pending.ts";
 import { withTempDir } from "../../../packages/protocol/fs-test-helpers.ts";
 
-afterEach(() => { mock.restore(); setSystemTime(); });
+afterEach(() => { forgetAbsentClaudePanes([]); mock.restore(); setSystemTime(); });
 
 const PROMPT = "Enter passphrase for key '/tmp/key': ";
 
@@ -82,6 +83,10 @@ async function drain({ after = () => {}, afterPaste = () => {}, mode = "gjc", ta
     clientSnapshot: async () => ({ panes: [{ ...pane }] }) as unknown as SessionSnapshot,
     omo: { sessionOf: () => null }, SUBMIT_DEADLINE_MS: 1_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
   });
+  if (mode === "claude") {
+    shown.foreground = [{ pid: 41001, name: "claude", argv: ["claude"] }];
+    await foregroundChoice("p");
+  }
   const text = mode === "skill" ? "@effect" : "FOLLOWUP";
   await delivery.pendingFrames.submit(owner, { type: "submit", id: 1, pane_id: "p", text, payload: text, delivery: mode === "codex" ? "hold" : "queue" });
   if (mode === "codex") {

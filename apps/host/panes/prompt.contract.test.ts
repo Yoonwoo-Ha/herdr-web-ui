@@ -14,7 +14,21 @@ const root = mkdtempSync(join(tmpdir(), "ovis-prompt-"));
 let server: ReturnType<typeof createServer>;
 const workspaces: string[] = [];
 
-const MENU = `
+const CLAUDE_RECORD = `
+{
+  const fs = require("node:fs");
+  const procStart = process.platform === "linux"
+    ? fs.readFileSync("/proc/self/stat", "utf8").split(") ").pop().split(" ")[19]
+    : require("node:child_process").execFileSync("/bin/ps", ["-o", "lstart=", "-p", String(process.pid)], { env: { ...process.env, LC_ALL: "C", TZ: "UTC" }, encoding: "utf8" }).trim();
+  const dir = process.env.CLAUDE_CONFIG_DIR + "/sessions";
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(dir + "/" + process.pid + ".json", JSON.stringify({
+    pid: process.pid, sessionId: crypto.randomUUID(), procStart, kind: "interactive",
+  }));
+}
+`;
+
+const MENU = CLAUDE_RECORD + `
 const { appendFileSync, writeFileSync } = require("node:fs");
 const [out, spec] = process.argv.slice(2);
 const { head, rows, drift } = JSON.parse(spec);
@@ -37,7 +51,7 @@ draw();
 writeFileSync(out, "");
 `;
 
-const TICKING = `
+const TICKING = CLAUDE_RECORD + `
 const { appendFileSync, writeFileSync } = require("node:fs");
 const [out] = process.argv.slice(2);
 const frames = ["✢", "✳", "✶", "✻", "✽"];
@@ -62,7 +76,7 @@ writeFileSync(out, "");
  * logs the row it picks. Its command is `pwd`; lines given as its head are its panel instead, and a `bare` panel has
  * no rule over it, as when it is taller than the pane.
  */
-const APPROVAL = `
+const APPROVAL = CLAUDE_RECORD + `
 const { appendFileSync, writeFileSync } = require("node:fs");
 const [out, spec] = process.argv.slice(2);
 const { head, rows, bare } = JSON.parse(spec);
@@ -87,7 +101,7 @@ writeFileSync(out, "");
 `;
 
 /** Claude's one-question dialog: its header's chip, the question, its options and its own rows. It logs each key it gets. */
-const QUESTION = `
+const QUESTION = CLAUDE_RECORD + `
 const { appendFileSync, writeFileSync } = require("node:fs");
 const [out, spec] = process.argv.slice(2);
 const { question, options } = JSON.parse(spec);
@@ -121,7 +135,7 @@ async function menu(label: string, head: string[], rows: string[], drift = false
   workspaces.push(created.workspace.workspace_id);
   const log = join(root, `${label}.log`);
   const spec = JSON.stringify({ head, rows, drift, ...extra });
-  await herdrRpc("pane.send_text", { pane_id: created.root_pane.pane_id, text: `exec '${join(root, "claude")}' '${join(root, script)}' '${log}' '${spec}'\n` });
+  await herdrRpc("pane.send_text", { pane_id: created.root_pane.pane_id, text: `exec env CLAUDE_CONFIG_DIR='${root}' '${join(root, "claude")}' '${join(root, script)}' '${log}' '${spec}'\n` });
   for (let i = 0; i < 200 && !existsSync(log); i++) await Bun.sleep(50);
   expect(existsSync(log)).toBe(true);
   await herdrRpc("pane.report_agent", { pane_id: created.root_pane.pane_id, source: "manual", agent: "claude", state: "blocked" });
@@ -527,7 +541,7 @@ describe("answers to pi's dialogs", () => {
  * while it waits. ↑/↓ move its `❯` inside a window of the list, `s` takes the row for the
  * session and Enter saves it as the default: the log says which key took which model.
  */
-const MODEL_LIST = `
+const MODEL_LIST = CLAUDE_RECORD + `
 const { appendFileSync, writeFileSync } = require("node:fs");
 const [out, spec] = process.argv.slice(2);
 const { models, current, shown } = JSON.parse(spec);
@@ -586,7 +600,7 @@ describe("picks from Claude Code's model list", () => {
     );
     workspaces.push(created.workspace.workspace_id);
     const log = join(root, "claude-model.log");
-    await herdrRpc("pane.send_text", { pane_id: created.root_pane.pane_id, text: `exec '${join(root, "claude")}' '${join(root, "model.js")}' '${log}' '${JSON.stringify({ models: MODELS, current: 1, shown: 5 })}'\n` });
+    await herdrRpc("pane.send_text", { pane_id: created.root_pane.pane_id, text: `exec env CLAUDE_CONFIG_DIR='${root}' '${join(root, "claude")}' '${join(root, "model.js")}' '${log}' '${JSON.stringify({ models: MODELS, current: 1, shown: 5 })}'\n` });
     for (let i = 0; i < 200 && !existsSync(log); i++) await Bun.sleep(50);
     expect(existsSync(log)).toBe(true);
     await herdrRpc("pane.report_agent", { pane_id: created.root_pane.pane_id, source: "manual", agent: "claude", state: "idle" });

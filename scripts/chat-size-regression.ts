@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser, BrowserContext, Page } from "playwright-core";
@@ -145,10 +145,10 @@ async function openRecording(browser: Browser, contexts: BrowserContext[], origi
  * a shell: with chat as its lens for every pane it still opens the terminal there, and attaching in
  * the terminal lens fits the shared grid to that page, which is what these checks say does not happen.
  */
-async function agentListed(origin: string, paneId: string): Promise<void> {
+async function agentListed(origin: string, paneId: string, agent = "claude"): Promise<void> {
   await waitUntil(async () => {
     const roster = await (await fetch(`${origin}/api/machines`)).json() as { machines: Machine[] };
-    return roster.machines.some((machine) => machine.snapshot?.panes.some((pane) => pane.pane_id === paneId && pane.agent === "claude"));
+    return roster.machines.some((machine) => machine.snapshot?.panes.some((pane) => pane.pane_id === paneId && pane.agent === agent));
   }, `the roster never named the agent in ${paneId}`);
 }
 
@@ -480,7 +480,6 @@ export async function checkInactiveAttachLifecycle(browser: Browser, origin: str
       tabs.set(created.root_pane.pane_id, created.root_pane.tab_id);
       if (name === "held") heldTerminal = created.root_pane.terminal_id;
     }
-    const first = panes[0]!;
     const next = panes[1]!;
     const waitDetach = (page: Page, count = 1) => page.waitForFunction((n) =>
       (window as unknown as { frames_: Frame[] }).frames_.filter((f) => f.dir === "out" && f.type === "detach").length >= n,
@@ -511,15 +510,23 @@ export async function checkInactiveAttachLifecycle(browser: Browser, origin: str
         const reconnect = scenario.endsWith("reconnect");
         const legacy = scenario.startsWith("legacy-");
         const watchFirst = fresh && !legacy && scenario !== "mirrored-mount";
-        const firstTerminal = terminals.get(first)!;
+        const queuePane = queueScenario ? (await createPaneWorkspace(scenario, `ovis-test-${scenario}`)).root_pane : null;
+        const first = queuePane?.pane_id ?? panes[0]!;
+        const firstTerminal = queuePane?.terminal_id ?? terminals.get(first)!;
         if (watchFirst) {
           await paneSendText(first, "stty cols 140 rows 40");
           await paneSendKeys(first, ["Enter"]);
           assert.equal(await shellSize(first)(), "40 140");
         }
         if (queueScenario) {
-          await herdrRpc("pane.report_agent", { pane_id: first, source: "manual", agent: "claude", state: "working" });
-          await agentListed(origin, first);
+          const pi = join(root, scenario, "pi");
+          writeFileSync(pi, "#!/bin/sh\nsleep 600\n", { mode: 0o755 });
+          await paneSendText(first, `'${pi}'\n`);
+          await agentListed(origin, first, "pi");
+          const report = { pane_id: first, source: "herdr:pi", agent: "pi", agent_session_path: join(root, scenario, "session.jsonl") };
+          const seq = Date.now() * 1000;
+          await herdrRpc("pane.report_agent_session", { ...report, seq, session_start_source: "startup" });
+          await herdrRpc("pane.report_agent", { ...report, seq: seq + 1, state: "working" });
         }
         let releaseSubmit: (() => void) | undefined;
         let acceptedQueue = false;
@@ -1080,6 +1087,7 @@ export async function checkInactiveAttachLifecycle(browser: Browser, origin: str
     }
     assert.deepEqual(failures, [], "inactive attach lifecycle scenarios");
     if (!process.env.CHAT_SIZE_CASE || process.env.CHAT_SIZE_CASE === "embedded") {
+      const first = panes[0]!;
       // Exercise the demo's embedded client without weakening the real app's anti-framing CSP.
       const wire: string[] = [];
       let attachedFrame: () => void = () => {};

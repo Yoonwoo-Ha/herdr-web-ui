@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HerdrPane, ServerMessage, SessionSnapshot } from "../../../packages/protocol/protocol.ts";
+import { foregroundChoice, forgetAbsentClaudePanes } from "../agents/claude/claude-selection.ts";
 import { HerdrError } from "../herdr/client.ts";
 import * as served from "../runtime/capabilities.ts";
 import { createSubmitText } from "./composer.ts";
@@ -109,6 +110,8 @@ beforeEach(async () => {
 
 afterEach(async () => {
   listener.stop(true);
+  // Each fake server reuses w:p1 but has no status loop to retire its foreground selection.
+  forgetAbsentClaudePanes([]);
   for (const child of [claude, ...others.splice(0)]) {
     child.kill();
     await child.exited;
@@ -133,6 +136,7 @@ it.skipIf(!linux)("refuses a Chat send while Claude's PID record says it waits o
     argv = named.split(" ");
     record("waiting", waitingFor);
     calls = [];
+    await foregroundChoice("w:p1");
     const refused = await submit()("w:p1", "hello from chat", "hello from chat", Date.now()).catch((error: unknown) => error);
     expect(refused, waitingFor).toBeInstanceOf(HerdrError);
     expect((refused as HerdrError).code, waitingFor).toBe("agent_blocked");
@@ -142,15 +146,19 @@ it.skipIf(!linux)("refuses a Chat send while Claude's PID record says it waits o
 
 const refusedTyping = async (): Promise<void> => {
   calls = [];
+  await foregroundChoice("w:p1");
   const refused = await submit()("w:p1", "hello from chat", "hello from chat", Date.now()).catch((error: unknown) => error);
   expect(refused).toBeInstanceOf(HerdrError);
   expect((refused as HerdrError).code).toBe("agent_blocked");
   expect(typed()).toEqual([]);
 };
-const sends = async (): Promise<void> => {
+const sends = async (text = "hello from chat"): Promise<void> => {
+  await foregroundChoice("w:p1");
   calls = [];
-  await submit()("w:p1", "hello from chat", "hello from chat", Date.now());
-  expect(typed().some((call) => call.method === "agent.prompt" && call.params["text"] === "hello from chat")).toBeTrue();
+  await submit()("w:p1", text, text, Date.now());
+  expect(typed().map(call => call.method)).toEqual(["pane.send_text", "pane.send_keys"]);
+  expect(typed()[0]?.params["text"]).toBe(`\u001b[200~${text}\u001b[201~`);
+  expect(typed()[1]?.params["keys"]).toEqual(["Enter"]);
 };
 
 it.skipIf(!linux)("reads the record when the only box is above the live screen, where herdr's detection read of a short pane reaches into the history (#4846)", async () => {
@@ -198,6 +206,8 @@ it.skipIf(!linux)("reads the record of the background worker a `claude attach` c
   // Claude Code 2.1.330 writes a background session's record with `kind: "bg"` and the `jobId` of its job; an attach client keeps none
   const worker = spawned(["sleep", "30"]);
   argv = ["claude", "attach", "7c5dcf5d"];
+  mkdirSync(join(store, "jobs", "7c5dcf5d"), { recursive: true });
+  writeFileSync(join(store, "jobs", "7c5dcf5d", "state.json"), JSON.stringify({ sessionId: crypto.randomUUID() }));
   screen = DIALOG;
   record("waiting", "dialog open", worker.pid, { kind: "bg", jobId: "7c5dcf5d" });
   await refusedTyping();
@@ -234,6 +244,8 @@ it.skipIf(!linux)("types a queued message refused for a dialog once the dialog h
   });
   /** the pane's queued work (each drain runs through serialize) */
   const settle = () => tail.catch(() => {});
+  record("working");
+  await foregroundChoice("w:p1");
   // queued behind Claude's turn
   status = "working";
   screen = ["● Working", "", RULE, "❯ ", RULE].join("\n");
@@ -278,23 +290,71 @@ it.skipIf(!linux)("types a queued message refused for a dialog once the dialog h
   await settle();
 });
 
-it.skipIf(!linux)("sends as before when the pane's processes cannot be read", async () => {
+it.skipIf(!linux)("keeps Chat in the terminal when the foreground cannot be read", async () => {
   screen = DIALOG;
   record("waiting", "dialog open");
+  await foregroundChoice("w:p1");
   processInfoFails = true;
-  await submit()("w:p1", "hello from chat", "hello from chat", Date.now());
-  expect(typed().some((call) => call.method === "agent.prompt" && call.params["text"] === "hello from chat")).toBeTrue();
+  await expect(submit()("w:p1", "hello from chat", "hello from chat", Date.now())).rejects.toMatchObject({ code: "pending_target_changed" });
+  expect(typed()).toEqual([]);
 });
 
 it.skipIf(!linux)("sends once the record says Claude rests, and over a box the screen shows whatever the record says", async () => {
   screen = DIALOG;
   record("idle");
-  await submit()("w:p1", "hello from chat", "hello from chat", Date.now());
-  expect(typed().some((call) => call.method === "agent.prompt" && call.params["text"] === "hello from chat")).toBeTrue();
+  await sends("hello from chat");
   // a record that has not caught up yet with a dialog closed: the box drawn again is what is typed into
   screen = ["● Done", "", RULE, "❯ ", RULE, "  ? for shortcuts"].join("\n");
   record("waiting", "dialog open");
   calls = [];
-  await submit()("w:p1", "again from chat", "again from chat", Date.now());
-  expect(typed().some((call) => call.method === "agent.prompt" && call.params["text"] === "again from chat")).toBeTrue();
+  await sends("again from chat");
+});
+
+it.skipIf(!linux)("withholds immediate Enter when /resume switches the foreground during paste", async () => {
+  screen = ["● Done", "", RULE, "❯ ", RULE, "  ? for shortcuts"].join("\n");
+  record("idle");
+  await foregroundChoice("w:p1");
+  onCall = call => {
+    if (call.method === "pane.send_text") record("idle", undefined, claude.pid, { kind: "interactive", sessionId: crypto.randomUUID() });
+  };
+  await expect(submit()("w:p1", "hello", "hello", Date.now())).rejects.toMatchObject({ code: "submit_partial" });
+  expect(typed().map(call => call.method)).toEqual(["pane.send_text"]);
+});
+
+it.skipIf(!linux).each(["at submit", "at paste"])("withholds both writes when a verified Claude is not ready %s", async timing => {
+  record("idle");
+  await foregroundChoice("w:p1");
+  screen = "";
+  if (timing === "at submit") status = "unknown";
+  else onCall = call => { if (call.method === "pane.read") status = "unknown"; };
+  await expect(submit()("w:p1", "/help", "/help", Date.now(), false, undefined, { agentOnly: true }))
+    .rejects.toMatchObject({ code: "agent_not_ready" });
+  expect(typed()).toEqual([]);
+  onCall = () => {};
+  status = "idle";
+  screen = [RULE, "❯ ", RULE].join("\n");
+  await sends("/help");
+});
+
+it.skipIf(!linux)("requires the live Claude box when hc has no status for a verified session", async () => {
+  const serving = spyOn(served, "capabilities").mockReturnValue(served.HERDR_CORE);
+  try {
+    record("idle");
+    await foregroundChoice("w:p1");
+    status = "unknown";
+    screen = "Starting Claude";
+    await expect(submit()("w:p1", "/help", "/help", Date.now())).rejects.toMatchObject({ code: "agent_not_ready" });
+    expect(typed()).toEqual([]);
+    screen = [RULE, "❯ ", RULE].join("\n");
+    let readBox = false;
+    onCall = call => {
+      if (call.method === "pane.read") readBox = true;
+      if (readBox && call.method === "pane.get") screen = "Starting Claude";
+    };
+    await expect(submit()("w:p1", "/help", "/help", Date.now())).rejects.toMatchObject({ code: "agent_not_ready" });
+    expect(typed()).toEqual([]);
+    onCall = () => {};
+    screen = [RULE, "❯ ", RULE].join("\n");
+    await sends("/help");
+  } finally { serving.mockRestore(); }
 });

@@ -303,8 +303,8 @@ export class HcConnection {
    * `cancelled`, or the result of what it had begun (a send it was already typing). Aborted before it was sent, it is never sent.
    * A caller can still refuse a write after hello by throwing from `beforeWrite`. This leaves the line available for other calls.
    */
-  call<M extends HcMethod>(method: M, params: HcMethods[M]["params"], timeoutMs = this.timeoutMs, cancel?: AbortSignal, beforeWrite?: () => void): Promise<HcMethods[M]["result"]> {
-    return this.request<HcMethods[M]["result"]>(method, { ...params }, timeoutMs, undefined, undefined, cancel, beforeWrite);
+  call<M extends HcMethod>(method: M, params: HcMethods[M]["params"], timeoutMs = this.timeoutMs, cancel?: AbortSignal, beforeWrite?: () => void, confirmWrite?: () => Promise<void>): Promise<HcMethods[M]["result"]> {
+    return this.request<HcMethods[M]["result"]>(method, { ...params }, timeoutMs, undefined, undefined, cancel, beforeWrite, confirmWrite);
   }
 
   async open<M extends HcStreamMethod>(method: M, params: HcMethods[M]["params"], handlers: ChannelHandlers, timeoutMs = this.timeoutMs, beforeWrite?: () => void): Promise<{ result: HcMethods[M]["result"]; channel: Channel }> {
@@ -369,7 +369,7 @@ export class HcConnection {
     if (line) this.end(line, "closed", "the hc connection was closed");
   }
 
-  private async request<T>(method: string, params: Record<string, unknown>, timeoutMs: number, channel?: ChannelHandlers, given?: Line, cancel?: AbortSignal, beforeWrite?: () => void): Promise<T> {
+  private async request<T>(method: string, params: Record<string, unknown>, timeoutMs: number, channel?: ChannelHandlers, given?: Line, cancel?: AbortSignal, beforeWrite?: () => void, confirmWrite?: () => Promise<void>): Promise<T> {
     const line = given ?? this.current();
     const id = this.nextId++;
     let sentAt = Number.POSITIVE_INFINITY;
@@ -385,7 +385,7 @@ export class HcConnection {
       line.pending.delete(id);
       reject(new HcError("timeout", `hc ${method} timed out after ${timeoutMs}ms`));
       // a slow answer (a send waiting for quiet) is no fault of the line; a line that said nothing since is wedged
-      if (line.heardAt < sentAt) this.end(line, "timeout", "hc stopped answering");
+      if (sentAt !== Number.POSITIVE_INFINITY && line.heardAt < sentAt) this.end(line, "timeout", "hc stopped answering");
     };
     line.pending.set(id, pending);
     const arm = () => { if (line.pending.get(id) === pending) pending.timer = setTimeout(expire, timeoutMs); };
@@ -401,8 +401,9 @@ export class HcConnection {
       const done = () => cancel.removeEventListener("abort", cancelAtHc);
       void promise.then(done, done);
     }
-    void line.hello.then(() => {
+    void line.hello.then(async () => {
       waitingHello = false;
+      if (confirmWrite && !line.dead && line.pending.has(id) && !cancel?.aborted) await confirmWrite();
       if (line.dead || !line.pending.has(id)) return;
       if (cancel?.aborted) {
         line.pending.delete(id);

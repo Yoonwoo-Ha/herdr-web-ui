@@ -5,6 +5,7 @@
 import type { AgentStatus, HerdrPane, SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 import type { AgentTaskStatus } from "../panes/agent-tasks.ts";
 import { changedHands } from "../panes/card-waits.ts";
+import { forgetAbsentClaudePanes, selectedClaudePane } from "../agents/claude/claude-selection.ts";
 import type { ClaudeSubagentStatus } from "../agents/claude/claude-subagent-status.ts";
 import type { ClaudeTurnEnds } from "../agents/claude/claude-turn-ends.ts";
 import type { CodexTurnEnds } from "../agents/codex/codex-turn-ends.ts";
@@ -34,6 +35,11 @@ export async function readRawSnapshot(hub: RawSnapshotHub, current = hub.lifetim
   const snapshot = remoteHc ? await sessionSnapshot() : await readOmoSnapshot(sessionSnapshot, hub.omo, current);
   if (hub.stopped || !current()) return snapshot;
   if (!remoteHc) {
+    if (titleRead > hub.titleApplied) forgetAbsentClaudePanes(snapshot.panes);
+    if (snapshot.panes.some(pane => pane.agent === "claude")) {
+      snapshot.panes = await Promise.all(snapshot.panes.map(selectedClaudePane));
+      if (hub.stopped || !current()) return snapshot;
+    }
     await hub.gjc.refresh(snapshot.panes);
     if (hub.stopped || !current()) return snapshot;
     for (const pane of snapshot.panes) if (hub.letta.runs(pane.pane_id) && (pane.agent !== "letta" || pane.agent_status !== "unknown")) hub.letta.ended(pane.pane_id);

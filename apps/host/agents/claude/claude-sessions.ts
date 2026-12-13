@@ -4,7 +4,7 @@
  * `claude attach` client the session of the job it opened (claudeAttachSession).
  */
 
-import { constants, type Dirent } from "node:fs";
+import { constants, type Dirent, lstatSync } from "node:fs";
 import { lstat, open, readFile, readdir, readlink, realpath, stat } from "node:fs/promises";
 import nodePath, { basename, dirname, isAbsolute, join, normalize, type PlatformPath } from "node:path";
 import { directoryKey, withoutVerbatimPrefix } from "../../platform/directory-key.ts";
@@ -354,13 +354,14 @@ export async function claudeProcessRecord(
   table: () => Promise<ProcessRow[]> = recentProcessTable,
   unreadable: "none" | "throw" = "none",
   kind: "interactive" | "bg" = "interactive",
+  capture?: RecordGuard,
 ): Promise<{ sessionId: string; waitingFor: string | null; jobId: string | null } | null> {
   if ((platform !== "linux" && platform !== "darwin" && platform !== "win32") || !Number.isSafeInteger(pid) || pid <= 0) return null;
   try {
     const path = join(configDir, "sessions", `${pid}.json`);
     let text: string | null;
     try {
-      text = await readSmallFile(path, 16 * 1024);
+      text = await readSmallFile(path, 16 * 1024, capture);
     } catch (error) {
       if (unreadable === "throw" && !absent(error)) throw new UnreadableClaudeRecord(path, { cause: error });
       throw error;
@@ -393,18 +394,27 @@ export async function claudeProcessRecord(
   }
 }
 
+type RecordGuard = (unchanged: () => boolean) => void;
+
 /**
  * A small file Claude Code keeps (a PID record, a job's state), or null when it is no regular file or
  * holds more than `max` bytes. Non-blocking and no symlinks: a FIFO or a link in its place must not
  * hang the read. The cap holds on the read itself, which a file growing after its stat cannot pass.
  */
-export async function readSmallFile(path: string, max: number): Promise<string | null> {
+export async function readSmallFile(path: string, max: number, capture?: RecordGuard): Promise<string | null> {
   const unsafe = () => Object.assign(new Error("Unverified Claude record"), { code: "EACCES" });
   if (!await ownedClaudeFile(path)) throw unsafe();
   const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
   try {
-    const info = await file.stat();
+    const info = await file.stat({ bigint: true });
     if (!info.isFile() || !ownUid(info.uid)) throw unsafe();
+    if (capture) capture(() => {
+      try {
+        const now = lstatSync(path, { bigint: true });
+        return now.dev === info.dev && now.ino === info.ino && now.size === info.size
+          && now.ctimeNs === info.ctimeNs && now.mtimeNs === info.mtimeNs;
+      } catch { return false; }
+    });
     const bytes = Buffer.alloc(max + 1);
     let length = 0;
     // One read may return less than the file holds; only a read of nothing is its end.
@@ -570,9 +580,9 @@ export async function claudeAttachedJob(
  * Claude Code keeps a job's state in `<config dir>/jobs/<job>/state.json`: `resumeSessionId`, which
  * /clear and a respawn move on, else the `sessionId` it started with.
  */
-export async function claudeJobSession(configDir: string, job: string): Promise<string | null> {
+export async function claudeJobSession(configDir: string, job: string, capture?: RecordGuard): Promise<string | null> {
   try {
-    const text = await readSmallFile(join(configDir, "jobs", job, "state.json"), MAX_JOB_STATE_BYTES);
+    const text = await readSmallFile(join(configDir, "jobs", job, "state.json"), MAX_JOB_STATE_BYTES, capture);
     if (text === null) return null;
     const state: unknown = JSON.parse(text);
     if (state === null || typeof state !== "object") return null;
@@ -634,6 +644,7 @@ export async function attachClientJob(
 export async function claudeForegroundSession(
   processes: readonly { pid: number; name?: string | null; argv0?: string | null; argv?: readonly string[] | null }[],
   home = userHome(),
+  capture?: RecordGuard,
 ): Promise<string | null> {
   const claude = processes.filter((entry) => isClaudeProcess({ name: entry.name ?? undefined, argv0: entry.argv0 ?? undefined, argv: entry.argv ?? undefined }));
   if (claude.length !== 1) return null;
@@ -641,9 +652,9 @@ export async function claudeForegroundSession(
   try {
     const dir = await processClaudeConfigDir(only.pid, only.argv ?? [only.argv0 ?? only.name ?? ""], home) || defaultClaudeConfigDir(home);
     // a `claude attach` client keeps no PID record: its job's state names the session it shows (#1876)
-    const attach = await claudeAttachSession(dir, only.pid, only.argv);
-    if (attach !== null) return attach.session;
-    return await claudeProcessSession(home, only.pid, dir);
+    const attach = await attachClientJob(dir, only.pid, only.argv);
+    if (attach !== null) return attach.job === null ? null : await claudeJobSession(dir, attach.job, capture);
+    return (await claudeProcessRecord(home, only.pid, dir, process.platform, recentProcessTable, "none", "interactive", capture))?.sessionId ?? null;
   } catch {
     // two stores claim the process, or one cannot be read: no session to pin
     return null;

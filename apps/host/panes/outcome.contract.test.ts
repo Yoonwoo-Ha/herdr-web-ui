@@ -1,3 +1,4 @@
+import { CLAUDE_RECORDER } from "../../../scripts/claude-recorder.ts";
 import { expect, it } from "bun:test";
 import { EventEmitter, once } from "node:events";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -11,7 +12,9 @@ import { herdrRpc, workspaceCreate } from "../herdr/client.ts";
 const RECORDER = `
 const fs = require("node:fs");
 const net = require("node:net");
-const [file, port] = process.argv.slice(2);
+const [file, port, sessionId] = process.argv.slice(2);
+${CLAUDE_RECORDER}
+recordClaudeSession(sessionId);
 const signal = (text) => {
   const socket = net.connect(Number(port), "127.0.0.1", () => socket.end(text + "\\n"));
 };
@@ -41,6 +44,7 @@ it("follows Chat /context through the HTTP route and keeps unconfirmed /btw acce
   const config = join(root, ".claude");
   const id = "1f478344-f736-489c-89af-327029230021";
   const project = join(config, "projects", claudeProjectDir(root));
+  // The recorder and its reported transcript must belong to the same verified foreground session.
   mkdirSync(project, { recursive: true });
   const transcript = join(project, `${id}.jsonl`);
   writeFileSync(transcript, `${JSON.stringify({ type: "system", version: "2.1.301", cwd: root })}\n`);
@@ -61,7 +65,7 @@ it("follows Chat /context through the HTTP route and keeps unconfirmed /btw acce
     const pane = created.root_pane.pane_id;
     const ready = event("ready");
     await herdrRpc("pane.send_text", {
-      pane_id: pane, text: `exec env HOME='${root}' CLAUDE_CONFIG_DIR='${config}' '${join(root, "claude")}' '${join(root, "recorder.cjs")}' '${transcript}' ${listener.port}\n`,
+      pane_id: pane, text: `exec env HOME='${root}' CLAUDE_CONFIG_DIR='${config}' '${join(root, "claude")}' '${join(root, "recorder.cjs")}' '${transcript}' ${listener.port} ${id}\n`,
     });
     await ready;
     await herdrRpc("pane.report_agent", { pane_id: pane, source: "manual", agent: "claude", state: "idle" });

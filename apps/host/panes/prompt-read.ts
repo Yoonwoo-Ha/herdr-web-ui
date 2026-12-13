@@ -37,7 +37,8 @@ import { SUGGESTION_READ_MS, claudeHeldIsGrey, claudeInputBoxContent, viewportSh
 import { OMO_FORM_RE, omoAskOf, omoAsksFor } from "../agents/omo/omo-questions.ts";
 import type { AnswerClock } from "./answer-time.ts";
 import { codexQueuedPrompt, queuedQuestionCount } from "../agents/codex/codex-queue.ts";
-import { codexSelectionCurrent } from "../agents/codex/codex-send.ts";
+import { selectionCurrent } from "./selection-current.ts";
+import { claudePaneTarget, selectedClaudePane } from "../agents/claude/claude-selection.ts";
 import { OpenCodePromptState } from "../agents/opencode/opencode-prompt.ts";
 import { approvalHub, chatSent, heldCandidate, heldCandidates } from "./command-sends.ts";
 import { agyAskSeen, answersUnderWay, answerTurns, appliedClaudeReads, asked, askings, contentId, defaultOpenCodeState, FALLBACK_LOGGED_MAX, fallbackLogged, FORM_SETTLE_MS, formsAnswered, type OmpLookups, ompLookups, openCodeClosed, promptEpoch, QUEUE_ROLLOUT_MS, queueFronts, queueRollouts, trustsAnswered, waitingAskingId } from "./prompt-askings.ts";
@@ -83,6 +84,11 @@ function claudeInputBoxEndsScreen(screen: string): boolean {
   return /^[❯!]/.test(content) && !/^❯\s*\d+\./.test(content);
 }
 
+// A live OmO call can own the prompt in a pane herdr labels Claude.
+export function claudeCardTarget(pane: HerdrPane, prompt: InteractivePrompt | null) {
+  return prompt && parsedByPublicPrompt.get(prompt)?.omoQuestion ? undefined : claudePaneTarget(pane);
+}
+
 export async function readPrompt(paneId: string, codexHome?: string, openCodeStateDir?: string, openCodeState = defaultOpenCodeState, signal?: AbortSignal, settling?: (prompt: InteractivePrompt | null) => boolean): Promise<{ agent: string; status: string; prompt: InteractivePrompt | null; pane: HerdrPane; panes: HerdrPane[]; snapshot: SessionSnapshot; screen?: string | undefined; stale?: boolean; inputUnverified?: true | undefined }> {
   const epoch = promptEpoch, before = openCodeState.checkpoint();
   const snapshot = await openCodeState.snapshot();
@@ -92,16 +98,23 @@ export async function readPrompt(paneId: string, codexHome?: string, openCodeSta
     for (const id of store.keys()) if (!panes.some(pane => pane.pane_id === id)) store.delete(id);
   }
   openCodeState.reconcile(panes, before);
-  const pane = panes.find((candidate) => candidate.pane_id === paneId);
-  if (!pane) throw new HerdrError("pane_not_found", `pane ${paneId} not found`);
-  const agent = labelledAgent(pane.agent) ?? "";
-  const status = waitStatus(pane, agent);
+  const raw = panes.find((candidate) => candidate.pane_id === paneId);
+  if (!raw) throw new HerdrError("pane_not_found", `pane ${paneId} not found`);
+  const agent = labelledAgent(raw.agent) ?? "";
+  const status = waitStatus(raw, agent);
   const turns = answerTurns.get(paneId) ?? 0, claudeRead = agent === "claude" ? ++claudeReads : 0;
   const occurrence = claudeRead === 0 ? undefined : askings.get(paneId)?.n;
+  const pane = agent === "claude" ? await selectedClaudePane(raw) : raw;
   const known = await readKnownPrompt(paneId, pane, agent, codexHome, panes, openCodeStateDir, openCodeState, signal, true);
   if (epoch !== promptEpoch || known.stale) return { agent, status, prompt: null, pane, panes, snapshot, stale: true };
   const fallback = await fallbackCard(paneId, agent, status, known);
-  if (epoch !== promptEpoch || !codexSelectionCurrent(pane)) return { agent, status, prompt: null, pane, panes, snapshot, stale: true };
+  const drawn = fallback ? fallback.prompt : known.prompt;
+  const target = claudeCardTarget(pane, drawn);
+  if (target && drawn && !await target.confirm()) {
+    return { agent, status, prompt: drawn, pane, panes, snapshot, screen: fallback?.screen ?? known.screen,
+      inputUnverified: true, stale: epoch !== promptEpoch || pane.agent_session?.selection !== undefined };
+  }
+  if (epoch !== promptEpoch || !selectionCurrent(pane)) return { agent, status, prompt: null, pane, panes, snapshot, stale: true };
   if (claudeRead !== 0) {
     let obsolete = signal?.aborted === true;
     if (!obsolete && claudeRead < (appliedClaudeReads.get(paneId) ?? 0)) {
@@ -516,7 +529,7 @@ export async function readKnownPrompt(
     }
     // a dialog the screen cannot show whole is a card of its own only while the hub holds its request; else it is left
     // to the fallback card, as an agent Ovis did not start
-    return heldOnly(parsed) && !approvalHub?.held(paneId).length ? null : parsed;
+    return agent !== "claude" && heldOnly(parsed) && !approvalHub?.held(paneId).length ? null : parsed;
   };
   let prompt = piNative ? publicPrompt(piNative) : parseDrawn(screen);
   const owns = dialogs?.owns;
@@ -628,7 +641,7 @@ export async function readKnownPrompt(
   if (!rollout || rollout.selection !== selection || Date.now() - rollout.at > QUEUE_ROLLOUT_MS) {
     const store = await paneCodexHomePlaced(paneId, codexHome);
     const path = (await codexTranscriptPath(paneId, pane.cwd, store.home, undefined, false, store.placed && !codexHome))?.path ?? null;
-    if (!codexSelectionCurrent({ ...pane, pane_id: paneId })) return { prompt: null, stale: true };
+    if (!selectionCurrent({ ...pane, pane_id: paneId })) return { prompt: null, stale: true };
     if (rollout?.selection !== selection) queueFronts.delete(paneId);
     rollout = { path, at: Date.now(), selection };
     queueRollouts.set(paneId, rollout);

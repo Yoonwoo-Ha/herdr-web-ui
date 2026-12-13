@@ -7,6 +7,7 @@ export interface PendingIdentity {
   session: string | null;
   /** Once observed, losing the host's selection also invalidates a queued send. */
   codexSelection?: string | undefined;
+  readonly claudeSelection?: string | undefined;
   pendingTarget?: string | undefined;
   processPid?: number | null | undefined;
   processBirth?: number | null | undefined;
@@ -31,6 +32,7 @@ export function samePendingIdentity(before: PendingIdentity, after: PendingIdent
   const changed = <T>(a: T | null | undefined, b: T | null | undefined) => a != null && b != null && a !== b;
   return before.agent === after.agent && before.terminalId === after.terminalId
     && (before.codexSelection === undefined || before.codexSelection === after.codexSelection)
+    && before.claudeSelection === after.claudeSelection
     && !changed(before.session, after.session) && !changed(before.omoSession, after.omoSession)
     && !changed(before.claudeSession, after.claudeSession)
     && !changed(before.processPid, after.processPid)

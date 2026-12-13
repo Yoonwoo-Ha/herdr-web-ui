@@ -8,7 +8,7 @@ import type { ProjectFavicon } from "../../../packages/protocol/files.ts";
 import type { Access } from "../services/access/access.ts";
 import { isSecureRequest } from "../services/access/auth.ts";
 import { claudeSessionTempDir, claudeTempBases } from "../agents/claude/claude-store.ts";
-import { claudePaneSession } from "../panes/transcript-claude.ts";
+import { claudePaneSession } from "../agents/claude/transcript-claude.ts";
 import { MAX_TEXT_SAVE_BODY_BYTES, readCappedText, saveEditableText, TextEditRefused, type TextTaskResult } from "../services/files/file-edit.ts";
 import { fileTask } from "../platform/file-pool.ts";
 import { fileResponse, findFile, crossSiteFileRead, pageMediaSource, PAGE_MEDIA_PATH } from "../services/files/file-view.ts";

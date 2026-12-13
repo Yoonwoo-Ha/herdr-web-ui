@@ -17,7 +17,8 @@ import { submitNotTyped } from "../../../packages/protocol/submit-outcome.ts";
 import type { PiReceiptCapacity, PiDeliveryAnchor, PiReceiptReservation } from "../agents/pi/pi-delivery.ts";
 import type { PendingRequestBook } from "../panes/pending-requests.ts";
 import { codexConsumedReplay } from "../agents/codex/codex-consumed.ts";
-import { codexSelectionCurrent } from "../agents/codex/codex-send.ts";
+import { selectionCurrent } from "../panes/selection-current.ts";
+import { claudeGeneration, localClaude } from "../agents/claude/claude-selection.ts";
 import { sessionBinding } from "../../../packages/protocol/live-session.ts";
 import { RECEIPT_RESUME_ID } from "../../../packages/protocol/receipt-resume.ts";
 import { AGENT_NOT_READY, type PendingContextRead, TARGET_CHANGED } from "./pending-dispatch.ts";
@@ -169,6 +170,8 @@ export function createPendingFrames({ options, clients, attachments, serialize, 
         catch (error) { const fault = pendingFault(error, options.herdrFailure); result(false, fault.code, fault.message); return; }
       }
       const arrivedAt = Date.now();
+      // A pane's lane can be busy across /resume. The caller's generation belongs to arrival, not the later snapshot.
+      const submittedClaude = message.typed ? undefined : claudeGeneration(message.pane_id);
       try {
         // An authenticated machine bridge has already scoped the correlator to its
         // downstream principal (RelayReceiptIds); a bare unpaired socket has not.
@@ -210,12 +213,16 @@ export function createPendingFrames({ options, clients, attachments, serialize, 
             const acceptWaitingCard = capabilities().agents === "reported" || message.delivery === "hold" || cardWaiting(message.pane_id);
             const context = await pendingContext(client, message.pane_id, lease!, undefined, false, false, acceptWaitingCard);
             const requireTarget = () => {
-              if (message.pending_target !== undefined && (context.identity.codexSelection === undefined
-                || sessionBinding(context.pane, options.currentLifetime?.()) !== message.pending_target || !codexSelectionCurrent(context.pane))) {
+              if (message.pending_target !== undefined && ((context.identity.codexSelection === undefined && context.identity.claudeSelection === undefined)
+                || sessionBinding(context.pane, options.currentLifetime?.()) !== message.pending_target || !selectionCurrent(context.pane))) {
                 throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
               }
             };
             requireTarget();
+            if (submittedClaude !== undefined && context.identity.agent !== "claude") throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+            if (localClaude(context.identity.agent)) {
+              context.identity = { ...context.identity, claudeSelection: submittedClaude };
+            }
             // an older app's bare /resume (command-sends.ts olderAppResume): answered as pane-only, never queued or typed
             const withheld = prepareCommandSend(context.pane, text, context.screen);
             if (withheld?.withheld) { noteSubmitted(message.pane_id, text, withheld); return { ok: true }; }
@@ -305,11 +312,16 @@ export function createPendingFrames({ options, clients, attachments, serialize, 
           }
           if (message.typed === true && ompStarts.has(message.pane_id)) linesTyped.set(message.pane_id, (linesTyped.get(message.pane_id) ?? 0) + 1);
           const current = message.typed === true ? null : await currentIdentity(message.pane_id);
+          if (current && (submittedClaude !== undefined || localClaude(current.identity.agent))
+            && (!submittedClaude || current.identity.claudeSelection !== submittedClaude)) {
+            throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+          }
           if (message.resend_id !== undefined) {
             const stored = pending.resendTarget(message.resend_id);
-            if ((stored !== undefined && stored !== message.pending_target)
-              || (message.pending_target !== undefined && (!current || current.identity.codexSelection === undefined
-                || sessionBinding(current.pane, options.currentLifetime?.()) !== message.pending_target || !codexSelectionCurrent(current.pane)))) {
+            if ((localClaude(current?.identity.agent) && message.pending_target === undefined)
+              || (stored !== undefined && stored !== message.pending_target)
+              || (message.pending_target !== undefined && (!current || (current.identity.codexSelection === undefined && current.identity.claudeSelection === undefined)
+                || sessionBinding(current.pane, options.currentLifetime?.()) !== message.pending_target || !selectionCurrent(current.pane)))) {
               throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
             }
           }
@@ -323,7 +335,7 @@ export function createPendingFrames({ options, clients, attachments, serialize, 
             const turn = await submitText(message.pane_id, framed.text, framed.payload, arrivedAt, message.typed === true, () => authorizeSocket(client), {
               clearDraft: message.clear_draft, confirmation: draftConfirmations.get(client)?.get(message.pane_id),
               sendAnyway: message.send_anyway === true, agentOnly, sendNow: message.resend_id !== undefined, afterWriteFailure,
-              writer: ovisWriter("composer", client.data.connectionId), expectedTarget: message.expected_target ?? message.pending_target,
+              writer: ovisWriter("composer", client.data.connectionId), submittedClaude, expectedTarget: message.expected_target ?? message.pending_target,
             });
             // sent at once as a turn of Codex's thread: what is queued from here on waits for that turn's own end
             if (turn) behindCodexTurn(message.pane_id, turn.over);

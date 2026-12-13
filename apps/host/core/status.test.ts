@@ -4,8 +4,9 @@ import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { WINDOWS_CTRL_ENTER } from "../../../packages/protocol/herdr-input.ts";
 import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
+import { foregroundChoice, forgetAbsentClaudePanes } from "../agents/claude/claude-selection.ts";
 import * as claudeSessions from "../agents/claude/claude-sessions.ts";
-import * as transcriptClaude from "../panes/transcript-claude.ts";
+import * as transcriptClaude from "../agents/claude/transcript-claude.ts";
 import * as transcriptPaths from "../panes/transcript-paths.ts";
 import { CopilotActivity } from "../panes/copilot-activity.ts";
 import * as copilot from "../agents/copilot/copilot-foreground.ts";
@@ -28,6 +29,19 @@ import { useStatusFixtures, claude, collectorSnapshot, handlers, line, opencode,
 import { notePaneFolders, otherHostsShare } from "../platform/windows-share.ts";
 
 const { at, hub, root, workingClaude } = useStatusFixtures();
+
+async function selectClaude(spies: { mockRestore(): void }[], pane: typeof claude, read?: () => void) {
+  spies.push(
+    { mockRestore: () => forgetAbsentClaudePanes([]) },
+    spyOn(processStart, "processStartedAtAsync").mockResolvedValue(1000),
+    spyOn(claudeSessions, "claudeForegroundSession").mockResolvedValue(pane.agent_session.value),
+    spyOn(herdr, "paneProcessInfo").mockImplementation(async () => {
+      read?.();
+      return { pane_id: pane.pane_id, foreground_processes: [{ pid: 41001, name: "claude", argv: ["claude"] }], shell_pid: 41000 };
+    }),
+  );
+  await foregroundChoice(pane.pane_id);
+}
 
 it("does not leave the first client showing work that ends before the collector baseline", async () => {
   const h = hub();
@@ -1966,7 +1980,7 @@ describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)
 
     async function delivering(keys: "a stand-in" | "herdr's own client" = "a stand-in", windows = false) {
       const writes: string[] = [];
-      const on: { read?: () => void; paste?: () => void; connect?: () => void; held?: (fresh: boolean) => boolean; front?: { pid: number; name: string; argv: string[] } } = {};
+      const on: { read?: () => void; paste?: () => void; connect?: () => void; held?: (fresh: boolean) => boolean } = {};
       const asked: boolean[] = [];
       const steps: ("screen" | "processes" | "hold as last read" | "hold read now" | "paste" | "keys")[] = [];
       const frames: { type: string; id?: number; ok?: boolean; code?: string; typed_now?: boolean; pending?: { state: string } }[] = [];
@@ -1985,7 +1999,6 @@ describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)
       h = await workingClaude(delivery.pending as never, delivery.drainPending);
       spies.push(
         spyOn(herdr, "paneRead").mockImplementation(async () => { steps.push("screen"); on.read?.(); return { text: "" } as never; }),
-        spyOn(herdr, "paneProcessInfo").mockImplementation(async () => { steps.push("processes"); return { foreground_processes: on.front ? [on.front] : [], shell_pid: on.front ? on.front.pid - 1 : null } as never; }),
         spyOn(herdr, "paneSendText").mockImplementation(async (_paneId, text) => { steps.push("paste"); writes.push(`paste ${text}`); on.paste?.(); }),
       );
       if (keys === "a stand-in") {
@@ -2025,6 +2038,7 @@ describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)
       h.rest(); h.poll();
       handlers.onStatus(h.pane.pane_id, "idle", "claude");
       h.herdrSays(h.pane);
+      await selectClaude(spies, h.pane, () => steps.push("processes"));
       const submit = (id: number, text: string, only = false) => delivery.pendingFrames.submit(client, { type: "submit", id, pane_id: h.pane.pane_id, text, payload: text, delivery: "queue", ...(only ? { agent_only: true } : {}) } as never);
       const flush = async () => {
         for (let seen: unknown = null; seen !== lane;) { seen = lane; await lane.catch(() => undefined); await new Promise((resolve) => setTimeout(resolve, 0)); }
@@ -2058,6 +2072,7 @@ describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)
         handlers.onStatus(id, status, agent);
       };
       report("working");
+      if (agent === "codex") forgetAbsentClaudePanes([]);
       h.status.hookTurn(id, agent, { turn: "began", prompt: "u1" });
       await submit(91, "not yet");
       expect(waiting()).toEqual(["queued"]);
@@ -2299,11 +2314,6 @@ describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)
       } else expect(waiting()).toEqual(["uncertain"]);
     });
 
-    const claudeInFront = (d: Awaited<ReturnType<typeof delivering>>) => {
-      d.on.front = { pid: 41001, name: "claude", argv: ["claude"] };
-      spies.push(spyOn(processStart, "processStartedAtAsync").mockResolvedValue(1000), spyOn(claudeSessions, "claudeForegroundSession").mockResolvedValue(null));
-    };
-
     it.each((["queued behind a turn", "typed at once"] as const).flatMap((sent) => HERDR.flatMap((word) => ([
       { sent, ...word, only: false, whose: "a message", left: "submit_changed" },
       { sent, ...word, only: true, whose: "a message for an agent alone", left: "pasted_not_sent" },
@@ -2311,7 +2321,6 @@ describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)
       "sends no Enter for $whose $sent when the wakeup fires while its Enter's connection to herdr is being made ($herdr)", async ({ sent, told, only, left }) => {
         const d = await delivering("herdr's own client");
         const { h, delivery, writes, client, submit, flush, waiting, results, steps } = d;
-        if (only) claudeInFront(d);
         const fired = { yet: false };
         d.on.paste = () => { delete d.on.paste; d.on.connect = () => { delete d.on.connect; fired.yet = true; wakes(h, told); }; };
         if (sent === "typed at once") await submit(24, "last", only);
@@ -2324,7 +2333,7 @@ describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)
         }
         await flush();
         expect(fired.yet).toBe(true);
-        expect(steps.slice(-3)).toEqual(["hold read now", "keys", "hold read now"]);
+        expect(steps.filter(step => step !== "processes").slice(-4)).toEqual(["hold read now", "keys", "screen", "hold read now"]);
         expect(writes).toEqual(["paste \u001b[200~last\u001b[201~"]);
         if (sent === "typed at once") {
           expect(results()).toMatchObject([{ id: 24, ok: false, code: left }]);
@@ -2548,7 +2557,7 @@ describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)
         await submit(35, "last");
         await flush();
         expect(begun.yet).toBe(true);
-        expect(steps.slice(-3)).toEqual(["hold read now", "keys", "hold read now"]);
+        expect(steps.filter(step => step !== "processes").slice(-4)).toEqual(["hold read now", "keys", "screen", "hold read now"]);
         expect(writes).toEqual(["paste \u001b[200~last\u001b[201~"]);
         expect(results()).toMatchObject([{ id: 35, ok: false, code: "submit_changed" }]);
         expect(waiting()).toEqual([]);
@@ -3402,9 +3411,9 @@ describe("queued input while a busy signal holds a Claude pane's queue (#2072)",
       SUBMIT_DEADLINE_MS: 45_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
     });
     h = await workingClaude(delivery.pending as never, delivery.drainPending);
+    await selectClaude(spies, h.pane);
     spies.push(
       spyOn(herdr, "paneRead").mockResolvedValue({ text: "" } as never),
-      spyOn(herdr, "paneProcessInfo").mockResolvedValue({ foreground_processes: [], shell_pid: null } as never),
       spyOn(herdr, "paneSendText").mockImplementation(async (_paneId, text) => { writes.push(`paste ${text}`); }),
       spyOn(herdr, "paneSendKeys").mockImplementation(async (_paneId, keys) => { writes.push(`keys ${keys.join(",")}`); }),
     );
@@ -3563,9 +3572,9 @@ describe("a Claude turn at rest while its teammate works, with no turn_duration 
     await h.snapshot();
     h.herdrSays({ ...pane, agent_status: "working" });
     handlers.onStatus(pane.pane_id, "working", "claude");
+    await selectClaude(spies, pane);
     spies.push(
       spyOn(herdr, "paneRead").mockResolvedValue({ text: "" } as never),
-      spyOn(herdr, "paneProcessInfo").mockResolvedValue({ foreground_processes: [], shell_pid: null } as never),
       spyOn(herdr, "paneSendText").mockImplementation(async (_paneId, text, _socket, guard) => {
         if (guard && !guard()) throw new herdr.HerdrError("cancelled", "herdr pane.send_text was not sent: the sender may no longer send");
         writes.push(`paste ${text}`);

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { ServerMessage, SessionSnapshot } from "../../../packages/protocol/protocol.ts";
+import { foregroundChoice, forgetAbsentClaudePanes } from "../agents/claude/claude-selection.ts";
 import * as claudeSessions from "../agents/claude/claude-sessions.ts";
 import * as herdr from "../herdr/client.ts";
 import * as pi from "../agents/pi/pi.ts";
@@ -1187,7 +1188,10 @@ it.skipIf(Boolean(process.env["CLAUDE_CONFIG_DIR"]))("holds a message queued for
     reader.releaseLock();
     expect(ready.done).toBe(false);
     processes.set("p", { shell_pid: SHELL, foreground_processes: [{ pid: child.pid, name: "claude", argv: ["claude", "attach", JOB] }] });
-    const item = delivery.pending.enqueue(owner, "p", 1, "for session A", null, { agent: "claude", terminalId: "p", session: null, claudeSession: SESSION_A }, true);
+    const target = await foregroundChoice("p");
+    expect(target?.value).toBe(SESSION_A);
+    const item = delivery.pending.enqueue(owner, "p", 1, "for session A", null, { agent: "claude", terminalId: "p", session: null,
+      claudeSession: SESSION_A, claudeSelection: target?.selection }, true);
     const steer = async (id: number) => {
       await delivery.pendingFrames["pending-action"](owner, { type: "pending-action", id, pane_id: "p", pending_id: item.message.id, action: "steer", resend_generation: id });
       return output.find((frame) => frame.type === "pending-result" && frame.id === id);
@@ -1195,12 +1199,12 @@ it.skipIf(Boolean(process.env["CLAUDE_CONFIG_DIR"]))("holds a message queued for
     expect(await steer(10)).not.toMatchObject({ code: "pending_target_changed" });
     expect(calls).toEqual(["read p"]);
     missed = 1;
-    expect(await steer(11)).not.toMatchObject({ code: "pending_target_changed" });
+    expect(await steer(11)).toMatchObject({ ok: false, code: "pending_target_changed" });
     expect(missed).toBe(0);
-    expect(calls).toEqual(["read p", "read p"]);
+    expect(calls).toEqual(["read p"]);
     writeFileSync(state, '{"sessionId":');
     expect(await steer(12)).toMatchObject({ ok: false, code: "pending_target_changed" });
-    expect(calls).toEqual(["read p", "read p"]);
+    expect(calls).toEqual(["read p"]);
     expect(delivery.pending.list(owner, "p")).toMatchObject([{ id: item.message.id, state: "held" }]);
-  } finally { session.mockRestore(); child.kill(); await child.exited; }
+  } finally { forgetAbsentClaudePanes([]); session.mockRestore(); child.kill(); await child.exited; }
 });

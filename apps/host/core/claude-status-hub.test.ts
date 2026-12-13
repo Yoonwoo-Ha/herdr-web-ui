@@ -1,7 +1,7 @@
 import { describe, expect, it, jest, type Mock, setSystemTime, spyOn } from "bun:test";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import * as transcriptClaude from "../panes/transcript-claude.ts";
+import * as transcriptClaude from "../agents/claude/transcript-claude.ts";
 import { claudeApprovals } from "../approvals/claude.ts";
 import * as served from "../approvals/codex.ts";
 import { useStatusFixtures, claude, handlers, line } from "./status.fake.ts";

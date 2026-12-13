@@ -1,3 +1,4 @@
+import { CLAUDE_RECORDER } from "../../../scripts/claude-recorder.ts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, mock, spyOn } from "bun:test";
 import { CLAUDE_FOLDED_DRAFT_MESSAGE } from "../../../packages/protocol/submit-outcome.ts";
 import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
@@ -13,7 +14,8 @@ import type { PendingMessage, ServerMessage } from "../../../packages/protocol/p
 import * as processStart from "../platform/process-start.ts";
 import * as pendingInput from "./pending-input.ts";
 import { OmoStatus } from "../agents/common/line-status.ts";
-import * as claudeSessions from "../agents/claude/claude-sessions.ts";
+import { foregroundChoice, forgetAbsentClaudePanes } from "../agents/claude/claude-selection.ts";
+import { sessionBinding } from "../../../packages/protocol/live-session.ts";
 import * as agentLaunchModule from "./agent-launch.ts";
 import * as piModule from "../agents/pi/pi.ts";
 import * as codexModule from "../agents/codex/codex.ts";
@@ -26,6 +28,8 @@ import { DEVICE_COOKIE } from "../services/access/auth.ts";
 type PendingUpdate = Extract<ServerMessage, { type: "pending-messages" }>;
 
 const root = mkdtempSync(join(tmpdir(), "ovis-pending-"));
+const store = join(root, "claude-config");
+const claudeEnv = `env CLAUDE_CONFIG_DIR='${store}' `;
 const active: Array<{ stop: () => void | Promise<void>; sockets: Socket[]; workspace: string }> = [];
 let next = 0;
 const paste = (text: string) => `\u001b[200~${text}\u001b[201~`;
@@ -78,6 +82,7 @@ await mock.module("../agents/codex/codex.ts", () => ({
 const launches: string[] = [];
 const realLaunch = agentLaunchModule.agentLaunch;
 let standInLaunch = false;
+let startBeforeQueue: ((pane: string) => Promise<void>) | undefined;
 let standInPid: number | null = null;
 let launchHold: { reached: () => void; release: Promise<void> } | null = null;
 await mock.module("./agent-launch.ts", () => ({
@@ -85,6 +90,7 @@ await mock.module("./agent-launch.ts", () => ({
   agentLaunch: async (...args: Parameters<typeof realLaunch>) => {
     if (!standInLaunch) return realLaunch(...args);
     launches.push(String(args[1].kind));
+    await startBeforeQueue?.(args[0]);
     const hold = launchHold;
     if (hold) { launchHold = null; hold.reached(); await hold.release; }
     if (standInPid !== null) args[2]?.(standInPid);
@@ -140,6 +146,13 @@ class Socket {
   send(frame: unknown) { this.ws.send(JSON.stringify(frame)); }
   result(id: number) { return this.wait((frame) => frame.type === "submit-result" && frame.id === id); }
   action(id: number) { return this.wait((frame) => frame.type === "pending-result" && frame.id === id); }
+  async target(paneId: string): Promise<string> {
+    const { snapshot } = await this.wait(frame => frame.type === "snapshot");
+    const pane = snapshot.panes.find((row: { pane_id: string }) => row.pane_id === paneId);
+    const binding = pane && sessionBinding(pane, snapshot.herdr_lifetime);
+    if (!binding || pane.agent_session?.source !== "ovis:claude") throw new Error("Missing selected Claude target");
+    return binding;
+  }
   async connection(): Promise<string> { return (await this.wait((frame) => frame.type === "snapshot")).connection; }
   async attach(pane: string, chat = false, receiptResumeId?: string) {
     await this.wait((frame) => frame.type === "snapshot");
@@ -153,7 +166,12 @@ class Socket {
 beforeAll(() => {
   // The recorder polls its screen file: fs.watch can drop the change that follows writeFileSync's
   // truncation, leaving the cleared screen it read in between up for good.
-  writeFileSync(join(root, "record.cjs"), `const fs=require("node:fs");const out=process.argv[2];process.stdin.setRawMode(true);process.stdin.resume();process.stdout.write("\\x1b[?2004h"+(process.argv[3]||"").replace(/\\\\x1b/g,"\\x1b"),()=>fs.writeFileSync(out,""));process.stdin.on("data",c=>fs.appendFileSync(out,JSON.stringify(c.toString("utf8"))+"\\n"));let shown="";setInterval(()=>{const next=fs.readFileSync(process.argv[4],"utf8");if(next!==shown){shown=next;process.stdout.write("\\x1b[2J\\x1b[H"+next);}},20);`);
+  writeFileSync(join(root, "record.cjs"), `
+const fs = require("node:fs");
+const out = process.argv[2];
+${CLAUDE_RECORDER}
+if (process.env.CLAUDE_CONFIG_DIR === ${JSON.stringify(store)}) recordClaudeSession();
+process.stdin.setRawMode(true);process.stdin.resume();process.stdout.write("\\x1b[?2004h"+(process.argv[3]||"").replace(/\\\\x1b/g,"\\x1b"),()=>fs.writeFileSync(out,""));process.stdin.on("data",c=>fs.appendFileSync(out,JSON.stringify(c.toString("utf8"))+"\\n"));let shown="";setInterval(()=>{const next=fs.readFileSync(process.argv[4],"utf8");if(next!==shown){shown=next;process.stdout.write("\\x1b[2J\\x1b[H"+next);}},20);`);
   for (const name of ["claude", "codex", "omp", "pi", "plain", "node"]) { copyFileSync(process.execPath, join(root, name)); chmodSync(join(root, name), 0o755); }
   mkdirSync(join(root, "launcher"));
   writeFileSync(join(root, "launcher", "claude"), `const{spawn}=require("node:child_process");const[agent,recorder,log,screen,screenFile,replacementLog]=process.argv.slice(2);const run=(args,then)=>spawn(agent,[recorder,...args],{stdio:"inherit"}).on("exit",then);const second=()=>run([replacementLog,"SESSION2",screenFile],()=>process.exit(0));let replaced=false;const first=run([log,screen,screenFile],()=>{if(!replaced)second();});process.on("SIGUSR1",()=>{if(replaced)return;replaced=true;second().once("spawn",()=>first.kill("SIGKILL"));});`);
@@ -179,10 +197,22 @@ afterEach(async () => {
       fakeCodexTranscripts.clear();
       unavailablePiTranscripts.clear();
       failedPiIdentityLookups.clear();
+      forgetAbsentClaudePanes([]);
     }
   }
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+async function nativeRecord(pane: string) {
+  const choice = await foregroundChoice(pane);
+  if (!choice) throw new Error("No verified foreground Claude recorder");
+  return join(store, "sessions", `${choice.pid}.json`);
+}
+
+function changeSession(path: string) {
+  const record = JSON.parse(readFileSync(path, "utf8"));
+  writeFileSync(path, JSON.stringify({ ...record, sessionId: crypto.randomUUID() }));
+}
 
 async function setup(label: string, agent = "claude", screen = "› Message\n", options: Parameters<typeof createServer>[0] = {}, replaceable: boolean | "launcher" = false, piTranscript?: string, ompStarting = false) {
   const id = ++next;
@@ -196,16 +226,17 @@ async function setup(label: string, agent = "claude", screen = "› Message\n", 
   const log = join(root, `${id}.jsonl`);
   const screenFile = join(root, `${id}.screen`);
   writeFileSync(screenFile, "");
-  const command = `'${join(root, agent)}' '${join(root, "record.cjs")}' '${log}' '${screen.replace(/\n/g, "\r\n")}' '${screenFile}'${ompStarting ? ` -e '${join(root, "herdr-omp-agent-state.ts")}'`
+  const env = agent === "claude" ? claudeEnv : "";
+  const command = `${env}'${join(root, agent)}' '${join(root, "record.cjs")}' '${log}' '${screen.replace(/\n/g, "\r\n")}' '${screenFile}'${ompStarting ? ` -e '${join(root, "herdr-omp-agent-state.ts")}'`
     // any other omp loads no integration, also where one is installed (a PC with omp): no send waits for it to report a
     // session (composer.ts untilOmpReported), and no session is reported, after which herdr drops the manual state
     // reports `state` makes about half the time, and a queued message never sees its turn end
     : agent === "omp" ? " --no-extensions" : ""}`;
   const replacementLog = join(root, `${id}-replacement.jsonl`);
   await herdrRpc("pane.send_text", { pane_id: pane, text: replaceable === "launcher"
-    ? `exec '${join(root, "node")}' '${join(root, "launcher", "claude")}' '${join(root, agent)}' '${join(root, "record.cjs")}' '${log}' '${screen.replace(/\n/g, "\r\n")}' '${screenFile}' '${replacementLog}'\n`
+    ? `exec ${env}'${join(root, "node")}' '${join(root, "launcher", "claude")}' '${join(root, agent)}' '${join(root, "record.cjs")}' '${log}' '${screen.replace(/\n/g, "\r\n")}' '${screenFile}' '${replacementLog}'\n`
     : replaceable
-    ? `${command}; exec '${join(root, agent)}' '${join(root, "record.cjs")}' '${replacementLog}' 'SESSION2' '${screenFile}'\n`
+    ? `${command}; exec ${env}'${join(root, agent)}' '${join(root, "record.cjs")}' '${replacementLog}' 'SESSION2' '${screenFile}'\n`
     : `exec ${command}\n` });
   const deadline = Date.now() + 10_000;
   while (!existsSync(log)) { if (Date.now() > deadline) throw new Error("recorder did not start"); await Bun.sleep(25); }
@@ -976,9 +1007,17 @@ describe("connection-owned pending input", () => {
     }, 30_000);
   }
 
-  it("delivers when an initially unknown native session becomes known (regression #540)", async () => {
+  // A later session report can confirm the original PID record but cannot identify an already submitted message.
+  it.each([false, true])("a native session becomes known after enqueue, verified at submission: %p (#540)", async verified => {
     const f = await setup("session-upgrade");
+    const path = await nativeRecord(f.pane);
+    const record = readFileSync(path);
+    if (!verified) {
+      rmSync(path);
+      expect(await foregroundChoice(f.pane)).toBeNull();
+    }
     const message = await f.queue(542, "session became known");
+    if (!verified) writeFileSync(path, record);
     const snapshot = herdrClient.sessionSnapshot;
     const upgraded = spyOn(herdrClient, "sessionSnapshot").mockImplementation(async (...args) => {
       const current = await snapshot(...args);
@@ -990,6 +1029,13 @@ describe("connection-owned pending input", () => {
         || frame.messages.some((entry) => entry.id === message.id && entry.state === "held"));
       await f.state("idle");
       const outcome = await settled;
+      if (!verified) {
+        expect(outcome.messages).toContainEqual(expect.objectContaining({
+          id: message.id, state: "held", error: expect.objectContaining({ code: "pending_target_changed" }),
+        }));
+        expect(f.bytes()).toBe("");
+        return;
+      }
       expect(outcome.removed ?? []).toContainEqual({ id: message.id, outcome: "sent" });
       await f.waitBytes("\r");
       expect(f.bytes()).toBe(`${paste("session became known")}\r`);
@@ -1016,53 +1062,68 @@ describe("connection-owned pending input", () => {
   for (const cleared of [true, false]) it(`${cleared ? "holds" : "delivers"} a message when a hookless Claude's PID record ${cleared ? "names another session after /clear" : "keeps its session"} (${cleared ? "regression" : "control"} #540)`, async () => {
     const f = await setup(`claude-session-${cleared ? "cleared" : "kept"}`);
     expect((await herdrClient.paneGet(f.pane)).agent_session ?? null).toBeNull();
-    let sessionId = "11111111-1111-4111-8111-111111111111";
-    const session = spyOn(claudeSessions, "claudeForegroundSession").mockImplementation(async (processes) =>
-      processes.some((entry) => entry.name === "claude") ? sessionId : null);
-    try {
-      const message = await f.queue(545, "for the session before clear");
-      if (cleared) sessionId = "22222222-2222-4222-8222-222222222222";
-      const settled = f.socket.event((frame) => frame.messages.some((entry) => entry.id === message.id && entry.state === "held")
-        || frame.removed?.some((entry) => entry.id === message.id) === true);
-      await f.state("idle");
-      const outcome = await settled;
-      if (cleared) {
-        expect(outcome.messages).toContainEqual(expect.objectContaining({
-          id: message.id, state: "held", error: expect.objectContaining({ code: "pending_target_changed" }),
-        }));
-        expect(f.bytes()).toBe("");
-      } else {
-        expect(outcome.removed).toContainEqual({ id: message.id, outcome: "sent" });
-        await f.waitBytes("\r");
-        expect(f.bytes()).toBe(`${paste(message.text)}\r`);
-      }
-    } finally { session.mockRestore(); }
+    const path = await nativeRecord(f.pane);
+    const message = await f.queue(545, "for the session before clear");
+    if (cleared) changeSession(path);
+    const settled = f.socket.event((frame) => frame.messages.some((entry) => entry.id === message.id && entry.state === "held")
+      || frame.removed?.some((entry) => entry.id === message.id) === true);
+    await f.state("idle");
+    const outcome = await settled;
+    if (cleared) {
+      expect(outcome.messages).toContainEqual(expect.objectContaining({
+        id: message.id, state: "held", error: expect.objectContaining({ code: "pending_target_changed" }),
+      }));
+      expect(f.bytes()).toBe("");
+    } else {
+      expect(outcome.removed).toContainEqual({ id: message.id, outcome: "sent" });
+      await f.waitBytes("\r");
+      expect(f.bytes()).toBe(`${paste(message.text)}\r`);
+    }
   }, 30_000);
 
   it("leaves a message uncertain, without its Enter, when its hookless Claude session cannot be read after its own paste (#2279)", async () => {
     const f = await setup("claude-session-unread-after-paste");
-    const session = spyOn(claudeSessions, "claudeForegroundSession").mockImplementation(async (processes) =>
-      processes.some((entry) => entry.name === "claude") && !herdrWrites.includes(`text ${f.pane}`) ? "11111111-1111-4111-8111-111111111111" : null);
+    const path = await nativeRecord(f.pane);
+    const connect = holdConnect("keys");
     try {
       const message = await f.queue(2125, "for the session read before the paste");
       const settled = f.socket.event((frame) => frame.messages.some((entry) => entry.id === message.id && (entry.state === "held" || entry.state === "uncertain"))
         || frame.removed?.some((entry) => entry.id === message.id) === true);
       await f.state("idle");
+      await connect.reached;
+      rmSync(path);
+      connect.release();
       // an Enter could commit the paste in another session: the row is left for the user to check
       expect((await settled).messages).toContainEqual(expect.objectContaining({
         id: message.id, state: "uncertain", error: expect.objectContaining({ code: "submit_changed" }),
       }));
       await f.waitBytes(paste(message.text));
       expect(f.bytes()).toBe(paste(message.text));
-    } finally { session.mockRestore(); }
+    } finally { connect.release(); connectHold = null; }
+  }, 30_000);
+
+  // A saved copy with no original target cannot be resent to the session that happens to be selected now.
+  it("refuses a saved Claude copy without a selection and delivers a verified copy once", async () => {
+    const f = await setup("copy-without-target");
+    const binding = await f.socket.target(f.pane);
+    await f.state("idle");
+    const frame = { type: "submit", pane_id: f.pane, text: "copy", payload: paste("copy"), resend_id: "copy" };
+    f.socket.send({ ...frame, id: 1 });
+    expect(await f.socket.result(1)).toMatchObject({ ok: false, code: "pending_target_changed" });
+    expect(f.bytes()).toBe("");
+    f.socket.send({ ...frame, id: 2, agent_only: true, pending_target: binding, resend_generation: 1 });
+    expect(await f.socket.result(2)).toMatchObject({ ok: true });
+    await f.waitBytes("\r");
+    expect(f.bytes()).toBe(`${paste("copy")}\r`);
   }, 30_000);
 
   for (const originalFirst of [false, true]) it(`regression: two connections share refusal then retry a new attempt once (original first=${originalFirst})`, async () => {
     const rule = "\u2500".repeat(60), footer = "[Haiku 4.5] \u2502 project";
     const f = await setup("copy-retry", "claude", `  \u273b Cooked for 1s\n${rule}\n\u276f occupied draft\n${rule}\n  ${footer}\n`);
+    const binding = await f.socket.target(f.pane);
     let resendId = "retry-copy-id";
     if (originalFirst) {
-      f.socket.send({ type: "submit", id: 0, pane_id: f.pane, text: "retry copy", payload: "unused", delivery: "hold" });
+      f.socket.send({ type: "submit", id: 0, pane_id: f.pane, text: "retry copy", payload: "unused", delivery: "hold", agent_only: true, pending_target: binding });
       const held = await f.socket.result(0);
       expect(held.pending?.state).toBe("held");
       resendId = held.pending.id;
@@ -1071,7 +1132,7 @@ describe("connection-owned pending input", () => {
     const other = await f.another();
     const send = (socket: Socket, id: number, generation: number) => socket.send(originalFirst && socket === f.socket
       ? { type: "pending-action", id, pane_id: f.pane, pending_id: resendId, action: "steer", resend_generation: generation }
-      : { type: "submit", id, pane_id: f.pane, text: "retry copy", payload: paste("retry copy"), resend_id: resendId, resend_generation: generation });
+      : { type: "submit", id, pane_id: f.pane, text: "retry copy", payload: paste("retry copy"), agent_only: true, pending_target: binding, resend_id: resendId, resend_generation: generation });
     const originalResult = (id: number) => originalFirst ? f.socket.action(id) : f.socket.result(id);
     send(f.socket, 1, 0); send(other, 2, 0);
     expect(await originalResult(1)).toMatchObject({ ok: false, code: "input_draft" });
@@ -1097,12 +1158,13 @@ describe("connection-owned pending input", () => {
   }, 30_000);
   for (const copyFirst of [false, true]) it(`regression: shares a held row's send with its saved copy (copy first=${copyFirst})`, async () => {
     const f = await setup("cross-tab-held");
-    f.socket.send({ type: "submit", id: 1, pane_id: f.pane, text: "held cross tab", payload: "unused", delivery: "hold" });
+    const binding = await f.socket.target(f.pane);
+    f.socket.send({ type: "submit", id: 1, pane_id: f.pane, text: "held cross tab", payload: "unused", delivery: "hold", agent_only: true, pending_target: binding });
     const answer = await f.socket.result(1);
     expect(answer.pending?.state).toBe("held");
     await f.state("idle");
     const other = await f.another();
-    const copy = () => other.send({ type: "submit", id: 2, pane_id: f.pane, text: "held cross tab", payload: paste("held cross tab"), resend_id: answer.pending.id });
+    const copy = () => other.send({ type: "submit", id: 2, pane_id: f.pane, text: "held cross tab", payload: paste("held cross tab"), agent_only: true, pending_target: binding, resend_id: answer.pending.id });
     const original = () => f.socket.send({ type: "pending-action", id: 3, pane_id: f.pane, pending_id: answer.pending.id, action: "steer" });
     if (copyFirst) { copy(); expect(await other.result(2)).toMatchObject({ ok: true }); original(); }
     else { original(); expect(await f.socket.action(3)).toMatchObject({ ok: true }); copy(); }
@@ -1535,7 +1597,14 @@ describe("connection-owned pending input", () => {
     await f.waitBytes(`${paste("samemessage")}\r`);
   }, 30_000);
 
-  it("sends its own paste under Claude's hint left from the message before", async () => {
+  for (const [label, showHint, draft, send] of [
+    ["sends its own paste under Claude's hint left from the message before", true, "next message", true],
+    ["withholds Enter from a replacement under Claude's old hint", true, "another message", false],
+    ["withholds Enter from an extension under Claude's old hint", true, "next message extra", false],
+    ["withholds Enter from a leading space under Claude's old hint", true, " next message", false],
+    ["withholds Enter from an extra blank line under Claude's old hint", true, "next message\n", false],
+    ["sends its own paste once after Claude's old hint disappears", false, "next message", true],
+  ] as const) it(label, async () => {
     const f = await setup("held-hint-left", "claude", "\u203a Message\n", { submitDelayMs: 3_000 });
     const rule = "\u2500".repeat(60);
     const hint = `${" ".repeat(20)}Removed 1 invisible character \u00b7 review and press Enter to send`;
@@ -1545,9 +1614,15 @@ describe("connection-owned pending input", () => {
     await f.state("idle");
     await f.waitBytes(paste("next message"));
     // typing does not take the hint down (Claude Code 2.1.294): the box under it now holds this delivery's paste
-    await f.showScreen(`${hint}\n${rule}\n\u276f next message\n${rule}\n  ${footer} \n`, `${footer} `);
-    await f.removed(message.id);
-    await f.waitBytes(`${paste("next message")}\r`);
+    await f.showScreen(`${showHint ? hint : ""}\n${rule}\n\u276f ${draft}\n${rule}\n  ${footer} \n`, `${footer} `);
+    if (send) {
+      await f.removed(message.id);
+      await f.waitBytes(`${paste("next message")}\r`);
+    } else {
+      const settled = await f.socket.event(frame => frame.messages.some(item => item.id === message.id && item.state === "uncertain"));
+      expect(settled.messages).toMatchObject([{ id: message.id, state: "uncertain", error: { code: "submit_changed" } }]);
+    }
+    expect(f.bytes()).toBe(paste("next message") + (send ? "\r" : ""));
   }, 30_000);
 
   it("holds a queued message rather than pasting it over a draft typed in Claude's input box", async () => {
@@ -2194,22 +2269,18 @@ describe("a create request's first message", () => {
 
   it("is bound to the agent session it was queued under: a /resume in the same process before its page attaches gets it held with pending_target_changed, never typed", async () => {
     const f = await setup("first-resumed");
-    let sessionId = "11111111-1111-4111-8111-111111111111";
-    const session = spyOn(claudeSessions, "claudeForegroundSession").mockImplementation(async (processes) =>
-      processes.some((entry) => entry.name === "claude") ? sessionId : null);
-    try {
-      const page = await f.another(false);
-      const process = (await herdrClient.paneProcessInfo(f.pane))?.foreground_processes?.[0]?.pid;
-      const message = await f.server.queueFirstMessage(f.pane, "FIRST-FOR-A", "claude", await page.connection());
-      // /resume in the terminal: Claude's PID record names another session, in the same process
-      sessionId = "22222222-2222-4222-8222-222222222222";
-      expect((await herdrClient.paneProcessInfo(f.pane))?.foreground_processes?.[0]?.pid).toBe(process);
-      const held = listed(f.socket, f.pane, message.id, "held");
-      await page.attach(f.pane);
-      await f.state("idle");
-      expect((await held).messages.find((item: PendingMessage) => item.id === message.id).error.code).toBe("pending_target_changed");
-      expect(f.bytes()).toBe("");
-    } finally { session.mockRestore(); }
+    const path = await nativeRecord(f.pane);
+    const page = await f.another(false);
+    const process = (await herdrClient.paneProcessInfo(f.pane))?.foreground_processes?.[0]?.pid;
+    const message = await f.server.queueFirstMessage(f.pane, "FIRST-FOR-A", "claude", await page.connection());
+    // /resume in the terminal: Claude's PID record names another session, in the same process
+    changeSession(path);
+    expect((await herdrClient.paneProcessInfo(f.pane))?.foreground_processes?.[0]?.pid).toBe(process);
+    const held = listed(f.socket, f.pane, message.id, "held");
+    await page.attach(f.pane);
+    await f.state("idle");
+    expect((await held).messages.find((item: PendingMessage) => item.id === message.id).error.code).toBe("pending_target_changed");
+    expect(f.bytes()).toBe("");
   }, 30_000);
 
   it("is held, so the pane's other messages are not stuck behind it, once the page that sent it leaves the pane while still connected", async () => {
@@ -2251,44 +2322,60 @@ describe("a create request's first message", () => {
     await f.waitBytes(`${paste("FIRST-DRAFT")}\r`);
   }, 30_000);
 
-  const launched = async (label: string, comesUp: string) => {
+  const launched = async (label: string, comesUp: string, verified = false) => {
     const created = await herdrRpc<{ workspace: { workspace_id: string } }>("workspace.create", { label: `${RUN}${label}`, cwd: root, focus: false });
     const entry: (typeof active)[number] = { stop: () => {}, sockets: [], workspace: created.workspace.workspace_id }; active.push(entry);
     const server = createServer({ port: 0, stateDir: join(root, `state-${label}`) });
     entry.stop = server.stop;
     const socket = new Socket(server.port); entry.sockets.push(socket);
+    const log = join(root, `${label}.jsonl`);
+    const screenFile = join(root, `${label}.screen`);
+    writeFileSync(screenFile, "");
+    if (!existsSync(join(root, comesUp))) { copyFileSync(process.execPath, join(root, comesUp)); chmodSync(join(root, comesUp), 0o755); }
+    const bytes = () => existsSync(log) ? readFileSync(log, "utf8").split("\n").slice(0, -1).filter(Boolean).map((line) => JSON.parse(line) as string).join("") : "";
+    const start = async (pane: string) => {
+      const recorder = written(() => existsSync(log), "recorder did not start", 10_000);
+      const env = comesUp === "claude" ? claudeEnv : "";
+      await herdrRpc("pane.send_text", { pane_id: pane, text: `exec ${env}'${join(root, comesUp)}' '${join(root, "record.cjs")}' '${log}' '\u203a Message' '${screenFile}'\n` });
+      await recorder;
+    };
+    if (verified) startBeforeQueue = async pane => {
+      await start(pane);
+      await herdrRpc("pane.report_agent", { pane_id: pane, source: "manual", agent: "claude", state: "working" });
+      expect(await foregroundChoice(pane)).not.toBeNull();
+    };
     standInLaunch = true;
     const res = await fetch(`http://localhost:${server.port}/api/tab/create`, {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ workspace_id: created.workspace.workspace_id, cwd: root, agent: { kind: "claude" }, first_message: `FIRST-${label}`, first_message_connection: await socket.connection() }),
-    }).finally(() => { standInLaunch = false; });
+    }).finally(() => { standInLaunch = false; startBeforeQueue = undefined; });
     expect(res.status).toBe(200);
     const tab = await res.json() as { pane_id: string; agent_started: boolean; first_message: { id: string } | null };
     expect(tab.agent_started).toBeTrue();
     expect(tab.first_message).toEqual({ id: expect.any(String) });
     expect(launches.at(-1)).toBe("claude");
     const pane = tab.pane_id;
-    expect((await sessionSnapshot()).panes.find((candidate) => candidate.pane_id === pane)?.agent ?? null).toBeNull();
+    if (!verified) expect((await sessionSnapshot()).panes.find((candidate) => candidate.pane_id === pane)?.agent ?? null).toBeNull();
     await socket.attach(pane);
     await listed(socket, pane, tab.first_message!.id);
-    const log = join(root, `${label}.jsonl`);
-    const screenFile = join(root, `${label}.screen`);
-    writeFileSync(screenFile, "");
-    if (!existsSync(join(root, comesUp))) { copyFileSync(process.execPath, join(root, comesUp)); chmodSync(join(root, comesUp), 0o755); }
-    const bytes = () => existsSync(log) ? readFileSync(log, "utf8").split("\n").slice(0, -1).filter(Boolean).map((line) => JSON.parse(line) as string).join("") : "";
-    const recorder = written(() => existsSync(log), "recorder did not start", 10_000);
-    await herdrRpc("pane.send_text", { pane_id: pane, text: `exec '${join(root, comesUp)}' '${join(root, "record.cjs")}' '${log}' '\u203a Message' '${screenFile}'\n` });
-    await recorder;
+    if (!verified) await start(pane);
     return { pane, socket, id: tab.first_message!.id, bytes };
   };
 
-  it("queued by the create route before herdr detects the launched agent, is typed once when that agent is first ready", async () => {
-    const f = await launched("first-launched", "claude");
-    const sent = f.socket.wait((frame) => frame.type === "pending-messages" && frame.pane_id === f.pane && frame.removed?.some((entry: any) => entry.id === f.id && entry.outcome === "sent"));
+  // A Claude discovered only after the create route queued its first message cannot inherit that message.
+  it.each([false, true])("create queues the first message with a verified Claude at launch: %p", async verified => {
+    const label = verified ? "first-verified" : "first-launched";
+    const f = await launched(label, "claude", verified);
     await herdrRpc("pane.report_agent", { pane_id: f.pane, source: "manual", agent: "claude", state: "idle" });
-    await sent;
-    await written(() => f.bytes().endsWith(`${paste("FIRST-first-launched")}\r`), "input timeout", 8_000);
-    expect(f.bytes()).toBe(`${paste("FIRST-first-launched")}\r`);
+    if (!verified) {
+      const held = await listed(f.socket, f.pane, f.id, "held");
+      expect(held.messages.find((item: PendingMessage) => item.id === f.id).error.code).toBe("pending_target_changed");
+      expect(f.bytes()).toBe("");
+      return;
+    }
+    await f.socket.wait(frame => frame.type === "pending-messages" && frame.pane_id === f.pane && frame.removed?.some((entry: any) => entry.id === f.id && entry.outcome === "sent"));
+    await written(() => f.bytes().endsWith(`${paste("FIRST-" + label)}\r`), "input timeout", 8_000);
+    expect(f.bytes()).toBe(`${paste("FIRST-" + label)}\r`);
   }, 30_000);
 
   it("asked for with no page connection, the create route's answer says it is held (#2743)", async () => {
@@ -2543,7 +2630,7 @@ describe("a create request's first message", () => {
     writeFileSync(screenFile, "");
     const up = written(() => existsSync(log), "the wrapped agent did not start", 10_000);
     const before = page.seen.length;
-    await herdrRpc("pane.send_text", { pane_id: pane, text: `sh -c "'${join(root, "claude")}' '${join(root, "record.cjs")}' '${log}' '\u203a Message' '${screenFile}'; true"\n` });
+    await herdrRpc("pane.send_text", { pane_id: pane, text: `${claudeEnv}sh -c "'${join(root, "claude")}' '${join(root, "record.cjs")}' '${log}' '\u203a Message' '${screenFile}'; true"\n` });
     await up;
     const foreground = (await herdrClient.paneProcessInfo(pane))?.foreground_processes ?? [];
     const agent = foreground.find((process) => process.name === "claude");
@@ -2551,6 +2638,7 @@ describe("a create request's first message", () => {
     expect(foreground[0]?.pid).not.toBe(agent.pid); // control: herdr lists the wrapper before the agent
     await herdrRpc("pane.report_agent", { pane_id: pane, source: "manual", agent: "claude", state: "working" });
     await herdrNames(page, pane, "claude", before);
+    expect((await foregroundChoice(pane))?.pid).toBe(agent.pid);
     const message = await server.queueFirstMessage(pane, "FIRST-WRAPPED", "claude", await page.connection(), agent.pid);
     const sent = page.wait((frame) => frame.type === "pending-messages" && frame.pane_id === pane && frame.removed?.some((item: any) => item.id === message.id && item.outcome === "sent"));
     await herdrRpc("pane.report_agent", { pane_id: pane, source: "manual", agent: "claude", state: "idle" });

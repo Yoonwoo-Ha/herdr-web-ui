@@ -142,6 +142,7 @@ export function useTerminalSends(deps: TerminalSendsDeps) {
     // a screen a peek left open would take it: the row keeps it (the notice's close, or the screen's, lets it go)
     const open = stillOpenRef.current;
     if (pane !== null && open !== null && open.pane === pane) return Promise.resolve(stillOpenNote(open));
+    if (agent === "claude") return Promise.resolve(submitNote("session_target_unsupported", "", agent));
     const result = submitComposerMessage(text, delivery);
     return result === null ? false : result.then((answer) => {
       if (!answer.ok) return submitNote(answer.code, answer.message, agent);
