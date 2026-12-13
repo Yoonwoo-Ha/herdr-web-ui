@@ -295,9 +295,8 @@ goto starred
 echo To get started with GitHub CLI, please run:  gh auth login 1>&2
 exit /b 4
 :lingering
-powershell -NoProfile -Command "(Start-Process ping -ArgumentList '-n','47','127.0.0.1' -NoNewWindow -PassThru).Id | Set-Content -Encoding Ascii '%~dp0child.txt'"
-echo HTTP/2.0 404 Not Found
-exit /b 1
+"%~dp0immediate shim\gh.exe" "%~dp0child.txt"
+exit /b %errorlevel%
 :upstream
 echo HTTP/2.0 500 Internal Server Error
 echo gh: upstream answered HTTP 404 (HTTP 500) 1>&2
@@ -1108,6 +1107,28 @@ exit /b 0
     $ghApi = $parsed.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Invoke-GhApi' }, $true)
     Assert ($null -ne $ghApi) 'The installer must define Invoke-GhApi'
     Invoke-Expression $ghApi.Extent.Text
+    $immediate = Join-Path $ghStandIn 'immediate shim'
+    New-Item -ItemType Directory -Path $immediate | Out-Null
+    Add-Type -OutputAssembly (Join-Path $immediate 'gh.exe') -OutputType ConsoleApplication -TypeDefinition @'
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Threading;
+public static class ImmediateGh {
+    public static void Main(string[] args) {
+        Process child = Process.Start(new ProcessStartInfo("ping.exe", "-n 47 127.0.0.1") { UseShellExecute = false });
+        bool fromBatch = args.Length == 1;
+        File.WriteAllText(fromBatch ? args[0] : Environment.GetEnvironmentVariable("HERDR_TEST_GH_CHILD"), child.Id.ToString());
+        if (!fromBatch) {
+            using (EventWaitHandle ready = EventWaitHandle.OpenExisting(Environment.GetEnvironmentVariable("HERDR_TEST_GH_READY"))) ready.Set();
+        }
+        Console.WriteLine("HTTP/2.0 404 Not Found");
+        Console.Error.WriteLine("gh: Not Found (HTTP 404)");
+        Environment.ExitCode = 1;
+    }
+}
+'@
+
     Set-Content -LiteralPath (Join-Path $ghStandIn 'mode.txt') -Encoding Ascii -Value 'lingering'
     $childFile = Join-Path $ghStandIn 'child.txt'
     Remove-Item -LiteralPath $childFile -Force -ErrorAction SilentlyContinue
@@ -1123,24 +1144,6 @@ exit /b 0
     Assert (-not $left) "regression (fails on main): the child gh left holding its output (PID $childPid) must not outlive the call"
     Write-Host "PASS gh deadline: a child of gh that holds its output ends with the call (PID $childPid, $([math]::Round($elapsed, 1)) s)"
 
-    $immediate = Join-Path $ghStandIn 'immediate shim'
-    New-Item -ItemType Directory -Path $immediate | Out-Null
-    Add-Type -OutputAssembly (Join-Path $immediate 'gh.exe') -OutputType ConsoleApplication -TypeDefinition @'
-using System;
-using System.Diagnostics;
-using System.IO;
-using System.Threading;
-public static class ImmediateGh {
-    public static void Main() {
-        Process child = Process.Start(new ProcessStartInfo("ping.exe", "-n 47 127.0.0.1") { UseShellExecute = false });
-        File.WriteAllText(Environment.GetEnvironmentVariable("HERDR_TEST_GH_CHILD"), child.Id.ToString());
-        using (EventWaitHandle ready = EventWaitHandle.OpenExisting(Environment.GetEnvironmentVariable("HERDR_TEST_GH_READY"))) ready.Set();
-        Console.WriteLine("HTTP/2.0 404 Not Found");
-        Console.Error.WriteLine("gh: Not Found (HTTP 404)");
-        Environment.ExitCode = 1;
-    }
-}
-'@
     $assignment = '[Ovis.GhJob]::Assign($job, $process.Handle)'
     $orderedSource = $ghApi.Extent.Text.Replace("`r`n", "`n").Replace($assignment, '(Assign-TestGhJob $job $process)')
     Assert ($orderedSource -ne $ghApi.Extent.Text) 'control: interpose at the real job assignment boundary'
