@@ -1,6 +1,6 @@
 import { machinePath } from "../../../../packages/protocol/machines.ts";
 import type { ConversationPart } from "../../../../packages/protocol/protocol.ts";
-import { fileUrl } from "./api/files.ts";
+import { host } from "./host.ts";
 import type { Translate } from "./i18n.ts";
 import { attachmentFileName, mentionFileName } from "./imageViewer.ts";
 import { folderPattern, pasteFolder } from "./pasteFolders.ts";
@@ -117,7 +117,7 @@ export function userMessageImages(machineId: string, paneId: string, parts: read
       file: attachmentFileName(part.media_type, index),
     })),
     // an image this page just uploaded draws from its own copy, with no fetch to wait for (lib/uploadedImages.ts)
-    ...mentioned.map((path): GalleryImage => ({ src: uploadedImageUrl(machineId, paneId, path) ?? fileUrl(path, paneId, machineId), name: path, file: mentionFileName(path) })),
+    ...mentioned.map((path): GalleryImage => ({ src: uploadedImageUrl(machineId, paneId, path) ?? host.files.fileUrl(path, paneId, machineId), name: path, file: mentionFileName(path) })),
   ];
   return { images, mentions, words };
 }

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { ApiError, errorFrom, fetchSession } from "./api.ts";
+import { ApiError } from "@ovis/sdk/host";
+import { errorFrom, fetchSession } from "./api.ts";
 import { withChatReadDeadline } from "./chatReadDeadline.ts";
 import { setCurrentLanguage, translate } from "./i18n.ts";
 import { RemoteResponseInvalid, RemoteResponseTooLarge } from "../../../host/platform/remote-json.ts";

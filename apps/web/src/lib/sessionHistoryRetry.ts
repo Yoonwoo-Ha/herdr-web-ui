@@ -1,5 +1,5 @@
 import type { SessionHistoryAgent, SessionHistoryResponse } from "../../../../packages/protocol/protocol.ts";
-import { ApiError } from "./api.ts";
+import { ApiError } from "@ovis/sdk/host";
 
 // Match the file_busy skill-list policy: five pauses, with Retry-After capped at one minute.
 const BUSY_RETRY_MS = [1_000, 2_000, 5_000, 15_000, 30_000] as const;

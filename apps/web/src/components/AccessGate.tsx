@@ -2,7 +2,8 @@ import "./AccessGate.css";
 
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
-import { ApiError, authenticate, pairDevice } from "../lib/api.ts";
+import { ApiError } from "@ovis/sdk/host";
+import { authenticate, pairDevice } from "../lib/api.ts";
 import { thisDeviceKind, thisDeviceLabel } from "../lib/phone.ts";
 import type { AccessRefusal } from "../../../../packages/protocol/protocol.ts";
 import { useT } from "../lib/i18n.ts";

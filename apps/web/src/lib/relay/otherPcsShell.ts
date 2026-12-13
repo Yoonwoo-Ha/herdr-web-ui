@@ -1,4 +1,5 @@
-import { LOCAL_MACHINE, MACHINE_ACTIONS_QUERY, type Machine } from "../../../../../packages/protocol/machines.ts";
+import { rosterPath } from "@ovis/sdk/host";
+import { LOCAL_MACHINE, type Machine } from "../../../../../packages/protocol/machines.ts";
 import type { TelemetryOpenWay } from "../../../../../packages/protocol/telemetry.ts";
 import { usageCounters } from "../usageCounters.ts";
 import { collapsedKey } from "../../components/MachineHeader.tsx";
@@ -9,6 +10,7 @@ import { serverIdOfPath } from "../shellMode.ts";
 import { keepRosterFeed } from "../rosterFeed.ts";
 import { RosterLedger } from "../rosterLedger.ts";
 import { machineWithPaneStatus } from "../snapshot.ts";
+import { defaultUrl } from "../socketUrl.ts";
 import { currentSurface } from "../telemetrySurface.ts";
 import { HerdrSocket } from "../ws.ts";
 import type { RelaySocket } from "./channel.ts";
@@ -90,7 +92,7 @@ export function shellOtherPcs({ label, directSocket, directTailnet, account, ope
       // that PC's rows as shown, its pane statuses on them: every roster of the feed goes through `ledger` onto them
       let shown: Machine[] = [];
       const ledger = new RosterLedger();
-      const socket = new HerdrSocket(`${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}/ws?machine_id=${encodeURIComponent(machineId)}&surface=${currentSurface()}`);
+      const socket = new HerdrSocket(defaultUrl(machineId, currentSurface()));
       const stop = keepRosterFeed(socket, transport, {
         ledger,
         opened: () => events.live(true), lost: () => events.live(false), closed: () => events.live(false), polling: events.polling,
@@ -108,7 +110,7 @@ export function shellOtherPcs({ label, directSocket, directTailnet, account, ope
         // a pushed roster this page could not read in full: that PC's own full read takes its place
         unreadable: () => {
           const ticket = ledger.begin();
-          void transport.fetch(`/api/machines?${MACHINE_ACTIONS_QUERY}`).then(async (response) => {
+          void transport.fetch(rosterPath({ actions: true })).then(async (response) => {
             const read = response.ok ? ((await response.json()) as { machines: Machine[] }).machines : null;
             const answer = read === null ? null : ledger.answer(read, ticket);
             if (read === null) ledger.end(ticket);

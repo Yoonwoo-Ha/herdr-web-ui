@@ -11,7 +11,7 @@ import * as voiceModule from "./VoiceInput.tsx";
 import * as facesModule from "../lib/fontFaces.ts";
 import { composerDrafts } from "../lib/composerDraft.ts";
 import { paneLifetimes } from "../lib/paneLifetime.ts";
-import { ApiError } from "../lib/api.ts";
+import { ApiError } from "@ovis/sdk/host";
 import { MAX_EXCHANGES, sideQuestions } from "../lib/sideQuestions.ts";
 import { MAX_COMPOSER_CHARS } from "../lib/compose.ts";
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";

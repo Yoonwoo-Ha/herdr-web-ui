@@ -1,6 +1,6 @@
 import { agentDisplayName } from "../../../../packages/protocol/agent-names.ts";
 import type { MoveNode, MovePane, MovePlan, MovePlanResponse, MoveStatus, MoveVerdict } from "../../../../packages/protocol/runtime-move.ts";
-import { ApiError } from "./api.ts";
+import { ApiError } from "@ovis/sdk/host";
 import type { Translate } from "./i18n.ts";
 
 /** what a failed move request says: the server's own words where it answered */

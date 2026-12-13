@@ -4,7 +4,7 @@ import { continuesHistory } from "../lib/chatRows.ts";
 import { applyConversationDelta, needsLiveStreamSync, reconcileLiveStreamOverlay } from "../lib/conversationStream.ts";
 import { conversationFinishEvidence } from "../lib/panePresentation.ts";
 import { seenKey } from "../lib/seenFinishes.ts";
-import { ApiError } from "../lib/api.ts";
+import { ApiError } from "@ovis/sdk/host";
 import { toTranscriptMessages } from "../lib/transcript.ts";
 import { learnFromConversation } from "../lib/tabLabels.ts";
 import { statusEdgeRead } from "../lib/status.ts";

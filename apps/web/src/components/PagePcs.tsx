@@ -18,7 +18,8 @@ import { otherPcRows, rowReach, useShellPcs, type ShellPcsView } from "./ShellPc
 import { useT } from "../lib/i18n.ts";
 import { useUnreached } from "../lib/headerConnection.ts";
 import { getTransport } from "../lib/transport.ts";
-import { fetchMachines, fetchSession, type AccountPcState } from "../lib/api.ts";
+import { fetchMachines, fetchSession } from "../lib/api.ts";
+import type { AccountPcState } from "@ovis/sdk/host";
 import { snapshotTimeoutMs } from "../lib/snapshot.ts";
 import type { HerdrSocket } from "../lib/ws.ts";
 

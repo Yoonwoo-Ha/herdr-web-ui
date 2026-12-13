@@ -8,7 +8,7 @@ import { Skeleton } from "./Skeleton.tsx";
 
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
 import type { RepoDiffFilePatch } from "../../../../packages/protocol/protocol.ts";
-import { ApiError } from "../lib/api.ts";
+import { ApiError } from "@ovis/sdk/host";
 import { copyText } from "../lib/clipboard.ts";
 import { composerDrafts } from "../lib/composerDraft.ts";
 import { capturedComparison, diffNoteQuote, lineAtRow, noteOverflows } from "../lib/diffLineNotes.ts";

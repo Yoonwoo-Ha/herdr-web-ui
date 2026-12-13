@@ -1,5 +1,5 @@
 import type { Machine } from "../../../../packages/protocol/machines.ts";
-import type { SshCandidate } from "./api.ts";
+import type { SshCandidate } from "@ovis/sdk/host";
 
 /**
  * One way this PC can reach another over SSH, as Add a connection's Tailscale and relay tabs list it: one row a machine,

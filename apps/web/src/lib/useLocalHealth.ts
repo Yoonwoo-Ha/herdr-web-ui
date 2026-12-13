@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { LOCAL_MACHINE } from "../../../../packages/protocol/machines.ts";
 import { paneLifetimes } from "./paneLifetime.ts";
-import { fetchHealth, type HealthInfo } from "./api.ts";
+import { fetchHealth } from "./api.ts";
+import type { HealthInfo } from "@ovis/sdk/host";
 import { applyHealthRead, healthFreshness, machineHealth, type HealthBook } from "./healthPresentation.ts";
 import { sameData } from "./useMachineRoster.ts";
 import { CarrierDownError } from "./transport.ts";

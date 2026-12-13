@@ -1,3 +1,4 @@
+import { SocketListeners } from "../lib/socketListeners.fixture.ts";
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { act } from "react";
 import type { HerdrPane, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
@@ -15,7 +16,7 @@ import { PagePcs } from "./PagePcs.tsx";
 import { PaneCanvas } from "./PaneCanvas.tsx";
 import { PaneTerminal } from "./PaneTerminal.tsx";
 
-class FakeSocket {
+class FakeSocket extends SocketListeners {
   static readonly CONNECTING = 0;
   static readonly OPEN = 1;
   static readonly CLOSING = 2;
@@ -23,11 +24,7 @@ class FakeSocket {
   static all: FakeSocket[] = [];
   readyState = FakeSocket.CONNECTING;
   readonly sent: { type: string; [key: string]: unknown }[] = [];
-  private readonly listeners = new Map<string, ((event: unknown) => void)[]>();
-  constructor(readonly url: string) { FakeSocket.all.push(this); }
-  addEventListener(type: string, listener: (event: unknown) => void): void {
-    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
-  }
+  constructor(readonly url: string) { super(); FakeSocket.all.push(this); }
   send(data: string): void { this.sent.push(JSON.parse(data)); }
   close(): void { this.readyState = FakeSocket.CLOSED; }
   open(): void {

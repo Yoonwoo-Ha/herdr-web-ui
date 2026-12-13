@@ -1,7 +1,8 @@
 import { type Dispatch, type DragEvent, type RefObject, type SetStateAction, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { HerdrPane, HerdrWorkspace, PaneDirection } from "../../../../packages/protocol/protocol.ts";
 import { paneStorageId, type HerdrIdentity, type Machine } from "../../../../packages/protocol/machines.ts";
-import { fetchSession, type HealthInfo } from "./api.ts";
+import { fetchSession } from "./api.ts";
+import type { HealthInfo } from "@ovis/sdk/host";
 import { activateSlot as activatedSlot, besideSide, MAX_SPLIT_SLOTS, closeSlots, dockPane, draggedPane, dropZone, pickInSlot, PANE_DRAG_TYPE, replaceSlotPane, resizeSplit, sameTarget, sideZone, slotRects, slotsOf, splitDividers, storedSplit, storeSplit, withoutSlots, zoneRect, type DropZone, type SplitChange, type SplitRect, type SplitSide, type SplitSlot, type SplitState, type SplitTarget } from "./split.ts";
 import { paneDrag, type PaneDrag } from "./paneDrag.ts";
 import { noteAfterSelection, type LinkNote } from "./deepLink.ts";

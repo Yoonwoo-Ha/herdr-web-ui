@@ -4,7 +4,7 @@ import type { Machine } from "../../../../packages/protocol/machines.ts";
 import { type AccountProvider, type AccountSession } from "../../../../packages/account/store.ts";
 import { pcAccountStatus, type PcAccountStatus } from "../lib/account/join.ts";
 import { cancelPcMove, MOVE_STATUS_MS, moveFromGoneAccount, moveThisPc, pcMoveStatus } from "../lib/account/movePc.ts";
-import { apiFetch } from "../lib/api-request-id.ts";
+import { apiFetch } from "../lib/host.ts";
 import { useT } from "../lib/i18n.ts";
 import type { RelayState } from "../lib/useRelay.ts";
 import type { AccountMoveAnswer, AccountMoveStatus } from "../../../../packages/protocol/protocol.ts";

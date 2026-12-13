@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { ApiError } from "./api.ts";
+import { ApiError } from "@ovis/sdk/host";
 import { subscribeFailure } from "./useNotifications.ts";
 
 describe("subscribeFailure", () => {

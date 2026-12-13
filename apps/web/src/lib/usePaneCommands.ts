@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 
 import type { SlashCommand } from "../../../../packages/protocol/protocol.ts";
-import { ApiError, paneCommandScope } from "./api.ts";
+import { ApiError } from "@ovis/sdk/host";
+import { paneCommandScope } from "./liveSessions.ts";
 import { useMachineApi, useMachineId } from "./machineContext.tsx";
 import { cachedPaneCommands, onPaneCommandsInvalidated, paneCommandsNow } from "./paneCommandCache.ts";
 

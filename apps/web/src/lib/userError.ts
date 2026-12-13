@@ -1,6 +1,6 @@
 import type { SetupErrorCode, SetupStepCode } from "../../../../packages/protocol/machines.ts";
 import { LINE_BREAK_RE } from "../../../../packages/protocol/ssh-failure.ts";
-import { ApiError } from "./api.ts";
+import { ApiError } from "@ovis/sdk/host";
 import { t, type Translate } from "./i18n.ts";
 
 export interface UserError {

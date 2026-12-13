@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { getTransport } from "../lib/transport.ts";
+import { apiFetch } from "../lib/host.ts";
 import { relayResourceBlob, RelayResourceTooLargeError } from "../lib/relay/resources.ts";
 import { useT } from "../lib/i18n.ts";
 
@@ -20,7 +20,7 @@ export function RelayRenderedPage({ path, title, scripts, frame }: { path: strin
     setLoaded(null);
     setError(null);
     sent.current = false;
-    void getTransport().fetch(path, { signal: abort.signal })
+    void apiFetch(path, { signal: abort.signal })
       .then(relayResourceBlob).then((blob) => blob.text()).then((html) => {
         if (!abort.signal.aborted) setLoaded({ path, html });
       }).catch((error: unknown) => { if (!abort.signal.aborted) setError(error); });

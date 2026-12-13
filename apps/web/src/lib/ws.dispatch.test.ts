@@ -1,3 +1,4 @@
+import { SocketListeners } from "./socketListeners.fixture.ts";
 import { afterAll, afterEach, beforeAll, expect, it, mock, spyOn } from "bun:test";
 import { HerdrSocket, type SubmitResult } from "./ws.ts";
 import type { ServerMessage } from "../../../../packages/protocol/protocol.ts";
@@ -5,13 +6,11 @@ import type { ServerMessage } from "../../../../packages/protocol/protocol.ts";
 // What HerdrSocket does with each frame it reads, in the order it does it: the state a frame changes, what its
 // listeners hear and when. ws.test.ts pins most frame types' own effects; this file pins the dispatch around them.
 
-class FakeSocket {
+class FakeSocket extends SocketListeners<any> {
   static last: FakeSocket;
   readyState = 0;
   readonly sent: { type: string; [key: string]: unknown }[] = [];
-  private readonly listeners = new Map<string, ((event: any) => void)[]>();
-  constructor(readonly url: string) { FakeSocket.last = this; }
-  addEventListener(type: string, listener: (event: any) => void): void { this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]); }
+  constructor(readonly url: string) { super(); FakeSocket.last = this; }
   send(data: string): void { const frame = JSON.parse(data); this.sent.push(frame); this.emit("sent", frame); }
   next(type: string): Promise<{ id: number; [key: string]: unknown }> {
     return new Promise((resolve, reject) => {
@@ -91,6 +90,38 @@ it("drops a frame that is not JSON and every frame of a socket it replaced, and 
     fresh.receive({ type: "a-frame-from-a-newer-pc" });
     expect(heard).toEqual(["snapshot", "a-frame-from-a-newer-pc"]);
   } finally { client.close(); }
+});
+
+it("uses an already open channel once, with the observer role ahead of attach and no duplicate replay", () => {
+  class AlreadyOpen extends FakeSocket {
+    override readyState = 1;
+  }
+  globals.WebSocket = AlreadyOpen;
+  const client = new HerdrSocket("ws://test/ws?machine_id=east&surface=browser");
+  try {
+    client.setMode("observe");
+    client.attach("p", 80, 24);
+    client.connect();
+    const socket = FakeSocket.last;
+    client.connect();
+    expect(FakeSocket.last).toBe(socket);
+    socket.open();
+    expect(socket.sent.map(frame => frame.type)).toEqual(["role", "attach"]);
+    expect(socket.sent[0]).toEqual({ type: "role", mode: "observe" });
+    const url = new URL(socket.url);
+    expect(url.searchParams.get("machine_id")).toBe("east");
+    expect(url.searchParams.get("surface")).toBe("browser");
+    expect(socket.sent[1]?.["receipt_resume_id"]).toBe(url.searchParams.get("receipt_resume_id"));
+    const heard: string[] = [];
+    client.on(frame => heard.push(frame.type));
+    socket.receive(null);
+    socket.receive({ type: 5 });
+    socket.receive(snapshot([]));
+    expect(heard).toEqual(["snapshot"]);
+  } finally {
+    client.close();
+    globals.WebSocket = FakeSocket;
+  }
 });
 
 it("applies a capability list before its listeners hear it, and ends a watch the server cannot keep only after that", () => {

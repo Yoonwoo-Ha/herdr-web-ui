@@ -1,3 +1,4 @@
+import { SocketListeners } from "./socketListeners.fixture.ts";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { createElement, type RefObject } from "react";
 import { openPage, type Page } from "./page.fixture.ts";
@@ -6,15 +7,13 @@ import { fontSettled } from "./fontFamily.ts";
 import { useTerminalRefits, type TerminalRefitsDeps } from "./useTerminalRefits.ts";
 import { HerdrSocket } from "./ws.ts";
 
-class FakeSocket {
+class FakeSocket extends SocketListeners {
   static readonly CONNECTING = 0;
   static readonly OPEN = 1;
   static last: FakeSocket;
   readyState = FakeSocket.CONNECTING;
   readonly sent: { type: string; [key: string]: unknown }[] = [];
-  private readonly listeners = new Map<string, ((event: unknown) => void)[]>();
-  constructor(readonly url: string) { FakeSocket.last = this; }
-  addEventListener(type: string, listener: (event: unknown) => void): void { this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]); }
+  constructor(readonly url: string) { super(); FakeSocket.last = this; }
   send(data: string): void { this.sent.push(JSON.parse(data)); }
   close(): void { this.readyState = 3; }
   open(): void { this.readyState = FakeSocket.OPEN; for (const listener of this.listeners.get("open") ?? []) listener({}); }

@@ -1,4 +1,4 @@
-import { ApiError } from "./api.ts";
+import { ApiError } from "@ovis/sdk/host";
 import type { Translate } from "./i18n.ts";
 
 export type FileFailure = "signed-out" | "forbidden" | "missing" | "limited" | "server" | "offline" | "slow" | "unreadable";

@@ -8,7 +8,7 @@ import { createPortal } from "react-dom";
 
 import "./ConfirmDialog.css";
 
-import { ApiError } from "../lib/api.ts";
+import { ApiError } from "@ovis/sdk/host";
 import { useT } from "../lib/i18n.ts";
 import { nativeModalOver, useFocusTrap } from "../lib/useFocusTrap.ts";
 import { useSheetSwipe } from "../lib/sheets.ts";

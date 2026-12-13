@@ -16,14 +16,18 @@ function tracked(folder: string): string[] {
 }
 
 /**
- * Each web file outside lib/fap that names the agent link's socket path, its package or the SDK that implements it, in
- * code or in a comment: the rest of the web reaches the link only through lib/fap, so it has no reason to name any.
+ * Outside lib/fap the web may import only the native HTTP and stream entries from the SDK.
+ * Check comments too, and reject a second import even in a file using that entry point.
  */
 function reachesLink(sources: readonly { file: string; code: string }[]): string[] {
   // the app's manifest lists the package as its dependency, and its browser project references the package's: that is
   // how the web may import it at all, and have the import checked
   const allowed = [`${dirname(WEB)}/package.json`, `${dirname(WEB)}/tsconfig.web.json`];
-  return sources.filter(({ file, code }) => !file.startsWith(LIB_FAP) && !allowed.includes(file) && /\/ws\/fap\b|fap-link|@ovis\/sdk|packages\/sdk(?:\/|["'`])/.test(code)).map(({ file }) => file);
+  return sources.filter(({ file, code }) => {
+    if (file.startsWith(LIB_FAP) || allowed.includes(file)) return false;
+    const rest = code.replace(/(?:@ovis\/sdk\/host|packages\/sdk\/(?:channel|event-source)\.ts)(?=["'`])/g, "");
+    return /\/ws\/fap\b|fap-link|@ovis\/sdk|packages\/sdk(?:\/|["'`])/.test(rest);
+  }).map(({ file }) => file);
 }
 
 describe("the web's way to the agent link", () => {
@@ -42,12 +46,39 @@ describe("the web's way to the agent link", () => {
       { file: `${WEB}/components/AgentPanel.tsx`, code: "const socket = getTransport().openSocket(\"/ws/fap\");\n" },
       { file: `${WEB}/lib/agents.ts`, code: "import type { Link } from \"../../../../packages/fap-link/link.ts\";\n" },
       { file: `${LIB_FAP}support.ts`, code: "import { socketLink } from \"./link.ts\"; // /ws/fap\n" },
+      { file: `${WEB}/lib/api.ts`, code: 'import { createHostClient } from "@ovis/sdk/host";' },
+      { file: `${WEB}/lib/api.ts`, code: 'import "../../../../packages/sdk/channel.ts"; import "@ovis/sdk/fap";' },
+      { file: `${WEB}/lib/more.ts`, code: 'import "@ovis/sdk/host/../index.ts";' },
+      { file: `${WEB}/lib/other.ts`, code: 'import "../../../../packages/sdk/channel.ts.extra";' },
       // the SDK reaches the link too: a direct import into the initial entry is reported, by package or path
       { file: `${WEB}/App.tsx`, code: "import { createOvisClient } from \"@ovis/sdk\";\n" },
       { file: `${WEB}/main.tsx`, code: "import { createFapLink } from \"../../../packages/sdk/fap-client.ts\";\n" },
       // the package's folder itself resolves to its index.ts
       { file: `${WEB}/lib/ws.ts`, code: "import { openOvisEvents } from \"../../../../packages/sdk\";\n" },
-    ])).toEqual([`${WEB}/components/AgentPanel.tsx`, `${WEB}/lib/agents.ts`, `${WEB}/App.tsx`, `${WEB}/main.tsx`, `${WEB}/lib/ws.ts`]);
+    ])).toEqual([
+      `${WEB}/components/AgentPanel.tsx`, `${WEB}/lib/agents.ts`, `${WEB}/lib/api.ts`, `${WEB}/lib/more.ts`,
+      `${WEB}/lib/other.ts`, `${WEB}/App.tsx`, `${WEB}/main.tsx`, `${WEB}/lib/ws.ts`,
+    ]);
+  });
+
+  it("bundles the web HTTP and socket clients through the native SDK without FAP", async () => {
+    const imports = new Set<string>();
+    const build = await Bun.build({
+      entrypoints: ["lib/api.ts", "lib/eventStream.ts", "lib/ws.ts"].map(file => join(repo, WEB, file)),
+      target: "browser",
+      plugins: [{
+        name: "web-session-imports",
+        setup(builder) {
+          builder.onLoad({ filter: /.*/ }, ({ path }) => { imports.add(path.split("\\").join("/")); });
+        },
+      }],
+    });
+    expect(build.success).toBe(true);
+    expect([...imports].some(path => path.endsWith(`/${WEB}/lib/api.ts`))).toBe(true);
+    for (const file of ["host.ts", "session-requests.ts", "channel.ts", "event-source.ts"]) {
+      expect([...imports].some(path => path.endsWith(`/packages/sdk/${file}`))).toBe(true);
+    }
+    expect([...imports].filter(path => /\/(?:packages\/fap-link|lib\/fap)\/|\/sdk\/(?:index|agents|fap[^/]*)\.ts$/.test(path))).toEqual([]);
   });
 
   it("is not re-exported by another package the web may import", () => {

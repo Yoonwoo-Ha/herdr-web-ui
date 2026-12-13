@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { SystemReport } from "../../../../packages/protocol/system.ts";
 import { LOCAL_MACHINE } from "../../../../packages/protocol/machines.ts";
-import { ApiError, fetchSystem } from "./api.ts";
+import { ApiError } from "@ovis/sdk/host";
+import { fetchSystem } from "./api.ts";
 import { usePageVisible } from "./visibility.ts";
 
 /** the pause between one answer and the next ask for a PC that is on screen; the server shares one reading between asks closer than 1.5 s */

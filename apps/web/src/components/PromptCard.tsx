@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronUp, FileText, Send } 
 
 import "./PromptCard.css";
 
-import { ApiError } from "../lib/api.ts";
+import { ApiError } from "@ovis/sdk/host";
 import { useMachineApi } from "../lib/machineContext.tsx";
 import type { InteractivePrompt, PromptAnswer } from "../../../../packages/protocol/protocol.ts";
 import { blocksStepNavigation, focusFollowsAnswer, pressOrigin, sendsChecksWithText, type TypedAnswer } from "../lib/promptAnswer.ts";

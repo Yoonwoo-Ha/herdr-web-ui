@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { SessionSnapshot, WorktreeListing, WorktreeOpened } from "../../../../packages/protocol/protocol.ts";
-import { ApiError, routeMissing } from "./api.ts";
+import { ApiError, routeMissing } from "@ovis/sdk/host";
 import { useMachineApi, useMachineId } from "./machineContext.tsx";
 import { publishBranches } from "./paneBranch.ts";
 import { usePageVisible } from "./visibility.ts";

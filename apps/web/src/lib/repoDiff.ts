@@ -1,5 +1,5 @@
 import type { RepoBranchComparison, RepoDiffFilePatch, RepoDiffScope, RepoDiffStatus } from "../../../../packages/protocol/protocol.ts";
-import { ApiError, routeMissing } from "./api.ts";
+import { ApiError, routeMissing } from "@ovis/sdk/host";
 import { REPO_DIFF_KEY } from "./historyKeys.ts";
 import { formatBytes } from "./bridgeProgress.ts";
 import { canHighlight, countLines, languageForPath } from "./highlight.ts";

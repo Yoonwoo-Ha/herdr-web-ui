@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import { ApiError } from "../api.ts";
+import { ApiError } from "@ovis/sdk/host";
 import { windowOpenFailed } from "./windowPcTunnels.ts";
 
 // DESIGN 2.3, the guard on 4012, in the desktop window: the server's typed refusal reaches the row as its own reason

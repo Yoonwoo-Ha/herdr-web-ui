@@ -1,7 +1,8 @@
 import { afterEach, expect, it, jest } from "bun:test";
 import { MAX_ATTACHMENT_BYTES } from "../../../../packages/protocol/attachments.ts";
 import { NOTICE_VERSION } from "../../../../packages/protocol/telemetry-notice.ts";
-import { AttachmentTooLargeError, ApiError, cancelUsageLogin, changeTelemetry, errorFrom, fetchAgentCatalog, fetchAgentKinds, fetchMovePlan, fetchPanePromptState, fetchTelemetry, movePaneBeside, addAddressPc, openAccountPc, requestRelay, securityNoticeSeen, swapPaneWith, uploadPaneImage, verifySourceBoot } from "./api.ts";
+import { AttachmentTooLargeError, cancelUsageLogin, changeTelemetry, errorFrom, fetchAgentCatalog, fetchAgentKinds, fetchMovePlan, fetchPanePromptState, fetchTelemetry, movePaneBeside, addAddressPc, openAccountPc, requestRelay, securityNoticeSeen, swapPaneWith, uploadPaneImage, verifySourceBoot } from "./api.ts";
+import { ApiError } from "@ovis/sdk/host";
 import { chatReadDeadlineMs } from "./chatReadDeadline.ts";
 import { movingHerdrFocusOn } from "./followFocus.ts";
 import { setCurrentLanguage, t } from "./i18n.ts";

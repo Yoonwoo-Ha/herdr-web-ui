@@ -1,6 +1,6 @@
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
 import type { SlashCommand } from "../../../../packages/protocol/protocol.ts";
-import { paneCommandScope, paneScopesMoving } from "./api.ts";
+import { paneCommandScope, paneScopesMoving } from "./liveSessions.ts";
 
 const COMMAND_CACHE_MS = 60_000;
 const cache = new Map<string, { loadedAt: number; commands: SlashCommand[] }>();

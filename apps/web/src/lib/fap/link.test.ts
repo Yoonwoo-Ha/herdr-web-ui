@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { Transport, WebSocketLike } from "../transport.ts";
-import { createWebOvisTransport, LinkUnavailableError, OvisError, socketLink, StreamEndedError } from "./link.ts";
+import { createWebOvisTransport } from "../api-request-id.ts";
+import { LinkUnavailableError, OvisError, socketLink, StreamEndedError } from "./link.ts";
 import { linkSupport, transportLinkSupport } from "./support.ts";
 
 /** A socket held in memory: the test opens or refuses it, reads what the link sent, and answers. */

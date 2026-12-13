@@ -1,5 +1,5 @@
 import type { AgentIntegration } from "../../../../packages/protocol/protocol.ts";
-import { ApiError } from "./api.ts";
+import { ApiError } from "@ovis/sdk/host";
 
 export type IntegrationsOutcome =
   | { kind: "list"; integrations: AgentIntegration[] }

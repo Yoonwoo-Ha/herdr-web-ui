@@ -6,6 +6,7 @@ import { setPasteFolder } from "./pasteFolders.ts";
 import { frameRemovals, pendingMessages, type PendingMessageStore, type Removal } from "./pendingMessages.ts";
 import { rememberWaitingSend, stampedBaseline, waitingBaseline, waitingKey, type WaitingBaseline } from "./sentWaiting.ts";
 import { watchPageInUse } from "./presence.ts";
+import { defaultUrl } from "./socketUrl.ts";
 import { currentSurface } from "./telemetrySurface.ts";
 import { HerdrSocket } from "./ws.ts";
 
@@ -43,7 +44,7 @@ export class MachineSession {
   private closed = false;
 
   constructor(readonly machineId: string, options: MachineSessionOptions = {}) {
-    this.socket = options.socket ?? new HerdrSocket(`${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}/ws?machine_id=${encodeURIComponent(machineId)}&surface=${currentSurface()}`);
+    this.socket = options.socket ?? new HerdrSocket(defaultUrl(machineId, currentSurface()));
     this.store = options.pendingStore ?? pendingMessages;
     // A features frame says what the bridge takes before the snapshot only for the herdr this page already
     // proved: the herdr-lifetime fence (paneLifetimes.observe) runs on the snapshot, and a send or receipt made

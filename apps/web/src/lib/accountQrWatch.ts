@@ -1,7 +1,7 @@
 import type { PairedDevice } from "../../../../packages/protocol/protocol.ts";
 import { pcAccountStatus } from "./account/join.ts";
 import { fetchDevices } from "./api.ts";
-import { apiFetch } from "./api-request-id.ts";
+import { apiFetch } from "./host.ts";
 
 /**
  * Who is vouched for is decided here as `ovis add` decides it (apps/cli/plugin-link-codes.ts): only a member of the PC's

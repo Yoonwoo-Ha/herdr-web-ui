@@ -18,6 +18,7 @@ import {
   type OvisTransport,
   type ThreadHandle,
 } from "../../../../../packages/sdk/index.ts";
+import { createWebOvisTransport } from "../api-request-id.ts";
 import { getTransport, type Transport, type WebSocketLike } from "../transport.ts";
 
 /** This app's version of the /ws/fap subset; a host that answers a higher one asks for an app update. */
@@ -56,40 +57,6 @@ export function socketLink(
   options?: CreateFapLinkOptions,
 ): FapLink {
   return createFapLink(open, options);
-}
-
-function isMachinePrefixedPath(path: string): boolean {
-  let pathname = path;
-  if (path.startsWith("http://") || path.startsWith("https://")) {
-    try {
-      pathname = new URL(path).pathname;
-    } catch {
-      pathname = path;
-    }
-  } else {
-    const queryIndex = path.indexOf("?");
-    if (queryIndex >= 0) pathname = path.slice(0, queryIndex);
-  }
-  return pathname === "/api/machines" || pathname.startsWith("/api/machines/");
-}
-
-/**
- * Adapts the browser page's `Transport` (native or relay) into `@ovis/sdk`'s portable `OvisTransport`.
- * Attaches `x-herdr-machine: 1` on `/api/machines/...` requests so host machine-proxy routes accept them.
- */
-export function createWebOvisTransport(transport: Transport = getTransport()): OvisTransport {
-  return {
-    fetch: (path, init) => {
-      if (!isMachinePrefixedPath(path)) return transport.fetch(path, init);
-      const headers = new Headers(init?.headers);
-      if (!headers.has("x-herdr-machine")) {
-        headers.set("x-herdr-machine", "1");
-      }
-      return transport.fetch(path, { ...init, headers });
-    },
-    openSocket: (path) => transport.openSocket(path),
-    openEventSource: (path) => transport.openEventSource(path),
-  };
 }
 
 /**

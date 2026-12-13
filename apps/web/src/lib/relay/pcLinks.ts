@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useReducer, useRef } from "react";
 import { machinePath, windowPcId } from "../../../../../packages/protocol/machines.ts";
 import { SERVER_ID_PATTERN } from "../../../../../packages/protocol/relay-id.ts";
-import { getTransport } from "../transport.ts";
+import { apiFetch } from "../host.ts";
 import { usePageVisible } from "../visibility.ts";
 import { otherPcId } from "./otherPcs.ts";
 import { PC_RECHECK_MS } from "./pcHub.ts";
@@ -53,7 +53,7 @@ export function usePcLinks(shown: boolean, targets: readonly Target[], selfDevic
         signal.addEventListener("abort", expired, { once: true });
         let answer: KeptPcLinks | null = null;
         try {
-          const response = await getTransport().fetch(machinePath(machineId, "pc-links"), { signal });
+          const response = await apiFetch(machinePath(machineId, "pc-links"), { signal });
           if (response.ok) {
             const body: unknown = await response.json();
             answer = pcLinksAnswer(body);

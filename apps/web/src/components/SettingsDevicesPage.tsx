@@ -46,7 +46,7 @@ import { usePressMenu } from "../lib/usePressMenu.ts";
 import { AccountPcError, pcAccountStatus, type PcAccountStatus } from "../lib/account/join.ts";
 import { accountServiceHere } from "../lib/account/ownWindow.ts";
 import { sshAddListed } from "../lib/account/sshAdd.ts";
-import { apiFetch } from "../lib/api-request-id.ts";
+import { apiFetch } from "../lib/host.ts";
 import type { MyPc } from "../lib/account/myPcs.ts";
 import { closedBySignIn, ConnectPhoneDialog, relayOffered, relayPending } from "./ConnectPhoneDialog.tsx";
 import { ACCOUNT_QR_WATCH_EVENT, accountQrNoticeWaiting } from "../lib/accountQrWatch.ts";

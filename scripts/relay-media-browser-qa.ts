@@ -10,7 +10,7 @@ import { herdrRpc, sessionSnapshot, workspaceClose } from "../apps/host/herdr/cl
 import { opencodeImage } from "../apps/host/agents/opencode/opencode.ts";
 import { decodeOffer, encodeOffer } from "../packages/mux/relay-offer.ts";
 import { relayResourcePath } from "../packages/mux/relay-mux.ts";
-import { fileUrl } from "../apps/web/src/lib/api/files.ts";
+import { host as webHost } from "../apps/web/src/lib/host.ts";
 import { userMessageImages } from "../apps/web/src/lib/chatImages.ts";
 import { readerHref } from "../apps/web/src/lib/fileReader.ts";
 import { withLiveBrowser } from "./live-browser-harness.ts";
@@ -653,7 +653,7 @@ export async function relayMediaQa(tree: RelayServerTree): Promise<void> {
         // the frame's request goes over the page's relay channel, which may still be coming up after the pairing on the
         // page's own timers (a frozen clock never runs them, and nothing here advances it): this page needs no frozen time
         await page.clock.resume();
-        const src = relayResourcePath(first.id, fileUrl(join(first.dir, "hostile-html.pdf"), null));
+        const src = relayResourcePath(first.id, webHost.files.fileUrl(join(first.dir, "hostile-html.pdf"), null));
         const navigated = page.waitForEvent("framenavigated", { predicate: (frame) => frame.url() === origin + src });
         await page.evaluate(async (src) => {
           const frame = document.createElement("iframe");

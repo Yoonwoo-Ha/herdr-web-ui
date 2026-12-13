@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 
 import { PagePcs, usePagePcs, type PageAccountRoster } from "../../components/PagePcs.tsx";
 import type { Machine } from "../../../../../packages/protocol/machines.ts";
+import { ApiError } from "@ovis/sdk/host";
 import * as Api from "../api.ts";
 import { openPage, type Page } from "../page.fixture.ts";
 import { memoryAccountStore } from "../../../../../packages/account/store.ts";
@@ -429,7 +430,7 @@ it("defers Add cleanly when startAccountPc is throttled instead of reporting an 
   };
   nextState = "ready";
   customStart = async () => {
-    throw new Api.ApiError("/api/machines/relay/account/start", 429, "Too many checks right now.", "account_pc_throttled", ACCOUNT_PC_RETRY_GAP_MS);
+    throw new ApiError("/api/machines/relay/account/start", 429, "Too many checks right now.", "account_pc_throttled", ACCOUNT_PC_RETRY_GAP_MS);
   };
   const source: AccountPcsSource = {
     account: async () => "acct",
@@ -546,7 +547,7 @@ it("keeps manual Add but never auto-links another PC with unreadable denials", a
   const source: AccountPcsSource = { store: { ...db, get: () => (++reads === 1 ? reading : refresh).promise }, account: async () => "acct", list: async () => ({ account: "acct", pcs: rows }), admit: async () => {} };
   autoLink = true; nextState = "ready";
   const starts: string[] = [];
-  customStart = async ({ server_id }) => { starts.push(server_id); throw new Api.ApiError("/start", 403, "denied", "account_pc_declined"); };
+  customStart = async ({ server_id }) => { starts.push(server_id); throw new ApiError("/start", 403, "denied", "account_pc_declined"); };
   const savedFetch = globalThis.fetch;
   globalThis.fetch = Object.assign(async () => Response.json({ account: "acct" }), { preconnect: savedFetch.preconnect });
   try {
@@ -576,7 +577,7 @@ it("clearing every cache never asks again for a declined sidebar link", async ()
   const starts: string[] = [];
   autoLink = true;
   nextState = "ready";
-  customStart = async ({ server_id }) => { starts.push(server_id); throw new Api.ApiError("/start", 403, "denied", "account_pc_declined"); };
+  customStart = async ({ server_id }) => { starts.push(server_id); throw new ApiError("/start", 403, "denied", "account_pc_declined"); };
   const savedFetch = globalThis.fetch;
   globalThis.fetch = Object.assign(async () => Response.json({ account: "acct" }), { preconnect: savedFetch.preconnect });
   const storage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
@@ -604,7 +605,7 @@ it("imports a second sidebar decline before auto-link even with existing decisio
   const starts: string[] = [];
   autoLink = true;
   nextState = "ready";
-  customStart = async ({ server_id }) => { starts.push(server_id); throw new Api.ApiError("/start", 403, "denied", "account_pc_declined"); };
+  customStart = async ({ server_id }) => { starts.push(server_id); throw new ApiError("/start", 403, "denied", "account_pc_declined"); };
   const savedFetch = globalThis.fetch;
   globalThis.fetch = Object.assign(async () => Response.json({ account: "acct" }), { preconnect: savedFetch.preconnect });
   const storage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
@@ -637,7 +638,7 @@ it("keeps a throttled automatic SidebarAccountPcs Add retry alive even when a de
   customStart = async () => {
     startCalls += 1;
     if (startCalls === 1) {
-      throw new Api.ApiError("/api/machines/relay/account/start", 429, "Too many checks right now.", "account_pc_throttled", ACCOUNT_PC_RETRY_GAP_MS);
+      throw new ApiError("/api/machines/relay/account/start", 429, "Too many checks right now.", "account_pc_throttled", ACCOUNT_PC_RETRY_GAP_MS);
     }
     return { ticket: "ticket-2", key: "key-2", label: "This PC" };
   };
@@ -735,7 +736,7 @@ it("retries automatic SidebarAccountPcs Add on a moved relay after a stale Add o
     await act(async () => { page.window.dispatchEvent(new page.window.Event("ovis:account-pcs-changed")); });
     await flush();
 
-    holdFirstAdd.reject(new Api.ApiError("/api/machines/relay/account/start", 429, "Too many checks right now.", "account_pc_throttled", ACCOUNT_PC_RETRY_GAP_MS));
+    holdFirstAdd.reject(new ApiError("/api/machines/relay/account/start", 429, "Too many checks right now.", "account_pc_throttled", ACCOUNT_PC_RETRY_GAP_MS));
     await flush();
 
     // Sidebar MUST release the old relay A tried mark and automatically start Add on relay B!
@@ -778,7 +779,7 @@ it("discards a late Add account_pc_outdated error when the PC was removed and re
     expect(latest?.stateOf(OTHER_ID)).toBe("ready");
 
     // Now the stale original Add rejects with account_pc_outdated: it MUST NOT overwrite the re-added row's ready state or failure!
-    holdAdd.reject(new Api.ApiError("/api/machines/relay/account/start", 409, "Update Ovis on that PC first.", "account_pc_outdated"));
+    holdAdd.reject(new ApiError("/api/machines/relay/account/start", 409, "Update Ovis on that PC first.", "account_pc_outdated"));
     await act(async () => { await pendingAdd; });
     await flush();
     expect(latest?.stateOf(OTHER_ID)).toBe("ready");
@@ -830,7 +831,7 @@ it("retries automatic SidebarAccountPcs Add when the only PC is removed and re-a
     await flush();
 
     // Old Add fails after the re-add: sidebar MUST NOT stay stuck on Connecting…; it retries Add on the re-added PC!
-    holdFirstAdd.reject(new Api.ApiError("/api/machines/relay/account/start", 409, "Update Ovis on that PC first.", "account_pc_outdated"));
+    holdFirstAdd.reject(new ApiError("/api/machines/relay/account/start", 409, "Update Ovis on that PC first.", "account_pc_outdated"));
     await flush();
     expect(startCalls).toBe(2);
     expect(addedMachines[0]?.server_id).toBe(OTHER_ID);

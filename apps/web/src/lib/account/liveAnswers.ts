@@ -1,5 +1,5 @@
 import { useEffect, useReducer } from "react";
-import type { AccountPcState } from "../api.ts";
+import type { AccountPcState } from "@ovis/sdk/host";
 import { OFFLINE_AFTER_MS } from "./myPcs.ts";
 import type { AccountPcAnswer } from "./useAccountPcs.ts";
 

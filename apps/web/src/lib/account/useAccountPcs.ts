@@ -1,13 +1,14 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 
 import type { Machine } from "../../../../../packages/protocol/machines.ts";
-import { apiFetch } from "../api-request-id.ts";
+import { apiFetch } from "../host.ts";
 import { pcAccountStatus } from "./join.ts";
 import { accountNow, AccountService } from "../../../../../packages/account/service.ts";
 import { SignedOutError } from "../../../../../packages/account/service-wire.ts";
 import { ACCOUNT_SESSION_EVENT, indexedAccountStore, type AccountStore } from "../../../../../packages/account/store.ts";
 import { ACCOUNT_PCS_CHANGED_EVENT, myPcs, type MyPc } from "./myPcs.ts";
-import { ApiError, fetchRelay, checkAccountPcs, pairAccountPc, startAccountPc, type AccountPcEntry, type AccountPcState } from "../api.ts";
+import { ApiError, type AccountPcEntry, type AccountPcState } from "@ovis/sdk/host";
+import { fetchRelay, checkAccountPcs, pairAccountPc, startAccountPc } from "../api.ts";
 import { useT } from "../i18n.ts";
 import { deviceOs } from "../phone.ts";
 import { clearPcRemoved } from "../relay/removedPcs.ts";

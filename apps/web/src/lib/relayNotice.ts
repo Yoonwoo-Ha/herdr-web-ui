@@ -1,5 +1,5 @@
 import type { RelayStatus } from "../../../../packages/protocol/protocol.ts";
-import type { HealthInfo } from "./api.ts";
+import type { HealthInfo } from "@ovis/sdk/host";
 import { useScopedDismissal } from "./dismissedStorage.ts";
 
 const KEY = "ovis:relay-notice-dismissed";

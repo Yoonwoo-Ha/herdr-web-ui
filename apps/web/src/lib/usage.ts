@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ProviderUsage, StatuslineState, UsageCredits, UsageProviderId, UsageRecorded, UsageRecorder, UsageReport, UsageWindow } from "../../../../packages/protocol/protocol.ts";
 import { isSharedUsageKey, RECORDED_STALE_AFTER_MS } from "../../../../packages/protocol/usage.ts";
-import { ApiError, fetchStatusline, fetchUsage, setStatusline } from "./api.ts";
+import { ApiError } from "@ovis/sdk/host";
+import { fetchStatusline, fetchUsage, setStatusline } from "./api.ts";
 import type { UsageCount, UsageGlance } from "./settings-model.ts";
 import { currentLocale, t } from "./i18n.ts";
 import { lastSeen } from "./lastSeen.ts";

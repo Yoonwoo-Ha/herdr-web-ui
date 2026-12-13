@@ -11,7 +11,8 @@ import "./DevicePairedNotice.css";
 import "./RemotePairingPrompt.css";
 
 import type { RemotePairingRequest } from "../../../../packages/protocol/machines.ts";
-import { decideRelayPairing, ApiError } from "../lib/api.ts";
+import { decideRelayPairing } from "../lib/api.ts";
+import { ApiError } from "@ovis/sdk/host";
 import { useT } from "../lib/i18n.ts";
 import { nativeModalOver, useFocusTrap } from "../lib/useFocusTrap.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";

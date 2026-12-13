@@ -1,7 +1,7 @@
 import { createContext, useMemo } from "react";
 
 import { LOCAL_MACHINE } from "../../../../packages/protocol/machines.ts";
-import { ApiError } from "./api.ts";
+import { ApiError } from "@ovis/sdk/host";
 import { fileLineTarget } from "./filePaths.ts";
 import { useMachineApi, useMachineId } from "./machineContext.tsx";
 

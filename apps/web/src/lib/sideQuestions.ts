@@ -1,5 +1,5 @@
 import type { SideQuestionAnswer } from "../../../../packages/protocol/protocol.ts";
-import { ApiError } from "./api.ts";
+import { ApiError } from "@ovis/sdk/host";
 
 /** One question of a side conversation and its answer. */
 export interface SideExchange {

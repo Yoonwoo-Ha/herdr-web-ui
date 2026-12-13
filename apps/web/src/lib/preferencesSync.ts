@@ -5,7 +5,8 @@
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { mirrorPalette, SHARED_SETTING_KEYS, type PreferencesChange, type PreferencesPut, type SharedPreferences, type SharedSettingKey } from "../../../../packages/protocol/preferences.ts";
-import { ApiError, fetchPreferences, PreferencesConflictError, savePreferences } from "./api.ts";
+import { ApiError, PreferencesConflictError } from "@ovis/sdk/host";
+import { fetchPreferences, savePreferences } from "./api.ts";
 import { rebasePreferenceList } from "./preferencesList.ts";
 import { DEFAULT_THEME } from "./themes.ts";
 import { sharedSettings, useSettings } from "./settings.ts";

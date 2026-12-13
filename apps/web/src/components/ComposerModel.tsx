@@ -13,7 +13,7 @@ import type { ConversationMetadata } from "../../../../packages/protocol/protoco
 import type { PaneModelChoice, PaneModelState, PaneModelVia } from "../../../../packages/protocol/pane-model.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { useRowMenuPosition } from "./useRowMenuPosition.ts";
-import { ApiError } from "../lib/api.ts";
+import { ApiError } from "@ovis/sdk/host";
 import { useT } from "../lib/i18n.ts";
 import { useMachineApi } from "../lib/machineContext.tsx";
 import { modelLabel, modelMakerMark, type ModelLabel } from "../lib/modelName.ts";
@@ -121,7 +121,7 @@ export function usePaneModel(paneId: string, agent: string | null, metadata: Con
 
   const change = (wanted: Change): void => {
     // one change at a time: a second choice made while the agent has not answered the first is not sent
-    if (phase.kind === "changing") return;
+    if (state === null || phase.kind === "changing") return;
     setPhase({ kind: "changing", of: "model" in wanted ? "model" : "effort" });
     changes.current += 1;
     const mine = changes.current;
@@ -134,7 +134,8 @@ export function usePaneModel(paneId: string, agent: string | null, metadata: Con
       setPhase((was) => was.kind === "changing" ? { kind: "failed", reason: t("The agent did not answer in time. Check its terminal.") } : was);
       setAgain((count) => count + 1);
     }, CHANGE_DEADLINE_MS);
-    changePaneModel({ pane_id: paneId, ...wanted }).finally(() => window.clearTimeout(late)).then((after) => {
+    const { binding } = state;
+    changePaneModel({ pane_id: paneId, ...wanted, ...(binding !== undefined && { binding }) }).finally(() => window.clearTimeout(late)).then((after) => {
       if (superseded()) return;
       if (moved()) { setPhase({ kind: "idle" }); return; }
       landed.current += 1;

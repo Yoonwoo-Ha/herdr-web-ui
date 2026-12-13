@@ -1,4 +1,4 @@
-import type { HealthInfo } from "./api.ts";
+import type { HealthInfo } from "@ovis/sdk/host";
 import { useScopedDismissal } from "./dismissedStorage.ts";
 
 /**

@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, type MutableRefObject } from "react";
-import { ApiError } from "./api.ts";
+import { ApiError } from "@ovis/sdk/host";
 import { answerFromText, answerRefusal, needsConfirmation, type TypedAnswer } from "./promptAnswer.ts";
 import { composerDelivery, pendingActionUncertain, submitNote, submitNotTyped, submitRefusal, type DraftRefusal } from "./compose.ts";
 import type { PaneSubmitRetention } from "./paneSubmitRetention.ts";

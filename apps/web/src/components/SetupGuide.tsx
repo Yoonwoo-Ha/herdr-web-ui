@@ -4,8 +4,9 @@ import { ArrowRight, Bell, BellRing, Check, ChevronLeft, Circle, CircleCheck, Tr
 import type { AgentCatalogEntry, AgentCatalogRow } from "../../../../packages/protocol/agent-catalog.ts";
 import type { HealthAuth } from "../../../../packages/protocol/protocol.ts";
 import type { SecurityFacts } from "../lib/useAccess.ts";
-import { ApiError, fetchAgentCatalog, fetchUsage } from "../lib/api.ts";
-import { createWorkspace } from "../lib/api/workspaces.ts";
+import { ApiError } from "@ovis/sdk/host";
+import { fetchAgentCatalog, fetchUsage } from "../lib/api.ts";
+import { host } from "../lib/host.ts";
 import { useT, type Translate } from "../lib/i18n.ts";
 import { useMachineId } from "../lib/machineContext.tsx";
 import { createRequest, newSessionLaunch } from "../lib/newSession.ts";
@@ -336,7 +337,7 @@ function Steps({ page, setPage, onEnableAlerts, notifications, settingsOpen = fa
     const launch = newSessionLaunch({ agent: chosen.id, model: "", effort: "", prompt: "" }, settings);
     if ("fault" in launch) { setOpening(false); setError(t("{agent} can't start here. Use the sidebar.", { agent: chosen.name })); return; }
     try {
-      const result = await openInFolder((directory) => createWorkspace(createRequest({ tab: null, directory, name: "" }, launch, null)), folder, HOME, (reason) => alive.current && reason instanceof ApiError && reason.code === "invalid_cwd");
+      const result = await openInFolder((directory) => host.workspaces.createWorkspace(createRequest({ tab: null, directory, name: "" }, launch, null)), folder, HOME, (reason) => alive.current && reason instanceof ApiError && reason.code === "invalid_cwd");
       if (!alive.current) return;
       if (result.agent_started === false) {
         setOpening(false);

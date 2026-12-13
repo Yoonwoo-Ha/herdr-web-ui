@@ -1,5 +1,5 @@
 import type { PullRequestCheck, PullRequestCheckLog, PullRequestMergeMethod, PullRequestThread, PullRequestView } from "../../../../packages/protocol/pull-request.ts";
-import { ApiError, routeMissing } from "./api.ts";
+import { ApiError, routeMissing } from "@ovis/sdk/host";
 import { codeFence } from "./diffLineNotes.ts";
 import type { Translate } from "./i18n.ts";
 import { quoteBlock } from "./replyComments.ts";

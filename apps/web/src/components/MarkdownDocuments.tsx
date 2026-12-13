@@ -6,7 +6,7 @@ import { FileGlyph } from "./FileGlyph.tsx";
 import { Skeleton } from "./Skeleton.tsx";
 
 import type { PaneDocuments } from "../../../../packages/protocol/files.ts";
-import { ApiError } from "../lib/api.ts";
+import { ApiError } from "@ovis/sdk/host";
 import { useLocale, useT } from "../lib/i18n.ts";
 import { lastSeen } from "../lib/lastSeen.ts";
 import { useMachineApi } from "../lib/machineContext.tsx";

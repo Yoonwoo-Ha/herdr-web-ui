@@ -7,7 +7,7 @@
  */
 import { accountAddRelay, type AccountAddRelay, type AccountAddTarget } from "../../../../../packages/protocol/machines.ts";
 import { importPublicKey } from "../../../../../packages/mux/relay-e2ee.ts";
-import { apiFetch } from "../api-request-id.ts";
+import { apiFetch } from "../host.ts";
 import { ownWindowHere } from "./addThisPc.ts";
 import type { PcAccountStatus } from "./join.ts";
 import type { AccountService } from "../../../../../packages/account/service.ts";

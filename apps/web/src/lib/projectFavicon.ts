@@ -1,5 +1,5 @@
-import { ApiError } from "./api.ts";
-import { fetchProjectFavicon } from "./api/files.ts";
+import { ApiError } from "@ovis/sdk/host";
+import { host } from "./host.ts";
 
 export function faviconKey(machineId: string, root: string): string {
   return `${machineId}\u0000${root}`;
@@ -11,7 +11,7 @@ export function probeFavicon(machineId: string, root: string): Promise<string | 
   const key = faviconKey(machineId, root);
   const known = probes.get(key);
   if (known) return known;
-  const probe = fetchProjectFavicon(root, machineId).then((icon) => icon?.path ?? null, (error: unknown) => {
+  const probe = host.files.fetchProjectFavicon(root, machineId).then((icon) => icon?.path ?? null, (error: unknown) => {
     if (error instanceof ApiError && error.status < 500 && error.status !== 429) return null;
     if (probes.get(key) === probe) probes.delete(key);
     return null;

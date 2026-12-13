@@ -10,7 +10,7 @@ import "./WorktreeDialog.css";
 
 import type { AgentKind, WorkspaceInfo, WorktreeEntry, WorktreeOpened } from "../../../../packages/protocol/protocol.ts";
 import { MAX_LABEL_CHARS } from "../../../../packages/protocol/labels.ts";
-import { ApiError } from "../lib/api.ts";
+import { ApiError } from "@ovis/sdk/host";
 import { AddAgentPanel } from "./AddAgentPanel.tsx";
 import { AgentPicker, rememberAgent, rememberedAgent } from "./AgentPicker.tsx";
 import { MachineContext, useMachineApi, useMachineId } from "../lib/machineContext.tsx";

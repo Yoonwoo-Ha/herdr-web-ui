@@ -3,7 +3,8 @@ import { Check } from "lucide-react";
 
 import { PcNameForm } from "./PcNameForm.tsx";
 import { AddPcWaitOver, PcNameTaken, addInOnePress, closeAddWindow, keepAddPcWaiting, listedInAccount, listThisPc, onAddPcWaiting, pagePc, pcAnswers, readAddPcWaiting, reopenAddWindow, thisPcMembership, type AddPcWaiting, type OnePress, type ListedPc } from "../lib/account/addThisPc.ts";
-import { ApiError, fetchBridgeHealth, fetchRelay, requestRelay } from "../lib/api.ts";
+import { ApiError } from "@ovis/sdk/host";
+import { fetchBridgeHealth, fetchRelay, requestRelay } from "../lib/api.ts";
 import { AccountPcError, within } from "../lib/account/join.ts";
 import { AccountServiceError, indexedAccountService, type AccountService } from "../../../../packages/account/service.ts";
 import { SignInError } from "../../../../packages/account/signin.ts";

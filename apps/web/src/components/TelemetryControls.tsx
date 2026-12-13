@@ -3,7 +3,8 @@ import { ChartColumn, X } from "lucide-react";
 
 import { type TelemetryStatus } from "../../../../packages/protocol/telemetry.ts";
 import { NOTICE_VERSION } from "../../../../packages/protocol/telemetry-notice.ts";
-import { ApiError, changeTelemetry, fetchTelemetry } from "../lib/api.ts";
+import { ApiError } from "@ovis/sdk/host";
+import { changeTelemetry, fetchTelemetry } from "../lib/api.ts";
 import { telemetrySettingsSnapshot, useSettings } from "../lib/settings.ts";
 import { useT } from "../lib/i18n.ts";
 import { nativeModalOver } from "../lib/useFocusTrap.ts";

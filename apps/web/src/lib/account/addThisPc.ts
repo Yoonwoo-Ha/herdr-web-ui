@@ -8,7 +8,7 @@ import { accountLabel, type AccountOs } from "../../../../../packages/protocol/a
 import { importPublicKey } from "../../../../../packages/mux/relay-e2ee.ts";
 import { decodeOffer, type RelayOffer } from "../../../../../packages/mux/relay-offer.ts";
 import { closeRelayLink, fetchHealth, requestRelayLink } from "../api.ts";
-import { apiFetch } from "../api-request-id.ts";
+import { apiFetch } from "../host.ts";
 import { tailedName } from "../pcNames.ts";
 import { deviceOs, isLoopbackHost } from "../phone.ts";
 import { serverIdOfPath } from "../shellMode.ts";

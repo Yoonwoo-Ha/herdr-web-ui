@@ -7,7 +7,7 @@ import "./TabStrip.css";
 
 import type { HerdrPane, HerdrTab, PaneInfo, SessionSnapshot, WorkspaceInfo } from "../../../../packages/protocol/protocol.ts";
 import { MAX_LABEL_CHARS } from "../../../../packages/protocol/labels.ts";
-import { ApiError, routeMissing } from "../lib/api.ts";
+import { ApiError, routeMissing } from "@ovis/sdk/host";
 import { useFacesArrived } from "../lib/fontFaces.ts";
 import { focusWorkspaceListToggle } from "../lib/focus.ts";
 import { useT } from "../lib/i18n.ts";

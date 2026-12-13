@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 
 import type { TailnetNodesAnswer } from "../../../../packages/protocol/tailnet-nodes.ts";
-import { ApiError, fetchTailnetNodes } from "./api.ts";
+import { ApiError } from "@ovis/sdk/host";
+import { fetchTailnetNodes } from "./api.ts";
 import type { MachineSessionRegistry } from "./machineSession.ts";
 import { ADDED_POLL_MS } from "../components/AddThisPc.tsx";
 

@@ -3,7 +3,8 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { isWindowPc, pcServerId, type Machine } from "../../../../../packages/protocol/machines.ts";
 import { sign } from "../../../../../packages/mux/relay-device.ts";
 import { fromBase64Url } from "../../../../../packages/crypto/relay-pair-sas.ts";
-import { accountPcSigns, answerAccountPcSign, ApiError, closeAccountPc, openAccountPc, type AccountPcSignLine } from "../api.ts";
+import { accountPcSigns, answerAccountPcSign, closeAccountPc, openAccountPc } from "../api.ts";
+import { ApiError, type AccountPcSignLine } from "@ovis/sdk/host";
 import { ACCOUNT_READ_WAIT_MS, NO_ROSTER_MS, pcOpenSlots, pcRetryDelay, rosterUsable, windowCanOffer, type WindowOffer } from "../relay/pcHub.ts";
 import type { AccountTarget } from "../relay/pcPick.ts";
 import { pcRow } from "../relay/pcRow.ts";

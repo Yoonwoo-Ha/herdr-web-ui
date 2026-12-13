@@ -9,7 +9,8 @@ import * as usageModule from "../lib/usage.ts";
 import * as voiceModule from "./VoiceInput.tsx";
 import * as facesModule from "../lib/fontFaces.ts";
 import { composerDrafts } from "../lib/composerDraft.ts";
-import { ApiError, uploadPaneImage } from "../lib/api.ts";
+import { ApiError } from "@ovis/sdk/host";
+import { uploadPaneImage } from "../lib/api.ts";
 import { paneLifetimes } from "../lib/paneLifetime.ts";
 
 const pane = "upload-failure-pane", draftKey = `ovis:composer-draft:${pane}`;

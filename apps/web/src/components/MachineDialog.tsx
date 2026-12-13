@@ -3,7 +3,7 @@ import { Monitor, X } from "lucide-react";
 import type { Machine, PcInstallJob, SetupAction, SetupJob, SetupPhase } from "../../../../packages/protocol/machines.ts";
 import type { AddPcPreset } from "../lib/actions.ts";
 import { answerMachineSetup, fetchHealth, fetchMachineSetup, fetchPcInstall, startMachineSetup, startPcInstall } from "../lib/api.ts";
-import { apiFetch } from "../lib/api-request-id.ts";
+import { apiFetch } from "../lib/host.ts";
 import { pcAccountStatus } from "../lib/account/join.ts";
 import { accountServiceHere } from "../lib/account/ownWindow.ts";
 import { AccountService } from "../../../../packages/account/service.ts";

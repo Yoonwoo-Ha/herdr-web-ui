@@ -12,7 +12,7 @@ import { ACCOUNT_SESSION_EVENT } from "../../../../packages/account/store.ts";
 import { requestedSettingsPage } from "../lib/paletteSettings.ts";
 import { takeAddConnection } from "../lib/addConnectionRequest.ts";
 import { bounded } from "../../../host/relay/test-helpers.ts";
-import type { AccountPcState } from "../lib/api.ts";
+import type { AccountPcState } from "@ovis/sdk/host";
 import { sweepLocks } from "../lib/relay/pcSweepLocks.fixture.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { pcRow } from "../lib/relay/pcRow.ts";

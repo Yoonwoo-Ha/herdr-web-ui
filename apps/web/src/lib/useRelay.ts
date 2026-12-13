@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PairingCode, RelayStatus } from "../../../../packages/protocol/protocol.ts";
-import { ApiError, fetchRelay, requestRelay, requestRelayDirect } from "./api.ts";
+import { ApiError } from "@ovis/sdk/host";
+import { fetchRelay, requestRelay, requestRelayDirect } from "./api.ts";
 import { shellMode } from "./shellMode.ts";
 import { usePageVisible } from "./visibility.ts";
 

@@ -4,7 +4,9 @@ import { Check, ChevronRight, Pencil, Trash2, X } from "lucide-react";
 
 import "./DevicesPanel.css";
 
-import { ApiError, blockTailnetNodes, fetchDevices, localizedError, renameDevice, revokeAllDevices, revokeDevice } from "../lib/api.ts";
+import { ApiError } from "@ovis/sdk/host";
+import { blockTailnetNodes, fetchDevices, renameDevice, revokeAllDevices, revokeDevice } from "../lib/api.ts";
+import { localizedError } from "../lib/host.ts";
 import { useMachineSessions } from "../lib/machineSessionContext.tsx";
 import { useTailnetNodes } from "../lib/useTailnetNodes.ts";
 import { ownWindowHere } from "../lib/account/addThisPc.ts";

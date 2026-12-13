@@ -7,7 +7,7 @@ import type { Machine } from "../../../../packages/protocol/machines.ts";
 import { useT } from "../lib/i18n.ts";
 import { serverIdOfPath, serverScopePath } from "../lib/shellMode.ts";
 import type { AccountOtherPc } from "../lib/relay/otherPcs.ts";
-import type { AccountPcState } from "../lib/api.ts";
+import type { AccountPcState } from "@ovis/sdk/host";
 import { accountRowFacts, pcRow, sameMachine, type PcRow } from "../lib/relay/pcRow.ts";
 import { pcOpenOrder } from "../lib/relay/pcHub.ts";
 import type { PcStatus, ProbeTarget } from "../lib/relay/pcStatus.ts";

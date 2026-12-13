@@ -4,7 +4,7 @@ import { CircleDot, RefreshCw, X } from "lucide-react";
 
 import "./BackgroundAgentDetail.css";
 
-import { ApiError, routeMissing } from "../lib/api.ts";
+import { ApiError, routeMissing } from "@ovis/sdk/host";
 import { useT } from "../lib/i18n.ts";
 import { useMachineApi } from "../lib/machineContext.tsx";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";

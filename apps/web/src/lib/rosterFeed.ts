@@ -1,4 +1,4 @@
-import { MACHINE_ACTIONS_QUERY } from "../../../../packages/protocol/machines.ts";
+import { rosterPath } from "@ovis/sdk/host";
 import type { MachineEventsFallback } from "../../../../packages/protocol/protocol.ts";
 import { keepEventStream } from "./eventStream.ts";
 import { keepMachineEvents, ROSTER_POLL_MS, type MachineEventHandlers, type MachineEventSocket, type RosterReadHandlers } from "./machineEventStream.ts";
@@ -13,7 +13,7 @@ export type RosterSource = Pick<Transport, "fetch" | "openEventSource">;
 /** The roster read (compact): its rows, or undefined when it failed or was refused. */
 export async function readRoster(source: RosterSource): Promise<unknown> {
   try {
-    const response = await source.fetch(`/api/machines?compact_agents=1&${MACHINE_ACTIONS_QUERY}`);
+    const response = await source.fetch(rosterPath({ compact: true, actions: true }));
     return response.ok ? ((await response.json()) as { machines?: unknown }).machines : undefined;
   } catch { return undefined; }
 }
@@ -89,7 +89,7 @@ export function keepStreamOrReads(source: RosterSource, handlers: RosterReadHand
     void poll();
     return () => { stopped = true; endPoll(); stopShown?.(); };
   }
-  const stopStream = keepEventStream(`/api/machines/events?compact_agents=1&${MACHINE_ACTIONS_QUERY}`, {
+  const stopStream = keepEventStream(rosterPath({ compact: true, actions: true }, true), {
     ...handlers,
     opened: () => { endPoll(); handlers.opened(); },
     lost: () => { if (!read) handlers.lost(); },

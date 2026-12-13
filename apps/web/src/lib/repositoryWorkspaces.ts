@@ -15,7 +15,7 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 
 import type { SessionSnapshot, WorkspaceInfo, WorktreeInventory } from "../../../../packages/protocol/protocol.ts";
-import { ApiError, routeMissing } from "./api.ts";
+import { ApiError, routeMissing } from "@ovis/sdk/host";
 import { inventoryReads } from "./worktreeBranches.ts";
 
 const answers = new Map<string, Map<string, boolean>>();

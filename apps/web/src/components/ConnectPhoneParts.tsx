@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { Check, Copy, RefreshCw, Smartphone } from "lucide-react";
 import type { AccountProvider } from "../../../../packages/account/store.ts";
-import { requestRelayOffer, startPairing, type RelayOffer } from "../lib/api.ts";
+import { requestRelayOffer, startPairing } from "../lib/api.ts";
+import type { RelayOffer } from "@ovis/sdk/host";
 import { copyText } from "../lib/clipboard.ts";
 import { useT } from "../lib/i18n.ts";
 import { announcePairingCode, PAIRING_CODE_EVENT, type AnnouncedCode, type RelayState } from "../lib/useRelay.ts";

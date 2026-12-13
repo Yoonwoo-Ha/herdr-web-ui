@@ -1,7 +1,8 @@
 import { describe, expect, setSystemTime, test } from "bun:test";
 
 import type { SlashCommand } from "../../../../packages/protocol/protocol.ts";
-import { observePaneSessions, paneSessionEvents, paneSessionsMoving } from "./api.ts";
+import { observePaneSessions, paneSessionEvents } from "./liveSessions.ts";
+import { paneSessionsMoving } from "./api.ts";
 import { cachedPaneCommands, invalidatePaneCommands, onPaneCommandsInvalidated, paneCommandsNow } from "./paneCommandCache.ts";
 
 describe("cachedPaneCommands", () => {
@@ -109,6 +110,31 @@ describe("cachedPaneCommands", () => {
       expect(paneCommandsNow("w5:p1", "local", "claude")).toBeNull();
     } finally {
       setSystemTime();
+    }
+  });
+
+  test("a pushed session replaces the command list during a move, before a fresh poll arrives", async () => {
+    const pane = "w7:p1";
+    const roster = (value: string, readAfter?: number) => observePaneSessions([{ id: "local", snapshot: { panes: [{
+      pane_id: pane, agent: "claude", agent_session: { agent: "claude", kind: "id", source: "herdr:claude", value },
+    }] } }], readAfter);
+    const rows = (name: string): SlashCommand[] => [{ name, description: "", source: "skill" }];
+    try {
+      const started = paneSessionEvents();
+      roster("before", started);
+      const before = await cachedPaneCommands(pane, "local", "claude", async () => rows("old"));
+      paneSessionsMoving("local");
+      expect(paneCommandsNow(pane, "local", "claude")).toBe(before);
+      roster("after");
+      expect(paneCommandsNow(pane, "local", "claude")).toBeNull();
+      roster("before", started);
+      expect(await cachedPaneCommands(pane, "local", "claude", async () => rows("new"))).toEqual(rows("new"));
+      expect(paneCommandsNow(pane, "local", "claude")).toBeNull();
+      roster("after", paneSessionEvents());
+      const fresh = await cachedPaneCommands(pane, "local", "claude", async () => rows("confirmed"));
+      expect(paneCommandsNow(pane, "local", "claude")).toBe(fresh);
+    } finally {
+      observePaneSessions([{ id: "local", snapshot: { panes: [] } }], paneSessionEvents());
     }
   });
 

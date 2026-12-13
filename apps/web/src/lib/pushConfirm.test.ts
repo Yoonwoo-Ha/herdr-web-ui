@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { ApiError } from "./api.ts";
+import { ApiError } from "@ovis/sdk/host";
 import { confirmation, recordConfirmation, recordTestFailure } from "./pushConfirm.ts";
 
 const memory = () => {

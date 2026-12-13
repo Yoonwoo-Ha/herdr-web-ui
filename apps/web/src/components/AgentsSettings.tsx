@@ -9,7 +9,8 @@ import type { UsageLoginRequest } from "../../../../packages/protocol/usage-logi
 type FollowedSignIn = Extract<UsageLoginRequest, { provider: "claude" | "codex" }>;
 import { agentsPage, signInState, type AgentsPageRow } from "../lib/agentsPage.ts";
 import { AGENT_PERMISSIONS, CLAUDE_LAUNCH_MODES, CODEX_LAUNCH_MODES, PERMISSION_ON, launchChoiceFault, modelDraftAfterSync, modelSuggestions, type ClaudeLaunchMode, type CodexLaunchMode } from "../lib/agentLaunchMode.ts";
-import { ApiError, cliProxyRequest, fetchAgentCatalog } from "../lib/api.ts";
+import { ApiError } from "@ovis/sdk/host";
+import { cliProxyRequest, fetchAgentCatalog } from "../lib/api.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { useT } from "../lib/i18n.ts";
 import { loadIntegrations, outcomeFor, type IntegrationsResult } from "../lib/integrations.ts";

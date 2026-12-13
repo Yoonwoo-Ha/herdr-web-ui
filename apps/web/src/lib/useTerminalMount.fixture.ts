@@ -3,6 +3,7 @@
  * WebSocket, and the layout boxes happy-dom does not compute. Call terminalMountHarness() inside a describe: it opens
  * and closes the page around each test.
  */
+import { SocketListeners } from "./socketListeners.fixture.ts";
 import { afterEach, beforeEach, spyOn } from "bun:test";
 import { act, createElement, type RefObject } from "react";
 import { EMPTY_DRAFT } from "./draft.ts";
@@ -14,7 +15,7 @@ import { openPage, type Page } from "./page.fixture.ts";
 import { hyperlinkFilter } from "./terminalFileLinks.ts";
 import { useTerminalMount, type TerminalMountDeps } from "./useTerminalMount.ts";
 
-export class FakeSocket {
+export class FakeSocket extends SocketListeners {
   static readonly CONNECTING = 0;
   static readonly OPEN = 1;
   static readonly CLOSING = 2;
@@ -22,11 +23,7 @@ export class FakeSocket {
   static all: FakeSocket[] = [];
   readyState = FakeSocket.CONNECTING;
   readonly sent: { type: string; [key: string]: unknown }[] = [];
-  private readonly listeners = new Map<string, ((event: unknown) => void)[]>();
-  constructor(readonly url: string) { FakeSocket.all.push(this); }
-  addEventListener(type: string, listener: (event: unknown) => void): void {
-    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
-  }
+  constructor(readonly url: string) { super(); FakeSocket.all.push(this); }
   send(data: string): void { this.sent.push(JSON.parse(data)); }
   close(): void { this.readyState = FakeSocket.CLOSED; }
   /** the connection lost under the page: closed, with the close event the browser gives */

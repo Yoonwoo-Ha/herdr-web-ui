@@ -9,6 +9,7 @@
   "exports": {
     ".": "./index.ts",
     "./core": "./core.ts",
+    "./host": "./host.ts",
     "./fap": "./fap.ts",
     "./local": "./local.ts"
   },

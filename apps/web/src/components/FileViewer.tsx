@@ -16,7 +16,8 @@ import { MarkdownOutline, OUTLINE_COLUMN_MIN_PX, useWideEnough } from "./Markdow
 
 import type { FileInfo } from "../../../../packages/protocol/protocol.ts";
 import { MAX_EDITABLE_TEXT_BYTES } from "../../../../packages/protocol/files.ts";
-import { ApiError, errorFrom } from "../lib/api.ts";
+import { ApiError } from "@ovis/sdk/host";
+import { errorFrom } from "../lib/api.ts";
 import { formatBytes } from "../lib/bridgeProgress.ts";
 import { LOCAL_MACHINE, paneStorageId } from "../../../../packages/protocol/machines.ts";
 import { useOpeningPaneLane } from "../lib/chatLane.ts";
@@ -41,6 +42,7 @@ import { useSettings } from "../lib/settings.ts";
 import { readFilePreviewText, SOURCE_PREVIEW_LINES, type FilePreviewText } from "../lib/filePreviewText.ts";
 import { readerHref } from "../lib/fileReader.ts";
 import type { FilePresentation } from "../lib/filePresentation.ts";
+import { apiFetch } from "../lib/host.ts";
 import { getTransport } from "../lib/transport.ts";
 import { useResourceUrl, useResourceUrlState } from "../lib/useResourceUrl.ts";
 import { RelayResourceTooLargeError } from "../lib/relay/resources.ts";
@@ -224,7 +226,7 @@ export function FileViewer({ path: asked, paneId, onClose, onOpen, keyboardActiv
       let preparing = false;
       deadline = setTimeout(() => abort.abort(), budget.timeoutMs);
       try {
-        const response = await getTransport().fetch(fileUrl(next.path, paneId), { signal: abort.signal, headers: { range: `bytes=0-${shareText ? SAVE_MAX_BYTES : budget.bytes - 1}` } });
+        const response = await apiFetch(fileUrl(next.path, paneId), { signal: abort.signal, headers: { range: `bytes=0-${shareText ? SAVE_MAX_BYTES : budget.bytes - 1}` } });
         if (!response.ok && !(response.status === 416 && response.headers.get("content-range")?.trim() === "bytes */0")) {
           if (response.headers.get("content-type")?.includes("application/json")) throw await errorFrom(fileUrl(next.path, paneId), response);
           await response.body?.cancel();

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 
 import type { AgentCatalogRow } from "../../../../packages/protocol/agent-catalog.ts";
-import { ApiError, fetchAgentCatalog } from "../lib/api.ts";
+import { ApiError } from "@ovis/sdk/host";
+import { fetchAgentCatalog } from "../lib/api.ts";
 import { addableAgents } from "../lib/agentList.ts";
 import { useT } from "../lib/i18n.ts";
 import { useMachineId } from "../lib/machineContext.tsx";

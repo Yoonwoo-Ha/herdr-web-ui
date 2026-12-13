@@ -8,7 +8,7 @@ import type { TelemetryAction } from "../../../../packages/protocol/telemetry.ts
 import { useEffect, useState } from "react";
 import { bindingChords, parseHerdrBinding, type HerdrChord, type HerdrKeys, type HerdrPrefixAction } from "../../../../packages/protocol/herdr-keys.ts";
 import type { AppActions } from "./actions.ts";
-import { ApiError } from "./api.ts";
+import { ApiError } from "@ovis/sdk/host";
 import { herdrKeys, loadHerdrUi } from "./herdrUi.ts";
 import { useT } from "./i18n.ts";
 import { useSettings } from "./settings.ts";

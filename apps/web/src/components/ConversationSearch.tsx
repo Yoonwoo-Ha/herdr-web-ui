@@ -7,7 +7,7 @@ import "./ConversationSearch.css";
 
 import type { ConversationSearchMatch } from "../../../../packages/protocol/conversation-search.ts";
 import { MAX_SEARCH_QUERY } from "../../../../packages/protocol/conversation-search.ts";
-import { ApiError, routeMissing } from "../lib/api.ts";
+import { ApiError, routeMissing } from "@ovis/sdk/host";
 import { formatChatTimestamp } from "../lib/chatTimestamp.ts";
 import { currentLocale, useT } from "../lib/i18n.ts";
 import { useLocalDay } from "../lib/localDay.ts";

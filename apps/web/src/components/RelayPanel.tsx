@@ -4,7 +4,8 @@ import { Keyboard, Link2, RefreshCw, ShieldAlert } from "lucide-react";
 import "./RelayPanel.css";
 
 import { copyText } from "../lib/clipboard.ts";
-import { ApiError, cancelRelayCode, endPairing, requestRelayCode, requestRelayLink, requestRelayOffer, startPairing, type RelayCode, type RelayOffer } from "../lib/api.ts";
+import { ApiError, type RelayCode, type RelayOffer } from "@ovis/sdk/host";
+import { cancelRelayCode, endPairing, requestRelayCode, requestRelayLink, requestRelayOffer, startPairing } from "../lib/api.ts";
 import { t, useT } from "../lib/i18n.ts";
 import { callNative, hasNativePlugin } from "../lib/nativeApp.ts";
 import { announcePairingCode, PAIRING_CODE_EVENT, QR_CODE_ENDED_CHANNEL, tellOtherWindowsQrCodeEnded, type AnnouncedCode, type RelayState } from "../lib/useRelay.ts";

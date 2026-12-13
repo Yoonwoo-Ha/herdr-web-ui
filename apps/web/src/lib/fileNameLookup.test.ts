@@ -1,6 +1,6 @@
 import { describe, expect, it, jest } from "bun:test";
 
-import { ApiError } from "./api.ts";
+import { ApiError } from "@ovis/sdk/host";
 import { createFileNameLookup } from "./fileNameLookup.ts";
 
 const failure = (status: number, code: string | null = status === 404 ? "not_found" : null) => new ApiError("/api/fs/stat", status, "no", code);

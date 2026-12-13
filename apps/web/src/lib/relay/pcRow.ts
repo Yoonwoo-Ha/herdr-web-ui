@@ -1,5 +1,5 @@
 import type { MyPc } from "../account/myPcs.ts";
-import type { AccountPcState } from "../api.ts";
+import type { AccountPcState } from "@ovis/sdk/host";
 import type { RelayFailure } from "./shellState.ts";
 import type { pcSession } from "./pcSession.ts";
 import { type PcOpenReason, pcOpenability, type PcOpenability, type PcOpenHere } from "./pcOpenability.ts";

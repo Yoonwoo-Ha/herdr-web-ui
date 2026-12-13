@@ -1,5 +1,5 @@
 import type { InstalledNotes, ReleaseHighlights, ReleaseNote, SummaryLanguage, UpdateNotes, UpdateStatus } from "../../../../packages/protocol/update.ts";
-import { ApiError } from "./api.ts";
+import { ApiError } from "@ovis/sdk/host";
 
 export type ReloadReason = "updated" | "restart" | "incomplete";
 /**

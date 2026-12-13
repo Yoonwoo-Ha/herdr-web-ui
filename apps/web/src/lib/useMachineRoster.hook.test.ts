@@ -6,7 +6,8 @@ import { signPairProof } from "../../../../packages/protocol/pair-fingerprint.ts
 import { memberRow, pairingPc, phone } from "../../../host/account/pairing.test-helpers.ts";
 import { bounded } from "../../../host/relay/test-helpers.ts";
 import { PendingKeys } from "../components/PendingKeys.tsx";
-import { declinePendingKey, observePaneSessions, paneSessionEvents } from "./api.ts";
+import { declinePendingKey } from "./api.ts";
+import { observePaneSessions, paneSessionEvents } from "./liveSessions.ts";
 import type { MachineEventSocket } from "./machineEventStream.ts";
 import type { MachineSessionRegistry } from "./machineSession.ts";
 import { openPage, type Page } from "./page.fixture.ts";

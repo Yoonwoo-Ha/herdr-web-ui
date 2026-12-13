@@ -13,7 +13,7 @@ import { PaneSubmitRetention } from "../lib/paneSubmitRetention.ts";
 import { keepPressedButtonClick } from "../lib/pressedButton.ts";
 import { PaneCachedContext, PanePresentedContext, PaneShownContext, PaneSubmitContext, PaneWatchedContext } from "../lib/paneSubmitContext.ts";
 import { cachedPaneCells, orderedPaneCells, visitPaneTab } from "../lib/paneTabCache.ts";
-import { routeMissing } from "../lib/api.ts";
+import { routeMissing } from "@ovis/sdk/host";
 import { layoutCells, zoomMode } from "../lib/layoutMap.ts";
 import { CRAMPED_QUERY, layoutTopology, paneContextPress, paneFieldTarget, paneInput, SOLO_PANE_QUERY, soloPane, splitPath, splitRatioAt, tabRowHidden } from "../lib/paneCanvas.ts";
 import { rosterPanes } from "../lib/dagPane.ts";

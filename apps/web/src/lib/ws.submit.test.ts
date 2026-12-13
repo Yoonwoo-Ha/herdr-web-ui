@@ -1,3 +1,4 @@
+import { SocketListeners } from "./socketListeners.fixture.ts";
 import { afterAll, afterEach, beforeAll, expect, it, jest } from "bun:test";
 import { nativeTransport, setTransport } from "./transport.ts";
 import { HerdrSocket } from "./ws.ts";
@@ -5,15 +6,13 @@ import { HerdrSocket } from "./ws.ts";
 // The frames HerdrSocket's submit and send paths put on the socket, what they settle with, and when the caller's
 // onSent runs. ws.test.ts pins the waits and refusals around them; this file pins the frames and outcomes themselves.
 
-class FakeSocket {
+class FakeSocket extends SocketListeners<any> {
   static last: FakeSocket;
   readyState = 0;
   refuse = false;
   readonly sent: { type: string; [key: string]: unknown }[] = [];
   readonly events: string[] = [];
-  private readonly listeners = new Map<string, ((event: any) => void)[]>();
-  constructor(readonly url: string) { FakeSocket.last = this; }
-  addEventListener(type: string, listener: (event: any) => void): void { this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]); }
+  constructor(readonly url: string) { super(); FakeSocket.last = this; }
   send(data: string): void {
     if (this.refuse) throw new Error("the socket refused the frame");
     const frame = JSON.parse(data);
@@ -304,4 +303,39 @@ it("numbers typing for a bridge that gives input receipts, never xterm's own rep
       { type: "input", pane_id: "w1:p1", text: "b" },
     ]);
   } finally { receipts.client.close(); older.client.close(); }
+});
+
+it("never sends an agent-only message as raw input when submit is absent", async () => {
+  const { client, socket } = ready(["agent-only"]);
+  try {
+    const before = socket.sent.length;
+    const result = await client.submit("w1:p1", "> quoted", "> quoted", false, "immediate", undefined, false, undefined, undefined, true);
+    expect(result).toMatchObject({ ok: false, code: "agent_only_unsupported" });
+    expect(socket.sent.slice(before)).toEqual([]);
+  } finally { client.close(); }
+});
+
+it("ignores late, malformed and mismatched receipts while honoring a replayed copy from an older request", async () => {
+  jest.useFakeTimers();
+  const { client, socket } = ready(["submit", "pending-input"]);
+  try {
+    const firstSent = socket.next("submit");
+    const first = client.submit("w1:p1", "first", "first");
+    const firstFrame = await firstSent;
+    jest.advanceTimersByTime(90_000);
+    expect(await first).toMatchObject({ ok: false, code: "timeout" });
+
+    const secondSent = socket.next("submit");
+    const second = client.submit("w1:p1", "second", "second", false, "queue", undefined, false, undefined, undefined, false, false, "cmd-2");
+    const secondFrame = await secondSent;
+    const receipt = { type: "submit-result", pane_id: "w1:p1", id: secondFrame.id, ok: true };
+    const copy = { id: "copy", request_id: firstFrame.id, text: "second", state: "held" as const, created_at: "2026-01-01T00:00:00Z" };
+    socket.receive({ ...receipt, id: firstFrame.id });
+    socket.receive({ ...receipt, pane_id: "w1:p2" });
+    socket.receive({ ...receipt, ok: "false" });
+    socket.receive({ ...receipt, pending: copy });
+    socket.receive({ ...receipt, replayed: true, pending: copy });
+    expect(await second).toEqual({ ok: true, replayed: true, pending: copy });
+    expect(socket.sent.filter((frame) => ["submit", "input", "keys"].includes(frame.type))).toHaveLength(2);
+  } finally { client.close(); }
 });

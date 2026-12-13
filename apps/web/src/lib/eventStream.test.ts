@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "bun:test";
-import { keepEventStream, STREAM_REOPEN_MAX_MS, STREAM_REOPEN_MS, type EventStreamHandlers } from "./eventStream.ts";
+import { STREAM_REOPEN_MAX_MS, STREAM_REOPEN_MS } from "../../../../packages/sdk/event-source.ts";
+import { keepEventStream, type EventStreamHandlers } from "./eventStream.ts";
 
 class FakeSource {
   readyState = 0;
@@ -83,6 +84,21 @@ describe("the app's event stream", () => {
     jest.advanceTimersByTime(STREAM_REOPEN_MS);
     expect(sources.length).toBe(10);
     stop();
+  });
+
+  it("cancels a replacement if the stream recovers or its owner stops during the closed callback", () => {
+    const stop = keepEventStream("/api/machines/events", handlers, open);
+    last().refuse();
+    last().open();
+    jest.advanceTimersByTime(STREAM_REOPEN_MAX_MS);
+    expect(sources).toHaveLength(1);
+    stop();
+
+    const stopDuringClose = keepEventStream("/api/machines/events", { ...handlers, closed: () => stopDuringClose() }, open);
+    last().refuse();
+    jest.advanceTimersByTime(STREAM_REOPEN_MAX_MS);
+    expect(sources).toHaveLength(2);
+    expect(last().closedByApp).toBe(true);
   });
 
   it("opens nothing more once stopped, and hears nothing from a stream it replaced", () => {

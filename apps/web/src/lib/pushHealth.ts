@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { PushDeliveryFailure, PushSubscriptionStatus } from "../../../../packages/protocol/protocol.ts";
-import { ApiError, fetchPushKey, fetchPushSubscriptionStatus, routeMissing } from "./api.ts";
+import { ApiError, routeMissing } from "@ovis/sdk/host";
+import { fetchPushKey, fetchPushSubscriptionStatus } from "./api.ts";
 import { notificationState, type NotificationState } from "./notifications.ts";
 import { currentPushOperation, heldPushSubscription, pushSubscriptionEpoch, pushSupported, sameServerKey } from "./push.ts";
 

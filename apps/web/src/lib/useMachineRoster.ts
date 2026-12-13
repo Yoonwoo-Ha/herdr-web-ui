@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type 
 import type { DevicePairedEvent, DeviceRemovedEvent, Machine, MachineEvent, PendingKey, RelayPairingRequest, RemotePairingRequest } from "../../../../packages/protocol/machines.ts";
 import type { ServerMessage } from "../../../../packages/protocol/protocol.ts";
 import { useDesktopRoster } from "./account/useDesktopRoster.ts";
-import { ApiError, authenticate, fetchMachines, observePaneSessions, paneSessionEvents, paneSessionsMoving, verifySourceBoot } from "./api.ts";
+import { ApiError } from "@ovis/sdk/host";
+import { authenticate, fetchMachines, paneSessionsMoving, verifySourceBoot } from "./api.ts";
+import { observePaneSessions, paneSessionEvents } from "./liveSessions.ts";
 import { passingFolder, recentDirectories } from "./recent-directories.ts";
 import { keepRosterFeed } from "./rosterFeed.ts";
 import { MachineSessionRegistry } from "./machineSession.ts";

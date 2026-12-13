@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { bounded, deferred } from "../../../../host/relay/test-helpers.ts";
 import { isRelayResourceTarget, relayResourcePath, relayResourceTarget } from "../../../../../packages/mux/relay-mux.ts";
-import { fileUrl, projectFaviconUrl } from "../api/files.ts";
+import { host } from "../host.ts";
 import { toolGalleryImage, userMessageImages } from "../chatImages.ts";
 import { readerHref } from "../fileReader.ts";
 import { relayResourceBlob, RELAY_BLOB_LIMIT, RelayResourceTooLargeError, relayResourceUrl, serveRelayResources } from "./resources.ts";
@@ -14,9 +14,9 @@ describe("resource builders round trip through the per-PC scope", () => {
   for (const machine of ["local", "pc /한%?#"]) it(`preserves every builder's bytes for ${machine}`, () => {
     const t = (text: string) => text;
     const paths = [
-      fileUrl("/a &+#/image.png", "p:1", machine),
-      fileUrl("/a &+#/image.png", null, machine, true),
-      projectFaviconUrl("/a &+#", machine),
+      host.files.fileUrl("/a &+#/image.png", "p:1", machine),
+      host.files.fileUrl("/a &+#/image.png", null, machine, true),
+      host.files.projectFaviconUrl("/a &+#", machine),
       toolGalleryImage(machine, "p:1", { part: { kind: "tool", name: "Read", summary: "", input: "", output: "" },
         ref: "a:0&+#%", mediaType: "image/png", ordinal: 0 }, t).src,
       ...userMessageImages(machine, "p:1", [{ kind: "image", ref: "b:0&+#%", media_type: "image/png" }], "@/a/image.png", t).images.map((image) => image.src),

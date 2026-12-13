@@ -3,7 +3,7 @@ import { act, StrictMode } from "react";
 import { openPage, type Page } from "./page.fixture.ts";
 
 import type { SessionSnapshot, WorkspaceInfo, WorktreeInventory, WorktreeListing } from "../../../../packages/protocol/protocol.ts";
-import { ApiError } from "./api.ts";
+import { ApiError } from "@ovis/sdk/host";
 import { useRepositoryWorkspaces, worktreesStartHere } from "./repositoryWorkspaces.ts";
 
 const unmarked = (id: string): WorkspaceInfo => ({ workspace_id: id, label: id, active_tab_id: `${id}:t1`, number: 1, pane_count: 1, tab_count: 1, agent_status: "idle", focused: false, worktree: null });

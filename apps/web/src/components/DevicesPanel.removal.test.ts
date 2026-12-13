@@ -9,6 +9,7 @@ import { AccountService } from "../../../../packages/account/service.ts";
 import { AccountServiceError } from "../../../../packages/account/service-wire.ts";
 import * as SignInKey from "../lib/account/signInKey.ts";
 import { indexedAccountStore, type AccountSession, type SignInKey as Key } from "../../../../packages/account/store.ts";
+import { ApiError } from "@ovis/sdk/host";
 import * as Api from "../lib/api.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { SettingsProvider } from "../lib/settings.ts";
@@ -80,7 +81,7 @@ it("offers no removal the PC refuses: a device older than this one is removed on
 });
 
 it("removes a device the PC lets this one remove, and tells a refusal it has no words for in the app's own", async () => {
-  const revoke = spyOn(Api, "revokeDevice").mockRejectedValueOnce(new Api.ApiError("/api/devices/x", 403, "the PC's own English", "made_up_refusal"));
+  const revoke = spyOn(Api, "revokeDevice").mockRejectedValueOnce(new ApiError("/api/devices/x", 403, "the PC's own English", "made_up_refusal"));
   spies.push(revoke);
   const newer = device("d", "Ovis Desktop (macOS)", { through_account: true, remote_revoke: "allowed" });
   await open([phone, newer]);
@@ -131,10 +132,10 @@ it("offers Remove older sign-ins only when the PC lets this device remove each o
 });
 
 it.each([
-  ["an unknown refusal", new Api.ApiError("/api/devices/revoke-all", 401, "token required", "unauthorized"), "Nothing was revoked. Try again."],
+  ["an unknown refusal", new ApiError("/api/devices/revoke-all", 401, "token required", "unauthorized"), "Nothing was revoked. Try again."],
   // a gateway's words in parentheses are no log reference: only the PC's own internal error names one
-  ["a gateway's failure", new Api.ApiError("/api/devices/revoke-all", 503, "backend did not respond (gateway)", null), "Nothing was revoked. Try again."],
-  ["the PC's internal error", new Api.ApiError("/api/devices/revoke-all", 500, "internal error (4f2a)", "internal_error"),
+  ["a gateway's failure", new ApiError("/api/devices/revoke-all", 503, "backend did not respond (gateway)", null), "Nothing was revoked. Try again."],
+  ["the PC's internal error", new ApiError("/api/devices/revoke-all", 500, "internal error (4f2a)", "internal_error"),
     "Nothing was revoked: the PC could not save the change. Try again; if it keeps failing, look up 4f2a in the server's log on the PC."],
 ] as const)("tells a Revoke all the PC refused with %s in the app's own words", async (_case, refusal, shown) => {
   spies.push(spyOn(Api, "revokeAllDevices").mockRejectedValue(refusal));

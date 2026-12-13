@@ -1,3 +1,4 @@
+import { SocketListeners } from "../lib/socketListeners.fixture.ts";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { act, type ReactNode } from "react";
 import type { PaneControls, PaneView } from "../lib/actions.ts";
@@ -11,14 +12,13 @@ import { PaneFindContext } from "./PaneCanvas.tsx";
 import { PaneTerminal, type PaneTerminalProps } from "./PaneTerminal.tsx";
 
 // A socket that never opens: these tests pin what PaneTerminal draws and wires before a connection.
-class IdleSocket {
+class IdleSocket extends SocketListeners {
   static readonly CONNECTING = 0;
   static readonly OPEN = 1;
   static readonly CLOSING = 2;
   static readonly CLOSED = 3;
   readyState = IdleSocket.CONNECTING;
-  constructor(readonly url: string) {}
-  addEventListener(): void {}
+  constructor(readonly url: string) { super(); }
   send(): void {}
   close(): void { this.readyState = IdleSocket.CLOSED; }
 }
@@ -125,15 +125,13 @@ describe("PaneTerminal parts (characterisation)", () => {
 
   it("draws the composer on a chat pane, and takes it away once the pane ended", async () => {
     const sockets: LiveSocket[] = [];
-    class LiveSocket {
+    class LiveSocket extends SocketListeners {
       static readonly CONNECTING = 0;
       static readonly OPEN = 1;
       static readonly CLOSING = 2;
       static readonly CLOSED = 3;
       readyState = LiveSocket.CONNECTING;
-      private readonly listeners = new Map<string, ((event: unknown) => void)[]>();
-      constructor(readonly url: string) { sockets.push(this); }
-      addEventListener(type: string, listener: (event: unknown) => void): void { this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]); }
+      constructor(readonly url: string) { super(); sockets.push(this); }
       send(): void {}
       close(): void { this.readyState = LiveSocket.CLOSED; }
       emit(type: string, event: unknown): void { for (const listener of this.listeners.get(type) ?? []) listener(event); }

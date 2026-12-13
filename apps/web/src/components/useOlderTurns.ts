@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect } from "react";
 import { prependChatRowSlots } from "../lib/chatRows.ts";
-import { ApiError } from "../lib/api.ts";
+import { ApiError } from "@ovis/sdk/host";
 import { learnFromConversation } from "../lib/tabLabels.ts";
 import { forgetWaitingBaseline, waitingKey } from "../lib/sentWaiting.ts";
 import type { ConversationResponse } from "../../../../packages/protocol/protocol.ts";

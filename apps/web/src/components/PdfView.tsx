@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactElement } from "react";
 import type { PDFDocumentProxy, PDFPageProxy, PDFWorker, TextLayer } from "pdfjs-dist/legacy/build/pdf.mjs";
 
 import { useT } from "../lib/i18n.ts";
-import { getTransport } from "../lib/transport.ts";
+import { apiFetch } from "../lib/host.ts";
 import { relayResourceBlobAt } from "../lib/relay/resources.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
 import { pageLinks, type PdfLink } from "../lib/pdfLinks.ts";
@@ -86,7 +86,7 @@ export default function PdfView({ src, title }: { src: string; title: string }):
           // a blob of a relay PC's file holds bytes already read, which the app's CSP lets no page fetch
           const held = relayResourceBlobAt(src);
           if (held) return new Uint8Array(await held.arrayBuffer());
-          const response = await (src.startsWith("/api/") ? getTransport().fetch(src, { signal: abort.signal }) : fetch(src, { signal: abort.signal }));
+          const response = await (src.startsWith("/api/") ? apiFetch(src, { signal: abort.signal }) : fetch(src, { signal: abort.signal }));
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
           return new Uint8Array(await response.arrayBuffer());
         };

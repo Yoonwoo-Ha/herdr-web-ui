@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
 import { Trash2 } from "lucide-react";
 import type { ProviderUsage } from "../../../../packages/protocol/protocol.ts";
-import { ApiError, removeUsageAccount, restoreUsageAccount } from "../lib/api.ts";
+import { ApiError } from "@ovis/sdk/host";
+import { removeUsageAccount, restoreUsageAccount } from "../lib/api.ts";
 import { useT } from "../lib/i18n.ts";
 import { PROVIDER_NAME, RECORDER_NAME, usageName } from "../lib/usage.ts";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";

@@ -1,11 +1,16 @@
-import { getTransport } from "./transport.ts";
+import { isMachinePath } from "../../../../packages/protocol/machines.ts";
+import type { OvisTransport } from "@ovis/sdk/host";
+import { getTransport, type Transport } from "./transport.ts";
 
-/** Only this app's API gets correlation metadata; never change the global fetch function. */
-export function apiFetch(url: string, init?: RequestInit): Promise<Response> {
+/** Scope request metadata to the current server. Native and relay pages both change transports at runtime. */
+function request(page: Transport, url: string, init?: RequestInit): Promise<Response> {
   const origin = typeof location === "undefined" ? "http://localhost" : location.origin;
   const target = new URL(url, origin);
-  if (target.origin !== origin || !target.pathname.startsWith("/api/")) return getTransport().fetch(url, init);
+  if (target.origin !== origin || !target.pathname.startsWith("/api/")) return page.fetch(url, init);
+  // Connection diagnostics have their own trace ID and a fixed, minimal header set.
+  if (target.pathname === "/api/connection-diagnostics") return page.fetch(url, init);
   const headers = new Headers(init?.headers);
+  if (isMachinePath(target.pathname) && !headers.has("x-herdr-machine")) headers.set("x-herdr-machine", "1");
   if (!headers.has("x-request-id")) {
     // getRandomValues works on plain-HTTP LAN origins too; randomUUID does not.
     const hex = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte, index) => {
@@ -14,5 +19,14 @@ export function apiFetch(url: string, init?: RequestInit): Promise<Response> {
     }).join("");
     headers.set("x-request-id", `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`);
   }
-  return getTransport().fetch(url, { ...init, headers });
+  return page.fetch(url, { ...init, headers });
+}
+
+export function createWebOvisTransport(transport?: Transport): OvisTransport {
+  const page = () => transport ?? getTransport();
+  return {
+    fetch: (path, init) => request(page(), path, init),
+    openSocket: path => page().openSocket(path),
+    openEventSource: path => page().openEventSource(path),
+  };
 }
