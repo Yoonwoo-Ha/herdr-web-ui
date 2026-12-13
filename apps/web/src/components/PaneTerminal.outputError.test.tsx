@@ -221,6 +221,37 @@ describe("PaneTerminal output overload banner visibility (#5298)", () => {
     } finally { await page.render(null); setTransport(before); list.mockRestore(); }
   });
 
+  it("clears a failed screen only when the reattached pane is ready", async () => {
+    await draw(twoTabsSnapshot, "p1");
+    const first = FakeSocket.all[0]!;
+    await act(async () => {
+      first.open();
+      first.receive({ type: "snapshot", snapshot: twoTabsSnapshot, features: ["input-ready"] });
+      first.receive({ type: "input-ready", pane_id: "p1", ready: false });
+      first.receive({ type: "error", pane_id: "p1", code: "terminal_screen_unavailable", message: "failed" });
+    });
+    expect(bannerPanes()).toEqual(["p1"]);
+
+    await act(async () => {
+      first.drop(1006);
+      sessions.get("local").socket.wake();
+    });
+    const next = FakeSocket.all.at(-1)!;
+    await act(async () => {
+      next.open();
+      next.receive({ type: "snapshot", snapshot: twoTabsSnapshot, features: ["input-ready"] });
+      first.receive({ type: "input-ready", pane_id: "p1" });
+      next.receive({ type: "input-ready", pane_id: "p2" });
+      next.receive({ type: "input-ready", pane_id: "p1", ready: false });
+      next.receive({ type: "pty-data", pane_id: "p1", data: "new screen", replay: true });
+    });
+    expect(next.sent).toContainEqual(expect.objectContaining({ type: "attach", pane_id: "p1" }));
+    expect(bannerPanes()).toEqual(["p1"]);
+    await act(async () => next.receive({ type: "input-ready", pane_id: "p1" }));
+    expect(bannerPanes()).toEqual([]);
+    expect(page.container.textContent).not.toContain("Terminal ended");
+  });
+
   it("hides the overload banner on cached off-tab panes and shows it immediately when switching back", async () => {
     await draw(twoTabsSnapshot, "p1");
     expect(FakeSocket.all.length).toBe(1);

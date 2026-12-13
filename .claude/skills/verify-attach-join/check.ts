@@ -5,13 +5,14 @@ const broken: Record<Mutation, [keyof typeof suites, string]> = {
   "broken-late-flush": ["stream", "ReplayBeforeLive"],
   "broken-no-recovering": ["recovery", "RecoveringBeforeReplay"],
   "broken-no-repaint": ["repaint", "TruncatedReplayRepainted"],
+  "broken-hc-tail": ["hc-repaint", "TruncatedReplayRepainted"],
   "broken-two-spawns": ["create", "OnePtyPerPane"],
   "broken-placeholder": ["failure", "OnePtyPerPane"],
   "broken-observer-grid": ["create", "OnlyDriverResizes"],
   "broken-keep-size": ["create", "OnlyDriverResizes"],
 };
 export const runs = [
-  ...Object.entries(suites).map(([name, cases]) => ({ name, cases, mutation: undefined, expected: name === "limit-hc-truncated-replay" ? "TruncatedReplayRepainted" : "holds" })),
+  ...Object.entries(suites).map(([name, cases]) => ({ name, cases, mutation: undefined, expected: "holds" })),
   ...Object.entries(broken).map(([name, [suite, expected]]) => ({ name, cases: suites[suite], mutation: name as Mutation, expected })),
 ];
 if (import.meta.main) {

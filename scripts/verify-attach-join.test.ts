@@ -10,7 +10,7 @@ it("keeps the attach/join explorer pinned to the registry, PTY and stream contra
 it("detects changes to hc startup, first-paint recognition and the replay limit", () => {
   const hc = "apps/host/herdr-core/attach-session.ts";
   for (const [file, name, before, after] of [
-    [hc, "CoreAttachSession.constructor", "this.ask(true);", "this.ask(false);"],
+    [hc, "CoreAttachSession.constructor", "this.askDisplay(true);", "this.askDisplay(false);"],
     [hc, "CoreAttachSession.constructor", "if (painted) options.onPaintEnd();", "options.onPaintEnd();"],
     [hc, "PAINT_END", 'PAINT_END = "\\x1b[?9001"', 'PAINT_END = "\\x1b[?900"'],
     [hc, "PAINT_ENDED", "9001[hl]/", "9001h/"],

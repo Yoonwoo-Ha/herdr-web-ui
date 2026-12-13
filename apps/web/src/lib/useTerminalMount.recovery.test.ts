@@ -4,6 +4,47 @@ import { PANE, terminalMountHarness } from "./useTerminalMount.fixture.ts";
 describe("useTerminalMount output recovery", () => {
   const { mountTerminal } = terminalMountHarness();
 
+  const failed = { type: "error", code: "terminal_screen_unavailable", message: "failed", pane_id: PANE };
+
+  it("only stops the pane whose fresh terminal screen could not be opened", async () => {
+    const errors: unknown[] = [];
+    const { ws, term } = await mountTerminal({ deps: { setOutputError: error => { errors.push(error); } } });
+    errors.length = 0;
+    ws.receive({ ...failed, pane_id: "another" });
+    expect(errors).toEqual([]);
+    ws.receive(failed);
+    expect(errors).toHaveLength(1);
+    expect(term.options.disableStdin).toBe(true);
+  });
+
+  it.each(["pty-exit", "attach_failed", "attach_conflict"] as const)("keeps a later %s when readiness arrives", async (reason) => {
+    const errors: unknown[] = [];
+    const ended: unknown[] = [];
+    const { ws, term } = await mountTerminal({ deps: {
+      setOutputError: error => { errors.push(error); },
+      setEnded: value => { ended.push(value); },
+    } });
+    ws.receive(failed);
+    ws.receive(reason === "pty-exit" ? { type: reason, code: 0, pane_id: PANE } : { ...failed, code: reason });
+    ws.receive({ type: "input-ready", pane_id: PANE });
+    expect(errors.at(-1)).toBeString();
+    expect(ended.at(-1)).toBe(true);
+    expect(term.options.disableStdin).toBe(true);
+  });
+
+  it.each(["observe", "held", "interact"] as const)("respects %s input on a fresh screen", async (mode) => {
+    const { ws, deps, term, receivePty } = await mountTerminal();
+    ws.receive(failed);
+    ws.receive({ type: "role-ack", mode: "interact" });
+    expect(term.options.disableStdin).toBe(true);
+    await receivePty("partial screen");
+    expect(term.options.disableStdin).toBe(true);
+    if (mode === "held") deps.heldRef.current = true;
+    if (mode === "observe") ws.receive({ type: "role-ack", mode });
+    ws.receive({ type: "input-ready", pane_id: PANE, ready: true });
+    expect(term.options.disableStdin).toBe(mode !== "interact");
+  });
+
   async function mountPane() {
     let ready = false;
     let target: string | undefined;

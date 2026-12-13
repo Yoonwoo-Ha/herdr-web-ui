@@ -39,6 +39,10 @@ export function fixture(load: ReturnType<typeof compile>, backend: Backend, watc
   const active = new Set<object>();
   let maximum = 0, failed = 0, failNext = false, paused = false;
   let session: { data(text: string): void; exit(code: number): void } | undefined;
+  const observers = new Set<(bytes: Uint8Array) => void>();
+  // A viewer may arrive after a resize but before X. Its screen is still blank.
+  let lastPaint = "\x1b[2J\x1b[H\x1b[?9001l";
+  let observed = 0;
   let lookup = Promise.withResolvers<void>();
   const start = (cols: number, rows: number) => {
     if (failNext) {
@@ -69,7 +73,15 @@ export function fixture(load: ReturnType<typeof compile>, backend: Backend, watc
     leave() { this.kill(); }
   }
   const hc = {
-    open(_method: string, grid: { cols: number; rows: number }, handlers: { onData(bytes: Uint8Array): void; onClose(): void }) {
+    open(_method: string, grid: { cols: number; rows: number; observe?: boolean }, handlers: { onData(bytes: Uint8Array): void; onClose(): void }) {
+      if (grid.observe) {
+        if (active.size !== 1) throw new Error("no live screen to observe");
+        observed++;
+        const paint = Buffer.from(lastPaint);
+        observers.add(handlers.onData);
+        queueMicrotask(() => { if (observers.has(handlers.onData)) handlers.onData(paint); });
+        return Promise.resolve({ channel: { close: async () => { observers.delete(handlers.onData); }, credit() {} } });
+      }
       const retire = start(grid.cols, grid.rows);
       session = { data: text => handlers.onData(Buffer.from(text)), exit: () => { retire(); handlers.onClose(); } };
       return Promise.resolve({ channel: { close: async () => { retire(); }, credit() {}, resize, facts() {} } });
@@ -96,6 +108,7 @@ export function fixture(load: ReturnType<typeof compile>, backend: Backend, watc
   return {
     viewers, starts, resizes, clock, errors, registry,
     get maximum() { return maximum; }, get failed() { return failed; }, get paused() { return paused; },
+    get observed() { return observed; },
     fail() { failNext = true; },
     resolve() { lookup.resolve(); },
     join(id: Id, compress?: Id) {
@@ -109,7 +122,10 @@ export function fixture(load: ReturnType<typeof compile>, backend: Backend, watc
     },
     data(text: string) {
       if (!session || !active.size) throw new Error("output without live session");
+      if (text === screen) lastPaint = screen;
+      if (text === changes) lastPaint = screen.replace(header, header + "\x1b[2;1Hx");
       session.data(text);
+      for (const receive of observers) receive(Buffer.from(text));
     },
     exit(displaced = false) {
       if (!session) throw new Error("no session");

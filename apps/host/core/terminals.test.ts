@@ -774,12 +774,13 @@ function corePane() {
   const hc = new HcConnection(() => { throw new Error("fixture must not open a real transport"); });
   const closed = Promise.withResolvers<void>();
   const close = mock(() => closed.promise);
-  const open = spyOn(hc, "open").mockResolvedValue({
+  const reply = {
     result: { channel: 1, automatic_input: false, resize_notifications: false, terminal: {
       address: "term_0", argv: [], cols: 80, created_ms: 0, cwd: pane.cwd, labels: {}, rows: 24, screen: "", state: "running",
     } },
     channel: { id: 1, automaticInput: false, close, credit() {}, resize() {}, write() {}, writeAutomatic() {}, focus() {}, facts() {} },
-  });
+  };
+  const open = spyOn(hc, "open").mockResolvedValue(reply);
   let opening = Promise.withResolvers<void>();
   spyOn(coreRuntime, "coreConnection").mockImplementation(() => {
     opening.resolve();
@@ -808,26 +809,27 @@ function corePane() {
   };
   const client = viewer();
   const clients = new Set([client]);
+  const inputReady = mock((_pane: string) => {});
   const registry = createTerminalRegistry({
     options: {}, clients, stopped: () => false, terminalAttach: async () => true,
     holdFor: 0, heldRetry: 0, retryFor: 0, relookupFor: 5_000,
-    holdPending() {}, holdPendingPane() {}, attached() {}, inputReady() {}, end() {},
+    holdPending() {}, holdPendingPane() {}, attached() {}, inputReady, end() {},
   });
   const join = (member = client, compress?: "zstd") => {
     clients.add(member);
     return registry.terminalFrames.attach(member, { type: "attach", pane_id: "p", cols: 80, rows: 24, keep_size: true, flow_control: "ack", ...(compress ? { compress } : {}) });
   };
   return {
-    client, registry, viewer, join, close,
+    client, registry, viewer, join, close, open, channel, reply, inputReady,
     data: (text: string | Uint8Array) => channel().onData(typeof text === "string" ? Buffer.from(text) : text),
-    async replace() {
+    async replace(previous = channel()) {
       const opened = opening.promise;
-      channel().onClose?.({ exit_code: 0 });
+      previous.onClose({ exit_code: 0 });
       await opened;
     },
-    removePane() {
+    removePane(previous = channel(), reason: Record<string, unknown> = { exit_code: 0 }) {
       lookup.mockResolvedValue({ ...snapshot, panes: [] });
-      channel().onClose?.({ exit_code: 0 });
+      previous.onClose(reason);
     },
     [Symbol.dispose]() {
       registry.closeAttachments();
@@ -840,6 +842,214 @@ function corePane() {
 }
 
 const coreOutput = (frames: readonly ServerMessage[]) => frames.filter((frame) => frame.type === "pty-data");
+
+async function cutCoreScreen(pane: ReturnType<typeof corePane>) {
+  await pane.join();
+  const primary = pane.channel();
+  pane.data("\x1b[?1049h\x1b[24;1HMODEL 59% remaining\x1b[?9001l");
+  pane.data("\x1b[2;1Hx".repeat(20_000));
+  jest.advanceTimersByTime(ATTACH_STREAM_COALESCE_MS);
+  return primary;
+}
+
+it("a late hc viewer sees the whole screen before new output, without replaying a cut tail or resizing the owner", async () => {
+  using pane = corePane();
+  const primary = await cutCoreScreen(pane);
+  const late = pane.viewer();
+  pane.inputReady.mockClear();
+  await pane.join(late);
+  expect(pane.open.mock.calls.at(-1)?.[1]).toMatchObject({ terminal: "term_0", observe: true });
+  const view = pane.channel();
+  expect(view).not.toBe(primary);
+  expect(coreOutput(late.frames)).toHaveLength(0);
+  expect(late.frames.some(f => f.type === "input-ready")).toBe(false);
+  expect(pane.registry.sight(late, "p").facts().ready).toBe(false);
+  expect(pane.inputReady).not.toHaveBeenCalled();
+  expect(pane.registry.sight(pane.client, "p").facts().ready).toBe(true);
+  primary.onData(Buffer.from("old stream only"));
+  view.onData(Buffer.from("\x1b[?1049h\x1b[24;1HMODEL 59% remaining\x1b[?90"));
+  view.onData(Buffer.from("01l"));
+  primary.onData(Buffer.from("\x1b[24;7H60"));
+  view.onData(Buffer.from("\x1b[24;7H60"));
+  jest.advanceTimersByTime(ATTACH_STREAM_COALESCE_MS);
+  const fresh = coreOutput(late.frames);
+  expect(fresh.filter(f => !f.data.includes("\x1b]10;?")).map(frame => frame.data).join("")).toBe(coreAttach.CLEAR_HISTORY + "\x1b[?1049h\x1b[24;1HMODEL 59% remaining\x1b[?9001l\x1b[24;7H60");
+  expect(fresh[0]).toMatchObject({ replay: true, writes: REPLAYED });
+  expect(fresh.at(-1)?.replay).toBeUndefined();
+  expect(late.frames.findIndex(f => f.type === "input-ready")).toBeGreaterThan(late.frames.indexOf(fresh[0]!));
+  expect(pane.registry.sight(late, "p").facts().ready).toBe(true);
+  expect(pane.inputReady).toHaveBeenCalledWith("p");
+  const owner = coreOutput(pane.client.frames).map(frame => frame.data).join("");
+  expect(owner.split("MODEL")).toHaveLength(2);
+  expect(owner).toContain("old stream only");
+  pane.registry.terminalFrames.detach(late, { type: "detach", pane_id: "p" });
+  view.onData(Buffer.from("after detach"));
+  expect(coreOutput(late.frames)).toEqual(fresh);
+  expect(pane.close).toHaveBeenCalledTimes(1);
+});
+
+it("queries the remaining hc viewer on focus without splitting its escape sequence or stamping a write", async () => {
+  using pane = corePane();
+  await cutCoreScreen(pane);
+  const late = pane.viewer();
+  await pane.join(late);
+  const view = pane.channel();
+  view.onData(Buffer.from("snapshot\x1b[?9001l"));
+  pane.registry.terminalFrames.detach(pane.client, { type: "detach", pane_id: "p" });
+  const first = coreOutput(late.frames).at(-1)!;
+  expect(first.data).toContain("\x1b[?1004h");
+  expect(first.replay).toBeUndefined();
+  const after = late.frames.length;
+  view.onData(Buffer.from("\x1b]0;window"));
+  pane.registry.sight(late, "p").write("\x1b[I", true);
+  jest.advanceTimersByTime(ATTACH_STREAM_COALESCE_MS * 2);
+  const received = () => coreOutput(late.frames.slice(after));
+  expect(received().map(frame => frame.data).join("")).toBe("\x1b]0;window");
+  view.onData(Buffer.from(" title\x07"));
+  jest.advanceTimersByTime(ATTACH_STREAM_COALESCE_MS * 2);
+  expect(received().map(frame => frame.data).join("")).toStartWith("\x1b]0;window title\x07\x1b]10;?");
+  const query = received().at(-1)!;
+  expect(query.data).not.toContain("\x1b[?1004h");
+  expect(query.writes).toBeUndefined();
+  expect(query.replay).toBeUndefined();
+});
+
+it("drains a late viewer independently and orders each resize before its repaint", async () => {
+  using pane = corePane();
+  await pane.join();
+  pane.data("first\x1b[?9001l");
+  const primary = pane.channel();
+  await pane.registry.terminalFrames.resize(pane.client, { type: "resize", pane_id: "p", cols: 87, rows: 25 });
+  const late = pane.viewer();
+  const credit = mock((_bytes: number) => {});
+  pane.open.mockResolvedValueOnce({ ...pane.reply, channel: { ...pane.reply.channel, credit } });
+  await pane.join(late, TERMINAL_ZSTD);
+  const view = pane.channel();
+  expect(view).not.toBe(primary);
+  view.onResize!(87, 25);
+  view.onData(Buffer.from("snapshot\x1b[?9001l"));
+  view.onData(Buffer.from("before"));
+  view.onData(Buffer.from("pending"));
+  await pane.registry.terminalFrames.resize(pane.client, { type: "resize", pane_id: "p", cols: 90, rows: 30 });
+  expect(pane.client.frames.at(-1)).toMatchObject({ type: "pane-geometry", cols: 90, rows: 30 });
+  expect(late.frames.some(f => f.type === "pane-geometry" && f.cols === 90)).toBe(false);
+  view.onResize!(90, 30);
+  view.onData(Buffer.from("new\x1b[?9001l"));
+  const frames = late.frames;
+  const resized = frames.findIndex(f => f.type === "pane-geometry" && f.cols === 90);
+  expect(frames[resized - 1]).toMatchObject({ type: "pty-data", data: "pending" });
+  expect(frames[resized + 1]).toMatchObject({ type: "pty-data", data: "new\x1b[?9001l", replay: true });
+  expect(frames.filter(f => f.type === "input-ready")).toHaveLength(1);
+  for (let i = 0; i < 8; i++) view.onData(Buffer.alloc(40 * 1024, 65));
+  expect(coreOutput(frames).at(-1)?.zstd).toBeDefined();
+  const granted = credit.mock.calls.length;
+  view.onData(Buffer.from("last"));
+  jest.advanceTimersByTime(ATTACH_STREAM_COALESCE_MS);
+  expect(credit).toHaveBeenCalledTimes(granted);
+  primary.onData(Buffer.from("independent"));
+  jest.advanceTimersByTime(ATTACH_STREAM_COALESCE_MS);
+  expect(coreOutput(pane.client.frames).at(-1)?.data).toBe("independent");
+  const flow = coreOutput(frames).at(-1)!.flow!;
+  pane.registry.terminalFrames["pty-ack"](late, { type: "pty-ack", pane_id: "p", ...flow });
+  expect(credit.mock.calls.length).toBeGreaterThan(granted);
+});
+
+it("retires a cancelled hc screen even if the channel opens after the same client has joined again", async () => {
+  using pane = corePane();
+  await cutCoreScreen(pane);
+  const late = pane.viewer();
+  const deferred = Promise.withResolvers<typeof pane.reply>();
+  pane.open.mockReturnValueOnce(deferred.promise);
+  await pane.join(late);
+  const cancelled = pane.channel();
+  pane.registry.terminalFrames.detach(late, { type: "detach", pane_id: "p" });
+  await pane.join(late);
+  const replacement = pane.channel();
+  deferred.resolve(pane.reply);
+  await deferred.promise;
+  cancelled.onData(Buffer.from("old\x1b[?9001l"));
+  cancelled.onClose(null);
+  replacement.onData(Buffer.from("replacement\x1b[?9001l"));
+  await Promise.resolve();
+  expect(pane.close).toHaveBeenCalledTimes(1);
+  expect(coreOutput(late.frames).map(frame => frame.data)).toEqual([coreAttach.CLEAR_HISTORY + "replacement\x1b[?9001l", expect.stringContaining("\x1b]10;?")]);
+  expect(late.frames.filter(f => f.type === "input-ready")).toHaveLength(1);
+});
+
+it("returns an hc viewer to the shared replacement paint on runtime recovery", async () => {
+  using pane = corePane();
+  const primary = await cutCoreScreen(pane);
+  const late = pane.viewer();
+  await pane.join(late);
+  const view = pane.channel();
+  view.onData(Buffer.from("old\x1b[?9001l"));
+  view.onData(Buffer.from("last"));
+  view.onData(Buffer.from(" words"));
+  view.onClose({ reason: "connection_lost" });
+  await pane.replace(primary);
+  pane.data("recovered\x1b[?9001l");
+  expect(late.frames.filter(f => f.type === "error")).toEqual([]);
+  expect(coreOutput(late.frames).map(frame => frame.data).join("")).toContain("last words");
+  expect(coreOutput(late.frames).at(-1)?.data).toContain("recovered");
+  expect(late.frames.filter(f => f.type === "input-ready").map(f => f.ready !== false)).toEqual([true, false, true]);
+});
+
+for (const first of ["primary", "observer"]) {
+  it(`keeps the last line when the ${first} receives the program's exit first`, async () => {
+    using pane = corePane();
+    const primary = await cutCoreScreen(pane);
+    const late = pane.viewer();
+    await pane.join(late);
+    const view = pane.channel();
+    view.onData(Buffer.from("snapshot\x1b[?9001l"));
+    const exit = { reason: "exited", exit_code: 0, signal: null, finished_ms: 1 };
+    if (first === "primary") pane.removePane(primary, exit);
+    else {
+      view.onData(Buffer.from("last line"));
+      view.onClose(exit);
+    }
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(late.frames.some(f => f.type === "error" || f.type === "pty-exit")).toBe(false);
+    if (first === "primary") {
+      view.onData(Buffer.from("last line"));
+      view.onClose(exit);
+    } else pane.removePane(primary, exit);
+    await pane.client.exited;
+    expect(coreOutput(late.frames).at(-1)?.data).toBe("last line");
+    expect(late.frames.at(-1)).toMatchObject({ type: "pty-exit", code: 0 });
+    expect(late.frames.some(f => f.type === "error")).toBe(false);
+  });
+}
+
+it("a stalled observer cannot hold the terminal past its recovery deadline", async () => {
+  using pane = corePane();
+  const primary = await cutCoreScreen(pane);
+  const late = pane.viewer();
+  await pane.join(late);
+  const view = pane.channel();
+  pane.removePane(primary, { reason: "signaled", exit_code: null, finished_ms: 1 });
+  view.onData(Buffer.from("last paint\x1b[?9001l"));
+  expect(late.frames.some(f => f.type === "input-ready" && f.ready !== false)).toBe(false);
+  jest.advanceTimersByTime(5_000);
+  expect(late.frames.at(-1)).toMatchObject({ type: "pty-exit" });
+  expect(coreOutput(late.frames).at(-1)?.data).toContain("last paint");
+});
+
+it("a failed private screen offers retry without exposing the cut tail or ending the existing terminal", async () => {
+  using pane = corePane();
+  const primary = await cutCoreScreen(pane);
+  pane.open.mockRejectedValueOnce(new Error("could not observe"));
+  const late = pane.viewer();
+  await pane.join(late);
+  await Promise.resolve();
+  expect(late.frames.some(frame => frame.type === "pty-data" || (frame.type === "input-ready" && frame.ready !== false))).toBe(false);
+  expect(late.frames.at(-1)).toMatchObject({ type: "error", code: "terminal_screen_unavailable" });
+  expect(late.data.attached.has("p")).toBe(false);
+  primary.onData(Buffer.from("still here"));
+  jest.advanceTimersByTime(ATTACH_STREAM_COALESCE_MS);
+  expect(coreOutput(pane.client.frames).at(-1)?.data).toBe("still here");
+});
 
 /** Past the first paint: the frames from here on are live output. */
 function streaming(pane: ReturnType<typeof corePane>) {

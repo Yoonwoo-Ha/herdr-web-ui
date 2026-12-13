@@ -154,7 +154,9 @@ export interface CoreAttachOptions {
   onData: (data: string, source?: "display-query") => void;
   /** hc's first paint is all in onData now (its PAINT_END came): what follows is the program's live output */
   onPaintEnd: () => void;
-  onExit: (code: number | null) => void;
+  onExit: (code: number | null, terminalFinished?: boolean) => void;
+  /** A joiner's private output stream. The original channel still owns all typing and size changes. */
+  observer?: { onResize(cols: number, rows: number): void };
 }
 
 /**
@@ -182,10 +184,10 @@ export class CoreAttachSession {
    * `ESC[?1004h` with a focus report, so turning them on again for each focus-in made every focused
    * viewer answer the others' focus-in, endlessly (#2815).
    */
-  private readonly ask: (focusOn?: boolean) => void;
+  readonly askDisplay: (focusOn?: boolean) => void;
   private cols: number;
   private rows: number;
-  private readonly end: (code: number | null) => void;
+  private readonly end: CoreAttachOptions["onExit"];
   /**
    * The program's keyboard modes as hc's stream last said. The viewer's terminal learns them a link's round trip
    * later: a key typed in between was encoded in the old modes.
@@ -198,10 +200,11 @@ export class CoreAttachSession {
   /** an ask that came while hc's stream stood inside a sequence (whether it turns focus reports on), made once it ends */
   private askWaiting: boolean | null = null;
 
-  constructor(options: CoreAttachOptions) {
+  constructor(private readonly options: CoreAttachOptions) {
     this.cols = options.cols;
     this.rows = options.rows;
-    this.ask = (focusOn = false) => {
+    this.askDisplay = (focusOn = false) => {
+      if (this.closed) return;
       if (this.sequence !== "ground") this.askWaiting = (this.askWaiting ?? false) || focusOn;
       else options.onData((focusOn ? FOCUS_ON : "") + ASK_DISPLAY, "display-query");
     };
@@ -212,25 +215,44 @@ export class CoreAttachSession {
     let first = true;
     /** the stream's last bytes while the first paint lasts, as a PAINT_END split across hc's frames needs them */
     let paintTail: string | null = "";
-    this.end = (code) => {
+    this.end = (code, terminalFinished) => {
       if (ended) return;
       ended = true;
       this.closed = true;
       for (const { admission } of this.typed.splice(0)) admission.leave();
       const tail = decoder.decode();
       if (tail) options.onData(tail);
-      options.onExit(code);
+      options.onExit(code, terminalFinished);
       resolve();
     };
-    options.hc.open("terminal.attach", { terminal: options.terminal, cols: options.cols, rows: options.rows, history: TERMINAL_REPLAY_LINES }, {
+    const { observer } = options;
+    options.hc.open("terminal.attach", {
+      terminal: options.terminal, cols: options.cols, rows: options.rows, history: TERMINAL_REPLAY_LINES,
+      ...(observer && { observe: true, resize_notifications: true }),
+    }, {
       credit: "manual",
+      ...(observer && { onResize: (cols: number, rows: number) => {
+        if (this.closed) return;
+        paintTail = "";
+        observer.onResize(cols, rows);
+      } }),
       onData: (payload) => {
+        if (this.closed) return;
         this.owed += payload.length;
         this.settle();
         let text = decoder.decode(payload, { stream: true });
         this.trackCursorMode(text);
         this.sequence = sequenceAfter(this.sequence, text);
-        const painted = paintTail !== null && PAINT_ENDED.test(paintTail + text);
+        const end = paintTail === null ? null : PAINT_ENDED.exec(paintTail + text);
+        const painted = end !== null;
+        // A channel frame can contain the end of the paint and live bytes.
+        // Do not discard a live clipboard event as part of the joiner's replay.
+        let after = "";
+        if (observer && end) {
+          const boundary = end.index + end[0].length - (paintTail?.length ?? 0);
+          after = text.slice(boundary);
+          text = text.slice(0, boundary);
+        }
         if (paintTail !== null) paintTail = painted ? null : (paintTail + text).slice(-PAINT_END.length);
         if (text && first) {
           first = false;
@@ -240,19 +262,25 @@ export class CoreAttachSession {
         // insert right after FOCUS_OFF so a trailing incomplete escape sequence at a 16 KiB chunk boundary stays intact
         if (text) options.onData(text.includes(FOCUS_OFF) ? text.replaceAll(FOCUS_OFF, FOCUS_OFF + FOCUS_ON) : text);
         if (painted) options.onPaintEnd();
+        if (after && !this.closed) options.onData(after.includes(FOCUS_OFF) ? after.replaceAll(FOCUS_OFF, FOCUS_OFF + FOCUS_ON) : after);
         if (this.askWaiting !== null && this.sequence === "ground") {
           const focusOn = this.askWaiting;
           this.askWaiting = null;
-          this.ask(focusOn);
+          this.askDisplay(focusOn);
         }
       },
-      onClose: (reason) => this.end(typeof reason?.["exit_code"] === "number" ? reason["exit_code"] : null),
+      onClose: (reason) => this.end(typeof reason?.["exit_code"] === "number" ? reason["exit_code"] : null,
+        reason != null && "finished_ms" in reason),
     }).then(({ channel }) => {
       if (this.closed) {
         void channel.close().then(() => this.end(null));
         return;
       }
       this.channel = channel;
+      if (observer) {
+        this.settle();
+        return;
+      }
       const queued = this.typed.splice(0);
       try {
         if (this.cols !== options.cols || this.rows !== options.rows) channel.resize(this.cols, this.rows);
@@ -260,7 +288,7 @@ export class CoreAttachSession {
         this.settle();
         this.report();
         // the viewer's terminal answers through write(), as it answered `hc attach`
-        this.ask(true);
+        this.askDisplay(true);
       } catch (error) {
         // a line that broke under the first writes: the session ends as on any lost line
         console.error(`herdr-core attach for ${options.terminal} failed as it opened: ${error instanceof Error ? error.message : String(error)}`);
@@ -273,6 +301,15 @@ export class CoreAttachSession {
       // the old `hc attach` printed why in the pane; the server log is where it goes now
       console.error(`herdr-core attach for ${options.terminal} failed: ${error instanceof Error ? error.message : String(error)}`);
       this.end(null);
+    });
+  }
+
+  /** hc queues a snapshot and every subsequent byte on one channel. A separate
+   * terminal.read followed by the shared stream would have no common byte offset. */
+  observe(view: Pick<CoreAttachOptions, "onData" | "onPaintEnd" | "onExit"> & { onResize(cols: number, rows: number): void }): Pick<CoreAttachSession, "pause" | "resume" | "kill" | "exited" | "askDisplay"> {
+    return new CoreAttachSession({
+      hc: this.options.hc, terminal: this.options.terminal, cols: this.cols, rows: this.rows,
+      observer: view, onData: view.onData, onPaintEnd: view.onPaintEnd, onExit: view.onExit,
     });
   }
 
@@ -291,7 +328,7 @@ export class CoreAttachSession {
     this.report();
     for (const focused of focus) {
       this.channel?.focus(focused);
-      if (focused) this.ask();
+      if (focused) this.askDisplay();
     }
     if (!rest) return true;
     // a lone cursor key goes in the form the program reads now, whichever the viewer's terminal still believed in

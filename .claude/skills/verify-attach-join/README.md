@@ -1,9 +1,9 @@
 # Verify terminal attach and join
 
 This explorer checks what a viewer receives when it joins a shared terminal. Native herdr
-on Unix can repaint a truncated replay. The hc run records the limit of a backend without
-that repaint; it does not weaken the CLI check. `scripts/verify-attach-join.ts` prints how to run
-it when the pinned code changes; each run's verdict is `expected` in `check.ts`.
+on Unix can repaint a truncated replay. On hc a read-only channel supplies a fresh screen
+and the live output that follows it. `scripts/verify-attach-join.ts` prints the instructions
+for checking a changed source file. Each run's verdict is `expected` in `check.ts`.
 
 ## What runs
 
@@ -65,15 +65,17 @@ the CLI bridge's response to a modeled SIGWINCH redraw, not a particular termina
 operating system. Each payload is one logical chunk. A search stops at the first violation and
 prints the executed prefix; it need not be a shortest path.
 
-## Known limit: hc truncated replay
+## Fresh screens on hc
 
-A program that draws a title on row one and then updates only row two pushes the title out of the
-128 KiB replay tail, so B, joining later, receives only the tail. `CoreAttachSession.winch()` does
-not repaint, because a same-size resize could take the grid from its current operator.
-`limit-hc-truncated-replay` exits 0 only when `TruncatedReplayRepainted` breaks; once hc gives a
-joiner a repaint or a fresh first paint, it stops breaking and moves into the passing runs.
-`repaint` requires ATT-5 to hold on the CLI PTY path, and `repaint-recovery` when a replacement
-stream supplies a fresh first paint.
+A program draws a title on row one and then updates only row two until the title falls out
+of the 128 KiB replay. In `hc-repaint`, B must receive the stationary title from the first
+paint of a read-only channel on the same terminal. A keeps its original view. The fixture
+models the screen separately from the retained bytes. Only a typing viewer counts as a
+PTY start. The observing channel has no input, focus or resize methods.
+
+`broken-hc-tail` disables that channel and must lose the title. `repaint` still checks the
+native CLI redraw. `repaint-recovery` also covers a replacement stream supplying a new paint.
+The live hc tests repeat the stationary-cell case with real main and alternate screens.
 
 ## A new trace
 

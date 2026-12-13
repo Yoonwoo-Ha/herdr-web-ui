@@ -134,7 +134,15 @@ describe.skipIf(!bin)("hc client against a real hc", () => {
     const attached = await hc.call("terminal.get", { terminal: record.address });
     expect([attached.cols, attached.rows]).toEqual([80, 24]);
 
+    const sizes: string[] = [];
+    const observer = await hc.open("terminal.attach", { terminal: record.address, cols: 80, rows: 24, observe: true, resize_notifications: true }, {
+      onData: () => {}, onClose: () => {},
+      onResize: (cols, rows) => { sizes.push(`${cols}x${rows}`); wake(); },
+    });
+    expect(observer.result.resize_notifications).toBe(true);
     attach.channel.resize(100, 30);
+    await until("observer resize", () => sizes.includes("100x30"));
+    await observer.channel.close();
     await until("resize", () => events.some((event) => event.type === "size" && event.terminal === record.address && event.data?.["cols"] === 100));
     const resized = await hc.call("terminal.get", { terminal: record.address });
     expect([resized.cols, resized.rows]).toEqual([100, 30]);

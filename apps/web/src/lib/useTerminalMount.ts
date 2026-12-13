@@ -366,6 +366,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         cancelCopy: () => output.cancelCopy(),
         reserveCopy: (pane) => output.reserveCopy(pane),
         mayReserveCopy: () => output.mayReserveCopy(),
+        onOutputGrid: (kind, apply) => output.onOutputGrid(kind, apply),
         writeOutput: (data, replay, done, view, acknowledge, mode) => output.writeOutput(data, replay, done, view, acknowledge, mode),
         watchedPrompt: (pane) => output.watchedPrompt(pane),
         showSecret: (pane, prompt) => output.showSecret(pane, prompt),

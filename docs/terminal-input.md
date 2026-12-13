@@ -83,6 +83,13 @@ the existing RPC input path. Legacy unattached mirror input remains serialized w
 Clients talking to an older bridge use its first output, after capabilities are known, as the
 compatibility signal. A screen frame alone does not establish readiness on a new bridge.
 
+On herdr-core, the host can replay the original output to a new viewer while it still has
+the entire stream at one terminal size. Once the replay buffer has wrapped or the terminal
+has changed size, the host opens a read-only channel to that same terminal for the viewer.
+The channel delivers the current screen first, then live changes in order. The host announces
+`input-ready` after that first paint. Input and size control stay on the shared attachment.
+Closing the viewer closes its read-only channel.
+
 A client that joins an attachment whose stream ended after it was ready (the replacement attach has
 not taken yet) first gets `{type:"output-recovering", pane_id}`, then the retained replay, and no
 `input-ready`. The client treats that replay as the screen from before: it does not present it as

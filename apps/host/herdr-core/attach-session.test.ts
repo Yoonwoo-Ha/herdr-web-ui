@@ -30,7 +30,7 @@ class FakeCore implements HcTransport {
   private heldReply: (() => void) | null = null;
 
   /** `paintFirst`: the first paint goes out before the attach's reply, as hc's writer may send it. */
-  constructor(private readonly options: { paintFirst?: string; holdReply?: boolean; answerClose?: boolean; features?: readonly string[]; confirmAutomatic?: boolean } = {}) {
+  constructor(private readonly options: { paintFirst?: string; holdReply?: boolean; answerClose?: boolean; features?: readonly string[]; confirmAutomatic?: boolean; resizeNotifications?: boolean } = {}) {
     this.readable = new ReadableStream({ start: (controller) => { this.controller = controller; } });
   }
 
@@ -59,6 +59,10 @@ class FakeCore implements HcTransport {
 
   output(text: string): void {
     this.controller.enqueue(encodeFrame(CHANNEL, FRAME_DATA, text));
+  }
+
+  geometry(cols: number, rows: number): void {
+    this.controller.enqueue(encodeFrame(CHANNEL, FRAME_RESIZE, Uint8Array.of(cols, cols >> 8, rows, rows >> 8)));
   }
 
   end(reason: Record<string, unknown>): void {
@@ -93,7 +97,7 @@ class FakeCore implements HcTransport {
     this.asked.resolve();
     if (this.options.paintFirst) this.output(this.options.paintFirst);
     const reply = () => {
-      this.controller.enqueue(encodeFrame(0, FRAME_DATA, JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { channel: CHANNEL, ...(this.options.confirmAutomatic ? { automatic_input: true } : {}) } })));
+      this.controller.enqueue(encodeFrame(0, FRAME_DATA, JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { channel: CHANNEL, resize_notifications: this.options.resizeNotifications, ...(this.options.confirmAutomatic ? { automatic_input: true } : {}) } })));
       queueMicrotask(() => this.answered.resolve());
     };
     if (this.options.holdReply) {
@@ -137,6 +141,52 @@ async function attachedProgram() {
 }
 
 describe("CoreAttachSession", () => {
+  it("observes hc resize boundaries and separates the first live bytes without claiming the grid", async () => {
+    const core = new FakeCore({ holdReply: true, resizeNotifications: true });
+    const events: string[] = [];
+    const done = Promise.withResolvers<void>();
+    const view = new CoreAttachSession({
+      hc: new HcConnection(() => core), terminal: "t3", cols: 80, rows: 24,
+      observer: { onResize: (cols, rows) => events.push(`${cols}x${rows}`) },
+      onData: text => { events.push(text); if (text === "live") done.resolve(); },
+      onPaintEnd: () => events.push("painted"), onExit() {},
+    });
+    try {
+      await core.askedAttach;
+      expect(core.attachParams).toMatchObject({ observe: true, resize_notifications: true, history: TERMINAL_REPLAY_LINES });
+      core.geometry(300, 33);
+      core.output("first\x1b[?9001l");
+      core.reply();
+      await core.attached;
+      core.geometry(82, 25);
+      core.output("next\x1b[?90");
+      core.output("01hlive");
+      await done.promise;
+      expect(events).toEqual(["300x33", CLEARED + "first\x1b[?9001l", "painted", "82x25", "next\x1b[?90", "01h", "painted", "live"]);
+      for (const kind of [FRAME_RESIZE, FRAME_FOCUS, FRAME_DATA, FRAME_FACTS]) expect(core.of(kind)).toHaveLength(0);
+    } finally { view.kill(); await view.exited; }
+  });
+
+  for (const grant of [false, undefined]) {
+    it(`refuses a queued observer paint when resize_notifications is ${grant}`, async () => {
+      const core = new FakeCore({ paintFirst: "first\x1b[?9001l", ...(grant !== undefined && { resizeNotifications: grant }) });
+      const events: string[] = [];
+      const painted = Promise.withResolvers<void>();
+      const view = new CoreAttachSession({
+        hc: new HcConnection(() => core), terminal: "t3", cols: 80, rows: 24,
+        observer: { onResize: () => events.push("resized") },
+        onData: text => events.push(text),
+        onPaintEnd: () => { events.push("painted"); painted.resolve(); },
+        onExit: () => events.push("exit"),
+      });
+      try {
+        await Promise.race([view.exited, painted.promise]);
+        expect(events).toEqual(["exit"]);
+        expect(core.of(FRAME_CLOSE)).toHaveLength(1);
+      } finally { view.kill(); await view.exited; }
+    });
+  }
+
   it("attaches at the viewer's grid with its history, and types what was written before hc answered, in order", async () => {
     const { core, session } = attach();
     session.write("a");

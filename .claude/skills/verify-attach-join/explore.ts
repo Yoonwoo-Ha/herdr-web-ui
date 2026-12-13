@@ -145,7 +145,11 @@ async function replay(p: Fixture, path: readonly Event[], c: Case, trace: Event[
   } else if (drawn) {
     const cut = path.indexOf("B") > path.indexOf("Y");
     if (cut) {
-      exact(data(p, "B").some(f => f.replay && f.data.length >= 128 * 1024), "truncated replay branch not reached");
+      const tail = data(p, "B").some(f => f.replay && f.data.length >= 128 * 1024);
+      if (c.backend === "hc" && p.observed) {
+        exact(!tail && p.observed === 1, "joiner received both the stale tail and the new paint");
+        exact(bytes(p, "A").split(header).length === (scenario === "repaint" ? 2 : 3), "the original viewer received the joiner's paint");
+      } else exact(tail, "truncated replay branch not reached");
       const ready = p.viewers.B.frames.filter(f => f.type === "input-ready").at(-1);
       exact(ready !== undefined && ready.ready !== false, "no ready viewer at quiescence");
       demand("TruncatedReplayRepainted", bytes(p, "B").includes(header), "row one absent at quiescence");
@@ -160,7 +164,7 @@ const both = (scenario: Scenario): Case[] => (["cli", "hc"] as const).map(backen
 const creates = both("create").flatMap(c => [true, false].flatMap(watch => (["A", "B"] as const).map(actor => ({ ...c, watch, actor }))));
 export const suites = {
   create: creates, failure: both("failure"), stream: both("stream"), recovery: both("recovery"),
-  repaint: [{ scenario: "repaint", backend: "cli" }], "limit-hc-truncated-replay": [{ scenario: "repaint", backend: "hc" }],
+  repaint: [{ scenario: "repaint", backend: "cli" }], "hc-repaint": [{ scenario: "repaint", backend: "hc" }],
   "repaint-recovery": both("repaint-recovery"),
   "repaint-held": [{ scenario: "repaint-held", backend: "cli" }],
   mixed: both("mixed").flatMap(c => (["A", "B"] as const).map(actor => ({ ...c, actor }))),

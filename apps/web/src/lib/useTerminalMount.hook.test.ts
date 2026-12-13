@@ -5,6 +5,86 @@ import { viewRows } from "./terminalScreen.ts";
 import { dispatchTouch, PANE, terminalMountHarness, type LayoutBox } from "./useTerminalMount.fixture.ts";
 import { predictionStatus } from "./predictionStatus.ts";
 
+describe("useTerminalMount pane geometry", () => {
+  const { mountTerminal } = terminalMountHarness();
+
+  it("parses queued observer output on the old grid and the repaint on the new grid", async () => {
+    const { term, ws, deps } = await mountTerminal({ cols: 80, rows: 24, deps: { observeRef: { current: true } } });
+    const parsed: number[][] = [];
+    const settled: number[] = [];
+    deps.onInputRowFrameRef.current = () => settled.push(term.cols);
+    await new Promise<void>((resolve) => {
+      term.onWriteParsed(() => {
+        parsed.push([term.cols, viewRows(term).cursorX]);
+        if (parsed.length === 3) resolve();
+      });
+      ws.receive({ type: "pty-data", pane_id: PANE, data: "\x1b[1;70H" });
+      ws.receive({ type: "pty-data", pane_id: PANE, data: "\x1b[1;75H" });
+      ws.receive({ type: "pane-geometry", pane_id: PANE, cols: 40, rows: 24 });
+      ws.receive({ type: "pty-data", pane_id: PANE, data: "\x1b[1;70H", replay: true });
+    });
+    expect(parsed).toEqual([[80, 69], [80, 74], [40, 39]]);
+    expect(settled).toEqual([40]);
+  });
+
+  it.each([80, 100])("settles only fresh output after a queued observer resize and a return or promotion to %d columns", async (cols) => {
+    const { term, ws, deps } = await mountTerminal({ cols: 80, rows: 24, deps: { observeRef: { current: true } } });
+    const settled: [number, boolean][] = [];
+    deps.onInputRowFrameRef.current = () => settled.push([viewRows(term).cursorX, deps.frameGateRef.current.reflowing]);
+    const geometry = (cols: number) => ws.receive({ type: "pane-geometry", pane_id: PANE, cols, rows: 24 });
+    const paint = (column: number) => ws.receive({
+      type: "pty-data", pane_id: PANE, data: `\x1b[?2026h\x1b[1;${column}H\x1b[?2026l`, flow: { stream_id: "s", offset: column },
+    });
+    await new Promise<void>((resolve) => {
+      let writes = 0;
+      term.onWriteParsed(() => { if (++writes === 5) resolve(); });
+      paint(1);
+      if (cols === 80) {
+        paint(2);
+        geometry(40);
+        paint(3);
+      } else {
+        geometry(40);
+        paint(2);
+        paint(3);
+        deps.fitRef.current!.fit = () => term.resize(100, 24);
+        ws.receive({ type: "role-ack", mode: "interact" });
+        expect(term.cols).toBe(100);
+      }
+      geometry(cols);
+      paint(4);
+      geometry(cols);
+      paint(5);
+    });
+    expect(ws.sent.filter(frame => frame.type === "pty-ack").map(frame => frame.offset)).toEqual([1, 2, 3, 4, 5]);
+    expect(settled).toEqual([[3, true], [4, false]]);
+  });
+
+  it("does not settle old output as a redraw after a local fit and its echo", async () => {
+    const { term, ws, deps } = await mountTerminal({ cols: 80, rows: 24 });
+    const settled: number[] = [];
+    deps.onInputRowFrameRef.current = () => settled.push(term.cols);
+    await new Promise<void>((resolve) => {
+      let writes = 0;
+      term.onWriteParsed(() => { if (++writes === 2) resolve(); });
+      ws.receive({ type: "pty-data", pane_id: PANE, data: "old" });
+      ws.receive({ type: "pty-data", pane_id: PANE, data: " frame" });
+      term.resize(40, 24);
+      ws.receive({ type: "pane-geometry", pane_id: PANE, cols: 40, rows: 24 });
+    });
+    expect(settled).toEqual([]);
+  });
+
+  it("drops the queued grid with its retired output", async () => {
+    const { term, ws, deps } = await mountTerminal({ cols: 80, rows: 24, deps: { observeRef: { current: true } } });
+    ws.receive({ type: "pty-data", pane_id: PANE, data: "old" });
+    ws.receive({ type: "pane-geometry", pane_id: PANE, cols: 40, rows: 24 });
+    deps.retireOutputRef.current();
+    await new Promise<void>((resolve) => term.write("", resolve));
+    expect(term.cols).toBe(80);
+  });
+});
+
 describe("useTerminalMount follow-cursor typing re-engagement (#3329)", () => {
   const { mountTerminal, flushRaf } = terminalMountHarness();
 
@@ -347,7 +427,9 @@ describe("useTerminalMount follow-cursor typing re-engagement (#3329)", () => {
 
   it("another client sizing the pane ends the epoch, and the status names the other viewer", async () => {
     const { term, ws, shown } = await confirmedLine();
-    await act(async () => { ws.receive({ type: "pane-geometry", pane_id: PANE, cols: term.cols - 10, rows: term.rows }); });
+    const cols = term.cols;
+    await act(async () => { ws.receive({ type: "pane-geometry", pane_id: PANE, cols: cols - 10, rows: term.rows }); });
+    expect(term.cols).toBe(cols);
     term.refresh();
     flushRaf();
     expect(shown()[1]).toEqual([]);

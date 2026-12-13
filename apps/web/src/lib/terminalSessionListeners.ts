@@ -4,6 +4,7 @@ import { fitLineHeight } from "./terminalLineHeight.ts";
 import { adoptPaneGrid } from "./terminalViewport.ts";
 import { VIEW_BUFFER_MAX, inUse, releaseViews } from "./paneTerminalShared.ts";
 import { herdrUiKnown, loadHerdrUi } from "./herdrUi.ts";
+import type { FrameStamp } from "./inputRow.ts";
 import type { TerminalMount } from "./terminalMountContext.ts";
 
 /**
@@ -20,6 +21,11 @@ export function createSessionListeners(m: TerminalMount) {
   const { host, term, fit, fold, session, socket, secretScreen, promptReads, waitList, syncInputViewport, adopted, followCursor, keyboardHolds, fitted, cancelCopy, writeOutput, watchedPrompt, showSecret, syncHistory, invalidateArrowModes, recovery, failResume, noteInputReady, refit, resume } = m;
   const { baseFontRef, cancelTouchRef, chatMountedRef, chatOutputRef, chatDeltaRef, chatViewRef, clearModifiers, commitPendingText, draftHeldForRef, draftPaneRef, fixedGridRef, frameGateRef, heldRef, modifyOtherKeysRef, observeRef, onChatSuggestion, onInputRowFrameRef, onRoleAckRef, onServerMessageRef, outputTargetRef, paneRef, pendingEpochRef, pendingScopeRef, presentedRef, reattachRef, redrawGreeting, releasedRef, retireOutputRef, secretRef, setChatInvalidation, setChatRefresh, setChatSent, setConnected, setConversationPushes, setDraft, setEnded, setHeld, setInputError, setInputReady, setObserving, setOutputError, setOutputReady, setParsedTarget, setUnsupported, setWatching, sharedGridRef, sizesPty, stalledRef, t, tRef, watchingRef } = m.deps;
   let rereadHerdrUi = false;
+  let failedScreen: string | null = null;
+  let gridRevision = 0;
+  const syncStdin = (): void => {
+    term.options.disableStdin = observeRef.current || heldRef.current || failedScreen === outputTargetRef.current;
+  };
   /** the stream the pane's output comes in now (`flow.stream_id`), and every stream seen: a frame of an older one is no live output */
   let outputStream: string | undefined;
   const streams = new Set<string>();
@@ -49,11 +55,14 @@ export function createSessionListeners(m: TerminalMount) {
       if ("pane_id" in message && message.pane_id !== undefined && message.pane_id !== paneRef.current) return;
       if ((message.type === "features" || message.type === "snapshot") && syncHistory() && inUse()) refit();
       if ((message.type === "features" || message.type === "snapshot") && paneRef.current !== null && secretRef.current !== null) showSecret(paneRef.current, secretRef.current);
-      if (message.type === "snapshot" && stalledRef.current) {
+      if ((message.type === "snapshot" && stalledRef.current)
+        || (message.type === "input-ready" && message.ready !== false && failedScreen === outputTargetRef.current
+          && socket.connected && !releasedRef.current && term.failure === null)) {
+        failedScreen = null;
         stalledRef.current = false;
         setOutputError(null);
         setEnded(false);
-        term.options.disableStdin = observeRef.current || heldRef.current;
+        syncStdin();
       }
       // A provisional watch must not strand an initial/reconnected pane on an older bridge.
       if (message.type === "snapshot" && m.deferredAttach && !socket.canWatch()) resume();
@@ -100,12 +109,18 @@ export function createSessionListeners(m: TerminalMount) {
         const generation = m.outputGeneration;
         const lifetime = recovery.lifetime;
         const target = outputTargetRef.current;
+        const receivedGrid = gridRevision;
         const gridMatches = (): boolean => {
+          if (receivedGrid !== gridRevision) return false;
           const shared = sharedGridRef.current;
           return shared === null || (shared.cols === term.cols && shared.rows === term.rows);
         };
-        const stamp = frameGateRef.current.enqueue(message.data, gridMatches());
-        writeOutput(message.data, message.replay === true, () => {
+        const data = message.data;
+        let stamp: FrameStamp;
+        m.onOutputGrid("stamp", () => {
+          if (generation === m.outputGeneration) stamp = frameGateRef.current.enqueue(data, gridMatches());
+        });
+        writeOutput(data, message.replay === true, () => {
           if (m.disposed) return;
           term.noteOutputParsed(seq);
           if (paneRef.current !== owner || generation !== m.outputGeneration) {
@@ -147,7 +162,7 @@ export function createSessionListeners(m: TerminalMount) {
               readPrompt();
             }
           }
-          term.options.disableStdin = observeRef.current || heldRef.current;
+          syncStdin();
           if (frameSettled) {
             onInputRowFrameRef.current();
             if (typeof __HERDR_TEST_HOOKS__ === "boolean" && __HERDR_TEST_HOOKS__ && stamp.synchronized && message.flow) {
@@ -184,13 +199,17 @@ export function createSessionListeners(m: TerminalMount) {
       } else if (message.type === "attach-resumed") {
         if (message.pane_id === paneRef.current) {
           setHeld(false);
-          term.options.disableStdin = observeRef.current;
+          syncStdin();
         }
       } else if (message.type === "pty-exit") {
         // an ended pane takes no input: a file dropped on it must not upload and paste either
         // held input stays: the server also says pty-exit when herdr restarts or an attach fails,
         // and the same pane comes back; only the user sends or discards it
-        if (message.pane_id === paneRef.current) { setEnded(true); term.options.disableStdin = true; }
+        if (message.pane_id === paneRef.current) {
+          failedScreen = null;
+          setEnded(true);
+          term.options.disableStdin = true;
+        }
       } else if (message.type === "role-ack") {
         // the server is the authority on the role; only after this ack may an
         // interact client reclaim the shared grid it stopped owning (a tab out of use
@@ -209,7 +228,7 @@ export function createSessionListeners(m: TerminalMount) {
         }
         setObserving(nowObserving);
         syncInputViewport();
-        term.options.disableStdin = nowObserving || heldRef.current;
+        syncStdin();
         onRoleAckRef.current?.(message.mode);
         const fitting = paneRef.current && socket.offersWindowsFit(paneRef.current);
         if (!nowObserving && (!fixedGridRef.current || (promoted && fitting)) && !chatViewRef.current && inUse() && !keyboardHolds(true)) {
@@ -249,13 +268,23 @@ export function createSessionListeners(m: TerminalMount) {
         const before = sharedGridRef.current;
         sharedGridRef.current = { cols: message.cols, rows: message.rows };
         // the pty took a new size: herdr may draw the old screen reflowed before the agent redraws (lib/inputRow.ts FrameGate)
-        if (!message.fixed && before !== null && (before.cols !== message.cols || before.rows !== message.rows)) frameGateRef.current.reflowed();
-        const drives = !adopted() && !chatViewRef.current;
-        if (drives && m.keyboardHeld) m.heldForce = true;
-        if (!adoptPaneGrid(term, message, wasFixed, drives && !m.keyboardHeld)) return;
-        m.panned = false;
-        fold.sync();
-        followCursor();
+        if (before !== null && (before.cols !== message.cols || before.rows !== message.rows)) {
+          gridRevision++;
+          if (!message.fixed) frameGateRef.current.reflowed();
+        }
+        const drives = () => !adopted() && !chatViewRef.current;
+        if (drives() && m.keyboardHeld) m.heldForce = true;
+        const generation = m.outputGeneration;
+        const applyGrid = () => {
+          if (generation !== m.outputGeneration || !adoptPaneGrid(term, message, wasFixed, drives() && !m.keyboardHeld)) return false;
+          m.panned = false;
+          fold.sync();
+          followCursor();
+          return true;
+        };
+        if (drives() && !m.keyboardHeld) {
+          if (!applyGrid()) return;
+        } else m.onOutputGrid("resize", applyGrid);
       } else if (message.type === "error") {
         if (message.code === "input_not_ready" || message.code === "input_failed") {
           if (message.pane_id === paneRef.current) setInputError(message.message);
@@ -274,6 +303,7 @@ export function createSessionListeners(m: TerminalMount) {
         if (message.code === "attach_failed") {
           if (message.pane_id !== undefined && message.pane_id !== paneRef.current) return;
           invalidateArrowModes();
+          failedScreen = null;
           setOutputError(t("herdr could not be started on the server, so this terminal cannot attach. Put herdr on the server's PATH or set OVIS_HERDR_BIN to its full path."));
           setEnded(true);
           term.options.disableStdin = true;
@@ -283,15 +313,19 @@ export function createSessionListeners(m: TerminalMount) {
         if (message.code === "terminal_unsupported") {
           if (message.pane_id !== undefined && message.pane_id !== paneRef.current) return;
           invalidateArrowModes();
+          failedScreen = null;
           setUnsupported(true);
           term.options.disableStdin = true;
           setConnected(socket.connected);
           return;
         }
-        if (message.code === "output_stalled" || message.code === "attach_conflict") {
+        if (message.code === "output_stalled" || message.code === "attach_conflict" || message.code === "terminal_screen_unavailable") {
+          if (message.pane_id !== undefined && message.pane_id !== paneRef.current) return;
           invalidateArrowModes();
-          if (message.code === "output_stalled") stalledRef.current = true;
-          setOutputError(message.message);
+          stalledRef.current = message.code === "output_stalled";
+          failedScreen = message.code === "terminal_screen_unavailable" ? outputTargetRef.current : null;
+          setOutputError(message.code === "terminal_screen_unavailable"
+            ? t("This terminal could not be drawn. Reload the page to try again.") : message.message);
           setEnded(true);
           setConnected(false);
           term.options.disableStdin = true;
