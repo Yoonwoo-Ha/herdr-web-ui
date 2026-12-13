@@ -152,11 +152,13 @@ export async function handleRelayRequest(request: Request, pathname: string, con
         // a query string is refused for every relay control (updateRequestAllowed), so the flag travels as a header,
         // which another site cannot set without a preflight the PC never answers
         return reply(service.pairingLink({ localOnly: request.headers.get("x-ovis-local-only") === "1" }));
-      case RELAY_CONTROLS.close:
+      case RELAY_CONTROLS.close: {
         setRequestRoute("/api/relay/link/close");
-        // Automatic cleanup may name its own window. A stale close has no effect.
-        if (!service.approvals.closeWindow(request.headers.get("x-ovis-window") ?? undefined)) return fail("internal_error", "The pairing window is closed, but its saved state could not be cleared.", 500);
+        const target = request.headers.get("x-ovis-pairing-window");
+        const windowId = target === "current" ? undefined : target ?? request.headers.get("x-ovis-window") ?? undefined;
+        if (!service.approvals.closeWindow(windowId)) return fail("internal_error", "The pairing window is closed, but its saved state could not be cleared.", 500);
         return reply({ ok: true });
+      }
       case RELAY_CONTROLS.pairing: {
         setRequestRoute("/api/relay/pairing");
         const body = await readJsonObject(request);

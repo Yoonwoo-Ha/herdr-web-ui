@@ -9,6 +9,8 @@ import { importPublicKey, openClientSecureChannel } from "../../../packages/mux/
 import type { Transport } from "../../../packages/mux/relay-e2ee.ts";
 import { decodeOffer, validateOffer } from "../../../packages/mux/relay-offer.ts";
 import { GLOBAL_APP, GLOBAL_RELAY } from "../../../packages/protocol/relay-regions.ts";
+import { WINDOW_SECRET_HEADER } from "../../../packages/protocol/machines.ts";
+import { createHostClient } from "../../../packages/sdk/host.ts";
 import { normalizePairCode, PairCodeExpiredError, PairCodeGuest, splitPairCode } from "../../../packages/crypto/relay-pair-code.ts";
 import { PAIR_CLOSE } from "../../relay/pair-room.ts";
 import { offerFromCode } from "../../web/src/lib/relay/pairCode.ts";
@@ -618,6 +620,30 @@ it("closes the pairing window on request, and keeps it closed for the next start
   await f.restart();
   expect(f.service.approvals.windowOpen()).toBe(false);
   expect(await (await f.request("/link/close", "POST")).json()).toEqual({ ok: true });
+});
+
+it.each(["desktop cleanup", "desktop Stop waiting", "legacy header only"])("closes the right pairing window with %s", async (scenario) => {
+  const windowSecret = "desktop-launch-secret";
+  const f = await fixture(false, {}, { windowSecret });
+  await f.start();
+  const { access } = createHostClient({
+    fetch(path, init) {
+      const headers = new Headers(init?.headers);
+      headers.set("origin", f.base);
+      if (scenario === "legacy header only") headers.delete("x-ovis-pairing-window");
+      else headers.set(WINDOW_SECRET_HEADER, windowSecret);
+      return fetch(f.base + path, { ...init, headers });
+    },
+  });
+  const first = await access.requestRelayLink({ localOnly: true });
+  const next = await access.requestRelayLink({ localOnly: true });
+  expect(first.window_id).toBeDefined();
+  expect(next.window_id).toBeDefined();
+  await access.closeRelayLink(first.window_id);
+  expect(f.service.approvals.windowOpen()).toBe(true);
+  await access.closeRelayLink(scenario === "desktop Stop waiting" ? undefined : next.window_id);
+  expect(f.service.approvals.windowOpen()).toBe(false);
+  expect(f.service.approvals.localOnlyOpen()).toBe(false);
 });
 
 it("keeps the pairing window, local-only as it was opened, across a restart", async () => {

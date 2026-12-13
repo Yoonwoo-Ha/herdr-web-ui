@@ -254,7 +254,10 @@ export type { DevicePairedEvent, DevicePairedSeenEvent, DeviceRemovedEvent, Pair
  *  POST   /api/relay/link                -> { url, window_id }; a pairing link without a code, for pairing by comparing
  *         digits (docs/relay.md); 409 relay_off while off
  *  POST   /api/relay/link/close          -> { ok: true }; ends the current window and declines its comparisons.
- *         With `x-ovis-window: <window_id>`, a stale close does nothing. From this PC only (403 through the relay).
+ *         `x-ovis-pairing-window: <window_id>` closes only that window. A stale ID does nothing.
+ *         `x-ovis-pairing-window: current` explicitly stops waiting. Both take precedence over the legacy
+ *         `x-ovis-window` ID, which the desktop app overwrites with its launch secret. With neither header,
+ *         the current window closes. From this PC only (403 through the relay).
  *         500 internal_error when the saved window could not be cleared (closed until a restart)
  *  POST   /api/relay/pairing             -> { ok: true }; JSON { id, decision: "approve" | "decline" } for a phone
  *         waiting with the same digits (`relay-pairings` on /api/machines/events); 400 invalid_relay_pairing,

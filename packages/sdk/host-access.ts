@@ -157,7 +157,12 @@ export function createAccessRequests(http: HostHttp) {
 
   /** POST /api/relay/link/close: end the current pairing window, or only the named generation when supplied. */
   function closeRelayLink(windowId?: string): Promise<{ readonly ok: true }> {
-    return getJson<{ readonly ok: true }>("/api/relay/link/close", { method: "POST", headers: { "x-herdr-update": "1", ...(windowId === undefined ? {} : { "x-ovis-window": windowId }) } });
+    return getJson<{ readonly ok: true }>("/api/relay/link/close", { method: "POST", headers: {
+      "x-herdr-update": "1",
+      "x-ovis-pairing-window": windowId ?? "current",
+      // Older hosts close the current window unconditionally if the legacy ID is absent.
+      ...(windowId === undefined ? {} : { "x-ovis-window": windowId }),
+    } });
   }
 
   /** GET /api/relay/joins: local pairing requests. Only entries carrying digits are shown on this PC. */
