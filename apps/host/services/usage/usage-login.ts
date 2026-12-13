@@ -6,7 +6,7 @@ import type { UsageProviderId } from "../../../../packages/protocol/protocol.ts"
 import type { UsageLoginFollowed, UsageLoginPrompt, UsageLoginStarted } from "../../../../packages/protocol/usage-login.ts";
 import { knownUsageProviders } from "../../../../packages/protocol/usage.ts";
 import { paneClose, paneProcessInfo, sessionSnapshot, tabCreate, workspaceCreate } from "../../herdr/client.ts";
-import { admitted, ovisWriter, sendKeys, sendText } from "../../terminal/input-ledger.ts";
+import { ovisWriter, admitted, inputController } from "../../terminal/input-ledger.ts";
 import { loginPrompt, screenText, type PromptProvider } from "./usage-login-prompt.ts";
 import { homeBefore, loginAccount, type LoginAccount, type LoginTarget } from "./usage-login-account.ts";
 import { isSecureRequest, parseCookies } from "../access/auth.ts";
@@ -658,12 +658,12 @@ export class UsageLoginService {
           return undefined;
         }, async () => {
           const command = `${place || asDefault ? credentialHomePrefix(shell!, homeVariable, againHome) : ""}${shellCommandLine(shell!, executable, args)}`;
-          await sendText(ovisWriter("agent"), paneId, `${command}${shell === "cmd" ? " & exit" : "; exit $LASTEXITCODE"}`);
+          await inputController.sendText(ovisWriter("agent"), paneId, `${command}${shell === "cmd" ? " & exit" : "; exit $LASTEXITCODE"}`);
           unusedCredentialHome = null;
-          await sendKeys(ovisWriter("agent"), paneId, ["Enter"]);
+          await inputController.sendKeys(ovisWriter("agent"), paneId, ["Enter"]);
         });
       } else {
-        await sendText(ovisWriter("agent"), paneId, `${manual ? "printf 'Type /login in Claude to sign in.\\n'; " : ""}exec ${place || asDefault ? credentialHomePrefix("posix", homeVariable, againHome) : ""}${shellCommandLine("posix", executable, args)}\r`);
+        await inputController.sendText(ovisWriter("agent"), paneId, `${manual ? "printf 'Type /login in Claude to sign in.\\n'; " : ""}exec ${place || asDefault ? credentialHomePrefix("posix", homeVariable, againHome) : ""}${shellCommandLine("posix", executable, args)}\r`);
         unusedCredentialHome = null;
       }
       reserved = null;

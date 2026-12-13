@@ -8,6 +8,7 @@ import type { SessionHistoryResponse, SessionSnapshot } from "../../../../packag
 import { PiLabelParser } from "./pi-session-label.ts";
 import { PI_CHUNK_BYTES, PI_HEADER_DEADLINE_MS, PI_READ_DEADLINE_MS, PI_READERS, PiMetadataBusy, PiSessionReader } from "./pi-session-metadata.ts";
 import { listSessions, MAX_STATS, piSessionFolder } from "../../panes/session-history.ts";
+import { AgentController, SessionManager } from "../../core/index.ts";
 import { handleSessionHistoryRequest } from "../../routes/session-history-routes.ts";
 
 const roots: string[] = [];
@@ -1263,9 +1264,10 @@ describe("Pi stat-keyed streaming reader", () => {
     for (let n = 0; n < 20; n++) appendFileSync(f.file, block);
     appendFileSync(f.file, prompt("after twenty MiB") + name("large fixture"));
     const snapshot = async () => ({ workspaces: [{ workspace_id: "w" }], tabs: [{ workspace_id: "w", tab_id: "t", number: 1 }], panes: [{ tab_id: "t", cwd: process.cwd() }] }) as unknown as SessionSnapshot;
+    const agents = new AgentController({}, new SessionManager(() => "test"));
     const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (request) => {
       const url = new URL(request.url);
-      return url.pathname === "/ping" ? new Response("pong") : handleSessionHistoryRequest(request, url, { readOnly: false, stores: f.stores, snapshot });
+      return url.pathname === "/ping" ? new Response("pong") : handleSessionHistoryRequest(request, url, { agents, readOnly: false, stores: f.stores, snapshot });
     } });
     const origin = `http://127.0.0.1:${server.port}`;
     const url = `${origin}/api/sessions/history?workspace_id=w&agent=pi`;

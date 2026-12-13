@@ -935,6 +935,17 @@ export class ApprovalHub {
     if (dropped) this.saveLaunches();
   }
 
+  /** Capture the registration now. A failed launch may finish after another agent acquired this pane. */
+  launchCleanup(paneId: string): () => void {
+    for (const [digest, launch] of this.launches) {
+      if (launch.paneId !== paneId) continue;
+      return () => {
+        if (this.launches.get(digest) === launch && launch.paneId === paneId) this.forget(paneId);
+      };
+    }
+    return () => {};
+  }
+
   forgetPanes(): void {
     this.contexts.clear(); // No context-changed event for a pane of the old herdr.
     this.sessions.clear();

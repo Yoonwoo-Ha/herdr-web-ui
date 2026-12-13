@@ -110,6 +110,20 @@ const BEFORE_LISTED: Array<[string, (d: Pane) => void, string]> = [
   ["its pane's terminal restarted under its page", (d) => { d.opens(); d.delivery.holdPendingPane("p", RESTARTING); }, "input_not_ready"],
 ];
 
+it("does not publish a first message after the launch runtime changes during identity lookup", async () => {
+  const d = pane();
+  d.now.status = "idle";
+  let current = true;
+  const lookup = d.hold();
+  const asked = d.delivery.queueFirstMessage("p", "first words", "codex", connection(d), null, () => current);
+  await lookup.reached;
+  current = false;
+  lookup.release();
+  await expect(asked).rejects.toMatchObject({ code: "connect_failed" });
+  expect(d.delivery.pending.list(FIRST_MESSAGE_OWNER, "p")).toEqual([]);
+  expect(d.typed).toEqual([]);
+});
+
 it.each(BEFORE_LISTED)("holds a first message when %s while herdr was asked, before the message was listed", async (_what, happens, reason) => {
   const d = pane();
   d.now.member = false;

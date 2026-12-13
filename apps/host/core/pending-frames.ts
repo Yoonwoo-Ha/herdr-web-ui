@@ -104,6 +104,12 @@ export function createPendingFrames({ options, clients, attachments, serialize, 
         return;
       }
       const waits = message.delivery === "queue" || message.delivery === "hold";
+      if (message.expected_target !== undefined &&
+          (typeof message.expected_target !== "string" || !message.expected_target || message.agent_only !== true || waits
+            || message.clear_draft !== undefined || message.send_anyway !== undefined || message.resend_id !== undefined || message.command_key !== undefined)) {
+        result(false, "invalid_delivery", "A session target requires an immediate agent-only message");
+        return;
+      }
       if (message.command_key !== undefined && (typeof message.command_key !== "string" || !RECEIPT_RESUME_ID.test(message.command_key)
         || message.typed === true || message.resend_id !== undefined)) {
         result(false, "invalid_delivery", "Use a command key only for a chat draft, as a UUID");
@@ -267,6 +273,7 @@ export function createPendingFrames({ options, clients, attachments, serialize, 
           // And one sent after the terminal was typed into during that start would be pasted behind those words: it is accepted
           // and held, as what waited was.
           if (queuable && ((ompWaits.has(message.pane_id) && pending.waiting(message.pane_id)) || typedWhileOmpStarted(message.pane_id))) {
+            if (message.expected_target !== undefined) throw new HerdrError("agent_not_ready", "Wait for this agent to finish starting before sending.");
             if (way?.left) throw new HerdrError("pending_lease_lost", "This message's page left the pane while it waited its turn; nothing was typed");
             const lease = arrived ?? pendingLease(client, message.pane_id);
             const context = await pendingContext(client, message.pane_id, lease);
@@ -288,9 +295,11 @@ export function createPendingFrames({ options, clients, attachments, serialize, 
             const receiptText = identity === null ? undefined : piReceiptText(identity, framed.text);
             const piAnchor = identity === null ? null : await preparePiReceipt(message.pane_id, identity).catch(() => null);
             sendingAt = new Date().toISOString();
-            const turn = await submitText(message.pane_id, framed.text, framed.payload, arrivedAt, message.typed === true, () => authorizeSocket(client), message.clear_draft,
-              draftConfirmations.get(client)?.get(message.pane_id), message.send_anyway === true, agentOnly, message.resend_id !== undefined, afterWriteFailure,
-              ovisWriter("composer", client.data.connectionId));
+            const turn = await submitText(message.pane_id, framed.text, framed.payload, arrivedAt, message.typed === true, () => authorizeSocket(client), {
+              clearDraft: message.clear_draft, confirmation: draftConfirmations.get(client)?.get(message.pane_id),
+              sendAnyway: message.send_anyway === true, agentOnly, sendNow: message.resend_id !== undefined, afterWriteFailure,
+              writer: ovisWriter("composer", client.data.connectionId), expectedTarget: message.expected_target,
+            });
             // sent at once as a turn of Codex's thread: what is queued from here on waits for that turn's own end
             if (turn) behindCodexTurn(message.pane_id, turn.over);
             if (identity !== null && receiptText !== undefined) {

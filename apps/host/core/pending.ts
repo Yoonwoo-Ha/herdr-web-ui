@@ -17,7 +17,8 @@
  * pane after, so another session or process of the same kind gets none.
  */
 import { type CodexServers } from "../approvals/codex-servers.ts";
-import { AGENT_PICKER_MESSAGE, CLAUDE_DIALOG_POLL_MS, CLAUDE_DIALOG_WAIT_MS, claudeDialogClosed, closeMention, type createSubmitText, modelSwitchText, OMP_REPORT_POLL_MS, OMP_STARTUP_MS, ompStartingUntil, pendingFault, pendingIdentity, pendingText } from "./composer.ts";
+import { closeMention } from "../agents/common/command-driver.ts";
+import { AGENT_PICKER_MESSAGE, CLAUDE_DIALOG_POLL_MS, CLAUDE_DIALOG_WAIT_MS, claudeDialogClosed, type createSubmitText, modelSwitchText, OMP_REPORT_POLL_MS, OMP_STARTUP_MS, ompStartingUntil, pendingFault, pendingIdentity, pendingText } from "./composer.ts";
 import { type Client, connectionOf, send } from "./connections.ts";
 import { ATTACH_HELD_MESSAGE } from "./terminal-process.ts";
 import type { AttachmentView, TerminalSighting } from "./terminals.ts";
@@ -191,7 +192,7 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
     return book;
   };
   const requestFingerprint = (message: Frame<"submit">, agentOnly: boolean): string =>
-    new Bun.CryptoHasher("sha256").update(JSON.stringify([message.pane_id, message.text, message.payload, message.delivery ?? "immediate", agentOnly])).digest("hex");
+    new Bun.CryptoHasher("sha256").update(JSON.stringify([message.pane_id, message.text, message.payload, message.delivery ?? "immediate", agentOnly, message.expected_target])).digest("hex");
   const draftConfirmations = new WeakMap<Client, Map<string, { draft: string | null; identity: PendingIdentity; box?: string | null }>>();
 
   const codexTyped = new CodexDeliveries<{ identity: PendingIdentity | null; item?: PendingItem }>();
@@ -981,12 +982,15 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
    * connection of that id it is held from the start. Refused as a submit frame's text would be.
    * `requester` may be the request as askFirstMessage took it: then what happened since the request came counts too.
    */
-  async function queueFirstMessage(paneId: string, raw: string, kind: string, requester: string | null | FirstMessageAsk = null, launchedPid: number | null = null): Promise<PendingMessage> {
+  async function queueFirstMessage(paneId: string, raw: string, kind: string, requester: string | null | FirstMessageAsk = null, launchedPid: number | null = null, current = captureLifetime?.()): Promise<PendingMessage> {
     const text = pendingText(raw);
     const ask = typeof requester === "object" && requester !== null ? requester as Asked : askFirstMessage(requester) as Asked;
     ask.at(paneId);
     const page = ask.page;
-    const ended = (): void => { if (ask.fault?.code === PANE_GONE) throw new HerdrError(ask.fault.code, ask.fault.message); };
+    const ended = (): void => {
+      if (current && !current()) throw new HerdrError("connect_failed", "herdr changed before the first message could be queued");
+      if (ask.fault?.code === PANE_GONE) throw new HerdrError(ask.fault.code, ask.fault.message);
+    };
     const message = await serialize(paneId, async () => {
       ended();
       // bound to the terminal and the kind launched there, and to the process the launch left in front when

@@ -6,6 +6,7 @@ import * as client from "../herdr/client.ts";
 import * as transcriptPaths from "../panes/transcript-paths.ts";
 import * as omo from "../agents/omo/omo.ts";
 import * as commands from "../panes/commands.ts";
+import * as commandCatalog from "../panes/command-catalog.ts";
 import * as prompt from "../panes/command-sends.ts";
 import * as processStart from "../platform/process-start.ts";
 import { createSubmitText } from "./composer.ts";
@@ -169,7 +170,7 @@ for (const dependency of ["process-info", "transcript", "catalog", "snapshot"] a
       const processInfo = spyOn(transcriptPaths, "paneProcessRoots").mockResolvedValue(roots);
       spyOn(transcriptPaths, "paneTranscript").mockRejectedValue(new Error("fixture: no native binding"));
       const transcript = spyOn(transcriptPaths, "readCommandTranscript").mockResolvedValue(null);
-      const catalog = spyOn(commands, "paneCommands").mockReturnValue([]);
+      const catalog = spyOn(commandCatalog, "paneCommands").mockReturnValue([]);
       const screen = { ...pane, text: "", source: "detection" as const, format: "text" as const, truncated: false };
       const snapshot = spyOn(client, "paneRead").mockResolvedValue(screen);
       const disrupt = () => {

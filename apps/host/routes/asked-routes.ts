@@ -11,21 +11,16 @@ import { handlePaneRequest } from "./pane-routes.ts";
 import { handleTasksRequest } from "./tasks-routes.ts";
 import { BACKGROUND_AGENT_PATH, handleBackgroundAgentRequest } from "../panes/background-agent.ts";
 import { paneGet } from "../herdr/client.ts";
-import { ovisWriter, promptAgent } from "../terminal/input-ledger.ts";
 import { handlePlanRequest } from "./plan-routes.ts";
 import { handleArtifactsRequest } from "../agents/claude/claude-artifacts.ts";
 import { handleBtwRequest } from "../agents/omp/omp-btw.ts";
-import { paneTranscript } from "../panes/transcript-paths.ts";
 import { ConversationNotStarted, ConversationUnavailable } from "../agents/common/conversation-shared.ts";
 import { catalogLocate, handleSideQuestionRequest } from "../panes/side-question.ts";
 import { paneContext } from "../agents/common/pane-context.ts";
 import { handleSessionHistoryRequest, handleSessionResumeRequest, SESSION_HISTORY_PATH, SESSION_RESUME_PATH } from "./session-history-routes.ts";
 import { setRequestRoute } from "../platform/http.ts";
 import { errorResponse } from "../herdr/worded-errors.ts";
-import type { PromptRequestOptions } from "../panes/prompt-read.ts";
-import { confirmClaudeModelSwitch, handlePromptRequest } from "../panes/prompt.ts";
 import { handlePaneModelRequest } from "../panes/pane-model.ts";
-import { paneControl, terminalModelReason } from "../pane-models/pane-control.ts";
 import { AGENT_MODELS_PATH } from "../../../packages/protocol/agent-models.ts";
 import { AGENT_MODEL_PROBE_MS } from "../panes/agent-model-probe.ts";
 import { NO_ROUTE, type RouteAnswer, type RouteRequest } from "./route-request.ts";
@@ -42,11 +37,11 @@ function agentModelsHandler(detector: AgentDetector): ReturnType<typeof createAg
 /** The handlers asked in turn, each answering only the paths it knows, with the routes between them. */
 export async function askedRoutes(route: RouteRequest): Promise<RouteAnswer> {
   const { request, url, pathname, ctx, access, bridgeAuthorized, forwarded, requestHost, client, readOnly } = route;
-  const { options, shellAgents, agentDetector, agentOffered, agentInstaller, openCodeState, approvals, piReader, orderSequence } = ctx.services;
-  const { serialize, settleAfterTyping, personTyped, machines, broadcastAll, queueFirstMessage, askFirstMessage } = ctx.services.core;
+  const { options, agentDetector, agentOffered, agentInstaller, openCodeState, approvals, piReader, orderSequence } = ctx.services;
+  const { serialize, settleAfterTyping, personTyped, machines, agents } = ctx.services.core;
   // A PC proxy sends its full token for watchers too, with an opt-out from profile refresh.
   const checkAgentProfile = !readOnly && url.searchParams.get("profile-recheck") !== "0";
-  const agentsResponse = await handleAgentsRequest(request, pathname, shellAgents, (kind) => agentOffered(kind, checkAgentProfile));
+  const agentsResponse = await handleAgentsRequest(request, pathname, agents, (kind) => agentOffered(kind, checkAgentProfile));
   if (agentsResponse) return agentsResponse;
 
   const installResponse = await agentInstaller.handle(request, pathname);
@@ -60,17 +55,17 @@ export async function askedRoutes(route: RouteRequest): Promise<RouteAnswer> {
   const filesResponse = await handleFileRequest(request, url, pathname, { bridgeAuthorized, requestHost, forwarded, client, access });
   if (filesResponse) return filesResponse;
 
-  const workspaceResponse = await handleWorkspaceRequest(request, url, pathname, ctx, broadcastAll, { ask: askFirstMessage, queue: queueFirstMessage }, () => {
+  const workspaceResponse = await handleWorkspaceRequest(request, url, pathname, ctx, ctx.services.core, () => {
     const receipt = orderSequence.moved();
     void machines?.refreshLocal();
     return receipt;
-  }, shellAgents, options.localFiles !== false);
+  }, options.localFiles !== false);
   if (workspaceResponse) return workspaceResponse;
 
   const pluginResponse = await handlePluginRequest(request, url, pathname, options);
   if (pluginResponse) return pluginResponse;
 
-  const paneResponse = await handlePaneRequest(request, url, pathname, { ...options, approvals, serialize, settleAfterTyping, personTyped });
+  const paneResponse = await handlePaneRequest(request, url, pathname, { ...options, approvals, serialize, settleAfterTyping, personTyped }, agents);
   if (paneResponse) return paneResponse;
 
   const { omo, gjc, claudeAgents, opencodeAgents, taskAgents, plans } = ctx.services.core.readPaneServices();
@@ -90,7 +85,7 @@ export async function askedRoutes(route: RouteRequest): Promise<RouteAnswer> {
   if (artifactsResponse) return artifactsResponse;
 
   const btwResponse = await handleBtwRequest(request, url, pathname, {
-    transcript: (paneId) => paneTranscript(paneId, options.codexHome, undefined, options.devinDbPath, options.opencodeDb, options.hermesHome, options.grokHome, options.museData).then(
+    transcript: (paneId) => agents.transcript(paneId).then(
       (found) => found.source === "omp-transcript" ? found.path : null,
       (error: unknown) => { if (error instanceof ConversationUnavailable) return null; throw error; },
     ),
@@ -99,18 +94,11 @@ export async function askedRoutes(route: RouteRequest): Promise<RouteAnswer> {
 
   const sideQuestionResponse = await handleSideQuestionRequest(request, pathname, {
     pane: (paneId) => paneContext(paneId),
-    transcript: (paneId) => paneTranscript(paneId, options.codexHome, undefined, options.devinDbPath, options.opencodeDb, options.hermesHome, options.grokHome, options.museData).catch(
+    transcript: (paneId) => agents.transcript(paneId).catch(
       (error: unknown) => { if (error instanceof ConversationUnavailable || error instanceof ConversationNotStarted) return null; throw error; },
     ),
     codexHome: options.codexHome,
-    terminal: {
-      prompt: async (paneId, text, session) => {
-        // a /btw waiting its turn is typed only into the agy conversation it was asked about
-        const now = await paneTranscript(paneId, options.codexHome).catch(() => null);
-        if (now?.source !== "agy-transcript" || !("agy" in now) || now.agy?.session !== session) throw new Error("the pane no longer runs that agy conversation");
-        await promptAgent(ovisWriter("http"), paneId, text);
-      },
-    },
+    terminal: { prompt: (paneId, text, session) => agents.askAgy(paneId, text, session, serialize, request.signal) },
     holdOpen: (seconds) => ctx.timeout(request, seconds),
     locate: catalogLocate(agentDetector),
   });
@@ -118,19 +106,23 @@ export async function askedRoutes(route: RouteRequest): Promise<RouteAnswer> {
 
   if (pathname === SESSION_HISTORY_PATH) {
     setRequestRoute(SESSION_HISTORY_PATH);
-    return handleSessionHistoryRequest(request, url, { readOnly, stores: { codexHome: options.codexHome, opencodeDb: options.opencodeDb, hermesHome: options.hermesHome, piReader } });
+    return handleSessionHistoryRequest(request, url, { readOnly, agents, stores: { codexHome: options.codexHome, opencodeDb: options.opencodeDb, hermesHome: options.hermesHome, piReader } });
   }
 
   if (pathname === SESSION_RESUME_PATH) {
     setRequestRoute(SESSION_RESUME_PATH);
     // agent.start can legitimately take a minute; Bun's default idle timeout is shorter
-    return handleSessionResumeRequest(request, { readOnly, stores: { codexHome: options.codexHome, opencodeDb: options.opencodeDb, hermesHome: options.hermesHome }, holdOpen: (seconds) => ctx.timeout(request, seconds) });
+    return handleSessionResumeRequest(request, { readOnly, agents, stores: { codexHome: options.codexHome, opencodeDb: options.opencodeDb, hermesHome: options.hermesHome }, holdOpen: (seconds) => ctx.timeout(request, seconds) });
   }
 
-  const promptOptions = (): PromptRequestOptions => ({ serialize, codexHome: options.codexHome, claudeTranscript: (paneId) => claudeAgents.sessionOf(paneId)?.path ?? null, readOnly, openCodeStateDir: options.openCodeStateDir, openCodeState, approvals, ...(options.telemetry ? { onAnswering: (paneId: string) => options.telemetry!.answering(paneId) } : {}) });
-  const modelResponse = await handlePaneModelRequest(request, url, pathname, { control: (paneId) => paneControl(paneId, serialize,
-    (id, label, card) => confirmClaudeModelSwitch({ paneId: id, label, card, signal: request.signal }, promptOptions())), readOnly,
-    inTerminal: (paneId) => terminalModelReason(paneId) });
+  const interaction = agents.interaction({
+    serialize, readOnly, openCodeState, approvals,
+    claudeTranscript: paneId => claudeAgents.sessionOf(paneId)?.path ?? null,
+    ...(options.telemetry ? { onAnswering: (paneId: string) => options.telemetry!.answering(paneId) } : {}),
+  });
+  const modelResponse = await handlePaneModelRequest(request, url, pathname, {
+    control: paneId => interaction.model(paneId, request.signal), readOnly, inTerminal: interaction.terminalModelReason,
+  });
   if (modelResponse) return modelResponse;
 
   if (pathname === AGENT_MODELS_PATH) {
@@ -140,7 +132,7 @@ export async function askedRoutes(route: RouteRequest): Promise<RouteAnswer> {
 
   if (pathname.startsWith("/api/pane/prompt")) {
     try {
-      const response = await handlePromptRequest(request, url, promptOptions());
+      const response = await interaction.prompt(request, url);
       if (response) return response;
     } catch (error) {
       return errorResponse(error);

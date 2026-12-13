@@ -51,4 +51,11 @@ const omoFirstByName: AgentCommandSource = {
     return omo.discover(ctx).filter(({ name }) => !names.has(name) && Boolean(names.add(name)));
   },
 };
-export const AGENT_SOURCES: Record<string, AgentCommandSource> = { omo: omoFirstByName, claude, codex, pi, cmd, omp, gjc, opencode, devin, grok, hermes, agy, copilot, letta };
+const sources = { omo: omoFirstByName, claude, codex, pi, cmd, omp, gjc, opencode, devin, grok, hermes, agy, copilot, letta };
+export type CommandAgent = keyof typeof sources;
+export const AGENT_SOURCES: Record<string, AgentCommandSource> = sources;
+
+/** Both the host driver and the file worker read the same command catalog. */
+export function commandSource(agent: string | null | undefined): AgentCommandSource | undefined {
+  return agent && Object.hasOwn(AGENT_SOURCES, agent) ? AGENT_SOURCES[agent] : undefined;
+}

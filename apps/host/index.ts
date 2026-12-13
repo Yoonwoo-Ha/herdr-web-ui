@@ -29,7 +29,7 @@ import { ApprovalHub } from "./approvals/hub.ts";
 import { useTerminalCommandDeps } from "./pane-models/type-command.ts";
 import { endLeftoverAcpKeepers } from "./services/acp-leftovers.ts";
 
-import { APPROVAL_ADAPTERS } from "./approvals/adapters.ts";
+import { driverApprovals } from "./agents/agent-driver.ts";
 import { CodexServers } from "./approvals/codex-servers.ts";
 import { SeenStore } from "./services/notify/seen.ts";
 import type { SeenFinish } from "../../packages/protocol/seen.ts";
@@ -352,7 +352,7 @@ export function createServer(
   });
   // a turn a hook tells of goes to the status of its pane, and a command it ran to the chat's send of it: no hook runs
   // before the core below starts an agent
-  const approvals = new ApprovalHub(join(stateDir, "approval hooks"), APPROVAL_ADAPTERS, {
+  const approvals = new ApprovalHub(join(stateDir, "approval hooks"), driverApprovals, {
     chatConnected: (paneId): boolean => core.chatConnected(paneId),
     onTurn: (paneId, kind, turn) => core.hookTurn(paneId, kind, turn),
     onCommand: (paneId, kind, command) => noteHookCommand(paneId, kind, command),
@@ -531,7 +531,7 @@ export function createServer(
   // the credential it registered as its token: that server applies its own rows, so it gets every snapshot whole.
   const shownSnapshot = <S extends SessionSnapshot>(snapshot: S): S => options.bridgeOnly ? snapshot : snapshotWithoutHiddenTokens(herdrSidebar.get(), snapshot);
   const browserSnapshot = options.profile === "machine" ? <S extends SessionSnapshot>(snapshot: S): S => machineSnapshot(shownSnapshot(snapshot)) : shownSnapshot;
-  const core = createCore({ options: { ...options, codexServers, stateDir, openCodeState, orderSequence, ...(options.profile === "machine" ? { herdrFailure: machineFailure } : {}), serverId: () => ovisRelay.serverId(), seenMoved: (from, to, renumber) => { void seen.moved(LOCAL_MACHINE, from, to, renumber).catch((error) => console.warn("seen: could not carry local reads:", error)); },
+  const core = createCore({ shellAgents, options: { ...options, codexServers, stateDir, openCodeState, orderSequence, ...(options.profile === "machine" ? { herdrFailure: machineFailure } : {}), serverId: () => ovisRelay.serverId(), seenMoved: (from, to, renumber) => { void seen.moved(LOCAL_MACHINE, from, to, renumber).catch((error) => console.warn("seen: could not carry local reads:", error)); },
     hookContextOf: (paneId, kind) => approvals.contextOf(paneId, kind),
     chatLeft: () => approvals.releaseUnwatched(),
     observeHookAgent: (paneId, kind) => approvals.observeContextAgent(paneId, kind),

@@ -30,6 +30,8 @@ export interface PaneModelSelection {
 /** GET /api/pane/model?pane_id= */
 export interface PaneModelState {
   via: PaneModelVia;
+  /** Echo this opaque identifier with a pick so it only reaches the session and control that offered it. */
+  binding?: string;
   /** the models the agent offers; empty when it lets none be chosen */
   models: PaneModelChoice[];
   /** the reasoning efforts the current model offers; empty when it has none to choose */
@@ -38,7 +40,7 @@ export interface PaneModelState {
 }
 
 /** POST /api/pane/model: one change at a time, to a model or an effort the last GET listed. */
-export type PaneModelChange = { pane_id: string; model: string } | { pane_id: string; effort: string };
+export type PaneModelChange = { pane_id: string; binding?: string } & ({ model: string } | { effort: string });
 
 /**
  * The answer to a POST: the state read back from the agent after the change. `applied` is false when the agent took

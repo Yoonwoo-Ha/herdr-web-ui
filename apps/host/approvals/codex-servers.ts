@@ -12,12 +12,18 @@ import { Connection, instances, type Done } from "./codex.ts";
 
 interface Served { pane: string; dir: string; connection: Connection | null; stopWaiting: () => void; done: Done[] }
 
+function watchLaunch(dir: string, changed: (name: string | null) => void, failed: () => void): () => void {
+  const watcher = watch(dir, (_event, name) => changed(name));
+  watcher.on("error", failed);
+  return () => watcher.close();
+}
+
 /** The Codex servers of the panes Ovis started Codex in, and its connection to each. */
 export class CodexServers {
   private readonly panes = new Map<string, Served>();
   private stopped = false;
 
-  constructor(private readonly hub: ApprovalHub, private readonly options: { tmp?: string; connectMs?: number } = {}) {
+  constructor(private readonly hub: ApprovalHub, private readonly options: { tmp?: string; connectMs?: number; watchLaunch?: typeof watchLaunch } = {}) {
     instances.add(this);
   }
 
@@ -68,7 +74,7 @@ export class CodexServers {
     const finish = (connect: boolean) => {
       if (done) return;
       done = true;
-      watcher?.close();
+      stopWatching?.();
       clearTimeout(timer);
       clearTimeout(look);
       if (connect && this.panes.get(served.pane) === served) served.connection = new Connection(socket, served.pane, this.hub, () => { if (served.connection?.closed) served.connection = null; }, served.done);
@@ -81,10 +87,11 @@ export class CodexServers {
     };
     served.stopWaiting = () => finish(false);
     const timer = setTimeout(() => finish(false), this.options.connectMs ?? CONNECT_MS);
-    let watcher: ReturnType<typeof watch> | undefined;
+    let stopWatching: (() => void) | undefined;
     try {
-      watcher = watch(served.dir, (_event, name) => { if (name === SOCKET_NAME) check(); });
-      watcher.on("error", () => finish(false));
+      stopWatching = (this.options.watchLaunch ?? watchLaunch)(served.dir, name => { if (name === SOCKET_NAME) check(); }, () => finish(false));
+      // macOS can report only the launch file and omit the socket creation.
+      look = setTimeout(check, SOCKET_LOOK_MS);
     } catch {
       return finish(false);
     }

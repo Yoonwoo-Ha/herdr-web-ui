@@ -1,9 +1,11 @@
-import { afterEach, beforeEach, expect, it } from "bun:test";
+import { afterEach, beforeEach, expect, it, spyOn } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
+import * as codex from "../approvals/codex.ts";
 import { HerdrError } from "../herdr/client.ts";
+import { sessionBinding } from "../../../packages/protocol/live-session.ts";
 import { createSubmitText } from "./composer.ts";
 
 const FIXTURES = join(import.meta.dir, "../../web/src/lib/fixtures-input-rows");
@@ -12,11 +14,26 @@ const recorded = (path: string): string => readFileSync(join(FIXTURES, path), "u
 let root: string;
 let listener: ReturnType<typeof Bun.listen>;
 let socketBefore: string | undefined;
-let pane: { agent: string; argv: string[]; status?: string };
+let pane: { agent: string; argv: string[]; status?: string; session?: { agent: string; source: string; kind: string; value: string } };
 let screens: { visible: string; live?: string };
 let next: typeof screens | undefined;
 let reads: number;
 let calls: { method: string; params: Record<string, unknown> }[];
+
+interface Peer { buffer: string; reply?: Uint8Array }
+
+// A full ANSI screen can exceed the Unix socket buffer on macOS.
+function flush(socket: { data: Peer; write(bytes: Uint8Array): number; end(): void }) {
+  const { reply } = socket.data;
+  if (!reply) return;
+  const written = socket.write(reply);
+  if (written < reply.byteLength) {
+    socket.data.reply = reply.subarray(Math.max(0, written));
+    return;
+  }
+  delete socket.data.reply;
+  socket.end();
+}
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "ovis-agent-input-"));
@@ -27,10 +44,11 @@ beforeEach(() => {
   socketBefore = process.env["HERDR_SOCKET"];
   const socket = join(root, "herdr.sock");
   process.env["HERDR_SOCKET"] = socket;
-  listener = Bun.listen<{ buffer: string }>({
+  listener = Bun.listen<Peer>({
     unix: socket,
     socket: {
       open(socket) { socket.data = { buffer: "" }; },
+      drain: flush,
       data(socket, chunk) {
         socket.data.buffer += chunk.toString();
         if (!socket.data.buffer.includes("\n")) return;
@@ -38,14 +56,15 @@ beforeEach(() => {
         calls.push({ method: request.method, params: request.params ?? {} });
         const result = request.method === "pane.get" ? { pane: {
           pane_id: "w:p1", workspace_id: "w", tab_id: "w:t1", terminal_id: "t1", cwd: root, focused: false, revision: 0,
-          agent: pane.agent, agent_status: pane.status ?? "idle",
+          agent: pane.agent, agent_status: pane.status ?? "idle", agent_session: pane.session,
         } }
           : request.method === "pane.process_info" ? { process_info: { foreground_processes: [{ pid: 2147483646, argv: pane.argv, cwd: root }] } }
           : request.method === "pane.read" ? { read: { text: shownBy(request.params?.["source"]) } }
           : request.method === "agent.prompt" ? {}
           : null;
         if (result === null) throw new Error(`unexpected RPC ${request.method}`);
-        socket.end(`${JSON.stringify({ id: request.id, result })}\n`);
+        socket.data.reply = Buffer.from(`${JSON.stringify({ id: request.id, result })}\n`);
+        flush(socket);
       },
     },
   });
@@ -63,12 +82,61 @@ function shownBy(source: unknown): string {
   return source === "visible" ? shown.visible : shown.live ?? stripVTControlCharacters(shown.visible);
 }
 
-const submit = () => createSubmitText({
+const submit = (target?: string, currentLifetime?: () => string) => createSubmitText({
+  ...(currentLifetime && { currentLifetime }),
   options: { submitDelayMs: 0 }, lastTyped: new Map(), attachments: new Map(), terminalAttach: async () => false,
   SUBMIT_DEADLINE_MS: 20_000, TYPED_SETTLE_MS: 0, DRAFT_CLEAR_WAIT_MS: 0, DRAFT_CLEAR_POLL_MS: 0, SUBMIT_DELAY_MS: 0,
-})("w:p1", "hello", "hello", Date.now());
+})("w:p1", "hello", "hello", Date.now(), false, undefined, { agentOnly: target !== undefined, expectedTarget: target });
 
 const prompted = (): boolean => calls.some((call) => call.method === "agent.prompt");
+
+it("rejects stale targets and never degrades a selected send to a pane-only prompt", async () => {
+  const session = { agent: "pi", source: "herdr:pi", kind: "id", value: "active" };
+  pane = { agent: "pi", argv: ["pi"], session };
+  screens.visible = recorded("pi/draft-empty-119.ansi");
+  const selected = { pane_id: "w:p1", terminal_id: "t1", agent: "pi", agent_session: session };
+  const target = sessionBinding(selected, "first")!;
+  const changed = { code: "pending_target_changed" };
+  await expect(submit(target, () => "replacement")).rejects.toMatchObject(changed);
+  await expect(submit(sessionBinding({ ...selected, terminal_id: "reused" }, "first")!, () => "first")).rejects.toMatchObject(changed);
+  await expect(submit(target, () => reads === 0 ? "first" : "replacement")).rejects.toMatchObject(changed);
+  expect(prompted()).toBe(false);
+  expect(reads).toBeGreaterThan(0);
+  await expect(submit(target, () => "first")).rejects.toMatchObject({ code: "session_target_unsupported" });
+  expect(prompted()).toBe(false);
+  await submit();
+  expect(calls.filter(call => call.method === "agent.prompt")).toHaveLength(1);
+});
+
+it("keeps the selected Codex thread through admission and never pastes if the data route declines", async () => {
+  const session = { agent: "codex", source: "herdr:codex", kind: "id", value: "selected" };
+  pane = { agent: "codex", argv: ["codex"], session };
+  screens.visible = recorded("codex-0.167.0/composer-ultra-empty-100.ansi");
+  const target = sessionBinding({ pane_id: "w:p1", terminal_id: "t1", agent: "codex", agent_session: session }, "original")!;
+  let runtime = "original";
+  let replace = false;
+  const turns: string[] = [];
+  const status = spyOn(codex, "servedStatus").mockReturnValue({ threadId: "selected", model: null, context: null });
+  const turn = spyOn(codex, "servedTurn").mockImplementation(async (_pane, threadId, _text, _clientId, mayWrite) => {
+    if (replace) runtime = "new";
+    if (!mayWrite()) return "unsent";
+    turns.push(threadId);
+    return { turn: "started", over: Promise.resolve(true) };
+  });
+  try {
+    await submit(target, () => runtime);
+    replace = true;
+    await expect(submit(target, () => runtime)).rejects.toMatchObject({ code: "pending_target_changed" });
+    runtime = "original";
+    status.mockReturnValue({ threadId: "other", model: null, context: null });
+    await expect(submit(target, () => runtime)).rejects.toMatchObject({ code: "session_target_unsupported" });
+    expect(turns).toEqual(["selected"]);
+    expect(prompted()).toBe(false);
+  } finally {
+    status.mockRestore();
+    turn.mockRestore();
+  }
+});
 
 async function refused(): Promise<HerdrError> {
   const error = await submit().catch((caught: unknown) => caught);

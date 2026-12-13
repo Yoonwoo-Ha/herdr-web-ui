@@ -255,11 +255,12 @@ export interface WorkspaceCreateResult {
 export async function workspaceCreate(
   options: { cwd?: string; label?: string; env?: Record<string, string>; move?: string },
   socketPath?: string,
+  guard?: () => boolean,
 ): Promise<WorkspaceCreateResult> {
   return herdrRpc(
     "workspace.create",
     { ...(options.cwd === undefined ? {} : { cwd: options.cwd }), ...(options.label === undefined ? {} : { label: options.label }), ...(options.env === undefined ? {} : { env: options.env }), ...moveParam(options.move), focus: false },
-    socketPath,
+    socketPath, undefined, guard,
   );
 }
 
@@ -273,11 +274,12 @@ export interface TabCreateResult {
 export async function tabCreate(
   options: { workspaceId: string; cwd?: string; label?: string; env?: Record<string, string>; move?: string },
   socketPath?: string,
+  guard?: () => boolean,
 ): Promise<TabCreateResult> {
   return herdrRpc(
     "tab.create",
     { workspace_id: options.workspaceId, ...(options.cwd === undefined ? {} : { cwd: options.cwd }), ...(options.label === undefined ? {} : { label: options.label }), ...(options.env === undefined ? {} : { env: options.env }), ...moveParam(options.move), focus: false },
-    socketPath,
+    socketPath, undefined, guard,
   );
 }
 
@@ -297,18 +299,18 @@ export async function tabMove(tabId: string, insertIndex: number, socketPath?: s
  * The pane leaves for a new tab of another workspace, its process running; herdr gives it a new
  * ID there and closes the tab (and a workspace) it leaves empty. Focus stays where it is.
  */
-export async function paneMoveToNewTab(paneId: string, workspaceId: string, label: string | null, socketPath?: string): Promise<{
+export async function paneMoveToNewTab(paneId: string, workspaceId: string, label: string | null, socketPath?: string, guard?: () => boolean): Promise<{
   pane: PaneInfo; closed_tab_id?: string | null; closed_workspace_id?: string | null;
 }> {
   const result = await herdrRpc<{ move_result: { pane: PaneInfo; closed_tab_id?: string | null; closed_workspace_id?: string | null } }>("pane.move", {
     pane_id: paneId, destination: { type: "new_tab", workspace_id: workspaceId, label }, focus: false,
-  }, socketPath);
+  }, socketPath, undefined, guard);
   return result.move_result;
 }
 
 /** Closes the tab and every pane in it; a workspace's last tab takes the workspace with it. */
-export async function tabClose(tabId: string, socketPath?: string): Promise<void> {
-  await queueHerdrFocus(socketPath, (socket) => herdrRpc("tab.close", { tab_id: tabId }, socket));
+export async function tabClose(tabId: string, socketPath?: string, guard?: () => boolean): Promise<void> {
+  await queueHerdrFocus(socketPath, (socket) => herdrRpc("tab.close", { tab_id: tabId }, socket, undefined, guard));
 }
 
 /**
@@ -320,6 +322,7 @@ export async function agentStart(
   options: { name: string; kind: string; paneId: string; args?: string[]; timeoutMs?: number; program?: string; agentProgram?: string },
   socketPath?: string,
   handOff?: HandOff,
+  guard?: () => boolean,
 ): Promise<unknown> {
   return herdrRpc(
     "agent.start",
@@ -335,7 +338,7 @@ export async function agentStart(
     } satisfies AgentStartParams,
     socketPath,
     options.timeoutMs,
-    undefined,
+    guard,
     undefined,
     handOff,
   );
@@ -364,8 +367,8 @@ export async function workspaceMove(workspaceId: string, insertIndex: number, so
 }
 
 /** closeGroup takes a repository workspace's open worktree workspaces with it; herdr refuses otherwise. */
-export async function workspaceClose(workspaceId: string, socketPath?: string, closeGroup = false): Promise<void> {
-  await queueHerdrFocus(socketPath, (socket) => herdrRpc("workspace.close", { workspace_id: workspaceId, ...(closeGroup ? { close_group: true } : {}) }, socket));
+export async function workspaceClose(workspaceId: string, socketPath?: string, closeGroup = false, guard?: () => boolean): Promise<void> {
+  await queueHerdrFocus(socketPath, (socket) => herdrRpc("workspace.close", { workspace_id: workspaceId, ...(closeGroup ? { close_group: true } : {}) }, socket, undefined, guard));
 }
 
 /** `git worktree add` or `remove` on a large checkout can take well over the default 10 s. */
@@ -405,6 +408,7 @@ export interface WorktreeOpenResult {
 export async function worktreeCreate(
   options: { workspaceId: string; branch: string; base?: string | undefined; label?: string | undefined; path?: string | undefined; expected?: WorktreeExpectation },
   socketPath?: string,
+  guard?: () => boolean,
 ): Promise<WorktreeOpenResult> {
   return herdrRpc(options.expected ? "worktree.create_checked" : "worktree.create", {
     workspace_id: options.workspaceId,
@@ -414,7 +418,7 @@ export async function worktreeCreate(
     ...(options.path === undefined ? {} : { path: options.path }),
     focus: false,
     ...options.expected,
-  }, socketPath, WORKTREE_GIT_TIMEOUT_MS);
+  }, socketPath, WORKTREE_GIT_TIMEOUT_MS, guard);
 }
 
 export async function worktreeList(workspaceId: string, socketPath?: string): Promise<{ source: WorktreeSourceInfo; worktrees: WorktreeInfo[] }> {
@@ -424,6 +428,7 @@ export async function worktreeList(workspaceId: string, socketPath?: string): Pr
 export async function worktreeOpen(
   options: { workspaceId: string; path?: string | undefined; branch?: string | undefined; label?: string | undefined },
   socketPath?: string,
+  guard?: () => boolean,
 ): Promise<WorktreeOpenResult> {
   return herdrRpc("worktree.open", {
     workspace_id: options.workspaceId,
@@ -431,7 +436,7 @@ export async function worktreeOpen(
     ...(options.branch === undefined ? {} : { branch: options.branch }),
     ...(options.label === undefined ? {} : { label: options.label }),
     focus: false,
-  }, socketPath);
+  }, socketPath, undefined, guard);
 }
 
 export interface PaneReadOptions {
@@ -589,8 +594,8 @@ export async function paneSendKeys(paneId: string, keys: string[], socketPath?: 
   await herdrRpc("pane.send_keys", automatic ? { pane_id: paneId, keys, automatic } : { pane_id: paneId, keys }, socketPath, undefined, guard, confirm, handOff);
 }
 
-export async function paneClose(paneId: string, socketPath?: string): Promise<void> {
-  await queueHerdrFocus(socketPath, (socket) => herdrRpc("pane.close", { pane_id: paneId }, socket));
+export async function paneClose(paneId: string, socketPath?: string, guard?: () => boolean): Promise<void> {
+  await queueHerdrFocus(socketPath, (socket) => herdrRpc("pane.close", { pane_id: paneId }, socket, undefined, guard));
 }
 
 const focusQueues = new Map<string, Promise<void>>();

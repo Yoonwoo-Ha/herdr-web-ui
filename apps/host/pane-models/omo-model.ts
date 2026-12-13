@@ -6,7 +6,7 @@
  */
 import type { PaneModelChoice, PaneModelState } from "../../../packages/protocol/pane-model.ts";
 import { omoControlCall } from "../agents/omo/omo-control.ts";
-import { ModelChangeFailed, type MayWrite, type ModelChange, type ModelControl } from "./model-control.ts";
+import { ModelChangeFailed, type MayWrite, type ModelChange, type ModelControl } from "../agents/common/model-control.ts";
 
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -27,8 +27,10 @@ const modelId = (model: unknown): string | null => {
   return provider === null || id === null ? null : `${provider}/${id}`;
 };
 
+type SessionBinding = (id: string | null, path: string | null) => string;
+
 /** The models and levels OmO offers and the ones its session runs; null when it offers nothing to choose. */
-async function omoModelState(socket: string): Promise<PaneModelState | null> {
+async function omoModelState(socket: string, bind?: SessionBinding): Promise<PaneModelState | null> {
   const [available, state] = await Promise.all([call(socket, { type: "get_available_models" }), call(socket, { type: "get_state" })]);
   const listed = isObject(available) && Array.isArray(available["models"]) ? available["models"] : [];
   const models = listed.flatMap((model): (PaneModelChoice & { levels: unknown })[] => {
@@ -41,6 +43,7 @@ async function omoModelState(socket: string): Promise<PaneModelState | null> {
   const efforts = Array.isArray(levels) && levels.length > 1 ? levels.flatMap((level) => typeof level === "string" ? [{ id: level, label: level }] : []) : [];
   if (models.length < 2 && efforts.length === 0) return null;
   return {
+    ...(bind && isObject(state) && { binding: bind(text(state["sessionId"]), text(state["sessionFile"])) }),
     via: "omo", models: models.map(({ id, label }) => ({ id, label })), efforts,
     current: { model: current, effort: isObject(state) ? text(state["thinkingLevel"]) : null },
   };
@@ -56,10 +59,10 @@ async function changeOmoModel(socket: string, change: ModelChange, mayWrite: May
 }
 
 /** The model controls of the OmO terminal whose control socket is `socket`; a change asks `mayWrite` right before it goes. */
-export function omoModelControl(socket: string, mayWrite: MayWrite = () => true): ModelControl {
+export function omoModelControl(socket: string, mayWrite: MayWrite = () => true, bind?: SessionBinding): ModelControl {
   return {
     // a socket that did not answer is no path to change the model through, as one that is not there
-    read: () => omoModelState(socket).catch((error: unknown) => { if (error instanceof ModelChangeFailed) return null; throw error; }),
+    read: () => omoModelState(socket, bind).catch((error: unknown) => { if (error instanceof ModelChangeFailed) return null; throw error; }),
     change: (change) => changeOmoModel(socket, change, mayWrite),
   };
 }

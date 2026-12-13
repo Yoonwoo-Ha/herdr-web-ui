@@ -12,7 +12,6 @@ import { ATTACH_HELD_MESSAGE, ATTACH_READ_RACE_RE, ATTACH_RETRY_MAX_MS, ATTACH_R
 import { WindowsControl } from "../terminal/windows-control.ts";
 import { inputLedger, type Read, typingOf } from "../terminal/input-ledger.ts";
 import { typingLeases } from "../terminal/typing-lease.ts";
-import { handOver } from "../herdr/channel.ts";
 
 const DETACHED_CONVERSATION_WATCHES = 32;
 
@@ -616,12 +615,11 @@ export function createTerminalRegistry({ options, clients, stopped, terminalAtta
         if (fit && (fit.epoch !== epoch || fit.retiring || fit.slot || fit.blocked.has(client))) return false;
         // the connection's typing and its terminal's replies alike, told where each sink takes the bytes
         const writer = typingOf(client.data.connectionId);
-        const hand = inputLedger.handOff(paneId, writer);
-        if (lease) return fit?.lease === lease && lease.owner === client && lease.session?.write(data, hand) === true;
-        if (process instanceof CoreAttachSession) return process.write(data, automatic, hand);
+        if (lease) return fit?.lease === lease && lease.owner === client && lease.session !== undefined && inputLedger.controller.windowsInput(writer, paneId, lease.session, data);
+        if (process instanceof CoreAttachSession) return inputLedger.controller.coreInput(writer, paneId, process, data, automatic);
         // a mirror relays them to herdr through the recorded sendText (terminal-process.ts)
         if (attachment?.kind === "mirror") return attachment.process.write(data, writer);
-        return handOver(hand, () => (process as PtyAttachment["process"]).write(data));
+        return inputLedger.controller.attached(writer, paneId, process as PtyAttachment["process"], data);
       },
     };
   }

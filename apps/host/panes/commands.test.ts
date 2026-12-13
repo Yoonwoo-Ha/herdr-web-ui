@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { paneCommands } from "./commands.ts";
+import { paneCommands } from "./command-catalog.ts";
 import { walkSkills } from "../skills/walk.ts";
 import { AGENT_SOURCES } from "../skills/index.ts";
 import type { AgentCommandSource } from "../skills/index.ts";

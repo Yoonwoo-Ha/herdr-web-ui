@@ -4,8 +4,8 @@ import { badRequest, jsonResponse, setRequestRoute } from "../platform/http.ts";
 import { errorResponse } from "../herdr/worded-errors.ts";
 import { cmdCard, cmdPending } from "../approvals/cmd-card.ts";
 import { ANSI_RE, parsedByPublicPrompt } from "../dialogs/shared.ts";
-import { SUGGESTION_READ_MS, claudeInputDraft, claudeRestoredDraft, parseClaudeSuggestion, viewportShowsLive } from "../agents/claude/claude-input.ts";
-import { parseGjcSuggestion, parseOmpSuggestion } from "../agents/omp/omp-input.ts";
+import { SUGGESTION_READ_MS, claudeInputDraft, claudeRestoredDraft, viewportShowsLive } from "../agents/claude/claude-input.ts";
+import { agentDriver } from "../agents/agent-driver.ts";
 import { chatSent, commandOutcomes, lastChatSubmitted } from "./command-sends.ts";
 import { currentPrompt, promptChanged, type PromptRequestOptions, readPrompt, withHeldPermission, withPlanFile } from "./prompt-read.ts";
 import { answerPrompt } from "./prompt-answer.ts";
@@ -28,12 +28,6 @@ async function restoredOnLiveScreen(paneId: string, viewport: string): Promise<s
   const live = await detection();
   return viewportShowsLive(scrollBefore, scrollAfter, colors, before, live) ? claudeRestoredDraft(live, colors, sent) : null;
 }
-
-const SUGGESTION_PARSERS: Readonly<Record<string, (ansi: string) => string | null>> = {
-  claude: parseClaudeSuggestion,
-  gjc: parseGjcSuggestion,
-  omp: parseOmpSuggestion,
-};
 
 export async function handlePromptRequest(request: Request, url: URL, options: PromptRequestOptions = {}): Promise<Response | null> {
   if (url.pathname !== "/api/pane/prompt" && url.pathname !== "/api/pane/prompt/answer") return null;
@@ -63,7 +57,7 @@ export async function handlePromptRequest(request: Request, url: URL, options: P
       // suggestion found there, where the viewport is gets asked again (another device may have
       // scrolled meanwhile), within the same short deadline as the read; a look herdr does not
       // answer in time proves nothing, and offers none.
-      const parseSuggestion = Object.hasOwn(SUGGESTION_PARSERS, agent) ? SUGGESTION_PARSERS[agent]! : null;
+      const parseSuggestion = agentDriver(agent).prompt?.suggestion ?? null;
       const scrolled = agent !== "claude" && (read.pane.scroll?.offset_from_bottom ?? 0) > 0;
       // herdr-core (hc) does not know gjc, so a gjc pane there has no status: its box is read all the same, as
       // gjc draws its suggestion only in the empty box after a turn, never while it works (release QA 8a)

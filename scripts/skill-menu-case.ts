@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Locator, Page } from "playwright-core";
-import { paneCommands } from "../apps/host/panes/commands.ts";
+import { paneCommands } from "../apps/host/panes/command-catalog.ts";
 import type { SlashCommand } from "../packages/protocol/protocol.ts";
 
 

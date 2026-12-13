@@ -7,7 +7,7 @@ import * as transcriptPaths from "../panes/transcript-paths.ts";
 import { createSubmitText } from "./composer.ts";
 import { handlePromptRequest } from "../panes/prompt.ts";
 import { commandInvocations, commandOutcome, CommandReservations, type CommandSend } from "../panes/outcome.ts";
-import { paneCommands } from "../panes/commands.ts";
+import { paneCommands } from "../panes/command-catalog.ts";
 import { registry } from "../dialogs/registry.ts";
 import { findLastIndex } from "../dialogs/shared.ts";
 

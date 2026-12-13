@@ -1,6 +1,13 @@
-import type { PaneModelState } from "../../../packages/protocol/pane-model.ts";
+import type { PaneModelState } from "../../../../packages/protocol/pane-model.ts";
 
 export type ModelChange = { model: string } | { effort: string };
+
+export function offersChange(state: PaneModelState, change: ModelChange): boolean {
+  return "model" in change ? state.models.some(({ id }) => id === change.model) : state.efforts.some(({ id }) => id === change.effort);
+}
+
+export const AGENT_CHANGED = "The agent in this pane changed: pick again from its list";
+export const CHOICE_LOST = "That choice is not one the agent offers now.";
 
 /** Asked right before a change's request goes, where it reaches the agent: false, and nothing goes (pane-control.ts). */
 export type MayWrite = () => boolean;
@@ -26,6 +33,6 @@ export interface CommandRefusal {
  * `read` answers after it is the agent's word.
  */
 export interface ModelControl {
-  read(): Promise<PaneModelState | null>;
+  read(refresh?: boolean): Promise<PaneModelState | null>;
   change(change: ModelChange): Promise<void>;
 }

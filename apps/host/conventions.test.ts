@@ -419,7 +419,7 @@ describe("runtime gates", () => {
     [`${host}/services/machines/runtime-move-service.ts`]: "the move goes from herdr to herdr-core",
     [`${host}/services/machines/prepare-run.ts`]: "a remote PC's own Ovis is taken by the runtime its identity names",
     [`${host}/panes/transcript-claude.ts`]: "the name of hc's program in an attach client's argv",
-    [`${host}/routes/agents-routes.ts`]: "herdr itself starts two agent kinds without a manifest",
+    [`${host}/core/agent-controller.ts`]: "herdr itself starts two agent kinds without a manifest",
     [`${host}/services/updates/herdr-update.ts`]: "`herdr update` updates herdr, no other runtime",
   };
 
@@ -704,11 +704,14 @@ describe("herdr focus", () => {
 
 describe("pane writes", () => {
   const LEDGER = `${host}/terminal/input-ledger.ts`;
+  const CONTROLLER = `${host}/terminal/input-controller.ts`;
   const RAW_CALLERS: Record<string, string> = {
     [`${host}/herdr/client.ts`]: "where the raw sinks are defined",
-    [LEDGER]: "the recorded sinks, which hand herdr's client the pane and Writer its runtime records at the hand-over",
+    [CONTROLLER]: "the only caller of the raw herdr input operations",
+    [LEDGER]: "the ledger marks native requests at the gate",
   };
-  const RAW_SINK = /\b(?:paneSendText|paneSendKeys|agentPrompt|agentStart)\s*\(/;
+  const RAW_SINK = /\b(?:paneSendText|paneSendKeys|agentPrompt|agentStart)\s*\(|\.handOff\s*\(/;
+  const RAW_IMPORT = /\b(?:import|export)\s*\{[^}]*?(?<!type )\b(?:paneSendText|paneSendKeys|agentPrompt|agentStart|sendText|sendKeys|startAgent|promptAgent|liveRequest)\b[^}]*\}\s*from\s*["'][^"']*(?:herdr\/client|input-ledger)\.ts["']/;
   /** Where bytes reach a pane's owner: hc's channel, hc's own typing calls, an attach's input. */
   const SINK = /\bchannel!?\.(?:write|writeAutomatic)\s*\(|["']terminal\.(?:send|keys)["']\s*,|\.typeLiterally\s*\(|\b(?:process|session)[!?]*\.write\s*\(|\b(?:process|session)\s+as\s+[^)]*\)\s*\.write\s*\(/;
   /** A sink's line that tells the input ledger: it hands over through handOver/handOverAs/handOverHeld, or passes a hand-off or a Writer on. */
@@ -717,11 +720,12 @@ describe("pane writes", () => {
     [`${host}/core/terminal-process.ts`]: 1,
   };
   /** The files whose sinks the self-check below strips of their hand-overs: every production hand-over there. */
-  const SINK_FILES = [`${host}/herdr-core/core-wire-answers.ts`, `${host}/herdr-core/attach-session.ts`, `${host}/pane-models/type-command.ts`, `${host}/core/terminals.ts`, `${host}/core/input.ts`];
-  const RULE = `Every write into a pane is told to the input ledger (${LEDGER}) where its bytes reach the pane's owner, so each viewer's output is stamped with whether anyone else wrote. Write through sendText, sendKeys, promptAgent or startAgent from ${LEDGER} with a Writer (typingOf for a connection's own typing, ovisWriter for the server's): herdr's client carries the hand-off to the runtime, which tells it at the hand-over. A sink of your own goes through handOver (a write that takes the bytes at once) or handOverHeld (one its owner may hold until it answers) from ${host}/herdr/channel.ts, or passes a hand-off to one that does.`;
+  const SINK_FILES = [`${host}/herdr-core/core-wire-answers.ts`, `${host}/herdr-core/attach-session.ts`, CONTROLLER, `${host}/core/terminals.ts`];
+  const RULE = `Every write into a pane is told to the input ledger (${LEDGER}) where its bytes reach the pane's owner, so each viewer's output is stamped with whether anyone else wrote. Write through inputController from ${CONTROLLER} with a Writer (typingOf for a connection's own typing, ovisWriter for the server's): herdr's client carries the hand-off to the runtime, which tells it at the hand-over. A sink of your own goes through handOver (a write that takes the bytes at once) or handOverHeld (one its owner may hold until it answers) from ${host}/herdr/channel.ts, or passes a hand-off to one that does.`;
 
   const rawCalls = (files: readonly string[], source: (file: string) => string) => {
     const { offenders, counts } = scan(files, source, RAW_SINK, (file) => file in RAW_CALLERS);
+    offenders.push(...scan(files, source, RAW_IMPORT, file => file === CONTROLLER).offenders);
     return { offenders, stale: staleEntries(RAW_CALLERS, (file) => counts.has(file)) };
   };
   const untoldSinks = (files: readonly string[], source: (file: string) => string) => {
@@ -732,7 +736,7 @@ describe("pane writes", () => {
     return { offenders: found.filter((use) => counts.get(use.file) !== UNTOLD[use.file]).map((use) => use.at), stale: staleEntries(UNTOLD, (file, kept) => counts.get(file) === kept) };
   };
 
-  it("calls the raw herdr sinks only through the recorded ones", () => {
+  it("keeps raw writes and input hand-offs behind the native input controller", () => {
     // a *.test-helpers.ts drives a test's own pane, as a script at the PC would: no viewer's output is stamped from it
     const { offenders, stale } = rawCalls(serverCode().filter((file) => !file.endsWith(".test-helpers.ts")), read);
     fail(offenders, `${RULE} A raw paneSendText, paneSendKeys, agentPrompt or agentStart here writes without a writer.`);
@@ -750,7 +754,7 @@ describe("pane writes", () => {
     const from = source.lastIndexOf("\n", index) + 1;
     const to = source.indexOf("\n", index);
     const line = source.slice(from, to === -1 ? undefined : to)
-      .replace(/\bhandOver(?:Held|As)?\(\s*\w+\s*,\s*\(\)\s*=>\s*/g, "(").replace(/\binputLedger\.handOff\b/g, "nobody").replace(/\bhand(?:Off)?\b|\bwriter\b/g, "nobody");
+      .replace(/\bhandOver(?:Held|As)?\(\s*\w+\s*,\s*(?:\(\)|begin)\s*=>\s*/g, "(").replace(/\binputLedger\.handOff\b/g, "nobody").replace(/\bhand(?:Off)?\b|\bwriter\b/g, "nobody");
     return source.slice(0, from) + line + (to === -1 ? "" : source.slice(to));
   };
 
@@ -772,8 +776,15 @@ describe("pane writes", () => {
     expect(filesOf(untoldSinks([x], () => 'await hc.call("terminal.send", { terminal, text });').offenders)).toEqual([x]);
     expect(filesOf(untoldSinks([x], () => 'await handOverHeld(hand, () => hc.call("terminal.send", { terminal, text }));').offenders)).toEqual([]);
     expect(filesOf(untoldSinks([x], () => '(process as PtyAttachment["process"]).write(data);').offenders)).toEqual([x]);
-    expect(filesOf(rawCalls([LEDGER, x], () => "await paneSendText(paneId, text);").offenders)).toEqual([x]);
-    expect(filesOf(rawCalls([x], () => "await sendText(ovisWriter(\"http\"), paneId, text);").offenders)).toEqual([]);
+    expect(filesOf(rawCalls([CONTROLLER, x], () => "await paneSendText(paneId, text);").offenders)).toEqual([x]);
+    expect(filesOf(rawCalls([LEDGER, CONTROLLER, x], () => "inputLedger.handOff(pane, writer)").offenders)).toEqual([x]);
+    expect(filesOf(rawCalls([x], () => "const ledger = inputLedger; ledger.handOff(pane, writer)").offenders)).toEqual([x]);
+    expect(filesOf(rawCalls([x], () => "await inputController.sendText(ovisWriter(\"http\"), paneId, text);").offenders)).toEqual([]);
+    for (const statement of [
+      'import { sendKeys as press } from "../terminal/input-ledger.ts";',
+      'import { agentPrompt as prompt } from "../herdr/client.ts";',
+      'export { startAgent } from "../terminal/input-ledger.ts";',
+    ]) expect(filesOf(rawCalls([x], () => statement).offenders)).toEqual([x]);
     // the move service's stop key is the server's own write like any: a raw one there is caught
     const move = `${host}/services/machines/runtime-move-service.ts`;
     expect(filesOf(rawCalls([move], () => "sendKeys: (paneId, keys, guard) => paneSendKeys(paneId, keys, undefined, guard),").offenders)).toEqual([move]);
@@ -834,7 +845,7 @@ describe("a sink decides its write only once the write gate admitted it", () => 
     [`${host}/core/pending-dispatch.ts`]: ["pendingContext", "freeClaudeBox", "freeAgentInput", "freeHermesInput"],
     [`${host}/core/server-core.ts`]: ["claudeBoxReads", "freeClaudeBox", "freeAgentInput", "inputEmpty"],
     [`${host}/core/input.ts`]: ["paneRead"],
-    [`${host}/routes/pane-routes.ts`]: ["claudeRewindOpen", "paneProcessInfo"],
+    [`${host}/core/agent-controller.ts`]: ["claudeRewindOpen", "paneProcessInfo"],
     [`${host}/agents/shell-agents.ts`]: ["plainPosixShell", "paneShell"],
     [`${host}/services/usage/usage-login.ts`]: ["paneShell"],
     [`${host}/panes/agent-catalog-install.ts`]: ["shellOf"],

@@ -31,8 +31,9 @@ import { createHash, randomUUID } from "node:crypto";
 import { closeSync, fstatSync, readFileSync, realpathSync, statSync, type Stats } from "node:fs";
 import { readStatuslineContext } from "../agents/claude/statusline.ts";
 import nodePath from "node:path";
-import { dshConversation, dshToolOutput } from "../agents/dsh/dsh.ts";
-import { kiroConversation, kiroToolOutput } from "../agents/kiro/kiro.ts";
+import { agentDriver } from "../agents/agent-driver.ts";
+import { dshToolOutput } from "../agents/dsh/dsh.ts";
+import { kiroToolOutput } from "../agents/kiro/kiro.ts";
 
 import type { ConversationMetadata } from "../../../packages/protocol/protocol.ts";
 import { OPENCODE_LAST_SEEN_SOURCE } from "../../../packages/protocol/opencode-session.ts";
@@ -41,8 +42,8 @@ import { servedStatus } from "../approvals/codex.ts";
 import type { ServedThreadSettings } from "../approvals/codex-status.ts";
 import { codexFreshSession, codexHistorySegments, defaultCodexHome, readRange, rolloutThread } from "../agents/codex/codex.ts";
 import { finish } from "../agents/common/codex-images.ts";
-import { opencodeConversation, opencodeDatabasePath, opencodeFreshSession, opencodeReadKey, opencodeToolOutput } from "../agents/opencode/opencode.ts";
-import { DevinHistoryUnavailable, devinConversation } from "../agents/devin/devin.ts";
+import { opencodeDatabasePath, opencodeFreshSession, opencodeReadKey, opencodeToolOutput } from "../agents/opencode/opencode.ts";
+import { DevinHistoryUnavailable } from "../agents/devin/devin.ts";
 import { grokProjection, grokToolOutput } from "../agents/grok/grok.ts";
 import { AGY_CATALOG_BYTES, agyDatabasePath, agyToolOutput } from "../agents/agy/agy.ts";
 import { agyFreshSession, resolveAgyStore, sameAgyStore } from "../agents/agy/agy-store.ts";
@@ -56,7 +57,7 @@ import { copilotOffsetOutput, copilotOutput } from "../agents/copilot/copilot.ts
 import { openCopilotFile } from "../agents/copilot/copilot-store.ts";
 import type { ToldMode } from "../approvals/hub.ts";
 import { answerVersion, bindFile, ConversationNotStarted, ConversationReadPending, ConversationUnavailable, copilotRecoverable, openBound, type ConversationPage, HistoryChanged, type RecognizedConversation, type StreamSource } from "../agents/common/conversation-shared.ts";
-import { hermesConversationPage, hermesToolOutput } from "../agents/hermes/hermes.ts";
+import { hermesToolOutput } from "../agents/hermes/hermes.ts";
 
 import { isContextClear, piMessage, piResults, withHcNotes } from "../agents/common/transcript-records.ts";
 import { claudeResultText, entryHostToolResults, isHostHandoff, type TranscriptEntry } from "../agents/claude/claude-transcript.ts";
@@ -254,16 +255,16 @@ async function readPaneConversation(paneId: string, codexHome?: string, page: Co
   }
   if (resolved.source === "dsh-transcript") {
     rememberPaneRead(paneId, resolved.path);
-    return await dshConversation(resolved, page);
+    return await agentDriver("dsh-tui").page(resolved, page);
   }
   if (resolved.source === "kiro-transcript") {
     rememberPaneRead(paneId, resolved.path);
-    return await kiroConversation(resolved, page);
+    return await agentDriver("kiro").page(resolved, page);
   }
   if (resolved.source === "devin-transcript") {
     try {
       if (herdrSocketPath() !== socket) throw new ConversationUnavailable("no_session_id");
-      const answer = devinConversation(resolved.session, resolved.cwd, page, resolved.path);
+      const answer = agentDriver("devin").page(resolved, page);
       const fresh = await paneTranscript(paneId, codexHome, undefined, devinDbPath, opencodeDb, hermesHome, grokHome, museData);
       if (fresh.source !== "devin-transcript" || fresh.session !== resolved.session || fresh.path !== resolved.path
         || fresh.cwd !== resolved.cwd || fresh.binding !== resolved.binding) throw new ConversationUnavailable("no_session_id");
@@ -276,17 +277,12 @@ async function readPaneConversation(paneId: string, codexHome?: string, page: Co
   }
   if (resolved.source === "opencode-transcript") {
     rememberPaneRead(paneId, opencodeReadKey(resolved.path, resolved.session));
-    const answer = opencodeConversation(resolved.path, resolved.session, page);
-    if (answer.kind === "history_changed") throw new HistoryChanged();
-    if (answer.kind === "unavailable") throw new ConversationUnavailable(answer.reason);
-    const { kind: _kind, signature, ...conversation } = answer;
-    const key = `opencode\0${resolved.path}\0${resolved.session}\0${page.before ?? ""}\0${page.since ?? ""}\0${page.from ?? ""}\0${page.prompts ?? ""}`;
-    return { source: resolved.source, ...conversation, version: answerVersion(key, signature) };
+    return agentDriver("opencode").page(resolved, page);
   }
   if (resolved.source === "hermes-transcript") {
     rememberPaneRead(paneId, resolved.path);
     try {
-      const answer = hermesConversationPage(resolved.sessionId, resolved.path, page);
+      const answer = agentDriver("hermes").page(resolved, page);
       writtenSessions.add(`${resolved.source}\0${resolved.sessionId}`);
       rememberPaneSession(paneId, `${resolved.source}\0${resolved.sessionId}`);
       return answer;

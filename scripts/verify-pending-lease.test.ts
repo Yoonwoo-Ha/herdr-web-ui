@@ -73,9 +73,14 @@ describe("verify-pending-lease enforcement", () => {
       "apps/host/herdr/runtime-select.ts": [(code) => code.replace("socketCall(socketPath, id, method, params, timeoutMs, guard, confirm, connected, handOff)", "socketCall(socketPath, id, method, params, timeoutMs, undefined, confirm, connected, handOff)")],
       "apps/host/herdr/client.ts": ["text", "keys"].map((field) => (code: string) => code.replace(`{ pane_id: paneId, ${field} }, socketPath, undefined, guard, confirm, handOff)`,
         `{ pane_id: paneId, ${field} }, socketPath, undefined, undefined, confirm, handOff)`)),
-      "apps/host/terminal/input-ledger.ts": [
+      "apps/host/terminal/input-controller.ts": [
         (code) => code.replace("paneSendText(paneId, text, undefined, options.guard,", "paneSendText(paneId, text, undefined, undefined,"),
         (code) => code.replace("agentPrompt(paneId, text, undefined, guard,", "agentPrompt(paneId, text, undefined, undefined,"),
+        (code) => code.replace("this.ledger.handOff(options.paneId, writer), guard)", "this.ledger.handOff(options.paneId, writer))"),
+      ],
+      "apps/host/terminal/input-ledger.ts": [
+        (code) => code.replace("const pass = this.leases.enter(paneId, writer);", "const pass = this.leases.enter(paneId, typingOf(\"\"));"),
+        (code) => code.replace("return decided(inputLedger.handOff(paneId, writer), decide, write);", "return decided(inputLedger.handOff(paneId, writer), () => undefined, write);"),
       ],
     };
     expect(Object.keys(writeMutations).sort()).toEqual(Object.keys(HERDR_WRITE_DECLS).sort());
@@ -99,7 +104,7 @@ describe("verify-pending-lease enforcement", () => {
     const composer = read("apps/host/core/composer.ts");
     expect(extractComposerLeaseSlice(composer.replace("TYPED_LINE_MAX = 200", "TYPED_LINE_MAX = 250")))
       .toBe(extractComposerLeaseSlice(composer));
-    expect(extractComposerLeaseSlice(composer.replace("await sendKeys(writer, paneId, [\"esc\"], { guard: allowed })", "await sendKeys(writer, paneId, [\"esc\"])")))
+    expect(extractComposerLeaseSlice(composer.replace("await inputController.sendKeys(writer, paneId, [\"esc\"], { guard: allowed })", "await inputController.sendKeys(writer, paneId, [\"esc\"])")))
       .not.toBe(extractComposerLeaseSlice(composer));
 
     const skillAttach = read("apps/host/agents/opencode/opencode-skill-attach.ts");
@@ -202,8 +207,25 @@ describe("verify-pending-lease enforcement", () => {
     const routes = read("apps/host/routes/workspace-routes.ts");
     expect(extractLeaseCallerSlice("apps/host/routes/workspace-routes.ts", `${routes}\nfunction extraGitRoute() { return "/api/workspace/git/log"; }\n`, routesCaller.pattern))
       .toBe(extractLeaseCallerSlice("apps/host/routes/workspace-routes.ts", routes, routesCaller.pattern));
-    expect(extractLeaseCallerSlice("apps/host/routes/workspace-routes.ts", routes.replace("asked?.end();", "void 0;"), routesCaller.pattern))
-      .not.toBe(extractLeaseCallerSlice("apps/host/routes/workspace-routes.ts", routes, routesCaller.pattern));
+    expect(extractLeaseCallerSlice(routesCaller.file, routes.replace("ask: askFirstMessage", "ask: wrongPage"), routesCaller.pattern))
+      .not.toBe(extractLeaseCallerSlice(routesCaller.file, routes, routesCaller.pattern));
+
+    const controller = CALLER_PATTERNS.find((entry) => entry.file === "apps/host/core/agent-controller.ts")!;
+    const code = read(controller.file);
+    const slice = (text: string) => extractLeaseCallerSlice(controller.file, text, controller.pattern, controller.wholeDecls);
+    expect(slice(`${code}\nexport const UNRELATED = true;\n`)).toBe(slice(code));
+    for (const [step, replacement] of [
+      ["first.ask(first.requester)", "first.ask(null)"],
+      ["asked?.at(paneId)", "void 0"],
+      ["asked?.end()", "void 0"],
+      ["first.queue", "other.queue"],
+      ["clientSnapshot: deliverySnapshot", "clientSnapshot: passiveSnapshot"],
+      ["captureLifetime: this.sessions.captureLifetime", "captureLifetime: () => () => true"],
+    ] as const) {
+      const changed = code.replace(step, replacement);
+      expect(changed).not.toBe(code);
+      expect(slice(changed)).not.toBe(slice(code));
+    }
   });
 
   it("covers every Next action in view.ts and every Break* constant in a broken-*.cfg", () => {

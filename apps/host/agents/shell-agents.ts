@@ -11,29 +11,20 @@
  */
 import { isAbsolute } from "node:path";
 import { HerdrError, paneProcessInfo } from "../herdr/client.ts";
-import { admitted, ovisWriter, sendKeys, sendText } from "../terminal/input-ledger.ts";
-import { isCmdProcess, type SHELL_AGENT_KINDS } from "../../../packages/hc/agent-identity.ts";
-import { isDshProcess } from "./dsh/dsh.ts";
-import { isGjcProcess } from "./gjc/gjc-runtime.ts";
-import { isOmoProcess, omoProcessIdentity } from "./omo/omo.ts";
+import { ovisWriter, admitted, inputController } from "../terminal/input-ledger.ts";
+import { SHELL_AGENT_KINDS } from "../../../packages/hc/agent-identity.ts";
+import { agentDriver } from "./agent-driver.ts";
 import { plainPosixShell, quote, shellCommandLine } from "../platform/shell-quote.ts";
 import { descendantArgv, windowsProcessTable } from "../platform/windows-processes.ts";
-import { userHome } from "../../../packages/protocol/user-home.ts";
 import { isExecutableFile, loginShell, type LoginPathProbe, type LoginPathResult } from "../platform/login-shell.ts";
 import { defaultAgentPathProbe, paneShell } from "./common/shell-agent.ts";
 
-export const SHELL_AGENTS: Readonly<Record<string, (argv: readonly string[]) => boolean>> = Object.freeze({
-  omo: isOmoProcess,
-  gjc: isGjcProcess,
-  // dsh-tui's host process (node …/@deepseek-harness-tui/dsh-tui/lib/…/host-entry.js), behind its launcher shims
-  "dsh-tui": isDshProcess,
-  // not on Windows (WINDOWS_SHELL_AGENTS), where `cmd` is cmd.exe
-  cmd: isCmdProcess,
-} satisfies Record<(typeof SHELL_AGENT_KINDS)[number], (argv: readonly string[]) => boolean>);
-/** The shell-started agents known to start on Windows; the others are not offered there. */
-const WINDOWS_SHELL_AGENTS = new Set(["omo", "gjc"]);
+/** Only the fixed shell kinds may be discovered on PATH or started by typing. */
+export const SHELL_AGENTS: Readonly<Record<string, (argv: readonly string[]) => boolean>> = Object.freeze(
+  Object.fromEntries(SHELL_AGENT_KINDS.map(kind => [kind, agentDriver(kind).launch.process])),
+);
 
-export function isShellAgentKind(kind: string): boolean { return Object.hasOwn(SHELL_AGENTS, kind); }
+export function isShellAgentKind(kind: string): boolean { return agentDriver(kind).launch.shell === true; }
 
 /** Where this server finds `kind` on its own PATH; the pane's shell is herdr's child and may carry another PATH. */
 export function shellAgentExecutable(kind: string, platform: string = process.platform, path: string = process.env["PATH"] ?? ""): string | null {
@@ -42,7 +33,8 @@ export function shellAgentExecutable(kind: string, platform: string = process.pl
 }
 
 function shellAgentOnPlatform(kind: string, platform: string): boolean {
-  return platform !== "win32" || WINDOWS_SHELL_AGENTS.has(kind);
+  const { launch } = agentDriver(kind);
+  return launch.shell === true && (platform !== "win32" || launch.windows);
 }
 
 /** Only the fixed names of SHELL_AGENTS are looked up, and only absolute executable files are kept. */
@@ -125,7 +117,7 @@ export class ShellAgentLocator {
   }
 
   async executable(kind: string, checkProfile = true): Promise<string | null> {
-    if (!isShellAgentKind(kind) || !shellAgentOnPlatform(kind, this.#platform)) return null;
+    if (!shellAgentOnPlatform(kind, this.#platform)) return null;
     const own = shellAgentExecutable(kind, this.#platform, this.#servicePath());
     if (own !== null || this.#probe === null) return own;
     await this.#fresh(this.#probe, checkProfile);
@@ -170,9 +162,11 @@ const processInfo = (paneId: string) => paneProcessInfo(paneId).catch(() => null
  * `locator` `/api/agents` asked, so the offer and the start agree whatever the pane shell's
  * PATH says.
  */
-export async function startShellAgent(kind: string, paneId: string, args: string[] = [], options: { command?: string; timeoutMs?: number; locator?: ShellAgentLocator; env?: Record<string, string> } = {}): Promise<number | null> {
-  const isProcess = SHELL_AGENTS[kind];
-  if (!isProcess) throw new Error(`${kind} is not a shell-started agent`);
+export async function startShellAgent(kind: string, paneId: string, args: string[] = [], options: { command?: string; timeoutMs?: number; locator?: ShellAgentLocator; env?: Record<string, string>; guard?: (() => boolean) | undefined } = {}): Promise<number | null> {
+  const { launch } = agentDriver(kind);
+  if (!launch.shell) throw new Error(`${kind} is not a shell-started agent`);
+  const isProcess = launch.process;
+  const { guard } = options;
   const windows = process.platform === "win32";
   if (options.command !== undefined || !windows) {
     let command = options.command;
@@ -186,7 +180,7 @@ export async function startShellAgent(kind: string, paneId: string, args: string
     // the look at the shell runs once the pane's write gate admitted the line, held until it is typed: a typing lease's
     // holder could start a program in that shell meanwhile (apps/host/terminal/input-ledger.ts)
     await admitted(paneId, ovisWriter("agent"), async () => {
-      if (kind !== "cmd") return undefined;
+      if (!launch.mod) return undefined;
       // Looking up the executable can run a login shell. Read the pane after that wait, just before writing.
       const info = await processInfo(paneId);
       const shellPid = info?.shell_pid;
@@ -199,7 +193,7 @@ export async function startShellAgent(kind: string, paneId: string, args: string
       return undefined;
     // ended by the Enter a person presses (CR), as the herdr-core adapter's own start line is: herdr-core reads a line
     // typed without it as a person's unsent draft, and holds every send behind it for up to a minute (`draft_wait`)
-    }, () => sendText(ovisWriter("agent"), paneId, `${[...env, command, ...args.map(quote)].join(" ")}\r`));
+    }, () => inputController.sendText(ovisWriter("agent"), paneId, `${[...env, command, ...args.map(quote)].join(" ")}\r`, { guard }));
   } else {
     const executable = await (options.locator ?? servicePathOnly).executable(kind);
     if (!executable) throw new Error(`${kind} is not on this server's PATH`);
@@ -208,14 +202,15 @@ export async function startShellAgent(kind: string, paneId: string, args: string
       shell = paneShell((await processInfo(paneId))?.foreground_processes?.[0]?.argv?.[0] ?? "powershell.exe");
       return undefined;
     }, async () => {
-      await sendText(ovisWriter("agent"), paneId, shellCommandLine(shell!, executable, args));
-      await sendKeys(ovisWriter("agent"), paneId, ["Enter"]);
+      await inputController.sendText(ovisWriter("agent"), paneId, shellCommandLine(shell!, executable, args), { guard });
+      await inputController.sendKeys(ovisWriter("agent"), paneId, ["Enter"], { guard });
     });
   }
   const deadline = Date.now() + (options.timeoutMs ?? 60_000);
   while (Date.now() < deadline) {
     const info = await processInfo(paneId);
-    const started = info?.foreground_processes?.find((entry) => kind === "omo" ? omoProcessIdentity(entry, "", userHome()) !== null : isProcess(entry.argv ?? []));
+    if (guard && !guard()) throw new HerdrError("socket_error", "herdr changed after the launch command was sent");
+    const started = info?.foreground_processes?.find((entry) => launch.foreground?.(entry) ?? isProcess(entry.argv ?? []));
     if (started) return started.pid;
     const shellPid = info?.shell_pid;
     if (windows && typeof shellPid === "number" && descendantArgv(await windowsProcessTable(Math.max(500, Math.min(10_000, deadline - Date.now()))), shellPid).some(isProcess)) return null;

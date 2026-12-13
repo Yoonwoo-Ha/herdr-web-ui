@@ -8,7 +8,7 @@ import { connect } from "node:net";
 import { PI_BRIDGE_MODEL_VERSION, type PiBridgeModelChange, type PiBridgeModelError, type PiBridgeModelState } from "../../../packages/protocol/pi-ask-bridge.ts";
 import type { PaneModelState } from "../../../packages/protocol/pane-model.ts";
 import type { PiForegroundBridge } from "../agents/pi/pi.ts";
-import { ModelChangeFailed, type MayWrite, type ModelChange, type ModelControl } from "./model-control.ts";
+import { ModelChangeFailed, type MayWrite, type ModelChange, type ModelControl } from "../agents/common/model-control.ts";
 
 const READ_MS = 1_000;
 /** pi confirms a model switch after it saved its settings */

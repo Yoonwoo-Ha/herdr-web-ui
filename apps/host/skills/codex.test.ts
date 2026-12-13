@@ -3,7 +3,7 @@ import * as nodeFs from "node:fs";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
-import { paneCommands } from "../panes/commands.ts";
+import { paneCommands } from "../panes/command-catalog.ts";
 import { adminSkillsRoot, source } from "./codex.ts";
 import { MAX_WALK_FOLDERS } from "./walk.ts";
 import type { CommandForm } from "../../../packages/protocol/protocol.ts";

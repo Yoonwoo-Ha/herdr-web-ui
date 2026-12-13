@@ -8,19 +8,18 @@ import { isAbsolute, resolve } from "node:path";
 import { MAX_LABEL_CHARS } from "../../../packages/protocol/labels.ts";
 import { MAX_INVENTORY_WORKSPACES, type WorktreeInventoryEntry } from "../../../packages/protocol/workspace-lifecycle.ts";
 import { hasNoControlCharacters, firstMessageFault } from "../../../packages/protocol/launch-rules.ts";
-import type { DirectoryCreated, PendingMessage, ServerMessage, TabMoved, TabMovedToWorkspace, WorkspaceMoved } from "../../../packages/protocol/protocol.ts";
-import type { FirstMessageAsk } from "../panes/pending-input.ts";
+import type { DirectoryCreated, TabMoved, TabMovedToWorkspace, WorkspaceMoved } from "../../../packages/protocol/protocol.ts";
+import { FirstMessageInterrupted, type AgentLaunch } from "../core/index.ts";
 import type { MoveReceipt } from "../platform/order-sequence.ts";
-import { agentFault, agentLaunch, type AgentPayload } from "../panes/agent-launch.ts";
+import { agentFault, type AgentPayload } from "../panes/agent-launch.ts";
 import { createDirectory, expandedDirectory, listDirectories } from "../services/files/directories.ts";
-import { HerdrError, paneMoveToNewTab, sessionSnapshot, tabClose, tabCreate, tabMove, tabRename, workspaceClose, workspaceCreate, workspaceMove, workspaceRename, worktreeCreate, worktreeList, worktreeOpen, worktreeRemove } from "../herdr/client.ts";
+import { HerdrError, tabMove, tabRename, workspaceMove, workspaceRename, worktreeCreate, worktreeList, worktreeOpen, worktreeRemove } from "../herdr/client.ts";
 import { badRequest, conflictResponse, isJsonObject, jsonResponse, readJsonObject, setRequestRoute } from "../platform/http.ts";
-import { errorResponse, requestFault, wordedHeaders } from "../herdr/worded-errors.ts";
+import { errorResponse, wordedHeaders } from "../herdr/worded-errors.ts";
 import { paneContext } from "../agents/common/pane-context.ts";
 import { PullRequestError, mergeInputOf, mergePullRequest, pullRequestLog, pullRequestView } from "../services/files/pull-request.ts";
 import { repoDiffResponse } from "../services/files/repo-diff.ts";
 import { repoLogResponse } from "../services/files/repo-log.ts";
-import type { ShellAgentLocator } from "../agents/shell-agents.ts";
 
 async function routeFolder(paneId: string | null, directory: string): Promise<string | Response> {
   if (!paneId && directory === "") return badRequest("missing_directory", "pane_id or directory query parameter is required");
@@ -69,20 +68,9 @@ function envFault(env: unknown): string | null {
   return null;
 }
 
-const notQueued = (error: unknown): { error: { code: string; message: string } } => {
-  const own = error instanceof HerdrError ? undefined : (error as { code?: unknown } | null)?.code;
-  return { error: typeof own === "string" ? { code: own, message: error instanceof Error ? error.message : String(error) } : requestFault(error, "first_message_not_queued") };
-};
-
-/** apps/host/core/pending.ts askFirstMessage and queueFirstMessage */
-export interface FirstMessages {
-  ask: (requester: string | null) => FirstMessageAsk;
-  queue: (paneId: string, text: string, kind: string, requester: FirstMessageAsk, launchedPid: number | null) => Promise<PendingMessage>;
-}
-
-export async function handleWorkspaceRequest(request: Request, url: URL, pathname: string, bunServer: Pick<ServerContext, "timeout">, broadcastAll: (message: ServerMessage) => void,
-  firstMessages: FirstMessages,
-  workspaceMoved: () => MoveReceipt, shellAgents?: ShellAgentLocator,
+export async function handleWorkspaceRequest(request: Request, url: URL, pathname: string, bunServer: Pick<ServerContext, "timeout">,
+  { sessions, agents, broadcastAll, queueFirstMessage, askFirstMessage }: Pick<ServerContext["services"]["core"], "sessions" | "agents" | "broadcastAll" | "queueFirstMessage" | "askFirstMessage">,
+  workspaceMoved: () => MoveReceipt,
   /** false: the folders are another machine's, which hc checks as it starts the shell there */
   localFolders = true): Promise<Response | null> {
   if (pathname === "/api/workspace/directories" && request.method === "POST") {
@@ -207,47 +195,23 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
     }
     // agent.start can legitimately take a minute; Bun's default idle timeout is shorter.
     if (payload.agent) bunServer.timeout(request, 75);
-    // taken before the workspace is made and the agent launched: a page that leaves or stops typing during that minute
-    // gets its first message held, as one that leaves after it is listed does
-    const asked = payload.agent && typeof payload.first_message === "string" ? firstMessages.ask(requester) : null;
     try {
-      const options = {
+      const result = await agents.open({
+        ...(inWorkspace ? { workspaceId: payload.workspace_id as string } : {}),
         ...(cwd === undefined || cwd === null ? {} : { cwd }),
         ...(typeof payload.label === "string" ? { label: payload.label } : {}),
         ...(payload.env === undefined ? {} : { env: payload.env as Record<string, string> }),
-      };
-      const created = inWorkspace
-        ? await tabCreate({ ...options, workspaceId: payload.workspace_id as string })
-        : await workspaceCreate(options);
-      const workspaceId = created.tab.workspace_id;
-      asked?.at(created.root_pane.pane_id);
-      // the page selects the pane on this answer but draws it only once the roster lists it: the roster is read as
-      // the answer goes, not after the collector's debounced pane.created (500 ms). Not before the launch either:
-      // herdr answers calls made at once up to 250 ms late, and the launch makes its own.
-      if (!payload.agent) {
-        broadcastAll({ type: "session-changed" });
-        return jsonResponse({ workspace_id: workspaceId, pane_id: created.root_pane.pane_id, agent_started: false });
-      }
-      // the process the launch brought up, when it says: the first message is bound to it
-      let launchedPid: number | null = null;
-      const launched = await agentLaunch(created.root_pane.pane_id, payload.agent, (pid) => { launchedPid = pid; }, shellAgents);
-      // the request's first message is the user's send: queued for the agent's first ready turn through the
-      // bridge's pending path (apps/host/core/pending.ts), never typed here; an agent that did not start gets none
-      const firstMessage = launched.agent_started && asked !== null
-        ? await firstMessages.queue(created.root_pane.pane_id, payload.first_message as string, payload.agent.kind as string, asked, launchedPid).then((message): { id: string; held?: string } | ReturnType<typeof notQueued> => ({
-          id: message.id,
-          ...(message.state === "held" && message.error ? { held: message.error.code } : {}),
-        }), (error: unknown) => {
-          console.warn(`first message for ${created.root_pane.pane_id} not queued: ${error instanceof Error ? error.message : String(error)}`);
-          return notQueued(error);
-        })
-        : null;
+      }, payload.agent as AgentLaunch | undefined, typeof payload.first_message !== "string" ? undefined : {
+        text: payload.first_message, requester, ask: askFirstMessage, queue: queueFirstMessage,
+      });
+      // Let the page select the new pane immediately, without waiting for the collector's debounce.
       broadcastAll({ type: "session-changed" });
-      return jsonResponse({ workspace_id: workspaceId, pane_id: created.root_pane.pane_id, ...launched, ...(typeof payload.first_message === "string" ? { first_message: firstMessage } : {}) }, 200, wordedHeaders());
+      return payload.agent ? jsonResponse(result, 200, wordedHeaders()) : jsonResponse(result);
     } catch (error) {
+      if (error instanceof FirstMessageInterrupted) {
+        return jsonResponse({ error: { code: error.code, message: error.message }, first_message: error.receipt }, 409, wordedHeaders());
+      }
       return errorResponse(error);
-    } finally {
-      asked?.end();
     }
   }
 
@@ -374,10 +338,11 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
     // and agent.start after it can take a minute more.
     if (creating) bunServer.timeout(request, agent ? 150 : 75);
     try {
+      const current = sessions.captureLifetime();
       const asked = payload.workspace_id;
       const from = (workspaceId: string) => creating
-        ? worktreeCreate({ workspaceId, branch: branch as string, base, label, path, ...(expected ? { expected } : {}) })
-        : worktreeOpen({ workspaceId, path, branch, label });
+        ? worktreeCreate({ workspaceId, branch: branch as string, base, label, path, ...(expected ? { expected } : {}) }, undefined, current)
+        : worktreeOpen({ workspaceId, path, branch, label }, undefined, current);
       // herdr starts a worktree only from the workspace on the repository's main checkout. Asked
       // from a workspace on another checkout (herdr does not mark one it did not open as a
       // worktree, so the row offers the action), the call goes to that workspace when it is open.
@@ -387,7 +352,17 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
         if (!parent || parent === asked) throw error;
         return from(parent);
       });
-      const launched = agent ? await agentLaunch(opened.root_pane.pane_id, agent, undefined, shellAgents) : {};
+      const disconnected = () => {
+        if (!creating) throw new HerdrError("connect_failed", "herdr changed while opening the worktree");
+        const { path, branch } = opened.worktree;
+        return jsonResponse({
+          error: { code: "worktree_created", message: `The checkout was created at ${path}. Open the existing worktree after reconnecting.` },
+          path, branch,
+        }, 409, wordedHeaders());
+      };
+      if (!current()) return disconnected();
+      const launched = agent ? await agents.launch(opened.root_pane.pane_id, agent as AgentLaunch, undefined, undefined, current) : {};
+      if (!current()) return disconnected();
       broadcastAll({ type: "session-changed" });
       return jsonResponse({
         workspace_id: opened.workspace.workspace_id,
@@ -433,10 +408,7 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
       else if (pathname === "/api/workspace/move") {
         await workspaceMove(payload.workspace_id, payload.insert_index as number);
         return jsonResponse({ ok: true, ...workspaceMoved() } satisfies WorkspaceMoved);
-      } else await workspaceClose(payload.workspace_id, undefined, payload.close_group === true);
-      // a closed workspace's panes send no exit: without this, clients learn of it only after
-      // the collector's structure debounce, and the closed workspace stays on screen meanwhile
-      if (pathname === "/api/workspace/close") broadcastAll({ type: "session-changed" });
+      } else await sessions.close({ workspaceId: payload.workspace_id, group: payload.close_group === true, changed: () => broadcastAll({ type: "session-changed" }) });
       return jsonResponse({ ok: true });
     } catch (error) {
       return errorResponse(error);
@@ -452,20 +424,12 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
     if (typeof payload.tab_id !== "string" || payload.tab_id.length === 0) return badRequest("missing_tab_id", "tab_id is required");
     if (typeof payload.workspace_id !== "string" || payload.workspace_id.length === 0) return badRequest("missing_workspace_id", "workspace_id is required");
     try {
-      const snapshot = await sessionSnapshot();
-      const tab = snapshot.tabs.find((candidate) => candidate.tab_id === payload.tab_id);
-      if (!tab) return jsonResponse({ error: { code: "tab_not_found", message: "no tab has that ID" } }, 404);
-      if (tab.workspace_id === payload.workspace_id) return conflictResponse("same_workspace", "the tab is already in that workspace");
-      const panes = snapshot.panes.filter((pane) => pane.tab_id === tab.tab_id);
-      if (panes.length !== 1 || !panes[0]) return conflictResponse("multi_pane_tab", "only a tab with one pane can move to another workspace");
-      // herdr names an unnamed tab by its place in the row, which it moves up when a tab before it
-      // closes while the tab keeps its number (apps/web/src/lib/tabName.ts): that name is not carried over
-      const place = snapshot.tabs.filter((candidate) => candidate.workspace_id === tab.workspace_id).indexOf(tab) + 1;
-      const named = tab.label.trim();
-      const label = named === "" || named === String(place) ? null : named;
-      const moved = await paneMoveToNewTab(panes[0].pane_id, payload.workspace_id, label);
+      const moved = await sessions.moveTab(payload.tab_id, payload.workspace_id);
+      if (moved === "tab_not_found") return jsonResponse({ error: { code: moved, message: "no tab has that ID" } }, 404);
+      if (moved === "same_workspace") return conflictResponse(moved, "the tab is already in that workspace");
+      if (moved === "multi_pane_tab") return conflictResponse(moved, "only a tab with one pane can move to another workspace");
       broadcastAll({ type: "session-changed" });
-      return jsonResponse({ ok: true, pane_id: moved.pane.pane_id, tab_id: moved.pane.tab_id } satisfies TabMovedToWorkspace);
+      return jsonResponse({ ok: true, ...moved } satisfies TabMovedToWorkspace);
     } catch (error) {
       return errorResponse(error);
     }
@@ -497,7 +461,7 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
         broadcastAll({ type: "session-changed" });
       } else {
         // herdr emits pane.closed for the tab's panes, and the collector tells the clients
-        await tabClose(payload.tab_id);
+        await sessions.close({ tabId: payload.tab_id });
       }
       return jsonResponse({ ok: true });
     } catch (error) {

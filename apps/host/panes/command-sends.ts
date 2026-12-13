@@ -1,13 +1,15 @@
+import { agentSessionKey } from "../../../packages/protocol/live-session.ts";
 import { randomBytes } from "node:crypto";
 import type { HerdrPane, InteractivePrompt, PanePromptResponse, SessionSnapshot, SlashCommand } from "../../../packages/protocol/protocol.ts";
-import { builtinCommands, cachedPaneCommands } from "./commands.ts";
+import { cachedPaneCommands } from "./commands.ts";
+import { builtinCommands } from "./command-catalog.ts";
 import { piRecordText } from "../agents/pi/pi-delivery.ts";
 import { agentProcesses, readCommandTranscript } from "./transcript-paths.ts";
 import { agentProcessInFront } from "./agent-process.ts";
 import { resolveAgent } from "../agents/common/pane-context.ts";
 import { processAlive, processStartedAt, processStartUpperBoundAsync } from "../platform/process-start.ts";
 import { commandInvocations, commandOutcome, CommandReservations, dialogSettlingScreen, ownsCommandDialog, WINDOW_MS as COMMAND_WINDOW_MS, type CommandSend } from "./outcome.ts";
-import { isSessionHistoryAgent } from "./session-history.ts";
+import { agentDriver } from "../agents/agent-driver.ts";
 import { paneProcessInfo, type ProcessInfo } from "../herdr/client.ts";
 import { PI_BUILTIN_REGISTRY } from "../skills/pi.ts";
 import { heldOmoProcess } from "../agents/omo/omo.ts";
@@ -53,7 +55,7 @@ type PaneCommandSend = CommandSend & {
 /** What the chat last sent to each pane: Claude Code puts that text back in its input box when the send is cancelled right after it. */
 export const chatSent = new Map<string, { text: string; commands: PaneCommandSend[]; reservations: CommandReservations }>();
 
-const outcomeIdentity = (pane: HerdrPane): string => JSON.stringify([pane.terminal_id, pane.agent_session]);
+const outcomeIdentity = (pane: HerdrPane): string => JSON.stringify([pane.terminal_id, agentSessionKey(pane.agent_session)]);
 
 /**
  * The agent process in front (agentProcessInFront, as a pending send is bound), keyed by its pid and, on Linux, its
@@ -202,7 +204,7 @@ export function piListsTemplate(pane: HerdrPane, text: string): boolean {
  * the agent's own session picker never opens under Chat.
  */
 function olderAppResume(agent: string, commands: readonly SlashCommand[], text: string): boolean {
-  return /^\/resume$/iu.test(text.trim()) && isSessionHistoryAgent(agent)
+  return /^\/resume$/iu.test(text.trim()) && agentDriver(agent).resume !== undefined
     && commands.some((row) => (row.trigger ?? "/") === "/" && row.source === "builtin" && row.name === "resume");
 }
 

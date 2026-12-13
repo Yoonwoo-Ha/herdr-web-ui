@@ -27,6 +27,7 @@ import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep, win
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import type { SessionHistoryAgent, SessionHistoryRow } from "../../../packages/protocol/protocol.ts";
+import { agentDriver } from "../agents/agent-driver.ts";
 import { agyUserText } from "../agents/agy/agy.ts";
 import { claudeProjectDir } from "../agents/claude/claude-store.ts";
 import { cmdSlug } from "../agents/cmd/cmd.ts";
@@ -39,7 +40,7 @@ import { opencodeDatabasePath } from "../agents/opencode/opencode.ts";
 import { environmentHome } from "../../../packages/protocol/user-home.ts";
 import { defaultPiSessionReader, PI_CACHE_ENTRIES, PI_HEADER_DEADLINE_MS, PiMetadataBusy, PiMetadataDeadline, type PiSessionReader } from "../agents/pi/pi-session-metadata.ts";
 import type { PiLabel } from "../agents/pi/pi-session-label.ts";
-import { STORED_SESSION_ARG, STORED_SESSION_ID } from "./session-resume.ts";
+import { STORED_SESSION_ID } from "../../../packages/protocol/session-history.ts";
 import { interactiveCodexRollout } from "../agents/codex/codex-rollout-paths.ts";
 
 export const HEAD_BYTES = 64 * 1024;
@@ -58,10 +59,8 @@ const TITLE_CHARS = 200;
 const MESSAGE_CHARS = 2000;
 const BUSY_TIMEOUT_MS = 250;
 
-export const SESSION_HISTORY_AGENTS = ["claude", "codex", "pi", "omp", "gjc", "cmd", "omo", "opencode", "hermes", "grok", "agy", "devin"] as const satisfies readonly SessionHistoryAgent[];
-
 export function isSessionHistoryAgent(value: string): value is SessionHistoryAgent {
-  return (SESSION_HISTORY_AGENTS as readonly string[]).includes(value);
+  return agentDriver(value).resume !== undefined;
 }
 
 export interface SessionHistoryOptions {
@@ -115,13 +114,14 @@ function iso(value: unknown, unit: "ms" | "s" = "ms"): string | null {
 }
 
 function row(agent: SessionHistoryAgent, id: string, fields: { title?: string | null; firstMessage?: string | null; startedAt?: string | null; updatedAt: string }): Row {
+  const argv = agentDriver(agent).resume?.argv(id);
   return {
     id,
     title: clip(fields.title ?? null, TITLE_CHARS),
     firstMessage: clip(fields.firstMessage ?? null, MESSAGE_CHARS),
     startedAt: fields.startedAt ?? null,
     updatedAt: fields.updatedAt,
-    resume: STORED_SESSION_ID.test(id) ? { argv: [agent, STORED_SESSION_ARG[agent], id] } : null,
+    resume: argv ? { argv } : null,
   };
 }
 

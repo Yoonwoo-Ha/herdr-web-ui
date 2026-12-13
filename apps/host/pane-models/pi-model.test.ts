@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PiBridgeModelState } from "../../../packages/protocol/pi-ask-bridge.ts";
 import type { PiForegroundBridge } from "../agents/pi/pi.ts";
-import { ModelChangeFailed } from "./model-control.ts";
+import { ModelChangeFailed } from "../agents/common/model-control.ts";
 import { piModelControl } from "./pi-model.ts";
 
 const roots: string[] = [];

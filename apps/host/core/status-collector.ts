@@ -13,7 +13,7 @@ import type { CodexTurnEnds } from "../agents/codex/codex-turn-ends.ts";
 import type { startStatusCollector } from "../herdr-host/collector.ts";
 import type { CompletionTracker } from "../panes/completion.ts";
 import type { StatusVerification } from "./status-verification.ts";
-import type { HerdrLifetime } from "../herdr-host/herdr-lifetime.ts";
+import type { SessionManager } from "./session-manager.ts";
 import type { Finishes } from "../panes/finishes.ts";
 import { openCodeVerificationCheckpoint } from "../panes/opencode-native.ts";
 import type { AgentNews, MachineManager } from "../services/machines/machines.ts";
@@ -32,7 +32,7 @@ const HOLDER_LOST_QUIET_MS = 5_000;
  */
 export type StatusCollectorHub = {
   readonly onStatus: (paneId: string, read: AgentStatus, agent: string | null, replay?: { before: AgentStatus; agent: string | null; askedAt?: number; }, time?: CoreStatusTime) => void;
-  readonly lifetime: HerdrLifetime;
+  readonly sessions: SessionManager;
   readonly broadcastAll: (message: ServerMessage) => void;
   readonly completions: CompletionTracker;
   readonly paneStatus: (paneId: string, status: AgentStatus, about?: { background_tasks?: number; plan?: PlanSummary | null; context?: PaneContext | null; core_status_time?: CoreStatusTime; }) => ServerMessage;
@@ -57,7 +57,6 @@ export type StatusCollectorHub = {
   readonly lateClaudeFailure: Map<string, string>;
   readonly claudeFailHeld: Map<string, number | null>;
   readonly paneMoved: ((from: string, to: string) => void) | undefined;
-  readonly startup: { track<T>(read: Promise<T>): Promise<T>; before<T>(read: () => Promise<T>): Promise<T>; };
   readonly rawSnapshot: (current?: () => boolean) => Promise<SessionSnapshot>;
   /** the queue's gate, which the hub keeps: its status and baseline readings, and the drain after them */
   readonly gate: { status: (paneId: string, status: AgentStatus) => void; baseline: (paneId: string, status: AgentStatus, askedAt: number) => void; drain: (paneId: string) => void };
@@ -69,15 +68,14 @@ export type StatusCollectorHub = {
   readonly codex: CodexTurnEnds;
   readonly claudeEnds: ClaudeTurnEnds;
   readonly stopped: boolean;
-  liveHerdr: string | null;
   holderLostAt: number;
 };
 
 export function statusCollectorArgs(hub: StatusCollectorHub): Parameters<typeof startStatusCollector> {
-  const { onStatus, lifetime, broadcastAll, completions, paneStatus, alert, waitingOn, resting, push, logPushError, alertRoster, options, machines, finishes, paneGone, codexAlertTurn, toldFailures, toldClaudePrompts, claudeFailed, stoppedOnHook, hookPrompts, copilotPrompted, droppedPrompts, lateClaudeFailure, claudeFailHeld, paneMoved, startup, rawSnapshot, gate } = hub;
+  const { onStatus, sessions, broadcastAll, completions, paneStatus, alert, waitingOn, resting, push, logPushError, alertRoster, options, machines, finishes, paneGone, codexAlertTurn, toldFailures, toldClaudePrompts, claudeFailed, stoppedOnHook, hookPrompts, copilotPrompted, droppedPrompts, lateClaudeFailure, claudeFailHeld, paneMoved, rawSnapshot, gate } = hub;
+  const { lifetime, startup, herdrLive } = sessions;
   return [{
-    onStatus,
-    herdrLive: { boundary: lifetime, identity: () => lifetime.observe(), onChange: (identity) => { hub.liveHerdr = identity; } },
+    onStatus, herdrLive,
     onFocus: (paneId, passing) => {
       lifetime.observe();
       broadcastAll({ type: "session-changed" });

@@ -33,6 +33,8 @@ function herdrErrorStatus(code: string): number {
       return 400;
     case "agent_blocked":
     case "cancelled":
+    case "worktree_checkout_retained":
+    case "worktree_branch_retained":
     case "stale_content":
       return 409;
     case "connect_failed":

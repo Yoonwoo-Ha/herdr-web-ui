@@ -5,8 +5,10 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { SessionHistoryAgent, SessionSnapshot } from "../../../packages/protocol/protocol.ts";
-import { HEAD_BYTES, HERMES_CANDIDATES, listSessions, MAX_ENTRIES, MAX_ROWS, MAX_STATS, MAX_WALK, SESSION_HISTORY_AGENTS, TAIL_BYTES } from "./session-history.ts";
-import { handleSessionHistoryRequest, handleSessionResumeRequest, type PaneProcesses, RESUME_BUDGET_S, workspaceFolder } from "../routes/session-history-routes.ts";
+import { HEAD_BYTES, HERMES_CANDIDATES, listSessions, MAX_ENTRIES, MAX_ROWS, MAX_STATS, MAX_WALK, TAIL_BYTES } from "./session-history.ts";
+import { SESSION_HISTORY_AGENTS } from "../../../packages/protocol/session-history.ts";
+import { AgentController, SessionManager, type PaneProcesses, workspaceFolder } from "../core/index.ts";
+import { handleSessionHistoryRequest, handleSessionResumeRequest, RESUME_BUDGET_S } from "../routes/session-history-routes.ts";
 import { darwinProcess } from "../platform/darwin-process.ts";
 import { claudeProjectDir, claudeStoreOf, forgetClaudeSessions } from "../agents/claude/claude-store.ts";
 import { slowMachinePath } from "../services/machines/machine-routing.ts";
@@ -1296,6 +1298,8 @@ const snapshot = (worktree: string | null = null): Pick<SessionSnapshot, "worksp
 } as unknown as Pick<SessionSnapshot, "workspaces" | "tabs" | "panes">);
 
 describe("GET /api/sessions/history", () => {
+  let agents: AgentController;
+  beforeEach(() => { agents = new AgentController({}, new SessionManager(() => "test")); });
   const request = (query: string) => {
     const url = new URL(`http://localhost/api/sessions/history?${query}`);
     return [new Request(url), url] as const;
@@ -1310,7 +1314,7 @@ describe("GET /api/sessions/history", () => {
   it("lists the workspace folder's sessions", async () => {
     const home = newHome();
     install("codex", home);
-    const response = await handleSessionHistoryRequest(...request("workspace_id=w1&agent=codex"), { readOnly: false, stores: { home, env: {} }, snapshot: async () => snapshot() });
+    const response = await handleSessionHistoryRequest(...request("workspace_id=w1&agent=codex"), { agents, readOnly: false, stores: { home, env: {} }, snapshot: async () => snapshot() });
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
     const body = await response.json() as { cwd: string; sessions: { id: string; resume: { argv: string[] } | null }[] };
@@ -1320,7 +1324,7 @@ describe("GET /api/sessions/history", () => {
 
   it("refuses a device that may only watch", async () => {
     let asked = false;
-    const response = await handleSessionHistoryRequest(...request("workspace_id=w1&agent=codex"), { readOnly: true, snapshot: async () => { asked = true; return snapshot(); } });
+    const response = await handleSessionHistoryRequest(...request("workspace_id=w1&agent=codex"), { agents, readOnly: true, snapshot: async () => { asked = true; return snapshot(); } });
     expect(response.status).toBe(403);
     expect(((await response.json()) as { error: { code: string } }).error.code).toBe("read_only");
     expect(asked).toBe(false);
@@ -1351,7 +1355,7 @@ describe("GET /api/sessions/history", () => {
     claudeStore(alternate, ID(1), "alternate store prompt");
     const child = await claudeStandIn({ PATH: process.env["PATH"] ?? "", CLAUDE_CONFIG_DIR: alternate });
     try {
-      const response = await handleSessionHistoryRequest(...request("workspace_id=w1&agent=claude&pane_id=p1"), { readOnly: false, stores: { home, env: {} }, snapshot: async () => snapshot(), paneProcesses: claudePane(child.pid) });
+      const response = await handleSessionHistoryRequest(...request("workspace_id=w1&agent=claude&pane_id=p1"), { agents, readOnly: false, stores: { home, env: {} }, snapshot: async () => snapshot(), paneProcesses: claudePane(child.pid) });
       expect(response.status).toBe(200);
       const body = await response.json() as ClaudeListing;
       expect(body.sessions.map((row) => [row.id, row.firstMessage, row.resume?.source?.pane_id])).toEqual([[ID(1), "alternate store prompt", "p1"]]);
@@ -1370,7 +1374,7 @@ describe("GET /api/sessions/history", () => {
     const listed = async (home: string, env: Record<string, string>) => {
       const child = await claudeStandIn({ PATH: process.env["PATH"] ?? "", ...env });
       try {
-        const response = await handleSessionHistoryRequest(...request("workspace_id=w1&agent=claude&pane_id=p1"), { readOnly: false, stores: { home, env: {} }, snapshot: async () => snapshot(), paneProcesses: claudePane(child.pid), launchSource: launchAbsent });
+        const response = await handleSessionHistoryRequest(...request("workspace_id=w1&agent=claude&pane_id=p1"), { agents, readOnly: false, stores: { home, env: {} }, snapshot: async () => snapshot(), paneProcesses: claudePane(child.pid), launchSource: launchAbsent });
         expect(response.status).toBe(200);
         // in the order of the ids: two files written together may share a modification time
         return ((await response.json()) as ClaudeListing).sessions.map((row) => [row.id, row.firstMessage]).sort();
@@ -1444,8 +1448,8 @@ describe("GET /api/sessions/history", () => {
   });
 
   describe("POST /api/sessions/resume", () => {
-    const resume = (body: Record<string, unknown>, options: Omit<Parameters<typeof handleSessionResumeRequest>[1], "readOnly"> & { readOnly?: boolean }) =>
-      handleSessionResumeRequest(new Request("http://localhost/api/sessions/resume", { method: "POST", body: JSON.stringify(body) }), { readOnly: false, ...options });
+    const resume = (body: Record<string, unknown>, options: Partial<Parameters<typeof handleSessionResumeRequest>[1]>) =>
+      handleSessionResumeRequest(new Request("http://localhost/api/sessions/resume", { method: "POST", body: JSON.stringify(body) }), { agents, readOnly: false, ...options });
     const answer = async (response: Response) => [response.status, ((await response.json()) as { error?: { code: string }; action?: string; workspace_id?: string; pane_id?: string })] as const;
     const twoWorkspaces = (reported: string | null = null) => {
       const base = snapshot();
@@ -1466,7 +1470,7 @@ describe("GET /api/sessions/history", () => {
       try {
         const stores = { home, env: {} };
         const base: { stores: typeof stores; snapshot: () => Promise<ReturnType<typeof twoWorkspaces>>; paneProcesses: (paneId: string) => Promise<PaneProcesses | undefined>; launchSource: () => Promise<{ state: "absent" } | { state: "override"; dir: string } | { state: "unreadable" }> } = { stores, snapshot: async () => twoWorkspaces(), paneProcesses: claudePane(child.pid), launchSource: launchAbsent };
-        const listed = await (await handleSessionHistoryRequest(...request("workspace_id=w1&agent=claude&pane_id=p1"), { readOnly: false, ...base })).json() as ClaudeListing;
+        const listed = await (await handleSessionHistoryRequest(...request("workspace_id=w1&agent=claude&pane_id=p1"), { agents, readOnly: false, ...base })).json() as ClaudeListing;
         const key = listed.sessions[0]!.resume!.source!.store_key;
         const valid = { workspace_id: "w1", pane_id: "p1", agent: "claude", session_id: ID(1), store_key: key };
         const codes = async (body: Record<string, unknown>, options: Partial<typeof base> & { readOnly?: boolean } = {}) => {
@@ -1487,9 +1491,9 @@ describe("GET /api/sessions/history", () => {
         // herdr's answer without the pane's processes says nothing of its Claude: never the default store
         for (const partial of [undefined, {}, { shell_pid: 7 }, { foreground_processes: [] }]) expect(await codes(valid, { paneProcesses: async () => partial })).toEqual([409, "claude_store_unknown"]);
         const implicitPane = claudePane(implicit.pid);
-        const implicitKey = ((await (await handleSessionHistoryRequest(...request("workspace_id=w1&agent=claude&pane_id=p1"), { readOnly: false, ...base, paneProcesses: implicitPane })).json()) as ClaudeListing).sessions[0]!.resume!.source!.store_key;
+        const implicitKey = ((await (await handleSessionHistoryRequest(...request("workspace_id=w1&agent=claude&pane_id=p1"), { agents, readOnly: false, ...base, paneProcesses: implicitPane })).json()) as ClaudeListing).sessions[0]!.resume!.source!.store_key;
         for (const launchSource of [async () => ({ state: "override" as const, dir: alternate }), async () => ({ state: "unreadable" as const })]) {
-          const withheld = await (await handleSessionHistoryRequest(...request("workspace_id=w1&agent=claude&pane_id=p1"), { readOnly: false, ...base, paneProcesses: implicitPane, launchSource })).json() as ClaudeListing;
+          const withheld = await (await handleSessionHistoryRequest(...request("workspace_id=w1&agent=claude&pane_id=p1"), { agents, readOnly: false, ...base, paneProcesses: implicitPane, launchSource })).json() as ClaudeListing;
           expect(withheld.sessions.map((row) => [row.firstMessage, row.resume?.source])).toEqual([["default store prompt", undefined]]);
           expect(await codes({ ...valid, store_key: implicitKey }, { paneProcesses: implicitPane, launchSource })).toEqual([409, "launch_unsupported"]);
         }
@@ -1505,7 +1509,7 @@ describe("GET /api/sessions/history", () => {
       const child = await claudeStandIn({ PATH: process.env["PATH"] ?? "", CLAUDE_CONFIG_DIR: alternate });
       try {
         const base = { stores: { home, env: {} }, snapshot: async () => twoWorkspaces(ID(1)), paneProcesses: claudePane(child.pid) };
-        const listed = await (await handleSessionHistoryRequest(...request("workspace_id=w1&agent=claude&pane_id=p1"), { readOnly: false, ...base })).json() as ClaudeListing;
+        const listed = await (await handleSessionHistoryRequest(...request("workspace_id=w1&agent=claude&pane_id=p1"), { agents, readOnly: false, ...base })).json() as ClaudeListing;
         const [status, json] = await answer(await resume({ workspace_id: "w1", pane_id: "p1", agent: "claude", session_id: ID(1), store_key: listed.sessions[0]!.resume!.source!.store_key }, base));
         expect([status, json]).toEqual([200, { action: "opened", workspace_id: "w1", pane_id: "p1" }]);
       } finally { await stop(child); }
@@ -1538,7 +1542,7 @@ describe("GET /api/sessions/history", () => {
           paneProcesses: async () => ({ foreground_processes: [{ pid: child.pid, name: "node", argv }] }),
         };
         const listed = await (await handleSessionHistoryRequest(...request("workspace_id=w1&agent=claude&pane_id=p1"),
-          { readOnly: false, ...base })).json() as ClaudeListing;
+          { agents, readOnly: false, ...base })).json() as ClaudeListing;
         const row = listed.sessions[0];
         const knownStore = await claudeStoreOf({ state: "override", dir: store }, home);
         const closed: string[] = [];
@@ -1560,7 +1564,7 @@ describe("GET /api/sessions/history", () => {
         const base = { stores: { home, env: {} }, snapshot: reportedClaude, launchSource: launchAbsent };
         const url = "workspace_id=w1&agent=claude&pane_id=p1";
         const read = async (paneProcesses: (paneId: string) => Promise<PaneProcesses>) =>
-          await (await handleSessionHistoryRequest(...request(url), { readOnly: false, ...base, paneProcesses })).json() as ClaudeListing;
+          await (await handleSessionHistoryRequest(...request(url), { agents, readOnly: false, ...base, paneProcesses })).json() as ClaudeListing;
         const paneProcesses = async () => ({ foreground_processes: [{ pid: wrapper.pid, name: argv0, argv: [argv0, "srt-cli.js"] }] });
         expect((await read(paneProcesses)).sessions.map(({ firstMessage, resume }) => [firstMessage, resume]))
           .toEqual([["sandbox store prompt", null]]);
@@ -1576,7 +1580,7 @@ describe("GET /api/sessions/history", () => {
       try {
         const paneProcesses = async () => ({ foreground_processes: [{ pid: wrapper.pid, argv: ["node", "srt-cli.js"] }] });
         const response = await handleSessionHistoryRequest(...request("workspace_id=w1&agent=claude&pane_id=p1"),
-          { readOnly: false, stores: { home, env: {} }, snapshot: reportedClaude, paneProcesses, launchSource: launchAbsent });
+          { agents, readOnly: false, stores: { home, env: {} }, snapshot: reportedClaude, paneProcesses, launchSource: launchAbsent });
         expect(response.status).toBe(200);
         const listed = await response.json() as ClaudeListing;
         expect(listed.sessions.map(({ firstMessage, resume }) => [firstMessage, resume])).toEqual([["sandbox home prompt", null]]);
@@ -1593,7 +1597,7 @@ describe("GET /api/sessions/history", () => {
       try {
         const base = { stores: { home, env: {} }, snapshot: reportedClaude, launchSource: launchAbsent };
         const listed = await (await handleSessionHistoryRequest(...request("workspace_id=w1&agent=claude&pane_id=p1"),
-          { readOnly: false, ...base, paneProcesses: claudePane(bare.pid) })).json() as ClaudeListing;
+          { agents, readOnly: false, ...base, paneProcesses: claudePane(bare.pid) })).json() as ClaudeListing;
         const key = listed.sessions[0]?.resume?.source?.store_key;
         expect(key).toMatch(/^[0-9a-f]{24}$/);
         const created: string[] = [];
@@ -1623,7 +1627,7 @@ describe("GET /api/sessions/history", () => {
           : claudePane(source.pid)();
         const base = { stores: { home, env: {} }, snapshot: reportedClaude, paneProcesses, launchSource: launchAbsent, launchCheckMs: 0 };
         const listed = await (await handleSessionHistoryRequest(...request("workspace_id=w1&agent=claude&pane_id=p1"),
-          { readOnly: false, ...base })).json() as ClaudeListing;
+          { agents, readOnly: false, ...base })).json() as ClaudeListing;
         const closed: string[] = [];
         const [status, json] = await answer(await resume({
           workspace_id: "w1", pane_id: "p1", agent: "claude", session_id: ID(1), store_key: listed.sessions[0]?.resume?.source?.store_key,
@@ -1652,7 +1656,7 @@ describe("GET /api/sessions/history", () => {
             : { shell_pid: null, foreground_processes: [{ pid: paneId === "p-new" ? resumed : child.pid, name: "claude", argv: ["claude"] }] };
         };
         const base = { stores: { home, env: {} }, snapshot: async () => twoWorkspaces(), paneProcesses: panes(rcClaude.pid), launchSource: launchAbsent, launchCheckMs: 5_000 };
-        const listed = await (await handleSessionHistoryRequest(...request("workspace_id=w1&agent=claude&pane_id=p1"), { readOnly: false, ...base })).json() as ClaudeListing;
+        const listed = await (await handleSessionHistoryRequest(...request("workspace_id=w1&agent=claude&pane_id=p1"), { agents, readOnly: false, ...base })).json() as ClaudeListing;
         const valid = { workspace_id: "w1", pane_id: "p1", agent: "claude", session_id: ID(1), store_key: listed.sessions[0]!.resume!.source!.store_key };
         const closed: string[] = [];
         const [status, json] = await answer(await resume(valid, { ...base, tabs: fakeTabs(closed) }));
@@ -1673,7 +1677,7 @@ describe("GET /api/sessions/history", () => {
         const reporting = { ...shown, panes: shown.panes.map((pane) => pane.pane_id === "p2" ? { ...pane, agent_session: { agent: "claude", kind: "id", source: "herdr:claude", value: ID(1) } } : pane) } as typeof shown;
         const paneProcesses = async (paneId: string): Promise<PaneProcesses> => ({ shell_pid: null, foreground_processes: [{ pid: paneId === "p2" ? explicit.pid : implicit.pid, name: "claude", argv: ["claude"] }] });
         const base = { stores: { home, env: {} }, snapshot: async () => reporting, paneProcesses, launchSource: launchAbsent };
-        const listed = await (await handleSessionHistoryRequest(...request("workspace_id=w1&agent=claude&pane_id=p1"), { readOnly: false, ...base })).json() as ClaudeListing;
+        const listed = await (await handleSessionHistoryRequest(...request("workspace_id=w1&agent=claude&pane_id=p1"), { agents, readOnly: false, ...base })).json() as ClaudeListing;
         const closed: string[] = [];
         // a second `claude --resume` would write the same transcript: the pane showing it is opened instead
         expect(await answer(await resume({ workspace_id: "w1", pane_id: "p1", agent: "claude", session_id: ID(1), store_key: listed.sessions[0]!.resume!.source!.store_key }, { ...base, tabs: fakeTabs(closed) })))
@@ -1688,10 +1692,22 @@ describe("GET /api/sessions/history", () => {
       const shell = async (): Promise<PaneProcesses> => ({ shell_pid: 1, foreground_processes: [{ pid: 1, name: "bash", argv: ["bash"] }] });
       const table = async (): Promise<ProcessRow[]> => [{ pid: 1, parent: 0, path: "bash", commandLine: "bash" }];
       const base = { stores: { home, env: {} }, snapshot: async () => snapshot(), paneProcesses: shell, table, launchSource: launchAbsent, launchCheckMs: 0 };
-      const listed = await (await handleSessionHistoryRequest(...request("workspace_id=w1&agent=claude&pane_id=p1"), { readOnly: false, ...base })).json() as ClaudeListing;
+      const listed = await (await handleSessionHistoryRequest(...request("workspace_id=w1&agent=claude&pane_id=p1"), { agents, readOnly: false, ...base })).json() as ClaudeListing;
       const closed: string[] = [];
-      const [status, json] = await answer(await resume({ workspace_id: "w1", pane_id: "p1", agent: "claude", session_id: ID(1), store_key: listed.sessions[0]!.resume!.source!.store_key }, { ...base, tabs: fakeTabs(closed) }));
+      const fake = fakeTabs(closed);
+      const checks: Array<(() => boolean) | undefined> = [];
+      const [status, json] = await answer(await resume({ workspace_id: "w1", pane_id: "p1", agent: "claude", session_id: ID(1), store_key: listed.sessions[0]!.resume!.source!.store_key }, {
+        ...base,
+        tabs: {
+          create: (_target, _socket, guard) => { checks.push(guard); return fake.create(); },
+          start: (_pane, _agent, _launched, _locator, options) => { checks.push(options?.guard); return fake.start(); },
+          close: (id, _socket, guard) => { checks.push(guard); return fake.close(id); },
+        },
+      }));
       expect([status, json.error?.code, closed]).toEqual([409, "launch_store_unknown", ["t-new"]]);
+      expect(checks).toHaveLength(3);
+      expect(new Set(checks).size).toBe(1);
+      expect(checks[0]?.()).toBe(true);
     });
 
     it("holds a resume's request open past the server's first idle window, through its start and store check", async () => {
@@ -1704,7 +1720,7 @@ describe("GET /api/sessions/history", () => {
       const shell = async (): Promise<PaneProcesses> => ({ shell_pid: 1, foreground_processes: [{ pid: 1, name: "bash", argv: ["bash"] }] });
       const table = async (): Promise<ProcessRow[]> => [{ pid: 1, parent: 0, path: "bash", commandLine: "bash" }];
       const base = { stores: { home, env: {} }, snapshot: async () => snapshot(), paneProcesses: shell, table, launchSource: launchAbsent, launchCheckMs: 0 };
-      const listed = await (await handleSessionHistoryRequest(...request("workspace_id=w1&agent=claude&pane_id=p1"), { readOnly: false, ...base })).json() as ClaudeListing;
+      const listed = await (await handleSessionHistoryRequest(...request("workspace_id=w1&agent=claude&pane_id=p1"), { agents, readOnly: false, ...base })).json() as ClaudeListing;
       const closed: string[] = [];
       const tabs = {
         create: async () => ({ tab: { tab_id: "t-new", workspace_id: "w1" }, root_pane: { pane_id: "p-new" } }) as unknown as Awaited<ReturnType<typeof import("../herdr/client.ts").tabCreate>>,
@@ -1718,7 +1734,7 @@ describe("GET /api/sessions/history", () => {
         fetch: async (incoming) => {
           const body = await incoming.text();
           server.timeout(incoming, 4);
-          return handleSessionResumeRequest(new Request(incoming.url, { method: "POST", body }), { readOnly: false, ...base, tabs, holdOpen: (seconds: number) => { asked.push(seconds); server.timeout(incoming, seconds); } });
+          return handleSessionResumeRequest(new Request(incoming.url, { method: "POST", body }), { agents, readOnly: false, ...base, tabs, holdOpen: (seconds: number) => { asked.push(seconds); server.timeout(incoming, seconds); } });
         },
       });
       try {
@@ -1740,7 +1756,7 @@ describe("GET /api/sessions/history", () => {
       const shell = async (): Promise<PaneProcesses> => ({ shell_pid: 1, foreground_processes: [{ pid: 1, name: "bash", argv: ["bash"] }] });
       const table = async (): Promise<ProcessRow[]> => [{ pid: 1, parent: 0, path: "bash", commandLine: "bash" }];
       const base = { stores: { home, env: {} }, snapshot: async () => snapshot(), paneProcesses: shell, table, launchSource: launchAbsent, launchCheckMs: 0 };
-      const listed = await (await handleSessionHistoryRequest(...request("workspace_id=w1&agent=claude&pane_id=p1"), { readOnly: false, ...base })).json() as ClaudeListing;
+      const listed = await (await handleSessionHistoryRequest(...request("workspace_id=w1&agent=claude&pane_id=p1"), { agents, readOnly: false, ...base })).json() as ClaudeListing;
       const valid = { workspace_id: "w1", pane_id: "p1", agent: "claude", session_id: ID(1), store_key: listed.sessions[0]!.resume!.source!.store_key };
       const started = Promise.withResolvers<void>();
       const release = Promise.withResolvers<void>();
@@ -1753,7 +1769,7 @@ describe("GET /api/sessions/history", () => {
       };
       const server = Bun.serve({
         port: 0, hostname: "127.0.0.1",
-        fetch: (incoming) => handleSessionResumeRequest(incoming, { readOnly: false, ...base, tabs, deadline: started.promise, holdOpen: (seconds: number) => server.timeout(incoming, seconds) }),
+        fetch: (incoming) => handleSessionResumeRequest(incoming, { agents, readOnly: false, ...base, tabs, deadline: started.promise, holdOpen: (seconds: number) => server.timeout(incoming, seconds) }),
       });
       try {
         const response = await fetch(`http://127.0.0.1:${server.port}/api/sessions/resume`, { method: "POST", body: JSON.stringify(valid) });
@@ -1786,7 +1802,7 @@ describe("GET /api/sessions/history", () => {
       const paneProcesses = async (paneId: string): Promise<PaneProcesses> => ({ shell_pid: null, foreground_processes: [{ pid: paneId === "p-new" ? STARTED : SOURCE, name: "claude", argv: ["claude"] }] });
       try {
         const base = { stores: { home, env: {} }, snapshot: async () => snapshot(), paneProcesses, launchSource: launchAbsent, platform: "darwin", launchCheckMs: 0 };
-        const listed = await (await handleSessionHistoryRequest(...request("workspace_id=w1&agent=claude&pane_id=p1"), { readOnly: false, ...base })).json() as ClaudeListing;
+        const listed = await (await handleSessionHistoryRequest(...request("workspace_id=w1&agent=claude&pane_id=p1"), { agents, readOnly: false, ...base })).json() as ClaudeListing;
         const valid = { workspace_id: "w1", pane_id: "p1", agent: "claude", session_id: ID(1), store_key: listed.sessions[0]!.resume!.source!.store_key };
         const closed: string[] = [];
         const [status, json] = await answer(await resume(valid, { ...base, tabs: fakeTabs(closed) }));
@@ -1831,7 +1847,7 @@ describe("GET /api/sessions/history", () => {
     beforeEach(() => { serverConfigDir = process.env["CLAUDE_CONFIG_DIR"]; delete process.env["CLAUDE_CONFIG_DIR"]; forgetClaudeSessions(); });
     afterEach(() => { forgetClaudeSessions(); if (serverConfigDir === undefined) delete process.env["CLAUDE_CONFIG_DIR"]; else process.env["CLAUDE_CONFIG_DIR"] = serverConfigDir; });
     const list = async (home: string, tableRows = table) => (await (await handleSessionHistoryRequest(...request("workspace_id=w1&agent=claude&pane_id=p1"), {
-      readOnly: false, stores: { home, env: {} }, snapshot: async () => snapshot(), paneProcesses: shellOnly, launchSource: launchAbsent, platform: "win32", table: tableRows,
+      agents, readOnly: false, stores: { home, env: {} }, snapshot: async () => snapshot(), paneProcesses: shellOnly, launchSource: launchAbsent, platform: "win32", table: tableRows,
     })).json()) as ClaudeListing & { error?: { code: string } };
 
     it("lists the store of the Claude under the pane's shell, not the default one", async () => {
@@ -1875,7 +1891,7 @@ describe("GET /api/sessions/history", () => {
       let read = 0;
       for (const platform of ["darwin", "linux"]) {
         const listed = await (await handleSessionHistoryRequest(...request("workspace_id=w1&agent=claude&pane_id=p1"), {
-          readOnly: false, stores: { home, env: {} }, snapshot: async () => snapshot(), paneProcesses: shellOnly, launchSource: launchAbsent, platform, table: async () => { read += 1; return launchedTable(); },
+          agents, readOnly: false, stores: { home, env: {} }, snapshot: async () => snapshot(), paneProcesses: shellOnly, launchSource: launchAbsent, platform, table: async () => { read += 1; return launchedTable(); },
         })).json() as ClaudeListing;
         expect(listed.sessions.map((row) => row.firstMessage)).toEqual(["default store prompt"]);
       }
@@ -1918,12 +1934,12 @@ describe("GET /api/sessions/history", () => {
         claudeStore(join(home, ".claude"), ID(1), "default store prompt");
         claudeStore(join(home, ".claude-second"), ID(1), "second store prompt");
         const base = { stores: { home, env: {} }, snapshot: async () => snapshot(), paneProcesses, launchSource: launchAbsent, platform: "win32", table: tableRows, launchCheckMs: 0 };
-        const listed = await (await handleSessionHistoryRequest(...request("workspace_id=w1&agent=claude&pane_id=p1"), { readOnly: false, ...base })).json() as ClaudeListing;
+        const listed = await (await handleSessionHistoryRequest(...request("workspace_id=w1&agent=claude&pane_id=p1"), { agents, readOnly: false, ...base })).json() as ClaudeListing;
         expect(listed.sessions.map((row) => row.firstMessage)).toEqual(["default store prompt"]);
         for (const store of typeof recordedIn === "string" ? [recordedIn] : recordedIn) record(join(home, store));
         forgetClaudeSessions();
         const closed: string[] = [];
-        const response = await handleSessionResumeRequest(new Request("http://localhost/api/sessions/resume", { method: "POST", body: JSON.stringify({ workspace_id: "w1", pane_id: "p1", agent: "claude", session_id: ID(1), store_key: listed.sessions[0]!.resume!.source!.store_key }) }), { readOnly: false, ...base, tabs: tabs(closed) });
+        const response = await handleSessionResumeRequest(new Request("http://localhost/api/sessions/resume", { method: "POST", body: JSON.stringify({ workspace_id: "w1", pane_id: "p1", agent: "claude", session_id: ID(1), store_key: listed.sessions[0]!.resume!.source!.store_key }) }), { agents, readOnly: false, ...base, tabs: tabs(closed) });
         const body = (await response.json()) as { action?: string; error?: { code: string } };
         return [response.status, body.action ?? body.error?.code, closed];
       };
@@ -1947,7 +1963,7 @@ describe("GET /api/sessions/history", () => {
     const shell = async () => ({ shell_pid: 1, foreground_processes: [{ pid: 1, name: "bash", argv: ["bash"] }] });
     const table = async (): Promise<ProcessRow[]> => [{ pid: 1, parent: 0, path: "bash", commandLine: "bash" }];
     let asked = 0;
-    const options = { readOnly: false, stores: { home, env: {} }, snapshot: async () => snapshot(), paneProcesses: async () => { asked += 1; return shell(); }, table, launchSource: launchAbsent };
+    const options = { agents, readOnly: false, stores: { home, env: {} }, snapshot: async () => snapshot(), paneProcesses: async () => { asked += 1; return shell(); }, table, launchSource: launchAbsent };
     const body = await (await handleSessionHistoryRequest(...request("workspace_id=w1&agent=claude&pane_id=p1"), options)).json() as ClaudeListing;
     expect(body.sessions.map((row) => [row.firstMessage, row.resume?.source?.pane_id])).toEqual([["default store prompt", "p1"]]);
     asked = 0;
@@ -1963,7 +1979,7 @@ describe("GET /api/sessions/history", () => {
   });
 
   it("refuses an unknown agent, a missing or unknown workspace", async () => {
-    const options = { readOnly: false, snapshot: async () => snapshot() };
+    const options = { agents, readOnly: false, snapshot: async () => snapshot() };
     const codes = async (query: string) => {
       const response = await handleSessionHistoryRequest(...request(query), options);
       return [response.status, ((await response.json()) as { error: { code: string } }).error.code];

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { parseConversationMetadata } from "../panes/conversation-metadata.ts";
 import { ConversationReadPending } from "../agents/common/conversation-shared.ts";
 import { claudeChoices, claudeModelControl, claudeModelList, initializeModels, type ClaudeModelSources } from "./claude-model.ts";
-import { ModelChangeFailed } from "./model-control.ts";
+import { ModelChangeFailed } from "../agents/common/model-control.ts";
 
 const fixture = (name: string) => readFileSync(new URL(`../fixtures/${name}`, import.meta.url), "utf8");
 // Claude Code 2.1.330's answer to `initialize`, and its transcript as recorded: /model sonnet, /effort high, /model
@@ -188,4 +188,7 @@ it("asks Claude for its list once a while, and again sooner after it gave none",
   expect(asks).toBe(2);
   expect(await claudeModelList(at + 42 * 60_000, ask)).toBe(LISTED);
   expect(asks).toBe(3);
+  answer.now = null;
+  expect(await claudeModelList(at, ask)).toBeNull();
+  expect(asks).toBe(4);
 });

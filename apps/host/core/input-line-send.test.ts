@@ -31,7 +31,7 @@ it("sends one long input line to the pane's agent as its prompt, not typed raw",
 
 it("records the send in the input ledger as the composer's, from the connection that sent it", async () => {
   const { prompt } = herdr();
-  await submitter()("w:p1", LONG, LONG, Date.now(), true, () => {}, undefined, undefined, false, false, false, undefined, ovisWriter("composer", "conn-1"));
+  await submitter()("w:p1", LONG, LONG, Date.now(), true, undefined, { writer: ovisWriter("composer", "conn-1") });
   expect(prompt.mock.calls[0]?.[4]).toMatchObject({ paneId: "w:p1", writer: ovisWriter("composer", "conn-1") });
 });
 

@@ -3,7 +3,9 @@ import { createHash } from "node:crypto";
 import { chmodSync, copyFileSync, existsSync, mkdtempSync, rmSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createNativeClient, type NativeClient } from "../../../packages/sdk/core.ts";
+import { sessionBinding } from "../../../packages/protocol/live-session.ts";
+import type { ClientMessage, ServerMessage, SessionSnapshot } from "../../../packages/protocol/protocol.ts";
+import { createHttpTransport, createNativeClient, type NativeClient } from "../../../packages/sdk/core.ts";
 import { closeTestWorkspaces } from "../../../scripts/test-herdr.ts";
 import * as herdr from "../herdr/client.ts";
 import { createServer } from "../index.ts";
@@ -22,11 +24,12 @@ process.stdin.resume();
 process.stdout.write("\\u001b[?2004h", () => require("node:fs").writeFileSync(process.argv[2], ""));
 `;
 
-async function claudePane(client: NativeClient, dir: string): Promise<{ workspace: string; paneId: string }> {
+async function claudePane(client: NativeClient, dir: string, register: (id: string) => void): Promise<{ workspace: string; paneId: string }> {
   copyFileSync(process.execPath, join(dir, "claude"));
   chmodSync(join(dir, "claude"), 0o755);
   writeFileSync(join(dir, "agent.js"), AGENT);
   const created = await client.workspaces.create({ cwd: dir, label: "ovis-test-native-sdk-agent" });
+  register(created.workspace_id);
   const started = join(dir, "agent-started");
   const running = deferred<void>();
   const watcher = watch(dir, () => { if (existsSync(started)) running.resolve(); });
@@ -67,6 +70,68 @@ it("native SDK sessions use the live pane and withhold a chat submit from a shel
   }
 }, 30_000);
 
+it("observes one pane and rejects a mismatched target without falling back to terminal input", async () => {
+  const stateDir = mkdtempSync(join(tmpdir(), "ovis-native-target-"));
+  const token = crypto.randomUUID();
+  const app = createServer({ port: 0, hostname: "127.0.0.1", stateDir, token, machines: false, tailscaleOwner: null });
+  let workspace: string | undefined;
+  try {
+    await app.statusReady;
+    const client = createNativeClient({ url: `http://127.0.0.1:${app.port}`, token });
+    const agent = await claudePane(client, stateDir, id => { workspace = id; });
+    const live = client.sessions.get(agent.paneId);
+    let sequence = Date.now() * 1000;
+    const report = (id: string) => herdr.herdrRpc("pane.report_agent_session", {
+      pane_id: live.paneId, source: "herdr:claude", agent: "claude", agent_session_id: id, seq: ++sequence, session_start_source: "resume",
+    });
+    await report(crypto.randomUUID());
+    const transport = createHttpTransport({ url: `http://127.0.0.1:${app.port}`, token });
+    const target = async () => {
+      const response = await transport.fetch("/api/session/passive");
+      const { snapshot } = await response.json() as { snapshot: SessionSnapshot };
+      const pane = snapshot.panes.find(row => row.pane_id === live.paneId);
+      const binding = pane && sessionBinding(pane, snapshot.herdr_lifetime);
+      if (!binding) throw new Error("The selected agent has no confirmed identity");
+      return binding;
+    };
+    const selected = await target();
+    await report(crypto.randomUUID());
+    const latest = await target();
+    expect(latest).not.toBe(selected);
+
+    const socket = transport.openSocket("/ws");
+    const send = (frame: ClientMessage) => socket.send(JSON.stringify(frame));
+    const offered = deferred<readonly string[]>(), ready = deferred<void>();
+    const receipts = [deferred<ServerMessage>(), deferred<ServerMessage>()];
+    socket.onmessage = event => {
+      const frame = JSON.parse(String(event.data)) as ServerMessage;
+      if (frame.type === "snapshot" || frame.type === "features") offered.resolve(frame.features ?? []);
+      if (frame.type === "input-ready" && frame.pane_id === live.paneId && frame.ready !== false) ready.resolve();
+      if (frame.type === "submit-result") receipts[frame.id - 1]?.resolve(frame);
+    };
+    try {
+      expect(await bounded(offered.promise)).toContain("session-target");
+      send({ type: "attach", pane_id: live.paneId, cols: 80, rows: 24, keep_size: true });
+      await bounded(ready.promise);
+      herdr.herdrRpcCountingForTests(true);
+      for (const [index, binding] of [selected, latest].entries()) {
+        const text = crypto.randomUUID();
+        send({ type: "submit", id: index + 1, pane_id: live.paneId, text, payload: text, agent_only: true, expected_target: binding });
+        expect(await bounded(receipts[index]!.promise)).toMatchObject({
+          ok: false, code: index === 0 ? "pending_target_changed" : "session_target_unsupported",
+        });
+      }
+      const counts = herdr.herdrRpcCounts();
+      expect(PANE_WRITES.filter(method => counts[method] !== undefined)).toEqual([]);
+    } finally { socket.close(); }
+  } finally {
+    herdr.herdrRpcCountingForTests(false);
+    await closeTestWorkspaces([workspace]);
+    await app.stop();
+    rmSync(stateDir, { recursive: true, force: true });
+  }
+}, 30_000);
+
 it("refuses a paired watch device's SDK a send, a model change and a resume, and nothing reaches the pane", async () => {
   const stateDir = mkdtempSync(join(tmpdir(), "ovis-native-sessions-watch-"));
   const watchToken = "f".repeat(64);
@@ -80,8 +145,7 @@ it("refuses a paired watch device's SDK a send, a model change and a resume, and
     await app.statusReady;
     const url = `http://127.0.0.1:${app.port}`;
     const owner = createNativeClient({ url, token });
-    const agent = await claudePane(owner, stateDir);
-    workspace = agent.workspace;
+    const agent = await claudePane(owner, stateDir, id => { workspace = id; });
     const watcher = createNativeClient({ url, deviceToken: watchToken });
     const live = watcher.sessions.get(agent.paneId);
     const readOnly = { kind: "forbidden", code: "read_only" };
@@ -131,8 +195,7 @@ it("holds an owner's SDK send while a browser holds the pane's typing lease, and
   try {
     await app.statusReady;
     const client = createNativeClient({ url: `http://127.0.0.1:${app.port}`, token });
-    const agent = await claudePane(client, stateDir);
-    workspace = agent.workspace;
+    const agent = await claudePane(client, stateDir, id => { workspace = id; });
     paneId = agent.paneId;
     const marker = "held-behind-the-lease-" + crypto.randomUUID();
     herdr.herdrRpcCountingForTests(true);

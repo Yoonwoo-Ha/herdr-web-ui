@@ -53,6 +53,17 @@ function delivery(foreground: { pid: number; name: string; argv0?: string; argv?
   return { writes, submitted, submit, sendNow, result, front, count, setStatus, hooks, pane, frames, screen: (text: string) => { screen = text; }, settled: () => tail };
 }
 
+it("refuses a target on any path that cannot check it at delivery", async () => {
+  const d = delivery({ pid: 41001, name: "codex" }, "idle");
+  for (const [index, extra] of [{ agent_only: undefined }, { delivery: "hold" }, { delivery: "queue" },
+    { expected_target: {} }, { expected_target: "" }, { resend_id: "old-copy" }, { send_anyway: true }].entries()) {
+    await d.submit(index, "immediate", undefined, { expected_target: "target", ...extra });
+    expect(d.result("submit-result", index)).toMatchObject({ ok: false, code: "invalid_delivery" });
+  }
+  expect(d.submitted).toEqual([]);
+  expect(d.writes).toEqual([]);
+});
+
 // #511: herdr can keep naming an agent that has exited; the pane's own shell in front is no agent for a message
 // whose `> quote` lines a shell would run as redirects
 it.each(["immediate", "queue", "hold"] as const)("refuses an agent-only %s send while herdr names Codex but the shell is in front", async (kind) => {

@@ -297,14 +297,15 @@ export class HcConnection {
   /**
    * `cancel`, once aborted, asks hc to drop the call (`$/cancelRequest`), whose answer is still awaited: hc's own
    * `cancelled`, or the result of what it had begun (a send it was already typing). Aborted before it was sent, it is never sent.
+   * A caller can still refuse a write after hello by throwing from `beforeWrite`. This leaves the line available for other calls.
    */
-  call<M extends HcMethod>(method: M, params: HcMethods[M]["params"], timeoutMs = this.timeoutMs, cancel?: AbortSignal): Promise<HcMethods[M]["result"]> {
-    return this.request<HcMethods[M]["result"]>(method, { ...params }, timeoutMs, undefined, undefined, cancel);
+  call<M extends HcMethod>(method: M, params: HcMethods[M]["params"], timeoutMs = this.timeoutMs, cancel?: AbortSignal, beforeWrite?: () => void): Promise<HcMethods[M]["result"]> {
+    return this.request<HcMethods[M]["result"]>(method, { ...params }, timeoutMs, undefined, undefined, cancel, beforeWrite);
   }
 
-  async open<M extends HcStreamMethod>(method: M, params: HcMethods[M]["params"], handlers: ChannelHandlers, timeoutMs = this.timeoutMs): Promise<{ result: HcMethods[M]["result"]; channel: Channel }> {
+  async open<M extends HcStreamMethod>(method: M, params: HcMethods[M]["params"], handlers: ChannelHandlers, timeoutMs = this.timeoutMs, beforeWrite?: () => void): Promise<{ result: HcMethods[M]["result"]; channel: Channel }> {
     const line = this.current();
-    const result = await this.request<HcMethods[M]["result"]>(method, { ...params }, timeoutMs, handlers, line);
+    const result = await this.request<HcMethods[M]["result"]>(method, { ...params }, timeoutMs, handlers, line, undefined, beforeWrite);
     // framed mode always answers with a channel (only plain mode's subscribe has none)
     const id = result.channel as number;
     // a stream hc already ended (its CLOSE took the entry away, also one that came with this answer) is not live
@@ -364,7 +365,7 @@ export class HcConnection {
     if (line) this.end(line, "closed", "the hc connection was closed");
   }
 
-  private async request<T>(method: string, params: Record<string, unknown>, timeoutMs: number, channel?: ChannelHandlers, given?: Line, cancel?: AbortSignal): Promise<T> {
+  private async request<T>(method: string, params: Record<string, unknown>, timeoutMs: number, channel?: ChannelHandlers, given?: Line, cancel?: AbortSignal, beforeWrite?: () => void): Promise<T> {
     const line = given ?? this.current();
     const id = this.nextId++;
     let sentAt = Number.POSITIVE_INFINITY;
@@ -404,6 +405,7 @@ export class HcConnection {
         reject(new HcError("cancelled", `hc ${method} was cancelled before it was sent`));
         return;
       }
+      beforeWrite?.();
       sentAt = performance.now();
       line.transport.write(encodeFrame(0, FRAME_DATA, JSON.stringify({ jsonrpc: "2.0", id, method, params })));
     }).catch((error: unknown) => {

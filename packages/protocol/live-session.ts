@@ -1,0 +1,36 @@
+import { OPENCODE_LAST_SEEN_SOURCE } from "./opencode-session.ts";
+import type { AgentSessionInfo, PaneInfo } from "./runtime-api.ts";
+
+type Session = AgentSessionInfo | null | undefined;
+type Occupant = Pick<PaneInfo, "agent" | "agent_session"> & Partial<Pick<PaneInfo, "terminal_id">>;
+
+export function agentSessionKey(session: Session): string | null {
+  return session == null ? null : JSON.stringify([session.agent, session.kind, session.source, session.value]);
+}
+
+export function sameAgentSession(a: Session, b: Session): boolean {
+  return agentSessionKey(a) === agentSessionKey(b);
+}
+
+export function samePaneSession(before: PaneInfo, after: PaneInfo | null): boolean {
+  return after !== null && before.pane_id === after.pane_id && before.terminal_id === after.terminal_id
+    && before.agent === after.agent && sameAgentSession(before.agent_session, after.agent_session);
+}
+
+export function paneSessionKey(pane: Occupant): string {
+  return JSON.stringify([pane.terminal_id, pane.agent, agentSessionKey(pane.agent_session)]);
+}
+
+export interface SessionTarget {
+  readonly machineId: string;
+  readonly paneId: string;
+  readonly binding: string;
+}
+
+/** A saved session can move to a different terminal, and a replacement runtime can reuse pane IDs. */
+export function sessionBinding(pane: Occupant & Pick<PaneInfo, "pane_id">, lifetime?: string): string | null {
+  const session = pane.agent_session;
+  if (!lifetime || !pane.terminal_id || !session?.value || session.agent !== pane.agent ||
+      !session.source || session.source === OPENCODE_LAST_SEEN_SOURCE) return null;
+  return JSON.stringify([lifetime, pane.pane_id, paneSessionKey(pane)]);
+}

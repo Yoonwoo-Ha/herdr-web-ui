@@ -3,48 +3,17 @@
  * Oh My Pi and Claude Code on herdr, and the shell-started agents this server finds (shell-agents.ts).
  * The dispatcher in index.ts runs the access gate first.
  */
-import type { AgentKind } from "../../../packages/protocol/agents.ts";
-import { agentManifests } from "../herdr/client.ts";
-import { hcMachine } from "../herdr-core/runtime.ts";
-import { capabilities } from "../runtime/capabilities.ts";
+import type { AgentController } from "../core/index.ts";
 import { badRequest, jsonResponse, setRequestRoute } from "../platform/http.ts";
 import { errorResponse } from "../herdr/worded-errors.ts";
-import { SHELL_AGENTS, type ShellAgentLocator } from "../agents/shell-agents.ts";
-import { AGENT_LABELS } from "../../../packages/hc/agent-identity.ts";
 
-export async function handleAgentsRequest(request: Request, pathname: string, shellAgents: Pick<ShellAgentLocator, "executable">, has?: (kind: string) => Promise<boolean>): Promise<Response | null> {
-  if (pathname === "/api/agents") {
-    setRequestRoute(pathname);
-    if (request.method !== "GET") return badRequest("method_not_allowed", "use GET");
-    try {
-      const kinds = new Set((await agentManifests()).manifests.map((manifest) => manifest.agent));
-      // another machine of the core (machine-bridge.ts): this PC's PATH does not tell what that machine
-      // has, and a shell-started agent would be typed in from this PC's path, so only herdr's own kinds
-      // are offered, without saying whether they are installed
-      if (hcMachine() !== null) {
-        const agents: AgentKind[] = [...kinds].map((kind) => ({ kind, label: AGENT_LABELS[kind] ?? kind }))
-          .sort((left, right) => left.label.localeCompare(right.label) || left.kind.localeCompare(right.kind));
-        return jsonResponse({ agents });
-      }
-      // herdr starts these two without a manifest; herdr-core's manifests already name every kind its
-      // panes can start (adapter.ts)
-      if (capabilities().runtime === "herdr") {
-        kinds.add("omp");
-        kinds.add("claude");
-      }
-      const shellStarted = new Set<string>();
-      for (const kind of Object.keys(SHELL_AGENTS)) if (has !== undefined ? await has(kind) : (await shellAgents.executable(kind)) !== null) shellStarted.add(kind);
-      for (const kind of shellStarted) kinds.add(kind);
-      // an agent's command is its kind; herdr starts the others in the pane's shell, whose PATH is the
-      // login shell's: this server's PATH speaks first, then the login PATH
-      const installed = async (kind: string): Promise<boolean> =>
-        shellStarted.has(kind) || Bun.which(kind, { PATH: process.env["PATH"] ?? "" }) !== null || (has !== undefined && await has(kind));
-      const agents: AgentKind[] = (await Promise.all([...kinds].map(async (kind) => ({ kind, label: AGENT_LABELS[kind] ?? kind, installed: await installed(kind) }))))
-        .sort((left, right) => left.label.localeCompare(right.label) || left.kind.localeCompare(right.kind));
-      return jsonResponse({ agents });
-    } catch (error) {
-      return errorResponse(error);
-    }
+export async function handleAgentsRequest(request: Request, pathname: string, agents: AgentController, has: (kind: string) => Promise<boolean>): Promise<Response | null> {
+  if (pathname !== "/api/agents") return null;
+  setRequestRoute(pathname);
+  if (request.method !== "GET") return badRequest("method_not_allowed", "use GET");
+  try {
+    return jsonResponse({ agents: await agents.available(has) });
+  } catch (error) {
+    return errorResponse(error);
   }
-  return null;
 }

@@ -1,11 +1,5 @@
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 
-/**
- * The version of the agent that wrote a pane's session, read from the agent's own store, never by
- * running the agent. Claude and Codex keep it in their transcript JSONL, OpenCode in its session
- * row; every other agent keeps none, so its commands stay unverified (null).
- */
-
 /** At most this much of a transcript is read: its start for Codex, its end for Claude. */
 export const VERSION_WINDOW_BYTES = 64 * 1024;
 
@@ -47,7 +41,7 @@ function parse(line: string): Record<string, unknown> | null {
 const versionOf = (value: unknown): string | null => typeof value === "string" && VERSION.test(value) ? value : null;
 
 /** Codex: `payload.cli_version` of the `session_meta` record, the rollout's first line. */
-function codexVersion(path: string, reader: ByteReader): string | null {
+function codexVersion({ path }: VersionSource, reader: ByteReader): string | null {
   const bytes = reader.read(path, 0, Math.min(VERSION_WINDOW_BYTES, reader.size(path)));
   const text = new TextDecoder().decode(bytes);
   const end = text.indexOf("\n");
@@ -69,7 +63,7 @@ function truncatedCodexVersion(text: string): string | null {
 }
 
 /** Claude: the `version` of the last record that carries one, within the transcript's last 64 KiB. */
-function claudeVersion(path: string, reader: ByteReader): string | null {
+function claudeVersion({ path }: VersionSource, reader: ByteReader): string | null {
   const size = reader.size(path);
   const start = Math.max(0, size - VERSION_WINDOW_BYTES);
   const lines = new TextDecoder().decode(reader.read(path, start, size - start)).split("\n");
@@ -81,14 +75,30 @@ function claudeVersion(path: string, reader: ByteReader): string | null {
   return null;
 }
 
+function openCodeVersion(source: VersionSource): string | null {
+  return source.sessionId && source.readVersion ? versionOf(source.readVersion(source.path, source.sessionId)) : null;
+}
+
+export type VersionReader = (source: VersionSource, reader: ByteReader) => string | null;
+
+const versions: Readonly<Record<string, VersionReader>> = {
+  claude: claudeVersion, codex: codexVersion, opencode: openCodeVersion,
+};
+
+export function versionReader(agent: string | null | undefined): VersionReader | undefined {
+  return agent && Object.hasOwn(versions, agent) ? versions[agent] : undefined;
+}
+
+/**
+ * The version of the agent that wrote a pane's session, read from the agent's own store, never by
+ * running the agent. Claude and Codex keep it in their transcript JSONL, OpenCode in its session
+ * row; every other agent keeps none, so its commands stay unverified (null).
+ */
 export function storeAgentVersion(agent: string | null | undefined, source: VersionSource | null, reader: ByteReader = fileReader): string | null {
   if (source === null) return null;
   try {
-    if (agent === "claude") return claudeVersion(source.path, reader);
-    if (agent === "codex") return codexVersion(source.path, reader);
-    if (agent === "opencode") return source.sessionId && source.readVersion ? versionOf(source.readVersion(source.path, source.sessionId)) : null;
+    return versionReader(agent)?.(source, reader) ?? null;
   } catch {
     return null;
   }
-  return null;
 }

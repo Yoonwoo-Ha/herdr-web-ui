@@ -6,7 +6,9 @@ import { hermesPendingMessages, type HermesPendingOperation } from "../../agents
 import { recordTail } from "../../platform/record-tail.ts";
 import { wholeClaudeSubagents } from "../../agents/claude/claude-subagents.ts";
 import type { ClaudeTasksOperation } from "../../agents/claude/claude-task-scan.ts";
-import { paneCommands, type CommandsOperation } from "../../panes/commands.ts";
+// The compiled worker scans commands without initializing live drivers or their socket clients.
+import { paneCommands } from "../../panes/command-catalog.ts";
+import type { CommandsOperation } from "../../panes/commands.ts";
 import type { RecordTailOperation } from "../../panes/record-cards.ts";
 import { type LettaOutputOperation, lettaToolOutputIn } from "../../agents/letta/letta.ts";
 import type { FileOpName } from "../../platform/file-pool.ts";

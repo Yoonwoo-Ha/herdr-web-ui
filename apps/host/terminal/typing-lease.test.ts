@@ -384,7 +384,7 @@ describe("the ledger's hand-off goes through the gate", () => {
     const seq = hold("c");
     const asked = admits(gate);
     const sent: string[] = [];
-    const held = handOverHeld(ledger.handOff("p", ovisWriter("card")), async () => { sent.push("Escape"); });
+    const held = handOverHeld(ledger.handOff("p", ovisWriter("card")), async begin => { begin(); sent.push("Escape"); });
     expect(asked.map(settled)).toEqual([false]);
     expect([sent, ledger.mark("p")]).toEqual([[], 0]);
     gate.ack("p", "c", seq);
@@ -393,17 +393,32 @@ describe("the ledger's hand-off goes through the gate", () => {
     expect([sent, ledger.mark("p")]).toEqual([["Escape"], 2]);
   });
 
+  test("a late refusal before the transport writes leaves no stamp or uncertain lease", async () => {
+    const { gate, tell, told } = leases();
+    const ledger = new InputLedger(gate);
+    const guard = () => { throw new Error("runtime replaced"); };
+    const write = handOverHeld(ledger.handOff("p", HTTP), async begin => {
+      await Promise.resolve();
+      expect(ledger.mark("p")).toBe(0);
+      begin();
+    }, () => true, guard);
+    await expect(write).rejects.toThrow("runtime replaced");
+    expect(ledger.mark("p")).toBe(0);
+    gate.request("p", "c", tell("c"));
+    expect(told("c").at(-1)?.type).toBe("lease-grant");
+  });
+
   test("a held write that failed with an unknown outcome leaves the pane uncertain; one its owner refused does not (#3)", async () => {
     const { gate, tell, told } = leases();
     const ledger = new InputLedger(gate);
     const lost = new Error("the line ended");
     const unknown = (error: unknown) => error === lost;
-    await expect(handOverHeld(ledger.handOff("p", HTTP), async () => { throw new Error("refused by its owner"); }, unknown)).rejects.toThrow("refused");
+    await expect(handOverHeld(ledger.handOff("p", HTTP), async begin => { begin(); throw new Error("refused by its owner"); }, unknown)).rejects.toThrow("refused");
     gate.request("p", "c", tell("c"));
     const grant = told("c").at(-1);
     expect(grant?.type).toBe("lease-grant");
     gate.release("p", "c", (grant as { seq: number }).seq);
-    await expect(handOverHeld(ledger.handOff("p", HTTP), async () => { throw lost; }, unknown)).rejects.toBe(lost);
+    await expect(handOverHeld(ledger.handOff("p", HTTP), async begin => { begin(); throw lost; }, unknown)).rejects.toBe(lost);
     gate.request("p", "c", tell("c"));
     expect(told("c").at(-1)).toMatchObject({ type: "lease-end", reason: "refused" });
   });

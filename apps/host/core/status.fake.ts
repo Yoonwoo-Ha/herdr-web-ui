@@ -13,6 +13,7 @@ import * as service from "../agents/opencode/opencode-service.ts";
 import { PendingInputs } from "../panes/pending-input.ts";
 import type { AlertTiming } from "../services/notify/push-payload.ts";
 import { connectionData, type Client } from "./connections.ts";
+import { SessionManager } from "./session-manager.ts";
 
 type Handlers = { onStatus: collector.StatusCollectorHandlers["onStatus"]; onBaseline: (panes: readonly unknown[], newer?: ReadonlySet<string>, askedAt?: number, created?: ReadonlyMap<string, AgentStatus>, tabs?: readonly Pick<TabInfo, "tab_id" | "workspace_id" | "label" | "number">[]) => void; onReconciled: NonNullable<collector.StatusCollectorHandlers["onReconciled"]>; onResync: NonNullable<collector.StatusCollectorHandlers["onResync"]>; onPaneEnded: (paneId: string) => void; onPaneClosed: (paneId: string) => void; onPaneMoved: (from: string, to: string, status?: AgentStatus) => void; onHolderLost: () => void; onStructureChange: () => void; herdrLive?: { identity: () => string | null; onChange: (identity: string | null) => void } };
 export let handlers: Handlers;
@@ -97,7 +98,8 @@ export function useStatusFixtures() {
     const fake = fakeCollector();
     // Restore the constructor at once: some cases start a real collector after building the hub.
     const status = (() => { try { return createStatusHub({
-      options: { stateDir: join(root, `state${++hubs}`), opencodeDb: store, machines: false, ...(herdrIdentity ? { herdrIdentity } : {}), cardTimer: (tick) => { cardTick = tick; return () => {}; }, ...(alertTiming ? { alertTiming } : {}), ...lifecycle },
+      sessions: new SessionManager(herdrIdentity),
+      options: { stateDir: join(root, `state${++hubs}`), opencodeDb: store, machines: false, cardTimer: (tick) => { cardTick = tick; return () => {}; }, ...(alertTiming ? { alertTiming } : {}), ...lifecycle },
       devices: { gated: false, has: () => true, onPaired: () => {} } as never, preferences: { get: () => ({ revision: 0, settings: {}, muted_panes: [] }), subscribe: () => () => {} } as never,
       clients: new Set([client]), present, pending, drainPending: drain ?? (() => {}), holdPendingPane: (paneId, fault) => { held.push({ paneId, code: fault.code }); },
       usage: { invalidate() {} } as never, usageLogin: { ended: () => false, forgetPanes() {} } as never,

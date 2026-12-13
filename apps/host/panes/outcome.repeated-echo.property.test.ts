@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { fc } from "../../../packages/protocol/property.test-helpers.ts";
 import { commandInvocations, commandOutcome, CommandReservations, type CommandSend } from "./outcome.ts";
-import { paneCommands } from "./commands.ts";
+import { paneCommands } from "./command-catalog.ts";
 import { registry } from "../dialogs/registry.ts";
 import recording from "../fixtures/hermes-results/status-repeat-120.json";
 

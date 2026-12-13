@@ -11,7 +11,7 @@ import { AGENT_CATALOG, catalogPlatform, commandProblems, type AgentCatalogEntry
 import type { AgentDetector } from "./agent-catalog-detect.ts";
 import { hcMachine } from "../herdr-core/runtime.ts";
 import { paneProcessInfo, sessionSnapshot, tabClose, tabCreate, workspaceCreate } from "../herdr/client.ts";
-import { admitted, ovisWriter, sendKeys, sendText } from "../terminal/input-ledger.ts";
+import { ovisWriter, admitted, inputController } from "../terminal/input-ledger.ts";
 import { badRequest, conflictResponse, jsonResponse, readJsonObject, setRequestRoute } from "../platform/http.ts";
 import { errorResponse } from "../herdr/worded-errors.ts";
 import { paneShell } from "../agents/common/shell-agent.ts";
@@ -88,11 +88,11 @@ type Running = { paneId: string | null; typedAt: number | null; seenRunning: boo
 /** Types `text` into the pane's shell and runs it: the Enter a person presses (CR) on POSIX, the Enter key on Windows (see shell-agents.ts). */
 async function typeAndRun(paneId: string, text: string, shell: PaneShell): Promise<void> {
   if (shell === "posix") {
-    await sendText(ovisWriter("agent"), paneId, `${text}\r`);
+    await inputController.sendText(ovisWriter("agent"), paneId, `${text}\r`);
     return;
   }
-  await sendText(ovisWriter("agent"), paneId, text);
-  await sendKeys(ovisWriter("agent"), paneId, ["Enter"]);
+  await inputController.sendText(ovisWriter("agent"), paneId, text);
+  await inputController.sendKeys(ovisWriter("agent"), paneId, ["Enter"]);
 }
 
 export class AgentInstaller {

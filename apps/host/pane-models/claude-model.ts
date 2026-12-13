@@ -17,7 +17,7 @@
 import { homedir } from "node:os";
 import type { PaneModelChoice, PaneModelState } from "../../../packages/protocol/pane-model.ts";
 import { coreConnection } from "../herdr-core/runtime.ts";
-import { ModelChangeFailed, type CommandRefusal, type ModelChange, type ModelControl } from "./model-control.ts";
+import { ModelChangeFailed, type CommandRefusal, type ModelChange, type ModelControl } from "../agents/common/model-control.ts";
 
 /** One model of Claude's `initialize` answer, as much of it as is read here. */
 export interface ClaudeModelInfo {
@@ -98,16 +98,16 @@ async function askClaude(): Promise<ClaudeModelInfo[] | null> {
   return ran && !ran.timed_out ? initializeModels(Buffer.from(ran.stdout, "base64").toString("utf8")) : null;
 }
 
-let asked: { at: number; list: Promise<ClaudeModelInfo[] | null> } | null = null;
+let asked: { ask: typeof askClaude; at: number; until: number; list: Promise<ClaudeModelInfo[] | null> } | null = null;
 /** Claude's list, asked once and kept a while (KEPT_MS; a missed answer only MISSED_MS). */
 export function claudeModelList(now = Date.now(), ask = askClaude): Promise<ClaudeModelInfo[] | null> {
-  if (asked !== null && now - asked.at < KEPT_MS) return asked.list;
+  if (asked?.ask === ask && asked.at <= now && now < asked.until) return asked.list;
   const list: Promise<ClaudeModelInfo[] | null> = ask().then((answer) => {
     // no answer is asked again sooner
-    if (answer === null && asked?.list === list) asked = { at: now - KEPT_MS + MISSED_MS, list };
+    if (answer === null && asked?.list === list) asked.until = now + MISSED_MS;
     return answer;
   });
-  asked = { at: now, list };
+  asked = { ask, at: now, until: now + KEPT_MS, list };
   return list;
 }
 
@@ -117,7 +117,7 @@ export interface ClaudeModelSources {
   /** the model and effort the pane's transcript reports now */
   reported(): Promise<{ model: string | null; effort: string | null }>;
   /** types one line of Claude's own into the pane, or the refusal where it is not at rest at an empty prompt */
-  type(text: string): Promise<CommandRefusal | null>;
+  type(text: string, change: ModelChange): Promise<CommandRefusal | null>;
   /**
    * Answers Claude's confirmation of a switch to `label` through its prompt card, only the dialog `card` (any, while
    * null): the card answered and whether that answer was final, or null where no such dialog shows (prompt.ts
@@ -155,7 +155,7 @@ export function claudeModelControl(sources: ClaudeModelSources): ModelControl {
       const before = await reported();
       if (before === null) throw new ModelChangeFailed("Claude Code's conversation could not be read: pick again in a moment");
       if (says(before)) return;
-      const refused = await sources.type("model" in change ? `/model ${change.model}` : `/effort ${change.effort}`);
+      const refused = await sources.type("model" in change ? `/model ${change.model}` : `/effort ${change.effort}`, change);
       if (refused) throw new ModelChangeFailed(NOT_TYPED[refused.code] ?? refused.message);
       const deadline = Date.now() + (sources.confirmMs ?? CONFIRM_MS);
       // the confirmation dialog this pick saw first, and whether it is settled: answered, or gone unanswered (the

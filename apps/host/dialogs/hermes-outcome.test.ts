@@ -7,7 +7,7 @@ import type { PanePromptResponse } from "../../../packages/protocol/protocol.ts"
 import { socketAddress } from "../herdr/legacy/socket.ts";
 import { noteSubmitted, prepareCommandSend } from "../panes/command-sends.ts";
 import { handlePromptRequest } from "../panes/prompt.ts";
-import { paneCommands } from "../panes/commands.ts";
+import { paneCommands } from "../panes/command-catalog.ts";
 import { commandInvocations, commandOutcome, CommandReservations, type CommandSend } from "../panes/outcome.ts";
 import { hermesChromeStart, hermesEchoOf } from "./hermes.ts";
 import { registry } from "./registry.ts";

@@ -22,7 +22,7 @@ import type { HerdrWorkspaceWorktree } from "../../../packages/protocol/protocol
 import { lostAtHc, AGENT_COMMANDS, AGENT_START_MS, alternateScreenAt, CHECKOUT_FACTS_MS, CHECKOUT_FACTS_WAIT_MS, CONSOLE_HOSTS, cwdOf, DRAFT_HOLD_MS, envOf, herdrCode, moveLabel, namesAgent, PAINT_CLEAR, PAINT_MS, PAINT_START, paintedScreen, paneIdOf, type PanePlaces, REMOTE_CHECKOUT_FACTS_MS, shellName, startLine, startShellOf, windowsProgram } from "./core-wire-parts.ts";
 import type { AdapterOptions } from "./core-wire.ts";
 
-interface Request { method: string; params: Record<string, unknown>; handOff?: HandOff | undefined }
+interface Request { method: string; params: Record<string, unknown>; handOff?: HandOff | undefined; beforeWrite?: (() => void) | undefined }
 type Reply = { result: unknown } | { error: { code: string; message: string } };
 
 export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurns: (live: ReadonlySet<string>) => void, options: AdapterOptions, layoutChanged: () => void, places: PanePlaces, sessionOf?: SessionOf): (request: Request) => Promise<Reply> {
@@ -182,7 +182,13 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
     if (!found.own) throw new AdapterError("unsupported", "the Herdr app arranges this core's workspaces, tabs and panes");
     return found;
   };
-  const layouts = new LayoutStore(hc, { snapshot: read, newId: newLayoutId, terminal, terminalEnv: options.terminalEnv, startFolder });
+  const layoutOptions = { snapshot: read, newId: newLayoutId, terminal, terminalEnv: options.terminalEnv, startFolder };
+  const layouts = new LayoutStore(hc, layoutOptions);
+  // Each operation keeps its own authority through snapshot, environment and reconnect waits.
+  const guardedLayouts = (beforeWrite?: () => void) => !beforeWrite ? layouts : new LayoutStore({
+    hello: () => hc.hello(),
+    call: (method, params, timeout, cancel) => hc.call(method, params, timeout, cancel, beforeWrite),
+  }, layoutOptions);
   /** A name asked for, as herdr's rename takes it: the workspace-routes refuse an empty one first. */
   const nameOf = (params: Record<string, unknown>): string => {
     const name = params["label"];
@@ -213,7 +219,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
    * pane's write gate first, in the pane's turn, and held until the bytes went (no lease is granted meanwhile), then told
    * where the channel takes them, once the attach opened.
    */
-  const type = async (paneId: string, bytes: string, hand: HandOff, automatic = false): Promise<void> => {
+  const type = async (paneId: string, bytes: string, hand: HandOff, automatic: boolean, beforeWrite?: () => void): Promise<void> => {
     const admission = await hand.admit();
     let lost = false;
     let handed = false;
@@ -226,14 +232,20 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
       const { result, channel } = await hc.open("terminal.attach", { terminal: paneId, cols: record.cols, rows: record.rows }, {
         onData: () => {},
         onClose: (reason) => { ended = true; if (reason?.["reason"] === "connection_lost") lineLost = true; },
-      });
+      }, undefined, beforeWrite);
       if (ended) throw new HcError("closed", `hc ended the attach of ${paneId} before it took any typing`);
-      // resized since it was looked up: type at the size it has now
-      const now = result.terminal;
-      if (now && (now.cols !== record.cols || now.rows !== record.rows)) channel.resize(now.cols, now.rows);
-      handOverAs(admission, () => automatic ? channel.writeAutomatic(bytes) : channel.write(bytes));
-      handed = true;
-      await channel.close();
+      try {
+        beforeWrite?.();
+        // resized since it was looked up: type at the size it has now
+        const now = result.terminal;
+        if (now && (now.cols !== record.cols || now.rows !== record.rows)) channel.resize(now.cols, now.rows);
+        handOverAs(admission, () => automatic ? channel.writeAutomatic(bytes) : channel.write(bytes));
+        handed = true;
+      } finally {
+        // With no handoff, a silent CLOSE must not replace a known refusal with a timeout.
+        if (handed) await channel.close();
+        else void channel.close().catch(() => {});
+      }
       if (lineLost) throw new HcError("closed", `the line to hc ended before it took the typing into ${paneId}`);
     } catch (error) {
       // the bytes went and the line was lost before hc took the close behind them: they may still be typed
@@ -388,15 +400,16 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
    * Opens a checkout as a workspace of its own, a shell in its folder carrying its facts. The
    * repository's own workspace gets its facts too, so the new one is drawn under it.
    */
-  const openCheckout = async (shown: SessionSnapshot, repository: Repository, checkout: string, name: string) => {
+  const openCheckout = async (shown: SessionSnapshot, repository: Repository, checkout: string, name: string, beforeWrite?: () => void) => {
+    const writes = guardedLayouts(beforeWrite);
     const head = (await openWorkspaces(shown, repository)).get(repository.repo_root);
     // the repository's own checkout keeps its git folder in the common one
     // (a label: facts git gave only for drawing keep no git folder identity)
     if (head && !(await layouts.worktreeLabelOf(shown, head))[WORKTREE_LABEL]) {
-      await layouts.label(shown.panes.filter((pane) => pane.workspace_id === head).map((pane) => pane.pane_id), { [WORKTREE_LABEL]: worktreeLabel(factsOf(repository, repository.repo_root), repository.repo_key) });
+      await writes.label(shown.panes.filter((pane) => pane.workspace_id === head).map((pane) => pane.pane_id), { [WORKTREE_LABEL]: worktreeLabel(factsOf(repository, repository.repo_root), repository.repo_key) });
     }
     const own = checkout === repository.repo_root ? repository.repo_key : (await repositoryOf(checkout)).git_dir;
-    return layouts.startShell({
+    return writes.startShell({
       [SPACE_LABEL]: `ovis-${crypto.randomUUID()}`,
       [TAB_LABEL]: `ovis-${crypto.randomUUID()}`,
       [WORKSPACE_NAME_LABEL]: name,
@@ -408,7 +421,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
     return typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
   };
 
-  const methods: Record<string, (params: Record<string, unknown>, hand: HandOff) => Promise<unknown>> = {
+  const methods: Record<string, (params: Record<string, unknown>, hand: HandOff, beforeWrite?: () => void) => Promise<unknown>> = {
     async ping() {
       const [hello, doc, ovis] = await Promise.all([hc.hello(), hc.call("doc.get", { name: LAYOUT_DOC }), hc.call("doc.get", { name: OVIS_LAYOUT_DOC })]);
       const own = ownsLayout(doc.value);
@@ -474,7 +487,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
         .map((agent) => ({ agent, source: "herdr-core", source_kind: "herdr-core", local_override_shadowing_remote: false }));
       return { manifests };
     },
-    async "agent.start"(params, hand) {
+    async "agent.start"(params, hand, beforeWrite) {
       const paneId = paneIdOf(params);
       const kind = params["kind"];
       if (typeof kind !== "string" || !/^[a-z][a-z0-9-]*$/.test(kind)) throw new AdapterError("invalid_params", "kind is required");
@@ -523,7 +536,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
           if (programs.length > 0) throw new AdapterError("agent_pane_busy", `pane ${paneId} has no idle shell in front`);
         }
         return undefined;
-      }, () => type(paneId, line, hand)));
+      }, () => type(paneId, line, hand, false, beforeWrite)));
       // started means the agent itself came up in front (hc samples it about twice a second), or
       // below the shell on Windows: a program or script named for the kind (`claude`,
       // `node …/claude-code/cli.js`, `codex-x86_64-…`, `claude.exe`). Not any program: a shell's
@@ -553,14 +566,14 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
         await Bun.sleep(100);
       }
     },
-    async "pane.send_text"(params, hand) {
+    async "pane.send_text"(params, hand, beforeWrite) {
       const text = params["text"];
       if (typeof text !== "string") throw new AdapterError("invalid_params", "text is required");
       const paneId = paneIdOf(params);
-      await inTurn(paneId, () => type(paneId, text, hand, params["automatic"] === true));
+      await inTurn(paneId, () => type(paneId, text, hand, params["automatic"] === true, beforeWrite));
       return { type: "ok" };
     },
-    async "pane.send_keys"(params, hand) {
+    async "pane.send_keys"(params, hand, beforeWrite) {
       const paneId = paneIdOf(params);
       const keys = Array.isArray(params["keys"]) ? params["keys"].filter((key): key is string => typeof key === "string") : [];
       await inTurn(paneId, async () => {
@@ -569,9 +582,9 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
         let typed = "";
         let named: string[] = [];
         const sendRun = async () => {
-          if (typed) { await type(paneId, typed, hand, params["automatic"] === true); typed = ""; }
+          if (typed) { await type(paneId, typed, hand, params["automatic"] === true, beforeWrite); typed = ""; }
           // hc holds a named key until nobody has typed for a moment (#6311): held until it answers
-          if (named.length > 0) { await handOverHeld(hand, () => hc.call("terminal.keys", { terminal: paneId, keys: named }), lostAtHc); named = []; }
+          if (named.length > 0) { await handOverHeld(hand, begin => hc.call("terminal.keys", { terminal: paneId, keys: named }, undefined, undefined, begin), lostAtHc, beforeWrite); named = []; }
         };
         for (const key of keys) {
           const bytes = keyBytes(key);
@@ -583,7 +596,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
       });
       return { type: "ok" };
     },
-    async "agent.prompt"(params, hand) {
+    async "agent.prompt"(params, hand, beforeWrite) {
       const paneId = paneIdOf(params, "target");
       const text = params["text"];
       if (typeof text !== "string") throw new AdapterError("invalid_params", "text is required");
@@ -598,7 +611,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
         const draftHeld = new AbortController();
         const asked = setTimeout(() => draftHeld.abort(), DRAFT_HOLD_MS);
         try {
-          await handOverHeld(hand, () => hc.call("terminal.send", { terminal: paneId, text, ...(force ? { force } : {}) }, 30_000, draftHeld.signal), lostAtHc);
+          await handOverHeld(hand, begin => hc.call("terminal.send", { terminal: paneId, text, ...(force ? { force } : {}) }, 30_000, draftHeld.signal, begin), lostAtHc, beforeWrite);
         } catch (error) {
           if (error instanceof HcReplyError && error.kind === "cancelled") throw new AdapterError("input_draft", AGENT_INPUT_DRAFT_MESSAGE);
           throw error;
@@ -610,24 +623,24 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
     },
     // A new workspace or tab is a shell hc starts, labeled into place (LayoutStore `createWorkspace`, `createTab`).
     // A workspace given no folder starts at home, as herdr's does: hc would start it where this server runs (its install folder).
-    async "workspace.create"(params) {
-      const pane = await layouts.createWorkspace({ name: shellName(params), cwd: cwdOf(params) ?? startFolder(undefined), env: envOf(params), labels: moveLabel(params) });
+    async "workspace.create"(params, _hand, beforeWrite) {
+      const pane = await guardedLayouts(beforeWrite).createWorkspace({ name: shellName(params), cwd: cwdOf(params) ?? startFolder(undefined), env: envOf(params), labels: moveLabel(params) });
       return { type: "workspace_created", ...pane };
     },
-    async "tab.create"(params) {
-      const { tab, root_pane } = await layouts.createTab(paneIdOf(params, "workspace_id"), { name: shellName(params), cwd: cwdOf(params), env: envOf(params), labels: moveLabel(params) });
+    async "tab.create"(params, _hand, beforeWrite) {
+      const { tab, root_pane } = await guardedLayouts(beforeWrite).createTab(paneIdOf(params, "workspace_id"), { name: shellName(params), cwd: cwdOf(params), env: envOf(params), labels: moveLabel(params) });
       return { type: "tab_created", tab, root_pane };
     },
-    async "pane.close"(params) {
-      await layouts.close({ pane: paneIdOf(params) });
+    async "pane.close"(params, _hand, beforeWrite) {
+      await guardedLayouts(beforeWrite).close({ pane: paneIdOf(params) });
       return { type: "ok" };
     },
-    async "tab.close"(params) {
-      await layouts.close({ tab: paneIdOf(params, "tab_id") });
+    async "tab.close"(params, _hand, beforeWrite) {
+      await guardedLayouts(beforeWrite).close({ tab: paneIdOf(params, "tab_id") });
       return { type: "ok" };
     },
-    async "workspace.close"(params) {
-      await layouts.close({ workspace: paneIdOf(params, "workspace_id"), group: params["close_group"] === true });
+    async "workspace.close"(params, _hand, beforeWrite) {
+      await guardedLayouts(beforeWrite).close({ workspace: paneIdOf(params, "workspace_id"), group: params["close_group"] === true });
       return { type: "ok" };
     },
     // A name Ovis gives is a label (LayoutStore `rename`).
@@ -703,7 +716,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
     // beside another pane: of its own tab in one edit of the document (moveBesideEdit), where herdr moves
     // only into another tab (client.ts `paneMoveBeside`), and of another tab by its labels, then that edit
     // (LayoutStore `moveIntoTab`). `new_tab` and `tab` are the destinations Ovis asks for.
-    async "pane.move"(params) {
+    async "pane.move"(params, _hand, beforeWrite) {
       const paneId = paneIdOf(params);
       const destination = params["destination"];
       /** the tab and workspace the pane left (`left`, as it was before) when they are gone after its move */
@@ -727,7 +740,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
       if (!isRecord(destination) || destination["type"] !== "new_tab") throw new AdapterError("unsupported", "herdr-core moves a pane only to a new tab or beside another pane");
       const workspaceId = paneIdOf(destination, "workspace_id");
       const tabName = typeof destination["label"] === "string" ? destination["label"] : "";
-      const pane = await layouts.moveToNewTab(paneId, workspaceId, tabName);
+      const pane = await guardedLayouts(beforeWrite).moveToNewTab(paneId, workspaceId, tabName);
       const after = await snapshot();
       const moved = after.panes.find((candidate) => candidate.pane_id === paneId);
       if (!moved) throw new AdapterError("internal", `hc relabeled ${paneId}, but it is not in the snapshot`);
@@ -743,7 +756,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
       worktrees: repository.checkouts.map((checkout) => infoOf(repository, checkout, open)),
     };
   };
-  methods["worktree.create"] = (params) => oneAtATime(async () => {
+  methods["worktree.create"] = (params, _hand, beforeWrite) => oneAtATime(async () => {
     if (params["expected_core"] !== undefined && params["expected_core"] !== (await hc.hello()).core.id) {
       throw new AdapterError("worktree_other_core", "The Ovis server serves another core");
     }
@@ -762,19 +775,37 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
     if (!base && !(await git(repository.repo_root, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])).ok) throw new AdapterError("worktree_create_failed", "fatal: invalid reference: HEAD");
     // an existing branch is checked out as it is, whatever base was asked (as herdr and the dialog say); a new one starts from `base`, or from HEAD
     const existing = (await git(repository.repo_root, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`])).ok;
+    const start = await git(repository.repo_root, ["rev-parse", "--verify", "--end-of-options", `${existing ? `refs/heads/${branch}` : base || "HEAD"}^{commit}`]);
+    beforeWrite?.();
     const added = await git(repository.repo_root, existing ? ["worktree", "add", "--", path, branch] : ["worktree", "add", "-b", branch, "--", path, ...(base ? [base] : [])]);
     if (!added.ok) throw new AdapterError("worktree_create_failed", added.stderr || `git could not add a worktree at ${path}`);
     const checkout = realPath(path);
-    // a checkout no workspace shows is undone, with the branch made for it, so the same name can be asked again
-    const opened = await openCheckout(shown, repository, checkout, textOf(params, "label") ?? worktreeFolder(branch)).catch(async (error: unknown) => {
-      await git(repository.repo_root, ["worktree", "remove", "--force", "--", checkout]);
-      if (!existing) await git(repository.repo_root, ["branch", "-D", "--", branch]);
+    // A different Git client can edit the checkout or move its branch during shell startup.
+    // Only undo our own clean checkout, and delete a new ref only at the commit we started from.
+    const opened = await openCheckout(shown, repository, checkout, textOf(params, "label") ?? worktreeFolder(branch), beforeWrite).catch(async (error: unknown) => {
+      const ref = `refs/heads/${branch}`;
+      const remove = async () => {
+        const name = await git(checkout, ["symbolic-ref", "--quiet", "HEAD"]);
+        if (!name.ok || name.stdout.trim() !== ref) return false;
+        const head = await git(checkout, ["rev-parse", "--verify", "HEAD"]);
+        if (!start.ok || !head.ok || head.stdout.trim() !== start.stdout.trim()) return false;
+        const status = await git(checkout, ["status", "--porcelain", "--ignored"]);
+        if (!status.ok || status.stdout) return false;
+        return (await git(repository.repo_root, ["worktree", "remove", "--", checkout])).ok;
+      };
+      if (!await remove().catch(() => false)) {
+        throw new AdapterError("worktree_checkout_retained", `Could not open a workspace. Check the retained checkout at ${checkout} (branch ${branch}) before retrying.`);
+      }
+      if (!existing) {
+        const removed = await git(repository.repo_root, ["update-ref", "--no-deref", "-d", ref, start.stdout.trim()]).catch(() => null);
+        if (!removed?.ok) throw new AdapterError("worktree_branch_retained", `Removed the checkout at ${checkout}. Check the retained branch ${branch} before retrying.`);
+      }
       throw error;
     });
     const made: Checkout = { path: checkout, branch, is_bare: false, is_detached: false, is_prunable: false };
     return { type: "worktree_created", ...opened, worktree: infoOf(repository, made, new Map([[checkout, opened.workspace.workspace_id]])) };
   });
-  methods["worktree.open"] = (params) => oneAtATime(async () => {
+  methods["worktree.open"] = (params, _hand, beforeWrite) => oneAtATime(async () => {
     const workspaceId = paneIdOf(params, "workspace_id");
     // a path is taken as git names it, spaces and all
     const path = typeof params["path"] === "string" && params["path"] !== "" ? params["path"] : undefined;
@@ -794,7 +825,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
       const root_pane = shown.panes.find((pane) => pane.tab_id === tab.tab_id)!;
       return { type: "worktree_opened", workspace, tab, root_pane, worktree: infoOf(repository, checkout, open), already_open: true };
     }
-    const opened = await openCheckout(shown, repository, checkout.path, textOf(params, "label") ?? (checkout.branch ? worktreeFolder(checkout.branch) : basename(checkout.path)));
+    const opened = await openCheckout(shown, repository, checkout.path, textOf(params, "label") ?? (checkout.branch ? worktreeFolder(checkout.branch) : basename(checkout.path)), beforeWrite);
     return { type: "worktree_opened", ...opened, worktree: infoOf(repository, checkout, new Map([[checkout.path, opened.workspace.workspace_id]])), already_open: false };
   });
   methods["worktree.remove"] = (params) => oneAtATime(async () => {
@@ -852,7 +883,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
     if (options.otherMachine && request.method.startsWith("worktree.")) return { error: { code: "unsupported", message: "worktrees open only on the PC that runs Ovis" } };
     if (!method) return { error: { code: "unsupported", message: `${request.method} is not available on herdr-core` } };
     try {
-      return { result: await method(request.params, request.handOff ?? UNNAMED) };
+      return { result: await method(request.params, request.handOff ?? UNNAMED, request.beforeWrite) };
     } catch (error) {
       // a HerdrError is the caller's own refusal at the write gate (a card no longer asking, wire.ts): its code as it is
       if (error instanceof AdapterError || error instanceof WorktreeError || error instanceof HerdrError) return { error: { code: error.code, message: error.message } };

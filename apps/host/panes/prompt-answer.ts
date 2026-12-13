@@ -1,6 +1,6 @@
 import type { InteractivePrompt, PromptAnswer } from "../../../packages/protocol/protocol.ts";
 import { HerdrError, paneRead } from "../herdr/client.ts";
-import { admitted, ovisWriter, sendKeys, sendText } from "../terminal/input-ledger.ts";
+import { ovisWriter, admitted, inputController } from "../terminal/input-ledger.ts";
 
 const CARD = ovisWriter("card");
 import { kiroRecordStillOpenInFile } from "../agents/kiro/kiro.ts";
@@ -30,7 +30,7 @@ import { draftKept, nativeStepTarget, navigateNativeSteps } from "../dialogs/ste
 import { gjcCustomEditorMatches, parseFallbackPrompt } from "../dialogs/fallback.ts";
 import { withRecord } from "../dialogs/record.ts";
 import { recordFor, recordRequest, recordSettled, type RecordOutcome } from "./record-cards.ts";
-import { answerServed, questionClosed, withServedAsk } from "../agents/codex/codex-question.ts";
+import { agentDriver } from "../agents/agent-driver.ts";
 import { answerOmoPending } from "../agents/omo/omo-answer.ts";
 import { answerTime } from "./answer-time.ts";
 import { omoPaneSocket } from "./omo-pane-socket.ts";
@@ -91,6 +91,7 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
       waitedOn = waitingKindOf(prompt) !== undefined;
 
       const parsedPrompt = parsedByPublicPrompt.get(prompt);
+      const liveQuestion = agentDriver(agent).prompt?.live;
       const matchedEntry = askingByPublicPrompt.get(prompt);
       answeredAsking = waitedOn ? promptAskingId(prompt, parsedPrompt) : undefined;
       /** the answer went to the agent with no key: a command the chat sent that opened this card has that as its evidence */
@@ -112,7 +113,7 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
         if (parsedPrompt?.responder === "dsh-question" && !(await dshAsks(paneId, signal))) throw new DshNotAsking();
         if (ompCall !== undefined && !(await ompCallStillOpen(paneId, pane.cwd ?? "", ompCall, signal))) throw new OmpCallChanged();
         // a Codex question its server says is answered (from the terminal, or as data) takes no key, whatever the screen still shows
-        if (keyAgent === "codex" && parsedPrompt !== undefined && questionClosed(paneId, parsedPrompt)) throw new KeyRefused();
+        if (parsedPrompt !== undefined && agentDriver(keyAgent).prompt?.live?.closed(paneId, parsedPrompt)) throw new KeyRefused();
       };
       const verifyThenSend = async <T>(look: AbortSignal, guardUntil: number | null, readUntil: number,
         same: (shown: ParsedPrompt | null, screen: string, settled: ParsedPrompt | null) => boolean, write: (shown: ParsedPrompt | null) => T,
@@ -168,7 +169,7 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
         if ((parsedPrompt?.responder === "pi-question" || parsedPrompt?.responder === "pi-confirm") && !(await piOwnsInput(body.pane_id))) throw new KeyRefused();
         // the reads above yield: a Codex question its server said meanwhile is answered takes no key,
         // and a gjc ask call replaced in its session file during the final screen read takes no key or paste
-        if (agent === "codex" && parsedPrompt !== undefined && questionClosed(body.pane_id, parsedPrompt)) throw new KeyRefused();
+        if (parsedPrompt !== undefined && liveQuestion?.closed(body.pane_id, parsedPrompt)) throw new KeyRefused();
         if (parsedPrompt?.gjcCall !== undefined && !gjcCallStillOpenInFile(parsedPrompt.gjcCall)) throw new KeyRefused();
         return write(shown);
       };
@@ -385,7 +386,7 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
               if (!inTime()) throw new MoveLapsed();
               const { sending } = await verifyThenSend(deadline, deadlineAt, deadlineAt,
                 (shown) => shown !== null && from(shown) && inTime(),
-                () => ({ sending: sendKeys(CARD, body.pane_id, [key], { guard: inTime, automatic: true }) })).catch((error: unknown) => {
+                () => ({ sending: inputController.sendKeys(CARD, body.pane_id, [key], { guard: inTime, automatic: true }) })).catch((error: unknown) => {
                 throw error instanceof KeyRefused ? new MoveLapsed() : error;
               });
               sending.catch(() => undefined);
@@ -498,7 +499,7 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
       // a Codex question its own server waits on too: a pick of an option goes as data, by the request's id, with no key;
       // one answered meanwhile takes no key either (codex-question.ts)
       if (request.signal.aborted) return promptChanged();
-      const served = agent === "codex" && parsedPrompt !== undefined ? answerServed(body.pane_id, parsedPrompt, body) : null;
+      const served = parsedPrompt && liveQuestion?.answer(body.pane_id, parsedPrompt, body);
       if (served === "gone") return promptChanged();
       if (served === "sent") {
         delivered = "native";
@@ -556,7 +557,7 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
         if (opensOmo) {
           // Alt+Up opens the form even with whitespace in the composer; no draft is submitted.
           // A remapped shortcut or a different question fails closed before any answer text.
-          await sendKeys(CARD, body.pane_id, [KEY.openQueue]);
+          await inputController.sendKeys(CARD, body.pane_id, [KEY.openQueue]);
           const deadline = Date.now() + SETTLE_MS;
           let opened: InteractivePrompt | null = null;
           while (Date.now() < deadline) {
@@ -736,8 +737,8 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
             } : undefined;
             try {
               // the card's own keys: no draft of the person's for herdr-core to hold their next chat message for (#5518)
-              if (step.keys) await sendKeys(CARD, body.pane_id, step.keys, { guard, confirm, automatic: true });
-              else if (step.text !== undefined) await sendText(CARD, body.pane_id, step.text, { guard, confirm, automatic: true });
+              if (step.keys) await inputController.sendKeys(CARD, body.pane_id, step.keys, { guard, confirm, automatic: true });
+              else if (step.text !== undefined) await inputController.sendText(CARD, body.pane_id, step.text, { guard, confirm, automatic: true });
             } catch (error) {
               // herdr was never reached, or the write was cancelled, so nothing was pressed: the card is still to be answered
               if (first && error instanceof HerdrError && (error.code === "connect_failed" || error.code === "cancelled")) committed = false;
@@ -760,7 +761,7 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
                 if (responder === "codex-question" && (codexNotesPaste || typedEditor)) {
                   if (!asks() || request.signal.aborted) return false;
                   const notes = parseCodexNotes(screen, typedEditor?.text);
-                  return notes !== null && withServedAsk(body.pane_id, notes).id === parsed.id;
+                  return notes !== null && liveQuestion?.bind(body.pane_id, notes).id === parsed.id;
                 }
                 if (gjcEditorPaste) {
                   if (!asks() || request.signal.aborted) return false;

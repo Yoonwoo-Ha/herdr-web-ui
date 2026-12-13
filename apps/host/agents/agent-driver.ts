@@ -1,0 +1,188 @@
+import { isCmdProcess, type SHELL_AGENT_KINDS } from "../../../packages/hc/agent-identity.ts";
+import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
+import type { PaneProcessInfoProcess } from "../../../packages/protocol/runtime-api.ts";
+import { userHome } from "../../../packages/protocol/user-home.ts";
+import type { SessionHistoryAgent } from "../../../packages/protocol/session-history.ts";
+import { claudeApprovals } from "../approvals/claude.ts";
+import { cmdApprovals, cmdLauncher } from "../approvals/cmd.ts";
+import type { CodexServers } from "../approvals/codex-servers.ts";
+import { copilotApprovals } from "../approvals/copilot.ts";
+import type { ApprovalAdapter, ApprovalHub } from "../approvals/hub.ts";
+import { omoApprovals } from "../approvals/omo.ts";
+import { ompApprovals } from "../approvals/omp.ts";
+import { piApprovals } from "../approvals/pi.ts";
+import { answerServed, questionClosed, withServedAsk } from "./codex/codex-question.ts";
+import { boundCopilotQuestion, dialogs, ownDialogs, recordedApproval, type PromptDriver } from "./agent-prompt.ts";
+import { commandSource, type AgentCommandSource, type CommandAgent } from "../skills/index.ts";
+import { cliProbe, codexProbe, type ModelProbe } from "./agent-model-probe.ts";
+import { codexModel, socketModel, type ModelHost } from "./agent-model.ts";
+import { pageReaders, streamReaders, type StreamReader } from "./agent-transcript.ts";
+import { parseClaudeSuggestion } from "./claude/claude-input.ts";
+import { agentStartArgs } from "./claude/claude-settings-file.ts";
+import { codexCommands, codexTakesAsData, sendCodexTextAsData } from "./codex/codex-send.ts";
+import { versionReader, type VersionReader } from "./common/agent-version.ts";
+import type { CommandDataRoute, DataSent, TextSent } from "./common/command-driver.ts";
+import { ConversationUnavailable, type StreamSource } from "./common/conversation-shared.ts";
+import type { ModelControl } from "./common/model-control.ts";
+import { sessionResume } from "./common/resume.ts";
+import { isDshProcess } from "./dsh/dsh.ts";
+import { isGjcProcess } from "./gjc/gjc-runtime.ts";
+import { isOmoProcess, omoProcessIdentity } from "./omo/omo.ts";
+import { startDshTui } from "./dsh/dsh-launch.ts";
+import { omoCommand, sendOmoCommand } from "./omo/omo-send.ts";
+import { parseGjcSuggestion, parseOmpSuggestion } from "./omp/omp-input.ts";
+import { openCodeCommand, sendOpenCodeCommand, type OpenCodeCommandContext } from "./opencode/opencode-send.ts";
+
+type Launcher = { program: string; abandon(): void };
+interface ShellLaunch {
+  readonly shell: true;
+  readonly windows: boolean;
+  readonly process: (argv: readonly string[]) => boolean;
+  readonly foreground?: (entry: PaneProcessInfoProcess) => boolean;
+  readonly start?: typeof startDshTui;
+  readonly mod?: (hub: ApprovalHub, paneId: string, executable: string, args: string[] | undefined, plain: string[] | undefined) => Launcher | undefined;
+}
+interface NativeLaunch {
+  readonly shell?: false;
+  readonly projectSettings?: true;
+  readonly args?: typeof agentStartArgs;
+  readonly program?: (servers: CodexServers, paneId: string, args: string[] | undefined, version: string | null) => Launcher | undefined;
+}
+
+interface CommandDriver {
+  /** The request sent to the agent names the selected conversation. */
+  readonly sessionBound?: true;
+  route(name: string, text: string): CommandDataRoute | null;
+  readonly offers?: (paneId: string, name: string) => boolean;
+  send(context: OpenCodeCommandContext & { omoSocket(): Promise<string | null> }, route: CommandDataRoute): Promise<DataSent | null>;
+}
+
+/** An absent operation leaves the pane on its normal terminal path. No driver owns the input lane or PTY. */
+export interface AgentDriver {
+  readonly source: AgentCommandSource | undefined;
+  readonly readVersion: VersionReader | undefined;
+  readonly commands?: CommandDriver;
+  readonly text?: {
+    readonly sessionBound?: true;
+    accepts(text: string, sent: string): boolean;
+    send(pane: HerdrPane, text: string, mayWrite: () => boolean, clientId?: string): Promise<TextSent | null>;
+  };
+  readonly rewriteCommand?: (text: string) => string;
+  readonly backslashContinuesLine?: true;
+  /** Choices for launching a new process, independent of controls on a running pane. */
+  readonly models?: ModelProbe;
+  /** Model and reasoning controls bound to the process occupying this pane. */
+  readonly model?: (pane: HerdrPane, host: ModelHost) => ModelControl | null | Promise<ModelControl | null>;
+  readonly terminalModelReason?: (canType: boolean) => string;
+  readonly launch: ShellLaunch | NativeLaunch;
+  readonly resume?: ReturnType<typeof sessionResume>;
+  readonly approval?: ApprovalAdapter;
+  readonly prompt?: PromptDriver;
+  readonly stream?: StreamReader;
+  readonly page?: (typeof pageReaders)[keyof typeof pageReaders];
+}
+
+type ShellKind = (typeof SHELL_AGENT_KINDS)[number];
+type DriverKind = "prime-agent" | CommandAgent | ShellKind | keyof typeof streamReaders | Exclude<keyof typeof pageReaders, "dsh">;
+type Registration = Omit<AgentDriver, "source" | "readVersion" | "launch"> & { launch?: NativeLaunch | ShellLaunch };
+type Registry = {
+  [K in DriverKind]: Registration
+    & (K extends ShellKind ? { launch: ShellLaunch } : { launch?: NativeLaunch })
+    & (K extends SessionHistoryAgent ? { resume: ReturnType<typeof sessionResume> } : { resume?: never })
+    & (K extends keyof typeof streamReaders | "prime-agent" ? { stream: StreamReader } : { stream?: never })
+    & (K extends keyof typeof pageReaders ? { page: (typeof pageReaders)[K] } : {});
+};
+
+const omoCommands = { route: omoCommand, send: sendOmoCommand };
+const drivers = {
+  claude: {
+    models: cliProbe("claude"),
+    approval: claudeApprovals, prompt: dialogs("claude", { suggestion: parseClaudeSuggestion }),
+    stream: streamReaders.claude, resume: sessionResume("claude", "-r"),
+    model: (_pane, host) => host.claude(), backslashContinuesLine: true, launch: { projectSettings: true, args: agentStartArgs },
+    terminalModelReason: (canType) => canType
+      ? "Ovis could not read Claude Code's models: pick one in its terminal with /model"
+      : "Ovis types /model for Claude Code only on herdr-core: pick one in its terminal",
+  },
+  codex: {
+    models: codexProbe, model: codexModel, commands: codexCommands, text: { sessionBound: true, accepts: codexTakesAsData, send: sendCodexTextAsData },
+    prompt: dialogs("codex", { live: { responder: "codex-question", bind: withServedAsk, answer: answerServed, closed: questionClosed } }), stream: streamReaders.codex, resume: sessionResume("codex"),
+    launch: { program(servers, paneId, args, version) {
+      const program = servers.launch(paneId, args, version);
+      return program == null ? undefined : { program, abandon: () => servers.abandon(paneId, program) };
+    } },
+  },
+  pi: {
+    models: cliProbe("pi"),
+    model: socketModel, backslashContinuesLine: true, commands: omoCommands, approval: piApprovals,
+    prompt: dialogs("pi"), stream: streamReaders.pi, resume: sessionResume("pi"),
+  },
+  omo: {
+    models: cliProbe("omo"),
+    model: socketModel, commands: omoCommands, approval: omoApprovals, launch: {
+      shell: true, windows: true, process: isOmoProcess,
+      foreground: entry => omoProcessIdentity(entry, "", userHome()) !== null,
+    },
+    prompt: dialogs("omo"), stream: streamReaders.omo, resume: sessionResume("omo", "--session"),
+  },
+  omp: {
+    models: cliProbe("omp"),
+    approval: ompApprovals, prompt: dialogs("omp", { suggestion: parseOmpSuggestion }),
+    stream: streamReaders.omp, resume: sessionResume("omp", "-r"),
+    rewriteCommand: text => text.trim() === "/model" ? "/switch" : text,
+    terminalModelReason: () => "omp lists its models only by refreshing its sign-in: pick one in its terminal with /model",
+  },
+  copilot: {
+    approval: copilotApprovals, prompt: dialogs("copilot", { blockedOnly: true, question: boundCopilotQuestion }), stream: streamReaders.copilot,
+    terminalModelReason: () => "Copilot lists its models only in a new session: pick one in its terminal with /model",
+  },
+  cmd: {
+    models: cliProbe("cmd"),
+    approval: cmdApprovals, prompt: dialogs("cmd"), stream: streamReaders.cmd, resume: sessionResume("cmd"),
+    launch: { shell: true, windows: false, process: isCmdProcess, mod(hub, paneId, executable, args, plain) {
+      if (args?.[0] !== "--mod" || !args[1] || args.length !== (plain?.length ?? 0) + 2) return undefined;
+      return { program: cmdLauncher(args[1], executable, plain ?? []), abandon: hub.launchCleanup(paneId) };
+    } },
+  },
+  gjc: {
+    launch: { shell: true, windows: true, process: isGjcProcess }, prompt: dialogs("gjc", { suggestion: parseGjcSuggestion }),
+    stream: streamReaders.gjc, resume: sessionResume("gjc"),
+  },
+  "dsh-tui": { launch: { shell: true, windows: false, process: isDshProcess, start: startDshTui }, prompt: dialogs("dsh-tui", { blockedOnly: true }), page: pageReaders.dsh },
+  opencode: {
+    commands: { sessionBound: true, route: openCodeCommand, send: sendOpenCodeCommand }, prompt: dialogs("opencode"),
+    page: pageReaders.opencode, resume: sessionResume("opencode"),
+  },
+  devin: { models: cliProbe("devin"), prompt: ownDialogs("devin"), page: pageReaders.devin, resume: sessionResume("devin") },
+  hermes: { prompt: dialogs("hermes", { approval: recordedApproval("hermes") }), page: pageReaders.hermes, resume: sessionResume("hermes") },
+  grok: { models: cliProbe("grok"), stream: streamReaders.grok, resume: sessionResume("grok") },
+  agy: { models: cliProbe("agy"), prompt: ownDialogs("agy", recordedApproval("agy")), stream: streamReaders.agy, resume: sessionResume("agy") },
+  letta: { models: cliProbe("letta"), prompt: ownDialogs("letta"), stream: streamReaders.letta },
+  kiro: { prompt: ownDialogs("kiro", recordedApproval("kiro")), page: pageReaders.kiro },
+  "prime-agent": { models: cliProbe("prime-agent"), stream: streamReaders.pi },
+  kimi: { stream: streamReaders.kimi },
+  muse: { stream: streamReaders.muse },
+} satisfies Registry;
+
+const registrations: Readonly<Record<string, Registration>> = drivers;
+const registered = new Map<string, AgentDriver>(Object.entries(registrations).map(([agent, driver]) => [agent, {
+  launch: {}, ...driver, get source() { return commandSource(agent); }, readVersion: versionReader(agent),
+}]));
+
+export function agentDriver<K extends keyof typeof drivers>(agent: K): AgentDriver & (typeof drivers)[K];
+export function agentDriver(agent: string | null | undefined): AgentDriver;
+export function agentDriver(agent: string | null | undefined): AgentDriver {
+  const driver = agent ? registered.get(agent) : undefined;
+  if (driver) return driver;
+  // An extra catalog source may list commands. It can never opt itself into native execution.
+  return { source: commandSource(agent), launch: {}, readVersion: undefined };
+}
+
+/** For the hub and drift checks. A driver supplies its hook exactly once. */
+export const driverApprovals: readonly ApprovalAdapter[] = Object.values(registrations).flatMap(driver => driver.approval ?? []);
+
+export function transcriptReader(source: StreamSource): StreamReader {
+  const reader = registered.get(source.slice(0, -"-transcript".length))?.stream;
+  if (!reader) throw new ConversationUnavailable("no_recognized_transcript");
+  return reader;
+}

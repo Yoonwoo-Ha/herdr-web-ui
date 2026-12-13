@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, spyOn } from "bun:test";
+import { afterEach, describe, expect, it, jest, spyOn } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -8,6 +8,7 @@ import { createHash, randomInt } from "node:crypto";
 import { chmodSync, symlinkSync } from "node:fs";
 import { onServedStatus, servedQuestions, servedStatus, servedTurnEnd, servedPlan, servedTurn, servedWaitsOnNone, servesCommands, servedConnection } from "./codex.ts";
 import { codexAnswer, codexCard, codexDecision, launcherScript, privateChain, privateFolder, serverArgs, serverSocket, shellScript, supportsCodexServer } from "./codex-server-wire.ts";
+import * as wire from "./codex-server-wire.ts";
 import { CodexServers } from "./codex-servers.ts";
 import * as rollout from "../agents/codex/codex.ts";
 import { ConversationMonitor } from "../panes/conversation-monitor.ts";
@@ -421,6 +422,38 @@ describe("Ovis on the pane's Codex server", () => {
       drop: () => client!.close(),
     };
   }
+
+  it("polls until Codex connects when macOS reports only the launch file, then stops", async () => {
+    const hub = new ApprovalHub(join(root(), "h"), []);
+    let watching = true;
+    const servers = new CodexServers(hub, {
+      tmp: root(),
+      watchLaunch: (_dir, changed) => {
+        changed("launch");
+        return () => { watching = false; };
+      },
+    });
+    cleanups.push(() => { servers.stop(); hub.stop(); });
+    const looked = spyOn(wire, "serverSocket");
+    jest.useFakeTimers();
+    let codex: ReturnType<typeof codexServer>;
+    try {
+      const program = servers.launch("w1:p1", [], "0.171.0")!;
+      jest.advanceTimersByTime(wire.SOCKET_LOOK_MS);
+      expect(looked).toHaveBeenCalledTimes(1);
+      expect(servers.connection("w1:p1")).toBeNull();
+      codex = codexServer(program);
+      jest.advanceTimersByTime(wire.SOCKET_LOOK_MS);
+      expect(servers.connection("w1:p1")).not.toBeNull();
+      expect(watching).toBe(false);
+      jest.advanceTimersByTime(3 * wire.SOCKET_LOOK_MS);
+      expect(looked).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+      looked.mockRestore();
+    }
+    await codex.connected;
+  });
 
   function launched(version = "0.171.0", loaded: string[] = [], threads: Record<string, Message | (() => Message)> = {}) {
     const waiting: (() => void)[] = [];
@@ -1391,9 +1424,31 @@ describe("Ovis on the pane's Codex server", () => {
       efforts: [{ id: "low", label: "low" }, { id: "medium", label: "medium", default: true }, { id: "high", label: "high" }, { id: "xhigh", label: "xhigh" }],
       current: { model: "gpt-5.5", effort: "high" },
     });
-    // asked once per connection
+    // ordinary reads share the connection's list
     await servedConnection("w1:p1")!.modelState();
     expect(codex.received.filter((message) => message["method"] === "model/list")).toHaveLength(1);
+  });
+
+  it("refreshes a cached Codex catalog before a pane pick can reach thread/settings/update", async () => {
+    const { codex } = launched("0.171.0", ["t1"]);
+    await running(codex);
+    idle(codex);
+    await read(codex);
+    const pane = spyOn(herdr, "paneGet").mockResolvedValue({ pane_id: "w1:p1", terminal_id: "term-1", agent: "codex", agent_status: "idle" } as HerdrPane);
+    try {
+      const control = (await paneControl("w1:p1", (_id, run) => run()))!;
+      const choices = control.read();
+      const first = await request(codex, "model/list");
+      codex.send({ id: first["id"], result: MODELS });
+      expect((await choices)?.models.map(model => model.id)).toContain("gpt-5.5");
+      const changing = control.change({ model: "gpt-5.5" });
+      const again = await codex.next(message => message["method"] === "model/list" && message["id"] !== first["id"]);
+      codex.send({ id: again["id"], result: { ...MODELS, data: MODELS.data.slice(0, 1) } });
+      const refusal = await changing.catch((error: unknown) => error);
+      expect(refusal).toMatchObject({ message: "That choice is not one the agent offers now." });
+      expect(codex.received.filter(message => message["method"] === "thread/settings/update")).toEqual([]);
+      expect((await control.read())?.models.map(model => model.id)).toEqual(["gpt-6.2-sol"]);
+    } finally { pane.mockRestore(); }
   });
 
   it("sets a model for the thread's next turns as /model does, and answers with the settings Codex reads back", async () => {

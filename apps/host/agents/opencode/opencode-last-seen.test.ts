@@ -84,6 +84,10 @@ it.skipIf(process.platform === "win32")("sends /compact to an OpenCode session o
   expect(await sendCommandAsData(live, { agent: "opencode", kind: "command", name: "review", text: "/review" }, () => true)).toBeNull();
   expect(posts).toEqual([]);
   live = bound("herdr:opencode");
+  const selected = { ...live, terminal_id: "previous-terminal" };
+  await expect(sendCommandAsData(selected, { agent: "opencode", kind: "compact" }, () => true))
+    .rejects.toMatchObject({ code: "pending_target_changed" });
+  expect(posts).toEqual([]);
   expect(await sendCommandAsData(live, { agent: "opencode", kind: "compact" }, () => true)).toMatchObject({ ran: false });
   expect(posts).toEqual([`/api/session/${session}/compact`]);
 });

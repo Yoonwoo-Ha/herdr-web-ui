@@ -2,7 +2,7 @@
  * Targeted AST pin for `.claude/skills/verify-turn-gate`: hashes only the covered turn-gate
  * declarations in `apps/host/panes/pending-input.ts`, `apps/host/agents/codex/codex-steering.ts`, `apps/host/panes/completion.ts`
  * and `apps/host/core/input.ts` plus the call sites and control-flow guards in
- * `apps/host/core/{pending,pending-dispatch,pending-frames,status,status-collector,server-core}.ts` and `apps/host/herdr-host/collector.ts` that read or mutate the
+ * `apps/host/core/{pending,pending-dispatch,pending-frames,status,status-collector,server-core,session-manager,agent-controller}.ts` and `apps/host/herdr-host/collector.ts` that read or mutate the
  * turn gate, with comments stripped. Unrelated edits in those shared files leave the pin unchanged,
  * while an unverified turn-gate change fails `scripts/verify-turn-gate.test.ts` in `check fast`.
  */
@@ -37,6 +37,8 @@ const CALLER_FILES = [
   "apps/host/core/status.ts",
   "apps/host/core/status-collector.ts",
   "apps/host/core/server-core.ts",
+  "apps/host/core/session-manager.ts",
+  "apps/host/core/agent-controller.ts",
   "apps/host/herdr-host/collector.ts",
 ] as const;
 
@@ -226,6 +228,9 @@ export function extractInputSerializeSlice(code: string): string {
   return chunks.join("\n---\n");
 }
 
+/** Properties that hand the gate a function: the baseline handler, and the snapshot a send's gate reads (AgentController.delivery) */
+const GATE_PROPERTIES = new Set(["onBaseline", "clientSnapshot", "deliverySnapshot"]);
+
 export function extractCallerGateSlice(file: string, code: string): string {
   const sf = parseSource(file, code);
   const hits: string[] = [];
@@ -246,7 +251,7 @@ export function extractCallerGateSlice(file: string, code: string): string {
       }
     } else if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && GATE_CALL_PATTERN.test(node.name.text) && node.initializer && !ts.isCallExpression(node.initializer)) {
       hits.push(`${controlContextPath(node, sf)} => decl:${node.name.text} = ${elideBlockBodies(node.initializer, sf)}`);
-    } else if (ts.isPropertyAssignment(node) && ts.isIdentifier(node.name) && node.name.text === "onBaseline") {
+    } else if (ts.isPropertyAssignment(node) && ts.isIdentifier(node.name) && GATE_PROPERTIES.has(node.name.text)) {
       hits.push(`${controlContextPath(node, sf)} => prop:${elideBlockBodies(node, sf)}`);
     } else if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === "gate" && node.initializer) {
       // the hub's gate the collector's handlers call through (status.ts), whole: an await or async added inside it would

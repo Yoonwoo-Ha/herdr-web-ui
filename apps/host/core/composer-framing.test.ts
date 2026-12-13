@@ -72,7 +72,7 @@ describe("an immediate submit's paste framing", () => {
   it.each(["reject paste", "lose paste reply", "reject Enter"] as const)("recognizes a possibly written submit: %s", async (fault) => {
     failWrite = fault;
     let uncertain = false;
-    await refusal(submitter()("w:p1", "hi", "hi", Date.now(), false, undefined, undefined, undefined, false, false, false, () => { uncertain = true; }));
+    await refusal(submitter()("w:p1", "hi", "hi", Date.now(), false, undefined, { afterWriteFailure: () => { uncertain = true; } }));
     expect(uncertain).toBe(fault !== "reject paste");
   });
   it("accepts bare and exactly once wrapped canonical submits", async () => {
@@ -115,7 +115,7 @@ describe("an immediate submit's paste framing", () => {
     }
     calls.length = 0;
     const confirmation = { draft: "old draft", identity: { agent: "claude", terminalId: "w:p1", session: null } };
-    expect(await refusal(submitter()("w:p1", "ls", "ls\r", Date.now(), false, () => {}, "old draft", confirmation))).toBe("invalid_submit_text");
+    expect(await refusal(submitter()("w:p1", "ls", "ls\r", Date.now(), false, undefined, { clearDraft: "old draft", confirmation }))).toBe("invalid_submit_text");
     expect(writes()).toEqual([]);
     expect(calls).toEqual([]);
   });

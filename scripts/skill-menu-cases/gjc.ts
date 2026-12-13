@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { paneCommands } from "../../apps/host/panes/commands.ts";
+import { paneCommands } from "../../apps/host/panes/command-catalog.ts";
 import type { CaseRun } from "../skill-menu-case.ts";
 
 export const agent = "gjc";

@@ -52,7 +52,7 @@ export function submitNotTyped(code: string): boolean {
     "not_transmitted",
     "capabilities_unknown",
     // a message for an agent alone was not sent to a bridge that cannot keep that rule (HerdrSocket)
-    "agent_only_unsupported",
+    "agent_only_unsupported", "session_target_unsupported",
     // a hold that must never go on its own was not sent to a bridge that cannot hold one (HerdrSocket)
     "pending_hold_unsupported"].includes(code);
 }

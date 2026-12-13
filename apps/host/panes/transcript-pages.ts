@@ -4,27 +4,22 @@ import type { ConversationMetadata, ConversationTurn } from "../../../packages/p
 import { defaultCodexHome, readRange } from "../agents/codex/codex.ts";
 import { ompBlobStore } from "../agents/omp/omp.ts";
 import { cmdModelCatalogPath } from "../agents/cmd/cmd.ts";
-import { parseGrokTranscript, GrokUnavailable } from "../agents/grok/grok.ts";
-import { parseAgyTranscript, withAgyHistory, type AgyProjection } from "../agents/agy/agy.ts";
+import { transcriptReader } from "../agents/agent-driver.ts";
+import { collectSubagentIds, type StreamReader } from "../agents/agent-transcript.ts";
+import { withAgyHistory, type AgyProjection } from "../agents/agy/agy.ts";
 import { FileBusyError } from "../platform/file-pool.ts";
-import { museSession, MuseUnavailable, parseMuseTranscript } from "../agents/muse/muse.ts";
-import { LettaUnavailable, parseLettaTranscript } from "../agents/letta/letta.ts";
-import { parseKimiTranscript } from "../agents/kimi/kimi.ts";
 import { withinRetentionBudget } from "../platform/retention-budget.ts";
 import { piAbandonedTurns } from "../agents/pi/pi-tree.ts";
-import { parseCopilotTranscript } from "../agents/copilot/copilot.ts";
 import { openCopilotFile } from "../agents/copilot/copilot-store.ts";
 import { type MetadataFold, parseConversationMetadata } from "./conversation-metadata.ts";
 import { catalogVersion, piCatalogVersion } from "../agents/pi/pi-models.ts";
 import { answerVersion, bindFile, ConversationReadPending, ConversationUnavailable, readBound, type ConversationPage, HistoryChanged, type RecognizedConversation, type StreamSource, TRANSCRIPT_WINDOW_BYTES } from "../agents/common/conversation-shared.ts";
-import { createOmpTranscriptParser, MAX_TURNS, parseOmpTranscript, type TranscriptParser } from "../agents/common/transcript-records.ts";
+import { MAX_TURNS, type TranscriptParser } from "../agents/common/transcript-records.ts";
 import type { OmoAskState } from "../agents/common/omo-ask.ts";
-import { createClaudeTranscriptParser, parseClaudeTranscript } from "../agents/claude/claude-transcript.ts";
-import { lineNotifications, subagentDetails } from "../agents/claude/claude-subagents.ts";
+import { subagentDetails } from "../agents/claude/claude-subagents.ts";
 import type { SubagentDetail } from "../agents/common/subagent-detail.ts";
 import { type PromptChain, turnStarts } from "./transcript-turns.ts";
 import { copilotSetAside } from "../agents/copilot/copilot.ts";
-import { createCodexTranscriptParser, parseCodexTranscript } from "../agents/codex/codex-transcript-parser.ts";
 import { cache, clearScans, liveScans, settledTurns, remember, copilotTurnScans, forgetCopilotTurns, liveTranscriptTurns } from "./transcript-state.ts";
 import { METADATA_HEAD_BYTES, type TranscriptStream, transcriptStream, readStream, mergedRanges, countBefore, applyHistoryBoundary, bytesBefore } from "./transcript-stream.ts";
 import { IMAGE_SEARCH_WINDOW } from "./transcript-images.ts";
@@ -187,18 +182,6 @@ function copilotNewestTurn(path: string, stream: TranscriptStream, prompts: numb
   return { start: scan.start, lines: scan.lines, partial: bytes.subarray(at).toString("utf8") };
 }
 
-/** Only native notification records name metadata files; quoted tool output names none. */
-function collectSubagentIds(text: string, ids: Set<string>): void {
-  if (!text.includes("<task-notification>")) return;
-  for (const line of text.split("\n")) for (const notice of lineNotifications(line)) if (notice.agent) ids.add(notice.taskId);
-}
-
-function subagentsOnPage(path: string, text: string): ReadonlyMap<string, SubagentDetail> | undefined {
-  const ids = new Set<string>();
-  collectSubagentIds(text, ids);
-  return ids.size === 0 ? undefined : subagentDetails(path, ids);
-}
-
 function omoAsksBefore(path: string, stream: TranscriptStream, before: number): Map<string, OmoAskState> {
   const open = new Map<string, OmoAskState>();
   const scan = clearScans.get(path);
@@ -213,39 +196,8 @@ function omoAsksBefore(path: string, stream: TranscriptStream, before: number): 
   return open;
 }
 
-function parseTurns(source: RecognizedConversation["source"], path: string, text: string, taskTitles?: Map<string, string>, noticed?: Set<string>, baseOffset?: number, omoAskIds?: Map<string, OmoAskState>): ConversationTurn[] {
-  if (source === "copilot-transcript") return parseCopilotTranscript(text, Infinity, baseOffset);
-  if (source === "grok-transcript") {
-    try { return parseGrokTranscript(text, path); } catch (error) {
-      if (error instanceof GrokUnavailable) throw new ConversationUnavailable("transcript_missing");
-      throw error;
-    }
-  }
-  if (source === "agy-transcript") return parseAgyTranscript(text, path);
-  if (source === "kimi-transcript") return parseKimiTranscript(text);
-  if (source === "muse-transcript") {
-    try { return parseMuseTranscript(text, museSession(path)); } catch (error) {
-      if (error instanceof MuseUnavailable) throw new ConversationUnavailable("transcript_missing");
-      throw error;
-    }
-  }
-  if (source === "letta-transcript") {
-    try { return parseLettaTranscript(text); } catch (error) {
-      if (error instanceof LettaUnavailable) throw new ConversationUnavailable("transcript_missing");
-      throw error;
-    }
-  }
-  return source === "codex-transcript" ? parseCodexTranscript(text, Infinity)
-    : source === "claude-transcript" ? parseClaudeTranscript(text, Infinity, { subagents: subagentsOnPage(path, text), noticed })
-      : parseOmpTranscript(text, Infinity, ompReading(source, path, taskTitles, omoAskIds));
-}
-
-/** How the omp record fold reads a source, the same for a one-shot parse and a live one: pi and omo keep a
- * picture inline (an omo tool's display() or image read, #3420) and omp in its blob store, and the image
- * endpoint answers all three; gjc is read the same way but would carry image refs nothing answers, so it
- * names none. */
-function ompReading(source: RecognizedConversation["source"], path: string, taskTitles?: Map<string, string>, omoAskIds?: Map<string, OmoAskState>) {
-  return { images: source === "pi-transcript" || source === "cmd-transcript" || source === "omp-transcript" || source === "omo-transcript", blobs: source === "omp-transcript" ? ompBlobStore(path) : null, callIds: source === "gjc-transcript", taskTitles, ...(source === "omo-transcript" ? { omoAskIds: omoAskIds ?? new Map<string, OmoAskState>() } : {}) };
+function parseTurns(source: StreamSource, path: string, text: string, taskTitles?: Map<string, string>, noticed?: Set<string>, baseOffset?: number, omoAskIds?: Map<string, OmoAskState>): ConversationTurn[] {
+  return transcriptReader(source).parse(text, { path, taskTitles, noticed, baseOffset, omoAskIds });
 }
 
 function turnBlobs(stream: TranscriptStream, source: StreamSource): string | null {
@@ -253,12 +205,8 @@ function turnBlobs(stream: TranscriptStream, source: StreamSource): string | nul
   return source === "omp-transcript" && live !== undefined ? ompBlobStore(live) : null;
 }
 
-const INCREMENTAL_SOURCES = ["codex-transcript", "omp-transcript", "omo-transcript", "gjc-transcript", "claude-transcript", "pi-transcript", "cmd-transcript"] as const;
-type IncrementalSource = typeof INCREMENTAL_SOURCES[number];
-const incremental = (source: RecognizedConversation["source"]): source is IncrementalSource => (INCREMENTAL_SOURCES as readonly string[]).includes(source);
-
 export interface LiveTranscriptTurn {
-  source: IncrementalSource;
+  source: StreamSource;
   id: string;
   start: number;
   pageStart: number;
@@ -276,10 +224,10 @@ export interface LiveTranscriptTurn {
 }
 const LIVE_TURN_ENTRIES = 8;
 const LIVE_TURN_BYTES = 2 * TRANSCRIPT_WINDOW_BYTES;
-const liveTurnBudget = (source: IncrementalSource) => source === "omo-transcript" || source === "gjc-transcript" ? "omo-gjc"
+const liveTurnBudget = (source: StreamSource) => source === "omo-transcript" || source === "gjc-transcript" ? "omo-gjc"
   : source === "pi-transcript" || source === "cmd-transcript" ? "pi-cmd" : "codex-omp-claude";
 
-function incrementalLiveTurn(path: string, stream: TranscriptStream, source: IncrementalSource, start: number, before: SettledTurns): { turns: ConversationTurn[]; metadata: ConversationMetadata } {
+function incrementalLiveTurn(path: string, stream: TranscriptStream, source: StreamSource, start: number, before: SettledTurns, createParser: NonNullable<StreamReader["incremental"]>): { turns: ConversationTurn[]; metadata: ConversationMetadata } {
   let cached = liveTranscriptTurns.get(path);
   if (cached && (cached.source !== source || cached.id !== stream.id || cached.start !== start
     || cached.pageStart !== before.start || cached.prefixBoundary !== before.tail || cached.piAgentDir !== before.piAgentDir || cached.catalogs !== before.catalogs || cached.scanned > stream.length
@@ -310,9 +258,10 @@ function incrementalLiveTurn(path: string, stream: TranscriptStream, source: Inc
   }
   if (!cached) {
     const subagents = source === "claude-transcript" ? { ids: new Set<string>(), details: new Map<string, SubagentDetail>() } : undefined;
-    const parser = source === "codex-transcript" ? createCodexTranscriptParser()
-      : source === "claude-transcript" ? createClaudeTranscriptParser({ subagents: subagents!.details, noticed: new Set(before.noticed) })
-      : createOmpTranscriptParser(ompReading(source, path, new Map(before.taskTitles), source === "omo-transcript" ? new Map(before.omoAsks) : undefined));
+    const parser = createParser({
+      path, subagents: subagents?.details, noticed: new Set(before.noticed), taskTitles: new Map(before.taskTitles),
+      omoAskIds: source === "omo-transcript" ? new Map(before.omoAsks) : undefined,
+    });
     cached = { source, id: stream.id, start, pageStart: before.start, prefixBoundary: before.tail, scanned: start,
       boundary: bytesBefore(stream, start), parser, metadata: before.metadata, fold: { ...before.fold }, piAgentDir: before.piAgentDir, catalogs: before.catalogs, subagents };
   }
@@ -373,7 +322,7 @@ function metadataHead(path: string, stream: TranscriptStream, source: Recognized
   return [readStream(stream, stream.floor, end).toString("utf8"), ...later].join("\n");
 }
 
-function liveTurns(path: string, stream: TranscriptStream, source: RecognizedConversation["source"], start: number, starts: number[], piAgentDir?: string | null): { turns: ConversationTurn[]; metadata: ConversationMetadata } {
+function liveTurns(path: string, stream: TranscriptStream, source: StreamSource, start: number, starts: number[], piAgentDir?: string | null): { turns: ConversationTurn[]; metadata: ConversationMetadata } {
   const last = Math.max(start, starts[starts.length - 1] ?? start);
   const key = `${path}\0${source}\0${start}`;
   const catalogs = source === "pi-transcript" && piAgentDir !== null ? piCatalogVersion(piAgentDir)
@@ -402,8 +351,9 @@ function liveTurns(path: string, stream: TranscriptStream, source: RecognizedCon
   }
   settled.observedEnd = stream.length;
   rememberPage(settledTurns, key, settled, 8);
-  if (incremental(source)) {
-    const live = incrementalLiveTurn(path, stream, source, last, settled);
+  const createParser = transcriptReader(source).incremental;
+  if (createParser) {
+    const live = incrementalLiveTurn(path, stream, source, last, settled, createParser);
     return { turns: [...settled.turns, ...live.turns], metadata: live.metadata };
   }
   const text = readStream(stream, last, stream.length).toString("utf8");

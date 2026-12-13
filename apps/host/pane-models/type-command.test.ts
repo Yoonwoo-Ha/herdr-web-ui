@@ -18,9 +18,9 @@ let sendLost: Error | null = null;
 let arrived = Promise.withResolvers<void>();
 const terminal = (shown: Shown) => ({ address: "t1", foreground: { pid: shown.pid }, finished_ms: shown.finished ?? null, status: { state: shown.state } });
 const core = spyOn(runtime, "coreConnection").mockReturnValue({
-  call: async (method: string, params: Record<string, unknown>) => {
+  call: async (method: string, params: Record<string, unknown>, _timeout?: number, _cancel?: AbortSignal, beforeWrite?: () => void) => {
     if (method === "terminal.get") return terminal(reads.length > 1 ? reads.shift()! : reads[0]!);
-    if (method === "terminal.send") { sent.push(params); arrived.resolve(); await sendHeld; if (sendLost) throw sendLost; return {}; }
+    if (method === "terminal.send") { beforeWrite?.(); sent.push(params); arrived.resolve(); await sendHeld; if (sendLost) throw sendLost; return {}; }
     throw new Error(`unexpected ${method}`);
   },
 } as never);

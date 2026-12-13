@@ -3,7 +3,8 @@ import { Database } from "bun:sqlite";
 import { closeSync, constants as fsConstants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { commandScansSettled, paneCommands, scanPaneCommands, setCommandsWait } from "../panes/commands.ts";
+import { commandScansSettled, scanPaneCommands, setCommandsWait } from "../panes/commands.ts";
+import { paneCommands } from "../panes/command-catalog.ts";
 import { FileBusyError, filePoolSize, setFilePoolOptions } from "../platform/file-pool.ts";
 import { HerdrError } from "../herdr/client.ts";
 import * as herdr from "../herdr/client.ts";
@@ -11,6 +12,7 @@ import { HERMES_ECHO_RE } from "../dialogs/hermes.ts";
 import { registry } from "../dialogs/registry.ts";
 import { findLastIndex } from "../dialogs/shared.ts";
 import * as directories from "../services/files/directories.ts";
+import { AgentController, SessionManager } from "../core/index.ts";
 import { handlePaneRequest } from "./pane-routes.ts";
 import { createServer } from "../index.ts";
 import { resolveAgent } from "../agents/common/pane-context.ts";
@@ -23,6 +25,7 @@ import { HERDR, HERDR_CORE, serveRuntime } from "../runtime/capabilities.ts";
 import { PANE_SUMMARY_DEADLINE_MS, PANE_SUMMARY_KEEP_MS, PANE_SUMMARY_MAX_IDS, PANE_SUMMARY_PANE_MS, type PaneSummaries } from "../../../packages/protocol/pane-summary.ts";
 import type { ConversationResponse, ConversationTurn, PaneContext } from "../../../packages/protocol/protocol.ts";
 
+let agents: AgentController;
 let root: string;
 let listener: ReturnType<typeof Bun.listen>;
 let socketBefore: string | undefined;
@@ -38,6 +41,7 @@ const paneInfo = (id: string) => ({
 });
 
 beforeEach(() => {
+  agents = new AgentController({}, new SessionManager(() => "test"));
   root = mkdtempSync(join(tmpdir(), "ovis-pane-routes-"));
   panes = {};
   integrations = [];
@@ -93,7 +97,7 @@ it("diagnoses fallback and recovery without changing the conversation or 304 res
     cursor: null, history_id: "private-history", version: "fixture",
   });
   const ask = (headers?: HeadersInit) => requestIdContext.run({ id, route: "unmatched" }, () =>
-    handlePaneRequest(new Request(url, { headers: headers ?? {} }), url, "/api/pane/conversation", {}));
+    handlePaneRequest(new Request(url, { headers: headers ?? {} }), url, "/api/pane/conversation", {}, agents));
   try {
     const fallback = (await ask())!;
     expect(fallback.status).toBe(200);
@@ -114,7 +118,7 @@ it("answers a conversation with the PC's clock, which its turns' times are on", 
   const read = spyOn(conversation, "paneConversation").mockResolvedValue({
     source: "claude-transcript", turns: [], metadata: { model: null, reasoning_effort: null }, cursor: null, history_id: "h", version: "clock-fixture",
   });
-  const ask = (headers?: HeadersInit) => handlePaneRequest(new Request(url, { headers: headers ?? {} }), url, "/api/pane/conversation", {});
+  const ask = (headers?: HeadersInit) => handlePaneRequest(new Request(url, { headers: headers ?? {} }), url, "/api/pane/conversation", {}, agents);
   try {
     const before = Date.now();
     const answered = (await ask())!;
@@ -145,7 +149,7 @@ it.each(["omp", "omo", "pi"] as const)("uses %s's live context without rereading
   let sample: PaneContext | null | undefined = { used: 42_013, window: 200_000 };
   const approvals = { contextOf: (id: string, agent: string | null | undefined) => id === pane && agent === kind ? sample : undefined };
   const ask = async (etag?: string) => {
-    const response = await handlePaneRequest(new Request(url, { headers: etag ? { "if-none-match": etag } : {} }), url, url.pathname, { approvals });
+    const response = await handlePaneRequest(new Request(url, { headers: etag ? { "if-none-match": etag } : {} }), url, url.pathname, { approvals }, agents);
     if (response === null) throw new Error("conversation route not handled");
     return response;
   };
@@ -184,7 +188,7 @@ it("prefers the first omp report when it arrives during a screen read", async ()
   });
   let sample: PaneContext | undefined;
   try {
-    const pending = handlePaneRequest(new Request(url), url, url.pathname, { approvals: { contextOf: () => sample } });
+    const pending = handlePaneRequest(new Request(url), url, url.pathname, { approvals: { contextOf: () => sample } }, agents);
     await reading.promise;
     sample = { used: 42_013, window: 200_000 };
     release.resolve();
@@ -200,7 +204,7 @@ it("asks a chat showing a history to wait only when Copilot's rejection may be w
   const ask = async (diagnostic: NonNullable<conversation.ConversationUnavailable["diagnostic"]>, history: boolean) => {
     const url = new URL(`http://x/api/pane/conversation?pane_id=${pane}${history ? "&history_id=shown" : ""}`);
     const read = spyOn(conversation, "paneConversation").mockRejectedValue(new conversation.ConversationUnavailable("no_session_path", undefined, diagnostic));
-    try { return await (await handlePaneRequest(new Request(url), url, "/api/pane/conversation", {}))!.json(); }
+    try { return await (await handlePaneRequest(new Request(url), url, "/api/pane/conversation", {}, agents))!.json(); }
     finally { read.mockRestore(); }
   };
   const warn = spyOn(console, "warn").mockImplementation(() => {});
@@ -222,7 +226,7 @@ it("passes on what the user could change for a Copilot pane to be read, beside a
     new conversation.ConversationUnavailable("no_session_path", undefined, "copilot_log_truncated", "copilot_ui_server"));
   const warn = spyOn(console, "warn").mockImplementation(() => {});
   try {
-    expect(await (await handlePaneRequest(new Request(url), url, "/api/pane/conversation", {}))!.json())
+    expect(await (await handlePaneRequest(new Request(url), url, "/api/pane/conversation", {}, agents))!.json())
       .toEqual({ source: "scrollback", turns: [], recovery: "waiting", hint: "copilot_ui_server" });
   } finally { read.mockRestore(); warn.mockRestore(); }
 });
@@ -232,7 +236,7 @@ it("says why a conversation could not be read, in the few words the chat can exp
   const ask = async (error: conversation.ConversationUnavailable) => {
     const url = new URL(`http://x/api/pane/conversation?pane_id=${pane}`);
     const read = spyOn(conversation, "paneConversation").mockRejectedValue(error);
-    try { return await (await handlePaneRequest(new Request(url), url, "/api/pane/conversation", {}))!.json(); }
+    try { return await (await handlePaneRequest(new Request(url), url, "/api/pane/conversation", {}, agents))!.json(); }
     finally { read.mockRestore(); }
   };
   const warn = spyOn(console, "warn").mockImplementation(() => {});
@@ -263,7 +267,7 @@ it("names herdr's missing integration as the reason an OpenCode or Grok pane has
   const ask = async (paneId: string) => {
     const url = new URL(`http://x/api/pane/conversation?pane_id=${paneId}`);
     const read = spyOn(conversation, "paneConversation").mockRejectedValue(new conversation.ConversationUnavailable("no_session_id"));
-    try { return await (await handlePaneRequest(new Request(url), url, "/api/pane/conversation", {}))!.json(); }
+    try { return await (await handlePaneRequest(new Request(url), url, "/api/pane/conversation", {}, agents))!.json(); }
     finally { read.mockRestore(); }
   };
   const integration = (target: string, state: string) => ({ target, label: target, command: target, available: true, state });
@@ -283,7 +287,7 @@ it("diagnoses pending reads while preserving the retry response", async () => {
   const warn = spyOn(console, "warn").mockImplementation((line: unknown) => { lines.push(String(line)); });
   const read = spyOn(conversation, "paneConversation").mockRejectedValue(new conversation.ConversationReadPending());
   try {
-    const response = (await handlePaneRequest(new Request(url), url, "/api/pane/conversation", {}))!;
+    const response = (await handlePaneRequest(new Request(url), url, "/api/pane/conversation", {}, agents))!;
     expect(response.status).toBe(503);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(await response.json()).toEqual({ error: {
@@ -300,7 +304,7 @@ it("does not report a plain shell's scrollback view as a conversation failure", 
   const warn = spyOn(console, "warn").mockImplementation((line: unknown) => { lines.push(String(line)); });
   try {
     for (let i = 0; i < 3; i++) {
-      const response = (await handlePaneRequest(new Request(url), url, "/api/pane/conversation", {}))!;
+      const response = (await handlePaneRequest(new Request(url), url, "/api/pane/conversation", {}, agents))!;
       expect(await response.json()).toMatchObject({ source: "scrollback", turns: [] });
     }
     expect(lines.filter((line) => line.includes("conversation."))).toEqual([]);
@@ -313,7 +317,7 @@ it("still reports an agent pane herdr gives no folder, and does not count it as 
   const lines: string[] = [];
   const warn = spyOn(console, "warn").mockImplementation((line: unknown) => { lines.push(String(line)); });
   try {
-    const response = (await handlePaneRequest(new Request(url), url, "/api/pane/conversation", {}))!;
+    const response = (await handlePaneRequest(new Request(url), url, "/api/pane/conversation", {}, agents))!;
     expect(await response.json()).toMatchObject({ source: "scrollback", turns: [] });
     const records = lines.filter((line) => line.includes("conversation.")).map((line) => JSON.parse(line));
     expect(records).toEqual([expect.objectContaining({ event: "conversation.failed", operation: "conversation.agent_cwd_missing" })]);
@@ -328,7 +332,7 @@ it("names an omo pane that herdr labels pi omo in the commands route, and types 
 
   const quit = async (paneId: string) => {
     const url = new URL(`http://x/api/pane/commands?pane_id=${paneId}`);
-    const response = await handlePaneRequest(new Request(url), url, "/api/pane/commands", {});
+    const response = await handlePaneRequest(new Request(url), url, "/api/pane/commands", {}, agents);
     return ((await response!.json()) as { commands: { name: string; description: string }[] }).commands.find((command) => command.name === "quit")?.description;
   };
   const omoQuit = paneCommands("omo", root).find((command) => command.name === "quit")?.description;
@@ -350,7 +354,7 @@ async function hermesPane(paneId: string, run: (f: { skill(name: string): void; 
       },
       async names() {
         const url = new URL(`http://x/api/pane/commands?pane_id=${paneId}`);
-        const response = await handlePaneRequest(new Request(url), url, "/api/pane/commands", {});
+        const response = await handlePaneRequest(new Request(url), url, "/api/pane/commands", {}, agents);
         return ((await response!.json()) as { commands: { name: string }[] }).commands.map((command) => command.name);
       },
     });
@@ -415,7 +419,7 @@ async function stalledClaudePane(paneId: string, holdMs: number, run: (f: { sayi
       release,
       ask: async () => {
         const url = new URL(`http://x/api/pane/commands?pane_id=${paneId}`);
-        return (await handlePaneRequest(new Request(url), url, "/api/pane/commands", {}))!;
+        return (await handlePaneRequest(new Request(url), url, "/api/pane/commands", {}, agents))!;
       },
     });
   } finally {
@@ -509,7 +513,7 @@ it("lists an agent's commands for a folder with no pane, from the folder's skill
     writeFileSync(join(project, ".codex", "skills", "fixture-skill", "SKILL.md"), "---\nname: fixture-skill\ndescription: A fixture skill.\n---\nBody.\n");
     const ask = async (query: string, method = "GET") => {
       const url = new URL(`http://x/api/agent/commands${query}`);
-      return (await handlePaneRequest(new Request(url, { method }), url, "/api/agent/commands", {}))!;
+      return (await handlePaneRequest(new Request(url, { method }), url, "/api/agent/commands", {}, agents))!;
     };
     const listed = await ask(`?agent=codex&cwd=${encodeURIComponent(project)}`);
     expect(listed.status).toBe(200);
@@ -541,9 +545,11 @@ it("lists OpenCode's skills for a folder with no pane in the form its installed 
     writeFileSync(join(project, ".opencode", "skills", "effect", "SKILL.md"), "---\nname: effect\ndescription: Apply Effect.\n---\nBody.\n");
     const state = join(root, "opencode-state");
     mkdirSync(state, { recursive: true });
+    const stores = { openCodeStateDir: state };
+    const openCode = new AgentController(stores, agents.sessions);
     const skill = async () => {
       const url = new URL(`http://x/api/agent/commands?agent=opencode&cwd=${encodeURIComponent(project)}`);
-      const { commands } = await (await handlePaneRequest(new Request(url), url, "/api/agent/commands", { openCodeStateDir: state }))!.json() as { commands: { name: string; source: string; trigger?: string }[] };
+      const { commands } = await (await handlePaneRequest(new Request(url), url, "/api/agent/commands", stores, openCode))!.json() as { commands: { name: string; source: string; trigger?: string }[] };
       return commands.find((command) => command.name === "effect");
     };
     openCodeServiceOptions.stateDir = join(root, "elsewhere");
@@ -569,11 +575,13 @@ async function openCodePane(run: (f: { state: string; skill(): Promise<{ trigger
   panes["w:p1"] = { agent: "opencode", ...(session ? { session } : {}), process: [{ pid: 2147483644, argv, cwd: root }] };
   openCodeServiceOptions.stateDir = join(root, "elsewhere");
   try {
+    const stores = { openCodeStateDir: state, opencodeDb: join(root, "opencode.db") };
+    const openCode = new AgentController(stores, agents.sessions);
     await run({
       state,
       async skill() {
         const url = new URL("http://x/api/pane/commands?pane_id=w:p1");
-        const response = await handlePaneRequest(new Request(url), url, "/api/pane/commands", { openCodeStateDir: state, opencodeDb: join(root, "opencode.db") });
+        const response = await handlePaneRequest(new Request(url), url, "/api/pane/commands", stores, openCode);
         const { commands } = await response!.json() as { commands: { name: string; trigger?: string; provenance?: { verified?: boolean } }[] };
         return commands.find((command) => command.name === "effect");
       },
@@ -648,7 +656,9 @@ it("answers OpenCode's commands for a folder with no pane while its opencode.jso
   const writer = Bun.spawn(["sh", "-c", `sleep 20; touch '${opening}'; printf '{}' > '${fifo}'`], { detached: true });
   try {
     const url = new URL(`http://x/api/agent/commands?agent=opencode&cwd=${encodeURIComponent(project)}`);
-    const response = (await handlePaneRequest(new Request(url), url, "/api/agent/commands", { openCodeStateDir: join(root, "no-opencode-state") }))!;
+    const stores = { openCodeStateDir: join(root, "no-opencode-state") };
+    const openCode = new AgentController(stores, agents.sessions);
+    const response = (await handlePaneRequest(new Request(url), url, "/api/agent/commands", stores, openCode))!;
     expect(existsSync(opening)).toBe(false);
     expect(response.status).toBe(200);
     expect(((await response.json()) as { commands: unknown[] }).commands.length).toBeGreaterThan(0);
@@ -665,7 +675,7 @@ it("resolves a pane with no agent to null and its commands route to []", async (
   panes["w:p3"] = { process: [] };
   expect(await paneAgentOf("w:p3")).toBeNull();
   const url = new URL("http://x/api/pane/commands?pane_id=w:p3");
-  const response = await handlePaneRequest(new Request(url), url, "/api/pane/commands", {});
+  const response = await handlePaneRequest(new Request(url), url, "/api/pane/commands", {}, agents);
   expect(await response!.json()).toEqual({ commands: [] });
 });
 
@@ -707,7 +717,7 @@ it("asks the share rule about the folder an agent's commands are listed for, as 
   const expanded = spyOn(directories, "expandedDirectory").mockReturnValue(null);
   try {
     const url = new URL("http://x/api/agent/commands?agent=claude&cwd=%2F%2Fhost%2Fshare");
-    const response = (await handlePaneRequest(new Request(url), url, "/api/agent/commands", {}))!;
+    const response = (await handlePaneRequest(new Request(url), url, "/api/agent/commands", {}, agents))!;
     expect([response.status, ((await response.json()) as { error: { code: string } }).error.code]).toEqual([400, "invalid_cwd"]);
     // on a Windows PC a share no pane works on is refused before it is read (directories.ts expandedPath)
     expect(expanded.mock.calls).toEqual([["//host/share"]]);
@@ -717,7 +727,7 @@ it("asks the share rule about the folder an agent's commands are listed for, as 
 const summaryUrl = (ids: string[]) => new URL(`http://x/api/pane/summary?${new URLSearchParams(ids.map((id) => ["pane_id", id]))}`);
 const askSummary = (ids: string[], method = "GET") => {
   const url = summaryUrl(ids);
-  return handlePaneRequest(new Request(url, { method }), url, "/api/pane/summary", {});
+  return handlePaneRequest(new Request(url, { method }), url, "/api/pane/summary", {}, agents);
 };
 const said = (text: string, ts: string): conversation.RecognizedConversation => ({
   source: "claude-transcript", cursor: null, history_id: "h", version: "v", metadata: { model: null, reasoning_effort: null },
@@ -992,7 +1002,7 @@ it("ends the request at once when the asker goes away during a read, reading no 
   });
   try {
     const url = summaryUrl(["w:p1", "w:p2"]);
-    const answer = handlePaneRequest(new Request(url, { signal: asker.signal }), url, "/api/pane/summary", {});
+    const answer = handlePaneRequest(new Request(url, { signal: asker.signal }), url, "/api/pane/summary", {}, agents);
     asker.abort();
     const body = await (await answer)!.json() as PaneSummaries;
     expect(Object.keys(body.summaries)).toEqual([]);
@@ -1011,7 +1021,7 @@ it("answers a scroll read on herdr-core without asking it, as hc keeps no viewpo
     for (const [runtime, asked] of [[HERDR_CORE, {}], [HERDR, { "pane.get": 1 }]] as const) {
       serveRuntime(runtime);
       herdr.herdrRpcCountingForTests(true);
-      const response = await handlePaneRequest(new Request(url), url, url.pathname, {});
+      const response = await handlePaneRequest(new Request(url), url, url.pathname, {}, agents);
       expect(await response!.json()).toEqual({ scroll: null });
       expect(herdr.herdrRpcCounts()).toEqual(asked);
     }
@@ -1043,6 +1053,7 @@ it("serializes POST /api/pane/input and POST /api/pane/keys through the pane inp
       new URL(`http://x${pathname}`),
       pathname,
       { serialize, settleAfterTyping },
+      agents,
     );
   const waitQueued = async (paneId: string, count: number) => {
     while ((queued.get(paneId) ?? 0) < count) await Promise.resolve();
@@ -1096,6 +1107,7 @@ it("types each line end into a shell as the Enter a person presses (CR), and an 
     new URL("http://x/api/pane/input"),
     "/api/pane/input",
     { personTyped: () => {} },
+    agents,
   );
   try {
     expect((await post({ pane_id: "w:sh", text: "codex --model x\n" }))!.status).toBe(200);
@@ -1126,6 +1138,7 @@ it("reports non-empty HTTP /api/pane/input and /api/pane/keys through options.pe
       new URL(`http://x${pathname}`),
       pathname,
       stores,
+      agents,
     );
   try {
     expect((await post("/api/pane/input", { pane_id: "w:p1", text: "hi" }, { personTyped }))!.status).toBe(200);

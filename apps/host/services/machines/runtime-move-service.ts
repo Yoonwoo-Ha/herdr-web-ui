@@ -9,7 +9,7 @@ import { agentLaunch } from "../../panes/agent-launch.ts";
 import { beginPersonResume, storedSessionOfLaunch } from "../../panes/session-resume.ts";
 import { freeAgentName } from "../../panes/agent-name.ts";
 import { type agentPrompt, HerdrError, layoutSetSplitRatio, paneGet, paneProcessInfo, paneRename, paneSplitForMove, sessionSnapshot, tabCreate, tabRename, workspaceCreate } from "../../herdr/client.ts";
-import { ovisWriter, promptAgent, sendKeys, startAgent } from "../../terminal/input-ledger.ts";
+import { ovisWriter, inputController } from "../../terminal/input-ledger.ts";
 import { startCoreWire } from "../../herdr-core/core-wire.ts";
 import { HcConnection } from "../../../../packages/hc/connection.ts";
 import { spawnHcConnect } from "../../herdr-core/hc-connect.ts";
@@ -158,7 +158,7 @@ export function herdrSource(
   holdsPending: (paneId: string) => boolean,
   inputEmpty: MoveSource["inputEmpty"],
   lane: InputLane,
-  prompt: typeof agentPrompt = (target, text, _socketPath, guard) => promptAgent(ovisWriter("agent"), target, text, guard),
+  prompt: typeof agentPrompt = (target, text, _socketPath, guard) => inputController.promptAgent(ovisWriter("agent"), target, text, guard),
   read: (paneId: string) => Promise<Pick<PaneInfo, "agent" | "agent_status" | "agent_session">> = paneGet,
 ): MoveSource {
   return {
@@ -239,7 +239,7 @@ export async function coreDestination(stateDir: string, id: string, core: string
         for (const deadline = Date.now() + 10_000; ;) {
           const names = (await sessionSnapshot(socket)).agents.map((agent) => agent.name);
           try {
-            await startAgent(ovisWriter("agent"), { name: freeAgentName(kind, names), kind, paneId, args: plain, timeoutMs: 60_000 }, socket);
+            await inputController.startAgent(ovisWriter("agent"), { name: freeAgentName(kind, names), kind, paneId, args: plain, timeoutMs: 60_000 }, socket);
             return;
           } catch (error) {
             if (!(error instanceof HerdrError && error.code === "agent_pane_busy" && Date.now() < deadline)) {
@@ -345,7 +345,7 @@ async function ownGroup(): Promise<number | null> {
 const herdrStopDeps = (socket: () => string | undefined): PaneStopDeps => ({
   snapshot: () => sessionSnapshot(socket()),
   processInfo: async (paneId) => { try { return await paneProcessInfo(paneId, socket()); } catch { return undefined; } },
-  sendKeys: (paneId, keys, guard) => sendKeys(ovisWriter("agent"), paneId, keys, { guard }),
+  sendKeys: (paneId, keys, guard) => inputController.sendKeys(ovisWriter("agent"), paneId, keys, { guard }),
   signalGroup: (group) => {
     try { process.kill(-group, "SIGTERM"); } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;

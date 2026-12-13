@@ -17,7 +17,10 @@ async function send(race: "masked" | "live" | "first" | "wrapped" | "wide") {
   const pane = { pane_id: "p", terminal_id: "t", agent: "opencode", agent_status: "idle" } as HerdrPane;
   spyOn(herdr, "paneGet").mockImplementation(async () => pane);
   spyOn(transcriptPaths, "paneProcessRoots").mockImplementation(async () => ({ omo: null, processes: undefined }) as Awaited<ReturnType<typeof transcriptPaths.paneProcessRoots>>);
-  spyOn(prompt, "prepareCommandSend").mockReturnValue({} as ReturnType<typeof prompt.prepareCommandSend>);
+  spyOn(prompt, "prepareCommandSend").mockReturnValue({
+    agent: "opencode", id: "skill", identity: "t", text: "@effect", at: Date.now(),
+    screen: "", form: null, invocations: [], store: null,
+  });
   spyOn(prompt, "bindCommandProcess").mockImplementation(() => {});
   spyOn(prompt, "noteSubmitted").mockImplementation(() => {});
   spyOn(native, "openCodeSkillsToType").mockImplementation(async (_pane, sent) => ({ sent, skills: ["effect"] }));

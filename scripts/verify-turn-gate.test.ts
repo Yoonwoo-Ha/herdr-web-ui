@@ -128,6 +128,19 @@ describe("verify-turn-gate enforcement", () => {
     expect(lateBaseline).not.toBe(statusCode);
     expect(extractCallerGateSlice("apps/host/core/status.ts", lateBaseline)).not.toBe(extractCallerGateSlice("apps/host/core/status.ts", statusCode));
 
+    // the snapshot a send's gate reads, as SessionManager builds it and AgentController hands it to the delivery
+    for (const [file, before, after] of [
+      ["session-manager", "this.startup.before(deliverySnapshot)", "sessionSnapshot()"],
+      ["session-manager", "if (!current()) return deliverySnapshot();", "if (!current()) return passiveSnapshot();"],
+      ["agent-controller", "clientSnapshot: deliverySnapshot", "clientSnapshot: sessionSnapshot"],
+    ] as const) {
+      const path = `apps/host/core/${file}.ts`;
+      const source = read(path);
+      const changed = source.replace(before, after);
+      expect(changed).not.toBe(source);
+      expect(extractCallerGateSlice(path, changed)).not.toBe(extractCallerGateSlice(path, source));
+    }
+
     const serverCore = read("apps/host/core/server-core.ts");
     expect(extractCallerGateSlice("apps/host/core/server-core.ts", serverCore.replace("for (const paneId of pending.expire())", "for (const paneId of ([] as string[]))")))
       .not.toBe(extractCallerGateSlice("apps/host/core/server-core.ts", serverCore));

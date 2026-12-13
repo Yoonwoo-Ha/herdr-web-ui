@@ -30,6 +30,7 @@
  * field's card is; a later asking in the same words has a distinct asking identity and is never suppressed or ended by
  * an earlier answer.
  */
+import { agentSessionKey } from "../../../packages/protocol/live-session.ts";
 import type { AgentStatus, HerdrPane, SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 
 export type WaitingKind = "permission" | "question" | null;
@@ -60,7 +61,7 @@ export interface Roster { all(): HerdrPane[]; pane(paneId: string): HerdrPane | 
 type Hands = { agent?: HerdrPane["agent"] | undefined; agent_session?: HerdrPane["agent_session"] };
 
 function askerOf(pane: Hands): Asker | null {
-  return pane.agent ? { agent: pane.agent, session: pane.agent_session?.agent === pane.agent ? pane.agent_session.value : undefined } : null;
+  return pane.agent ? { agent: pane.agent, session: pane.agent_session?.agent === pane.agent ? agentSessionKey(pane.agent_session) ?? undefined : undefined } : null;
 }
 /** another name is another agent, and so is another session of it; a session not known on one side tells nothing */
 function sameAsker(one: Asker, other: Asker): boolean {

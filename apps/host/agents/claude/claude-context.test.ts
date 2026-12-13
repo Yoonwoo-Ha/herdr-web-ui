@@ -8,6 +8,7 @@ import { claudeProjectDir } from "./claude-store.ts";
 import { forgetPaneTranscriptState, forgetTranscriptState } from "../../panes/transcript-state.ts";
 import { transcriptPage } from "../../panes/transcript-pages.ts";
 import * as herdr from "../../herdr/client.ts";
+import { AgentController, SessionManager } from "../../core/index.ts";
 import { handlePaneRequest } from "../../routes/pane-routes.ts";
 import { CONTEXT_GENERATED, contextFilename, contextProfile } from "./statusline-context.ts";
 
@@ -37,7 +38,8 @@ it("uses the matching Claude window in HTTP responses and invalidates a 304 with
   process.env["HOME"] = home;
   process.env["CLAUDE_CONFIG_DIR"] = configDir;
   const url = new URL("http://x/api/pane/conversation?pane_id=" + pane.pane_id);
-  const ask = async (etag?: string) => (await handlePaneRequest(new Request(url, { headers: etag ? { "if-none-match": etag } : {} }), url, "/api/pane/conversation", {}))!;
+  const agents = new AgentController({}, new SessionManager(() => "test"));
+  const ask = async (etag?: string) => (await handlePaneRequest(new Request(url, { headers: etag ? { "if-none-match": etag } : {} }), url, "/api/pane/conversation", {}, agents))!;
   const save = (window: number, model = "claude-test", session_id = session) =>
     writeFileSync(capture, JSON.stringify({ generatedBy: CONTEXT_GENERATED, session_id, model, window, _herdr: { profile } }));
   try {

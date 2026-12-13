@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import * as herdr from "../herdr/client.ts";
 import type { HandOff } from "../herdr/channel.ts";
-import { InputLedger, ovisWriter, PANES_KEPT, promptAgent, sendKeys, sendText, typingOf, type Writer, WRITES_KEPT } from "./input-ledger.ts";
+import { InputLedger, ovisWriter, PANES_KEPT, typingOf, type Writer, WRITES_KEPT, inputController } from "./input-ledger.ts";
 
 afterEach(() => mock.restore());
 
@@ -106,12 +106,12 @@ describe("the recorded sinks", () => {
   test("hand herdr's client the pane and writer to record at the hand-over, never recording at the guard", async () => {
     const hand = handed();
     const guard = mock(() => true);
-    await sendText(typingOf("c"), "p", "x", { guard });
+    await inputController.sendText(typingOf("c"), "p", "x", { guard });
     expect([hand.pane(), hand.writer()]).toEqual(["p", typingOf("c")]);
     expect(guard).not.toHaveBeenCalled();
-    await sendKeys(ovisWriter("card"), "p", ["Enter"]);
+    await inputController.sendKeys(ovisWriter("card"), "p", ["Enter"]);
     expect(hand.writer()).toEqual(ovisWriter("card"));
-    await promptAgent(ovisWriter("composer", "c"), "p", "hello");
+    await inputController.promptAgent(ovisWriter("composer", "c"), "p", "hello");
     expect(hand.writer()).toEqual(ovisWriter("composer", "c"));
   });
 });

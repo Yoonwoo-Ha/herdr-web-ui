@@ -171,18 +171,21 @@ export function handOverAs<T extends boolean | void>(admission: Admission, write
 }
 
 /**
- * A write whose owner answers once it is done: admitted first, told as begun before the bytes go, ended when it settles.
- * `unknown`: whether a failure leaves its outcome unknown (the line to its owner lost, its answer never came), not
- * refused by the owner.
+ * Hold admission across connection setup. The transport calls begin at the last synchronous
+ * boundary before sending. Cancellation during setup must leave no foreign write stamp.
  */
-export async function handOverHeld<T>(hand: HandOff, write: () => Promise<T>, unknown: (error: unknown) => boolean = () => false): Promise<T> {
+export async function handOverHeld<T>(hand: HandOff, write: (begin: () => void) => Promise<T>, unknown: (error: unknown) => boolean = () => false, guard?: () => void): Promise<T> {
   const admission = await hand.admit();
-  const end = admission.begin();
+  let end: (() => void) | undefined;
   let lost = false;
-  try { return await write(); }
-  catch (error) { lost = unknown(error); throw error; }
+  const begin = () => {
+    guard?.();
+    end ??= admission.begin();
+  };
+  try { return await write(begin); }
+  catch (error) { lost = end !== undefined && unknown(error); throw error; }
   finally {
-    end();
+    end?.();
     if (lost) admission.unsure(); else admission.leave();
   }
 }

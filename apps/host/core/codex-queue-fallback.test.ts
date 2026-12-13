@@ -31,7 +31,7 @@ function codexQueue(exitsOnRead: boolean) {
   spyOn(herdr, "paneSendKeys").mockImplementation(async (_pane, keys) => { writes.push(keys.join("+")); });
   const submit = createSubmitText({ options: { submitDelayMs: 0 }, lastTyped: new Map(), attachments: new Map(), terminalAttach: async () => true,
     SUBMIT_DEADLINE_MS: 45_000, TYPED_SETTLE_MS: 0, DRAFT_CLEAR_WAIT_MS: 0, DRAFT_CLEAR_POLL_MS: 0, SUBMIT_DELAY_MS: 0 });
-  const send = (agentOnly: boolean) => submit("p", "> quoted\ncomment", "> quoted\rcomment", Date.now(), false, () => {}, undefined, undefined, false, agentOnly);
+  const send = (agentOnly: boolean) => submit("p", "> quoted\ncomment", "> quoted\rcomment", Date.now(), false, undefined, { agentOnly });
   return { writes, send };
 }
 

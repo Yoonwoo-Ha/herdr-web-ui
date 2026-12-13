@@ -93,22 +93,20 @@ export interface CliModelList {
   readonly input?: string;
 }
 
-const cliModelLists = new Map<string, CliModelList>([
-  ["grok", { args: ["grok", "models"], parse: grokModels }],
-  ["cmd", { args: ["cmd", "--list-models"], parse: commandCodeModels }],
-  ["devin", { args: ["devin", "models", "list", "--format", "json"], parse: devinModels }],
-  ["omp", { args: ["omp", "models", "--json", "--no-extensions"], parse: (output) => jsonChoices(record(json(output))?.["models"], "selector", "name") }],
-  ["letta", { args: ["letta", "model", "list"], parse: (output) => jsonChoices(json(output), "handle", "label") }],
+export const cliModelLists = {
+  "grok": { args: ["grok", "models"], parse: grokModels },
+  "cmd": { args: ["cmd", "--list-models"], parse: commandCodeModels },
+  "devin": { args: ["devin", "models", "list", "--format", "json"], parse: devinModels },
+  "omp": { args: ["omp", "models", "--json", "--no-extensions"], parse: (output) => jsonChoices(record(json(output))?.["models"], "selector", "name") },
+  "letta": { args: ["letta", "model", "list"], parse: (output) => jsonChoices(json(output), "handle", "label") },
   // one control request and no prompt: no turn, so no tokens and no transcript; the user's hooks and MCP servers stay off
-  ["claude", {
+  "claude": {
     args: ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--settings", '{"disableAllHooks":true}'],
     input: `${JSON.stringify({ type: "control_request", request_id: "ovis-models", request: { subtype: "initialize" } })}\n`,
     parse: claudeModels,
-  }],
-  ["agy", { args: ["agy", "models"], parse: agyModels }],
-  ["pi", { args: ["pi", "--list-models"], parse: providerTableModels }],
-  ["omo", { args: ["omo", "--list-models"], parse: providerTableModels }],
-  ["prime-agent", { args: ["prime-agent", "model", "list"], parse: providerTableModels }],
-]);
-
-export const cliModelList = (agent: string): CliModelList | undefined => cliModelLists.get(agent);
+  },
+  "agy": { args: ["agy", "models"], parse: agyModels },
+  "pi": { args: ["pi", "--list-models"], parse: providerTableModels },
+  "omo": { args: ["omo", "--list-models"], parse: providerTableModels },
+  "prime-agent": { args: ["prime-agent", "model", "list"], parse: providerTableModels },
+} satisfies Record<string, CliModelList>;

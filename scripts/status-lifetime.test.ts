@@ -5,8 +5,8 @@ import { read } from "./source-scan.ts";
 
 // Server-wide facilities, not pane stores. A new constructor or factory is not exempt
 // by default, including a helper returning a Map under a type alias.
-const serverFacilities = new Set(["new HerdrLifetime", "createAlertWebhook", "preferences.subscribe", "hcMachine",
-  "onChatSubmitted", "onServedStatus", "onPromptAnswering", "firstCollectorRead", "trackDesktopActivity",
+const serverFacilities = new Set(["createAlertWebhook", "preferences.subscribe", "hcMachine",
+  "onChatSubmitted", "onServedStatus", "onPromptAnswering", "trackDesktopActivity",
   "startStatusCollector", "setInterval", "trackVerifiedOpenCodePanes"]);
 
 function unowned(code: string): string[] {
@@ -19,6 +19,11 @@ function unowned(code: string): string[] {
     if (ts.isNewExpression(node) || ts.isCallExpression(node)) {
       const factory = node.expression.getText(source);
       if (/^lifetime\.(?:map|set|store|register)$/.test(factory)) return;
+      // SessionManager binds three read functions. Inspect their dependencies for hub-owned stores.
+      if (factory === "sessions.snapshots" && ts.isCallExpression(node)) {
+        node.arguments.forEach(argument => inspect(argument, name));
+        return;
+      }
       if (factory === "Finishes" && node.arguments?.[0]?.getText(source) === "lifetime") return;
       if (serverFacilities.has((ts.isNewExpression(node) ? "new " : "") + factory)) return;
       if (name === "stopCardTimer" && ts.isParenthesizedExpression(node.expression)) return;
@@ -109,6 +114,7 @@ it("registers every persistent collection and tracker allocated by the status hu
 it("catches a store the hub creates later, in a callback or a closure", () => {
   const hub = (body: string) => unowned(`function createStatusHub() {\n  let cache: Map<string, number> | undefined;\n  const state: { cache?: Map<string, number> } = {};\n${body}\n}`);
   const planted: [string, string][] = [
+    ["const reads = sessions.snapshots({ cache: new Map() });", "reads: Map"],
     ["onChange(() => { cache = new Map(); });", "cache: Map"],
     ["onChange(() => { cache = makeCache(); });", "cache: makeCache"],
     ["const lookup = () => (cache ??= makeCache());", "cache: makeCache"],

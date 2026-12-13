@@ -136,9 +136,10 @@ export class Connection {
     return answer["error"] === undefined ? "applied" : "unsent";
   }
 
-  /** The models the server offers (codex-models.ts), asked once per connection; null when it did not answer them all. */
-  private models(): Promise<CodexModel[] | null> {
-    this.modelList ??= (async () => {
+  /** Share ordinary reads. A pick must still be offered after the pane's write gate admits it. */
+  private models(refresh: boolean): Promise<CodexModel[] | null> {
+    if (!refresh && this.modelList) return this.modelList;
+    const listing = (async () => {
       const models: CodexModel[] = [];
       let cursor: string | null = null;
       for (let page = 0; page < MODEL_PAGES; page++) {
@@ -150,8 +151,12 @@ export class Connection {
         cursor = read.next;
       }
       return null;
-    })().then((models) => { if (models === null) this.modelList = null; return models; });
-    return this.modelList;
+    })();
+    this.modelList = listing;
+    void listing.then(models => {
+      if (models === null && this.modelList === listing) this.modelList = null;
+    });
+    return listing;
   }
 
   /**
@@ -174,9 +179,9 @@ export class Connection {
    * The models the server offers and the ones the pane's own thread runs, read from the server now (readSettings):
    * null before the server named the pane's thread or when it did not list its models.
    */
-  async modelState(): Promise<PaneModelState | null> {
+  async modelState(refresh = false): Promise<PaneModelState | null> {
     if (!this.ready || this.thread === null) return null;
-    const [models] = await Promise.all([this.models(), this.readSettings(this.thread)]);
+    const [models] = await Promise.all([this.models(refresh), this.readSettings(this.thread)]);
     if (models === null || this.closed || this.thread === null) return null;
     const model = this.settings?.model ?? this.model;
     return {

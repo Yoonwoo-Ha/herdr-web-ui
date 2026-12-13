@@ -1,8 +1,8 @@
 /**
  * Targeted AST pin for `.claude/skills/verify-pending-lease`: hashes only the covered lease,
- * attachment, connection, transport-guard and first-message declarations/call sites across the 16
+ * attachment, connection, transport-guard and first-message declarations/call sites across the 18
  * covered files (`computePendingLeasePins`), with comments stripped and control-flow guards recorded. Unrelated edits in shared
- * files (`server-core.ts`, `workspace-routes.ts`, `herdr/client.ts`, `composer.ts`, `socket.ts`,
+ * files (`server-core.ts`, `agent-controller.ts`, `workspace-routes.ts`, `herdr/client.ts`, `composer.ts`, `socket.ts`,
  * `pending.ts`, `pending-dispatch.ts`, `pending-frames.ts`) leave the pin unchanged, while an unverified pending-lease change fails
  * `scripts/verify-pending-lease.test.ts` in `check fast`.
  */
@@ -34,15 +34,17 @@ const SKILL_ATTACH_DECLS = new Set(["herdrSkillAttachIo", "typeWithSkills"]);
 /**
  * herdr's write, by the file that holds each part: the wrappers that hand it a typing guard (client.ts), the choice of
  * runtime (runtime-select.ts), a runtime served in this process (wireCall) and herdr's socket (socketCall, whose
- * writeRequest asks the guard before each write), and the input ledger's sinks every caller writes through, which
- * hand herdr's client the caller's guard (input-ledger.ts)
+ * writeRequest asks the guard before each write), the input controller's sinks every caller writes through, which
+ * hand herdr's client the caller's guard (input-controller.ts), and the ledger's hand-off that admits each of them at
+ * the pane's write gate (input-ledger.ts)
  */
 export const HERDR_WRITE_DECLS: Readonly<Record<string, ReadonlySet<string>>> = {
   "apps/host/herdr/client.ts": new Set(["herdrRpc", "paneSendText", "paneSendKeys"]),
   "apps/host/herdr/runtime-select.ts": new Set(["callRuntime"]),
   "apps/host/herdr/wire.ts": new Set(["wireCall"]),
   "apps/host/herdr/legacy/socket.ts": new Set(["socketCall"]),
-  "apps/host/terminal/input-ledger.ts": new Set(["sendText", "sendKeys", "promptAgent"]),
+  "apps/host/terminal/input-ledger.ts": new Set(["handOff", "admitted"]),
+  "apps/host/terminal/input-controller.ts": new Set(["sendText", "sendKeys", "promptAgent", "startAgent"]),
 };
 
 /** Codex's own server: the steer and turn/start requests a pending message goes as, each asking its guard right before */
@@ -64,7 +66,7 @@ const PENDING_DELIVERY_CALLS: { pattern: RegExp; wholeDecls: ReadonlySet<string>
     // the queue going behind a turn Codex's own server tells the end of (SentAsTurn, DataBusy, TurnOver)
     "behindCodexTurn",
   ]),
-  pattern: /\b(?:pendingAuthorities|pendingLease|authorizePending|authorizeSocket|holdPending|holdPendingPane|holdRequested|closeConnection|askFirstMessage|queueFirstMessage|typists|paneSendText|paneSendKeys|sendText|sendKeys|promptAgent|typeWithSkills|freeClaudeBox|refusedFirstWrite|behindCodexTurn|createPendingTextDispatch|createPendingFrames|target\.send|pending\.(?:enqueue|next|claim|settle|discard|hold|holdItem|rehold|holdPane|move|close|awaitTurn|turnOver|waiting)|item\.lease|way\.(?:at|left)|arrived)\b/,
+  pattern: /\b(?:pendingAuthorities|pendingLease|authorizePending|authorizeSocket|holdPending|holdPendingPane|holdRequested|closeConnection|askFirstMessage|queueFirstMessage|typists|paneSendText|paneSendKeys|sendText|sendKeys|promptAgent|typeWithSkills|freeClaudeBox|refusedFirstWrite|behindCodexTurn|createPendingTextDispatch|createPendingFrames|target\.send|nativeText\.send|pending\.(?:enqueue|next|claim|settle|discard|hold|holdItem|rehold|holdPane|move|close|awaitTurn|turnOver|waiting)|item\.lease|way\.(?:at|left)|arrived)\b/,
 };
 
 export const CALLER_PATTERNS: ReadonlyArray<{ file: string; pattern: RegExp; wholeDecls?: ReadonlySet<string> }> = [
@@ -85,11 +87,17 @@ export const CALLER_PATTERNS: ReadonlyArray<{ file: string; pattern: RegExp; who
   },
   {
     file: "apps/host/core/server-core.ts",
-    pattern: /\b(?:createTerminalRegistry|createPendingDelivery|createConnections|createInputLane|holdPending|holdPendingPane|closeConnection|detachClaimed|dropClaims|authorizeSocket|mayType)\b/,
+    pattern: /\b(?:createTerminalRegistry|agents\.delivery|createPendingDelivery|createConnections|createInputLane|holdPending|holdPendingPane|closeConnection|detachClaimed|dropClaims|authorizeSocket|mayType)\b/,
+  },
+  {
+    // the delivery the server builds (delivery) and a new pane's first message, asked before the pane exists (open)
+    file: "apps/host/core/agent-controller.ts",
+    pattern: /\b(?:createPendingDelivery|first\.(?:ask|queue)|asked\??\.(?:at|end))\b/,
+    wholeDecls: new Set(["open", "delivery"]),
   },
   {
     file: "apps/host/routes/workspace-routes.ts",
-    pattern: /\bfirstMessages\.(?:ask|queue)\b|\basked(?:\?\.)?\.(?:at|end)\b|\basked\?\.(?:at|end)\b/,
+    pattern: /\bagents\.open\b|\bfirstMessages\.(?:ask|queue)\b|\basked\??\.(?:at|end)\b/,
   },
 ];
 
@@ -206,12 +214,16 @@ function controlContextPath(node: ts.Node, sf: ts.SourceFile): string {
   return parts.join(" > ") || "<top>";
 }
 
-function extractNamedDeclarations(file: string, code: string, names: ReadonlySet<string>): string {
+function extractNamedDeclarations(file: string, code: string, names: ReadonlySet<string>, methods = false): string {
   const sf = parseSource(file, code);
   const chunks: string[] = [];
   function visit(node: ts.Node): void {
     if (ts.isFunctionDeclaration(node) && node.name && names.has(node.name.text)) {
       chunks.push(`fn:${node.name.text}\n${printer.printNode(ts.EmitHint.Unspecified, node, sf)}`);
+      return;
+    }
+    if (methods && ts.isMethodDeclaration(node) && ts.isIdentifier(node.name) && names.has(node.name.text)) {
+      chunks.push(`method:${node.name.text}\n${printer.printNode(ts.EmitHint.Unspecified, node, sf)}`);
       return;
     }
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && names.has(node.name.text)) {
@@ -253,7 +265,7 @@ export function extractConnectionsLeaseSlice(code: string): string {
 export function extractHerdrWriteSlice(file: string, code: string): string {
   const names = HERDR_WRITE_DECLS[file];
   if (!names) throw new Error(`${file} holds no part of herdr's write (HERDR_WRITE_DECLS)`);
-  return extractNamedDeclarations(file, code, names);
+  return extractNamedDeclarations(file, code, names, true);
 }
 
 export function extractCodexWriteSlice(code: string): string {
@@ -296,6 +308,10 @@ export function extractLeaseCallerSlice(
     if (wholeDecls) {
       if (ts.isFunctionDeclaration(node) && node.name && wholeDecls.has(node.name.text)) {
         hits.push(`decl-fn:${node.name.text}\n${printer.printNode(ts.EmitHint.Unspecified, node, sf)}`);
+        return;
+      }
+      if (ts.isMethodDeclaration(node) && ts.isIdentifier(node.name) && wholeDecls.has(node.name.text)) {
+        hits.push(`decl-method:${node.name.text}\n${printer.printNode(ts.EmitHint.Unspecified, node, sf)}`);
         return;
       }
       if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && wholeDecls.has(node.name.text)) {

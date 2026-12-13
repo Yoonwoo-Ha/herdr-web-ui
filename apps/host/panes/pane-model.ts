@@ -4,12 +4,9 @@
  * and the answer is what the agent reports right after: nothing here guesses a value.
  */
 import { changeApplied, type PaneModelChange } from "../../../packages/protocol/pane-model.ts";
-import { ModelChangeFailed, type ModelControl } from "../pane-models/model-control.ts";
+import { AGENT_CHANGED, CHOICE_LOST, ModelChangeFailed, offersChange, type ModelControl } from "../agents/common/model-control.ts";
 import { badRequest, conflictResponse, jsonResponse, readJsonObject, setRequestRoute } from "../platform/http.ts";
 import { errorResponse } from "../herdr/worded-errors.ts";
-
-// the controls a source hands this route, and the failure that becomes its 409
-export { ModelChangeFailed, type ModelControl };
 
 /** 404: `model_in_terminal` with the reason where the agent's own terminal is the place to pick (an older client shows the words alone either way) */
 const noControl = (reason: string | null) => reason === null
@@ -18,9 +15,11 @@ const noControl = (reason: string | null) => reason === null
 
 function parseChange(body: Record<string, unknown>): PaneModelChange | Response {
   if (typeof body["pane_id"] !== "string" || body["pane_id"] === "") return badRequest("missing_pane_id", "pane_id is required.");
-  const { model, effort } = body;
-  if (typeof model === "string" && effort === undefined) return { pane_id: body["pane_id"], model };
-  if (typeof effort === "string" && model === undefined) return { pane_id: body["pane_id"], effort };
+  const { model, effort, binding } = body;
+  if (binding !== undefined && (typeof binding !== "string" || binding === "")) return badRequest("invalid_model_change", "Expected a model binding.");
+  const target = { pane_id: body["pane_id"], ...(binding !== undefined && { binding }) };
+  if (typeof model === "string" && effort === undefined) return { ...target, model };
+  if (typeof effort === "string" && model === undefined) return { ...target, effort };
   return badRequest("invalid_model_change", "Name either a model or an effort.");
 }
 
@@ -44,13 +43,13 @@ export async function handlePaneModelRequest(request: Request, url: URL, pathnam
     if (body instanceof Response) return body;
     const parsed = parseChange(body);
     if (parsed instanceof Response) return parsed;
-    const { pane_id: paneId, ...change } = parsed;
+    const { pane_id: paneId, binding, ...change } = parsed;
     const found = await control(paneId);
     const before = await found?.read();
+    if (binding !== undefined && binding !== before?.binding) return conflictResponse("model_change_failed", AGENT_CHANGED);
     if (!found || !before) return await refused(paneId);
-    const offered = "model" in change ? before.models : before.efforts;
-    if (!offered.some((choice) => choice.id === ("model" in change ? change.model : change.effort))) {
-      return badRequest("invalid_model_choice", "That choice is not one the agent offers now.");
+    if (!offersChange(before, change)) {
+      return binding === undefined ? badRequest("invalid_model_choice", CHOICE_LOST) : conflictResponse("model_change_failed", CHOICE_LOST);
     }
     try {
       await found.change(change);

@@ -9,6 +9,7 @@ import {
 } from "./client.ts";
 import { makeLineReader } from "../../../packages/hc/line-reader.ts";
 import type { AgentInfo, PaneInfo, PaneLayoutRect, PaneLayoutSnapshot, SessionSnapshot, TabInfo, WorkspaceInfo } from "../../../packages/protocol/runtime-api.ts";
+import { AgentController, SessionManager } from "../core/index.ts";
 import { handlePaneRequest } from "../routes/pane-routes.ts";
 
 declare const either: boolean;
@@ -192,11 +193,12 @@ it("returns the committed swap when its focus restore fails and keeps the queue 
   const previousSocket = process.env["HERDR_SOCKET"];
   process.env["HERDR_SOCKET"] = path;
   try {
+    const agents = new AgentController({}, new SessionManager(() => "test"));
     const url = new URL("http://localhost/api/pane/swap");
     const response = await handlePaneRequest(new Request(url, {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ pane_id: "source", target_pane_id: "target" }),
-    }), url, url.pathname, {});
+    }), url, url.pathname, {}, agents);
     expect(response!.status).toBe(200);
     expect(await response!.json()).toEqual({ ok: true, changed: true, reason: null, target_pane_id: "target" });
   } finally {
