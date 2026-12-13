@@ -19,6 +19,10 @@ import * as wsSubmit from "./wsSubmit.ts";
 
 export { backoffDelay, type CarrierNotice, type ConnectionState } from "./connectionState.ts";
 
+export interface SubmitSelection {
+  expectedTarget: string | undefined;
+  current: () => boolean;
+}
 export type SubmitDelivery = "immediate" | "queue" | "hold";
 export type SubmitResult = { ok: true; pending?: PendingMessage; unconfirmed?: true; replayed?: true; typedNow?: true; sendingAt?: string } | { ok: false; code: string; message: string; draft?: string; box?: string };
 
@@ -993,7 +997,7 @@ export class HerdrSocket {
    * `clearDraft`: an immediate send over the draft an input_draft refusal named (ClientMessage `clear_draft`)
    * `sendAnyway`: an immediate send after a refusal that showed the box (ClientMessage `send_anyway`)
    * `holdOnly`: a hold that must never go on its own (the composer's Alt+Enter): refused, not queued, where the bridge cannot hold */
-  submit(paneId: string, text: string, payload: string, typed = false, delivery: SubmitDelivery = "immediate", clearDraft?: string, sendAnyway = false, resendId?: string, generation?: number, agentOnly = false, holdOnly = false, commandKey?: string, onSent?: () => void): Promise<SubmitResult> | null { return wsSubmit.submit(this.conn, this.ports, paneId, text, payload, typed, delivery, clearDraft, sendAnyway, resendId, generation, agentOnly, holdOnly, commandKey, onSent); }
+  submit(paneId: string, text: string, payload: string, typed = false, delivery: SubmitDelivery = "immediate", clearDraft?: string, sendAnyway = false, resendId?: string, generation?: number, agentOnly = false, holdOnly = false, commandKey?: string, onSent?: () => void, selection?: SubmitSelection): Promise<SubmitResult> | null { return wsSubmit.submit(this.conn, this.ports, paneId, text, payload, typed, delivery, clearDraft, sendAnyway, resendId, generation, agentOnly, holdOnly, commandKey, onSent, selection); }
 
   /** Explicitly steer or discard one server-owned pending item. Never queued or replayed. */
   pendingAction(paneId: string, pendingId: string, action: "steer" | "discard", generation?: number, withdrawalOnly = false, onSent?: () => void): Promise<SubmitResult> | null { return wsSubmit.pendingAction(this.conn, this.ports, paneId, pendingId, action, generation, withdrawalOnly, onSent); }

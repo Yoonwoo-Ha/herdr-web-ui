@@ -9,20 +9,28 @@ import { repo } from "../../../../scripts/source-scan.ts";
 type Same<A, B> = (<X>() => X extends A ? 1 : 2) extends (<X>() => X extends B ? 1 : 2) ? true : false;
 const same = <A, B>(): Same<A, B> => true as Same<A, B>;
 
+// The Host adds one optional selection nonce to agent sessions, including those nested in rows and snapshots.
+type Upstream<T> = T extends Ovis.AgentSessionInfo ? Omit<T, "selection">
+  : T extends readonly unknown[] ? { [K in keyof T]: Upstream<T[K]> }
+  : { [K in keyof T]: K extends "agent_session" | "agents" | "panes" ? Upstream<T[K]> : T[K] };
+
 /**
  * Ovis's runtime types (packages/protocol/runtime-api.ts) against legacy herdr's, generated from its schema: each must
  * be what herdr sends and takes, or a herdr upgrade would be read with types that quietly disagree with it. The
  * typecheck holds each entry; the test below holds the list to every type runtime-api.ts exports.
  */
 const SAME: Record<string, true> = {
-  AgentInfo: same<Ovis.AgentInfo, Herdr.AgentInfo>(),
+  AgentInfo: same<Upstream<Ovis.AgentInfo>, Herdr.AgentInfo>(),
   AgentManifestInfo: same<Ovis.AgentManifestInfo, Herdr.AgentManifestInfo>(),
-  AgentSessionInfo: same<Ovis.AgentSessionInfo, Herdr.AgentSessionInfo>(),
+  AgentSessionInfo: same<
+    [Upstream<Ovis.AgentSessionInfo>, Pick<Ovis.AgentSessionInfo, "selection">],
+    [Herdr.AgentSessionInfo, { selection?: string }]
+  >(),
   AgentSessionRefKind: same<Ovis.AgentSessionRefKind, Herdr.AgentSessionRefKind>(),
   AgentStartParams: same<Ovis.AgentStartParams, Herdr.AgentStartParams>(),
   AgentStatus: same<Ovis.AgentStatus, Herdr.AgentStatus>(),
   AgentTarget: same<Ovis.AgentTarget, Herdr.AgentTarget>(),
-  PaneInfo: same<Ovis.PaneInfo, Herdr.PaneInfo>(),
+  PaneInfo: same<Upstream<Ovis.PaneInfo>, Herdr.PaneInfo>(),
   PaneLayoutPane: same<Ovis.PaneLayoutPane, Herdr.PaneLayoutPane>(),
   PaneLayoutRect: same<Ovis.PaneLayoutRect, Herdr.PaneLayoutRect>(),
   PaneLayoutSnapshot: same<Ovis.PaneLayoutSnapshot, Herdr.PaneLayoutSnapshot>(),
@@ -36,7 +44,7 @@ const SAME: Record<string, true> = {
   PaneSendTextParams: same<Ovis.PaneSendTextParams, Herdr.PaneSendTextParams>(),
   ReadFormat: same<Ovis.ReadFormat, Herdr.ReadFormat>(),
   ReadSource: same<Ovis.ReadSource, Herdr.ReadSource>(),
-  SessionSnapshot: same<Ovis.SessionSnapshot, Herdr.SessionSnapshot>(),
+  SessionSnapshot: same<Upstream<Ovis.SessionSnapshot>, Herdr.SessionSnapshot>(),
   SplitDirection: same<Ovis.SplitDirection, Herdr.SplitDirection>(),
   TabInfo: same<Ovis.TabInfo, Herdr.TabInfo>(),
   WorkspaceInfo: same<Ovis.WorkspaceInfo, Herdr.WorkspaceInfo>(),

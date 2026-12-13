@@ -54,6 +54,7 @@ export function useAcceptSwipe(swipeable: boolean, accept: RefObject<() => void>
 
 export interface CommitWaitInput {
   connected: boolean;
+  drops: RefObject<number>;
   send: () => boolean;
   sendRef: RefObject<() => boolean>;
   connectedRef: RefObject<boolean>;
@@ -64,7 +65,7 @@ export interface CommitWaitInput {
 }
 
 /** Send tapped while the keyboard still composes a word: the tap waits for the commit, until a deadline. */
-export function useCommitWait({ connected, send, sendRef, connectedRef, textRef, textareaRef, composingRef, setNote }: CommitWaitInput) {
+export function useCommitWait({ connected, drops, send, sendRef, connectedRef, textRef, textareaRef, composingRef, setNote }: CommitWaitInput) {
   const t = useT();
 
 
@@ -74,7 +75,7 @@ export function useCommitWait({ connected, send, sendRef, connectedRef, textRef,
   // composition on a focus change and fires compositionend at once), and the refocus inside the
   // same gesture keeps the keyboard up. A keyboard that still does not commit by the tap's
   // deadline gets the tap withdrawn with a note, so a later commit never sends on its own.
-  const commitWait = useRef<{ timer: ReturnType<typeof setTimeout> | null; deadline: number } | null>(null);
+  const commitWait = useRef<{ timer: ReturnType<typeof setTimeout> | null; deadline: number; pressedOn: number } | null>(null);
   const clearCommitWait = useCallback(() => {
     if (commitWait.current?.timer != null) clearTimeout(commitWait.current.timer);
     commitWait.current = null;
@@ -102,7 +103,7 @@ export function useCommitWait({ connected, send, sendRef, connectedRef, textRef,
     // only a tap on a live connection waits for the commit: the wait ends with that connection
     if (!composingRef.current || !connected) { clearCommitWait(); send(); return; }
     clearCommitWait();
-    const tapped = { timer: null, deadline: Date.now() + COMMIT_WAIT_MS };
+    const tapped = { timer: null, deadline: Date.now() + COMMIT_WAIT_MS, pressedOn: drops.current };
     commitWait.current = tapped;
     const element = textareaRef.current;
     if (element !== null && document.activeElement === element) {
@@ -111,17 +112,17 @@ export function useCommitWait({ connected, send, sendRef, connectedRef, textRef,
     }
     // committed inside the tap (Chrome, Gboard): compositionend already queued the send, no note
     if (composingRef.current && commitWait.current === tapped) awaitCommit(tapped);
-  }, [awaitCommit, clearCommitWait, connected, send]);
+  }, [awaitCommit, clearCommitWait, connected, drops, send]);
   const sendCommitted = useCallback(() => {
     const current = commitWait.current;
     if (current === null) return;
     if (composingRef.current) { awaitCommit(current); return; }
     clearCommitWait();
     setNote(null);
-    if (!sendRef.current() && textRef.current.trim().length > 0) {
+    if ((current.pressedOn !== drops.current || !sendRef.current()) && textRef.current.trim().length > 0) {
       setNote(connectedRef.current ? t("Not sent. Send it again.") : t("Not sent: the terminal is disconnected."));
     }
-  }, [awaitCommit, clearCommitWait, t]);
+  }, [awaitCommit, clearCommitWait, drops, t]);
   return { commitWait, sendTapped, sendCommitted };
 }
 
@@ -162,13 +163,13 @@ export function usePasteAndSend({
   /** each change of the box's text: a read that answers after any edit (typed and cleared too) sends nothing */
   const textEdits = useRef({ text, count: 0 });
   if (textEdits.current.text !== text) textEdits.current = { text, count: textEdits.current.count + 1 };
-  const pasted = useRef<{ key: string; text: string } | null>(null);
+  const pasted = useRef<{ key: string; text: string; pressedOn: number } | null>(null);
   useEffect(() => {
     const waiting = pasted.current;
     if (waiting === null) return;
     pasted.current = null;
-    if (waiting.key === draftKey && waiting.text === saved) send();
-  }, [draftKey, saved, send]);
+    if (waiting.pressedOn === drops.current && waiting.key === draftKey && waiting.text === saved) send();
+  }, [draftKey, drops, saved, send]);
   const pasteAndSend = useCallback(() => {
     if (pasteReadingRef.current || composingRef.current) return;
     if (!connected || sending || textRef.current !== "" || attachmentsRef.current.length > 0) return;
@@ -192,7 +193,7 @@ export function usePasteAndSend({
       if (stored.text !== "" || stored.sending) return;
       textRef.current = clip;
       caretRef.current = clip.length;
-      pasted.current = { key, text: clip };
+      pasted.current = { key, text: clip, pressedOn };
       composerDrafts.set(key, clip, "replace");
       setCaret(clip.length);
     }, () => {

@@ -51,7 +51,7 @@ const SERVER_RUN = randomBytes(6).toString("hex");
 export const answersUnderWay = new Set<string>();
 export const answerTurns = new Map<string, number>();
 
-export function asked(paneId: string, prompt: InteractivePrompt | null, turns: number): InteractivePrompt | null {
+export function asked(paneId: string, prompt: InteractivePrompt | null, turns: number, selection?: string): InteractivePrompt | null {
   let asking = askings.get(paneId);
   if (prompt !== null && asking?.picked !== undefined && asking.picked === lettaPick(parsedByPublicPrompt.get(prompt))) return null;
   if (!answersUnderWay.has(paneId) && (answerTurns.get(paneId) ?? 0) === turns) {
@@ -76,9 +76,10 @@ export function asked(paneId: string, prompt: InteractivePrompt | null, turns: n
   if (prompt === null) return null;
   if (asking !== undefined) askingByPublicPrompt.set(prompt, asking);
   const gjcBound = parsedByPublicPrompt.get(prompt)?.gjcCall;
-  prompt.id = createHash("sha256").update(JSON.stringify(
-    gjcBound === undefined ? [prompt.id, SERVER_RUN, asking?.n ?? 0] : [prompt.id, SERVER_RUN, asking?.n ?? 0, gjcBound],
-  )).digest("hex").slice(0, 12);
+  const identity = [prompt.id, SERVER_RUN, asking?.n ?? 0];
+  if (gjcBound !== undefined) identity.push(gjcBound);
+  if (selection !== undefined) identity.push(selection);
+  prompt.id = createHash("sha256").update(JSON.stringify(identity)).digest("hex").slice(0, 12);
   return prompt;
 }
 
@@ -203,7 +204,7 @@ export async function openCodePaneOn(paneId: string, sessionID: string, openCode
 }
 
 /** Each pane's rollout, resolved for its collapsed queue: a poll every 2s would otherwise redo it. */
-export const queueRollouts = new Map<string, { path: string | null; at: number }>();
+export const queueRollouts = new Map<string, { path: string | null; at: number; selection?: string | undefined }>();
 export const QUEUE_ROLLOUT_MS = 15_000;
 
 /** when each pane's unread Antigravity question was first seen */

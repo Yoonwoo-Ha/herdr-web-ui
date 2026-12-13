@@ -2,15 +2,19 @@
  * The Codex servers of the panes Ovis started Codex in (CodexServers): each launch's launcher and folder, and Ovis's
  * connection to its server once it comes up (Connection, codex.ts).
  */
-import { mkdtempSync, rmSync, watch, writeFileSync } from "node:fs";
+import { rmSync, watch } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { parseVersion } from "../../../packages/protocol/agent-catalog.ts";
 import type { ApprovalHub } from "./hub.ts";
-import { CONNECT_MS, LAUNCH_PREFIX, launcherScript, PLAIN_PATH, privateFolder, serverArgs, serverSocket, SOCKET_LOOK_MS, SOCKET_NAME, supportsCodexServer, tellOutside, type TurnEnd } from "./codex-server-wire.ts";
+import { CONNECT_MS, LAUNCH_PREFIX, launchFolder, PLAIN_PATH, privateFolder, serverSocket, SOCKET_LOOK_MS, SOCKET_NAME, supportsCodexServer, tellOutside, type TurnEnd } from "./codex-server-wire.ts";
+import { codexArgsAt } from "../agents/codex/codex-executable.ts";
+import { isCodexShellLaunch, writeCodexLauncher } from "./codex-shell.ts";
+import { OVIS_CODEX_SOURCE } from "../../../packages/protocol/live-session.ts";
+import type { AgentSessionInfo } from "../../../packages/protocol/runtime-api.ts";
 import { Connection, instances, type Done } from "./codex.ts";
 
-interface Served { pane: string; dir: string; connection: Connection | null; stopWaiting: () => void; done: Done[] }
+interface Served { pid?: number; viewer?: boolean; pane: string; dir: string; connection: Connection | null; stopWaiting: () => void; done: Done[] }
 
 function watchLaunch(dir: string, changed: (name: string | null) => void, failed: () => void): () => void {
   const watcher = watch(dir, (_event, name) => changed(name));
@@ -38,33 +42,53 @@ export class CodexServers {
       tellOutside(parseVersion(version) ?? version);
       return null;
     }
-    const split = serverArgs(args ?? []);
-    if (split === null) return null;
-    // the pane runs the launcher by its path: a folder another account may rename entries in is no place for it. The
-    // folder is made under the very path that was checked, not under a link to it
-    const tmp = privateFolder(this.options.tmp ?? tmpdir());
-    if (tmp === null) return null;
-    let dir: string;
-    try {
-      dir = mkdtempSync(join(tmp, LAUNCH_PREFIX));
-    } catch (error) {
-      console.error(`codex server: ${error instanceof Error ? error.message : String(error)}`);
-      return null;
-    }
-    const socket = join(dir, SOCKET_NAME);
-    const program = join(dir, "launch");
-    try {
-      if (!PLAIN_PATH.test(socket)) throw new Error(`${socket} is not a plain path`);
-      writeFileSync(program, launcherScript(dir, split.server, split.tui, args ?? []), { mode: 0o700 });
-    } catch (error) {
-      console.error(`codex server: ${error instanceof Error ? error.message : String(error)}`);
-      rmSync(dir, { recursive: true, force: true });
-      return null;
-    }
-    const served: Served = { pane: paneId, dir, connection: null, stopWaiting: () => {}, done: [] };
-    this.panes.set(paneId, served);
-    this.await(served, socket);
+    const program = writeCodexLauncher(args ?? [], this.options.tmp ?? tmpdir());
+    if (program === null) return null;
+    this.attach(paneId, dirname(program));
     return program;
+  }
+
+  private attach(pane: string, dir: string): Served {
+    const served: Served = { pane, dir, connection: null, stopWaiting: () => {}, done: [] };
+    this.panes.set(pane, served);
+    this.await(served, join(dir, SOCKET_NAME));
+    return served;
+  }
+
+  foreground(paneId: string, pid: number, argv: readonly string[]): AgentSessionInfo | null {
+    if (this.stopped) return null;
+    let served = this.panes.get(paneId);
+    const at = codexArgsAt(argv);
+    const remote = at !== null && argv[at] === "--remote" ? argv[at + 1] : null;
+    if (served?.pid !== undefined && (pid !== served.pid || remote !== this.address(served))) {
+      this.forget(paneId);
+      served = undefined;
+    }
+    if (!Number.isSafeInteger(pid) || pid <= 1) return null;
+    if (!remote?.startsWith("unix:///")) return null;
+    const socket = remote.slice("unix://".length);
+    const dir = dirname(socket);
+    const viewer = join(dir, "view.sock") === socket;
+    if (!PLAIN_PATH.test(socket) || (!viewer && join(dir, SOCKET_NAME) !== socket)) return null;
+    if (served?.dir !== dir) {
+      // Only an interactive shell launcher created by this host can introduce
+      // a new connection. A user-supplied --remote is never an invitation.
+      if (!viewer || process.env["OVIS_CODEX_SHELL"] !== "1" || !isCodexShellLaunch(dir) || !launchFolder(dir)
+        || privateFolder(dir) !== dir || !serverSocket(socket) || !serverSocket(join(dir, SOCKET_NAME))) return null;
+      for (const other of this.panes.values()) if (other.dir === dir) return null;
+      this.forget(paneId);
+      served = this.attach(paneId, dir);
+    }
+    served.pid = pid;
+    served.viewer = viewer;
+    if (!viewer) return null;
+    served.connection?.trackViewer(dir);
+    const active = served.connection?.selection();
+    return active ? { agent: "codex", kind: "id", source: OVIS_CODEX_SOURCE, value: active.threadId, selection: active.selection } : null;
+  }
+
+  private address(served: Served): string {
+    return `unix://${join(served.dir, served.viewer ? "view.sock" : SOCKET_NAME)}`;
   }
 
   /** Waits for the server's socket in the launch's own folder (serverSocket), then connects to it. */
@@ -77,7 +101,10 @@ export class CodexServers {
       stopWatching?.();
       clearTimeout(timer);
       clearTimeout(look);
-      if (connect && this.panes.get(served.pane) === served) served.connection = new Connection(socket, served.pane, this.hub, () => { if (served.connection?.closed) served.connection = null; }, served.done);
+      if (connect && this.panes.get(served.pane) === served) {
+        served.connection = new Connection(socket, served.pane, this.hub, () => { if (served.connection?.closed) served.connection = null; }, served.done);
+        if (served.viewer) served.connection.trackViewer(served.dir);
+      }
     };
     // the link can come before the socket it names is up
     const check = () => {
@@ -106,7 +133,7 @@ export class CodexServers {
     const served = this.panes.get(paneId);
     const connection = served?.connection;
     if (!served || !connection || connection.closed || !argv.some((arg, i) =>
-      arg === "--remote" && argv[i + 1] === `unix://${join(served.dir, SOCKET_NAME)}`)) return null;
+      arg === "--remote" && argv[i + 1] === this.address(served))) return null;
     return connection;
   }
 
@@ -163,4 +190,10 @@ export class CodexServers {
     this.forgetPanes();
     instances.delete(this);
   }
+}
+
+/** Only the owning local Host can associate an hc foreground job with a private server. */
+export function codexSession(paneId: string, pid: number, argv: readonly string[]): AgentSessionInfo | null {
+  if (instances.size !== 1) return null;
+  return instances.values().next().value?.foreground(paneId, pid, argv) ?? null;
 }

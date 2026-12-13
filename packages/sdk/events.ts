@@ -160,6 +160,7 @@ function openEvents(
   let closed = false;
   let started = false;
   let initialSnapshotSeen = false;
+  let paneSelection: string | undefined;
   let pendingFeatures: readonly ServerFeature[] | undefined;
   let pendingConnection: string | undefined;
   let openingSnapshot: Extract<OvisEvent, { kind: "snapshot" }> | undefined;
@@ -240,10 +241,15 @@ function openEvents(
     const replay = deferred.splice(0);
     const dropped = lost > 0 ? replay.length + lost : 0;
     lost = 0;
+    const selection = paneId === undefined ? undefined
+      : event.snapshot.panes.find(pane => pane.pane_id === paneId)?.agent_session?.selection;
+    // Deferred frames name only the pane. They cannot be attributed across a change of selection.
+    const changed = !opening && selection !== paneSelection;
+    paneSelection = selection;
+    let ambiguous = changed && !dropped ? replay.length : 0;
     // The HTTP read and socket broadcasts race. Both timestamps come from the same
     // host. An older status is superseded, and an undated or tied one has no safe order.
-    let ambiguous = 0;
-    const newer = dropped ? [] : replay.filter(frame => {
+    const newer = dropped || changed ? [] : replay.filter(frame => {
       if (frame.type !== "pane-status") return true;
       const at = event.snapshot.panes.find(pane => pane.pane_id === frame.pane_id)?.changed_at;
       if (typeof at === "number" && typeof frame.changed_at === "number" && frame.changed_at !== at) return frame.changed_at > at;

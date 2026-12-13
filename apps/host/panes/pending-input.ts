@@ -5,6 +5,9 @@ export interface PendingIdentity {
   agent: string | null;
   terminalId: string;
   session: string | null;
+  /** Once observed, losing the host's selection also invalidates a queued send. */
+  codexSelection?: string | undefined;
+  pendingTarget?: string | undefined;
   processPid?: number | null | undefined;
   processBirth?: number | null | undefined;
   omoSession?: string | null | undefined;
@@ -27,6 +30,7 @@ export function sameProcessBirth(before: number, after: number, platform: NodeJS
 export function samePendingIdentity(before: PendingIdentity, after: PendingIdentity, platform: NodeJS.Platform = process.platform): boolean {
   const changed = <T>(a: T | null | undefined, b: T | null | undefined) => a != null && b != null && a !== b;
   return before.agent === after.agent && before.terminalId === after.terminalId
+    && (before.codexSelection === undefined || before.codexSelection === after.codexSelection)
     && !changed(before.session, after.session) && !changed(before.omoSession, after.omoSession)
     && !changed(before.claudeSession, after.claudeSession)
     && !changed(before.processPid, after.processPid)
@@ -173,6 +177,7 @@ export class PendingInputs<Owner, Lease> {
   list(owner: Owner, paneId: string): PendingMessage[] {
     const waiting = this.waits.get(paneId);
     return [...this.records.values()].filter((item) => item.owner === owner && item.paneId === paneId).map((item) => ({ ...item.message, ...(item.message.error ? { error: { ...item.message.error } } : {}),
+      ...(item.identity.pendingTarget ? { pending_target: item.identity.pendingTarget } : {}),
       ...(waiting !== undefined && item.message.state === "queued" ? { waiting } : {}) }));
   }
 
@@ -257,6 +262,8 @@ export class PendingInputs<Owner, Lease> {
 
   /** The pending message `id`, still held here, was accepted for an agent alone: a saved copy's resend keeps that whatever it says. */
   agentOnly(paneId: string, id: string): boolean { const item = this.records.get(id); return item?.paneId === paneId && item.message.agent_only === true; }
+
+  resendTarget(id: string): string | undefined { return this.records.get(id)?.identity.pendingTarget; }
 
   holds(paneId: string): boolean { return [...this.records.values()].some((item) => item.paneId === paneId); }
 

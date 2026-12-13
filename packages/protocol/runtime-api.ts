@@ -3,9 +3,8 @@
  * the terminals (herdr-core in this process, or legacy herdr over its socket), what the browser and the terminal
  * screen are told, and what herdr-core's snapshot is built as. They began as a copy of herdr's API schema (protocol 22,
  * schema_version 1) and are Ovis's to change. Legacy herdr's own types, generated from its schema, are in
- * apps/host/herdr/legacy/herdr-api.generated.ts, and apps/host/herdr/legacy/herdr-api.compat.test.ts holds them equal
- * to these: a herdr upgrade that changes one fails that check (and `bun run generate:types --check`) instead of
- * types that quietly disagree with herdr.
+ * apps/host/herdr/legacy/herdr-api.generated.ts. The compatibility test beside it compares every field with herdr
+ * and checks Ovis's optional AgentSessionInfo.selection separately.
  *
  * An enum is a union widened with `(string & {})`: a value a newer runtime sends still flows through.
  */
@@ -52,6 +51,8 @@ export interface AgentManifestInfo {
 export interface AgentSessionInfo {
   agent: string;
   kind: AgentSessionRefKind;
+  /** Ovis Host nonce for this selection. Reopening the same thread gives it a new nonce. */
+  selection?: string;
   source: string;
   value: string;
 }

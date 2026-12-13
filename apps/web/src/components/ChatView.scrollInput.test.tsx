@@ -270,6 +270,19 @@ test("a mounted Chat withdraws its card watch during Terminal peek and restores 
   expect(changes).toEqual([true, false, true]);
 });
 
+test("Codex offers the live terminal while the conversation is unconfirmed", async () => {
+  fetchSpy.mockImplementation(Object.assign(async (input: RequestInfo | URL) => Response.json(
+    (typeof input === "string" ? input : "url" in input ? input.url : input.href).includes("pane/conversation?")
+      ? { source: "scrollback", turns: [], unavailable: "not_found" } : { commands: [], prompt: null },
+  ), { preconnect: globalThis.fetch.preconnect }));
+  let opened = false;
+  await page.render(<SettingsProvider><ChatView paneId="unconfirmed-codex" refreshKey={0} connected ended={false}
+    agent="codex" agentStatus="idle" onOpenTerminal={() => { opened = true; }} /></SettingsProvider>);
+  expect(page.one(".chat-unavailable-reason").textContent).toContain("which conversation Codex has open");
+  await act(async () => page.one<HTMLButtonElement>(".chat-unavailable-reason button").click());
+  expect(opened).toBe(true);
+});
+
 test("the open terminal preview follows the end when only the background wait line appears, where no composer says the wait", async () => {
   fetchSpy.mockImplementation(Object.assign(async (input: RequestInfo | URL) => {
     const url = String(input);

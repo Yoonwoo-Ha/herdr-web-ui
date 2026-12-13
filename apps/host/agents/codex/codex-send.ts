@@ -1,7 +1,27 @@
+import { OVIS_CODEX_SOURCE, samePaneSession } from "../../../../packages/protocol/live-session.ts";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
-import { servedPlan, servedStatus, servedTurn, servesCommands } from "../../approvals/codex.ts";
+import { isPlainCodexText } from "../../../../packages/protocol/submit.ts";
+import { servedPlan, servedSelection, servedStatus, servedTurn, servesCommands } from "../../approvals/codex.ts";
 import { HerdrError, paneGet } from "../../herdr/client.ts";
 import { closeMention, type CommandDataRoute, type DataSent, type TextSent } from "../common/command-driver.ts";
+
+/** The app server can observe a switch away and back while a request awaits its last lookup. */
+export function codexSelectionCurrent(pane: Pick<HerdrPane, "agent_session" | "pane_id">): boolean {
+  const session = pane.agent_session;
+  if (session?.source !== OVIS_CODEX_SOURCE) return true;
+  const current = servedSelection(pane.pane_id);
+  return current !== null && current.threadId === session.value && current.selection === session.selection;
+}
+
+async function shownThread(pane: HerdrPane): Promise<string | null> {
+  const threadId = servedStatus(pane.pane_id)?.threadId;
+  if (threadId === undefined || codexDisagrees(pane, threadId)) return null;
+  const now = await paneGet(pane.pane_id);
+  if (pane.agent_session?.source === OVIS_CODEX_SOURCE && !samePaneSession(pane, now)) {
+    throw new HerdrError("pending_target_changed", "The pane changed. Check the agent session before sending.");
+  }
+  return now.agent === "codex" && !codexDisagrees(now, threadId) ? threadId : null;
+}
 
 export const codexCommands = {
   sessionBound: true as const,
@@ -14,9 +34,8 @@ export const codexCommands = {
   },
   async send({ pane, mayWrite }: { pane: HerdrPane; mayWrite: () => boolean }, route: CommandDataRoute): Promise<DataSent | null> {
     if (route.agent !== "codex") return null;
-    const threadId = servedStatus(pane.pane_id)?.threadId;
-    // never a thread herdr says the pane does not show, read again right before the request (herdr-core reports none)
-    if (threadId === undefined || codexDisagrees(pane, threadId) || codexDisagrees(await paneGet(pane.pane_id), threadId)) return null;
+    const threadId = await shownThread(pane);
+    if (threadId === null) return null;
     const at = Date.now();
     const answer = await servedPlan(pane.pane_id, threadId, mayWrite);
     if (answer === "unsent") return null;
@@ -32,8 +51,7 @@ export const codexCommands = {
  * file name alone, quoted or relative.
  */
 export const codexTakesAsData = (text: string, sent: string): boolean =>
-  sent === text && closeMention(sent) === text && !/(?:^|\s)[!/@$]\S*/u.test(text)
-  && !/\.(?:png|jpe?g|gif|webp|bmp|tiff?|heic|svg)(?![\p{L}\p{N}_])/iu.test(text);
+  sent === text && closeMention(sent) === text && isPlainCodexText(text);
 
 /**
  * A plain chat message for a Codex on the server Ovis started for it, as a new turn of the thread the pane shows
@@ -42,11 +60,8 @@ export const codexTakesAsData = (text: string, sent: string): boolean =>
  * answer, so it is not typed again. `clientId` comes back on the thread's user message.
  */
 export async function sendCodexTextAsData(pane: HerdrPane, text: string, mayWrite: () => boolean, clientId: string = crypto.randomUUID()): Promise<TextSent | null> {
-  const threadId = servedStatus(pane.pane_id)?.threadId;
-  if (threadId === undefined || codexDisagrees(pane, threadId)) return null;
-  // read again right before the request: the pane may have left Codex (its server's connection outlives that)
-  const now = await paneGet(pane.pane_id);
-  if (now.agent !== "codex" || codexDisagrees(now, threadId)) return null;
+  const threadId = await shownThread(pane);
+  if (threadId === null) return null;
   const at = Date.now();
   const answer = await servedTurn(pane.pane_id, threadId, text, clientId, mayWrite);
   if (answer === "unsent") return null;

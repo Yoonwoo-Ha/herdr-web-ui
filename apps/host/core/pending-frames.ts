@@ -17,6 +17,8 @@ import { submitNotTyped } from "../../../packages/protocol/submit-outcome.ts";
 import type { PiReceiptCapacity, PiDeliveryAnchor, PiReceiptReservation } from "../agents/pi/pi-delivery.ts";
 import type { PendingRequestBook } from "../panes/pending-requests.ts";
 import { codexConsumedReplay } from "../agents/codex/codex-consumed.ts";
+import { codexSelectionCurrent } from "../agents/codex/codex-send.ts";
+import { sessionBinding } from "../../../packages/protocol/live-session.ts";
 import { RECEIPT_RESUME_ID } from "../../../packages/protocol/receipt-resume.ts";
 import { AGENT_NOT_READY, type PendingContextRead, TARGET_CHANGED } from "./pending-dispatch.ts";
 import type { Asked, FirstMessageOwner, Frame, PI_SESSION_UNKNOWN, PendingItem, PendingLease, PendingOwner, PiTypedReceipt, SubmitReply, createPendingDelivery } from "./pending.ts";
@@ -106,8 +108,13 @@ export function createPendingFrames({ options, clients, attachments, serialize, 
       const waits = message.delivery === "queue" || message.delivery === "hold";
       if (message.expected_target !== undefined &&
           (typeof message.expected_target !== "string" || !message.expected_target || message.agent_only !== true || waits
-            || message.clear_draft !== undefined || message.send_anyway !== undefined || message.resend_id !== undefined || message.command_key !== undefined)) {
+            || message.clear_draft !== undefined || message.send_anyway !== undefined || message.resend_id !== undefined)) {
         result(false, "invalid_delivery", "A session target requires an immediate agent-only message");
+        return;
+      }
+      if (message.pending_target !== undefined &&
+          (typeof message.pending_target !== "string" || !message.pending_target || message.agent_only !== true || (!waits && message.resend_id === undefined))) {
+        result(false, "invalid_delivery", "A pending target requires a queued or held agent-only message");
         return;
       }
       if (message.command_key !== undefined && (typeof message.command_key !== "string" || !RECEIPT_RESUME_ID.test(message.command_key)
@@ -173,7 +180,7 @@ export function createPendingFrames({ options, clients, attachments, serialize, 
         if (scope) {
           authorizeSocket(client);
           const key = JSON.stringify([scope, message.pane_id, message.command_key]);
-          const hash = new Bun.CryptoHasher("sha256").update(message.text).digest("hex");
+          const hash = new Bun.CryptoHasher("sha256").update(JSON.stringify([message.text, message.expected_target ?? message.pending_target])).digest("hex");
           const receipt = commands.get(key);
           if (receipt && elapsed() - receipt.at < PI_RESUME_MS) {
             if (receipt.hash !== hash) throw new HerdrError("invalid_submit_id", "This command key belongs to another draft");
@@ -202,6 +209,13 @@ export function createPendingFrames({ options, clients, attachments, serialize, 
             const mark = pending.mark(message.pane_id);
             const acceptWaitingCard = capabilities().agents === "reported" || message.delivery === "hold" || cardWaiting(message.pane_id);
             const context = await pendingContext(client, message.pane_id, lease!, undefined, false, false, acceptWaitingCard);
+            const requireTarget = () => {
+              if (message.pending_target !== undefined && (context.identity.codexSelection === undefined
+                || sessionBinding(context.pane, options.currentLifetime?.()) !== message.pending_target || !codexSelectionCurrent(context.pane))) {
+                throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+              }
+            };
+            requireTarget();
             // an older app's bare /resume (command-sends.ts olderAppResume): answered as pane-only, never queued or typed
             const withheld = prepareCommandSend(context.pane, text, context.screen);
             if (withheld?.withheld) { noteSubmitted(message.pane_id, text, withheld); return { ok: true }; }
@@ -230,7 +244,10 @@ export function createPendingFrames({ options, clients, attachments, serialize, 
             // waiting card while herdr already reports the agent at rest is also held so clearing the card cannot
             // auto-type it into a turn resumed by answering the card (verified by verify-turn-gate).
             const holdRow = message.delivery === "hold" || (cardBlocked && !context.working);
+            requireTarget();
+            if (message.pending_target !== undefined) context.identity.pendingTarget = message.pending_target;
             const item = pending.enqueue(client, message.pane_id, message.id, text, lease!, context.identity, holdRow, agentOnly, noPiSession);
+            if (message.pending_target !== undefined) item.message.pending_target = message.pending_target;
             // the lease was last checked before the awaits above (pinPiSession, a send put off): a page that left the pane
             // meanwhile was held by holdPending before this row existed, so it is held now as that would have held it
             try { authorizePending(client, message.pane_id, lease!); } catch { pending.hold(client, message.pane_id); }
@@ -288,6 +305,14 @@ export function createPendingFrames({ options, clients, attachments, serialize, 
           }
           if (message.typed === true && ompStarts.has(message.pane_id)) linesTyped.set(message.pane_id, (linesTyped.get(message.pane_id) ?? 0) + 1);
           const current = message.typed === true ? null : await currentIdentity(message.pane_id);
+          if (message.resend_id !== undefined) {
+            const stored = pending.resendTarget(message.resend_id);
+            if ((stored !== undefined && stored !== message.pending_target)
+              || (message.pending_target !== undefined && (!current || current.identity.codexSelection === undefined
+                || sessionBinding(current.pane, options.currentLifetime?.()) !== message.pending_target || !codexSelectionCurrent(current.pane)))) {
+              throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+            }
+          }
           if (agentOnly && (current === null || !agentRuns(current.identity, current.recognized))) throw new HerdrError(AGENT_NOT_READY.code, AGENT_NOT_READY.message);
           const identity = current === null || (current.identity.agent === "pi" && piRunsCommand(framed.text)) ? null : current.identity;
           const reservation = identity === null ? null : reservePiReceipt(client, identity);
@@ -298,7 +323,7 @@ export function createPendingFrames({ options, clients, attachments, serialize, 
             const turn = await submitText(message.pane_id, framed.text, framed.payload, arrivedAt, message.typed === true, () => authorizeSocket(client), {
               clearDraft: message.clear_draft, confirmation: draftConfirmations.get(client)?.get(message.pane_id),
               sendAnyway: message.send_anyway === true, agentOnly, sendNow: message.resend_id !== undefined, afterWriteFailure,
-              writer: ovisWriter("composer", client.data.connectionId), expectedTarget: message.expected_target,
+              writer: ovisWriter("composer", client.data.connectionId), expectedTarget: message.expected_target ?? message.pending_target,
             });
             // sent at once as a turn of Codex's thread: what is queued from here on waits for that turn's own end
             if (turn) behindCodexTurn(message.pane_id, turn.over);

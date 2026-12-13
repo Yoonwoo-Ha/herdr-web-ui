@@ -81,7 +81,7 @@ export class AgentController {
   delivery({ deliverySnapshot, ...input }: Delivery): ReturnType<typeof createPendingDelivery> {
     const submitText = createSubmitText({ ...input, options: this.stores, currentLifetime: this.sessions.currentHerdrLifetime });
     return createPendingDelivery({
-      ...input, options: this.stores, submitText,
+      ...input, options: { ...this.stores, currentLifetime: this.sessions.currentHerdrLifetime }, submitText,
       clientSnapshot: deliverySnapshot, captureLifetime: this.sessions.captureLifetime,
     });
   }

@@ -103,6 +103,7 @@ export interface PaneTerminalProps {
   agent?: string | null;
   agentStatus?: AgentStatus | undefined;
   agentSession?: string | null;
+  codexTarget?: string | null;
   /** the session is only the one last seen on the pane's screen (packages/protocol/opencode-session.ts) */
   agentSessionLastSeen?: boolean;
   backgroundTasks?: number;
@@ -159,6 +160,7 @@ export function PaneTerminal({
   title = null,
   agentStatus,
   agentSession = null,
+  codexTarget = null,
   agentSessionLastSeen = false,
   backgroundTasks = 0,
   plan = null,
@@ -538,7 +540,7 @@ export function PaneTerminal({
   const [chatInvalidation, setChatInvalidation] = useState(0);
   const [approvalReflow, setApprovalReflow] = useState({ pane: "", revision: 0, pending: false, promptId: "" });
   const { autoPeek, stillOpen, stillOpenRef, setStillOpen, pendingOpenRef, undecidedOpenRef, chatHistoryRef, stillOpenNotedRef, onInputRowFrameRef, stillOpenNote, showStillOpen } = usePeekReturn({ activeRef, agent, agentRef, agentStatus, chatMounted, coarseRef, compositionCommitPendingRef, composingRef, draftHeldForRef, ended, findOpenRef, frameGateRef, inputRowNow, lineComposingRef, onEndPeekRef, onOpenTerminal, onPeekRef, paneId, paneRef, peek, peekRef, presented, receiptRowRef, stackRef, termRef, terminalId, t, heldRef, unsupportedRef });
-  const { conversationPushes, setConversationPushes, onConversationWatch, chatOutputRef, onTerminalOutput, chatDeltaRef, onConversationDelta, chatSent, setChatSent, chatUnsent, setChatUnsent, chatMetadata, redrawGreeting, onChatRead, greetingRoom, setGreetingRoom, greetingRef, chatPrompt, promptRefresh, setPromptRefresh, chatSuggestion, chatRestored, pendingAnswer, setPendingAnswer, promptDock, setPromptDock, onPromptAnswered, clearPendingAnswer, onChatPrompt, onChatMetadata, onChatSuggestion, onChatRestored } = useChatCallbacks({ activeRef, agentStatus, chatHistoryRef, chatViewRef, findOpenRef, machineId, pendingOpenRef, setStillOpen, socketRef, stackRef, stillOpenRef, undecidedOpenRef });
+  const { conversationPushes, setConversationPushes, onConversationWatch, chatOutputRef, onTerminalOutput, chatDeltaRef, onConversationDelta, chatSent, setChatSent, chatUnsent, setChatUnsent, chatMetadata, redrawGreeting, onChatRead, greetingRoom, setGreetingRoom, greetingRef, chatPrompt, promptRefresh, setPromptRefresh, chatSuggestion, chatRestored, pendingAnswer, setPendingAnswer, promptDock, setPromptDock, onPromptAnswered, clearPendingAnswer, onChatPrompt, onChatMetadata, onChatSuggestion, onChatRestored } = useChatCallbacks({ activeRef, agentStatus, codexTarget, chatHistoryRef, chatViewRef, findOpenRef, machineId, pendingOpenRef, setStillOpen, socketRef, stackRef, stillOpenRef, undecidedOpenRef });
   const finishApprovalReflow = useCallback((pane: string, revision: number) => {
     setApprovalReflow((current) => current.pane === pane && current.revision === revision && current.pending
       ? { ...current, pending: false } : current);
@@ -750,7 +752,7 @@ export function PaneTerminal({
   const noteSent = useCallback((pane: string, text: string) => {
     if (autoTabNamesRef.current) learnFromSend(machineIdRef.current, pane, agentRef.current, text);
   }, []);
-  const { composerSend, actOnPending, waitingAnswer } = useComposerSends({ agent, agentStatus, answerPanePrompt, answering, answerPending, draftHeldForRef, dropSecondEscape, ended, heldByOpenQueue, heldRef, inputAtRest, observeRef, paneId, paneRef, pendingAnswer, pendingScopeRef, queueOwner, queueStore, machineId, secretRef, setPendingAnswer, setPromptRefresh, settings, noteSent, socketRef, stillOpenNote, stillOpenNotedRef, stillOpenRef, submitComposerMessage, submitRetention, t, chatNavigation, setChatLocalSend, sessionRef });
+  const { composerSend, actOnPending, waitingAnswer } = useComposerSends({ agent, agentStatus, codexTarget, answerPanePrompt, answering, answerPending, draftHeldForRef, dropSecondEscape, ended, heldByOpenQueue, heldRef, inputAtRest, observeRef, paneId, paneRef, pendingAnswer, pendingScopeRef, queueOwner, queueStore, machineId, secretRef, setPendingAnswer, setPromptRefresh, settings, noteSent, socketRef, stillOpenNote, stillOpenNotedRef, stillOpenRef, submitComposerMessage, submitRetention, t, chatNavigation, setChatLocalSend, sessionRef });
 
   // Capture the owner's pane for the entire upload batch, even across a pane switch.
   const uploadImage = useCallback(async (file: Blob) => {
@@ -842,14 +844,13 @@ export function PaneTerminal({
               <button type="button" className="btn" onClick={retry}>{t("Try again")}</button>
             </div></div>
           )}>
-          {/* a pane's chat never commits another pane's turns: a new pane is a new ChatView.
-              The session herdr reports is left out of the key: it can change while the
-              conversation stays (a shared Codex daemon), and the chat follows history_id itself */}
+          {/* A confirmed Codex selection owns the transcript and cards. Legacy session hints can
+              change without a conversation switch, so those chats still follow history_id. */}
           <ChatView
             presentationKey={presentationKey}
             finishEpoch={finishEpoch}
             finishId={finishId}
-            key={paneId}
+            key={codexTarget ?? paneId}
             paneId={paneId}
             active={active}
             visible={presented && shown}
@@ -871,7 +872,7 @@ export function PaneTerminal({
             agentStatus={agentStatus}
             backgroundWait={backgroundWait}
             backgroundWaitLine={!composerMounted}
-            agentSession={agentSession}
+            agentSession={codexTarget ?? agentSession}
             agentSessionLastSeen={agentSessionLastSeen}
             onMetadata={onChatMetadata}
             onRead={onChatRead}
@@ -932,6 +933,7 @@ export function PaneTerminal({
           active={active}
           agent={agent}
           agentStatus={agentStatus}
+          codexTarget={codexTarget}
           backgroundTasks={backgroundTasks}
           plan={plan}
           backgroundWait={backgroundWait}

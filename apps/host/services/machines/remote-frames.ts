@@ -1,3 +1,4 @@
+import { validSessionSelection } from "../../../../packages/protocol/live-session.ts";
 import type { ServerMessage, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
 
 /** What a field of a row holds: a JSON kind, `?` when it may also be null. */
@@ -44,7 +45,8 @@ function rowHolds(fields: Readonly<Record<string, FieldKind>>, needs: readonly s
   if (!isRecord(value)) return false;
   for (const field of needs) if (value[field] === undefined) return false;
   for (const [field, kind] of Object.entries(fields)) if (value[field] !== undefined && !holds(kind, value[field])) return false;
-  return true;
+  const session = value["agent_session"];
+  return !fields["agent_session"] || !isRecord(session) || validSessionSelection(session);
 }
 
 const rows = (fields: Readonly<Record<string, FieldKind>>, needs: readonly string[], value: unknown): boolean =>

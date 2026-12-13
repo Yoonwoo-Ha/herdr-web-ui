@@ -252,15 +252,15 @@ export function codexResumeArgv(argv: readonly string[], thread: string): string
 }
 
 /** The launcher the pane runs: the server, then the real TUI on it, or plain `codex` when the server does not come up. */
-export function launcherScript(dir: string, server: readonly string[], tui: readonly string[], plain: readonly string[]): string {
+export function launcherScript(dir: string, server: readonly string[], tui: readonly string[], plain: readonly string[], viewer?: readonly string[]): string {
   const words = (args: readonly string[]) => args.length ? ` ${shellCommandLine("posix", args[0]!, args.slice(1))}` : "";
   return [
     "#!/bin/sh",
     "# Written by Ovis for one Codex launch (server/approvals/codex.ts); removed with its folder when Codex ends.",
     `dir=${shellCommandLine("posix", dir, [])}`,
     `socket="$dir/${SOCKET_NAME}"`,
-    "server=",
-    'stop() { if [ -n "$server" ]; then kill "$server" 2>/dev/null; server=; fi; rm -rf "$dir"; }',
+    "server= viewer=",
+    'stop() { if [ -n "$viewer" ]; then kill "$viewer" 2>/dev/null; viewer=; fi; if [ -n "$server" ]; then kill "$server" 2>/dev/null; server=; fi; rm -rf "$dir"; }',
     "trap stop EXIT",
     "trap 'stop; exit 129' HUP",
     "trap 'stop; exit 143' TERM",
@@ -275,6 +275,13 @@ export function launcherScript(dir: string, server: readonly string[], tui: read
     "  trap - EXIT HUP TERM",
     `  exec codex${words(plain)}`,
     "fi",
+    ...(viewer ? [
+      `BUN_OPTIONS=${words(viewer)} "$dir" </dev/null >/dev/null 2>&1 &`,
+      'viewer=$!',
+      'tries=0',
+      'while [ ! -S "$dir/view.sock" ] && kill -0 "$viewer" 2>/dev/null && [ "$tries" -lt 60 ]; do sleep 0.05; tries=$((tries + 1)); done',
+      'if [ -S "$dir/view.sock" ] && kill -0 "$viewer" 2>/dev/null; then socket="$dir/view.sock"; fi',
+    ] : []),
     `codex --remote "unix://$socket"${words(tui)}`,
     "",
   ].join("\n");

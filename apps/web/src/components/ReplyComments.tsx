@@ -408,7 +408,7 @@ export function ReplyCommentsChip({ comments, storageKey, waiting }: { comments:
         <MessageSquareQuote aria-hidden="true" /><span>{label}</span>
       </button>
       <button type="button" className="reply-comments-clear" aria-label={t("Remove all comments")} title={t("Remove all comments")}
-        onClick={() => { setOpen(false); replyComments.clear(storageKey); }}>
+        onClick={() => { setOpen(false); replyComments.removeSent(storageKey, comments); }}>
         <X aria-hidden="true" />
       </button>
     </div>

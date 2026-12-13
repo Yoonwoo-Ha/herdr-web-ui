@@ -88,6 +88,29 @@ describe("machine routing", () => {
 });
 
 describe("pane events", () => {
+  it("discards frames buffered across a Codex reselection of the same remote thread", async () => {
+    const { transport, sockets, requests } = host();
+    await using events = createNativeClient({ transport }, "west").sessions.get("p").events();
+    const iter = events[Symbol.asyncIterator]();
+    const socket = sockets[0]!;
+    const selected = (selection: string) => ({
+      pane_id: "p", agent: "codex", terminal_id: "term",
+      agent_session: { agent: "codex", kind: "id", source: "ovis:codex", value: "thread", selection },
+    });
+    socket.receive({ type: "snapshot", snapshot: { panes: [selected("one")] } });
+    expect((await iter.next()).value).toEqual({ kind: "snapshot", pane: selected("one") });
+    socket.receive({ type: "session-changed" });
+    socket.receive(delta("old"));
+    requests[0]!.reply(Response.json({ snapshot: { panes: [selected("two")] } }));
+    expect((await iter.next()).value).toEqual({ kind: "missed", dropped: 1 });
+    expect((await iter.next()).value).toEqual({ kind: "snapshot", pane: selected("two") });
+    socket.receive({ type: "session-changed" });
+    socket.receive(delta("current"));
+    requests[1]!.reply(Response.json({ snapshot: { panes: [selected("two")] } }));
+    expect((await iter.next()).value).toEqual({ kind: "snapshot", pane: selected("two") });
+    expect((await iter.next()).value).toEqual({ kind: "frame", frame: delta("current") });
+  });
+
   it("cleans up when opening the transport synchronously aborts the stream", async () => {
     const { transport, sockets } = host();
     const control = new AbortController();

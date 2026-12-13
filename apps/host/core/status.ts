@@ -15,7 +15,7 @@ import { busyPanes, DESKTOP_ACTIVITY_FILE, trackDesktopActivity } from "../servi
 import { codexOpenRollout, paneCodexHome } from "../agents/codex/codex.ts";
 import { ClaudeTurnEnds } from "../agents/claude/claude-turn-ends.ts";
 import { CodexTurnEnds } from "../agents/codex/codex-turn-ends.ts";
-import { onServedStatus, servedStatus, servedTurnEnd } from "../approvals/codex.ts";
+import { onServedStatus, servedSelection, servedStatus, servedTurnEnd } from "../approvals/codex.ts";
 import { startStatusCollector } from "../herdr-host/collector.ts";
 import type { TurnEvent } from "../approvals/hub.ts";
 import { CompletionTracker } from "../panes/completion.ts";
@@ -482,8 +482,15 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     alert(paneId, "idle");
     push.onFailed(paneId).catch(logPushError);
   }
+  const codexChoices = lifetime.map<string, string>();
   const stopServed = onServedStatus((paneId) => {
     lifetime.observe();
+    const choice = servedSelection(paneId)?.selection;
+    if (codexChoices.get(paneId) !== choice) {
+      if (choice) codexChoices.set(paneId, choice);
+      else codexChoices.delete(paneId);
+      broadcastAll({ type: "session-changed" });
+    }
     const thread = servedStatus(paneId)?.threadId;
     const failure = toldFailures.get(paneId);
     if (failure?.agent === "codex" && failure.thread !== thread) toldFailures.delete(paneId);

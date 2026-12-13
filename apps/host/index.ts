@@ -30,7 +30,7 @@ import { useTerminalCommandDeps } from "./pane-models/type-command.ts";
 import { endLeftoverAcpKeepers } from "./services/acp-leftovers.ts";
 
 import { driverApprovals } from "./agents/agent-driver.ts";
-import { CodexServers } from "./approvals/codex-servers.ts";
+import { CodexServers, codexSession } from "./approvals/codex-servers.ts";
 import { SeenStore } from "./services/notify/seen.ts";
 import type { SeenFinish } from "../../packages/protocol/seen.ts";
 import { TailnetIdentitySource } from "./services/access/tailscale.ts";
@@ -162,6 +162,7 @@ export function herdrCoreInstaller(): HcInstaller {
 /** what herdr-core reads off this PC's agents (herdr-core/runtime.ts RuntimeAgents) */
 export const herdrCoreAgents: RuntimeAgents = {
   adapter: {
+    codexSession,
     opencodeTitled: (title) => opencodeSessionsTitled(opencodeDatabasePath(), title),
     opencodeRoots: (ids, pid) => opencodeTabsOn((pid === null ? null : processEnvironment(pid)) ?? process.env) ? [] : opencodeRootSessions(opencodeDatabasePath(), ids),
   },

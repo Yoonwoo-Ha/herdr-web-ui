@@ -37,6 +37,7 @@ const KINDS: readonly (readonly [string, UnsentKind])[] = [
 ];
 const LEASE_PREFIX = "ovis:composer-sending:";
 export const COMMAND_PREFIX = "ovis:composer-command:";
+export const DRAFT_THREAD_PREFIX = "ovis:composer-thread:";
 const VIEW_PREFIX = "ovis:view:";
 /** a message box's agent-only mark (lib/composerDraft.ts), which goes with its draft */
 const AGENT_ONLY_PREFIX = "ovis:composer-agent-only:";
@@ -51,7 +52,7 @@ const carriedKey = (): string => `${CARRIED_PREFIX}${typeof location === "undefi
 type PaneStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 export function paneStateKey(key: string): { machineId: string; paneId: string; kind: UnsentKind | null } | null {
-  const marker = [LEASE_PREFIX, COMMAND_PREFIX].find((prefix) => key.startsWith(prefix));
+  const marker = [LEASE_PREFIX, COMMAND_PREFIX, DRAFT_THREAD_PREFIX].find((prefix) => key.startsWith(prefix));
   const lease = marker !== undefined;
   const rest = marker ? key.slice(marker.length) : key;
   const draft = KINDS.find(([prefix]) => rest.startsWith(prefix));

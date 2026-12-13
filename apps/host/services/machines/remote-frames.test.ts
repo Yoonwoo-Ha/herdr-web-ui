@@ -77,6 +77,19 @@ it("refuses a snapshot with any row field of another kind, wherever the row is",
   expect(remoteSnapshot(snapshot([], { tabs: [{ tab_id: "t", number: "1" }] }))).toBeNull();
 });
 
+it("preserves a remote Codex selection and refuses malformed selections on either row", () => {
+  const session = { agent: "codex", kind: "id", source: "ovis:codex", value: "thread" };
+  const selected = { ...pane, agent_session: { ...session, selection: "one" } };
+  const full = snapshot([selected], { agents: [selected] });
+  expect(remoteSnapshot(full)?.panes[0]?.agent_session).toEqual(selected.agent_session);
+  expect(remoteSnapshot(full)?.agents[0]?.agent_session).toEqual(selected.agent_session);
+  for (const selection of [undefined, null, 1, "", " ", ["one"]]) {
+    const row = { ...pane, agent_session: { ...session, selection } };
+    expect(remoteSnapshot(snapshot([row]))).toBeNull();
+    expect(remoteSnapshot(snapshot([], { agents: [row] }))).toBeNull();
+  }
+});
+
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 

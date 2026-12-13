@@ -5,6 +5,8 @@ import type { HerdrPane, SessionSnapshot } from "../../../../packages/protocol/p
 import type { Machine } from "../../../../packages/protocol/machines.ts";
 import { OUTPUT_STALLED_CLOSE_CODE } from "../../../../packages/protocol/terminal-flow.ts";
 import { AppLayoutContext, appLayoutOf } from "../lib/machineContext.tsx";
+import { sessionBinding } from "../../../../packages/protocol/live-session.ts";
+import { observePaneSessions } from "../lib/liveSessions.ts";
 import { MachineSessionRegistry } from "../lib/machineSession.ts";
 import { MachineSessionsProvider } from "../lib/machineSessionContext.tsx";
 import { openPage, type Page } from "../lib/page.fixture.ts";
@@ -89,9 +91,11 @@ describe("PaneTerminal output overload banner visibility (#5298)", () => {
   let page: Page;
   let sessions: MachineSessionRegistry;
   let fetchSpy: ReturnType<typeof spyOn> | null = null;
+  let readPrompt: (() => Promise<Response>) | undefined;
 
   beforeEach(() => {
     FakeSocket.all = [];
+    readPrompt = undefined;
     page = openPage();
     sessions = new MachineSessionRegistry();
     const raf = () => 1;
@@ -109,6 +113,8 @@ describe("PaneTerminal output overload banner visibility (#5298)", () => {
       localStorage: page.window.localStorage,
       sessionStorage: page.window.sessionStorage,
       HTMLElement: page.window.HTMLElement,
+      HTMLDivElement: page.window.HTMLDivElement,
+      MutationObserver: page.window.MutationObserver,
       HTMLInputElement: page.window.HTMLInputElement,
       HTMLTextAreaElement: page.window.HTMLTextAreaElement,
       Element: page.window.Element,
@@ -130,6 +136,9 @@ describe("PaneTerminal output overload banner visibility (#5298)", () => {
     fetchSpy = spyOn(globalThis, "fetch").mockImplementation(((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       if (url.startsWith("file:")) return realFetch(input, init);
+      if (url.includes("pane/prompt?") && readPrompt) return readPrompt();
+      if (url.includes("pane/conversation?")) return Promise.resolve(Response.json({ source: "scrollback", turns: [], unavailable: "not_found" }));
+      if (url.includes("pane/model?")) return Promise.resolve(Response.json({ error: { code: "no_model_control" } }, { status: 404 }));
       return Promise.resolve(new Response(JSON.stringify({ commands: [] }), { status: 200, headers: { "content-type": "application/json" } }));
     }) as typeof fetch);
   });
@@ -219,6 +228,86 @@ describe("PaneTerminal output overload banner visibility (#5298)", () => {
       expect(retry()).toBeUndefined();
       expect(keptOpenFailure(id)).toBeUndefined();
     } finally { await page.render(null); setTransport(before); list.mockRestore(); }
+  });
+
+  const renderCodex = (target: string | null, status: "idle" | "blocked" = "blocked") => page.render(
+    <SettingsProvider><MachineSessionsProvider machineIds={["local"]} sessions={sessions}>
+      <PaneTerminal paneId="p1" terminalId="p1:term" agent="codex" agentStatus={status} view="chat" active codexTarget={target}
+        terminalFontSize={13} terminalWheelSpeed={1} terminalFontFamily="monospace" colors={COLORS} />
+    </MachineSessionsProvider></SettingsProvider>,
+  );
+
+  it("submits the selected Codex conversation and keeps the draft after a refusal without typing it", async () => {
+    const item = { ...twoTabsSnapshot.panes[0]!, agent: "codex", agent_session: { agent: "codex", kind: "id", source: "ovis:codex", value: "thread", selection: "first" } };
+    const snapshot = { ...twoTabsSnapshot, panes: [item], herdr_lifetime: "runtime" };
+    observePaneSessions([{ id: "local", snapshot }]);
+    readPrompt = async () => Response.json({ prompt: null });
+    try {
+      const target = sessionBinding(item, snapshot.herdr_lifetime);
+      await renderCodex(target, "idle");
+      const socket = FakeSocket.all[0]!;
+      await act(async () => {
+        socket.open();
+        socket.receive({ type: "snapshot", snapshot, features: ["input-ready", "submit", "agent-only", "session-target"] });
+        socket.receive({ type: "input-ready", pane_id: "p1" });
+      });
+      const box = page.one<HTMLTextAreaElement>("textarea.composer-text");
+      await page.type(box, "check the tests");
+      await act(async () => page.one<HTMLButtonElement>(".composer-send").click());
+      const messages = () => socket.sent.filter(({ type }) => type === "submit" || type === "input" || type === "keys");
+      expect(messages()).toMatchObject([{ type: "submit", text: "check the tests", agent_only: true, expected_target: target, command_key: expect.any(String) }]);
+      await act(async () => socket.receive({ type: "submit-result", id: messages()[0]!.id, pane_id: "p1", ok: false, code: "pending_target_changed", message: "changed" }));
+      expect(messages()).toHaveLength(1);
+      expect(box.value).toBe("check the tests");
+      const other = { ...item, agent_session: { ...item.agent_session, value: "other", selection: "second" } };
+      const second = sessionBinding(other, snapshot.herdr_lifetime);
+      observePaneSessions([{ id: "local", snapshot: { ...snapshot, panes: [other] } }]);
+      await renderCodex(second, "idle");
+      expect(page.one("textarea.composer-text")).toBe(box);
+      const enter = () => act(async () => {
+        box.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, keyCode: 13 }) as unknown as Event);
+      });
+      await enter();
+      expect(messages()).toHaveLength(1);
+      expect(box.value).toBe("check the tests");
+      expect(page.one(".composer-note-text").textContent).toContain("edit");
+      await page.type(box, "check the other tests");
+      await enter();
+      expect(messages()).toHaveLength(2);
+      expect(messages()[1]).toMatchObject({ type: "submit", text: "check the other tests", expected_target: second });
+      expect(messages()[1]!.command_key).not.toBe(messages()[0]!.command_key);
+      await act(async () => socket.receive({ type: "submit-result", id: messages()[1]!.id, pane_id: "p1", ok: true }));
+      expect(box.value).toBe("");
+    } finally { observePaneSessions([{ id: "local", snapshot: { panes: [] } }]); }
+  });
+
+  it("withdraws the old Codex approval on a selection change without detaching the terminal", async () => {
+    const first = {
+      id: "approval", agent: "codex", kind: "approval", title: "Approve this request?", question: "Approve this request?", body: "request from first selection",
+      options: [{ label: "Yes", description: null }, { label: "No", description: null }], multi_select: false, custom_option_index: null,
+    };
+    readPrompt = async () => Response.json({ prompt: first });
+    const next = Promise.withResolvers<Response>();
+    await renderCodex("first");
+    const socket = FakeSocket.all[0]!;
+    await act(async () => {
+      socket.open();
+      socket.receive({ type: "snapshot", snapshot: twoTabsSnapshot, features: ["input-ready", "conversation-watch"] });
+      socket.receive({ type: "input-ready", pane_id: "p1" });
+    });
+    expect(page.one(".prompt-card").textContent).toContain("Approve this request?");
+    const attachments = () => socket.sent.filter(({ type }) => type === "attach" || type === "detach");
+    const attached = attachments();
+    expect(attached).toContainEqual(expect.objectContaining({ type: "attach", pane_id: "p1" }));
+    readPrompt = () => next.promise;
+    await renderCodex("resumed");
+    expect(page.container.querySelectorAll(".prompt-card")).toHaveLength(0);
+    readPrompt = async () => Response.json({ prompt: null });
+    await renderCodex(null);
+    await act(async () => next.resolve(Response.json({ prompt: first })));
+    expect(page.container.querySelectorAll(".prompt-card")).toHaveLength(0);
+    expect(FakeSocket.all).toHaveLength(1);
+    expect(attachments()).toEqual(attached);
   });
 
   it("clears a failed screen only when the reattached pane is ready", async () => {

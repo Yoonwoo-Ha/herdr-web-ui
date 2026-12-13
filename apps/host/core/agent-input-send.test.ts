@@ -82,11 +82,11 @@ function shownBy(source: unknown): string {
   return source === "visible" ? shown.visible : shown.live ?? stripVTControlCharacters(shown.visible);
 }
 
-const submit = (target?: string, currentLifetime?: () => string) => createSubmitText({
+const submit = (target?: string, currentLifetime?: () => string, text = "hello") => createSubmitText({
   ...(currentLifetime && { currentLifetime }),
   options: { submitDelayMs: 0 }, lastTyped: new Map(), attachments: new Map(), terminalAttach: async () => false,
   SUBMIT_DEADLINE_MS: 20_000, TYPED_SETTLE_MS: 0, DRAFT_CLEAR_WAIT_MS: 0, DRAFT_CLEAR_POLL_MS: 0, SUBMIT_DELAY_MS: 0,
-})("w:p1", "hello", "hello", Date.now(), false, undefined, { agentOnly: target !== undefined, expectedTarget: target });
+})("w:p1", text, text, Date.now(), false, undefined, { agentOnly: target !== undefined, expectedTarget: target });
 
 const prompted = (): boolean => calls.some((call) => call.method === "agent.prompt");
 
@@ -134,6 +134,67 @@ it("keeps the selected Codex thread through admission and never pastes if the da
     expect(prompted()).toBe(false);
   } finally {
     status.mockRestore();
+    turn.mockRestore();
+  }
+});
+
+it.each(["hello", "/plan"])("checks the Codex selection when %s leaves for the server", async text => {
+  const session = { agent: "codex", source: "ovis:codex", kind: "id", value: "thread", selection: "first" };
+  pane = { agent: "codex", argv: ["codex"], session };
+  screens.visible = recorded("codex-0.167.0/composer-ultra-empty-100.ansi");
+  const target = sessionBinding({ pane_id: "w:p1", terminal_id: "t1", agent: "codex", agent_session: session }, "runtime")!;
+  let selection = "first";
+  let replace = false;
+  const writes: string[] = [];
+  const write = (threadId: string, mayWrite: () => boolean) => {
+    if (replace) selection = "resumed";
+    if (!mayWrite()) return false;
+    writes.push(threadId);
+    return true;
+  };
+  const status = spyOn(codex, "servedStatus").mockReturnValue({ threadId: "thread", model: null, context: null });
+  const selected = spyOn(codex, "servedSelection").mockImplementation(() => ({ threadId: "thread", selection }));
+  const turn = spyOn(codex, "servedTurn").mockImplementation(async (_pane, thread, _text, _id, mayWrite) =>
+    write(thread, mayWrite) ? { turn: "started", over: Promise.resolve(true) } : "unsent");
+  const plan = spyOn(codex, "servedPlan").mockImplementation(async (_pane, thread, mayWrite) =>
+    write(thread, mayWrite) ? "applied" : "unsent");
+  try {
+    await submit(target, () => "runtime", text);
+    status.mockImplementationOnce(() => {
+      pane = { agent: "codex", argv: ["codex"] };
+      return { threadId: "thread", model: null, context: null };
+    });
+    await expect(submit(target, () => "runtime", text)).rejects.toMatchObject({ code: "pending_target_changed" });
+    pane = { agent: "codex", argv: ["codex"], session };
+    replace = true;
+    await expect(submit(target, () => "runtime", text)).rejects.toMatchObject({ code: "pending_target_changed" });
+    expect(writes).toEqual(["thread"]);
+    expect(prompted()).toBe(false);
+  } finally {
+    status.mockRestore();
+    selected.mockRestore();
+    turn.mockRestore();
+    plan.mockRestore();
+  }
+});
+
+it("never pastes a selected turn that Codex refused or did not acknowledge", async () => {
+  const session = { agent: "codex", source: "ovis:codex", kind: "id", value: "thread", selection: "first" };
+  pane = { agent: "codex", argv: ["codex"], session };
+  screens.visible = recorded("codex-0.167.0/composer-ultra-empty-100.ansi");
+  const target = sessionBinding({ pane_id: "w:p1", terminal_id: "t1", agent: "codex", agent_session: session }, "runtime")!;
+  const status = spyOn(codex, "servedStatus").mockReturnValue({ threadId: "thread", model: null, context: null });
+  const selected = spyOn(codex, "servedSelection").mockReturnValue({ threadId: "thread", selection: "first" });
+  const turn = spyOn(codex, "servedTurn").mockResolvedValueOnce("unsent")
+    .mockImplementationOnce(async (_pane, _thread, _text, _id, mayWrite) => mayWrite() ? "unknown" : "unsent");
+  try {
+    await expect(submit(target, () => "runtime")).rejects.toMatchObject({ code: "session_target_unsupported" });
+    await expect(submit(target, () => "runtime")).rejects.toMatchObject({ code: "submit_changed" });
+    expect(turn).toHaveBeenCalledTimes(2);
+    expect(prompted()).toBe(false);
+  } finally {
+    status.mockRestore();
+    selected.mockRestore();
     turn.mockRestore();
   }
 });

@@ -6,10 +6,11 @@ import type { Server, ServerWebSocket } from "bun";
 
 import { createHash, randomInt } from "node:crypto";
 import { chmodSync, symlinkSync } from "node:fs";
-import { onServedStatus, servedQuestions, servedStatus, servedTurnEnd, servedPlan, servedTurn, servedWaitsOnNone, servesCommands, servedConnection } from "./codex.ts";
+import { createViewerSelection, onServedStatus, servedQuestions, servedStatus, servedSelection, servedTurnEnd, servedPlan, servedTurn, servedWaitsOnNone, servesCommands, servedConnection } from "./codex.ts";
 import { codexAnswer, codexCard, codexDecision, launcherScript, privateChain, privateFolder, serverArgs, serverSocket, shellScript, supportsCodexServer } from "./codex-server-wire.ts";
 import * as wire from "./codex-server-wire.ts";
 import { CodexServers } from "./codex-servers.ts";
+import { prepareCodexShellLaunch } from "./codex-shell.ts";
 import * as rollout from "../agents/codex/codex.ts";
 import { ConversationMonitor } from "../panes/conversation-monitor.ts";
 import { paneConversation } from "../panes/conversation.ts";
@@ -497,7 +498,7 @@ describe("Ovis on the pane's Codex server", () => {
     const { hub, codex, held } = launched();
     await running(codex);
     const holding = held();
-    codex.send(RECORDED);
+    codex.send({ ...RECORDED, params: { ...RECORDED.params, threadId: "t1" } });
     await holding;
     const [card] = hub.held("w1:p1");
     expect(card).toMatchObject({ kind: "codex", command: "ls -la", description: "Do you approve running ls -la in the workspace with escalated permissions?\nin /home/user/work" });
@@ -509,7 +510,7 @@ describe("Ovis on the pane's Codex server", () => {
     const { hub, codex, held } = launched();
     await running(codex);
     const holding = held();
-    codex.send(RECORDED);
+    codex.send({ ...RECORDED, params: { ...RECORDED.params, threadId: "t1" } });
     await holding;
     hub.settle("w1:p1", hub.held("w1:p1")[0]!.id, "deny");
     expect(await codex.next((message) => message["id"] === RECORDED.id && "result" in message)).toEqual({ id: RECORDED.id, result: { decision: "cancel" } });
@@ -519,7 +520,7 @@ describe("Ovis on the pane's Codex server", () => {
     const { hub, codex, held } = launched();
     await running(codex);
     const holding = held();
-    codex.send(RECORDED);
+    codex.send({ ...RECORDED, params: { ...RECORDED.params, threadId: "t1" } });
     await holding;
     const { id } = hub.held("w1:p1")[0]!;
     codex.send({ method: "serverRequest/resolved", params: { threadId: "t1", requestId: RECORDED.id } });
@@ -536,7 +537,7 @@ describe("Ovis on the pane's Codex server", () => {
     await running(codex);
     codex.send({ id: 7, method: "item/tool/requestUserInput", params: { threadId: "t1", questions: [] } });
     const holding = held();
-    codex.send(RECORDED);
+    codex.send({ ...RECORDED, params: { ...RECORDED.params, threadId: "t1" } });
     await holding;
     expect(hub.held("w1:p1")).toHaveLength(1);
     const released = settled();
@@ -578,6 +579,127 @@ describe("Ovis on the pane's Codex server", () => {
     codex.send({ method: "thread/status/changed", params: { threadId: id, status: { type: "active", activeFlags: [] } } });
     await codex.next((message) => message["method"] === "thread/resume" && (message["params"] as Message)["threadId"] === id);
   }
+
+  it("does not advertise a writable target for a legacy TUI whose loaded threads are ambiguous", async () => {
+    const { servers, program, codex } = launched("0.177.3", ["first", "second"]);
+    await running(codex, "second");
+    expect(servers.foreground("w1:p1", 11, ["codex", "--remote", `unix://${dirname(program)}/codex.sock`])).toBeNull();
+    expect(servers.connection("w1:p1")).not.toBeNull();
+  });
+
+  it("only reports the selection to the exact pane, foreground PID and private Codex TUI", async () => {
+    const { servers, program, codex } = launched();
+    await running(codex);
+    const viewer = createViewerSelection(dirname(program));
+    viewer.request(JSON.stringify({ method: "thread/start", id: 1, params: { threadSource: "user" } }));
+    viewer.response(JSON.stringify({ id: 1, result: { thread: { id: "t1" } } }));
+    const argv = ["codex", "--remote", `unix://${dirname(program)}/view.sock`];
+    expect(servers.foreground("w1:p1", 11, argv)).toMatchObject({ agent: "codex", source: "ovis:codex", value: "t1", selection: expect.any(String) });
+    expect(servers.foreground("w1:p1", 12, argv)).toBeNull();
+    expect(servedSelection("w1:p1")).toBeNull();
+    expect(servers.connection("w1:p1")).toBeNull();
+    expect(servers.foreground("other", 11, argv)).toBeNull();
+    expect(servers.foreground("w1:p1", 11, ["echo", ...argv])).toBeNull();
+    expect(servers.foreground("w1:p1", 11, ["codex", "--", ...argv])).toBeNull();
+  });
+
+  it("adopts a marked shell launch once, refusing a second pane on the same socket", async () => {
+    const enabled = process.env["OVIS_CODEX_SHELL"];
+    const { servers } = launched();
+    const program = prepareCodexShellLaunch([], "0.177.3", root())!;
+    const view = join(dirname(program), "view.sock");
+    const listener = Bun.serve({ unix: view, fetch: () => new Response(null, { status: 403 }) });
+    cleanups.push(() => listener.stop(true));
+    const viewer = createViewerSelection(dirname(program));
+    viewer.request(JSON.stringify({ method: "thread/start", id: 1, params: { threadSource: "user" } }));
+    viewer.response(JSON.stringify({ id: 1, result: { thread: { id: "shell-thread" } } }));
+    const argv = ["codex", "--remote", `unix://${view}`];
+    const codex = codexServer(program);
+    try {
+      process.env["OVIS_CODEX_SHELL"] = "0";
+      expect(servers.foreground("other", 12, argv)).toBeNull();
+      expect(servers.launchedHere("other")).toBe(false);
+      process.env["OVIS_CODEX_SHELL"] = "1";
+      expect(servers.foreground("other", 12, argv)).toBeNull();
+      await running(codex, "shell-thread");
+      const selection = servers.foreground("other", 12, argv);
+      expect(selection).toMatchObject({ source: "ovis:codex", value: "shell-thread" });
+      expect(servers.foreground("other", 12, argv)).toEqual(selection);
+      expect(servers.foreground("third", 13, argv)).toBeNull();
+      expect(servers.launchedHere("third")).toBe(false);
+    } finally {
+      if (enabled === undefined) delete process.env["OVIS_CODEX_SHELL"];
+      else process.env["OVIS_CODEX_SHELL"] = enabled;
+    }
+  });
+
+  it("reads only the viewer-selected rollout and revokes its target before a pending resume returns", async () => {
+    const { servers, program, codex } = launched("0.177.3", ["one", "two"], {
+      one: { thread: { id: "one", path: "one.jsonl" } },
+      two: { thread: { id: "two", path: "two.jsonl" } },
+    });
+    const dir = dirname(program);
+    const viewer = createViewerSelection(dir);
+    const argv = ["codex", "--remote", `unix://${dir}/view.sock`];
+    viewer.request(JSON.stringify({ method: "thread/resume", id: 1, params: { threadId: "two" } }));
+    viewer.response(JSON.stringify({ id: 1, result: { thread: { id: "two" } } }));
+    await codex.next(message => message["method"] === "thread/loaded/list");
+    await read(codex);
+    servers.foreground("w1:p1", 123, argv);
+    expect((await servers.conversations("w1:p1", argv))).toEqual([{ threadId: "two", path: "two.jsonl", running: false }]);
+    expect(servedSelection("w1:p1")?.threadId).toBe("two");
+    viewer.request(JSON.stringify({ method: "thread/resume", id: 2, params: { threadId: "one" } }));
+    expect(servedSelection("w1:p1")).toBeNull();
+    expect(await servers.conversations("w1:p1", argv)).toBe("unknown");
+  });
+
+  it("ignores a late approval for another conversation", async () => {
+    const { hub, codex } = launched();
+    await running(codex, RECORDED.params["threadId"] as string);
+    await running(codex, "new-thread");
+    codex.send(RECORDED);
+    await read(codex);
+    expect(hub.held("w1:p1")).toEqual([]);
+    expect(codex.received.some(message => message["id"] === RECORDED.id && "result" in message)).toBe(false);
+  });
+
+  it("retires the old approval even if the same Codex thread returns before the next snapshot", async () => {
+    const { hub, codex, held } = launched();
+    const thread = RECORDED.params["threadId"] as string;
+    await running(codex, thread);
+    const holding = held();
+    codex.send(RECORDED);
+    await holding;
+    const [card] = hub.held("w1:p1");
+    const first = servedSelection("w1:p1");
+    expect(first?.threadId).toBe(thread);
+    await running(codex, "other");
+    codex.send({ method: "thread/started", params: { thread: { id: thread } } });
+    await read(codex);
+    expect(servedSelection("w1:p1")?.threadId).toBe(thread);
+    expect(servedSelection("w1:p1")?.selection).not.toBe(first!.selection);
+    expect(hub.settle("w1:p1", card!.id, "allow")).toBe(false);
+    expect(codex.received.some(message => message["id"] === RECORDED.id && "result" in message)).toBe(false);
+  });
+
+  it("does not publish an initial guess or rotate on a duplicate notification or a subagent turn", async () => {
+    const { codex, servers } = launched("0.177.3", ["t1"]);
+    codex.resumeWith("t1", { id: "t1", status: { type: "idle" } });
+    await codex.next(message => message["method"] === "thread/resume");
+    await read(codex);
+    expect(servedStatus("w1:p1")?.threadId).toBe("t1");
+    expect(servedSelection("w1:p1")).toBeNull();
+    codex.send({ method: "turn/started", params: { threadId: "t1", turn: { id: "u" } } });
+    await read(codex);
+    const original = servedSelection("w1:p1");
+    expect(original?.selection).toBeTruthy();
+    codex.send({ method: "thread/started", params: { thread: { id: "t1" } } });
+    codex.send({ method: "turn/started", params: { threadId: "s", turn: { id: "v", rootTurnId: "u" } } });
+    await read(codex);
+    expect(servedSelection("w1:p1")).toEqual(original);
+    servers.forget("w1:p1");
+    expect(servedSelection("w1:p1")).toBeNull();
+  });
 
   it("reports a terminal usage limit on a resumed main thread whose turn started before attachment", async () => {
     const { codex, failures } = launched("0.171.0", ["t1"]);

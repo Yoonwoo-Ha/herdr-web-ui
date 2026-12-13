@@ -37,6 +37,7 @@ import { SUGGESTION_READ_MS, claudeHeldIsGrey, claudeInputBoxContent, viewportSh
 import { OMO_FORM_RE, omoAskOf, omoAsksFor } from "../agents/omo/omo-questions.ts";
 import type { AnswerClock } from "./answer-time.ts";
 import { codexQueuedPrompt, queuedQuestionCount } from "../agents/codex/codex-queue.ts";
+import { codexSelectionCurrent } from "../agents/codex/codex-send.ts";
 import { OpenCodePromptState } from "../agents/opencode/opencode-prompt.ts";
 import { approvalHub, chatSent, heldCandidate, heldCandidates } from "./command-sends.ts";
 import { agyAskSeen, answersUnderWay, answerTurns, appliedClaudeReads, asked, askings, contentId, defaultOpenCodeState, FALLBACK_LOGGED_MAX, fallbackLogged, FORM_SETTLE_MS, formsAnswered, type OmpLookups, ompLookups, openCodeClosed, promptEpoch, QUEUE_ROLLOUT_MS, queueFronts, queueRollouts, trustsAnswered, waitingAskingId } from "./prompt-askings.ts";
@@ -100,7 +101,7 @@ export async function readPrompt(paneId: string, codexHome?: string, openCodeSta
   const known = await readKnownPrompt(paneId, pane, agent, codexHome, panes, openCodeStateDir, openCodeState, signal, true);
   if (epoch !== promptEpoch || known.stale) return { agent, status, prompt: null, pane, panes, snapshot, stale: true };
   const fallback = await fallbackCard(paneId, agent, status, known);
-  if (epoch !== promptEpoch) return { agent, status, prompt: null, pane, panes, snapshot, stale: true };
+  if (epoch !== promptEpoch || !codexSelectionCurrent(pane)) return { agent, status, prompt: null, pane, panes, snapshot, stale: true };
   if (claudeRead !== 0) {
     let obsolete = signal?.aborted === true;
     if (!obsolete && claudeRead < (appliedClaudeReads.get(paneId) ?? 0)) {
@@ -118,7 +119,7 @@ export async function readPrompt(paneId: string, codexHome?: string, openCodeSta
   }
   if (!fallback) {
     fallbackLogged.delete(paneId);
-    const prompt = settling?.(known.prompt) ? known.prompt : asked(paneId, known.prompt, turns);
+    const prompt = settling?.(known.prompt) ? known.prompt : asked(paneId, known.prompt, turns, pane.agent_session?.selection);
     return { agent, status, prompt, pane, panes, snapshot, screen: known.screen, inputUnverified: known.inputUnverified };
   }
   if (!fallback.prompt) {
@@ -129,7 +130,7 @@ export async function readPrompt(paneId: string, codexHome?: string, openCodeSta
   if (settling?.(fallback.prompt)) {
     return { agent, status, prompt: fallback.prompt, pane, panes, snapshot, screen: fallback.screen, inputUnverified: known.inputUnverified };
   }
-  const prompt = asked(paneId, fallback.prompt, turns)!;
+  const prompt = asked(paneId, fallback.prompt, turns, pane.agent_session?.selection)!;
   if (!fallbackLogged.has(paneId) && fallbackLogged.size < FALLBACK_LOGGED_MAX) {
     fallbackLogged.add(paneId);
     console.warn(`prompt: ${agent} pane ${paneId} is blocked on a screen no reader knows; fallback card (${prompt.options.length} options)`);
@@ -623,9 +624,13 @@ export async function readKnownPrompt(
   }
   if (count === 0 || !pane.cwd) return { prompt, screen, inputUnverified, ...(settled ? { settled } : {}) };
   let rollout = queueRollouts.get(paneId);
-  if (!rollout || Date.now() - rollout.at > QUEUE_ROLLOUT_MS) {
+  const selection = pane.agent_session?.selection;
+  if (!rollout || rollout.selection !== selection || Date.now() - rollout.at > QUEUE_ROLLOUT_MS) {
     const store = await paneCodexHomePlaced(paneId, codexHome);
-    rollout = { path: (await codexTranscriptPath(paneId, pane.cwd, store.home, undefined, false, store.placed && !codexHome))?.path ?? null, at: Date.now() };
+    const path = (await codexTranscriptPath(paneId, pane.cwd, store.home, undefined, false, store.placed && !codexHome))?.path ?? null;
+    if (!codexSelectionCurrent({ ...pane, pane_id: paneId })) return { prompt: null, stale: true };
+    if (rollout?.selection !== selection) queueFronts.delete(paneId);
+    rollout = { path, at: Date.now(), selection };
     queueRollouts.set(paneId, rollout);
     if (queueRollouts.size > 64) queueRollouts.delete(queueRollouts.keys().next().value!);
   }
@@ -647,19 +652,20 @@ export async function readKnownPrompt(
  * id of the one just answered, which can still be on screen for a moment). alt+↓ elsewhere,
  * on the main prompt or an approval, changes nothing (checked on Codex 0.156.1).
  */
-export async function closeQueue(paneId: string, answered: string): Promise<void> {
+export async function closeQueue(paneId: string, answered: string, current: () => boolean): Promise<void> {
   const since = Date.now();
   // its looks and its key under one admission at the pane's write gate (apps/host/terminal/input-ledger.ts)
   await admitted(paneId, ovisWriter("card"), () => undefined, async () => {
     for (let attempt = 0; attempt < 10; attempt += 1) {
       await Bun.sleep(100);
       const screen = await liveScreen(paneId);
+      if (!current()) return;
       const shown = parsePrompt("codex", screen);
       if (shown?.responder === "codex-async-question") {
         // the question just answered, a moment ago; still there after 600ms, it is its twin
         // (Codex takes the Enter at once, and questions may repeat a title and options)
         if (shown.id === answered && Date.now() - since < 600) continue;
-        await inputController.sendKeys(ovisWriter("card"), paneId, [KEY.closeQueue]);
+        await inputController.sendKeys(ovisWriter("card"), paneId, [KEY.closeQueue], { guard: current });
         return;
       }
       if (queuedQuestionCount(screen) > 0 || shown === null) return;
@@ -673,15 +679,16 @@ export async function closeQueue(paneId: string, answered: string): Promise<void
  * so the chat's next read shows the question actually waiting (a skip can leave the rollout's
  * guess behind), and the queue is closed again.
  */
-export async function openQueuedQuestion(paneId: string, queued: ParsedPrompt, givenUp: () => boolean = () => false, opens: (open: boolean) => void = () => undefined): Promise<InteractivePrompt | null> {
+export async function openQueuedQuestion(paneId: string, queued: ParsedPrompt, current: () => boolean, opens: (open: boolean) => void): Promise<InteractivePrompt | null> {
   // the look that lets the queue open, and what follows, under one admission at the pane's write gate
-  return await admitted(paneId, ovisWriter("card"), async () => queuedQuestionCount(await liveScreen(paneId)) === 0 || givenUp() ? null : undefined, async () => {
+  return await admitted(paneId, ovisWriter("card"), async () => queuedQuestionCount(await liveScreen(paneId)) === 0 || !current() ? null : undefined, async () => {
   // told before the key goes: it may be pressed and its reply still be lost
   opens(true);
-  await inputController.sendKeys(ovisWriter("card"), paneId, [KEY.openQueue]);
+  await inputController.sendKeys(ovisWriter("card"), paneId, [KEY.openQueue], { guard: current });
   for (let attempt = 0; attempt < 20; attempt += 1) {
     await Bun.sleep(100);
     const opened = parsePrompt("codex", await liveScreen(paneId));
+    if (!current()) return null;
     if (opened?.responder !== "codex-async-question") continue;
     if (sameText(opened.question, queued.question) && opened.options.length === queued.options.length
       && opened.options.every((option, index) => sameText(option.label, queued.options[index]!.label))) return publicPrompt(opened);
@@ -695,14 +702,14 @@ export async function openQueuedQuestion(paneId: string, queued: ParsedPrompt, g
   // close of this request's opening, told before it is tried: if its reply is lost, nobody
   // closes a second time what another client may have opened since
   opens(false);
-  await closeOpenQuestion(paneId);
+  await closeOpenQuestion(paneId, current);
   return null;
   });
 }
 
-export async function closeOpenQuestion(paneId: string): Promise<void> {
+export async function closeOpenQuestion(paneId: string, current: () => boolean): Promise<void> {
   await admitted(paneId, ovisWriter("card"), async () => parsePrompt("codex", await liveScreen(paneId))?.responder === "codex-async-question" ? undefined : null,
-    () => inputController.sendKeys(ovisWriter("card"), paneId, [KEY.closeQueue]));
+    () => inputController.sendKeys(ovisWriter("card"), paneId, [KEY.closeQueue], { guard: current }));
 }
 
 export const SETTLE_MS = 1_500;

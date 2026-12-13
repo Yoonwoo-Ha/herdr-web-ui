@@ -13,6 +13,8 @@ const RUN: Record<CliEntryName, () => Promise<unknown>> = {
   askpass: () => import("../host/ssh-askpass.ts"),
   "windows-launch": () => import("../host/windows-launch.ts"),
   "approval-hook": () => import("../host/approvals/relay.ts").then((entry) => entry.runApprovalRelay()),
+  "codex-shell": () => import("../host/approvals/codex-shell.ts").then((entry) => entry.runCodexShell()),
+  "codex-view": () => import("../host/approvals/codex-view.ts").then((entry) => entry.runCodexView()),
   tui: () => import("./tui-entry.ts"),
   sdk: async () => {
     const { runSdkCommand } = await import("./sdk-cmd.ts");

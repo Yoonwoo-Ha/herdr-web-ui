@@ -1,4 +1,4 @@
-import { isSendLeaseKey, SEND_LEASE_MS, sendLease } from "./composerDraft.ts";
+import { draftThread, isSendLeaseKey, SEND_LEASE_MS, sendLease } from "./composerDraft.ts";
 import { paneLifetimes, readReplyCommentsWith, REPLY_COMMENTS_PREFIX } from "./paneLifetime.ts";
 
 export interface ReplyComment {
@@ -6,6 +6,7 @@ export interface ReplyComment {
   quote: string;
   comment: string;
   source?: "diff";
+  codexThread?: string;
   heldFor?: SendHold;
 }
 export interface SendHold { draft: string; at: number }
@@ -70,7 +71,9 @@ export class ReplyCommentStore {
   }
   add(key: string, quote: string, comment: string, source?: "diff"): boolean {
     if (quote.trim() === "" || comment.trim() === "") return false;
-    return this.write(key, [...this.read(key), { id: this.newId(), quote, comment: comment.trim(), ...(source === undefined ? {} : { source }) }]);
+    const codexThread = draftThread(key);
+    return this.write(key, [...this.read(key), { id: this.newId(), quote, comment: comment.trim(),
+      ...(source === undefined ? {} : { source }), ...(codexThread ? { codexThread } : {}) }]);
   }
   remove(key: string, id: string): void {
     const list = this.read(key);

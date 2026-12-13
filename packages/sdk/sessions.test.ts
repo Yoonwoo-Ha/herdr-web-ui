@@ -56,6 +56,23 @@ function httpHost(...answers: Response[]) {
 }
 
 describe("native Ovis sessions", () => {
+  it("binds a remote target to the observed selection and leaves an unconfirmed Codex thread untargetable", async () => {
+    const reported = (selection: unknown) => {
+      const agent_session = { agent: "codex", kind: "id", value: "thread", source: "ovis:codex", selection };
+      return Response.json({ snapshot: { ...snapshot, panes: [{ ...snapshot.panes[1], agent_session }] } });
+    };
+    const invalid = [undefined, null, {}, 1, "", " "];
+    const { transport } = httpHost(reported("one"), reported("two"), ...invalid.map(reported));
+    await using client = createOvisClient({ transport });
+    const sessions = client.machine("worker").sessions;
+    const [first] = await sessions.list();
+    const [again] = await sessions.list();
+    expect(first).toMatchObject({ session: { value: "thread", selection: "one" }, target: { machineId: "worker", paneId: "p" } });
+    expect(again).toMatchObject({ session: { value: "thread", selection: "two" }, target: { machineId: "worker", paneId: "p" } });
+    expect(first!.target!.binding).not.toBe(again!.target!.binding);
+    for (const _ of invalid) expect((await sessions.list())[0]!.target).toBeNull();
+  });
+
   it("joins agents to panes like the sidebar and keeps the chat and terminal on the same machine", async () => {
     const { transport, calls } = nativeHost();
     await using client = createOvisClient({ transport });

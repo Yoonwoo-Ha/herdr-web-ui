@@ -21,7 +21,7 @@ it("keeps the composer lease AST pins in sync with the checked model", () => {
 
 it.each([
   ["apps/web/src/lib/composerDraft.ts", "120_000", "12_000"],
-  ["apps/web/src/lib/composerDraft.ts", "this.read(key).text === sent", "true"],
+  ["apps/web/src/lib/composerDraft.ts", "draft.text !== sent", "false"],
   ["apps/web/src/lib/composerDraft.ts", "current.slice(sent.length)", "current"],
   ["apps/web/src/lib/composerDraft.ts", 'this.set(from, "", "replace")', 'this.set(to, "", "replace")'],
   ["apps/web/src/lib/composerDraft.ts", 'this.storage().setItem(agentOnlyKey(key), "1")', 'this.storage().removeItem(agentOnlyKey(key))'],

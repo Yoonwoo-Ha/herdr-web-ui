@@ -4,7 +4,7 @@
  * after. It reads the delivery's state through the values createPendingDelivery hands it once (PendingTextDispatch),
  * the same objects its queue, leases and receipts live in, so a message typed here is one the delivery holds.
  */
-import { servedStatus } from "../approvals/codex.ts";
+import { servedSelection, servedStatus } from "../approvals/codex.ts";
 import { agentDriver } from "../agents/agent-driver.ts";
 import { codexDisagrees } from "../agents/codex/codex-send.ts";
 import { closeMention } from "../agents/common/command-driver.ts";
@@ -96,6 +96,11 @@ export function createPendingTextDispatch({ options, lastTyped, queueHeld, cardW
       return await admitted<SubmitReply>(paneId, writer, () => { authorizePending(owner, paneId, lease); return undefined; }, async (): Promise<SubmitReply> => {
       mark = pending.mark(paneId);
       let context = await pendingContext(owner, paneId, lease, identity);
+      const requireSelection = () => {
+        if (identity.codexSelection !== undefined && servedSelection(paneId)?.selection !== identity.codexSelection) {
+          throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+        }
+      };
       // omp draws its input box, and herdr shows it at rest, before it takes an Enter: typed then, the message stays in
       // the box and never runs while its row says sent.
       let waitedForOmp = false, endsOmpStart = false;
@@ -153,6 +158,7 @@ export function createPendingTextDispatch({ options, lastTyped, queueHeld, cardW
         let stopped: HerdrError | undefined;
         const viaData = await nativeText.send(context.pane, text, () => {
           authorizePending(owner, paneId, lease);
+          requireSelection();
           if (row.withdrawn?.()) stopped = new HerdrError("pending_discarded", "This message was discarded before it went; nothing was sent");
           else if (Date.now() - arrivedAt > (options.submitDeadlineMs ?? SUBMIT_DEADLINE_MS)) stopped = new HerdrError("submit_timeout", "The pending message waited too long; nothing was sent");
           if (stopped !== undefined) return false;
@@ -209,6 +215,7 @@ export function createPendingTextDispatch({ options, lastTyped, queueHeld, cardW
             await noMaskedPrompt(paneId, lease.sighting.facts().cols, identity);
           }, () => {
             authorizePending(owner, paneId, lease);
+            requireSelection();
             if (row.withdrawn?.() || Date.now() - arrivedAt > (options.submitDeadlineMs ?? SUBMIT_DEADLINE_MS))
               throw new HerdrError("submit_timeout", "The message expired before delivery");
             committing(true, false, steerMark);
@@ -238,13 +245,14 @@ export function createPendingTextDispatch({ options, lastTyped, queueHeld, cardW
         throw new HerdrError("pending_wait", "The agent is working again; this message still waits for its next turn");
       }
       const allowed = (): boolean => {
-        try { authorizePending(owner, paneId, lease); return true; } catch { return false; }
+        try { authorizePending(owner, paneId, lease); requireSelection(); return true; } catch { return false; }
       };
       // asked by the first write too, as herdr's connection opens: one that opened past the deadline types nothing.
       // Once something is typed, the rest of the message and its Enter go.
       const inTime = (): boolean => Date.now() - arrivedAt <= (options.submitDeadlineMs ?? SUBMIT_DEADLINE_MS);
       const notTyped = (): void => {
         authorizePending(owner, paneId, lease);
+        requireSelection();
         if (!inTime()) throw new HerdrError("submit_timeout", "The pending message waited too long; nothing was typed");
       };
       // Pending input is a guarded literal paste + Enter, never Codex's native Tab queue.

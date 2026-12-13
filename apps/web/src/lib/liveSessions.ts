@@ -1,10 +1,16 @@
-import { paneSessionKey } from "../../../../packages/protocol/live-session.ts";
+import { OVIS_CODEX_SOURCE, paneSessionKey, sessionBinding } from "../../../../packages/protocol/live-session.ts";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 
 type ObservedPane = Pick<HerdrPane, "pane_id" | "agent" | "agent_session" | "cwd" | "foreground_cwd"> & Partial<Pick<HerdrPane, "terminal_id">>;
 type Roster = { id: string; snapshot: { herdr_lifetime?: string; panes: readonly ObservedPane[] } | null };
 
+export function codexTarget(pane: ObservedPane, lifetime?: string): string | null {
+  return pane.agent_session?.source === OVIS_CODEX_SOURCE ? sessionBinding(pane, lifetime) : null;
+}
+
 interface Scope {
+  codex: string | null;
+  codexThread: string | undefined;
   session: string;
   commands: string;
   named: boolean;
@@ -44,14 +50,25 @@ export function observePaneSessions(machines: readonly Roster[], readAfter?: num
     const panes = new Map<string, Scope>();
     for (const pane of snapshot.panes) {
       const session = `${snapshot.herdr_lifetime ?? ""}\u0000${paneSessionKey(pane)}`;
+      const codex = codexTarget(pane, snapshot.herdr_lifetime);
       panes.set(pane.pane_id, {
         session,
+        codex,
+        codexThread: codex === null ? undefined : pane.agent_session?.value,
         commands: `${session}\u0000${pane.foreground_cwd ?? pane.cwd ?? ""}`,
         named: Boolean(pane.agent_session?.value),
       });
     }
     scopes.set(id, panes);
   }
+}
+
+export function currentCodexTarget(paneId: string, machineId: string): string | null {
+  return scopes.get(machineId)?.get(paneId)?.codex ?? null;
+}
+
+export function currentCodexThread(paneId: string, machineId: string): string | undefined {
+  return scopes.get(machineId)?.get(paneId)?.codexThread;
 }
 
 export function paneCommandScope(paneId: string, machineId: string): string {

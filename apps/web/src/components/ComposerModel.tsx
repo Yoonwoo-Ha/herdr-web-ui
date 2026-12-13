@@ -69,65 +69,65 @@ export const CHANGE_DEADLINE_MS = 15_000;
  * agent has not answered within CHANGE_DEADLINE_MS is told as failed and read again; its answer, when it comes, still
  * stands.
  */
-export function usePaneModel(paneId: string, agent: string | null, metadata: ConversationMetadata | null | undefined, enabled: boolean, status: unknown) {
+export function usePaneModel(paneId: string, agent: string | null, metadata: ConversationMetadata | null | undefined, enabled: boolean, status: unknown, target: string | null = null) {
+  const scope = JSON.stringify([paneId, agent, target]);
   const { fetchPaneModel, changePaneModel } = useMachineApi();
   const t = useT();
-  const [lists, setLists] = useState<{ pane: string; agent: string | null; state: PaneModelState } | null>(null);
-  const [troubled, setTroubled] = useState<{ pane: string; agent: string | null; trouble: ModelTrouble } | null>(null);
+  const [lists, setLists] = useState<{ scope: string; state: PaneModelState } | null>(null);
+  const [troubled, setTroubled] = useState<{ scope: string; trouble: ModelTrouble } | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   /** what the agent answered the last change with; `model` is the model a change of model confirmed, kept through later changes of level, null before one */
   const [answered, setAnswered] = useState<{ effort: string | null; model: string | null; reported: string } | null>(null);
-  const reported = `${paneId}\0${agent ?? ""}\0${metadata?.model ?? ""}\0${metadata?.reasoning_effort ?? ""}`;
+  const reported = `${scope}\0${metadata?.model ?? ""}\0${metadata?.reasoning_effort ?? ""}`;
   const [again, setAgain] = useState(0);
   /** counts the changes sent: a read that went out before one would put back what the change replaced */
   const changes = useRef(0);
-  /** the pane and agent the pill shows now: a change's answer that comes back after either moved is not theirs */
-  const now = useRef({ paneId, agent });
-  now.current = { paneId, agent };
+  const now = useRef(scope);
+  now.current = scope;
   /** counts the changes the agent answered: a read that went out before one landed would put back what it replaced */
   const landed = useRef(0);
   // another pane or agent starts with nothing out: a change still out for the one before is no longer waited for
   useEffect(() => {
     changes.current += 1;
     setPhase({ kind: "idle" });
-  }, [paneId, agent]);
+  }, [scope]);
 
   useEffect(() => {
     if (!enabled) { setLists(null); setTroubled(null); return; }
     const controller = new AbortController();
     const sent = changes.current, seen = landed.current;
     fetchPaneModel(paneId, controller.signal).then(
-      (next) => { if (!controller.signal.aborted && sent === changes.current && seen === landed.current) { setLists({ pane: paneId, agent, state: next }); setTroubled(null); } },
+      (next) => { if (!controller.signal.aborted && sent === changes.current && seen === landed.current) { setLists({ scope, state: next }); setTroubled(null); } },
       (error: unknown) => {
         // a failed read that went out before a change, or before one landed, says nothing of what the change left
         if (controller.signal.aborted || sent !== changes.current || seen !== landed.current) return;
         const code = error instanceof ApiError ? error.code : null;
         if (code === "no_model_control" || code === "model_in_terminal") {
           setLists(null);
-          setTroubled(code === "model_in_terminal" ? { pane: paneId, agent, trouble: { kind: "terminal", reason: (error as ApiError).detail } } : null);
+          setTroubled(code === "model_in_terminal" ? { scope, trouble: { kind: "terminal", reason: (error as ApiError).detail } } : null);
           return;
         }
         const { message, detail } = userErrorMessage(error);
-        setTroubled({ pane: paneId, agent, trouble: { kind: "unread", reason: detail ?? message } });
+        setTroubled({ scope, trouble: { kind: "unread", reason: detail ?? message } });
       },
     );
     return () => controller.abort();
-  }, [fetchPaneModel, paneId, agent, enabled, reported, status, again]);
+  }, [fetchPaneModel, paneId, scope, enabled, reported, status, again]);
   // what one pane's agent listed is never another's
-  const state = lists !== null && lists.pane === paneId && lists.agent === agent ? lists.state : null;
-  const ours = troubled !== null && troubled.pane === paneId && troubled.agent === agent ? troubled.trouble : null;
+  const state = lists?.scope === scope ? lists.state : null;
+  const ours = troubled?.scope === scope ? troubled.trouble : null;
   // a failed read is trouble only while nothing of this agent was read: lists read before stand
   const trouble = ours?.kind === "unread" && state !== null ? null : ours;
 
   const change = (wanted: Change): void => {
     // one change at a time: a second choice made while the agent has not answered the first is not sent
-    if (state === null || phase.kind === "changing") return;
+    if (state === null || phase.kind === "changing" || now.current !== scope) return;
     setPhase({ kind: "changing", of: "model" in wanted ? "model" : "effort" });
     changes.current += 1;
     const mine = changes.current;
     // an answer that comes after the deadline, once a newer change went out, is that one's to tell no longer
     const superseded = () => changes.current !== mine;
-    const moved = () => now.current.paneId !== paneId || now.current.agent !== agent;
+    const moved = () => now.current !== scope;
     // the request is not cut (a write is never aborted here): the pill only stops waiting for it
     const late = window.setTimeout(() => {
       if (moved() || superseded()) return;
@@ -139,7 +139,7 @@ export function usePaneModel(paneId: string, agent: string | null, metadata: Con
       if (superseded()) return;
       if (moved()) { setPhase({ kind: "idle" }); return; }
       landed.current += 1;
-      setLists({ pane: paneId, agent, state: after });
+      setLists({ scope, state: after });
       const confirmed = conversationId(after.via, after.current.model);
       setAnswered((before) => ({ effort: after.current.effort, reported,
         model: "model" in wanted ? confirmed : before !== null && before.reported === reported && before.model !== null ? confirmed ?? before.model : null }));

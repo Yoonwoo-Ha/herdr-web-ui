@@ -119,6 +119,14 @@ describe("pending message ownership", () => {
     page.refresh("p");
     expect(page.read("p").map(({ id, state }) => [id, state])).toEqual([["asked", "uncertain"]]);
   });
+  it("restores the exact target of a saved held copy", () => {
+    const port = storage(), page = new PendingMessageStore(() => port);
+    page.publish("p", [{ ...requested("held"), agent_only: true, pending_target: "before-reload" }], [], "first");
+    page.suspendScope("first");
+    const saved = new PendingMessageStore(() => port).read("p")[0];
+    expect(saved).toMatchObject({ state: "held", pending_target: "before-reload", serverOwned: false });
+  });
+
   it("tells the two kinds of held copy apart by the bridge's reason: only the one its sender asked for is held on its saved copy's word", () => {
     const port = storage(), page = new PendingMessageStore(() => port);
     page.publish("p", [message("queued"), message("faulted", "held"), requested("asked")], [], "first");

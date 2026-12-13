@@ -12,6 +12,8 @@ import { composerDrafts } from "../lib/composerDraft.ts";
 import { MAX_COMPOSER_CHARS } from "../lib/compose.ts";
 import { formatChars } from "../lib/composerLength.ts";
 import { paneLifetimes } from "../lib/paneLifetime.ts";
+import { observePaneSessions, currentCodexTarget } from "../lib/liveSessions.ts";
+import { replyComments, replyCommentsKey } from "../lib/replyComments.ts";
 
 const pane = "paste-pane", draftKey = `ovis:composer-draft:${pane}`;
 const otherPane = "paste-other", otherKey = `ovis:composer-draft:${otherPane}`;
@@ -127,6 +129,7 @@ it("says to paste by hand where the clipboard cannot be read", async () => {
 it.each([
   ["another pane is shown", (base: ComposerProps) => <Composer {...base} paneId={otherPane} />, otherKey],
   ["the connection drops", (base: ComposerProps) => <Composer {...base} connected={false} />, draftKey],
+  ["Codex selects a conversation", (base: ComposerProps) => <Composer {...base} agent="codex" codexTarget="selected" />, draftKey],
   ["the box gets a draft", null, draftKey],
 ])("sends nothing when %s while the clipboard is read", async (_name, change, key) => {
   const sent: unknown[][] = [];
@@ -192,6 +195,56 @@ it("clears a sent paste with CRLF line breaks when an IME that changed nothing e
   await act(async () => { acknowledge(true); });
   expect(composerDrafts.read(draftKey).text).toBe("");
   expect(note()).toBeNull();
+});
+
+it("keeps reply comments with the Codex conversation they quote across a switch and a resume", async () => {
+  const sent: unknown[][] = [];
+  const render = (value: string, selection: string) => {
+    observePaneSessions([{ id: "local", snapshot: { herdr_lifetime: "runtime", panes: [
+      { pane_id: pane, terminal_id: "term", agent: "codex", agent_session: { agent: "codex", kind: "id", source: "ovis:codex", value, selection } },
+    ] } }]);
+    return page.render(<Composer {...props(sent)} agent="codex" codexTarget={currentCodexTarget(pane, "local")} />);
+  };
+  const key = replyCommentsKey(pane);
+  try {
+    await render("first", "1");
+    await act(async () => { replyComments.add(key, "first's reply", "my comment"); });
+    await render("second", "2");
+    await act(async () => { replyComments.add(key, "second's reply", "remove me"); });
+    await act(async () => page.one<HTMLButtonElement>(".reply-comments-clear").click());
+    const box = page.one<HTMLTextAreaElement>("textarea.composer-text");
+    await page.type(box, "for second");
+    await act(async () => page.one<HTMLButtonElement>(".composer-send").click());
+    expect(sent.map(call => call[0])).toEqual(["for second"]);
+    await render("first", "3");
+    await act(async () => page.one<HTMLButtonElement>(".composer-send").click());
+    expect(sent.map(call => call[0])).toEqual(["for second", "> first's reply\nmy comment"]);
+    expect(replyComments.read(key)).toEqual([]);
+  } finally {
+    await act(async () => { replyComments.clear(key); });
+    observePaneSessions([{ id: "local", snapshot: { panes: [] } }]);
+  }
+});
+
+it("withdraws a Send tap that was waiting for an IME commit when Codex switches conversations", async () => {
+  const sent: unknown[][] = [];
+  const render = (target: string) => page.render(<Composer {...props(sent)} agent="codex" codexTarget={target} />);
+  await render("first");
+  const box = page.one<HTMLTextAreaElement>("textarea.composer-text");
+  await page.type(box, "안녕");
+  await act(async () => {
+    box.dispatchEvent(new page.window.CompositionEvent("compositionstart", { bubbles: true }) as unknown as Event);
+    page.one<HTMLButtonElement>(".composer-send").click();
+  });
+  expect(sent).toEqual([]);
+  await render("resumed");
+  await act(async () => {
+    box.dispatchEvent(new page.window.CompositionEvent("compositionend", { bubbles: true }) as unknown as Event);
+  });
+  expect(sent).toEqual([]);
+  expect(composerDrafts.read(draftKey).text).toBe("안녕");
+  await act(async () => page.one<HTMLButtonElement>(".composer-send").click());
+  expect(sent.map((args) => args[0])).toEqual(["안녕"]);
 });
 
 // #5285: the prompt's frame is parsed before React takes the composer away for the masked field

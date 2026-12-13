@@ -63,6 +63,7 @@ export type SeenObserver = (address: string, turn: number, labels: Record<string
  */
 export interface AdapterOptions {
   otherMachine?: boolean;
+  codexSession?: (paneId: string, pid: number, argv: readonly string[]) => ReturnType<SessionOf>;
   /** the OpenCode sessions whose terminal title this is (opencode.ts `opencodeSessionsTitled`); unset, no OpenCode pane shows a session */
   opencodeTitled?: (terminalTitle: string) => readonly string[];
   /**
@@ -168,6 +169,11 @@ export function coreWire(hc: HcConnection, observeSeen?: SeenObserver, options: 
   };
   // the sessions a terminal named and those whose title it shows, decided in agent-identity.ts `paneSession`
   const sessionOf: SessionOf = (terminal) => {
+    const front = terminal.foreground;
+    if (!options.otherMachine && options.codexSession) {
+      const selected = options.codexSession(terminal.address, front?.pid ?? 0, front?.argv ?? []);
+      if (selected) return selected;
+    }
     const named = noteSession(terminal.address, terminal.status, terminal.records, terminal.labels);
     const titled = named.length === 0 || !terminal.title || !options.opencodeTitled ? [] : options.opencodeTitled(terminal.title);
     const untitledShown = named.length === 0 || terminal.title !== OPENCODE_UNTITLED_TITLE || !options.opencodeRoots || severalNamed.has(terminal.address) ? undefined : options.opencodeRoots(named, terminal.foreground?.pid ?? null);

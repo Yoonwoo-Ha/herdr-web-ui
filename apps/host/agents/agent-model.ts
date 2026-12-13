@@ -5,7 +5,7 @@ import type { PaneModelVia } from "../../../packages/protocol/pane-model.ts";
 import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
 import { servedConnection, type Connection } from "../approvals/codex.ts";
 import { paneGet } from "../herdr/client.ts";
-import { codexDisagrees } from "./codex/codex-send.ts";
+import { codexDisagrees, codexSelectionCurrent } from "./codex/codex-send.ts";
 import { AGENT_CHANGED, ModelChangeFailed, type ModelControl, type MayWrite } from "./common/model-control.ts";
 import { bridgeState, piForegroundBridge, type PiForegroundBridge } from "./pi/pi.ts";
 
@@ -67,7 +67,8 @@ export function codexModel(pane: HerdrPane, host: ModelHost): ModelControl | nul
   if (connection === null || threadId === undefined || codexDisagrees(pane, threadId)) return null;
   const launch = launches.get(connection) ?? crypto.randomUUID();
   launches.set(connection, launch);
-  const connected = () => !connection.closed && servedConnection(pane.pane_id) === connection && connection.status()?.threadId === threadId;
+  const connected = () => !connection.closed && servedConnection(pane.pane_id) === connection
+    && connection.status()?.threadId === threadId && codexSelectionCurrent(pane);
   const binding: Binding = {
     token: modelBinding(pane, "codex", launch, threadId),
     connected,

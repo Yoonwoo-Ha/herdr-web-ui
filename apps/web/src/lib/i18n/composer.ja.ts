@@ -7,6 +7,7 @@
  * Register and fixed terms follow ../i18n.ja.ts; a key another feature also uses goes there.
  */
 export const COMPOSER_JA: Record<string, string> = {
+  "This draft belongs to another Codex conversation. Switch back or edit it to send it here.": "この下書きは別の Codex の会話で作成されました。元の会話に戻るか、ここで送るには下書きを編集してください。",
   "Deny": "拒否",
   "Next question": "次の質問",
   "Edit queued message": "キュー内のメッセージを編集",
@@ -23,6 +24,7 @@ export const COMPOSER_JA: Record<string, string> = {
   "Not sent: the page that started this agent left before it was ready. Send it now or discard it.": "未送信: このエージェントを起動したページが準備完了前に閉じられました。今すぐ送信するか破棄してください。",
   "Not sent: something was typed in the terminal while omp was starting. Check its input line there, then send this message.": "未送信: omp の起動中にターミナルへ入力がありました。ターミナルの入力行を確認してから、このメッセージを送信してください。",
   "Not sent: the agent started for this message has ended. Review the message before sending it.": "未送信: このメッセージのために起動したエージェントは終了しました。送信する前にメッセージを確認してください。",
+  "This PC can't send to the selected Codex conversation. Your draft stayed here. Use the terminal.": "この PC から選択した Codex の会話に送信できません。下書きは残っています。ターミナルを使ってください。",
   "Not sent: the pane's terminal or agent session changed. Review the message before sending it again.": "未送信: ペインのターミナルまたはエージェントセッションが変わりました。再送信する前にメッセージを確認してください。",
   "Skip question": "質問をスキップ",
   "Submit ({n})": "送信 ({n})",

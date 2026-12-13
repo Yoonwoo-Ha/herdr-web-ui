@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, relative, sep } from "node:path";
 import { descendantProcesses, windowsProcessTable } from "../platform/windows-processes.ts";
-import { jobProcessesBelow } from "../platform/foreground-job.ts";
+import { jobProcessesBelow, linuxForegroundJob } from "../platform/foreground-job.ts";
 import { PAINT_END } from "./attach-session.ts";
 import { type HcConnection, HcError, HcReplyError } from "../../../packages/hc/connection.ts";
 import { foreignLayout, OVIS_LAYOUT_DOC, type PaneDirection } from "../../../packages/hc/layout-doc.ts";
@@ -30,6 +30,13 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
   const processTable = options.processTable ?? windowsProcessTable;
   /** A Windows pane's programs are read off this PC's process table, which says nothing of another machine's. */
   const programsUnseen = platform === "win32" && options.otherMachine === true;
+  const needsJob = (t: HcTerminal) => !options.otherMachine && platform === "linux" && t.state === "live"
+    && !t.foreground && t.status?.app === "codex" && t.pid != null;
+  function withJob(t: HcTerminal): HcTerminal {
+    if (!needsJob(t)) return t;
+    const foreground = linuxForegroundJob(t.pid!);
+    return foreground ? { ...t, foreground } : t;
+  }
   /** Where a shell starts in place of `folder`: hc refuses a folder since removed (a deleted worktree) with `spawn_failed`, so this PC's home instead; another machine's folders are not on this disk, so they go as they are. */
   const startFolder = (folder: string | undefined): string | undefined => options.otherMachine ? folder : (folder && existsSync(folder) ? folder : homedir());
 
@@ -111,7 +118,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
       firstTurn, sessionOf, host: coreHost(options.otherMachine, platform),
       shown: (terminals) => {
         forgetTurns(new Set(terminals.map((terminal) => terminal.address)));
-        return terminals;
+        return options.codexSession && terminals.some(needsJob) ? terminals.map(withJob) : terminals;
       },
     });
     const gitIds = new Map<string, string | null>();
@@ -447,7 +454,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
       const paneId = paneIdOf(params);
       // another machine's pids name nothing here: a reader must not take one of this PC's processes for it, nor fetch terminal.get over SSH only to discard it
       if (options.otherMachine) return { type: "pane_process_info", process_info: { pane_id: paneId, shell_pid: null, foreground_process_group_id: null, foreground_processes: [] } };
-      const found = await terminal(paneId);
+      const found = withJob(await terminal(paneId));
       // a template's program runs below the shell hc names in front: read the rest of that job (#4052)
       const job = runsCommandString(found.foreground) ? await jobProcessesBelow(found.foreground.pid) : null;
       return { type: "pane_process_info", process_info: processInfoOf(found, job) };
@@ -546,7 +553,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
       let left = false;
       for (;;) {
         // a table that could not be read answers neither way
-        const record = await terminal(paneId);
+        const record = withJob(await terminal(paneId));
         const programs = await running(record, Math.max(500, deadline - Date.now()));
         if (programs?.length) {
           const installedHermes = kind === "hermes" && platform !== "win32" && isHermesInstalledLauncher(record.foreground?.argv ?? []);

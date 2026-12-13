@@ -151,7 +151,7 @@ for (const method of ["call", "open"] as const) {
     }
   });
 }
-async function setup(terminals: HcTerminal[], extra: Record<string, Handler> = {}, observeSeen?: SeenObserver, machine?: string, pc: Pick<AdapterOptions, "platform" | "processTable" | "terminalEnv" | "opencodeRoots" | "opencodeTitled"> = {}) {
+async function setup(terminals: HcTerminal[], extra: Record<string, Handler> = {}, observeSeen?: SeenObserver, machine?: string, pc: Pick<AdapterOptions, "platform" | "processTable" | "terminalEnv" | "opencodeRoots" | "opencodeTitled" | "codexSession"> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "ovis-hc-"));
   const socket = join(dir, "herdr.sock");
   const cores: FakeCore[] = [];
@@ -874,6 +874,22 @@ it("asks for a fresh snapshot when a report's kind, message or progress changes,
     expect((await sessionSnapshot(socket)).panes[0]!.agent_status).toBe("done");
     t1.labels = { "herdr.seen": "3" };
     expect((await sessionSnapshot(socket)).panes[0]!.agent_status).toBe("idle");
+  });
+
+  it("publishes the local Codex selection to the roster and pane reads only for its foreground job", async () => {
+    const status = { app: "codex", state: "idle" };
+    const front = { pid: 123, name: "codex", argv: ["codex", "--remote", "unix:///example"] };
+    const t1 = terminal("t1", { status, foreground: front });
+    const t2 = terminal("t2", { status, foreground: { ...front, pid: 124 } });
+    const selection = { agent: "codex", kind: "id", source: "ovis:codex", value: "thread", selection: "fresh" };
+    const { socket } = await setup([t1, t2], {}, undefined, undefined, {
+      codexSession: (id, pid, argv) => id === "t1" && pid === front.pid && argv[2] === front.argv[2] ? selection : null,
+    });
+    const sessions = async () => (await sessionSnapshot(socket)).panes.map(p => p.agent_session ?? null);
+    expect(await sessions()).toEqual([selection, null]);
+    expect((await paneGet("t1", socket)).agent_session).toEqual(selection);
+    t1.foreground = { ...front, pid: 125 };
+    expect(await sessions()).toEqual([null, null]);
   });
 
   it("binds an OpenCode pane to the named session its terminal title shows, through rest, a background tab, a switch and its exit", async () => {

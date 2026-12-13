@@ -50,6 +50,28 @@ describe("conversation polling", () => {
     }
   });
 
+  it.each(["after-resume", null])("drops an earlier Codex page after selecting %s without a pane move", async (selection) => {
+    const pane = "same-codex";
+    const roster = (token: string | null) => observePaneSessions([{ id: "local", snapshot: { herdr_lifetime: "runtime", panes: [
+      { pane_id: pane, terminal_id: "term", agent: "codex", agent_session: token === null ? null
+        : { agent: "codex", kind: "id", source: "ovis:codex", value: "thread-a", selection: token } },
+    ] } }], paneSessionEvents());
+    const held = Promise.withResolvers<void>();
+    globalThis.fetch = (async (url: string) => {
+      if (url.includes("before=")) await held.promise;
+      return Response.json({ source: "codex-transcript", history_id: "thread-a", turns: [] }, { headers: { etag: '"page"' } });
+    }) as typeof fetch;
+    roster("initial");
+    const shown = await fetchPaneConversation(pane);
+    const previous = fetchPaneConversation(pane, "local", { before: "thread-a:10" });
+    roster("initial");
+    expect(peekPaneConversation(pane)).toBe(shown);
+    roster(selection);
+    held.resolve();
+    await expect(previous).rejects.toMatchObject({ name: "AbortError" });
+    expect(peekPaneConversation(pane)).toBeUndefined();
+  });
+
   it("echoes displayed history, retains it on a retryable read, and forgets it on a rejected history", async () => {
     const requests: { history: string | null; etag: string | null }[] = [];
     let status = 200;

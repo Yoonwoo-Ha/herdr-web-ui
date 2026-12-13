@@ -7,6 +7,8 @@ import { claudeMainAtRest } from "./compose.ts";
 import { inputRowState, readScreen, readScreenLines } from "./inputRow.ts";
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
 import { PendingMessageStore, pendingMessages } from "./pendingMessages.ts";
+import { sessionBinding } from "../../../../packages/protocol/live-session.ts";
+import { observePaneSessions } from "./liveSessions.ts";
 import { paneLifetimes } from "./paneLifetime.ts";
 import { composerDrafts } from "./composerDraft.ts";
 import { useComposerSends, type ComposerSendsDeps } from "./useComposerSends.ts";
@@ -43,6 +45,49 @@ function sends(pane: string, answer: SubmitResult, shown: string[], extra: Parti
   renderToStaticMarkup(createElement(Composer));
   return actions;
 }
+
+it("targets native and pending sends to the selected Codex thread and ignores old receipts on resume", async () => {
+  const pane = "codex-target", shown: string[] = [];
+  const observe = (selection: string) => {
+    const item = { pane_id: pane, terminal_id: "term", agent: "codex", agent_session: { agent: "codex", kind: "id", source: "ovis:codex", value: "thread", selection } };
+    observePaneSessions([{ id: "local", snapshot: { herdr_lifetime: "runtime", panes: [item] } }]);
+    return sessionBinding(item, "runtime");
+  };
+  const target = observe("first");
+  if (!target) throw new Error("Missing target for a confirmed Codex selection");
+  const calls: [string, SubmitDelivery, string | undefined][] = [];
+  const late = Promise.withResolvers<SubmitResult>();
+  const make = (agentStatus: "idle" | "working") => sends(pane, { ok: true }, shown, {
+    agent: "codex", agentStatus, codexTarget: target, settings: { autoSendQueued: true },
+    submitComposerMessage: (text, delivery, _clear, _anyway, _id, _generation, _agentOnly, _hold, _command, selection) => {
+      calls.push([text, delivery, selection?.expectedTarget]);
+      return text === "late" ? late.promise : Promise.resolve({ ok: false, code: "session_target_unsupported", message: "no target" });
+    },
+  });
+  try {
+    const idle = make("idle");
+    expect(await idle.composerSend("hello")).toContain("terminal");
+    await idle.composerSend("/plan");
+    await idle.composerSend("/plan later");
+    await idle.composerSend("/new");
+    await idle.composerSend("see @file");
+    await idle.composerSend("draft", "draft");
+    await idle.composerSend("hold", undefined, false, false, false, true);
+    await make("working").composerSend("queue");
+    await make("working").composerSend("see @file");
+    const pending = idle.composerSend("late");
+    observe("resumed");
+    late.resolve({ ok: true });
+    expect(await pending).toBe(true);
+    expect(await idle.composerSend("stale")).not.toBe(true);
+    expect(shown).toEqual([]);
+    expect(calls).toEqual([
+      ["hello", "immediate", target], ["/plan", "immediate", target], ["/plan later", "immediate", undefined],
+      ["/new", "immediate", undefined], ["see @file", "immediate", undefined], ["draft", "immediate", undefined],
+      ["hold", "hold", target], ["queue", "queue", target], ["see @file", "queue", target], ["late", "immediate", target],
+    ]);
+  } finally { observePaneSessions([{ id: "local", snapshot: { panes: [] } }]); }
+});
 
 it("an offline uncertain display dismissal sends no pending action, submit or draft restore", async () => {
   const connected = false;

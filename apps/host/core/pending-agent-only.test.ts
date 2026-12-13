@@ -53,6 +53,17 @@ function delivery(foreground: { pid: number; name: string; argv0?: string; argv?
   return { writes, submitted, submit, sendNow, result, front, count, setStatus, hooks, pane, frames, screen: (text: string) => { screen = text; }, settled: () => tail };
 }
 
+it("refuses malformed pending targets and targets on the wrong delivery path", async () => {
+  const d = delivery({ pid: 41001, name: "codex" }, "idle");
+  for (const [index, extra] of [{ agent_only: undefined }, { delivery: "immediate" }, { pending_target: {} }, { pending_target: "" },
+    { expected_target: "immediate" }].entries()) {
+    await d.submit(index, "hold", undefined, { pending_target: "target", ...extra });
+    expect(d.result("submit-result", index)).toMatchObject({ ok: false, code: "invalid_delivery" });
+  }
+  expect(d.submitted).toEqual([]);
+  expect(d.writes).toEqual([]);
+});
+
 it("refuses a target on any path that cannot check it at delivery", async () => {
   const d = delivery({ pid: 41001, name: "codex" }, "idle");
   for (const [index, extra] of [{ agent_only: undefined }, { delivery: "hold" }, { delivery: "queue" },

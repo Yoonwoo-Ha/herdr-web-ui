@@ -46,8 +46,8 @@ describe("the composer's model switch", () => {
   let breaks: boolean;
   let reads: number;
 
-  function Pill({ kind, status }: { kind: string; status: string }) {
-    const control = usePaneModel(PANE, kind, reports, true, status);
+  function Pill({ kind, status, target }: { kind: string; status: string; target?: string | null }) {
+    const control = usePaneModel(PANE, kind, reports, true, status, target);
     return <ModelSwitch control={control}>{`${control.shown.model ?? "none"} ${control.shown.effort ?? "none"}`}</ModelSwitch>;
   }
 
@@ -194,6 +194,28 @@ describe("the composer's model switch", () => {
     // the pill handles the failed read on the very promise it was handed, before this catch runs
     await act(async () => { await (read.mock.results[0]!.value as Promise<unknown>).catch(() => {}); });
     expect(switches()).toBe(1);
+  });
+
+  it.each(["selection-2", null])("closes the old Codex picker and drops late reads when the selection becomes %s", async (target) => {
+    const showSelection = (target: string | null, status = "idle") => page.render(
+      <SettingsProvider><Pill kind="codex" status={status} target={target} /></SettingsProvider>,
+    );
+    await showSelection("selection-1");
+    await press(pill());
+    expect(models().length).toBeGreaterThan(1);
+    const old = Promise.withResolvers<void>();
+    readHolds = old.promise;
+    await showSelection("selection-1", "done");
+    const fresh = Promise.withResolvers<void>();
+    readHolds = fresh.promise;
+    agent = { ...agent, current: { model: "sonnet", effort: "low" } };
+    await showSelection(target, "done");
+    expect(menu() === null).toBe(true);
+    expect(switches()).toBe(0);
+    await act(async () => fresh.resolve());
+    await act(async () => old.resolve());
+    expect(pill().textContent).toBe("sonnet low");
+    expect(changes).toBe(0);
   });
 
   it("shows nothing of what one agent answered once the pane runs another agent", async () => {

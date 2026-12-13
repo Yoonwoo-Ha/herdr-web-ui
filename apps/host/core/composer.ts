@@ -1,4 +1,4 @@
-import { agentSessionKey, sessionBinding } from "../../../packages/protocol/live-session.ts";
+import { agentSessionKey, OVIS_CODEX_SOURCE, sessionBinding } from "../../../packages/protocol/live-session.ts";
 import { withoutTrailingBreaks } from "../../../packages/protocol/launch-rules.ts";
 import { stripVTControlCharacters } from "node:util";
 import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
@@ -9,6 +9,7 @@ import { ovisWriter, type Writer, admitted, inputController } from "../terminal/
 import { mirrorInput } from "../terminal/mirror-input.ts";
 import { closeMention } from "../agents/common/command-driver.ts";
 import { agentDriver } from "../agents/agent-driver.ts";
+import { codexSelectionCurrent } from "../agents/codex/codex-send.ts";
 import { resolveAgent, typingRoots } from "../agents/common/pane-context.ts";
 import { paneAgentOf } from "../panes/pane-agent.ts";
 import { claudeProcesses } from "../panes/transcript-claude.ts";
@@ -179,6 +180,7 @@ async function paneRootsAs(pane: HerdrPane | undefined, kind: string): Promise<A
 export const pendingIdentity = (pane: HerdrPane): PendingIdentity => ({
   agent: resolveAgent(pane).agent, terminalId: pane.terminal_id,
   session: agentSessionKey(pane.agent_session),
+  codexSelection: pane.agent_session?.source === OVIS_CODEX_SOURCE ? pane.agent_session.selection : undefined,
 });
 
 export const pendingText = (text: string): string => {
@@ -500,7 +502,7 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
       afterWriteFailure, writer = ovisWriter("composer"), expectedTarget } = submission;
     ({ text, payload } = submitFraming(text, payload, fromTerminal));
     const requireTarget = (pane: HerdrPane | undefined) => {
-      if (expectedTarget !== undefined && (!pane || sessionBinding(pane, currentLifetime?.()) !== expectedTarget)) {
+      if (expectedTarget !== undefined && (!pane || sessionBinding(pane, currentLifetime?.()) !== expectedTarget || !codexSelectionCurrent(pane))) {
         throw new HerdrError("pending_target_changed", "The pane changed. Check the agent session before sending.");
       }
     };

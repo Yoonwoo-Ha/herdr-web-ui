@@ -3879,6 +3879,90 @@ it("an observing connection and a liveness probe never carry an insert", async (
   } finally { client.close(); }
 });
 
+it.each([[], ["submit"], ["submit", "agent-only"]].map((features) => ({ features })))("never types a targeted send on a bridge without the required features ($features)", async ({ features }) => {
+  const client = new HerdrSocket("ws://test/ws");
+  try {
+    client.connect();
+    const socket = FakeSocket.last;
+    socket.open();
+    socket.receive(snapshot(features));
+    const result = await client.submit("w1:p1", "hello", "hello", false, "immediate", undefined, false, undefined, undefined, false, false,
+      undefined, undefined, { expectedTarget: "selected", current: () => true });
+    expect(result).toMatchObject({ ok: false, code: "session_target_unsupported" });
+    expect(submissions(socket)).toEqual([]);
+  } finally { client.close(); }
+});
+
+it.each(["queue", "hold"] as const)("negotiates the selection guard for a Codex %s separately from immediate delivery", async delivery => {
+  const client = new HerdrSocket("ws://test/ws");
+  try {
+    client.connect();
+    const socket = FakeSocket.last;
+    socket.open();
+    const features = ["submit", "agent-only", "pending-input", "pending-hold", "session-target"];
+    socket.receive(snapshot(features));
+    const send = () => client.submit("w1:p1", "hello", "hello", false, delivery, undefined, false, undefined, undefined, false, false,
+      undefined, undefined, { expectedTarget: "selected", current: () => true });
+    expect(await send()).toMatchObject({ ok: false, code: "session_target_unsupported" });
+    expect(submissions(socket)).toEqual([]);
+    const next = reconnectSocket(client, socket);
+    next.receive(snapshot([...features, "pending-target"]));
+    const frame = next.nextSubmission();
+    const sent = send();
+    const request = await frame;
+    expect(request).toMatchObject({ type: "submit", delivery, agent_only: true, pending_target: "selected" });
+    expect(request).not.toHaveProperty("expected_target");
+    next.receive({ type: "submit-result", id: request.id, pane_id: "w1:p1", ok: false, code: "pending_target_changed" });
+    expect(await sent).toMatchObject({ ok: false, code: "pending_target_changed" });
+    expect(submissions(next)).toHaveLength(1);
+  } finally { client.close(); }
+});
+
+it("resends a held copy on a new connection only with its saved target", async () => {
+  const client = new HerdrSocket("ws://test/ws");
+  try {
+    client.connect();
+    const socket = FakeSocket.last;
+    socket.open();
+    socket.receive(snapshot(["submit", "agent-only", "pending-input", "pending-hold", "pending-target"]));
+    const frame = socket.nextSubmission();
+    const sent = client.submit("w1:p1", "old", "old", false, "immediate", undefined, false, "held-1", 0, true, false,
+      undefined, undefined, { expectedTarget: "original", current: () => true });
+    const request = await frame;
+    expect(request).toMatchObject({ resend_id: "held-1", pending_target: "original", agent_only: true });
+    expect(request).not.toHaveProperty("expected_target");
+    socket.receive({ type: "submit-result", id: request.id, pane_id: "w1:p1", ok: false, code: "pending_target_changed" });
+    expect(await sent).toMatchObject({ ok: false, code: "pending_target_changed" });
+    expect(submissions(socket)).toHaveLength(1);
+  } finally { client.close(); }
+});
+
+it("checks the selection after the socket wait and never replays a targeted message after disconnect", async () => {
+  const client = new HerdrSocket("ws://test/ws");
+  try {
+    client.connect();
+    const socket = FakeSocket.last;
+    socket.open();
+    let selected = "first";
+    const send = (expectedTarget: string) => client.submit("w1:p1", "hello", "hello", false, "immediate", undefined, false, undefined, undefined, false, false,
+      "5d97cee1-9c53-4a04-909e-2b57417d5f43", undefined, { expectedTarget, current: () => expectedTarget === selected });
+    const waiting = send(selected);
+    selected = "second";
+    const features = ["submit", "agent-only", "session-target"];
+    socket.receive(snapshot(features));
+    expect(await waiting).toMatchObject({ ok: false, code: "pending_target_changed" });
+    expect(submissions(socket)).toEqual([]);
+    const next = socket.nextSubmission();
+    const sent = send(selected);
+    expect(await next).toMatchObject({ type: "submit", agent_only: true, expected_target: "second", command_key: "5d97cee1-9c53-4a04-909e-2b57417d5f43" });
+    const replacement = reconnectSocket(client, socket);
+    replacement.receive(snapshot(features));
+    expect(await sent).toMatchObject({ ok: false, code: "disconnected" });
+    expect(submissions(socket)).toHaveLength(1);
+    expect(submissions(replacement)).toEqual([]);
+  } finally { client.close(); }
+});
+
 // #511: a message for an agent alone goes only to a bridge that refuses it where no agent runs
 it("refuses an agent-only message on a bridge without agent-only, and names it where the bridge has it", async () => {
   for (const features of [["submit"], ["submit", "agent-only"]]) {

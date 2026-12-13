@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ComposerDraftStore, composerDrafts, SEND_LEASE_MS, storageEventDraft } from "./composerDraft.ts";
 import { PendingMessageStore, pendingMessages } from "./pendingMessages.ts";
 import { paneLifetimes } from "./paneLifetime.ts";
+import { observePaneSessions } from "./liveSessions.ts";
 import { useComposerSends, type ComposerSendsDeps } from "./useComposerSends.ts";
 import type { ServerMessage } from "../../../../packages/protocol/protocol.ts";
 import type { HerdrSocket, SubmitResult } from "./ws.ts";
@@ -13,6 +14,59 @@ function fixture() {
   const storage = { getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => { data.set(key, value); }, removeItem: (key: string) => { data.delete(key); } };
   return { data, storage, store: new ComposerDraftStore(() => storage) };
 }
+it("keeps a draft held if storage only saved the new Codex origin before the page closed", () => {
+  const { data, storage, store } = fixture();
+  const key = "ovis:composer-draft:local-incomplete";
+  const observe = (value: string) => observePaneSessions([{ id: "local", snapshot: {
+    herdr_lifetime: "runtime", panes: [{ pane_id: "local-incomplete", terminal_id: "term", agent: "codex",
+      agent_session: { agent: "codex", kind: "id", source: "ovis:codex", value, selection: value } }],
+  } }]);
+  try {
+    observe("a");
+    store.set(key, "original", "box");
+    observe("b");
+    store.set(key, "edited", "box");
+    data.set(key, "original");
+    const reloaded = new ComposerDraftStore(() => storage);
+    expect(reloaded.read(key).text).toBe("original");
+    expect(reloaded.claim(key, "original")).toBe(false);
+    reloaded.set(key, "explicit edit", "box");
+    expect(reloaded.claim(key, "explicit edit")).toBe(true);
+    reloaded.end(key);
+  } finally { observePaneSessions([{ id: "local", snapshot: { panes: [] } }]); }
+});
+
+it("restores a Codex draft and its receipt key only to the same thread until edited", () => {
+  const { store, storage } = fixture();
+  const key = "ovis:composer-draft:local-codex";
+  const observe = (value: string, selection: string) => observePaneSessions([{ id: "local", snapshot: {
+    herdr_lifetime: "runtime", panes: [{ pane_id: "local-codex", terminal_id: "term", agent: "codex",
+      agent_session: { agent: "codex", kind: "id", source: "ovis:codex", value, selection } }],
+  } }]);
+  try {
+    observe("a", "first");
+    store.set(key, "continue", "box");
+    expect(store.claim(key, "continue")).toBe(true);
+    const command = store.commandKey(key, "continue");
+    store.end(key);
+    observe("b", "second");
+    const other = new ComposerDraftStore(() => storage);
+    expect(other.claim(key, "continue")).toBe(false);
+    expect(other.read(key).text).toBe("continue");
+    observe("a", "resumed");
+    expect(other.claim(key, "continue")).toBe(true);
+    expect(other.commandKey(key, "continue")).toBe(command);
+    other.end(key);
+    observe("b", "third");
+    other.set(key, "continue here", "box");
+    expect(other.claim(key, "continue here")).toBe(true);
+    expect(other.commandKey(key, "continue here")).not.toBe(command);
+    other.end(key);
+    observe("a", "fourth");
+    expect(store.claim(key, "continue here")).toBe(false);
+  } finally { observePaneSessions([{ id: "local", snapshot: { panes: [] } }]); }
+});
+
 it("can claim and key a draft on HTTP without crypto.randomUUID", () => {
   const { store } = fixture();
   store.set("p", "continue", "replace");

@@ -150,6 +150,7 @@ export class PendingMessageStore {
           ...(heldByRequest ? { heldByRequest: true as const } : {}),
           ...(typeof message.resendGeneration === "number" && Number.isSafeInteger(message.resendGeneration) && message.resendGeneration >= 0 ? { resendGeneration: message.resendGeneration } : {}),
           ...(message.resendInFlight === true ? { resendInFlight: true as const } : {}), ...(restoredError ? { error: restoredError } : {}),
+          ...(typeof message.pending_target === "string" ? { pending_target: message.pending_target } : {}),
           ...(message.agent_only === true ? { agent_only: true as const } : {}), serverOwned: false }];
       });
     } catch { return []; }

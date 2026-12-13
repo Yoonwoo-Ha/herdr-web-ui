@@ -1,4 +1,4 @@
-import { beginSessionMove, namesSession, paneKey, sessionNow } from "./liveSessions.ts";
+import { beginSessionMove, currentCodexTarget, namesSession, paneKey, sessionNow } from "./liveSessions.ts";
 import type { SeenFinish, SeenPresentation } from "../../../../packages/protocol/seen.ts";
 import { resumeConnectionTraces } from "./connectionTrace.ts";
 import type { SystemReport } from "../../../../packages/protocol/system.ts";
@@ -260,6 +260,7 @@ async function readPaneConversation(paneId: string, machineId: string, page: Con
   const url = conversationUrl(paneId, machineId, page);
   const pane = paneKey(paneId, machineId);
   const session = sessionNow(pane);
+  const codex = currentCodexTarget(paneId, machineId);
   const polled = page.before === undefined;
   const pressed = polled ? pressReads.get(url) : undefined;
   if (pressed !== undefined) {
@@ -305,6 +306,7 @@ async function readPaneConversation(paneId: string, machineId: string, page: Con
   const ownsUrl = polled && lastNewestRead.get(url) === read;
   if (ownsUrl) lastNewestRead.delete(url);
   if (page.signal?.aborted) throw page.signal.reason ?? new DOMException("The read was cancelled.", "AbortError");
+  if (codex !== currentCodexTarget(paneId, machineId)) throw new DOMException("The Codex conversation changed.", "AbortError");
   if (sessionNow(pane) !== session) return polled && !retried ? readPaneConversation(paneId, machineId, { prompts: page.prompts, fresh: true, signal: page.signal }, true) : body;
   if (polled && !ownsUrl) return body;
   if (response.status === 304 && known) {

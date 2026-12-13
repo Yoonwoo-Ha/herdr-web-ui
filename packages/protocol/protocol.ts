@@ -7,8 +7,7 @@ export type { PcLinks } from "./pc-links.ts";
  * The runtime's wire types (panes, tabs, workspaces, agents, the session snapshot)
  * are Ovis's own, in ./runtime-api.ts, and re-exported below. Legacy herdr's are
  * generated from its schema into apps/host/herdr/legacy/herdr-api.generated.ts and
- * held equal to them there, so a herdr upgrade that changes one shows up as a failing
- * check instead of types that quietly disagree with the server.
+ * checked against them there, apart from the optional selection nonce Ovis adds to agent sessions.
  *
  * HTTP responses and successful WebSocket handshakes carry X-Request-Id, a fresh
  * server UUID. A client's optional X-Request-Id (1-64 ASCII letters, digits, dot,

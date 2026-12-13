@@ -93,6 +93,25 @@ if (next && choices.binding) {
 A stale pick fails with HTTP 409. Refresh the choices before trying again. Older clients
 can still submit a model or effort without a binding.
 
+## Follow Codex in an interactive shell
+
+Set `OVIS_CODEX_SHELL=1` in the environment of the Ovis host to try direct Codex launches.
+Open a new local Bash or zsh terminal on herdr-core and run `codex`. Existing shells keep their
+original setup. Ovis leaves the user's startup files, aliases, and shell functions alone.
+An unsupported Codex version, an unrecognized argument, a redirected command, or a shell
+that replaces the startup hook can still run Codex without this integration.
+
+For a supported launch, the terminal runs a private Codex app server and a local helper.
+The helper observes which conversation the terminal actually selects, including after
+`/new` and `/resume`. It keeps the current thread ID and a selection token in the launch's
+private temporary directory. It stores no prompts or replies there. The launcher removes
+that directory when the terminal program exits.
+
+Use the complete `target` from `sessions.list()`. A return to the same conversation can
+give it a new target. After a switch, discard old choices, fetch the current prompt, and
+confirm the intended recipient before sending again. If the host cannot confirm the
+selection, use Terminal. A visible transcript alone cannot authorize a targeted send.
+
 ## Answer a question in Chat
 
 Run `ovis sdk call sessions.prompt --pane-id w1:p1` to read the current card.

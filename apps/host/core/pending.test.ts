@@ -243,6 +243,25 @@ it.each(["same draft", "bridge", "edited draft", "legacy frame", "different devi
     } finally { clock.mockRestore(); }
   });
 
+it("replays a targeted chat send only for the same selection after reconnect", async () => {
+  processes.set("p", { shell_pid: 41000, foreground_processes: [{ pid: 41001, name: "codex", argv: ["codex"] }] });
+  const bridge = heldCopyBridge();
+  const first = bridge.tab();
+  const frame = { type: "submit" as const, command_key: crypto.randomUUID(), pane_id: "p", text: "continue", payload: "continue", agent_only: true as const };
+  const selected = { ...frame, expected_target: "first selection" };
+  await bridge.delivery.pendingFrames.submit(first, { ...selected, id: 1 });
+  expect(bridge.answer(first, 1)).toMatchObject({ ok: true });
+  bridge.clients.delete(first);
+  bridge.delivery.closeConnection(first);
+  const next = bridge.tab();
+  await bridge.delivery.pendingFrames.submit(next, { ...selected, id: 2 });
+  expect(bridge.answer(next, 2)).toMatchObject({ ok: true, replayed: true });
+  await bridge.delivery.pendingFrames.submit(next, { ...frame, expected_target: "later selection", id: 3 });
+  await bridge.delivery.pendingFrames.submit(next, { ...frame, id: 4 });
+  for (const id of [3, 4]) expect(bridge.answer(next, id)).toMatchObject({ ok: false, code: "invalid_submit_id" });
+  expect(bridge.typed).toEqual(["p"]);
+});
+
 it("replays a held draft's acceptance, not its input or its lease, when the retry asks for immediate delivery", async () => {
   const screen = spyOn(herdr, "paneRead").mockResolvedValue({ format: "text", source: "detection", pane_id: "p", tab_id: "t", workspace_id: "w", revision: 1, text: "", truncated: false });
   try {

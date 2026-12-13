@@ -10,6 +10,7 @@ import type { StillOpen } from "./paneTerminalShared.ts";
 export interface ChatCallbacksDeps {
   activeRef: MutableRefObject<boolean>;
   agentStatus: AgentStatus | undefined;
+  codexTarget: string | null;
   chatHistoryRef: MutableRefObject<{ pane: string; history: string | undefined } | null>;
   chatViewRef: MutableRefObject<boolean>;
   findOpenRef: MutableRefObject<boolean>;
@@ -23,7 +24,7 @@ export interface ChatCallbacksDeps {
 }
 
 export function useChatCallbacks(deps: ChatCallbacksDeps) {
-  const { activeRef, agentStatus, chatHistoryRef, chatViewRef, findOpenRef, machineId, pendingOpenRef, setStillOpen, socketRef, stackRef, stillOpenRef, undecidedOpenRef } = deps;
+  const { activeRef, agentStatus, codexTarget, chatHistoryRef, chatViewRef, findOpenRef, machineId, pendingOpenRef, setStillOpen, socketRef, stackRef, stillOpenRef, undecidedOpenRef } = deps;
   // an older bridge pushes no transcript changes: the chat reads at the former 2s cadence
   const [conversationPushes, setConversationPushes] = useState(false);
   const onConversationWatch = useCallback((pane: string, enabled: boolean) => {
@@ -39,7 +40,8 @@ export function useChatCallbacks(deps: ChatCallbacksDeps) {
   }, []);
   const [chatSent, setChatSent] = useState(0);
   const [chatUnsent, setChatUnsent] = useState(0);
-  const [chatMetadata, setChatMetadata] = useState<{ pane: string; value: ConversationMetadata | null } | null>(null);
+  const [metadata, setChatMetadata] = useState<{ pane: string; target: string | null; value: ConversationMetadata | null } | null>(null);
+  const chatMetadata = metadata?.target === codexTarget ? metadata : null;
   const [, redrawGreeting] = useReducer((count: number) => count + 1, 0);
   const onChatRead = useCallback((pane: string, read: ChatRead | null) => {
     if (read !== null) {
@@ -59,7 +61,8 @@ export function useChatCallbacks(deps: ChatCallbacksDeps) {
   }, [machineId, setStillOpen]);
   const [greetingRoom, setGreetingRoom] = useState(true);
   const greetingRef = useRef<HTMLDivElement | null>(null);
-  const [chatPrompt, setChatPrompt] = useState<{ pane: string; value: InteractivePrompt; answered: boolean } | null>(null);
+  const [prompt, setChatPrompt] = useState<{ pane: string; target: string | null; value: InteractivePrompt; answered: boolean } | null>(null);
+  const chatPrompt = prompt?.target === codexTarget ? prompt : null;
   const [promptRefresh, setPromptRefresh] = useState(0);
   const [chatSuggestion, setChatSuggestion] = useState<{ pane: string; value: string } | null>(null);
   const onChatSuggestion = useCallback((pane: string, value: string | null) => {
@@ -82,25 +85,25 @@ export function useChatCallbacks(deps: ChatCallbacksDeps) {
     setPendingAnswer((current) => current?.pane === pane && (promptId === undefined || current.promptId === promptId) ? null : current);
   }, []);
   const onChatPrompt = useCallback((pane: string, value: InteractivePrompt | null, answered = false) => {
-    setChatPrompt((current) => value !== null ? { pane, value, answered } : current?.pane === pane ? null : current);
+    setChatPrompt((current) => value !== null ? { pane, target: codexTarget, value, answered } : current?.pane === pane ? null : current);
     // a typed pick belongs to the prompt it was typed for: once that prompt changes or goes
     // away (a tap in the card, an answer in the terminal), the same question asked again
     // later opens clean, not with the old pick waiting one tap from Confirm
     setPendingAnswer((current) => current?.pane === pane && current.promptId !== value?.id ? null : current);
-  }, []);
+  }, [codexTarget]);
   // back at work, the agent has had its answer, maybe from the terminal: the same prompt asked
   // again before the chat's next read must not bring the pick back either
   useEffect(() => {
     if (agentStatus === "working") setPendingAnswer(null);
   }, [agentStatus]);
   const onChatMetadata = useCallback((pane: string, value: ConversationMetadata | null) => {
-    setChatMetadata((previous) => previous?.pane === pane && previous.value?.model === value?.model
+    setChatMetadata((previous) => previous?.pane === pane && previous.target === codexTarget && previous.value?.model === value?.model
       && previous.value?.reasoning_effort === value?.reasoning_effort
       && previous.value?.provider === value?.provider
       && previous.value?.permission_mode === value?.permission_mode
       && previous.value?.context?.used === value?.context?.used
-      && previous.value?.context?.window === value?.context?.window ? previous : { pane, value });
-  }, []);
+      && previous.value?.context?.window === value?.context?.window ? previous : { pane, target: codexTarget, value });
+  }, [codexTarget]);
 
   return { conversationPushes, setConversationPushes, onConversationWatch, chatOutputRef, onTerminalOutput, chatDeltaRef, onConversationDelta, chatSent, setChatSent, chatUnsent, setChatUnsent, chatMetadata, redrawGreeting, onChatRead, greetingRoom, setGreetingRoom, greetingRef, chatPrompt, promptRefresh, setPromptRefresh, chatSuggestion, chatRestored, pendingAnswer, setPendingAnswer, promptDock, setPromptDock, onPromptAnswered, clearPendingAnswer, onChatPrompt, onChatMetadata, onChatSuggestion, onChatRestored };
 }

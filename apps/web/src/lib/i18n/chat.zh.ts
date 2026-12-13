@@ -16,6 +16,7 @@ export const CHAT_ZH: Record<string, string> = {
   "Not in the conversation. If {agent} showed an error, it is in the terminal.": "未记录在对话中。如果 {agent} 显示了错误，它在终端里。",
   "Showing the last session seen in this pane; OpenCode may show another one now.": "正在显示此窗格中最后看到的会话；OpenCode 现在可能显示的是另一个会话。",
   "Open Terminal to confirm": "打开终端确认",
+  "Ovis can't confirm which conversation Codex has open. Check the terminal before sending a message.": "Ovis 无法确认 Codex 当前打开的对话。请在发送消息前查看终端。",
   "{agent} has not recorded a conversation Ovis can find for this pane yet. Before the first message this is normal; if it stays, use the terminal.": "{agent} 尚未记录 Ovis 能为此窗格找到的对话。在第一条消息之前这是正常的；如果一直如此，请使用终端。",
   "Ovis can't read {agent} conversations yet. Use the terminal to work with it.": "Ovis 暂时无法读取 {agent} 的对话。请在终端中使用它。",
   "Ovis couldn't find or read the file {agent} keeps this conversation in. Use the terminal.": "Ovis 找不到或无法读取 {agent} 保存此对话的文件。请使用终端。",

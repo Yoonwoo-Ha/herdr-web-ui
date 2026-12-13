@@ -64,7 +64,7 @@ const STATE: PaneModelState = {
  * Ovis's connection to the Codex server it started in the pane, as a control meets it (approvals/codex.ts Connection):
  * the thread it names, and each change it sent. The request goes only where `mayWrite` lets it, as changeSettings asks.
  */
-function codexConnection(thread: { id: string }) {
+function codexConnection(thread: { id: string }, beforeWrite?: () => void) {
   const changes: { threadId: string; change: unknown }[] = [];
   let answer: "applied" | "refused" | "unknown" = "applied";
   const connection = {
@@ -72,6 +72,7 @@ function codexConnection(thread: { id: string }) {
     status: () => ({ threadId: thread.id }),
     modelState: async () => STATE,
     changeSettings: async (threadId: string, change: unknown, mayWrite: () => boolean) => {
+      beforeWrite?.();
       if (!mayWrite()) return "unsent";
       changes.push({ threadId, change });
       return answer;
@@ -158,6 +159,27 @@ describe("a pane's model controls, as each agent offers them (today's paths, kep
     expect(fresh).not.toBe(binding);
     expect(await json(await route(paneId, { effort: "high", binding }))).toMatchObject({ status: 409, body: { error: { code: "model_change_failed" } } });
     expect([first.changes, second.changes, inputLedger.mark(paneId)]).toEqual([[], [], before]);
+  });
+
+  it("rejects an old model list when Codex resumes the same thread, including during the final server lookup", async () => {
+    const paneId = freshPane();
+    const showing = (selection: string) => ({ agent: "codex", agent_session: { agent: "codex", source: "ovis:codex", kind: "id", value: "t1", selection } });
+    const herdrPanes = panes({ [paneId]: showing("first") });
+    let selection = "first";
+    spy(codex, "servedSelection", () => ({ threadId: "t1", selection }));
+    const side = codexConnection({ id: "t1" }, () => { selection = "third"; });
+    served(side);
+    const binding = (await json(await route(paneId))).body["binding"];
+    expect(binding).toBeString();
+    selection = "second";
+    herdrPanes.set(paneId, showing(selection));
+    const fresh = (await json(await route(paneId))).body["binding"];
+    expect(fresh).toBeString();
+    expect(fresh).not.toBe(binding);
+    for (const token of [binding, fresh]) {
+      expect(await json(await route(paneId, { binding: token, model: "m2" }))).toMatchObject({ status: 409, body: { error: { code: "model_change_failed" } } });
+    }
+    expect(side.changes).toEqual([]);
   });
 
   it("rejects a malformed or unknown binding without treating it as a legacy pick", async () => {

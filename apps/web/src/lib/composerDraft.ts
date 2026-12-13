@@ -1,12 +1,25 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import { RECEIPT_RESUME_ID } from "../../../../packages/protocol/receipt-resume.ts";
-import { COMMAND_PREFIX, paneLifetimes, paneStateKey, type PaneLifetimes } from "./paneLifetime.ts";
+import { COMMAND_PREFIX, DRAFT_THREAD_PREFIX, paneLifetimes, paneStateKey, type PaneLifetimes } from "./paneLifetime.ts";
+import { currentCodexThread } from "./liveSessions.ts";
 import { newReceiptId } from "./receiptResume.ts";
 
 type DraftStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
-interface Draft { text: string; sending: boolean }
+interface Draft { text: string; sending: boolean; codexThread?: string }
 interface InFlight { sent: string; at: number }
+
+export function draftThread(key: string): string | undefined {
+  const pane = paneStateKey(key);
+  return pane ? currentCodexThread(pane.paneId, pane.machineId) : undefined;
+}
+
+function draftOf(text: string | null, sending: boolean, thread: string | null | undefined): Draft {
+  return { text: text ?? "", sending, ...(text && thread != null ? { codexThread: thread } : {}) };
+}
+
+const originPrefix = (text: string) => bytesToHex(sha256(utf8ToBytes(text))) + ":";
+
 /**
  * Who wrote a draft, so the composer knows what its upload places (#3216) still point into: "box" is
  * the composer's own edit, which moves them itself (a send's acknowledgement too); "append" adds
@@ -103,14 +116,23 @@ export class ComposerDraftStore {
       }
     }
   }
+  private storedDraft(key: string): { text: string | null; thread: string | null } {
+    const storage = this.storage();
+    const text = storage.getItem(key);
+    const mark = text ? storage.getItem(DRAFT_THREAD_PREFIX + key) : null;
+    if (!text || !mark) return { text, thread: null };
+    // Storage can stop between two writes. An empty origin holds the mismatched text until an edit.
+    const prefix = originPrefix(text);
+    return { text, thread: mark.startsWith(prefix) ? mark.slice(prefix.length) : "" };
+  }
   read(key: string): Draft {
     let draft = this.drafts.get(key);
     if (!draft) {
-      let text: string | null = null;
-      try { text = this.storage().getItem(key); } catch {}
+      let text: string | null = null, thread: string | null = null;
+      try { ({ text, thread } = this.storedDraft(key)); } catch {}
       this.saved.set(key, text);
       if (text) this.adoptMark(key, text);
-      draft = { text: text ?? "", sending: false };
+      draft = draftOf(text, false, thread);
       this.drafts.set(key, draft);
     }
     return draft;
@@ -127,11 +149,11 @@ export class ComposerDraftStore {
     if (lease !== null && !this.own.has(key) && !this.expiries.has(key)) {
       this.expiries.set(key, this.schedule(() => { this.expiries.delete(key); this.refresh(key); }, lease.at + SEND_LEASE_MS - Date.now() + 1));
     }
-    let text: string | null = null;
-    try { text = this.storage().getItem(key); } catch { return; }
+    let text: string | null = null, thread: string | null = null;
+    try { ({ text, thread } = this.storedDraft(key)); } catch { return; }
     this.adoptMark(key, text);
     // A storage event replaces the draft even if a later write already restored the same text.
-    if (text !== this.saved.get(key) || writtenElsewhere) {
+    if (text !== this.saved.get(key) || thread !== (draft.codexThread ?? null) || writtenElsewhere) {
       this.commands.delete(key);
       const pending = this.pending.get(key);
       if (pending && !(text ?? "").startsWith(pending.sent)) pending.edited = true;
@@ -139,10 +161,10 @@ export class ComposerDraftStore {
       // another tab wrote it: whatever that write was, it was not this tab's box
       this.replace(key);
     } else if (sending === draft.sending) return;
-    this.drafts.set(key, { text: text ?? "", sending });
+    this.drafts.set(key, draftOf(text, sending, thread));
     this.notify();
   }
-  set(key: string, value: string | ((previous: string) => string), write: DraftWrite): void {
+  set(key: string, value: string | ((previous: string) => string), write: DraftWrite, thread: string | null | undefined = draftThread(key)): void {
     const draft = this.read(key);
     const text = typeof value === "string" ? value : value(draft.text);
     if (write === "replace") this.replace(key);
@@ -154,14 +176,18 @@ export class ComposerDraftStore {
     // again: once it stopped extending it, the whole of it is the user's own
     const pending = this.pending.get(key);
     if (pending && !text.startsWith(pending.sent)) pending.edited = true;
-    this.drafts.set(key, { ...draft, text });
+    if (text === draft.text || (write === "append" && draft.text)) thread = draft.codexThread ?? thread;
+    const next = draftOf(text, draft.sending, thread);
+    this.drafts.set(key, next);
     if (!text) this.agentOnly.delete(key);
     try {
+      if (next.codexThread !== undefined) this.storage().setItem(DRAFT_THREAD_PREFIX + key, originPrefix(text) + next.codexThread);
       if (text) {
         // an agent-only draft is stored only with its mark: another tab or a reload never reads it unmarked
         if (this.agentOnly.has(key)) this.storage().setItem(agentOnlyKey(key), "1");
         this.storage().setItem(key, text);
       } else { this.storage().removeItem(key); this.storage().removeItem(agentOnlyKey(key)); }
+      if (next.codexThread === undefined && draft.codexThread !== undefined) this.storage().removeItem(DRAFT_THREAD_PREFIX + key);
       this.saved.set(key, text || null);
       this.unsaved.delete(key);
     } catch { this.unsaved.add(key); }
@@ -206,7 +232,10 @@ export class ComposerDraftStore {
     // lease, so a claim sees either that send still on its way or the draft it settled
     if (this.own.has(key) || this.inFlight(key) !== null) return false;
     this.refresh(key);
-    return this.read(key).text === sent && this.begin(key, sent);
+    const draft = this.read(key), thread = draftThread(key);
+    if (draft.text !== sent || (draft.codexThread !== undefined && draft.codexThread !== thread)) return false;
+    if (sent && thread && !draft.codexThread) this.set(key, sent, "box", thread);
+    return this.begin(key, sent);
   }
   sendOf(key: string): number | undefined { return this.sends.get(key)?.id; }
   /** Only a claimed composer draft, never a terminal line or a saved queue action. */
@@ -261,10 +290,10 @@ export class ComposerDraftStore {
   move(from: string, to: string): void {
     this.refresh(from);
     this.refresh(to);
-    const text = this.read(from).text;
+    const { text, codexThread } = this.read(from);
     if (text === "" || this.own.has(from) || this.inFlight(from) !== null || this.read(to).text !== "") return;
     if (this.isAgentOnly(from)) this.markAgentOnly(to);
-    this.set(to, text, "replace");
+    this.set(to, text, "replace", codexThread ?? null);
     this.set(from, "", "replace");
   }
   /** Another herdr took the PC's pane IDs: its drafts are read again from where they now are. */
@@ -303,13 +332,13 @@ export class ComposerDraftStore {
     this.commands.delete(key);
     try { this.storage().removeItem(COMMAND_PREFIX + key); } catch {}
     this.refresh(key);
-    const current = this.read(key).text;
+    const { text: current, codexThread } = this.read(key);
     const editedMeanwhile = this.pending.get(key)?.edited === true;
     this.pending.delete(key);
     const edited = editedMeanwhile || current !== sent && !current.startsWith(sent);
     const text = edited ? current : current.slice(sent.length);
     // the composer's own send: it moves its upload places itself (Composer's settle)
-    this.set(key, text, "box");
+    this.set(key, text, "box", codexThread ?? null);
     return { text, edited };
   }
 }

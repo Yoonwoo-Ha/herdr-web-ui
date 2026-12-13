@@ -6,6 +6,7 @@
  * process. Only processes below `pid` and in its process group count: what the terminal's keyboard
  * reaches. Elsewhere (Windows has no foreground job) nothing is read.
  */
+import { readFileSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { darwinArgv, darwinProcessGroup } from "./darwin-process.ts";
 
@@ -17,12 +18,36 @@ export interface JobProcess { pid: number; name: string; argv: string[] }
  */
 const JOB_MAX = 256;
 
-/** A Linux process's parent, group and command name from /proc/<pid>/stat; the name may hold spaces and parentheses. */
-async function linuxStat(pid: number): Promise<{ parent: number; group: number; name: string }> {
-  const text = await readFile(`/proc/${pid}/stat`, "utf8");
+const readProc = (file: string) => readFileSync(file, "utf8");
+
+/** The command name in /proc/<pid>/stat may hold spaces and parentheses. */
+function parseStat(text: string) {
   const close = text.lastIndexOf(") ");
   const fields = text.slice(close + 2).split(" ");
-  return { name: text.slice(text.indexOf("(") + 1, close), parent: Number(fields[1]), group: Number(fields[2]) };
+  return { name: text.slice(text.indexOf("(") + 1, close), parent: Number(fields[1]), group: Number(fields[2]),
+    session: Number(fields[3]), tty: Number(fields[4]), front: Number(fields[5]), birth: Number(fields[19]) };
+}
+
+/** hc can omit the foreground while Codex is running. A launcher can sit
+ * between the terminal's shell and the leader of its foreground process group. */
+export function linuxForegroundJob(shell: number, read = readProc): JobProcess | null {
+  const stat = (pid: number) => parseStat(read(`/proc/${pid}/stat`));
+  if (!Number.isSafeInteger(shell) || shell <= 1) return null;
+  try {
+    const owner = stat(shell);
+    const pid = owner.front;
+    if (!Number.isSafeInteger(pid) || pid <= 1 || pid === shell || !owner.tty || !owner.birth || owner.session !== shell) return null;
+    const child = stat(pid);
+    const matches = (job: typeof child) => job.parent === child.parent && job.group === pid && job.front === pid
+      && job.session === shell && job.tty === owner.tty && job.birth >= owner.birth && job.birth === child.birth && job.name === child.name;
+    if (!matches(child)) return null;
+    const argv = read(`/proc/${pid}/cmdline`).split("\0");
+    if (argv.at(-1) === "") argv.pop();
+    if (!argv[0] || !matches(stat(pid))) return null;
+    const after = stat(shell);
+    if (after.birth !== owner.birth || after.front !== pid || after.tty !== owner.tty || after.session !== shell) return null;
+    return { pid, name: child.name, argv };
+  } catch { return null; }
 }
 
 /** The children of every thread of a Linux process (/proc/<pid>/task/<tid>/children). */
@@ -38,6 +63,10 @@ async function linuxThreadChildren(pid: number): Promise<number[]> {
  */
 async function linuxChildren(pid: number): Promise<number[]> {
   return linuxThreadChildren(pid).catch(() => linuxThreadChildren(pid));
+}
+
+async function linuxStat(pid: number) {
+  return parseStat(await readFile(`/proc/${pid}/stat`, "utf8"));
 }
 
 async function linuxBelow(pid: number): Promise<JobProcess[]> {

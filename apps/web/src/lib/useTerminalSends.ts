@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
-import type { HerdrSocket, SubmitDelivery, SubmitResult } from "./ws.ts";
+import type { HerdrSocket, SubmitDelivery, SubmitResult, SubmitSelection } from "./ws.ts";
 import type { MachineSession } from "./machineSession.ts";
 import { EMPTY_DRAFT } from "./draft.ts";
 import { keyboardControl } from "./keyboardControl.ts";
@@ -87,7 +87,7 @@ export function useTerminalSends(deps: TerminalSendsDeps) {
   // must not turn a one-letter message into a control key. Offline it sends nothing and
   // keeps its text (never-queue); a message the server could not deliver keeps it too,
   // with the reason. Bracketed-paste wrapping follows the pane program's mode.
-  const submitComposerMessage = useCallback((text: string, delivery: SubmitDelivery = "immediate", clearDraft?: string, sendAnyway = false, resendId?: string, generation?: number, agentOnly = false, holdOnly = false, commandKey?: string): Promise<SubmitResult> | null => {
+  const submitComposerMessage = useCallback((text: string, delivery: SubmitDelivery = "immediate", clearDraft?: string, sendAnyway = false, resendId?: string, generation?: number, agentOnly = false, holdOnly = false, commandKey?: string, selection?: SubmitSelection): Promise<SubmitResult> | null => {
     const term = termRef.current;
     const socket = socketRef.current;
     const session = sessionRef.current;
@@ -99,7 +99,7 @@ export function useTerminalSends(deps: TerminalSendsDeps) {
     const sent = socket.submit(pane, composerMessage(text), composerPayload(text, term.modes.bracketedPasteMode), false, delivery, clearDraft, sendAnyway, resendId, generation, agentOnly, holdOnly, commandKey,
       delivery === "immediate" && !holdOnly ? () => {
         if (paneRef.current === pane && socketRef.current === socket && sessionRef.current?.epoch === epoch) onImmediateSubmit();
-      } : undefined);
+      } : undefined, selection);
     if (sent === null) return null;
     const releaseSubmit = submitRetention?.retain(pane);
     const submission = delivery !== "immediate" ? { pane, socket, epoch } : null;
@@ -111,25 +111,24 @@ export function useTerminalSends(deps: TerminalSendsDeps) {
     if (delivery === "immediate") { rememberGreeting(owner, afterSend(greetingMemory(owner))); redrawGreeting(); }
     onChatSuggestion(pane, null);
     return sent.then((result) => {
-      const typed = result.ok ? result.pending === undefined : !submitNotTyped(result.code);
+      const selected = selection === undefined || selection.current();
+      const typed = selected && (result.ok ? result.pending === undefined : !submitNotTyped(result.code));
       if (delivery === "immediate") {
         rememberGreeting(owner, afterSettled(greetingMemory(owner), typed, history)); redrawGreeting();
-        if (!typed && paneRef.current === pane) setChatUnsent((current) => current + 1);
+        if (selected && !typed && paneRef.current === pane) setChatUnsent((current) => current + 1);
       } else if (typed) {
         rememberGreeting(owner, afterSettled(afterSend(greetingMemory(owner)), true, history)); redrawGreeting();
       }
       if (!result.ok) return result;
       if (result.pending) {
         session.acceptPending(pane, result.pending, epoch, result.replayed);
-      } else {
-        if (paneRef.current === pane) {
-          if (delivery !== "immediate") setChatSent((current) => current + 1);
-          setChatRefresh((current) => current + 1);
-        }
+      } else if (selected && paneRef.current === pane) {
+        if (delivery !== "immediate") setChatSent((current) => current + 1);
+        setChatRefresh((current) => current + 1);
       }
       return result;
     }, (error: unknown) => {
-      rememberGreeting(owner, afterSettled(delivery === "immediate" ? greetingMemory(owner) : afterSend(greetingMemory(owner)), true, history)); redrawGreeting();
+      rememberGreeting(owner, afterSettled(delivery === "immediate" ? greetingMemory(owner) : afterSend(greetingMemory(owner)), selection?.current() ?? true, history)); redrawGreeting();
       throw error;
     }).finally(() => {
       if (submission) pendingSubmissionsRef.current.delete(submission);
