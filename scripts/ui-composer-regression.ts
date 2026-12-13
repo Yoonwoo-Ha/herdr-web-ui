@@ -246,7 +246,7 @@ export async function uiComposerFlow(m: UiShared, s: UiSetup, a: UiMainA) {
     await composer.fill("a draft while the agent works");
     assert.equal(await page.getByRole("button", { name: "Stop agent", exact: true }).count(), 0);
     await composer.press("Escape");
-    await until(() => pendingBytes() === `\u001b[200~${queuedTexts[0]}\u001b[201~\r\u001b`, "Escape with a draft stops the working agent");
+    await until(() => inputs.at(-1)?.stop === true && pendingBytes() === `\u001b[200~${queuedTexts[0]}\u001b[201~\r\u001b`, "Escape with a draft sends a Stop frame and reaches the working agent");
     assert.deepEqual(inputs.at(-1), { type: "input", pane_id: pendingPane, text: "\u001b", stop: true }, "the composer's Stop goes out as a Stop");
     assert.equal(await composer.inputValue(), "a draft while the agent works", "Escape leaves the draft in the box");
     await composer.fill("");

@@ -546,6 +546,8 @@ export async function uiWorkspacesFlow(m: UiShared, s: UiSetup, a: UiMainA, b: U
     await third.click({ button: "right" });
     await page.getByRole("menu", { name: "third", exact: true }).getByRole("menuitem", { name: "Close tab", exact: true }).click();
     await until(async () => (await tabsInHerdr()).join() === "first,build", "the menu closed the tab");
+    // The close answer can open build before the strip removes third and hands focus to build.
+    await third.waitFor({ state: "detached" });
     await until(async () => (await page.locator(`.pane-select[title^="${createdTab.pane_id} —"]`).getAttribute("aria-current")) === "true", "the tab beside the closed one is open");
     await strip.getByRole("tab", { name: "first", exact: true }).click();
     await until(async () => (await page.locator(`.pane-select[title^="${created.pane_id} —"]`).getAttribute("aria-current")) === "true", "the first tab is open");
