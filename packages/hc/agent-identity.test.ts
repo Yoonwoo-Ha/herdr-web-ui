@@ -101,12 +101,12 @@ describe("which agent a pane runs", () => {
     const shown = (untitled: [string, boolean][]) => untitled.map(([id, flag]) => ({ id, untitled: flag }));
     const both = shown([["ses_a", true], ["ses_b", true]]);
     const lastSeen = { agent: "opencode", source: OPENCODE_LAST_SEEN_SOURCE, kind: "id", value: "ses_b" };
-    expect(paneSession("opencode", { named: ["ses_a", "ses_b"], untitledShown: both, pending: ["ses_b"] })).toEqual(lastSeen);
-    expect(paneSession("opencode", { named: ["ses_a", "ses_b"], untitledShown: both })).toEqual(lastSeen);
-    expect(paneSession("opencode", { named: ["ses_a", "ses_b"], untitledShown: both, pending: ["ses_a", "ses_b"] })).toBeNull();
-    expect(paneSession("opencode", { named: ["ses_a", "ses_b"], untitledShown: shown([["ses_a", true], ["ses_b", false]]) })).toBeNull();
-    expect(paneSession("opencode", { named: ["ses_a"], untitledShown: [] })).toBeNull();
-    expect(paneSession("claude", { named: ["ses_a"], untitledShown: shown([["ses_a", true]]) })).toBeNull();
+    expect(paneSession("opencode", { named: ["ses_a", "ses_b"], roots: both, pending: ["ses_b"] })).toEqual(lastSeen);
+    expect(paneSession("opencode", { named: ["ses_a", "ses_b"], roots: both })).toEqual(lastSeen);
+    expect(paneSession("opencode", { named: ["ses_a", "ses_b"], roots: both, pending: ["ses_a", "ses_b"] })).toBeNull();
+    expect(paneSession("opencode", { named: ["ses_a", "ses_b"], roots: shown([["ses_a", true], ["ses_b", false]]) })).toBeNull();
+    expect(paneSession("opencode", { named: ["ses_a"], roots: [] })).toBeNull();
+    expect(paneSession("claude", { named: ["ses_a"], roots: shown([["ses_a", true]]) })).toBeNull();
   });
 
   it("reads a reported status in herdr's words, an error or an unknown word as none", () => {

@@ -14,7 +14,7 @@ export const CHAT_KO: Record<string, string> = {
   "Antigravity chat is unavailable. Open Terminal to see activity and tool calls.": "Antigravity 채팅을 사용할 수 없습니다. 터미널을 열어 작업 상태와 도구 호출을 확인하세요.",
   "Not in the conversation. If the agent showed an error, it is in the terminal.": "대화에 기록되지 않았습니다. 에이전트가 오류를 보였다면 터미널에 있습니다.",
   "Not in the conversation. If {agent} showed an error, it is in the terminal.": "대화에 기록되지 않았습니다. {agent}이(가) 오류를 보였다면 터미널에 있습니다.",
-  "Showing the last session seen in this pane; OpenCode may show another one now.": "이 창에서 마지막으로 본 세션을 보여 주고 있습니다. OpenCode는 지금 다른 세션을 보여 줄 수 있습니다.",
+  "Showing the last session OpenCode reported in this pane. OpenCode may show another one now.": "이 창에서 OpenCode가 마지막으로 알려 준 세션입니다. 지금 OpenCode에 표시된 세션과 다를 수 있습니다.",
   "Open Terminal to confirm": "터미널을 열어 확인",
   "Ovis can't confirm which conversation Codex has open. Check the terminal before sending a message.": "Codex에 열려 있는 대화를 확인할 수 없습니다. 메시지를 보내기 전에 터미널을 확인하세요.",
   "{agent} has not recorded a conversation Ovis can find for this pane yet. Before the first message this is normal; if it stays, use the terminal.": "{agent}이(가) 이 창에서 Ovis가 찾을 수 있는 대화를 아직 기록하지 않았습니다. 첫 메시지 전에는 정상입니다. 계속 이렇다면 터미널을 쓰세요.",

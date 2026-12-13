@@ -91,7 +91,7 @@ test("a send with pasted tabs leaves no waiting copy once Pi's transcript record
 const backgroundLine = "Waiting for background tasks…";
 const activityLine = () => page.container.querySelector(".chat-virtual-footer .chat-activity")?.textContent ?? null;
 
-async function mountBackgroundChat(paneId: string, agent: "claude" | "agy" | "pi", initial: Partial<ComponentProps<typeof ChatView>>) {
+async function mountBackgroundChat(paneId: string, agent: "claude" | "agy" | "pi" | "opencode", initial: Partial<ComponentProps<typeof ChatView>>) {
   const { promise, resolve } = Promise.withResolvers<void>();
   const render = (props: Partial<ComponentProps<typeof ChatView>>) =>
     page.render(createElement(SettingsProvider, null, createElement(ChatView, {
@@ -101,6 +101,17 @@ async function mountBackgroundChat(paneId: string, agent: "claude" | "agy" | "pi
   await act(async () => { await within(promise, 5_000, "the conversation read"); });
   return render;
 }
+
+test("Chat keeps the last-seen warning visible when OpenCode is working or asking for input", async () => {
+  answer = { source: "opencode-transcript", turns: [{ role: "user", ts: null, parts: [{ kind: "text", text: "Hi" }] }] };
+  const render = await mountBackgroundChat("opencode-twin", "opencode", { agentSessionLastSeen: true });
+  for (const agentStatus of ["idle", "working", "blocked"] as const) {
+    await render({ agentSessionLastSeen: true, agentStatus });
+    expect(page.container.querySelector(".chat-last-seen")?.textContent ?? "").toContain("OpenCode may show another one now.");
+  }
+  await render({ agentSessionLastSeen: false });
+  expect(page.container.querySelector(".chat-last-seen")).toBeNull();
+});
 
 test("a resting pane waiting on background tasks shows no blocking activity line above the composer", async () => {
   answer = { source: "claude-transcript", turns: [{ role: "assistant", ts: "2026-11-09T11:36:00.000Z", parts: [{ kind: "text", text: "The build is running.", phase: "final_answer" }] }] };

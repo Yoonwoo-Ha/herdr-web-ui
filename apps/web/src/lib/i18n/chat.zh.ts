@@ -14,7 +14,7 @@ export const CHAT_ZH: Record<string, string> = {
   "Antigravity chat is unavailable. Open Terminal to see activity and tool calls.": "Antigravity 聊天暂不可用。请打开终端查看运行状态和工具调用。",
   "Not in the conversation. If the agent showed an error, it is in the terminal.": "未记录在对话中。如果智能体显示了错误，它在终端里。",
   "Not in the conversation. If {agent} showed an error, it is in the terminal.": "未记录在对话中。如果 {agent} 显示了错误，它在终端里。",
-  "Showing the last session seen in this pane; OpenCode may show another one now.": "正在显示此窗格中最后看到的会话；OpenCode 现在可能显示的是另一个会话。",
+  "Showing the last session OpenCode reported in this pane. OpenCode may show another one now.": "正在显示 OpenCode 在此窗格中最后报告的会话。OpenCode 当前显示的可能是另一个会话。",
   "Open Terminal to confirm": "打开终端确认",
   "Ovis can't confirm which conversation Codex has open. Check the terminal before sending a message.": "Ovis 无法确认 Codex 当前打开的对话。请在发送消息前查看终端。",
   "{agent} has not recorded a conversation Ovis can find for this pane yet. Before the first message this is normal; if it stays, use the terminal.": "{agent} 尚未记录 Ovis 能为此窗格找到的对话。在第一条消息之前这是正常的；如果一直如此，请使用终端。",

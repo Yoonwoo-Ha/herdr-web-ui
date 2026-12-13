@@ -176,8 +176,10 @@ export function coreWire(hc: HcConnection, observeSeen?: SeenObserver, options: 
     }
     const named = noteSession(terminal.address, terminal.status, terminal.records, terminal.labels);
     const titled = named.length === 0 || !terminal.title || !options.opencodeTitled ? [] : options.opencodeTitled(terminal.title);
-    const untitledShown = named.length === 0 || terminal.title !== OPENCODE_UNTITLED_TITLE || !options.opencodeRoots || severalNamed.has(terminal.address) ? undefined : options.opencodeRoots(named, terminal.foreground?.pid ?? null);
-    return paneSession(agentOfStatus(terminal.status), { named, titled, pending: opencodeRecords(terminal.records), ...(untitledShown ? { untitledShown } : {}) });
+    const ambiguous = terminal.title === OPENCODE_UNTITLED_TITLE || titled.length > 1;
+    const roots = ambiguous && named.length > 0 && !severalNamed.has(terminal.address) && options.opencodeRoots
+      ? options.opencodeRoots(named, front?.pid ?? null) : [];
+    return paneSession(agentOfStatus(terminal.status), { named, titled, pending: opencodeRecords(terminal.records), roots });
   };
   const forgetTurns = (live: ReadonlySet<string>) => {
     for (const address of firstTurns.keys()) if (!live.has(address)) firstTurns.delete(address);

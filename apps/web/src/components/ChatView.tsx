@@ -138,7 +138,7 @@ export interface ChatViewProps {
   /** no composer stands under this chat (an observer's view, a secret prompt): its tasks chip cannot say that the turn waits on background work, so the transcript's last line does */
   backgroundWaitLine?: boolean;
   agentSession?: string | null;
-  /** the session is only the one last seen on the pane's screen (packages/protocol/opencode-session.ts): said at its end between turns */
+  /** Only the last session OpenCode reported in this pane is known. */
   agentSessionLastSeen?: boolean;
   onMetadata?: (paneId: string, metadata: ConversationMetadata | null) => void;
   onRead?: (paneId: string, read: ChatRead | null) => void;
@@ -916,15 +916,15 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
           : <PendingWorkHead className={activityClass} reserved={activityReserved} title={activity === "thinking" ? t("Thinking…") : t("Working…")} />)}
       {showBackgroundWait && <ChatActivityLine className={activityClass} reserved={activityReserved} label={t("Waiting for background tasks…")} />}
       {loaded && empty && error === null && prompt === null && activity === "idle" && !showBackgroundWait && !(greeted && blank) && sentWaiting.length === 0 && <div className="chat-empty"><AgentMark agent={agent ?? "agent"} size={32} /><p>{t("No conversation yet — say something below")}</p></div>}
-      {agentSessionLastSeen && agentStatus !== "working" && agentStatus !== "blocked" && loaded && !empty && !ended && <p className="chat-inline-state chat-last-seen" role="status">
-        {t("Showing the last session seen in this pane; OpenCode may show another one now.")}
+      {agentSessionLastSeen && loaded && !empty && !ended && <p className="chat-inline-state chat-last-seen" role="status">
+        {t("Showing the last session OpenCode reported in this pane. OpenCode may show another one now.")}
         {openTerminal && <> <button type="button" className="chat-outcome-action" onClick={openTerminal}>{t("Open Terminal to confirm")}</button></>}
       </p>}
       {ended && <p className="chat-endcap">{t("terminal ended")}</p>}
   </>, [waitWords, sentWaiting, state.source, state.unavailable, waitKey, agent, workStatus, openTerminal, error,
     waiting, errorStatus, retryRead, loaded, stale, showActivity, activity, workBlockLive, activityClass,
     activityReserved, answerOnlyLive, showBackgroundWait, empty, prompt, greeted, blank,
-    ended, agentSessionLastSeen, agentStatus, t]);
+    ended, agentSessionLastSeen, t]);
   const transcript = useMemo(() => ChatTimeline === null ? null : <ChatTimeline
     rows={timelineRows}
     scope={timelineScope}

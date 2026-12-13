@@ -18,7 +18,8 @@ import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
 import type { ProcessRow } from "../platform/windows-processes.ts";
 import { type HcTerminal, LAYOUT_DOC } from "../../../packages/hc/snapshot.ts";
 import { hermesLauncherArgv } from "../fixtures/hermes-installed-launcher.ts";
-import { opencodeRootSessions, opencodeSessionsTitled } from "../agents/opencode/opencode.ts";
+import { opencodeRootSessions, opencodeSessionOnScreen, opencodeSessionsTitled } from "../agents/opencode/opencode.ts";
+import { sessionBinding } from "../../../packages/protocol/live-session.ts";
 import { OPENCODE_LAST_SEEN_SOURCE } from "../../../packages/protocol/opencode-session.ts";
 import { DRAFT_HOLD_MS, paintedScreen } from "./core-wire-parts.ts";
 import { inputLedger, ovisWriter, typingOf, inputController } from "../terminal/input-ledger.ts";
@@ -922,6 +923,48 @@ it("asks for a fresh snapshot when a report's kind, message or progress changes,
     expect(await session()).toBeNull();
     t1.status = opencode("idle");
     expect(await session()).toBeNull();
+  });
+
+  it("reads the last OpenCode session reported in this pane when another session shares its title, without targeting it for commands", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "ovis-opencode-twins-"));
+    const path = join(dir, "opencode.db");
+    const db = new Database(path);
+    cleanups.push(() => { db.close(); rmSync(dir, { recursive: true, force: true }); });
+    db.exec(`
+      CREATE TABLE session_v2 (id text PRIMARY KEY, parent_id text, title text);
+      INSERT INTO session_v2 VALUES ('ses_mine', NULL, 'Greeting'), ('ses_other', NULL, 'Greeting'),
+        ('ses_later', NULL, 'Later'), ('ses_child', 'ses_mine', 'Greeting');
+    `);
+    const idle = { app: "opencode", state: "idle" };
+    const working = { app: "opencode", state: "working" };
+    const pane = (id: string, named: string) => terminal(id, { title: "OC | Greeting", status: idle, labels: { "ovis.opencode": named } });
+    const mine = pane("t1", "ses_mine");
+    let tabs = false;
+    const { socket } = await setup([mine, pane("t2", "ses_other"), pane("t3", "ses_mine ses_other"), pane("t4", "ses_mine ses_later"), pane("t5", "ses_child")], {}, undefined, undefined, {
+      opencodeTitled: (title) => opencodeSessionsTitled(path, title),
+      opencodeRoots: (ids) => tabs ? [] : opencodeRootSessions(path, ids),
+    });
+    const last = (value: string) => ({ agent: "opencode", source: OPENCODE_LAST_SEEN_SOURCE, kind: "id", value });
+    const snapshot = await sessionSnapshot(socket);
+    expect(snapshot.panes.map((item) => item.agent_session ?? null)).toEqual([last("ses_mine"), last("ses_other"), null, null, null]);
+    const current = async () => (await paneGet("t1", socket)).agent_session ?? null;
+    expect(opencodeSessionOnScreen(snapshot.panes[0]!)).toBeNull();
+    expect(sessionBinding(snapshot.panes[0]!, "runtime")).toBeNull();
+    tabs = true;
+    expect(await current()).toBeNull();
+    tabs = false;
+    mine.status = working;
+    mine.records = { ses_mine: working };
+    expect(await current()).toEqual(last("ses_mine"));
+    mine.records = { ses_child: working };
+    expect(await current()).toBeNull();
+    mine.records = { ses_later: working, ses_mine: working };
+    expect(await current()).toBeNull();
+    mine.status = idle;
+    mine.records = {};
+    expect(await current()).toBeNull();
+    mine.title = "OC | Later";
+    expect(await current()).toEqual({ agent: "opencode", source: "herdr:opencode", kind: "id", value: "ses_later" });
   });
 
   // OpenCode 2.4.5 titles no session: its terminal title stays the plain "OpenCode" (recorded: fixtures/opencode-hc-2.4.5.json)
