@@ -615,8 +615,9 @@ export async function fileViewerPanel(m: FileViewerShared, a: FileViewerReader) 
       await context.addInitScript((theme) => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", theme })), theme);
       const page = await context.newPage();
       page.setDefaultTimeout(10_000);
-      await page.goto(`${origin}/?pane=${encodeURIComponent(pane)}&file=${encodeURIComponent(markdownPath)}`);
-      const markdown = page.locator(".file-viewer-markdown");
+      // Don't start the chat stress fixture behind the phone's preview while Mermaid draws and Chromium captures it.
+      await page.goto(`${origin}/?pane=${encodeURIComponent(pane)}&view=terminal&file=${encodeURIComponent(markdownPath)}`);
+      const markdown = page.locator('.file-viewer-markdown[data-drawn="complete"]');
       await markdown.getByRole("heading", { name: "Markdown preview", exact: true }).waitFor();
       await markdown.getByRole("cell", { name: "Ready", exact: true }).waitFor();
       await markdown.locator(".markdown-mermaid svg").waitFor();
@@ -626,8 +627,8 @@ export async function fileViewerPanel(m: FileViewerShared, a: FileViewerReader) 
       assert.equal(await markdown.locator(".markdown-center").first().evaluate((node) => getComputedStyle(node).textAlign), "center");
       await markdown.getByRole("link", { name: "website", exact: true }).waitFor();
       await page.waitForFunction(() => {
-        const image = document.querySelector<HTMLImageElement>(".file-viewer-markdown img");
-        return image?.complete && image.naturalWidth === 240;
+        const images = document.querySelectorAll<HTMLImageElement>(".file-viewer-markdown img");
+        return images.length === 2 && [...images].every((image) => image.complete && image.naturalWidth === 240);
       });
       await sheetsSettled(page);
       if (process.env.UI_EVIDENCE_DIR) await page.screenshot({ path: join(process.env.UI_EVIDENCE_DIR, `markdown-inline-${width}-${theme}.png`) });

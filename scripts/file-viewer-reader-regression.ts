@@ -212,6 +212,8 @@ export async function fileViewerReader(m: FileViewerShared) {
     `a 320px Markdown header stays one row (${JSON.stringify(narrowRow)})`);
   assert.ok(narrowRow.titleWidth >= 64, `a 320px Markdown header leaves the name room (${narrowRow.titleWidth}px)`);
   await narrowGuide.getByRole("button", { name: "More", exact: true }).click();
+  // allTextContents snapshots immediately; wait for the menu's focus effect before reading it.
+  await narrowGuide.locator('[role="menuitem"]:focus').waitFor();
   assert.deepEqual((await narrowGuide.getByRole("menuitem").allTextContents()).map((item) => item.trim()), ["Open in a new tab", "Open raw file", "Download"]);
   assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), "Open in a new tab", "More's menu takes the focus on its first item");
   await page.keyboard.press("ArrowDown");
