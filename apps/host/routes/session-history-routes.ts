@@ -206,7 +206,7 @@ export async function handleSessionHistoryRequest(request: Request, url: URL, op
  * by RESUME_ANSWER_MS, before Bun would drop it with nothing said: herdr's calls each have a limit,
  * but enough of them (the start of its Claude: 10 s of retries of a shell not up yet, then one
  * agent.start of up to 60 s; the check of the store it came up on; reads around them) add up past any
- * one budget. Bun takes at most 255; the PC proxy waits 165 s (machine-api.ts slowMachinePath).
+ * one budget. Bun takes at most 255; the PC proxy waits 165 s (machine-routing.ts slowMachinePath).
  */
 export const RESUME_BUDGET_S = 150;
 const RESUME_ANSWER_MS = (RESUME_BUDGET_S - 10) * 1000;

@@ -45,7 +45,7 @@ describe("the update routes", () => {
   };
   const ask = (pcs: MachineManager, path: string, owner: boolean, headers: Record<string, string> = { "x-herdr-update": "1" }, method = "POST") =>
     handleMachineRequest(new Request(`http://localhost:7317/api/machines/${path}`, { method, headers: { origin: "http://localhost:7317", "x-herdr-machine": "1", ...headers } }),
-      pcs, undefined, undefined, false, undefined, undefined, undefined, undefined, owner);
+      pcs, { readOnly: false, owner });
   for (const path of ["update-all", "00000000-0000-4000-8000-000000000001/update"]) it(`refuses ${path} to anyone but the owner, and without its update header or with a query`, async () => {
     const pcs = manager();
     const refused = await ask(pcs, path, false);

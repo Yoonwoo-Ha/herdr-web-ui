@@ -28,6 +28,12 @@ export interface MachineEventDocument {
   hidden?: (machineId: string) => boolean;
 }
 
+/** The desktop window's private PCs stay hidden across roster reads, SSE, and terminal subscriptions.
+ * Recheck on every event. The window may open or close a tunnel after the subscription begins. */
+export function machineVisibility(manager: Pick<MachineManager, "ownWindowDrives">, windowCredential: boolean): Pick<MachineEventDocument, "hidden"> {
+  return windowCredential ? {} : { hidden: (id) => manager.ownWindowDrives(id) };
+}
+
 /** Initial documents and subsequent invalidations use exactly the same redaction on either transport. */
 export function subscribeMachineEvents({ manager, preferences, herdrSidebar, seen, pairings, hidden }: MachineEventDocument, send: (event: MachineEvent) => void): () => void {
   const stops: Array<() => void> = [];

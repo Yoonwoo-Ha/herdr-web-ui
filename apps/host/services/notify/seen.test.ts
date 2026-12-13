@@ -173,8 +173,7 @@ describe("read finishes shared by the browsers of a server", () => {
     await store.record(finish("a", 1));
     const manager = { subscribe: () => () => undefined, ownWindowDrives: () => false } as unknown as MachineManager;
     const abort = new AbortController();
-    const response = await handleMachineRequest(new Request("http://127.0.0.1:7317/api/machines/events", { signal: abort.signal }), manager,
-      undefined, undefined, false, undefined, store);
+    const response = await handleMachineRequest(new Request("http://127.0.0.1:7317/api/machines/events", { signal: abort.signal }), manager, { readOnly: false, seen: store });
     const reader = response.body!.getReader();
     const events: MachineEvent[] = [];
     let buffer = "";

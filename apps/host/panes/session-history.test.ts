@@ -9,7 +9,7 @@ import { HEAD_BYTES, HERMES_CANDIDATES, listSessions, MAX_ENTRIES, MAX_ROWS, MAX
 import { handleSessionHistoryRequest, handleSessionResumeRequest, type PaneProcesses, RESUME_BUDGET_S, workspaceFolder } from "../routes/session-history-routes.ts";
 import { darwinProcess } from "../platform/darwin-process.ts";
 import { claudeProjectDir, claudeStoreOf, forgetClaudeSessions } from "../agents/claude/claude-store.ts";
-import { slowMachinePath } from "../routes/machine-api.ts";
+import { slowMachinePath } from "../services/machines/machine-routing.ts";
 import type { ProcessRow } from "../platform/windows-processes.ts";
 import rolloutHeaders from "../fixtures/codex-rollout-headers.json";
 import { codexRolloutPath } from "../agents/codex/codex-rollout-paths.ts";

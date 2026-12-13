@@ -10,7 +10,8 @@ import { forgetTranscriptState } from "./transcript-state.ts";
 import { DeviceStore } from "../services/access/devices.ts";
 import { herdrRpc, paneRead, sessionSnapshot, workspaceClose, workspaceCreate } from "../herdr/client.ts";
 import { createServer } from "../index.ts";
-import { handleMachineRequest, MACHINE_PROXY_PATH } from "../routes/machine-api.ts";
+import { handleMachineRequest } from "../routes/machine-api.ts";
+import { MACHINE_PROXY_PATH } from "../services/machines/machine-routing.ts";
 import { backgroundAgentDetail } from "../agents/claude/claude-subagent-detail.ts";
 import type { MachineManager } from "../services/machines/machines.ts";
 

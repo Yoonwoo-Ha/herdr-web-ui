@@ -50,7 +50,7 @@ export const SIDE_QUESTION_PATH = "/api/pane/side-question";
 export const SIDE_QUESTION_CLOSE_PATH = "/api/pane/side-question/close";
 export const MAX_QUESTION_CHARS = 4000;
 const MAX_ASKING = 4;
-/** under the 165 s another PC's request is waited for (machine-api.ts slowMachinePath) */
+/** under the 165 s another PC's request is waited for (machine-routing.ts slowMachinePath) */
 const ANSWER_MS = 150_000;
 const OUTPUT_BYTES = 16 * 1024 * 1024;
 const MAX_ANSWER_CHARS = 32_000;

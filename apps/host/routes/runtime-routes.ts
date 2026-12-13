@@ -67,7 +67,7 @@ export function runtimeRoutes(route: RouteRequest): RouteAnswer | Promise<RouteA
     setRequestRoute(pathname);
     // downloads and runs a program on this PC: the runtime switch's own boundary, and only from this app's page
     // its download alone may take 120 s (herdr-core/install.ts): the answer outlasts the usual minute, as
-    // another PC's proxy waits for it (machine-api.ts slowMachinePath)
+    // another PC's proxy waits for it (machine-routing.ts slowMachinePath)
     if (moveDriver && request.method === "POST") ctx.timeout(request, 180);
     const move = requireMovePost("only a device that drives this PC can install herdr-core", "an install must come from this app's own page");
     if (move instanceof Response) return move;

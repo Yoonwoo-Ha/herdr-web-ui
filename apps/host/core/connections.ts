@@ -2,6 +2,7 @@ import { subscribeMachineEvents, type MachineEventDocument } from "../services/m
 import { UNASKED_ROSTER_WIRE, wireMachineEvent, type RosterWire } from "../../../packages/protocol/compact-agents.ts";
 import type { ClientRole, ServerMessage } from "../../../packages/protocol/protocol.ts";
 import { OUTPUT_STALLED_CLOSE_CODE } from "../../../packages/protocol/terminal-flow.ts";
+import type { SocketGrant } from "../services/access/permission-manager.ts";
 import type { DeviceStore } from "../services/access/devices.ts";
 import { checkedHerdrSocket, HerdrError, herdrSocketPath, LARGE_REPLY_BYTES } from "../herdr/client.ts";
 import { crossingMs, OUTPUT_HARD_BYTES, OUTPUT_LOW_BYTES, OUTPUT_STALL_MS, type OutputWindow } from "../terminal/output-window.ts";
@@ -19,15 +20,10 @@ export interface SocketOwner {
   retireLeases?(): void;
 }
 
-export interface SocketData {
+export interface SocketData extends Partial<SocketGrant> {
   /** Only the connection server grants this document; remote terminal relays do not. */
   machineEvents?: MachineEventDocument;
-  deviceId?: string | undefined;
   provedKey?: string;
-  readOnly?: boolean;
-  /** let in by the open LAN alone, while nothing was paired (access.ts `via: "open"`): no device, token, sign-in or
-   * bridge token stands behind it, so it ends when the pairing gate closes (admit) */
-  open?: boolean;
   relay?: SocketOwner;
   /**
    * A relay device's socket while its session waits for a resume (apps/host/relay/resume.ts): its pause never holds a
@@ -40,10 +36,6 @@ export interface SocketData {
   commandBrowser?: string;
   surface?: TelemetrySurface | undefined;
   ingress?: TelemetryIngress | undefined;
-  /** a visitor Portal signed in: the socket is closed after this many ms, and the page's reconnect meets Portal's sign-in again (apps/host/services/access/portal.ts `recheckMs`) */
-  recheckMs?: number;
-  /** let in on a grant that can later be refused: it ends when that refusal fires */
-  untilLock?: (close: () => void) => () => void;
   connectionId: string;
   /** A fresh claim per attach lifetime; deleting it invalidates queued terminal keys. */
   attached: Map<string, { keepSize: boolean; visibleCards?: boolean; receiptResumeId?: string | undefined; fitGrid?: { cols: number; rows: number; drives: boolean }; /** the input ledger's number in the pane's last output frame to this connection */ writesThrough?: number }>;

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createServer } from "./index.ts";
 import { herdrRpc, herdrSocketPath, pluginLogList, sessionSnapshot, workspaceCreate, type WorkspaceCreateResult, type WorktreeOpenResult } from "./herdr/client.ts";
 import { disposableConfig } from "../../scripts/disposable-config.ts";
-import { MACHINE_PROXY_PATH } from "./routes/machine-api.ts";
+import { MACHINE_PROXY_PATH } from "./services/machines/machine-routing.ts";
 import type { ApiError, PluginActionResult, PluginActionsResponse } from "../../packages/protocol/protocol.ts";
 import { closeTestWorkspaces } from "../../scripts/test-herdr.ts";
 import { testGitEnv } from "../../scripts/test-git.ts";

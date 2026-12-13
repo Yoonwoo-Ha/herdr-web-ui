@@ -189,7 +189,7 @@ it("tells a watching device nothing and asks no PC", async () => {
   let asked = 0;
   const manager = new MachineManager(stateDir(), {} as PushService, {} as CompletionTracker, async () => { throw new Error("local offline"); },
     { tailnet: { readStatus: async () => { asked++; return status([{ name: "pc-b", user: "9007199254740993" }]); } } });
-  const response = await handleMachineRequest(new Request("http://127.0.0.1/api/machines/tailnet"), manager, undefined, undefined, true);
+  const response = await handleMachineRequest(new Request("http://127.0.0.1/api/machines/tailnet"), manager, { readOnly: true });
   expect(response.status).toBe(403);
   expect(asked).toBe(0);
   await manager.stop();

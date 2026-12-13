@@ -1,10 +1,9 @@
-import { shownPairings, subscribeMachineEvents } from "../services/machines/machine-events.ts";
+import { forwardKind, machineRoute, nonCanonicalPath, type MachineRoute } from "../services/machines/machine-routing.ts";
+import { forwardMachineRequest } from "../services/machines/machine-proxy.ts";
+import { ACCOUNT_OWNER_ONLY, ACCOUNT_PC_OWNER_ONLY, mutatingMethod, proxyReadNeedsDrive } from "../services/access/permission-manager.ts";
+import { machineVisibility, shownPairings, subscribeMachineEvents, type MachineEventDocument } from "../services/machines/machine-events.ts";
 import { postedWire, rosterWire, wireMachine, wireMachineEvent, type WireMachine } from "../../../packages/protocol/compact-agents.ts";
-import { isForwardBind, type DevicePairedEvent, type DevicePairedSeenEvent, type DeviceRemovedEvent, type MachineForwardRequest, type MachineForwardResponse, type MachineRoster, type PcInstallJob, type PcInstallRequest, type PcUpdateAll, type PcUpdateStarted, type PendingRedemptionsEvent, type RelayPairingsEvent, type RemotePairingsEvent, type SetupAction, type SetupRequest } from "../../../packages/protocol/machines.ts";
-import type { AgentRowTokens } from "../../../packages/protocol/pane-tokens.ts";
-import type { SharedPreferences } from "../../../packages/protocol/preferences.ts";
-import type { PanePromptResponse, SessionSnapshot } from "../../../packages/protocol/protocol.ts";
-import type { SeenFinish } from "../../../packages/protocol/seen.ts";
+import { isForwardBind, type MachineForwardRequest, type MachineForwardResponse, type MachineRoster, type PcInstallJob, type PcInstallRequest, type PcUpdateAll, type PcUpdateStarted, type SetupAction, type SetupRequest } from "../../../packages/protocol/machines.ts";
 import type { DeviceStore } from "../services/access/devices.ts";
 import { MachineManager, PcUpdateRefused, WindowPcError } from "../services/machines/machines.ts";
 import { MachineActionRequired } from "../services/machines/machine-setup.ts";
@@ -17,10 +16,9 @@ import { TailnetPcError } from "../services/machines/tailnet-pcs.ts";
 import { canSendSecret, sameOrigin } from "../services/access/machine-security.ts";
 import { isJsonObject, jsonResponse, setRequestRoute } from "../platform/http.ts";
 import { updateRequestAllowed } from "../services/updates/update-api.ts";
-import { crossSiteFileRead, FILE_POLICY, pagePolicy } from "../services/files/file-view.ts";
-import { snapshotWithoutHiddenTokens, withoutHiddenTokens } from "../herdr-host/herdr-sidebar.ts";
-import { parseJson, readCapped, REMOTE_LIMITS, RemoteResponseInvalid, RemoteResponseTooLarge } from "../platform/remote-json.ts";
-import { answerCode, moveAll, moveAllPlans, PC_MOVE_PATH, PC_UPDATE_REQUIRED, tooOldToMove } from "../services/machines/remote-move.ts";
+import { crossSiteFileRead } from "../services/files/file-view.ts";
+import { withoutHiddenTokens } from "../herdr-host/herdr-sidebar.ts";
+import { moveAll, moveAllPlans } from "../services/machines/remote-move.ts";
 import { ADDRESS_PC_WORDS, AddressPcError } from "../services/machines/address-pc.ts";
 
 const fail = (code: string, message: string, status: number) => jsonResponse({ error: { code, message } }, status);
@@ -32,15 +30,6 @@ const fail = (code: string, message: string, status: number) => jsonResponse({ e
 const OWNER_ONLY = "Only the owner's own signed-in or paired devices can change this PC's PCs, from this app's own page.";
 const MOVE_OWNER_ONLY = "Only the owner, from a device signed in or paired to drive this PC, can move another PC";
 const MOVE_FROM_PAGE = "A move must come from this app's own page";
-const WATCH_ROSTER_UPDATE = "Update Ovis on that PC to watch its panes from this device.";
-/** Who may have a PC pair itself with another PC of the account: this PC's own routes (dispatch.ts) and another PC's through it. */
-export const ACCOUNT_PC_OWNER_ONLY = "Add PCs of your account on this PC itself, or from a device paired with it.";
-/**
- * Another PC's own "Adding a PC of your account" routes (docs/account.md), asked through this PC: that PC answers by
- * this server's row there, which for a PC added from the account only watches (read_only), as for any write.
- */
-const ACCOUNT_PC_PATH = /^machines\/relay\/account\/(?:check|start|pair)$/;
-export const WINDOW_PC_PATH = /^\/api\/machines\/relay\/account\/(open|close|signs|sign)$/;
 const WINDOW_PUBLIC_KEY = /^[A-Za-z0-9_-]{122}$/;
 export const windowPcOnly = (): Response => fail("own_window_only", "Use account PCs from this PC's own window.", 403);
 
@@ -165,86 +154,47 @@ export const machineEventsQueuedBytes = (): number => {
   return total;
 };
 
-/**
- * A PC route whose answer can take longer than the proxy's usual 75 s: a worktree's creation waits on
- * git and then an agent's start, and a resume on the agent's start and then the check of its store.
- */
-// runtime/move/install waits 200 s here: that PC holds the request up to 180 s (dispatch.ts), so an install that ends late is still told
-export const slowMachinePath = (path: string): boolean => path === "worktree/create" || path === "sessions/resume" || path === "runtime/move/install" || path === "pane/side-question";
-
-/**
- * A path no route is spelled as: an empty segment (`//`, or a trailing `/`) or an encoded separator.
- * Path checks match the canonical spelling, and the PC proxy drops empty segments before it
- * forwards, so such a path must be no route at all rather than "some other route".
- */
-export const nonCanonicalPath = (pathname: string): boolean => pathname.includes("//") || (pathname.length > 1 && pathname.endsWith("/")) || /%2f|%5c/i.test(pathname);
-// account/status: a Disconnect here has that PC read its account now (removeDevice.ts refreshConnectedPcs), as the hosted
-// list does over its own session; read-only, and refused to a watching device below as that PC refuses one (account/routes.ts)
-export const MACHINE_PROXY_PATH = /^(?:session(?:\/passive)?|account\/status|sessions\/(?:history|resume)|agents(?:\/models)?|agent-catalog(?:\/(?:install|sign-in))?|integrations|system|usage\/statusline|pane\/(?:read|scroll|find|selection|conversation(?:\/image|\/tool-output)?|summary|commands|files|docs|omo-tasks|background-agent|plan|artifacts|btw|side-question(?:\/close)?|model|prompt|prompt\/answer|input|keys|close|rename|image|split|zoom|swap|move|resize|clear|focus)|workspace\/(?:create|rename|move|close|directories|diff\/files|diff\/file|diff\/refs|git\/log|git\/branches|git\/show|pr|pr\/log|pr\/merge)|worktree\/(?:create|list|inventory|open|remove)|tab\/(?:create|rename|close|move|move-to-workspace)|layout\/ratio|agent\/(?:rename|commands)|plugins\/actions|plugin\/action|fs\/(?:stat|file|favicon|text))$/;
-
-
-function transportFailure(id: string, path: string, error: unknown): Response {
-  const timedOut = error instanceof DOMException && (error.name === "TimeoutError" || error.name === "AbortError");
-  console.error(`machine proxy ${id}${path}: ${timedOut ? "timed out" : "unreachable"}: ${error instanceof Error ? `${error.name}: ${error.message}` : String(error)}`);
-  return timedOut
-    ? fail("machine_timeout", "The PC did not answer in time; retry after reconnecting", 504)
-    : fail("machine_unavailable", "The PC connection was interrupted; retry after reconnecting", 502);
+interface MachineRequestOptions extends Pick<MachineEventDocument, "preferences" | "herdrSidebar" | "seen" | "pairings"> {
+  readonly onRevoke?: ((close: () => void) => () => void) | undefined;
+  readonly relayBudget?: EventStreamBudget | undefined;
+  readonly readOnly?: boolean;
+  readonly owner?: boolean;
+  readonly accountOpensAll?: boolean;
+  readonly source?: Pick<DeviceStore, "accountPolicyActive" | "accountError">;
+  readonly ovisPort?: number | undefined;
+  readonly ownWindow?: boolean;
+  readonly target?: MachineRoute;
 }
 
-/**
- * An answer this app will not pass on: too large to hold, or unreadable where it must be redacted.
- * Its fixed message names none of it; the browser shows it in the UI language by the code (apps/web/src/lib/api.ts).
- */
-function unusableAnswer(id: string, path: string, error: RemoteResponseTooLarge | RemoteResponseInvalid): Response {
-  const tooLarge = error instanceof RemoteResponseTooLarge;
-  console.error(`machine proxy ${id}${path}: ${tooLarge ? "answer too large" : "answer unreadable"}`);
-  return fail(tooLarge ? "remote_response_too_large" : "remote_response_invalid", error.message, 502);
-}
-
-export async function handleMachineRequest(request: Request, manager: MachineManager, onRevoke?: (close: () => void) => () => void,
-  preferences?: { get(): SharedPreferences; subscribe(listener: (preferences: SharedPreferences) => void): () => void }, readOnly = false,
-  herdrSidebar?: { get(): AgentRowTokens | null; subscribe(listener: (agents: AgentRowTokens | null) => void): () => void },
-  seen?: { list(): SeenFinish[]; subscribe(listener: (finish: SeenFinish) => void): () => void },
-  /** durable device enrollments (apps/host/services/access/devices.ts), already without the ones this stream's own device made, and relay pairings waiting for approval */
-  pairings?: { subscribe(listener: (event: DevicePairedEvent | DevicePairedSeenEvent | DeviceRemovedEvent | RelayPairingsEvent | RemotePairingsEvent | PendingRedemptionsEvent) => void): () => void },
-  relayBudget?: EventStreamBudget,
-  /** this PC's owner (access.ts ownerAccess): only they may start or stop updates of its PCs */
-  owner = false,
-  /** OVIS_ACCOUNT_OPENS_ALL is on here: only then does the roster carry a block to another PC's account records */
-  accountOpensAll = false, source?: Pick<DeviceStore, "accountPolicyActive" | "accountError">,
-  ovisPort?: number, ownWindow = false): Promise<Response> {
+export async function handleMachineRequest(request: Request, manager: MachineManager, options: MachineRequestOptions = {}): Promise<Response> {
+  const { onRevoke, preferences, herdrSidebar, seen, pairings, relayBudget, readOnly = false, owner = false,
+    accountOpensAll = false, source, ovisPort, ownWindow = false } = options;
   const url = new URL(request.url);
-  const windowPc = WINDOW_PC_PATH.exec(url.pathname)?.[1];
+  const route = options.target?.pathname === url.pathname ? options.target : machineRoute(url.pathname);
+  const { windowAction: windowPc, parts, path } = route;
   if (windowPc && !ownWindow) return windowPcOnly();
   // A PC's file opens as this PC's /api/fs/file does, from any navigation: reading it changes
   // nothing, and Chrome on Android shows a PDF in the viewer's frame as an "Open" button whose
   // navigation is cross-site. Every other PC route still answers only this app.
-  const fileRead = ["GET", "HEAD"].includes(request.method) && /^\/api\/machines\/[^/]+\/fs\/file$/.test(url.pathname);
+  const fileRead = ["GET", "HEAD"].includes(request.method) && route.id !== undefined && path === "fs/file";
   if (!fileRead && !sameOrigin(request)) return fail("invalid_origin", "Use PC controls from this app", 403);
   // a navigation may open a PC's file from anywhere; another page loading it as a picture may not
   if (fileRead && crossSiteFileRead(request)) return fail("cross_site", "A file is read from this app or opened in a tab, not loaded by another page", 403);
   if (!["GET", "HEAD"].includes(request.method) && request.headers.get("x-herdr-machine") !== "1") return fail("invalid_machine_request", "Use PC controls from this app", 403);
-  // an empty segment is never a route: dropping it would forward `<id>//fs/file` as `fs/file`
+  // A standalone machine request observes the same canonical path rule as the host.
   if (nonCanonicalPath(url.pathname)) return fail("not_found", "not found", 404);
   if (windowPc) {
     setRequestRoute(url.pathname);
     return handleWindowPc(request, windowPc, manager, onRevoke);
   }
-  const parts = url.pathname.slice("/api/machines".length).split("/").filter(Boolean);
   // one rule for every change to this PC's PCs (adding, setting up, approving, updating, turning on or off, removing,
   // its settings): the owner from any device he signed in or paired himself, from this app's own page. A PC's own
   // routes (its panes, workspaces and files, MACHINE_PROXY_PATH) are driven as this PC's are, and keep their rules
-  const path = parts.slice(1).join("/");
-  const accountRecords = accountOpensAll && request.method === "POST" && path === "account/records";
-  // that PC would pair itself with the PC named, by this server's word: only this PC's owner asks it, as for this PC's
-  // own routes (dispatch.ts); a watching device was refused before (read_only)
-  const accountPc = request.method === "POST" && ACCOUNT_PC_PATH.test(path);
-  // Only the viewing window may read over its own existing tunnel, never a server-to-server connection.
-  const windowLinks = ownWindow && request.method === "GET" && path === "pc-links" && manager.ownWindowDrives(parts[0] ?? "");
-  const proxyPath = MACHINE_PROXY_PATH.test(path) || accountRecords || accountPc || windowLinks;
-  if (accountRecords && !owner) return fail("owner_only", "Manage the account from this PC itself, or from a paired device.", 403);
-  if (accountPc && !owner) return fail("owner_only", ACCOUNT_PC_OWNER_ONLY, 403);
-  const managing = !["GET", "HEAD", "OPTIONS"].includes(request.method) && !proxyPath;
+  const visibility = machineVisibility(manager, ownWindow);
+  const forwarding = forwardKind(route, request.method, manager, accountOpensAll, ownWindow);
+  if (forwarding === "account-records" && !owner) return fail("owner_only", ACCOUNT_OWNER_ONLY, 403);
+  if (forwarding === "account-pc" && !owner) return fail("owner_only", ACCOUNT_PC_OWNER_ONLY, 403);
+  const managing = mutatingMethod(request.method) && (forwarding === null || forwarding === "move");
   if (managing && !(owner && updateRequestAllowed(request))) return fail("forbidden", OWNER_ONLY, 403);
   if (request.method === "POST" && (parts.join("/") === "relay" || parts.join("/") === "relay/code" || parts.join("/") === "tailnet") && source?.accountPolicyActive()) {
     if (source.accountError !== null) return fail("pc_add_account_unavailable", "Can't add a PC right now. Try again in a moment.", 409);
@@ -257,7 +207,7 @@ export async function handleMachineRequest(request: Request, manager: MachineMan
       // as the machine events tell it, for every answer below: without the token values herdr's rows hide
       // (withoutHiddenTokens), and without a PC's own agent_refs (wireMachine)
       // the PCs the own window opened are that window's alone (machine-events.ts `hidden`)
-      const listed = () => ownWindow ? shownPairings(manager.list()) : manager.list().filter((machine) => !manager.ownWindowDrives(machine.id));
+      const listed = () => ownWindow ? shownPairings(manager.list()) : manager.list().filter((machine) => !visibility.hidden?.(machine.id));
       const wire = rosterWire(url.searchParams);
       const shown = () => withoutHiddenTokens(herdrSidebar?.get() ?? null, listed()).map((machine) => wireMachine(machine, { ...wire, compact: false }));
       if (asked.length === 0) {
@@ -306,7 +256,8 @@ export async function handleMachineRequest(request: Request, manager: MachineMan
           drop = () => { if (closed) return; closed = true; cleanup(); try { controller.error(new Error("machine events: stream ended")); } catch {} };
           // a revoked device that keeps up gets a clean end; one with a backlog waiting is not reading it, so that is dropped
           unwatchDevice = onRevoke?.(() => { if ((queue?.queued() ?? 0) > 0) drop(); else close(); });
-          if (closed) return;
+          // Registration itself can end the stream before its unsubscribe function is returned.
+          if (closed) { unwatchDevice?.(); return; }
           const queued = () => MACHINE_EVENTS_QUEUE_BYTES - (controller.desiredSize ?? MACHINE_EVENTS_QUEUE_BYTES);
           accountTaken = () => {
             if (!relayBudget || closed) return;
@@ -358,9 +309,9 @@ export async function handleMachineRequest(request: Request, manager: MachineMan
             retell();
           };
           const wire = rosterWire(url.searchParams);
-          stop = subscribeMachineEvents({ manager, preferences, herdrSidebar, seen, pairings, ...(ownWindow ? {} : { hidden: (id: string) => manager.ownWindowDrives(id) }) },
+          stop = subscribeMachineEvents({ manager, preferences, herdrSidebar, seen, pairings, ...visibility },
             (event) => send(`data: ${JSON.stringify(wireMachineEvent(event, wire))}\n\n`));
-          if (closed) { cleanup(); return; }
+          if (closed) { stop(); return; }
           // Named SSE event so EventSource clients can observe liveness via addEventListener("heartbeat")
           // without triggering onmessage or breaking existing data-only event parsers.
           heartbeat = machineEventsClock.heartbeat(() => send("event: heartbeat\ndata: {}\n\n"));
@@ -537,7 +488,7 @@ export async function handleMachineRequest(request: Request, manager: MachineMan
       if (!updateRequestAllowed(request)) return fail("forbidden", MOVE_FROM_PAGE, 403);
       const plans = moveAllPlans(await request.json().catch(() => null), manager.list().length);
       if (!plans) return fail("invalid_body", "Expected { plans: [{ machine_id, revision }] }, each PC once", 400);
-      if (!ownWindow && plans.some(({ machine_id }) => manager.ownWindowDrives(machine_id))) return fail("read_only", "this device can only watch", 403);
+      if (plans.some(({ machine_id }) => visibility.hidden?.(machine_id))) return fail("read_only", "this device can only watch", 403);
       return jsonResponse(await moveAll(manager, plans), 202);
     }
     const id = parts[0]!;
@@ -612,153 +563,20 @@ export async function handleMachineRequest(request: Request, manager: MachineMan
       manager.patch(id, patch); return jsonResponse({ ok: true });
     }
     if (parts.length === 1 && request.method === "DELETE") { setRequestRoute("/api/machines/:machine_id"); manager.remove(id); return jsonResponse({ ok: true }); }
-    // earlier sessions carry their first prompts, and a folder's command files name what is in it (the new-tab
-    // dialog's agent commands, a pane's command rows), as do the paths under a pane's folder and a plugin run's
-    // output, and a repository's checkouts: never asked for a watching device with the PC's credential
-    // and a PC's account and its members, which that PC tells a device that drives only
-    if (readOnly && (path === "account/status" || path === "sessions/history" || path === "agent/commands" || path === "pane/commands" || path === "pane/files" || path === "pane/docs" || path === "plugin/action" || path === "worktree/list" || path === "worktree/inventory")) return fail("read_only", "this device can only watch", 403);
-    const movePath = PC_MOVE_PATH.test(path);
+    if (readOnly && proxyReadNeedsDrive(path)) return fail("read_only", "this device can only watch", 403);
+    const movePath = forwarding === "move";
     // a move's plan names every pane's folder and conversation, and the rest move or end them: a driving device's only
     if (readOnly && movePath) return fail("read_only", "this device can only watch", 403);
     if (movePath && !owner) return fail("forbidden", MOVE_OWNER_ONLY, 403);
     // that PC refuses a move route with a query (updateRequestAllowed), which would read as an Ovis too old below
     if (movePath && url.search !== "") return fail("invalid_query", "The move routes take no query", 400);
     if (movePath && request.method !== "GET" && !updateRequestAllowed(request)) return fail("forbidden", MOVE_FROM_PAGE, 403);
-    if (proxyPath || movePath) {
+    if (forwarding !== null) {
       // `path` is a finite endpoint literal, never the machine id or an arbitrary suffix.
       setRequestRoute(`/api/machines/:machine_id/${path}`);
-      // a connection that may only watch is refused here as well as at the access check, by the same rule
-      // (index.ts `mutating`): it writes nothing on another PC
-      if (readOnly && !["GET", "HEAD", "OPTIONS"].includes(request.method)) return fail("read_only", "this device can only watch", 403);
-      // A passive roster read (a watching device's, the passive route, or `?passive=1`) is asked of the PC's passive
-      // route, which reads it without delivering queued input there. A PC without that route (0.5.16) answers it 404 and
-      // gives no roster, never an active read; nor does a passive read or any read of a watcher hurry a disconnected
-      // PC's reconnect, which reads its session actively.
-      const passiveRoster = path === "session/passive" || (path === "session" && (readOnly || url.searchParams.get("passive") === "1"));
-      const endpoint = manager.endpoint(id);
-      if (!endpoint) {
-        if (!windowLinks && !readOnly && !passiveRoster) manager.retryNow(id);
-        return fail("machine_offline", "This PC is disconnected", 503);
-      }
-      // Explicit header allowlist: cookies, browser Authorization, forwarded headers
-      // and remote Set-Cookie never cross this boundary. No arbitrary target URLs.
-      const headers = new Headers({ authorization: `Bearer ${endpoint.token}` });
-      const contentType = request.headers.get("content-type");
-      if (contentType) headers.set("content-type", contentType);
-      const ifNoneMatch = request.headers.get("if-none-match");
-      if (ifNoneMatch) headers.set("if-none-match", ifNoneMatch);
-      // The receiver's app mutation markers; this server has already checked the caller.
-      if (movePath || accountPc) headers.set("x-herdr-update", "1");
-      if (accountRecords || accountPc) headers.set("x-herdr-machine", "1");
-      const abort = new AbortController();
-      if (path === "fs/file") {
-        // a file (a video, say) streams through, with its ranges, never held here; it can play for longer than any
-        // request timeout
-        const range = request.headers.get("range");
-        if (range) headers.set("range", range);
-        try {
-          const response = await fetch(`${endpoint.url}/api/${path}${url.search}`, { method: request.method, headers, redirect: "error", signal: request.signal });
-          const passed = new Headers({ "cache-control": "private, no-store", "x-content-type-options": "nosniff" });
-          for (const name of ["content-type", "content-length", "content-range", "accept-ranges", "content-disposition"]) {
-            const value = response.headers.get(name);
-            if (value) passed.set(name, value);
-          }
-          // That PC's answer opens as this app's origin, so its own policy is never what holds here.
-          // A PDF is drawn by the browser's viewer (which refuses a sandbox), as the local route does;
-          // only an HTML answer asked to render is a page, named as HTML and nothing else: whatever
-          // policy that PC names, the page policy this server gives its own pages (as that PC's bridge
-          // answers, with no media address) is added after it, and of two policies the stricter holds;
-          // anything else, an SVG asked to render too, gets the local route's policy.
-          const type = passed.get("content-type")?.split(";")[0]?.trim().toLowerCase();
-          if (type === "application/pdf") passed.set("content-type", "application/pdf");
-          else if (type === "text/html" && url.searchParams.get("render") === "1") {
-            const theirs = response.headers.get("content-security-policy");
-            passed.set("content-type", "text/html; charset=utf-8");
-            passed.set("content-security-policy", theirs ? `${theirs}, ${pagePolicy(null)}` : pagePolicy(null));
-          } else passed.set("content-security-policy", FILE_POLICY);
-          return new Response(response.body, { status: response.status, headers: passed });
-        } catch (error) { return transportFailure(id, path, error); }
-      }
-      if (accountPc) {
-        // passed on as it comes, never held: `pair` is a stream of lines whose first, `waiting`, tells the person to approve
-        // on another device while that PC waits for a member's approval, up to 180 s there (dispatch.ts); held 200 s here
-        try {
-          const response = await fetch(`${endpoint.url}/api/${path}`, { method: "POST", headers, body: request.body, redirect: "error",
-            signal: AbortSignal.any([request.signal, AbortSignal.timeout(path.endsWith("/pair") ? 200_000 : 75_000)]) });
-          return new Response(response.body, { status: response.status, headers: {
-            "content-type": response.headers.get("content-type") ?? "application/json", "cache-control": "no-store", "x-accel-buffering": "no",
-            "x-content-type-options": "nosniff", "content-security-policy": "sandbox; default-src 'none'",
-          } });
-        } catch (error) { return transportFailure(id, path, error); }
-      }
-      // A watching device gets a plan card as the PC's screen shows it, never Claude's plan file:
-      // the PC is asked for that (`plan=0`), and a PC that ignores the ask loses the file here.
-      const watchedPrompt = readOnly && path === "pane/prompt";
-      const target = new URL(`${endpoint.url}/api/${passiveRoster ? "session/passive" : path}${url.search}`);
-      if (watchedPrompt) target.searchParams.set("plan", "0");
-      // nor has it the PC run its shell profile again: the PC sees this server's full token, not the watch
-      if (readOnly && (path === "agent-catalog" || path === "agents")) {
-        target.searchParams.delete("recheck");
-        target.searchParams.set("profile-recheck", "0");
-      }
-      // a read of that PC's account now only for a Disconnect, which waits for that PC's gap between reads; any other
-      // fresh read would have it ask the account service at once, as often as asked (account/mailbox.ts freshen)
-      if (path === "account/status" && target.searchParams.get("reason") !== "disconnect") target.searchParams.delete("fresh");
-      let sent: ReadableStream | string | null = ["GET", "HEAD"].includes(request.method) ? null : request.body;
-      // an older PC (0.5.16) still raises `fap-on.` cards (an agent's start on another PC) and takes this PC's own
-      // credential as its owner's: only this PC's owner answers one through here, never a visitor who may drive its panes
-      if (path === "pane/prompt/answer" && request.method === "POST" && !owner) {
-        const text = await request.text();
-        let answer: unknown = null;
-        try { answer = JSON.parse(text); } catch { /* passed on: that PC answers a body it cannot read */ }
-        if (isJsonObject(answer) && typeof answer.prompt_id === "string" && answer.prompt_id.startsWith("fap-on.")) return fail("owner_only", "Only the owner may answer this card.", 403);
-        sent = text;
-      }
-      const untrack = manager.trackTerminal(id, () => abort.abort());
-      const moved = path === "workspace/move" && request.method === "POST" ? manager.refreshAfterMove(id) : null;
-      try {
-        const response = await fetch(target, { method: request.method, headers, body: sent, redirect: "error", signal: AbortSignal.any([request.signal, abort.signal, AbortSignal.timeout(path === "runtime/move/install" ? 200_000 : slowMachinePath(path) ? 165_000 : 75_000)]) });
-        if (passiveRoster && response.status >= 400 && response.status < 500) {
-          await response.body?.cancel();
-          return fail("watch_roster_unsupported", WATCH_ROSTER_UPDATE, 409);
-        }
-        if (moved && response.ok) moved();
-        if (movePath && request.method !== "GET" && response.ok) manager.moveOfferSoon(id);
-        const etag = response.headers.get("etag");
-        const serverTime = response.headers.get("x-server-time");
-        const retryAfter = response.status === 503 ? response.headers.get("retry-after") : null;
-        // held whole before it is passed on (and parsed, for a watcher's prompt), so only up to a size
-        let body: Uint8Array<ArrayBuffer> | null = response.status === 304 ? null : await readCapped(response, watchedPrompt ? REMOTE_LIMITS.watchedPrompt : REMOTE_LIMITS.proxy);
-        if (movePath && tooOldToMove(manager.list().find((machine) => machine.id === id)?.kind, response.status, answerCode(body))) return fail("pc_update_required", PC_UPDATE_REQUIRED, 409);
-        if (watchedPrompt && response.ok && body) {
-          const answer = parseJson<PanePromptResponse>(body);
-          if (answer.prompt?.plan_file !== undefined) {
-            // the body is the plan file's text and the screen's is not in the answer: the card keeps
-            // its question and options, without a body
-            const { plan_file: _planFile, ...card } = answer.prompt;
-            answer.prompt = { ...card, body: null };
-          }
-          if (answer.outcomes) answer.outcomes = answer.outcomes.map(({ preview: _preview, result_text: _resultText, ...outcome }) => outcome);
-          body = new TextEncoder().encode(JSON.stringify(answer));
-        }
-        // a PC's session as the roster tells it, without the token values this server's rows hide (#2160)
-        // any method the PC answers with a body (its route takes them all); a HEAD's is empty
-        if ((path === "session" || path === "session/passive") && response.ok && body && body.byteLength > 0) {
-          const answer = parseJson<{ snapshot?: SessionSnapshot }>(body);
-          const shown = answer.snapshot && snapshotWithoutHiddenTokens(herdrSidebar?.get() ?? null, answer.snapshot);
-          if (shown && shown !== answer.snapshot) body = new TextEncoder().encode(JSON.stringify({ ...answer, snapshot: shown }));
-        }
-        return new Response(body, { status: response.status, headers: {
-          "content-type": response.headers.get("content-type") ?? "application/json", "cache-control": "no-store", ...(etag ? { etag } : {}),
-          // whatever type that PC names, its answer never runs as this app's origin
-          "x-content-type-options": "nosniff", "content-security-policy": "sandbox; default-src 'none'",
-          ...(retryAfter ? { "retry-after": retryAfter } : {}), ...(serverTime ? { "x-server-time": serverTime } : {}),
-        } });
-      } catch (error) {
-        if (error instanceof RemoteResponseTooLarge || error instanceof RemoteResponseInvalid) return unusableAnswer(id, path, error);
-        return transportFailure(id, path, error);
-      }
-      finally { untrack(); }
+      // Check before borrowing the PC credential even when the machine handler runs on its own.
+      if (readOnly && mutatingMethod(request.method)) return fail("read_only", "this device can only watch", 403);
+      return await forwardMachineRequest(manager, { request, url, id, path, kind: forwarding, readOnly, owner, herdrSidebar });
     }
     return fail("not_found", "Unknown PC endpoint", 404);
   } catch (e) {

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { ApiError, RepoBranches, RepoCommitDetail, RepoDiffFileList, RepoLog } from "../../../../packages/protocol/protocol.ts";
 import { DeviceStore } from "../access/devices.ts";
 import { createServer } from "../../index.ts";
-import { MACHINE_PROXY_PATH } from "../../routes/machine-api.ts";
+import { MACHINE_PROXY_PATH } from "../machines/machine-routing.ts";
 import { repoDiffFile, repoDiffFiles } from "./repo-diff.ts";
 import { REPO_LOG_MAX_LIMIT, repoBranches, repoCommit, repoLog } from "./repo-log.ts";
 

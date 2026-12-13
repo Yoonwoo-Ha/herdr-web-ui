@@ -44,7 +44,7 @@ function fixture() {
     handleMachineRequest(new Request(`${origin}/api/machines/${suffix}`, {
       method, headers: options.headers ?? headers, body: body === undefined ? null : JSON.stringify(body),
       signal: options.signal ?? null,
-    }), manager, options.onRevoke, undefined, options.readOnly ?? false, undefined, undefined, undefined, undefined, options.owner ?? true);
+    }), manager, { onRevoke: options.onRevoke, readOnly: options.readOnly ?? false, owner: options.owner ?? true });
   return {
     send, forward, active, closed, open, local, manager,
     get masterClosed() { return masterClosed; },

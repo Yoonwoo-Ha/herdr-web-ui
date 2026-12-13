@@ -44,7 +44,7 @@ it("answers the owner's window with the list, and refuses an open LAN window and
   let read = 0;
   const manager = new MachineManager(state, {} as PushService, {} as CompletionTracker, async () => { throw new Error("local offline"); },
     { sshCandidates: { sshDir: dir, readStatus: async () => { read++; return null; } } });
-  const watching = await handleMachineRequest(new Request("http://127.0.0.1/api/machines/ssh-candidates"), manager, undefined, undefined, true);
+  const watching = await handleMachineRequest(new Request("http://127.0.0.1/api/machines/ssh-candidates"), manager, { readOnly: true });
   expect(watching.status).toBe(403);
   expect(read).toBe(0);
   await manager.stop();

@@ -71,6 +71,8 @@ export function upstreamCloseCode(code: number): number {
   return code === OUTPUT_STALLED_CLOSE_CODE ? code : SERVICE_RESTART_CLOSE_CODE;
 }
 
+export class MachineOffline extends Error {}
+
 export class MachineRelay {
   private upstream: WebSocket;
   private client?: RelayClient;
@@ -91,6 +93,7 @@ export class MachineRelay {
   private askedIds = 0;
   /** one more each time the browser went away (its carrier suspended): what it asked before is answered to no one */
   private leaseEpoch = 0;
+  private cancelOpening: (() => void) | undefined;
   readonly ready: Promise<void>;
 
   /**
@@ -100,7 +103,7 @@ export class MachineRelay {
   constructor(manager: MachineManager, id: string, private readonly readOnly: boolean, private readonly browserSnapshot: (snapshot: SessionSnapshot) => SessionSnapshot,
     private readonly receiptId?: (browser: string) => string | undefined, browser?: string) {
     const endpoint = manager.endpoint(id);
-    if (!endpoint) throw new Error("This PC is disconnected");
+    if (!endpoint) throw new MachineOffline("This PC is disconnected");
     const target = new URL(endpoint.url.replace("http:", "ws:") + "/ws");
     const scoped = !readOnly && browser ? receiptId?.(browser) : undefined;
     if (scoped) target.searchParams.set("receipt_resume_id", scoped);
@@ -108,13 +111,15 @@ export class MachineRelay {
     this.untrack = manager.trackTerminal(id, () => this.close(SERVICE_RESTART_CLOSE_CODE, "PC disconnected"));
     const failed = () => this.close(SERVICE_RESTART_CLOSE_CODE, "Remote connection failed");
     this.ready = new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => { this.close(); reject(new Error("Remote websocket timed out")); }, 15_000);
+      const timeout = setTimeout(() => { reject(new Error("Remote websocket timed out")); this.close(); }, 15_000);
+      // Closing a connecting socket need not deliver its close event immediately.
+      this.cancelOpening = () => { clearTimeout(timeout); reject(new Error("Remote websocket closed")); };
       this.upstream.addEventListener("open", socketHandler(() => {
         if (this.readOnly) this.upstream.send(JSON.stringify({ type: "role", mode: "observe" }));
+        this.cancelOpening = undefined;
         clearTimeout(timeout); resolve();
       }, failed), { once: true });
-      this.upstream.addEventListener("error", socketHandler(() => { clearTimeout(timeout); reject(new Error("Remote websocket unavailable")); this.close(); }, failed), { once: true });
-      this.upstream.addEventListener("close", socketHandler(() => { clearTimeout(timeout); reject(new Error("Remote websocket closed")); }, failed), { once: true });
+      this.upstream.addEventListener("error", socketHandler(() => { reject(new Error("Remote websocket unavailable")); this.close(); }, failed), { once: true });
     });
     this.upstream.onmessage = socketHandler((event: MessageEvent) => {
       const raw = this.told(String(event.data));
@@ -291,6 +296,8 @@ export class MachineRelay {
   close(code = 1000, reason = "Closed"): void {
     if (this.closed) return;
     this.closed = true; clearInterval(this.timer); this.untrack();
+    this.cancelOpening?.();
+    this.cancelOpening = undefined;
     this.waiting = []; this.bytes = 0; this.large = 0;
     const boundedReason = Buffer.from(reason).subarray(0, 100).toString("utf8");
     this.upstream.close(code, boundedReason); this.client?.close(code, boundedReason);

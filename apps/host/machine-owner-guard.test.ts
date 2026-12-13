@@ -67,7 +67,7 @@ describe("every change to this PC's PCs", () => {
     for (const [method, path, body] of ROUTES) for (const header of [true, false]) {
       const response = await handleMachineRequest(new Request(`http://localhost:7317/api/machines/${path}`, { method,
         headers: { origin: "http://localhost:7317", "x-herdr-machine": "1", "content-type": "application/json", ...(header ? { "x-herdr-update": "1" } : {}) },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }) }), pcs, undefined, undefined, readOnly, undefined, undefined, undefined, undefined, owner);
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }) }), pcs, { readOnly, owner });
       const refused = response.status === 403;
       // the owner gets past the guard only from this app's own page (the update header); the PC or job need not exist
       expect({ who, method, path, header, refused }).toEqual({ who, method, path, header, refused: !(allowed && header) });
