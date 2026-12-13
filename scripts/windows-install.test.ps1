@@ -290,7 +290,7 @@ echo HTTP/2.0 204 No Content
 exit /b 0
 :hangs
 ping -n 16 127.0.0.1 >nul
-exit /b 0
+goto starred
 :signedout
 echo To get started with GitHub CLI, please run:  gh auth login 1>&2
 exit /b 4
@@ -1062,9 +1062,8 @@ exit /b 0
     $said = & $installer -Ref '' 6>&1 | Out-String
     Remove-Variable newInstall
     Assert ($said -notmatch $mention) "A rerun must not mention the star, whatever the caller's variables hold: $said"
-    $clock = [Diagnostics.Stopwatch]::StartNew()
     $said = & $firstInstall 'hangs'
-    Assert ($said -match $mention -and $said -notmatch $question -and $clock.Elapsed.TotalSeconds -lt 14) "A gh that does not answer must be left after 10 seconds, with the link: $($clock.Elapsed.TotalSeconds) s, $said"
+    Assert ((& $read) -eq 1 -and $said -match $mention -and $said -notmatch $question) "A gh status read that answers 204 after the deadline must still leave the link without a question: $said"
 
     # The installer as it is, where this test runs: CI has no terminal, and a developer's terminal is told it is CI.
     $ci = $env:CI; $env:CI = 'true'
