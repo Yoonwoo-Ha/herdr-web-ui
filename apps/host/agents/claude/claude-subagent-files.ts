@@ -1,4 +1,5 @@
-import { closeSync, constants, fstatSync, lstatSync, openSync, readlinkSync, readSync, realpathSync } from "node:fs";
+import { type BigIntStats, closeSync, constants, fstatSync, lstatSync, openSync, readlinkSync, readSync, realpathSync } from "node:fs";
+import { lstat, readlink } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { DetailRefusal } from "../common/subagent-detail.ts";
 
@@ -52,19 +53,31 @@ export function readLines(path: string, from: number, file: { size: number; exac
   } catch { return { offset: from, skipping, more: true, failed: true }; } finally { closeSync(fd); }
 }
 
+export type PlainStat = { size: number; mtimeMs: number; id: string; exact: string };
+
+function toPlainStat(stat: BigIntStats, max: number): PlainStat | null {
+  const size = Number(stat.size);
+  if (!stat.isFile() || size > max) return null;
+  // as a number Stats gives it: seconds in milliseconds, then the nanoseconds
+  const mtimeMs = Number(stat.mtimeNs / 1_000_000_000n) * 1000 + Number(stat.mtimeNs % 1_000_000_000n) / 1e6;
+  return { size, mtimeMs, id: `${Number(stat.dev)}:${Number(stat.ino)}`, exact: identity(stat) };
+}
+
 /**
  * A plain file at `path` as one look sees it: `id`, `size` and `mtimeMs` in the number form the versions share
  * (historyVersion), and `exact`, its identity as BigInt, which a read's open must find (openPlain): two NTFS file IDs
  * can round to one number.
  */
-export function plain(path: string, max = Infinity): { size: number; mtimeMs: number; id: string; exact: string } | null {
+export function plain(path: string, max = Infinity): PlainStat | null {
   try {
-    const stat = lstatSync(path, { bigint: true });
-    const size = Number(stat.size);
-    if (!stat.isFile() || size > max) return null;
-    // as a number Stats gives it: seconds in milliseconds, then the nanoseconds
-    const mtimeMs = Number(stat.mtimeNs / 1_000_000_000n) * 1000 + Number(stat.mtimeNs % 1_000_000_000n) / 1e6;
-    return { size, mtimeMs, id: `${Number(stat.dev)}:${Number(stat.ino)}`, exact: identity(stat) };
+    return toPlainStat(lstatSync(path, { bigint: true }), max);
+  } catch { return null; }
+}
+
+/** Off-event-loop equivalent of `plain`, using `fs.promises.lstat` so slow metadata calls do not block the event loop (#5891). */
+export async function plainAsync(path: string, max = Infinity): Promise<PlainStat | null> {
+  try {
+    return toPlainStat(await lstat(path, { bigint: true }), max);
   } catch { return null; }
 }
 
@@ -120,6 +133,14 @@ export function folderId(path: string): string | null {
   } catch { return null; }
 }
 
+/** Off-event-loop equivalent of `folderId`, using `fs.promises.lstat` (#5891). */
+export async function folderIdAsync(path: string): Promise<string | null> {
+  try {
+    const stat = await lstat(path, { bigint: true });
+    return stat.isDirectory() && !stat.isSymbolicLink() ? identity(stat) : null;
+  } catch { return null; }
+}
+
 /** Whether an error says only that nothing is there (a missing entry, or a missing folder on its way), not that it cannot be read. */
 const absent = (error: unknown): boolean => {
   const code = (error as NodeJS.ErrnoException | null)?.code;
@@ -138,6 +159,10 @@ function look(path: string): { kind: "folder" | "file"; id: string; size: number
 
 function fdPath(fd: number): string | null {
   try { return readlinkSync(`${FD_DIR}/${fd}`); } catch { return null; }
+}
+
+async function fdPathAsync(fd: number): Promise<string | null> {
+  try { return await readlink(`${FD_DIR}/${fd}`); } catch { return null; }
 }
 
 /** The subagents folder of a session, as looked at: each folder on the way and its identity; open where descriptors name their files. */
@@ -180,6 +205,15 @@ export function heldFolder(parentPath: string): { folder: Folder | null; [Symbol
 /** Whether the folder is still the one looked at: every folder on the way the same, and the open one where it was. */
 export function intact(folder: Folder): boolean {
   return folder.chain.every((step) => folderId(step.path) === step.id) && (folder.fd === null || fdPath(folder.fd) === folder.path);
+}
+
+/** Off-event-loop equivalent of `intact`, verifying every folder on the way and the open fd asynchronously (#5891). */
+export async function intactAsync(folder: Folder): Promise<boolean> {
+  const [chainOk, fdOk] = await Promise.all([
+    Promise.all(folder.chain.map(async (step) => await folderIdAsync(step.path) === step.id)).then((hits) => hits.every(Boolean)),
+    folder.fd === null ? Promise.resolve(true) : fdPathAsync(folder.fd).then((target) => target === folder.path),
+  ]);
+  return chainOk && fdOk;
 }
 
 /**

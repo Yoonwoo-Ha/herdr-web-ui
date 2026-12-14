@@ -150,9 +150,13 @@ export async function readRawSnapshot(hub: RawSnapshotHub, current = hub.lifetim
     void hub.opencodeAgents.refresh(named.panes, read);
     void hub.taskAgents.refresh(named.panes).catch(() => undefined);
   }
+  if (!remoteHc && !hub.stopped) {
+    const claudePanes = named.panes.filter((pane) => pane.agent === "claude" && agentNow.get(pane.pane_id) === "claude");
+    if (claudePanes.length > 0) await Promise.all(claudePanes.map((pane) => hub.claudeAgents.pollAsync(pane.pane_id)));
+    if (hub.stopped || !current()) return named;
+  }
   for (const pane of named.panes) {
     pane.agent_status = launchedAgents.settle(pane.pane_id, pane.agent_status);
-    if (!remoteHc && !hub.stopped && pane.agent === "claude" && agentNow.get(pane.pane_id) === "claude") hub.claudeAgents.poll(pane.pane_id);
     if (!remoteHc && agentRead.get(pane.pane_id) === read && pane.agent_status === "working" && restingClaude(pane.pane_id, pane.agent, "working") !== "working") restedOnTranscript.add(pane.pane_id);
   }
   options.openCodeState?.reconcile(named.panes, promptCheckpoint);
