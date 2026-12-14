@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it } from "bun:test";
+import { expect, it } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,36 +6,63 @@ import { activePluginScript, releaseCheckout } from "./plugin-runtime.ts";
 import { updateStateDir } from "../host/platform/update-state.ts";
 import { testGitEnv } from "../../scripts/test-git.ts";
 
-let root: string, state: string, updates: string, revision: string, release: string;
-beforeEach(() => {
-  // the active release comes back canonical; macOS's tmpdir is a symlink into /private
-  root = realpathSync(mkdtempSync(join(tmpdir(), "herdr-plugin-runtime-")));
-  state = join(root, "state");
-  Bun.spawnSync(["git", "init", "-q", root], { env: testGitEnv(), windowsHide: true });
-  Bun.spawnSync(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-q", "--allow-empty", "-m", "fixture"], { cwd: root, env: testGitEnv(), windowsHide: true });
-  revision = Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd: root, windowsHide: true }).stdout.toString().trim();
-  updates = updateStateDir(root, 7317, state);
-  release = join(updates, "release-test");
-  mkdirSync(join(release, "scripts"), { recursive: true });
-  writeFileSync(join(release, "scripts", "plugin.ts"), "");
-});
-afterEach(() => rmSync(root, { recursive: true, force: true }));
-function save(source_revision = revision, directory = release) {
-  writeFileSync(join(updates, "current.json"), JSON.stringify({ source_revision, directory }));
+async function removeScratch(dir: string): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      if (!["EPERM", "EBUSY", "ENOTEMPTY"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+      if (Date.now() > deadline) throw error;
+    }
+    await Bun.sleep(100);
+  }
 }
 
-it("follows only this checkout and port's active release", () => {
+interface Fixture {
+  root: string;
+  state: string;
+  updates: string;
+  revision: string;
+  release: string;
+  save: (source_revision?: string, directory?: string) => void;
+}
+
+async function withFixture(run: (fixture: Fixture) => void | Promise<void>): Promise<void> {
+  // the active release comes back canonical; macOS's tmpdir is a symlink into /private
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "herdr-plugin-runtime-")));
+  const state = join(root, "state");
+  const env = testGitEnv();
+  try {
+    Bun.spawnSync(["git", "init", "-q", root], { env, windowsHide: true });
+    Bun.spawnSync(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-q", "--allow-empty", "-m", "fixture"], { cwd: root, env, windowsHide: true });
+    const revision = Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd: root, env, windowsHide: true }).stdout.toString().trim();
+    const updates = updateStateDir(root, 7317, state);
+    const release = join(updates, "release-test");
+    mkdirSync(join(release, "scripts"), { recursive: true });
+    writeFileSync(join(release, "scripts", "plugin.ts"), "");
+    const save = (source_revision = revision, directory = release) => {
+      writeFileSync(join(updates, "current.json"), JSON.stringify({ source_revision, directory }));
+    };
+    await run({ root, state, updates, revision, release, save });
+  } finally {
+    await removeScratch(root);
+  }
+}
+
+it("follows only this checkout and port's active release", () => withFixture(({ root, state, release, save }) => {
   save();
   expect(activePluginScript(root, 7317, state)).toBe(join(release, "scripts", "plugin.ts"));
   expect(activePluginScript(root, 7318, state)).toBe(join(root, "scripts", "plugin.ts"));
   save("old-revision");
   expect(activePluginScript(root, 7317, state)).toBe(join(root, "scripts", "plugin.ts"));
-});
+}), 30_000);
 
-it("finds the checkout a release was cloned from only while that checkout runs it", () => {
+it("finds the checkout a release was cloned from only while that checkout runs it", () => withFixture(({ root, state, updates, revision, release, save }) => {
   // as apps/host/services/updates/updater.ts installs one: a clone of the checkout in the checkout's state dir
   const clone = join(updates, "release-clone");
-  Bun.spawnSync(["git", "clone", "--quiet", "--no-checkout", "--no-hardlinks", root, clone], { windowsHide: true });
+  Bun.spawnSync(["git", "clone", "--quiet", "--no-checkout", "--no-hardlinks", root, clone], { env: testGitEnv(), windowsHide: true });
   mkdirSync(join(clone, "scripts"));
   writeFileSync(join(clone, "scripts", "plugin.ts"), "");
   save(revision, clone);
@@ -48,9 +75,9 @@ it("finds the checkout a release was cloned from only while that checkout runs i
   save();
   expect(releaseCheckout(clone, 7317, state)).toBeNull();
   expect(releaseCheckout(release, 7317, state)).toBeNull();
-});
+}), 30_000);
 
-it("falls back for a missing, malformed or escaped release", () => {
+it("falls back for a missing, malformed or escaped release", () => withFixture(({ root, state, updates, revision, release, save }) => {
   expect(activePluginScript(root, 7317, state)).toBe(join(root, "scripts", "plugin.ts"));
   writeFileSync(join(updates, "current.json"), "broken");
   expect(activePluginScript(root, 7317, state)).toBe(join(root, "scripts", "plugin.ts"));
@@ -58,4 +85,4 @@ it("falls back for a missing, malformed or escaped release", () => {
   expect(activePluginScript(root, 7317, state)).toBe(join(root, "scripts", "plugin.ts"));
   save(); rmSync(join(release, "scripts", "plugin.ts"));
   expect(activePluginScript(root, 7317, state)).toBe(join(root, "scripts", "plugin.ts"));
-});
+}), 30_000);
