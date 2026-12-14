@@ -3,6 +3,8 @@ import { stripVTControlCharacters } from "node:util";
 export interface CodexSteeringContext { agent: string | null; working: boolean; screen: string }
 interface SteeringIO {
   read: () => Promise<CodexSteeringContext>;
+  /** Agy's process-bound native append receipt, checked after a fresh read and before alt+m. */
+  accepted?: (() => Promise<boolean | "retry">) | undefined;
   /** presses `key`; `fresh` is asked again when herdr is reached, and a stale write is withheld */
   press: (key: string, fresh: () => boolean) => Promise<void>;
   restarting: () => void;
@@ -107,9 +109,23 @@ export async function interruptCodexSteering(explicit: boolean, text: string, su
   if (agent === "codex" && codexSteeringPending(submitted.screen, text, true)) throw unconfirmed();
   while (now() < deadline) {
     // The caller rechecks live identity, lease, authority and interactive prompts in this read.
-    const current = await io.read();
+    let current = await io.read();
     if (current.agent !== agent) throw unconfirmed();
     if (now() >= deadline) break;
+    if (agent === "agy" && io.accepted) {
+      const accepted = await io.accepted();
+      if (accepted === true) return;
+      if (now() >= deadline) break;
+      if (accepted === "retry") {
+        await wait(Math.min(50, deadline - now()));
+        continue;
+      }
+      // The native read yielded: another client may have typed a draft or opened a prompt while
+      // status and lease stayed unchanged. Only a fresh composer can authorize alt+m now.
+      current = await io.read();
+      if (current.agent !== agent) throw unconfirmed();
+      if (now() >= deadline) break;
+    }
     // A successful Enter or Escape write is enough to keep its turn gate, not a delivery receipt.
     if (!current.working) return steer.restart ? "unconfirmed" : undefined;
     if (steer.pending(current.screen, text)) {

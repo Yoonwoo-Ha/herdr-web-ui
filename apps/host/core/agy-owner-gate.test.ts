@@ -1,4 +1,6 @@
 import { describe, expect, it, spyOn } from "bun:test";
+import { appendFileSync } from "node:fs";
+import * as receipts from "../agents/agy/agy-delivery.ts";
 import { HerdrError, isRecord } from "../herdr/channel.ts";
 import * as pi from "../agents/pi/pi.ts";
 import * as legacy from "../herdr/legacy/socket.ts";
@@ -192,6 +194,51 @@ describe.if(process.platform === "linux")("agy conversation ownership on one for
     await f.status("working");
     await f.delivery.pendingFrames.submit(page, { ...message, pane_id: f.id, delivery: "queue" });
     await f.status("idle");
+    expect(f.writes).toEqual(["A:pane.send_text:for-A", "A:pane.send_keys:Enter"]);
+  }));
+
+  it.each(["before", "after"])("keeps Send now uncertain when A returns on a new visit %s the receipt read", when => withOwner(async f => {
+    const page = f.connect();
+    const results: unknown[] = [];
+    page.send = raw => {
+      const result: unknown = JSON.parse(raw);
+      if (isRecord(result) && result["type"] === "pending-result") results.push(result);
+      return 1;
+    };
+    await f.status("working");
+    const first = await selection.agySelection(f.id);
+    await f.delivery.pendingFrames.submit(page, { ...message, pane_id: f.id, delivery: "queue" });
+    const rows = () => f.delivery.pending.list(page, f.id);
+    const pending = rows()[0]!;
+    const steer = (id: number) => f.delivery.pendingFrames["pending-action"](page, {
+      type: "pending-action", id, pane_id: f.id, pending_id: pending.id, action: "steer",
+    });
+    let returned: string | null = null;
+    const revisit = async () => {
+      f.move("B");
+      await selection.agySelection(f.id);
+      f.move("A");
+      returned = await selection.agySelection(f.id);
+    };
+    const read = receipts.agyDeliveryAccepted;
+    const hook = spyOn(receipts, "agyDeliveryAccepted").mockImplementationOnce(async (pane, anchor, text) => {
+      if (when === "before") await revisit();
+      const input = { step_index: 1, type: "USER_INPUT", source: "USER_EXPLICIT", status: "DONE", content: text };
+      appendFileSync(anchor.store.path, JSON.stringify(input) + "\n");
+      const accepted = await read(pane, anchor, text);
+      if (when === "after") await revisit();
+      return accepted;
+    });
+    try { await steer(2); }
+    finally { hook.mockRestore(); }
+    expect(returned).toBeString();
+    expect(returned).not.toBe(first);
+    expect(results).toMatchObject([{ ok: false, code: "submit_changed" }]);
+    expect(rows()[0]?.state).toBe("uncertain");
+    await steer(3);
+    await f.status("idle");
+    expect(results.at(-1)).toMatchObject({ ok: false, code: "pending_uncertain" });
+    expect(rows()[0]?.state).toBe("uncertain");
     expect(f.writes).toEqual(["A:pane.send_text:for-A", "A:pane.send_keys:Enter"]);
   }));
 
