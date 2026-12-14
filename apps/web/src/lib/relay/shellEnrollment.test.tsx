@@ -15,7 +15,7 @@ import { SettingsProvider } from "../settings.ts";
 import { nativeTransport, setTransport } from "../transport.ts";
 import type { RelayDevice, ShellDeviceStore } from "./device.ts";
 import { mountRelayShell } from "./shell.tsx";
-import { createShellTestPage } from "./shell.test.tsx";
+import { createShellTestPage } from "./shell.fixture.ts";
 import { RelayTransport } from "./transport.ts";
 
 let waiting: (() => void)[] = [];

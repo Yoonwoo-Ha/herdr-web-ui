@@ -27,7 +27,7 @@ import { RELAY_NEW_SESSIONS_CLOSE, RELAY_NEW_SESSIONS_REFUSED, RELAY_PENDING_FUL
 import type { RelaySocket } from "./channel.ts";
 import { failureOf, pairsAgainWithoutKey } from "./shellState.ts";
 import { base64url, getDevice } from "./device.ts";
-import { MemoryDeviceStore } from "./device.test.ts";
+import { MemoryDeviceStore } from "./device.fixture.ts";
 import { GLOBAL_RELAY } from "../../../../../packages/protocol/relay-regions.ts";
 import { PING, relayStubs } from "./relayRace.fixture.ts";
 

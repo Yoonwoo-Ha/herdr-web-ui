@@ -12,7 +12,7 @@ import { createAccountController, type EnrollOptions } from "./accountController
 import { AdmissionRefusedError } from "./firstLink.ts";
 import { offerOf } from "./shellState.ts";
 import { enrollmentOf, type RelayDevice, type SavedDevice, type ShellDeviceStore } from "./device.ts";
-import { createShellTestPage } from "./shell.test.tsx";
+import { createShellTestPage } from "./shell.fixture.ts";
 import { RelayTransport } from "./transport.ts";
 
 /**

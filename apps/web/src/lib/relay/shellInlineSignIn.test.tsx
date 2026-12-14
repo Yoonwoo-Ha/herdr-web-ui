@@ -10,7 +10,7 @@ import { beginSignIn, finishSignIn, SIGN_IN_MS, signInReturn } from "../../../..
 import { memoryAccountStore, type AccountStore } from "../../../../../packages/account/store.ts";
 import type { RelayDevice, ShellDeviceStore } from "./device.ts";
 import { mountRelayShell } from "./shell.tsx";
-import { createShellTestPage } from "./shell.test.tsx";
+import { createShellTestPage } from "./shell.fixture.ts";
 
 const SERVICE = "https://account.ovis.sh";
 const ORIGIN = "https://app.ovis.sh";

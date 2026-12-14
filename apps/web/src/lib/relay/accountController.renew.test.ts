@@ -5,7 +5,7 @@ import { deriveServerId } from "../../../../../packages/crypto/relay-server-proo
 import { memoryAccountStore } from "../../../../../packages/account/store.ts";
 import { createAccountController } from "./accountController.ts";
 import type { ShellDeviceStore, SavedDevice } from "./device.ts";
-import { createShellTestPage } from "./shell.test.tsx";
+import { createShellTestPage } from "./shell.fixture.ts";
 import { RelayTransport } from "./transport.ts";
 
 describe("account carrier renewal", () => {

@@ -1,4 +1,4 @@
-import { createShellTestPage } from "./shell.test.tsx";
+import { createShellTestPage } from "./shell.fixture.ts";
 import { afterEach, beforeEach, describe, expect, it, jest, spyOn } from "bun:test";
 import { act, createElement, type ReactElement } from "react";
 import { openPage, type Page } from "../page.fixture.ts";

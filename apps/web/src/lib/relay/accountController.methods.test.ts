@@ -4,7 +4,7 @@ import { keepShellAccount, shellAccountActions } from "../account/hostedSignIn.t
 import { AccountService } from "../../../../../packages/account/service.ts";
 import { beginSignIn, signInReturn } from "../../../../../packages/account/signin.ts";
 import { noDevices, SERVICE, setup as signInSetup } from "./accountController.methods.test-helpers.ts";
-import { createShellTestPage } from "./shell.test.tsx";
+import { createShellTestPage } from "./shell.fixture.ts";
 import { mountRelayShell } from "./shell.tsx";
 
 const PC = "a".repeat(32);

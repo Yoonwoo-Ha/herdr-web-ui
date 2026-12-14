@@ -7,7 +7,7 @@ import { memoryAccountStore, newKey, type AccountSession, type AccountStore } fr
 import { createAccountController } from "./accountController.ts";
 import type { RelayDevice, ShellDeviceStore } from "./device.ts";
 import type { AccountView } from "./shellState.ts";
-import { createShellTestPage } from "./shell.test.tsx";
+import { createShellTestPage } from "./shell.fixture.ts";
 
 /**
  * Pins what one read of the account (accountController's refresh) does, in the order it does it: every read of the stored

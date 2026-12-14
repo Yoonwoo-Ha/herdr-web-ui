@@ -11,7 +11,7 @@ import { memoryAccountStore, type AccountStore } from "../../../../../packages/a
 import { bootRelayShell, takeEntryUrl } from "./boot.ts";
 import type { ShellDeviceStore } from "./device.ts";
 import { mountRelayShell } from "./shell.tsx";
-import { createShellTestPage } from "./shell.test.tsx";
+import { createShellTestPage } from "./shell.fixture.ts";
 
 const SERVICE = "https://account.ovis.sh";
 

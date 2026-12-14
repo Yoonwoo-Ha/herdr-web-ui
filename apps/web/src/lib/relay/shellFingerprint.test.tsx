@@ -11,7 +11,7 @@ import { memoryAccountStore } from "../../../../../packages/account/store.ts";
 import { SettingsProvider } from "../settings.ts";
 import { nativeTransport, setTransport } from "../transport.ts";
 import type { ShellDeviceStore } from "./device.ts";
-import { createShellTestPage } from "./shell.test.tsx";
+import { createShellTestPage } from "./shell.fixture.ts";
 import { mountRelayShell } from "./shell.tsx";
 import type { RelayShellMount } from "./shellState.ts";
 import { accountOpenPeer } from "./accountOpenPeer.fixture.ts";

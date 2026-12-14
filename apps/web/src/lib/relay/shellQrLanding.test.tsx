@@ -8,7 +8,7 @@ import { RelayShell, type RelayShellProps } from "../../components/RelayShell.ts
 import { nativeTransport, setTransport } from "../transport.ts";
 import type { RelayDevice, ShellDeviceStore } from "./device.ts";
 import { mountRelayShell } from "./shell.tsx";
-import { createShellTestPage } from "./shell.test.tsx";
+import { createShellTestPage } from "./shell.fixture.ts";
 import type { RelayShellMount } from "./shellState.ts";
 
 const SERVICE = "https://account.ovis.sh";

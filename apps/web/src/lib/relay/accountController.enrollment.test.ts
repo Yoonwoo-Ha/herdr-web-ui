@@ -22,7 +22,7 @@ import { offerOf } from "./shellState.ts";
 import { keepKnownPcs, knownPcs } from "../account/knownPcs.ts";
 import type { MyPc } from "../account/myPcs.ts";
 import { enrollmentOf, type RelayDevice, type ShellDeviceStore } from "./device.ts";
-import { createShellTestPage } from "./shell.test.tsx";
+import { createShellTestPage } from "./shell.fixture.ts";
 import { RelayTransport } from "./transport.ts";
 import { forgetSavedPc } from "./updateFlow.ts";
 

@@ -17,7 +17,7 @@ import { prepareHandoff } from "./pairingHandoff.ts";
 import { setShellRoute } from "./shellRoute.ts";
 import { mountRelayShell } from "./shell.tsx";
 import { ACCOUNT_STEPS_WAIT_MS } from "./shellConnect.ts";
-import { createShellTestPage } from "./shell.test.tsx";
+import { createShellTestPage } from "./shell.fixture.ts";
 import { RelayTransport, type RelayTransportOptions } from "./transport.ts";
 
 const t = (key: string, vars?: Vars): string => translate("en", key, vars);

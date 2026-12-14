@@ -10,7 +10,7 @@ import { serverIdOfPath, serverScopePath, shellModeOf, shellServiceWorker } from
 import { bootRelayShell, showStart, takeEntryUrl } from "./boot.ts";
 import { RelayAdmissionTimeoutError, RelayUnreachableError, UnsafeRelayDestinationError } from "./channel.ts";
 import { ServerIdentityChangedError } from "./device.ts";
-import { testOffer } from "./device.test.ts";
+import { testOffer } from "./device.fixture.ts";
 import { failureOf, forgedOffer, forgetsDevice, iosBrowserTab, keyMismatch, offerOf, pairsAgainWithoutKey, shellEntry, openWayOf } from "./shellState.ts";
 
 const APP = "https://app.example";
