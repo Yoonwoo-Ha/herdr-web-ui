@@ -176,3 +176,18 @@ describe("an idle Agy the move would end", () => {
     expect(plan.ready).toBe(false);
   });
 });
+
+describe("an idle OmO the move would end", () => {
+  const omoFacts: MoveFacts = { ...facts, inputEmpty: async (_id, agent) => agent === "omo" ? true : null, findResume: async (agent, id) => id === "listed" ? [agent, "--session-id", id] : null };
+  const bound = (value: string) => ({ agent: "omo", kind: "id", source: "ovis:omo", value });
+  it("reopens one on a session it can find, starts afresh one with none, and stops for one it cannot reopen or read", async () => {
+    const plan = await planMove(snapshot([
+      pane("found", { agent: "omo", agent_status: "idle", agent_session: bound("listed") }),
+      pane("none", { agent: "omo", agent_status: "idle" }),
+      pane("lost", { agent: "omo", agent_status: "idle", agent_session: bound("not-listed") }),
+      pane("unread", { agent: "omo", agent_status: "idle", agent_session: bound("") }),
+    ]), omoFacts);
+    expect(Object.fromEntries(plan.panes.map((each) => [each.pane_id, each.verdict.kind]))).toEqual({ found: "resume", none: "fresh", lost: "needs_you", unread: "needs_you" });
+    expect(plan.ready).toBe(false);
+  });
+});

@@ -20,7 +20,7 @@ export const EXIT_COMMANDS: Readonly<Record<string, string>> = {
  * Agents whose conversation Ovis binds itself, herdr naming none for them until a turn: one bound to a conversation the
  * move cannot reopen (or one Ovis could not read) stops the move, never is ended to start afresh, which would lose it.
  */
-export const REOPEN_OR_STOP: ReadonlySet<string> = new Set(["agy"]);
+export const REOPEN_OR_STOP: ReadonlySet<string> = new Set(["agy", "omo"]);
 
 export interface MoveFacts {
   findResume: (agent: SessionHistoryAgent, sessionId: string, cwd: string) => Promise<string[] | null>;

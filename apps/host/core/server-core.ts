@@ -160,7 +160,10 @@ export function createCore({ options, shellAgents, devices, preferences, usage, 
     },
     holdsPending: (paneId: string): boolean => pending.holds(paneId),
     inputEmpty: async (paneId: string, agent: string): Promise<boolean | null> => {
-      // Agy's input box is read from the live screen (start-screen.ts promptBoxEmpty)
+      // Agy's and OmO's input boxes are read from the live screen (start-screen.ts promptBoxEmpty)
+      if (agent === "omo") {
+        try { return promptBoxEmpty((await paneRead({ paneId, source: "detection", format: "text" })).text, "❯"); } catch { return false; }
+      }
       if (agent === "agy") {
         try {
           const screen = (await paneRead({ paneId, source: "detection", format: "text" })).text;

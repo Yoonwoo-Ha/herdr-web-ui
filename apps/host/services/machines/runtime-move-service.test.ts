@@ -1,4 +1,9 @@
-import { expect, it } from "bun:test";
+import { afterAll, describe, expect, it, spyOn } from "bun:test";
+import * as omoModule from "../../agents/omo/omo.ts";
+import * as transcriptPaths from "../../panes/transcript-paths.ts";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { MovePane, MovePlan } from "../../../../packages/protocol/runtime-move.ts";
 import { HerdrError } from "../../herdr/client.ts";
 import { herdrSource, sameShape, sessionAwarePane, withAgentSessions } from "./runtime-move-service.ts";
@@ -123,6 +128,7 @@ it("binds an Agy herdr names no conversation for to the one its store names, and
   const bound = await withAgentSessions(snapshot, {
     agyStore: async (each) => { asked.push(each.pane_id); if (each.pane_id === "broken") throw new Error("lock read failed"); return each.pane_id === "fresh" ? { session: "c1" } : null; },
     agyFresh: async (each) => each.pane_id === "new",
+    runsOmo: async () => false, omoSessionOf: async () => ({ path: null, pending: null }),
   });
   // no store, proven to hold none: no conversation; no store and no such proof, or a lookup that failed: one unread ("")
   expect(bound.panes.map((each) => [each.pane_id, each.agent_session?.value ?? null])).toEqual([["fresh", "c1"], ["known", "from-herdr"], ["new", null], ["lost", ""], ["broken", ""], ["shell", null]]);
@@ -132,7 +138,131 @@ it("binds an Agy herdr names no conversation for to the one its store names, and
 it("reads an Agy's status again after its store is looked up, so a turn begun meanwhile is seen", async () => {
   const reads: string[] = ["idle", "working"];
   const get = (async (pane_id: string) => ({ pane_id, agent: "agy", agent_status: reads.shift() ?? "working", agent_session: null })) as never;
-  const pane = await sessionAwarePane("a", get, { agyStore: async () => ({ session: "c1" }), agyFresh: async () => false });
+  const pane = await sessionAwarePane("a", get, { agyStore: async () => ({ session: "c1" }), agyFresh: async () => false, runsOmo: async () => false, omoSessionOf: async () => ({ path: null, pending: null }) });
   expect(pane).toMatchObject({ agent_status: "working", agent_session: { source: "ovis:agy", value: "c1" } });
   expect(reads).toEqual([]);
+});
+
+const sessions = mkdtempSync(join(tmpdir(), "ovis-move-omo-"));
+afterAll(() => rmSync(sessions, { recursive: true, force: true }));
+
+it("names an OmO pane omo and binds it to the session its file names, whatever herdr calls it", async () => {
+  const file = join(sessions, "2026-12-09T09-33-26-030Z_s-omo.jsonl");
+  writeFileSync(file, JSON.stringify({ type: "session", version: 3, id: "s-omo", cwd: "/w" }) + "\n" + JSON.stringify({ type: "message" }) + "\n");
+  const pane = (pane_id: string, agent: string | null) => ({ pane_id, agent, agent_status: "idle", agent_session: null, tab_id: "t1", workspace_id: "w1", cwd: "/w" }) as never;
+  writeFileSync(join(sessions, "no-header.jsonl"), "not json\n");
+  const snapshot = { workspaces: [], tabs: [], layouts: [], agents: [{ pane_id: "omo", agent: "pi" }, { pane_id: "child", agent: "claude" }] as never,
+    panes: [pane("omo", "pi"), pane("child", "claude"), pane("unbound", "pi"), pane("unknown", "pi"), pane("failed", "pi"), pane("headless", "pi"), pane("pi", "pi")] } as never;
+  const bound = await withAgentSessions(snapshot, {
+    agyStore: async () => null,
+    agyFresh: async () => false,
+    runsOmo: async (id) => id !== "pi",
+    omoSessionOf: async (id) => {
+      if (id === "failed") throw new Error("process read failed");
+      // a session held with nothing written yet; none found at all (several OmOs share the folder); a file with no header
+      if (id === "unbound") return { path: null, pending: "s-new" };
+      if (id === "unknown") return { path: null, pending: null };
+      return { path: id === "headless" ? join(sessions, "no-header.jsonl") : file, pending: null };
+    },
+  });
+  // only a session held with nothing in it is none: every lookup that tells nothing is a session unread ("")
+  expect(bound.panes.map((each) => [each.pane_id, each.agent, each.agent_session?.value ?? null])).toEqual([["omo", "omo", "s-omo"], ["child", "omo", "s-omo"],
+    ["unbound", "omo", null], ["unknown", "omo", ""], ["failed", "omo", ""], ["headless", "omo", ""], ["pi", "pi", null]]);
+  expect(bound.agents.map((each) => each.agent)).toEqual(["omo", "omo"]);
+});
+
+it("types OmO's exit into its box instead of herdr's agent.prompt, which refuses an OmO pane", async () => {
+  const prompted: string[] = [];
+  const typed: string[] = [];
+  const omo = async () => ({ agent: "omo", agent_status: "idle" as const, agent_session: { value: "s-omo" } as never });
+  const source = herdrSource(() => false, async () => true, inline, async (pane, text) => { prompted.push(`${pane} ${text}`); }, omo, async (pane, text) => { typed.push(`${pane} ${text}`); });
+  expect(await source.sendExit("p1", "omo", "s-omo", "/quit")).toBe("sent");
+  expect([prompted, typed]).toEqual([[], ["p1 /quit"]]);
+  const claude = herdrSource(() => false, async () => true, inline, async (pane, text) => { prompted.push(`${pane} ${text}`); }, idle, async (pane, text) => { typed.push(`${pane} ${text}`); });
+  expect(await claude.sendExit("p2", "claude", "s1", "/exit")).toBe("sent");
+  expect([prompted, typed]).toEqual([["p2 /exit"], ["p1 /quit"]]);
+});
+
+it("reads only an OmO session file's header, however long its transcript", async () => {
+  const file = join(sessions, "2026-12-09T09-33-26-030Z_s-long.jsonl");
+  writeFileSync(file, JSON.stringify({ type: "session", version: 3, id: "s-long", cwd: "/w" }) + "\n" + (JSON.stringify({ type: "message", text: "x".repeat(1000) }) + "\n").repeat(5000));
+  const pane = { pane_id: "omo", agent: "pi", agent_status: "idle", agent_session: null, tab_id: "t1", workspace_id: "w1", cwd: "/w" } as never;
+  const snapshot = { workspaces: [], tabs: [], layouts: [], agents: [], panes: [pane] } as never;
+  const bound = await withAgentSessions(snapshot, { agyStore: async () => null, agyFresh: async () => false, runsOmo: async () => true, omoSessionOf: async () => ({ path: file, pending: null }) });
+  expect(bound.panes[0]).toMatchObject({ agent: "omo", agent_session: { value: "s-long" } });
+});
+
+it("counts OmO's exit as typed once it is in the box, though its Enter fails", async () => {
+  const omo = async () => ({ agent: "omo", agent_status: "idle" as const, agent_session: { value: "s-omo" } as never });
+  const refused = new HerdrError("cancelled", "the guard refused");
+  // the paste went through, Enter was refused: the exit sits in the box, so no "nothing was typed" answer
+  const afterPaste = herdrSource(() => false, async () => true, inline, undefined, omo, async (_pane, _text, _guard, pasted) => { pasted?.(); throw refused; });
+  expect(await afterPaste.sendExit("p1", "omo", "s-omo", "/quit").then((answer) => `answered ${answer}`, (error: Error) => error.message)).toContain("typed, its Enter not pressed");
+  // refused before anything was pasted: nothing was typed
+  const beforePaste = herdrSource(() => false, async () => true, inline, undefined, omo, async () => { throw refused; });
+  expect(await beforePaste.sendExit("p1", "omo", "s-omo", "/quit")).toBe("agent_busy");
+});
+
+describe("a pane that takes work while the move looks it up", () => {
+  const header = join(sessions, "2026-12-09T09-33-26-030Z_s-race.jsonl");
+  writeFileSync(header, JSON.stringify({ type: "session", version: 3, id: "s-race", cwd: "/w" }) + "\n");
+  // herdr's answers, in order of the reads; a lookup may change what the next read answers
+  const world = (agent: string, statuses: string[]) => {
+    const state = { status: statuses, agent };
+    const get = (async (pane_id: string) => ({ pane_id, agent: state.agent, agent_status: state.status.length > 1 ? state.status.shift()! : state.status[0]!, agent_session: null, cwd: "/w" })) as never;
+    return { state, get };
+  };
+  const exitOf = async (agent: string, get: never, readers: Parameters<typeof sessionAwarePane>[2], session: string | null) => {
+    const typed: string[] = [];
+    const prompted: string[] = [];
+    const source = herdrSource(() => false, async () => true, inline, async (_pane, text) => { prompted.push(text); },
+      (paneId) => sessionAwarePane(paneId, get, readers, async () => []), async (_pane, text) => { typed.push(text); });
+    return { answer: await source.sendExit("p1", agent, session, agent === "omo" ? "/quit" : "/exit"), sent: [...typed, ...prompted] };
+  };
+
+  it("sends no OmO its exit once a turn starts while its session is read", async () => {
+    const { get } = world("pi", ["idle", "working"]);
+    const readers = { agyStore: async () => null, agyFresh: async () => false, runsOmo: async () => true, omoSessionOf: async () => ({ path: header, pending: null }) };
+    expect(await exitOf("omo", get, readers, "s-race")).toEqual({ answer: "agent_busy", sent: [] });
+  });
+
+  it("sends a plain agent no exit once a turn starts while the move asks whether it runs OmO", async () => {
+    const { state, get } = world("claude", ["idle"]);
+    const readers = { agyStore: async () => null, agyFresh: async () => false, runsOmo: async () => { state.status = ["working"]; return false; }, omoSessionOf: async () => ({ path: null, pending: null }) };
+    expect(await exitOf("claude", get, readers, null)).toEqual({ answer: "agent_busy", sent: [] });
+  });
+
+  it("binds no OmO session to a pane whose agent changed during the read", async () => {
+    const { state, get } = world("pi", ["idle"]);
+    const readers = { agyStore: async () => null, agyFresh: async () => false, runsOmo: async () => true, omoSessionOf: async () => { state.agent = "claude"; return { path: header, pending: null }; } };
+    // herdr names another agent now: not named omo, and the session looked up stands for none of it (unread, "")
+    expect(await sessionAwarePane("p1", get, readers, async () => [])).toMatchObject({ agent: "claude", agent_session: { value: "" } });
+    state.agent = "pi";
+    expect(await exitOf("omo", get, readers, "s-race")).toEqual({ answer: "agent_busy", sent: [] });
+  });
+
+  it("still ends an OmO and a plain agent that stay idle", async () => {
+    const omo = world("pi", ["idle"]);
+    expect(await exitOf("omo", omo.get, { agyStore: async () => null, agyFresh: async () => false, runsOmo: async () => true, omoSessionOf: async () => ({ path: header, pending: null }) }, "s-race"))
+      .toEqual({ answer: "sent", sent: ["/quit"] });
+    const claude = world("claude", ["idle"]);
+    expect(await exitOf("claude", claude.get, { agyStore: async () => null, agyFresh: async () => false, runsOmo: async () => false, omoSessionOf: async () => ({ path: null, pending: null }) }, null))
+      .toEqual({ answer: "sent", sent: ["/exit"] });
+  });
+});
+
+it("asks for an OmO session the pane holds itself, never one the chat would guess", async () => {
+  const asked: unknown[][] = [];
+  const spies = [
+    spyOn(transcriptPaths, "paneRunsOmo").mockImplementation(async () => true),
+    // a guessed transcript comes back only where heldOnly is not asked: held only, the pane has no file
+    spyOn(omoModule, "omoSessionForPane").mockImplementation(async (...args: unknown[]) => { asked.push(args); return args[4] === true ? { path: null, pending: null } : { path: join(sessions, "2026-12-09T09-33-26-030Z_s-omo.jsonl"), pending: null }; }),
+  ];
+  try {
+    const pane = { pane_id: "omo", agent: "pi", agent_status: "idle", agent_session: null, tab_id: "t1", workspace_id: "w1", cwd: "/w" } as never;
+    const bound = await withAgentSessions({ workspaces: [], tabs: [], layouts: [], agents: [], panes: [pane] } as never);
+    expect(asked.map((args) => args[4])).toEqual([true]);
+    // no held file and no pending session: unread, which the plan stops for instead of ending and reopening a guess
+    expect(bound.panes[0]).toMatchObject({ agent: "omo", agent_session: { value: "" } });
+  } finally { for (const spy of spies) spy.mockRestore(); }
 });

@@ -161,7 +161,7 @@ function gjcScreen(lines: string[]): Screen {
  */
 const AGY_EFFORT = new RegExp(`^(?:${EFFORT}|extra-low)$`, "u");
 /**
- * Whether the input box at the bottom of an agent's screen (Agy draws `>`) holds nothing: the
+ * Whether the input box at the bottom of an agent's screen (Agy draws `>`, OmO `❯`) holds nothing: the
  * last two full rules bound it, and between them stands the prompt mark alone. Null when no such box ends the screen
  * (a dialog, a scrolled view, a panel), so the caller never takes an unread box for empty.
  */
@@ -170,7 +170,7 @@ export function promptBoxEmpty(screen: string, mark: ">" | "❯"): boolean | nul
   const lines = screen.split("\n");
   let bottom = lines.length - 1;
   while (bottom >= 0 && !PROMPT_BOX_RULE.test(lines[bottom]!)) bottom--;
-  // the status rows under the box: Agy draws one
+  // the status rows under the box: Agy draws one, OmO two or three
   if (bottom < 0 || lines.slice(bottom + 1).filter((line) => line.trim() !== "").length > 4) return null;
   let top = bottom - 1;
   while (top >= 0 && !PROMPT_BOX_RULE.test(lines[top]!)) top--;
