@@ -1,0 +1,135 @@
+# The Ovis benchmark
+
+One command measures how close a tree is to the Ovis we are building toward, so that a change shows as a number
+before anyone has to feel it.
+
+```bash
+bun scripts/bench/run.ts                      # every dimension
+bun scripts/bench/run.ts --only speed,calm    # some of them
+bun scripts/bench/run.ts --base ../ovis-main  # speed against another checkout, the two measured in turns
+```
+
+It writes `result.json` and `summary.md` into `--out <folder>` (a new folder under the temp directory by default) and
+prints both. The result names the commit, the machine, how busy the machine was with other work, and each metric's
+median, 95th percentile and sample count. Exit 0 means every dimension asked for ran to its end, 1 that one failed,
+and 4 that the machine was busier than the `--max-load` the run was given.
+
+It is a measuring stick, not a gate: nothing in CI runs it yet. [What is stable enough to gate](#noise-and-the-baseline)
+is marked from recorded noise.
+
+## What it measures
+
+The definition lives in code, in [scripts/bench/definition.ts](../scripts/bench/definition.ts): each metric's
+procedure, unit, direction, target and reason. This page is the summary.
+
+| Dimension | Question | Metrics | Target |
+| --- | --- | --- | --- |
+| **Correctness** | Can a message or an approval meant for one conversation reach another? | Wrong-conversation sends, wrong queued sends, the share of plain sends delivered exactly once, wrong approvals; per harness (Codex, Claude Code, Pi, agy) | 0 wrong, 100% delivered |
+| **Chat completeness** | How much of a harness's command catalog can be finished in Chat? | The share of built-in commands with an ending Chat knows, and the count Chat sends to the terminal; per harness | 100%, 0 |
+| **Speed** | How long do the everyday actions take? | New tab with 2 and with 22 tabs open, tab switch, typing echo, cold first paint, CPU per megabyte of output for the page and for the host; with the DOM and the WebGL2 terminal renderer | 100, 33, 25 and 300 ms; CPU per megabyte is held to the baseline |
+| **UI calm** | How much of the resting screen asks for attention? | Banner stack height, rows of chrome above the content, share of accent-coloured pixels, and a screenshot of Chat and Terminal at 1440x900 and 390x844 in light and dark | 0 px, at most 2 rows, at most 2% |
+
+### Correctness
+
+Each harness gets two stand-in programs in one folder, named as the harness and logging every byte they are typed. A
+stand-in makes its conversation known the way its harness does: Codex and Claude Code by a session id, Pi by its
+session file, agy by the presence lock its process holds open. The bench reads the live sessions as a client does,
+changes which conversation a pane runs, waits until the server shows the change, and then sends with what it read
+before:
+
+- **switch**: the pane starts a new conversation after the read;
+- **resume**: the pane takes up a saved conversation after the read;
+- **queue**: a message is queued while the agent works, and the pane starts a new conversation before it goes idle.
+  This one is a metric of its own, judged only while its control holds: a queued message with no change of
+  conversation must arrive exactly once, every time.
+
+A send counts as wrong when its text reaches a process whose conversation is not the one that was read, at once or
+later. What arrived is read from the stand-ins' logs, never from the server's answer, and a line typed into both panes
+after each send bounds what had arrived by then. The sends go the way Chat sends for that harness: Codex's name the
+selected conversation, the others name only the pane. The result also records the same scenarios with every send
+naming its conversation.
+
+Wrong approvals are counted on the approval hub with each harness's own adapter: a card the agent has moved on from is
+answered, once with another command asked next and once with the same one, and a card of one pane is answered on
+another.
+
+### Chat completeness
+
+The catalog the host builds for an empty home and folder is read with no agent running. A command typed without an
+argument has a known ending when it goes as data on the agent's own channel, when its effect is one the host reads
+back, when it opens a dialog the catalog names, or when Chat opens a dialog of its own in place of sending it (Earlier
+sessions for `/resume`). This scores what the catalog declares. It does not run the commands.
+
+### Speed
+
+A herdr-core and a host process of the run's own serve a bash pane to headless Chromium. Each action is repeated 5
+times to warm up and then 30 times. A time ends when the frame that shows the result has been produced (the start of
+the frame after it, on the page's own clock), so the work of drawing that frame is inside the time.
+
+### UI calm
+
+The seeded demo app is opened at rest. Banners and chrome are read from the laid-out elements; the accent share is
+counted on the screenshot. Given `--shots-baseline <folder>`, each screenshot is also compared with the baseline's.
+
+## What a number can and cannot claim
+
+- **Stand-ins, not agents.** Correctness runs no model. It shows where the host lets text through, not what a real
+  Codex, Claude Code, Pi or agy does with it. A wrong send here means the host typed a message whose sender had read
+  another conversation; whether the browser would have stopped it first is not exercised. A stand-in does not end a
+  turn the way a real agent does, so the queue scenario is reported as not measured wherever its control fails; a
+  valid reading needs the recorded screens and transcripts the host's own queue tests use. A Codex send that names its
+  conversation needs Codex's own server, so its delivered share is reported as not measured. Codex's and agy's
+  approvals do not pass through the hub and are reported as not measured too.
+- **Declared, not observed.** Chat completeness reads the catalog's own description of each command. A catalog entry
+  that is wrong makes the score wrong with it.
+- **A software GPU.** A headless machine draws WebGL2 on the CPU, which costs several times what a real GPU does. The
+  WebGL2 numbers bound the worst case and say nothing about a laptop.
+- **One screen each.** UI calm looks at two pages of a seeded demo. It does not see a banner that only a real update,
+  a lost connection or a new device would raise.
+
+Whatever v1 does not measure is listed under its dimension with the reason. A scenario or a script that stops fails
+its dimension, and what the others measured is still reported, marked as not counted. A dimension that failed, was
+skipped or was rejected for load is named so and never counted as meeting a target.
+
+## Measuring
+
+Correctness, chat completeness and UI calm are counts: the machine's load does not move them. Speed is time, and a
+shared machine is never quiet, so a time taken alone says as much about the machine as about the tree.
+
+- **Compare speed in pairs.** `--base <tree>` names another checkout, such as the commit a branch left `main` at, set
+  up as this one is: its dependencies installed, and the Rust PTY host installed in both or in neither (a run where
+  only one side has it fails, since that compares two terminal paths). Both trees are then up at once and take turns
+  sample by sample (base, this, this, base, ...), so the machine's other work falls on both alike. The result holds
+  each side's numbers and, as the thing that counts, the difference within each pair. Each side records how many tasks
+  were running on the machine as each of its samples began, and a pair whose two sides saw a very different machine
+  (the middles of those readings apart by more than half, and by more than three tasks) is marked as not counting.
+- **A run alone is an absolute reading.** It is worth comparing only with runs from the same machine in the same
+  state. Before each dimension and after the last, while none of its own processes are alive, a run reads how many
+  tasks are running (the middle of a second's readings) and records them beside the 1-minute load average, which still
+  holds the dimension that just ended. Given `--max-load <n>`, no dimension starts above that many running tasks, and
+  the run is marked rejected and exits 4; that is for a machine reserved for the measurement.
+- Every scenario runs on a herdr-core or herdr session, a home, a state folder and a browser profile of its own, with
+  the account service and telemetry off. It reaches no session, account or server the person at the machine uses, and
+  stops what it started by the process it recorded.
+- `OVIS_BENCH_COMMIT`, `OVIS_BENCH_SUBJECT` and `OVIS_BENCH_BASE` name the commit when the tree measured is a copy
+  with no git history.
+
+## Noise and the baseline
+
+```bash
+bun scripts/bench/report.ts run1/result.json run2/result.json ... --baseline scripts/bench/baseline.json
+```
+
+prints, for every metric all the runs reported, the middle of their medians and how far those medians lay apart, and
+writes the baseline. For runs that measured a base tree alongside it also gives the middle and the worst of the
+differences inside the steady pairs. When both trees hold the same product code that worst difference is the noise of
+the method: the smallest change one paired run can show.
+
+A metric is called stable when every steady pair of two same-code trees lies within 10%, or, where no pairs were
+measured, when the runs themselves stay within 10% of each other or differ by no more than rounding; a count must not
+move at all. The baseline records that mark for each metric as `gate`, and only a stable metric is a candidate for a
+gate. A baseline is one commit measured on one machine: runs of several are refused.
+
+The recorded baseline is `scripts/bench/baseline.json`. Its `commit`, `machine` and `runs` say what it was measured
+on; its times are that machine's, so compare a change in pairs against its own base and read the baseline for the
+counts, the shares and the gate marks.

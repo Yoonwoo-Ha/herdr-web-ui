@@ -1,0 +1,503 @@
+{
+  "schema": 1,
+  "commit": {
+    "sha": "f433920a1a79e91a3535b592747dc4aa78f9c045",
+    "subject": "test(bench): judge only what was measured, and count Chat's own /resume dialog as known",
+    "base": "b1e559c46feef0356cdb38e6379aae2b7b607369"
+  },
+  "machine": {
+    "host": "ovis-remote-box",
+    "os": "linux 6.12.0-124.52.2.el10_1.x86_64",
+    "cpu": "AMD Ryzen 9 9950X 16-Core Processor",
+    "cpus": 14,
+    "memoryGb": 94,
+    "bun": "1.4.4"
+  },
+  "runs": 5,
+  "recorded": "2026-12-13",
+  "metrics": {
+    "correctness.wrong_sends.codex": {
+      "median": 0,
+      "p95": 0,
+      "gate": "stable",
+      "spreadPercent": null,
+      "spreadAbsolute": 0
+    },
+    "correctness.wrong_sends.claude": {
+      "median": 10,
+      "p95": 10,
+      "gate": "stable",
+      "spreadPercent": 0,
+      "spreadAbsolute": 0
+    },
+    "correctness.delivered_share.claude": {
+      "median": 100,
+      "p95": 100,
+      "gate": "stable",
+      "spreadPercent": 0,
+      "spreadAbsolute": 0
+    },
+    "correctness.wrong_sends.pi": {
+      "median": 10,
+      "p95": 10,
+      "gate": "stable",
+      "spreadPercent": 0,
+      "spreadAbsolute": 0
+    },
+    "correctness.delivered_share.pi": {
+      "median": 100,
+      "p95": 100,
+      "gate": "stable",
+      "spreadPercent": 0,
+      "spreadAbsolute": 0
+    },
+    "correctness.wrong_sends.agy": {
+      "median": 10,
+      "p95": 10,
+      "gate": "stable",
+      "spreadPercent": 0,
+      "spreadAbsolute": 0
+    },
+    "correctness.delivered_share.agy": {
+      "median": 100,
+      "p95": 100,
+      "gate": "stable",
+      "spreadPercent": 0,
+      "spreadAbsolute": 0
+    },
+    "correctness.wrong_approvals.claude": {
+      "median": 0,
+      "p95": 0,
+      "gate": "stable",
+      "spreadPercent": null,
+      "spreadAbsolute": 0
+    },
+    "correctness.wrong_approvals.pi": {
+      "median": 0,
+      "p95": 0,
+      "gate": "stable",
+      "spreadPercent": null,
+      "spreadAbsolute": 0
+    },
+    "chat.declared_share.codex": {
+      "median": 23.81,
+      "p95": 23.81,
+      "gate": "stable",
+      "spreadPercent": 0,
+      "spreadAbsolute": 0
+    },
+    "chat.terminal_required.codex": {
+      "median": 3,
+      "p95": 3,
+      "gate": "stable",
+      "spreadPercent": 0,
+      "spreadAbsolute": 0
+    },
+    "chat.declared_share.claude": {
+      "median": 6.45,
+      "p95": 6.45,
+      "gate": "stable",
+      "spreadPercent": 0,
+      "spreadAbsolute": 0
+    },
+    "chat.terminal_required.claude": {
+      "median": 4,
+      "p95": 4,
+      "gate": "stable",
+      "spreadPercent": 0,
+      "spreadAbsolute": 0
+    },
+    "chat.declared_share.pi": {
+      "median": 40,
+      "p95": 40,
+      "gate": "stable",
+      "spreadPercent": 0,
+      "spreadAbsolute": 0
+    },
+    "chat.terminal_required.pi": {
+      "median": 1,
+      "p95": 1,
+      "gate": "stable",
+      "spreadPercent": 0,
+      "spreadAbsolute": 0
+    },
+    "chat.declared_share.agy": {
+      "median": 3.13,
+      "p95": 3.13,
+      "gate": "stable",
+      "spreadPercent": 0,
+      "spreadAbsolute": 0
+    },
+    "chat.terminal_required.agy": {
+      "median": 16,
+      "p95": 16,
+      "gate": "stable",
+      "spreadPercent": 0,
+      "spreadAbsolute": 0
+    },
+    "speed.new_tab_2.dom": {
+      "median": 149.45,
+      "p95": 175.6,
+      "gate": "stable",
+      "spreadPercent": 46.37,
+      "spreadAbsolute": 69.3,
+      "paired": {
+        "pairs": 5,
+        "unsteady": 0,
+        "medianPercent": -1,
+        "worstPercent": 5.2,
+        "worstDifference": 8.1
+      }
+    },
+    "speed.tab_switch.dom": {
+      "median": 27.3,
+      "p95": 33.8,
+      "gate": "noisy",
+      "spreadPercent": 18.32,
+      "spreadAbsolute": 5,
+      "paired": {
+        "pairs": 5,
+        "unsteady": 0,
+        "medianPercent": -1.7,
+        "worstPercent": 11.6,
+        "worstDifference": 3
+      }
+    },
+    "speed.typing_echo.dom": {
+      "median": 30.65,
+      "p95": 40.8,
+      "gate": "stable",
+      "spreadPercent": 16.31,
+      "spreadAbsolute": 5,
+      "paired": {
+        "pairs": 5,
+        "unsteady": 0,
+        "medianPercent": 2.1,
+        "worstPercent": 6,
+        "worstDifference": 1.85
+      }
+    },
+    "speed.cold_first_paint.dom": {
+      "median": 525.8,
+      "p95": 663.6,
+      "gate": "stable",
+      "spreadPercent": 29.44,
+      "spreadAbsolute": 154.8,
+      "paired": {
+        "pairs": 5,
+        "unsteady": 0,
+        "medianPercent": 1.6,
+        "worstPercent": 4.5,
+        "worstDifference": 25.45
+      }
+    },
+    "speed.flood_browser_cpu.dom": {
+      "median": 31.28,
+      "p95": 44.17,
+      "gate": "stable",
+      "spreadPercent": 55.98,
+      "spreadAbsolute": 17.51,
+      "paired": {
+        "pairs": 5,
+        "unsteady": 0,
+        "medianPercent": -1.8,
+        "worstPercent": 6.4,
+        "worstDifference": 2.54
+      }
+    },
+    "speed.flood_host_cpu.dom": {
+      "median": 34.67,
+      "p95": 45.25,
+      "gate": "noisy",
+      "spreadPercent": 52.81,
+      "spreadAbsolute": 18.31,
+      "paired": {
+        "pairs": 5,
+        "unsteady": 0,
+        "medianPercent": -11.1,
+        "worstPercent": 16.7,
+        "worstDifference": 6.95
+      }
+    },
+    "speed.new_tab_22.dom": {
+      "median": 152.45,
+      "p95": 175.4,
+      "gate": "stable",
+      "spreadPercent": 37.45,
+      "spreadAbsolute": 57.1,
+      "paired": {
+        "pairs": 5,
+        "unsteady": 0,
+        "medianPercent": 0.6,
+        "worstPercent": 3.6,
+        "worstDifference": 5.35
+      }
+    },
+    "speed.new_tab_2.webgl2": {
+      "median": 1163.45,
+      "p95": 1556.4,
+      "gate": "stable",
+      "spreadPercent": 15.06,
+      "spreadAbsolute": 175.2,
+      "paired": {
+        "pairs": 5,
+        "unsteady": 0,
+        "medianPercent": -1.2,
+        "worstPercent": 7.9,
+        "worstDifference": 110.9
+      }
+    },
+    "speed.tab_switch.webgl2": {
+      "median": 330.65,
+      "p95": 572.2,
+      "gate": "noisy",
+      "spreadPercent": 37.86,
+      "spreadAbsolute": 125.2,
+      "paired": {
+        "pairs": 5,
+        "unsteady": 0,
+        "medianPercent": -1,
+        "worstPercent": 11.6,
+        "worstDifference": 41.75
+      }
+    },
+    "speed.typing_echo.webgl2": {
+      "median": 167.75,
+      "p95": 232.3,
+      "gate": "stable",
+      "spreadPercent": 22.18,
+      "spreadAbsolute": 37.2,
+      "paired": {
+        "pairs": 5,
+        "unsteady": 0,
+        "medianPercent": -0.2,
+        "worstPercent": 6.4,
+        "worstDifference": 11.3
+      }
+    },
+    "speed.cold_first_paint.webgl2": {
+      "median": 1379.15,
+      "p95": 1692.9,
+      "gate": "stable",
+      "spreadPercent": 53.56,
+      "spreadAbsolute": 738.65,
+      "paired": {
+        "pairs": 5,
+        "unsteady": 0,
+        "medianPercent": 0,
+        "worstPercent": 2.1,
+        "worstDifference": 28.7
+      }
+    },
+    "speed.flood_browser_cpu.webgl2": {
+      "median": 271.54,
+      "p95": 421.56,
+      "gate": "noisy",
+      "spreadPercent": 82.4,
+      "spreadAbsolute": 223.76,
+      "paired": {
+        "pairs": 5,
+        "unsteady": 0,
+        "medianPercent": 2,
+        "worstPercent": 59.2,
+        "worstDifference": 179.85
+      }
+    },
+    "speed.flood_host_cpu.webgl2": {
+      "median": 17.52,
+      "p95": 27.03,
+      "gate": "stable",
+      "spreadPercent": 18.26,
+      "spreadAbsolute": 3.2,
+      "paired": {
+        "pairs": 5,
+        "unsteady": 0,
+        "medianPercent": 3.4,
+        "worstPercent": 9.3,
+        "worstDifference": 1.49
+      }
+    },
+    "speed.new_tab_22.webgl2": {
+      "median": 1275.5,
+      "p95": 1669.7,
+      "gate": "stable",
+      "spreadPercent": 9.38,
+      "spreadAbsolute": 119.6,
+      "paired": {
+        "pairs": 5,
+        "unsteady": 0,
+        "medianPercent": 3.2,
+        "worstPercent": 9.3,
+        "worstDifference": 111.2
+      }
+    },
+    "calm.accent_share.chat-desktop.light": {
+      "median": 0.05,
+      "p95": 0.05,
+      "gate": "stable",
+      "spreadPercent": 0,
+      "spreadAbsolute": 0
+    },
+    "calm.shot_changed_share.chat-desktop.light": {
+      "median": 0.01,
+      "p95": 0.01,
+      "gate": "stable",
+      "spreadPercent": 200,
+      "spreadAbsolute": 0.02
+    },
+    "calm.accent_share.chat-desktop.dark": {
+      "median": 0.05,
+      "p95": 0.05,
+      "gate": "stable",
+      "spreadPercent": 0,
+      "spreadAbsolute": 0
+    },
+    "calm.shot_changed_share.chat-desktop.dark": {
+      "median": 0.01,
+      "p95": 0.01,
+      "gate": "stable",
+      "spreadPercent": 200,
+      "spreadAbsolute": 0.02
+    },
+    "calm.banner_stack_px.chat-desktop": {
+      "median": 0,
+      "p95": 0,
+      "gate": "stable",
+      "spreadPercent": null,
+      "spreadAbsolute": 0
+    },
+    "calm.chrome_rows.chat-desktop": {
+      "median": 1,
+      "p95": 1,
+      "gate": "stable",
+      "spreadPercent": 0,
+      "spreadAbsolute": 0
+    },
+    "calm.accent_share.chat-phone.light": {
+      "median": 0.32,
+      "p95": 0.32,
+      "gate": "stable",
+      "spreadPercent": 0,
+      "spreadAbsolute": 0
+    },
+    "calm.shot_changed_share.chat-phone.light": {
+      "median": 0.01,
+      "p95": 0.01,
+      "gate": "noisy",
+      "spreadPercent": 600,
+      "spreadAbsolute": 0.06
+    },
+    "calm.accent_share.chat-phone.dark": {
+      "median": 0.29,
+      "p95": 0.29,
+      "gate": "stable",
+      "spreadPercent": 0,
+      "spreadAbsolute": 0
+    },
+    "calm.shot_changed_share.chat-phone.dark": {
+      "median": 0,
+      "p95": 0,
+      "gate": "stable",
+      "spreadPercent": null,
+      "spreadAbsolute": 0.03
+    },
+    "calm.banner_stack_px.chat-phone": {
+      "median": 0,
+      "p95": 0,
+      "gate": "stable",
+      "spreadPercent": null,
+      "spreadAbsolute": 0
+    },
+    "calm.chrome_rows.chat-phone": {
+      "median": 2,
+      "p95": 2,
+      "gate": "stable",
+      "spreadPercent": 0,
+      "spreadAbsolute": 0
+    },
+    "calm.accent_share.terminal-desktop.light": {
+      "median": 0.01,
+      "p95": 0.01,
+      "gate": "stable",
+      "spreadPercent": 0,
+      "spreadAbsolute": 0
+    },
+    "calm.shot_changed_share.terminal-desktop.light": {
+      "median": 0,
+      "p95": 0,
+      "gate": "stable",
+      "spreadPercent": null,
+      "spreadAbsolute": 0.01
+    },
+    "calm.accent_share.terminal-desktop.dark": {
+      "median": 0,
+      "p95": 0,
+      "gate": "stable",
+      "spreadPercent": null,
+      "spreadAbsolute": 0
+    },
+    "calm.shot_changed_share.terminal-desktop.dark": {
+      "median": 0,
+      "p95": 0,
+      "gate": "stable",
+      "spreadPercent": null,
+      "spreadAbsolute": 0
+    },
+    "calm.banner_stack_px.terminal-desktop": {
+      "median": 0,
+      "p95": 0,
+      "gate": "stable",
+      "spreadPercent": null,
+      "spreadAbsolute": 0
+    },
+    "calm.chrome_rows.terminal-desktop": {
+      "median": 1,
+      "p95": 1,
+      "gate": "stable",
+      "spreadPercent": 0,
+      "spreadAbsolute": 0
+    },
+    "calm.accent_share.terminal-phone.light": {
+      "median": 0.01,
+      "p95": 0.01,
+      "gate": "stable",
+      "spreadPercent": 0,
+      "spreadAbsolute": 0
+    },
+    "calm.shot_changed_share.terminal-phone.light": {
+      "median": 0,
+      "p95": 0,
+      "gate": "stable",
+      "spreadPercent": null,
+      "spreadAbsolute": 0
+    },
+    "calm.accent_share.terminal-phone.dark": {
+      "median": 0,
+      "p95": 0,
+      "gate": "stable",
+      "spreadPercent": null,
+      "spreadAbsolute": 0
+    },
+    "calm.shot_changed_share.terminal-phone.dark": {
+      "median": 0,
+      "p95": 0,
+      "gate": "stable",
+      "spreadPercent": null,
+      "spreadAbsolute": 0
+    },
+    "calm.banner_stack_px.terminal-phone": {
+      "median": 0,
+      "p95": 0,
+      "gate": "stable",
+      "spreadPercent": null,
+      "spreadAbsolute": 0
+    },
+    "calm.chrome_rows.terminal-phone": {
+      "median": 2,
+      "p95": 2,
+      "gate": "stable",
+      "spreadPercent": 0,
+      "spreadAbsolute": 0
+    }
+  }
+}
