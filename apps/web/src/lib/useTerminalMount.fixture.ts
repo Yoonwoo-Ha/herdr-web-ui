@@ -138,20 +138,35 @@ export function terminalMountHarness() {
   let fetchSpy: ReturnType<typeof spyOn> | null = null;
   let rafQueue: FrameRequestCallback[] = [];
   let narrowViewport = false;
+  let resizeObservers: { callback: ResizeObserverCallback; targets: Set<Element> }[] = [];
 
   const flushRaf = (): void => {
     const callbacks = rafQueue.splice(0);
     for (const cb of callbacks) cb(performance.now());
   };
 
+  const triggerResize = (target: Element): void => {
+    for (const observer of resizeObservers) {
+      if (observer.targets.has(target)) observer.callback([] as ResizeObserverEntry[], observer as unknown as ResizeObserver);
+    }
+  };
+
   beforeEach(() => {
     FakeSocket.all = [];
     rafQueue = [];
     narrowViewport = false;
+    resizeObservers = [];
     page = openPage();
     sessions = new MachineSessionRegistry();
     const raf = (cb: FrameRequestCallback) => { rafQueue.push(cb); return rafQueue.length; };
     const caf = () => {};
+    class TrackedResizeObserver {
+      readonly targets = new Set<Element>();
+      constructor(readonly callback: ResizeObserverCallback) { resizeObservers.push(this); }
+      observe(target: Element): void { this.targets.add(target); }
+      unobserve(target: Element): void { this.targets.delete(target); }
+      disconnect(): void { this.targets.clear(); }
+    }
     Object.defineProperty(page.window, "matchMedia", {
       configurable: true,
       value: (query: string) => ({
@@ -186,7 +201,7 @@ export function terminalMountHarness() {
       WheelEvent: page.window.WheelEvent,
       InputEvent: page.window.InputEvent,
       CompositionEvent: page.window.CompositionEvent,
-      ResizeObserver: page.window.ResizeObserver,
+      ResizeObserver: TrackedResizeObserver,
     })) {
       saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
       Object.defineProperty(globalThis, key, { configurable: true, value });
@@ -449,5 +464,5 @@ export function terminalMountHarness() {
     return { host, box, screen, term, ws, deps, followCursorRef, receivePty, cellW, cellH, screenOffsetLeft };
   }
 
-  return { mountTerminal, flushRaf, page: (): Page => page };
+  return { mountTerminal, flushRaf, triggerResize, page: (): Page => page };
 }

@@ -11,6 +11,25 @@ export function keyboardUp(): boolean {
   return typeof document !== "undefined" && document.documentElement.hasAttribute("data-keyboard");
 }
 
+const keyboardListeners = new Set<() => void>();
+
+/**
+ * Subscribe to soft-keyboard visibility transitions published by viewport.ts
+ * (including late Android `ovis-native-ime` signals arriving after the last
+ * ResizeObserver callback). Listeners run synchronously after `data-keyboard`
+ * and `--app-height` are updated, regardless of module import or mount order.
+ */
+export function onKeyboardChange(listener: () => void): () => void {
+  keyboardListeners.add(listener);
+  return () => {
+    keyboardListeners.delete(listener);
+  };
+}
+
+export function notifyKeyboardChange(): void {
+  for (const listener of [...keyboardListeners]) listener();
+}
+
 export function keyboardViewportReference(
   height: number,
   large: number,
@@ -24,6 +43,33 @@ export function keyboardViewportReference(
   const resizedWindow = remembered && large < remembered.large && height <= large && large - height <= large * 0.2
     && (!keyboardActive || height < layout);
   return Math.max(large, resizedWindow ? 0 : remembered?.height ?? 0, layout);
+}
+
+/**
+ * Whether the soft keyboard is open. When the Android native shell reports
+ * WindowInsetsCompat.Type.ime() directly (`nativeIme !== null`: 0 for closed or
+ * split-screen without an IME, > 0 for a docked IME), that independent signal
+ * decides visibility without guessing from fractional-DPR viewport rounding;
+ * outside the native shell, browser geometry decides as before.
+ */
+export function keyboardVisible(params: {
+  nativeIme: number | null;
+  keyboardActive: boolean;
+  virtualKeyboardHeight: number;
+  viewport: { width: number; height: number } | null;
+  clientWidth: number;
+  reference: number;
+}): boolean {
+  if (params.nativeIme !== null) return params.nativeIme > 0;
+  return params.keyboardActive && (
+    params.virtualKeyboardHeight > 0
+    // A pinch zoom narrows the visual viewport and is not a keyboard. Safari's per-site page zoom
+    // (Settings -> Apps -> Safari -> Page Zoom, kept by the home-screen app) also reports as a scale
+    // below 1 while the visual viewport stays as wide as the layout, so the width tells them apart.
+    || (params.viewport !== null
+      && Math.abs(params.viewport.width - params.clientWidth) < 2
+      && params.reference - params.viewport.height > params.reference * 0.2)
+  );
 }
 
 /**

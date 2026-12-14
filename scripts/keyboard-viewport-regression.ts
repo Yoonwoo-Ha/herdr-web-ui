@@ -203,6 +203,51 @@ await withBunFixtureBrowser({
         await checkState(page, true, 477, 34);
         await geometry(page, 793, 852, 852);
         await checkState(page, false, 852, 34);
+        // Fractional-DPR Android WebView (2.625 / 2.75 / 3.5 / 1.5): without a native IME signal, a same-width
+        // split screen with a focused field is NOT an open keyboard; with the native IME signal from MainActivity,
+        // docked IME open/close and split screen are told apart unambiguously (#3328, #3329).
+        const composer = page.getByRole("textbox", { name: "Message", exact: true });
+        for (const [dpr, physical] of [[2.625, 1517], [2.75, 1592], [3.5, 2026], [1.5, 868]] as const) {
+          const visual = physical / dpr;
+          const layout = Math.round(visual);
+          await geometry(page, visual, layout, visual);
+          await checkState(page, false, 852, 34);
+          await composer.blur();
+          await geometry(page, visual, layout, visual);
+          await checkState(page, false, 852, 34);
+          await composer.focus();
+          await geometry(page, 793, 852, 852);
+          await checkState(page, false, 852, 34);
+        }
+        const nativeIme = async (dp: number | undefined): Promise<void> => {
+          await page.evaluate((value) => {
+            if (value === undefined) delete (window as any).__ovisNativeIme;
+            else (window as any).__ovisNativeIme = value;
+            window.dispatchEvent(new CustomEvent("ovis-native-ime", { detail: value }));
+          }, dp);
+        };
+        const fractionalVisual = 1517 / 2.625;
+        await nativeIme(0);
+        await geometry(page, 793, 852, 852);
+        await checkState(page, false, 852, 34);
+        // Native docked IME open at dpr 2.625: data-keyboard=true, --app-height=578px.
+        await nativeIme(288);
+        await geometry(page, fractionalVisual, 578, fractionalVisual);
+        await checkState(page, true, 578, 34);
+        // Native IME closed (back to full height): restored cleanly.
+        await nativeIme(0);
+        await geometry(page, 793, 852, 852);
+        await checkState(page, false, 852, 34);
+        // Same-width split screen with focused field and NO IME (nativeIme=0): stays false before and after blur.
+        await geometry(page, fractionalVisual, 578, fractionalVisual);
+        await checkState(page, false, 852, 34);
+        await composer.blur();
+        await geometry(page, fractionalVisual, 578, fractionalVisual);
+        await checkState(page, false, 852, 34);
+        await composer.focus();
+        await nativeIme(undefined);
+        await geometry(page, 793, 852, 852);
+        await checkState(page, false, 852, 34);
         await geometry(page, 400, 852, 852, "resize", 2);
         await checkState(page, false, 852, 34);
         await geometry(page, 793, 852, 852);

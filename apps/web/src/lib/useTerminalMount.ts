@@ -13,7 +13,7 @@ import type { TerminalColors } from "./themes.ts";
 import { measurableFontStack, openingFontStack, TERMINAL_FONT_STACK } from "./fontFamily.ts";
 import type { Translate } from "./i18n.ts";
 import { isMacPlatform } from "./shortcuts.ts";
-import { keyboardHoldsGrid, keyboardUp } from "./keyboard.ts";
+import { keyboardHoldsGrid, keyboardUp, onKeyboardChange } from "./keyboard.ts";
 import { fileUriPath } from "../../../../packages/protocol/fileUri.ts";
 import { isWebLink, openExternal } from "./externalLink.ts";
 import { bareNameLinks, hyperlinkFilter, terminalFileLinkProvider, terminalFileLinks } from "./terminalFileLinks.ts";
@@ -487,10 +487,17 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
           return;
         }
         const row = term.rows > 0 ? screen.offsetHeight / term.rows : 0;
-        const cursorBottom = screen.offsetTop + (viewRows(term).cursorY + 1) * row;
+        const cursorTop = screen.offsetTop + viewRows(term).cursorY * row;
+        const cursorBottom = cursorTop + row;
         const max = Math.max(0, host.scrollHeight - host.clientHeight);
         const beforeTop = host.scrollTop;
-        layoutScroll(host, () => { host.scrollTop = cursorBottom <= host.clientHeight ? 0 : cursorBottom - row >= max ? max : cursorBottom - host.clientHeight; });
+        const currentTop = Math.min(beforeTop, max);
+        const nextTop = cursorBottom > currentTop + host.clientHeight
+          ? Math.min(max, cursorBottom - host.clientHeight)
+          : cursorTop < currentTop
+            ? Math.max(0, cursorTop <= screen.offsetTop ? 0 : cursorTop)
+            : currentTop;
+        layoutScroll(host, () => { host.scrollTop = nextTop; });
         if (host.scrollTop !== beforeTop) syncInputViewport();
       };
       const followTypedCursor = (): void => {
@@ -722,13 +729,21 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
       const scheduleRefit = (delay: number): void => {
         cancelDeferredRefit();
         if (resizeTimer !== null) window.clearTimeout(resizeTimer);
+        if (keyboardUp()) {
+          if (adopted()) {
+            m.panned = false;
+            followCursor();
+          } else if (!chatViewRef.current && sizesPty() && keyboardHolds(false)) {
+            return;
+          }
+        }
         resizeTimer = setTerminalTimeout(() => {
           resizeTimer = null;
           if (isLayoutResizing()) { deferredByLayoutDrag = true; return; }
           runRefit();
         }, delay);
       };
-      const observer = new ResizeObserver(() => {
+      const onHostResize = (): void => {
         if (isLayoutResizing()) {
           deferredByLayoutDrag = true;
           cancelDeferredRefit();
@@ -738,8 +753,10 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         deferredByLayoutDrag = false;
         syncInputViewport();
         scheduleRefit(RESIZE_SETTLE_MS);
-      });
+      };
+      const observer = new ResizeObserver(onHostResize);
       observer.observe(host);
+      const detachKeyboard = onKeyboardChange(onHostResize);
       const offLayoutResize = onLayoutResizing(() => {
         if (isLayoutResizing()) {
           if (deferredRefitFrame !== null) {
@@ -781,6 +798,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         pendingScopeRef.current = null;
         window.clearInterval(poll);
         observer.disconnect();
+        detachKeyboard();
         offLayoutResize();
         fold.dispose();
         wideGrids.set(wideOwner, null);
