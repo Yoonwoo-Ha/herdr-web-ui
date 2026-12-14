@@ -806,7 +806,9 @@ jobs:
       - name: Browser regression (UI suites)
         if: needs.changes.outputs.draft != 'true'
         env:
-          BROWSER_SCRIPTS: scripts/ui-regression.ts,scripts/ui-terminal-regression.ts,scripts/ui-ime-regression.ts,scripts/ui-access-regression.ts
+          # the three parts of ui-regression's desktop flow, one a worker where a host runs three scripts at once; its
+          # terminal, IME and access parts run with the other scripts
+          BROWSER_SCRIPTS: scripts/ui-regression.ts,scripts/ui-queue-regression.ts,scripts/ui-uploads-regression.ts
           BROWSER_WORKERS: 2
           # the lane builds the client its scripts serve, for them alone: no quality 11 on the entry chunk, half a build's
           # time (scripts/compressed-assets.ts)
@@ -898,7 +900,7 @@ jobs:
         if: needs.changes.outputs.draft != 'true'
         env:
           BROWSER_BUILD_SHELL: '1'
-          BROWSER_EXCLUDE: scripts/ui-regression.ts,scripts/ui-terminal-regression.ts,scripts/ui-ime-regression.ts,scripts/ui-access-regression.ts
+          BROWSER_EXCLUDE: scripts/ui-regression.ts,scripts/ui-queue-regression.ts,scripts/ui-uploads-regression.ts
           BROWSER_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
           # a hosted runner (4 CPUs) starved at three: all workers went silent together for 14 to 29 s and every failure
           # fell inside those windows (run 48573212176); self-hosted runners keep their own count (CHECK_HOST_BROWSER_WORKERS)

@@ -28,7 +28,7 @@ run_script() {
   if [ -n "${CI:-}${CHECK_DIR:-}" ]; then
     # These evidence branches add viewport changes, assertions or font waits, not just captures.
     case "$1" in
-      scripts/ui-regression.ts|scripts/ui-terminal-regression.ts|scripts/ui-ime-regression.ts|scripts/ui-access-regression.ts|scripts/ui-contexts-*-regression.ts|scripts/key-bar-customization-demo-regression.ts) evidence="";;
+      scripts/ui-regression.ts|scripts/ui-queue-regression.ts|scripts/ui-uploads-regression.ts|scripts/ui-terminal-regression.ts|scripts/ui-ime-regression.ts|scripts/ui-access-regression.ts|scripts/ui-contexts-*-regression.ts|scripts/key-bar-customization-demo-regression.ts) evidence="";;
     esac
   fi
   # a part of a script (scripts/script-parts.ts) writes the files its script names, as every other part does: a folder each
@@ -60,6 +60,8 @@ HERDR_DEMO_BUILD="$(mktemp -d)"
 export HERDR_DEMO_BUILD
 run_script scripts/demo-build.ts "$HERDR_DEMO_BUILD"
 run_script scripts/ui-regression.ts
+run_script scripts/ui-queue-regression.ts
+run_script scripts/ui-uploads-regression.ts
 run_script scripts/ui-terminal-regression.ts
 run_script scripts/ui-ime-regression.ts
 run_script scripts/ui-access-regression.ts

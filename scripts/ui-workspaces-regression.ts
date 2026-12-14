@@ -1,6 +1,8 @@
 /**
- * The workspaces part of scripts/ui-regression.ts's main part, run from it after the composer: folders, worktrees, tabs and
- * the phone pages that follow them. `a` and `b` are what the main part's start and its composer left.
+ * The workspaces of scripts/ui-regression.ts's desktop flow, each run from it after that part's composer: folders,
+ * worktrees, tabs, the phone pages and a pane's close (its `uploads` part), the startup prompt (its `main` part), and
+ * Claude's suggestion and the split drag (its `queue` part). `a` is the part's desktop page, `b` what the queue part's
+ * composer left.
  */
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync, existsSync } from "node:fs";
@@ -14,18 +16,18 @@ import { contextMenuKey } from "./context-menu-key.ts";
 import { checkFolderFilter, checkNewFolder } from "./folder-filter-regression.ts";
 import { openSettingsPage } from "./settings-page.ts";
 import { watchCsp, assertCspClean } from "./csp-violations.ts";
+import { routeDrained } from "./drained-route.ts";
 import { openLens } from "./header-lens.ts";
 import { appContext } from "./app-context.ts";
-import type { UiShared, UiSetup, UiMainA } from "./ui-regression.ts";
-import type { UiComposerFlow } from "./ui-composer-regression.ts";
+import type { UiShared, UiSetup, UiDesktopPage } from "./ui-regression.ts";
+import type { UiComposerQueue } from "./ui-composer-regression.ts";
 import { testGitEnv } from "./test-git.ts";
 
-export async function uiWorkspacesFlow(m: UiShared, s: UiSetup, a: UiMainA, b: UiComposerFlow) {
-  const { releases, root, until, workspaces, worktreeWorkspaces, errors, evidenceDirectory, watchBrowserEvidence, csp,
-    NO_SEND_WAIT_MS } = m;
-  const { origin, paneB, paneA, browser } = s;
-  const { page, workspaceHeader, agentRow, painted, workspaceGroup, composer, pendingReady, planned, pageEvidence } = a;
-  const { setPageHidden, selectPane, pendingPane, reportPending, pendingRows, pendingScreen, pendingWorkspace, pendingBytes } = b;
+/** The `uploads` part's workspaces, after its composer: folders, worktrees and tabs. What it returns is the workspace made. */
+export async function uiWorkspacesFlow(m: UiShared, s: UiSetup, a: UiDesktopPage) {
+  const { releases, root, until, workspaces, worktreeWorkspaces, errors, evidenceDirectory, watchBrowserEvidence, csp } = m;
+  const { origin, browser } = s;
+  const { page, workspaceHeader, agentRow, painted, workspaceGroup, setPageHidden } = a;
   // the main part's statements as they stood in its block there
   {
     console.log("PASS one pick attaches up to 100 files and names what it left out");
@@ -563,7 +565,16 @@ export async function uiWorkspacesFlow(m: UiShared, s: UiSetup, a: UiMainA, b: U
     assert.equal(await page.locator(`.pane-select[title^="${created.pane_id} —"]`).getAttribute("aria-current"), "true", "the open pane stays");
     await until(async () => await strip.getByRole("tab", { name: "first", exact: true }).evaluate((tab) => tab === document.activeElement), "the surviving tab receives focus");
     console.log("PASS a tab is renamed by a double-click, F2 and its menu, and closed from its menu and Delete, asking first while its agent works");
+    return { created };
+  }
+}
 
+/** The `main` part's startup prompt, after its composer: a Codex menu's card, and a typed pick answered in the terminal. */
+export async function uiStartupPromptFlow(m: UiShared, s: UiSetup, a: UiDesktopPage) {
+  const { until } = m;
+  const { paneB } = s;
+  const { page, composer, selectPane } = a;
+  {
     // herdr 0.9.0 reports Codex's first directory-trust menu as idle. Exercise a
     // live, owned PTY menu so the chat controls cannot depend on a blocked badge.
     await selectPane(paneB);
@@ -612,7 +623,19 @@ export async function uiWorkspacesFlow(m: UiShared, s: UiSetup, a: UiMainA, b: U
     await startupPrompt.getByRole("button", { name: "1. Yes, continue", exact: true }).click();
     await startupPrompt.waitFor({ state: "hidden" });
     console.log("PASS a typed pick answered in the terminal does not wait on the same menu asked again");
+  }
+}
 
+/**
+ * The `queue` part's end, after its composer: Claude's suggestion on the composer's recorder workspace, Send now beside
+ * it, and a row dragged beside the open pane. The recorder's workspace is closed here.
+ */
+export async function uiSuggestionFlow(m: UiShared, s: UiSetup, a: UiDesktopPage, b: UiComposerQueue) {
+  const { releases, until, workspaces } = m;
+  const { paneB, paneA } = s;
+  const { page, composer, pendingReady, selectPane } = a;
+  const { pendingPane, reportPending, pendingRows, pendingScreen, pendingWorkspace, pendingBytes } = b;
+  {
     // Keep both reads and the send on the verified Claude recorder, including the delayed reply from before Enter.
     const rule = "─".repeat(40);
     const paintSuggestion = (suggestion: string) => writeFileSync(pendingScreen, `${rule}\r\n❯ \u001b[2m${suggestion}\u001b[0m\r\n${rule}\r\n`);
@@ -626,7 +649,9 @@ export async function uiWorkspacesFlow(m: UiShared, s: UiSetup, a: UiMainA, b: U
     await page.keyboard.press("Tab");
     assert.equal(await composer.inputValue(), "run the tests", "Tab takes the suggestion");
     let readBeforeSend = false;
-    await page.route(`**/api/pane/prompt?pane_id=${encodeURIComponent(pendingPane)}`, async (route) => {
+    // drained before it goes: with nothing else routed on this part's page, a read it still held would be let through
+    // and its late answer refused (scripts/drained-route.ts)
+    const unrouteHeldRead = await routeDrained(page, `**/api/pane/prompt?pane_id=${encodeURIComponent(pendingPane)}`, async (route) => {
       const response = await route.fetch();
       readBeforeSend = true;
       await new Promise((resolve) => setTimeout(resolve, 1500));
@@ -641,11 +666,11 @@ export async function uiWorkspacesFlow(m: UiShared, s: UiSetup, a: UiMainA, b: U
       assert.notEqual(await composer.getAttribute("placeholder"), "run the tests", "a read from before the send does not bring the suggestion back");
       await page.waitForTimeout(150);
     }
-    await page.unroute(`**/api/pane/prompt?pane_id=${encodeURIComponent(pendingPane)}`);
+    await unrouteHeldRead();
     paintSuggestion("run the tests");
     await until(async () => await composer.getAttribute("placeholder") === "run the tests", "the same suggestion again");
     await herdrRpc("pane.report_agent", { pane_id: paneB, source: "manual", agent: "claude", state: "idle" });
-    await page.route(`**/api/pane/prompt?pane_id=${encodeURIComponent(paneB)}`, async (route) => {
+    const unrouteOtherPane = await routeDrained(page, `**/api/pane/prompt?pane_id=${encodeURIComponent(paneB)}`, async (route) => {
       await new Promise((resolve) => setTimeout(resolve, 1500));
       await route.continue();
     });
@@ -654,7 +679,7 @@ export async function uiWorkspacesFlow(m: UiShared, s: UiSetup, a: UiMainA, b: U
       assert.notEqual(await composer.getAttribute("placeholder"), "run the tests", "another pane's suggestion never shows");
       await page.waitForTimeout(150);
     }
-    await page.unroute(`**/api/pane/prompt?pane_id=${encodeURIComponent(paneB)}`);
+    await unrouteOtherPane();
     await herdrRpc("pane.send_keys", { pane_id: pendingPane, keys: ["Enter"] });
     console.log("PASS Claude's suggestion fills the composer with Tab, returns after a send, and stays with its pane");
 
@@ -745,7 +770,19 @@ export async function uiWorkspacesFlow(m: UiShared, s: UiSetup, a: UiMainA, b: U
       await page.locator(`.pane-frame[data-layout-pane="${paneA}"]`).getByRole("log").waitFor();
     }
     console.log("PASS a dragged row opens its pane beside the open one; a press switches the active half; a half closes");
+  }
+}
 
+/**
+ * The `uploads` part's end, after its workspaces: the phone pages, with paneA and paneB agents, then the close of the
+ * workspace its folder check made (`w`).
+ */
+export async function uiPhonesFlow(m: UiShared, s: UiSetup, a: UiDesktopPage, w: { created: WorkspaceCreated }) {
+  const { until, workspaces, errors, evidenceDirectory, watchBrowserEvidence, csp, NO_SEND_WAIT_MS } = m;
+  const { origin, paneB, paneA, browser } = s;
+  const { page, planned, pageEvidence } = a;
+  const { created } = w;
+  {
     const mobile = await appContext(browser, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     await mobile.addInitScript(() => {
       Storage.prototype.getItem = () => { throw new DOMException("Storage unavailable", "SecurityError"); };

@@ -1,6 +1,7 @@
 /**
- * The desktop page's composer of scripts/ui-regression.ts's main part, run from it in the order it was: alerts, the
- * pending protocol and held input, IME commits, attachments and their paths. `a` is what the main part's start left.
+ * The desktop page's composer of scripts/ui-regression.ts, in three runs, each in the order it was: Settings and alerts
+ * (its `main` part, after the main part's start), the pending protocol, held input and quick replies (its `queue`
+ * part), and IME commits, drafts, attachments and their paths (its `uploads` part). `a` is the part's desktop page.
  */
 import { CLAUDE_RECORDER } from "./claude-recorder.ts";
 import assert from "node:assert/strict";
@@ -13,12 +14,32 @@ import { alertsState, alertsOffMarked, runMoreItem } from "./header-more.ts";
 import { openSettingsPage } from "./settings-page.ts";
 import { watchCsp } from "./csp-violations.ts";
 import { appContext } from "./app-context.ts";
-import type { UiShared, UiSetup, UiMainA } from "./ui-regression.ts";
+import type { UiShared, UiSetup, UiDesktopPage } from "./ui-regression.ts";
 
-export async function uiComposerFlow(m: UiShared, s: UiSetup, a: UiMainA) {
-  const { until, evidenceDirectory, watchBrowserEvidence, csp, root, workspaces, NO_SEND_WAIT_MS, IME_ENTER, releases } = m;
-  const { origin, paneA, paneB, browser } = s;
-  const { composer, page, context, pendingReady, inputs, pendingActions, sockets, routed, heldReceipts } = a;
+/** A foreground Pi on paneA, its session reported and idle: the real agent a queued message is sent to. */
+export async function startPi(m: UiShared, s: UiSetup): Promise<void> {
+  const { until, root } = m;
+  const { paneA } = s;
+  // Layout needs an empty shell. Clear the earlier IME input before starting Pi for the real send.
+  const profile = join(root, "a");
+  const program = join(profile, "pi");
+  copyFileSync(process.execPath, program);
+  const fixture = join(import.meta.dir, "fixtures", "queue-pi.ts");
+  await herdrRpc("pane.send_text", { pane_id: paneA, text: "\x03" });
+  await herdrRpc("pane.send_text", { pane_id: paneA, text: `PI_CODING_AGENT_DIR='${profile}' '${program}' '${fixture}'\n` });
+  const session = join(profile, "sessions", "test.jsonl");
+  await until(() => existsSync(session), "foreground Pi ready");
+  const piReport = { pane_id: paneA, source: "herdr:pi", agent: "pi", agent_session_path: session };
+  const seq = Date.now() * 1000;
+  await herdrRpc("pane.report_agent_session", { ...piReport, seq, session_start_source: "startup" });
+  await herdrRpc("pane.report_agent", { ...piReport, seq: seq + 1, state: "idle" });
+}
+
+/** The `main` part's composer, after its start: Settings, the sidebar's edge and rows, updates and alerts. */
+export async function uiComposerStart(m: UiShared, s: UiSetup, a: UiDesktopPage) {
+  const { until, evidenceDirectory, watchBrowserEvidence, csp } = m;
+  const { origin, browser } = s;
+  const { composer, page, context, setPageHidden } = a;
   // the main part's statements as they stood in its block there
   {
     await composer.fill("");
@@ -103,16 +124,6 @@ export async function uiComposerFlow(m: UiShared, s: UiSetup, a: UiMainA) {
     const idleStatus = { managed: true, auto_update: false, phase: "idle", current_revision: null, latest_revision: null, current_version: "0.0.0", latest_version: "0.0.0", available: false, checked_at: new Date().toISOString(), blocked_reason: null, error: null };
     await page.route("**/api/updates", (route) => route.fulfill({ json: idleStatus }));
     await page.route("**/api/updates/check", async (route) => { await checkGate; await route.fulfill({ json: { ok: true } }); });
-    const setPageHidden = (hidden: boolean) => page.evaluate((hidden) => {
-      if (hidden) Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
-      else delete (document as unknown as Record<string, unknown>).visibilityState;
-      document.dispatchEvent(new Event("visibilitychange"));
-      return new Promise<void>((resolve) => {
-        const channel = new MessageChannel();
-        channel.port1.onmessage = () => resolve();
-        channel.port2.postMessage(null);
-      });
-    }, hidden);
     for (const deadline = Date.now() + 10_000; ;) {
       const restarted = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/updates", { timeout: 2_000 }).then(() => true, () => false);
       await setPageHidden(true);
@@ -188,7 +199,18 @@ export async function uiComposerFlow(m: UiShared, s: UiSetup, a: UiMainA) {
     if (blockedEvidence) await blockedEvidence.finish();
     await blocked.close();
     console.log("PASS a device that blocks notifications keeps the Alerts item as the switch for in-app alerts");
+  }
+}
 
+/**
+ * The `queue` part's composer: the pending protocol on a workspace of its own whose Claude is a byte recorder, the
+ * legacy held queue and the chat lane's widths, and quick replies. What it returns is that workspace and its reads.
+ */
+export async function uiComposerQueue(m: UiShared, s: UiSetup, a: UiDesktopPage) {
+  const { until, root, workspaces, NO_SEND_WAIT_MS } = m;
+  const { paneA, paneB } = s;
+  const { composer, page, pendingReady, inputs, pendingActions, sockets, routed, heldReceipts } = a;
+  {
     // The pending protocol has a real foreground agent and an owned byte recorder: merely
     // reporting an idle shell as working would not prove that server-side queueing happened.
     const pendingCwd = join(root, "pending"); mkdirSync(pendingCwd);
@@ -381,19 +403,7 @@ const fs=require("node:fs");const log=process.argv[2],screen=process.argv[3];pro
     await report("idle");
     await Bun.sleep(300);
     assert.equal(inputs.length, inputCount, "a status change must not dispatch held input");
-    // Layout needs an empty shell. Clear the earlier IME input before starting Pi for the real send.
-    const profile = join(root, "a");
-    const program = join(profile, "pi");
-    copyFileSync(process.execPath, program);
-    const fixture = join(import.meta.dir, "fixtures", "queue-pi.ts");
-    await herdrRpc("pane.send_text", { pane_id: paneA, text: "\x03" });
-    await herdrRpc("pane.send_text", { pane_id: paneA, text: `PI_CODING_AGENT_DIR='${profile}' '${program}' '${fixture}'\n` });
-    const session = join(profile, "sessions", "test.jsonl");
-    await until(() => existsSync(session), "foreground Pi ready");
-    const piReport = { pane_id: paneA, source: "herdr:pi", agent: "pi", agent_session_path: session };
-    const seq = Date.now() * 1000;
-    await herdrRpc("pane.report_agent_session", { ...piReport, seq, session_start_source: "startup" });
-    await herdrRpc("pane.report_agent", { ...piReport, seq: seq + 1, state: "idle" });
+    await startPi(m, s);
     await page.getByRole("button", { name: "Send now", exact: true }).first().click();
     await until(() => inputs.length > inputCount, "explicit queue send");
     assert.equal(inputs.at(-1)?.pane_id, paneA);
@@ -451,7 +461,17 @@ const fs=require("node:fs");const log=process.argv[2],screen=process.argv[3];pro
     assert.equal(await composer.inputValue(), "draft stays", "the other pane's draft stayed with it");
     await composer.fill("");
     console.log("PASS quick replies send as typed, queue mid-turn, and leave the draft");
+    return { pendingPane, reportPending, pendingRows, pendingScreen, pendingWorkspace, pendingBytes };
+  }
+}
+export type UiComposerQueue = Awaited<ReturnType<typeof uiComposerQueue>>;
 
+/** The `uploads` part's composer: IME commits, drafts that stay with their panes, uploads and the paths they place. */
+export async function uiComposerFiles(m: UiShared, s: UiSetup, a: UiDesktopPage) {
+  const { until, root, NO_SEND_WAIT_MS, IME_ENTER, releases } = m;
+  const { paneA, paneB } = s;
+  const { composer, page, inputs, selectPane } = a;
+  {
     // the Enter that commits an IME candidate is not a send: WebKit can deliver it after
     // compositionend, with isComposing false and key code 229
     await composer.fill("한글 조합");
@@ -465,10 +485,6 @@ const fs=require("node:fs");const log=process.argv[2],screen=process.argv[3];pro
 
     assert.equal(await page.getByRole("button", { name: "Report a problem", exact: true }).count(), 0, "no report action");
 
-    const selectPane = async (paneId: string) => {
-      await page.locator(`.pane-select[title^="${paneId} —"]`).click();
-      await page.locator(`.pane-frame[data-layout-pane="${paneId}"]`).getByRole("log").waitFor();
-    };
     await composer.fill("draft for A");
     await selectPane(paneB);
     assert.equal(await composer.inputValue(), "");
@@ -786,8 +802,5 @@ const fs=require("node:fs");const log=process.argv[2],screen=process.argv[3];pro
     assert.deepEqual(limitedUploads, Array(99).fill(paneB), "only the files within the limit are uploaded");
     page.off("request", onUpload);
     page.off("response", onUploadAnswer);
-    return { setPageHidden, selectPane, pendingPane, reportPending, pendingRows, pendingScreen, pendingWorkspace, pendingBytes };
   }
 }
-
-export type UiComposerFlow = Awaited<ReturnType<typeof uiComposerFlow>>;

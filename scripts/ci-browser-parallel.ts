@@ -664,6 +664,8 @@ async function main(): Promise<void> {
 
       const shouldDisableEvidence = baseEvidenceDir && (
         script === "scripts/ui-regression.ts" ||
+        script === "scripts/ui-queue-regression.ts" ||
+        script === "scripts/ui-uploads-regression.ts" ||
         script === "scripts/ui-terminal-regression.ts" ||
         script === "scripts/ui-ime-regression.ts" ||
         script === "scripts/ui-access-regression.ts" ||

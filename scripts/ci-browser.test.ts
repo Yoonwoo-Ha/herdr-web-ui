@@ -139,6 +139,8 @@ describe("browser lane", () => {
     expect(rows(text)).toEqual([
       { script: "scripts/demo-build.ts", seconds: expect.any(Number), code: 0 },
       { script: "scripts/ui-regression.ts", seconds: expect.any(Number), code: 0 },
+      { script: "scripts/ui-queue-regression.ts", seconds: expect.any(Number), code: 0 },
+      { script: "scripts/ui-uploads-regression.ts", seconds: expect.any(Number), code: 0 },
       { script: "scripts/ui-terminal-regression.ts", seconds: expect.any(Number), code: 0 },
       { script: "scripts/ui-ime-regression.ts", seconds: expect.any(Number), code: 0 },
       { script: "scripts/ui-access-regression.ts", seconds: expect.any(Number), code: 0 },
@@ -195,7 +197,7 @@ describe("browser lane", () => {
     for (const part of ["file-viewer-part1-regression", "device-security-part2-demo-regression"]) {
       expect(text).toMatch(new RegExp(`^\\[[^\\]]+\\] STEP=scripts/${part}.ts EVIDENCE=.+/browser-evidence/${part}$`, "m"));
     }
-    for (const script of ["ui-regression.ts", "ui-terminal-regression.ts", "ui-ime-regression.ts", "ui-access-regression.ts", "ui-contexts-settings-regression.ts", "ui-contexts-terminal-regression.ts", "ui-contexts-layout-regression.ts", "ui-contexts-usage-regression.ts", "ui-contexts-split-part2-regression.ts", "key-bar-customization-demo-regression.ts"]) {
+    for (const script of ["ui-regression.ts", "ui-queue-regression.ts", "ui-uploads-regression.ts", "ui-terminal-regression.ts", "ui-ime-regression.ts", "ui-access-regression.ts", "ui-contexts-settings-regression.ts", "ui-contexts-terminal-regression.ts", "ui-contexts-layout-regression.ts", "ui-contexts-usage-regression.ts", "ui-contexts-split-part2-regression.ts", "key-bar-customization-demo-regression.ts"]) {
       expect(text).toMatch(new RegExp(`^\\[[^\\]]+\\] STEP=scripts/${script} EVIDENCE=$`, "m"));
     }
   }, LANE_TEST_MS);

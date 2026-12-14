@@ -1,6 +1,7 @@
 /**
- * The parts of scripts/ui-regression.ts other than `main` (`terminal`, `ime`, `access`), each run when its entry file
- * (scripts/ui-terminal-regression.ts, ui-ime-regression.ts, ui-access-regression.ts) sets UI_REGRESSION_PART.
+ * The parts of scripts/ui-regression.ts other than its desktop flow's (`main`, `queue`, `uploads`): `terminal`, `ime`
+ * and `access`, each run when its entry file (scripts/ui-terminal-regression.ts, ui-ime-regression.ts,
+ * ui-access-regression.ts) sets UI_REGRESSION_PART.
  */
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";

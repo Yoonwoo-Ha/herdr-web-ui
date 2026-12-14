@@ -19,15 +19,15 @@ import { checkFollowHerdrFocus } from "./follow-focus-regression.ts";
 import { checkClosedPaneKeyboard } from "./closed-pane-keyboard-regression.ts";
 import { UsageService } from "../apps/host/services/usage/usage.ts";
 import { systemUsageContext } from "../apps/host/services/usage/usage-system.ts";
-import { watchCsp } from "./csp-violations.ts";
+import { watchCsp, assertCspClean } from "./csp-violations.ts";
 import type { CspWatch } from "./csp-violations.ts";
 import { browserEvidencePage, browserEvidenceTracing, startBrowserEvidence } from "./browser-evidence.ts";
 import type { BrowserEvidenceSession } from "./browser-evidence.ts";
 import { chromePath } from "./chrome-path.ts";
 import { appContext } from "./app-context.ts";
-import { uiComposerFlow } from "./ui-composer-regression.ts";
+import { uiComposerStart, uiComposerQueue, uiComposerFiles, startPi } from "./ui-composer-regression.ts";
 import { uiOtherPart } from "./ui-parts-regression.ts";
-import { uiWorkspacesFlow } from "./ui-workspaces-regression.ts";
+import { uiWorkspacesFlow, uiStartupPromptFlow, uiSuggestionFlow, uiPhonesFlow } from "./ui-workspaces-regression.ts";
 import { ensureBuiltClient, runClientDir } from "./built-client.ts";
 
 const workspaces: string[] = [];
@@ -42,17 +42,22 @@ const evidenceSessions: BrowserEvidenceSession[] = [];
 const evidenceDirectory = process.env.CHECK_BROWSER_EVIDENCE_DIR;
 const evidenceTrace = process.env.CHECK_BROWSER_EVIDENCE_TRACE === "1";
 /**
- * The part of the script that runs, so each part fits the browser lane's limit for one script (600 s), each from its
- * own server and browser: `main` (this file: the desktop page's stateful flow and the phone pages that follow it),
- * `terminal` (scripts/ui-terminal-regression.ts: the terminal's keys, input line, held drafts and attach), `ime`
- * (scripts/ui-ime-regression.ts: the Safari, iPad and Linux IME replays) and `access` (scripts/ui-access-regression.ts:
- * sign out on a server with a token, and the relay panel). This file run itself is always `main`, on the session the
- * environment names (the lane's), so an inherited UI_REGRESSION_PART cannot skip the main flow; each other part's
- * entry file sets it and imports this one on a herdr session of its own (scripts/own-herdr.ts), so two parts side by
- * side in the lane share no session, workspace label or socket.
+ * The part of the script that runs, so the lane runs the parts side by side and none outlasts the rest by much (about
+ * a minute each), each from its own server and browser. The desktop page's stateful flow is three parts, each on a
+ * desktop page of its own that starts with the panes as the parts before it leave them: `main` (this file: the palette,
+ * the sidebar's status, the terminal's first input, Settings and alerts, then the startup prompt), `queue`
+ * (scripts/ui-queue-regression.ts: the pending protocol, the held queue, quick replies, Claude's suggestion and the
+ * split drag) and `uploads` (scripts/ui-uploads-regression.ts: drafts, uploads and their paths, workspaces, worktrees
+ * and tabs, the phone pages and a pane's close). The others are `terminal` (scripts/ui-terminal-regression.ts: the
+ * terminal's keys, input line, held drafts and attach), `ime` (scripts/ui-ime-regression.ts: the Safari, iPad and Linux
+ * IME replays) and `access` (scripts/ui-access-regression.ts: sign out on a server with a token, and the relay panel).
+ * This file run itself is always `main`, on the session the environment names (the lane's), so an inherited
+ * UI_REGRESSION_PART cannot skip the main flow; each other part's entry file sets it and imports this one on a herdr
+ * session of its own (scripts/own-herdr.ts), so two parts side by side in the lane share no session, workspace label
+ * or socket.
  */
 const part = import.meta.main ? "main" : process.env["UI_REGRESSION_PART"] ?? "";
-if (!["main", "terminal", "ime", "access"].includes(part)) throw new Error(`UI_REGRESSION_PART is terminal, ime or access when a part's entry file imports this script, not "${part}"`);
+if (!["main", "queue", "uploads", "terminal", "ime", "access"].includes(part)) throw new Error(`UI_REGRESSION_PART is queue, uploads, terminal, ime or access when a part's entry file imports this script, not "${part}"`);
 await ensureBuiltClient("ui-regression");
 // made once the client is ready, so a build that fails leaves no folder of the run's
 const root = realpathSync(mkdtempSync(join(tmpdir(), "ovis-ui-")));
@@ -115,9 +120,12 @@ async function uiSetup() {
 }
 export type UiSetup = Awaited<ReturnType<typeof uiSetup>>;
 
-/** The main part's start: the desktop page, its palette, the sidebar's status and the terminal's first input. */
-async function uiMainA(s: UiSetup) {
-  const { panes, origin, paneA, paneB, browser } = s;
+/**
+ * The desktop page the `main`, `queue` and `uploads` parts each start from: its settings, a socket proxy that can hold
+ * the server's frames back (installed before the first load), and what the page sends and paints.
+ */
+async function uiDesktopPage(s: UiSetup) {
+  const { panes, origin, paneA, browser } = s;
   // the main part's statements as they stood in its block below
   {
     const context = await appContext(browser, { viewport: { width: 1280, height: 800 } });
@@ -203,6 +211,76 @@ async function uiMainA(s: UiSetup) {
     await until(() => painted.has(paneA), "owned pane paint");
     const composer = page.getByRole("textbox", { name: "Message", exact: true });
     await composer.waitFor();
+    const planSteps = [
+      { id: "1", label: "Read the code", active: null, status: "completed", blocked_by: [], owner: null, started_at: "2026-10-07T00:00:00.000Z", ended_at: "2026-10-07T00:04:00.000Z" },
+      { id: "2", label: "Write the parser", active: "Writing the parser", status: "in_progress", blocked_by: ["1"], owner: null, started_at: "2026-10-07T00:04:00.000Z", ended_at: null },
+      { id: "3", label: "Write the panel", active: null, status: "pending", blocked_by: ["1"], owner: null, started_at: null, ended_at: null },
+      { id: "4", label: "Ship it", active: null, status: "pending", blocked_by: ["2", "3"], owner: null, started_at: null, ended_at: null },
+    ];
+    type Roster = { machines: { snapshot?: { panes: { pane_id: string }[] } }[] };
+    const withPlan = (body: Roster): Roster => {
+      for (const machine of body.machines) for (const pane of machine.snapshot?.panes ?? []) if (pane.pane_id === paneA) Object.assign(pane, { plan: { done: 1, total: 4, current: "Writing the parser" } });
+      return body;
+    };
+    const planned = async (target: typeof page, { events = false } = {}): Promise<() => Promise<void>> => {
+      const unrouteMachines = await routeDrained(target, rosterRead, async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({ response, json: withPlan(await response.json() as Roster) });
+      });
+      if (events) {
+        await target.route(rosterStream, async (route) => {
+          const response = await route.fetch({ url: `${origin}/api/machines` });
+          const roster = withPlan(await response.json() as Roster);
+          await route.fulfill({ status: 200, contentType: "text/event-stream", body: `retry: 3600000\ndata: ${JSON.stringify({ type: "machines", machines: roster.machines })}\n\n` });
+        });
+      }
+      await target.route(`**/api/pane/plan?pane_id=${encodeURIComponent(paneA)}`, (route) => route.fulfill({ json: { plan: { steps: planSteps }, server_time: new Date().toISOString() } }));
+      return unrouteMachines;
+    };
+    const setPageHidden = (hidden: boolean) => page.evaluate((hidden) => {
+      if (hidden) Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+      else delete (document as unknown as Record<string, unknown>).visibilityState;
+      document.dispatchEvent(new Event("visibilitychange"));
+      return new Promise<void>((resolve) => {
+        const channel = new MessageChannel();
+        channel.port1.onmessage = () => resolve();
+        channel.port2.postMessage(null);
+      });
+    }, hidden);
+    const selectPane = async (paneId: string) => {
+      await page.locator(`.pane-select[title^="${paneId} —"]`).click();
+      await page.locator(`.pane-frame[data-layout-pane="${paneId}"]`).getByRole("log").waitFor();
+    };
+    return { composer, page, context, pendingReady, inputs, pendingActions, sockets, routed, heldReceipts,
+       workspaceHeader, agentRow, painted, workspaceGroup, planned, pageEvidence, paneFrames, inputStates, setPageHidden, selectPane,
+      get holdSnapshot() { return holdSnapshot; },
+      set holdSnapshot(value: typeof holdSnapshot) { holdSnapshot = value; },
+      get releaseFeatures() { return releaseFeatures; },
+      set releaseFeatures(value: typeof releaseFeatures) { releaseFeatures = value; },
+      get releaseSnapshot() { return releaseSnapshot; },
+      set releaseSnapshot(value: typeof releaseSnapshot) { releaseSnapshot = value; },
+      get holdSubmitResult() { return holdSubmitResult; },
+      set holdSubmitResult(value: typeof holdSubmitResult) { holdSubmitResult = value; },
+      get releaseSubmitResult() { return releaseSubmitResult; },
+      set releaseSubmitResult(value: typeof releaseSubmitResult) { releaseSubmitResult = value; }
+    };
+  }
+}
+export type UiDesktopPage = Awaited<ReturnType<typeof uiDesktopPage>>;
+
+/** paneB as an idle Codex, its row in Agents' resting fold, which is opened (the page keeps it open from then on). */
+async function restingCodex(s: UiSetup, page: Page): Promise<void> {
+  await herdrRpc("pane.report_agent", { pane_id: s.paneB, source: "manual", agent: "codex", state: "idle" });
+  const resting = page.locator(".agents-sidebar .agent-resting-label .agent-background-toggle");
+  if (await resting.getAttribute("aria-expanded") === "false") await resting.click();
+  await page.locator('.agents-sidebar .agent-resting-label .agent-background-toggle[aria-expanded="true"]').waitFor();
+}
+
+/** The main part's start: the desktop page's palette, the sidebar's status and the terminal's first input. */
+async function uiMainA(s: UiSetup, a: UiDesktopPage) {
+  const { origin, paneA, paneB, browser } = s;
+  const { page, context, composer, pendingReady, inputs, workspaceHeader, agentRow, workspaceGroup, planned, paneFrames, inputStates } = a;
+  {
     await page.locator(".composer .voice-mic").waitFor();
     console.log("PASS a desktop's chat on Auto offers the mic before Settings is asked");
     assert.equal(await workspaceHeader(workspaces[0]!).locator(".workspace-name").textContent(), "ovis-test-browser-a",
@@ -408,10 +486,7 @@ async function uiMainA(s: UiSetup) {
     console.log("PASS delayed machines poll preserves newer status; unavailable chat keeps DONE until terminal content is presented");
 
     await traceRosterRow(page, "local", paneB, async (rowShown) => {
-      await herdrRpc("pane.report_agent", { pane_id: paneB, source: "manual", agent: "codex", state: "idle" });
-      const resting = page.locator(".agents-sidebar .agent-resting-label .agent-background-toggle");
-      if (await resting.getAttribute("aria-expanded") === "false") await resting.click();
-      await page.locator('.agents-sidebar .agent-resting-label .agent-background-toggle[aria-expanded="true"]').waitFor();
+      await restingCodex(s, page);
       await rowShown(agentRow(paneB));
     });
     assert.equal(await page.locator(".machine-group .machine-header").count(), 0, "the lone Host is drawn without its header");
@@ -570,32 +645,6 @@ async function uiMainA(s: UiSetup) {
     });
     await waitingBadge.waitFor({ state: "detached" });
     console.log("PASS a pane whose turn ended on its background work reads BG in the sidebar and the composer, and its status again once it does not");
-    const planSteps = [
-      { id: "1", label: "Read the code", active: null, status: "completed", blocked_by: [], owner: null, started_at: "2026-10-07T00:00:00.000Z", ended_at: "2026-10-07T00:04:00.000Z" },
-      { id: "2", label: "Write the parser", active: "Writing the parser", status: "in_progress", blocked_by: ["1"], owner: null, started_at: "2026-10-07T00:04:00.000Z", ended_at: null },
-      { id: "3", label: "Write the panel", active: null, status: "pending", blocked_by: ["1"], owner: null, started_at: null, ended_at: null },
-      { id: "4", label: "Ship it", active: null, status: "pending", blocked_by: ["2", "3"], owner: null, started_at: null, ended_at: null },
-    ];
-    type Roster = { machines: { snapshot?: { panes: { pane_id: string }[] } }[] };
-    const withPlan = (body: Roster): Roster => {
-      for (const machine of body.machines) for (const pane of machine.snapshot?.panes ?? []) if (pane.pane_id === paneA) Object.assign(pane, { plan: { done: 1, total: 4, current: "Writing the parser" } });
-      return body;
-    };
-    const planned = async (target: typeof page, { events = false } = {}): Promise<() => Promise<void>> => {
-      const unrouteMachines = await routeDrained(target, rosterRead, async (route) => {
-        const response = await route.fetch();
-        await route.fulfill({ response, json: withPlan(await response.json() as Roster) });
-      });
-      if (events) {
-        await target.route(rosterStream, async (route) => {
-          const response = await route.fetch({ url: `${origin}/api/machines` });
-          const roster = withPlan(await response.json() as Roster);
-          await route.fulfill({ status: 200, contentType: "text/event-stream", body: `retry: 3600000\ndata: ${JSON.stringify({ type: "machines", machines: roster.machines })}\n\n` });
-        });
-      }
-      await target.route(`**/api/pane/plan?pane_id=${encodeURIComponent(paneA)}`, (route) => route.fulfill({ json: { plan: { steps: planSteps }, server_time: new Date().toISOString() } }));
-      return unrouteMachines;
-    };
     const unroutePlanned = await planned(page);
     await page.evaluate(([pane, plan]) => {
       (window as unknown as { __rewriteMachinesFrame?: (data: string) => string }).__rewriteMachinesFrame = (data) => {
@@ -757,29 +806,47 @@ async function uiMainA(s: UiSetup) {
     await until(async () => !(await selectedTitle())?.startsWith(`${paneA} —`), "a draft selected to its start lets the pane shortcut go");
     await page.locator(`.pane-select[title^="${paneA} —"]`).click();
     await until(async () => (await selectedTitle())?.startsWith(`${paneA} —`) === true, "back on the first pane");
-    return { composer, page, context, pendingReady, inputs, pendingActions, sockets, routed, heldReceipts,
-       workspaceHeader, agentRow, painted, workspaceGroup, planned, pageEvidence,
-      get holdSnapshot() { return holdSnapshot; },
-      set holdSnapshot(value: typeof holdSnapshot) { holdSnapshot = value; },
-      get releaseFeatures() { return releaseFeatures; },
-      set releaseFeatures(value: typeof releaseFeatures) { releaseFeatures = value; },
-      get releaseSnapshot() { return releaseSnapshot; },
-      set releaseSnapshot(value: typeof releaseSnapshot) { releaseSnapshot = value; },
-      get holdSubmitResult() { return holdSubmitResult; },
-      set holdSubmitResult(value: typeof holdSubmitResult) { holdSubmitResult = value; },
-      get releaseSubmitResult() { return releaseSubmitResult; },
-      set releaseSubmitResult(value: typeof releaseSubmitResult) { releaseSubmitResult = value; }
-    };
   }
 }
-export type UiMainA = Awaited<ReturnType<typeof uiMainA>>;
+
+/** A part's end on the desktop page: no page error and no CSP violation on any page the part loaded. */
+async function uiDesktopEnd(a: UiDesktopPage, loaded: string): Promise<void> {
+  assert.equal(errors.length, 0, errors.join("\n"));
+  assertCspClean(csp, loaded);
+  if (a.pageEvidence) await a.pageEvidence.finish();
+  await a.page.close();
+}
 
 try {
   const s = await uiSetup();
   if (part === "main") {
-    const a = await uiMainA(s);
-    const b = await uiComposerFlow(shared, s, a);
-    await uiWorkspacesFlow(shared, s, a, b);
+    const a = await uiDesktopPage(s);
+    await uiMainA(s, a);
+    await uiComposerStart(shared, s, a);
+    await uiStartupPromptFlow(shared, s, a);
+    await uiDesktopEnd(a, "the desktop page, its palette, Settings and the startup prompt load with no CSP violation");
+  }
+  if (part === "queue") {
+    const a = await uiDesktopPage(s);
+    // paneB as the main part leaves it
+    await restingCodex(s, a.page);
+    const b = await uiComposerQueue(shared, s, a);
+    await uiSuggestionFlow(shared, s, a, b);
+    await uiDesktopEnd(a, "the pending messages, the held queue and Claude's suggestion load with no CSP violation");
+  }
+  if (part === "uploads") {
+    const a = await uiDesktopPage(s);
+    // the panes as the main and queue parts leave them: paneB an idle Codex in the opened resting fold, paneA the
+    // foreground Pi the queue part starts
+    await restingCodex(s, a.page);
+    await startPi(shared, s);
+    await uiComposerFiles(shared, s, a);
+    const w = await uiWorkspacesFlow(shared, s, a);
+    // as the queue part's end leaves them: paneB an idle Claude, which the phone pages read, and paneA the desktop
+    // page's pane, so the close check's click on its workspace's row moves there from another
+    await herdrRpc("pane.report_agent", { pane_id: s.paneB, source: "manual", agent: "claude", state: "idle" });
+    await a.selectPane(s.paneA);
+    await uiPhonesFlow(shared, s, a, w);
   }
   await uiOtherPart(shared, s);
 } catch (error) {
