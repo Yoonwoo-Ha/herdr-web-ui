@@ -14,6 +14,7 @@ import { usageCounters } from "../lib/usageCounters.ts";
 import { inactiveSidebarFilter, type SidebarFilter } from "../lib/sidebarFilter.ts";
 import { SidebarFilterProvider } from "../lib/sidebarFilterContext.ts";
 import { currentSidebarPins, setSidebarPins } from "../lib/sidebarPins.ts";
+import { forgetTabLabelsForTests, setTabLabels } from "../lib/tabLabels.ts";
 import { ReorderCoordinator } from "../lib/workspaceOrder.ts";
 import { MachineSidebar } from "./MachineSidebar.tsx";
 import { Sidebar } from "./Sidebar.tsx";
@@ -610,6 +611,85 @@ describe("the sidebar on a PC the Herdr app lays out", () => {
       await page.type(filterField(), "Tag v1.4.0");
       expect(emptyMessage()[0]).toContain("No agents match");
     } finally {
+      fetch.mockRestore();
+    }
+  });
+
+  it("syncs workspace agent tree titles with TabStrip for generic/status titles and renamed tabs", async () => {
+    const fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => Response.json({ error: "not_found" }, { status: 404 }), { preconnect: globalThis.fetch.preconnect }));
+    const api: WorkspaceInfo = { ...workspace("api"), label: "prj_ovis", active_tab_id: "api:t1", tab_count: 4, pane_count: 4 };
+    const snapshot: SessionSnapshot = {
+      protocol: 22, version: "test", workspaces: [api], layouts: [], agents: [],
+      tabs: [
+        { tab_id: "api:t1", workspace_id: "api", label: "1", number: 1, pane_count: 1, focused: true, agent_status: "idle" },
+        { tab_id: "api:t2", workspace_id: "api", label: "2", number: 2, pane_count: 1, focused: false, agent_status: "idle" },
+        { tab_id: "api:t3", workspace_id: "api", label: "3", number: 3, pane_count: 1, focused: false, agent_status: "idle" },
+        { tab_id: "api:t4", workspace_id: "api", label: "4", number: 4, pane_count: 1, focused: false, agent_status: "idle" },
+      ],
+      panes: [
+        { pane_id: "api:agy", workspace_id: "api", tab_id: "api:t1", terminal_id: "t1", revision: 1, focused: true, agent: "agy", agent_status: "idle", title: "agy", terminal_title: "agy", cwd: "/work/prj_ovis" },
+        { pane_id: "api:resumed", workspace_id: "api", tab_id: "api:t2", terminal_id: "t2", revision: 1, focused: false, agent: "agy", agent_status: "idle", title: "cd '/work/prj_ovis' && agy --conversation ", terminal_title: "cd '/work/prj_ovis' && agy --conversation ", cwd: "/work/prj_ovis" },
+        { pane_id: "api:gemini", workspace_id: "api", tab_id: "api:t3", terminal_id: "t3", revision: 1, focused: false, agent: "gemini", agent_status: "idle", title: "\u25c7  Ready (prj_ovis)", terminal_title: "\u25c7  Ready (prj_ovis)", cwd: "/work/prj_ovis" },
+        { pane_id: "api:codex", workspace_id: "api", tab_id: "api:t4", terminal_id: "t4", revision: 1, focused: false, agent: "codex", agent_status: "idle", title: "Investigate flaky retry | prj_ovis", terminal_title: "Investigate flaky retry | prj_ovis", cwd: "/work/prj_ovis" },
+      ],
+    };
+    const titles = () => [...page.container.querySelectorAll(".workspace-agent-title")].map((el) => el.textContent);
+    try {
+      setTabLabels({
+        "api:agy|t1": "First prompt summary\u2026",
+        "api:resumed|t2": "Resumed task summary\u2026",
+        "api:gemini|t3": "Gemini task summary\u2026",
+        "api:codex|t4": "Should not cover codex",
+      });
+      page.window.localStorage.setItem("ovis:sidebar-agent-tree", "true");
+      await draw(snapshot, OVIS_CORE, true, { selectedPaneId: "api:agy" });
+      expect(titles()).toEqual([
+        "First prompt summary\u2026",
+        "Resumed task summary\u2026",
+        "Gemini task summary\u2026",
+        "Investigate flaky retry | prj_ovis",
+      ]);
+      // Hover tooltip preserves the original generic title alongside the learned one.
+      expect(page.one('li[data-agent-pane="api:resumed"] .workspace-agent-select').getAttribute("title")).toContain("cd '/work/prj_ovis' && agy --conversation");
+
+      // Renaming a single-pane tab updates the left sidebar row to match TabStrip without repeating the tab name.
+      const renamedSnapshot: SessionSnapshot = {
+        ...snapshot,
+        tabs: snapshot.tabs.map((tab) => tab.tab_id === "api:t1" ? { ...tab, label: "Custom tab" } : tab),
+      };
+      await draw(renamedSnapshot, OVIS_CORE, true, { selectedPaneId: "api:agy" });
+      expect(titles()[0]).toBe("Custom tab");
+      expect(page.container.querySelector('li[data-agent-pane="api:agy"] .workspace-agent-place')).toBeNull();
+
+      // Turning autoTabNames off restores raw titles for numbered tabs, while keeping manual tab renames.
+      page.window.localStorage.setItem("ovis:settings", JSON.stringify({ autoTabNames: false }));
+      await page.render(null);
+      await draw(renamedSnapshot, OVIS_CORE, true, { selectedPaneId: "api:agy" });
+      expect(titles()).toEqual([
+        "Custom tab",
+        "cd '/work/prj_ovis' && agy --conversation",
+        "\u25c7  Ready (prj_ovis)",
+        "Investigate flaky retry | prj_ovis",
+      ]);
+
+      // Two-line workspace subtitle uses the synced title (learned label or custom tab name).
+      page.window.localStorage.setItem("ovis:sidebar-agent-tree", "false");
+      page.window.localStorage.setItem("ovis:settings", JSON.stringify({ autoTabNames: true, sidebarRows: "two" }));
+      await page.render(null);
+      await draw(snapshot, OVIS_CORE, true, { selectedPaneId: "api:agy" });
+      expect(page.container.querySelector(".workspace-place")?.textContent).toContain("First prompt summary\u2026");
+      await draw(renamedSnapshot, OVIS_CORE, true, { selectedPaneId: "api:agy" });
+      expect(page.container.querySelector(".workspace-place")?.textContent).toContain("Custom tab");
+      // A status-only title (omp's spinner) is read as the pane reports it, not as the row draws it.
+      const spinning = "\u03c0 \u280b Review parser";
+      const ompSnapshot: SessionSnapshot = {
+        ...snapshot,
+        panes: snapshot.panes.map((pane) => pane.pane_id === "api:agy" ? { ...pane, agent: "omp", title: spinning, terminal_title: spinning } : pane),
+      };
+      await draw(ompSnapshot, OVIS_CORE, true, { selectedPaneId: "api:agy" });
+      expect(page.container.querySelector(".workspace-place")?.textContent).toContain("First prompt summary\u2026");
+    } finally {
+      forgetTabLabelsForTests();
       fetch.mockRestore();
     }
   });

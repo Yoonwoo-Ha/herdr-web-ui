@@ -153,4 +153,49 @@ describe("sidebarFilter", () => {
     expect(on).not.toContain("Deploy scripts");
     expect(on).not.toContain("DAG · session");
   });
+
+  it("matches and suggests learned first-message titles and custom single-pane tab names", () => {
+    const snap = demoSnapshot();
+    snap.tabs.push(tab("api", "api:t3", "3", 3), tab("api", "api:t4", "triage", 4));
+    snap.panes.push(
+      pane("api", "api:t1", "api:agy", { agent: "agy", title: "agy", terminal_title: "agy", cwd: "/work/api" }),
+      pane("api", "api:t1", "api:agy2", { agent: "agy", title: "cd '/work/api' && agy --conversation ", terminal_title: "cd '/work/api' && agy --conversation ", cwd: "/work/api" }),
+      pane("api", "api:t3", "api:gemini", { agent: "gemini", title: "\u25c7  Ready (api)", terminal_title: "\u25c7  Ready (api)", cwd: "/work/api" }),
+      pane("api", "api:t4", "api:renamed", { agent: "agy", title: "agy", terminal_title: "agy", cwd: "/work/api" }),
+    );
+    const machines = [{ id: "local", name: "Desk", snapshot: snap }];
+    const selection = { machineId: "local", paneId: "ops:shell" };
+    const tabLabels = {
+      "api:agy|api:agy:term": "Inspect auth middleware\u2026",
+      "api:agy2|api:agy2:term": "Refactor billing flow\u2026",
+      "api:gemini|api:gemini:term": "Audit Gemini prompt\u2026",
+      "api:claude|api:claude:term": "Ignored for manual label",
+    };
+
+    const byLearned = sidebarFilter("Inspect auth", machines, selection, t, new Map(), new Set(), true, tabLabels);
+    expect(byLearned.matches).toBe(1);
+    expect([...byLearned.machines.get("local")!.matchedPanes]).toEqual(["api:agy"]);
+
+    const byCommandLearned = sidebarFilter("Refactor billing", machines, selection, t, new Map(), new Set(), true, tabLabels);
+    expect(byCommandLearned.matches).toBe(1);
+    expect([...byCommandLearned.machines.get("local")!.matchedPanes]).toEqual(["api:agy2"]);
+
+    const byGeminiLearned = sidebarFilter("Audit Gemini", machines, selection, t, new Map(), new Set(), true, tabLabels);
+    expect(byGeminiLearned.matches).toBe(1);
+    expect([...byGeminiLearned.machines.get("local")!.matchedPanes]).toEqual(["api:gemini"]);
+
+    // Agent kind remains searchable alongside the learned title.
+    const byKind = sidebarFilter("agy", machines, selection, t, new Map(), new Set(), true, tabLabels);
+    expect([...byKind.machines.get("local")!.matchedPanes].sort()).toEqual(["api:agy", "api:agy2", "api:renamed"]);
+
+    // Manual pane label is never overridden by learned labels.
+    expect(sidebarFilter("Ignored for manual label", machines, selection, t, new Map(), new Set(), true, tabLabels).matches).toBe(0);
+
+    const suggestions = filterSuggestions(machines, new Map(), new Set(), true, tabLabels);
+    expect(suggestions).toContain("Inspect auth middleware\u2026");
+    expect(suggestions).toContain("Refactor billing flow\u2026");
+    expect(suggestions).toContain("Audit Gemini prompt\u2026");
+    expect(suggestions).toContain("triage");
+    expect(suggestions).not.toContain("cd '/work/api' && agy --conversation ");
+  });
 });

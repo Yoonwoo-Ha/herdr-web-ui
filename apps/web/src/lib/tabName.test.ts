@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { autoTabLabel, customTabLabel, tabLabel } from "./tabName.ts";
+import { autoTabLabel, customTabLabel, learnedAgentTitle, tabLabel } from "./tabName.ts";
 
 const t = (key: string, vars?: Record<string, string | number>): string => key.replace("{n}", String(vars?.["n"]));
 
@@ -71,7 +71,7 @@ describe("tab names", () => {
     });
 
     it("leaves the first message's label where the agent's title only says which agent runs where", () => {
-      for (const [agent, title] of [["claude", "\u2733 Claude Code"], ["codex", "codex"], ["codex", "codex --yolo"], ["codex", " | app"], ["omp", "\u03c0 \u280b app"], ["codex", "/Users/me/app"], ["codex", "/Users/me/other"], ["codex", "~/app"], ["claude", "claude --resume 3f2a"], ["codex", "codex resume 12345"], ["hermes", "/usr/local/bin/hermes chat"], ["opencode", "opencode run --model gpt"], ["codex", "\u280b"], ["codex", null], ["codex", "node"], ["claude", "zsh"]] as const) {
+      for (const [agent, title] of [["claude", "\u2733 Claude Code"], ["codex", "codex"], ["codex", "codex --yolo"], ["codex", " | app"], ["omp", "\u03c0 \u280b app"], ["codex", "/Users/me/app"], ["codex", "/Users/me/other"], ["codex", "~/app"], ["claude", "claude --resume 3f2a"], ["codex", "codex resume 12345"], ["codex", "cd '/Users/me/app' && codex resume 12345"], ["hermes", "/usr/local/bin/hermes chat"], ["opencode", "opencode run --model gpt"], ["codex", "\u280b"], ["codex", null], ["codex", "node"], ["claude", "zsh"]] as const) {
         expect(autoTabLabel(tab, [pane({ agent, terminal_title_stripped: title })], "local", labels)).toBe("Fix the login redirect\u2026");
       }
       expect(autoTabLabel(tab, [pane({ cwd: null })], "local", {})).toBeNull();
@@ -94,6 +94,54 @@ describe("tab names", () => {
     it("never names a shell's tab by its title, nor covers a name someone gave the tab", () => {
       expect(autoTabLabel(tab, [pane({ agent: null, terminal_title_stripped: "vim notes.md" })], "local", {})).toBeNull();
       expect(autoTabLabel({ label: "build", number: 2 }, [pane({ terminal_title_stripped: "Fix login footer overlap | app" })], "local", labels)).toBeNull();
+    });
+  });
+
+  describe("sidebar fallback from the first message", () => {
+    const labels = { "w1:p2|term_b": "Fix the login redirect\u2026" };
+    const pane = (fields: Record<string, string | null> = {}) => ({
+      pane_id: "w1:p2", terminal_id: "term_b", agent: "agy", cwd: "/Users/me/app", ...fields,
+    });
+
+    it("falls back to the learned label when an agent has no conversation title of its own", () => {
+      for (const [agent, own] of [
+        ["agy", "agy"],
+        ["agy", "Antigravity"],
+        ["agy", "cd '/Users/me/app' && agy --conversation "],
+        ["agy", "agy --conversation 123"],
+        ["claude", "\u2733 Claude Code"],
+        ["codex", "codex --yolo"],
+        ["codex", " | app"],
+        ["omp", "\u03c0 \u280b app"],
+        ["agy", "app"],
+        ["agy", "/Users/me/app"],
+        ["agy", "~/app"],
+        ["agy", "w1:p2"],
+        ["agy", ""],
+      ] as const) {
+        expect(learnedAgentTitle(pane({ agent }), own, "local", labels)).toBe("Fix the login redirect\u2026");
+      }
+      // Status-only and branding terminal titles match TabStrip's autoTabLabel fallback too.
+      for (const [agent, title] of [
+        ["gemini", "\u25c7  Ready (app)"],
+        ["gemini", "\u2726  Working\u2026 (app)"],
+        ["droid", "Factory Droid"],
+        ["cursor", "Cursor Agent"],
+        ["omp", "\u03c0 \u280b Review parser"],
+      ] as const) {
+        expect(learnedAgentTitle(pane({ agent, title, terminal_title: title }), title, "local", labels)).toBe("Fix the login redirect\u2026");
+      }
+    });
+
+    it("keeps manual labels, real conversation titles, shell panes, and rejects attachment paths", () => {
+      expect(learnedAgentTitle(pane({ label: "agy" }), "agy", "local", labels)).toBeNull();
+      expect(learnedAgentTitle(pane({ agent: "codex", title: "Investigate flaky retry | app", terminal_title: "Investigate flaky retry | app" }), "Investigate flaky retry | app", "local", labels)).toBeNull();
+      expect(learnedAgentTitle(pane({ agent: "claude", title: "\u2733 Review the parser", terminal_title: "\u2733 Review the parser" }), "\u2733 Review the parser", "local", labels)).toBeNull();
+      expect(learnedAgentTitle(pane({ agent: "claude", title: "Code", terminal_title: "Code" }), "Code", "local", labels)).toBeNull();
+      expect(learnedAgentTitle(pane({ agent: "omp", title: "\u03c0 \u280b Review parser" }), "\u03c0 \u280b Review parser", "local", labels)).toBeNull();
+      expect(learnedAgentTitle(pane({ agent: null }), "zsh", "local", labels)).toBeNull();
+      expect(learnedAgentTitle(pane(), "agy", "local", { "w1:p2|term_b": "@/Users/me/.ovis/paste-20261208-090000-0a1b2c3d.png" })).toBeNull();
+      expect(learnedAgentTitle(pane(), "agy", "other", labels)).toBeNull();
     });
   });
 });

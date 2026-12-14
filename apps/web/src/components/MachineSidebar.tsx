@@ -1,5 +1,5 @@
 import { tally } from "../lib/usageCounters.ts";
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import { ArrowDownAZ, ChevronDown, ChevronRight, Download, EyeOff, Pencil, Plug, Plus, RefreshCw, Search, Settings, Trash2, Unplug, X } from "lucide-react";
 import { OWN_UPDATE_OFFER, pairedPc, type Machine, type MachineUpdate, type RemoteOvis } from "../../../../packages/protocol/machines.ts";
 import { copyText } from "../lib/clipboard.ts";
@@ -19,6 +19,7 @@ import { useRosterMachines } from "../lib/rosterStore.ts";
 import { SidebarActivityProvider, type SidebarActivity } from "../lib/sidebarActivity.tsx";
 import { filterSuggestions, machineFilter, sidebarFilter, type SidebarBranchLabels } from "../lib/sidebarFilter.ts";
 import { SidebarFilterProvider, useSidebarFilter } from "../lib/sidebarFilterContext.ts";
+import { shownTabLabels, subscribeTabLabels } from "../lib/tabLabels.ts";
 import { UsageMeters } from "./UsageMeters.tsx";
 import { SidebarAccountPcs } from "./SidebarAccountPcs.tsx";
 import { rowReach, ShellPcs, unlistedShellPcs } from "./ShellPcs.tsx";
@@ -61,6 +62,7 @@ import { pcWay } from "../lib/pcWay.ts";
 import { useUnreached } from "../lib/headerConnection.ts";
 
 export const DRAWER_QUERY = "(max-width: 768px)";
+const EMPTY_TAB_LABELS: Readonly<Record<string, string>> = {};
 
 const shownRevision = (machine: Machine) => machine.ovis_update?.revision ? { revision: machine.ovis_update.revision } : undefined;
 
@@ -106,11 +108,11 @@ interface Props { machines: Machine[]; footerStart?: ReactNode; allMachines?: Ma
   carrierLost?: { at: number; retry(): void } | null;
   /** closes the phone's drawer, whose step off the history a page left from it waits for (sheetHistory.ts leavePageFromSheet) */
   closeDrawer?: () => void }
-function FilterSuggestions({ id, machines, branches, unnamed, agentTree }: {
-  id: string; machines: Machine[]; branches: SidebarBranchLabels; unnamed: ReadonlySet<string>; agentTree: boolean;
+function FilterSuggestions({ id, machines, branches, unnamed, agentTree, autoLabels }: {
+  id: string; machines: Machine[]; branches: SidebarBranchLabels; unnamed: ReadonlySet<string>; agentTree: boolean; autoLabels: Readonly<Record<string, string>>;
 }) {
   const live = useRosterMachines(machines);
-  const labels = useMemo(() => filterSuggestions(live, branches, unnamed, agentTree), [live, branches, unnamed, agentTree]);
+  const labels = useMemo(() => filterSuggestions(live, branches, unnamed, agentTree, autoLabels), [live, branches, unnamed, agentTree, autoLabels]);
   return <datalist id={id}>{labels.map((label) => <option key={label} value={label} />)}</datalist>;
 }
 
@@ -173,8 +175,10 @@ export function MachineSidebar(props: Props) {
   const unnamed = useMemo(() => new Set(headerless ? [loneHost] : []), [headerless, loneHost]);
   const { settings, update: updateSettings } = useSettings();
   const agentTree = showsWorkspaceTree(settings);
+  const firstLines = useSyncExternalStore(subscribeTabLabels, shownTabLabels, shownTabLabels);
+  const autoLabels = settings.autoTabNames ? firstLines : EMPTY_TAB_LABELS;
   const searched = useRosterMachines(props.machines, query !== "");
-  const filter = useMemo(() => sidebarFilter(query, searched, { machineId: props.selectedMachineId, paneId: props.selectedPaneId }, t, branchLabels, unnamed, agentTree), [query, searched, props.selectedMachineId, props.selectedPaneId, t, branchLabels, unnamed, agentTree]);
+  const filter = useMemo(() => sidebarFilter(query, searched, { machineId: props.selectedMachineId, paneId: props.selectedPaneId }, t, branchLabels, unnamed, agentTree, autoLabels), [query, searched, props.selectedMachineId, props.selectedPaneId, t, branchLabels, unnamed, agentTree, autoLabels]);
   const filterView = useMemo(() => ({ filter, reportBranches }), [filter, reportBranches]);
   const shell = useRef<HTMLDivElement>(null);
   const [filterAsked, setFilterAsked] = useState(false);
@@ -409,7 +413,7 @@ export function MachineSidebar(props: Props) {
     {filterShown && <div className="sidebar-filter" role="search" aria-label={t("Filter workspaces and agents")}>
       <Search className="sidebar-filter-glass" aria-hidden="true" />
       <input ref={filterInput} id={filterId} className="input sidebar-filter-input" type="search" value={query} aria-label={t("Filter workspaces and agents")} placeholder={t("Filter workspaces and agents")} list={suggestionsId} autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} enterKeyHint="search" onChange={(event) => setQuery(event.target.value)} onKeyDown={onFilterKeyDown} />
-      <FilterSuggestions id={suggestionsId} machines={props.machines} branches={branchLabels} unnamed={unnamed} agentTree={agentTree} />
+      <FilterSuggestions id={suggestionsId} machines={props.machines} branches={branchLabels} unnamed={unnamed} agentTree={agentTree} autoLabels={autoLabels} />
       {query !== "" ? <button type="button" className="sidebar-filter-clear" aria-label={t("Clear filter")} title={t("Clear filter")} onClick={clearFilter}><X aria-hidden="true" /></button>
         : closable && <button type="button" className="sidebar-filter-clear" aria-label={t("Close filter")} title={t("Close filter")} onClick={closeFilter}><X aria-hidden="true" /></button>}
     </div>}

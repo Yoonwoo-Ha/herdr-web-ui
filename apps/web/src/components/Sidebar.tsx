@@ -40,6 +40,8 @@ import { isBackgroundWorkspace, placeBlock, splitBackgroundGroups, workspaceMove
 import { worktreeLabel } from "../lib/worktreeName.ts";
 import { lastViewedPane, rememberViewedPane } from "../lib/lastViewedPane.ts";
 import { agentTabName, paneMark, sidebarAgents, workspaceAgentLabels, type SidebarAgent } from "../lib/sidebarAgents.ts";
+import { shownTabLabels, subscribeTabLabels } from "../lib/tabLabels.ts";
+import { customTabLabel, hasAgentConversationTitle, learnedAgentTitle } from "../lib/tabName.ts";
 import { PANE_DRAG_TYPE, paneDragData } from "../lib/split.ts";
 import { paneDrag } from "../lib/paneDrag.ts";
 import { publishWorkspaceRows, workspaceRows } from "../lib/adjacentTarget.ts";
@@ -93,6 +95,7 @@ export function Sidebar({ snapshot, online, selectedPaneId, actions, watching = 
   const t = useT();
   const { settings } = useSettings();
   const twoLine = settings.sidebarRows === "two";
+  const firstLines = useSyncExternalStore(subscribeTabLabels, shownTabLabels, shownTabLabels);
   // Settings → Appearance → Agents under workspaces, and always with the sidebar switch's Workspaces: that list alone
   // would show no agent at all, where Better Sidebar's Spaces tab lists what runs under each space
   const agentTree = showsWorkspaceTree(settings);
@@ -658,8 +661,18 @@ export function Sidebar({ snapshot, online, selectedPaneId, actions, watching = 
     const agent = entry.agent && store.agent(machineId, entry.agent);
     const isAgent = agentByPane.has(pane.pane_id);
     const selected = pane.pane_id === selectedPaneId;
-    const title = pane.label?.trim() || agent?.title?.trim() || pane.title?.trim() || displayPaneTitle(pane);
-    const tabName = agentTabName(entry.tab, snapshot?.tabs.filter((tab) => tab.workspace_id === pane.workspace_id) ?? [], t);
+    const workspaceTabs = snapshot?.tabs.filter((tab) => tab.workspace_id === pane.workspace_id) ?? [];
+    const tabPlace = entry.tab ? workspaceTabs.findIndex((candidate) => candidate.tab_id === entry.tab!.tab_id) + 1 || entry.tab.number : undefined;
+    const customTab = entry.tab ? customTabLabel(entry.tab, tabPlace) : null;
+    const distinctCustomTab = customTab !== null && customTab !== entry.workspace.label ? customTab : null;
+    const singlePaneTab = (snapshot?.panes.filter((candidate) => candidate.tab_id === pane.tab_id).length ?? 1) === 1;
+    const ownTitle = pane.label?.trim() || agent?.title?.trim() || pane.title?.trim() || displayPaneTitle(pane);
+    const hasLabel = Boolean(pane.label?.trim());
+    const learnedTitle = isAgent && !hasLabel && settings.autoTabNames ? learnedAgentTitle(pane, ownTitle, machineId, firstLines, entry.canonicalAgent) : null;
+    const hasOwnTitle = hasLabel || (isAgent && hasAgentConversationTitle(pane, ownTitle, machineId, entry.canonicalAgent));
+    const tabDrivenTitle = isAgent && !hasLabel && distinctCustomTab !== null && (singlePaneTab || (!hasOwnTitle && learnedTitle === null)) ? distinctCustomTab : null;
+    const title = tabDrivenTitle ?? learnedTitle ?? ownTitle;
+    const tabName = agentTabName(entry.tab, workspaceTabs, t);
     const name = agent?.name?.trim() || null;
     const place = [...new Set([name, tabName])].filter((part): part is string => part !== null && part !== title).join(" · ") || null;
     const kind = isAgent ? (entry.agentLabel ?? entry.canonicalAgent) : t("Shell");
@@ -672,7 +685,7 @@ export function Sidebar({ snapshot, online, selectedPaneId, actions, watching = 
       onMouseDownCapture={(event) => { if (online && (event.button === 2 || (event.button === 0 && event.ctrlKey))) event.preventDefault(); }}
       onContextMenu={online ? (event) => onRowContextMenu(event, toggleAgentMenu) : undefined}>
       <button type="button" className="workspace-agent-select" disabled={!online} aria-current={selected ? "true" : undefined}
-        title={[...new Set([title, kind, name, tabName, pane.cwd].filter(Boolean))].join(" — ")}
+        title={[...new Set([title, title !== ownTitle ? ownTitle : null, kind, name, tabName, pane.cwd].filter(Boolean))].join(" — ")}
         draggable={online && !coarsePointer}
         onDragStart={(event) => {
           event.dataTransfer.effectAllowed = "move";
@@ -779,8 +792,20 @@ export function Sidebar({ snapshot, online, selectedPaneId, actions, watching = 
           const pane = store.pane(machineId, initialPane);
           // Two lines lead with the workspace's name, as herdr's sidebar does, and say under it what the pane it opens is on;
           // a shell's "~" (its home folder) names nothing, nor does the pane id a pane without a title falls back to
-          const shownPaneTitle = displayPaneTitle(pane);
-          const saysPane = shownPaneTitle !== pane.pane_id && (Boolean(pane.label?.trim()) || !isHomeTitle(shownPaneTitle));
+          const rawPaneTitle = displayPaneTitle(pane);
+          const paneEntry = agentByPane.get(pane.pane_id);
+          const activeTab = tabById.get(pane.tab_id);
+          const workspaceTabs = snapshot?.tabs.filter((candidate) => candidate.workspace_id === workspace.workspace_id) ?? [];
+          const activeTabPlace = activeTab ? workspaceTabs.findIndex((candidate) => candidate.tab_id === activeTab.tab_id) + 1 || activeTab.number : undefined;
+          const activeCustomTab = activeTab ? customTabLabel(activeTab, activeTabPlace) : null;
+          const activeSinglePaneTab = (snapshot?.panes.filter((candidate) => candidate.tab_id === pane.tab_id).length ?? 1) === 1;
+          const tabPaneOverride = paneEntry && !pane.label?.trim() && activeSinglePaneTab && activeCustomTab !== null && activeCustomTab !== workspace.label ? activeCustomTab : null;
+          const learnedPaneTitle = paneEntry && settings.autoTabNames
+            ? learnedAgentTitle(pane, pane.title?.trim() || paneTitle(pane), machineId, firstLines, paneEntry.canonicalAgent)
+            : null;
+          const syncedPaneTitle = tabPaneOverride ?? learnedPaneTitle;
+          const shownPaneTitle = syncedPaneTitle ?? rawPaneTitle;
+          const saysPane = syncedPaneTitle !== null || (shownPaneTitle !== pane.pane_id && (Boolean(pane.label?.trim()) || !isHomeTitle(shownPaneTitle)));
           const place = twoLine ? unsaidLine(rowTitle, [saysPane ? shownPaneTitle : null, secondaryBranch, pane.cwd ? folderName(pane.cwd) : null]) : null;
           return <div
           className="pane-select workspace-select"

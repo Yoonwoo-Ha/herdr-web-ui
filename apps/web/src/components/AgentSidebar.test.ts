@@ -8,6 +8,7 @@ import { setAgentRowTokens } from "../lib/agentRowTokens.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { SidebarActivityProvider } from "../lib/sidebarActivity.tsx";
 import { shownStatus, type SeenRecord } from "../lib/sidebarOrder.ts";
+import { forgetTabLabelsForTests, setTabLabels } from "../lib/tabLabels.ts";
 import { memoryStorage, stubGlobals, stubProperties } from "../lib/test-helpers.ts";
 import { AgentSidebar } from "./AgentSidebar.tsx";
 
@@ -213,6 +214,75 @@ describe("AgentSidebar one-line row titles", () => {
     expect(tooltips(html)[1]).toContain("Started by checkout-api");
     expect(tooltips(html)[0]).toEqual(["w1:p1", "checkout-api", "Claude Code", "workstation", "claude"]);
     expect(html).not.toContain("Helpers of Claude Code");
+  });
+
+  test("falls back to the learned first-message label when an agent reports only a generic title, respecting autoTabNames and manual names", () => {
+    try {
+      setTabLabels({
+        "w1:p1|term-w1:p1": "Investigate agy title\u2026",
+        "w1:p2|term-w1:p2": "Resume refactor\u2026",
+        "w1:p3|term-w1:p3": "Ignored for real title",
+        "w1:p4|term-w1:p4": "Ignored for manual label",
+        "w1:p5|term-w1:p5": "Gemini prompt\u2026",
+      });
+      const rows = machine([
+        pane("w1:p1", { agent: "agy", agent_status: "working", title: "agy", terminal_title: "agy" }),
+        pane("w1:p2", { agent: "agy", agent_status: "working", title: "cd '/work/app' && agy --conversation ", terminal_title: "cd '/work/app' && agy --conversation " }),
+        pane("w1:p3", { agent: "codex", agent_status: "working", title: "Real thread title | app", terminal_title: "Real thread title | app" }),
+        pane("w1:p4", { agent: "agy", agent_status: "working", label: "Pinned name", title: "agy", terminal_title: "agy" }),
+        pane("w1:p5", { agent: "gemini", agent_status: "working", title: "\u25c7  Ready (app)", terminal_title: "\u25c7  Ready (app)" }),
+      ]);
+      const html = render([rows]);
+      expect(texts(html, "agent-title")).toEqual([
+        "Investigate agy title\u2026",
+        "Resume refactor\u2026",
+        "Real thread title | app",
+        "Pinned name",
+        "Gemini prompt\u2026",
+      ]);
+      expect(texts(html, "agent-context")).toEqual(["checkout-api", "checkout-api", "checkout-api", "checkout-api", "checkout-api"]);
+      expect(tooltips(html)[0]).toContain("agy");
+
+      // Turning autoTabNames off restores the previous workspace/raw fallback.
+      store({ "ovis:settings": JSON.stringify({ autoTabNames: false }) });
+      expect(texts(render([rows]), "agent-title")).toEqual([
+        "checkout-api",
+        "cd '/work/app' && agy --conversation",
+        "Real thread title | app",
+        "Pinned name",
+        "\u25c7  Ready (app)",
+      ]);
+
+      // A custom tab name still leads on one line, with the learned title shown after it when panes share the tab.
+      store({});
+      rows.snapshot!.tabs = [{ tab_id: "w1:t1", workspace_id: "w1", label: "release", number: 1, focused: false, pane_count: 5, agent_status: "idle" }];
+      const namedTabHtml = render([rows]);
+      expect(texts(namedTabHtml, "agent-title")[0]).toBe("release");
+      expect(texts(namedTabHtml, "agent-context")[0]).toStartWith("Investigate agy title\u2026");
+
+      // A single-pane renamed tab syncs on both one line and two lines when the agent has no own conversation title.
+      const renamedSingle = machine([
+        pane("w1:p1", { tab_id: "w1:t1", agent: "agy", agent_status: "working", title: "agy", terminal_title: "agy" }),
+      ]);
+      renamedSingle.snapshot!.tabs = [{ tab_id: "w1:t1", workspace_id: "w1", label: "triage", number: 1, focused: false, pane_count: 1, agent_status: "idle" }];
+      expect(texts(render([renamedSingle]), "agent-title")).toEqual(["triage"]);
+      expect(texts(render([renamedSingle]), "agent-context")).toEqual(["checkout-api"]);
+      store(twoLines);
+      expect(texts(render([renamedSingle]), "agent-title")).toEqual(["triage"]);
+      expect(texts(render([renamedSingle]), "agent-context")).toEqual(["checkout-api"]);
+
+      // Sorting by Name orders rows by the learned title they draw.
+      rows.snapshot!.tabs = [{ tab_id: "w1:t1", workspace_id: "w1", label: "1", number: 1, focused: false, pane_count: 2, agent_status: "idle" }];
+      const sortable = machine([
+        pane("w1:p1", { agent: "agy", agent_status: "working", title: "agy" }),
+        pane("w1:p2", { agent: "codex", agent_status: "working", title: "Middle task" }),
+      ]);
+      setTabLabels({ "w1:p1|term-w1:p1": "Alpha prompt\u2026" });
+      store({ "ovis:agent-groups": "true", "ovis:agent-group-sort": JSON.stringify("name") });
+      expect(texts(render([sortable]), "agent-title")).toEqual(["Alpha prompt\u2026", "Middle task"]);
+    } finally {
+      forgetTabLabelsForTests();
+    }
   });
 
   test("Agents order: Waiting first, the default, lifts a waiting agent; a saved Workspaces order keeps herdr's order", () => {

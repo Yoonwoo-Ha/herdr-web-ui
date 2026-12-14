@@ -1,3 +1,4 @@
+import { agentDisplayName } from "../../../../packages/protocol/agent-names.ts";
 import { paneTitle } from "../../../../packages/protocol/notify-policy.ts";
 import type { HerdrTab, PaneInfo } from "../../../../packages/protocol/protocol.ts";
 import { customTabLabel } from "../../../../packages/protocol/tab-name.ts";
@@ -17,8 +18,31 @@ type TabPane = Pick<PaneInfo, "pane_id" | "terminal_id" | "agent" | "display_age
 const words = (text: string | null | undefined): string[] => text?.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
 function commandLine(text: string, kind: string): boolean {
-  const first = text.split(/\s/, 1)[0] ?? "";
-  return first === kind || first.endsWith(`/${kind}`);
+  const segment = text.split(/(?:&&|\|\||;)/).at(-1)?.trim() ?? text;
+  const first = segment.split(/\s/, 1)[0] ?? "";
+  return first === kind || first.endsWith(`/${kind}`) || first.endsWith(`\\${kind}`);
+}
+
+function isGenericAgentTitle(
+  text: string,
+  kind: string,
+  pane: Partial<Pick<TabPane, "display_agent" | "cwd" | "foreground_cwd">>,
+): boolean {
+  const bare = stripPaneChrome(text, kind).trim();
+  if (bare === "" || shortPathTitle(bare) !== bare) return true;
+  const clean = bare.replace(/^[^\p{L}\p{N}@]+/u, "");
+  const named = words(clean);
+  if (named.length === 0 || commandLine(clean, kind) || /^[a-z0-9._-]+$/.test(clean)) return true;
+  const agent = words(kind);
+  const folder = [pane.cwd, pane.foreground_cwd].flatMap((path) => path ? words(folderName(path)) : []);
+  const said = new Set([...agent, ...words(pane.display_agent), ...folder]);
+  if (named.every((word) => said.has(word) || (word === "code" && named.some((other) => agent.includes(other))))) return true;
+  const product = words(agentDisplayName(kind));
+  if (product.length > 0 && product.every((word) => named.includes(word))) {
+    const productSet = new Set([...product, ...folder]);
+    if (named.every((word) => productSet.has(word))) return true;
+  }
+  return false;
 }
 
 /**
@@ -31,21 +55,54 @@ export function agentPaneName(pane: Partial<TabPane>, uploadFolder?: string): st
   if (!pane.agent) return null;
   const label = pane.label?.trim();
   if (label) return label;
-  const agent = words(pane.agent);
-  const said = new Set([...agent, ...words(pane.display_agent), ...[pane.cwd, pane.foreground_cwd].flatMap((path) => path ? words(folderName(path)) : [])]);
-  const generic = (named: readonly string[]): boolean => named.every((word) => said.has(word) || (word === "code" && named.some((other) => agent.includes(other))));
   // herdr-core reports the terminal title as the pane's title too: that one is a terminal title
   const reported = pane.title === pane.terminal_title || pane.title === pane.terminal_title_stripped ? null : pane.title;
   for (const title of [reported, CONVERSATION_TITLES.has(pane.agent) ? paneTitle({ ...pane, pane_id: "" }) : null]) {
-    const bare = stripPaneChrome(title ?? "", pane.agent).trim();
-    if (shortPathTitle(bare) !== bare) continue;
-    const text = bare.replace(/^[^\p{L}\p{N}@]+/u, "");
-    const named = words(text);
-    if (named.length === 0 || commandLine(text, pane.agent) || /^[a-z0-9._-]+$/.test(text) || generic(named)) continue;
+    if (!title || isGenericAgentTitle(title, pane.agent, pane)) continue;
+    const text = stripPaneChrome(title, pane.agent).trim().replace(/^[^\p{L}\p{N}@]+/u, "");
     const short = shortTabLabel(text, uploadFolder);
     if (short !== null) return short;
   }
   return null;
+}
+
+/**
+ * Whether an agent pane's own title names its conversation (using the same criteria as TabStrip's
+ * `agentPaneName`), rather than only naming the agent, its launch command, its folder, its pane id,
+ * or a status-only terminal title.
+ */
+export function hasAgentConversationTitle(
+  pane: Partial<TabPane> & Pick<PaneInfo, "pane_id" | "terminal_id">,
+  ownTitle: string,
+  machineId: string,
+  canonicalAgent?: string | null,
+): boolean {
+  const kind = pane.agent?.trim() || canonicalAgent?.trim();
+  if (!kind) return false;
+  if (pane.label?.trim()) return true;
+  const trimmed = ownTitle.trim();
+  const effectiveTitle = trimmed === "" || trimmed === pane.pane_id ? null : trimmed;
+  const candidate: Partial<TabPane> = { ...pane, agent: kind, title: effectiveTitle ?? pane.title ?? null };
+  return agentPaneName(candidate, pasteFolder(machineId)) !== null;
+}
+
+/**
+ * Learned first-message fallback for a sidebar agent row, aligned with TabStrip's `autoTabLabel`:
+ * used whenever the pane has no manual label and `agentPaneName` finds no conversation title of its
+ * own. Manual pane labels and recognized conversation titles are never covered.
+ */
+export function learnedAgentTitle(
+  pane: Partial<TabPane> & Pick<PaneInfo, "pane_id" | "terminal_id">,
+  ownTitle: string,
+  machineId: string,
+  labels: Readonly<Record<string, string>>,
+  canonicalAgent?: string | null,
+): string | null {
+  const kind = pane.agent?.trim() || canonicalAgent?.trim();
+  if (!kind || pane.label?.trim()) return null;
+  const learned = labels[tabLabelKey(machineId, pane)]?.trim();
+  if (!learned || attachmentTabLabel(learned)) return null;
+  return hasAgentConversationTitle(pane, ownTitle, machineId, kind) ? null : learned;
 }
 
 /**

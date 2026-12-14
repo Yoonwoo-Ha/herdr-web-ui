@@ -21,6 +21,7 @@ import { matchesQuery } from "./paletteSearch.ts";
 import { shortPathTitle, stripPaneChrome } from "./paneName.ts";
 import { agentTabName, sidebarAgents, type SidebarAgent } from "./sidebarAgents.ts";
 import type { WorkspaceGroup } from "./sidebarPins.ts";
+import { customTabLabel, learnedAgentTitle } from "./tabName.ts";
 
 export interface SidebarSelection {
   machineId: string;
@@ -59,11 +60,25 @@ function nonblank(value: string | null | undefined): string | null {
   return trimmed ? trimmed : null;
 }
 
-function shownPaneTitle(pane: HerdrPane, agentTitle: string | null | undefined): string | null {
+const EMPTY_TAB_LABELS: Readonly<Record<string, string>> = {};
+
+function shownPaneTitle(
+  pane: HerdrPane,
+  agentTitle: string | null | undefined,
+  machineId?: string,
+  tabLabels?: Readonly<Record<string, string>>,
+  canonicalAgent?: string | null,
+): string | null {
   const named = nonblank(pane.label) ?? nonblank(agentTitle) ?? nonblank(pane.title);
-  if (named !== null) return named;
-  const shown = shortPathTitle(stripPaneChrome(paneTitle(pane), pane.agent));
-  return shown === pane.pane_id ? null : nonblank(shown);
+  const shown = named ?? (() => {
+    const fallback = shortPathTitle(stripPaneChrome(paneTitle(pane), pane.agent));
+    return fallback === pane.pane_id ? null : nonblank(fallback);
+  })();
+  if (machineId !== undefined && tabLabels !== undefined) {
+    const learned = learnedAgentTitle(pane, shown ?? pane.pane_id, machineId, tabLabels, canonicalAgent);
+    if (learned !== null) return learned;
+  }
+  return shown;
 }
 
 export function workspaceLabels(workspace: Pick<WorkspaceInfo, "label">, branch: string | null | undefined): string[] {
@@ -73,11 +88,18 @@ export function workspaceLabels(workspace: Pick<WorkspaceInfo, "label">, branch:
   });
 }
 
-export function paneLabels(pane: HerdrPane, entry: SidebarAgent | undefined, workspaceTabs: readonly TabInfo[], t: Translate): string[] {
+export function paneLabels(
+  pane: HerdrPane,
+  entry: SidebarAgent | undefined,
+  workspaceTabs: readonly TabInfo[],
+  t: Translate,
+  machineId?: string,
+  tabLabels?: Readonly<Record<string, string>>,
+): string[] {
   const agent = entry?.agent ?? null;
   const tab = entry ? entry.tab : workspaceTabs.find((candidate) => candidate.tab_id === pane.tab_id);
   const labels = [
-    shownPaneTitle(pane, agent?.title),
+    shownPaneTitle(pane, agent?.title, machineId, tabLabels, entry?.canonicalAgent),
     entry?.canonicalAgent,
     entry?.agentLabel,
     agent?.name,
@@ -91,7 +113,7 @@ export function paneLabels(pane: HerdrPane, entry: SidebarAgent | undefined, wor
   }))];
 }
 
-function filterMachine(query: string, machine: FilterMachine, selection: SidebarSelection, t: Translate, branches: ReadonlyMap<string, string> | undefined, named: boolean, agentTree: boolean, count: { matches: number }): MachineFilter {
+function filterMachine(query: string, machine: FilterMachine, selection: SidebarSelection, t: Translate, branches: ReadonlyMap<string, string> | undefined, named: boolean, agentTree: boolean, tabLabels: Readonly<Record<string, string>>, count: { matches: number }): MachineFilter {
   const matched = named && matchesQuery(query, machine.name);
   if (matched) count.matches += 1;
   const onThisPc = selection.machineId === machine.id;
@@ -121,7 +143,7 @@ function filterMachine(query: string, machine: FilterMachine, selection: Sidebar
     for (const pane of roster) {
       const entry = agentByPane.get(pane.pane_id);
       if (entry === undefined && !(agentTree && agentWorkspaces.has(pane.workspace_id))) continue;
-      if (paneLabels(pane, entry, tabsByWorkspace.get(pane.workspace_id) ?? [], t).some((label) => matchesQuery(query, label))) ownPanes.add(pane.pane_id);
+      if (paneLabels(pane, entry, tabsByWorkspace.get(pane.workspace_id) ?? [], t, machine.id, tabLabels).some((label) => matchesQuery(query, label))) ownPanes.add(pane.pane_id);
     }
     count.matches += ownWorkspaces.size + ownPanes.size;
     for (const workspace of snapshot.workspaces) {
@@ -150,11 +172,11 @@ function filterMachine(query: string, machine: FilterMachine, selection: Sidebar
   return { shown: matched || onThisPc || workspaces.size > 0 || panes.size > 0 || snapshot === null, matched, workspaces, matchedWorkspaces, revealedWorkspaces, panes, matchedPanes };
 }
 
-export function sidebarFilter(query: string, machines: readonly FilterMachine[], selection: SidebarSelection, t: Translate, branches: SidebarBranchLabels = new Map(), unnamed: ReadonlySet<string> = new Set(), agentTree = false): SidebarFilter {
+export function sidebarFilter(query: string, machines: readonly FilterMachine[], selection: SidebarSelection, t: Translate, branches: SidebarBranchLabels = new Map(), unnamed: ReadonlySet<string> = new Set(), agentTree = false, tabLabels: Readonly<Record<string, string>> = EMPTY_TAB_LABELS): SidebarFilter {
   if (query.trim().length === 0) return query === "" ? NO_FILTER : { ...NO_FILTER, query };
   const count = { matches: 0 };
   const byMachine = new Map<string, MachineFilter>();
-  for (const machine of machines) byMachine.set(machine.id, filterMachine(query, machine, selection, t, branches.get(machine.id), !unnamed.has(machine.id), agentTree, count));
+  for (const machine of machines) byMachine.set(machine.id, filterMachine(query, machine, selection, t, branches.get(machine.id), !unnamed.has(machine.id), agentTree, tabLabels, count));
   return { query, active: true, machines: byMachine, matches: count.matches };
 }
 
@@ -163,15 +185,23 @@ export function sidebarFilter(query: string, machines: readonly FilterMachine[],
  * when the workspace tree is shown, the title each sibling shell row shows; never a path, a
  * transcript or an id.
  */
-export function filterSuggestions(machines: readonly FilterMachine[], branches: SidebarBranchLabels = new Map(), unnamed: ReadonlySet<string> = new Set(), agentTree = false): string[] {
+export function filterSuggestions(machines: readonly FilterMachine[], branches: SidebarBranchLabels = new Map(), unnamed: ReadonlySet<string> = new Set(), agentTree = false, tabLabels: Readonly<Record<string, string>> = EMPTY_TAB_LABELS): string[] {
   const labels = new Set<string>();
   for (const machine of machines) {
     if (!unnamed.has(machine.id)) labels.add(machine.name);
     for (const workspace of machine.snapshot?.workspaces ?? []) for (const label of workspaceLabels(workspace, branches.get(machine.id)?.get(workspace.workspace_id))) labels.add(label);
     const snapshot = machine.snapshot;
     const agents = sidebarAgents(snapshot);
+    const tabsByWorkspace = new Map<string, TabInfo[]>();
+    for (const tab of snapshot?.tabs ?? []) tabsByWorkspace.set(tab.workspace_id, [...(tabsByWorkspace.get(tab.workspace_id) ?? []), tab]);
     for (const entry of agents) {
-      const title = shownPaneTitle(entry.pane, entry.agent?.title);
+      const workspaceTabs = tabsByWorkspace.get(entry.pane.workspace_id) ?? [];
+      const tabPlace = entry.tab ? workspaceTabs.findIndex((candidate) => candidate.tab_id === entry.tab!.tab_id) + 1 || entry.tab.number : undefined;
+      const customTab = entry.tab && !nonblank(entry.pane.label) ? customTabLabel(entry.tab, tabPlace) : null;
+      const distinctCustomTab = customTab !== null && customTab !== entry.workspace.label ? customTab : null;
+      const singlePaneTab = (snapshot?.panes.filter((candidate) => candidate.tab_id === entry.pane.tab_id).length ?? 1) === 1;
+      const title = (singlePaneTab && distinctCustomTab !== null ? distinctCustomTab : null)
+        ?? shownPaneTitle(entry.pane, entry.agent?.title, machine.id, tabLabels, entry.canonicalAgent);
       if (title !== null) labels.add(title);
     }
     if (agentTree && snapshot) {
