@@ -13,8 +13,6 @@ function inlinePlain(nodes: readonly InlineNode[]): string {
         out += node.alt;
         break;
       case "file":
-        out += node.path;
-        break;
       case "strong":
       case "em":
       case "del":

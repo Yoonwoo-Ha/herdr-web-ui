@@ -38,6 +38,16 @@ describe("tableCopy", () => {
     ]);
   });
 
+  it("copies the displayed label of file links in chat and preview tables", () => {
+    const source = "| Item | Qty |\n| --- | --- |\n| [**Budget**](./docs/budget.csv) | 2 |";
+    for (const parse of [parseMarkdown, parsePreviewMarkdown]) {
+      const table = parse(source).find((b) => b.type === "table");
+      if (table?.type !== "table") throw new Error("expected table");
+      expect(tableToCsv(table.header, table.rows)).toBe("Item,Qty\nBudget,2");
+      expect(tableToMarkdown(table.header, table.rows)).toBe("| Item | Qty |\n| --- | --- |\n| Budget | 2 |");
+    }
+  });
+
   it("serializes table blocks cleanly to RFC-4180 CSV", () => {
     expect(tableToCsv(block.header, block.rows)).toBe(
       'Name,Note\napi,"handles A, B"\nweb,"says ""hi"""',
