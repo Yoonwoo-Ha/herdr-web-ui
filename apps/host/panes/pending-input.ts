@@ -7,6 +7,7 @@ export interface PendingIdentity {
   session: string | null;
   /** Once observed, losing the host's selection also invalidates a queued send. */
   codexSelection?: string | undefined;
+  agySelection?: string | undefined;
   readonly claudeSelection?: string | undefined;
   pendingTarget?: string | undefined;
   processPid?: number | null | undefined;
@@ -36,6 +37,7 @@ export function samePendingIdentity(before: PendingIdentity, after: PendingIdent
   const changed = <T>(a: T | null | undefined, b: T | null | undefined) => a != null && b != null && a !== b;
   return before.agent === after.agent && before.terminalId === after.terminalId
     && (before.codexSelection === undefined || before.codexSelection === after.codexSelection)
+    && (before.agySelection === undefined || before.agySelection === after.agySelection)
     && before.claudeSelection === after.claudeSelection
     && !changed(before.session, after.session) && !changed(before.omoSession, after.omoSession)
     && !changed(before.claudeSession, after.claudeSession)
@@ -270,6 +272,7 @@ export class PendingInputs<Owner, Lease> {
   agentOnly(paneId: string, id: string): boolean { const item = this.records.get(id); return item?.paneId === paneId && item.message.agent_only === true; }
 
   resendTarget(id: string): string | undefined { return this.records.get(id)?.identity.pendingTarget; }
+  resendAgySelection(id: string): string | undefined { return this.records.get(id)?.identity.agySelection; }
 
   holds(paneId: string): boolean { return [...this.records.values()].some((item) => item.paneId === paneId); }
 

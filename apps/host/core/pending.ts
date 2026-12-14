@@ -18,6 +18,7 @@
  */
 import { type CodexServers } from "../approvals/codex-servers.ts";
 import { closeMention } from "../agents/common/command-driver.ts";
+import { agySelection } from "../panes/agy-selection.ts";
 import { AGENT_PICKER_MESSAGE, CLAUDE_DIALOG_POLL_MS, CLAUDE_DIALOG_WAIT_MS, claudeDialogClosed, type createSubmitText, modelSwitchText, OMP_REPORT_POLL_MS, OMP_STARTUP_MS, ompStartingUntil, pendingFault, pendingIdentity, pendingText } from "./composer.ts";
 import { type Client, connectionOf, send } from "./connections.ts";
 import { ATTACH_HELD_MESSAGE } from "./terminal-process.ts";
@@ -272,6 +273,7 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
    * proof a page counts on its own clock, and one set back must not stretch it.
    */
   const completed: Array<{ paneId: string; key: string; id: string; outcome: "sent" | "discarded" | "consumed" | "held" | "uncertain" | "sending"; at: number; /** a resend's text, when one sent it */ hash?: string;
+    agySelection?: string | undefined;
     /** a `sending` claim whose pane ended while its send was on its way: its held receipt is not put back */ gone?: true }> = [];
   const elapsed = (): number => performance.now();
   /**
@@ -615,6 +617,11 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
     const pane = (await clientSnapshot()).panes.find((candidate) => candidate.pane_id === paneId);
     if (!pane) throw new HerdrError("pane_not_found", `pane ${paneId} not found`);
     const base = pendingIdentity(pane);
+    if (base.agent === "agy") {
+      const selection = await agySelection(paneId);
+      if (!selection) throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+      base.agySelection = selection;
+    }
     const pick = async (info: ProcessInfo | undefined): Promise<{ pid: number | null; held: { pid: number; started: number | null } | null }> => {
       const held = base.agent === "omo" ? await heldOmoProcess(pane, info?.foreground_processes ?? [], undefined, bound) : null;
       const agent = base.agent ?? kind;
@@ -722,6 +729,9 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
     const own = pinned?.agent === "codex" ? codexScreenRefusal(screen, parseInteractivePrompt("codex", screen, null, true, [], null), "unknown") : null;
     if (own !== null) throw own;
     if (pinned?.agent && agentPickerWaits(pinned.agent, screen)) throw agentPickerRefusal();
+    if (pinned?.agySelection !== undefined && pinned.agySelection !== await agySelection(paneId)) {
+      throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+    }
     await sameStart(pinned);
     // /tree can leave and return to the same leaf during either read without changing the PID.
     if (pi) checkPiTarget(pi, await piTarget(paneId));
@@ -743,6 +753,7 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
     if (identity) {
       identity.session ??= current.session;
       identity.codexSelection ??= current.codexSelection;
+      identity.agySelection ??= current.agySelection;
       identity.processPid ??= current.processPid;
       identity.processBirth ??= current.processBirth;
       identity.omoSession ??= current.omoSession;
@@ -855,8 +866,8 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
       const requester = requesters.get(item);
       const by = isClient(item.owner) ? item.owner : requester !== undefined && typists(paneId).includes(requester) ? requester : null;
       if (by === null) return;
-      const bound = await bindLaunched(item);
-      if (bound === "wait") return;
+      const bound = await bindLaunched(item).catch(error => holdChangedLaunch(item, error));
+      if (bound === null || bound === "wait") return;
       if (bound === "ended") { holdFor(item, LAUNCH_GONE); drainAgain.add(paneId); return; }
       if (await awaitsOmp(item)) return;
       if (cardWaiting(paneId)) return;
@@ -1065,7 +1076,7 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
           && runsAgentProgram(processes?.foreground_processes?.find((entry) => entry.pid === identity.processPid) ?? {}, kind)
           ? { processPid: identity.processPid, processBirth: identity.processBirth } : {};
       const sessions = identity.agent === kind
-        ? { session: identity.session, codexSelection: identity.codexSelection, claudeSelection: submittedClaude,
+        ? { session: identity.session, codexSelection: identity.codexSelection, claudeSelection: submittedClaude, agySelection: identity.agySelection,
           omoSession: identity.omoSession ?? null, claudeSession: identity.claudeSession ?? null } : { session: null };
       const target: PendingIdentity = { agent: kind, terminalId: pane.terminal_id, ...sessions, ...launchedProcess };
       const noPiSession = kind === "pi" && identity.agent === null
@@ -1097,6 +1108,7 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
     if (identity.terminalId !== item.identity.terminalId || identity.agent !== item.identity.agent || !samePendingIdentity(item.identity, identity)) return;
     item.identity.session ??= identity.session;
     item.identity.codexSelection ??= identity.codexSelection;
+    item.identity.agySelection ??= identity.agySelection;
     if (identity.processPid !== shellPid) {
       const foreground = (processes?.foreground_processes ?? []).filter((entry) => entry.pid !== shellPid);
       const entry = foreground.find((candidate) => candidate.pid === identity.processPid);
@@ -1111,11 +1123,20 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
     item.identity.omoSession ??= identity.omoSession;
     item.identity.claudeSession ??= identity.claudeSession;
   }
+  // Losing ownership at either automatic lookup ends this attempt even if the
+  // same selection returns before the next drain. Only an explicit retry may send it.
+  function holdChangedLaunch(item: PendingItem, error: unknown): null {
+    if (!(error instanceof HerdrError) || error.code !== TARGET_CHANGED.code) throw error;
+    holdFor(item, TARGET_CHANGED);
+    return null;
+  }
   async function learnLaunched(paneId: string): Promise<void> {
     const items = launchBoundIn(paneId);
     if (items.length === 0) return;
     for (const item of items) {
-      const { identity, shellPid, processes, held } = await currentIdentity(paneId, item.identity.processPid ?? null, item.identity.agent === "pi" ? "pi" : null);
+      const current = await currentIdentity(paneId, item.identity.processPid ?? null, item.identity.agent === "pi" ? "pi" : null).catch(error => holdChangedLaunch(item, error));
+      if (!current) continue;
+      const { identity, shellPid, processes, held } = current;
       if (launchGone(item, identity, shellPid, processes)) holdFor(item, LAUNCH_GONE);
       else if (identity.processBirth == null && item.identity.processBirth != null && identity.processPid === item.identity.processPid) continue;
       else if (targetChanged(item, identity)) holdFor(item, TARGET_CHANGED);
@@ -1126,6 +1147,10 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
     if (!launchBound.has(item)) return "bound";
     const { identity, shellPid, processes, held } = await currentIdentity(item.paneId, item.identity.processPid ?? null, item.identity.agent === "pi" ? "pi" : null);
     if (launchGone(item, identity, shellPid, processes)) return "ended";
+    // A mismatch here must end the attempt, not just prevent learn() from overwriting the original.
+    if (item.identity.agySelection !== undefined && item.identity.agySelection !== identity.agySelection) {
+      throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+    }
     if (identity.terminalId === item.identity.terminalId && identity.agent === null) return "wait";
     learn(item, identity, shellPid, processes, held);
     return "bound";
@@ -1252,7 +1277,7 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
       if (ended !== undefined && Date.parse(message.created_at) <= ended) continue;
       if (existing >= 0) completed.splice(existing, 1);
       const at = elapsed();
-      completed.push({ paneId, key: kept, id: message.id, outcome: "held", at });
+      completed.push({ paneId, key: kept, id: message.id, outcome: "held", at, agySelection: pending.resendAgySelection(message.id) });
       pushResumed(owner, paneId, kept, heldPart([{ id: message.id, at }]));
     }
     for (const item of removed ?? []) {

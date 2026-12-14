@@ -1,8 +1,8 @@
 /** Agy owns one presence lock for the conversation currently displayed in this process. */
-import { readdirSync, readFileSync, opendirSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { dlopen, FFIType } from "bun:ffi";
+import { heldPaths, LOCK, processIdentity } from "./agy-presence.ts";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import { paneProcessInfo } from "../../herdr/client.ts";
 import { recentProcessTable } from "../common/agent-processes.ts";
@@ -12,7 +12,6 @@ export { windowsHolders, type RestartManagerApi } from "../../platform/windows-r
 import { agyStartScreenUnused } from "../common/start-screen.ts";
 
 export interface AgyStore { root: string; session: string; path: string; pid: number; started: string }
-const LOCK = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.lock$/i;
 
 /** Only paths held by the selected process are candidates; directory contents aren't evidence. */
 export function agyStoreFromLocks(paths: readonly string[]): Pick<AgyStore, "root" | "session" | "path"> | null {
@@ -21,35 +20,31 @@ export function agyStoreFromLocks(paths: readonly string[]): Pick<AgyStore, "roo
     if (basename(dirname(path)) !== "presence" || !LOCK.test(basename(path))) continue;
     try {
       const canonical = realpathSync(path);
-      if (basename(dirname(canonical)) !== "presence" || !LOCK.test(basename(canonical)) || !statSync(canonical).isFile()) return null;
+      if (basename(dirname(canonical)) !== "presence" || basename(canonical) !== basename(path) || !statSync(canonical).isFile()) return null;
       locks.add(canonical);
     } catch { return null; }
   }
   if (locks.size !== 1) return null;
-  const lock = [...locks][0]!;
+  const lock = locks.values().next().value;
+  if (!lock) return null;
   try {
     const root = dirname(dirname(lock));
     const session = basename(lock, ".lock");
     const path = join(root, "brain", session, ".system_generated", "logs", "transcript_full.jsonl");
+    // An unwritten ledger needs the catalog check in transcript-paths. A redirected ledger
+    // must not reach either the task poller or a control lookup, even before Chat reads it.
+    const ledger = lstatSync(path, { throwIfNoEntry: false });
+    if (ledger && (!ledger.isFile() || ledger.nlink !== 1 || realpathSync(path) !== path)) return null;
     return { root, session, path };
   } catch { return null; }
 }
 
 /**
- * Windows has no `/proc` and no `lsof`, so the held locks are asked of the documented Restart
- * Manager instead: `RmGetList` names the processes using a file. Agy's presence locks are the only
- * files asked about, and a caller that cannot get an answer fails closed to the terminal.
+ * Restart Manager discovers open files, not ownership of a byte-range lock. Keep discovery
+ * separate from the proof: even a singleton from this cache cannot authorize Chat on Windows.
  */
 const MAX_WINDOWS_CANDIDATES = 4096;
 const WINDOWS_SCAN_TTL_MS = 5_000;
-
-const openKernel = () => dlopen(join(process.env["SystemRoot"] || process.env["windir"] || "C:\\Windows", "System32", "kernel32.dll"), {
-  OpenProcess: { args: [FFIType.u32, FFIType.i32, FFIType.u32], returns: FFIType.ptr },
-  GetProcessTimes: { args: [FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
-  CloseHandle: { args: [FFIType.ptr], returns: FFIType.i32 },
-});
-
-let kernelApi: ReturnType<typeof openKernel> | undefined;
 
 /** Agy keeps one lock per conversation under its data dir; presence mirrors the agent's own store. */
 export function windowsLockCandidates(env: Record<string, string | undefined> = process.env, home = homedir()): string[] {
@@ -174,66 +169,6 @@ export async function windowsHeldPaths(
   return scan.complete && !moved ? held : [];
 }
 
-/** Stable process birth identity; elapsed-time estimates drift between reads on macOS. */
-async function processIdentity(pid: number): Promise<{ started: string } | null> {
-  try {
-    if (process.platform === "linux") {
-      const fields = readFileSync(`/proc/${pid}/stat`, "utf8").split(") ").pop()!.split(" ");
-      const ticks = fields[19];
-      if (!ticks || !/^\d+$/.test(ticks)) return null;
-      return { started: `${readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim()}:${ticks}` };
-    }
-    if (process.platform === "darwin") {
-      const child = Bun.spawn(["/bin/ps", "-o", "lstart=", "-p", String(pid)], {
-        stdout: "pipe", stderr: "ignore", timeout: 1000, env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
-      });
-      const started = (await new Response(child.stdout).text()).trim();
-      return await child.exited === 0 && started ? { started } : null;
-    }
-    if (process.platform === "win32") {
-      // Creation time in 100 ns ticks: a reused pid starts later, so it cannot pass for the owner.
-      const kernel = kernelApi ??= openKernel();
-      const handle = kernel.symbols.OpenProcess(0x1000, 0, pid);
-      if (handle === null || handle === undefined) return null;
-      try {
-        const dates = Buffer.alloc(32);
-        if (!kernel.symbols.GetProcessTimes(handle, dates, dates.subarray(8), dates.subarray(16), dates.subarray(24))) return null;
-        const created = dates.readBigUInt64LE(0);
-        return created > 0n ? { started: `win32:${created}` } : null;
-      } finally { kernel.symbols.CloseHandle(handle); }
-    }
-  } catch {}
-  return null;
-}
-
-async function heldPaths(pid: number): Promise<string[] | null> {
-  if (process.platform === "darwin") {
-    const child = Bun.spawn(["/usr/sbin/lsof", "-nPbw", "-a", "-p", String(pid), "-Fn"], { stdout: "pipe", stderr: "ignore", timeout: 3000 });
-    const text = await new Response(child.stdout).text();
-    if (await child.exited !== 0 || text.length > 1024 * 1024) return null;
-    return text.split("\n").filter((line) => line.startsWith("n")).map((line) => line.slice(1));
-  }
-  if (process.platform === "win32") return windowsHeldPaths(pid);
-  if (process.platform !== "linux") return null;
-  try {
-    const dir = opendirSync(`/proc/${pid}/fd`);
-    const paths: string[] = [];
-    try {
-      let count = 0;
-      for (let entry = dir.readSync(); entry; entry = dir.readSync()) {
-        if (++count > 4096) return null;
-        let path: string;
-        try { path = readlinkSync(`/proc/${pid}/fd/${entry.name}`); } catch { continue; /* closed during enumeration */ }
-        // The process still holds this lock, but its old path cannot name the held inode anymore.
-        if (path.endsWith(" (deleted)") && basename(dirname(path)) === "presence"
-          && LOCK.test(basename(path, " (deleted)"))) return null;
-        paths.push(path);
-      }
-    } finally { dir.closeSync(); }
-    return paths;
-  } catch { return null; }
-}
-
 /** The macOS herdr-core foreground name can differ from the pane's already-normalized agent name. */
 export function isAgyProcessName(name: unknown, platform = process.platform): boolean {
   if (typeof name !== "string") return false;
@@ -262,6 +197,7 @@ export async function agyPaneProcess(
   table: () => Promise<ProcessRow[]> = recentProcessTable,
 ): Promise<{ pid: number; argv?: string[] | null } | null> {
   const info = await paneProcessInfo(paneId);
+  if (info?.pane_id !== paneId) return null;
   const owners = (info?.foreground_processes ?? []).filter((p) => isAgyProcessName(p.name, platform) && Number.isSafeInteger(p.pid) && p.pid > 1);
   if (owners.length > 0) return owners.length === 1 ? owners[0]! : null;
   if (platform !== "win32") return null;
@@ -271,13 +207,34 @@ export async function agyPaneProcess(
   return descendants?.length === 1 ? descendants[0]! : null;
 }
 
-export async function resolveAgyStore(pane: HerdrPane): Promise<AgyStore | null> {
-  if (pane.agent !== "agy") return null;
+// A read through Chat also counts as a visit. Returning to the same PID and file must not revive
+// a previous answer or pending send. Eviction forgets the visit, never reuses its identity.
+const visits = new Map<string, { store: AgyStore | null; id: string }>();
+
+export function agyVisit(paneId: string): string | undefined {
+  return visits.get(paneId)?.id;
+}
+
+export async function resolveAgyStore(pane: Pick<HerdrPane, "agent" | "pane_id">): Promise<AgyStore | null> {
+  const id = pane.pane_id;
+  const before = visits.get(id);
+  const store = await readAgyStore(pane);
+  const current = visits.get(id);
+  if (current && (store ? sameAgyStore(store, current.store) : !current.store)) return store;
+  // An older lookup cannot replace a newer observation.
+  if (before !== current) return null;
+  visits.set(id, { store, id: crypto.randomUUID() });
+  if (visits.size > 4096) visits.delete(visits.keys().next().value!);
+  return store;
+}
+
+async function readAgyStore(pane: Pick<HerdrPane, "agent" | "pane_id">): Promise<AgyStore | null> {
+  if (pane.agent !== "agy" || (process.platform !== "linux" && process.platform !== "darwin")) return null;
   try {
     const owner = await agyPaneProcess(pane.pane_id);
     if (!owner) return null;
     const { pid } = owner;
-    const before = await processIdentity(pid);
+    const before = processIdentity(pid);
     if (!before) return null;
     // herdr's first list may predate the process the locks are read from, when the Agy it named exited
     // and its pid was reused. Ask again before reading them: the locks are then the last evidence
@@ -287,7 +244,7 @@ export async function resolveAgyStore(pane: HerdrPane): Promise<AgyStore | null>
     const paths = await heldPaths(pid);
     const store = paths ? agyStoreFromLocks(paths) : null;
     if (!store) return null;
-    const after = await processIdentity(pid);
+    const after = processIdentity(pid);
     return before.started === after?.started ? { ...store, pid, started: before.started } : null;
   } catch { return null; }
 }
@@ -308,22 +265,21 @@ function agyStartedOnNoSession(owner: { pid: number; argv?: string[] | null }): 
   return argv !== null && !argv.slice(1).some((arg) => AGY_SESSION_FLAGS.has(arg) || /^--(?:conversation|remote-agent|prompt|prompt-interactive)=/.test(arg));
 }
 
-export async function agyFreshSession(pane: HerdrPane, screen: string): Promise<string | null> {
+export async function agyFreshSession(pane: Pick<HerdrPane, "agent" | "pane_id">, screen: string): Promise<string | null> {
   // Windows names held locks from a shared, cached scan: an empty answer there proves no absence
   if (process.platform === "win32" || pane.agent !== "agy" || !agyStartScreenUnused(screen)) return null;
   try {
     const owner = await agyPaneProcess(pane.pane_id);
     if (!owner || !agyStartedOnNoSession(owner)) return null;
-    const before = await processIdentity(owner.pid);
+    const before = processIdentity(owner.pid);
     if (!before) return null;
     // As in resolveAgyStore: the pane must still name this process, asked before its locks are read,
     // and its arguments are read again here, inside the same birth identity as the locks.
     const current = await agyPaneProcess(pane.pane_id);
     if (current?.pid !== owner.pid || !agyStartedOnNoSession(current)) return null;
     const paths = await heldPaths(owner.pid);
-    if (paths === null) return null;
-    if (paths.some((path) => basename(dirname(path)) === "presence" && LOCK.test(basename(path)))) return null;
-    const after = await processIdentity(owner.pid);
+    if (paths?.length !== 0) return null;
+    const after = processIdentity(owner.pid);
     return before.started === after?.started ? `unwritten:agy:${pane.pane_id}:${owner.pid}:${before.started}` : null;
   } catch { return null; }
 }

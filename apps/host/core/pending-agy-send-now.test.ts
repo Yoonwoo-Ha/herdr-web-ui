@@ -4,9 +4,10 @@
 // pending-turn-gate.test.ts. `on.keys` is what herdr and agy do as a key lands; `on.read` runs at each screen read.
 import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import * as herdr from "../herdr/client.ts";
+import * as agy from "../panes/agy-selection.ts";
 import * as processStart from "../platform/process-start.ts";
 import { connectionData } from "./connections.ts";
-import { createPendingDelivery } from "./pending.ts";
+import { createPendingDelivery, FIRST_MESSAGE_OWNER } from "./pending.ts";
 
 afterEach(() => { mock.restore(); });
 
@@ -16,6 +17,7 @@ const agyScreen = (queued: string[]) => `● Running (sleep 15; echo two) (ctrl+
 const queuedRow = (text: string) => `▸ ${text} (alt+m to send immediately)`;
 
 function pane() {
+  const selection = spyOn(agy, "agySelection").mockResolvedValue("first");
   const typed: string[] = [];
   const now = { status: "working", screen: agyScreen([]) };
   const on: { keys?: ((keys: string[]) => void) | undefined; read?: (count: number) => void } = {};
@@ -76,10 +78,42 @@ function pane() {
     on.keys = (pressed) => { keys?.(pressed); if (pressed.includes("Enter")) entered = reads; };
     on.read = (count) => { if (entered > 0) run(count - entered); };
   };
-  return { delivery, page, typed, now, on, settled, event, queue, rows, results, sendNow, queuesOnEnter, afterEnter };
+  return { delivery, page, typed, now, on, settled, event, queue, rows, results, sendNow, queuesOnEnter, afterEnter, selection };
 }
 
 describe("Send now on a working agy (#4325)", () => {
+  for (const phase of ["learning", "binding"]) {
+    it(`holds the launched message after losing ownership during ${phase}, even when it returns`, async () => {
+      const d = pane();
+      d.event("working");
+      await d.delivery.queueFirstMessage("p", "FIRST", "agy", d.page.data.connectionId);
+      await d.settled();
+      const rows = () => d.delivery.pending.list(FIRST_MESSAGE_OWNER, "p");
+      expect(rows()[0]?.state).toBe("queued");
+      if (phase === "binding") d.selection.mockResolvedValueOnce("first");
+      d.selection.mockResolvedValueOnce(null);
+      d.now.status = "idle";
+      d.event("idle");
+      await d.settled();
+      expect(rows()[0]).toMatchObject({ state: "held", error: { code: "pending_target_changed" } });
+      d.event("idle");
+      await d.settled();
+      expect(rows()[0]?.state).toBe("held");
+      expect(d.typed).toEqual([]);
+    });
+  }
+  for (const next of ["second", null]) {
+    it(`withholds queued input when the same agy process ${next ? "switches conversation" : "loses ownership"}`, async () => {
+      const d = pane();
+      d.event("working");
+      await d.queue("X");
+      d.selection.mockResolvedValue(next);
+      d.queuesOnEnter("X");
+      await d.sendNow("X");
+      expect(d.typed).toEqual([]);
+      expect(d.results.at(-1)).toMatchObject({ ok: false, code: "pending_target_changed" });
+    });
+  }
   it("types the message, its Enter, then alt+m once its queued row shows, and the next queued message waits for the turn", async () => {
     const d = pane();
     d.event("working");

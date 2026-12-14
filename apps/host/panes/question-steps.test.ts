@@ -24,6 +24,7 @@ function lapsing(): { options: PromptRequestOptions; lapse: () => void; clock: T
 import { omoAskOf } from "../agents/omo/omo-questions.ts";
 import { ANSI_RE, type OmoAsk, parsedByPublicPrompt } from "../dialogs/shared.ts";
 import * as transcriptPaths from "./transcript-paths.ts";
+import * as agy from "./agy-selection.ts";
 import { ConversationNotStarted, ConversationUnavailable } from "../agents/common/conversation-shared.ts";
 import { typingLeases } from "../terminal/typing-lease.ts";
 
@@ -271,7 +272,9 @@ async function withPane(agent: string, screen: string, run: (pane: Pane) => Prom
   await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(path, resolve); });
   const previous = process.env["HERDR_SOCKET"];
   process.env["HERDR_SOCKET"] = path;
+  const owner = agent === "agy" ? spyOn(agy, "agySelection").mockResolvedValue("first") : undefined;
   try { await run(pane); } finally {
+    owner?.mockRestore();
     resolveTranscript?.mockRestore();
     if (previous === undefined) delete process.env["HERDR_SOCKET"];
     else process.env["HERDR_SOCKET"] = previous;
@@ -1294,6 +1297,20 @@ describe("the answer route moves between questions, one key at a time, each seen
       expect(await move((await card()).id, { step_next: true, option_index: 0 })).toEqual({ status: 400, code: "invalid_answer" });
       expect(await move((await card()).id, { step_next: true })).toEqual({ status: 400, code: "invalid_answer" });
       expect(pane.sent).toEqual([]);
+    });
+  });
+
+  test("agy: an owner lookup that outlasts the answer deadline sends no key", async () => {
+    const screen = readFileSync(join(import.meta.dir, "../fixtures/agy-1.5.6-ask.txt"), "utf8");
+    await withPane("agy", screen, async pane => {
+      const prompt = await card();
+      const { options, lapse } = lapsing();
+      const beforeKey = async () => {
+        spyOn(agy, "agySelection").mockImplementationOnce(async () => { lapse(); return "first"; });
+      };
+      const result = await move(prompt.id, { option_index: 0 }, { ...options, beforeKey });
+      expect(pane.sent).toEqual([]);
+      expect(result).toEqual({ status: 409, code: "prompt_changed" });
     });
   });
 

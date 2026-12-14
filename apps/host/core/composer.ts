@@ -1,4 +1,5 @@
 import { agentSessionKey, OVIS_CLAUDE_SOURCE, OVIS_CODEX_SOURCE, sessionBinding } from "../../../packages/protocol/live-session.ts";
+import { agySelection } from "../panes/agy-selection.ts";
 import { withoutTrailingBreaks } from "../../../packages/protocol/launch-rules.ts";
 import { stripVTControlCharacters } from "node:util";
 import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
@@ -488,6 +489,7 @@ interface Submission {
   afterWriteFailure?: (() => void) | undefined;
   writer?: Writer;
   expectedTarget?: string | undefined;
+  agySelection?: string | undefined;
   submittedClaude?: string | undefined;
 }
 
@@ -635,6 +637,10 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
         inTime();
         requireTarget(pane);
         const identity = pane ? pendingIdentity(pane) : null;
+        const agyTarget = submission.agySelection ?? (identity?.agent === "agy" ? await agySelection(paneId) : undefined);
+        if (agyTarget === null || (agyTarget !== undefined && identity?.agent !== "agy")) {
+          throw new HerdrError("pending_target_changed", "The pane changed. Check the agent session before sending.");
+        }
         if (submission.nonPiOnly && await paneIs(pane, "pi")) {
           throw new HerdrError("pending_target_changed", "The pane now runs Pi. Check its conversation before sending.");
         }
@@ -964,8 +970,17 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
             // agent.prompt only takes a pane. It cannot reject a new occupant at the point of acceptance.
             throw unsupported();
           }
+          if (agyTarget !== undefined && agyTarget !== await agySelection(paneId)) {
+            throw new HerdrError("pending_target_changed", "The pane changed. Check the agent session before sending.");
+          }
+          inTime();
           const sentAt = Date.now();
-          const delivery = inputController.promptAgent(writer, paneId, closeMention(sent), mayType).catch(firstWriteFailure);
+          const confirm = agyTarget === undefined ? undefined : async () => {
+            if (agyTarget === await agySelection(paneId).catch(() => null)) return true;
+            refused = new HerdrError("pending_target_changed", "The pane changed. Check the agent session before sending.");
+            return false;
+          };
+          const delivery = inputController.promptAgent(writer, paneId, closeMention(sent), mayType, confirm).catch(firstWriteFailure);
           bindCommandProcess(paneId, command, seen, pane);
           await delivery;
           // herdr's prompt already sent the Enter that queues a working Grok's follow-up. A failure
@@ -982,7 +997,7 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
           if (!(error instanceof HerdrError)) throw error;
           if (clearDraft !== undefined || sendAnyway) throw error;
           // a message for an agent alone (#511) is never typed into what is there once the agent has gone
-          if (agentOnly && (error.code === "agent_not_found" || error.code === "agent_not_ready")) throw new HerdrError("agent_not_ready", NO_AGENT_MESSAGE);
+          if ((agentOnly || agyTarget !== undefined) && (error.code === "agent_not_found" || error.code === "agent_not_ready")) throw new HerdrError("agent_not_ready", NO_AGENT_MESSAGE);
           // nor typed past a collapsed queue: herdr cannot type only if the agent still runs, and Codex may exit first
           const queuedOnly = !agentOnly && error.code === "agent_blocked" && await blockedOnlyByCodexQueue(paneId);
           if (error.code !== "agent_not_found" && error.code !== "agent_not_ready" && !queuedOnly) throw error;

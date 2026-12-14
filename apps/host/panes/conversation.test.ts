@@ -4718,7 +4718,7 @@ describe("Agy native ledger through shared paging", () => {
     const snapshot = spyOn(herdr, "sessionSnapshot").mockImplementation(async () => ({ panes: [pane], agents: [] }) as unknown as SessionSnapshot);
     const rpc = spyOn(herdr, "herdrRpc").mockImplementation(async (method: string) => (method === "pane.get"
       ? { pane: { ...pane, scroll: { offset_from_bottom: scrolledUp, max_offset_from_bottom: 10, viewport_rows: 40 } } }
-      : { process_info: { foreground_processes: [{ pid: process.pid, name: "agy", argv }] } }) as never);
+      : { process_info: { pane_id: pane.pane_id, foreground_processes: [{ pid: process.pid, name: "agy", argv }] } }) as never);
     let afterFirstRead: string | null = null;
     const read = spyOn(herdr, "paneRead").mockImplementation(async () => {
       const text = currentScreen;

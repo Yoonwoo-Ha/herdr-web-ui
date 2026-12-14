@@ -18,6 +18,7 @@ import {
 } from "./agy-store.ts";
 import type { ProcessRow } from "../../platform/windows-processes.ts";
 import * as herdr from "../../herdr/client.ts";
+import { holdForLife } from "../../platform/owner-guard.ts";
 import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 
 it("expires singleton evidence and reconciles a newer ambiguous scan", async () => {
@@ -414,12 +415,12 @@ const UNUSED_START_SCREEN = [
 
 function standInAgy(first: string | null, next: string) {
   const script = `
-    const fs = require('node:fs');
-    let held = process.env.AGY_LOCK ? fs.openSync(process.env.AGY_LOCK, 'r') : null;
+    const { holdForLife } = require('./apps/host/platform/owner-guard.ts');
+    let release = process.env.AGY_LOCK ? holdForLife(process.env.AGY_LOCK, 'exclusive') : null;
     process.stdout.write('up\\n');
     process.stdin.on('data', () => {
-      if (held !== null) fs.closeSync(held);
-      held = fs.openSync(process.env.AGY_NEXT_LOCK, 'r');
+      release?.();
+      release = holdForLife(process.env.AGY_NEXT_LOCK, 'exclusive');
       process.stdout.write('moved\\n');
     });`;
   const child = Bun.spawn([process.execPath, "-e", script], {
@@ -609,7 +610,7 @@ it.skipIf(process.platform !== "linux")("reads a process's locks last, between t
   ];
   const { names, answers, restore } = processInfoAnswers();
   const ask = () => { order.push("ask"); return names([process.pid])(); };
-  let held: number | null = null;
+  let release: (() => void) | undefined;
   try {
     answers(ask, ask);
     expect(await agyFreshSession(pane, UNUSED_START_SCREEN)).toStartWith(`unwritten:agy:agy-pane:${process.pid}:`);
@@ -620,7 +621,7 @@ it.skipIf(process.platform !== "linux")("reads a process's locks last, between t
     expect(await agyFreshSession(pane, UNUSED_START_SCREEN)).toBeNull();
     expect(order).toEqual(steps);
     reused = false;
-    held = fs.openSync(lock, "r");
+    release = holdForLife(lock, "exclusive");
     order.length = 0;
     answers(ask, ask);
     expect(await resolveAgyStore(pane)).toMatchObject({ root, session, pid: process.pid });
@@ -633,7 +634,7 @@ it.skipIf(process.platform !== "linux")("reads a process's locks last, between t
   } finally {
     restore();
     for (const spy of spies) spy.mockRestore();
-    if (held !== null) fs.closeSync(held);
+    release?.();
     rmSync(root, { recursive: true, force: true });
   }
 });

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import * as codex from "../approvals/codex.ts";
+import * as agy from "../panes/agy-selection.ts";
 import { HerdrError } from "../herdr/client.ts";
 import { sessionBinding } from "../../../packages/protocol/live-session.ts";
 import { createSubmitText } from "./composer.ts";
@@ -89,6 +90,17 @@ const submit = (target?: string, currentLifetime?: () => string, text = "hello")
 })("w:p1", text, text, Date.now(), false, undefined, { agentOnly: target !== undefined, expectedTarget: target });
 
 const prompted = (): boolean => calls.some((call) => call.method === "agent.prompt");
+
+it("only sends an immediate agy message while the same conversation is selected", async () => {
+  pane = { agent: "agy", argv: ["agy"] };
+  const owner = spyOn(agy, "agySelection").mockResolvedValueOnce("first").mockResolvedValue("second");
+  try {
+    expect((await refused()).code).toBe("pending_target_changed");
+    expect(prompted()).toBe(false);
+    await submit();
+    expect(prompted()).toBe(true);
+  } finally { owner.mockRestore(); }
+});
 
 it("rejects stale targets and never degrades a selected send to a pane-only prompt", async () => {
   const session = { agent: "pi", source: "herdr:pi", kind: "id", value: "active" };

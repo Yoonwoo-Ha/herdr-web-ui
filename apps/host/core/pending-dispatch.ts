@@ -5,6 +5,7 @@
  * the same objects its queue, leases and receipts live in, so a message typed here is one the delivery holds.
  */
 import { servedSelection, servedStatus } from "../approvals/codex.ts";
+import { agySelection } from "../panes/agy-selection.ts";
 import { claudeWriteTarget, localClaude } from "../agents/claude/claude-selection.ts";
 import { agentDriver } from "../agents/agent-driver.ts";
 import { codexDisagrees } from "../agents/codex/codex-send.ts";
@@ -152,9 +153,6 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
       if (agentOnly && !context.agentInFront) throw new HerdrError(AGENT_NOT_READY.code, AGENT_NOT_READY.message);
       if (agentOnly && context.collapsed) throw new HerdrError("agent_blocked", "The agent is waiting for an answer in the terminal");
       const sent = closeBackslash(context.identity.agent, modelSwitchText(context.identity.agent, text));
-      const confirm = (pasted: boolean) => claude
-        ? () => claude.confirm(() => claudeInputReady(paneId, lease.sighting.facts().cols, { pasted: pasted ? closeMention(sent) : undefined })).catch(() => false)
-        : confirmPi;
       const piTracked = context.identity.agent !== "pi" || !piRunsCommand(text);
       piReservation = piTracked ? reservePiReceipt(owner, context.identity) : null;
       const receiptText = piTracked ? piReceiptText(context.identity, text) : undefined;
@@ -267,12 +265,22 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
       const allowed = (): boolean => {
         try { authorizePending(owner, paneId, lease); requireSelection(); return refusedPi === undefined; } catch { return false; }
       };
+      const target = identity.agySelection;
+      let changed = false;
+      const confirmAgy = target === undefined ? undefined : async () => {
+        changed = target !== await agySelection(paneId).catch(() => null);
+        return !changed;
+      };
+      const confirm = (pasted: boolean) => claude
+        ? () => claude.confirm(() => claudeInputReady(paneId, lease.sighting.facts().cols, { pasted: pasted ? closeMention(sent) : undefined })).catch(() => false)
+        : confirmPi ?? confirmAgy;
       // asked by the first write too, as herdr's connection opens: one that opened past the deadline types nothing.
       // Once something is typed, the rest of the message and its Enter go.
       const inTime = (): boolean => Date.now() - arrivedAt <= (options.submitDeadlineMs ?? SUBMIT_DEADLINE_MS);
       const notTyped = (): void => {
         authorizePending(owner, paneId, lease);
         requireSelection();
+        if (changed) throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
         if (!inTime()) throw new HerdrError("submit_timeout", "The pending message waited too long; nothing was typed");
       };
       // Pending input is a guarded literal paste + Enter, never Codex's native Tab queue.
@@ -410,7 +418,7 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
         restarting: () => committing(true, true),
         // herdr has no compare-and-send: the screen can change between this read and the write, so the
         // write is refused when the lease, the deadline or the pane's status moved meanwhile
-        press: (key, fresh) => inputController.sendKeys(writer, paneId, [key], { guard: () => allowed() && fresh() && pending.current(paneId) === statusAtRead }),
+        press: (key, fresh) => inputController.sendKeys(writer, paneId, [key], { confirm: confirmAgy, guard: () => allowed() && fresh() && pending.current(paneId) === statusAtRead }),
       });
       if (steeringOutcome === "unconfirmed") {
         watch?.cancel();

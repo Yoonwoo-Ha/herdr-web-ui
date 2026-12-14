@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import * as agy from "./agy-selection.ts";
 import * as claudeSessions from "../agents/claude/claude-sessions.ts";
 import { forgetAbsentClaudePanes } from "../agents/claude/claude-selection.ts";
 import { omoEditorRows } from "../dialogs/omo.ts";
@@ -4847,6 +4848,7 @@ describe("an answer and the menu it was made for", () => {
     const root = mkdtempSync(join(tmpdir(), "herdr-prompt-answer-"));
     const path = join(root, "herdr.sock");
     const pane: Pane = { agent, status, screen, sent: [], root };
+    const owner = agent === "agy" ? spyOn(agy, "agySelection").mockResolvedValue("first") : undefined;
     const sockets = new Set<Socket>();
     const server = createServer((socket) => {
       sockets.add(socket);
@@ -4913,6 +4915,7 @@ describe("an answer and the menu it was made for", () => {
     formsAnswered.delete("p_1");
     const selection = agent === "claude" ? spyOn(claudeSessions, "claudeForegroundSession").mockResolvedValue(crypto.randomUUID()) : null;
     try { await run(pane); } finally {
+      owner?.mockRestore();
       selection?.mockRestore();
       if (selection) forgetAbsentClaudePanes([]);
       if (previous === undefined) delete process.env["HERDR_SOCKET"];
@@ -5493,6 +5496,26 @@ ${omoRule}
       expect(await answer(prompt.id, { custom_text: draft }, { beforeKey })).toEqual(submits
         ? { status: 200, code: undefined } : { status: 409, code: "prompt_changed" });
       expect(pane.sent).toEqual(["down", "down", "enter", text, ...(submits ? ["enter"] : [])]);
+    });
+  });
+
+  test("an identical Antigravity question in a different conversation rejects the old answer", async () => {
+    const screen = readFileSync(new URL("../fixtures/agy-1.5.6-ask.txt", import.meta.url), "utf8");
+    await withPane("agy", "blocked", screen, async (pane) => {
+      const prompt = (await card())!;
+      spyOn(agy, "agySelection").mockResolvedValue("second");
+      expect(await answer(prompt.id, { option_index: 0 })).toEqual({ status: 409, code: "prompt_changed" });
+      expect(pane.sent).toEqual([]);
+    });
+  });
+
+  test("Antigravity loses the lock after the card check but before its key", async () => {
+    const screen = readFileSync(new URL("../fixtures/agy-1.5.6-ask.txt", import.meta.url), "utf8");
+    await withPane("agy", "blocked", screen, async (pane) => {
+      const prompt = (await card())!;
+      const beforeKey = async () => { spyOn(agy, "agySelection").mockResolvedValue(null); };
+      expect(await answer(prompt.id, { option_index: 0 }, { beforeKey })).toEqual({ status: 409, code: "prompt_changed" });
+      expect(pane.sent).toEqual([]);
     });
   });
 

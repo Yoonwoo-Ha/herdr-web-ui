@@ -212,7 +212,7 @@ describe("Agy conversation API", () => {
     let monitor: ConversationMonitor | undefined;
     try {
       const paneId = created.root_pane.pane_id;
-      await herdrRpc("pane.send_text", { pane_id: paneId, text: `${executable} 600 3<${lock}\n` });
+      await herdrRpc("pane.send_text", { pane_id: paneId, text: `flock -F ${lock} ${executable} 600\n` });
       for (const deadline = Date.now() + 10_000;;) {
         if ((await sessionSnapshot()).panes.find((pane) => pane.pane_id === paneId)?.agent === "agy") break;
         if (Date.now() > deadline) throw new Error("fixture Agy process did not start");
