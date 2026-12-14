@@ -342,12 +342,27 @@ function lineAt(lines: string[], index: number): string {
 function startsTable(lines: string[], index: number): boolean {
   return lineAt(lines, index).includes("|") && isTableSeparator(lineAt(lines, index + 1));
 }
-/** A cell's `<br>`, `<br/>` or `<br />` (any case) with the spaces around it. */
-const CELL_BREAK = /[ \t]*<br\s*\/?>[ \t]*/gi;
+/** A cell's `<br>`, `<br/>` or `<br />` (any case). The spaces around it are dropped by breakLines, not matched here:
+ * a pattern starting with a space run retries that run at each of its positions, quadratic in a long one. */
+const CELL_BREAK = /<br\s*\/?>/gi;
 
-/** `value` with each `<br>` a newline, one a backslash escapes (`\<br>`) left as written (charBefore: no lookbehind in the client). */
+const blank = (char: string | undefined): boolean => char === " " || char === "\t";
+
+/** `value` with each `<br>` and the spaces and tabs around it a newline, one a backslash escapes (`\<br>`) left as
+ * written (charBefore: no lookbehind in the client). Linear in the value. */
 function breakLines(value: string): string {
-  return value.replace(CELL_BREAK, (match, at: number) => charBefore(value, at + match.indexOf("<")) === "\\" ? match : "\n");
+  let out = "";
+  let from = 0;
+  for (const match of value.matchAll(CELL_BREAK)) {
+    const at = match.index ?? 0;
+    if (at < from || charBefore(value, at) === "\\") continue;
+    let end = at;
+    while (end > from && blank(value[end - 1])) end--;
+    out += `${value.slice(from, end)}\n`;
+    from = at + match[0].length;
+    while (blank(value[from])) from++;
+  }
+  return from === 0 ? value : out + value.slice(from);
 }
 
 /**
@@ -364,7 +379,8 @@ export function tableCellBreaks(nodes: readonly InlineNode[]): InlineNode[] {
         return value === node.value ? node : { ...node, value };
       }
       case "strong": case "em": case "del": case "link": case "file": return { ...node, children: tableCellBreaks(node.children) };
-      case "image": return { ...node, fallback: tableCellBreaks(node.fallback) };
+      // its alt too: a copy of the table reads the alt (tableCopy.ts), the cell shows the fallback where no preview loads
+      case "image": return { ...node, alt: breakLines(node.alt), fallback: tableCellBreaks(node.fallback) };
       case "code": case "math": return node;
     }
   });

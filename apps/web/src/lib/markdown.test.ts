@@ -1124,6 +1124,19 @@ describe("a table cell's <br>", () => {
     expect(cell("A <br/> B<BR />C<Br>D")).toEqual([{ type: "text", value: "A\nB\nC\nD" }]);
   });
 
+  it("takes the spaces and tabs around a break, and leaves a long run of them with none as it is", () => {
+    expect(cell("A \t <br>\t B")).toEqual([{ type: "text", value: "A\nB" }]);
+    expect(cell("A<br><br>B")).toEqual([{ type: "text", value: "A\n\nB" }]);
+    const run = `a${" ".repeat(40_000)}b`;
+    expect(tableCellBreaks([{ type: "text", value: run }])).toEqual([{ type: "text", value: run }]);
+    expect(tableCellBreaks([{ type: "text", value: `a${" ".repeat(40_000)}<br>b` }])).toEqual([{ type: "text", value: "a\nb" }]);
+  });
+
+  it("breaks an image's alt with its fallback, which a copy of the table reads", () => {
+    const [image] = tableCellBreaks([{ type: "image", src: "missing.png", alt: "A<br>B", fallback: [{ type: "text", value: "A<br>B" }] }]);
+    expect(image).toMatchObject({ type: "image", alt: "A\nB", fallback: [{ type: "text", value: "A\nB" }] });
+  });
+
   it("leaves a code span, math and an escaped <br> as written", () => {
     expect(cell("`a<br>b`")).toEqual([{ type: "code", value: "a<br>b" }]);
     expect(cell("$a<br>b$")).toEqual([{ type: "math", value: "a<br>b", dollar: true }]);

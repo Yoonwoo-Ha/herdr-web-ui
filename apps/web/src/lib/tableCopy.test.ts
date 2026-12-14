@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { parseMarkdown, type InlineNode } from "../../../../packages/protocol/markdown.ts";
+import { parseMarkdown, tableCellBreaks, type InlineNode } from "../../../../packages/protocol/markdown.ts";
 import { parsePreviewMarkdown } from "./markdownCommonmark.ts";
 import { tableToCsv, tableToMarkdown } from "./tableCopy.ts";
 
@@ -58,5 +58,16 @@ describe("tableCopy, a cell's line break", () => {
     const rows: InlineNode[][][] = [[[{ type: "text", value: " a \n b " }], [{ type: "text", value: "\n" }], [{ type: "text", value: "x" }]]];
     expect(tableToMarkdown(header, rows)).toBe("| <br>leading | trailing<br> | plain |\n| --- | --- | --- |\n| a<br>b | <br> | x |");
     expect(tableToCsv(header, rows)).toBe('"\nleading","trailing\n",plain\n"a\nb","\n",x');
+  });
+});
+
+describe("tableCopy, an image's line break", () => {
+  it("copies the line an image's alt breaks at as the cell shows it", () => {
+    const [table] = parseMarkdown("| h | i |\n| --- | --- |\n| ![A<br>B](missing.png) | x |");
+    if (table?.type !== "table") throw new Error("no table");
+    const row = table.rows.map((cells) => cells.map(tableCellBreaks));
+    const header = table.header.map(tableCellBreaks);
+    expect(tableToCsv(header, row)).toBe('h,i\n"A\nB",x');
+    expect(tableToMarkdown(header, row)).toBe("| h | i |\n| --- | --- |\n| A<br>B | x |");
   });
 });
