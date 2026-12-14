@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { paneAfterClose } from "./paneAfterClose.ts";
+import { keyboardAfterClose, paneAfterClose, paneShownFor } from "./paneAfterClose.ts";
 
 function roster(tree: Record<string, Record<string, string[]>>, focus: Record<string, string> = {}) {
   const workspaces = Object.entries(tree).map(([workspace_id, tabs], index) => ({ workspace_id, number: index + 1, active_tab_id: Object.keys(tabs)[0] }));
@@ -64,5 +64,37 @@ describe("paneAfterClose", () => {
     const before = roster({ w1: { t1: ["a"] } });
     expect(paneAfterClose(before, before, "gone", null)).toBeNull();
     expect(paneAfterClose(before, roster({}), "a", null)).toBeNull();
+  });
+});
+
+describe("paneShownFor", () => {
+  const zoomed = (tabId: string, on: boolean) => {
+    const made = roster({ w1: { t1: ["a", "b"], t2: ["c"] } }, { t1: "b" }) as { layouts: { tab_id: string; zoomed?: boolean }[] };
+    for (const layout of made.layouts) if (layout.tab_id === tabId) layout.zoomed = on;
+    return made as never;
+  };
+
+  it("is the zoomed pane of a zoomed tab, whichever of its panes is asked for", () => {
+    expect(paneShownFor(zoomed("t1", true), "a")).toBe("b");
+    expect(paneShownFor(zoomed("t1", true), "b")).toBe("b");
+  });
+
+  it("is the pane itself in a tab that is not zoomed, and in another tab than the zoomed one", () => {
+    expect(paneShownFor(zoomed("t1", false), "a")).toBe("a");
+    expect(paneShownFor(zoomed("t1", true), "c")).toBe("c");
+    expect(paneShownFor(zoomed("t1", true), "gone")).toBe("gone");
+  });
+});
+
+describe("keyboardAfterClose", () => {
+  const body = {} as HTMLElement;
+
+  it("hands the keyboard on when the focus fell to the page", () => {
+    expect(keyboardAfterClose({ activeElement: body, body })).toBe(true);
+    expect(keyboardAfterClose({ activeElement: null, body })).toBe(true);
+  });
+
+  it("leaves a focus that is somewhere else", () => {
+    expect(keyboardAfterClose({ activeElement: {} as Element, body })).toBe(false);
   });
 });

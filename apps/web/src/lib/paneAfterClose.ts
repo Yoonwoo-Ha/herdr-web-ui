@@ -51,3 +51,23 @@ export function paneAfterClose(before: Roster, after: Roster, closed: string, pr
   const remembered = viewed?.("workspace", workspace);
   return after.panes.some((candidate) => candidate.pane_id === remembered && candidate.workspace_id === workspace) ? remembered! : workspacePane(after, workspace);
 }
+
+/**
+ * The pane its tab shows in place of `paneId`: a zoomed tab draws its zoomed pane alone, which is the one
+ * herdr's layout names as focused.
+ */
+export function paneShownFor(roster: Pick<Roster, "panes" | "layouts">, paneId: string): string {
+  const tabId = roster.panes.find((pane) => pane.pane_id === paneId)?.tab_id;
+  const layout = roster.layouts?.find((entry) => entry.tab_id === tabId);
+  return layout?.zoomed && roster.panes.some((pane) => pane.pane_id === layout.focused_pane_id && pane.tab_id === tabId) ? layout.focused_pane_id : paneId;
+}
+
+/**
+ * Whether the pane shown in place of a closed one takes the keyboard: only when the focus went with the
+ * closed pane and fell to the page, where every key would be dropped while the next pane is drawn as the
+ * current one. It holds whoever closed the pane (this device, another one, an agent, a shell that exits).
+ * A focus that is anywhere else (the Agents list, a dialog) stays where it is.
+ */
+export function keyboardAfterClose(doc: Pick<Document, "activeElement" | "body"> = document): boolean {
+  return doc.activeElement === null || doc.activeElement === doc.body;
+}

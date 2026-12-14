@@ -7,7 +7,7 @@ import { linkLanding, machineGone, notificationLanding, notificationTargetFromSe
 import { pageSearch } from "./pageQuery.ts";
 import type { TerminalPeek } from "./terminalPeek.ts";
 import { markSelection, type SelectionMark } from "./selectionMark.ts";
-import { paneAfterClose } from "./paneAfterClose.ts";
+import { keyboardAfterClose, paneAfterClose, paneShownFor } from "./paneAfterClose.ts";
 import { useRosterSelection, type RosterStore } from "./rosterStore.ts";
 import { lastViewedPane, rememberViewedPane } from "./lastViewedPane.ts";
 import type { PaneView } from "./actions.ts";
@@ -166,6 +166,39 @@ export function useSelectTarget({ selectedMachineId, setConnected, setConnectedB
     selectionSince.current = rosterSeq.current;
   }, []);
   const selectTargetRef = useRef(selectTarget); selectTargetRef.current = selectTarget;
+  // The pane that actually held keyboard focus in this browser. Only a close that displaces this pane hands
+  // the keyboard on, so closing a background tab while following herdr focus never steals focus or breaks follow mode.
+  const keyboardOwner = useRef<{ machine: string; pane: string } | null>(null);
+  useEffect(() => {
+    const onFocusIn = (event: FocusEvent): void => {
+      const target = event.target instanceof Element ? event.target : null;
+      const frame = target?.closest<HTMLElement>(".pane-frame[data-layout-pane]");
+      const paneId = frame?.getAttribute("data-layout-pane");
+      if (paneId) {
+        keyboardOwner.current = { machine: selectedMachineRef.current, pane: paneId };
+      } else if (target && !target.closest('[role="dialog"]')) {
+        keyboardOwner.current = null;
+      }
+    };
+    document.addEventListener("focusin", onFocusIn, true);
+    return () => document.removeEventListener("focusin", onFocusIn, true);
+  }, [selectedMachineRef]);
+  const displacedKeyboard = (machine: string, pane: string): boolean => (
+    keyboardAfterClose() && keyboardOwner.current?.machine === machine && keyboardOwner.current.pane === pane
+  );
+  // The pane shown in place of one that closed with the keyboard in it. It stays an automatic pick for the
+  // address bar, which makes no Back entry that would lead to the closed pane
+  const [closeHeir, setCloseHeir] = useState<{ machine: string; pane: string } | null>(null);
+  const takesKeyboard = closeHeir !== null && closeHeir.machine === selectedMachineId && closeHeir.pane === selectedPaneId;
+  useEffect(() => {
+    if (closeHeir === null) return;
+    if (!takesKeyboard) { setCloseHeir(null); return; }
+    // One handoff: over once the focus goes anywhere. A terminal that attaches or refits later would else
+    // take the keyboard back from a field the person has moved to since
+    const spent = (): void => setCloseHeir(null);
+    document.addEventListener("focusin", spent, true);
+    return () => document.removeEventListener("focusin", spent, true);
+  }, [closeHeir, takesKeyboard]);
   const lastSeen = useRef<{ machine: string; pane: string; roster: NonNullable<typeof snapshot>; previous: string | null } | null>(null);
   useEffect(() => {
     // An offline PC's cached roster cannot invalidate a selection.
@@ -176,6 +209,18 @@ export function useSelectTarget({ selectedMachineId, setConnected, setConnectedB
     if (selectedPaneId !== null && snapshot.panes.some((pane) => pane.pane_id === selectedPaneId)) {
       const last = lastSeen.current?.machine === selectedMachineId ? lastSeen.current : null;
       const previous = last && last.pane !== selectedPaneId ? last.pane : (last?.previous ?? null);
+      // herdr's focus was followed off the pane before the roster dropped it: only hand the keyboard on if that
+      // closed pane actually owned the keyboard (never when a background tab closes while following focus).
+      const gone = (id: string): boolean => last!.roster.panes.some((pane) => pane.pane_id === id) && !snapshot.panes.some((pane) => pane.pane_id === id);
+      if (previous !== null && gone(previous)) {
+        if (displacedKeyboard(selectedMachineId, previous)) {
+          keyboardOwner.current = null;
+          setCloseHeir({ machine: selectedMachineId, pane: selectedPaneId });
+        }
+      } else if (last !== null && last.pane === selectedPaneId && previous !== null && keyboardOwner.current?.machine === selectedMachineId && keyboardOwner.current.pane === previous) {
+        // A full roster arrived while `previous` is still alive in the background: it is not a closing-in-flight pane.
+        keyboardOwner.current = null;
+      }
       lastSeen.current = { machine: selectedMachineId, pane: selectedPaneId, roster: snapshot, previous };
     }
     const linked = pendingLink.current;
@@ -231,16 +276,22 @@ export function useSelectTarget({ selectedMachineId, setConnected, setConnectedB
       if (cancelled || moving() || current.panes.some((pane) => pane.pane_id === selectedPaneId)) return;
       const hint = selectionHint.current;
       selectionHint.current = null;
+      let heir: string | null;
       if (hint && hint.machine === selectedMachineId && hint.pane === selectedPaneId) {
         const landed = resolveLink(current, { workspace: hint.workspace, workspaceSlug: null, pane: hint.pane });
         if (landed.note) { setHeaderNote(landed.note); onLinkMissRef.current?.(); }
         setNotificationViewTarget(null); setTerminalPeek(null);
-        setSelectedPaneId(landed.pane ?? fallback(current));
-        setAutoSelected(true);
-        return;
-      }
-      setSelectedPaneId(fallback(current));
+        heir = landed.pane ?? fallback(current);
+      } else heir = fallback(current);
+      // a zoomed tab shows its zoomed pane alone, and the selection is sent on to it (useSelectedLayout): the
+      // keyboard is for the pane shown, only if the closed pane actually owned the keyboard
+      const typed = heir !== null && displacedKeyboard(selectedMachineId, selectedPaneId) ? paneShownFor(current, heir) : null;
+      setSelectedPaneId(typed ?? heir);
       setAutoSelected(true);
+      if (typed !== null) {
+        keyboardOwner.current = null;
+        setCloseHeir({ machine: selectedMachineId, pane: typed });
+      }
     }).catch(() => { /* a failed read is not evidence that the pane disappeared */ });
     return () => { cancelled = true; };
   }, [snapshot, selectedPaneId, selectedMachineId, selectedMachine?.state, linkTick]);
@@ -248,7 +299,7 @@ export function useSelectTarget({ selectedMachineId, setConnected, setConnectedB
     storeSelection(selectedMachineId, selectedPaneId);
     if (selectedPaneId !== null) rememberViewedPane("pc", selectedMachineId, selectedMachineId, selectedPaneId);
   }, [selectedMachineId, selectedPaneId]);
-  return { selectedMachineRef, selectTarget, selectTargetRef, picks };
+  return { selectedMachineRef, selectTarget, selectTargetRef, picks, takesKeyboard };
 }
 
 export function useSelectPane({ pendingLink, pendingFile, setLinkLanded, selectionHint, selectedPaneId, setSelectedPaneId, setNotificationViewTarget, setTerminalPeek, setAutoSelected, setDrawerOpen, setHeaderNote, onPick }: {

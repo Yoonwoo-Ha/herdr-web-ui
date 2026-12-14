@@ -16,6 +16,7 @@ import { rewriteMachinesFrames } from "./machines-frame-rewrite.ts";
 import { checkTerminalFileInput } from "./terminal-file-input-regression.ts";
 import { checkPaletteKeys } from "./palette-keys-regression.ts";
 import { checkFollowHerdrFocus } from "./follow-focus-regression.ts";
+import { checkClosedPaneKeyboard } from "./closed-pane-keyboard-regression.ts";
 import { UsageService } from "../apps/host/services/usage/usage.ts";
 import { systemUsageContext } from "../apps/host/services/usage/usage-system.ts";
 import { watchCsp } from "./csp-violations.ts";
@@ -340,6 +341,7 @@ async function uiMainA(s: UiSetup) {
     console.log("PASS palette buttons keep native Enter, IME keeps its keys, and arrow selection stays visible on short desktop and phone lists");
     await checkPaletteKeys(page, { workspaceId: workspaces[1]! });
     await checkFollowHerdrFocus(page, { workspaceId: workspaces[1]! });
+    await checkClosedPaneKeyboard(page);
 
     const badge = page.locator(".pane-item.is-selected .badge");
     await herdrRpc("pane.report_agent", { pane_id: paneA, source: "manual", agent: "claude", state: "blocked" });
