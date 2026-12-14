@@ -40,6 +40,7 @@ import { HeaderPcSwitch } from "./components/HeaderPcSwitch.tsx";
 import { machineTitle } from "./lib/relay/otherPcs.ts";
 import { machineLogoutWarning } from "./components/MachineLogoutMark.tsx";
 import { SidebarResizer } from "./components/SidebarResizer.tsx";
+import { SidebarRail } from "./components/SidebarRail.tsx";
 import { BackgroundAgentAnnouncer } from "./components/BackgroundAgentAnnouncer.tsx";
 import { type PanePresence, SidebarActivityProvider, useSidebarActivityState } from "./lib/sidebarActivity.tsx";
 import { useAgentStateStamping } from "./lib/useAgentStateSince.ts";
@@ -789,6 +790,19 @@ export function App() {
 
       <PanePressContext.Provider value={pressPane}>
       <div className="app-body">
+        {wideScreen && sidebarCollapsed && (
+          <SidebarRail
+            machines={sidebarMachines}
+            selectedMachineId={selectedMachineId}
+            selectedPaneId={selectedPaneId}
+            newDisabled={viewOnly(selectedMachineId) || selectedMachine?.state !== "connected"}
+            onExpand={() => setSidebarCollapsed(false)}
+            onNew={() => { actions.counted?.("new_workspace", "button"); actions.openNewSession(); }}
+            onSelect={(machineId, paneId) => { if (fapOpen) closeFapSurface(); selectTarget(machineId, paneId); }}
+            onPalette={() => openPalette()}
+            onSettings={() => setSettingsOpen(true)}
+          />
+        )}
         <aside id="workspace-drawer" className={`sidebar${drawerOpen ? " is-open" : ""}${sidebarPeeking ? " is-peek" : ""}`} role={drawerModal ? "dialog" : undefined} aria-modal={drawerModal ? true : undefined} tabIndex={drawerModal ? -1 : undefined} aria-label={drawerModal ? t("Workspace list") : undefined}
           aria-owns={drawerModal ? "drawer-toggle" : undefined} ref={drawerRef} {...peekSidebarHandlers} onPointerOver={preloadSidebarSettings} onFocus={preloadSidebarSettings}>
           {drawerHead && <button type="button" className="visually-hidden drawer-close" aria-controls="workspace-drawer" aria-expanded="true" onClick={() => setDrawerOpen(false)}>{t("Close workspace list")}</button>}

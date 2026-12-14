@@ -6,7 +6,7 @@ import { paneTitle } from "../../../../packages/protocol/notify-policy.ts";
 import { knownStatus, STATUS_WORD } from "../lib/status.ts";
 import { StatusMark } from "./StatusMark.tsx";
 import { shortPathTitle, stripPaneChrome, tabTitle } from "../lib/paneName.ts";
-import { useT } from "../lib/i18n.ts";
+import { useT, type Translate } from "../lib/i18n.ts";
 import { contextLeftPercent, formatTokens } from "../lib/compose.ts";
 import { useSettings } from "../lib/settings.ts";
 
@@ -64,12 +64,18 @@ export function RestoreErrorBadge({ reason }: { reason: string }) {
   );
 }
 
+export function statusDescription(status: AgentStatus | undefined, t: Translate): string {
+  const value = knownStatus(status);
+  const label = t(STATUS_WORD[value]);
+  return value === "waiting" ? t("Agent waiting on background work") : value === "unknown" ? t("Agent state unknown") : t("Agent {status}", { status: label });
+}
+
 export function StatusBadge({ status, compact = false, detail = null, label: said }: { status?: AgentStatus | undefined; compact?: boolean; detail?: string | null; label?: string }) {
   const t = useT();
   const { settings } = useSettings();
   const value = knownStatus(status);
   const label = t(STATUS_WORD[value]);
-  const stateWords = value === "waiting" ? t("Agent waiting on background work") : value === "unknown" ? t("Agent state unknown") : t("Agent {status}", { status: label });
+  const stateWords = statusDescription(value, t);
   const description = said ?? (detail ? `${stateWords} — ${detail}` : stateWords);
   return (
     <span

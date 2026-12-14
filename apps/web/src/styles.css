@@ -165,6 +165,7 @@
   /* the header from 769px, in either density: one line beside the sidebar's own top row */
   --header-h-wide: 42px;
   --sidebar-w: 320px;
+  --sidebar-rail-w: 44px;
   --control-h: 34px;
   /* what the segmented track takes from --control-h above and below an option: its padding and
      hairline, both sides. An option is --control-h less this, and its touch expander grows from that */
