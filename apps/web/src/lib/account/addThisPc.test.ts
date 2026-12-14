@@ -4,7 +4,7 @@ import { encodeOffer } from "../../../../../packages/mux/relay-offer.ts";
 import { deriveServerId } from "../../../../../packages/crypto/relay-server-proof.ts";
 import { importPublicKey } from "../../../../../packages/mux/relay-e2ee.ts";
 import { nativeTransport, setTransport } from "../transport.ts";
-import { AddPcWaitOver, addInOnePress, ownWindowHere, keepAddPcWaiting, listOfferedPc, listThisPc, onAddPcWaiting, pagePc, pcAnswers, reopenAddWindow } from "./addThisPc.ts";
+import { AddPcWaitOver, AddPcWindows, addInOnePress, ownWindowHere, keepAddPcWaiting, listOfferedPc, listThisPc, onAddPcWaiting, pagePc, pcAnswers, reopenAddWindow } from "./addThisPc.ts";
 import { FakeAccountService } from "../../../../../packages/mux/account-service-fake.ts";
 import { readSeenPcs } from "./seenPcs.ts";
 import { AccountService } from "../../../../../packages/account/service.ts";
@@ -229,7 +229,7 @@ test("a listing for a wait that was stopped opens no window, and reads nothing o
 test("a wait kept or forgotten is told to whoever listens, until they stop", () => {
   const heard: (string | null)[] = [];
   const off = onAddPcWaiting((waiting) => heard.push(waiting?.name ?? null));
-  keepAddPcWaiting({ name: "desk", until: 2, serverId: "pc", account: "acct_1", listedAt: 1 });
+  keepAddPcWaiting({ name: "desk", until: 2, serverId: "pc", account: "acct_1", listedAt: 1, windows: new AddPcWindows() });
   keepAddPcWaiting(null);
   off();
   keepAddPcWaiting(null);

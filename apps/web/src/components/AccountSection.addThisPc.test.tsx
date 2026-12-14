@@ -516,35 +516,96 @@ describe("AddThisPc", () => {
       } finally { await relay.close(); }
     });
 
-    test("a delayed reopen reply cannot replace the window from a later relist", async () => {
+    function delayNextLink(stage: "request" | "reply"): () => void {
+      const request = relayRequest!;
+      const gate = Promise.withResolvers<void>();
+      relayRequest = async (path, init) => {
+        if (path !== "/api/relay/link") return request(path, init);
+        relayRequest = request;
+        if (stage === "request") await gate.promise;
+        const response = await request(path, init);
+        if (stage === "reply") await gate.promise;
+        return response;
+      };
+      return gate.resolve;
+    }
+
+    test.each(["request", "reply", "independent"] as const)("a retry closes the wait when a reopen overlaps a relist (delayed %s)", async (scenario) => {
       const relay = await realRelay();
       try {
         const renderer = await waitingWithOffer();
         await show(true);
         await advance(RELIST_MS - 1);
-        const request = relayRequest!;
-        const reply = Promise.withResolvers<void>();
-        relayRequest = async (path, init) => {
-          const response = await request(path, init);
-          if (path === "/api/relay/link") {
-            relayRequest = request;
-            await reply.promise;
-          }
-          return response;
-        };
+        const release = delayNextLink(scenario === "reply" ? "reply" : "request");
         await show(false);
         await settle();
         expect(links()).toBe(2);
         await advance(1);
         expect(links()).toBe(3);
         expect(directory).toEqual(["putPc", "putPc"]);
-        reply.resolve();
+        release();
         await settle();
+        if (scenario === "independent") expect((await relay.copyLink()).status).toBe(200);
+        const before = relay.approvals.closes;
         await press(renderer, "Sign in again");
 
         expect(words(renderer)).toContain("Added");
+        expect(relay.approvals.windowOpen()).toBe(scenario === "independent");
+        expect(relay.approvals.closes - before).toBe(scenario === "independent" ? 0 : 1);
+      } finally { await relay.close(); }
+    });
+
+    test("a retry closes the window reopened by another copy that has since left", async () => {
+      const relay = await realRelay();
+      try {
+        const renderer = await waitingWithOffer();
+        const other = await mount();
+        expect(buttons(other)).toEqual(["Stop waiting"]);
+        expect(links()).toBe(2);
+        expect(directory).toEqual(["putPc"]);
+        await remove(other);
+        await press(renderer, "Sign in again");
+
+        expect(words(renderer)).toContain("Added");
+        expect(tab.getItem(MARKER)).toBeNull();
         expect(relay.approvals.windowOpen()).toBe(false);
         expect(closes()).toBe(1);
+      } finally { await relay.close(); }
+    });
+
+    test.each(["before poll", "after poll", "independent"] as const)("a remounted wait closes a pending reopen from the previous screen (%s)", async (scenario) => {
+      const relay = await realRelay();
+      try {
+        const first = await waitingWithOffer();
+        const release = delayNextLink("request");
+        await advance(REOPEN_MS);
+        expect(links()).toBe(2);
+        await remove(first);
+        const second = await mount();
+        expect(links()).toBe(3);
+        expect(directory).toEqual(["putPc"]);
+        if (scenario !== "after poll") { release(); await settle(); }
+        if (scenario === "independent") expect((await relay.copyLink()).status).toBe(200);
+        pc.account = ACCOUNT;
+        await advance(ADDED_POLL_MS);
+
+        expect(words(second)).toContain("Added");
+        expect(tab.getItem(MARKER)).toBeNull();
+        if (scenario === "after poll") { release(); await settle(); }
+        expect(relay.approvals.windowOpen()).toBe(scenario === "independent");
+      } finally { await relay.close(); }
+    });
+
+    test("membership already visible on remount closes the wait without reopening", async () => {
+      const relay = await realRelay();
+      try {
+        await remove(await waitingWithOffer());
+        pc.account = ACCOUNT;
+        const renderer = await mount();
+
+        expect(words(renderer)).toContain("Added");
+        expect(links()).toBe(1);
+        expect(relay.approvals.windowOpen()).toBe(false);
       } finally { await relay.close(); }
     });
 
