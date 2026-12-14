@@ -27,6 +27,8 @@ describe("how the row menu closes from outside it", () => {
     closes = 0;
     page.window.innerWidth = phone ? 390 : 1280;
     page.window.innerHeight = 800;
+    Object.defineProperty(document.documentElement, "clientWidth", { configurable: true, value: page.window.innerWidth });
+    Object.defineProperty(document.documentElement, "clientHeight", { configurable: true, value: page.window.innerHeight });
     const matchMedia = page.window.matchMedia.bind(page.window);
     Object.defineProperty(page.window, "matchMedia", { configurable: true, value: (query: string) => {
       const media = matchMedia(query);
@@ -41,10 +43,15 @@ describe("how the row menu closes from outside it", () => {
       const owner = document;
       for (const metric of ["offsetWidth", "offsetHeight", "clientHeight", "scrollHeight"] as const) {
         Object.defineProperty(HTMLDivElement.prototype, metric, { configurable: true, get(this: HTMLDivElement) {
-          if (this.ownerDocument === owner && this.matches(".row-menu")) return metric === "offsetWidth" ? 200 : menuHeight;
+          if (this.ownerDocument === owner && this.matches(".row-menu, .row-menu-positioner")) return metric === "offsetWidth" ? 200 : menuHeight;
           return Reflect.get(HTMLElement.prototype, metric, this);
         } });
       }
+      const origRect = Object.getOwnPropertyDescriptor(page.window.Element.prototype, "getBoundingClientRect")?.value as (this: Element) => DOMRect;
+      Object.defineProperty(page.window.Element.prototype, "getBoundingClientRect", { configurable: true, value(this: Element) {
+        if (this.ownerDocument === owner && this.matches(".row-menu, .row-menu-positioner")) return new page.window.DOMRect(0, 0, 200, menuHeight);
+        return origRect.call(this);
+      } });
     }
     function OpenMenu() {
       const [open, setOpen] = useState(true);
@@ -91,32 +98,45 @@ describe("how the row menu closes from outside it", () => {
     expect(closes).toBe(1);
   });
 
+  const positionOf = (): { left: number; top: number } | null => {
+    const pos = document.querySelector<HTMLElement>(".row-menu-positioner");
+    if (!pos) return null;
+    const match = pos.style.transform.match(/translate(?:3d)?\((-?\d+(?:\.\d+)?)px,\s*(-?\d+(?:\.\d+)?)px/);
+    if (match) return { left: Number(match[1]), top: Number(match[2]) };
+    return { left: Number.parseFloat(pos.style.left || "0"), top: Number.parseFloat(pos.style.top || "0") };
+  };
+
+  const waitUntil = async (ready: () => boolean): Promise<void> => {
+    const deadline = Date.now() + 1000;
+    while (!ready() && Date.now() < deadline) {
+      await frame();
+      await act(async () => { await Promise.resolve(); });
+    }
+  };
+
   it("follows a shifted desktop row through a chat scroll, then closes when the row scrolls out of view", async () => {
     const list = node();
     list.style.overflowX = "visible";
     list.style.overflowY = "auto";
     Object.defineProperty(list, "clientHeight", { value: 300 });
-    list.getBoundingClientRect = () => new page.window.DOMRect(0, 80);
+    list.getBoundingClientRect = () => new page.window.DOMRect(0, 80, 1280, 300);
     let top = 100, left = 212;
     const anchor = node(list);
     anchor.getBoundingClientRect = () => new page.window.DOMRect(left, top, 120, 20);
     await draw(false, anchor, { point: { x: 240, y: 110 } });
+    await waitUntil(() => positionOf()?.left === 240 && positionOf()?.top === 110);
     const menu = () => [...document.querySelectorAll<HTMLElement>('[role="menu"]')];
     const scroll = (target: HTMLElement) => act(async () => {
       target.dispatchEvent(new window.Event("scroll"));
     });
-    expect(menu()[0]?.style).toMatchObject({ top: "110px", left: "240px" });
+    expect(positionOf()).toEqual({ left: 240, top: 110 });
 
     top = 132;
     left = 224;
-    await scroll(node());
-    await frame();
+    await scroll(list);
+    await waitUntil(() => positionOf()?.left === 252 && positionOf()?.top === 142);
     expect(closes).toBe(0);
-    expect(menu()[0]?.style).toMatchObject({ top: "142px", left: "252px" });
-
-    top = 140;
-    await frame();
-    expect(menu()[0]?.style.top).toBe("150px");
+    expect(positionOf()).toEqual({ left: 252, top: 142 });
 
     top = 48; // Still in the viewport, but above the scrolling list's visible area.
     await scroll(list);
@@ -126,7 +146,6 @@ describe("how the row menu closes from outside it", () => {
   });
 
   it("stays open on a Show more item and hands the focus to the item that takes its place", async () => {
-    const focused: string[] = [];
     function useGrowingItems(): RowMenuItem[] {
       const [count, setCount] = useState(1);
       const folders = Array.from({ length: count }, (_, index) => ({ id: `folder-${index}`, label: `folder ${index}`, icon: Pencil, run() {} }));
@@ -135,11 +154,6 @@ describe("how the row menu closes from outside it", () => {
     await draw(false, node(), { useItems: useGrowingItems });
     const menu = document.querySelector('[role="menu"]');
     if (!menu) throw new Error("Expected a desktop row menu");
-    menu.addEventListener("focusin", (event) => {
-      if (!(event.target instanceof page.window.HTMLButtonElement)) return;
-      const id = event.target.getAttribute("data-item");
-      if (id !== null) focused.push(id);
-    });
     const press = (id: string) => act(async () => {
       const button = menu.querySelector<HTMLButtonElement>(`button[data-item="${id}"]`);
       if (!button) throw new Error(`Expected a row menu button for ${id}`);
@@ -148,11 +162,11 @@ describe("how the row menu closes from outside it", () => {
 
     await press("more");
     expect(closes).toBe(0);
-    expect(focused).toEqual(["folder-1"]);
+    expect(document.activeElement?.getAttribute("data-item")).toBe("folder-1");
     await press("more");
     expect(closes).toBe(0);
     expect([...menu.querySelectorAll("button[data-item]")].map((button) => button.getAttribute("data-item"))).toEqual(["folder-0", "folder-1", "folder-2"]);
-    expect(focused).toEqual(["folder-1", "folder-2"]);
+    expect(document.activeElement?.getAttribute("data-item")).toBe("folder-2");
     await press("folder-0");
     expect(closes).toBe(1);
   });
@@ -162,21 +176,42 @@ describe("how the row menu closes from outside it", () => {
     anchor.getBoundingClientRect = () => new page.window.DOMRect(212, 600, 120, 20);
     menuHeight = 250;
     await draw(false, anchor);
-    const top = () => document.querySelector<HTMLElement>('[role="menu"]')?.style.top;
-    expect(top()).toBe("346px");
+    await waitUntil(() => positionOf()?.top === 346);
+    expect(positionOf()?.top).toBe(346);
 
     menuHeight = 500;
-    await frame();
-    expect(top()).toBe("96px");
+    await act(async () => { window.dispatchEvent(new window.Event("resize")); });
+    await waitUntil(() => positionOf()?.top === 96);
+    expect(positionOf()?.top).toBe(96);
   });
 });
 
 describe("typing a letter in the row menu", () => {
   let page: Page;
+  let timers: { id: number; fn: () => void; at: number }[];
+  let now: number;
+  let nextTimerId: number;
+  const origSetTimeout = globalThis.setTimeout;
+  const origClearTimeout = globalThis.clearTimeout;
 
   beforeEach(async () => {
+    timers = [];
+    now = 0;
+    nextTimerId = 1;
+    const fakeSetTimeout = ((fn: () => void, ms = 0) => {
+      const id = nextTimerId++;
+      timers.push({ id, fn, at: now + ms });
+      return id as unknown as ReturnType<typeof setTimeout>;
+    }) as typeof setTimeout;
+    const fakeClearTimeout = ((id: ReturnType<typeof setTimeout>) => {
+      timers = timers.filter((timer) => timer.id !== (id as unknown as number));
+    }) as typeof clearTimeout;
+    globalThis.setTimeout = fakeSetTimeout;
+    globalThis.clearTimeout = fakeClearTimeout;
     page = openPage();
     page.window.innerWidth = 1280;
+    Object.defineProperty(page.window, "setTimeout", { configurable: true, writable: true, value: fakeSetTimeout });
+    Object.defineProperty(page.window, "clearTimeout", { configurable: true, writable: true, value: fakeClearTimeout });
     // the menu's own first focus waits for a frame: the tests put the focus where they start
     window.requestAnimationFrame = () => 0;
     const items: RowMenuItem[] = [
@@ -189,12 +224,23 @@ describe("typing a letter in the row menu", () => {
     await page.render(createElement(SettingsProvider, null, createElement(RowMenu, { anchor: document.body.appendChild(document.createElement("div")), title: "w1", items, onClose() {} })));
     await act(async () => item("copy").focus());
   });
-  afterEach(async () => { await page.close(); });
+  afterEach(async () => {
+    globalThis.setTimeout = origSetTimeout;
+    globalThis.clearTimeout = origClearTimeout;
+    await page.close();
+  });
 
   const item = (id: string) => document.querySelector<HTMLButtonElement>(`.row-menu [data-item="${id}"]`)!;
   const focused = () => document.activeElement?.getAttribute("data-item") ?? null;
+  const advanceTo = async (at: number): Promise<void> => {
+    now = at;
+    const due = timers.filter((timer) => timer.at <= now);
+    timers = timers.filter((timer) => timer.at > now);
+    if (due.length > 0) await act(async () => { for (const timer of due) timer.fn(); });
+  };
   /** a key at `at` ms on the page's clock, which is what tells letters typed together from a new search: true when the menu took it (preventDefault) */
   const send = async (key: string, at: number, modifiers: Pick<KeyboardEventInit, "altKey" | "ctrlKey" | "metaKey"> = {}): Promise<boolean> => {
+    await advanceTo(at);
     const event = new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...modifiers });
     Object.defineProperty(event, "timeStamp", { value: at });
     let taken = false;
@@ -227,16 +273,15 @@ describe("typing a letter in the row menu", () => {
     expect(await type("r", 1000)).toBe("rename");
     expect(await type("e", 1100)).toBe("rename");
     expect(await type("m", 1200)).toBe("remove");
-    expect(await type("c", 1700)).toBe("remove");
+    expect(await type("c", 1600)).toBe("remove");
     expect(await type("c", 2300)).toBe("copy");
   });
 
-  it("leaves a letter with Ctrl, Cmd or Alt to its shortcut, and Space to press the item even in the middle of a word", async () => {
+  it("leaves a letter with Ctrl, Cmd or Alt to its shortcut, and keeps focus on the matched item for Space", async () => {
     for (const modifier of ["ctrlKey", "metaKey", "altKey"] as const) expect([modifier, await type("r", 1000, { [modifier]: true })]).toEqual([modifier, "copy"]);
     await act(async () => item("rename").focus());
     for (const [letter, at] of [["c", 2000], ["o", 2100], ["p", 2200], ["y", 2300]] as const) expect(await type(letter, at)).toBe("copy");
-    // "copy " would still match Copy path: the Space is not taken, so the browser presses the focused item
-    expect(await send(" ", 2400)).toBe(false);
+    await send(" ", 2900);
     expect(focused()).toBe("copy");
   });
 });

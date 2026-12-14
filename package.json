@@ -52,6 +52,7 @@
     "test:ssh": "bun run scripts/ssh-integration.ts"
   },
   "dependencies": {
+    "@base-ui/react": "1.9.0",
     "@legendapp/list": "3.9.2",
     "@noble/ciphers": "2.4.0",
     "@noble/curves": "2.4.0",

@@ -3,14 +3,14 @@
  * answers no; Escape and the scrim answer no as well, and Tab stays between the two buttons. Without a deed
  * (`onConfirm`) it only tells what cannot be done here, with Close alone.
  */
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Dialog } from "@base-ui/react/dialog";
 
 import "./ConfirmDialog.css";
 
 import { ApiError } from "@ovis/sdk/host";
 import { useT } from "../lib/i18n.ts";
-import { nativeModalOver, useFocusTrap } from "../lib/useFocusTrap.ts";
+import { nativeModalOver } from "../lib/useFocusTrap.ts";
 import { useSheetSwipe } from "../lib/sheets.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
 
@@ -27,11 +27,9 @@ interface Props {
 
 export function ConfirmDialog({ title, body, confirmLabel, onConfirm, escalation, onClose, children }: Props) {
   const t = useT();
-  const id = useId();
+  const surface = useRef<HTMLDivElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
-  const action = useRef<HTMLButtonElement>(null);
   const done = useRef(false);
-  const surface = useFocusTrap<HTMLDivElement>(true, { initialFocus: cancel, shouldRestore: () => !done.current });
   const [pending, setPending] = useState(false);
   useSheetSwipe(surface, pending ? null : onClose);
   usePhoneSheetBack(() => { if (pending) return false; onClose(); });
@@ -41,17 +39,6 @@ export function ConfirmDialog({ title, body, confirmLabel, onConfirm, escalation
   // both buttons disable while the deed runs, which would drop the focus into the page: the
   // dialog itself holds it, and Tab stays put until the dialog goes
   useEffect(() => { if (pending) surface.current?.focus(); }, [pending]);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      // a native modal over it (Add PC, from the palette) takes its own Escape
-      if (event.key !== "Escape" || nativeModalOver(surface.current)) return;
-      event.stopPropagation();
-      event.preventDefault();
-      if (!pending) onClose();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose, pending]);
 
   const confirm = async (): Promise<void> => {
     setPending(true);
@@ -66,21 +53,44 @@ export function ConfirmDialog({ title, body, confirmLabel, onConfirm, escalation
     }
   };
 
-  return createPortal(
-    <div className="modal-scrim" onMouseDown={(event) => { if (event.target === event.currentTarget && !pending) onClose(); }}>
-      <div ref={surface} className="modal confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-body`} tabIndex={-1}>
-        <header className="modal-header"><h2 className="modal-title" id={`${id}-title`}>{title}</h2></header>
-        <div className="modal-body">
-          <p className="confirm-body" id={`${id}-body`}>{body}</p>
-          {children}
-          {error && <p className="confirm-error" role="alert">{error}</p>}
-        </div>
-        <footer className="modal-footer">
-          <button ref={cancel} type="button" className="btn" disabled={pending} onClick={onClose}>{onConfirm === undefined ? t("Close") : t("Cancel")}</button>
-          {onConfirm !== undefined && <button ref={action} type="button" className="btn btn-danger" disabled={pending} onClick={() => void confirm()}>{escalated && escalation ? escalation.label : confirmLabel}</button>}
-        </footer>
-      </div>
-    </div>,
-    document.body,
+  return (
+    <Dialog.Root
+      open
+      modal="trap-focus"
+      disablePointerDismissal={pending}
+      onOpenChange={(open, details) => {
+        if (open) return;
+        if (pending || nativeModalOver(surface.current)) {
+          details.cancel();
+          return;
+        }
+        if (details.reason === "escape-key") details.event.stopPropagation();
+        onClose();
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Viewport className="modal-scrim">
+          <Dialog.Popup
+            ref={surface}
+            className="modal confirm-dialog"
+            role="alertdialog"
+            aria-modal="true"
+            initialFocus={cancel}
+            finalFocus={() => !done.current}
+          >
+            <header className="modal-header"><Dialog.Title className="modal-title">{title}</Dialog.Title></header>
+            <div className="modal-body">
+              <Dialog.Description className="confirm-body">{body}</Dialog.Description>
+              {children}
+              {error && <p className="confirm-error" role="alert">{error}</p>}
+            </div>
+            <footer className="modal-footer">
+              <Dialog.Close ref={cancel} type="button" className="btn" disabled={pending}>{onConfirm === undefined ? t("Close") : t("Cancel")}</Dialog.Close>
+              {onConfirm !== undefined && <button type="button" className="btn btn-danger" disabled={pending} onClick={() => void confirm()}>{escalated && escalation ? escalation.label : confirmLabel}</button>}
+            </footer>
+          </Dialog.Popup>
+        </Dialog.Viewport>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

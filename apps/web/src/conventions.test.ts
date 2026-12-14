@@ -526,7 +526,7 @@ describe("polls that pause while the page is hidden", () => {
   });
 });
 
-const SURFACE = /(?<![[\w-])aria-modal=|<dialog\b|(?<![[\w-])role="(?:dialog|alertdialog|menu|listbox)"/;
+const SURFACE = /(?<![[\w-])aria-modal=|<dialog\b|(?<![[\w-])role="(?:dialog|alertdialog|menu|listbox)"|<(?:AlertDialog|Dialog|Menu)\.Popup\b/;
 const TAKES_PART = /\b(?:usePhoneSheetBack|useSheetHistory|recordSettings)\(/;
 
 function declarations(source: string): Array<{ name: string; code: string }> {

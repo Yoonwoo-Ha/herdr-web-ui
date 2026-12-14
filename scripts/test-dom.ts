@@ -39,5 +39,15 @@ plugin({
       }
       return { exports: module.exports as Record<string, unknown>, loader: "object" };
     });
+    // @base-ui/utils and @floating-ui/react-dom decide at load whether a document exists, turning layout effects
+    // into no-ops when components import before openPage() installs happy-dom.
+    build.onLoad({ filter: /[\\/]@base-ui[\\/]utils[\\/]useIsoLayoutEffect\.m?js$/ }, () => ({
+      contents: `import * as React from "react"; export const useIsoLayoutEffect = React.useLayoutEffect;`,
+      loader: "js",
+    }));
+    build.onLoad({ filter: /[\\/]@floating-ui[\\/]react-dom[\\/]dist[\\/]floating-ui\.react-dom\.(mjs|esm\.js)$/ }, ({ path }) => ({
+      contents: readFileSync(path, "utf8").replace("var isClient = typeof document !== 'undefined';", "var isClient = true;"),
+      loader: "js",
+    }));
   },
 });

@@ -3447,7 +3447,7 @@ button {
     animation: scrim-in var(--dur-sheet) var(--ease-out);
   }
 
-  .modal-scrim > * {
+  .modal-scrim > :not([data-base-ui-focus-guard]) {
     animation: sheet-in var(--dur-sheet) var(--ease-spring);
   }
 
@@ -3485,7 +3485,7 @@ button {
     animation: scrim-out var(--dur-sheet-out) var(--ease-out) forwards;
   }
 
-  .modal-scrim.is-leaving > * {
+  .modal-scrim.is-leaving > :not([data-base-ui-focus-guard]) {
     animation: sheet-out var(--dur-sheet-out) var(--ease-out) forwards;
   }
 }

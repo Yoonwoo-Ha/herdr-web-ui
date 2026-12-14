@@ -1,8 +1,11 @@
-.row-menu {
-  position: fixed;
+.row-menu-positioner {
   z-index: calc(var(--z-drawer) + 1);
+}
+
+.row-menu {
   min-width: var(--menu-w-sm);
   max-width: min(var(--menu-w), calc(100vw - var(--space-4)));
+  max-height: var(--available-height, calc(100dvh - var(--space-4)));
   overflow-y: auto;
 }
 
@@ -24,12 +27,14 @@
   text-align: right;
 }
 
+.row-menu-positioner.is-over-modal,
 .row-menu.is-over-modal,
 .modal-scrim.is-over-modal {
   z-index: calc(var(--z-modal) + 3);
 }
 
-.row-menu .menu-item:focus-visible {
+.row-menu .menu-item:focus-visible,
+.row-menu .menu-item[data-highlighted]:focus-visible {
   outline: var(--ring);
   outline-offset: calc(var(--ring-offset) * -1);
   background: var(--bg-hover);
