@@ -1,4 +1,4 @@
-import { agentSessionKey, OVIS_CLAUDE_SOURCE, OVIS_CODEX_SOURCE, sessionBinding } from "../../../packages/protocol/live-session.ts";
+import { agentSessionKey, OVIS_CLAUDE_SOURCE, sessionBinding } from "../../../packages/protocol/live-session.ts";
 import { agySelection } from "../panes/agy-selection.ts";
 import { withoutTrailingBreaks } from "../../../packages/protocol/launch-rules.ts";
 import { stripVTControlCharacters } from "node:util";
@@ -10,8 +10,10 @@ import { claudeGeneration, claudeWriteTarget, localClaude, selectedPane as paneG
 import { ovisWriter, type Writer, admitted, inputController } from "../terminal/input-ledger.ts";
 import { mirrorInput } from "../terminal/mirror-input.ts";
 import { closeMention } from "../agents/common/command-driver.ts";
+import { servedSelection } from "../approvals/codex.ts";
 import { capabilities } from "../runtime/capabilities.ts";
 import { agentDriver } from "../agents/agent-driver.ts";
+import { codexMessageSelection, confirmCodexMessage } from "../agents/codex/codex-send.ts";
 import { selectionCurrent } from "../panes/selection-current.ts";
 import { resolveAgent, typingRoots } from "../agents/common/pane-context.ts";
 import { paneAgentOf } from "../panes/pane-agent.ts";
@@ -180,12 +182,15 @@ async function paneRootsAs(pane: HerdrPane | undefined, kind: string): Promise<A
   return resolveAgent(pane, typingRoots(roots)).agent === kind ? roots : null;
 }
 
-export const pendingIdentity = (pane: HerdrPane): PendingIdentity => ({
-  agent: resolveAgent(pane).agent, terminalId: pane.terminal_id,
-  session: agentSessionKey(pane.agent_session),
-  codexSelection: pane.agent_session?.source === OVIS_CODEX_SOURCE ? pane.agent_session.selection : undefined,
-  claudeSelection: pane.agent_session?.source === OVIS_CLAUDE_SOURCE ? pane.agent_session.selection : undefined,
-});
+export function pendingIdentity(pane: HerdrPane): PendingIdentity {
+  const agent = resolveAgent(pane).agent;
+  return {
+    agent, terminalId: pane.terminal_id,
+    session: agentSessionKey(pane.agent_session),
+    codexSelection: agent === "codex" ? codexMessageSelection(pane) : undefined,
+    claudeSelection: pane.agent_session?.source === OVIS_CLAUDE_SOURCE ? pane.agent_session.selection : undefined,
+  };
+}
 
 export const pendingText = (text: string): string => {
   const written = withoutTrailingBreaks(text);
@@ -578,7 +583,20 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
     // agent.prompt asks the sender once more right before herdr is written to: it can be revoked, or switch
     // to watching, while the connection opens. Its refusal sends nothing, and nothing is typed instead.
     let refused: unknown;
+    let codexTarget: PendingIdentity | undefined;
+    const changedTarget = () => new HerdrError("pending_target_changed", "The pane changed. Check the agent session before sending.");
+    const currentCodex = (): boolean => {
+      if (!codexTarget || servedSelection(paneId)?.selection === codexTarget.codexSelection) return true;
+      refused = changedTarget();
+      return false;
+    };
+    const confirmTarget = async (): Promise<boolean> => {
+      if (!codexTarget || await confirmCodexMessage(paneId, codexTarget)) return currentCodex();
+      refused = changedTarget();
+      return false;
+    };
     const mayType = (): boolean => {
+      if (!currentCodex()) return false;
       try { authorize(); writeStarted = true; return true; } catch (error) { refused = error; return false; }
     };
     const refusal = (error: unknown): never => { throw refused ?? error; };
@@ -890,6 +908,7 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
           if (expectedTarget !== undefined) requireTarget(await paneGet(paneId));
           if (expectedTarget !== undefined && !nativeText.sessionBound) throw unsupported();
           const selected = pane;
+          if (identity?.codexSelection !== undefined && expectedTarget === undefined) codexTarget = identity;
           const viaData = await nativeText.send(pane, text, () => {
             try { inTime(); requireTarget(selected); } catch (error) { refused = error; return false; }
             return mayType() && inputController.liveRequest(paneId, writer);
@@ -975,7 +994,7 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
           }
           inTime();
           const sentAt = Date.now();
-          const confirm = agyTarget === undefined ? undefined : async () => {
+          const confirm = codexTarget ? confirmTarget : agyTarget === undefined ? undefined : async () => {
             if (agyTarget === await agySelection(paneId).catch(() => null)) return true;
             refused = new HerdrError("pending_target_changed", "The pane changed. Check the agent session before sending.");
             return false;
@@ -1022,7 +1041,7 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
       const shaped = await mirrorInput(closeMention(payload), async () => await terminalAttach() ? null : await paneAgentOf(paneId));
       const beforePaste = pickerAgent !== undefined && pickerAgent !== "codex" ? await freeAgentPicker(paneId, pickerAgent) : undefined;
       inTime();
-      await settlePaste(inputController.sendText(writer, paneId, shaped, { guard: mayType }).catch(firstWriteFailure));
+      await settlePaste(inputController.sendText(writer, paneId, shaped, { guard: mayType, confirm: codexTarget ? confirmTarget : undefined }).catch(firstWriteFailure));
       if (pickerAgent !== undefined) {
         try {
           if (pickerAgent === "codex") await freeCodexInput(paneId);
@@ -1041,7 +1060,7 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
       const sentAt = Date.now();
       try {
         authorize();
-        await inputController.sendKeys(writer, paneId, ["Enter"], { guard: mayType });
+        await inputController.sendKeys(writer, paneId, ["Enter"], { guard: mayType, confirm: codexTarget ? confirmTarget : undefined });
       } catch (error) {
         if (writer.kind === "ovis" && writer.confirmForeground) throw new HerdrError("submit_partial", FALLBACK_ENTER_WITHHELD_MESSAGE);
         refusal(error);

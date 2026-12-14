@@ -68,7 +68,9 @@ export function step(action: string, from: Vars, to: Vars): string | null {
     case "BeginConfirmation": return `the connected socket waits for confirmation to write ${what}`;
     case "CancelConfirmation": return `the write of ${what} stops without completing the request`;
     case "Paste": return `${what} is pasted into the terminal`;
-    case "DataUnsent": return `the agent's own server takes nothing of ${what}: it is typed as before`;
+    case "DataUnsent": return `the agent's own server takes nothing of ${what}, and still shows its thread: it is typed as before`;
+    case "DataChanged": return `the agent's own server no longer shows the thread ${what} is for: it is held, never typed`;
+    case "DataRefused": return `the agent refuses ${what} in words that prove it took nothing: it is held, never typed`;
     case "SubmitAsData": return `${what} is sent as data`;
     case "DataBusy": return `the agent's own server says a turn runs: ${what} waits behind that turn's end`;
     case "DataUnanswered": return to.lane.m === "none" ? `no answer comes for ${what}: it is kept, not confirmed` : `no answer comes for ${what}, and it is typed instead`;

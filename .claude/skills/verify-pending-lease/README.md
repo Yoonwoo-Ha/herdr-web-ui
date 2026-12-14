@@ -18,7 +18,7 @@ checker.
 | `NoTypingAfterLeaseLoss` | Nothing of a message is pasted or entered after the connection it waits on left the pane, closed, switched to watching or lost the terminal's attach, also when that connection has come back since. For a first message, the attach restarting ends the send under way, not the message's turn: its page may type it at a later try. | The message is typed with nobody there who asked for it. |
 | `ConfirmationHonored` | When a connected socket write asks for asynchronous confirmation, it must receive a positive answer before writing. A positive answer does not replace the live synchronous lease check. | A refused request still reaches the terminal. |
 | `FirstMessageOnlyByItsPage` | A first message is typed on its own only through the page that sent the create request, and never once that page has left the pane, closed or switched to watching since the request came, also while the workspace was made and the agent launched. | Another device, or a page that returned, types it unasked. |
-| `TypedAtMostOnce` | A message is pasted once and gets one Enter of its own, whatever fails in between. One that went to the agent as data (Codex's `turn/steer` or `turn/start`) has had both: it is never typed as well, also when no answer to it came. (The keys a Send now presses after that Enter, Codex's Escape, agy's alt+m and Grok's second Enter, are not counted.) | The agent gets the message twice, or a half-typed message is typed again behind itself. |
+| `TypedAtMostOnce` | A message is pasted once and gets one Enter of its own, whatever fails in between. One that went to the agent as data (Codex's `turn/steer` or `turn/start`) has had both: it is never typed as well, also when no answer to it came. A definitive steer refusal cancels the assumed delivery. Ovis holds the queued followers before it settles the refused message as held. (The keys a Send now presses after that Enter, Codex's Escape, agy's alt+m and Grok's second Enter, are not counted.) | The agent gets the message twice, or a half-typed message is typed again behind itself. |
 | `FirstMessageHeldOncePageLeft` | A first message whose page left is held, not left waiting. | The pane's other queued messages wait behind it for ever. |
 | `LostLeaseStaysHeld` | A queued message whose sender left is held: its row never says it still waits for the agent's turn. | The row looks armed when it is not. |
 | `QueueWaitsForToldTurnEnd` | While the queue waits for a turn's end the agent itself tells (a Codex on the server Ovis started: `turn/completed` for the turn `turn/start` answered with, or for one that server says the thread runs), it types nothing on its own: no queued message, and none sent to the queue and typed at once. A Send now is the user's own. | The next message is typed into the turn the one before it started. |
@@ -76,9 +76,10 @@ differently, say so to the maintainer first.
   attachment, connection and authority changes can interleave there. The result and the **current**
   lease must both allow the write. A timeout or close during the await ends the attempt; a late
   completion cannot write (`settled`). An overlapping drain cannot start a second check (`writing`).
-- **Socket boundary.** Pending sends currently supply the synchronous guard only. The model also
-  permits optional confirmation before any paste, Enter or follow-up key, as supported by those
-  same wrappers. A complete newline-terminated frame is one modeled write; a partial frame cannot
+- **Socket boundary.** Pending Codex sends confirm the original thread before a paste, Enter or
+  follow-up key. Each write also checks the current selection and lease synchronously.
+  The model checks the ordering of confirmation and the guard. The host tests check thread identity.
+  A complete newline-terminated frame is one modeled write. A partial frame cannot
   be acted on. Every drain repeats the same checks. A cut-short frame may leave delivery uncertain.
   The model does not simulate byte offsets or the agent's editor. The backpressure and zero-byte
   refusal cases run on real fixture sockets in `apps/host/herdr/rpc-write.test.ts`.
@@ -94,7 +95,9 @@ differently, say so to the maintainer first.
   tells (`turnWait`, beside `toldTurn`, which says that the agent runs such a turn whatever the queue registered), which may be told, or become untellable, at any time. Every send may ask the
   agent's data channel, whatever agent it is, and get any of its answers: nothing went, it went
   and was taken, it went and was taken as a turn whose end will be told, it went with no answer,
-  or the agent's own server says a turn runs. Every check on the agent (its process, session,
+  the agent's own server says a turn runs, it no longer shows the thread the message is for (held,
+  never typed), or a Send now's steer went and was refused in words that prove nothing was taken
+  (held, never typed). Every check on the agent (its process, session,
   screen) is a refusal that may come at any time. A mirrored pane may restart like a pty. These
   add orders the code cannot take, so a pass still holds for the code.
 - **Folded into another step.** The keys a Send now presses before its paste to empty Claude's

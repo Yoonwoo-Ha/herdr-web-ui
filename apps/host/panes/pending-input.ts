@@ -5,8 +5,8 @@ export interface PendingIdentity {
   agent: string | null;
   terminalId: string;
   session: string | null;
-  /** Once observed, losing the host's selection also invalidates a queued send. */
-  codexSelection?: string | undefined;
+  /** Undefined is unbound, null an unproven binding. A known selection never follows a new thread. */
+  codexSelection?: string | null | undefined;
   agySelection?: string | undefined;
   readonly claudeSelection?: string | undefined;
   pendingTarget?: string | undefined;

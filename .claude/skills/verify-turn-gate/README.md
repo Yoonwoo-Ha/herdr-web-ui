@@ -132,7 +132,10 @@ old delivery leases. It does not count a replacement as evidence that a turn fin
   then gone or uncertain, and no step sends that copy again), a row's fault and times. A new step
   that reads one of these must save it.
 - **After `committing`.** A send that fails after its paste is settled uncertain (`wrote` in
-  `dispatchPendingText`). A change that settles it any other way is a new step.
+  `dispatchPendingText`). A Codex steer can also fail after the write. While Ovis waits for a
+  reply, a turn can end, a status can arrive, a page can leave or the pane can move. If Codex
+  confirms that it took nothing, Ovis calls `holdQueued` on the original pane and settles the
+  refused message as held. A lost reply leaves the message uncertain.
 - **The agent and herdr, in the `turns-*` runs.** The agent is at rest or on a turn, and may stop
   to ask. An Enter that reaches it at rest starts a turn; one that reaches it at work joins that
   turn; Codex shows a Send now's Enter in its steering panel until it takes it into the turn or
@@ -145,7 +148,8 @@ old delivery leases. It does not count a replacement as evidence that a turn fin
   the agent is at rest, with no status event still on its way at that commit, and its answer comes
   in a later step, or never. On a turn it takes nothing and says so. It tells the end of the turn the
   queue waits behind only once the agent has ended that turn, and its connection can end at any
-  time before. Where it answers neither, the message is typed as in every other run, so these runs
+  time before. If the host loses proof of the target before turn/start, it refuses the immediate
+  submit or holds the pending message. A proven target can still fall back to typing, so these runs
   ask the rules with both ways of sending. They ask with two messages and no stop to ask.
 - **Left out of the main runs because a rule breaks with it.** What `finding-late-status-events`
   puts back: a status event still on its way at a read of the pane (the snapshot is then ahead of

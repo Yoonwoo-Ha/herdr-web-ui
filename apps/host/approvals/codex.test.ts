@@ -12,6 +12,13 @@ import * as wire from "./codex-server-wire.ts";
 import { CodexServers } from "./codex-servers.ts";
 import { prepareCodexShellLaunch } from "./codex-shell.ts";
 import * as rollout from "../agents/codex/codex.ts";
+import * as pi from "../agents/pi/pi.ts";
+import { createSubmitText } from "../core/composer.ts";
+import * as runtime from "../herdr/runtime-select.ts";
+import { connectionData, type Client } from "../core/connections.ts";
+import { createPendingDelivery } from "../core/pending.ts";
+import * as processStart from "../platform/process-start.ts";
+import * as commandSends from "../panes/command-sends.ts";
 import { ConversationMonitor } from "../panes/conversation-monitor.ts";
 import { paneConversation } from "../panes/conversation.ts";
 import { parsePrompt } from "../dialogs/live.ts";
@@ -648,8 +655,10 @@ describe("Ovis on the pane's Codex server", () => {
     servers.foreground("w1:p1", 123, argv);
     expect((await servers.conversations("w1:p1", argv))).toEqual([{ threadId: "two", path: "two.jsonl", running: false }]);
     expect(servedSelection("w1:p1")?.threadId).toBe("two");
+    expect(await servedTurn("w1:p1", "two", "stay here", crypto.randomUUID(), () => false)).toBe("unsent");
     viewer.request(JSON.stringify({ method: "thread/resume", id: 2, params: { threadId: "one" } }));
     expect(servedSelection("w1:p1")).toBeNull();
+    expect(await servedTurn("w1:p1", "two", "stay here", crypto.randomUUID(), () => false)).toBe("changed");
     expect(await servers.conversations("w1:p1", argv)).toBe("unknown");
   });
 
@@ -683,12 +692,14 @@ describe("Ovis on the pane's Codex server", () => {
   });
 
   it("does not publish an initial guess or rotate on a duplicate notification or a subagent turn", async () => {
-    const { codex, servers } = launched("0.177.3", ["t1"]);
+    const { codex, servers, program } = launched("0.177.3", ["t1"]);
     codex.resumeWith("t1", { id: "t1", status: { type: "idle" } });
     await codex.next(message => message["method"] === "thread/resume");
     await read(codex);
     expect(servedStatus("w1:p1")?.threadId).toBe("t1");
     expect(servedSelection("w1:p1")).toBeNull();
+    expect(servedStatus("w1:p1", "message")).toBeNull();
+    expect(servers.steerTarget("w1:p1", ["codex", "--remote", `unix://${join(dirname(program), "codex.sock")}`])).toBeNull();
     codex.send({ method: "turn/started", params: { threadId: "t1", turn: { id: "u" } } });
     await read(codex);
     const original = servedSelection("w1:p1");
@@ -945,6 +956,262 @@ describe("Ovis on the pane's Codex server", () => {
   const request = (codex: ReturnType<typeof codexServer>, method: string) => codex.next((message) => message["method"] === method);
   const idle = (codex: ReturnType<typeof codexServer>) => codex.send({ method: "thread/status/changed", params: { threadId: "t1", status: { type: "idle" } } });
 
+  it.each([
+    { when: "before drain", change: "disconnect", kind: "id" },
+    { when: "before drain", change: "switch", kind: "path" },
+    { when: "after list", change: "disconnect", kind: "path" },
+    { when: "after list", change: "switch", kind: "id" },
+    { when: "after list", change: "return", kind: "id" },
+    { when: "confirm paste", change: "silent load", kind: "id" },
+    { when: "confirm Enter", change: "silent load", kind: "path" },
+    { when: "before paste", change: "switch", kind: "path" },
+    { when: "before Enter", change: "disconnect", kind: "id" },
+    { when: "at list", change: "second loaded", kind: "id" },
+    { when: "after list", change: "none", kind: "path" },
+  ])("keeps queued text on its herdr:codex $kind target after $change $when", async ({ when, change, kind }) => {
+    const paneId = "w1:p1", loaded = ["t1"];
+    const { codex, servers, program } = launched("0.177.4", loaded);
+    await running(codex);
+    codex.send({ method: "turn/started", params: { threadId: "t1", turn: { id: "u" } } });
+    await read(codex);
+    const argv = ["codex", "--remote", `unix://${join(dirname(program), "codex.sock")}`];
+    servers.foreground(paneId, 41001, argv);
+    expect(servedSelection(paneId)?.threadId).toBe("t1");
+
+    // Herdr keeps reporting the original session and PID across every switch.
+    const session = { agent: "codex", source: "herdr:codex", kind, value: kind === "id" ? "t1" : join(dirname(program), "rollout-t1.jsonl") };
+    const pane: HerdrPane = { pane_id: paneId, terminal_id: paneId, workspace_id: "w1", tab_id: "w1:t1", agent: "codex",
+      agent_status: "working", agent_session: session, focused: true, revision: 0 };
+    let changed = false;
+    const changeTarget = async () => {
+      changed = true;
+      if (change === "disconnect") {
+        const closed = Promise.withResolvers<void>();
+        const stop = onServedStatus(id => { if (id === paneId && !servedSelection(id)) closed.resolve(); });
+        try { codex.drop(); await closed.promise; } finally { stop(); }
+      } else {
+        for (const id of change === "return" ? ["t2", "t1"] : ["t2"]) {
+          loaded[0] = id;
+          codex.send({ method: "thread/started", params: { thread: { id, status: { type: "idle" } } } });
+          await read(codex);
+        }
+      }
+    };
+    const writes: string[] = [];
+    const write = async (data: string, guard?: () => boolean, confirm?: () => Promise<boolean>) => {
+      const step = data === "Enter" ? "Enter" : "paste";
+      if (when === `confirm ${step}`) { loaded.push("t2"); changed = true; }
+      const confirmed = !confirm || await confirm();
+      if (when === `before ${step}`) await changeTarget();
+      if (!confirmed || (guard && !guard())) throw new herdr.HerdrError("cancelled", "stale target");
+      writes.push(data);
+      pane.agent_status = "idle";
+    };
+    let steerAt = Infinity;
+    const spies = [
+      spyOn(processStart, "processStartedAtAsync").mockResolvedValue(1000),
+      spyOn(rollout, "paneCodexHomePlaced").mockResolvedValue({ home: dirname(program), placed: false }),
+      spyOn(commandSends, "noteSubmitted").mockImplementation(() => {}),
+      spyOn(herdr, "paneGet").mockImplementation(async () => ({ ...pane })),
+      spyOn(herdr, "paneProcessInfo").mockResolvedValue({ pane_id: paneId, shell_pid: 41000, foreground_processes: [{ pid: 41001, name: "codex", argv }] }),
+      spyOn(herdr, "paneRead").mockImplementation(async () => {
+        // End-of-turn fallback does a fresh screen read after the steer target's loaded list.
+        if (when === "after list" && change !== "none" && !changed && codex.received.slice(steerAt).some(m => m["method"] === "thread/loaded/list")) await changeTarget();
+        return { text: "› Ask Codex to do anything\n" } as Awaited<ReturnType<typeof herdr.paneRead>>;
+      }),
+      spyOn(herdr, "paneSendText").mockImplementation((_pane, text, _socket, guard, confirm) => write(text, guard, confirm)),
+      spyOn(herdr, "paneSendKeys").mockImplementation((_pane, keys, _socket, guard, confirm) => write(keys.join(","), guard, confirm)),
+    ];
+    cleanups.push(() => { for (const spy of spies) spy.mockRestore(); });
+    const page: Client = { data: connectionData({ deviceId: undefined, readOnly: false }), readyState: WebSocket.OPEN,
+      getBufferedAmount: () => 0, send: () => 1, close: () => {} };
+    page.data.attached.set(paneId, { keepSize: false });
+    let tail: Promise<unknown> = Promise.resolve();
+    const delivery = createPendingDelivery({
+      options: { submitDelayMs: 0, codexServers: servers }, clients: new Set([page]), attachments: new Map(), lastTyped: new Map(),
+      serialize: (_pane, run) => { const next = tail.then(run); tail = next; return next; },
+      sight: () => ({ origin: page, pty: pane, claim: page, write: () => {}, facts: () => ({ attached: true, origin: true, sameAttachment: true,
+        samePty: true, sameClaim: true, claimed: true, member: true, ready: true, held: false, currentHeld: false, mirror: false, cols: 80 }) }),
+      authorizeSocket: () => {}, submitText: async () => { throw new Error("unexpected immediate send"); },
+      clientSnapshot: async () => ({ protocol: 1, version: "test", workspaces: [], tabs: [], layouts: [], agents: [], panes: [{ ...pane }] }),
+      omo: { sessionOf: () => null }, SUBMIT_DEADLINE_MS: 45_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
+    });
+    const text = "for original only";
+    await delivery.pendingFrames.submit(page, { type: "submit", id: 1, pane_id: paneId, text, payload: text, delivery: "queue" });
+    const [row] = delivery.pending.list(page, paneId);
+    expect(row?.state).toBe("queued");
+    codex.send({ method: "turn/completed", params: { threadId: "t1", turn: { id: "u", status: "completed" } } });
+    await read(codex);
+    if (when === "before drain") {
+      await changeTarget();
+      pane.agent_status = "idle";
+      delivery.pending.status(paneId, "idle");
+      delivery.drainPending(paneId);
+      await tail;
+    } else {
+      if (change === "second loaded") loaded.push("t2");
+      steerAt = codex.received.length;
+      await delivery.pendingFrames["pending-action"](page, { type: "pending-action", id: 2, pane_id: paneId, pending_id: row!.id, action: "steer" });
+    }
+    if (change !== "none" && change !== "second loaded") expect(changed).toBe(true);
+    expect(codex.received.filter(m => m["method"] === "turn/steer" || m["method"] === "turn/start")).toEqual([]);
+    const paste = `\u001b[200~${text}\u001b[201~`;
+    if (change === "none") {
+      expect(writes).toEqual([paste, "Enter"]);
+      expect(delivery.pending.list(page, paneId)).toEqual([]);
+    } else {
+      const pasted = when.endsWith("Enter");
+      expect(writes).toEqual(pasted ? [paste] : []);
+      expect(delivery.pending.list(page, paneId)).toMatchObject([{ id: row!.id, text, state: pasted ? "uncertain" : "held",
+        error: { code: pasted ? "submit_changed" : "pending_target_changed" } }]);
+    }
+  });
+
+  it.each([
+    { route: "queue", at: "stable", expected: ["t1:paste", "t1:Enter"] },
+    { route: "queue", at: "paste", expected: [] },
+    { route: "queue", at: "disconnect", expected: [] },
+    { route: "queue", at: "Enter", expected: ["t1:paste"] },
+    { route: "Send now", at: "paste", expected: [] },
+    { route: "Send now", at: "Enter", expected: ["t1:paste"] },
+    { route: "Send now", at: "Escape", expected: ["t1:paste", "t1:Enter"] },
+    { route: "immediate", at: "stable", expected: ["t1:prompt"] },
+    { route: "immediate", at: "prompt", expected: [] },
+    { route: "immediate", at: "paste", expected: [] },
+    { route: "immediate", at: "Enter", expected: ["t1:paste"] },
+  ])("rechecks the Codex selection after the final foreground read ($route, $at)", async ({ route, at, expected }) => {
+    const paneId = "w1:p1", loaded = ["t1"];
+    const { codex, servers, program } = launched("0.177.4", loaded);
+    await running(codex);
+    codex.send({ method: "turn/started", params: { threadId: "t1", turn: { id: "u" } } });
+    await read(codex);
+    const argv = ["codex", "--remote", `unix://${join(dirname(program), "codex.sock")}`];
+    servers.foreground(paneId, 41001, argv);
+    expect(servedSelection(paneId)?.threadId).toBe("t1");
+
+    let status = "working", active = "", changed = false;
+    const pane = (): HerdrPane => {
+      const selected = servedSelection(paneId);
+      return { pane_id: paneId, terminal_id: paneId, workspace_id: "w1", tab_id: "w1:t1", agent: "codex",
+        agent_status: status, focused: true, revision: 0, agent_session: selected && {
+          agent: "codex", source: "ovis:codex", kind: "id", value: selected.threadId, selection: selected.selection,
+        } };
+    };
+    const writes: string[] = [];
+    const address = join(root(), "herdr.sock");
+    const previous = process.env.HERDR_SOCKET;
+    const listener = Bun.listen<string>({ unix: address, socket: {
+      open(socket) { socket.data = ""; },
+      data(socket, chunk) {
+        socket.data += chunk.toString();
+        if (!socket.data.includes("\n")) return;
+        const { id, method, params } = JSON.parse(socket.data) as { id: string; method: string; params: { keys?: string[] } };
+        active = "";
+        if (method === "agent.prompt" && (at === "paste" || at === "Enter")) {
+          socket.end(JSON.stringify({ id, error: { code: "agent_not_ready", message: "force fallback" } }) + "\n");
+          return;
+        }
+        const action = method === "agent.prompt" ? "prompt" : method === "pane.send_text" ? "paste" : params.keys?.join(",");
+        writes.push(`${servedSelection(paneId)?.threadId ?? "none"}:${action}`);
+        if (at !== "Escape") status = "idle";
+        socket.end(JSON.stringify({ id, result: {} }) + "\n");
+      },
+    } });
+    process.env.HERDR_SOCKET = address;
+    const discovery = Promise.withResolvers<null>();
+    const call = runtime.callRuntime;
+    const spies = [
+      spyOn(pi, "piTranscriptPath").mockReturnValue(discovery.promise),
+      spyOn(processStart, "processStartedAtAsync").mockResolvedValue(1000),
+      spyOn(rollout, "paneCodexHomePlaced").mockResolvedValue({ home: dirname(program), placed: false }),
+      spyOn(commandSends, "noteSubmitted").mockImplementation(() => {}),
+      spyOn(herdr, "paneGet").mockImplementation(async () => pane()),
+      spyOn(herdr, "paneProcessInfo").mockResolvedValue({ pane_id: paneId, shell_pid: 41000, foreground_processes: [{ pid: 41001, name: "codex", argv }] }),
+      spyOn(herdr, "paneRead").mockImplementation(async () => ({
+        text: at === "Escape" && writes.length === 2
+          ? "• Working (2s • esc to interrupt)\n• Messages to be submitted after next tool call (press esc to interrupt and send immediately)\n  ↳ for original only\n› Ask Codex to do anything\n"
+          : "› Ask Codex to do anything\n",
+      }) as Awaited<ReturnType<typeof herdr.paneRead>>),
+      // Observe the connection. The real socket runs confirmation, guard and write without a test callback between them.
+      spyOn(runtime, "callRuntime").mockImplementation((...args) => {
+        const connected = args[7];
+        args[7] = () => {
+          connected();
+          if (args[0] !== address) return;
+          active = args[2] === "agent.prompt" ? "prompt" : args[2] === "pane.send_text" ? "paste" : writes.length === 2 ? "Escape" : "Enter";
+        };
+        return call(...args);
+      }),
+    ];
+    cleanups.push(() => {
+      discovery.resolve(null);
+      for (const spy of spies) spy.mockRestore();
+      listener.stop(true);
+      if (previous === undefined) delete process.env.HERDR_SOCKET;
+      else process.env.HERDR_SOCKET = previous;
+    });
+
+    const replies: Message[] = [];
+    const page: Client = { data: connectionData({ deviceId: undefined, readOnly: false }), readyState: WebSocket.OPEN,
+      getBufferedAmount: () => 0, send: value => { replies.push(JSON.parse(value) as Message); return 1; }, close: () => {} };
+    page.data.attached.set(paneId, { keepSize: false });
+    let tail: Promise<unknown> = Promise.resolve();
+    const common = { options: { submitDelayMs: 0, codexServers: servers }, attachments: new Map(), lastTyped: new Map(),
+      SUBMIT_DEADLINE_MS: 45_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0 };
+    const delivery = createPendingDelivery({
+      ...common, clients: new Set([page]), authorizeSocket: () => {}, omo: { sessionOf: () => null },
+      submitText: createSubmitText({ ...common, terminalAttach: async () => true, DRAFT_CLEAR_WAIT_MS: 0, DRAFT_CLEAR_POLL_MS: 1 }),
+      serialize: (_pane, run) => { const next = tail.then(run); tail = next; return next; },
+      sight: () => ({ origin: page, pty: pane, claim: page, write: () => {}, facts: () => ({ attached: true, origin: true, sameAttachment: true,
+        samePty: true, sameClaim: true, claimed: true, member: true, ready: true, held: false, currentHeld: false, mirror: false, cols: 80 }) }),
+      clientSnapshot: async () => {
+        if (!changed && active === (at === "disconnect" ? "paste" : at)) {
+          changed = true;
+          if (at === "disconnect") {
+            const closed = Promise.withResolvers<void>();
+            const stop = onServedStatus(id => { if (id === paneId && !servedSelection(id)) closed.resolve(); });
+            try { codex.drop(); await closed.promise; } finally { stop(); }
+          } else {
+            loaded.push("t2");
+            codex.send({ method: "thread/started", params: { thread: { id: "t2", status: { type: "idle" } } } });
+            await read(codex);
+          }
+        }
+        return { protocol: 1, version: "test", workspaces: [], tabs: [], layouts: [], agents: [], panes: [pane()] };
+      },
+    });
+    const immediate = route === "immediate";
+    const text = route === "queue" ? "for original only /tmp/probe.png" : "for original only";
+    await delivery.pendingFrames.submit(page, { type: "submit", id: 1, pane_id: paneId, text, payload: text, delivery: immediate ? "immediate" : "queue" });
+    discovery.resolve(null);
+    if (!immediate) {
+      const [row] = delivery.pending.list(page, paneId);
+      expect(row?.state).toBe("queued");
+      codex.send({ method: "turn/completed", params: { threadId: "t1", turn: { id: "u", status: "completed" } } });
+      await read(codex);
+      if (route === "Send now") {
+        await delivery.pendingFrames["pending-action"](page, { type: "pending-action", id: 2, pane_id: paneId, pending_id: row!.id, action: "steer" });
+      } else {
+        status = "idle";
+        delivery.pending.status(paneId, "idle");
+        delivery.drainPending(paneId);
+        await tail;
+      }
+    }
+    expect(changed).toBe(at !== "stable");
+    expect(codex.received.filter(m => m["method"] === "turn/steer" || m["method"] === "turn/start")).toEqual([]);
+    expect(writes).toEqual([...expected]);
+    if (immediate) {
+      const reply = replies.find(frame => frame["type"] === "submit-result");
+      expect(reply).toMatchObject(at === "stable" ? { ok: true }
+        : { ok: false, code: at === "Enter" ? "submit_partial" : "pending_target_changed" });
+    } else {
+      const rows = delivery.pending.list(page, paneId);
+      if (at === "stable") expect(rows).toEqual([]);
+      else expect(rows).toMatchObject([{ state: expected.length ? "uncertain" : "held" }]);
+    }
+  });
+
   it.each(["other thread loaded during pane checks", "parent with a loaded subagent"])("checks the steer target at the write: %s", async (scenario) => {
     const loaded = ["t1"];
     const { codex, servers, program } = launched("0.171.0", loaded);
@@ -983,6 +1250,51 @@ describe("Ovis on the pane's Codex server", () => {
     if (reply === "lost reply") codex.drop();
     else codex.send({ id: steer.id, result: { turnId: reply === "matching reply" ? "turn" : "other" } });
     expect(await result).toBe(reply === "matching reply" ? "accepted" : "unknown");
+  });
+
+  it.each<[string, "changed" | "unknown"]>([
+    ["expected active turn id `turn` but found `turn-b`", "changed"],
+    ["no active turn to steer", "changed"],
+    ["failed to steer turn: internal", "unknown"],
+    ["no active turn to steer: internal", "unknown"],
+    ["expected active turn id missing from response", "unknown"],
+    ["expected active turn id `other` but found `turn-b`", "unknown"],
+    ["expected active turn id `turn` but found `turn`", "unknown"],
+    ["expected active turn id `turn` but found ``", "unknown"],
+    ["expected active turn id `turn` but found `turn-b` and failed", "unknown"],
+  ])("distinguishes a refused steer from an unconfirmed one: %s", async (message, outcome) => {
+    const { codex, servers, program } = launched("0.177.4", ["t1"]);
+    await running(codex);
+    codex.send({ method: "turn/started", params: { threadId: "t1", turn: { id: "turn" } } });
+    await read(codex);
+    const target = servers.steerTarget("w1:p1", ["codex", "--remote", `unix://${join(dirname(program), "codex.sock")}`])!;
+    const result = target.send("late", crypto.randomUUID(), async () => {}, () => {});
+    const steer = await request(codex, "turn/steer");
+    codex.send({ id: steer.id, error: { code: -32600, message } });
+    expect(await result).toBe(outcome);
+  });
+
+  it.each(["connection closed", "only original loaded", "another loaded", "another selected"])("checks a captured steer target after the turn ends: %s", async scenario => {
+    const loaded = ["t1"];
+    const { codex, servers, program } = launched("0.177.4", loaded);
+    await running(codex);
+    codex.send({ method: "turn/started", params: { threadId: "t1", turn: { id: "turn" } } });
+    await read(codex);
+    const target = servers.steerTarget("w1:p1", ["codex", "--remote", `unix://${join(dirname(program), "codex.sock")}`])!;
+    if (scenario === "connection closed") {
+      const turn = await servedTurn("w1:p1", "t1", "x", crypto.randomUUID(), () => false);
+      if (typeof turn === "string") throw new Error(`no running turn: ${turn}`);
+      codex.drop();
+      expect(await turn.over).toBe(false);
+    } else {
+      codex.send({ method: "turn/completed", params: { threadId: "t1", turn: { id: "turn", status: "completed" } } });
+      if (scenario === "another loaded") loaded.push("t2");
+      if (scenario === "another selected") codex.send({ method: "thread/started", params: { thread: { id: "t2" } } });
+      await read(codex);
+    }
+    const result = await target.send("late", crypto.randomUUID(), async () => {}, () => { throw new Error("unexpected write"); });
+    expect(result).toBe(scenario === "only original loaded" ? "unsent" : "changed");
+    expect(codex.received.some(message => message["method"] === "turn/steer")).toBe(false);
   });
 
   describe("a chat message as a new turn of the pane's own thread", () => {
@@ -1103,10 +1415,10 @@ describe("Ovis on the pane's Codex server", () => {
       expect(servedWaitsOnNone("w1:p1")).toBe(false);
     });
 
-    it.each(["another thread is loaded", "the sender may no longer write"])("sends nothing when %s", async (scenario) => {
+    it.each<[string, "changed" | "unsent"]>([["another thread is loaded", "changed"], ["the sender may no longer write", "unsent"]])("sends nothing when %s", async (scenario, outcome) => {
       const codex = await atRest(scenario === "another thread is loaded" ? [THREAD, "other"] : [THREAD]);
       const sent = send(() => scenario !== "the sender may no longer write");
-      expect(await sent).toBe("unsent");
+      expect(await sent).toBe(outcome);
       expect(codex.received.some((message) => message["method"] === "turn/start")).toBe(false);
     });
 
@@ -1206,9 +1518,31 @@ describe("Ovis on the pane's Codex server", () => {
       expect(await turn.over).toBe(true);
     });
 
-    it("names no running turn of a thread the TUI may have left for another one it loaded", async () => {
+    it("holds a send when a second main thread is loaded while the first runs", async () => {
       const codex = await atRest([THREAD, "other"]);
       codex.send(begins("u1"));
+      await read(codex);
+      expect(await send()).toBe("changed");
+      expect(codex.received.filter((message) => message["method"] === "turn/start")).toHaveLength(0);
+    });
+
+    it.each(["the connection ends", "the thread changes"])("holds a bound message if %s before turn/start", async scenario => {
+      const codex = await atRest();
+      if (scenario === "the connection ends") {
+        codex.drop();
+        await codex.closed;
+      } else {
+        codex.send({ method: "thread/started", params: { thread: { id: "other" } } });
+        await read(codex);
+      }
+      let asked = false;
+      expect(await send(() => { asked = true; return true; })).toBe("changed");
+      expect(asked).toBe(false);
+    });
+
+    it("allows a typed fallback on its own thread while a question waits", async () => {
+      const codex = await atRest();
+      codex.send({ id: 41, method: "item/tool/requestUserInput", params: { threadId: THREAD, turnId: "u1", itemId: "i", isBlocking: true, questions: [{ id: "q", header: "Q", question: "Which?", options: null }] } });
       await read(codex);
       expect(await send()).toBe("unsent");
     });

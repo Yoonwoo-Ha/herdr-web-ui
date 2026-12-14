@@ -447,8 +447,7 @@ RefusedForGood ==
   /\ Typing
   /\ Settle("held") /\ Quiet
 
-\* a refusal before anything was typed that holds every message of the pane with it: Codex's own screen (unannounced)
-\* on an automatic send, or Codex's app server reporting changed loaded threads on a Send now
+\* Codex's own screen on an automatic send: settle, then holdPane (dispatchPending)
 RefusedHoldPane ==
   /\ Typing
   /\ LET s1 == [st EXCEPT ![lane.m] = IF lane.direct THEN "none" ELSE "held"]
@@ -505,13 +504,34 @@ Paste(ok) ==
   /\ lane' = [lane EXCEPT !.pc = "pasted"]
   /\ Write(ok) /\ Wrote /\ UNCHANGED enters
 
-\* The agent's data channel is asked before anything is typed, once per send: Codex's
-\* app-server `turn/steer` (`writing`) or `turn/start` (sendCodexTextAsData `mayWrite`). It took nothing (no
-\* connection, another thread loaded, a question waiting): the message is typed as before
+\* No binding, or the thread is still proven but cannot take this request (a question or a completed turn).
 DataUnsent ==
   /\ Typing /\ lane.data = "untried"
   /\ lane' = [lane EXCEPT !.data = "unsent"]
   /\ UNCHANGED <<terminal, conn, mode, st, fl, leases, order, first, req, turnWait, toldTurn, armed, pageOk, laneIntact, reqIntact, counts>>
+
+\* pending-dispatch.ts: holdQueued skips the in-flight row. dispatchPending settles that row held.
+HoldSteer ==
+  /\ LET queued == [m \in Msgs |-> IF ~fl[m] /\ st[m] = "queued" THEN "held" ELSE st[m]]
+     IN st' = [queued EXCEPT ![lane.m] = "held"]
+  /\ fl' = [fl EXCEPT ![lane.m] = FALSE]
+  /\ Free
+
+\* The server no longer proves the target before the write. A Send now at rest uses turn/start too.
+DataChanged ==
+  /\ Typing /\ lane.data = "untried"
+  /\ \/ Settle("held")
+     \/ (~lane.auto /\ ~lane.direct /\ HoldSteer)
+  /\ Quiet
+
+\* A written turn/steer was definitively refused. Keep the write checks, undo only its assumed delivery.
+DataRefused ==
+  /\ lane.m # "none" /\ lane.pc = "entered" /\ lane.data = "sent" /\ ~lane.auto /\ ~lane.direct /\ ~lane.extra
+  /\ HoldSteer
+  /\ pastes' = [pastes EXCEPT ![lane.m] = @ - 1]
+  /\ enters' = [enters EXCEPT ![lane.m] = @ - 1]
+  /\ UNCHANGED <<terminal, conn, mode, lease, reqLease, order, first, req, turnWait, toldTurn, armed, pageOk, reqIntact,
+                 typedAfterLoss, firstWithoutPage, behindTurn, wroteUnconfirmed>>
 
 \* The message goes as data, in one step with `authorizePending` right before the socket write. It counts as its paste
 \* and its Enter: once it went, nothing of it is typed
@@ -606,7 +626,7 @@ Next ==
   \/ RefusedForNow \/ TypeNowWaits \/ RefusedForGood \/ RefusedHoldPane \/ LeaseFailed
   \/ BeginConfirmation \/ CancelConfirmation
   \/ \E ok \in BOOLEAN : Paste(ok) \/ Enter(ok) \/ LaterKey(ok)
-  \/ DataUnsent \/ SubmitAsData \/ DataBusy \/ FailedAfterPaste \/ DataUnanswered
+  \/ DataUnsent \/ DataChanged \/ SubmitAsData \/ DataBusy \/ FailedAfterPaste \/ DataUnanswered \/ DataRefused
   \/ Sent \/ SentAsTurn \/ SentUnconfirmed \/ TurnOver
   \/ Over
 

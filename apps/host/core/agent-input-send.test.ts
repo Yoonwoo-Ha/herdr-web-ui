@@ -190,6 +190,41 @@ it.each(["hello", "/plan"])("checks the Codex selection when %s leaves for the s
   }
 });
 
+it("holds an unpinned send once the pane no longer shows the thread its server named", async () => {
+  pane = { agent: "codex", argv: ["codex"] };
+  screens.visible = recorded("codex-0.167.0/composer-ultra-empty-100.ansi");
+  const status = spyOn(codex, "servedStatus").mockImplementation(() => {
+    pane.session = { agent: "codex", source: "herdr:codex", kind: "id", value: "other" };
+    return { threadId: "original", model: null, context: null };
+  });
+  try {
+    await expect(submit()).rejects.toMatchObject({ code: "pending_target_changed" });
+    expect(prompted()).toBe(false);
+  } finally { status.mockRestore(); }
+});
+
+it.each(["disconnect", "return"])("refuses immediate Codex fallback after a peer %s", async change => {
+  const session = { agent: "codex", source: "herdr:codex", kind: "id", value: "thread" };
+  pane = { agent: "codex", argv: ["codex"], session };
+  screens.visible = recorded("codex-0.167.0/composer-ultra-empty-100.ansi");
+  let selection: string | null = "first";
+  const status = spyOn(codex, "servedStatus").mockReturnValue({ threadId: "thread", model: null, context: null });
+  const selected = spyOn(codex, "servedSelection").mockImplementation(() => selection ? { threadId: "thread", selection } : null);
+  const turn = spyOn(codex, "servedTurn").mockImplementation(async () => {
+    selection = change === "return" ? "resumed" : null;
+    return "unsent";
+  });
+  try {
+    await expect(submit()).rejects.toMatchObject({ code: "pending_target_changed" });
+    expect(turn).toHaveBeenCalledTimes(1);
+    expect(prompted()).toBe(false);
+  } finally {
+    status.mockRestore();
+    selected.mockRestore();
+    turn.mockRestore();
+  }
+});
+
 it("never pastes a selected turn that Codex refused or did not acknowledge", async () => {
   const session = { agent: "codex", source: "ovis:codex", kind: "id", value: "thread", selection: "first" };
   pane = { agent: "codex", argv: ["codex"], session };

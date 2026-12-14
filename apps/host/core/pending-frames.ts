@@ -237,7 +237,7 @@ export function createPendingFrames({ messageWriter, options, clients, attachmen
             }
             const requireTarget = () => {
               requireAgy(context.identity);
-              if (message.pending_target !== undefined && ((context.identity.codexSelection === undefined && context.identity.claudeSelection === undefined)
+              if (message.pending_target !== undefined && ((context.identity.codexSelection == null && context.identity.claudeSelection === undefined)
                 || sessionBinding(context.pane, options.currentLifetime?.()) !== message.pending_target || !selectionCurrent(context.pane))) {
                 throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
               }
@@ -356,7 +356,7 @@ export function createPendingFrames({ messageWriter, options, clients, attachmen
             if (originalAgy !== current?.identity.agySelection
               || (localClaude(current?.identity.agent) && message.pending_target === undefined)
               || (stored !== undefined && stored !== message.pending_target)
-              || (message.pending_target !== undefined && (!current || (current.identity.codexSelection === undefined && current.identity.claudeSelection === undefined)
+              || (message.pending_target !== undefined && (!current || (current.identity.codexSelection == null && current.identity.claudeSelection === undefined)
                 || sessionBinding(current.pane, options.currentLifetime?.()) !== message.pending_target || !selectionCurrent(current.pane)))) {
               throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
             }

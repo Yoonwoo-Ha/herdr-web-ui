@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Server, ServerWebSocket } from "bun";
 import * as codexRuntime from "../approvals/codex.ts";
+import * as codexSend from "../agents/codex/codex-send.ts";
 import { CodexServers } from "../approvals/codex-servers.ts";
 import { ApprovalHub } from "../approvals/hub.ts";
 import type { StatusCollectorDeps } from "../herdr-host/collector.ts";
@@ -39,10 +40,20 @@ function pane(argv: string[] = ["codex"], options: Record<string, unknown> = {})
   spyOn(processStart, "processStartedAtAsync").mockImplementation(async () => 1000);
   spyOn(herdr, "paneProcessInfo").mockImplementation(async () => ({ pane_id: "p", shell_pid: 41000, foreground_processes: [{ pid: 41001, name: "codex", argv }] }) as Awaited<ReturnType<typeof herdr.paneProcessInfo>>);
   spyOn(herdr, "paneRead").mockImplementation(async () => { on.read?.(++reads); return { text: now.screen } as Awaited<ReturnType<typeof herdr.paneRead>>; });
-  // as herdrRpc does: the guard is asked right before the write, and a refused write sends nothing
-  const refused = (guard?: () => boolean): void => { if (guard && !guard()) throw new herdr.HerdrError("cancelled", "the write was withheld"); };
-  spyOn(herdr, "paneSendText").mockImplementation(async (_pane, text, _socket, guard) => { on.beforeWrite?.("paste"); refused(guard); typed.push(text.replace("\u001b[200~", "paste:").replace("\u001b[201~", "")); });
-  spyOn(herdr, "paneSendKeys").mockImplementation(async (_pane, keys, _socket, guard) => { on.beforeWrite?.("key"); refused(guard); typed.push(keys.join(",")); on.keys?.(keys); });
+  // As on the connected socket, confirm ownership before the synchronous guard.
+  const beforeWrite = async (write: "paste" | "key", guard?: () => boolean, confirm?: () => Promise<boolean>) => {
+    on.beforeWrite?.(write);
+    if ((confirm && !await confirm()) || (guard && !guard())) throw new herdr.HerdrError("cancelled", "the write was withheld");
+  };
+  spyOn(herdr, "paneSendText").mockImplementation(async (_pane, text, _socket, guard, confirm) => {
+    await beforeWrite("paste", guard, confirm);
+    typed.push(text.replace("\u001b[200~", "paste:").replace("\u001b[201~", ""));
+  });
+  spyOn(herdr, "paneSendKeys").mockImplementation(async (_pane, keys, _socket, guard, confirm) => {
+    await beforeWrite("key", guard, confirm);
+    typed.push(keys.join(","));
+    on.keys?.(keys);
+  });
   const frames: { type: string; removed?: unknown[] }[] = [];
   const page = { data: connectionData({ deviceId: undefined, readOnly: false }), getBufferedAmount: () => 0, send: (value: string) => { frames.push(JSON.parse(value)); queueMicrotask(() => on.frame?.()); return 1; } };
   let tail: Promise<unknown> = Promise.resolve();
@@ -179,6 +190,7 @@ it.each(["unchanged", "resumed", "unknown", "paste", "key", "learned before Ente
   if (!learned) d.now.session = selectedThread("first");
   let selection = "first";
   spyOn(codexRuntime, "servedSelection").mockImplementation(() => selection ? { threadId: "thread", selection } : null);
+  spyOn(codexSend, "confirmCodexMessage").mockImplementation(async (_pane, identity) => !!selection && identity.codexSelection === selection);
   d.event("working");
   await d.queue("follow-up");
   if (when === "resumed") { selection = "resumed"; d.now.session = selectedThread(selection); }

@@ -43,6 +43,7 @@ interface Inst {
   replaced(revoke: (paneId: string, fault: Fault) => void): void;
   hold(owner: string, paneId?: string, fault?: Fault): void;
   holdPane(paneId: string, fault: Fault): void;
+  holdQueued(paneId: string, fault: Fault): void;
   move(from: string, to: string, fault: Fault): void;
   expire(): string[];
 }
@@ -433,8 +434,15 @@ export async function explore(config: Config, limit = 60_000_000): Promise<Resul
     else if (w.turn === null || inQueue) w.aq.push(task.id);
     else w.turn = "queue";
   };
+  // pending-dispatch.ts keeps the original pane id across the await, even when the row itself has moved.
+  const holdSteer = (w: World, inst: Inst, task: Task): void => {
+    inst.holdQueued(task.lane, F("pending_target_changed"));
+    inst.settle(item(inst, task.id), F("pending_target_changed"), false, false);
+    if (task.pc === "rpc_wait" && task.lane === w.pane) handOver(w, inst);
+    end(w, task);
+  };
   const uncertain = (w: World, inst: Inst, task: Task): void => {
-    // pending.ts dispatchPendingText: once `wrote` is set every failure is submit_changed, which dispatchPending settles uncertain
+    // dispatchPending settles submit_changed as uncertain when the write may have reached the agent.
     inst.settle(item(inst, task.id), F("submit_changed"), true, false);
     end(w, task);
   };
@@ -656,6 +664,7 @@ export async function explore(config: Config, limit = 60_000_000): Promise<Resul
         else add(`accepted to ${t0.hold ? "hold" : "queue"} (observe ${t0.ctx}, enqueue)`, accept);
         // pending.ts: a send typed at once asks Codex's own server first (sendCodexTextAsData)
         if (config.served && !t0.lost && resting(t0.ctx) && !t0.hold && !inst0.waiting(t0.lane)) {
+          add("Codex no longer proves the target thread: refused before turn/start", (w, _inst, task) => end(w, task));
           if (serverAtRest(w0)) add("nothing waits: typed at once as a turn, the request reaches Codex's server, at rest", (w, inst, task) => {
             if (config.atOnce && checks("NoAutomaticEnterIntoQueuedTurn") && w.waits.length > 0 && (w.turn === "queue" || w.aq.length > 0)) {
               throw new Violation("NoAutomaticEnterIntoQueuedTurn", `${task.id}, sent to the queue, was sent at once while the agent ${w.turn === "queue" ? "is on" : "has yet to begin"} the turn of ${w.waits[0]!.by}, whose wait is still open`);
@@ -700,7 +709,8 @@ export async function explore(config: Config, limit = 60_000_000): Promise<Resul
         else if (t0.ctx === "blocked") add("the agent waits for an answer: put off (observe blocked)", putOff("agent_blocked", "blocked"));
         else {
           add("pasted", (_w, _inst, task) => { task.pc = "pasted"; });
-          add("refused before the paste: held", (w, inst, task) => { inst.settle(item(inst, task.id), F("target_changed"), false, false); end(w, task); });
+          // Includes sendCodexTextAsData losing the target before turn/start.
+          add("refused before the paste: held", (w, inst, task) => { inst.settle(item(inst, task.id), F("pending_target_changed"), false, false); end(w, task); });
           add("a prompt is on the screen: put off (observe blocked)", putOff("agent_blocked", "blocked"));
           // composer.ts refuseClaudeDialog: Claude's record names a dialog (ClaudeDialogRefusal), and its record is read again later
           if (config.agent === "claude") add("Claude's record names a dialog: put off (observe blocked), its record read again later", (w, inst, task) => {
@@ -772,12 +782,7 @@ export async function explore(config: Config, limit = 60_000_000): Promise<Resul
       }
       if (t0.kind === "steer" && t0.pc === "rpc_loaded") {
         add("refused before Codex's steer: held", (w, inst, task) => { inst.settle(item(inst, task.id), F("submit_timeout"), false, false); end(w, task); });
-        add("Codex's loaded threads changed: held, with what waits behind it", (w, inst, task) => {
-          const it = item(inst, task.id);
-          inst.holdPane(it.paneId, F("pending_target_changed"));
-          inst.settle(it, F("pending_target_changed"), false, false);
-          end(w, task);
-        });
+        add("Codex's loaded threads changed: held, with what waits behind it", holdSteer);
         if (!t0.lost) {
           add("Codex's app server leaves the send to the terminal", (_w, _inst, task) => { task.rpcTried = true; task.enterMark = -2; task.pc = "sclaimed"; });
           if (config.free || config.lateEvents || w0.q.length === 0) {
@@ -793,12 +798,17 @@ export async function explore(config: Config, limit = 60_000_000): Promise<Resul
                 task.pc = "rpc_sent";
               });
             }
-            add("committing (steering via Codex's app server); steer fails: uncertain", (w, inst, task) => {
+            add("committing (steering via Codex's app server); waiting for Codex's reply without delivery", (w, inst, task) => {
               commitRpc(w, inst, task);
-              uncertain(w, inst, task);
+              task.pc = "rpc_wait";
             });
           }
         }
+        return;
+      }
+      if (t0.kind === "steer" && t0.pc === "rpc_wait") {
+        add("Codex refuses the steer: held, with what waits behind it", holdSteer);
+        add("Codex's app server reply is lost: uncertain", uncertain);
         return;
       }
       if (t0.kind === "steer" && t0.pc === "rpc_sent") {

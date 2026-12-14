@@ -145,7 +145,7 @@ export class CodexServers {
   /** A call bound to this launch, not just its reusable pane id. */
   steerTarget(paneId: string, argv: readonly string[]) {
     const connection = this.launchOf(paneId, argv);
-    const threadId = connection?.status()?.threadId;
+    const threadId = connection?.status("message")?.threadId;
     if (!connection || !threadId) return null;
     return { threadId, send: (input: string, clientId: string, checkPane: () => Promise<void>, writing: () => void) => connection.steer(threadId, input, clientId, checkPane, writing) };
   }

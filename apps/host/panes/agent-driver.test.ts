@@ -84,7 +84,7 @@ it("sends the command and the next turn only to the thread still shown, asking t
     await expect(sendCommandAsData(target, command, () => true)).rejects.toMatchObject({ code: "timeout" });
     live.mockResolvedValue({ ...target, agent_session: { ...target.agent_session, value: "replacement" } });
     expect(await sendCommandAsData(target, command, () => true)).toBeNull();
-    expect(await driver.text?.send(target, "late", () => true)).toBeNull();
+    await expect(driver.text?.send(target, "late", () => true)).rejects.toMatchObject({ code: "pending_target_changed" });
     expect(plan).toHaveBeenCalledTimes(3);
     expect(turn).toHaveBeenCalledTimes(2);
   } finally {

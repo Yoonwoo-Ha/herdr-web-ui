@@ -19,6 +19,7 @@ import { sessionBinding } from "../../../packages/protocol/live-session.ts";
 import * as agentLaunchModule from "./agent-launch.ts";
 import * as piModule from "../agents/pi/pi.ts";
 import * as codexModule from "../agents/codex/codex.ts";
+import { inputLedger } from "../terminal/input-ledger.ts";
 import { CodexServers } from "../approvals/codex-servers.ts";
 import * as codexServer from "../approvals/codex.ts";
 import { MachineManager } from "../services/machines/machines.ts";
@@ -1215,11 +1216,13 @@ describe("connection-owned pending input", () => {
     });
     try {
       const f = await setup("codex-queued-turn", "codex");
+      const before = inputLedger.mark(f.pane);
       const row = await f.queue(1, "follow after work");
       // the turn's end, by report or as herdr reads the screen itself: the row's own send is what is awaited
       await herdrRpc("pane.report_agent", { pane_id: f.pane, source: "manual", agent: "codex", state: "idle" });
       await f.removed(row.id, "sent");
       expect(turns).toEqual(["t1:follow after work"]);
+      expect(inputLedger.mark(f.pane)).toBe(before + 1);
       expect(f.bytes()).toBe("");
     } finally { status.mockRestore(); turn.mockRestore(); }
   }, 30_000);
@@ -1248,6 +1251,52 @@ describe("connection-owned pending input", () => {
       await f.waitBytes("barrier\r");
       expect(f.bytes()).toBe("barrier\r");
     } finally { status.mockRestore(); turn.mockRestore(); }
+  }, 30_000);
+
+  it("holds a queued Codex message when the server loses its thread before turn/start", async () => {
+    const status = spyOn(codexServer, "servedStatus").mockReturnValue({ threadId: "t1", context: null, model: null });
+    const turn = spyOn(codexServer, "servedTurn").mockResolvedValue("changed");
+    try {
+      const f = await setup("codex-queued-turn-changed", "codex");
+      const row = await f.queue(1, "bound to t1");
+      const before = inputLedger.mark(f.pane);
+      await herdrRpc("pane.report_agent", { pane_id: f.pane, source: "manual", agent: "codex", state: "idle" });
+      const settled = await f.socket.event(frame => frame.messages.some(item => item.id === row.id && item.state === "held")
+        || frame.removed?.some(item => item.id === row.id) === true);
+      expect(settled.messages).toMatchObject([{ id: row.id, text: row.text, state: "held", error: { code: "pending_target_changed" } }]);
+      expect(inputLedger.mark(f.pane)).toBe(before);
+      expect(f.bytes()).toBe("");
+    } finally { status.mockRestore(); turn.mockRestore(); }
+  }, 30_000);
+
+  it.each(["changed before write", "refused after write", "lost reply"])("records only written Codex steers and holds refused messages: %s", async scenario => {
+    const steer = spyOn(CodexServers.prototype, "steerTarget").mockImplementation(() => ({
+      threadId: "t1",
+      send: async (_text, _id, beforeWrite, writing) => {
+        await beforeWrite();
+        if (scenario !== "changed before write") writing();
+        return scenario === "lost reply" ? "unknown" : "changed";
+      },
+    }));
+    try {
+      const f = await setup("codex-steer-refused", "codex", "• Working (2s • esc to interrupt)\n› Ask Codex to do anything\n");
+      const row = await f.queue(1, "steer me");
+      const follower = await f.queue(2, "after me");
+      const before = inputLedger.mark(f.pane);
+      f.socket.send({ type: "pending-action", id: 10, pane_id: f.pane, pending_id: row.id, action: "steer" });
+      const lost = scenario === "lost reply";
+      const code = lost ? "submit_changed" : "pending_target_changed";
+      expect(await f.socket.action(10)).toMatchObject({ ok: false, code });
+      const state = lost ? "uncertain" : "held";
+      const settled = await f.socket.event(frame => frame.messages.some(item => item.id === row.id && item.state === state)
+        && frame.messages.some(item => item.id === follower.id && item.state === "held"));
+      expect(settled.messages.find(item => item.id === row.id)).toMatchObject({ text: row.text, state, error: { code } });
+      const uncertain = f.socket.seen.some(frame => frame.type === "pending-messages"
+        && frame.messages.some((item: PendingMessage) => item.id === row.id && item.state === "uncertain"));
+      expect(uncertain).toBe(lost);
+      expect(inputLedger.mark(f.pane) - before).toBe(scenario === "changed before write" ? 0 : 1);
+      expect(f.bytes()).toBe("");
+    } finally { steer.mockRestore(); }
   }, 30_000);
 
   it("keeps an explicit terminal Send now uncertain without a send-specific acknowledgement", async () => {

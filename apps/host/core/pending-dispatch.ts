@@ -8,7 +8,7 @@ import { servedSelection, servedStatus } from "../approvals/codex.ts";
 import { agySelection } from "../panes/agy-selection.ts";
 import { claudeWriteTarget, localClaude } from "../agents/claude/claude-selection.ts";
 import { agentDriver } from "../agents/agent-driver.ts";
-import { codexDisagrees } from "../agents/codex/codex-send.ts";
+import { codexDisagrees, confirmCodexMessage } from "../agents/codex/codex-send.ts";
 import { closeMention } from "../agents/common/command-driver.ts";
 import { claudeInputReady, ClaudeDialogRefusal, closeBackslash, freeAgentInput, freeClaudeBox, freeHermesInput, InputDraftError, modelSwitchText, ompStartingUntil, pendingFault, refusedFirstWrite, untilOmpReported } from "./composer.ts";
 import { grokEcho, grokQueue, sendGrokQueuedNow } from "./grok-queue.ts";
@@ -114,14 +114,28 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
       return await admitted<SubmitReply>(paneId, writer, () => { authorizePending(owner, paneId, lease); return undefined; }, async (): Promise<SubmitReply> => {
       mark = pending.mark(paneId);
       let context = await pendingContext(owner, paneId, lease, identity);
+      let changed = false;
       const claude = localClaude(identity.agent) ? claudeWriteTarget(paneId, identity.claudeSelection) : undefined;
+      const currentCodex = () => {
+        const token = identity.codexSelection;
+        if (token === undefined) return true;
+        const current = servedSelection(paneId);
+        return current !== null && current.selection === token && !codexDisagrees(context.pane, current.threadId);
+      };
       const requireSelection = () => {
-        if ((identity.codexSelection !== undefined && servedSelection(paneId)?.selection !== identity.codexSelection)
-          || claude?.current() === false || identity.piConflict) {
+        if (changed || !currentCodex() || claude?.current() === false || identity.piConflict) {
           throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
         }
       };
       requireSelection();
+      const confirmCodex = identity.agent !== "codex" ? undefined : async () => {
+        const proven = await confirmCodexMessage(paneId, identity) && currentCodex();
+        changed = !proven;
+        return proven;
+      };
+      const recordRequest = () => {
+        if (!inputController.liveRequest(paneId, writer)) throw new HerdrError("pending_lease_lost", "The pane no longer accepts this write. Review the message before sending again.");
+      };
       // omp draws its input box, and herdr shows it at rest, before it takes an Enter: typed then, the message stays in
       // the box and never runs while its row says sent.
       let waitedForOmp = false, endsOmpStart = false;
@@ -183,6 +197,7 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
           if (row.withdrawn?.()) stopped = new HerdrError("pending_discarded", "This message was discarded before it went; nothing was sent");
           else if (Date.now() - arrivedAt > (options.submitDeadlineMs ?? SUBMIT_DEADLINE_MS)) stopped = new HerdrError("submit_timeout", "The pending message waited too long; nothing was sent");
           if (stopped !== undefined) return false;
+          recordRequest();
           committing(false, false, pending.mark(paneId));
           wrote = true;
           return true;
@@ -239,6 +254,7 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
             requireSelection();
             if (row.withdrawn?.() || Date.now() - arrivedAt > (options.submitDeadlineMs ?? SUBMIT_DEADLINE_MS))
               throw new HerdrError("submit_timeout", "The message expired before delivery");
+            recordRequest();
             committing(true, false, steerMark);
             wrote = true;
           });
@@ -248,8 +264,8 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
             throw new HerdrError("submit_changed", "Immediate delivery was not confirmed. Check the terminal before sending again.");
           }
           if (reply === "changed") {
-            pending.holdPane(paneId, TARGET_CHANGED);
-            throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+            pending.holdQueued(paneId, TARGET_CHANGED);
+            return { ok: false, ...TARGET_CHANGED };
           }
           // No steer went. Start the terminal path from its first guard, without trying the RPC again.
           return await dispatchPendingText(owner, paneId, text, lease, identity, automatic, arrivedAt, committing,
@@ -269,7 +285,6 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
         try { authorizePending(owner, paneId, lease); requireSelection(); return refusedPi === undefined; } catch { return false; }
       };
       const target = identity.agySelection;
-      let changed = false;
       const confirmAgy = target === undefined ? undefined : async () => {
         changed = target !== await agySelection(paneId).catch(() => null);
         return !changed;
@@ -284,14 +299,14 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
         : undefined;
       const confirm = (pasted: boolean, pane?: HerdrPane) => claude
         ? () => claude.confirm(() => claudeInputReady(paneId, lease.sighting.facts().cols, { pasted: pasted ? closeMention(sent) : undefined })).catch(() => false)
-        : confirmPi ?? confirmAgy ?? confirmFor(pane);
+        : confirmCodex ?? confirmPi ?? confirmAgy ?? confirmFor(pane);
       // asked by the first write too, as herdr's connection opens: one that opened past the deadline types nothing.
       // Once something is typed, the rest of the message and its Enter go.
       const inTime = (): boolean => Date.now() - arrivedAt <= (options.submitDeadlineMs ?? SUBMIT_DEADLINE_MS);
       const notTyped = (): void => {
         authorizePending(owner, paneId, lease);
         requireSelection();
-        if (changed || omoChanged) throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+        if (omoChanged) throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
         if (!inTime()) throw new HerdrError("submit_timeout", "The pending message waited too long; nothing was typed");
       };
       // Pending input is a guarded literal paste + Enter, never Codex's native Tab queue.
@@ -452,7 +467,7 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
         // herdr has no compare-and-send: the screen can change between this read and the write, so the
         // write is refused when the lease, the deadline or the pane's status moved meanwhile
         press: (key, fresh) => inputController.sendKeys(writer, paneId, [key], {
-          confirm: confirmAgy,
+          confirm: confirmCodex ?? confirmAgy,
           guard: () => allowed() && fresh() && pending.current(paneId) === statusAtRead
             && (receiptMark === undefined || pending.mark(paneId) === receiptMark),
         }),
