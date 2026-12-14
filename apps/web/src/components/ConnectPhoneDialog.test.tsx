@@ -21,7 +21,7 @@ const { closedBySignIn, ConnectPhoneDialog, connectTabs, TAILSCALE_POLL_MS, loca
 const { RelayTab } = await import("./ConnectPhoneRelayTab.tsx");
 const { CodeRoute, RelayRoute, signInLink } = await import("./ConnectPhoneParts.tsx");
 const { ACCOUNT_QR_HIDDEN_MS, ACCOUNT_QR_MAX_MS } = await import("./ConnectPhoneAccountQr.tsx");
-const { announcePairingCode, QR_CODE_ENDED_CHANNEL, useRelay } = await import("../lib/useRelay.ts");
+const { announcePairingCode, announceRelayStatus, QR_CODE_ENDED_CHANNEL, useRelay } = await import("../lib/useRelay.ts");
 const { ACCOUNT_QR_ALONE_MS, ACCOUNT_QR_LATE_MS, ACCOUNT_QR_POLL_MS, accountQrFindings, accountQrNoticeWaiting, addedBy, accountQrPending, resetAccountQrWatch, unvouched } = await import("../lib/accountQrWatch.ts");
 
 const SERVER_ID = "0123456789abcdef0123456789abcdef";
@@ -1969,6 +1969,39 @@ describe("the relay tab's QR code behind a press", () => {
     await act(async () => { relay!.reread(); });
     await flush();
     expect(count("/api/relay")).toBe(2);
+  });
+
+  it("updates useRelay immediately and refreshes its poll when another control or sibling hook changes relay status", async () => {
+    let first: RelayState | undefined;
+    let second: RelayState | undefined;
+    const off: RelayStatus = { ...ONLINE, phase: "off" };
+    let currentRelay: RelayStatus = off;
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const pathname = new URL(url, "http://localhost").pathname;
+      if (pathname === "/api/relay" && (!init?.method || init.method === "GET")) {
+        return Response.json(currentRelay);
+      }
+      if (pathname === "/api/relay/stop" && init?.method === "POST") {
+        currentRelay = off;
+        return Response.json(off);
+      }
+      return originalFetch(input, init);
+    }) as typeof fetch;
+    try {
+      const Probe = () => { first = useRelay(); second = useRelay(); return null; };
+      await page.render(<Probe />);
+      await flush();
+      expect([first?.status?.phase, second?.status?.phase]).toEqual(["off", "off"]);
+      currentRelay = ONLINE;
+      await act(async () => { announceRelayStatus(ONLINE); });
+      expect([first?.status?.phase, second?.status?.phase]).toEqual(["online", "online"]);
+      await act(async () => { await first!.request("stop"); });
+      expect([first?.status?.phase, second?.status?.phase]).toEqual(["off", "off"]);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 
   it("takes the QR code down 30 minutes after the press and ends its code, leaving Show a new code", async () => {

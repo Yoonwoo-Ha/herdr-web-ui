@@ -49,6 +49,17 @@ export function tellOtherWindowsQrCodeEnded(code: string): void {
 }
 
 export const DEVICES_CHANGED_EVENT = "ovis:devices-changed";
+export const RELAY_CHANGED_EVENT = "ovis:relay-changed";
+
+interface RelayChangedDetail {
+  readonly status: RelayStatus;
+  readonly source?: symbol;
+}
+
+export function announceRelayStatus(status: RelayStatus, source?: symbol): void {
+  if (typeof window === "undefined" || typeof window.dispatchEvent !== "function" || typeof window.CustomEvent !== "function") return;
+  window.dispatchEvent(new window.CustomEvent<RelayChangedDetail>(RELAY_CHANGED_EVENT, { detail: { status, ...(source ? { source } : {}) } }));
+}
 
 function pollDelay(status: RelayStatus): number {
   if (status.phase === "connecting") return 1_500;
@@ -64,11 +75,25 @@ export function useRelay() {
   const [pending, setPending] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const mounted = useRef(false);
+  const instance = useRef(Symbol("useRelay"));
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
   const visible = usePageVisible();
+  useEffect(() => {
+    if (unsupported || typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+    const onChanged = (event: Event): void => {
+      const detail = (event as CustomEvent<RelayChangedDetail>).detail;
+      if (!detail || detail.source === instance.current) return;
+      const next = detail.status;
+      setStatus((previous) => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
+      setReadFailed(false);
+      setRefresh((value) => value + 1);
+    };
+    window.addEventListener(RELAY_CHANGED_EVENT, onChanged);
+    return () => window.removeEventListener(RELAY_CHANGED_EVENT, onChanged);
+  }, [unsupported]);
   useEffect(() => {
     if (!visible || unsupported) return;
     let timer: ReturnType<typeof setTimeout>;
@@ -100,6 +125,7 @@ export function useRelay() {
         setStatus(next);
         setRefresh((value) => value + 1);
       }
+      announceRelayStatus(next, instance.current);
       return next;
     } finally { if (mounted.current) setPending(false); }
   }, []);

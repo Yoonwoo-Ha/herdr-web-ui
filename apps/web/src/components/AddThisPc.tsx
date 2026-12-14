@@ -5,6 +5,7 @@ import { PcNameForm } from "./PcNameForm.tsx";
 import { AddPcWaitOver, AddPcWindows, PcNameTaken, addInOnePress, closeAddWindow, keepAddPcWaiting, listedInAccount, listThisPc, onAddPcWaiting, pagePc, pcAnswers, readAddPcWaiting, reopenAddWindow, thisPcMembership, type AddPcWaiting, type OnePress, type ListedPc } from "../lib/account/addThisPc.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { fetchBridgeHealth, fetchRelay, requestRelay } from "../lib/api.ts";
+import { announceRelayStatus } from "../lib/useRelay.ts";
 import { AccountPcError, within } from "../lib/account/join.ts";
 import { AccountServiceError, indexedAccountService, type AccountService } from "../../../../packages/account/service.ts";
 import { SignInError } from "../../../../packages/account/signin.ts";
@@ -648,6 +649,7 @@ export function AddThisPc({ relayAbove = true, gateNote = true, relayOn, service
         return;
       }
       const status = await requestRelay("start");
+      if (status.blocked === null && status.phase !== "off") announceRelayStatus(status);
       if (!current()) return;
       if (status.blocked !== null) { setState({ kind: "relay-off", account, error: statusText(t, status) }); return; }
       if (status.phase === "off") { setState({ kind: "relay-off", account, error: t("The relay could not be turned on. Try again.") }); return; }
