@@ -3,6 +3,7 @@
   align-items: stretch;
   gap: var(--space-1);
   flex: 0 0 auto;
+  contain: style;
   min-height: var(--control-h);
   padding: 0 var(--space-3);
   --strip-bg: var(--bg-panel);

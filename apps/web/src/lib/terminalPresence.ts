@@ -198,7 +198,10 @@ export function createPresence(m: TerminalMount) {
     // A frame the old stream left open is not the new one's.
     frameGateRef.current.reset();
     const drewView = m.viewBuffer !== null && m.viewBuffer.length > 1;
-    const viewReset = m.viewDropped || m.viewBuffer !== null;
+    // A hidden watch seeds viewBuffer with a single "\x1bc" header without touching the terminal.
+    // When returning before any watch output arrived (and nothing was dropped), the cached screen is
+    // still intact: avoid wiping it blank while the new attach reconnects in the background.
+    const viewReset = m.viewDropped;
     if (drewView && m.viewBuffer !== null) {
       // marked replay: a copy request in it was answered when it was new (OSC 52 above)
       writeOutput(m.viewBuffer.join(""), true, () => {

@@ -31,6 +31,7 @@ export interface TerminalRefitsDeps {
   colors: TerminalColors;
   paneRef: RefObject<string | null>;
   peekRef: RefObject<TerminalPeek | null>;
+  releasedRef?: RefObject<boolean>;
   sharedGridRef: RefObject<{ cols: number; rows: number } | null>;
   shown: boolean;
   sizesPty: () => boolean;
@@ -41,7 +42,7 @@ export interface TerminalRefitsDeps {
 }
 
 export function useTerminalRefits(deps: TerminalRefitsDeps): void {
-  const { activeRef, autoSelected, baseFontRef, pinchingRef, fontSettledRef, chatView, chatViewRef, coarseRef, findOpenRef, fitRef, fittedRef, fixedGridRef, follow, followCursorRef, keyboardHoldsRef, observeRef, colors, paneRef, peekRef, sharedGridRef, shown, sizesPty, socketRef, termRef, terminalFontFamily, terminalFontSize } = deps;
+  const { activeRef, autoSelected, baseFontRef, pinchingRef, fontSettledRef, chatView, chatViewRef, coarseRef, findOpenRef, fitRef, fittedRef, fixedGridRef, follow, followCursorRef, keyboardHoldsRef, observeRef, colors, paneRef, peekRef, releasedRef, sharedGridRef, shown, sizesPty, socketRef, termRef, terminalFontFamily, terminalFontSize } = deps;
   // a fit that sizes no pty (out of use, or not this page's to size: a following split) leaves a kept herdr-core
   // pty drawn in its grid
   const keptUndriven = (): boolean => keepsCoreGrid(socketRef.current, paneRef.current) && !(inUse() && sizesPty());
@@ -139,7 +140,9 @@ export function useTerminalRefits(deps: TerminalRefitsDeps): void {
       if (hidden && takeKeptCoreGrid(hidden, socketRef.current, pane, sharedGridRef.current)) followCursorRef.current();
       return;
     }
-    if (keyboardHoldsRef.current(true) || keptUndriven()) return;
+    // A cached tab returning from released state runs fit() + attach() inside presence.resume()
+    // in the same commit; skip the duplicate synchronous reflow and resize round-trip here.
+    if (releasedRef?.current === true || keyboardHoldsRef.current(true) || keptUndriven()) return;
     const term = termRef.current;
     try {
       fitRef.current?.fit();

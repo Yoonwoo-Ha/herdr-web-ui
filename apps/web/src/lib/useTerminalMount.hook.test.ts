@@ -4,6 +4,7 @@ import { SUPPORTED_AGENT_KINDS } from "../../../../packages/protocol/supported-a
 import { viewRows } from "./terminalScreen.ts";
 import { dispatchTouch, PANE, terminalMountHarness, type LayoutBox } from "./useTerminalMount.fixture.ts";
 import { predictionStatus } from "./predictionStatus.ts";
+import { beginLayoutResize } from "./resizeHold.ts";
 
 describe("useTerminalMount pane geometry", () => {
   const { mountTerminal } = terminalMountHarness();
@@ -657,4 +658,103 @@ describe("a committed syllable held in a writable fixed pane across folding", ()
       expect(shown()).toEqual({ grid: "$ \ud55c", folded: "$ \ud55c", overlay: "" });
     });
   }
+});
+
+describe("useTerminalMount deferred layout resize refit", () => {
+  const { mountTerminal, flushRaf } = terminalMountHarness();
+
+  it("never fits or sends PTY dimensions for discarded preview geometry on cancel or pending pointer-up", async () => {
+    const observers: ResizeObserverCallback[] = [];
+    const OriginalResizeObserver = globalThis.ResizeObserver;
+    class CapturingResizeObserver {
+      private readonly cb: ResizeObserverCallback;
+      constructor(cb: ResizeObserverCallback) { this.cb = cb; }
+      observe(): void { observers.push(this.cb); }
+      unobserve(): void {}
+      disconnect(): void {
+        const idx = observers.indexOf(this.cb);
+        if (idx !== -1) observers.splice(idx, 1);
+      }
+    }
+    Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: CapturingResizeObserver });
+    const timers = new Map<number, () => void>();
+    let nextTimerId = 1;
+    const origSetTimeout = window.setTimeout;
+    const origClearTimeout = window.clearTimeout;
+    let interceptTimers = false;
+    Object.defineProperty(window, "setTimeout", {
+      configurable: true,
+      value: (fn: (...args: unknown[]) => void, delay?: number, ...args: unknown[]) => {
+        if (!interceptTimers) return Reflect.apply(origSetTimeout, window, [fn, delay, ...args]);
+        const id = nextTimerId++;
+        timers.set(id, () => fn(...args));
+        return id;
+      },
+    });
+    Object.defineProperty(window, "clearTimeout", {
+      configurable: true,
+      value: (id?: number) => {
+        if (id !== undefined && timers.delete(id)) return;
+        origClearTimeout.call(window, id);
+      },
+    });
+    try {
+      const { term, ws, deps } = await mountTerminal({ cols: 80, rows: 24 });
+      let targetCols = 80;
+      deps.fitRef.current!.fit = () => term.resize(targetCols, 24);
+      const resizes = () => ws.sent
+        .filter((msg): msg is { type: "resize"; pane_id: string; cols: number; rows: number } => msg.type === "resize")
+        .map((msg) => [msg.cols, msg.rows]);
+      const baselineCount = resizes().length;
+      const newResizes = () => resizes().slice(baselineCount);
+      const fireResize = () => {
+        for (const cb of [...observers]) cb([], {} as ResizeObserver);
+      };
+      const flushTimers = () => {
+        while (timers.size > 0) {
+          const pending = [...timers.entries()];
+          timers.clear();
+          for (const [, run] of pending) run();
+        }
+      };
+
+      interceptTimers = true;
+
+      // 1) Cancelled drag (Escape): hold releases before React restores 80 cols; 40-col preview must never reach PTY.
+      const releaseCancel = beginLayoutResize();
+      targetCols = 40;
+      fireResize();
+      expect(newResizes()).toEqual([]);
+      releaseCancel();
+      expect(newResizes()).toEqual([]);
+      // React commits restored 80 cols and ResizeObserver fires before the deferred frame runs.
+      targetCols = 80;
+      fireResize();
+      flushRaf();
+      flushTimers();
+      expect(newResizes()).toEqual([]);
+
+      // 2) Pointer-up with pending rAF + overlapping second drag: only final 60-col geometry reaches PTY once.
+      const releaseFirst = beginLayoutResize();
+      targetCols = 40;
+      fireResize();
+      releaseFirst();
+      expect(newResizes()).toEqual([]);
+      // Final geometry commits to 60 cols, and a second drag starts before the deferred refit runs.
+      targetCols = 60;
+      const releaseSecond = beginLayoutResize();
+      flushRaf();
+      flushTimers();
+      expect(newResizes()).toEqual([]);
+      // Second drag ends without moving further; deferred refit runs once at final 60 cols.
+      releaseSecond();
+      flushRaf();
+      flushTimers();
+      expect(newResizes()).toEqual([[60, 24]]);
+    } finally {
+      Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: OriginalResizeObserver });
+      Object.defineProperty(window, "setTimeout", { configurable: true, value: origSetTimeout });
+      Object.defineProperty(window, "clearTimeout", { configurable: true, value: origClearTimeout });
+    }
+  });
 });
