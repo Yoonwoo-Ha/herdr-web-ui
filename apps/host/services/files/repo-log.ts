@@ -195,16 +195,12 @@ export async function repoCommit(cwd: string, params: URLSearchParams, options: 
   checkLog(body);
   const [read] = commitsOf(fields.stdout);
   if (read === undefined) throw new RepoDiffError("too_large", "this commit is too large to read", 500);
-  let message = body.stdout.replace(/\n+$/, "");
-  let cut = body.overflow;
-  if (cut) {
-    // a message cut at its cap may end inside a character, which decodes as U+FFFD
-    message = body.stdout.replace(/\uFFFD+$/u, "");
-    while (Buffer.byteLength(message) > maxMessageBytes) message = message.slice(0, -1);
-  } else if (Buffer.byteLength(message) > maxMessageBytes) {
-    cut = true;
-    while (Buffer.byteLength(message) > maxMessageBytes) message = message.slice(0, -1);
-  }
+  const whole = body.overflow ? body.stdout : body.stdout.replace(/\n+$/, "");
+  const cut = body.overflow || Buffer.byteLength(whole) > maxMessageBytes;
+  // Decode only complete characters within the byte cap, including any U+FFFD present in the commit itself.
+  const message = cut
+    ? new TextDecoder("utf-8", { ignoreBOM: true }).decode(Buffer.from(whole).subarray(0, maxMessageBytes), { stream: true })
+    : whole;
   const boundary = read.parents.length === 0 && await shallowBoundary(context, root, oid);
   return {
     repository,

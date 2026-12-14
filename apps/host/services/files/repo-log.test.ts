@@ -194,6 +194,15 @@ describe("GET /api/workspace/git/show", () => {
     expect(boundary.base).toBeNull();
   });
 
+  it("keeps complete UTF-8 characters when cutting the commit message", async () => {
+    const repo = repository("show-unicode");
+    const oid = commit(repo, "a😀�한글z", 1_700_000_000);
+    for (const [cap, expected] of [[4, "a"], [5, "a😀"], [8, "a😀�"], [10, "a😀�"], [11, "a😀�한"]] as const) {
+      const detail = await repoCommit(repo, query({ rev: oid }), { maxMessageBytes: cap });
+      expect([cap, detail.message, detail.message_truncated]).toEqual([cap, expected, true]);
+    }
+  });
+
   it("cuts a long message at its cap and says so, and refuses what names no commit", async () => {
     const whole = await repoCommit(root, query({ rev: first }), { maxMessageBytes: "root commit".length });
     expect([whole.message, whole.message_truncated]).toEqual(["root commit", false]);
