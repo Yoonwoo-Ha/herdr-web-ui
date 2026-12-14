@@ -1,11 +1,17 @@
-import { expect, it } from "bun:test";
+import { expect, it, onTestFinished } from "bun:test";
 import { createElement, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { exportPublicKey, generateKeyPair } from "../../../../../packages/mux/relay-e2ee.ts";
+import { relayPc } from "../../../../../packages/mux/relay-carrier.test-helpers.ts";
+import { exportPublicKey, generateKeyPair, openDaemonSecureChannel } from "../../../../../packages/mux/relay-e2ee.ts";
 import { encodeOffer } from "../../../../../packages/mux/relay-offer.ts";
 import { deriveServerId } from "../../../../../packages/crypto/relay-server-proof.ts";
 import { pairChallenge, pairFingerprint, verifyPairProof } from "../../../../../packages/protocol/pair-fingerprint.ts";
 import { encodeFrame, FrameType, KEY_PROOF_FEATURE } from "../../../../../packages/mux/relay-mux.ts";
+import { WAKE_CHECK_MS, WAKE_JUMP_MS } from "../../../../../packages/mux/relay-wake.ts";
+import { unitHerdrOnly } from "../../../../../scripts/test-herdr.ts";
+import { keyProofPc } from "../../../../host/account/key-proof.test-helpers.ts";
+import { RelaySession } from "../../../../host/relay/session.ts";
+import { bounded, relayTap, TestClock } from "../../../../host/relay/test-helpers.ts";
 import { RelayShell, type RelayShellProps } from "../../components/RelayShell.tsx";
 import { memoryAccountStore } from "../../../../../packages/account/store.ts";
 import { SettingsProvider } from "../settings.ts";
@@ -17,13 +23,13 @@ import type { RelayShellMount } from "./shellState.ts";
 import { accountOpenPeer } from "./accountOpenPeer.fixture.ts";
 import { openRelayTransport } from "./transport.ts";
 
-async function mountPairing(open: NonNullable<RelayShellMount["open"]>, pc = generateKeyPair(), onRender?: (props: RelayShellProps) => void) {
+async function mountPairing(open: NonNullable<RelayShellMount["open"]>, pc = generateKeyPair(), onRender?: (props: RelayShellProps) => void, code = "123456") {
   const browser = createShellTestPage();
   browser.setVisibility("hidden");
   const app = "https://app.ovis.sh";
   const entryUrl = encodeOffer({
     v: 1, server_id: deriveServerId(pc.publicKey), server_public_key: exportPublicKey(pc.publicKey),
-    relay: "wss://relay.ovis.sh", code: "123456", name: "Desk",
+    relay: "wss://relay.ovis.sh", code, name: "Desk",
   }, app);
   const store: ShellDeviceStore = {
     get: async () => undefined, list: async () => [], remove: async () => {}, removeRow: async () => false,
@@ -174,3 +180,73 @@ it.each(["waiting", "return from another app", "Back", "unanswered", "expired", 
     dispose();
   }
 }, 5_000);
+
+it.each(["Back before KEY_PENDING", "clock gap after KEY_PENDING"] as const)("T71: PC approval on %s", async (event) => {
+  onTestFinished(unitHerdrOnly());
+  const host = await keyProofPc(true);
+  const keys = generateKeyPair();
+  const services = host.app.context.services;
+  const pending = services.pendingRedemptions!;
+  const heldPendingReply = Promise.withResolvers<() => void>();
+  const shown = Promise.withResolvers<string>();
+  const wakeClock = new TestClock();
+  let wall = Date.now();
+  const taps: ReturnType<typeof relayTap>[] = [];
+  onTestFinished(async () => {
+    for (const tap of taps) tap.relayCloses();
+    await host.close();
+  });
+  const socket = () => {
+    const tap = relayTap();
+    taps.push(tap);
+    const forward = tap.pc.send.bind(tap.pc);
+    tap.pc.send = (data) => {
+      if (pending.view().length === 0) return forward(data);
+      tap.pc.send = forward;
+      heldPendingReply.resolve(() => { void forward(data); });
+    };
+    void relayPc(
+      (deliver) => openDaemonSecureChannel(tap.pc, { daemonKeyPair: keys, events: { onmessage: deliver } }),
+      (channel) => new RelaySession({
+        channel, services, port: host.app.port, serverId: deriveServerId(keys.publicKey),
+        serverVersion: "1.0.0", minSupportedClient: "0.4.20", routingOverhead: 0, maxWireMessageBytes: 64 * 1024,
+      }),
+    ).catch(heldPendingReply.reject);
+    return tap.phone;
+  };
+  const { browser, current, markup, dispose } = await mountPairing((offer, options) => openRelayTransport(offer, {
+    ...options, socket, wakeClock, now: () => wall,
+  }), keys, ({ state }) => {
+    if (state.kind === "connecting" && state.keyFingerprint) shown.resolve(state.keyFingerprint);
+  }, await host.offerCode());
+  onTestFinished(() => { current().onCancel(); dispose(); });
+  browser.setVisibility("visible");
+  current().onPair();
+  const deliver = await bounded(heldPendingReply.promise, 3_000, "encrypted KEY_PENDING");
+  const original = pending.view();
+  expect(original).toHaveLength(1);
+  const { id, fingerprint } = original[0]!;
+  expect(host.screen.keyConfirm()?.action).toMatchObject({ pending: id, fingerprint });
+  expect(markup()).not.toContain(fingerprint);
+  const first = taps[0]!;
+  if (event === "Back before KEY_PENDING") {
+    browser.setVisibility("hidden");
+    browser.page.dispatchEvent(new Event("visibilitychange"));
+    expect(first.phone.readyState).toBe(WebSocket.OPEN);
+    window.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true }));
+  } else {
+    deliver();
+    expect(await bounded(shown.promise, 3_000, "phone fingerprint")).toBe(fingerprint);
+    wall += WAKE_CHECK_MS + WAKE_JUMP_MS + 1;
+    wakeClock.advance(WAKE_CHECK_MS);
+    expect(first.phone.readyState).toBe(WebSocket.OPEN);
+    expect(taps).toHaveLength(1);
+    expect(pending.view()).toEqual(original);
+    expect(host.screen.keyConfirm()?.action.pending).toBe(id);
+    expect(markup()).toContain(fingerprint);
+    current().onCancel();
+  }
+  expect(pending.view()).toEqual([]);
+  expect(host.screen.keyConfirm()).toBeUndefined();
+  expect(first.ended?.by).toBe("phone");
+}, 10_000);

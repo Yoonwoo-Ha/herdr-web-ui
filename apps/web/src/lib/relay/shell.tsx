@@ -619,7 +619,8 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
   // a page left during that wait tries nothing more, even kept whole by the browser (back/forward cache): coming back
   // loads it again (`left`, the pageshow above), which asks the one rule anew
   window.addEventListener("pagehide", () => {
-    if ((unseenWait !== null && last === unseenWait) || (app === null && opening !== null && last?.approvalPending)) {
+    const pairingByCode = app === null && opening !== null && shown?.kind === "connecting" && last?.code && !last.paired;
+    if ((unseenWait !== null && last === unseenWait) || pairingByCode) {
       cancelAttempt();
       left = true;
     }
