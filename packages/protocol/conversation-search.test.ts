@@ -39,6 +39,25 @@ describe("searchableText", () => {
     expect(searchPattern("payments replays the stored")!.test(searchableText({ role: "assistant", ts: null, parts: [{ kind: "text", text: answer }] }))).toBe(true);
   });
 
+  it("finds literal code inside a fence and still searches prose by its visible words", () => {
+    const code = ["# build instructions", "total = value ** 2", "echo `date`", "[spec](build.md)"];
+    const turn = user(["**Before**", "````sh", ...code, "```", "````", "[After](next.md)"].join("\n"));
+    for (const query of [...code, "```"]) {
+      const matches = searchTurns([turn], searchPattern(query)!);
+      expect(matches).toHaveLength(1);
+      expect(matches[0]!.match).toBe(query);
+      expect(pickedTurn([turn], matches[0]!)).toBe(0);
+    }
+    expect(searchableText(turn)).toBe(["Before", "", ...code, "```", "", "After"].join("\n"));
+    expect(searchableText(user("~~~sh\n**2**\n```\n~~~\n**done**"))).toBe("\n**2**\n```\n\ndone");
+    expect(searchableText(user("  ```sh\r\n  # still typing"))).toContain("# still typing");
+  });
+
+  it("resumes prose search after a tab-indented closing fence", () => {
+    const text = "```\n# literal\n\t```\n[After](next.md) done";
+    expect(searchableText(user(text))).toBe("\n# literal\n\nAfter done");
+  });
+
   it("reads a link as its label wherever the pattern it replaced did", () => {
     const was = (text: string): string => text.replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/g, "$1");
     const marks = ["[", "]", "(", ")", "!", "\n", "a"];
