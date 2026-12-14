@@ -1542,9 +1542,13 @@ describe("hermesInputDraft", () => {
   const CLASSIC_TYPED = "\u001b[0m\u001b[38;5;230m❯ \u001b[0mReply with only the word";
   const TUI_HINT = " \u001b[0m\u001b[1m\u001b[38;2;255;248;220m❯ \u001b[0m\u001b[38;2;255;255;255m\u001b[48;2;184;134;11mT\u001b[0m\u001b[38;2;184;134;11mry \"how does the config loader work?\"\u001b[0m";
   const TUI_TYPED = " \u001b[0m\u001b[1m\u001b[38;2;255;248;220m❯ \u001b[0m\u001b[38;2;255;248;220mReply with only the word\u001b[0m              ";
-  const screen = (input: string) => `● ❯ an earlier message, echoed\n────────\n${input}\n────────`;
+  const screen = (input: string) => {
+    const rule = `\u001b[38;5;173m${"─".repeat(100)}\u001b[0m`;
+    const bar = input.startsWith(" ") ? "" : "\u001b[38;5;250m ☤ fixture-model │ ctx --\u001b[0m\n";
+    return `● ❯ an earlier message, echoed\n${bar}${rule}\n${input}\n${rule}`;
+  };
   const plain = (ansi: string) => Bun.stripANSI(ansi);
-  const draft = (input: string, colors: string | null = screen(input)) => hermesInputDraft(plain(screen(input)), colors);
+  const draft = (input: string, colors: string | null = screen(input)) => hermesInputDraft(plain(screen(input)), colors, colors, plain(screen(input)));
 
   test("knows text typed into the classic CLI or the TUI for a draft", () => {
     expect(draft(CLASSIC_TYPED)).toBe(true);
@@ -1557,13 +1561,13 @@ describe("hermesInputDraft", () => {
     expect(draft(TUI_HINT)).toBe(false);
   });
 
-  test("reads an input with nothing after the prompt as empty, without colors", () => {
-    expect(draft(" \u001b[1m❯ \u001b[0m", null)).toBe(false);
+  test("refuses a bare arrow without colors", () => {
+    expect(draft(" \u001b[1m❯ \u001b[0m", null)).toBe(true);
   });
 
-  test("knows a draft that holds a `❯` without colors too, and reads an empty prompt row with colors as empty", () => {
+  test("refuses an embedded arrow and a colored prompt without a placeholder", () => {
     expect(draft("\u001b[0m\u001b[38;5;230m❯ \u001b[0mreview ❯ ", null)).toBe(true);
-    expect(draft("\u001b[0m\u001b[38;5;230m❯ \u001b[0m")).toBe(false);
+    expect(draft("\u001b[0m\u001b[38;5;230m❯ \u001b[0m")).toBe(true);
   });
 
   test("counts any text as a draft without colors verified to show that screen", () => {
@@ -1572,7 +1576,8 @@ describe("hermesInputDraft", () => {
   });
 
   test("does not know a screen without an input row to be empty", () => {
-    expect(hermesInputDraft("Approve this command?\n  [1] Approve once\n", null)).toBe(true);
+    const screen = "Approve this command?\n  [1] Approve once\n";
+    expect(hermesInputDraft(screen, screen, screen, screen)).toBe(true);
   });
 });
 

@@ -104,10 +104,12 @@ it("does not resolve a later /status from the earlier block when nothing new pri
   expect(silent.at(-1)).not.toHaveProperty("result_text");
 });
 
-it("owns a fresh pane's first /status, read while Hermes redrew its input area for a terminal that attached (F3 r2 D1)", async () => {
+it("withholds /status during an attach redraw and owns each result after the frame returns (F3 r2 D1)", async () => {
   const pane = hermesPane("hermes-first-redraw", redrawn.sends[0]!.sent);
   expect(redrawn.sends[0]!.sent.screen.trimEnd().split("\n").at(-1)).toStartWith("❯ ");
-  for (const [index, { sent, after }] of redrawn.sends.entries()) {
+  await expect(pane.send()).rejects.toMatchObject({ code: "input_draft" });
+  expect(pane.delivered).not.toHaveBeenCalled();
+  for (const [index, { sent, after }] of redrawn.sends.slice(1).entries()) {
     pane.show(sent);
     await pane.send();
     pane.show(after);

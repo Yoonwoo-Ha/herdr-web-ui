@@ -227,12 +227,14 @@ export const pendingFault = (error: unknown, view: HerdrFailureView | undefined)
 
 export async function freeHermesInput(paneId: string, identity?: PendingIdentity): Promise<string> {
   const before = (await paneRead({ paneId, source: "detection", format: "text" })).text;
-  if (!hermesInputDraft(before, null)) return before;
   const scrollBefore = await paneScrollInfo(paneId);
   const colors = (await paneRead({ paneId, source: "visible", format: "ansi" })).text;
+  const confirmed = (await paneRead({ paneId, source: "visible", format: "ansi" })).text;
   const scrollAfter = await paneScrollInfo(paneId);
   const live = (await paneRead({ paneId, source: "detection", format: "text" })).text;
-  if (hermesInputDraft(live, viewportShowsLive(scrollBefore, scrollAfter, colors, before, live) ? colors : null)) {
+  const atBottom = scrollBefore === null && scrollAfter === null
+    || scrollBefore?.offset_from_bottom === 0 && scrollAfter?.offset_from_bottom === 0;
+  if (!atBottom || hermesInputDraft(before, colors, confirmed, live)) {
     throw new InputDraftError(null, identity, null, HERMES_INPUT_DRAFT_MESSAGE);
   }
   return live;

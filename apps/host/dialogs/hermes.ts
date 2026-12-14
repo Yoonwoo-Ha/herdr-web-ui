@@ -201,16 +201,16 @@ const HERMES_APPROVAL_INPUT_RE = /^⚠(?: ❯)?$/u;
  */
 const HERMES_MODAL_INPUT_RE = /^⚠(?: .*)?$/u;
 
-const HERMES_RULE_RE = /^─{8,}$/u;
+export const HERMES_RULE_RE = /^─{8,}$/u;
 
 /**
  * the rule over the input in Hermes's modern layout (0.23, its default) while it works: its spinner, the tool and
  * timers, then the user's last prompt at the right; a narrow pane cuts it anywhere, with "..." or at its very edge
  */
-const HERMES_SPINNER_RULE_RE = /^── [\u2800-\u28FF] /u;
+export const HERMES_SPINNER_RULE_RE = /^── [\u2800-\u28FF] /u;
 
 /** Hermes's status bar: its own line, under the input in the modern layout and over it in the classic one */
-const HERMES_STATUS_BAR = " ☤ ";
+export const HERMES_STATUS_BAR = " ☤ ";
 
 const HERMES_APPROVAL_ROW_RE = /^([❯ ]) (\d)\. (.+)$/u;
 
@@ -253,7 +253,7 @@ function hermesApprovalHint(lines: string[]): number {
  * Where the input line is: the last line shown, or the one over the rule a pane 64 columns or wider closes it with;
  * in the modern layout (Hermes 0.23's default) the status bar comes last, under both.
  */
-function hermesInputLine(lines: string[]): number {
+export function hermesInputLine(lines: string[]): number {
   let at = lines.length - 1;
   while (at >= 0 && !lines[at]!.trim()) at -= 1;
   if (lines[at]?.startsWith(HERMES_STATUS_BAR)) at -= 1;

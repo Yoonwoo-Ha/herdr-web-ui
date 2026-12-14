@@ -778,7 +778,10 @@ describe("WebSocket submit", () => {
   }, 30_000);
 
   // Hermes 0.21.5's input rows (herdr pane read --source visible --format ansi): typed text, and the classic CLI's italic hint
-  const hermesScreen = (input: string) => `● ❯ an earlier message\r\n────────\r\n${input}\r\n────────`;
+  const hermesScreen = (input: string) => {
+    const rule = `\u001b[38;5;173m${"─".repeat(80)}\u001b[0m`;
+    return `● ❯ an earlier message\r\n\u001b[38;5;250m ☤ fixture-model │ ctx --\u001b[0m\r\n${rule}\r\n${input}\r\n${rule}`;
+  };
   const HERMES_TYPED = "\u001b[0m\u001b[38;5;230m❯ \u001b[0mReply with only the word";
   const HERMES_HINT = "\u001b[0m\u001b[38;5;230m❯ \u001b[0m\u001b[3m\u001b[38;5;136mType / to browse commands, or Ctrl+P for the palette\u001b[0m";
 
