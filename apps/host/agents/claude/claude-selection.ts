@@ -5,7 +5,7 @@ import { claudeGeneration, observeClaude } from "./claude-generation.ts";
 import { claudeForegroundSession } from "./claude-sessions.ts";
 import { claudeProcesses } from "./transcript-claude.ts";
 
-export { claudeGeneration, forgetAbsentClaudePanes } from "./claude-generation.ts";
+export { claudeGeneration, claudeObservationEpoch, forgetAbsentClaudePanes } from "./claude-generation.ts";
 
 /** Hooks and runtime reads share one generation. A late read cannot undo a newer observed switch. */
 export async function foregroundChoice(paneId: string, known?: ProcessInfo | null, capture?: (unchanged: () => boolean) => void) {

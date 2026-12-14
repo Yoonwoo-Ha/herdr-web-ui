@@ -6,20 +6,43 @@ export interface ClaudeChoice {
   readonly selection: string;
 }
 
-const observations = new Map<string, { reads: number; since: number; choice: ClaudeChoice | null }>();
+interface ObservationSlot {
+  reads: number;
+  since: number;
+  choice: ClaudeChoice | null;
+  choiceEpoch: number;
+  latestStart: number;
+  clearedAt: number;
+  clearedReads: number;
+}
+
+let observationEpoch = 0;
+const observations = new Map<string, ObservationSlot>();
+
+export function claudeObservationEpoch(): number {
+  return observationEpoch;
+}
 
 export function observeClaude(paneId: string) {
-  const slot = observations.get(paneId) ?? { reads: 0, since: 0, choice: null };
-  observations.set(paneId, slot);
+  const startedEpoch = ++observationEpoch;
+  let slot = observations.get(paneId);
+  if (slot === undefined) {
+    slot = { reads: 0, since: 0, choice: null, choiceEpoch: 0, latestStart: startedEpoch, clearedAt: 0, clearedReads: 0 };
+    observations.set(paneId, slot);
+  } else {
+    slot.latestStart = startedEpoch;
+  }
   const started = slot.reads;
   return (pid: number | undefined, value: string | null): ClaudeChoice | null => {
     const current = slot.choice;
     const same = current === null ? pid === undefined || !value : current.pid === pid && current.value === value;
-    const uninterrupted = started === slot.reads || (same && slot.since <= started + 1);
-    if (observations.get(paneId) !== slot || !uninterrupted) {
+    const base = startedEpoch > slot.clearedAt ? Math.max(started, slot.clearedReads) : started;
+    const uninterrupted = base === slot.reads || (same && slot.since <= base + 1);
+    if (observations.get(paneId) !== slot || startedEpoch <= slot.clearedAt || !uninterrupted) {
       throw new HerdrError("cancelled", "Claude selection changed during the foreground read");
     }
     slot.reads++;
+    slot.choiceEpoch = Math.max(slot.choiceEpoch, startedEpoch);
     if (same) return current;
     slot.since = slot.reads;
     slot.choice = pid !== undefined && value ? { pid, value, selection: crypto.randomUUID() } : null;
@@ -32,7 +55,18 @@ export function claudeGeneration(paneId: string, value?: string): string | undef
   return value === undefined || current?.value === value ? current?.selection : undefined;
 }
 
-export function forgetAbsentClaudePanes(panes: readonly { agent?: string | null; pane_id: string }[]): void {
+export function forgetAbsentClaudePanes(panes: readonly { agent?: string | null; pane_id: string }[], beforeEpoch = Infinity): void {
   const live = new Set(panes.filter(pane => pane.agent === "claude").map(pane => pane.pane_id));
-  for (const id of observations.keys()) if (!live.has(id)) observations.delete(id);
+  for (const [id, slot] of observations) {
+    if (live.has(id)) continue;
+    if (slot.latestStart <= beforeEpoch) {
+      observations.delete(id);
+      continue;
+    }
+    slot.clearedAt = Math.max(slot.clearedAt, beforeEpoch);
+    if (slot.choiceEpoch <= beforeEpoch) {
+      slot.choice = null;
+      slot.clearedReads = slot.reads;
+    }
+  }
 }
