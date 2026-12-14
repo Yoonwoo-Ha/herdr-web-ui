@@ -40,6 +40,16 @@ describe("folderQueryFor", () => {
 describe("browseEntries", () => {
   const names = [".config", "Code", "code-old", "docs", "work"];
 
+  test("finds equivalent Unicode spellings and returns the name from the listing", () => {
+    const name = "café";
+    const decomposed = name.normalize("NFD");
+    expect(browseEntries([decomposed + "-notes", decomposed], name)).toEqual([decomposed, decomposed + "-notes"]);
+    expect(browseEntries([name], decomposed)).toEqual([name]);
+    expect(browseEntries([decomposed, name], name)).toEqual([name, decomposed]);
+    expect(browseEntries(["e\u0301clair", "éclair"], "e")).toEqual(["e\u0301clair", "éclair"]);
+    expect(browseEntries([decomposed], "cafe")).toEqual([decomposed]);
+  });
+
   test("filters by the start of the name in any case and hides dot-folders", () => {
     expect(browseEntries(names, "")).toEqual(["Code", "code-old", "docs", "work"]);
     expect(browseEntries(names, "co")).toEqual(["Code", "code-old"]);
@@ -69,6 +79,14 @@ describe("pinnedFolders", () => {
 
 describe("matchFolders", () => {
   const paths = ["/home/me/work/herdr", "/home/me/Work/app", "/srv/data", "/home/me/work"];
+
+  test("matches a pinned or recent folder by equivalent text without changing its path", () => {
+    const stored = "/home/me/café".normalize("NFD");
+    expect(matchFolders([stored], "~/café", "/home/me", 10)).toEqual([stored]);
+    expect(matchFolders([stored], "/home/me/café", null, 10)).toEqual([stored]);
+    expect(matchFolders([stored], "~/cafe", "/home/me", 10)).toEqual([stored]);
+    expect(matchFolders([stored], "/home/me/cafe", null, 10)).toEqual([stored]);
+  });
 
   test("matches the typed path by its absolute or home form, any case", () => {
     expect(matchFolders(paths, "~/", "/home/me", 10)).toEqual(["/home/me/work/herdr", "/home/me/Work/app", "/home/me/work"]);

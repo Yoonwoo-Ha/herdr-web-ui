@@ -34,11 +34,16 @@ export function folderQueryFor(path: string, home: string | null): string {
   return shown.endsWith("/") ? shown : `${shown}/`;
 }
 
+// Normalize to NFD only for comparison so equivalent spellings match and prefixes before combining marks still match, while keeping the PC's original path.
+const searchSpelling = (value: string): string => value.toLowerCase().normalize("NFD");
+
 export function browseEntries(directories: readonly string[], filter: string): string[] {
-  const lower = filter.toLowerCase();
+  const lower = searchSpelling(filter);
   const showHidden = filter.startsWith(".");
-  const visible = directories.filter((name) => name.toLowerCase().startsWith(lower) && (showHidden || !name.startsWith(".")));
-  const exact = filter === "" ? -1 : visible.findIndex((name) => name.toLowerCase() === lower);
+  const visible = directories.filter((name) => searchSpelling(name).startsWith(lower) && (showHidden || !name.startsWith(".")));
+  if (filter === "") return visible;
+  const literal = visible.indexOf(filter);
+  const exact = literal >= 0 ? literal : visible.findIndex((name) => searchSpelling(name) === lower);
   return exact <= 0 ? visible : [visible[exact]!, ...visible.slice(0, exact), ...visible.slice(exact + 1)];
 }
 
@@ -55,8 +60,8 @@ export function pinnedFolders(pins: readonly string[], machineId: string, panes:
 }
 
 export function matchFolders(paths: readonly string[], query: string, home: string | null, limit: number): string[] {
-  const typed = query.replace(/\\/g, "/").toLowerCase();
-  const forms = (path: string): string[] => [folderQueryFor(path, null), ...(home === null ? [] : [folderQueryFor(path, home)])].map((form) => form.toLowerCase());
+  const typed = searchSpelling(query.replace(/\\/g, "/"));
+  const forms = (path: string): string[] => [folderQueryFor(path, null), ...(home === null ? [] : [folderQueryFor(path, home)])].map(searchSpelling);
   return paths.filter((path) => forms(path).some((form) => form !== typed && form.startsWith(typed))).slice(0, limit);
 }
 
