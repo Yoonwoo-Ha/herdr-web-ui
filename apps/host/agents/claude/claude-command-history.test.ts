@@ -1,10 +1,14 @@
-import { afterEach, expect, it, jest, setSystemTime, spyOn } from "bun:test";
+import { afterEach, describe, expect, it, jest, setSystemTime, spyOn } from "bun:test";
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
-import { appendFileSync, chmodSync, closeSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync, writeSync } from "node:fs";
+import { appendFileSync, chmodSync, closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import { commandHistory, commandHistorySettled, commandHistorySize, historyVersion, holdCommandHistory, resetCommandHistory, waitCommandHistory, watchCommandHistory } from "./claude-command-history.ts";
+import { ClaudeSubagentStatus } from "./claude-subagent-status.ts";
+import { forgetSubagents, wholeClaudeSubagents } from "./claude-subagents.ts";
+import { scanClaudeTasks } from "./claude-task-scan.ts";
 import { TranscriptBusyError, transcriptReader, type TranscriptFile } from "../../platform/transcript-reader.ts";
 
 const roots: string[] = [];
@@ -101,13 +105,13 @@ function reads(run: () => unknown): Promise<{ bytes: number; calls: number }> {
   return Promise.resolve(run()).then(() => ({ bytes: spy.mock.calls.reduce((sum, call) => sum + ((call as unknown[])[3] as number), 0), calls: spy.mock.calls.length })).finally(() => spy.mockRestore());
 }
 
-it("tells the ends whose lines it reads again within a tick, past the most it reads at once, and all to a request it checked for", async () => {
+it("vouches every end line within a tick without dropping old ends behind a line budget", async () => {
   const big = (id: string) => json({ ...JSON.parse(notice(id)), pad: "x".repeat(900 * 1024) });
   const ids = ["a", "b", "c", "d", "e"];
   const s = await racy(ids.map(big).join(""));
   const now = commandHistory(s.path, s.limit(), false)!;
-  expect(now.ends.map((end) => end.id)).toEqual(["b", "c", "d", "e"]);
-  expect(now.complete).toBe(false);
+  expect(now.ends.map((end) => end.id)).toEqual(ids);
+  expect(now.complete).toBe(true);
   appendFileSync(s.path, json({ type: "progress" }));
   utimesSync(s.path, Math.ceil(Date.now() / 1000) + 60, Math.ceil(Date.now() / 1000) + 60);
   expect(await waitCommandHistory(s.path, s.limit())).toMatchObject({ complete: true, ends: ids.map((id) => ({ id })) });
@@ -911,3 +915,591 @@ it("reads another transcript while one on a network filesystem is stuck in its n
   held.open();
   expect(await first).toMatchObject({ complete: true, ends: [{ id: "a" }] });
 }, 5000);
+
+describe("incremental state machine parity and I/O (#5607)", () => {
+  const patchAt = (path: string, offset: number, line: string) => {
+    const fd = openSync(path, "r+");
+    try {
+      const data = Buffer.from(line);
+      writeSync(fd, data, 0, data.length, offset);
+    } finally { closeSync(fd); }
+  };
+
+  // A finished history slice re-polls the tracker through `pollAsync` (#5891), so the next slice starts after the
+  // settle that used to cover it. A poll this helper starts can lose to a newer one a slice's watch started, so it
+  // awaits every outstanding poll, and returns once no poll is running and no history work is queued or running.
+  async function settleStatus(tracker: ClaudeSubagentStatus): Promise<void> {
+    const polls = new Set<Promise<void>>();
+    const spy = spyOn(tracker, "pollAsync").mockImplementation(function (this: ClaudeSubagentStatus, ...args) {
+      const poll = ClaudeSubagentStatus.prototype.pollAsync.apply(this, args);
+      polls.add(poll);
+      void poll.finally(() => polls.delete(poll));
+      return poll;
+    });
+    try {
+      for (let round = 0; round < 64; round++) {
+        await commandHistorySettled();
+        await tracker.pollAsync();
+        while (polls.size > 0) await Promise.all([...polls]);
+        const size = commandHistorySize();
+        if (size.waiting === 0 && !size.draining && polls.size === 0) return;
+      }
+    } finally { spy.mockRestore(); }
+    throw new Error("command history still reading after 64 polls");
+  }
+
+  // `base` is the clock the test dates its completions from: a launch dated from a later clock would come after them.
+  function makeSubagentTranscript(ids: readonly string[], body: string, mtimeSec: number, base: number) {
+    const root = mkdtempSync(join(tmpdir(), "ovis-history-probe-"));
+    roots.push(root);
+    const dir = join(root, "session", "subagents");
+    mkdirSync(dir, { recursive: true });
+    const atIso = (step: number) => new Date(base + step * 1000).toISOString();
+    writeFileSync(join(dir, "agent-review.meta.json"), json({ description: "review", agentType: "reviewer", toolUseId: "toolu_review" }));
+    const agentLines = ids.map((id) => {
+      const call = `call_${id}`;
+      return json({ type: "assistant", isSidechain: true, timestamp: atIso(1), message: { role: "assistant", content: [{ type: "tool_use", id: call, name: "Bash", input: { command: "bun test" } }] } })
+        + json({ type: "user", isSidechain: true, timestamp: atIso(2), message: { role: "user", content: [{ type: "tool_result", tool_use_id: call, content: "Command running in background" }] }, toolUseResult: { backgroundTaskId: id } });
+    }).join("");
+    writeFileSync(join(dir, "agent-review.jsonl"), agentLines);
+    const path = join(root, "session.jsonl");
+    writeFileSync(path, body);
+    utimesSync(path, mtimeSec, mtimeSec);
+    return { path, atIso };
+  }
+
+  it("keeps completed commands over 4 MiB of notices from regressing to running after an append (#5607)", async () => {
+    const ids = ["suite", "b", "c", "d", "e"];
+    const old = Math.floor(Date.now() / 1000) - 60;
+    const base = Date.now() - 60_000;
+    const noticeAt = (id: string, pad = 0) => json({
+      type: "queue-operation",
+      operation: "enqueue",
+      timestamp: new Date(base + 3000).toISOString(),
+      content: `<task-notification><task-id>${id}</task-id><status>completed</status><summary>Background command finished</summary></task-notification>`,
+      pad: "x".repeat(pad),
+    });
+    const block = json({ type: "progress", value: "x".repeat(4096) }).repeat(256);
+    const body = ids.map((id) => noticeAt(id, 900 * 1024)).join("") + block.repeat(17);
+    const { path } = makeSubagentTranscript(ids, body, old, base);
+    forgetSubagents();
+    const pane = { pane_id: "p", agent: "claude", cwd: "/work", agent_status: "idle", focused: false, revision: 1 } as HerdrPane;
+    const tracker = new ClaudeSubagentStatus({ resolve: async () => ({ path, startedAt: null }), onChange: () => {} });
+    let clockNow = Date.now();
+    const clock = spyOn(Date, "now").mockImplementation(() => clockNow);
+    try {
+      await tracker.refresh([pane]);
+      await settleStatus(tracker);
+      expect(tracker.countOf("p")).toBe(1);
+      // One ordinary 41-byte progress append must never drop the oldest completion behind a 4 MiB budget.
+      appendFileSync(path, json({ type: "progress", value: "one append" }));
+      await settleStatus(tracker);
+      expect(tracker.countOf("p")).toBe(1);
+      const afterAppend = commandHistory(path, body.length, false)!;
+      expect(afterAppend.complete).toBe(true);
+      expect(afterAppend.ends.map((end) => end.id)).toEqual(ids);
+      expect(wholeClaudeSubagents(path, true, clockNow, null, Infinity, () => clockNow, afterAppend).find((task) => task.id === "suite")?.status).toBe("completed");
+      // After quiet verification settles, further checks read 0 bytes and keep all 5 completions.
+      clockNow += 6_000;
+      commandHistory(path, body.length, true);
+      await settleStatus(tracker);
+      expect(tracker.countOf("p")).toBe(1);
+      let windows = 0;
+      wrapReads((_, work) => (file) => work({ ...file, window: (pos, len) => { windows++; return file.window(pos, len); } }));
+      clockNow += 61_000;
+      commandHistory(path, body.length, true);
+      await commandHistorySettled();
+      expect(windows).toBe(0);
+      expect(commandHistory(path, body.length, false)!.ends.map((end) => end.id)).toEqual(ids);
+    } finally { tracker.stop(); clock.mockRestore(); forgetSubagents(); }
+  }, 15_000);
+
+  it("detects a middle rewrite plus append on the first quiet verification pass (#5607)", async () => {
+    const old = Math.floor(Date.now() / 1000) - 60;
+    const base = Date.now() - 60_000;
+    const noticeLine = json({
+      type: "queue-operation",
+      operation: "enqueue",
+      timestamp: new Date(base + 3000).toISOString(),
+      content: "<task-notification><task-id>suite</task-id><status>completed</status><summary>Background command finished</summary></task-notification>",
+    });
+    const missingLine = noticeLine.replace("enqueue", "dequeue");
+    const block = json({ type: "progress", value: "x".repeat(4096) }).repeat(256);
+    const middle = block.repeat(3);
+    const tail = block.repeat(17);
+    const body = middle + missingLine + tail;
+    const { path } = makeSubagentTranscript(["suite"], body, old, base);
+    forgetSubagents();
+    const pane = { pane_id: "p", agent: "claude", cwd: "/work", agent_status: "idle", focused: false, revision: 1 } as HerdrPane;
+    const tracker = new ClaudeSubagentStatus({ resolve: async () => ({ path, startedAt: null }), onChange: () => {} });
+    let clockNow = Date.now();
+    const clock = spyOn(Date, "now").mockImplementation(() => clockNow);
+    try {
+      await tracker.refresh([pane]);
+      await settleStatus(tracker);
+      expect(tracker.countOf("p")).toBe(2);
+      // Rewrite an ignored record at ~3 MiB into a completion and append once, then stop writing.
+      patchAt(path, Buffer.byteLength(middle), noticeLine);
+      appendFileSync(path, json({ type: "progress", value: "one append" }));
+      await settleStatus(tracker);
+      // First quiet verification pass (after 5 s) must detect the rewrite immediately, not after rotating spans.
+      clockNow += 6_000;
+      commandHistory(path, body.length, true);
+      await settleStatus(tracker);
+      expect(tracker.countOf("p")).toBe(1);
+      const history = commandHistory(path, body.length, false)!;
+      expect(history.complete).toBe(true);
+      expect(history.ends.map((end) => end.id)).toEqual(["suite"]);
+    } finally { tracker.stop(); clock.mockRestore(); forgetSubagents(); }
+  }, 15_000);
+
+  it("cuts window I/O by >70% in the polling-only control (no elapsed watch timers) (#5607)", async () => {
+    const s = fixture("large.jsonl");
+    const line = json({ type: "progress", value: "x".repeat(4096) });
+    const body = line.repeat(Math.round((21.13 * 1024 * 1024) / line.length));
+    const old = Math.floor(Date.now() / 1000) - 60;
+    writeFileSync(s.path, body);
+    utimesSync(s.path, old, old);
+    let clockNow = Date.now();
+    const clock = spyOn(Date, "now").mockImplementation(() => clockNow);
+    let windows = 0;
+    let bytes = 0;
+    wrapReads((_, work) => (file) => work({
+      ...file,
+      window: async (position, length) => {
+        const raw = await file.window(position, length);
+        windows++;
+        bytes += raw.length;
+        return raw;
+      },
+    }));
+    try {
+      const initial = await waitCommandHistory(s.path, body.length);
+      expect(initial).toMatchObject({ complete: true, through: body.length });
+      windows = 0;
+      bytes = 0;
+      release.push(watchCommandHistory(s.path, () => {})!);
+      let burstBytes = 0;
+      for (let pass = 1; pass <= 35; pass++) {
+        clockNow += 5_500;
+        appendFileSync(s.path, json({ type: "progress", value: pass }));
+        const ev = commandHistory(s.path, body.length, true);
+        expect(ev).toMatchObject({ complete: true, ends: [] });
+        await commandHistorySettled();
+        if (pass === 3) burstBytes = bytes;
+      }
+      // Within the first 3 passes (< MAX_UNVERIFIED_MS), only appended tail bytes are read.
+      expect(burstBytes).toBeLessThan(64 * 1024);
+      // Across 35 constant 5.5 s appends (192.5 s), main reads ~739.6 MiB (770 windows);
+      // bounded 15 s verification reads <= 220 MiB (~-77%) while still verifying the prefix periodically.
+      expect(bytes).toBeGreaterThan(body.length);
+      expect(bytes).toBeLessThan(220 * 1024 * 1024);
+      expect(windows).toBeLessThan(250);
+    } finally { clock.mockRestore(); }
+  }, 15_000);
+
+  // main 601f016d2e, same 35 writes, including timers due before each write.
+  for (const [interval, mainBytes, saving] of [
+    [5_500, 841_998_794, 10],
+    [2_000, 310_210_082, 20],
+  ] as const) {
+    it(`saves at least ${saving}% of window bytes at ${interval} ms with live watch timers (#5607)`, async () => {
+      const s = fixture("large.jsonl");
+      const line = json({ type: "progress", value: "x".repeat(4096) });
+      const body = line.repeat(Math.round((21.13 * 1024 * 1024) / line.length));
+      const old = Math.floor(Date.now() / 1000) - 60;
+      writeFileSync(s.path, body);
+      utimesSync(s.path, old, old);
+      controlledClock();
+      let bytes = 0, windows = 0, prefixes = 0;
+      wrapReads((_, work) => (file) => work({
+        ...file,
+        window: async (position, length) => {
+          const raw = await file.window(position, length);
+          if (position === 0) prefixes++;
+          windows++;
+          bytes += raw.length;
+          return raw;
+        },
+      }));
+      const initial = await waitCommandHistory(s.path, body.length);
+      expect(initial).toMatchObject({ complete: true, through: body.length });
+      bytes = windows = prefixes = 0;
+      release.push(watchCommandHistory(s.path, () => {})!);
+      for (let pass = 1; pass <= 35; pass++) {
+        for (let elapsed = 0; elapsed < interval; elapsed += 500) {
+          jest.advanceTimersByTime(500);
+          await commandHistorySettled();
+        }
+        appendFileSync(s.path, json({ type: "progress", value: pass }));
+        const now = Date.now() / 1000;
+        utimesSync(s.path, now, now);
+        expect(commandHistory(s.path, body.length, true)).toMatchObject({ complete: true, ends: [] });
+        await commandHistorySettled();
+      }
+      // Each 5.5 s gap permits a quiet check; 2 s traffic still needs periodic checks.
+      expect(prefixes).toBeGreaterThanOrEqual(interval === 5_500 ? 34 : 4);
+      expect(bytes).toBeLessThanOrEqual(mainBytes * (100 - saving) / 100);
+      expect(windows).toBeLessThan(interval === 5_500 ? 800 : 300);
+    }, 15_000);
+  }
+
+  it("matches full-read parity on explicit waits across rewrite+grow, beyond-budget removal, active appends, and racy watches (#5607)", async () => {
+    const block = json({ type: "progress", value: "x".repeat(4096) }).repeat(256);
+    const tail = block.repeat(17);
+    const old = Math.floor(Date.now() / 1000) - 60;
+    const noticePad = (id: string, pad = 0) => json({
+      type: "queue-operation",
+      operation: "enqueue",
+      timestamp: "2026-10-01T12:00:00.000Z",
+      content: `<task-notification><task-id>${id}</task-id><status>completed</status><summary>Background command finished</summary></task-notification>`,
+      pad: "x".repeat(pad),
+    });
+    const missing = noticePad("suite").replace("enqueue", "dequeue");
+
+    // 1) Beyond-budget end removal + append: removing the oldest end behind five 900 KiB notices is detected immediately.
+    const extra = Array.from({ length: 5 }, (_, i) => noticePad(`filler${i}`, 900 * 1024)).join("");
+    const removed = fixture("beyond-budget.jsonl");
+    writeFileSync(removed.path, block + noticePad("suite") + extra + tail);
+    utimesSync(removed.path, old, old);
+    expect((await waitCommandHistory(removed.path, removed.limit()))!.ends.map((end) => end.id)).toEqual(["suite", "filler0", "filler1", "filler2", "filler3", "filler4"]);
+    patchAt(removed.path, Buffer.byteLength(block), missing);
+    appendFileSync(removed.path, json({ type: "progress", value: "next" }));
+    expect((await waitCommandHistory(removed.path, removed.limit()))!.ends.map((end) => end.id)).toEqual(["filler0", "filler1", "filler2", "filler3", "filler4"]);
+
+    // 2) Active rewrite at offset 0 during continuous appends with explicit waits: caught on pass 1 and stays accurate.
+    const active = fixture("active.jsonl");
+    writeFileSync(active.path, missing + tail);
+    utimesSync(active.path, old, old);
+    expect((await waitCommandHistory(active.path, active.limit()))!.ends).toEqual([]);
+    for (let pass = 0; pass <= 3; pass++) {
+      if (pass === 1) patchAt(active.path, 0, noticePad("suite"));
+      appendFileSync(active.path, json({ type: "progress", value: pass }));
+      const h = await waitCommandHistory(active.path, active.limit());
+      expect(h!.complete).toBe(true);
+      expect(h!.ends.map((end) => end.id)).toEqual(pass >= 1 ? ["suite"] : []);
+    }
+
+    // 3) Racy initial negative (watch-tick and watch-grow): watch stays armed and catches same-tick or growing rewrites.
+    const base = Date.now() - 60_000;
+    const noticeAt = json({
+      type: "queue-operation",
+      operation: "enqueue",
+      timestamp: new Date(base + 3000).toISOString(),
+      content: "<task-notification><task-id>suite</task-id><status>completed</status><summary>Background command finished</summary></task-notification>",
+    });
+    const missingAt = noticeAt.replace("enqueue", "dequeue");
+    for (const mode of ["watch-tick", "watch-grow"] as const) {
+      let clockNow = Date.now();
+      const clock = spyOn(Date, "now").mockImplementation(() => clockNow);
+      const tick = Math.floor(clockNow / 1000);
+      const { path } = makeSubagentTranscript(["suite"], missingAt + tail, tick, base);
+      forgetSubagents();
+      const pane = { pane_id: "p", agent: "claude", cwd: "/work", agent_status: "idle", focused: false, revision: 1 } as HerdrPane;
+      const tracker = new ClaudeSubagentStatus({ resolve: async () => ({ path, startedAt: null }), onChange: () => {} });
+      try {
+        await tracker.refresh([pane]);
+        await settleStatus(tracker);
+        expect(tracker.countOf("p")).toBe(2);
+        expect(commandHistorySize().timers).toBeGreaterThanOrEqual(1);
+        patchAt(path, 0, noticeAt);
+        if (mode === "watch-grow") appendFileSync(path, json({ type: "progress", value: "next" }));
+        else utimesSync(path, tick, tick);
+        clockNow += 6_000;
+        await settleStatus(tracker);
+        expect(tracker.countOf("p")).toBe(1);
+      } finally { tracker.stop(); clock.mockRestore(); forgetSubagents(); }
+    }
+  }, 15_000);
+
+  it("verifies the prefix within a bounded time during continuous appends, partial trailing writes, and repeat quiet rewrites (#5607)", async () => {
+    const old = Math.floor(Date.now() / 1000) - 60;
+    const base = Date.now() - 60_000;
+    const noticeLine = json({
+      type: "queue-operation",
+      operation: "enqueue",
+      timestamp: new Date(base + 3000).toISOString(),
+      content: "<task-notification><task-id>suite</task-id><status>completed</status><summary>Background command finished</summary></task-notification>",
+    });
+    const missingLine = noticeLine.replace("enqueue", "dequeue");
+    const block = json({ type: "progress", value: "x".repeat(4096) }).repeat(256);
+    const middle = block.repeat(3);
+    const tail = block.repeat(17);
+    const body = middle + missingLine + tail;
+    const pane = { pane_id: "p", agent: "claude", cwd: "/work", agent_status: "idle", focused: false, revision: 1 } as HerdrPane;
+
+    // 1) Continuous 2 s appends after a mid-file rewrite: must catch within MAX_UNVERIFIED_MS (by pass 10 = 20 s).
+    {
+      const { path } = makeSubagentTranscript(["suite"], body, old, base);
+      forgetSubagents();
+      let clockNow = Date.now();
+      const clock = spyOn(Date, "now").mockImplementation(() => clockNow);
+      const tracker = new ClaudeSubagentStatus({ resolve: async () => ({ path, startedAt: null }), onChange: () => {} });
+      try {
+        await tracker.refresh([pane]);
+        await settleStatus(tracker);
+        expect(tracker.countOf("p")).toBe(2);
+        patchAt(path, Buffer.byteLength(middle), noticeLine);
+        for (let pass = 1; pass <= 10; pass++) {
+          clockNow += 2_000;
+          appendFileSync(path, json({ type: "progress", value: pass }));
+          await settleStatus(tracker);
+        }
+        expect(tracker.countOf("p")).toBe(1);
+        expect(commandHistory(path, body.length, false)!.ends.map((end) => end.id)).toEqual(["suite"]);
+      } finally { tracker.stop(); clock.mockRestore(); forgetSubagents(); }
+    }
+
+    // 2) Truncate/refill + streaming partial last line: partial line is doubt and verifies on CHECK_INTERVAL_MS (by pass 4 = 8 s).
+    {
+      const { path } = makeSubagentTranscript(["suite"], body, old, base);
+      forgetSubagents();
+      let clockNow = Date.now();
+      const clock = spyOn(Date, "now").mockImplementation(() => clockNow);
+      const tracker = new ClaudeSubagentStatus({ resolve: async () => ({ path, startedAt: null }), onChange: () => {} });
+      try {
+        await tracker.refresh([pane]);
+        await settleStatus(tracker);
+        expect(tracker.countOf("p")).toBe(2);
+        writeFileSync(path, middle + noticeLine + tail);
+        for (let pass = 1; pass <= 4; pass++) {
+          clockNow += 2_000;
+          appendFileSync(path, pass === 1 ? '{"type":"progress","value":"' : "x");
+          await settleStatus(tracker);
+        }
+        expect(tracker.countOf("p")).toBe(1);
+      } finally { tracker.stop(); clock.mockRestore(); forgetSubagents(); }
+    }
+
+    // 3) Second isolated rewrite + append after a clean quiet check: still caught in 6 s (no multi-step backoff).
+    {
+      const { path } = makeSubagentTranscript(["suite"], body, old, base);
+      forgetSubagents();
+      let clockNow = Date.now();
+      const clock = spyOn(Date, "now").mockImplementation(() => clockNow);
+      const tracker = new ClaudeSubagentStatus({ resolve: async () => ({ path, startedAt: null }), onChange: () => {} });
+      try {
+        await tracker.refresh([pane]);
+        await settleStatus(tracker);
+        appendFileSync(path, json({ type: "progress", value: "clean" }));
+        await settleStatus(tracker);
+        clockNow += 6_000;
+        commandHistory(path, body.length, true);
+        await settleStatus(tracker);
+        expect(tracker.countOf("p")).toBe(2);
+        patchAt(path, Buffer.byteLength(middle), noticeLine);
+        appendFileSync(path, json({ type: "progress", value: "after-clean" }));
+        await settleStatus(tracker);
+        clockNow += 6_000;
+        commandHistory(path, body.length, true);
+        await settleStatus(tracker);
+        expect(tracker.countOf("p")).toBe(1);
+      } finally { tracker.stop(); clock.mockRestore(); forgetSubagents(); }
+    }
+  }, 20_000);
+
+  it("checks the scanned prefix within MAX_UNVERIFIED_MS while appends keep a watcher's scan from the end (#5607)", async () => {
+    const s = fixture();
+    const old = Math.floor(Date.now() / 1000) - 60;
+    writeFileSync(s.path, notice("suite").replace("enqueue", "dequeue") + filler.repeat(4));
+    utimesSync(s.path, old, old);
+    commandHistory(s.path, s.limit(), true);
+    const stop = watchCommandHistory(s.path, () => {});
+    expect(stop).not.toBeNull();
+    release.push(stop!);
+    await commandHistorySettled();
+    expect(commandHistory(s.path, s.limit(), false)!.ends).toEqual([]);
+    // Rewrite the first record into a completion, then append on every read: the scan never reaches the end.
+    patchAt(s.path, 0, notice("suite"));
+    let clockNow = Date.now();
+    const clock = spyOn(Date, "now").mockImplementation(() => clockNow);
+    const timer0 = performance.now(), time0 = clockNow;
+    const timing = spyOn(performance, "now").mockImplementation(() => timer0 + (clockNow - time0));
+    release.push(() => timing.mockRestore());
+    let appends = 0;
+    let prefixAt: number | null = null;
+    wrapReads((name, work) => (file) => work({
+      ...file,
+      window: async (position, length) => {
+        const raw = await file.window(position, length);
+        if (name !== s.path) return raw;
+        if (position === 0 && prefixAt === null) prefixAt = appends;
+        // 50 ms a read: a slice still ends by its own clock, well before the read's budget cancels it
+        if (appends < 700) {
+          clockNow += 50;
+          appendFileSync(s.path, json({ type: "progress", value: ++appends }));
+        }
+        return raw;
+      },
+    }));
+    try {
+      appendFileSync(s.path, json({ type: "progress", value: 0 }));
+      // The watcher's poll schedules the history again each time, as the status tracker's does.
+      for (let pass = 0; pass < 100 && appends < 700; pass++) {
+        commandHistory(s.path, s.limit(), true);
+        await commandHistorySettled();
+      }
+      // The first prefix read starts after 15,000 / 50 suffix reads.
+      expect<number | null>(prefixAt).toBe(300);
+      for (let pass = 0; pass < 10 && !commandHistory(s.path, s.limit(), false)!.ends.length; pass++) {
+        commandHistory(s.path, s.limit(), true);
+        await commandHistorySettled();
+      }
+      expect(commandHistory(s.path, s.limit(), false)!.ends.map((end) => end.id)).toEqual(["suite"]);
+    } finally { clock.mockRestore(); }
+  }, 15_000);
+
+  async function overdueHistory(prefixMiB: number, tailMiB: number) {
+    const s = fixture();
+    const page = "{}\n".padStart(1024).repeat(1024);
+    writeFileSync(s.path, page.repeat(prefixMiB));
+    const old = Math.floor(Date.now() / 1000) - 60;
+    utimesSync(s.path, old, old);
+    const prefix = s.limit();
+    expect(await waitCommandHistory(s.path, prefix)).toMatchObject({ complete: true, through: prefix });
+    await commandHistorySettled();
+    controlledClock();
+    const wall = Date.now(), tick = performance.now();
+    const perf = spyOn(performance, "now").mockImplementation(() => tick + (Date.now() - wall));
+    release.push(() => perf.mockRestore());
+    appendFileSync(s.path, notice("tail") + page.repeat(tailMiB));
+    commandHistory(s.path, s.limit(), false);
+    jest.advanceTimersByTime(15_000);
+    return { ...s, prefix };
+  }
+
+  it("reads an explicit waiter's suffix before an overdue prefix check (#5607)", async () => {
+    const s = await overdueHistory(20, 17);
+    wrapReads((_, work) => (file) => work({
+      ...file,
+      window: async (position, length) => {
+        const raw = await file.window(position, length);
+        if (position < s.prefix) jest.advanceTimersByTime(575);
+        return raw;
+      },
+    }));
+    const result = await waitCommandHistory(s.path, s.limit(), 10_000);
+    await commandHistorySettled();
+    expect(result).toMatchObject({ through: s.limit(), ends: [{ id: "tail" }] });
+  });
+
+  it("reserves the next lease for suffix progress after a long check (#5607)", async () => {
+    const s = await overdueHistory(2, 0);
+    let leases = 0, firstTailLease = 0;
+    wrapReads((_, work) => {
+      const lease = ++leases;
+      // This wrapper runs before read() starts the lease's 10 s budget.
+      if (lease > 1 && lease <= 5) jest.advanceTimersByTime(16_000);
+      return (file) => work({
+        ...file,
+        window: async (position, length) => {
+          const raw = await file.window(position, length);
+          if (position >= s.prefix && !firstTailLease) firstTailLease = lease;
+          if (lease <= 5) {
+            appendFileSync(s.path, "{}\n");
+            jest.advanceTimersByTime(3_000);
+          }
+          return raw;
+        },
+      });
+    });
+    release.push(watchCommandHistory(s.path, () => {})!);
+    await commandHistorySettled();
+    expect(firstTailLease).toBe(2);
+    expect(commandHistory(s.path, s.limit(), false)).toMatchObject({ complete: true, ends: [{ id: "tail" }] });
+  });
+
+  it("verifies the prefix on explicit Chat Tasks refresh even while concurrent appends arrive (#5607)", async () => {
+    const old = Math.floor(Date.now() / 1000) - 60;
+    const base = Date.now() - 60_000;
+    const noticeLine = json({
+      type: "queue-operation",
+      operation: "enqueue",
+      timestamp: new Date(base + 3000).toISOString(),
+      content: "<task-notification><task-id>suite</task-id><status>completed</status><summary>Background command finished</summary></task-notification>",
+    });
+    const missingLine = noticeLine.replace("enqueue", "dequeue");
+    const block = json({ type: "progress", value: "x".repeat(4096) }).repeat(256);
+    const middle = block.repeat(3);
+    const tail = block.repeat(17);
+    const body = middle + missingLine + tail;
+    const { path } = makeSubagentTranscript(["suite"], body, old, base);
+    forgetSubagents();
+    try {
+      const before = (await scanClaudeTasks({ path, live: true, startedAt: null })).find((task) => task.id === "suite")?.status;
+      expect(before).toBe("running");
+      patchAt(path, Buffer.byteLength(middle), noticeLine);
+      appendFileSync(path, json({ type: "progress", value: "first" }));
+      let appends = 0;
+      let prefixReads = 0;
+      wrapReads((name, work) => (file) => work({
+        ...file,
+        window: async (position, length) => {
+          const raw = await file.window(position, length);
+          if (name === path && position === 0) prefixReads++;
+          if (name === path && position >= body.length && appends < 25) {
+            appendFileSync(path, json({ type: "progress", value: ++appends }));
+          }
+          return raw;
+        },
+      }));
+      const after = (await scanClaudeTasks({ path, live: true, startedAt: null })).find((task) => task.id === "suite")?.status;
+      expect(after).toBe("completed");
+      expect(prefixReads).toBeGreaterThanOrEqual(1);
+      expect(appends).toBeLessThan(5);
+    } finally { forgetSubagents(); }
+  }, 15_000);
+
+  it("preserves an existing watch verification timer across non-scheduling reads that observe growth (#5607)", async () => {
+    const s = fixture();
+    const old = Math.floor(Date.now() / 1000) - 60;
+    const initial = notice("keep") + filler;
+    writeFileSync(s.path, initial);
+    utimesSync(s.path, old, old);
+    controlledClock();
+    const limit = s.limit();
+    let notified = 0;
+    commandHistory(s.path, limit, true);
+    const stop = watchCommandHistory(s.path, () => { notified++; });
+    expect(stop).not.toBeNull();
+    release.push(stop!);
+    await commandHistorySettled();
+    // Append once and schedule so the watcher arms its quiet verification timer.
+    appendFileSync(s.path, json({ type: "progress", value: "first" }));
+    utimesSync(s.path, old + 1, old + 1);
+    commandHistory(s.path, limit, true);
+    await commandHistorySettled();
+    // Rewrite the prefix and append again, then perform a non-scheduling read (schedule=false).
+    const rewritten = notice("updated") + filler;
+    writeFileSync(s.path, rewritten + json({ type: "progress", value: "first" }) + json({ type: "progress", value: "second" }));
+    utimesSync(s.path, old + 2, old + 2);
+    commandHistory(s.path, limit, false);
+    const beforeAdvance = notified;
+    // The existing watch timer must still fire without any further scheduling caller.
+    jest.advanceTimersByTime(6_000);
+    await commandHistorySettled();
+    jest.advanceTimersByTime(6_000);
+    await commandHistorySettled();
+    expect(notified).toBeGreaterThan(beforeAdvance);
+    expect(commandHistory(s.path, limit, false)!.ends.map((end) => end.id)).toEqual(["updated"]);
+  }, 10_000);
+
+  it("retains completions inside the requested limit even after >5000 terminal records append past it (#5607)", async () => {
+    const s = fixture();
+    const old = Math.floor(Date.now() / 1000) - 60;
+    writeFileSync(s.path, notice("prefix-keep"));
+    utimesSync(s.path, old, old);
+    const limit = s.limit();
+    expect(await waitCommandHistory(s.path, limit, 10_000)).toMatchObject({ complete: true, ends: [{ id: "prefix-keep" }] });
+    // Append 5,010 terminal records past the caller's fixed prefix limit.
+    let burst = "";
+    for (let i = 0; i < 5010; i++) burst += notice(`tail-${i}`);
+    appendFileSync(s.path, burst);
+    commandHistory(s.path, limit, true);
+    await commandHistorySettled();
+    const after = commandHistory(s.path, limit, false, new Set(["prefix-keep"]));
+    expect(after).not.toBeNull();
+    expect(after!.complete).toBe(true);
+    expect(after!.ends.map((end) => end.id)).toEqual(["prefix-keep"]);
+  }, 15_000);
+});

@@ -23,6 +23,9 @@ interface Entry {
   checkedTick: number;
   check: { next: number; version: HistoryVersion; at: number; tick: number } | null;
   checkedAt: number;
+  lastGrewAt: number;
+  dirtySince: number;
+  scanNext: boolean;
   checks: number;
   wanted: number;
   waiters: number;
@@ -49,6 +52,12 @@ const SLICE_MS = 4;
  */
 const READ_MS = 10_000;
 const CHECK_INTERVAL_MS = 5000;
+/**
+ * Maximum delay before a background full prefix verification runs after append-only growth (#5607).
+ * Growth that goes quiet verifies after CHECK_INTERVAL_MS (5 s); continuous appends still verify the
+ * prefix within MAX_UNVERIFIED_MS (15 s) so a mid-file rewrite cannot stay hidden indefinitely.
+ */
+const MAX_UNVERIFIED_MS = 15_000;
 /**
  * A same-size rewrite within one filesystem timestamp tick keeps the version (on Windows it often
  * does: two writes a millisecond apart share mtime and ctime). A check vouches for a version it saw
@@ -98,10 +107,16 @@ export function commandHistory(path: string, limit: number, schedule = true, nee
     }
     entry = {
       path, session: basename(path, ".jsonl"), version, limit, offset: 0, skipping: false, cutAt: null, spans: [], checked: null, checkedThrough: 0, checkedFrom: -Infinity, checkedTick: -Infinity, check: null,
-      checkedAt: -Infinity, checks: 0, wanted: 0, waiters: 0, ends: [], queued: false, listeners: new Set(), failures: 0, retryAt: 0, timer: null, turns: 0, restarts: 0, leasing: null,
+      checkedAt: -Infinity, lastGrewAt: -Infinity, dirtySince: -Infinity, scanNext: false, checks: 0, wanted: 0, waiters: 0, ends: [], queued: false, listeners: new Set(), failures: 0, retryAt: 0, timer: null, turns: 0, restarts: 0, leasing: null,
     };
   }
   entries.set(path, entry);
+  if (version.size > entry.version.size) {
+    const now = Date.now();
+    entry.lastGrewAt = now;
+    if (entry.dirtySince === -Infinity) entry.dirtySince = now;
+    if (schedule && entry.timer !== null) { clearTimeout(entry.timer); entry.timer = null; }
+  }
   entry.version = version;
   entry.limit = Math.max(entry.limit, limit);
   const found = evidence(entry, limit, needed, since);
@@ -127,9 +142,7 @@ function evidence(entry: Entry, limit: number, needed: ReadonlySet<string> | und
   return { version: entry.version, through: entry.offset, complete, ends: told ?? [] };
 }
 
-const VOUCH_BYTES = 4 * 1024 * 1024;
-
-const VOUCH_GAP = 64 * 1024;
+const VOUCH_GAP = 4 * 1024;
 
 export function vouchedEnds(path: string, id: string, ends: HistoryEnd[]): HistoryEnd[] | null {
   const told = vouchLines(path, id, ends);
@@ -140,19 +153,13 @@ function vouchLines(path: string, id: string, ends: HistoryEnd[]): HistoryEnd[] 
   if (ends.length === 0) return ends;
   const byLine = new Map<number, HistoryEnd>();
   for (const end of ends) byLine.set(end.from, end);
-  const newest = [...byLine.values()].sort((a, b) => b.from - a.from);
+  const ordered = [...byLine.values()].sort((a, b) => a.from - b.from);
   const runs: { from: number; to: number; lines: HistoryEnd[] }[] = [];
-  let kept = 0;
-  for (let bytes = 0; kept < newest.length; kept++) {
-    const line = newest[kept]!;
+  for (const line of ordered) {
     const run = runs.at(-1);
-    const joins = run !== undefined && run.from - line.to <= VOUCH_GAP && run.to - line.from <= CHUNK;
-    const cost = joins ? run.from - line.from : line.to - line.from;
-    if (bytes + cost > VOUCH_BYTES) break;
-    bytes += cost;
-    if (joins) { run.from = line.from; run.lines.push(line); } else runs.push({ from: line.from, to: line.to, lines: [line] });
+    const joins = run !== undefined && line.from - run.to <= VOUCH_GAP && line.to - run.from <= CHUNK;
+    if (joins) { run.to = line.to; run.lines.push(line); } else runs.push({ from: line.from, to: line.to, lines: [line] });
   }
-  if (kept === 0) return [];
   let fd: number | null = null;
   try {
     fd = openSync(path, "r");
@@ -161,9 +168,16 @@ function vouchLines(path: string, id: string, ends: HistoryEnd[]): HistoryEnd[] 
     buffer ??= Buffer.allocUnsafe(CHUNK);
     let rewritten = false;
     for (const run of runs) {
-      const got = readSync(fd, buffer, 0, run.to - run.from, run.from);
+      const length = run.to - run.from;
+      const target = length <= CHUNK ? buffer : Buffer.allocUnsafe(length);
+      let got = 0;
+      while (got < length) {
+        const n = readSync(fd, target, got, length - got, run.from + got);
+        if (n === 0) break;
+        got += n;
+      }
       for (const line of run.lines) {
-        rewritten = line.to - run.from > got || BigInt(Bun.hash.xxHash3(buffer.subarray(line.from - run.from, line.to - run.from))) !== line.digest;
+        rewritten = line.to - run.from > got || BigInt(Bun.hash.xxHash3(target.subarray(line.from - run.from, line.to - run.from))) !== line.digest;
         if (rewritten) break;
       }
       if (rewritten) break;
@@ -172,8 +186,7 @@ function vouchLines(path: string, id: string, ends: HistoryEnd[]): HistoryEnd[] 
     const now = historyVersion(path);
     if (after.size !== before.size || after.mtimeMs !== before.mtimeMs || now === null || now.id !== id || now.size !== before.size || now.mtimeMs !== before.mtimeMs) return null;
     if (rewritten) return "rewritten";
-    const read = new Set(runs.flatMap((run) => run.lines.map((line) => line.from)));
-    return kept === newest.length ? ends : ends.filter((end) => read.has(end.from));
+    return ends;
   } catch { return null; } finally { if (fd !== null) closeSync(fd); }
 }
 
@@ -242,7 +255,17 @@ function due(entry: Entry, now: number): "scan" | "check" | number | null {
   if (entry.failures >= MAX_FAILURES) return null;
   if (now < entry.retryAt) return entry.retryAt;
   if (entry.check !== null) return "check";
-  if (entry.offset < entry.limit) return entry.cutAt !== null && entry.version.size <= entry.cutAt ? null : "scan";
+  // Explicit waiters scan only up to their requested limit so concurrent appends cannot starve prefix verification.
+  const target = entry.waiters > 0 ? entry.limit : Math.max(entry.limit, entry.version.size);
+  if (entry.offset < target && (entry.cutAt === null || entry.version.size > entry.cutAt)) {
+    // A watcher's scan chases an end that can grow on every read: what it has scanned is checked first once it
+    // has gone unverified for MAX_UNVERIFIED_MS, or appends arriving faster than the scan would hold it off for good.
+    if (entry.waiters > 0 || entry.scanNext) return "scan";
+    const doubtful = (entry.cutAt !== null && entry.offset < entry.cutAt) || (entry.checked !== null && entry.checkedFrom - entry.checked.mtimeMs < RACY_MS);
+    const dirtyAt = entry.dirtySince > now ? now : entry.dirtySince;
+    const overdue = entry.spans.length > 0 && dirtyAt !== -Infinity && now >= Math.max(entry.checkedAt + CHECK_INTERVAL_MS, dirtyAt + (doubtful ? CHECK_INTERVAL_MS : MAX_UNVERIFIED_MS));
+    return overdue ? "check" : "scan";
+  }
   if (entry.checked !== null && entry.checkedThrough >= entry.offset && sameVersion(entry.checked, entry.version)) {
     if (checkedNow(entry)) return null;
     // checked within the version's tick: checked once more when the tick is past, for every waiter and
@@ -254,8 +277,15 @@ function due(entry: Entry, now: number): "scan" | "check" | number | null {
     const at = Math.min(waited ? tickPast : Math.max(entry.checkedAt + CHECK_INTERVAL_MS, tickPast), Math.max(entry.checkedAt, entry.checkedFrom) + CHECK_INTERVAL_MS);
     return now >= at ? "check" : at;
   }
-  if (entry.checkedThrough < entry.offset || (entry.waiters > 0 && entry.checks < entry.wanted)) return "check";
-  return now >= entry.checkedAt + CHECK_INTERVAL_MS ? "check" : entry.checkedAt + CHECK_INTERVAL_MS;
+  if (entry.checked === null || entry.checkedThrough < entry.offset || (entry.waiters > 0 && entry.checks < entry.wanted)) return "check";
+  if (entry.checkedFrom - entry.checked.mtimeMs < RACY_MS || now < entry.checkedFrom || (entry.cutAt !== null && entry.offset < entry.version.size)) {
+    const at = Math.max(entry.checkedAt, entry.checkedFrom) + CHECK_INTERVAL_MS;
+    return now >= at ? "check" : at;
+  }
+  const grewAt = entry.lastGrewAt > now ? now : entry.lastGrewAt;
+  const dirtyAt = entry.dirtySince === -Infinity || entry.dirtySince > now ? grewAt : entry.dirtySince;
+  const at = Math.max(entry.checkedAt + CHECK_INTERVAL_MS, Math.min(grewAt + CHECK_INTERVAL_MS, dirtyAt + MAX_UNVERIFIED_MS));
+  return now >= at ? "check" : at;
 }
 
 function enqueue(entry: Entry): void {
@@ -263,6 +293,7 @@ function enqueue(entry: Entry): void {
   const work = due(entry, Date.now());
   if (typeof work === "number") later(entry, work);
   if (work !== "scan" && work !== "check") return;
+  if (entry.timer !== null) { clearTimeout(entry.timer); entry.timer = null; }
   entry.queued = true;
   queue.push(entry);
   pump();
@@ -345,8 +376,15 @@ async function step(entry: Entry): Promise<void> {
         let after: HistoryVersion | null = null;
         if (work === "scan") {
           const restarts = entry.restarts;
-          if (entry.offset === 0 && entry.spans.length === 0) { entry.checked = now; entry.checkedThrough = 0; entry.checkedFrom = Date.now(); entry.checkedTick = performance.now(); }
-          const extends_ = entry.checked !== null && sameVersion(entry.checked, now) && entry.checkedThrough === entry.offset;
+          if (entry.offset === 0 && entry.spans.length === 0) {
+            entry.checked = now;
+            entry.checkedThrough = 0;
+            entry.checkedFrom = Date.now();
+            entry.checkedAt = entry.checkedFrom;
+            entry.checkedTick = performance.now();
+          }
+          const extendsChecked = entry.checked !== null && sameVersion(entry.checked, now) && entry.checkedThrough === entry.offset;
+          const extendsAppended = !extendsChecked && entry.checked !== null && sameHistory(entry.checked, now) && entry.checkedThrough === entry.offset;
           const end = Math.max(entry.limit, entry.version.size);
           let bytes: Buffer;
           if (rest !== null && rest.version === now && entry.offset > rest.from && entry.offset < rest.to) {
@@ -371,7 +409,7 @@ async function step(entry: Entry): Promise<void> {
             rest = null;
           } else {
             scan(entry, bytes, arrived < stop || !file.waited() ? stop : arrived + SLICE_MS);
-            if (extends_ && sameVersion(after, now)) entry.checkedThrough = entry.offset;
+            if ((extendsChecked || extendsAppended) && sameVersion(after, now)) entry.checkedThrough = entry.offset;
           }
         } else if (work === "check") {
           rest = null;
@@ -413,7 +451,14 @@ async function step(entry: Entry): Promise<void> {
 
 function seen(entry: Entry, known: HistoryVersion, now: HistoryVersion): boolean {
   if (sameHistory(known, now) && (sameHistory(entry.version, now) || sameHistory(now, entry.version))) {
-    if (sameHistory(entry.version, now)) entry.version = now;
+    if (sameHistory(entry.version, now)) {
+      if (now.size > entry.version.size) {
+        const at = Date.now();
+        entry.lastGrewAt = at;
+        if (entry.dirtySince === -Infinity) entry.dirtySince = at;
+      }
+      entry.version = now;
+    }
     return true;
   }
   discard(entry);
@@ -429,16 +474,20 @@ function restart(entry: Entry): void {
   entry.skipping = false;
   entry.cutAt = null;
   entry.spans = [];
+  entry.scanNext = false;
   entry.checked = null;
   entry.checkedThrough = 0;
   entry.checkedFrom = -Infinity;
   entry.checkedTick = -Infinity;
   entry.check = null;
+  entry.lastGrewAt = -Infinity;
+  entry.dirtySince = -Infinity;
   entry.ends = [];
   entry.restarts++;
 }
 
 function scan(entry: Entry, bytes: Buffer, stop: number): void {
+  entry.scanNext = false;
   entry.cutAt = null;
   let from = 0;
   if (entry.skipping) {
@@ -453,12 +502,25 @@ function scan(entry: Entry, bytes: Buffer, stop: number): void {
     else if (from === 0 && bytes.length === CHUNK) { to = CHUNK; entry.skipping = true; }
   }
   const read = terminals(entry, bytes, from, to, stop);
-  if (entry.ends.length > MAX_ENDS) entry.ends.splice(0, entry.ends.length - MAX_ENDS);
+  trimEnds(entry);
   if (read === to && entry.offset + bytes.length >= entry.version.size) entry.cutAt = entry.version.size;
   to = read;
   if (to === 0) return;
   entry.spans.push({ end: entry.offset + to, digest: BigInt(Bun.hash.xxHash3(bytes.subarray(0, to))) });
   entry.offset += to;
+}
+
+function trimEnds(entry: Entry): void {
+  if (entry.ends.length <= MAX_ENDS) return;
+  const prefix: HistoryEnd[] = [];
+  const tail: HistoryEnd[] = [];
+  for (const end of entry.ends) {
+    if (end.to <= entry.limit) prefix.push(end);
+    else tail.push(end);
+  }
+  if (prefix.length > MAX_ENDS) prefix.splice(0, prefix.length - MAX_ENDS);
+  if (tail.length > MAX_ENDS) tail.splice(0, tail.length - MAX_ENDS);
+  entry.ends = [...prefix, ...tail];
 }
 
 function terminals(entry: Entry, bytes: Buffer, from: number, to: number, stop: number): number {
@@ -483,13 +545,30 @@ async function check(entry: Entry, file: TranscriptFile, now: HistoryVersion, st
   const pass = entry.check;
   while (pass.next < entry.spans.length) {
     const start = pass.next === 0 ? 0 : entry.spans[pass.next - 1]!.end;
-    const span = entry.spans[pass.next]!;
-    const bytes = await file.window(start, span.end - start);
+    let last = pass.next;
+    while (last + 1 < entry.spans.length && entry.spans[last + 1]!.end - start <= CHUNK) last++;
+    const batchEnd = entry.spans[last]!.end;
+    const bytes = await file.window(start, batchEnd - start);
     if (entry.check !== pass) return true;
-    const following = entry.spans[pass.next + 1];
-    if (following !== undefined && entry.listeners.size > 0) file.ahead(span.end, following.end - span.end);
-    if (bytes.length !== span.end - start || BigInt(Bun.hash.xxHash3(bytes)) !== span.digest) return false;
-    pass.next++;
+    if (last + 1 < entry.spans.length && entry.listeners.size > 0) {
+      const nextStart = batchEnd;
+      let nextLast = last + 1;
+      while (nextLast + 1 < entry.spans.length && entry.spans[nextLast + 1]!.end - nextStart <= CHUNK) nextLast++;
+      file.ahead(nextStart, entry.spans[nextLast]!.end - nextStart);
+    }
+    if (bytes.length !== batchEnd - start) return false;
+    let cursor = start;
+    for (let index = pass.next; index <= last; index++) {
+      const span = entry.spans[index]!;
+      if (BigInt(Bun.hash.xxHash3(bytes.subarray(cursor - start, span.end - start))) !== span.digest) return false;
+      cursor = span.end;
+    }
+    if (last > pass.next) {
+      entry.spans.splice(pass.next, last - pass.next + 1, { end: batchEnd, digest: BigInt(Bun.hash.xxHash3(bytes)) });
+      pass.next++;
+    } else {
+      pass.next = last + 1;
+    }
     if (performance.now() >= stop) break;
   }
   if (pass.next >= entry.spans.length) {
@@ -498,6 +577,8 @@ async function check(entry: Entry, file: TranscriptFile, now: HistoryVersion, st
     entry.checkedThrough = entry.offset;
     entry.checkedFrom = pass.at;
     entry.checkedTick = pass.tick;
+    entry.scanNext = entry.offset < entry.version.size;
+    entry.dirtySince = sameVersion(pass.version, entry.version) ? -Infinity : Date.now();
   }
   return true;
 }
