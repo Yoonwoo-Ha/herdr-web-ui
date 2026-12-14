@@ -12,6 +12,19 @@
   pointer-events: none;
 }
 
+/* Inside the pane column, lay live pairing prompts out in normal flow so they never cover
+   sibling live PC or pending-key requests at narrow phone or desktop viewports. */
+.pane-column > .relay-pairing-layer {
+  position: static;
+  inset: auto;
+  flex: 0 0 auto;
+  padding: var(--space-2) var(--space-3);
+  max-height: min(35dvh, 14rem);
+  background: var(--bg-panel);
+  border-bottom: var(--hairline) solid var(--border);
+  pointer-events: auto;
+}
+
 .relay-pairing-prompt {
   width: min(100%, calc(var(--sidebar-w) * 2));
   pointer-events: auto;

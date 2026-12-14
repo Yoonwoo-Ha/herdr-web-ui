@@ -448,6 +448,8 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
   const rowItems = (target: HerdrPane): { panes: RowMenuItem[]; tab: RowMenuItem[] } => {
     const tab = snapshot?.tabs.find((entry) => entry.tab_id === target.tab_id);
     const own = rosterPanes(snapshot?.panes.filter((item) => item.tab_id === target.tab_id) ?? [], selectedPaneId);
+    const workspaceTabs = snapshot?.tabs.filter((entry) => entry.workspace_id === target.workspace_id).length ?? 0;
+    const rowHidden = tabRowHidden(cramped, workspaceTabs, tabsInHeader);
     return {
       panes: own.length < 2 ? [] : own.map((item): RowMenuItem => ({
         id: `pane:${item.pane_id}`, label: displayPaneTitle(item), icon: Terminal,
@@ -455,7 +457,7 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
         current: item.pane_id === selectedPaneId, run: () => onSelect(item.pane_id),
       })),
       tab: [
-        ...(onNewTerminal && !tabsInHeader && !headInMore ? [{ id: "new-terminal", label: t("New terminal"), icon: Plus, disabled: watching, run: () => {
+        ...(onNewTerminal && !tabsInHeader && (!headInMore || rowHidden) ? [{ id: "new-terminal", label: t("New terminal"), icon: Plus, disabled: watching, run: () => {
           const tabId = latest.current.tabId;
           setError(null);
           void onNewTerminal().catch((reason: unknown) => {
@@ -471,7 +473,7 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
             const anchor = document.querySelector<HTMLElement>(".header-more-button") ?? canvas.current;
             if (anchor) setMovingTab({ tab, anchor });
           } }] : []),
-        ...(onNewTab && !tabsInHeader && !headInMore ? [{ id: "new-agent-tab", label: t("New tab with agent…"), icon: Bot, disabled: watching, run: onNewTab }] : []),
+        ...(onNewTab && !tabsInHeader && (!headInMore || rowHidden) ? [{ id: "new-agent-tab", label: t("New tab with agent…"), icon: Bot, disabled: watching, run: onNewTab }] : []),
         ...(!appLayout.rename || !tab ? [] : [{ id: "rename-tab", label: t("Rename tab"), icon: Pencil, disabled: watching, run: () => setRenamingTab(tab) }]),
         ...(tab && !tabLocked(tab.tab_id) ? [{ id: "close-tab", label: t("Close tab"), icon: X, danger: true, disabled: watching, run: () => setClosingTab(tab) }] : []),
       ],
@@ -662,7 +664,7 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
       const hidden = offTab || (alone !== null && alone !== item.pane_id);
       const single = offTab ? cell.width === 100 && cell.height === 100 : cells.length === 1 || (alone === item.pane_id && !zoomable);
       const zoomedHere = alone === item.pane_id && layout?.zoomed === true;
-      const hasFrameHead = !(single && !offTab && (loneRowHidden || headInMore));
+      const hasFrameHead = !single;
       const hasFindBar = findOpenPanes.has(item.pane_id);
       // Capture contextmenu before xterm focuses its helper textarea; the menu keeps focus on the original pane.
       return <section data-layout-pane={item.pane_id}

@@ -755,6 +755,11 @@ const BASE: Record<string, string> = {
   "An older Ovis helper is still running on {name}. It stops when that PC restarts. An Ovis on another computer may be out of date; update it.": "{name} 上较旧的 Ovis 助手仍在运行。重启该 PC 后它会停止。另一台电脑上的 Ovis 可能已过时，请更新。",
   "Security downgraded: {name} turned its stronger encryption off.": "安全级别已降低：{name} 关闭了更强的加密。",
   "{name} turned off stronger encryption.": "{name} 关闭了增强加密。",
+  "Notices": "提示",
+  "Previous notice": "上一条提示",
+  "Next notice": "下一条提示",
+  "Show all": "全部显示",
+  "Collapse": "折叠",
 };
 
 export const ZH_PARTS: Record<string, Record<string, string>> = {

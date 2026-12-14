@@ -62,7 +62,6 @@ export const SIDEBAR_KO: Record<string, string> = {
   "Reorder failed: {reason}": "순서 바꾸기 실패: {reason}",
   "NOT RESTORED": "복원 실패",
   "Close group": "그룹 닫기",
-  "Collapse": "접기",
   "Expand": "펼치기",
   "{count} need you": "응답 필요 {count}개",
   "Agent state unknown": "에이전트 상태 알 수 없음",

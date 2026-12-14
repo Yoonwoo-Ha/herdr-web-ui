@@ -62,7 +62,6 @@ export const SIDEBAR_JA: Record<string, string> = {
   "Reorder failed: {reason}": "並べ替えできませんでした: {reason}",
   "NOT RESTORED": "復元失敗",
   "Close group": "グループを閉じる",
-  "Collapse": "折りたたむ",
   "Expand": "展開",
   "{count} need you": "応答待ち {count} 件",
   "Agent state unknown": "エージェントの状態は不明",

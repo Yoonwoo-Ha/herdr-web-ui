@@ -158,7 +158,6 @@ export const COMPOSER_ZH: Record<string, string> = {
   "Not sent: the terminal is disconnected.": "未发送：终端已断开连接。",
   "{count} characters of the paste did not fit: a message holds {max}.": "粘贴的内容中有 {count} 个字符放不下：一条消息最多 {max} 个字符。",
   "Dismiss notice": "关闭提示",
-  "Notices": "提示",
   "Insert text without Enter": "插入文本，不按 Enter",
   "Insert text": "插入",
   "Insert takes one line. Send several lines, or insert them one at a time.": "插入只能一行。多行请发送，或逐行插入。",

@@ -62,7 +62,6 @@ export const SIDEBAR_ZH: Record<string, string> = {
   "Reorder failed: {reason}": "调整顺序失败：{reason}",
   "NOT RESTORED": "恢复失败",
   "Close group": "关闭分组",
-  "Collapse": "折叠",
   "Expand": "展开",
   "{count} need you": "{count} 个需回应",
   "Agent state unknown": "代理状态未知",

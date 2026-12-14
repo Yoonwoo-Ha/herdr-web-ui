@@ -60,8 +60,8 @@ export async function checkUpdateNotice(browser: Browser, origin: string, shots?
 
     await page.getByText("Ovis v9.9.9 is available.", { exact: true }).waitFor();
     assert.equal(await page.getByRole("button", { name: "View update", exact: true }).count(), 0, "the line has no View update button");
-    assert.ok(await page.locator(".pane-column > .update-notice").count() > 0, "the notice is drawn in the pane column");
-    assert.equal(await page.locator(":not(.pane-column) > .update-notice").count(), 0, "and nowhere else");
+    assert.ok(await page.locator(".pane-column .update-notice").count() > 0, "the notice is drawn in the pane column");
+    assert.equal(await page.locator(".update-notice").count(), await page.locator(".pane-column .update-notice").count(), "and nowhere else");
     await fits("available");
     await oneLine("available");
     await shot("1-available");
@@ -126,7 +126,7 @@ export async function checkUpdateNotice(browser: Browser, origin: string, shots?
       });
       const asked = () => desktop.evaluate(() => (window as unknown as { __desktopUpdateAsked: { install: number; closed: string[] } }).__desktopUpdateAsked);
       await desktop.goto(origin);
-      const ready = desktop.locator(".pane-column > .update-notice.is-line").filter({ hasText: "Ovis 9.9.10 is ready." });
+      const ready = desktop.locator(".pane-column .update-notice.is-line").filter({ hasText: "Ovis 9.9.10 is ready." });
       await ready.waitFor();
       assert.equal(await desktop.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "the desktop app's line overflows nothing sideways");
       assert.equal(await ready.evaluate((line) => new Set([...line.children].map((item) => Math.round(item.getBoundingClientRect().top + item.getBoundingClientRect().height / 2))).size), 1, "the desktop app's line is one row");

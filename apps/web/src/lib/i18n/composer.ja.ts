@@ -158,7 +158,6 @@ export const COMPOSER_JA: Record<string, string> = {
   "Not sent: the terminal is disconnected.": "未送信: ターミナルが切断されています。",
   "{count} characters of the paste did not fit: a message holds {max}.": "貼り付けた内容のうち {count} 文字が収まりませんでした。メッセージは {max} 文字までです。",
   "Dismiss notice": "通知を閉じる",
-  "Notices": "お知らせ",
   "Insert text without Enter": "Enter なしでテキストを挿入",
   "Insert text": "挿入",
   "Insert takes one line. Send several lines, or insert them one at a time.": "挿入できるのは 1 行だけです。複数行は送信するか、1 行ずつ挿入してください。",

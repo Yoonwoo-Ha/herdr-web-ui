@@ -45,7 +45,7 @@
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-1);
-  height: var(--control-h);
+  height: var(--pane-bar-h);
   padding-inline: var(--space-2);
   color: var(--text-dim);
   background: var(--surface-card);
@@ -79,9 +79,9 @@
 }
 .pane-frame-title { min-width: 0; flex: 1; }
 .pane-frame-title > [role="button"] { display: block; line-height: var(--pointer-target); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: var(--radius-xs); }
-.pane-frame-menu { flex: none; width: var(--control-h); height: var(--control-h); pointer-events: auto; }
-.pane-frame-zoom { color: inherit; pointer-events: auto; }
-.pane-frame-close { color: inherit; pointer-events: auto; margin-inline-start: var(--space-2); }
+.pane-frame-menu { flex: none; width: var(--pointer-target); height: var(--pointer-target); pointer-events: auto; }
+.pane-frame-zoom { color: inherit; width: var(--pointer-target); height: var(--pointer-target); pointer-events: auto; }
+.pane-frame-close { color: inherit; width: var(--pointer-target); height: var(--pointer-target); pointer-events: auto; margin-inline-start: var(--space-1); }
 .pane-frame-menu, .pane-frame-zoom, .pane-frame-close { position: relative; z-index: calc(var(--z-banner) + 1); }
 .pane-frame-body { flex: 1; min-width: 0; min-height: 0; position: relative; }
 /* A lone pane's head floats over the terminal's top right corner, where a full-screen program may
@@ -136,7 +136,7 @@
 
 @media (pointer: coarse) {
   .pane-frame-head { height: var(--touch-target); }
-  .pane-frame-menu { min-width: var(--touch-target); height: var(--touch-target); }
+  .pane-frame-menu, .pane-frame-zoom, .pane-frame-close { min-width: var(--touch-target); height: var(--touch-target); }
   .pane-rename-form .input { height: var(--touch-target); min-height: var(--touch-target); }
 }
 

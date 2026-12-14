@@ -7,7 +7,17 @@ export function useLayoutNotice() {
   const [layoutNotice, setLayoutNotice] = useState<string | null>(null);
   useEffect(() => {
     if (!layoutNotice) return;
-    const timer = window.setTimeout(() => setLayoutNotice(null), 6000);
+    let timer = 0;
+    const schedule = (): void => {
+      timer = window.setTimeout(() => {
+        if (typeof document !== "undefined" && document.querySelector('.pane-notice[data-notice-folded="true"]') !== null) {
+          schedule();
+          return;
+        }
+        setLayoutNotice(null);
+      }, 6000);
+    };
+    schedule();
     return () => window.clearTimeout(timer);
   }, [layoutNotice]);
   return { layoutNotice, setLayoutNotice };

@@ -231,3 +231,51 @@ it("updates the waiting badge and selected title through the feed without commit
     expect(reactProps(second) === peer).toBe(true);
   });
 });
+
+it("keeps actionable PC and pairing requests outside NoticeSlot while folding passive notices inside it", async () => {
+  await renderApp(async (_, wire) => {
+    await act(async () => {
+      wire.open();
+      wire.snapshot(["machine-events"]);
+      wire.read({
+        type: "machine-event",
+        event: {
+          type: "machines",
+          machines: [
+            { id: "local", name: "Test PC", kind: "local", enabled: true, state: "connected", error: null, snapshot },
+            { id: "remote-1", name: "Build box", kind: "ssh", enabled: true, state: "error", error: "needs setup", action_required: "update_bridge", snapshot: null },
+          ],
+        },
+      });
+      wire.read({
+        type: "machine-event",
+        event: {
+          type: "pending-redemptions",
+          pending: [{ id: "key-1", label: "Tablet", fingerprint: "ABCD-1234", via: "relay", redeemed_at: new Date().toISOString(), slots: { used: 1, of: 5 } }],
+        },
+      });
+      wire.read({
+        type: "machine-event",
+        event: { type: "device-removed", event_id: "ev-1", device_id: "dev-1", label: "Old phone", removed_at: new Date().toISOString() },
+      });
+      wire.read({
+        type: "machine-event",
+        event: { type: "device-removed", event_id: "ev-2", device_id: "dev-2", label: "Old tablet", removed_at: new Date().toISOString() },
+      });
+    });
+
+    const slot = page.one(".notice-slot");
+    const pending = page.one(".pending-keys");
+    expect(pending.closest(".notice-slot") === null).toBe(true);
+    expect(pending.hasAttribute("data-notice-folded")).toBe(false);
+
+    const machineBanner = [...page.container.querySelectorAll<HTMLElement>(".update-notice")].find((el) => el.textContent?.includes("Build box"));
+    expect(machineBanner !== undefined).toBe(true);
+    expect(machineBanner!.closest(".notice-slot") === null).toBe(true);
+    expect(machineBanner!.hasAttribute("data-notice-folded")).toBe(false);
+
+    const removedInSlot = slot.querySelectorAll(".is-paired");
+    expect(removedInSlot.length).toBe(2);
+    expect(slot.getAttribute("data-count")).toBe("2");
+  });
+});

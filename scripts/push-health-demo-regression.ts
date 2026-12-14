@@ -382,7 +382,7 @@ async function checkFailedRepairAtLargeText(browser: Browser, origin: string, wi
     assert.ok(reason.width >= line.width * 0.6, `${tag}: the reason keeps most of the line's width (${Math.round(reason.width)} of ${Math.round(line.width)}px)`);
     assert.ok(action.y >= reason.y + reason.height - 1, `${tag}: the repair button sits under the reason`);
     assert.ok(close.y - line.y < 24 && line.x + line.width - (close.x + close.width) < 24, `${tag}: Close stays at the top right`);
-    assert.ok(line.y + line.height <= viewport.height / 2 + 1, `${tag}: the notice keeps to the top half of the screen (${Math.round(line.height)}px tall)`);
+    assert.ok(line.height <= viewport.height / 2 + 1 && line.y + line.height <= viewport.height + 1, `${tag}: the notice keeps within half the screen height inside the viewport (${Math.round(line.height)}px tall)`);
     assert.ok(await notice.evaluate((node) => node.scrollHeight <= node.clientHeight + 1 || getComputedStyle(node).overflowY === "auto"), `${tag}: an overflowing reason scrolls inside the notice`);
     console.log(`PASS ${tag}: the reason reads at width, the button under it, Close at the top right, the notice within the screen`);
   } finally { await context.close(); }

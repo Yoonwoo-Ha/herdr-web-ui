@@ -748,6 +748,11 @@ const BASE: Record<string, string> = {
   "An older Ovis helper is still running on {name}. It stops when that PC restarts. An Ovis on another computer may be out of date; update it.": "{name}에서 이전 Ovis 도우미가 아직 실행 중입니다. 그 PC를 다시 시작하면 멈춥니다. 다른 컴퓨터의 Ovis가 오래된 버전일 수 있으니 업데이트해 주세요.",
   "Security downgraded: {name} turned its stronger encryption off.": "보안 수준이 낮아졌어요. {name} PC에서 더 강한 암호화를 껐어요.",
   "{name} turned off stronger encryption.": "{name}에서 강화 암호화를 껐습니다.",
+  "Notices": "알림 메시지",
+  "Previous notice": "이전 알림",
+  "Next notice": "다음 알림",
+  "Show all": "모두 보기",
+  "Collapse": "접기",
 };
 
 export const KO_PARTS: Record<string, Record<string, string>> = {

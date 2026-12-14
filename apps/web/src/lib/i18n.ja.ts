@@ -750,6 +750,11 @@ const BASE: Record<string, string> = {
   "An older Ovis helper is still running on {name}. It stops when that PC restarts. An Ovis on another computer may be out of date; update it.": "{name} で古い Ovis ヘルパーがまだ動いています。その PC を再起動すると止まります。別のコンピューターの Ovis が古いままかもしれません。更新してください。",
   "Security downgraded: {name} turned its stronger encryption off.": "セキュリティが低下しました: {name} でより強力な暗号化がオフにされました。",
   "{name} turned off stronger encryption.": "{name} が強化暗号化をオフにしました。",
+  "Notices": "お知らせ",
+  "Previous notice": "前の通知",
+  "Next notice": "次の通知",
+  "Show all": "すべて表示",
+  "Collapse": "折りたたむ",
 };
 
 export const JA_PARTS: Record<string, Record<string, string>> = {
