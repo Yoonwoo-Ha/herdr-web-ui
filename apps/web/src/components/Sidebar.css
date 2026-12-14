@@ -1,3 +1,5 @@
+/* Shared sidebar shell, MachineSidebar/MachineHeader/SetupProgressRow/SetupGuide rules,
+   tree-line connectors, forced-colors selection bars, and cross-component selectors. */
 .sidebar-shell,
 .sidebar.inbox-column {
   --side-hover: color-mix(in srgb, var(--bg-hover) 50%, var(--bg-nav));
@@ -18,34 +20,6 @@
   background: var(--bg-nav);
 }
 
-.sidebar-list {
-  padding: 0 var(--side-gutter);
-}
-
-.sidebar-section-label {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  min-height: var(--side-row);
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text-dim);
-  font: inherit;
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-regular);
-  border-radius: var(--radius-md);
-  line-height: var(--lh-tight);
-  text-align: left;
-}
-
-button.sidebar-section-label:focus-visible { outline-offset: calc(var(--ring-offset) * -1); }
-
-@media (hover: hover) {
-  button.sidebar-section-label:hover { color: var(--text); }
-}
-
 .sidebar-mark {
   display: inline-flex;
   align-items: center;
@@ -54,26 +28,11 @@ button.sidebar-section-label:focus-visible { outline-offset: calc(var(--ring-off
   width: var(--side-box);
   color: var(--text-dim);
 }
+.sidebar-mark svg { display: block; width: var(--icon-size); height: var(--icon-size); }
+.workspace-favicon img { display: block; width: var(--icon-size); height: var(--icon-size); object-fit: contain; border-radius: var(--radius-sm); }
+.sidebar-mark .agent-mark { display: inline-flex; color: var(--text); }
 
-.sidebar-mark svg {
-  display: block;
-  width: var(--icon-size);
-  height: var(--icon-size);
-}
-
-.workspace-favicon img {
-  display: block;
-  width: var(--icon-size);
-  height: var(--icon-size);
-  object-fit: contain;
-  border-radius: var(--radius-sm);
-}
-
-.sidebar-mark .agent-mark {
-  display: inline-flex;
-  color: var(--text);
-}
-
+/* Filter bar (MachineSidebar.tsx) */
 .sidebar-filter {
   position: relative;
   display: flex;
@@ -82,7 +41,6 @@ button.sidebar-section-label:focus-visible { outline-offset: calc(var(--ring-off
   gap: var(--space-2);
   padding: var(--space-2) var(--side-gutter) 0;
 }
-
 .sidebar-filter-glass {
   position: absolute;
   top: calc(var(--space-2) + (var(--side-row) - var(--icon-size)) / 2);
@@ -92,7 +50,6 @@ button.sidebar-section-label:focus-visible { outline-offset: calc(var(--ring-off
   color: var(--text-dim);
   pointer-events: none;
 }
-
 .sidebar-filter-input {
   flex: 1 1 auto;
   min-width: 0;
@@ -101,15 +58,8 @@ button.sidebar-section-label:focus-visible { outline-offset: calc(var(--ring-off
   padding-left: var(--side-row);
   text-overflow: ellipsis;
 }
-
-/* the clear is the field's own, drawn once below; the browser's cancel glyph would make two */
 .sidebar-filter-input::-webkit-search-cancel-button,
-.sidebar-filter-input::-webkit-search-decoration {
-  -webkit-appearance: none;
-  appearance: none;
-}
-
-
+.sidebar-filter-input::-webkit-search-decoration { -webkit-appearance: none; appearance: none; }
 .sidebar-filter-clear {
   position: absolute;
   top: var(--space-2);
@@ -127,65 +77,16 @@ button.sidebar-section-label:focus-visible { outline-offset: calc(var(--ring-off
   color: var(--text-dim);
   cursor: pointer;
 }
-
-.sidebar-filter-clear svg {
-  width: var(--icon-size);
-  height: var(--icon-size);
-}
-
+.sidebar-filter-clear svg { width: var(--icon-size); height: var(--icon-size); }
 @media (hover: hover) {
   .sidebar-filter-clear:hover { background: var(--bg-hover); color: var(--text); }
 }
+.sidebar-filter-clear:active { background: var(--bg-elevated); border-color: var(--accent); color: var(--text-strong); }
+.sidebar-filter-clear:focus-visible { outline: var(--ring); outline-offset: calc(var(--ring-offset) * -1); }
+.sidebar-filter-empty { white-space: pre-line; }
+.machine-group.is-filter-context > .machine-header .machine-name { color: var(--text-dim); }
 
-.sidebar-filter-clear:active {
-  background: var(--bg-elevated);
-  border-color: var(--accent);
-  color: var(--text-strong);
-}
-
-.sidebar-filter-clear:focus-visible {
-  outline: var(--ring);
-  outline-offset: calc(var(--ring-offset) * -1);
-}
-
-.machine-group:not(.is-offline) .is-filter-context > .workspace-header .workspace-name,
-.machine-group:not(.is-offline) .is-filter-context > .workspace-header .workspace-place,
-.machine-group:not(.is-offline) .is-filter-context > .workspace-header .worktree-workspace-label,
-.machine-group:not(.is-offline) .is-filter-context > .workspace-header .sidebar-mark,
-.machine-group:not(.is-offline) .is-filter-context > .workspace-header .sidebar-mark .agent-mark,
-.agent-item.is-filter-context:not(.is-offline) .agent-title,
-.agent-item.is-filter-context:not(.is-offline) .agent-context,
-.agent-item.is-filter-context:not(.is-offline) .sidebar-mark,
-.agent-item.is-filter-context:not(.is-offline) .sidebar-mark .agent-mark,
-.machine-group.is-filter-context > .machine-header .machine-name {
-  color: var(--text-dim);
-}
-
-.workspace-group.is-filter-context.is-selected > .workspace-header .worktree-workspace-label,
-.agents-sidebar.is-one-line .agent-item.is-filter-context.is-selected .agent-context {
-  display: none;
-}
-
-.sidebar-filter-empty {
-  white-space: pre-line;
-}
-
-.sidebar-filter-note {
-  flex: none;
-  padding: 0 var(--space-1);
-  border: var(--hairline) solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  color: var(--text-dim);
-  font-size: var(--fs-md);
-  font-weight: var(--fw-medium);
-  line-height: calc(var(--fs-md) + var(--space-1));
-  white-space: nowrap;
-}
-
-.agent-row-status > .sidebar-filter-note {
-  margin-left: var(--space-2);
-}
-
+/* Shared tree status copy (AppHeader.tsx, MachineSidebar.tsx, Sidebar.tsx) */
 .tree-state {
   margin: 0;
   padding: var(--space-2) var(--space-2) var(--space-2) var(--side-box, var(--space-2));
@@ -193,280 +94,9 @@ button.sidebar-section-label:focus-visible { outline-offset: calc(var(--ring-off
   font-size: var(--fs-sm);
 }
 
-.tree-state-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-3);
-  margin: var(--space-2) 0;
-  padding: var(--space-4);
-  border: var(--hairline) dashed var(--border);
-  border-radius: var(--radius-md);
-  text-align: center;
-}
-
-.tree-state-empty .tree-state { padding: 0; }
-
-.workspace-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.sidebar-pinned {
-  padding: var(--space-2) var(--space-1) var(--space-1);
-  border: var(--hairline) solid var(--border);
-  border-radius: var(--radius-lg);
-}
-
-.sidebar-pinned + ul { margin-top: var(--space-2); }
-
-.sidebar-pinned-label {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin: var(--space-1) 0 calc(var(--fs-meta) * var(--lh-tight) / -2);
-  color: var(--text-dim);
-  font-size: var(--fs-meta);
-  font-weight: var(--fw-semibold);
-  letter-spacing: var(--tracking-caps);
-  line-height: var(--lh-tight);
-  text-transform: uppercase;
-  pointer-events: none;
-}
-
-.sidebar-pinned-label > span {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding-inline: var(--space-2);
-  background: var(--bg-nav);
-}
-
-.sidebar-pinned-label svg {
-  flex: none;
-  width: 1em;
-  height: 1em;
-}
-
-.workspace-background-toggle {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  min-height: var(--side-row);
-  margin: var(--space-2) 0 0;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-dim);
-  font: inherit;
-  font-size: var(--fs-meta);
-  font-weight: var(--fw-semibold);
-  letter-spacing: var(--tracking-caps);
-  line-height: var(--lh-tight);
-  text-transform: uppercase;
-  cursor: pointer;
-}
-
-.workspace-background-caret {
-  flex: none;
-  width: var(--space-4);
-  height: var(--space-4);
-  margin-inline: calc((var(--side-box) - var(--space-4)) / 2);
-}
-
-.workspace-background-count {
-  width: var(--side-box);
-  margin-left: auto;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-}
-
-@media (hover: hover) {
-  .workspace-background-toggle:hover { color: var(--text); }
-}
-
-.workspace {
-  display: flex;
-  flex-direction: column;
-  border-radius: var(--radius-md);
-  transition: opacity var(--dur-fast) var(--ease-out);
-}
-
-.pane-item {
-  position: relative;
-  border-radius: var(--radius-md);
-}
-
-.workspace-header {
-  position: relative;
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  min-height: var(--side-row);
-  padding-right: var(--space-6);
-  border-radius: var(--radius-md);
-  transition: background-color var(--dur-fast) var(--ease-out);
-}
-
-.pane-select {
-  display: flex;
-  align-items: center;
-  flex: 1 1 auto;
-  align-self: stretch;
-  min-width: 0;
-  padding: 0;
-  background: transparent;
-  border: 0;
-  border-radius: var(--radius-md);
-  color: var(--text);
-  text-align: left;
-  cursor: pointer;
-}
-
-.worktree-children .workspace-header { padding-left: var(--side-box); }
-
+/* Tree connector pseudo-elements (worktrees & workspace-nested agents) */
 .worktree-children .workspace-group > .workspace-header::before,
-.worktree-children .workspace-group > .workspace-header::after {
-  position: absolute;
-  left: calc(var(--side-box) / 2);
-  content: "";
-  background: var(--border-strong);
-  pointer-events: none;
-}
-
-.worktree-children .workspace-group > .workspace-header::before {
-  top: 0;
-  bottom: 0;
-  width: var(--hairline);
-}
-
-.worktree-children .workspace-group:last-child > .workspace-header::before { bottom: 50%; }
-
-.worktree-children .workspace-group > .workspace-header::after {
-  top: 50%;
-  width: calc(var(--side-box) / 2 - var(--space-1));
-  height: var(--hairline);
-}
-
-.workspace-agents {
-  --agent-indent: var(--side-box);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.worktree-children .workspace-agents { --agent-indent: calc(2 * var(--side-box)); }
-
-.workspace-agent {
-  position: relative;
-  display: flex;
-  align-items: center;
-  border-radius: var(--radius-md);
-  transition: background-color var(--dur-fast) var(--ease-out);
-}
-
-/* the agent row's ⋯, shown as the workspace row's is: on hover, focus or an open menu, and on a touch screen */
-.workspace-agent-actions {
-  display: flex;
-  align-items: center;
-  flex: 0 0 auto;
-  width: 0;
-  overflow: hidden;
-  opacity: 0;
-  visibility: hidden;
-}
-
-.workspace-agent:focus-within > .workspace-agent-actions,
-.workspace-agent-actions:has([aria-expanded="true"]) {
-  width: auto;
-  overflow: visible;
-  opacity: 1;
-  visibility: visible;
-}
-
-@media (hover: hover) {
-  .workspace-agent:hover > .workspace-agent-actions {
-    width: auto;
-    overflow: visible;
-    opacity: 1;
-    visibility: visible;
-  }
-}
-
-@media (pointer: coarse) {
-  .workspace-agent-actions {
-    width: auto;
-    overflow: visible;
-    opacity: 1;
-    visibility: visible;
-  }
-}
-
-.workspace-agent-select {
-  position: relative;
-  display: flex;
-  flex: 1 1 auto;
-  align-items: center;
-  gap: var(--space-2);
-  width: 100%;
-  min-width: 0;
-  min-height: var(--side-row);
-  padding: 0 var(--space-6) 0 var(--agent-indent);
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.workspace-agent-select > .sidebar-mark { margin-inline-end: calc(-1 * var(--space-2)); }
-.workspace-agent-select:focus-visible { outline-offset: var(--ring-offset); scroll-margin-block: calc(var(--ring-offset) + var(--space-1)); }
-.workspace-agent-select:disabled { cursor: default; }
-
-.workspace-agent-select > .sidebar-pane-meta {
-  position: absolute;
-  inset-block: 0;
-  right: 0;
-  justify-content: center;
-  width: var(--space-6);
-}
-
-.workspace-agent-title,
-.workspace-agent-place {
-  min-width: 0;
-  overflow: hidden;
-  line-height: var(--lh-tight);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.workspace-agent-title {
-  flex: 0 1 auto;
-  min-width: calc(4 * var(--space-4));
-  color: var(--text-dim);
-  font-size: var(--fs-md);
-}
-
-.workspace-agent-badges {
-  display: inline-flex;
-  flex: 0 1000 auto;
-  align-items: center;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.workspace-agent-place {
-  flex: 0 1000 auto;
-  color: var(--text-dim);
-  font-size: var(--fs-xs);
-}
-
+.worktree-children .workspace-group > .workspace-header::after,
 .workspace-agent-select::before,
 .workspace-agent-select::after,
 .worktree-children .workspace-group:not(:last-child) .workspace-agent::before {
@@ -475,23 +105,32 @@ button.sidebar-section-label:focus-visible { outline-offset: calc(var(--ring-off
   background: var(--border-strong);
   pointer-events: none;
 }
-
+.worktree-children .workspace-group > .workspace-header::before {
+  top: 0;
+  bottom: 0;
+  left: calc(var(--side-box) / 2);
+  width: var(--hairline);
+}
+.worktree-children .workspace-group:last-child > .workspace-header::before { bottom: 50%; }
+.worktree-children .workspace-group > .workspace-header::after {
+  top: 50%;
+  left: calc(var(--side-box) / 2);
+  width: calc(var(--side-box) / 2 - var(--space-1));
+  height: var(--hairline);
+}
 .workspace-agent-select::before {
   top: 0;
   bottom: 0;
   left: calc(var(--agent-indent) - var(--side-box) / 2);
   width: var(--hairline);
 }
-
 .workspace-agents:not([data-more]) > .workspace-agent:last-child > .workspace-agent-select::before { bottom: 50%; }
-
 .workspace-agent-select::after {
   top: 50%;
   left: calc(var(--agent-indent) - var(--side-box) / 2);
   width: calc(var(--side-box) / 2 - var(--space-1));
   height: var(--hairline);
 }
-
 .worktree-children .workspace-group:not(:last-child) .workspace-agent::before {
   top: 0;
   bottom: 0;
@@ -499,228 +138,36 @@ button.sidebar-section-label:focus-visible { outline-offset: calc(var(--ring-off
   width: var(--hairline);
 }
 
+/* Workspace row selection & hover fills (also asserted in Sidebar.appLayout.test.tsx) */
 @media (hover: hover) {
-  .workspace-agent:has(> .workspace-agent-select:enabled):hover { background: var(--side-hover); }
+  .workspace-header:hover { background: var(--side-hover); }
 }
-
-.workspace-agent.is-selected { background: var(--side-selected); }
-.workspace-agent.is-selected .workspace-agent-title { color: var(--text-strong); font-weight: var(--fw-selected); }
-.workspace-agent.is-selected .sidebar-mark { color: var(--text); }
-
+.workspace-group.is-selected > .workspace-header { background: var(--side-selected); }
 .workspace-group.is-selected.has-selected-agent > .workspace-header { background: transparent; }
-
 @media (hover: hover) {
   .workspace-group.has-selected-agent > .workspace-header:hover { background: var(--side-hover); }
 }
 
-.machine-group:not(.is-offline) .workspace-agent.is-filter-context .workspace-agent-title,
-.machine-group:not(.is-offline) .workspace-agent.is-filter-context .sidebar-mark,
-.machine-group:not(.is-offline) .workspace-agent.is-filter-context .sidebar-mark .agent-mark {
-  color: var(--text-dim);
-}
-
-.sidebar-row-action.workspace-toggle {
-  position: relative;
-  flex: 0 0 var(--side-box);
-  width: var(--side-box);
-  align-self: stretch;
-  height: auto;
-  border-radius: var(--radius-md);
-  color: var(--text);
-}
-
-.workspace-toggle .sidebar-mark { flex-basis: auto; width: auto; }
-
-.workspace-toggle-fold {
-  position: absolute;
-  inset: 0;
-  display: none;
-  align-items: center;
-  justify-content: center;
-}
-
-.sidebar-row-action.workspace-toggle svg {
-  width: var(--icon-size);
-  height: var(--icon-size);
-}
-
-@media (hover: hover) {
-  .workspace-header:hover .workspace-toggle .sidebar-mark { visibility: hidden; }
-  .workspace-header:hover .workspace-toggle-fold { display: flex; }
-}
-
-.workspace-toggle:focus-visible .sidebar-mark { visibility: hidden; }
-.workspace-toggle:focus-visible .workspace-toggle-fold { display: flex; }
-
-@media (hover: none) {
-  .workspace-toggle .sidebar-mark { visibility: hidden; }
-  .workspace-toggle-fold { display: flex; }
-}
-
-.workspace-fold-count {
-  flex: none;
-  color: var(--text-dim);
-  font-size: var(--fs-xs);
-  font-variant-numeric: tabular-nums;
-  line-height: var(--lh-tight);
-}
-
-@media (hover: hover) {
-  .workspace-header:hover {
-    background: var(--side-hover);
-  }
-}
-
-.workspace-group.is-selected > .workspace-header {
-  background: var(--side-selected);
-}
-
-.workspace-select:focus-visible {
-  outline: var(--ring);
-  outline-offset: var(--ring-offset);
-  scroll-margin-block: calc(var(--ring-offset) + var(--space-1));
-}
-
-/* forced colors (Windows high contrast) repaint fills as Canvas, which would erase the selection: there it keeps a
-   leading border in the system's Highlight, pulled into the gutter so the row's content stays put, and as
-   wide as the ring plus the bar while keyboard focus draws its ring over that edge (#1618) */
 @media (forced-colors: active) {
   .workspace-group.is-selected > .workspace-header {
     margin-inline-start: calc(-2 * var(--hairline));
     border-inline-start: calc(2 * var(--hairline)) solid Highlight;
   }
-
   .workspace-group.is-selected > .workspace-header:has(> .workspace-select:focus-visible) {
     margin-inline-start: calc(-1 * (var(--ring-offset) + 2 * var(--hairline)));
     border-inline-start-width: calc(var(--ring-offset) + 2 * var(--hairline));
   }
-
   .workspace-group.is-selected.has-selected-agent > .workspace-header {
     margin-inline-start: 0;
     border-inline-start: 0;
   }
-
   .workspace-agent.is-selected {
     margin-inline-start: calc(-2 * var(--hairline));
     border-inline-start: calc(2 * var(--hairline)) solid Highlight;
   }
 }
 
-.workspace-copy {
-  display: flex;
-  align-items: baseline;
-  flex: 1 1 auto;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.workspace-name {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text-dim);
-  font-size: var(--fs-md);
-  font-weight: var(--fw-regular);
-  line-height: var(--lh-tight);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.workspace-name { flex: 0 1 auto; }
-
-.machine-workspaces.is-two-line .workspace-header { min-height: var(--side-row-2); }
-
-.workspace-copy.is-two-line {
-  flex-direction: column;
-  align-items: stretch;
-  justify-content: center;
-  gap: var(--space-1);
-}
-
-.workspace-line {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.workspace-place {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text-dim);
-  font-size: var(--fs-xs);
-  line-height: var(--lh-tight);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.worktree-workspace-label {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text-dim);
-  font-size: var(--fs-xs);
-  line-height: var(--lh-tight);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.workspace-group.is-selected > .workspace-header .workspace-name {
-  color: var(--text-strong);
-  font-weight: var(--fw-selected);
-}
-
-.workspace-group.is-selected > .workspace-header .sidebar-mark {
-  color: var(--text);
-}
-
-.workspace.is-dragging {
-  opacity: 0.55;
-}
-
-.workspace.is-lifted {
-  position: relative;
-  z-index: 2;
-  background: var(--bg-elevated);
-  box-shadow: var(--shadow-card);
-}
-
-.workspace-group[data-drop="before"],
-.worktree-children[data-drop="before"] {
-  box-shadow: inset 0 calc(2 * var(--hairline)) 0 var(--accent);
-}
-
-.workspace-group[data-drop="after"],
-.worktree-children[data-drop="after"] {
-  box-shadow: inset 0 calc(-2 * var(--hairline)) 0 var(--accent);
-}
-
-.workspace-group.is-tab-drop > .workspace-header,
-.workspace-group.is-tab-drop.has-selected-agent > .workspace-header {
-  background: var(--accent-tint);
-  box-shadow: inset 0 0 0 calc(2 * var(--hairline)) var(--accent);
-}
-
-@media (forced-colors: active) {
-  .workspace-group.is-tab-drop > .workspace-header {
-    outline: calc(2 * var(--hairline)) solid Highlight;
-    outline-offset: calc(-2 * var(--hairline));
-  }
-}
-
-.workspace-rename-input {
-  flex: 1 1 auto;
-  min-width: 0;
-  height: calc(var(--control-h) - var(--space-2));
-  margin-left: calc(-1 * var(--space-1));
-  padding: 0 var(--space-2) 0 calc(var(--space-1) - var(--hairline));
-}
-
-/* the ring goes inside the field's edge, as a PC's rename field's does (Machines.css): the list clips what a row
-   draws outside it, and the first row's ring would lose its top */
-.workspace-rename-input:focus-visible {
-  outline-offset: var(--ring-inset-offset);
-}
-
+/* Shared row action button & compact status cell (MachineHeader, MachineSidebar, SetupGuide, Sidebar, AgentSidebar) */
 .sidebar-row-action {
   display: inline-flex;
   align-items: center;
@@ -735,83 +182,11 @@ button.sidebar-section-label:focus-visible { outline-offset: calc(var(--ring-off
   color: var(--text-dim);
   cursor: pointer;
 }
-
-.sidebar-row-action svg {
-  width: var(--space-4);
-  height: var(--space-4);
-}
-
-.sidebar-row-action:focus-visible {
-  outline-offset: calc(var(--ring-offset) * -1);
-  color: var(--text-strong);
-}
-
-.sidebar-row-action:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
+.sidebar-row-action svg { width: var(--space-4); height: var(--space-4); }
+.sidebar-row-action:focus-visible { outline-offset: calc(var(--ring-offset) * -1); color: var(--text-strong); }
+.sidebar-row-action:disabled { opacity: 0.55; cursor: default; }
 @media (hover: hover) {
   .sidebar-row-action:hover:not(:disabled) { color: var(--text-strong); }
-}
-
-.workspace-actions {
-  display: flex;
-  align-items: center;
-  flex: 0 0 auto;
-  width: 0;
-  overflow: hidden;
-  opacity: 0;
-  visibility: hidden;
-}
-
-.workspace-header:focus-within > .workspace-actions,
-.workspace-actions:has([aria-expanded="true"]) {
-  width: auto;
-  overflow: visible;
-  opacity: 1;
-  visibility: visible;
-}
-
-@media (hover: hover) {
-  .workspace-header:hover > .workspace-actions {
-    width: auto;
-    overflow: visible;
-    opacity: 1;
-    visibility: visible;
-  }
-}
-
-.workspace-header:has(.workspace-rename-input) > .workspace-actions {
-  display: none;
-}
-
-@media (pointer: coarse), (max-width: 768px) {
-  .workspace-group.is-selected > .workspace-header > .workspace-actions {
-    width: auto;
-    overflow: visible;
-    opacity: 1;
-    visibility: visible;
-  }
-}
-
-.sidebar-pane-meta {
-  display: inline-flex;
-  align-items: center;
-  flex: 0 0 auto;
-}
-
-.workspace-select > .sidebar-pane-meta {
-  position: absolute;
-  inset-block: 0;
-  right: 0;
-  justify-content: center;
-  width: var(--space-6);
-}
-
-.sidebar-pane-meta > .sidebar-status {
-  flex-basis: 100%;
-  width: 100%;
 }
 
 .sidebar-status {
@@ -824,46 +199,11 @@ button.sidebar-section-label:focus-visible { outline-offset: calc(var(--ring-off
   border-radius: 0;
   background: transparent;
 }
-
 .sidebar-status::before { display: none; }
-
-.sidebar-status svg {
-  width: var(--space-4);
-  height: var(--space-4);
-}
-
-
+.sidebar-status svg { width: var(--space-4); height: var(--space-4); }
 .sidebar-status.badge-restore-error { color: var(--status-blocked); }
 
-.background-count,
-.plan-count,
-.context-count {
-  display: inline-flex;
-  align-items: center;
-  flex: 0 0 auto;
-  gap: var(--space-1);
-  margin-left: var(--space-2);
-  color: var(--text-dim);
-  font-family: var(--font-mono);
-  font-size: var(--fs-meta);
-  font-variant-numeric: tabular-nums;
-}
-
-.background-count svg,
-.plan-count svg,
-.context-count svg {
-  width: var(--space-3);
-  height: var(--space-3);
-}
-
-.sidebar-inline-error {
-  margin: 0;
-  padding: var(--space-1) var(--space-2) var(--space-2) var(--side-box);
-  color: var(--status-blocked);
-  font-size: var(--fs-xs);
-  overflow-wrap: anywhere;
-}
-
+/* Sidebar shell section flex & footer (MachineSidebar.tsx, SetupProgressRow.tsx) */
 .sidebar-footer {
   position: relative;
   display: flex;
@@ -871,7 +211,6 @@ button.sidebar-section-label:focus-visible { outline-offset: calc(var(--ring-off
   flex-direction: column;
   padding: var(--space-2) var(--side-gutter) calc(var(--space-2) + env(safe-area-inset-bottom, 0px));
 }
-
 .sidebar-shell > .pcs-sidebar {
   flex: var(--pcs-flex, 1000 1 0);
   min-height: var(--split-pcs-min, 0px);
@@ -883,12 +222,9 @@ button.sidebar-section-label:focus-visible { outline-offset: calc(var(--ring-off
   max-height: var(--section-max, max-content);
 }
 .sidebar-shell > .agents-sidebar:is(.is-collapsed, .is-empty) { flex: 0 1 auto; min-height: 0; }
-
-/* the PCs list takes the room but keeps what follows it (the desktop app's Browser group) right under its rows */
 .sidebar-shell.is-agents-list-hidden > .pcs-sidebar { flex: 1000 1 0; min-height: 0; max-height: max-content; }
-.sidebar-shell.is-agents-list-hidden > .sidebar-footer { margin-top: auto; }
-
-.sidebar-shell:not(.is-agents-first) > .sidebar-split { margin-top: auto; }
+.sidebar-shell.is-agents-list-hidden > .sidebar-footer,
+.sidebar-shell:not(.is-agents-first) > .sidebar-split,
 .sidebar-shell.is-agents-first > .sidebar-footer { margin-top: auto; }
 
 .sidebar-footer-action {
@@ -901,7 +237,6 @@ button.sidebar-section-label:focus-visible { outline-offset: calc(var(--ring-off
   font-size: var(--fs-md);
   font-weight: var(--fw-regular);
 }
-
 .sidebar-footer-action svg {
   flex: 0 0 auto;
   width: var(--icon-size);
@@ -909,155 +244,33 @@ button.sidebar-section-label:focus-visible { outline-offset: calc(var(--ring-off
   margin-inline: calc((var(--side-box) - var(--icon-size)) / 2);
   color: var(--text-dim);
 }
-
 @media (hover: hover) {
   .sidebar-footer-action:hover:not(:disabled) { background: var(--side-hover); }
 }
-
-.sidebar-footer-pc {
-  min-height: var(--side-row);
-  margin-bottom: var(--space-1);
-}
-
-.sidebar-footer-pc-name {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-align: start;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sidebar-footer-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.sidebar-footer-row > .sidebar-footer-settings {
-  flex: 0 0 auto;
-  width: var(--side-box);
-  padding: 0;
-}
-
+.sidebar-footer-pc { min-height: var(--side-row); margin-bottom: var(--space-1); }
+.sidebar-footer-pc-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar-footer-row { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
+.sidebar-footer-row > .sidebar-footer-settings { flex: 0 0 auto; width: var(--side-box); padding: 0; }
 .sidebar-footer-settings svg { margin-inline: auto; }
 
 @media (pointer: coarse) {
-  .sidebar-shell {
-    --side-row: var(--touch-target);
-    --side-action: var(--touch-target);
-  }
-
-  .sidebar-row-action.workspace-toggle {
-    position: relative;
-    z-index: 1;
-    flex-basis: var(--touch-target);
-    width: var(--touch-target);
-    margin-inline: calc(var(--side-box) - var(--touch-target)) 0;
-    padding-inline-start: calc(var(--touch-target) - var(--side-box));
-  }
-
-  .sidebar-row-action.workspace-toggle .workspace-toggle-fold {
-    inset-inline-start: calc(var(--touch-target) - var(--side-box));
-  }
-
-  .sidebar-footer-row > .sidebar-footer-settings {
-    position: relative;
-  }
-
+  .sidebar-shell { --side-row: var(--touch-target); --side-action: var(--touch-target); }
+  .sidebar-footer-row > .sidebar-footer-settings { position: relative; }
   .sidebar-footer-row > .sidebar-footer-settings::before {
     content: "";
     position: absolute;
     inset-block: min(0px, calc((100% - var(--touch-target)) / 2));
     inset-inline: min(0px, calc(100% - var(--touch-target))) 0;
   }
-
-  .workspace-actions {
-    width: auto;
-    overflow: visible;
-    opacity: 1;
-    visibility: visible;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .workspace,
-  .workspace-header {
-    transition: none;
-  }
 }
 
 @media (hover: none) and (pointer: coarse) {
   .workspace-header:has(> .pane-select:active),
-  .sidebar-footer-action:active {
-    background: var(--side-hover);
-  }
-
-  .pane-select:active,
-  .sidebar-footer-action:active {
-    opacity: 1;
-  }
-}
-
-.plan-count svg {
-  color: var(--status-working);
-}
-
-.plan-count.is-done svg {
-  color: var(--status-done);
-}
-
-.context-count-track,
-.context-count-used {
-  fill: none;
-  stroke-width: 2.5;
-}
-
-.context-count-track {
-  stroke: var(--border-strong);
-}
-
-.context-count-used {
-  stroke: currentColor;
-  stroke-linecap: round;
-}
-
-.context-count.is-low {
-  color: var(--status-blocked);
-}
-
-@media (pointer: fine) {
-  .machine-workspaces:not(.is-two-line) {
-    --side-row: calc(var(--control-h) - var(--space-1) - var(--hairline) * 2);
-  }
-}
-
-.workspace-branch-tail {
-  flex: 0 99999 auto;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text-dim);
-  font-size: var(--fs-sm);
-  line-height: var(--lh-tight);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  .sidebar-footer-action:active { background: var(--side-hover); }
+  .sidebar-footer-action:active { opacity: 1; }
 }
 
 @media (hover: hover) and (pointer: fine) and (min-width: 769px) {
-  .machine-workspaces:not(.is-two-line) .workspace-header > .workspace-actions {
-    position: absolute;
-    inset-block: 0;
-    right: var(--space-6);
-    width: var(--space-6);
-  }
-
-  .machine-workspaces:not(.is-two-line) .workspace-header:has(.workspace-rename-input) > .workspace-actions {
-    display: none;
-  }
-
-  .machine-workspaces:not(.is-two-line) .workspace-header > .workspace-actions .sidebar-row-action { width: 100%; }
-
   .machine-workspaces:not(.is-two-line) .workspace-header:is(:hover, :focus-within) .workspace-copy,
   .machine-workspaces:not(.is-two-line) .workspace-header:has(> .workspace-actions [aria-expanded="true"]) .workspace-copy {
     -webkit-mask-image: linear-gradient(to left, transparent var(--space-6), var(--bg-panel) calc(var(--space-6) + var(--space-4)));
@@ -1069,11 +282,7 @@ button.sidebar-section-label:focus-visible { outline-offset: calc(var(--ring-off
   .app:not(.sidebar-collapsed) .header-side .new-workspace-button ~ .palette-button { display: none; }
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .machine-workspaces:not(.is-two-line) .workspace-header:not(:hover, :focus-within):not(:has(> .workspace-actions [aria-expanded="true"])) .workspace-branch-tail { visibility: hidden; }
-}
-
-/* the switch atop the sidebar (MachineSidebar.tsx): both lists, or one of them alone */
+/* Sidebar lists switch & alone-PC notice (MachineSidebar.tsx) */
 .sidebar-lists {
   display: flex;
   flex: 0 0 auto;
@@ -1082,13 +291,7 @@ button.sidebar-section-label:focus-visible { outline-offset: calc(var(--ring-off
   padding: var(--space-2) var(--side-gutter) 0;
   container-type: inline-size;
 }
-.sidebar-lists-options {
-  display: flex;
-  flex: 1 1 auto;
-  align-items: center;
-  gap: var(--space-half);
-  min-width: 0;
-}
+.sidebar-lists-options { display: flex; flex: 1 1 auto; align-items: center; gap: var(--space-half); min-width: 0; }
 .sidebar-lists-option {
   display: inline-flex;
   flex: 0 1 auto;
@@ -1129,8 +332,6 @@ button.sidebar-section-label:focus-visible { outline-offset: calc(var(--ring-off
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
-/* a narrower sidebar (the drag handle goes down to 240px) or a longer language: tighter tabs before an ellipsis */
-/* a finger's width as well as height (--touch-target), as a segmented option has */
 @media (pointer: coarse) {
   .sidebar-lists-option { min-width: var(--touch-target); justify-content: center; }
 }
@@ -1142,13 +343,8 @@ button.sidebar-section-label:focus-visible { outline-offset: calc(var(--ring-off
   .sidebar-lists-option { padding: 0 var(--space-1); }
 }
 
-/* one list alone fills the sidebar above the footer, with no min-height left from the split it had */
-.sidebar-shell.is-workspaces-only > .pcs-sidebar { flex: 1 1 auto; min-height: 0; max-height: none; }
-
-/* the switch's Agents: the Agents list fills the sidebar above the footer */
+.sidebar-shell.is-workspaces-only > .pcs-sidebar,
 .sidebar-shell.is-agents-only > .agents-sidebar { flex: 1 1 auto; min-height: 0; max-height: none; }
-/* the PCs list stays mounted out of sight: its branch labels feed the filter and its edge fades keep their list */
 .sidebar-shell.is-agents-only > .pcs-sidebar { display: none; }
-/* a PC waiting for its first Connect, its notice above the agents since its row is out of sight */
 .sidebar-alone-pc { flex: none; --machine-indent: var(--side-gutter); }
 .sidebar-alone-pc-name { margin: var(--space-2) var(--side-gutter) var(--space-1); color: var(--text-dim); font-size: var(--fs-sm); }

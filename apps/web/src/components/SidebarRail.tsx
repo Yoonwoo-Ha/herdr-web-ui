@@ -12,7 +12,17 @@ import { useMachineRow } from "./PagePcs.tsx";
 import { pcWordText } from "./relayPcState.tsx";
 import { displayPaneTitle, statusDescription } from "./SidebarParts.tsx";
 import { StatusMark } from "./StatusMark.tsx";
-import "./SidebarRail.css";
+import { cn } from "./ui/cn.ts";
+
+const RAIL_ITEM_CLASS = "sidebar-rail-item group relative inline-flex items-center justify-center flex-none w-[var(--control-h)] h-[var(--control-h)] p-0 border-0 rounded-md bg-transparent text-text-dim cursor-pointer [&>svg]:w-[var(--icon-size-md)] [&>svg]:h-[var(--icon-size-md)] [&_.agent-mark]:inline-flex aria-[current=true]:bg-hover aria-[current=true]:text-text-strong focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-inset-offset)] hover:enabled:bg-hover hover:enabled:text-text-strong disabled:opacity-45 disabled:cursor-default";
+
+const RAIL_STATUS_COLOR: Record<RailStatus, string> = {
+  working: "text-status-working",
+  waiting: "text-status-working",
+  blocked: "text-status-blocked",
+  failed: "text-status-blocked",
+  done: "text-status-done",
+};
 
 export interface SidebarRailProps {
   readonly machines: readonly Machine[];
@@ -100,11 +110,14 @@ export function SidebarRail({
   }
 
   return (
-    <nav className="sidebar-rail" aria-label={t("Workspace list")}>
-      <div className="sidebar-rail-group">
+    <nav
+      className="sidebar-rail flex flex-col items-center gap-[var(--space-1)] w-[var(--sidebar-rail-w)] flex-[0_0_var(--sidebar-rail-w)] min-h-0 py-[var(--space-2)] px-0 bg-nav [border-right:var(--hairline)_solid_var(--divider)] [@media(max-width:768px)]:hidden"
+      aria-label={t("Workspace list")}
+    >
+      <div className="sidebar-rail-group flex flex-col items-center gap-[var(--space-1)] flex-none">
         <button
           type="button"
-          className="icon-button sidebar-rail-item"
+          className={cn("icon-button", RAIL_ITEM_CLASS)}
           aria-label={t("Show workspace list")}
           title={t("Show workspace list")}
           onClick={onExpand}
@@ -113,7 +126,7 @@ export function SidebarRail({
         </button>
         <button
           type="button"
-          className="icon-button sidebar-rail-item"
+          className={cn("icon-button", RAIL_ITEM_CLASS)}
           aria-label={t("New workspace")}
           title={t("New workspace")}
           disabled={newDisabled}
@@ -123,14 +136,14 @@ export function SidebarRail({
         </button>
       </div>
 
-      <div className="sidebar-rail-divider" aria-hidden="true" />
+      <div className="sidebar-rail-divider w-[var(--space-5)] h-[var(--hairline)] my-[var(--space-1)] mx-0 bg-border flex-none" aria-hidden="true" />
 
-      <div className="sidebar-rail-list">
+      <div className="sidebar-rail-list flex flex-auto flex-col items-center gap-[var(--space-1)] w-full min-h-0 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {entries.map((entry) => (
           <button
             key={entry.key}
             type="button"
-            className="sidebar-rail-item"
+            className={RAIL_ITEM_CLASS}
             aria-label={entry.label}
             title={entry.label}
             disabled={entry.disabled}
@@ -139,7 +152,18 @@ export function SidebarRail({
           >
             {entry.agent ? <AgentMark agent={entry.agent} size={16} /> : <Terminal aria-hidden="true" />}
             {entry.status !== null && (
-              <span className="sidebar-rail-status" data-status={entry.status} aria-hidden="true">
+              <span
+                className={cn(
+                  "sidebar-rail-status pointer-events-none absolute right-[calc(var(--hairline)*2)] bottom-[calc(var(--hairline)*2)] inline-flex items-center justify-center min-w-[var(--icon-size-xs)] h-[var(--icon-size-xs)] px-[calc(var(--hairline)*2)] py-0 rounded-pill bg-nav [box-shadow:0_0_0_var(--hairline)_var(--bg-nav)] group-aria-[current=true]:bg-hover group-aria-[current=true]:[box-shadow:0_0_0_var(--hairline)_var(--bg-hover)] [&_.sidebar-status-mark]:text-2xs [&_.sidebar-status-mark]:font-[var(--fw-bold)] [&_.sidebar-status-mark]:leading-none [&_.sidebar-status-glyph]:text-2xs [&_.sidebar-status-glyph]:font-[var(--fw-bold)] [&_.sidebar-status-glyph]:leading-none",
+                  RAIL_STATUS_COLOR[entry.status],
+                  entry.status === "done"
+                    ? "[&>.sidebar-status-dot]:w-[var(--space-1)] [&>.sidebar-status-dot]:h-[var(--space-2)] [&>.sidebar-status-dot]:mt-[calc(-1*var(--hairline))]"
+                    : "[&_.sidebar-status-dot]:w-[var(--dot-size-sm)] [&_.sidebar-status-dot]:h-[var(--dot-size-sm)]",
+                  entry.status === "failed" && "[&>.sidebar-status-alert]:w-[var(--icon-size-xs)] [&>.sidebar-status-alert]:h-[var(--icon-size-xs)]",
+                )}
+                data-status={entry.status}
+                aria-hidden="true"
+              >
                 <StatusMark status={entry.status} indicators={settings.statusIndicators} />
               </span>
             )}
@@ -147,10 +171,10 @@ export function SidebarRail({
         ))}
       </div>
 
-      <div className="sidebar-rail-footer">
+      <div className="sidebar-rail-footer flex flex-col items-center gap-[var(--space-1)] flex-none">
         <button
           type="button"
-          className="icon-button sidebar-rail-item"
+          className={cn("icon-button", RAIL_ITEM_CLASS)}
           aria-label={t("Command palette")}
           title={t("Command palette")}
           onClick={onPalette}
@@ -159,7 +183,7 @@ export function SidebarRail({
         </button>
         <button
           type="button"
-          className="icon-button sidebar-rail-item"
+          className={cn("icon-button", RAIL_ITEM_CLASS)}
           aria-label={t("Settings")}
           title={t("Settings")}
           onClick={onSettings}

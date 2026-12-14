@@ -1,10 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
-import "./SidebarResizer.css";
-
 import { useT } from "../lib/i18n.ts";
 import { beginLayoutResize } from "../lib/resizeHold.ts";
 import { clampSidebarWidth, keyedSidebarWidth, sidebarMaxWidth, SIDEBAR_MIN_WIDTH, storeSidebarWidth } from "../lib/sidebarWidth.ts";
+import { cn } from "./ui/cn.ts";
 
 /** An overlay scrollbar takes no width and is not found. */
 function onListScrollbar(sidebar: Element | null | undefined, x: number, y: number): boolean {
@@ -156,7 +155,11 @@ export function SidebarResizer({ width, onResize }: SidebarResizerProps) {
   return (
     <div
       ref={ref}
-      className={`sidebar-resizer${dragging ? " is-dragging" : ""}${yielding ? " is-yielding" : ""}`}
+      className={cn(
+        'sidebar-resizer absolute top-0 right-[calc(var(--space-2)*-1)] bottom-0 z-[var(--z-banner)] hidden min-[769px]:block w-[var(--pointer-target)] cursor-col-resize touch-none after:content-[""] after:absolute after:top-0 after:bottom-0 after:left-[calc(100%-var(--space-2)-var(--hairline))] after:w-[calc(var(--hairline)*2)] after:bg-transparent after:transition-[background-color] after:duration-[var(--dur-fast)] after:ease-out motion-reduce:after:transition-none focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-inset-offset)] focus-visible:after:bg-accent',
+        dragging ? "is-dragging after:bg-accent hover:after:bg-accent" : "hover:after:bg-border-strong",
+        yielding && "is-yielding pointer-events-none",
+      )}
       role="separator"
       tabIndex={0}
       aria-orientation="vertical"

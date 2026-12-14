@@ -167,9 +167,9 @@ describe("AccountPcList", () => {
       }),
     );
     expect(html).not.toContain("account-pc-dot");
-    expect(html).toContain('class="status-dot" data-state="ready" data-size="inline"');
-    expect(html).toContain('class="status-dot" data-state="needs-you" data-size="inline"');
-    expect(html).toContain('class="status-dot" data-state="offline" data-size="inline"');
+    expect(html).toMatch(/<svg class="status-dot(?:\s[^"]*)?" data-state="ready" data-size="inline"/);
+    expect(html).toMatch(/<svg class="status-dot(?:\s[^"]*)?" data-state="needs-you" data-size="inline"/);
+    expect(html).toMatch(/<svg class="status-dot(?:\s[^"]*)?" data-state="offline" data-size="inline"/);
   });
 });
 

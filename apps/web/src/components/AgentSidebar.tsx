@@ -45,7 +45,23 @@ import { agentTabMenuItems, agentTabMoveItems } from "./agentTabMenu.ts";
 import { moveDestinations } from "../lib/layoutTargets.ts";
 import { RowMenu, type RowMenuItem } from "./RowMenu.tsx";
 import { BackgroundBadge, compactWorktreeName, ContextBadge, displayPaneTitle, onRowContextMenu, PlanBadge, StatusBadge } from "./SidebarParts.tsx";
+import { cn } from "./ui/cn.ts";
 import "./AgentSidebar.css";
+
+const SECTION_CARET_CLASS = "agent-section-caret flex-none w-[var(--space-4)] h-[var(--space-4)] mx-[calc((var(--side-box)-var(--space-4))/2)]";
+const SECTION_COUNT_CLASS = "agent-section-count w-[var(--side-box)] ml-auto tabular-nums text-center";
+const GROUP_TOGGLE_BASE = "group flex items-center w-full mt-[var(--space-2)] mx-0 mb-0 p-0 border-0 rounded-md bg-transparent text-text-dim text-meta font-[var(--fw-medium)] leading-[var(--lh-tight)] cursor-pointer";
+const AGENT_LIST_CLASS = "agent-list m-0 p-0 list-none";
+const FILTER_NOTE_CLASS = "sidebar-filter-note flex-none ml-[var(--space-2)] py-0 px-[var(--space-1)] [border:var(--hairline)_solid_var(--border-strong)] rounded-sm text-text-dim text-md font-[var(--fw-medium)] leading-[calc(var(--fs-md)+var(--space-1))] whitespace-nowrap";
+const PINNED_LABEL_CLASS = "sidebar-pinned-label relative z-[1] flex items-center justify-center mt-[var(--space-1)] mx-0 mb-[calc(var(--fs-meta)*var(--lh-tight)/-2)] text-text-dim text-meta font-[var(--fw-semibold)] tracking-[var(--tracking-caps)] leading-[var(--lh-tight)] uppercase pointer-events-none";
+const PINNED_LABEL_SPAN_CLASS = "inline-flex items-center gap-[var(--space-1)] px-[var(--space-2)] bg-nav [&_svg]:flex-none [&_svg]:w-[1em] [&_svg]:h-[1em]";
+const PINNED_LIST_CLASS = "sidebar-pinned pt-[var(--space-2)] px-[var(--space-1)] pb-[var(--space-1)] [border:var(--hairline)_solid_var(--border)] rounded-lg [&+ul]:mt-[var(--space-2)]";
+const GROUP_INK_CLASS: Record<AgentGroup, string> = {
+  blocked: "text-status-blocked",
+  working: "text-status-working",
+  done: "text-status-done",
+  idle: "text-inherit",
+};
 
 interface AgentRowBodyProps {
   mark: string | null;
@@ -69,6 +85,14 @@ interface AgentRowBodyProps {
   progress?: number | undefined;
   helper?: boolean | undefined;
   since?: string | null;
+  oneLine: boolean;
+  twoLineGrid: boolean;
+  online: boolean;
+  selected: boolean;
+  picked: boolean;
+  filterContext: boolean;
+  stateSaid: boolean;
+  stateOwn: boolean;
 }
 
 /** How long a row has been in its state, as herdr-app's agent rows say it: under a minute, minutes, hours, days. */
@@ -94,41 +118,54 @@ export function blockedLabel(pane: Pick<HerdrPane, "agent_kind" | "agent_message
   return pane.agent_message?.trim() || null;
 }
 
-function AgentRowBody({ mark, markKind, title, name, context, tokens, backgroundTasks, plan, paneContext, status, note = null, muted, locked = false, blockedNote: blocked = null, blockedLabel: blockedShort = null, progress, helper = false, since = null }: AgentRowBodyProps) {
+function AgentRowBody({ mark, markKind, title, name, context, tokens, backgroundTasks, plan, paneContext, status, note = null, muted, locked = false, blockedNote: blocked = null, blockedLabel: blockedShort = null, progress, helper = false, since = null, oneLine, twoLineGrid, online, selected, picked, filterContext, stateSaid, stateOwn }: AgentRowBodyProps) {
   const t = useT();
   const showProgress = progress !== undefined && (status === "working" || status === "blocked");
+  const mutedContext = online && filterContext;
+  const hideOneLineSelectedContext = oneLine && filterContext && selected;
+  const mutedIconClass = cn("agent-muted inline-flex items-center flex-none ms-[var(--space-2)] me-[var(--space-1)] [&_svg]:w-[var(--space-3)] [&_svg]:h-[var(--space-3)]", online ? "text-text-dim" : "text-text");
   return <>
-    <span className="sidebar-mark" aria-hidden="true">{mark !== null ? <AgentMark agent={mark} size={18} /> : <Terminal />}</span>
-    <span className="agent-copy">
+    <span className={cn("sidebar-mark", mutedContext && "text-text-dim [&_.agent-mark]:text-text-dim")} aria-hidden="true">{mark !== null ? <AgentMark agent={mark} size={18} /> : <Terminal />}</span>
+    <span className={cn("agent-copy", twoLineGrid ? "contents" : "flex flex-auto flex-col gap-[var(--space-1)] min-w-0")}>
       {markKind && <span className="visually-hidden">{markKind}: </span>}
-      <span className="agent-main">
-        <span className="agent-title-line">
-          <span className="agent-title">{title}</span>
-          {status === "blocked" && blockedShort && <span className="agent-blocked" aria-hidden={blocked !== null && blocked !== blockedShort ? "true" : undefined}>{blockedShort}</span>}
+      <span className={cn("agent-main", oneLine ? "flex flex-wrap items-baseline gap-[var(--space-2)] min-w-0 h-[calc(var(--fs-md)*var(--lh-tight))] overflow-hidden" : "contents")}>
+        <span className={cn("agent-title-line flex flex-wrap items-center gap-[var(--space-1)] min-w-0 h-[calc(var(--fs-md)*var(--lh-tight))] overflow-hidden", oneLine && "flex-[0_1_auto] max-w-full")}>
+          <span className={cn("agent-title max-w-full overflow-hidden leading-[var(--lh-tight)] text-ellipsis whitespace-nowrap text-md", selected ? "font-[var(--fw-selected)]" : "font-[var(--fw-regular)]", mutedContext ? "text-text-dim" : selected || picked ? "text-text-strong" : "text-text-dim")}>{title}</span>
+          {status === "blocked" && blockedShort && <span className="agent-blocked flex-none overflow-hidden text-status-blocked text-xs leading-[var(--lh-tight)] text-ellipsis whitespace-nowrap" aria-hidden={blocked !== null && blocked !== blockedShort ? "true" : undefined}>{blockedShort}</span>}
           {status === "blocked" && blocked !== null && blocked !== blockedShort && <span className="visually-hidden">{blocked}</span>}
           {/* how far the agent says it is, while it works or waits: its percent after the title, and in words for a
               screen reader (a role inside the row's button would not be read) */}
           {showProgress && <>
-            <span className="agent-progress" aria-hidden="true">{progress}%</span>
+            <span className="agent-progress flex-none text-text-dim text-xs tabular-nums leading-[var(--lh-tight)]" aria-hidden="true">{progress}%</span>
             <span className="visually-hidden">{t("Progress {percent}%", { percent: progress })}</span>
           </>}
         </span>
-        {!helper && (name || context) && <span className="agent-context">
-          {name && <span className="agent-name">{name}</span>}
+        {!helper && (name || context) && <span className={cn(
+          "agent-context overflow-hidden leading-[var(--lh-tight)] text-ellipsis whitespace-nowrap text-text-dim text-xs",
+          hideOneLineSelectedContext ? "hidden" : oneLine && "flex-[1_1_4.5em] min-w-[4.5em] [@media(pointer:coarse)]:absolute [@media(pointer:coarse)]:w-[var(--hairline)] [@media(pointer:coarse)]:min-w-0 [@media(pointer:coarse)]:h-[var(--hairline)] [@media(pointer:coarse)]:overflow-hidden [@media(pointer:coarse)]:[clip-path:inset(50%)] [@media(pointer:coarse)]:whitespace-nowrap",
+        )}>
+          {name && <span className="agent-name text-text font-mono">{name}</span>}
           {name && context && " · "}
           {context}
         </span>}
       </span>
       {/* text as the plugin wrote it, never markup; its own line in either row height, cut where it is too long */}
-      {!helper && tokens.length > 0 && <span className="agent-tokens">{tokens.join(" · ")}</span>}
+      {!helper && tokens.length > 0 && <span className="agent-tokens overflow-hidden leading-[var(--lh-tight)] text-ellipsis whitespace-nowrap text-text-dim text-xs tabular-nums">{tokens.join(" · ")}</span>}
     </span>
-    <span className="agent-row-status">
-      {note !== null && <span className="sidebar-filter-note">{note}</span>}<BackgroundBadge count={backgroundTasks} /><PlanBadge plan={plan} /><ContextBadge context={paneContext} />
-      {locked && <span className="agent-muted" title={t("Locked")} data-testid="agent-locked"><Lock aria-hidden="true" /><span className="visually-hidden">{t("Locked")}</span></span>}
-      {muted && <span className="agent-muted" title={t("Alerts muted")} data-testid="alerts-muted"><BellOff aria-hidden="true" /><span className="visually-hidden">{t("Alerts muted")}</span></span>}
+    <span className="agent-row-status inline-flex flex-none items-center">
+      {note !== null && <span className={FILTER_NOTE_CLASS}>{note}</span>}<BackgroundBadge count={backgroundTasks} /><PlanBadge plan={plan} /><ContextBadge context={paneContext} />
+      {locked && <span className={mutedIconClass} title={t("Locked")} data-testid="agent-locked"><Lock aria-hidden="true" /><span className="visually-hidden">{t("Locked")}</span></span>}
+      {muted && <span className={mutedIconClass} title={t("Alerts muted")} data-testid="alerts-muted"><BellOff aria-hidden="true" /><span className="visually-hidden">{t("Alerts muted")}</span></span>}
     </span>
-    {since !== null && <span className="agent-since">{since}</span>}
-    <span className="agent-row-state"><StatusBadge status={status} compact detail={status === "blocked" ? blocked : null} /></span>
+    {since !== null && <span className={cn("agent-since flex-none min-w-[var(--agent-since-w)] px-[var(--space-1)] text-text-dim text-meta tabular-nums leading-[var(--lh-tight)] text-end whitespace-nowrap", stateOwn && "order-2", hideOneLineSelectedContext && "hidden")}>{since}</span>}
+    <span className={cn(
+      "agent-row-state inline-flex items-center justify-center [&>.sidebar-status]:basis-full [&>.sidebar-status]:w-full",
+      stateSaid
+        ? "absolute inset-y-0 right-0 w-[var(--hairline)] h-[var(--hairline)] overflow-hidden [clip-path:inset(50%)]"
+        : stateOwn
+          ? "static flex-none order-1 w-[var(--space-6)]"
+          : "absolute inset-y-0 right-0 w-[var(--space-6)]",
+    )}><StatusBadge status={status} compact detail={status === "blocked" ? blocked : null} /></span>
   </>;
 }
 
@@ -373,13 +410,52 @@ const AgentItem = memo(function AgentItem({ base, agent, agentLabel, count, rowT
   const pinKey = sidebarPinKey(machine.id, pane.pane_id);
   const toggleMenu = (anchor: HTMLElement, point?: { x: number; y: number }, previousFocus?: HTMLElement | null): void =>
     setMenu(menuOpen ? null : { key: pinKey, anchor, point, previousFocus });
+  const oneLine = settings.sidebarRows === "one";
+  const twoLineGrid = !oneLine && depth === 0;
   const stateSaid = group !== undefined && knownStatus(status) === group;
-  return <li className={`agent-item${selected ? " is-selected" : ""}${picked ? " is-picked" : ""}${online ? "" : " is-offline"}${filterContext ? " is-filter-context" : ""}`} data-machine={machine.id} data-pane={pane.pane_id} data-pin-key={pinKey} data-depth={depth > 0 ? depth : undefined} data-more={more ? "" : undefined} data-through={through ? "" : undefined} hidden={hidden || undefined}
+  const stateOwn = group !== undefined && !stateSaid;
+  const hasTime = since !== null && !(oneLine && filterContext && selected);
+  return <li
+    className={cn(
+      "agent-item group/agent relative items-center rounded-md transition-[background-color] duration-[var(--dur-fast)] ease-out motion-reduce:transition-none",
+      hidden ? "hidden" : "flex",
+      stateSaid ? "[--agent-tail:var(--space-2)] pr-[var(--space-2)]" : stateOwn ? "[--agent-tail:calc(var(--space-2)+var(--space-6))] pr-[var(--space-2)]" : "[--agent-tail:var(--space-6)] pr-[var(--space-6)]",
+      hasTime ? "[--agent-time:var(--agent-since-w)]" : "[--agent-time:0px]",
+      selected && "is-selected",
+      picked && "is-picked",
+      !online && "is-offline opacity-50",
+      filterContext && "is-filter-context",
+      picked
+        ? "[--row-fill:var(--accent-tint)] bg-accent-tint forced-colors:[outline:var(--hairline)_solid_Highlight] forced-colors:outline-offset-[calc(var(--hairline)*-1)]"
+        : selected
+          ? "[--row-fill:var(--side-selected)] bg-[var(--side-selected)]"
+          : online
+            ? "[--row-fill:var(--bg-panel)] hover:[--row-fill:var(--side-hover)] hover:bg-[var(--side-hover)]"
+            : "[--row-fill:var(--bg-panel)]",
+    )}
+    data-machine={machine.id}
+    data-pane={pane.pane_id}
+    data-pin-key={pinKey}
+    data-depth={depth > 0 ? depth : undefined}
+    data-more={more ? "" : undefined}
+    data-through={through ? "" : undefined}
+    hidden={hidden || undefined}
     data-state-said={stateSaid ? "" : undefined}
-    data-state-own={group !== undefined && !stateSaid ? "" : undefined}
+    data-state-own={stateOwn ? "" : undefined}
     onMouseDownCapture={(event) => { if (event.button === 2 || (event.button === 0 && (event.ctrlKey || event.metaKey || event.shiftKey))) event.preventDefault(); }}
     onContextMenu={(event) => onRowContextMenu(event, toggleMenu)}>
-    <button type="button" className="agent-select agent-row" disabled={!online} aria-current={selected ? "true" : undefined} title={tooltip} onClick={(event) => {
+    <button
+      type="button"
+      className={cn(
+        "agent-select agent-row flex-auto items-center min-w-0 p-0 border-0 rounded-md bg-transparent text-text text-left cursor-pointer focus-visible:outline-offset-[var(--ring-offset)] focus-visible:scroll-my-[calc(var(--ring-offset)+var(--space-1))] disabled:cursor-default [@media(hover:none)_and_(pointer:coarse)]:enabled:active:opacity-100",
+        twoLineGrid ? "grid content-center gap-y-[var(--space-1)] min-h-[var(--side-row-2)]" : "flex min-h-[var(--side-row)]",
+        depth === 1 && "ps-[var(--space-6)]",
+        depth === 2 && "ps-[calc(2*var(--space-6))]",
+      )}
+      disabled={!online}
+      aria-current={selected ? "true" : undefined}
+      title={tooltip}
+      onClick={(event) => {
         // a touch carries no modifier: a tap opens the row as before
         const toggle = isMacPlatform() ? event.metaKey : event.ctrlKey;
         if (!watching && (toggle || event.shiftKey)) { actions.current.pickRow(row, event.shiftKey); return; }
@@ -401,9 +477,17 @@ const AgentItem = memo(function AgentItem({ base, agent, agentLabel, count, rowT
       }}>
       {missingContext && <span className="visually-hidden">{missingContext} · </span>}
       {picked && <span className="visually-hidden">{t("In selection")} · </span>}
-      <AgentRowBody mark={mark} markKind={markKind} title={title} name={name} context={context} tokens={tokens} backgroundTasks={online ? pane.background_tasks : 0} plan={online ? pane.plan : undefined} paneContext={online && settings.sidebarContext ? pane.context : undefined} status={status} note={filterContext && selected ? t("Selected") : null} muted={muted} locked={locked} blockedNote={blocked} blockedLabel={blockedShort} progress={online ? pane.agent_progress : undefined} helper={depth > 0} since={since} />
+      <AgentRowBody mark={mark} markKind={markKind} title={title} name={name} context={context} tokens={tokens} backgroundTasks={online ? pane.background_tasks : 0} plan={online ? pane.plan : undefined} paneContext={online && settings.sidebarContext ? pane.context : undefined} status={status} note={filterContext && selected ? t("Selected") : null} muted={muted} locked={locked} blockedNote={blocked} blockedLabel={blockedShort} progress={online ? pane.agent_progress : undefined} helper={depth > 0} since={since} oneLine={oneLine} twoLineGrid={twoLineGrid} online={online} selected={selected} picked={picked} filterContext={filterContext} stateSaid={stateSaid} stateOwn={stateOwn} />
     </button>
-    <div className="agent-actions">
+    <div className={cn(
+      "agent-actions flex items-center flex-none",
+      menuOpen
+        ? "w-auto overflow-visible opacity-100 visible"
+        : cn(
+            "w-0 overflow-hidden opacity-0 invisible group-focus-within/agent:w-auto group-focus-within/agent:overflow-visible group-focus-within/agent:opacity-100 group-focus-within/agent:visible group-hover/agent:w-auto group-hover/agent:overflow-visible group-hover/agent:opacity-100 group-hover/agent:visible [@media(pointer:coarse)]:w-auto [@media(pointer:coarse)]:overflow-visible [@media(pointer:coarse)]:opacity-100 [@media(pointer:coarse)]:visible",
+            selected && "[@media(max-width:768px)]:w-auto [@media(max-width:768px)]:overflow-visible [@media(max-width:768px)]:opacity-100 [@media(max-width:768px)]:visible",
+          ),
+    )}>
       <button type="button" className="sidebar-row-action row-menu-toggle" aria-label={t("More for {title}", { title })} aria-haspopup={sheet ? "dialog" : "menu"} aria-expanded={menuOpen} onClick={(event) => toggleMenu(event.currentTarget)}>
         <Ellipsis aria-hidden="true" />
       </button>
@@ -807,14 +891,14 @@ export function AgentSidebar({ machines: structure, selectedMachineId, selectedP
     const workingCount = states.filter((state) => state === "working").length;
     const more = helpers.some((row) => !foldedHelpers.has(row));
     const helpersOfTitle = t("Helpers of {title}", { title: describe(agentRow).title });
-    return <li className="agent-helpers" key={`helpers:${key}`} data-helpers-of={key} data-more={more ? "" : undefined} hidden={hidden || undefined}>
-      <button type="button" className="agent-helpers-toggle" aria-expanded={open} title={helpersOfTitle} onClick={() => toggleHelpers(key)}>
-        {open ? <ChevronDown className="agent-section-caret" aria-hidden="true" /> : <ChevronRight className="agent-section-caret" aria-hidden="true" />}
-        <span className="agent-helpers-name" aria-hidden="true">{t("Helpers")}</span>
+    return <li className="agent-helpers relative" key={`helpers:${key}`} data-helpers-of={key} data-more={more ? "" : undefined} hidden={hidden || undefined}>
+      <button type="button" className="agent-helpers-toggle flex items-center gap-[var(--space-1)] w-full min-h-[var(--side-row)] py-0 pr-0 pl-[var(--space-6)] border-0 rounded-md bg-transparent text-text-dim text-xs leading-[var(--lh-tight)] text-left cursor-pointer focus-visible:outline-offset-[calc(var(--ring-offset)*-1)] hover:bg-[var(--side-hover)] hover:text-text" aria-expanded={open} title={helpersOfTitle} onClick={() => toggleHelpers(key)}>
+        {open ? <ChevronDown className={cn(SECTION_CARET_CLASS, "me-0")} aria-hidden="true" /> : <ChevronRight className={cn(SECTION_CARET_CLASS, "me-0")} aria-hidden="true" />}
+        <span className="agent-helpers-name min-w-0 overflow-hidden text-ellipsis whitespace-nowrap" aria-hidden="true">{t("Helpers")}</span>
         <span className="visually-hidden">{helpersOfTitle}</span>
-        {blockedCount > 0 && <span className="agent-named-group-dot" data-state="blocked" title={t("{count} need you", { count: blockedCount })}><span className="visually-hidden">{t("{count} need you", { count: blockedCount })}</span></span>}
-        {workingCount > 0 && <span className="agent-named-group-dot" data-state="working" title={t("{count} working", { count: workingCount })}><span className="visually-hidden">{t("{count} working", { count: workingCount })}</span></span>}
-        <span className="agent-section-count">{helpers.length}</span>
+        {blockedCount > 0 && <span className="agent-named-group-dot flex-none w-[var(--space-2)] h-[var(--space-2)] rounded-full bg-status-blocked" data-state="blocked" title={t("{count} need you", { count: blockedCount })}><span className="visually-hidden">{t("{count} need you", { count: blockedCount })}</span></span>}
+        {workingCount > 0 && <span className="agent-named-group-dot flex-none w-[var(--space-2)] h-[var(--space-2)] rounded-full bg-status-working" data-state="working" title={t("{count} working", { count: workingCount })}><span className="visually-hidden">{t("{count} working", { count: workingCount })}</span></span>}
+        <span className={cn(SECTION_COUNT_CLASS, "text-meta")}>{helpers.length}</span>
       </button>
     </li>;
   };
@@ -867,13 +951,13 @@ export function AgentSidebar({ machines: structure, selectedMachineId, selectedP
     const states = groupRows.map((row) => agentGroup(rowStatus(row)));
     const blockedCount = states.filter((state) => state === "blocked").length;
     const workingCount = states.filter((state) => state === "working").length;
-    return <li className="agent-named-group-label" key={`named:${foldKey}`} data-named-group={foldKey}>
-      <button type="button" className="agent-named-group-toggle" aria-expanded={!groupFolded} disabled={filter.active} onClick={() => toggleGroupFold(foldKey)}>
-        {groupFolded ? <ChevronRight className="agent-section-caret" aria-hidden="true" /> : <ChevronDown className="agent-section-caret" aria-hidden="true" />}
-        <span className="agent-named-group-name">{name ?? t("No group")}</span>
-        {blockedCount > 0 && <span className="agent-named-group-dot" data-state="blocked" title={t("{count} need you", { count: blockedCount })}><span className="visually-hidden">{t("{count} need you", { count: blockedCount })}</span></span>}
-        {workingCount > 0 && <span className="agent-named-group-dot" data-state="working" title={t("{count} working", { count: workingCount })}><span className="visually-hidden">{t("{count} working", { count: workingCount })}</span></span>}
-        <span className="agent-section-count">{groupRows.length}</span>
+    return <li className="agent-named-group-label group/ng" key={`named:${foldKey}`} data-named-group={foldKey}>
+      <button type="button" className={cn("agent-named-group-toggle min-h-[var(--side-row)] gap-[var(--space-1)] group-first/ng:mt-0 disabled:cursor-default hover:enabled:text-text", GROUP_TOGGLE_BASE)} aria-expanded={!groupFolded} disabled={filter.active} onClick={() => toggleGroupFold(foldKey)}>
+        {groupFolded ? <ChevronRight className={cn(SECTION_CARET_CLASS, "opacity-100 group-disabled:invisible")} aria-hidden="true" /> : <ChevronDown className={cn(SECTION_CARET_CLASS, "opacity-100 group-disabled:invisible")} aria-hidden="true" />}
+        <span className="agent-named-group-name min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">{name ?? t("No group")}</span>
+        {blockedCount > 0 && <span className="agent-named-group-dot flex-none w-[var(--space-2)] h-[var(--space-2)] rounded-full bg-status-blocked" data-state="blocked" title={t("{count} need you", { count: blockedCount })}><span className="visually-hidden">{t("{count} need you", { count: blockedCount })}</span></span>}
+        {workingCount > 0 && <span className="agent-named-group-dot flex-none w-[var(--space-2)] h-[var(--space-2)] rounded-full bg-status-working" data-state="working" title={t("{count} working", { count: workingCount })}><span className="visually-hidden">{t("{count} working", { count: workingCount })}</span></span>}
+        <span className={cn(SECTION_COUNT_CLASS, "text-[length:inherit]")}>{groupRows.length}</span>
       </button>
     </li>;
   };
@@ -894,10 +978,10 @@ export function AgentSidebar({ machines: structure, selectedMachineId, selectedP
       const groupFolded = !filter.active && stateFolds.includes(group);
       return [
         <li className="agent-group-label" key={`group:${group}`} data-group={group}>
-          <button type="button" className="agent-group-toggle" aria-expanded={!groupFolded} disabled={filter.active} onClick={() => toggleStateFold(group)}>
-            {groupFolded ? <ChevronRight className="agent-section-caret" aria-hidden="true" /> : <ChevronDown className="agent-section-caret" aria-hidden="true" />}
-            <span className="agent-group-name">{groupLabel(group, t)}</span>
-            <span className="agent-group-count">{groupRows.length}</span>
+          <button type="button" className={cn("agent-group-toggle min-h-[var(--pointer-target)] text-left disabled:cursor-default focus-visible:outline-offset-[calc(var(--ring-offset)*-1)] hover:enabled:text-text [@media(pointer:coarse)]:min-h-[var(--side-row)] [@media(pointer:coarse)]:mt-0 [@media(pointer:coarse)]:pt-[var(--space-4)]", GROUP_TOGGLE_BASE)} aria-expanded={!groupFolded} disabled={filter.active} onClick={() => toggleStateFold(group)}>
+            {groupFolded ? <ChevronRight className={cn(SECTION_CARET_CLASS, "group-disabled:invisible")} aria-hidden="true" /> : <ChevronDown className={cn(SECTION_CARET_CLASS, "group-disabled:invisible")} aria-hidden="true" />}
+            <span className={cn("agent-group-name min-w-0 overflow-hidden text-ellipsis whitespace-nowrap", GROUP_INK_CLASS[group])}>{groupLabel(group, t)}</span>
+            <span className="agent-group-count flex-none ml-[var(--space-2)] font-[var(--fw-regular)] tabular-nums">{groupRows.length}</span>
           </button>
         </li>,
         // a held row whose state changed during the hold, to a group that is open, shows through the fold it is held
@@ -905,12 +989,12 @@ export function AgentSidebar({ machines: structure, selectedMachineId, selectedP
         ...groupRows.flatMap((row) => listItems([row], groupFolded && !isSelected(row) && !shownThrough(row), group)),
       ];
     }) : underLine !== null ? [...listItems(underLine.active),
-        ...!restingLine ? [] : [<li className="agent-background-label agent-resting-label" key="resting">
-          <button type="button" className="agent-background-toggle" aria-expanded={restingShown} onClick={() => {
+        ...!restingLine ? [] : [<li className="agent-background-label agent-resting-label group/bg" key="resting">
+          <button type="button" className={cn("agent-background-toggle min-h-[var(--side-row)] group-first/bg:mt-0 hover:text-text", GROUP_TOGGLE_BASE)} aria-expanded={restingShown} onClick={() => {
             if (filter.active) { setRestingFilterOpen(!restingShown); return; }
             toggleResting();
           }}>
-            {restingShown ? <ChevronDown className="agent-section-caret" aria-hidden="true" /> : <ChevronRight className="agent-section-caret" aria-hidden="true" />}
+            {restingShown ? <ChevronDown className={SECTION_CARET_CLASS} aria-hidden="true" /> : <ChevronRight className={SECTION_CARET_CLASS} aria-hidden="true" />}
             <span>{t("+{n} ready", { n: underLine.count })}</span>
           </button>
         </li>],
@@ -969,39 +1053,39 @@ export function AgentSidebar({ machines: structure, selectedMachineId, selectedP
   };
   const [sortMenu, setSortMenu] = useState<HTMLElement | null>(null);
   const closeSortMenu = useCallback(() => setSortMenu(null), []);
-  return <section ref={sectionRef} onPointerEnter={() => setPointerIn(true)} onPointerLeave={() => setPointerIn(false)} onTouchEnd={holdAfterTouch} onTouchCancel={holdAfterTouch} onFocus={(event) => { setFocusIn(true); heldFocus.current = event.target; }} onBlur={(event) => { forgetFocus(event.target); if (!(typeof Node === "function" && event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setFocusIn(false); }} className={`agents-sidebar${folded ? " is-collapsed" : ""}${rows.length === 0 ? " is-empty" : ""}${oneLine ? " is-one-line is-compact" : ""}`} aria-label={t("Agents")}>
-    {!alone && <button type="button" className="agent-section-toggle sidebar-section-label" aria-expanded={!folded} aria-controls={listId} onClick={() => {
+  return <section ref={sectionRef} onPointerEnter={() => setPointerIn(true)} onPointerLeave={() => setPointerIn(false)} onTouchEnd={holdAfterTouch} onTouchCancel={holdAfterTouch} onFocus={(event) => { setFocusIn(true); heldFocus.current = event.target; }} onBlur={(event) => { forgetFocus(event.target); if (!(typeof Node === "function" && event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setFocusIn(false); }} className={cn("agents-sidebar flex flex-col pt-[var(--space-2)] px-[var(--side-gutter)] pb-0 [--agent-since-w:calc(var(--fs-meta)*2.5+2*var(--space-1))]", !alone && "relative", folded && "is-collapsed", rows.length === 0 && "is-empty", oneLine && "is-one-line is-compact [@media(pointer:fine)]:[--side-row:calc(var(--control-h)-var(--space-1)-var(--hairline)*2)]")} aria-label={t("Agents")}>
+    {!alone && <button type="button" className="agent-section-toggle sidebar-section-label flex items-center flex-none w-full min-w-0 min-h-[var(--side-row)] m-0 py-0 pl-0 pr-[var(--side-action)] border-0 rounded-md bg-transparent text-text-dim text-sm font-[var(--fw-regular)] leading-[var(--lh-tight)] text-left cursor-pointer focus-visible:outline-offset-[calc(var(--ring-offset)*-1)] hover:text-text" aria-expanded={!folded} aria-controls={listId} onClick={() => {
       if (filter.active) { setFilterFold(!folded); return; }
       setCollapsed(!collapsed);
       try { window.localStorage.setItem(FOLD_KEY, collapsed ? "0" : "1"); } catch {}
     }}>
-      {folded ? <ChevronRight className="agent-section-caret" aria-hidden="true" /> : <ChevronDown className="agent-section-caret" aria-hidden="true" />}
+      {folded ? <ChevronRight className={SECTION_CARET_CLASS} aria-hidden="true" /> : <ChevronDown className={SECTION_CARET_CLASS} aria-hidden="true" />}
       <span>{t("Agents")}</span>
-      {allRows.length > 0 && !compact && <span className="agent-section-count">{allRows.length}</span>}
+      {allRows.length > 0 && !compact && <span className={cn(SECTION_COUNT_CLASS, "text-meta")}>{allRows.length}</span>}
     </button>}
     {/* the list's sort, the choices of Settings → Agents order with Name and a direction: at the end of the list's head */}
-    {!alone && <button type="button" className="sidebar-row-action agent-sort-toggle" aria-label={t("Sort agents")} title={t("Sort agents")} aria-haspopup={sheet ? "dialog" : "menu"} aria-expanded={sortMenu !== null}
+    {!alone && <button type="button" className="sidebar-row-action agent-sort-toggle absolute top-[var(--space-2)] right-[var(--side-gutter)]" aria-label={t("Sort agents")} title={t("Sort agents")} aria-haspopup={sheet ? "dialog" : "menu"} aria-expanded={sortMenu !== null}
       onClick={(event) => setSortMenu(sortMenu === null ? event.currentTarget : null)}><ArrowDownUp aria-hidden="true" /></button>}
-    <div ref={listRef} className="agent-list-contents" id={listId} hidden={folded}>
-      <p className={shownEmpty === null ? "visually-hidden" : "agent-empty"} role="status">{shownEmpty}</p>
+    <div ref={listRef} className={cn("agent-list-contents relative min-h-0 overflow-y-auto overscroll-contain scroll-pb-[var(--space-4)]", rows.length === 0 ? "flex-none" : "flex-auto", folded && "hidden")} id={listId} hidden={folded}>
+      <p className={shownEmpty === null ? "visually-hidden" : "agent-empty m-0 py-[var(--space-2)] pr-[var(--space-2)] pl-[var(--side-box)] text-text-dim text-sm"} role="status">{shownEmpty}</p>
       {rows.length > 0 && <>
         {split.pinned.length > 0 && <>
-          <p className="sidebar-pinned-label" aria-hidden="true"><span><Pin />{t("Pinned")}</span></p>
-          <ul className="agent-list agent-list-pinned sidebar-pinned" aria-label={t("Pinned")}>{pinnedItems}</ul>
+          <p className={PINNED_LABEL_CLASS} aria-hidden="true"><span className={PINNED_LABEL_SPAN_CLASS}><Pin />{t("Pinned")}</span></p>
+          <ul className={cn(AGENT_LIST_CLASS, "agent-list-pinned", PINNED_LIST_CLASS)} aria-label={t("Pinned")}>{pinnedItems}</ul>
         </>}
-        {(parts.people.length > 0 || parts.background.length > 0) && <ul className={`agent-list${groups || named ? " agent-list-grouped" : ""}`}>
+        {(parts.people.length > 0 || parts.background.length > 0) && <ul className={cn(AGENT_LIST_CLASS, (groups || named) && "agent-list-grouped")}>
           {/* one array of children: React moves a keyed row only among the siblings of its own array */}
           {[...peopleItems,
           ...parts.background.length === 0 ? [] : [
-            <li className="agent-background-label" key="background">
-              <button type="button" className="agent-background-toggle" aria-expanded={!backgroundFolded} onClick={() => {
+            <li className="agent-background-label group/bg" key="background">
+              <button type="button" className={cn("agent-background-toggle min-h-[var(--side-row)] group-first/bg:mt-0 hover:text-text", GROUP_TOGGLE_BASE)} aria-expanded={!backgroundFolded} onClick={() => {
                 if (filter.active) { setBackgroundFilterFold(!backgroundFolded); return; }
                 setBackgroundCollapsed(!backgroundCollapsed);
                 try { window.localStorage.setItem(BACKGROUND_FOLD_KEY, backgroundCollapsed ? "0" : "1"); } catch {}
               }}>
-                {backgroundFolded ? <ChevronRight className="agent-section-caret" aria-hidden="true" /> : <ChevronDown className="agent-section-caret" aria-hidden="true" />}
+                {backgroundFolded ? <ChevronRight className={SECTION_CARET_CLASS} aria-hidden="true" /> : <ChevronDown className={SECTION_CARET_CLASS} aria-hidden="true" />}
                 {compact ? <span>{t("+{n} background", { n: parts.background.length })}</span>
-                  : <><span>{t("Background agents")}</span><span className="agent-section-count">{parts.background.length}</span></>}
+                  : <><span>{t("Background agents")}</span><span className={cn(SECTION_COUNT_CLASS, "text-[length:inherit]")}>{parts.background.length}</span></>}
               </button>
             </li>,
             ...backgroundItems,

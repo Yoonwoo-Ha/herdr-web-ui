@@ -98,7 +98,7 @@ describe("AgentSidebar phone sheet live row", () => {
     const at = (status: AgentStatus) => roster().map((machine) => ({ ...machine, snapshot: machine.snapshot && {
       ...machine.snapshot, panes: machine.snapshot.panes.map((pane) => pane.pane_id === paneId ? { ...pane, agent_status: status } : pane),
     } }));
-    const since = () => [...rowOf(paneId).querySelectorAll('[class="agent-since"]')].map(label);
+    const since = () => [...rowOf(paneId).querySelectorAll(".agent-since")].map(label);
     // already waiting when the page opened: herdr says nothing of when it began, so the row says no time
     await page.render(view(at("blocked")));
     expect(since()).toEqual([]);
@@ -115,7 +115,7 @@ describe("AgentSidebar phone sheet live row", () => {
     const at = (status: AgentStatus, state: Machine["state"] = "connected") => roster().map((machine) => ({ ...machine, ...(machine.id === "local" ? { state } : {}), snapshot: machine.snapshot && {
       ...machine.snapshot, panes: machine.snapshot.panes.map((pane) => pane.pane_id === paneId ? { ...pane, agent_status: status } : pane),
     } }));
-    const since = () => [...rowOf(paneId).querySelectorAll('[class="agent-since"]')].map(label);
+    const since = () => [...rowOf(paneId).querySelectorAll(".agent-since")].map(label);
     await page.render(view(at("working")));
     await page.render(view(at("working", "disconnected")));
     await page.render(view(at("blocked")));
@@ -224,7 +224,7 @@ describe("AgentSidebar phone sheet live row", () => {
     page.window.localStorage.setItem("ovis:settings", JSON.stringify({ agentNamedGroups, agentGroupNames: ["Agents", "Tasks"], agentGroupOf }));
     page.window.localStorage.setItem("ovis:agent-group-folds", JSON.stringify(folded));
   };
-  const groupHeadings = () => all('[class="agent-named-group-name"]').map(label);
+  const groupHeadings = () => all(".agent-named-group-name").map(label);
 
   it("draws no named group and offers no move until Named agent groups is turned on (#2431)", async () => {
     groupSetting(false, { [`local:${paneId}`]: "Tasks" });
@@ -314,7 +314,7 @@ describe("AgentSidebar phone sheet live row", () => {
       await update(roster().map((machine) => ({ ...machine, state })));
       expect(all('[role="dialog"]')).toHaveLength(1);
       expect(expanded(row().querySelector('[class="sidebar-row-action row-menu-toggle"]')!)).toBe(true);
-      expect(row().querySelectorAll('[class="agent-tokens"]')).toHaveLength(0);
+      expect(row().querySelectorAll(".agent-tokens")).toHaveLength(0);
       expect(all('[class="row-sheet-detail"]')).toHaveLength(0);
       await update(roster({ quota: "40%" }));
       expect(all('[role="dialog"]')).toHaveLength(1);
@@ -326,7 +326,7 @@ describe("AgentSidebar phone sheet live row", () => {
     it(`closes the sheet when its PC enters ${state} with a cached roster`, async () => {
       const { row, update } = await open();
       await update(roster().map((machine) => ({ ...machine, state })));
-      expect(row().querySelector('[class="agent-select agent-row"]')!.hasAttribute("disabled")).toBe(true);
+      expect(row().querySelector(".agent-select.agent-row")!.hasAttribute("disabled")).toBe(true);
       expect(all('[role="dialog"]')).toHaveLength(0);
       expect(expanded(row().querySelector('[class="sidebar-row-action row-menu-toggle"]')!)).toBe(false);
     });
@@ -380,7 +380,7 @@ describe("AgentSidebar fold memory", () => {
 
   async function mount(filter = inactive) {
     await page.render(view(filter));
-    const toggle = () => one('[class="agent-section-toggle sidebar-section-label"]');
+    const toggle = () => one(".agent-section-toggle.sidebar-section-label");
     return {
       expanded: (): boolean => expanded(toggle()),
       click: async () => { await act(async () => { toggle().click(); }); },
@@ -461,11 +461,11 @@ describe("AgentSidebar fold memory", () => {
     expect(expanded(heading("idle"))).toBe(false);
     expect(expanded(heading("working"))).toBe(true);
     expect(foldedRows()).toEqual(["w1E:p1", "w1F:p1"]);
-    expect(label(one('li[data-group="idle"] [class="agent-group-count"]'))).toBe("2");
+    expect(label(one('li[data-group="idle"] .agent-group-count'))).toBe("2");
     await act(async () => { heading("idle").click(); });
     await act(async () => { heading("working").click(); });
     expect(foldedRows()).toEqual([paneId]);
-    expect(label(one('li[data-group="working"] [class="agent-group-count"]'))).toBe("1");
+    expect(label(one('li[data-group="working"] .agent-group-count'))).toBe("1");
     await page.render(null);
     await page.render(groupedList(inactive));
     expect(expanded(heading("idle"))).toBe(true);
@@ -492,7 +492,7 @@ describe("AgentSidebar fold memory", () => {
     </SettingsProvider>;
     await page.render(selecting("w1E:p1"));
     expect(foldedRows()).toEqual(["w1F:p1"]);
-    expect(label(one('li[data-group="idle"] [class="agent-group-count"]'))).toBe("2");
+    expect(label(one('li[data-group="idle"] .agent-group-count'))).toBe("2");
     await page.render(selecting(paneId));
     expect(foldedRows()).toEqual(["w1E:p1", "w1F:p1"]);
   });
@@ -554,7 +554,7 @@ describe("AgentSidebar fold memory", () => {
       panes: machine.snapshot.panes.map((pane) => pane.pane_id === paneId ? { ...pane, agent_status: status, finish_id: finishes } : pane),
       agents: machine.snapshot.agents.map((agent) => agent.pane_id === paneId ? { ...agent, agent_status: status, state_change_seq: seq } : agent),
     } }));
-    const since = () => [...rowOf(paneId).querySelectorAll('[class="agent-since"]')].map(label);
+    const since = () => [...rowOf(paneId).querySelectorAll(".agent-since")].map(label);
     jest.useFakeTimers();
     jest.setSystemTime(new Date(start));
     try {
@@ -585,8 +585,8 @@ describe("AgentSidebar fold memory", () => {
     const at = (status: AgentStatus) => roster().map((machine) => ({ ...machine, snapshot: machine.snapshot && {
       ...machine.snapshot, panes: machine.snapshot.panes.map((pane) => pane.pane_id === paneId ? { ...pane, agent_status: status } : pane),
     } }));
-    const since = () => [...rowOf(paneId).querySelectorAll('[class="agent-since"]')].map(label);
-    const section = () => one('[class="agent-section-toggle sidebar-section-label"]');
+    const since = () => [...rowOf(paneId).querySelectorAll(".agent-since")].map(label);
+    const section = () => one(".agent-section-toggle.sidebar-section-label");
     stored.set("ovis:agent-groups", "true");
     stored.set("ovis:agent-state-folds", "[]");
     jest.useFakeTimers();
@@ -656,7 +656,7 @@ describe("AgentSidebar fold memory", () => {
       </SidebarFilterProvider>
       <LaidOut machines={machines} />
     </SettingsProvider>;
-    const since = () => [...rowOf(paneId).querySelectorAll('[class="agent-since"]')].map(label);
+    const since = () => [...rowOf(paneId).querySelectorAll(".agent-since")].map(label);
     jest.useFakeTimers();
     jest.setSystemTime(new Date(start));
     try {
@@ -720,7 +720,7 @@ describe("AgentSidebar fold memory", () => {
     const at = (status: AgentStatus) => roster().map((machine) => ({ ...machine, snapshot: machine.snapshot && {
       ...machine.snapshot, panes: machine.snapshot.panes.map((pane) => pane.pane_id === paneId ? { ...pane, agent_status: status } : pane),
     } }));
-    const since = () => [...rowOf(paneId).querySelectorAll('[class="agent-since"]')].map(label);
+    const since = () => [...rowOf(paneId).querySelectorAll(".agent-since")].map(label);
     jest.useFakeTimers();
     jest.setSystemTime(new Date(start));
     try {
@@ -745,7 +745,7 @@ describe("AgentSidebar fold memory", () => {
     const at = (status: AgentStatus) => roster().map((machine) => ({ ...machine, snapshot: machine.snapshot && {
       ...machine.snapshot, panes: machine.snapshot.panes.map((pane) => pane.pane_id === paneId ? { ...pane, agent_status: status } : pane),
     } }));
-    const since = () => [...rowOf(paneId).querySelectorAll('[class="agent-since"]')].map(label);
+    const since = () => [...rowOf(paneId).querySelectorAll(".agent-since")].map(label);
     jest.useFakeTimers();
     jest.setSystemTime(new Date(start));
     try {
@@ -773,7 +773,7 @@ describe("AgentSidebar fold memory", () => {
       // herdr names the moved pane anew wherever it names it (the panes, the agents, the layouts) and leaves it its terminal
       return { ...machine, snapshot: JSON.parse(JSON.stringify(snapshot).replaceAll(JSON.stringify(paneId), JSON.stringify(id))) as typeof snapshot };
     });
-    const since = (id: string) => [...rowOf(id).querySelectorAll('[class="agent-since"]')].map(label);
+    const since = (id: string) => [...rowOf(id).querySelectorAll(".agent-since")].map(label);
     jest.useFakeTimers();
     jest.setSystemTime(new Date(start));
     try {
@@ -795,7 +795,7 @@ describe("AgentSidebar fold memory", () => {
     const finished = roster().map((machine) => ({ ...machine, snapshot: machine.snapshot && {
       ...machine.snapshot, panes: machine.snapshot.panes.map((pane) => pane.pane_id === paneId ? { ...pane, agent_status: "done" as const } : pane),
     } }));
-    const since = () => [...rowOf(paneId).querySelectorAll('[class="agent-since"]')].map(label);
+    const since = () => [...rowOf(paneId).querySelectorAll(".agent-since")].map(label);
     await page.render(groupedList(inactive));
     await page.render(groupedList(inactive, finished));
     expect(since()).toEqual(["<1m"]);
@@ -821,13 +821,13 @@ describe("AgentSidebar fold memory", () => {
         <AgentSidebar machines={filled} selectedMachineId="local" selectedPaneId={null} stateWord={(machine) => machine.state} onSelect={() => {}} />
       </SidebarFilterProvider></SettingsProvider>);
       return all('span[data-testid="context-left"]')
-        .map((node) => [node.getAttribute("aria-label"), node.className]);
+        .map((node) => [node.getAttribute("aria-label"), node.classList.contains("context-count"), node.classList.contains("is-low")]);
     };
     expect(await rings()).toEqual([]);
     stored.set("ovis:sidebar-context", "true");
     expect(await rings()).toEqual([
-      ["Context 40% left · 120k of 200k tokens", "context-count"],
-      ["Context 15% left · 170k of 200k tokens", "context-count is-low"],
+      ["Context 40% left · 120k of 200k tokens", true, false],
+      ["Context 15% left · 170k of 200k tokens", true, true],
     ]);
   });
 
@@ -843,7 +843,7 @@ describe("AgentSidebar fold memory", () => {
       </SidebarFilterProvider>
     </SettingsProvider>;
     await page.render(grouped(blockedRoster(false)));
-    const list = () => one('[class="agent-list agent-list-grouped"]');
+    const list = () => one(".agent-list.agent-list-grouped");
     const groupOf = (pane: string): string | undefined => {
       let group: string | undefined;
       for (const child of [...list().children]) {
@@ -855,7 +855,7 @@ describe("AgentSidebar fold memory", () => {
     expect(groupOf(paneId)).toBe("working");
     await page.render(grouped(blockedRoster(true)));
     expect(groupOf(paneId)).toBe("blocked");
-    expect(all('[class="agent-list"]')).toHaveLength(0);
+    expect(all(".agent-list:not(.agent-list-grouped)")).toHaveLength(0);
   });
 
   it("holds a row under its state group's heading while the pointer is in the list, its own mark saying the new state, and moves it once the pointer leaves", async () => {
@@ -864,7 +864,7 @@ describe("AgentSidebar fold memory", () => {
       ...machine,
       snapshot: machine.snapshot === null ? null : { ...machine.snapshot, panes: machine.snapshot.panes.map((pane) => pane.pane_id === paneId ? { ...pane, agent_status: status } : pane) },
     }));
-    const drawn = (): string[] => [...one('[class="agent-list agent-list-grouped"]').children]
+    const drawn = (): string[] => [...one(".agent-list.agent-list-grouped").children]
       .map((child) => child.className === "agent-group-label" ? `# ${child.getAttribute("data-group")}` : `${child.getAttribute("data-pane")}${child.getAttribute("data-state-own") === "" ? " (own)" : ""}`);
     await page.render(groupedList(inactive, inState("working")));
     expect(drawn()).toEqual(["# blocked", "w1D:p1", "# working", paneId, "# idle", "w1E:p1", "w1F:p1"]);
@@ -955,7 +955,7 @@ describe("AgentSidebar fold memory", () => {
     await page.render(groupedList(inactive, machines));
     const drawn: Record<string, { under: string | undefined; said: boolean; own: boolean }> = {};
     let under: string | undefined;
-    for (const child of [...one('[class="agent-list agent-list-grouped"]').children]) {
+    for (const child of [...one(".agent-list.agent-list-grouped").children]) {
       if (child.className === "agent-group-label") under = child.getAttribute("data-group") ?? "";
       else {
         const pane = child.getAttribute("data-pane");
@@ -1038,7 +1038,7 @@ describe("AgentSidebar fold memory", () => {
     </SettingsProvider>;
     await page.render(view(tagged(false)));
     const row = () => one(`li[data-pane="${paneId}"]`);
-    const order = () => all('li[data-pane], li[class="agent-background-label"]').map((node) => node.getAttribute("data-pane") ?? "BG");
+    const order = () => all("li[data-pane], li.agent-background-label").map((node) => node.getAttribute("data-pane") ?? "BG");
     expect(order().indexOf(paneId)).toBeGreaterThan(order().indexOf("BG"));
     const before = row();
     await page.render(view(tagged(true)));
@@ -1157,9 +1157,9 @@ describe("AgentSidebar fold memory", () => {
     </SettingsProvider>;
     await page.render(renderList(roster()));
     const section = () => { const section = one("section"); section.tabIndex = -1; return section; };
-    const drawnEntries = () => all('li[data-pane]:not([hidden]), li[class="agent-background-label agent-resting-label"]:not([hidden])')
+    const drawnEntries = () => all("li[data-pane]:not([hidden]), li.agent-background-label.agent-resting-label:not([hidden])")
       .map((node) => node.getAttribute("data-pane") ?? "RESTING");
-    const restingLabel = () => label(one('[class="agent-background-label agent-resting-label"] span'));
+    const restingLabel = () => label(one(".agent-background-label.agent-resting-label span"));
     expect(drawnEntries()).toEqual(["w1D:p1", "w1C:p1", "RESTING"]);
     expect(restingLabel()).toBe("+2 ready");
 
@@ -1194,9 +1194,9 @@ describe("AgentSidebar fold memory", () => {
     </SettingsProvider>;
     await page.render(renderList(roster()));
     const section = () => one("section");
-    const drawnEntries = () => all('li[data-pane]:not([hidden]), li[class="agent-background-label agent-resting-label"]:not([hidden])')
+    const drawnEntries = () => all("li[data-pane]:not([hidden]), li.agent-background-label.agent-resting-label:not([hidden])")
       .map((node) => node.getAttribute("data-pane") ?? "RESTING");
-    const restingLabel = () => label(one('[class="agent-background-label agent-resting-label"] span'));
+    const restingLabel = () => label(one(".agent-background-label.agent-resting-label span"));
     expect(drawnEntries()).toEqual(["w1D:p1", "w1C:p1", "RESTING"]);
     expect(restingLabel()).toBe("+2 ready");
 
@@ -1223,9 +1223,9 @@ describe("AgentSidebar fold memory", () => {
       </SidebarFilterProvider>
     </SettingsProvider>;
     await page.render(renderList(withStatuses({ "w1E:p1": "working" })));
-    const drawnEntries = () => all('li[data-pane]:not([hidden]), li[class="agent-background-label agent-resting-label"]:not([hidden])')
+    const drawnEntries = () => all("li[data-pane]:not([hidden]), li.agent-background-label.agent-resting-label:not([hidden])")
       .map((node) => node.getAttribute("data-pane") ?? "RESTING");
-    const line = () => one('[class="agent-background-label agent-resting-label"] button');
+    const line = () => one(".agent-background-label.agent-resting-label button");
     const outside = page.window.document.createElement("button");
     page.window.document.body.append(outside);
     expect(drawnEntries()).toEqual(["w1D:p1", "w1C:p1", "w1E:p1", "RESTING"]);
@@ -1255,9 +1255,9 @@ describe("AgentSidebar fold memory", () => {
     </SettingsProvider>;
     await page.render(renderList(roster()));
     const section = () => { const section = one("section"); section.tabIndex = -1; return section; };
-    const drawnEntries = () => all('li[data-pane]:not([hidden]), li[class="agent-background-label agent-resting-label"]:not([hidden])')
+    const drawnEntries = () => all("li[data-pane]:not([hidden]), li.agent-background-label.agent-resting-label:not([hidden])")
       .map((node) => node.getAttribute("data-pane") ?? "RESTING");
-    const restingLabel = () => label(one('[class="agent-background-label agent-resting-label"] span'));
+    const restingLabel = () => label(one(".agent-background-label.agent-resting-label span"));
     expect(drawnEntries()).toEqual(["w1D:p1", "w1C:p1", "RESTING"]);
     expect(restingLabel()).toBe("+2 ready");
 
@@ -1287,9 +1287,9 @@ describe("AgentSidebar fold memory", () => {
       </SidebarFilterProvider>
     </SettingsProvider>;
     await page.render(renderList(family("working", "done")));
-    const drawnEntries = () => all('li[data-pane]:not([hidden]), li[class="agent-background-label agent-resting-label"]:not([hidden])')
+    const drawnEntries = () => all("li[data-pane]:not([hidden]), li.agent-background-label.agent-resting-label:not([hidden])")
       .map((node) => [node.getAttribute("data-pane") ?? "RESTING", Number(node.getAttribute("data-depth"))]);
-    const restingLabel = () => label(one('[class="agent-background-label agent-resting-label"] span'));
+    const restingLabel = () => label(one(".agent-background-label.agent-resting-label span"));
     expect(drawnEntries()).toEqual([["w1C:p1", 0], ["w1D:p1", 0], ["w1E:p1", 1], ["RESTING", 0]]);
     expect(restingLabel()).toBe("+1 ready");
 
@@ -1313,9 +1313,9 @@ describe("AgentSidebar fold memory", () => {
     </SettingsProvider>;
     await page.render(renderList(helped(true)));
     const section = () => { const section = one("section"); section.tabIndex = -1; return section; };
-    const drawnEntries = () => all('li[data-pane]:not([hidden]), li[class="agent-background-label agent-resting-label"]:not([hidden])')
+    const drawnEntries = () => all("li[data-pane]:not([hidden]), li.agent-background-label.agent-resting-label:not([hidden])")
       .map((node) => [node.getAttribute("data-pane") ?? "RESTING", Number(node.getAttribute("data-depth"))]);
-    const restingLabel = () => label(one('[class="agent-background-label agent-resting-label"] span'));
+    const restingLabel = () => label(one(".agent-background-label.agent-resting-label span"));
     expect(drawnEntries()).toEqual([["w1C:p1", 0], ["w1D:p1", 0], ["w1E:p1", 1], ["RESTING", 0]]);
 
     await act(async () => { pointer(section(), "pointerover"); });
@@ -1391,7 +1391,7 @@ describe("AgentSidebar fold memory", () => {
       </SidebarFilterProvider>
     </SettingsProvider>;
     await page.render(renderList(keepsWorking));
-    const drawnEntries = () => all('li[data-pane]:not([hidden]), li[class="agent-background-label agent-resting-label"]:not([hidden])')
+    const drawnEntries = () => all("li[data-pane]:not([hidden]), li.agent-background-label.agent-resting-label:not([hidden])")
       .map((node) => node.getAttribute("data-pane") ?? "RESTING");
     expect(drawnEntries()).toEqual([paneId]);
     await act(async () => { pointer(one("section"), "pointerover"); });

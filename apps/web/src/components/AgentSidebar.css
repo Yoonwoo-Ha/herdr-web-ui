@@ -1,231 +1,8 @@
-.agents-sidebar {
-  --agent-since-w: calc(var(--fs-meta) * 2.5 + 2 * var(--space-1));
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  padding: var(--space-2) var(--side-gutter) 0;
-}
+/* Minimal retained AgentSidebar CSS: base min-height (overridden by .sidebar-shell > .agents-sidebar),
+   helper tree-line connectors, forced-colors selection bar, one-line desktop mask fade,
+   compact badge hide, two-line grid template areas, and touch press. */
+.agents-sidebar { min-height: 0; }
 
-/* positioned: a row's visually hidden label is absolute, and must not size the page instead */
-.agent-list-contents {
-  position: relative;
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scroll-padding-bottom: var(--space-4);
-}
-
-.agents-sidebar.is-empty .agent-list-contents { flex: 0 0 auto; }
-
-.agent-section-toggle {
-  flex: 0 0 auto;
-  width: 100%;
-  cursor: pointer;
-}
-
-/* the list's sort stands at the end of its head, over the head's own button, which keeps its room for it */
-.agents-sidebar:has(> .agent-sort-toggle) { position: relative; }
-.agents-sidebar:has(> .agent-sort-toggle) > .agent-section-toggle { padding-right: var(--side-action); }
-.agents-sidebar > .agent-sort-toggle {
-  position: absolute;
-  top: var(--space-2);
-  right: var(--side-gutter);
-}
-
-.agent-section-caret {
-  flex: none;
-  width: var(--space-4);
-  height: var(--space-4);
-  margin-inline: calc((var(--side-box) - var(--space-4)) / 2);
-}
-
-.agent-section-count {
-  width: var(--side-box);
-  margin-left: auto;
-  font-size: var(--fs-meta);
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-}
-
-.agent-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.agent-group-toggle,
-.agent-background-toggle,
-.agent-named-group-toggle {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  min-height: var(--side-row);
-  margin: var(--space-2) 0 0;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-dim);
-  font: inherit;
-  font-size: var(--fs-meta);
-  font-weight: var(--fw-medium);
-  line-height: var(--lh-tight);
-  cursor: pointer;
-}
-
-.agent-group-toggle {
-  min-height: var(--pointer-target);
-  text-align: left;
-}
-
-.agent-group-toggle:disabled { cursor: default; }
-:is(.agent-group-toggle, .agent-named-group-toggle):disabled .agent-section-caret { visibility: hidden; }
-.agent-group-toggle:focus-visible { outline-offset: calc(var(--ring-offset) * -1); }
-
-.agent-group-label[data-group="blocked"] { --agent-group-ink: var(--status-blocked); }
-.agent-group-label[data-group="working"] { --agent-group-ink: var(--status-working); }
-.agent-group-label[data-group="done"] { --agent-group-ink: var(--status-done); }
-
-.agent-group-name {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--agent-group-ink, inherit);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.agent-group-count {
-  flex: none;
-  margin-left: var(--space-2);
-  font-weight: var(--fw-regular);
-  font-variant-numeric: tabular-nums;
-}
-
-@media (hover: hover) {
-  .agent-group-toggle:hover:not(:disabled) { color: var(--text); }
-}
-
-@media (pointer: coarse) {
-  .agent-group-toggle {
-    min-height: var(--side-row);
-    margin-top: 0;
-    padding-top: var(--space-4);
-  }
-}
-
-.agent-background-label:first-child .agent-background-toggle { margin-top: 0; }
-.agent-background-toggle .agent-section-count { font-size: inherit; }
-
-.agent-named-group-toggle { gap: var(--space-1); }
-
-.agent-named-group-label:first-child .agent-named-group-toggle { margin-top: 0; }
-.agent-named-group-toggle:disabled { cursor: default; }
-.agent-named-group-toggle .agent-section-caret { opacity: 1; }
-.agent-named-group-toggle .agent-section-count { font-size: inherit; }
-
-.agent-named-group-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.agent-named-group-dot {
-  flex: none;
-  width: var(--space-2);
-  height: var(--space-2);
-  border-radius: 50%;
-}
-
-.agent-named-group-dot[data-state="blocked"] { background: var(--status-blocked); }
-.agent-named-group-dot[data-state="working"] { background: var(--status-working); }
-
-@media (hover: hover) {
-  .agent-named-group-toggle:hover:not(:disabled) { color: var(--text); }
-}
-
-.agent-list .agent-item[hidden],
-.agent-list .agent-helpers[hidden] { display: none; }
-
-.agent-helpers { position: relative; }
-
-.agent-helpers-toggle {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  width: 100%;
-  min-height: var(--side-row);
-  padding: 0 0 0 var(--space-6);
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-dim);
-  font: inherit;
-  font-size: var(--fs-xs);
-  line-height: var(--lh-tight);
-  text-align: left;
-  cursor: pointer;
-}
-
-.agent-helpers-toggle:focus-visible { outline-offset: calc(var(--ring-offset) * -1); }
-.agent-helpers-toggle .agent-section-caret { margin-inline-end: 0; }
-
-.agent-helpers-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-@media (hover: hover) {
-  .agent-helpers-toggle:hover { background: var(--side-hover); color: var(--text); }
-}
-
-@media (hover: hover) {
-  .agent-background-toggle:hover { color: var(--text); }
-}
-
-.agent-item {
-  --row-fill: var(--bg-panel);
-  --agent-tail: var(--space-6);
-  --agent-time: 0px;
-  position: relative;
-  display: flex;
-  align-items: center;
-  padding-right: var(--space-6);
-  border-radius: var(--radius-md);
-  transition: background-color var(--dur-fast) var(--ease-out);
-}
-
-.agent-row {
-  display: flex;
-  flex: 1 1 auto;
-  align-items: center;
-  min-width: 0;
-  min-height: var(--side-row-2);
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.agent-row:focus-visible { outline-offset: var(--ring-offset); scroll-margin-block: calc(var(--ring-offset) + var(--space-1)); }
-.agent-row:disabled { cursor: default; }
-
-@media (hover: hover) {
-  .agent-item:has(> .agent-row:enabled):hover { --row-fill: var(--side-hover); background: var(--side-hover); }
-}
-
-.agent-item.is-selected { --row-fill: var(--side-selected); background: var(--side-selected); }
-
-/* as a workspace row's in forced colors (Sidebar.css): a Highlight leading bar instead of the erased fill,
-   drawn inside the row, since the list scrolls and would clip anything pulled into its edge; beside the focus
-   ring, which the row's button draws over its leading edge, rather than under it */
 @media (forced-colors: active) {
   .agent-item.is-selected::before {
     position: absolute;
@@ -235,139 +12,8 @@
     content: "";
     pointer-events: none;
   }
-
   .agent-item.is-selected:has(> .agent-row:focus-visible)::before {
     inset-inline-start: var(--ring-offset);
-  }
-}
-
-.agent-actions {
-  display: flex;
-  align-items: center;
-  flex: 0 0 auto;
-  width: 0;
-  overflow: hidden;
-  opacity: 0;
-  visibility: hidden;
-}
-
-.agent-item:focus-within > .agent-actions,
-.agent-actions:has([aria-expanded="true"]) {
-  width: auto;
-  overflow: visible;
-  opacity: 1;
-  visibility: visible;
-}
-
-@media (hover: hover) {
-  .agent-item:hover > .agent-actions {
-    width: auto;
-    overflow: visible;
-    opacity: 1;
-    visibility: visible;
-  }
-}
-
-@media (pointer: coarse), (max-width: 768px) {
-  .agent-item.is-selected > .agent-actions {
-    width: auto;
-    overflow: visible;
-    opacity: 1;
-    visibility: visible;
-  }
-}
-
-.agent-copy {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.agent-main { display: contents; }
-
-.agent-title,
-.agent-context,
-.agent-tokens {
-  overflow: hidden;
-  line-height: var(--lh-tight);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.agent-title {
-  max-width: 100%;
-  color: var(--text-dim);
-  font-size: var(--fs-md);
-  font-weight: var(--fw-regular);
-}
-
-.agent-item.is-selected .agent-title { color: var(--text-strong); font-weight: var(--fw-selected); }
-
-.agent-title-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1);
-  min-width: 0;
-  height: calc(var(--fs-md) * var(--lh-tight));
-  overflow: hidden;
-}
-
-.agent-context {
-  color: var(--text-dim);
-  font-size: var(--fs-xs);
-}
-
-/* What herdr plugins report on the pane (its `$name` tokens: usage left, a task's progress): a
-   line of its own under the place, in either row height, only where the pane has one. */
-.agent-tokens {
-  color: var(--text-dim);
-  font-size: var(--fs-xs);
-  font-variant-numeric: tabular-nums;
-}
-
-.agent-name {
-  color: var(--text);
-  font-family: var(--font-mono);
-}
-
-/* Settings -> Sidebar rows -> One line: a workspace row's height, the place dim after the title.
-   The title keeps its width first. The place shows after it only where at least 4.5em of it fits, cut
-   there with an ellipsis, and is left out whole where less would fit (it wraps to a line the row does
-   not show): a row never ends in a couple of stray letters. A pane's plugin tokens add their line under it. */
-.agents-sidebar.is-one-line .agent-row { min-height: var(--side-row); }
-
-.agents-sidebar.is-one-line .agent-main {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-2);
-  min-width: 0;
-  height: calc(var(--fs-md) * var(--lh-tight));
-  overflow: hidden;
-}
-
-.agents-sidebar.is-one-line .agent-title-line {
-  flex: 0 1 auto;
-  max-width: 100%;
-}
-
-.agents-sidebar.is-one-line .agent-context {
-  flex: 1 1 4.5em;
-  min-width: 4.5em;
-}
-
-@media (pointer: coarse) {
-  .agents-sidebar.is-one-line .agent-context {
-    position: absolute;
-    width: var(--hairline);
-    min-width: 0;
-    height: var(--hairline);
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
 }
 
@@ -377,23 +23,15 @@
     inset-block: 0;
     right: calc(var(--agent-tail) + var(--agent-time));
   }
-
   .agents-sidebar.is-one-line .agent-item:not(:has(.context-count)):is(:hover, :focus-within) .agent-copy,
   .agents-sidebar.is-one-line .agent-item:not(:has(.context-count)):has(> .agent-actions [aria-expanded="true"]) .agent-copy {
     -webkit-mask-image: linear-gradient(to left, transparent var(--space-6), var(--bg-panel) calc(var(--space-6) + var(--space-4)));
     mask-image: linear-gradient(to left, transparent var(--space-6), var(--bg-panel) calc(var(--space-6) + var(--space-4)));
   }
-
   .agents-sidebar.is-one-line .agent-item > .agent-actions .sidebar-row-action { width: var(--space-6); }
 }
 
-/* a helper an agent started (herdr-core's parent) reads under that agent on one line, a workspace
-   row's height: its row steps in per level, and an elbow drawn from under its parent's mark leads
-   to its own. */
-.agent-item[data-depth] .agent-row { min-height: var(--side-row); }
-.agent-item[data-depth="1"] .agent-row { padding-inline-start: var(--space-6); }
-.agent-item[data-depth="2"] .agent-row { padding-inline-start: calc(2 * var(--space-6)); }
-
+/* Helper tree-line elbow/tee/through connectors */
 .agent-item[data-depth]::after,
 .agent-helpers::after {
   position: absolute;
@@ -407,9 +45,7 @@
   content: "";
   pointer-events: none;
 }
-
 .agent-item[data-depth="2"]::after { inset-inline-start: calc(var(--side-box) / 2 + var(--space-6)); }
-
 .agent-item[data-more]::after,
 .agent-helpers[data-more]::after {
   height: 100%;
@@ -419,7 +55,6 @@
     linear-gradient(var(--border-strong), var(--border-strong)) 0 0 / var(--hairline) 100% no-repeat,
     linear-gradient(var(--border-strong), var(--border-strong)) 0 50% / 100% var(--hairline) no-repeat;
 }
-
 .agent-item[data-through]::before {
   position: absolute;
   inset-block: 0;
@@ -430,92 +65,8 @@
   pointer-events: none;
 }
 
-.agent-blocked {
-  flex: none;
-  overflow: hidden;
-  color: var(--status-blocked);
-  font-size: var(--fs-xs);
-  line-height: var(--lh-tight);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.agent-progress {
-  flex: none;
-  color: var(--text-dim);
-  font-size: var(--fs-xs);
-  font-variant-numeric: tabular-nums;
-  line-height: var(--lh-tight);
-}
-
-.agent-row-status {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-}
-
-.agent-muted {
-  display: inline-flex;
-  align-items: center;
-  flex: 0 0 auto;
-  margin-inline: var(--space-2) var(--space-1);
-  color: var(--text-dim);
-}
-
-.agent-muted svg {
-  width: var(--space-3);
-  height: var(--space-3);
-}
-
-/* a PC that is away fades its whole row to half (.agent-item.is-offline): the bell is drawn in the
-   strong text colour there, so at half it still stands at least 3:1 on the sidebar in both themes */
-.agent-item.is-offline .agent-muted { color: var(--text); }
-
-.agent-row > .agent-row-state {
-  position: absolute;
-  inset-block: 0;
-  right: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--space-6);
-}
-
-.agent-row > .agent-row-state > .sidebar-status {
-  flex-basis: 100%;
-  width: 100%;
-}
-
-.agent-item.is-offline { opacity: 0.5; }
-
-.agent-empty {
-  margin: 0;
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--side-box);
-  color: var(--text-dim);
-  font-size: var(--fs-sm);
-}
-
-@media (pointer: coarse) {
-  .agent-actions {
-    width: auto;
-    overflow: visible;
-    opacity: 1;
-    visibility: visible;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .agent-item { transition: none; }
-}
-
-/* a finger presses a row as an iPhone list row is pressed: it fills, it does not dim (styles.css) */
 @media (hover: none) and (pointer: coarse) {
-  .agent-row:enabled:active { opacity: 1; }
   .agent-item:has(> .agent-row:enabled:active) { background: var(--side-hover); }
-}
-
-@media (pointer: fine) {
-  .agents-sidebar.is-compact { --side-row: calc(var(--control-h) - var(--space-1) - var(--hairline) * 2); }
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -529,94 +80,23 @@
   }
 }
 
-.agent-since {
-  flex: 0 0 auto;
-  min-width: var(--agent-since-w);
-  padding-inline: var(--space-1);
-  color: var(--text-dim);
-  font-size: var(--fs-meta);
-  font-variant-numeric: tabular-nums;
-  line-height: var(--lh-tight);
-  text-align: end;
-  white-space: nowrap;
-}
-
-.agent-item:has(.agent-since) { --agent-time: var(--agent-since-w); }
-
-.agents-sidebar.is-one-line .agent-item.is-filter-context.is-selected { --agent-time: 0px; }
-.agents-sidebar.is-one-line .agent-item.is-filter-context.is-selected .agent-since { display: none; }
-
+/* Two-line grid template areas for top-level agent rows */
 .agents-sidebar:not(.is-one-line) .agent-item:not([data-depth]) .agent-row {
-  display: grid;
   grid-template-areas: "mark title marks" "mark place since";
   grid-template-rows: calc(var(--fs-md) * var(--lh-tight)) calc(var(--fs-xs) * var(--lh-tight));
   grid-template-columns: var(--side-box) minmax(0, 1fr) auto;
-  align-content: center;
-  align-items: center;
-  row-gap: var(--space-1);
 }
-
 .agents-sidebar:not(.is-one-line) .agent-item:not([data-depth]) .agent-row > .sidebar-mark { grid-area: mark; }
-.agents-sidebar:not(.is-one-line) .agent-item:not([data-depth]) .agent-copy { display: contents; }
 .agents-sidebar:not(.is-one-line) .agent-item:not([data-depth]) .agent-title-line { grid-area: title; }
 .agents-sidebar:not(.is-one-line) .agent-item:not([data-depth]) .agent-row:has(> .agent-row-status:empty) .agent-title-line { grid-column: 2 / -1; }
 .agents-sidebar:not(.is-one-line) .agent-item:not([data-depth]) .agent-context { grid-area: place; }
-
-.agents-sidebar:not(.is-one-line) .agent-item:not([data-depth]) .agent-tokens {
-  grid-row: 3;
-  grid-column: 2 / -1;
-}
-
-.agents-sidebar:not(.is-one-line) .agent-item:not([data-depth]) .agent-row-status {
-  grid-area: marks;
-  justify-self: end;
-}
-
-.agents-sidebar:not(.is-one-line) .agent-item:not([data-depth]) .agent-since {
-  grid-area: since;
-  justify-self: end;
-}
-
-.agents-sidebar .agent-item[data-state-said] {
-  --agent-tail: var(--space-2);
-  padding-right: var(--space-2);
-}
-
-.agents-sidebar .agent-item[data-state-said] .agent-row > .agent-row-state {
-  width: var(--hairline);
-  height: var(--hairline);
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-
-.agents-sidebar .agent-item[data-state-said] .agent-row > .agent-row-state :is(.sidebar-status-dot, .sidebar-status-glyph) { animation: none; }
-
-.agents-sidebar .agent-item[data-state-own] {
-  --agent-tail: calc(var(--space-2) + var(--space-6));
-  padding-right: var(--space-2);
-}
-
-.agents-sidebar .agent-item[data-state-own] .agent-row > .agent-row-state {
-  position: static;
-  flex: none;
-  order: 1;
-  width: var(--space-6);
-}
-
-.agents-sidebar .agent-item[data-state-own] .agent-since { order: 2; }
-
+.agents-sidebar:not(.is-one-line) .agent-item:not([data-depth]) .agent-tokens { grid-row: 3; grid-column: 2 / -1; }
+.agents-sidebar:not(.is-one-line) .agent-item:not([data-depth]) .agent-row-status { grid-area: marks; justify-self: end; }
+.agents-sidebar:not(.is-one-line) .agent-item:not([data-depth]) .agent-since { grid-area: since; justify-self: end; }
 .agents-sidebar:not(.is-one-line) .agent-item[data-state-own]:not([data-depth]) .agent-row {
   grid-template-areas: "mark title marks marks" "mark place state since";
   grid-template-columns: var(--side-box) minmax(0, 1fr) auto auto;
 }
-
 .agents-sidebar:not(.is-one-line) .agent-item[data-state-own]:not([data-depth]) .agent-row > .agent-row-state { grid-area: state; }
 
-/* rows Cmd/Ctrl-click and Shift-click picked to close together (#5545): the tinted lift of a chosen key; a right-click
-   on one of them closes them all (AgentSidebar.tsx withPickItems) */
-.agent-item.is-picked { --row-fill: var(--accent-tint); background: var(--accent-tint); }
-.agent-item.is-picked .agent-title { color: var(--text-strong); }
-
-@media (forced-colors: active) {
-  .agent-item.is-picked { outline: var(--hairline) solid Highlight; outline-offset: calc(var(--hairline) * -1); }
-}
+.agents-sidebar .agent-item[data-state-said] .agent-row > .agent-row-state :is(.sidebar-status-dot, .sidebar-status-glyph) { animation: none; }

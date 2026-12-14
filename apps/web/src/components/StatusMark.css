@@ -1,24 +1,8 @@
-[data-status="working"] > .sidebar-status-dot {
-  animation: sidebar-breathe var(--dur-breathe) steps(6) infinite;
-  animation-play-state: var(--visible-animation-state, running);
-}
-
-[data-status="waiting"] > .sidebar-status-dot {
-  border: calc(var(--hairline) * 2) solid currentColor;
-  background: transparent;
-}
-
+/* Shared with SetupGuide.tsx (raw .sidebar-status-mark/.sidebar-status-dot) and Droplet.css (.sidebar-status-glyph color). */
 .sidebar-status-mark {
   font-size: var(--fs-sm);
   font-weight: var(--fw-semibold);
   line-height: 1;
-}
-
-/* a turn that failed: the triangle a pane herdr could not restore draws, a size down, in the parent's colour */
-[data-status="failed"] > .sidebar-status-alert {
-  flex: 0 0 auto;
-  width: var(--icon-size-sm);
-  height: var(--icon-size-sm);
 }
 
 .sidebar-status-dot {
@@ -28,33 +12,9 @@
   background: currentColor;
 }
 
-/* herdr's TUI glyph for every state
-   (lib/status.ts indicatorGlyph) in the color herdr gives it (the --indicator-* tokens): yellow
-   runs, red asks for an answer, teal has finished, green is ready, grey is unknown. BG, which herdr
-   does not have, holds RUN's glyph still. */
-.sidebar-status-glyph {
-  color: var(--indicator-unknown);
-  font-family: var(--font-mono);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-semibold);
-  line-height: 1;
-}
-
-[data-status="idle"] > .sidebar-status-glyph { color: var(--indicator-idle); }
-[data-status="working"] > .sidebar-status-glyph,
-[data-status="waiting"] > .sidebar-status-glyph { color: var(--indicator-working); }
-[data-status="blocked"] > .sidebar-status-glyph { color: var(--indicator-blocked); }
-[data-status="done"] > .sidebar-status-glyph { color: var(--indicator-done); }
-[data-status="failed"] > .sidebar-status-glyph { color: var(--indicator-blocked); }
-
-[data-status="working"] > .sidebar-status-glyph {
-  animation: sidebar-breathe var(--dur-breathe) steps(6) infinite;
-  animation-play-state: var(--visible-animation-state, running);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  [data-status="working"] > .sidebar-status-dot,
-  [data-status="working"] > .sidebar-status-glyph { animation: none; }
+[data-status="waiting"] > .sidebar-status-dot {
+  border: calc(var(--hairline) * 2) solid currentColor;
+  background: transparent;
 }
 
 [data-status="done"] > .sidebar-status-dot {
@@ -68,12 +28,27 @@
   transform: rotate(45deg);
 }
 
-/* the trough stays at the theme's floor (--breathe-min-opacity), so the dimmest frame of the working colour
-   still reads at 3:1 on the panel in both themes (G-028) */
+.sidebar-status-glyph { color: var(--indicator-unknown); }
+[data-status="idle"] > .sidebar-status-glyph { color: var(--indicator-idle); }
+[data-status="working"] > .sidebar-status-glyph,
+[data-status="waiting"] > .sidebar-status-glyph { color: var(--indicator-working); }
+[data-status="blocked"] > .sidebar-status-glyph,
+[data-status="failed"] > .sidebar-status-glyph { color: var(--indicator-blocked); }
+[data-status="done"] > .sidebar-status-glyph { color: var(--indicator-done); }
+
+[data-status="working"] > .sidebar-status-dot,
+[data-status="working"] > .sidebar-status-glyph {
+  animation: sidebar-breathe var(--dur-breathe) steps(6) infinite;
+  animation-play-state: var(--visible-animation-state, running);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-status="working"] > .sidebar-status-dot,
+  [data-status="working"] > .sidebar-status-glyph { animation: none; }
+}
+
 @keyframes sidebar-breathe {
-  0%,
-  40% { opacity: 1; }
-  50%,
-  90% { opacity: var(--breathe-min-opacity); }
+  0%, 40% { opacity: 1; }
+  50%, 90% { opacity: var(--breathe-min-opacity); }
   100% { opacity: 1; }
 }

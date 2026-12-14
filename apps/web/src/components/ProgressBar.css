@@ -1,4 +1,4 @@
-/* a wait's step line and its thin bar (ProgressBar.tsx): a PC's install or update, this server's update, a PC being added */
+/* Shared with MachineSidebar.tsx, MachineDialog.tsx, and UpdateControls.css (.update-progress). */
 .bridge-progress {
   display: flex;
   flex-direction: column;
@@ -14,30 +14,10 @@
   color: var(--text-strong);
 }
 
-.bridge-progress-count,
 .bridge-progress-detail {
+  margin: 0;
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
-}
-
-.bridge-progress-count { flex: none; white-space: nowrap; }
-
-.bridge-progress-detail { margin: 0; }
-
-.bridge-progress-bar {
-  position: relative;
-  height: 6px;
-  overflow: hidden;
-  border-radius: var(--radius-pill);
-  background: var(--bg);
-}
-
-.bridge-progress-bar span {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: inherit;
-  background: var(--status-working);
-  transition: width 0.3s ease;
 }
 
 .bridge-progress-bar span.is-indeterminate {
@@ -51,6 +31,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .bridge-progress-bar span { transition: none; }
   .bridge-progress-bar span.is-indeterminate { left: 0; width: 100%; animation: none; opacity: 0.5; }
 }

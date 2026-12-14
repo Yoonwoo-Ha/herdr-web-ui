@@ -48,9 +48,9 @@ function render(machines: Machine[]): string {
 }
 const decode = (text: string): string => text.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&#x27;/g, "'").replace(/&amp;/g, "&");
 const texts = (html: string, className: string): string[] =>
-  [...html.matchAll(new RegExp(`<span class="${className}">(.*?)</span>`, "g"))].map((match) => decode(match[1]!));
+  [...html.matchAll(new RegExp(`<span class="${className}(?:\\s[^"]*)?">(.*?)</span>`, "g"))].map((match) => decode(match[1]!));
 const tooltips = (html: string): string[][] =>
-  [...html.matchAll(/class="agent-select agent-row"[^>]* title="([^"]*)"/g)].map((match) => decode(match[1]!).split("\n"));
+  [...html.matchAll(/class="agent-select agent-row(?:\s[^"]*)?"[^>]* title="([^"]*)"/g)].map((match) => decode(match[1]!).split("\n"));
 
 describe("AgentSidebar plugin tokens", () => {
   useEnglishWindow();
@@ -64,7 +64,7 @@ describe("AgentSidebar plugin tokens", () => {
     expect(texts(html, "agent-tokens")).toEqual(["5h 95% · Wk 67% · <b>reviewing</b> auth"]);
     // escaped, never markup
     expect(html).not.toContain("<b>reviewing</b>");
-    expect(html.match(/class="agent-tokens"/g)?.length).toBe(1);
+    expect(html.match(/class="agent-tokens(?:\s[^"]*)?"/g)?.length).toBe(1);
   });
 
   test("herdr's `[ui.sidebar.agents]` rows choose which tokens a row draws, in their order, hide rules included", () => {
@@ -91,7 +91,7 @@ describe("AgentSidebar plugin tokens", () => {
 
   test("a lone PC remains in the row's accessible text beside its agent and workspace", () => {
     const html = render([machine([pane("w1:p1", { title: "Review payments", agent_status: "working" })])]);
-    const row = /class="agent-select agent-row"[^>]*>([\s\S]*?)<\/button>/.exec(html)?.[1] ?? "";
+    const row = /class="agent-select agent-row(?:\s[^"]*)?"[^>]*>([\s\S]*?)<\/button>/.exec(html)?.[1] ?? "";
     const words = decode(row.replace(/<[^>]+>/g, " "));
     for (const part of ["claude", "checkout-api", "workstation", "Review payments"]) expect(words).toContain(part);
     expect(tooltips(html)[0]).toEqual(["w1:p1", "Review payments", "checkout-api", "workstation", "claude"]);
@@ -102,7 +102,7 @@ describe("AgentSidebar plugin tokens", () => {
       pane("w1:p1", { display_agent: "needs a login · 8m ago", title: "PRJ-1 Add a greeting" }),
       pane("w1:p2", { display_agent: "Claude", title: "Refactor" }),
     ])]);
-    const lines = [...html.matchAll(/<span class="agent-context">(.*?)<\/span>/g)].map((match) => match[1]);
+    const lines = [...html.matchAll(/<span class="agent-context(?:\s[^"]*)?">(.*?)<\/span>/g)].map((match) => match[1]);
     expect(lines[0]).toStartWith("needs a login · 8m ago · checkout-api");
     expect(lines[1]).toBe("checkout-api");
   });
@@ -131,7 +131,7 @@ describe("AgentSidebar one-line row titles", () => {
     base.snapshot!.tabs = [{ tab_id: "w1:t1", workspace_id: "w1", label: "release", number: 1, focused: false, pane_count: 2, agent_status: "idle" }];
     const html = render([base]);
     expect(texts(html, "agent-title")).toEqual(["release", "release"]);
-    const places = [...html.matchAll(/<span class="agent-context">(.*?)<\/span>/g)].map((match) => decode(match[1]!));
+    const places = [...html.matchAll(/<span class="agent-context(?:\s[^"]*)?">(.*?)<\/span>/g)].map((match) => decode(match[1]!));
     expect(places[0]).toStartWith("Idempotent payments");
     expect(places[1]).toStartWith("Guard the export button");
   });
@@ -209,7 +209,7 @@ describe("AgentSidebar one-line row titles", () => {
     ])]);
     expect(texts(html, "agent-title")).toEqual(["checkout-api", "Explore the relay"]);
     expect(html).toContain('<span class="visually-hidden">Helpers of checkout-api</span>');
-    expect(html).toMatch(/class="agent-helpers-toggle"[^>]* title="Helpers of checkout-api"/);
+    expect(html).toMatch(/class="agent-helpers-toggle(?:\s[^"]*)?"[^>]* title="Helpers of checkout-api"/);
     expect(html).toContain('aria-label="More for checkout-api"');
     expect(tooltips(html)[1]).toContain("Started by checkout-api");
     expect(tooltips(html)[0]).toEqual(["w1:p1", "checkout-api", "Claude Code", "workstation", "claude"]);
@@ -303,11 +303,11 @@ describe("AgentSidebar one-line row titles", () => {
     store({ "ovis:settings": waiting });
     const html = render([machine(rows)]);
     expect(entries(html)).toEqual(["w1:p2", "RESTING", "w1:p1 hidden"]);
-    expect(html).toMatch(/<button type="button" class="agent-background-toggle" aria-expanded="false">[\s\S]*?<span>\+1 ready<\/span><\/button>/);
+    expect(html).toMatch(/<button type="button" class="agent-background-toggle(?:\s[^"]*)?" aria-expanded="false">[\s\S]*?<span>\+1 ready<\/span><\/button>/);
     store({ "ovis:settings": waiting, "ovis:agents-resting-open": "1" });
     const open = render([machine(rows)]);
     expect(entries(open)).toEqual(["w1:p2", "RESTING", "w1:p1"]);
-    expect(open).toMatch(/<button type="button" class="agent-background-toggle" aria-expanded="true">/);
+    expect(open).toMatch(/<button type="button" class="agent-background-toggle(?:\s[^"]*)?" aria-expanded="true">/);
   });
 
   test("on one line, Waiting first keeps a finish nobody read yet and a turn that failed above the resting line, and folds a finish once it was read", () => {
@@ -335,14 +335,14 @@ describe("AgentSidebar, what herdr-core reports", () => {
     ])]);
     expect([...html.matchAll(/data-pane="([^"]+)"(?: data-pin-key="[^"]+")?(?: data-depth="(\d)")?/g)].map((match) => [match[1], match[2] ?? "0"]))
       .toEqual([["t1", "0"], ["t2", "1"], ["t9", "0"], ["t3", "0"], ["t4", "0"]]);
-    expect([...html.matchAll(/<span class="agent-blocked"[^>]*>(.*?)<\/span>/g)].map((match) => match[1])).toEqual(["Needs permission", "Has a question", "payment"]);
-    expect(html).toContain('<span class="agent-blocked" aria-hidden="true">Needs permission</span><span class="visually-hidden">Needs permission: Allow bash: rm -rf build?</span>');
-    expect(html).toContain('<span class="agent-blocked">payment</span>');
+    expect([...html.matchAll(/<span class="agent-blocked(?:\s[^"]*)?"[^>]*>(.*?)<\/span>/g)].map((match) => match[1])).toEqual(["Needs permission", "Has a question", "payment"]);
+    expect(html).toMatch(/<span class="agent-blocked(?:\s[^"]*)?" aria-hidden="true">Needs permission<\/span><span class="visually-hidden">Needs permission: Allow bash: rm -rf build\?<\/span>/);
+    expect(html).toMatch(/<span class="agent-blocked(?:\s[^"]*)?">payment<\/span>/);
     expect(html).not.toContain("<branch>");
     expect(tooltips(html)[1]).toContain("Needs permission: Allow bash: rm -rf build?");
     expect(tooltips(html)[2]).toContain("Has a question: Which <branch>?");
     expect(texts(html, "agent-context")).toHaveLength(4);
-    expect([...html.matchAll(/<span class="agent-progress" aria-hidden="true">(.*?)<\/span>/g)].map((match) => match[1])).toEqual(["40%"]);
+    expect([...html.matchAll(/<span class="agent-progress(?:\s[^"]*)?" aria-hidden="true">(.*?)<\/span>/g)].map((match) => match[1])).toEqual(["40%"]);
     expect(html).toContain('<span class="visually-hidden">Progress 40%</span>');
     expect(tooltips(html)[0]).toContain("Progress 40%");
     expect(tooltips(html)[1]).toContain("Started by t1");
@@ -378,7 +378,7 @@ describe("AgentSidebar folded helpers (#772)", () => {
   }));
   const entries = (html: string): string[] =>
     [...html.matchAll(/<li class="(agent-item|agent-helpers|agent-background-label agent-resting-label)[^"]*"([^>]*)>([\s\S]*?<\/button>)?/g)].map((item) => item[1] === "agent-helpers"
-      ? `+${/data-helpers-of="local:([^"]+)"/.exec(item[2]!)![1]} ${/agent-section-count">(\d+)</.exec(item[3]!)![1]} ${/aria-expanded="(true|false)"/.exec(item[3]!)![1]}`
+      ? `+${/data-helpers-of="local:([^"]+)"/.exec(item[2]!)![1]} ${/agent-section-count(?:\s[^"]*)?">(\d+)</.exec(item[3]!)![1]} ${/aria-expanded="(true|false)"/.exec(item[3]!)![1]}`
       : item[1] === "agent-item" ? `${/data-pane="([^"]+)"/.exec(item[2]!)![1]}${/ hidden=""/.test(item[2]!) ? " hidden" : ""}`
         : `${/<span>(\+\d+ ready)<\/span>/.exec(item[3]!)![1]} ${/aria-expanded="(true|false)"/.exec(item[3]!)![1]}`);
 
@@ -397,7 +397,7 @@ describe("AgentSidebar folded helpers (#772)", () => {
     set("ovis:fold-helpers", "true");
     const html = draw();
     expect(entries(html)).toEqual(["t1", "+t1 4 false", "t2 hidden", "t5 hidden", "t3", "t6 hidden", "t4", "+1 ready false", "t7 hidden"]);
-    expect(html).toMatch(/data-helpers-of="local:t1"[\s\S]*?<span class="agent-helpers-name" aria-hidden="true">Helpers<\/span><span class="visually-hidden">Helpers of t1<\/span>/);
+    expect(html).toMatch(/data-helpers-of="local:t1"[\s\S]*?<span class="agent-helpers-name(?:\s[^"]*)?" aria-hidden="true">Helpers<\/span><span class="visually-hidden">Helpers of t1<\/span>/);
     expect(html).toMatch(/data-helpers-of="local:t1"[\s\S]*?data-state="blocked"[\s\S]*?1 need you[\s\S]*?data-state="working"[\s\S]*?2 working/);
     expect(html).toMatch(/<li [^>]*data-pane="t3"[^>]*data-depth="1"(?![^>]*data-more)[^>]*>/);
   });
@@ -420,7 +420,7 @@ describe("AgentSidebar background agents", () => {
   const { setStored } = useEnglishWindow({ "ovis:settings": JSON.stringify({ agentOrder: "waiting" }) });
   const lists = (html: string): string[][] =>
     [...html.matchAll(/<ul class="agent-list[^"]*"[^>]*>([\s\S]*?)<\/ul>/g)].map((list) =>
-      [...list[1]!.matchAll(/<li class="(agent-item|agent-background-label agent-resting-label|agent-background-label)"([^>]*)>/g)].map((item) =>
+      [...list[1]!.matchAll(/<li class="(agent-item|agent-background-label agent-resting-label|agent-background-label)(?:\s[^"]*)?"([^>]*)>/g)].map((item) =>
         item[1] === "agent-background-label" ? "BG" : item[1] === "agent-background-label agent-resting-label" ? "RESTING" : `${/data-pane="([^"]+)"/.exec(item[2]!)![1]}${/ hidden=""/.test(item[2]!) ? " hidden" : ""}`));
 
   test("panes tagged role=background sit folded after the others in the same list, under a heading that says how many", () => {
@@ -431,14 +431,14 @@ describe("AgentSidebar background agents", () => {
       pane("w1:p4", { agent_status: "working", tokens: { role: "background" } }),
     ])]);
     expect(lists(html)).toEqual([["w1:p3", "RESTING", "w1:p1 hidden", "BG", "w1:p2 hidden", "w1:p4 hidden"]]);
-    expect(html).toMatch(/<li class="agent-background-label agent-resting-label"><button type="button" class="agent-background-toggle" aria-expanded="false">[\s\S]*?<span>\+1 ready<\/span><\/button>/);
-    expect(html).toMatch(/<li class="agent-background-label"><button type="button" class="agent-background-toggle" aria-expanded="false">[\s\S]*?<span>\+2 background<\/span><\/button>/);
+    expect(html).toMatch(/<li class="agent-background-label agent-resting-label(?:\s[^"]*)?"><button type="button" class="agent-background-toggle(?:\s[^"]*)?" aria-expanded="false">[\s\S]*?<span>\+1 ready<\/span><\/button>/);
+    expect(html).toMatch(/<li class="agent-background-label(?:\s[^"]*)?"><button type="button" class="agent-background-toggle(?:\s[^"]*)?" aria-expanded="false">[\s\S]*?<span>\+2 background<\/span><\/button>/);
   });
 
   test("a list with no tagged pane has no background part", () => {
     const html = render([machine([pane("w1:p1"), pane("w1:p2", { tokens: { role: "lead" } })])]);
     expect(lists(html)).toEqual([["RESTING", "w1:p1 hidden", "w1:p2 hidden"]]);
-    expect(html).not.toMatch(/\+\d+ background|Background agents|<li class="agent-background-label">/);
+    expect(html).not.toMatch(/\+\d+ background|Background agents|<li class="agent-background-label(?:\s(?!agent-resting-label)[^"]*)?">/);
     setStored({ "ovis:settings": JSON.stringify({ sidebarRows: "two" }) });
     const twoLine = render([machine([pane("w1:p1"), pane("w1:p2", { tokens: { role: "lead" } })])]);
     expect(lists(twoLine)).toEqual([["w1:p1", "w1:p2"]]);

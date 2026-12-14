@@ -9,6 +9,9 @@ import { shortPathTitle, stripPaneChrome, tabTitle } from "../lib/paneName.ts";
 import { useT, type Translate } from "../lib/i18n.ts";
 import { contextLeftPercent, formatTokens } from "../lib/compose.ts";
 import { useSettings } from "../lib/settings.ts";
+import { cn } from "./ui/cn.ts";
+
+const ROW_BADGE_CLASS = "inline-flex items-center flex-none gap-[var(--space-1)] ml-[var(--space-2)] font-mono text-meta tabular-nums [&_svg]:w-[var(--space-3)] [&_svg]:h-[var(--space-3)]";
 
 export const worktreeCollapsedKey = (machineId: string, repoKey: string) => `ovis:worktree-group-collapsed:${machineId}:${repoKey}`;
 
@@ -100,7 +103,7 @@ export function BackgroundBadge({ count }: { count?: number | undefined }) {
   if (!count || count <= 0) return null;
   const label = t("Background tasks running: {count}", { count });
   return (
-    <span className="background-count" title={label} aria-label={label} data-testid="background-tasks">
+    <span className={cn("background-count text-text-dim", ROW_BADGE_CLASS)} title={label} aria-label={label} data-testid="background-tasks">
       <Layers aria-hidden="true" />{count}
     </span>
   );
@@ -110,8 +113,9 @@ export function PlanBadge({ plan }: { plan?: PlanSummary | undefined }) {
   const t = useT();
   if (!plan || plan.total <= 0) return null;
   const label = t("Plan: {done} of {total} done", { done: plan.done, total: plan.total });
+  const done = plan.done === plan.total;
   return (
-    <span className={`plan-count${plan.done === plan.total ? " is-done" : ""}`} title={plan.current ? `${label} · ${plan.current}` : label} aria-label={label} data-testid="plan-progress">
+    <span className={cn("plan-count text-text-dim", ROW_BADGE_CLASS, done ? "is-done [&_svg]:text-status-done" : "[&_svg]:text-status-working")} title={plan.current ? `${label} · ${plan.current}` : label} aria-label={label} data-testid="plan-progress">
       <ListChecks aria-hidden="true" />{plan.done}/{plan.total}
     </span>
   );
@@ -125,10 +129,10 @@ export function ContextBadge({ context }: { context?: PaneContext | undefined })
   const radius = 6;
   const circumference = 2 * Math.PI * radius;
   return (
-    <span className={`context-count${left <= 20 ? " is-low" : ""}`} title={label} aria-label={label} data-testid="context-left">
+    <span className={cn("context-count", ROW_BADGE_CLASS, left <= 20 ? "is-low text-status-blocked" : "text-text-dim")} title={label} aria-label={label} data-testid="context-left">
       <svg viewBox="0 0 16 16" aria-hidden="true">
-        <circle className="context-count-track" cx="8" cy="8" r={radius} />
-        <circle className="context-count-used" cx="8" cy="8" r={radius}
+        <circle className="context-count-track fill-none [stroke-width:2.5] stroke-[var(--border-strong)]" cx="8" cy="8" r={radius} />
+        <circle className="context-count-used fill-none [stroke-width:2.5] stroke-current [stroke-linecap:round]" cx="8" cy="8" r={radius}
           strokeDasharray={`${circumference * (100 - left) / 100} ${circumference}`} transform="rotate(-90 8 8)" />
       </svg>{left}%
     </span>

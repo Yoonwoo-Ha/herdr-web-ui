@@ -125,7 +125,7 @@ await withDemoBrowser({ tempPrefix: "herdr-sidebar-context-", prefix: "/", after
       }
 
       await page.evaluate((pane) => (window as unknown as { __context: { report(paneId: string, context: object | null): void } }).__context.report(pane, { used: 190000, window: 200000 }), panes.api);
-      await page.waitForFunction((pane) => document.querySelector(`.agent-list .agent-item[data-pane="${pane}"] .context-count`)?.className === "context-count is-low", panes.api);
+      await page.waitForFunction((pane) => document.querySelector(`.agent-list .agent-item[data-pane="${pane}"] .context-count`)?.classList.contains("is-low") === true, panes.api);
       assert.equal((await ring(page, panes.api).textContent())?.trim(), "5%");
       await page.evaluate((pane) => (window as unknown as { __context: { report(paneId: string, context: object | null): void } }).__context.report(pane, null), panes.api);
       await page.waitForFunction((pane) => document.querySelector(`.agent-list .agent-item[data-pane="${pane}"] .context-count`) === null, panes.api);

@@ -4,6 +4,7 @@ import "./SidebarSplit.css";
 
 import { useT } from "../lib/i18n.ts";
 import { clampSplit, keyedSplit, sectionAt, splitBounds, splitDrag, splitPercent, type SplitFold, type SplitOrder, type SplitRoom, type SplitSide } from "../lib/sidebarSplit.ts";
+import { cn } from "./ui/cn.ts";
 
 export interface SidebarSplitProps {
   shell: RefObject<HTMLDivElement | null>;
@@ -200,7 +201,22 @@ export function SidebarSplit({ shell, order, split, controls, onSplit, onFold }:
   return (
     <div
       ref={ref}
-      className={`sidebar-split${dragging ? " is-dragging" : ""}${snap !== null ? " is-snapping" : ""}`}
+      className={cn(
+        "sidebar-split group relative flex-none h-[calc(var(--space-3)-var(--hairline))] mx-[var(--side-gutter)] mb-0 cursor-row-resize touch-none",
+        "[@media(pointer:fine)]:h-[var(--pointer-target)] [@media(pointer:coarse)]:h-[var(--touch-target)]",
+        'before:content-[""] before:absolute before:inset-x-0 before:transition-[background-color] before:duration-[var(--dur-fast)] before:ease-out motion-reduce:before:transition-none',
+        dragging
+          ? snap !== null
+            ? "is-dragging is-snapping before:top-[calc(50%-var(--hairline))] before:h-[calc(var(--hairline)*2)] before:bg-text-dim"
+            : "is-dragging before:top-[calc(50%-var(--hairline))] before:h-[calc(var(--hairline)*2)] before:bg-accent"
+          : cn(
+              snap !== null && "is-snapping",
+              "before:top-[calc(50%-var(--hairline)/2)] before:h-[var(--hairline)] before:bg-border hover:before:bg-border-strong focus-visible:before:top-[calc(50%-var(--hairline))] focus-visible:before:h-[calc(var(--hairline)*2)] focus-visible:before:bg-accent",
+            ),
+        "focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[calc(var(--ring-offset)*-1)]",
+        "forced-colors:focus-visible:[outline:var(--hairline)_solid_Highlight] forced-colors:focus-visible:outline-offset-[calc(var(--hairline)*-1)]",
+        '[@media(pointer:coarse)]:after:content-[""] [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:top-1/2 [@media(pointer:coarse)]:after:inset-x-0 [@media(pointer:coarse)]:after:z-[1] [@media(pointer:coarse)]:after:h-[var(--touch-target)] [@media(pointer:coarse)]:after:-translate-y-1/2',
+      )}
       role="separator"
       tabIndex={0}
       aria-orientation="horizontal"
@@ -218,7 +234,13 @@ export function SidebarSplit({ shell, order, split, controls, onSplit, onFold }:
       onDoubleClick={reset}
       onKeyDown={onKeyDown}
     >
-      <span className="sidebar-split-grip" aria-hidden="true" />
+      <span
+        className={cn(
+          "sidebar-split-grip absolute top-[calc(50%-var(--hairline)*2)] left-[calc(50%-var(--space-4))] w-[var(--space-8)] h-[calc(var(--hairline)*4)] rounded-pill bg-border-strong transition-opacity duration-[var(--dur-fast)] ease-out motion-reduce:transition-none",
+          dragging || snap !== null ? "opacity-0" : "opacity-0 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100",
+        )}
+        aria-hidden="true"
+      />
     </div>
   );
 }

@@ -27,9 +27,9 @@ export function StatusMark({ status, indicators }: { status: KnownStatus; indica
   const working = status === "working";
   const visibleRef = useVisibleAnimation(working, alignBreath);
   const breathes = working ? alignOnStart : undefined;
-  if (indicators !== "classic") return <span ref={working ? visibleRef : undefined} className="sidebar-status-glyph" aria-hidden="true" onAnimationStart={breathes}>{indicatorGlyph(status, indicators)}</span>;
+  if (indicators !== "classic") return <span ref={working ? visibleRef : undefined} className="sidebar-status-glyph font-mono text-sm font-[var(--fw-semibold)] leading-none" aria-hidden="true" onAnimationStart={breathes}>{indicatorGlyph(status, indicators)}</span>;
   if (status === "blocked") return <span className="sidebar-status-mark" aria-hidden="true">?</span>;
-  if (status === "failed") return <TriangleAlert className="sidebar-status-alert" aria-hidden="true" />;
+  if (status === "failed") return <TriangleAlert className="sidebar-status-alert flex-none w-[var(--icon-size-sm)] h-[var(--icon-size-sm)]" aria-hidden="true" />;
   if (status === "working" || status === "done" || status === "waiting") return <span ref={working ? visibleRef : undefined} className="sidebar-status-dot" aria-hidden="true" onAnimationStart={breathes} />;
   return null;
 }
