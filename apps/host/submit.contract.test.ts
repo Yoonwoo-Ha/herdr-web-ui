@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { createServer, SUBMIT_DEADLINE_MS, SUBMIT_DELAY_MS } from "./index.ts";
 import { herdrRpc } from "./herdr/client.ts";
 import * as herdr from "./herdr/client.ts";
+import * as pi from "./agents/pi/pi.ts";
 import { foregroundChoice } from "./agents/claude/claude-selection.ts";
 import * as claudeStore from "./agents/claude/claude-store.ts";
 import { PtySession } from "./pty/session.ts";
@@ -15,6 +16,14 @@ import { closeTestWorkspaces } from "../../scripts/test-herdr.ts";
 const root = mkdtempSync(join(tmpdir(), "ovis-submit-"));
 /** The hand-off a chat send passes herdr's client: the composer's, from the connection that sent it (input-ledger.ts). */
 const composerHand = (pane: string) => expect.objectContaining({ paneId: pane, writer: { kind: "ovis", source: "composer", origin: expect.any(String) } });
+
+// Exercise the guarded path deterministically, whatever order the agent and foreground reads would finish in.
+function holdPiLookup() {
+  const pending = Promise.withResolvers<null>();
+  const lookup = spyOn(pi, "piTranscriptPath").mockReturnValue(pending.promise);
+  return () => { pending.resolve(null); lookup.mockRestore(); };
+}
+
 let server: { port: number; stop: () => void };
 const workspaces: string[] = [];
 
@@ -671,6 +680,7 @@ describe("WebSocket submit", () => {
       it(`keeps attached paste framing after ${code} for a message ending in ${JSON.stringify(ending)}`, async () => {
         const socket = await Socket.connect();
         await attached(socket, omp.pane);
+        const release = holdPiLookup();
         const prompt = spyOn(herdr, "agentPrompt").mockRejectedValue(new herdr.HerdrError(code, "not ready"));
         const sendText = spyOn(herdr, "paneSendText").mockResolvedValue(undefined);
         const sendKeys = spyOn(herdr, "paneSendKeys").mockResolvedValue(undefined);
@@ -680,10 +690,11 @@ describe("WebSocket submit", () => {
           const result = socket.result(37);
           socket.send({ type: "submit", id: 37, pane_id: omp.pane, text, payload });
           expect(await result).toMatchObject({ ok: true });
-          expect(prompt).toHaveBeenCalledWith(omp.pane, text, undefined, expect.any(Function), composerHand(omp.pane));
-          expect(sendText).toHaveBeenCalledWith(omp.pane, paste(`first line\rlast${ending}`), undefined, expect.any(Function), undefined, undefined, composerHand(omp.pane));
-          expect(sendKeys).toHaveBeenCalledWith(omp.pane, ["Enter"], undefined, expect.any(Function), undefined, undefined, composerHand(omp.pane));
+          expect(prompt).toHaveBeenCalledWith(omp.pane, text, undefined, expect.any(Function), composerHand(omp.pane), expect.any(Function));
+          expect(sendText).toHaveBeenCalledWith(omp.pane, paste(`first line\rlast${ending}`), undefined, expect.any(Function), expect.any(Function), undefined, composerHand(omp.pane));
+          expect(sendKeys).toHaveBeenCalledWith(omp.pane, ["Enter"], undefined, expect.any(Function), expect.any(Function), undefined, composerHand(omp.pane));
         } finally {
+          release();
           prompt.mockRestore();
           sendText.mockRestore();
           sendKeys.mockRestore();
@@ -799,15 +810,17 @@ describe("WebSocket submit", () => {
   it("sends an immediate Hermes chat message when its input shows only Hermes' own hint", async () => {
     const socket = await Socket.connect();
     const screen = mockClaudeInput(hermes.pane, hermesScreen(HERMES_HINT));
+    const release = holdPiLookup();
     const prompt = spyOn(herdr, "agentPrompt").mockResolvedValue(undefined);
     const sendText = spyOn(herdr, "paneSendText").mockResolvedValue(undefined);
     try {
       socket.send({ type: "submit", id: 32, pane_id: hermes.pane, text: "PINEAPPLE", payload: "PINEAPPLE" });
       expect(await socket.result(32)).toMatchObject({ ok: true, pane_id: hermes.pane });
-      expect(prompt).toHaveBeenCalledWith(hermes.pane, "PINEAPPLE", undefined, expect.any(Function), composerHand(hermes.pane));
+      expect(prompt).toHaveBeenCalledWith(hermes.pane, "PINEAPPLE", undefined, expect.any(Function), composerHand(hermes.pane), expect.any(Function));
       expect(sendText).not.toHaveBeenCalled();
     } finally {
       sendText.mockRestore();
+      release();
       prompt.mockRestore();
       screen.scroll.mockRestore();
       screen.read.mockRestore();
@@ -1603,13 +1616,15 @@ describe("WebSocket submit", () => {
     const socket = await Socket.connect();
     const originalRead = herdr.paneRead;
     const read = spyOn(herdr, "paneRead").mockImplementation((options, socketPath) => originalRead(options, socketPath));
+    const release = holdPiLookup();
     const prompt = spyOn(herdr, "agentPrompt").mockResolvedValue(undefined);
     try {
       socket.send({ type: "submit", id: 30, pane_id: codex.pane, text: "follow up", payload: paste("follow up") });
       expect(await socket.result(30)).toMatchObject({ ok: true, pane_id: codex.pane });
-      expect(prompt).toHaveBeenCalledWith(codex.pane, "follow up", undefined, expect.any(Function), composerHand(codex.pane));
+      expect(prompt).toHaveBeenCalledWith(codex.pane, "follow up", undefined, expect.any(Function), composerHand(codex.pane), expect.any(Function));
       expect(read.mock.calls.map(([options]) => [options.paneId, options.source])).toEqual([[codex.pane, "visible"], [codex.pane, "detection"]]);
     } finally {
+      release();
       prompt.mockRestore();
       read.mockRestore();
       socket.close();

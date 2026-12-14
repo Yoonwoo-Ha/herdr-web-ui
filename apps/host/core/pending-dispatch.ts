@@ -14,7 +14,7 @@ import { grokEcho, grokQueue, sendGrokQueuedNow } from "./grok-queue.ts";
 import type { Client } from "./connections.ts";
 import type { AgentStatus, HerdrPane } from "../../../packages/protocol/protocol.ts";
 import { HerdrError, paneRead, type ProcessInfo } from "../herdr/client.ts";
-import { ovisWriter, admitted, inputController } from "../terminal/input-ledger.ts";
+import { admitted, inputController } from "../terminal/input-ledger.ts";
 import { bindCommandProcess, noteSubmitted, piRunsCommand, piListsTemplate, prepareCommandSend } from "../panes/command-sends.ts";
 import { CODEX_OWN_SCREEN_MESSAGE } from "../dialogs/codex.ts";
 import { ANSI_RE } from "../dialogs/shared.ts";
@@ -27,7 +27,7 @@ import { WINDOWS_CTRL_ENTER } from "../../../packages/protocol/herdr-input.ts";
 import { interruptCodexSteering } from "../agents/codex/codex-steering.ts";
 import { startOpenCodeWatch, openCodeSkillsToType, type OpenCodeWatch, skillsNotAttached } from "../panes/opencode-native.ts";
 import { herdrSkillAttachIo, type PromptPiece, type SkillAttachIo, typeWithSkills } from "../agents/opencode/opencode-skill-attach.ts";
-import type { createPendingDelivery, PendingItem, PendingLease, PendingOwner, SubmitReply } from "./pending.ts";
+import type { MessageWriter, createPendingDelivery, PendingItem, PendingLease, PendingOwner, SubmitReply } from "./pending.ts";
 
 const AGY_SEND_NOW_QUEUED_MESSAGE = "Agy did not show this message to send now. If Agy queued it, it sends it when it is ready.";
 const withoutEscapes = (screen: string): string => screen.replace(ANSI_RE, "");
@@ -46,6 +46,7 @@ export const TARGET_CHANGED = { code: "pending_target_changed", message: "The pa
 export type PendingContextRead = { pane: HerdrPane; identity: PendingIdentity; working: boolean; screen: string; processes: ProcessInfo | undefined; held: { pid: number; started: number | null } | null; collapsed: boolean; agentInFront: boolean; cardBlocked: boolean };
 /** What dispatchPendingText reads of the delivery that made it: the same values and functions, handed over once. */
 export type PendingTextDispatch = {
+  messageWriter: MessageWriter;
   options: Parameters<typeof createPendingDelivery>[0]["options"];
   lastTyped: ReadonlyMap<string, number>;
   queueHeld: (paneId: string, fresh: boolean) => boolean;
@@ -73,12 +74,12 @@ export type PendingTextDispatch = {
   recordPiTyped: (owner: Client, paneId: string, requestId: number, text: string, identity: PendingIdentity, anchor: PiDeliveryAnchor | null | undefined, reservation?: PiReceiptReservation<Client> | null, template?: boolean) => void;
 };
 
-export function createPendingTextDispatch({ options, lastTyped, queueHeld, cardWaiting, SUBMIT_DEADLINE_MS, SUBMIT_DELAY_MS, TYPED_SETTLE_MS, pending, pendingContext, authorizePending, sameStart, stillInFront, noMaskedPrompt, waitForOmp, typedSinceStart, forgetOmpStart, waitForClaudeDialog, codexTyped, prepareCodexReceipt, behindCodexTurn, piCapacity, reservePiReceipt, piReceiptText, preparePiReceipt, recordPiTyped }: PendingTextDispatch) {
+export function createPendingTextDispatch({ messageWriter, options, lastTyped, queueHeld, cardWaiting, SUBMIT_DEADLINE_MS, SUBMIT_DELAY_MS, TYPED_SETTLE_MS, pending, pendingContext, authorizePending, sameStart, stillInFront, noMaskedPrompt, waitForOmp, typedSinceStart, forgetOmpStart, waitForClaudeDialog, codexTyped, prepareCodexReceipt, behindCodexTurn, piCapacity, reservePiReceipt, piReceiptText, preparePiReceipt, recordPiTyped }: PendingTextDispatch) {
   async function dispatchPendingText(owner: Client, paneId: string, text: string, lease: PendingLease, identity: PendingIdentity,
     automatic: boolean, arrivedAt: number, committing: (working: boolean, restarting?: boolean, readMark?: number) => void = () => {}, interruptWorkingCodex = false,
     requestId = 0, agentOnly = false, queued = false,
     row: { withdrawn?: () => boolean; waiting?: (waits: boolean) => void; uncertain?: () => void } = {}, nativeItem?: PendingItem): Promise<SubmitReply> {
-    const writer = ovisWriter("pending", owner.data.connectionId);
+    const writer = messageWriter("pending", owner, paneId, identity);
     // herdr can wait for a connection after the screen check. Confirm inside that connection
     // before its synchronous lease guard, independently for each half of a Pi submission.
     let refusedPi: unknown;
@@ -112,7 +113,7 @@ export function createPendingTextDispatch({ options, lastTyped, queueHeld, cardW
       const claude = localClaude(identity.agent) ? claudeWriteTarget(paneId, identity.claudeSelection) : undefined;
       const requireSelection = () => {
         if ((identity.codexSelection !== undefined && servedSelection(paneId)?.selection !== identity.codexSelection)
-          || claude?.current() === false) {
+          || claude?.current() === false || identity.piConflict) {
           throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
         }
       };

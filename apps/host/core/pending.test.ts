@@ -76,6 +76,8 @@ afterAll(async () => {
 });
 
 it.each(["delivery first", "withdrawal first", "ambiguous delivery first", "ambiguous plain discard"] as const)("serializes held-copy resend and Edit against one disposition: %s", async (order) => {
+  // The resend targets a known shell. A missing foreground must hold before reaching the test writer.
+  processes.set("p", { shell_pid: 41000, foreground_processes: [{ pid: 41000, name: "bash", argv: ["bash"] }] });
   const ambiguous = order.startsWith("ambiguous");
   const frames = new Map<Client, ServerMessage[]>(), clients = new Set<Client>();
   const client = (): Client => {
@@ -1156,7 +1158,8 @@ it("keeps the owner's held row sendable when its own Send now fails before anyth
     clientSnapshot: async (): Promise<SessionSnapshot> => { throw new Error("herdr unreachable before any write"); },
     omo: { sessionOf: () => null }, SUBMIT_DEADLINE_MS: 45_000, SUBMIT_DELAY_MS: 0, TYPED_SETTLE_MS: 0,
   });
-  const item = delivery.pending.enqueue(owner, "p", 1, "held text", null, { agent: null, terminalId: "p", session: null }, true);
+  // The original shell was known. The fresh lookup below is the one that fails.
+  const item = delivery.pending.enqueue(owner, "p", 1, "held text", null, { agent: null, processPid: 41000, terminalId: "p", session: null }, true);
   await delivery.pendingFrames["pending-action"](owner, { type: "pending-action", id: 10, pane_id: "p", pending_id: item.message.id, action: "steer" });
   expect(output.find((frame) => frame.type === "pending-result" && frame.id === 10)).toMatchObject({ ok: false, code: "submit_failed" });
   expect(typed).toEqual([]);

@@ -155,11 +155,11 @@ it("refuses a send to a pi-labelled omo pane over text typed in OmO's box, typin
   const recorded = (file: string): string => readFileSync(join(import.meta.dir, "../../web/src/lib/fixtures-input-rows/omo", file), "utf8");
   screens["w:p1"] = recorded("draft-typed-119.ansi");
   panes["w:p1"] = { agent: "pi", process: [await heldOmo()] };
-  const refused = await submitter()("w:p1", "hello", "hello", Date.now()).catch((error: unknown) => error);
+  const refused = await submitter()("w:p1", "hello", "hello", Date.now(), false, undefined, { nonPiOnly: true }).catch((error: unknown) => error);
   expect((refused as HerdrError).code).toBe("input_draft");
   expect(calls.some((call) => call.method === "agent.prompt")).toBeFalse();
   screens["w:p1"] = recorded("draft-empty-119.ansi");
-  await submitter()("w:p1", "hello", "hello", Date.now());
+  await submitter()("w:p1", "hello", "hello", Date.now(), false, undefined, { nonPiOnly: true });
   expect(calls.some((call) => call.method === "agent.prompt" && call.params.text === "hello")).toBeTrue();
 });
 

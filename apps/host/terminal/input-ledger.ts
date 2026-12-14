@@ -12,7 +12,7 @@ export type OvisSource = "composer" | "pending" | "card" | "http" | "agent";
  */
 export type Writer =
   | { readonly kind: "typing"; readonly connection: string }
-  | { readonly kind: "ovis"; readonly source: OvisSource; readonly origin?: string };
+  | { readonly kind: "ovis"; readonly source: OvisSource; readonly origin?: string; readonly confirmForeground?: () => Promise<boolean> };
 
 export const typingOf = (connection: string): Writer => ({ kind: "typing", connection });
 export const ovisWriter = (source: OvisSource, origin?: string): Writer => origin === undefined ? { kind: "ovis", source } : { kind: "ovis", source, origin };
@@ -127,6 +127,8 @@ export class InputLedger {
    * its bytes reach the pane's owner.
    */
   handOff(paneId: string, writer: Writer): LedgerHandOff {
+    // The transport keeps the live check. The ledger and its lease retain only the writer's attribution.
+    if (writer.kind === "ovis" && writer.confirmForeground) writer = ovisWriter(writer.source, writer.origin);
     const admission = (pass: Pass): Admission => ({ now: () => this.record(paneId, writer), begin: () => this.begin(paneId, writer), leave: () => pass.leave(), unsure: () => pass.unsure() });
     return {
       paneId, writer,

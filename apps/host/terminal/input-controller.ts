@@ -8,20 +8,31 @@ import type { InputLedger, Writer } from "./input-ledger.ts";
 
 interface SendOptions { guard?: (() => boolean) | undefined; confirm?: (() => Promise<boolean>) | undefined; automatic?: boolean | undefined }
 
+/** Replayed on connect and after attach. A caller's dialog or owner check must pass as well. */
+function confirmWrite(writer: Writer, check?: SendOptions["confirm"]): SendOptions["confirm"] {
+  const foreground = writer.kind === "ovis" ? writer.confirmForeground : undefined;
+  if (!foreground) return check;
+  if (!check) return foreground;
+  // A dialog read can yield while another process takes the terminal. Check the foreground last.
+  return async () => await check() && foreground();
+}
+
 /** A single ledger owns all of its native writes, including direct terminal attachment. */
 export class InputController {
   constructor(private readonly ledger: InputLedger) {}
 
   sendText(writer: Writer, paneId: string, text: string, options: SendOptions = {}): Promise<void> {
-    return paneSendText(paneId, text, undefined, options.guard, options.confirm, options.automatic, this.ledger.handOff(paneId, writer));
+    return paneSendText(paneId, text, undefined, options.guard, confirmWrite(writer, options.confirm), options.automatic, this.ledger.handOff(paneId, writer));
   }
 
   sendKeys(writer: Writer, paneId: string, keys: string[], options: SendOptions = {}): Promise<void> {
-    return paneSendKeys(paneId, keys, undefined, options.guard, options.confirm, options.automatic, this.ledger.handOff(paneId, writer));
+    return paneSendKeys(paneId, keys, undefined, options.guard, confirmWrite(writer, options.confirm), options.automatic, this.ledger.handOff(paneId, writer));
   }
 
-  promptAgent(writer: Writer, paneId: string, text: string, guard?: () => boolean): Promise<void> {
-    return agentPrompt(paneId, text, undefined, guard, this.ledger.handOff(paneId, writer));
+  promptAgent(writer: Writer, paneId: string, text: string, guard?: () => boolean, confirm?: () => Promise<boolean>): Promise<void> {
+    const check = confirmWrite(writer, confirm);
+    const hand = this.ledger.handOff(paneId, writer);
+    return check ? agentPrompt(paneId, text, undefined, guard, hand, check) : agentPrompt(paneId, text, undefined, guard, hand);
   }
 
   /** herdr's agent.start, whose launch line is typed into the pane's shell (on herdr-core by the adapter's own typing). */

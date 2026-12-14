@@ -585,8 +585,8 @@ export async function paneSendText(paneId: string, text: string, socketPath?: st
  * agent waits for an answer, agent_not_found / agent_not_ready without an agent in front.
  * `guard`, when given, is asked once connected, right before the prompt is written (herdrRpc).
  */
-export async function agentPrompt(target: string, text: string, socketPath?: string, guard?: () => boolean, handOff?: HandOff): Promise<void> {
-  await herdrRpc("agent.prompt", { target, text }, socketPath, PROMPT_TIMEOUT_MS, guard, undefined, handOff);
+export async function agentPrompt(target: string, text: string, socketPath?: string, guard?: () => boolean, handOff?: HandOff, confirm?: () => Promise<boolean>): Promise<void> {
+  await herdrRpc("agent.prompt", { target, text }, socketPath, PROMPT_TIMEOUT_MS, guard, confirm, handOff);
 }
 
 /** Presses `keys` in the pane; `automatic` as paneSendText's. */

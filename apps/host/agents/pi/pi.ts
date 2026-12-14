@@ -47,6 +47,8 @@ type PiTranscriptOptions = {
   processesAfter?: () => Promise<readonly PiProcess[] | null>;
   /** Pending send: recheck a live extension after the foreground check. */
   confirmExtensionSession?: boolean;
+  /** A writer must not switch agents while a foreground Pi bridge is still proving its branch. */
+  onForegroundPi?: (() => void) | undefined;
   /** A file-only legacy bridge cannot identify the branch for Chat. */
   requireBranch?: boolean;
   home?: string;
@@ -325,6 +327,7 @@ export async function piTranscriptPath(
       if (isPiProcess(argv)) piProcesses.push({ ...entry, pid: entry.pid, argv });
     }
   }
+  if (piProcesses.length > 0) options.onForegroundPi?.();
   const bridge = piProcesses.length === 1 ? await piForegroundBridge(paneId, undefined, { ...options, processes: piProcesses }) : null;
   const live = bridge && await extensionSession(bridge, options.confirmExtensionSession === true);
   // A reported file alone can serve history, never authorize a pending write.

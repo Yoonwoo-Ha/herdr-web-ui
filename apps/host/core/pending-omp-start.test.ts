@@ -1,5 +1,6 @@
 import { afterEach, expect, it, mock, spyOn } from "bun:test";
 import * as herdr from "../herdr/client.ts";
+import * as pi from "../agents/pi/pi.ts";
 import * as processStart from "../platform/process-start.ts";
 import { createSubmitText } from "./composer.ts";
 import { connectionData } from "./connections.ts";
@@ -23,7 +24,7 @@ function omp(setup: { startedAgo?: number; argv?: readonly string[]; reported?: 
   const calls: string[] = [], frames: Frame[] = [];
   const pane: Record<string, unknown> = { pane_id: "p", terminal_id: "p", workspace_id: "w", tab_id: "t", agent: "omp", agent_status: "idle", focused: false, revision: 0,
     ...(setup.reported ? { agent_session: SESSION } : {}) };
-  const hooks: { look?: ((looks: number) => void) | undefined; read?: ((reads: number) => void | Promise<void>) | undefined; authorize?: () => void;
+  const hooks: { snapshot?: () => Promise<void>; frame?: (frame: Frame) => void; look?: ((looks: number) => void) | undefined; read?: ((reads: number) => void | Promise<void>) | undefined; authorize?: () => void;
     processes?: (start: boolean) => "fail" | "empty" | undefined } = {};
   let looks = 0, reads = 0, asked = 0, allowed = true, skew = 0, typedCount = 0;
   const herdrNow = { silent: false, paneGone: false };
@@ -47,7 +48,7 @@ function omp(setup: { startedAgo?: number; argv?: readonly string[]; reported?: 
   spyOn(herdr, "paneRead").mockImplementation(async () => { reads += 1; await hooks.read?.(reads); return { text: "" } as Awaited<ReturnType<typeof herdr.paneRead>>; });
   spyOn(herdr, "paneSendText").mockImplementation(async (_pane, text) => { calls.push(text); });
   spyOn(herdr, "paneSendKeys").mockImplementation(async (_pane, keys) => { calls.push(keys.join(",")); });
-  const owner = { data: connectionData({ deviceId: undefined, readOnly: false }), getBufferedAmount: () => 0, send: (value: string) => { frames.push(JSON.parse(value) as Frame); return 1; } };
+  const owner = { data: connectionData({ deviceId: undefined, readOnly: false }), getBufferedAmount: () => 0, send: (value: string) => { const frame = JSON.parse(value) as Frame; frames.push(frame); hooks.frame?.(frame); return 1; } };
   owner.data.attached.set("p", { keepSize: false });
   const facts = { attached: true, origin: true, sameAttachment: true, samePty: true, sameClaim: true, claimed: true, member: true, ready: true, held: false, currentHeld: false, mirror: false, cols: 80 };
   let tail: Promise<unknown> = Promise.resolve();
@@ -62,6 +63,7 @@ function omp(setup: { startedAgo?: number; argv?: readonly string[]; reported?: 
       : async () => { calls.push("immediate"); },
     authorizeSocket: () => { hooks.authorize?.(); if (!allowed) throw new herdr.HerdrError("read_only", "this device may only watch"); },
     clientSnapshot: async () => {
+      if (hooks.snapshot) await hooks.snapshot();
       if (herdrNow.silent) throw new herdr.HerdrError("herdr_unavailable", "herdr did not answer");
       return { panes: herdrNow.paneGone ? [] : [pane] };
     },
@@ -695,18 +697,32 @@ it("holds a first message for what was typed just before omp's start is given up
   expect(d.listed()[0]).toMatchObject({ state: "held", error: { code: "typed_while_waiting" } });
 });
 
-it("holds a first message for what was typed just before omp's start is given up on, though a chat message comes before the wait's next look", async () => {
+it.each(["normal", "admission", "writer"])("holds a first message for what was typed just before omp's start is given up on, though a chat message comes before the wait's next look (%s)", async delay => {
+  // Discovery must start immediately, but it must never delay a known OMP writer.
+  const discovery = Promise.withResolvers<null>();
+  const lookup = spyOn(pi, "piTranscriptPath").mockReturnValue(discovery.promise);
   const d = omp();
   await d.first();
   await d.eventually("the wait for omp", () => d.looks() >= 2);
   await d.type();
   d.advance(30_001);
-  await d.delivery.pendingFrames.submit(d.owner as never, { type: "submit", id: 5, pane_id: "p", text: "second words", payload: "second words", delivery: "immediate" } as never);
+  const held = Promise.withResolvers<void>();
+  let admitting = true;
+  d.hooks.frame = frame => {
+    if (frame.type === "pending-messages" && (frame["messages"] as Row[]).some(row => row.error?.code === "typed_while_waiting")) held.resolve();
+  };
+  d.hooks.snapshot = async () => {
+    if (delay === "writer" || (delay === "admission" && admitting)) await held.promise;
+  };
+  const sent = d.delivery.pendingFrames.submit(d.owner as never, { type: "submit", id: 5, pane_id: "p", text: "second words", payload: "second words", delivery: "immediate" } as never);
+  admitting = false;
+  try { await sent; } finally { discovery.resolve(null); }
   const firstRow = () => d.frames.filter((frame) => frame.type === "pending-messages").flatMap((frame) => (frame["messages"] ?? []) as Row[])
     .filter((row) => row.text === "first words").at(-1);
   await d.eventually("the hold or the send", () => firstRow()?.state === "held" || d.calls.includes("Enter"));
   expect(d.typed()).toEqual(["typed in the terminal"]);
   expect([firstRow()?.error?.code, (d.result("submit-result", 5)?.["pending"] as Row | undefined)?.error?.code]).toEqual(["typed_while_waiting", "typed_while_waiting"]);
+  expect(lookup).toHaveBeenCalledTimes(2);
 });
 
 it("holds a queued message for what was typed while herdr did not say whether its omp is starting", async () => {

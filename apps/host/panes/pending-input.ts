@@ -14,6 +14,10 @@ export interface PendingIdentity {
   omoSession?: string | null | undefined;
   /** the session Claude's PID record names: it changes with /clear and /resume in the same process, hook or not */
   claudeSession?: string | null | undefined;
+  /** Pi discovery identified a different writer while the submitted message was waiting. */
+  piConflict?: boolean;
+  /** A send admitted before Pi discovery finished requires this program at every handoff. */
+  requireProgram?: true;
   /** Pi can navigate within a file without changing the backend session or inode. */
   piSession?: { readonly path: string; readonly fileIdentity: string | null; readonly selection?: string | undefined };
 }

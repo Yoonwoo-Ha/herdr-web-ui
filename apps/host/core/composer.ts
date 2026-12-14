@@ -478,6 +478,8 @@ function maskedPromptAtAnyWidth(screen: string): boolean {
 }
 
 interface Submission {
+  /** The pending router sends Pi through the branch-bound writer. It cannot use this generic fallback. */
+  nonPiOnly?: boolean;
   clearDraft?: string | undefined;
   confirmation?: { draft: string | null; identity: PendingIdentity; box?: string | null } | undefined;
   sendAnyway?: boolean;
@@ -579,6 +581,10 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
     };
     const refusal = (error: unknown): never => { throw refused ?? error; };
     const firstWriteFailure = (error: unknown): never => {
+      if (error instanceof HerdrError && error.code === "cancelled" && writer.kind === "ovis" && writer.confirmForeground) {
+        writeStarted = false;
+        authorize();
+      }
       if (refusedFirstWrite(error)) writeStarted = false;
       return refusal(error);
     };
@@ -629,6 +635,9 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
         inTime();
         requireTarget(pane);
         const identity = pane ? pendingIdentity(pane) : null;
+        if (submission.nonPiOnly && await paneIs(pane, "pi")) {
+          throw new HerdrError("pending_target_changed", "The pane now runs Pi. Check its conversation before sending.");
+        }
         const sameClaude = (current: PendingIdentity | null): boolean => current?.agent === "claude"
           && confirmation !== undefined && confirmation.draft === clearDraft
           && current.terminalId === confirmation.identity.terminalId && current.session === confirmation.identity.session;
@@ -992,6 +1001,9 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
         }
       }
       inTime();
+      if (!fromTerminal && submission.nonPiOnly && await paneIs(await paneGet(paneId), "pi")) {
+        throw new HerdrError("pending_target_changed", "The pane now runs Pi. Check its conversation before sending.");
+      }
       const shaped = await mirrorInput(closeMention(payload), async () => await terminalAttach() ? null : await paneAgentOf(paneId));
       const beforePaste = pickerAgent !== undefined && pickerAgent !== "codex" ? await freeAgentPicker(paneId, pickerAgent) : undefined;
       inTime();
@@ -1011,9 +1023,14 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
           throw new HerdrError("submit_partial", FALLBACK_ENTER_WITHHELD_MESSAGE);
         }
       }
-      authorize();
       const sentAt = Date.now();
-      await inputController.sendKeys(writer, paneId, ["Enter"], { guard: mayType }).catch(refusal);
+      try {
+        authorize();
+        await inputController.sendKeys(writer, paneId, ["Enter"], { guard: mayType });
+      } catch (error) {
+        if (writer.kind === "ovis" && writer.confirmForeground) throw new HerdrError("submit_partial", FALLBACK_ENTER_WITHHELD_MESSAGE);
+        refusal(error);
+      }
       if (!fromTerminal) await confirmGrokQueue(closeMention(sentText));
       noteSubmitted(paneId, sentText, recorded(command), sentAt);
     } catch (error) {
