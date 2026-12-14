@@ -247,6 +247,24 @@ describe("the PC's account binding (account-pc.json)", () => {
 });
 
 describe("the binding's file, shared by the Ovis servers of one folder", () => {
+  test.each(["unlisted", "revoke_all"])("Revoke all cannot claim a clear committed just before it takes the lock (%s)", reason => {
+    const dir = stateDir();
+    const path = join(dir, ADMISSION_FILE);
+    const pc = PcAccountState.open(dir);
+    pc.migrate(ACCOUNT, true);
+    const clear = { bind_id: pc.binding()!.bind_id, reason, by: reason === "unlisted" ? "account" : "pc", admits: pc.nextAdmission() };
+    const other = JSON.stringify({ ...pcFile(dir), binding: null, clears: [clear], gen: pc.gen() + 1 });
+    const open = bindingFs.openSync;
+    const racing = spyOn(bindingFs, "openSync").mockImplementationOnce((...args) => {
+      writeFileSync(path, other);
+      return open(...args);
+    });
+    try { expect(pc.clear("revoke_all", "pc")).toBe(false); } finally { racing.mockRestore(); }
+    expect(readFileSync(path, "utf8")).toBe(other);
+    expect(pc.binding()).toBeNull();
+    expect(pc.clears()).toEqual([clear]);
+  });
+
   test("a server that read the file before another server changed it learns of a clear when it looks again", async () => {
     const dir = stateDir();
     await linked(store(dir));

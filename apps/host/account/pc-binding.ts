@@ -612,7 +612,9 @@ export class PcAccountState {
     const binding = this.doc.binding;
     // a PC already strict writes nothing: what it was told to clear waits for its repair, and it serves nobody meanwhile
     if (binding === null || this.problem !== null) return false;
-    this.write({ ...this.doc, binding: null, clears: [...this.doc.clears, { bind_id: binding.bind_id, reason, by, admits: this.doc.next_admit, ...(former?.length ? { former } : {}) }], gen: this.doc.gen + 1 });
+    const clear = { bind_id: binding.bind_id, reason, by, admits: this.doc.next_admit, ...(former?.length ? { former } : {}) };
+    const next = { ...this.doc, binding: null, clears: [...this.doc.clears, clear], gen: this.doc.gen + 1 };
+    if (!this.write(next, reason === "revoke_all" ? binding.bind_id : undefined)) return false;
     logAccess({ event: "account.binding.cleared", reason });
     return true;
   }
@@ -626,19 +628,23 @@ export class PcAccountState {
     return { from, how, by, admit_no: this.doc.next_admit - 1, at: new Date(now).toISOString() };
   }
 
-  private write(next: PcDoc): void {
+  private write(next: PcDoc, expectedBinding?: string): boolean {
     if (this.problem !== null) throw new Error(this.strict!);
     // The provisional first-link write and its rollback both represent no committed binding.
     const committedId = (binding: AccountBinding | null) => binding?.pending ? undefined : binding?.bind_id;
     const before = committedId(this.doc.binding);
-    withFileLock(this.path, () => {
+    const written = withFileLock(this.path, () => {
       // read, reconcile, write, as one turn: what another server of this folder wrote meanwhile is never written over
-      const doc = reconciled(this.doc, next, this.onDisk(), this.path);
-      writePrivateState(this.path, doc);
+      const disk = this.onDisk();
+      const matches = expectedBinding === undefined || disk?.binding?.bind_id === expectedBinding;
+      const doc = reconciled(this.doc, matches ? next : this.doc, disk, this.path);
+      if (matches) writePrivateState(this.path, doc);
       this.doc = doc;
       this.seen = stamp(this.path);
+      return matches;
     });
     if (before !== committedId(this.doc.binding)) for (const listener of this.bindingListeners) listener();
+    return written;
   }
 
   /**

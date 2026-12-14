@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { importPublicKey } from "../../packages/mux/relay-e2ee.ts";
 import { memberRow, pairingPc } from "../host/account/pairing.test-helpers.ts";
+import { PcAccountState } from "../host/account/pc-binding.ts";
 import { openPcAccountSocket } from "../host/account/recovery-server.ts";
 import { askRecovery } from "../host/account/recovery.ts";
 import { leaveAccountListing, parseAccountStatusReply, runLogout, type LogoutIo } from "./plugin-logout.ts";
@@ -35,7 +36,7 @@ describe("ovis logout", () => {
     expect(at.sent).toEqual([{ act: "revoke_all", account: "acct_1", server_id: serverId }]);
     expect(at.prompts).toEqual(["Leave the account? Type yes: "]);
     expect(at.text()).toContain("This PC (desk) is in Ovis account acct_1, with 2 devices of it.");
-    expect(at.text()).toContain("Left. This PC is in no account; 2 devices were revoked.");
+    expect(at.text()).toContain("This PC left Ovis account acct_1. 2 devices were revoked.");
   });
 
   test("names the account in the short form ovis login uses, never its whole id", async () => {
@@ -208,9 +209,10 @@ describe("ovis logout", () => {
     } finally { await other.close(); await pc.close(); }
   }, 8_000);
 
-  test.skipIf(process.platform === "win32")("a logout proof requires the revoked account and PC, and can be requested only once", async () => {
+  for (const accountOpensAll of [true, false]) test.skipIf(process.platform === "win32")(
+    `logout proves the confirmed PC and account only once (accountOpensAll=${accountOpensAll})`, async () => {
     const account = "acct_1";
-    const pc = await pairingPc({ rows: [(await memberRow(account)).row], server: { accountOpensAll: true } });
+    const pc = await pairingPc({ rows: [(await memberRow(account)).row], server: { accountOpensAll } });
     try {
       const server_id = pc.app.context.services.relay.currentIdentity()!.server_id;
       const proof = { act: "pc_proof", account, server_id };
@@ -229,17 +231,78 @@ describe("ovis logout", () => {
     } finally { await pc.close(); }
   });
 
-  test.skipIf(process.platform === "win32")("a logout proof is refused if the PC has joined another account", async () => {
+  test.skipIf(process.platform === "win32")("joining another account before proof leaves the CLI reporting only the confirmed account", async () => {
+    const account = "acct_1";
+    const pc = await pairingPc({ rows: [(await memberRow(account)).row], server: { accountOpensAll: true } });
+    try {
+      const at = io({ answers: ["yes"] });
+      const send: LogoutIo["send"] = request => askRecovery(pc.stateDir, request);
+      const result = await runLogout({
+        ...at.value, label: "desk", send, account: async () => parseAccountStatusReply(await send({ act: "account_status" })),
+        leave: async (name, server_id) => {
+          pc.devices.bindByService("acct_2");
+          const before = pc.account.requests.length;
+          expect(await send({ act: "pc_proof", account: name, server_id })).toHaveProperty("error");
+          expect(pc.account.requests).toHaveLength(before);
+          return false;
+        },
+      });
+      expect(result).toBe(0);
+      expect(pc.devices.account()).toBe("acct_2");
+      expect(at.text()).toContain("This PC left Ovis account acct_1. 1 device was revoked.");
+      expect(at.text()).not.toContain("This PC is in no account");
+    } finally { await pc.close(); }
+  });
+
+  for (const change of ["move then unlist", "other revoke"]) test.skipIf(process.platform === "win32")(
+    `logout cannot use another writer's clear during revocation (${change})`, async () => {
     const account = "acct_1";
     const pc = await pairingPc({ rows: [(await memberRow(account)).row], server: { accountOpensAll: true } });
     try {
       const server_id = pc.app.context.services.relay.currentIdentity()!.server_id;
-      expect(await askRecovery(pc.stateDir, { act: "revoke_all", account, server_id })).toEqual({ revoked: 1 });
-      pc.devices.bindByService("acct_2");
-      const before = pc.account.requests.length;
+      pc.closes.push(pc.devices.onRevokeAll(() => {
+        const writer = PcAccountState.open(pc.stateDir);
+        if (change === "move then unlist") {
+          writer.rebind(writer.binding()!.bind_id, { account: "acct_2", listing_id: "b".repeat(32), at: new Date().toISOString() });
+          writer.clear("unlisted", "account");
+        } else writer.clear("revoke_all", "pc");
+      }));
+      const reply = await askRecovery(pc.stateDir, { act: "revoke_all", account, server_id });
+      expect(pc.devices.standingAccountBinding()).toBeNull();
       expect(await askRecovery(pc.stateDir, { act: "pc_proof", account, server_id })).toHaveProperty("error");
-      expect(pc.account.requests).toHaveLength(before);
-      expect(pc.devices.account()).toBe("acct_2");
+      expect(reply).toHaveProperty("error");
+    } finally { await pc.close(); }
+  });
+
+  for (const next of ["acct_1", "acct_2", null]) test.skipIf(process.platform === "win32")(
+    `a binding change during the challenge cancels the one-use logout proof (now ${next})`, async () => {
+    const account = "acct_1";
+    let duringChallenge: (() => Promise<void>) | undefined;
+    const pc = await pairingPc({
+      rows: [(await memberRow(account)).row], server: { accountOpensAll: true },
+      accountFetch: async (request, service) => {
+        const reply = await service.fetch(request);
+        if (new URL(request.url).pathname === "/v1/pc/challenge") await duringChallenge?.();
+        return reply;
+      },
+    });
+    try {
+      const server_id = pc.app.context.services.relay.currentIdentity()!.server_id;
+      const proof = () => askRecovery(pc.stateDir, { act: "pc_proof", account, server_id });
+      expect(await askRecovery(pc.stateDir, { act: "revoke_all", account, server_id })).toEqual({ revoked: 1 });
+      let duplicate: unknown;
+      duringChallenge = async () => {
+        duringChallenge = undefined;
+        duplicate = await proof();
+        const writer = PcAccountState.open(pc.stateDir);
+        writer.bindByService(next ?? "acct_2");
+        if (next === null) writer.clear("unlisted", "account");
+      };
+      const result = await proof();
+      expect(duplicate).toHaveProperty("error");
+      expect(PcAccountState.open(pc.stateDir).account()).toBe(next);
+      expect(result).toHaveProperty("error");
+      expect(await proof()).toHaveProperty("error");
     } finally { await pc.close(); }
   });
 

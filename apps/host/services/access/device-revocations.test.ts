@@ -353,6 +353,35 @@ describe("revoke all with an intent file", () => {
     expect(store.sessionRow(ids.get("B")!)).toBeNull();
   });
 
+  it("a Revoke all that began unbound cannot clear a binding made before restart", async () => {
+    const { rows, keyNames } = await standardRows();
+    const { store, dir, fail } = world(rows, { pc: true }, keyNames);
+    fail.add("devices.json");
+    expect(() => store.revokeAll()).toThrow("planted write failure, devices.json");
+    fail.clear();
+    PcAccountState.open(dir).bindByService("acct_added");
+    const reopened = pcStore(dir);
+    expect(existsSync(join(dir, "revoke-all.json"))).toBe(false);
+    expect(reopened.account()).toBe("acct_added");
+    expect(reopened.list(null)).toEqual([]);
+  });
+
+  it("a missing listed registry cannot overwrite the clear another writer committed during revocation", () => {
+    const dir = fixture([]);
+    const store = pcStore(dir);
+    store.bindByService("acct_old");
+    store.onRevokeAll(() => {
+      const other = Bun.spawnSync([process.execPath, "-e", `
+        import { PcAccountState } from "../../account/pc-binding.ts";
+        PcAccountState.open(process.argv[1]).clear("unlisted", "account");
+      `, dir], { cwd: import.meta.dir });
+      expect(other.exitCode, other.stderr.toString()).toBe(0);
+    });
+    store.revokeAll();
+    expect(store.failsClosed).toBe(true);
+    expect(PcAccountState.open(dir).clears().at(-1)).toMatchObject({ reason: "unlisted", by: "account" });
+  });
+
   it("keeps the intent when the registry write fails, and the next start finishes it before serving", async () => {
     const { rows, keyNames } = await standardRows();
     const { store, log, dir, labels, fail, ids } = world(rows, { pc: true, holder: "A2" }, keyNames);

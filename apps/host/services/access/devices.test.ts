@@ -111,7 +111,7 @@ describe("the gate closing", () => {
   it("Step 1 confirms a fresh browser cookie without consuming a Step 2 listed-only removal", () => {
     const root = mkdtempSync(join(dir, "off-listed-intent-"));
     const intent = new RevokeAllIntent(root, []);
-    intent.begin([], new Date().toISOString(), 1, 2);
+    intent.begin([], new Date().toISOString(), 1, 2, null);
     intent.awaitListed();
     const path = join(root, "revoke-all.json");
     const pending = readFileSync(path, "utf8");

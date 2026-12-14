@@ -666,7 +666,9 @@ export class DeviceStore {
    * The gate stays closed, with a timestamp even when nothing was ever confirmed (only first-pair
    * candidates existed): revoking must never reopen the LAN, not even after a restart.
    */
-  revokeAll(): string[] { return this.revoking.revokeAll(); }
+  revokeAll(): string[] { return this.revoking.revokeAll().removed; }
+
+  revokeAllForLogout(bindingId: string | null) { return this.revoking.revokeAll(bindingId ?? undefined); }
 
   private revocationPorts(): RevocationPorts {
     return {

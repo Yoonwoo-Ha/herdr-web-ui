@@ -8,6 +8,7 @@ import { bounded, relayConnection, relayFixture } from "../relay/test-helpers.ts
 import { ACCOUNT_DEVICES_FILE } from "./account-devices.ts";
 import { keyOf } from "./account-devices.test-helpers.ts";
 import { ACCOUNT, createListedPc } from "./listed-pc.test-helpers.ts";
+import { PcAccountState } from "./pc-binding.ts";
 import { applyAccountRecords } from "./records.ts";
 import { askRecovery } from "./recovery.ts";
 
@@ -47,6 +48,67 @@ const recoveryFiles = (dir: string) => Object.fromEntries(RECOVERY_FILES.map(nam
   const path = join(dir, name);
   return [name, existsSync(path) ? readFileSync(path, "utf8") : null];
 }));
+
+test("an interrupted Revoke all covers a listed device another server admitted before the revoke", async () => {
+  const { fixture, device, serverId } = await listedPc();
+  const dir = fixture.stateDir;
+  const key = keyOf("tablet-before-revoke");
+  const writer = Bun.spawnSync([process.execPath, "-e", `
+    import { AccountDeviceStore } from "./account-devices.ts";
+    import { PcAccountState } from "./pc-binding.ts";
+    const [dir, serverId, key] = process.argv.slice(1);
+    const pc = PcAccountState.open(dir);
+    const listed = new AccountDeviceStore(dir, serverId, {
+      now: Date.now, closeSessions() {}, heldByDevicesJson: () => false, admits: () => true,
+      admitOrigin: at => pc.admit("remote", "list", null, at),
+    });
+    const devices = listed.rows().map(({ key, no, label }) => ({ key, no, label, eligible: true }));
+    listed.commitList({ account: pc.account(), snapshot: "a".repeat(32), version: listed.lastVersion(pc.account()) + 1,
+      removed: [], devices: [...devices, { key, no: 1234, label: "Tablet", eligible: true }] });
+  `, dir, serverId, key], { cwd: import.meta.dir });
+  expect(writer.exitCode, writer.stderr.toString()).toBe(0);
+  expect(rows(dir).map(row => row.key)).toContain(key);
+  const { devices } = fixture.app.context.services;
+  devices.onRevokeAll(() => { throw new Error("interrupted after intent"); });
+  expect(() => devices.revokeAll()).toThrow("interrupted after intent");
+  await fixture.app.stop();
+  const recovered = await restartOffline(dir);
+  expect(recovered.isTombstoned(device.publicKey)).toBe(true);
+  expect(recovered.isTombstoned(key)).toBe(true);
+  expect(rows(dir)).toEqual([]);
+});
+
+test("resuming an interrupted Revoke all keeps a later account move and finishes the device denials", async () => {
+  const { fixture, device } = await listedPc();
+  const dir = fixture.stateDir;
+  const devices = fixture.app.context.services.devices;
+  const fault = failReplacement(join(dir, "devices.json"));
+  try { expect(() => devices.revokeAll()).toThrow("replacement failed"); } finally { fault.mockRestore(); }
+  expect(existsSync(join(dir, "revoke-all.json"))).toBe(true);
+  await fixture.app.stop();
+  const writer = PcAccountState.open(dir);
+  writer.rebind(writer.binding()!.bind_id, { account: "acct_other", listing_id: "b".repeat(32), at: new Date().toISOString() });
+  const moved = writer.binding();
+  expect(moved?.account).toBe("acct_other");
+  const recovered = await restartOffline(dir);
+  expect(recovered.isTombstoned(device.publicKey)).toBe(true);
+  expect(existsSync(join(dir, "revoke-all.json"))).toBe(false);
+  expect(recovered.standingAccountBinding()).toEqual(moved);
+  expect(PcAccountState.open(dir).binding()).toEqual(moved);
+});
+
+test("a damaged binding ID cannot turn a scoped Revoke all into an unconditional account clear", async () => {
+  const { fixture } = await listedPc();
+  const dir = fixture.stateDir;
+  await fixture.app.stop();
+  const original = PcAccountState.open(dir).binding();
+  expect(original).not.toBeNull();
+  writePrivateState(join(dir, "revoke-all.json"), {
+    id: "fixture", by: "pc", at: new Date().toISOString(), rows: [], listed: 1, before: null, bind_id: 42,
+  });
+  const recovered = await restartOffline(dir);
+  expect(recovered.standingAccountBinding()).toEqual(original);
+});
 
 test("P8: an invalid listed count cannot finish recovery with a missing registry", async () => {
   const { fixture } = await listedPc();
@@ -181,24 +243,26 @@ test("T41/S19/P8/P10: a new Revoke-all on a bound PC whose listed registry is mi
   expect(outcome).toBe("auth_failed");
 });
 
-test("T70: replaying the deferred listed denial does not revoke a later whole-read admission", async () => {
+test.each(["available", "missing"])("T70: replay preserves a later admission when the original registry was %s", async registry => {
   const { fixture, service, device, serverId } = await listedPc();
   const dir = fixture.stateDir;
   const path = join(dir, ACCOUNT_DEVICES_FILE);
   const intent = join(dir, "revoke-all.json");
   await fixture.app.stop();
   const old = readFileSync(path, "utf8");
-  rmSync(path);
-  const missing = startOffline(dir).app;
-  let deferred: string;
+  if (registry === "missing") rmSync(path);
+  const offline = startOffline(dir).app;
+  let deferred = "";
   try {
-    missing.context.services.devices.revokeAll();
-    deferred = readFileSync(intent, "utf8");
+    const { devices } = offline.context.services;
+    devices.onRevokeAll(() => { deferred = readFileSync(intent, "utf8"); });
+    devices.revokeAll();
+    if (registry === "missing") deferred = readFileSync(intent, "utf8");
   } finally {
-    await missing.stop();
+    await offline.stop();
   }
 
-  writeFileSync(path, old);
+  if (registry === "missing") writeFileSync(path, old);
   const online = relayFixture(false, { stateDir: dir, accountOpensAll: true, accountService: { url: "https://account.test", fetch: service.fetch } });
   const newer = keyOf("later-listed");
   const id = accountDeviceId(serverId, newer);

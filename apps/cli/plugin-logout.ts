@@ -94,7 +94,8 @@ export async function runLogout(io: LogoutIo): Promise<number> {
     io.out("ovis logout asks you to type yes, so it runs only in a terminal on this PC (over ssh, run ssh -t).\n");
     return 1;
   }
-  io.out(`This PC (${terminalText(io.label)}) is in Ovis account ${terminalText(shortAccount(state.account))}, with ${state.members} device${state.members === 1 ? "" : "s"} of it.\n`
+  const account = terminalText(shortAccount(state.account));
+  io.out(`This PC (${terminalText(io.label)}) is in Ovis account ${account}, with ${state.members} device${state.members === 1 ? "" : "s"} of it.\n`
     + "Leaving cuts off every device that uses this PC: your account's devices, and also every device paired with a code.\n"
     + "All of them are revoked (Revoke all) and must be paired again with ovis login or ovis pair.\n");
   if ((await io.ask("Leave the account? Type yes: ")).trim() !== "yes") {
@@ -111,7 +112,7 @@ export async function runLogout(io: LogoutIo): Promise<number> {
   if (typeof answer?.revoked !== "number") { io.out("Ovis did not return a recovery result.\n"); return 1; }
   const unlisted = await io.leave(state.account, state.serverId);
   io.out([
-    `Left. This PC is in no account; ${answer.revoked} device${answer.revoked === 1 ? " was" : "s were"} revoked.`,
+    `This PC left Ovis account ${account}. ${answer.revoked} device${answer.revoked === 1 ? " was" : "s were"} revoked.`,
     unlisted ? "Taken off your account's list of PCs." : "Your account may still list this PC: remove it in the Ovis app (Settings → PCs & devices → Manage account).",
     "To join again: ovis login",
     "",
