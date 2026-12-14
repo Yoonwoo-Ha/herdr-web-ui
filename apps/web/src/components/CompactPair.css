@@ -1,3 +1,4 @@
+/* Shared with RelayPanel.tsx (.compact-pair* classes used outside CompactPair.tsx). */
 .compact-pair {
   display: flex;
   align-items: center;
@@ -30,15 +31,6 @@
   flex-direction: column;
   gap: var(--space-3);
   min-width: 0;
-}
-
-.compact-pair-code {
-  margin: 0;
-  font-family: var(--font-mono);
-  font-size: var(--fs-pairing);
-  font-weight: var(--fw-semibold);
-  letter-spacing: 0.06em;
-  overflow-wrap: anywhere;
 }
 
 .compact-pair-actions {

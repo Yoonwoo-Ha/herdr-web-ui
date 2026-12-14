@@ -3,19 +3,14 @@
  * another way: Not now leaves the request for the PC's own screen or `ovis approve`. A wrong pick ends the request
  * on the PC, so its card goes and a line among the device notices says which device was turned away, and why.
  */
-import { useEffect, useId, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useId, useRef, useState } from "react";
 import { Smartphone, X } from "lucide-react";
-
-import "./DevicePairedNotice.css";
-import "./RemotePairingPrompt.css";
 
 import type { RemotePairingRequest } from "../../../../packages/protocol/machines.ts";
 import { decideRelayPairing } from "../lib/api.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { useT } from "../lib/i18n.ts";
-import { nativeModalOver, useFocusTrap } from "../lib/useFocusTrap.ts";
-import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
+import { UiDialog, UiDialogBody, UiDialogFooter, UiDialogHeader, UiDialogTitle } from "./ui/Dialog.tsx";
 
 /** `wrong_digits`: what the PC answers a pick that is not the new device's number (apps/host/relay/routes.ts). */
 const wrongPick = (reason: unknown): boolean => reason instanceof ApiError && reason.code === "wrong_digits";
@@ -29,10 +24,15 @@ export function RemotePairingPrompt({ pairings, pcName }: { readonly pairings: r
   return (
     <>
       {refused.map((device) => (
-        <div key={device.id} className="update-notice is-paired remote-pairing-refused" role="status" data-testid="remote-pairing-refused">
+        <div
+          key={device.id}
+          className="update-notice is-paired remote-pairing-refused [&>svg]:flex-none [&>svg]:w-[var(--icon-size)] [&>svg]:h-[var(--icon-size)] [&>svg]:text-accent [&>span]:[text-wrap:balance]"
+          role="status"
+          data-testid="remote-pairing-refused"
+        >
           <Smartphone aria-hidden="true" />
           <span>{t("{device} was turned away: the number you picked is not the one it shows.", { device: device.label })}</span>
-          <div className="device-paired-actions">
+          <div className="device-paired-actions flex flex-none items-center gap-2 ms-auto">
             <button type="button" className="icon-button update-notice-dismiss" aria-label={t("Dismiss")} title={t("Dismiss")} onClick={() => setRefused((list) => list.filter((item) => item.id !== device.id))}><X /></button>
           </div>
         </div>
@@ -55,21 +55,9 @@ function RemotePairingCard({ request, pcName, onLater, onApproved, onRefused }: 
   const t = useT();
   const id = useId();
   const later = useRef<HTMLButtonElement>(null);
-  const surface = useFocusTrap<HTMLDivElement>(true, { initialFocus: later });
   const [picked, setPicked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  usePhoneSheetBack(() => { if (busy) return false; onLater(); });
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== "Escape" || busy || nativeModalOver(surface.current)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      onLater();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [busy, onLater, surface]);
 
   const approve = async (): Promise<void> => {
     if (picked === null) return;
@@ -85,29 +73,49 @@ function RemotePairingCard({ request, pcName, onLater, onApproved, onRefused }: 
     }
   };
 
-  return createPortal(
-    <div className="modal-scrim">
-      <div ref={surface} className="modal remote-pairing" role="alertdialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-body`} tabIndex={-1}>
-        <header className="modal-header">
-          <h2 className="modal-title" id={`${id}-title`}>{t("Approve {device} on {pc}?", { device: request.label, pc: pcName ?? t("This PC") })}</h2>
-        </header>
-        <div className="modal-body">
-          <p className="remote-pairing-body" id={`${id}-body`}>{t("Pick the number {device} shows. A wrong pick turns it away.", { device: request.label })}</p>
-          <div className="remote-pairing-choices" role="group" aria-labelledby={`${id}-body`}>
-            {request.choices.map((choice) => (
-              <button key={choice} type="button" className="remote-pairing-choice" aria-pressed={picked === choice} aria-label={choice.split("").join(" ")} disabled={busy} onClick={() => setPicked(choice)}>
-                {`${choice.slice(0, 3)} ${choice.slice(3)}`}
-              </button>
-            ))}
-          </div>
-          {error !== null && <p className="remote-pairing-error" role="alert">{error}</p>}
+  return (
+    <UiDialog
+      open
+      onClose={onLater}
+      busy={busy}
+      disablePointerDismissal
+      role="alertdialog"
+      zIndex="z-[var(--z-palette)]"
+      initialFocus={later}
+      aria-labelledby={`${id}-title`}
+      aria-describedby={`${id}-body`}
+      className="remote-pairing w-[min(100%,var(--relay-step-w))] max-[640px]:w-full focus:outline-none"
+    >
+      <UiDialogHeader>
+        <UiDialogTitle id={`${id}-title`}>{t("Approve {device} on {pc}?", { device: request.label, pc: pcName ?? t("This PC") })}</UiDialogTitle>
+      </UiDialogHeader>
+      <UiDialogBody>
+        <p className="remote-pairing-body m-0 mb-3 text-text-strong text-sm [overflow-wrap:anywhere]" id={`${id}-body`}>{t("Pick the number {device} shows. A wrong pick turns it away.", { device: request.label })}</p>
+        <div
+          className="remote-pairing-choices grid gap-2 [@media(max-height:480px)_and_(min-width:480px)]:grid-cols-3"
+          role="group"
+          aria-labelledby={`${id}-body`}
+        >
+          {request.choices.map((choice) => (
+            <button
+              key={choice}
+              type="button"
+              className="remote-pairing-choice min-h-[calc(var(--touch-target)+var(--space-3))] border border-border-strong rounded-md bg-input text-text-strong font-mono text-xl tabular-nums tracking-[var(--tracking-code)] aria-pressed:border-accent aria-pressed:shadow-[0_0_0_var(--hairline)_var(--accent)]"
+              aria-pressed={picked === choice}
+              aria-label={choice.split("").join(" ")}
+              disabled={busy}
+              onClick={() => setPicked(choice)}
+            >
+              {`${choice.slice(0, 3)} ${choice.slice(3)}`}
+            </button>
+          ))}
         </div>
-        <footer className="modal-footer">
-          <button ref={later} type="button" className="btn" disabled={busy} onClick={onLater}>{t("Not now")}</button>
-          <button type="button" className="btn btn-primary" disabled={busy || picked === null} onClick={() => void approve()}>{t("Approve")}</button>
-        </footer>
-      </div>
-    </div>,
-    document.body,
+        {error !== null && <p className="remote-pairing-error mt-3 mb-0 text-danger-text text-sm [overflow-wrap:anywhere]" role="alert">{error}</p>}
+      </UiDialogBody>
+      <UiDialogFooter>
+        <button ref={later} type="button" className="btn" disabled={busy} onClick={onLater}>{t("Not now")}</button>
+        <button type="button" className="btn btn-primary" disabled={busy || picked === null} onClick={() => void approve()}>{t("Approve")}</button>
+      </UiDialogFooter>
+    </UiDialog>
   );
 }

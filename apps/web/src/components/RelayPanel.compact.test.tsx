@@ -44,7 +44,7 @@ describe("the compact pairing window", () => {
 
     expect(keyIds()).toEqual([[SERVER_ID, "This PC's ID"]]);
     const window = page.one('[class="relay-pairing-compact"]');
-    const codeAndId = [...window.querySelectorAll('p[class="compact-pair-code"], span[class="key-id-group"]')];
+    const codeAndId = [...window.querySelectorAll("p.compact-pair-code, span.key-id-group")];
     expect(codeAndId.map((node) => node.textContent)).toEqual(["AB3DE7FGH", ...Array<string>(8).fill("cccc")]);
     expect(page.one('[class="relay-pairing-id"]').querySelector("p")!.textContent).toBe("This PC's ID");
   });
@@ -82,7 +82,7 @@ describe("the compact pairing window", () => {
     resetIdentity = true;
     try {
       await act(async () => { refresh.click(); });
-      expect([...page.container.querySelectorAll('[class="compact-pair-code"]')].map((node) => node.textContent)).toEqual(["JK4MN8PQR"]);
+      expect([...page.container.querySelectorAll(".compact-pair-code")].map((node) => node.textContent)).toEqual(["JK4MN8PQR"]);
       expect(displayedId()).toEqual([SERVER_ID]);
     } finally {
       await act(async () => { replacement.resolve(offer(SERVER_ID)); });

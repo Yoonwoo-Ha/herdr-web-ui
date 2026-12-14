@@ -36,10 +36,10 @@ export function PcAddress({ url }: { readonly url: string }) {
   const [copied, setCopied] = useState(false);
   const label = copied ? t("Copied") : t("Copy address");
   return (
-    <p className="connect-pc-address" data-testid="connect-pc-address">
-      <span className="connect-pc-address-label">{t("This PC's address")}</span>
-      <code ref={shown}>{url}</code>
-      <button type="button" className="icon-button" aria-label={label} title={label} onClick={() => void copyText(url, shown.current).then(setCopied)}>
+    <p className="connect-pc-address flex items-center gap-2 min-w-0 m-0 text-sm" data-testid="connect-pc-address">
+      <span className="connect-pc-address-label flex-none text-text-dim">{t("This PC's address")}</span>
+      <code ref={shown} className="min-w-0 overflow-hidden text-text-strong font-mono text-ellipsis whitespace-nowrap">{url}</code>
+      <button type="button" className="icon-button flex-none" aria-label={label} title={label} onClick={() => void copyText(url, shown.current).then(setCopied)}>
         {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
       </button>
     </p>
@@ -50,8 +50,8 @@ export function PcAddress({ url }: { readonly url: string }) {
 export function PhoneScan({ children }: { children: ReactNode }) {
   const t = useT();
   return (
-    <section className="connect-phone-scan" aria-label={t("Phone")} data-testid="connect-phone-scan">
-      <p className="settings-label connect-phone-scan-title"><Smartphone aria-hidden="true" />{t("Scan it with the Ovis app on your phone")}</p>
+    <section className="connect-phone-scan flex flex-col gap-2 pt-3 border-t border-border" aria-label={t("Phone")} data-testid="connect-phone-scan">
+      <p className="settings-label connect-phone-scan-title flex items-center gap-1 [&_svg]:w-[var(--icon-size-sm)] [&_svg]:h-[var(--icon-size-sm)] [&_svg]:flex-none"><Smartphone aria-hidden="true" />{t("Scan it with the Ovis app on your phone")}</p>
       {children}
     </section>
   );
@@ -88,27 +88,27 @@ export function RelayRoute({ relay, readOnly, phone = false, pairHere = false, s
     try { await request("start"); } catch (reason) { setError(failureText(reason)); }
   };
   return (
-    <div className="connect-phone-relay">
+    <div className="connect-phone-relay flex flex-col gap-3 min-w-0 [&_p]:m-0">
       {!compact && <p className="relay-status" role="status">{statusText(t, status)}</p>}
       {readOnly && <p className="settings-condition" data-testid="relay-owner-help">{t("Only the PC's owner can control the relay, using a direct connection. Open Ovis on the PC or at its direct address.")}</p>}
       {notStarted && <p className="settings-hint relay-error" role="alert">{t("The relay did not start: {message}", { message: status.error })}</p>}
       {notStarted && !readOnly && (
-        <div className="phone-actions">
+        <div className="phone-actions flex gap-2">
           <button type="button" className="btn" disabled={pending} onClick={() => void start()}><RefreshCw aria-hidden="true" />{t("Try again")}</button>
         </div>
       )}
       {pairHere && !readOnly && status.blocked === null && status.phase === "off" && !notStarted && <p className="settings-description">{t("Turn it on with the switch above, then this phone can use it in one tap.")}</p>}
       {pairHere && status.phase === "online" && !readOnly && (
-        <div className="connect-phone-self">
+        <div className="connect-phone-self flex flex-col gap-2">
           <p className="settings-description">{t("Pairs this phone through the relay, so Ovis keeps working away from home.")}</p>
           {sameName !== null && <p className="settings-hint">{t("A device with this phone's name ({name}) is already paired through the relay.", { name: sameName })}</p>}
-          <div className="phone-actions"><button type="button" className="btn btn-primary" disabled={opening} onClick={() => void pairThisPhone()}>{t("Use the relay on this phone")}</button></div>
+          <div className="phone-actions flex gap-2"><button type="button" className="btn btn-primary" disabled={opening} onClick={() => void pairThisPhone()}>{t("Use the relay on this phone")}</button></div>
         </div>
       )}
       {error !== null && <p className="settings-hint relay-error" role="alert">{error}</p>}
       {status.phase === "online" && !readOnly && <RelayPairing phone={phone} compact={compact} qrOnly={qrOnly} onInAccount={onInAccount} {...(onOffer ? { onOffer } : {})} />}
       {!compact && !readOnly && status.blocked !== "serve_only" && (
-        <div className="phone-actions connect-phone-reset">
+        <div className="phone-actions connect-phone-reset flex gap-2 pt-2 border-t border-border">
           <button ref={resetButton} type="button" className="btn btn-ghost" disabled={pending} onClick={() => setConfirmingReset(true)}>{t("Reset relay identity")}</button>
         </div>
       )}
@@ -220,13 +220,13 @@ export function CodeRoute({ pairUrl, startAtOnce, shared, phone = false, compact
   const qrValue = code && pairUrl ? `${pairUrl.replace(/\/$/, "")}/?pair=${code.code}` : null;
   const newCode = <button type="button" className="btn" disabled={busy} aria-busy={busy || undefined} onClick={() => void pair()}><RefreshCw aria-hidden="true" />{t("New code")}</button>;
   if (compact && code === null && !busy && !started.current) return (
-    <div className="connect-phone-code">
-      <div className="phone-actions"><button type="button" className="btn" onClick={() => { started.current = true; void pair(); }}>{t("Get a pairing code")}</button></div>
+    <div className="connect-phone-code flex flex-col gap-3 min-w-0 [&_p]:m-0">
+      <div className="phone-actions flex gap-2"><button type="button" className="btn" onClick={() => { started.current = true; void pair(); }}>{t("Get a pairing code")}</button></div>
       {error !== null && <p className="settings-hint" role="alert">{error}</p>}
     </div>
   );
   if (compact) return (
-    <div className="connect-phone-code" role="status">
+    <div className="connect-phone-code flex flex-col gap-3 min-w-0 [&_p]:m-0" role="status">
       <CompactPair qr={qrValue} qrLabel={code === null ? t("Pairing code") : t("QR code that pairs a phone with code {code}", { code: code.code })}
         code={code?.code ?? null} shown={code === null ? null : spaced} codeLabel={t("Pairing code")} busy={busy}
         qrNote={busy || code !== null ? undefined : t("This code expired.")}
@@ -235,37 +235,37 @@ export function CodeRoute({ pairUrl, startAtOnce, shared, phone = false, compact
     </div>
   );
   return (
-    <div className="connect-phone-code">
+    <div className="connect-phone-code flex flex-col gap-3 min-w-0 [&_p]:m-0">
       {code === null ? (
         <>
           <p className="settings-description">{t("For a phone that can already open this address: on the same Wi-Fi, or through a tunnel or proxy.")}</p>
-          <div className="phone-actions"><button type="button" className="btn btn-primary" disabled={busy} aria-busy={busy || undefined} onClick={() => void pair()}>{t("Get a pairing code")}</button></div>
+          <div className="phone-actions flex gap-2"><button type="button" className="btn btn-primary" disabled={busy} aria-busy={busy || undefined} onClick={() => void pair()}>{t("Get a pairing code")}</button></div>
         </>
       ) : phone ? (
-        <div className="devices-pairing devices-pairing-phone" role="status">
+        <div className="devices-pairing devices-pairing-phone flex flex-col items-start gap-2 p-4 bg-elevated border border-border rounded-md [&_.settings-label]:block [&_.phone-actions]:mt-3" role="status">
           <p className="settings-label">{t("On the other device, enter this code")}</p>
-          <p className="devices-code devices-code-large">{spaced}</p>
+          <p className="devices-code devices-code-large m-0 font-mono text-[length:calc(var(--fs-pairing)*1.25)] font-semibold tracking-[0.12em] text-text-strong">{spaced}</p>
           <p className="settings-description">{t("Open the app's address on that device and enter it.")} {t("Expires in {time}.", { time: left })}</p>
-          {qrValue !== null ? <ShareLink url={qrValue} copyLabel={t("Copy link")}>{newCode}</ShareLink> : <div className="phone-actions">{newCode}</div>}
+          {qrValue !== null ? <ShareLink url={qrValue} copyLabel={t("Copy link")}>{newCode}</ShareLink> : <div className="phone-actions flex gap-2">{newCode}</div>}
           {qrValue !== null && <QrReveal value={qrValue} label={t("QR code that pairs a phone with code {code}", { code: code.code })} hint={t("Scan it with the other device's camera.")} />}
         </div>
       ) : (
-        <div className="devices-pairing" role="status">
+        <div className="devices-pairing flex items-start gap-4 p-4 bg-elevated border border-border rounded-md max-[640px]:flex-col [&_.settings-label]:block [&_.phone-actions]:mt-3" role="status">
           {qrValue !== null && <QrCode value={qrValue} label={t("QR code that pairs a phone with code {code}", { code: code.code })} />}
           <div>
             <p className="settings-label">{t("On the other device, enter this code")}</p>
-            <p className="devices-code">{spaced}</p>
+            <p className="devices-code mt-1 mb-2 mx-0 font-mono text-pairing font-semibold tracking-[0.12em] text-text-strong">{spaced}</p>
             <p className="settings-description">
               {t(qrValue !== null ? "Or scan the QR code: it opens the app with the code filled in." : "Open the app's address on that device and enter it.")} {t("Expires in {time}.", { time: left })}
             </p>
             {qrValue !== null && (
-              <p className="devices-link">
+              <p className="devices-link flex flex-wrap items-center gap-x-2 gap-y-1 mt-2 mb-0 mx-0 font-mono text-xs [overflow-wrap:anywhere] [&_a]:text-accent">
                 <span className="settings-description">{t("Or send this link to it:")}</span>
                 <a ref={linkRef} href={qrValue}>{qrValue}</a>
                 <button type="button" className="btn btn-ghost" onClick={() => void copyText(qrValue, linkRef.current).then((ok) => { if (ok) { setCopied(true); window.setTimeout(() => setCopied(false), 1600); } })}>{t(copied ? "Copied" : "Copy")}</button>
               </p>
             )}
-            <div className="phone-actions">{newCode}</div>
+            <div className="phone-actions flex gap-2">{newCode}</div>
           </div>
         </div>
       )}

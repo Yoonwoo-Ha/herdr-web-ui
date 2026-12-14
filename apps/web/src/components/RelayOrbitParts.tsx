@@ -52,24 +52,24 @@ export function orbitNothing(t: Translate, devices: readonly PairedDevice[] | nu
 export function OrbitLegend() {
   const t = useT();
   return (
-    <div className="relay-orbit-legend">
-      <span className="relay-orbit-legend-item">
-        <span className="relay-orbit-legend-line" aria-hidden="true" />
+    <div className="relay-orbit-legend inline-flex flex-wrap items-center gap-3">
+      <span className="relay-orbit-legend-item inline-flex items-center gap-1">
+        <span className="relay-orbit-legend-line w-4 h-0 border-t-2 border-status-done" aria-hidden="true" />
         {t("Direct")}
       </span>
-      <span className="relay-orbit-legend-item">
-        <span className="relay-orbit-legend-line is-relay" aria-hidden="true" />
+      <span className="relay-orbit-legend-item inline-flex items-center gap-1">
+        <span className="relay-orbit-legend-line is-relay w-4 h-0 border-t-2 border-dashed border-accent" aria-hidden="true" />
         {t("Relay")}
       </span>
-      <span className="relay-orbit-legend-item">
-        <span className="relay-orbit-legend-line is-ssh" aria-hidden="true" />
+      <span className="relay-orbit-legend-item inline-flex items-center gap-1">
+        <span className="relay-orbit-legend-line is-ssh w-4 h-0 border-t-2 border-status-working rounded-pill shadow-[0_0_0_2px_color-mix(in_srgb,var(--status-working)_22%,transparent)]" aria-hidden="true" />
         SSH
       </span>
-      <span className="relay-orbit-legend-item">
+      <span className="relay-orbit-legend-item inline-flex items-center gap-1">
         <StatusDot state="ready" size="inline" />
         {t("Connected")}
       </span>
-      <span className="relay-orbit-legend-item">
+      <span className="relay-orbit-legend-item inline-flex items-center gap-1">
         <StatusDot state="offline" size="inline" />
         {t("Offline")}
       </span>

@@ -14,12 +14,12 @@ export function DevicePairedNotice({ events, onOpen, onDismiss }: { events: read
   return <>{events.map((event) => {
     const time = new Date(event.enrolled_at).toLocaleTimeString(currentLocale(), { hour: "2-digit", minute: "2-digit" });
     return (
-      <div key={event.event_id} className="update-notice is-paired" role="status" data-testid="device-paired-notice">
+      <div key={event.event_id} className="update-notice is-paired [&>svg]:flex-none [&>svg]:w-[var(--icon-size)] [&>svg]:h-[var(--icon-size)] [&>svg]:text-accent" role="status" data-testid="device-paired-notice">
         <Smartphone aria-hidden="true" />
         <span>{event.approved_by
           ? t("A new device joined at {time}: {name}, approved on {approver}. If that was not you, revoke it.", { time, name: event.label, approver: event.approved_by.label })
           : t("A new device was paired at {time}: {name}. If that was not you, revoke it.", { time, name: event.label })}</span>
-        <div className="device-paired-actions">
+        <div className="device-paired-actions flex flex-none items-center gap-2 ms-auto">
           <button type="button" className="btn" onClick={() => onOpen(event)}>{t("Connect devices")}</button>
           <button type="button" className="icon-button update-notice-dismiss" aria-label={t("Dismiss")} title={t("Dismiss")} onClick={() => onDismiss(event)}><X /></button>
         </div>
@@ -41,10 +41,10 @@ export function DeviceRemovedNotice({ events, onDismiss }: { events: readonly De
       : event.by === "pc" ? t("{name} was revoked on this PC at {time}.", { name: event.label, time })
       : t("{name} was removed from this PC at {time}, by {by}.", { name: event.label, time, by: event.by.label });
     return (
-      <div key={event.event_id} className="update-notice is-paired" role="status" data-testid="device-removed-notice">
+      <div key={event.event_id} className="update-notice is-paired [&>svg]:flex-none [&>svg]:w-[var(--icon-size)] [&>svg]:h-[var(--icon-size)] [&>svg]:text-accent" role="status" data-testid="device-removed-notice">
         <SmartphoneNfc aria-hidden="true" />
         <span>{text}</span>
-        <div className="device-paired-actions">
+        <div className="device-paired-actions flex flex-none items-center gap-2 ms-auto">
           <button type="button" className="icon-button update-notice-dismiss" aria-label={t("Dismiss")} title={t("Dismiss")} onClick={() => onDismiss(event)}><X /></button>
         </div>
       </div>

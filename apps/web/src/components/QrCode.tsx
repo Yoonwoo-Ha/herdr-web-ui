@@ -1,8 +1,6 @@
 import { useMemo } from "react";
 import qrcode from "qrcode-generator";
 
-import "./QrCode.css";
-
 const QUIET_ZONE = 4;
 
 /**
@@ -23,7 +21,7 @@ export function QrCode({ value, label, size = 168 }: { value: string; label: str
     return { path: d, cells: count + QUIET_ZONE * 2 };
   }, [value]);
   return (
-    <svg className="qr" viewBox={`0 0 ${cells} ${cells}`} width={size} height={size} role="img" aria-label={label} shapeRendering="crispEdges">
+    <svg className="qr block flex-none rounded-md" viewBox={`0 0 ${cells} ${cells}`} width={size} height={size} role="img" aria-label={label} shapeRendering="crispEdges">
       <rect width={cells} height={cells} fill="#ffffff" />
       <path d={path} fill="#000000" />
     </svg>

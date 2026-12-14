@@ -258,7 +258,7 @@ const opener = () => document.querySelector<HTMLButtonElement>('[data-testid="re
 const dialog = () => document.querySelector<HTMLElement>('[data-testid="relay-orbit-fullscreen"]');
 /** Presses the map's button and waits, as the map does, for the drawing's chunk. */
 const openMap = () => act(async () => { opener()!.click(); await RelayOrbitDialog.preload(); });
-const closeMap = () => act(async () => { window.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }) as unknown as Event); });
+const closeMap = () => act(async () => { (document.activeElement ?? document.body).dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }) as unknown as Event); });
 const nodes = (within: ParentNode | null = card()) => [...(within?.querySelectorAll<SVGGElement>("[data-orbit-node]") ?? [])];
 const node = (id: string) => document.querySelector<SVGGElement>(`[data-orbit-node="${id}"]`)!;
 const pick = (id: string) => act(async () => { node(id).dispatchEvent(new page.window.MouseEvent("click", { bubbles: true }) as unknown as Event); });

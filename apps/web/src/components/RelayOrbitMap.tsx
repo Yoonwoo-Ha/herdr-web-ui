@@ -4,8 +4,6 @@ import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useRef, 
 import { flushSync } from "react-dom";
 import { Maximize2 } from "lucide-react";
 
-import "./RelayOrbitMap.css";
-
 import type { PairedDevice } from "../../../../packages/protocol/access.ts";
 import type { Machine } from "../../../../packages/protocol/machines.ts";
 import type { RelayStatus } from "../../../../packages/protocol/protocol.ts";
@@ -153,7 +151,7 @@ function useMapDialog(onShowList: RelayOrbitMapProps["onShowList"]) {
 function StageFailed() {
   const t = useT();
   return (
-    <div className="relay-orbit-stage is-failed" role="alert">
+    <div className="relay-orbit-stage is-failed relative flex flex-col flex-1 min-w-0 min-h-0 overflow-clip bg-surface-raised items-center justify-center gap-3 p-4 text-center [&>*]:relative [&>*]:m-0 before:content-[''] before:absolute before:inset-0 before:pointer-events-none before:[background:radial-gradient(circle_at_50%_50%,color-mix(in_srgb,var(--accent)_6%,transparent),transparent_48%)]" role="alert">
       <p className="settings-hint">{t("Ovis could not load. Check your connection, then try again.")}</p>
       <button type="button" className="btn" onClick={() => window.location.reload()}>{t("Reload app")}</button>
     </div>
@@ -175,22 +173,22 @@ function OrbitCard({ machines, devices, accountDevices, relayStatus, watching, g
   const [shown, setShown] = useState<OrbitCounts | null>(null);
   return (
     <SettingsGroup title={t("Connection map")} section="connection-map">
-      <div className="relay-orbit-card" data-testid="relay-orbit-map">
-        <div className="relay-orbit-head">
+      <div className="relay-orbit-card [--orbit-stage:calc(var(--space-8)*10)] flex flex-col min-w-0 overflow-clip rounded-[calc(var(--radius-lg)-var(--hairline))] [&>.relay-orbit-stage]:flex-none [&>.relay-orbit-stage]:h-[var(--orbit-stage)]" data-testid="relay-orbit-map">
+        <div className="relay-orbit-head flex items-center justify-between gap-x-3 gap-y-2 py-2 px-3 border-b border-border bg-panel">
           {/* one line whatever it says: the head is as tall before the devices are read as after */}
-          <span className="relay-orbit-summary">{orbitSummary(t, list, shown ?? orbitCounts(orbitInventory(machines, list ?? NO_DEVICES, links, { accountDevices, read: pcLinks }), rowOf))}</span>
-          <div className="relay-orbit-actions">
+          <span className="relay-orbit-summary min-w-0 overflow-hidden text-xs text-text-dim text-ellipsis whitespace-nowrap">{orbitSummary(t, list, shown ?? orbitCounts(orbitInventory(machines, list ?? NO_DEVICES, links, { accountDevices, read: pcLinks }), rowOf))}</span>
+          <div className="relay-orbit-actions inline-flex flex-none items-center gap-2 ml-auto">
             <button ref={opener} type="button" className="icon-button" aria-label={t("Open map")} title={t("Open map")} aria-haspopup="dialog" aria-expanded={open} disabled={map === "failed"} data-testid="relay-orbit-open" onClick={openMap}>
               <Maximize2 aria-hidden="true" />
             </button>
           </div>
         </div>
         <RenderBoundary resetKey={null} fallback={() => <StageFailed />}>
-          <Suspense fallback={<div className="relay-orbit-stage" aria-busy="true" />}>
+          <Suspense fallback={<div className="relay-orbit-stage relative flex flex-col flex-1 min-w-0 min-h-0 overflow-clip bg-surface-raised before:content-[''] before:absolute before:inset-0 before:pointer-events-none before:[background:radial-gradient(circle_at_50%_50%,color-mix(in_srgb,var(--accent)_6%,transparent),transparent_48%)]" aria-busy="true" />}>
             <RelayOrbitStage {...drawn} covered={open} onShowList={onShowList} onDrawn={setShown} />
           </Suspense>
         </RenderBoundary>
-        <div className="relay-orbit-footer"><OrbitLegend /></div>
+        <div className="relay-orbit-footer flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2 px-3 border-t border-border bg-panel text-2xs text-text-dim"><OrbitLegend /></div>
       </div>
       {open && <RelayOrbitDialog {...drawn} onClose={close} onShowList={showList} />}
     </SettingsGroup>

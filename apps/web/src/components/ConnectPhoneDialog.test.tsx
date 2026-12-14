@@ -275,8 +275,8 @@ describe("Connect a phone on a phone", () => {
     await mount(<CodeRoute pairUrl="https://workstation.example.ts.net" startAtOnce phone />);
     expect(requests).toContain("/api/devices/pair/start");
     expect(qrCodes()).toHaveLength(0);
-    const code = all('p[class*="devices-code"]');
-    expect(code.map((node) => [node.className, text(node)])).toEqual([["devices-code devices-code-large", "482 913"]]);
+    const code = all("p.devices-code");
+    expect(code.map((node) => [node.classList.contains("devices-code-large"), text(node)])).toEqual([[true, "482 913"]]);
     await act(async () => { button("Show QR code").click(); });
     expect(qrCodes()).toHaveLength(1);
   });
@@ -305,7 +305,7 @@ describe("Connect a phone on a phone", () => {
     expect(starts()).toBe(1);
     // with no address, the code stands alone: no QR code and no empty box beside it
     expect(qrCodes()).toHaveLength(0);
-    expect(all('[class="compact-pair-qr-empty"]')).toHaveLength(0);
+    expect(all(".compact-pair-qr-empty")).toHaveLength(0);
   });
 
   it("keeps the desktop's pairing code QR code up front", async () => {
@@ -582,10 +582,10 @@ describe("Connect a phone on a phone", () => {
     const served = { kind: "served", url: "https://workstation.example.ts.net" } as const;
     await page.render(<SettingsProvider><ConnectPhoneDialog asked="tailscale" plan={served} tailscale={served} pairUrl={served.url} relay={{ ...relayState(), unsupported: true }} readOnly={false} closesGate={false} canPair
         signedIn={false} joinBySignIn={false} account={null} onAddPc={() => {}} machines={[]} onConnectMachine={() => {}} onClose={() => {}} /></SettingsProvider>);
-    await until(() => all('[class="connect-found-row"]').length > 0, "the tailnet PCs");
+    await until(() => all(".connect-found-row").length > 0, "the tailnet PCs");
     const panel = one('div[data-tab-panel="tailscale"]');
     // what a phone scans, the six digits and the typed PC each have one place, and it is not this tab
-    expect([qrCodes(panel).length, all('[class="compact-pair-code"]', panel).length, inputs(panel).length]).toEqual([0, 0, 0]);
+    expect([qrCodes(panel).length, all(".compact-pair-code", panel).length, inputs(panel).length]).toEqual([0, 0, 0]);
     expect(requests).not.toContain("/api/devices/pair/start");
     const body = one('div[class*="connect-phone-body"]');
     expect(all("[data-tab]", body)).toHaveLength(0);
@@ -601,22 +601,22 @@ describe("Connect a phone on a phone", () => {
       <ConnectPhoneDialog asked="relay" plan={served} tailscale={served} pairUrl={served.url} relay={relayState()} readOnly={false} closesGate={false} canPair
         signedIn={false} joinBySignIn={false} account={null} onAddPc={() => {}} machines={machines} onConnectMachine={() => {}} onClose={() => {}} addsOverSsh={addsOverSsh} accountPcs={[]} />
     );
-    const lists = () => all('section[class="connect-reachable"]');
+    const lists = () => all("section.connect-reachable");
     await page.render(<SettingsProvider>{dialog(false)}</SettingsProvider>);
     await until(() => all('[data-tab-panel="relay"]').length > 0, "the relay tab");
     for (let flush = 0; flush < 4; flush += 1) await act(async () => {});
     expect(lists()).toHaveLength(0);
     expect(all('[data-testid="pair-with-code"]', one('div[data-tab-panel="relay"]')).length).toBeGreaterThan(0);
     await page.render(<SettingsProvider>{dialog(true)}</SettingsProvider>);
-    await until(() => lists().length === 1 && all('[class="connect-found-row"]', lists()[0]!).length > 0, "the relay tab's list");
+    await until(() => lists().length === 1 && all(".connect-found-row", lists()[0]!).length > 0, "the relay tab's list");
     const panel = one('div[data-tab-panel="relay"]');
     // under what the tab showed before, the phone's QR code first; its code is the tab's one code, so no Pair with a code
     const last = panel.lastElementChild;
-    const list = 'section[class="connect-reachable"]';
+    const list = "section.connect-reachable";
     expect(last ? [last, ...all(list, last)].filter((part) => part.matches(list)) : []).toHaveLength(1);
     expect(all('[data-testid="pair-with-code"]', panel)).toHaveLength(0);
     expect(qrCodes(panel).length).toBeGreaterThan(0);
-    expect(all('div[data-tab-panel="tailscale"] [class="connect-reachable"]')).toHaveLength(0);
+    expect(all('div[data-tab-panel="tailscale"] .connect-reachable')).toHaveLength(0);
   });
 
   describe("the Tailscale tab's step, one press each and never a terminal step until a serve is refused", () => {
@@ -738,7 +738,7 @@ describe("Connect a phone on a phone", () => {
       expect(all('[data-testid="pair-with-code"]', panel()).length).toBe(0);
       // the https address takes that PC's code (#4264), behind the link
       const link = () => matchingButton("Add by address", panel());
-      expect(link().className).toBe("connect-address-link");
+      expect(link().classList.contains("connect-address-link")).toBe(true);
       expect(link().getAttribute("aria-expanded")).toBe("false");
       await act(async () => { link().click(); });
       expect(link().getAttribute("aria-expanded")).toBe("true");
@@ -919,10 +919,10 @@ describe("Connect a phone on a phone", () => {
     const added: (AddPcPreset | undefined)[] = [];
     await mount(<Tailscale machines={[]} onAddPc={(preset) => { added.push(preset); }} />);
     await flushReads();
-    const row = all('[class="connect-found-row"]').find((node) => text(node).includes("old-desktop"))!;
-    expect(text(one('[class="connect-found-name"]', row))).toBe("old-desktop");
+    const row = all(".connect-found-row").find((node) => text(node).includes("old-desktop"))!;
+    expect(text(one(".connect-found-name", row))).toBe("old-desktop");
     // what Connect opens, the IP alias, before the press
-    expect(text(one('[class="connect-found-detail"]', row))).toBe("100.123.228.51 · old-desktop.tail.ts.net");
+    expect(text(one(".connect-found-detail", row))).toBe("100.123.228.51 · old-desktop.tail.ts.net");
     await act(async () => { one<HTMLButtonElement>('[aria-label="Connect old-desktop"]').click(); });
     expect(added).toEqual([{ destination: "100.123.228.51", name: "old-desktop" }]);
   });
@@ -968,10 +968,10 @@ describe("Connect a phone on a phone", () => {
     const added: (AddPcPreset | undefined)[] = [];
     await mount(<Tailscale machines={[]} onAddPc={(preset) => { added.push(preset); }} />);
     await flushReads();
-    const rows = all('[class="connect-found-row"]');
-    expect(rows.map((row) => text(one('[class="connect-found-name"]', row)))).toEqual(["winvm", "macbookpro"]);
-    expect(one("ul").className).toBe("connect-found-list connect-reach-list");
-    expect(all('[class="connect-found-detail"] wbr', rows[1]!).length).toBeGreaterThan(2);
+    const rows = all(".connect-found-row");
+    expect(rows.map((row) => text(one(".connect-found-name", row)))).toEqual(["winvm", "macbookpro"]);
+    expect(one("ul").matches(".connect-found-list.connect-reach-list")).toBe(true);
+    expect(all(".connect-found-detail wbr", rows[1]!).length).toBeGreaterThan(2);
     await act(async () => { one<HTMLButtonElement>('[aria-label="Connect macbookpro"]').click(); });
     expect(added).toEqual([{ destination: "mymac", name: "macbookpro" }]);
     // added under either alias, the one row says so
@@ -991,16 +991,16 @@ describe("Connect a phone on a phone", () => {
     const added: (AddPcPreset | undefined)[] = [];
     await mount(<Reachable machines={[]} accountPcs={new Set(["srv_winvm"])} onAddPc={(preset) => { added.push(preset); }} />);
     await flushReads();
-    const rows = all('[class="connect-found-row"]');
-    const cell = (row: Element, className: string) => text(one(`[class="${className}"]`, row));
+    const rows = all(".connect-found-row");
+    const cell = (row: Element, className: string) => text(one(`.${className}`, row));
     expect(rows.map((row) => [cell(row, "connect-found-name"), cell(row, "connect-found-detail")])).toEqual([
       ["nuc12", "SSH config · rise@100.127.218.1"],
       ["winvm", "Tailscale · winvm.tail.ts.net"],
       ["macbookpro", "Tailscale · mymac · me@macbookpro.tail.ts.net"],
     ]);
     // what each row opens is its second line, whole, breaking after its dots rather than cut, in both tabs' lists
-    expect(one("ul").className).toBe("connect-found-list connect-reach-list");
-    expect(all('[class="connect-found-detail"] wbr', rows[2]!).length).toBeGreaterThan(2);
+    expect(one("ul").matches(".connect-found-list.connect-reach-list")).toBe(true);
+    expect(all(".connect-found-detail wbr", rows[2]!).length).toBeGreaterThan(2);
     // a PC whose relay ID is the account's is in it: nothing to add
     expect(text(rows[1]!)).toContain("In your account");
     expect(all<HTMLButtonElement>('[aria-label="Add winvm"]')).toHaveLength(0);
@@ -1028,8 +1028,8 @@ describe("Connect a phone on a phone", () => {
     const added: (AddPcPreset | undefined)[] = [];
     await mount(<Reachable machines={[]} accountPcs={new Set()} onAddPc={(preset) => { added.push(preset); }} />);
     await flushReads();
-    const rows = all('[class="connect-found-row"]');
-    expect(rows.map((row) => text(one('[class="connect-found-detail"]', row)))).toEqual(["SSH config · rise@100.127.218.1", "Tailscale · winvm.tail.ts.net", "Tailscale · rise@winvm.tail.ts.net:2222"]);
+    const rows = all(".connect-found-row");
+    expect(rows.map((row) => text(one(".connect-found-detail", row)))).toEqual(["SSH config · rise@100.127.218.1", "Tailscale · winvm.tail.ts.net", "Tailscale · rise@winvm.tail.ts.net:2222"]);
     await act(async () => { one<HTMLButtonElement>('[aria-label="Add winvm"]').click(); });
     await act(async () => { one<HTMLButtonElement>('[aria-label="Add winvm-wsl"]').click(); });
     expect(added).toEqual([{ destination: "winvm.tail.ts.net", name: "winvm" }, { destination: "winvm-wsl", name: "winvm-wsl" }]);
@@ -1039,7 +1039,7 @@ describe("Connect a phone on a phone", () => {
     tailnetOutdated = true;
     await mount(<Reachable machines={[ssh("nuc12")]} accountPcs={new Set()} onAddPc={() => undefined} />);
     await flushReads();
-    const rows = all('[class="connect-found-row"]');
+    const rows = all(".connect-found-row");
     expect(rows.map((row) => row.getAttribute("data-reachable-state"))).toEqual(["added", "outdated"]);
     expect(text(rows[0]!)).toContain("Added");
     expect(text(rows[1]!)).toContain("Update Ovis on that PC to 0.5 first.");
@@ -1052,7 +1052,7 @@ describe("Connect a phone on a phone", () => {
     const added: (AddPcPreset | undefined)[] = [];
     await mount(<Reachable machines={[ssh("nuc12", { server_id: "srv_nuc" })]} accountPcs={new Set()} onAddPc={(preset) => { added.push(preset); }} />);
     await flushReads();
-    const rows = all('[class="connect-found-row"]');
+    const rows = all(".connect-found-row");
     expect(rows[0]!.getAttribute("data-reachable-state")).toBe("open");
     await act(async () => { one<HTMLButtonElement>('[aria-label="Add nuc12"]').click(); });
     expect(added).toEqual([{ destination: "nuc12", name: "nuc12", machine_id: "nuc12" }]);
@@ -1513,12 +1513,12 @@ describe("the relay tab's QR code behind a press", () => {
     // joins it there; nothing that admits a device by itself is made as the tab opens
     expect(qrCodes(scan()).map(drawnModules)).toEqual([qrModules(`${new URL(ONLINE.app).origin}/s/${SERVER_ID}/#sign-in=github`)]);
     expect(minted()).toEqual([]);
-    expect(all('[class="compact-pair-code"]', scan())).toHaveLength(0);
+    expect(all(".compact-pair-code", scan())).toHaveLength(0);
     // beside it, the six digits a device types where this PC's address opens, made only by a press of the person here
     await act(async () => { matchingButton("Get a pairing code", scan()).click(); });
     await flush();
     expect(minted()).toEqual(["/api/devices/pair/start"]);
-    expect(text(one('[class="compact-pair-code"]', scan()))).toBe("246 813");
+    expect(text(one(".compact-pair-code", scan()))).toBe("246 813");
     expect(all<HTMLButtonElement>("button", scan()).map((node) => text(node).trim())).toEqual(["Refresh", "Copy"]);
     expect(qrCodes()).toHaveLength(1);
     const parts = [...section().children];
@@ -1560,7 +1560,7 @@ describe("the relay tab's QR code behind a press", () => {
       await flush();
     };
     const relayPanel = () => one('div[data-tab-panel="relay"]');
-    const digits = () => all('[class="compact-pair-code"]', relayPanel()).map(text);
+    const digits = () => all(".compact-pair-code", relayPanel()).map(text);
     const getCode = () => all<HTMLButtonElement>("button", relayPanel()).filter((node) => text(node).trim() === "Get a pairing code");
     /** what the setup guide's relay QR code does when its offer comes (RelayPanel announceFromRelay): the PC's pending code */
     const guideOffer = async (code: string) => { await act(async () => { announcePairingCode({ code, expires_at: new Date(Date.now() + 600_000).toISOString() }); }); await flush(); };

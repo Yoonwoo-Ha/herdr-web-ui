@@ -1,8 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type MutableRefObject } from "react";
-import { createPortal } from "react-dom";
 import { Check, RefreshCw, X } from "lucide-react";
 
-import "./PendingKeys.css";
 import "./ConnectPhoneDialog.css";
 import "./DevicesPanel.css";
 import { ADDRESS_PC_FAILURES, type AddressPcFailure, type Machine } from "../../../../packages/protocol/machines.ts";
@@ -18,8 +16,6 @@ import { tailscalePlan, type PhonePlan } from "../lib/phone.ts";
 import { reachablePcs, reachableState, savedAt, type ReachableFacts, type ReachablePc, type ReachableState } from "../lib/reachablePcs.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
-import { useSheetSwipe } from "../lib/sheets.ts";
-import { nativeModalOver, useFocusTrap } from "../lib/useFocusTrap.ts";
 import { inRelayShell, type RelayState } from "../lib/useRelay.ts";
 import type { PortalStatus, RemoteAccess } from "../../../../packages/protocol/protocol.ts";
 import { CommandToCopy } from "./CommandToCopy.tsx";
@@ -31,6 +27,7 @@ import { PortalPanel } from "./PortalPanel.tsx";
 import { usePortal } from "../lib/portal.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
 import { TOUCH_QUERY, type SharedCode, CodeRoute } from "./ConnectPhoneParts.tsx";
+import { UiDialog, UiDialogBody, UiDialogHeader } from "./ui/Dialog.tsx";
 
 /**
  * The ways to connect are the tabs (the relay, Tailscale, a typed address): each adds a PC its own way. What a phone
@@ -138,21 +135,7 @@ export interface ConnectPhoneDialogProps {
 export function ConnectPhoneDialog({ asked = null, plan: givenPlan, tailscale: givenTailscale = givenPlan, platform: givenPlatform, pairUrl, relay, readOnly, closesGate, canPair, signedIn, accountId = null, provider = null, joinBySignIn, account, onAddPc, machines, onConnectMachine, addsOverSsh = false, accountPcs, pcAddFromAccount, onAccountSetup, onPairingHeld, onRevokedAll, onClose }: ConnectPhoneDialogProps) {
   const t = useT();
   const id = useId();
-  const surface = useFocusTrap<HTMLDivElement>(true);
-  useSheetSwipe(surface, onClose);
   usePhoneSheetBack(() => { onClose(); }, true, true);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      if (surface.current === null) return;
-      if (event.key !== "Escape" || event.isComposing || nativeModalOver(surface.current)) return;
-      if (document.querySelector('[role="alertdialog"]') !== null) return;
-      event.stopPropagation();
-      event.preventDefault();
-      onClose();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose, surface]);
 
   const phone = useMediaQuery(PHONE_QUERY);
   const touch = useMediaQuery(TOUCH_QUERY);
@@ -194,40 +177,46 @@ export function ConnectPhoneDialog({ asked = null, plan: givenPlan, tailscale: g
   const pairByCode = local.code && <PairByCode shared={sharedCode} phone={phone} />;
   useTailscaleWatch(!waiting && ((tab === "tailscale" && tailnetStep !== null) || (tab === null && local.tailscaleStep !== null)), setFresh);
 
-  return createPortal(
+  return (
     <SettingsQuery.Provider value={[]}>
-    <div className="modal-scrim" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <div ref={surface} className="modal connect-phone-dialog" role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} tabIndex={-1}>
-        <header className="modal-header">
-          <h1 className="modal-title" id={`${id}-title`} tabIndex={-1}>{t("Add a connection")}</h1>
+      <UiDialog
+        open
+        onClose={onClose}
+        manageBack={false}
+        zIndex="z-[calc(var(--z-modal)+3)]"
+        aria-labelledby={`${id}-title`}
+        className="connect-phone-dialog w-[min(100%,520px)] max-[640px]:w-full min-[641px]:max-h-[min(calc(100dvh-2*var(--space-4)),var(--dialog-max-h))] focus:outline-none"
+      >
+        <UiDialogHeader>
+          <h1 className="modal-title m-0 flex-1 text-lg font-semibold text-text-strong" id={`${id}-title`} tabIndex={-1}>{t("Add a connection")}</h1>
           <button type="button" className="icon-button" aria-label={t("Close")} onClick={onClose}><X aria-hidden="true" /></button>
-        </header>
+        </UiDialogHeader>
         {/* the tabs stay put above the body, which scrolls: a long tab (many PCs) never takes them out of reach */}
         {tabs.length > 0 && (
-          <div className="connect-tabs-bar">
-            <div className="segmented connect-tabs" role="group" aria-label={t("How to connect")}>
+          <div className="connect-tabs-bar flex flex-col flex-none pt-4 px-5 pb-0">
+            <div className="segmented connect-tabs self-stretch min-w-0 [&>button]:flex-1" role="group" aria-label={t("How to connect")}>
               {tabs.map((way) => <button key={way} type="button" aria-pressed={tab === way} data-tab={way} onClick={() => setChosen(way)}>{label[way]}</button>)}
             </div>
           </div>
         )}
-        <div className="modal-body connect-phone-body">
+        <UiDialogBody className="connect-phone-body flex flex-col gap-4 overflow-y-auto [&>*]:shrink-0">
           {waiting && <p className="settings-hint" role="status" data-testid="connect-pending">{t("Loading…")}</p>}
           {tab === null && !waiting && <LocalWay pairUrl={pairUrl} readOnly={readOnly} local={local} phone={phone} platform={platform} onAccess={setFresh} />}
           {opened.current.has("tailscale") && tabs.includes("tailscale") && (
-            <div className="connect-tab" data-tab-panel="tailscale" hidden={tab !== "tailscale"}>
-              {tailnetStep !== null && <div className="connect-tailscale-step" data-tailscale={tailnetStep.kind}><TailscaleStep step={tailnetStep} platform={platform} onAccess={setFresh} /></div>}
+            <div className="connect-tab flex flex-col gap-3 min-w-0 [&_p]:m-0 [&[hidden]]:hidden" data-tab-panel="tailscale" hidden={tab !== "tailscale"}>
+              {tailnetStep !== null && <div className="connect-tailscale-step flex flex-col gap-2 pb-3 border-b border-border" data-tailscale={tailnetStep.kind}><TailscaleStep step={tailnetStep} platform={platform} onAccess={setFresh} /></div>}
               <TailscaleTab found={found} onAddPc={onAddPc!} />
             </div>
           )}
           {opened.current.has("ssh") && tabs.includes("ssh") && (
-            <div className="connect-tab" data-tab-panel="ssh" hidden={tab !== "ssh"}>
+            <div className="connect-tab flex flex-col gap-3 min-w-0 [&_p]:m-0 [&[hidden]]:hidden" data-tab-panel="ssh" hidden={tab !== "ssh"}>
               <SshTab found={found} machines={machines} onAddPc={onAddPc!} onConnectMachine={onConnectMachine} />
               {codeTab === "ssh" && pairByCode}
               {portal?.supported === true && <PortalRow readOnly={readOnly} status={portal} />}
             </div>
           )}
           {opened.current.has("relay") && tabs.includes("relay") && (
-            <div className="connect-tab" data-tab-panel="relay" hidden={tab !== "relay"}>
+            <div className="connect-tab flex flex-col gap-3 min-w-0 [&_p]:m-0 [&[hidden]]:hidden" data-tab-panel="relay" hidden={tab !== "relay"}>
               <RelayTab relay={relay} closesGate={closesGate} signedIn={signedIn} accountId={accountId} provider={provider} joinBySignIn={joinBySignIn} account={account} phone={phone}
                 pcAddFromAccount={pcAddFromAccount} onAccountSetup={onAccountSetup}
                 active={tab === "relay"} onPairingHeld={onPairingHeld} onRevokedAll={onRevokedAll} machines={machines} onConnectMachine={onConnectMachine} addsOverSsh={addsOverSsh && tabs.includes("tailscale")} pairShared={sharedCode} />
@@ -235,11 +224,9 @@ export function ConnectPhoneDialog({ asked = null, plan: givenPlan, tailscale: g
               {addsOverSsh && tabs.includes("tailscale") && <ReachablePcList found={found} accountPcs={inAccount} onAddPc={onAddPc!} />}
             </div>
           )}
-        </div>
-      </div>
-    </div>
-    </SettingsQuery.Provider>,
-    document.body,
+        </UiDialogBody>
+      </UiDialog>
+    </SettingsQuery.Provider>
   );
 }
 
@@ -306,7 +293,7 @@ function FoundPcsTrouble({ failed, withheld, retry }: { failed: boolean; withhel
   return (
     <>
       {failed && (
-        <div className="connect-found-failed" role="alert">
+        <div className="connect-found-failed flex items-center gap-2" role="alert">
           <p className="settings-hint">{t("The PCs this PC knows could not be read.")}</p>
           <button type="button" className="btn" onClick={retry}><RefreshCw aria-hidden="true" />{t("Try again")}</button>
         </div>
@@ -329,17 +316,17 @@ export function TailscaleTab({ found: { rows, unread, failed, withheld, rowState
       <p className="settings-description">{t("The PCs of this Tailscale login. Connect goes over SSH, with nothing to install there.")}</p>
       {pcs === null ? <p className="settings-hint" role="status">{t("Looking for PCs…")}</p>
         : pcs.length > 0 ? (
-          <div className="connect-found">
-            <ul className="connect-found-list connect-reach-list">
+          <div className="connect-found flex flex-col gap-2">
+            <ul className="connect-found-list connect-reach-list flex flex-col m-0 p-0 list-none">
               {pcs.map((pc) => {
                 const state = rowState(pc);
                 return (
-                  <li key={pc.key} className="connect-found-row">
-                    <span className="connect-found-name">{pc.name}</span>
-                    <span className="connect-found-detail">{atDots(pc.address)}</span>
-                    {state === "added" ? <span className="connect-found-added"><Check aria-hidden="true" />{t("Added")}</span>
-                      : state === "outdated" ? <span className="settings-hint">{t("Update Ovis on that PC to 0.5 first.")}</span>
-                      : <button type="button" className="btn" disabled={state === "waiting"} aria-label={`${t("Connect")} ${pc.name}`} onClick={() => onAddPc({ destination: pc.destination, name: pc.name })}>{t("Connect")}</button>}
+                  <li key={pc.key} className="connect-found-row grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 min-h-[var(--row-h)] py-2">
+                    <span className="connect-found-name col-start-1 row-start-1 min-w-0 text-text-strong font-medium [overflow-wrap:anywhere]">{pc.name}</span>
+                    <span className="connect-found-detail col-span-2 row-start-2 min-w-0 text-text-dim text-sm overflow-visible [text-overflow:clip] whitespace-normal break-words">{atDots(pc.address)}</span>
+                    {state === "added" ? <span className="connect-found-added col-start-2 row-start-1 justify-self-end ms-0 inline-flex flex-none items-center gap-1 text-status-done text-sm [&_svg]:w-[14px] [&_svg]:h-[14px]"><Check aria-hidden="true" />{t("Added")}</span>
+                      : state === "outdated" ? <span className="settings-hint col-start-2 row-start-1 justify-self-end ms-0 max-w-[16em] text-end">{t("Update Ovis on that PC to 0.5 first.")}</span>
+                      : <button type="button" className="btn col-start-2 row-start-1 justify-self-end ms-0" disabled={state === "waiting"} aria-label={`${t("Connect")} ${pc.name}`} onClick={() => onAddPc({ destination: pc.destination, name: pc.name })}>{t("Connect")}</button>}
                   </li>
                 );
               })}
@@ -375,32 +362,32 @@ export function ReachablePcList({ found: { rows, failed, withheld, rowState, sav
     onAddPc({ destination: host });
   };
   return (
-    <section className="connect-reachable">
+    <section className="connect-reachable flex flex-col gap-3 pt-3 border-t border-border">
       <p className="settings-description">{t("Other PCs this PC can reach. Add goes in over SSH, installs Ovis there if it is missing, and adds it to your account.")}</p>
       {rows === null ? <p className="settings-hint" role="status">{t("Looking for PCs…")}</p>
         : rows.length > 0 && (
-          <ul className="connect-found-list connect-reach-list">
+          <ul className="connect-found-list connect-reach-list flex flex-col m-0 p-0 list-none">
             {rows.map((pc) => {
               const state = rowState(pc, accountPcs);
               // a PC saved here that is not in the account is added on that same PC, never as a second one
               const here = state === "open" ? saved(pc) : undefined;
               return (
-                <li key={pc.key} className="connect-found-row" data-reachable-state={state}>
-                  <span className="connect-found-name">{pc.name}</span>
-                  <span className="connect-found-detail">{way[pc.way]} · {atDots(pc.address)}</span>
-                  {state === "in-account" ? <span className="connect-found-added"><Check aria-hidden="true" />{t("In your account")}</span>
-                    : state === "added" ? <span className="connect-found-added"><Check aria-hidden="true" />{t("Added")}</span>
-                    : state === "outdated" ? <span className="settings-hint">{t("Update Ovis on that PC to 0.5 first.")}</span>
-                    : <button type="button" className="btn" disabled={state === "waiting"} aria-label={`${t("Add")} ${pc.name}`} onClick={() => onAddPc({ destination: pc.destination, name: pc.name, ...(here === undefined ? {} : { machine_id: here.id }) })}>{t("Add")}</button>}
+                <li key={pc.key} className="connect-found-row grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 min-h-[var(--row-h)] py-2" data-reachable-state={state}>
+                  <span className="connect-found-name col-start-1 row-start-1 min-w-0 text-text-strong font-medium [overflow-wrap:anywhere]">{pc.name}</span>
+                  <span className="connect-found-detail col-span-2 row-start-2 min-w-0 text-text-dim text-sm overflow-visible [text-overflow:clip] whitespace-normal break-words">{way[pc.way]} · {atDots(pc.address)}</span>
+                  {state === "in-account" ? <span className="connect-found-added col-start-2 row-start-1 justify-self-end ms-0 inline-flex flex-none items-center gap-1 text-status-done text-sm [&_svg]:w-[14px] [&_svg]:h-[14px]"><Check aria-hidden="true" />{t("In your account")}</span>
+                    : state === "added" ? <span className="connect-found-added col-start-2 row-start-1 justify-self-end ms-0 inline-flex flex-none items-center gap-1 text-status-done text-sm [&_svg]:w-[14px] [&_svg]:h-[14px]"><Check aria-hidden="true" />{t("Added")}</span>
+                    : state === "outdated" ? <span className="settings-hint col-start-2 row-start-1 justify-self-end ms-0 max-w-[16em] text-end">{t("Update Ovis on that PC to 0.5 first.")}</span>
+                    : <button type="button" className="btn col-start-2 row-start-1 justify-self-end ms-0" disabled={state === "waiting"} aria-label={`${t("Add")} ${pc.name}`} onClick={() => onAddPc({ destination: pc.destination, name: pc.name, ...(here === undefined ? {} : { machine_id: here.id }) })}>{t("Add")}</button>}
                 </li>
               );
             })}
           </ul>
         )}
       <FoundPcsTrouble failed={failed} withheld={withheld} retry={retry} />
-      <form className="connect-ssh-form" onSubmit={add}>
+      <form className="connect-ssh-form flex flex-col gap-2" onSubmit={add}>
         <label className="settings-label" htmlFor={`${id}-host`}>{t("A PC not in the list")}</label>
-        <div className="connect-ssh-field">
+        <div className="connect-ssh-field flex gap-2 [&>.input]:flex-1 [&>.input]:min-w-0">
           <input id={`${id}-host`} className="input" type="text" value={typed} placeholder="user@host" autoComplete="off" spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-invalid={notSsh || undefined} aria-describedby={notSsh ? `${id}-not-ssh` : undefined} onChange={(event) => { setNotSsh(false); setTyped(event.target.value); }} />
           <button type="submit" className="btn" disabled={host === ""}>{t("Add")}</button>
         </div>
@@ -448,15 +435,15 @@ function TypedPcForm({ onAddPc, onConnectMachine }: { onAddPc: (preset?: AddPcPr
   };
   return (
     <>
-      <form className="connect-ssh-form" onSubmit={add}>
+      <form className="connect-ssh-form flex flex-col gap-2" onSubmit={add}>
         <label className="settings-label" htmlFor={`${id}-address`}>{t("Add another PC from this one")}</label>
-        <div className="connect-ssh-field">
+        <div className="connect-ssh-field flex gap-2 [&>.input]:flex-1 [&>.input]:min-w-0">
           <input id={`${id}-address`} className="input" type="text" value={typed} placeholder="user@host" autoComplete="off" spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-describedby={address === "" ? undefined : `${id}-kind`} onChange={(event) => setTyped(event.target.value)} />
           <button type="submit" className="btn" disabled={address === ""}>{t("Connect")}</button>
         </div>
         {address !== "" && !OVIS_ADDRESS.test(address) && <p className="settings-hint" id={`${id}-kind`} role="status" data-address-kind="ssh">{t("An SSH address: Connect checks that PC's fingerprint first.")}</p>}
       </form>
-      <button type="button" className="connect-address-link" aria-expanded={byAddress !== null} aria-controls={`${id}-by-address`} onClick={() => setByAddress((open) => open === null ? "" : null)}>{t("Add by address")}</button>
+      <button type="button" className="connect-address-link self-start min-h-[var(--touch-target)] p-0 bg-transparent border-0 [font:inherit] text-sm text-text-dim underline [text-underline-offset:0.15em] cursor-pointer hover:text-text-strong" aria-expanded={byAddress !== null} aria-controls={`${id}-by-address`} onClick={() => setByAddress((open) => open === null ? "" : null)}>{t("Add by address")}</button>
       {byAddress !== null && <AddressPcForm key={byAddress} id={`${id}-by-address`} initial={byAddress} onConnectMachine={onConnectMachine} />}
     </>
   );
@@ -476,12 +463,12 @@ export function SshTab({ found: { found, stateOf }, machines, onAddPc, onConnect
     <>
       <TypedPcForm onAddPc={onAddPc} onConnectMachine={onConnectMachine} />
       {(saved.length > 0 || hosts.length > 0) && (
-        <section className="connect-picks" aria-label="ssh config">
+        <section className="connect-picks flex flex-col gap-2" aria-label="ssh config">
           <p className="settings-label">ssh config</p>
-          <div className="connect-picks-list">
+          <div className="connect-picks-list flex flex-wrap gap-2">
             {saved.map((machine) => <button key={`herdr:${machine.id}`} type="button" className="btn" title={machine.target?.destination} onClick={() => onConnectMachine(machine)}>{machine.name}</button>)}
             {hosts.map(({ pc, state }) => state === "added"
-              ? <span key={pc.destination} className="connect-found-added" data-pick-state={state}><Check aria-hidden="true" />{pc.name} · {t("Added")}</span>
+              ? <span key={pc.destination} className="connect-found-added inline-flex flex-none items-center gap-1 text-status-done text-sm [&_svg]:w-[14px] [&_svg]:h-[14px]" data-pick-state={state}><Check aria-hidden="true" />{pc.name} · {t("Added")}</span>
               : <button key={pc.destination} type="button" className="btn" disabled={state !== "open"} data-pick-state={state} title={pc.detail ?? undefined}
                   onClick={() => onAddPc({ destination: pc.destination, name: pc.name })}>{pc.name}</button>)}
           </div>
@@ -528,7 +515,7 @@ function AddressPcForm({ id, initial, onConnectMachine }: { id: string; initial:
       .finally(() => { pairing.current = false; setAdding(false); });
   };
   return (
-    <form id={id} className="connect-ssh-form connect-address-form" onSubmit={add}>
+    <form id={id} className="connect-ssh-form connect-address-form flex flex-col gap-2" onSubmit={add}>
       <label className="settings-label" htmlFor={`${id}-input`}>{t("PC address")}</label>
       <input id={`${id}-input`} className="input" type="url" inputMode="url" value={typed} placeholder="https://my-pc.example.com" autoComplete="off" spellCheck={false} autoCapitalize="off" autoCorrect="off" autoFocus onChange={(event) => {
         // a code typed for one PC is never sent to another
@@ -538,7 +525,7 @@ function AddressPcForm({ id, initial, onConnectMachine }: { id: string; initial:
         setTyped(event.target.value);
       }} />
       <label className="settings-label" htmlFor={`${id}-code`}>{t("Pairing code")}</label>
-      <div className="connect-ssh-field">
+      <div className="connect-ssh-field flex gap-2 [&>.input]:flex-1 [&>.input]:min-w-0">
         <input ref={codeRef} id={`${id}-code`} className="input connect-address-code" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={7} placeholder="000000" required pattern="\d{3} ?\d{3}" spellCheck={false} disabled={adding || !secretAllowed} />
         <button type="submit" className="btn" disabled={address === "" || adding || !secretAllowed}>{t("Connect")}</button>
       </div>
@@ -584,7 +571,7 @@ export function localWays({ plan, readOnly, canPair, portal }: { plan: PhonePlan
 function PairByCode({ shared, phone }: { shared: MutableRefObject<SharedCode>; phone: boolean }) {
   const t = useT();
   return (
-    <section className="connect-section" aria-label={t("Pair with a code")} data-testid="pair-with-code">
+    <section className="connect-section flex flex-col gap-2 [.connect-section+&]:pt-3 [.connect-section+&]:border-t [.connect-section+&]:border-border" aria-label={t("Pair with a code")} data-testid="pair-with-code">
       <p className="settings-label">{t("Pair with a code")}</p>
       <CodeRoute pairUrl={null} startAtOnce={false} shared={shared} phone={phone} compact />
     </section>
@@ -608,20 +595,20 @@ function PortalRow({ readOnly, status }: { readOnly: boolean; status: PortalStat
       ? [status.version === null ? t("Portal is not installed on this PC.") : t("Update Portal on this PC to {version} or later.", { version: status.min_version }), t("How to install")]
       : [status.blocked === "serve_only" ? t("Portal is off while only tailscale serve may reach this PC.") : t("Portal needs an access token on this PC."), t("How to set up")];
     return (
-      <section className="connect-section connect-portal" aria-label="Portal" data-testid="portal-row">
-        <div className="connect-portal-row">
+      <section className="connect-section connect-portal flex flex-col gap-2 pt-3 border-t border-border" aria-label="Portal" data-testid="portal-row">
+        <div className="connect-portal-row flex items-center gap-2 min-w-0">
           <span className="settings-label">Portal</span>
-          <span className="settings-hint connect-portal-state">{line}</span>
+          <span className="settings-hint connect-portal-state flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">{line}</span>
           <ExternalLink kind="link" className="settings-link connect-portal-help" href={PORTAL_HELP}>{link}</ExternalLink>
         </div>
       </section>
     );
   }
   return (
-    <section className="connect-section connect-portal" aria-label="Portal" data-testid="portal-row">
-      <div className="connect-portal-row">
+    <section className="connect-section connect-portal flex flex-col gap-2 pt-3 border-t border-border" aria-label="Portal" data-testid="portal-row">
+      <div className="connect-portal-row flex items-center gap-2 min-w-0">
         <span className="settings-label">Portal</span>
-        <span className="settings-hint connect-portal-state">{status.url ?? (status.phase === "idle" ? t("Not running") : t("Starting…"))}</span>
+        <span className="settings-hint connect-portal-state flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">{status.url ?? (status.phase === "idle" ? t("Not running") : t("Starting…"))}</span>
         <button type="button" className="btn" aria-expanded={open} aria-controls={id} onClick={() => setOpen((shown) => !shown)}>{t("Settings")}</button>
       </div>
       {open && <div id={id}><PortalPanel readOnly={readOnly} /></div>}
@@ -635,22 +622,23 @@ function LocalWay({ pairUrl, readOnly, local, phone, platform, onAccess }: { pai
   if (!local.any) return <p className="settings-description">{t("Open Ovis on the PC itself to add a connection.")}</p>;
   // the hosted shell's page is no address of this PC: its code is typed, as before
   const codeUrl = inRelayShell() ? null : pairUrl;
+  const sectionClass = "connect-section flex flex-col gap-2 [.connect-section+&]:pt-3 [.connect-section+&]:border-t [.connect-section+&]:border-border";
   return (
     <>
       {local.address !== null && (
-        <section className="connect-section" aria-label="Tailscale">
+        <section className={sectionClass} aria-label="Tailscale">
           <p className="settings-label">Tailscale</p>
           <PhonePanel url={local.address} phone={phone} />
         </section>
       )}
       {local.tailscaleStep !== null && (
-        <section className="connect-section" aria-label="Tailscale" data-tailscale={local.tailscaleStep.kind}>
+        <section className={sectionClass} aria-label="Tailscale" data-tailscale={local.tailscaleStep.kind}>
           <p className="settings-label">Tailscale</p>
           <TailscaleStep step={local.tailscaleStep} platform={platform} onAccess={onAccess} />
         </section>
       )}
       {local.code && (
-        <section className="connect-section" aria-label={t("Pairing code")}>
+        <section className={sectionClass} aria-label={t("Pairing code")}>
           <p className="settings-label">{t("Pairing code")}</p>
           {codeUrl === null && <p className="settings-description">{t("Type it on the other device where it opens this PC's Ovis: at its Portal address, through a proxy, or from another PC adding this one by its address.")}</p>}
           {/* the hosted shell makes its code on a press: opening the sheet there asks the PC for nothing */}
@@ -658,7 +646,7 @@ function LocalWay({ pairUrl, readOnly, local, phone, platform, onAccess }: { pai
         </section>
       )}
       {local.portal && (
-        <section className="connect-section" aria-label="Portal">
+        <section className={sectionClass} aria-label="Portal">
           {/* the hosted shell is no local window of this PC: its Portal controls stay read-only there */}
           <PortalPanel readOnly={readOnly || inRelayShell()} />
         </section>
@@ -699,7 +687,7 @@ function TailscaleStep({ step, platform, onAccess }: { step: NonNullable<LocalWa
   if (step.kind === "missing") return (
     <>
       <p className="settings-description">{t("Tailscale isn't installed.")}</p>
-      <div className="phone-actions"><ExternalLink kind="link" className="btn" href={TAILSCALE_DOWNLOADS[platform ?? ""] ?? TAILSCALE_DOWNLOAD}>{t("Get Tailscale")}</ExternalLink></div>
+      <div className="phone-actions flex gap-2"><ExternalLink kind="link" className="btn" href={TAILSCALE_DOWNLOADS[platform ?? ""] ?? TAILSCALE_DOWNLOAD}>{t("Get Tailscale")}</ExternalLink></div>
     </>
   );
   if (step.kind === "stopped") {
@@ -711,7 +699,7 @@ function TailscaleStep({ step, platform, onAccess }: { step: NonNullable<LocalWa
     return (
       <>
         <p className="settings-description">{t("Tailscale on this PC is off or not signed in.")}</p>
-        <div className="phone-actions"><button type="button" className="btn" disabled={busy} onClick={open}>{t("Open Tailscale")}</button></div>
+        <div className="phone-actions flex gap-2"><button type="button" className="btn" disabled={busy} onClick={open}>{t("Open Tailscale")}</button></div>
       </>
     );
   }
@@ -727,7 +715,7 @@ function TailscaleStep({ step, platform, onAccess }: { step: NonNullable<LocalWa
   return (
     <>
       <p className="settings-description">{t("Tailscale is on, but Ovis is not open at a Tailscale address yet.")}</p>
-      <div className="phone-actions">
+      <div className="phone-actions flex gap-2">
         <button type="button" className="btn" disabled={busy} aria-busy={busy} onClick={serve}>{busy ? t("Opening…") : t("Open with Tailscale")}</button>
       </div>
       {/* this PC's Tailscale login is not known: no serve, and no command that would serve it anyway */}

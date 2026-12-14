@@ -1,11 +1,4 @@
-/* The connection map's drawing, in its place at the top of Settings → PCs & devices and over the app (token-only CSS; no
-   color literals or !important). The place itself, with the head and the legend both share, is RelayOrbitMap.css. */
-
-.relay-orbit-canvas {
-  position: relative;
-  flex: 1 1 0%;
-  min-height: 0;
-}
+/* SVG drawing primitives, @keyframes orbit-hub-beat, and shared list-row selection mark for RelayOrbitMap/Dialog (token-only CSS; no color literals or !important). */
 
 /* over the app one finger drags a node whichever way it moves; two still zoom the page */
 .relay-orbit-svg {
@@ -19,70 +12,12 @@
 }
 
 /* on the page a finger moving up or down scrolls the page, from a node too: the map is never in the way of the list */
-.relay-orbit-card .relay-orbit-svg {
-  touch-action: pan-y pinch-zoom;
-}
+.relay-orbit-card .relay-orbit-svg { touch-action: pan-y pinch-zoom; }
 
-.relay-orbit-folded {
-  position: absolute;
-  top: var(--space-2);
-  inset-inline-start: var(--space-3);
-  margin: 0;
-  font-size: var(--fs-2xs);
-  color: var(--text-dim);
-}
-
-button.relay-orbit-folded {
-  min-height: var(--pointer-target);
-  padding-inline: var(--space-2);
-  border: var(--hairline) solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-panel);
-  color: var(--text);
-  cursor: pointer;
-}
-
-@media (hover: hover) {
-  button.relay-orbit-folded:hover {
-    background: var(--bg-hover);
-  }
-}
-
-@media (pointer: coarse) {
-  button.relay-orbit-folded {
-    min-height: var(--touch-target);
-  }
-}
-
-/* nothing around this PC: the drawing says so in the words of the list under it (`.settings-hint`), in one line at the
-   foot of its box, below every ring whatever the box's size */
-.relay-orbit-empty {
-  position: absolute;
-  right: 0;
-  bottom: var(--space-3);
-  left: 0;
-  padding: 0 var(--space-4);
-  text-align: center;
-  pointer-events: none;
-}
-
-.relay-orbit-center-core {
-  fill: var(--accent);
-  stroke: var(--border-strong);
-  stroke-width: 1.25px;
-}
-
-.relay-orbit-center-core.is-off {
-  fill: var(--bg-hover);
-}
-
-.relay-orbit-center-icon {
-  color: var(--primary-text);
-}
-
-.relay-orbit-center-icon.is-off {
-  color: var(--text-dim);
-}
+.relay-orbit-center-core { fill: var(--accent); stroke: var(--border-strong); stroke-width: 1.25px; }
+.relay-orbit-center-core.is-off { fill: var(--bg-hover); }
+.relay-orbit-center-icon { color: var(--primary-text); }
+.relay-orbit-center-icon.is-off { color: var(--text-dim); }
 
 .relay-orbit-edge {
   fill: none;
@@ -91,28 +26,15 @@ button.relay-orbit-folded {
   stroke-linecap: round;
   transition: stroke var(--dur-fast) var(--ease-out), stroke-width var(--dur-fast) var(--ease-out);
 }
-
-.relay-orbit-edge.is-direct {
-  stroke: var(--status-done);
-  stroke-opacity: 0.78;
-}
-
-.relay-orbit-edge.is-relay {
-  stroke: var(--accent);
-  stroke-dasharray: 5 4;
-  stroke-opacity: 0.84;
-}
-
-.relay-orbit-edge.is-slow {
-  stroke: var(--notice);
-  stroke-dasharray: 3 4;
-  stroke-opacity: 0.92;
-}
-
-.relay-orbit-edge.is-ssh {
-  stroke: var(--status-working);
-  stroke-opacity: 0.9;
-}
+.relay-orbit-edge.is-direct { stroke: var(--status-done); stroke-opacity: 0.78; }
+.relay-orbit-edge.is-relay { stroke: var(--accent); stroke-dasharray: 5 4; stroke-opacity: 0.84; }
+.relay-orbit-edge.is-slow { stroke: var(--notice); stroke-dasharray: 3 4; stroke-opacity: 0.92; }
+.relay-orbit-edge.is-ssh { stroke: var(--status-working); stroke-opacity: 0.9; }
+.relay-orbit-edge.is-checking { stroke: var(--status-working); stroke-dasharray: 4 4; }
+.relay-orbit-edge.is-offline { stroke: var(--border-strong); stroke-dasharray: 2 5; stroke-opacity: 0.55; }
+.relay-orbit-edge.is-unknown { stroke: var(--border-strong); stroke-dasharray: 3 5; stroke-opacity: 0.72; }
+.relay-orbit-edge.is-active { stroke-width: 2.3px; stroke-opacity: 1; }
+.relay-orbit-edge.is-dim { stroke-opacity: 0.24; }
 
 .relay-orbit-edge-sleeve {
   fill: none;
@@ -122,161 +44,48 @@ button.relay-orbit-folded {
   stroke-linecap: round;
   transition: stroke-opacity var(--dur-fast) var(--ease-out), stroke-width var(--dur-fast) var(--ease-out);
 }
+.relay-orbit-edge-sleeve.is-active { stroke-width: 7px; stroke-opacity: 0.28; }
+.relay-orbit-edge-sleeve.is-dim { stroke-opacity: 0.06; }
 
-.relay-orbit-edge-sleeve.is-active {
-  stroke-width: 7px;
-  stroke-opacity: 0.28;
-}
+.relay-orbit-trunk.is-dim,
+.relay-orbit-relay-hub.is-dim { opacity: 0.24; }
 
-.relay-orbit-edge-sleeve.is-dim {
-  stroke-opacity: 0.06;
-}
-
-.relay-orbit-trunk.is-dim {
-  opacity: 0.24;
-}
-
-.relay-orbit-relay-hub {
-  pointer-events: none;
-  transition: opacity var(--dur-fast) var(--ease-out);
-}
-
-.relay-orbit-relay-hub.is-dim {
-  opacity: 0.24;
-}
-
-.relay-orbit-relay-hub-box {
-  fill: var(--bg-panel);
-  stroke: var(--accent);
-  stroke-width: 1.3px;
-  stroke-dasharray: 3 2.5;
-}
-
-.relay-orbit-relay-hub.is-active .relay-orbit-relay-hub-box {
-  stroke-width: 2px;
-}
-
-.relay-orbit-relay-hub-box.is-slow {
-  stroke: var(--notice);
-}
+.relay-orbit-relay-hub { pointer-events: none; transition: opacity var(--dur-fast) var(--ease-out); }
+.relay-orbit-relay-hub-box { fill: var(--bg-panel); stroke: var(--accent); stroke-width: 1.3px; stroke-dasharray: 3 2.5; }
+.relay-orbit-relay-hub.is-active .relay-orbit-relay-hub-box { stroke-width: 2px; }
+.relay-orbit-relay-hub-box.is-slow { stroke: var(--notice); }
 
 @keyframes orbit-hub-beat {
   0%, 42%, 100% { stroke-opacity: 0.7; }
   50% { stroke-opacity: 1; }
 }
 
-.relay-orbit-relay-hub-box.is-live {
-  animation: orbit-hub-beat 2.2s var(--ease-out) infinite;
-}
-
-.relay-orbit-relay-hub-box.is-live.is-slow {
-  animation-duration: 3.6s;
-}
-
-.relay-orbit-relay-hub-icon {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 1.35px;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.relay-orbit-relay-hub.is-slow .relay-orbit-relay-hub-icon {
-  stroke: var(--notice);
-}
-
-.relay-orbit-relay-hub-label {
-  font-family: var(--font-ui);
-  font-size: var(--fs-2xs);
-  font-weight: var(--fw-medium);
-  fill: var(--accent);
-}
-
-.relay-orbit-relay-hub.is-slow .relay-orbit-relay-hub-label {
-  fill: var(--notice);
-}
-
-.relay-orbit-flow {
-  pointer-events: none;
-}
-
-.relay-orbit-flow.is-direct {
-  fill: var(--status-done);
-}
-
-.relay-orbit-flow.is-relay {
-  fill: var(--accent);
-}
-
-.relay-orbit-flow.is-slow {
-  fill: var(--notice);
-}
-
-.relay-orbit-flow.is-ssh {
-  fill: var(--status-working);
-}
-
+.relay-orbit-relay-hub-box.is-live { animation: orbit-hub-beat 2.2s var(--ease-out) infinite; }
+.relay-orbit-relay-hub-box.is-live.is-slow { animation-duration: 3.6s; }
 @media (prefers-reduced-motion: reduce) {
-  .relay-orbit-relay-hub-box.is-live {
-    animation: none;
-  }
+  .relay-orbit-relay-hub-box.is-live { animation: none; }
 }
 
-.relay-orbit-edge.is-checking {
-  stroke: var(--status-working);
-  stroke-dasharray: 4 4;
-}
+.relay-orbit-relay-hub-icon { fill: none; stroke: var(--accent); stroke-width: 1.35px; stroke-linecap: round; stroke-linejoin: round; }
+.relay-orbit-relay-hub.is-slow .relay-orbit-relay-hub-icon { stroke: var(--notice); }
+.relay-orbit-relay-hub-label { font-family: var(--font-ui); font-size: var(--fs-2xs); font-weight: var(--fw-medium); fill: var(--accent); }
+.relay-orbit-relay-hub.is-slow .relay-orbit-relay-hub-label { fill: var(--notice); }
 
-.relay-orbit-edge.is-offline {
-  stroke: var(--border-strong);
-  stroke-dasharray: 2 5;
-  stroke-opacity: 0.55;
-}
+.relay-orbit-flow { pointer-events: none; }
+.relay-orbit-flow.is-direct { fill: var(--status-done); }
+.relay-orbit-flow.is-relay { fill: var(--accent); }
+.relay-orbit-flow.is-slow { fill: var(--notice); }
+.relay-orbit-flow.is-ssh { fill: var(--status-working); }
 
-.relay-orbit-edge.is-unknown {
-  stroke: var(--border-strong);
-  stroke-dasharray: 3 5;
-  stroke-opacity: 0.72;
-}
+.relay-orbit-node { cursor: grab; }
+.relay-orbit-node:active { cursor: grabbing; }
+.relay-orbit-node:focus:not(:focus-visible),
+.relay-orbit-satellite:focus:not(:focus-visible),
+.relay-orbit-chip:focus:not(:focus-visible) { outline: none; }
 
-.relay-orbit-edge.is-active {
-  stroke-width: 2.3px;
-  stroke-opacity: 1;
-}
-
-.relay-orbit-edge.is-dim {
-  stroke-opacity: 0.24;
-}
-
-/* the keyboard's ring is the app's own (:focus-visible), around the node and its name */
-.relay-orbit-node {
-  cursor: grab;
-}
-
-/* a press gives the node the keyboard too, and Chromium's own sheet for SVG rings whatever holds it (`:focus`, not
-   `:focus-visible`): a node a pointer picked draws no ring, and is marked by its circle */
-.relay-orbit-node:focus:not(:focus-visible) {
-  outline: none;
-}
-
-.relay-orbit-node:active {
-  cursor: grabbing;
-}
-
-/* not drawn, and still what a press reaches: a finger's room around a node whose ring and name are smaller */
-.relay-orbit-node-reach {
-  fill: none;
-  pointer-events: all;
-}
-
-/* an away or unpicked node recedes by its mark; its name stays text at full strength in the dimmer colour */
-.relay-orbit-node.is-away .relay-orbit-node-mark {
-  opacity: 0.58;
-}
-
-.relay-orbit-node.is-dim .relay-orbit-node-mark {
-  opacity: 0.36;
-}
+.relay-orbit-node-reach { fill: none; pointer-events: all; }
+.relay-orbit-node.is-away .relay-orbit-node-mark { opacity: 0.58; }
+.relay-orbit-node.is-dim .relay-orbit-node-mark { opacity: 0.36; }
 
 .relay-orbit-node-ring {
   fill: var(--bg-panel);
@@ -284,51 +93,19 @@ button.relay-orbit-folded {
   stroke-width: 1.6px;
   transition: stroke var(--dur-fast) var(--ease-out), stroke-width var(--dur-fast) var(--ease-out);
 }
-
-.relay-orbit-node-ring.is-relay {
-  stroke: color-mix(in srgb, var(--accent) 68%, var(--border-strong));
-}
-
-.relay-orbit-node-ring.is-direct {
-  stroke: color-mix(in srgb, var(--status-done) 65%, var(--border-strong));
-}
-
-.relay-orbit-node-ring.is-ssh {
-  stroke: color-mix(in srgb, var(--status-working) 72%, var(--border-strong));
-}
-
-.relay-orbit-node-ring.is-checking {
-  stroke: var(--status-working);
-}
-
-.relay-orbit-node-ring.is-attention {
-  stroke: var(--notice);
-}
-
+.relay-orbit-node-ring.is-relay { stroke: color-mix(in srgb, var(--accent) 68%, var(--border-strong)); }
+.relay-orbit-node-ring.is-direct { stroke: color-mix(in srgb, var(--status-done) 65%, var(--border-strong)); }
+.relay-orbit-node-ring.is-ssh { stroke: color-mix(in srgb, var(--status-working) 72%, var(--border-strong)); }
+.relay-orbit-node-ring.is-checking { stroke: var(--status-working); }
+.relay-orbit-node-ring.is-attention { stroke: var(--notice); }
 .relay-orbit-node-ring.is-offline,
-.relay-orbit-node-ring.is-unknown {
-  stroke: var(--border-strong);
-}
+.relay-orbit-node-ring.is-unknown { stroke: var(--border-strong); }
+.relay-orbit-node-ring.is-selected,
+.relay-orbit-node:focus-visible .relay-orbit-node-ring { stroke: var(--accent); stroke-width: 2.4px; }
 
-.relay-orbit-node-ring.is-selected {
-  stroke: var(--accent);
-  stroke-width: 2.4px;
-}
+.relay-orbit-node-icon { color: var(--text-strong); }
+.relay-orbit-node.is-away .relay-orbit-node-icon { color: var(--text-dim); }
 
-.relay-orbit-node:focus-visible .relay-orbit-node-ring {
-  stroke: var(--accent);
-  stroke-width: 2.4px;
-}
-
-.relay-orbit-node-icon {
-  color: var(--text-strong);
-}
-
-.relay-orbit-node.is-away .relay-orbit-node-icon {
-  color: var(--text-dim);
-}
-
-/* every word in the drawing is the smallest type token: the drawing is never scaled below one unit a pixel */
 .relay-orbit-label,
 .relay-orbit-sub {
   font-family: var(--font-ui);
@@ -338,50 +115,29 @@ button.relay-orbit-folded {
   stroke-width: 3px;
   stroke-linejoin: round;
 }
-
-.relay-orbit-label {
-  fill: var(--text-strong);
-  font-weight: var(--fw-medium);
-}
-
+.relay-orbit-label { fill: var(--text-strong); font-weight: var(--fw-medium); }
 .relay-orbit-sub,
 .relay-orbit-node.is-away .relay-orbit-label,
 .relay-orbit-node.is-dim .relay-orbit-label,
-.relay-orbit-node.is-dim .relay-orbit-sub {
-  fill: var(--text-dim);
-}
+.relay-orbit-node.is-dim .relay-orbit-sub,
+.relay-orbit-satellite.is-dimmed .relay-orbit-label,
+.relay-orbit-satellite.is-dim .relay-orbit-label,
+.relay-orbit-satellite.is-dim .relay-orbit-sub { fill: var(--text-dim); }
+.relay-orbit-sub.is-relay { fill: var(--accent); }
+.relay-orbit-sub.is-ssh { fill: var(--status-working); }
+.relay-orbit-sub.is-slow { fill: var(--notice); }
 
-.relay-orbit-sub.is-relay {
-  fill: var(--accent);
-}
+.relay-orbit-status-halo { fill: var(--surface-raised); }
+.relay-orbit-status[data-state="ready"] { color: var(--status-done); }
+.relay-orbit-status[data-state="needs-you"],
+.relay-orbit-status[data-state="updating"] { color: var(--notice); }
+.relay-orbit-status[data-state="checking"] { color: var(--status-working); }
+.relay-orbit-status[data-state="failed"] { color: var(--status-blocked); }
+.relay-orbit-status[data-state="offline"] { color: var(--text-dim); }
 
-.relay-orbit-sub.is-ssh {
-  fill: var(--status-working);
-}
-
-.relay-orbit-sub.is-slow {
-  fill: var(--notice);
-}
-
-.relay-orbit-status-halo {
-  fill: var(--surface-raised);
-}
-
-/* what a PC says of its own (its satellites) and its +N: smaller marks of the node's kind, picked like a node, with the
-   app's own ring for the keyboard and none for a press */
 .relay-orbit-satellite,
-.relay-orbit-chip {
-  cursor: pointer;
-}
-
-.relay-orbit-satellite[role="img"] {
-  cursor: default;
-}
-
-.relay-orbit-satellite:focus:not(:focus-visible),
-.relay-orbit-chip:focus:not(:focus-visible) {
-  outline: none;
-}
+.relay-orbit-chip { cursor: pointer; }
+.relay-orbit-satellite[role="img"] { cursor: default; }
 
 .relay-orbit-satellite-ring,
 .relay-orbit-chip-box {
@@ -390,100 +146,16 @@ button.relay-orbit-folded {
   stroke-width: 1.2px;
   transition: stroke var(--dur-fast) var(--ease-out), fill var(--dur-fast) var(--ease-out);
 }
-
-.relay-orbit-satellite-ring.is-selected {
-  stroke: var(--accent);
-  stroke-width: 2px;
-}
-
-/* a satellite of a PC that is off or did not answer: its kept answer, drawn receding, never as on */
-.relay-orbit-satellite.is-dimmed .relay-orbit-satellite-mark {
-  opacity: 0.5;
-}
-
-.relay-orbit-satellite.is-dim .relay-orbit-satellite-mark {
-  opacity: 0.36;
-}
-
-.relay-orbit-satellite.is-dimmed .relay-orbit-label,
-.relay-orbit-satellite.is-dim .relay-orbit-label,
-.relay-orbit-satellite.is-dim .relay-orbit-sub {
-  fill: var(--text-dim);
-}
-
-.relay-orbit-chip-label {
-  font-family: var(--font-ui);
-  font-size: var(--fs-2xs);
-  font-weight: var(--fw-medium);
-  fill: var(--text);
-}
-
+.relay-orbit-satellite-ring.is-selected { stroke: var(--accent); stroke-width: 2px; }
+.relay-orbit-satellite.is-dimmed .relay-orbit-satellite-mark { opacity: 0.5; }
+.relay-orbit-satellite.is-dim .relay-orbit-satellite-mark { opacity: 0.36; }
+.relay-orbit-chip-label { font-family: var(--font-ui); font-size: var(--fs-2xs); font-weight: var(--fw-medium); fill: var(--text); }
 @media (hover: hover) {
-  .relay-orbit-chip:hover .relay-orbit-chip-box {
-    fill: var(--bg-hover);
-  }
+  .relay-orbit-chip:hover .relay-orbit-chip-box { fill: var(--bg-hover); }
 }
 
-.relay-orbit-status[data-state="ready"] { color: var(--status-done); }
-.relay-orbit-status[data-state="needs-you"],
-.relay-orbit-status[data-state="updating"] { color: var(--notice); }
-.relay-orbit-status[data-state="checking"] { color: var(--status-working); }
-.relay-orbit-status[data-state="failed"] { color: var(--status-blocked); }
-.relay-orbit-status[data-state="offline"] { color: var(--text-dim); }
-
-.relay-orbit-inspector {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2) var(--space-3);
-  padding: var(--space-2) var(--space-3);
-  border-top: var(--hairline) solid var(--border);
-  background: color-mix(in srgb, var(--accent) 7%, var(--bg-panel));
-  font-size: var(--fs-xs);
-}
-
-.relay-orbit-inspector-meta {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--text-dim);
-  min-width: 0;
-}
-
-.relay-orbit-inspector-name {
-  font-weight: var(--fw-semibold);
-  color: var(--text-strong);
-}
-
-/* Above .settings-over-preview (z-modal + 2), matching ConnectPhoneDialog; inside a phone's notch and home bar. */
-.relay-orbit-fullscreen {
-  position: fixed;
-  inset: 0;
-  z-index: calc(var(--z-modal) + 3);
-  display: flex;
-  flex-direction: column;
-  height: var(--app-height, 100dvh);
-  padding: var(--safe-area-top) var(--safe-area-right) var(--safe-area-bottom) var(--safe-area-left);
-  background: var(--bg-panel);
-}
-
-/* the surface takes the keyboard only when nothing in it can: no ring around the whole map */
-.relay-orbit-fullscreen:focus {
-  outline: none;
-}
-
-/* over the app the head holds the map's name above its count, and wraps before it cuts either short */
-.relay-orbit-fullscreen > .relay-orbit-head {
-  flex-wrap: wrap;
-}
-
-.relay-orbit-head-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
+/* Stacking layer mirror for standalone CSS-only tests (RelayOrbitMap.test.tsx); UiDialog applies z-[calc(var(--z-modal)+3)] on the scrim. */
+.relay-orbit-fullscreen { z-index: calc(var(--z-modal) + 3); }
 
 /* a row of the list, marked by a pick in this map and by nothing else: so its mark comes with the map, not with Settings */
 .devices-row.is-orbit-selected {
@@ -491,6 +163,5 @@ button.relay-orbit-folded {
   margin: 0 calc(var(--space-4) * -1);
   padding-inline: var(--space-4);
   border-radius: var(--radius-sm);
-  /* brought into view with room around it, not flush against the edge of the page */
   scroll-margin-block: var(--space-3);
 }

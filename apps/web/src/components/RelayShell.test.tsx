@@ -2411,7 +2411,7 @@ function shownOf(html: string): string {
   return out;
 }
 
-const groupsOf = (html: string) => [...html.matchAll(/<span class="(key-id-group(?: key-id-differs)?)">([0-9a-f]{4})/g)].map(([, kind, group]) => [group, kind === "key-id-group key-id-differs"]);
+const groupsOf = (html: string) => [...html.matchAll(/<span class="([^"]*\bkey-id-group\b[^"]*)">([0-9a-f]{4})/g)].map(([, classes, group]) => [group, classes!.split(/\s+/).includes("key-id-differs")]);
 
 describe("a key that is not the PC's", () => {
   it("splits an id into eight groups of four", () => {

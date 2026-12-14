@@ -250,7 +250,7 @@ export function RelayPairingPrompt({ pairings, onDecided }: { pairings: readonly
   };
 
   return (
-    <div ref={layer} className="relay-pairing-layer" role="region" aria-live="assertive" aria-label={t("Devices waiting for approval")}
+    <div ref={layer} className="relay-pairing-layer z-[var(--z-palette)]" role="region" aria-live="assertive" aria-label={t("Devices waiting for approval")}
       onFocus={(event) => {
         // walked in by Tab from a modal dialog's round: that stop gets the focus back when the last prompt goes.
         // Not from the page (a tap on Approve from a terminal must not raise a phone's keyboard again afterwards)
@@ -268,7 +268,11 @@ export function RelayPairingPrompt({ pairings, onDecided }: { pairings: readonly
       {pairings.map((pairing, index) => {
         const deciding = busy?.id === pairing.id ? busy.decision : null;
         // a key's fingerprint is shown as the device shows it; digits in two halves
-        const digits = <strong className="relay-pairing-digits">{pairing.own_window === "key" || pairing.own_window === "tailnet" ? pairing.digits : `${pairing.digits.slice(0, 3)} ${pairing.digits.slice(3)}`}</strong>;
+        const digits = (
+          <strong className="relay-pairing-digits inline-block px-1 bg-input rounded-sm font-mono text-md font-semibold tabular-nums tracking-[var(--tracking-code)] whitespace-nowrap text-text-strong">
+            {pairing.own_window === "key" || pairing.own_window === "tailnet" ? pairing.digits : `${pairing.digits.slice(0, 3)} ${pairing.digits.slice(3)}`}
+          </strong>
+        );
         // the device this PC is added from shows an input, not digits (AddPcSheet): its person types this PC's there
         const [before, after] = pairing.own_window === "tailnet"
           ? aroundDigits(t("{name} was removed on this PC and asks to get back in over Tailscale. Node {digits}"), pairing.label)
@@ -279,22 +283,25 @@ export function RelayPairingPrompt({ pairings, onDecided }: { pairings: readonly
           : [`${t("{name} wants to pair through the relay. Approve it only if its screen shows", { name: pairing.label })} `, ""];
         const until = deadlines[index] ?? null;
         const left = until === null ? null : secondsLeft(until, Math.max(now, until - (pairing.left_ms ?? Infinity)));
+        const leftClass =
+          "relay-pairing-left text-text-dim text-sm tabular-nums whitespace-nowrap [[data-own-window='listed']_&]:block [[data-own-window='listed']_&]:whitespace-normal [[data-own-window='listed']_&]:[overflow-wrap:anywhere]";
         return (
           <div key={pairing.id} ref={(node) => { if (node) prompts.current.set(pairing.id, node); else prompts.current.delete(pairing.id); }}
-            className="update-notice is-paired relay-pairing-prompt" role="group" aria-labelledby={`${id}-${pairing.id}`} tabIndex={-1}
+            className="update-notice is-paired relay-pairing-prompt w-[min(100%,calc(var(--sidebar-w)*2))] pointer-events-auto bg-panel border border-border rounded-md [&>svg]:flex-none [&>svg]:w-[var(--icon-size)] [&>svg]:h-[var(--icon-size)] [&>svg]:text-accent"
+            role="group" aria-labelledby={`${id}-${pairing.id}`} tabIndex={-1}
             data-testid="relay-pairing-prompt" data-local-only={pairing.local_only ? "true" : undefined} data-own-window={pairing.own_window}>
             <Smartphone aria-hidden="true" />
             <span>
               <span id={`${id}-${pairing.id}`}>{before}{digits}{after}</span>
-              {left !== null && <span className="relay-pairing-left" aria-live="off" data-testid="relay-pairing-left"> {t("{n} s left", { n: left })}</span>}
+              {left !== null && <span className={leftClass} aria-live="off" data-testid="relay-pairing-left"> {t("{n} s left", { n: left })}</span>}
               {/* nobody else checks a first join's digits: the owner compares them with the phone here */}
-              {pairing.own_window === "tailnet" && pairing.login !== null && <span className="relay-pairing-left" data-testid="relay-pairing-login"> · {pairing.login}</span>}
-              {pairing.own_window === "join" && <span className="relay-pairing-left" data-testid="relay-pairing-check"> · {t("Approve only if your phone shows this number")}</span>}
-              {failure?.id === pairing.id && <span className="relay-error" role="alert"> {failure.text}</span>}
+              {pairing.own_window === "tailnet" && pairing.login !== null && <span className={leftClass} data-testid="relay-pairing-login"> · {pairing.login}</span>}
+              {pairing.own_window === "join" && <span className={leftClass} data-testid="relay-pairing-check"> · {t("Approve only if your phone shows this number")}</span>}
+              {failure?.id === pairing.id && <span className="relay-error text-danger-text" role="alert"> {failure.text}</span>}
             </span>
             {pairing.own_window === "key" ? (
               // decided only on the confirm page, which checks the user behind the connection (apps/host/account/local-confirm.ts)
-              <div className="device-paired-actions">
+              <div className="device-paired-actions flex flex-none items-center gap-2 ms-auto">
                 <button type="button" className="btn btn-primary" onClick={() => {
                   setFailure(null);
                   openConfirmPage().catch(() => setFailure({ id: pairing.id, text: t("Run ovis confirm on this PC to open it.") }));
@@ -305,7 +312,7 @@ export function RelayPairingPrompt({ pairings, onDecided }: { pairings: readonly
                 }}>{t("Decline")}</button>
               </div>
             ) : (
-              <div className="device-paired-actions">
+              <div className="device-paired-actions flex flex-none items-center gap-2 ms-auto">
                 <button type="button" className="btn btn-primary" disabled={deciding !== null} aria-busy={deciding === "approve" ? true : undefined}
                   onKeyDown={(event) => { if ((event.key === "Enter" || event.key === " ") && !event.repeat) pressed.current = { id: pairing.id, key: true, at: event.timeStamp }; }}
                   onPointerDown={(event) => { pressed.current = { id: pairing.id, key: false, at: event.timeStamp }; }}

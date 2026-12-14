@@ -473,37 +473,48 @@ export function AccountQr({ relay, phone, active, signedIn, accountId = null, pr
   const address = standing && here === "mine" && online && serverId !== null && relay.status !== null ? <PcAddress url={signInLink(relay.status.app, serverId, null)} /> : null;
   const labelled = standing ? standingLabel : told || shown;
   return (
-    <section className="connect-account-qr" aria-labelledby={labelled ? id : undefined} data-testid="connect-account-qr" data-account={here ?? undefined} data-first={first || undefined}>
+    <section
+      className="connect-account-qr flex flex-col gap-2 pt-3 border-t border-border empty:hidden data-[first]:pt-0 data-[first]:border-t-0 [&>.connect-phone-scan:first-child]:pt-0 [&>.connect-phone-scan:first-child]:border-t-0 [&_.phone-actions]:flex-wrap"
+      aria-labelledby={labelled ? id : undefined}
+      data-testid="connect-account-qr"
+      data-account={here ?? undefined}
+      data-first={first || undefined}
+    >
       {standing && pairHere && here === "mine" && phoneLink !== null ? (
         <>
           <PhoneScan>
-            <div className="compact-pair">
+            <div className="compact-pair flex items-center gap-4 min-w-0 [&>.qr]:flex-none [&>.qr]:w-[var(--qr-size)] [&>.qr]:h-[var(--qr-size)] [&>.qr]:rounded-sm">
               <QrCode value={phoneLink} label={t("QR code that opens this PC in the Ovis app")} size={132} />
               <CodeRoute pairUrl={null} startAtOnce={false} {...(pairShared === undefined ? {} : { shared: pairShared })} phone={phone} compact />
             </div>
           </PhoneScan>
           <p ref={heading} className="settings-label" id={id} tabIndex={-1}>{t("This PC is in your account.")}</p>
           {address}
-          {enrolling && <p className="settings-description connect-account-qr-warning" role="status">{t("Not finished yet: the device that added this PC is still setting it up. If it stopped, open this PC on that device and choose Try again.")}</p>}
+          {enrolling && <p className="settings-description connect-account-qr-warning text-text" role="status">{t("Not finished yet: the device that added this PC is still setting it up. If it stopped, open this PC on that device and choose Try again.")}</p>}
         </>
       ) : standing ? (
         <>
           {standingLabel && <p ref={heading} className="settings-label" id={id} tabIndex={-1}>{here === "mine" ? t("This PC is in your account.") : t("Sign in to this PC's account.")}</p>}
           {address}
-          {here === "mine" && enrolling && <p className="settings-description connect-account-qr-warning" role="status">{t("Not finished yet: the device that added this PC is still setting it up. If it stopped, open this PC on that device and choose Try again.")}</p>}
+          {here === "mine" && enrolling && <p className="settings-description connect-account-qr-warning text-text" role="status">{t("Not finished yet: the device that added this PC is still setting it up. If it stopped, open this PC on that device and choose Try again.")}</p>}
           {!online && <>{relayControls}{relayState}</>}
           {phoneLink !== null && <PhoneScan><QrCode value={phoneLink} label={t("QR code that opens this PC in the Ovis app")} size={132} /></PhoneScan>}
         </>
       ) : labelled && <p className="settings-label" id={id}>{t("Add with a QR code")}</p>}
       {standing ? null : view.kind === "joined" ? (
-        <div className="connect-account-qr-notice" role="status" data-testid="connect-account-joined" data-account={whose}>
+        <div
+          className="connect-account-qr-notice flex flex-col gap-2 py-2 px-3 border border-border rounded-md bg-elevated data-[account=other]:border-status-blocked data-[account=other]:bg-danger-tint"
+          role="status"
+          data-testid="connect-account-joined"
+          data-account={whose}
+        >
           <p className="settings-label">{whose === "mine" ? t("This PC is in your account.") : whose === "other" ? t("This PC joined a different account.") : t("Sign in to this PC's account.")}</p>
           {view.device !== null && <p className="settings-description">{t("Added by {device}.", { device: view.device })}</p>}
-          {whose === "other" && <p className="settings-description connect-account-qr-warning">{t("If that was not you, revoke every device: this PC then leaves that account.")}</p>}
-          {whose === "unknown" && <p className="settings-description connect-account-qr-warning">{t("If your own device did not just say that it added this PC, this was not you: revoke every device, and this PC leaves that account.")}</p>}
-          {strays.length > 0 && <p className="settings-description connect-account-qr-warning" data-testid="connect-account-strays">{t("Paired with this PC while its QR code was up, and not in that account: {devices}.", { devices: names(strays) })}</p>}
+          {whose === "other" && <p className="settings-description connect-account-qr-warning text-text">{t("If that was not you, revoke every device: this PC then leaves that account.")}</p>}
+          {whose === "unknown" && <p className="settings-description connect-account-qr-warning text-text">{t("If your own device did not just say that it added this PC, this was not you: revoke every device, and this PC leaves that account.")}</p>}
+          {strays.length > 0 && <p className="settings-description connect-account-qr-warning text-text" data-testid="connect-account-strays">{t("Paired with this PC while its QR code was up, and not in that account: {devices}.", { devices: names(strays) })}</p>}
           {checkingLine}
-          <div className="phone-actions">
+          <div className="phone-actions flex flex-wrap gap-2">
             {strayButtons}
             {/* Not me comes first unless the account is this browser's own: whoever scanned may be a stranger */}
             {whose !== "mine" && revokeEvery}
@@ -513,16 +524,16 @@ export function AccountQr({ relay, phone, active, signedIn, accountId = null, pr
           </div>
         </div>
       ) : view.kind === "alone" ? (
-        <div className="connect-account-qr-notice" role="status" data-testid="connect-account-alone">
+        <div className="connect-account-qr-notice flex flex-col gap-2 py-2 px-3 border border-border rounded-md bg-elevated" role="status" data-testid="connect-account-alone">
           {relayStrays.length > 0 && (
             <>
-              <p className="settings-description connect-account-qr-warning">{t("Paired with this PC but not signed in to an Ovis account, so this PC is in no account yet: {devices}.", { devices: names(relayStrays) })}</p>
+              <p className="settings-description connect-account-qr-warning text-text">{t("Paired with this PC but not signed in to an Ovis account, so this PC is in no account yet: {devices}.", { devices: names(relayStrays) })}</p>
               <p className="settings-description">{relayStrays.length === 1 ? t("If that is your device, keep it and sign in on it to add this PC to your account.") : t("If those are your devices, keep them and sign in on one to add this PC to your account.")}</p>
             </>
           )}
-          {addressStrays.length > 0 && <p className="settings-description connect-account-qr-warning">{t("Paired with this PC at its own address while its QR code was up, not through the relay: {devices}.", { devices: names(addressStrays) })}</p>}
+          {addressStrays.length > 0 && <p className="settings-description connect-account-qr-warning text-text">{t("Paired with this PC at its own address while its QR code was up, not through the relay: {devices}.", { devices: names(addressStrays) })}</p>}
           {checkingLine}
-          {strays.length > 0 && <div className="phone-actions">{strayButtons}</div>}
+          {strays.length > 0 && <div className="phone-actions flex flex-wrap gap-2">{strayButtons}</div>}
         </div>
       ) : !online ? (
         <>
@@ -533,7 +544,16 @@ export function AccountQr({ relay, phone, active, signedIn, accountId = null, pr
       ) : shown ? <RelayRoute relay={relay} readOnly={false} phone={phone} compact qrOnly onInAccount={refusedForAccount} onOffer={listBeside} />
         // no account named for this PC yet: it makes no QR code, and the sign-in or Add this PC above names one
         : unnamed ? null : (
-        <button ref={showButton} type="button" className="connect-qr-link" disabled={view.kind === "starting"} aria-busy={view.kind === "starting" || undefined} onClick={() => void show()}>{again ? t("Show a new code") : t("Phone QR code")}</button>
+        <button
+          ref={showButton}
+          type="button"
+          className="connect-qr-link self-start p-0 bg-transparent border-0 text-accent [font:inherit] text-sm cursor-pointer hover:enabled:underline"
+          disabled={view.kind === "starting"}
+          aria-busy={view.kind === "starting" || undefined}
+          onClick={() => void show()}
+        >
+          {again ? t("Show a new code") : t("Phone QR code")}
+        </button>
       )}
       {note !== null && view.kind === "idle" && <p className="settings-hint" role="status">{note}</p>}
       {error !== null && <p className="settings-hint relay-error" role="alert">{error}</p>}

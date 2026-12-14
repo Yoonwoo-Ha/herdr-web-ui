@@ -4,7 +4,6 @@
  * it loads with Settings.
  */
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
-import { createPortal } from "react-dom";
 import { Laptop, X } from "lucide-react";
 
 import "./RelayOrbitDialog.css";
@@ -42,14 +41,13 @@ import {
   type OrbitPoint,
   type OrbitSpring,
 } from "../lib/relayOrbitLayout.ts";
-import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
-import { nativeModalOver, useFocusTrap } from "../lib/useFocusTrap.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { usePageVisible } from "../lib/visibility.ts";
 import { SLOW_MS } from "./ConnectionLine.tsx";
 import type { DeviceListStore, OrbitTarget } from "./RelayOrbitMap.tsx";
 import { OrbitLegend, orbitNothing, orbitSummary, useOrbitLinks } from "./RelayOrbitParts.tsx";
 import { StatusDot } from "./StatusDot.tsx";
+import { UiDialog } from "./ui/Dialog.tsx";
 
 const CLICK_SLOP = 4;
 const DEFAULT_WIDTH = 680;
@@ -372,8 +370,8 @@ const OrbitCanvas = memo(function OrbitCanvas({ model, pending, nothing, selecte
         : t("{connected} of {total} connected", { connected: drawnCounts.connected, total: drawnCounts.total });
 
   return (
-    <div className="relay-orbit-stage">
-      <div ref={stageRef} className="relay-orbit-canvas">
+    <div className="relay-orbit-stage relative flex flex-col flex-1 min-w-0 min-h-0 overflow-clip bg-surface-raised before:content-[''] before:absolute before:inset-0 before:pointer-events-none before:[background:radial-gradient(circle_at_50%_50%,color-mix(in_srgb,var(--accent)_6%,transparent),transparent_48%)]">
+      <div ref={stageRef} className="relay-orbit-canvas relative flex-1 min-h-0">
         <svg ref={svgRef} viewBox={`0 0 ${layout.width} ${layout.height}`} className="relay-orbit-svg" role="group" aria-label={t("Connection map")}>
           {relayTrunk !== null && (
             <g className={`relay-orbit-trunk${relayDim ? " is-dim" : ""}`}>
@@ -518,11 +516,11 @@ const OrbitCanvas = memo(function OrbitCanvas({ model, pending, nothing, selecte
       </div>
       {/* The corner is clear of the rings, so the count takes no space from the drawing. */}
       {folded !== null && (onShowList === undefined
-        ? <p className="relay-orbit-folded">{folded}</p>
-        : <button type="button" className="relay-orbit-folded" onClick={onShowList}>{folded}</button>
+        ? <p className="relay-orbit-folded absolute top-2 start-3 m-0 text-2xs text-text-dim">{folded}</p>
+        : <button type="button" className="relay-orbit-folded absolute top-2 start-3 m-0 text-2xs min-h-[var(--pointer-target)] [@media(pointer:coarse)]:min-h-[var(--touch-target)] px-2 border border-border rounded-md bg-panel text-text cursor-pointer hover:bg-hover" onClick={onShowList}>{folded}</button>
       )}
       {/* The foot of the box is clear of the rings too, so the line takes no space from the drawing and moves nothing in it. */}
-      {nothing !== null && <p className="settings-hint relay-orbit-empty">{nothing}</p>}
+      {nothing !== null && <p className="settings-hint relay-orbit-empty absolute right-0 bottom-3 left-0 px-4 text-center pointer-events-none">{nothing}</p>}
     </div>
   );
 });
@@ -530,10 +528,10 @@ const OrbitCanvas = memo(function OrbitCanvas({ model, pending, nothing, selecte
 function OrbitInspector({ node, onClear }: { readonly node: Pick<OrbitNode, "status" | "label" | "routeLabel" | "rttMs">; readonly onClear: () => void }) {
   const t = useT();
   return (
-    <div className="relay-orbit-inspector" data-testid="orbit-inspector">
-      <div className="relay-orbit-inspector-meta">
+    <div className="relay-orbit-inspector flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2 px-3 border-t border-border bg-[color-mix(in_srgb,var(--accent)_7%,var(--bg-panel))] text-xs" data-testid="orbit-inspector">
+      <div className="relay-orbit-inspector-meta inline-flex flex-wrap items-center gap-2 text-text-dim min-w-0">
         {node.status !== null && <StatusDot state={node.status} size="inline" />}
-        <span className="relay-orbit-inspector-name">{node.label}</span>
+        <span className="relay-orbit-inspector-name font-semibold text-text-strong">{node.label}</span>
         <span>·</span>
         <span>{node.routeLabel}</span>
         {node.rttMs !== null && (
@@ -604,7 +602,7 @@ export function RelayOrbitStage({ covered, onShowList, onDrawn, ...roster }: Rel
   return (
     <>
       {covered
-        ? <div className="relay-orbit-stage" />
+        ? <div className="relay-orbit-stage relative flex flex-col flex-1 min-w-0 min-h-0 overflow-clip bg-surface-raised before:content-[''] before:absolute before:inset-0 before:pointer-events-none before:[background:radial-gradient(circle_at_50%_50%,color-mix(in_srgb,var(--accent)_6%,transparent),transparent_48%)]" />
         : <OrbitCanvas model={model} pending={pending} nothing={nothing} selectedId={selected?.id ?? null} onSelect={onSelect} onShowList={onShowList} limit={INLINE_ORBIT_NODES} onDrawn={onDrawn} />}
       {selected !== null && <OrbitInspector node={selected} onClear={() => onSelect(null)} />}
     </>
@@ -620,40 +618,28 @@ export interface RelayOrbitDialogProps extends OrbitRoster {
 export function RelayOrbitDialog({ onClose, onShowList, ...roster }: RelayOrbitDialogProps) {
   const t = useT();
   const titleId = useId();
-  const surface = useFocusTrap<HTMLDivElement>(true);
-  usePhoneSheetBack(onClose, true);
   const { model, devices, pending, nothing, selected, onSelect } = useOrbit(roster);
   const [drawn, setDrawn] = useState<OrbitCounts | null>(null);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.isComposing || nativeModalOver(surface.current)) return;
-      event.stopPropagation();
-      event.preventDefault();
-      onClose();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose, surface]);
-
-  return createPortal(
-    <div
-      ref={surface}
-      className="relay-orbit-fullscreen"
-      role="dialog"
-      aria-modal="true"
+  return (
+    <UiDialog
+      open
+      onClose={onClose}
+      zIndex="z-[calc(var(--z-modal)+3)]"
+      finalFocus={false}
       aria-labelledby={titleId}
-      tabIndex={-1}
       data-testid="relay-orbit-fullscreen"
+      scrimClassName="p-0"
+      className="relay-orbit-fullscreen fixed inset-0 w-full h-[var(--app-height,100dvh)] p-[var(--safe-area-top)_var(--safe-area-right)_var(--safe-area-bottom)_var(--safe-area-left)] bg-panel focus:outline-none [&.modal]:max-h-none [&.modal]:rounded-none [&.modal]:border-0 [&.modal]:shadow-none"
     >
-      <div className="relay-orbit-head">
-        <div className="relay-orbit-head-text">
+      <div className="relay-orbit-head flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2 px-3 border-b border-border bg-panel">
+        <div className="relay-orbit-head-text flex flex-col min-w-0">
           <span id={titleId} className="settings-label">{t("Connection map")}</span>
-          <span className="relay-orbit-summary">
+          <span className="relay-orbit-summary min-w-0 overflow-hidden text-xs text-text-dim text-ellipsis whitespace-nowrap">
             {orbitSummary(t, devices, drawn ?? { connected: 0, total: 0 })}
           </span>
         </div>
-        <div className="relay-orbit-actions">
+        <div className="relay-orbit-actions inline-flex flex-none items-center gap-2 ml-auto">
           <button type="button" className="icon-button" aria-label={t("Close")} title={t("Close")} onClick={onClose}>
             <X aria-hidden="true" />
           </button>
@@ -661,11 +647,10 @@ export function RelayOrbitDialog({ onClose, onShowList, ...roster }: RelayOrbitD
       </div>
       <OrbitCanvas model={model} pending={pending} nothing={nothing} selectedId={selected?.id ?? null} onSelect={onSelect} onShowList={onShowList} onDrawn={setDrawn} />
       {selected !== null && <OrbitInspector node={selected} onClear={() => onSelect(null)} />}
-      <div className="relay-orbit-footer">
+      <div className="relay-orbit-footer flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2 px-3 border-t border-border bg-panel text-2xs text-text-dim">
         <OrbitLegend />
         <span>{t("Click a node to highlight · Esc to close")}</span>
       </div>
-    </div>,
-    document.body,
+    </UiDialog>
   );
 }

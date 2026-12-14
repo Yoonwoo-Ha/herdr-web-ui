@@ -41,7 +41,9 @@ export function holdFocusSurface(node: HTMLElement): () => void {
 
 export function inFocusTrap(node: Element): boolean {
   for (const surface of heldSurfaces) if (surface.contains(node)) return true;
-  return false;
+  // UiDialog (Base UI Dialog.Popup) hands Tab across external `.relay-pairing-prompt` cards itself
+  // without joining `heldSurfaces`; its open popup carries `data-open` and `aria-modal="true"` on `.modal`.
+  return node.closest('.modal[aria-modal="true"][data-open]') !== null;
 }
 
 function reachable(node: HTMLElement): boolean {

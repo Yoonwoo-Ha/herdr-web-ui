@@ -50,7 +50,7 @@ describe("the Portal panel's choice of who may open the address", () => {
   });
 
   it("is off for a device that may only watch", () => {
-    expect(choice(status(), NO_PORTAL_AUTH, true)).toContain("<fieldset class=\"settings-item portal-auth\" disabled=\"\"");
+    expect(choice(status(), NO_PORTAL_AUTH, true)).toMatch(/<fieldset class="[^"]*\bsettings-item\b[^"]*\bportal-auth\b[^"]*" disabled=""/);
   });
 
   it("shows sign-in guidance and adds an empty-list hint only when no link names are allowed", () => {

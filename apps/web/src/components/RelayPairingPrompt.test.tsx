@@ -7,6 +7,7 @@ import { translate } from "../lib/i18n.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { useFocusTrap } from "../lib/useFocusTrap.ts";
 import { APPROVE_KEY_GUARD_MS, APPROVE_POINTER_GUARD_MS, INPUT_AGE_MAX_MS, RelayPairingPrompt, aroundDigits, deadlineOf, firstJoinPrompts, inputAge, pendingKeyPrompts, secondsLeft, takesFocus } from "./RelayPairingPrompt.tsx";
+import { UiDialog } from "./ui/Dialog.tsx";
 
 const AT = Date.parse("2026-11-10T00:00:00.000Z");
 const request = (over: Partial<RelayPairingRequest> = {}): RelayPairingRequest => ({ id: "p1", label: "Hako's iPhone", digits: "725403", expires_at: new Date(AT + 90_000).toISOString(), ...over });
@@ -285,6 +286,34 @@ describe("the PC's prompt for a device waiting for approval", () => {
     expect(takesFocus(makeNode("button"))).toBe(false);
     expect(takesFocus(makeNode("textarea"))).toBe(false);
     expect(takesFocus(inSettings("select"))).toBe(false);
+  });
+
+  it("hands focus to an arriving prompt when a UiDialog control holds focus", async () => {
+    const noop = () => {};
+    await draw(
+      <SettingsProvider>
+        <UiDialog open onClose={noop} manageBack={false} initialFocus={false}>
+          <button type="button">Close</button>
+        </UiDialog>
+        <RelayPairingPrompt pairings={[]} />
+      </SettingsProvider>,
+    );
+    const closeButton = document.querySelector<HTMLButtonElement>('.modal[aria-modal="true"][data-open] button')!;
+    expect(closeButton !== null).toBe(true);
+    setActive(closeButton);
+    expect(takesFocus(closeButton)).toBe(true);
+
+    await draw(
+      <SettingsProvider>
+        <UiDialog open onClose={noop} manageBack={false} initialFocus={false}>
+          <button type="button">Close</button>
+        </UiDialog>
+        <RelayPairingPrompt pairings={[request()]} />
+      </SettingsProvider>,
+    );
+    const prompt = document.querySelector<HTMLElement>('div[data-testid="relay-pairing-prompt"]')!;
+    expect(focusCalls.get(prompt) ?? 0).toBe(1);
+    expect(document.activeElement === prompt).toBe(true);
   });
 
   it("takes nothing, and gives nothing back, when the prompt refuses the focus", async () => {

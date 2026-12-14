@@ -1,6 +1,5 @@
 import { useState } from "react";
 
-import "./PortalPanel.css";
 import "./UpdateControls.css";
 
 import { PORTAL_AUTH_PROBLEMS } from "../../../../packages/protocol/portal.ts";
@@ -49,8 +48,8 @@ export function PortalPanel({ readOnly = false, addressQr = true }: { readOnly?:
       <>
         <PortalAuthChoice status={status} draft={draft} disabled={readOnly || busy} onChange={setEdited} />
         <SettingsRow label={t("Relay")} htmlFor="portal-relay" description={t("A relay you trust, from portal list: it holds the address's certificate, so one set up to intercept could read the traffic.")} wide>
-          <form className="portal-start" onSubmit={(event) => { event.preventDefault(); void request("start", relay, authOf(draft)); }}>
-            <input id="portal-relay" className="input" inputMode="url" value={relay} placeholder="https://relay.example.com" autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} disabled={readOnly || busy} onChange={(event) => setTyped(event.currentTarget.value)} />
+          <form className="portal-start flex [flex:0_1_22rem] gap-2 min-w-0 max-[640px]:flex-none" onSubmit={(event) => { event.preventDefault(); void request("start", relay, authOf(draft)); }}>
+            <input id="portal-relay" className="input flex-1 min-w-0" inputMode="url" value={relay} placeholder="https://relay.example.com" autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} disabled={readOnly || busy} onChange={(event) => setTyped(event.currentTarget.value)} />
             <button type="submit" className="btn btn-primary" disabled={readOnly || busy || relay.trim() === "" || problem !== null || !offered}>{t("Start")}</button>
           </form>
         </SettingsRow>
@@ -61,17 +60,17 @@ export function PortalPanel({ readOnly = false, addressQr = true }: { readOnly?:
   return (
     <SettingsGroup title="Portal" note={t("A public HTTPS address for this PC through a Portal relay. Anyone on the internet can open it, so it needs an access token.")}>
       {status.url !== null && (
-        <div className="settings-item phone-panel">
+        <div className="settings-item phone-panel flex flex-col gap-3 [&_a]:text-accent">
           <Address url={status.url} title={t("Portal serves this PC")} qr={addressQr} />
           <p className="settings-description">{status.auth.method === "none" ? t("Open it on your phone and sign in with the access token, or pair the phone with a pairing code.") : t("Open it on your phone and sign in the way you chose here. The access token is not asked after it.")}</p>
         </div>
       )}
       {control}
-      {progress !== null && <p className="settings-item settings-hint portal-progress" role="status">{progress}</p>}
-      {error !== null && <p className="settings-item settings-hint portal-error" role="alert">{error}</p>}
+      {progress !== null && <p className="settings-item settings-hint portal-progress text-md [@media(pointer:coarse)]:text-lg" role="status">{progress}</p>}
+      {error !== null && <p className="settings-item settings-hint portal-error [overflow-wrap:anywhere]" role="alert">{error}</p>}
       {status.phase === "error" && status.error !== null && (
         <div className="settings-item">
-          <p className="settings-hint portal-error" role="alert">{status.error}</p>
+          <p className="settings-hint portal-error [overflow-wrap:anywhere]" role="alert">{status.error}</p>
           {status.output !== null && (
             <details>
               <summary>{t("Portal's output")}</summary>

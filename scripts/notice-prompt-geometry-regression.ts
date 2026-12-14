@@ -4,7 +4,7 @@
  * desktop viewports, regardless of whether passive notices (e.g. DevicePairedNotice) are
  * present or dismissed inside NoticeSlot.
  */
-import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { act, createElement as h } from "react";
 import { DevicePairedNotice } from "../apps/web/src/components/DevicePairedNotice.tsx";
 import { NoticeSlot } from "../apps/web/src/components/NoticeSlot.tsx";
@@ -14,6 +14,7 @@ import { UnconfirmedPcNotices } from "../apps/web/src/components/UnconfirmedPcNo
 import { openPage } from "../apps/web/src/lib/page.fixture.ts";
 import { SettingsProvider } from "../apps/web/src/lib/settings.ts";
 import { withBrowser, withBrowserPage } from "./browser-page.ts";
+import { buildFixtureCss } from "./fixture-css.ts";
 
 const CSS_FILES = [
   "styles.css",
@@ -25,7 +26,18 @@ const CSS_FILES = [
   "components/NoticeSlot.css",
 ];
 
-const styles = CSS_FILES.map((file) => readFileSync(new URL(`../apps/web/src/${file}`, import.meta.url), "utf8")).join("\n");
+const UTILITY_FILES = [
+  "components/DevicePairedNotice.tsx",
+  "components/PendingKeys.tsx",
+  "components/RelayPairingPrompt.tsx",
+  "components/UnconfirmedPcNotices.tsx",
+];
+
+const webPath = (file: string): string => fileURLToPath(new URL(`../apps/web/src/${file}`, import.meta.url));
+const styles = await buildFixtureCss({
+  legacyCssFiles: CSS_FILES.map(webPath),
+  files: UTILITY_FILES.map(webPath),
+});
 
 interface Combo {
   readonly label: string;

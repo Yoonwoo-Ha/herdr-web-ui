@@ -457,7 +457,7 @@ export function DevicesPanel({ accountList, onDevicePaired, auth, onPaired, onRe
 
   const elsewhere = (
     <div className="devices-more">
-      {auth?.portal !== undefined && <p className="settings-description devices-portal">{t("Signed in as {name} with {method}.", { name: auth.portal.user, method: methodName(auth.portal.method) })}</p>}
+      {auth?.portal !== undefined && <p className="settings-description devices-portal [overflow-wrap:anywhere]">{t("Signed in as {name} with {method}.", { name: auth.portal.user, method: methodName(auth.portal.method) })}</p>}
       {guest && <p className="settings-hint">{t("A sign-in through Portal can read this list. Pairing and revoking devices are for the access token or a paired device.")}</p>}
       {revokedAll && <p className="settings-hint" role="status">{t("Every paired device was revoked, and the Tailscale devices this PC has seen are kept out. The access token and this PC get in as before.")}</p>}
       {offered.length > 0 && !guest && !watching && (
@@ -467,7 +467,7 @@ export function DevicesPanel({ accountList, onDevicePaired, auth, onPaired, onRe
       )}
       {/* the account's own devices alone are no reason for Revoke all: each has its own Revoke */}
       {devices !== null && devices.some((d) => !d.through_account) && !guest && (
-        <div className="devices-revoke-all">
+        <div className="devices-revoke-all pt-3 border-t border-border">
           <SettingsRow label={t("Revoke every device")} description={t(watching
             ? "Every paired device, this one included, would lose its pairing access at once. A device that only watches cannot do it: use the PC or a device that can drive."
             : "Every paired device, this one included, loses its pairing access at once, and every Tailscale device this PC has seen is kept out until you allow it here. The access token and this PC are not affected.")}>
@@ -482,17 +482,17 @@ export function DevicesPanel({ accountList, onDevicePaired, auth, onPaired, onRe
     : null;
   /** One device's row; `older`: an older sign-in of the device above it, shown while its fold is open. */
   const deviceRow = (d: PairedDevice, older = false) => (
-    <li key={d.id} data-device={d.id} {...(older ? { "data-older-signin": "" } : {})} className={`devices-row${!d.connection && d.via_relay && !watching && !guest && !seenLately(d) ? " is-away" : ""}${selectedDeviceId === d.id ? " is-orbit-selected" : ""}`}>
+    <li key={d.id} data-device={d.id} {...(older ? { "data-older-signin": "" } : {})} className={`devices-row${older ? " pl-4" : ""}${!d.connection && d.via_relay && !watching && !guest && !seenLately(d) ? " is-away" : ""}${selectedDeviceId === d.id ? " is-orbit-selected" : ""}`}>
       {renaming?.id === d.id ? (
-        <form className="devices-rename" onSubmit={(e) => { e.preventDefault(); void rename(); }}>
-          <input className="input" value={renaming.label} maxLength={48} autoFocus aria-label={t("Device name")} onChange={(e) => setRenaming({ id: d.id, label: e.target.value })} />
+        <form className="devices-rename flex flex-1 min-w-0 items-center gap-1" onSubmit={(e) => { e.preventDefault(); void rename(); }}>
+          <input className="input flex-1 min-w-0" value={renaming.label} maxLength={48} autoFocus aria-label={t("Device name")} onChange={(e) => setRenaming({ id: d.id, label: e.target.value })} />
           <button type="submit" className="icon-button" aria-label={t("Save name")}><Check /></button>
           <button type="button" className="icon-button" aria-label={t("Cancel")} onClick={() => setRenaming(null)}><X /></button>
         </form>
       ) : (
         <>
           <div className="devices-name">
-            <span className="settings-label">{d.label}{kindOf?.(d.label) != null && <span className="devices-kind">{kindOf(d.label)}</span>}{d.through_account && <span className="devices-kind">{t("Through your account")}</span>}{d.current && <span className="devices-current">{t("This device now")}</span>}</span>
+            <span className="settings-label">{d.label}{kindOf?.(d.label) != null && <span className="devices-kind">{kindOf(d.label)}</span>}{d.through_account && <span className="devices-kind">{t("Through your account")}</span>}{d.current && <span className="devices-current inline-block ml-2 px-2 rounded-pill bg-accent-tint text-accent text-2xs font-semibold tracking-[var(--tracking-caps)] uppercase align-middle">{t("This device now")}</span>}</span>
             {d.connection
               ? <ConnectionLine state={{ kind: "connected", here: true, route: d.connection.route, ...(d.connection.relay === undefined ? {} : { relay: d.connection.relay }), rttMs: d.connection.rtt_ms }} />
               // a device the account let in may be connected to another PC of the account right now: no reason is guessed
@@ -536,9 +536,9 @@ export function DevicesPanel({ accountList, onDevicePaired, auth, onPaired, onRe
     if (older === undefined) return [];
     const open = openFolds.has(d.id);
     return [
-      <li key={`${d.id}-older`} className="devices-row devices-older" data-older-of={d.id}>
-        <button type="button" className="btn btn-ghost devices-older-toggle" aria-expanded={open} onClick={() => setOpenFolds((now) => { const next = new Set(now); if (!next.delete(d.id)) next.add(d.id); return next; })}>
-          <ChevronRight aria-hidden="true" className="devices-older-chevron" />
+      <li key={`${d.id}-older`} className="devices-row devices-older pl-4" data-older-of={d.id}>
+        <button type="button" className="btn btn-ghost devices-older-toggle gap-1 pl-0 text-text-dim" aria-expanded={open} onClick={() => setOpenFolds((now) => { const next = new Set(now); if (!next.delete(d.id)) next.add(d.id); return next; })}>
+          <ChevronRight aria-hidden="true" className={`devices-older-chevron w-[var(--icon-size-md)] h-[var(--icon-size-md)] transition-transform duration-[var(--dur-fast)] ease-in-out${open ? " rotate-90" : ""}`} />
           {older.length === 1 ? t("1 older sign-in of this device") : t("{n} older sign-ins of this device", { n: older.length })}
         </button>
         {!guest && !watching && older.every(removable) && <button type="button" className="btn" onClick={() => { void accountRead().then(() => setPruning({ newest: d, older })); }}>{t("Remove older sign-ins")}</button>}
@@ -550,13 +550,13 @@ export function DevicesPanel({ accountList, onDevicePaired, auth, onPaired, onRe
   const leavingNow = leaving === null ? null : devices?.find((d) => d.id === leaving.id) ?? leaving;
   const pruningNow = pruning === null ? null : { ...pruning, older: pruning.older.map((each) => devices?.find((d) => d.id === each.id) ?? each) };
   return (
-    <div className="devices-panel">
+    <div className="devices-panel flex flex-col gap-3 [&>.devices-row:last-child]:border-b-0">
       {devices === null ? <p className="settings-hint" role="status">{deviceListWords(devices, t)}</p> : devices.length === 0 ? (
         // through the open gate what the list says of no paired device is the name of this browser's own row below
         openGate ? null : <p className="settings-hint">{deviceListWords(devices, t, openGate)}</p>
       ) : (
         <>
-        {check !== null && (checkSlot !== null ? createPortal(check, checkSlot) : <div className="devices-check">{check}</div>)}
+        {check !== null && (checkSlot !== null ? createPortal(check, checkSlot) : <div className="devices-check flex justify-end">{check}</div>)}
         <ul className="devices-list">
           {[...devices].sort((a, b) => Number(b.current) - Number(a.current)).filter((d) => !folded.has(d.id)).flatMap((d) => [deviceRow(d), ...foldOf(d)])}
         </ul>
@@ -636,13 +636,13 @@ function TailnetChoices({ nodes, row, chosen, onToggle }: { nodes: readonly Tail
   const own = row === null ? [] : nodes.filter((node) => node.rows.includes(row));
   const others = nodes.filter((node) => !own.includes(node));
   return (
-    <div className="devices-tailnet" data-testid="devices-tailnet">
+    <div className="devices-tailnet flex flex-col gap-2 mt-3" data-testid="devices-tailnet">
       {own.length > 0 && <p className="settings-description">{t("Kept out over Tailscale too: {names}", { names: own.map((node) => node.hostname).join(", ") })}</p>}
       {others.length > 0 && (
-        <fieldset className="devices-tailnet-others">
+        <fieldset className="devices-tailnet-others flex flex-col gap-1 m-0 p-0 border-0">
           <legend className="settings-description">{t("Also keep out a Tailscale device of yours:")}</legend>
           {others.map((node) => (
-            <label key={node.id} className="devices-tailnet-node">
+            <label key={node.id} className="devices-tailnet-node flex items-baseline flex-wrap gap-2">
               <input type="checkbox" checked={chosen.has(node.id)} onChange={() => onToggle(node.id)} />
               <span className="settings-label">{node.hostname}</span>
               <span className="settings-description">{[node.login, node.seen_at === null ? null : t("Last seen {when}", { when: lastSeen(node.seen_at) })].filter((part) => part !== null).join(" · ")}</span>

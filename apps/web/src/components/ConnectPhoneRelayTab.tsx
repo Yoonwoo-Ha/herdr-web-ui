@@ -66,7 +66,7 @@ export function RelayTab({ relay, closesGate, signedIn, accountId = null, provid
   // signed in to the PC's own account, the tab is the signed-in line and the phone's QR code (the account's PCs are in
   // the sidebar); signed in to another, the prompt opens the account. A window signed out of a PC in an account gets the sign-in alone (below), not this prompt beside it
   const accountAdd = pcAddFromAccount === true && onConnectMachine && !(signedIn && joinBySignIn) ? (
-      <div className="connect-found" data-testid="pc-add-source-bound">
+      <div className="connect-found flex flex-col gap-2" data-testid="pc-add-source-bound">
         <p className="settings-hint">{t("This PC is in an account. Add PCs from your account.")}</p>
         <button type="button" className="btn btn-secondary" onClick={() => { (onAccountSetup ?? account?.onOpen)?.(); }}>{t("Add from account")}</button>
       </div>
@@ -203,7 +203,7 @@ export function RelayTab({ relay, closesGate, signedIn, accountId = null, provid
   };
   const connecting = on && relay.status?.phase !== "online";
   const relaySwitch = switchable && (
-    <div className="connect-relay-switch" aria-busy={connecting || undefined} title={closesGate && !on ? t("Turning on the relay closes the device gate: a new browser then needs a pairing code or the access token.") : undefined}>
+    <div className="connect-relay-switch flex items-center justify-between gap-3" aria-busy={connecting || undefined} title={closesGate && !on ? t("Turning on the relay closes the device gate: a new browser then needs a pairing code or the access token.") : undefined}>
       <span className="settings-label">{t("Let this PC be reached from anywhere")}{connecting && <span className="connect-relay-state" role="status"> · {statusText(t, relay.status!)}</span>}</span>
       <Toggle label={t("Ovis relay")} checked={on} onChange={(next) => { if (!relay.pending) void switchRelay(next); }} />
     </div>
@@ -252,7 +252,7 @@ export function RelayTab({ relay, closesGate, signedIn, accountId = null, provid
   // Signed out or choosing the PC's current account, keep the existing sign-in path.
   if (!inThisAccount) return (
     <>
-      <div ref={signInView} className="connect-signin" data-testid="connect-signin">
+      <div ref={signInView} className="connect-signin flex flex-col gap-2" data-testid="connect-signin">
         {signInStatus}
         {otherAccount !== null && accountId !== null && (
           <OtherAccountNotice state={otherAccount} onMove={() => startMove(accountId, false)} onCancel={() => stopMove(accountId)} onSignIn={() => setSwitchSignIn(accountId)} />
@@ -271,7 +271,7 @@ export function RelayTab({ relay, closesGate, signedIn, accountId = null, provid
   );
   return (
     <>
-      <div ref={signInView} className="connect-signin" data-testid="connect-signin" data-bare={bare || undefined}>
+      <div ref={signInView} className={bare ? "connect-signin contents" : "connect-signin flex flex-col gap-2"} data-testid="connect-signin" data-bare={bare || undefined}>
         {signInStatus}
         {accountAdd}
         {pcIn !== null ? (

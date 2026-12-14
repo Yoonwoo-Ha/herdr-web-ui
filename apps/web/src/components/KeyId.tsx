@@ -1,5 +1,3 @@
-import "./KeyId.css";
-
 import { useT } from "../lib/i18n.ts";
 
 export function keyIdGroups(id: string): string[] {
@@ -15,11 +13,18 @@ export function KeyId({ id, against, label }: { id: string; against?: string; la
   const t = useT();
   const others = against === undefined ? null : keyIdGroups(against);
   return (
-    <span className="key-id" role="group" aria-label={label}>
+    <span className="key-id grid grid-cols-[repeat(4,max-content)] gap-x-3 gap-y-1 font-mono text-md text-text-strong" role="group" aria-label={label}>
       {keyIdGroups(id).map((group, index) => {
         const differs = others !== null && others[index] !== group;
         return (
-          <span key={index} className={differs ? "key-id-group key-id-differs" : "key-id-group"}>
+          <span
+            key={index}
+            className={
+              differs
+                ? "key-id-group key-id-differs font-bold text-danger-text underline [text-decoration-thickness:var(--hairline)] [text-underline-offset:var(--space-1)]"
+                : "key-id-group"
+            }
+          >
             {group}
             {differs && <span className="visually-hidden">{` ${t("differs")}`}</span>}
           </span>
