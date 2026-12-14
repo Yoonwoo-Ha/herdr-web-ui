@@ -70,36 +70,39 @@ export function RecentFolderChips({ folders, disabled, labelledBy, basename, onP
   const showMore = (): void => setLimit((count) => count + RECENT_FOLDERS_PAGE);
   const items: RowMenuItem[] = rest.map((path) => ({ id: path, label: basename(path), hint: path, title: path, icon: FolderOpen, run: () => onPick(path) }));
   if (unloaded > 0) items.push({ id: "show-more", label: t("Show {n} more", { n: next }), icon: ChevronDown, divider: rest.length > 0, keepOpen: true, run: showMore });
-  const chip = (path: string) => <button type="button" className="btn new-session-folder-chip" key={path}
+  const rowChipClass =
+    "btn new-session-folder-chip min-w-0 max-w-64 rounded-pill flex-none first:flex-initial [@media(max-width:640px),(pointer:coarse)]:flex-none [@media(max-width:640px),(pointer:coarse)]:first:flex-none [@media(max-width:640px),(pointer:coarse)]:max-w-48 [@media(max-width:640px),(pointer:coarse)]:snap-start";
+  const measureChipClass = "btn new-session-folder-chip min-w-0 max-w-64 rounded-pill";
+  const chip = (path: string) => <button type="button" className={rowChipClass} key={path}
     disabled={disabled} title={path} aria-label={t("Use folder {path}", { path })} onClick={() => onPick(path)}>
-    <FolderOpen aria-hidden="true" /><span>{basename(path)}</span>
+    <FolderOpen className="flex-none" aria-hidden="true" /><span className="truncate">{basename(path)}</span>
   </button>;
 
-  return <div className="new-session-folder-chips-frame">
-    <div ref={row} className="new-session-folder-chips" role="group" aria-labelledby={labelledBy} onFocus={(event) => {
+  return <div className="new-session-folder-chips-frame relative min-w-0">
+    <div ref={row} className="new-session-folder-chips flex flex-nowrap gap-2 [@media(max-width:640px),(pointer:coarse)]:overflow-x-auto [@media(max-width:640px),(pointer:coarse)]:overscroll-x-contain [@media(max-width:640px),(pointer:coarse)]:[scroll-snap-type:x_proximity] [@media(max-width:640px),(pointer:coarse)]:[scrollbar-width:none] [@media(max-width:640px),(pointer:coarse)]:[&::-webkit-scrollbar]:hidden" role="group" aria-labelledby={labelledBy} onFocus={(event) => {
       // The dialog traps Tab with preventScroll, so reveal keyboard focus in the swipe row.
       if (swipe && (focusAfterExpand.current !== null || event.target.matches(":focus-visible"))) {
         event.target.scrollIntoView({ block: "nearest", inline: "nearest" });
       }
     }}>
       {shown.map(chip)}
-      {swipe && unloaded > 0 && <button type="button" className="btn new-session-folder-chip new-session-folder-more" disabled={disabled}
+      {swipe && unloaded > 0 && <button type="button" className={`${rowChipClass} new-session-folder-more tabular-nums`} disabled={disabled}
         aria-label={`+${unloaded}: ${t("Show {n} more", { n: next })}`} onClick={(event) => {
           if (event.detail === 0) focusAfterExpand.current = shown.length;
           showMore();
         }}>
         +{unloaded}
       </button>}
-      {!swipe && hidden > 0 && <button type="button" className="btn new-session-folder-chip new-session-folder-more" disabled={disabled}
+      {!swipe && hidden > 0 && <button type="button" className={`${rowChipClass} new-session-folder-more tabular-nums`} disabled={disabled}
         aria-haspopup="menu" aria-expanded={menu !== null} aria-label={t("{n} more recent folders", { n: hidden })}
         onClick={(event) => { const anchor = event.currentTarget; setMenu((open) => open ? null : anchor); }}>
         +{hidden}
       </button>}
     </div>
-    {!swipe && <div className="new-session-folder-measure-clip" aria-hidden="true">
-      <div ref={measure} className="new-session-folder-measure">
-        {loaded.map((path) => <span key={path} className="btn new-session-folder-chip"><FolderOpen aria-hidden="true" /><span>{basename(path)}</span></span>)}
-        <span className="btn new-session-folder-chip new-session-folder-more">+{folders.length}</span>
+    {!swipe && <div className="new-session-folder-measure-clip pointer-events-none invisible absolute inset-0 overflow-hidden" aria-hidden="true">
+      <div ref={measure} className="new-session-folder-measure flex w-max gap-2">
+        {loaded.map((path) => <span key={path} className={measureChipClass}><FolderOpen className="flex-none" aria-hidden="true" /><span className="truncate">{basename(path)}</span></span>)}
+        <span className={`${measureChipClass} new-session-folder-more tabular-nums`}>+{folders.length}</span>
       </div>
     </div>}
     {menu && !swipe && items.length > 0 && <RowMenu anchor={menu} title={t("Recent folders")} variant="paths" onClose={() => setMenu(null)} items={items} />}

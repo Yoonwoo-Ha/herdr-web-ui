@@ -64,22 +64,22 @@ describe("LazySurface", () => {
     console.error = () => {};
     try {
       await page.render(createElement(Harness));
-      await waitUntil(() => page.container.querySelector('[role="alert"]') !== null, "lazy error alert");
+      await waitUntil(() => document.body.querySelector('[role="alert"]') !== null, "lazy error alert");
       expect(page.container.querySelector('[data-pane="alive"]')?.textContent).toBe("Terminal pane");
       expect(paneUnmounts).toBe(0);
-      expect(page.container.querySelector('[role="alert"]')).not.toBeNull();
-      const closeBtn = [...page.container.querySelectorAll("button")].find((b) => b.textContent === "Close");
+      expect(document.body.querySelector('[role="alert"]')).not.toBeNull();
+      const closeBtn = [...document.body.querySelectorAll("button")].find((b) => b.textContent === "Close");
       expect(closeBtn).toBeDefined();
 
       // Closing dismisses the error card while keeping the sibling pane alive.
       await act(async () => { closeBtn!.click(); });
-      expect(page.container.querySelector('[role="alert"]')).toBeNull();
+      expect(document.body.querySelector('[role="alert"]')).toBeNull();
       expect(paneUnmounts).toBe(0);
 
       // A second open attempt in the same document still catches cleanly locally.
       await act(async () => { setOpenRef?.(true); });
-      await waitUntil(() => page.container.querySelector('[role="alert"]') !== null, "second lazy error alert");
-      expect(page.container.querySelector('[role="alert"]')).not.toBeNull();
+      await waitUntil(() => document.body.querySelector('[role="alert"]') !== null, "second lazy error alert");
+      expect(document.body.querySelector('[role="alert"]')).not.toBeNull();
       expect(paneUnmounts).toBe(0);
     } finally {
       console.error = origError;
@@ -107,7 +107,7 @@ describe("LazySurface", () => {
     await page.render(createElement(SettingsProvider, null,
       createElement(LazySurface, { mode: "modal", onClose: () => { closed++; } }, createElement(Pending)),
     ));
-    expect(page.container.querySelector('[role="status"]')).not.toBeNull();
+    expect(document.body.querySelector('[role="status"]')).not.toBeNull();
     await act(async () => { page.window.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "Escape", cancelable: true })); });
     expect(closed).toBe(1);
   });
@@ -135,11 +135,11 @@ describe("LazySurface", () => {
       await page.render(createElement(SettingsProvider, null,
         createElement(LazySurface, { mode: "modal", onClose: () => {} }, createElement(Failing)),
       ));
-      const loading = page.container.querySelector('[role="dialog"][aria-modal="true"]');
+      const loading = document.body.querySelector('[role="dialog"][aria-modal="true"]');
       expect(loading?.contains(document.activeElement)).toBe(true);
       await act(async () => { rejectLoad(new TypeError("Failed to fetch dynamically imported module")); });
-      await waitUntil(() => page.container.querySelector('[role="alert"]') !== null, "lazy error alert");
-      const dialog = page.container.querySelector('[role="dialog"][aria-modal="true"]');
+      await waitUntil(() => document.body.querySelector('[role="alert"]') !== null, "lazy error alert");
+      const dialog = document.body.querySelector('[role="dialog"][aria-modal="true"]');
       expect(dialog?.contains(document.activeElement)).toBe(true);
       const buttons = [...dialog!.querySelectorAll("button")];
       buttons.at(-1)!.focus();

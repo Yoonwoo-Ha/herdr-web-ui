@@ -46,9 +46,9 @@ describe("UnsentTextDialog", () => {
     const machine: Machine = { id: "target-pc", name: "Build PC", kind: "local", enabled: true, state: "connected", error: null, snapshot: { protocol: 22, version: "test", workspaces: [{ workspace_id: "w1", label: "release", active_tab_id: "w1:t1", number: 1, pane_count: 1, tab_count: 1, agent_status: "idle", focused: false }], panes: [pane], tabs: [], agents: [], layouts: [] } };
     localStorage.setItem("ovis:unsent:test", JSON.stringify({ id: "test", machine_id: "old-pc", pane_id: "old:p1", pane_title: "old", kind: "line", text: "draft", at: 1 }));
     await page.render(<SettingsProvider><UnsentTextDialog machines={[machine]} target={{ machineId: "target-pc", pane }} canRecover={false} onRecover={() => true} onClose={() => undefined} /></SettingsProvider>);
-    const lead = one('[class="unsent-lead"]');
-    const item = one('[class="unsent-item"]');
-    expect([...one('[class="unsent-text"]', item).childNodes].map((node) => node.nodeName === "#text" ? node.textContent : node)).toEqual(["draft"]);
+    const lead = one(".unsent-lead");
+    const item = one(".unsent-item");
+    expect([...one(".unsent-text", item).childNodes].map((node) => node.nodeName === "#text" ? node.textContent : node)).toEqual(["draft"]);
     const actions = [...item.querySelectorAll("button")].map((button) => button.textContent);
     expect(actions).toEqual(["Copy", "Discard"]);
     expect(lead.textContent).not.toMatch(/message box/i);

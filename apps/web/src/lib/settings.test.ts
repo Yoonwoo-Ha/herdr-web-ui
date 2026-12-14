@@ -1237,7 +1237,7 @@ describe("chat width", () => {
     expect(css("components/PaneTerminal.tsx")).toContain("usePaneLane(stackRef)");
     expect(css("components/FileViewer.tsx")).toContain("useOpeningPaneLane(");
     for (const name of ["components/PaneTerminal.tsx", "components/FileViewer.tsx"]) expect(css(name)).not.toContain("chatLaneLength(");
-    for (const file of ["components/SettingsDialog.css", "components/NewSessionDialog.css"]) {
+    for (const file of ["components/SettingsDialog.css", "components/NewSessionDialog.tsx"]) {
       expect(css(file)).toContain("var(--content-w)");
       expect(css(file)).not.toContain("var(--chat-w)");
     }

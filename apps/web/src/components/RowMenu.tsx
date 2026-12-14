@@ -11,6 +11,7 @@ import { safeAreaInsets } from "../lib/safeArea.ts";
 import { SHEET_QUERY, useSheetSwipe } from "../lib/sheets.ts";
 import { BACK_QUERY, useSheetHistory } from "../lib/sheetHistory.ts";
 import { typeAheadFocused } from "../lib/typeAhead.ts";
+import { cn } from "./ui/cn.ts";
 
 export interface RowMenuItem {
   id: string;
@@ -272,7 +273,7 @@ export function RowMenu({ anchor, point, restoreFocusTo, title, subtitle, alert,
       >
         <Dialog.Portal>
           <Dialog.Viewport
-            className={`modal-scrim${overModal ? " is-over-modal" : ""}`}
+            className={cn("modal-scrim", overModal && "is-over-modal z-[calc(var(--z-modal)+3)]")}
             onPointerDown={(event) => { pressedScrim.current = event.target === event.currentTarget; }}
             onMouseDown={(event) => { if (event.target === event.currentTarget) event.preventDefault(); }}
             onClick={(event) => { if (event.target === event.currentTarget && pressedScrim.current) closeOnce(); }}
@@ -288,37 +289,59 @@ export function RowMenu({ anchor, point, restoreFocusTo, title, subtitle, alert,
               onKeyDown={onSheetKeyDown}
             >
               <span className="row-sheet-grip" aria-hidden="true" />
-              <div ref={setHead} className="row-sheet-head" {...(headScrolls ? { tabIndex: 0, role: "region", "aria-label": title } : {})}>
+              <div ref={setHead} className="row-sheet-head mb-3 flex max-h-[calc(var(--app-height,100dvh)*0.3)] flex-none flex-col gap-[var(--space-half)] overflow-y-auto overscroll-contain rounded-md px-2 pt-1" {...(headScrolls ? { tabIndex: 0, role: "region", "aria-label": title } : {})}>
                 {header || <>
-                  <span className="row-sheet-title">{title}</span>
-                  {subtitle && <span className="row-sheet-subtitle">{subtitle}</span>}
+                  <span className="row-sheet-title text-md font-semibold text-text-strong select-text [overflow-wrap:anywhere] [-webkit-touch-callout:default]">{title}</span>
+                  {subtitle && <span className="row-sheet-subtitle text-xs text-text-dim select-text [overflow-wrap:anywhere] [-webkit-touch-callout:default]">{subtitle}</span>}
                 </>}
                 {alert && <span className="row-sheet-alert">{alert}</span>}
                 {detail && <span className="row-sheet-detail">{detail}</span>}
               </div>
-              <div className="row-sheet-items" role={choice ? "menu" : undefined} aria-label={choice ? title : undefined}>
+              <div className="row-sheet-items flex min-h-0 flex-auto flex-col overflow-y-auto overscroll-contain" role={choice ? "menu" : undefined} aria-label={choice ? title : undefined}>
                 {items.map((item) => {
                   const button = (
-                    <button key={item.id} type="button" data-item={item.id} className={`row-sheet-item${item.danger ? " is-danger" : ""}${item.divider && !item.aside ? " has-divider" : ""}${item.disabled ? " is-disabled" : ""}`} aria-current={item.current ? "true" : undefined} role={choice ? "menuitemradio" : undefined} aria-checked={choice ? item.checked === true : undefined} aria-pressed={choice ? undefined : item.checked} aria-disabled={item.disabled || undefined} title={item.title} onMouseDown={keepFocus} onMouseEnter={point ? (event) => event.currentTarget.focus({ preventScroll: true }) : undefined} onClick={() => runSheet(item)}>
+                    <button
+                      key={item.id}
+                      type="button"
+                      data-item={item.id}
+                      className={cn(
+                        "row-sheet-item flex min-h-[var(--sheet-row-h)] items-center gap-3 rounded-md border-0 px-2 py-0 text-left font-[inherit] text-md active:opacity-100 focus-visible:bg-hover [&_svg]:h-[var(--icon-size)] [&_svg]:w-[var(--icon-size)] [&_svg]:flex-none [&_.ovis-mark]:h-[var(--icon-size)] [&_.ovis-mark]:w-[var(--icon-size)] [&_.ovis-mark]:flex-none",
+                        item.aside && "min-w-0 flex-auto",
+                        item.current ? "bg-hover font-[var(--fw-selected)] text-text-strong forced-colors:[border-inline-start-width:calc(2*var(--hairline))]" : item.disabled ? "bg-transparent text-text-dim" : item.danger ? "bg-transparent text-status-blocked" : "bg-transparent text-text",
+                        item.danger && !item.disabled ? "[&_svg]:text-current" : "[&_svg]:text-text-dim",
+                        item.danger && "is-danger",
+                        item.divider && !item.aside && "has-divider",
+                        item.disabled ? "is-disabled cursor-default active:bg-transparent" : "cursor-pointer active:bg-hover",
+                      )}
+                      aria-current={item.current ? "true" : undefined}
+                      role={choice ? "menuitemradio" : undefined}
+                      aria-checked={choice ? item.checked === true : undefined}
+                      aria-pressed={choice ? undefined : item.checked}
+                      aria-disabled={item.disabled || undefined}
+                      title={item.title}
+                      onMouseDown={keepFocus}
+                      onMouseEnter={point ? (event) => event.currentTarget.focus({ preventScroll: true }) : undefined}
+                      onClick={() => runSheet(item)}
+                    >
                       {item.glyph ?? <item.icon aria-hidden="true" />}
-                      <span className="row-sheet-label">{item.label}</span>
-                      {item.hint && <span className="row-sheet-hint">{item.hint}</span>}
+                      <span className="row-sheet-label min-w-0 flex-auto">{item.label}</span>
+                      {item.hint && <span className="row-sheet-hint flex-none text-sm text-text-dim">{item.hint}</span>}
                       {item.checked && <Check className="row-sheet-check" aria-hidden="true" />}
                     </button>
                   );
                   if (!item.aside) return button;
                   const { aside } = item;
                   return (
-                    <div key={item.id} className={`row-sheet-line${item.divider ? " has-divider" : ""}${item.current ? " is-current" : ""}`}>
+                    <div key={item.id} className={cn("row-sheet-line flex items-stretch", item.divider && "has-divider", item.current && "is-current rounded-md bg-hover")}>
                       {button}
-                      <button type="button" className="row-sheet-aside" aria-label={aside.label} title={aside.label} onMouseDown={keepFocus} onClick={() => runAside(aside)}>
+                      <button type="button" className="row-sheet-aside inline-flex w-[var(--sheet-row-h)] flex-none cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-text-dim active:bg-hover active:text-text-strong active:opacity-100 focus-visible:bg-hover focus-visible:text-text-strong focus-visible:opacity-100 [&_svg]:h-[var(--icon-size)] [&_svg]:w-[var(--icon-size)]" aria-label={aside.label} title={aside.label} onMouseDown={keepFocus} onClick={() => runAside(aside)}>
                         <aside.icon aria-hidden="true" />
                       </button>
                     </div>
                   );
                 })}
               </div>
-              <Dialog.Close type="button" className="btn row-sheet-cancel" onMouseDown={keepFocus}>{t("Cancel")}</Dialog.Close>
+              <Dialog.Close type="button" className="btn row-sheet-cancel mt-2 h-[var(--touch-target)] flex-none text-md" onMouseDown={keepFocus}>{t("Cancel")}</Dialog.Close>
             </Dialog.Popup>
           </Dialog.Viewport>
         </Dialog.Portal>
@@ -331,12 +354,17 @@ export function RowMenu({ anchor, point, restoreFocusTo, title, subtitle, alert,
   const chosenValue = choice ? items.find((item) => item.checked)?.id ?? "" : undefined;
 
   const renderDesktopItem = (item: RowMenuItem): ReactNode => {
-    const itemClass = `menu-item${item.danger ? " is-danger" : ""}${item.disabled ? " is-disabled" : ""}`;
+    const itemClass = cn(
+      "menu-item focus-visible:bg-hover focus-visible:outline-[var(--ring)] focus-visible:outline-offset-[calc(var(--ring-offset)*-1)]",
+      item.danger && "is-danger",
+      item.disabled && "is-disabled cursor-default hover:bg-transparent hover:text-text-dim",
+      item.current ? "bg-hover font-[var(--fw-selected)] text-text-strong" : item.disabled ? "text-text-dim [&_svg]:text-text-dim" : item.danger ? "text-status-blocked [&_svg]:text-current" : "focus-visible:text-text-strong",
+    );
     const body = (
       <>
         {item.glyph ?? <item.icon aria-hidden="true" />}
-        <span className="menu-item-main">{item.label}</span>
-        {item.hint && <span className="menu-item-hint">{item.hint}</span>}
+        <span className={cn("menu-item-main", variant === "paths" && "max-w-[50%] flex-[0_1_auto]")}>{item.label}</span>
+        {item.hint && <span className={cn("menu-item-hint", variant === "paths" && "min-w-0 flex-[1_1_0] truncate text-right")}>{item.hint}</span>}
         {item.checked && <Check className="menu-item-check" aria-hidden="true" />}
       </>
     );
@@ -359,7 +387,7 @@ export function RowMenu({ anchor, point, restoreFocusTo, title, subtitle, alert,
         : <Menu.Item {...shared}>{body}</Menu.Item>;
     return (
       <Fragment key={item.id}>
-        {item.divider && <Menu.Separator className="row-menu-divider" />}
+        {item.divider && <Menu.Separator className="row-menu-divider my-1 h-[var(--hairline)] bg-border" />}
         {control}
         {item.aside && (
           <Menu.Item
@@ -367,13 +395,13 @@ export function RowMenu({ anchor, point, restoreFocusTo, title, subtitle, alert,
             nativeButton
             closeOnClick={false}
             label={item.aside.label}
-            className="menu-item row-menu-aside"
+            className="menu-item row-menu-aside focus-visible:bg-hover focus-visible:text-text-strong focus-visible:outline-[var(--ring)] focus-visible:outline-offset-[calc(var(--ring-offset)*-1)]"
             aria-label={item.aside.label}
             title={item.aside.label}
             onClick={() => runAside(item.aside!)}
           >
             <item.aside.icon aria-hidden="true" />
-            <span className="menu-item-main">{item.aside.label}</span>
+            <span className={cn("menu-item-main", variant === "paths" && "max-w-[50%] flex-[0_1_auto]")}>{item.aside.label}</span>
           </Menu.Item>
         )}
       </Fragment>
@@ -404,7 +432,7 @@ export function RowMenu({ anchor, point, restoreFocusTo, title, subtitle, alert,
     >
       <Menu.Portal>
         <Menu.Positioner
-          className={`row-menu-positioner${overModal ? " is-over-modal" : ""}`}
+          className={cn("row-menu-positioner", overModal ? "is-over-modal z-[calc(var(--z-modal)+3)]" : "z-[calc(var(--z-drawer)+1)]")}
           positionMethod="fixed"
           anchor={positionAnchor}
           side="bottom"
@@ -416,7 +444,11 @@ export function RowMenu({ anchor, point, restoreFocusTo, title, subtitle, alert,
         >
           <Menu.Popup
             ref={setSurface}
-            className={`menu row-menu${overModal ? " is-over-modal" : ""}${variant === "paths" ? " row-menu-paths" : ""}`}
+            className={cn(
+              "menu row-menu max-h-[var(--available-height,calc(100dvh-var(--space-4)))] min-w-[var(--menu-w-sm)] overflow-y-auto",
+              variant === "paths" ? "row-menu-paths max-w-[min(420px,calc(100vw-var(--space-4)))]" : "max-w-[min(var(--menu-w),calc(100vw-var(--space-4)))]",
+              overModal && "is-over-modal z-[calc(var(--z-modal)+3)]",
+            )}
             aria-label={title}
             aria-describedby={alert ? alertId : undefined}
             finalFocus={false}
@@ -428,7 +460,7 @@ export function RowMenu({ anchor, point, restoreFocusTo, title, subtitle, alert,
             }}
           >
             {/* the reason describes the menu: a screen reader inside a menu reads its items, and nothing that stands between them */}
-            {(header || alert) && <div className="row-menu-header" role="presentation">{header}{alert && <span id={alertId} className="row-menu-alert">{alert}</span>}</div>}
+            {(header || alert) && <div className="row-menu-header mb-1 border-b border-border p-2" role="presentation">{header}{alert && <span id={alertId} className="row-menu-alert">{alert}</span>}</div>}
             {choice ? <Menu.RadioGroup value={chosenValue}>{items.map(renderDesktopItem)}</Menu.RadioGroup> : items.map(renderDesktopItem)}
           </Menu.Popup>
         </Menu.Positioner>

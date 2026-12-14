@@ -6,19 +6,18 @@
  * on the row that asked, and a bridge that gives no source (an older one, or a store it cannot
  * choose again) offers no Resume rather than one in another store.
  */
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from "react";
-import { createPortal } from "react-dom";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { X } from "lucide-react";
-import "./SessionHistory.css";
 import { AgentPicker } from "./AgentPicker.tsx";
 import type { AgentKind, HerdrPane, SessionHistoryAgent, SessionHistoryResponse, SessionHistoryRow, TabCreated, WorkspaceInfo } from "../../../../packages/protocol/protocol.ts";
 import { ApiError, routeMissing } from "@ovis/sdk/host";
 import { useLocale, useT } from "../lib/i18n.ts";
 import { useMachineApi, useMachineId } from "../lib/machineContext.tsx";
 import { claudeResumeRequest, inFlightGuard, paneShowingRow, recentlyResumedPane, resumeTabRequest, rowKey, rowStore, sessionHistoryAgent, sessionHistorySourcePane, sessionRowTime, standingResume, type RecentResume } from "../lib/sessionHistory.ts";
-import { useSheetSwipe } from "../lib/sheets.ts";
-import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
 import { readSessionHistory } from "../lib/sessionHistoryRetry.ts";
+import { Button } from "./ui/Button.tsx";
+import { cn } from "./ui/cn.ts";
+import { UiDialog, UiDialogBody, UiDialogFooter, UiDialogHeader, UiDialogTitle } from "./ui/Dialog.tsx";
 
 interface Props {
   workspace: WorkspaceInfo;
@@ -72,17 +71,10 @@ export function SessionHistory({ workspace, machineName, panes, agent: firstAgen
   const surface = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const picker = useRef<HTMLButtonElement>(null);
-  useSheetSwipe(surface, pending ? null : onClose);
-  usePhoneSheetBack(() => { if (pending) return false; onClose(); });
-  const opener = useRef<HTMLElement | null>(null);
   const placed = useRef<HTMLElement | null>(null);
-  useLayoutEffect(() => {
-    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    // the dialog holds the focus from its first paint: an Escape pressed at once closes it rather
-    // than going to the message box it was opened from
-    picker.current?.focus({ preventScroll: true });
-    placed.current = picker.current;
-    return () => { if (opener.current?.isConnected) opener.current.focus({ preventScroll: true }); };
+  const setPicker = useCallback((node: HTMLButtonElement | null) => {
+    picker.current = node;
+    if (node !== null && placed.current === null) placed.current = node;
   }, []);
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -99,19 +91,6 @@ export function SessionHistory({ workspace, machineName, panes, agent: firstAgen
     });
     return () => window.cancelAnimationFrame(frame);
   }, [answer]);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== "Escape") return;
-      const active = document.activeElement;
-      if (active && active !== document.body && !surface.current?.contains(active)) return;
-      if (picker.current?.getAttribute("aria-expanded") === "true") return;
-      event.stopPropagation();
-      event.preventDefault();
-      if (!pending) onClose();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose, pending]);
   useEffect(() => {
     let cancelled = false;
     fetchAgentKinds().then((next) => { if (!cancelled) setKinds(next); }, () => { /* the first agent alone is offered */ });
@@ -180,18 +159,6 @@ export function SessionHistory({ workspace, machineName, panes, agent: firstAgen
       (reason: unknown) => failed(row, reason),
     );
   };
-  const closeFromScrim = (event: MouseEvent<HTMLDivElement>): void => {
-    if (!pending && event.target === event.currentTarget) onClose();
-  };
-  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
-    if (event.key !== "Tab" || !surface.current) return;
-    const stops = [...surface.current.querySelectorAll<HTMLElement>("button:not(:disabled)")];
-    if (stops.length === 0) return;
-    const index = stops.indexOf(document.activeElement as HTMLElement);
-    const next = event.shiftKey ? (index <= 0 ? stops.length - 1 : index - 1) : (index < 0 || index === stops.length - 1 ? 0 : index + 1);
-    event.preventDefault();
-    stops[next]?.focus();
-  };
   const moveAlongRows = (event: ReactKeyboardEvent<HTMLUListElement>): void => {
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key) || !list.current) return;
     const buttons = [...list.current.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
@@ -205,72 +172,76 @@ export function SessionHistory({ workspace, machineName, panes, agent: firstAgen
   const rows = answer?.sessions ?? null;
   const momentAgo = Date.now();
   const dialogTitle = t("Earlier sessions · {name}", { name: `${workspace.label} · ${machineName ?? machineId}` });
-  return createPortal(
-    <div className="modal-scrim" onMouseDown={closeFromScrim}>
-      <div ref={surface} className="modal session-modal" role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} onKeyDown={onKeyDown}>
-        <header className="modal-header">
-          <h2 className="modal-title" id={`${id}-title`} title={dialogTitle}>{dialogTitle}</h2>
-          <button type="button" className="icon-button" aria-label={t("Close session list")} title={t("Close session list")} disabled={pending !== null} onClick={onClose}>
-            <X aria-hidden="true" />
-          </button>
-        </header>
-        <div className="modal-body">
-          <div className="field session-agent">
-            <span className="field-label" id={`${id}-agent`}>{t("Agent")}</span>
-            <AgentPicker ref={picker} agents={options} value={agent} shell={false} disabled={pending !== null || relisting} labelledBy={`${id}-agent`} onChange={(kind) => setAgent(kind as SessionHistoryAgent)} />
-            {answer && <span className="field-hint session-folder">{t("Sessions started in {folder}", { folder: "\u0000" }).split("\u0000").map((part, index) => index === 0 ? <span key="before">{part}</span> : <span key="after"><code>{answer.cwd}</code>{part}</span>)}</span>}
-          </div>
-          {rows === null && !error ? (
-            <p className="field-hint" role="status">{t("Reading sessions…")}</p>
-          ) : rows && rows.length === 0 ? (
-            <p className="field-hint session-empty">{t("No earlier {agent} sessions in this folder. Choose another agent.", { agent: agentLabel })}</p>
-          ) : rows && (
-            <ul ref={list} className="session-list" aria-label={t("Earlier sessions")} onKeyDown={moveAlongRows}>
-              {rows.map((row) => {
-                const key = rowKey(row);
-                const title = row.title ?? row.firstMessage ?? row.id;
-                const detail = row.title !== null ? row.firstMessage : null;
-                const when = sessionRowTime(row, now, locale, t);
-                const resumed = standingResume(recent, panes, machineId, workspace.workspace_id, agent, row.id, momentAgo, rowStore(row));
-                const shown = paneShowingRow(panes, workspace.workspace_id, agent, row) ?? recentlyResumedPane(recent, panes, machineId, workspace.workspace_id, agent, row.id, momentAgo, rowStore(row));
-                const withheld = resumed !== undefined && shown === undefined;
-                const resumable = row.resume !== null && row.resume.argv.length > 0;
-                // a Claude row its bridge bound to no store: no Resume that could start it in another
-                const unbound = resumable && agent === "claude" && claudeResumeRequest(row, workspace.workspace_id) === null;
-                return (
-                  <li key={key} data-session-id={row.id} className={`session-row${pending === key ? " is-pending" : ""}`} aria-label={when ? `${title} · ${when.label}` : title}>
-                    <span className="session-copy">
-                      <span className={`session-title${row.title === null && row.firstMessage === null ? " session-id" : ""}`}>{title}</span>
-                      {detail !== null && <span className="session-detail">{detail}</span>}
-                    </span>
-                    <span className="session-meta">
-                      {when && <time className="session-time" dateTime={row.updatedAt} title={when.title}>{when.label}</time>}
-                      {shown || withheld ? (
-                        <span className="session-actions">
-                          <span className="pill">{t("Already open")}</span>
-                          <button type="button" className="btn session-action" disabled={pending !== null || relisting || shown === undefined} aria-label={t("Open the pane showing {title}", { title })} onClick={() => { if (shown) onSelectPane(shown.pane_id); }}>{t("Open")}</button>
-                        </span>
-                      ) : unbound ? (
-                        <span className="pill" title={t("This PC can't start this session in the store it was listed from")}>{t("Resume unavailable")}</span>
-                      ) : resumable && (
-                        <button type="button" className="btn session-action" disabled={pending !== null || relisting} aria-label={t("Resume {title}", { title })} onClick={() => resume(row)}>{t("Resume")}</button>
-                      )}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          {/* one line kept under the rows, so none of them moves when it speaks: Resuming, Reading again, why it was read again */}
-          {rows && rows.length > 0 && <p className="field-hint session-status" role="status">{pending !== null ? t("Resuming…") : relisting ? t("Reading sessions…") : relisted ? t("Claude's store changed; the list was read again.") : null}</p>}
-          {error && <p className="field-hint session-error" role={busyRetry ? "status" : "alert"}>{error}</p>}
+  return (
+    <UiDialog
+      open
+      onClose={onClose}
+      busy={pending !== null}
+      surfaceRef={surface}
+      initialFocus={picker}
+      className="session-modal w-[min(100%,var(--dialog-w))] max-[640px]:w-full [&_:is(.input,.select):focus-visible]:outline-[var(--ring)] [&_:is(.input,.select):focus-visible]:outline-offset-[var(--ring-offset)] [@media(pointer:coarse),(max-width:640px)]:[&_:is(.input,.select,.btn,.icon-button)]:min-h-[var(--touch-target)] [@media(pointer:coarse),(max-width:640px)]:[&_:is(.input,.select,.btn,.icon-button)]:h-[var(--touch-target)] [@media(pointer:coarse),(max-width:640px)]:[&_.icon-button]:min-w-[var(--touch-target)]"
+    >
+      <UiDialogHeader>
+        <UiDialogTitle id={`${id}-title`} title={dialogTitle}>{dialogTitle}</UiDialogTitle>
+        <Button variant="icon" aria-label={t("Close session list")} title={t("Close session list")} disabled={pending !== null} onClick={onClose}>
+          <X aria-hidden="true" />
+        </Button>
+      </UiDialogHeader>
+      <UiDialogBody>
+        <div className="field session-agent mb-4">
+          <span className="field-label" id={`${id}-agent`}>{t("Agent")}</span>
+          <AgentPicker ref={setPicker} agents={options} value={agent} shell={false} disabled={pending !== null || relisting} labelledBy={`${id}-agent`} onChange={(kind) => setAgent(kind as SessionHistoryAgent)} />
+          {answer && <span className="field-hint session-folder">{t("Sessions started in {folder}", { folder: "\u0000" }).split("\u0000").map((part, index) => index === 0 ? <span key="before">{part}</span> : <span key="after"><code className="font-mono [overflow-wrap:anywhere]">{answer.cwd}</code>{part}</span>)}</span>}
         </div>
-        <footer className="modal-footer">
-          {busyRetry && <button type="button" className="btn" onClick={() => setReload((count) => count + 1)}>{t("Retry")}</button>}
-          <button type="button" className="btn btn-ghost" disabled={pending !== null} onClick={onClose}>{t("Cancel")}</button>
-        </footer>
-      </div>
-    </div>,
-    document.body,
+        {rows === null && !error ? (
+          <p className="field-hint" role="status">{t("Reading sessions…")}</p>
+        ) : rows && rows.length === 0 ? (
+          <p className="field-hint session-empty m-0">{t("No earlier {agent} sessions in this folder. Choose another agent.", { agent: agentLabel })}</p>
+        ) : rows && (
+          <ul ref={list} className="session-list m-0 flex list-none flex-col gap-1 p-0" aria-label={t("Earlier sessions")} onKeyDown={moveAlongRows}>
+            {rows.map((row) => {
+              const key = rowKey(row);
+              const title = row.title ?? row.firstMessage ?? row.id;
+              const detail = row.title !== null ? row.firstMessage : null;
+              const when = sessionRowTime(row, now, locale, t);
+              const resumed = standingResume(recent, panes, machineId, workspace.workspace_id, agent, row.id, momentAgo, rowStore(row));
+              const shown = paneShowingRow(panes, workspace.workspace_id, agent, row) ?? recentlyResumedPane(recent, panes, machineId, workspace.workspace_id, agent, row.id, momentAgo, rowStore(row));
+              const withheld = resumed !== undefined && shown === undefined;
+              const resumable = row.resume !== null && row.resume.argv.length > 0;
+              // a Claude row its bridge bound to no store: no Resume that could start it in another
+              const unbound = resumable && agent === "claude" && claudeResumeRequest(row, workspace.workspace_id) === null;
+              return (
+                <li key={key} data-session-id={row.id} className={cn("session-row flex min-h-[var(--row-h)] items-center gap-3 rounded-md border border-border px-3 py-2 text-text", pending === key && "is-pending bg-hover")} aria-label={when ? `${title} · ${when.label}` : title}>
+                  <span className="session-copy flex min-w-0 flex-auto flex-col gap-1">
+                    <span className={cn("session-title line-clamp-2 leading-[var(--lh-base)] text-text-strong [overflow-wrap:anywhere]", row.title === null && row.firstMessage === null ? "session-id font-mono text-xs font-normal" : "text-sm font-medium")}>{title}</span>
+                    {detail !== null && <span className="session-detail line-clamp-2 text-xs leading-[var(--lh-base)] text-text-dim [overflow-wrap:anywhere]">{detail}</span>}
+                  </span>
+                  <span className="session-meta flex flex-none flex-col items-end gap-1">
+                    {when && <time className="session-time whitespace-nowrap text-xs text-text-dim" dateTime={row.updatedAt} title={when.title}>{when.label}</time>}
+                    {shown || withheld ? (
+                      <span className="session-actions flex items-center gap-2 max-[640px]:flex-col max-[640px]:items-end max-[640px]:gap-1">
+                        <span className="pill text-xs">{t("Already open")}</span>
+                        <Button className="session-action" disabled={pending !== null || relisting || shown === undefined} aria-label={t("Open the pane showing {title}", { title })} onClick={() => { if (shown) onSelectPane(shown.pane_id); }}>{t("Open")}</Button>
+                      </span>
+                    ) : unbound ? (
+                      <span className="pill text-xs" title={t("This PC can't start this session in the store it was listed from")}>{t("Resume unavailable")}</span>
+                    ) : resumable && (
+                      <Button className="session-action" disabled={pending !== null || relisting} aria-label={t("Resume {title}", { title })} onClick={() => resume(row)}>{t("Resume")}</Button>
+                    )}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {/* one line kept under the rows, so none of them moves when it speaks: Resuming, Reading again, why it was read again */}
+        {rows && rows.length > 0 && <p className="field-hint session-status min-h-[calc(var(--fs-xs)*var(--lh-base))]" role="status">{pending !== null ? t("Resuming…") : relisting ? t("Reading sessions…") : relisted ? t("Claude's store changed; the list was read again.") : null}</p>}
+        {error && <p className="field-hint session-error text-status-blocked [overflow-wrap:anywhere]" role={busyRetry ? "status" : "alert"}>{error}</p>}
+      </UiDialogBody>
+      <UiDialogFooter>
+        {busyRetry && <Button onClick={() => setReload((count) => count + 1)}>{t("Retry")}</Button>}
+        <Button variant="ghost" disabled={pending !== null} onClick={onClose}>{t("Cancel")}</Button>
+      </UiDialogFooter>
+    </UiDialog>
   );
 }

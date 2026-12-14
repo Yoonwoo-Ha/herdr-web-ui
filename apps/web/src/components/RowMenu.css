@@ -1,85 +1,3 @@
-.row-menu-positioner {
-  z-index: calc(var(--z-drawer) + 1);
-}
-
-.row-menu {
-  min-width: var(--menu-w-sm);
-  max-width: min(var(--menu-w), calc(100vw - var(--space-4)));
-  max-height: var(--available-height, calc(100dvh - var(--space-4)));
-  overflow-y: auto;
-}
-
-.row-menu-paths {
-  max-width: min(420px, calc(100vw - var(--space-4)));
-}
-
-.row-menu-paths .menu-item-main {
-  flex: 0 1 auto;
-  max-width: 50%;
-}
-
-.row-menu-paths .menu-item-hint {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-align: right;
-}
-
-.row-menu-positioner.is-over-modal,
-.row-menu.is-over-modal,
-.modal-scrim.is-over-modal {
-  z-index: calc(var(--z-modal) + 3);
-}
-
-.row-menu .menu-item:focus-visible,
-.row-menu .menu-item[data-highlighted]:focus-visible {
-  outline: var(--ring);
-  outline-offset: calc(var(--ring-offset) * -1);
-  background: var(--bg-hover);
-  color: var(--text-strong);
-}
-
-.row-menu .menu-item.is-danger,
-.row-sheet-item.is-danger {
-  color: var(--status-blocked);
-}
-
-.row-menu .menu-item.is-danger svg,
-.row-sheet-item.is-danger svg {
-  color: currentColor;
-}
-
-.row-menu .menu-item.is-disabled,
-.row-sheet-item.is-disabled,
-.row-menu .menu-item.is-disabled svg,
-.row-sheet-item.is-disabled svg {
-  color: var(--text-dim);
-  cursor: default;
-}
-
-@media (hover: hover) {
-  .row-menu .menu-item.is-disabled:hover {
-    background: transparent;
-    color: var(--text-dim);
-  }
-}
-
-.row-sheet-item.is-disabled:active { background: transparent; }
-
-.row-menu .menu-item[aria-current="true"],
-.row-sheet-item[aria-current="true"] {
-  background: var(--bg-hover);
-  color: var(--text-strong);
-  font-weight: var(--fw-selected);
-}
-
-.row-sheet-line.is-current {
-  border-radius: var(--radius-md);
-  background: var(--bg-hover);
-}
-
 /* forced colors repaint the fill as Canvas: a leading Highlight bar instead, as the sidebar's rows */
 @media (forced-colors: active) {
   .row-menu .menu-item[aria-current="true"],
@@ -94,12 +12,6 @@
   }
 }
 
-.row-menu-header {
-  padding: var(--space-2);
-  margin-bottom: var(--space-1);
-  border-bottom: var(--hairline) solid var(--border);
-}
-
 /* what the row waits for, under the header: a row with no room for it leaves it out whole, and a touch screen too
    wide for the sheet has no tooltip to say it, so the popover says it, wrapped and whole, as the sheet does */
 .row-menu-alert {
@@ -112,23 +24,8 @@
   white-space: normal;
 }
 
-.row-menu-divider {
-  height: var(--hairline);
-  margin: var(--space-1) 0;
-  background: var(--border);
-}
-
 .row-sheet {
   padding: var(--space-2) var(--space-3) calc(var(--space-5) + env(safe-area-inset-bottom, 0px));
-}
-
-.row-sheet-items {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
 }
 
 .row-sheet-grip {
@@ -141,43 +38,6 @@
   background: var(--border-strong);
 }
 
-/* the name, the place, what the row waits for and its tokens are not the app's words and can be of any length:
-   past three tenths of the screen (of what a keyboard leaves of it, as the sheet's own height is) the head
-   scrolls as one box, from the name down, so the actions and Cancel stay in reach on the shortest phone (#3439).
-   The gap under it is a margin, which stays where padding would scroll away with the words. While it scrolls it
-   takes the keyboard's focus (RowMenu.tsx), in the rows' ring and corners */
-.row-sheet-head {
-  display: flex;
-  flex: 0 0 auto;
-  flex-direction: column;
-  gap: var(--space-half);
-  max-height: calc(var(--app-height, 100dvh) * 0.3);
-  margin-bottom: var(--space-3);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: var(--space-1) var(--space-2) 0;
-  border-radius: var(--radius-md);
-}
-
-.row-sheet-title {
-  color: var(--text-strong);
-  font-size: var(--fs-md);
-  font-weight: var(--fw-semibold);
-  overflow-wrap: anywhere;
-  -webkit-user-select: text;
-  user-select: text;
-  -webkit-touch-callout: default;
-}
-
-.row-sheet-subtitle {
-  color: var(--text-dim);
-  font-size: var(--fs-xs);
-  overflow-wrap: anywhere;
-  -webkit-user-select: text;
-  user-select: text;
-  -webkit-touch-callout: default;
-}
-
 .row-menu-target {
   display: flex;
   flex-direction: column;
@@ -185,23 +45,20 @@
   min-width: 0;
 }
 
-.row-menu-target-name {
-  overflow: hidden;
-  color: var(--text);
-  font-size: var(--fs-meta);
-  font-weight: var(--fw-medium);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
+.row-menu-target-name,
 .row-menu-target-place {
   overflow: hidden;
-  color: var(--text-dim);
   font-size: var(--fs-meta);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.row-menu-target-name {
+  color: var(--text);
+  font-weight: var(--fw-medium);
+}
+
+.row-menu-target-place { color: var(--text-dim); }
 .row-menu-target-place.is-literal { font-family: var(--font-mono); }
 
 .row-sheet-head .row-menu-target-name {
@@ -221,8 +78,7 @@
   -webkit-touch-callout: default;
 }
 
-/* what the row waits for, in the agent's own words: the first thing under its name and place, in the waiting
-   state's colour, since a one-line row has no room to say it. It wraps and can be copied, as the name can */
+/* what the row waits for, in the agent's own words: wraps and can be copied, as the name can */
 .row-sheet-alert {
   padding-top: var(--space-1);
   color: var(--status-blocked);
@@ -240,89 +96,16 @@
   overflow-wrap: anywhere;
 }
 
-.row-sheet-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-height: var(--sheet-row-h);
-  padding: 0 var(--space-2);
-  background: transparent;
-  border: 0;
-  border-radius: var(--radius-md);
-  color: var(--text);
-  font: inherit;
-  font-size: var(--fs-md);
-  text-align: left;
-  cursor: pointer;
-}
-
-.row-sheet-label {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.row-sheet-hint {
-  flex: 0 0 auto;
-  color: var(--text-dim);
-  font-size: var(--fs-sm);
-}
-
-.row-sheet-item svg {
-  flex: 0 0 auto;
-  width: var(--icon-size);
-  height: var(--icon-size);
-  color: var(--text-dim);
-}
-
-.row-sheet-item .ovis-mark {
-  flex: 0 0 auto;
-  width: var(--icon-size);
-  height: var(--icon-size);
-}
-
-.row-sheet-line {
-  display: flex;
-  align-items: stretch;
-}
-
-.row-sheet-line > .row-sheet-item {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.row-sheet-aside {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
-  width: var(--sheet-row-h);
-  padding: 0;
-  background: transparent;
-  border: 0;
-  border-radius: var(--radius-md);
-  color: var(--text-dim);
-  cursor: pointer;
-}
-
-.row-sheet-aside svg {
-  width: var(--icon-size);
-  height: var(--icon-size);
-}
-
-.row-sheet-aside:active,
-.row-sheet-aside:focus-visible {
-  background: var(--bg-hover);
-  color: var(--text-strong);
-  opacity: 1;
-}
-
-.row-sheet-aside:active { outline: none; }
-
 .row-sheet-aside:focus-visible,
 .row-sheet-head:focus-visible,
 .row-sheet-item:focus-visible {
   outline: var(--ring);
   outline-offset: calc(var(--ring-offset) * -1);
+}
+
+.row-sheet-aside:active,
+.row-sheet-item:active {
+  outline: none;
 }
 
 .row-sheet-item.has-divider,
@@ -340,21 +123,4 @@
   left: 0;
   height: var(--hairline);
   background: var(--border);
-}
-
-.row-sheet-item:active,
-.row-sheet-item:focus-visible {
-  background: var(--bg-hover);
-}
-
-.row-sheet-item:active {
-  outline: none;
-  opacity: 1;
-}
-
-.row-sheet-cancel {
-  flex: 0 0 auto;
-  height: var(--touch-target);
-  margin-top: var(--space-2);
-  font-size: var(--fs-md);
 }

@@ -1,9 +1,9 @@
-import { Suspense, useEffect, useRef, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useRef, type ReactNode } from "react";
 import { useT } from "../lib/i18n.ts";
 import { clearFilesFolder } from "../lib/paletteFolders.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
-import { useFocusTrap } from "../lib/useFocusTrap.ts";
 import { RenderBoundary } from "./RenderBoundary.tsx";
+import { UiDialog } from "./ui/Dialog.tsx";
 
 export type LazySurfaceMode = "docked" | "modal" | "page";
 
@@ -22,13 +22,29 @@ function useEscapeClose(onClose: (() => void) | undefined): void {
   }, [onClose]);
 }
 
+const NOOP = (): void => {};
+
 /** A modal fallback owns the keyboard as the dialog it stands for will: Tab stays inside until that dialog mounts. */
 function ModalFallback({ onClose, children }: { onClose?: (() => void) | undefined; children: ReactNode }) {
-  const surface = useFocusTrap<HTMLDivElement>(true);
+  const surface = useRef<HTMLDivElement>(null);
+  const setSurface = useCallback((node: HTMLDivElement | null) => {
+    surface.current = node;
+    if (!node || node.contains(document.activeElement)) return;
+    const first = node.querySelector<HTMLElement>("button:not(:disabled)");
+    (first ?? node).focus({ preventScroll: true });
+  }, []);
   return (
-    <div className="modal-scrim" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose?.(); }}>
-      <div ref={surface} className="modal" role="dialog" aria-modal="true" tabIndex={-1}>{children}</div>
-    </div>
+    <UiDialog
+      open
+      onClose={onClose ?? NOOP}
+      manageBack={false}
+      disablePointerDismissal={!onClose}
+      surfaceRef={setSurface}
+      initialFocus={() => surface.current?.querySelector<HTMLElement>("button:not(:disabled)") ?? surface.current}
+      tabIndex={-1}
+    >
+      {children}
+    </UiDialog>
   );
 }
 

@@ -1,8 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { FolderOpen, X } from "lucide-react";
-
-import "./NewSessionDialog.css";
 
 import type { AgentKind, SlashCommand } from "../../../../packages/protocol/protocol.ts";
 import { MAX_LABEL_CHARS } from "../../../../packages/protocol/labels.ts";
@@ -12,6 +10,14 @@ import { AgentPicker, rememberAgent, rememberedAgent } from "./AgentPicker.tsx";
 import { DirectoryBrowser, homeRelative } from "./DirectoryBrowser.tsx";
 import { RecentFolderChips } from "./RecentFolderChips.tsx";
 import { Toggle } from "./SettingsControls.tsx";
+import { cn } from "./ui/cn.ts";
+import {
+  UiDialog,
+  UiDialogBody,
+  UiDialogFooter,
+  UiDialogHeader,
+  UiDialogTitle,
+} from "./ui/Dialog.tsx";
 import { useMachineApi, useMachineId } from "../lib/machineContext.tsx";
 import { useAgentSkills } from "../lib/useAgentSkills.ts";
 import { useT } from "../lib/i18n.ts";
@@ -29,9 +35,7 @@ import { composerDrafts } from "../lib/composerDraft.ts";
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
 import { inFlightGuard } from "../lib/sessionHistory.ts";
 import { userErrorMessage, type UserError } from "../lib/userError.ts";
-import { focusInOtherModal, nativeModalOver, useFocusTrap } from "../lib/useFocusTrap.ts";
 import { catchTypeAhead } from "../lib/typeAhead.ts";
-import { useSheetSwipe } from "../lib/sheets.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
 import { passingFolder, recentDirectories } from "../lib/recent-directories.ts";
 import { serverIdOfPath } from "../lib/shellMode.ts";
@@ -190,8 +194,6 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
   }, [open, cwd]);
   const made = useRef(false);
   useEffect(() => { if (open) made.current = false; }, [open]);
-  const surface = useFocusTrap<HTMLFormElement>(open, { initialFocus: firstFieldRef, shouldRestore: () => !made.current });
-  useSheetSwipe(surface, pending ? null : onClose);
   usePhoneSheetBack(() => { if (pending) return false; onClose(); }, open);
   usePhoneSheetBack(() => setBrowsing(false), open && browsing);
   usePhoneSheetBack(() => setAdding(false), open && adding && !watching);
@@ -274,18 +276,6 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
     return () => window.clearTimeout(timer);
   }, [open, onDraft, cwd, name, agentKind]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== "Escape" || nativeModalOver(surface.current)) return;
-      if (focusInOtherModal(surface.current)) return;
-      event.preventDefault();
-      if (!pending) onClose();
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose, pending]);
-
   useLayoutEffect(() => { openings.current += 1; }, [open]);
 
   const wasAdding = useRef(false);
@@ -309,7 +299,13 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
     if (!modelEdited.current) setModel(defaults.model);
     if (!effortEdited.current) setEffort(defaults.effort);
   }, [open, agentKind, defaults.model, defaults.effort]);
-  if (!open) return null;
+  if (!open) {
+    return (
+      <UiDialog open={false} onClose={onClose} manageBack={false} finalFocus={() => !made.current}>
+        {null}
+      </UiDialog>
+    );
+  }
 
   const selectedAgent = agents.find((agent) => agent.kind === agentKind);
   const agentLabel = selectedAgent?.label ?? agentKind;
@@ -453,10 +449,6 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
     }
   };
 
-  const closeFromScrim = (event: MouseEvent<HTMLDivElement>): void => {
-    if (!pending && event.target === event.currentTarget) onClose();
-  };
-
   const cancelDialog = (): void => {
     writeNewSessionDraft(draftKey, null);
     onClose();
@@ -481,171 +473,181 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
   const tabFolder = tab ? (tab.cwd ?? tab.workspaceLabel) : "";
 
   return (
-    <div className="modal-scrim new-session-scrim" onMouseDown={closeFromScrim}>
-      <form ref={surface} className="modal new-session-modal" role="dialog" aria-modal="true" aria-labelledby="new-session-title" tabIndex={-1} onSubmit={(event) => { event.preventDefault(); void startWorkspace(cwd); }}>
-        <header className="modal-header">
-          <h2 className="modal-title" id="new-session-title" title={dialogTitle}>{dialogTitle}</h2>
-          <button type="button" className="icon-button" aria-label={t("Close dialog")} title={t("Close dialog")} disabled={pending} onClick={onClose}>
-            <X aria-hidden="true" />
-          </button>
-        </header>
-        {adding && !watching ? <div className="modal-body">
-          <AddAgentPanel onReady={addedAgent} onOpenTerminal={(paneId) => { if (onOpenPane) onOpenPane(paneId); else onClose(); }} onBack={() => setAdding(false)} />
-        </div> : <><div className="modal-body">
+    <UiDialog
+      open={open}
+      onClose={onClose}
+      busy={pending}
+      manageBack={false}
+      initialFocus={firstFieldRef}
+      finalFocus={() => !made.current}
+      scrimClassName="new-session-scrim"
+      className="new-session-modal w-[min(100%,calc(var(--sidebar-w)+var(--content-w)/4))] max-[640px]:w-full"
+      aria-labelledby="new-session-title"
+      tabIndex={-1}
+      render={<form onSubmit={(event) => { event.preventDefault(); void startWorkspace(cwd); }} />}
+    >
+      <UiDialogHeader>
+        <UiDialogTitle id="new-session-title" title={dialogTitle}>{dialogTitle}</UiDialogTitle>
+        <button type="button" className="icon-button" aria-label={t("Close dialog")} title={t("Close dialog")} disabled={pending} onClick={onClose}>
+          <X aria-hidden="true" />
+        </button>
+      </UiDialogHeader>
+      {adding && !watching ? <UiDialogBody className="pb-2">
+        <AddAgentPanel onReady={addedAgent} onOpenTerminal={(paneId) => { if (onOpenPane) onOpenPane(paneId); else onClose(); }} onBack={() => setAdding(false)} />
+      </UiDialogBody> : <><UiDialogBody className="pb-2">
+        <div className="field">
+          <span className="field-label" id="new-session-agent">{t("Agent")}</span>
+          <AgentPicker ref={firstFieldRef} agents={agents} value={agentKind} disabled={fieldsDisabled} labelledBy="new-session-agent" hints={pickerHints} addAgent={watching ? undefined : { label: t("Add another agent…"), onSelect: () => setAdding(true) }} onChange={pickAgent} />
+        </div>
+        {tab ? (
           <div className="field">
-            <span className="field-label" id="new-session-agent">{t("Agent")}</span>
-            <AgentPicker ref={firstFieldRef} agents={agents} value={agentKind} disabled={fieldsDisabled} labelledBy="new-session-agent" hints={pickerHints} addAgent={watching ? undefined : { label: t("Add another agent…"), onSelect: () => setAdding(true) }} onChange={pickAgent} />
+            <span className="field-label">{t("Directory")}</span>
+            <div className="new-session-folder flex min-h-[var(--control-h)] items-center gap-2 rounded-md border border-dashed border-border px-3 text-sm text-text-dim" title={tabFolder}>
+              <FolderOpen className="h-4 w-4 flex-none" aria-hidden="true" />
+              <span className="min-w-0 overflow-x-auto text-left font-mono text-ellipsis whitespace-nowrap text-text select-text [direction:rtl] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" title={tabFolder}><span dir="ltr">{tabFolder}</span></span>
+            </div>
           </div>
-          {tab ? (
-            <div className="field">
-              <span className="field-label">{t("Directory")}</span>
-              <div className="new-session-folder" title={tabFolder}>
-                <FolderOpen aria-hidden="true" />
-                <span title={tabFolder}><span dir="ltr">{tabFolder}</span></span>
-              </div>
-            </div>
-          ) : (
-            <div className="field">
-              <label className="field-label" htmlFor="new-session-cwd">{t("Directory")}</label>
-              <div className="new-session-cwd">
-                <input
-                  ref={cwdField}
-                  id="new-session-cwd"
-                  className="input"
-                  value={cwd}
-                  placeholder="~/projects/app"
-                  disabled={fieldsDisabled}
-                  autoComplete="off"
-                  aria-invalid={cwdError !== null || undefined}
-                  aria-describedby="new-session-cwd-hint"
-                  onChange={(event) => updateCwd(event.target.value)}
-                  onBlur={showPathEnd}
-                />
-                <button type="button" className="btn" aria-expanded={browsing} disabled={fieldsDisabled} onClick={() => setBrowsing((open) => !open)}>
-                  <FolderOpen aria-hidden="true" />
-                  {t("Browse")}
-                </button>
-              </div>
-              {browsing && <DirectoryBrowser start={cwd} onPick={(picked) => { updateCwd(picked); setBrowsing(false); }} onFolder={(path, home) => updateCwd(homeRelative(path, home))} />}
-              <span id="new-session-cwd-hint" className={`field-hint${cwdError !== null ? " new-session-error" : ""}`} role={cwdError !== null ? "alert" : undefined}>
-                {cwdError ?? t("absolute path or ~/…")}
-              </span>
-            </div>
-          )}
-          {!tab && shownFolders.length > 0 && <div className="field new-session-recents">
-            <span className="field-label" id="new-session-recents">{t("Recent folders")}</span>
-            <RecentFolderChips folders={shownFolders} disabled={fieldsDisabled} labelledBy="new-session-recents" basename={directoryBasename}
-              onPick={(path) => { updateCwd(path); setBrowsing(false); }} />
-          </div>}
-          <label className="field">
-            <span className="field-label">{t(tab ? "Tab name (optional)" : "Optional workspace label")}</span>
-            <input
-              className="input"
-              value={name}
-              maxLength={MAX_LABEL_CHARS}
-              disabled={fieldsDisabled}
-              autoComplete="off"
-              placeholder={tab ? String(tab.number) : directoryBasename(cwd)}
-              onChange={(event) => setName(event.target.value)}
-            />
-          </label>
-          {groupNames.length > 0 && <div className="field">
-            <label className="field-label" htmlFor="new-session-group">{t("Group")}</label>
-            <select id="new-session-group" className="select" value={group} disabled={fieldsDisabled} onChange={(event) => { setGroup(event.target.value); setGroupPicked(true); }}>
-              <option value="">{t("No group")}</option>
-              {groupNames.map((name) => <option key={name} value={name}>{name}</option>)}
-            </select>
-            <span className="field-hint">{t("Where the Agents list shows it")}</span>
-          </div>}
-          {permissions !== null && <div className="field">
-            <label className="field-label" htmlFor="new-session-permission">{t("Permissions")}</label>
-            <select id="new-session-permission" className="select" value={savedPermission(modes, agentKind)} disabled={fieldsDisabled} onChange={(event) => setPermission(event.target.value)}>
-              {permissions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-            </select>
-            <span className="field-hint">{t("This launch only")}</span>
-          </div>}
-          {(can.model || can.efforts.length > 0) && <div className="new-session-launch">
-            {can.model && <div className="field">
-              <label className="field-label" htmlFor="new-session-model">{t("Model")}</label>
+        ) : (
+          <div className="field">
+            <label className="field-label" htmlFor="new-session-cwd">{t("Directory")}</label>
+            <div className="new-session-cwd flex gap-2">
               <input
-                id="new-session-model"
-                className="input"
-                value={model}
-                list={suggestions.length > 0 ? "new-session-models" : undefined}
+                ref={cwdField}
+                id="new-session-cwd"
+                className="input min-w-0 flex-auto font-mono"
+                value={cwd}
+                placeholder="~/projects/app"
                 disabled={fieldsDisabled}
                 autoComplete="off"
-                autoCapitalize="off"
-                spellCheck={false}
-                placeholder={t("Agent default")}
-                aria-invalid={fault === "model" || undefined}
-                aria-describedby="new-session-model-hint"
-                onChange={(event) => { modelEdited.current = true; setModel(event.target.value); }}
+                aria-invalid={cwdError !== null || undefined}
+                aria-describedby="new-session-cwd-hint"
+                onChange={(event) => updateCwd(event.target.value)}
+                onBlur={showPathEnd}
               />
-              {suggestions.length > 0 && <datalist id="new-session-models">{suggestions.map((alias) => <option key={alias} value={alias} />)}</datalist>}
-              <span id="new-session-model-hint" className={`field-hint${fault === "model" ? " new-session-error" : ""}`} role={fault === "model" ? "alert" : undefined}>
-                {fault === "model" ? t("One model name, without spaces.") : t("Empty: the agent's own model.")}
-              </span>
-            </div>}
-            {can.efforts.length > 0 && <div className="field">
-              <label className="field-label" htmlFor="new-session-effort">{t("Effort")}</label>
-              <select id="new-session-effort" className="select" value={effort} disabled={fieldsDisabled} aria-describedby="new-session-effort-hint" onChange={(event) => { effortEdited.current = true; setEffort(event.target.value); }}>
-                <option value="">{t("Agent default")}</option>
-                {can.efforts.map((level) => <option key={level} value={level}>{level}</option>)}
-              </select>
-              {/* dsh-tui keeps the level in its own file for every later session (apps/host/panes/agent-launch.ts) */}
-              <span id="new-session-effort-hint" className="field-hint">{agentKind === "dsh-tui" ? t("Saved as dsh-tui's default for every later session, outside Ovis too. A default set in dsh-tui's /settings wins over it.") : t("Levels depend on the model.")}</span>
-            </div>}
-          </div>}
-          {can.ultracode && <div className="new-session-ultracode" title={t("Dynamic workflows at any effort level. Needs Claude Code 2.1.284 or later.")}>
-            <Toggle id="new-session-ultracode" checked={ultracode} label={t("Ultracode")} disabled={fieldsDisabled} describedBy="new-session-ultracode-hint" onChange={setUltracode} />
-            <label className="new-session-ultracode-label" htmlFor="new-session-ultracode">{t("Ultracode")}</label>
-            <span className="new-session-ultracode-note" aria-hidden="true">{t("Claude Code 2.1.284 or later")}</span>
-            <span id="new-session-ultracode-hint" className="visually-hidden">{t("Dynamic workflows at any effort level. Needs Claude Code 2.1.284 or later.")}</span>
-          </div>}
-          {agentKind !== "" && <div className="field">
-            <label className="field-label" htmlFor="new-session-prompt">{t("First message")}</label>
-            <textarea
-              ref={promptField}
-              id="new-session-prompt"
-              className="input new-session-prompt"
-              value={prompt}
-              rows={3}
-              maxLength={MAX_COMPOSER_CHARS}
+              <button type="button" className="btn flex-none" aria-expanded={browsing} disabled={fieldsDisabled} onClick={() => setBrowsing((open) => !open)}>
+                <FolderOpen aria-hidden="true" />
+                {t("Browse")}
+              </button>
+            </div>
+            {browsing && <DirectoryBrowser start={cwd} onPick={(picked) => { updateCwd(picked); setBrowsing(false); }} onFolder={(path, home) => updateCwd(homeRelative(path, home))} />}
+            <span id="new-session-cwd-hint" className={cn("field-hint", cwdError !== null && "new-session-error m-0 mb-3 text-status-blocked [overflow-wrap:anywhere]")} role={cwdError !== null ? "alert" : undefined}>
+              {cwdError ?? t("absolute path or ~/…")}
+            </span>
+          </div>
+        )}
+        {!tab && shownFolders.length > 0 && <div className="field new-session-recents">
+          <span className="field-label" id="new-session-recents">{t("Recent folders")}</span>
+          <RecentFolderChips folders={shownFolders} disabled={fieldsDisabled} labelledBy="new-session-recents" basename={directoryBasename}
+            onPick={(path) => { updateCwd(path); setBrowsing(false); }} />
+        </div>}
+        <label className="field">
+          <span className="field-label">{t(tab ? "Tab name (optional)" : "Optional workspace label")}</span>
+          <input
+            className="input"
+            value={name}
+            maxLength={MAX_LABEL_CHARS}
+            disabled={fieldsDisabled}
+            autoComplete="off"
+            placeholder={tab ? String(tab.number) : directoryBasename(cwd)}
+            onChange={(event) => setName(event.target.value)}
+          />
+        </label>
+        {groupNames.length > 0 && <div className="field">
+          <label className="field-label" htmlFor="new-session-group">{t("Group")}</label>
+          <select id="new-session-group" className="select" value={group} disabled={fieldsDisabled} onChange={(event) => { setGroup(event.target.value); setGroupPicked(true); }}>
+            <option value="">{t("No group")}</option>
+            {groupNames.map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
+          <span className="field-hint">{t("Where the Agents list shows it")}</span>
+        </div>}
+        {permissions !== null && <div className="field">
+          <label className="field-label" htmlFor="new-session-permission">{t("Permissions")}</label>
+          <select id="new-session-permission" className="select" value={savedPermission(modes, agentKind)} disabled={fieldsDisabled} onChange={(event) => setPermission(event.target.value)}>
+            {permissions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+          </select>
+          <span className="field-hint">{t("This launch only")}</span>
+        </div>}
+        {(can.model || can.efforts.length > 0) && <div className="new-session-launch grid grid-cols-[repeat(auto-fit,minmax(min(9rem,calc((100%-var(--space-3))/2)),1fr))] gap-x-3">
+          {can.model && <div className="field min-w-0">
+            <label className="field-label" htmlFor="new-session-model">{t("Model")}</label>
+            <input
+              id="new-session-model"
+              className="input w-full min-w-0"
+              value={model}
+              list={suggestions.length > 0 ? "new-session-models" : undefined}
               disabled={fieldsDisabled}
-              placeholder={t("Optional")}
-              aria-describedby="new-session-prompt-hint"
-              onChange={(event) => setPrompt(event.target.value)}
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              placeholder={t("Agent default")}
+              aria-invalid={fault === "model" || undefined}
+              aria-describedby="new-session-model-hint"
+              onChange={(event) => { modelEdited.current = true; setModel(event.target.value); }}
             />
-            <span id="new-session-prompt-hint" className="field-hint">{promptHint}</span>
-            {skills !== null && (skills.rows.length > 0 || skills.note !== null) && <div className="new-session-skills-field">
-              <span className="field-label" id="new-session-skills">{t("Skills")}</span>
-              {skills.rows.length > 0 && <div className="new-session-skills" role="group" aria-labelledby="new-session-skills">
-                {skills.rows.map((skill) => (
-                  <button
-                    type="button"
-                    key={skillToken(skill)}
-                    className="btn new-session-skill-chip"
-                    disabled={fieldsDisabled}
-                    title={skill.description}
-                    aria-label={t("Add {skill} to the message", { skill: skillToken(skill) })}
-                    onClick={() => insertSkill(skill)}
-                  >
-                    {skillToken(skill)}
-                  </button>
-                ))}
-              </div>}
-              {skills.note !== null && <span className="field-hint">{skills.note}</span>}
-            </div>}
-            {skills !== null && skills.rows.length === 0 && skills.note === null && <span className="field-hint">{t("No skills for {agent} in this folder.", { agent: agentLabel })}</span>}
+            {suggestions.length > 0 && <datalist id="new-session-models">{suggestions.map((alias) => <option key={alias} value={alias} />)}</datalist>}
+            <span id="new-session-model-hint" className={cn("field-hint", fault === "model" && "new-session-error m-0 mb-3 text-status-blocked [overflow-wrap:anywhere]")} role={fault === "model" ? "alert" : undefined}>
+              {fault === "model" ? t("One model name, without spaces.") : t("Empty: the agent's own model.")}
+            </span>
           </div>}
-          <p className="new-session-note" role="status" aria-live="polite">{pending ? pendingLabel : null}</p>
-          {error && <p className="field-hint new-session-error" role="alert">{error.message}{error.detail !== null && <><br /><code>{error.detail}</code></>}</p>}
-        </div>
-        <footer className="modal-footer">
-          <button type="button" className="btn btn-ghost" disabled={pending} onClick={cancelDialog}>{t("Cancel")}</button>
-          <button type="submit" className="btn btn-primary new-session-submit" disabled={pending || refreshing || fault !== null}>{t(pending ? "Starting…" : createdPaneId !== null ? "Open" : "Start")}</button>
-        </footer></>}
-      </form>
-    </div>
+          {can.efforts.length > 0 && <div className="field min-w-0">
+            <label className="field-label" htmlFor="new-session-effort">{t("Effort")}</label>
+            <select id="new-session-effort" className="select w-full min-w-0" value={effort} disabled={fieldsDisabled} aria-describedby="new-session-effort-hint" onChange={(event) => { effortEdited.current = true; setEffort(event.target.value); }}>
+              <option value="">{t("Agent default")}</option>
+              {can.efforts.map((level) => <option key={level} value={level}>{level}</option>)}
+            </select>
+            {/* dsh-tui keeps the level in its own file for every later session (apps/host/panes/agent-launch.ts) */}
+            <span id="new-session-effort-hint" className="field-hint">{agentKind === "dsh-tui" ? t("Saved as dsh-tui's default for every later session, outside Ovis too. A default set in dsh-tui's /settings wins over it.") : t("Levels depend on the model.")}</span>
+          </div>}
+        </div>}
+        {can.ultracode && <div className="new-session-ultracode relative mb-4 flex min-w-0 items-center gap-2 [&_.settings-toggle]:-ms-1 [&_.settings-toggle]:flex-none" title={t("Dynamic workflows at any effort level. Needs Claude Code 2.1.284 or later.")}>
+          <Toggle id="new-session-ultracode" checked={ultracode} label={t("Ultracode")} disabled={fieldsDisabled} describedBy="new-session-ultracode-hint" onChange={setUltracode} />
+          <label className={cn("new-session-ultracode-label flex-none text-sm", fieldsDisabled ? "cursor-default text-text-dim" : "cursor-pointer text-text")} htmlFor="new-session-ultracode">{t("Ultracode")}</label>
+          <span className="new-session-ultracode-note min-w-0 truncate text-xs text-text-dim" aria-hidden="true">{t("Claude Code 2.1.284 or later")}</span>
+          <span id="new-session-ultracode-hint" className="visually-hidden">{t("Dynamic workflows at any effort level. Needs Claude Code 2.1.284 or later.")}</span>
+        </div>}
+        {agentKind !== "" && <div className="field">
+          <label className="field-label" htmlFor="new-session-prompt">{t("First message")}</label>
+          <textarea
+            ref={promptField}
+            id="new-session-prompt"
+            className="input new-session-prompt h-auto min-h-[calc(var(--control-h)*2.5)] resize-y px-3 py-2 leading-[var(--lh-base)]"
+            value={prompt}
+            rows={3}
+            maxLength={MAX_COMPOSER_CHARS}
+            disabled={fieldsDisabled}
+            placeholder={t("Optional")}
+            aria-describedby="new-session-prompt-hint"
+            onChange={(event) => setPrompt(event.target.value)}
+          />
+          <span id="new-session-prompt-hint" className="field-hint">{promptHint}</span>
+          {skills !== null && (skills.rows.length > 0 || skills.note !== null) && <div className="new-session-skills-field mt-2 flex flex-col gap-1">
+            <span className="field-label" id="new-session-skills">{t("Skills")}</span>
+            {skills.rows.length > 0 && <div className="new-session-skills -m-1 flex max-h-[calc(var(--control-h)*3+var(--space-2)*2)] flex-wrap gap-2 overflow-y-auto p-1" role="group" aria-labelledby="new-session-skills">
+              {skills.rows.map((skill) => (
+                <button
+                  type="button"
+                  key={skillToken(skill)}
+                  className="btn new-session-skill-chip max-w-full truncate rounded-pill font-mono text-sm"
+                  disabled={fieldsDisabled}
+                  title={skill.description}
+                  aria-label={t("Add {skill} to the message", { skill: skillToken(skill) })}
+                  onClick={() => insertSkill(skill)}
+                >
+                  {skillToken(skill)}
+                </button>
+              ))}
+            </div>}
+            {skills.note !== null && <span className="field-hint">{skills.note}</span>}
+          </div>}
+          {skills !== null && skills.rows.length === 0 && skills.note === null && <span className="field-hint">{t("No skills for {agent} in this folder.", { agent: agentLabel })}</span>}
+        </div>}
+        <p className="new-session-note m-0 mb-2 min-h-[calc(var(--fs-sm)*var(--lh-base))] text-sm leading-[var(--lh-base)] text-text-dim" role="status" aria-live="polite">{pending ? pendingLabel : null}</p>
+        {error && <p className="field-hint new-session-error m-0 mb-3 text-status-blocked [overflow-wrap:anywhere]" role="alert">{error.message}{error.detail !== null && <><br /><code>{error.detail}</code></>}</p>}
+      </UiDialogBody>
+      <UiDialogFooter>
+        <button type="button" className="btn btn-ghost" disabled={pending} onClick={cancelDialog}>{t("Cancel")}</button>
+        <button type="submit" className="btn btn-primary new-session-submit min-w-[5.5rem]" disabled={pending || refreshing || fault !== null}>{t(pending ? "Starting…" : createdPaneId !== null ? "Open" : "Start")}</button>
+      </UiDialogFooter></>}
+    </UiDialog>
   );
 }

@@ -2,17 +2,22 @@
  * A git worktree from a workspace's row menu, as herdr's own prefix+shift+g makes one.
  * A checkout git has lost (prunable) is listed but not offered.
  */
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { GitBranch, X } from "lucide-react";
-
-import "./WorktreeDialog.css";
 
 import type { AgentKind, WorkspaceInfo, WorktreeEntry, WorktreeOpened } from "../../../../packages/protocol/protocol.ts";
 import { MAX_LABEL_CHARS } from "../../../../packages/protocol/labels.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { AddAgentPanel } from "./AddAgentPanel.tsx";
 import { AgentPicker, rememberAgent, rememberedAgent } from "./AgentPicker.tsx";
+import { cn } from "./ui/cn.ts";
+import {
+  UiDialog,
+  UiDialogBody,
+  UiDialogFooter,
+  UiDialogHeader,
+  UiDialogTitle,
+} from "./ui/Dialog.tsx";
 import { MachineContext, useMachineApi, useMachineId } from "../lib/machineContext.tsx";
 import { useT } from "../lib/i18n.ts";
 import { homeRelative } from "../lib/paletteFolders.ts";
@@ -21,8 +26,6 @@ import { useSettings } from "../lib/settings.ts";
 import { launchAgent, launchDefaults, savedPermission, withPermission } from "../lib/agentLaunchMode.ts";
 import { permissionOptions } from "./AgentsSettings.tsx";
 import { suggestWorktreeBranch, worktreeLabel } from "../lib/worktreeName.ts";
-import { useSheetSwipe } from "../lib/sheets.ts";
-import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
 
 export type WorktreeDialogMode = "create" | "open";
 
@@ -111,35 +114,16 @@ export function WorktreeDialog({ mode, workspace, machineName, onClose, onOpened
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const first = useRef<HTMLInputElement>(null);
-  const surface = useRef<HTMLFormElement>(null);
+  const surface = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLButtonElement>(null);
-  useSheetSwipe(surface, pending ? null : onClose);
-  usePhoneSheetBack(() => { if (pending) return false; onClose(); });
-  const opener = useRef<HTMLElement | null>(null);
 
-  useLayoutEffect(() => {
-    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    return () => { if (opener.current?.isConnected) opener.current.focus({ preventScroll: true }); };
-  }, []);
   useEffect(() => {
-    window.requestAnimationFrame(() => {
+    const frame = window.requestAnimationFrame(() => {
       (first.current ?? surface.current?.querySelector<HTMLElement>(".worktree-row, .btn"))?.focus();
       first.current?.select();
     });
+    return () => window.cancelAnimationFrame(frame);
   }, [mode, entries]);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== "Escape") return;
-      const active = document.activeElement;
-      if (active && active !== document.body && !surface.current?.contains(active)) return;
-      if (picker.current?.getAttribute("aria-expanded") === "true") return;
-      event.stopPropagation();
-      event.preventDefault();
-      if (!pending) onClose();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose, pending]);
   useEffect(() => {
     if (mode !== "create") return;
     writeWorktreeDraft(draftKey, { branch, base, typedLabel, agentKind });
@@ -240,21 +224,9 @@ export function WorktreeDialog({ mode, workspace, machineName, onClose, onOpened
   const open = (entry: WorktreeEntry): void => {
     void run(t("Opening…"), () => openWorktree({ workspace_id: workspace.workspace_id, path: entry.path }));
   };
-  const closeFromScrim = (event: MouseEvent<HTMLDivElement>): void => {
-    if (!pending && event.target === event.currentTarget) onClose();
-  };
   const cancelWorktree = (): void => {
     if (mode === "create") writeWorktreeDraft(draftKey, null);
     onClose();
-  };
-  const onKeyDown = (event: ReactKeyboardEvent<HTMLFormElement>): void => {
-    if (event.key !== "Tab" || !surface.current) return;
-    const stops = [...surface.current.querySelectorAll<HTMLElement>("input:not(:disabled), select:not(:disabled), button:not(:disabled)")];
-    if (stops.length === 0) return;
-    const index = stops.indexOf(document.activeElement as HTMLElement);
-    const next = event.shiftKey ? (index <= 0 ? stops.length - 1 : index - 1) : (index < 0 || index === stops.length - 1 ? 0 : index + 1);
-    event.preventDefault();
-    stops[next]?.focus();
   };
 
   const locked = pending !== null || made !== null || refreshing;
@@ -266,82 +238,94 @@ export function WorktreeDialog({ mode, workspace, machineName, onClose, onOpened
       : t("Open worktree · {name}", { name: targetName });
   const others = entries?.filter((entry) => entry.open_workspace_id !== workspace.workspace_id) ?? null;
 
-  return createPortal(
-    <div className="modal-scrim" onMouseDown={closeFromScrim}>
-      <form ref={surface} className="modal worktree-modal" role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} onSubmit={submit} onKeyDown={onKeyDown}>
-        <header className="modal-header">
-          <h2 className="modal-title" id={`${id}-title`} title={title}>{title}</h2>
-          <button type="button" className="icon-button" aria-label={t("Close worktree dialog")} title={t("Close worktree dialog")} disabled={pending !== null} onClick={onClose}>
-            <X aria-hidden="true" />
-          </button>
-        </header>
-        {adding ? <div className="modal-body">
-          <AddAgentPanel onReady={addedAgent} onOpenTerminal={(paneId) => { if (onOpenPane) onOpenPane(paneId); else onClose(); }} onBack={() => setAdding(false)} />
-        </div> : <><div className="modal-body">
-          {mode === "create" ? (
-            <>
-              <p className="worktree-lead">{t("A git worktree of this repository, checked out under herdr's worktree folder and opened as a workspace next to this one.")}</p>
-              <label className="field">
-                <span className="field-label">{t("Branch")}</span>
-                <input ref={first} className="input worktree-code-input" value={branch} disabled={locked} required autoComplete="off" spellCheck={false} onChange={(event) => setBranch(event.target.value)} />
-                <span className="field-hint">{t("A new branch, or an existing one to check out")}</span>
-              </label>
-              <label className="field">
-                <span className="field-label">{t("Start from")}</span>
-                <input className="input worktree-code-input" value={base} disabled={locked} autoComplete="off" spellCheck={false} placeholder="HEAD" onChange={(event) => setBase(event.target.value)} />
-                <span className="field-hint">{t("A branch, tag or commit; HEAD when empty. Ignored when the branch exists.")}</span>
-              </label>
-              <label className="field">
-                <span className="field-label">{t("Name")}</span>
-                <input className="input" value={label} maxLength={MAX_LABEL_CHARS} disabled={locked} autoComplete="off" onChange={(event) => setTypedLabel(event.target.value)} />
-                <span className="field-hint">{t("Workspace label; follows the branch until you change it")}</span>
-              </label>
-              <div className="field">
-                <span className="field-label" id={`${id}-agent`}>{t("Agent")}</span>
-                <AgentPicker ref={picker} agents={agents} value={agentKind} disabled={locked} labelledBy={`${id}-agent`} addAgent={{ label: t("Add another agent…"), onSelect: () => setAdding(true) }} onChange={setAgentKind} />
-              </div>
-              {permissions !== null && <label className="field">
-                <span className="field-label">{t("Permissions")}</span>
-                <select className="select" value={savedPermission(modes, agentKind)} disabled={locked} onChange={(event) => setPermission(event.target.value)}>
-                  {permissions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                </select>
-                <span className="field-hint">{t("This launch only")}</span>
-              </label>}
-            </>
-          ) : others === null && !error ? (
-            <p className="field-hint" role="status">{t("Reading worktrees…")}</p>
-          ) : others && others.length === 0 ? (
-            <p className="field-hint worktree-empty">{t("No other worktrees of this repository.")}</p>
-          ) : others && (
-            <ul className="worktree-list">
-              {others.map((entry) => {
-                const branchText = entry.branch ?? (entry.is_detached ? t("Detached HEAD") : entry.label);
-                const displayPath = home === null ? entry.path : homeRelative(entry.path, home);
-                const pathTitle = displayPath === entry.path ? entry.path : `${displayPath} (${entry.path})`;
-                return (
-                  <li key={entry.path}>
-                    <button type="button" className="worktree-row" title={pathTitle} disabled={pending !== null || entry.is_prunable} onClick={() => open(entry)}>
-                      <GitBranch aria-hidden="true" />
-                      <span className="worktree-copy">
-                        <span className={`worktree-branch${entry.branch !== null ? " is-literal" : ""}`} title={branchText}>{branchText}</span>
-                        <span className="worktree-path" title={pathTitle}><span dir="ltr">{displayPath}</span></span>
-                      </span>
-                      {entry.open_workspace_id ? <span className="pill">{t("Already open")}</span> : entry.is_prunable && <span className="pill">{t("Checkout missing")}</span>}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          {pending && <p className="field-hint" role="status">{pending}</p>}
-          {error && <p className="field-hint worktree-error" role="alert">{error}</p>}
-        </div>
-        <footer className="modal-footer">
-          <button type="button" className="btn btn-ghost" disabled={pending !== null} onClick={cancelWorktree}>{t("Cancel")}</button>
-          {mode === "create" && <button type="submit" className="btn btn-primary" disabled={pending !== null || refreshing || (!made && !branch.trim())}>{t(made ? "Open" : "Create worktree")}</button>}
-        </footer></>}
-      </form>
-    </div>,
-    document.body,
+  return (
+    <UiDialog
+      open
+      onClose={onClose}
+      busy={pending !== null}
+      surfaceRef={surface}
+      initialFocus={mode === "create" ? first : undefined}
+      aria-labelledby={`${id}-title`}
+      className="worktree-modal w-[min(100%,var(--dialog-w-form))] max-[640px]:w-full max-[640px]:[&_.btn]:h-[var(--touch-target)] max-[640px]:[&_.btn]:min-h-[var(--touch-target)] max-[640px]:[&_.icon-button]:h-[var(--touch-target)] max-[640px]:[&_.icon-button]:min-h-[var(--touch-target)] max-[640px]:[&_.icon-button]:min-w-[var(--touch-target)] max-[640px]:[&_.input]:h-[var(--touch-target)] max-[640px]:[&_.input]:min-h-[var(--touch-target)] max-[640px]:[&_.select]:h-[var(--touch-target)] max-[640px]:[&_.select]:min-h-[var(--touch-target)]"
+      render={<form onSubmit={submit} />}
+    >
+      <UiDialogHeader>
+        <UiDialogTitle id={`${id}-title`} title={title}>{title}</UiDialogTitle>
+        <button type="button" className="icon-button" aria-label={t("Close worktree dialog")} title={t("Close worktree dialog")} disabled={pending !== null} onClick={onClose}>
+          <X aria-hidden="true" />
+        </button>
+      </UiDialogHeader>
+      {adding ? <UiDialogBody>
+        <AddAgentPanel onReady={addedAgent} onOpenTerminal={(paneId) => { if (onOpenPane) onOpenPane(paneId); else onClose(); }} onBack={() => setAdding(false)} />
+      </UiDialogBody> : <><UiDialogBody>
+        {mode === "create" ? (
+          <>
+            <p className="worktree-lead m-0 mb-4 text-sm text-text">{t("A git worktree of this repository, checked out under herdr's worktree folder and opened as a workspace next to this one.")}</p>
+            <label className="field">
+              <span className="field-label">{t("Branch")}</span>
+              <input ref={first} className="input worktree-code-input font-mono" value={branch} disabled={locked} required autoComplete="off" spellCheck={false} onChange={(event) => setBranch(event.target.value)} />
+              <span className="field-hint">{t("A new branch, or an existing one to check out")}</span>
+            </label>
+            <label className="field">
+              <span className="field-label">{t("Start from")}</span>
+              <input className="input worktree-code-input font-mono" value={base} disabled={locked} autoComplete="off" spellCheck={false} placeholder="HEAD" onChange={(event) => setBase(event.target.value)} />
+              <span className="field-hint">{t("A branch, tag or commit; HEAD when empty. Ignored when the branch exists.")}</span>
+            </label>
+            <label className="field">
+              <span className="field-label">{t("Name")}</span>
+              <input className="input" value={label} maxLength={MAX_LABEL_CHARS} disabled={locked} autoComplete="off" onChange={(event) => setTypedLabel(event.target.value)} />
+              <span className="field-hint">{t("Workspace label; follows the branch until you change it")}</span>
+            </label>
+            <div className="field">
+              <span className="field-label" id={`${id}-agent`}>{t("Agent")}</span>
+              <AgentPicker ref={picker} agents={agents} value={agentKind} disabled={locked} labelledBy={`${id}-agent`} addAgent={{ label: t("Add another agent…"), onSelect: () => setAdding(true) }} onChange={setAgentKind} />
+            </div>
+            {permissions !== null && <label className="field">
+              <span className="field-label">{t("Permissions")}</span>
+              <select className="select" value={savedPermission(modes, agentKind)} disabled={locked} onChange={(event) => setPermission(event.target.value)}>
+                {permissions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+              </select>
+              <span className="field-hint">{t("This launch only")}</span>
+            </label>}
+          </>
+        ) : others === null && !error ? (
+          <p className="field-hint" role="status">{t("Reading worktrees…")}</p>
+        ) : others && others.length === 0 ? (
+          <p className="field-hint worktree-empty m-0">{t("No other worktrees of this repository.")}</p>
+        ) : others && (
+          <ul className="worktree-list m-0 flex list-none flex-col gap-1 p-0">
+            {others.map((entry) => {
+              const branchText = entry.branch ?? (entry.is_detached ? t("Detached HEAD") : entry.label);
+              const displayPath = home === null ? entry.path : homeRelative(entry.path, home);
+              const pathTitle = displayPath === entry.path ? entry.path : `${displayPath} (${entry.path})`;
+              return (
+                <li key={entry.path}>
+                  <button
+                    type="button"
+                    className="worktree-row flex min-h-[var(--row-h)] w-full cursor-pointer touch-manipulation items-center gap-3 rounded-md border border-border bg-transparent px-3 py-2 text-left font-[inherit] text-text hover:enabled:bg-hover hover:enabled:text-text-strong focus-visible:bg-hover focus-visible:text-text-strong focus-visible:outline-[var(--ring)] focus-visible:outline-offset-[var(--ring-offset)] disabled:cursor-default disabled:opacity-60"
+                    title={pathTitle}
+                    disabled={pending !== null || entry.is_prunable}
+                    onClick={() => open(entry)}
+                  >
+                    <GitBranch className="h-[var(--icon-size)] w-[var(--icon-size)] flex-none text-text-dim" aria-hidden="true" />
+                    <span className="worktree-copy flex min-w-0 flex-auto flex-col gap-1">
+                      <span className={cn("worktree-branch truncate text-sm font-medium text-text-strong", entry.branch !== null && "is-literal font-mono")} title={branchText}>{branchText}</span>
+                      <span className="worktree-path truncate text-left font-mono text-xs text-text-dim [direction:rtl]" title={pathTitle}><span dir="ltr">{displayPath}</span></span>
+                    </span>
+                    {entry.open_workspace_id ? <span className="pill flex-none text-xs">{t("Already open")}</span> : entry.is_prunable && <span className="pill flex-none text-xs">{t("Checkout missing")}</span>}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {pending && <p className="field-hint" role="status">{pending}</p>}
+        {error && <p className="field-hint worktree-error text-status-blocked [overflow-wrap:anywhere]" role="alert">{error}</p>}
+      </UiDialogBody>
+      <UiDialogFooter>
+        <button type="button" className="btn btn-ghost" disabled={pending !== null} onClick={cancelWorktree}>{t("Cancel")}</button>
+        {mode === "create" && <button type="submit" className="btn btn-primary" disabled={pending !== null || refreshing || (!made && !branch.trim())}>{t(made ? "Open" : "Create worktree")}</button>}
+      </UiDialogFooter></>}
+    </UiDialog>
   );
 }
