@@ -423,12 +423,13 @@ export async function repoDiffFiles(cwd: string, params: URLSearchParams, option
  * What an untracked path is on disk. Only its last component is checked for a link (lstat, before
  * the open): a directory above it that is a link is followed, out of the repository too.
  */
-function untrackedKind(path: string, maxBytes: number): "text" | "binary" | "too_large" | "unsupported" {
+function untrackedKind(path: string, maxBytes: number): "text" | "empty" | "binary" | "too_large" | "unsupported" {
   let fd: number | null = null;
   try {
     const stat = lstatSync(path);
     if (!stat.isFile()) return "unsupported";
     if (stat.size > maxBytes) return "too_large";
+    if (stat.size === 0) return "empty";
     fd = openSync(path, "r");
     const buffer = Buffer.alloc(SNIFF_BYTES);
     return buffer.subarray(0, readSync(fd, buffer, 0, SNIFF_BYTES, 0)).includes(0) ? "binary" : "text";
@@ -473,8 +474,15 @@ export async function repoDiffFile(cwd: string, params: URLSearchParams, options
     if (file.status === "untracked") {
       const kind = untrackedKind(join(repository.root, path), context.maxPatchBytes);
       if (kind === "binary") return answer(null, "binary", { ...file, binary: true });
-      if (kind !== "text") return answer(null, kind, file);
-      run = await runGit(context, repository.root, ["diff", "--no-index", ...DIFF_FLAGS, `-U${REPO_DIFF_CONTEXT_LINES}`, "--", "/dev/null", path], context.maxPatchBytes);
+      if (kind === "unsupported" || kind === "too_large") return answer(null, kind, file);
+      const diff = ["diff", "--no-index", ...DIFF_FLAGS];
+      if (kind === "empty") {
+        // An empty file has no patch body, even when its diff driver marks it binary.
+        const stat = await runGit(context, repository.root, [...diff, "--numstat", "-z", "--", "/dev/null", path], context.maxListBytes);
+        if (stat.code !== 0 && stat.code !== 1) throw new RepoDiffError("git_failed", "git could not classify that file", 500);
+        if (stat.stdout.startsWith("-\t-\t")) return answer(null, "binary", { ...file, binary: true });
+      }
+      run = await runGit(context, repository.root, [...diff, `-U${REPO_DIFF_CONTEXT_LINES}`, "--", "/dev/null", path], context.maxPatchBytes);
       if (!run.overflow && run.code !== 1 && run.code !== 0) throw new RepoDiffError("git_failed", "git could not read that file", 500);
     } else {
       run = await runGit(context, repository.root, ["diff", ...DIFF_FLAGS, `-U${REPO_DIFF_CONTEXT_LINES}`, ...comparison.args, "--", ...pathspec], context.maxPatchBytes);
@@ -483,6 +491,9 @@ export async function repoDiffFile(cwd: string, params: URLSearchParams, options
     if (run.overflow) return answer(null, "too_large", file);
     if (run.stdout === "") throw new RepoDiffError("not_found", "nothing changed at that path in this comparison", 404);
     if (!run.stdout.startsWith("diff --git ")) return answer(null, "unsupported", file);
+    // Git also treats a path marked -diff as binary, even when its first bytes are all text.
+    // Its C-locale binary notice has no hunk prefix; added file contents always have one.
+    if (file.status === "untracked" && run.stdout.includes("\nBinary files ")) return answer(null, "binary", { ...file, binary: true });
     return answer(run.stdout, null, file.status === "untracked" ? { ...file, binary: false } : file);
   };
   // a branch patch is the pinned comparison's or none: HEAD is read again once the working tree has been,
