@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Check, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, FlaskConical, FlaskConicalOff, Folder, FolderOpen, GitBranch, GitMerge, RefreshCw } from "lucide-react";
 
-import "./RepoChanges.css";
 import { FileGlyph } from "./FileGlyph.tsx";
 import { Skeleton } from "./Skeleton.tsx";
+import { Button } from "./ui/Button.tsx";
+import { cn } from "./ui/cn.ts";
 
 import type { RepoDiffFile, RepoDiffFileList, RepoDiffRefs, RepoDiffScope } from "../../../../packages/protocol/protocol.ts";
 import { changeTree, changeTreeFolders, type ChangeTreeEntry } from "../lib/changeTree.ts";
@@ -25,6 +26,23 @@ const PENDING: Load = { status: "pending" };
 
 type Refs = { status: "idle" } | { status: "pending" } | { status: "failed"; error: unknown } | { status: "ready"; listing: RepoDiffRefs };
 const NO_REFS: Refs = { status: "idle" };
+
+function statusMarkClass(status: RepoDiffFile["status"]): string {
+  switch (status) {
+    case "added": return "border-transparent bg-status-done-tint text-[var(--syntax-inserted)]";
+    case "untracked": return "border-border border-dashed bg-transparent text-[var(--syntax-inserted)]";
+    case "deleted":
+    case "unmerged": return "border-transparent bg-status-blocked-tint text-[var(--syntax-deleted)]";
+    case "modified": return "border-transparent bg-accent-tint text-accent";
+    case "copied":
+    case "renamed":
+    case "type_changed": return "border-transparent bg-hover text-text-dim";
+  }
+}
+
+const REFS_NOTE_CLASS = "repo-changes-refs-note p-2 text-text-dim text-md [@media(pointer:coarse)]:text-lg";
+const LIST_NOTE_CLASS = "repo-changes-note m-0 py-2 px-3 text-text-dim text-sm [@media(pointer:coarse)]:text-dense-row";
+const ROW_INTERACTION_CLASS = "min-h-[var(--control-h)] [@media(pointer:coarse)]:min-h-[var(--touch-target)] py-0 pl-[calc(var(--space-3)+var(--depth,0)*var(--repo-change-indent))] flex items-center gap-2 border-0 bg-transparent text-text text-sm text-left cursor-pointer hover:enabled:bg-hover hover:enabled:text-text-strong focus-visible:bg-hover focus-visible:text-text-strong";
 
 /**
  * What changed in the repository the pane sits in: the working tree, the index, two commits, or
@@ -209,13 +227,13 @@ export function RepoChanges({ paneId, directory, onOpenDiff }: RepoChangesProps)
     if (entry.kind === "folder") {
       const open = !folded.has(entry.path);
       return <li key={`folder:${entry.path}`}>
-        <button type="button" className="repo-change-folder" style={indent} aria-expanded={open} onClick={() => toggle(entry.path)}>
-          <span className="repo-change-caret" aria-hidden="true">{open ? <ChevronDown /> : <ChevronRight />}</span>
-          {open ? <FolderOpen className="repo-change-glyph" aria-hidden="true" /> : <Folder className="repo-change-glyph" aria-hidden="true" />}
-          <span className="repo-change-folder-name">{entry.name}</span>
-          <span className="repo-change-folder-count" aria-hidden="true">{entry.files.toLocaleString(locale)}</span>
+        <button type="button" className={cn("repo-change-folder w-full pr-3", ROW_INTERACTION_CLASS)} style={indent} aria-expanded={open} onClick={() => toggle(entry.path)}>
+          <span className="repo-change-caret flex-none w-[calc(var(--chip-h)+var(--space-1))] inline-flex items-center justify-center text-text-dim [&_svg]:w-[var(--fs-md)] [&_svg]:h-[var(--fs-md)]" aria-hidden="true">{open ? <ChevronDown /> : <ChevronRight />}</span>
+          {open ? <FolderOpen className="repo-change-glyph flex-none w-[var(--icon-size)] h-[var(--icon-size)] text-text-dim" aria-hidden="true" /> : <Folder className="repo-change-glyph flex-none w-[var(--icon-size)] h-[var(--icon-size)] text-text-dim" aria-hidden="true" />}
+          <span className="repo-change-folder-name flex-auto min-w-0 truncate font-mono text-xs font-medium">{entry.name}</span>
+          <span className="repo-change-folder-count flex-none ml-auto text-text-dim font-mono text-meta [font-variant-numeric:var(--font-numeric)]" aria-hidden="true">{entry.files.toLocaleString(locale)}</span>
         </button>
-        {open && <ul className="repo-change-children">{rows(entry.entries, files, comparison)}</ul>}
+        {open && <ul className="repo-change-children m-0 p-0 list-none">{rows(entry.entries, files, comparison)}</ul>}
       </li>;
     }
     const file = files[entry.index]!;
@@ -223,48 +241,48 @@ export function RepoChanges({ paneId, directory, onOpenDiff }: RepoChangesProps)
     const viewed = review.isViewed(file);
     const folder = file.path.slice(0, file.path.length - entry.name.length);
     const sameFolder = file.old_path !== null && file.old_path.slice(0, file.old_path.lastIndexOf("/") + 1) === folder;
-    return <li key={file.path} className="repo-change-item" data-viewed={viewed || undefined}>
-      <button type="button" className="repo-change" style={indent} onClick={() => onOpenDiff(comparison, file)}>
-        <span className="repo-change-mark" data-status={file.status} aria-hidden="true">{STATUS_MARK[file.status]}</span>
+    return <li key={file.path} className="repo-change-item flex items-stretch min-w-0" data-viewed={viewed || undefined}>
+      <button type="button" className={cn("repo-change flex-auto w-auto min-w-0 pr-2", ROW_INTERACTION_CLASS)} style={indent} onClick={() => onOpenDiff(comparison, file)}>
+        <span className={cn("repo-change-mark flex-none w-[calc(var(--chip-h)+var(--space-1))] h-[var(--chip-h)] inline-flex items-center justify-center border rounded-sm font-mono text-2xs font-bold", statusMarkClass(file.status))} data-status={file.status} aria-hidden="true">{STATUS_MARK[file.status]}</span>
         <span className="visually-hidden">{word}</span>
-        <FileGlyph name={file.path} className="repo-change-glyph" />
-        <span className="repo-change-path" title={file.old_path === null ? file.path : t("Renamed from {path}", { path: file.old_path })}>
-          {file.old_path !== null && <span className="repo-change-old">{sameFolder && folder !== "" && <span className="visually-hidden">{folder}</span>}{sameFolder ? file.old_path.slice(folder.length) : file.old_path} → </span>}{folder !== "" && <span className="visually-hidden">{folder}</span>}{entry.name}
+        <FileGlyph name={file.path} className="repo-change-glyph flex-none w-[var(--icon-size)] h-[var(--icon-size)] text-text-dim" />
+        <span className={cn("repo-change-path flex-auto min-w-0 truncate font-mono text-xs", viewed && "text-text-dim")} title={file.old_path === null ? file.path : t("Renamed from {path}", { path: file.old_path })}>
+          {file.old_path !== null && <span className="repo-change-old text-text-dim">{sameFolder && folder !== "" && <span className="visually-hidden">{folder}</span>}{sameFolder ? file.old_path.slice(folder.length) : file.old_path} → </span>}{folder !== "" && <span className="visually-hidden">{folder}</span>}{entry.name}
         </span>
         {file.binary === true
-          ? <span className="repo-change-counts">{t("Binary")}</span>
-          : file.additions !== null && file.deletions !== null && <span className="repo-change-counts">
-            <span className="repo-change-added">+{file.additions.toLocaleString(locale)}</span>
-            <span className="repo-change-deleted">−{file.deletions.toLocaleString(locale)}</span>
+          ? <span className="repo-change-counts flex-none ml-auto inline-flex gap-1 text-text-dim font-mono text-meta [font-variant-numeric:var(--font-numeric)]">{t("Binary")}</span>
+          : file.additions !== null && file.deletions !== null && <span className="repo-change-counts flex-none ml-auto inline-flex gap-1 text-text-dim font-mono text-meta [font-variant-numeric:var(--font-numeric)]">
+            <span className="repo-change-added text-[var(--syntax-inserted)]">+{file.additions.toLocaleString(locale)}</span>
+            <span className="repo-change-deleted text-[var(--syntax-deleted)]">−{file.deletions.toLocaleString(locale)}</span>
           </span>}
       </button>
       <button
         type="button"
         role="checkbox"
         aria-checked={viewed}
-        className="repo-change-viewed"
+        className="repo-change-viewed flex-none w-[var(--control-h)] min-h-[var(--control-h)] [@media(pointer:coarse)]:w-[var(--touch-target)] [@media(pointer:coarse)]:min-h-[var(--touch-target)] inline-flex items-center justify-center p-0 border-0 bg-transparent text-text-dim cursor-pointer hover:bg-hover hover:text-text-strong focus-visible:bg-hover focus-visible:text-text-strong"
         aria-label={viewed ? t("Mark {path} unviewed", { path: entry.name }) : t("Mark {path} viewed", { path: entry.name })}
         title={viewed ? t("Viewed") : t("Mark as viewed")}
         onClick={() => review.toggle(file)}
       >
-        <span className="repo-change-checkbox" aria-hidden="true">{viewed && <Check />}</span>
+        <span className={cn("repo-change-checkbox w-[var(--icon-size-md)] h-[var(--icon-size-md)] inline-flex items-center justify-center border rounded-xs [&_svg]:w-[var(--icon-size-xs)] [&_svg]:h-[var(--icon-size-xs)] [&_svg]:[stroke-width:2.5]", viewed ? "border-status-done bg-status-done-tint text-status-done" : "border-border-strong bg-transparent text-transparent")} aria-hidden="true">{viewed && <Check />}</span>
       </button>
     </li>;
   });
 
   return (
-    <div className="repo-changes" role="group" aria-label={t("Changes")} aria-busy={load.status === "pending" && !awaitingBase}>
-      <div className="repo-changes-bar">
-        <div className="segmented repo-changes-scopes" role="group" aria-label={t("Compare")}>
+    <div className="repo-changes flex-auto min-h-0 flex flex-col border border-border rounded-md bg-surface-raised overflow-hidden" role="group" aria-label={t("Changes")} aria-busy={load.status === "pending" && !awaitingBase}>
+      <div className="repo-changes-bar flex items-center justify-between gap-2 p-1 border-b border-border [@media(max-width:480px)]:flex-wrap">
+        <div className="segmented repo-changes-scopes [@media(max-width:480px)]:flex-[1_1_100%] [@media(max-width:480px)]:[&>button]:flex-auto [@media(max-width:480px)]:[&>button]:px-2" role="group" aria-label={t("Compare")}>
           <button type="button" aria-pressed={scope === "workspace"} onClick={() => choose("workspace")}>{t("Working tree")}</button>
           <button type="button" aria-pressed={scope === "staged"} onClick={() => choose("staged")}>{t("Staged")}</button>
           <button type="button" aria-pressed={scope === "commit"} onClick={() => choose("commit")}>{t("Commits")}</button>
           <button type="button" aria-pressed={scope === "branch"} onClick={() => choose("branch")}>{t("Branch")}</button>
         </div>
-        <div className="repo-changes-tools">
-          <button
-            type="button"
-            className="icon-button repo-changes-filter-tests"
+        <div className="repo-changes-tools flex-none flex items-center gap-1 [@media(max-width:480px)]:ml-auto">
+          <Button
+            variant="icon"
+            className="repo-changes-filter-tests aria-pressed:text-accent aria-pressed:bg-accent-tint [@media(pointer:coarse)]:w-[var(--touch-target)] [@media(pointer:coarse)]:h-[var(--touch-target)]"
             aria-pressed={hideTests}
             aria-label={hideTests ? t("Show test files") : t("Hide test files")}
             title={testFilesCount === 0 && !hideTests ? t("No test files in this comparison") : hideTests ? t("Show test files") : t("Hide test files")}
@@ -272,120 +290,120 @@ export function RepoChanges({ paneId, directory, onOpenDiff }: RepoChangesProps)
             onClick={() => setHideTests(!hideTests)}
           >
             {hideTests ? <FlaskConicalOff aria-hidden="true" /> : <FlaskConical aria-hidden="true" />}
-          </button>
-          <button type="button" className="icon-button" aria-label={allOpen ? t("Collapse all folders") : t("Expand all folders")} title={allOpen ? t("Collapse all folders") : t("Expand all folders")} disabled={folders.length === 0} onClick={() => setFolded(allOpen ? new Set(folders) : new Set())}>
+          </Button>
+          <Button variant="icon" className="[@media(pointer:coarse)]:w-[var(--touch-target)] [@media(pointer:coarse)]:h-[var(--touch-target)]" aria-label={allOpen ? t("Collapse all folders") : t("Expand all folders")} title={allOpen ? t("Collapse all folders") : t("Expand all folders")} disabled={folders.length === 0} onClick={() => setFolded(allOpen ? new Set(folders) : new Set())}>
             {allOpen ? <ChevronsDownUp aria-hidden="true" /> : <ChevronsUpDown aria-hidden="true" />}
-          </button>
-          <button type="button" className="icon-button" aria-label={t("Refresh changes")} title={t("Refresh changes")} disabled={asked === null || load.status === "pending"} onClick={() => asked !== null && read(asked)}>
+          </Button>
+          <Button variant="icon" className="[@media(pointer:coarse)]:w-[var(--touch-target)] [@media(pointer:coarse)]:h-[var(--touch-target)]" aria-label={t("Refresh changes")} title={t("Refresh changes")} disabled={asked === null || load.status === "pending"} onClick={() => asked !== null && read(asked)}>
             <RefreshCw aria-hidden="true" />
-          </button>
+          </Button>
         </div>
       </div>
       {scope === "commit" && (
-        <form className="repo-changes-commits" onSubmit={compare}>
+        <form className="repo-changes-commits grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] [@media(max-width:480px)]:grid-cols-[minmax(0,1fr)] gap-2 items-end p-2 border-b border-border" onSubmit={compare}>
           <label className="field">
             <span className="field-label">{t("From commit")}</span>
-            <input className="input" value={base} onChange={(event) => setBase(event.target.value)} placeholder="HEAD~1" autoComplete="off" spellCheck={false} required />
+            <input className="input font-mono" value={base} onChange={(event) => setBase(event.target.value)} placeholder="HEAD~1" autoComplete="off" spellCheck={false} required />
           </label>
           <label className="field">
             <span className="field-label">{t("To commit")}</span>
-            <input className="input" value={head} onChange={(event) => setHead(event.target.value)} placeholder="HEAD" autoComplete="off" spellCheck={false} />
+            <input className="input font-mono" value={head} onChange={(event) => setHead(event.target.value)} placeholder="HEAD" autoComplete="off" spellCheck={false} />
           </label>
-          <button type="submit" className="btn btn-primary" disabled={base.trim() === ""}>{t("Compare")}</button>
+          <Button type="submit" variant="primary" className="[@media(pointer:coarse)]:min-h-[var(--touch-target)] [@media(pointer:coarse)]:h-[var(--touch-target)]" disabled={base.trim() === ""}>{t("Compare")}</Button>
         </form>
       )}
       {scope === "branch" && (
-        <form className="repo-changes-commits repo-changes-base-form" onSubmit={compareBranch}>
-          <div className="field">
+        <form className="repo-changes-commits repo-changes-base-form grid grid-cols-[minmax(0,1fr)_auto] gap-2 items-end p-2 border-b border-border" onSubmit={compareBranch}>
+          <div className="field mb-0">
             <span className="field-label" id={baseLabelId}>{t("Base branch")}</span>
-            <div className="repo-changes-base" ref={pickerRef}>
-              <input ref={baseInputRef} className="input repo-changes-base-input" role="combobox" aria-labelledby={baseLabelId} aria-autocomplete="list" aria-expanded={pickerOpen} aria-controls={listId}
+            <div className="repo-changes-base relative flex items-center" ref={pickerRef}>
+              <input ref={baseInputRef} className="input repo-changes-base-input flex-auto min-w-0 font-mono pr-[calc(var(--control-h)+var(--space-1))] [@media(pointer:coarse)]:h-[var(--touch-target)] [@media(pointer:coarse)]:pr-[calc(var(--touch-target)+var(--space-1))]" role="combobox" aria-labelledby={baseLabelId} aria-autocomplete="list" aria-expanded={pickerOpen} aria-controls={listId}
                 aria-activedescendant={pickerOpen && activeOption !== undefined ? `${listId}-${activeOption.name}` : undefined}
                 value={baseRef} placeholder={t("Branch or commit")} autoComplete="off" spellCheck={false} required
                 onChange={(event) => { setBaseRef(event.target.value); setActive(0); if (!pickerOpen) openPicker(); }}
                 onClick={() => { if (!pickerOpen) openPicker(); }}
                 onKeyDown={onBaseKeyDown} />
-              <button type="button" className="icon-button repo-changes-base-toggle" aria-label={t("Choose a branch")} title={t("Choose a branch")} aria-expanded={pickerOpen} aria-controls={listId}
+              <button type="button" className="icon-button repo-changes-base-toggle absolute right-0 text-text-dim active:bg-transparent active:border-transparent active:text-accent aria-expanded:bg-transparent aria-expanded:border-transparent aria-expanded:text-accent [@media(pointer:coarse)]:w-[var(--touch-target)]" aria-label={t("Choose a branch")} title={t("Choose a branch")} aria-expanded={pickerOpen} aria-controls={listId}
                 onClick={() => { if (pickerOpen) setPickerOpen(false); else { openPicker(); baseInputRef.current?.focus(); } }}>
                 <ChevronDown aria-hidden="true" />
               </button>
             </div>
           </div>
-          <button type="submit" className="btn btn-primary" disabled={typed === ""}>{t("Compare")}</button>
+          <Button type="submit" variant="primary" className="[@media(pointer:coarse)]:min-h-[var(--touch-target)] [@media(pointer:coarse)]:h-[var(--touch-target)]" disabled={typed === ""}>{t("Compare")}</Button>
           {pickerOpen && (
-            <div id={listId} ref={refsRef} className="menu repo-changes-refs" role="listbox" aria-labelledby={baseLabelId} aria-busy={refs.status === "pending"}>
-              {refs.status === "pending" && <div className="repo-changes-refs-note" role="status">{t("Loading…")}</div>}
-              {refs.status === "failed" && <div className="repo-changes-refs-note repo-changes-error" role="alert">{diffErrorMessage(t, refs.error)}</div>}
-              {refsListing !== null && refsListing.refs.length === 0 && <div className="repo-changes-refs-note">{t("This repository has no branches yet; a commit can still be typed.")}</div>}
-              {refsListing !== null && refsListing.refs.length > 0 && options.length === 0 && <div className="repo-changes-refs-note">{t("No branch matches; Compare takes the name as typed.")}</div>}
+            <div id={listId} ref={refsRef} className="menu repo-changes-refs col-span-full max-h-[20rem] overflow-y-auto overscroll-contain shadow-none" role="listbox" aria-labelledby={baseLabelId} aria-busy={refs.status === "pending"}>
+              {refs.status === "pending" && <div className={REFS_NOTE_CLASS} role="status">{t("Loading…")}</div>}
+              {refs.status === "failed" && <div className="repo-changes-refs-note repo-changes-error p-2 text-status-blocked text-md [@media(pointer:coarse)]:text-lg" role="alert">{diffErrorMessage(t, refs.error)}</div>}
+              {refsListing !== null && refsListing.refs.length === 0 && <div className={REFS_NOTE_CLASS}>{t("This repository has no branches yet; a commit can still be typed.")}</div>}
+              {refsListing !== null && refsListing.refs.length > 0 && options.length === 0 && <div className={REFS_NOTE_CLASS}>{t("No branch matches; Compare takes the name as typed.")}</div>}
               {options.map((ref) => (
-                <div key={ref.name} id={`${listId}-${ref.name}`} className="menu-item repo-changes-ref" role="option" aria-selected={ref === activeOption} title={ref.name}
+                <div key={ref.name} id={`${listId}-${ref.name}`} className="menu-item repo-changes-ref [@media(pointer:coarse)]:min-h-[var(--touch-target)]" role="option" aria-selected={ref === activeOption} title={ref.name}
                   onPointerMove={() => setActive(options.indexOf(ref))} onMouseDown={(event) => event.preventDefault()} onClick={() => pick(ref)}>
                   <GitBranch aria-hidden="true" />
-                  <span className="menu-item-main">{refName(ref.name)}</span>
-                  <span className="menu-item-hint">{shortHash(ref.oid)}</span>
+                  <span className="menu-item-main font-mono text-md [@media(pointer:coarse)]:text-xl">{refName(ref.name)}</span>
+                  <span className="menu-item-hint font-mono text-md [@media(pointer:coarse)]:text-lg">{shortHash(ref.oid)}</span>
                 </div>
               ))}
-              {refsListing?.truncated && <div className="repo-changes-refs-note" role="status">{t("Only the first {count} branches are listed; another can be typed by name.", { count: refsListing.limits.max_refs.toLocaleString(locale) })}</div>}
+              {refsListing?.truncated && <div className={REFS_NOTE_CLASS} role="status">{t("Only the first {count} branches are listed; another can be typed by name.", { count: refsListing.limits.max_refs.toLocaleString(locale) })}</div>}
             </div>
           )}
         </form>
       )}
       {repository !== null && (
-        <p className="repo-changes-repo" title={repository.root}>
-          <span className="repo-changes-branch"><GitBranch aria-hidden="true" />{branch}</span>
-          <span className="repo-changes-root"><span dir="ltr">{repository.root}</span></span>
+        <p className="repo-changes-repo m-0 flex items-center gap-2 py-1 px-2 border-b border-border text-text-dim font-mono text-meta whitespace-nowrap" title={repository.root}>
+          <span className="repo-changes-branch flex-none inline-flex items-center gap-1 text-text-strong [&_svg]:w-[1.1em] [&_svg]:h-[1.1em] [&_svg]:text-text-dim"><GitBranch aria-hidden="true" />{branch}</span>
+          <span className="repo-changes-root flex-auto min-w-0 overflow-hidden [direction:rtl] text-left text-ellipsis"><span dir="ltr">{repository.root}</span></span>
         </p>
       )}
       {listing?.comparison && answered?.scope === "branch" && (
-        <p className="repo-changes-repo repo-changes-identity" title={`${listing.comparison.base_oid}\n${listing.comparison.merge_base_oid}`}>
-          <span className="repo-changes-branch"><GitMerge aria-hidden="true" />{t("Compared from {hash}, the merge base with {base}", { hash: shortHash(listing.comparison.merge_base_oid), base: answered.base ?? "" })}</span>
+        <p className="repo-changes-repo repo-changes-identity m-0 flex items-center gap-2 py-1 px-2 border-b border-border text-text-dim font-mono text-meta whitespace-normal [&_svg]:flex-none [&_svg]:mt-[0.15em]" title={`${listing.comparison.base_oid}\n${listing.comparison.merge_base_oid}`}>
+          <span className="repo-changes-branch flex-auto min-w-0 inline-flex items-start gap-1 text-text-dim [&_svg]:w-[1.1em] [&_svg]:h-[1.1em] [&_svg]:text-text-dim"><GitMerge aria-hidden="true" />{t("Compared from {hash}, the merge base with {base}", { hash: shortHash(listing.comparison.merge_base_oid), base: answered.base ?? "" })}</span>
         </p>
       )}
       {listing !== null && (viewedCount > 0 || hiddenTestCount > 0) && (
-        <div className="repo-changes-review" role="status">
+        <div className="repo-changes-review flex items-center justify-between flex-wrap gap-2 py-1 px-2 border-b border-border bg-elevated text-text-dim text-meta" role="status">
           {viewedCount > 0 && (
-            <span className="repo-changes-viewed-count">
+            <span className="repo-changes-viewed-count text-status-done [font-variant-numeric:var(--font-numeric)]">
               {t("{viewed} of {total} viewed", { viewed: viewedCount.toLocaleString(locale), total: visibleFiles.length.toLocaleString(locale) })}
             </span>
           )}
           {hiddenTestCount > 0 && (
-            <span className="repo-changes-hidden-tests">
+            <span className="repo-changes-hidden-tests inline-flex items-center gap-2 ml-auto">
               <span>{t(hiddenTestCount === 1 ? "{count} test file hidden" : "{count} test files hidden", { count: hiddenTestCount.toLocaleString(locale) })}</span>
-              <button type="button" className="repo-changes-show-tests" onClick={() => setHideTests(false)}>{t("Show")}</button>
+              <button type="button" className="repo-changes-show-tests py-0 px-2 border-0 bg-transparent text-accent font-medium cursor-pointer hover:underline [@media(pointer:coarse)]:min-w-[var(--touch-target)] [@media(pointer:coarse)]:min-h-[var(--touch-target)]" onClick={() => setHideTests(false)}>{t("Show")}</button>
             </span>
           )}
         </div>
       )}
       {load.status === "failed"
-        ? <p className="repo-changes-note repo-changes-error" role="alert">{diffErrorMessage(t, load.error)}</p>
-        : <ul className="repo-changes-list" aria-label={t("Changed files")} data-scope={listing?.scope} data-merge-base={listing?.comparison?.merge_base_oid}>
-          {awaitingBase && <li className="repo-changes-note">{t("Choose a base, then Compare.")}</li>}
+        ? <p className="repo-changes-note repo-changes-error m-0 py-2 px-3 text-status-blocked text-sm [@media(pointer:coarse)]:text-dense-row" role="alert">{diffErrorMessage(t, load.error)}</p>
+        : <ul className="repo-changes-list [--repo-change-indent:var(--space-4)] flex-auto min-h-0 max-h-[min(60dvh,calc(var(--control-h)*14))] m-0 py-1 px-0 overflow-y-auto overscroll-contain list-none has-[.repo-change-viewed]:[&_.repo-change-folder]:pr-[calc(var(--control-h)+var(--space-2))] [@media(pointer:coarse)]:has-[.repo-change-viewed]:[&_.repo-change-folder]:pr-[calc(var(--touch-target)+var(--space-2))]" aria-label={t("Changed files")} data-scope={listing?.scope} data-merge-base={listing?.comparison?.merge_base_oid}>
+          {awaitingBase && <li className={LIST_NOTE_CLASS}>{t("Choose a base, then Compare.")}</li>}
           {load.status === "pending" && !awaitingBase && <li className="repo-changes-loading" role="status">
             <span className="visually-hidden">{t("Loading…")}</span>
-            {skeletonRows(last === null ? null : last.files.length).map((width, index) => <span key={index} className="repo-change-skeleton" aria-hidden="true">
-              <Skeleton className="repo-change-skeleton-mark" />
-              <Skeleton className="repo-change-skeleton-glyph" />
+            {skeletonRows(last === null ? null : last.files.length).map((width, index) => <span key={index} className="repo-change-skeleton flex items-center gap-2 min-h-[var(--control-h)] [@media(pointer:coarse)]:min-h-[var(--touch-target)] py-0 px-3" aria-hidden="true">
+              <Skeleton className="repo-change-skeleton-mark w-[calc(var(--chip-h)+var(--space-1))] h-[var(--chip-h)] rounded-sm" />
+              <Skeleton className="repo-change-skeleton-glyph w-[var(--icon-size)] h-[var(--icon-size)] rounded-sm" />
               <Skeleton width={width} />
-              <Skeleton className="repo-change-skeleton-counts" />
+              <Skeleton className="repo-change-skeleton-counts w-[3em] ml-auto" />
             </span>)}
           </li>}
           {listing !== null && answered !== null && rows(tree, visibleFiles, answered)}
           {listing !== null && listing.files.length > 0 && visibleFiles.length === 0 && (
-            <li className="repo-changes-note">
+            <li className={LIST_NOTE_CLASS}>
               {t("Only test files changed here.")}
-              <span className="repo-changes-hint">
-                <button type="button" className="btn" onClick={() => setHideTests(false)}>{t("Show test files")}</button>
+              <span className="repo-changes-hint block mt-1">
+                <Button className="[@media(pointer:coarse)]:min-h-[var(--touch-target)] [@media(pointer:coarse)]:h-[var(--touch-target)]" onClick={() => setHideTests(false)}>{t("Show test files")}</Button>
               </span>
             </li>
           )}
           {listing !== null && listing.files.length === 0 && (
-            <li className="repo-changes-note">
+            <li className={LIST_NOTE_CLASS}>
               {nothingChangedWord(t, listing.scope)}
-              <span className="repo-changes-hint">{t("Choose another comparison or refresh.")}</span>
+              <span className="repo-changes-hint block mt-1">{t("Choose another comparison or refresh.")}</span>
             </li>
           )}
-          {listing?.truncated && <li className="repo-changes-note" role="status">
+          {listing?.truncated && <li className={LIST_NOTE_CLASS} role="status">
             {listing.total === null
               ? t("The list was cut short; only the first {count} files are shown.", { count: listing.files.length.toLocaleString(locale) })
               : t("Showing the first {count} of {total} changed files.", { count: listing.files.length.toLocaleString(locale), total: listing.total.toLocaleString(locale) })}

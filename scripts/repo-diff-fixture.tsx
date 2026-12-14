@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
+import "../apps/web/src/tailwind.css";
 import "../apps/web/src/fonts/fonts.css";
 import "../apps/web/src/styles.css";
 import { FilesDialog } from "../apps/web/src/components/FilesDialog.tsx";

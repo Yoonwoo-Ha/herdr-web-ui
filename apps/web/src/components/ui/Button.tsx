@@ -10,10 +10,10 @@ export interface ButtonProps extends ComponentPropsWithRef<"button"> {
 }
 
 const BTN_BASE =
-  "btn inline-flex items-center justify-center gap-2 h-[var(--control-h)] px-3 rounded-md border text-sm font-medium whitespace-nowrap no-underline cursor-pointer transition-colors disabled:opacity-55 disabled:cursor-default focus-visible:outline-[var(--ring)] focus-visible:outline-offset-[var(--ring-offset)]";
+  "btn inline-flex items-center justify-center gap-2 h-[var(--control-h)] px-3 rounded-md border text-sm font-medium whitespace-nowrap no-underline cursor-pointer transition-colors disabled:opacity-55 disabled:cursor-default focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)]";
 
 const ICON_BASE =
-  "icon-button inline-flex items-center justify-center flex-none w-[var(--control-h)] h-[var(--control-h)] p-0 rounded-md border bg-transparent text-text cursor-pointer transition-colors disabled:opacity-70 disabled:cursor-default hover:enabled:bg-hover active:bg-elevated active:border-accent active:text-text-strong aria-expanded:bg-elevated aria-expanded:border-accent aria-expanded:text-text-strong focus-visible:outline-[var(--ring)] focus-visible:outline-offset-[var(--ring-offset)]";
+  "icon-button inline-flex items-center justify-center flex-none w-[var(--control-h)] h-[var(--control-h)] p-0 rounded-md border bg-transparent text-text cursor-pointer transition-colors disabled:opacity-70 disabled:cursor-default hover:enabled:bg-hover active:bg-elevated active:border-accent active:text-text-strong aria-expanded:bg-elevated aria-expanded:border-accent aria-expanded:text-text-strong focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)]";
 
 const VARIANT_CLASS: Record<Exclude<ButtonVariant, "icon">, string> = {
   default:

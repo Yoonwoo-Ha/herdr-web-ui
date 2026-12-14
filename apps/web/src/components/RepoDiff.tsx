@@ -4,6 +4,7 @@ import { FileDiff, useVirtualizer, Virtualizer, type FileDiffOptions } from "@pi
 import { Plus } from "lucide-react";
 
 import { DiffWorkerPool } from "./DiffWorkerPool.tsx";
+import { cn } from "./ui/cn.ts";
 import { useT } from "../lib/i18n.ts";
 import { diffFindLines, type DiffSide } from "../lib/repoDiffFind.ts";
 import type { DiffStyle } from "../lib/settings-model.ts";
@@ -254,7 +255,13 @@ export default function RepoDiff({ patch, style, folded, wrap, theme, colored, a
   // @pierre/diffs' options cannot say onLineClick may be undefined, which it reads as absent (not noting: no click handler)
   }) as Options, [style, wrap, theme, colored, onPostRender, noting]);
   const noteLabel = noteBlocked ?? t("Add a note on this line");
-  const renderGutterUtility = useCallback((hovered: () => { lineNumber: number; side: "deletions" | "additions" } | undefined) => <button type="button" className="repo-diff-line-note-plus" tabIndex={-1}
+  const renderGutterUtility = useCallback((hovered: () => { lineNumber: number; side: "deletions" | "additions" } | undefined) => <button
+    type="button"
+    className={cn(
+      "repo-diff-line-note-plus relative z-[4] inline-flex items-center justify-center w-[calc(var(--fs-xs)*var(--lh-code))] h-[calc(var(--fs-xs)*var(--lh-code))] p-0 border-0 rounded-sm [&_svg]:w-[80%] [&_svg]:h-[80%]",
+      noteBlocked !== null ? "bg-hover text-text-dim cursor-not-allowed" : "bg-accent text-bg cursor-pointer",
+    )}
+    tabIndex={-1}
     aria-label={noteLabel} title={noteLabel} aria-disabled={noteBlocked !== null}
     onClick={() => { const row = hovered(); if (row !== undefined) onLineRef.current?.(row.side, row.lineNumber, noteBlocked === null); }}>
     <Plus aria-hidden="true" />
@@ -262,7 +269,7 @@ export default function RepoDiff({ patch, style, folded, wrap, theme, colored, a
   const metrics = useMemo(() => (lineHeight === null ? null : { ...DEFAULT_VIRTUAL_FILE_METRICS, lineHeight }), [lineHeight]);
 
   // FileDiff's renderGutterUtility (@pierre/diffs) cannot say it may be undefined, which React reads as absent: no gutter button
-  if (fileDiff === null || fileDiff.hunks.length === 0) return <p className="repo-diff-note">{t("No lines changed.")}</p>;
+  if (fileDiff === null || fileDiff.hunks.length === 0) return <p className="repo-diff-note m-0 mt-3 text-text-dim text-sm text-center">{t("No lines changed.")}</p>;
   // plain rows go through the pool too, though they never reach a worker (tokenizeMaxLength 0 keeps
   // the diff massive, so no highlight is queued): without one the package builds rows for every line
   // of the diff on the page, again on each render (each scroll), where the pool's manager builds

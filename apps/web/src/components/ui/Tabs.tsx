@@ -39,7 +39,7 @@ export function UiTabsTab({ className, ...props }: UiTabsTabProps) {
   return (
     <Tabs.Tab
       className={cn(
-        "inline-flex items-center justify-center gap-1.5 h-[var(--control-h)] px-3 rounded-md border-0 bg-transparent text-sm font-medium text-text-dim whitespace-nowrap cursor-pointer transition-colors hover:text-text hover:bg-hover aria-selected:bg-hover aria-selected:text-text-strong aria-selected:font-semibold disabled:opacity-55 disabled:cursor-default focus-visible:outline-[var(--ring)] focus-visible:outline-offset-[var(--ring-offset)]",
+        "inline-flex items-center justify-center gap-1.5 h-[var(--control-h)] px-3 rounded-md border-0 bg-transparent text-sm font-medium text-text-dim whitespace-nowrap cursor-pointer transition-colors hover:text-text hover:bg-hover aria-selected:bg-hover aria-selected:text-text-strong aria-selected:font-semibold disabled:opacity-55 disabled:cursor-default focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)]",
         className,
       )}
       {...props}

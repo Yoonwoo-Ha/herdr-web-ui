@@ -62,6 +62,10 @@ describe("ui primitives", () => {
     expect(buttons[3]!.classList.contains("btn-ghost")).toBe(true);
     expect(buttons[4]!.classList.contains("icon-button")).toBe(true);
     expect(buttons[4]!.classList.contains("is-outlined")).toBe(true);
+    for (const button of buttons) {
+      expect(button.className).toContain("focus-visible:[outline:var(--ring)]");
+      expect(button.className).not.toMatch(/focus-visible:outline-\[var\(--ring\)\]/);
+    }
   });
 
   it("Field, Input and Select preserve form marker classes", async () => {
