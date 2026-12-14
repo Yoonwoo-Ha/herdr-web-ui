@@ -228,7 +228,8 @@ export async function resolveAgyStore(pane: Pick<HerdrPane, "agent" | "pane_id">
   return store;
 }
 
-async function readAgyStore(pane: Pick<HerdrPane, "agent" | "pane_id">): Promise<AgyStore | null> {
+/** The store the pane's Agy holds locked now, read without counting as a visit (agyVisit): for a reader outside Chat. */
+export async function readAgyStore(pane: Pick<HerdrPane, "agent" | "pane_id">): Promise<AgyStore | null> {
   if (pane.agent !== "agy" || (process.platform !== "linux" && process.platform !== "darwin")) return null;
   try {
     const owner = await agyPaneProcess(pane.pane_id);

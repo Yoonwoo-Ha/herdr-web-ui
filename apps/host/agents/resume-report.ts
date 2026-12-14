@@ -1,26 +1,29 @@
 /**
  * OSC 7577, the Program Resume Protocol (https://www.superlogical.com/rex/docs/build/program-resume): from 0.1.23 hc
  * brings a kept terminal it lost (its holder killed by the OOM killer, a reboot, `hc server stop`) back in place running
- * the command a program there reported, or a shell when none did. OmO and pi report their own; Claude Code and Codex
- * report none (no OSC7577_TOKEN in claude 2.1.330 or codex 0.171.0), so their pane came back as a bare shell and the
- * conversation was gone.
+ * the command a program there reported, or a shell when none did. OmO and pi report their own; Claude Code, Codex and
+ * Agy report none (no OSC7577_TOKEN in claude 2.1.330, codex 0.171.0 or agy 1.5.30), so their pane came back as a bare
+ * shell and the conversation was gone.
  *
- * Ovis reports for them, on their behalf as the protocol allows a helper to: for a Claude or Codex in front of a kept
- * terminal, the command that opens the conversation it shows now (claudeResumeArgv, codexResumeArgv), written into that
- * terminal's own pty with the token hc gave it (Linux and macOS; Windows resumes through PowerShell, and keeps the shell
- * it brings back). Nothing of the agent's own settings or hooks is touched. hc keeps a
+ * Ovis reports for them, on their behalf as the protocol allows a helper to: for a Claude, Codex or Agy in front of a
+ * kept terminal, the command that opens the conversation it shows now (claudeResumeArgv, codexResumeArgv,
+ * agyResumeArgv), written into that terminal's own pty with the token hc gave it (Linux and macOS; Windows resumes
+ * through PowerShell, and keeps the shell it brings back). Nothing of the agent's own settings or hooks is touched. hc keeps a
  * report while its process runs, drops it when it ends, and uses it once: the agent it brought back is reported again
  * like any other. A conversation two terminals show is reported for neither, so it never comes back twice.
  */
 import { createHash } from "node:crypto";
-import { closeSync, constants, openSync, writeSync } from "node:fs";
+import { closeSync, constants, openSync, realpathSync, statSync, writeSync } from "node:fs";
 import { readlink } from "node:fs/promises";
+import { homedir } from "node:os";
+import { isAbsolute, join, posix } from "node:path";
 import { meetsMinVersion } from "../../../packages/protocol/agent-catalog.ts";
 import { claudeResumeArgv } from "./claude/claude-argv.ts";
 import { claudeForegroundSession, isClaudeProcess } from "./claude/claude-sessions.ts";
 import { codexShownRollout, rolloutThread } from "./codex/codex.ts";
 import { codexResumeArgv } from "../approvals/codex-server-wire.ts";
 import { isCodexExecutable } from "./codex/codex-executable.ts";
+import { isAgyProcessName, readAgyStore } from "./agy/agy-store.ts";
 import { darwinProcess, darwinTerminal } from "../platform/darwin-process.ts";
 import { envEntry, readLinuxEnviron } from "../platform/process-env.ts";
 import type { HcConnection } from "../../../packages/hc/connection.ts";
@@ -69,7 +72,7 @@ export type FrontedTerminal = Terminal & { foreground: Foreground };
 
 /**
  * The conversation an agent in front of a terminal shows (`key`, one per conversation) and the command that opens it again;
- * "unknown" for a Claude or Codex whose conversation cannot be told now (or that keeps none to open), whose earlier report
+ * "unknown" for a Claude, Codex or Agy whose conversation cannot be told now (or that keeps none to open), whose earlier report
  * is taken back rather than left to open what it showed before.
  */
 export type AgentResume = { key: string; argv: string[] } | "unknown";
@@ -79,6 +82,8 @@ export interface ConversationReaders {
   claude: (front: Foreground) => Promise<string | null>;
   /** the thread the Codex in front of a terminal shows now, in the store `home`, where that is a fact (codexShownRollout) */
   codex: (terminal: FrontedTerminal, home: string | undefined) => Promise<string | null>;
+  /** the conversation the Agy in front of a terminal shows now and the store folder it lies in, by the lock it holds (readAgyStore) */
+  agy: (terminal: FrontedTerminal) => Promise<{ conversation: string; root: string } | null>;
 }
 
 const readers: ConversationReaders = {
@@ -87,7 +92,94 @@ const readers: ConversationReaders = {
     const rollout = await codexShownRollout(terminal.address, home);
     return rollout === null ? null : rolloutThread(rollout);
   },
+  agy: async (terminal) => {
+    // read, not resolved: a look for a report is no visit of Chat's (agyVisit), which would turn away a send Chat waits on
+    const store = await readAgyStore({ pane_id: terminal.address, agent: "agy" });
+    // the store of the process in front now, not one an earlier Agy there held
+    return store !== null && store.pid === terminal.foreground.pid ? { conversation: store.session, root: store.root } : null;
+  },
 };
+
+/**
+ * How each of Agy's options (agy 1.5.30, Go's flag package: `-name` and `--name`, a value after `=` or as the next word)
+ * is carried into the command that reopens it. `oneShot`: a prompt printed, then exit, nothing to come back to.
+ * `dropped`: which conversation it opens, replaced by the one it shows now, and an initial prompt (`-i`), already sent.
+ * `kept`: how it runs, the same again; a value only where it means the same wherever and whenever it is read (a known
+ * mode or effort, a name, an absolute path). Anything else withholds the resume, and the terminal comes back as a shell
+ * rather than as an Agy that runs differently: a remote agent, a remote control, a new project, print-mode options,
+ * inline settings (the report would hold them whole), settings that are no file of their own now (one gone since, or a
+ * descriptor of that process's own such as `--settings <(...)`'s /dev/fd/63: agy would not start without them),
+ * permissions skipped (`--dangerously-skip-permissions`: an Agy hc starts with no one there would approve every tool by
+ * itself; Codex's `--yolo` withholds its resume alike), an option not listed, a word that is no option.
+ */
+const AGY_ONE_SHOT = new Set(["p", "print", "prompt"]);
+const AGY_DROPPED_FLAGS = new Set(["c", "continue"]);
+const AGY_DROPPED_VALUES = new Set(["conversation", "r", "resume", "i", "prompt-interactive"]);
+const AGY_KEPT_FLAGS = new Set(["sandbox"]);
+const named = (value: string) => value !== "" && !value.startsWith("-");
+const AGY_KEPT_VALUES: Readonly<Record<string, (value: string) => boolean>> = {
+  mode: (value) => ["accept-edits", "auto", "plan"].includes(value),
+  effort: (value) => ["none", "low", "medium", "high", "xhigh", "max"].includes(value),
+  model: named,
+  agent: named,
+  project: named,
+  "add-dir": isAbsolute,
+  "log-file": isAbsolute,
+  // /dev and /proc name what the process itself holds (/dev/fd/N, /proc/self/fd/N, /dev/stdin): nothing another reads,
+  // also when spelled with `..` or doubled slashes (/tmp/../proc/self/fd/3)
+  settings: (value) => isAbsolute(value) && !/^\/(?:dev|proc)\//.test(posix.normalize(value)),
+};
+/** A settings file agy can read now: a regular file, through any links. */
+function regularFile(path: string): boolean {
+  try {
+    return statSync(path, { throwIfNoEntry: false })?.isFile() === true;
+  } catch {
+    return false;
+  }
+}
+/** A boolean set with `=`, as Go's flag package reads it (strconv.ParseBool): written back as `true` or `false`. */
+const GO_BOOL: ReadonlyMap<string, boolean> = new Map([
+  ...["1", "t", "T", "TRUE", "true", "True"].map((word) => [word, true] as const),
+  ...["0", "f", "F", "FALSE", "false", "False"].map((word) => [word, false] as const),
+]);
+const AGY_CONVERSATION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Agy reports no resume of its own (no OSC 7577 in agy 1.5), so its pane came back as a bare shell. It reopens on the
+ * conversation it shows with `--conversation <id>` and the options it ran with that can be carried (AGY_KEPT_*); null
+ * for a one-shot run, and where an option cannot be carried as it was.
+ */
+export function agyResumeArgv(argv: readonly string[], conversation: string, isFile: (path: string) => boolean = regularFile): string[] | null {
+  const [program, ...args] = argv;
+  if (program === undefined || !AGY_CONVERSATION.test(conversation)) return null;
+  const kept: string[] = [];
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index]!;
+    // a word that is no option (a prompt, or anything after `--`): not one Agy reads the same way again
+    if (!arg.startsWith("-") || arg === "-" || arg === "--") return null;
+    const body = arg.replace(/^--?/, "");
+    const equals = body.indexOf("=");
+    const name = equals < 0 ? body : body.slice(0, equals);
+    const inline = equals < 0 ? undefined : body.slice(equals + 1);
+    if (AGY_ONE_SHOT.has(name)) return null;
+    if (AGY_DROPPED_FLAGS.has(name) || AGY_KEPT_FLAGS.has(name)) {
+      const set = inline === undefined ? true : GO_BOOL.get(inline);
+      if (set === undefined) return null;
+      if (AGY_KEPT_FLAGS.has(name)) kept.push(inline === undefined ? `--${name}` : `--${name}=${set}`);
+      continue;
+    }
+    const keep = Object.hasOwn(AGY_KEPT_VALUES, name) ? AGY_KEPT_VALUES[name]! : null;
+    if (keep === null && !AGY_DROPPED_VALUES.has(name)) return null;
+    const value = inline ?? args[++index];
+    // a value read as the next option: an empty one the process table dropped (hc's argv keeps no empty word), and that
+    // option with it, such as `-i '' --sandbox` read as `-i --sandbox`
+    if (value === undefined || (inline === undefined && value.startsWith("-"))) return null;
+    if (keep === null) continue;
+    if (!keep(value) || (name === "settings" && !isFile(value))) return null;
+    kept.push(`--${name}`, value);
+  }
+  return [program, ...kept, "--conversation", conversation];
+}
 
 /**
  * The store a process names in its own environment, which the terminal hc brings back may not have (a `CLAUDE_CONFIG_DIR=…
@@ -101,10 +193,24 @@ function ownStore(environ: readonly string[] | null, name: string): string | nul
 }
 
 /**
- * How the Claude or Codex in front of `terminal` comes back on the conversation it shows, its environment `environ` read
- * for the store it uses; null for any other program (OmO and pi report their own).
+ * Whether `root`, a store folder as a held lock's real path names it, is the one agy opens for this user: agy 1.5.30 keeps
+ * its conversations in $HOME/.gemini/antigravity-cli, and ANTIGRAVITY_APP_DATA_DIR does not move them.
  */
-export async function agentResume(terminal: FrontedTerminal, environ: readonly string[] | null, read: ConversationReaders = readers): Promise<AgentResume | null> {
+function agyHomeStore(root: string, home: string): boolean {
+  const store = join(home, ".gemini", "antigravity-cli");
+  if (root === store) return true;
+  try {
+    return root === realpathSync(store);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * How the Claude, Codex or Agy in front of `terminal` comes back on the conversation it shows, its environment `environ` read
+ * for the store it uses, `userHome` this user's own; null for any other program (OmO and pi report their own).
+ */
+export async function agentResume(terminal: FrontedTerminal, environ: readonly string[] | null, read: ConversationReaders = readers, userHome = homedir()): Promise<AgentResume | null> {
   const front = terminal.foreground;
   const store = (name: string, argv: string[] | null) => {
     const dir = ownStore(environ, name);
@@ -120,6 +226,13 @@ export async function agentResume(terminal: FrontedTerminal, environ: readonly s
     const thread = home === null ? null : await read.codex(terminal, home);
     const argv = store("CODEX_HOME", thread === null ? null : codexResumeArgv(front.argv, thread));
     return argv === null ? "unknown" : { key: `codex:${thread}`, argv };
+  }
+  if (isAgyProcessName(front.name)) {
+    const shown = await read.agy(terminal);
+    // a conversation kept in another store (an Agy started with a HOME of its own) is not found by the agy a terminal
+    // brought back starts, in this user's HOME
+    const argv = shown !== null && agyHomeStore(shown.root, userHome) ? agyResumeArgv(front.argv, shown.conversation) : null;
+    return shown === null || argv === null ? "unknown" : { key: `agy:${shown.conversation}`, argv };
   }
   return null;
 }
