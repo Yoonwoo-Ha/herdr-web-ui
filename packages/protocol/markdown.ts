@@ -364,8 +364,18 @@ function parseTable(lines: string[], start: number, within = 0): { block: Markdo
   return { block: { type: "table", header, rows }, next: index };
 }
 
+const ATX_HEADING = /^ {0,3}(#{1,6})(?=[ \t]|$)/;
 const FENCE_CLOSE = /^\s{0,3}(`{3,})\s*$/;
 const ITEM_FENCE_CLOSE = /^\s*(`{3,})\s*$/;
+
+function parseHeading(line: string): Extract<MarkdownBlock, { type: "heading" }> | null {
+  const heading = ATX_HEADING.exec(line);
+  if (heading === null) return null;
+  let end = line.length;
+  while (line[end - 1] === " " || line[end - 1] === "\t") end -= 1;
+  const text = line.slice(heading[0].length, end).replace(/[ \t]#+$/, "").trim();
+  return { type: "heading", level: heading[1]!.length as 1 | 2 | 3 | 4 | 5 | 6, content: parseInline(text) };
+}
 
 function closesFence(line: string, length: number, indented: boolean): boolean {
   const close = (indented ? ITEM_FENCE_CLOSE : FENCE_CLOSE).exec(line);
@@ -374,7 +384,7 @@ function closesFence(line: string, length: number, indented: boolean): boolean {
 
 function startsBlock(lines: string[], index: number, html = false, visualizations = false): boolean {
   const line = lines[index] ?? "";
-  return (visualizations && visualizationReference(line) !== null) || (html && startsHtml(line)) || /^\s*(?:\\\[|\$\$)/.test(line) || /^\s{0,3}```/.test(line) || /^#{1,6}\s+/.test(line) || /^\s*>/.test(line) || /^(?:\s*[-*_]){3,}\s*$/.test(line) || listLine.test(line)
+  return (visualizations && visualizationReference(line) !== null) || (html && startsHtml(line)) || /^\s*(?:\\\[|\$\$)/.test(line) || /^\s{0,3}```/.test(line) || ATX_HEADING.test(line) || /^\s*>/.test(line) || /^(?:\s*[-*_]){3,}\s*$/.test(line) || listLine.test(line)
     || startsTable(lines, index);
 }
 
@@ -393,6 +403,7 @@ function parseList(lines: string[], start: number, visualizations = false): { bl
   const number = ordered ? Number.parseInt(first[2] ?? "1", 10) : 1;
   const block: ListBlock = { type: "list", ordered, ...(ordered && number !== 1 ? { start: number } : {}), items: [] };
   const numbers: number[] = [];
+  let contentIndent = 0;
   let index = start;
   while (index < lines.length) {
     if (block.items.length > 0 && !listLine.test(lineAt(lines, index))) {
@@ -436,6 +447,13 @@ function parseList(lines: string[], start: number, visualizations = false): { bl
       }
       if (ahead < lines.length && sibling === null && indent >= baseIndent + 2 && !/^\s*```/.test(line)) {
         const item = block.items.at(-1)!;
+        if (indent < contentIndent && ATX_HEADING.test(line.slice(indent))) break;
+        const heading = indent >= contentIndent ? parseHeading(line.slice(contentIndent)) : null;
+        if (heading !== null) {
+          (item.blocks ??= []).push(heading);
+          index = ahead + 1;
+          continue;
+        }
         const last = item.blocks?.at(-1);
         if (last === undefined) {
           // added to, not copied: an item of thousands of lines copies itself at every one
@@ -462,7 +480,9 @@ function parseList(lines: string[], start: number, visualizations = false): { bl
       continue;
     }
     if ((match[1] ?? "").length !== baseIndent || /\d/.test(match[2] ?? "") !== ordered) break;
-    block.items.push(listItem(match[3] ?? ""));
+    const content = match[3] ?? "";
+    contentIndent = match[0].length - content.length;
+    block.items.push(listItem(content));
     if (ordered) numbers.push(Number.parseInt(match[2] ?? "1", 10));
     index += 1;
   }
@@ -776,9 +796,9 @@ export function parseMarkdown(source: string, depth = 0, html = false, visualiza
       continue;
     }
 
-    const heading = /^(#{1,6})\s+(.+)$/s.exec(line);
+    const heading = parseHeading(line);
     if (heading !== null) {
-      blocks.push({ type: "heading", level: (heading[1] ?? "#").length as 1 | 2 | 3 | 4 | 5 | 6, content: parseInline(heading[2] ?? "") });
+      blocks.push(heading);
       index += 1;
       continue;
     }

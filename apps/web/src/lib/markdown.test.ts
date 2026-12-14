@@ -11,6 +11,18 @@ import { FOLD_CODE_AFTER_LINES, FOLD_OUTPUT_CHARS, FOLDED_CODE_LINES, foldCode, 
 import { markdownFileTarget, safeMarkdownHref } from "../../../../packages/protocol/markdownLinks.ts";
 
 describe("parseMarkdown", () => {
+  it("reads ATX heading markers in chat without showing closing hashes", () => {
+    const blocks = parseMarkdown("Intro\n  ## Release ###  \n### C#\n#\n#### ####\n#word");
+    expect(blocks).toEqual([
+      { type: "paragraph", lines: [[{ type: "text", value: "Intro" }]] },
+      { type: "heading", level: 2, content: [{ type: "text", value: "Release" }] },
+      { type: "heading", level: 3, content: [{ type: "text", value: "C#" }] },
+      { type: "heading", level: 1, content: [] },
+      { type: "heading", level: 4, content: [] },
+      { type: "paragraph", lines: [[{ type: "text", value: "#word" }]] },
+    ]);
+  });
+
   it("renders inline and display math while leaving fenced code untouched", async () => {
     await loadKatex();
     const languages = Object.getOwnPropertyDescriptor(navigator, "languages");
@@ -40,6 +52,26 @@ describe("parseMarkdown", () => {
   });
   it("parses level one through three headings", () => {
     expect(parseMarkdown("# One\n## Two\n### Three").map((block) => block.type === "heading" ? block.level : null)).toEqual([1, 2, 3]);
+  });
+
+  it("keeps a heading after a nested list inside the same ordered item", () => {
+    expect(parseMarkdown("1. first\n   - sub\n   ## Nested\n1. second")).toEqual([{
+      type: "list", ordered: true, items: [
+        { content: [{ type: "text", value: "first" }], blocks: [
+          { type: "list", ordered: false, items: [{ content: [{ type: "text", value: "sub" }] }] },
+          { type: "heading", level: 2, content: [{ type: "text", value: "Nested" }] },
+        ] },
+        { content: [{ type: "text", value: "second" }] },
+      ],
+    }]);
+  });
+
+  it("reads heading indentation relative to the current item's marker", () => {
+    const blocks = parseMarkdown("9. first\n10. second\n    ### Inner ###\n   ## Outside");
+    expect(blocks).toMatchObject([
+      { type: "list", items: [{}, { blocks: [{ type: "heading", level: 3, content: [{ value: "Inner" }] }] }] },
+      { type: "heading", level: 2, content: [{ value: "Outside" }] },
+    ]);
   });
 
   it("parses unordered, ordered, and one-level nested lists", () => {
