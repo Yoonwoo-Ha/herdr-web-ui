@@ -141,6 +141,27 @@ describe("providers", () => {
     ]);
   });
 
+  it("names a Claude Max 20x sign-in Ultra by its tier, and keeps every other plan as signed in", async () => {
+    // Max 20x was renamed Ultra on 2026-10-30, but the sign-in still says "max": only the tier tells
+    replies.set(CLAUDE_USAGE, { body: {} });
+    const cases: Array<[string | undefined, string | undefined, string | null]> = [
+      ["max", "default_claude_max_20x", "ultra"],
+      ["max", "default_claude_max_5x", "max"],
+      ["max", undefined, "max"],
+      ["team", "default_claude_max_5x", "team"],
+      ["ultra", undefined, "ultra"],
+    ];
+    for (const [subscriptionType, rateLimitTier, plan] of cases) {
+      write(join(home, ".claude", ".credentials.json"), { claudeAiOauth: { accessToken: "k", expiresAt: NOW + HOUR, subscriptionType, rateLimitTier } });
+      const [usage] = (await new UsageService(context(), only("claude")).report()).providers;
+      expect(usage!.plan, `${subscriptionType} ${rateLimitTier}`).toBe(plan);
+    }
+    keychain.set("Claude Code-credentials|me", { status: "found", value: JSON.stringify({ claudeAiOauth: { accessToken: "k", expiresAt: NOW + HOUR, subscriptionType: "max", rateLimitTier: "default_claude_max_20x" } }) });
+    write(join(home, ".claude", ".credentials.json"), { claudeAiOauth: { accessToken: "file", expiresAt: NOW + HOUR } });
+    const [usage] = (await new UsageService(context("darwin"), only("claude")).report()).providers;
+    expect(usage!.plan).toBe("ultra");
+  });
+
   it("reads Claude's extra usage in its currency, against its monthly cap", async () => {
     write(join(home, ".claude", ".credentials.json"), { claudeAiOauth: { accessToken: "k", expiresAt: NOW + HOUR } });
     replies.set(CLAUDE_USAGE, { body: {

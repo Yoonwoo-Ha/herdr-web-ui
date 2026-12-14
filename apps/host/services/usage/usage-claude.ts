@@ -45,10 +45,19 @@ async function claudeFound(ctx: UsageContext, home: ClaudeHome): Promise<Found[]
   return keychainOrFile(keychain, file, home.source, account).map((found) => ({ ...found, home: home.home }));
 }
 
+/**
+ * The plan a Claude Code sign-in names. Max 20x was renamed Ultra (and Max 5x plain Max) on
+ * 2026-10-30, but the sign-in still says "max" for both: only its rate-limit tier tells them apart.
+ * Only "max" is looked at, since a Team premium seat shares a Max tier; any other value is kept.
+ */
+function claudePlan(subscriptionType: string | null, rateLimitTier: string | null): string | null {
+  return subscriptionType === "max" && rateLimitTier === "default_claude_max_20x" ? "ultra" : subscriptionType;
+}
+
 export function claudeSignIn(source: string | null): SignIn | null {
   const oauth = record(record(parseJson(source))["claudeAiOauth"]);
   const token = text(oauth["accessToken"]);
-  return token ? { token, expiresAt: number(oauth["expiresAt"]), plan: text(oauth["subscriptionType"]) } : null;
+  return token ? { token, expiresAt: number(oauth["expiresAt"]), plan: claudePlan(text(oauth["subscriptionType"]), text(oauth["rateLimitTier"])) } : null;
 }
 
 /** `seconds`: the window's length, which Claude names in the key (`five_hour`, `seven_day`) */
