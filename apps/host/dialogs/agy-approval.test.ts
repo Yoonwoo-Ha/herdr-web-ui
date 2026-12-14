@@ -291,4 +291,46 @@ describe("Antigravity CLI 1.5.19 file approval dialogs", () => {
     expect(prompt.options.map((option) => option.label)).toEqual(["Yes, allow creation", "Yes, and always allow non-workspace access", "No, deny creation"]);
     expect(prompt.body?.split("\n").at(-1)).toBe("Reason: outside workspace");
   });
+
+  test("reads approval dialogs with a custom statusLine, stacked footer, or usage indicators, and fails closed on shell output", () => {
+    const baseLines = screen("command-review").trimEnd().split("\n");
+    const nativeFooter = baseLines.at(-1)!;
+    const withoutFooter = baseLines.slice(0, -1).join("\n");
+    const customDot = "Gemini 4 Neon (High) · Auto · ctx 26% · 5h 4% · 7d 3% · bilby";
+    const customPipe = "READY | Gemini 4 Argon (Medium) | 1.0% | git";
+
+    for (const tail of [
+      customDot,
+      customPipe,
+      "Gemini 4 Neon | 82%",
+      "82% | git",
+      `${nativeFooter}\n${customDot}`,
+      `${nativeFooter} ▇ 82%(3h)`,
+    ]) {
+      const candidate = `${withoutFooter}\n${tail}\n`;
+      const prompt = parseInteractivePrompt("agy", candidate);
+      expect(prompt).not.toBeNull();
+      expect(prompt!.kind).toBe("approval");
+      expect(prompt!.body).toBe("touch r1.flag");
+      expect(agyApprovalWaits(candidate)).toBe(true);
+    }
+
+    for (const staleTail of [
+      "user@host:~$ echo a · b",
+      `${nativeFooter}\nuser@host:~$ echo a · b`,
+      "(venv) user@host:~/app$ echo a | b | c",
+      `${nativeFooter}\n(venv) user@host:~/app$ echo a | b | c`,
+      `${customDot}\nuser@host:~$`,
+      "zsh: killed agy",
+      "Error: connection lost at 10%",
+      `${nativeFooter}\nError: connection lost at 10%`,
+      `${nativeFooter}\nError: connection lost · retrying`,
+      "main · dirty",
+      `${nativeFooter}\nmain · dirty`,
+    ]) {
+      const candidate = `${withoutFooter}\n${staleTail}\n`;
+      expect(parseInteractivePrompt("agy", candidate)).toBeNull();
+      expect(agyApprovalWaits(candidate)).toBe(false);
+    }
+  });
 });

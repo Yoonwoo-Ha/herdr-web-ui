@@ -162,12 +162,18 @@ function gjcScreen(lines: string[]): Screen {
 const AGY_EFFORT = new RegExp(`^(?:${EFFORT}|extra-low)$`, "u");
 /** While background tasks run, Agy (1.5.24) ends the status row with `· N task(s) · /tasks` */
 export const AGY_TASKS_SUFFIX = / · \d+ tasks?\(s\) · \/tasks\s*$/u;
+/** Opt-in `usageIndicators` (`quota`, `reset`) append ` ▇ 82%`, ` ▇ 82%(3h)`, or ` resets 3h` to the status row */
+export const AGY_USAGE_SUFFIX = /(?: ·)?(?: [▁▂▃▄▅▆▇█] \d{1,3}%(?:\([^)\s]+\))?| resets [^\s·]+)\s*$/u;
+
+export function stripAgyFooterSuffixes(row: string): string {
+  return row.replace(AGY_TASKS_SUFFIX, "").replace(AGY_USAGE_SUFFIX, "").replace(AGY_TASKS_SUFFIX, "");
+}
 
 function agyScreen(lines: string[]): Screen {
   let end = lines.length - 1;
   while (end >= 0 && lines[end]!.trim() === "") end--;
   if (end < 0) return NOTHING;
-  const row = lines[end]!.replace(AGY_TASKS_SUFFIX, "");
+  const row = stripAgyFooterSuffixes(lines[end]!);
   const hinted = /^\s*(?:\? for shortcuts|esc to cancel)\s{2,}(\S(?:.*\S)?)\s*$/u.exec(row);
   const aligned = hinted ?? /^\s{2,}(\S(?:.*\S)?)\s*$/u.exec(row);
   if (!aligned) return NOTHING;

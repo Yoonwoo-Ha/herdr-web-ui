@@ -187,6 +187,17 @@ describe("startScreenMetadata", () => {
     expect(startScreenMetadata("agy-transcript", crlf)).toEqual({ model: "Gemini 4 Neon", reasoning_effort: "high" });
   });
 
+  it("reads Antigravity's status row with built-in usage indicators appended", () => {
+    const quota = AGY.replace("Gemini 3.8 Flash · high", "Gemini 4 Neon · high ▇ 82%");
+    expect(startScreenMetadata("agy-transcript", quota)).toEqual({ model: "Gemini 4 Neon", reasoning_effort: "high" });
+    const quotaReset = AGY.replace("Gemini 3.8 Flash · high", "auto · Gemini 4 Neon · medium ▇ 82%(3h)");
+    expect(startScreenMetadata("agy-transcript", quotaReset)).toEqual({ model: "Gemini 4 Neon", reasoning_effort: "medium" });
+    const resetOnly = AGY.replace("Gemini 3.8 Flash · high", "Gemini 4 Neon · high resets 3h");
+    expect(startScreenMetadata("agy-transcript", resetOnly)).toEqual({ model: "Gemini 4 Neon", reasoning_effort: "high" });
+    const withTasks = AGY.replace("Gemini 3.8 Flash · high", "Gemini 4 Neon · high ▇ 82%(3h) · 2 task(s) · /tasks");
+    expect(startScreenMetadata("agy-transcript", withTasks)).toEqual({ model: "Gemini 4 Neon", reasoning_effort: "high" });
+  });
+
   it("reads Antigravity's status row, the display name and effort, not the banner", () => {
     expect(startScreenMetadata("agy-transcript", AGY)).toEqual({ model: "Gemini 3.8 Flash", reasoning_effort: "high" });
     const working = AGY.replace("? for shortcuts   Gemini 3.8 Flash · high", "esc to cancel          Gemini 3.8 Flash · high");

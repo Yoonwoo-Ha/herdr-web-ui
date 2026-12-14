@@ -1,9 +1,10 @@
 import type { DialogReader } from "./registry.ts";
-import { AGY_TASKS_SUFFIX, startScreenMetadata } from "../agents/common/start-screen.ts";
+import { startScreenMetadata, stripAgyFooterSuffixes } from "../agents/common/start-screen.ts";
 import {
   ANSI_RE,
   CARD_BODY_MAX,
   KEY,
+  PROMPT_LINE_RE,
   SELECTED_RE,
   SOLID_RULE_RE,
   cleanLine,
@@ -75,22 +76,55 @@ const AGY_REQUESTING_RE = /^Requesting permission for:$/u;
 
 const AGY_WRITE_IN_HINT_RE = /\benter\s+Submit(?:\s+All)?\s*·\s*esc\s+Back\b/i;
 const AGY_FOOTER_RE = /^(?:esc to cancel {2,}| {20,})(?:[a-z][\w-]* · )?[\p{L}\p{N}][\p{L}\p{N} ._()+/-]* · [a-z-]+ *$/u;
+const AGY_SHELL_PROMPT_RE = /^(?:\([^)\s]+\)\s+)*(?:[\w.-]+@[\w.-]+:[^\s]*\s*[$#%](?:\s|$)|[\w.-]+@[\w.-]+\s+[^\s]+\s+[$#%](?:\s|$)|(?:PS\s+)?[A-Za-z]:\\[^>]*>(?:\s|$))/u;
+const AGY_TRANSCRIPT_ROW_RE = /^[✦●•■⎿](?:\s|$)/u;
+const AGY_DIAGNOSTIC_ROW_RE = /^(?:error|fatal|panic|warning|traceback|exception|zsh|bash|sh):/i;
+// Require at least two separated status segments (e.g. "model · mode · ctx") or a separated
+// segment paired with a percentage metric, so two-word shell output like "main · dirty" fails closed.
+const AGY_STATUS_SEP_RE = /\S [·|│•] \S/u;
+const AGY_STATUS_TWO_SEPS_RE = /\S [·|│•] \S.* [·|│•] \S/u;
+const AGY_STATUS_PERCENT_RE = /\b\d+(?:\.\d+)?%/u;
+
+function isNativeAgyFooter(raw: string): boolean {
+  const row = stripAgyFooterSuffixes(raw.replace(ANSI_RE, ""));
+  return /^esc to cancel *$/.test(row)
+    || (AGY_FOOTER_RE.test(row) && startScreenMetadata("agy-transcript", row).model !== null);
+}
 
 /**
- * Whether the key hint found at `hintIndex` ends the screen: under it Antigravity draws one row at most, its status row
- * (`esc to cancel` at the left while a turn runs, the model at the right, alone on the row at rest). Anything else under the hint is later
- * output, a shell's prompt after Antigravity exited among it: the question above is then an old one, and its keys
- * would go to whatever has the pane now.
+ * A user-configured `statusLine` command (`settings.json`) replaces (or stacks below) Antigravity's
+ * built-in footer at the left margin. Keep this check fail-closed so indented shell output, shell
+ * prompts after `agy` exited, transcript rows, dividers, and stray prose/errors still reject stale dialogs.
  */
+function isCustomAgyStatusRow(raw: string): boolean {
+  const row = raw.replace(ANSI_RE, "");
+  if (/^(?: {2,}|\t)/.test(row)) return false;
+  const trimmed = cleanLine(row);
+  if (!trimmed || isDivider(row) || PROMPT_LINE_RE.test(trimmed) || AGY_SHELL_PROMPT_RE.test(trimmed) || AGY_TRANSCRIPT_ROW_RE.test(trimmed) || AGY_DIAGNOSTIC_ROW_RE.test(trimmed)) {
+    return false;
+  }
+  return AGY_STATUS_TWO_SEPS_RE.test(trimmed)
+    || (AGY_STATUS_SEP_RE.test(trimmed) && AGY_STATUS_PERCENT_RE.test(trimmed));
+}
+
+/**
+ * Under a live dialog's key hint, Antigravity draws at most its built-in status row, a custom
+ * `statusLine` command row, or the built-in row stacked above a custom row (`stack_with_default: true`).
+ * Anything else under the hint is later output (such as a shell prompt after Antigravity exited):
+ * the dialog above is then stale, and its keys would go to whatever owns the pane now.
+ */
+function agyTailEndsScreen(below: string[]): boolean {
+  if (below.length === 0) return true;
+  if (below.length === 1) return isNativeAgyFooter(below[0]!) || isCustomAgyStatusRow(below[0]!);
+  if (below.length === 2) return isNativeAgyFooter(below[0]!) && isCustomAgyStatusRow(below[1]!);
+  return false;
+}
+
 function agyHintEndsScreen(lines: string[], hintIndex: number, hint: RegExp, rows?: number): boolean {
   // a narrow pane wraps the hint: its rows are the fewest from hintIndex on that hold all of it
   const span = rows ?? [1, 2, 3].find((count) => hint.test(lines.slice(hintIndex, hintIndex + count).join(" "))) ?? 1;
   const below = lines.slice(hintIndex + span).filter((line) => cleanLine(line) !== "");
-  if (below.length === 0) return true;
-  if (below.length !== 1) return false;
-  const row = below[0]!.replace(ANSI_RE, "").replace(AGY_TASKS_SUFFIX, "");
-  return /^esc to cancel *$/.test(row)
-    || (AGY_FOOTER_RE.test(row) && startScreenMetadata("agy-transcript", row).model !== null);
+  return agyTailEndsScreen(below);
 }
 const AGY_QUESTION_RE = /^Question\s+(\d+)\/(\d+):\s*(.+)$/;
 const AGY_ROW_RE = /^\s*([▸❯›>])?\s*(\d+)\.\s+(.+)$/;
@@ -106,7 +140,11 @@ export function agyWriteInWaits(screen: string): boolean {
 }
 
 /** Antigravity's status row under its input box: its hint at the left, or the model alone at the right with a panel open */
-const AGY_STATUS_ROW_RE = /^(?:\? for shortcuts|esc to cancel)\b|^[\p{L}\p{N}][\p{L}\p{N} ._()+/-]* · [a-z-]+(?: · \d+ tasks?\(s\) · \/tasks)?$/u;
+const AGY_STATUS_ROW_RE = /^(?:\? for shortcuts|esc to cancel)\b|^(?:[a-z][\w-]* · )?[\p{L}\p{N}][\p{L}\p{N} ._()+/-]* · [a-z-]+$/u;
+
+function isNativeAgyBoxStatus(raw: string): boolean {
+  return AGY_STATUS_ROW_RE.test(stripAgyFooterSuffixes(cleanLine(raw)));
+}
 
 /**
  * Why an Antigravity pane that reads blocked shows no dialog a reader knows yet. Antigravity tells its own question
@@ -122,9 +160,16 @@ export function agyCardPending(screen: string): "box" | "ask" | null {
   const box = findLastIndex(lines, (line, index) => /^>(?:\s|$)/.test(line.trim()) && SOLID_RULE_RE.test(cleanLine(lines[index - 1] ?? "")));
   const bottom = box < 0 ? -1 : lines.findIndex((line, index) => index > box && SOLID_RULE_RE.test(cleanLine(line)));
   if (bottom < 0) return null;
-  const under = lines.slice(bottom + 1).map(cleanLine).filter(Boolean);
-  return under.length > 0 && AGY_STATUS_ROW_RE.test(under.at(-1)!)
-    && under.slice(0, -1).every((line) => SOLID_RULE_RE.test(line) || line.startsWith("● ")) ? "box" : null;
+  const rawUnder = lines.slice(bottom + 1).filter((line) => cleanLine(line) !== "");
+  if (rawUnder.length === 0) return null;
+  const isTrayLine = (line: string): boolean => {
+    const clean = cleanLine(line);
+    return SOLID_RULE_RE.test(clean) || clean.startsWith("● ");
+  };
+  const last = rawUnder.at(-1)!;
+  if ((isNativeAgyBoxStatus(last) || isCustomAgyStatusRow(last)) && rawUnder.slice(0, -1).every(isTrayLine)) return "box";
+  if (rawUnder.length >= 2 && isNativeAgyBoxStatus(rawUnder.at(-2)!) && isCustomAgyStatusRow(last) && rawUnder.slice(0, -2).every(isTrayLine)) return "box";
+  return null;
 }
 
 /**
@@ -355,12 +400,7 @@ function agyApprovalHintIndex(lines: string[]): number {
   );
   if (span === undefined) return -1;
   const below = lines.slice(hintIndex + span).filter((line) => cleanLine(line) !== "");
-  if (below.length === 0) return hintIndex;
-  if (below.length !== 1) return -1;
-  const row = below[0]!.replace(ANSI_RE, "").replace(AGY_TASKS_SUFFIX, "");
-  return /^esc to cancel *$/.test(row)
-    || (AGY_FOOTER_RE.test(row) && startScreenMetadata("agy-transcript", row).model !== null)
-    ? hintIndex : -1;
+  return agyTailEndsScreen(below) ? hintIndex : -1;
 }
 
 function findAgyApprovalHeader(lines: string[], hintIndex: number): number {

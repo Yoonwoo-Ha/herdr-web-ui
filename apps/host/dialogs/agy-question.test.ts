@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { answerKeys } from "../panes/prompt-answer-keys.ts";
 import { parseInteractivePrompt } from "../panes/prompt-read.ts";
 import { finishPrompt, parsedByPublicPrompt, publicPrompt } from "./shared.ts";
-import { agyCustomEditorMatches, agyWriteInWaits } from "./agy.ts";
+import { agyCardPending, agyCustomEditorMatches, agyWriteInWaits } from "./agy.ts";
 
 // Antigravity 1.5.6's ask_question, one question asked alone, as it drew it at 120 columns: its hint names Enter "Select"
 const screen = readFileSync(new URL("../fixtures/agy-1.5.6-ask.txt", import.meta.url), "utf8");
@@ -54,8 +54,67 @@ test("accepts an aligned Antigravity model footer, not indented output", () => {
   const question = screen.trimEnd().split("\n").slice(0, -1).join("\n");
   expect(parseInteractivePrompt("agy", `${question}\n                    Gemini 3.8 Flash · high\n`)).not.toBeNull();
   expect(parseInteractivePrompt("agy", `${question}\n                    auto · Gemini 4 Hydrogen · medium\n`)).not.toBeNull();
+  expect(parseInteractivePrompt("agy", `${question}\nesc to cancel          Gemini 4 Neon · high ▇ 82%(3h)\n`)).not.toBeNull();
+  expect(parseInteractivePrompt("agy", `${question}\n                    Gemini 4 Neon · high resets 3h\n`)).not.toBeNull();
   expect(parseInteractivePrompt("agy", `${question}\n                    $ echo unexpected\n`)).toBeNull();
   expect(parseInteractivePrompt("agy", `${question}\n                    $ echo unexpected · high\n`)).toBeNull();
+});
+
+test("reads Antigravity dialogs with a custom statusLine command, alone or stacked below the default footer", () => {
+  const question = screen.trimEnd().split("\n").slice(0, -1).join("\n");
+  const customDot = "Gemini 4 Neon (High) · Auto · ctx 26% · 5h 4% · 7d 3% · bilby";
+  const customPipe = "\u001b[32mREADY\u001b[0m | Gemini 4 Argon (Medium) | 1.0% | git";
+  const nativeFooter = "esc to cancel                                              Gemini 4 Neon · high";
+
+  expect(parseInteractivePrompt("agy", `${question}\n${customDot}\n`)?.question).toBe("Which file would you like to create?");
+  expect(parseInteractivePrompt("agy", `${question}\n${customPipe}\n`)?.question).toBe("Which file would you like to create?");
+  // stack_with_default: true renders the built-in footer above the custom statusLine
+  expect(parseInteractivePrompt("agy", `${question}\n${nativeFooter}\n${customDot}\n`)?.question).toBe("Which file would you like to create?");
+
+  // write-in editor and folder trust share agyHintEndsScreen
+  const editor = "Question 1/1: Which environment?\n\n  1. Staging\n▸ 2. Write-in...\n\n  Your answer:\n  > \n\nenter Submit · esc Back\n";
+  expect(agyWriteInWaits(`${editor}${customDot}\n`)).toBe(true);
+  expect(agyWriteInWaits(`${editor}${nativeFooter}\n${customPipe}\n`)).toBe(true);
+
+  const trust = readFileSync(new URL("../fixtures/agy-1.5.6-trust.txt", import.meta.url), "utf8");
+  const trustBody = trust.trimEnd().split("\n").slice(0, -1).join("\n");
+  expect(parsedByPublicPrompt.get(parseInteractivePrompt("agy", `${trustBody}\n${customDot}\n`)!)?.responder).toBe("agy-trust");
+  expect(parsedByPublicPrompt.get(parseInteractivePrompt("agy", `${trustBody}\n${nativeFooter}\n${customPipe}\n`)!)?.responder).toBe("agy-trust");
+
+  // agyCardPending under the composer box with custom or stacked statusLine
+  const box = "────────────────────────────────────────\n> \n────────────────────────────────────────\n";
+  expect(agyCardPending(`${box}${customDot}\n`)).toBe("box");
+  expect(agyCardPending(`${box}${nativeFooter}\n${customPipe}\n`)).toBe("box");
+});
+
+test("still rejects stale Antigravity dialogs when shell prompts, transcript output, or errors appear under the hint", () => {
+  const question = screen.trimEnd().split("\n").slice(0, -1).join("\n");
+  const nativeFooter = "esc to cancel                                              Gemini 4 Neon · high";
+  const customDot = "Gemini 4 Neon (High) · Auto · ctx 26%";
+
+  for (const staleTail of [
+    "user@host:~$ echo a · b",
+    "root@box:/tmp# status | 10%",
+    "user@host ~/proj % ls | wc",
+    "PS C:\\Users\\dev> echo a | b",
+    "$ echo a · b",
+    "> next prompt · 10%",
+    "❯ next prompt | 10%",
+    "● Read(README.md) · 10%",
+    "✦ Next reply | 10%",
+    "  indented output · 10%",
+    "zsh: killed agy",
+    "Error: connection lost",
+    "Error: connection lost at 10%",
+    `${nativeFooter}\nError: connection lost at 10%`,
+    `${nativeFooter}\nError: connection lost · retrying`,
+    `${nativeFooter}\nuser@host:~$ echo a · b`,
+    `${customDot}\nuser@host:~$`,
+    `${customDot}\n${customDot}`,
+    `${nativeFooter}\n${customDot}\nuser@host:~$`,
+  ]) {
+    expect(parseInteractivePrompt("agy", `${question}\n${staleTail}\n`)).toBeNull();
+  }
 });
 
 test("does not read the folder-trust picker as a question", () => {
