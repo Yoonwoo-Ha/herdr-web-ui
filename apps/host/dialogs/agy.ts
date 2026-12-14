@@ -96,7 +96,7 @@ function isNativeAgyFooter(raw: string): boolean {
  * built-in footer at the left margin. Keep this check fail-closed so indented shell output, shell
  * prompts after `agy` exited, transcript rows, dividers, and stray prose/errors still reject stale dialogs.
  */
-function isCustomAgyStatusRow(raw: string): boolean {
+export function isCustomAgyStatusRow(raw: string): boolean {
   const row = raw.replace(ANSI_RE, "");
   if (/^(?: {2,}|\t)/.test(row)) return false;
   const trimmed = cleanLine(row);

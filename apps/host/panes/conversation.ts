@@ -38,6 +38,8 @@ import { kiroToolOutput } from "../agents/kiro/kiro.ts";
 import type { ConversationMetadata } from "../../../packages/protocol/protocol.ts";
 import { OPENCODE_LAST_SEEN_SOURCE } from "../../../packages/protocol/opencode-session.ts";
 import { herdrSocketPath, paneProcessInfo, paneRead, paneScrollInfo, sessionSnapshot } from "../herdr/client.ts";
+import { capabilities } from "../runtime/capabilities.ts";
+import type { PaneScrollInfo } from "../../../packages/protocol/runtime-api.ts";
 import { servedStatus } from "../approvals/codex.ts";
 import type { ServedThreadSettings } from "../approvals/codex-status.ts";
 import { codexFreshSession, codexHistorySegments, defaultCodexHome, readRange, rolloutThread } from "../agents/codex/codex.ts";
@@ -64,7 +66,8 @@ import { isContextClear, piMessage, piResults, withHcNotes } from "../agents/com
 import { claudeResultText, entryHostToolResults, isHostHandoff, type TranscriptEntry } from "../agents/claude/claude-transcript.ts";
 import { POLL_TOOL, REPL_TOOL, replDeliveries, replDispatched, replOutput, virtualCallOutput } from "../agents/claude/claude-code-mode.ts";
 import { launchedAgents } from "./launched-agents.ts";
-import { readsStartScreen, startScreenMetadata } from "../agents/common/start-screen.ts";
+import { agyInterruptedAtRest, readsStartScreen, startScreenMetadata } from "../agents/common/start-screen.ts";
+import { isCustomAgyStatusRow } from "../dialogs/agy.ts";
 import { userHome } from "../../../packages/protocol/user-home.ts";
 import { codexOutputText } from "../agents/codex/codex-transcript-parser.ts";
 import { writtenSessions, copilotBindings, remember, PANE_READS_MAX, rememberPaneRead, rememberPaneSession, rememberPaneDevin, noteBinding, rebound, forgets, forgottenSince } from "./transcript-state.ts";
@@ -145,6 +148,33 @@ function bindCopilotAnswer(answer: RecognizedConversation, prefix: string): Reco
 }
 
 const AGY_WRITE_RACE_MS = 5000;
+
+/**
+ * What an Agy ledger and its conversation database (with its write-ahead log) hold, by file, size and times, or null
+ * when one cannot be looked at: two that differ tell that Agy wrote between the looks.
+ */
+function agyWriteStamp(path: string): string | null {
+  const catalog = agyDatabasePath(path);
+  const stamps: string[] = [];
+  for (const file of [path, catalog, `${catalog}-wal`]) {
+    try {
+      const stat = statSync(file, { throwIfNoEntry: false });
+      stamps.push(stat === undefined ? "" : `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`);
+    } catch { return null; }
+  }
+  return stamps.join("\0");
+}
+
+/**
+ * The screen to read an Agy stop on: the bottom viewport where bottomViewport read one; on a runtime whose terminals
+ * do not scroll (`onCore`: capabilities().attach "hc", herdr-core), the live screen where the pane tells no scroll at
+ * all, since it has no scrolled view of its own; nothing otherwise, by bottomViewport's rule (a herdr pane scrolled up,
+ * or a scroll that failed to read, proves nothing). Only the stop reads it: the model and effort keep bottomViewport's.
+ */
+export function agyStopScreen(viewport: string, onCore: boolean, scroll: PaneScrollInfo | null | undefined): "viewport" | "live" | "none" {
+  if (viewport !== "") return "viewport";
+  return onCore && scroll === null ? "live" : "none";
+}
 
 /**
  * The pane's live screen, or "" when nothing proves it: herdr's viewport, read while herdr reports
@@ -313,6 +343,8 @@ async function readPaneConversation(paneId: string, codexHome?: string, page: Co
   // the Agy ledger readSettled authorized (its page handle's file): every read of it below reads only that file
   let ledger = undefined as { dev: number; ino: number } | undefined;
   let answer: RecognizedConversation;
+  // what Agy had written before its page is read: a stop its screen shows later is told only if it has written nothing since
+  const agyWritten = transcript.source === "agy-transcript" ? agyWriteStamp(transcript.path) : null;
   try {
     const settled = await readSettled({ path: transcript.path, checkWindow: transcript.source === "muse-transcript", live, noLinks: transcript.source === "agy-transcript" }, () => {
       rememberPaneRead(paneId, transcript.path);
@@ -440,11 +472,35 @@ async function readPaneConversation(paneId: string, codexHome?: string, page: Co
   // older frame, and is still marked screen so the next draw can fill it. The row is read before
   // the store check below, so a pane that moved to another conversation during the read is
   // refused, not given its model.
-  const agyScreen = resolved.source === "agy-transcript" ? await screenMetadata("agy-transcript") : null;
+  const agyViewport = resolved.source === "agy-transcript" ? await bottomViewport(paneId) : null;
+  const agyScreen = agyViewport === null ? null : startScreenMetadata("agy-transcript", agyViewport);
+  // The screen an Agy stop is read on (agyStopScreen) is chosen before the checks below: on herdr-core the choice waits on
+  // a scroll read, and a pane closed during it (its read failed) is refused with the rest, not taken for one with no stop.
+  let agyStopFrom: ReturnType<typeof agyStopScreen> = "none";
+  if (agyScreen !== null && answer.activity === "working") {
+    const onCore = capabilities().attach === "hc";
+    agyStopFrom = agyStopScreen(agyViewport!, onCore, agyViewport === "" && onCore ? await paneScrollInfo(paneId).catch(() => undefined) : undefined);
+  }
   if (resolved.agy && !sameAgyStore(resolved.agy, await resolveAgyStore(snapshot.panes.find((pane) => pane.pane_id === paneId)!))) throw new ConversationUnavailable("no_session_path");
   // The screen read waits on herdr. A pane closed or bound to another session meanwhile has not
   // this conversation, nor the model its screen shows now, and nothing is recorded for it.
   if (agyScreen !== null && (!live() || rebound(paneId, transcript))) throw new ConversationUnavailable("no_session_id");
+  // A turn the person stopped leaves no trace but the screen (agyInterruptedAtRest), before any reply or after a tool
+  // ran: its ledger ends on the prompt or a tool, with no answer to end it. Read before anything is recorded for it.
+  let agyStopped = false;
+  if (agyStopFrom === "viewport") agyStopped = agyInterruptedAtRest(agyViewport!, isCustomAgyStatusRow);
+  else if (agyStopFrom === "live") {
+    const screen = await paneRead({ paneId, source: "detection", format: "text", timeoutMs: 2_000 }).then((read) => read.text, () => "");
+    // That read waits on the core too: the pane is checked again as after the status row's read, whatever the screen
+    // shows, the store first, so a pane closed or bound elsewhere during its lookup is refused as well. A conversation
+    // with no store known is told no stop: the screen alone cannot say whose it is.
+    if (resolved.agy && !sameAgyStore(resolved.agy, await resolveAgyStore(snapshot.panes.find((pane) => pane.pane_id === paneId)!))) throw new ConversationUnavailable("no_session_path");
+    if (!live() || rebound(paneId, transcript)) throw new ConversationUnavailable("no_session_id");
+    agyStopped = Boolean(resolved.agy) && agyInterruptedAtRest(screen, isCustomAgyStatusRow);
+  }
+  // A prompt or a rewind Agy wrote since its page was read is not on that page, and a screen read before Agy drew it
+  // still shows the stop: the page then keeps its own activity, and a turn still working is read again.
+  if (agyStopped && (agyWritten === null || agyWriteStamp(resolved.path) !== agyWritten)) agyStopped = false;
   if (identity !== null) { writtenSessions.add(`${resolved.source}\0${identity}`); rememberPaneSession(paneId, `${resolved.source}\0${identity}`); }
   // a Claude Ovis started tells its permission mode with each hook, also between the prompts its transcript records it
   // with: only for the session this transcript is (another one, resumed or cleared to, has its own)
@@ -504,9 +560,10 @@ async function readPaneConversation(paneId: string, codexHome?: string, page: Co
       : (agyScreen.reasoning_effort ?? answer.metadata.reasoning_effort);
     return {
       ...answer,
+      ...(agyStopped ? { activity: "idle" as const } : {}),
       screen: true,
       metadata: { ...answer.metadata, model, reasoning_effort },
-      version: answerVersion(answer.version, `${model}\0${reasoning_effort}`),
+      version: answerVersion(answer.version, `${model}\0${reasoning_effort}${agyStopped ? "\0interrupted" : ""}`),
     };
   }
   return answer;

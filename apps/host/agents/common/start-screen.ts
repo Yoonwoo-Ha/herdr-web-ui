@@ -86,6 +86,45 @@ const AGY_RULE = /^\s*─{10,}\s*$/u;
 const AGY_PROMPT = /^\s*>(?:\s|$)/u;
 const AGY_CELL = /^\s*[✦●•■](?:\s|$)/u;
 
+/** Agy's row for a turn the person stopped, whitespace aside: a narrow pane wraps it over rows, at a space or not. */
+const AGY_STOP_ROW = "⎿Interrupted·WhatshouldAntigravityCLIdoinstead?";
+
+/**
+ * Whether Agy shows a turn the person stopped, at rest. From the bottom: the composer's status row at rest
+ * (`? for shortcuts`), its box (a rule, the prompt `>` and anything typed in it, a rule), and right above the box
+ * Agy's own stop row, `⎿  Interrupted · What should Antigravity CLI do instead?`, whole, or wrapped over the rows a
+ * narrow pane gives it. Stopped before any reply, or after a tool ran, Agy (1.5.24 to 1.5.30) writes no stop to its
+ * ledger or its database, so the screen alone tells the turn is over. Another row (a tool's `⎿  Interrupted system
+ * call`), a prompt sent after the stop (it draws below the row), or a screen whose bottom is no composer, is none.
+ * A custom `statusLine` stacked under Agy's own status row (`stack_with_default: true`) is one row that `customStatusRow`
+ * (dialogs/agy.ts isCustomAgyStatusRow) tells, passed over. One drawn in place of Agy's row tells no rest: none.
+ */
+export function agyInterruptedAtRest(screen: string, customStatusRow: (row: string) => boolean = () => false): boolean {
+  const lines = screen.split("\n");
+  let at = lines.length - 1;
+  const blanks = () => { while (at >= 0 && lines[at]!.trim() === "") at--; };
+  blanks();
+  // Agy's own row is never passed over as a custom one: under a resting row, a running one (`esc to cancel`) is newer
+  if (at >= 0 && !/^\s*(?:\? for shortcuts|esc to cancel)(?:\s|$)/u.test(lines[at]!) && customStatusRow(lines[at]!)) { at--; blanks(); }
+  if (at < 0 || !/^\s*\? for shortcuts(?:\s|$)/u.test(lines[at]!)) return false;
+  at--;
+  blanks();
+  if (at < 0 || !AGY_RULE.test(lines[at]!)) return false;
+  at--;
+  let prompt: string | null = null;
+  for (; at >= 0 && !AGY_RULE.test(lines[at]!); at--) if (lines[at]!.trim() !== "") prompt = lines[at]!;
+  if (at < 0 || prompt === null || !AGY_PROMPT.test(prompt)) return false;
+  at--;
+  blanks();
+  // its rows from the last up: the first of them is the one the `⎿` begins
+  const row: string[] = [];
+  for (; at >= 0 && lines[at]!.trim() !== "" && row.length < 4; at--) {
+    row.unshift(lines[at]!.trim());
+    if (row[0]!.startsWith("⎿")) break;
+  }
+  return row[0]?.startsWith("⎿") === true && row.join("").replace(/\s+/gu, "") === AGY_STOP_ROW;
+}
+
 /**
  * Whether an Agy screen is its start screen with nothing said in it yet: under the last session
  * header, its banner and optional startup warning, then the composer (`>` between two full-width
