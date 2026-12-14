@@ -102,12 +102,17 @@ export function completedRowsMatch(answer: string, screen: string): boolean {
 }
 
 /** Codex repeats a bare URL's destination even when its label is already that URL. */
-function codexShownText(nodes: InlineNode[], documentLabels?: ReadonlySet<string>): string | null {
+function codexShownText(nodes: InlineNode[], hiddenTargets?: ReadonlySet<string> | "web"): string | null {
   const rendered = (node: InlineNode): InlineNode => {
     if (node.type === "link" || node.type === "file") {
       const label = shownText(node.children);
       const target = node.type === "link" ? node.href : node.written ?? node.path;
-      if (node.type === "file" && label?.trim() && documentLabels?.has(target)) return { type: "text", value: label };
+      // A linked source range may appear as the exact file name with its line fragment hidden.
+      if (hiddenTargets === "web" && node.type === "file" && label && target !== label
+        && target.replace(/#L\d+(?:-L?\d+)?$/, "") === label) return { type: "text", value: label };
+      if (label?.trim() && (hiddenTargets === "web"
+        ? node.type === "link" && label !== target && /^https?:\/\//i.test(target)
+        : node.type === "file" && hiddenTargets?.has(target))) return { type: "text", value: label };
       if (label === target) return { type: "text", value: `${label} (${target})` };
     }
     if (node.type === "strong" || node.type === "em" || node.type === "del") return { ...node, children: node.children.map(rendered) };
@@ -116,35 +121,51 @@ function codexShownText(nodes: InlineNode[], documentLabels?: ReadonlySet<string
   return shownText(nodes.map(rendered), true);
 }
 
-export function completedAnswerMatches(answer: string, screen: string, documentLabels?: ReadonlySet<string>): boolean {
-  if (completedRowsMatch(answer, screen)) return true;
+export function completedAnswerMatches(answer: string, screen: string, hiddenTargets?: ReadonlySet<string> | "web", clipped = false): boolean {
+  if (!clipped && completedRowsMatch(answer, screen)) return true;
   const words: string[] = [];
+  const starts = new Set<number>();
   let table = false;
   for (const block of parseMarkdown(answer)) {
-    if (block.type === "paragraph") {
+    if (clipped) starts.add(words.length);
+    if (block.type === "heading" && hiddenTargets === "web") {
+      const text = codexShownText(block.content, hiddenTargets);
+      if (text === null) return false;
+      words.push(`${"#".repeat(block.level)} ${text}`);
+    } else if (block.type === "paragraph") {
       for (const line of block.lines) {
-        const text = codexShownText(line, documentLabels);
+        const text = codexShownText(line, hiddenTargets);
         if (text === null) return false;
         words.push(text);
       }
+    } else if (block.type === "code" && hiddenTargets === "web") {
+      words.push(block.value);
     } else if (block.type === "table") {
       table = true;
       for (const row of [block.header, ...block.rows]) {
-        const cells = row.map((cell) => codexShownText(cell, documentLabels));
+        const cells = row.map((cell) => codexShownText(cell, hiddenTargets));
         if (cells.some((cell) => cell === null)) return false;
         words.push(cells.join(" "));
       }
-    } else if (block.type === "list" && block.ordered) {
+    } else if (block.type === "list" && (block.ordered || hiddenTargets === "web")) {
       for (const [index, item] of block.items.entries()) {
         if (item.checked !== undefined || item.blocks?.length) return false;
-        const text = codexShownText(item.content, documentLabels);
+        const text = codexShownText(item.content, hiddenTargets);
         if (text === null) return false;
-        words.push(`${(block.start ?? 1) + index}. ${text}`);
+        words.push(block.ordered ? `${(block.start ?? 1) + index}. ${text}` : `• ${text}`);
       }
     } else return false;
   }
   const shown = table ? screen.split("\n").filter((line) => !/^[ \t─━]+$/.test(line)).join("\n") : screen;
-  return completedRowsMatch(words.join(" "), shown);
+  if (!clipped) return completedRowsMatch(words.join(" "), shown);
+  // A soft wrap can split a word. Count non-space characters to locate the first visible
+  // block, then check every row including its punctuation and interior spaces.
+  let left = shown.replace(/\s/g, "").length;
+  for (let at = words.length - 1; at > 0 && left > 0; at--) {
+    left -= words[at]!.replace(/\s/g, "").length;
+    if (left === 0 && starts.has(at)) return completedRowsMatch(words.slice(at).join(" "), shown);
+  }
+  return false;
 }
 
 // Codex wraps notices at the pane width, including in the middle of a word. Match only the complete notice.
@@ -166,7 +187,7 @@ function noticeStart(rows: readonly { line: string }[], end: number, kind: "limi
  * it but Codex's own status rows (FOOTER, at most four, the model row with the rows a long title wraps it onto). Null when the screen shows no such turn: one still under
  * way, a message sent since, or a read cut before the composer.
  */
-export function idleTurnFooter(lines: readonly string[]): number | null {
+export function idleTurnFooter(lines: readonly string[], allowComposer = false): number | null {
   const rows = lines.map((line, at) => ({ line, at })).filter(({ line }) => line.trim() !== "");
   // the composer's mark is "»" at Ultra reasoning effort (Codex 0.164 on)
   const composer = rows.length - 1 - [...rows].reverse().findIndex(({ line }) => /^[\u203a\u00bb]/.test(line));
@@ -200,7 +221,10 @@ export function idleTurnFooter(lines: readonly string[]): number | null {
     break;
   }
   const footer = rows[before];
-  if (footer === undefined || !CODEX_TURN_FOOTER.test(footer.line)) return null;
+  if (footer === undefined || !CODEX_TURN_FOOTER.test(footer.line)) {
+    // Only the retained-question reader can verify a completed turn without a work footer.
+    return allowComposer && !bordered && before === composer - 1 && lines[at - 1]?.trim() === "" ? at : null;
+  }
   const index = footer.at;
   return index < 2 || lines[index - 1]!.trim() !== "" || lines[index - 2]!.trim() === "" ? null : index;
 }
@@ -391,7 +415,7 @@ function factsOf(candidate: { path: string; text: string }): ReadFacts {
 }
 
 export type Candidate = { path: string; text: string };
-const turnOf = (candidate: Candidate): boolean | null => (factsOf(candidate).turn ??= { open: turnUnderWay(candidate.text) }).open;
+export const turnOf = (candidate: Candidate): boolean | null => (factsOf(candidate).turn ??= { open: turnUnderWay(candidate.text) }).open;
 export const endedOn = (candidate: Candidate): string | null => (factsOf(candidate).ended ??= { answer: lastFinishedAnswer(candidate.text) }).answer;
 export const lastTurnOf = (candidate: Candidate): { asked: string | null; answer: string; turn: string } | null => (factsOf(candidate).last ??= { turn: lastFinishedTurn(candidate.text) }).turn;
 export const finishedOf = (candidate: Candidate): string[] => factsOf(candidate).finished ??= finishedAnswerTexts(candidate.text);

@@ -1842,6 +1842,64 @@ const said = (type: "user_message" | "agent_message", message: string) => ({ typ
 
 const heldIt = (name: string, test: () => Promise<void>) => it.skipIf(process.platform !== "linux" && process.platform !== "darwin")(name, test, 20_000);
 
+it.skipIf(process.platform === "win32")("checks a shared Mac daemon's other folders before showing a rendered answer", async () => {
+  foreground = [{ pid: 2147483647, argv: ["codex"] }];
+  const reply = (target: string) => `[Status](https://example.org/${target})\n\n- ${answer}\n- Verification finished.`;
+  ownThread([said("agent_message", reply("a"))]);
+  screen = `• Status\n\n  • ${answer}\n  • Verification finished.\n\n› Ask Codex to do anything`;
+  const other = elsewhereThread("01a16b22-7e1f-7072-8897-d5e46a0d5f90", [reply("b")]);
+  const original = Bun.spawn;
+  let active = [path];
+  const spawned = spyOn(Bun, "spawn").mockImplementation((...args) => {
+    if (Array.isArray(args[0]) && args[0][0] === "/usr/sbin/lsof") {
+      const listing = args[0].includes("-c") ? active.map((file, i) => {
+        const { dev, ino } = statSync(file, { bigint: true });
+        return `p123\nf${10 + i}\nD${dev}\ni${ino}\nn${file}\n`;
+      }).join("") : "";
+      return original(["/bin/sh", "-c", 'printf "%s" "$1"', "fixture", listing], { stdout: "pipe", stderr: "ignore" });
+    }
+    return Reflect.apply(original, Bun, args);
+  });
+  const platform = process.platform;
+  Object.defineProperty(process, "platform", { value: "darwin" });
+  try {
+    expect(await resolveHow()).toEqual({ path, how: "inferred" });
+    active = [path, other];
+    expect(await resolve()).toBeNull();
+    active = [other];
+    expect(await resolve()).toBeNull();
+
+    active = [path, other];
+    const question = "Which part of the answer was still visible after the turn finished?";
+    const last = `The first paragraph scrolled away.\n\n### Remaining work\n\n${answer}`;
+    ownThread([
+      { type: "event_msg", payload: { type: "item_completed", turn_id: "one", item: { type: "UserMessage", content: [{ type: "text", text: question }] } } },
+      said("agent_message", last),
+      { type: "event_msg", payload: { type: "task_complete", turn_id: "one", last_agent_message: last } },
+    ]);
+    screen = `› ${question}\n\n  ### Remaining work\n\n  ${answer}\n\n  Worked for 17s • 10:46\n\n› Ask Codex to do anything\n  GPT-6.3-Astra medium · ~/project`;
+    expect(await resolve()).toBeNull(); // the other folder also holds the visible ending
+    active = [path];
+    expect(await resolveHow()).toEqual({ path, how: "inferred" });
+  } finally {
+    Object.defineProperty(process, "platform", { value: platform });
+    spawned.mockRestore();
+  }
+});
+
+heldIt("shows a rendered web label only while the open rollouts distinguish it, without binding the pane", async () => {
+  const other = elsewhereThread("01a16b22-7e1f-7072-8897-d5e46a0d5f90", ["Other work."]);
+  const child = await codexHolding(path, other);
+  foreground = [{ pid: child.pid, argv: [join(root, "codex")] }];
+  ownThread([said("agent_message", `[Status](https://example.org/a) ${answer}`)]);
+  screen = `• Status ${answer}\n\n› Ask Codex to do anything`;
+  expect(await resolveHow()).toEqual({ path, how: "inferred" });
+  appendFileSync(other, JSON.stringify(said("agent_message", `[Status](https://example.org/b) ${answer}`)) + "\n");
+  expect(await resolve()).toBeNull();
+  screen = "";
+  expect(await resolve()).toBeNull();
+});
+
 heldIt("does not bind an argv resume outside the folder when another loaded thread gave the visible answer", async () => {
   const launch = "01a16b22-7e1f-7072-8897-d5e46a0d5f90";
   const picked = "01a16b22-7e1f-7072-8897-d5e46a0d5f91";

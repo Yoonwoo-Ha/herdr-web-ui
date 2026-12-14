@@ -100,7 +100,7 @@ export async function openRollouts(paneId: string, home: string, known?: Process
   return { codexProcesses, processes, ...await readHeldRollouts(codexProcesses, home) };
 }
 
-async function readHeldRollouts(codexProcesses: readonly { readonly pid: number }[], home: string) {
+export async function readHeldRollouts(codexProcesses: readonly { readonly pid: number }[] | "all-codex", home: string) {
   const open = new Set<string>();
   // the exact dev:ino of the file each held rollout is, as the process holds it: a rename over its path cannot change it (#3402)
   const held = new Map<string, string>();
@@ -116,7 +116,8 @@ async function readHeldRollouts(codexProcesses: readonly { readonly pid: number 
     // D and i (device and inode of each file) come from the open file itself, as with -b lsof makes no stat call (#3402)
     let text: string;
     try {
-      const child = Bun.spawn(["/usr/sbin/lsof", "-nPbw", "-a", "-p", codexProcesses.map((process) => process.pid).join(","), "-FfnDi"], { stdout: "pipe", stderr: "ignore", timeout: 3000 });
+      const select = codexProcesses === "all-codex" ? ["-c", "codex"] : ["-p", codexProcesses.map((process) => process.pid).join(",")];
+      const child = Bun.spawn(["/usr/sbin/lsof", "-nPbw", "-a", ...select, "-FfnDi"], { stdout: "pipe", stderr: "ignore", timeout: 3000 });
       text = await new Response(child.stdout).text();
       if (await child.exited !== 0) return { open, held, complete: false };
     } catch { return { open, held, complete: false }; }
@@ -145,6 +146,7 @@ async function readHeldRollouts(codexProcesses: readonly { readonly pid: number 
       else held.set(path, identity);
     }
   }
+  if (codexProcesses === "all-codex") return { open, held, complete };
   for (const process of codexProcesses) {
     if (globalThis.process.platform === "darwin") continue;
     let descriptors: string[];
