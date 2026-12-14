@@ -45,6 +45,7 @@ describe("cacheKey", () => {
     changed(keyOf(root, { VITE_FLAG: "1" }));
     changed(keyOf(root, { HERDR_TEST_HOOKS: "1" }));
     changed(keyOf(root, { NODE_ENV: "development" }));
+    changed(keyOf(root, { OVIS_BUILD_COMPRESSION: "fast" }));
     changed(keyOf(root, {}, ["--mode", "shell"]));
     writeFileSync(join(root, ".env"), "VITE_A=1\n");
     changed(keyOf(root));

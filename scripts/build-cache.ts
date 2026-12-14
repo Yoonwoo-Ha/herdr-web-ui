@@ -23,8 +23,8 @@ const git = (root: string, args: string[]): string | null => {
   return result.status === 0 ? result.stdout : null;
 };
 
-/** The variables that change what Vite writes: its VITE_* (import.meta.env), NODE_ENV, and vite.config.ts's own. */
-const buildVariable = (name: string): boolean => name.startsWith("VITE_") || name === "NODE_ENV" || name === "HERDR_TEST_HOOKS";
+/** The variables that change what Vite writes: its VITE_* (import.meta.env), NODE_ENV, vite.config.ts's own and its plugins' (scripts/compressed-assets.ts). */
+const buildVariable = (name: string): boolean => name.startsWith("VITE_") || name === "NODE_ENV" || name === "HERDR_TEST_HOOKS" || name === "OVIS_BUILD_COMPRESSION";
 
 export function cacheKey(root: string, env: Record<string, string | undefined>, args: readonly string[]): Key {
   if (env["GITHUB_ACTIONS"] === "true" && env["GITHUB_EVENT_NAME"] !== "pull_request" && !(env["GITHUB_EVENT_NAME"] === "push" && env["GITHUB_REF"] === "refs/heads/main")) {

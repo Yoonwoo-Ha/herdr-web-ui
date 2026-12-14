@@ -50,3 +50,30 @@ test("a production build produces exact compressed JS/CSS sidecars and leaves th
     rmSync(output, { recursive: true, force: true });
   }
 });
+
+test("OVIS_BUILD_COMPRESSION=fast gives the page's own files quality 5 too, every sidecar still exact", async () => {
+  const output = mkdtempSync(join(tmpdir(), "herdr-compressed-fast-build-"));
+  try {
+    await build({
+      root: join(import.meta.dir, "fixtures", "compressed-assets"),
+      configFile: false,
+      logLevel: "silent",
+      plugins: [compressedAssets({ OVIS_BUILD_COMPRESSION: "fast" })],
+      build: { outDir: output, emptyOutDir: true },
+    });
+    const assets = join(output, "assets");
+    const names = readdirSync(assets, { recursive: true, encoding: "utf8" }).filter((name) => /\.(?:js|css)$/.test(name));
+    const html = readFileSync(join(output, "index.html"), "utf8");
+    const startup = names.filter((name) => html.includes(name));
+    expect(startup.some((name) => name.endsWith(".js")) && startup.some((name) => name.endsWith(".css"))).toBe(true);
+    for (const name of names) {
+      const file = readFileSync(join(assets, name));
+      const sidecar = readFileSync(join(assets, `${name}.br`));
+      expect(sidecar, `${name} at quality 5`).toEqual(brotliCompressSync(file, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } }));
+      expect(brotliDecompressSync(sidecar)).toEqual(file);
+      expect(gunzipSync(readFileSync(join(assets, `${name}.gz`)))).toEqual(file);
+    }
+  } finally {
+    rmSync(output, { recursive: true, force: true });
+  }
+});

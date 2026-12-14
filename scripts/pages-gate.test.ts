@@ -271,6 +271,11 @@ describe("Browser lane script lists", () => {
     expect(env(ciJob("browser-other"), "BROWSER_BUILD_SHELL")).toBe("'1'");
   });
 
+  it("builds what only the browser jobs' scripts read without the slow compression, and no other job's build", () => {
+    for (const name of ["browser-main", "browser-other"]) expect(env(ciJob(name), "OVIS_BUILD_COMPRESSION")).toBe("fast");
+    expect(ci.match(/OVIS_BUILD_COMPRESSION:/g)).toHaveLength(2);
+  });
+
   it("calls a script that passed only on its second run flaky, and one that failed again a failure", () => {
     expect(scriptOutcome(0, false)).toBe("pass");
     expect(scriptOutcome(0, true)).toBe("flaky");

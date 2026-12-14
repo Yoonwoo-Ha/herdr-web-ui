@@ -808,6 +808,8 @@ jobs:
         env:
           BROWSER_SCRIPTS: scripts/ui-regression.ts,scripts/ui-terminal-regression.ts,scripts/ui-ime-regression.ts,scripts/ui-access-regression.ts,scripts/ui-contexts-settings-regression.ts,scripts/ui-contexts-terminal-regression.ts,scripts/ui-contexts-layout-regression.ts
           BROWSER_WORKERS: 2
+          # this job's build is read by its scripts alone: no quality 11 on the entry chunk, half a build's time (scripts/compressed-assets.ts)
+          OVIS_BUILD_COMPRESSION: fast
         run: bun run check run --build -- bun scripts/ci-browser-parallel.ts
       - name: Preserve browser logs and evidence
         if: always()
@@ -899,6 +901,8 @@ jobs:
           # static demo alone and load no file of the server are left out (scripts/ci-browser-parallel.ts); in ci.yml's
           # own runs only, so no workflow that calls it from a pull request leaves any out
           BROWSER_LIVE_ONLY: ${{ github.workflow == 'CI' && needs.changes.outputs.browser == 'live' }}
+          # this job's three builds (client, demo, hosted shell) are read by its scripts alone (scripts/compressed-assets.ts)
+          OVIS_BUILD_COMPRESSION: fast
         run: bun run check run --build -- bun scripts/ci-browser-parallel.ts
       # About 2,000 screenshots of a green run cost ~50 s to upload on the job that ends a run last,
       # so they go up only when the job failed; the report and every script's log always do.
