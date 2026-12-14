@@ -392,14 +392,21 @@ it.each(["ash", "python3", "some-tool"])("holds back the Enter when the last rea
   expect(answer).toMatchObject({ ok: false, code: "pasted_not_sent" });
 });
 
-it("types nothing at Send now when Codex's PID already runs another program", async () => {
+it.each([
+  { lookup: "settled", code: "agent_not_ready" },
+  { lookup: "pending", code: "pending_target_changed" },
+])("types nothing at Send now when Codex's PID already runs another program (agent.get $lookup at admission)", async ({ lookup, code }) => {
   const d = delivery({ pid: 41001, name: "codex" }, "idle");
+  // A hold admitted before discovery finishes must keep proving the original foreground program.
+  const first = Promise.withResolvers<typeof d.pane>();
+  const get = spyOn(herdr, "agentGet").mockResolvedValue(d.pane);
+  if (lookup === "pending") get.mockReturnValueOnce(first.promise);
   await d.submit(1, "hold");
-  const held = d.result("submit-result", 1) as unknown as { pending: { id: string } };
+  first.resolve(d.pane);
   d.front.now = { pid: 41001, name: "python3" };
-  await d.sendNow(2, held.pending.id);
+  await d.sendNow(2, held(d));
   expect(d.writes).toEqual([]);
-  expect(d.result("pending-result", 2)).toMatchObject({ ok: false, code: "agent_not_ready" });
+  expect(d.result("pending-result", 2)).toMatchObject({ ok: false, code });
 });
 
 it("never pastes a queued agent-only message again once an approval refused its Enter after the paste", async () => {

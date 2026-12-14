@@ -18,38 +18,50 @@ afterEach(() => { forgetAbsentClaudePanes([]); mock.restore(); });
 
 type PendingFrame = Extract<ServerMessage, { type: "pending-messages" }>;
 
+const allowWrite = async (guard?: () => boolean, confirm?: () => Promise<boolean>) => {
+  if ((confirm && !await confirm()) || (guard && !guard())) throw new client.HerdrError("cancelled", "write cancelled");
+};
+
 it.each([
-  { hold: "birth", call: 2, label: "the birth read before the paste", writes: [] as string[], state: "held" },
-  { hold: "birth", call: 6, label: "the birth read before Enter", writes: ["paste 41001"] as string[], state: "uncertain" },
-  { hold: "screen", call: 2, label: "the screen read before the paste", writes: [] as string[], state: "held" },
-  { hold: "catalog", call: 1, label: "the catalog read before the paste", writes: [] as string[], state: "held" },
-])("keeps a queued message from an agent that replaces its target during $label", async ({ hold, call, writes: expected, state }) => {
+  { hold: "birth", label: "the birth read before the paste", writes: [] as string[], state: "held" },
+  { hold: "birth after paste", label: "the birth read before Enter", writes: ["paste 41001"] as string[], state: "uncertain" },
+  { hold: "screen", label: "the screen read before the paste", writes: [] as string[], state: "held" },
+  { hold: "catalog", label: "the catalog read before the paste", writes: [] as string[], state: "held" },
+])("keeps a queued message from an agent that replaces its target during $label", async ({ hold, writes: expected, state }) => {
   const reached = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   const settled = Promise.withResolvers<PendingFrame>();
-  let births = 0;
-  let screens = 0;
-  let catalogs = 0;
+  const writes: string[] = [];
+  let draining = false;
+  // An unresolved Pi lookup adds foreground reads. Stop at the actual drain or paste boundary.
+  const pause = async () => { draining = false; reached.resolve(); await release.promise; };
   let foreground = [{ pid: 41001, name: "gjc", argv: ["gjc"] }];
   spyOn(processStart, "processStartedAtAsync").mockImplementation(async (pid: number) => {
-    if (++births === call && hold === "birth") { reached.resolve(); await release.promise; return 1_000; }
+    if (draining && hold === (writes.length ? "birth after paste" : "birth")) await pause();
     return pid === 41001 ? 1_000 : 2_000;
   });
   spyOn(client, "paneProcessInfo").mockImplementation(async () => ({ pane_id: "p", shell_pid: 41000, foreground_processes: foreground }));
   spyOn(client, "paneRead").mockImplementation(async () => {
-    if (++screens === call && hold === "screen") { reached.resolve(); await release.promise; }
+    if (draining && hold === "screen") await pause();
     return { text: "" } as Awaited<ReturnType<typeof client.paneRead>>;
   });
   const skillsToType = opencode.openCodeSkillsToType;
   spyOn(opencode, "openCodeSkillsToType").mockImplementation(async (...args: Parameters<typeof skillsToType>) => {
-    if (++catalogs === call && hold === "catalog") { reached.resolve(); await release.promise; }
+    if (draining && hold === "catalog") await pause();
     return await skillsToType(...args);
   });
-  const writes: string[] = [];
-  spyOn(client, "paneSendText").mockImplementation(async () => { writes.push(`paste ${foreground[0]!.pid}`); });
-  spyOn(client, "paneSendKeys").mockImplementation(async (_pane: string, keys: string[]) => { writes.push(`${keys.join("+")} ${foreground[0]!.pid}`); });
+  spyOn(client, "paneSendText").mockImplementation(async (_pane, _text, _socket, guard, confirm) => {
+    await allowWrite(guard, confirm);
+    writes.push(`paste ${foreground[0]!.pid}`);
+  });
+  spyOn(client, "paneSendKeys").mockImplementation(async (_pane, keys, _socket, guard, confirm) => {
+    await allowWrite(guard, confirm);
+    writes.push(`${keys.join("+")} ${foreground[0]!.pid}`);
+  });
 
   const pane = { pane_id: "p", terminal_id: "p", workspace_id: "w", tab_id: "t", agent: "gjc", agent_status: "working", cwd: "/tmp", focused: false, revision: 0 } as HerdrPane;
+  const lookup = Promise.withResolvers<typeof pane>();
+  spyOn(client, "agentGet").mockReturnValue(lookup.promise);
   const owner = {
     data: connectionData({ deviceId: undefined, readOnly: false }),
     getBufferedAmount: () => 0,
@@ -72,6 +84,8 @@ it.each([
   });
 
   await delivery.pendingFrames.submit(owner, { type: "submit", id: 1, pane_id: "p", text: "FOLLOWUP", payload: "FOLLOWUP", delivery: "queue" });
+  lookup.resolve(pane);
+  draining = true;
   pane.agent_status = "idle";
   delivery.pending.status("p", "idle");
   delivery.drainPending("p");
@@ -134,9 +148,6 @@ it.each([
     return { text: "" } as Awaited<ReturnType<typeof client.paneRead>>;
   });
   const writes: string[] = [];
-  const allowWrite = async (guard?: () => boolean, confirm?: () => Promise<boolean>) => {
-    if ((confirm && !await confirm()) || (guard && !guard())) throw new client.HerdrError("cancelled", "write cancelled");
-  };
   spyOn(client, "paneSendText").mockImplementation(async (_id, _text, _socket, guard, confirm) => {
     await allowWrite(guard, confirm);
     writes.push("paste");
