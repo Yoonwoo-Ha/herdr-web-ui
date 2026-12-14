@@ -8,6 +8,25 @@ const MAX_CELLS = 250_000;
 export function lineDiff(before: string, after: string): DiffLine[] {
   const a = before === "" ? [] : before.split("\n");
   const b = after === "" ? [] : after.split("\n");
+  if (a.length * b.length <= MAX_CELLS) return diffLines(a, b);
+
+  // The limit applies to the lines we need to compare. A small edit to a large
+  // file can still have a small middle once its unchanged ends are set aside.
+  const limit = Math.min(a.length, b.length);
+  let start = 0;
+  while (start < limit && a[start] === b[start]) start++;
+  let tail = 0;
+  while (tail < limit - start && a[a.length - tail - 1] === b[b.length - tail - 1]) tail++;
+  if (start === 0 && tail === 0) return diffLines(a, b);
+  const same = (text: string): DiffLine => ({ kind: "same", text });
+  return [
+    ...a.slice(0, start).map(same),
+    ...diffLines(a.slice(start, a.length - tail), b.slice(start, b.length - tail)),
+    ...a.slice(a.length - tail).map(same),
+  ];
+}
+
+function diffLines(a: string[], b: string[]): DiffLine[] {
   if (a.length * b.length > MAX_CELLS) return [...a.map((text) => ({ kind: "del" as const, text })), ...b.map((text) => ({ kind: "add" as const, text }))];
   const width = b.length + 1;
   const lcs = new Uint32Array((a.length + 1) * width);

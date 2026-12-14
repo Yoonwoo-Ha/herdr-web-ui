@@ -60,6 +60,16 @@ describe("toolDiffStats", () => {
     expect(toolDiffStats(tool("edit", "apps/web/src/a.ts", "", { edits: [{ path: "apps/web/src/a.ts", before: "old", after: "new1\nnew2" }] }))).toEqual({ added: 2, removed: 1 });
   });
 
+  it("counts only the changed lines of a large structured edit", () => {
+    const lines = Array.from({ length: 800 }, (_, i) => `line ${i}`);
+    const before = lines.join("\n");
+    const part = (after: string) => tool("edit", "notes.txt", "", { edits: [{ path: "notes.txt", before, after }] });
+    const changed = [...lines.slice(0, 40), "first change", ...lines.slice(41, 80), "second change", ...lines.slice(81)];
+    expect(toolDiffStats(part(changed.join("\n")))).toEqual({ added: 2, removed: 2 });
+    expect(toolDiffStats(part(before))).toBeNull();
+    expect(toolDiffStats(part(before + "\none more line"))).toEqual({ added: 1, removed: 0 });
+  });
+
   it("counts lines for Write content and returns null when unavailable", () => {
     expect(toolDiffStats(tool("Write", "apps/web/src/new.ts", { file_path: "apps/web/src/new.ts", content: "line 1\nline 2\n" }))).toEqual({ added: 2, removed: 0 });
     expect(toolDiffStats(tool("Edit", "apps/web/src/a.ts", { file_path: "apps/web/src/a.ts" }))).toBeNull();
