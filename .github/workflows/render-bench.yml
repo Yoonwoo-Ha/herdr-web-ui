@@ -28,6 +28,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - id: paths
         name: Compare with the base revision
@@ -45,11 +46,15 @@ jobs:
             if [ "$GITHUB_EVENT_NAME" = push ]; then known=false; fi
           fi
           echo "base=$base" >> "$GITHUB_OUTPUT"
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ "$known" = false ] || git diff --name-only "$base" HEAD \
-            | grep -qE '^(packages/ghostty-wasm/|(apps/web/)?src/lib/|(apps/web/)?src/fonts/|(apps/web/)?src/components/PaneTerminal|scripts/render-bench-panes/|scripts/(chrome-path|app-context)\.ts$|scripts/(ci-chromium|ci-drop-microsoft-apt)\.sh$|package\.json$|bun\.lock$|\.github/workflows/render-bench\.yml$)'; then
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ "$known" = false ]; then
             echo "renderer=true" >> "$GITHUB_OUTPUT"
           else
-            echo "renderer=false" >> "$GITHUB_OUTPUT"
+            changed=$(git diff --no-renames --name-only "$base" HEAD)
+            if grep -qE '^(packages/ghostty-wasm/|(apps/web/)?src/lib/|(apps/web/)?src/fonts/|(apps/web/)?src/components/PaneTerminal|scripts/render-bench-panes/|scripts/(chrome-path|app-context)\.ts$|scripts/(ci-chromium|ci-drop-microsoft-apt)\.sh$|package\.json$|bun\.lock$|\.github/workflows/render-bench\.yml$)' <<< "$changed"; then
+              echo "renderer=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "renderer=false" >> "$GITHUB_OUTPUT"
+            fi
           fi
       - id: route
         name: Pick the runner
@@ -90,8 +95,14 @@ jobs:
           # both sides are measured by this revision's harness
           rm -rf "$scratch/base/scripts/render-bench-panes"
           cp -R scripts/render-bench-panes "$scratch/base/scripts/"
-          (cd "$scratch/base" && bun install --frozen-lockfile)
-          bun install --frozen-lockfile
+          (cd "$scratch/base" && bun install --frozen-lockfile) &
+          base_install=$!
+          fg_status=0
+          bun install --frozen-lockfile || fg_status=$?
+          bg_status=0
+          wait "$base_install" || bg_status=$?
+          if [ "$fg_status" != 0 ]; then exit "$fg_status"; fi
+          if [ "$bg_status" != 0 ]; then exit "$bg_status"; fi
           chrome=$(bash scripts/ci-chromium.sh)
           main=()
           if [ "$ON_MAIN" = true ]; then main=(--main); fi

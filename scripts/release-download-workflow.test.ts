@@ -71,6 +71,9 @@ test("the GitHub job token given to release downloads is step-local and runs onl
             PTY_TREE: "${{ steps.pty-trees.outputs.pty }}",
             LAUNCHER_TREE: "${{ steps.pty-trees.outputs.launcher }}",
           } : {}),
+          ...(label === "ci.yml/browser-other/Pinned ffmpeg for the relay media run" ? {
+            FFMPEG_PREBAKED: "/opt/ffmpeg-static/b6.1.1/ffmpeg.gz",
+          } : {}),
         });
         actual.push([label, step.run?.trim()]);
       }

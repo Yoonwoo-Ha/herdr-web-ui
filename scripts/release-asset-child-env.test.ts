@@ -170,6 +170,35 @@ linux("the pinned ffmpeg download does not execute the downloaded binary", () =>
   expect(f.seen()).toEqual(["ffmpeg-download:present", "ffmpeg-checksum:", "downloaded-ffmpeg:"]);
 });
 
+linux("the pre-baked ffmpeg archive stages without downloading, rejects bad checksums, and falls back when absent", () => {
+  using f = fixture();
+  const script = f.copy("scripts/ci-ffmpeg.sh");
+  const ffmpeg = f.plant("fixture-ffmpeg", "prebaked-ffmpeg", "echo 'ffmpeg version 7.0.2-static fixture'");
+  const compressed = f.run(["gzip", "-c", ffmpeg]);
+  expect(compressed.exitCode).toBe(0);
+  const archive = join(f.dir, "prebaked.gz");
+  writeFileSync(archive, compressed.stdout);
+  f.plant("bin/bun", "ffmpeg-download", "exit 23");
+  f.plant("bin/sha256sum", "ffmpeg-checksum", "cat >/dev/null");
+  const staged = f.run(["bash", script, "--pinned"], { FFMPEG_PREBAKED: archive });
+  expect(staged.exitCode, staged.stderr.toString()).toBe(0);
+  expect(f.seen()).toEqual(["ffmpeg-checksum:"]);
+  const verify = f.run(["bash", script, "--verify-pinned"], { GITHUB_TOKEN: "" });
+  expect(verify.exitCode, verify.stderr.toString()).toBe(0);
+  expect(f.seen()).toEqual(["ffmpeg-checksum:", "prebaked-ffmpeg:"]);
+
+  // A missing pre-baked archive falls back to downloading.
+  const missing = f.run(["bash", script, "--pinned"], { FFMPEG_PREBAKED: join(f.dir, "missing.gz") });
+  expect(missing.exitCode).toBe(23);
+  expect(f.seen().at(-1)).toBe("ffmpeg-download:present");
+
+  // A corrupt archive fails checksum verification before unpacking or executing.
+  f.plant("bin/sha256sum", "ffmpeg-bad-checksum", "cat >/dev/null; exit 1");
+  const corrupt = f.run(["bash", script, "--pinned"], { FFMPEG_PREBAKED: archive });
+  expect(corrupt.exitCode).toBe(1);
+  expect(f.seen().at(-1)).toBe("ffmpeg-bad-checksum:");
+});
+
 const tree = "a".repeat(40);
 
 function ptyDownloadFixture(f: ReturnType<typeof fixture>, fetchBody: string) {

@@ -35,9 +35,14 @@ if [ "${1-}" = "--verify-pinned" ]; then
   verify_pinned
 elif [ "${1-}" = "--pinned" ] || [ ! -x "$binary" ] || ! reports_pinned "$binary"; then
   mkdir -p "$dir"
-  printf '%s\n' "[setup] Fetching ffmpeg $version (ffmpeg-static $release)..." >&2
-  GITHUB_TOKEN="$release_token" bun "$script_dir/release-asset.ts" \
-    "https://github.com/eugeneware/ffmpeg-static/releases/download/$release/ffmpeg-linux-x64.gz" "$dir/ffmpeg.gz"
+  if [ -n "${FFMPEG_PREBAKED:-}" ] && [ -r "$FFMPEG_PREBAKED" ]; then
+    printf '%s\n' "[setup] Using pre-baked ffmpeg $version ($FFMPEG_PREBAKED)..." >&2
+    cp "$FFMPEG_PREBAKED" "$dir/ffmpeg.gz"
+  else
+    printf '%s\n' "[setup] Fetching ffmpeg $version (ffmpeg-static $release)..." >&2
+    GITHUB_TOKEN="$release_token" bun "$script_dir/release-asset.ts" \
+      "https://github.com/eugeneware/ffmpeg-static/releases/download/$release/ffmpeg-linux-x64.gz" "$dir/ffmpeg.gz"
+  fi
   echo "$sha256  $dir/ffmpeg.gz" | sha256sum --check --quiet
   gunzip --force "$dir/ffmpeg.gz"
   chmod +x "$binary"

@@ -80,6 +80,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - id: route
         name: Choose the Linux runner
@@ -266,16 +267,49 @@ jobs:
         run: |
           Write-Host "::error::Draft PR: the Windows install tests did not run. Mark the PR ready for review to run them."
           exit 1
-      - run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows-install.test.ps1
+      - name: Run Windows PowerShell and Bun checks in parallel
         if: needs.changes.outputs.draft != 'true'
-      - run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/preflight.ps1
-        if: needs.changes.outputs.draft != 'true'
-      - run: bun install --frozen-lockfile
-        if: needs.changes.outputs.draft != 'true'
-      - run: bun run build
-        if: needs.changes.outputs.draft != 'true'
-      - run: bun test ./scripts/windows-plugin.test.ts ./scripts/plugin-stop-forms.test.ts ./scripts/plugin-stop-identity.test.ts ./apps/cli/plugin-runtime.test.ts ./scripts/phone-setup.test.ts ./apps/host/services/machines/windows-native.test.ts ./apps/host/agents/omp/omp-images.test.ts ./apps/host/agents/claude/claude-command-history.test.ts ./apps/host/herdr-core/runtime.test.ts ./apps/host/herdr-core/core-lock.test.ts
-        if: needs.changes.outputs.draft != 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $wd = (Get-Location).Path
+          $statusFile = Join-Path $env:RUNNER_TEMP "win-ps-exit.txt"
+          Remove-Item -Force -ErrorAction SilentlyContinue $statusFile
+          $psJob = Start-Job -ScriptBlock {
+            param($dir, $outFile)
+            Set-Location $dir
+            $code = 0
+            & powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows-install.test.ps1 2>&1
+            if ($LASTEXITCODE -ne 0) { $code = $LASTEXITCODE }
+            if ($code -eq 0) {
+              & powershell -NoProfile -ExecutionPolicy Bypass -File scripts/preflight.ps1 2>&1
+              if ($LASTEXITCODE -ne 0) { $code = $LASTEXITCODE }
+            }
+            Set-Content -Path $outFile -Value "$code" -NoNewline
+          } -ArgumentList $wd, $statusFile
+          $bunExit = 0
+          try {
+            & bun install --frozen-lockfile
+            if ($LASTEXITCODE -ne 0) { $bunExit = $LASTEXITCODE }
+            if ($bunExit -eq 0) {
+              & bun run build
+              if ($LASTEXITCODE -ne 0) { $bunExit = $LASTEXITCODE }
+            }
+            if ($bunExit -eq 0) {
+              & bun ./scripts/ci-parallel-test.ts --workers 4 ./scripts/windows-plugin.test.ts ./scripts/plugin-stop-forms.test.ts ./scripts/plugin-stop-identity.test.ts ./apps/cli/plugin-runtime.test.ts ./scripts/phone-setup.test.ts ./apps/host/services/machines/windows-native.test.ts ./apps/host/agents/omp/omp-images.test.ts ./apps/host/agents/claude/claude-command-history.test.ts ./apps/host/herdr-core/runtime.test.ts ./apps/host/herdr-core/core-lock.test.ts
+              if ($LASTEXITCODE -ne 0) { $bunExit = $LASTEXITCODE }
+            }
+          } finally {
+            Wait-Job $psJob | Out-Null
+            Write-Host "=== Windows PowerShell checks (windows-install.test.ps1 + preflight.ps1) ==="
+            Receive-Job $psJob -ErrorAction Continue
+            $jobOk = ($psJob.State -eq 'Completed')
+            Remove-Job $psJob -Force
+            $raw = if (Test-Path $statusFile) { (Get-Content -Raw $statusFile).Trim() } else { "1" }
+            $psExit = if ($jobOk -and $raw -eq "0") { 0 } else { if ($raw -match '^[1-9]\d*$') { [int]$raw } else { 1 } }
+          }
+          if ($bunExit -ne 0) { exit $bunExit }
+          if ($psExit -ne 0) { exit $psExit }
       # This pull request's install.ps1 run on this runner as a user runs it, its plugin installed from the pull request's
       # head (scripts/windows-install-e2e.ps1): with herdr stopped (one an earlier step left is stopped first) it must
       # leave herdr and Ovis running, set to start at sign-in; -NoService takes the sign-in start away; -Account of another
@@ -313,7 +347,7 @@ jobs:
           exit 0
       - run: bun install --frozen-lockfile
         if: needs.changes.outputs.draft != 'true'
-      - run: bun test ./apps/host/agents/claude/claude-store.test.ts ./apps/host/platform/process-start.test.ts ./apps/host/platform/darwin-process.test.ts ./apps/host/herdr-host/herdr-discovery.test.ts ./apps/host/remote-entry.test.ts ./apps/host/agents/grok/grok.test.ts ./apps/host/agents/omp/omp-images.test.ts ./scripts/install-herdr-core.test.ts ./scripts/install-herdr-service.test.ts
+      - run: bun ./scripts/ci-parallel-test.ts --workers 4 ./apps/host/agents/claude/claude-store.test.ts ./apps/host/platform/process-start.test.ts ./apps/host/platform/darwin-process.test.ts ./apps/host/herdr-host/herdr-discovery.test.ts ./apps/host/remote-entry.test.ts ./apps/host/agents/grok/grok.test.ts ./apps/host/agents/omp/omp-images.test.ts ./scripts/install-herdr-core.test.ts ./scripts/install-herdr-service.test.ts
         if: needs.changes.outputs.draft != 'true'
       # The Mac runner's job-started.sh (scripts/self-hosted-runner/README.md "Mac runner") under macOS's bash and
       # jq: the job it allows, alone. Its refusals may kill and run only isolated, never on this host: in the Linux
@@ -844,6 +878,7 @@ jobs:
         if: needs.changes.outputs.draft != 'true'
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          FFMPEG_PREBAKED: /opt/ffmpeg-static/b6.1.1/ffmpeg.gz
         run: bash scripts/ci-ffmpeg.sh --pinned
       - name: Verify pinned ffmpeg for the relay media run
         if: needs.changes.outputs.draft != 'true'
