@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { agyStartScreenUnused, codexStartScreenUnused, opencodeStartScreenUnused, readsStartScreen, startScreenMetadata } from "./start-screen.ts";
+import { agyInterruptedAtRest, agyStartScreenUnused, codexStartScreenUnused, opencodeStartScreenUnused, readsStartScreen, startScreenMetadata } from "./start-screen.ts";
 
 const AGY = [
   "❯ agy",
@@ -196,6 +196,33 @@ describe("startScreenMetadata", () => {
     expect(startScreenMetadata("agy-transcript", resetOnly)).toEqual({ model: "Gemini 4 Neon", reasoning_effort: "high" });
     const withTasks = AGY.replace("Gemini 3.8 Flash · high", "Gemini 4 Neon · high ▇ 82%(3h) · 2 task(s) · /tasks");
     expect(startScreenMetadata("agy-transcript", withTasks)).toEqual({ model: "Gemini 4 Neon", reasoning_effort: "high" });
+  });
+
+  it("tells a turn Agy shows stopped by its own row right above its composer, at rest", () => {
+    const rule = "─".repeat(60);
+    const status = "? for shortcuts                       auto · Gemini 4 Neon · high";
+    const screen = (above: string[], box = [">"], bottom = status) => [...above, rule, ...box, rule, bottom, ""].join("\n");
+    const stop = "  ⎿  Interrupted · What should Antigravity CLI do instead?";
+    // stopped before any reply, and right after a tool ran; a hint or a draft in the box leaves it stopped
+    expect(agyInterruptedAtRest(screen(["> check the logs again", stop]))).toBe(true);
+    expect(agyInterruptedAtRest(screen(["● Ran 2 commands", "  ⎿  exit 0", "", stop, ""]))).toBe(true);
+    expect(agyInterruptedAtRest(screen(["● Explored 7 files", "", stop], ["> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)"]))).toBe(true);
+    expect(agyInterruptedAtRest(screen([stop], ["> half a thought", "  on two rows"]))).toBe(true);
+    // a narrow pane wraps the row, at a space or within a word
+    expect(agyInterruptedAtRest(screen(["  ⎿  Interrupted · What should Antigravity", "     CLI do instead?"]))).toBe(true);
+    expect(agyInterruptedAtRest(screen(["  ⎿  Interrupted · What should Anti", "  gravity CLI do", "  instead?"]))).toBe(true);
+    // another row: a tool's own interrupted output, a row cut short, or the stop row with more after it
+    expect(agyInterruptedAtRest(screen(["● Ran 1 command", "  ⎿  Interrupted system call"]))).toBe(false);
+    expect(agyInterruptedAtRest(screen(["  ⎿  Interrupted"]))).toBe(false);
+    expect(agyInterruptedAtRest(screen([stop, "  and then something else"]))).toBe(false);
+    expect(agyInterruptedAtRest(screen(["  Interrupted · What should Antigravity CLI do instead?"]))).toBe(false);
+    // a prompt sent after it, the turn running again, or a bottom that is no composer
+    expect(agyInterruptedAtRest(screen([stop, "> try again"]))).toBe(false);
+    expect(agyInterruptedAtRest(screen([stop], [">"], "esc to cancel"))).toBe(false);
+    expect(agyInterruptedAtRest(screen([stop], ["Run this command?", "> 1. Yes", "  2. No"]))).toBe(false);
+    expect(agyInterruptedAtRest(screen([stop], [" 1. Yes"]))).toBe(false);
+    expect(agyInterruptedAtRest([stop, rule, ">", rule].join("\n"))).toBe(false);
+    expect(agyInterruptedAtRest([stop, ">", "? for shortcuts"].join("\n"))).toBe(false);
   });
 
   it("reads Antigravity's status row, the display name and effort, not the banner", () => {

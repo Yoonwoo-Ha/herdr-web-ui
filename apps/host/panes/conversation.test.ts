@@ -34,7 +34,7 @@ import * as served from "../runtime/capabilities.ts";
 import { HERDR_CORE } from "../runtime/capabilities.ts";
 import { claudeProjectDir } from "../agents/claude/claude-store.ts";
 import { launchedAgents } from "./launched-agents.ts";
-import { ConversationReadPending, ConversationUnavailable, devinSessionForPane, HistoryChanged, isDevinProcess, isOmoProcess, paneConversation, parseClaudeTranscript, unwrapPastes, toolOutput, transcriptToolOutput, TRANSCRIPT_WINDOW_BYTES } from "./conversation.ts";
+import { agyStopScreen, ConversationReadPending, ConversationUnavailable, devinSessionForPane, HistoryChanged, isDevinProcess, isOmoProcess, paneConversation, parseClaudeTranscript, unwrapPastes, toolOutput, transcriptToolOutput, TRANSCRIPT_WINDOW_BYTES } from "./conversation.ts";
 import { forgetPaneTranscriptState, forgetTranscriptState } from "./transcript-state.ts";
 import { claudePanePid, claudePaneSession } from "../agents/claude/transcript-claude.ts";
 import { ompSessionStore, paneProcessRoots, paneRunsOmo, paneTranscript, stoppedAgentJob } from "./transcript-paths.ts";
@@ -4488,6 +4488,7 @@ describe("Agy native ledger through shared paging", () => {
       await expect(paneConversation(pane.pane_id)).rejects.toMatchObject({ name: "ConversationUnavailable", message: "transcript_missing" });
     } finally { snapshot.mockRestore(); store.mockRestore(); rpc.mockRestore(); }
   });
+
   it("records nothing for a pane forgotten while its status row was read", async () => {
     const session = "00000000-0000-4000-8000-000000000001";
     add(0, "USER_INPUT", "one");
@@ -5469,4 +5470,19 @@ it("serves no Claude tool output from another transcript that a folder swap puts
     expect(swaps).toBeGreaterThan(0);
     expect(answered).toBeNull();
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+describe("the screen an Agy stop is read on", () => {
+  it("reads the bottom viewport where it was read, a herdr-core pane's live screen only where no scroll is told, else nothing", () => {
+    const scroll = { offset_from_bottom: 0, max_offset_from_bottom: 120, viewport_rows: 40 };
+    expect(agyStopScreen("? for shortcuts", false, undefined)).toBe("viewport");
+    expect(agyStopScreen("? for shortcuts", true, null)).toBe("viewport");
+    // herdr-core: its panes tell no scroll, so the viewport read nothing; its terminal's screen is the live one
+    expect(agyStopScreen("", true, null)).toBe("live");
+    // herdr: scrolled up, or a scroll it could not read, proves nothing; nor does a told scroll under herdr-core
+    expect(agyStopScreen("", false, null)).toBe("none");
+    expect(agyStopScreen("", false, { ...scroll, offset_from_bottom: 30 })).toBe("none");
+    expect(agyStopScreen("", true, undefined)).toBe("none");
+    expect(agyStopScreen("", true, scroll)).toBe("none");
+  });
 });
