@@ -1479,7 +1479,7 @@ describe("the build", () => {
     expect(read(`${scripts}/declarations.ts`), "bun run typecheck builds tsconfig.build.json, declarations only: the vendor's own config emits JavaScript, and the build cache takes nothing but declarations in its dist/.").toContain('["-b", "tsconfig.build.json", "--emitDeclarationOnly"]');
     expect(text, `bun run typecheck runs that declaration build (${scripts}/declarations.ts) first.`).toContain("await run(DECLARATION_BUILD);");
     expect(read(`${scripts}/declarations.ts`), "bun run typecheck checks the tests (tsconfig.json) and the scripts (tsconfig.tools.json).").toContain('TYPECHECK_PROJECTS = [["tsconfig.json", "base"], ["tsconfig.tools.json", "tools"]]');
-    expect(text, `bun run typecheck checks each of those projects (${scripts}/declarations.ts).`).toContain("for (const [project, name] of TYPECHECK_PROJECTS)");
+    expect(text, `bun run typecheck checks each of those projects (${scripts}/declarations.ts).`).toContain("TYPECHECK_PROJECTS.map(([project, name]) =>");
   });
 });
 

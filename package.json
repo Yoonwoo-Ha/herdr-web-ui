@@ -39,6 +39,7 @@
     "check": "bun scripts/check.ts",
     "postinstall": "bun scripts/install-stamp.ts",
     "test": "bun test",
+    "test:det": "bun scripts/verify-det.ts",
     "test:unit": "bun scripts/ci-tests.ts unit",
     "test:integration": "bun scripts/ci-tests.ts integration",
     "test:ui": "bun scripts/no-heavy-here.ts 'bun run test:ui' && bun run build && OVIS_TEST_CLIENT_DIR=dist bun scripts/ui-regression.ts && OVIS_TEST_CLIENT_DIR=dist bun scripts/ui-terminal-regression.ts && OVIS_TEST_CLIENT_DIR=dist bun scripts/ui-ime-regression.ts && OVIS_TEST_CLIENT_DIR=dist bun scripts/ui-access-regression.ts && OVIS_TEST_CLIENT_DIR=dist bun scripts/ui-contexts-settings-regression.ts && OVIS_TEST_CLIENT_DIR=dist bun scripts/ui-contexts-terminal-regression.ts && OVIS_TEST_CLIENT_DIR=dist bun scripts/ui-contexts-layout-regression.ts && OVIS_TEST_CLIENT_DIR=dist bun scripts/sticky-modifiers-regression.ts",

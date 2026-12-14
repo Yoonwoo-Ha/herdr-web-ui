@@ -19,6 +19,7 @@ import { retryAlone, type FileRun } from "./queue-flakes.ts";
 import { refuseHeavyHere } from "./no-heavy-here.ts";
 import { reportResources, resourceClock, type Resources } from "./runner-resources.ts";
 import { collectOutput, endLeftovers, fileExit, leftoverReport, RUN_TOKEN } from "./test-leftovers.ts";
+import { attributeBatchFailure, planUnitBatches, unitBatchSize } from "./unit-batch.ts";
 
 const suite = process.argv[2];
 if (suite !== "unit" && suite !== "integration") throw new Error("Usage: bun scripts/ci-tests.ts unit|integration");
@@ -56,15 +57,23 @@ const failures: { file: string; output: string; resources: Resources }[] = [];
 const unread: string[] = [];
 const startedAt = Date.now();
 
-/** Counts a file's first run. One that failed, or printed no count to read, is one of `failures`. */
-function tally(file: string, { code, output }: FileRun): void {
+function addTotals(output: string): boolean {
   // bun colours its counts when anything in the environment asks for colour (FORCE_COLOR outranks NO_COLOR), and a
   // count line then reads `\e[0m\e[32m 13 pass\e[0m`, which the patterns below cannot match: every file came back
   // unreadable and the run failed with nothing having failed, so the colour is stripped here rather than trusted away.
-  const plain = output.replace(/\x1b\[[0-9;]*m/g, "");
-  const count = (word: keyof typeof totals) => Number(new RegExp(`^\\s*(\\d+) ${word}$`, "m").exec(plain)?.[1] ?? 0);
+  const plain = Bun.stripANSI(output);
+  // Read the last count line so fixture output inside a batch cannot shadow bun test's final summary.
+  const count = (word: keyof typeof totals) => {
+    const matches = [...plain.matchAll(new RegExp(`^\\s*(\\d+) ${word}$`, "gm"))];
+    return Number(matches.at(-1)?.[1] ?? 0);
+  };
   for (const word of ["pass", "fail", "skip"] as const) totals[word] += count(word);
-  const readable = /^\s*\d+ pass$/m.test(plain) || /^\s*\d+ fail$/m.test(plain);
+  return /^\s*\d+ pass$/m.test(plain) || /^\s*\d+ fail$/m.test(plain);
+}
+
+/** Counts a file's first run. One that failed, or printed no count to read, is one of `failures`. */
+function tally(file: string, { code, output }: FileRun): void {
+  const readable = addTotals(output);
   if (!readable) unread.push(file);
   if (code !== 0 || !readable) failures.push({ file, output, resources: clock.since() });
 }
@@ -84,7 +93,13 @@ if (suite === "unit") {
   const workers = requestedWorkers >= 1 ? Math.floor(requestedWorkers) : defaultWorkers;
   // Each worker, one included, merges a file's stdout and stderr through `sh`; without one (native
   // Windows), the files run serially in one bun process instead.
-  const effectiveWorkers = Math.min(workers, selected.length);
+  const requestedBatchSize = unitBatchSize(process.env["UNIT_BATCH_SIZE"]);
+  delete process.env["UNIT_BATCH_SIZE"];
+  const batchPlan = planUnitBatches(selected, timings, {
+    maxBatchSize: requestedBatchSize,
+    size: (file) => Bun.file(file).size,
+  });
+  const effectiveWorkers = Math.min(workers, batchPlan.queue.length);
 
   if (!Bun.which("sh")) {
     const child = Bun.spawn([process.execPath, "test", ...selected.map((file) => `./${file}`)], {
@@ -96,9 +111,11 @@ if (suite === "unit") {
     process.exit(code);
   }
 
-  console.log(`Running with ${effectiveWorkers} parallel workers`);
-  // Longest first (scripts/ci-test-timings.json): a long file started last would run on alone.
-  const queue = testQueue(selected, timings, (file) => Bun.file(file).size);
+  console.log(
+    `Running with ${effectiveWorkers} parallel workers (${batchPlan.queue.length} jobs: ${batchPlan.isolatedCount} isolated, ${batchPlan.batchCount} batches covering ${batchPlan.batchedFileCount} fast files)`,
+  );
+  // Longest first (scripts/ci-test-timings.json): a long file or batch started last would run on alone.
+  const queue = [...batchPlan.queue];
   // The files' groups are not this process's: a Ctrl+C, or check.ts ending its step, reaches only
   // this one, and check.ts cannot reach them either.
   const running = new Map<number, Promise<number>>();
@@ -141,17 +158,24 @@ if (suite === "unit") {
 
   // what the file left may hold its output open past every kill: the read stops this long after the leftovers are ended
   const OUTPUT_LIMIT_MS = 10_000;
-  async function runFile(file: string, label: string): Promise<FileRun> {
+  async function runFiles(
+    files: readonly string[],
+    label: string,
+    logFull: boolean,
+  ): Promise<FileRun & { clean: boolean; cleanEnv: boolean; elapsed: string }> {
     const fileStartedAt = Date.now();
     const token = randomUUID();
     const windows = process.platform === "win32";
     // Windows (Git's sh on PATH) has no process groups: its sh is the test process. Elsewhere sh leads the group and
     // anchors it (ANCHOR): it runs the tests, says their exit on stderr, and stays until this runner has searched the
     // group and closes its stdin, so that no other process can be given the group's number meanwhile
-    const child = Bun.spawn(["sh", "-c", windows ? 'exec "$@" 2>&1' : ANCHOR, "sh", process.execPath, "test", "--timeout", "60000", `./${file}`], {
-      env: { ...process.env, HERDR_TEST_MODE: suite!, [RUN_TOKEN]: token },
-      stdin: windows ? "ignore" : "pipe", stdout: "pipe", stderr: windows ? "inherit" : "pipe", detached: !windows,
-    });
+    const child = Bun.spawn(
+      ["sh", "-c", windows ? 'exec "$@" 2>&1' : ANCHOR, "sh", process.execPath, "test", "--timeout", "60000", ...files.map((file) => `./${file}`)],
+      {
+        env: { ...process.env, HERDR_TEST_MODE: suite!, [RUN_TOKEN]: token },
+        stdin: windows ? "ignore" : "pipe", stdout: "pipe", stderr: windows ? "inherit" : "pipe", detached: !windows,
+      },
+    );
     running.set(child.pid, child.exited);
     const read = collectOutput(child.stdout);
     const exit = windows ? await child.exited : await anchoredExit(child.stderr as ReadableStream<Uint8Array>, child.exited);
@@ -164,12 +188,54 @@ if (suite === "unit") {
       + (unknown ? "\nci-tests: the processes the file may have left could not be listed" : "")
       + (complete ? "" : `\nci-tests: the file's output was still held open ${OUTPUT_LIMIT_MS / 1000}s after its tests ended, by something it started that this runner did not find; the rest of it was not read`)
       + (windows ? (child.signalCode ? `\nci-tests: the file's test process was ended by ${child.signalCode}` : "") : exit > 128 ? `\nci-tests: the file's test process was ended by signal ${exit - 128}` : "");
-    console.log(`\n--- ${file} (${label}, ${((Date.now() - fileStartedAt) / 1000).toFixed(1)}s, exit ${code})\n${output.trimEnd()}`);
-    return { code, output };
+    const plain = Bun.stripANSI(output);
+    const readable = /^\s*\d+ pass$/m.test(plain) || /^\s*\d+ fail$/m.test(plain);
+    const cleanEnv = readable && left.length === 0 && !unknown && complete;
+    const clean = code === 0 && cleanEnv;
+    const elapsed = ((Date.now() - fileStartedAt) / 1000).toFixed(1);
+    if (logFull) {
+      const heading = files.length === 1 ? files[0]! : `batch:${files.length}`;
+      console.log(`\n--- ${heading} (${label}, ${elapsed}s, exit ${code})\n${output.trimEnd()}`);
+    } else if (clean) {
+      console.log(`\n--- batch:${files.length} (${label}, ${elapsed}s, exit 0)`);
+    }
+    return { code, output, clean, cleanEnv, elapsed };
+  }
+
+  const runFile = (file: string, label: string): Promise<FileRun> => runFiles([file], label, true);
+
+  async function runBatch(batch: readonly string[], label: string): Promise<void> {
+    if (batch.length === 1) {
+      const file = batch[0]!;
+      tally(file, await runFile(file, label));
+      return;
+    }
+    const result = await runFiles(batch, label, false);
+    if (result.clean) {
+      tally(`batch:${batch.length}`, result);
+      return;
+    }
+    // When every file in the batch ran cleanly with no leftover processes and Bun attributed
+    // every failure to its exact file section, record those files directly as first-run failures
+    // so retryAlone() preserves flake detection instead of masking flakes via an eager re-run.
+    const attributed = result.cleanEnv ? attributeBatchFailure(batch, result.output) : null;
+    if (attributed !== null) {
+      console.log(`\n--- batch:${batch.length} (${label}, ${result.elapsed}s, exit ${result.code})\n${result.output.trimEnd()}`);
+      addTotals(result.output);
+      const resources = clock.since();
+      for (const [file, section] of attributed) failures.push({ file, output: section, resources });
+      return;
+    }
+    // Leftovers, crashes, or ambiguous output fall back to solo runs for exact attribution.
+    console.log(`\n--- batch:${batch.length} (${label}) fallback: re-running ${batch.length} files individually`);
+    for (const file of batch) {
+      if (stopping) return;
+      tally(file, await runFile(file, `${label}:solo`));
+    }
   }
 
   async function unitWork(workerId: number): Promise<void> {
-    for (let file = queue.shift(); file; file = queue.shift()) tally(file, await runFile(file, `worker-${workerId}`));
+    for (let batch = queue.shift(); batch; batch = queue.shift()) await runBatch(batch, `worker-${workerId}`);
   }
 
   await Promise.all(Array.from({ length: effectiveWorkers }, (_, i) => unitWork(i)));
