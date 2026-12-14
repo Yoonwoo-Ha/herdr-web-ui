@@ -352,6 +352,67 @@ function lineAt(lines: string[], index: number): string {
 function startsTable(lines: string[], index: number): boolean {
   return lineAt(lines, index).includes("|") && isTableSeparator(lineAt(lines, index + 1));
 }
+/** A cell's `<br>`, `<br/>` or `<br />` (any case). Adjacent spaces are trimmed in `breakLines` so long space runs stay linear. */
+const CELL_BREAK_TAG = /<br\s*\/?>/gi;
+
+/** `value` with each `<br>` (and horizontal spaces beside it) a newline, one an odd backslash run escapes (`\<br>`) left as written. */
+function breakLines(value: string): string {
+  if (!value.includes("<")) return value;
+  let out = "";
+  let cursor = 0;
+  CELL_BREAK_TAG.lastIndex = 0;
+  for (let match = CELL_BREAK_TAG.exec(value); match !== null; match = CELL_BREAK_TAG.exec(value)) {
+    const tagStart = match.index;
+    let slash = tagStart;
+    while (slash > cursor && value[slash - 1] === "\\") slash -= 1;
+    if ((tagStart - slash) % 2 === 1) continue;
+    let cutStart = tagStart;
+    while (cutStart > cursor && (value[cutStart - 1] === " " || value[cutStart - 1] === "\t")) cutStart -= 1;
+    let cutEnd = tagStart + match[0].length;
+    while (cutEnd < value.length && (value[cutEnd] === " " || value[cutEnd] === "\t")) cutEnd += 1;
+    out += `${value.slice(cursor, cutStart)}\n`;
+    cursor = cutEnd;
+    CELL_BREAK_TAG.lastIndex = cutEnd;
+  }
+  return cursor === 0 ? value : out + value.slice(cursor);
+}
+
+/** Normalize `<br>` in an image's alt text (used when copying a table) while leaving code spans, math and escaped tags as written. */
+function breakImageAlt(alt: string): string {
+  if (!alt.includes("<")) return alt;
+  let out = "";
+  let offset = 0;
+  for (const match of inlineMarks(alt)) {
+    const token = match[0];
+    if (!token.startsWith("`") && !token.startsWith("$") && !token.startsWith("\\(")) continue;
+    const index = match.index ?? 0;
+    if (index > offset) out += breakLines(alt.slice(offset, index));
+    out += token;
+    offset = index + token.length;
+  }
+  return offset === 0 ? breakLines(alt) : out + breakLines(alt.slice(offset));
+}
+
+/**
+ * A table cell's `<br>` as the line break it is on GitHub: a row cannot hold a newline, so agents write one to stack
+ * values in a cell. Applied to the parsed cell, in its text only (bold, emphasis, strikethrough, a link's or a file's
+ * label), so the cell's own Markdown still reads; a code span and math keep it as written. The parse itself is left as
+ * it was: readers that match an answer against a screen (codex-screen-match.ts) see the cell as the agent wrote it.
+ */
+export function tableCellBreaks(nodes: readonly InlineNode[]): InlineNode[] {
+  return nodes.map((node): InlineNode => {
+    switch (node.type) {
+      case "text": {
+        const value = breakLines(node.value);
+        return value === node.value ? node : { ...node, value };
+      }
+      case "strong": case "em": case "del": case "link": case "file": return { ...node, children: tableCellBreaks(node.children) };
+      case "image": return { ...node, alt: breakImageAlt(node.alt), fallback: tableCellBreaks(node.fallback) };
+      case "code": case "math": return node;
+    }
+  });
+}
+
 function parseTable(lines: string[], start: number, within = 0): { block: MarkdownBlock; next: number } {
   const header = cells(lineAt(lines, start)).map((cell) => parseInline(cell));
   let index = start + 2;

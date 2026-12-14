@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { parseMarkdown, type InlineNode } from "../../../../packages/protocol/markdown.ts";
+import { parseMarkdown, tableCellBreaks, type InlineNode } from "../../../../packages/protocol/markdown.ts";
 import { parsePreviewMarkdown } from "./markdownCommonmark.ts";
 import { tableToCsv, tableToMarkdown } from "./tableCopy.ts";
 
@@ -52,5 +52,29 @@ describe("tableCopy", () => {
     expect(tableToCsv(block.header, block.rows)).toBe(
       'Name,Note\napi,"handles A, B"\nweb,"says ""hi"""',
     );
+  });
+});
+
+describe("tableCopy, a cell's line break", () => {
+  it("copies back as <br> in Markdown, each line escaped, and stays a line inside the CSV cell's quotes", () => {
+    const header: InlineNode[][] = [[{ type: "text", value: "a\nb" }]];
+    const rows: InlineNode[][][] = [[[{ type: "strong", children: [{ type: "text", value: "1*\n2" }] }]]];
+    expect(tableToMarkdown(header, rows)).toBe("| a<br>b |\n| --- |\n| 1\\*<br>2 |");
+    expect(tableToCsv(header, rows)).toBe('"a\nb"\n"1*\n2"');
+  });
+
+  it("keeps a break that starts or ends a cell, and trims each line as a cell with no break was", () => {
+    const header: InlineNode[][] = [[{ type: "text", value: "\nleading" }], [{ type: "text", value: "trailing \n" }], [{ type: "text", value: "  plain  " }]];
+    const rows: InlineNode[][][] = [[[{ type: "text", value: " a \n b " }], [{ type: "text", value: "\n" }], [{ type: "text", value: "x" }]]];
+    expect(tableToMarkdown(header, rows)).toBe("| <br>leading | trailing<br> | plain |\n| --- | --- | --- |\n| a<br>b | <br> | x |");
+    expect(tableToCsv(header, rows)).toBe('"\nleading","trailing\n",plain\n"a\nb","\n",x');
+  });
+
+  it("preserves image alt line breaks when copying a broken-cell table", () => {
+    const [table] = parseMarkdown("| Shot | Note |\n| --- | --- |\n| ![A<br>B](missing.png) | ok |");
+    if (table?.type !== "table") throw new Error("no table");
+    const rows = table.rows.map((row) => row.map(tableCellBreaks));
+    expect(tableToMarkdown(table.header, rows)).toBe("| Shot | Note |\n| --- | --- |\n| A<br>B | ok |");
+    expect(tableToCsv(table.header, rows)).toBe('Shot,Note\n"A\nB",ok');
   });
 });
