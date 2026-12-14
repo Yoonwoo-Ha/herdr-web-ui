@@ -116,6 +116,34 @@ describe("parseMarkdown", () => {
     const [table] = parseMarkdown("| Name | Value |\n| --- | --- |\n| a | b |");
     expect(table).toMatchObject({ type: "table", header: [[{ value: "Name" }], [{ value: "Value" }]], rows: [[[{ value: "a" }], [{ value: "b" }]]] });
   });
+
+  it("splits on a pipe after an even run of backslashes", () => {
+    for (const count of [1, 2, 3, 4]) {
+      const slashes = "\\".repeat(count);
+      const [table] = parseMarkdown(`| left | right |\n| --- | --- |\n| path${slashes}| next |`);
+      const expected = count % 2 === 0 ? [`path${slashes}`, "next"] : [`path${slashes.slice(1)}| next`];
+      expect(table).toMatchObject({ rows: [expected.map((value) => [{ type: "text", value }])] });
+    }
+  });
+
+  it("keeps escaped pipes in table cells, including the last cell without an outer pipe", () => {
+    const [table] = parseMarkdown([
+      "| Pattern \\| alias | Result |",
+      "| --- | --- |",
+      "| `cat \\| sort` | sorted |",
+      "edge | ends with \\|",
+      "| | |",
+    ].join("\n"));
+    expect(table).toEqual({
+      type: "table",
+      header: [[{ type: "text", value: "Pattern | alias" }], [{ type: "text", value: "Result" }]],
+      rows: [
+        [[{ type: "code", value: "cat | sort" }], [{ type: "text", value: "sorted" }]],
+        [[{ type: "text", value: "edge" }], [{ type: "text", value: "ends with |" }]],
+        [[], []],
+      ],
+    });
+  });
 });
 
 describe("inline markdown", () => {
