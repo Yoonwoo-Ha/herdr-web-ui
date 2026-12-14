@@ -20,7 +20,7 @@ import { AccountlessRelayPanel, AccountRelayPanel, AddPcTabs, type CodeWays, typ
 import { removedPairingPcs, useRemovals } from "../lib/relay/removedPcs.ts";
 import { NoPcOnline } from "./NoPcOnline.tsx";
 import { ADD_PC_FROM_KEY } from "./MachineSidebar.tsx";
-import { canScanQr, OpenState, OtherWayButton, scanQr, useAddressOpen, useConnectScreen } from "./RelayAddPc.tsx";
+import { canScanQr, OpenState, OtherWayButton, useAddressOpen, useConnectScreen } from "./RelayAddPc.tsx";
 import { INSTALLER_COMMAND, PcApprovalWait, type PlainReason, PLUGIN_COMMANDS, RelayShellCardContent, TypedDigits, PairQrDialog } from "./RelayShellScreens.tsx";
 import { RelayStepFrame, type RelayStepBack } from "./RelayStepFrame.tsx";
 import { SheepMascot } from "./SheepMascot.tsx";
@@ -111,19 +111,18 @@ export function RelayShell(props: RelayShellProps) {
   const stateName = state.kind === "failed" ? state.failure : state.kind === "outdated" ? "pc-outdated" : state.kind === "forged" ? "identity-changed" : state.kind;
   // a code typed in the relay tab's own field is looked up there: the front page stays, its field holding what was typed,
   // through the lookup and a failure to correct, until the code finds its PC (the comparison) or is cancelled
-  const [inlineCode, setInlineCode] = useState(false);
+  const [inlineCode, setInlineCode] = useState<"active" | "cancelled" | null>(null);
   const codeLooking = state.kind === "code-entry" || state.kind === "code-looking";
   // it ends once the state leaves the code's own (the comparison went on to a pairing, or Cancel came back)
   const [lastKind, setLastKind] = useState(state.kind);
   if (state.kind !== lastKind) {
     setLastKind(state.kind);
-    if (inlineCode && codeKind(lastKind) && !codeKind(state.kind)) setInlineCode(false);
+    if (inlineCode !== null && codeKind(lastKind) && !codeKind(state.kind)) setInlineCode(null);
   }
-  const lookingHere = inlineCode && codeLooking;
-  // the front page as it was when such a lookup began, drawn on while it runs
+  const lookingHere = inlineCode === "active" && codeLooking;
   const [lastFront, setLastFront] = useState<RelayShellState | null>(front ? state : null);
   if (front && state !== lastFront) setLastFront(state);
-  const frontState = front ? state : lookingHere ? lastFront : null;
+  const frontState = front ? state : inlineCode !== null && codeLooking ? lastFront : null;
   const frontLike = frontState !== null;
   const devices = frontState?.kind === "list" ? frontState.devices : [];
   // this screen owns the one PC the phone app is asked to open: it outlives a pane, a tab or a resize, not the screen
@@ -131,7 +130,7 @@ export function RelayShell(props: RelayShellProps) {
   const scan = useAddressOpen("plain");
   const phone = usePhoneSaved(hasNativePlugin(SHELL));
   // the plain wait's QR way in: the phone app's scanner, else a code typed in (#16)
-  const qrOrCode = (code: () => void) => (): void => { if (canScanQr()) { scan.setError(null); scanQr(t, scan.scanned, scan.ifLive(code)); } else code(); };
+  const qrOrCode = (code: () => void) => (): void => { if (canScanQr()) scan.startScan(code); else code(); };
   // no PC on (#16): a launch that asked every saved PC heard none (Check again asks them again), or, signed in with
   // nothing saved here, none of the account's PCs is on (Check again is the sign-in's launch once more); the rows say Off
   const checkAgain = frontState === null || (frontState.kind !== "list" && frontState.kind !== "empty") ? undefined
@@ -169,7 +168,7 @@ export function RelayShell(props: RelayShellProps) {
   }, [offline, showingPcs, onCheckPcs]);
   // the code typed in the relay tab's own field has one owner, this screen: folding its field, its Cancel, the
   // comparison's Cancel, Add PC's Back, another tab or a sign-in each end it, and what its lookup answers later opens nothing
-  const endCode = (): void => { if (inlineCode) { setInlineCode(false); onCancel(); } };
+  const endCode = (): void => { if (inlineCode === "active") { setInlineCode("cancelled"); onCancel(); } };
   // Add a PC over My PCs has an entry of its own in the history: Back (the phone's, the browser's or its own) comes back to
   // the list, and the focus goes back to Add PC. Beside My PCs on a wide screen it is no step of its own; and a pairing
   // dialog open when the window narrows again stays the top of the history: Add PC's entry waits until it closes. The
@@ -197,16 +196,17 @@ export function RelayShell(props: RelayShellProps) {
   // signed in, a PC a code found is compared in the pairing dialog over the page; otherwise on a screen of its own, whose
   // Cancel comes back. A scanner that could not run opens the code screen (or the dialog) at once
   const dialog = account?.kind === "signed-in";
-  if (dialog && inlineCode && state.kind === "code-compare" && !addingPc) setAddingPc(true);
+  if (dialog && inlineCode === "active" && state.kind === "code-compare" && !addingPc) setAddingPc(true);
   const code: CodeWays = {
-    start: () => { if (dialog) setAddingPc(true); onCodeStart(); },
-    submit: (typed) => { setInlineCode(true); onCodeStart(); onCodeSubmit(typed); },
+    closed: listFocus,
+    start: () => { setInlineCode(null); if (dialog) setAddingPc(true); onCodeStart(); },
+    submit: (typed) => { setInlineCode("active"); onCodeStart(); onCodeSubmit(typed); },
     cancel: endCode,
     state: { active: lookingHere, looking: lookingHere && state.kind === "code-looking", failure: lookingHere && state.kind === "code-entry" ? state.failure : null },
   };
-  const relayPanel = account?.kind === "signed-in" ? <AccountRelayPanel key={listFocus} code={code} />
-    : account !== null ? <SignedOutRelayPanel key={listFocus} signIn={signIn} signingIn={account.kind === "signing-in"} code={code} />
-    : <AccountlessRelayPanel key={listFocus} code={code} />;
+  const relayPanel = account?.kind === "signed-in" ? <AccountRelayPanel code={code} />
+    : account !== null ? <SignedOutRelayPanel signIn={signIn} signingIn={account.kind === "signing-in"} code={code} />
+    : <AccountlessRelayPanel code={code} />;
   const chooseTab = (way: ConnectWay): void => { if (way !== "relay") endCode(); setAddTab(way); };
   // a sign-in that ended, said by the relay tab's sign-in: over My PCs on a phone, and on Add a PC's other tabs
   const signInEnded = account?.kind === "signed-out" ? account.error ?? account.notice ?? null : null;
@@ -249,7 +249,7 @@ export function RelayShell(props: RelayShellProps) {
         {addingPc && (
           <PairQrDialog state={state} onCodeStart={onCodeStart} onCodeSubmit={onCodeSubmit} onCodeMatch={onCodeMatch} onCancel={onCancel} onClose={() => {
             setAddingPc(false);
-            setInlineCode(false);
+            setInlineCode(null);
             queueMicrotask(() => { if (document.activeElement === null || document.activeElement === document.body) [...document.querySelectorAll<HTMLElement>('[data-action="add-pc"], [data-action="add-code"], [data-action="scan-qr"]')].find((el) => el.getClientRects().length > 0)?.focus({ preventScroll: true }); });
           }} />
         )}

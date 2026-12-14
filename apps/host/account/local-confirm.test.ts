@@ -136,7 +136,7 @@ test("R8: the desktop-owner channel is told every open act and answers only an o
 });
 
 /** A confirm listener whose peer is always this PC's user, unless a test says otherwise. */
-function listener(confirms: LocalConfirms, peerUid: (port: number, peer: number) => number | null = () => process.getuid!()) {
+function listener(confirms: LocalConfirms, peerUid: (port: number, peer: number) => ReturnType<typeof peerUidOnLinux> = () => process.getuid!()) {
   const dir = stateDir();
   const opened = openConfirmListener(confirms, { stateDir: dir, platform: "linux", peerUid });
   if (opened === null) throw new Error("The confirm listener did not open");
@@ -157,10 +157,53 @@ function answer(origin: string, id: string, form: Record<string, string>, header
 
 const linux = process.platform === "linux";
 
+const refresh = /<meta http-equiv="refresh" content="[1-9]">/i;
+
+test.if(linux)("the pending list retries a missed peer lookup without disclosing a request and checks the next peer again", async () => {
+  const { confirms } = clocked();
+  const own = process.getuid!();
+  let uid: number | null = own;
+  const { origin } = listener(confirms, (port, peer) => {
+    const end = (p: number) => `0100007F:${p.toString(16).padStart(4, "0").toUpperCase()}`;
+    return peerUidOnLinux(port, peer, () => uid === null ? TCP_HEADER : [TCP_HEADER, tcpRow(end(peer), end(port), uid)].join("\n"));
+  });
+  expect(await (await fetch(origin)).text()).toMatch(refresh);
+  const { id } = confirms.request(PHONE, SHOWN);
+  uid = null;
+  const missed = await fetch(origin);
+  const html = await missed.text();
+  expect(missed.status).toBe(403);
+  expect(html).not.toContain(id);
+  expect(html).not.toContain(SHOWN.title);
+  expect(html).not.toContain("nonce");
+  expect(html).toMatch(refresh);
+  uid = own + 1;
+  const other = await fetch(origin);
+  expect(other.status).toBe(403);
+  expect(await other.text()).not.toContain("refresh");
+  uid = own;
+  expect(await (await fetch(origin)).text()).toContain(`href="/confirm/${id}"`);
+});
+
+test.if(linux)("a missed peer lookup retries only the local list, never a form, answer, proxy or unrelated URL", async () => {
+  const { confirms } = clocked();
+  const { id } = confirms.request(PHONE, SHOWN);
+  const { origin } = listener(confirms, (port, peer) => peerUidOnLinux(port, peer, () => TCP_HEADER));
+  for (const response of [
+    await fetch(`${origin}/confirm/${id}`), await answer(origin, id, { nonce: "unknown", answer: "approve" }),
+    await fetch(origin, { method: "POST" }), await fetch(origin, { headers: { via: "proxy" } }),
+    await fetch(origin, { headers: { host: "localhost" } }), await fetch(`${origin}/unrelated`), await fetch(`${origin}/confirm/%`), await fetch(`${origin}/?other`),
+  ]) {
+    expect(response.status).toBe(403);
+    expect(response.headers.has("refresh")).toBe(false);
+    expect(await response.text()).not.toContain("refresh");
+  }
+  expect(confirms.isOpen(id)).toBe(true);
+});
+
 test.if(linux)("the pending list refreshes with or without a request, but the approval form and result stay put", async () => {
   const { confirms } = clocked();
   const { origin } = listener(confirms);
-  const refresh = /<meta http-equiv="refresh" content="[1-9]">/i;
   expect(await (await fetch(origin)).text()).toMatch(refresh);
   const { id } = confirms.request(PHONE, SHOWN);
   const pending = await (await fetch(origin)).text();
@@ -304,7 +347,7 @@ test("Q20: no listener opens where the system cannot name the peer's user", () =
 });
 
 test.if(linux)("Q20: on Linux the peer's user is read from the kernel's socket table", async () => {
-  let seen: number | null | undefined;
+  let seen: ReturnType<typeof peerUidOnLinux> | undefined;
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request, bun) {
     seen = peerUidOnLinux(server.port!, bun.requestIP(request)!.port);
     return new Response("ok");
@@ -312,7 +355,7 @@ test.if(linux)("Q20: on Linux the peer's user is read from the kernel's socket t
   ends.push(() => server.stop(true));
   await fetch(`http://127.0.0.1:${server.port}/`);
   expect(seen).toBe(process.getuid!());
-  expect(peerUidOnLinux(server.port!, 1)).toBeNull();
+  expect(peerUidOnLinux(server.port!, 1)).toBe("missing");
 });
 
 test.if(linux)("N6: the desktop-owner descriptor and its argument reach no child", async () => {
@@ -403,7 +446,7 @@ test("Q20: the peer's user is the one of the exact connection, not of another lo
     tcpRow(`0200007F:${peer.toString(16).toUpperCase()}`, `0100007F:${listener.toString(16).toUpperCase()}`, 2000),
     tcpRow(`0100007F:${peer.toString(16).toUpperCase()}`, `0100007F:${listener.toString(16).toUpperCase()}`, 1000)].join("\n");
   expect(peerUidOnLinux(listener, peer, () => table)).toBe(1000);
-  expect(peerUidOnLinux(listener, peer, () => [TCP_HEADER, tcpRow(`0200007F:${peer.toString(16).toUpperCase()}`, `0100007F:${listener.toString(16).toUpperCase()}`, 2000)].join("\n"))).toBeNull();
+  expect(peerUidOnLinux(listener, peer, () => [TCP_HEADER, tcpRow(`0200007F:${peer.toString(16).toUpperCase()}`, `0100007F:${listener.toString(16).toUpperCase()}`, 2000)].join("\n"))).toBe("missing");
 });
 
 test.if(linux)("Q20: the confirm page lets a browser's own form send its origin", async () => {
@@ -425,7 +468,7 @@ test("Q20: only an established connection names the peer, and two exact rows nam
   const remote = `0100007F:${hex(0x9c40)}`;
   const uid = (...rows: string[]) => peerUidOnLinux(0x9c40, 0xa000, () => [TCP_HEADER, ...rows].join("\n"));
   expect(uid(tcpRow(local, remote, 2000, "06"), tcpRow(local, remote, 1000))).toBe(1000);
-  expect(uid(tcpRow(local, remote, 1000, "06"))).toBeNull();
+  expect(uid(tcpRow(local, remote, 1000, "06"))).toBe("missing");
   expect(uid(tcpRow(local, remote, 1000), tcpRow(local, remote, 2000))).toBeNull();
 });
 
@@ -439,7 +482,9 @@ test("Q20: a read of the socket table that missed the live row, or showed it twi
     return { uid, count };
   };
   expect(reads([[], [row, row], [row]])).toEqual({ uid: 1000, count: 3 });
-  expect(reads([[], [], [], [row]])).toEqual({ uid: null, count: 3 });
+  expect(reads([[], [], [], [row]])).toEqual({ uid: "missing", count: 3 });
+  expect(reads([[row, row], [], []])).toEqual({ uid: null, count: 3 });
+  expect(peerUidOnLinux(0x9c40, 0xa000, () => { throw new Error("unreadable"); })).toBeNull();
   expect(reads([[other]])).toEqual({ uid: 1001, count: 1 });
   expect(reads([[row, other], [row]])).toEqual({ uid: null, count: 1 });
 });

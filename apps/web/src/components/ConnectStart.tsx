@@ -17,7 +17,7 @@ import { removedPairingPcs, useRemovals, type PcRemoval } from "../lib/relay/rem
 import { StartScreenAccountMenu } from "./AccountHead.tsx";
 import { followUnlessOffline, useOffline } from "../lib/useOffline.ts";
 import { NameTail } from "./AccountPcs.tsx";
-import { AddressForm, atDots, canScanQr, clearOutcome, offlineOpenText, OpenError, OpenStatus, OtherWayButton, scanQr, sshHandoff, TailscaleOff, tailscaleOn, useAddressOpen, Way, type AddressOpen, type SavedPc } from "./RelayAddPc.tsx";
+import { AddressForm, atDots, canScanQr, clearOutcome, offlineOpenText, OpenError, OpenStatus, OtherWayButton, sshHandoff, TailscaleOff, tailscaleOn, useAddressOpen, Way, type AddressOpen, type SavedPc } from "./RelayAddPc.tsx";
 import { codeFailureText, type TypedCodeFailure } from "./codeFailureText.ts";
 import { SheepMascot } from "./SheepMascot.tsx";
 import { nameTails, tailedName } from "../lib/pcNames.ts";
@@ -564,16 +564,21 @@ export function MyPcs({ devices, accountPcs = null, knownPcs, accountUnread = fa
 /** Scan a QR code, where the phone app can scan: what it read opens as a typed address would (`open`). */
 function ScanWay({ open, failed, disabled = false, onScan }: { readonly open: AddressOpen; readonly failed: (cause: unknown) => void; readonly disabled?: boolean; readonly onScan?: () => void }) {
   const t = useT();
-  return <Way icon={QrCode} title={t("Scan a QR code")} sub={t("The QR on the PC's screen")} action="scan-qr" disabled={disabled} onClick={() => { onScan?.(); open.setError(null); scanQr(t, open.scanned, open.ifLive(failed)); }} />;
+  return <Way icon={QrCode} title={t("Scan a QR code")} sub={t("The QR on the PC's screen")} action="scan-qr" disabled={disabled} onClick={() => { onScan?.(); open.startScan(failed); }} />;
 }
 
 function RelayPairingWays({ code, disabled = false }: { readonly code: CodeWays; readonly disabled?: boolean }) {
   const t = useT(), id = useId();
   const open = useAddressOpen("add");
   const [shown, setShown] = useState<"code" | "link" | null>(null);
+  const { dismiss } = open;
+  useEffect(() => {
+    dismiss();
+    setShown((field) => field === "link" ? null : field);
+  }, [code.closed, dismiss]);
   const toggle = (field: "code" | "link"): void => {
     if (code.state.active) code.cancel();
-    open.setError(null);
+    dismiss();
     setShown(shown === field ? null : field);
   };
   // the lookup this field started ended (a PC found, or Cancel): the field closes
@@ -614,6 +619,8 @@ function RelayPairingWays({ code, disabled = false }: { readonly code: CodeWays;
  * there until it finds its PC; `cancel` ends it (the connect screen owns it, and ends it too when the person leaves).
  */
 export interface CodeWays {
+  /** Each Back to My PCs clears the paste field and ends a scan, leaving an unfinished code in place. */
+  readonly closed: number;
   readonly start: () => void;
   readonly submit: (code: string) => void;
   readonly cancel: () => void;

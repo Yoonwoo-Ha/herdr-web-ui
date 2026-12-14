@@ -36,7 +36,7 @@ for (const pc of pcs) if (pc.failed) keepOpenFailure(pc.id, "pc-unresponsive");
 localStorage.setItem(REMOVED_PCS_KEY, JSON.stringify([{ server_id: id("d5a6"), account: null, why: "revoked", at: 0, name: "Old desk" }]));
 
 const phone = { pcs: [], recent: [], current: null, sshPort: null, read: true, reread: noop };
-const code: CodeWays = { start: noop, submit: noop, cancel: noop, state: { active: false, looking: false, failure: null } };
+const code: CodeWays = { closed: 0, start: noop, submit: noop, cancel: noop, state: { active: false, looking: false, failure: null } };
 
 function Fixture() {
   // RelayShell's WIDE_QUERY: past it the list stands beside Add PC

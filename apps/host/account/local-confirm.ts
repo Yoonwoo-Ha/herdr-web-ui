@@ -302,22 +302,25 @@ function heard(confirms: LocalConfirms, line: string): void {
  * again only asks the kernel again, and a row that is not there is never found.
  */
 const TABLE_READS = 3;
+type PeerUid = number | "missing" | null;
 
 /**
  * The uid that holds the client end of a TCP connection on loopback, from the kernel's socket table: the row whose
- * local port is the peer's and whose remote port is the listener's. Null when no read of the table finds it, and as
- * soon as one read shows rows on those ends that do not all name the same user: that read is an answer, nobody.
+ * local port is the peer's and whose remote port is the listener's. Only a row missing on every read can trigger
+ * a list refresh. An unreadable table or an ambiguous user gives null and stops the list.
  */
 export function peerUidOnLinux(listenerPort: number, peerPort: number,
-  readTable: () => string = () => readFileSync("/proc/net/tcp", "utf8")): number | null {
+  readTable: () => string = () => readFileSync("/proc/net/tcp", "utf8")): PeerUid {
+  let missing = true;
   for (let read = 0; read < TABLE_READS; read++) {
     let text: string;
     try { text = readTable(); } catch { return null; }
     const uids = peerRowUids(text, listenerPort, peerPort);
     if (uids.length === 1) return uids[0]!;
     if (new Set(uids).size > 1) return null;
+    if (uids.length > 0) missing = false;
   }
-  return null;
+  return missing ? "missing" : null;
 }
 
 /** 127.0.0.1 as /proc/net/tcp writes it, in host (little-endian) order. */
@@ -345,6 +348,7 @@ function peerRowUids(table: string, listenerPort: number, peerPort: number): (nu
   return uids;
 }
 
+const LIST_REFRESH = '<meta http-equiv="refresh" content="3">';
 const PAGE_HEADERS = {
   "content-type": "text/html; charset=utf-8",
   "cache-control": "no-store",
@@ -366,22 +370,23 @@ const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (character) => `&#
 export function openConfirmListener(confirms: LocalConfirms, options: {
   stateDir: string;
   platform?: NodeJS.Platform;
-  peerUid?: (listenerPort: number, peerPort: number) => number | null;
+  peerUid?: (listenerPort: number, peerPort: number) => PeerUid;
 }): { port: number; stop(): void } | null {
   const platform = options.platform ?? process.platform;
   const ownUid = process.getuid?.();
   if (platform !== "linux" || ownUid === undefined) return null;
   const peerUid = options.peerUid ?? peerUidOnLinux;
   const nonces = new Map<string, string>();
-  const refuse = (message: string) => new Response(`<!doctype html><title>Ovis</title><p>${escapeHtml(message)}</p>`, { status: 403, headers: PAGE_HEADERS });
+  const refuse = (message: string, retry = false) => new Response(`<!doctype html><title>Ovis</title>${retry ? LIST_REFRESH : ""}<p>${escapeHtml(message)}</p>`, { status: 403, headers: PAGE_HEADERS });
   const server = Bun.serve({
     hostname: "127.0.0.1", port: 0, maxRequestBodySize: 4096,
-    async fetch(request, bun) {
+    async fetch(request, bun): Promise<Response> {
       const port = server.port!;
       const origin = `http://127.0.0.1:${port}`;
       const peer = bun.requestIP(request);
       if (machineForwardingHeaders(request.headers) || request.headers.get("host") !== `127.0.0.1:${port}`) return refuse("Open this page on this PC itself.");
-      if (peer === null || peer.address !== "127.0.0.1" || peerUid(port, peer.port) !== ownUid) return refuse("Open this page as this PC's own user.");
+      const uid = peer?.address === "127.0.0.1" ? peerUid(port, peer.port) : null;
+      if (uid !== ownUid) return refuse("Open this page as this PC's own user.", uid === "missing" && request.method === "GET" && request.url === `${origin}/`);
       for (const [nonce, id] of nonces) if (!confirms.isOpen(id)) nonces.delete(nonce);
       const url = new URL(request.url);
       const id = /^\/confirm\/([0-9a-f]{32})$/.exec(url.pathname)?.[1];
@@ -440,7 +445,7 @@ export function openOnDesktop(url: string, env: NodeJS.ProcessEnv = process.env,
 
 function listPage(open: readonly OpenConfirm[]): string {
   const items = open.map((entry) => `<li><a href="/confirm/${entry.id}">${escapeHtml(entry.shown.title)}</a></li>`).join("");
-  return `<!doctype html><title>Ovis: confirm on this PC</title><meta http-equiv="refresh" content="3"><h1>Waiting for this PC</h1>${items === "" ? "<p>Nothing is waiting.</p>" : `<ul>${items}</ul>`}`;
+  return `<!doctype html><title>Ovis: confirm on this PC</title>${LIST_REFRESH}<h1>Waiting for this PC</h1>${items === "" ? "<p>Nothing is waiting.</p>" : `<ul>${items}</ul>`}`;
 }
 
 function confirmPage(open: OpenConfirm, nonce: string): string {
