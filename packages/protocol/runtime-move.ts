@@ -21,7 +21,7 @@ export type MoveNode = { pane: string } | { split: "right" | "down"; ratio: numb
  */
 export type MoveVerdict =
   | { kind: "resume"; agent: SessionHistoryAgent; session_id: string; argv: string[]; ended: boolean }
-  | { kind: "fresh"; agent: string }
+  | { kind: "fresh"; agent: string; session_id?: string }
   | { kind: "shell" }
   | { kind: "busy"; reason: "agent_working" | "agent_waiting" | "command_running"; agent: string | null; command: string | null }
   | { kind: "needs_you"; agent: string };

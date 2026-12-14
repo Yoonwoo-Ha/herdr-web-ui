@@ -136,6 +136,59 @@ describe("runMove", () => {
   });
 });
 
+describe("runMove, an agent read busy for a moment", () => {
+  it("waits for it to settle back and goes on", async () => {
+    const { world, source, destination, options } = fakes();
+    world.herdr.set("c", { agent: "codex", status: "working", session: null, shellInFront: false });
+    let looks = 0;
+    const journal = await runMove(stateDir(), PORT, "m1", plan, source, destination, { ...options, pause: async () => { if (++looks === 2) world.herdr.set("c", { agent: "codex", status: "idle", session: null, shellInFront: false }); } });
+    expect(journal.state).toBe("committed");
+    expect(world.calls).toContain("herdr exit c /quit");
+  });
+
+  it("names the pane and the check when it stays busy", async () => {
+    const { world, source, destination, options } = fakes();
+    world.herdr.set("c", { agent: "codex", status: "working", session: null, shellInFront: false });
+    const dir = stateDir();
+    const journal = await runMove(dir, PORT, "m1", plan, source, destination, options);
+    expect([journal.state, journal.reason, journal.detail]).toEqual(["rolled_back", "agent_busy", "c codex: herdr working"]);
+    expect(readJournal(dir, PORT)?.detail).toBe("c codex: herdr working");
+  });
+
+  it("aborts immediately when blocked or holding pending input, and aborts if a fresh pane starts a session", async () => {
+    const blocked = fakes();
+    blocked.world.herdr.set("c", { agent: "codex", status: "blocked", session: null, shellInFront: false });
+    let pauses = 0;
+    const j1 = await runMove(stateDir(), PORT, "m1", plan, blocked.source, blocked.destination, { ...blocked.options, pause: async () => { pauses++; } });
+    expect([j1.state, j1.reason, j1.detail, pauses]).toEqual(["rolled_back", "agent_busy", "c codex: herdr blocked", 0]);
+
+    const started = fakes();
+    started.world.herdr.set("c", { agent: "codex", status: "working", session: null, shellInFront: false });
+    let looks = 0;
+    const j2 = await runMove(stateDir(), PORT, "m1", plan, started.source, started.destination, {
+      ...started.options,
+      pause: async () => { if (++looks === 1) started.world.herdr.set("c", { agent: "codex", status: "idle", session: "new-s", shellInFront: false }); },
+    });
+    expect([j2.state, j2.reason]).toEqual(["rolled_back", "plan_changed"]);
+  });
+
+  it("allows a fresh pane whose planned session is unchanged, and aborts if its session changes", async () => {
+    const plannedFresh: MovePlan = {
+      ...plan,
+      panes: plan.panes.map((pane) => pane.pane_id === "c" ? { ...pane, verdict: { kind: "fresh", agent: "codex", session_id: "unlisted" } } : pane),
+    };
+    const same = fakes();
+    same.world.herdr.set("c", { agent: "codex", status: "idle", session: "unlisted", shellInFront: false });
+    const ok = await runMove(stateDir(), PORT, "m1", plannedFresh, same.source, same.destination, same.options);
+    expect([ok.state, ok.reason]).toEqual(["committed", undefined]);
+
+    const changed = fakes();
+    changed.world.herdr.set("c", { agent: "codex", status: "idle", session: "other", shellInFront: false });
+    const aborted = await runMove(stateDir(), PORT, "m2", plannedFresh, changed.source, changed.destination, changed.options);
+    expect([aborted.state, aborted.reason]).toEqual(["rolled_back", "plan_changed"]);
+  });
+});
+
 describe("runMove, a conversation that does not reopen", () => {
   it("does not switch when a started agent is not running its conversation, and puts herdr back", async () => {
     const { world, source, destination, options } = fakes({ notResumed: "s1" });

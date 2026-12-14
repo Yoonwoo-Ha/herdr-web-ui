@@ -106,7 +106,7 @@ async function verdictOf(pane: PaneInfo, facts: MoveFacts, claimed: Set<string>,
     const argv = claimed.has(key) ? null : await facts.findResume(agent, session.value, pane.cwd);
     if (argv) { claimed.add(key); return { kind: "resume", agent, session_id: session.value, argv, ended: false }; }
   }
-  return { kind: "fresh", agent };
+  return session?.value !== undefined ? { kind: "fresh", agent, session_id: session.value } : { kind: "fresh", agent };
 }
 
 export async function planMove(snapshot: SessionSnapshot, facts: MoveFacts): Promise<MovePlan> {

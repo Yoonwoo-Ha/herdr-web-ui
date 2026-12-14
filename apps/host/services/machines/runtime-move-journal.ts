@@ -17,6 +17,8 @@ export interface MoveJournal {
   id: string;
   state: Phase | "committed" | "done" | "rolled_back" | "interrupted";
   reason?: string;
+  /** which pane and which check stopped the move (reason alone names neither) */
+  detail?: string;
   /**
    * the agents ended in herdr: what a rollback puts back. `reopen`: the person asked to reopen it after an interruption,
    * written before its start (`claimed`, which stays when the start's answer was lost), then `started` or `failed: …`
@@ -57,7 +59,7 @@ const listOf = (value: unknown, is: (entry: Record<string, unknown>) => boolean)
 /** Every field the move's state reads, of the type it reads it as: anything else is no journal of this version's. */
 function isJournal(value: unknown): value is MoveJournal {
   return isRecord(value) && isText(value["id"]) && value["id"] !== "" && isText(value["state"]) && STATES.has(value["state"])
-    && optional(value["reason"], isText) && optional(value["core"], isText) && optional(value["source"], isText) && optional(value["uncleared"], (flag) => flag === true)
+    && optional(value["reason"], isText) && optional(value["detail"], isText) && optional(value["core"], isText) && optional(value["source"], isText) && optional(value["uncleared"], (flag) => flag === true)
     && listOf(value["ended"], (entry) => isText(entry["pane_id"]) && isText(entry["agent"]) && Array.isArray(entry["argv"]) && entry["argv"].every(isText)
       && (entry["session"] === null || isText(entry["session"])) && optional(entry["reopen"], isText))
     && listOf(value["left"], (entry) => isText(entry["pane_id"]) && isText(entry["agent"]) && isText(entry["why"]))

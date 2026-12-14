@@ -40,7 +40,12 @@ export interface MoveRunOptions {
   source?: string;
 }
 
-class MoveAbort extends Error {}
+class MoveAbort extends Error {
+  constructor(message: string, readonly detail?: string) { super(message); }
+}
+
+/** How many 500 ms looks a transient busy/unknown status report gets to settle back (about 2.5 s) */
+const BUSY_LOOKS = 5;
 
 const firstPane = (node: MoveNode): string => "pane" in node ? node.pane : firstPane(node.first);
 
@@ -81,21 +86,35 @@ async function runHeldMove(stateDir: string, port: JournalKey, id: string, plan:
       if (source === null) throw new MoveAbort("read_only");
       step("ending_agents", index, agents.length);
       const verdict = pane.verdict;
-      const now = await source.pane(pane.pane_id);
       // an agent that took work since the plan is not typed into; sendExit reads the agent, its
       // conversation and its input box once more as the last thing before the keys
-      if (!now || now.agent !== verdict.agent || (now.status !== "idle" && now.status !== "done") || source.holdsPending(pane.pane_id)) throw new MoveAbort("agent_busy");
-      // the conversation shown is the one ended: one switched to since would be reopened as the wrong one
-      if (verdict.kind === "resume" && now.session !== verdict.session_id) throw new MoveAbort("plan_changed");
+      // a pane read transiently working/unknown for a moment (a status flicker between turns) gets
+      // a brief window to settle back; blocked dialogs, pending Ovis input, or an agent change abort at once
+      const busyOf = (seen: Awaited<ReturnType<MoveSource["pane"]>>): { reason: string; transient: boolean } | null => !seen ? { reason: "gone", transient: false }
+        : seen.agent !== verdict.agent ? { reason: `agent ${seen.agent ?? "none"}`, transient: false }
+        : source.holdsPending(pane.pane_id) ? { reason: "held by Ovis (a queued message or a background task)", transient: false }
+        : seen.status !== "idle" && seen.status !== "done" ? { reason: `herdr ${seen.status}`, transient: seen.status === "working" || seen.status === "unknown" }
+        : null;
+      let now = await source.pane(pane.pane_id);
+      let busy = busyOf(now);
+      for (let look = 0; busy !== null && busy.transient && look < BUSY_LOOKS; look++) {
+        await pause(500);
+        now = await source.pane(pane.pane_id);
+        busy = busyOf(now);
+      }
+      if (busy !== null || !now) throw new MoveAbort("agent_busy", `${pane.pane_id} ${verdict.agent}: ${busy?.reason ?? "gone"}`);
+      // the conversation shown is the one ended: one switched to since (or started on a fresh pane) would be lost or reopened wrong
+      const expectedSession = verdict.kind === "resume" ? verdict.session_id : (verdict.session_id ?? null);
+      if (now.session !== expectedSession) throw new MoveAbort("plan_changed");
       // only into an input box read empty: unreadable is not empty
       if (await source.inputEmpty(pane.pane_id, verdict.agent) !== true) throw new MoveAbort("input_left");
       const command = EXIT_COMMANDS[verdict.agent];
       if (command === undefined) throw new MoveAbort("no_exit_command");
       journal.ended.push({ pane_id: pane.pane_id, agent: verdict.agent, argv: verdict.kind === "resume" ? verdict.argv : [verdict.agent], session: verdict.kind === "resume" ? verdict.session_id : null });
       save();
-      const exit = await source.sendExit(pane.pane_id, verdict.agent, verdict.kind === "resume" ? verdict.session_id : null, command);
+      const exit = await source.sendExit(pane.pane_id, verdict.agent, expectedSession, command);
       // refused, so nothing was typed: it was not ended and a rollback has nothing to put back there
-      if (exit !== "sent") { journal.ended.pop(); throw new MoveAbort(exit); }
+      if (exit !== "sent") { journal.ended.pop(); throw new MoveAbort(exit, `${pane.pane_id} ${verdict.agent}: exit refused`); }
       let gone = false;
       for (const deadline = clock() + exitMs; clock() < deadline;) {
         const after = await source.pane(pane.pane_id);
@@ -104,7 +123,7 @@ async function runHeldMove(stateDir: string, port: JournalKey, id: string, plan:
         if (after && after.agent === null && after.shellInFront === true) { gone = true; break; }
         // it took the command as work, or turned to a question: nothing more is typed into it
         // only while herdr still names it: a pane with no agent reports `unknown`, which is no work
-        if (after && after.agent !== null && after.status !== "idle" && after.status !== "done") throw new MoveAbort("agent_busy");
+        if (after && after.agent !== null && after.status !== "idle" && after.status !== "done") throw new MoveAbort("agent_busy", `${pane.pane_id} ${verdict.agent}: took the exit as work (herdr ${after.status})`);
         await pause(200);
       }
       if (!gone) throw new MoveAbort("agent_did_not_exit");
@@ -165,6 +184,7 @@ async function runHeldMove(stateDir: string, port: JournalKey, id: string, plan:
     }
   } catch (error) {
     journal.reason = error instanceof MoveAbort ? error.message : `failed: ${error instanceof Error ? error.message : String(error)}`;
+    if (error instanceof MoveAbort && error.detail !== undefined) journal.detail = error.detail;
     journal.state = "rolling_back";
     // a journal that cannot be written (the reason we are here, maybe) never stops the rollback
     try { save(); } catch {}

@@ -148,6 +148,7 @@ describe("planMove", () => {
       pane("second", { agent: "claude", agent_status: "idle", agent_session: session("claude", "listed") }),
     ]), facts);
     expect(plan.panes.map((entry) => entry.verdict.kind)).toEqual(["resume", "fresh"]);
+    expect(plan.panes[1]!.verdict).toEqual({ kind: "fresh", agent: "claude", session_id: "listed" });
     expect(plan.ready).toBe(true);
   });
 
