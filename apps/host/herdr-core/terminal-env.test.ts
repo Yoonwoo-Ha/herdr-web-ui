@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { coreEnvironment, lacksLoginEnv, coreStartEnv, envAfterCommand, forCore, loginTerminalEnv, terminalEnvFor, userTerminalEnv, withShellHook, withTerminalCommand, writeShellHooks } from "./terminal-env.ts";
+import { encodeFrame, FRAME_DATA, HcConnection, type HcTransport, makeFrameReader } from "../../../packages/hc/connection.ts";
 
 it("puts the desktop app's ovis command first on its terminals' PATH, once, and names it in full in OVIS_CLI", () => {
   const list = (...folders: string[]) => folders.join(delimiter);
@@ -388,3 +389,91 @@ it("asks a core that takes an environment on a restart, never its holder, which 
   expect(await coreEnvironment(restartable, async () => { throw new Error("no pid is read"); }, "linux")).toEqual({ PATH: "/usr/bin" });
   expect(calls).toEqual(["machine.exec"]);
 });
+
+it("caches a core's environment for the connection line, deduplicates concurrent reads, retries failures, and reads again after a reconnect or restart", async () => {
+  let hello = { version: "0.1.23", core: { id: "c1", name: "pc" }, methods: [], features: ["restart_environment"] };
+  let execs = 0;
+  let answer: { code: number; stdout: string } | "throw" = "throw";
+  let gate: PromiseWithResolvers<void> | null = null;
+  const hc = {
+    hello: async () => hello,
+    call: async (method: string) => {
+      if (method !== "machine.exec") throw new Error(`unexpected ${method}`);
+      execs++;
+      if (gate) await gate.promise;
+      if (answer === "throw") throw new Error("transient");
+      return { code: answer.code, timed_out: false, truncated: false, stdout: Buffer.from(answer.stdout).toString("base64") };
+    },
+  } as never;
+  // A failed read is never cached: both throws and non-zero exits retry on the next call.
+  expect(await coreEnvironment(hc, processEnvStub, "linux")).toBeNull();
+  answer = { code: 1, stdout: "NO_COLOR=1\0" };
+  expect(await coreEnvironment(hc, processEnvStub, "linux")).toBeNull();
+  expect(execs).toBe(2);
+  // Concurrent callers on the same connection line share one machine.exec, and later calls hit the cache.
+  gate = Promise.withResolvers<void>();
+  answer = { code: 0, stdout: "PATH=/usr/bin\0NO_COLOR=1\0" };
+  const first = coreEnvironment(hc, processEnvStub, "linux");
+  const second = coreEnvironment(hc, processEnvStub, "linux");
+  gate.resolve();
+  gate = null;
+  expect(await Promise.all([first, second])).toEqual([{ PATH: "/usr/bin", NO_COLOR: "1" }, { PATH: "/usr/bin", NO_COLOR: "1" }]);
+  expect(await coreEnvironment(hc, processEnvStub, "linux")).toEqual({ PATH: "/usr/bin", NO_COLOR: "1" });
+  expect(execs).toBe(3);
+  // A new connection line (reconnect or server.restart) produces a new hello object and invalidates the cache.
+  hello = { version: "0.1.23", core: { id: "c1", name: "pc" }, methods: [], features: ["restart_environment"] };
+  answer = { code: 0, stdout: "PATH=/usr/bin:/fresh\0" };
+  expect(await coreEnvironment(hc, processEnvStub, "linux")).toEqual({ PATH: "/usr/bin:/fresh" });
+  expect(await coreEnvironment(hc, processEnvStub, "linux")).toEqual({ PATH: "/usr/bin:/fresh" });
+  expect(execs).toBe(4);
+});
+
+it("drops the cached core environment when an HcConnection line closes and reconnects", async () => {
+  let generation = 0;
+  let execs = 0;
+  let dropLine: (() => void) | null = null;
+  let lineEnded = Promise.withResolvers<void>();
+  const hc = new HcConnection((): HcTransport => {
+    const gen = ++generation;
+    let controller!: ReadableStreamDefaultController<Uint8Array>;
+    let plain = true;
+    const exited = Promise.withResolvers<void>();
+    const onFrame = makeFrameReader((frame) => {
+      if (frame.channel !== 0 || frame.kind !== FRAME_DATA) return;
+      const msg = JSON.parse(new TextDecoder().decode(frame.payload)) as { id: number; method: string };
+      if (msg.method !== "machine.exec") throw new Error(`unexpected ${msg.method}`);
+      execs++;
+      const stdout = Buffer.from(`PATH=/usr/bin:/gen-${gen}\0`).toString("base64");
+      controller.enqueue(encodeFrame(0, FRAME_DATA, JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { code: 0, timed_out: false, truncated: false, stdout } })));
+    }, () => {});
+    const close = () => { try { controller.close(); } catch {} exited.resolve(); };
+    dropLine = close;
+    return {
+      readable: new ReadableStream({ start(c) { controller = c; } }),
+      exited: exited.promise,
+      kill: close,
+      write(bytes) {
+        if (!plain) { onFrame(bytes); return; }
+        plain = false;
+        controller.enqueue(new TextEncoder().encode(`${JSON.stringify({ id: 0, jsonrpc: "2.0", result: { generation: 1, framed: true, version: "0.1.23", core: { id: "c1", name: "pc" }, methods: ["machine.exec"], features: ["restart_environment"] } })}\n`));
+      },
+    };
+  }, { onEnd: () => lineEnded.resolve() });
+  try {
+    const env = terminalEnvFor(hc, { PATH: "/login" }, { PATH: "/starter" }, (conn) => coreEnvironment(conn, processEnvStub, "linux"));
+    expect(await env()).toEqual({ PATH: "/login:/usr/bin:/gen-1" });
+    expect(await env()).toEqual({ PATH: "/login:/usr/bin:/gen-1" });
+    expect(execs).toBe(1);
+    // Simulate hc server.restart dropping the hc connect line; next call reconnects and re-reads.
+    lineEnded = Promise.withResolvers<void>();
+    dropLine!();
+    await lineEnded.promise;
+    expect(await env()).toEqual({ PATH: "/login:/usr/bin:/gen-2" });
+    expect(await env()).toEqual({ PATH: "/login:/usr/bin:/gen-2" });
+    expect(execs).toBe(2);
+  } finally {
+    hc.close();
+  }
+});
+
+const processEnvStub = async (): Promise<Record<string, string> | null> => { throw new Error("no pid is read"); };

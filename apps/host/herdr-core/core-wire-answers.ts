@@ -10,13 +10,13 @@ import { foreignLayout, OVIS_LAYOUT_DOC, type PaneDirection } from "../../../pac
 import { AGENT_LABELS, isCmdProcess, isHermesInstalledLauncher, SHELL_AGENT_KINDS } from "../../../packages/hc/agent-identity.ts";
 import { AGENT_INPUT_DRAFT_MESSAGE } from "../../../packages/protocol/submit-outcome.ts";
 import { isRecord } from "../../../packages/hc/record.ts";
-import { agentInfoOf, agyPlanReview, coreHost, type FirstTurn, type SessionOf, type HcTerminal, hcKeyName, HERDR_PROTOCOL, keyBytes, LAYOUT_DOC, OTHER_WORKSPACE_ID, processInfoOf, runsCommandString, SPACE_LABEL, TAB_LABEL, WORKSPACE_NAME_LABEL } from "../../../packages/hc/snapshot.ts";
+import { agentInfoOf, agyPlanReview, coreHost, type FirstTurn, type SessionOf, type HcTerminal, hcKeyName, HERDR_PROTOCOL, keyBytes, LAYOUT_DOC, onOtherMachine, OTHER_WORKSPACE_ID, processInfoOf, runsCommandString, SPACE_LABEL, TAB_LABEL, WORKSPACE_NAME_LABEL } from "../../../packages/hc/snapshot.ts";
 import { restoreScreenSupported } from "./restore-screen.ts";
 import { AdapterError } from "../../../packages/hc/errors.ts";
 import { decided, type HandOff, handOverAs, handOverHeld, HerdrError, UNNAMED } from "../herdr/channel.ts";
 import { layoutCalls, LayoutStore, moveBesideEdit, newLayoutId, ownsLayout, ratioEdit, readCore, RESIZE_STEP, resizeEdit, swapEdit, zoomEdit } from "../../../packages/hc/layout-ops.ts";
 import { checkoutHolding, defaultCheckoutPath, factsOf, git, gitDirIdentity, labeledWorktree, realPath, type Checkout, type Repository, repositoryOf, type RepositoryReads, WORKTREE_LABEL, WorktreeError, worktreeFolder, worktreeLabel } from "../../../packages/hc/worktrees.ts";
-import type { PaneInfo, SessionSnapshot, WorkspaceWorktreeInfo } from "../../../packages/protocol/runtime-api.ts";
+import type { PaneInfo, PaneProcessInfo, SessionSnapshot, WorkspaceWorktreeInfo } from "../../../packages/protocol/runtime-api.ts";
 import type { WorktreeInfo } from "../../../packages/hc/worktree-info.ts";
 import type { HerdrWorkspaceWorktree } from "../../../packages/protocol/protocol.ts";
 import { lostAtHc, AGENT_COMMANDS, AGENT_START_MS, alternateScreenAt, CHECKOUT_FACTS_MS, CHECKOUT_FACTS_WAIT_MS, CONSOLE_HOSTS, cwdOf, DRAFT_HOLD_MS, envOf, herdrCode, moveLabel, namesAgent, PAINT_CLEAR, PAINT_MS, PAINT_START, paintedScreen, paneIdOf, type PanePlaces, REMOTE_CHECKOUT_FACTS_MS, shellName, startLine, startShellOf, windowsProgram } from "./core-wire-parts.ts";
@@ -110,7 +110,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
    * herdr's snapshot of the core, whether Ovis keeps its layout (ownsLayout), from one read of the
    * app's document, and the git folder identity behind each workspace's facts that git gave.
    */
-  type ReadResult = { shown: SessionSnapshot; own: boolean; gitIds: Map<string, string | null>; started: Map<string, string> };
+  type ReadResult = { shown: SessionSnapshot; own: boolean; gitIds: Map<string, string | null>; started: Map<string, string>; processInfos?: Record<string, PaneProcessInfo> };
   const readOnce = async (): Promise<ReadResult> => {
     const began = Date.now();
     const stamp = places.begin();
@@ -121,6 +121,11 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
         return options.codexSession && terminals.some(needsJob) ? terminals.map(withJob) : terminals;
       },
     });
+    const processInfos: Record<string, PaneProcessInfo> | undefined = options.otherMachine ? undefined : Object.fromEntries(
+      listed
+        .filter((entry) => entry.state === "live" && !onOtherMachine(entry.address) && !needsJob(entry) && !runsCommandString(entry.foreground))
+        .map((entry) => [entry.address, processInfoOf(entry, null)] as const),
+    );
     const gitIds = new Map<string, string | null>();
     const started = new Map(listed.map((terminal) => [terminal.address, terminal.cwd]));
     const homes = new Map<string, string>();
@@ -162,7 +167,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
       workspace.worktree = drawn;
     }));
     places.keep(stamp, shown.panes);
-    return { shown, own, gitIds, started };
+    return { shown, own, gitIds, started, ...(processInfos ? { processInfos } : {}) };
   };
   /**
    * Calls at once share a read of the core, but never one begun before they asked: a snapshot asked for after
@@ -444,7 +449,8 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
       return { version: hello.version, protocol: HERDR_PROTOCOL, capabilities: { direct_terminal_attach: true, runtime: "herdr-core", layout: { rename: own, split: arrange, move: own, arrange, worktrees: own && !options.otherMachine }, ...(restoreScreen ? { restore_screen: true } : {}) } };
     },
     async "session.snapshot"() {
-      return { snapshot: await snapshot() };
+      const { shown, processInfos } = await read();
+      return processInfos ? { snapshot: shown, process_infos: processInfos } : { snapshot: shown };
     },
     async "pane.get"(params) {
       return { pane: await paneOf(paneIdOf(params)) };

@@ -153,8 +153,22 @@ export async function ping(socketPath?: string, timeoutMs?: number): Promise<Her
   return { version: result.version, protocol: result.protocol, terminal_attach: attach, ...(attach ? {} : { terminal_mirror: true }), ...runtimeIdentity(result.capabilities) };
 }
 
+const snapshotProcessInfos = new WeakMap<PaneInfo, PaneProcessInfo>();
+
+/** Process info carried alongside a pane from the same `terminal.list` that built `sessionSnapshot()`. */
+export function snapshotProcessInfo(pane: PaneInfo): PaneProcessInfo | undefined {
+  return snapshotProcessInfos.get(pane);
+}
+
 export async function sessionSnapshot(socketPath?: string, timeoutMs?: number): Promise<SessionSnapshot> {
-  const result = await herdrRpc<{ snapshot: SessionSnapshot }>("session.snapshot", {}, socketPath, timeoutMs);
+  const result = await herdrRpc<{ snapshot: SessionSnapshot; process_infos?: Record<string, PaneProcessInfo> }>("session.snapshot", {}, socketPath, timeoutMs);
+  const infos = result.process_infos;
+  if (infos) {
+    for (const pane of result.snapshot.panes) {
+      const info = infos[pane.pane_id];
+      if (info) snapshotProcessInfos.set(pane, info);
+    }
+  }
   return result.snapshot;
 }
 

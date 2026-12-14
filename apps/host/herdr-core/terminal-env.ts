@@ -131,17 +131,39 @@ export function forCore(terminal: Env, core: SourceEnv): Env {
  * launchd's environment, its holder has the starter's), else of the core on Linux, where it has
  * the starter's too. A macOS core with no terminal yet has no holder, and its own process has
  * launchd's: there the core is asked to run `env` (coreExecEnv).
+ *
+ * Kept per hc connection line (`hello` identity): any core restart (including `server.restart`
+ * with a new `environment`) or reconnect drops the line and produces a new `hello`, invalidating
+ * the entry. Failed or null reads are never cached, and concurrent callers on the same line share
+ * one read.
  */
+const coreEnvCache = new WeakMap<object, { read: (pid: number) => Promise<Env | null>; platform: NodeJS.Platform; pending: Promise<Env | null> }>();
+
 export async function coreEnvironment(hc: Pick<HcConnection, "call" | "hello">, read: (pid: number) => Promise<Env | null> = processEnv, platform: NodeJS.Platform = process.platform): Promise<Env | null> {
   try {
-    // a core that takes an environment on a restart keeps its holder, whose own environment is then not the one its
-    // terminals get (live-verified, hc 0.1.23): the core is asked
-    if (platform !== "win32" && (await hc.hello()).features.includes(RESTART_ENVIRONMENT)) return await coreExecEnv(hc);
-    const status = await hc.call("server.status", {});
-    // only the current holder: one an update left draining has the old core's starter's environment
-    const pid = status.holder?.pid ?? status.holders.find((holder) => holder.current)?.pid ?? (platform === "darwin" ? null : status.pid);
-    return pid === null ? await coreExecEnv(hc) : await read(pid);
+    const hello = await hc.hello();
+    const cached = coreEnvCache.get(hello);
+    if (cached && cached.read === read && cached.platform === platform) return await cached.pending;
+    const pending = readCoreEnvironment(hc, hello, read, platform).then((env) => {
+      if (env === null && coreEnvCache.get(hello)?.pending === pending) coreEnvCache.delete(hello);
+      return env;
+    }, () => {
+      if (coreEnvCache.get(hello)?.pending === pending) coreEnvCache.delete(hello);
+      return null;
+    });
+    coreEnvCache.set(hello, { read, platform, pending });
+    return await pending;
   } catch { return null; }
+}
+
+async function readCoreEnvironment(hc: Pick<HcConnection, "call" | "hello">, hello: Awaited<ReturnType<HcConnection["hello"]>>, read: (pid: number) => Promise<Env | null>, platform: NodeJS.Platform): Promise<Env | null> {
+  // a core that takes an environment on a restart keeps its holder, whose own environment is then not the one its
+  // terminals get (live-verified, hc 0.1.23): the core is asked
+  if (platform !== "win32" && hello.features.includes(RESTART_ENVIRONMENT)) return await coreExecEnv(hc);
+  const status = await hc.call("server.status", {});
+  // only the current holder: one an update left draining has the old core's starter's environment
+  const pid = status.holder?.pid ?? status.holders.find((holder) => holder.current)?.pid ?? (platform === "darwin" ? null : status.pid);
+  return pid === null ? await coreExecEnv(hc) : await read(pid);
 }
 
 /**

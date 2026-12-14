@@ -26,6 +26,7 @@ import { inputLedger, ovisWriter, typingOf, inputController } from "../terminal/
 import { typingLeases } from "../terminal/typing-lease.ts";
 import type { LeaseServerFrame } from "../../../packages/protocol/typing-lease.ts";
 import { testGitEnv } from "../../../scripts/test-git.ts";
+import { omoPanes } from "../agents/omo/omo.ts";
 
 type Handler = (params: Record<string, unknown>) => unknown;
 
@@ -3586,5 +3587,39 @@ describe("herdr-core adapter, the typing lease's write gate", () => {
     ask("holder", (frame) => { if (frame.type === "lease-revoke") revokes++; });
     await paneSendText("t1", "own", socket, undefined, undefined, undefined, inputLedger.handOff("t1", typingOf("holder")));
     expect([cores[0]!.typed.map((write) => write.text), revokes]).toEqual([["own"], 0]);
+  });
+});
+
+describe("omoPanes process facts from terminal.list", () => {
+  it("reuses terminal.list foreground facts without calling terminal.get, and only asks terminal.get for sh -c jobs", async () => {
+    const home = mkdtempSync(join(tmpdir(), "ovis-omo-list-"));
+    const prevSocket = process.env["HERDR_SOCKET"];
+    try {
+      const listed = [
+        terminal("t1", { pid: 1001, cwd: home, foreground: { pid: 1001, name: "bash", argv: ["/bin/bash"], cwd: home } }),
+        terminal("t2", { pid: 1002, cwd: home, foreground: { pid: 1003, name: "node", argv: ["node", "/opt/omo-ai/bin/omo"], cwd: home } }),
+        terminal("t3", { pid: 1004, cwd: home, foreground: { pid: 1005, name: "sh", argv: ["/bin/sh", "-c", "sleep 1"], cwd: home } }),
+      ];
+      const { socket, cores } = await setup(listed, { "doc.get": () => ({ value: null, version: 1 }) });
+      process.env["HERDR_SOCKET"] = socket;
+      const snapshot = await sessionSnapshot(socket);
+      expect("process_infos" in snapshot).toBe(false);
+      for (const pane of snapshot.panes) expect("process_info" in pane).toBe(false);
+      const found = await omoPanes(snapshot.panes, home);
+      expect(found.has("t2")).toBe(true);
+      expect(found.has("t1")).toBe(false);
+      // t1 and t2 are answered directly from terminal.list; only t3 (`sh -c`) needs terminal.get + job inspection.
+      const gets = cores[0]!.calls.filter((call) => call.method === "terminal.get").map((call) => call.params["terminal"]);
+      expect(gets).toEqual(["t3"]);
+      // A pane cloned outside sessionSnapshot falls back to pane.process_info -> terminal.get.
+      const cloned = snapshot.panes.map((pane) => pane.pane_id === "t2" ? { ...pane } : pane);
+      expect((await omoPanes(cloned, home)).has("t2")).toBe(true);
+      const getsAfterClone = cores[0]!.calls.filter((call) => call.method === "terminal.get").map((call) => call.params["terminal"]);
+      expect(getsAfterClone).toEqual(["t3", "t2", "t3"]);
+    } finally {
+      if (prevSocket === undefined) delete process.env["HERDR_SOCKET"];
+      else process.env["HERDR_SOCKET"] = prevSocket;
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 });

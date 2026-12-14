@@ -4,7 +4,8 @@ import { directoryEntries } from "../../platform/directory-entries.ts";
 import { uptime } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
-import { paneProcessInfo } from "../../herdr/client.ts";
+import type { PaneProcessInfo } from "../../../../packages/protocol/runtime-api.ts";
+import { paneProcessInfo, snapshotProcessInfo } from "../../herdr/client.ts";
 import { recentProcessTable } from "../common/agent-processes.ts";
 import { processAlive, processStartedAt, processStartedAtAsync } from "../../platform/process-start.ts";
 import { descendantProcesses, type ProcessRow } from "../../platform/windows-processes.ts";
@@ -435,9 +436,9 @@ export function withOmoDescendants(info: ProcessInfo, rows: readonly ProcessRow[
   return omo.length === 0 ? info : { ...info, process_info: { ...info?.process_info, foreground_processes: [...foreground, ...omo] } };
 }
 
-export const processInfo = async (paneId: string): Promise<ProcessInfo> => {
+export const processInfo = async (paneId: string, known?: PaneProcessInfo): Promise<ProcessInfo> => {
   const [info, rows] = await Promise.all([
-    paneProcessInfo(paneId).then((process_info) => ({ process_info }), () => null),
+    known !== undefined ? Promise.resolve({ process_info: known }) : paneProcessInfo(paneId).then((process_info) => ({ process_info }), () => null),
     process.platform === "win32" ? recentProcessTable() : Promise.resolve([]),
   ]);
   return withOmoDescendants(info, rows, processAlive);
@@ -466,6 +467,37 @@ async function processStarts(infos: Iterable<ProcessInfo>): Promise<(pid: number
  * loop; `started` is the start its holder record was checked against, so a pid reused after the check is not taken
  * for it.
  */
+export type OmoForegroundSession =
+  | { state: "held"; pid: number; started: number | null; sessionId: string }
+  | { state: "ambiguous"; pid: number; started: number | null }
+  | { state: "none" };
+
+/**
+ * The OmO session owned right now by the live foreground process (preferring `prefer`, as
+ * `heldOmoProcess` does). Uses the live foreground list from `pane.process_info` (`terminal.get`)
+ * rather than the tracker's cached snapshot discovery, so a job switch or `/new`/`/resume` cannot
+ * pass an older holder's session for the process currently in front.
+ */
+export async function omoForegroundSession(
+  pane: HerdrPane,
+  foreground: readonly { pid: number; argv?: readonly string[] | null; cwd?: string | null }[],
+  home = userHome(),
+  prefer: number | null = null,
+): Promise<OmoForegroundSession> {
+  const processes: OmoForeground[] = foreground.map(({ pid, argv, cwd }) => ({ pid, ...(argv ? { argv: [...argv] } : {}), ...(cwd ? { cwd } : {}) }));
+  const startOf = await processStarts([{ process_info: { foreground_processes: processes } }]);
+  const inspect = (entry: OmoForeground) => {
+    const identity = omoProcessIdentity(entry, paneFallbackCwd(pane), home, processEnviron, startOf);
+    return identity?.held === true ? { entry, identity } : null;
+  };
+  const preferred = processes.find((entry) => entry.pid === prefer);
+  const matched = (preferred && inspect(preferred)) || processes.map(inspect).find((hit) => hit !== null) || null;
+  if (matched === null) return { state: "none" };
+  const ids = [...new Set(matched.identity.heldIds)];
+  if (ids.length !== 1) return { state: "ambiguous", pid: matched.entry.pid, started: startOf(matched.entry.pid) };
+  return { state: "held", pid: matched.entry.pid, started: startOf(matched.entry.pid), sessionId: ids[0]! };
+}
+
 export async function heldOmoProcess(
   pane: HerdrPane,
   foreground: readonly { pid: number; argv?: readonly string[] | null; cwd?: string | null }[],
@@ -633,7 +665,7 @@ export async function omoTranscriptForPane(paneId: string, cwd: string, panes: H
 
 export async function omoPanes(panes: HerdrPane[], home = userHome()): Promise<Map<string, { path: string | null; startedAt: number | null }>> {
   const candidates = panes;
-  const infos = new Map(await Promise.all(candidates.map(async (pane) => [pane.pane_id, await processInfo(pane.pane_id)] as const)));
+  const infos = new Map(await Promise.all(candidates.map(async (pane) => [pane.pane_id, await processInfo(pane.pane_id, snapshotProcessInfo(pane))] as const)));
   const startOf = await processStarts(infos.values());
   const resolved = candidates.map((pane) => resolvePaneRuntime(pane, infos.get(pane.pane_id) ?? null, home, processEnviron, startOf));
   const found = new Map<string, { path: string | null; startedAt: number | null }>();
