@@ -5,7 +5,8 @@ import { join } from "node:path";
 import type { PaneProcessInfo, SessionSnapshot } from "../../../../packages/protocol/runtime-api.ts";
 import type { HerdrRuntimeFacts } from "../../../../packages/protocol/machines.ts";
 import type { MoveEndPreviousOffer, MovePlanResponse } from "../../../../packages/protocol/runtime-move.ts";
-import type { MoveCoreLine, MovedTerminal } from "./runtime-move-previous.ts";
+import { encodeFrame, FRAME_DATA } from "../../../../packages/hc/connection.ts";
+import { hcPreviousMoveCore, lookAtCore, type MoveCoreLine, type MovedTerminal } from "./runtime-move-previous.ts";
 import { moveService, type MoveService } from "./runtime-move-service.ts";
 
 // After a move and a switch back to herdr, the terminals that move built still run on herdr-core:
@@ -383,4 +384,58 @@ it("refuses a second server's start while the first holds the lock, and a later 
   for (const each of [first, second]) each.service.cancel();
   shared.terminals.push(terminal("copy", "m1"));
   expect(await second.service.start(b.plan.revision)).toBe("previous_move_running");
+});
+
+it("still queries an explicit held core socket when the hc binary has vanished", async () => {
+  const root = mkdtempSync(join(tmpdir(), "ovis-runtime-move-held-"));
+  roots.push(root);
+  const socketPath = join(root, "held.sock");
+  let liveTerminals: MovedTerminal[] = [terminal("t-1", "import-1"), terminal("t-2", "import-1")];
+  const server = Bun.listen<{ buf: Buffer; framed: boolean }>({
+    unix: socketPath,
+    socket: {
+      open(socket) { socket.data = { buf: Buffer.alloc(0), framed: false }; },
+      data(socket, chunk) {
+        socket.data.buf = Buffer.concat([socket.data.buf, Buffer.from(chunk)]);
+        while (socket.data.buf.length > 0) {
+          if (!socket.data.framed) {
+            const nl = socket.data.buf.indexOf(10);
+            if (nl < 0) return;
+            const line = socket.data.buf.subarray(0, nl).toString("utf8");
+            socket.data.buf = socket.data.buf.subarray(nl + 1);
+            const req = JSON.parse(line) as { id: number };
+            socket.write(`${JSON.stringify({ jsonrpc: "2.0", id: req.id, result: { generation: 1, framed: true, version: "0.1.23", core: { id: "c1", name: "held" }, methods: ["terminal.list"], features: [] } })}\n`);
+            socket.data.framed = true;
+          } else {
+            if (socket.data.buf.length < 9) return;
+            const len = socket.data.buf.readUInt32LE(5);
+            if (socket.data.buf.length < 9 + len) return;
+            const payload = socket.data.buf.subarray(9, 9 + len).toString("utf8");
+            socket.data.buf = socket.data.buf.subarray(9 + len);
+            const req = JSON.parse(payload) as { id: number; method: string };
+            const result = req.method === "terminal.list" ? { terminals: liveTerminals } : {};
+            socket.write(encodeFrame(0, FRAME_DATA, Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: req.id, result }))));
+          }
+        }
+      },
+    },
+  });
+  const names = ["OVIS_HC_BIN", "HERDR_TEST_SESSION", "OVIS_HC_ENV", "HC_SOCKET", "HC_SESSION"] as const;
+  const before = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+  process.env["OVIS_HC_BIN"] = "/nonexistent/herdr-core";
+  process.env["HERDR_TEST_SESSION"] = "ovis-test-held-core";
+  for (const name of ["OVIS_HC_ENV", "HC_SOCKET", "HC_SESSION"] as const) delete process.env[name];
+  try {
+    const core = hcPreviousMoveCore();
+    const whileLive = await lookAtCore(core, socketPath);
+    expect(whileLive.state).toBe("left");
+    if (whileLive.state === "left") expect(whileLive.terminals.map((t) => t.address)).toEqual(["t-1", "t-2"]);
+    liveTerminals = [];
+    expect(await lookAtCore(core, socketPath)).toEqual({ state: "none" });
+    // without an explicit socket, a missing hc binary still reports no core
+    expect(await lookAtCore(core)).toEqual({ state: "none" });
+  } finally {
+    server.stop(true);
+    for (const name of names) { if (before[name] === undefined) delete process.env[name]; else process.env[name] = before[name]; }
+  }
 });
