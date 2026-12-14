@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { passingFolder, RecentDirectoryStore } from "./recent-directories.ts";
+import { openedFolders, passingFolder, RecentDirectoryStore } from "./recent-directories.ts";
 
 function fixture() {
   const data = new Map<string, string>();
@@ -102,5 +102,25 @@ describe("passingFolder", () => {
     for (const path of ["/home/me/app", "/home/me/tmpwork", "/srv/tmp-site", "/work/app-wt2", "C:/Users/me/projects/app", "/home/me/.herdr"]) {
       expect(passingFolder(path, ["/work/app-wt"])).toBe(false);
     }
+  });
+});
+
+describe("openedFolders", () => {
+  it("names the start folders of panes new since the last snapshot, not a known pane's cd or a helper's folder", () => {
+    const seen = new Set(["t1", "t2"]);
+    expect(openedFolders(seen, [
+      { pane_id: "t1", cwd: "/projects/alpha/src" },
+      { pane_id: "t2", cwd: "/projects/beta" },
+      { pane_id: "t3", cwd: "/projects/irophoto" },
+      { pane_id: "t4", cwd: "/projects/vaultsmith-wt/core", parent_pane_id: "t3" },
+      { pane_id: "t5", cwd: null },
+    ])).toEqual(["/projects/irophoto"]);
+  });
+
+  it("brings a pane-opened folder from the back of the list to the front", () => {
+    const { store } = fixture();
+    store.remember("local", ["/projects/alpha", "/projects/beta", "/projects/irophoto"]);
+    const panes = [{ pane_id: "t1", cwd: "/projects/alpha" }, { pane_id: "t9", cwd: "/projects/irophoto" }];
+    expect(store.remember("local", openedFolders(new Set(["t1"]), panes), true)).toEqual(["/projects/irophoto", "/projects/alpha", "/projects/beta"]);
   });
 });

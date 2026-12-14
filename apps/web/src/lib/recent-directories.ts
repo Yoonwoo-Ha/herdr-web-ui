@@ -20,6 +20,14 @@ export function passingFolder(path: string, worktrees: readonly string[] = []): 
   return worktrees.some((raw) => { const root = directoryPath(raw) ?? raw; return lexical === root || lexical.startsWith(`${root}/`); });
 }
 
+/**
+ * Start folders of the panes `seen` (the PC's last snapshot) did not hold: agents opened since, so their
+ * project counts as opened, while a later `cd` of a known pane does not. A helper is its agent's, not an open.
+ */
+export function openedFolders(seen: ReadonlySet<string>, panes: readonly { pane_id: string; cwd?: string | null; parent_pane_id?: string | null }[]): string[] {
+  return panes.flatMap((pane) => pane.cwd && !seen.has(pane.pane_id) && !pane.parent_pane_id ? [pane.cwd] : []);
+}
+
 type DirectoryStorage = Pick<Storage, "getItem" | "setItem">;
 
 function absoluteDirectories(values: readonly unknown[]): string[] {

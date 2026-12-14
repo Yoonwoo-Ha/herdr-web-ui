@@ -14,7 +14,8 @@ import { openPage, type Page } from "./page.fixture.ts";
 import type { ServerMessage } from "../../../../packages/protocol/protocol.ts";
 import { SettingsProvider } from "./settings.ts";
 import { CarrierDownError, getTransport, setTransport, type EventSourceLike } from "./transport.ts";
-import { sameData, useRosterEvents, useRosterLoader } from "./useMachineRoster.ts";
+import { recentDirectories } from "./recent-directories.ts";
+import { sameData, useRecentFolderMemory, useRosterEvents, useRosterLoader } from "./useMachineRoster.ts";
 import { expandMachineEvent, UNASKED_ROSTER_WIRE, wireMachineEvent } from "../../../../packages/protocol/compact-agents.ts";
 import { HerdrSocket } from "./ws.ts";
 
@@ -874,5 +875,87 @@ describe("sameData", () => {
     expect(sameData(machines, restored)).toBe(true);
     restored[0]!.snapshot!.agents[0]!.state_change_seq = 4;
     expect(sameData(machines, restored)).toBe(false);
+  });
+});
+
+describe("useRecentFolderMemory", () => {
+  it("does not promote panes from initial empty/hydrating snapshots or late cwd, promotes real new opens, and scopes seen IDs to herdr_lifetime", async () => {
+    const page = openPage();
+    try {
+      const machineId = "pc-recent-hydrate";
+      recentDirectories.remember(machineId, ["/older/one"], true);
+      const snap = (
+        workspaces: { workspace_id: string }[],
+        panes: { pane_id: string; workspace_id: string; cwd?: string | null }[],
+        herdr_lifetime = "life-1",
+      ): Machine[] => [{
+        ...local(),
+        id: machineId,
+        snapshot: {
+          version: "test", protocol: 22, herdr_lifetime,
+          workspaces: workspaces.map((w) => ({ ...w, label: w.workspace_id })),
+          tabs: [], layouts: [], agents: [],
+          panes: panes.map((p) => ({ tab_id: "t1", focused: false, revision: 1, ...p })),
+        } as unknown as NonNullable<Machine["snapshot"]>,
+      }];
+      function Harness({ machines }: { machines: Machine[] }) {
+        useRecentFolderMemory({ machines });
+        return null;
+      }
+      // 1. Cached empty snapshot on initial load -> baseline not initialized yet
+      await page.render(createElement(Harness, { machines: snap([], []) }));
+      expect(recentDirectories.read(machineId)).toEqual(["/older/one"]);
+      // 2. First real snapshot: ws-alpha present without its pane yet, p-null present with cwd: null, p-beta ready
+      await page.render(createElement(Harness, {
+        machines: snap(
+          [{ workspace_id: "ws-alpha" }, { workspace_id: "ws-beta" }],
+          [{ pane_id: "p-beta", workspace_id: "ws-beta", cwd: "/projects/beta" }, { pane_id: "p-null", workspace_id: "ws-beta", cwd: null }],
+        ),
+      }));
+      expect(recentDirectories.read(machineId)[0]).toBe("/older/one");
+      // 3. Hydration completes: ws-alpha's pane arrives & p-null's cwd fills in -> neither promotes ahead of /older/one
+      await page.render(createElement(Harness, {
+        machines: snap(
+          [{ workspace_id: "ws-alpha" }, { workspace_id: "ws-beta" }],
+          [
+            { pane_id: "p-alpha", workspace_id: "ws-alpha", cwd: "/projects/alpha" },
+            { pane_id: "p-beta", workspace_id: "ws-beta", cwd: "/projects/beta" },
+            { pane_id: "p-null", workspace_id: "ws-beta", cwd: "/projects/late" },
+          ],
+        ),
+      }));
+      expect(recentDirectories.read(machineId)[0]).toBe("/older/one");
+      // 4. Real newly opened pane -> promotes to front
+      await page.render(createElement(Harness, {
+        machines: snap(
+          [{ workspace_id: "ws-alpha" }, { workspace_id: "ws-beta" }],
+          [
+            { pane_id: "p-alpha", workspace_id: "ws-alpha", cwd: "/projects/alpha" },
+            { pane_id: "p-beta", workspace_id: "ws-beta", cwd: "/projects/beta" },
+            { pane_id: "p-null", workspace_id: "ws-beta", cwd: "/projects/late" },
+            { pane_id: "p-new", workspace_id: "ws-beta", cwd: "/projects/irophoto" },
+          ],
+        ),
+      }));
+      expect(recentDirectories.read(machineId)[0]).toBe("/projects/irophoto");
+      // 5. herdr restarts under a new herdr_lifetime reusing old pane ID "p-alpha" for /projects/reused
+      await page.render(createElement(Harness, {
+        machines: snap([{ workspace_id: "ws-1" }], [{ pane_id: "p-beta", workspace_id: "ws-1", cwd: "/projects/beta" }], "life-2"),
+      }));
+      expect(recentDirectories.read(machineId)[0]).toBe("/projects/irophoto");
+      await page.render(createElement(Harness, {
+        machines: snap(
+          [{ workspace_id: "ws-1" }],
+          [
+            { pane_id: "p-beta", workspace_id: "ws-1", cwd: "/projects/beta" },
+            { pane_id: "p-alpha", workspace_id: "ws-1", cwd: "/projects/reused" },
+          ],
+          "life-2",
+        ),
+      }));
+      expect(recentDirectories.read(machineId)[0]).toBe("/projects/reused");
+    } finally {
+      await page.close();
+    }
   });
 });

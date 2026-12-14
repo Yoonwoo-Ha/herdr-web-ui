@@ -5,7 +5,7 @@ import { useDesktopRoster } from "./account/useDesktopRoster.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { authenticate, fetchMachines, paneSessionsMoving, verifySourceBoot } from "./api.ts";
 import { observePaneSessions, paneSessionEvents } from "./liveSessions.ts";
-import { passingFolder, recentDirectories } from "./recent-directories.ts";
+import { openedFolders, passingFolder, recentDirectories } from "./recent-directories.ts";
 import { RosterStore, sameData } from "./rosterStore.ts";
 import { keepRosterFeed } from "./rosterFeed.ts";
 import { MachineSessionRegistry } from "./machineSession.ts";
@@ -79,15 +79,32 @@ export function useCloseSessionsWhenLocked(machineSessions: Pick<MachineSessionR
 }
 
 export function useRecentFolderMemory({ machines }: { machines: Machine[] }) {
+  // each PC's baseline per proven herdr lifetime: all pane IDs seen (even before cwd arrives) and any
+  // workspace present on the first snapshot before its panes loaded, so initial hydration promotes nothing
+  const seen = useRef(new Map<string, { lifetime: string | null; initialized: boolean; panes: Set<string>; hydratingWorkspaces: Set<string> }>());
   useEffect(() => {
     for (const machine of machines) {
       if (machine.state !== "connected" || !machine.snapshot) continue;
+      const lifetime = machine.snapshot.herdr_lifetime ?? null;
       const linked = machine.snapshot.workspaces.filter((workspace) => workspace.worktree?.is_linked_worktree);
       const inLinked = new Set(linked.map((workspace) => workspace.workspace_id));
       const worktrees = linked.map((workspace) => workspace.worktree!.checkout_path);
-      recentDirectories.remember(machine.id, machine.snapshot.panes
-        .filter((pane) => !pane.restore_error && !inLinked.has(pane.workspace_id) && !(pane.cwd && passingFolder(pane.cwd, worktrees)))
-        .map((pane) => pane.cwd).reverse());
+      const kept = machine.snapshot.panes
+        .filter((pane) => !pane.restore_error && !inLinked.has(pane.workspace_id) && !(pane.cwd && passingFolder(pane.cwd, worktrees)));
+      recentDirectories.remember(machine.id, kept.map((pane) => pane.cwd).reverse());
+      const previous = seen.current.get(machine.id);
+      const sameLifetime = previous !== undefined && (lifetime === null || previous.lifetime === null || previous.lifetime === lifetime);
+      const currentPanes = new Set(machine.snapshot.panes.map((pane) => pane.pane_id));
+      const paneWorkspaces = new Set(machine.snapshot.panes.map((pane) => pane.workspace_id));
+      if (sameLifetime && previous.initialized) {
+        const opened = kept.filter((pane) => !previous.hydratingWorkspaces.has(pane.workspace_id));
+        recentDirectories.remember(machine.id, openedFolders(previous.panes, opened), true);
+        const remainingHydrating = new Set([...previous.hydratingWorkspaces].filter((id) => !paneWorkspaces.has(id)));
+        seen.current.set(machine.id, { lifetime: lifetime ?? previous.lifetime, initialized: true, panes: currentPanes, hydratingWorkspaces: remainingHydrating });
+      } else {
+        const hydratingWorkspaces = new Set(machine.snapshot.workspaces.map((ws) => ws.workspace_id).filter((id) => !paneWorkspaces.has(id)));
+        seen.current.set(machine.id, { lifetime, initialized: currentPanes.size > 0, panes: currentPanes, hydratingWorkspaces });
+      }
     }
   }, [machines]);
 }
