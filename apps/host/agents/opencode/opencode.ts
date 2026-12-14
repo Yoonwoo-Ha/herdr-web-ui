@@ -218,13 +218,19 @@ function unwrap(body: string): string {
   return (match?.[2] ?? body).trim();
 }
 
+/** The prompt OpenCode displays before it expands files and skills for the model. */
+export function opencodePromptText(data: Row): string | null {
+  const display = text(record(data.metadata).displayText);
+  if (display !== null) return display;
+  const raw = text(data.text);
+  return raw === null ? null : opencodeSkillInvocation(raw);
+}
+
 export function opencodeRecord(id: string, type: string, data: Row, hasBlobRef?: (hash: string) => boolean): OpencodeRecord | null {
   const time = record(data.time);
   if (type === "user") {
     const images = rowImages(type, data, hasBlobRef).map((image, index): ConversationPart => ({ kind: "image", media_type: image.media_type, ref: `opencode:${id}:${index}` }));
-    const display = text(record(data.metadata).displayText);
-    const raw = text(data.text);
-    const prompt = display ?? (raw === null ? null : opencodeSkillInvocation(raw));
+    const prompt = opencodePromptText(data);
     const skills = (Array.isArray(data.skills) ? data.skills : []).map(record).flatMap((skill): ConversationPart[] => {
       const name = skillName(skill.name) ?? skillName(skill.id);
       return name === null ? [] : [{ kind: "skill", skill: { name, evidence: "instructions", status: "loaded" } }];
@@ -917,7 +923,9 @@ const adaptToolError1 = (value: unknown): unknown => typeof value === "string" &
 function adaptMessage1(message: Message1): { type: string; data: Row } | null {
   const role = message.data.role;
   if (role === "user") {
-    const prompt = message.parts.filter((part) => part.type === "text" && typeof part.text === "string").map((part) => part.text as string).join("\n");
+    // The 1.x TUI hides the synthetic text OpenCode adds when it expands file mentions.
+    const prompt = message.parts.filter((part) => part.type === "text" && part.synthetic !== true && typeof part.text === "string")
+      .map((part) => part.text as string).join("\n");
     // a picture pasted in the prompt is a `file` part: its 1.x `url` is the 2.x `uri` `rowImages` reads
     const files = message.parts.filter((part) => part.type === "file" && typeof part.url === "string")
       .map((part) => ({ type: "file", uri: part.url, mime: part.mime }));

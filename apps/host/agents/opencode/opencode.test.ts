@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 
 import * as herdr from "../../herdr/client.ts";
 import { forgetOpencodeRead, forgetOpencodeState, OPENCODE_ROW_SIZE, opencodeConversation, opencodeDatabasePath, opencodeFreshSession, opencodeImage, opencodeReadKey, opencodeRecord, opencodeSessionId, opencodeSessionsTitled, opencodeToolOutput, opencodeTurns, pageStart, type OpencodeAnswer, type RowMeta } from "./opencode.ts";
+import { HEAD_BYTES, listSessions } from "../../panes/session-history.ts";
 import type { ConversationPart, ConversationTurn } from "../../../../packages/protocol/protocol.ts";
 
 const root = mkdtempSync(join(tmpdir(), "herdr-opencode-store-"));
@@ -896,6 +897,22 @@ describe("what a page refers to", () => {
   });
 });
 
+it("previews the OpenCode 2 prompt shown in Chat when a file mention expands beyond the history preview", () => {
+  const s = store();
+  s.add("user", { text: "x".repeat(100_000), metadata: { displayText: "Review @notes.md" } });
+  expect(page(opencodeConversation(s.path, s.session)).turns[0]!.parts).toEqual([{ kind: "text", text: "Review @notes.md" }]);
+  const [row] = listSessions("opencode", root, { opencodeDb: s.path });
+  expect(row?.firstMessage).toBe("Review @notes.md");
+  expect(row?.resume?.argv).toEqual(["opencode", "--session", s.session]);
+
+  s.db.query("UPDATE session_message SET data = ? WHERE session_id = ?").run(
+    JSON.stringify({ text: "😀".repeat(HEAD_BYTES), metadata: { displayText: "Over the byte budget" } }), s.session,
+  );
+  const [oversized] = listSessions("opencode", root, { opencodeDb: s.path });
+  expect(oversized?.firstMessage).toBeNull();
+  expect(oversized?.resume?.argv).toEqual(row?.resume?.argv);
+});
+
 describe("an OpenCode 1.x session (session/message/part)", () => {
   it("reads a 1.x store, folding a prompt's steps into one answer, and names its model and usage", () => {
     const s = storeV1();
@@ -916,6 +933,17 @@ describe("an OpenCode 1.x session (session/message/part)", () => {
       { kind: "text", text: "done", phase: "final_answer" },
     ]);
     expect(answer.metadata).toEqual({ model: "deepseek-v4.1-flash", reasoning_effort: null, context: { used: 116, window: null } });
+  });
+
+  it("shows the user's own text in Chat and session history when OpenCode 1.x expands a file mention", () => {
+    const s = storeV1();
+    const id = s.message("user", {});
+    s.part(id, { type: "text", synthetic: true, text: "Called the Read tool with the following input: notes.txt" });
+    s.part(id, { type: "text", synthetic: true, text: "the contents of notes.txt" });
+    s.part(id, { type: "text", text: "Summarize @notes.txt" });
+
+    expect(page(opencodeConversation(s.path, s.session)).turns[0]!.parts).toEqual([{ kind: "text", text: "Summarize @notes.txt" }]);
+    expect(listSessions("opencode", root, { opencodeDb: s.path })[0]?.firstMessage).toBe("Summarize @notes.txt");
   });
 
   it("keeps a picture pasted in a 1.x prompt, and serves it by the ref the page gave it", () => {
