@@ -230,9 +230,11 @@ describe("Ovis's first start on herdr-core", () => {
     source: (release: string) => `binary=0; mkdir -p "$APP_DIR/.git"; printf '{\\n  "name": "ovis",\\n  "version": "%s"\\n}\\n' '${release}' >"$APP_DIR/package.json"; ref_not_moved() { :; }; running_code() { echo "$1"; }; install_native_helpers() { :; }; install_core`,
   };
 
-  it("hands the server OVIS_FIRST_RUNTIME on the start it makes itself, before any service is set up, from the first release that saves it", () => {
-    for (const [branch, call] of Object.entries(branches)) {
-      for (const [release, first] of [["0.5.16", ""], ["0.5.17", "herdr-core"], ["0.6.0", "herdr-core"]] as const) {
+  // one test per installer branch and release: each runs its own sandboxed installer, so a slow runner
+  // never puts all six runs under one test's time limit
+  for (const [branch, call] of Object.entries(branches)) {
+    for (const [release, first] of [["0.5.16", ""], ["0.5.17", "herdr-core"], ["0.6.0", "herdr-core"]] as const) {
+      it(`hands the server OVIS_FIRST_RUNTIME on the start it makes itself, before any service is set up, from the first release that saves it (${branch}, ${release})`, () => {
         const { home, env } = pc({ bun: recorder("bun"), systemctl: recorder("systemctl"), loginctl: recorder("loginctl", "echo Linger=no") });
         const result = sh(`os=linux; core=/stand-in/hc; ${call(release)}`, env);
         const calls = readFileSync(join(home, "calls"), "utf8").split("\n");
@@ -242,9 +244,9 @@ describe("Ovis's first start on herdr-core", () => {
           .toEqual({ branch, release, code: 0, first: true, startFirst: true });
         // a server that saves it is never told OVIS_RUNTIME; one from before gets it as main gave it
         expect({ branch, release, locked: readFileSync(join(home, ".config", "ovis", "env"), "utf8").includes("OVIS_RUNTIME=herdr-core") }).toEqual({ branch, release, locked: first === "" });
-      }
+      });
     }
-  });
+  }
 });
 
 describe("core_service", () => {
