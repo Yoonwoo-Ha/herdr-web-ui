@@ -77,4 +77,14 @@ describe("tableCopy, a cell's line break", () => {
     expect(tableToMarkdown(table.header, rows)).toBe("| Shot | Note |\n| --- | --- |\n| A<br>B | ok |");
     expect(tableToCsv(table.header, rows)).toBe('Shot,Note\n"A\nB",ok');
   });
+
+  it("collapses raw newlines in Preview tables when preserveBreaks is false while preserving nonbreaking spaces", () => {
+    const header: InlineNode[][] = [[{ type: "text", value: "Col" }]];
+    const rows: InlineNode[][][] = [
+      [[{ type: "text", value: "A\nB" }]],
+      [[{ type: "text", value: "  A\u00A0\u00A0B\nC  " }]],
+    ];
+    expect(tableToMarkdown(header, rows, false)).toBe("| Col |\n| --- |\n| A B |\n| A\u00A0\u00A0B C |");
+    expect(tableToCsv(header, rows, false)).toBe("Col\nA B\nA\u00A0\u00A0B C");
+  });
 });

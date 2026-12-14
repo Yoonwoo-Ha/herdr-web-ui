@@ -1240,6 +1240,79 @@ describe("a table cell's <br>", () => {
   it("normalizes image alt text alongside fallback while leaving code spans, math and escaped breaks as written", () => {
     expect(cell("![A<br>B](missing.png)")).toMatchObject([{ type: "image", alt: "A\nB" }]);
     expect(cell("![`a<br>b` $c<br>d$ e\\<br>f g<br>h](missing.png)")).toMatchObject([{ type: "image", alt: "`a<br>b` $c<br>d$ e\\<br>f g\nh" }]);
+    expect(cell("![**`a<br>b`** *$c<br>d$* ~~x<br>y `e<br>f`~~](missing.png)")).toMatchObject([
+      { type: "image", alt: "**`a<br>b`** *$c<br>d$* ~~x\ny `e<br>f`~~" },
+    ]);
+    expect(tableCellBreaks([{ type: "image", alt: "[a<br>b `c<br>d`](https://example.com)", src: "missing.png", fallback: [] }])).toMatchObject([
+      { type: "image", alt: "[a\nb `c<br>d`](https://example.com)" },
+    ]);
+  });
+
+  it("scopes cell line-break styling to chat tables and keeps leading breaks outside nowrap link leads", () => {
+    const languages = Object.getOwnPropertyDescriptor(navigator, "languages");
+    Object.defineProperty(navigator, "languages", { configurable: true, value: ["en"] });
+    let chatHtml: string;
+    let previewHtml: string;
+    try {
+      chatHtml = renderToStaticMarkup(createElement(SettingsProvider, {
+        children: createElement(Markdown, { children: "| h | i |\n| --- | --- |\n| [<br>Title](https://example.com) | x |" }),
+      }));
+      const blocks = parsePreviewMarkdown("| h | i |\n| --- | --- |\n| A&#10;B | x |");
+      previewHtml = renderToStaticMarkup(createElement(SettingsProvider, { children: createElement(ParsedMarkdown, { blocks }) }));
+    } finally {
+      if (languages) Object.defineProperty(navigator, "languages", languages);
+      else Reflect.deleteProperty(navigator, "languages");
+    }
+    expect(chatHtml).toContain('data-cell-breaks=""');
+    expect(previewHtml).not.toContain("data-cell-breaks");
+    expect(chatHtml).not.toContain('<span class="markdown-link-lead"><span class="markdown-link-icon is-web" aria-hidden="true">');
+    expect(chatHtml).toContain("<span>\nTitle</span>");
+  });
+
+  it("handles backslash parity consistently across escaped pipes, <br>, and inline formatting", () => {
+    const cases: [string, string][] = [
+      ["a<br>b", "a\nb"],
+      ["a\\<br>b", "a\\<br>b"],
+      ["a\\\\<br>b", "a\\\\\nb"],
+      ["a\\\\\\<br>b", "a\\\\\\<br>b"],
+      ["**a\\\\<br>b**", "a\\\\\nb"],
+    ];
+    for (const [input, expected] of cases) {
+      const nodes = cell(input);
+      const text = nodes[0]?.type === "strong" ? (nodes[0].children[0] as { value: string }).value : (nodes[0] as { value: string }).value;
+      expect(text).toBe(expected);
+    }
+  });
+
+  it("keeps ordered list numbering across a heading followed by an indented quote, and ignores non-ATX indented headings", () => {
+    const withQuote = parseMarkdown("1. first\n   ## Title ##\n   > quote\n1. second");
+    expect(withQuote).toHaveLength(1);
+    const list = withQuote[0] as ListBlock;
+    expect(list.type).toBe("list");
+    expect(list.items).toHaveLength(2);
+    expect(list.items[0]!.blocks).toMatchObject([
+      { type: "heading", level: 2, content: [{ type: "text", value: "Title" }] },
+      { type: "blockquote", blocks: [{ type: "paragraph", lines: [[{ type: "text", value: "quote" }]] }] },
+    ]);
+
+    const withOutdentedQuote = parseMarkdown("1. first\n   ## Title\n   > inside\n  > outside\n1. second");
+    expect(withOutdentedQuote).toHaveLength(3);
+    expect(withOutdentedQuote[0]).toMatchObject({
+      type: "list",
+      items: [{ blocks: [{ type: "heading", level: 2 }, { type: "blockquote", blocks: [{ type: "paragraph", lines: [[{ type: "text", value: "inside" }]] }] }] }],
+    });
+    expect(withOutdentedQuote[1]).toMatchObject({
+      type: "blockquote",
+      blocks: [{ type: "paragraph", lines: [[{ type: "text", value: "outside" }]] }],
+    });
+
+    // 4 spaces (after a 5-col marker) and tab+space are rejected by top-level ATX_HEADING, so they do not split the list
+    const fourSpaces = parseMarkdown("100. first\n    ## Not Top Heading\n101. second");
+    expect(fourSpaces).toHaveLength(1);
+    expect((fourSpaces[0] as ListBlock).items).toHaveLength(2);
+    const tabIndent = parseMarkdown("1. first\n \t## Not Top Heading\n2. second");
+    expect(tabIndent).toHaveLength(1);
+    expect((tabIndent[0] as ListBlock).items).toHaveLength(2);
   });
 
   it("scans long runs of spaces in linear time", () => {

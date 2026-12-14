@@ -1140,7 +1140,11 @@ ol.markdown-list {
   border-bottom: var(--hairline) solid color-mix(in srgb, var(--border) 65%, transparent);
   overflow-wrap: normal;
   text-align: left;
-  /* a cell's <br> is a newline in its text (packages/protocol/markdown.ts tableCellBreaks) */
+}
+
+/* a chat cell's <br> is a newline in its text (packages/protocol/markdown.ts tableCellBreaks); Preview tables stay single-line */
+.markdown[data-cell-breaks] th,
+.markdown[data-cell-breaks] td {
   white-space: pre-line;
 }
 

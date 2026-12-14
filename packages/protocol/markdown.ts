@@ -332,14 +332,18 @@ export function isTableSeparator(line: string): boolean {
   return columns.length >= 2 && columns.every((column) => /^:?-+:?$/.test(column.trim()));
 }
 
+function isEscaped(value: string, index: number, floor = 0): boolean {
+  let slash = index;
+  while (slash > floor && value[slash - 1] === "\\") slash -= 1;
+  return (index - slash) % 2 === 1;
+}
+
 function cells(line: string): string[] {
   const row = line.trim().replace(/^\|/, "");
   const result: string[] = [];
   let start = 0;
   for (let pipe = row.indexOf("|"); pipe >= 0; pipe = row.indexOf("|", pipe + 1)) {
-    let from = pipe;
-    while (from > start && row[from - 1] === "\\") from--;
-    if ((pipe - from) % 2 === 1) continue;
+    if (isEscaped(row, pipe, start)) continue;
     result.push(row.slice(start, pipe));
     start = pipe + 1;
   }
@@ -363,9 +367,7 @@ function breakLines(value: string): string {
   CELL_BREAK_TAG.lastIndex = 0;
   for (let match = CELL_BREAK_TAG.exec(value); match !== null; match = CELL_BREAK_TAG.exec(value)) {
     const tagStart = match.index;
-    let slash = tagStart;
-    while (slash > cursor && value[slash - 1] === "\\") slash -= 1;
-    if ((tagStart - slash) % 2 === 1) continue;
+    if (isEscaped(value, tagStart, cursor)) continue;
     let cutStart = tagStart;
     while (cutStart > cursor && (value[cutStart - 1] === " " || value[cutStart - 1] === "\t")) cutStart -= 1;
     let cutEnd = tagStart + match[0].length;
@@ -377,17 +379,28 @@ function breakLines(value: string): string {
   return cursor === 0 ? value : out + value.slice(cursor);
 }
 
-/** Normalize `<br>` in an image's alt text (used when copying a table) while leaving code spans, math and escaped tags as written. */
-function breakImageAlt(alt: string): string {
+/** Normalize `<br>` in an image's alt text (used when copying a table) while leaving code spans, math and escaped tags as written, including inside formatted alt text. */
+function breakImageAlt(alt: string, depth = 0): string {
   if (!alt.includes("<")) return alt;
+  if (depth > MAX_INLINE_DEPTH) return breakLines(alt);
   let out = "";
   let offset = 0;
   for (const match of inlineMarks(alt)) {
     const token = match[0];
-    if (!token.startsWith("`") && !token.startsWith("$") && !token.startsWith("\\(")) continue;
     const index = match.index ?? 0;
     if (index > offset) out += breakLines(alt.slice(offset, index));
-    out += token;
+    if (token.startsWith("`") || token.startsWith("$") || token.startsWith("\\(")
+      || token.startsWith(":codex-file-citation{") || token.startsWith("file:///")
+      || token.startsWith("<") || /^(?:https?:|www\.)/i.test(token)) {
+      out += token;
+    } else if (token.startsWith("[")) {
+      const close = token.indexOf("]");
+      out += close > 0 ? `[${breakImageAlt(token.slice(1, close), depth + 1)}${token.slice(close)}` : breakLines(token);
+    } else if (token.startsWith("**") || token.startsWith("__") || token.startsWith("~~")) {
+      out += `${token.slice(0, 2)}${breakImageAlt(token.slice(2, -2), depth + 1)}${token.slice(-2)}`;
+    } else {
+      out += `${token[0]}${breakImageAlt(token.slice(1, -1), depth + 1)}${token.at(-1)}`;
+    }
     offset = index + token.length;
   }
   return offset === 0 ? breakLines(alt) : out + breakLines(alt.slice(offset));
@@ -456,7 +469,7 @@ function listItem(text: string): ListItem {
   return { content: parseInline(task[2] ?? ""), checked: task[1] !== " " };
 }
 
-function parseList(lines: string[], start: number, visualizations = false): { block: ListBlock; next: number } {
+function parseList(lines: string[], start: number, visualizations = false, depth = 0, html = false): { block: ListBlock; next: number } {
   const first = listLine.exec(lineAt(lines, start));
   if (first === null) return { block: { type: "list", ordered: false, items: [] }, next: start + 1 };
   const baseIndent = (first[1] ?? "").length;
@@ -508,7 +521,7 @@ function parseList(lines: string[], start: number, visualizations = false): { bl
       }
       if (ahead < lines.length && sibling === null && indent >= baseIndent + 2 && !/^\s*```/.test(line)) {
         const item = block.items.at(-1)!;
-        if (indent < contentIndent && ATX_HEADING.test(line.slice(indent))) break;
+        if (indent < contentIndent && ATX_HEADING.test(line)) break;
         const heading = indent >= contentIndent ? parseHeading(line.slice(contentIndent)) : null;
         if (heading !== null) {
           (item.blocks ??= []).push(heading);
@@ -520,6 +533,19 @@ function parseList(lines: string[], start: number, visualizations = false): { bl
           // added to, not copied: an item of thousands of lines copies itself at every one
           item.content.push({ type: "text", value: " " });
           for (const node of parseInline(line.trim())) item.content.push(node);
+        } else if (/^\s*>/.test(line) && last.type !== "table" && indent >= contentIndent) {
+          const quoted: string[] = [];
+          let at = ahead;
+          while (at < lines.length && (/^\s*/.exec(lineAt(lines, at))?.[0].length ?? 0) >= contentIndent && /^\s*>/.test(lineAt(lines, at))) {
+            quoted.push(lineAt(lines, at++).replace(/^\s*>\s?/, ""));
+          }
+          item.blocks!.push({
+            type: "blockquote",
+            blocks: depth < MAX_QUOTE_DEPTH ? parseMarkdown(quoted.join("\n"), depth + 1, html, visualizations)
+              : [{ type: "paragraph", lines: quoted.map((quotedLine) => parseInline(quotedLine)) }],
+          });
+          index = at;
+          continue;
         } else {
           if (startsBlock(lines, ahead, false, visualizations)) break;
           if (last.type === "paragraph" && ahead === index) last.lines.push(parseInline(line.trim()));
@@ -535,7 +561,7 @@ function parseList(lines: string[], start: number, visualizations = false): { bl
     if ((match[1] ?? "").length >= baseIndent + 2) {
       const parent = block.items.at(-1);
       if (parent === undefined) break;
-      const nested = parseList(lines, index, visualizations);
+      const nested = parseList(lines, index, visualizations, depth, html);
       (parent.blocks ??= []).push(nested.block);
       index = nested.next;
       continue;
@@ -880,7 +906,7 @@ export function parseMarkdown(source: string, depth = 0, html = false, visualiza
     }
 
     if (listLine.test(line)) {
-      const parsed = parseList(lines, index, visualizations);
+      const parsed = parseList(lines, index, visualizations, depth, html);
       blocks.push(parsed.block);
       index = parsed.next;
       continue;

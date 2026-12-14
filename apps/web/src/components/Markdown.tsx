@@ -519,7 +519,7 @@ function TableBlock({ block }: { block: Extract<MarkdownBlock, { type: "table" }
   const header = useMemo(() => breaks ? block.header.map(tableCellBreaks) : block.header, [breaks, block.header]);
   const rows = useMemo(() => breaks ? block.rows.map((row) => row.map(tableCellBreaks)) : block.rows, [breaks, block.rows]);
   const copy = async (format: "md" | "csv"): Promise<void> => {
-    const text = format === "md" ? tableToMarkdown(header, rows) : tableToCsv(header, rows);
+    const text = format === "md" ? tableToMarkdown(header, rows, breaks) : tableToCsv(header, rows, breaks);
     const ok = await copyText(text);
     if (!ok) return;
     setCopied(format);
@@ -560,7 +560,7 @@ function leadingLinkPrefixLength(text: string): number {
 
 function ExternalLinkBody({ kind, nodes, standalone }: { kind: ExternalLinkKind; nodes: InlineNode[]; standalone: boolean }) {
   const first = nodes[0];
-  if (first !== undefined && first.type === "text" && first.value.length > 0) {
+  if (first !== undefined && first.type === "text" && first.value.length > 0 && !first.value.startsWith("\n")) {
     const cut = leadingLinkPrefixLength(first.value);
     const lead = first.value.slice(0, cut);
     const tail = first.value.slice(cut);
@@ -718,7 +718,7 @@ export const Markdown = memo(function Markdown({ children, className, html = fal
   return (
     <SkillMatcherContext.Provider value={skills ?? around}>
       <TableCellBreaksContext.Provider value={true}>
-      <div className={wrapperClass} data-streaming={animateStreaming ? "true" : undefined}>
+      <div className={wrapperClass} data-cell-breaks="" data-streaming={animateStreaming ? "true" : undefined}>
         {useIncremental ? (
           splitBlocks.map((blockSource, index) => (
             <SettledMarkdownBlock
