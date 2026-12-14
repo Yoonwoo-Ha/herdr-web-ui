@@ -31,6 +31,40 @@ test("web and file links keep their text and coordinates across a wrap", async (
   } finally { vt.dispose(); }
 });
 
+test("a complete URL on a wrapped line stays clickable after earlier rows have scrolled away", async () => {
+  const uri = "https://example.org/a";
+  const vt = await terminal(24, 2, "x".repeat(48) + "tail " + uri + " end");
+  try {
+    const rows = ghosttyRows(vt);
+    expect(rows.getLine(0)?.isWrapped).toBe(true);
+    const links = webLinkProvider(() => rows, () => {});
+    const expected = [{ text: uri, range: { start: { x: 6, y: 1 }, end: { x: 2, y: 2 } } }];
+    expect(ranges(await provided(links, 1))).toEqual(expected);
+    expect(ranges(await provided(links, 2))).toEqual(expected);
+  } finally { vt.dispose(); }
+});
+
+test("the bounded lookback maps a URL to the rows it actually read", async () => {
+  const uri = "https://example.org/a";
+  const vt = await terminal(32, 84, "x".repeat(32 * 80) + "tail " + uri + " end");
+  try {
+    const links = webLinkProvider(() => ghosttyRows(vt), () => {});
+    expect(ranges(await provided(links, 81))).toEqual([
+      { text: uri, range: { start: { x: 6, y: 81 }, end: { x: 26, y: 81 } } },
+    ]);
+  } finally { vt.dispose(); }
+});
+
+test("a URL-shaped suffix of a clipped word is not a new link", async () => {
+  const prefix = "https://example.net/".padEnd(32, "x");
+  const vt = await terminal(32, 2, prefix + "https://example.org/a".padEnd(32, " ") + "last");
+  try {
+    const rows = ghosttyRows(vt);
+    expect(rows.getLine(0)?.isWrapped).toBe(true);
+    expect(ranges(await provided(webLinkProvider(() => rows, () => {}), 1))).toEqual([]);
+  } finally { vt.dispose(); }
+});
+
 test("libghostty's OSC 8 hyperlinks are links over their cells that open their targets", async () => {
   const vt = await terminal(40, 8, LINKS);
   try {

@@ -33,7 +33,10 @@ function windowedLines(rows: ScreenRows, index: number): [string[], number] {
   const current = line.translateToString(true);
   if (line.isWrapped && current[0] !== " ") {
     let length = 0;
-    while ((line = rows.getLine(--top)) && length < WINDOW_CHARS) {
+    while (top > 0 && length < WINDOW_CHARS) {
+      line = rows.getLine(top - 1);
+      if (!line) break;
+      top--;
       const content = line.translateToString(true);
       length += content.length;
       lines.push(content);
@@ -86,10 +89,12 @@ export function webLinksAt(rows: ScreenRows, y: number, activate: (event: MouseE
   const search = new RegExp(pattern.source, `${pattern.flags.replace("g", "")}g`);
   const [lines, top] = windowedLines(rows, y - 1);
   const text = lines.join("");
+  // A wrapped row at the start of the window may begin in the middle of another URL.
+  const firstGap = rows.getLine(top)?.isWrapped ? text.search(/\s/) : 0;
   const links: ILink[] = [];
   for (let match = search.exec(text); match; match = search.exec(text)) {
     const uri = match[0];
-    if (!isUrl(uri)) continue;
+    if (firstGap < 0 || match.index < firstGap || !isUrl(uri)) continue;
     const [startY, startX] = mapIndex(rows, top, 0, match.index);
     const [endY, endX] = mapIndex(rows, startY, startX, uri.length);
     if (startY === -1 || startX === -1 || endY === -1 || endX === -1) continue;
