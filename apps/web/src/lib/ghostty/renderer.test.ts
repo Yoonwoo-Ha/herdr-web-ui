@@ -169,6 +169,12 @@ test("hides Kitty Unicode placeholders in the text layer while preserving column
   expect(html[1]).toContain("background:#112233");
 });
 
+test("a narrow glyph wider than its cell takes one cell, so the rest of its run stays on the grid", () => {
+  const cells = "\u23bf  Wrote ".split("").map((text) => ({ text, wide: false }));
+  const { html } = renderRows([[{ x: 2, fg: null, bg: null, flags: 0, cells }]]);
+  expect(html[0]).toBe('<span style="left:calc(var(--ghostty-cw)*2)"><span class="ghostty-cell">\u23bf</span>  Wrote </span>');
+});
+
 test("a placeholder under reverse video paints the background its neighbour of the same style paints", () => {
   const { html } = renderRows([[{ x: 0, fg: "#aabbcc", bg: "#112233", flags: STYLE_INVERSE, cells: [{ text: placeholder, wide: false }, { text: "x", wide: false }] }]]);
   const backgrounds = spans(html[0]!).map((span) => /background:([^;]*)/.exec(span.style)?.[1]);

@@ -223,6 +223,32 @@ await withDemoBrowser({ tempPrefix: "terminal-ghostty-demo-", afterTransport: `\
       assert.ok(Math.abs(zwj.column - 5) < 0.1, `core: the text after a ZWJ family starts at xterm's column 5 (${zwj.column})`);
     }
 
+    // Claude Code's ⎿ comes from a fallback face whose advance is not one cell: the rest of its run stays on the grid
+    await print(page, "  ⎿  Wrote \x1b[1m71\x1b[0m lines\r\n", "MISFIT");
+    await page.evaluate(() => document.fonts.ready);
+    await settled(page);
+    const misfit = await drawnWithGl(page) ? null : await page.evaluate(() => {
+      const layer = document.querySelector(".pane-frame.is-current .ghostty-layer")!;
+      const row = [...layer.querySelectorAll<HTMLElement>(".ghostty-row")].find((r) => r.textContent?.includes("Wrote 71"))!;
+      const cw = parseFloat(getComputedStyle(layer).getPropertyValue("--ghostty-cw"));
+      const column = (letter: string): number => {
+        const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const at = node.textContent!.indexOf(letter);
+          if (at < 0) continue;
+          const range = document.createRange();
+          range.setStart(node, at);
+          range.setEnd(node, at + 1);
+          return (range.getBoundingClientRect().left - layer.getBoundingClientRect().left) / cw;
+        }
+        return Number.NaN;
+      };
+      return { wrote: column("W"), bold: column("7") };
+    });
+    if (misfit) {
+      assert.ok(Math.abs(misfit.wrote - 5) < 0.1 && Math.abs(misfit.bold - 11) < 0.1, `core: the text after a ⎿ keeps its columns, Wrote at 5 and the bold 71 at 11 (${misfit.wrote}, ${misfit.bold})`);
+    }
+
     const cursorLeft = () => page.evaluate(() => parseFloat(document.querySelector<HTMLElement>(".pane-frame.is-current .ghostty-cursor")!.style.left));
     await page.evaluate(() => window.ghosttyFixture.print("ab"));
     await page.waitForFunction(() => parseFloat(document.querySelector<HTMLElement>(".pane-frame.is-current .ghostty-cursor")!.style.left) > 0);

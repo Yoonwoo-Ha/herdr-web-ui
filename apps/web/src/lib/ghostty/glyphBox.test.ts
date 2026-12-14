@@ -12,3 +12,10 @@ test("stretches narrow two-cell glyphs and leaves a full-width glyph alone", () 
   expect(glyphBox(cell, 12, 14, 8)).toEqual({ kind: "wide", scale: 1.2 / 1.1, stretch: 1.1 });
   expect(glyphBox(cell, 16, 14, 8)).toEqual({ kind: "wide", scale: 1, stretch: 1 });
 });
+
+test("boxes a narrow glyph from another face to its one cell, and leaves the grid's own glyphs in the run", () => {
+  expect(glyphBox({ text: "⎿", wide: false }, 13, 14, 7.8)).toEqual({ kind: "cell" });
+  expect(glyphBox({ text: "─", wide: false }, 7.82, 14, 7.8)).toBeNull();
+  expect(glyphBox({ text: "W", wide: false }, 13, 14, 7.8)).toBeNull();
+  expect(glyphBox({ text: "⎿", wide: false }, 0, 14, 7.8)).toBeNull();
+});

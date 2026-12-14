@@ -544,6 +544,7 @@
 .pane-terminal[data-native-scroll] .ghostty-edge { display: none; }
 .pane-terminal .ghostty-scroll-spacer { position: relative; width: 100%; pointer-events: none; }
 .pane-terminal .ghostty-images.is-above { z-index: 2; }
+.pane-terminal .ghostty-cell { display: inline-block; width: var(--ghostty-cw); letter-spacing: 0; text-decoration: inherit; }
 .pane-terminal .ghostty-wide { display: inline-block; width: calc(var(--ghostty-cw) * 2); text-align: center; letter-spacing: 0; text-decoration: inherit; }
 /* an inline-block takes no underline or strikethrough from the run around it: each asks for its own (terminalGlyphs.ts) */
 .pane-terminal .ghostty-fit { display: inline-block; text-decoration: inherit; }

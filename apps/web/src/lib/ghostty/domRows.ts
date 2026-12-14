@@ -1,6 +1,6 @@
 import { followLateFaces } from "../terminalGlyphs.ts";
 import { cellPaint, keepsGlyphColor } from "./cellPaint.ts";
-import { glyphBox, mayBePrivateUse } from "./glyphBox.ts";
+import { glyphBox, mayBePrivateUse, mayMisfit } from "./glyphBox.ts";
 import type { DrawnRun, RendererStyle } from "./renderer.ts";
 import type { RowSelection, TextLayer } from "./textLayer.ts";
 import { STYLE_BOLD, STYLE_ITALIC, STYLE_STRIKE, STYLE_UNDERLINE_MASK, type GhosttyColors, type GhosttyRun } from "./vt.ts";
@@ -85,7 +85,7 @@ export function createDomRows(
   });
   const fitBox = (cell: GhosttyRun["cells"][number], flags: number): ReturnType<typeof glyphBox> => {
     const { text: glyph, wide } = cell;
-    if (!wide && !mayBePrivateUse(glyph)) return null;
+    if (!wide && !mayBePrivateUse(glyph) && !mayMisfit(glyph)) return null;
     if (!asked.has(glyph)) {
       if (asked.size >= MEASURED_MAX) asked.clear();
       asked.add(glyph);
@@ -101,6 +101,9 @@ export function createDomRows(
       const styleAttr = own ? `transform:scaleX(${box.scaleX});transform-origin:0 0;${own}` : `transform:scaleX(${box.scaleX});transform-origin:0 0`;
       return `<span class="ghostty-icon${bold}"><span class="ghostty-fit${bold}" style="${styleAttr}">${escaped}</span></span>`;
     }
+    // a run's text is laid out by the font, its span alone placed on the grid: a glyph whose advance is not one cell is
+    // given exactly one, or every glyph after it in the run would sit off its cell
+    if (box.kind === "cell") return `<span class="ghostty-cell${bold}"${own ? ` style="${own}"` : ""}>${escaped}</span>`;
     if (box.kind === "icon") {
       const styleAttr = own ? `font-size:${box.fontSize}px;${own}` : `font-size:${box.fontSize}px`;
       return `<span class="ghostty-icon${bold}" style="${styleAttr}">${escaped}</span>`;
@@ -144,7 +147,7 @@ export function createDomRows(
     for (let i = 0; i < n; i++) {
       const cell = cells[i]!;
       const t = cell.text;
-      if (cell.wide || mayBePrivateUse(t) || (fgAdjusted && keepsGlyphColor(t))) {
+      if (cell.wide || mayBePrivateUse(t) || (fgAdjusted && keepsGlyphColor(t)) || (mayMisfit(t) && fitBox(cell, flags) !== null)) {
         needsComplex = true;
         break;
       }

@@ -9,15 +9,23 @@ export const mayBePrivateUse = (glyph: string): boolean => {
   if (c >= 0xd800) return PRIVATE_USE.test(glyph);
   return glyph.length > 1 && PRIVATE_USE.test(glyph);
 };
+/** a glyph that may come from a face other than the grid's own (a fallback font's ⎿), whose advance is then not one cell */
+export const mayMisfit = (glyph: string): boolean => glyph.charCodeAt(0) >= 0x80;
+/**
+ * How far a narrow glyph's advance may stray from its cell before the glyph is boxed to the cell. The grid's own glyphs
+ * stray by its rounding alone (a fraction of a pixel spread over the row's columns); anything more, repeated along a run,
+ * carries the rest of the run off the grid.
+ */
+const MISFIT_PX = 0.1;
 /** Powerline's separators run from the top of the row to the bottom: made smaller, a prompt's coloured segments would not join, so they are only narrowed */
 const POWERLINE = /^[\ue0b0-\ue0d7]$/u;
 
-type GlyphBox = { kind: "powerline"; scaleX: number } | { kind: "icon"; fontSize: number } | { kind: "wide"; scale: number; stretch: number };
+type GlyphBox = { kind: "powerline"; scaleX: number } | { kind: "icon"; fontSize: number } | { kind: "wide"; scale: number; stretch: number } | { kind: "cell" };
 
 /** Pre-computed glyph layout box (independent of inherited colour CSS, so fittedCell never runs twice per cell). */
 export function glyphBox({ text: glyph, wide }: GhosttyRun["cells"][number], width: number, size: number, cellW: number): GlyphBox | null {
   if (!wide) {
-    if (!oversizedIcon(glyph, width, cellW)) return null;
+    if (!oversizedIcon(glyph, width, cellW)) return mayMisfit(glyph) && width > 0 && Math.abs(width - cellW) > MISFIT_PX ? { kind: "cell" } : null;
     if (POWERLINE.test(glyph)) return { kind: "powerline", scaleX: cellW / width };
     return { kind: "icon", fontSize: size * iconScale([width], cellW) };
   }
