@@ -13,6 +13,7 @@ import { contentSecurityPolicy } from "../apps/host/routes/static.ts";
 import { appContext, installClock } from "./app-context.ts";
 import { buildDemoApp } from "./demo-build.ts";
 import { startRendererTiming } from "./repo-diff-task-timing.ts";
+import { partUnits } from "./script-parts.ts";
 import { sheetEntryLeft } from "./sheets-settled.ts";
 import { KO as KO_TEXT } from "../apps/web/src/lib/i18n.ko.ts";
 import { isolateGit, testGitEnv } from "./test-git.ts";
@@ -718,7 +719,8 @@ try {
   browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
   assert.match(browser.version(), /^\d+\./, "a browser launched");
 
-  for (const [width, theme] of [[1440, "dark"], [1440, "light"], [390, "dark"], [390, "light"]] as const) {
+  const part = partUnits();
+  for (const [width, theme] of part.own([[1440, "dark"], [1440, "light"], [390, "dark"], [390, "light"]] as const)) {
     const label = `${width}px ${theme}`;
     const phone = width === 390;
     const context = await appContext(browser, { viewport: { width, height: phone ? 844 : 900 }, deviceScaleFactor: phone ? 3 : 1, isMobile: phone, hasTouch: phone, colorScheme: theme });
@@ -1235,7 +1237,7 @@ try {
     await context.close();
   }
 
-  {
+  if (part.next()) {
     const context = await appContext(browser, { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, colorScheme: "dark" });
     await context.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ language: "ko", theme: "dark" })));
     const page = await context.newPage();
@@ -1248,7 +1250,7 @@ try {
     await context.close();
   }
 
-  {
+  if (part.next()) {
     const context = await appContext(browser, { viewport: { width: 1440, height: 900 } });
     await context.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", theme: "dark" })));
     const page = await context.newPage();
@@ -1275,7 +1277,7 @@ try {
     console.log("PASS a branch list still on its way is dropped when the reader switches PC");
   }
 
-  for (const width of [1440, 390] as const) {
+  for (const width of part.own([1440, 390] as const)) {
     const phone = width === 390;
     const context: BrowserContext = await appContext(browser, { viewport: { width, height: phone ? 844 : 900 }, deviceScaleFactor: phone ? 3 : 1, isMobile: phone, hasTouch: phone });
     await context.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", theme: "dark" })));
@@ -1329,7 +1331,7 @@ try {
     console.log(`PASS ${width}px: another pane, folder or PC starts the Branch scope over, and a list read for the target left behind is dropped`);
   }
 
-  {
+  if (part.next()) {
     const context = await appContext(browser, { viewport: { width: 1440, height: 900 } });
     await context.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", theme: "dark" })));
     const page = await context.newPage();
@@ -1348,7 +1350,7 @@ try {
     console.log("PASS a remote PC's changes and files read through its bridge");
   }
 
-  {
+  if (part.next()) {
     const app = join(root, "demo");
     await buildDemoApp(app);
     const index = join(app, "index.html");

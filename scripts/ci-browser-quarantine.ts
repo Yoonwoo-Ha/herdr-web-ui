@@ -13,7 +13,8 @@ export const QUARANTINE_MAX_DAYS = 30;
 
 export const QUARANTINE: Readonly<Record<string, QuarantineEntry>> = {
   // waits on #4131's design change, owned by another lane
-  "scripts/pane-mute-demo-regression.ts": { until: "2026-12-19", issue: 4131 },
+  "scripts/pane-mute-part1-demo-regression.ts": { until: "2026-12-19", issue: 4131 },
+  "scripts/pane-mute-part2-demo-regression.ts": { until: "2026-12-19", issue: 4131 },
   // #4357's reopened page that never showed .conn-live was stuck on "Loading Ovis": the service worker answered its
   // module preload, which was aborted (#4777); the relay panel's contexts now block the worker. The entry stays for the
   // script's other first-attempt failure on main since 2026-11-22: the relay's "Online." wait after Add this PC

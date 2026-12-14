@@ -7,6 +7,7 @@ import panes from "../apps/web/site/demo/fixtures/panes.json";
 import { composerFitDemo, draft, drawn, LONG_MODEL, measure, upload, type Case, type Draw } from "./composer-fit-harness.ts";
 import { openSettingsPage } from "./settings-page.ts";
 import { chromePath } from "./chrome-path.ts";
+import { partUnits } from "./script-parts.ts";
 
 /** Count the composer's height-measure body: scrollHeight reads on the hidden measure field, and
  *  the textarea's height writes. The body reads scrollHeight (a property, not a method) and never
@@ -116,14 +117,16 @@ const modelAndRingTaps = async (page: Page, what: string): Promise<void> => {
   assert.ok(model.bottom - model.top >= send.height - 0.5 && context.bottom - context.top >= send.height - 0.5, `${what}: each hit area is as tall as Send: ${JSON.stringify({ model, context, send })}`);
 };
 
-const repo = join(import.meta.dir, "..");
 const app = mkdtempSync(join(tmpdir(), "herdr-composer-fit-demo-"));
 try {
   const { server, withCard } = await composerFitDemo(app);
   try {
     const browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox"] });
     try {
-      await withCard(browser, 390, { agent: "claude", model: "claude-opus-5-5", status: "working" }, async (page) => {
+      const part = partUnits();
+      // whether this part runs the unit begun last: a unit's PASS line is printed only by the part that ran it
+      let own: boolean;
+      if (part.next()) await withCard(browser, 390, { agent: "claude", model: "claude-opus-5-5", status: "working" }, async (page) => {
         await page.evaluate(() => { (window as any).fitHoldSend = true; });
         await draft(page);
         await page.locator(".composer-send").click();
@@ -137,7 +140,8 @@ try {
       // coalesces the text-driven measure into a single requestAnimationFrame. The measure body reads
       // scrollHeight on the hidden measurement field (it never calls getBoundingClientRect on the
       // textarea), so the count is taken there, with the textarea's height write as a cross-check.
-      for (const width of [390, 1440]) await withCard(browser, width, { model: LONG_MODEL }, async (page) => {
+      own = part.next();
+      if (own) for (const width of [390, 1440]) await withCard(browser, width, { model: LONG_MODEL }, async (page) => {
         const box = page.getByRole("textbox", { name: "Message", exact: true });
         // start non-empty: the empty↔non-empty transition is a rare path (the placeholder dep) and is
         // measured synchronously by design, so the burst must be incremental typing
@@ -184,11 +188,12 @@ try {
         const after = await page.evaluate(() => (window as unknown as { fitMeasureCounts: { reads: number } }).fitMeasureCounts);
         assert.equal(after.reads, 2, `${width}px: a keystroke after the frame re-arms the coalesced measure`);
       });
-      console.log("PASS a keystroke burst is measured once per frame, its final height is a fresh measure, and the next keystroke re-arms");
+      if (own) console.log("PASS a keystroke burst is measured once per frame, its final height is a fresh measure, and the next keystroke re-arms");
 
       // The rare paths stay synchronous: a placeholder change (the empty box's suggestion) writes the
       // height in the commit's layout phase, before the next frame, not through the coalesced frame.
-      await withCard(browser, 390, { model: LONG_MODEL, suggestion: null }, async (page) => {
+      own = part.next();
+      if (own) await withCard(browser, 390, { model: LONG_MODEL, suggestion: null }, async (page) => {
         const box = page.getByRole("textbox", { name: "Message", exact: true });
         await box.fill("");
         await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
@@ -215,12 +220,13 @@ try {
         const sync = await page.evaluate(() => (window as unknown as { fitPlaceholderSync: number }).fitPlaceholderSync);
         assert.ok(sync >= 1, `a placeholder change writes the height synchronously, in the commit's layout phase: ${sync}`);
       });
-      console.log("PASS a placeholder change resizes the composer synchronously, not through the coalesced frame");
+      if (own) console.log("PASS a placeholder change resizes the composer synchronously, not through the coalesced frame");
 
       // A synchronous rare path drops a pending coalesced frame: the empty→non-empty transition changes
       // the placeholder dep, so the rare effect measures once and cancels the frame the text effect
       // scheduled. Without the cancel the frame would measure a second time.
-      await withCard(browser, 390, { model: LONG_MODEL }, async (page) => {
+      own = part.next();
+      if (own) await withCard(browser, 390, { model: LONG_MODEL }, async (page) => {
         const box = page.getByRole("textbox", { name: "Message", exact: true });
         await box.fill("");
         await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
@@ -235,14 +241,14 @@ try {
         const reads = await page.evaluate(() => (window as unknown as { fitMeasureCounts: { reads: number } }).fitMeasureCounts.reads);
         assert.equal(reads, 1, "the empty→non-empty rare path measures once and cancels the pending coalesced frame");
       });
-      console.log("PASS a synchronous rare path cancels the pending coalesced frame instead of measuring twice");
+      if (own) console.log("PASS a synchronous rare path cancels the pending coalesced frame instead of measuring twice");
 
       // plan mode is the one mode drawn: on a phone an icon named for it, on a desktop its name in words, whole in the row
       // at every width, with or without the plan chip, also with the chip's step in progress (which steps out where the
       // mode needs its room); every other mode draws nothing
       for (const width of [320, 360, 390, 800, 1280]) for (const chip of ["none", "idle", "step"] as const) for (const mode of ["plan", "default", "acceptEdits", "auto", "bypassPermissions", "dontAsk"]) {
         if (mode !== "plan" && (width !== 390 || chip !== "idle")) continue;
-        await withCard(browser, width, { agent: "claude", model: "claude-opus-5-5", status: "idle", pending: false, mode, noChip: chip === "none", step: chip === "step" }, async (page) => {
+        if (part.next()) await withCard(browser, width, { agent: "claude", model: "claude-opus-5-5", status: "idle", pending: false, mode, noChip: chip === "none", step: chip === "step" }, async (page) => {
           const what = `${mode} at ${width}px, plan chip ${chip}`;
           await page.waitForFunction((want) => (document.querySelector(".bg-tasks-toggle") !== null) === (want !== "none")
             && (want !== "step" || document.querySelector(".bg-tasks-current") !== null), chip, { timeout: 5_000 });
@@ -276,7 +282,7 @@ try {
       // on a phone: the chip gives way to it a step at a time (its step, its background part, its counts), then the pill's
       // own room, and only a name too long for the row alone wraps. Where both fit (a desktop) both stand whole
       for (const width of [320, 360, 390, 1440]) for (const model of ["omo", "claude-opus-5-5", "Gemini 4 Neon", "gpt-6.2-astra", LONG_MODEL]) {
-        await withCard(browser, width, { agent: "omo", model, status: "working", step: true }, async (page) => {
+        if (part.next()) await withCard(browser, width, { agent: "omo", model, status: "working", step: true }, async (page) => {
           const what = `${model} at ${width}px beside the plan chip's step and background count`;
           await page.locator(".bg-tasks-current").waitFor({ state: "attached" });
           // the fit answers a frame after the step is drawn: wait for the name to stand whole in the row, never a fixed time
@@ -306,7 +312,8 @@ try {
 
       // Typography is applied by SettingsProvider after the render. At this fixed card width,
       // the larger interface font must step effort out without needing a viewport resize.
-      await withCard(browser, 1075, { agent: "codex", model: LONG_MODEL }, async (page) => {
+      own = part.next();
+      if (own) await withCard(browser, 1075, { agent: "codex", model: LONG_MODEL }, async (page) => {
         const before = await measure(page);
         assert.equal(before.draw, "full");
         assert.equal(before.model?.clipped, false);
@@ -329,11 +336,12 @@ try {
         assert.equal(restored.draw, "full", "shrinking the interface font restores the effort label");
         assert.equal(restored.effort?.clipped, false);
       });
-      console.log("PASS live interface typography changes refit status labels at a fixed card width");
+      if (own) console.log("PASS live interface typography changes refit status labels at a fixed card width");
 
       // the mic, which never gives way, keeps the row short: as it narrows at a 15px interface font the name is never cut,
       // the rest gives way to it step by step and never comes back while the row only narrows
-      await withCard(browser, 330, { agent: "claude", model: "claude-opus-5-5", status: "idle", pending: false, uiFontSize: 15, mic: true }, async (page) => {
+      own = part.next();
+      if (own) await withCard(browser, 330, { agent: "claude", model: "claude-opus-5-5", status: "idle", pending: false, uiFontSize: 15, mic: true }, async (page) => {
         const order: Draw[] = ["full", "no-effort", "tight", "wrap"];
         const draws: Draw[] = [];
         for (let width = 330; width >= 304; width -= 2) {
@@ -346,14 +354,15 @@ try {
         assert.ok(draws.every((draw, index) => index === 0 || order.indexOf(draw) >= order.indexOf(draws[index - 1]!)) && draws.at(-1) !== "full",
           `the row gives way to the name in order as it narrows: ${draws.join(", ")}`);
       });
-      console.log("PASS a narrowing row gives way to the model's name in order and never cuts it");
+      if (own) console.log("PASS a narrowing row gives way to the model's name in order and never cuts it");
 
-      for (const width of [390, 1440]) await withCard(browser, width, { model: LONG_MODEL }, async (page) => {
+      own = part.next();
+      if (own) for (const width of [390, 1440]) await withCard(browser, width, { model: LONG_MODEL }, async (page) => {
         const box = page.getByRole("textbox", { name: "Message", exact: true });
         await box.fill("Keep the draft at its insertion point.\n".repeat(80));
         await upload(page);
         await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
-        const before = await box.evaluate((node) => {
+        const before = await box.evaluate((node: HTMLTextAreaElement) => {
           node.focus(); node.setSelectionRange(600, 600); node.scrollTop = 300;
           return { value: node.value, start: node.selectionStart, end: node.selectionEnd, scroll: node.scrollTop, height: node.getBoundingClientRect().height, top: node.getBoundingClientRect().top, offsetTop: node.offsetTop };
         });
@@ -382,20 +391,21 @@ try {
         await page.waitForFunction(() => document.querySelector(".composer-reasoning-short")?.textContent === "high", undefined, { timeout: 5_000 });
         const samples = await page.evaluate(() => (window as unknown as { draftTopSamples: number[] }).draftTopSamples);
         assert.ok(samples.every((top) => Math.abs(top - before.top) <= 1), `${width}px: streaming context updates never move the focused textarea during status fitting: ${before.top} -> ${samples.join(", ")}`);
-        const after = await box.evaluate((node) => ({ value: node.value, start: node.selectionStart, end: node.selectionEnd, scroll: node.scrollTop, height: node.getBoundingClientRect().height, top: node.getBoundingClientRect().top, offsetTop: node.offsetTop }));
+        const after = await box.evaluate((node: HTMLTextAreaElement) => ({ value: node.value, start: node.selectionStart, end: node.selectionEnd, scroll: node.scrollTop, height: node.getBoundingClientRect().height, top: node.getBoundingClientRect().top, offsetTop: node.offsetTop }));
         assert.deepEqual(after, before);
       });
-      console.log("PASS streaming context updates preserve draft geometry and selection while an upload hint is visible");
+      if (own) console.log("PASS streaming context updates preserve draft geometry and selection while an upload hint is visible");
 
-      for (const width of [390, 1440]) await withCard(browser, width, { model: LONG_MODEL, suggestion: null }, async (page) => {
+      own = part.next();
+      if (own) for (const width of [390, 1440]) await withCard(browser, width, { model: LONG_MODEL, suggestion: null }, async (page) => {
         const box = page.getByRole("textbox", { name: "Message", exact: true });
         await box.fill(Array.from({ length: 80 }, (_, i) => `Draft line ${i}: keep this text while the agent works.`).join("\n"));
-        await box.evaluate((node) => {
+        await box.evaluate((node: HTMLTextAreaElement) => {
           node.focus();
           node.setSelectionRange(Math.floor(node.value.length / 2), Math.floor(node.value.length / 2));
           node.scrollTop = Math.floor((node.scrollHeight - node.clientHeight) / 2);
         });
-        const snapshot = () => box.evaluate((node) => ({ value: node.value, start: node.selectionStart, end: node.selectionEnd, scroll: node.scrollTop, height: node.getBoundingClientRect().height, top: node.getBoundingClientRect().top, offsetTop: node.offsetTop, focused: document.activeElement === node }));
+        const snapshot = () => box.evaluate((node: HTMLTextAreaElement) => ({ value: node.value, start: node.selectionStart, end: node.selectionEnd, scroll: node.scrollTop, height: node.getBoundingClientRect().height, top: node.getBoundingClientRect().top, offsetTop: node.offsetTop, focused: document.activeElement === node }));
         const before = await snapshot();
         // Record the real DOM geometry at height writes as well as after the update. Reading
         // scrollHeight in auto-sizing forces this intermediate layout before the next paint;
@@ -416,9 +426,9 @@ try {
         assert.ok(heightSamples.every((height) => Math.abs(height - before.height) <= 1), `${width}px: an agent prompt update never collapses the populated textarea: ${before.height} -> ${heightSamples.join(", ")}`);
         assert.deepEqual(await snapshot(), before, `${width}px: an agent prompt update preserves the focused draft's geometry, scroll and selection`);
       });
-      console.log("PASS prompt updates preserve a focused, internally scrolled draft and its mid-text caret at 390 and 1440px");
+      if (own) console.log("PASS prompt updates preserve a focused, internally scrolled draft and its mid-text caret at 390 and 1440px");
 
-      for (const agent of ["claude", "codex"] as const) for (const width of [350, 390, 800, 1440]) for (const mic of [false, true]) await withCard(browser, width, { agent, model: "gpt-5.6", mic }, async (page) => {
+      for (const agent of ["claude", "codex"] as const) for (const width of [350, 390, 800, 1440]) for (const mic of [false, true]) if (part.next()) await withCard(browser, width, { agent, model: "gpt-5.6", mic }, async (page) => {
         const rest = await measure(page);
         assert.ok(rest.stop && !rest.send && !rest.sendOptions && !rest.queue, JSON.stringify(rest));
         assert.equal(await page.locator(".composer-context").evaluate((node, desktop) => node.getAttribute("title")?.includes("%") === true && (desktop
@@ -459,7 +469,7 @@ try {
         assert.equal((await measure(page)).stop, true);
       });
       // the narrowest phone, beside the mic (which never gives way): the model's name stands whole and the ring beside Send
-      await withCard(browser, 320, { model: LONG_MODEL, mic: true }, async (page) => {
+      if (part.next()) await withCard(browser, 320, { model: LONG_MODEL, mic: true }, async (page) => {
         await draft(page);
         await drawn(page, (await measure(page)).draw as Draw, "320px with the mic");
         await ringTap(page, "320px");
@@ -467,20 +477,22 @@ try {
       console.log("PASS a tap opens a phone's context ring over its row and inside the card at 320, 350 and 390px, and a tap outside it only closes it");
       // an agent that lists its models (a Codex Ovis started): the name is then a button, next to the ring. The Flip's
       // cover screen is the shortest of the three
-      for (const [width, height] of [[390, 844], [360, 800], [360, 374]] as const) await withCard(browser, width, { agent: "codex", model: "gpt-5.6", models: [{ id: "gpt-5.6", label: "GPT-5.6" }, { id: "gpt-5.6-mini", label: "GPT-5.6 mini" }], height }, async (page) => {
+      own = part.next();
+      if (own) for (const [width, height] of [[390, 844], [360, 800], [360, 374]] as const) await withCard(browser, width, { agent: "codex", model: "gpt-5.6", models: [{ id: "gpt-5.6", label: "GPT-5.6" }, { id: "gpt-5.6-mini", label: "GPT-5.6 mini" }], height }, async (page) => {
         await draft(page);
         await modelAndRingTaps(page, `${width}x${height}px`);
       });
-      console.log("PASS a phone's model switch and context ring each answer their own tap at 390x844, 360x800 and 360x374px, and their hit areas share no point");
-      for (const agent of ["pi", "omo"] as const) await withCard(browser, 390, { agent, model: LONG_MODEL, mic: true }, async (page) => {
+      if (own) console.log("PASS a phone's model switch and context ring each answer their own tap at 390x844, 360x800 and 360x374px, and their hit areas share no point");
+      own = part.next();
+      if (own) for (const agent of ["pi", "omo"] as const) await withCard(browser, 390, { agent, model: LONG_MODEL, mic: true }, async (page) => {
         await draft(page);
         const row = await measure(page);
         await drawn(page, row.draw as Draw, `${agent}, a long model identifier`);
         assert.ok(row.send && !row.queue && !row.sendOptions);
       });
-      console.log("PASS agents at 350, 390, 800 and 1440px use one Stop/Send control with no Queue or dropdown");
+      if (own) console.log("PASS agents at 350, 390, 800 and 1440px use one Stop/Send control with no Queue or dropdown");
 
-      for (const width of [320, 330, 350, 390]) await withCard(browser, width, { agent: "codex", model: LONG_MODEL, mic: true }, async (page) => {
+      if (part.next()) for (const width of [320, 330, 350, 390]) await withCard(browser, width, { agent: "codex", model: LONG_MODEL, mic: true }, async (page) => {
         await draft(page);
         await upload(page);
         const row = await measure(page);
@@ -494,7 +506,8 @@ try {
         assert.equal(await page.locator(".pending-message-bubble").count(), 0);
       });
 
-      for (const agent of ["claude", "codex"] as const) for (const width of [350, 390, 1440]) await withCard(browser, width, { agent, model: "gpt-5.6" }, async (page) => {
+      own = part.next();
+      if (own) for (const agent of ["claude", "codex"] as const) for (const width of [350, 390, 1440]) await withCard(browser, width, { agent, model: "gpt-5.6" }, async (page) => {
         const box = page.getByRole("textbox", { name: "Message", exact: true });
         await box.fill("check the first pending change");
         await page.getByRole("button", { name: "Send message", exact: true }).click();
@@ -529,11 +542,12 @@ try {
         const discarded = await page.evaluate(async (paneId) => await (await fetch(`/api/pane/conversation?pane_id=${encodeURIComponent(paneId)}`)).json(), panes.api);
         assert.ok(!JSON.stringify(discarded).includes("discard this second pending change"));
       });
-      console.log("PASS selectable pending bubbles fit phones; explicit Send now and Discard act on IDs");
+      if (own) console.log("PASS selectable pending bubbles fit phones; explicit Send now and Discard act on IDs");
 
       // With automatic sending turned off, a follow-up sent while the agent works is held by the PC at once, at its
       // sender's request: a reconnect leaves it held and sends nothing, and only Send now delivers it.
-      await withCard(browser, 390, { agent: "codex", model: "gpt-5.6", autoSend: false }, async (page) => {
+      own = part.next();
+      if (own) await withCard(browser, 390, { agent: "codex", model: "gpt-5.6", autoSend: false }, async (page) => {
         const text = "held at once follow-up";
         await page.getByRole("textbox", { name: "Message", exact: true }).fill(text);
         await page.getByRole("button", { name: "Send message", exact: true }).click();
@@ -562,7 +576,7 @@ try {
       // With automatic sending on, a follow-up is queued. One the bridge holds untyped as its connection closes comes
       // back held on the bridge's receipt, sent only by an explicit Send now on the new connection. Past the receipt's
       // ten minutes it proves nothing: the copy is uncertain and never offers an automatic or explicit retry.
-      for (const held of [false, true]) await withCard(browser, 390, { agent: "codex", model: "gpt-5.6", autoSend: true }, async (page) => {
+      if (own) for (const held of [false, true]) await withCard(browser, 390, { agent: "codex", model: "gpt-5.6", autoSend: true }, async (page) => {
         const text = held ? "confirmed held follow-up" : "follow-up past its receipt";
         await page.getByRole("textbox", { name: "Message", exact: true }).fill(text);
         await page.getByRole("button", { name: "Send message", exact: true }).click();
@@ -599,7 +613,7 @@ try {
           await bubble.waitFor({ state: "hidden" });
         }
       });
-      await withCard(browser, 800, { agent: "codex", pending: false, model: "gpt-5.6" }, async (page) => {
+      if (own) await withCard(browser, 800, { agent: "codex", pending: false, model: "gpt-5.6" }, async (page) => {
         await draft(page);
         await page.getByRole("button", { name: "Send message", exact: true }).click();
         await page.locator(".composer-note").waitFor();
@@ -610,9 +624,10 @@ try {
         assert.ok(noteBox && surfaceBox && noteBox.y + noteBox.height <= surfaceBox.y + 1, "the note is above the message box");
         assert.ok(noteBox && surfaceBox && Math.abs(noteBox.width - surfaceBox.width) <= 1 && Math.abs(noteBox.x - surfaceBox.x) <= 1, "and as wide as it");
       });
-      console.log("PASS connection loss suspends pending items, confirmed holds need Send now, and old bridges keep the draft");
+      if (own) console.log("PASS connection loss suspends pending items, confirmed holds need Send now, and old bridges keep the draft");
 
-      for (const weeklyOnly of [false, true]) await withCard(browser, 1440, { agent: "codex", model: "gpt-5.6", showUsage: true, weeklyOnly }, async (page) => {
+      own = part.next();
+      if (own) for (const weeklyOnly of [false, true]) await withCard(browser, 1440, { agent: "codex", model: "gpt-5.6", showUsage: true, weeklyOnly }, async (page) => {
         const usage = page.locator(".composer-status .composer-usage");
         await usage.waitFor();
         assert.equal(await usage.evaluate((node) => node.tagName === "SPAN" && !node.hasAttribute("tabindex")), true, "desktop quota is a read-only glance");
@@ -620,11 +635,11 @@ try {
         assert.equal(await usage.evaluate((node) => node.classList.contains("is-high")), weeklyOnly);
         assert.match(await usage.getAttribute("title") ?? "", /sam@work\.example/);
       });
-      await withCard(browser, 390, { agent: "codex", model: "gpt-5.6", showUsage: true }, async (page) => {
+      if (own) await withCard(browser, 390, { agent: "codex", model: "gpt-5.6", showUsage: true }, async (page) => {
         assert.equal(await page.locator(".composer-status .composer-usage").count(), 0, "mobile omits the desktop quota even when sidebar limits are enabled");
         assert.equal(await page.locator(".composer-context").evaluate((node) => node.tagName === "BUTTON" && node.getAttribute("aria-expanded") === "false"), true);
       });
-      for (const [agent, provider, text, account] of [["pi", "openai-codex", "5h 22%", /sam@work\.example/], ["omo", "anthropic-subscription", "5h 38%", /Claude · sam@example\.com/]] as const) {
+      if (own) for (const [agent, provider, text, account] of [["pi", "openai-codex", "5h 22%", /sam@work\.example/], ["omo", "anthropic-subscription", "5h 38%", /Claude · sam@example\.com/]] as const) {
         await withCard(browser, 1440, { agent, model: "gpt-5.6", provider, showUsage: true }, async (page) => {
           const usage = page.locator(".composer-status .composer-usage");
           await usage.waitFor();
@@ -633,11 +648,11 @@ try {
         });
       }
       // a plain `anthropic` is recorded the same for a Claude sign-in and an API key
-      for (const provider of [undefined, "zai", "anthropic"]) await withCard(browser, 1440, { agent: "pi", model: "gpt-5.6", ...(provider ? { provider } : {}), showUsage: true }, async (page) => {
+      if (own) for (const provider of [undefined, "zai", "anthropic"]) await withCard(browser, 1440, { agent: "pi", model: "gpt-5.6", ...(provider ? { provider } : {}), showUsage: true }, async (page) => {
         await page.locator(".composer-status").waitFor();
         assert.equal(await page.locator(".composer-status .composer-usage").count(), 0, "no plan without a provider that names one");
       });
-      console.log("PASS desktop quota is read-only and session-first with weekly fallback; mobile keeps only the context ring; a pi pane follows its provider's plan");
+      if (own) console.log("PASS desktop quota is read-only and session-first with weekly fallback; mobile keeps only the context ring; a pi pane follows its provider's plan");
     } finally {
       await browser.close();
     }

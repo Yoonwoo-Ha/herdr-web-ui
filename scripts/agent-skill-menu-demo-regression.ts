@@ -9,6 +9,7 @@ import { appContext } from "./app-context.ts";
 import { withDemoBrowser } from "./demo-browser.ts";
 import { caseRun, type ColorScheme, type SkillMenuCase } from "./skill-menu-case.ts";
 import { openLens } from "./header-lens.ts";
+import { partUnits } from "./script-parts.ts";
 
 // All files and HTTP traffic stay in this disposable, loopback-only app; no herdr session is opened.
 const repo = join(import.meta.dir, "..");
@@ -31,6 +32,7 @@ for (const name of names) {
 
 const failures: string[] = [];
 let screenshots = 0;
+const part = partUnits();
 
 const patch = `<script>(() => {
   const fix = (value) => {
@@ -107,7 +109,7 @@ await withDemoBrowser({ tempPrefix: "herdr-agent-skill-menu-demo-", beforeTransp
     const lines: string[] = [];
     const log = (line: string): void => { lines.push(line); console.log(line); };
     log(`${skillCase.name}: ${skillCase.commands.length} commands, chips ${skillCase.chips.join(", ")}`);
-    for (const scheme of skillCase.schemes ?? ["dark" as const]) for (const width of skillCase.widths ?? WIDTHS) await withPane(browser, width, scheme, skillCase, async (page) => {
+    for (const scheme of skillCase.schemes ?? ["dark" as const]) for (const width of skillCase.widths ?? WIDTHS) if (part.next()) await withPane(browser, width, scheme, skillCase, async (page) => {
       const scenario = async (name: string, file: string | null, run: (capture: () => Promise<void>) => Promise<void>): Promise<void> => {
         let captured = false;
         const capture = async (): Promise<void> => {

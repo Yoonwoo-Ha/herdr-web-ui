@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { BrowserContext, Locator, Page } from "playwright-core";
 import { withDemoBrowser } from "./demo-browser.ts";
+import { partUnits } from "./script-parts.ts";
 import { KO } from "../apps/web/src/lib/i18n.ko.ts";
 
 // The demo pairs no real device and holds no credential; `?demo_devices=` picks its states (apps/web/site/demo/pcRoutes.ts).
@@ -232,7 +233,7 @@ await withDemoBrowser({ tempPrefix: "herdr-device-security-demo-" }, async ({ ne
     { width: 1440, theme: "light", language: "en" }, { width: 1440, theme: "dark", language: "en" },
     { width: 390, theme: "light", language: "ko" },
   ];
-  for (const { width, theme, language } of matrix) {
+  for (const { width, theme, language } of partUnits().own(matrix)) {
     const phone = width === 390;
     const height = phone ? 844 : 900;
     const label = (name: string): string => strings(language)[name] ?? name;

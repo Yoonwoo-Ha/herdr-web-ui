@@ -8,6 +8,7 @@ import { withDemoBrowser } from "./demo-browser.ts";
 import { drawsNoDroplet } from "./draws-no-droplet.ts";
 import { chromePath } from "./chrome-path.ts";
 import { openPcMenu as openMenu, pcHeaderOf, pcMenuItems } from "./pc-menu.ts";
+import { partUnits } from "./script-parts.ts";
 
 // the demo's one PC as two, each with the demo's own roster: only this disposable fixture rewrites it (as
 // scripts/sidebar-spacing-demo-regression.ts does)
@@ -68,6 +69,7 @@ const HYBRID = "--blink-settings=primaryPointerType=4,availablePointerTypes=6,pr
 
 const evidence = process.env["UI_EVIDENCE_DIR"];
 const only = process.argv.find((arg) => arg.startsWith("--only="))?.slice("--only=".length);
+const part = partUnits();
 
 const heads = (page: Page) => page.evaluate(() => {
   const shown = (element: Element | null) => element !== null && element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden" && Number(getComputedStyle(element).opacity) > 0.99;
@@ -149,6 +151,7 @@ await withDemoBrowser({ tempPrefix: "ovis-sidebar-heads-", prefix: "/", afterTra
   let hybridBrowser: Awaited<ReturnType<typeof chromium.launch>> | null = null;
   try {
     const check = async (name: string, scene: Scene, run: (page: Page, label: string) => Promise<void>) => {
+      if (!part.next()) return;
       if (only !== undefined && !name.includes(only)) return;
       const phone = scene.width <= 768;
       const label = `${name} ${scene.width}/${scene.mode}${scene.twoPcs ? "/two-pcs" : ""}${scene.grouped ? "/agents-first" : ""}${scene.forcedColors ? "/forced-colors" : ""}${scene.hybrid ? "/hybrid" : ""}`;
@@ -389,5 +392,5 @@ await withDemoBrowser({ tempPrefix: "ovis-sidebar-heads-", prefix: "/", afterTra
         assert.equal(await page.locator(list).evaluate((element) => getComputedStyle(element).maskImage), "none", `${label}: ${list} has no mask`);
       }
     });
-  } finally { await hybridBrowser?.close(); }
+  } finally { await (hybridBrowser as Awaited<ReturnType<typeof chromium.launch>> | null)?.close(); }
 });

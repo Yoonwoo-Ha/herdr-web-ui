@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { Browser, BrowserContext, Page, Route, WebSocket } from "playwright-core";
 import { herdrRpc, paneFocus, paneRead, paneSplit, sessionSnapshot, tabCreate, workspaceClose, workspaceCreate } from "../apps/host/herdr/client.ts";
 import type { TabMovedToWorkspace } from "../packages/protocol/protocol.ts";
+import { partUnits } from "./script-parts.ts";
 import { shownRows } from "./shown-rows.ts";
 
 export async function checkSplitView(browser: Browser, origin: string): Promise<void> {
@@ -117,8 +118,9 @@ export async function checkSplitView(browser: Browser, origin: string): Promise<
     }
   };
 
+  const part = partUnits();
   try {
-    {
+    if (part.next()) {
       const [openPane, otherPane, probe] = await panesFor("open", "other", "probe") as [string, string, string];
       const { page, errors } = await open([openPane, otherPane, probe], "chat");
       const report = (pane: string, state: string) => herdrRpc("pane.report_agent", { pane_id: pane, source: "manual", agent: "claude", state });
@@ -171,7 +173,7 @@ export async function checkSplitView(browser: Browser, origin: string): Promise<
       assert.deepEqual(errors, []);
     }
 
-    {
+    if (part.next()) {
       const [left, right] = await panesFor("upload-left", "upload-right") as [string, string];
       let held: Route | null = null;
       const { page, errors } = await open([left, right], "terminal", (context) => context.route("**/api/pane/image**", (route) => { held = route; }));
@@ -196,7 +198,7 @@ export async function checkSplitView(browser: Browser, origin: string): Promise<
       assert.deepEqual(errors, []);
     }
 
-    {
+    if (part.next()) {
       const [left, right] = await panesFor("keep-left", "keep-right") as [string, string];
       const sockets: WebSocket[] = [];
       const { page, errors } = await open([left, right], "chat", async (context) => {
@@ -219,7 +221,7 @@ export async function checkSplitView(browser: Browser, origin: string): Promise<
       assert.deepEqual(errors, []);
     }
 
-    {
+    if (part.next()) {
       const [opened, dragged] = await panesFor("preview-open", "preview-dragged") as [string, string];
       const { page, errors } = await open([opened, dragged], "chat");
       const area = page.locator(".pane-split");
@@ -327,7 +329,7 @@ export async function checkSplitView(browser: Browser, origin: string): Promise<
       assert.deepEqual(errors, []);
     }
 
-    {
+    if (part.next()) {
       const [first] = await panesFor("tabs") as [string];
       const workspaceId = workspaces[workspaces.length - 1]!;
       const second = (await tabCreate({ workspaceId })).root_pane.pane_id;
@@ -383,7 +385,7 @@ export async function checkSplitView(browser: Browser, origin: string): Promise<
       assert.deepEqual(errors, []);
     }
 
-    {
+    if (part.next()) {
       const [first, other] = await panesFor("title-drag", "title-drag-other") as [string, string];
       const beside = (await paneSplit(first, "right", false)).pane_id;
       const { page, errors } = await open([first, beside, other], "terminal");
@@ -461,7 +463,7 @@ export async function checkSplitView(browser: Browser, origin: string): Promise<
       console.log("PASS a title dragged onto the other half showing another tab opens its pane there");
     }
 
-    {
+    if (part.next()) {
       const [first, elsewhere] = await panesFor("title-swap", "title-swap-focus") as [string, string];
       const beside = (await paneSplit(first, "right", false)).pane_id;
       await paneFocus(elsewhere);
@@ -567,7 +569,7 @@ export async function checkSplitView(browser: Browser, origin: string): Promise<
       console.log("PASS a sidebar row dropped on a title of its tab still opens a half");
     }
 
-    {
+    if (part.next()) {
       const [shown, hidden] = await panesFor("narrow-shown", "narrow-hidden") as [string, string];
       const { page, errors } = await open([shown, hidden], "chat");
       await splitRight(page, hidden);
@@ -589,7 +591,7 @@ export async function checkSplitView(browser: Browser, origin: string): Promise<
       console.log("PASS a narrow window keeps the split, and a pick there changes the shown half alone");
     }
 
-    {
+    if (part.next()) {
       const [first] = await panesFor("overlap") as [string];
       const beside = (await paneSplit(first, "right", false)).pane_id;
       const frames: string[] = [];
@@ -665,7 +667,7 @@ export async function checkSplitView(browser: Browser, origin: string): Promise<
       console.log("PASS a split drawing one tab in both halves types into it, and closing the duplicate keeps the survivor attached");
     }
 
-    {
+    if (part.next()) {
       const [first, firstOther, second, secondOther] = await panesFor("tab-one", "tab-one-other", "tab-two", "tab-two-other") as [string, string, string, string];
       const { page: firstPage, errors: firstErrors } = await open([first, firstOther, second, secondOther], "chat");
       const secondPage = await firstPage.context().newPage();
@@ -692,7 +694,7 @@ export async function checkSplitView(browser: Browser, origin: string): Promise<
       console.log("PASS split state is isolated per page in a shared browser context");
     }
 
-    {
+    if (part.next()) {
       const [left, right] = await panesFor("pointer-left", "pointer-right") as [string, string];
       const { page, errors } = await open([left, right], "terminal", undefined, { platform: "MacIntel" });
       await splitRight(page, right);
@@ -712,7 +714,7 @@ export async function checkSplitView(browser: Browser, origin: string): Promise<
       console.log("PASS right, middle and macOS Control-click presses leave the other half active");
     }
 
-    {
+    if (part.next()) {
       const [left, right] = await panesFor("lens-left", "lens-right") as [string, string];
       const { page, errors } = await open([left, right], "chat", undefined, { blockViewWrites: true });
       await splitRight(page, right);
@@ -731,7 +733,7 @@ export async function checkSplitView(browser: Browser, origin: string): Promise<
       console.log("PASS an inactive-half lens choice works and survives activation when storage writes fail");
     }
 
-    {
+    if (part.next()) {
       const [left, right] = await panesFor("grip-left", "grip-right") as [string, string];
       const { page, errors } = await open([left, right], "terminal");
       await splitRight(page, right);
@@ -757,7 +759,7 @@ export async function checkSplitView(browser: Browser, origin: string): Promise<
       console.log("PASS a half's row end drags its pane into the other half");
     }
 
-    {
+    if (part.next()) {
       const [left, right] = await panesFor("new-target-left", "new-target-right") as [string, string];
       const { page, errors } = await open([left, right], "terminal");
       await page.locator(".pane-split").evaluate((area) => {
@@ -774,7 +776,7 @@ export async function checkSplitView(browser: Browser, origin: string): Promise<
       console.log("PASS a drop on a node that replaced the hovered one still opens the half");
     }
 
-    {
+    if (part.next()) {
       const [pane] = await panesFor("mobile-glass") as [string];
       const { page, errors } = await open([pane], "chat");
       await page.setViewportSize({ width: 700, height: 500 });
@@ -817,7 +819,7 @@ export async function checkSplitView(browser: Browser, origin: string): Promise<
       console.log("PASS phone glass-header selectors follow pane-slot nesting without covering notices or tabs");
     }
 
-    {
+    if (part.next()) {
       const [left, right, , , probe] = await panesFor("move-left", "move-right", "move-target", "move-back", "move-probe") as [string, string, string, string, string];
       const { page, errors } = await open([left, right], "terminal");
       await splitRight(page, right);
@@ -873,7 +875,7 @@ export async function checkSplitView(browser: Browser, origin: string): Promise<
       console.log("PASS a tab moved to another workspace keeps its half of the split, active or not");
     }
 
-    {
+    if (part.next()) {
       const [left, right, , ] = await panesFor("tui-left", "tui-right", "tui-target") as [string, string, string];
       const target = workspaces.at(-1)!;
       // herdr tells this server of the move on its event stream, while the roster is read on another connection and can
@@ -937,7 +939,7 @@ export async function checkSplitView(browser: Browser, origin: string): Promise<
       console.log("PASS a pane moved outside this browser keeps its half, its draft and its lens under the new ID");
     }
 
-    {
+    if (part.next()) {
       const [one, two, three] = await panesFor("grid-one", "grid-two", "grid-three") as [string, string, string];
       const sockets: WebSocket[] = [];
       const { page, errors } = await open([one, two, three], "terminal", async (context) => {
@@ -1012,7 +1014,7 @@ export async function checkSplitView(browser: Browser, origin: string): Promise<
       console.log("PASS rows and columns, on a device that had turned them off: a pane opens below a slot, slots keep their terminals, a boundary moves from the keyboard, a reload keeps the layout and closing slots goes back to the active pane");
     }
 
-    {
+    if (part.next()) {
       const [pane] = await panesFor("removed-machine") as [string];
       const { page, errors } = await open([pane], "chat", (context) => context.addInitScript(() => {
         sessionStorage.setItem("ovis:split", JSON.stringify({

@@ -9,6 +9,7 @@ import { openPcMenu, pcMenuItems } from "./pc-menu.ts";
 import { prepareMachineControlsDemo } from "./sidebar-machine-controls-fixture.ts";
 import { serveDemo } from "./demo-server.ts";
 import { drawsNoDroplet } from "./draws-no-droplet.ts";
+import { partUnits } from "./script-parts.ts";
 
 const app = mkdtempSync(join(tmpdir(), "herdr-sidebar-machine-layout-"));
 const evidenceDir = process.env.UI_EVIDENCE_DIR;
@@ -420,7 +421,7 @@ try {
   server = serveDemo(app, { prefix: "/" });
   browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox"] });
   const url = `http://127.0.0.1:${server.port}/`;
-  for (const scenario of geometryOnly ? [scenarios[0]!] : scenarios) await withScenario(browser, url, scenario, scenario.name === "en-desktop-240-dark");
+  for (const scenario of partUnits().own(geometryOnly ? [scenarios[0]!] : scenarios)) await withScenario(browser, url, scenario, scenario.name === "en-desktop-240-dark");
   console.log(`PASS sidebar machine layout regression${geometryOnly ? " (geometry-only)" : ""}`);
 } finally {
   await browser?.close();

@@ -7,6 +7,7 @@ import { chromium, type Browser, type Page } from "playwright-core";
 import { appContext, installClock } from "./app-context.ts";
 import { buildDemoApp } from "./demo-build.ts";
 import { chromePath } from "./chrome-path.ts";
+import { partUnits } from "./script-parts.ts";
 import { openSettingsPage } from "./settings-page.ts";
 
 const app = mkdtempSync(join(tmpdir(), "ovis-setup-dialog-"));
@@ -70,8 +71,9 @@ try {
     { width: 1280, height: 720 },
     { width: 390, height: 844, phone: true },
   ] as const;
+  const part = partUnits();
   for (const size of sizes) {
-    for (const theme of ["dark", "light"] as const) {
+    for (const theme of part.own(["dark", "light"] as const)) {
       const at = `${size.width}x${size.height}-${theme}`;
       const phone = "phone" in size;
       const context = await appContext(browser, phone
@@ -363,7 +365,7 @@ try {
   // The usage-counts notice in the guide is the consent counts wait for (components/TelemetryControls.tsx): it is
   // recorded only once its line is wholly in view and nothing covers it, and the page's own copy is not drawn under
   // the guide. The demo sends no counts, so this page's /api/telemetry is a recorder that says they are on and unseen.
-  {
+  if (part.next()) {
     const context = await appContext(browser, { viewport: { width: 1280, height: 420 }, colorScheme: "dark" });
     await context.addInitScript((guide) => {
       localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", theme: "dark", palette: "codex", darkTheme: "codex", lightTheme: "codex" }));
@@ -467,7 +469,7 @@ try {
     }
   }
 
-  for (const size of [{ width: 1920, height: 1080 }, { width: 1280, height: 720 }] as const) {
+  for (const size of part.own([{ width: 1920, height: 1080 }, { width: 1280, height: 720 }] as const)) {
     const at = `${size.width}x${size.height}`;
     const open = async (query: string) => {
       const context = await appContext(browser!, { viewport: size, colorScheme: "dark" });
@@ -538,7 +540,7 @@ try {
   // Opening the guide reads nothing, sends nothing and turns nothing on: open then Set up later leaves no usage read, no
   // shared-settings write, and this browser's settings byte for byte as they were. Only Continue on the agent step (the
   // user's own press) reads the plan usage
-  {
+  if (part.next()) {
     const context = await appContext(browser!, { viewport: { width: 1920, height: 1080 }, colorScheme: "dark" });
     await context.addInitScript(([guide]) => {
       if (sessionStorage.getItem("seeded") === null) {
@@ -620,7 +622,7 @@ try {
 
   // Anywhere's QR code, then Tailscale (a new pairing code: the PC keeps one), then Anywhere again: the relay asks for a
   // fresh offer carrying the PC's current code, never shows the old one.
-  {
+  if (part.next()) {
     const context = await appContext(browser!, { viewport: { width: 1920, height: 1080 }, colorScheme: "dark" });
     await context.addInitScript(([guide]) => {
       if (sessionStorage.getItem("seeded") === null) {
@@ -674,7 +676,7 @@ try {
 
   // While the relay starts (Turn on pressed, its answer not in), the other ways wait: picking one could let the start
   // close the device gate and spend that way's pairing code (#3962 CodeRabbit)
-  {
+  if (part.next()) {
     const context = await appContext(browser!, { viewport: { width: 1920, height: 1080 }, colorScheme: "dark" });
     await context.addInitScript(([guide]) => {
       if (sessionStorage.getItem("seeded") !== null) return;
@@ -712,7 +714,7 @@ try {
     console.log("PASS while the relay starts, the other ways wait, and are free once it is on (1920x1080)");
   }
 
-  {
+  if (part.next()) {
     const context = await appContext(browser!, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3, colorScheme: "dark" });
     await context.addInitScript(([guide]) => {
       if (sessionStorage.getItem("seeded") !== null) return;
@@ -750,7 +752,7 @@ try {
   }
 
   // A pairing code runs out: the QR code goes back to the plain address, and New code asks for another on a press
-  {
+  if (part.next()) {
     const context = await appContext(browser!, { viewport: { width: 1920, height: 1080 }, colorScheme: "dark" });
     await context.addInitScript(([guide]) => {
       if (sessionStorage.getItem("seeded") !== null) return;
@@ -797,7 +799,7 @@ try {
 
   // A phone pairs with the way's code while that way is hidden behind another tab (its device check went with its code):
   // back in view, the way says it once, from one read of the devices (#3970)
-  {
+  if (part.next()) {
     const context = await appContext(browser!, { viewport: { width: 1920, height: 1080 }, colorScheme: "dark" });
     await context.addInitScript(([guide]) => {
       if (sessionStorage.getItem("seeded") !== null) return;
@@ -828,7 +830,7 @@ try {
   }
 
   // A paired second computer (kind: "computer") is not counted as a paired phone on Stay in touch or Done (#3898)
-  {
+  if (part.next()) {
     const context = await appContext(browser!, { viewport: { width: 1920, height: 1080 }, colorScheme: "dark" });
     await context.addInitScript(([guide]) => {
       if (sessionStorage.getItem("seeded") !== null) return;
@@ -856,7 +858,7 @@ try {
   }
 
   // An imported theme is named in the theme preview and on Done, with no built-in radio checked (#3898)
-  {
+  if (part.next()) {
     const context = await appContext(browser!, { viewport: { width: 1920, height: 1080 }, colorScheme: "dark" });
     await context.addInitScript(([guide]) => {
       if (sessionStorage.getItem("seeded") !== null) return;
@@ -883,7 +885,7 @@ try {
   }
 
   // No agent installed, guide reopened at Phone and alerts: opens Stay in touch (3 / 3, Agent undone) with Done closing it (#3898)
-  {
+  if (part.next()) {
     const context = await appContext(browser!, { viewport: { width: 1920, height: 1080 }, colorScheme: "dark" });
     const REOPEN_AT_PHONE = JSON.stringify({ status: "open", state: { step: "setup", reopened: true, at: "phone" } });
     await context.addInitScript(([guide]) => {
@@ -909,7 +911,7 @@ try {
   }
 
   // Empty catalog on Look again: drops back to Install an agent with Continue disabled (#3898, #3882 item 6)
-  {
+  if (part.next()) {
     const context = await appContext(browser!, { viewport: { width: 1920, height: 1080 }, colorScheme: "dark" });
     await context.addInitScript(([guide]) => {
       if (sessionStorage.getItem("seeded") !== null) return;

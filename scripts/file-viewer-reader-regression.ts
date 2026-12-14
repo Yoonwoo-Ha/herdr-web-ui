@@ -72,6 +72,15 @@ export async function fileViewerReader(m: FileViewerShared) {
   page.setDefaultTimeout(10_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  const videoLink = page.getByRole("button", { name: "demo video", exact: true });
+  const preview = page.getByRole("dialog", { name: "preview.webm", exact: true }).or(page.getByRole("complementary", { name: "preview.webm", exact: true }));
+  const notesLink = page.getByRole("button", { name: "notes", exact: true });
+  const panel = page.locator("aside.file-panel");
+  const contentsLink = page.getByRole("button", { name: "contents page", exact: true });
+  const filesDialog = page.getByRole("dialog", { name: "Files", exact: true });
+  const reader = { browser, preview, filesDialog, panel, page, notesLink, videoLink, pane, sidePane, origin, errors, viewerWait,
+    frozen, context, contentsLink };
+  if (!m.units.firstVisit) return reader;
   await page.goto(`${origin}/api/health`);
   await page.goto(`${origin}/?pane=${encodeURIComponent(pane)}`);
   await page.locator(".conn-live").waitFor();
@@ -81,7 +90,6 @@ export async function fileViewerReader(m: FileViewerShared) {
     probe.remove();
     return visibility;
   }), "hidden", "this script's pages draw no alert droplet");
-  const videoLink = page.getByRole("button", { name: "demo video", exact: true });
   await videoLink.waitFor();
   await page.locator(".markdown-code").first().locator(".hl-keyword", { hasText: "const" }).waitFor();
   await page.locator(".markdown-code .hl-number", { hasText: "42" }).waitFor();
@@ -156,7 +164,6 @@ export async function fileViewerReader(m: FileViewerShared) {
     (window as unknown as { testDocument: string }).testDocument = "same-document";
   });
   const baseline = await page.evaluate(() => history.length);
-  const preview = page.getByRole("dialog", { name: "preview.webm", exact: true }).or(page.getByRole("complementary", { name: "preview.webm", exact: true }));
   await videoLink.click();
   await preview.locator("video").waitFor();
   await page.waitForFunction(() => (document.querySelector("video")?.readyState ?? 0) >= 1);
@@ -374,9 +381,7 @@ export async function fileViewerReader(m: FileViewerShared) {
   await preview.waitFor({ state: "hidden" });
   console.log("PASS the command palette opens above Settings over a preview; Escape closes the palette, then Settings, then X the file");
 
-  const notesLink = page.getByRole("button", { name: "notes", exact: true });
   const textPopup = page.getByRole("dialog", { name: "notes.txt", exact: true });
-  const panel = page.locator("aside.file-panel");
   const setFileOpen = async (fileOpen: string | null) => {
     await page.evaluate((fileOpen) => {
       const { fileOpen: _, ...settings } = JSON.parse(localStorage.getItem("ovis:settings") ?? "{}") as Record<string, unknown>;
@@ -474,7 +479,6 @@ export async function fileViewerReader(m: FileViewerShared) {
   // location.hash once the page has loaded does the same) puts an entry of its own above the
   // preview's in the session history: Close file and Escape must still close the panel and consume
   // the preview's entry, not step the frame back and leave the panel there (#1203)
-  const contentsLink = page.getByRole("button", { name: "contents page", exact: true });
   for (const close of ["Close file", "Escape"]) {
     await activateInTranscript(page, contentsLink);
     const framed = page.frameLocator(".file-viewer-page");
@@ -492,13 +496,11 @@ export async function fileViewerReader(m: FileViewerShared) {
   }
   console.log("PASS from 980px a page the reader navigated inside its frame still closes on Close file and Escape, consuming the preview's entry");
   await openFiles(page);
-  const filesDialog = page.getByRole("dialog", { name: "Files", exact: true });
   await filesDialog.getByRole("button", { name: /preview\.webm/ }).click();
   await page.locator(".modal.file-viewer video").waitFor();
   assert.equal(await filesDialog.count(), 1, "a media popup stacks over Files");
   await preview.getByRole("button", { name: "Close file", exact: true }).click();
-  return { browser, preview, filesDialog, panel, page, notesLink, videoLink, pane, sidePane, origin, errors, viewerWait,
-    frozen, context, contentsLink };
+  return reader;
 }
 
 export type FileViewerReader = Awaited<ReturnType<typeof fileViewerReader>>;

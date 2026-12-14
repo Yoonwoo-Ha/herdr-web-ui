@@ -7,6 +7,7 @@ import { appContext } from "./app-context.ts";
 import { withDemoBrowser } from "./demo-browser.ts";
 import { drawsNoDroplet } from "./draws-no-droplet.ts";
 import { openPcMenu, pcHeaderOf, pcMenuItems } from "./pc-menu.ts";
+import { partUnits } from "./script-parts.ts";
 import { openSettingsPage } from "./settings-page.ts";
 import { closeSettings } from "./settings-pages-harness.ts";
 
@@ -363,7 +364,7 @@ async function filterEdges(browser: Browser, scene: Scene): Promise<void> {
       await page.getByRole("button", { name: "Clear filter", exact: true }).click();
       await page.getByRole("button", { name: "Close filter", exact: true }).click();
       await filterRow(page).waitFor({ state: "detached" });
-      assert.ok(await page.evaluate(() => document.activeElement?.closest(".machine-list") !== null && document.activeElement.getClientRects().length > 0), `Close filter gives the focus to a row it can be seen on when its opener is gone (on ${await focusHeld(page)})`);
+      assert.ok(await page.evaluate(() => document.activeElement?.closest(".machine-list") !== null && document.activeElement!.getClientRects().length > 0), `Close filter gives the focus to a row it can be seen on when its opener is gone (on ${await focusHeld(page)})`);
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
   }
@@ -453,15 +454,16 @@ async function filterSetting(browser: Browser, scene: Scene): Promise<void> {
 await withDemoBrowser({ tempPrefix: "herdr-sidebar-declutter-", prefix: "/", afterTransport: '<script src="./sidebar-declutter.js"></script>' }, async ({ app, browser, baseUrl }) => {
   writeFileSync(join(app, "sidebar-declutter.js"), patch);
   url = baseUrl;
+  const part = partUnits();
   for (const phone of [false, true]) for (const theme of ["dark", "light"] as const) {
     const scene: Scene = { phone, theme };
-    await loneHost(browser, scene);
-    if (phone) await loneHostWatching(browser, scene);
-    await loneHostOffline(browser, scene);
-    await twoPcs(browser, scene);
-    await filterHidden(browser, scene);
-    if (!phone) await filterEdges(browser, scene);
-    await filterSetting(browser, scene);
+    if (part.next()) await loneHost(browser, scene);
+    if (phone && part.next()) await loneHostWatching(browser, scene);
+    if (part.next()) await loneHostOffline(browser, scene);
+    if (part.next()) await twoPcs(browser, scene);
+    if (part.next()) await filterHidden(browser, scene);
+    if (!phone && part.next()) await filterEdges(browser, scene);
+    if (part.next()) await filterSetting(browser, scene);
   }
 });
 if (evidence) writeFileSync(join(evidence, "manifest.json"), JSON.stringify(manifest, null, 2));

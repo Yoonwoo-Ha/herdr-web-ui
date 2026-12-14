@@ -15,6 +15,7 @@ import { JA } from "../apps/web/src/lib/i18n.ja.ts";
 import { KO } from "../apps/web/src/lib/i18n.ko.ts";
 import { appContext } from "./app-context.ts";
 import { withDemoBrowser } from "./demo-browser.ts";
+import { partUnits } from "./script-parts.ts";
 import { openSettingsPage, pressInSettings } from "./settings-page.ts";
 
 type Theme = "light" | "dark";
@@ -118,7 +119,7 @@ async function capture(page: Page, width: number, theme: Theme, language: Langua
 
 const count = (page: Page, key: string): Promise<number> => page.evaluate((k) => window.__push.counts[k] ?? 0, key);
 const waitForCount = (page: Page, key: string, least: number): Promise<unknown> => page.waitForFunction(([k, n]) => (window.__push.counts[k] ?? 0) >= n, [key, least] as const);
-const cameToFront = (page: Page): Promise<void> => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+const cameToFront = (page: Page): Promise<unknown> => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
 const noSidewaysScroll = (page: Page): Promise<boolean> => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth && [...document.querySelectorAll<HTMLElement>(".settings-dialog, .pane-column")].every((el) => el.scrollWidth <= el.clientWidth + 0.5));
 const touchSized = (locator: Locator): Promise<boolean> => locator.evaluate((el) => { const box = el.getBoundingClientRect(); return box.width >= 44 && box.height >= 44; });
 
@@ -429,11 +430,12 @@ async function checkLineAtLargeText(browser: Browser, origin: string, width: num
 }
 
 await withDemoBrowser({ tempPrefix: "herdr-push-health-demo-", beforeTransport: HOLD_DEMO_TURN, afterTransport: `${RELEASE_TIMERS}${STAND_IN}` }, async ({ browser, baseUrl: origin }) => {
-  for (const [width, theme, language] of [[PHONE.width, "light", "en"], [PHONE.width, "dark", "en"], [DESKTOP.width, "light", "en"], [DESKTOP.width, "dark", "en"], [PHONE.width, "light", "ko"]] as const) {
+  const part = partUnits();
+  for (const [width, theme, language] of part.own([[PHONE.width, "light", "en"], [PHONE.width, "dark", "en"], [DESKTOP.width, "light", "en"], [DESKTOP.width, "dark", "en"], [PHONE.width, "light", "ko"]] as const)) {
     await run(browser, origin, width, theme, language);
   }
-  for (const width of [320, PHONE.width, DESKTOP.width]) await checkFailedRepairAtLargeText(browser, origin, width);
-  for (const width of [320, PHONE.width]) await checkLineAtLargeText(browser, origin, width);
+  for (const width of part.own([320, PHONE.width, DESKTOP.width])) await checkFailedRepairAtLargeText(browser, origin, width);
+  for (const width of part.own([320, PHONE.width])) await checkLineAtLargeText(browser, origin, width);
 });
 if (EVIDENCE) {
   writeFileSync(join(EVIDENCE, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);

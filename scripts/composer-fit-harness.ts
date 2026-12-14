@@ -13,7 +13,6 @@ import { DEMO_PREFIX, serveDemo } from "./demo-server.ts";
 
 // an id the composer cannot name is drawn as received, in the mono face: the widest label there is
 const LONG_MODEL = "gpt-5.6-sol-codex-preview-2026-10";
-const NAMED = ["gpt-5.6", "claude-opus-5-5"] as const;
 
 /**
  * `models`: what the pane's agent lists to choose from (GET /api/pane/model), which makes the pill's model the button

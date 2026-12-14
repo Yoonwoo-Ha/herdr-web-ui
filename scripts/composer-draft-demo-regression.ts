@@ -7,8 +7,11 @@ import { openSettingsPage } from "./settings-page.ts";
 import { MAX_COMPOSER_CHARS } from "../apps/web/src/lib/compose.ts";
 import { MAX_ATTACHMENT_BYTES } from "../packages/protocol/attachments.ts";
 import { openLens } from "./header-lens.ts";
+import { partUnits } from "./script-parts.ts";
 
+const part = partUnits();
 await withComposerFitDemo(async ({ app, browser, withCard }) => {
+    if (part.next()) {
       for (const width of [390, 1440]) await withCard(browser, width, { status: "idle", model: "gpt-5.6" }, async (page) => {
         await page.evaluate(() => {
           const fetchDemo = window.fetch;
@@ -60,7 +63,9 @@ await withComposerFitDemo(async ({ app, browser, withCard }) => {
         await persistent.dispose();
       });
       console.log("PASS phone and desktop upload failure has one named alert, retry survives edits, success is announced, and file-list failures use a persistent alert");
+    }
 
+    if (part.next()) {
       for (const suggestionChip of [false, true]) await withCard(browser, 390, { model: "gpt-5.6", status: "idle", pending: false, freezeConversation: true, suggestion: "Review the changes", suggestionChip }, async (page) => {
         const box = page.getByRole("textbox", { name: "Message", exact: true });
         await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>(".composer-text")?.placeholder === "Review the changes");
@@ -74,7 +79,7 @@ await withComposerFitDemo(async ({ app, browser, withCard }) => {
         assert.ok(bounds);
         // a real touch sequence on the grey words, not a synthetic click
         const x = bounds.x + 40, y = bounds.y + Math.min(bounds.height / 2, 20);
-        assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.classList.contains("composer-text"), [x, y]), true, "the grey words are the message box itself");
+        assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.classList.contains("composer-text"), [x, y] as const), true, "the grey words are the message box itself");
         const session = await page.context().newCDPSession(page);
         await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
         await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
@@ -86,7 +91,9 @@ await withComposerFitDemo(async ({ app, browser, withCard }) => {
         assert.equal(await page.evaluate(() => (window as unknown as { fitSubmitCount: number }).fitSubmitCount), 0);
       });
       console.log("PASS a tap on the grey suggestion focuses the box without taking it, with the Suggestion chip off and on");
+    }
 
+    if (part.next()) {
       for (const width of [390, 1440]) await withCard(browser, width, { model: "gpt-5.6", status: "idle", pending: false, freezeConversation: true, suggestion: "Review the changes", suggestionChip: true }, async (page) => {
         const box = page.getByRole("textbox", { name: "Message", exact: true });
         await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>(".composer-text")?.placeholder === "Review the changes");
@@ -115,7 +122,9 @@ await withComposerFitDemo(async ({ app, browser, withCard }) => {
         assert.equal(await page.evaluate(() => (window as unknown as { fitSubmitCount: number }).fitSubmitCount), 0, "accepting and editing never sends a message");
       });
       console.log("PASS the touch suggestion chip and desktop Tab preserve focus, caret and editing without sending");
+    }
 
+    if (part.next()) {
       for (const width of [390, 1440]) for (const length of [MAX_COMPOSER_CHARS, MAX_COMPOSER_CHARS + 1]) await withCard(browser, width, { model: "gpt-5.6", status: "idle", freezeConversation: true, suggestion: "x".repeat(length), suggestionChip: true }, async (page) => {
         const box = page.getByRole("textbox", { name: "Message", exact: true });
         await page.waitForFunction((length) => document.querySelector<HTMLTextAreaElement>(".composer-text")?.placeholder.length === length, length);
@@ -131,7 +140,9 @@ await withComposerFitDemo(async ({ app, browser, withCard }) => {
         assert.equal(await page.evaluate(() => (window as unknown as { fitSubmitCount: number }).fitSubmitCount), 0);
       });
       console.log("PASS the chip and Tab accept the exact limit and reject oversized suggestions with an alert and no submit");
+    }
 
+    if (part.next()) {
       for (const agent of ["claude", "codex", "pi"] as const) for (const width of [320, 1280]) await withCard(browser, width, { agent, model: "gpt-5.6", status: "idle" }, async (page) => {
         const box = page.getByRole("textbox", { name: "Message", exact: true });
         const menu = page.getByRole("listbox", { name: "Slash commands", exact: true });
@@ -197,7 +208,9 @@ await withComposerFitDemo(async ({ app, browser, withCard }) => {
         assert.equal(await box.inputValue(), "", "the send key sends a path verbatim instead of accepting a fuzzy skill");
         console.log(`PASS skill completion at word boundaries (${agent}, ${width}px)`);
       });
+    }
 
+    if (part.next()) {
       // The message box is typed at the transcript's size (Settings → Chat font size): with a mouse
       // exactly, on a phone never under 16px, the smallest size iOS does not zoom the page for
       for (const width of [390, 1440]) for (const chatFontSize of [null, 20]) await withCard(browser, width, { model: "claude-opus-5-5", chatFontSize }, async (page) => {
@@ -214,7 +227,9 @@ await withComposerFitDemo(async ({ app, browser, withCard }) => {
         if (chatFontSize === null) assert.equal(box, width <= 480 ? 16 : 15, "with no size chosen the box keeps its size");
       });
       console.log("PASS the message box follows Chat font size: with a mouse at the transcript's size, on a phone never under 16px");
+    }
 
+    if (part.next()) {
       for (const width of [390, 1440]) await withCard(browser, width, { status: "idle", pending: false, model: "gpt-5.6", freezeConversation: true }, async (page) => {
         await page.emulateMedia({ reducedMotion: "reduce" });
         await page.setViewportSize({ width, height: 600 });
@@ -267,7 +282,9 @@ await withComposerFitDemo(async ({ app, browser, withCard }) => {
         }, undefined, { timeout: 5_000 });
       });
       console.log("PASS terminal/chat return preserves the reader's paragraph and one-line draft, and remembers Jump-to-latest intent before a deferred scroll");
+    }
 
+    if (part.next()) {
       for (const width of [390, 1440]) await withCard(browser, width, { status: "idle", pending: false, model: "gpt-5.6", freezeConversation: true }, async (page) => {
         const box = page.getByRole("textbox", { name: "Message", exact: true });
         await page.locator(".chat-virtual-row").last().waitFor();
@@ -342,7 +359,9 @@ await withComposerFitDemo(async ({ app, browser, withCard }) => {
         }
       });
       console.log("PASS wrapped and multiline drafts keep bottom spacing through growth, shrinkage and same-line edits on phone and desktop");
+    }
 
+    if (part.next()) {
       for (const width of [390, 1440]) await withCard(browser, width, { status: "idle", pending: false, model: "gpt-5.6", freezeConversation: true }, async (page) => {
         const box = page.getByRole("textbox", { name: "Message", exact: true });
         const draft = "An unsent draft.\n".repeat(6);
@@ -378,7 +397,9 @@ await withComposerFitDemo(async ({ app, browser, withCard }) => {
         }
       });
       console.log("PASS editing drafts preserves the reader's paragraph on phone and desktop");
+    }
 
+    if (part.next()) {
       for (const width of [320, 1440]) for (const [language, text] of [
         ["ko", "가나다라마바사 ".repeat(5)],
         ["ja", "あいうえおゃゅょ。".repeat(4)],
@@ -407,7 +428,9 @@ await withComposerFitDemo(async ({ app, browser, withCard }) => {
         }
       });
       console.log("PASS Korean, Japanese and Chinese drafts and wrapped placeholders fit their native text height on phone and desktop");
+    }
 
+    if (part.next()) {
       for (const width of [390, 1440]) await withCard(browser, width, { language: "ko", status: "idle", pending: false, model: "gpt-5.6", freezeConversation: true }, async (page) => {
         const box = page.locator(".composer-text");
         const word = await box.evaluate(async (node: HTMLTextAreaElement) => {
@@ -438,7 +461,9 @@ await withComposerFitDemo(async ({ app, browser, withCard }) => {
         assert.ok(drawn.fits, `${width}px: the box grows to the three lines its words take`);
       });
       console.log("PASS Korean typed in the message box keeps its words whole on phone and desktop");
+    }
 
+    if (part.next()) {
       for (const width of [390, 1440]) await withCard(browser, width, { model: "claude-opus-5-5" }, async (page) => {
         const box = page.getByRole("textbox", { name: "Message", exact: true });
         assert.equal(await page.getByRole("separator", { name: "Resize message box", exact: true }).count(), 0, "the message box has no resize grip");
@@ -466,7 +491,9 @@ await withComposerFitDemo(async ({ app, browser, withCard }) => {
         assert.equal(await box.inputValue(), text, "shrinking keeps the draft whole");
       });
       console.log("PASS changing Chat font size grows and shrinks an existing draft's automatic box");
+    }
 
+    if (part.next()) {
       // CSS layout zoom exercises fractional geometry and rewrapping; it is not native browser
       // zoom or mobile pinch zoom. Keep one draft mounted while changing each scale.
       for (const width of [390, 1440]) await withCard(browser, width, { model: "gpt-5.6-sol", status: "idle" }, async (page) => {
@@ -530,4 +557,5 @@ await withComposerFitDemo(async ({ app, browser, withCard }) => {
         });
       });
       console.log("PASS stable thin scrollbars, wrapped drafts and wheel/keyboard scrolling at 80–200% CSS layout zoom");
+    }
 });

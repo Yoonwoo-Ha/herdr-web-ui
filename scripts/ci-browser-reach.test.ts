@@ -115,7 +115,9 @@ describe("a pull request's reach into the browser jobs", () => {
 
   it("leaves out no path that a browser job's script names", () => {
     const lane = serialBrowserScripts();
-    const sources = [...new Set([...lane, "apps/web/vite.config.ts", "scripts/build-cache.ts", "scripts/ci-browser-parallel.ts", "scripts/ci-browser.sh", "scripts/demo-server.ts", "scripts/test-herdr.ts", "scripts/test-shell.ts", "scripts/ci-chromium.sh", "scripts/ci-ffmpeg.sh", "scripts/check.ts", "scripts/check/isolation.ts",
+    // a script that runs as parts (scripts/script-parts.ts): each part's entry file imports it
+    const whole = lane.flatMap((entry) => [...readFileSync(join(root, entry), "utf8").matchAll(/import\("\.\/([\w.-]+\.ts)"\)/g)].map((match) => `scripts/${match[1]!}`));
+    const sources = [...new Set([...lane, ...whole, "apps/web/vite.config.ts", "scripts/build-cache.ts", "scripts/ci-browser-parallel.ts", "scripts/ci-browser.sh", "scripts/demo-server.ts", "scripts/test-herdr.ts", "scripts/test-shell.ts", "scripts/ci-chromium.sh", "scripts/ci-ffmpeg.sh", "scripts/check.ts", "scripts/check/isolation.ts",
       // the parts scripts/ui-regression.ts and scripts/file-viewer-regression.ts run from files of their own
       "scripts/ui-composer-regression.ts", "scripts/ui-workspaces-regression.ts", "scripts/ui-parts-regression.ts",
       "scripts/file-viewer-reader-regression.ts", "scripts/file-viewer-panel-regression.ts", "scripts/file-viewer-transitions-regression.ts"])].filter((file) => existsSync(join(root, file)));
@@ -135,7 +137,7 @@ describe("a pull request's reach into the browser jobs", () => {
   it("leaves out, for a change to the server alone, no script that loads or names a file of the server", () => {
     const demoOnly = demoOnlyScripts(serialBrowserScripts());
     expect(demoOnly.length).toBeGreaterThan(50);
-    for (const live of ["scripts/pane-mute-demo-regression.ts", "scripts/agent-skill-menu-demo-regression.ts", "scripts/boot-loading-demo-regression.ts", "scripts/core-kept-grid-demo-regression.ts"]) {
+    for (const live of ["scripts/pane-mute-part1-demo-regression.ts", "scripts/agent-skill-menu-part1-demo-regression.ts", "scripts/boot-loading-demo-regression.ts", "scripts/core-kept-grid-demo-regression.ts"]) {
       expect(demoOnly).not.toContain(live);
     }
     const loaded = new Set(demoOnly.flatMap((script) => [...importClosure(root, script).files]));

@@ -38,6 +38,7 @@ import { openSettingsPage } from "./settings-page.ts";
 import { accountQa } from "./relay-shell-qa-account.ts";
 import { deferred, bounded, relayShellHarness } from "./relay-shell-qa-harness.ts";
 import { pushQa } from "./relay-shell-qa-push.ts";
+import { partUnits, scriptPart } from "./script-parts.ts";
 
 export async function relayShellQa(tree: RelayServerTree): Promise<void> {
   // The remaining cross-version paths require direct pairing, without PC fingerprint confirmation.
@@ -62,9 +63,12 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
     const identity = await serverOffer();
     const ID = identity.server_id;
     const scope = scopeOf(ID);
+    // adjacent short units share one guard (pcData, screens), so that the three parts run about as long as each other
+    const units = partUnits();
+    const pcData = units.next();
 
     // The terminal's own preference read must reach the PC, not the static shell host.
-    {
+    if (pcData) {
       const workspace = await workspaceCreate({ cwd: stateDir, label: "relay-transport-parity" });
       const { context, page } = await open({ width: 1440, height: 900 });
       try {
@@ -123,7 +127,7 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
     // of its own and as a raw file, a link followed in that tab, and a reload of each, while the
     // shell host hears of nothing but the PC's id in the path. Only the page's fragment, which no
     // request carries, says what is open.
-    {
+    if (pcData) {
       const folder = mkdtempSync(join(tmpdir(), "ovis-relay-private-folder-"));
       writeFileSync(join(folder, "private-notes.md"), "# Private notes\n\nSee [the other notes](other-notes.md).\n");
       writeFileSync(join(folder, "other-notes.md"), "# Other notes\n");
@@ -182,26 +186,28 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
       }
     }
 
-    for (const [device, width, height] of [["mobile", 390, 844], ["desktop", 1440, 900]] as const) {
-      for (const theme of ["light", "dark"] as const) {
-        const { context, page } = await open({ width, height, theme });
-        const response = await page.goto(`${origin}/`);
-        assert.equal(response?.headers()["content-security-policy"], shellContentSecurityPolicy(Object.values(REGIONAL_APPS)), "the front page carries the shell policy");
-        assert.equal(await page.evaluate(() => document.documentElement.dataset["theme"]), theme);
-        await state(page, "empty").waitFor();
-        await page.getByRole("heading", { name: "Connect a PC" }).waitFor();
-        assert.equal(await page.getByRole("button", { name: "Back" }).count(), 0, "the front page offers no Back");
-        assert.deepEqual(await page.locator(".connect-start-tabs > button").evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute("data-tab"))), ["relay", "tailscale", "ssh"], "the front page is Connect a PC's three tabs");
-        assert.deepEqual(await page.locator('[data-tab-panel="relay"] button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute("data-action"))), ["add-code", "add-link"], "a browser on an accountless relay offers a short code and a pairing link");
-        assert.equal(await page.locator('[data-view="my-pcs"], .relay-add-saved-pc').count(), 0, "no list with nothing saved");
-        await shot(page, `empty-${device}-${theme}`);
-        await closeMarked(context);
+    if (units.next()) {
+      for (const [device, width, height] of [["mobile", 390, 844], ["desktop", 1440, 900]] as const) {
+        for (const theme of ["light", "dark"] as const) {
+          const { context, page } = await open({ width, height, theme });
+          const response = await page.goto(`${origin}/`);
+          assert.equal(response?.headers()["content-security-policy"], shellContentSecurityPolicy(Object.values(REGIONAL_APPS)), "the front page carries the shell policy");
+          assert.equal(await page.evaluate(() => document.documentElement.dataset["theme"]), theme);
+          await state(page, "empty").waitFor();
+          await page.getByRole("heading", { name: "Connect a PC" }).waitFor();
+          assert.equal(await page.getByRole("button", { name: "Back" }).count(), 0, "the front page offers no Back");
+          assert.deepEqual(await page.locator(".connect-start-tabs > button").evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute("data-tab"))), ["relay", "tailscale", "ssh"], "the front page is Connect a PC's three tabs");
+          assert.deepEqual(await page.locator('[data-tab-panel="relay"] button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute("data-action"))), ["add-code", "add-link"], "a browser on an accountless relay offers a short code and a pairing link");
+          assert.equal(await page.locator('[data-view="my-pcs"], .relay-add-saved-pc').count(), 0, "no list with nothing saved");
+          await shot(page, `empty-${device}-${theme}`);
+          await closeMarked(context);
+        }
       }
+      note("empty: front page without a saved PC (Connect a PC's tabs) at 390 and 1440, light and dark");
     }
-    note("empty: front page without a saved PC (Connect a PC's tabs) at 390 and 1440, light and dark");
 
     // (b) a damaged offer: the damaged screen, and not one request beyond this origin, not one socket
-    {
+    if (units.next()) {
       const { context, page, bridge } = await open();
       const requests: string[] = [];
       page.on("request", (request) => requests.push(`${request.method()} ${request.url()}`));
@@ -221,7 +227,8 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
       await closeMarked(context);
     }
 
-    {
+    const screens = units.next();
+    if (screens) {
       const { context, page, bridge } = await open({ mode: "hold" });
       await page.addInitScript(() => {
         const json = Response.prototype.json;
@@ -298,7 +305,7 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
       await closeMarked(context);
     }
 
-    {
+    if (screens) {
       const { context, page, bridge } = await open({ clock: true, theme: "light" });
       await pairFrom(page, await serverOffer());
       await pairedStraightIn(page);
@@ -333,7 +340,7 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
       await closeMarked(context);
     }
 
-    {
+    if (screens) {
       const { context, page, bridge } = await open({ clock: true, mode: "silent" });
       await pairFrom(page, await serverOffer());
       await bounded(bridge.next(), "the shell's relay socket");
@@ -347,7 +354,7 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
       note(`relay-unreachable (silent): socket accepted, nothing assigned -> relay-unreachable at ${ASSIGNMENT_MS} ms, not pc-offline`);
       await closeMarked(context);
     }
-    {
+    if (screens) {
       // the offer first: a PC whose relay is gone gives none (409 relay_offline), and its code outlives the relay
       const offer = await serverOffer();
       await h.relay!.stop();
@@ -369,7 +376,7 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
       await closeMarked(context);
     }
 
-    {
+    if (screens) {
       const { context, page } = await open();
       const fresh = await serverOffer();
       const expired = devices.startPairing(Date.now() - 11 * 60_000).code;
@@ -384,7 +391,7 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
       await closeMarked(context);
     }
 
-    {
+    if (screens) {
       const { context, page, bridge } = await open({ theme: "light" });
       await page.goto(scope);
       await state(page, "empty").waitFor();
@@ -414,7 +421,7 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
 
     // (g2) a forged link: this PC's id with another key (an attacker's link). Refused before any
     // socket, every time it is opened, and the key saved from the PC's own pairing is left alone
-    {
+    if (screens) {
       const { context, page, bridge } = await open({ theme: "light" });
       const forged: RelayOffer = { ...(await serverOffer()), server_public_key: exportPublicKey(generateKeyPair().publicKey) };
       const refused = async (attempt: string, from = 0): Promise<void> => {
@@ -452,7 +459,7 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
       await closeMarked(context);
     }
 
-    {
+    if (screens) {
       const pc = await scriptedPc("refuse", "Old PC");
       try {
         const { context, page } = await open();
@@ -465,7 +472,7 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
       } finally { pc.stop(); }
     }
 
-    {
+    if (screens) {
       const pc = await scriptedPc("stall", "Busy PC");
       try {
         const { context, page, bridge } = await open({ clock: true });
@@ -483,7 +490,7 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
       } finally { pc.stop(); }
     }
 
-    {
+    if (screens) {
       const { context, page, bridge } = await open({ width: 1440, height: 900 });
       await page.goto(`${origin}/`);
       await state(page, "empty").waitFor();
@@ -522,7 +529,7 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
       await closeMarked(context);
     }
 
-    {
+    if (screens) {
       const { context, page } = await open();
       const response = await page.goto(scope);
       assert.equal(response?.headers()["content-security-policy"], shellContentSecurityPolicy(Object.values(REGIONAL_APPS)));
@@ -550,11 +557,13 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
       await closeMarked(context);
     }
 
-    await pushQa(h);
+    if (units.next()) await pushQa(h);
 
 
-    if (resolve(tree.dir) === resolve(repo)) await accountQa(h);
-    else note("account: skipped against another server tree");
+    if (units.next()) {
+      if (resolve(tree.dir) === resolve(repo)) await accountQa(h);
+      else note("account: skipped against another server tree");
+    }
 
     assertCspClean(csp, "the hosted shell under the enforced shell policy");
     note(`csp: ${csp.length} watched pages, every one served the policy, no violation`);
@@ -575,4 +584,4 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
   }
 }
 
-if (import.meta.main) await relayShellQa(await relayServerTree());
+if (import.meta.main || scriptPart()) await relayShellQa(await relayServerTree());

@@ -4,99 +4,103 @@ import { join } from "node:path";
 import { appFaces } from "./app-faces.ts";
 import panes from "../apps/web/site/demo/fixtures/panes.json";
 import { withComposerFitDemo } from "./composer-fit-harness.ts";
+import { partUnits } from "./script-parts.ts";
 import { openSettingsPage } from "./settings-page.ts";
 import { SUPPORTED_ENTRIES } from "../apps/web/src/lib/themes.ts";
 
+const part = partUnits();
 await withComposerFitDemo(async ({ browser, url, withCard }) => {
-      for (const width of [390, 1440]) await withCard(browser, width, { status: "idle", model: "gpt-5.6" }, async (page) => {
-        await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-        const box = page.getByRole("textbox", { name: "Message", exact: true });
-        const settings = async () => {
-          await page.keyboard.press("ControlOrMeta+Shift+Comma");
-          await openSettingsPage(page, "Chat");
-        };
-        const close = () => page.getByRole("button", { name: "Close settings", exact: true }).click();
-        const sent = async (text: string) => {
-          await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>(".composer-text")?.value === "");
-          await page.waitForFunction(async ({ paneId, text }) => {
-            const conversation = await (await fetch(`/api/pane/conversation?pane_id=${encodeURIComponent(paneId)}`)).json();
-            return conversation.turns.some((turn: { role: string; parts: { kind: string; text?: string }[] }) => turn.role === "user" && turn.parts.some((part) => part.kind === "text" && part.text === text));
-          }, { paneId: panes.api, text }, { timeout: 5_000 });
-        };
-        const phone = width === 390;
-        if (phone) {
-          await box.fill("First line");
-          await box.press("Enter");
-          await box.pressSequentially("second line");
-          assert.equal(await box.inputValue(), "First line\nsecond line", "a touch screen's Return inserts a newline by default");
-          const send = page.getByRole("button", { name: "Send message", exact: true });
-          assert.ok(await send.isVisible(), "Send is drawn beside the draft");
-          await send.click();
-          await sent("First line\nsecond line");
-          await box.fill("Phone hardware keyboard sends");
-          await box.press("ControlOrMeta+Enter");
-          await sent("Phone hardware keyboard sends");
-        } else {
-          await box.fill("Default Return sends");
-          await box.press("Enter");
-          await sent("Default Return sends");
-        }
-        await settings();
-        const label = phone ? "Return inserts a new line" : "Enter sends";
-        const toggle = page.getByRole("switch", { name: label, exact: true });
-        assert.equal(await toggle.getAttribute("aria-checked"), "true", phone ? "a touch screen's Return inserts a new line by default" : "a desk's Enter sends by default");
-        await toggle.click();
-        await close();
-        await page.reload();
-        await box.waitFor();
-        await settings();
-        assert.equal(await toggle.getAttribute("aria-checked"), "false", "the choice survives reload on this device");
-        if (width === 390 && process.env.UI_EVIDENCE_DIR) {
-          const evidence = process.env.UI_EVIDENCE_DIR;
-          mkdirSync(evidence, { recursive: true });
-          for (const theme of ["dark", "light"] as const) {
-            await openSettingsPage(page, "Appearance");
-            await page.getByRole("button", { name: theme === "dark" ? "Dark" : "Light", exact: true }).click();
+      if (part.next()) {
+        for (const width of [390, 1440]) await withCard(browser, width, { status: "idle", model: "gpt-5.6" }, async (page) => {
+          await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+          const box = page.getByRole("textbox", { name: "Message", exact: true });
+          const settings = async () => {
+            await page.keyboard.press("ControlOrMeta+Shift+Comma");
             await openSettingsPage(page, "Chat");
-            await appFaces(page);
-            await page.locator(".settings-row").filter({ has: toggle }).evaluate((row) => row.scrollIntoView({ block: "center", behavior: "instant" }));
-            const capture = await toggle.evaluate((node) => {
-              const row = node.closest(".settings-row")!.getBoundingClientRect();
-              const body = node.closest(".settings-body")!.getBoundingClientRect();
-              return { top: row.top, bottom: row.bottom, visibleTop: body.top, visibleBottom: Math.min(body.bottom, window.innerHeight) };
-            });
-            assert.ok(capture.top >= capture.visibleTop - 1 && capture.bottom <= capture.visibleBottom + 1, `the phone capture includes the whole Return setting and its explanation: ${JSON.stringify(capture)}`);
-            await page.screenshot({ path: join(evidence, `return-newline-phone-${theme}.png`) });
+          };
+          const close = () => page.getByRole("button", { name: "Close settings", exact: true }).click();
+          const sent = async (text: string) => {
+            await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>(".composer-text")?.value === "");
+            await page.waitForFunction(async ({ paneId, text }) => {
+              const conversation = await (await fetch(`/api/pane/conversation?pane_id=${encodeURIComponent(paneId)}`)).json();
+              return conversation.turns.some((turn: { role: string; parts: { kind: string; text?: string }[] }) => turn.role === "user" && turn.parts.some((part) => part.kind === "text" && part.text === text));
+            }, { paneId: panes.api, text }, { timeout: 5_000 });
+          };
+          const phone = width === 390;
+          if (phone) {
+            await box.fill("First line");
+            await box.press("Enter");
+            await box.pressSequentially("second line");
+            assert.equal(await box.inputValue(), "First line\nsecond line", "a touch screen's Return inserts a newline by default");
+            const send = page.getByRole("button", { name: "Send message", exact: true });
+            assert.ok(await send.isVisible(), "Send is drawn beside the draft");
+            await send.click();
+            await sent("First line\nsecond line");
+            await box.fill("Phone hardware keyboard sends");
+            await box.press("ControlOrMeta+Enter");
+            await sent("Phone hardware keyboard sends");
+          } else {
+            await box.fill("Default Return sends");
+            await box.press("Enter");
+            await sent("Default Return sends");
           }
-        }
-        await close();
-        if (phone) {
-          await box.fill("Return sends once chosen");
+          await settings();
+          const label = phone ? "Return inserts a new line" : "Enter sends";
+          const toggle = page.getByRole("switch", { name: label, exact: true });
+          assert.equal(await toggle.getAttribute("aria-checked"), "true", phone ? "a touch screen's Return inserts a new line by default" : "a desk's Enter sends by default");
+          await toggle.click();
+          await close();
+          await page.reload();
+          await box.waitFor();
+          await settings();
+          assert.equal(await toggle.getAttribute("aria-checked"), "false", "the choice survives reload on this device");
+          if (width === 390 && process.env.UI_EVIDENCE_DIR) {
+            const evidence = process.env.UI_EVIDENCE_DIR;
+            mkdirSync(evidence, { recursive: true });
+            for (const theme of ["dark", "light"] as const) {
+              await openSettingsPage(page, "Appearance");
+              await page.getByRole("button", { name: theme === "dark" ? "Dark" : "Light", exact: true }).click();
+              await openSettingsPage(page, "Chat");
+              await appFaces(page);
+              await page.locator(".settings-row").filter({ has: toggle }).evaluate((row) => row.scrollIntoView({ block: "center", behavior: "instant" }));
+              const capture = await toggle.evaluate((node) => {
+                const row = node.closest(".settings-row")!.getBoundingClientRect();
+                const body = node.closest(".settings-body")!.getBoundingClientRect();
+                return { top: row.top, bottom: row.bottom, visibleTop: body.top, visibleBottom: Math.min(body.bottom, window.innerHeight) };
+              });
+              assert.ok(capture.top >= capture.visibleTop - 1 && capture.bottom <= capture.visibleBottom + 1, `the phone capture includes the whole Return setting and its explanation: ${JSON.stringify(capture)}`);
+              await page.screenshot({ path: join(evidence, `return-newline-phone-${theme}.png`) });
+            }
+          }
+          await close();
+          if (phone) {
+            await box.fill("Return sends once chosen");
+            await box.press("Enter");
+            await sent("Return sends once chosen");
+            return;
+          }
+          const pasted = "# Reply\n\n- first\n- second\n\n```ts\n  run();\n```";
+          await page.evaluate((text) => navigator.clipboard.writeText(text), pasted);
+          await box.focus();
+          await page.keyboard.press(process.platform === "darwin" ? "Meta+V" : "Control+V");
+          assert.equal(await box.inputValue(), pasted, "native paste keeps blank lines, Markdown and code indentation");
           await box.press("Enter");
-          await sent("Return sends once chosen");
-          return;
-        }
-        const pasted = "# Reply\n\n- first\n- second\n\n```ts\n  run();\n```";
-        await page.evaluate((text) => navigator.clipboard.writeText(text), pasted);
-        await box.focus();
-        await page.keyboard.press(process.platform === "darwin" ? "Meta+V" : "Control+V");
-        assert.equal(await box.inputValue(), pasted, "native paste keeps blank lines, Markdown and code indentation");
-        await box.press("Enter");
-        assert.equal(await box.inputValue(), pasted + "\n", "Return inserts a native newline without sending");
-        await page.getByRole("button", { name: "Send message", exact: true }).click();
-        await sent(pasted);
-        await box.fill("Hardware keyboard sends");
-        await box.press("ControlOrMeta+Enter");
-        await sent("Hardware keyboard sends");
-      });
-      console.log("PASS a phone's Return inserts a new line by default with Send and Mod+Enter sending, a chosen Return sends after reload, desktop Enter and Mod+Enter stay, and native multiline paste reaches chat through Send");
+          assert.equal(await box.inputValue(), pasted + "\n", "Return inserts a native newline without sending");
+          await page.getByRole("button", { name: "Send message", exact: true }).click();
+          await sent(pasted);
+          await box.fill("Hardware keyboard sends");
+          await box.press("ControlOrMeta+Enter");
+          await sent("Hardware keyboard sends");
+        });
+        console.log("PASS a phone's Return inserts a new line by default with Send and Mod+Enter sending, a chosen Return sends after reload, desktop Enter and Mod+Enter stay, and native multiline paste reaches chat through Send");
+      }
 
       // An immediate message's paste framing: a whole paste marker in the text is dropped before it is sent, so the
       // message arrives as written; any other escape byte is refused by the bridge (here the demo's answer), and the
       // draft stays with the reason. Observe-only and offline keep their own guards.
       // The conversation is frozen: the accepted send's reply never lands mid-capture, so every frame shows the same turns.
       const framingMeasures: Record<string, unknown>[] = [];
-      for (const [width, language] of [[390, "en"], [1440, "en"], [390, "ko"]] as const) for (const theme of ["light", "dark"] as const) await withCard(browser, width, { agent: "claude", model: "claude-opus-5-5", status: "idle", freezeConversation: true, language, theme, ...(width === 390 ? { scale: 3 } : {}) }, async (page) => {
+      for (const [width, language] of [[390, "en"], [1440, "en"], [390, "ko"]] as const) for (const theme of ["light", "dark"] as const) if (part.next()) await withCard(browser, width, { agent: "claude", model: "claude-opus-5-5", status: "idle", freezeConversation: true, language, theme, ...(width === 390 ? { scale: 3 } : {}) }, async (page) => {
         const evidence = process.env.UI_EVIDENCE_DIR;
         const name = `submit-framing-${width}-${theme}${language === "ko" ? "-ko" : ""}`;
         const shot = async (state: string) => {
@@ -234,7 +238,7 @@ await withComposerFitDemo(async ({ browser, url, withCard }) => {
       if (process.env.UI_EVIDENCE_DIR) writeFileSync(join(process.env.UI_EVIDENCE_DIR, "submit-framing-measurements.json"), `${JSON.stringify(framingMeasures, null, 2)}\n`);
       console.log("PASS immediate submit framing: a pasted marker is dropped, any other escape is refused with the draft kept, observe-only and offline keep their guards, and the terminal input line refuses the same, on phone and desktop in both themes and Korean");
 
-      for (const agent of ["claude", "codex"] as const) for (const width of [390, 1440]) for (const theme of ["dark", "light"] as const) await withCard(browser, width, { agent, model: agent === "claude" ? "claude-opus-5-5" : "gpt-5.6", status: "idle" }, async (page) => {
+      for (const agent of ["claude", "codex"] as const) for (const width of [390, 1440]) for (const theme of ["dark", "light"] as const) if (part.next()) await withCard(browser, width, { agent, model: agent === "claude" ? "claude-opus-5-5" : "gpt-5.6", status: "idle" }, async (page) => {
         await page.evaluate((theme) => {
           document.documentElement.dataset.theme = theme;
           (window as any).fitHoldSend = true;
@@ -294,98 +298,104 @@ await withComposerFitDemo(async ({ browser, url, withCard }) => {
       // Pressing Send leaves focus in the message box. On a phone, moving it closes the soft keyboard
       // and shifts the layout, so the tap never lands as a click. Press and release away from the
       // button, so nothing is sent.
-      for (const width of [390, 1440]) await withCard(browser, width, { model: "claude-opus-5-5" }, async (page) => {
-        const box = page.getByRole("textbox", { name: "Message", exact: true });
-        await box.fill("a draft that stays");
-        const bounds = (await page.getByRole("button", { name: "Send message", exact: true }).boundingBox())!;
-        await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
-        await page.mouse.down();
-        assert.equal(await box.evaluate((node) => node === document.activeElement), true, `${width}px: pressing Send keeps the message box focused`);
-        await page.mouse.move(0, 0);
-        await page.mouse.up();
-        assert.equal(await box.inputValue(), "a draft that stays", "nothing was sent");
-        // Stop too: once the turn stops it is a disabled Send in the same node, and a focused node that
-        // is disabled drops focus to the page, where the next keys typed go nowhere
-        await box.fill("");
-        const stop = (await page.getByRole("button", { name: "Stop agent", exact: true }).boundingBox())!;
-        await page.mouse.move(stop.x + stop.width / 2, stop.y + stop.height / 2);
-        await page.mouse.down();
-        assert.equal(await box.evaluate((node) => node === document.activeElement), true, `${width}px: pressing Stop keeps the message box focused`);
-        await page.mouse.move(0, 0);
-        await page.mouse.up();
-      });
-      console.log("PASS pressing Send or Stop keeps focus in the message box");
+      if (part.next()) {
+        for (const width of [390, 1440]) await withCard(browser, width, { model: "claude-opus-5-5" }, async (page) => {
+          const box = page.getByRole("textbox", { name: "Message", exact: true });
+          await box.fill("a draft that stays");
+          const bounds = (await page.getByRole("button", { name: "Send message", exact: true }).boundingBox())!;
+          await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+          await page.mouse.down();
+          assert.equal(await box.evaluate((node) => node === document.activeElement), true, `${width}px: pressing Send keeps the message box focused`);
+          await page.mouse.move(0, 0);
+          await page.mouse.up();
+          assert.equal(await box.inputValue(), "a draft that stays", "nothing was sent");
+          // Stop too: once the turn stops it is a disabled Send in the same node, and a focused node that
+          // is disabled drops focus to the page, where the next keys typed go nowhere
+          await box.fill("");
+          const stop = (await page.getByRole("button", { name: "Stop agent", exact: true }).boundingBox())!;
+          await page.mouse.move(stop.x + stop.width / 2, stop.y + stop.height / 2);
+          await page.mouse.down();
+          assert.equal(await box.evaluate((node) => node === document.activeElement), true, `${width}px: pressing Stop keeps the message box focused`);
+          await page.mouse.move(0, 0);
+          await page.mouse.up();
+        });
+        console.log("PASS pressing Send or Stop keeps focus in the message box");
+      }
 
       // With focus kept, the tap does not end a composition (Gboard composes every word, a Korean
       // keyboard the open syllable): Send finishes the word itself and sends the box as shown.
-      await withCard(browser, 390, { status: "idle", model: "claude-opus-5-5" }, async (page) => {
-        const box = page.getByRole("textbox", { name: "Message", exact: true });
-        const holds = (value: string, label: string) => box.evaluate((node: HTMLTextAreaElement, value) => new Promise<void>((resolve, reject) => {
-          const deadline = performance.now() + 5_000;
-          const check = () => node.value === value ? resolve() : performance.now() > deadline ? reject(new Error(`value ${JSON.stringify(node.value)}`)) : requestAnimationFrame(check);
-          check();
-        }), value).catch((error) => { throw new Error(`${label}: ${error}`); });
-        await box.tap();
-        await box.fill("hello ");
-        const cdp = await page.context().newCDPSession(page);
-        await cdp.send("Input.imeSetComposition", { text: "안", selectionStart: 1, selectionEnd: 1 });
-        await holds("hello 안", "the syllable is composing");
-        await page.getByRole("button", { name: "Send message", exact: true }).tap();
-        await holds("", "Send during a composition sends the message");
-        assert.equal(await box.evaluate((node) => node === document.activeElement), true, "the message box keeps focus");
-        await cdp.send("Input.imeSetComposition", { text: "나", selectionStart: 1, selectionEnd: 1 });
-        await cdp.send("Input.insertText", { text: "나" });
-        await holds("나", "the next syllable starts in an empty box");
-        await cdp.detach();
-      });
-      console.log("PASS Send tapped mid-composition finishes the word and sends");
+      if (part.next()) {
+        await withCard(browser, 390, { status: "idle", model: "claude-opus-5-5" }, async (page) => {
+          const box = page.getByRole("textbox", { name: "Message", exact: true });
+          const holds = (value: string, label: string) => box.evaluate((node: HTMLTextAreaElement, value) => new Promise<void>((resolve, reject) => {
+            const deadline = performance.now() + 5_000;
+            const check = () => node.value === value ? resolve() : performance.now() > deadline ? reject(new Error(`value ${JSON.stringify(node.value)}`)) : requestAnimationFrame(check);
+            check();
+          }), value).catch((error) => { throw new Error(`${label}: ${error}`); });
+          await box.tap();
+          await box.fill("hello ");
+          const cdp = await page.context().newCDPSession(page);
+          await cdp.send("Input.imeSetComposition", { text: "안", selectionStart: 1, selectionEnd: 1 });
+          await holds("hello 안", "the syllable is composing");
+          await page.getByRole("button", { name: "Send message", exact: true }).tap();
+          await holds("", "Send during a composition sends the message");
+          assert.equal(await box.evaluate((node) => node === document.activeElement), true, "the message box keeps focus");
+          await cdp.send("Input.imeSetComposition", { text: "나", selectionStart: 1, selectionEnd: 1 });
+          await cdp.send("Input.insertText", { text: "나" });
+          await holds("나", "the next syllable starts in an empty box");
+          await cdp.detach();
+        });
+        console.log("PASS Send tapped mid-composition finishes the word and sends");
+      }
 
       // A keyboard that does not commit inside the tap leaves it waiting for the word. A drop inside
       // that wait withdraws it: the commit after a quick reconnect sends nothing on the new connection.
-      await withCard(browser, 390, { status: "idle", model: "claude-opus-5-5" }, async (page) => {
-        const box = page.getByRole("textbox", { name: "Message", exact: true });
-        await box.tap();
-        await box.fill("dropped while composing ");
-        await page.evaluate(() => {
-          // the keyboard keeps composing through the tap's blur, and the tap's 300 ms deadline is held,
-          // so only the drop can withdraw the tap, however long the reconnect takes
-          document.querySelector<HTMLTextAreaElement>(".composer-text")!.blur = () => {};
-          const later = window.setTimeout;
-          window.setTimeout = ((callback: TimerHandler, ms?: number, ...args: unknown[]) => ms !== undefined && ms >= 280 && ms <= 300 ? 0 : later(callback, ms, ...args)) as typeof window.setTimeout;
+      if (part.next()) {
+        await withCard(browser, 390, { status: "idle", model: "claude-opus-5-5" }, async (page) => {
+          const box = page.getByRole("textbox", { name: "Message", exact: true });
+          await box.tap();
+          await box.fill("dropped while composing ");
+          await page.evaluate(() => {
+            // the keyboard keeps composing through the tap's blur, and the tap's 300 ms deadline is held,
+            // so only the drop can withdraw the tap, however long the reconnect takes
+            document.querySelector<HTMLTextAreaElement>(".composer-text")!.blur = () => {};
+            const later = window.setTimeout;
+            window.setTimeout = ((callback: TimerHandler, ms?: number, ...args: unknown[]) => ms !== undefined && ms >= 280 && ms <= 300 ? 0 : later(callback, ms, ...args)) as typeof window.setTimeout;
+          });
+          const cdp = await page.context().newCDPSession(page);
+          await cdp.send("Input.imeSetComposition", { text: "안", selectionStart: 1, selectionEnd: 1 });
+          await page.getByRole("button", { name: "Send message", exact: true }).tap();
+          const note = page.locator(".composer-note");
+          await note.filter({ hasText: "Finishing the word…" }).waitFor({ timeout: 5_000 });
+          await page.evaluate(() => new Promise<void>((resolve, reject) => {
+            const fixture = window as unknown as { fitSocket: WebSocket };
+            const dropped = fixture.fitSocket;
+            const offline = () => document.querySelector(".composer-status")?.hasAttribute("data-offline") === true;
+            const deadline = performance.now() + 10_000;
+            let sawOffline = false;
+            const check = () => {
+              sawOffline ||= offline();
+              if (sawOffline && !offline() && fixture.fitSocket !== dropped && fixture.fitSocket.readyState === WebSocket.OPEN) return resolve();
+              if (performance.now() > deadline) return reject(new Error(`reconnect: sawOffline ${sawOffline}`));
+              requestAnimationFrame(check);
+            };
+            dropped.close();
+            check();
+          }));
+          await page.evaluate(() => {
+            const fixture = window as unknown as { fitSocket: WebSocket; fitSubmits: number };
+            fixture.fitSubmits = 0;
+            const send = fixture.fitSocket.send.bind(fixture.fitSocket);
+            fixture.fitSocket.send = (raw) => { if (typeof raw === "string" && JSON.parse(raw).type === "submit") fixture.fitSubmits += 1; send(raw); };
+          });
+          await cdp.send("Input.insertText", { text: "안" });
+          // the committed word's send runs a task after compositionend: wait one task and a frame past it
+          await page.evaluate(() => new Promise((resolve) => setTimeout(() => requestAnimationFrame(resolve))));
+          assert.equal(await page.evaluate(() => (window as unknown as { fitSubmits: number }).fitSubmits), 0, "nothing is submitted on the new connection");
+          assert.equal(await box.inputValue(), "dropped while composing 안", "the message stays in the box");
+          assert.equal(await note.textContent(), "Not sent: the terminal is disconnected.");
+          await cdp.detach();
         });
-        const cdp = await page.context().newCDPSession(page);
-        await cdp.send("Input.imeSetComposition", { text: "안", selectionStart: 1, selectionEnd: 1 });
-        await page.getByRole("button", { name: "Send message", exact: true }).tap();
-        const note = page.locator(".composer-note");
-        await note.filter({ hasText: "Finishing the word…" }).waitFor({ timeout: 5_000 });
-        await page.evaluate(() => new Promise<void>((resolve, reject) => {
-          const fixture = window as unknown as { fitSocket: WebSocket };
-          const dropped = fixture.fitSocket;
-          const offline = () => document.querySelector(".composer-status")?.hasAttribute("data-offline") === true;
-          const deadline = performance.now() + 10_000;
-          let sawOffline = false;
-          const check = () => {
-            sawOffline ||= offline();
-            if (sawOffline && !offline() && fixture.fitSocket !== dropped && fixture.fitSocket.readyState === WebSocket.OPEN) return resolve();
-            if (performance.now() > deadline) return reject(new Error(`reconnect: sawOffline ${sawOffline}`));
-            requestAnimationFrame(check);
-          };
-          dropped.close();
-          check();
-        }));
-        await page.evaluate(() => {
-          const fixture = window as unknown as { fitSocket: WebSocket; fitSubmits: number };
-          fixture.fitSubmits = 0;
-          const send = fixture.fitSocket.send.bind(fixture.fitSocket);
-          fixture.fitSocket.send = (raw) => { if (typeof raw === "string" && JSON.parse(raw).type === "submit") fixture.fitSubmits += 1; send(raw); };
-        });
-        await cdp.send("Input.insertText", { text: "안" });
-        // the committed word's send runs a task after compositionend: wait one task and a frame past it
-        await page.evaluate(() => new Promise((resolve) => setTimeout(() => requestAnimationFrame(resolve))));
-        assert.equal(await page.evaluate(() => (window as unknown as { fitSubmits: number }).fitSubmits), 0, "nothing is submitted on the new connection");
-        assert.equal(await box.inputValue(), "dropped while composing 안", "the message stays in the box");
-        assert.equal(await note.textContent(), "Not sent: the terminal is disconnected.");
-        await cdp.detach();
-      });
-      console.log("PASS a drop while Send waits for the word withdraws it; the reconnect sends nothing");
+        console.log("PASS a drop while Send waits for the word withdraws it; the reconnect sends nothing");
+      }
 });

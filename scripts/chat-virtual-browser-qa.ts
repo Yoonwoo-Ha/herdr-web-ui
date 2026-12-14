@@ -7,6 +7,7 @@ import { chromium, type Locator, type Page } from "playwright-core";
 import type { ConversationTurn } from "../packages/protocol/protocol.ts";
 import type {} from "./chat-virtual-fixture.tsx";
 import { appContext } from "./app-context.ts";
+import { partUnits } from "./script-parts.ts";
 
 const root = mkdtempSync(join(tmpdir(), "herdr-chat-virtual-"));
 const evidence = process.env.UI_EVIDENCE_DIR;
@@ -273,7 +274,8 @@ try {
     return new Response(Bun.file(join(root, url.pathname.slice(1))));
   } });
   browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
-  for (const [width, status, reducedMotion] of [[1440, "idle", "no-preference"], [390, "idle", "no-preference"], [1440, "working", "no-preference"], [390, "working", "no-preference"], [1440, "working", "reduce"], [390, "working", "reduce"]] as const) {
+  const part = partUnits();
+  for (const [width, status, reducedMotion] of part.own([[1440, "idle", "no-preference"], [390, "idle", "no-preference"], [1440, "working", "no-preference"], [390, "working", "no-preference"], [1440, "working", "reduce"], [390, "working", "reduce"]] as const)) {
     longRead = { asked: Promise.withResolvers<void>(), answer: Promise.withResolvers<void>() };
     const context = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 900 }, locale: "en-US", reducedMotion });
     await context.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", theme: "dark" })));
@@ -319,7 +321,7 @@ try {
     console.log(`PASS ${width} ${status} ${reducedMotion}: a long chat's first open shows its newest message in all ${landing.length} frames until it settles`);
     await context.close();
   }
-  {
+  if (part.next()) {
     longRead = { asked: Promise.withResolvers<void>(), answer: Promise.withResolvers<void>() };
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "en-US" });
     await context.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", theme: "dark" })));
@@ -384,7 +386,7 @@ try {
     console.log(`PASS a wheel up during a long chat's first-open jump keeps the reader ${gap}px from the end`);
     await context.close();
   }
-  for (const width of [1440, 390] as const) {
+  for (const width of part.own([1440, 390] as const)) {
     const context = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 900 }, locale: "en-US" });
     await context.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", theme: "dark" })));
     const page = await context.newPage();
@@ -497,7 +499,7 @@ try {
     console.log(`PASS ${width}: a single 100 KB line folds by its length; a keyboard unfold keeps the focus in view; its whole output opens folded`);
     await context.close();
   }
-  for (const width of [1440, 390] as const) {
+  for (const width of part.own([1440, 390] as const)) {
     const context = await appContext(browser, { viewport: { width, height: width === 390 ? 844 : 900 } });
     await context.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", theme: "dark" })));
     const page = await context.newPage();
@@ -532,7 +534,7 @@ try {
     console.log(`PASS ${width}: folding a code block while following the end keeps the reader at the end, following`);
     await context.close();
   }
-  for (const [width, theme] of [[1440, "dark"], [1440, "light"], [390, "dark"], [390, "light"]] as const) {
+  for (const [width, theme] of part.own([[1440, "dark"], [1440, "light"], [390, "dark"], [390, "light"]] as const)) {
     revision = 0; epoch = 1; holdOlder = false; olderReads = 0; wholeReads = 0;
     newestStart = 0; beginsAtOrigin = false; slideReads = 0;
     const context = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 900 }, colorScheme: theme, locale: "en-US" });

@@ -8,6 +8,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "playwright-core";
 import { withDemoBrowser } from "./demo-browser.ts";
+import { partUnits } from "./script-parts.ts";
 import { openSettingsPage } from "./settings-page.ts";
 
 const evidence = process.env["UI_EVIDENCE_DIR"];
@@ -44,7 +45,8 @@ const pcListLayout = (page: Page) => page.evaluate(() => {
 });
 
 await withDemoBrowser({ tempPrefix: "ovis-sidebar-split-", prefix: "/" }, async ({ newContext, baseUrl }) => {
-  for (const width of [1280, 390]) for (const mode of ["light", "dark"] as const) for (const grouped of [false, true]) {
+  const part = partUnits();
+  for (const width of [1280, 390]) for (const mode of ["light", "dark"] as const) for (const grouped of part.own([false, true])) {
     const phone = width === 390;
     const label = `${width}/${mode}/${grouped ? "agents-first" : "pcs-first"}`;
     const key = grouped ? "ovis:sidebar-split-agents-first" : "ovis:sidebar-split";

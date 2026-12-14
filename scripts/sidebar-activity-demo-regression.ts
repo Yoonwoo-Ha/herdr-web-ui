@@ -9,6 +9,7 @@ import { contextMenuKey } from "./context-menu-key.ts";
 import type { Machine } from "../packages/protocol/machines.ts";
 import type { AgentStatus, ConversationResponse, ConversationTurn, ServerMessage } from "../packages/protocol/protocol.ts";
 import { openLens } from "./header-lens.ts";
+import { partUnits } from "./script-parts.ts";
 
 declare global {
   interface Window {
@@ -280,11 +281,12 @@ async function withPage(browser: Browser, settings: object, run: (page: Page) =>
 }
 
 let url = "";
+const part = partUnits();
 await withDemoBrowser({ tempPrefix: "herdr-sidebar-activity-demo-", afterTransport: '\n    <script src="./sidebar-fixture.js"></script>' }, async ({ app, browser, baseUrl }) => {
   writeFileSync(join(app, "sidebar-fixture.js"), `(${installSidebarFixture.toString()})();`);
   url = baseUrl;
   const finishCase = process.env["SIDEBAR_FINISH_CASE"];
-  if (!finishCase || finishCase === "announcements") {
+  if ((!finishCase || finishCase === "announcements") && part.next()) {
     await withPage(browser, { alertsOn: false }, async (page) => {
       await page.evaluate(async ({ api, flaky }) => {
         await window.sidebarFixture.split(flaky, api);
@@ -368,7 +370,7 @@ await withDemoBrowser({ tempPrefix: "herdr-sidebar-activity-demo-", afterTranspo
     console.log("PASS quiet chat history, completed replies and named background state announcements");
   }
   if (!finishCase || finishCase === "previous-answer") {
-    for (const source of ["claude-transcript", "codex-transcript", "pi-transcript", "omp-transcript", "omo-transcript", "gjc-transcript", "opencode-transcript", "grok-transcript", "devin-transcript", "hermes-transcript", "agy-transcript"] as const) {
+    for (const source of ["claude-transcript", "codex-transcript", "pi-transcript", "omp-transcript", "omo-transcript", "gjc-transcript", "opencode-transcript", "grok-transcript", "devin-transcript", "hermes-transcript", "agy-transcript"] as const) if (part.next()) {
       await withPage(browser, {}, async (page) => {
         await page.goto(`${url}?pane=${encodeURIComponent(panes.omp)}`);
         await page.evaluate((id) => window.sidebarFixture.finish(id, "working", 100), panes.omp);
@@ -400,7 +402,7 @@ await withDemoBrowser({ tempPrefix: "herdr-sidebar-activity-demo-", afterTranspo
       console.log(`PASS ${source}: finish identity rejects the previous answer and accepts the new answer past notices`);
     }
   }
-  if (!finishCase || finishCase === "resume-replay") {
+  if ((!finishCase || finishCase === "resume-replay") && part.next()) {
     await withPage(browser, {}, async (page) => {
       await page.goto(`${url}?pane=${encodeURIComponent(panes.omp)}&view=terminal`);
       await page.locator(".pane-frame.is-current .terminal-stack[data-pane-content]").waitFor();
@@ -421,7 +423,7 @@ await withDemoBrowser({ tempPrefix: "herdr-sidebar-activity-demo-", afterTranspo
     });
     console.log("PASS a retained renderer re-arms from readiness then quiet recovered replay");
   }
-  if (!finishCase || finishCase === "recovery") {
+  if ((!finishCase || finishCase === "recovery") && part.next()) {
     for (const observing of [false, true]) await withPage(browser, {}, async (page) => {
       await page.goto(`${url}?pane=${encodeURIComponent(panes.omp)}&view=terminal`);
       const content = page.locator(".pane-frame.is-current .terminal-stack[data-pane-content]");
@@ -455,7 +457,7 @@ await withDemoBrowser({ tempPrefix: "herdr-sidebar-activity-demo-", afterTranspo
     });
     console.log("PASS attachment recovery needs fresh output for owners and observers");
   }
-  if (!finishCase || finishCase === "recovering-joiner") {
+  if ((!finishCase || finishCase === "recovering-joiner") && part.next()) {
     await withPage(browser, {}, async (page) => {
       await page.evaluate((id) => {
         window.sidebarFixture.recoveringReplay(id, "previous answer\r\n");
@@ -478,7 +480,7 @@ await withDemoBrowser({ tempPrefix: "herdr-sidebar-activity-demo-", afterTranspo
     });
     console.log("PASS a page joining a recovering attachment acknowledges only output after recovery");
   }
-  if (!finishCase || finishCase === "recovering-restored") {
+  if ((!finishCase || finishCase === "recovering-restored") && part.next()) {
     await withPage(browser, {}, async (page) => {
       await page.evaluate((id) => {
         window.sidebarFixture.recoveringReplay(id, "previous answer\r\n");
@@ -500,7 +502,7 @@ await withDemoBrowser({ tempPrefix: "herdr-sidebar-activity-demo-", afterTranspo
     });
     console.log("PASS a pane restored after its attachment recovered shows its screen as current");
   }
-  if (!finishCase || finishCase === "recovering-replaced") {
+  if ((!finishCase || finishCase === "recovering-replaced") && part.next()) {
     await withPage(browser, {}, async (page) => {
       await page.evaluate((id) => {
         window.sidebarFixture.hold(id);
@@ -526,7 +528,7 @@ await withDemoBrowser({ tempPrefix: "herdr-sidebar-activity-demo-", afterTranspo
     });
     console.log("PASS a replaced terminal of a recovering pane shows the replay of an attachment that recovered");
   }
-  if (!finishCase || finishCase === "transcript-finish") {
+  if ((!finishCase || finishCase === "transcript-finish") && part.next()) {
     for (const source of ["claude-transcript", "codex-transcript"] as const) await withPage(browser, {}, async (page) => {
       await page.goto(`${url}?pane=${encodeURIComponent(panes.omp)}`);
       const pending: ConversationResponse = { source, history_id: "pending-fixture", turns: [
@@ -555,7 +557,7 @@ await withDemoBrowser({ tempPrefix: "herdr-sidebar-activity-demo-", afterTranspo
     });
     console.log("PASS hook-driven DONE waits for transcript final-answer evidence");
   }
-  if (!finishCase || finishCase === "pending-older" || finishCase === "near-end") {
+  if ((!finishCase || finishCase === "pending-older" || finishCase === "near-end") && part.next()) {
     for (const kind of ["pending-older", "near-end"] as const) {
       if (finishCase && finishCase !== kind) continue;
       await withPage(browser, {}, async (page) => {
@@ -598,7 +600,7 @@ await withDemoBrowser({ tempPrefix: "herdr-sidebar-activity-demo-", afterTranspo
       console.log(`PASS ${kind}: end geometry and navigation intent stay distinct`);
     }
   }
-  for (const kind of ["crash", "loading", "failed", "refresh", "held", "unattached"] as const) {
+  for (const kind of ["crash", "loading", "failed", "refresh", "held", "unattached"] as const) if (part.next()) {
     if (finishCase && finishCase !== kind) continue;
     await withPage(browser, {}, async (page) => {
       const terminal = kind === "held" || kind === "unattached";
@@ -630,7 +632,7 @@ await withDemoBrowser({ tempPrefix: "herdr-sidebar-activity-demo-", afterTranspo
     });
     console.log(`PASS ${kind}: only successfully presented content acknowledges the finish`);
   }
-  for (const kind of ["composer", "composer-files-failed"] as const) {
+  for (const kind of ["composer", "composer-files-failed"] as const) if (part.next()) {
     if (finishCase && finishCase !== kind) continue;
     await withPage(browser, {}, async (page) => {
       await page.goto(`${url}?pane=${encodeURIComponent(panes.omp)}`);
@@ -657,7 +659,7 @@ await withDemoBrowser({ tempPrefix: "herdr-sidebar-activity-demo-", afterTranspo
     }, true);
     console.log(`PASS ${kind}: a phone suggestion popup keeps its underlying finish unread`);
   }
-  if (!finishCase || finishCase === "drawer") {
+  if ((!finishCase || finishCase === "drawer") && part.next()) {
     await withPage(browser, {}, async (page) => {
       await page.goto(`${url}?pane=${encodeURIComponent(panes.omp)}&sidebar=shown`);
       await drawerAtRest(page);
@@ -686,7 +688,7 @@ await withDemoBrowser({ tempPrefix: "herdr-sidebar-activity-demo-", afterTranspo
     }, true);
     console.log("PASS a phone drawer covering the selected pane preserves both DONE dots until uncovered");
   }
-  if (!finishCase || finishCase === "hidden-composer") {
+  if ((!finishCase || finishCase === "hidden-composer") && part.next()) {
     await withPage(browser, {}, async (page) => {
       await page.evaluate(({ a, b }) => window.sidebarFixture.split(b, a), { a: panes.omp, b: panes.api });
       // This case owns the sibling's finish. The demo's timed finish can claim it first.
@@ -724,7 +726,7 @@ await withDemoBrowser({ tempPrefix: "herdr-sidebar-activity-demo-", afterTranspo
     }, true);
     console.log("PASS a hidden phone split sibling's retained suggestions do not cover the visible finish");
   }
-  if (!finishCase || finishCase === "zoom") {
+  if ((!finishCase || finishCase === "zoom") && part.next()) {
     await withPage(browser, {}, async (page) => {
       await page.evaluate(async ({ hidden, focused }) => {
         await window.sidebarFixture.finish(hidden, "done", 100);
@@ -741,7 +743,7 @@ await withDemoBrowser({ tempPrefix: "herdr-sidebar-activity-demo-", afterTranspo
     });
     console.log("PASS a deep link into a zoomed tab acknowledges only the presented pane");
   }
-  if (!finishCase || finishCase === "reload") {
+  if ((!finishCase || finishCase === "reload") && part.next()) {
     await withPage(browser, {}, async (page) => {
       await page.evaluate(async ({ opened, unread }) => {
         await window.sidebarFixture.finish(opened, "done", 100);
@@ -776,7 +778,7 @@ await withDemoBrowser({ tempPrefix: "herdr-sidebar-activity-demo-", afterTranspo
     });
     console.log("PASS switching and reload preserve a read raw DONE; losing storage restores its dot");
   }
-  if (!finishCase || finishCase === "overlay") {
+  if ((!finishCase || finishCase === "overlay") && part.next()) {
     await withPage(browser, {}, async (page) => {
       await page.goto(`${url}?pane=${encodeURIComponent(panes.omp)}`);
       await page.locator(".conn-live").waitFor({ state: "attached" });
@@ -799,7 +801,7 @@ await withDemoBrowser({ tempPrefix: "herdr-sidebar-activity-demo-", afterTranspo
     }, true);
     console.log("PASS a phone file viewer preserves an underlying finish until the pane is uncovered");
   }
-  if (!finishCase || finishCase === "scrolled") {
+  if ((!finishCase || finishCase === "scrolled") && part.next()) {
     for (const arrival of ["jump", "resize", "restore"] as const) {
     if (process.env["SIDEBAR_SCROLL_ARRIVAL"] && process.env["SIDEBAR_SCROLL_ARRIVAL"] !== arrival) continue;
     await withPage(browser, {}, async (page) => {
@@ -903,270 +905,282 @@ await withDemoBrowser({ tempPrefix: "herdr-sidebar-activity-demo-", afterTranspo
     console.log("PASS a chat read away from its end keeps the finish unread until the end is in view");
   }
   if (!finishCase) {
-  await withPage(browser, {}, async (page) => {
-    assert.deepEqual(await agentTitles(page), AGENTS_LIST_ORDER);
-    assert.match(await agent(page, API).locator(".agent-context").textContent() ?? "", /checkout-api/, "a row names its workspace");
-    assert.equal(await agent(page, API).getByRole("button").count(), 1, "a desktop row is its selector alone");
-    assert.equal(await page.locator(".row-menu-toggle:visible").count(), 0, "no row ⋯ on a desktop");
-    assert.equal(await page.locator(".agents-sidebar .agent-list-pinned").count(), 0, "no pinned list without pins");
-  });
-  console.log("PASS the Agents list is flat, in herdr's order, each row a selector with no ⋯ on a desktop");
-
-  for (const mobile of [false, true]) {
+  if (part.next()) {
     await withPage(browser, {}, async (page) => {
-      await page.goto(`${url}?pane=${encodeURIComponent(panes.api)}`);
-      await page.locator(".conn-live").waitFor({ state: "attached" });
-      const chip = page.locator(".composer .bg-tasks-toggle");
-      await chip.waitFor();
-      assert.match(await chip.getAttribute("aria-label") ?? "", /^Plan: 1 of \d+ done/, "the chip names the plan's progress");
-      assert.match((await chip.locator(".bg-tasks-plan").textContent())?.trim() ?? "", /^1\/\d+$/);
-      assert.equal(await page.locator(".plan-button").count(), 0, "no plan button in the header");
-      await chip.click();
-      const list = page.getByRole("dialog", { name: /^Plan/ });
-      await list.locator(".bg-step").first().waitFor();
-      assert.equal(await list.locator(".bg-step.is-in_progress").count(), 1, "the running step is marked");
-      assert.equal(await list.locator(".plan-node, .plan-view-switch").count(), 0, "no flow of boxes");
-      await page.keyboard.press("Escape");
-      await list.waitFor({ state: "detached" });
-    }, mobile);
+      assert.deepEqual(await agentTitles(page), AGENTS_LIST_ORDER);
+      assert.match(await agent(page, API).locator(".agent-context").textContent() ?? "", /checkout-api/, "a row names its workspace");
+      assert.equal(await agent(page, API).getByRole("button").count(), 1, "a desktop row is its selector alone");
+      assert.equal(await page.locator(".row-menu-toggle:visible").count(), 0, "no row ⋯ on a desktop");
+      assert.equal(await page.locator(".agents-sidebar .agent-list-pinned").count(), 0, "no pinned list without pins");
+    });
+    console.log("PASS the Agents list is flat, in herdr's order, each row a selector with no ⋯ on a desktop");
+
+    for (const mobile of [false, true]) {
+      await withPage(browser, {}, async (page) => {
+        await page.goto(`${url}?pane=${encodeURIComponent(panes.api)}`);
+        await page.locator(".conn-live").waitFor({ state: "attached" });
+        const chip = page.locator(".composer .bg-tasks-toggle");
+        await chip.waitFor();
+        assert.match(await chip.getAttribute("aria-label") ?? "", /^Plan: 1 of \d+ done/, "the chip names the plan's progress");
+        assert.match((await chip.locator(".bg-tasks-plan").textContent())?.trim() ?? "", /^1\/\d+$/);
+        assert.equal(await page.locator(".plan-button").count(), 0, "no plan button in the header");
+        await chip.click();
+        const list = page.getByRole("dialog", { name: /^Plan/ });
+        await list.locator(".bg-step").first().waitFor();
+        assert.equal(await list.locator(".bg-step.is-in_progress").count(), 1, "the running step is marked");
+        assert.equal(await list.locator(".plan-node, .plan-view-switch").count(), 0, "no flow of boxes");
+        await page.keyboard.press("Escape");
+        await list.waitFor({ state: "detached" });
+      }, mobile);
+    }
+    console.log("PASS a pane's plan opens from the composer's chip, as a list of steps, on a desktop and a phone");
   }
-  console.log("PASS a pane's plan opens from the composer's chip, as a list of steps, on a desktop and a phone");
 
-  for (const mobile of [false, true]) {
-    await withPage(browser, {}, async (page) => {
-      if (mobile) await page.locator('button[aria-controls="workspace-drawer"]').tap();
-      const head = page.locator(`.workspace-group[data-workspace="${panes.api.split(":")[0]}"] > .workspace-header .workspace-select`);
-      const headId = await head.evaluate((row) => row.closest(".workspace-group")?.getAttribute("data-workspace"));
-      assert.ok(headId);
-      const worktrees = await page.evaluate(async (workspaceId) => {
-        const made: { workspace_id: string; pane_id: string }[] = [];
-        for (const branch of ["pin-first", "pin-second"]) {
-          const response = await fetch("/api/worktree/create", {
-            method: "POST", headers: { "content-type": "application/json" },
-            body: JSON.stringify({ workspace_id: workspaceId, branch }),
-          });
-          if (!response.ok) throw new Error(`worktree fixture: ${response.status}`);
-          made.push(await response.json());
+  if (part.next()) {
+    for (const mobile of [false, true]) {
+      await withPage(browser, {}, async (page) => {
+        if (mobile) await page.locator('button[aria-controls="workspace-drawer"]').tap();
+        const head = page.locator(`.workspace-group[data-workspace="${panes.api.split(":")[0]}"] > .workspace-header .workspace-select`);
+        const headId = await head.evaluate((row) => row.closest(".workspace-group")?.getAttribute("data-workspace"));
+        assert.ok(headId);
+        const worktrees = await page.evaluate(async (workspaceId) => {
+          const made: { workspace_id: string; pane_id: string }[] = [];
+          for (const branch of ["pin-first", "pin-second"]) {
+            const response = await fetch("/api/worktree/create", {
+              method: "POST", headers: { "content-type": "application/json" },
+              body: JSON.stringify({ workspace_id: workspaceId, branch }),
+            });
+            if (!response.ok) throw new Error(`worktree fixture: ${response.status}`);
+            made.push(await response.json());
+          }
+          return made;
+        }, headId);
+        for (const { pane_id } of worktrees) await page.locator(`.workspace-select[data-pane="${pane_id}"]`).waitFor();
+        const titles = () => page.locator(".machine-workspaces .workspace-name").allTextContents();
+        const groupedOrder = await titles();
+        const headName = await head.locator(".workspace-name").textContent();
+        const setPin = async (pin: boolean) => {
+          if (mobile) await page.locator(`.workspace-group[data-workspace="${headId}"] > .workspace-header .row-menu-toggle`).tap();
+          else await head.click({ button: "right" });
+          const label = pin ? "Pin workspace" : "Unpin workspace";
+          const panel = page.locator(mobile ? ".row-sheet" : ".row-menu");
+          if (mobile) await panel.getByRole("button", { name: label, exact: true }).tap();
+          else await panel.getByRole("menuitem", { name: label, exact: true }).click();
+          await panel.waitFor({ state: "detached" });
+        };
+        await setPin(true);
+        const card = page.locator(".machine-workspaces .sidebar-pinned");
+        await card.waitFor();
+        assert.deepEqual(await card.locator(".workspace-name").allTextContents(), [headName], "pinning a repository pins only its own row, not its worktrees");
+        assert.equal(await head.getAttribute("aria-keyshortcuts"), "Alt+ArrowUp Alt+ArrowDown", "the pinned repository keeps its within-card reorder shortcuts");
+        assert.equal(await head.getAttribute("draggable"), mobile ? "false" : "true", "the pinned repository supports desktop drag while touch uses long-press");
+        assert.deepEqual(await titles(), [headName, ...groupedOrder.filter((name) => name !== headName)], "worktrees keep the repository's position and their order");
+        const evidence = process.env["UI_EVIDENCE_DIR"];
+        if (evidence) {
+          mkdirSync(evidence, { recursive: true });
+          await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+          await page.screenshot({ path: join(evidence, `pin-repository-${mobile ? "phone" : "desktop"}.png`) });
         }
-        return made;
-      }, headId);
-      for (const { pane_id } of worktrees) await page.locator(`.workspace-select[data-pane="${pane_id}"]`).waitFor();
-      const titles = () => page.locator(".machine-workspaces .workspace-name").allTextContents();
-      const groupedOrder = await titles();
-      const headName = await head.locator(".workspace-name").textContent();
-      const setPin = async (pin: boolean) => {
-        if (mobile) await page.locator(`.workspace-group[data-workspace="${headId}"] > .workspace-header .row-menu-toggle`).tap();
-        else await head.click({ button: "right" });
-        const label = pin ? "Pin workspace" : "Unpin workspace";
-        const panel = page.locator(mobile ? ".row-sheet" : ".row-menu");
-        if (mobile) await panel.getByRole("button", { name: label, exact: true }).tap();
-        else await panel.getByRole("menuitem", { name: label, exact: true }).click();
-        await panel.waitFor({ state: "detached" });
-      };
-      await setPin(true);
-      const card = page.locator(".machine-workspaces .sidebar-pinned");
-      await card.waitFor();
-      assert.deepEqual(await card.locator(".workspace-name").allTextContents(), [headName], "pinning a repository pins only its own row, not its worktrees");
-      assert.equal(await head.getAttribute("aria-keyshortcuts"), "Alt+ArrowUp Alt+ArrowDown", "the pinned repository keeps its within-card reorder shortcuts");
-      assert.equal(await head.getAttribute("draggable"), mobile ? "false" : "true", "the pinned repository supports desktop drag while touch uses long-press");
-      assert.deepEqual(await titles(), [headName, ...groupedOrder.filter((name) => name !== headName)], "worktrees keep the repository's position and their order");
-      const evidence = process.env["UI_EVIDENCE_DIR"];
-      if (evidence) {
-        mkdirSync(evidence, { recursive: true });
-        await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-        await page.screenshot({ path: join(evidence, `pin-repository-${mobile ? "phone" : "desktop"}.png`) });
-      }
-      for (const { workspace_id, pane_id } of worktrees) {
-        const row = page.locator(`.workspace-select[data-pane="${pane_id}"]`);
-        assert.equal(await row.evaluate((element) => element.closest(".sidebar-pinned, .worktree-children") === null), true, "an unpinned worktree is a standalone row outside the card");
-        assert.equal(await row.getAttribute("draggable"), "false", "an orphaned worktree cannot be dragged");
-        assert.equal(await row.getAttribute("aria-keyshortcuts"), null, "an orphaned worktree offers no reorder shortcut");
-        await row.focus();
-        await page.keyboard.press("Alt+ArrowDown");
-        assert.deepEqual(await titles(), [headName, ...groupedOrder.filter((name) => name !== headName)], "Alt+Down does not move an orphaned worktree");
-        assert.equal(await page.locator(`.workspace-group[data-workspace="${workspace_id}"]`).count(), 1, "each worktree appears once");
-      }
-      await setPin(false);
-      await card.waitFor({ state: "detached" });
-      assert.deepEqual(await titles(), groupedOrder, "unpinning restores the repository group and order");
-      for (const { pane_id } of worktrees) {
-        assert.equal(await page.locator(`.worktree-children .workspace-select[data-pane="${pane_id}"]`).count(), 1, "unpinning nests the worktree under its repository again");
-      }
-    }, mobile);
+        for (const { workspace_id, pane_id } of worktrees) {
+          const row = page.locator(`.workspace-select[data-pane="${pane_id}"]`);
+          assert.equal(await row.evaluate((element) => element.closest(".sidebar-pinned, .worktree-children") === null), true, "an unpinned worktree is a standalone row outside the card");
+          assert.equal(await row.getAttribute("draggable"), "false", "an orphaned worktree cannot be dragged");
+          assert.equal(await row.getAttribute("aria-keyshortcuts"), null, "an orphaned worktree offers no reorder shortcut");
+          await row.focus();
+          await page.keyboard.press("Alt+ArrowDown");
+          assert.deepEqual(await titles(), [headName, ...groupedOrder.filter((name) => name !== headName)], "Alt+Down does not move an orphaned worktree");
+          assert.equal(await page.locator(`.workspace-group[data-workspace="${workspace_id}"]`).count(), 1, "each worktree appears once");
+        }
+        await setPin(false);
+        await card.waitFor({ state: "detached" });
+        assert.deepEqual(await titles(), groupedOrder, "unpinning restores the repository group and order");
+        for (const { pane_id } of worktrees) {
+          assert.equal(await page.locator(`.worktree-children .workspace-select[data-pane="${pane_id}"]`).count(), 1, "unpinning nests the worktree under its repository again");
+        }
+      }, mobile);
+    }
+    console.log("PASS a repository pin keeps only its row in the card; its worktrees stay outside, fixed and ordered, and regroup on unpin, on desktop and phone");
   }
-  console.log("PASS a repository pin keeps only its row in the card; its worktrees stay outside, fixed and ordered, and regroup on unpin, on desktop and phone");
 
-  await withPage(browser, {}, async (page) => {
-    const selected = await page.evaluate(() => sessionStorage.getItem("ovis:selection"));
-    await page.locator(".header-more-button").focus();
-    const workspace = page.locator(`.workspace-group[data-workspace="${panes.api.split(":")[0]}"] > .workspace-header .workspace-select`);
-    const bounds = (await workspace.boundingBox())!;
-    await workspace.click({ button: "right", position: { x: 32, y: bounds.height / 2 } });
-    const menu = page.getByRole("menu", { name: "checkout-api", exact: true });
-    await menu.waitFor();
-    assert.deepEqual(await menu.getByRole("menuitem").allTextContents(), ["Pin workspace", "New tab with agent…", "Rename workspace", "Earlier sessions…", "Close group", "New worktree", "Open worktree…", "Collapse"], "right-click on a repository uses its group scope");
-    const opened = (await menu.boundingBox())!;
-    assert.ok(Math.abs(opened.x - bounds.x - 32) <= 1 && Math.abs(opened.y - bounds.y - bounds.height / 2) <= 1, "the menu opens at the pointer");
-    assert.equal(await page.evaluate(() => sessionStorage.getItem("ovis:selection")), selected, "right-click leaves the selected pane alone");
-    await page.keyboard.press("Escape");
-    assert.equal(await page.locator(".header-more-button").evaluate((button) => document.activeElement === button), true, "dismissal returns the prior keyboard focus");
-    await workspace.focus();
-    await contextMenuKey(page);
-    await menu.waitFor();
-    assert.deepEqual(await menu.getByRole("menuitem").allTextContents(), ["Pin workspace", "New tab with agent…", "Rename workspace", "Earlier sessions…", "Close group", "New worktree", "Open worktree…", "Collapse"], "the context-menu key and right-click have identical items");
-    await page.keyboard.press("Escape");
-    const pins = () => page.evaluate(() => JSON.parse(localStorage.getItem("ovis:sidebar-agent-pins") ?? "[]") as string[]);
-    const workspaceTitles = () => page.locator(".machine-workspaces .workspace-name").allTextContents();
-    const herdrOrder = await workspaceTitles();
-    const infraWorkspace = page.locator(`.workspace-select[data-pane="${panes.omp}"]`);
-    await infraWorkspace.click({ button: "right" });
-    const infraMenu = page.getByRole("menu");
-    await infraMenu.getByRole("menuitem", { name: "Pin workspace", exact: true }).click();
-    const pinnedWorkspaces = page.getByRole("list", { name: "Pinned", exact: true }).filter({ has: page.locator(".workspace-group") });
-    await pinnedWorkspaces.waitFor();
-    const infraName = await infraWorkspace.locator(".workspace-name").textContent();
-    assert.deepEqual(await pinnedWorkspaces.locator(".workspace-name").allTextContents(), [infraName], "the pinned workspace stands in the card");
-    assert.deepEqual(await workspaceTitles(), [infraName, ...herdrOrder.filter((title) => title !== infraName)], "the rest keep herdr's order");
-    assert.equal(await infraWorkspace.getAttribute("draggable"), "true", "a pinned workspace can be dragged within its card");
-    assert.ok((await pins()).includes(`local:workspace:${await infraWorkspace.evaluate((row) => row.closest(".workspace-group")?.getAttribute("data-workspace"))}`), "the pin is saved with the agents'");
-    await infraWorkspace.click({ button: "right" });
-    await infraMenu.getByRole("menuitem", { name: "Unpin workspace", exact: true }).click();
-    await pinnedWorkspaces.waitFor({ state: "detached" });
-    assert.deepEqual(await workspaceTitles(), herdrOrder, "unpinned, it returns to herdr's order");
-    const agentRow = agent(page, API);
-    const agentSelect = agentRow.locator(".agent-select");
-    const infraSelect = agent(page, INFRA).locator(".agent-select");
-    await page.locator(".header-more-button").focus();
-    await infraSelect.click({ button: "right" });
-    const agentMenu = page.getByRole("menu", { name: INFRA, exact: true });
-    await agentMenu.waitFor();
-    // #4250: its tab's items follow the agent's own
-    const tabItems = ["Move to workspace…", "New tab with agent…", "Rename tab", "Close tab"];
-    assert.deepEqual(await agentMenu.getByRole("menuitem").allTextContents(), ["Pin agent", ...tabItems], "an agent's right-click menu offers its pin, then its tab's items");
-    await agentMenu.getByRole("menuitem", { name: "Pin agent" }).click();
-    await page.waitForFunction((key) => JSON.parse(localStorage.getItem("ovis:sidebar-agent-pins") ?? "[]").includes(key), `local:${panes.omp}`);
-    assert.deepEqual(await agentTitles(page), [INFRA, ...AGENTS_LIST_ORDER.filter((title) => title !== INFRA)], "a pinned agent moves to the top, the rest keep the list's order");
-    assert.equal(await page.evaluate(() => sessionStorage.getItem("ovis:selection")), selected, "pinning does not select the agent");
-    assert.equal(await page.locator(".header-more-button").evaluate((button) => document.activeElement === button), true, "the menu hands focus back where it was");
-    await page.reload();
-    await page.locator(".conn-live").waitFor({ state: "attached" });
-    await agents(page).first().waitFor({ state: "attached" });
-    assert.equal((await agentTitles(page))[0], INFRA, "the pin survives a reload");
-    await infraSelect.focus();
-    await contextMenuKey(page);
-    await agentMenu.waitFor();
-    assert.deepEqual(await agentMenu.getByRole("menuitem").allTextContents(), ["Unpin agent", ...tabItems], "a pinned agent's menu offers Unpin");
-    await page.waitForFunction(() => document.activeElement?.textContent === "Unpin agent", undefined, { timeout: 5_000 });
-    await page.keyboard.press("Enter");
-    await page.waitForFunction(() => JSON.parse(localStorage.getItem("ovis:sidebar-agent-pins") ?? "[]").length === 0);
-    assert.deepEqual(await pins(), []);
-    assert.deepEqual(await agentTitles(page), AGENTS_LIST_ORDER, "unpin restores the source order");
-    assert.equal(await infraSelect.evaluate((button) => document.activeElement === button), true, "focus returns to the row as it moves back");
-    assert.equal(await page.locator(".row-menu, .row-sheet").count(), 0, "the menu closes after its item runs");
-    await agentSelect.click({ button: "right" });
-    const apiMenu = page.getByRole("menu", { name: API, exact: true });
-    await apiMenu.waitFor();
-    await apiMenu.getByRole("menuitem", { name: "Pin agent" }).click();
-    await page.waitForFunction((key) => JSON.parse(localStorage.getItem("ovis:sidebar-agent-pins") ?? "[]").includes(key), `local:${panes.api}`);
-    assert.equal(await page.getByRole("list", { name: "Pinned", exact: true }).count(), 1, "the pinned list is named Pinned");
-    assert.deepEqual(await page.locator(".agents-sidebar .agent-list-pinned .agent-title").allTextContents(), [API], "the pinned list holds the pinned agent");
-    await agentSelect.click({ button: "right" });
-    await apiMenu.getByRole("menuitem", { name: "Unpin agent" }).click();
-    await page.waitForFunction(() => JSON.parse(localStorage.getItem("ovis:sidebar-agent-pins") ?? "[]").length === 0);
-    assert.equal(await page.locator(".agents-sidebar .agent-list-pinned").count(), 0, "the pinned list goes with the last pin");
-    assert.deepEqual(await agentTitles(page), AGENTS_LIST_ORDER);
-    console.log("PASS workspace right-click scope, pointer anchor and focus; the context-menu key opens the same menu; a workspace pins into a card and returns to herdr's order; an agent pins and unpins from its right-click menu and the key");
-    await waitStatus(page, API, "done");
-    assert.ok(await agent(page, API).locator('.sidebar-status[data-status="done"] .sidebar-status-dot').isVisible(), "an unread finish keeps its dot");
-    assert.deepEqual(await agentTitles(page), AGENTS_LIST_ORDER, "a finish does not move an agent");
-    await agentSelect.click();
-    await page.waitForFunction((paneId) => JSON.parse(sessionStorage.getItem("ovis:selection") ?? "{}").pane_id === paneId, panes.api, { timeout: 5_000 });
-    assert.equal(await agentSelect.getAttribute("aria-current"), "true", "ordinary click still selects the agent");
-    assert.equal(await page.locator(".row-menu, .row-sheet").count(), 0, "selecting the agent does not open a menu");
-    await waitStatus(page, API, "idle");
-    const rollUp = () => page.locator(`.workspace-select[data-pane="${panes.api}"] .sidebar-status`).getAttribute("data-status");
-    assert.notEqual(await rollUp(), "done", "the workspace row's roll-up drops the opened finish too");
-    assert.deepEqual(await agentTitles(page), AGENTS_LIST_ORDER, "reading a finish does not move an agent");
-  });
-  console.log("PASS the Agents list keeps herdr's order through a finish, and an opened DONE reads as ready");
-
-  await withPage(browser, {}, async (page) => {
-    const drawerToggle = page.locator("#drawer-toggle");
-    await drawerToggle.tap();
-    await drawerAtRest(page);
-    const agentToggle = page.locator(".agents-sidebar .agent-section-toggle");
-    assert.equal(await agentToggle.getAttribute("aria-expanded"), "false", "the phone's Agents section still starts folded");
-    await agentToggle.tap();
-    const agentRow = agent(page, API);
-    const agentSelect = agentRow.locator(".agent-select");
-    await agentSelect.waitFor();
-    const more = agentRow.getByRole("button", { name: `More for ${API}`, exact: true });
-    assert.ok(await more.isVisible(), "the ⋯ is visible on touch");
-    await more.tap();
-    const sheet = page.getByRole("dialog", { name: API, exact: true });
-    await page.waitForFunction(() => {
-      const sheet = document.querySelector(".row-sheet");
-      return sheet !== null && sheet.getAnimations().length === 0;
+  if (part.next()) {
+    await withPage(browser, {}, async (page) => {
+      const selected = await page.evaluate(() => sessionStorage.getItem("ovis:selection"));
+      await page.locator(".header-more-button").focus();
+      const workspace = page.locator(`.workspace-group[data-workspace="${panes.api.split(":")[0]}"] > .workspace-header .workspace-select`);
+      const bounds = (await workspace.boundingBox())!;
+      await workspace.click({ button: "right", position: { x: 32, y: bounds.height / 2 } });
+      const menu = page.getByRole("menu", { name: "checkout-api", exact: true });
+      await menu.waitFor();
+      assert.deepEqual(await menu.getByRole("menuitem").allTextContents(), ["Pin workspace", "New tab with agent…", "Rename workspace", "Earlier sessions…", "Close group", "New worktree", "Open worktree…", "Collapse"], "right-click on a repository uses its group scope");
+      const opened = (await menu.boundingBox())!;
+      assert.ok(Math.abs(opened.x - bounds.x - 32) <= 1 && Math.abs(opened.y - bounds.y - bounds.height / 2) <= 1, "the menu opens at the pointer");
+      assert.equal(await page.evaluate(() => sessionStorage.getItem("ovis:selection")), selected, "right-click leaves the selected pane alone");
+      await page.keyboard.press("Escape");
+      assert.equal(await page.locator(".header-more-button").evaluate((button) => document.activeElement === button), true, "dismissal returns the prior keyboard focus");
+      await workspace.focus();
+      await contextMenuKey(page);
+      await menu.waitFor();
+      assert.deepEqual(await menu.getByRole("menuitem").allTextContents(), ["Pin workspace", "New tab with agent…", "Rename workspace", "Earlier sessions…", "Close group", "New worktree", "Open worktree…", "Collapse"], "the context-menu key and right-click have identical items");
+      await page.keyboard.press("Escape");
+      const pins = () => page.evaluate(() => JSON.parse(localStorage.getItem("ovis:sidebar-agent-pins") ?? "[]") as string[]);
+      const workspaceTitles = () => page.locator(".machine-workspaces .workspace-name").allTextContents();
+      const herdrOrder = await workspaceTitles();
+      const infraWorkspace = page.locator(`.workspace-select[data-pane="${panes.omp}"]`);
+      await infraWorkspace.click({ button: "right" });
+      const infraMenu = page.getByRole("menu");
+      await infraMenu.getByRole("menuitem", { name: "Pin workspace", exact: true }).click();
+      const pinnedWorkspaces = page.getByRole("list", { name: "Pinned", exact: true }).filter({ has: page.locator(".workspace-group") });
+      await pinnedWorkspaces.waitFor();
+      const infraName = await infraWorkspace.locator(".workspace-name").textContent();
+      assert.deepEqual(await pinnedWorkspaces.locator(".workspace-name").allTextContents(), [infraName], "the pinned workspace stands in the card");
+      assert.deepEqual(await workspaceTitles(), [infraName, ...herdrOrder.filter((title) => title !== infraName)], "the rest keep herdr's order");
+      assert.equal(await infraWorkspace.getAttribute("draggable"), "true", "a pinned workspace can be dragged within its card");
+      assert.ok((await pins()).includes(`local:workspace:${await infraWorkspace.evaluate((row) => row.closest(".workspace-group")?.getAttribute("data-workspace"))}`), "the pin is saved with the agents'");
+      await infraWorkspace.click({ button: "right" });
+      await infraMenu.getByRole("menuitem", { name: "Unpin workspace", exact: true }).click();
+      await pinnedWorkspaces.waitFor({ state: "detached" });
+      assert.deepEqual(await workspaceTitles(), herdrOrder, "unpinned, it returns to herdr's order");
+      const agentRow = agent(page, API);
+      const agentSelect = agentRow.locator(".agent-select");
+      const infraSelect = agent(page, INFRA).locator(".agent-select");
+      await page.locator(".header-more-button").focus();
+      await infraSelect.click({ button: "right" });
+      const agentMenu = page.getByRole("menu", { name: INFRA, exact: true });
+      await agentMenu.waitFor();
+      // #4250: its tab's items follow the agent's own
+      const tabItems = ["Move to workspace…", "New tab with agent…", "Rename tab", "Close tab"];
+      assert.deepEqual(await agentMenu.getByRole("menuitem").allTextContents(), ["Pin agent", ...tabItems], "an agent's right-click menu offers its pin, then its tab's items");
+      await agentMenu.getByRole("menuitem", { name: "Pin agent" }).click();
+      await page.waitForFunction((key) => JSON.parse(localStorage.getItem("ovis:sidebar-agent-pins") ?? "[]").includes(key), `local:${panes.omp}`);
+      assert.deepEqual(await agentTitles(page), [INFRA, ...AGENTS_LIST_ORDER.filter((title) => title !== INFRA)], "a pinned agent moves to the top, the rest keep the list's order");
+      assert.equal(await page.evaluate(() => sessionStorage.getItem("ovis:selection")), selected, "pinning does not select the agent");
+      assert.equal(await page.locator(".header-more-button").evaluate((button) => document.activeElement === button), true, "the menu hands focus back where it was");
+      await page.reload();
+      await page.locator(".conn-live").waitFor({ state: "attached" });
+      await agents(page).first().waitFor({ state: "attached" });
+      assert.equal((await agentTitles(page))[0], INFRA, "the pin survives a reload");
+      await infraSelect.focus();
+      await contextMenuKey(page);
+      await agentMenu.waitFor();
+      assert.deepEqual(await agentMenu.getByRole("menuitem").allTextContents(), ["Unpin agent", ...tabItems], "a pinned agent's menu offers Unpin");
+      await page.waitForFunction(() => document.activeElement?.textContent === "Unpin agent", undefined, { timeout: 5_000 });
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => JSON.parse(localStorage.getItem("ovis:sidebar-agent-pins") ?? "[]").length === 0);
+      assert.deepEqual(await pins(), []);
+      assert.deepEqual(await agentTitles(page), AGENTS_LIST_ORDER, "unpin restores the source order");
+      assert.equal(await infraSelect.evaluate((button) => document.activeElement === button), true, "focus returns to the row as it moves back");
+      assert.equal(await page.locator(".row-menu, .row-sheet").count(), 0, "the menu closes after its item runs");
+      await agentSelect.click({ button: "right" });
+      const apiMenu = page.getByRole("menu", { name: API, exact: true });
+      await apiMenu.waitFor();
+      await apiMenu.getByRole("menuitem", { name: "Pin agent" }).click();
+      await page.waitForFunction((key) => JSON.parse(localStorage.getItem("ovis:sidebar-agent-pins") ?? "[]").includes(key), `local:${panes.api}`);
+      assert.equal(await page.getByRole("list", { name: "Pinned", exact: true }).count(), 1, "the pinned list is named Pinned");
+      assert.deepEqual(await page.locator(".agents-sidebar .agent-list-pinned .agent-title").allTextContents(), [API], "the pinned list holds the pinned agent");
+      await agentSelect.click({ button: "right" });
+      await apiMenu.getByRole("menuitem", { name: "Unpin agent" }).click();
+      await page.waitForFunction(() => JSON.parse(localStorage.getItem("ovis:sidebar-agent-pins") ?? "[]").length === 0);
+      assert.equal(await page.locator(".agents-sidebar .agent-list-pinned").count(), 0, "the pinned list goes with the last pin");
+      assert.deepEqual(await agentTitles(page), AGENTS_LIST_ORDER);
+      console.log("PASS workspace right-click scope, pointer anchor and focus; the context-menu key opens the same menu; a workspace pins into a card and returns to herdr's order; an agent pins and unpins from its right-click menu and the key");
+      await waitStatus(page, API, "done");
+      assert.ok(await agent(page, API).locator('.sidebar-status[data-status="done"] .sidebar-status-dot').isVisible(), "an unread finish keeps its dot");
+      assert.deepEqual(await agentTitles(page), AGENTS_LIST_ORDER, "a finish does not move an agent");
+      await agentSelect.click();
+      await page.waitForFunction((paneId) => JSON.parse(sessionStorage.getItem("ovis:selection") ?? "{}").pane_id === paneId, panes.api, { timeout: 5_000 });
+      assert.equal(await agentSelect.getAttribute("aria-current"), "true", "ordinary click still selects the agent");
+      assert.equal(await page.locator(".row-menu, .row-sheet").count(), 0, "selecting the agent does not open a menu");
+      await waitStatus(page, API, "idle");
+      const rollUp = () => page.locator(`.workspace-select[data-pane="${panes.api}"] .sidebar-status`).getAttribute("data-status");
+      assert.notEqual(await rollUp(), "done", "the workspace row's roll-up drops the opened finish too");
+      assert.deepEqual(await agentTitles(page), AGENTS_LIST_ORDER, "reading a finish does not move an agent");
     });
-    await sheet.getByRole("button", { name: "Pin agent" }).tap();
-    await page.waitForFunction((key) => JSON.parse(localStorage.getItem("ovis:sidebar-agent-pins") ?? "[]").includes(key), `local:${panes.api}`);
-    await sheet.waitFor({ state: "detached" });
-    const pinnedSelect = agentSelect.and(page.locator(".agent-list-pinned .agent-select"));
-    await pinnedSelect.waitFor();
-    assert.deepEqual(await page.locator(".agents-sidebar .agent-list-pinned .agent-title").allTextContents(), [API], "the pinned row stands in the pinned list");
-    await pinnedSelect.tap();
-    await page.waitForFunction((paneId) => JSON.parse(sessionStorage.getItem("ovis:selection") ?? "{}").pane_id === paneId, panes.api, { timeout: 5_000 });
-    assert.equal(await agentSelect.getAttribute("aria-current"), "true", "a tap still selects the agent");
-    assert.equal(await page.locator(".row-menu, .row-sheet").count(), 0, "a tap opens no agent action sheet");
-    assert.equal(await drawerToggle.getAttribute("aria-expanded"), "false", "selecting an agent closes the phone drawer");
-  }, true);
-  console.log("PASS on a phone the ⋯ pins an agent from its sheet; a tap on the row selects it and opens no menu");
+    console.log("PASS the Agents list keeps herdr's order through a finish, and an opened DONE reads as ready");
+  }
 
-  await withPage(browser, { agentOrder: "activity" }, async (page) => {
-    assert.equal((await agentTitles(page))[0], WEB, "the blocked agent is pinned on top");
-    assert.match(await agent(page, WEB).locator(".agent-context").textContent() ?? "", /export-guard/, "a row names its workspace");
+  if (part.next()) {
+    await withPage(browser, {}, async (page) => {
+      const drawerToggle = page.locator("#drawer-toggle");
+      await drawerToggle.tap();
+      await drawerAtRest(page);
+      const agentToggle = page.locator(".agents-sidebar .agent-section-toggle");
+      assert.equal(await agentToggle.getAttribute("aria-expanded"), "false", "the phone's Agents section still starts folded");
+      await agentToggle.tap();
+      const agentRow = agent(page, API);
+      const agentSelect = agentRow.locator(".agent-select");
+      await agentSelect.waitFor();
+      const more = agentRow.getByRole("button", { name: `More for ${API}`, exact: true });
+      assert.ok(await more.isVisible(), "the ⋯ is visible on touch");
+      await more.tap();
+      const sheet = page.getByRole("dialog", { name: API, exact: true });
+      await page.waitForFunction(() => {
+        const sheet = document.querySelector(".row-sheet");
+        return sheet !== null && sheet.getAnimations().length === 0;
+      });
+      await sheet.getByRole("button", { name: "Pin agent" }).tap();
+      await page.waitForFunction((key) => JSON.parse(localStorage.getItem("ovis:sidebar-agent-pins") ?? "[]").includes(key), `local:${panes.api}`);
+      await sheet.waitFor({ state: "detached" });
+      const pinnedSelect = agentSelect.and(page.locator(".agent-list-pinned .agent-select"));
+      await pinnedSelect.waitFor();
+      assert.deepEqual(await page.locator(".agents-sidebar .agent-list-pinned .agent-title").allTextContents(), [API], "the pinned row stands in the pinned list");
+      await pinnedSelect.tap();
+      await page.waitForFunction((paneId) => JSON.parse(sessionStorage.getItem("ovis:selection") ?? "{}").pane_id === paneId, panes.api, { timeout: 5_000 });
+      assert.equal(await agentSelect.getAttribute("aria-current"), "true", "a tap still selects the agent");
+      assert.equal(await page.locator(".row-menu, .row-sheet").count(), 0, "a tap opens no agent action sheet");
+      assert.equal(await drawerToggle.getAttribute("aria-expanded"), "false", "selecting an agent closes the phone drawer");
+    }, true);
+    console.log("PASS on a phone the ⋯ pins an agent from its sheet; a tap on the row selects it and opens no menu");
+  }
 
-    await waitStatus(page, API, "done");
-    await waitAgentAt(page, 1, API);
+  if (part.next()) {
+    await withPage(browser, { agentOrder: "activity" }, async (page) => {
+      assert.equal((await agentTitles(page))[0], WEB, "the blocked agent is pinned on top");
+      assert.match(await agent(page, WEB).locator(".agent-context").textContent() ?? "", /export-guard/, "a row names its workspace");
 
-    await agent(page, INFRA).locator(".agent-select").click();
-    // Rows keep their order while the pointer is over Agents; leave it before checking activity order.
-    await page.locator(".composer-text").click();
-    await page.locator(".composer-text").fill("Check the plan again");
-    await page.locator(".composer-text").press("Enter");
-    await waitStatus(page, INFRA, "working");
-    await waitAgentAt(page, 1, INFRA);
-    await page.locator(".machine-workspaces .workspace-select", { hasText: "flaky-retry-test" }).first().click();
-    await waitStatus(page, INFRA, "done");
-    assert.equal((await agentTitles(page))[1], INFRA, "the agent just worked in stays on top after it finishes");
+      await waitStatus(page, API, "done");
+      await waitAgentAt(page, 1, API);
 
-    await agent(page, INFRA).locator(".agent-select").click();
-    await page.waitForFunction((paneId) => JSON.parse(sessionStorage.getItem("ovis:selection") ?? "{}").pane_id === paneId, panes.omp, { timeout: 5_000 });
-    await waitStatus(page, INFRA, "idle");
-    assert.equal((await agentTitles(page))[1], INFRA, "reading a finish does not move it");
-    await page.locator(".machine-workspaces .workspace-select", { hasText: "flaky-retry-test" }).first().click();
-    await waitStatus(page, INFRA, "idle");
-    await agent(page, INFRA).locator(".agent-select").click();
-    await page.locator(".composer-text").fill("One more check");
-    await page.locator(".composer-text").press("Enter");
-    await waitStatus(page, INFRA, "working");
-    await page.locator(".machine-workspaces .workspace-select", { hasText: "flaky-retry-test" }).first().click();
-    await waitStatus(page, INFRA, "done");
-  });
-  console.log("PASS Activity pins blocked and follows recency; an opened DONE reads as ready after switching until the next finish");
+      await agent(page, INFRA).locator(".agent-select").click();
+      // Rows keep their order while the pointer is over Agents; leave it before checking activity order.
+      await page.locator(".composer-text").click();
+      await page.locator(".composer-text").fill("Check the plan again");
+      await page.locator(".composer-text").press("Enter");
+      await waitStatus(page, INFRA, "working");
+      await waitAgentAt(page, 1, INFRA);
+      await page.locator(".machine-workspaces .workspace-select", { hasText: "flaky-retry-test" }).first().click();
+      await waitStatus(page, INFRA, "done");
+      assert.equal((await agentTitles(page))[1], INFRA, "the agent just worked in stays on top after it finishes");
 
-  await withPage(browser, { agentOrder: "activity" }, async (page) => {
-    const made = await page.evaluate(async () => {
-      const post = (path: string, body: object) => fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-      const session = async () => (await (await fetch("/api/session")).json()).snapshot as { workspaces: { workspace_id: string }[]; agents: { pane_id: string; state_change_seq?: number }[] };
-      for (const { workspace_id } of (await session()).workspaces) await post("/api/workspace/close", { workspace_id, close_group: true });
-      const created = await (await post("/api/workspace/create", { cwd: "/home/demo/fresh", agent: { kind: "claude" } })).json() as { pane_id: string };
-      return { created: created.pane_id, agents: (await session()).agents };
+      await agent(page, INFRA).locator(".agent-select").click();
+      await page.waitForFunction((paneId) => JSON.parse(sessionStorage.getItem("ovis:selection") ?? "{}").pane_id === paneId, panes.omp, { timeout: 5_000 });
+      await waitStatus(page, INFRA, "idle");
+      assert.equal((await agentTitles(page))[1], INFRA, "reading a finish does not move it");
+      await page.locator(".machine-workspaces .workspace-select", { hasText: "flaky-retry-test" }).first().click();
+      await waitStatus(page, INFRA, "idle");
+      await agent(page, INFRA).locator(".agent-select").click();
+      await page.locator(".composer-text").fill("One more check");
+      await page.locator(".composer-text").press("Enter");
+      await waitStatus(page, INFRA, "working");
+      await page.locator(".machine-workspaces .workspace-select", { hasText: "flaky-retry-test" }).first().click();
+      await waitStatus(page, INFRA, "done");
     });
-    const entry = made.agents.find((candidate) => candidate.pane_id === made.created);
-    assert.ok(entry && Number.isSafeInteger(entry.state_change_seq), `the new agent carries a counter: ${JSON.stringify(made)}`);
-    await agent(page, "fresh").waitFor();
-  });
-  console.log("PASS a workspace made after the demo's last agent closed is listed with herdr's counter");
+    console.log("PASS Activity pins blocked and follows recency; an opened DONE reads as ready after switching until the next finish");
+  }
+
+  if (part.next()) {
+    await withPage(browser, { agentOrder: "activity" }, async (page) => {
+      const made = await page.evaluate(async () => {
+        const post = (path: string, body: object) => fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+        const session = async () => (await (await fetch("/api/session")).json()).snapshot as { workspaces: { workspace_id: string }[]; agents: { pane_id: string; state_change_seq?: number }[] };
+        for (const { workspace_id } of (await session()).workspaces) await post("/api/workspace/close", { workspace_id, close_group: true });
+        const created = await (await post("/api/workspace/create", { cwd: "/home/demo/fresh", agent: { kind: "claude" } })).json() as { pane_id: string };
+        return { created: created.pane_id, agents: (await session()).agents };
+      });
+      const entry = made.agents.find((candidate) => candidate.pane_id === made.created);
+      assert.ok(entry && Number.isSafeInteger(entry.state_change_seq), `the new agent carries a counter: ${JSON.stringify(made)}`);
+      await agent(page, "fresh").waitFor();
+    });
+    console.log("PASS a workspace made after the demo's last agent closed is listed with herdr's counter");
+  }
   }
 });

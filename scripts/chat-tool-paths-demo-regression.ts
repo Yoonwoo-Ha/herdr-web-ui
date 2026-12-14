@@ -8,6 +8,7 @@ import panes from "../apps/web/site/demo/fixtures/panes.json";
 import { appContext } from "./app-context.ts";
 import { buildDemoApp } from "./demo-build.ts";
 import { chromePath } from "./chrome-path.ts";
+import { partUnits } from "./script-parts.ts";
 
 // All files and HTTP traffic stay in this disposable, loopback-only app; no herdr is opened.
 const repo = join(import.meta.dir, "..");
@@ -596,12 +597,15 @@ try {
     const bareBase = `http://127.0.0.1:${bareServer.port}/`;
     const browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox"] });
     try {
-      await demoChecks(browser, base);
-      await mobileChecks(browser, base);
-      await bareChecks(browser, bareBase);
+      const part = partUnits();
+      if (part.next()) {
+        await demoChecks(browser, base);
+        await mobileChecks(browser, base);
+      }
+      if (part.next()) await bareChecks(browser, bareBase);
       if (evidence !== null) {
-        for (const width of [390, 1440]) for (const theme of ["light", "dark"]) await captureSet(browser, base, bareBase, width, theme, "en");
-        for (const theme of ["light", "dark"]) await captureSet(browser, base, bareBase, 390, theme, "ko");
+        for (const width of [390, 1440]) for (const theme of ["light", "dark"]) if (part.next()) await captureSet(browser, base, bareBase, width, theme, "en");
+        for (const theme of ["light", "dark"]) if (part.next()) await captureSet(browser, base, bareBase, 390, theme, "ko");
         writeFileSync(join(evidence, "tool-paths-captures.json"), JSON.stringify(captures, null, 2));
       }
     } finally { await browser.close(); }

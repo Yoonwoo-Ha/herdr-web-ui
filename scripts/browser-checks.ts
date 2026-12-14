@@ -39,6 +39,7 @@ const SHARED_HARNESS_SCRIPTS = new Set([
   "scripts/live-browser-harness.ts",
   "scripts/own-herdr.ts",
   "scripts/own-processes.ts",
+  "scripts/script-parts.ts",
   "scripts/settings-page.ts",
   "scripts/test-herdr.ts",
   "scripts/test-shell.ts",

@@ -1,7 +1,7 @@
 export const DEMO_FILE_PREVIEW_SCRIPT = `<script>(${(() => {
   const demoFetch = window.fetch;
   const text = "# File preview\n\nA readable demo fixture.\n";
-  window.fetch = (input, init) => {
+  window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input), window.location.href);
     const path = url.searchParams.get("path") ?? "";
     if (path === "README.md" || path.endsWith("/README.md")) {
@@ -11,5 +11,5 @@ export const DEMO_FILE_PREVIEW_SCRIPT = `<script>(${(() => {
       if (url.pathname.endsWith("/fs/file")) return Promise.resolve(new Response(text, { headers: { "content-type": "text/markdown" } }));
     }
     return demoFetch(input, init);
-  };
+  }) as typeof fetch;
 }).toString()})();</script>`;

@@ -223,16 +223,17 @@ describe("job names", () => {
     for (const required of ["Fast checks (1/3)", "Integration and browser", "Native Windows install"]) expect(CI_JOBS).toContain(required);
   });
 
-  it("takes every part of three, four or six", () => {
+  it("takes every part of three, four, six or twenty-four", () => {
     expect(namesProblem(shards(" 1/3", " 2/3", " 3/3"))).toBeNull();
     expect(namesProblem(shards(" 3/3", " 1/3", " 2/3"))).toBeNull();
     expect(namesProblem(shards(" 1/4", " 2/4", " 3/4", " 4/4"))).toBeNull();
     expect(namesProblem(shards(" 1/6", " 2/6", " 3/6", " 4/6", " 5/6", " 6/6"))).toBeNull();
+    expect(namesProblem(shards(...Array.from({ length: 24 }, (_, index) => ` ${index + 1}/24`)))).toBeNull();
     expect(namesProblem(shards(" 4/4", " 2/4", " 1/4", " 3/4").reverse())).toBeNull();
   });
 
   it("refuses shards that are incomplete, mixed, doubled or of another size", () => {
-    const neither = `the jobs are not ci.yml's ("Browser regression (other scripts)" is neither all of 1/3 to 3/3 nor all of 1/4 to 4/4 nor all of 1/6 to 6/6)`;
+    const neither = `the jobs are not ci.yml's ("Browser regression (other scripts)" is neither all of 1/3 to 3/3 nor all of 1/4 to 4/4 nor all of 1/6 to 6/6 nor all of 1/24 to 24/24)`;
     expect(namesProblem(shards())).toBe(neither);
     expect(namesProblem(shards(" 1/4", " 2/4", " 3/4"))).toBe(neither);
     expect(namesProblem(shards(" 2/4", " 3/4", " 4/4"))).toBe(neither);
@@ -700,19 +701,18 @@ describe("ci.yml", () => {
     expect(names.sort(), UPDATE).toEqual([...CI_JOBS, CI_MATRIX_JOB].sort());
   });
 
-  it("splits the browser matrix into three, four or six parts", () => {
+  it("splits the browser matrix into three, four, six or twenty-four parts", () => {
     const browser = ci.jobs["browser-other"];
     expect(browser?.name, UPDATE).toBe(CI_MATRIX_JOB);
     const shard = browser?.strategy?.matrix?.["shard"];
     if (typeof shard !== "string") throw new Error(UPDATE);
     const lists = [...shard.matchAll(/'(\[[\d,\s]*\])'/g)].map((match) => JSON.parse(match[1]!) as number[]);
     for (const list of lists) expect(list).toEqual(Array.from({ length: list.length }, (_, index) => index + 1));
-    // two labels may share a count (the VMs and the Linux runners' common label take six)
     expect([...new Set(lists.map((list) => list.length))].sort(), UPDATE).toEqual([...CI_SHARD_COUNTS].sort());
     expect(shard.replace(/'\[[\d,\s]*\]'/g, "'[]'")).toBe("${{ fromJSON(contains(needs.changes.outputs.linux, 'ovis-vm') && '[]' || contains(needs.changes.outputs.linux, 'ovis-linux') && '[]' || contains(needs.changes.outputs.linux, 'self-hosted') && '[]' || '[]') }}");
-    // each label's count, in the expression's order: the VMs six, the Linux runners' common label six (sized for the
-    // VMs among them), the self-hosted PC three, GitHub-hosted four
-    expect(lists.map((list) => list.length)).toEqual([6, 6, 3, 4]);
+    // each label's count, in the expression's order: the VMs six, the Linux runners' common pool twenty-four, the
+    // self-hosted PC three, GitHub-hosted four
+    expect(lists.map((list) => list.length)).toEqual([6, 24, 3, 4]);
   });
 
   it("calls no other workflow, whose jobs a run would list under another name", () => {

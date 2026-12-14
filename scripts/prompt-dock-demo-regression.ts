@@ -7,13 +7,13 @@ import type { BrowserEvidenceSession } from "./browser-evidence.ts";
 import { appFaces } from "./app-faces.ts";
 import panes from "../apps/web/site/demo/fixtures/panes.json";
 import { withDemoBrowser } from "./demo-browser.ts";
+import { partUnits } from "./script-parts.ts";
 
 // A second, tall form (steps, reference text, descriptions, a
 // custom answer) is answered by this script in the transport's place, for the "web" pane, and a
 // prompt of another pane the same way (window.panePrompts). All files and HTTP traffic stay in
 // this disposable, loopback-only app; no herdr session is opened.
 // PROMPT_DOCK_SHOTS=<dir> also saves a screenshot of each state there.
-const repo = join(import.meta.dir, "..");
 const shots = process.env.PROMPT_DOCK_SHOTS ?? null;
 const evidenceDirectory = process.env.CHECK_BROWSER_EVIDENCE_DIR;
 const evidenceTrace = process.env.CHECK_BROWSER_EVIDENCE_TRACE === "1";
@@ -320,105 +320,112 @@ await withDemoBrowser({ tempPrefix: "herdr-prompt-dock-demo-", afterTransport: `
     assert.ok(layout.badge!.width <= 1, `${label}: the badge is not drawn`);
   };
 
-  for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844, touch: true }]) {
-    for (const theme of ["dark", "light"]) {
-      const { page, errors, shot, close } = await open({ ...size, theme });
+  const part = partUnits();
+  if (part.next()) {
+    for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844, touch: true }]) {
+      for (const theme of ["dark", "light"]) {
+        const { page, errors, shot, close } = await open({ ...size, theme });
+        try {
+          const layout = await layoutOf(page);
+          placed(layout, `${size.width}x${size.height} ${theme}`);
+          assert.equal(layout.scrolls, false, "a three-option approval is whole");
+          assert.equal(layout.placeholder, "Type 1–3 to choose…");
+          assert.equal(await page.evaluate(() => { const box = document.querySelector<HTMLTextAreaElement>(".composer-text")!; const probe = document.createElement("span"); probe.style.cssText = `position:absolute;visibility:hidden;white-space:nowrap;font:${getComputedStyle(box).font}`; probe.textContent = box.placeholder; document.body.append(probe); const fits = probe.getBoundingClientRect().width <= box.clientWidth - parseFloat(getComputedStyle(box).paddingLeft) - parseFloat(getComputedStyle(box).paddingRight); probe.remove(); return fits; }), true, "the placeholder is whole on one line");
+          assert.equal(await page.locator(".prompt-card-body").textContent(), "git push origin feat/export-guard");
+          assert.equal(await page.locator(".prompt-card-question").count(), 0, "a heading that is the question is said once");
+          const weights = await page.locator(".prompt-card-option").evaluateAll((nodes) => nodes.map((node) => { const style = getComputedStyle(node); return `${style.backgroundColor}|${style.borderTopColor}|${style.fontWeight}`; }));
+          assert.equal(new Set(weights).size, 1, `no option is emphasised: ${weights.join(" / ")}`);
+          assert.deepEqual(await page.locator(".prompt-card-number > [aria-hidden]").allTextContents(), ["1", "2", "3"]);
+          for (const name of ["1. Yes", "2. Yes, and don't ask again for git push", "3. No, and tell Codex what to do differently"]) assert.equal(await page.locator(".prompt-card").getByRole("button", { name, exact: true }).count(), 1, name);
+          assert.deepEqual(await hitOf(page, ".prompt-card-option", "bottom"), { hit: "self", visible: true });
+          const head = await page.locator(".work-block.is-live .work-block-title").evaluate((node) => ({ text: node.textContent, waiting: node.closest(".work-block")!.classList.contains("is-waiting"), dot: getComputedStyle(node, "::before").animationName }));
+          assert.deepEqual(head, { text: "Needs you", waiting: true, dot: "none" });
+          assert.deepEqual(errors, []);
+          await shot(`approval-${size.width}-${theme}`);
+        } catch (error) { await preserveFailure(page, error); } finally { await close(); }
+      }
+    }
+    console.log("PASS the approval card sits outside the transcript, directly over the input card on its column, at 1440 and 390, dark and light");
+  }
+
+  if (part.next()) {
+    for (const [firstFrame, optionIndex, fixed] of [["old", 0, false], ["blank", 1, false], ["fallback", 1, false], ["old", 0, true]] as const) {
+      const approval = {
+        id: "claude-wide", agent: "claude", kind: "approval", title: "Bash command", question: "Do you want to proceed?",
+        body: "touch probe.txt", multi_select: false, custom_option_index: null,
+        options: ["Yes", "Yes, and always allow access to /projects/demo from this project", "No"].map((label) => ({ label, description: null })),
+      };
+      const { page, errors, close } = await open({ width: 1440, height: 900, prompt: approval, approvalReflow: true });
       try {
-        const layout = await layoutOf(page);
-        placed(layout, `${size.width}x${size.height} ${theme}`);
-        assert.equal(layout.scrolls, false, "a three-option approval is whole");
-        assert.equal(layout.placeholder, "Type 1–3 to choose…");
-        assert.equal(await page.evaluate(() => { const box = document.querySelector<HTMLTextAreaElement>(".composer-text")!; const probe = document.createElement("span"); probe.style.cssText = `position:absolute;visibility:hidden;white-space:nowrap;font:${getComputedStyle(box).font}`; probe.textContent = box.placeholder; document.body.append(probe); const fits = probe.getBoundingClientRect().width <= box.clientWidth - parseFloat(getComputedStyle(box).paddingLeft) - parseFloat(getComputedStyle(box).paddingRight); probe.remove(); return fits; }), true, "the placeholder is whole on one line");
-        assert.equal(await page.locator(".prompt-card-body").textContent(), "git push origin feat/export-guard");
-        assert.equal(await page.locator(".prompt-card-question").count(), 0, "a heading that is the question is said once");
-        const weights = await page.locator(".prompt-card-option").evaluateAll((nodes) => nodes.map((node) => { const style = getComputedStyle(node); return `${style.backgroundColor}|${style.borderTopColor}|${style.fontWeight}`; }));
-        assert.equal(new Set(weights).size, 1, `no option is emphasised: ${weights.join(" / ")}`);
-        assert.deepEqual(await page.locator(".prompt-card-number > [aria-hidden]").allTextContents(), ["1", "2", "3"]);
-        for (const name of ["1. Yes", "2. Yes, and don't ask again for git push", "3. No, and tell Codex what to do differently"]) assert.equal(await page.locator(".prompt-card").getByRole("button", { name, exact: true }).count(), 1, name);
-        assert.deepEqual(await hitOf(page, ".prompt-card-option", "bottom"), { hit: "self", visible: true });
-        const head = await page.locator(".work-block.is-live .work-block-title").evaluate((node) => ({ text: node.textContent, waiting: node.closest(".work-block")!.classList.contains("is-waiting"), dot: getComputedStyle(node, "::before").animationName }));
-        assert.deepEqual(head, { text: "Needs you", waiting: true, dot: "none" });
+        const card = page.locator(".prompt-card");
+        const option = card.locator(".prompt-card-option").nth(optionIndex);
+        assert.ok(await option.isEnabled());
+        await page.evaluate(([pane, narrow, firstFrame, fixed]) => {
+          const mock = window as unknown as {
+            formPrompt: unknown; formSocket: WebSocket; formReflowGate?: Promise<void>; finishReflow?: () => void; formReflowFirst?: unknown;
+          };
+          mock.formReflowFirst = firstFrame === "old" ? mock.formPrompt : firstFrame === "blank" ? null : {
+            id: "claude-fallback", agent: "claude", kind: "menu", fallback: true,
+            title: "Waiting for input", question: "The agent is waiting for input.",
+            body: null, multi_select: false, custom_option_index: null,
+            options: [{ label: "Enter", description: null }, { label: "Esc", description: null }],
+          };
+          mock.formReflowGate = new Promise((resolve) => { mock.finishReflow = resolve; });
+          mock.formPrompt = narrow;
+          mock.formSocket.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({
+            type: "pane-geometry", pane_id: pane, cols: 40, rows: 44, ...(fixed ? { fixed: true } : {}),
+          }) }));
+        }, [panes.web, { ...approval, id: "claude-narrow", options: [approval.options[0], { label: "Yes, and always allow access to /projects/ demo from this project", description: null }, approval.options[2]] }, firstFrame, fixed] as const);
+        await page.waitForFunction(() => (window as unknown as { formReflowReadStarted?: boolean }).formReflowReadStarted === true);
+        assert.ok(await option.isDisabled(), `${fixed ? "mirrored" : "attached"} resize disables the approval until its redraw is read`);
+        assert.deepEqual(await answersOf(page), []);
+        await page.evaluate(() => {
+          const mock = window as unknown as { finishReflow: () => void; formReflowGate?: Promise<void>; formReflowReadStarted?: boolean };
+          mock.finishReflow();
+          mock.formReflowReadStarted = false;
+          mock.formReflowGate = new Promise((resolve) => { mock.finishReflow = resolve; });
+        });
+        await page.waitForFunction(() => Reflect.get(window, "formReflowReadStarted") === true);
+        assert.deepEqual(await card.locator(".prompt-card-body").allTextContents(), [approval.body], `keep the approval after the ${firstFrame} frame`);
+        assert.ok(await option.isDisabled(), `${firstFrame} is inconclusive; wait for the redraw`);
+        await page.evaluate(() => {
+          const mock = window as unknown as { finishReflow: () => void; formReflowGate?: Promise<void> };
+          mock.finishReflow();
+          delete mock.formReflowGate;
+        });
+        await card.getByText("Yes, and always allow access to /projects/ demo from this project").waitFor();
+        await option.click();
+        assert.deepEqual(await answersOf(page), [{ pane_id: panes.web, prompt_id: "claude-narrow", option_index: optionIndex }]);
         assert.deepEqual(errors, []);
-        await shot(`approval-${size.width}-${theme}`);
       } catch (error) { await preserveFailure(page, error); } finally { await close(); }
     }
+    console.log("PASS a Claude approval's first or second choice submits the refreshed card after a terminal resize");
   }
-  console.log("PASS the approval card sits outside the transcript, directly over the input card on its column, at 1440 and 390, dark and light");
 
-  for (const [firstFrame, optionIndex, fixed] of [["old", 0, false], ["blank", 1, false], ["fallback", 1, false], ["old", 0, true]] as const) {
-    const approval = {
-      id: "claude-wide", agent: "claude", kind: "approval", title: "Bash command", question: "Do you want to proceed?",
-      body: "touch probe.txt", multi_select: false, custom_option_index: null,
-      options: ["Yes", "Yes, and always allow access to /projects/demo from this project", "No"].map((label) => ({ label, description: null })),
-    };
-    const { page, errors, close } = await open({ width: 1440, height: 900, prompt: approval, approvalReflow: true });
-    try {
-      const card = page.locator(".prompt-card");
-      const option = card.locator(".prompt-card-option").nth(optionIndex);
-      assert.ok(await option.isEnabled());
-      await page.evaluate(([pane, narrow, firstFrame, fixed]) => {
-        const mock = window as unknown as {
-          formPrompt: unknown; formSocket: WebSocket; formReflowGate?: Promise<void>; finishReflow?: () => void; formReflowFirst?: unknown;
-        };
-        mock.formReflowFirst = firstFrame === "old" ? mock.formPrompt : firstFrame === "blank" ? null : {
-          id: "claude-fallback", agent: "claude", kind: "menu", fallback: true,
-          title: "Waiting for input", question: "The agent is waiting for input.",
-          body: null, multi_select: false, custom_option_index: null,
-          options: [{ label: "Enter", description: null }, { label: "Esc", description: null }],
-        };
-        mock.formReflowGate = new Promise((resolve) => { mock.finishReflow = resolve; });
-        mock.formPrompt = narrow;
-        mock.formSocket.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({
-          type: "pane-geometry", pane_id: pane, cols: 40, rows: 44, ...(fixed ? { fixed: true } : {}),
-        }) }));
-      }, [panes.web, { ...approval, id: "claude-narrow", options: [approval.options[0], { label: "Yes, and always allow access to /projects/ demo from this project", description: null }, approval.options[2]] }, firstFrame, fixed] as const);
-      await page.waitForFunction(() => (window as unknown as { formReflowReadStarted?: boolean }).formReflowReadStarted === true);
-      assert.ok(await option.isDisabled(), `${fixed ? "mirrored" : "attached"} resize disables the approval until its redraw is read`);
-      assert.deepEqual(await answersOf(page), []);
-      await page.evaluate(() => {
-        const mock = window as unknown as { finishReflow: () => void; formReflowGate?: Promise<void>; formReflowReadStarted?: boolean };
-        mock.finishReflow();
-        mock.formReflowReadStarted = false;
-        mock.formReflowGate = new Promise((resolve) => { mock.finishReflow = resolve; });
-      });
-      await page.waitForFunction(() => Reflect.get(window, "formReflowReadStarted") === true);
-      assert.deepEqual(await card.locator(".prompt-card-body").allTextContents(), [approval.body], `keep the approval after the ${firstFrame} frame`);
-      assert.ok(await option.isDisabled(), `${firstFrame} is inconclusive; wait for the redraw`);
-      await page.evaluate(() => {
-        const mock = window as unknown as { finishReflow: () => void; formReflowGate?: Promise<void> };
-        mock.finishReflow();
-        delete mock.formReflowGate;
-      });
-      await card.getByText("Yes, and always allow access to /projects/ demo from this project").waitFor();
-      await option.click();
-      assert.deepEqual(await answersOf(page), [{ pane_id: panes.web, prompt_id: "claude-narrow", option_index: optionIndex }]);
-      assert.deepEqual(errors, []);
-    } catch (error) { await preserveFailure(page, error); } finally { await close(); }
+  if (part.next()) {
+    for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 844, touch: true }]) {
+      const { page, errors, shot, close } = await open({ ...size, theme: "light", prompt: LONG_APPROVAL });
+      try {
+        const body = page.locator(".prompt-card-body");
+        assert.equal(await body.textContent(), LONG_APPROVAL.body);
+        // the end of the command is in the box, not pushed out past its right edge
+        const fit = await body.evaluate((node) => {
+          const box = node.getBoundingClientRect();
+          const range = document.createRange();
+          range.setStart(node.firstChild!, node.firstChild!.textContent!.length - 1);
+          range.setEnd(node.firstChild!, node.firstChild!.textContent!.length);
+          const end = range.getBoundingClientRect();
+          return { overflows: node.scrollWidth > node.clientWidth + 1, endInside: end.right <= box.right && end.left >= box.left };
+        });
+        assert.deepEqual(fit, { overflows: false, endInside: true }, `${size.width}: the long command wraps inside the card`);
+        assert.deepEqual(errors, []);
+        await shot(`approval-long-command-${size.width}-light`);
+      } catch (error) { await preserveFailure(page, error); } finally { await close(); }
+    }
+    console.log("PASS a long one-line command wraps inside the approval card to its end, at 1280 and 390");
   }
-  console.log("PASS a Claude approval's first or second choice submits the refreshed card after a terminal resize");
 
-  for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 844, touch: true }]) {
-    const { page, errors, shot, close } = await open({ ...size, theme: "light", prompt: LONG_APPROVAL });
-    try {
-      const body = page.locator(".prompt-card-body");
-      assert.equal(await body.textContent(), LONG_APPROVAL.body);
-      // the end of the command is in the box, not pushed out past its right edge
-      const fit = await body.evaluate((node) => {
-        const box = node.getBoundingClientRect();
-        const range = document.createRange();
-        range.setStart(node.firstChild!, node.firstChild!.textContent!.length - 1);
-        range.setEnd(node.firstChild!, node.firstChild!.textContent!.length);
-        const end = range.getBoundingClientRect();
-        return { overflows: node.scrollWidth > node.clientWidth + 1, endInside: end.right <= box.right && end.left >= box.left };
-      });
-      assert.deepEqual(fit, { overflows: false, endInside: true }, `${size.width}: the long command wraps inside the card`);
-      assert.deepEqual(errors, []);
-      await shot(`approval-long-command-${size.width}-light`);
-    } catch (error) { await preserveFailure(page, error); } finally { await close(); }
-  }
-  console.log("PASS a long one-line command wraps inside the approval card to its end, at 1280 and 390");
-
-  {
+  if (part.next()) {
     const { page, errors, close } = await open({ width: 1440, height: 900 });
     try {
       const box = page.locator(".composer-text");
@@ -455,7 +462,7 @@ await withDemoBrowser({ tempPrefix: "herdr-prompt-dock-demo-", afterTransport: `
     console.log("PASS an empty Enter answers nothing, a typed pick waits for Confirm, a press answers and hands the focus to the message box");
   }
 
-  for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 844, touch: true }]) {
+  if (part.next()) for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 844, touch: true }]) {
     for (const enterSends of [true, false]) {
       const { page, errors, shot, close } = await open({ ...size, prompt: PLAN, settings: { enterSends } });
       try {
@@ -493,7 +500,7 @@ await withDemoBrowser({ tempPrefix: "herdr-prompt-dock-demo-", afterTransport: `
     }
   }
 
-  {
+  if (part.next()) {
     const { page, errors, shot, close } = await open({ width: 1440, height: 900, held: ["Also cover a replay after the key has expired."] });
     try {
       await page.locator(".composer-queue-toggle").waitFor();
@@ -512,7 +519,7 @@ await withDemoBrowser({ tempPrefix: "herdr-prompt-dock-demo-", afterTransport: `
     console.log("PASS a held caption sits over the card, on its column");
   }
 
-  for (const size of [{ width: 1440, height: 900 }, { width: 800, height: 600 }, { width: 390, height: 844, touch: true }, { width: 390, height: 500, touch: true }, { width: 1440, height: 900, font: 24 }, { width: 390, height: 844, touch: true, font: 24 }, { width: 390, height: 500, touch: true, font: 24 }]) {
+  if (part.next()) for (const size of [{ width: 1440, height: 900 }, { width: 800, height: 600 }, { width: 390, height: 844, touch: true }, { width: 390, height: 500, touch: true }, { width: 1440, height: 900, font: 24 }, { width: 390, height: 844, touch: true, font: 24 }, { width: 390, height: 500, touch: true, font: 24 }]) {
     const label = `${size.width}x${size.height}${size.font ? ` at ${size.font}px` : ""}`;
     const { page, errors, shot, close } = await open({ ...size, prompt: PLAN, settings: size.font ? { chatFontSize: size.font } : {} });
     try {
@@ -550,7 +557,7 @@ await withDemoBrowser({ tempPrefix: "herdr-prompt-dock-demo-", afterTransport: `
     console.log(`PASS at ${label} the tall form's options, custom answer and Confirm are all reachable, and Confirm sends the pick once`);
   }
 
-  {
+  if (part.next()) {
     const { page, errors, shot, close } = await open({ width: 390, height: 500, touch: true, prompt: FORM, held: ["Then bump the changelog."] });
     try {
       await page.locator(".composer-queue-toggle").waitFor();
@@ -574,7 +581,7 @@ await withDemoBrowser({ tempPrefix: "herdr-prompt-dock-demo-", afterTransport: `
     console.log("PASS omo's form under a held caption on a short phone: steps, the agent's own Recommended tag, a custom answer sent as text");
   }
 
-  {
+  if (part.next()) {
     const { page, errors, close } = await open({ width: 1440, height: 900, settings: { chatFontSize: 22, chatFontFamily: "Georgia" } });
     try {
       const type = await page.evaluate(() => {
@@ -596,7 +603,7 @@ await withDemoBrowser({ tempPrefix: "herdr-prompt-dock-demo-", afterTransport: `
     console.log("PASS the card follows the chat's font size and font; its reference text and keycaps stay mono");
   }
 
-  {
+  if (part.next()) {
     // A phone with its keyboard up: the card stands where the transcript was, so a tap on its
     // text and a drag down it put the keyboard away, as on the transcript. Chromium blurs a
     // field on any real tap outside it and iOS does not, so these are events without a
@@ -640,7 +647,7 @@ await withDemoBrowser({ tempPrefix: "herdr-prompt-dock-demo-", afterTransport: `
     console.log("PASS with a phone's keyboard up, a tap on the card's text or a drag down it at its top puts the keyboard away; an option still answers");
   }
 
-  {
+  if (part.next()) {
     const { page, errors, close } = await open({ width: 1440, height: 900, prompt: FORM });
     try {
       await page.evaluate(() => {
@@ -664,7 +671,7 @@ await withDemoBrowser({ tempPrefix: "herdr-prompt-dock-demo-", afterTransport: `
     console.log("PASS an answer that comes back late does not pull the focus from where the user went");
   }
 
-  for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 500, touch: true }, { width: 390, height: 500, touch: true, font: 24 }]) {
+  if (part.next()) for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 500, touch: true }, { width: 390, height: 500, touch: true, font: 24 }]) {
     const label = `long label at ${size.width}x${size.height}${size.font ? ` at ${size.font}px` : ""}`;
     const { page, errors, shot, close } = await open({ ...size, prompt: REVIEW, settings: size.font ? { chatFontSize: size.font } : {} });
     try {
@@ -704,7 +711,7 @@ await withDemoBrowser({ tempPrefix: "herdr-prompt-dock-demo-", afterTransport: `
     console.log(`PASS ${label}: the Confirm row keeps to two lines of the label with its buttons on one line, and the options stay in reach`);
   }
 
-  {
+  if (part.next()) {
     // longer than the ten lines a question's context shows, so its own box scrolls too
     const { page, errors, close } = await open({ width: 390, height: 500, touch: true, prompt: { ...FORM, body: `${FORM.body}\n${FORM.body}` } });
     try {
@@ -729,7 +736,7 @@ await withDemoBrowser({ tempPrefix: "herdr-prompt-dock-demo-", afterTransport: `
     console.log("PASS a prompt that replaces a scrolled one opens at its top");
   }
 
-  {
+  if (part.next()) {
     const context = "The export button posts one job per click, and a user who double-clicks while the report is still rendering gets two jobs, two emails and two rows in the audit log; the counters below decide how a second click inside the window is refused. ".repeat(2).slice(0, 300);
     const option = (label: string): { label: string; description: null } => ({ label: `${label}: ${"keep the counter for each user and report, refuse a second export inside the window with 429 and Retry-After, and note the refusal in the audit log. ".repeat(2)}`.slice(0, 200), description: null });
     const LONG_QUESTION = { ...FORM, id: "demo-long-question", steps: undefined, body: context, options: [option("In memory"), option("Redis"), option("Postgres")], custom_option_index: null };
@@ -743,7 +750,7 @@ await withDemoBrowser({ tempPrefix: "herdr-prompt-dock-demo-", afterTransport: `
     console.log("PASS a question's one-line context is not squeezed by long options on a phone");
   }
 
-  {
+  if (part.next()) {
     const { page, errors, close } = await open({ width: 1440, height: 900, prompt: FORM });
     try {
       const status = page.locator(".prompt-card [role=status]");
@@ -767,7 +774,7 @@ await withDemoBrowser({ tempPrefix: "herdr-prompt-dock-demo-", afterTransport: `
     console.log("PASS reads that keep failing mark the card as not updated, and the next read that answers clears it");
   }
 
-  {
+  if (part.next()) {
     const { page, errors, close } = await open({ width: 1440, height: 900, prompt: FORM });
     try {
       const status = page.locator(".prompt-card [role=status]");
@@ -784,7 +791,7 @@ await withDemoBrowser({ tempPrefix: "herdr-prompt-dock-demo-", afterTransport: `
     console.log("PASS a restarted poll counts the failed reads before it");
   }
 
-  for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 700, touch: true }]) {
+  if (part.next()) for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 700, touch: true }]) {
     const { page, errors, shot, close } = await open({ ...size, prompt: ANSWERS_REVIEW });
     try {
       assert.equal(await page.locator(".prompt-card-body").count(), 0, "no mono box");
@@ -801,7 +808,7 @@ await withDemoBrowser({ tempPrefix: "herdr-prompt-dock-demo-", afterTransport: `
     console.log(`PASS a review of answers reads as a question over each answer at ${size.width}px`);
   }
 
-  {
+  if (part.next()) {
     const { page, errors, close } = await open({ width: 1440, height: 900, prompt: FORM });
     try {
       await page.evaluate(() => { (window as unknown as { formDelay: number }).formDelay = 3500; });
@@ -843,7 +850,7 @@ await withDemoBrowser({ tempPrefix: "herdr-prompt-dock-demo-", afterTransport: `
     console.log("PASS an answer that comes back after the next prompt is showing leaves that prompt, its focus and its typed pick alone");
   }
 
-  for (const width of [390, 1440]) {
+  if (part.next()) for (const width of [390, 1440]) {
     for (const theme of ["light", "dark"]) {
       const { page, errors, shot, close } = await open({ width, height: 900, touch: width === 390, theme, prompt: FORM });
       try {
@@ -866,7 +873,7 @@ await withDemoBrowser({ tempPrefix: "herdr-prompt-dock-demo-", afterTransport: `
     }
   }
 
-  {
+  if (part.next()) {
     const { page, errors, close } = await open({ width: 1440, height: 900, prompt: FORM });
     try {
       await page.evaluate((next) => {
@@ -887,7 +894,7 @@ await withDemoBrowser({ tempPrefix: "herdr-prompt-dock-demo-", afterTransport: `
     console.log("PASS a form's next question takes the card's place: the dock is never empty between two questions");
   }
 
-  {
+  if (part.next()) {
     const AGAIN = { ...PLAN, id: "demo-plan-asked-again" };
     const { page, errors, close } = await open({ width: 1440, height: 900, prompt: PLAN });
     try {
@@ -935,7 +942,7 @@ await withDemoBrowser({ tempPrefix: "herdr-prompt-dock-demo-", afterTransport: `
     console.log("PASS the same question asked again is a card of its own: no typed pick or input carried over, and the first one's late answer leaves it alone");
   }
 
-  {
+  if (part.next()) {
     const { page, errors, close } = await open({ width: 1440, height: 900, prompt: FORM });
     try {
       await setPanePrompt(page, panes.hermes, OTHER);
@@ -966,7 +973,7 @@ await withDemoBrowser({ tempPrefix: "herdr-prompt-dock-demo-", afterTransport: `
     console.log("PASS an answer for one pane that comes back after another pane is opened leaves that pane's prompt and typed pick alone");
   }
 
-  {
+  if (part.next()) {
     const { page, errors, close } = await open({ width: 1440, height: 900, touch: true, finePointer: true, prompt: FORM });
     try {
       assert.equal(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), false, "the app is told the pointer is fine");
@@ -992,7 +999,7 @@ await withDemoBrowser({ tempPrefix: "herdr-prompt-dock-demo-", afterTransport: `
     console.log("PASS on a touch-screen laptop a tapped answer leaves the message box alone; a mouse press or a key hands the focus on");
   }
 
-  {
+  if (part.next()) {
     const { page, errors, close } = await open({ width: 1024, height: 768, touch: true, prompt: FORM });
     try {
       assert.equal(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), true, "the app is told the pointer is coarse");
@@ -1062,12 +1069,14 @@ await withDemoBrowser({ tempPrefix: "herdr-prompt-dock-demo-", afterTransport: `
     console.log("PASS with a coarse pointer a key (Enter, Space, the card's field) or a mouse press hands the focus to the message box and never leaves it on the page; a tap, an unnamed click or a tap misnamed a mouse does not");
   }
 
-  for (const language of ["ko", "ja", "zh"]) {
-    const { page, close } = await open({ width: 390, height: 844, touch: true, prompt: PLAN, language });
-    try {
-      const fit = await page.evaluate(() => { const box = document.querySelector<HTMLTextAreaElement>(".composer-text")!; const probe = document.createElement("span"); probe.style.cssText = `position:absolute;visibility:hidden;white-space:nowrap;font:${getComputedStyle(box).font}`; probe.textContent = box.placeholder; document.body.append(probe); const width = probe.getBoundingClientRect().width; probe.remove(); return { text: box.placeholder, width, room: box.clientWidth - parseFloat(getComputedStyle(box).paddingLeft) - parseFloat(getComputedStyle(box).paddingRight) }; });
-      assert.ok(fit.width <= fit.room, `${language}: "${fit.text}" is ${fit.width}px in ${fit.room}px`);
-    } catch (error) { await preserveFailure(page, error); } finally { await close(); }
+  if (part.next()) {
+    for (const language of ["ko", "ja", "zh"]) {
+      const { page, close } = await open({ width: 390, height: 844, touch: true, prompt: PLAN, language });
+      try {
+        const fit = await page.evaluate(() => { const box = document.querySelector<HTMLTextAreaElement>(".composer-text")!; const probe = document.createElement("span"); probe.style.cssText = `position:absolute;visibility:hidden;white-space:nowrap;font:${getComputedStyle(box).font}`; probe.textContent = box.placeholder; document.body.append(probe); const width = probe.getBoundingClientRect().width; probe.remove(); return { text: box.placeholder, width, room: box.clientWidth - parseFloat(getComputedStyle(box).paddingLeft) - parseFloat(getComputedStyle(box).paddingRight) }; });
+        assert.ok(fit.width <= fit.room, `${language}: "${fit.text}" is ${fit.width}px in ${fit.room}px`);
+      } catch (error) { await preserveFailure(page, error); } finally { await close(); }
+    }
+    console.log("PASS the placeholder with a custom answer fits a 390px message box in ko, ja and zh");
   }
-  console.log("PASS the placeholder with a custom answer fits a 390px message box in ko, ja and zh");
 });

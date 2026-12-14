@@ -30,6 +30,7 @@ import { fileViewerReader } from "./file-viewer-reader-regression.ts";
 import { ensureBuiltClient } from "./built-client.ts";
 import { fileViewerPanel } from "./file-viewer-panel-regression.ts";
 import { fileViewerTransitions } from "./file-viewer-transitions-regression.ts";
+import { partUnits } from "./script-parts.ts";
 
 /**
  * Two steps here timed out once each, in a merge queue run and under load (#5454), and did not repeat in ~50 runs:
@@ -280,11 +281,20 @@ const unmarked = (state: unknown): unknown => {
   return rest;
 };
 
+/**
+ * The units a run that is one part of several takes (scripts/script-parts.ts), asked for here as each spans the files
+ * below. The main page's first visit is one: it ends on a Back to where it began. Its second visit is another, with
+ * what reads what it leaves: the chat checks after it on that page (Wrap long lines on), and the image and report
+ * pages, which read the settings it seeds in their browser context.
+ */
+const part = partUnits();
+const units = { firstVisit: part.next(), secondVisit: part.next(), markdownTabs: part.next(), standalone: part.next(), transitions: part.next() };
+
 /** What the parts in files of their own read of this file's setup: the workspaces, server and browser as they are when read (a part sets them). */
 const shared = { root, standIn, thread, transcript, side, sideThread, sideTranscript, codexHome, withoutWorker,
   fidelitySources, openSettingsByKeys, reloadFollowingEnd, activateWithPaneDiagnostic, activateInTranscript,
   openFiles, transcriptLink, pageStateOn, unmarked, targetSource, fileAction, markdownPath, markdownSource,
-  longPreviewHeadings, reportUrl, reportArrivals,
+  longPreviewHeadings, reportUrl, reportArrivals, units,
   get workspace() { return workspace; },
   set workspace(value: typeof workspace) { workspace = value; },
   get sideWorkspace() { return sideWorkspace; },

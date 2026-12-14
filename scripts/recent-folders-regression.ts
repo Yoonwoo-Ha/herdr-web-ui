@@ -9,6 +9,7 @@ import type { WorkspaceCreated } from "../packages/protocol/protocol.ts";
 import { sessionSnapshot, workspaceClose, workspaceCreate } from "../apps/host/herdr/client.ts";
 import { passingFolder } from "../apps/web/src/lib/recent-directories.ts";
 import { withLiveBrowser } from "./live-browser-harness.ts";
+import { partUnits } from "./script-parts.ts";
 
 process.env["OVIS_MACHINE_EVENTS_WS"] = "0";
 
@@ -21,15 +22,16 @@ await withLiveBrowser({ tempPrefix: "herdr-recent-folders-" }, async ({ origin, 
   const evidence = configuredEvidence ?? join(root, "evidence");
   mkdirSync(evidence, { recursive: true });
   try {
+    const part = partUnits();
     for (const width of [1440, 1920, 390]) {
-      for (const theme of ["dark", "light"]) {
+      for (const theme of part.own(["dark", "light"])) {
         const project = join(root, `${width}-${theme}`, "Alpha 프로젝트");
         const other = join(root, `${width}-${theme}`, "Beta-긴-프로젝트-폴더-이름-잘림과-줄바꿈-검증");
         mkdirSync(project, { recursive: true });
         mkdirSync(other, { recursive: true });
-        const alpha = await workspaceCreate({ cwd: project, label: "Alpha", focus: false });
+        const alpha = await workspaceCreate({ cwd: project, label: "Alpha" });
         owned.add(alpha.workspace.workspace_id);
-        const beta = await workspaceCreate({ cwd: other, label: "Beta", focus: false });
+        const beta = await workspaceCreate({ cwd: other, label: "Beta" });
         owned.add(beta.workspace.workspace_id);
         const gate = Promise.withResolvers<void>();
         try {

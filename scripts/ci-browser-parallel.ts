@@ -166,6 +166,48 @@ export function shardScripts(scripts: string[], timings: Record<string, number>,
   return scripts.filter((script) => mine.has(script));
 }
 
+/** What a script needs built before it starts: the demo alone or nothing, the client alone, or more than one of the client, the demo and the hosted shell. */
+export type BuildNeed = "demo" | "client" | "several";
+const BUILD_NEEDS: readonly BuildNeed[] = ["demo", "client", "several"];
+
+export function buildNeed(script: string, root = repo, cache = new Map<string, FileImports>()): BuildNeed {
+  const client = importClosure(root, script, cache).files.has("scripts/built-client.ts");
+  if (needsShellBuild([script], root, cache) || (client && needsDemoBuild([script], root, cache))) return "several";
+  return client ? "client" : "demo";
+}
+
+/** How far over an even share a part may be for the scripts to be kept together by what they need built. */
+const NEED_SLACK = 1.15;
+
+/**
+ * The scripts of part k of n: shardScripts' deal, with the scripts that need the same build kept in the same parts, so
+ * that most parts run one build instead of three. Each need takes the share of the parts that its scripts' time is of
+ * the whole (the largest remainders round up). Where that would leave a need without a part or with more parts than
+ * scripts, or its parts more than NEED_SLACK over an even share (few parts cannot be divided so), the scripts are dealt
+ * as shardScripts deals them.
+ */
+export function partScripts(scripts: string[], timings: Record<string, number>, shard: string | undefined, need: (script: string) => BuildNeed): string[] {
+  const match = shard?.trim().match(/^(\d+)\/(\d+)$/);
+  const index = Number(match?.[1]);
+  const total = Number(match?.[2]);
+  if (!match || !(total >= 2 && index >= 1 && index <= total)) return shardScripts(scripts, timings, shard);
+  const estimate = timingEstimate(timings);
+  const groups = BUILD_NEEDS.map((kind) => scripts.filter((script) => need(script) === kind)).filter((group) => group.length > 0);
+  const seconds = groups.map((group) => group.reduce((sum, script) => sum + Math.max(estimate(script), 1), 0));
+  const whole = seconds.reduce((sum, time) => sum + time, 0);
+  const quotas = seconds.map((time) => (time / whole) * total);
+  const counts = quotas.map(Math.floor);
+  const left = total - counts.reduce((sum, count) => sum + count, 0);
+  for (const { at } of quotas.map((quota, at) => ({ at, rest: quota - Math.floor(quota) })).sort((a, b) => b.rest - a.rest || a.at - b.at).slice(0, left)) counts[at]!++;
+  if (counts.some((count, at) => count === 0 || count > groups[at]!.length || seconds[at]! / count > (whole / total) * NEED_SLACK)) return shardScripts(scripts, timings, shard);
+  let before = 0;
+  for (const [at, group] of groups.entries()) {
+    if (index <= before + counts[at]!) return shardScripts(group, timings, `${index - before}/${counts[at]}`);
+    before += counts[at]!;
+  }
+  return [];
+}
+
 function readTimings(): Record<string, number> {
   try {
     const table: unknown = JSON.parse(readFileSync(join(repo, "scripts/ci-browser-timings.json"), "utf8"));
@@ -264,16 +306,14 @@ function scriptsGraphIncomplete(files: ReadonlySet<string>, cache: ReadonlyMap<s
   return [...files].some((file) => file.startsWith("scripts/") && cache.get(file)?.whole === false);
 }
 
-export function needsShellBuild(scripts: readonly string[], root = repo): boolean {
-  const cache = new Map<string, FileImports>();
+export function needsShellBuild(scripts: readonly string[], root = repo, cache = new Map<string, FileImports>()): boolean {
   return scripts.some((script) => {
     const { files } = importClosure(root, script, cache);
     return scriptsGraphIncomplete(files, cache) || [...files].some((file) => file.startsWith("scripts/") && (file === "scripts/pages-static.ts" || readFileSync(join(root, file), "utf8").includes("dist-shell")));
   });
 }
 
-export function needsDemoBuild(scripts: readonly string[], root = repo): boolean {
-  const cache = new Map<string, FileImports>();
+export function needsDemoBuild(scripts: readonly string[], root = repo, cache = new Map<string, FileImports>()): boolean {
   return scripts.some((script) => {
     const { files } = importClosure(root, script, cache);
     return scriptsGraphIncomplete(files, cache) || files.has("scripts/demo-build.ts") || [...files].some((file) => file.startsWith("scripts/") && readFileSync(join(root, file), "utf8").includes("HERDR_DEMO_BUILD"));
@@ -554,10 +594,13 @@ async function main(): Promise<void> {
   // a pull request that changed the server alone (scripts/ci-browser-reach.sh's browser=live)
   const demoOnly = new Set(process.env.BROWSER_LIVE_ONLY === "true" ? demoOnlyScripts(selected) : []);
   if (demoOnly.size > 0) console.log(`[setup] Only the server changed: ${demoOnly.size} scripts that check the static demo alone are left out`);
-  const scripts = shardScripts(selected.filter((script) => !demoOnly.has(script)), timings, shard);
+  const imports = new Map<string, FileImports>();
+  const needs = new Map<string, BuildNeed>();
+  const need = (script: string): BuildNeed => needs.get(script) ?? needs.set(script, buildNeed(script, repo, imports)).get(script)!;
+  const scripts = partScripts(selected.filter((script) => !demoOnly.has(script)), timings, shard, need);
   if (scripts.length === 0) {
     // only a part the demo-only scripts alone would have filled passes empty
-    if (shardScripts(selected, timings, shard).length === 0) throw new Error(`No browser scripts selected${shard ? ` for shard ${shard}` : ""}`);
+    if (partScripts(selected, timings, shard, need).length === 0) throw new Error(`No browser scripts selected${shard ? ` for shard ${shard}` : ""}`);
     console.log(`Browser lane: no script left for this part${shard ? ` (shard ${shard})` : ""} once the demo-only ones are left out`);
     reportResources("browser", clock.since());
     return;
@@ -624,9 +667,7 @@ async function main(): Promise<void> {
         script === "scripts/ui-terminal-regression.ts" ||
         script === "scripts/ui-ime-regression.ts" ||
         script === "scripts/ui-access-regression.ts" ||
-        script === "scripts/ui-contexts-settings-regression.ts" ||
-        script === "scripts/ui-contexts-terminal-regression.ts" ||
-        script === "scripts/ui-contexts-layout-regression.ts" ||
+        /^scripts\/ui-contexts-[\w-]+-regression\.ts$/.test(script) ||
         script === "scripts/key-bar-customization-demo-regression.ts"
       );
 
@@ -634,6 +675,8 @@ async function main(): Promise<void> {
       const env = {
         CHROME_PATH: chromePath,
         ...(demoBuild !== null ? { HERDR_DEMO_BUILD: demoBuild } : {}),
+        // the hosted shell this run built, for the scripts that serve it (scripts/relay-shell-qa-harness.ts)
+        ...(shouldBuildShell ? { SHELL_DIR: join(repo, "dist-shell") } : {}),
         ...client,
         UI_EVIDENCE_DIR: shouldDisableEvidence ? "" : (evidenceDir ?? ""),
         CHECK_BROWSER_EVIDENCE_DIR: evidenceDir ?? "",

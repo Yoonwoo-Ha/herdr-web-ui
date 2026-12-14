@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, devices, type Browser, type BrowserContextOptions, type Page, type Response } from "playwright-core";
@@ -19,6 +19,7 @@ import { chromePath } from "./chrome-path.ts";
 import { unlessGone } from "./response-gone.ts";
 import { appContext } from "./app-context.ts";
 import { buildDemoApp } from "./demo-build.ts";
+import { partUnits } from "./script-parts.ts";
 
 const repo = join(import.meta.dir, "..");
 const evidence = process.env["UI_EVIDENCE_DIR"] || null;
@@ -68,7 +69,7 @@ const CASES: Case[] = [
 ];
 
 const VIEWPORTS = {
-  "390": { ...devices["iPhone 14"], colorScheme: undefined } as BrowserContextOptions,
+  "390": { ...devices["iPhone 14"], colorScheme: undefined } as unknown as BrowserContextOptions,
   "1440": { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 } as BrowserContextOptions,
 };
 
@@ -152,7 +153,7 @@ function pageSetup({ main, themes, blocked, keys }: { main: Stored; themes: Stor
   }
 }
 
-interface Frame { phase: string; center: number[]; corner: number[]; luminance: number; ok: boolean; png?: string }
+interface Frame { phase: string; center: number[]; corner: number[]; luminance: number; ok: boolean; png?: string | undefined }
 interface BootOrder { bootAt: number; parsedAt: number; booted: boolean }
 interface Run { case: string; base: string; width: string; expected: { id: string; mode: string; bg: string }; frames: Frame[]; firstVisible: Frame | null; preCss: Record<string, string | null>;
   bootOrder: { atCommit: BootOrder; afterApp: BootOrder }; lang: string; locale: string;
@@ -290,7 +291,7 @@ async function runCase(item: Case, base: "root" | "demo", url: string, width: "3
     await page.evaluate(() => (window as unknown as { __appApplied: Promise<void> }).__appApplied);
     await appFrame;
     await cdp.send("Page.stopScreencast");
-    cdp.removeAllListeners("Page.screencastFrame");
+    (cdp as unknown as { removeAllListeners(event: string): void }).removeAllListeners("Page.screencastFrame");
     await cdp.detach();
     const afterApp = await bootOrder(page);
     if (afterApp.booted !== atCommit.booted || afterApp.bootAt !== atCommit.bootAt) failures.push(`the boot order read late (${JSON.stringify(afterApp)}) differs from the one read at commit (${JSON.stringify(atCommit)})`);
@@ -478,8 +479,13 @@ async function warmServiceWorker(url: string): Promise<Record<string, unknown>> 
 try {
   // one after the other: both builds write the same xterm source cache (vite.config.ts)
   await buildDemoApp(demoDir);
-  const vite = Bun.spawn([process.execPath, "--bun", join(repo, "node_modules/.bin/vite"), "build", "apps/web", "--outDir", rootDir, "--emptyOutDir", "--logLevel", "warn"], { cwd: repo, stdout: "ignore", stderr: "pipe" });
-  if ((await vite.exited) !== 0) throw new Error(`the production build failed:\n${await new Response(vite.stderr).text()}`);
+  // the client the run built for its scripts (check.ts's OVIS_TEST_CLIENT_DIR) is this same production build: a copy of it, or a build of its own
+  const built = process.env["OVIS_TEST_CLIENT_DIR"];
+  if (built && existsSync(join(built, "index.html")) && existsSync(join(built, "sw.js"))) cpSync(built, rootDir, { recursive: true });
+  else {
+    const vite = Bun.spawn([process.execPath, "--bun", join(repo, "node_modules/.bin/vite"), "build", "apps/web", "--outDir", rootDir, "--emptyOutDir", "--logLevel", "warn"], { cwd: repo, stdout: "ignore", stderr: "pipe" });
+    if ((await vite.exited) !== 0) throw new Error(`the production build failed:\n${await new Response(vite.stderr).text()}`);
+  }
   const demoIndex = join(demoDir, "index.html");
   writeFileSync(demoIndex, readFileSync(demoIndex, "utf8").replace(/<script type="module"/, () => `<script src="./demo-transport.js"></script>\n    <script type="module"`));
   for (const dir of [rootDir, demoDir]) {
@@ -491,9 +497,10 @@ try {
   browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox"] });
   const decoderContext = await appContext(browser);
   const decoder = await decoderContext.newPage();
+  const part = partUnits();
   for (const base of ["root", "demo"] as const) {
     for (const item of CASES) {
-      for (const width of item.widths ?? (item.headline ? (["390", "1440"] as const) : (["390"] as const))) {
+      for (const width of part.own(item.widths ?? (item.headline ? (["390", "1440"] as const) : (["390"] as const)))) {
         const run = await runCase(item, base, urls[base], width, decoder);
         runs.push(run);
         const status = run.failures.length ? "FAIL" : "ok";
@@ -501,9 +508,11 @@ try {
       }
     }
   }
-  const warmRun = await warmServiceWorker(urls.root);
-  warm.push(warmRun);
-  console.log(`${(warmRun["failures"] as string[]).length ? "FAIL" : "ok"} root warm service worker${(warmRun["failures"] as string[]).length ? `\n  ${(warmRun["failures"] as string[]).join("\n  ")}` : ""}`);
+  if (part.next()) {
+    const warmRun = await warmServiceWorker(urls.root);
+    warm.push(warmRun);
+    console.log(`${(warmRun["failures"] as string[]).length ? "FAIL" : "ok"} root warm service worker${(warmRun["failures"] as string[]).length ? `\n  ${(warmRun["failures"] as string[]).join("\n  ")}` : ""}`);
+  }
   await decoderContext.close();
   failed = runs.some((run) => run.failures.length > 0) || warm.some((run) => (run["failures"] as string[]).length > 0);
 } finally {

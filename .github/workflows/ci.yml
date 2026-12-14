@@ -806,11 +806,12 @@ jobs:
       - name: Browser regression (UI suites)
         if: needs.changes.outputs.draft != 'true'
         env:
-          BROWSER_SCRIPTS: scripts/ui-regression.ts,scripts/ui-terminal-regression.ts,scripts/ui-ime-regression.ts,scripts/ui-access-regression.ts,scripts/ui-contexts-settings-regression.ts,scripts/ui-contexts-terminal-regression.ts,scripts/ui-contexts-layout-regression.ts
+          BROWSER_SCRIPTS: scripts/ui-regression.ts,scripts/ui-terminal-regression.ts,scripts/ui-ime-regression.ts,scripts/ui-access-regression.ts
           BROWSER_WORKERS: 2
-          # this job's build is read by its scripts alone: no quality 11 on the entry chunk, half a build's time (scripts/compressed-assets.ts)
+          # the lane builds the client its scripts serve, for them alone: no quality 11 on the entry chunk, half a build's
+          # time (scripts/compressed-assets.ts)
           OVIS_BUILD_COMPRESSION: fast
-        run: bun run check run --build -- bun scripts/ci-browser-parallel.ts
+        run: bun run check run -- bun scripts/ci-browser-parallel.ts
       - name: Preserve browser logs and evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -837,10 +838,15 @@ jobs:
     # longest single script (sidebar-filter-demo, about 7 minutes). The cloud VM runners (label
     # ovis-vm, 4 vCPUs each, scripts/self-hosted-runner/vm-runner.sh) are hosted-sized: six jobs
     # there, so no shard waits past the longest script for long.
+    # The Linux runners' common pool (label ovis-linux) takes twenty-four: its hosts run three to five scripts
+    # at once, and the scripts are about 105 minutes of browser time in all, the long ones as parts of 30 to
+    # 50 s each (scripts/script-parts.ts). Sixteen jobs took 91 to 154 s each where five ran at once (run
+    # 49382867140: about 25 s around the lane, 10 to 20 s of builds, then the scripts), and a job is to end
+    # inside two minutes. A job's scripts need the same build (scripts/ci-browser-parallel.ts's partScripts).
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(contains(needs.changes.outputs.linux, 'ovis-vm') && '[1,2,3,4,5,6]' || contains(needs.changes.outputs.linux, 'ovis-linux') && '[1,2,3,4,5,6]' || contains(needs.changes.outputs.linux, 'self-hosted') && '[1,2,3]' || '[1,2,3,4]') }}
+        shard: ${{ fromJSON(contains(needs.changes.outputs.linux, 'ovis-vm') && '[1,2,3,4,5,6]' || contains(needs.changes.outputs.linux, 'ovis-linux') && '[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24]' || contains(needs.changes.outputs.linux, 'self-hosted') && '[1,2,3]' || '[1,2,3,4]') }}
     # a wait for a slot counts against it
     timeout-minutes: 50
     env:
@@ -892,7 +898,7 @@ jobs:
         if: needs.changes.outputs.draft != 'true'
         env:
           BROWSER_BUILD_SHELL: '1'
-          BROWSER_EXCLUDE: scripts/ui-regression.ts,scripts/ui-terminal-regression.ts,scripts/ui-ime-regression.ts,scripts/ui-access-regression.ts,scripts/ui-contexts-settings-regression.ts,scripts/ui-contexts-terminal-regression.ts,scripts/ui-contexts-layout-regression.ts
+          BROWSER_EXCLUDE: scripts/ui-regression.ts,scripts/ui-terminal-regression.ts,scripts/ui-ime-regression.ts,scripts/ui-access-regression.ts
           BROWSER_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
           # a hosted runner (4 CPUs) starved at three: all workers went silent together for 14 to 29 s and every failure
           # fell inside those windows (run 48573212176); self-hosted runners keep their own count (CHECK_HOST_BROWSER_WORKERS)
@@ -901,9 +907,10 @@ jobs:
           # static demo alone and load no file of the server are left out (scripts/ci-browser-parallel.ts); in ci.yml's
           # own runs only, so no workflow that calls it from a pull request leaves any out
           BROWSER_LIVE_ONLY: ${{ github.workflow == 'CI' && needs.changes.outputs.browser == 'live' }}
-          # this job's three builds (client, demo, hosted shell) are read by its scripts alone (scripts/compressed-assets.ts)
+          # the lane builds the client, the demo and the hosted shell side by side, each only when one of its scripts
+          # reads it and for them alone: no quality 11 on the entry chunk (scripts/compressed-assets.ts)
           OVIS_BUILD_COMPRESSION: fast
-        run: bun run check run --build -- bun scripts/ci-browser-parallel.ts
+        run: bun run check run -- bun scripts/ci-browser-parallel.ts
       # About 2,000 screenshots of a green run cost ~50 s to upload on the job that ends a run last,
       # so they go up only when the job failed; the report and every script's log always do.
       - name: Preserve browser logs

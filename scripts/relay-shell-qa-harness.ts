@@ -5,7 +5,7 @@
  * read and written through the object, so that every part sees the one in use.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser, BrowserContext, Page } from "playwright-core";
@@ -139,8 +139,14 @@ export async function relayShellHarness(tree: RelayServerTree) {
   };
 
   const shellDir = mkdtempSync(join(tmpdir(), "ovis-relay-shell-qa-site-"));
-  const built = Bun.spawnSync([process.execPath, "--bun", join(repo, "node_modules/.bin/vite"), "build", "apps/web", "--mode", "shell", "--outDir", shellDir, "--emptyOutDir", "--logLevel", "warn"], { cwd: repo, stdout: "inherit", stderr: "inherit" });
-  if (built.exitCode !== 0) throw new Error(`the shell build failed with exit code ${built.exitCode}`);
+  // the hosted shell a lane built for this run and names (SHELL_DIR) is this same build: a copy of it, which the script
+  // removes with its folder. Run by itself the script builds its own: a dist-shell/ left in the checkout may be old
+  const laneShell = process.env["SHELL_DIR"];
+  if (laneShell && existsSync(join(laneShell, "index.html"))) cpSync(laneShell, shellDir, { recursive: true });
+  else {
+    const built = Bun.spawnSync([process.execPath, "--bun", join(repo, "node_modules/.bin/vite"), "build", "apps/web", "--mode", "shell", "--outDir", shellDir, "--emptyOutDir", "--bypass-lock", "--logLevel", "warn"], { cwd: repo, stdout: "inherit", stderr: "inherit" });
+    if (built.exitCode !== 0) throw new Error(`the shell build failed with exit code ${built.exitCode}`);
+  }
   const hostRequests: string[] = [];
   const site = servePagesSite(shellDir, 0, "127.0.0.1", (request) => {
     const url = new URL(request.url);

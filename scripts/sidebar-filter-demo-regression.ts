@@ -13,6 +13,7 @@ import type { Browser, BrowserContext, Locator, Page } from "playwright-core";
 import panes from "../apps/web/site/demo/fixtures/panes.json";
 import { appContext } from "./app-context.ts";
 import { withDemoBrowser } from "./demo-browser.ts";
+import { partUnits } from "./script-parts.ts";
 import { sheetRisen } from "./settings-page.ts";
 
 // No live session is read, and nothing leaves the loopback server below.
@@ -841,7 +842,7 @@ async function composition(browser: Browser, scene: Scene): Promise<void> {
 
 async function koreanShots(browser: Browser, repoKey: string | null): Promise<void> {
   const scene: Scene = { phone: true, theme: "dark", language: "ko" };
-  for (const theme of ["dark", "light"] as const) {
+  for (const theme of ["dark", "light"] as const) if (part.next()) {
     const current = { ...scene, theme };
     const { context, page, errors } = await newPage(browser, current, `pane=${encodeURIComponent(WEB)}&long=1`);
     try {
@@ -876,6 +877,7 @@ async function koreanShots(browser: Browser, repoKey: string | null): Promise<vo
 }
 
 let url = "";
+const part = partUnits();
 await withDemoBrowser({ tempPrefix: "herdr-sidebar-filter-", prefix: "/",
   beforeTransport: "<script>window.__ovisDemoHoldTurn = true;</script>",
   afterTransport: '<script src="./sidebar-filter.js"></script>',
@@ -887,13 +889,13 @@ await withDemoBrowser({ tempPrefix: "herdr-sidebar-filter-", prefix: "/",
   const repoKey = await checkoutRepoKey(browser);
   if (!only || only === "en") for (const phone of [false, true]) for (const theme of ["dark", "light"] as const) {
     const scene: Scene = { phone, theme, language: "en" };
-    await happyPath(browser, scene);
-    await selectedNonMatch(browser, scene, repoKey);
-    await liveOfflineRoster(browser, scene);
-    await foldTransitions(browser, scene);
-    await openWorktreeUnderFilter(browser, scene, repoKey);
-    await observeOnly(browser, scene);
-    await composition(browser, scene);
+    if (part.next()) await happyPath(browser, scene);
+    if (part.next()) await selectedNonMatch(browser, scene, repoKey);
+    if (part.next()) await liveOfflineRoster(browser, scene);
+    if (part.next()) await foldTransitions(browser, scene);
+    if (part.next()) await openWorktreeUnderFilter(browser, scene, repoKey);
+    if (part.next()) await observeOnly(browser, scene);
+    if (part.next()) await composition(browser, scene);
   }
   if (!only || only === "ko") await koreanShots(browser, repoKey);
 });

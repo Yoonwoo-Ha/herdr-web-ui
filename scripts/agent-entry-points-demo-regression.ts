@@ -8,6 +8,7 @@ import { join } from "node:path";
 import type { Page } from "playwright-core";
 import panes from "../apps/web/site/demo/fixtures/panes.json";
 import { withDemoBrowser } from "./demo-browser.ts";
+import { partUnits } from "./script-parts.ts";
 
 const evidence = process.env["UI_EVIDENCE_DIR"] ? join(process.env["UI_EVIDENCE_DIR"], "agent-entry-points") : null;
 if (evidence) mkdirSync(evidence, { recursive: true });
@@ -17,8 +18,9 @@ const settled = (page: Page) => page.evaluate(() => Promise.all(document.getAnim
 
 await withDemoBrowser({ tempPrefix: "ovis-agent-entry-" }, async ({ newContext, baseUrl }) => {
   const root = `${baseUrl}?pane=${encodeURIComponent(panes.api)}`;
+  const part = partUnits();
   for (const width of [1280, 390] as const) {
-    for (const theme of ["dark", "light"] as const) {
+    for (const theme of part.own(["dark", "light"] as const)) {
       const at = `${width}-${theme}`;
       const context = await newContext(width === 390
         ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3, colorScheme: theme }

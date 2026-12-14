@@ -7,6 +7,7 @@ import { chromium } from "playwright-core";
 import { appContext } from "./app-context.ts";
 import { buildDemoApp, buildDevelopmentDemoApp } from "./demo-build.ts";
 import { DEMO_FILE_PREVIEW_SCRIPT } from "./demo-file-preview.ts";
+import { partUnits } from "./script-parts.ts";
 import { openSettingsFolds, openSettingsPage, themeSide } from "./settings-page.ts";
 import { SETTINGS, closeSettings, dialogOf, historyHolds, openPalette, openSettings } from "./settings-pages-harness.ts";
 import { DEFAULT_SETTINGS } from "../apps/web/src/lib/settings-model.ts";
@@ -135,9 +136,9 @@ async function focusAndLandings(browser: import("playwright-core").Browser, url:
     await page.evaluate(() => {
       const passing = window.fetch, held: (() => void)[] = [];
       (window as unknown as { releaseCatalog: () => void }).releaseCatalog = () => { window.fetch = passing; for (const go of held.splice(0)) go(); };
-      window.fetch = (input, init) => new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, location.href).pathname === "/api/agent-catalog"
+      window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, location.href).pathname === "/api/agent-catalog"
         ? new Promise<Response>((resolve) => held.push(() => resolve(passing(input, init))))
-        : passing(input, init);
+        : passing(input, init)) as typeof fetch;
     });
     await dialog.getByRole("button", { name: "Check again", exact: true }).focus();
     await page.keyboard.press("Enter");
@@ -411,11 +412,11 @@ async function installedNotes(browser: import("playwright-core").Browser, url: s
         "/api/updates/installed": { revision, version: "99.0.0", previous_version: "98.0.0", installed_at: "2099-01-01T00:00:00Z", omitted: 0, releases: [{ version: "99.0.0", date: "2099-01-01", notes: "- A fixture release note." }] },
       };
       let inner = window.fetch;
-      const outer: typeof window.fetch = (input, init) => {
+      const outer = ((input: RequestInfo | URL, init?: RequestInit) => {
         const path = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, location.href).pathname;
         const answer = Object.keys(answers).find((key) => path.endsWith(key));
         return answer !== undefined ? Promise.resolve(new Response(JSON.stringify(answers[answer]), { headers: { "content-type": "application/json" } })) : inner(input, init);
-      };
+      }) as typeof window.fetch;
       Object.defineProperty(window, "fetch", { configurable: true, get: () => outer, set: (next: typeof window.fetch) => {
         inner = next;
         Object.defineProperty(window, "fetch", { configurable: true, writable: true, value: outer });
@@ -882,7 +883,7 @@ async function rowSentences(browser: import("playwright-core").Browser, url: str
       return tip !== null && copy !== null && tip.scrollTop > 0 && copy.scrollTop === tip.scrollTop;
     });
     assert.equal(await sentence.textContent(), lying, "the wheel over it scrolls it and keeps it, and the copy under it follows");
-    await cut.evaluate((node) => node.remove());
+    await cut.evaluate((node) => (node as Element).remove());
     await page.mouse.move(2, 2);
     await sentence.waitFor({ state: "detached" });
 
@@ -1141,13 +1142,18 @@ async function mergedRows(browser: import("playwright-core").Browser, url: strin
 }
 
 try {
-  await buildDemoApp(app);
-  await buildDevelopmentDemoApp(devApp);
-  writeFileSync(join(devApp, "hold-voice.js"), HOLD_VOICE);
-  for (const [dir, extra] of [[app, ""], [devApp, `<script src="./hold-voice.js"></script>`]] as const) {
+  const withTransport = (dir: string, extra: string): void => {
     const index = join(dir, "index.html");
     writeFileSync(index, readFileSync(index, "utf8").replace(/<script type="module"/, () => `<script src="./demo-transport.js"></script>${extra}${DEMO_FILE_PREVIEW_SCRIPT}\n    <script type="module"`));
-  }
+  };
+  await buildDemoApp(app);
+  withTransport(app, "");
+  // built by the one check that loads it, so a part of the script without that check builds no second client
+  const developmentBuild = async (): Promise<void> => {
+    await buildDevelopmentDemoApp(devApp);
+    writeFileSync(join(devApp, "hold-voice.js"), HOLD_VOICE);
+    withTransport(devApp, `<script src="./hold-voice.js"></script>`);
+  };
   const roots = { "/herdr-web-ui/demo/app/": app, "/herdr-web-ui/demo/dev/": devApp };
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
     const path = new URL(request.url).pathname;
@@ -1167,18 +1173,22 @@ try {
     checkChromeTmpdir();
     const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH ?? chromium.executablePath(), headless: true, args: ["--no-sandbox"] });
     try {
-      await dialogSearch(browser, url);
-      await foldedGroups(browser, url);
-      await mergedRows(browser, url);
-      await rowSentences(browser, url);
-      await rowResets(browser, url);
-      await accountPcList(browser, url);
-      await accountGoogle(browser, url);
-      await runtimeInUse(browser, url);
-      await alertChipsReset(browser, url);
-      await installedNotes(browser, url);
-      await focusAndLandings(browser, url);
-      await heldGroupLanding(browser, devUrl);
+      const part = partUnits();
+      if (part.next()) await dialogSearch(browser, url);
+      if (part.next()) await foldedGroups(browser, url);
+      if (part.next()) await mergedRows(browser, url);
+      if (part.next()) await rowSentences(browser, url);
+      if (part.next()) await rowResets(browser, url);
+      if (part.next()) await accountPcList(browser, url);
+      if (part.next()) await accountGoogle(browser, url);
+      if (part.next()) await runtimeInUse(browser, url);
+      if (part.next()) await alertChipsReset(browser, url);
+      if (part.next()) await installedNotes(browser, url);
+      if (part.next()) await focusAndLandings(browser, url);
+      if (part.next()) {
+        await developmentBuild();
+        await heldGroupLanding(browser, devUrl);
+      }
     } finally {
       await browser.close();
       console.log("CLEANUP browser closed");
