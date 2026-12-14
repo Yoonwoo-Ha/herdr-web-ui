@@ -9,7 +9,7 @@ import { crossingMs, OUTPUT_HARD_BYTES, OUTPUT_LOW_BYTES, OUTPUT_STALL_MS, type 
 import type { PendingInputs } from "../panes/pending-input.ts";
 import { PaneWatch, type PaneWatchOptions } from "../terminal/watch.ts";
 import type { TelemetryIngress, TelemetrySurface } from "../../../packages/protocol/telemetry.ts";
-import type { MachineEvent } from "../../../packages/protocol/machines.ts";
+import type { Machine, MachineEvent } from "../../../packages/protocol/machines.ts";
 
 /** Whoever owns a socket in the core's place: it is handed the socket, each message and the close. Another PC's relay is one; an agent link session (services/fap) is another. */
 export interface SocketOwner {
@@ -93,6 +93,44 @@ export function drainMachineEvents(client: Client): void {
 }
 
 /**
+ * After a roster notice, how long one whose roster moved only gauges (rosterShape) waits: a working agent's context
+ * meter, its status clocks and its title's spinner move every few seconds, and each notice has the client read the
+ * whole roster again, tens of kilobytes on a phone's radio.
+ */
+export const ROSTER_GAUGE_MS = 30_000;
+
+/** A spinner frame starting a title (Claude Code, Codex and Letta draw one while they work, "⠋ Review"). */
+const TITLE_SPINNER = /^[⠀-⣿] /;
+
+/**
+ * The roster less its pane gauges: a pane's context meter, its status clocks (`core_status_time`, `changed_at`) and the
+ * frame of a spinner starting a title, which reads as one frame. Restricted to pane/agent entries so non-pane fields
+ * (such as plugin tokens with the same property names) are never hidden. A status, and a spinner that starts or stops,
+ * still count.
+ */
+function stripPaneGauges<T extends { core_status_time?: unknown; changed_at?: unknown; context?: { used?: number; window: number | null } | null; title?: string | null; terminal_title?: string | null }>(pane: T): T {
+  return {
+    ...pane,
+    core_status_time: undefined,
+    changed_at: undefined,
+    ...(pane.context && typeof pane.context === "object" && "used" in pane.context ? { context: { ...pane.context, used: undefined } } : {}),
+    ...(typeof pane.title === "string" ? { title: pane.title.replace(TITLE_SPINNER, "⠿ ") } : {}),
+    ...(typeof pane.terminal_title === "string" ? { terminal_title: pane.terminal_title.replace(TITLE_SPINNER, "⠿ ") } : {}),
+  };
+}
+
+function rosterShape(machines: readonly Machine[]): string {
+  return JSON.stringify(machines.map((machine) => machine.snapshot ? {
+    ...machine,
+    snapshot: {
+      ...machine.snapshot,
+      ...(machine.snapshot.panes ? { panes: machine.snapshot.panes.map(stripPaneGauges) } : {}),
+      ...(machine.snapshot.agents ? { agents: machine.snapshot.agents.map(stripPaneGauges) } : {}),
+    },
+  } : machine));
+}
+
+/**
  * `notify`: the client reads the roster itself (GET /api/machines) when told its revision, so a roster too big for a
  * slow carrier's queue never ends the subscription; the other documents still come whole.
  */
@@ -113,19 +151,43 @@ export function setMachineEvents(client: Client, enabled: boolean, wire: RosterW
   };
   const overflow = () => { overflowed = true; if (stop) end(); };
   // a notice carries no roster, so one the socket's queue refuses ends nothing: the newest revision goes out on the next
-  // drain or change, and the client reads the roster then
+  // drain or change, and the client reads the roster then. Each delivered notice opens a quiet of ROSTER_GAUGE_MS: a
+  // roster that moved only gauges waits it out, and the newest revision goes when it ends; any other change goes at once.
   let revision = 0;
+  let deliveredShape: string | undefined;
+  let latestShape: string | undefined;
+  let quiet: ReturnType<typeof setTimeout> | undefined;
+  let held = false;
   const notice = (): void => {
     state.pendingNotice = undefined;
-    send(client, { type: "machines-changed", revision }, () => { state.pendingNotice = notice; });
+    held = false;
+    let queued = false;
+    send(client, { type: "machines-changed", revision }, () => { queued = true; state.pendingNotice = notice; });
+    clearTimeout(quiet);
+    if (queued) {
+      quiet = undefined;
+      return;
+    }
+    deliveredShape = latestShape;
+    quiet = setTimeout(() => {
+      quiet = undefined;
+      if (held) notice();
+    }, ROSTER_GAUGE_MS);
   };
   const tell = (event: MachineEvent) => {
     if (overflowed) return;
-    if (notify && event.type === "machines") { revision += 1; notice(); }
-    else send(client, { type: "machine-event", event }, overflow);
+    if (!notify || event.type !== "machines") { send(client, { type: "machine-event", event }, overflow); return; }
+    revision += 1;
+    const shape = rosterShape(event.machines);
+    latestShape = shape;
+    if (state.pendingNotice === undefined && quiet !== undefined && shape === deliveredShape) {
+      held = true;
+      return;
+    }
+    notice();
   };
   stop = subscribeMachineEvents(machineEvents, tell);
-  if (notify) { const unsubscribe = stop; stop = () => { unsubscribe(); state.pendingNotice = undefined; }; }
+  if (notify) { const unsubscribe = stop; stop = () => { unsubscribe(); state.pendingNotice = undefined; clearTimeout(quiet); quiet = undefined; }; }
   if (state.closing) stop();
   else if (overflowed) end();
   else state.stopMachineEvents = stop;
