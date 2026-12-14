@@ -15,12 +15,15 @@
 import { createHash } from "node:crypto";
 import { closeSync, constants, openSync, writeSync } from "node:fs";
 import { readlink } from "node:fs/promises";
+import { isAbsolute } from "node:path";
 import { meetsMinVersion } from "../../../packages/protocol/agent-catalog.ts";
 import { claudeResumeArgv } from "./claude/claude-argv.ts";
 import { claudeForegroundSession, isClaudeProcess } from "./claude/claude-sessions.ts";
 import { codexShownRollout, rolloutThread } from "./codex/codex.ts";
 import { codexResumeArgv } from "../approvals/codex-server-wire.ts";
 import { isCodexExecutable } from "./codex/codex-executable.ts";
+import { isAgyProcessName, resolveAgyStore } from "./agy/agy-store.ts";
+import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
 import { darwinProcess, darwinTerminal } from "../platform/darwin-process.ts";
 import { envEntry, readLinuxEnviron } from "../platform/process-env.ts";
 import type { HcConnection } from "../../../packages/hc/connection.ts";
@@ -79,6 +82,8 @@ export interface ConversationReaders {
   claude: (front: Foreground) => Promise<string | null>;
   /** the thread the Codex in front of a terminal shows now, in the store `home`, where that is a fact (codexShownRollout) */
   codex: (terminal: FrontedTerminal, home: string | undefined) => Promise<string | null>;
+  /** the conversation the Agy in front of a terminal shows now, by the store it holds locked (resolveAgyStore) */
+  agy: (terminal: FrontedTerminal) => Promise<string | null>;
 }
 
 const readers: ConversationReaders = {
@@ -87,7 +92,73 @@ const readers: ConversationReaders = {
     const rollout = await codexShownRollout(terminal.address, home);
     return rollout === null ? null : rolloutThread(rollout);
   },
+  agy: async (terminal) => {
+    const store = await resolveAgyStore({ pane_id: terminal.address, agent: "agy", cwd: terminal.foreground.cwd ?? terminal.cwd ?? null } as HerdrPane);
+    // the store of the process in front now, not one an earlier Agy there held
+    return store !== null && store.pid === terminal.foreground.pid ? store.session : null;
+  },
 };
+
+/**
+ * How each of Agy's options (agy 1.5.30, Go's flag package: `-name` and `--name`, a value after `=` or as the next word)
+ * is carried into the command that reopens it. `oneShot`: a prompt printed, then exit, nothing to come back to.
+ * `dropped`: which conversation it opens, replaced by the one it shows now, and an initial prompt (`-i`), already sent.
+ * `kept`: how it runs, the same again; a value only where it means the same wherever and whenever it is read (a known
+ * mode or effort, a name, an absolute path). Anything else withholds the resume, and the terminal comes back as a shell
+ * rather than as an Agy that runs differently: a remote agent, a remote control, a new project, print-mode options,
+ * inline settings (the report would hold them whole), permissions skipped (`--dangerously-skip-permissions`: an Agy hc
+ * starts with no one there would approve every tool by itself; Codex's `--yolo` withholds its resume alike), an option
+ * not listed, a word that is no option.
+ */
+const AGY_ONE_SHOT = new Set(["p", "print", "prompt"]);
+const AGY_DROPPED_FLAGS = new Set(["c", "continue"]);
+const AGY_DROPPED_VALUES = new Set(["conversation", "r", "resume", "i", "prompt-interactive"]);
+const AGY_KEPT_FLAGS = new Set(["sandbox"]);
+const named = (value: string) => value !== "" && !value.startsWith("-");
+const AGY_KEPT_VALUES: Readonly<Record<string, (value: string) => boolean>> = {
+  mode: (value) => ["accept-edits", "auto", "plan"].includes(value),
+  effort: (value) => ["none", "low", "medium", "high", "xhigh", "max"].includes(value),
+  model: named,
+  agent: named,
+  project: named,
+  "add-dir": isAbsolute,
+  "log-file": isAbsolute,
+  settings: isAbsolute,
+};
+
+/**
+ * Agy reports no resume of its own (no OSC 7577 in agy 1.5), so its pane came back as a bare shell. It reopens on the
+ * conversation it shows with `--conversation <id>` and the options it ran with that can be carried (AGY_KEPT_*); null
+ * for a one-shot run, and where an option cannot be carried as it was.
+ */
+export function agyResumeArgv(argv: readonly string[], conversation: string): string[] | null {
+  const [program, ...args] = argv;
+  if (program === undefined) return null;
+  const kept: string[] = [];
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index]!;
+    // a word that is no option (a prompt, or anything after `--`): not one Agy reads the same way again
+    if (!arg.startsWith("-") || arg === "-" || arg === "--") return null;
+    const body = arg.replace(/^--?/, "");
+    const equals = body.indexOf("=");
+    const name = equals < 0 ? body : body.slice(0, equals);
+    const inline = equals < 0 ? undefined : body.slice(equals + 1);
+    if (AGY_ONE_SHOT.has(name)) return null;
+    if (AGY_DROPPED_FLAGS.has(name) || AGY_KEPT_FLAGS.has(name)) {
+      if (inline !== undefined && inline !== "true" && inline !== "false") return null;
+      if (AGY_KEPT_FLAGS.has(name)) kept.push(inline === undefined ? `--${name}` : `--${name}=${inline}`);
+      continue;
+    }
+    const keep = Object.hasOwn(AGY_KEPT_VALUES, name) ? AGY_KEPT_VALUES[name]! : null;
+    if (keep === null && !AGY_DROPPED_VALUES.has(name)) return null;
+    const value = inline ?? args[++index];
+    if (value === undefined) return null;
+    if (keep === null) continue;
+    if (!keep(value)) return null;
+    kept.push(`--${name}`, value);
+  }
+  return [program, ...kept, "--conversation", conversation];
+}
 
 /**
  * The store a process names in its own environment, which the terminal hc brings back may not have (a `CLAUDE_CONFIG_DIR=…
@@ -101,7 +172,7 @@ function ownStore(environ: readonly string[] | null, name: string): string | nul
 }
 
 /**
- * How the Claude or Codex in front of `terminal` comes back on the conversation it shows, its environment `environ` read
+ * How the Claude, Codex or Agy in front of `terminal` comes back on the conversation it shows, its environment `environ` read
  * for the store it uses; null for any other program (OmO and pi report their own).
  */
 export async function agentResume(terminal: FrontedTerminal, environ: readonly string[] | null, read: ConversationReaders = readers): Promise<AgentResume | null> {
@@ -120,6 +191,11 @@ export async function agentResume(terminal: FrontedTerminal, environ: readonly s
     const thread = home === null ? null : await read.codex(terminal, home);
     const argv = store("CODEX_HOME", thread === null ? null : codexResumeArgv(front.argv, thread));
     return argv === null ? "unknown" : { key: `codex:${thread}`, argv };
+  }
+  if (isAgyProcessName(front.name)) {
+    const conversation = await read.agy(terminal);
+    const argv = conversation === null ? null : agyResumeArgv(front.argv, conversation);
+    return argv === null ? "unknown" : { key: `agy:${conversation}`, argv };
   }
   return null;
 }

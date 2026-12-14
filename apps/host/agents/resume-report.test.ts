@@ -3,10 +3,11 @@ import { createHash } from "node:crypto";
 import { codexResumeArgv } from "../approvals/codex-server-wire.ts";
 import { claudeResumeArgv } from "./claude/claude-argv.ts";
 import type { Terminal } from "../../../packages/hc/hc-api.generated.ts";
-import { agentResume, type FrontedTerminal, type ResumeProcesses, resumeReport, ResumeReports } from "./resume-report.ts";
+import { agentResume, agyResumeArgv, type FrontedTerminal, type ResumeProcesses, resumeReport, ResumeReports } from "./resume-report.ts";
 
 const SESSION = "5f3c1a2e-8b44-4d0e-9a51-2c8e6f0b1d77";
 const THREAD = "019a7c2e-1b2c-7d3e-8f40-5a6b7c8d9e0f";
+const AGY = "edf7f0db-8d25-4745-b387-4fe21d8b1d2a";
 const TOKEN = "c2f56357bb1e8066364893769045aa00";
 
 /** the body and mac of a sequence, as a terminal checks it: SHA-256 of the body, ":" and the token */
@@ -104,7 +105,7 @@ function terminal(address: string, pid: number, front: { pid: number; argv: stri
 describe("agentResume", () => {
   const claudeFront = terminal("t1", 10, { pid: 11, argv: ["claude", "--model", "opus"] }) as FrontedTerminal;
   const codexFront = terminal("t2", 20, { pid: 21, argv: ["codex", "-m", "gpt-6"] }) as FrontedTerminal;
-  const read = { claude: async () => SESSION, codex: async () => THREAD };
+  const read = { claude: async () => SESSION, codex: async () => THREAD, agy: async () => AGY };
 
   it("opens the conversation each agent shows now", async () => {
     expect(await agentResume(claudeFront, null, read)).toEqual({ key: `claude:${SESSION}`, argv: ["claude", "--model", "opus", "--resume", SESSION] });
@@ -129,6 +130,45 @@ describe("agentResume", () => {
     expect(await agentResume(claudeFront, null, { ...read, claude: async () => null })).toBe("unknown");
     expect(await agentResume(terminal("t4", 40, { pid: 41, argv: ["claude", "-p", "hi"] }) as FrontedTerminal, null, read)).toBe("unknown");
     expect(await agentResume(terminal("t3", 30, { pid: 31, argv: ["omo"] }) as FrontedTerminal, null, read)).toBeNull();
+  });
+
+  it("reopens an Agy on the conversation its store shows, not the one its command line began on", async () => {
+    const begun = terminal("t5", 50, { pid: 51, argv: ["agy", "--conversation", "7105539f-e2c3-47b0-956b-88cf412d7326"] }) as FrontedTerminal;
+    expect(await agentResume(begun, null, read)).toEqual({ key: `agy:${AGY}`, argv: ["agy", "--conversation", AGY] });
+    expect(await agentResume(terminal("t6", 60, { pid: 61, argv: ["agy"] }) as FrontedTerminal, null, read)).toEqual({ key: `agy:${AGY}`, argv: ["agy", "--conversation", AGY] });
+    // nothing sent in it yet (no store held), or a one-shot run: no conversation to come back to
+    expect(await agentResume(terminal("t6", 60, { pid: 61, argv: ["agy"] }) as FrontedTerminal, null, { ...read, agy: async () => null })).toBe("unknown");
+    expect(await agentResume(terminal("t7", 70, { pid: 71, argv: ["agy", "-p", "hi"] }) as FrontedTerminal, null, read)).toBe("unknown");
+    for (const argv of [["agy", "--print=hi"], ["agy", "--prompt=hi"], ["agy", "--print", "hi"], ["agy", "--prompt", "hi"], ["agy", "-phi"]]) {
+      expect([argv.join(" "), await agentResume(terminal("t7", 70, { pid: 71, argv }) as FrontedTerminal, null, read)]).toEqual([argv.join(" "), "unknown"]);
+    }
+    // an option that only begins like one is not a one-shot run; an option it does not know withholds the resume
+    expect(await agentResume(terminal("t8", 80, { pid: 81, argv: ["agy", "--project", "p1"] }) as FrontedTerminal, null, read)).toEqual({ key: `agy:${AGY}`, argv: ["agy", "--project", "p1", "--conversation", AGY] });
+    expect(await agentResume(terminal("t8", 80, { pid: 81, argv: ["agy", "--printer-friendly"] }) as FrontedTerminal, null, read)).toBe("unknown");
+  });
+
+  it("carries the options Agy ran with that mean the same again, and drops the conversation and prompt it began on", () => {
+    expect(agyResumeArgv(["agy", "--sandbox", "--mode", "plan", "--model", "gemini-4", "--effort=high", "--agent", "coder", "--project", "p1",
+      "--add-dir", "/w/docs", "--settings", "/home/u/agy-settings.json", "--log-file=/tmp/agy.log", "-r", "old", "-c"], AGY))
+      .toEqual(["agy", "--sandbox", "--mode", "plan", "--model", "gemini-4", "--effort", "high", "--agent", "coder", "--project", "p1",
+        "--add-dir", "/w/docs", "--settings", "/home/u/agy-settings.json", "--log-file", "/tmp/agy.log", "--conversation", AGY]);
+    // Go's flag forms: one dash or two, a value after = or as the next word, a boolean set explicitly
+    expect(agyResumeArgv(["/opt/agy/bin/agy", "-sandbox=true", "-mode=auto", "-settings", "/home/u/agy.json"], AGY))
+      .toEqual(["/opt/agy/bin/agy", "--sandbox=true", "--mode", "auto", "--settings", "/home/u/agy.json", "--conversation", AGY]);
+    // the initial prompt was sent already: it is not sent again
+    expect(agyResumeArgv(["agy", "-i", "fix the failing test", "--mode", "accept-edits", "--resume=old", "--continue"], AGY)).toEqual(["agy", "--mode", "accept-edits", "--conversation", AGY]);
+  });
+
+  it("withholds the resume where an option cannot be carried as it ran", () => {
+    for (const argv of [
+      ["agy", "--remote-agent"], ["agy", "--remote-agent", "--project", "remote-p"], ["agy", "--remote-control"], ["agy", "--new-project"],
+      ["agy", "--add-dir", "docs"], ["agy", "--settings", "settings.json"], ["agy", "--log-file", "agy.log"],
+      // inline settings would be held whole in the report; permissions skipped would come back with no one there
+      ["agy", "--settings", "{\"theme\":\"dark\"}"], ["agy", "--settings={}"], ["agy", "--dangerously-skip-permissions"], ["agy", "-dangerously-skip-permissions=true"],
+      ["agy", "--mode", "yolo"], ["agy", "--effort", "extreme"], ["agy", "--model", "--sandbox"], ["agy", "--model"],
+      ["agy", "--output-format", "json"], ["agy", "--input-format=stream-json"], ["agy", "--json-schema", "{}"],
+      ["agy", "--sandbox=maybe"], ["agy", "--unknown-flag"], ["agy", "hello"], ["agy", "--", "hello"],
+    ]) expect([argv.join(" "), agyResumeArgv(argv, AGY)]).toEqual([argv.join(" "), null]);
   });
 });
 
