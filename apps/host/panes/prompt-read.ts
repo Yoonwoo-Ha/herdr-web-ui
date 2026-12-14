@@ -497,8 +497,8 @@ export async function readKnownPrompt(
   const questionnaire = agent === "pi" && isPiQuestionnaireScreen(screen);
   const piTabs = agent === "pi" && (questionnaire && /[□■]/.test(screen)
     || /^\s*←.*✓ Submit\s*→$/m.test(screen) && /Enter to select · ↑\/↓ to navigate/.test(screen));
-  // Claude's question tabs, whole: only the bar's colors say which tab is shown (dialogs/claude.ts)
-  const claudeTabs = agent === "claude" && /^\s*\u2190\s+[\u2610\u2612\u2611\u2714].*\u2192\s*$/m.test(screen);
+  // Claude's question tabs, whole (2.1.340's: `Ask … Submit`): only the bar's colors say which tab is shown (dialogs/claude.ts)
+  const claudeTabs = agent === "claude" && (/^\s*\u2190\s+[\u2610\u2612\u2611\u2714].*\u2192\s*$/m.test(screen) || /^\s*Ask {2,}\S.*\s{2,}Submit\s*$/m.test(screen));
   let inputUnverified: true | undefined;
   const ompTabs = agent === "omp" && (OMP_TABS_HINT_RE.test(screen) || OMP_REVIEW_HINT_RE.test(screen));
   const plain = (value: string): string => value.replace(ANSI_RE, "").replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, "")

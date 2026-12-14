@@ -1,0 +1,33 @@
+❯ Do not use any tool except AskUserQuestion. Call AskUserQuestion once with one question "Which checks should run
+  before the release?", header "Checks", multiSelect true, options "Lint" (Run the linter), "Types" (Run the
+  typechecker) and "Unit" (Run the unit tests).
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Checks
+
+  Which checks should run before the release?
+  ❯ 1. [ ] Lint
+           Run the linter
+    2. [ ] Types
+           Run the typechecker
+    3. [ ] Unit
+           Run the unit tests
+    4. [ ] Type something else
+       Submit
+
+  ↑/↓ to navigate · Space to toggle · Esc to cancel
+─────────────────────────────────────────────────────────────────────────────────────────────────────────── my-session ─

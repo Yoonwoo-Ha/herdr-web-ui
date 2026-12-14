@@ -53,14 +53,14 @@ export const answerTurns = new Map<string, number>();
 
 export function asked(paneId: string, prompt: InteractivePrompt | null, turns: number, selection?: string): InteractivePrompt | null {
   let asking = askings.get(paneId);
-  if (prompt !== null && asking?.picked !== undefined && asking.picked === lettaPick(parsedByPublicPrompt.get(prompt))) return null;
+  const parsed = prompt === null ? undefined : parsedByPublicPrompt.get(prompt);
+  if (prompt !== null && asking?.picked !== undefined && asking.picked === lettaPick(parsed)) return null;
   if (!answersUnderWay.has(paneId) && (answerTurns.get(paneId) ?? 0) === turns) {
     if (asking) asking.picked = undefined;
     if (prompt === null) {
       if (asking) { asking.content = null; asking.answered = undefined; }
       return null;
     }
-    const parsed = parsedByPublicPrompt.get(prompt);
     const call = parsed?.ompCall;
     const gjcCall = parsed?.gjcCall;
     // the same drawing under another ask call is another asking: omp/gjc asked again with the same questions;
@@ -75,9 +75,10 @@ export function asked(paneId: string, prompt: InteractivePrompt | null, turns: n
   }
   if (prompt === null) return null;
   if (asking !== undefined) askingByPublicPrompt.set(prompt, asking);
-  const gjcBound = parsedByPublicPrompt.get(prompt)?.gjcCall;
   const identity = [prompt.id, SERVER_RUN, asking?.n ?? 0];
-  if (gjcBound !== undefined) identity.push(gjcBound);
+  if (parsed?.gjcCall !== undefined) identity.push(parsed.gjcCall);
+  // Bind the public card to the answers seen before POST. The internal question ID survives our own toggles.
+  if (parsed?.claudeAsk) identity.push(JSON.stringify([parsed.checkedOptionIndices, parsed.claudeAsk, parsed.steps]));
   if (selection !== undefined) identity.push(selection);
   prompt.id = createHash("sha256").update(JSON.stringify(identity)).digest("hex").slice(0, 12);
   return prompt;

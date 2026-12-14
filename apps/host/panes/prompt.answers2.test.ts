@@ -1,10 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
 import { appendFileSync, readFileSync } from "node:fs";
 
 
 import { openOmoAsks } from "../agents/omo/omo-questions.ts";
 
+import { inputController } from "../terminal/input-ledger.ts";
 import { promptWaitEnded } from "./prompt-askings.ts";
 
 import { parseInteractivePrompt } from "./prompt-read.ts";
@@ -442,6 +443,265 @@ describe("an answer and the menu it was made for (2/4)", () => {
       expect(reads).toBe(4);
       expect((await card())!.question).toBe("Which problems do you see?");
       expect(pane.sent).toEqual(["enter"]);
+    });
+  });
+
+  describe("Claude 2.1.340 answers", () => {
+    const panel = (state: string) => readFileSync(new URL(`../fixtures/claude-ask-2.1.340-${state}-120.ansi`, import.meta.url), "utf8");
+    const plain = (state: string) => panel(state).replace(ANSI_RE, "");
+    const row = (screen: string, index: number) => screen.replace(/^  ❯ /m, "    ").replace(`    ${index}. `, `  ❯ ${index}. `);
+
+    test("refuses an outdated Types pick after Lint was checked in the terminal before POST", async () => {
+      await withPane("claude", "blocked", panel("tabs-first"), async pane => {
+        const old = (await card())!;
+        pane.screen = panel("tabs-ticked");
+        expect(await answer(old.id, { option_indices: [1] })).toEqual({ status: 409, code: "prompt_changed" });
+        expect(pane.sent).toEqual([]);
+        const fresh = (await card())!;
+        expect(fresh.id).not.toBe(old.id);
+        pane.onSent = key => { if (key === "right") pane.screen = panel("tabs-second"); };
+        expect(await answer(fresh.id, { option_indices: [0] })).toMatchObject({ status: 200 });
+        expect(pane.sent).toEqual(["right"]);
+      });
+    });
+
+    test("accepts a planned Types toggle while the current tab becomes answered", async () => {
+      await withPane("claude", "blocked", panel("tabs-first"), async pane => {
+        const prompt = (await card())!;
+        pane.onSent = key => {
+          if (key === "down") pane.screen = row(panel("tabs-first"), 2);
+          if (key === "enter") pane.screen = row(panel("tabs-ticked"), 2).replace("[✔] Lint", "[ ] Lint").replace("[ ] Types", "[✔] Types");
+          if (key === "right") pane.screen = panel("tabs-second");
+        };
+        expect(await answer(prompt.id, { option_indices: [1] })).toMatchObject({ status: 200 });
+        expect(pane.sent).toEqual(["down", "enter", "right"]);
+      });
+    });
+
+    test("refuses an old pick when the checked rows change but the tab stays answered", async () => {
+      await withPane("claude", "blocked", panel("tabs-ticked"), async pane => {
+        const old = (await card())!;
+        pane.screen = pane.screen.replace("[✔] Lint", "[ ] Lint").replace("[ ] Unit", "[✔] Unit");
+        expect(await answer(old.id, { option_indices: [1] })).toEqual({ status: 409, code: "prompt_changed" });
+        expect(pane.sent).toEqual([]);
+      });
+    });
+
+    test("keeps a newer write-in intact when an earlier card is answered", async () => {
+      await withPane("claude", "blocked", plain("one-typed"), async pane => {
+        const old = (await card())!;
+        pane.screen = pane.screen.replace("only the newest month", "keep both months");
+        expect(await answer(old.id, { custom_text: "old" })).toEqual({ status: 409, code: "prompt_changed" });
+        expect(pane.sent).toEqual([]);
+      });
+    });
+
+    test.each([true, false])("checks the question and ticks after the first toggle (replaced: %s)", async (replaced) => {
+      await withPane("claude", "blocked", plain("multi"), async (pane) => {
+        const prompt = (await card())!;
+        const ticked = plain("multi").replace("[ ] Lint", "[✔] Lint");
+        pane.onSent = () => {
+          const count = pane.sent.length;
+          pane.screen = count < 5 ? row(ticked, count) : count === 5 ? plain("multi-submit") : "❯";
+        };
+        const beforeKey = async () => { if (replaced && pane.sent.length === 5) pane.screen = panel("tabs-review"); };
+        const result = await answer(prompt.id, { option_indices: [0] }, { beforeKey });
+        expect(pane.sent).toEqual(["enter", "down", "down", "down", "down", ...(replaced ? [] : ["enter"])]);
+        expect(result.status).toBe(replaced ? 409 : 200);
+      });
+    });
+
+    test("withholds the next move when another option changes during the first toggle", async () => {
+      await withPane("claude", "blocked", plain("multi"), async (pane) => {
+        const prompt = (await card())!;
+        pane.onSent = () => { pane.screen = plain("multi").replace("[ ] Lint", "[✔] Lint").replace("[ ] Unit", "[✔] Unit"); };
+        expect(await answer(prompt.id, { option_indices: [0] })).toMatchObject({ status: 409 });
+        expect(pane.sent).toEqual(["enter"]);
+      });
+    });
+
+    test("does not commit a write-in checked at the last look", async () => {
+      await withPane("claude", "blocked", plain("multi-submit"), async (pane) => {
+        const prompt = (await card())!;
+        const beforeKey = async () => { pane.screen = plain("multi-submit").replace("[ ] Type something else", "[✔] docs"); };
+        pane.onSent = () => { pane.screen = "❯"; };
+        expect(await answer(prompt.id, { option_indices: [0] }, { beforeKey })).toMatchObject({ status: 409 });
+        expect(pane.sent).toEqual([]);
+      });
+    });
+
+    test("checks the last screen once the key reaches the input controller", async () => {
+      await withPane("claude", "blocked", plain("multi-submit"), async (pane) => {
+        const prompt = (await card())!;
+        const send = inputController.sendKeys.bind(inputController);
+        const change = spyOn(inputController, "sendKeys").mockImplementation((...args) => {
+          pane.screen = panel("tabs-review");
+          return send(...args);
+        });
+        try {
+          expect(await answer(prompt.id, { option_indices: [0] })).toMatchObject({ status: 409 });
+          expect(pane.sent).toEqual([]);
+        } finally { change.mockRestore(); }
+      });
+    });
+
+    test("a clipped review does not turn Submit answers into option zero", async () => {
+      await withPane("claude", "blocked", panel("tabs-review"), async (pane) => {
+        const original = (await card())!;
+        pane.screen = panel("tabs-review").replace("2. Cancel", "2. Canc");
+        expect(await card()).toBeNull();
+        expect(await answer(original.id, { option_index: 0 })).toMatchObject({ status: 409 });
+        expect(pane.sent).toEqual([]);
+      });
+    });
+
+    test("a text-only answer never submits a hidden preselection", async () => {
+      await withPane("claude", "blocked", panel("tabs-ticked"), async (pane) => {
+        const prompt = (await card())!;
+        pane.onSent = (key) => {
+          if (key === "down" && pane.sent.length === 3) pane.screen = panel("tabs-typed").replace("[✔] docs", "[ ] Type something else");
+          if (key === "text:docs") pane.screen = panel("tabs-typed");
+          if (key === "down" && pane.sent.length === 5) pane.screen = panel("tabs-next");
+          if (key === "enter") pane.screen = panel("tabs-second");
+        };
+        expect(await answer(prompt.id, { custom_text: "docs" })).toMatchObject({ status: 400 });
+        expect(pane.sent).toEqual([]);
+      });
+    });
+
+    test("submits only the selected rows when the cursor already rests on Submit", async () => {
+      await withPane("claude", "blocked", plain("multi-submit"), async (pane) => {
+        const prompt = (await card())!;
+        pane.onSent = () => { pane.screen = "❯"; };
+        expect(await answer(prompt.id, { option_indices: [0] })).toMatchObject({ status: 200 });
+        expect(pane.sent).toEqual(["enter"]);
+      });
+    });
+
+    test("types a write-in by itself and advances to the next tab", async () => {
+      await withPane("claude", "blocked", panel("tabs-first"), async (pane) => {
+        const prompt = (await card())!;
+        const withoutLint = (state: string) => panel(state).replace("[✔] Lint", "[ ] Lint");
+        pane.onSent = (key) => {
+          if (key === "down") pane.screen = pane.sent.length === 5 ? withoutLint("tabs-next") : row(panel("tabs-first"), pane.sent.length + 1);
+          if (key === "text:docs") pane.screen = withoutLint("tabs-typed");
+          if (key === "enter") pane.screen = panel("tabs-second");
+        };
+        const result = await answer(prompt.id, { custom_text: "docs" });
+        expect(pane.sent).toEqual(["down", "down", "down", "text:docs", "down", "enter"]);
+        expect(result.status).toBe(200);
+      });
+    });
+
+    test.each(["empty", "end", "middle", "changed"])("replaces a literal placeholder without appending to it (%s)", async mode => {
+      await withPane("claude", "blocked", plain("one-custom"), async pane => {
+        const prompt = (await card())!;
+        let draft = mode === "empty" ? "" : "Type something else";
+        pane.onSent = key => {
+          if (key === "ctrl+k" && mode === "middle") draft = "Type some";
+          if (key === "ctrl+k" && mode === "changed") draft = "different words";
+          if (key === "ctrl+u") draft = "";
+          if (key.startsWith("text:")) draft += key.slice(5);
+          pane.screen = key === "enter" ? "❯" : plain("one-custom").replace("Type something else", draft || "Type something else");
+        };
+        const result = await answer(prompt.id, { custom_text: "new" });
+        expect(pane.sent).toEqual(mode === "changed" ? ["ctrl+k"] : ["ctrl+k", "ctrl+u", "text:new", "enter"]);
+        expect(draft).toBe(mode === "changed" ? "different words" : "new");
+        expect(result.status).toBe(mode === "changed" ? 409 : 200);
+      });
+    });
+
+    test("replaces a literal placeholder in a checked write-in before advancing", async () => {
+      const onlyWriteIn = (state: string) => panel(state).replace("[✔] Lint", "[ ] Lint");
+      const initial = onlyWriteIn("tabs-typed").replace("[✔] docs", "[✔] Type something else");
+      await withPane("claude", "blocked", initial, async pane => {
+        const prompt = (await card())!;
+        pane.onSent = key => {
+          if (key === "ctrl+u") pane.screen = row(panel("tabs-first"), 4);
+          if (key === "text:docs") pane.screen = onlyWriteIn("tabs-typed");
+          if (key === "down") pane.screen = onlyWriteIn("tabs-next");
+          if (key === "enter") pane.screen = panel("tabs-second");
+        };
+        const result = await answer(prompt.id, { custom_text: "docs" });
+        expect(pane.sent).toEqual(["ctrl+k", "ctrl+u", "text:docs", "down", "enter"]);
+        expect(result.status).toBe(200);
+      });
+    });
+
+    test.each([true, false])("clears only the original draft after Ctrl+K (another edit: %s)", async (changed) => {
+      await withPane("claude", "blocked", plain("one-typed"), async (pane) => {
+        const prompt = (await card())!;
+        pane.onSent = (key) => {
+          if (key === "ctrl+k") pane.screen = plain("one-typed").replace("only the newest month", changed ? "different words" : "only the newest");
+          if (key === "ctrl+u") pane.screen = plain("one-custom");
+          if (key === "enter") pane.screen = "❯";
+        };
+        const result = await answer(prompt.id, { custom_text: "Type something else" });
+        expect(pane.sent).toEqual(changed ? ["ctrl+k"] : ["ctrl+k", "ctrl+u", "text:Type something else", "enter"]);
+        expect(result.status).toBe(changed ? 409 : 200);
+      });
+    });
+
+    test.each(["[ ] ", "[x] "])("withholds a paste when the original placeholder acquired a literal %s prefix", async (prefix) => {
+      await withPane("claude", "blocked", panel("one-custom"), async (pane) => {
+        const prompt = (await card())!;
+        const beforeKey = async () => { pane.screen = panel("one-custom").replace("Type something else", prefix + "Type something else"); };
+        const result = await answer(prompt.id, { custom_text: "new" }, { beforeKey });
+        expect(result.status).toBe(409);
+        expect(pane.sent).toEqual([]);
+      });
+    });
+
+    test.each(["[ ] ", "[x] "])("keeps %s in the text of a single-select write-in", async (prefix) => {
+      const text = "only the newest month";
+      for (const requested of [text, prefix + text]) {
+        await withPane("claude", "blocked", panel("one-custom"), async (pane) => {
+          const prompt = (await card())!;
+          pane.onSent = (key) => {
+            if (key.startsWith("text:")) pane.screen = panel("one-typed").replace(text, prefix + text);
+            if (key === "enter") pane.screen = "❯";
+          };
+          const result = await answer(prompt.id, { custom_text: requested });
+          const matches = requested === prefix + text;
+          expect(pane.sent).toEqual(["ctrl+k", "ctrl+u", `text:${requested}`, ...(matches ? ["enter"] : [])]);
+          expect(result.status).toBe(matches ? 200 : 409);
+        });
+      }
+    });
+
+    test.each(["unchanged", "answered", "row only", "other tab", "after moving"])("rechecks Claude answer marks before each key (%s)", async (change) => {
+      const initial = panel("tabs-second");
+      await withPane("claude", "blocked", initial, async (pane) => {
+        const prompt = (await card())!;
+        const beforeKey = async () => {
+          if (change === "after moving" && pane.sent.length === 1) pane.screen = row(panel("tabs-back"), 2);
+          if (pane.sent.length) return;
+          if (change === "answered") pane.screen = panel("tabs-back");
+          if (change === "row only") pane.screen = initial.replace("1. main", "1. main ✔");
+          if (change === "other tab") pane.screen = initial.replace("Checks ✔", "Checks");
+        };
+        pane.onSent = (key) => {
+          if (key === "down") pane.screen = row(pane.screen, 2);
+          if (key === "enter") pane.screen = panel("tabs-review").replace("Branch:  main", "Branch:  next");
+        };
+        const result = await answer(prompt.id, { option_index: 1 }, { beforeKey });
+        expect(pane.sent).toEqual(change === "unchanged" ? ["down", "enter"] : change === "after moving" ? ["down"] : []);
+        expect(result.status).toBe(change === "unchanged" ? 200 : 409);
+      });
+    });
+
+    test.each([true, false])("verifies the entire editor before Enter (extra paragraph: %s)", async (extra) => {
+      await withPane("claude", "blocked", plain("one-custom"), async (pane) => {
+        const prompt = (await card())!;
+        const text = "only the newest month";
+        pane.onSent = (key) => {
+          if (key.startsWith("text:")) pane.screen = plain("one-typed").replace(text, extra ? text + "\n\n       plus a second paragraph" : text);
+          if (key === "enter") pane.screen = "❯";
+        };
+        const result = await answer(prompt.id, { custom_text: text });
+        expect(pane.sent).toEqual(["ctrl+k", "ctrl+u", `text:${text}`, ...(extra ? [] : ["enter"])]);
+        expect(result.status).toBe(extra ? 409 : 200);
+      });
     });
   });
 

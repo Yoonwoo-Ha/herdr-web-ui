@@ -1,3 +1,4 @@
+import { sameClaudeAsk } from "./claude.ts";
 import { KEY, type ParsedPrompt } from "./shared.ts";
 
 type Tabs = { identity: string; index: number };
@@ -30,13 +31,15 @@ export async function navigatePiAsk(initial: ParsedPrompt, target: number, io: {
       before = await io.read();
     }
     if (!before || tabsOf(before)?.identity !== form.identity || tabsOf(before)!.index !== index
-      || previous === initial && before.id !== initial.id || !io.active()) return null;
+      || previous === initial && before.id !== initial.id || !io.active()
+      || (previous.claudeAsk && !sameClaudeAsk(previous, before))) return null;
     previous = before;
     const direction = target > index ? 1 : -1;
     const at = index;
     const left = previous;
     await io.send(direction === 1 ? KEY.right : KEY.left,
-      (shown) => tabsOf(shown)?.identity === form.identity && tabsOf(shown)!.index === at && shown.id === left.id && io.active());
+      (shown) => tabsOf(shown)?.identity === form.identity && tabsOf(shown)!.index === at && shown.id === left.id
+        && (!left.claudeAsk || sameClaudeAsk(left, shown)) && io.active());
     const expected = index + direction;
     let moved = false;
     let litOverOld: number | undefined;

@@ -1,0 +1,33 @@
+❯ Do not use any tool except AskUserQuestion. Call AskUserQuestion once with two questions: 1) question "Which checks
+  should run before the release?", header "Checks", multiSelect true, options "Lint" (Run the linter), "Types" (Run the
+  typechecker) and "Unit" (Run the unit tests); 2) question "Which branch should the release come from?", header
+  "Branch", options "main" (The default branch) and "next" (The release branch).
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask [7m Checks ✔ [0m  Branch   Submit
+
+  Which checks should run before the release?
+    1. [✔] Lint
+           Run the linter
+    2. [ ] Types
+           Run the typechecker
+    3. [ ] Unit
+           Run the unit tests
+    4. [✔] docs
+  ❯    Next
+
+  ↑/↓ to navigate · Enter to confirm · Esc to cancel
+─────────────────────────────────────────────────────────────────────────────────────────────────────────── my-session ─

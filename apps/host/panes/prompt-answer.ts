@@ -25,6 +25,7 @@ import { ompCustomEditorMatches } from "../dialogs/omp.ts";
 import { openCodeV1CustomEditorMatches } from "../dialogs/opencode.ts";
 import { parsePiDialog } from "../dialogs/pi.ts";
 import { piQuestionnaireInputMatches } from "../dialogs/pi-questionnaire.ts";
+import { sameClaudeAsk } from "../dialogs/claude.ts";
 import { navigatePiAsk } from "../dialogs/pi-ask-navigate.ts";
 import { draftKept, nativeStepTarget, navigateNativeSteps } from "../dialogs/step-navigate.ts";
 import { gjcCustomEditorMatches, parseFallbackPrompt } from "../dialogs/fallback.ts";
@@ -181,17 +182,22 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
           const open = await Promise.race([checking, until(readUntil).then(() => false)]);
           if (!open || now() > readUntil) throw new KeyRefused();
         }
-        if (!claudeTarget) return verifyDialog(readUntil, same, screenOnly, (shown, screen) => write(shown, undefined, screen));
-        return write(null, () => claudeTarget.confirm(async () => {
+        if (!claudeTarget && !parsedPrompt?.claudeAsk) return verifyDialog(readUntil, same, screenOnly, (shown, screen) => write(shown, undefined, screen));
+        const confirm = async () => {
           if (look.aborted || request.signal.aborted) return false;
           if (parsedPrompt?.responder === "claude-plan"
             && (await withPlanFile(prompt, options.claudeTranscript?.(body.pane_id)))?.id !== body.prompt_id) return false;
           return verifyDialog(readUntil, same, screenOnly, () => !look.aborted && !request.signal.aborted);
-        }).catch(() => false));
+        };
+        return write(null, () => (claudeTarget ? claudeTarget.confirm(confirm) : confirm()).catch(() => false));
       };
-      const confirmHeld = claudeTarget ? () => claudeTarget.confirm(() => verifyDialog(deadlineAt, shown => !!shown && shown.id === parsedPrompt?.id, false,
-        () => selected() && !deadline.aborted && !request.signal.aborted
-          && askings.get(body.pane_id) === matchedEntry && matchedEntry?.content === parsedPrompt?.id)) : undefined;
+      const heldMatches: SameDialog = (shown, _screen, settled) => parsedPrompt?.claudeAsk
+        ? sameClaudeAsk(parsedPrompt, shown) && sameClaudeAsk(parsedPrompt, settled)
+        : !!shown && shown.id === parsedPrompt?.id;
+      const verifyHeld = () => verifyDialog(deadlineAt, heldMatches, false, () => selected()
+        && !deadline.aborted && !request.signal.aborted && askings.get(body.pane_id) === matchedEntry
+        && matchedEntry?.content === parsedPrompt?.id);
+      const confirmHeld = claudeTarget ? () => claudeTarget.confirm(verifyHeld) : parsedPrompt?.claudeAsk ? verifyHeld : undefined;
       // Next goes on to another question and never answers this one: not with an answer in the same body, and not
       // where the card has no supported move (OpenCode would take it as an answer).
       // a Claude question card bound to the one question its hook holds, still showing it whole: the answer goes back as
@@ -404,7 +410,8 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
               const inTime = (): boolean => active() && now() < deadlineAt;
               if (!inTime()) throw new MoveLapsed();
               const { sending } = await verifyThenSend(deadline, deadlineAt, deadlineAt,
-                (shown) => shown !== null && from(shown) && inTime(),
+                (shown, _screen, settled) => shown !== null && from(shown) && inTime()
+                  && (!parsedPrompt?.claudeAsk || (settled !== null && from(settled))),
                 (_shown, confirm) => ({ sending: inputController.sendKeys(CARD, body.pane_id, [key], { guard: inTime, confirm, automatic: true }) })).catch((error: unknown) => {
                 throw error instanceof KeyRefused ? new MoveLapsed() : error;
               });
@@ -701,6 +708,7 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
           || (responder === "agy-question" && parsed.multi_select && !agyWriteInOpened)
           || (responder === "dsh-question" && body.option_indices !== undefined);
         const ticks = new Set(parsed.checkedOptionIndices);
+        let askEditor: "original" | "cut" | "cleared" = "original";
         function ticked(shown: ParsedPrompt): boolean {
           return !togglesInPlace() || (shown.checkedOptionIndices.length === ticks.size && shown.checkedOptionIndices.every((index) => ticks.has(index)));
         }
@@ -749,7 +757,7 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
             const guard = call ? () => {
               confirmationRefused = !asked();
               return !confirmationRefused;
-            } : move && !queued && pane.agent_session?.selection === undefined && agyTarget === undefined ? undefined : asked;
+            } : move && !confirmDialog && !queued && pane.agent_session?.selection === undefined && agyTarget === undefined ? undefined : asked;
             const confirm = confirmDialog ? async () => {
               confirmationRefused = !await confirmDialog() || !asked();
               return !confirmationRefused;
@@ -797,10 +805,14 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
           const codexNotesPaste = committed && responder === "codex-question" && step.text !== undefined;
           const typedEditor = customTyped && step.keys?.length === 1 && (step.keys[0] === KEY.enter || claudeDown) ? editorAnswer : undefined;
           const ompEnter = responder === "omp-form" && step.keys?.[0] === KEY.enter;
-          if (claudeTarget || !committed || responder === "copilot-question" || responder === "omp-form" || togglesInPlace() || lettaTyping || typedEditor || editorPaste || codexNotesPaste) {
+          if (claudeTarget || parsed.claudeAsk || !committed || responder === "copilot-question" || responder === "omp-form" || togglesInPlace() || lettaTyping || typedEditor || editorPaste || codexNotesPaste) {
             const onCursor = !!claudeTarget || !move && (step.keys?.every((key) => key === KEY.enter || key === KEY.space) ?? false);
             const { written } = await verifyThenSend(look, guardUntil, readUntil,
               (shown, screen, settled) => {
+                if (parsed.claudeAsk) {
+                  const matches = (panel: ParsedPrompt | null) => sameClaudeAsk(parsed, panel, cursor, ticks, typedEditor ?? askEditor);
+                  return matches(shown) && (settled === null || matches(settled));
+                }
                 if (responder === "codex-question" && (codexNotesPaste || typedEditor)) {
                   if (!asks() || request.signal.aborted) return false;
                   const notes = parseCodexNotes(screen, typedEditor?.text);
@@ -964,6 +976,14 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
             await sendStep(key, move, index < steps.length - 1);
             if (responder === "agy-question" && body.custom_text !== undefined && !move && key.keys?.includes(KEY.enter)) agyWriteInOpened = true;
             // From here the typed editor is verified after the next key's look, in the same turn as its write.
+            if (parsed.claudeAsk && parsed.customMenuIndex !== null) {
+              if (key.keys?.[0] === "ctrl+k") askEditor = "cut";
+              if (key.keys?.[0] === "ctrl+u") {
+                askEditor = "cleared";
+                ticks.delete(parsed.customMenuIndex);
+              }
+              if (key.text !== undefined && parsed.multi_select) ticks.add(parsed.customMenuIndex);
+            }
             if (key.text !== undefined) {
               customTyped = true;
               if (responder === "omp-form") ompDraft = /^\u001b\[200~([\s\S]*)\u001b\[201~$/u.exec(key.text)?.[1];

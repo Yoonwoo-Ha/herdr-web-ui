@@ -45,6 +45,9 @@ export function answerKeys(prompt: InteractivePrompt, answer: Pick<PromptAnswer,
     if (parsed.responder === "letta-model" && answer.custom_text.trim().length > LETTA_SEARCH_MAX) {
       throw new InvalidAnswer(`A model search holds at most ${LETTA_SEARCH_MAX} characters.`);
     }
+    if (parsed.claudeAsk && parsed.multi_select && parsed.checkedOptionIndices.some(index => index !== parsed.customMenuIndex)) {
+      throw new InvalidAnswer("Clear the checked options in the terminal before sending only a write-in answer.");
+    }
     const text = answer.custom_text.trim();
     if (!text || parsed.customMenuIndex === null || (parsed.multi_select && parsed.responder !== "claude-question" && !parsed.checks_with_text)) throw new InvalidAnswer("This prompt does not accept a custom answer.");
     let picked: number[] | undefined;
@@ -89,6 +92,9 @@ export function answerKeys(prompt: InteractivePrompt, answer: Pick<PromptAnswer,
     const choices = [...new Set(answer.option_indices)];
     if (choices.some((choice) => !Number.isInteger(choice) || choice < 0 || choice >= parsed.options.length)) {
       throw new InvalidAnswer("An option index is outside the displayed range.");
+    }
+    if (parsed.responder === "claude-question" && parsed.customMenuIndex !== null && parsed.checkedOptionIndices.includes(parsed.customMenuIndex)) {
+      throw new InvalidAnswer("Finish or clear the checked write-in answer in the terminal first.");
     }
     if (parsed.multiSteps) return parsed.multiSteps(choices);
     const desired = new Set(choices);

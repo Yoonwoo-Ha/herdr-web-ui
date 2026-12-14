@@ -6,6 +6,7 @@ import { answerKeys } from "../panes/prompt-answer-keys.ts";
 import { parseInteractivePrompt } from "../panes/prompt-read.ts";
 import { withoutClaudeSidePanel } from "./claude.ts";
 import { executeInteractionPlan } from "./interaction-plan.ts";
+import { parsePrompt, promptTailIsActive } from "./live.ts";
 import { registry } from "./registry.ts";
 import { ANSI_RE, parsedByPublicPrompt, type AnswerStep } from "./shared.ts";
 
@@ -588,6 +589,155 @@ describe("Claude Code's question tabs as the card's steps", () => {
     expect(parseInteractivePrompt("claude", noBackground)?.steps).toBeUndefined();
     const cut = tabsPanel("first").replace("✔ Submit  →", "✔ Su");
     expect(parseInteractivePrompt("claude", cut)?.steps).toBeUndefined();
+  });
+});
+
+/**
+ * Claude Code 2.1.340's question panel, live-captured in a session started with `--name my-session`, colors kept:
+ * an `Ask` header (`Ask · Backups`, or the tabs `Ask  Checks ✔   Branch   Submit` with the shown one in reverse
+ * video), a long question drawn on a `│` bar, an unnumbered Submit or Next row under a multiple choice's
+ * "Type something else", and the hint in a new order, cut to "Enter to select · Esc to cancel" at 50 columns
+ */
+const askPanel = (state: string, width = 120): string =>
+  readFileSync(new URL(`../fixtures/claude-ask-2.1.340-${state}-${width}.ansi`, import.meta.url), "utf8");
+
+describe("Claude Code 2.1.340's question panel", () => {
+  const steps = (prompt: InteractivePrompt | null) => prompt?.steps?.map(({ label, answered, current, can_navigate }) => [label, answered, current, can_navigate ?? false]);
+  const question = "Should the nightly backup also copy the uploaded photos to the second disk, so a failed disk loses nothing that users added since the last full copy?";
+
+  test("reads one question at 120 and 50 columns, the session's named rule under the hint", () => {
+    for (const width of [120, 50]) {
+      const prompt = parseInteractivePrompt("claude", askPanel("one", width));
+      expect(prompt, `${width}`).toMatchObject({ kind: "question", title: "Backups", question, multi_select: false, custom_option_index: 2 });
+      expect(prompt?.options.map((option) => option.label)).toEqual(["Copy them (Recommended)", "Skip them"]);
+      expect(prompt?.options[1]?.description).toBe("Keeps tonight's run as it is. Photos added since the last full copy are lost if the first disk fails before the weekly copy runs.");
+      expect(answerKeys(prompt!, { option_index: 1 })).toEqual([{ keys: ["down"] }, { keys: ["enter"] }]);
+      expect(answerKeys(prompt!, { custom_text: "only the newest month" })).toEqual([
+        { keys: ["down"] }, { keys: ["down"] }, { keys: ["ctrl+k"] }, { keys: ["ctrl+u"] },
+        { text: "only the newest month" }, { keys: ["enter"] },
+      ]);
+    }
+  });
+
+  test("reads the question with the cursor on its typed-answer row, empty or typed into", () => {
+    const empty = parseInteractivePrompt("claude", askPanel("one-custom"));
+    expect(empty).toMatchObject({ kind: "question", title: "Backups", question, custom_option_index: 2 });
+    expect(answerKeys(empty!, { option_index: 0 })).toEqual([{ keys: ["up"] }, { keys: ["up"] }, { keys: ["enter"] }]);
+    const typed = parseInteractivePrompt("claude", askPanel("one-typed"));
+    expect(typed).toMatchObject({ kind: "question", title: "Backups", question, custom_option_index: 2 });
+    expect(typed?.options.map((option) => option.label)).toEqual(["Copy them (Recommended)", "Skip them"]);
+    // the draft in the row is emptied before the answer is typed, as on 2.1.295's drafted row
+    expect(answerKeys(typed!, { custom_text: "all of them" })).toEqual([{ keys: ["ctrl+k"] }, { keys: ["ctrl+u"] }, { text: "all of them" }, { keys: ["enter"] }]);
+  });
+
+  test("reads a multiple choice with its Submit row, on an option and on Submit", () => {
+    const shown = parseInteractivePrompt("claude", askPanel("multi"));
+    expect(shown).toMatchObject({ kind: "question", title: "Checks", question: "Which checks should run before the release?", multi_select: true, custom_option_index: 3 });
+    expect(shown?.options.map((option) => option.label)).toEqual(["Lint", "Types", "Unit"]);
+    // → only moves to Submit on one question without tabs (2.1.346): Enter there sends the ticks
+    expect(answerKeys(shown!, { option_indices: [0, 2] })).toEqual([{ keys: ["enter"] }, { keys: ["down"] }, { keys: ["down"] }, { keys: ["enter"] }, { keys: ["down"] }, { keys: ["down"] }, { keys: ["enter"] }]);
+    const onSubmit = parseInteractivePrompt("claude", askPanel("multi-submit"));
+    expect(onSubmit).toMatchObject({ kind: "question", title: "Checks", multi_select: true });
+    expect(onSubmit?.options.map((option) => option.label)).toEqual(["Lint", "Types", "Unit"]);
+    expect(answerKeys(onSubmit!, { option_indices: [0] })).toEqual([{ keys: ["enter"] }]);
+  });
+
+  test("offers the other tabs from the one drawn in reverse video, and Back from all but the first", () => {
+    const first = parseInteractivePrompt("claude", askPanel("tabs-first"));
+    expect(first).toMatchObject({ title: "Checks · 1 of 2", question: "Which checks should run before the release?", multi_select: true });
+    expect(first?.options.map((option) => option.label)).toEqual(["Lint", "Types", "Unit"]);
+    expect(steps(first)).toEqual([["Checks", false, true, false], ["Branch", false, false, true], ["Submit", false, false, true]]);
+    expect(first?.can_step_back).toBeUndefined();
+    // herdr-core's colored read draws each attribute on its own: `\x1b[0m\x1b[1m\x1b[7m Checks \x1b[0m`
+    const split = askPanel("tabs-first").replace("\u001b[7m", "\u001b[0m\u001b[1m\u001b[7m");
+    expect(split).not.toBe(askPanel("tabs-first"));
+    expect(steps(parseInteractivePrompt("claude", split))).toEqual(steps(first));
+    const ticked = parseInteractivePrompt("claude", askPanel("tabs-ticked"));
+    expect(answerKeys(ticked!, { option_indices: [0, 2] })).toEqual([{ keys: ["down"] }, { keys: ["down"] }, { keys: ["enter"] }, { keys: ["right"] }]);
+    expect(steps(ticked)).toEqual([["Checks", true, true, false], ["Branch", false, false, true], ["Submit", false, false, true]]);
+    expect(parseInteractivePrompt("claude", askPanel("tabs-typed"))).toMatchObject({ title: "Checks · 1 of 2", multi_select: true });
+    expect(parseInteractivePrompt("claude", askPanel("tabs-next"))).toMatchObject({ title: "Checks · 1 of 2", multi_select: true });
+    // back from the review (←), the question was answered: its tab and its answer's row are marked ✔
+    for (const [state, answered] of [["tabs-second", false], ["tabs-back", true]] as const) {
+      const second = parseInteractivePrompt("claude", askPanel(state));
+      expect(second, state).toMatchObject({ title: "Branch · 2 of 2", question: "Which branch should the release come from?", multi_select: false, can_step_back: true });
+      expect(second?.options.map((option) => option.label)).toEqual(["main", "next"]);
+      expect(steps(second)).toEqual([["Checks", true, false, true], ["Branch", answered, true, false], ["Submit", false, false, true]]);
+    }
+  });
+
+  test("reads the review of the answers, each under its tab's name", () => {
+    const review = parseInteractivePrompt("claude", askPanel("tabs-review"));
+    expect(review).toMatchObject({
+      kind: "menu", title: "Review your answers", question: "Submit your answers?", can_step_back: true,
+      answers: [{ question: "Checks", answer: "Lint, docs" }, { question: "Branch", answer: "main" }],
+    });
+    expect(review?.options.map((option) => option.label)).toEqual(["Submit answers", "Cancel"]);
+    expect(steps(review)).toEqual([["Checks", true, false, true], ["Branch", true, false, true], ["Submit", false, true, false]]);
+    expect(answerKeys(review!, { option_index: 0 })).toEqual([{ keys: ["enter"] }]);
+    const narrow = parseInteractivePrompt("claude", askPanel("tabs-review", 50));
+    expect(narrow).toMatchObject({
+      kind: "menu", title: "Review your answers",
+      answers: [{ question: "Checks", answer: "Not answered" }, { question: "Branch", answer: "Not answered" }],
+    });
+  });
+
+  test("reads the tabs at 50 columns, where the hint is cut to its last keys", () => {
+    const first = parseInteractivePrompt("claude", askPanel("tabs-first", 50));
+    expect(first).toMatchObject({ title: "Checks · 1 of 2", question: "Which checks should run before the release?", multi_select: true });
+    expect(steps(first)).toEqual([["Checks", false, true, false], ["Branch", false, false, true], ["Submit", false, false, true]]);
+  });
+
+  test("takes the panel as live while its hint ends it, the session's rule under it, and not once output follows", () => {
+    for (const [state, width] of [["one", 120], ["one", 50], ["one-typed", 120], ["multi-submit", 120], ["tabs-first", 50], ["tabs-review", 120], ["tabs-review", 50]] as const) {
+      const screen = askPanel(state, width);
+      const parsed = parsePrompt("claude", screen);
+      expect(parsed, `${state}-${width}`).not.toBeNull();
+      expect(promptTailIsActive(parsed!, screen), `${state}-${width}`).toBe(true);
+      expect(promptTailIsActive(parsed!, `${screen.trimEnd()}\nSome output after the panel.\n`), `${state}-${width}`).toBe(false);
+      expect(registry.waits("claude", screen)).toBe(true);
+      expect(registry.waits("claude", `${screen.trimEnd()}\nSome output after the panel.\n──────────\n❯ \n──────────\n`)).toBe(false);
+    }
+  });
+
+  test("checks a typed answer against the row it was typed into", () => {
+    const typed = (state: string, text: string, cursor: "editor" | "submit") => {
+      const card = parsePrompt("claude", askPanel(state))!;
+      return parsePrompt("claude", askPanel(state))!.customEditorMatches?.({ prompt: card, text }, cursor);
+    };
+    expect(typed("one-typed", "only the newest month", "submit")).toBe(true);
+    expect(typed("one-typed", "only the newest", "submit")).toBe(false);
+    expect(typed("tabs-typed", "docs", "editor")).toBe(true);
+    expect(typed("tabs-typed", "docs", "submit")).toBe(false);
+    // an answer that reads as 2.1.340's placeholder is checked as typed too
+    expect(typed("one-custom", "Type something else", "submit")).toBe(true);
+    expect(typed("one-custom", "something else", "submit")).toBe(false);
+  });
+
+  test("never treats a partial review's Cancel as the write-in row", () => {
+    const review = askPanel("tabs-review").replace(ANSI_RE, "");
+    for (const partial of [review.replace("  Branch:  main", ""), review.replace("  Submit ", "")]) {
+      expect(parseInteractivePrompt("claude", partial)).toBeNull();
+    }
+  });
+
+  test("refuses checkbox-only answers while a write-in is checked", () => {
+    const single = askPanel("multi-submit").replace(ANSI_RE, "").replace("[ ] Type something else", "[✔] docs");
+    for (const screen of [single, askPanel("tabs-next")]) {
+      const prompt = parseInteractivePrompt("claude", screen)!;
+      expect(() => answerKeys(prompt, { option_indices: [0] })).toThrow(/write-in/);
+    }
+    const before = parsePrompt("claude", askPanel("tabs-ticked"))!;
+    const typed = parsePrompt("claude", askPanel("tabs-typed"))!;
+    expect(typed.customEditorMatches?.({ prompt: before, text: "docs" }, "editor")).toBe(true);
+  });
+
+  test.each(["tabs-first", "tabs-ticked", "tabs-second", "tabs-review"])("requires a visible active tab for %s", state => {
+    const panel = askPanel(state);
+    const plain = panel.replace(ANSI_RE, "");
+    expect(parseInteractivePrompt("claude", plain)).toBeNull();
+    expect(registry.waits("claude", plain)).toBe(true);
+    expect(parseInteractivePrompt("claude", panel)?.steps?.some(step => step.current)).toBe(true);
   });
 });
 

@@ -33,6 +33,7 @@ import { claudeHeldIsGrey, isClaudeHeld } from "../agents/claude/claude-input.ts
 import { codexQuestionsCollapsed, parseInteractivePrompt, waitingKindOf } from "../panes/prompt-read.ts";
 import { heldCandidate } from "../panes/command-sends.ts";
 import { agentPickerWaits, registry } from "../dialogs/registry.ts";
+import { claudeAskPending } from "../dialogs/claude.ts";
 import { codexOwnScreenOpen } from "../dialogs/codex.ts";
 import { secretPrompt } from "../../../packages/protocol/secret-prompt.ts";
 import { PendingInputs, samePendingIdentity, sameProcessBirth, type FirstMessageAsk, type PendingIdentity, type PendingRecord } from "../panes/pending-input.ts";
@@ -851,12 +852,12 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
     // When accepting a waiting row (hold, or queue on a herdr-core server where cards drive `blocked`), allow a
     // drawn waiting card through to pending.enqueue without authorizing immediate typing; agent-reported `blocked`,
     // masked prompts, user-opened screens and delivery-time checks still refuse with `agent_blocked`.
-    const waitingCard = acceptWaitingCard && pane.agent_status !== "blocked"
-      && waits && prompt !== null && waitingKindOf(prompt) !== undefined
-      && !(own instanceof CodexOwnScreenRefusal) && !registry.waits(current.agent ?? "", screen);
+    const waitingCard = acceptWaitingCard && pane.agent_status !== "blocked" && !(own instanceof CodexOwnScreenRefusal)
+      && ((current.agent === "claude" && claudeAskPending(screen))
+        || (waits && prompt !== null && waitingKindOf(prompt) !== undefined && !registry.waits(current.agent ?? "", screen)));
     if (own !== null && !waitingCard) throw own;
     if (current.agent && pane.agent_status !== "blocked" && !waitingCard && agentPickerWaits(current.agent, screen)) throw agentPickerRefusal();
-    if (current.agent && ((!waitingCard && waits) || registry.waits(current.agent, screen) || (pane.agent_status === "blocked" && !collapsed))) {
+    if (current.agent && ((!waitingCard && (waits || registry.waits(current.agent, screen))) || (pane.agent_status === "blocked" && !collapsed))) {
       throw new HerdrError("agent_blocked", "The agent is waiting for an answer in the terminal");
     }
     if (current.agent && !["working", "idle", "done"].includes(pane.agent_status) && !collapsed && !waitingCard) {

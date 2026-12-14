@@ -176,6 +176,7 @@ export type ParsedPrompt = InteractivePrompt & {
   openCodePermission?: { requestID: string; sessionID: string; decisions: OpenCodePermissionDecision[] };
   piAskForm?: { identity: string; index: number };
   claudeTabs?: { identity: string; index: number };
+  claudeAsk?: { editor: string | null; submit: string | null; tabbed: boolean };
   claudeChecks?: string;
   /** Model named in Claude's cached-conversation switch confirmation, not in its other confirm menus. */
   claudeModelSwitch?: string;

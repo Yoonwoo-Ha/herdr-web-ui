@@ -276,6 +276,35 @@ describe.skipIf(process.platform !== "linux")("foreground Claude selection", () 
     expect(response.status).toBe(change === "unchanged" ? 200 : 409);
   });
 
+  it.each(["unchanged", "new draft", "last read"])("confirms the held Claude 2.1.340 write-in before answering (%s)", async change => {
+    const panel = (name: string) => Bun.stripANSI(readFileSync(new URL(`../fixtures/claude-ask-2.1.340-one-${name}-120.ansi`, import.meta.url), "utf8"));
+    const { approvals, held, send } = launch();
+    const writes = await screenPermission(pane, { initial: panel("custom") });
+    const prompt = (await readPrompt(pane)).prompt;
+    if (prompt?.kind !== "question") throw new Error("Expected the Claude question");
+    const reply = send({
+      session_id: original, hook_event_name: "PermissionRequest", tool_name: "AskUserQuestion",
+      tool_input: { questions: [{ question: prompt.question, options: prompt.options.map(({ label }) => ({ label })) }] },
+    });
+    await held;
+    const card = withHeldPermission(pane, prompt, approvals);
+    if (!card?.id.includes(".")) throw new Error("Expected a hook-bound question");
+    const frame = await herdr.paneRead({ paneId: pane, source: "detection" });
+    const answer = approvals.answerQuestion.bind(approvals);
+    spyOn(approvals, "answerQuestion").mockImplementation((...args) => {
+      const read = spyOn(herdr, "paneRead");
+      if (change !== "unchanged") read.mockResolvedValue({ ...frame, text: panel("typed") });
+      if (change === "last read") read.mockResolvedValueOnce(frame);
+      return answer(...args);
+    });
+    const response = await answerPrompt({ signal: new AbortController().signal },
+      { pane_id: pane, prompt_id: card.id, option_index: 1 }, { approvals });
+    expect(response.status).toBe(change === "unchanged" ? 200 : 409);
+    expect(writes).toEqual([]);
+    if (change === "unchanged") expect(await reply).toContain("Skip them");
+    else expect(await reply).toBe("{}");
+  });
+
   it.each([false, true])("rechecks the screen before replying to the held request (changed: %s)", async changed => {
     const { approvals, held, ask } = launch();
     const reply = ask(original);

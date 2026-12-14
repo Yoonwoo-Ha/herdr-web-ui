@@ -1,5 +1,6 @@
 import { foregroundChoice, forgetAbsentClaudePanes } from "../agents/claude/claude-selection.ts";
 import { afterEach, expect, it, mock, spyOn } from "bun:test";
+import { readFileSync } from "node:fs";
 import * as claudeStore from "../agents/claude/claude-store.ts";
 import * as claudeSessions from "../agents/claude/claude-sessions.ts";
 import * as codexAgent from "../agents/codex/codex.ts";
@@ -7,6 +8,7 @@ import * as herdr from "../herdr/client.ts";
 import * as prompt from "../panes/command-sends.ts";
 import * as processStart from "../platform/process-start.ts";
 import { connectionData } from "./connections.ts";
+import { claudeInputReady } from "./composer.ts";
 import { createPendingDelivery } from "./pending.ts";
 
 /**
@@ -174,6 +176,36 @@ it("sends a Send now into a working Claude's turn with Ctrl+Enter", async () => 
   await d.delivery.pendingFrames["pending-action"](d.page, { type: "pending-action", id: 2, pane_id: "p", pending_id: id, action: "steer" } as never);
   await d.until("pending-result ok");
   expect(d.trace).toEqual(["asked card", "asked held last", "asked card", "rows queued", "submit-result ok", "-- send now", "rows sending", paste("now"), "keys ctrl+enter went", "rows none", "pending-result ok"]);
+});
+
+for (const panel of ["one", "tabs-first", "tabs-review"]) {
+  it.each(["hold", "queue"] as const)(`keeps a %s row without typing into the drawn Claude Ask panel (${panel})`, async delivery => {
+    const screen = Bun.stripANSI(readFileSync(new URL(`../fixtures/claude-ask-2.1.340-${panel}-120.ansi`, import.meta.url), "utf8"));
+    const d = pane({ agent: "claude", status: "working", screen, card: delivery === "queue" });
+    await foregroundChoice("p");
+    spyOn(herdr, "paneScrollInfo").mockResolvedValue(null);
+    expect(await claudeInputReady("p", 120, { sendAnyway: true })).toBe(false);
+    const submit = (id: number) => d.delivery.pendingFrames.submit(d.page, { type: "submit", id, pane_id: "p", text: "later", payload: "later", delivery });
+    await submit(1);
+    expect(d.trace).toContain("submit-result ok");
+    const rows = d.delivery.pending.list(d.page, "p");
+    expect(rows).toMatchObject([{ state: delivery === "hold" ? "held" : "queued" }]);
+    await d.delivery.pendingFrames["pending-action"](d.page, { type: "pending-action", id: 2, pane_id: "p", pending_id: rows[0]!.id, action: "steer" });
+    expect(d.trace).toContain("pending-result agent_blocked");
+    d.now.status = "blocked";
+    await submit(3);
+    expect(d.trace).toContain("submit-result agent_blocked");
+    expect(d.trace.filter(line => /^(text|keys|immediate) /.test(line))).toEqual([]);
+  });
+}
+
+it("keeps an incomplete Claude Ask review blocked even if a prior card is waiting", async () => {
+  const review = Bun.stripANSI(readFileSync(new URL("../fixtures/claude-ask-2.1.340-tabs-review-120.ansi", import.meta.url), "utf8"));
+  const d = pane({ agent: "claude", status: "working", screen: review.replace("2. Cancel", "2. Canc"), card: true });
+  await foregroundChoice("p");
+  await d.queue("later");
+  expect(d.trace).toContain("submit-result agent_blocked");
+  expect(d.delivery.pending.list(d.page, "p")).toEqual([]);
 });
 
 it("types nothing once the page left before the paste's own write", async () => {

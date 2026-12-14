@@ -1,0 +1,33 @@
+❯ Do not use any tool except AskUserQuestion. Call AskUserQuestion once with one question, verbatim: "Should the
+  nightly backup also copy the uploaded photos to the second disk, so a failed disk loses nothing that users added
+  since the last full copy?", header "Backups", options "Copy them (Recommended)" with description "Adds about ten
+  minutes to each nightly run and uses another 40 GB on the second disk, which still leaves room for a year." and "Skip
+  them" with description "Keeps tonight's run as it is. Photos added since the last full copy are lost if the first
+  disk fails before the weekly copy runs."
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Backups
+
+  │ Should the nightly backup also copy the uploaded photos to the second disk, so a failed disk loses nothing that
+  │ users added since the last full copy?
+    1. Copy them (Recommended)
+       Adds about ten minutes to each nightly run and uses another 40 GB on the second disk, which still leaves room
+       for a year.
+    2. Skip them
+       Keeps tonight's run as it is. Photos added since the last full copy are lost if the first disk fails before the
+       weekly copy runs.
+  ❯ 3. Type something else
+
+  ↑/↓ to navigate · Enter to submit · ctrl+g to edit in Vim · Esc to cancel
+─────────────────────────────────────────────────────────────────────────────────────────────────────────── my-session ─
