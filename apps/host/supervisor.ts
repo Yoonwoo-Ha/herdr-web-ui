@@ -1,11 +1,11 @@
-import "./platform/adopt-legacy-env.ts";
+import { legacyLaunch } from "./platform/adopt-legacy-env.ts";
 import { dropDesktopOwnerFd } from "./account/local-confirm.ts";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DEFAULT_PORT } from "../../packages/protocol/protocol.ts";
 import { readUpdateIpcRequest } from "../../packages/protocol/update.ts";
 import { restoreRuntime } from "./herdr-core/runtime-file.ts";
-import { defaultStateDir, HANDOVER_EXIT, updateStateDir } from "./platform/update-state.ts";
+import { defaultStateDir, HANDOVER_EXIT, sameDir, updateStateDir } from "./platform/update-state.ts";
 import { herdrMayListen, herdrSocketPath } from "./herdr/client.ts";
 import { COMPILED, entryCommand, ROOT } from "./platform/entries.ts";
 import { installedBinaryAt, pluginBinaryOf } from "./services/updates/updater.ts";
@@ -15,10 +15,26 @@ import { stateFolderRefusal } from "./platform/state-folder.ts";
 import { updateChannel, Updater, type Release } from "./services/updates/updater.ts";
 import { boundedStop, installMissingRustHost } from "./services/updates/rust-host-install.ts";
 
-export async function runSupervisor(root = ROOT) {
+/**
+ * The checkout of a herdr plugin's launcher from before the rename, when that launcher started this very release (#6546):
+ * it names its checkout by its old SOURCE_ROOT setting (legacy-env.ts) and runs the release current.json names under
+ * its own spelling of the state dir. Taken only where that spelling is the state dir checked here; any other start (a
+ * launcher from after the rename, that launcher's rescue of the previous release, a stale old setting) runs from this
+ * release as before.
+ */
+function legacyCheckout(appStateDir: string, port: number): { root: string; stateDir: string } | null {
+  if (legacyLaunch === null || !sameDir(legacyLaunch.stateDir, appStateDir)) return null;
+  const root = resolve(legacyLaunch.root);
+  try {
+    const saved = JSON.parse(readFileSync(join(updateStateDir(root, port, legacyLaunch.stateDir), "current.json"), "utf8")) as { directory?: unknown };
+    return typeof saved.directory === "string" && sameDir(saved.directory, ROOT) ? { root, stateDir: legacyLaunch.stateDir } : null;
+  } catch { return null; }
+}
+
+export async function runSupervisor(source?: string) {
   // the desktop app's confirm channel is the server's alone: never passed on, never held by a child of this one
   dropDesktopOwnerFd(process.argv);
-  root = resolve(root);
+  let root = resolve(source ?? ROOT);
   const port = Number(process.env["PORT"] || DEFAULT_PORT);
   const host = process.env["HOST"] ?? "127.0.0.1";
   const probeHost = host === "0.0.0.0" ? "127.0.0.1" : host === "::" ? "[::1]" : host.includes(":") ? `[${host}]` : host;
@@ -41,7 +57,12 @@ export async function runSupervisor(root = ROOT) {
   }
   const appStateDir = resolve(given);
   const socketPath = resolve(herdrSocketPath());
-  const stateDir = updateStateDir(root, port, appStateDir);
+  // under a launcher from before the rename the checkout is the source, and the releases stay under that launcher's
+  // spelling of this same state dir, where it finds the next one; its checkout is never run as a bridge (#6546)
+  const legacy = source === undefined ? legacyCheckout(appStateDir, port) : null;
+  if (legacy !== null) root = legacy.root;
+  const bridgeHome = legacy === null ? root : resolve(ROOT);
+  const stateDir = updateStateDir(root, port, legacy?.stateDir ?? appStateDir);
   mkdirSync(stateDir, { recursive: true, mode: 0o700 });
   // An update's supervisor that the TypeScript launcher of a checkout from before the Rust launcher started (this
   // version's own managed.ts says OVIS_TS_LAUNCHER): that checkout's start and stop are its version's until herdr
@@ -95,7 +116,7 @@ export async function runSupervisor(root = ROOT) {
     const settings = { OVIS_MANAGED: "1", OVIS_RUNTIME_SWITCH: "1", OVIS_BOOT_ID: bootId, OVIS_STATE_DIR: appStateDir, OVIS_REVISION: release?.revision ?? "" };
     // The selected release can be older than this supervisor. Both layouts expose this installed entry.
     const candidate = Bun.spawn(entryCommand("serve", "."), {
-      cwd: release?.directory ?? root, windowsHide: true, stdin: "ignore", stdout: "inherit", stderr: "inherit",
+      cwd: release && release.directory !== root ? release.directory : bridgeHome, windowsHide: true, stdin: "ignore", stdout: "inherit", stderr: "inherit",
       env: { ...process.env, ...settings, HERDR_SOCKET: socketPath },
       ipc(message) {
         if (message?.type === "update-status-request") publish();
@@ -190,6 +211,8 @@ export async function runSupervisor(root = ROOT) {
     // the herdr plugin's launcher runs this compiled server from its checkout's .ovis/server: herdr updates it
     pluginBinary: pluginBinaryOf(process.env["OVIS_PLUGIN_CHECKOUT"], COMPILED),
     installedBinary: installedBinaryAt(root, COMPILED),
+    // under a launcher from before the rename this release runs whatever the checkout's state (#6546)
+    runningRelease: legacy === null ? undefined : resolve(ROOT),
     notice: process.env["OVIS_SUPERVISOR_FALLBACK"]
       ? "The updated supervisor failed to start, so the previous one is running this version. The next update tries again."
       : undefined,
@@ -234,7 +257,9 @@ export async function runSupervisor(root = ROOT) {
     active = await updater.initialize();
     try { await launch(active); }
     catch (error) {
-      if (!active || active.directory === root) throw error;
+      // a launcher from before the rename cannot run its checkout's bridge: it rescues with the previous release, which
+      // finds current.json as it was
+      if (!active || active.directory === root || legacy !== null) throw error;
       console.error("Saved release failed; starting the source checkout.", error);
       rmSync(join(stateDir, "current.json"), { force: true });
       active = await updater.initialize();

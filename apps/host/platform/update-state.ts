@@ -105,7 +105,7 @@ export function currentStateDir(legacy: string, next: string): string {
   return holdsOwnState(legacy, next) ? legacy : next;
 }
 
-const sameDir = (left: string, right: string): boolean => {
+export const sameDir = (left: string, right: string): boolean => {
   if (resolve(left) === resolve(right)) return true;
   try { return realpathSync(left) === realpathSync(right); } catch { return false; }
 };

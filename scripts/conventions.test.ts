@@ -1799,6 +1799,7 @@ describe("names from before Ovis", () => {
   const CARRY_OVER: Record<string, string> = {
     // a pattern, so the file keeps its place here when a move puts it in a layer folder
     [`${host}/**/legacy-env.test.ts`]: "tests that a setting under its old name moves to its new one",
+    [`${host}/**/rust-host-install.test.ts`]: "starts a release as a launcher from before the rename does, with its checkout and state dir under the old names",
     [`${scripts}/plugin-settings.test.ts`]: "tests that Ovis's settings files and a shell's old names move once, the token above all",
     [`${docs}/guide.md`]: "tells users their old names are renamed on the first start",
     "install.sh": "an install the plugin has not started since the rename still names its state dir, ref and runtime under the old names",

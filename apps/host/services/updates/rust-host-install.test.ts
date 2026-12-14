@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { closeSync, constants, copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, watch, writeFileSync } from "node:fs";
+import { closeSync, constants, copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { updateStateDir } from "../../platform/update-state.ts";
+import { copySupervisor } from "./supervisor-copy.fixture.ts";
 
 describe("supervisor Rust PTY host install and state dir migration", () => {
   const roots: string[] = [];
@@ -38,11 +39,13 @@ describe("supervisor Rust PTY host install and state dir migration", () => {
   }
 
   type Launch = { cwd: string; stateDir: string; managed: string; revision: string };
-  async function startBridge(directory: string, config: string, launcherEnv: Record<string, string>, failing = false, afterStart = "process.exit(0);"): Promise<Launch[]> {
+  const SUPERVISOR = JSON.stringify(join(import.meta.dir, "../../supervisor.ts"));
+  async function startBridge(directory: string, config: string, launcherEnv: Record<string, string>, failing = false, afterStart = "process.exit(0);",
+    start = `const { runSupervisor } = await import(${SUPERVISOR}); await runSupervisor(process.env.OVIS_SOURCE_ROOT);`): Promise<Launch[]> {
     const record = join(directory, "bridge.json");
     const script = join(directory, "supervisor-stand-in.ts");
     writeFileSync(script, `
-      import { writeFileSync } from "node:fs";
+      import { realpathSync, writeFileSync } from "node:fs";
       const realSpawn = Bun.spawn;
       const launches = [];
       let bootId = "";
@@ -51,6 +54,12 @@ describe("supervisor Rust PTY host install and state dir migration", () => {
         const fallback = options.cwd === process.env.OVIS_SOURCE_ROOT;
         launches.push({ cwd: options.cwd, stateDir: options.env.OVIS_STATE_DIR, managed: options.env.OVIS_MANAGED, revision: options.env.OVIS_REVISION });
         writeFileSync(${JSON.stringify(record)}, JSON.stringify(launches));
+        // a bridge of this repository's own (a supervisor that took the wrong root) is never started, only answered for:
+        // the record says where it would have run
+        if (!realpathSync(options.cwd).startsWith(realpathSync(${JSON.stringify(directory)}))) {
+          bootId = options.env.OVIS_BOOT_ID;
+          return { exitCode: null, kill() {}, exited: Promise.resolve(0), send() {} };
+        }
         if (${failing} && !fallback) return { exitCode: 1, kill() {}, exited: Promise.resolve(1), send() {} };
         const entry = Bun.spawnSync(argv, { cwd: options.cwd, env: options.env });
         if (entry.exitCode !== 0) throw new Error(entry.stderr.toString());
@@ -58,11 +67,11 @@ describe("supervisor Rust PTY host install and state dir migration", () => {
         return { exitCode: null, kill() {}, exited: Promise.resolve(0), send() {} };
       }) as typeof Bun.spawn;
       globalThis.fetch = (async () => ({ ok: true, json: async () => ({ web_ui: { boot_id: bootId } }) })) as unknown as typeof fetch;
-      const { runSupervisor } = await import(${JSON.stringify(join(import.meta.dir, "../../supervisor.ts"))});
-      await runSupervisor(process.env.OVIS_SOURCE_ROOT);
+      ${start}
       ${afterStart}
     `);
-    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("OVIS_")));
+    // an old launcher's settings in the runner's own environment would point the supervisor outside the fixture
+    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("OVIS_") && !name.startsWith("HERDR_WEB_")));
     const child = Bun.spawn([process.execPath, script], { env: { ...env, ...launcherEnv, XDG_CONFIG_HOME: config,
       PORT: String(port), HOST: "127.0.0.1", HERDR_SOCKET: join(directory, "herdr.sock"), OVIS_AUTO_UPDATE: "0" },
     stdout: "pipe", stderr: "pipe" });
@@ -111,6 +120,65 @@ describe("supervisor Rust PTY host install and state dir migration", () => {
     const [record, ...more] = installs(directory);
     expect(more).toEqual([]);
     expect(JSON.parse(readFileSync(join(directory, record!), "utf8"))).toEqual({ cwd: realpathSync(release), args: ["install"] });
+  }, 30_000);
+
+  // What 0.4.x's managed.ts runs (#6546): the release current.json names under the state dir's old name (here the link
+  // its move left), started by the release's own server/supervisor.ts with the checkout as HERDR_WEB_SOURCE_ROOT only.
+  function oldLauncherRelease() {
+    const made = installedRelease();
+    symlinkSync(join(made.config, "ovis"), join(made.config, "herdr-web-ui"));
+    const updates = updateStateDir(made.root, port, join(made.config, "herdr-web-ui"));
+    const named = join(updates, basename(made.release));
+    writeFileSync(join(updates, "current.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(updates, "current.json"), "utf8")), directory: named }));
+    copySupervisor(made.release, join(import.meta.dir, "../../../../server/supervisor.ts"));
+    return { ...made, named, oldLauncher: { HERDR_WEB_SOURCE_ROOT: made.root } };
+  }
+  const releaseStart = (release: string) => `await import(${JSON.stringify(join(release, "server/supervisor.ts"))});`;
+
+  it.skipIf(process.platform === "win32")("runs the release under a launcher from before the rename, from the state dir as that launcher names it (#6546)", async () => {
+    const { directory, config, release, named, oldLauncher } = oldLauncherRelease();
+    standInInstall(directory, release);
+    const launches = await startBridge(directory, config, oldLauncher, false, "process.exit(0);", releaseStart(release));
+    expect(launches.map(({ cwd, stateDir }) => ({ cwd, stateDir }))).toEqual([{ cwd: named, stateDir: join(config, "ovis") }]);
+  }, 30_000);
+
+  it.skipIf(process.platform === "win32")("runs the release that launcher started as the release on record while its checkout has local changes", async () => {
+    const { directory, root, config, release, named, oldLauncher } = oldLauncherRelease();
+    standInInstall(directory, release);
+    writeFileSync(join(root, "user-draft.txt"), "kept");
+    const launches = await startBridge(directory, config, oldLauncher, false, "process.exit(0);", releaseStart(release));
+    expect(launches.map(({ cwd, revision }) => ({ cwd, revision }))).toEqual([{ cwd: named, revision: git(release, "rev-parse", "HEAD") }]);
+  }, 30_000);
+
+  it.skipIf(process.platform === "win32")("keeps current.json and never starts that launcher's checkout when the release it names fails", async () => {
+    // the old launcher then falls back to the previous release's supervisor, which must still find the record as it was
+    const { directory, config, release, named, oldLauncher } = oldLauncherRelease();
+    standInInstall(directory, release);
+    await expect(startBridge(directory, config, oldLauncher, true, "process.exit(0);", releaseStart(release))).rejects.toThrow("the supervisor exited 1");
+    expect((JSON.parse(readFileSync(join(directory, "bridge.json"), "utf8")) as Launch[]).map(({ cwd }) => cwd)).toEqual([named]);
+    expect(existsSync(join(dirname(named), "current.json"))).toBe(true);
+  }, 30_000);
+
+  it.skipIf(process.platform === "win32")("runs the previous release from its own folder when that launcher falls back to it", async () => {
+    const { directory, root, config, named, oldLauncher } = oldLauncherRelease();
+    const previous = join(dirname(named), "release-previous");
+    git(directory, "clone", "-q", root, previous);
+    copySupervisor(previous, join(import.meta.dir, "../../../../server/supervisor.ts"));
+    const launches = await startBridge(directory, config, { ...oldLauncher, HERDR_WEB_SUPERVISOR_FALLBACK: "1" }, false, "process.exit(0);", releaseStart(previous));
+    expect(launches.map(({ cwd }) => realpathSync(cwd))).toEqual([realpathSync(previous)]);
+  }, 30_000);
+
+  it.skipIf(process.platform === "win32")("keeps to the state dir OVIS_STATE_DIR names when an old HERDR_WEB_STATE_DIR names another", async () => {
+    const { directory, root, config, release } = installedRelease();
+    standInInstall(directory, release);
+    const stale = updateStateDir(root, port, join(directory, "old-state"));
+    const other = join(stale, "release-other");
+    mkdirSync(stale, { recursive: true });
+    git(directory, "clone", "-q", root, other);
+    writeFileSync(join(stale, "current.json"), JSON.stringify({ directory: other, revision: git(other, "rev-parse", "HEAD"), source_revision: git(root, "rev-parse", "HEAD") }));
+    const launches = await startBridge(directory, config, { OVIS_SOURCE_ROOT: root, HERDR_WEB_SOURCE_ROOT: root,
+      OVIS_STATE_DIR: join(config, "ovis"), HERDR_WEB_STATE_DIR: join(directory, "old-state") });
+    expect(launches.map(({ cwd, stateDir }) => ({ cwd, stateDir }))).toEqual([{ cwd: release, stateDir: join(config, "ovis") }]);
   }, 30_000);
 
   it.skipIf(process.platform === "win32")("tries the Rust PTY host again only after its retry wait", async () => {

@@ -3,7 +3,7 @@ import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, mkdt
 import { basename, dirname, join, resolve } from "node:path";
 import { CHECKOUT_CHANGED_REASON, latestTag, noInstalledNotes, readUpdateChannel, tagVersion, type UpdateChannel, noUpdateNotes, unmanagedUpdateStatus, type InstalledNotes, type UpdateCommand, type UpdateNotes, type UpdateStatus } from "../../../../packages/protocol/update.ts";
 import { compareVersions, releaseNotes, releaseSummaries, SUMMARIES_FILE } from "./release-notes.ts";
-import { releaseIn } from "../../platform/update-state.ts";
+import { releaseIn, sameDir } from "../../platform/update-state.ts";
 import { builtVersion, packageVersion, releaseVersion } from "../../platform/build-version.ts";
 
 export interface Release {
@@ -233,6 +233,9 @@ export class Updater {
     installedBinary?: boolean;
     binary?: BinaryUpdates | undefined;
     afterInstall?: (release: Release) => void | Promise<void>;
+    /** The release a launcher from before the rename runs this supervisor from (#6546): resumed whatever the checkout's
+     * state, since it is the one running, so it is the release on record and the one kept for that launcher to fall back to. */
+    runningRelease?: string | undefined;
     notice?: string | undefined;
     activate: (release: Release, commit: () => void) => Promise<void>;
     publish: (status: UpdateStatus) => void;
@@ -277,13 +280,17 @@ export class Updater {
       if (!SHA.test(this.sourceRevision)) throw new Error("Invalid source revision");
       this.release = { directory: this.options.root, revision: this.sourceRevision, source_revision: this.sourceRevision };
       const reason = await this.sourceBlock();
-      if (!reason || (reason === NOT_MAIN_REASON && await this.detachedAndClean())) {
+      const running = this.options.runningRelease;
+      if (running !== undefined || !reason || (reason === NOT_MAIN_REASON && await this.detachedAndClean())) {
         try {
           const saved = JSON.parse(readFileSync(join(this.options.stateDir, "current.json"), "utf8")) as Release;
-          // Only directories created by this updater may be resumed, under this state dir's name for them.
-          const directory = saved.source_revision === this.sourceRevision && SHA.test(saved.revision)
+          // Only directories created by this updater may be resumed, under this state dir's name for them. The release a
+          // launcher from before the rename runs is resumed even when the checkout has local changes or moved since it was
+          // installed: recording the checkout instead would let the next install remove the release that runs.
+          const directory = (running !== undefined || saved.source_revision === this.sourceRevision) && SHA.test(saved.revision)
             ? releaseIn(this.options.stateDir, saved.directory) : null;
-          if (directory !== null && await runCommand(directory, ["git", "rev-parse", "HEAD"]) === saved.revision) this.release = { ...saved, directory };
+          if (directory !== null && (running === undefined || sameDir(directory, running))
+            && await runCommand(directory, ["git", "rev-parse", "HEAD"]) === saved.revision) this.release = { ...saved, directory };
         } catch { }
       }
       const version = builtVersion(this.release.directory);

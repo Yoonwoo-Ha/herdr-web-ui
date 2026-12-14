@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, jest, setSystemTime } from "bun:test";
 import { appendFileSync, closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { basename, join, relative, sep } from "node:path";
 import { releaseSupervisor as launcherSupervisor } from "../../managed.ts";
 import { isReleaseFolder, NOTES_FILE_LIMIT, readNotesFile, RELEASE_FOLDER_REASON, UPDATE_CHANNEL_FILE, updateChannel, Updater, runCommand, type Release } from "./updater.ts";
 import { updateStateDir } from "../../platform/update-state.ts";
 import { spawnSync } from "node:child_process";
 import { symlinkSync } from "node:fs";
 import { herdrSocketPath } from "../../herdr/client.ts";
+import { copySupervisor } from "./supervisor-copy.fixture.ts";
 import { latestTag, taggedVersion, type UpdateCommand } from "../../../../packages/protocol/update.ts";
 
 let directory: string, upstream: string, root: string, stateDir: string;
@@ -154,22 +155,6 @@ const releaseSupervisor = (broken = false) => broken ? "process.exit(3);\n" : `
   const { runSupervisor } = await import(${JSON.stringify(join(import.meta.dir, "../../supervisor.ts"))});
   await runSupervisor(process.env.OVIS_SOURCE_ROOT);
 `;
-function copySupervisor(into: string) {
-  const transpiler = new Bun.Transpiler({ loader: "ts" });
-  const repo = resolve(import.meta.dir, "../../../..");
-  const files = [join(import.meta.dir, "../../supervisor.ts")];
-  for (const file of files) {
-    const source = readFileSync(file, "utf8");
-    const copy = join(into, relative(repo, file));
-    mkdirSync(dirname(copy), { recursive: true });
-    writeFileSync(copy, source);
-    for (const { path, kind } of transpiler.scanImports(source)) {
-      if (kind !== "import-statement") continue;
-      const imported = resolve(dirname(file), path);
-      if (path.startsWith(".") && !files.includes(imported)) files.push(imported);
-    }
-  }
-}
 const liveHerdr = existsSync(herdrSocketPath());
 
 /** What `herdr plugin install` leaves behind: a depth-1 checkout of upstream's main. */
@@ -374,6 +359,44 @@ describe("managed source updates with real Git repositories and builds", () => {
     expect(resumed.status.current_revision).toBe(target);
     expect(existsSync(join(replaced, "package.json"))).toBe(true);
     resumed.stop();
+  });
+
+  it("keeps the release a launcher from before the rename runs on record and on disk while the checkout has local changes (#6546)", async () => {
+    await release("second", "v0.2.0");
+    await updater.request("install");
+    const running = updater.release!;
+    // the old launcher started this release's supervisor while its checkout had local changes
+    writeFileSync(join(root, "user-draft.txt"), "preserve");
+    const resumed = new Updater({ ...updater.options, runningRelease: running.directory });
+    try {
+      expect((await resumed.initialize())?.directory).toBe(running.directory);
+      expect(resumed.status).toMatchObject({ current_revision: running.revision, blocked_reason: expect.stringContaining("local changes") });
+      await resumed.request("install");
+      expect(resumed.status.blocked_reason).toContain("local changes");
+      // once the checkout is clean the next release installs, and the one that ran stays for that launcher to fall back to
+      rmSync(join(root, "user-draft.txt"));
+      const target = await release("third", "v0.3.0");
+      await resumed.request("install");
+      expect(resumed.status).toMatchObject({ error: null, current_revision: target });
+      expect(existsSync(join(running.directory, "package.json"))).toBe(true);
+    } finally { resumed.stop(); }
+  });
+
+  it("keeps the release a launcher from before the rename runs on record when the checkout moved since it was installed (#6546)", async () => {
+    await release("second", "v0.2.0");
+    await updater.request("install");
+    const running = updater.release!;
+    await commit("moved");
+    await git(root, "pull", "--ff-only", "--quiet");
+    const resumed = new Updater({ ...updater.options, runningRelease: running.directory });
+    try {
+      expect((await resumed.initialize())?.directory).toBe(running.directory);
+      expect(resumed.status.current_revision).toBe(running.revision);
+      const target = await release("third", "v0.3.0");
+      await resumed.request("install");
+      expect(resumed.status).toMatchObject({ error: null, current_revision: target });
+      expect(existsSync(join(running.directory, "package.json"))).toBe(true);
+    } finally { resumed.stop(); }
   });
 
   it("resumes no release whose recorded name leaves the state dir, nor one recorded relative (#2029)", async () => {
