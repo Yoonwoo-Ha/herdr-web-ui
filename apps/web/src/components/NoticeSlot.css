@@ -1,28 +1,10 @@
+/* Retained for raw-CSS test harnesses (HeaderBannerDiet.test.tsx, notice-prompt-geometry-regression.ts). */
 .notice-slot {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
   flex: 0 0 auto;
-  min-width: 0;
-  background: var(--bg-panel);
-  border-top: var(--hairline) solid var(--border);
 }
 
 .notice-slot[data-count="0"] {
   display: none;
-}
-
-.notice-slot[data-expanded="true"] {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 0;
-  max-height: min(40dvh, 20rem);
-  overflow-y: auto;
-}
-
-.notice-slot-items {
-  flex: 1 1 auto;
-  min-width: 0;
 }
 
 /* Specificity (0, 5, 0) ensures folded notices stay hidden even when a notice stylesheet
@@ -33,80 +15,4 @@
 
 .notice-slot:not([data-expanded="true"]) .notice-slot-items > * {
   border-bottom: 0;
-}
-
-.notice-slot-controls {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  flex: 0 0 auto;
-  padding: var(--space-1) var(--space-2) var(--space-1) 0;
-  color: var(--text-dim);
-  font-size: var(--fs-meta);
-  font-variant-numeric: var(--font-numeric);
-}
-
-.notice-slot[data-expanded="true"] .notice-slot-controls {
-  justify-content: flex-end;
-  padding: var(--space-1) var(--space-3);
-  border-top: var(--hairline) solid var(--border);
-  background: var(--bg-elevated);
-}
-
-.notice-slot-counter {
-  padding-inline: var(--space-1);
-  white-space: nowrap;
-}
-
-.notice-slot-step {
-  width: var(--pointer-target);
-  height: var(--pointer-target);
-}
-
-.notice-slot-step svg {
-  width: var(--icon-size-sm);
-  height: var(--icon-size-sm);
-}
-
-.notice-slot-toggle {
-  height: var(--pointer-target);
-  padding: 0 var(--space-2);
-  border: var(--hairline) solid var(--border);
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text);
-  font-size: var(--fs-meta);
-  font-weight: var(--fw-medium);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-@media (hover: hover) {
-  .notice-slot-toggle:hover {
-    background: var(--bg-hover);
-    color: var(--text-strong);
-  }
-}
-
-@media (max-width: 768px) {
-  .notice-slot {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0;
-  }
-
-  .notice-slot-controls {
-    justify-content: flex-end;
-    padding: var(--space-1) var(--space-3);
-    border-top: var(--hairline) solid var(--border);
-    background: var(--bg-elevated);
-  }
-}
-
-@media (pointer: coarse) {
-  .notice-slot-step,
-  .notice-slot-toggle {
-    min-width: var(--touch-target);
-    min-height: var(--touch-target);
-  }
 }

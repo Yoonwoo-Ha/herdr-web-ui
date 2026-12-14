@@ -1,3 +1,5 @@
+/* PR #6697 perf invariants: contain: strict ONLY on .pane-canvas, non-backdrop .pane-frame-body,
+   and .pane-frame.is-hidden. NEVER add transform/opacity<1/filter/isolation/contain to .pane-frame. */
 .pane-canvas {
   position: relative;
   isolation: isolate;
@@ -24,14 +26,9 @@
   transition: border-color var(--dur-fast) var(--ease-out);
 }
 
-/* Isolate hidden frames and non-backdrop pane bodies completely; keep .pane-frame itself out of a
-   new stacking context so .pane-frame-head buttons stay above .pane-divider and [data-backdrop-pane]::before
-   stays behind .ghostty-backdrop. */
 .pane-frame:not([data-backdrop-pane]) > .pane-frame-body { contain: strict; }
-
 .pane-frame.is-current:not(.is-single) { border-color: var(--border-hairline-active); }
-/* Keep cached hidden tabs warm (visibility: hidden instead of content-visibility: hidden) so
-   switching back flips compositing immediately instead of rebuilding layout/paint trees. */
+/* Keep cached hidden tabs warm (visibility: hidden instead of content-visibility: hidden). */
 .pane-frame.is-hidden { visibility: hidden; pointer-events: none; contain: strict; }
 .app.has-glass-header .pane-frame.is-single {
   --pane-gutter-top: 0px;
@@ -39,6 +36,7 @@
   border-top-left-radius: 0;
   border-top-right-radius: 0;
 }
+
 .pane-frame-head {
   flex: none;
   display: flex;
@@ -57,10 +55,8 @@
 }
 .pane-frame.is-current .pane-frame-head { color: var(--text-strong); }
 .pane-frame.is-current .pane-frame-title { font-weight: var(--fw-selected); }
-@media (prefers-reduced-motion: reduce) {
-  .pane-frame { transition: none; }
-}
 .pane-frame-head.is-swap-target { color: var(--accent); background: var(--accent-tint); box-shadow: inset 0 0 0 calc(var(--hairline) * 2) var(--accent); }
+
 .pane-frame[data-move-side]::after {
   content: "";
   position: absolute;
@@ -74,86 +70,47 @@
 .pane-frame[data-move-side="right"]::after { inset: 0 0 0 50%; }
 .pane-frame[data-move-side="up"]::after { inset: 0 0 50% 0; }
 .pane-frame[data-move-side="down"]::after { inset: 50% 0 0 0; }
-@media (prefers-reduced-motion: reduce) {
-  .pane-frame[data-move-side]::after { transition: none; }
-}
+
 .pane-frame-title { min-width: 0; flex: 1; }
 .pane-frame-title > [role="button"] { display: block; line-height: var(--pointer-target); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: var(--radius-xs); }
 .pane-frame-menu { flex: none; width: var(--pointer-target); height: var(--pointer-target); pointer-events: auto; }
 .pane-frame-zoom { color: inherit; width: var(--pointer-target); height: var(--pointer-target); pointer-events: auto; }
 .pane-frame-close { color: inherit; width: var(--pointer-target); height: var(--pointer-target); pointer-events: auto; margin-inline-start: var(--space-1); }
 .pane-frame-menu, .pane-frame-zoom, .pane-frame-close { position: relative; z-index: calc(var(--z-banner) + 1); }
-.pane-frame-body { flex: 1; min-width: 0; min-height: 0; position: relative; }
-/* A lone pane's head floats over the terminal's top right corner, where a full-screen program may
-   draw a control of its own (Claude Code's diff panel close): only its ellipsis takes a press. */
+
+/* A lone pane's head floats over the terminal's top right corner: only its ellipsis takes a press. */
 .pane-frame.is-single > .pane-frame-head { position: absolute; right: 0; top: var(--header-over, 0px); z-index: var(--z-banner); background: transparent; border-bottom: 0; pointer-events: none; }
 .pane-frame.is-single .pane-frame-title { display: none; }
+.pane-frame.is-single.has-find-bar > .pane-frame-head,
+.pane-column.has-tab-menu .pane-frame.is-single > .pane-frame-head { display: none; }
+
 @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
   .pane-frame-menu { opacity: 0; pointer-events: none; }
   .pane-frame-menu:focus-visible { opacity: 1; pointer-events: auto; }
 }
-.pane-frame.is-single.has-find-bar > .pane-frame-head { display: none; }
-.pane-column.has-tab-menu .pane-frame.is-single > .pane-frame-head { display: none; }
 @media (hover: none), (pointer: coarse), (pointer: none), (any-pointer: coarse) {
   .pane-column:not(.has-tab-menu) .pane-frame.is-single.has-frame-head:not(.has-find-bar) > .pane-frame-body .terminal-banners {
     top: calc(var(--header-over, 0px) + var(--touch-target) + var(--space-1));
   }
 }
-.pane-divider {
-  position: absolute;
-  z-index: var(--z-banner);
-  touch-action: none;
-  background: transparent;
-  border: 0;
-  padding: 0;
-  /* Delegate the full --pointer-target grab area to ::after so the focusable separator itself does
-     not trigger Chromium touch-adjustment snap over an adjacent pane's header buttons across the card gutter. */
-  pointer-events: none;
-}
+
+.pane-divider { position: absolute; z-index: var(--z-banner); touch-action: none; background: transparent; border: 0; padding: 0; pointer-events: none; }
 .pane-divider.is-vertical { width: var(--pointer-target); transform: translateX(calc(-1 * var(--pointer-target) / 2)); cursor: col-resize; }
 .pane-divider.is-horizontal { height: var(--pointer-target); transform: translateY(calc(-1 * var(--pointer-target) / 2)); cursor: row-resize; }
-.pane-divider::before {
-  content: "";
-  position: absolute;
-  background: transparent;
-}
+.pane-divider::before { content: ""; position: absolute; background: transparent; }
 .pane-divider.is-vertical::before { top: 0; bottom: 0; left: calc(50% - var(--split-hit-w) / 2); width: var(--split-hit-w); }
 .pane-divider.is-horizontal::before { left: 0; right: 0; top: calc(50% - var(--split-hit-w) / 2); height: var(--split-hit-w); }
-.pane-divider::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: auto;
-}
+.pane-divider::after { content: ""; position: absolute; inset: 0; pointer-events: auto; }
 .pane-divider:focus-visible { outline: var(--ring); outline-offset: var(--ring-inset-offset); }
 .pane-divider:focus-visible::before { background: var(--accent-tint); }
-.pane-canvas-error { position: absolute; z-index: var(--z-modal); top: var(--space-2); right: var(--space-2); max-width: min(30rem, 90%); padding: var(--space-2); background: var(--bg-elevated); color: var(--status-blocked); border: var(--hairline) solid var(--border); }
-.pane-rename-form { display: flex; flex-direction: column; gap: var(--space-3); }
-.pane-rename-form .field { margin-bottom: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pane-frame, .pane-frame[data-move-side]::after { transition: none; }
+}
 @media (max-width: 768px), (max-height: 500px) {
   .pane-frame { border: 0; }
 }
-
 @media (pointer: coarse) {
   .pane-frame-head { height: var(--touch-target); }
   .pane-frame-menu, .pane-frame-zoom, .pane-frame-close { min-width: var(--touch-target); height: var(--touch-target); }
-  .pane-rename-form .input { height: var(--touch-target); min-height: var(--touch-target); }
-}
-
-.pane-canvas.is-pending { pointer-events: none; }
-
-.pane-frame-menu-target {
-  display: block;
-  overflow: hidden;
-  color: var(--text);
-  font-size: var(--fs-meta);
-  font-weight: var(--fw-medium);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.row-sheet-head .pane-frame-menu-target {
-  color: var(--text-strong);
-  font-size: var(--fs-md);
-  font-weight: var(--fw-semibold);
 }

@@ -6,219 +6,7 @@
   --droplet-radius: 24px;
   --droplet-close: 28px;
   --droplet-close-inset: var(--space-2);
-  position: fixed;
-  inset: 0 0 auto 0;
-  height: 0;
-  z-index: var(--z-droplet);
-  pointer-events: none;
 }
-
-.droplet-probe {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 0;
-  height: 0;
-  padding-top: env(safe-area-inset-top, 0px);
-  visibility: hidden;
-  pointer-events: none;
-}
-
-.droplet-defs {
-  position: absolute;
-  width: 0;
-  height: 0;
-}
-
-.droplet-goo {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  height: calc(var(--droplet-top) + var(--droplet-h) + var(--space-8));
-  filter: url(#droplet-goo) drop-shadow(0 10px 14px var(--droplet-shadow));
-}
-
-.droplet-blob,
-.droplet-card {
-  position: absolute;
-  left: 0;
-  right: 0;
-  margin-inline: auto;
-  width: var(--droplet-w);
-  height: var(--droplet-h);
-  border-radius: var(--droplet-radius);
-  translate: 0 var(--droplet-drag, 0px);
-}
-
-.droplet-blob {
-  top: var(--droplet-top);
-  background: var(--droplet-bg);
-  animation:
-    droplet-spread 540ms cubic-bezier(0.3, 1.15, 0.5, 1) both;
-}
-
-.droplet[data-phase="out"] .droplet-blob {
-  animation:
-    droplet-fold 420ms 100ms cubic-bezier(0.5, 0, 0.6, 1) both,
-    droplet-reveal 160ms 520ms reverse both;
-}
-
-.droplet-card {
-  top: var(--droplet-top);
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-3);
-  padding: 0 calc(var(--droplet-close) + var(--droplet-close-inset) + var(--space-3)) 0 var(--space-4);
-  border: 0;
-  background: transparent;
-  color: var(--droplet-text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  pointer-events: auto;
-  touch-action: none;
-  -webkit-tap-highlight-color: transparent;
-}
-
-/* a sibling of the card (a button holds no button), laid over its right end */
-.droplet-close {
-  position: absolute;
-  top: calc(var(--droplet-top) + (var(--droplet-h) - var(--droplet-close)) / 2);
-  left: calc(50% + var(--droplet-w) / 2 - var(--droplet-close) - var(--droplet-close-inset));
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--droplet-close);
-  height: var(--droplet-close);
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--droplet-text-dim);
-  cursor: pointer;
-  pointer-events: auto;
-  translate: 0 var(--droplet-drag, 0px);
-  -webkit-tap-highlight-color: transparent;
-  animation: droplet-reveal 260ms 560ms var(--ease-out) both;
-}
-
-.droplet-close:hover {
-  background: var(--droplet-mark-bg);
-  color: var(--droplet-text);
-}
-
-.droplet-close:focus-visible {
-  outline: var(--ring);
-  outline-offset: var(--ring-offset);
-}
-
-.droplet[data-phase="out"] .droplet-close {
-  animation: droplet-hide 160ms var(--ease-out) both;
-  pointer-events: none;
-}
-
-.droplet:not([data-dragging]) .droplet-blob,
-.droplet:not([data-dragging]) .droplet-card,
-.droplet:not([data-dragging]) .droplet-close {
-  transition: translate 240ms var(--ease-out);
-}
-
-.droplet-card::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  box-shadow: inset 0 0 0 1px var(--droplet-ring);
-  pointer-events: none;
-}
-
-.droplet-card::before,
-.droplet-card > * {
-  animation: droplet-reveal 260ms 560ms var(--ease-out) both;
-}
-
-.droplet[data-phase="out"] .droplet-card::before,
-.droplet[data-phase="out"] .droplet-card > * {
-  animation: droplet-hide 160ms var(--ease-out) both;
-}
-
-.droplet-card:focus-visible {
-  outline: var(--ring);
-  outline-offset: var(--ring-offset);
-}
-
-.droplet-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-pill);
-  background: var(--droplet-mark-bg);
-}
-
-.droplet-mark-blank {
-  width: 10px;
-  height: 10px;
-  border-radius: var(--radius-pill);
-  background: var(--droplet-text-dim);
-}
-
-.droplet-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  gap: 2px;
-}
-
-.droplet-title {
-  overflow: hidden;
-  font-size: var(--fs-md);
-  font-weight: var(--fw-semibold);
-  line-height: var(--lh-tight);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.droplet-detail {
-  overflow: hidden;
-  font-size: var(--fs-xs);
-  line-height: var(--lh-tight);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: var(--droplet-tone);
-}
-
-.droplet-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: var(--radius-pill);
-  background: var(--droplet-tone);
-}
-
-/* a state the lists mark draws that mark here too (StatusMark): the "?" that asks, the check of a finish, or the
-   glyph of the indicators the device chose, in the alert's own tone. One class, so a phone's rule below, which
-   leaves the dot out, leaves this out with it */
-.droplet-state {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: auto;
-  min-width: 8px;
-  height: auto;
-  border-radius: 0;
-  background: transparent;
-  color: var(--droplet-tone);
-}
-
-.droplet-dot.droplet-state > .sidebar-status-glyph { color: inherit; }
-
-.droplet[data-kind="blocked"] { --droplet-tone: var(--droplet-blocked); }
-.droplet[data-kind="done"] { --droplet-tone: var(--droplet-done); }
-.droplet[data-kind="ended"] { --droplet-tone: var(--droplet-text-dim); }
-.droplet[data-kind="lost"] { --droplet-tone: var(--droplet-blocked); }
 
 @media (max-width: 768px) {
   .droplet {
@@ -228,43 +16,28 @@
     --droplet-drop: 32px;
     --droplet-radius: 22px;
   }
+}
 
-  .droplet-card {
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: var(--space-2);
-    width: max-content;
-    max-width: var(--droplet-max);
-    padding: 0 calc(var(--droplet-close) + var(--droplet-close-inset) + var(--space-2)) 0 var(--space-2);
-  }
+.droplet-blob {
+  animation: droplet-spread 540ms cubic-bezier(0.3, 1.15, 0.5, 1) both;
+}
 
-  .droplet-mark {
-    width: 28px;
-    height: 28px;
-  }
+.droplet[data-phase="out"] .droplet-blob {
+  animation:
+    droplet-fold 420ms 100ms cubic-bezier(0.5, 0, 0.6, 1) both,
+    droplet-reveal 160ms 520ms reverse both;
+}
 
-  .droplet-mark svg {
-    width: 18px;
-    height: 18px;
-  }
+.droplet-close,
+.droplet-card::before,
+.droplet-card > * {
+  animation: droplet-reveal 260ms 560ms var(--ease-out) both;
+}
 
-  .droplet-text {
-    flex-direction: row;
-    align-items: baseline;
-    gap: 6px;
-  }
-
-  .droplet-title {
-    min-width: 0;
-  }
-
-  .droplet-detail {
-    flex: none;
-    font-size: var(--fs-sm);
-  }
-
-  .droplet-dot {
-    display: none;
-  }
+.droplet[data-phase="out"] .droplet-close,
+.droplet[data-phase="out"] .droplet-card::before,
+.droplet[data-phase="out"] .droplet-card > * {
+  animation: droplet-hide 160ms var(--ease-out) both;
 }
 
 @keyframes droplet-spread {
@@ -288,7 +61,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .droplet-goo { filter: drop-shadow(0 10px 14px var(--droplet-shadow)); }
   .droplet-blob,
   .droplet-card::before,
   .droplet-card > *,
@@ -300,10 +72,5 @@
   .droplet[data-phase="out"] .droplet-card > *,
   .droplet[data-phase="out"] .droplet-close {
     animation: droplet-hide 160ms var(--ease-out) both;
-  }
-  .droplet:not([data-dragging]) .droplet-blob,
-  .droplet:not([data-dragging]) .droplet-card,
-  .droplet:not([data-dragging]) .droplet-close {
-    transition: none;
   }
 }

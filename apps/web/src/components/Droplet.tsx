@@ -6,7 +6,16 @@ import { useSettings } from "../lib/settings.ts";
 import { STATUS_WORD } from "../lib/status.ts";
 import { StatusMark } from "./StatusMark.tsx";
 import { AgentMark } from "./AgentMark.tsx";
+import { cn } from "./ui/cn.ts";
 import "./Droplet.css";
+
+const DROPLET_PROBE = "droplet-probe fixed top-0 left-0 w-0 h-0 pt-[env(safe-area-inset-top,0px)] invisible pointer-events-none";
+const DROPLET_TONE = {
+  blocked: "[--droplet-tone:var(--droplet-blocked)]",
+  done: "[--droplet-tone:var(--droplet-done)]",
+  ended: "[--droplet-tone:var(--droplet-text-dim)]",
+  lost: "[--droplet-tone:var(--droplet-blocked)]",
+} as const;
 
 const REVEAL_MS = 560;
 export const DROPLET_HOLD_MS = 3600;
@@ -159,27 +168,39 @@ export function Droplet({ onOpen }: { onOpen: (machineId: string, paneId: string
     hold(DROPLET_HOLD_MS);
   };
 
-  if (!current) return <div ref={probe} className="droplet-probe" aria-hidden="true" />;
+  if (!current) return <div ref={probe} className={DROPLET_PROBE} aria-hidden="true" />;
   const what = t({ blocked: STATUS_WORD.blocked, done: STATUS_WORD.done, ended: "terminal ended", lost: "all terminals stopped, likely out of memory" }[current.kind]);
   const detail = current.machine ? `${current.machine} · ${what}` : what;
   // a PC's own notice names no pane to open: a tap only dismisses it
   const opens = current.paneId !== "";
+  const dragTransition = drag === 0 && "[transition:translate_240ms_var(--ease-out)] motion-reduce:transition-none";
   return (
-    <div className="droplet" role={current.kind === "ended" || current.kind === "lost" ? "status" : undefined} data-phase={phase} data-kind={current.kind} data-dragging={drag !== 0 ? "" : undefined} style={{ "--droplet-drag": `${drag}px`, "--droplet-top": `${top ?? 12}px`, ...(fit === null ? {} : { "--droplet-fit": `${fit}px` }), visibility: top === null ? "hidden" : "visible" } as CSSProperties} key={current.id}>
-      <div ref={probe} className="droplet-probe" aria-hidden="true" />
-      <svg className="droplet-defs" width="0" height="0" aria-hidden="true" focusable="false">
+    <div
+      className={cn("droplet fixed inset-x-0 top-0 h-0 z-[var(--z-droplet)] pointer-events-none", DROPLET_TONE[current.kind])}
+      role={current.kind === "ended" || current.kind === "lost" ? "status" : undefined}
+      data-phase={phase}
+      data-kind={current.kind}
+      data-dragging={drag !== 0 ? "" : undefined}
+      style={{ "--droplet-drag": `${drag}px`, "--droplet-top": `${top ?? 12}px`, ...(fit === null ? {} : { "--droplet-fit": `${fit}px` }), visibility: top === null ? "hidden" : "visible" } as CSSProperties}
+      key={current.id}
+    >
+      <div ref={probe} className={DROPLET_PROBE} aria-hidden="true" />
+      <svg className="droplet-defs absolute w-0 h-0" width="0" height="0" aria-hidden="true" focusable="false">
         <filter id="droplet-goo" x="-50%" y="-50%" width="200%" height="200%" colorInterpolationFilters="sRGB">
           <feGaussianBlur in="SourceGraphic" stdDeviation="9" result="blur" />
           <feColorMatrix in="blur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -9" />
         </filter>
       </svg>
-      <div className="droplet-goo" aria-hidden="true">
-        <span className="droplet-blob" />
+      <div className="droplet-goo absolute inset-x-0 top-0 h-[calc(var(--droplet-top)+var(--droplet-h)+var(--space-8))] [filter:url(#droplet-goo)_drop-shadow(0_10px_14px_var(--droplet-shadow))] motion-reduce:[filter:drop-shadow(0_10px_14px_var(--droplet-shadow))]" aria-hidden="true">
+        <span className={cn("droplet-blob absolute inset-x-0 top-[var(--droplet-top)] mx-auto w-[var(--droplet-w)] h-[var(--droplet-h)] rounded-[var(--droplet-radius)] bg-[var(--droplet-bg)] [translate:0_var(--droplet-drag,0px)]", dragTransition)} />
       </div>
       <button
         type="button"
         ref={card}
-        className="droplet-card"
+        className={cn(
+          "droplet-card absolute inset-x-0 top-[var(--droplet-top)] mx-auto w-[var(--droplet-w)] h-[var(--droplet-h)] rounded-[var(--droplet-radius)] [translate:0_var(--droplet-drag,0px)] grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-[var(--space-3)] py-0 pr-[calc(var(--droplet-close)+var(--droplet-close-inset)+var(--space-3))] pl-[var(--space-4)] border-0 bg-transparent text-[var(--droplet-text)] text-left cursor-pointer pointer-events-auto touch-none [-webkit-tap-highlight-color:transparent] before:content-[''] before:absolute before:inset-0 before:rounded-[inherit] before:shadow-[inset_0_0_0_1px_var(--droplet-ring)] before:pointer-events-none focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)] [@media(max-width:768px)]:grid-cols-[auto_minmax(0,1fr)] [@media(max-width:768px)]:gap-[var(--space-2)] [@media(max-width:768px)]:w-max [@media(max-width:768px)]:max-w-[var(--droplet-max)] [@media(max-width:768px)]:pr-[calc(var(--droplet-close)+var(--droplet-close-inset)+var(--space-2))] [@media(max-width:768px)]:pl-[var(--space-2)] forced-colors:border forced-colors:border-solid",
+          dragTransition,
+        )}
         aria-label={opens ? `${current.title}, ${detail}. ${t("Open pane")}` : `${current.title}, ${detail}`}
         onClick={() => {
           if (dragged.current) {
@@ -195,16 +216,28 @@ export function Droplet({ onOpen }: { onOpen: (machineId: string, paneId: string
         onPointerUp={(event) => endPress(event, false)}
         onPointerCancel={(event) => endPress(event, true)}
       >
-        <span className="droplet-mark">{current.agent ? <AgentMark agent={current.agent} size={22} /> : <span className="droplet-mark-blank" />}</span>
-        <span className="droplet-text">
-          <span className="droplet-title">{current.title}</span>
-          <span className="droplet-detail">{detail}</span>
+        <span className="droplet-mark inline-flex items-center justify-center w-8 h-8 rounded-pill bg-[var(--droplet-mark-bg)] [@media(max-width:768px)]:w-7 [@media(max-width:768px)]:h-7 [@media(max-width:768px)]:[&_svg]:w-[18px] [@media(max-width:768px)]:[&_svg]:h-[18px]">
+          {current.agent ? <AgentMark agent={current.agent} size={22} /> : <span className="droplet-mark-blank w-[10px] h-[10px] rounded-pill bg-[var(--droplet-text-dim)]" />}
+        </span>
+        <span className="droplet-text flex flex-col min-w-0 gap-[2px] [@media(max-width:768px)]:flex-row [@media(max-width:768px)]:items-baseline [@media(max-width:768px)]:gap-[6px]">
+          <span className="droplet-title overflow-hidden text-md font-semibold leading-[var(--lh-tight)] whitespace-nowrap text-ellipsis [@media(max-width:768px)]:min-w-0">{current.title}</span>
+          <span className="droplet-detail overflow-hidden text-xs leading-[var(--lh-tight)] whitespace-nowrap text-ellipsis text-[var(--droplet-tone)] [@media(max-width:768px)]:flex-none [@media(max-width:768px)]:text-sm">{detail}</span>
         </span>
         {current.kind === "blocked" || current.kind === "done"
-          ? <span className="droplet-dot droplet-state" data-status={current.kind} aria-hidden="true"><StatusMark status={current.kind} indicators={settings.statusIndicators} /></span>
-          : <span className="droplet-dot" aria-hidden="true" />}
+          ? <span className="droplet-dot droplet-state inline-flex items-center justify-center w-auto min-w-2 h-auto rounded-none bg-transparent text-[var(--droplet-tone)] [&>.sidebar-status-glyph]:text-inherit [@media(max-width:768px)]:hidden" data-status={current.kind} aria-hidden="true"><StatusMark status={current.kind} indicators={settings.statusIndicators} /></span>
+          : <span className="droplet-dot w-2 h-2 rounded-pill bg-[var(--droplet-tone)] [@media(max-width:768px)]:hidden" aria-hidden="true" />}
       </button>
-      <button type="button" className="droplet-close" aria-label={t("Dismiss")} title={t("Dismiss")} onClick={leave}>
+      <button
+        type="button"
+        className={cn(
+          "droplet-close absolute top-[calc(var(--droplet-top)+(var(--droplet-h)-var(--droplet-close))/2)] left-[calc(50%+var(--droplet-w)/2-var(--droplet-close)-var(--droplet-close-inset))] inline-flex items-center justify-center w-[var(--droplet-close)] h-[var(--droplet-close)] p-0 border-0 rounded-pill bg-transparent text-[var(--droplet-text-dim)] cursor-pointer [translate:0_var(--droplet-drag,0px)] [-webkit-tap-highlight-color:transparent] hover:bg-[var(--droplet-mark-bg)] hover:text-[var(--droplet-text)] focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)]",
+          phase === "out" ? "pointer-events-none" : "pointer-events-auto",
+          dragTransition,
+        )}
+        aria-label={t("Dismiss")}
+        title={t("Dismiss")}
+        onClick={leave}
+      >
         <X size={16} aria-hidden="true" />
       </button>
     </div>

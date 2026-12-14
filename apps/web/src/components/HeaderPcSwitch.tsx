@@ -14,8 +14,7 @@ import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { addPcExit, openAddPc } from "./MachineSidebar.tsx";
 import { logoutWarningText, MachineLogoutMark } from "./MachineLogoutMark.tsx";
 import { RowMenu, type RowMenuItem } from "./RowMenu.tsx";
-
-import "./HeaderPcSwitch.css";
+import { cn } from "./ui/cn.ts";
 
 interface Props {
   name: string;
@@ -78,10 +77,20 @@ export function HeaderPcSwitch({ name, className, machines, listed = machines, s
   if (exit !== null) items.push({ ...(exit === "shell" ? { id: "add-pc", label: t("Add PC"), icon: Plus } : { id: "other-pcs", label: t("Other PCs"), icon: ArrowLeftRight }), divider: items.length > 0, run: () => void openAddPc(exit) });
   return (
     <>
-      <button ref={button} type="button" className={`${className} pc-switch`} aria-haspopup={sheet ? "dialog" : "menu"} aria-expanded={open} onClick={() => setOpen((was) => !was)}>
-        <span className="pc-switch-name">{name}</span>
+      <button
+        ref={button}
+        type="button"
+        className={cn(
+          className,
+          "pc-switch inline-flex items-center gap-[var(--space-1)] min-w-0 max-w-full p-0 border-0 bg-transparent text-inherit cursor-pointer focus-visible:rounded-sm focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)]",
+        )}
+        aria-haspopup={sheet ? "dialog" : "menu"}
+        aria-expanded={open}
+        onClick={() => setOpen((was) => !was)}
+      >
+        <span className="pc-switch-name min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">{name}</span>
         <MachineLogoutMark text={warning} />
-        <ChevronDown className="pc-switch-caret" aria-hidden="true" />
+        <ChevronDown className="pc-switch-caret flex-none w-[var(--icon-size-sm)] h-[var(--icon-size-sm)] text-text-dim" aria-hidden="true" />
       </button>
       {open && button.current !== null && (
         <RowMenu anchor={button.current} title={t("Change PC")} items={items} align="start" onClose={() => setOpen(false)} />

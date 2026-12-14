@@ -1,7 +1,6 @@
 import { tally, usageCounters } from "../lib/usageCounters.ts";
 import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type DragEvent, type MouseEvent, type MutableRefObject, type PointerEvent, type ReactNode } from "react";
 import { ArchiveRestore, Bot, Columns2, Ellipsis, Eraser, Folder, FolderInput, Import, LockOpen, Maximize2, Minimize2, MoveHorizontal, Pencil, Plus, Rows2, ArrowLeftRight, Terminal, TextSearch, TextWrap, X } from "lucide-react";
-import { createPortal } from "react-dom";
 import type { HerdrPane, HerdrTab, PaneLayoutSnapshot, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
 import { MAX_LABEL_CHARS } from "../../../../packages/protocol/labels.ts";
 import { customTabLabel, tabLabel } from "../lib/tabName.ts";
@@ -24,8 +23,6 @@ import { useSettings } from "../lib/settings.ts";
 import { MIRROR_WRAP_QUERY, wideGridKey, wideGrids } from "../lib/terminalFold.ts";
 import { userErrorMessage, type UserError } from "../lib/userError.ts";
 import { paneMoveNotice } from "../lib/useLayoutNotice.ts";
-import { useFocusTrap } from "../lib/useFocusTrap.ts";
-import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { SHEET_QUERY } from "../lib/sheets.ts";
 import type { RenameRequest } from "../lib/useRenameRequest.ts";
@@ -36,7 +33,13 @@ import { AgentMark } from "./AgentMark.tsx";
 import { displayPaneTitle } from "./SidebarParts.tsx";
 import { RowMenu, type RowMenuItem } from "./RowMenu.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
+import { Button } from "./ui/Button.tsx";
+import { UiDialog, UiDialogBody, UiDialogFooter, UiDialogHeader, UiDialogTitle } from "./ui/Dialog.tsx";
+import { cn } from "./ui/cn.ts";
 import "./PaneCanvas.css";
+
+const MENU_TARGET =
+  "pane-frame-menu-target block overflow-hidden text-text text-meta font-medium text-ellipsis whitespace-nowrap [.row-sheet-head_&]:text-text-strong [.row-sheet-head_&]:text-md [.row-sheet-head_&]:font-semibold";
 
 type PaneLayoutSplit = PaneLayoutSnapshot["splits"][number];
 export type PaneActions = (target: HerdrPane, options?: { readonly counted?: boolean; readonly includeTabRow?: boolean }) => RowMenuItem[];
@@ -653,7 +656,7 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
   paneOrder.current = mountedCells.map((cell) => cell.paneId);
   const mountedIds = new Set(mountedCells.map((cell) => cell.paneId));
   for (const id of lastCells.current.keys()) if (!mountedIds.has(id)) lastCells.current.delete(id);
-  return <PaneSubmitContext.Provider value={submits}><PaneFindContext.Provider value={reportFindBar}><div className={`pane-canvas${!pane && presented ? " is-pending" : ""}`} ref={canvas} aria-busy={!pane && presented ? true : undefined}>
+  return <PaneSubmitContext.Provider value={submits}><PaneFindContext.Provider value={reportFindBar}><div className={cn("pane-canvas", !pane && presented && "is-pending pointer-events-none")} ref={canvas} aria-busy={!pane && presented ? true : undefined}>
     {cells.length === 0 && renderPane(pane, true, false)}
     {mountedCells.map((cell) => {
       const base = snapshot?.panes.find((item) => item.pane_id === cell.paneId);
@@ -722,7 +725,7 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
             // a double click's second press may land on the neighbour that took this corner: only a first press closes
             onClick={(event) => { if (event.detail > 1) return; event.currentTarget.focus({ preventScroll: true }); tally(() => usageCounters.paneUse("close_pane_by_button", machineId)); requestClose(item); }}><X aria-hidden="true" /></button>}
         </div>}
-        <div className="pane-frame-body"><PaneCachedContext.Provider value={cell.cached && !cell.retained}><PaneWatchedContext.Provider value={cell.cached && !cell.retained && watchedTabs.has(item.tab_id)}><PanePresentedContext.Provider value={!offTab}><PaneShownContext.Provider value={!hidden}>{renderPane(item, active, alone === null && cells.length > 1)}</PaneShownContext.Provider></PanePresentedContext.Provider></PaneWatchedContext.Provider></PaneCachedContext.Provider></div>
+        <div className="pane-frame-body relative flex-1 min-w-0 min-h-0"><PaneCachedContext.Provider value={cell.cached && !cell.retained}><PaneWatchedContext.Provider value={cell.cached && !cell.retained && watchedTabs.has(item.tab_id)}><PanePresentedContext.Provider value={!offTab}><PaneShownContext.Provider value={!hidden}>{renderPane(item, active, alone === null && cells.length > 1)}</PaneShownContext.Provider></PanePresentedContext.Provider></PaneWatchedContext.Provider></PaneCachedContext.Provider></div>
       </section>;
       }}</RosterPane>;
     })}
@@ -757,9 +760,9 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
           });
         }} />;
     })}
-    {error && <div className="pane-canvas-error" role="alert">{error.message}{error.detail !== null && <><br /><code>{error.detail}</code></>}<button className="icon-button" aria-label={t("Dismiss")} onClick={() => setError(null)}><X /></button></div>}
+    {error && <div className="pane-canvas-error absolute z-[var(--z-modal)] top-[var(--space-2)] right-[var(--space-2)] max-w-[min(30rem,90%)] p-[var(--space-2)] bg-elevated text-status-blocked border-[length:var(--hairline)] border-solid border-border" role="alert">{error.message}{error.detail !== null && <><br /><code>{error.detail}</code></>}<Button variant="icon" className="[@media(pointer:coarse)]:min-w-[var(--touch-target)] [@media(pointer:coarse)]:min-h-[var(--touch-target)]" aria-label={t("Dismiss")} onClick={() => setError(null)}><X /></Button></div>}
     {menu && target && <RowMenu anchor={menu.anchor} point={menu.point} restoreFocusTo={menu.previousFocus} title={t("Pane actions for {name}", { name: displayPaneTitle(target) })}
-        header={<span className="pane-frame-menu-target">{displayPaneTitle(target)}</span>} items={items} onClose={closeMenu} />}
+        header={<span className={MENU_TARGET}>{displayPaneTitle(target)}</span>} items={items} onClose={closeMenu} />}
     {renaming && <RenameDialog title={`${t("Rename pane")} · ${displayPaneTitle(renaming)}`} field={t("Pane name")} initial={renameDrafts.current.get(`pane:${renaming.pane_id}`) ?? renaming.label ?? ""} placeholder={displayPaneTitle(renaming)} maxLength={80}
       onDraft={(value) => renameDrafts.current.set(`pane:${renaming.pane_id}`, value)}
       onClose={() => setRenaming(null)}
@@ -781,7 +784,7 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
         },
       }))} />}
     {bringing && <RowMenu anchor={bringing.anchor} point={bringing.point} title={t("Bring a pane right of {name}", { name: displayPaneTitle(bringing.target) })} align="start" onClose={() => setBringing(null)}
-      header={<span className="pane-frame-menu-target">{t("Bring a pane right of {name}", { name: displayPaneTitle(bringing.target) })}</span>}
+      header={<span className={MENU_TARGET}>{t("Bring a pane right of {name}", { name: displayPaneTitle(bringing.target) })}</span>}
       items={broughtFrom(bringing.target).map((item): RowMenuItem => ({
         id: `bring:${item.pane_id}`, label: displayPaneTitle(item), hint: placeOf(item, bringing.target), icon: Terminal,
         glyph: item.agent ? <AgentMark agent={item.agent} size={16} /> : undefined, run: () => bring(item, bringing.target),
@@ -803,31 +806,43 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
 function RenameDialog({ title, field, initial, placeholder, maxLength, required, onDraft, onClose, onCancel, onSave }: { title: string; field: string; initial: string; placeholder?: string; maxLength: number; required?: string; onDraft?: (value: string) => void; onClose: () => void; onCancel?: () => void; onSave: (label: string) => Promise<void> }) {
   const t = useT();
   const input = useRef<HTMLInputElement>(null);
-  const surface = useFocusTrap<HTMLDivElement>(true, { initialFocus: input });
   const [value, setValue] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<UserError | null>(null);
-  usePhoneSheetBack(() => { if (busy) return false; onClose(); });
-  useEffect(() => {
-    // an IME's Escape is the composition's, not the dialog's
-    const key = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
-      event.preventDefault(); event.stopPropagation(); if (!busy) onClose();
-    };
-    window.addEventListener("keydown", key, true);
-    return () => window.removeEventListener("keydown", key, true);
-  }, [busy, onClose]);
-  return createPortal(<div className="modal-scrim" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onClose(); }}>
-    <div ref={surface} className="modal" role="dialog" aria-modal="true" aria-label={title}>
-      <form className="pane-rename-form" onSubmit={(event) => {
-        event.preventDefault();
-        if (busy) return;
-        if (required !== undefined && value.trim() === "") { setError({ message: required, detail: null }); return; }
-        setBusy(true); void onSave(value.trim()).then(onClose, (reason) => { setError(userErrorMessage(reason)); setBusy(false); }); }}>
-        <header className="modal-header"><h2 className="modal-title">{title}</h2></header>
-        <div className="modal-body"><label className="field"><span className="field-label">{field}</span><input ref={input} className="input" value={value} placeholder={placeholder} disabled={busy} maxLength={maxLength} onFocus={(event) => event.currentTarget.select()} onChange={(event) => { setValue(event.target.value); onDraft?.(event.target.value); }} /></label>{error && <p role="alert">{error.message}{error.detail !== null && <><br /><code>{error.detail}</code></>}</p>}</div>
-        <footer className="modal-footer"><button type="button" className="btn" disabled={busy} onClick={onCancel ?? onClose}>{t("Cancel")}</button><button className="btn btn-primary" disabled={busy}>{t("Save")}</button></footer>
+  return (
+    <UiDialog open onClose={onClose} busy={busy} aria-label={title} initialFocus={input}>
+      <form
+        className="pane-rename-form flex min-h-0 flex-1 flex-col gap-[var(--space-3)]"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (busy) return;
+          if (required !== undefined && value.trim() === "") { setError({ message: required, detail: null }); return; }
+          setBusy(true);
+          void onSave(value.trim()).then(onClose, (reason) => { setError(userErrorMessage(reason)); setBusy(false); });
+        }}
+      >
+        <UiDialogHeader><UiDialogTitle>{title}</UiDialogTitle></UiDialogHeader>
+        <UiDialogBody>
+          <label className="field mb-0">
+            <span className="field-label">{field}</span>
+            <input
+              ref={input}
+              className="input [@media(pointer:coarse)]:h-[var(--touch-target)] [@media(pointer:coarse)]:min-h-[var(--touch-target)]"
+              value={value}
+              placeholder={placeholder}
+              disabled={busy}
+              maxLength={maxLength}
+              onFocus={(event) => event.currentTarget.select()}
+              onChange={(event) => { setValue(event.target.value); onDraft?.(event.target.value); }}
+            />
+          </label>
+          {error && <p role="alert">{error.message}{error.detail !== null && <><br /><code>{error.detail}</code></>}</p>}
+        </UiDialogBody>
+        <UiDialogFooter>
+          <Button className="[@media(pointer:coarse)]:min-h-[var(--touch-target)]" disabled={busy} onClick={onCancel ?? onClose}>{t("Cancel")}</Button>
+          <Button variant="primary" type="submit" className="[@media(pointer:coarse)]:min-h-[var(--touch-target)]" disabled={busy}>{t("Save")}</Button>
+        </UiDialogFooter>
       </form>
-    </div>
-  </div>, document.body);
+    </UiDialog>
+  );
 }

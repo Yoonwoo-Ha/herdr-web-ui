@@ -1,6 +1,8 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useT } from "../lib/i18n.ts";
+import { Button } from "./ui/Button.tsx";
+import { cn } from "./ui/cn.ts";
 import "./NoticeSlot.css";
 
 interface NoticeSlotProps {
@@ -126,43 +128,59 @@ export function NoticeSlot({ children }: NoticeSlotProps) {
 
   return (
     <div
-      className="notice-slot"
+      className={cn(
+        "notice-slot flex items-center gap-[var(--space-2)] flex-none min-w-0 bg-panel border-t [border-top-width:var(--hairline)] border-border data-[count='0']:hidden [@media(max-width:768px)]:flex-col [@media(max-width:768px)]:items-stretch [@media(max-width:768px)]:gap-0",
+        expanded && "flex-col items-stretch gap-0 max-h-[min(40dvh,20rem)] overflow-y-auto",
+      )}
       role="region"
       aria-label={t("Notices")}
       data-count={count}
       data-expanded={expanded ? "true" : undefined}
     >
-      <div className="notice-slot-items" ref={itemsRef}>
+      <div
+        className={cn(
+          "notice-slot-items flex-auto min-w-0",
+          !expanded && "[&>[data-notice-folded='true']]:hidden [&>*]:border-b-0",
+        )}
+        ref={itemsRef}
+      >
         {children}
       </div>
       {count > 1 && (
-        <div className="notice-slot-controls">
-          <span className="notice-slot-counter" aria-live="polite">{`${activeIndex + 1} / ${count}`}</span>
+        <div
+          className={cn(
+            "notice-slot-controls inline-flex items-center gap-[var(--space-1)] flex-none text-text-dim text-meta tabular-nums",
+            expanded
+              ? "justify-end py-[var(--space-1)] px-[var(--space-3)] border-t [border-top-width:var(--hairline)] border-border bg-elevated"
+              : "py-[var(--space-1)] pr-[var(--space-2)] pl-0 [@media(max-width:768px)]:justify-end [@media(max-width:768px)]:py-[var(--space-1)] [@media(max-width:768px)]:px-[var(--space-3)] [@media(max-width:768px)]:border-t [@media(max-width:768px)]:[border-top-width:var(--hairline)] [@media(max-width:768px)]:border-border [@media(max-width:768px)]:bg-elevated",
+          )}
+        >
+          <span className="notice-slot-counter px-[var(--space-1)] whitespace-nowrap" aria-live="polite">{`${activeIndex + 1} / ${count}`}</span>
           {!expanded && (
             <>
-              <button
-                type="button"
-                className="icon-button notice-slot-step"
+              <Button
+                variant="icon"
+                className="notice-slot-step w-[var(--pointer-target)] h-[var(--pointer-target)] [&_svg]:w-[var(--icon-size-sm)] [&_svg]:h-[var(--icon-size-sm)] [@media(pointer:coarse)]:min-w-[var(--touch-target)] [@media(pointer:coarse)]:min-h-[var(--touch-target)]"
                 aria-label={t("Previous notice")}
                 title={t("Previous notice")}
                 onClick={() => { userNavRef.current = true; setIndex((current) => (current - 1 + count) % count); }}
               >
                 <ChevronUp aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                className="icon-button notice-slot-step"
+              </Button>
+              <Button
+                variant="icon"
+                className="notice-slot-step w-[var(--pointer-target)] h-[var(--pointer-target)] [&_svg]:w-[var(--icon-size-sm)] [&_svg]:h-[var(--icon-size-sm)] [@media(pointer:coarse)]:min-w-[var(--touch-target)] [@media(pointer:coarse)]:min-h-[var(--touch-target)]"
                 aria-label={t("Next notice")}
                 title={t("Next notice")}
                 onClick={() => { userNavRef.current = true; setIndex((current) => (current + 1) % count); }}
               >
                 <ChevronDown aria-hidden="true" />
-              </button>
+              </Button>
             </>
           )}
           <button
             type="button"
-            className="notice-slot-toggle"
+            className="notice-slot-toggle h-[var(--pointer-target)] px-[var(--space-2)] border-[length:var(--hairline)] border-solid border-border rounded-sm bg-transparent text-text text-meta font-medium whitespace-nowrap cursor-pointer hover:bg-hover hover:text-text-strong [@media(pointer:coarse)]:min-w-[var(--touch-target)] [@media(pointer:coarse)]:min-h-[var(--touch-target)]"
             aria-expanded={expanded}
             onClick={() => { userNavRef.current = true; setExpanded((open) => !open); }}
           >
