@@ -137,8 +137,9 @@ export type MovePrevious = { checked: false } | MoveLeftOnCore;
  * `mode: "import"`: the desktop app's server, which serves its own herdr-core: the same plan, wait and rollback bring
  * herdr's session into that core, with no runtime switch at the end. Its earlier imports' terminals are the person's
  * work in the app, so it never names them as `previous` and refuses a second copy beside them. Absent: the move.
+ * A finished import offers another plan only when the held core has no earlier imported terminals.
  */
-export type MovePlanResponse = ({ available: true; plan: MovePlan; previous?: MovePrevious } | { available: false; reason: MoveUnavailable; install?: { version: string } }) & { status: MoveStatus; mode?: "import" };
+export type MovePlanResponse = ({ available: true; plan: MovePlan; previous?: MovePrevious; can_import_again?: true } | { available: false; reason: MoveUnavailable; install?: { version: string } }) & { status: MoveStatus; mode?: "import" };
 
 /**
  * POST /api/runtime/move/end-previous with no token: the shells it would end (this server's own moves',

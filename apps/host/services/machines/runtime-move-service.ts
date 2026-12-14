@@ -732,7 +732,11 @@ export function moveService(given: MoveServiceOptions): MoveService {
         throw error;
       }
       // an earlier import's terminals are the person's work in the app: never offered to end; a new import refuses beside them
-      if (importing) return { available: true, plan: current, status: answer(), ...mode };
+      if (importFrom !== undefined) {
+        const core = asked.state === "done" ? importFrom.core() : null;
+        const canImportAgain = core !== null && (await lookAtEarlier(core)).state === "none" && status === asked;
+        return { available: true, plan: current, status: answer(), ...mode, ...(canImportAgain ? { can_import_again: true } : {}) };
+      }
       if (status.state !== "waiting" && status.state !== "moving") {
         const look = await lookAtEarlier();
         const previous: MovePrevious | null = look.state === "unknown" ? { checked: false } : look.state === "left" ? previousMove(look.terminals, ownMoves()) : null;

@@ -10,6 +10,8 @@ import { moveLockPath, takeMoveLock } from "./runtime-move-lock.ts";
 import { herdrImportSocket } from "./runtime-move.ts";
 import type { MoveDestination } from "./runtime-move-run.ts";
 import { HerdrError } from "../../herdr/client.ts";
+import { createServer } from "../../index.ts";
+import { handleRequest, type ServerContext } from "../../routes/dispatch.ts";
 
 /**
  * The desktop app's import of herdr's work: the plan of herdr's own session, built on the core the app's server holds,
@@ -199,7 +201,8 @@ it("refuses End, Force end and End all while an import waits on a command in her
 
 it("never offers to end an earlier import's terminals, which are the person's work in the app, and builds no second copy beside them", async () => {
   const live: MovedTerminal = { address: "t-1", argv: ["/bin/bash"], created_ms: 1, cwd: "/w", pid: 42, foreground: { pid: 42, name: "bash", argv: ["/bin/bash"], cwd: "/w" }, labels: { "ovis.move": "earlier" }, state: "live" } as MovedTerminal;
-  const { service, did, read, revision, root } = setup({ earlier: [live] });
+  const earlier = [live];
+  const { service, did, read, revision, root, looked, heldCore } = setup({ earlier });
   mkdirSync(join(root, "state"), { recursive: true });
   writeFileSync(join(root, "state", "runtime-move-import.json"), JSON.stringify({ id: "earlier", state: "done", ended: [], left: [] }));
   const answer = await read();
@@ -208,6 +211,16 @@ it("never offers to end an earlier import's terminals, which are the person's wo
   expect(await service.prepareEndPrevious()).toBe("unavailable");
   expect(await service.start(await revision())).toBe("previous_move_running");
   expect(did).toEqual([]);
+  expect("can_import_again" in answer).toBe(false);
+  earlier.pop();
+  const app = createServer({ port: 0, hostname: "127.0.0.1", stateDir: join(root, "app"), token: "fictional-token", tailscaleOwner: null, machines: false, sidecar: false });
+  try {
+    const ctx: ServerContext = { ...app.context, services: { ...app.context.services, runtimeMove: service }, requestIP: () => ({ address: "127.0.0.1", family: "IPv4", port: 1 }), timeout: () => {} };
+    const response = await handleRequest(new Request("http://127.0.0.1/api/runtime/move", { headers: { host: "127.0.0.1", authorization: "Bearer fictional-token" } }), ctx);
+    expect(response?.status).toBe(200);
+    expect(await response?.json()).toMatchObject({ can_import_again: true, status: { state: "done" } });
+    expect(looked.at(-1)).toBe(heldCore);
+  } finally { await app.stop(); }
 });
 
 it("starts a second import once every terminal of the first has ended, setting the finished one aside, never deleted", async () => {
