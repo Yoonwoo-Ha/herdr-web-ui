@@ -186,6 +186,39 @@ function gjcSkillTurnEnd(sent: CommandSend, records: readonly CommandTranscriptR
   return null;
 }
 
+function claudeLocalOutput(entry: Readonly<Record<string, unknown>>): boolean {
+  const content = entry.type === "system" && entry.subtype === "local_command" ? entry.content
+    : entry.type === "user" && !entry.isMeta ? object(entry.message).content : undefined;
+  return typeof content === "string"
+    && /^<local-command-(stdout|stderr)>[\s\S]+<\/local-command-\1>$/u.test(content.trim());
+}
+
+function claudeMetaText(entry: Readonly<Record<string, unknown>>): string | null {
+  if (entry.type !== "user" || !entry.isMeta) return null;
+  const content = object(entry.message).content;
+  if (typeof content === "string") return content.trim() || null;
+  if (!Array.isArray(content)) return null;
+  const parts: string[] = [];
+  for (const part of content) {
+    const block = object(part);
+    if (block.type === "text" && typeof block.text === "string" && block.text.trim()) parts.push(block.text.trim());
+  }
+  return parts.length > 0 ? parts.join("\n") : null;
+}
+
+/**
+ * Claude Code expands slash skills (and custom slash prompt commands) into a child `user` record
+ * with `isMeta: true` whose `parentUuid` points directly to the command echo, without emitting
+ * `<local-command-stdout>`. Exclude caveats and cross-session notices so unrelated meta rows never
+ * confirm a command.
+ */
+function claudeExpandedSkillMeta(entry: Readonly<Record<string, unknown>>): boolean {
+  if (typeof entry.parentUuid !== "string") return false;
+  const text = claudeMetaText(entry);
+  if (text === null) return false;
+  return !/^<[a-z][\w-]*(?:[\s>]|$)/iu.test(text) && !text.includes("<cross-session-message");
+}
+
 function claudeOutputEchoes(records: readonly CommandTranscriptRecord[]): ReadonlyMap<number, number> {
   const byId = new Map<string, CommandTranscriptRecord | null>();
   for (const record of records) {
@@ -198,14 +231,19 @@ function claudeOutputEchoes(records: readonly CommandTranscriptRecord[]): Readon
   for (const record of records) {
     const { entry, offset } = record;
     if (claudeCommand(entry) !== null) { pending.push(offset); continue; }
-    if (entry.type !== "system" || entry.subtype !== "local_command" || typeof entry.content !== "string"
-      || !/^<local-command-(stdout|stderr)>[\s\S]+<\/local-command-\1>$/u.test(entry.content.trim())) {
+    const isLocalOutput = claudeLocalOutput(entry);
+    const isSkillMeta = !isLocalOutput && claudeExpandedSkillMeta(entry);
+    if (!isLocalOutput && !isSkillMeta) {
       if ((entry.type === "user" && !entry.isMeta) || (entry.type === "system" && entry.subtype === "local_command")) pending.length = 0;
       continue;
     }
     let echo: number | undefined;
-    if (entry.parentUuid === undefined || entry.parentUuid === null) echo = pending.shift();
-    else {
+    if (isSkillMeta) {
+      const direct = byId.get(entry.parentUuid as string);
+      if (direct && direct.offset < offset && claudeCommand(direct.entry) !== null) echo = direct.offset;
+    } else if (entry.parentUuid === undefined || entry.parentUuid === null) {
+      echo = pending.shift();
+    } else {
       let parent: unknown = entry.parentUuid;
       const seen = new Set<string>();
       while (typeof parent === "string" && !seen.has(parent)) {
@@ -215,9 +253,9 @@ function claudeOutputEchoes(records: readonly CommandTranscriptRecord[]): Readon
         if (claudeCommand(ancestor.entry) !== null) { echo = ancestor.offset; break; }
         parent = ancestor.entry.parentUuid;
       }
-      const index = echo === undefined ? -1 : pending.indexOf(echo);
-      if (index >= 0) pending.splice(index, 1);
     }
+    const index = echo === undefined ? -1 : pending.indexOf(echo);
+    if (index >= 0) pending.splice(index, 1);
     if (echo === undefined || completed.has(echo)) continue;
     outputs.set(offset, echo);
     completed.add(echo);
@@ -252,12 +290,11 @@ function transcriptEvidence(sent: CommandSend, records: readonly CommandTranscri
           && !used.has(offset)) return evidence;
         continue;
       }
-      const local = entry.type === "system" && entry.subtype === "local_command";
-      if ((entry.type === "user" && !entry.isMeta) || local) {
-        const content = local ? entry.content : message.content;
-        if (typeof content !== "string") continue;
-        if (local && ownEcho !== undefined && ownEcho !== null && !used.has(offset) && outputEchoes.get(offset) === ownEcho) return evidence;
-        if (!local && claudeCommand(entry) === null && !used.has(offset) && normalize(content) === normalize(sent.text)) return evidence;
+      if (claudeLocalOutput(entry) || claudeExpandedSkillMeta(entry)) {
+        if (ownEcho !== undefined && ownEcho !== null && !used.has(offset) && outputEchoes.get(offset) === ownEcho) return evidence;
+      } else if (entry.type === "user" && !entry.isMeta) {
+        const content = message.content;
+        if (typeof content === "string" && claudeCommand(entry) === null && !used.has(offset) && normalize(content) === normalize(sent.text)) return evidence;
       }
       continue;
     }
@@ -599,7 +636,7 @@ export function commandOutcome(paneId: string, sent: CommandSend, observation: O
       && now - observation.settledSince >= 2000) state = "terminal-required";
     else if (observation.waitingSince !== undefined && now - observation.waitingSince >= 2000) state = "terminal-required";
   }
-  const preview = sent.screen !== "" && now < until && observation.screen !== undefined && observation.screen !== sent.screen
+  const preview = state !== "result-observed" && sent.screen !== "" && now < until && observation.screen !== undefined && observation.screen !== sent.screen
     ? observation.screen.replace(ANSI_RE, "").slice(-2000) : undefined;
   const changed = previous?.state !== state || previous.preview !== preview || previous.catalog_changed !== catalogChanged;
   return {

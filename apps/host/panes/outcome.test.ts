@@ -109,6 +109,63 @@ describe("evidence-only command outcomes", () => {
     expect(outcome(send(), { transcript: local("/context", at - 10) }).state).toBe("accepted");
     expect(outcome(send(), { transcript: local("/context").split("\n")[1] }).state).toBe("accepted");
   });
+  it("confirms Claude user-typed local-command-stdout (e.g. /goal <condition>) and clears unconfirmed preview", () => {
+    const sent = { ...send("/goal finish the task", "claude", [row("goal")]), screen: "before-goal" };
+    const transcript = [
+      { type: "user", uuid: "u-echo", timestamp: new Date(at + 10).toISOString(),
+        message: { role: "user", content: "<command-name>/goal</command-name>\n<command-message>goal</command-message>\n<command-args>finish the task</command-args>" } },
+      { type: "user", uuid: "u-out", parentUuid: "u-echo", timestamp: new Date(at + 11).toISOString(),
+        message: { role: "user", content: "<local-command-stdout>Goal set: finish the task</local-command-stdout>" } },
+    ].map((entry) => JSON.stringify(entry)).join("\n");
+    const resolved = outcome(sent, { transcript, screen: "after-goal" });
+    expect(resolved).toMatchObject({ state: "result-observed", evidence: [{ kind: "transcript" }] });
+    expect(resolved.preview).toBeUndefined();
+    const otherEcho = [
+      { type: "user", uuid: "u-other", timestamp: new Date(at + 10).toISOString(),
+        message: { role: "user", content: "<command-name>/other</command-name>\n<command-message>other</command-message>" } },
+      { type: "user", uuid: "u-out", parentUuid: "u-other", timestamp: new Date(at + 11).toISOString(),
+        message: { role: "user", content: "<local-command-stdout>Done</local-command-stdout>" } },
+    ].map((entry) => JSON.stringify(entry)).join("\n");
+    expect(outcome(sent, { transcript: otherEcho, screen: "after-goal" }).state).toBe("accepted");
+  });
+  it("confirms Claude slash skill expansion (isMeta child of skill echo) and ignores caveats or unrelated meta rows", () => {
+    const skill: SlashCommand = { ...row("meet-report"), source: "skill" };
+    const sent = { ...send("/meet-report notes.txt", "claude", [skill]), screen: "before-skill" };
+    const echo = {
+      type: "user", uuid: "s-echo", timestamp: new Date(at + 10).toISOString(),
+      message: { role: "user", content: "<command-message>meet-report</command-message>\n<command-name>/meet-report</command-name>\n<command-args>notes.txt</command-args>" },
+    };
+    const expandedBlocks = {
+      type: "user", isMeta: true, uuid: "s-meta", parentUuid: "s-echo", timestamp: new Date(at + 10).toISOString(),
+      message: { role: "user", content: [{ type: "text", text: "Base directory for this skill: /home/user/.claude/skills/meet-report\n\n# Meet Report" }] },
+    };
+    const expandedString = {
+      type: "user", isMeta: true, uuid: "s-meta-2", parentUuid: "s-echo", timestamp: new Date(at + 11).toISOString(),
+      message: { role: "user", content: "(Re-invocation of /meet-report — instructions already loaded)" },
+    };
+    for (const meta of [expandedBlocks, expandedString]) {
+      const resolved = outcome(sent, { transcript: [echo, meta].map((e) => JSON.stringify(e)).join("\n"), screen: "after-skill" });
+      expect(resolved).toMatchObject({ state: "result-observed", evidence: [{ kind: "transcript" }] });
+      expect(resolved.preview).toBeUndefined();
+    }
+    const caveat = { type: "user", isMeta: true, uuid: "s-cav", parentUuid: "s-echo", timestamp: new Date(at + 11).toISOString(),
+      message: { role: "user", content: "<local-command-caveat>Caveat: local command</local-command-caveat>" } };
+    const reminder = { type: "user", isMeta: true, uuid: "s-rem", parentUuid: "s-echo", timestamp: new Date(at + 11).toISOString(),
+      message: { role: "user", content: "<system-reminder>Hook reminder</system-reminder>" } };
+    const crossSession = { type: "user", isMeta: true, uuid: "s-x", parentUuid: "s-echo", timestamp: new Date(at + 11).toISOString(),
+      message: { role: "user", content: "Another Claude session sent a message:\n<cross-session-message from=\"a\">hi</cross-session-message>" } };
+    const unparented = { type: "user", isMeta: true, uuid: "s-u", timestamp: new Date(at + 11).toISOString(),
+      message: { role: "user", content: "Base directory for this skill: /x" } };
+    const indirect = [
+      echo,
+      { type: "assistant", uuid: "s-asst", parentUuid: "s-echo", timestamp: new Date(at + 11).toISOString() },
+      { type: "user", isMeta: true, uuid: "s-img", parentUuid: "s-asst", timestamp: new Date(at + 12).toISOString(),
+        message: { role: "user", content: "[Image: original 2560x1440]" } },
+    ];
+    for (const bad of [[echo, caveat], [echo, reminder], [echo, crossSession], [echo, unparented], indirect]) {
+      expect(outcome(sent, { transcript: bad.map((e) => JSON.stringify(e)).join("\n") }).state).toBe("accepted");
+    }
+  });
   it("gives identical sends disjoint evidence windows", () => {
     const first = send();
     const second = { ...send(), id: "send-2", at: at + 100 };
