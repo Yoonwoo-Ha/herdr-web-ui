@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import * as fsSync from "node:fs";
 import * as fsPromises from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
@@ -9,6 +10,7 @@ import * as claudeStore from "./claude-store.ts";
 import { claudeAttachArgs } from "./claude-argv.ts";
 import { AmbiguousClaudeStore, claudeAttachedJob, claudeAttachSession, claudeForegroundSession, claudeJobSession, claudeProcessSession, claudeStoreKey, configDirInPsLine, isClaudeProcess, processClaudeConfigDir } from "./claude-sessions.ts";
 import * as claudeSessions from "./claude-sessions.ts";
+import { ConversationReadPending } from "../common/conversation-shared.ts";
 import { procStartTime } from "../../platform/darwin-process.ts";
 import type { ProcessRow } from "../../platform/windows-processes.ts";
 
@@ -1098,6 +1100,222 @@ describe("CLAUDE_CONFIG_DIR", () => {
       ownership.mockRestore(); forgetClaudeSessions();
       rmSync(home, { recursive: true, force: true });
     }
+  });
+
+  it.skipIf(process.platform === "win32").each(["directory", "link"])("reads a store whose root is a mounted volume root owns (%s)", async (kind) => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "ovis-claude-volume-")));
+    const paneHome = join(home, "pane-home");
+    const store = join(paneHome, ".claude");
+    const volume = kind === "link" ? join(home, "volume") : store;
+    const cwd = join(home, "project");
+    const projects = join(store, "projects");
+    const folder = join(projects, claudeProjectDir(cwd));
+    const transcript = join(folder, `${SESSION}.jsonl`);
+    mkdirSync(paneHome);
+    mkdirSync(volume);
+    if (kind === "link") symlinkSync(volume, store, "dir");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(transcript, '{"type":"user"}\n');
+    const own = process.getuid!();
+    const owners = new Map<string, number>();
+    const original = fsPromises.lstat;
+    const ownership = spyOn(fsPromises, "lstat").mockImplementation((async (path: string, options?: unknown) => {
+      const info = await Reflect.apply(original, fsPromises, [path, options]);
+      const uid = owners.get(path);
+      if (uid !== undefined) info.uid = typeof info.uid === "bigint" ? BigInt(uid) : uid;
+      return info;
+    }) as typeof original);
+    const child = Bun.spawn([process.execPath, "-e", "process.stdin.resume(); console.log('ready')"], {
+      env: { PATH: process.env["PATH"] ?? "", HOME: paneHome }, stdin: "pipe", stdout: "pipe",
+    });
+    try {
+      await child.stdout.getReader().read();
+      owners.set(volume, 0);
+      expect(await claudeTranscriptFile(paneHome, SESSION, [cwd], store)).toBe(transcript);
+      expect(await processClaudeConfigDir(child.pid, [], home)).toBe(store);
+      // another user's root is still refused
+      owners.set(volume, own + 1);
+      forgetClaudeSessions();
+      expect(await claudeTranscriptFile(paneHome, SESSION, [cwd], store)).toBeNull();
+      expect(await processClaudeConfigDir(child.pid, [], home)).toBe(join(home, ".claude"));
+      // and beneath root's directory everything must be the user's own
+      owners.set(volume, 0);
+      for (const beneath of [projects, folder, transcript]) {
+        owners.set(beneath, own + 1);
+        forgetClaudeSessions();
+        expect(await claudeTranscriptFile(paneHome, SESSION, [cwd], store)).toBeNull();
+        owners.delete(beneath);
+      }
+    } finally {
+      child.kill(); await child.exited;
+      ownership.mockRestore(); forgetClaudeSessions();
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  // the session the process's PID record names, in place of the hook's, is taken only where the store's checks take a
+  // transcript: one beneath a folder they always refuse is no conversation, as for the lookup by the hook's session,
+  // never one whose read stays pending for good
+  it.skipIf(process.platform === "win32")("takes no foreground session from a folder of root's beneath root's store", async () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "ovis-claude-foreground-")));
+    const store = join(home, ".claude");
+    const cwd = join(home, "project");
+    const projects = join(store, "projects");
+    const folder = join(projects, claudeProjectDir(cwd));
+    const LIVE = "11111111-2222-4333-8444-555555555555";
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, `${LIVE}.jsonl`), '{"type":"user"}\n');
+    const owners = new Map<string, number>([[store, 0], [projects, 0]]);
+    const original = fsPromises.lstat;
+    const ownership = spyOn(fsPromises, "lstat").mockImplementation((async (path: string, options?: unknown) => {
+      const info = await Reflect.apply(original, fsPromises, [path, options]);
+      const uid = owners.get(path);
+      if (uid !== undefined) info.uid = typeof info.uid === "bigint" ? BigInt(uid) : uid;
+      return info;
+    }) as typeof original);
+    try {
+      expect(await claudeTranscriptFile(home, LIVE, [cwd], store)).toBeNull();
+      // the foreground's selection, and the live session in place of a report with no transcript
+      for (const evidence of [{ selected: LIVE }, LIVE]) {
+        forgetClaudeSessions();
+        expect(await claudeTranscriptFile(home, SESSION, [cwd], store, evidence)).toBeNull();
+      }
+    } finally {
+      ownership.mockRestore(); forgetClaudeSessions();
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  // another user who can write to the store's root can rename a checked folder away and put a link in its place
+  describe.skipIf(process.platform === "win32")("a store folder swapped between its check and the open", () => {
+    const JOB = "8e9f0a1b";
+    let home: string, store: string, outside: string;
+    let opened: ReturnType<typeof spyOn<typeof fsPromises, "open">> | undefined;
+    const original = fsPromises.open;
+    beforeEach(() => {
+      home = realpathSync(mkdtempSync(join(tmpdir(), "ovis-claude-swap-")));
+      store = join(home, ".claude");
+      outside = join(home, "outside");
+      mkdirSync(store);
+      mkdirSync(outside);
+    });
+    afterEach(() => { opened?.mockRestore(); opened = undefined; rmSync(home, { recursive: true, force: true }); });
+    /** Around each open of `path`, up to `times`: `before` it, and `after` it. */
+    const around = (path: string, times: number, before: () => void, after: () => void) => {
+      opened = spyOn(fsPromises, "open").mockImplementation((async (...args: Parameters<typeof original>) => {
+        if (args[0] !== path || times-- <= 0) return Reflect.apply(original, fsPromises, args);
+        before();
+        try { return await Reflect.apply(original, fsPromises, args); } finally { after(); }
+      }) as typeof original);
+    };
+    const swap = (folder: string) => ({
+      out: () => { renameSync(join(store, folder), join(home, "aside")); symlinkSync(join(outside, folder), join(store, folder), "dir"); },
+      back: () => { rmSync(join(store, folder)); renameSync(join(home, "aside"), join(store, folder)); },
+    });
+    const job = (root: string, sessionId: string) => {
+      mkdirSync(join(root, "jobs", JOB), { recursive: true });
+      const path = join(root, "jobs", JOB, "state.json");
+      writeFileSync(path, JSON.stringify({ sessionId }));
+      return path;
+    };
+    const OTHER = "11111111-2222-4333-8444-555555555555";
+
+    it("reads no record through a link left in the folder's place", async () => {
+      const path = job(store, SESSION);
+      job(outside, OTHER);
+      around(path, 1, swap("jobs").out, () => {});
+      expect(await claudeJobSession(store, JOB)).toBeNull();
+    });
+
+    it("reads the checked record, not the one behind a link put back before the next look", async () => {
+      const path = job(store, SESSION);
+      job(outside, OTHER);
+      const { out, back } = swap("jobs");
+      around(path, 1, out, back);
+      expect(await claudeJobSession(store, JOB)).toBe(SESSION);
+      opened!.mockRestore();
+      around(path, Infinity, out, back);
+      expect(await claudeJobSession(store, JOB)).toBeNull();
+    });
+
+    it("reads a record Claude replaces while it is opened", async () => {
+      const path = job(store, SESSION);
+      around(path, 1, () => {}, () => {
+        writeFileSync(`${path}.tmp`, JSON.stringify({ sessionId: OTHER }));
+        renameSync(`${path}.tmp`, path);
+      });
+      expect(await claudeJobSession(store, JOB)).toBe(OTHER);
+    });
+
+    it("proves no transcript reached through a link", async () => {
+      const cwd = join(home, "project");
+      const transcript = (root: string) => {
+        const folder = join(root, "projects", claudeProjectDir(cwd));
+        mkdirSync(folder, { recursive: true });
+        const path = join(folder, `${SESSION}.jsonl`);
+        writeFileSync(path, '{"type":"user"}\n');
+        return path;
+      };
+      const path = transcript(store);
+      transcript(outside);
+      const { dev, ino } = statSync(path, { bigint: true });
+      const { out, back } = swap("projects");
+      around(path, 1, out, back);
+      const proofs = new Map<string, string>();
+      expect(await claudeTranscriptFile(home, SESSION, [cwd], store, null, proofs)).toBe(path);
+      expect(proofs.get(path)).toBe(`${dev}:${ino}`);
+      // a link left there names no path either: with no proof, the chat's reader would follow it
+      opened!.mockRestore();
+      around(path, 1, out, () => {});
+      await expect(claudeTranscriptFile(home, SESSION, [cwd], store)).rejects.toBeInstanceOf(ConversationReadPending);
+    });
+
+    // a volume root may let the user through without listing it (0711): the open by path needs only search
+    // permission on each folder, and so must the folders held to prove it. Root reads any folder: not as root
+    it.skipIf((process.platform !== "linux" && process.platform !== "darwin") || process.getuid?.() === 0)("proves a transcript under folders it may search but not list", async () => {
+      const cwd = join(home, "project");
+      const folder = join(store, "projects", claudeProjectDir(cwd));
+      mkdirSync(folder, { recursive: true });
+      const path = join(folder, `${SESSION}.jsonl`);
+      writeFileSync(path, '{"type":"user"}\n');
+      const { dev, ino } = statSync(path, { bigint: true });
+      const searchOnly = [store, join(store, "projects"), folder];
+      for (const dir of searchOnly) chmodSync(dir, 0o311);
+      try {
+        const proofs = new Map<string, string>();
+        expect(await claudeTranscriptFile(home, SESSION, [cwd], store, null, proofs)).toBe(path);
+        expect(proofs.get(path)).toBe(`${dev}:${ino}`);
+      } finally { for (const dir of searchOnly) chmodSync(dir, 0o755); }
+    });
+
+    // Linux walks the held folders through /proc/self/fd (held-open.ts): where procfs gives no such link, nothing
+    // can be walked, and a lookup that stayed pending for good would lose every conversation the store holds
+    it.skipIf(process.platform !== "linux")("reads a transcript as before where procfs gives no descriptor links", async () => {
+      const cwd = join(home, "project");
+      const folder = join(store, "projects", claudeProjectDir(cwd));
+      mkdirSync(folder, { recursive: true });
+      const path = join(folder, `${SESSION}.jsonl`);
+      writeFileSync(path, '{"type":"user"}\n');
+      const { dev, ino } = statSync(path, { bigint: true });
+      const noProc = (target: unknown) => typeof target === "string" && target.startsWith("/proc/self/fd/");
+      const gone = () => Object.assign(new Error("no procfs"), { code: "ENOENT" });
+      const [readlink, open] = [fsSync.readlinkSync, fsSync.openSync];
+      const links = spyOn(fsSync, "readlinkSync").mockImplementation(((...args: Parameters<typeof readlink>) => {
+        if (noProc(args[0])) throw gone();
+        return Reflect.apply(readlink, fsSync, args);
+      }) as typeof readlink);
+      const opens = spyOn(fsSync, "openSync").mockImplementation(((...args: Parameters<typeof open>) => {
+        if (noProc(args[0])) throw gone();
+        return Reflect.apply(open, fsSync, args);
+      }) as typeof open);
+      // Bun answers realpath through /proc/self/fd too
+      const real = spyOn(fsPromises, "realpath").mockRejectedValue(gone());
+      try {
+        const proofs = new Map<string, string>();
+        expect(await claudeTranscriptFile(home, SESSION, [cwd], store, null, proofs)).toBe(path);
+        expect(proofs.get(path)).toBe(`${dev}:${ino}`);
+      } finally { links.mockRestore(); opens.mockRestore(); real.mockRestore(); }
+    });
   });
 });
 

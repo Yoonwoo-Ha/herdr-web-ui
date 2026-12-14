@@ -5,10 +5,11 @@
  */
 
 import { constants, type Dirent, lstatSync } from "node:fs";
-import { lstat, open, readFile, readdir, readlink, realpath, stat } from "node:fs/promises";
+import { type FileHandle, lstat, open, readFile, readdir, readlink, realpath, stat } from "node:fs/promises";
 import nodePath, { basename, dirname, isAbsolute, join, normalize, type PlatformPath } from "node:path";
 import { directoryKey, withoutVerbatimPrefix } from "../../platform/directory-key.ts";
 import { darwinProcess } from "../../platform/darwin-process.ts";
+import { type Held, heldWalkable, openHeldDirectory } from "../../platform/held-open.ts";
 import { recentProcessTable } from "../common/agent-processes.ts";
 import { processAlive, processStartUpperBoundAsync } from "../../platform/process-start.ts";
 import { psEnvironmentLine } from "../../platform/process-env.ts";
@@ -270,11 +271,16 @@ async function ownedClaudeDirectory(path: string): Promise<boolean> {
   return info.isDirectory() && ownUid(info.uid);
 }
 
-/** The store root may be the user's own link to their own directory, kept in dotfiles (#4866). */
+/**
+ * The store root may be the user's own link to their own directory, kept in dotfiles (#4866), and the directory
+ * may be root's: a volume mounted at ~/.claude in a container keeps root as its owner. Root is trusted, as in
+ * trustedClaudeHomeAncestors; everything beneath the root must still be the user's own.
+ */
 async function ownedClaudeStore(path: string): Promise<boolean> {
   const info = await lstat(path);
-  if (!info.isSymbolicLink()) return info.isDirectory() && ownUid(info.uid);
-  return ownUid(info.uid) && await ownedClaudeDirectory(await realpath(path));
+  if (info.isSymbolicLink() && !ownUid(info.uid)) return false;
+  const root = info.isSymbolicLink() ? await lstat(await realpath(path)) : info;
+  return root.isDirectory() && (root.uid === 0 || ownUid(root.uid));
 }
 
 async function trustedClaudeHomeAncestors(home: string): Promise<boolean> {
@@ -301,6 +307,66 @@ export async function ownedClaudeFile(path: string): Promise<boolean> {
   }
   const info = await lstat(path);
   return info.isFile() && ownUid(info.uid);
+}
+
+/**
+ * Whether the entry `path` names, reached from its store's root through directories each held open (held-open.ts)
+ * and checked as ownedClaudeFile checks them, is the file `identity`. True with no `.claude` above it, and on
+ * Windows, where no owner is checked either.
+ */
+async function heldInStore(path: string, identity: string): Promise<boolean> {
+  if (process.platform !== "linux" && process.platform !== "darwin") return true;
+  const folders: string[] = [];
+  let root = dirname(path);
+  for (; basename(root) !== ".claude"; root = dirname(root)) {
+    if (dirname(root) === root) return true;
+    folders.unshift(basename(root));
+  }
+  const held: Held[] = [];
+  try {
+    // walked as the open by path walked it, a folder it may search but not list (a volume's 0711 root) passed. Only
+    // the user's link is resolved, as ownedClaudeStore resolves it: Bun's realpath asks more than the walk (Linux's
+    // /proc/self/fd, and on macOS a folder it may read)
+    const named = (await lstat(root)).isSymbolicLink() ? await realpath(root) : root;
+    let at = openHeldDirectory(named, true);
+    held.push(at);
+    const owner = at.stat().uid!;
+    if (owner !== 0n && !ownUid(owner)) return false;
+    // where nothing can be walked (Linux with no procfs) the file stands as its checks by path found it, as before
+    // the walk, rather than no lookup ever ending
+    if (!heldWalkable(at)) return true;
+    for (const folder of folders) {
+      held.push(at = at.open(folder, "directory"));
+      if (!ownUid(at.stat().uid!)) return false;
+    }
+    held.push(at = at.open(basename(path), "file"));
+    return at.stat().identity === identity;
+  } catch {
+    return false; // a folder replaced or gone since its check
+  } finally { for (const one of held) one.close(); }
+}
+
+const OPEN_TRIES = 3;
+
+/**
+ * A file ownedClaudeFile accepts, opened; null for any other. Non-blocking and no symlinks: a FIFO or a link in
+ * its place must not hang the read. Another user who can write to the store's root could swap a folder for a link
+ * between the check and the open, so the file opened must be the one held directories lead to. Claude replacing
+ * the file just then looks the same, so it is looked at again.
+ */
+export async function openClaudeFile(path: string): Promise<FileHandle | null> {
+  for (let tries = 0; tries < OPEN_TRIES; tries++) {
+    if (!await ownedClaudeFile(path)) return null;
+    const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+    let kept = false;
+    try {
+      const info = await file.stat({ bigint: true });
+      if (!info.isFile() || !ownUid(info.uid)) return null;
+      kept = await heldInStore(path, `${info.dev}:${info.ino}`);
+      if (kept) return file;
+    } finally { if (!kept) await file.close(); }
+  }
+  return null;
 }
 
 /**
@@ -398,16 +464,14 @@ type RecordGuard = (unchanged: () => boolean) => void;
 
 /**
  * A small file Claude Code keeps (a PID record, a job's state), or null when it is no regular file or
- * holds more than `max` bytes. Non-blocking and no symlinks: a FIFO or a link in its place must not
- * hang the read. The cap holds on the read itself, which a file growing after its stat cannot pass.
+ * holds more than `max` bytes (openClaudeFile). The cap holds on the read itself, which a file growing
+ * after its stat cannot pass.
  */
 export async function readSmallFile(path: string, max: number, capture?: RecordGuard): Promise<string | null> {
-  const unsafe = () => Object.assign(new Error("Unverified Claude record"), { code: "EACCES" });
-  if (!await ownedClaudeFile(path)) throw unsafe();
-  const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+  const file = await openClaudeFile(path);
+  if (file === null) throw Object.assign(new Error("Unverified Claude record"), { code: "EACCES" });
   try {
     const info = await file.stat({ bigint: true });
-    if (!info.isFile() || !ownUid(info.uid)) throw unsafe();
     if (capture) capture(() => {
       try {
         const now = lstatSync(path, { bigint: true });

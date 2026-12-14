@@ -15,8 +15,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { constants } from "node:fs";
-import { lstat, open, readFile, readdir, readlink, stat } from "node:fs/promises";
+import { lstat, readFile, readdir, readlink, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { darwinProcess } from "../../platform/darwin-process.ts";
@@ -27,8 +26,8 @@ import { descendantProcesses, type ProcessRow } from "../../platform/windows-pro
 import { userHome } from "../../../../packages/protocol/user-home.ts";
 import { claudeAttachArgs, isClaudeCliScript, isNodeExecutable } from "./claude-argv.ts";
 import { transcriptContinuation } from "./claude-transcript-owner.ts";
-import { ConversationUnavailable } from "../common/conversation-shared.ts";
-import { absent, AmbiguousClaudeStore, attachClientJob, attachedJobs, claudeProcessRecord, claudeProcessSession, claudeStoreKey, defaultClaudeConfigDir, environSource, isClaudeExecutable, isClaudeProcess, knownClaudeStores, MAX_JOB_STATE_BYTES, overrideSource, ownedClaudeFile, ownUid, processClaudeConfigDir, processDirs, processRead, readSmallFile, recordState, SESSION_ID, type ClaudeSource, type SourceRead } from "./claude-sessions.ts";
+import { ConversationReadPending, ConversationUnavailable } from "../common/conversation-shared.ts";
+import { absent, AmbiguousClaudeStore, attachClientJob, attachedJobs, claudeProcessRecord, claudeProcessSession, claudeStoreKey, defaultClaudeConfigDir, environSource, isClaudeExecutable, isClaudeProcess, knownClaudeStores, MAX_JOB_STATE_BYTES, openClaudeFile, overrideSource, ownedClaudeFile, processClaudeConfigDir, processDirs, processRead, readSmallFile, recordState, SESSION_ID, type ClaudeSource, type SourceRead } from "./claude-sessions.ts";
 
 const MAX_PROJECT_NAME = 200;
 
@@ -350,12 +349,11 @@ const CONTINUED_TAIL_BYTES = 64 * 1024;
 
 async function transcriptTail(path: string): Promise<{ text: string; identity: string } | null> {
   try {
-    if (!await ownedClaudeFile(path)) return null;
-    // no links and no blocking: a FIFO in its place must not hold the lookup (as branchedFrom)
-    const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+    const file = await openClaudeFile(path);
+    // the lookup had just accepted it: without a proof its reader would open whatever the path names by then
+    if (file === null) throw new ConversationReadPending();
     try {
       const info = await file.stat({ bigint: true });
-      if (!info.isFile() || !ownUid(info.uid)) return null;
       const size = Number(info.size);
       const start = Math.max(0, size - CONTINUED_TAIL_BYTES);
       const buffer = Buffer.alloc(size - start);
@@ -365,7 +363,8 @@ async function transcriptTail(path: string): Promise<{ text: string; identity: s
     } finally {
       await file.close();
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof ConversationReadPending) throw error;
     return null;
   }
 }
@@ -438,12 +437,11 @@ const headDigest = (bytes: Uint8Array): string => createHash("sha256").update(by
 async function branchedFrom(path: string): Promise<string | null> {
   let file;
   try {
-    if (!await ownedClaudeFile(path)) return null;
-    file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+    file = await openClaudeFile(path);
   } catch { return null; }
+  if (file === null) return null;
   try {
     const info = await file.stat();
-    if (!info.isFile() || !ownUid(info.uid)) return null;
     const known = branchParents.get(path);
     if (known && known.dev === info.dev && known.ino === info.ino && info.size >= known.length) {
       const head = Buffer.alloc(known.length);
@@ -493,11 +491,10 @@ export function forgetClaudeSessionFile(path: string): void {
 
 /** The last `max` bytes of a Claude record, read as readSmallFile reads one. */
 async function readClaudeFileTail(path: string, max: number): Promise<string> {
-  if (!await ownedClaudeFile(path)) throw Object.assign(new Error("Unverified Claude record"), { code: "EACCES" });
-  const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+  const file = await openClaudeFile(path);
+  if (file === null) throw Object.assign(new Error("Unverified Claude record"), { code: "EACCES" });
   try {
     const info = await file.stat();
-    if (!info.isFile() || !ownUid(info.uid)) throw Object.assign(new Error("Unverified Claude record"), { code: "EACCES" });
     const start = Math.max(0, info.size - max);
     const bytes = Buffer.alloc(info.size - start);
     let length = 0;
@@ -723,12 +720,11 @@ const ENTRYPOINT_TAIL_BYTES = 256 * 1024;
 async function lastEntrypoint(path: string): Promise<string | null> {
   let file;
   try {
-    if (!await ownedClaudeFile(path)) return null;
-    file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+    file = await openClaudeFile(path);
   } catch { return null; }
+  if (file === null) return null;
   try {
     const info = await file.stat();
-    if (!info.isFile() || !ownUid(info.uid)) return null;
     const length = Math.min(info.size, ENTRYPOINT_TAIL_BYTES);
     const bytes = Buffer.alloc(length);
     let read = 0;
@@ -781,10 +777,9 @@ async function ownSessionInstead(
 async function ownTranscript(folders: readonly string[], live: string): Promise<string | null> {
   for (const folder of folders) {
     const candidate = join(folder, `${live}.jsonl`);
-    // a regular file of its own, not a link to something else
-    try { if ((await lstat(candidate)).isFile()) return candidate; } catch (error) {
-      if (!absent(error)) throw error;
-    }
+    // a regular file of its own, not a link to something else, in folders the store's checks take (ownedClaudeFile):
+    // its reads (transcriptTail) answer a file they refuse as pending, and that one would be refused on every read
+    if (await isFile(candidate)) return candidate;
   }
   return null;
 }
