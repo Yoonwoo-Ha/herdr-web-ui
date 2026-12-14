@@ -438,7 +438,7 @@ jobs:
           echo "Draft PR detected, skipping the herdr-core live contract"
           exit 0
       - name: Cache hc
-        if: needs.changes.outputs.draft != 'true' && !inputs.hosted_only
+        if: needs.changes.outputs.draft != 'true' && runner.environment != 'self-hosted' && !inputs.hosted_only
         id: hc-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -449,7 +449,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/hc-archives"
-          curl -fsSL --retry 3 "https://releases.herdr.dev/core/$HC_VERSION/herdr-core-linux-x86_64.tar.gz" -o "$RUNNER_TEMP/hc-archives/$HC_VERSION.tar.gz"
+          if [ -r "/opt/hc-archives/$HC_VERSION.tar.gz" ]; then
+            cp "/opt/hc-archives/$HC_VERSION.tar.gz" "$RUNNER_TEMP/hc-archives/$HC_VERSION.tar.gz"
+          else
+            curl -fsSL --retry 3 "https://releases.herdr.dev/core/$HC_VERSION/herdr-core-linux-x86_64.tar.gz" -o "$RUNNER_TEMP/hc-archives/$HC_VERSION.tar.gz"
+          fi
       - name: Verify and unpack hc
         if: needs.changes.outputs.draft != 'true'
         run: |
@@ -461,51 +465,95 @@ jobs:
         if: needs.changes.outputs.draft != 'true'
       - name: hc client against a real hc
         if: needs.changes.outputs.draft != 'true'
+        env:
+          HC_LIVE_WORKERS: ${{ runner.environment == 'self-hosted' && '6' || '2' }}
         run: |
           set -euo pipefail
-          # one file per line: a new live test file is added by adding its line. Every test file that reads
+          # one file per line, longest first: a new live test file is added by adding its line. Every test file that reads
           # OVIS_TEST_HC_BIN is named in this job, or it skips in CI without a word (the hc-live-files guard test)
           files=(
-            ./apps/cli/plugin-tui.contract.test.ts
-            ./apps/tui/entry.contract.test.ts
-            ./apps/host/herdr-core/live.test.ts
-            ./packages/hc/socket-transport.live.test.ts
+            ./apps/tui/testing/with-core-signals.live.test.ts
+            ./apps/tui/testing/with-core-live.contract.test.ts
+            ./apps/desktop/linux/before-remove.live.test.ts
             ./packages/hc/core.fake.live.test.ts
-            ./apps/host/agents/resume-report.live.test.ts
-            ./apps/host/herdr-core/terminal-env.contract.test.ts
-            ./apps/host/herdr-core/attach-session.contract.test.ts
-            ./apps/host/herdr-core/core-lock.live.test.ts
-            ./apps/host/herdr-core/runtime-owner.contract.test.ts
-            ./apps/desktop/src/children.contract.test.ts
-            ./apps/tui/testing/with-core.contract.test.ts
-            ./apps/tui/core/link.live.test.ts
-            ./apps/tui/core/pane.live.test.ts
-            ./apps/tui/core/layout.live.test.ts
-            ./apps/tui/display.live.test.ts
             ./apps/tui/loop.live.test.ts
             ./apps/tui/fidelity.live.test.ts
+            ./apps/tui/entry.contract.test.ts
+            ./apps/cli/plugin-tui.contract.test.ts
+            ./apps/host/herdr-core/core-lock.live.test.ts
+            ./apps/host/herdr-core/attach-session.contract.test.ts
+            ./apps/desktop/src/coreSession.live.test.ts
+            ./apps/host/herdr-core/live.test.ts
+            ./apps/host/agents/resume-report.live.test.ts
+            ./apps/host/herdr-core/terminal-env.contract.test.ts
             ./apps/tui/coexist.live.test.ts
             ./apps/tui/view/mouse.live.test.ts
-            ./apps/desktop/linux/before-remove.live.test.ts
-            ./apps/desktop/src/coreSession.live.test.ts
+            ./apps/host/herdr-core/runtime-owner.contract.test.ts
+            ./apps/desktop/src/children.contract.test.ts
+            ./apps/tui/core/pane.live.test.ts
+            ./apps/tui/display.live.test.ts
+            ./packages/hc/socket-transport.live.test.ts
+            ./apps/tui/core/link.live.test.ts
+            ./apps/tui/core/layout.live.test.ts
           )
           # these read herdr's session as well: the test herdr's own isolated session (the test-herdr preload), never the browser scripts'
           herdr_files=(
             ./apps/host/services/machines/runtime-move-service.contract.test.ts
           )
-          # a failed file is named at the end, and every file still runs and tells its time
-          failed=()
           export OVIS_TEST_HC_BIN="$RUNNER_TEMP/hc/$HC_VERSION/herdr-core"
           "$OVIS_TEST_HC_BIN" --version | grep -Fx "hc $HC_VERSION"
-          for file in "${files[@]}"; do
-            started=$SECONDS
-            bun test "$file" || failed+=("hc $HC_VERSION $file")
-            echo "hc $HC_VERSION $file: $((SECONDS - started)) s"
-          done
+          # Run files in parallel (each spawns its own isolated hc socket/folder) and herdr_files concurrently on its
+          # isolated herdr session; every file still runs, prints its log & time, and failed files are named at the end.
+          logs="$RUNNER_TEMP/hc-logs-$HC_VERSION"
+          rm -rf "$logs" && mkdir -p "$logs"
+          run_one() {
+            local idx="$1" mode="$2" file="$3" started=$SECONDS status=0
+            if [ "$mode" = herdr ]; then
+              HERDR_TEST_MODE=integration HERDR_TEST_SESSION=ovis-hc-live bun test "$file" >"$logs/$idx.log" 2>&1 || status=$?
+            else
+              bun test "$file" >"$logs/$idx.log" 2>&1 || status=$?
+            fi
+            printf '%s %s %s\n' "$status" "$((SECONDS - started))" "$file" >"$logs/$idx.meta"
+          }
+          idx=0
+          worker_pids=()
           for file in "${herdr_files[@]}"; do
-            started=$SECONDS
-            HERDR_TEST_MODE=integration HERDR_TEST_SESSION=ovis-hc-live bun test "$file" || failed+=("hc $HC_VERSION $file")
-            echo "hc $HC_VERSION $file: $((SECONDS - started)) s"
+            run_one "$idx" herdr "$file" &
+            idx=$((idx + 1))
+          done
+          for file in "${files[@]}"; do
+            while [ "${#worker_pids[@]}" -ge "$HC_LIVE_WORKERS" ]; do
+              done_pid=""
+              wait -n -p done_pid "${worker_pids[@]}" || true
+              next_pids=()
+              for pid in "${worker_pids[@]}"; do
+                if [ -n "${done_pid:-}" ]; then
+                  [ "$pid" = "$done_pid" ] || next_pids+=("$pid")
+                elif kill -0 "$pid" 2>/dev/null; then
+                  next_pids+=("$pid")
+                fi
+              done
+              worker_pids=("${next_pids[@]}")
+            done
+            run_one "$idx" plain "$file" &
+            worker_pids+=("$!")
+            idx=$((idx + 1))
+          done
+          wait || true
+          failed=()
+          for (( i = 0; i < idx; i++ )); do
+            if [ -r "$logs/$i.meta" ]; then
+              read -r status elapsed file <"$logs/$i.meta"
+            else
+              status=1 elapsed=0 file="slot-$i (missing meta)"
+            fi
+            if [ "$status" != 0 ]; then
+              echo "::group::FAILED hc $HC_VERSION $file (${elapsed}s)"
+              [ -r "$logs/$i.log" ] && cat "$logs/$i.log"
+              echo "::endgroup::"
+              failed+=("hc $HC_VERSION $file")
+            fi
+            echo "hc $HC_VERSION $file: ${elapsed} s"
           done
           if [ "${#failed[@]}" -gt 0 ]; then printf 'failed: %s\n' "${failed[@]}"; exit 1; fi
   fast:
@@ -569,10 +617,12 @@ jobs:
       - id: upgrade-fixtures
         name: Fetch the pinned upgrade fixtures
         run: |
-          git fetch --no-tags --depth=1 origin refs/tags/v0.5.6:refs/tags/v0.5.6 refs/tags/v0.5.7:refs/tags/v0.5.7 refs/tags/v0.5.4:refs/tags/v0.5.4 refs/tags/v0.5.9:refs/tags/v0.5.9
           # scripts/tag-tree.ts RELAY_COMPAT_TAGS: packages/mux/relay-channel.compat-tags.test.ts runs here; v0.5.10 and
           # v0.5.16 hold the two generations of the repair checker scripts/pty-sidecar.test.ts runs
-          git fetch --no-tags --depth=1 origin refs/tags/v0.5.16:refs/tags/v0.5.16 refs/tags/v0.5.0:refs/tags/v0.5.0 refs/tags/v0.5.10:refs/tags/v0.5.10
+          refs=(refs/tags/v0.5.6:refs/tags/v0.5.6 refs/tags/v0.5.7:refs/tags/v0.5.7 refs/tags/v0.5.4:refs/tags/v0.5.4 refs/tags/v0.5.9:refs/tags/v0.5.9 refs/tags/v0.5.16:refs/tags/v0.5.16 refs/tags/v0.5.0:refs/tags/v0.5.0 refs/tags/v0.5.10:refs/tags/v0.5.10)
+          if [ ! -d /cache/git/repo.git ] || ! git fetch --no-tags --depth=1 /cache/git/repo.git "${refs[@]}"; then
+            git fetch --no-tags --depth=1 origin "${refs[@]}"
+          fi
           git cat-file -e 'c482ad601132ebb80c0013f9d9063d474eac96c1^{commit}'
           git cat-file -e 'acab7685663bebc0ce2e93c75b4e3c4048d9f0bb^{commit}'
       - name: Pinned actionlint
@@ -649,9 +699,11 @@ jobs:
       - name: Fetch the pinned upgrade fixtures
         if: needs.changes.outputs.draft != 'true'
         run: |
-          git fetch --no-tags --depth=1 origin refs/tags/v0.5.6:refs/tags/v0.5.6 refs/tags/v0.5.7:refs/tags/v0.5.7
           # scripts/tag-tree.ts RELAY_COMPAT_TAGS: apps/host/relay/compat-tags.contract.test.ts runs here
-          git fetch --no-tags --depth=1 origin refs/tags/v0.5.16:refs/tags/v0.5.16 refs/tags/v0.5.0:refs/tags/v0.5.0 refs/tags/v0.5.10:refs/tags/v0.5.10
+          refs=(refs/tags/v0.5.6:refs/tags/v0.5.6 refs/tags/v0.5.7:refs/tags/v0.5.7 refs/tags/v0.5.16:refs/tags/v0.5.16 refs/tags/v0.5.0:refs/tags/v0.5.0 refs/tags/v0.5.10:refs/tags/v0.5.10)
+          if [ ! -d /cache/git/repo.git ] || ! git fetch --no-tags --depth=1 /cache/git/repo.git "${refs[@]}"; then
+            git fetch --no-tags --depth=1 origin "${refs[@]}"
+          fi
           git cat-file -e 'c482ad601132ebb80c0013f9d9063d474eac96c1^{commit}'
           git cat-file -e 'acab7685663bebc0ce2e93c75b4e3c4048d9f0bb^{commit}'
       - name: Install tmux for hosted integration tests

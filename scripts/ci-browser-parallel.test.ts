@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { processStart } from "./check.ts";
 import { parseLaneLog } from "./ci-flakes.ts";
-import { givenDemoBuild, importClosure, prepareClient, buildShell, demoOnlyScripts, programName, processName, failureSite, longestFirst, quarantineNote, quarantineStatus, scriptTimeoutSeconds, serialBrowserScripts, shardScripts, stopReport, stopRun } from "./ci-browser-parallel.ts";
+import { givenDemoBuild, importClosure, needsDemoBuild, needsShellBuild, prepareClient, buildShell, demoOnlyScripts, programName, processName, failureSite, longestFirst, quarantineNote, quarantineStatus, scriptTimeoutSeconds, serialBrowserScripts, shardScripts, stopReport, stopRun } from "./ci-browser-parallel.ts";
 import { QUARANTINE, QUARANTINE_MAX_DAYS } from "./ci-browser-quarantine.ts";
 import type { StopIo } from "./ci-browser-parallel.ts";
 
@@ -750,6 +750,23 @@ describe("the scripts a change to the server alone leaves out", () => {
     await expect(buildShell([process.execPath, "-e", "process.exit(0)"])).resolves.toBeUndefined();
     await expect(buildShell([process.execPath, "-e", "console.log('shell-out'); console.error('shell-err'); process.exit(2)"]))
       .rejects.toThrow(/Hosted shell build failed:\s*shell-out\s*shell-err/);
+  });
+
+  it("skips hosted shell and demo builds when no selected script uses them, and falls back conservatively on unresolved script imports", () => {
+    expect(needsShellBuild(["scripts/ui-regression.ts", "scripts/file-viewer-regression.ts"])).toBe(false);
+    expect(needsShellBuild(["scripts/relay-e2e-regression.ts"])).toBe(true);
+    expect(needsShellBuild(["scripts/relay-shell-browser-qa.ts"])).toBe(true);
+    expect(needsDemoBuild(["scripts/ui-regression.ts", "scripts/ui-contexts-terminal-regression.ts"])).toBe(false);
+    expect(needsDemoBuild(["scripts/alignment-demo-regression.ts"])).toBe(true);
+    const dir = mkdtempSync(join(tmpdir(), "needs-build-"));
+    try {
+      mkdirSync(join(dir, "scripts"), { recursive: true });
+      writeFileSync(join(dir, "scripts", "dynamic.ts"), "export async function load(name: string) { return import(name); }\n");
+      expect(needsShellBuild(["scripts/dynamic.ts"], dir)).toBe(true);
+      expect(needsDemoBuild(["scripts/dynamic.ts"], dir)).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

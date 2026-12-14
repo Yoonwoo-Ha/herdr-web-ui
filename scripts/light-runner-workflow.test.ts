@@ -247,7 +247,7 @@ describe("ci.yml's hosted_only input", () => {
         if (step.uses?.startsWith("actions/cache")) {
           const condition = /^(.+) && !inputs\.hosted_only$/.exec(step.if ?? "");
           expect(condition, `${id}: ${step.uses} skipped under hosted_only`).not.toBeNull();
-          expect([id, condition![1]]).toEqual([id, id === "herdr-core-live" ? "needs.changes.outputs.draft != 'true'" : "needs.changes.outputs.draft != 'true' && runner.environment != 'self-hosted'"]);
+          expect([id, condition![1]]).toEqual([id, "needs.changes.outputs.draft != 'true' && runner.environment != 'self-hosted'"]);
           for (const context of ownRuns) expect(evaluateValue(step.if, context, true)).toBe(evaluateValue(condition![1], context, true));
           for (const context of ownRuns) expect(evaluateValue(step.if, called(context), true)).toBe(false);
         }
@@ -281,7 +281,7 @@ describe("ci.yml's hosted_only input", () => {
       cache("rust-pty-host", "save"),
       runner("herdr-core-live", "ubuntu-24.04", HC_LIVE),
       cache("herdr-core-live", "restore"),
-      "jobs.herdr-core-live.steps.hc-cache.if: needs.changes.outputs.draft != 'true' && !inputs.hosted_only",
+      "jobs.herdr-core-live.steps.hc-cache.if: needs.changes.outputs.draft != 'true' && runner.environment != 'self-hosted' && !inputs.hosted_only",
       runner("fast", "ubuntu-24.04", ROUTED_FAST),
       cache("fast", "save"),
       runner("integration", "ubuntu-24.04", ROUTED_INTEGRATION),
