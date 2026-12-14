@@ -226,7 +226,9 @@ async function withScenario(browser: Awaited<ReturnType<typeof chromium.launch>>
     assert.equal(await fixtureValue(page, "calls.deleteAttempts"), 0, `${scenario.theme} Remove PC… sends no DELETE`);
     assert.ok((await dialog.textContent() ?? "").includes(REMOVE_EXPLANATION), `${scenario.theme} the dialog says what removal affects`);
     const confirm = dialog.getByRole("button", { name: CONFIRM_LABEL, exact: true });
-    assert.equal(await confirm.getAttribute("class"), "btn btn-danger", `${scenario.theme} the dialog's Remove PC is danger styled`);
+    const confirmClass = await confirm.getAttribute("class") ?? "";
+    assert.match(confirmClass, /\bbtn\b/, `${scenario.theme} the dialog's Remove PC has the button class`);
+    assert.match(confirmClass, /\bbtn-danger\b/, `${scenario.theme} the dialog's Remove PC is danger styled`);
     await capture(dialog, scenario, "confirm");
     await checkDangerPresentation(page, scenario.theme, "confirm", confirm);
     await checkEveryPalette(confirm, scenario.theme);
@@ -260,7 +262,9 @@ async function withScenario(browser: Awaited<ReturnType<typeof chromium.launch>>
     await confirm.click();
     await page.waitForFunction(() => (window as unknown as { machineControlsFixture: { calls: { deleteAttempts: number } } }).machineControlsFixture.calls.deleteAttempts === 1);
     assert.equal(await confirm.isDisabled(), true, `${scenario.theme} confirmation stays disabled while DELETE is held`);
-    assert.equal(await confirm.getAttribute("class"), "btn btn-danger", `${scenario.theme} the pending confirmation keeps its danger class`);
+    const pendingConfirmClass = await confirm.getAttribute("class") ?? "";
+    assert.match(pendingConfirmClass, /\bbtn\b/, `${scenario.theme} the pending confirmation keeps its button class`);
+    assert.match(pendingConfirmClass, /\bbtn-danger\b/, `${scenario.theme} the pending confirmation keeps its danger class`);
     await confirm.evaluate((button) => {
       button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
       button.dispatchEvent(new MouseEvent("click", { bubbles: true }));

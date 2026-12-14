@@ -358,7 +358,7 @@ describe("DESIGN.md", () => {
     // a changed span pattern must not quietly turn this test off
     expect(references.length).toBeGreaterThan(300);
     // CSS keywords and ordinary prose words must not pass as classes
-    for (const nonClass of ["display", "flex", "color", "solid", "transparent", "undefined", "function"]) {
+    for (const nonClass of ["display", "color", "solid", "transparent", "undefined", "function", "margin"]) {
       expect(classes.has(nonClass)).toBe(false);
     }
   });
@@ -526,8 +526,38 @@ describe("polls that pause while the page is hidden", () => {
   });
 });
 
-const SURFACE = /(?<![[\w-])aria-modal=|<dialog\b|(?<![[\w-])role="(?:dialog|alertdialog|menu|listbox)"|<(?:AlertDialog|Dialog|Menu)\.Popup\b/;
+const SURFACE = /(?<![[\w-])aria-modal=|<dialog\b|(?<![[\w-])role="(?:dialog|alertdialog|menu|listbox)"|(?<!\w)<(?:AlertDialog|Dialog|Menu)\.Popup(?![.\w-])|<UiDialog\b/;
 const TAKES_PART = /\b(?:usePhoneSheetBack|useSheetHistory|recordSettings)\(/;
+
+/** Opening `<UiDialog ...>` JSX tags in `code`, tracking `{...}` braces and quotes so `=>` inside props does not end the tag. */
+function uiDialogTags(code: string): string[] {
+  const tags: string[] = [];
+  for (const match of code.matchAll(/<UiDialog\b/g)) {
+    let depth = 0;
+    let quote = "";
+    let end = match.index + match[0].length;
+    for (; end < code.length; end += 1) {
+      const char = code[end]!;
+      if (quote !== "") {
+        if (char === "\\") { end += 1; continue; }
+        if (char === quote) quote = "";
+        continue;
+      }
+      if (char === "\"" || char === "'" || char === "`") quote = char;
+      else if (char === "{") depth += 1;
+      else if (char === "}") depth = Math.max(0, depth - 1);
+      else if (char === ">" && depth === 0) { end += 1; break; }
+    }
+    tags.push(code.slice(match.index, end));
+  }
+  return tags;
+}
+
+function takesPartInBack(code: string): boolean {
+  if (TAKES_PART.test(code)) return true;
+  const dialogs = uiDialogTags(code);
+  return dialogs.length > 0 && dialogs.every((tag) => !/\bmanageBack\s*=\s*\{\s*false\s*\}/.test(tag));
+}
 
 function declarations(source: string): Array<{ name: string; code: string }> {
   const code = stripComments(source);
@@ -551,7 +581,7 @@ describe("surfaces over the app", () => {
     [`${web}/components/LazySurface.tsx#ModalFallback`]: "it stands in for a dialog that claims Back itself (LazyFilesHost in the opening commit, the loaded dialog on mount); an entry of its own would be left over once that dialog mounts",
   };
   const surfaces = under([web], "**/*.tsx").filter((name) => !/\.test\./.test(name))
-    .flatMap((file) => declarations(read(file)).filter(({ code }) => SURFACE.test(code)).map(({ name, code }) => ({ id: `${file}#${name}`, takesPart: TAKES_PART.test(code) })));
+    .flatMap((file) => declarations(read(file)).filter(({ code }) => SURFACE.test(code)).map(({ name, code }) => ({ id: `${file}#${name}`, takesPart: takesPartInBack(code) })));
 
   it("take part in Back", () => {
     const kinds = [`${web}/App.tsx#App`, `${web}/components/ConfirmDialog.tsx#ConfirmDialog`, `${web}/components/MachineDialog.tsx#MachineDialog`, `${web}/components/RowMenu.tsx#RowMenu`, `${web}/components/AgentPicker.tsx#AgentPicker`];
@@ -571,7 +601,13 @@ describe("surfaces over the app", () => {
   it("tells a surface from a selector that names one", () => {
     const found = (code: string): boolean => SURFACE.test(stripComments(code));
     expect(found("<div role=\"dialog\" aria-modal=\"true\">")).toBe(true);
+    expect(found("<UiDialog open onClose={onClose}>")).toBe(true);
+    expect(found("<Dialog.Popup className=\"modal\">")).toBe(true);
+    expect(found("Omit<Dialog.Popup.Props, \"className\">")).toBe(false);
     expect(found("node.closest('[role=\"dialog\"], [aria-modal=\"true\"]')")).toBe(false);
+    expect(takesPartInBack("<UiDialog open onClose={onClose} finalFocus={() => !done.current}>ok</UiDialog>")).toBe(true);
+    expect(takesPartInBack("<UiDialog open onClose={onClose} finalFocus={() => !done.current} manageBack={false}>ok</UiDialog>")).toBe(false);
+    expect(takesPartInBack("usePhoneSheetBack(onClose); return <UiDialog open onClose={onClose} manageBack={false}>ok</UiDialog>;")).toBe(true);
     expect(declarations("const menu = <div role=\"menu\" />;\nexport function A() { return menu; }\nfunction b() {}\nexport const C = forwardRef(function C() { return null; });").map(({ name, code }) => [name, SURFACE.test(code)])).toEqual([["(module)", true], ["A", false], ["b", false], ["C", false]]);
   });
 });

@@ -328,7 +328,7 @@ describe("the pane canvas on a PC the Herdr app lays out", () => {
     }
     return bodies;
   }
-  const asking = () => document.querySelectorAll('[class="modal confirm-dialog"]');
+  const asking = () => document.querySelectorAll(".modal.confirm-dialog");
 
   it("ends each split pane's title with Close pane, Zoom pane just left of it, zoomed or not", async () => {
     await draw(TUI);

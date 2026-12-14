@@ -1,0 +1,96 @@
+import { Field as BaseField } from "@base-ui/react/field";
+import type { ComponentPropsWithRef } from "react";
+import { cn } from "./cn.ts";
+
+export interface FieldProps extends Omit<BaseField.Root.Props, "className"> {
+  className?: string | undefined;
+}
+
+export function Field({ className, ...props }: FieldProps) {
+  return <BaseField.Root className={cn("field flex flex-col gap-1 mb-4", className)} {...props} />;
+}
+
+export interface FieldLabelProps extends Omit<BaseField.Label.Props, "className"> {
+  className?: string | undefined;
+}
+
+export function FieldLabel({ className, ...props }: FieldLabelProps) {
+  return <BaseField.Label className={cn("field-label text-xs font-medium text-text-dim", className)} {...props} />;
+}
+
+export interface FieldHintProps extends Omit<BaseField.Description.Props, "className"> {
+  className?: string | undefined;
+}
+
+export function FieldHint({ className, ...props }: FieldHintProps) {
+  return <BaseField.Description className={cn("field-hint text-xs text-text-dim", className)} {...props} />;
+}
+
+export interface FieldErrorProps extends Omit<BaseField.Error.Props, "className"> {
+  className?: string | undefined;
+}
+
+export function FieldError({ className, ...props }: FieldErrorProps) {
+  return <BaseField.Error className={cn("text-xs text-status-blocked", className)} {...props} />;
+}
+
+const CONTROL_BASE =
+  "min-h-[var(--pointer-target)] h-[var(--control-h)] px-3 rounded-md border border-border-input bg-input text-text-strong font-[inherit] text-[var(--field-fs)] data-[armed]:text-[max(var(--fs-input),var(--field-fs))] focus-visible:outline-[var(--ring)] focus-visible:outline-offset-[var(--ring-offset)]";
+
+export type InputProps = ComponentPropsWithRef<"input">;
+
+export function Input({
+  className,
+  id,
+  name,
+  value,
+  defaultValue,
+  disabled,
+  autoFocus,
+  "aria-describedby": ariaDescribedBy,
+  ref,
+  ...props
+}: InputProps) {
+  return (
+    <BaseField.Control
+      id={id}
+      name={name}
+      value={value}
+      defaultValue={defaultValue}
+      disabled={disabled}
+      autoFocus={autoFocus}
+      aria-describedby={ariaDescribedBy}
+      className={cn("input", CONTROL_BASE, className)}
+      render={<input ref={ref} {...props} />}
+    />
+  );
+}
+
+export type SelectProps = ComponentPropsWithRef<"select">;
+
+export function Select({
+  className,
+  id,
+  name,
+  value,
+  defaultValue,
+  disabled,
+  autoFocus,
+  "aria-describedby": ariaDescribedBy,
+  ref,
+  ...props
+}: SelectProps) {
+  return (
+    <BaseField.Control
+      id={id}
+      name={name}
+      value={value}
+      defaultValue={defaultValue}
+      disabled={disabled}
+      autoFocus={autoFocus}
+      aria-describedby={ariaDescribedBy}
+      className={cn("select", CONTROL_BASE, className)}
+      render={<select ref={ref} {...props} />}
+    />
+  );
+}

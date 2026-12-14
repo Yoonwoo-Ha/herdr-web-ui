@@ -77,6 +77,7 @@
     "web-push": "3.6.7"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
     "@types/bun": "1.4.5",
     "@types/markdown-it": "14.2.0",
     "@types/react": "19.3.3",
@@ -88,6 +89,7 @@
     "oxlint": "1.97.0",
     "oxlint-tsgolint": "7.0.2009",
     "playwright-core": "1.65.2",
+    "tailwindcss": "4.3.5",
     "typescript": "7.0.2",
     "typescript-api": "npm:typescript@6.0.3",
     "vite": "8.4.1"

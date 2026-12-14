@@ -1,0 +1,116 @@
+/*
+ * Tailwind v4 entry stylesheet for Ovis.
+ *
+ * Cascade order: legacy CSS (wrapped at build time by apps/web/vite.config.ts) sits below
+ * components and utilities so Tailwind utilities override legacy rules without !important.
+ * Preflight is intentionally omitted while legacy shell rules live in styles.css.
+ * Every token below references an existing :root custom property in styles.css.
+ */
+@layer theme, base, legacy, components, utilities;
+
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+@custom-variant light (&:where([data-theme="light"], [data-theme="light"] *));
+@custom-variant compact (&:where([data-density="compact"], [data-density="compact"] *));
+@custom-variant hover-fine (@media (hover: hover));
+
+@theme inline reference {
+  /* Surfaces */
+  --color-bg: var(--bg);
+  --color-panel: var(--bg-panel);
+  --color-elevated: var(--bg-elevated);
+  --color-hover: var(--bg-hover);
+  --color-input: var(--bg-input);
+  --color-nav: var(--bg-nav);
+  --color-surface-canvas: var(--surface-canvas);
+  --color-surface-chrome: var(--surface-chrome);
+  --color-surface-card: var(--surface-card);
+  --color-surface-raised: var(--surface-raised);
+  --color-surface-overlay: var(--surface-overlay);
+  --color-scrim: var(--scrim);
+
+  /* Borders */
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-border-hairline: var(--border-hairline);
+  --color-border-hairline-active: var(--border-hairline-active);
+  --color-border-input: var(--border-input);
+  --color-border-contrast: var(--border-contrast);
+
+  /* Text */
+  --color-text: var(--text);
+  --color-text-dim: var(--text-dim);
+  --color-text-strong: var(--text-strong);
+
+  /* Accent, primary, danger, notice */
+  --color-accent: var(--accent);
+  --color-accent-tint: var(--accent-tint);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-text: var(--primary-text);
+  --color-primary-tint: var(--primary-tint);
+  --color-danger-tint: var(--danger-tint);
+  --color-danger-text: var(--danger-text);
+  --color-notice: var(--notice);
+  --color-notice-tint: var(--notice-tint);
+
+  /* Status */
+  --color-status-idle: var(--status-idle);
+  --color-status-working: var(--status-working);
+  --color-status-blocked: var(--status-blocked);
+  --color-status-done: var(--status-done);
+  --color-status-working-tint: var(--status-working-tint);
+  --color-status-blocked-tint: var(--status-blocked-tint);
+  --color-status-done-tint: var(--status-done-tint);
+  --color-status-reconnecting: var(--status-reconnecting);
+  --color-status-marker-idle: var(--status-marker-idle);
+  --color-status-ink: var(--status-ink);
+
+  /* Typography */
+  --font-sans: var(--font-ui);
+  --font-ui: var(--font-ui);
+  --font-mono: var(--font-mono);
+
+  --text-2xs: var(--fs-2xs);
+  --text-xs: var(--fs-xs);
+  --text-sm: var(--fs-sm);
+  --text-md: var(--fs-md);
+  --text-base: var(--fs-md);
+  --text-chat: var(--fs-chat);
+  --text-lg: var(--fs-lg);
+  --text-xl: var(--fs-xl);
+  --text-display: var(--fs-display);
+  --text-title: var(--fs-title);
+  --text-pairing: var(--fs-pairing);
+  --text-meta: var(--fs-meta);
+  --text-reading: var(--fs-reading);
+  --text-dense-row: var(--fs-dense-row);
+  --text-section-title: var(--fs-section-title);
+  --text-h3: var(--fs-h3);
+  --text-h2: var(--fs-h2);
+  --text-h1: var(--fs-h1);
+
+  /* Radii */
+  --radius-xs: var(--radius-xs);
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-cta: var(--radius-cta);
+  --radius-lg: var(--radius-lg);
+  --radius-xl: var(--radius-xl);
+  --radius-2xl: var(--radius-2xl);
+  --radius-pill: var(--radius-pill);
+
+  /* Shadows */
+  --shadow-drawer: var(--shadow-drawer);
+  --shadow-pop: var(--shadow-pop);
+  --shadow-card: var(--shadow-card);
+  --shadow-menu: var(--shadow-menu);
+  --shadow-thumb: var(--shadow-thumb);
+
+  /* Easing */
+  --ease-out: var(--ease-out);
+  --ease-spring: var(--ease-spring);
+  --ease-pulse: var(--ease-pulse);
+}

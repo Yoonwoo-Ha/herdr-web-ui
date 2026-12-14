@@ -3,6 +3,7 @@ import { serviceWorkerBuild } from "../../scripts/service-worker-build.ts";
 import { pdfjsAssets } from "../../scripts/pdfjs-assets.ts";
 import { themeBootstrapBuild } from "../../scripts/theme-bootstrap-build.ts";
 import { defineConfig, type Plugin } from "vite";
+import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
@@ -41,11 +42,33 @@ const buildRevision: Plugin = {
   },
 };
 
+// Wrap legacy client CSS in `@layer legacy` at transform time so Tailwind v4 utilities
+// (`@layer utilities`) override legacy rules cleanly while keeping styles.css untouched on disk
+// for generate-themes.ts, conventions.test.ts and styles.test.ts.
+function legacyCssLayer(): Plugin {
+  return {
+    name: "ovis-legacy-css-layer",
+    enforce: "pre",
+    transform(code, id) {
+      const [filePath, query] = id.split("?");
+      if (!filePath || !filePath.endsWith(".css")) return null;
+      if (query !== undefined && /(?:^|&)(?:raw|url)(?:=|&|$)/.test(query)) return null;
+      const normalized = filePath.replaceAll("\\", "/");
+      if (normalized.includes("/node_modules/")) return null;
+      const match = /(?:^|\/)apps\/web\/src\/(.+\.css)$/.exec(normalized);
+      if (!match) return null;
+      const rel = match[1]!;
+      if (rel === "tailwind.css" || rel.startsWith("fonts/") || rel === "components/PaneTerminal.css") return null;
+      return { code: `@layer legacy {\n${code}\n}\n`, map: null };
+    },
+  };
+}
+
 export default defineConfig(async ({ mode }) => ({
   root: web,
   envDir: repo,
   // the theme boot script is emitted before compressedAssets and serviceWorkerBuild read the bundle
-  plugins: [react(), thirdPartyNotices, pdfjsAssets(), buildRevision, themeBootstrapBuild(), compressedAssets(), serviceWorkerBuild(mode === "shell"),
+  plugins: [legacyCssLayer(), tailwindcss(), react(), thirdPartyNotices, pdfjsAssets(), buildRevision, themeBootstrapBuild(), compressedAssets(), serviceWorkerBuild(mode === "shell"),
     ...(mode === "shell" ? [(await import("../../scripts/shell-build.ts")).shellBuild()] : [])],
   define: {
     __APP_REVISION__: JSON.stringify(revision),
