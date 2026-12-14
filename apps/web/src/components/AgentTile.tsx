@@ -67,31 +67,35 @@ export function AgentTile({ agent, has, picked = false, locked = false, machineI
   };
   const tab = step.kind === "installing" ? step.tab : null;
   const missingNote = state === "missing" && agent.state.installed === null ? t("Cannot check") : state === "missing" && agent.install === null ? t("Manual install") : null;
+  const tileBase = "setup-tile flex items-center gap-[var(--space-2)] w-full min-h-[var(--touch-target)] py-[var(--space-2)] px-[var(--space-3)] border border-border rounded-md bg-panel text-text font-[inherit] text-left";
+  const nameWrap = "setup-found-name flex flex-1 flex-wrap items-baseline gap-y-[var(--space-half)] gap-x-[var(--space-2)] min-w-0";
+  const nameInstalled = "min-w-0 text-text-strong font-semibold leading-[var(--lh-tight)] [overflow-wrap:anywhere] max-[768px]:text-sm";
+  const nameMissing = "min-w-0 text-text-dim font-medium leading-[var(--lh-tight)] [overflow-wrap:anywhere] max-[768px]:text-sm";
   return (
     <li ref={tile} onFocus={() => { focused.current = true; }} onBlur={(event) => { if (event.relatedTarget !== null) focused.current = false; }}>
       {state === "installed" ? (onPick === undefined ? (
-        <div className="setup-tile" data-agent={agent.id}>
+        <div className={tileBase} data-agent={agent.id}>
           <AgentMark agent={agent.id} size={20} />
-          <span className="setup-found-name" title={agent.name}><strong>{agent.name}</strong>{agent.state.version !== null && <span>{agent.state.version}</span>}</span>
+          <span className={nameWrap} title={agent.name}><strong className={nameInstalled}>{agent.name}</strong>{agent.state.version !== null && <span className="text-text-dim text-xs">{agent.state.version}</span>}</span>
         </div>
       ) : (
-        <button type="button" className="setup-tile" data-agent={agent.id} aria-pressed={picked} disabled={locked} onClick={() => onPick(agent.id)}>
+        <button type="button" className={`${tileBase} cursor-pointer hover:enabled:bg-hover aria-pressed:bg-accent-tint`} data-agent={agent.id} aria-pressed={picked} disabled={locked} onClick={() => onPick(agent.id)}>
           <AgentMark agent={agent.id} size={20} />
-          <span className="setup-found-name" title={agent.name}><strong>{agent.name}</strong>{agent.state.version !== null && <span>{agent.state.version}</span>}</span>
-          {picked && <Check aria-hidden="true" />}
+          <span className={nameWrap} title={agent.name}><strong className={nameInstalled}>{agent.name}</strong>{agent.state.version !== null && <span className="text-text-dim text-xs">{agent.state.version}</span>}</span>
+          {picked && <Check className="flex-none w-[var(--icon-size-md)] h-[var(--icon-size-md)] text-accent" aria-hidden="true" />}
         </button>
       )) : (
-        <div className="setup-tile" data-agent={agent.id} data-missing="" data-state={state} aria-busy={state === "installing" || undefined}>
+        <div className={tileBase} data-agent={agent.id} data-missing="" data-state={state} aria-busy={state === "installing" || undefined}>
           <AgentMark agent={agent.id} size={20} />
-          <span className="setup-found-name" title={missingNote === null ? agent.name : agent.no_install ?? agent.name}><strong>{agent.name}</strong>{missingNote !== null && <span>{missingNote}</span>}</span>
+          <span className={nameWrap} title={missingNote === null ? agent.name : agent.no_install ?? agent.name}><strong className={nameMissing}>{agent.name}</strong>{missingNote !== null && <span className="text-text-dim text-xs">{missingNote}</span>}</span>
           {(state !== "missing" || (agent.state.installed !== null && agent.install !== null)) && (
-            <button type="button" className="btn setup-tile-install"
+            <button type="button" className="btn setup-tile-install inline-flex flex-none items-center gap-[var(--space-1)] py-[var(--space-half)] px-[var(--space-2)] text-xs max-[768px]:min-w-[var(--touch-target)] max-[768px]:justify-center [&_svg]:w-[calc(var(--icon-size-sm)-var(--hairline))] [&_svg]:h-[calc(var(--icon-size-sm)-var(--hairline))]"
               aria-disabled={(state === "installing" && tab === null) || (state !== "installing" && pending) ? true : undefined}
               disabled={state !== "installing" && locked}
               aria-label={state === "installing" ? (tab === null ? t("Installing {agent}…", { agent: agent.name }) : t("Installing {agent}… Open terminal", { agent: agent.name })) : state === "missing" ? t("Install {agent}", { agent: agent.name }) : t("Try installing {agent} again", { agent: agent.name })}
               onClick={() => { if (state === "installing") { if (tab !== null) onOpenTerminal(tab.pane_id); return; } tap(); }}>
               {state === "installing" ? <LoaderCircle aria-hidden="true" className="setup-spin" /> : state === "missing" ? <Download aria-hidden="true" /> : <RotateCw aria-hidden="true" />}
-              {state !== "installing" && <span className="setup-tile-install-label">{state === "missing" ? t("Install") : t("Try again")}</span>}
+              {state !== "installing" && <span className="setup-tile-install-label max-[768px]:sr-only">{state === "missing" ? t("Install") : t("Try again")}</span>}
             </button>
           )}
         </div>

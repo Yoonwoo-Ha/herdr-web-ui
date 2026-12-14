@@ -1,5 +1,5 @@
 /** The setup guide's phone step: pairing a phone by QR code, through the relay, Wi-Fi or Tailscale, and the app store badges. */
-import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Check, Copy, ExternalLink as ExternalLinkIcon, Globe, Info, LoaderCircle, Network, RefreshCw, RotateCw, Smartphone, Wifi } from "lucide-react";
 import type { HealthAuth, PairingCode, RemoteAccess } from "../../../../packages/protocol/protocol.ts";
 import type { SecurityFacts } from "../lib/useAccess.ts";
@@ -18,6 +18,17 @@ import { copyText } from "../lib/clipboard.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
 import { failureText, RelayPairing, statusText } from "./RelayPanel.tsx";
 import { RelayOnlyWarning } from "./RelayOnlyWarning.tsx";
+import { cn } from "./ui/cn.ts";
+import { UiTabs, UiTabsList, UiTabsPanel, UiTabsTab } from "./ui/Tabs.tsx";
+
+const MUTED_CLS = "setup-muted m-0 text-text-dim text-sm";
+const ERROR_CLS = "setup-error m-0 py-[var(--space-2)] px-[var(--space-3)] rounded-md bg-danger-tint text-danger-text text-sm";
+const TEXT_CLS = "setup-text m-0 text-text text-md leading-[var(--lh-base)]";
+const PAIRED_CLS = "setup-paired inline-flex items-center gap-[var(--space-1)] text-status-done [&_svg]:w-[var(--icon-size-sm)] [&_svg]:h-[var(--icon-size-sm)]";
+const RELAY_STATE_CLS = "setup-phone-relay-state inline-flex items-center gap-[var(--space-2)] [&_svg]:w-[var(--icon-size-sm)] [&_svg]:h-[var(--icon-size-sm)]";
+const QR_ADDRESS_CLS = "setup-qr-address flex items-center gap-[var(--space-1)] min-w-0 [&_code]:[overflow-wrap:anywhere] [&_code]:text-text-strong [&_code]:font-mono [&_code]:text-sm";
+const PATH_HEAD_CLS = "setup-path-head flex items-center gap-[var(--space-2)] text-text-strong text-md font-semibold";
+const PATH_NUM_CLS = "setup-path-num inline-grid flex-none place-items-center w-5 h-5 rounded-full bg-accent-tint text-accent text-xs";
 
 const PAIRING_POLL_MS = 3000;
 
@@ -66,8 +77,8 @@ export function PhoneBox({ opening, onWithdraw, auth, security, onOpenSettings, 
   useEffect(() => { if (!stays) onWithdraw(); }, [stays]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!stays) return null;
   if (way === "wait") return (
-    <div className="setup-phone-relay">
-      <p className="setup-muted"><LoaderCircle aria-hidden="true" className="setup-spin" /></p>
+    <div className="setup-phone-relay flex flex-col items-start gap-[var(--space-3)] p-[var(--space-4)] border border-border rounded-md bg-panel [&>.setup-actions]:self-stretch [&>.setup-error]:self-stretch">
+      <p className={MUTED_CLS}><LoaderCircle aria-hidden="true" className="setup-spin" /></p>
       <button type="button" className="setup-link setup-phone-other" disabled={starting} onClick={() => setOther(true)}>{t("Use Tailscale or Wi-Fi instead")}</button>
     </div>
   );
@@ -117,20 +128,20 @@ function RelayBox({ relay, auth, closesGate, opensAll, relayOnly, onPaired, onPh
     } finally { setRelayStartOut(false); }
   };
   return (
-    <div className="setup-phone-relay">
+    <div className={cn("setup-phone-relay flex flex-col items-start [&>.setup-actions]:self-stretch [&>.setup-error]:self-stretch", tight ? "gap-[var(--space-2)] p-0 border-0 bg-transparent" : "gap-[var(--space-3)] p-[var(--space-4)] border border-border rounded-md bg-panel")}>
       {step === "off" && (
         <>
-          {!tight && <p className="setup-phone-relay-lead">{t("Reach this PC from anywhere.")}</p>}
-          {closesGate && <p className="setup-muted">{t("New browsers will then need a code.")}</p>}
+          {!tight && <p className="setup-phone-relay-lead m-0 text-text text-md leading-[var(--lh-base)]">{t("Reach this PC from anywhere.")}</p>}
+          {closesGate && <p className={MUTED_CLS}>{t("New browsers will then need a code.")}</p>}
           <div className="setup-actions">
             <button type="button" className="btn" disabled={busy} onClick={() => void start()}><Smartphone aria-hidden="true" />{t("Turn on")}</button>
           </div>
         </>
       )}
-      {step === "starting" && <p className="setup-muted setup-phone-relay-state" role="status">{status.phase === "connecting" && <LoaderCircle aria-hidden="true" className="setup-spin" />}{statusText(t, status)}</p>}
+      {step === "starting" && <p className={`${MUTED_CLS} ${RELAY_STATE_CLS}`} role="status">{status.phase === "connecting" && <LoaderCircle aria-hidden="true" className="setup-spin" />}{statusText(t, status)}</p>}
       {step === "not-started" && (
         <>
-          <p className="setup-error" role="alert">{t("Couldn't turn it on: {message}", { message: status.error ?? "" })}</p>
+          <p className={ERROR_CLS} role="alert">{t("Couldn't turn it on: {message}", { message: status.error ?? "" })}</p>
           <div className="setup-actions">
             <button type="button" className="btn" disabled={busy} onClick={() => void start()}><RotateCw aria-hidden="true" />{t("Try again")}</button>
           </div>
@@ -138,9 +149,9 @@ function RelayBox({ relay, auth, closesGate, opensAll, relayOnly, onPaired, onPh
       )}
       {step === "online" && (tight ? <TightRelayQr onPhonePaired={onPhonePaired} /> : <RelayQr onPhonePaired={onPhonePaired} />)}
       <RelayOnlyWarning opensAll={opensAll} relayOnly={relayOnly} />
-      {pairedSelf && <span className="setup-paired" role="status"><Check aria-hidden="true" />{t("This browser is connected first.")}</span>}
+      {pairedSelf && <span className={PAIRED_CLS} role="status"><Check aria-hidden="true" />{t("This browser is connected first.")}</span>}
       {/* a failed start's reason shows once, in its own line, when the relay says it did not start; any other failure (a retry's own pairing) shows here */}
-      {error !== null && (step !== "not-started" || error !== status.error) && <p className="setup-error" role="alert">{error}</p>}
+      {error !== null && (step !== "not-started" || error !== status.error) && <p className={ERROR_CLS} role="alert">{error}</p>}
       {/* not while the relay starts: its start closes the gate, which would spend the other way's pairing code */}
       {onOther !== undefined && <button type="button" className="setup-link setup-phone-other" disabled={busy} onClick={onOther}>{t("Use Tailscale or Wi-Fi instead")}</button>}
     </div>
@@ -172,8 +183,8 @@ function RelayQr({ onPhonePaired }: { onPhonePaired: (name: string) => void }) {
     return () => { live = false; window.clearInterval(poll); };
   }, [paired]); // eslint-disable-line react-hooks/exhaustive-deps
   if (paired !== null) return (
-    <p className="setup-phone-relay-state">
-      <span className="setup-paired" role="status"><Check aria-hidden="true" />{t("Paired: {name}.", { name: paired })}</span>{" "}
+    <p className={`${RELAY_STATE_CLS} m-0`}>
+      <span className={PAIRED_CLS} role="status"><Check aria-hidden="true" />{t("Paired: {name}.", { name: paired })}</span>{" "}
       <button type="button" className="setup-link" onClick={() => { setPaired(null); setRound((count) => count + 1); }}>{t("New code")}</button>
     </p>
   );
@@ -268,28 +279,28 @@ function PhoneQr({ auth, onOpenSettings, onPaired, onPhonePaired, given, large =
     return () => { live = false; window.clearTimeout(expiry); window.clearInterval(poll); };
   }, [code]); // eslint-disable-line react-hooks/exhaustive-deps
   if (large && mode === "pair-self" && !pairedHere && !agreed) return (
-    <div className="setup-method-step">
-      <p className="setup-text">{t("New browsers will then need a code.")}</p>
+    <div className="setup-method-step flex flex-col gap-[var(--space-2)]">
+      <p className={TEXT_CLS}>{t("New browsers will then need a code.")}</p>
       <div><button type="button" className="btn" onClick={() => setAgreed(true)}>{t("Show QR code")}</button></div>
     </div>
   );
-  if (!ready || typeof address !== "string") return <p className="setup-muted"><LoaderCircle aria-hidden="true" className="setup-spin" /></p>;
+  if (!ready || typeof address !== "string") return <p className={MUTED_CLS}><LoaderCircle aria-hidden="true" className="setup-spin" /></p>;
   const value = code === null ? address : `${address.replace(/\/$/, "")}/?pair=${code.code}`;
   if (large) return (
     <QrPanel value={value} label={code === null ? t("Open this address on your phone") : t("QR code that pairs a phone with code {code}", { code: code.code })} address={address}>
-      {paired !== null && <span className="setup-paired" role="status"><Check aria-hidden="true" />{t("Paired: {name}.", { name: paired })}</span>}
-      {pairedHere && <span className="setup-paired" role="status"><Check aria-hidden="true" />{t("This browser is connected first.")}</span>}
-      {failure !== null && <span className="setup-error" role="alert">{failure}</span>}
+      {paired !== null && <span className={PAIRED_CLS} role="status"><Check aria-hidden="true" />{t("Paired: {name}.", { name: paired })}</span>}
+      {pairedHere && <span className={PAIRED_CLS} role="status"><Check aria-hidden="true" />{t("This browser is connected first.")}</span>}
+      {failure !== null && <span className={ERROR_CLS} role="alert">{failure}</span>}
       {code === null && <button type="button" className="btn" aria-disabled={requesting || undefined} onClick={() => { if (requesting) return; setPaired(null); setAsking((count) => count + 1); }}><RefreshCw aria-hidden="true" />{failure !== null ? t("Try again") : t("New code")}</button>}
     </QrPanel>
   );
   return (
-    <div className="setup-phone-qr">
+    <div className="setup-phone-qr flex flex-wrap items-center gap-[var(--space-4)] p-[var(--space-4)] border border-border rounded-md bg-panel">
       <QrCode value={value} label={code === null ? t("Open this address on your phone") : t("QR code that pairs a phone with code {code}", { code: code.code })} size={136} />
-      <div className="setup-phone-qr-text">
-        {paired !== null && <span className="setup-paired" role="status"><Check aria-hidden="true" />{t("Paired: {name}.", { name: paired })}</span>}
-        {pairedHere && <span className="setup-paired" role="status"><Check aria-hidden="true" />{t("This browser is connected first.")}</span>}
-        {failure !== null && <span className="setup-error" role="alert">{failure}</span>}
+      <div className="setup-phone-qr-text flex flex-1 flex-col gap-[var(--space-1)] min-w-0 text-text-dim text-sm [&_code]:[overflow-wrap:anywhere] [&_code]:text-text-strong [&_code]:font-mono [&_strong]:text-text-strong [&_strong]:font-mono [&_strong]:tracking-[0.1em]">
+        {paired !== null && <span className={PAIRED_CLS} role="status"><Check aria-hidden="true" />{t("Paired: {name}.", { name: paired })}</span>}
+        {pairedHere && <span className={PAIRED_CLS} role="status"><Check aria-hidden="true" />{t("This browser is connected first.")}</span>}
+        {failure !== null && <span className={ERROR_CLS} role="alert">{failure}</span>}
         <span>{t("Open this address on your phone")}</span>
         <code>{address}</code>
         {code !== null ? <span>{t("Pairing code")} <strong>{code.code}</strong></span>
@@ -328,16 +339,16 @@ function QrPanel({ value, label, address, scanLine, children }: { value: string;
   const t = useT();
   const [copied, setCopied] = useState<boolean | null>(null);
   return (
-    <div className="setup-qr-panel">
+    <div className="setup-qr-panel flex items-start gap-[var(--space-4)] max-[640px]:flex-wrap [&>.qr]:flex-none">
       <QrCode value={value} label={label} size={168} />
-      <div className="setup-qr-panel-text">
-        <p className="setup-qr-scan">{scanLine ?? t("Scan with your phone's camera.")}</p>
-        <div className="setup-qr-address">
+      <div className="setup-qr-panel-text flex flex-[1_1_12em] flex-col gap-[var(--space-2)] min-w-0 text-text-dim text-sm [&_strong]:text-text-strong [&_strong]:font-mono [&_strong]:tracking-[0.1em]">
+        <p className="setup-qr-scan m-0 text-text text-md">{scanLine ?? t("Scan with your phone's camera.")}</p>
+        <div className={QR_ADDRESS_CLS}>
           <code>{address}</code>
           <button type="button" className="icon-button" aria-label={t("Copy address")} title={t("Copy address")} onClick={() => void copyText(address).then(setCopied)}><Copy aria-hidden="true" /></button>
         </div>
         {children}
-        <span className="setup-muted" role="status">{copied === true ? t("Copied") : null}</span>
+        <span className={MUTED_CLS} role="status">{copied === true ? t("Copied") : null}</span>
       </div>
     </div>
   );
@@ -349,7 +360,7 @@ function TightRelayQr({ onPhonePaired }: { onPhonePaired: (name: string) => void
   return (
     <div className={more ? "setup-relay-tight is-more" : "setup-relay-tight"}>
       <RelayQr onPhonePaired={onPhonePaired} />
-      <button type="button" className="setup-link setup-relay-more" aria-expanded={more} onClick={() => setMore(!more)}>{more ? t("Back to QR") : t("Other ways")}</button>
+      <button type="button" className="setup-link setup-relay-more mt-[var(--space-2)]" aria-expanded={more} onClick={() => setMore(!more)}>{more ? t("Back to QR") : t("Other ways")}</button>
     </div>
   );
 }
@@ -370,10 +381,11 @@ function StoreBadges({ shown, onShow }: { shown: Store | null; onShow: (store: S
   const { settings } = useSettings();
   const language = settings.language === "system" ? navigator.language : settings.language;
   return (
-    <div className="setup-stores">
+    <div className="setup-stores flex items-center gap-[var(--space-2)]">
       {(["app-store", "google-play"] as const).map((store) => (
-        <button key={store} type="button" className="setup-store" aria-pressed={shown === store} onClick={() => onShow(store)}>
-          <img src={badgeSrc(store, language)} alt={store === "app-store" ? t("Download on the App Store") : t("Get it on Google Play")} width={STORES[store].width} height={STORES[store].height} />
+        <button key={store} type="button" className="setup-store inline-flex p-[2px] border border-transparent rounded-md bg-transparent cursor-pointer aria-pressed:border-accent aria-pressed:shadow-[0_0_0_var(--hairline)_var(--accent)]" aria-pressed={shown === store} onClick={() => onShow(store)}>
+          {/* Google's badge artwork carries its own clear space: drawn taller, its badge matches the App Store's */}
+          <img className={store === "google-play" ? "block w-auto h-[46px] -my-[7px]" : "block w-auto h-8"} src={badgeSrc(store, language)} alt={store === "app-store" ? t("Download on the App Store") : t("Get it on Google Play")} width={STORES[store].width} height={STORES[store].height} />
         </button>
       ))}
     </div>
@@ -402,7 +414,7 @@ function MethodPanel({ method, shown = true, ...props }: MethodProps & { method:
   }, [shown]);
   if (method === "relay") {
     if (phoneWay(relay, inRelayShell(), props.auth) === "other") return <p className="setup-note"><Info aria-hidden="true" />{t("Not available on this PC.")}</p>;
-    if (relay.status === null) return <p className="setup-muted"><LoaderCircle aria-hidden="true" className="setup-spin" /></p>;
+    if (relay.status === null) return <p className={MUTED_CLS}><LoaderCircle aria-hidden="true" className="setup-spin" /></p>;
     const closesGate = props.security.state === "known" && props.security.summary.pairing_gate === "open" && !props.security.summary.token_configured;
     return <RelayBox key={returns} tight relay={relay} auth={props.auth} closesGate={closesGate} opensAll={props.opensAll} relayOnly={props.security.state === "known" && relayOnlyPc(props.security.summary)} onPaired={props.onPaired} onPhonePaired={props.onPhonePaired} />;
   }
@@ -423,19 +435,19 @@ function TailscaleMethod(props: MethodProps & { shown?: boolean }) {
     fetchRemoteAccess().then((answer) => { if (live) setAccess(answer); }, () => { if (live) setAccess(null); });
     return () => { live = false; };
   }, []);
-  if (access === undefined) return <p className="setup-muted"><LoaderCircle aria-hidden="true" className="setup-spin" /></p>;
+  if (access === undefined) return <p className={MUTED_CLS}><LoaderCircle aria-hidden="true" className="setup-spin" /></p>;
   // Tailscale's own address, never the page's: `shell: true` skips phonePlan's "this page itself" answer (an HTTPS page,
   // the relay app), which Settings → Phone gives and this tab must not
   const plan = phonePlan({ protocol: window.location.protocol, hostname: window.location.hostname, origin: window.location.origin, secure: window.isSecureContext, shell: true }, access);
   if (plan.kind === "here" || plan.kind === "served") return <PhoneQr given={plan.url} large shown={props.shown ?? true} auth={props.auth} onOpenSettings={props.onOpenSettings} onPaired={props.onPaired} onPhonePaired={props.onPhonePaired} />;
   if (plan.kind === "command") return (
-    <div className="setup-method-step">
-      <p className="setup-text">{t("Run this once on this PC.")}</p>
-      <div className="setup-qr-address">
+    <div className="setup-method-step flex flex-col gap-[var(--space-2)]">
+      <p className={TEXT_CLS}>{t("Run this once on this PC.")}</p>
+      <div className={QR_ADDRESS_CLS}>
         <code>{plan.command}</code>
         <button type="button" className="icon-button" aria-label={t("Copy")} title={t("Copy")} onClick={() => void copyText(plan.command).then(setCopied)}><Copy aria-hidden="true" /></button>
       </div>
-      <span className="setup-muted" role="status">{copied ? t("Copied") : null}</span>
+      <span className={MUTED_CLS} role="status">{copied ? t("Copied") : null}</span>
     </div>
   );
   return <p className="setup-note"><Info aria-hidden="true" />{plan.kind === "stopped" ? t("Tailscale isn't running.") : plan.kind === "missing" ? t("Tailscale isn't installed.") : t("Couldn't check for Tailscale.")}</p>;
@@ -473,7 +485,6 @@ export function PhonePanel(props: MethodProps) {
   const [method, setMethod] = useState<PhoneMethod>("relay");
   const [store, setStore] = useState<Store | null>(null);
   const facts = methodFacts(t);
-  const tabs = useRef<(HTMLButtonElement | null)[]>([]);
   const area = useRef<HTMLDivElement>(null);
   useShownInView(area, store ?? method);
   const [opened, setOpened] = useState<readonly PhoneMethod[]>([method]);
@@ -481,38 +492,48 @@ export function PhonePanel(props: MethodProps) {
   // while the relay starts, no other way is picked (#3962 CodeRabbit): its start could close the gate and spend that way's code
   const relayBusy = useRelayStarting();
   const pick = (next: PhoneMethod): void => { if (relayBusy && next !== method) return; setStore(null); setMethod(next); };
-  const onKey = (event: ReactKeyboardEvent, index: number): void => {
-    const next = event.key === "ArrowRight" ? (index + 1) % facts.length : event.key === "ArrowLeft" ? (index + facts.length - 1) % facts.length : null;
-    if (next === null || relayBusy) return;
-    event.preventDefault();
-    pick(facts[next]!.id);
-    tabs.current[next]?.focus();
-  };
   return (
-    <ol className="setup-path">
-      <li className="setup-path-row">
-        <span className="setup-path-head"><span className="setup-path-num" aria-hidden="true">1</span>{t("Get the app")}<span className="setup-muted setup-path-optional">{t("Optional")}</span></span>
-        <StoreBadges shown={store} onShow={setStore} />
-      </li>
-      <li>
-        <span className="setup-path-head" id="setup-path-ways"><span className="setup-path-num" aria-hidden="true">2</span>{t("Pick how to connect")}</span>
-        <div className="setup-path-tabs" role="tablist" aria-labelledby="setup-path-ways">
-          {facts.map((fact, index) => (
-            <button key={fact.id} ref={(node) => { tabs.current[index] = node; }} type="button" role="tab" aria-disabled={relayBusy && fact.id !== method ? true : undefined} id={`setup-path-tab-${fact.id}`} aria-selected={store === null && method === fact.id} aria-controls="setup-path-panel" tabIndex={method === fact.id ? 0 : -1} className="setup-path-tab" onClick={() => pick(fact.id)} onKeyDown={(event) => onKey(event, index)}>
-              {fact.icon}<span>{fact.name}</span>{fact.recommended && <span className="setup-badge">{t("Recommended")}</span>}
-            </button>
-          ))}
-        </div>
-        {store === null && <p className="setup-muted setup-path-hint">{facts.find((fact) => fact.id === method)!.when}</p>}
-      </li>
-      <li>
-        <span className="setup-path-head"><span className="setup-path-num" aria-hidden="true">3</span>{t("Scan with your phone")}</span>
-        <div id="setup-path-panel" role="tabpanel" aria-labelledby={`setup-path-tab-${method}`} className="setup-method-area" ref={area}>
-          {store !== null && <StoreQr store={store} />}
-          {/* a way once opened stays mounted while hidden: going back to it asks for no new code (one only on New code) */}
-          {opened.map((way) => <div key={way} hidden={store !== null || way !== method}><MethodPanel method={way} shown={way === method} {...props} /></div>)}
-        </div>
-      </li>
-    </ol>
+    <UiTabs
+      value={store === null ? method : null}
+      onValueChange={(next) => { if (typeof next === "string") pick(next as PhoneMethod); }}
+    >
+      <ol className="setup-path flex flex-col gap-[var(--space-5)] m-0 p-0 list-none">
+        <li className="setup-path-row flex flex-row flex-wrap items-center justify-between gap-[var(--space-2)]">
+          <span className={PATH_HEAD_CLS}><span className={PATH_NUM_CLS} aria-hidden="true">1</span>{t("Get the app")}<span className={`${MUTED_CLS} setup-path-optional font-normal`}>{t("Optional")}</span></span>
+          <StoreBadges shown={store} onShow={setStore} />
+        </li>
+        <li className="flex flex-col gap-[var(--space-2)]">
+          <span className={PATH_HEAD_CLS} id="setup-path-ways"><span className={PATH_NUM_CLS} aria-hidden="true">2</span>{t("Pick how to connect")}</span>
+          <UiTabsList aria-labelledby="setup-path-ways" className="setup-path-tabs gap-[var(--space-1)] border-b border-border max-[640px]:grid max-[640px]:grid-cols-3">
+            {facts.map((fact) => (
+              <UiTabsTab
+                key={fact.id}
+                value={fact.id}
+                id={`setup-path-tab-${fact.id}`}
+                aria-disabled={relayBusy && fact.id !== method ? true : undefined}
+                className="setup-path-tab -mb-px border-b-2 border-b-transparent aria-selected:border-b-accent aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [&_svg]:w-4 [&_svg]:h-4 max-[640px]:flex-col max-[640px]:justify-start max-[640px]:h-auto max-[640px]:px-[var(--space-1)] max-[640px]:py-[var(--space-1)] max-[640px]:text-center"
+                onKeyDown={(event) => { if (relayBusy && (event.key === "ArrowLeft" || event.key === "ArrowRight" || event.key === "Home" || event.key === "End")) event.preventDefault(); }}
+                onClick={() => { if (!relayBusy && store !== null) setStore(null); }}
+              >
+                {fact.icon}<span>{fact.name}</span>{fact.recommended && <span className="setup-badge py-0 px-[var(--space-1)] rounded-sm bg-accent-tint text-accent text-xs font-medium">{t("Recommended")}</span>}
+              </UiTabsTab>
+            ))}
+          </UiTabsList>
+          {store === null && <p className={`${MUTED_CLS} setup-path-hint`}>{facts.find((fact) => fact.id === method)!.when}</p>}
+        </li>
+        <li className="flex flex-col gap-[var(--space-2)]">
+          <span className={PATH_HEAD_CLS}><span className={PATH_NUM_CLS} aria-hidden="true">3</span>{t("Scan with your phone")}</span>
+          <div id="setup-path-panel" className="setup-method-area pt-[var(--space-3)] border-t border-border [&>.setup-muted]:m-0 [&>.setup-note]:m-0" ref={area}>
+            {store !== null && <StoreQr store={store} />}
+            {/* a way once opened stays mounted while hidden: going back to it asks for no new code (one only on New code) */}
+            {facts.map((fact) => (
+              <UiTabsPanel key={fact.id} value={fact.id} keepMounted>
+                {opened.includes(fact.id) && <MethodPanel method={fact.id} shown={method === fact.id} {...props} />}
+              </UiTabsPanel>
+            ))}
+          </div>
+        </li>
+      </ol>
+    </UiTabs>
   );
 }

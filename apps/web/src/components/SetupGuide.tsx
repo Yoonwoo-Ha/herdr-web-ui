@@ -1,3 +1,4 @@
+import { Dialog } from "@base-ui/react/dialog";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MutableRefObject, type ReactNode } from "react";
 import { ArrowRight, Bell, BellRing, Check, ChevronLeft, Circle, CircleCheck, TriangleAlert, Folder, Gauge, Info, KeyRound, LoaderCircle, Play, RotateCw, Smartphone, X } from "lucide-react";
 
@@ -23,6 +24,7 @@ import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { agentRows, checkList, foundAgents, installedHere, phoneBoxOpensFirst, openInFolder, preferredAgent, settleDelay, setupView, signedInAgents, turnsUsageOn, type CheckStatus, type GuideEvent, type GuideState, type PcCheck, type PhoneBoxOpening } from "../lib/setupGuideFlow.ts";
 import { focusInOtherModal, nativeModalOver, useFocusTrap } from "../lib/useFocusTrap.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
+import { useSheetSwipe } from "../lib/sheets.ts";
 import { browserStorage, USAGE_ARMED_KEY, usageReadAllowed } from "../lib/firstHints.ts";
 import { useOtherDevice, useSignedInUsage } from "../lib/useSetupGuide.ts";
 import { userErrorMessage, userFailure } from "../lib/userError.ts";
@@ -42,6 +44,7 @@ import { AlertsChecking, ALERTS_CHECK_GIVE_UP_MS, useLongerThan } from "./Alerts
 import { chosenTheme } from "../lib/customThemes.ts";
 import { TelemetryNotice } from "./TelemetryControls.tsx";
 import { UsageSignInDialog } from "./UsageSignInDialog.tsx";
+import { cn } from "./ui/cn.ts";
 import "./SetupGuide.css";
 import { PhoneBox, PhonePanel } from "./SetupGuidePhone.tsx";
 
@@ -127,19 +130,7 @@ export function SetupGuide(props: SetupGuideProps) {
   const view = setupView(check);
 
   const firstFocus = useRef<HTMLElement | null>(null);
-  const surface = useFocusTrap<HTMLElement>(!hidden, { initialFocus: firstFocus });
-  usePhoneSheetBack(onClose, !hidden);
-  useEffect(() => {
-    if (hidden) return;
-    const closeOnEscape = (event: KeyboardEvent): void => {
-      if (event.key !== "Escape" || event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
-      if (focusInOtherModal(surface.current) || nativeModalOver(surface.current)) return;
-      event.preventDefault();
-      onClose();
-    };
-    window.addEventListener("keydown", closeOnEscape);
-    return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [hidden, onClose, surface]);
+  const surface = useRef<HTMLDivElement | null>(null);
   const stepBefore = useRef(state.step);
   useEffect(() => {
     if (stepBefore.current === state.step) return;
@@ -157,7 +148,7 @@ export function SetupGuide(props: SetupGuideProps) {
     const inHead = active !== null && active.closest(".setup-head") !== null;
     if (!hidden && (active === null || active === document.body || !surface.current?.contains(active) || (inHead && !headHanded.current))) document.getElementById("setup-step-title")?.focus({ preventScroll: true });
     headHanded.current = true;
-  }, [view, hidden, surface]);
+  }, [view, hidden]);
 
   const notice = <TelemetryNotice inline enabled={!hidden} onOpen={props.onOpenTelemetry} />;
   let body: ReactNode;
@@ -165,42 +156,120 @@ export function SetupGuide(props: SetupGuideProps) {
   else body = <CheckStep onClose={onClose} notice={notice} firstFocus={firstFocus}>{view === "failed" ? <CheckFailed error={catalogError} onLookAgain={loadCatalog} /> : <Checking known={known} catalog={catalog} />}</CheckStep>;
 
   return (
-    <div className="modal-scrim setup-scrim" hidden={hidden}>
-      {/* stepped aside (hidden) it is no dialog: the app's checks for an open modal (typing, the drawer, Escape) must not
-          find it, as the drawer and the docked WebPanel drop theirs */}
-      <section ref={surface} className="modal setup-dialog" role={hidden ? undefined : "dialog"} aria-modal={hidden ? undefined : true} aria-labelledby={hidden ? undefined : "setup-dialog-name"} tabIndex={-1}>
-        <header className="modal-header setup-head">
-          <span className="setup-brand" id="setup-dialog-name"><OvisMark width={24} height={24} />{t("Set up Ovis")}</span>
-          {/* the steps' list sits here once the guide has more than one step */}
-          {<StepList page={page} agent={catalog !== null && agentRows(catalog, ready).some((row) => installedHere(row, ready))} />}
-          <button type="button" className="icon-button" aria-label={t("Close setup")} title={t("Close setup")} onClick={onClose}><X aria-hidden="true" /></button>
-        </header>
-        <p className="visually-hidden" role="status">{announced}</p>
-        {body}
-      </section>
-    </div>
+    <Dialog.Root
+      open
+      modal={false}
+      disablePointerDismissal
+      onOpenChange={(nextOpen, details) => {
+        if (nextOpen) return;
+        if (hidden || nativeModalOver(surface.current)) {
+          details.cancel();
+          details.allowPropagation();
+          return;
+        }
+        if (details.reason === "escape-key") {
+          const key = details.event as KeyboardEvent;
+          if (key.isComposing === true || key.keyCode === 229 || focusInOtherModal(surface.current)) {
+            details.cancel();
+            details.allowPropagation();
+            return;
+          }
+          details.event.stopPropagation();
+        }
+        onClose();
+      }}
+    >
+      <Dialog.Portal>
+        <SetupGuidePopup hidden={hidden} onClose={onClose} firstFocus={firstFocus} surfaceRef={surface}>
+          <header className="modal-header setup-head grid flex-none grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-[var(--space-4)] h-[56px] py-0 px-[var(--space-8)] max-[640px]:px-[var(--space-5)] text-text text-md">
+            <span className="setup-brand inline-flex items-center gap-[var(--space-2)] min-w-0 text-text-strong font-semibold whitespace-nowrap [&_img]:flex-none [&_img]:w-[var(--space-6)] [&_img]:h-[var(--space-6)] [&_img]:rounded-sm" id="setup-dialog-name"><OvisMark width={24} height={24} />{t("Set up Ovis")}</span>
+            {/* the steps' list sits here once the guide has more than one step */}
+            {<StepList page={page} agent={catalog !== null && agentRows(catalog, ready).some((row) => installedHere(row, ready))} />}
+            <button type="button" className="icon-button justify-self-end -me-[var(--space-2)]" aria-label={t("Close setup")} title={t("Close setup")} onClick={onClose}><X aria-hidden="true" /></button>
+          </header>
+          <p className="visually-hidden" role="status">{announced}</p>
+          {body}
+        </SetupGuidePopup>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+/** Mounted inside Dialog.Portal so useFocusTrap and useSheetSwipe run once the portal surface is in the DOM. */
+function SetupGuidePopup({ hidden, onClose, firstFocus, surfaceRef, children }: { hidden: boolean; onClose: () => void; firstFocus: FirstFocus; surfaceRef: MutableRefObject<HTMLDivElement | null>; children: ReactNode }) {
+  const trapRef = useFocusTrap<HTMLDivElement>(!hidden, { initialFocus: firstFocus });
+  useSheetSwipe(trapRef, hidden ? null : onClose);
+  usePhoneSheetBack(onClose, !hidden);
+  const setSurface = useCallback((node: HTMLDivElement | null) => {
+    trapRef.current = node;
+    surfaceRef.current = node;
+  }, [trapRef, surfaceRef]);
+  return (
+    <Dialog.Viewport
+      hidden={hidden}
+      className="modal-scrim setup-scrim fixed inset-0 z-[calc(var(--z-modal)-1)] flex items-center justify-center bg-scrim max-[640px]:items-end max-[640px]:p-0 [&[hidden]]:hidden"
+    >
+      <Dialog.Popup
+        ref={setSurface}
+        initialFocus={false}
+        finalFocus={false}
+        className="modal setup-dialog flex flex-col overflow-hidden rounded-xl border border-border bg-panel shadow-menu max-[640px]:rounded-b-none w-[min(100%,1200px)] min-[641px]:h-auto min-[641px]:min-h-[min(100%,440px)] min-[641px]:max-h-[min(100%,675px)] focus:outline-none"
+        render={(popupProps) => (
+          // stepped aside (hidden) it is no dialog: the app's checks for an open modal (typing, the drawer, Escape) must not
+          // find it, as the drawer and the docked WebPanel drop theirs
+          <section
+            {...popupProps}
+            role={hidden ? undefined : "dialog"}
+            aria-modal={hidden ? undefined : true}
+            aria-labelledby={hidden ? undefined : "setup-dialog-name"}
+          />
+        )}
+      >
+        {children}
+      </Dialog.Popup>
+    </Dialog.Viewport>
   );
 }
 
 type FirstFocus = MutableRefObject<HTMLElement | null>;
 
+const BODY_TWO_CLS =
+  "modal-body setup-body grid grid-cols-[minmax(0,5fr)_minmax(0,6fr)] max-[960px]:grid-cols-[minmax(0,1fr)] max-[960px]:gap-y-[var(--space-6)] items-start gap-x-[var(--space-8)] p-[var(--space-8)] max-[640px]:p-[var(--space-5)]";
+const BODY_SINGLE_CLS =
+  "modal-body setup-body setup-body-single grid grid-cols-[minmax(0,1fr)] items-start p-[var(--space-8)] max-[640px]:p-[var(--space-5)]";
+const MAIN_CLS = "setup-main flex flex-col gap-[var(--space-4)] min-w-0";
+const SIDE_CLS =
+  "setup-side flex flex-col gap-[var(--space-4)] min-w-0 p-[var(--space-6)] border border-border rounded-lg bg-bg";
+const FOOT_CLS =
+  "modal-footer setup-foot flex-none flex-wrap items-center min-h-[64px] py-[var(--space-3)] px-[var(--space-8)] max-[640px]:px-[var(--space-5)] [&_.btn]:inline-flex [&_.btn]:items-center [&_.btn]:gap-[var(--space-1-5)] [&_.btn_svg]:w-[var(--icon-size-sm)] [&_.btn_svg]:h-[var(--icon-size-sm)] max-[640px]:[&_.btn:not(.btn-ghost)]:min-h-[var(--touch-target)]";
+const LATER_CLS =
+  "btn btn-ghost setup-later -ms-[var(--space-3)] me-auto text-text-dim max-[640px]:flex-[1_1_100%] max-[640px]:justify-start";
+const TITLE_CLS = "m-0 text-text-strong text-title font-semibold leading-[var(--lh-tight)] text-balance focus:outline-none";
+const LEAD_CLS = "setup-lead m-0 -mt-[var(--space-2)] mb-[var(--space-2)] max-w-[34em] text-text text-lg leading-[var(--lh-base)] text-balance";
+const LABEL_CLS = "setup-label block text-text-dim text-sm";
+const TEXT_CLS = "setup-text m-0 text-text text-md leading-[var(--lh-base)]";
+const MUTED_CLS = "setup-muted m-0 text-text-dim text-sm";
+const ERROR_CLS = "setup-error m-0 py-[var(--space-2)] px-[var(--space-3)] rounded-md bg-danger-tint text-danger-text text-sm";
+const ITEM_CLS =
+  "setup-item flex items-start gap-[var(--space-2)] text-text text-md leading-[var(--lh-base)] [&>svg]:flex-none [&>svg]:w-[var(--icon-size-md)] [&>svg]:h-[var(--icon-size-md)] [&>svg]:mt-[calc((var(--fs-md)*var(--lh-base)-var(--icon-size-md))/2)] [&_.setup-link]:min-h-0 [&_.setup-link]:text-[inherit]";
+
 function StepTitle({ children, firstFocus }: { children: ReactNode; firstFocus: FirstFocus }) {
   const ref = useCallback((node: HTMLHeadingElement | null) => { firstFocus.current = node; }, [firstFocus]);
-  return <h2 ref={ref} id="setup-step-title" className="setup-title" tabIndex={-1}>{children}</h2>;
+  return <h2 ref={ref} id="setup-step-title" className={`setup-title ${TITLE_CLS}`} tabIndex={-1}>{children}</h2>;
 }
 
 function CheckStep({ onClose, notice, firstFocus, children }: { onClose: () => void; notice: ReactNode; firstFocus: FirstFocus; children: ReactNode }) {
   const t = useT();
   return (
     <>
-      <div className="modal-body setup-body setup-body-single">
-        <div className="setup-main">
+      <div className={BODY_SINGLE_CLS}>
+        <div className={MAIN_CLS}>
           {children}
           {notice}
         </div>
       </div>
-      <footer className="modal-footer setup-foot">
-        <button type="button" className="btn btn-ghost setup-later" title={t("Reopen it in Settings → Agents.")} onClick={onClose}>{t("Set up later")}</button>
+      <footer className={FOOT_CLS}>
+        <button type="button" className={LATER_CLS} title={t("Reopen it in Settings → Agents.")} onClick={onClose}>{t("Set up later")}</button>
         <button type="button" className="btn btn-primary" disabled>{t("Continue")}<ArrowRight aria-hidden="true" /></button>
       </footer>
       {/* the title lives in the children; the check's own heading takes the focus */}
@@ -228,14 +297,14 @@ function Checking({ known, catalog }: { known: readonly KnownAgent[]; catalog: r
   const lines = checkList(known, catalog);
   return (
     <>
-      <h2 id="setup-step-title" className="setup-title" tabIndex={-1}>{t("Looking for agents…")}</h2>
+      <h2 id="setup-step-title" className={`setup-title ${TITLE_CLS}`} tabIndex={-1}>{t("Looking for agents…")}</h2>
       {lines.length > 0 && (
-        <ul className="setup-check" aria-busy={catalog === null}>
+        <ul className="setup-check grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-y-[var(--space-half)] gap-x-[var(--space-4)] m-0 py-[var(--space-3)] px-[var(--space-4)] border border-border rounded-lg bg-panel list-none" aria-busy={catalog === null}>
           {lines.map((line) => (
-            <li key={line.id} data-status={line.status.kind}>
+            <li key={line.id} data-status={line.status.kind} className="flex items-center gap-[var(--space-2)] min-h-[var(--avatar-size)] text-sm">
               <AgentMark agent={line.id} size={18} />
-              <span className="setup-check-name">{line.name}</span>
-              <span className="setup-check-status">{checkLine(t, line.status)}</span>
+              <span className="setup-check-name flex-1 min-w-0 overflow-hidden text-text text-ellipsis whitespace-nowrap">{line.name}</span>
+              <span className={cn("setup-check-status inline-flex items-center gap-[var(--space-1)] whitespace-nowrap [&_svg]:w-[var(--icon-size-sm)] [&_svg]:h-[var(--icon-size-sm)]", line.status.kind === "installed" ? "text-status-done" : "text-text-dim")}>{checkLine(t, line.status)}</span>
             </li>
           ))}
         </ul>
@@ -248,8 +317,8 @@ function CheckFailed({ error, onLookAgain }: { error: string | null; onLookAgain
   const t = useT();
   return (
     <>
-      <h2 id="setup-step-title" className="setup-title" tabIndex={-1}>{t("Couldn't look for agents")}</h2>
-      {error !== null && <p className="setup-error" role="alert">{error}</p>}
+      <h2 id="setup-step-title" className={`setup-title ${TITLE_CLS}`} tabIndex={-1}>{t("Couldn't look for agents")}</h2>
+      {error !== null && <p className={ERROR_CLS} role="alert">{error}</p>}
       <div className="setup-actions">
         <button type="button" className="btn btn-primary" onClick={onLookAgain}><RotateCw aria-hidden="true" />{t("Look again")}</button>
       </div>
@@ -379,14 +448,14 @@ function Steps({ page, setPage, onEnableAlerts, notifications, settingsOpen = fa
   const alertsDone = alertsSurfaces(alerts).done;
   const alertsSummary = alertsDone === "done" && alertKinds.length > 0 ? alertKinds.join(", ") : null;
   const usageNote = signedIn !== null && signedIn.length > 0 && (settings.showUsage || usageOn) && <p className="setup-note"><Gauge aria-hidden="true" />{t("Your plan usage shows in the sidebar.")}</p>;
-  const errorLine = error !== null && <p className="setup-error" role="alert">{error}</p>;
+  const errorLine = error !== null && <p className={ERROR_CLS} role="alert">{error}</p>;
   const signInDialog = signingIn && <UsageSignInDialog request={signingIn} onOpenTerminal={(paneId) => { setSigningIn(null); onOpenTerminal(paneId); }} onSignedIn={() => setSignedHere((done) => [...done, signingIn.provider])} onClose={() => setSigningIn(null)} />;
 
   if (page === "theme") return (
     <>
       <ThemeStep firstFocus={firstFocus}>{errorLine}{notice}</ThemeStep>
-      <footer className="modal-footer setup-foot">
-        <button type="button" className="btn btn-ghost setup-later" title={t("Reopen it in Settings → Agents.")} onClick={onClose}>{t("Set up later")}</button>
+      <footer className={FOOT_CLS}>
+        <button type="button" className={LATER_CLS} title={t("Reopen it in Settings → Agents.")} onClick={onClose}>{t("Set up later")}</button>
         <button type="button" className="btn" disabled={locked} onClick={() => setPage("agent")}><ChevronLeft aria-hidden="true" />{t("Back")}</button>
         {madeWithout !== null
           ? <button type="button" className="btn btn-primary" onClick={() => void start()}><Play aria-hidden="true" />{t("Open the workspace")}</button>
@@ -397,22 +466,22 @@ function Steps({ page, setPage, onEnableAlerts, notifications, settingsOpen = fa
 
   if (page === "phone") return (
     <>
-      <div className="modal-body setup-body">
-        <div className="setup-main">
+      <div className={BODY_TWO_CLS}>
+        <div className={MAIN_CLS}>
           <StepTitle firstFocus={firstFocus}>{t("Stay in touch")}</StepTitle>
           <AlertsPicture alerts={alerts} phoneName={phoneName} />
           <AlertsHere onEnable={onEnableAlerts} notifications={notifications} alerts={alerts} uncheckable={uncheckable} failure={alertsFailure} onFailure={setAlertsFailure} />
           {errorLine}
           {notice}
         </div>
-        <aside className="setup-side setup-side-phone" aria-labelledby="setup-phone-label">
-          <span className="setup-label" id="setup-phone-label">{t("On your phone")}</span>
-          {phoneName !== null && <p className="setup-paired"><CircleCheck aria-hidden="true" />{t("{name} is connected.", { name: phoneName })}</p>}
+        <aside className="setup-side setup-side-phone flex flex-col gap-[var(--space-3)] min-w-0 p-[var(--space-5)] border border-border rounded-lg bg-bg" aria-labelledby="setup-phone-label">
+          <span className={LABEL_CLS} id="setup-phone-label">{t("On your phone")}</span>
+          {phoneName !== null && <p className="setup-paired inline-flex items-center gap-[var(--space-1)] m-0 text-status-done [&_svg]:w-[var(--icon-size-sm)] [&_svg]:h-[var(--icon-size-sm)]"><CircleCheck aria-hidden="true" />{t("{name} is connected.", { name: phoneName })}</p>}
           <PhonePanel auth={auth} security={security} opensAll={opensAll} onOpenSettings={() => onOpenSettings("environments")} onPaired={onPaired} onPhonePaired={setPairedNow} />
         </aside>
       </div>
-      <footer className="modal-footer setup-foot">
-        <button type="button" className="btn btn-ghost setup-later" title={t("Reopen it in Settings → Agents.")} onClick={onClose}>{t("Set up later")}</button>
+      <footer className={FOOT_CLS}>
+        <button type="button" className={LATER_CLS} title={t("Reopen it in Settings → Agents.")} onClick={onClose}>{t("Set up later")}</button>
         <button type="button" className="btn" disabled={locked} onClick={() => setPage("theme")}><ChevronLeft aria-hidden="true" />{t("Back")}</button>
         {madeWithout !== null
           ? <button type="button" className="btn btn-primary" onClick={() => void start()}><Play aria-hidden="true" />{t("Open the workspace")}</button>
@@ -425,25 +494,25 @@ function Steps({ page, setPage, onEnableAlerts, notifications, settingsOpen = fa
 
   if (page === "done" && chosen !== null) return (
     <>
-      <div className="modal-body setup-body setup-body-single">
-        <div className="setup-main">
+      <div className={BODY_SINGLE_CLS}>
+        <div className={MAIN_CLS}>
           <StepTitle firstFocus={firstFocus}>{t("Ovis is ready")}</StepTitle>
-          <p className="setup-lead">{folder === HOME
+          <p className={LEAD_CLS}>{folder === HOME
             ? t("{agent} starts in your home folder.", { agent: chosen.name })
             : t("{agent} starts in {folder}.", { folder, agent: chosen.name })}</p>
-          <ul className="setup-list setup-summary">
-            <li className="setup-item is-done"><CircleCheck role="img" aria-label={t("Done")} /><span className="setup-summary-row"><span className="setup-summary-name">{t("Agent")}</span><span>{version === null ? chosen.name : `${chosen.name} ${version}`}</span></span></li>
-            <li className="setup-item is-done"><CircleCheck role="img" aria-label={t("Done")} /><span className="setup-summary-row"><span className="setup-summary-name">{t("Theme")}</span><span>{themeSummary}</span></span></li>
-            <li className={phoneName !== null ? "setup-item is-done" : "setup-item"}>{phoneName !== null ? <CircleCheck role="img" aria-label={t("Done")} /> : <Circle role="img" aria-label={t("Not yet")} />}<span className="setup-summary-row"><span className="setup-summary-name">{t("Phone")}</span>
+          <ul className="setup-list setup-summary flex flex-col gap-[var(--space-3)] m-0 p-0 list-none">
+            <li className={`${ITEM_CLS} is-done [&>svg]:text-status-done`}><CircleCheck role="img" aria-label={t("Done")} /><span className="setup-summary-row flex flex-wrap gap-y-[var(--space-1)] gap-x-[var(--space-4)]"><span className="setup-summary-name min-w-[6em] text-text-dim">{t("Agent")}</span><span>{version === null ? chosen.name : `${chosen.name} ${version}`}</span></span></li>
+            <li className={`${ITEM_CLS} is-done [&>svg]:text-status-done`}><CircleCheck role="img" aria-label={t("Done")} /><span className="setup-summary-row flex flex-wrap gap-y-[var(--space-1)] gap-x-[var(--space-4)]"><span className="setup-summary-name min-w-[6em] text-text-dim">{t("Theme")}</span><span>{themeSummary}</span></span></li>
+            <li className={cn(ITEM_CLS, phoneName !== null ? "is-done [&>svg]:text-status-done" : "[&>svg]:text-text-dim")}>{phoneName !== null ? <CircleCheck role="img" aria-label={t("Done")} /> : <Circle role="img" aria-label={t("Not yet")} />}<span className="setup-summary-row flex flex-wrap gap-y-[var(--space-1)] gap-x-[var(--space-4)]"><span className="setup-summary-name min-w-[6em] text-text-dim">{t("Phone")}</span>
               {phoneName !== null ? <span>{phoneName}</span> : <span>{t("Later")} <button type="button" className="setup-link" disabled={locked} onClick={() => setPage("phone")}>{t("Connect now")}</button></span>}</span></li>
-            <li className={alertsSummary === null ? "setup-item" : "setup-item is-done"}>{alertsSummary === null ? <Circle role="img" aria-label={t("Not yet")} /> : <CircleCheck role="img" aria-label={t("Done")} />}<span className="setup-summary-row"><span className="setup-summary-name">{t("Alerts")}</span><span>{alertsSummary ?? (alertsDone === "checking" ? (uncheckable ? t("Couldn't check alerts.") : t("Checking…")) : alertsDone === "unavailable" ? t("This address can't get alerts.") : t("Alerts off"))}</span></span></li>
+            <li className={cn(ITEM_CLS, alertsSummary === null ? "[&>svg]:text-text-dim" : "is-done [&>svg]:text-status-done")}>{alertsSummary === null ? <Circle role="img" aria-label={t("Not yet")} /> : <CircleCheck role="img" aria-label={t("Done")} />}<span className="setup-summary-row flex flex-wrap gap-y-[var(--space-1)] gap-x-[var(--space-4)]"><span className="setup-summary-name min-w-[6em] text-text-dim">{t("Alerts")}</span><span>{alertsSummary ?? (alertsDone === "checking" ? (uncheckable ? t("Couldn't check alerts.") : t("Checking…")) : alertsDone === "unavailable" ? t("This address can't get alerts.") : t("Alerts off"))}</span></span></li>
           </ul>
           {usageNote}
           {errorLine}
           {notice}
         </div>
       </div>
-      <footer className="modal-footer setup-foot">
+      <footer className={FOOT_CLS}>
         <button type="button" className="btn" disabled={locked} onClick={() => setPage("phone")}><ChevronLeft aria-hidden="true" />{t("Back")}</button>
         <button type="button" className="btn btn-primary" disabled={opening} onClick={() => void start()}><Play aria-hidden="true" />{startLabel}</button>
       </footer>
@@ -452,17 +521,17 @@ function Steps({ page, setPage, onEnableAlerts, notifications, settingsOpen = fa
 
   return (
     <>
-      <div className="modal-body setup-body">
-        <div className="setup-main">
+      <div className={BODY_TWO_CLS}>
+        <div className={MAIN_CLS}>
           {installed.length > 0 ? (
             <>
               <StepTitle firstFocus={firstFocus}>{t("Pick an agent")}</StepTitle>
-              <p className="setup-lead">{t("Found on this PC.")}</p>
+              <p className={LEAD_CLS}>{t("Found on this PC.")}</p>
             </>
           ) : (
             <>
               <StepTitle firstFocus={firstFocus}>{t("Install an agent")}</StepTitle>
-              <p className="setup-lead">{t("Nothing installs until you press Install.")}</p>
+              <p className={LEAD_CLS}>{t("Nothing installs until you press Install.")}</p>
             </>
           )}
           <ul ref={tilesRef} className="setup-found" aria-label={t("Agents")}>
@@ -471,9 +540,9 @@ function Steps({ page, setPage, onEnableAlerts, notifications, settingsOpen = fa
                 onPick={setPicked} onOpenTerminal={onOpenTerminal} onRunning={onRunning} onInstalled={installedFromTile} onError={onInstallError} />
             ))}
           </ul>
-          {Object.values(installErrors).map((message) => <p key={message} className="setup-error" role="alert">{message}</p>)}
+          {Object.values(installErrors).map((message) => <p key={message} className={ERROR_CLS} role="alert">{message}</p>)}
           {((installed.length > 0 && others.length > 0 && !moreShown) || (!busy && !locked)) && (
-            <p className="setup-muted setup-again">
+            <p className={`${MUTED_CLS} setup-again flex flex-wrap items-center gap-y-[var(--space-2)] gap-x-[var(--space-6)] [&>span]:inline-flex [&>span]:items-center [&>span]:gap-[var(--space-2)]`}>
               {installed.length > 0 && others.length > 0 && !moreShown && <button type="button" className="setup-link" onClick={() => setMoreShown(true)}>{t("{count} more agents", { count: others.length })}</button>}
               {!busy && !locked && <span>{t("Installed one already?")} <button type="button" className="setup-link" onClick={onLookAgain}>{t("Look again")}</button></span>}
             </p>
@@ -481,25 +550,25 @@ function Steps({ page, setPage, onEnableAlerts, notifications, settingsOpen = fa
           {errorLine}
           {notice}
         </div>
-        <aside className="setup-side" aria-label={chosen !== null ? chosen.name : t("Agents")}>
+        <aside className={SIDE_CLS} aria-label={chosen !== null ? chosen.name : t("Agents")}>
           {chosen !== null ? (
             <>
-              <div className="setup-agent-head"><AgentMark agent={chosen.id} size={24} /><strong>{chosen.name}</strong></div>
-              <ul className="setup-list">
-                <li className="setup-item is-done"><CircleCheck aria-hidden="true" /><span>{version === null ? t("Installed") : t("Installed · v{version}", { version })}</span></li>
+              <div className="setup-agent-head flex items-center gap-[var(--space-2)] text-text-strong text-lg"><AgentMark agent={chosen.id} size={24} /><strong>{chosen.name}</strong></div>
+              <ul className="setup-list flex flex-col gap-[var(--space-3)] m-0 p-0 list-none">
+                <li className={`${ITEM_CLS} is-done [&>svg]:text-status-done`}><CircleCheck aria-hidden="true" /><span>{version === null ? t("Installed") : t("Installed · v{version}", { version })}</span></li>
                 {signInChosen && (
-                  <li className="setup-item"><KeyRound aria-hidden="true" /><span>{t("{agent} needs a sign-in.", { agent: chosen.name })}{" "}
+                  <li className={`${ITEM_CLS} [&>svg]:text-text-dim`}><KeyRound aria-hidden="true" /><span>{t("{agent} needs a sign-in.", { agent: chosen.name })}{" "}
                     <button type="button" className="setup-link" disabled={locked} onClick={() => setSigningIn({ provider: chosen.id as "claude" | "codex", default: true })}>{t("Sign in to {agent}", { agent: chosen.name })}</button></span></li>
                 )}
-                <li className="setup-item"><Folder aria-hidden="true" /><span>{folder === HOME ? t("Starts in your home folder.") : t("Starts in {folder}.", { folder })}</span></li>
+                <li className={`${ITEM_CLS} [&>svg]:text-text-dim`}><Folder aria-hidden="true" /><span>{folder === HOME ? t("Starts in your home folder.") : t("Starts in {folder}.", { folder })}</span></li>
               </ul>
               {usageNote}
             </>
           ) : (
             <>
-              <p className="setup-muted">{t("Install one to begin.")}</p>
+              <p className={MUTED_CLS}>{t("Install one to begin.")}</p>
               {/* with nothing installed there is no Done yet: the phone can be connected from here meanwhile */}
-              <span className="setup-label" id="setup-phone-label">{t("On your phone")}</span>
+              <span className={LABEL_CLS} id="setup-phone-label">{t("On your phone")}</span>
               <div className="setup-actions">
                 <button type="button" className="btn" aria-expanded={phone !== null} onClick={() => setPhone(phone === null ? "tap" : null)}><Smartphone aria-hidden="true" />{t("Connect your phone")}</button>
               </div>
@@ -508,8 +577,8 @@ function Steps({ page, setPage, onEnableAlerts, notifications, settingsOpen = fa
           )}
         </aside>
       </div>
-      <footer className="modal-footer setup-foot">
-        <button type="button" className="btn btn-ghost setup-later" title={t("Reopen it in Settings → Agents.")} onClick={onClose}>{t("Set up later")}</button>
+      <footer className={FOOT_CLS}>
+        <button type="button" className={LATER_CLS} title={t("Reopen it in Settings → Agents.")} onClick={onClose}>{t("Set up later")}</button>
         {madeWithout !== null
           ? <button type="button" className="btn btn-primary" onClick={() => void start()}><Play aria-hidden="true" />{t("Open the workspace")}</button>
           : <button type="button" className="btn btn-primary" disabled={chosen === null || locked || busy} onClick={() => { armUsage(); setPage("theme"); }}>{t("Continue")}<ArrowRight aria-hidden="true" /></button>}
@@ -530,15 +599,19 @@ function StepList({ page, agent }: { page: GuidePage; agent: boolean }) {
   const done = (step: GuidePage, index: number): boolean => index < at && (step !== "agent" || agent);
   const labels: Record<GuidePage, string> = { agent: t("Agent"), theme: t("Theme"), phone: t("Phone and alerts"), done: t("Done") };
   return (
-    <div className="setup-steps-bar">
-      <ol className="setup-steps" aria-label={t("Steps")}>
-        {pages.map((step, index) => (
-          <li key={step} className={done(step, index) ? "is-done" : index === at ? "is-current" : undefined} aria-current={index === at ? "step" : undefined}>
-            <span className="visually-hidden">{labels[step]}</span>
-          </li>
-        ))}
+    <div className="setup-steps-bar flex items-center gap-[var(--space-3)]">
+      <ol className="setup-steps flex gap-[var(--space-1)] m-0 p-0 list-none max-[640px]:sr-only" aria-label={t("Steps")}>
+        {pages.map((step, index) => {
+          const isDone = done(step, index);
+          const isCurrent = !isDone && index === at;
+          return (
+            <li key={step} className={cn("h-[3px] rounded-[2px]", isCurrent ? "is-current w-[40px] bg-text-strong" : isDone ? "is-done w-[28px] bg-text-dim" : "w-[28px] bg-border")} aria-current={index === at ? "step" : undefined}>
+              <span className="visually-hidden">{labels[step]}</span>
+            </li>
+          );
+        })}
       </ol>
-      <span className="setup-steps-count" aria-hidden="true">{at + 1} / {pages.length}</span>
+      <span className="setup-steps-count text-text-dim text-sm tabular-nums" aria-hidden="true">{at + 1} / {pages.length}</span>
     </div>
   );
 }
@@ -551,29 +624,29 @@ function ThemePreview() {
     { agent: "opencode", name: "docs-site", status: "done" },
   ] as const;
   return (
-    <div className="setup-preview" aria-hidden="true" inert>
-      <div className="setup-preview-side">
+    <div className="setup-preview grid grid-cols-[minmax(0,2fr)_minmax(0,5fr)] overflow-hidden border border-border rounded-md bg-bg text-text text-xs leading-[var(--lh-base)]" aria-hidden="true" inert>
+      <div className="setup-preview-side flex flex-col gap-[var(--space-half)] min-w-0 p-[var(--space-2)] border-r border-[var(--divider)] bg-nav">
         {rows.map((row, index) => (
-          <div key={row.name} className={index === 0 ? "setup-preview-row is-selected" : "setup-preview-row"}>
+          <div key={row.name} className={cn("setup-preview-row flex items-center gap-[var(--space-2)] min-h-[var(--bar-control-h)] pe-[var(--space-1)] ps-[var(--space-2)] rounded-sm", index === 0 ? "is-selected bg-hover text-text-strong font-[var(--fw-selected)]" : "text-text-dim")}>
             <AgentMark agent={row.agent} size={14} />
-            <span className="setup-preview-name">{row.name}</span>
+            <span className="setup-preview-name flex-auto min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">{row.name}</span>
             <span className={`badge badge-${row.status} sidebar-status`} data-status={row.status}>
               {row.status === "blocked" ? <span className="sidebar-status-mark">?</span> : <span className="sidebar-status-dot" />}
             </span>
           </div>
         ))}
       </div>
-      <div className="setup-preview-pane">
-        <div className="setup-preview-head">
-          <span className="setup-preview-title"><AgentMark agent="claude" size={14} />{t("Idempotent payments")}</span>
-          <span className="setup-preview-lens"><span className="is-on">{t("Chat")}</span><span>{t("Terminal")}</span></span>
+      <div className="setup-preview-pane flex flex-col min-w-0">
+        <div className="setup-preview-head flex items-center justify-between gap-[var(--space-2)] py-[var(--space-1)] pe-[var(--space-2)] ps-[var(--space-3)] border-b border-[var(--divider)] bg-panel">
+          <span className="setup-preview-title inline-flex items-center gap-[var(--space-1-5)] min-w-0 overflow-hidden text-text-strong font-semibold whitespace-nowrap"><AgentMark agent="claude" size={14} />{t("Idempotent payments")}</span>
+          <span className="setup-preview-lens inline-flex flex-none p-[var(--space-half)] rounded-sm bg-input text-text-dim"><span className="is-on px-[var(--space-2)] rounded-sm bg-elevated text-text-strong">{t("Chat")}</span><span className="px-[var(--space-2)] rounded-sm">{t("Terminal")}</span></span>
         </div>
-        <div className="setup-preview-chat">
-          <p className="setup-preview-user">{t("Nice. Now add a metric for replayed requests.")}</p>
-          <p>{t("Adding a counter next to the existing request metrics.")}</p>
-          <pre className="setup-preview-code"><span className="is-keyword">const</span> replays = <span className="is-function">counter</span>(<span className="is-string">"replays_total"</span>);{"\n"}replays.<span className="is-function">inc</span>({"{ route }"});</pre>
+        <div className="setup-preview-chat flex flex-auto flex-col gap-[var(--space-2)] p-[var(--space-3)]">
+          <p className="setup-preview-user m-0 self-end max-w-[88%] py-[var(--space-1-5)] px-[var(--space-2-5)] border border-[var(--bubble-edge)] rounded-lg bg-[var(--bubble-bg)]">{t("Nice. Now add a metric for replayed requests.")}</p>
+          <p className="m-0">{t("Adding a counter next to the existing request metrics.")}</p>
+          <pre className="setup-preview-code m-0 overflow-hidden font-mono text-xs leading-[var(--lh-code)] whitespace-pre py-[var(--space-2)] px-[var(--space-2-5)] border border-border rounded-sm bg-panel"><span className="is-keyword text-[var(--syntax-keyword)]">const</span> replays = <span className="is-function text-[var(--syntax-function)]">counter</span>(<span className="is-string text-[var(--syntax-string)]">"replays_total"</span>);{"\n"}replays.<span className="is-function text-[var(--syntax-function)]">inc</span>({"{ route }"});</pre>
         </div>
-        <pre className="setup-preview-term"><span className="is-dim">$</span> bun test metrics{"\n"}<span className="is-pass">12 pass</span> · 0 fail</pre>
+        <pre className="setup-preview-term m-0 overflow-hidden font-mono text-xs leading-[var(--lh-code)] whitespace-pre py-[var(--space-2)] px-[var(--space-3)] border-t border-[var(--divider)] bg-[var(--term-bg)] text-[var(--term-fg)]"><span className="is-dim text-text-dim">$</span> bun test metrics{"\n"}<span className="is-pass text-status-done">12 pass</span> · 0 fail</pre>
       </div>
     </div>
   );
@@ -606,11 +679,11 @@ function AlertsHere({ onEnable, notifications: state, alerts, uncheckable, failu
   const shown = alertsSurfaces(alerts).step;
   const on = shown === "send-test";
   return (
-    <div className="setup-field setup-alerts">
+    <div className="setup-field setup-alerts relative flex flex-col items-start gap-[var(--space-2)] [&>.settings-chips]:self-stretch [&>.settings-chips]:justify-start">
       {shown === "note" ? <p className="setup-note"><Info aria-hidden="true" />{t("This address can't get alerts.")}</p>
         : state === "denied" ? (
           <>
-            <p className="setup-note setup-note-blocked"><TriangleAlert aria-hidden="true" /><span><strong>{t("Alerts are blocked.")}</strong> {inNativeApp() ? t("Allow them in the phone's Settings.") : t("Allow them in your browser settings.")}</span></p>
+            <p className="setup-note setup-note-blocked [&_svg]:text-status-blocked [&_strong]:text-text-strong [&_strong]:font-semibold"><TriangleAlert aria-hidden="true" /><span><strong>{t("Alerts are blocked.")}</strong> {inNativeApp() ? t("Allow them in the phone's Settings.") : t("Allow them in your browser settings.")}</span></p>
             {/* the try again: the browser's answer is read anew */}
             <div className="setup-actions">
               <button type="button" className="btn" disabled={busy !== null} onClick={() => void enable()}><Bell aria-hidden="true" />{busy === "enable" ? t("Turning alerts on…") : t("Try again")}</button>
@@ -629,8 +702,8 @@ function AlertsHere({ onEnable, notifications: state, alerts, uncheckable, failu
           <button type="button" className="btn" disabled={busy !== null} onClick={() => void test()}><BellRing aria-hidden="true" />{busy === "test" ? t("Sending…") : t("Send test")}</button>
         </div>
       )}
-      {/* always in the document, empty until there is something to say: a live region */}
-      <p className="setup-muted" role="status">{failure !== null ? failure : line === "sent" ? t("Sent. Check your screen.") : line === "failed" ? t("Couldn't send the test.") : null}</p>
+      {/* always in the document, clipped while empty so the live region announces the first status */}
+      <p className={`${MUTED_CLS} empty:sr-only`} role="status">{failure !== null ? failure : line === "sent" ? t("Sent. Check your screen.") : line === "failed" ? t("Couldn't send the test.") : null}</p>
     </div>
   );
 }
@@ -697,28 +770,28 @@ function ThemeStep({ firstFocus, children }: { firstFocus: FirstFocus; children:
   }, [side]);
   const sideLabel = t(side === "dark" ? "Dark theme" : "Light theme");
   return (
-    <div className="modal-body setup-body">
-      <div className="setup-main">
+    <div className={BODY_TWO_CLS}>
+      <div className={MAIN_CLS}>
         <StepTitle firstFocus={firstFocus}>{t("Pick a look")}</StepTitle>
-        <p className="setup-lead">{t("Change it later in Settings.")}</p>
-        <div className="setup-field">
-          <span className="setup-label" aria-hidden="true">{t("Theme")}</span>
+        <p className={LEAD_CLS}>{t("Change it later in Settings.")}</p>
+        <div className="setup-field flex flex-col items-start gap-[var(--space-2)]">
+          <span className={LABEL_CLS} aria-hidden="true">{t("Theme")}</span>
           <Segmented label={t("Theme")} value={settings.theme} onChange={(theme) => update({ theme })} options={[{ value: "system", label: t("System") }, { value: "light", label: t("Light") }, { value: "dark", label: t("Dark") }]} />
-          <p className="setup-muted">{settings.theme === "system" ? t(side === "dark" ? "Follows this computer. It is dark now." : "Follows this computer. It is light now.") : t("Every device gets this theme.")}</p>
+          <p className={MUTED_CLS}>{settings.theme === "system" ? t(side === "dark" ? "Follows this computer. It is dark now." : "Follows this computer. It is light now.") : t("Every device gets this theme.")}</p>
         </div>
-        <div className="setup-field">
-          <span className="setup-label" aria-hidden="true">{sideLabel}</span>
-          <div ref={cards} className="setup-theme-cards" role="radiogroup" aria-label={sideLabel} onKeyDown={step} onFocus={() => { cardsHadFocus.current = true; }} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null) && event.relatedTarget !== null) cardsHadFocus.current = false; }}>
+        <div className="setup-field flex flex-col items-start gap-[var(--space-2)]">
+          <span className={LABEL_CLS} aria-hidden="true">{sideLabel}</span>
+          <div ref={cards} className="setup-theme-cards grid grid-cols-3 gap-[var(--space-2)] self-stretch [&_.theme-card]:text-sm" role="radiogroup" aria-label={sideLabel} onKeyDown={step} onFocus={() => { cardsHadFocus.current = true; }} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null) && event.relatedTarget !== null) cardsHadFocus.current = false; }}>
             {shown.map((id, index) => <ThemeCard key={id} card={id} name={t(THEME_NAMES[id])} row={rowFor(id, side)} side={side} checked={current === id} focusable={current === null ? index === 0 : current === id} onPick={() => pick(id)} />)}
           </div>
           {!all && <button type="button" className="setup-link" onClick={() => setAll(true)}>{t("Show all themes")}</button>}
         </div>
         {children}
       </div>
-      <aside className="setup-side" aria-labelledby="setup-theme-preview">
-        <span className="setup-label" id="setup-theme-preview">{t("Preview")}</span>
+      <aside className={SIDE_CLS} aria-labelledby="setup-theme-preview">
+        <span className={LABEL_CLS} id="setup-theme-preview">{t("Preview")}</span>
         <ThemePreview />
-        <p className="setup-text">{[t(side === "dark" ? "Dark" : "Light"), drawnThemeName(t, settings, side)].filter(Boolean).join(" · ")}</p>
+        <p className={TEXT_CLS}>{[t(side === "dark" ? "Dark" : "Light"), drawnThemeName(t, settings, side)].filter(Boolean).join(" · ")}</p>
       </aside>
     </div>
   );
@@ -730,17 +803,17 @@ function AlertsPicture({ alerts, phoneName }: { alerts: AlertsAnswer; phoneName:
   const t = useT();
   return (
     <>
-      <div className="setup-alert-sample" role="img" aria-label={t("A sample alert: Claude Code needs your input")}>
+      <div className="setup-alert-sample flex items-center gap-[var(--space-3)] max-w-[26em] py-[var(--space-2)] px-[var(--space-3)] border border-border rounded-lg bg-panel shadow-card" role="img" aria-label={t("A sample alert: Claude Code needs your input")}>
         <OvisMark width={28} height={28} />
-        <span className="setup-alert-sample-text">
-          <span className="setup-alert-sample-title">Claude Code · api-server</span>
+        <span className="setup-alert-sample-text flex flex-1 flex-col min-w-0 text-text text-sm leading-[var(--lh-tight)]">
+          <span className="setup-alert-sample-title text-text-strong font-semibold">Claude Code · api-server</span>
           <span>{t("Needs your input")}</span>
         </span>
-        <span className="setup-alert-sample-time">{t("now")}</span>
+        <span className="setup-alert-sample-time self-start text-text-dim text-xs">{t("now")}</span>
       </div>
-      <ul className="setup-alert-where">
-        <li><span className="setup-label">{t("This computer")}</span>{alerts === "on" ? t("Alerts are on.") : alerts === "checking" ? t("Checking…") : alerts === "unavailable" ? t("This address can't get alerts.") : t("Alerts are off.")}</li>
-        <li><span className="setup-label">{t("Phone")}</span>{phoneName === null ? t("Alerts reach it once connected.") : t("Alerts reach {name} when it allows them.", { name: phoneName })}</li>
+      <ul className="setup-alert-where flex flex-col gap-[2px] m-0 p-0 list-none text-text text-sm">
+        <li className="flex gap-[var(--space-2)]"><span className={`${LABEL_CLS} flex-[0_0_7em]`}>{t("This computer")}</span>{alerts === "on" ? t("Alerts are on.") : alerts === "checking" ? t("Checking…") : alerts === "unavailable" ? t("This address can't get alerts.") : t("Alerts are off.")}</li>
+        <li className="flex gap-[var(--space-2)]"><span className={`${LABEL_CLS} flex-[0_0_7em]`}>{t("Phone")}</span>{phoneName === null ? t("Alerts reach it once connected.") : t("Alerts reach {name} when it allows them.", { name: phoneName })}</li>
       </ul>
     </>
   );

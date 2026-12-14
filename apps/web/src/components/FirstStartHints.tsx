@@ -1,11 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import { createPortal } from "react-dom";
+import { Popover } from "@base-ui/react/popover";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { browserStorage as storage, finishHints, FIRST_HINTS_KEY, hintsPending } from "../lib/firstHints.ts";
 import { useT } from "../lib/i18n.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
-import "./FirstStartHints.css";
+import { UiPopover, UiPopoverContent } from "./ui/Popover.tsx";
 
 const WATCH_AT_FIRST = 600;
 const WATCH_AFTER_INPUT = 60;
@@ -18,27 +18,12 @@ const visible = (selector: string): HTMLElement | null => {
   return node && box && box.width > 0 && box.height > 0 && box.right > 0 && box.bottom > 0 && box.left < window.innerWidth && box.top < window.innerHeight ? node : null;
 };
 
-interface Place { top: number; left: number; side: "right" | "below"; arrow: number }
-
-function placeBy(anchor: HTMLElement, width: number, height: number): Place {
-  const box = anchor.getBoundingClientRect();
-  const gap = 12;
-  const clamp = (value: number, max: number) => Math.max(gap, Math.min(value, max - gap));
-  if (box.left < window.innerWidth / 3) {
-    const top = clamp(box.top + box.height / 2 - height / 2, window.innerHeight - height);
-    return { side: "right", left: box.right + gap, top, arrow: box.top + box.height / 2 - top };
-  }
-  const left = clamp(box.left + box.width / 2 - width / 2, window.innerWidth - width);
-  return { side: "below", top: box.bottom + gap, left, arrow: box.left + box.width / 2 - left };
-}
-
 export function FirstStartHints({ active }: { active: boolean }) {
   const t = useT();
   const [pending, setPending] = useState(() => { const store = storage(); return store !== null && hintsPending(store); });
   const [step, setStep] = useState(0);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const [place, setPlace] = useState<Place | null>(null);
-  const [card, setCard] = useState<HTMLElement | null>(null);
+  const [card, setCard] = useState<HTMLDivElement | null>(null);
   const refocus = useRef(false);
   const hints = [
     { title: t("Chat or Terminal"), text: t("Same agent, two views.") },
@@ -98,49 +83,68 @@ export function FirstStartHints({ active }: { active: boolean }) {
     return () => { stop(); cancelAnimationFrame(frame); };
   }, [shown, step, anchor]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useLayoutEffect(() => {
-    if (!shown || anchor === null || card === null) return;
-    const measure = (): void => {
-      // a replaced anchor measures nothing: the hint waits for the new one rather than go to the corner
+  // a replaced or hidden anchor clears itself so the hint re-locates rather than floating in a corner
+  useEffect(() => {
+    if (!shown || anchor === null) return;
+    const check = (): void => {
       const box = anchor.getBoundingClientRect();
-      if (!anchor.isConnected || box.width === 0 || box.height === 0) { setAnchor(null); setPlace(null); return; }
-      setPlace(placeBy(anchor, card.offsetWidth, card.offsetHeight));
+      if (!anchor.isConnected || box.width === 0 || box.height === 0) setAnchor(null);
     };
-    measure();
-    const observer = new ResizeObserver(measure);
+    const observer = new ResizeObserver(check);
     observer.observe(anchor);
-    observer.observe(card);
-    window.addEventListener("resize", measure);
-    return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
-  }, [shown, anchor, card]);
+    window.addEventListener("resize", check);
+    return () => { observer.disconnect(); window.removeEventListener("resize", check); };
+  }, [shown, anchor]);
 
-  // once placed (a card still hidden while it is measured cannot take the focus)
   useLayoutEffect(() => {
-    if (place === null || card === null || !refocus.current) return;
+    if (!shown || anchor === null || card === null || !refocus.current) return;
     refocus.current = false;
     card.querySelector<HTMLButtonElement>(".btn-primary")?.focus();
-  }, [place, card]);
+  }, [shown, anchor, card, step]);
 
   if (!shown || anchor === null) return null;
   const hint = hints[step]!;
   const last = step === hints.length - 1;
+  const side = anchor.getBoundingClientRect().left < window.innerWidth / 3 ? "right" : "bottom";
   const next = (): void => {
     if (last) { finish(); return; }
     refocus.current = card?.contains(document.activeElement) === true;
-    setAnchor(null); setPlace(null); setStep(step + 1);
+    setAnchor(null);
+    setStep(step + 1);
   };
-  return createPortal(
-    <section ref={setCard} className={`first-hint is-${place?.side ?? "below"}`} role="dialog" aria-modal="false" aria-labelledby="first-hint-title"
-      style={place === null ? { visibility: "hidden" } : { top: place.top, left: place.left, "--first-hint-arrow": `${Math.round(place.arrow)}px` } as CSSProperties}
-      onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); finish(); } }}>
-      <h2 id="first-hint-title" className="first-hint-title">{hint.title}</h2>
-      <p className="first-hint-text">{hint.text}</p>
-      <div className="first-hint-foot">
-        <span className="first-hint-count">{step + 1}/{hints.length}</span>
-        <button type="button" className="btn btn-primary" onClick={next}>{last ? t("Done") : t("Next")}</button>
-      </div>
-      <button type="button" className="icon-button first-hint-close" aria-label={t("Close")} title={t("Close")} onClick={finish}><X aria-hidden="true" /></button>
-    </section>,
-    document.body,
+  return (
+    <UiPopover
+      open
+      manageBack={false}
+      onOpenChange={(nextOpen, details) => {
+        if (nextOpen) return;
+        if (details.reason === "outside-press" || details.reason === "focus-out") { details.cancel(); return; }
+        if (details.reason === "escape-key") details.event.stopPropagation();
+        finish();
+      }}
+    >
+      <UiPopoverContent
+        ref={setCard}
+        anchor={anchor}
+        side={side}
+        sideOffset={12}
+        role="dialog"
+        aria-modal="false"
+        aria-labelledby="first-hint-title"
+        initialFocus={false}
+        finalFocus={false}
+        positionerClassName="z-[var(--z-popover)]"
+        className="first-hint relative flex flex-col gap-[var(--space-2)] w-[min(320px,calc(100vw-var(--space-6)))] p-[var(--space-4)] border border-border rounded-lg bg-elevated shadow-menu text-text"
+      >
+        <Popover.Arrow className="w-[var(--space-2-5)] h-[var(--space-2-5)] rotate-45 border border-border bg-elevated data-[side=bottom]:-top-[var(--space-1-5)] data-[side=bottom]:border-r-0 data-[side=bottom]:border-b-0 data-[side=right]:-left-[var(--space-1-5)] data-[side=right]:border-t-0 data-[side=right]:border-r-0 data-[side=top]:-bottom-[var(--space-1-5)] data-[side=top]:border-t-0 data-[side=top]:border-l-0 data-[side=left]:-right-[var(--space-1-5)] data-[side=left]:border-b-0 data-[side=left]:border-l-0" />
+        <h2 id="first-hint-title" className="first-hint-title m-0 pe-[var(--space-6)] text-text-strong text-md font-semibold leading-[var(--lh-tight)]">{hint.title}</h2>
+        <p className="first-hint-text m-0 text-md leading-[var(--lh-base)] text-pretty">{hint.text}</p>
+        <div className="first-hint-foot flex items-center justify-between mt-[var(--space-1)]">
+          <span className="first-hint-count text-text-dim text-sm tabular-nums">{step + 1}/{hints.length}</span>
+          <button type="button" className="btn btn-primary" onClick={next}>{last ? t("Done") : t("Next")}</button>
+        </div>
+        <button type="button" className="icon-button first-hint-close absolute top-[var(--space-2)] right-[var(--space-2)]" aria-label={t("Close")} title={t("Close")} onClick={finish}><X aria-hidden="true" /></button>
+      </UiPopoverContent>
+    </UiPopover>
   );
 }

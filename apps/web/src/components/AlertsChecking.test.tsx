@@ -156,7 +156,11 @@ describe("SetupGuide AlertsChecking wiring and device kind display", () => {
 
   it("wires AlertsChecking's 15 s bound, Try again refresh, and timer restart inside SetupGuide", async () => {
     await renderPhoneStep();
-    const alertsArea = (): HTMLElement => page.one(".setup-alerts");
+    const alertsArea = (): HTMLElement => {
+      const found = document.querySelectorAll<HTMLElement>(".setup-alerts");
+      expect(found).toHaveLength(1);
+      return found[0]!;
+    };
     expect(alertsArea().textContent).toContain("Checking…");
     expect(alertsArea().textContent).not.toContain("Try again");
 
@@ -190,7 +194,7 @@ describe("SetupGuide AlertsChecking wiring and device kind display", () => {
       { id: "win", label: "Chrome on Windows", role: "drive", kind: "computer", created_at: "2026-11-15T00:00:00Z", last_seen_at: null, current: false },
     ];
     await renderPhoneStep();
-    expect(page.container.querySelector(".setup-paired")).toBeNull();
+    expect(document.querySelector(".setup-paired")).toBeNull();
 
     await page.render(null);
     devices = [
@@ -198,6 +202,6 @@ describe("SetupGuide AlertsChecking wiring and device kind display", () => {
       { id: "pixel", label: "Pixel 9", role: "drive", kind: "phone", created_at: "2026-11-15T00:00:00Z", last_seen_at: null, current: false },
     ];
     await renderPhoneStep();
-    expect(page.one(".setup-paired").textContent).toBe("Pixel 9 is connected.");
+    expect(document.querySelector(".setup-paired")?.textContent).toBe("Pixel 9 is connected.");
   });
 });

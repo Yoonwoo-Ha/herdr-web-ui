@@ -4,7 +4,6 @@ import { browserStorage as storage, hideSetupRow, SETUP_ROW_KEY, setupRowState }
 import { useT } from "../lib/i18n.ts";
 import { setupLeft, type SetupFacts } from "../lib/setupGuideFlow.ts";
 import { RowMenu, type RowMenuItem } from "./RowMenu.tsx";
-import "./SetupProgressRow.css";
 
 /** What each part left opens on its own: a new workspace, Add a connection on the Ovis relay tab, alerts turned on. */
 export interface SetupActions {
@@ -46,15 +45,15 @@ export function SetupProgressRow({ facts, actions }: { facts: SetupFacts; action
     part("alerts", t("Turn on alerts"), Bell, facts.alerts, actions.alerts),
   ];
   return (
-    <div className="setup-row">
-      <button ref={button} type="button" className="btn btn-ghost sidebar-footer-action sidebar-footer-pc setup-row-open" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((was) => !was)}>
-        <svg className="setup-row-ring" viewBox="0 0 16 16" aria-hidden="true">
+    <div className="setup-row flex items-center min-w-0 mb-[var(--space-1)]">
+      <button ref={button} type="button" className="btn btn-ghost sidebar-footer-action sidebar-footer-pc setup-row-open flex-auto min-w-0 mb-0" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((was) => !was)}>
+        <svg className="setup-row-ring -rotate-90 fill-none stroke-[var(--border-strong)] stroke-[2]" viewBox="0 0 16 16" aria-hidden="true">
           <circle cx="8" cy="8" r="6.5" pathLength={left.total} />
-          <circle className="is-done" cx="8" cy="8" r="6.5" pathLength={left.total} strokeDasharray={`${left.done} ${left.total}`} />
+          <circle className="is-done stroke-[var(--status-done)] [stroke-linecap:round]" cx="8" cy="8" r="6.5" pathLength={left.total} strokeDasharray={`${left.done} ${left.total}`} />
         </svg>
         <span className="sidebar-footer-pc-name">{t("Setup: {count} left", { count })}</span>
       </button>
-      <button type="button" className="icon-button setup-row-hide" aria-label={t("Hide setup reminder")} title={t("Hide setup reminder")} onClick={hide}><X aria-hidden="true" /></button>
+      <button type="button" className="icon-button setup-row-hide flex-none" aria-label={t("Hide setup reminder")} title={t("Hide setup reminder")} onClick={hide}><X aria-hidden="true" /></button>
       {open && button.current !== null && <RowMenu anchor={button.current} title={t("Setup: {count} left", { count })} align="start" items={items} onClose={close} />}
     </div>
   );
