@@ -70,7 +70,7 @@ export function PendingMessages({ messages, active = true, connected, agent, agy
         <div className="pending-message-bubble" aria-busy={busy || undefined}>{message.text}</div>
         <div className="pending-message-meta">
           <span className="pending-message-note" role="status">{status}</span>
-          {!uncertain && !sent && <button type="button" className="icon-button pending-message-action pending-message-send"
+          {!uncertain && !sent && message.error?.code !== "first_message_unverified" && <button type="button" className="icon-button pending-message-action pending-message-send"
             aria-label={`${t("Send now")}: ${message.text}`} aria-busy={busy || undefined} title={t("Send now")}
             disabled={!connected || blocked || busy} onClick={(event) => {
               const target = event.currentTarget, keyboard = event.detail === 0, stack = target.closest(".terminal-stack"), owner = stack?.getAttribute("data-pane-owner") ?? null;

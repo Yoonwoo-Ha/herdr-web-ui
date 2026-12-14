@@ -400,6 +400,8 @@ export function createPendingFrames({ messageWriter, options, clients, attachmen
           // Every check and claim on the receipts runs in the pane's serialized turn, by the original ID: two
           // resends of one copy (any generations) see each other's claim, so the text is typed once.
           const answer = await serialize(pane, async () => {
+            const unverified = pending.unverifiedLaunch(id);
+            if (unverified) return { ok: false, ...unverified };
             if (options.stateDir) {
               let replay: ReturnType<typeof codexConsumedReplay>;
               try { replay = codexConsumedReplay(options.stateDir, id, pane, framed.text); }
@@ -528,6 +530,7 @@ export function createPendingFrames({ messageWriter, options, clients, attachmen
           if (message.action === "discard") return pending.discard(item, message.withdrawal_only) ? { ok: true }
             : item.message.state === "uncertain" ? { ok: false, code: "pending_uncertain", message: "Check the terminal before changing this message" }
             : { ok: false, code: "pending_busy", message: "This message is already being sent" };
+          if (item.identity.unverifiedLaunch) return { ok: false, ...item.identity.unverifiedLaunch };
           if (item.message.state === "uncertain") return { ok: false, code: "pending_uncertain", message: "Check the terminal before sending this message again" };
           let dispatched = false;
           const reply = await pending.resend(item.paneId, item.message.id,

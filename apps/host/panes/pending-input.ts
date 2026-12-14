@@ -10,6 +10,8 @@ export interface PendingIdentity {
   agySelection?: string | undefined;
   readonly claudeSelection?: string | undefined;
   pendingTarget?: string | undefined;
+  /** A later hold can replace the displayed error while the original launch remains unverified. */
+  readonly unverifiedLaunch?: Fault | undefined;
   processPid?: number | null | undefined;
   processBirth?: number | null | undefined;
   omoSession?: string | null | undefined;
@@ -273,6 +275,7 @@ export class PendingInputs<Owner, Lease> {
   /** The pending message `id`, still held here, was accepted for an agent alone: a saved copy's resend keeps that whatever it says. */
   agentOnly(paneId: string, id: string): boolean { const item = this.records.get(id); return item?.paneId === paneId && item.message.agent_only === true; }
 
+  unverifiedLaunch(id: string): Fault | undefined { return this.records.get(id)?.identity.unverifiedLaunch; }
   resendTarget(id: string): string | undefined { return this.records.get(id)?.identity.pendingTarget; }
   resendAgySelection(id: string): string | undefined { return this.records.get(id)?.identity.agySelection; }
 

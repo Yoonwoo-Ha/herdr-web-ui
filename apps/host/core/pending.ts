@@ -103,6 +103,7 @@ function codexScreenRefusal(screen: string, card: { title: string | null } | nul
 export type MessageWriter = (source: "composer" | "pending", owner: Client, paneId: string, identity?: PendingIdentity) => Writer;
 export type PiTypedReceipt = { owner: Client; resumeKey?: string | undefined; message: PendingMessage; match: string; template: boolean; identity: PendingIdentity; anchor: PiDeliveryAnchor | null };
 const FIRST_MESSAGE_RETRY_CODES = new Set(["input_not_ready", "pending_lease_lost", "disconnected", "read_only"]);
+const FIRST_MESSAGE_UNVERIFIED = { code: "first_message_unverified", message: "Ovis could not verify that Codex is still running on the remote machine. Check the terminal, then use Edit to send this message from the composer." };
 const FIRST_MESSAGE_UNATTENDED = { code: "first_message_unattended", message: "The page that sent this first message is gone; send it now or discard it" };
 /**
  * An agent runs where herdr names one and its own program is in front (#511): herdr can keep naming an agent that
@@ -1149,12 +1150,15 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
       const sessions = identity.agent === kind
         ? { session: identity.session, codexSelection: identity.codexSelection, claudeSelection: submittedClaude, agySelection: identity.agySelection,
           omoSession: identity.omoSession ?? null, ...(identity.omoSessionHeld ? { omoSessionHeld: true } : {}), claudeSession: identity.claudeSession ?? null } : { session: null };
-      const target: PendingIdentity = { agent: kind, terminalId: pane.terminal_id, ...sessions, ...launchedProcess };
+      // hc can still report Codex as idle after the shell returns. Remote process IDs cannot pin a send here.
+      const unverifiedLaunch = kind === "codex" && processes?.other_machine ? FIRST_MESSAGE_UNVERIFIED : undefined;
+      const target: PendingIdentity = { agent: kind, terminalId: pane.terminal_id, ...sessions, ...launchedProcess, unverifiedLaunch };
       const noPiSession = kind === "pi" && identity.agent === null
         ? PI_SESSION_UNKNOWN : await pinPiSession(submitted, target, identity.agent === kind && recognized);
       const noOmoSession = identity.agent === kind ? omoUnpinnedFault(target) : undefined;
       // After the last await, a pane that ended has nothing left to discard this message later.
       ended();
+      if (unverifiedLaunch) ask.fault ??= unverifiedLaunch;
       const attended = page !== undefined && present(page) && !ask.left;
       const item = pending.enqueue(FIRST_MESSAGE_OWNER, paneId, nextFirstRequestId--, text, null,
         target, false, false, attended ? ask.fault ?? noPiSession ?? noOmoSession : FIRST_MESSAGE_UNATTENDED);

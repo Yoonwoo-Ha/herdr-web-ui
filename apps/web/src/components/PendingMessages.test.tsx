@@ -48,6 +48,13 @@ describe("a pending row's refusal note", () => {
       settings.mockRestore();
     }
   });
+  it("offers Edit and Discard without Send now for an unverified first message (#6566)", () => {
+    const html = render("first_message_unverified", "Check Codex before sending.", ["en"]);
+    expect(html).not.toContain("pending-message-send");
+    expect(html).toContain('aria-label="Edit queued message: ls"');
+    expect(html).toContain('aria-label="Discard"');
+  });
+
   it("does not offer Edit on another tab's saved held copy", () => {
     const html = render("held_input", "held", ["en"], false);
     expect(html).not.toContain("Edit queued message");

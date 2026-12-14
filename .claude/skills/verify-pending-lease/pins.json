@@ -12,7 +12,7 @@
   "apps/host/herdr/legacy/socket.ts#write": "770a8949a941e8dedad237db2abd73ddabc0a8829ee1e61424b4d8e938c76735",
   "apps/host/terminal/input-ledger.ts#write": "6af4dc90ae10c8cbb5aff3401c4bd8ee7dbc108c4491cc32d38633a98b90513c",
   "apps/host/terminal/input-controller.ts#write": "15af9c7f6a91037cd026ea2425f71f79f5e541ce0c5f91918cd42ebb54a2cafb",
-  "apps/host/core/pending.ts#lease-calls": "49b38afee8dcc930746f65c07371bc17c0d141c2965824c58b6c71d94d53d648",
+  "apps/host/core/pending.ts#lease-calls": "0c1ef1cd24e199a11b64be6e9e93a03822b8415f8a0558a0ee7eed88c7efa258",
   "apps/host/core/pending-dispatch.ts#lease-calls": "8e5f9d5c9c7bc6c93ee796ac2ec5a9535791ef39f7a38154a126140763d68927",
   "apps/host/core/pending-frames.ts#lease-calls": "13cd51f9f00560d03a2445db4326eadcbfa12c08b158807dd7e79489af6fd8bc",
   "apps/host/core/terminals.ts#lease-calls": "79357492dd69e8b2057389e0e180259d7d724606672c887ce8bdf417ecd17629",

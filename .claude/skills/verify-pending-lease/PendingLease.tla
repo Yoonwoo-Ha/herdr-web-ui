@@ -276,12 +276,14 @@ Revoke(c) ==
 ----------------------------------------------------------------------------
 (* pending.ts queueFirstMessage, after the workspace was made and the agent launched: its lane task awaits herdr *)
 (* (currentIdentity) and then lists the message. Held when its page is gone or left since the request (the      *)
-(* request's `left`), or when the pane's terminal restarted since (its `fault`); else queued for that page       *)
+(* request's `left`), when the terminal restarted, or when the launch target cannot be verified. The latter  *)
+(* is decided by the same identity read, before the message is listed.                                      *)
 
 FirstListed ==
   /\ st["F"] = "asked" /\ lane = NoLane
   /\ LET gone == ~Present(page) \/ (askLeft /\ ~BreakListAfterLeave)
-     IN /\ st' = [st EXCEPT !["F"] = IF gone \/ askFault THEN "held" ELSE "queued"]
+     IN /\ \E unverified \in BOOLEAN :
+              st' = [st EXCEPT !["F"] = IF gone \/ askFault \/ unverified THEN "held" ELSE "queued"]
         /\ requester' = IF gone THEN "none" ELSE page
   /\ order' = Append(order, "F")
   /\ askLeft' = FALSE /\ askFault' = FALSE
