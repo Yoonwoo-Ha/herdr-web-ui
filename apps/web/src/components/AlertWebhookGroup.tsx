@@ -121,11 +121,11 @@ export function AlertWebhookGroup() {
       </SettingsRow>
       {preset !== "off" && <>
         <div className="settings-item">
-          <form className="alert-webhook-form" onSubmit={submit}>
+          <form className="alert-webhook-form flex flex-wrap gap-2 items-center" onSubmit={submit}>
             <input
               key={preset}
               ref={secret}
-              className="input alert-webhook-input"
+              className="input alert-webhook-input flex-[1_1_14rem] [@media(max-width:640px)]:basis-full min-w-0"
               type="password"
               placeholder={saved ? view.target ?? "" : preset === "telegram" ? "123456:ABC…" : URL_PLACEHOLDER[preset]}
               aria-label={preset === "telegram" ? t("Bot token") : t("Webhook URL")}
@@ -137,7 +137,7 @@ export function AlertWebhookGroup() {
             {preset === "telegram" && <input
               key={`${preset}-chat`}
               ref={chatId}
-              className="input alert-webhook-chat"
+              className="input alert-webhook-chat flex-[0_1_9rem] min-w-0"
               defaultValue={saved ? view.chat_id ?? "" : ""}
               placeholder={t("Chat id")}
               aria-label={t("Chat id")}
@@ -149,7 +149,7 @@ export function AlertWebhookGroup() {
           </form>
           {saved && !line?.error && <p className="settings-hint">{t("Saved on this PC. Leave the field empty to keep it.")}</p>}
           {saved && link && !view.reachable_link && <p className="settings-hint">{t("Messages have no link a phone can open yet. Save once from this PC's network address, not localhost or the relay.")}</p>}
-          <p className={line?.error || lastError ? "settings-hint alert-webhook-error" : "settings-hint"} role={line?.error ? "alert" : "status"}>{line?.text ?? lastError}</p>
+          <p className={line?.error || lastError ? "settings-hint alert-webhook-error text-danger-text" : "settings-hint"} role={line?.error ? "alert" : "status"}>{line?.text ?? lastError}</p>
         </div>
         <SettingsRow label={t("Needs input")} description={t("Also sends there when an agent asks you something. Chosen apart from this device's own alerts.")}>
           <Toggle disabled={busy} label={t("Needs input")} checked={alerts.input} onChange={(input) => choose({ input })} />
@@ -167,7 +167,7 @@ export function AlertWebhookGroup() {
           <Toggle disabled={busy} label={t("Link to the pane")} checked={link} onChange={chooseLink} />
         </SettingsRow>}
       </>}
-      {preset === "off" && line !== null && <p className={line.error ? "settings-item settings-hint alert-webhook-error" : "settings-item settings-hint"} role="status">{line.text}</p>}
+      {preset === "off" && line !== null && <p className={line.error ? "settings-item settings-hint alert-webhook-error text-danger-text" : "settings-item settings-hint"} role="status">{line.text}</p>}
     </SettingsGroup>
   );
 }

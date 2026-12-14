@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
-import { act } from "react";
+import { act, StrictMode, useState } from "react";
 
 import type { Machine } from "../../../../packages/protocol/machines.ts";
 import type { AppActions } from "../lib/actions.ts";
@@ -177,15 +177,20 @@ describe("settings search landing and copy (#3459)", () => {
       }));
       await RelayOrbitStage.preload();
       await mount(undefined, machines);
+      const oneInDoc = <E extends Element = HTMLElement>(selector: string): E => {
+        const found = document.querySelectorAll<E>(selector);
+        if (found.length !== 1) throw new Error(`Expected 1 element matching ${selector}, found ${found.length}`);
+        return found[0]!;
+      };
       if (source === "search") {
-        await page.type(page.one<HTMLInputElement>('input[type="search"]'), "connection map");
-        expect(page.one('#settings-search-results [data-testid="relay-orbit-open"]').textContent?.trim()).toBe("Open map");
+        await page.type(oneInDoc<HTMLInputElement>('input[type="search"]'), "connection map");
+        expect(oneInDoc('#settings-search-results [data-testid="relay-orbit-open"]').textContent?.trim()).toBe("Open map");
       } else {
-        const tab = page.one<HTMLButtonElement>('button[data-settings-page="environments"]');
+        const tab = oneInDoc<HTMLButtonElement>('button[data-settings-page="environments"]');
         await act(async () => { tab.click(); });
       }
       if (source !== "card") {
-        const openMap = page.one<HTMLButtonElement>('[data-testid="relay-orbit-open"]');
+        const openMap = oneInDoc<HTMLButtonElement>('[data-testid="relay-orbit-open"]');
         await act(async () => { openMap.click(); await RelayOrbitDialog.preload(); });
       }
 
@@ -198,7 +203,7 @@ describe("settings search landing and copy (#3459)", () => {
       if (folded === null) throw new Error(`No folded map button in ${source}`);
       await act(async () => { folded.click(); });
 
-      const list = page.one('#settings-panel[aria-label="PCs & devices"] [data-section="devices"]');
+      const list = oneInDoc('#settings-panel[aria-label="PCs & devices"] [data-section="devices"]');
       expect(document.activeElement).toBe(list);
       expect(scrolled.at(-1)).toBe(list);
       expect(list.querySelector('[data-machine="pc-44"]')).not.toBeNull();
@@ -288,4 +293,119 @@ describe("settings search landing and copy (#3459)", () => {
     expect(matchedGroups(result, settingsQueryWords("..."))).toEqual(["ellipsis-hit", "keyword-hit", "titled-hit"]);
     expect(matchedGroups(result, settingsQueryWords("ＦＯＮＴ"))).toEqual(["keyword-hit", "ellipsis-hit", "titled-hit"]);
   });
+
+  it("keeps Settings tab stops reachable across an external .relay-pairing-prompt after FloatingPortal focusout", async () => {
+    const rect = [new page.window.DOMRect(0, 0, 100, 30)] as unknown as DOMRectList;
+    Object.defineProperty(page.window.HTMLElement.prototype, "getClientRects", {
+      configurable: true,
+      value: () => rect,
+    });
+
+    const prompt = document.body.appendChild(document.createElement("div"));
+    prompt.className = "relay-pairing-prompt";
+    prompt.tabIndex = -1;
+    prompt.scrollIntoView = () => {};
+    const approve = prompt.appendChild(document.createElement("button"));
+    approve.textContent = "Approve";
+    approve.scrollIntoView = () => {};
+    const deny = prompt.appendChild(document.createElement("button"));
+    deny.textContent = "Deny";
+    deny.scrollIntoView = () => {};
+
+    try {
+      await mount();
+      const dialog = document.querySelector<HTMLElement>(".settings-dialog")!;
+      const closeBtn = dialog.querySelector<HTMLButtonElement>('button[aria-label="Close settings"]')!;
+      const tab = async (shiftKey = false) => {
+        await act(async () => {
+          (document.activeElement ?? document.body).dispatchEvent(
+            new page.window.KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true }) as unknown as Event,
+          );
+        });
+      };
+
+      // Move focus from inside SettingsDialog to the external .relay-pairing-prompt and fire
+      // focusout with relatedTarget so Base UI FloatingPortal's disableFocusInside runs.
+      await act(async () => {
+        closeBtn.focus();
+        closeBtn.dispatchEvent(new window.FocusEvent("focusout", { bubbles: true, relatedTarget: prompt }));
+        prompt.focus();
+      });
+
+      expect(dialog.querySelectorAll("[data-tabindex]").length).toBe(0);
+      expect(closeBtn.tabIndex).toBeGreaterThanOrEqual(0);
+
+      // Tab forward through prompt -> Approve -> Deny -> back into SettingsDialog's first stop
+      expect(document.activeElement).toBe(prompt);
+      await tab(false);
+      expect(document.activeElement).toBe(approve);
+      await tab(false);
+      expect(document.activeElement).toBe(deny);
+      await tab(false);
+      expect(dialog.contains(document.activeElement)).toBe(true);
+
+      // Shift+Tab from first Settings stop lands on the prompt container, then back into SettingsDialog
+      await tab(true);
+      expect(document.activeElement).toBe(prompt);
+      await tab(true);
+      expect(dialog.contains(document.activeElement)).toBe(true);
+    } finally {
+      prompt.remove();
+    }
+  });
+
+  for (const strict of [false, true]) {
+    it(`restores focus to the external opener when Settings closes (strict=${strict})`, async () => {
+      const noop = () => {};
+      const updates = {
+        status: null, error: null, busy: false, needsReload: false, reload: null, notes: null, installed: null,
+        request: async () => undefined, failure: null, offered: null,
+      } as unknown as UpdatesModel;
+      function Harness() {
+        const [open, setOpen] = useState(false);
+        return (
+          <SettingsProvider>
+            <button type="button" data-id="external-opener" onClick={() => setOpen(true)}>Open settings</button>
+            <SettingsDialog
+              open={open}
+              onClose={() => setOpen(false)}
+              onUsageLogin={noop}
+              onOpenPane={noop}
+              actions={{} as AppActions}
+              updates={updates}
+              auth={null}
+              herdrVersion={null}
+              security={{} as SecurityFacts}
+              onEnableNotifications={async () => ({ ok: true }) as never}
+              saveError={null}
+              savePaused={false}
+              saveRetrying={false}
+              onRetrySave={noop}
+            />
+          </SettingsProvider>
+        );
+      }
+
+      await page.render(strict ? <StrictMode><Harness /></StrictMode> : <Harness />);
+      const opener = document.querySelector<HTMLButtonElement>('[data-id="external-opener"]')!;
+      await act(async () => { opener.focus(); });
+      expect(document.activeElement).toBe(opener);
+
+      await act(async () => { opener.click(); });
+      const dialog = document.querySelector<HTMLElement>(".settings-dialog")!;
+      expect(dialog).not.toBeNull();
+      // Portal stays inside SettingsDialog's mount container (in DOM order, below later sibling modals like FilesDialog)
+      expect(page.container.contains(dialog)).toBe(true);
+      expect(document.activeElement).not.toBe(opener);
+      expect(dialog.contains(document.activeElement)).toBe(true);
+
+      await act(async () => {
+        (document.activeElement as HTMLElement).dispatchEvent(
+          new page.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }) as unknown as Event,
+        );
+      });
+      expect(document.querySelector(".settings-dialog")).toBeNull();
+      expect(document.activeElement).toBe(opener);
+    });
+  }
 });

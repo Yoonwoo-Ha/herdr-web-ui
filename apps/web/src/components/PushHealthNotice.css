@@ -1,32 +1,5 @@
-.update-notice.is-alerts {
-  background: var(--status-blocked-tint);
-  color: var(--text-strong);
-}
-
-.update-notice.is-alerts:not(.is-failure) > span {
-  flex-basis: 0;
-}
-
 .update-notice.is-alerts:not(.is-failure) > .btn {
-  flex-shrink: 1;
-  height: auto;
-  min-height: var(--control-h);
-  white-space: normal;
-  text-wrap: balance;
   word-break: auto-phrase;
-}
-
-@media (pointer: coarse) {
-  .update-notice.is-alerts:not(.is-failure) > .btn {
-    min-height: var(--touch-target);
-  }
-}
-
-.update-notice.is-alerts.is-failure > span {
-  white-space: normal;
-  overflow: visible;
-  text-overflow: clip;
-  overflow-wrap: anywhere;
 }
 
 @media (max-width: 640px) {
@@ -51,11 +24,4 @@
     max-width: 100%;
     white-space: normal;
   }
-}
-
-.update-notice.is-alerts > svg {
-  flex: 0 0 auto;
-  width: var(--icon-size);
-  height: var(--icon-size);
-  color: var(--status-blocked);
 }

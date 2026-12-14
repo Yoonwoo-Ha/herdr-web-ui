@@ -81,15 +81,15 @@ export function ShortcutsPage() {
           };
           return (
             <SettingsRow key={shortcut.id} label={t(shortcut.label)} onReset={Object.hasOwn(settings.shortcutOverrides, shortcut.id) && !shortcutConflict(shortcut.id, shortcutKeys(shortcut.id, {}), settings.shortcutOverrides) ? resetShortcut : undefined} held={recording?.id === shortcut.id || confirming !== null} wide description={rowText === undefined ? undefined : <span role="status">{rowText}</span>}>
-                <span className="settings-shortcut-control">
-                {!fixed && <button type="button" className="btn settings-shortcut-record" ref={(button) => { if (button) recordButtons.current.set(shortcut.id, button); else recordButtons.current.delete(shortcut.id); }} aria-pressed={recording?.id === shortcut.id} aria-label={t("Record shortcut for {name}", { name: t(shortcut.label) })} onClick={() => { setPending(null); setRecording(recording?.id === shortcut.id ? null : { id: shortcut.id, problem: null }); }}>{recording?.id === shortcut.id ? t("Press keys…") : t("Record")}</button>}
+                <span className="settings-shortcut-control inline-flex items-center gap-2 [@media(max-width:640px)]:w-full">
+                {!fixed && <button type="button" className="btn settings-shortcut-record aria-pressed:border-accent aria-pressed:text-text-strong" ref={(button) => { if (button) recordButtons.current.set(shortcut.id, button); else recordButtons.current.delete(shortcut.id); }} aria-pressed={recording?.id === shortcut.id} aria-label={t("Record shortcut for {name}", { name: t(shortcut.label) })} onClick={() => { setPending(null); setRecording(recording?.id === shortcut.id ? null : { id: shortcut.id, problem: null }); }}>{recording?.id === shortcut.id ? t("Press keys…") : t("Record")}</button>}
                 {confirming ? <>
                   <button type="button" className="btn settings-shortcut-confirm" onClick={() => {
                     settlePending(confirming.id);
                     update({ shortcutOverrides: { ...settings.shortcutOverrides, [confirming.id]: confirming.value } });
                   }}>{t("Save anyway")}</button>
                   <button type="button" className="btn" onClick={() => settlePending(confirming.id)}>{t("Cancel")}</button>
-                </> : <SettingsSelect className="settings-shortcut-select" aria-label={t(shortcut.label)} value={override ?? (unbound || displayedKeys.length > 0 ? "default" : "off")} onChange={(event) => {
+                </> : <SettingsSelect className="settings-shortcut-select w-[14rem] [@media(max-width:640px)]:w-full [@media(max-width:640px)]:flex-1 [@media(max-width:640px)]:min-w-0" aria-label={t(shortcut.label)} value={override ?? (unbound || displayedKeys.length > 0 ? "default" : "off")} onChange={(event) => {
                   const next = { ...settings.shortcutOverrides };
                   if (event.target.value === "default") delete next[shortcut.id];
                   else next[shortcut.id] = event.target.value === "off" ? null : event.target.value;
@@ -170,11 +170,11 @@ function HerdrPrefixKeys() {
       {status !== null && <p className="settings-item settings-description" role="status">{status}</p>}
       {on && read !== null && map !== null && <>
         <SettingsRow label={t("Prefix")}>
-          <span className="settings-keys">{read.prefixes.map((prefix) => <kbd className="kbd" key={prefix}>{prefix}</kbd>)}</span>
+          <span className="settings-keys inline-flex gap-1">{read.prefixes.map((prefix) => <kbd className="kbd" key={prefix}>{prefix}</kbd>)}</span>
         </SettingsRow>
         {rows.map((row) => (
           <SettingsRow key={row.label} label={t(row.label)}>
-            <span className="settings-keys">{row.keys.map((key) => <kbd className="kbd" key={key}>{key}</kbd>)}</span>
+            <span className="settings-keys inline-flex gap-1">{row.keys.map((key) => <kbd className="kbd" key={key}>{key}</kbd>)}</span>
           </SettingsRow>
         ))}
       </>}

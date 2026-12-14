@@ -1,96 +1,11 @@
+/* Shared SettingsDialog rules: over-preview z-index, content-w width, search :has() filters, and cross-component list/fact primitives. */
+
 .settings-over-preview {
   z-index: calc(var(--z-modal) + 2);
 }
 
 .settings-dialog {
-  display: grid;
-  grid-template-columns: 15rem minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr);
-  /* a quarter over the content width, so the topic pages' rows sit side by side with room */
   width: min(100%, calc(var(--content-w) * 1.25));
-  height: min(100%, 50rem);
-}
-
-.settings-dialog .icon-button svg {
-  width: var(--icon-size);
-  height: var(--icon-size);
-}
-
-.settings-header {
-  grid-column: 2;
-  grid-row: 1;
-}
-
-.settings-dialog .modal-title {
-  font-size: var(--fs-section-title);
-}
-
-.settings-nav {
-  display: flex;
-  grid-column: 1;
-  grid-row: 1 / 3;
-  flex-direction: column;
-  gap: var(--space-3);
-  min-height: 0;
-  padding: var(--space-4) var(--space-3);
-  overflow-y: auto;
-  background: var(--bg-nav);
-  border-right: var(--hairline) solid var(--border);
-}
-
-.settings-nav-title {
-  margin: 0;
-  padding: var(--space-1) var(--space-3) 0;
-  color: var(--text-strong);
-  font-size: var(--fs-section-title);
-  font-weight: var(--fw-semibold);
-}
-
-.settings-tabs {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-
-.settings-tab-group,
-.settings-tab-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-half);
-}
-
-.settings-tab-heading {
-  margin: 0;
-  padding: 0 var(--space-3);
-  color: var(--text-dim);
-  font-size: var(--fs-meta);
-  font-weight: var(--fw-semibold);
-}
-
-.settings-tabs[hidden] {
-  display: none;
-}
-
-.settings-search {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-
-.settings-search > svg {
-  position: absolute;
-  left: var(--space-3);
-  width: var(--icon-size-md);
-  height: var(--icon-size-md);
-  color: var(--text-dim);
-  pointer-events: none;
-}
-
-.settings-search-input {
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-  padding-left: calc(var(--space-3) + var(--icon-size-md) + var(--space-2));
 }
 
 .settings-search-page {
@@ -99,34 +14,8 @@
   gap: var(--space-3);
 }
 
-.settings-search-page-title {
-  display: inline-flex;
-  align-self: flex-start;
-  align-items: center;
-  gap: var(--space-1);
-  min-width: var(--pointer-target);
-  min-height: var(--pointer-target);
-  padding: 0;
-  background: transparent;
-  border: 0;
-  border-radius: var(--radius-sm);
-  color: var(--text-strong);
-  font-size: var(--fs-md);
-  font-weight: var(--fw-semibold);
-  cursor: pointer;
-}
-
-.settings-search-page-title svg {
-  width: var(--icon-size-md);
-  height: var(--icon-size-md);
-  color: var(--text-dim);
-}
-
 .settings-search-empty {
   display: none;
-  margin: 0;
-  color: var(--text-dim);
-  font-size: var(--fs-sm);
 }
 
 .settings-search-results:not(:has(> .settings-search-page > [data-found], > .settings-search-page > .settings-section > .settings-card > [data-setting], > .settings-search-page > .settings-section > .settings-card > [data-found])) > .settings-search-empty {
@@ -139,210 +28,6 @@
   display: none;
 }
 
-.settings-tab {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-height: var(--control-h);
-  padding: 0 var(--space-3);
-  background: transparent;
-  border: 0;
-  border-radius: var(--radius-md);
-  color: var(--text);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-medium);
-  text-align: left;
-  cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-
-.settings-tab svg {
-  flex: 0 0 auto;
-  width: var(--icon-size-md);
-  height: var(--icon-size-md);
-  color: var(--text-dim);
-}
-
-.settings-tab > span {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.settings-tab-chevron {
-  display: none;
-}
-
-@media (hover: hover) {
-  .settings-tab:hover {
-    background: var(--bg-elevated);
-  }
-}
-
-.settings-tab[aria-selected="true"] {
-  background: var(--bg-hover);
-  color: var(--text-strong);
-  font-weight: var(--fw-selected);
-}
-
-.settings-tab[aria-selected="true"] svg {
-  color: var(--accent);
-}
-
-.settings-body,
-.settings-key-bar-body {
-  grid-column: 2;
-  grid-row: 2;
-}
-
-/* the key bar editor scrolls its palette itself, over the phone it keeps at the bottom */
-.modal-body.settings-key-bar-body {
-  display: flex;
-  flex-direction: column;
-  padding: 0;
-  overflow: hidden;
-}
-
-.settings-body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-  padding-bottom: var(--space-6);
-}
-
-.settings-body > * {
-  flex: 0 0 auto;
-}
-
-.settings-body[hidden] {
-  display: none;
-}
-
-.settings-save-error > p,
-.settings-save-error > .settings-details > summary {
-  margin: 0;
-  color: var(--status-blocked);
-  font-size: var(--fs-xs);
-}
-
-.settings-save-error > .settings-details > code {
-  display: block;
-  color: var(--text-dim);
-  font-family: var(--font-ui);
-  overflow-wrap: anywhere;
-}
-
-.settings-save-error {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-/* Both are read, so they take the reading size: 14 px with a mouse, 15 px under a finger */
-.settings-save-local {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-}
-
-/* never narrower than its longest unbreakable phrase (the Korean copy joins its negative predicate
-   with no-break spaces), so a large text size moves Retry below the words instead of drawing them
-   under it; a phrase wider than the whole row still breaks (break-word, unlike anywhere, leaves
-   that minimum as it is) */
-.settings-save-local > p {
-  flex: 1 1 12rem;
-  margin: 0;
-  overflow-wrap: break-word;
-  color: var(--text-dim);
-  font-size: var(--fs-md);
-}
-
-.settings-save-local > .btn {
-  font-size: var(--fs-md);
-}
-
-.settings-save-local > .btn:disabled {
-  opacity: 1;
-  color: var(--text-dim);
-}
-
-@media (pointer: fine) {
-  .settings-save-local > .btn:active:not(:disabled) {
-    background: var(--bg-elevated);
-    border-color: var(--accent);
-  }
-}
-
-@media (hover: none) and (pointer: coarse) {
-  .settings-save-local > p,
-  .settings-save-local > .btn {
-    font-size: var(--fs-chat);
-  }
-
-  .settings-save-local > .btn:active:not(:disabled) {
-    opacity: 1;
-    background: var(--bg-hover);
-  }
-}
-
-.settings-keys {
-  display: inline-flex;
-  gap: var(--space-1);
-}
-
-.settings-shortcut-select {
-  width: 14rem;
-}
-
-.settings-shortcut-control {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.settings-shortcut-record[aria-pressed="true"] {
-  border-color: var(--accent);
-  color: var(--text-strong);
-}
-
-.settings-shortcut-search {
-  width: 100%;
-}
-
-.settings-integration-check {
-  flex: none;
-  width: var(--icon-size);
-  height: var(--icon-size);
-  color: var(--status-done);
-}
-
-.settings-integration-command {
-  display: block;
-  margin-top: var(--space-half);
-  font-family: var(--font-mono);
-  color: var(--text-strong);
-  overflow-wrap: anywhere;
-}
-
-.settings-telemetry details:not([open]) > :not(summary) {
-  display: none;
-}
-
-.settings-telemetry details > summary {
-  display: flex;
-  align-items: center;
-  min-height: var(--pointer-target);
-  color: var(--text);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-medium);
-  cursor: pointer;
-}
-
-/* a column, not a grid: a grid's track is as wide as a text field asks to be, and on a phone
-   that pushed each row's Remove button out of the card */
 .quick-replies-list {
   display: flex;
   flex-direction: column;
@@ -377,44 +62,6 @@
 .agent-group-add .input {
   flex: 1 1 auto;
   min-width: 0;
-}
-
-.alert-webhook-form {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  align-items: center;
-}
-
-.alert-webhook-input {
-  flex: 1 1 14rem;
-  min-width: 0;
-}
-
-.alert-webhook-chat {
-  flex: 0 1 9rem;
-  min-width: 0;
-}
-
-.alert-webhook-error {
-  color: var(--danger-text);
-}
-
-.voice-key {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  align-items: center;
-}
-
-.voice-key-input {
-  flex: 1 1 12rem;
-  min-width: 0;
-}
-
-.voice-error {
-  display: block;
-  color: var(--danger-text);
 }
 
 .usage-accounts ol {
@@ -479,205 +126,8 @@
   }
 }
 
-@media (pointer: coarse) {
-  .settings-dialog .input {
-    min-height: var(--touch-target);
-  }
-
-  .settings-search-page-title {
-    min-width: var(--touch-target);
-    min-height: var(--touch-target);
-  }
-
-  .settings-telemetry details > summary {
-    min-height: var(--touch-target);
-  }
-}
-
-@media (max-width: 640px) {
-  .settings-dialog {
-    grid-template-columns: minmax(0, 1fr);
-    height: 92%;
-  }
-
-  .settings-header,
-  .settings-body,
-  .settings-key-bar-body {
-    grid-column: 1;
-  }
-
-  .settings-nav {
-    grid-column: 1;
-    grid-row: 2;
-    padding: var(--space-4);
-    background: transparent;
-    border-right: 0;
-  }
-
-  .settings-nav-title {
-    display: none;
-  }
-
-  /* a phone lists the groups as cards, a heading above the two that have one */
-  .settings-tab-list {
-    gap: 0;
-    background: var(--bg-elevated);
-    border: var(--hairline) solid var(--border);
-    border-radius: var(--radius-lg);
-  }
-
-  .settings-tab {
-    min-height: var(--keybar-h);
-    padding: 0 var(--space-3) 0 var(--space-4);
-    border-radius: 0;
-    font-size: var(--fs-md);
-  }
-
-  .settings-tab + .settings-tab {
-    border-top: var(--hairline) solid var(--border);
-  }
-
-  .settings-tab svg {
-    width: var(--icon-size);
-    height: var(--icon-size);
-  }
-
-  .settings-tab-chevron {
-    display: block;
-  }
-
-  .settings-dialog.is-searching {
-    grid-template-rows: auto auto minmax(0, 1fr);
-  }
-
-  .settings-dialog.is-searching .settings-nav {
-    padding-bottom: 0;
-    overflow: visible;
-  }
-
-  .settings-dialog.is-searching .settings-body {
-    grid-row: 3;
-  }
-
-  .settings-shortcut-select {
-    width: 100%;
-  }
-
-  .settings-shortcut-control {
-    width: 100%;
-  }
-
-  .settings-shortcut-control .settings-shortcut-select {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-
-  .voice-key-input,
-  .alert-webhook-input {
-    flex-basis: 100%;
-  }
-
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .settings-tab {
-    transition: none;
-  }
-}
-
-@media (hover: none) and (pointer: coarse) {
-  .settings-tab:active {
-    opacity: 1;
-    background: var(--bg-elevated);
-  }
-}
-
-.settings-font-field {
-  display: flex;
-  flex: 0 1 18rem;
-  width: 18rem;
-  max-width: 100%;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
 .settings-row:has(> .settings-font-field .settings-font-picker) {
   align-items: flex-start;
-}
-
-.settings-font-line {
-  display: flex;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.settings-font-line > .settings-font-input {
-  flex: 1 1 0;
-}
-
-.settings-font-search {
-  box-sizing: border-box;
-  min-width: 0;
-}
-
-.settings-font-browse {
-  flex: 0 0 auto;
-}
-
-.settings-font-picker {
-  box-sizing: border-box;
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-2);
-  background: var(--bg-elevated);
-  border: var(--hairline) solid var(--border);
-  border-radius: var(--radius-md);
-}
-
-.settings-font-list {
-  max-height: 14rem;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  list-style: none;
-}
-
-.settings-font-option {
-  display: block;
-  width: 100%;
-  padding: var(--space-1) var(--space-2);
-  overflow: hidden;
-  background: transparent;
-  border: 0;
-  border-radius: var(--radius-sm);
-  color: var(--text-strong);
-  font-size: var(--fs-md);
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-@media (hover: hover) {
-  .settings-font-option:hover {
-    background: var(--bg-hover);
-  }
-}
-
-.settings-font-option:focus-visible {
-  background: var(--bg-hover);
-}
-
-.settings-font-note,
-.settings-font-empty {
-  margin: 0;
-  padding: var(--space-1) var(--space-2);
-  color: var(--text-dim);
-  font-size: var(--fs-xs);
-  list-style: none;
 }
 
 .settings-fact {
@@ -690,9 +140,6 @@
   overflow-wrap: anywhere;
 }
 
-/* on a phone a fact keeps its own width up to its 45% and the label's text takes what is left: a row shrinks its
-   children by their widths, so a fact beside a sentence-long description lost almost all of it and broke one letter
-   to a line. A word breaks only where it alone is wider than the 45% */
 @media (max-width: 640px) {
   .settings-fact {
     flex-shrink: 0;
@@ -700,15 +147,12 @@
   }
 }
 
-/* a runtime's fact (Default, In use, its version) is a few short words: one line at every width, never broken */
 [data-section="runtime"] .settings-fact {
   flex: none;
   max-width: none;
   white-space: nowrap;
 }
 
-/* Access is read, not operated: its text takes reading sizes (14 px on a desktop; 18 and 15 on a
-   phone), scoped to this group so the other settings keep their scale */
 [data-section="access"] :is(.settings-label, .settings-description) {
   font-size: var(--fs-md);
 }
@@ -720,11 +164,5 @@
 
   [data-section="access"] .settings-description {
     font-size: var(--fs-chat);
-  }
-}
-
-@media (max-width: 640px) {
-  .settings-row.is-wide > .settings-font-field {
-    flex: 0 0 auto;
   }
 }

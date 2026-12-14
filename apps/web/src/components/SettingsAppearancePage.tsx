@@ -14,6 +14,7 @@ import { FoldHelpersRow } from "./FoldHelpersRow.tsx";
 import { ThemeFiles, themeLabel } from "./ThemeFiles.tsx";
 import { THEME_NAMES, ThemeCard } from "./ThemeCard.tsx";
 import { SettingsBare, Segmented, SettingsFold, SettingsGroup, SettingsRow, SettingsSelect, Stepper, Toggle, useSettingsRowSentence, useTouchPhone } from "./SettingsControls.tsx";
+import { Button } from "./ui/Button.tsx";
 import { FONT_FAMILY_MAX_CHARS, sanitizeFontFamily } from "../lib/fontFamily.ts";
 import { UI_FONT_MAX, UI_FONT_MIN, UI_FONT_PRESET_FAMILY, uiFontPreset, type UiFontPreset } from "../lib/typography.ts";
 import { canListInstalledFonts, filterFamilies, isMonospaceFamily, queryInstalledFonts } from "../lib/installedFonts.ts";
@@ -82,10 +83,10 @@ function FontFamilyInput({ value, label, onCommit, placeholder = FONT_FAMILY_PLA
     if (next !== value) onCommit(next);
   };
   return (
-    <div className="settings-font-field">
-      <div className="settings-font-line">
+    <div className="settings-font-field flex flex-[0_1_18rem] w-[18rem] max-w-full flex-col gap-2 min-w-0 [@media(max-width:640px)]:[.settings-row.is-wide>&]:flex-none [@media(max-width:640px)]:[.settings-row.is-wide>.settings-font-size>&]:flex-[1_1_100%] [@media(max-width:640px)]:[.settings-row.is-wide>.settings-font-size>&]:w-auto">
+      <div className="settings-font-line flex gap-2 min-w-0">
         <input
-          className="input settings-font-input"
+          className="input settings-font-input flex-[1_1_0] min-w-0"
           value={draft}
           placeholder={placeholder}
           maxLength={FONT_FAMILY_MAX_CHARS}
@@ -104,17 +105,17 @@ function FontFamilyInput({ value, label, onCommit, placeholder = FONT_FAMILY_PLA
           }}
         />
         {canListInstalledFonts() && (
-          <button type="button" className="btn settings-font-browse" aria-expanded={browsing} aria-label={t("Browse installed fonts for {label}", { label })} aria-describedby={sentence} onClick={() => void browse()}>
+          <Button className="settings-font-browse flex-none pointer-coarse:[&.btn]:min-h-[var(--touch-target)]" aria-expanded={browsing} aria-label={t("Browse installed fonts for {label}", { label })} aria-describedby={sentence} onClick={() => void browse()}>
             <Search aria-hidden="true" />
             {t("Browse")}
-          </button>
+          </Button>
         )}
       </div>
-      {unavailable && <p className="settings-font-note" role="status">{t("Installed fonts could not be listed. Type the name instead.")}</p>}
+      {unavailable && <p className="settings-font-note m-0 px-2 py-1 text-text-dim text-xs" role="status">{t("Installed fonts could not be listed. Type the name instead.")}</p>}
       {browsing && families !== null && (
-        <div className="settings-font-picker">
+        <div className="settings-font-picker box-border flex min-w-0 flex-col gap-2 p-2 bg-elevated border border-border rounded-md">
           <input
-            className="input settings-font-search"
+            className="input settings-font-search box-border min-w-0"
             type="search"
             value={query}
             placeholder={t("Search fonts")}
@@ -129,18 +130,18 @@ function FontFamilyInput({ value, label, onCommit, placeholder = FONT_FAMILY_PLA
               }
             }}
           />
-          {refused !== "" && <p className="settings-font-note" role="status">{t("{font} is not monospace. The terminal needs a fixed-width font, so the current font was kept.", { font: refused })}</p>}
-          <ul className="settings-font-list" aria-label={t("Installed fonts")}>
+          {refused !== "" && <p className="settings-font-note m-0 px-2 py-1 text-text-dim text-xs" role="status">{t("{font} is not monospace. The terminal needs a fixed-width font, so the current font was kept.", { font: refused })}</p>}
+          <ul className="settings-font-list max-h-[14rem] m-0 p-0 overflow-y-auto list-none" aria-label={t("Installed fonts")}>
             {matches.slice(0, FONT_LIST_LIMIT).map((family) => (
               <li key={family}>
-                <button type="button" className="settings-font-option" style={{ fontFamily: `"${family}", var(--font-ui)` }} onClick={() => pick(family)}>
+                <button type="button" className="settings-font-option block w-full px-2 py-1 overflow-hidden bg-transparent border-0 rounded-sm text-text-strong text-md text-left text-ellipsis whitespace-nowrap cursor-pointer hover:bg-hover focus-visible:bg-hover" style={{ fontFamily: `"${family}", var(--font-ui)` }} onClick={() => pick(family)}>
                   {family}
                 </button>
               </li>
             ))}
-            {matches.length === 0 && <li className="settings-font-empty">{t("No fonts found")}</li>}
+            {matches.length === 0 && <li className="settings-font-empty m-0 px-2 py-1 text-text-dim text-xs list-none">{t("No fonts found")}</li>}
           </ul>
-          {matches.length > FONT_LIST_LIMIT && <p className="settings-font-note">{t("Showing the first {count} fonts. Search to narrow the list.", { count: FONT_LIST_LIMIT })}</p>}
+          {matches.length > FONT_LIST_LIMIT && <p className="settings-font-note m-0 px-2 py-1 text-text-dim text-xs">{t("Showing the first {count} fonts. Search to narrow the list.", { count: FONT_LIST_LIMIT })}</p>}
         </div>
       )}
     </div>
@@ -149,8 +150,13 @@ function FontFamilyInput({ value, label, onCommit, placeholder = FONT_FAMILY_PLA
 
 function SidebarRowsPreview({ rows }: { rows: "one" | "two" }) {
   return (
-    <span className={rows === "two" ? "sidebar-rows-preview is-two" : "sidebar-rows-preview"}>
-      {[0, 1].map((item) => <span key={item} className="sidebar-rows-preview-item"><i />{rows === "two" && <i />}</span>)}
+    <span className={`sidebar-rows-preview inline-flex flex-col gap-[var(--space-px-3)] w-[var(--control-h)] p-[var(--space-px-3)] border border-border rounded-sm bg-bg${rows === "two" ? " is-two" : ""}`}>
+      {[0, 1].map((item) => (
+        <span key={item} className="sidebar-rows-preview-item flex flex-col gap-[var(--space-half)]">
+          <i className="block h-[var(--space-px-3)] rounded-pill bg-text-dim" />
+          {rows === "two" && <i className="block h-[var(--space-px-3)] rounded-pill bg-text-dim w-[65%] opacity-55" />}
+        </span>
+      ))}
     </span>
   );
 }
@@ -167,11 +173,11 @@ function workingStyleName(t: Translate, style: WorkingStyle): string {
 function WorkingStylePreview({ style }: { style: WorkingStyle }) {
   const visibleRef = useVisibleAnimation();
   return (
-    <span ref={visibleRef} className={`working-style-preview is-${style}`}>
-      {style === "wool" && <WorkingWool className="working-style-preview-wool" />}
-      {style === "spark" && <WorkingSpark className="working-style-preview-spark" />}
-      {style === "dot" && <span className="working-style-preview-dot" />}
-      <span className="working-style-preview-bar" />
+    <span ref={visibleRef} className={`working-style-preview is-${style} inline-flex items-center gap-1 min-w-[calc(var(--thumb-w)+var(--icon-size))] h-[var(--thumb-h)] px-2 border border-border rounded-sm bg-bg`}>
+      {style === "wool" && <WorkingWool className="working-style-preview-wool [--work-wool-size:var(--icon-size-sm)] flex-none relative w-[var(--work-wool-size)] h-[var(--work-wool-size)] text-accent motion-reduce:[&_.work-wool-p1]:transform-none motion-reduce:[&_.work-wool-p1]:animate-none motion-reduce:[&_.work-wool-p2]:transform-none motion-reduce:[&_.work-wool-p2]:animate-none motion-reduce:[&_.work-wool-p3]:transform-none motion-reduce:[&_.work-wool-p3]:animate-none motion-reduce:[&_.work-wool-p4]:transform-none motion-reduce:[&_.work-wool-p4]:animate-none" />}
+      {style === "spark" && <WorkingSpark className="working-style-preview-spark flex-none w-[var(--icon-size-xs)] h-[var(--icon-size-xs)] text-accent origin-center [animation:work-spark-orbit_var(--dur-spark)_steps(8,end)_infinite] [animation-play-state:var(--visible-animation-state,running)] motion-reduce:transform-none motion-reduce:animate-none" />}
+      {style === "dot" && <span className="working-style-preview-dot flex-none w-[var(--dot-size-sm)] h-[var(--dot-size-sm)] rounded-pill bg-status-working [animation:pulse_var(--dur-pulse)_var(--ease-pulse)_infinite] [animation-play-state:var(--visible-animation-state,running)] motion-reduce:transform-none motion-reduce:animate-none" />}
+      <span className="working-style-preview-bar flex-[1_1_auto] h-[var(--space-px-3)] rounded-pill bg-text-dim opacity-72" />
     </span>
   );
 }
@@ -236,17 +242,17 @@ function ThemePicker() {
         {/* one mode switch on the page (Theme, above): this only shows the other mode's themes to choose from */}
         <button type="button" className="btn btn-ghost theme-other" onClick={() => setPicked(other)}>{t(other === "dark" ? "Show dark themes" : "Show light themes")}</button>
       </SettingsRow>
-      <div className="settings-item theme-strip">
-        <div className="theme-strip-frame">
-          <div ref={strip} className="theme-cards" role="radiogroup" aria-label={label} onScroll={measure} onKeyDown={step}>
+      <div className="settings-item theme-strip border-t-0 pt-0">
+        <div className="theme-strip-frame relative min-w-0">
+          <div ref={strip} className="theme-cards flex items-start gap-3 py-1 px-[var(--space-half)] -my-1 -mx-[var(--space-half)] overflow-x-auto [scroll-padding-inline:var(--space-half)] [@media(hover:hover)]:[scroll-padding-inline:calc(var(--space-5)+var(--space-half))] snap-x snap-proximity [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="radiogroup" aria-label={label} onScroll={measure} onKeyDown={step}>
             {custom.themes.map(importedCard)}
-            {custom.themes.length > 0 && <span className="theme-cards-rule" aria-hidden="true" />}
+            {custom.themes.length > 0 && <span className="theme-cards-rule flex-none self-stretch w-[var(--hairline)] mt-[var(--space-1-5)] mb-5 bg-border-strong" aria-hidden="true" />}
             {own.map(card)}
-            {others.length > 0 && <span className="theme-cards-rule" aria-hidden="true" />}
+            {others.length > 0 && <span className="theme-cards-rule flex-none self-stretch w-[var(--hairline)] mt-[var(--space-1-5)] mb-5 bg-border-strong" aria-hidden="true" />}
             {others.map(card)}
           </div>
-          {!ends.start && <button type="button" className="icon-button theme-strip-arrow is-start" aria-label={t("Earlier themes")} title={t("Earlier themes")} tabIndex={-1} onClick={() => scroll(-1)}><ChevronLeft aria-hidden="true" /></button>}
-          {!ends.end && <button type="button" className="icon-button theme-strip-arrow is-end" aria-label={t("Later themes")} title={t("Later themes")} tabIndex={-1} onClick={() => scroll(1)}><ChevronRight aria-hidden="true" /></button>}
+          {!ends.start && <Button variant="icon" className="theme-strip-arrow is-start absolute top-[30px] -left-2 -translate-y-1/2 w-[28px] h-[28px] border-border-strong rounded-pill bg-elevated shadow-card [@media(hover:none)]:hidden" aria-label={t("Earlier themes")} title={t("Earlier themes")} tabIndex={-1} onClick={() => scroll(-1)}><ChevronLeft aria-hidden="true" /></Button>}
+          {!ends.end && <Button variant="icon" className="theme-strip-arrow is-end absolute top-[30px] -right-2 -translate-y-1/2 w-[28px] h-[28px] border-border-strong rounded-pill bg-elevated shadow-card [@media(hover:none)]:hidden" aria-label={t("Later themes")} title={t("Later themes")} tabIndex={-1} onClick={() => scroll(1)}><ChevronRight aria-hidden="true" /></Button>}
         </div>
       </div>
       {/* the side drawn now when the theme has it, so the change shows; its only side otherwise */}
@@ -307,8 +313,8 @@ function MarkdownStylePicker() {
           options={MARKDOWN_STYLES.map((style) => ({ value: style, label: markdownStyleName(t, style) }))} />
       </SettingsRow>
       {/* Chat's markdown rules read data-markdown-style on <html>, so the sample is the style in use */}
-      <div className="settings-item markdown-style-sample" data-testid="markdown-style-sample">
-        <div className="chat-turn-agent"><Markdown>{sample}</Markdown></div>
+      <div className="settings-item markdown-style-sample border-t-0 pt-0" data-testid="markdown-style-sample">
+        <div className="chat-turn-agent px-3 py-2 border border-border rounded-md bg-bg"><Markdown>{sample}</Markdown></div>
       </div>
     </>
   );
@@ -336,13 +342,13 @@ export function AppearancePage() {
       </SettingsRow>
       <InterfaceFontRows />
       <SettingsRow icon={SquareTerminal} label={t("Terminal font")} description={t("The font and text size of every terminal pane. Type fixed-width (monospace) font names separated by commas: the first one this device has is used.")} keywords={`${t("Terminal font size")} ${t("Applied to every terminal pane")}`} wide reset={["terminalFontFamily", "terminalFontSize"]}>
-        <span className="settings-font-size">
+        <span className="settings-font-size flex flex-wrap justify-end items-center gap-2 min-w-0 flex-[0_1_auto]">
           <FontFamilyInput value={settings.terminalFontFamily} label={t("Terminal font")} fixedWidthFor="terminal" onCommit={(terminalFontFamily) => update({ terminalFontFamily })} />
           <Stepper label={t("Terminal font size")} value={settings.terminalFontSize} text={`${settings.terminalFontSize}px`} min={TERMINAL_FONT_MIN} max={TERMINAL_FONT_MAX} decreaseLabel={t("Decrease terminal font size")} increaseLabel={t("Increase terminal font size")} onChange={(terminalFontSize) => update({ terminalFontSize })} unit="px" range={t("Enter {min}–{max}px", { min: TERMINAL_FONT_MIN, max: TERMINAL_FONT_MAX })} />
         </span>
       </SettingsRow>
       <SettingsRow icon={MessageSquare} label={t("Chat font")} description={t("The font and text size of chat messages and the message box; code keeps its monospace font. Names are separated by commas and the first one this device has is used.")} keywords={`${t("Chat font size")} ${t("Messages, code, prompt cards and the message box in the chat view")}`} wide reset={["chatFontFamily", "chatFontSize"]}>
-        <span className="settings-font-size">
+        <span className="settings-font-size flex flex-wrap justify-end items-center gap-2 min-w-0 flex-[0_1_auto]">
           <FontFamilyInput value={settings.chatFontFamily} label={t("Chat font")} onCommit={(chatFontFamily) => update({ chatFontFamily })} />
           <Stepper label={t("Chat font size")} value={chatFontSize(settings)} text={`${chatFontSize(settings)}px`} min={CHAT_FONT_MIN} max={CHAT_FONT_MAX} decreaseLabel={t("Decrease chat font size")} increaseLabel={t("Increase chat font size")} onChange={(size) => update({ chatFontSize: size })} unit="px" range={t("Enter {min}–{max}px", { min: CHAT_FONT_MIN, max: CHAT_FONT_MAX })} />
         </span>

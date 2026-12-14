@@ -95,7 +95,7 @@ export function PermissionsPage({ watching }: { watching: boolean }) {
   return (
     <SettingsBare.Provider value="rows">
       {/* the one action for every agent, small at the list's head: the riskiest choice is not the page's first control */}
-      {!watching && <div className="agents-head" data-section="skip-all">
+      {!watching && <div className="agents-head flex items-center justify-end gap-3 [.settings-search-page>&]:hidden [&_.btn]:inline-flex [&_.btn]:items-center [&_.btn]:gap-[var(--space-1-5)] [&_.btn_svg]:w-[var(--icon-size-md)] [&_.btn_svg]:h-[var(--icon-size-md)]" data-section="skip-all">
         <button type="button" className="btn btn-ghost" onClick={() => setConfirming(true)}><ShieldOff aria-hidden="true" />{t("Skip confirmations for every agent")}…</button>
       </div>}
       <SettingsGroup section="agent-permissions">

@@ -226,8 +226,8 @@ export function TelemetryControls() {
           <Toggle label={t("Send anonymous usage counts")} checked={status.enabled} onChange={toggle} disabled={saving} />
         </SettingsRow>}
       {error && <p className="settings-item settings-hint" role="alert">{error}</p>}
-      <details className="settings-item">
-        <summary>{t("What is sent")}</summary>
+      <details className="settings-item [&:not([open])>:not(summary)]:hidden">
+        <summary className="flex items-center min-h-[var(--pointer-target)] pointer-coarse:min-h-[var(--touch-target)] text-text text-sm font-medium cursor-pointer">{t("What is sent")}</summary>
         {status.next
           ? <pre className="update-output">{JSON.stringify(status.next, null, 2)}</pre>
           : <p className="settings-hint">{t("This version has already been counted. The next event is sent after an update.")}</p>}

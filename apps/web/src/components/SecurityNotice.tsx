@@ -9,6 +9,8 @@ import { getTransport } from "../lib/transport.ts";
 
 import "./LanExposureNotice.css";
 import "./SecurityNotice.css";
+import { Button } from "./ui/Button.tsx";
+import { UiTooltip, UiTooltipContent, UiTooltipProvider, UiTooltipTrigger } from "./ui/Tooltip.tsx";
 
 /**
  * The notices a person pressed OK on, gone for that carrier wherever it is drawn: a session's by its carrier's security
@@ -50,9 +52,14 @@ export function SecurityNotice({ machineId, pc, row }: { readonly machineId: str
     if (quiet === undefined) return null;
     return (
       <div className="update-notice" role="status" data-testid="security-notice" data-security-notice={quiet.kind}>
-        <span className="security-notice-text" title={quiet.words}>{quiet.words}</span>
+        <UiTooltipProvider>
+          <UiTooltip>
+            <UiTooltipTrigger render={<span className="security-notice-text min-w-0 overflow-hidden text-ellipsis whitespace-nowrap" title={quiet.words} />}>{quiet.words}</UiTooltipTrigger>
+            <UiTooltipContent>{quiet.words}</UiTooltipContent>
+          </UiTooltip>
+        </UiTooltipProvider>
         <div className="lan-exposure-actions">
-          <button type="button" className="btn" onClick={() => { dismissedRows.add(quiet.key); dismissedNow((count) => count + 1); }}>{t("OK")}</button>
+          <Button className="pointer-coarse:[&.btn]:min-h-[var(--touch-target)]" onClick={() => { dismissedRows.add(quiet.key); dismissedNow((count) => count + 1); }}>{t("OK")}</Button>
         </div>
       </div>
     );
@@ -78,12 +85,16 @@ export function SecurityNotice({ machineId, pc, row }: { readonly machineId: str
     : t("Security downgraded: {name} turned its stronger encryption off.", { name });
   const line = notice === "pc_older" ? text : t("{name} turned off stronger encryption.", { name });
   return (
-    <div className="update-notice is-security" role="alert" data-testid="security-notice" data-security-notice={notice}>
-      {line === text
-        ? <span className="security-notice-text" title={text}>{text}</span>
-        : <><span className="security-notice-text" title={text} aria-hidden="true">{line}</span><span className="visually-hidden">{text}</span></>}
+    <div className="update-notice is-security flex-nowrap" role="alert" data-testid="security-notice" data-security-notice={notice}>
+      <UiTooltipProvider>
+        <UiTooltip>
+          <UiTooltipTrigger render={<span className="security-notice-text min-w-0 overflow-hidden text-ellipsis whitespace-nowrap" title={text} aria-hidden={line === text ? undefined : "true"} />}>{line}</UiTooltipTrigger>
+          <UiTooltipContent>{text}</UiTooltipContent>
+        </UiTooltip>
+      </UiTooltipProvider>
+      {line !== text && <span className="visually-hidden">{text}</span>}
       <div className="lan-exposure-actions">
-        <button type="button" className="btn" onClick={ok}>{t("OK")}</button>
+        <Button className="pointer-coarse:[&.btn]:min-h-[var(--touch-target)]" onClick={ok}>{t("OK")}</Button>
       </div>
     </div>
   );

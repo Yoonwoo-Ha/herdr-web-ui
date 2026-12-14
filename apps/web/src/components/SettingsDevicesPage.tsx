@@ -5,8 +5,6 @@ import { pcRemovalReason, pcRouteText, pcWordText } from "./relayPcState.tsx";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Download, EyeOff, Pencil, Plug, Plus, RefreshCw, Trash2, Unplug } from "lucide-react";
 
-import "./SettingsEnvironments.css";
-
 import type { AddPcPreset } from "../lib/actions.ts";
 import { useInstallPrompt } from "../lib/install.ts";
 import { changePc, inNativeApp } from "../lib/nativeApp.ts";
@@ -271,7 +269,7 @@ export function DevicesPage({ auth, security, onSignOut, onRevokedAll, machines,
           </SettingsGroup>
         )}
 
-        <SettingsGroup title={t("Devices and access")} section="devices-more">
+        <SettingsGroup title={t("Devices and access")} section="devices-more" className="[&:not(:has(.settings-row,.settings-hint,.settings-description,button))]:hidden">
           {/* in the hosted shell too (a phone reaching this PC through the relay or directly), there without the switch */}
           {(relayOffered(relay) || inRelayShell()) && <RelayDirectRow relay={relay} readOnly={relayReadOnly || inRelayShell()} />}
           {/* strict mode: one row with its switch; what it ends is said when it is turned on */}
@@ -463,12 +461,12 @@ export function MyPcRow({ machine, outside, items, rename = null, tail, selected
   const runtime = rowSessionUp(machine, row) && machine.runtime !== undefined ? [machine.runtime === "herdr-core" ? "herdr-core" : "herdr TUI", machine.herdr?.version].filter(Boolean).join(" ") : null;
   return (
     <>
-    <li className={`devices-row${online ? "" : " is-away"}${managed ? " has-press-menu" : ""}${selected ? " is-orbit-selected" : ""}`} data-way={way ?? undefined} data-machine={machine.id}
+    <li className={`devices-row [&>.status-dot]:self-center${online ? "" : " is-away"}${managed ? " has-press-menu" : ""}${selected ? " is-orbit-selected" : ""}`} data-way={way ?? undefined} data-machine={machine.id}
       {...(managed ? { ...pressMenu, title: t("Right-click or press and hold for its menu") } : {})}>
       {dot && <StatusDot state={dot} size="inline" />}
       <div className="devices-name">
         {rename !== null
-          ? <input className="input devices-pc-rename" defaultValue={machine.name} maxLength={100} autoFocus aria-label={t("Rename {name}", { name: machine.name })} spellCheck={false} autoComplete="off"
+          ? <input className="input devices-pc-rename w-[min(100%,16rem)]" defaultValue={machine.name} maxLength={100} autoFocus aria-label={t("Rename {name}", { name: machine.name })} spellCheck={false} autoComplete="off"
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
               if (event.key === "Enter") rename(event.currentTarget.value);

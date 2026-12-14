@@ -7,6 +7,8 @@ import { DEFAULT_SETTINGS, type Settings } from "../lib/settings-model.ts";
 import { useT } from "../lib/i18n.ts";
 import { focusInOtherModal } from "../lib/useFocusTrap.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
+import { cn } from "./ui/cn.ts";
+import { UiSwitch } from "./ui/Switch.tsx";
 
 import "./SettingsControls.css";
 
@@ -52,13 +54,13 @@ export function SettingsFold({ kind, keys, elsewhere = 0, children }: { kind: "m
   if (words.length > 0) return <>{children}</>;
   const changed = keys.filter((key) => JSON.stringify(settings[key]) !== JSON.stringify(DEFAULT_SETTINGS[key])).length + elsewhere;
   return (
-    <details className="settings-fold" data-fold={kind}>
-      <summary>
-        <ChevronRight className="settings-fold-chevron" aria-hidden="true" />
+    <details className="settings-fold group [&:not([open])>:not(summary)]:hidden" data-fold={kind}>
+      <summary className="flex items-center gap-2 min-h-[var(--control-h)] pointer-coarse:min-h-[var(--touch-target)] px-[var(--settings-inset)] text-text-dim text-sm font-semibold list-none [&::-webkit-details-marker]:hidden cursor-pointer rounded-md hover:text-text-strong focus-visible:text-text-strong">
+        <ChevronRight className="settings-fold-chevron flex-none w-[var(--settings-icon)] h-[var(--settings-icon)] transition-transform duration-[var(--dur-fast)] ease-out group-open:rotate-90 motion-reduce:transition-none" aria-hidden="true" />
         <span className="settings-fold-title">{kind === "more" ? t("More settings") : t("Experimental")}</span>
-        {changed > 0 && <span className="settings-fold-changed">{t("{count} changed", { count: changed })}</span>}
+        {changed > 0 && <span className="settings-fold-changed ml-auto text-accent text-xs font-medium">{t("{count} changed", { count: changed })}</span>}
       </summary>
-      <div className="settings-fold-body">{children}</div>
+      <div className="settings-fold-body flex flex-col gap-5 pt-3">{children}</div>
     </details>
   );
 }
@@ -70,7 +72,7 @@ export function SettingsGroup({ title, note, className, section, heading = false
   return (
     <section ref={ref} className={className ? `settings-section ${className}` : "settings-section"} data-section={section} data-found={titled ? "" : undefined} tabIndex={section ? -1 : undefined}>
       {(bare !== true || heading) && title !== undefined && <h3>{title}</h3>}
-      {(!bare || keepNote) && note !== undefined && <p className="settings-description settings-note">{note}</p>}
+      {(!bare || keepNote) && note !== undefined && <p className="settings-description settings-note m-0 px-[var(--settings-inset)]">{note}</p>}
       <div className="settings-card">{titled ? <SettingsQuery.Provider value={[]}>{children}</SettingsQuery.Provider> : children}</div>
     </section>
   );
@@ -104,9 +106,9 @@ export function sentenceHoles(tip: ScreenBox, controls: readonly ScreenBox[]): S
 
 function sentenceControls(row: HTMLElement): HTMLElement[] {
   const rowControls = [...(row.closest(".modal-body") ?? document).querySelectorAll<HTMLElement>(".settings-row")].filter((other) => other !== row)
-    .flatMap((other) => [...other.children].filter((child): child is HTMLElement => child instanceof HTMLElement && !child.classList.contains("settings-row-text")));
+    .flatMap((other) => [...other.children].filter((child): child is HTMLElement => child instanceof HTMLElement && !child.classList.contains("settings-row-text") && child.getAttribute("aria-hidden") !== "true"));
   const others = [...(row.closest("[role='dialog']") ?? row.closest(".modal-body") ?? document).querySelectorAll<HTMLElement>("button, a[href], input, select, textarea, summary")]
-    .filter((control) => !row.contains(control) && control.closest(".settings-help, .settings-help-copy") === null
+    .filter((control) => control.getAttribute("aria-hidden") !== "true" && !row.contains(control) && control.closest(".settings-help, .settings-help-copy") === null
       && (control.closest(".settings-row") === null || control.closest(".settings-row > .settings-row-text") !== null));
   return [...rowControls, ...others];
 }
@@ -309,7 +311,7 @@ function RowSentence({ row, drawn, children }: { row: HTMLElement; drawn: RefObj
       const text = row.querySelector(":scope > .settings-row-text");
       const name = (row.querySelector(".settings-label") ?? row).getBoundingClientRect();
       const line = row.querySelector(":scope > .settings-row-text > .settings-label-line")?.getBoundingClientRect();
-      const beside = [...row.children].filter((child) => child !== text).map((child) => child.getBoundingClientRect()).filter((side) => side.height > 0);
+      const beside = [...row.children].filter((child) => child !== text && child.getAttribute("aria-hidden") !== "true").map((child) => child.getBoundingClientRect()).filter((side) => side.height > 0);
       const clear = Math.min(name.top, line?.top ?? name.top, ...beside.map((side) => side.top));
       const under = Math.max(text?.getBoundingClientRect().bottom ?? rowBox.bottom, ...beside.map((side) => side.bottom));
       const screen = { width: window.innerWidth, height: window.innerHeight };
@@ -346,10 +348,11 @@ function RowSentence({ row, drawn, children }: { row: HTMLElement; drawn: RefObj
   }, [at]);
   const cut = at === null || at.holes.length === 0 ? undefined
     : `path(evenodd, "M0 0H${at.width}V${at.height}H0Z${at.holes.map((hole) => ` M${hole.left} ${hole.top}H${hole.right}V${hole.bottom}H${hole.left}Z`).join("")}")`;
+  const helpBase = "fixed top-0 left-0 z-[var(--z-popover)] box-border overflow-y-auto px-3 py-2 bg-elevated border border-border-strong rounded-sm shadow-menu text-text text-xs [@media(max-width:640px)]:text-sm font-normal leading-[var(--lh-base)] [overflow-wrap:break-word]";
   return createPortal(
     <>
-      {at !== null && cut !== undefined && <div ref={copy} className="settings-help-copy" aria-hidden="true" style={{ left: at.left, top: at.top, width: at.width, height: at.height }}>{children}</div>}
-      <div ref={box} className="settings-help" aria-hidden="true" onScroll={(event) => { if (copy.current) copy.current.scrollTop = event.currentTarget.scrollTop; }}
+      {at !== null && cut !== undefined && <div ref={copy} className={`settings-help-copy ${helpBase} max-w-none max-h-none pointer-events-none select-none`} aria-hidden="true" style={{ left: at.left, top: at.top, width: at.width, height: at.height }}>{children}</div>}
+      <div ref={box} className={`settings-help ${helpBase} max-w-[min(22rem,calc(100vw-var(--space-4)))] max-h-[calc(100dvh-var(--space-4))]`} aria-hidden="true" onScroll={(event) => { if (copy.current) copy.current.scrollTop = event.currentTarget.scrollTop; }}
         style={at === null ? { visibility: "hidden" } : { left: at.left, top: at.top, maxWidth: at.maxWidth === "" ? undefined : at.maxWidth, clipPath: cut }}>{children}</div>
     </>,
     row.closest<HTMLElement>(".modal-scrim") ?? document.body,
@@ -400,11 +403,11 @@ export function SettingsRow({ label, description, keywords, held = false, htmlFo
     <div ref={sentence.row} className={`settings-row${wide ? " is-wide" : ""}${sentence.opened ? " is-explained" : ""}`} data-setting="" {...sentence.rowEvents}>
       <div className={`settings-row-text${Icon !== undefined || mark !== undefined ? " has-icon" : ""}`}>
         {changed || Icon !== undefined || mark !== undefined ? (
-          <span className="settings-label-line">
-            {mark !== undefined ? <span className="settings-row-icon settings-row-mark" aria-hidden="true">{mark}</span> : Icon !== undefined && <Icon className="settings-row-icon" aria-hidden="true" />}
+          <span className="settings-label-line flex items-center gap-1 min-w-0">
+            {mark !== undefined ? <span className="settings-row-icon settings-row-mark inline-flex flex-none items-center justify-center w-[var(--settings-icon)] h-[var(--settings-icon)] me-[calc(var(--settings-icon-column)-var(--settings-icon)-var(--space-1))] text-text-dim" aria-hidden="true">{mark}</span> : Icon !== undefined && <Icon className="settings-row-icon flex-none w-[var(--settings-icon)] h-[var(--settings-icon)] me-[calc(var(--settings-icon-column)-var(--settings-icon)-var(--space-1))] text-text-dim" aria-hidden="true" />}
             {label_}
-            {changed && <button type="button" className="settings-reset" title={t("Restore defaults")} aria-label={`${t("Restore defaults")}: ${label}`} onClick={(event) => {
-              event.currentTarget.closest(".settings-row")?.querySelector<HTMLElement>("input:not(:disabled), select:not(:disabled), [role='radio'], button:not(.settings-reset):not(:disabled)")?.focus();
+            {changed && <button type="button" className="settings-reset inline-flex flex-none items-center justify-center min-w-[var(--pointer-target)] min-h-[var(--pointer-target)] w-[var(--pointer-target)] h-[var(--pointer-target)] pointer-coarse:min-w-[var(--touch-target)] pointer-coarse:min-h-[var(--touch-target)] pointer-coarse:w-[var(--touch-target)] pointer-coarse:h-[var(--touch-target)] pointer-coarse:my-[calc((var(--control-h)-var(--touch-target))/2)] p-0 border-0 rounded-sm bg-transparent text-text-dim cursor-pointer hover:bg-hover hover:text-text-strong [&_svg]:w-[var(--icon-size-sm)] [&_svg]:h-[var(--icon-size-sm)]" title={t("Restore defaults")} aria-label={`${t("Restore defaults")}: ${label}`} onClick={(event) => {
+              event.currentTarget.closest(".settings-row")?.querySelector<HTMLElement>("input:not([aria-hidden='true']):not(:disabled), select:not(:disabled), [role='radio'], button:not(.settings-reset):not(:disabled)")?.focus();
               restore();
             }}>
               <RotateCcw aria-hidden="true" />
@@ -414,7 +417,7 @@ export function SettingsRow({ label, description, keywords, held = false, htmlFo
         {/* a page without sentences still has them read out, and found by search */}
         {description !== undefined && !sentence.opened && <span id={sentenceId} className={bare === false ? "settings-description" : "visually-hidden"}>{description}</span>}
       </div>
-      {preview !== undefined && <span className="settings-row-preview" aria-hidden="true">{preview}</span>}
+      {preview !== undefined && <span className="settings-row-preview inline-flex flex-none" aria-hidden="true">{preview}</span>}
       <SettingsRowSentence.Provider value={description !== undefined ? sentenceId : undefined}>{describedByRow(children, description !== undefined ? sentenceId : undefined)}</SettingsRowSentence.Provider>
       {/* opened by a tap: under the name and the control, as wide as the row */}
       {sentence.opened && <span id={sentenceId} className="settings-description settings-row-sentence">{description}</span>}
@@ -429,18 +432,25 @@ export function SettingsRow({ label, description, keywords, held = false, htmlFo
 export function Toggle({ checked, label, onChange, disabled, id, describedBy }: { checked: boolean; label: string; onChange: (checked: boolean) => void; disabled?: boolean; id?: string; describedBy?: string }) {
   const sentence = useContext(SettingsRowSentence);
   return (
-    <button type="button" id={id} className="settings-toggle" role="switch" aria-checked={checked} aria-label={label} aria-describedby={describedByAll(describedBy, sentence)} disabled={disabled} onClick={() => onChange(!checked)}>
-      <span className="settings-toggle-thumb" />
-    </button>
+    <UiSwitch
+      id={id}
+      className="settings-toggle my-[calc((var(--control-h)-var(--touch-target))/2)] -me-1 contrast-more:before:border-border-contrast motion-reduce:before:transition-none [&+input[aria-hidden=true]]:hidden"
+      thumbClassName="settings-toggle-thumb motion-reduce:transition-none"
+      checked={checked}
+      onCheckedChange={onChange}
+      aria-label={label}
+      aria-describedby={describedByAll(describedBy, sentence)}
+      disabled={disabled}
+    />
   );
 }
 
 export function SettingsSelect({ className, children, ...props }: ComponentProps<"select">) {
   const sentence = useContext(SettingsRowSentence);
   return (
-    <span className={className ? `settings-select-wrap ${className}` : "settings-select-wrap"}>
-      <select {...props} aria-describedby={describedByAll(props["aria-describedby"], sentence)} className="select settings-select">{children}</select>
-      <ChevronDown aria-hidden="true" />
+    <span className={cn("settings-select-wrap relative inline-flex max-w-full", className)}>
+      <select {...props} aria-describedby={describedByAll(props["aria-describedby"], sentence)} className="select settings-select w-full min-w-0 pointer-coarse:h-[max(44px,var(--touch-target))]">{children}</select>
+      <ChevronDown className="absolute end-3 top-1/2 w-4 h-4 -translate-y-1/2 text-text-strong pointer-events-none forced-colors:hidden" aria-hidden="true" />
     </span>
   );
 }
@@ -472,12 +482,15 @@ export function Segmented<T extends string>({ label, value, options, onChange, d
   );
 }
 
+export const SETTINGS_CHIP_CLASS =
+  "settings-chip inline-flex items-center gap-1 min-h-[calc(var(--control-h)-var(--space-1))] pointer-coarse:min-h-[var(--touch-target)] px-3 border border-border contrast-more:border-border-contrast rounded-pill bg-input text-text-dim text-sm cursor-pointer aria-pressed:border-accent aria-pressed:bg-accent-tint aria-pressed:text-text-strong aria-pressed:font-[var(--fw-selected)] aria-pressed:contrast-more:shadow-[inset_0_0_0_var(--hairline)_var(--text)] [&_svg]:flex-none [&_svg]:w-[var(--icon-size-sm)] [&_svg]:h-[var(--icon-size-sm)]";
+
 export function ChipToggles({ label, chips, disabled }: { label: string; disabled?: boolean; chips: readonly { label: string; title?: string; icon?: LucideIcon; on: boolean; onChange: (on: boolean) => void }[] }) {
   const sentence = useContext(SettingsRowSentence);
   return (
     <div className="settings-chips" role="group" aria-label={label} aria-describedby={sentence}>
       {chips.map((chip) => (
-        <button key={chip.label} type="button" className="settings-chip" aria-pressed={chip.on} title={chip.title} disabled={disabled} onClick={() => chip.onChange(!chip.on)}>{chip.icon && <chip.icon aria-hidden="true" />}{chip.label}</button>
+        <button key={chip.label} type="button" className={SETTINGS_CHIP_CLASS} aria-pressed={chip.on} title={chip.title} disabled={disabled} onClick={() => chip.onChange(!chip.on)}>{chip.icon && <chip.icon aria-hidden="true" />}{chip.label}</button>
       ))}
     </div>
   );
@@ -521,12 +534,14 @@ export function Stepper({ label, value, text, min, max, decreaseLabel, increaseL
   const pending = useRef<() => void>(() => {});
   pending.current = () => { if (typed !== null && typed !== value) onChange(typed); };
   useEffect(() => () => pending.current(), []);
+  const stepperButtonClass =
+    "icon-button pointer-fine:h-[calc(var(--control-h)-var(--hairline)*2)] aria-disabled:opacity-70 aria-disabled:cursor-default aria-disabled:hover:bg-transparent aria-disabled:active:bg-transparent aria-disabled:active:border-transparent aria-disabled:active:text-text";
   const stepper = (
     // aria-disabled at an end, not disabled: a press keeps the focus on the button instead of dropping it to the page
-    <div className="settings-stepper" role="group" aria-label={label} aria-describedby={sentence}>
-      <button type="button" className="icon-button" aria-label={decreaseLabel} title={decreaseLabel} aria-disabled={current <= min || undefined} onClick={() => { if (current > min) step(-1); }}><Minus aria-hidden="true" /></button>
-      {unit === undefined ? <output aria-live="polite">{text}</output> : <span className="settings-stepper-field">
-        <input className="settings-stepper-value" type="text" inputMode="numeric" aria-label={label} title={range} value={shown}
+    <div className="settings-stepper inline-flex items-center bg-input border border-border-input contrast-more:border-border-contrast rounded-md pointer-fine:h-[var(--control-h)]" role="group" aria-label={label} aria-describedby={sentence}>
+      <button type="button" className={stepperButtonClass} aria-label={decreaseLabel} title={decreaseLabel} aria-disabled={current <= min || undefined} onClick={() => { if (current > min) step(-1); }}><Minus aria-hidden="true" /></button>
+      {unit === undefined ? <output className="min-w-[3.5em] text-text-strong font-mono text-sm text-center" aria-live="polite">{text}</output> : <span className="settings-stepper-field inline-flex self-stretch items-center justify-center min-w-[3.5em] text-text-strong font-mono text-sm has-[>.settings-stepper-value[data-armed]]:text-[length:max(var(--fs-input),var(--fs-sm))]">
+        <input className="settings-stepper-value box-border self-stretch w-[2.5ch] min-w-[var(--pointer-target)] min-h-[var(--pointer-target)] pointer-coarse:min-w-[var(--touch-target)] pointer-coarse:min-h-[var(--touch-target)] p-0 border-0 rounded-sm bg-transparent text-inherit [font:inherit] text-end aria-[invalid=true]:text-status-blocked" type="text" inputMode="numeric" aria-label={label} title={range} value={shown}
           aria-describedby={range === undefined ? undefined : rangeId}
           aria-invalid={refused || (draft !== null && typed === null) ? true : undefined} autoComplete="off" spellCheck={false}
           onChange={(event) => { setRefused(false); setDraft(event.target.value); }} onBlur={commit}
@@ -539,7 +554,7 @@ export function Stepper({ label, value, text, min, max, decreaseLabel, increaseL
         {/* the field is not announced as it changes: the size the -/+ buttons or a typed number set is */}
         <output className="visually-hidden" aria-live="polite">{text}</output>
       </span>}
-      <button type="button" className="icon-button" aria-label={increaseLabel} title={increaseLabel} aria-disabled={current >= max || undefined} onClick={() => { if (current < max) step(1); }}><Plus aria-hidden="true" /></button>
+      <button type="button" className={stepperButtonClass} aria-label={increaseLabel} title={increaseLabel} aria-disabled={current >= max || undefined} onClick={() => { if (current < max) step(1); }}><Plus aria-hidden="true" /></button>
     </div>
   );
   if (unit === undefined || range === undefined) return stepper;

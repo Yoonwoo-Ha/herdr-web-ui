@@ -111,8 +111,8 @@ export function LaunchDefaultRow({ agent, name, mark, model, effort, efforts, on
   return (
     <SettingsRow mark={mark} label={name} keywords={[t("Model"), ...(efforts.length > 0 ? [t("Effort")] : [])].join(" ")} htmlFor={modelId} wide resetAlso={{ changed: model !== "" || effort !== "" || draft !== "", restore: () => { setDraft(""); onReset(); } }}
       condition={invalid ? <span id={`${modelId}-error`} className="settings-condition" role="alert">{t("One model name, without spaces.")}</span>
-        : missing !== null ? <span className="settings-condition models-missing">{missing === "not_installed" ? t("Not installed") : t("Sign in to {agent} to see its models", { agent: name })}</span> : undefined}>
-      <span className="models-controls">
+        : missing !== null ? <span className="settings-condition models-missing text-text-dim">{missing === "not_installed" ? t("Not installed") : t("Sign in to {agent} to see its models", { agent: name })}</span> : undefined}>
+      <span className="models-controls grid grid-cols-[minmax(0,12rem)_minmax(0,11.5rem)] [@media(max-width:640px)]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] [@media(max-width:640px)]:w-full gap-2 min-w-0">
         {picking ? <SettingsSelect id={modelId} aria-label={`${name} · ${t("Model")}`} value={model} onChange={(event) => {
           if (event.target.value === OTHER_MODEL) { setTyping(true); setToBox(true); return; }
           setDraft(event.target.value);
@@ -121,7 +121,7 @@ export function LaunchDefaultRow({ agent, name, mark, model, effort, efforts, on
           <option value="">{t("Model")}: {t("Default")}</option>
           {listed.map((choice) => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
           <option value={OTHER_MODEL}>{t("Other model…")}</option>
-        </SettingsSelect> : <input ref={box} id={modelId} className="input models-input" value={draft} placeholder={`${t("Model")}: ${t("Default")}`} aria-label={`${name} · ${t("Model")}`}
+        </SettingsSelect> : <input ref={box} id={modelId} className="input models-input w-full min-w-0" value={draft} placeholder={`${t("Model")}: ${t("Default")}`} aria-label={`${name} · ${t("Model")}`}
           list={suggestions.length > 0 ? `${modelId}-list` : undefined} aria-invalid={invalid || undefined} aria-describedby={invalid ? `${modelId}-error` : undefined}
           spellCheck={false} autoCapitalize="off" autoCorrect="off" autoComplete="off"
           onChange={(event) => {
@@ -199,7 +199,7 @@ function IntegrationRow({ integration, label }: { integration: AgentIntegration;
   if (integration.state === "current") {
     return (
       <SettingsRow icon={History} label={label} description={t("Installed")}>
-        <Check className="settings-integration-check" aria-hidden="true" />
+        <Check className="settings-integration-check flex-none w-[var(--icon-size)] h-[var(--icon-size)] text-status-done" aria-hidden="true" />
       </SettingsRow>
     );
   }
@@ -214,8 +214,8 @@ function IntegrationRow({ integration, label }: { integration: AgentIntegration;
   const state = integration.state === "outdated" ? t("Installed, but older than this herdr: run this to update it") : t("Not installed");
   return (
     <SettingsRow icon={History} label={label} description={t("herdr's own integration for resuming this agent's session. Installing it changes the agent's settings, so Ovis shows the command to run and does not install it itself.")} keywords={state} wide condition={<span className="settings-condition">{state}</span>}>
-      <span className="settings-integration-action">
-        <code ref={commandRef} className="settings-integration-command">{command}</code>
+      <span className="settings-integration-action flex items-center gap-2 min-w-0">
+        <code ref={commandRef} className="settings-integration-command block mt-[var(--space-half)] font-mono text-text-strong min-w-0 [overflow-wrap:anywhere]">{command}</code>
         <button type="button" className="btn" aria-label={t("Copy the command for {name}", { name })} onClick={() => void copy()}>{t(copied ? "Copied" : "Copy")}</button>
       </span>
     </SettingsRow>
@@ -325,56 +325,65 @@ function AgentItem({ mode = "accordion", entry, open, onToggle, allProviders, re
   const detailsId = `agents-details-${agent.id}`;
   const action = usesGeminiApiKey || (mode === "accordion" && open) || watching || !read || provider === null || (entry.missing !== null && signedIn.length === 0) ? null
     : again.length === 1 ? <UsageSignInAgain usage={again[0]!} onStarted={onLocalLogin} onFollow={onFollow} />
-      : signedIn.length === 0 ? <button type="button" className="btn agents-row-action" aria-label={t("Sign in to {agent}", { agent: agent.name })} onClick={() => provider === "claude" || provider === "codex" ? onFollow({ provider, default: true }) : onAddAccount(provider)}><KeyRound aria-hidden="true" /><span className="agents-row-action-label">{t("Sign in")}</span></button>
+      : signedIn.length === 0 ? <button type="button" className="btn agents-row-action flex-none inline-flex items-center gap-[var(--space-1-5)] [&_svg]:w-[var(--icon-size-md)] [&_svg]:h-[var(--icon-size-md)]" aria-label={t("Sign in to {agent}", { agent: agent.name })} onClick={() => provider === "claude" || provider === "codex" ? onFollow({ provider, default: true }) : onAddAccount(provider)}><KeyRound aria-hidden="true" /><span className="agents-row-action-label [@media(max-width:640px)]:hidden">{t("Sign in")}</span></button>
         : null;
   const signIn = agent.sign_in;
+  const stateClass = (tone: "ok" | "warn" | "none" | "dim"): string => {
+    const dot = "before:content-[''] before:inline-block before:w-[var(--dot-size-sm)] before:h-[var(--dot-size-sm)] before:mt-[calc(-1*var(--space-half))] before:mr-2 before:rounded-pill before:align-middle";
+    if (tone === "ok") return `agents-state is-ok block text-text-dim text-sm ${dot} before:bg-status-done`;
+    if (tone === "warn") return `agents-state is-warn block text-danger-text text-sm ${dot} before:bg-status-blocked`;
+    if (tone === "none") return `agents-state is-none block text-text-dim text-sm ${dot} before:shadow-[inset_0_0_0_1.5px_var(--text-dim)]`;
+    return "agents-state is-dim block text-text-dim text-sm";
+  };
+  const summaryClass = "agents-summary flex items-center gap-2 min-h-[var(--touch-target)] pr-4 [@media(max-width:640px)]:pr-3 pl-0 [&:not(:has(>.agents-row-action,>.usage-sign-in-again))]:pr-0 [&_.usage-sign-in-again]:flex-none";
+  const toggleBase = "agents-toggle group flex flex-1 items-center gap-3 min-w-0 min-h-[var(--touch-target)] px-4 py-2 [@media(max-width:640px)]:px-3 [.agents-summary:has(>.agents-row-action,>.usage-sign-in-again)>&]:pr-2 border-0 rounded-md bg-transparent text-inherit [font:inherit] text-start [&>.agent-mark]:inline-flex [&>.agent-mark]:flex-none";
   const details = <>
-      {agent.state.meets_min_version === false && agent.min_version !== null && <p className="agents-detail-note settings-condition">{t("Ovis needs {version} or later.", { version: agent.min_version.version })}</p>}
+      {agent.state.meets_min_version === false && agent.min_version !== null && <p className="agents-detail-note settings-condition m-0 text-text-dim text-sm leading-[var(--lh-base)]">{t("Ovis needs {version} or later.", { version: agent.min_version.version })}</p>}
       {!usesGeminiApiKey && provider !== null && (read ? <>
-        {entry.missing !== null && <p className="agents-detail-note settings-condition" role="status">{t("Ovis reads {agent}'s sign-in from the desktop keyring with {command}, which this PC does not have. Install it (the libsecret-tools package on Debian and Ubuntu, libsecret on Fedora and Arch), then open this page again.", { agent: agent.name, command: entry.missing })}</p>}
-        <div className="agents-detail-head">
+        {entry.missing !== null && <p className="agents-detail-note settings-condition m-0 text-text-dim text-sm leading-[var(--lh-base)]" role="status">{t("Ovis reads {agent}'s sign-in from the desktop keyring with {command}, which this PC does not have. Install it (the libsecret-tools package on Debian and Ubuntu, libsecret on Fedora and Arch), then open this page again.", { agent: agent.name, command: entry.missing })}</p>}
+        <div className="agents-detail-head flex items-center justify-between text-text-dim text-sm [&_.btn]:inline-flex [&_.btn]:items-center [&_.btn]:gap-[var(--space-1-5)] [&_.btn_svg]:w-[var(--icon-size-md)] [&_.btn_svg]:h-[var(--icon-size-md)]">
           <span>{t("Accounts")} <span className="usage-account-count">{accounts.length}</span></span>
           {!watching && <button type="button" className="btn btn-ghost" onClick={() => onAddAccount(provider)}><Plus aria-hidden="true" />{t("Add account")}</button>}
         </div>
         {(entry.missing === null || accounts.length > 0) && <ProviderAccounts id={provider} providers={allProviders} removed={removed} onLocalLogin={watching ? undefined : onLocalLogin} onFollow={onFollow} />}
-      </> : <p className="agents-detail-note" role="status">{limitsOn ? t("Loading…") : t("Turn on plan limits to see accounts.")}</p>)}
+      </> : <p className="agents-detail-note m-0 text-text-dim text-sm leading-[var(--lh-base)]" role="status">{limitsOn ? t("Loading…") : t("Turn on plan limits to see accounts.")}</p>)}
       {!usesGeminiApiKey && provider === null && signIn !== null && (local && signIn.provider === null
-        ? <p className="agents-detail-note">{signIn.in_agent !== null ? t("{agent} signs in inside the agent ({how}). Ovis cannot read that sign-in, so it shows none here.", { agent: agent.name, how: signIn.in_agent }) : t("Ovis cannot read {agent}'s sign-in, so it shows none here.", { agent: agent.name })}</p>
-        : !local && signIn.provider !== null ? <p className="agents-detail-note">{t("Accounts are read on the PC Ovis runs on: they are under Other accounts.")}</p> : null)}
+        ? <p className="agents-detail-note m-0 text-text-dim text-sm leading-[var(--lh-base)]">{signIn.in_agent !== null ? t("{agent} signs in inside the agent ({how}). Ovis cannot read that sign-in, so it shows none here.", { agent: agent.name, how: signIn.in_agent }) : t("Ovis cannot read {agent}'s sign-in, so it shows none here.", { agent: agent.name })}</p>
+        : !local && signIn.provider !== null ? <p className="agents-detail-note m-0 text-text-dim text-sm leading-[var(--lh-base)]">{t("Accounts are read on the PC Ovis runs on: they are under Other accounts.")}</p> : null)}
       {local && <AgentRuntimeRows agent={agent} />}
       {entry.integration !== null
         ? <div className="settings-card agents-detail-card"><IntegrationRow integration={entry.integration} label={t("Session resume")} /></div>
-        : integrationsRead && <p className="agents-detail-note">{t("herdr has no session resume for {agent}.", { agent: agent.name })}</p>}
+        : integrationsRead && <p className="agents-detail-note m-0 text-text-dim text-sm leading-[var(--lh-base)]">{t("herdr has no session resume for {agent}.", { agent: agent.name })}</p>}
   </>;
   if (mode === "detail") return (
-    <section className="settings-card agents-detail-panel" data-agent={agent.id} aria-label={agent.name}>
-      <div className="agents-summary">
-        <span className="agents-toggle is-static">
+    <section className="settings-card agents-detail-panel min-w-0" data-agent={agent.id} aria-label={agent.name}>
+      <div className={summaryClass}>
+        <span className={`${toggleBase} is-static cursor-default`}>
           <AgentMark agent={agent.id} size={22} />
-          <span className="agents-summary-text">
-            <span className="agents-summary-name"><span className="settings-label">{agent.name}</span>{agent.state.version !== null && <span className="agents-version">{agent.state.version}</span>}</span>
-            {line !== null && <span className={`agents-state is-${line.tone}`}>{line.text}</span>}
+          <span className="agents-summary-text flex flex-1 flex-col gap-[var(--space-half)] min-w-0">
+            <span className="agents-summary-name flex flex-wrap items-baseline gap-2"><span className="settings-label">{agent.name}</span>{agent.state.version !== null && <span className="agents-version text-text-dim text-sm tabular-nums">{agent.state.version}</span>}</span>
+            {line !== null && <span className={stateClass(line.tone)}>{line.text}</span>}
           </span>
         </span>
         {action}
       </div>
-      <div className="agents-details" id={detailsId}>{details}</div>
+      <div className="agents-details flex flex-col gap-3 pt-0 pr-4 pb-4 pl-4 [@media(max-width:640px)]:px-3 [@media(max-width:640px)]:pb-3" id={detailsId}>{details}</div>
     </section>
   );
   return (
-    <li className="agents-item" data-agent={agent.id} data-section={provider === null ? undefined : `accounts-${provider}`} tabIndex={provider === null ? undefined : -1}>
-      <div className="agents-summary">
-        <button type="button" className="agents-toggle" aria-expanded={mode === "accordion" ? open : undefined} aria-pressed={mode === "pick" ? open : undefined} aria-controls={open ? detailsId : undefined} onClick={onToggle}>
+    <li className="agents-item group/item [&+.agents-item]:border-t [&+.agents-item]:border-border" data-agent={agent.id} data-section={provider === null ? undefined : `accounts-${provider}`} tabIndex={provider === null ? undefined : -1}>
+      <div className={summaryClass}>
+        <button type="button" className={`${toggleBase} cursor-pointer${mode === "pick" ? " aria-pressed:bg-hover group-first/item:rounded-t-lg group-first/item:rounded-b-none group-last/item:rounded-b-lg group-last/item:rounded-t-none" : ""}`} aria-expanded={mode === "accordion" ? open : undefined} aria-pressed={mode === "pick" ? open : undefined} aria-controls={open ? detailsId : undefined} onClick={onToggle}>
           <AgentMark agent={agent.id} size={22} />
-          <span className="agents-summary-text">
-            <span className="agents-summary-name"><span className="settings-label">{agent.name}</span>{agent.state.version !== null && <span className="agents-version">{agent.state.version}</span>}</span>
-            {line !== null && <span className={`agents-state is-${line.tone}`}>{line.text}</span>}
+          <span className="agents-summary-text flex flex-1 flex-col gap-[var(--space-half)] min-w-0">
+            <span className="agents-summary-name flex flex-wrap items-baseline gap-2"><span className="settings-label">{agent.name}</span>{agent.state.version !== null && <span className="agents-version text-text-dim text-sm tabular-nums">{agent.state.version}</span>}</span>
+            {line !== null && <span className={stateClass(line.tone)}>{line.text}</span>}
           </span>
-          {mode === "accordion" && <ChevronDown className="agents-chevron" aria-hidden="true" />}
+          {mode === "accordion" && <ChevronDown className="agents-chevron flex-none w-[var(--icon-size-md)] h-[var(--icon-size-md)] ml-auto text-text-dim transition-transform duration-[var(--dur-fast)] ease-in-out motion-reduce:transition-none group-aria-expanded:rotate-180" aria-hidden="true" />}
         </button>
         {mode === "accordion" && action}
       </div>
-      {mode === "accordion" && open && <div className="agents-details" id={detailsId}>{details}</div>}
+      {mode === "accordion" && open && <div className="agents-details flex flex-col gap-3 pt-0 pr-4 pb-4 pl-[calc(var(--space-4)+var(--mark-size)+var(--space-3))] [@media(max-width:640px)]:px-3 [@media(max-width:640px)]:pb-3" id={detailsId}>{details}</div>}
     </li>
   );
 }
@@ -411,13 +420,13 @@ function AgentRuntimeRows({ agent }: { agent: AgentCatalogRow }) {
   const t = useT();
   return (
     <div className="settings-card agents-detail-card" data-section={`agent-runtime-${agent.id}`}>
-      <SettingsRow icon={SquareTerminal} label={t("Executable")}><code className="settings-fact agents-binary">{agent.state.binary ?? "—"}</code></SettingsRow>
+      <SettingsRow icon={SquareTerminal} label={t("Executable")}><code className="settings-fact agents-binary max-w-full overflow-hidden text-ellipsis whitespace-nowrap">{agent.state.binary ?? "—"}</code></SettingsRow>
     </div>
   );
 }
 
 function SectionHead({ children }: { children?: ReactNode }) {
-  return <div className="agents-head">{children}</div>;
+  return <div className="agents-head flex items-center justify-end gap-3 [&_.btn]:inline-flex [&_.btn]:items-center [&_.btn]:gap-[var(--space-1-5)] [&_.btn_svg]:w-[var(--icon-size-md)] [&_.btn_svg]:h-[var(--icon-size-md)]">{children}</div>;
 }
 
 export function AgentsSettings({ watching, onLocalLogin, onOpenPane, onOpenGuide, view = "agents" }: AgentsSettingsProps) {
@@ -495,8 +504,8 @@ export function AgentsSettings({ watching, onLocalLogin, onOpenPane, onOpenGuide
     ...removed.map((entry) => entry.id).filter((id) => !page?.rows.some((row) => row.provider === id))])];
   const failed = Object.values(failures);
   const integrationNote = integrationOutcome === null ? null
-    : integrationOutcome.kind === "unsupported" ? <p className="settings-hint agents-note" role="status">{t("This PC's bridge does not offer agent integrations yet. It will after its next runtime update.")}</p>
-      : integrationOutcome.kind === "error" ? <p className="settings-hint agents-note" role="alert">{integrationOutcome.message}</p> : null;
+    : integrationOutcome.kind === "unsupported" ? <p className="settings-hint agents-note mt-2 mb-0" role="status">{t("This PC's bridge does not offer agent integrations yet. It will after its next runtime update.")}</p>
+      : integrationOutcome.kind === "error" ? <p className="settings-hint agents-note mt-2 mb-0" role="alert">{integrationOutcome.message}</p> : null;
 
   const otherIntegrations = page?.otherIntegrations ?? [];
   const itemProps = { allProviders: providers, removed, read: settings.showUsage && usage.report !== null, limitsOn: settings.showUsage, local, watching, integrationsRead: integrationOutcome?.kind === "list",
@@ -511,30 +520,30 @@ export function AgentsSettings({ watching, onLocalLogin, onOpenPane, onOpenGuide
               {!watching && local && <button type="button" className="btn btn-ghost" data-section="guide" title={t("Opens the first-run guide again, from its first step, to install coding agents on this PC and connect them. What was set up before stays as it is.")}
             onClick={() => { onOpenGuide(); openSetupGuide(); }}><Compass aria-hidden="true" />{t("Setup guide")}</button>}
           {/* aria-disabled, not disabled: a press keeps the focus it had instead of dropping it to the page */}
-          <button type="button" ref={checkAgain} className="btn btn-ghost agents-check-again" aria-disabled={checking || undefined} aria-busy={checking || undefined} onClick={() => { if (!checking) setReads((count) => count + 1); }}><RotateCw aria-hidden="true" />{t(checking ? "Checking…" : "Check again")}</button>
+          <button type="button" ref={checkAgain} className="btn btn-ghost agents-check-again min-w-[7.5rem] justify-center aria-disabled:opacity-55 aria-disabled:cursor-default aria-disabled:hover:bg-transparent" aria-disabled={checking || undefined} aria-busy={checking || undefined} onClick={() => { if (!checking) setReads((count) => count + 1); }}><RotateCw aria-hidden="true" />{t(checking ? "Checking…" : "Check again")}</button>
         </SectionHead>
-        {catalog !== null && catalog.machineId === machineId && catalog.pathProblem !== null && <p className="settings-hint agents-note" role="status">{t("An agent your shell's startup file (.zshrc) puts on PATH may be missing here: Ovis could not read that PATH. Check again reads it once more.")}<br /><code>{catalog.pathProblem}</code></p>}
-        {catalogError !== null && <p className="settings-hint agents-note" role="alert">{catalogError.message}{catalogError.detail !== null && <><br /><code>{catalogError.detail}</code></>}</p>}
+        {catalog !== null && catalog.machineId === machineId && catalog.pathProblem !== null && <p className="settings-hint agents-note mt-2 mb-0" role="status">{t("An agent your shell's startup file (.zshrc) puts on PATH may be missing here: Ovis could not read that PATH. Check again reads it once more.")}<br /><code>{catalog.pathProblem}</code></p>}
+        {catalogError !== null && <p className="settings-hint agents-note mt-2 mb-0" role="alert">{catalogError.message}{catalogError.detail !== null && <><br /><code>{catalogError.detail}</code></>}</p>}
         {agents === null ? catalogError === null && <div className="settings-card"><p className="settings-item settings-hint" role="status">{t("Loading…")}</p></div>
           : page === null ? null
             : page.rows.length === 0 ? <div className="settings-card"><p className="settings-item settings-hint">{page.installsUnknown ? t("Ovis cannot tell which agents this PC has. Install them from a terminal on it.") : t("None on this PC yet.")}</p></div>
               : split ? (() => {
                 const chosen = page.rows.find((entry) => entry.agent.id === picked) ?? page.rows[0]!;
-                return <div className="agents-split">
-                  <ul className="settings-card agents-card agents-pick">
+                return <div className="agents-split grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-start gap-4">
+                  <ul className="settings-card agents-card agents-pick list-none m-0 p-0">
                     {page.rows.map((entry) => <AgentItem key={entry.agent.id} mode="pick" entry={entry} open={entry === chosen} onToggle={() => setPicked(entry.agent.id)} {...itemProps} />)}
                   </ul>
                   <AgentItem key={chosen.agent.id} mode="detail" entry={chosen} open onToggle={() => undefined} {...itemProps} />
                 </div>;
               })()
-              : <ul className="settings-card agents-card">
+              : <ul className="settings-card agents-card list-none m-0 p-0">
                 {page.rows.map((entry) => <AgentItem key={entry.agent.id} entry={entry} open={open.has(entry.agent.id)} onToggle={() => toggle(entry.agent.id)} {...itemProps} />)}
               </ul>}
         {integrationNote}
       </section>
 
-      {otherIntegrations.length > 0 && <details className="settings-section agents-more" data-section="integrations" tabIndex={-1} open={searching || undefined}>
-        <summary className="agents-more-toggle"><ChevronRight className="agents-more-chevron" aria-hidden="true" />{t("Other agents herdr knows ({count})", { count: otherIntegrations.length })}</summary>
+      {otherIntegrations.length > 0 && <details className="settings-section agents-more group [&:not([open])>:not(summary)]:hidden" data-section="integrations" tabIndex={-1} open={searching || undefined}>
+        <summary className="agents-more-toggle inline-flex items-center gap-2 min-h-[var(--control-h)] pointer-coarse:min-h-[var(--touch-target)] px-[calc(var(--space-4)+var(--hairline))] text-text-dim text-sm font-semibold cursor-pointer list-none [&::-webkit-details-marker]:hidden"><ChevronRight className="agents-more-chevron w-[var(--icon-size-md)] h-[var(--icon-size-md)] transition-transform duration-[var(--dur-fast)] ease-in-out motion-reduce:transition-none group-open:rotate-90" aria-hidden="true" />{t("Other agents herdr knows ({count})", { count: otherIntegrations.length })}</summary>
         {[otherIntegrations.filter((integration) => integration.available), otherIntegrations.filter((integration) => !integration.available)].map((rows, index) => rows.length > 0 &&
           <div key={index} className="settings-card agents-integrations" data-section={index === 1 ? "integrations-missing" : undefined} tabIndex={index === 1 ? -1 : undefined}>
             {rows.map((integration) => <IntegrationRow key={integration.target} integration={integration} label={integration.label} />)}
@@ -573,8 +582,8 @@ export function AgentsSettings({ watching, onLocalLogin, onOpenPane, onOpenGuide
         </SettingsGroup>}
       </section>}
 
-      {!accountsView && !watching && page !== null && page.installable.length > 0 && <details className="settings-section agents-more" data-section="install">
-        <summary className="agents-more-toggle"><ChevronRight className="agents-more-chevron" aria-hidden="true" />{t("Install another agent ({count})", { count: page.installable.length })}</summary>
+      {!accountsView && !watching && page !== null && page.installable.length > 0 && <details className="settings-section agents-more group [&:not([open])>:not(summary)]:hidden" data-section="install">
+        <summary className="agents-more-toggle inline-flex items-center gap-2 min-h-[var(--control-h)] pointer-coarse:min-h-[var(--touch-target)] px-[calc(var(--space-4)+var(--hairline))] text-text-dim text-sm font-semibold cursor-pointer list-none [&::-webkit-details-marker]:hidden"><ChevronRight className="agents-more-chevron w-[var(--icon-size-md)] h-[var(--icon-size-md)] transition-transform duration-[var(--dur-fast)] ease-in-out motion-reduce:transition-none group-open:rotate-90" aria-hidden="true" />{t("Install another agent ({count})", { count: page.installable.length })}</summary>
         <ul className="setup-found settings-agent-tiles">
           {page.installable.map((agent) => (
             <AgentTile key={`${machineId}:${agent.id}`} agent={agent} has={false} machineId={machineId}
@@ -586,7 +595,7 @@ export function AgentsSettings({ watching, onLocalLogin, onOpenPane, onOpenGuide
               })} />
           ))}
         </ul>
-        {failed.length > 0 && <p className="settings-hint settings-agent-error" role="alert">{failed.join(" ")}</p>}
+        {failed.length > 0 && <p className="settings-hint settings-agent-error mt-2 mb-0 text-status-blocked" role="alert">{failed.join(" ")}</p>}
       </details>}
 
 

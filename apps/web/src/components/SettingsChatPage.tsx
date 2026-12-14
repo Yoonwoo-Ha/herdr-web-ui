@@ -10,7 +10,7 @@ import { QUICK_REPLIES_MAX, QUICK_REPLY_MAX_CHARS } from "../lib/settings-saniti
 import { useLocale, useT } from "../lib/i18n.ts";
 import { FilesPanelRow } from "./FilesPanelRow.tsx";
 import { LinkBrowserRow } from "./LinkBrowserRow.tsx";
-import { SettingsBare, Segmented, SettingsFold, SettingsGroup, SettingsRow, SettingsSelect, Toggle, useTouchPhone } from "./SettingsControls.tsx";
+import { SETTINGS_CHIP_CLASS, SettingsBare, Segmented, SettingsFold, SettingsGroup, SettingsRow, SettingsSelect, Toggle, useTouchPhone } from "./SettingsControls.tsx";
 import { fetchVoiceStatus, saveVoiceConfig } from "../lib/api.ts";
 import type { VoiceStatus } from "../../../../packages/protocol/voice.ts";
 import { dictationLocale, VOICE_CONFIG_EVENT } from "../lib/voice.ts";
@@ -18,7 +18,17 @@ import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { FILE_PANEL_DOCK_QUERY } from "../lib/filePanelWidth.ts";
 
 function WrapPreview({ wrap }: { wrap: boolean }) {
-  return <span className={wrap ? "settings-wrap-preview is-wrapped" : "settings-wrap-preview"}><code>{WRAP_PREVIEW_CODE}</code></span>;
+  return (
+    <span
+      className={
+        wrap
+          ? "settings-wrap-preview is-wrapped relative block w-[88px] h-[30px] py-[2px] px-1 overflow-hidden border border-border rounded-sm bg-bg text-[9px] leading-[12px] whitespace-pre-wrap [overflow-wrap:anywhere]"
+          : "settings-wrap-preview relative block w-[88px] h-[30px] py-[2px] px-1 overflow-hidden border border-border rounded-sm bg-bg text-[9px] leading-[12px] whitespace-pre after:content-[''] after:absolute after:inset-y-0 after:right-0 after:w-[18px] after:bg-[linear-gradient(to_right,transparent,var(--bg))]"
+      }
+    >
+      <code>{WRAP_PREVIEW_CODE}</code>
+    </span>
+  );
 }
 const WRAP_PREVIEW_CODE = "const total = items.reduce(sum, 0);";
 
@@ -28,7 +38,7 @@ export function ChatPage() {
   const touch = useMediaQuery("(pointer: coarse)");
   const filePanelAvailable = useMediaQuery(FILE_PANEL_DOCK_QUERY);
   const phone = useTouchPhone();
-  const chip = (Icon: LucideIcon, label: string, on: boolean, change: (on: boolean) => void) => <button type="button" className="settings-chip" aria-pressed={on} onClick={() => change(!on)}><Icon aria-hidden="true" />{label}</button>;
+  const chip = (Icon: LucideIcon, label: string, on: boolean, change: (on: boolean) => void) => <button type="button" className={SETTINGS_CHIP_CLASS} aria-pressed={on} onClick={() => change(!on)}><Icon aria-hidden="true" />{label}</button>;
   return (
     <SettingsBare.Provider value="rows">
       <SettingsGroup title={t("Conversation")} section="conversation">
@@ -181,7 +191,7 @@ function VoiceMain() {
   const micProblem = settings.voiceInput === "off" ? null : !window.isSecureContext ? t("Voice input needs HTTPS") : micDenied ? t("Microphone permission was denied") : null;
   return (
     <SettingsGroup title={t("Voice input")} section="voice">
-      <SettingsRow icon={Mic} label={t("Microphone button")} description={t("The button for dictating a message. Auto shows it in the chat on a desktop, where dictation can work; On also shows it on a phone and in the terminal's input line.")} condition={micProblem !== null ? <span className="voice-error">{micProblem}</span> : undefined} wide>
+      <SettingsRow icon={Mic} label={t("Microphone button")} description={t("The button for dictating a message. Auto shows it in the chat on a desktop, where dictation can work; On also shows it on a phone and in the terminal's input line.")} condition={micProblem !== null ? <span className="voice-error block text-danger-text">{micProblem}</span> : undefined} wide>
         <Segmented label={t("Microphone button")} value={settings.voiceInput} onChange={(voiceInput) => void chooseVoiceInput(voiceInput)} options={VOICE_BUTTONS.map((voiceInput) => ({ value: voiceInput, label: t(voiceInput === "auto" ? "Auto" : voiceInput === "on" ? "On" : "Off") }))} />
       </SettingsRow>
     </SettingsGroup>
@@ -222,7 +232,7 @@ function VoiceMore() {
           <SettingsRow icon={Languages} label={t("Dictation language")} description={t("The language the microphone listens for. Auto is the app's language, or the browser's when the app is not translated into it.")} htmlFor="settings-voice-language" wide>
             <DictationLanguageSelect />
           </SettingsRow>
-          <SettingsRow icon={AudioLines} label={t("Speech recognition")} description={t("What turns speech into text. Auto uses the OpenAI API key when one is saved and the browser's own recognition when none is; Browser and API key keep to the one chosen.")} condition={settings.voiceEngine === "server" && voice && !voice.configured ? <span className="voice-error">{t("Save an API key to use the mic")}</span> : undefined} wide>
+          <SettingsRow icon={AudioLines} label={t("Speech recognition")} description={t("What turns speech into text. Auto uses the OpenAI API key when one is saved and the browser's own recognition when none is; Browser and API key keep to the one chosen.")} condition={settings.voiceEngine === "server" && voice && !voice.configured ? <span className="voice-error block text-danger-text">{t("Save an API key to use the mic")}</span> : undefined} wide>
             <Segmented label={t("Speech recognition")} value={settings.voiceEngine} onChange={(voiceEngine) => update({ voiceEngine })} options={VOICE_ENGINES.map((voiceEngine) => ({ value: voiceEngine, label: t(voiceEngine === "auto" ? "Auto" : voiceEngine === "browser" ? "Browser" : "API key") }))} />
           </SettingsRow>
         </SettingsGroup>
@@ -242,10 +252,10 @@ function VoiceMore() {
             </p>
           )}
           {voice && voice.source !== "env" && (
-            <form className="voice-key" onSubmit={(event) => { event.preventDefault(); const typed = voiceKeyRef.current?.value.trim() ?? ""; if (typed) void changeVoiceKey(typed); }}>
+            <form className="voice-key flex flex-wrap gap-2 items-center" onSubmit={(event) => { event.preventDefault(); const typed = voiceKeyRef.current?.value.trim() ?? ""; if (typed) void changeVoiceKey(typed); }}>
               <input
                 ref={voiceKeyField}
-                className="input voice-key-input"
+                className="input voice-key-input flex-[1_1_12rem] [@media(max-width:640px)]:basis-full min-w-0"
                 type="password"
                 placeholder="sk-..."
                 aria-label={t("OpenAI API key")}
@@ -259,7 +269,7 @@ function VoiceMore() {
               <button type="button" className="btn btn-ghost voice-key-remove" disabled={voiceBusy || !voice.configured} onClick={() => void changeVoiceKey(null)}>{t("Remove key")}</button>
             </form>
           )}
-          {voiceError && <p className="settings-hint voice-error" role="alert">{voiceError}</p>}
+          {voiceError && <p className="settings-hint voice-error block text-danger-text" role="alert">{voiceError}</p>}
           <p className="settings-hint voice-privacy">
             {settings.voiceEngine === "browser" || (voice && !voice.configured && settings.voiceEngine === "auto")
               ? t("Without a key the browser recognizes the speech: Chrome and Edge send the audio to Google or Microsoft. Nothing is recorded until you press the mic.")

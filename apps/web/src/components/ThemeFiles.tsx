@@ -6,7 +6,7 @@ import { useSettings } from "../lib/settings.ts";
 import type { Mode } from "../lib/themes.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
 import { SettingsRow } from "./SettingsControls.tsx";
-import "./ThemeFiles.css";
+import { Button } from "./ui/Button.tsx";
 
 const THEME_FILE_HELP = "https://github.com/ovis-sh/ovis/blob/main/docs/themes.md";
 
@@ -76,9 +76,9 @@ export function ThemeFiles({ onImported }: { onImported: (sides: readonly Mode[]
         description={t("Adds a theme from a file of colors: a Base16 scheme, or a file with a dark and a light side. Only colors are read from it; the theme is chosen at once and joins the cards above.")}
         condition={status !== null && <span className={status.failed ? "settings-condition" : "settings-hint"} role={status.failed ? "alert" : "status"}>{status.text}</span>}
       >
-        <span className="settings-actions theme-file-actions">
+        <span className="settings-actions theme-file-actions flex flex-nowrap items-center justify-end gap-2">
           <ExternalLink kind="link" className="settings-link" href={THEME_FILE_HELP}>{t("File format")}</ExternalLink>
-          <button type="button" className="btn" onClick={() => picker.current?.click()}>{t("Import")}</button>
+          <Button className="pointer-coarse:[&.btn]:min-h-[var(--touch-target)]" onClick={() => picker.current?.click()}>{t("Import")}</Button>
         </span>
         {/* no `accept`: a phone's picker greys out a .yaml it has no type for, and what is no theme is refused with a reason anyway */}
         <input ref={picker} type="file" hidden onChange={(event) => {
@@ -90,17 +90,17 @@ export function ThemeFiles({ onImported }: { onImported: (sides: readonly Mode[]
       </SettingsRow>
       {custom.themes.length > 0 && (
         <div className="settings-item">
-          <ul className="theme-files" aria-label={t("Imported themes")}>
+          <ul className="theme-files flex flex-col gap-1 m-0 p-0 list-none" aria-label={t("Imported themes")}>
             {custom.themes.map((theme) => (
-              <li key={theme.id}>
-                <span className="theme-file-name">{theme.name}</span>
-                <span className="theme-file-kinds">{sidesOf(t, theme)}</span>
-                <button type="button" className="icon-button" aria-label={t("Remove theme {name}", { name: themeLabel(t, theme, custom.themes) })} title={t("Remove theme {name}", { name: themeLabel(t, theme, custom.themes) })} onClick={() => {
+              <li key={theme.id} className="flex gap-2 items-center min-w-0">
+                <span className="theme-file-name flex-[0_1_auto] min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">{theme.name}</span>
+                <span className="theme-file-kinds flex-[1_1_auto] text-text-dim text-sm whitespace-nowrap">{sidesOf(t, theme)}</span>
+                <Button variant="icon" className="pointer-coarse:[&.icon-button]:w-[var(--touch-target)] pointer-coarse:[&.icon-button]:h-[var(--touch-target)]" aria-label={t("Remove theme {name}", { name: themeLabel(t, theme, custom.themes) })} title={t("Remove theme {name}", { name: themeLabel(t, theme, custom.themes) })} onClick={() => {
                   update((current) => ({ customThemes: withoutTheme(current.customThemes, theme.id) }));
                   setStatus(null);
                 }}>
                   <Trash2 aria-hidden="true" />
-                </button>
+                </Button>
               </li>
             ))}
           </ul>

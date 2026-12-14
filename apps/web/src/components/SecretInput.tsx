@@ -3,7 +3,8 @@ import { LockKeyhole, Send } from "lucide-react";
 import { validSecret } from "../../../../packages/protocol/secret-prompt.ts";
 import { useT } from "../lib/i18n.ts";
 import type { SubmitResult } from "../lib/ws.ts";
-import "./SecretInput.css";
+import { Button } from "./ui/Button.tsx";
+import { Input } from "./ui/Field.tsx";
 
 /**
  * A DOM-only value: no drafts, queue, React state or retry copy of the secret. `unchecked`: the PC types what is
@@ -32,7 +33,7 @@ export function SecretInput({ prompt, active = true, unchecked = false, onSend, 
     return () => { alive.current = false; clear(); document.removeEventListener("visibilitychange", hidden); window.removeEventListener("pagehide", clear); };
   }, []);
   useEffect(() => { if (!active && input.current) input.current.value = ""; }, [active]);
-  return <form className="secret-input" onSubmit={(event) => {
+  return <form className="secret-input m-3 p-3 border border-border rounded-md bg-panel shrink-0 [.terminal-stack:not(.is-chat)>.terminal-input-slot>&]:absolute [.terminal-stack:not(.is-chat)>.terminal-input-slot>&]:right-0 [.terminal-stack:not(.is-chat)>.terminal-input-slot>&]:bottom-0 [.terminal-stack:not(.is-chat)>.terminal-input-slot>&]:left-0 [.terminal-stack:not(.is-chat)>.terminal-input-slot>&]:z-[var(--z-banner)] [.terminal-stack:not(.is-chat)>.terminal-input-slot>&]:max-h-[calc(var(--terminal-input-room)-2*var(--space-3))] [.terminal-stack:not(.is-chat)>.terminal-input-slot>&]:overflow-y-auto [.terminal-stack.is-peek>.terminal-input-slot>&]:absolute [.terminal-stack.is-peek>.terminal-input-slot>&]:right-0 [.terminal-stack.is-peek>.terminal-input-slot>&]:bottom-0 [.terminal-stack.is-peek>.terminal-input-slot>&]:left-0 [.terminal-stack.is-peek>.terminal-input-slot>&]:z-[var(--z-banner)] [.terminal-stack.is-peek>.terminal-input-slot>&]:max-h-[calc(var(--terminal-input-room)-2*var(--space-3))] [.terminal-stack.is-peek>.terminal-input-slot>&]:overflow-y-auto" onSubmit={(event) => {
     event.preventDefault();
     if (busy.current || !input.current) return;
     let value = input.current.value;
@@ -49,16 +50,16 @@ export function SecretInput({ prompt, active = true, unchecked = false, onSend, 
       if (alive.current) setPending(false);
     });
   }}>
-    <label className="secret-input-label"><LockKeyhole size={16} aria-hidden="true" /> {prompt}
-      <input ref={input} className="input" type="password" aria-label={t("Password or PIN")} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={4096} disabled={pending}
+    <label className="secret-input-label flex flex-wrap items-center gap-2 text-sm [overflow-wrap:anywhere]"><LockKeyhole size={16} aria-hidden="true" /> {prompt}
+      <Input ref={input} className="basis-full min-w-0" type="password" aria-label={t("Password or PIN")} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={4096} disabled={pending}
         onKeyDown={(event) => { if (event.key === "Enter" && (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) event.preventDefault(); }} />
     </label>
-    <p className="secret-input-note">{t("Sent directly to this terminal. Never saved as a draft or queued.")}</p>
-    {unchecked && <p className="secret-input-note">{t("This PC is not updated: what you type goes to the terminal without checking that the prompt is still there.")}</p>}
-    <div className="secret-input-actions">
-      <button type="submit" className="btn btn-primary" disabled={pending}><Send size={14} aria-hidden="true" /> {t("Send")}</button>
-      <button type="button" className="btn" disabled={pending} onClick={() => { if (input.current) input.current.value = ""; onCancel(); }}>{t("Cancel")}</button>
+    <p className="secret-input-note text-text-dim text-xs my-2">{t("Sent directly to this terminal. Never saved as a draft or queued.")}</p>
+    {unchecked && <p className="secret-input-note text-text-dim text-xs my-2">{t("This PC is not updated: what you type goes to the terminal without checking that the prompt is still there.")}</p>}
+    <div className="secret-input-actions flex gap-2">
+      <Button type="submit" variant="primary" className="pointer-coarse:[&.btn]:min-h-[var(--touch-target)]" disabled={pending}><Send size={14} aria-hidden="true" /> {t("Send")}</Button>
+      <Button className="pointer-coarse:[&.btn]:min-h-[var(--touch-target)]" disabled={pending} onClick={() => { if (input.current) input.current.value = ""; onCancel(); }}>{t("Cancel")}</Button>
     </div>
-    {error && <p className="secret-input-error" role="status">{error}</p>}
+    {error && <p className="secret-input-error text-danger-text text-sm mt-2" role="status">{error}</p>}
   </form>;
 }

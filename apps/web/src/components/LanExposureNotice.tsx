@@ -4,6 +4,7 @@ import { isTailnetAddress } from "../../../../packages/mux/relay-mux.ts";
 import { useT } from "../lib/i18n.ts";
 
 import "./LanExposureNotice.css";
+import { Button } from "./ui/Button.tsx";
 
 /**
  * The server is answering on an address beyond this PC with no access token set and no device
@@ -27,8 +28,8 @@ export function LanExposureNotice({ host, direct = false, onOpen, onDismiss }: {
           : t("This PC takes connections at {host} on your home network. Only devices paired through the relay can sign in there; nothing new pairs.", { host })
         : t("Anyone who can reach {host} on your network can type into every pane: no access token is set and no device is paired yet.", { host })}</span>
       <div className="lan-exposure-actions">
-        <button type="button" className="btn" onClick={onOpen}>{t("Connect devices")}</button>
-        {direct && <button type="button" className="icon-button update-notice-dismiss" aria-label={t("Dismiss")} title={t("Dismiss")} onClick={onDismiss}><X /></button>}
+        <Button className="pointer-coarse:[&.btn]:min-h-[var(--touch-target)]" onClick={onOpen}>{t("Connect devices")}</Button>
+        {direct && <Button variant="icon" className="update-notice-dismiss pointer-coarse:[&.icon-button]:w-[var(--touch-target)] pointer-coarse:[&.icon-button]:h-[var(--touch-target)]" aria-label={t("Dismiss")} title={t("Dismiss")} onClick={onDismiss}><X /></Button>}
       </div>
     </div>
   );
