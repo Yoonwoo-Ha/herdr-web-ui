@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test";
+import { footedShortTranscript, footedTailTranscript } from "./codex-footed.ts";
+import type { Candidate } from "./codex-screen-match.ts";
+import { tipStripped } from "./tip/codex-tip.ts";
 import { matchCodexTranscript } from "./codex.ts";
 
 const prompt = "Start the local development server.";
@@ -29,6 +32,106 @@ const screen = `› ${prompt}
 test("matches a complete linked reply with a native background-terminal notice", () => {
   expect(matchCodexTranscript(screen, [candidate("own")])).toBe("own");
   expect(matchCodexTranscript(screen.replace("  1 background terminal running · /ps to view · /stop to close\n", ""), [candidate("own")])).toBe("own");
+});
+
+const tip = "  └ Tip: When voice is available, use /voice to start or stop a voice conversation.";
+const withTip = (reply: string) => screen.replace(/• The local[\s\S]*?to sign in\./, `• ${reply}\n${tip}`);
+
+// As the callers read a screen above a Codex tip: as read, and without the tip only where that binds none
+const readAsCallers = <Rest extends unknown[]>(match: (screen: string, candidates: Candidate[], ...rest: Rest) => string | null) =>
+  (screen: string, candidates: Candidate[], ...rest: Rest): string | null => {
+    const found = match(screen, candidates, ...rest);
+    const tipless = found === null ? tipStripped(screen, candidates) : null;
+    return found ?? (tipless === null ? null : match(tipless, candidates, ...rest));
+  };
+const matchRead = readAsCallers(matchCodexTranscript), shortRead = readAsCallers(footedShortTranscript), tailRead = readAsCallers(footedTailTranscript);
+
+test("a long reply and a literal voice tip compete for the same turn (#5564)", () => {
+  const reply = "The ridge survey followed the old trail across the northern slopes, where the team counted eleven cairns.";
+  const plain = candidate("own", reply);
+  const literal = candidate("other", `${reply}\n${tip.trim()}`);
+  expect(matchRead(withTip(reply), [plain])).toBe("own");
+  expect(matchRead(withTip(reply), [literal])).toBe("other");
+  // the reply anchors the plain one, as on origin/main: the literal one's quoted tip is not part of the answer drawn
+  expect(matchRead(withTip(reply), [plain, literal])).toBe("own");
+  expect(matchRead(withTip(reply), [plain, candidate("other", "A different result.")])).toBe("own");
+});
+
+test("a voice tip cannot supply the only letters of a short reply (#5564)", () => {
+  const punctuation = candidate("own", "...");
+  const owners = new Set(["own"]);
+  expect(shortRead(withTip("...").replace(`\n${tip}`, ""), [punctuation], owners)).toBeNull();
+  expect(shortRead(withTip("..."), [punctuation], owners)).toBeNull();
+});
+
+test("reads the finished reply above the Codex voice tip (#5564)", () => {
+  const tipped = screen.replace("to sign in.", `to sign in.\n${tip}`);
+  const own = candidate("own");
+  const owners = new Set(["own"]);
+  expect(matchRead(tipped, [own])).toBe("own");
+  expect(matchRead(tipped.replace("start or stop", "start or\n    stop"), [own])).toBe("own");
+  expect(matchRead(tipped, [own, candidate("other")])).toBeNull();
+  expect(matchRead(tipped.replace("stop a voice", "record a voice"), [own])).toBe("own");
+  expect(matchRead(tipped.replace("to sign in.", "to sign out."), [own])).toBeNull();
+
+  const short = candidate("own", "OK");
+  const brief = tipped.replace(/• The local[\s\S]*?to sign in\./, "• OK");
+  expect(shortRead(brief, [short], owners)).toBe("own");
+  const quoted = candidate("other", `OK\n${tip.trim()}`);
+  expect(shortRead(brief, [short, quoted], owners)).toBeNull();
+  expect(matchRead(brief, [quoted])).toBe("other");
+  expect(matchRead(brief, [short, quoted])).toBeNull();
+
+  const tail = "The ridge survey followed the old trail across the northern slopes, where the team counted eleven cairns.";
+  const clipped = brief.slice(brief.indexOf("• OK")).replace("• OK", `  ${tail}`);
+  const long = candidate("own", `First the team met at the bridge. ${tail}`);
+  expect(tailRead(clipped, [long], owners)).toBe("own");
+  const literal = candidate("own", `The survey started at dawn. ${tail}\n${tip.trim()}`);
+  // read as on origin/main: a clipped reply ending in a quoted tip is not stripped of it, and binds nothing
+  expect(tailRead(clipped, [literal], owners)).toBeNull();
+  // as on origin/main, the clipped text anchors the one that ended on it
+  expect(matchRead(clipped, [literal, candidate("other", tail)])).toBe("other");
+  expect(tailRead(clipped, [literal, candidate("other", tail)], owners)).toBeNull();
+  expect(tailRead(clipped, [long, candidate("other", tail)], owners)).toBeNull();
+  expect(tailRead(clipped, [long, candidate("other", `${tail}\n${tip.trim()}`)], owners)).toBeNull();
+});
+
+// Tips Codex 0.177.4 draws under a finished answer, as its binary holds them (code drawn plain, a key as the TUI
+// shows it): the ones seen live, and the longest one there
+const codexTips = [
+  "When plugins are enabled, use /plugins to browse plugins.",
+  "Use /status to see the current model, approvals, token usage, and more.",
+  "Use /fork to branch the current chat into a new one.",
+  "Use /export to save your conversation as Markdown.",
+  "Press f3 to search this conversation.",
+  "When signed in with ChatGPT, use /usage to check your account usage and access available usage limit resets.",
+  "Press ^r to search previously entered prompts.",
+  "When voice is available, use /voice settings to choose which voice Codex uses in voice mode.",
+  "When voice is available, use /voice to start or stop a voice conversation.",
+  "Run codex mcp add openaiDeveloperDocs --url https://developers.openai.com/mcp to enable the OpenAI documentation MCP in Codex.",
+];
+const tipRows = (text: string, width: number): string => {
+  const rows: string[] = [];
+  let row = "  └ Tip:";
+  for (const word of text.split(" ")) {
+    if (row.length + 1 + word.length > width && row.trim() !== "") { rows.push(row); row = "   "; }
+    row += ` ${word}`;
+  }
+  return [...rows, row].join("\n");
+};
+
+test("reads the finished reply above any Codex tip, on one row or wrapped, and lets a quoted one compete (#5564)", () => {
+  const reply = "The ridge survey followed the old trail across the northern slopes, where the team counted eleven cairns.";
+  const owners = new Set(["own"]);
+  for (const text of codexTips) for (const width of [160, 48]) {
+    const tipped = screen.replace("to sign in.", `to sign in.\n${tipRows(text, width)}`);
+    expect(matchRead(tipped, [candidate("own")])).toBe("own");
+    expect(matchRead(tipped, [candidate("own"), candidate("other", `${answer}\n└ Tip: ${text}`)])).toBeNull();
+    expect(matchRead(withTip(reply).replace(tip, tipRows(text, width)), [candidate("own", reply)])).toBe("own");
+    expect(matchRead(withTip(reply).replace(tip, tipRows(text, width)), [candidate("own", reply), candidate("other", `${reply}\n└ Tip: ${text}`)])).toBe("own");
+    expect(shortRead(withTip("OK").replace(tip, tipRows(text, width)), [candidate("own", "OK")], owners)).toBe("own");
+    expect(shortRead(withTip("OK").replace(tip, tipRows(text, width)), [candidate("own", "OK"), candidate("other", `OK\n└ Tip: ${text}`)], owners)).toBeNull();
+  }
 });
 
 test("recognizes every integer percentage from zero to 100 in either notice order", () => {

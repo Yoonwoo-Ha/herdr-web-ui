@@ -473,9 +473,9 @@ function finishedAnswerTexts(rollout: string): string[] {
 }
 
 /** A hook's message as Codex draws it under an answer: "↳ Hook · ...", wrapped at the terminal's edge. */
-const HOOK_ROW = /^\s*↳ Hook · /;
+export const HOOK_ROW = /^\s*↳ Hook · /;
 /** Codex's hint row under the composer ("← for agents · ? for shortcuts"), which a narrow pane cuts short. */
-const HINT_ROW = /^\s*(?:←|\?\s+for\b)/;
+export const HINT_ROW = /^\s*(?:←|\?\s+for\b)/;
 
 /**
  * A screen as the footer paths read it, as the reporter of #3262 saw it live (2026-11-07, Codex 0.164): without

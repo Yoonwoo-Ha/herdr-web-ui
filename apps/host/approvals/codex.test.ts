@@ -1674,6 +1674,34 @@ describe("Ovis on the pane's Codex server", () => {
       expect(await lookup()).toEqual({ path: next, how: "inferred" });
     });
 
+    // The first holds a long answer no other gave, then commands in fenced blocks, which Codex draws without the fence lines;
+    // the other gave the last of them in plain text. The screen as read binds the first, as origin/main does: no reading
+    // without the tip under the last reply may stand in for that (it runs only where the first binds none).
+    const twins = {
+      "a hook row quoted in the last prompt": { asked: "Print the command for this hook:", shownAsked: ["› Print the command for this hook:", "  ↳ Hook · Stop completed"],
+        recordedAsked: "Print the command for this hook:\n↳ Hook · Stop completed", command: "bun test apps/host", twinCommand: "bun test apps/host" },
+      "a plain-text twin of the last two answers": { asked: "Which command runs the tests?", shownAsked: ["› Which command runs the tests?"],
+        recordedAsked: "Which command runs the tests?", command: "bun test apps/host --watch", twinCommand: "bun test apps/host" },
+    };
+    for (const [shape, { asked, shownAsked, recordedAsked, command, twinCommand }] of Object.entries(twins)) it(`binds the one whose earlier long answer the screen shows above a Codex tip, with ${shape} (#5564)`, async () => {
+      const answer = "The first conversation explains how the launcher keeps its app server beside the terminal it serves.";
+      const run = (line: string, fenced: boolean) => `Run this from the repository root:\n\n${fenced ? `\x60\x60\x60bash\n${line}\n\x60\x60\x60` : line}`;
+      const { first, lookup, recorded } = pane("afterNew", [">_ OpenAI Codex (v0.171.0)", "", "› Explain it", "", `• ${answer}`, "",
+        "› Which command checks it?", "", "• Run this from the repository root:", "", "  bun run check fast", "", ...shownAsked, "", "• Run this from the repository root:", "",
+        `  ${command}`, "  └ Tip: Use /fork to branch the current chat into a new one.", "", "  Worked for 2s • 7:02 PM", "", "› Ask Codex to do anything", "",
+        "  GPT-6-Luna low · /tmp/proj", "  ← for agents · ? for shortcuts"].join("\n"));
+      const records = (turns: [asked: string, reply: string][]) => turns.flatMap(([asked, reply]) => [
+        { type: "event_msg", payload: { type: "user_message", message: asked } },
+        { type: "event_msg", payload: { type: "agent_message", message: reply } },
+      ]).map((entry) => JSON.stringify(entry)).join("\n") + "\n";
+      said(first, FIRST, answer);
+      writeFileSync(first, records([["Which command checks it?", run("bun run check fast", true)], [recordedAsked, run(command, true)]]), { flag: "a" });
+      const next = String(((recorded.read[NEW]!)["thread"] as Message)["path"]);
+      said(next, NEW, run("bun run check fast", false), "Which command checks it?");
+      writeFileSync(next, records([[asked, run(twinCommand, false)]]), { flag: "a" });
+      expect(await lookup()).toEqual({ path: first, how: "inferred" });
+    });
+
     it("takes none when an answer the screen shows was given in another of them too, as in a fork", async () => {
       // the new one forked the first: the long answer both hold, then short replies of its own the match cannot weigh
       const answer = "The first conversation explains how the launcher keeps its app server beside the terminal it serves.";

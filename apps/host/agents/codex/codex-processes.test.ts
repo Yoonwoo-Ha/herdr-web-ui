@@ -2949,6 +2949,40 @@ shortIt("leaves out a thread another pane shows a long answer of below its first
   expect(await transcriptPath(root, root, home, panes)).toBe(path);
 });
 
+// Read without its tip, a peer's linked reply claims this folder's thread for that pane; not while a loaded conversation of
+// another folder, which the peer may show, ends on that reply quoting the tip
+for (const quoted of [false, true]) shortIt(`${quoted ? "claims no thread" : "claims the thread"} for another pane from a linked reply above a Codex tip${quoted ? " that a loaded conversation quotes" : ""} (#5564)`, async () => {
+  await shortSession();
+  // both threads made after this Codex started, in a second before the claim: a binding made then is not older than either
+  const created = processStartedAt(foreground[0]!.pid)! + 50;
+  const db = new Database(join(home, "state_5.sqlite"));
+  db.query("UPDATE threads SET created_at = ?, created_at_ms = ? WHERE id = ?").run(Math.floor(created / 1000), created, thread);
+  db.close();
+  const reply = "The local server is ready. [http://127.0.0.1:4317](http://127.0.0.1:4317) is the address.\n\nUse a development account to sign in.";
+  const theirs = join(home, "sessions", `rollout-${peerThread}.jsonl`);
+  writeFileSync(theirs, [
+    { type: "session_meta", payload: { id: peerThread, cwd: root } },
+    { type: "event_msg", payload: { type: "user_message", message: peerPrompt } },
+    { type: "event_msg", payload: { type: "item_completed", turn_id: "turn-0", item: { type: "UserMessage", content: [{ type: "input_text", text: peerPrompt }] } } },
+    { type: "event_msg", payload: { type: "agent_message", message: reply } },
+    { type: "event_msg", payload: { type: "task_complete", turn_id: "turn-0", last_agent_message: reply } },
+  ].map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+  addShortThread(peerThread, theirs, created, peerPrompt);
+  await Bun.sleep(Math.max(0, (Math.floor(created / 1000) + 1) * 1000 + 20 - Date.now()));
+  peerScreens.set("peer", [`› ${peerPrompt}`, "", "• The local server is ready. http://127.0.0.1:4317 (http://127.0.0.1:4317) is the address.", "",
+    "  Use a development account to sign in.", "  └ Tip: Use /fork to branch the current chat into a new one.", "", "  Worked for 12s • 7:05 PM", "",
+    "› Ask Codex to do anything", "", "  GPT-6-Luna low · /tmp/proj", "  ← for agents · ? for shortcuts"].join("\n"));
+  const quoting = "01a16b22-7e1f-7072-8897-d5e46a0d5f9b";
+  elsewhereThread(quoting, [
+    { type: "event_msg", payload: { type: "user_message", message: peerPrompt } },
+    { type: "event_msg", payload: { type: "agent_message", message: quoted ? `${reply}\n└ Tip: Use /fork to branch the current chat into a new one.` : "Another answer entirely." } },
+  ]);
+  await loaded(quoting);
+  await transcriptPath(root, root, home, [fixturePane(root), fixturePane("peer")]);
+  if (quoted) expect(await codexOpenRollout("peer", root, home)).not.toBe(theirs);
+  else expect(await codexOpenRollout("peer", root, home)).toBe(theirs);
+});
+
 shortIt("does not keep a screen claim from a tmux peer with no attachment proof", async () => {
   const created = await shortSession();
   const peerRollout = peerNewThread(created + 1000);
@@ -3694,6 +3728,229 @@ describe("a Codex pane whose last answer the screen never shows whole binds only
     { type: "event_msg", payload: { type: "agent_message", message: reply } },
     { type: "event_msg", payload: { type: "task_complete", turn_id: "turn-0", last_agent_message: reply } },
   ];
+
+  const voiceTip = "└ Tip: When voice is available, use /voice to start or stop a voice conversation.";
+  const tipPrompt = "Start the local development server.";
+  const linkedReply = "The local server is ready. [http://127.0.0.1:4317](http://127.0.0.1:4317) is the address.\n\nUse a development account to sign in.";
+  const tippedScreen = () => [...finishedTurn(tipPrompt, [
+    "• The local server is ready. http://127.0.0.1:4317 (http://127.0.0.1:4317) is the address.", "", "  Use a development account to sign in.", `  ${voiceTip}`,
+  ]), ...idle].join("\n");
+
+  heldIt("weighs a picked conversation that quotes the voice tip before caching a folder match (#5564)", async () => {
+    finishedRollout(path, thread, [[tipPrompt, linkedReply]]);
+    elsewhereThread(other, finishedRecords(tipPrompt, `${linkedReply}\n${voiceTip}`));
+    foreground = picker;
+    screen = tippedScreen();
+    await loaded(other);
+    await expect(paneTranscript(root, home, labelledSnapshot())).rejects.toMatchObject({ message: "no_session_path" });
+    expect(await codexOpenRollout(root, root, home)).toBeNull();
+  });
+
+  heldIt("keeps a unique linked reply above the voice tip with a different loaded peer (#5564)", async () => {
+    finishedRollout(path, thread, [[tipPrompt, linkedReply]]);
+    elsewhereThread(other, finishedRecords("What changed?", "The report is ready."));
+    foreground = picker;
+    screen = tippedScreen();
+    await loaded(thread, other);
+    expect(await resolve()).toBe(path);
+    screen = screen.replace("? for shortcuts", "? for shortcu");
+    expect(await resolve()).toBe(path);
+  });
+
+  const clippedTail = "The ridge survey followed the old trail across the northern slopes, where the team counted eleven cairns.";
+  const clippedTip = () => [`  ${clippedTail}`, `  ${voiceTip}`, "", footer, ...idle].join("\n");
+
+  heldIt("keeps a unique picked reply above the voice tip in a different folder (#5564)", async () => {
+    finishedRollout(path, thread, [["Unrelated", "No."]]);
+    const picked = elsewhereThread(other, finishedRecords(tipPrompt, clippedTail));
+    foreground = picker;
+    screen = [...finishedTurn(tipPrompt, [`• ${clippedTail}`, `  ${voiceTip}`]), ...idle].join("\n");
+    await loaded(other);
+    expect(await resolve()).toBe(picked);
+    expect(await codexOpenRollout(root, root, home)).toBeNull();
+  });
+
+  for (const quoted of [false, true]) heldIt(`keeps a hook-shaped paragraph in a picked reply above a ${quoted ? "quoted" : "native"} voice tip (#5564)`, async () => {
+    const prompt = "Quote the survey notes and any status messages in full.";
+    const first = "The ridge survey followed the old trail";
+    const last = "across the northern slopes, where the team counted eleven cairns.";
+    const hook = "↳ Hook · Stop completed";
+    finishedRollout(path, thread, [[prompt, `${first}\n\n${last}`]]);
+    const picked = `${first}\n\n${hook}\nextra\n\n${last}`;
+    elsewhereThread(other, finishedRecords(prompt, quoted ? `${picked}\n${voiceTip}` : picked));
+    foreground = picker;
+    screen = [...finishedTurn(prompt, [`• ${first}`, "", `  ${hook}`, "  extra", "", `  ${last}`, `  ${voiceTip}`]), ...idle].join("\n");
+    await loaded(other);
+    await expect(paneTranscript(root, home, labelledSnapshot())).rejects.toMatchObject({ message: "no_session_path" });
+  });
+
+  // The case left open on #5648: the picked reply quotes a hook line, and a third thread loaded in another folder asked the
+  // same prompt. The launch folder's conversation ended on that reply without the quoted paragraph; a hook row in the reply
+  // above the tip keeps the reading without the tip from running.
+  for (const quoted of [false, true]) heldIt(`never opens the launch folder's conversation for a picked reply quoting a hook line above a ${quoted ? "quoted" : "native"} tip, a third loaded thread asking the same (#5564)`, async () => {
+    const prompt = "Quote the survey notes and any status messages in full.";
+    const first = "The ridge survey followed the old trail";
+    const last = "across the northern slopes, where the team counted eleven cairns.";
+    const hook = "↳ Hook · Stop completed";
+    finishedRollout(path, thread, [[prompt, `${first}\n\n${last}`]]);
+    const picked = `${first}\n\n${hook}\nextra\n\n${last}`;
+    elsewhereThread(other, finishedRecords(prompt, quoted ? `${picked}\n${voiceTip}` : picked));
+    const third = "01a16b22-7e1f-7072-8897-d5e46a0d5f9a";
+    elsewhereThread(third, finishedRecords(prompt, "The notes hold no status messages at all."));
+    foreground = picker;
+    screen = [...finishedTurn(prompt, [`• ${first}`, "", `  ${hook}`, "  extra", "", `  ${last}`, `  ${voiceTip}`]), ...idle].join("\n");
+    await loaded(other, third);
+    expect(await resolve()).toBeNull();
+    await expect(paneTranscript(root, home, labelledSnapshot())).rejects.toMatchObject({ message: "no_session_path" });
+  });
+
+  // A quoted hook row that cuts the reply where the launch folder's conversation ended is read as on origin/main, which
+  // needs no tip for it: with a tip under the reply, the pane binds what it binds without one (on another pane, so no
+  // binding of the first carries over)
+  const hookCuts = {
+    "a quoted hook paragraph": { asked: "Quote the survey notes and any status messages in full.", launch: "The ridge survey followed the old trail across the northern slopes, where the team counted eleven cairns.",
+      picked: "The ridge survey followed the old trail across the northern slopes, where the team counted eleven cairns.\n\n↳ Hook · Stop completed\nextra\n\nThe notes end with the weather at the summit.",
+      rows: ["• The ridge survey followed the old trail across the northern slopes, where the team counted eleven cairns.", "", "  ↳ Hook · Stop completed", "  extra", "", "  The notes end with the weather at the summit."], below: [] as string[] },
+    "a quoted hook row right above the tip, a Stop hook below": { asked: tipPrompt, launch: clippedTail, picked: `${clippedTail}\n\n↳ Hook · Stop completed`,
+      rows: [`• ${clippedTail}`, "", "  ↳ Hook · Stop completed"], below: ["", "  ↳ Hook · Stop completed", "  ran the project's stop-check"] },
+  };
+  for (const [cut, { asked, launch, picked, rows, below }] of Object.entries(hookCuts)) heldIt(`reads a reply cut at ${cut} the same with a tip under it as without (#5564)`, async () => {
+    finishedRollout(path, thread, [[asked, launch]]);
+    elsewhereThread(other, finishedRecords(asked, picked));
+    const third = "01a16b22-7e1f-7072-8897-d5e46a0d5f9a";
+    elsewhereThread(third, finishedRecords(asked, "The notes hold no status messages at all."));
+    foreground = picker;
+    await loaded(other, third);
+    const twin = { pane_id: "twin", workspace_id: root, tab_id: root, terminal_id: "twin", agent: "codex", agent_status: "working", cwd: root, focused: false, revision: 0 } as const;
+    peerScreens.set("twin", [...finishedTurn(asked, [...rows, ...below]), ...idle].join("\n"));
+    const without = (await codexTranscriptPath("twin", root, home, [twin]))?.path ?? null;
+    screen = [...finishedTurn(asked, [...rows, `  ${voiceTip}`, ...below]), ...idle].join("\n");
+    expect(await resolve()).toBe(without);
+  });
+
+  // The stripped view drops a hook row with the rows under it, so a quoted hook row right above the tip hides the tip there
+  heldIt("weighs the loaded conversations when a quoted hook row sits right above a tip (#5564)", async () => {
+    const hook = "↳ Hook · Stop completed";
+    finishedRollout(path, thread, [[tipPrompt, `${clippedTail}\n${hook}`]]);
+    elsewhereThread(other, finishedRecords(tipPrompt, `${clippedTail}\n${hook}\n${voiceTip}`));
+    foreground = picker;
+    screen = [...finishedTurn(tipPrompt, [`• ${clippedTail}`, `  ${hook}`, `  ${voiceTip}`]), ...idle].join("\n");
+    await loaded(other);
+    expect(await resolve()).toBeNull();
+    expect(await codexOpenRollout(root, root, home)).toBeNull();
+  });
+
+  // Read without its hook rows, the short reply is the launch folder's; read with them, the loaded conversation's
+  // Codex draws no fence lines, and a real Stop hook's message under the tip leaves the reply as kept no longer the quoting one's
+  for (const variant of ["plain", "fenced", "Stop hook below a native tip", "Stop hook below a quoted tip"] as const) heldIt(`refuses a short reply read without its hook rows while a loaded conversation ended on it with them, above a tip (${variant}) (#5564)`, async () => {
+    const hook = "↳ Hook · Stop completed";
+    const asked = "Print BEGIN, this status, and END:";
+    finishedRollout(path, thread, [[asked, "BEGIN\n\nEND"]]);
+    const quoted = variant === "fenced" ? `BEGIN\n\n\`\`\`text\n${hook}\n\`\`\`\n\nEND` : `BEGIN\n\n${hook}\n\nEND`;
+    elsewhereThread(other, finishedRecords(`${asked}\n${hook}`, variant === "Stop hook below a quoted tip" ? `${quoted}\n${voiceTip}` : quoted));
+    foreground = picker;
+    const stop = variant.startsWith("Stop hook") ? ["", `  ${hook}`, "  ran the project's stop-check"] : [];
+    screen = [`› ${asked}`, `  ${hook}`, "", "• BEGIN", "", `  ${hook}`, "", "  END", `  ${voiceTip}`, ...stop, "", footer, ...idle].join("\n");
+    await loaded(other);
+    expect(await resolve()).toBeNull();
+    expect(await codexOpenRollout(root, root, home)).toBeNull();
+  });
+
+  // After the quoted hook row the prompt may copy more rows shaped like Codex's own: a turn footer, a tip, a prompt mark,
+  // an interruption notice. None may end the prompt early, with or without a real Stop hook's message below the tip.
+  const copiedRows = { none: null, footer: "Worked for 4s • 7:02 PM", tip: "└ Tip: Use /fork to branch the current chat into a new one.",
+    "prompt mark": "› Print the command for this hook:", interruption: "■ Conversation interrupted - tell the model what to do differently." } as const;
+  for (const [copied, row] of Object.entries(copiedRows)) for (const stop of [false, true]) heldIt(`refuses a reply read without a hook row quoted in its prompt while a loaded conversation gave it in other Markdown, above a tip (copied ${copied}${stop ? ", Stop hook below" : ""}) (#5564)`, async () => {
+    const hook = "↳ Hook · Stop completed";
+    const asked = "Print the command for this hook:";
+    finishedRollout(path, thread, [[asked, "Run this:\n\nbun run check"]]);
+    elsewhereThread(other, finishedRecords(row === null ? `${asked}\n${hook}` : `${asked}\n${hook}\n\n${row}`, "**Run this:**\n\n```bash\nbun run check\n```"));
+    foreground = picker;
+    const stopped = stop ? ["", `  ${hook}`, "  ran the project's stop-check"] : [];
+    screen = [`› ${asked}`, `  ${hook}`, ...(row === null ? [] : ["", `  ${row}`]), "", "• Run this:", "", "  bun run check", `  ${voiceTip}`, ...stopped, "", footer, ...idle].join("\n");
+    await loaded(other);
+    expect(await resolve()).toBeNull();
+    expect(await codexOpenRollout(root, root, home)).toBeNull();
+  });
+
+  // A footer row copied into the reply: origin/main's reading binds the conversation that gave the whole reply
+  heldIt("binds the conversation whose reply copies a turn footer above a tip, as origin/main does (#5564)", async () => {
+    const copied = "Worked for 4s • 7:02 PM";
+    finishedRollout(path, thread, [[tipPrompt, clippedTail]]);
+    const picked = elsewhereThread(other, finishedRecords(tipPrompt, `The survey log reads:\n\n${copied}\n\n${clippedTail}`));
+    foreground = picker;
+    screen = [...finishedTurn(tipPrompt, ["• The survey log reads:", "", `  ${copied}`, "", `  ${clippedTail}`, `  ${voiceTip}`]), ...idle].join("\n");
+    await loaded(other);
+    expect(await resolve()).toBe(picked);
+  });
+
+  // The tip-less reading runs only for a tip right above the turn footer; with a Stop hook's message between, none runs
+  heldIt("leaves a short reply above a tip with a Stop hook's message below it unbound, as origin/main does (#5564)", async () => {
+    const asked = "Print BEGIN and END:";
+    finishedRollout(path, thread, [[asked, "BEGIN\n\nEND"]]);
+    elsewhereThread(other, finishedRecords("What changed?", "The report is ready."));
+    foreground = picker;
+    screen = [`› ${asked}`, "", "• BEGIN", "", "  END", `  ${voiceTip}`, "", "  ↳ Hook · Stop completed", "  ran the project's stop-check", "", footer, ...idle].join("\n");
+    await loaded(thread, other);
+    expect(await resolve()).toBeNull();
+  });
+
+  // Codex 0.177.4 rotates its tips; two seen live under a finished answer, as its binary holds them (the key as drawn)
+  const rotatingTips = ["└ Tip: Use /fork to branch the current chat into a new one.", "└ Tip: Press ^r to search previously entered prompts."];
+  for (const tip of rotatingTips) heldIt(`keeps a unique linked reply above another Codex tip with a different loaded peer: ${tip} (#5564)`, async () => {
+    finishedRollout(path, thread, [[tipPrompt, linkedReply]]);
+    elsewhereThread(other, finishedRecords("What changed?", "The report is ready."));
+    foreground = picker;
+    screen = tippedScreen().replace(voiceTip, tip);
+    await loaded(thread, other);
+    expect(await resolve()).toBe(path);
+  });
+
+  heldIt("keeps a unique linked reply above a Codex tip that wraps (#5564)", async () => {
+    finishedRollout(path, thread, [[tipPrompt, linkedReply]]);
+    elsewhereThread(other, finishedRecords("What changed?", "The report is ready."));
+    foreground = picker;
+    screen = tippedScreen().replace(voiceTip, "└ Tip: Run codex mcp add openaiDeveloperDocs --url https://developers.openai.com/mcp to enable the\n    OpenAI documentation MCP in Codex.");
+    await loaded(thread, other);
+    expect(await resolve()).toBe(path);
+  });
+
+  heldIt("weighs a picked conversation that quotes another Codex tip before caching a folder match (#5564)", async () => {
+    finishedRollout(path, thread, [[tipPrompt, linkedReply]]);
+    elsewhereThread(other, finishedRecords(tipPrompt, `${linkedReply}\n${rotatingTips[0]}`));
+    foreground = picker;
+    screen = tippedScreen().replace(voiceTip, rotatingTips[0]!);
+    await loaded(other);
+    await expect(paneTranscript(root, home, labelledSnapshot())).rejects.toMatchObject({ message: "no_session_path" });
+    expect(await codexOpenRollout(root, root, home)).toBeNull();
+  });
+
+  heldIt("refuses a visible suffix that also ends a clipped reply quoting the voice tip (#5564)", async () => {
+    finishedRollout(path, thread, [[tipPrompt, clippedTail]]);
+    conversationB([[tipPrompt, `The survey started at dawn. ${clippedTail}\n${voiceTip}`]]);
+    foreground = picker;
+    screen = clippedTip();
+    await loaded(threadB);
+    await expect(paneTranscript(root, home, labelledSnapshot())).rejects.toMatchObject({ message: "no_session_path" });
+  });
+
+  heldIt("keeps a unique clipped reply when an unrelated prompt quotes the voice tip (#5564)", async () => {
+    finishedRollout(path, thread, [[tipPrompt, `The survey started at dawn. ${clippedTail}`]]);
+    conversationB([[voiceTip, "Use the keyboard shortcut."]]);
+    foreground = picker;
+    screen = clippedTip();
+    await loaded(thread);
+    expect(await resolve()).toBe(path);
+  });
+
+  heldIt("keeps a unique clipped reply above another Codex tip (#5564)", async () => {
+    finishedRollout(path, thread, [[tipPrompt, `The survey started at dawn. ${clippedTail}`]]);
+    conversationB([["What changed?", "The report is ready."]]);
+    foreground = picker;
+    screen = clippedTip().replace(voiceTip, rotatingTips[1]!);
+    await loaded(thread);
+    expect(await resolve()).toBe(path);
+  });
 
   it("binds an answer that ends in a fenced block under its bullet, whose fence line Codex does not draw", async () => {
     finishedRollout(path, thread, [[fencedPrompt, fenced]]);
