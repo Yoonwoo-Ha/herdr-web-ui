@@ -26,28 +26,36 @@ export function queuedQuestionCount(screen: string): number {
 
 export interface QueueFront { question: string; options: string[] }
 
+interface QueueSource {
+  path: string;
+  thread: string;
+  cwd: string;
+  home: string | undefined;
+}
+
+export const queueSources = new WeakMap<ParsedPrompt, QueueSource & { key: string; latest: string; count: number }>();
+
 /**
  * The collapsed queue shows only a count: the card takes its first question from the
  * rollout, the newest `count` unanswered ones (a skipped question leaves no record).
  */
-function queuedPrompt(count: number, unanswered: QueuedQuestion[], front: QueueFront | null = null): ParsedPrompt | null {
+export function codexQueuedPrompt(screen: string, unanswered: QueuedQuestion[], front: QueueFront | null = null, source?: QueueSource): InteractivePrompt | null {
+  const count = queuedQuestionCount(screen);
+  if (count === 0) return null;
   const waiting = unanswered.slice(-count);
   const first = (front !== null ? [...unanswered].reverse().find((question) => sameText(front.question, question.title)
     && question.options.length === front.options.length && question.options.every((option, index) => sameText(front.options[index]!, option))) : undefined)
     ?? waiting[0];
   if (!first || waiting.length !== count || !first.title.trim()) return null;
-  return finishPrompt("codex", {
+  if (source && first.key.startsWith(":")) return null;
+  const queued = finishPrompt("codex", {
     kind: "question", title: count > 1 ? own("Question {n} of {total}", { n: 1, total: count }) : own("Question"), question: normalizeText(first.title), body: null,
     options: first.options.map((label) => ({ label, description: null })),
     multi_select: false, custom_option_index: first.options.length, queued: "collapsed",
   }, {
     responder: "codex-queued-question", menuLabels: first.options.length ? [...first.options, "Other"] : [],
     selectedIndex: 0, checkedOptionIndices: [], customMenuIndex: first.options.length, rejectWithEscapeIndex: null,
-  });
-}
-
-export function codexQueuedPrompt(screen: string, unanswered: QueuedQuestion[], front: QueueFront | null = null): InteractivePrompt | null {
-  const count = queuedQuestionCount(screen);
-  const queued = count > 0 ? queuedPrompt(count, unanswered, front) : null;
-  return queued ? publicPrompt(queued) : null;
+  }, { call: JSON.stringify([source?.thread, source?.path, first.key]) });
+  if (source) queueSources.set(queued, { ...source, key: first.key, latest: unanswered.at(-1)!.key, count });
+  return publicPrompt(queued);
 }

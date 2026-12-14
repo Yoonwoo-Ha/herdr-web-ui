@@ -2,6 +2,7 @@ import { expect, it } from "bun:test";
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { paneCodexHomePlaced } from "./codex.ts";
 import { processCodexHome } from "./codex-home.ts";
 
 const thread = "01a19d71-a4ed-7fe3-b01c-8f4103953471";
@@ -118,3 +119,41 @@ function lineReader(stdout: ReadableStream<Uint8Array>): () => Promise<string> {
     return line;
   };
 }
+
+it.skipIf(process.platform !== "linux" || process.getuid?.() === 0)("places a hidden Codex only while it holds its app server's database lock", async () => {
+  const home = mkdtempSync(join(tmpdir(), "ovis-hidden-codex-"));
+  const check = async (launch: string) => {
+    const child = Bun.spawn(["python3", "-u", "-c", [
+      "import ctypes, fcntl, os, subprocess, sys",
+      "db = open(os.path.join(sys.argv[1], 'state_5.sqlite'), 'w+')",
+      "fcntl.lockf(db, fcntl.LOCK_SH, 510, 1073741826)",
+      "if sys.argv[2] == 'first': server = subprocess.Popen(['codex', '-c', 'input()', 'app-server', '--listen', 'unix://'], executable=sys.executable, stdin=subprocess.PIPE, env=dict(os.environ, CODEX_HOME=sys.argv[1]))",
+      "assert ctypes.CDLL(None).prctl(4, 0, 0, 0, 0) == 0",
+      "print('ready')",
+      "input()",
+      "db.close()",
+      "print('unlocked')",
+      "input()",
+    ].join("\n"), home, launch], { stdin: "pipe", stdout: "pipe", stderr: "ignore" });
+    const pane = "t1";
+    const info = { pane_id: pane, foreground_processes: [{ pid: child.pid, name: "codex", argv: ["codex"] }] };
+    try {
+      const reply = lineReader(child.stdout);
+      expect(await reply()).toBe("ready");
+      expect(await paneCodexHomePlaced(pane, undefined, info)).toEqual({ home, placed: true });
+      await child.stdin.write("unlock\n");
+      await child.stdin.flush();
+      expect(await reply()).toBe("unlocked");
+      expect((await paneCodexHomePlaced(pane, undefined, info)).placed).toBe(false);
+    } finally {
+      child.kill();
+      await child.exited;
+    }
+  };
+  try {
+    await check("first");
+    await check("resume");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});

@@ -36,7 +36,7 @@ export function linuxForegroundJob(shell: number, read = readProc): JobProcess |
   try {
     const owner = stat(shell);
     const pid = owner.front;
-    if (!Number.isSafeInteger(pid) || pid <= 1 || pid === shell || !owner.tty || !owner.birth || owner.session !== shell) return null;
+    if (!Number.isSafeInteger(pid) || pid <= 1 || !owner.tty || !owner.birth || owner.session !== shell) return null;
     const child = stat(pid);
     const matches = (job: typeof child) => job.parent === child.parent && job.group === pid && job.front === pid
       && job.session === shell && job.tty === owner.tty && job.birth >= owner.birth && job.birth === child.birth && job.name === child.name;
@@ -61,7 +61,7 @@ async function linuxThreadChildren(pid: number): Promise<number[]> {
  * A thread that ended while it was read hands its children to another thread, maybe one read already:
  * the whole process is read once more, never only the threads that answered, or a child is lost.
  */
-async function linuxChildren(pid: number): Promise<number[]> {
+export async function linuxChildren(pid: number): Promise<number[]> {
   return linuxThreadChildren(pid).catch(() => linuxThreadChildren(pid));
 }
 

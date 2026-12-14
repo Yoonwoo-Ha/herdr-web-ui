@@ -1,10 +1,13 @@
 /** Where a Codex keeps its store (CODEX_HOME), and the store's database opened read-only. */
 import { constants as sqliteConstants, Database } from "bun:sqlite";
-import { existsSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import nodePath, { isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { linuxChildren } from "../../platform/foreground-job.ts";
+import { processStartIdentity } from "../../platform/process-start.ts";
 import { envEntry, psEnvironmentLine, readLinuxEnviron } from "../../platform/process-env.ts";
+import { codexAppServerSocket, codexConversationMode } from "./codex-executable.ts";
 import { record, string } from "./codex-transcript-parser.ts";
 import { WRITER_LOCK } from "./codex-held-threads.ts";
 import { rolloutMetaLine, codexRolloutPath } from "./codex-rollout-paths.ts";
@@ -64,21 +67,75 @@ const processHomes = new Map<string, { home: string | null; at: number }>();
 /**
  * A visible chat reads its conversation up to every 2 s while the transcript changes, the
  * conversation monitor re-resolves its file every 5 s, and macOS reads the environment with
- * a `ps` spawn: a process's environment does not change, so its answer is kept. A pid
- * reused by another process carries other arguments or comes after this; ponytail: a
- * reused pid with the same argv inside it reads the old store until it runs out.
+ * a `ps` spawn. Reuse the answer only for the same process and arguments.
  */
 const PROCESS_HOME_TTL_MS = 30_000;
 
 export async function processCodexHome(pid: number, argv: readonly string[] = []): Promise<string | null> {
-  const key = `${pid}\0${argv.join("\0")}`;
-  const known = processHomes.get(key);
+  const born = processStartIdentity(pid);
+  const key = `${pid}\0${born}\0${argv.join("\0")}`;
+  const known = born === null ? undefined : processHomes.get(key);
   if (known && Date.now() - known.at < PROCESS_HOME_TTL_MS) return known.home ?? openProcessCodexHome(pid);
   const home = await readProcessCodexHome(pid);
   processHomes.delete(key);
   processHomes.set(key, { home, at: Date.now() });
   if (processHomes.size > 256) processHomes.delete(processHomes.keys().next().value!);
   return home ?? openProcessCodexHome(pid);
+}
+
+type ProcessStore = { home: string; lockHolderBirth?: number };
+
+/** Codex 0.177 on hc hides its environment. Only its own lock on a candidate database proves that store. */
+export async function paneProcessStore({ pid, argv }: { pid: number; argv?: readonly string[] }, fallback: string | null): Promise<ProcessStore | null> {
+  if (process.platform === "linux" && codexConversationMode(argv) === "local") {
+    try { closeSync(openSync(`/proc/${pid}/environ`, "r")); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EACCES") return fallback === null ? null : lockedStore(pid, fallback);
+    }
+  }
+  const home = (await processCodexHome(pid, argv)) ?? fallback;
+  return home === null ? null : { home };
+}
+
+// A later TUI can share the first TUI's daemon. Its own database lock must still match the file at this path.
+const recentStores = new Map<string, string>();
+
+async function lockedStore(pid: number, fallback: string): Promise<ProcessStore | null> {
+  const born = processStartIdentity(pid);
+  if (born === null) return null;
+  try {
+    const homes = new Set([fallback]);
+    for (const child of await linuxChildren(pid)) {
+      const argv = readFileSync(`/proc/${child}/cmdline`, "utf8").split("\0");
+      if (codexAppServerSocket(argv) === null) continue;
+      const home = await certainProcessCodexHome(child, argv);
+      if (home !== null) homes.add(home);
+    }
+    const locks = new Set<string>();
+    for (const line of readFileSync("/proc/locks", "utf8").split("\n")) {
+      const held = /^\d+:\s+POSIX\s+\S+\s+(?:READ|WRITE)\s+(\d+)\s+([0-9a-f]+):([0-9a-f]+):(\d+)\s/.exec(line);
+      if (held && Number(held[1]) === pid) locks.add(`${BigInt(`0x${held[2]}`)}:${BigInt(`0x${held[3]}`)}:${held[4]}`);
+    }
+    for (const lock of locks) {
+      const known = recentStores.get(lock);
+      if (known) homes.add(known);
+    }
+    const matches = new Map<string, { home: string; lock: string }>();
+    for (const home of homes) {
+      const file = statSync(join(home, "state_5.sqlite"), { bigint: true, throwIfNoEntry: false });
+      if (!file) continue;
+      // Linux dev_t packs the low and high bits of each device number separately.
+      const major = ((file.dev >> 8n) & 0xfffn) | ((file.dev >> 32n) & ~0xfffn);
+      const minor = (file.dev & 0xffn) | ((file.dev >> 12n) & ~0xffn);
+      const lock = `${major}:${minor}:${file.ino}`;
+      if (locks.has(lock)) matches.set(realpathSync(home), { home, lock });
+    }
+    if (matches.size !== 1 || processStartIdentity(pid) !== born) return null;
+    const { home, lock } = matches.values().next().value!;
+    recentStores.set(lock, home);
+    if (recentStores.size > 64) recentStores.delete(recentStores.keys().next().value!);
+    return { home, lockHolderBirth: born };
+  } catch { return null; }
 }
 
 function openProcessCodexHome(pid: number): string | null {

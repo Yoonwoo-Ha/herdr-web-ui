@@ -39,7 +39,7 @@ import { omoPaneSocket } from "./omo-pane-socket.ts";
 import { chatSent, heldCandidates, noteCommandEvidence } from "./command-sends.ts";
 import { answersUnderWay, answerTurns, type Asking, askingAnswered, askingByPublicPrompt, askingEnded, askings, contentId, defaultOpenCodeState, formAnswered, noteAsking, openCodePaneOn, promptAskingId, queueFronts, trustsAnswered } from "./prompt-askings.ts";
 import { answerKeys, beforeKey, dshAsks, DshNotAsking, InvalidAnswer, KeyRefused, logAnswer, MoveLapsed, OmpCallChanged, ompCallStillOpen, PiNotInFront, piOwnsInput, RecordChanged, singleLineInlineEditor, untilAborted } from "./prompt-answer-keys.ts";
-import { answeringListeners, type AnswerWay, approvalDialog, claudeCardTarget, claudeStepStill, closeOpenQuestion, closeQueue, formMovedOn, heldOnly, heldRequestOf, openQueuedQuestion, promptChanged, type PromptRequestOptions, readFromRecord, readKnownPrompt, readPrompt, sameContent, SETTLE_MS, waitingKindOf, withPlanFile } from "./prompt-read.ts";
+import { answeringListeners, type AnswerWay, approvalDialog, claudeCardTarget, claudeStepStill, closeOpenQuestion, closeQueue, formMovedOn, heldOnly, heldRequestOf, openQueuedQuestion, promptChanged, queuedQuestionCurrent, type PromptRequestOptions, readFromRecord, readKnownPrompt, readPrompt, sameContent, SETTLE_MS, waitingKindOf, withPlanFile } from "./prompt-read.ts";
 
 export async function answerPrompt(request: Pick<Request, "signal">, body: PromptAnswer, options: PromptRequestOptions): Promise<Response> {
   let answerLog: { paneId: string; matched: boolean; record?: RecordOutcome } | null = null;
@@ -554,7 +554,7 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
       const asks = (): boolean => selected() && askings.get(body.pane_id) === asking && asking.content !== null;
       let target = prompt;
       let lastSeen: string | undefined;
-      const opensQueue = parsedByPublicPrompt.get(prompt)?.responder === "codex-queued-question";
+      const queued = parsedPrompt?.responder === "codex-queued-question" ? parsedPrompt : undefined;
       const opensOmo = parsedByPublicPrompt.get(prompt)?.responder === "omo-pending";
       let answered = false;
       let committed = false;
@@ -565,8 +565,8 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
         // under the answer's admission (above), taken before the card's read: nothing the keys rest on changes meanwhile
         if (request.signal.aborted || !asks()) return promptChanged();
         {
-        if (opensQueue) {
-          const opened = await openQueuedQuestion(body.pane_id, parsedByPublicPrompt.get(prompt)!, () => !request.signal.aborted && selected(), (open) => { queueOpened = open; });
+        if (queued) {
+          const opened = await openQueuedQuestion(body.pane_id, queued, () => !request.signal.aborted && asks(), (open) => { queueOpened = open; });
           // a queue it could not answer in it has closed again itself, or never opened: a
           // queue another client opened meanwhile is that client's to close
           if (!opened) return promptChanged();
@@ -749,7 +749,7 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
             const guard = call ? () => {
               confirmationRefused = !asked();
               return !confirmationRefused;
-            } : move && pane.agent_session?.selection === undefined && agyTarget === undefined ? undefined : asked;
+            } : move && !queued && pane.agent_session?.selection === undefined && agyTarget === undefined ? undefined : asked;
             const confirm = confirmDialog ? async () => {
               confirmationRefused = !await confirmDialog() || !asked();
               return !confirmationRefused;
@@ -763,6 +763,10 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
               confirmationRefused = !expected || !final || final.id !== expected.id || final.selectedIndex !== expected.selectedIndex
                 || copilotQuestionCommand(final) !== call.command || signal.aborted;
               return !confirmationRefused;
+            } : queued ? async () => {
+              const live = await queuedQuestionCurrent(body.pane_id, queued, { menu: parsed, cursor, draft: typedEditor?.text });
+              if (!live) queueOpened = false;
+              return live;
             } : agyTarget === undefined ? undefined : async () => {
               const signal = AbortSignal.any([look, deadline]);
               // Even within one conversation the question (or its cursor) may change while connecting.
@@ -985,12 +989,12 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
         }
       } catch (error) {
         if (error instanceof InvalidAnswer) return badRequest("invalid_answer", error.message);
-        if (error instanceof KeyRefused) return promptChanged();
+        if (error instanceof KeyRefused || (queued && error instanceof HerdrError && error.code === "cancelled")) return promptChanged();
         throw error;
       } finally {
         answersUnderWay.delete(body.pane_id);
         answerTurns.set(body.pane_id, (answerTurns.get(body.pane_id) ?? 0) + 1);
-        if (queueOpened && !answered) await closeOpenQuestion(body.pane_id, selected).catch(() => undefined);
+        if (queued && queueOpened && !answered) await closeOpenQuestion(body.pane_id, selected, queued, parsedByPublicPrompt.get(target)).catch(() => undefined);
         if (committed) {
           if (waitedOn && delivered !== null) askingAnswered(body.pane_id, matchedEntry, parsedPrompt, contentId(target));
           else askingEnded(body.pane_id);
@@ -1011,7 +1015,7 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
       // the main prompt (where a message typed in the chat goes) has the input back
       if (parsedByPublicPrompt.get(target)?.responder === "codex-async-question") {
         queueFronts.delete(body.pane_id);
-        await closeQueue(body.pane_id, contentId(target)!, selected);
+        await closeQueue(body.pane_id, contentId(target)!, selected, queued);
       }
       const responder = parsedByPublicPrompt.get(target)?.responder;
       if (responder === "omo-question" || responder === "omo-review" || responder === "omo-typing" || responder === "omo-pending"

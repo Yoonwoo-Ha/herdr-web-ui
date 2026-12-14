@@ -14,6 +14,8 @@ import * as kiro from "./kiro-terminal.ts";
 import * as tmux from "./tmux-terminal.ts";
 import * as restartManager from "../../platform/windows-restart-manager.ts";
 import * as herdr from "../../herdr/client.ts";
+import { paneConversation } from "../../panes/conversation.ts";
+import { handlePromptRequest } from "../../panes/prompt.ts";
 import { paneTranscript } from "../../panes/transcript-paths.ts";
 import { limitCodexHistoryForTests } from "./codex-held-threads.ts";
 import { codexProcessesOf, windowsShellCodex } from "./codex-processes.ts";
@@ -41,6 +43,8 @@ let shellPid: number | undefined;
 let processReads: ({ pid: number; name?: string; argv?: string[] }[] | null)[];
 let failedReads: Set<number>;
 let ownReads: number;
+let onKeys: ((key: string) => void) | undefined;
+let onProcessRead: (() => void) | undefined;
 const children: ReturnType<typeof Bun.spawn>[] = [];
 
 beforeEach(() => {
@@ -64,6 +68,8 @@ beforeEach(() => {
   processReads = [];
   failedReads = new Set();
   ownReads = 0;
+  onKeys = undefined;
+  onProcessRead = undefined;
   shellPid = undefined;
   peerScreens = new Map();
   foreground = [];
@@ -78,7 +84,12 @@ beforeEach(() => {
       data(socket, chunk) {
         socket.data.buffer += chunk.toString();
         if (!socket.data.buffer.includes("\n")) return;
-        const request = JSON.parse(socket.data.buffer) as { id: string; method: string; params?: { pane_id?: string } };
+        const request = JSON.parse(socket.data.buffer) as { id: string; method: string; params?: { pane_id?: string; keys?: string[] } };
+        if (request.method === "pane.send_keys" && onKeys) {
+          for (const key of request.params?.keys ?? []) onKeys(key);
+          socket.end(`${JSON.stringify({ id: request.id, result: {} })}\n`);
+          return;
+        }
         const peerScreen = peerScreens.get(request.params?.pane_id ?? "");
         if (request.method === "agent.get" && unlabelled) {
           socket.end(`${JSON.stringify({ id: request.id, error: { code: "agent_not_found", message: "outer shell" } })}\n`);
@@ -92,6 +103,7 @@ beforeEach(() => {
           socket.end(`${JSON.stringify({ id: request.id, error: { code: "internal", message: "fixture failure" } })}\n`);
           return;
         }
+        if (request.method === "pane.process_info" && request.params?.pane_id === root) onProcessRead?.();
         const own = request.method === "pane.process_info" && request.params?.pane_id === root && processReads.length > 0 ? processReads.shift() : undefined;
         const result = request.method === "pane.get" ? { pane: { pane_id: root, cwd: root, ...(title === null ? {} : { terminal_title: title, terminal_title_stripped: title }), ...(reportedSession === null ? {} : { agent_session: reportedSession }) } }
           : request.method === "agent.get" ? { agent: { ...agentFolders, ...(title === null ? {} : { terminal_title: title, terminal_title_stripped: title }), ...(reportedSession === null ? {} : { agent_session: reportedSession }) } }
@@ -1058,6 +1070,148 @@ function otherFolderThread(messages: { type: string; message: string }[] = [{ ty
   db.close();
   return rollout;
 }
+
+async function foregroundTui(readable = false): Promise<void> {
+  const child = Bun.spawn(["python3", "-c", [
+    "import ctypes, fcntl, sys",
+    "db = open(sys.argv[1])",
+    "fcntl.lockf(db, fcntl.LOCK_SH, 510, 1073741826)",
+    ...(readable ? [] : ["assert ctypes.CDLL(None).prctl(4, 0, 0, 0, 0) == 0"]),
+    "print('READY', flush=True)",
+    "sys.stdin.read()",
+  ].join("\n"), join(home, "state_5.sqlite")], { env: { ...process.env, CODEX_HOME: home }, stdin: "pipe", stdout: "pipe", stderr: "ignore" });
+  children.push(child);
+  expect(await firstLine(child.stdout)).toBe("READY\n");
+  shellPid = child.pid;
+  foreground = [{ pid: child.pid, argv: ["codex"] }];
+}
+
+it.skipIf(process.platform !== "linux" || process.getuid?.() === 0).each(["unloaded", "identical", "distinct"])(
+  "checks a hidden Codex against the threads loaded outside the terminal folder: %s", async scenario => {
+    const request = { type: "user_message", message: "Which conversation is this?" };
+    writeFileSync(path, [
+      { type: "session_meta", payload: { id: thread, cwd: root } },
+      { type: "event_msg", payload: request },
+      { type: "event_msg", payload: { type: "item_completed", turn_id: "a", item: { type: "UserMessage", content: [{ type: "input_text", text: request.message }] } } },
+      { type: "event_msg", payload: { type: "agent_message", message: answer } },
+      { type: "event_msg", payload: { type: "task_complete", turn_id: "a", last_agent_message: answer } },
+    ].map(entry => JSON.stringify(entry)).join("\n") + "\n");
+    otherFolderThread([request, { type: "agent_message", message: scenario === "distinct" ? otherAnswer : answer }]);
+    await loaded(...(scenario === "unloaded" ? [other] : [thread, other]));
+    await foregroundTui();
+    screen = `› ${request.message}\n\n• ${answer}\n\n  Worked for <1s • 22:10\n\n› Ask Codex to do anything\n\n  gpt-5.4 default · /work\n  ← for agents · ? for shortcuts`;
+    const before = process.env["CODEX_HOME"];
+    process.env["CODEX_HOME"] = home;
+    try {
+      const found = await transcriptPath(root, root, home, undefined, false, true);
+      if (scenario === "distinct") expect(found).toBe(path);
+      else expect(found).toBeNull();
+    } finally {
+      if (before === undefined) delete process.env["CODEX_HOME"]; else process.env["CODEX_HOME"] = before;
+    }
+  },
+);
+
+it.skipIf(process.platform !== "linux" || process.getuid?.() === 0).each([
+  "streaming", "readable streaming", "before POST", "while opening", "menu replaced", "skip after Down", "next question",
+])(
+  "keeps Codex history and queue input on the current question: %s", async scenario => {
+    const streaming = scenario.endsWith("streaming");
+    const cleanup = scenario === "next question";
+    const prompts = ["Describe orchard A", "Describe orchard B", "Describe orchard C"];
+    const answers = [answer, otherAnswer, "A separate field sample shows how the valley's fruit trees respond to heavy rain in late summer."];
+    const ask = (id: string, title: string) => ({ type: "response_item", payload: { type: "function_call", name: "request_user_input_async",
+      call_id: id, arguments: JSON.stringify({ questions: [{ title, options: ["train", "test"] }] }) } });
+    const ids = scenario === "readable streaming" ? [thread, other, "01a16b22-7e1f-7072-8897-d5e46a0d5f2f"]
+      : streaming || scenario === "before POST" || scenario === "while opening" ? [thread, other] : [thread];
+    const db = new Database(join(home, "state_5.sqlite"));
+    for (const [i, id] of ids.entries()) {
+      const file = join(home, "sessions", `rollout-${id}.jsonl`);
+      if (i > 0) db.query("INSERT INTO threads VALUES (?, ?, ?, 0, NULL, 1, 1, 'cli')").run(id, file, root);
+      const rows: unknown[] = [
+        { type: "session_meta", payload: { id, source: "cli", cwd: root } },
+        { type: "event_msg", payload: { type: "task_started", turn_id: id } },
+        said("user_message", prompts[i]!),
+      ];
+      if (!streaming || i !== 1) rows.push(said("agent_message", answers[i]!));
+      if (!streaming) rows.push(ask("same", "Which split?"));
+      else if (i !== 1) rows.push({ type: "event_msg", payload: { type: "task_complete", turn_id: id, last_agent_message: answers[i] } });
+      if (cleanup) rows.push(ask("follow", "Which metric?"));
+      writeFileSync(file, rows.map(row => JSON.stringify(row)).join("\n") + "\n");
+    }
+    db.close();
+    await loaded(...ids);
+    await foregroundTui(scenario === "readable streaming");
+    const before = process.env["CODEX_HOME"];
+    process.env["CODEX_HOME"] = home;
+    try {
+      if (streaming) {
+        screen = `› ${prompts[1]}\n\n• ${answer}\n\n• Working (5s • esc to interrupt)\n\n› Ask Codex to do anything\n  gpt-5.4 default · /work\n`;
+        await expect(paneTranscript(root)).rejects.toMatchObject({ message: "no_session_path" });
+        await expect(paneConversation(root)).rejects.toMatchObject({ message: "no_session_path" });
+        return;
+      }
+      const frame = (i: number) => `› ${prompts[i]}\n\n• ${answers[i]}\n`;
+      const collapsed = "• WAITING\n• Queued follow-up inputs\n  ? 1 question · 8s\n    alt+↑ to answer\n› Ask Codex to do anything\n  GPT-6-Sol xhigh · ~/lab · Context 97% left\n";
+      const opened = "• Queued follow-up inputs\n  Which split?\n  › 1. train\n    2. test\n    3. Other\n  enter submit   ctrl+] skip   alt+↓ main prompt\n";
+      const next = opened.replace("Which split?", "Which metric?");
+      const keys: string[] = [];
+      onKeys = key => {
+        keys.push(key);
+        if (key === "alt+up") screen = frame(scenario === "while opening" ? 1 : 0)
+          + (cleanup ? opened.replace("  Which split?", "  1 of 2\n  Which split?") : opened);
+        if (key === "down") screen = frame(0) + opened.replace("› 1.", "  1.").replace("  2.", "› 2.");
+        if (key === "enter" && cleanup) {
+          const questionItemId = JSON.stringify(["request_user_input_async", "same", 0]);
+          const text = `<send_user_message_question_reply>${JSON.stringify([{ questionItemId }])}</send_user_message_question_reply>`;
+          appendFileSync(path, JSON.stringify({ type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text }] } }) + "\n");
+          screen = frame(0) + next;
+        } else if (key === "enter") screen = "› Ask Codex to do anything\n";
+        if (key === "alt+down") screen = frame(0) + collapsed;
+      };
+      const url = new URL("http://localhost/api/pane/prompt");
+      url.searchParams.set("pane_id", root);
+      const card = async () => {
+        const reply = await handlePromptRequest(new Request(url), url);
+        const { prompt } = await reply!.json() as { prompt: { id: string; question: string } };
+        expect(prompt?.question).toBe("Which split?");
+        return prompt;
+      };
+      screen = frame(0) + (cleanup ? collapsed.replace("1 question", "2 questions") : collapsed);
+      const first = await card();
+      if (scenario === "before POST") {
+        screen = frame(1) + collapsed;
+        expect((await card()).id).not.toBe(first.id);
+      }
+      const post = new URL("/api/pane/prompt/answer", url);
+      const move = scenario === "skip after Down";
+      const body = JSON.stringify({ pane_id: root, prompt_id: first.id, option_index: move ? 1 : 0 });
+      let replaced = false;
+      const beforeKey = async () => {
+        if (scenario !== "menu replaced" && !(move && keys.includes("down"))) return;
+        onProcessRead = () => {
+          onProcessRead = undefined;
+          replaced = true;
+          if (move) {
+            appendFileSync(path, JSON.stringify(ask("next", "Which metric?")) + "\n");
+            screen = frame(0) + next;
+          } else screen = frame(0) + collapsed.replace("Ask Codex to do anything", "unfinished personal draft");
+        };
+      };
+      const reply = await handlePromptRequest(new Request(post, { method: "POST", body }), post, { beforeKey });
+      if (scenario === "menu replaced" || move) expect(replaced).toBe(true);
+      if (cleanup) {
+        expect(reply?.status).toBe(200);
+        expect(keys).toEqual(["alt+up", "enter", "alt+down"]);
+      } else {
+        expect(reply?.status).toBe(409);
+        expect(keys).toEqual(scenario === "before POST" ? [] : move ? ["alt+up", "down"] : ["alt+up"]);
+      }
+    } finally {
+      if (before === undefined) delete process.env["CODEX_HOME"]; else process.env["CODEX_HOME"] = before;
+    }
+  },
+);
 
 /** The title Codex 0.163.0 sets with its thread-id item: the id shortened to 29 characters. */
 const shortened = `Use the other folder | elsewhere | ${other.slice(0, 29)}...`;

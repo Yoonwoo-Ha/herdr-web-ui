@@ -25,6 +25,14 @@ import type { AdapterOptions } from "./core-wire.ts";
 interface Request { method: string; params: Record<string, unknown>; handOff?: HandOff | undefined; beforeWrite?: (() => void) | undefined }
 type Reply = { result: unknown } | { error: { code: string; message: string } };
 
+// Codex 0.177.4's commands other than the chat TUI, resume and fork.
+const NON_INTERACTIVE_CODEX = new Set(["agents", "exec", "e", "review", "login", "logout", "mcp", "plugin", "app-server", "remote-control",
+  "completion", "update", "doctor", "sandbox", "debug", "queue", "archive", "delete", "migrate-rollouts", "migrate-nfs-db", "unarchive",
+  "exec-server", "features", "help", "-h", "--help", "-V", "--version", "mcp-server", "apply", "a", "cloud", "proto", "responses-api-proxy", "stdio-to-uds", "generate-ts"]);
+
+const CODEX_VALUE_FLAGS = new Set(["-c", "--config", "--enable", "--disable", "--env", "-i", "--image", "-m", "--model",
+  "--local-provider", "-p", "--profile", "-s", "--sandbox", "-C", "--cd", "--add-dir", "-a", "--ask-for-approval", "--remote-auth-token-env"]);
+
 export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurns: (live: ReadonlySet<string>) => void, options: AdapterOptions, layoutChanged: () => void, places: PanePlaces, sessionOf?: SessionOf): (request: Request) => Promise<Reply> {
   const platform = options.platform ?? process.platform;
   const processTable = options.processTable ?? windowsProcessTable;
@@ -35,7 +43,19 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
   function withJob(t: HcTerminal): HcTerminal {
     if (!needsJob(t)) return t;
     const foreground = linuxForegroundJob(t.pid!);
-    return foreground ? { ...t, foreground } : t;
+    if (!foreground) return t;
+    // With hc run -- codex the terminal's own program leads the job. A shell with stale Codex status is not a TUI.
+    if (foreground.pid === t.pid) {
+      const [program = "", ...args] = foreground.argv;
+      if (!/^codex(?:-(?:x86_64|aarch64)-[a-z0-9_-]+)?$/.test(basename(program))) return t;
+      for (let i = 0; i < args.length; i++) {
+        const arg = args[i]!;
+        if (arg === "--") break;
+        if (CODEX_VALUE_FLAGS.has(arg)) { i++; continue; }
+        if (arg === "--remote" || arg.startsWith("--remote=") || NON_INTERACTIVE_CODEX.has(arg)) return t;
+      }
+    }
+    return { ...t, foreground };
   }
   /** Where a shell starts in place of `folder`: hc refuses a folder since removed (a deleted worktree) with `spawn_failed`, so this PC's home instead; another machine's folders are not on this disk, so they go as they are. */
   const startFolder = (folder: string | undefined): string | undefined => options.otherMachine ? folder : (folder && existsSync(folder) ? folder : homedir());
