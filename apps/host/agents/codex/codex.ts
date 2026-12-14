@@ -19,6 +19,8 @@ import { HELD_THREAD_LIMIT, heldThreadIds, tailSaid, scanSaid, HISTORY_BYTES, sh
 import { rolloutHeader, ROLLOUT_NAME, codexPeersIn, storedCwdCondition, storeRolloutPath, compressedRollout, codexRolloutPath } from "./codex-rollout-paths.ts";
 import { CodexStoreChanged, openCodexStore, storeUnchanged, paneProcessStore, certainProcessCodexHome, interactive } from "./codex-home.ts";
 import { codexProcessesOf, codexAgentInfo, openRollouts, ownServerRollout, servedRollouts, tmuxRollout } from "./codex-processes.ts";
+import { resumedThread } from "./codex-resume-argv.ts";
+export { resumedThread };
 import { type CodexThreadRow, SHORT_THREAD_LIMIT, safeShortThreads, withoutOtherCodexStores, reportedRollout } from "./codex-thread-owners.ts";
 import { footedAnswerMatches, footedTailTranscript, footedShortTranscript, footedTurnOwner } from "./codex-footed.ts";
 import { titledCandidate } from "./codex-titles.ts";
@@ -502,17 +504,10 @@ export async function codexFreshSession(paneId: string, cwds: readonly string[],
   return `unwritten:codex:${paneId}:${key}`;
 }
 
-export function resumedThread(argvs: readonly (readonly string[])[]): string | null {
-  for (const argv of argvs) {
-    const at = argv.indexOf("resume");
-    const thread = at < 0 ? undefined : argv[at + 1];
-    if (thread !== undefined && UUID.test(thread)) return thread;
-  }
-  return null;
-}
-
 interface LoadedThread {
   offered: boolean;
+  /** a subagent's or a `codex exec` run's thread: it never replaces a TUI's conversation (newerThreads) */
+  child: boolean;
   segments: HistorySegment[];
   /** held by a `codex exec` run (execRun), which shows an answer only once it has written it */
   exec: boolean;
@@ -539,8 +534,9 @@ async function loadedRollouts(home: string): Promise<Map<string, LoadedThread> |
     const opened = openCodexStore(home);
     db = opened.db;
     const list = [...ids.keys()];
-    const rows = db.query<{ id: string; rollout_path: string; offered: number }, string[]>(
-      `SELECT id, rollout_path, (archived = 0 AND agent_role IS NULL${interactive(db)}) AS offered FROM threads WHERE lower(id) IN (${list.map(() => "?").join(", ")})`,
+    const hasSource = db.query("SELECT 1 FROM pragma_table_info('threads') WHERE name = 'source'").get() !== null;
+    const rows = db.query<{ id: string; rollout_path: string; offered: number; subagent: number }, string[]>(
+      `SELECT id, rollout_path, (archived = 0 AND agent_role IS NULL${interactive(db)}) AS offered, (agent_role IS NOT NULL${hasSource ? " OR source LIKE '{\"subagent\":%'" : ""}) AS subagent FROM threads WHERE lower(id) IN (${list.map(() => "?").join(", ")})`,
     ).all(...list);
     opened.settled();
     if (new Set(rows.map((row) => row.id.toLowerCase())).size !== ids.size) return null;
@@ -552,6 +548,7 @@ async function loadedRollouts(home: string): Promise<Map<string, LoadedThread> |
       const holder = ids.get(row.id.toLowerCase());
       loaded.set(path, {
         offered: row.offered === 1 && codexRolloutPath(path, home) !== null,
+        child: row.subagent === 1 || (holder?.exec ?? false),
         segments,
         exec: holder?.exec ?? false,
         loadedAt: holder?.loadedAt ?? 0,
@@ -1424,14 +1421,17 @@ export async function codexTranscriptPath(paneId: string, cwd: string, home = de
     if (found !== null) return inferred(found);
   }
   // A different pane's cached binding does not prove it still holds the thread.
-  const plausible = [...new Set([...paths, ...(loaded?.keys() ?? [])])];
+  // A subagent the conversation started, or a `codex exec` run, stays loaded beside it: neither is what a TUI shows.
+  const showable = loaded === null ? [] : [...loaded].flatMap(([path, { child }]) => child ? [] : [path]);
+  const plausible = [...new Set([...paths, ...showable])];
   const onlyPlausible = (path: string) => listed && loaded !== null && plausible.every((candidate) => candidate === path);
   const screenHasAnswer = screen !== null && shownAnswers(screen.text).trim() !== "";
-  const noLoadedCompetitor = (path: string) => loaded !== null && [...loaded.keys()].every((other) => other === path);
+  const noLoadedCompetitor = (path: string) => loaded !== null && showable.every((other) => other === path);
+  const noAnyLoadedCompetitor = (path: string) => loaded !== null && [...loaded.keys()].every((other) => other === path);
   const withoutAnswer = (path: string) => !screenHasAnswer && noLoadedCompetitor(path)
     && screen !== null && screen.text.trim() !== "";
   const visibleMatch = (path: string) => {
-    if (!listed || screen === null || !screenHasAnswer || !noLoadedCompetitor(path)) return false;
+    if (!listed || screen === null || !screenHasAnswer || !noAnyLoadedCompetitor(path)) return false;
     const shortTurn = (candidate: typeof candidates[number]) =>
       footedShortTranscript(screen.text, [candidate], new Set([candidate.path]), readWhole) !== null
       || footedTailTranscript(screen.text, [candidate], new Set([candidate.path]), readWhole) !== null;

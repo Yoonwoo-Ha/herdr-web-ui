@@ -1926,6 +1926,48 @@ heldIt("does not trust tool-only output on an argv resume when the loaded set ca
   expect(await resolve()).toBeNull();
 });
 
+/** A subagent the pane's own conversation started: same folder, held loaded by the daemon beside it. */
+function subagentThread(id: string): string {
+  const rollout = join(home, "sessions", `rollout-${id}.jsonl`);
+  const source = { subagent: { thread_spawn: { parent_thread_id: thread, depth: 1 } } };
+  writeFileSync(rollout, `${JSON.stringify({ type: "session_meta", payload: { id, cwd: root, source, parent_thread_id: thread } })}\n`);
+  const db = new Database(join(home, "state_5.sqlite"));
+  db.query("INSERT INTO threads VALUES (?, ?, ?, 0, NULL, 2, 2, ?)").run(id, rollout, root, JSON.stringify(source));
+  db.close();
+  return rollout;
+}
+
+heldIt("keeps an argv resume (options before the id) while the conversation's own subagents stay loaded", async () => {
+  subagentThread("01a16b22-7e1f-7072-8897-d5e46a0d5f93");
+  subagentThread("01a16b22-7e1f-7072-8897-d5e46a0d5f94");
+  foreground = [{ pid: 2147483523, argv: ["codex", "resume", "-s", "danger-full-access", thread] }];
+  screen = "• Ran inspect\n  └ Tool output\n\n› Ask Codex to do anything";
+  await loaded(thread, "01a16b22-7e1f-7072-8897-d5e46a0d5f93", "01a16b22-7e1f-7072-8897-d5e46a0d5f94");
+  expect(await resolve()).toBe(path);
+});
+
+heldIt("still refuses an argv resume with tool-only output while another interactive thread is loaded", async () => {
+  elsewhereThread("01a16b22-7e1f-7072-8897-d5e46a0d5f95", []);
+  subagentThread("01a16b22-7e1f-7072-8897-d5e46a0d5f96");
+  foreground = [{ pid: 2147483523, argv: ["codex", "resume", "-s", "danger-full-access", thread] }];
+  screen = "• Ran inspect\n  └ Tool output\n\n› Ask Codex to do anything";
+  await loaded(thread, "01a16b22-7e1f-7072-8897-d5e46a0d5f95", "01a16b22-7e1f-7072-8897-d5e46a0d5f96");
+  expect(await resolve()).toBeNull();
+});
+
+heldIt("keeps a picker-resumed exec-origin thread as a loaded competitor", async () => {
+  const execId = "01a16b22-7e1f-7072-8897-d5e46a0d5f97";
+  const rollout = join(home, "sessions", `rollout-${execId}.jsonl`);
+  writeFileSync(rollout, `${JSON.stringify({ type: "session_meta", payload: { id: execId, cwd: root, source: "exec" } })}\n`);
+  const db = new Database(join(home, "state_5.sqlite"));
+  db.query("INSERT INTO threads VALUES (?, ?, ?, 0, NULL, 2, 2, 'exec')").run(execId, rollout, root);
+  db.close();
+  foreground = [{ pid: 2147483523, argv: ["codex", "resume", "-s", "danger-full-access", thread] }];
+  screen = "• Ran inspect\n  └ Tool output\n\n› Ask Codex to do anything";
+  await loaded(thread, execId);
+  expect(await resolve()).toBeNull();
+});
+
 describe("a thread of another folder Codex has loaded, as a resume through the picker leaves it (#896)", () => {
   heldIt("is matched on screen while its answer shows there, with Codex's default title, and never remembered", async () => {
     const rollout = otherFolderThread();

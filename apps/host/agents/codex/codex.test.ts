@@ -448,8 +448,30 @@ describe("Codex rollout resolution", () => {
   it("reads the thread a TUI was resumed on from its command line", () => {
     const thread = "01a0a337-19e8-7712-92f5-aa0883392afd";
     expect(resumedThread([["node", "/usr/bin/codex", "resume", thread, "--yolo"], ["/vendor/codex", "resume"]])).toBe(thread);
+    expect(resumedThread([["codex", "resume", "-s", "danger-full-access", thread]])).toBe(thread);
+    expect(resumedThread([["codex", "resume", "--model", "gpt", "-c", "a=b", thread, "go on"]])).toBe(thread);
+    const other = "01a0a337-19e8-7712-92f5-aa0883392afe";
+    expect(resumedThread([["codex", "resume", "-p", other, thread]])).toBe(thread);
+    expect(resumedThread([["codex", "resume", `--model=${other}`, "--full-auto", thread]])).toBe(thread);
+    expect(resumedThread([["codex", "resume", "-p", other]])).toBeNull();
+    expect(resumedThread([["codex", "resume", "named-session", thread]])).toBeNull();
+    expect(resumedThread([["codex", "resume", "--unknown-flag", thread]])).toBeNull();
     expect(resumedThread([["codex", "resume", "--last"], ["codex"]])).toBeNull();
+    expect(resumedThread([["codex", "resume", "--last", thread]])).toBeNull();
+    expect(resumedThread([["codex", "resume", "--", thread]])).toBeNull();
+    expect(resumedThread([["codex", "exec", "resume", thread]])).toBeNull();
+    expect(resumedThread([["codex", "-s", "workspace-write", "exec", "resume", thread]])).toBeNull();
     expect(resumedThread([["codex", "exec", "resume"]])).toBeNull();
+    expect(resumedThread([["codex", "-C", "exec", "resume", thread]])).toBe(thread);
+    expect(resumedThread([["codex", "-C", "resume", thread]])).toBeNull();
+    expect(resumedThread([["codex", "-C", "resume", "resume", thread]])).toBe(thread);
+    expect(resumedThread([["codex", "--cd=exec", "resume", thread]])).toBe(thread);
+    expect(resumedThread([["codex", "--", "resume", thread]])).toBeNull();
+    expect(resumedThread([["codex", "resume", "-i", "a.png", "b.png", thread]])).toBeNull();
+    expect(resumedThread([["codex", "resume", "-i", "a.png", "b.png", "--full-auto", thread]])).toBe(thread);
+    expect(resumedThread([["codex", "resume", "--image=a.png", thread]])).toBe(thread);
+    expect(resumedThread([["codex", "resume", "-i", "--full-auto", thread]])).toBeNull();
+    expect(resumedThread([["codex", "-i", "a.png", "resume", thread]])).toBeNull();
     expect(resumedThread([])).toBeNull();
   });
 
