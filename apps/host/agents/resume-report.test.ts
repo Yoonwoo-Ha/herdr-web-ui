@@ -1,4 +1,6 @@
 import { describe, expect, it, spyOn } from "bun:test";
+import { ResumeLedger } from "./resume-ledger.ts";
+import type { ResumeWord } from "../herdr-core/resume-words.ts";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -399,5 +401,34 @@ describe("ResumeReports", () => {
       await sweeping;
     } finally { warn.mockRestore(); }
     expect(warned).toEqual([]);
+  });
+});
+
+describe("local patch 15: the ledger of the reports Ovis writes", () => {
+  it("records a report it writes, so that its word is told for Ovis's, not the program's, after a restart too", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "ovis-ledger-"));
+    try {
+      const file = join(folder, "ledger.json");
+      const ledger = new ResumeLedger(file);
+      const writes: string[] = [];
+      const reports = new ResumeReports({
+        hc: {
+          call: (async (method: string) => method === "terminal.get" ? terminal("t1", 10, { pid: 11, argv: ["claude"] }) : { terminals: [terminal("t1", 10, { pid: 11, argv: ["claude"] })] }) as never,
+        },
+        resumeOf: async () => ({ key: `claude:${THREAD}`, argv: ["claude", "--resume", THREAD] }),
+        processes: { environ: async () => [`OSC7577_TOKEN=${TOKEN}`], tty: async () => "/dev/pts/1", write: (_tty, text) => { writes.push(text); return true; } },
+        now: () => 1796217040_000,
+        own: { read: async () => ({ kind: "read", words: () => [] }), ovisWrote: (address, word, start) => ledger.wrote(address, word, start), ledger },
+        started: () => ({ ticks: 5, ms: 1796217000_000 }),
+      });
+      await reports.sweep();
+      expect(writes.length).toBe(1);
+      const { pairs } = parsed(writes[0]!);
+      const word: ResumeWord = { pid: 11, time: Number(pairs["time"]), record: { ownerPid: 11, ownerStart: 5, argv: decoded(pairs["argv"]!), cwd: pairs["cwd"] === undefined ? null : decoded(pairs["cwd"])[0]! } };
+      expect(ledger.wrote("t1", word, 5)).toBe(true);
+      // a restarted server reads it back from the file, and a word of another process is not Ovis's
+      expect(new ResumeLedger(file).wrote("t1", word, 5)).toBe(true);
+      expect(new ResumeLedger(file).wrote("t1", { ...word, pid: 12 }, 5)).toBe(false);
+    } finally { rmSync(folder, { recursive: true, force: true }); }
   });
 });

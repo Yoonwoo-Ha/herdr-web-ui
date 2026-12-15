@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { agyInterruptedAtRest, agyStatusRowAtRest, agyStartScreenUnused, codexStartScreenUnused, codexUsageNotice, opencodeStartScreenUnused, promptBoxEmpty, promptBoxHintOnly, readsStartScreen, startScreenMetadata } from "./start-screen.ts";
+import { codexFooterContextLeft, codexStartScreenUnusedBelowHeader, agyInterruptedAtRest, agyStatusRowAtRest, agyStartScreenUnused, codexStartScreenUnused, codexUsageNotice, opencodeStartScreenUnused, promptBoxEmpty, promptBoxHintOnly, readsStartScreen, startScreenMetadata } from "./start-screen.ts";
 import { isCustomAgyStatusRow } from "../../dialogs/agy.ts";
 
 const AGY = [
@@ -551,5 +551,29 @@ describe("Codex's start screen under its usage notices", () => {
     expect(codexUsageNotice(["⚠ weekly limit: 14% left · resets soon · /status"])).toBeNull();
     expect(codexUsageNotice(["⚠ weekly limit: 14% left · /status · /status"])).toBeNull();
     expect(codexUsageNotice(["• weekly limit: 14% left · /status"])).toBeNull();
+  });
+});
+
+describe("local: a Codex session begun below an earlier one", () => {
+  const FRESH = "  >_ OpenAI Codex (v0.177.4)\n     ~/w\n\n\u203a Ask Codex to do anything\n\n  GPT-6.3-Astra high \u00b7 ~/w \u00b7 Context 100% left\n  \u2190 for agents \u00b7 ? for shortcuts\n";
+  it("reads an empty session under its header whatever is above, and nothing said under it", () => {
+    const below = "\u203a an earlier question\n\u2022 its answer\n" + FRESH;
+    expect(codexStartScreenUnused(below)).toBeFalse();
+    expect(codexStartScreenUnusedBelowHeader(below)).toBeTrue();
+    expect(codexStartScreenUnusedBelowHeader(FRESH)).toBeTrue();
+    // something said under the header, or no footer: not empty
+    expect(codexStartScreenUnusedBelowHeader(FRESH.replace("\u203a Ask Codex", "\u2022 an answer\n\u203a Ask Codex"))).toBeFalse();
+    expect(codexStartScreenUnusedBelowHeader(FRESH.replace("  \u2190 for agents \u00b7 ? for shortcuts\n", ""))).toBeFalse();
+  });
+});
+
+describe("local: Codex's footer", () => {
+  const FRESH = "  >_ OpenAI Codex (v0.177.4)\n     ~/w\n\n\u203a Ask Codex to do anything\n\n  GPT-6.3-Astra high \u00b7 ~/w \u00b7 Context 100% left\n  \u2190 for agents \u00b7 ? for shortcuts\n";
+  it("reads the context left from the live footer only, never from output above it", () => {
+    expect(codexFooterContextLeft(FRESH)).toBe(100);
+    // an answer that quotes the phrase, above a footer at 87%
+    const quoted = "\u2022 the footer said Context 100% left before\n" + FRESH.replace("Context 100% left", "Context 87% left");
+    expect(codexFooterContextLeft(quoted)).toBe(87);
+    expect(codexFooterContextLeft("\u2022 Context 100% left\n$ ")).toBeNull();
   });
 });

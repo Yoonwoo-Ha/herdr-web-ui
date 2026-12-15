@@ -48,6 +48,9 @@ import { herdrSocketPath, ping } from "./herdr/client.ts";
 import { localHcConnection } from "./services/fap/native-hc.ts";
 import { coreConnection, coreRestoreScreen, coreSeenMarker, hcBin, hcMachine, heldCoreEndpoint, runtime, type RuntimeAgents, setRuntime, startCoreConfig, startRuntime, stopServedRuntime } from "./herdr-core/runtime.ts";
 import { platformProcesses, ResumeReports } from "./agents/resume-report.ts";
+import { ResumeLedger } from "./agents/resume-ledger.ts";
+import { serveSelfReports, type SelfReportSource } from "./agents/codex/codex-self-report.ts";
+import { SwitchMarks } from "./agents/codex/codex-switch-marks.ts";
 import { opencodeDatabasePath, opencodeRootSessions, opencodeSessionsTitled, opencodeTabsOn } from "./agents/opencode/opencode.ts";
 import { processEnvironment } from "./agents/letta/letta-store.ts";
 import { capabilities } from "./runtime/capabilities.ts";
@@ -165,6 +168,9 @@ export function herdrCoreInstaller(): HcInstaller {
   };
 }
 
+/** local patch 15: the self reports served while herdr-core runs, with the ledger of what this server wrote (resume-report.ts) */
+let ownReports: (SelfReportSource & { ledger: ResumeLedger }) | null = null;
+
 /** what herdr-core reads off this PC's agents (herdr-core/runtime.ts RuntimeAgents) */
 export const herdrCoreAgents: RuntimeAgents = {
   localConnection: localHcConnection,
@@ -175,7 +181,17 @@ export const herdrCoreAgents: RuntimeAgents = {
   },
   resumeReports: (hc, platform) => {
     const processes = platformProcesses(platform);
-    return processes === null ? null : new ResumeReports({ hc, processes });
+    // local patch 15: with the source served for this runtime (selfReports below), never writing over a Codex's own report
+    return processes === null ? null : new ResumeReports({ hc, processes, ...(ownReports === null ? {} : { own: ownReports }) });
+  },
+  // local patch 15: hc's records of what this PC's programs reported, and this server's own ledger and switch marks
+  selfReports: {
+    start: (stateDir, words) => {
+      const ledger = new ResumeLedger(join(stateDir, "resume-reports.json"));
+      ownReports = { read: () => words.read(), ovisWrote: (address, word, start) => ledger.wrote(address, word, start), ledger, marks: new SwitchMarks(join(stateDir, "codex-switches.json")) };
+      serveSelfReports(ownReports);
+    },
+    stop: () => { ownReports = null; serveSelfReports(null); },
   },
 };
 

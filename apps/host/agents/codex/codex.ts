@@ -8,7 +8,6 @@ import { processStartedAt, processStartLowerBound, processStartUpperBound } from
 import { ConversationReadPending, type FileIdentity, openBound, readBound } from "../common/conversation-shared.ts";
 import { paneRead, sessionSnapshot, type ProcessInfo } from "../../herdr/client.ts";
 import { resolveAgent } from "../common/pane-context.ts";
-import { codexStartScreenUnused } from "../common/start-screen.ts";
 import { windowsHeldFile } from "../../platform/windows-held-file.ts";
 import { type RecordValue, record, string, UUID, parseCodexTranscript } from "./codex-transcript-parser.ts";
 import { normalizeDisplay, promptKey, markedDisplay, codexScreenParts, answerAnchor, collapsed, completedAnswerMatches, idleTurnFooter, footedAnswer, stampOf, type Candidate, lastTurnOf, footedView, turnless, shownBlocks, type Anchor, spoken, answersOf, turnsOf, saidText, type Said, mayShowWords, cutAtLinkTargets, newestAnswersShown } from "./codex-screen-match.ts";
@@ -16,9 +15,11 @@ import { renderedCodexAnswer, verifyRenderedCodexMatch } from "./codex-rendered.
 import { orWithoutTip, retriedWithoutTip, tipStripped, tipStrippedFor, tipView, withoutCodexTip } from "./tip/codex-tip.ts";
 export { renderedCodexAnswer };
 import { type CodexFirstExchangeCandidate, normalizePrompt, codexExchanges, displayedFirstExchange, matchingCodexExchanges } from "./codex-first-exchange.ts";
+import { forgetSelfBindings, selfBoundConversation, untoldStoreConversation, useSelfBindStore } from "./codex-self-bind.ts";
+export { codexFreshSession } from "./codex-self-bind.ts";
 import { HELD_THREAD_LIMIT, heldThreadIds, tailSaid, scanSaid, HISTORY_BYTES, shownAnswers } from "./codex-held-threads.ts";
 import { rolloutHeader, ROLLOUT_NAME, codexPeersIn, storedCwdCondition, storeRolloutPath, compressedRollout, codexRolloutPath } from "./codex-rollout-paths.ts";
-import { CodexStoreChanged, defaultCodexHome, openCodexStore, storeUnchanged, paneProcessStore, certainProcessCodexHome, interactive } from "./codex-home.ts";
+import { CodexStoreChanged, defaultCodexHome, openCodexStore, storeUnchanged, paneProcessStore, interactive } from "./codex-home.ts";
 import { codexProcessesOf, codexAgentInfo, openRollouts, ownServerRollout, servedRollouts, tmuxRollout } from "./codex-processes.ts";
 import { resumedThread } from "./codex-resume-argv.ts";
 export { defaultCodexHome, resumedThread };
@@ -370,66 +371,6 @@ export function matchCodexFirstExchange(
     || !Number.isFinite(match.candidate.createdAtMs) || match.candidate.createdAtMs < startedAtMs
     || excluded.has(match.candidate.path)) return null;
   return match.candidate.path;
-}
-
-/**
- * The history id of the conversation a Codex started in a terminal has not begun, or null unless
- * every fact says it has begun none (#1191). This server did not start it (launched-agents.ts),
- * herdr reports no session for it, and nothing was matched to it; what tells instead:
- *
- * - its screen is its start screen with nothing said yet (codexStartScreenUnused);
- * - its processes were started on no conversation: no `resume` or `fork` on their command lines,
- *   since the picker either opens shows a conversation that exists;
- * - its store holds no interactive thread of its folder with a first message, begun or written
- *   since it started (no later than its start: processStartLowerBound), so no first message of
- *   its own and no conversation it resumed and wrote to. One another pane began there since
- *   counts too: which pane's it is cannot be told here. A thread with no message yet holds no
- *   conversation, whoever made it. That store is an explicit one (`configured`), else the one
- *   its own environment names for certain (certainProcessCodexHome), on every platform.
- *
- * A start time, a home or a store that cannot be read says nothing, and then neither does this. The id
- * names the pane and its processes, never a time: a start read on macOS moves between reads.
- */
-export async function codexFreshSession(paneId: string, cwds: readonly string[], configured: string | undefined, screen: string): Promise<string | null> {
-  if (!codexStartScreenUnused(screen)) return null;
-  const { list, key } = await codexProcessesOf(paneId).catch(() => ({ list: [], key: "" }));
-  if (key.startsWith("tmux:") || list.length === 0 || list.some((codex) => (codex.argv ?? []).some((word) => word === "resume" || word === "fork"))) return null;
-  // Else every Codex's home must be placed for
-  // certain, and the first decides: one paneCodexHome cannot place (a relative CODEX_HOME) falls
-  // back to the default store, where this pane's conversation is not
-  let home = configured;
-  if (home === undefined) {
-    const homes = await Promise.all(list.map((codex) => certainProcessCodexHome(codex.pid, codex.argv ?? [])));
-    const [first] = homes;
-    if (first == null || homes.some((known) => known === null)) return null;
-    home = first;
-  }
-  const starts = list.map((codex) => processStartLowerBound(codex.pid));
-  if (starts.some((started) => started === null)) return null;
-  const since = Math.floor(Math.min(...(starts as number[])) / 1000) - 1;
-  const store = join(home, "state_5.sqlite");
-  let db: Database | undefined;
-  try {
-    if (statSync(store, { throwIfNoEntry: false }) !== undefined) {
-      const opened = openCodexStore(home);
-      db = opened.db;
-      // each folder the pane names (its shell's, its foreground process's), as given and as it
-      // resolves: Codex may have stored any of them
-      const named = cwds.filter((cwd) => cwd.length > 0);
-      if (named.length === 0) return null;
-      const folders = [...new Set(named.flatMap((cwd) => {
-        try { return [cwd, realpathSync(cwd)]; } catch { return [cwd]; }
-      }))].map((folder) => storedCwdCondition(folder));
-      const said = db.query("SELECT 1 FROM pragma_table_info('threads') WHERE name = 'first_user_message'").get() !== null ? " AND COALESCE(first_user_message, '') <> ''" : "";
-      const begun = db.query<unknown, (string | number)[]>(
-        `SELECT 1 FROM threads WHERE (${folders.map((folder) => folder.where).join(" OR ")}) AND archived = 0 AND agent_role IS NULL${interactive(db)}${said} AND max(COALESCE(created_at, 0), COALESCE(updated_at, 0)) >= ? LIMIT 1`,
-      ).get(...folders.flatMap((folder) => folder.params), since);
-      opened.settled();
-      if (begun !== null) return null;
-    }
-  } catch { return null; }
-  finally { db?.close(); }
-  return `unwritten:codex:${paneId}:${key}`;
 }
 
 interface LoadedThread {
@@ -1096,6 +1037,7 @@ async function transcriptPathAs(tipless: boolean, read: { tipped: boolean }, pan
     const open = new Set(panes.map((pane) => pane.pane_id));
     for (const pane of [...boundRollouts.keys()]) if (!open.has(pane)) boundRollouts.delete(pane);
     for (const key of [...lookupAnswers.keys()]) if (!open.has(key.slice(key.indexOf("\0") + 1))) lookupAnswers.delete(key);
+    forgetSelfBindings(open);
   }
   // before the processes are read: a holder the Restart Manager says started after it is a reused pid, no Codex of the pane
   const askedAt = Date.now();
@@ -1154,7 +1096,9 @@ async function transcriptPathAs(tipless: boolean, read: { tipped: boolean }, pan
   // conversation (#2774)
   const store = (homeUnplaced || homeFromEarlierRead) && first !== undefined
     ? await paneProcessStore(first, homeUnplaced ? null : defaultCodexHome()) : undefined;
-  if (store !== undefined && store?.home !== home) return null;
+  // local patch 15: a store not told (a Codex 0.177 TUI on the shared daemon) only by its own report or id (codex-self-bind.ts)
+  if (store === null) return untoldStoreConversation(paneId, cwd, home, found, panes);
+  if (store !== undefined && store.home !== home) return null;
   if (attached) {
     const proof = await tmuxRollout(paneId, home, found);
     if (proof === null) return null;
@@ -1169,7 +1113,7 @@ async function transcriptPathAs(tipless: boolean, read: { tipped: boolean }, pan
     // the path a descriptor named may lead to another file by now: held only for the file proven open
     return { path: only, how: held.has(only) ? "held" : "inferred" };
   }
-  const resumed = resumedThread(codexProcesses.map((process) => process.argv ?? []));
+  let resumed = resumedThread(codexProcesses.map((process) => process.argv ?? []));
   const served = open.size === 0 ? await ownServerRollout(codexProcesses, home, resumed === null ? undefined : { paneId, thread: resumed }) : null;
   // the pane's own server is known: no screen or folder evidence stands in for what it does not tell
   if (served === "unproven") return null;
@@ -1177,6 +1121,10 @@ async function transcriptPathAs(tipless: boolean, read: { tipped: boolean }, pan
     proofs?.set(served.path, served.identity);
     return { path: served.path, how: "held" };
   }
+  // local patch 15: a TUI on the shared daemon by its own report or its command line's id (codex-self-bind.ts); an id it
+  // left is never the evidence below
+  const decided = await selfBoundConversation(paneId, cwd, home, found, panes);
+  if (decided !== undefined) { if (decided === null || !("upstream" in decided)) return decided; if (decided.argvSpent) resumed = null; }
 
   let db: Database | undefined;
   let paths: string[] = [...open];
@@ -1417,3 +1365,6 @@ async function transcriptPathAs(tipless: boolean, read: { tipped: boolean }, pan
   const loadedFound = await loadedConversation(withoutIdleFooter(shown.text), paths, home);
   return loadedFound === null ? null : inferred(loadedFound, shown);
 }
+
+// local patch 15: codex-self-bind.ts reads the store through these
+useSelfBindStore({ rolloutThread, loadedRollouts, codexHistoryTail, shownOf: matchCodexTranscript, newerThreads, theirs, claimedByOtherPanes });

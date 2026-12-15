@@ -46,6 +46,19 @@ export function coreSocket(options: CoreSocketOptions = {}): CoreSocket {
 }
 
 /**
+ * local patch 15: the folder hc keeps the state of this environment's session in (herdr-core paths.rs):
+ * `$XDG_STATE_HOME/herdr-core/<session>/`, the session HC_SESSION, else `default`. Null on Windows, whose core keeps it
+ * elsewhere. Only where its `core.json` names the core a connection reached is it that core's (resume-words.ts).
+ */
+export function coreStateFolder(options: CoreSocketOptions = {}): string | null {
+  const env = options.env ?? process.env;
+  const platform = options.platform ?? process.platform;
+  if (platform === "win32") return null;
+  const home = options.home ?? userHome(env, platform);
+  return join(env["XDG_STATE_HOME"] || join(home, ".local", "state"), "herdr-core", env["HC_SESSION"]?.trim() || "default");
+}
+
+/**
  * Where hc puts the socket of `session` when neither HC_SOCKET nor its config names one: `<session>.sock` in
  * herdr-core under the runtime dir (XDG_RUNTIME_DIR, else /run/user/<uid>), else beside the state; on Windows, the
  * session's pipe. HC_SOCKET and HC_SESSION in the environment are not read.

@@ -158,6 +158,28 @@ function codexSession(all: string[]): { header: number; lines: string[] } | null
   return header === null ? null : { header, lines: all.slice(header + 1, layout.header + layout.end) };
 }
 
+/**
+ * local: whether a Codex screen shows a session begun below an earlier one with nothing said in it yet (a `/new`, a
+ * resume's `/new`): under its last session header, the card and tips, then the empty composer and the footer, whatever
+ * is above the header. That alone may be a card a command drew (`/status`) under a conversation: only the daemon's locks
+ * can tell a new session (codex.ts codexFreshSession).
+ */
+export function codexStartScreenUnusedBelowHeader(screen: string): boolean {
+  const layout = codexLayout(screen.split("\n"));
+  if (layout === null) return false;
+  const lines = layout.visible.slice(0, layout.end - 1);
+  const composer = lines.findIndex((line) => CODEX_PROMPT.test(line));
+  return composer >= 0 && !lines.slice(0, composer).some((line) => CODEX_CELL.test(line))
+    && !lines.slice(composer + 1).some((line) => CODEX_PROMPT.test(line) || CODEX_CELL.test(line));
+}
+
+/** local: the context left the live Codex footer states (`Context 100% left`), from that footer line alone; null where none is read */
+export function codexFooterContextLeft(screen: string): number | null {
+  const layout = codexLayout(screen.split("\n"));
+  const said = layout === null ? null : /\bContext (\d+)% left\b/u.exec(layout.visible[layout.end - 1]!);
+  return said ? Number(said[1]) : null;
+}
+
 const AGY_HEADER = /^(?:\s*[▄▀]+)*\s*Antigravity CLI \d[\d.]*\s*$/u;
 const AGY_RULE = /^\s*─{10,}\s*$/u;
 const AGY_PROMPT = /^\s*>(?:\s|$)/u;

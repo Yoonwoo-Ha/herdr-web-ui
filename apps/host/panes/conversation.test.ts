@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, spyOn } from "bu
 import { withTempDir } from "../../../packages/protocol/fs-test-helpers.ts";
 import * as darwinProcess from "../platform/darwin-process.ts";
 import { Database } from "bun:sqlite";
-import { appendFileSync, copyFileSync, linkSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { basename, join, win32 } from "node:path";
@@ -22,6 +22,14 @@ import * as filePool from "../platform/file-pool.ts";
 import { agyStoreFromLocks } from "../agents/agy/agy-store.ts";
 import * as agyStore from "../agents/agy/agy-store.ts";
 import * as herdr from "../herdr/client.ts";
+import * as nodeFs from "node:fs";
+import type { ResumeWord } from "../herdr-core/resume-words.ts";
+import * as selfReportModule from "../agents/codex/codex-self-report.ts";
+import { forgetSelfReports } from "../agents/codex/codex-self-report.ts";
+import * as heldThreadsModule from "../agents/codex/codex-held-threads.ts";
+import * as codexHome from "../agents/codex/codex-home.ts";
+import * as codexProcessesModule from "../agents/codex/codex-processes.ts";
+import { SwitchMarks } from "../agents/codex/codex-switch-marks.ts";
 import * as codexHistory from "../agents/codex/codex.ts";
 import { DevinHistoryChanged } from "../agents/devin/devin.ts";
 import * as devinSession from "../agents/devin/devin-session.ts";
@@ -5213,4 +5221,1010 @@ describe("the screen an Agy stop is read on", () => {
     expect(agyStopScreen("", true, undefined)).toBe("none");
     expect(agyStopScreen("", true, scroll)).toBe("none");
   });
+});
+
+
+
+/** a Codex of a made-up pid runs no file this PC can tell: its `/proc/<pid>/exe` is not read (it may be another process's) */
+const realReadlink = nodeFs.readlinkSync;
+const noProcExe = () => spyOn(nodeFs, "readlinkSync").mockImplementation(((path: unknown, ...rest: unknown[]) => {
+  if (/^\/proc\/\d+\/exe$/.test(String(path))) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+  return (realReadlink as (...args: unknown[]) => unknown)(path, ...rest);
+}) as never);
+describe("local patch 15: a Codex pane by the resume report it makes itself", () => {
+  const T0 = 1_797_000_000_000;
+  const header = "  >_ OpenAI Codex (v0.177.4)\n     /tmp/project\n\n";
+  const footer = (left: number) => `\n  GPT-6.3-Astra high \u00b7 /tmp/project \u00b7 Context ${left}% left\n  \u2190 for agents \u00b7 ? for shortcuts\n`;
+  const exchange = (question: string, answer: string) => `\u203a ${question}\n\n\u2022 ${answer}\n\n`;
+  const composer = "\u203a Ask Codex to do anything\n";
+  const FRESH = header + composer + footer(100);
+  const id = (n: number) => `01a2a000-0000-7000-8000-${String(n).padStart(12, "0")}`;
+  type Codex = { pid: number; start: number; argv: string[] };
+
+  function world(panes: Record<string, Codex>) {
+    const root = mkdtempSync(join(tmpdir(), "herdr-codex-self-"));
+    const home = join(root, ".codex");
+    mkdirSync(join(home, "sessions"), { recursive: true });
+    const store = new Database(join(home, "state_5.sqlite"));
+    store.exec("CREATE TABLE threads (id TEXT, rollout_path TEXT, cwd TEXT, archived INTEGER, agent_role TEXT, created_at INTEGER, updated_at INTEGER, source TEXT, first_user_message TEXT)");
+    const saved = (thread: string, question: string, answer: string, created = 1) => {
+      const path = join(home, "sessions", `rollout-2026-12-14T00-00-00-${thread}.jsonl`);
+      writeFileSync(path, [
+        { type: "session_meta", payload: { id: thread, cwd: root } },
+        { type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: question }] } },
+        { type: "response_item", payload: { type: "message", role: "assistant", phase: "final_answer", content: [{ type: "output_text", text: answer }] } },
+      ].map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+      store.query("INSERT INTO threads VALUES (?, ?, ?, 0, NULL, ?, ?, 'cli', ?)").run(thread, path, root, created, created, question);
+    };
+    const shown = Object.fromEntries(Object.keys(panes).map((pane) => [pane, { pane_id: pane, cwd: root, foreground_cwd: root, agent: "codex", agent_status: "idle" } as HerdrPane]));
+    const state = { screens: {} as Record<string, string>, words: {} as Record<string, ResumeWord[] | null>, failing: false,
+      author: false as boolean | null, duringRead: undefined as (() => void) | undefined, loaded: [] as string[], marks: undefined as SwitchMarks | undefined,
+      // what each store's server has loaded (else `loaded`), and the running servers' stores (else this store's alone)
+      loadedBy: {} as Record<string, string[]>, servers: undefined as { pid: number; home: string | null }[] | undefined,
+      // the process holding a thread's writer lock (else this store's server, pid 1), and whether it is a `codex exec` run
+      holder: {} as Record<string, { pid: number; exec: boolean }>,
+      gate: undefined as Promise<void> | undefined, gateTaken: undefined as (() => void) | undefined,
+      screenGate: undefined as { pane: string; open: Promise<void>; taken: () => void; armed?: boolean } | undefined };
+    const byPid = () => new Map(Object.values(panes).map((codex) => [codex.pid, codex]));
+    const spies = [
+      spyOn(herdr, "sessionSnapshot").mockImplementation(async () => ({ panes: Object.values(shown) }) as SessionSnapshot),
+      spyOn(herdr, "herdrRpc").mockImplementation(async (method: string, params?: { pane_id?: string }) => {
+        const pane = params?.pane_id ?? "";
+        if (method === "agent.get") return { agent: { agent: "codex" } } as never;
+        if (method === "pane.get") return { pane: shown[pane] } as never;
+        const codex = panes[pane]!;
+        return { process_info: { foreground_processes: [{ pid: codex.pid, argv: codex.argv }] } } as never;
+      }),
+      spyOn(herdr, "paneRead").mockImplementation(async ({ paneId }: { paneId: string }) => {
+        // a read of the pane's screen that waits: what the screen shows once it comes back
+        const gate = state.screenGate;
+        if (gate !== undefined && gate.pane === paneId && gate.armed === true) { state.screenGate = undefined; gate.taken(); await gate.open; }
+        return { text: state.screens[paneId] ?? "" } as never;
+      }),
+      spyOn(processStart, "processStartIdentity").mockImplementation((pid: number) => byPid().get(pid)?.start ?? null),
+      spyOn(processStart, "processStartedAt").mockImplementation((pid: number) => (byPid().has(pid) ? T0 : null)),
+      spyOn(served, "capabilities").mockReturnValue(HERDR_CORE),
+      noProcExe(),
+      spyOn(heldThreadsModule, "heldThreadIds").mockImplementation(async (store: string) => new Map((state.loadedBy[realpathSync(store)] ?? state.loaded).map((thread) => [thread, { loadedAt: T0, ...(state.holder[thread] ?? { pid: 1, exec: false }) }]))),
+      spyOn(codexHome, "runningStoreServers").mockImplementation(async () => state.servers ?? [{ pid: 1, home: realpathSync(home) }]),
+      spyOn(selfReportModule, "selfReportSource").mockReturnValue({
+        read: async () => {
+          state.duringRead?.();
+          // a screen gate waits for the first screen read after this read of the state
+          if (state.screenGate !== undefined) state.screenGate.armed = true;
+          // what the state held when the read began, handed back once the gate opens: a read done before, come back late
+          const held = { ...state.words };
+          const failing = state.failing;
+          if (state.gate !== undefined) { const gate = state.gate; state.gate = undefined; state.gateTaken?.(); await gate; }
+          return failing ? { kind: "unknown", why: "changed while read" } : { kind: "read", words: (address: string) => (address in held ? held[address]! : []) };
+        },
+        ovisWrote: () => state.author,
+        get marks() { return state.marks; },
+      }),
+    ];
+    const read = (pane: string) => paneConversation(pane, home).catch((error: unknown) => error);
+    const report = (pane: string, thread: string, seconds = 20) => { const codex = panes[pane]!; state.words[pane] = [{ pid: codex.pid, time: T0 / 1000 + seconds, record: { ownerPid: codex.pid, ownerStart: codex.start, argv: ["/opt/codex/bin/codex", "resume", thread], cwd: root } }]; };
+    const clear = (pane: string, seconds = 60) => { state.words[pane] = [{ pid: panes[pane]!.pid, time: T0 / 1000 + seconds, record: null }]; };
+    const done = () => { for (const spy of spies) spy.mockRestore(); store.close(); forgetSelfReports(new Set()); forgetTranscriptState(); rmSync(root, { recursive: true, force: true }); };
+    const rollout = (thread: string) => join(home, "sessions", `rollout-2026-12-14T00-00-00-${thread}.jsonl`);
+    return { state, saved, report, clear, read, done, panes, shown, store, rollout, home, root };
+  }
+  const last = (answer: unknown) => (answer as { turns?: { parts: { kind: string; text?: string }[] }[] }).turns?.at(-1)?.parts.map((part) => part.kind === "text" ? part.text : "").join("") ?? null;
+  const empty = (answer: unknown) => (answer as { turns?: unknown[]; history_id?: string }).turns?.length === 0 && ((answer as { history_id?: string }).history_id ?? "").startsWith("unwritten:codex:");
+
+  it.skipIf(process.platform !== "linux")("a plain Codex: an empty chat, its conversation, /new twice, its first message, /resume, another Codex in its place", async () => {
+    const { state, saved, report, clear, read, done, panes } = world({ t1: { pid: 41, start: 900, argv: ["codex"] } });
+    try {
+      // started, nothing sent, no report yet: an empty chat, though another conversation of its folder is newer
+      saved(id(9), "another pane's question", "Another pane's answer.", Math.floor(T0 / 1000) + 5);
+      state.screens.t1 = FRESH;
+      expect(empty(await read("t1"))).toBe(true);
+      // the first message saved: Codex reports the conversation
+      saved(id(1), "first question", "First answer.");
+      report("t1", id(1));
+      state.screens.t1 = header + exchange("first question", "First answer.") + composer + footer(96);
+      expect(last(await read("t1"))).toBe("First answer.");
+      // /new: the report taken back; the earlier conversation stays above the new header
+      clear("t1");
+      const above = state.screens.t1.replace(footer(96), "\n");
+      state.screens.t1 = above + FRESH;
+      expect(empty(await read("t1"))).toBe(true);
+      // and again
+      clear("t1", 70);
+      state.screens.t1 = above + FRESH + FRESH;
+      expect(empty(await read("t1"))).toBe(true);
+      // the first message sent, not reported yet: never the earlier conversation, nor an empty chat
+      state.screens.t1 = above + header + exchange("second question", "Working") + composer + footer(99);
+      const waiting = await read("t1");
+      expect(waiting).toBeInstanceOf(ConversationUnavailable);
+      // a read of hc's state that fails keeps that
+      state.failing = true;
+      expect(last(await read("t1"))).not.toBe("First answer.");
+      state.failing = false;
+      // reported: the new conversation
+      saved(id(2), "second question", "Second answer.");
+      report("t1", id(2), 90);
+      expect(last(await read("t1"))).toBe("Second answer.");
+      // /resume of the first: reported at once
+      report("t1", id(1), 120);
+      expect(last(await read("t1"))).toBe("First answer.");
+      // another Codex in that terminal with the pid given again: the earlier report is not its
+      panes.t1!.start = 1900;
+      state.screens.t1 = FRESH;
+      expect(empty(await read("t1"))).toBe(true);
+    } finally { done(); }
+  });
+
+  it.skipIf(process.platform !== "linux")("a Codex started as codex resume <id>: its conversation, /new, then the new one", async () => {
+    const { state, saved, report, clear, read, done } = world({ t2: { pid: 51, start: 900, argv: ["codex", "resume", id(3)] } });
+    try {
+      saved(id(3), "resumed question", "Resumed answer.");
+      report("t2", id(3), 2);
+      state.screens.t2 = header + exchange("resumed question", "Resumed answer.") + composer + footer(90);
+      expect(last(await read("t2"))).toBe("Resumed answer.");
+      clear("t2");
+      const above = state.screens.t2.replace(footer(90), "\n");
+      state.screens.t2 = above + FRESH;
+      expect(empty(await read("t2"))).toBe(true);
+      saved(id(4), "new question", "New answer.");
+      report("t2", id(4), 80);
+      state.screens.t2 = above + header + exchange("new question", "New answer.") + composer + footer(98);
+      expect(last(await read("t2"))).toBe("New answer.");
+    } finally { done(); }
+  });
+
+  it.skipIf(process.platform !== "linux")("a Codex 0.177 TUI whose store is not told (its environ hidden, no lock of its own): by its command line's id on a thread this store's daemon has loaded, and nothing else", async () => {
+    const { state, saved, done, panes, rollout, home, root } = world({ t3: { pid: 61, start: 900, argv: ["codex", "resume", id(5), "--yolo"] } });
+    // a TUI on the shared daemon: /proc/<pid>/environ refused, the daemon holds the store's lock (codex-home.ts lockedStore)
+    const untold = spyOn(codexHome, "paneProcessStore").mockResolvedValue(null);
+    const path = () => codexHistory.codexTranscriptPath("t3", root, home, undefined, false, true).then((found) => found?.path ?? null);
+    try {
+      saved(id(5), "resumed question", "Resumed answer.");
+      state.screens.t3 = header + exchange("resumed question", "Resumed answer.") + composer + footer(90);
+      // the id is also this store's, but its daemon has not loaded it: another store's TUI resumed a thread of that id
+      expect(await path()).toBeNull();
+      // loaded here: this store's
+      state.loaded = [id(5)];
+      expect(await path()).toBe(rollout(id(5)));
+      // a plain Codex there, which names no conversation: no screen or folder evidence stands in for the store
+      panes.t3!.argv = ["codex"];
+      panes.t3!.start = 1900;
+      expect(await path()).toBeNull();
+    } finally { untold.mockRestore(); done(); }
+  });
+
+  // two stores keep a thread of one id with different words (a copied store, or a Codex under another HOME or CODEX_HOME),
+  // and both their servers have it loaded: a TUI whose store is not told may talk to either
+  function otherStore(root: string, thread: string, question: string, answer: string): string {
+    const other = join(root, "other-home", ".codex");
+    mkdirSync(join(other, "sessions"), { recursive: true });
+    const db = new Database(join(other, "state_5.sqlite"));
+    db.exec("CREATE TABLE threads (id TEXT, rollout_path TEXT, cwd TEXT, archived INTEGER, agent_role TEXT, created_at INTEGER, updated_at INTEGER, source TEXT, first_user_message TEXT)");
+    const path = join(other, "sessions", `rollout-2026-12-14T00-00-00-${thread}.jsonl`);
+    writeFileSync(path, [
+      { type: "session_meta", payload: { id: thread, cwd: root } },
+      { type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: question }] } },
+      { type: "response_item", payload: { type: "message", role: "assistant", phase: "final_answer", content: [{ type: "output_text", text: answer }] } },
+    ].map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+    db.query("INSERT INTO threads VALUES (?, ?, ?, 0, NULL, 1, 1, 'cli', ?)").run(thread, path, root, question);
+    db.close();
+    return realpathSync(other);
+  }
+
+  for (const via of ["its command line's id", "its own report"] as const) {
+    it.skipIf(process.platform !== "linux")(`a store not told: a thread of one id two stores' servers both have loaded binds nothing by ${via}`, async () => {
+      const argv = via === "its own report" ? ["codex"] : ["codex", "resume", id(21), "--yolo"];
+      const { state, saved, report, done, rollout, home, root } = world({ t6: { pid: 91, start: 900, argv } });
+      const untold = spyOn(codexHome, "paneProcessStore").mockResolvedValue(null);
+      const path = () => codexHistory.codexTranscriptPath("t6", root, home, undefined, false, true).then((found) => found?.path ?? null);
+      try {
+        saved(id(21), "this store's question", "This store's answer.");
+        const other = otherStore(root, id(21), "the other store's question", "The other store's answer.");
+        const own = realpathSync(home);
+        if (via === "its own report") report("t6", id(21), 20);
+        state.screens.t6 = header + exchange("this store's question", "This store's answer.") + composer + footer(96);
+        // both servers have it loaded: which one the TUI talks to is not told
+        state.loadedBy = { [own]: [id(21)], [other]: [id(21)] };
+        state.servers = [{ pid: 1, home: own }, { pid: 2, home: other }];
+        expect(await path()).toBeNull();
+        // a running server whose own store is not told may hold it too
+        state.loadedBy = { [own]: [id(21)], [other]: [] };
+        state.servers = [{ pid: 1, home: own }, { pid: 2, home: null }];
+        expect(await path()).toBeNull();
+        // the other store's server has let it go: this store's alone
+        state.servers = [{ pid: 1, home: own }, { pid: 2, home: other }];
+        expect(await path()).toBe(rollout(id(21)));
+        // the process table not read: nothing tells the other stores apart
+        state.servers = undefined;
+        const table = spyOn(codexHome, "runningStoreServers").mockResolvedValue(null);
+        try { expect(await path()).toBeNull(); } finally { table.mockRestore(); }
+      } finally { untold.mockRestore(); done(); }
+    });
+  }
+
+  for (const via of ["its command line's id", "its own report"] as const) {
+    it.skipIf(process.platform !== "linux")(`a store not told binds by ${via} only where this store's own server holds the thread's lock`, async () => {
+      const argv = via === "its own report" ? ["codex"] : ["codex", "resume", id(31), "--yolo"];
+      const { state, saved, report, done, rollout, home, root } = world({ t7: { pid: 95, start: 900, argv } });
+      const untold = spyOn(codexHome, "paneProcessStore").mockResolvedValue(null);
+      const path = () => codexHistory.codexTranscriptPath("t7", root, home, undefined, false, true).then((found) => found?.path ?? null);
+      try {
+        saved(id(31), "locked question", "Locked answer.");
+        const own = realpathSync(home);
+        if (via === "its own report") report("t7", id(31), 20);
+        state.screens.t7 = header + exchange("locked question", "Locked answer.") + composer + footer(96);
+        state.loaded = [id(31)];
+        // no server listed: nothing tells which process loaded it for a TUI
+        state.servers = [];
+        expect(await path()).toBeNull();
+        // the lock is held by another process than this store's server (pid 1)
+        state.servers = [{ pid: 1, home: own }];
+        state.holder = { [id(31)]: { pid: 7, exec: false } };
+        expect(await path()).toBeNull();
+        // a TUI's run with --no-daemon holds it itself (its own pid, no server)
+        state.holder = { [id(31)]: { pid: 95, exec: false } };
+        expect(await path()).toBeNull();
+        // a `codex exec` run holds it
+        state.holder = { [id(31)]: { pid: 5, exec: true } };
+        state.servers = [{ pid: 1, home: own }, { pid: 5, home: own }];
+        expect(await path()).toBeNull();
+        // this store's server holds it: bound
+        state.holder = { [id(31)]: { pid: 1, exec: false } };
+        state.servers = [{ pid: 1, home: own }];
+        expect(await path()).toBe(rollout(id(31)));
+      } finally { untold.mockRestore(); done(); }
+    });
+  }
+
+  it.skipIf(process.platform !== "linux")("a store not told takes no file the TUI holds open for proof, where a store told does", async () => {
+    const { saved, done, rollout, home, root } = world({ t4: { pid: 71, start: 900, argv: ["codex"] } });
+    saved(id(9), "held question", "Held answer.");
+    const real = codexProcessesModule.openRollouts;
+    const held = spyOn(codexProcessesModule, "openRollouts").mockImplementation(async (...args: Parameters<typeof real>) => ({ ...(await real(...args)), open: new Set([rollout(id(9))]) }));
+    const store = spyOn(codexHome, "paneProcessStore").mockResolvedValue(null);
+    try {
+      expect(await codexHistory.codexTranscriptPath("t4", root, home, undefined, false, true)).toBeNull();
+      store.mockResolvedValue({ home });
+      expect((await codexHistory.codexTranscriptPath("t4", root, home, undefined, false, true))?.path).toBe(rollout(id(9)));
+    } finally { held.mockRestore(); store.mockRestore(); done(); }
+  });
+
+  it.skipIf(process.platform !== "linux")("a store not told: /new and /resume follow its reports, and the conversation it left never comes back", async () => {
+    const { state, saved, report, clear, done, rollout, home, root } = world({ t5: { pid: 81, start: 900, argv: ["codex"] } });
+    const untold = spyOn(codexHome, "paneProcessStore").mockResolvedValue(null);
+    const path = () => codexHistory.codexTranscriptPath("t5", root, home, undefined, false, true).then((found) => found?.path ?? null);
+    try {
+      saved(id(11), "first question", "First answer.");
+      saved(id(12), "second question", "Second answer.");
+      state.loaded = [id(11), id(12)];
+      report("t5", id(11), 20);
+      state.screens.t5 = header + exchange("first question", "First answer.") + composer + footer(96);
+      expect(await path()).toBe(rollout(id(11)));
+      // /new: the report taken back, nothing bound, though the first stays loaded
+      clear("t5", 40);
+      state.screens.t5 = state.screens.t5.replace(footer(96), "\n") + FRESH;
+      expect(await path()).toBeNull();
+      // the second reported: it, and the first's earlier word come back late binds nothing
+      report("t5", id(12), 60);
+      state.screens.t5 = header + exchange("second question", "Second answer.") + composer + footer(95);
+      expect(await path()).toBe(rollout(id(12)));
+      report("t5", id(11), 20);
+      expect(await path()).not.toBe(rollout(id(11)));
+      // /resume of the first: reported anew, it
+      report("t5", id(11), 80);
+      state.screens.t5 = header + exchange("first question", "First answer.") + composer + footer(96);
+      expect(await path()).toBe(rollout(id(11)));
+    } finally { untold.mockRestore(); done(); }
+  });
+
+  for (const [name, follow, began] of [
+    ["the same sentence", "이 부분 확인해 줘", "이 부분 확인해 줘"],
+    ["a sentence it begins with", "이 부분 확인해 줘", "이 부분 확인해 줘 그리고 수정해 줘"],
+    ["the follow-up asked in it", "그 결과 다시 확인해 줘", "그 결과 다시 확인해 줘"],
+  ] as const) {
+    it.skipIf(process.platform !== "linux")(`two Codex panes of one folder, an hour apart: each its own conversation, whatever its screen says (${name})`, async () => {
+      const { state, saved, report, read, done } = world({ a: { pid: 61, start: 900, argv: ["codex"] }, b: { pid: 71, start: 900 + 360_000, argv: ["codex", "resume", id(5)] } });
+      try {
+        saved(id(5), "A's first question", "A's answer.");
+        report("a", id(5));
+        state.screens.a = header + exchange("A's first question", "A's answer.") + exchange(follow, "Checked.") + composer + footer(80);
+        // an hour later, B begins a conversation in the same folder with what A's screen shows as sent
+        saved(id(6), began, "B's answer.", Math.floor(T0 / 1000) + 3600);
+        report("b", id(6), 3600);
+        state.screens.b = header + exchange(began, "B's answer.") + composer + footer(97);
+        expect(last(await read("a"))).toBe("A's answer.");
+        expect(last(await read("b"))).toBe("B's answer.");
+      } finally { done(); }
+    });
+  }
+
+  it.skipIf(process.platform !== "linux")("never shows the conversation it showed once a read of hc's state fails or holds no word it can read", async () => {
+    const { state, saved, report, read, done } = world({ t3: { pid: 81, start: 900, argv: ["codex"] } });
+    try {
+      saved(id(7), "seventh question", "Seventh answer.");
+      report("t3", id(7));
+      state.screens.t3 = header + exchange("seventh question", "Seventh answer.") + composer + footer(95);
+      expect(last(await read("t3"))).toBe("Seventh answer.");
+      // /new, or another conversation: the first read of its report fails
+      state.screens.t3 = state.screens.t3.replace(footer(95), "\n") + FRESH;
+      state.failing = true;
+      const failed = await read("t3");
+      expect(failed).toBeInstanceOf(ConversationUnavailable);
+      expect(empty(failed)).toBe(false);
+      state.failing = false;
+      // hc's word for the terminal in no shape read here (after a new report: the one the screen left behind binds nothing)
+      report("t3", id(7), 25);
+      state.screens.t3 = header + exchange("seventh question", "Seventh answer.") + composer + footer(95);
+      expect(last(await read("t3"))).toBe("Seventh answer.");
+      state.words.t3 = null;
+      expect(await read("t3")).toBeInstanceOf(ConversationUnavailable);
+    } finally { done(); }
+  });
+
+  it.skipIf(process.platform !== "linux")("binds no reported conversation whose stored rollout is another thread's", async () => {
+    const { state, saved, report, read, done, store, rollout } = world({ t4: { pid: 91, start: 900, argv: ["codex"] } });
+    try {
+      saved(id(8), "eighth question", "Eighth answer.");
+      saved(id(10), "tenth question", "Tenth answer.");
+      state.screens.t4 = header + exchange("eighth question", "Eighth answer.") + composer + footer(95);
+      // the store points the reported thread at another thread's rollout
+      store.query("UPDATE threads SET rollout_path = ? WHERE id = ?").run(rollout(id(10)), id(8));
+      report("t4", id(8));
+      expect(await read("t4")).toBeInstanceOf(ConversationUnavailable);
+      // a rollout named for it whose header is another thread's
+      const misnamed = rollout(id(8));
+      writeFileSync(misnamed, readFileSync(rollout(id(10)), "utf8"));
+      store.query("UPDATE threads SET rollout_path = ? WHERE id = ?").run(misnamed, id(8));
+      expect(await read("t4")).toBeInstanceOf(ConversationUnavailable);
+    } finally { done(); }
+  });
+
+  // local patch 15 follow-up: a Codex started as codex resume <id> reports nothing while it stays on that thread
+  const answer = (n: string) => `The ${n} answer explains the build at length, naming each step it ran and why the cache was cold this time around.`;
+  const shownOn = (question: string, said: string, left = 80) => header + exchange(question, said) + composer + footer(left);
+
+  it.skipIf(process.platform !== "linux")("codex resume <id> reporting nothing: its conversation at once, kept through a read that fails and a screen that matches nothing", async () => {
+    const { state, saved, read, done } = world({ t7: { pid: 61, start: 900, argv: ["codex", "resume", id(11)] } });
+    try {
+      saved(id(11), "resumed question", answer("resumed"));
+      state.screens.t7 = shownOn("resumed question", answer("resumed"));
+      expect(last(await read("t7"))).toBe(answer("resumed"));
+      // hc's state not read this time: the binding stays
+      state.failing = true;
+      expect(last(await read("t7"))).toBe(answer("resumed"));
+      state.failing = false;
+      // a screen of tool output only, matching nothing: still its conversation
+      state.screens.t7 = header + "\u2022 Ran make\n  \u2514 ok\n\n" + composer + footer(70);
+      expect(last(await read("t7"))).toBe(answer("resumed"));
+      // a footer at a whole context with the conversation still on screen is no new session
+      state.screens.t7 = shownOn("resumed question", answer("resumed"), 100);
+      expect(last(await read("t7"))).toBe(answer("resumed"));
+    } finally { done(); }
+  });
+
+  it.skipIf(process.platform !== "linux")("codex resume <id>: a clear lets it go, and its command line's id never binds that process again, after an Ovis restart too", async () => {
+    const { state, saved, clear, read, done } = world({ t8: { pid: 62, start: 900, argv: ["codex", "resume", id(12)] } });
+    try {
+      saved(id(12), "twelfth question", answer("twelfth"));
+      state.screens.t8 = shownOn("twelfth question", answer("twelfth"));
+      expect(last(await read("t8"))).toBe(answer("twelfth"));
+      // /new: the clear, the new session's start screen below
+      clear("t8");
+      state.screens.t8 = state.screens.t8.replace(footer(80), "\n") + FRESH;
+      expect(empty(await read("t8"))).toBe(true);
+      // hc lets the word go, and the screen shows tool output that tells no conversation: the spent id binds nothing
+      state.words.t8 = [];
+      state.screens.t8 = header + "\u2022 Ran make\n  \u2514 ok\n\n" + composer + footer(70);
+      expect(await read("t8")).toBeInstanceOf(ConversationUnavailable);
+      // an Ovis restart forgets the marks; hc still keeps the clear, which spends the id again
+      clear("t8");
+      forgetSelfReports();
+      expect(await read("t8")).toBeInstanceOf(ConversationUnavailable);
+    } finally { done(); }
+  });
+
+  it.skipIf(process.platform !== "linux")("a /resume of another conversation whose report never came: the screen showing it for certain lets the earlier go, a failed read too", async () => {
+    const { state, saved, report, read, done } = world({ t9: { pid: 63, start: 900, argv: ["codex", "resume", id(13)] } });
+    try {
+      saved(id(13), "thirteenth question", answer("thirteenth"));
+      saved(id(14), "fourteenth question", answer("fourteenth"));
+      state.loaded = [id(13), id(14)];
+      state.screens.t9 = shownOn("thirteenth question", answer("thirteenth"));
+      expect(last(await read("t9"))).toBe(answer("thirteenth"));
+      // the picker opened the fourteenth: no new file, no report, the screen shows it alone
+      state.screens.t9 = shownOn("fourteenth question", answer("fourteenth"));
+      expect(last(await read("t9"))).not.toBe(answer("thirteenth"));
+      // its own report of the thirteenth, kept, then reads that fail while the screen shows the fourteenth
+      report("t9", id(13), 30);
+      state.screens.t9 = shownOn("thirteenth question", answer("thirteenth"));
+      expect(last(await read("t9"))).toBe(answer("thirteenth"));
+      state.failing = true;
+      state.screens.t9 = shownOn("fourteenth question", answer("fourteenth"));
+      expect(last(await read("t9"))).not.toBe(answer("thirteenth"));
+    } finally { done(); }
+  });
+
+  it.skipIf(process.platform !== "linux")("lets a binding go on a word in no shape, of no known author, or of a process not proven the same", async () => {
+    const { state, saved, report, read, done, panes } = world({ t10: { pid: 64, start: 900, argv: ["codex", "resume", id(15)] } });
+    try {
+      saved(id(15), "fifteenth question", answer("fifteenth"));
+      state.screens.t10 = shownOn("fifteenth question", answer("fifteenth"));
+      expect(last(await read("t10"))).toBe(answer("fifteenth"));
+      // hc's word for the terminal in no shape
+      state.words.t10 = null;
+      expect(await read("t10")).toBeInstanceOf(ConversationUnavailable);
+      // a report whose author cannot be told
+      report("t10", id(15), 40);
+      state.author = null;
+      expect(await read("t10")).toBeInstanceOf(ConversationUnavailable);
+      state.author = false;
+      expect(last(await read("t10"))).toBe(answer("fifteenth"));
+      // the process's start not read
+      (panes.t10 as { start: number | null }).start = null;
+      expect(await read("t10")).toBeInstanceOf(ConversationUnavailable);
+    } finally { done(); }
+  });
+
+  it.skipIf(process.platform !== "linux")("another pane's later report of the same conversation lets a command-line binding go; two panes read at once", async () => {
+    const { state, saved, report, read, done } = world({
+      t11: { pid: 65, start: 900, argv: ["codex", "resume", id(16)] }, t12: { pid: 66, start: 900, argv: ["codex"] },
+      t13: { pid: 67, start: 900, argv: ["codex", "resume", id(17)] }, t14: { pid: 68, start: 900, argv: ["codex", "resume", id(17)] },
+    });
+    try {
+      saved(id(16), "sixteenth question", answer("sixteenth"));
+      saved(id(17), "seventeenth question", answer("seventeenth"));
+      for (const pane of ["t11", "t12"]) state.screens[pane] = shownOn("sixteenth question", answer("sixteenth"));
+      for (const pane of ["t13", "t14"]) state.screens[pane] = shownOn("seventeenth question", answer("seventeenth"));
+      expect(last(await read("t11"))).toBe(answer("sixteenth"));
+      // t12 /resumes the sixteenth: its own report outranks t11's command line
+      report("t12", id(16), 50);
+      expect(await read("t11")).toBeInstanceOf(ConversationUnavailable);
+      expect(last(await read("t12"))).toBe(answer("sixteenth"));
+      // two panes resumed one conversation by command line alone, read at once: neither is bound
+      const [first, second] = await Promise.all([read("t13"), read("t14")]);
+      expect([first instanceof ConversationUnavailable, second instanceof ConversationUnavailable]).toEqual([true, true]);
+      // one reports it: that one, and the other still none, read at once
+      report("t14", id(17), 55);
+      const [left, right] = await Promise.all([read("t13"), read("t14")]);
+      expect([left instanceof ConversationUnavailable, last(right)]).toEqual([true, answer("seventeenth")]);
+    } finally { done(); }
+  });
+
+  it.skipIf(process.platform !== "linux")("applies no read of hc's state to a process replaced while it was read", async () => {
+    const { state, saved, report, read, done, panes } = world({ t15: { pid: 69, start: 900, argv: ["codex", "resume", id(18)] } });
+    try {
+      saved(id(18), "eighteenth question", answer("eighteenth"));
+      saved(id(19), "nineteenth question", answer("nineteenth"));
+      state.screens.t15 = shownOn("eighteenth question", answer("eighteenth"));
+      report("t15", id(19), 60);
+      // another Codex takes the pid while the state is read: the report read is not this one's
+      state.duringRead = () => { panes.t15!.start = 1900; state.duringRead = undefined; };
+      expect(await read("t15")).toBeInstanceOf(ConversationUnavailable);
+      // read again for the new process: the report names the old process, none of this one's; its command line binds
+      expect(last(await read("t15"))).toBe(answer("eighteenth"));
+    } finally { done(); }
+  });
+
+  it.skipIf(process.platform !== "linux")("a report its screen showed left behind never comes back, through tool output and reads again; a new report binds", async () => {
+    const { state, saved, report, read, done } = world({ t16: { pid: 70, start: 900, argv: ["codex", "resume", id(20)] } });
+    try {
+      saved(id(20), "twentieth question", answer("twentieth"));
+      saved(id(21), "twenty-first question", answer("twenty-first"));
+      state.loaded = [id(20), id(21)];
+      report("t16", id(20), 30);
+      state.screens.t16 = shownOn("twentieth question", answer("twentieth"));
+      expect(last(await read("t16"))).toBe(answer("twentieth"));
+      // /resume of the twenty-first, its report never written: the screen shows it alone
+      state.screens.t16 = shownOn("twenty-first question", answer("twenty-first"));
+      expect(last(await read("t16"))).not.toBe(answer("twentieth"));
+      // then tool output only, then reads again: the twentieth's word still stands in hc, and binds nothing
+      state.screens.t16 = header + "\u2022 Ran make\n  \u2514 ok\n\n" + composer + footer(70);
+      for (let again = 0; again < 3; again++) expect(await read("t16")).toBeInstanceOf(ConversationUnavailable);
+      // nor once the twentieth is on screen again, nor through a read that fails
+      state.screens.t16 = shownOn("twentieth question", answer("twentieth"));
+      expect(await read("t16")).toBeInstanceOf(ConversationUnavailable);
+      state.failing = true;
+      expect(await read("t16")).toBeInstanceOf(ConversationUnavailable);
+      state.failing = false;
+      // Codex reports again (/resume of the twenty-first written now): that binds
+      report("t16", id(21), 90);
+      state.screens.t16 = shownOn("twenty-first question", answer("twenty-first"));
+      expect(last(await read("t16"))).toBe(answer("twenty-first"));
+      // and a later report of the twentieth, a new word, binds it again
+      report("t16", id(20), 120);
+      state.screens.t16 = shownOn("twentieth question", answer("twentieth"));
+      expect(last(await read("t16"))).toBe(answer("twentieth"));
+    } finally { done(); }
+  });
+
+  it.skipIf(process.platform !== "linux")("a command line another pane left by its own report is no claim: a second codex resume of it binds, after an Ovis restart too", async () => {
+    const { state, saved, report, read, done } = world({
+      t17: { pid: 71, start: 900, argv: ["codex", "resume", id(22)] }, t18: { pid: 72, start: 900, argv: ["codex", "resume", id(22)] },
+    });
+    try {
+      saved(id(22), "twenty-second question", answer("twenty-second"));
+      saved(id(23), "twenty-third question", answer("twenty-third"));
+      // t17 began on the twenty-second and has reported the twenty-third since
+      report("t17", id(23), 40);
+      state.screens.t17 = shownOn("twenty-third question", answer("twenty-third"));
+      state.screens.t18 = shownOn("twenty-second question", answer("twenty-second"));
+      expect(last(await read("t18"))).toBe(answer("twenty-second"));
+      expect(last(await read("t17"))).toBe(answer("twenty-third"));
+      // read at once, and after a restart forgot every mark: t17's word is read again
+      forgetSelfReports();
+      const [left, right] = await Promise.all([read("t17"), read("t18")]);
+      expect([last(left), last(right)]).toEqual([answer("twenty-third"), answer("twenty-second")]);
+      // while t17's command line is not spent (no word of its own), it still claims it
+      state.words.t17 = [];
+      forgetSelfReports();
+      expect(await read("t18")).toBeInstanceOf(ConversationUnavailable);
+    } finally { done(); }
+  });
+
+  it.skipIf(process.platform !== "linux")("keeps a binding through reads that fail for a moment, not for long, and lets it go at once on a switch shown", async () => {
+    const { state, saved, read, done } = world({ t19: { pid: 73, start: 900, argv: ["codex", "resume", id(24)] } });
+    let now = T0 + 600_000;
+    const clock = spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      saved(id(24), "twenty-fourth question", answer("twenty-fourth"));
+      state.screens.t19 = shownOn("twenty-fourth question", answer("twenty-fourth"));
+      expect(last(await read("t19"))).toBe(answer("twenty-fourth"));
+      state.failing = true;
+      now += 10_000;
+      expect(last(await read("t19"))).toBe(answer("twenty-fourth"));
+      now += 25_000;
+      // 35 s of reads not coming back: held, not shown
+      expect(await read("t19")).toBeInstanceOf(ConversationUnavailable);
+      now += 5_000;
+      expect(await read("t19")).toBeInstanceOf(ConversationUnavailable);
+      // a read that comes back decides again
+      state.failing = false;
+      expect(last(await read("t19"))).toBe(answer("twenty-fourth"));
+      // within the grace, a new session's start screen lets it go at once
+      state.failing = true;
+      now += 1_000;
+      state.screens.t19 = state.screens.t19.replace(footer(80), "\n") + FRESH;
+      expect(last(await read("t19"))).not.toBe(answer("twenty-fourth"));
+    } finally { clock.mockRestore(); done(); }
+  });
+
+  it.skipIf(process.platform !== "linux")("past the read grace the chat holds, yet a switch its screen shows then still leaves the report stale once reads come back", async () => {
+    const { state, saved, report, read, done } = world({ t20: { pid: 74, start: 900, argv: ["codex"] } });
+    let now = T0 + 600_000;
+    const clock = spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      saved(id(25), "twenty-fifth question", answer("twenty-fifth"));
+      saved(id(26), "twenty-sixth question", answer("twenty-sixth"));
+      state.loaded = [id(25), id(26)];
+      report("t20", id(25), 30);
+      state.screens.t20 = shownOn("twenty-fifth question", answer("twenty-fifth"));
+      expect(last(await read("t20"))).toBe(answer("twenty-fifth"));
+      // reads fail for 35 s: the chat holds
+      state.failing = true;
+      now += 35_000;
+      expect(await read("t20")).toBeInstanceOf(ConversationUnavailable);
+      // then the twenty-sixth shows alone on screen, its report not read
+      state.screens.t20 = shownOn("twenty-sixth question", answer("twenty-sixth"));
+      expect(await read("t20")).toBeInstanceOf(ConversationUnavailable);
+      // reads come back with the twenty-fifth's word still there, and only tool output on screen: never the twenty-fifth
+      state.failing = false;
+      state.screens.t20 = header + "\u2022 Ran make\n  \u2514 ok\n\n" + composer + footer(70);
+      for (let again = 0; again < 3; again++) expect(await read("t20")).toBeInstanceOf(ConversationUnavailable);
+      // a new report binds
+      report("t20", id(26), 200);
+      state.screens.t20 = shownOn("twenty-sixth question", answer("twenty-sixth"));
+      expect(last(await read("t20"))).toBe(answer("twenty-sixth"));
+    } finally { clock.mockRestore(); done(); }
+  });
+
+  it.skipIf(process.platform !== "linux")("keeps the switches its screens showed in the state folder: a restart reloads them, and no conversation the process left comes back", async () => {
+    const { state, saved, report, read, done, panes } = world({
+      t21: { pid: 75, start: 900, argv: ["codex", "resume", id(27)] }, t22: { pid: 76, start: 900, argv: ["codex"] },
+    });
+    const folder = mkdtempSync(join(tmpdir(), "ovis-switches-"));
+    const file = join(folder, "codex-switches.json");
+    const restart = () => { forgetSelfReports(); state.marks = new SwitchMarks(file, () => "boot-1"); };
+    const tools = header + "\u2022 Ran make\n  \u2514 ok\n\n" + composer + footer(70);
+    try {
+      state.marks = new SwitchMarks(file, () => "boot-1");
+      saved(id(27), "twenty-seventh question", answer("twenty-seventh"));
+      saved(id(28), "twenty-eighth question", answer("twenty-eighth"));
+      saved(id(29), "twenty-ninth question", answer("twenty-ninth"));
+      state.loaded = [id(27), id(28), id(29)];
+      // t21: on its command line's thread, then the twenty-eighth shows alone (a /resume that reports nothing)
+      state.screens.t21 = shownOn("twenty-seventh question", answer("twenty-seventh"));
+      expect(last(await read("t21"))).toBe(answer("twenty-seventh"));
+      state.screens.t21 = shownOn("twenty-eighth question", answer("twenty-eighth"));
+      expect(last(await read("t21"))).not.toBe(answer("twenty-seventh"));
+      // t22: its own report of the twenty-seventh... of the twenty-ninth, then the twenty-eighth shows alone
+      report("t22", id(29), 40);
+      state.screens.t22 = shownOn("twenty-ninth question", answer("twenty-ninth"));
+      expect(last(await read("t22"))).toBe(answer("twenty-ninth"));
+      state.screens.t22 = shownOn("twenty-eighth question", answer("twenty-eighth"));
+      expect(last(await read("t22"))).not.toBe(answer("twenty-ninth"));
+      // what was saved: the processes and the word, no conversation or screen
+      const saved_ = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>[];
+      expect(saved_.map((mark) => [mark.address, mark.pid, mark.start, mark.boot, mark.spent, mark.stale])).toEqual([
+        ["t21", 75, 900, "boot-1", true, null],
+        ["t22", 76, 900, "boot-1", true, { thread: id(29), time: T0 / 1000 + 40 }],
+      ]);
+      expect(readFileSync(file, "utf8")).not.toContain("question");
+      // Ovis restarts: the marks are read back, and tool output on screen brings back neither
+      restart();
+      state.screens.t21 = tools;
+      state.screens.t22 = tools;
+      expect(await read("t21")).toBeInstanceOf(ConversationUnavailable);
+      expect(await read("t22")).toBeInstanceOf(ConversationUnavailable);
+      // a new report of t22's: binds, and lifts its mark on disk
+      report("t22", id(28), 300);
+      state.screens.t22 = shownOn("twenty-eighth question", answer("twenty-eighth"));
+      expect(last(await read("t22"))).toBe(answer("twenty-eighth"));
+      expect((JSON.parse(readFileSync(file, "utf8")) as { address: string; stale: unknown }[]).find((mark) => mark.address === "t22")?.stale).toBeNull();
+      // t21's pid given to a new Codex (another start): no mark of the earlier one is its, and its command line binds
+      panes.t21!.start = 1900;
+      state.screens.t21 = shownOn("twenty-seventh question", answer("twenty-seventh"));
+      restart();
+      expect(last(await read("t21"))).toBe(answer("twenty-seventh"));
+    } finally { done(); rmSync(folder, { recursive: true, force: true }); }
+  });
+
+  it.skipIf(process.platform !== "linux")("a damaged switches file after a restart: neither conversation the processes left comes back, the file is not written over", async () => {
+    const { state, saved, report, read, done } = world({
+      t25: { pid: 77, start: 900, argv: ["codex", "resume", id(30)] }, t26: { pid: 78, start: 900, argv: ["codex"] },
+    });
+    const folder = mkdtempSync(join(tmpdir(), "ovis-switches-"));
+    const file = join(folder, "codex-switches.json");
+    const tools = header + "\u2022 Ran make\n  \u2514 ok\n\n" + composer + footer(70);
+    try {
+      state.marks = new SwitchMarks(file, () => "boot-1");
+      saved(id(30), "thirtieth question", answer("thirtieth"));
+      saved(id(31), "thirty-first question", answer("thirty-first"));
+      saved(id(32), "thirty-second question", answer("thirty-second"));
+      state.loaded = [id(30), id(31), id(32)];
+      state.screens.t25 = shownOn("thirtieth question", answer("thirtieth"));
+      expect(last(await read("t25"))).toBe(answer("thirtieth"));
+      state.screens.t25 = shownOn("thirty-first question", answer("thirty-first"));
+      expect(last(await read("t25"))).not.toBe(answer("thirtieth"));
+      report("t26", id(32), 40);
+      state.screens.t26 = shownOn("thirty-second question", answer("thirty-second"));
+      expect(last(await read("t26"))).toBe(answer("thirty-second"));
+      state.screens.t26 = shownOn("thirty-first question", answer("thirty-first"));
+      expect(last(await read("t26"))).not.toBe(answer("thirty-second"));
+      const kept = readFileSync(file, "utf8");
+      // the file damaged, then Ovis restarts
+      writeFileSync(file, "{ damaged");
+      forgetSelfReports();
+      state.marks = new SwitchMarks(file, () => "boot-1");
+      state.screens.t25 = tools;
+      state.screens.t26 = tools;
+      for (let again = 0; again < 2; again++) {
+        expect(await read("t25")).toBeInstanceOf(ConversationUnavailable);
+        expect(await read("t26")).toBeInstanceOf(ConversationUnavailable);
+      }
+      // a report Codex wrote since cannot be told from a stale one either while the file does not read
+      report("t26", id(31), 300);
+      state.screens.t26 = shownOn("thirty-first question", answer("thirty-first"));
+      expect(await read("t26")).toBeInstanceOf(ConversationUnavailable);
+      expect(readFileSync(file, "utf8")).toBe("{ damaged");
+      // the file reads again: the new report binds, the left command line still binds nothing
+      writeFileSync(file, kept);
+      expect(last(await read("t26"))).toBe(answer("thirty-first"));
+      expect(await read("t25")).toBeInstanceOf(ConversationUnavailable);
+    } finally { done(); rmSync(folder, { recursive: true, force: true }); }
+  });
+
+  it.skipIf(process.platform !== "linux")("an earlier word read after a stale mark, or another pane's look at it, lifts nothing; a newer report does", async () => {
+    const { state, saved, report, read, done } = world({
+      t27: { pid: 79, start: 900, argv: ["codex"] }, t28: { pid: 80, start: 900, argv: ["codex", "resume", id(33)] },
+    });
+    const folder = mkdtempSync(join(tmpdir(), "ovis-switches-"));
+    const file = join(folder, "codex-switches.json");
+    const tools = header + "\u2022 Ran make\n  \u2514 ok\n\n" + composer + footer(70);
+    const staleOnDisk = () => (JSON.parse(readFileSync(file, "utf8")) as { address: string; stale: { thread: string; time: number } | null }[]).find((mark) => mark.address === "t27")?.stale ?? null;
+    try {
+      state.marks = new SwitchMarks(file, () => "boot-1");
+      saved(id(33), "thirty-third question", answer("thirty-third"));
+      saved(id(34), "thirty-fourth question", answer("thirty-fourth"));
+      state.loaded = [id(33), id(34)];
+      report("t27", id(33), 40);
+      state.screens.t27 = shownOn("thirty-third question", answer("thirty-third"));
+      expect(last(await read("t27"))).toBe(answer("thirty-third"));
+      state.screens.t27 = shownOn("thirty-fourth question", answer("thirty-fourth"));
+      expect(last(await read("t27"))).not.toBe(answer("thirty-third"));
+      expect(staleOnDisk()).toEqual({ thread: id(33), time: T0 / 1000 + 40 });
+      // an earlier word of the thirty-third read now (a read begun before, done last): stale too, the mark stays
+      report("t27", id(33), 20);
+      state.screens.t27 = tools;
+      expect(await read("t27")).toBeInstanceOf(ConversationUnavailable);
+      expect(staleOnDisk()).toEqual({ thread: id(33), time: T0 / 1000 + 40 });
+      // t28 resumed the thirty-third by command line: t27's stale word is no claim, and its look lifts nothing
+      state.screens.t28 = shownOn("thirty-third question", answer("thirty-third"));
+      expect(last(await read("t28"))).toBe(answer("thirty-third"));
+      expect(staleOnDisk()).toEqual({ thread: id(33), time: T0 / 1000 + 40 });
+      // t27 reports the thirty-fourth, a newer word: it binds and lifts the mark
+      report("t27", id(34), 90);
+      state.screens.t27 = shownOn("thirty-fourth question", answer("thirty-fourth"));
+      expect(last(await read("t27"))).toBe(answer("thirty-fourth"));
+      expect(staleOnDisk()).toBeNull();
+    } finally { done(); rmSync(folder, { recursive: true, force: true }); }
+  });
+
+  it.skipIf(process.platform !== "linux")("a stale mark outlives a damaged file read again and again, its repair with no new report, and another restart", async () => {
+    const { state, saved, report, read, done } = world({ t29: { pid: 81, start: 900, argv: ["codex"] } });
+    const folder = mkdtempSync(join(tmpdir(), "ovis-switches-"));
+    const file = join(folder, "codex-switches.json");
+    const tools = header + "\u2022 Ran make\n  \u2514 ok\n\n" + composer + footer(70);
+    const onDisk = () => (JSON.parse(readFileSync(file, "utf8")) as { address: string; spent: boolean; stale: { thread: string; time: number } | null }[]).find((mark) => mark.address === "t29");
+    const restart = () => { forgetSelfReports(); state.marks = new SwitchMarks(file, () => "boot-1"); };
+    try {
+      state.marks = new SwitchMarks(file, () => "boot-1");
+      saved(id(35), "thirty-fifth question", answer("thirty-fifth"));
+      saved(id(36), "thirty-sixth question", answer("thirty-sixth"));
+      state.loaded = [id(35), id(36)];
+      report("t29", id(35), 40);
+      state.screens.t29 = shownOn("thirty-fifth question", answer("thirty-fifth"));
+      expect(last(await read("t29"))).toBe(answer("thirty-fifth"));
+      state.screens.t29 = shownOn("thirty-sixth question", answer("thirty-sixth"));
+      expect(last(await read("t29"))).not.toBe(answer("thirty-fifth"));
+      const kept = readFileSync(file, "utf8");
+      // damaged, restarted, read again and again on the thirty-fifth's word (each read marks its id spent meanwhile)
+      writeFileSync(file, "{ damaged");
+      restart();
+      state.screens.t29 = tools;
+      for (let again = 0; again < 3; again++) expect(await read("t29")).toBeInstanceOf(ConversationUnavailable);
+      // repaired with no new report: still not the thirty-fifth, and the stale word still on disk beside the spent id
+      writeFileSync(file, kept);
+      expect(await read("t29")).toBeInstanceOf(ConversationUnavailable);
+      expect(onDisk()).toMatchObject({ spent: true, stale: { thread: id(35), time: T0 / 1000 + 40 } });
+      // and after another restart
+      restart();
+      expect(await read("t29")).toBeInstanceOf(ConversationUnavailable);
+      expect(onDisk()).toMatchObject({ stale: { thread: id(35), time: T0 / 1000 + 40 } });
+    } finally { done(); rmSync(folder, { recursive: true, force: true }); }
+  });
+
+  it.skipIf(process.platform !== "linux")("a newer report that binds nothing (no stored conversation) lifts no stale mark; one that binds does", async () => {
+    const { state, saved, report, read, done } = world({ t30: { pid: 82, start: 900, argv: ["codex"] } });
+    const folder = mkdtempSync(join(tmpdir(), "ovis-switches-"));
+    const file = join(folder, "codex-switches.json");
+    const tools = header + "\u2022 Ran make\n  \u2514 ok\n\n" + composer + footer(70);
+    const onDisk = () => (JSON.parse(readFileSync(file, "utf8")) as { address: string; stale: { thread: string; time: number } | null }[]).find((mark) => mark.address === "t30")?.stale ?? null;
+    try {
+      state.marks = new SwitchMarks(file, () => "boot-1");
+      saved(id(37), "thirty-seventh question", answer("thirty-seventh"));
+      saved(id(38), "thirty-eighth question", answer("thirty-eighth"));
+      state.loaded = [id(37), id(38)];
+      report("t30", id(37), 40);
+      state.screens.t30 = shownOn("thirty-seventh question", answer("thirty-seventh"));
+      expect(last(await read("t30"))).toBe(answer("thirty-seventh"));
+      state.screens.t30 = shownOn("thirty-eighth question", answer("thirty-eighth"));
+      expect(last(await read("t30"))).not.toBe(answer("thirty-seventh"));
+      // a newer report of a thread the store does not keep: no binding, and the mark stays
+      report("t30", id(39), 90);
+      state.screens.t30 = tools;
+      expect(await read("t30")).toBeInstanceOf(ConversationUnavailable);
+      expect(onDisk()).toEqual({ thread: id(37), time: T0 / 1000 + 40 });
+      // the thirty-seventh's word comes back (a read begun before): never bound
+      report("t30", id(37), 40);
+      expect(await read("t30")).toBeInstanceOf(ConversationUnavailable);
+      // the newer thread saved and reported: bound, and the mark lifted
+      saved(id(39), "thirty-ninth question", answer("thirty-ninth"));
+      report("t30", id(39), 95);
+      state.screens.t30 = shownOn("thirty-ninth question", answer("thirty-ninth"));
+      expect(last(await read("t30"))).toBe(answer("thirty-ninth"));
+      expect(onDisk()).toBeNull();
+    } finally { done(); rmSync(folder, { recursive: true, force: true }); }
+  });
+
+  it.skipIf(process.platform !== "linux")("a read of an older report that comes back after a newer one was bound adopts nothing, in memory or after a restart", async () => {
+    const { state, saved, report, read, done } = world({ t31: { pid: 83, start: 900, argv: ["codex"] } });
+    const folder = mkdtempSync(join(tmpdir(), "ovis-switches-"));
+    const file = join(folder, "codex-switches.json");
+    const tools = header + "\u2022 Ran make\n  \u2514 ok\n\n" + composer + footer(70);
+    try {
+      state.marks = new SwitchMarks(file, () => "boot-1");
+      saved(id(40), "fortieth question", answer("fortieth"));
+      saved(id(41), "forty-first question", answer("forty-first"));
+      state.loaded = [id(40), id(41)];
+      report("t31", id(40), 40);
+      state.screens.t31 = shownOn("fortieth question", answer("fortieth"));
+      expect(last(await read("t31"))).toBe(answer("fortieth"));
+      state.screens.t31 = shownOn("forty-first question", answer("forty-first"));
+      expect(last(await read("t31"))).not.toBe(answer("fortieth"));
+      // a read begins on the fortieth's word and waits; meanwhile Codex reports the forty-first and another read binds it
+      let open!: () => void;
+      state.gate = new Promise<void>((resolve) => { open = resolve; });
+      const taken = new Promise<void>((resolve) => { state.gateTaken = resolve; });
+      const late = read("t31");
+      await taken;
+      report("t31", id(41), 95);
+      expect(last(await read("t31"))).toBe(answer("forty-first"));
+      // the late read comes back with the fortieth's word over a screen of tool output: it adopts nothing
+      state.screens.t31 = tools;
+      open();
+      expect(last(await late)).not.toBe(answer("fortieth"));
+      // the forty-first stays the pane's conversation, and an older word of the fortieth binds nothing, after a restart too
+      expect(last(await read("t31"))).toBe(answer("forty-first"));
+      report("t31", id(40), 40);
+      expect(await read("t31")).toBeInstanceOf(ConversationUnavailable);
+      forgetSelfReports();
+      state.marks = new SwitchMarks(file, () => "boot-1");
+      expect(await read("t31")).toBeInstanceOf(ConversationUnavailable);
+      // a later report of the fortieth (a /resume back to it) binds
+      report("t31", id(40), 130);
+      state.screens.t31 = shownOn("fortieth question", answer("fortieth"));
+      expect(last(await read("t31"))).toBe(answer("fortieth"));
+    } finally { done(); rmSync(folder, { recursive: true, force: true }); }
+  });
+
+  it.skipIf(process.platform !== "linux")("a lookup that passed its checks binds nothing once another read bound a newer report while it waited", async () => {
+    const { state, saved, report, read, done, home, root, rollout } = world({ t32: { pid: 84, start: 900, argv: ["codex"] } });
+    const folder = mkdtempSync(join(tmpdir(), "ovis-switches-"));
+    const file = join(folder, "codex-switches.json");
+    const tools = header + "\u2022 Ran make\n  \u2514 ok\n\n" + composer + footer(70);
+    try {
+      state.marks = new SwitchMarks(file, () => "boot-1");
+      saved(id(42), "forty-second question", answer("forty-second"));
+      saved(id(43), "forty-third question", answer("forty-third"));
+      state.loaded = [id(42), id(43)];
+      report("t32", id(42), 40);
+      state.screens.t32 = tools;
+      // a lookup (the prompt poll's: one lookup, its answer kept a while) takes the forty-second's word and waits on the
+      // screen, its checks passed
+      let open!: () => void;
+      const taken = new Promise<void>((resolve) => { state.screenGate = { pane: "t32", open: new Promise<void>((go) => { open = go; }), taken: resolve }; });
+      const late = codexHistory.codexTranscriptPath("t32", root, home);
+      await taken;
+      // meanwhile Codex reports the forty-third and another read binds it
+      report("t32", id(43), 95);
+      state.screens.t32 = shownOn("forty-third question", answer("forty-third"));
+      expect(last(await read("t32"))).toBe(answer("forty-third"));
+      // the waiting read comes back over tool output: it binds nothing, and the forty-third stays
+      state.screens.t32 = tools;
+      open();
+      expect((await late)?.path).not.toBe(rollout(id(42)));
+      // the binding kept is still the forty-third's: a read of the state that fails now shows it, not the forty-second
+      state.failing = true;
+      state.screens.t32 = shownOn("forty-third question", answer("forty-third"));
+      expect(last(await read("t32"))).toBe(answer("forty-third"));
+      state.failing = false;
+      expect(last(await read("t32"))).toBe(answer("forty-third"));
+    } finally { done(); rmSync(folder, { recursive: true, force: true }); }
+  });
+
+  it.skipIf(process.platform !== "linux")("a command-line lookup that waited binds nothing once another read bound the process's own newer report", async () => {
+    const { state, saved, report, read, done, home, root, rollout } = world({ t33: { pid: 85, start: 900, argv: ["codex", "resume", id(44)] } });
+    const tools = header + "\u2022 Ran make\n  \u2514 ok\n\n" + composer + footer(70);
+    try {
+      saved(id(44), "forty-fourth question", answer("forty-fourth"));
+      saved(id(45), "forty-fifth question", answer("forty-fifth"));
+      state.loaded = [id(44), id(45)];
+      state.screens.t33 = tools;
+      // a lookup with no report yet goes by the command line, and waits on the screen
+      let open!: () => void;
+      const taken = new Promise<void>((resolve) => { state.screenGate = { pane: "t33", open: new Promise<void>((go) => { open = go; }), taken: resolve }; });
+      const late = codexHistory.codexTranscriptPath("t33", root, home);
+      await taken;
+      // meanwhile Codex reports the forty-fifth (a /resume) and another read binds it, spending the command line's id
+      report("t33", id(45), 95);
+      state.screens.t33 = shownOn("forty-fifth question", answer("forty-fifth"));
+      expect(last(await read("t33"))).toBe(answer("forty-fifth"));
+      state.screens.t33 = tools;
+      open();
+      expect((await late)?.path).not.toBe(rollout(id(44)));
+    } finally { done(); }
+  });
+
+  it.skipIf(process.platform !== "linux")("a lookup that waited changes nothing once another read saw a clear (/new) meanwhile", async () => {
+    const { state, saved, report, clear, read, done, home, root, rollout } = world({ t34: { pid: 86, start: 900, argv: ["codex"] } });
+    const tools = header + "\u2022 Ran make\n  \u2514 ok\n\n" + composer + footer(70);
+    try {
+      saved(id(46), "forty-sixth question", answer("forty-sixth"));
+      saved(id(47), "forty-seventh question", answer("forty-seventh"));
+      state.loaded = [id(46), id(47)];
+      report("t34", id(46), 40);
+      state.screens.t34 = shownOn("forty-sixth question", answer("forty-sixth"));
+      expect(last(await read("t34"))).toBe(answer("forty-sixth"));
+      // a lookup takes the forty-sixth's word and waits on the screen
+      let open!: () => void;
+      const taken = new Promise<void>((resolve) => { state.screenGate = { pane: "t34", open: new Promise<void>((go) => { open = go; }), taken: resolve }; });
+      const late = codexHistory.codexTranscriptPath("t34", root, home);
+      await taken;
+      // /new: Codex takes its report back, another read sees it
+      clear("t34", 60);
+      state.screens.t34 = state.screens.t34.replace(footer(80), "\n") + FRESH;
+      expect(empty(await read("t34"))).toBe(true);
+      // the screen turns to tool output, and the waiting lookup comes back: not the forty-sixth
+      state.screens.t34 = tools;
+      open();
+      expect((await late)?.path).not.toBe(rollout(id(46)));
+      expect(await read("t34")).toBeInstanceOf(ConversationUnavailable);
+    } finally { done(); }
+  });
+
+  for (const [name, restarted] of [["while its first binding is being made", false], ["right after an Ovis restart, the marks on disk alone", true]] as const) {
+    it.skipIf(process.platform !== "linux")(`a lookup that waited binds nothing once another read saw a clear (/new) meanwhile, ${name}`, async () => {
+      const { state, saved, report, clear, read, done, home, root, rollout } = world({ t36: { pid: 88, start: 900, argv: ["codex", "resume", id(50)] } });
+      const folder = mkdtempSync(join(tmpdir(), "ovis-switches-"));
+      const file = join(folder, "codex-switches.json");
+      const tools = header + "\u2022 Ran make\n  \u2514 ok\n\n" + composer + footer(70);
+      try {
+        state.marks = new SwitchMarks(file, () => "boot-1");
+        saved(id(50), "fiftieth question", answer("fiftieth"));
+        saved(id(51), "fifty-first question", answer("fifty-first"));
+        state.loaded = [id(50), id(51)];
+        report("t36", id(51), 40);
+        state.screens.t36 = tools;
+        if (restarted) {
+          // bound and its command line spent before the restart; after it, the marks on disk alone and nothing in memory
+          state.screens.t36 = shownOn("fifty-first question", answer("fifty-first"));
+          expect(last(await read("t36"))).toBe(answer("fifty-first"));
+          forgetSelfReports();
+          state.marks = new SwitchMarks(file, () => "boot-1");
+          state.screens.t36 = tools;
+        }
+        // a lookup takes the fifty-first's word (spending the command line's id, if not yet) and waits on the screen
+        let open!: () => void;
+        const taken = new Promise<void>((resolve) => { state.screenGate = { pane: "t36", open: new Promise<void>((go) => { open = go; }), taken: resolve }; });
+        const late = codexHistory.codexTranscriptPath("t36", root, home);
+        await taken;
+        // /new: the clear, seen by another read, though it changes no state (the id spent, nothing bound)
+        clear("t36", 60);
+        expect(await read("t36")).toBeInstanceOf(ConversationUnavailable);
+        open();
+        expect((await late)?.path).not.toBe(rollout(id(51)));
+        expect((await late)?.path).not.toBe(rollout(id(50)));
+        expect(await read("t36")).toBeInstanceOf(ConversationUnavailable);
+      } finally { done(); rmSync(folder, { recursive: true, force: true }); }
+    });
+  }
+
+  it.skipIf(process.platform !== "linux")("a lookup that waited lets go of nothing another read bound meanwhile, the newer conversation still on screen", async () => {
+    const { state, saved, report, read, done, home, root, rollout } = world({ t35: { pid: 87, start: 900, argv: ["codex"] } });
+    const folder = mkdtempSync(join(tmpdir(), "ovis-switches-"));
+    try {
+      state.marks = new SwitchMarks(join(folder, "codex-switches.json"), () => "boot-1");
+      saved(id(48), "forty-eighth question", answer("forty-eighth"));
+      saved(id(49), "forty-ninth question", answer("forty-ninth"));
+      state.loaded = [id(48), id(49)];
+      report("t35", id(48), 40);
+      state.screens.t35 = shownOn("forty-eighth question", answer("forty-eighth"));
+      expect(last(await read("t35"))).toBe(answer("forty-eighth"));
+      let open!: () => void;
+      const taken = new Promise<void>((resolve) => { state.screenGate = { pane: "t35", open: new Promise<void>((go) => { open = go; }), taken: resolve }; });
+      const late = codexHistory.codexTranscriptPath("t35", root, home);
+      await taken;
+      // the forty-ninth reported and bound by another read, and left on screen
+      report("t35", id(49), 95);
+      state.screens.t35 = shownOn("forty-ninth question", answer("forty-ninth"));
+      expect(last(await read("t35"))).toBe(answer("forty-ninth"));
+      // the waiting lookup comes back to that screen: neither the forty-eighth nor any change of state
+      open();
+      expect((await late)?.path).not.toBe(rollout(id(48)));
+      // a read of the state that fails now still shows the forty-ninth
+      state.failing = true;
+      expect(last(await read("t35"))).toBe(answer("forty-ninth"));
+      state.failing = false;
+      expect(last(await read("t35"))).toBe(answer("forty-ninth"));
+    } finally { done(); rmSync(folder, { recursive: true, force: true }); }
+  });
+
+  it.skipIf(process.platform !== "linux")("forgets a clear read for a pane once it closed", async () => {
+    const { state, clear, read, done, shown } = world({ t5: { pid: 95, start: 900, argv: ["codex"] }, t6: { pid: 96, start: 900, argv: ["codex"] } });
+    try {
+      clear("t5");
+      state.screens.t5 = FRESH;
+      state.screens.t6 = FRESH;
+      expect(empty(await read("t5"))).toBe(true);
+      // t5 closes: a read of another pane lets go of it
+      const closed = shown.t5!;
+      delete shown.t5;
+      expect(empty(await read("t6"))).toBe(true);
+      // a pane t5 again, its read failing: nothing kept of the closed one
+      shown.t5 = closed;
+      state.failing = true;
+      expect(await read("t5")).toBeInstanceOf(ConversationUnavailable);
+    } finally { done(); }
+  });
+
 });

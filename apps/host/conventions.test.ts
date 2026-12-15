@@ -458,7 +458,8 @@ describe("conversations told by their text", () => {
   // import, an alias, `?.(`, `["..."]`), so none reaches a new caller unseen
   const TEXT_MATCHED = /\b(?:matchCodexTranscript|matchCodexFirstExchange|loadedConversation|matchShortCodexAnswers|lastTurnConversation|opencodeTitled|opencodeSessionsTitled)\b/;
   const NAMED: Record<string, number> = {
-    [`${host}/agents/codex/codex.ts`]: 21,
+    // local patch 15: +1, screenVerdict, which only lets a binding go on another conversation shown for certain, never binds one
+    [`${host}/agents/codex/codex.ts`]: 22,
     [`${host}/herdr-core/core-wire.ts`]: 3,
     [`${host}/index.ts`]: 3,
     [`${host}/agents/opencode/opencode.ts`]: 1,

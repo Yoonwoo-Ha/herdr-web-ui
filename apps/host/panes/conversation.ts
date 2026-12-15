@@ -220,6 +220,17 @@ async function agyStartScreen(paneId: string): Promise<string> {
 }
 class PiBranchMoved extends ConversationReadPending {}
 
+/**
+ * local: the screen a Codex pane with no conversation found is judged on (its start screen, codexFreshSession): the
+ * bottom viewport, else, on a runtime whose terminals do not scroll (capabilities().attach "hc", herdr-core) where the
+ * pane tells no scroll at all, its live screen, which is the one shown there. A herdr pane keeps bottomViewport's rule.
+ */
+async function codexScreenToJudge(paneId: string): Promise<string> {
+  const viewport = await bottomViewport(paneId);
+  if (viewport !== "" || capabilities().attach !== "hc" || (await paneScrollInfo(paneId).catch(() => undefined)) !== null) return viewport;
+  return paneRead({ paneId, source: "detection", format: "text", timeoutMs: 2_000 }).then((read) => read.text, () => "");
+}
+
 /** Read-only, same-user files only. The notes hc typed into the pane read as notices (withHcNotes). */
 export async function paneConversation(...args: Parameters<typeof readPaneConversation>): Promise<RecognizedConversation> {
   const conversation = await readPaneConversation(...args).catch((error: unknown) => {
@@ -305,7 +316,7 @@ async function readPaneConversation(paneId: string, codexHome?: string, page: Co
     const launch = launchedAgents.notBegun(paneId, pane.agent_status);
     if (launch === null) {
       if (pane.agent === "codex" && page.before === undefined && page.since === undefined && page.from === undefined) {
-        const text = await bottomViewport(paneId);
+        const text = await codexScreenToJudge(paneId);
         const screen = startScreenMetadata("codex-transcript", text);
         if (error.message === "no_session_path" && screen.model !== null && !isAgentBusy(pane.agent_status)) {
           const fresh = await codexFreshSession(paneId, [pane.cwd ?? "", pane.foreground_cwd ?? ""], codexHome, text);

@@ -24,6 +24,9 @@ import { envEntry, readLinuxEnviron } from "../platform/process-env.ts";
 import type { HcConnection } from "../../../packages/hc/connection.ts";
 import type { Foreground, Terminal } from "../../../packages/hc/hc-api.generated.ts";
 import { onOtherMachine } from "../../../packages/hc/snapshot.ts";
+import { processStartedAt, processStartIdentity } from "../platform/process-start.ts";
+import { reportDigest, type ResumeLedger } from "./resume-ledger.ts";
+import type { SelfReportSource } from "./codex/codex-self-report.ts";
 
 /** How often the terminals are looked at again: an agent's conversation changes with its /clear or /resume. */
 export const RESUME_SWEEP_MS = 10_000;
@@ -297,6 +300,13 @@ export interface ResumeReportsOptions {
   resumeOf?: (terminal: FrontedTerminal, environ: readonly string[] | null) => Promise<AgentResume | null>;
   processes: ResumeProcesses;
   now?: () => number;
+  /**
+   * local patch 15: the ledger of the reports Ovis writes itself (runtime.ts), so the self-report binding
+   * (codex-self-report.ts) never takes one of them for a Codex's own, after a restart of this server too.
+   */
+  own?: SelfReportSource & { ledger: ResumeLedger };
+  /** a process's start in ticks and on the wall clock (process-start.ts) */
+  started?: (pid: number) => { ticks: number | null; ms: number | null };
 }
 
 /** What was last reported into a terminal: for which process, and the conversation (null: taken back). */
@@ -416,6 +426,11 @@ export class ResumeReports {
       if (now?.foreground?.pid !== report.pid || this.stopped) return false;
     }
     const text = resumeReport(report, token);
-    return text !== null && this.processes.write(tty, text);
+    if (text === null || !this.processes.write(tty, text)) return false;
+    // local patch 15: this server's own word, told from a program's after a restart too (resume-ledger.ts)
+    const started = (this.options.started ?? ((of: number) => ({ ticks: processStartIdentity(of), ms: processStartedAt(of) })))(report.pid);
+    this.options.own?.ledger.record({ address: terminal.address, pid: report.pid, start: started.ticks, time: report.time, clear: "clear" in report,
+      digest: reportDigest("clear" in report ? null : { argv: report.argv, cwd: report.cwd }) });
+    return true;
   }
 }

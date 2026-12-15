@@ -14,7 +14,8 @@ import { editHcConfig, hcConfigPath, withHistoryMb } from "./hc-config.ts";
 import { writeRestoreScreen } from "./restore-screen.ts";
 import { answeredTerminalEnv, coreEnvironment, coreStartEnv, lacksLoginEnv, shellHooksFor, terminalEnvFor, userTerminalEnv } from "./terminal-env.ts";
 import { existsSync } from "node:fs";
-import { coreAnswers, coreSocket } from "../../../packages/hc/core-socket.ts";
+import { coreAnswers, coreSocket, coreStateFolder } from "../../../packages/hc/core-socket.ts";
+import { CoreResumeWords } from "./resume-words.ts";
 import { herdrSocketPath } from "../herdr/client.ts";
 import { BUNDLED_PROBE_TIMEOUT_MS, findHc, runningCoreFacts, setRunningCoreFacts, type FoundHc } from "./discovery.ts";
 import { newerHcWaiting } from "./newer-hc.ts";
@@ -274,6 +275,12 @@ export interface RuntimeAgents {
   adapter: Required<Omit<AdapterOptions, "otherMachine" | "platform" | "processTable" | "terminalEnv" | "codexSession">>;
   codexSession?: (shellHost: string | undefined) => NonNullable<AdapterOptions["codexSession"]>;
   resumeReports: (hc: HcConnection, platform: NodeJS.Platform) => { start(): void; stop(): Promise<void> } | null;
+  /**
+   * local patch 15: serves what this PC's programs reported about themselves (`words`, hc's records) with what this
+   * server wrote for them under `stateDir` (agents/codex/codex-self-report.ts), from the start to the stop. None: no
+   * report of a program's own is read.
+   */
+  selfReports?: { start: (stateDir: string, words: Pick<CoreResumeWords, "read">) => void; stop: () => void };
 }
 
 /** whether this process may read the folder `dir`, as its hold must open it to lock it */
@@ -443,6 +450,11 @@ export async function startRuntime(stateDirGiven: string, agents: RuntimeAgents,
       call.then(done, done);
     }));
     // how its Claude or Codex comes back after hc lost a kept terminal, read off this PC's processes: another machine's are not here
+    // local patch 15: the reports hc keeps (read only, its state folder for this core) and the ones this server wrote (its own)
+    if (hcMachine() === null && agents.selfReports !== undefined) {
+      const reachedHc = hc;
+      agents.selfReports.start(stateDir, new CoreResumeWords(coreStateFolder({ env: hcEnv() ?? process.env, platform }), () => reachedHc.hello().then((hello) => hello.core.id, () => null)));
+    }
     resumes = hcMachine() === null ? agents.resumeReports(hc, platform) : null;
     if (herdrSocketBefore === null || process.env["HERDR_SOCKET"] !== adapterSocket) herdrSocketBefore = { HERDR_SOCKET: process.env["HERDR_SOCKET"] };
     // before the server reads its first snapshot: confirm the core answers, and (on Unix) fix what it names the herdr
@@ -459,6 +471,7 @@ export async function startRuntime(stateDirGiven: string, agents: RuntimeAgents,
     // start in this process begins afresh. The start's own failure is what the caller is told; one in cleaning up
     // after it is logged. Its resume reports' sweep is waited for in finish
     void resumes?.stop();
+    agents.selfReports?.stop();
     unserve?.();
     if (presence !== null) await Promise.resolve().then(() => presence!.stop()).catch((stopError: unknown) => console.warn(`[herdr-core] a failed start's presence did not stop: ${stopError instanceof Error ? stopError.message : String(stopError)}`));
     if (core !== null) await Promise.resolve().then(() => core!.stop()).catch((stopError: unknown) => console.warn(`[herdr-core] a failed start's answers did not stop: ${stopError instanceof Error ? stopError.message : String(stopError)}`));
@@ -521,6 +534,7 @@ export async function startRuntime(stateDirGiven: string, agents: RuntimeAgents,
       // no new work: no report, no call through the adapter, no new viewer, and no read for Settings while it drains
       ending = true;
       void resumes?.stop();
+      agents.selfReports?.stop();
       let failed: { error: unknown } | null = null;
       try {
         unserved();

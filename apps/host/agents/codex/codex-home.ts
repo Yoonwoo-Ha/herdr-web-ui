@@ -231,6 +231,35 @@ async function readProcessCodexHome(pid: number): Promise<string | null> {
 }
 
 /**
+ * local patch 15: the stores of this user's running Codex app servers (a shared daemon, or one a launcher started beside
+ * a TUI), each told by its own process (certainProcessCodexHome), as a real path; null for a server whose store cannot
+ * be told. A Codex 0.177 TUI hides its own /proc, so which of them it talks to is not told; these are what may hold a
+ * thread of some id. null where the process table is not read (not Linux, /proc not listed).
+ */
+export async function runningStoreServers(): Promise<{ pid: number; home: string | null }[] | null> {
+  if (process.platform !== "linux") return null;
+  let names: string[];
+  try { names = readdirSync("/proc"); } catch { return null; }
+  const uid = process.getuid?.();
+  const servers: { pid: number; home: string | null }[] = [];
+  for (const name of names) {
+    if (!/^\d+$/.test(name)) continue;
+    const pid = Number(name);
+    let argv: string[];
+    try {
+      if (uid !== undefined && statSync(`/proc/${pid}`).uid !== uid) continue;
+      argv = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean);
+    } catch { continue; }
+    if (codexAppServerSocket(argv) === null) continue;
+    const home = await certainProcessCodexHome(pid, argv).catch(() => null);
+    let real: string | null = null;
+    try { real = home === null ? null : realpathSync(home); } catch { /* a store not there: not told */ }
+    servers.push({ pid, home: real });
+  }
+  return servers;
+}
+
+/**
  * The store a process's Codex writes to, only as far as its environment tells it for certain
  * (#1191): the CODEX_HOME directory it names, else .codex in the HOME it names, or null. Null
  * covers an environment that cannot be read (another user's process, a gone one, Windows), a
