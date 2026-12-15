@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import { closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { HerdrError, herdrRpc, paneGet, paneProcessInfo, paneRead, paneSendKeys, paneSendText, sessionSnapshot, subscribeEvents, type EventFrame, paneClose, paneMoveBeside, paneMoveToNewTab, tabClose, tabCreate, tabMove, tabRename, workspaceClose, workspaceCreate, workspaceRename, agentManifests, agentPrompt, agentStart, ping, worktreeCreate, worktreeList, worktreeOpen, worktreeRemove } from "../herdr/client.ts";
+import { HerdrError, herdrRpc, agentGet, paneGet, paneProcessInfo, paneRead, paneSendKeys, paneSendText, sessionSnapshot, subscribeEvents, type EventFrame, paneClose, paneMoveBeside, paneMoveToNewTab, tabClose, tabCreate, tabMove, tabRename, workspaceClose, workspaceCreate, workspaceRename, agentManifests, agentPrompt, agentStart, ping, worktreeCreate, worktreeList, worktreeOpen, worktreeRemove } from "../herdr/client.ts";
 import { forwarding, serveWire, wireAt } from "../herdr/wire.ts";
 import { AGENT_INPUT_DRAFT_MESSAGE } from "../../../packages/protocol/submit-outcome.ts";
 import { claudeInputDraft, viewportShowsLive } from "../agents/claude/claude-input.ts";
@@ -14,7 +14,7 @@ import { AUTOMATIC_INPUT_FEATURE, encodeFrame, FRAME_AUTOMATIC_INPUT, FRAME_CLOS
 import { MachineScopedConnection } from "./machine-scope.ts";
 import { adapterAddress } from "./pipe.ts";
 import { parseCheckouts } from "../../../packages/hc/worktrees.ts";
-import { readCore } from "../../../packages/hc/layout-ops.ts";
+import { readCore, SERVER_STATUS_TTL_MS } from "../../../packages/hc/layout-ops.ts";
 import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
 import type { ProcessRow } from "../platform/windows-processes.ts";
 import { type HcTerminal, LAYOUT_DOC } from "../../../packages/hc/snapshot.ts";
@@ -219,26 +219,44 @@ describe("herdr-core adapter", () => {
     expect(closes).toBe(1);
   });
 
-  it("refreshes the host logout warning from server.status instead of keeping the hello result", async () => {
+  it("refreshes the host logout warning from server.status after its 30s cache TTL instead of keeping the hello result", async () => {
     let safe: boolean | null = false;
     let failed = false;
+    let statusCalls = 0;
+    let now = Date.now();
+    setSystemTime(new Date(now));
+    cleanups.push(() => { setSystemTime(); });
+    const advance = (ms: number) => { now += ms; setSystemTime(new Date(now)); };
     const { socket } = await setup([terminal("t1")], {
       hello: () => ({ version: "0.1.23", keeps_running_after_logout: false, logout_linger_user: "old-user" }),
       "server.status": () => {
+        statusCalls++;
         if (failed) throw Object.assign(new Error("status timed out"), { kind: "timeout" });
         return { keeps_running_after_logout: safe, logout_linger_user: "current-user" };
       },
     });
     expect(await sessionSnapshot(socket)).toMatchObject({ logout_warning: { linger_user: "current-user" } });
+    expect(statusCalls).toBe(1);
+    // Within TTL: cached result is reused without calling server.status again.
+    expect(await sessionSnapshot(socket)).toMatchObject({ logout_warning: { linger_user: "current-user" } });
+    expect(statusCalls).toBe(1);
+    // Past TTL with server.status failing: keeps last known warning and retries on next read.
+    advance(SERVER_STATUS_TTL_MS);
     failed = true;
     expect(await sessionSnapshot(socket)).toMatchObject({ logout_warning: { linger_user: "current-user" } });
+    expect(statusCalls).toBe(2);
     failed = false;
     safe = true;
     expect(await sessionSnapshot(socket)).not.toHaveProperty("logout_warning");
+    expect(statusCalls).toBe(3);
+    advance(SERVER_STATUS_TTL_MS);
     safe = null;
     expect(await sessionSnapshot(socket)).not.toHaveProperty("logout_warning");
+    expect(statusCalls).toBe(4);
+    advance(SERVER_STATUS_TTL_MS);
     failed = true;
     expect(await sessionSnapshot(socket)).not.toHaveProperty("logout_warning");
+    expect(statusCalls).toBe(5);
   });
   it("keeps the line when the core says nothing for a while during a read with the logout probe", async () => {
     const held = Promise.withResolvers<void>();
@@ -2843,7 +2861,7 @@ describe("herdr-core adapter, Ovis's layout document", () => {
     const EDIT_UNCHANGED = ["doc.get ovis-layout", "terminal.list", "doc.get herdr-app"];
 
     const edits: [string, Record<string, unknown>, string[]][] = [
-      ["pane.split", { target_pane_id: "t1", direction: "down" }, [...SNAPSHOT, "terminal.get", "doc.get ovis-layout", "terminal.run", ...SNAPSHOT, ...EDIT, ...SNAPSHOT]],
+      ["pane.split", { target_pane_id: "t1", direction: "down" }, ["doc.get ovis-layout", "terminal.list", "doc.get herdr-app", "terminal.run", "doc.set ovis-layout"]],
       ["layout.set_split_ratio", { tab_id: "A1", path: [], ratio: 0.3 }, [...EDIT]],
       ["pane.resize", { pane_id: "t1", direction: "right", amount: 0.1 }, [...EDIT, ...SNAPSHOT]],
       ["pane.swap", { pane_id: "t1", direction: "right" }, [...EDIT, ...SNAPSHOT]],
@@ -2858,14 +2876,14 @@ describe("herdr-core adapter, Ovis's layout document", () => {
       ["workspace.rename", { workspace_id: "A", label: "api" }, [...SNAPSHOT, "terminal.label", "terminal.label", "terminal.label"]],
       ["tab.rename", { tab_id: "A1", label: "main" }, [...SNAPSHOT, "terminal.label", "terminal.label"]],
       ["pane.rename", { pane_id: "t2", label: "build" }, [...SNAPSHOT, "terminal.label"]],
-      ["pane.close", { pane_id: "t3" }, [...SNAPSHOT, "terminal.kill", "terminal.rm"]],
+      ["pane.close", { pane_id: "t3" }, ["terminal.kill", "terminal.rm"]],
       ["tab.close", { tab_id: "A2" }, [...SNAPSHOT, "terminal.kill", "terminal.rm"]],
       ["workspace.close", { workspace_id: "B" }, [...SNAPSHOT, "terminal.kill", "terminal.rm"]],
     ];
     // a new workspace or tab is a shell labeled into place: the document follows it too
     const shells: [string, Record<string, unknown>, string[]][] = [
-      ["workspace.create", { label: "web" }, ["terminal.run", ...SNAPSHOT]],
-      ["tab.create", { workspace_id: "A" }, [...SNAPSHOT, "terminal.run", ...SNAPSHOT]],
+      ["workspace.create", { label: "web" }, ["terminal.run"]],
+      ["tab.create", { workspace_id: "A" }, [...SNAPSHOT, "terminal.run"]],
     ];
     for (const [method, params, expected] of [...edits, ...relabels, ...shells]) {
       const destination = (params["destination"] as { type: string } | undefined)?.type;
@@ -3911,5 +3929,163 @@ describe("omoPanes process facts from terminal.list", () => {
       else process.env["HERDR_SOCKET"] = prevSocket;
       rmSync(home, { recursive: true, force: true });
     }
+  });
+});
+
+describe("herdr-core runtime & worktree optimizations", () => {
+  it("coalesces concurrent in-flight reads while an event stream is active, and re-reads after an hc event invalidates it", async () => {
+    let channel = 0;
+    let listed = [terminal("t1")];
+    let lists = 0;
+    let hold: ReturnType<typeof Promise.withResolvers<void>> | null = null;
+    const held = Promise.withResolvers<void>();
+    const { socket, cores } = await setup([], {
+      "terminal.list": async () => {
+        lists++;
+        const seen = listed;
+        if (hold !== null) {
+          const release = hold;
+          hold = null;
+          held.resolve();
+          await release.promise;
+        }
+        return { terminals: seen, hidden_finished: 0 };
+      },
+      "events.subscribe": () => {
+        channel = cores.at(-1)!.channel();
+        return { channel, seq: 1, terminals: [...listed, terminal("t9", { status: { app: "claude-code", state: "working" } })] };
+      },
+    });
+    const started = Promise.withResolvers<void>();
+    let onStatus: (() => void) | null = null;
+    const sub = subscribeEvents([{ type: "pane.agent_status_changed", pane_id: "t9" }], {
+      onEvent: () => onStatus?.(),
+      onStarted: () => started.resolve(),
+      onClose: () => {},
+    }, socket);
+    cleanups.push(() => sub.close());
+    await started.promise;
+
+    // Concurrent calls with no intervening write/event share the single in-flight read.
+    const r1 = Promise.withResolvers<void>();
+    hold = r1;
+    const before = lists;
+    const a = sessionSnapshot(socket);
+    await held.promise;
+    const b = sessionSnapshot(socket);
+    const c = sessionSnapshot(socket);
+    r1.resolve();
+    const [sa, sb, sc] = await Promise.all([a, b, c]);
+    expect(lists - before).toBe(1);
+    expect([sa.panes.length, sb.panes.length, sc.panes.length]).toEqual([1, 1, 1]);
+
+    // An hc event arriving mid-read invalidates coalescing so callers arriving after it re-read.
+    const held2 = Promise.withResolvers<void>();
+    const r2 = Promise.withResolvers<void>();
+    let waitSecond = true;
+    const core = cores[0]!;
+    const origList = core.handlers["terminal.list"]!;
+    core.handlers["terminal.list"] = async (params) => {
+      if (waitSecond) {
+        waitSecond = false;
+        const seen = listed;
+        held2.resolve();
+        await r2.promise;
+        lists++;
+        return { terminals: seen, hidden_finished: 0 };
+      }
+      return origList(params);
+    };
+    const before2 = lists;
+    const first = sessionSnapshot(socket);
+    await held2.promise;
+    listed = [terminal("t1"), terminal("t2")];
+    const eventSeen = Promise.withResolvers<void>();
+    onStatus = eventSeen.resolve;
+    core.notify(channel, "event", { seq: 2, type: "created", terminal: "t2", data: terminal("t2") });
+    core.notify(channel, "event", { seq: 3, type: "status", terminal: "t9", data: { status: { app: "claude-code", state: "blocked" } } });
+    await eventSeen.promise;
+    const after = sessionSnapshot(socket);
+    r2.resolve();
+    expect((await first).panes.map((p) => p.pane_id)).toEqual(["t1"]);
+    expect((await after).panes.map((p) => p.pane_id)).toEqual(["t1", "t2"]);
+    expect(lists - before2).toBe(2);
+  });
+
+  it("answers pane.get and agent.get via single terminal.get without full terminal.list when placements are warm", async () => {
+    const listed = [
+      terminal("t1", { labels: { "herdr.space": "S", "herdr.tab": "T" }, status: { app: "claude-code", state: "working" }, title: "initial" }),
+    ];
+    const { socket, cores } = await setup(listed, {
+      "doc.get": () => ({ value: null, version: 0 }),
+      "events.subscribe": () => ({ channel: cores.at(-1)!.channel(), seq: 1, terminals: listed }),
+    });
+    const started = Promise.withResolvers<void>();
+    const sub = subscribeEvents([{ type: "pane.created" }], { onEvent: () => {}, onStarted: () => started.resolve(), onClose: () => {} }, socket);
+    cleanups.push(() => sub.close());
+    await started.promise;
+
+    await sessionSnapshot(socket);
+    const core = cores[0]!;
+    const listsBefore = core.calls.filter((call) => call.method === "terminal.list").length;
+    const getsBefore = core.calls.filter((call) => call.method === "terminal.get").length;
+
+    // Live title updates are reflected by terminal.get without triggering terminal.list.
+    listed[0]!.title = "updated-title";
+    const pane = await paneGet("t1", socket);
+    expect(pane).toMatchObject({ pane_id: "t1", workspace_id: "S", tab_id: "T", title: "updated-title" });
+    const agent = await agentGet("t1", socket);
+    expect(agent).toMatchObject({ pane_id: "t1", agent: "claude", agent_status: "working", title: "updated-title" });
+
+    expect(core.calls.filter((call) => call.method === "terminal.list").length - listsBefore).toBe(0);
+    expect(core.calls.filter((call) => call.method === "terminal.get").length - getsBefore).toBe(2);
+  });
+
+  it("removes a worktree via atomic rename + prune without calling terminal.get, and falls back on locked worktrees", async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "ovis-wt-fast-")));
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+    const repo = join(dir, "app");
+    const runGit = (...args: string[]) => Bun.spawnSync(["git", ...args], { env: testGitEnv(), stdout: "pipe", stderr: "pipe" });
+    expect(runGit("init", "-q", "-b", "main", repo).exitCode).toBe(0);
+    writeFileSync(join(repo, "README.md"), "hi\n");
+    expect(runGit("-C", repo, "add", ".").exitCode).toBe(0);
+    expect(runGit("-C", repo, "commit", "-q", "-m", "init").exitCode).toBe(0);
+
+    const lockedWt = join(dir, "locked-wt");
+    expect(runGit("-C", repo, "worktree", "add", "-q", "-b", "locked-b", lockedWt).exitCode).toBe(0);
+    expect(runGit("-C", repo, "worktree", "lock", lockedWt).exitCode).toBe(0);
+
+    const fastWt = join(dir, "fast-wt");
+    expect(runGit("-C", repo, "worktree", "add", "-q", "-b", "fast-b", fastWt).exitCode).toBe(0);
+
+    const terminals = [
+      terminal("t1", { cwd: repo, labels: { "herdr.space": "S", "herdr.tab": "T1" } }),
+      terminal("t2", { cwd: lockedWt, labels: { "herdr.space": "L", "herdr.tab": "T2" } }),
+      terminal("t3", { cwd: fastWt, labels: { "herdr.space": "F", "herdr.tab": "T3" } }),
+    ];
+    const { socket, cores } = await setup(terminals, {
+      "doc.get": () => ({ value: null, version: 0 }),
+      "terminal.kill": (params) => {
+        const found = terminals.find((entry) => entry.address === params["terminal"])!;
+        found.state = "finished";
+        return found;
+      },
+      "terminal.rm": (params) => {
+        const idx = terminals.findIndex((entry) => entry.address === params["terminal"]);
+        if (idx >= 0) terminals.splice(idx, 1);
+        return { removed: params["terminal"] };
+      },
+    });
+    // Locked worktree falls back to git worktree remove and refuses removal.
+    await expect(worktreeRemove("L", true, socket)).rejects.toMatchObject({ code: "worktree_remove_failed" });
+    expect(existsSync(lockedWt)).toBe(true);
+
+    // Clean worktree removes immediately via atomic rename + prune without per-pane terminal.get calls.
+    const getsBefore = cores[0]!.calls.filter((call) => call.method === "terminal.get").length;
+    expect(await worktreeRemove("F", false, socket)).toMatchObject({ type: "worktree_removed", path: fastWt, forced: false });
+    expect(existsSync(fastWt)).toBe(false);
+    expect(cores[0]!.calls.filter((call) => call.method === "terminal.get").length - getsBefore).toBe(0);
+    const remaining = runGit("-C", repo, "worktree", "list", "--porcelain").stdout.toString();
+    expect(remaining).not.toContain(fastWt);
   });
 });

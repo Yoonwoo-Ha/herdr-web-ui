@@ -8,6 +8,8 @@ describe("selectPane", () => {
   let select: (paneId: string, focusInput?: boolean) => void;
   let picks: number;
   let note: string | null;
+  let autoSelectedValue: boolean;
+  let drawerOpenValue: boolean;
 
   beforeEach(() => {
     page = openPage();
@@ -27,10 +29,12 @@ describe("selectPane", () => {
       const [selectedPaneId, setSelectedPaneId] = useState<string | null>("w1:p1");
       const [, setNotificationViewTarget] = useState(null);
       const [, setTerminalPeek] = useState(null);
-      const [, setAutoSelected] = useState(false);
-      const [, setDrawerOpen] = useState(false);
+      const [autoSelected, setAutoSelected] = useState(false);
+      const [drawerOpen, setDrawerOpen] = useState(true);
       const [headerNote, setHeaderNote] = useState<"pane-closed" | "copied" | null>(first);
       note = headerNote;
+      autoSelectedValue = autoSelected;
+      drawerOpenValue = drawerOpen;
       select = useSelectPane({ pendingLink, pendingFile, setLinkLanded, selectionHint, selectedPaneId, setSelectedPaneId, setNotificationViewTarget, setTerminalPeek, setAutoSelected, setDrawerOpen, setHeaderNote, onPick: () => { picks += 1; } } as Parameters<typeof useSelectPane>[0]).selectPane;
       return null;
     }
@@ -43,10 +47,16 @@ describe("selectPane", () => {
     expect(picks).toBe(1);
   });
 
-  it("does not tell of the app's own selection", async () => {
+  it("does not tell of the app's own selection and leaves autoSelected/drawer intact until the user picks it", async () => {
     await mount();
     await act(async () => { select("w1:p2", false); });
     expect(picks).toBe(0);
+    expect(autoSelectedValue).toBe(true);
+    expect(drawerOpenValue).toBe(true);
+    await act(async () => { select("w1:p2"); });
+    expect(picks).toBe(1);
+    expect(autoSelectedValue).toBe(false);
+    expect(drawerOpenValue).toBe(false);
   });
 
   it("takes away the note an earlier link's landing left in the header", async () => {

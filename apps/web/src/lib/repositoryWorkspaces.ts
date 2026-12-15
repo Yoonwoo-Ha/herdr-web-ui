@@ -14,9 +14,10 @@
  */
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 
-import type { SessionSnapshot, WorkspaceInfo, WorktreeInventory } from "../../../../packages/protocol/protocol.ts";
+import type { SessionSnapshot, WorkspaceInfo, WorktreeInventory, WorktreeListing } from "../../../../packages/protocol/protocol.ts";
 import { ApiError, routeMissing } from "@ovis/sdk/host";
 import { inventoryReads } from "./worktreeBranches.ts";
+import { recordWorktreeListing } from "./dialogCache.ts";
 
 const answers = new Map<string, Map<string, boolean>>();
 const asking = new Map<string, Promise<void>>();
@@ -105,7 +106,12 @@ function ask(machineId: string, ids: readonly string[], api: Asker): void {
         for (const id of read) {
           const entry = entries.get(id);
           if (!entry) unasked([id]);
-          else answered(id, "listing" in entry ? undefined : new ApiError("worktree/list", entry.error.status, entry.error.message, entry.error.code));
+          else if ("listing" in entry) {
+            recordWorktreeListing(machineId, id, entry.listing, lifetimes.get(machineId));
+            answered(id);
+          } else {
+            answered(id, new ApiError("worktree/list", entry.error.status, entry.error.message, entry.error.code));
+          }
         }
         told();
         left = left.slice(read.length);
@@ -116,7 +122,10 @@ function ask(machineId: string, ids: readonly string[], api: Asker): void {
     await Promise.all(Array.from({ length: Math.min(ONE_BY_ONE_AT_ONCE, queue.length) }, async () => {
       for (let id = queue.shift(); id !== undefined && current(); id = queue.shift()) {
         try {
-          await api.listWorktrees(id);
+          const listing = await api.listWorktrees(id);
+          if (listing && typeof listing === "object" && "worktrees" in listing && "source" in listing) {
+            recordWorktreeListing(machineId, id, listing as WorktreeListing, lifetimes.get(machineId));
+          }
           answered(id);
         } catch (error) {
           answered(id, error);

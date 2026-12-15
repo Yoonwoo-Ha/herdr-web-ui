@@ -1,6 +1,7 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { realpathSync } from "node:fs";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
-import { agentGet, paneProcessInfo, type ProcessInfo } from "../../herdr/client.ts";
+import { agentGet, paneProcessInfo, snapshotProcessInfo, type ProcessInfo } from "../../herdr/client.ts";
 import { darwinProcess } from "../../platform/darwin-process.ts";
 import { processEnviron } from "../../platform/process-env.ts";
 import { claudeTranscriptFile, hintedClaudeSource, jobClaude, processClaudeProjectName, windowsShellClaude } from "./claude-store.ts";
@@ -15,6 +16,30 @@ import { userHome } from "../../../../packages/protocol/user-home.ts";
 import { observeClaude } from "./claude-generation.ts";
 
 type KnownProcesses = ProcessInfo | null | undefined;
+
+/**
+ * Carries an already-fetched snapshot pane across transcript resolution (`conversation.ts` ->
+ * `transcript-paths.ts` -> `claudeTranscriptPath`) so Claude does not re-issue `agent.get`
+ * (which triggers another full `sessionSnapshot()` on herdr-core).
+ */
+const knownClaudePaneContext = new AsyncLocalStorage<HerdrPane | undefined>();
+
+export function withKnownClaudePane<T>(pane: HerdrPane | undefined, run: () => Promise<T>): Promise<T> {
+  if (pane === undefined) return run();
+  return knownClaudePaneContext.run(pane, run);
+}
+
+/**
+ * Whether `pane` already carries authoritative `agent_session` state from a snapshot or caller:
+ * either `agent_session` is explicitly set (`object` or `null`), or `pane` is a full snapshot row
+ * (`workspace_id` + `agent_status` present, where an absent `agent_session` means herdr reported none).
+ */
+function hasAuthoritativeSession(pane: HerdrPane | undefined): pane is HerdrPane {
+  return pane !== undefined && (
+    pane.agent_session !== undefined
+    || (typeof pane.workspace_id === "string" && typeof pane.agent_status === "string")
+  );
+}
 
 /** Session ids are uuids; refusing anything else keeps the path traversal-free. */
 export const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -91,11 +116,16 @@ export async function claudePanePid(pane: HerdrPane): Promise<number | null> {
   return processes.length === 1 ? processes[0]!.pid : null;
 }
 
-async function transcriptSource(paneId: string, known?: KnownProcesses, onProcess?: (pid: number, attach: boolean) => void) {
-  const agent = await agentGet(paneId);
-  let session: string | null | undefined = agent.agent_session?.value;
+async function transcriptSource(paneId: string, known?: KnownProcesses, onProcess?: (pid: number, attach: boolean) => void, pane?: HerdrPane) {
+  const scoped = knownClaudePaneContext.getStore();
+  const knownPane = pane ?? (scoped?.pane_id === paneId ? scoped : undefined);
+  let session: string | null | undefined = hasAuthoritativeSession(knownPane)
+    ? knownPane.agent_session?.value
+    : (await agentGet(paneId)).agent_session?.value;
   const home = userHome();
+  const fromSnapshot = knownPane !== undefined ? snapshotProcessInfo(knownPane) : undefined;
   const facts: KnownProcesses = known !== undefined ? known
+    : fromSnapshot !== undefined ? fromSnapshot
     : await paneProcessInfo(paneId).then((info) => info ?? null, () => null);
   const processes = await claudeProcesses(paneId, facts);
   if (processes.length > 1) throw new ConversationUnavailable("no_session_id");
@@ -144,9 +174,9 @@ async function transcriptSource(paneId: string, known?: KnownProcesses, onProces
  * `claude attach <id|name>` keeps no PID record: only the state of the job it opened, found as Claude
  * finds it, names the session it shows, never the hook's.
  */
-export async function claudeTranscriptPath(paneId: string, cwds: readonly (string | null | undefined)[], onProcess?: (pid: number, attach: boolean) => void, known?: KnownProcesses, proofs?: Map<string, string>): Promise<string> {
+export async function claudeTranscriptPath(paneId: string, cwds: readonly (string | null | undefined)[], onProcess?: (pid: number, attach: boolean) => void, known?: KnownProcesses, proofs?: Map<string, string>, pane?: HerdrPane): Promise<string> {
   const observe = observeClaude(paneId);
-  const { home, session, live, configDir, projectName, pid, foreground } = await transcriptSource(paneId, known, onProcess).catch(error => {
+  const { home, session, live, configDir, projectName, pid, foreground } = await transcriptSource(paneId, known, onProcess, pane).catch(error => {
     observe(undefined, null);
     throw error;
   });
@@ -162,7 +192,7 @@ export async function claudePaneSession(pane: HerdrPane): Promise<{ path: string
   let pid: number | null = null;
   let attach = false;
   try {
-    const path = await claudeTranscriptPath(pane.pane_id, [pane.cwd, pane.foreground_cwd], (found, attached) => { pid = found; attach = attached; });
+    const path = await claudeTranscriptPath(pane.pane_id, [pane.cwd, pane.foreground_cwd], (found, attached) => { pid = found; attach = attached; }, undefined, undefined, pane);
     // an attach client starts after the job it shows: its start would leave the job's earlier background work lost (#1645)
     return { path, startedAt: pid === null || attach ? null : await processStartedAtAsync(pid), pid };
   } catch (error) {

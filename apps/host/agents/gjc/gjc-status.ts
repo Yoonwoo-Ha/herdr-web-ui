@@ -24,7 +24,7 @@
  * a failed rest, never a finish.
  */
 import type { HerdrPane, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
-import { paneProcessInfo } from "../../herdr/client.ts";
+import { paneProcessInfo, snapshotProcessInfo } from "../../herdr/client.ts";
 import { gjcPidUnderShell, gjcTranscriptForPane, isGjcProcess, type GjcProcess } from "./gjc-runtime.ts";
 import type { OmoAsks } from "../common/omo-ask.ts";
 import { processStartedAtAsync } from "../../platform/process-start.ts";
@@ -164,7 +164,8 @@ export async function gjcPanes(panes: HerdrPane[], deps: GjcDiscovery = {}): Pro
   const underShell = deps.underShell ?? ((shellPid: unknown) => gjcPidUnderShell(shellPid, deps.platform));
   const found = new Map<string, OmoPane>();
   await Promise.all(panes.filter((pane) => pane.agent === "gjc").map(async (pane) => {
-    const info = await processInfo(pane.pane_id);
+    const known = deps.processInfo ? undefined : snapshotProcessInfo(pane);
+    const info = known !== undefined ? { process_info: known } : await processInfo(pane.pane_id);
     const starts = (await Promise.all((info?.process_info?.foreground_processes ?? [])
       .filter((process) => typeof process.pid === "number" && Array.isArray(process.argv) && isGjcProcess(process.argv.map(String)))
       .map(async (process) => startedAt(process.pid as number))))

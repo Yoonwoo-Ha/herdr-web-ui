@@ -163,9 +163,35 @@ export interface FontSettled {
   settle(): void;
 }
 
-export function fontSettled(): FontSettled {
+const settledFonts = new Set<string>();
+const settledFontKey = (fontFamily: string, fontSize: number): string => `${fontFamily}\u0000${fontSize}`;
+
+export function isFontSettled(fontFamily: string, fontSize: number): boolean {
+  return settledFonts.has(settledFontKey(fontFamily, fontSize));
+}
+
+export function markFontSettled(fontFamily: string, fontSize: number): void {
+  settledFonts.add(settledFontKey(fontFamily, fontSize));
+}
+
+export function clearSettledFonts(): void {
+  settledFonts.clear();
+}
+
+export function fontSettled(fontFamily?: string, fontSize?: number): FontSettled {
+  if (fontFamily !== undefined && fontSize !== undefined && isFontSettled(fontFamily, fontSize)) {
+    return { done: true, settled: Promise.resolve(), settle() {} };
+  }
   const { promise, resolve } = Promise.withResolvers<void>();
-  const signal = { done: false, settled: promise, settle: () => { signal.done = true; resolve(); } };
+  const signal = {
+    done: false,
+    settled: promise,
+    settle: () => {
+      signal.done = true;
+      if (fontFamily !== undefined && fontSize !== undefined) markFontSettled(fontFamily, fontSize);
+      resolve();
+    },
+  };
   return signal;
 }
 

@@ -15,7 +15,7 @@ import type { HerdrLifetime } from "../herdr-host/herdr-lifetime.ts";
 import type { OpencodeSubagentStatus } from "../agents/opencode/opencode-subagents.ts";
 import { readOmoSnapshot } from "../agents/gjc/gjc-status.ts";
 import { lettaTitleStatus } from "../agents/letta/letta-status.ts";
-import { HerdrError, sessionSnapshot } from "../herdr/client.ts";
+import { HerdrError, sessionSnapshot, snapshotProcessInfo } from "../herdr/client.ts";
 import { launchedAgents } from "../panes/launched-agents.ts";
 import type { OmoRest, OmoStatus } from "../agents/omo/omo-status.ts";
 import type { ownStatuses } from "../panes/own-status.ts";
@@ -37,15 +37,15 @@ export async function readRawSnapshot(hub: RawSnapshotHub, current = hub.lifetim
   if (hub.stopped || !current()) return snapshot;
   if (!remoteHc) {
     if (titleRead > hub.titleApplied) forgetAbsentClaudePanes(snapshot.panes, claudeEpoch);
-    if (snapshot.panes.some(pane => pane.agent === "claude")) {
-      snapshot.panes = await Promise.all(snapshot.panes.map(selectedClaudePane));
-      if (hub.stopped || !current()) return snapshot;
-    }
-    await hub.gjc.refresh(snapshot.panes);
-    if (hub.stopped || !current()) return snapshot;
     for (const pane of snapshot.panes) if (hub.letta.runs(pane.pane_id) && (pane.agent !== "letta" || pane.agent_status !== "unknown")) hub.letta.ended(pane.pane_id);
-    await hub.letta.refresh(snapshot.panes);
+    const hasClaude = snapshot.panes.some((pane) => pane.agent === "claude");
+    const [claudePanes] = await Promise.all([
+      hasClaude ? Promise.all(snapshot.panes.map((pane) => selectedClaudePane(pane, snapshotProcessInfo(pane)))) : Promise.resolve(null),
+      hub.gjc.refresh(snapshot.panes),
+      hub.letta.refresh(snapshot.panes),
+    ]);
     if (hub.stopped || !current()) return snapshot;
+    if (claudePanes !== null) snapshot.panes = claudePanes;
     for (const pane of snapshot.panes) {
       if ((agentRead.get(pane.pane_id) ?? 0) > read || (paneClosed.get(pane.pane_id) ?? 0) >= read) continue;
       if (pane.agent !== "codex") {

@@ -22,8 +22,8 @@ interface Props {
   title: string;
   body: string;
   confirmLabel?: string;
-  onConfirm?: () => Promise<void>;
-  escalation?: { label: string; code: string; run: () => Promise<void> } | undefined;
+  onConfirm?: () => void | Promise<void>;
+  escalation?: { label: string; code: string; run: () => void | Promise<void> } | undefined;
   onClose: () => void;
   /** what the question also covers, below its body (DevicesPanel: the Tailscale devices a removal keeps out) */
   children?: ReactNode;
@@ -43,12 +43,17 @@ export function ConfirmDialog({ title, body, confirmLabel, onConfirm, escalation
   useEffect(() => { if (pending) surface.current?.focus(); }, [pending]);
 
   const confirm = async (): Promise<void> => {
-    setPending(true);
-    setError(null);
     const deed = escalated && escalation ? escalation.run : onConfirm;
     if (deed === undefined) return;
-    try { await deed(); done.current = true; }
-    catch (reason: unknown) {
+    setError(null);
+    try {
+      const outcome = deed();
+      if (outcome && typeof (outcome as Promise<void>).then === "function") {
+        setPending(true);
+        await outcome;
+      }
+      done.current = true;
+    } catch (reason: unknown) {
       setError(reason instanceof ApiError ? reason.detail : reason instanceof Error ? reason.message : String(reason));
       if (!escalated && escalation && reason instanceof ApiError && reason.code === escalation.code) setEscalated(true);
       setPending(false);

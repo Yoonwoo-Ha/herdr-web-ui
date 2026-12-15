@@ -5,6 +5,7 @@ import { herdrConfigPath, MAX_CONFIG_BYTES, readHerdrConfig } from "../../../pac
 import { isBackgroundRole, PANE_TOKEN_NAME, paneTokenRuleMatches, paneTokenSpecs, type AgentRowTokens, type PaneTokenRule, type PaneTokenSpec, ROLE_TOKEN } from "../../../packages/protocol/pane-tokens.ts";
 
 const POLL_MS = 5_000;
+const CACHE_TTL_MS = 2_000;
 /** herdr's canonical agent ids (`rows_by_agent` keys): `claude`, `codex`, `pi` */
 const AGENT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const TEXT_CONDITIONS = ["equals", "contains", "starts_with"] as const;
@@ -166,13 +167,14 @@ export function decidedRowTokens(layout: AgentRowTokens | null, ...reported: Rea
 export class HerdrSidebarConfig {
   private stamp: string | null | undefined;
   private layout: AgentRowTokens | null = null;
+  private checkedAt: number | undefined;
   private readonly listeners = new Set<(layout: AgentRowTokens | null) => void>();
   private timer: ReturnType<typeof setInterval> | null = null;
 
-  constructor(private readonly path = herdrConfigPath(), private readonly pollMs = POLL_MS) {}
+  constructor(private readonly path = herdrConfigPath(), private readonly pollMs = POLL_MS, private readonly cacheTtlMs = Math.min(pollMs, CACHE_TTL_MS)) {}
 
   get(): AgentRowTokens | null {
-    this.refresh();
+    if (this.checkedAt === undefined || performance.now() - this.checkedAt >= this.cacheTtlMs) this.refresh();
     return this.layout;
   }
 
@@ -196,6 +198,7 @@ export class HerdrSidebarConfig {
   }
 
   private read(): boolean {
+    this.checkedAt = performance.now();
     let stamp: string | null;
     try {
       const stat = statSync(this.path);

@@ -1,7 +1,8 @@
 /** herdr's calls answered from hc, one request at a time: the answers core-wire.ts serves under herdr's address. */
 import { existsSync } from "node:fs";
+import { rename, rm } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, isAbsolute, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { descendantProcesses, windowsProcessTable } from "../platform/windows-processes.ts";
 import { jobProcessesBelow, linuxForegroundJob } from "../platform/foreground-job.ts";
 import { PAINT_END } from "./attach-session.ts";
@@ -10,16 +11,16 @@ import { foreignLayout, OVIS_LAYOUT_DOC, type PaneDirection } from "../../../pac
 import { AGENT_LABELS, isCmdProcess, isHermesInstalledLauncher, SHELL_AGENT_KINDS } from "../../../packages/hc/agent-identity.ts";
 import { AGENT_INPUT_DRAFT_MESSAGE } from "../../../packages/protocol/submit-outcome.ts";
 import { isRecord } from "../../../packages/hc/record.ts";
-import { agentInfoOf, agyPlanReview, coreHost, type FirstTurn, type SessionOf, type HcTerminal, hcKeyName, HERDR_PROTOCOL, keyBytes, LAYOUT_DOC, onOtherMachine, OTHER_WORKSPACE_ID, processInfoOf, runsCommandString, SPACE_LABEL, TAB_LABEL, WORKSPACE_NAME_LABEL } from "../../../packages/hc/snapshot.ts";
+import { agentInfoOf, agyPlanReview, coreHost, type FirstTurn, type SessionOf, type HcTerminal, hcKeyName, HERDR_PROTOCOL, keyBytes, LAYOUT_DOC, onOtherMachine, OTHER_WORKSPACE_ID, paneOf as buildPane, processInfoOf, runsCommandString, SPACE_LABEL, statusTimeSupported, TAB_LABEL, WORKSPACE_NAME_LABEL } from "../../../packages/hc/snapshot.ts";
 import { restoreScreenSupported } from "./restore-screen.ts";
 import { AdapterError } from "../../../packages/hc/errors.ts";
 import { decided, type HandOff, handOverAs, handOverHeld, HerdrError, UNNAMED } from "../herdr/channel.ts";
 import { layoutCalls, LayoutStore, moveBesideEdit, newLayoutId, ownsLayout, ratioEdit, readCore, RESIZE_STEP, resizeEdit, swapEdit, zoomEdit } from "../../../packages/hc/layout-ops.ts";
-import { checkoutHolding, defaultCheckoutPath, factsOf, git, gitDirIdentity, labeledWorktree, realPath, type Checkout, type Repository, repositoryOf, type RepositoryReads, WORKTREE_LABEL, WorktreeError, worktreeFolder, worktreeLabel } from "../../../packages/hc/worktrees.ts";
+import { checkoutFactsOf, checkoutHolding, defaultCheckoutPath, factsOf, git, gitDirIdentity, invalidateRepositoryCache, labeledWorktree, readGitDir, realPath, type Checkout, type Repository, repositoryOf, type RepositoryReads, WORKTREE_LABEL, WorktreeError, worktreeFolder, worktreeLabel } from "../../../packages/hc/worktrees.ts";
 import type { PaneInfo, PaneProcessInfo, SessionSnapshot, WorkspaceWorktreeInfo } from "../../../packages/protocol/runtime-api.ts";
 import type { WorktreeInfo } from "../../../packages/hc/worktree-info.ts";
-import type { HerdrWorkspaceWorktree } from "../../../packages/protocol/protocol.ts";
-import { lostAtHc, AGENT_COMMANDS, AGENT_START_MS, alternateScreenAt, CHECKOUT_FACTS_MS, CHECKOUT_FACTS_WAIT_MS, CONSOLE_HOSTS, cwdOf, DRAFT_HOLD_MS, envOf, herdrCode, moveLabel, namesAgent, PAINT_CLEAR, PAINT_MS, PAINT_START, paintedScreen, paneIdOf, type PanePlaces, REMOTE_CHECKOUT_FACTS_MS, shellName, startLine, startShellOf, windowsProgram } from "./core-wire-parts.ts";
+import type { HerdrPane, HerdrWorkspaceWorktree } from "../../../packages/protocol/protocol.ts";
+import { lostAtHc, AGENT_COMMANDS, AGENT_START_MS, alternateScreenAt, CHECKOUT_FACTS_MS, CHECKOUT_FACTS_WAIT_MS, CONSOLE_HOSTS, cwdOf, DRAFT_HOLD_MS, envOf, herdrCode, moveLabel, namesAgent, PAINT_CLEAR, PAINT_MS, PAINT_START, paintedScreen, paneIdOf, type PanePlaces, REMOTE_CHECKOUT_FACTS_MS, REMOTE_CHECKOUT_FACTS_WAIT_MS, shellName, startLine, startShellOf, windowsProgram } from "./core-wire-parts.ts";
 import type { AdapterOptions } from "./core-wire.ts";
 
 interface Request { method: string; params: Record<string, unknown>; handOff?: HandOff | undefined; beforeWrite?: (() => void) | undefined }
@@ -75,7 +76,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
    */
   const gitOnMachine: typeof git = async (cwd, args) => {
     const unset = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"].flatMap((name) => ["-u", name]);
-    const ran = await hc.call("machine.exec", { argv: ["/usr/bin/env", ...unset, "/usr/bin/git", "-C", cwd, ...args], env: { GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" }, timeout: 8 });
+    const ran = await hc.call("machine.exec", { argv: ["/usr/bin/env", ...unset, "/usr/bin/git", "-C", cwd, ...args], env: { GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" }, timeout: 8 });
     const text = (base64: string) => Buffer.from(base64, "base64").toString("utf8");
     return { ok: ran.code === 0 && !ran.timed_out && !ran.truncated, stdout: text(ran.stdout), stderr: text(ran.stderr).trim() };
   };
@@ -91,13 +92,25 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
    */
   type GitAnswer = { facts: WorkspaceWorktreeInfo; gitId: string | null } | null;
   type GitEntry = { until: number; answer: GitAnswer; asking: Promise<GitAnswer> | null; first: Promise<GitAnswer> | null; waitedOut: boolean; used: number };
+  const invalidatePlaces = (structural = true): void => {
+    if (typeof places?.invalidate === "function") places.invalidate(structural);
+  };
+  const placesHearing = (): boolean => typeof places?.isHearing === "function" && places.isHearing();
+  const placesGeneration = (): number => typeof places?.generation === "function" ? places.generation() : -1;
+  const placedOf = (paneId: string): HerdrPane | undefined => typeof places?.place === "function" ? places.place(paneId) : undefined;
+  const cachedPaneOf = (paneId: string): HerdrPane | undefined => typeof places?.pane === "function" ? places.pane(paneId) : undefined;
+
   const checkoutFacts = new Map<string, GitEntry>();
   const checkoutFactsMs = options.otherMachine ? REMOTE_CHECKOUT_FACTS_MS : CHECKOUT_FACTS_MS;
+  const checkoutFactsWaitMs = options.otherMachine ? REMOTE_CHECKOUT_FACTS_WAIT_MS : CHECKOUT_FACTS_WAIT_MS;
   const askGit = (folder: string, entry: GitEntry): Promise<GitAnswer> => {
-    entry.asking = repositoryOf(folder, gitReads).then((repository) => ({ facts: factsOf(repository, repository.checkout), gitId: options.otherMachine ? null : gitDirIdentity(repository.git_dir) }), () => null).then((answer) => {
+    entry.asking = checkoutFactsOf(folder, gitReads).then(({ facts, git_dir }) => ({ facts, gitId: options.otherMachine ? null : gitDirIdentity(git_dir) }), () => null).then((answer) => {
       const changed = entry.waitedOut ? answer !== null : entry.until !== 0 && JSON.stringify(answer) !== JSON.stringify(entry.answer);
       Object.assign(entry, { until: Date.now() + checkoutFactsMs, answer, asking: null, waitedOut: false });
-      if (changed) layoutChanged();
+      if (changed) {
+        invalidatePlaces(false);
+        layoutChanged();
+      }
       return answer;
     });
     return entry.asking;
@@ -109,7 +122,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
     // never answered: the first snapshot waits a moment for the first answer, and the ones after it share that wait
     if (entry.until === 0) {
       const waiting = entry;
-      return waiting.first ??= Promise.race([waiting.asking ?? askGit(folder, waiting), Bun.sleep(CHECKOUT_FACTS_WAIT_MS).then(() => {
+      return waiting.first ??= Promise.race([waiting.asking ?? askGit(folder, waiting), Bun.sleep(checkoutFactsWaitMs).then(() => {
         if (waiting.until === 0) waiting.waitedOut = true;
         return null;
       })]);
@@ -190,24 +203,33 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
     return { shown, own, terminals: listed, gitIds, started, ...(processInfos ? { processInfos } : {}) };
   };
   /**
-   * Calls at once share a read of the core, but never one begun before they asked: a snapshot asked for after
-   * a message's Enter (the pending turn's gate) or after a layout change must be read after it. A call made
-   * during a read waits for the next one, which begins as that read ends and which every call made meanwhile shares.
+   * Concurrent reads share an in-flight read when hc's event stream is active and neither an hc event
+   * nor a local write has invalidated the core since that read began. When no event stream is active,
+   * or after an invalidating write/event, callers wait for a fresh next read so post-write reads never
+   * observe pre-write state (#5227).
    */
-  let reading: Promise<ReadResult> | null = null;
+  let reading: { promise: Promise<ReadResult>; gen: number } | null = null;
   let next: Promise<ReadResult> | null = null;
   const read = (): Promise<ReadResult> => {
     if (reading !== null) {
-      next ??= reading.then(() => undefined, () => undefined).then(() => { next = null; return read(); });
+      if (placesHearing() && placesGeneration() === reading.gen) return reading.promise;
+      next ??= reading.promise.then(() => undefined, () => undefined).then(() => { next = null; return read(); });
       return next;
     }
+    const gen = placesGeneration();
     const running = readOnce();
-    reading = running;
-    const done = () => { if (reading === running) reading = null; };
+    const current = { promise: running, gen };
+    reading = current;
+    const done = () => { if (reading === current) reading = null; };
     void running.then(done, done);
     return running;
   };
   const snapshot = async (): Promise<SessionSnapshot> => (await read()).shown;
+  /** A read guaranteed to begin after a mutation has committed, never reusing a pre-write in-flight read. */
+  const freshSnapshot = (): Promise<SessionSnapshot> => {
+    invalidatePlaces(true);
+    return snapshot();
+  };
   /** The read, for a call that changes the layout Ovis keeps in labels: refused where the Herdr app arranges this core. */
   const ownRead = async (): Promise<Awaited<ReturnType<typeof read>>> => {
     const found = await read();
@@ -230,19 +252,38 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
 
   /** How herdr answers a layout call: the tab's layout after it, and its focused pane. */
   const outcome = async (paneId: string, changed: boolean, reason: string | null) => {
-    const shown = await snapshot();
+    const shown = await freshSnapshot();
     const tabId = shown.panes.find((pane) => pane.pane_id === paneId)?.tab_id;
     const layout = shown.layouts.find((candidate) => candidate.tab_id === tabId);
     if (!layout) throw new AdapterError("pane_not_found", `pane ${paneId} not found`);
     return { changed, reason: changed ? null : reason, focused_pane_id: layout.focused_pane_id, layout };
   };
 
-  const paneOf = async (paneId: string, missing = "pane_not_found") => {
+  const host = coreHost(options.otherMachine, platform);
+  const snapshotPaneOf = async (paneId: string, missing = "pane_not_found"): Promise<HerdrPane> => {
     const found = (await snapshot()).panes.find((pane) => pane.pane_id === paneId);
     if (!found) throw new AdapterError(missing, `pane ${paneId} not found`);
     return found;
   };
-  const readPanePlace = async (paneId: string): Promise<PaneInfo> => places.pane(paneId) ?? paneOf(paneId);
+  const paneOf = async (paneId: string, missing = "pane_not_found"): Promise<HerdrPane> => {
+    const placed = placedOf(paneId);
+    if (placed) {
+      const [record, hello] = await Promise.all([terminal(paneId, missing), hc.hello()]);
+      const shownRecord = options.codexSession && needsJob(record) ? withJob(record) : record;
+      const timed = statusTimeSupported(hello.version);
+      const prepared = timed ? shownRecord : (({ status_ms: _time, ...rest }) => rest)(shownRecord);
+      const shownIds = placed.parent_pane_id ? new Set([placed.parent_pane_id]) : new Set<string>();
+      const built = buildPane(prepared, placed.workspace_id, placed.tab_id, shownIds, host, firstTurn, sessionOf);
+      if (placed.own_tab && !built.own_tab) return { ...built, own_tab: true };
+      if (!placed.own_tab && built.own_tab) {
+        const { own_tab: _own, ...rest } = built;
+        return rest;
+      }
+      return built;
+    }
+    return snapshotPaneOf(paneId, missing);
+  };
+  const readPanePlace = async (paneId: string): Promise<HerdrPane> => cachedPaneOf(paneId) ?? snapshotPaneOf(paneId);
 
   /**
    * Bytes typed into the terminal, as a person at it would: over an attach at the grid hc says the
@@ -403,9 +444,9 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
   };
 
   /** The repository a workspace works in: the checkout its facts name, or its first pane's folder. */
-  const inRepository = async (workspaceId: string): Promise<{ shown: SessionSnapshot; repository: Repository }> => {
+  const inRepository = async (workspaceId: string): Promise<{ shown: SessionSnapshot; terminals: readonly HcTerminal[]; repository: Repository }> => {
     // a checkout opens as a workspace Ovis places: refused where the Herdr app arranges the core, as ping says
-    const shown = await layouts.ownLayout();
+    const { shown, terminals } = await ownRead();
     const workspace = shown.workspaces.find((candidate) => candidate.workspace_id === workspaceId);
     if (!workspace) throw new AdapterError("workspace_not_found", `workspace ${workspaceId} not found`);
     // where its row is read from, else where its shell is now: a shell gone into a repository from outside makes worktrees there
@@ -417,15 +458,15 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
       if (workspace.worktree || !now || now === folder) throw error;
       return repositoryOf(now);
     });
-    return { shown, repository };
+    return { shown, terminals, repository };
   };
   /**
    * Which workspace shows each checkout: the one its facts name, else the one whose first pane works
    * in it. A folder below a checkout's own is that checkout's only when git says so: it may be a
-   * repository of its own nested in it.
+   * repository of its own nested in it. Subdirectory rev-parse checks run in parallel.
    */
   const openWorkspaces = async (shown: SessionSnapshot, repository: Repository): Promise<Map<string, string>> => {
-    const open = new Map<string, string>();
+    const candidates: { workspaceId: string; checkout: string; real: string }[] = [];
     for (const workspace of shown.workspaces) {
       if (workspace.workspace_id === OTHER_WORKSPACE_ID) continue;
       const facts = workspace.worktree;
@@ -433,21 +474,32 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
       if (!folder) continue;
       const real = realPath(folder);
       const checkout = checkoutHolding(repository.checkouts, real);
-      if (!checkout || open.has(checkout)) continue;
-      if (checkout !== real) {
-        const top = await git(real, ["rev-parse", "--show-toplevel"]);
-        if (!top.ok || realPath(top.stdout.trim()) !== checkout) continue;
-      }
-      open.set(checkout, workspace.workspace_id);
+      if (!checkout) continue;
+      candidates.push({ workspaceId: workspace.workspace_id, checkout, real });
+    }
+    const verified = await Promise.all(candidates.map(async (candidate) => {
+      if (candidate.checkout === candidate.real) return true;
+      const top = await git(candidate.real, ["rev-parse", "--show-toplevel"], { optionalLocks: true });
+      return top.ok && realPath(top.stdout.trim()) === candidate.checkout;
+    }));
+    const open = new Map<string, string>();
+    for (let i = 0; i < candidates.length; i++) {
+      if (!verified[i]) continue;
+      const { checkout, workspaceId } = candidates[i]!;
+      if (!open.has(checkout)) open.set(checkout, workspaceId);
     }
     return open;
   };
-  /** create and open one at a time: two asking for the same checkout get one workspace */
-  let opening: Promise<unknown> = Promise.resolve();
-  const oneAtATime = <T>(run: () => Promise<T>): Promise<T> => {
-    const next = opening.then(run, run);
-    opening = next.catch(() => undefined);
-    return next;
+  /** create, open and remove serialized per repository (`repo_key`): different repos proceed in parallel */
+  const repoQueues = new Map<string, Promise<unknown>>();
+  const oneAtATimeFor = <T>(key: string, run: (waited: boolean) => Promise<T>): Promise<T> => {
+    const prev = repoQueues.get(key);
+    const waited = prev !== undefined;
+    const nextOp = (prev ?? Promise.resolve()).then(() => run(waited), () => run(waited));
+    const settled = nextOp.then(() => undefined, () => undefined);
+    repoQueues.set(key, settled);
+    void settled.then(() => { if (repoQueues.get(key) === settled) repoQueues.delete(key); });
+    return nextOp;
   };
   const infoOf = (repository: Repository, checkout: Checkout, open: ReadonlyMap<string, string>): WorktreeInfo => ({
     ...checkout,
@@ -459,21 +511,30 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
    * Opens a checkout as a workspace of its own, a shell in its folder carrying its facts. The
    * repository's own workspace gets its facts too, so the new one is drawn under it.
    */
-  const openCheckout = async (shown: SessionSnapshot, repository: Repository, checkout: string, name: string, beforeWrite?: () => void) => {
+  const openCheckout = async (
+    shown: SessionSnapshot,
+    terminals: readonly HcTerminal[],
+    repository: Repository,
+    checkout: string,
+    name: string,
+    beforeWrite?: () => void,
+    precomputedOpen?: ReadonlyMap<string, string>,
+  ) => {
     const writes = guardedLayouts(beforeWrite);
-    const head = (await openWorkspaces(shown, repository)).get(repository.repo_root);
+    const open = precomputedOpen ?? await openWorkspaces(shown, repository);
+    const head = open.get(repository.repo_root);
     // the repository's own checkout keeps its git folder in the common one
     // (a label: facts git gave only for drawing keep no git folder identity)
-    if (head && !(await layouts.worktreeLabelOf(shown, head))[WORKTREE_LABEL]) {
+    if (head && !(await layouts.worktreeLabelOf(shown, head, terminals))[WORKTREE_LABEL]) {
       await writes.label(shown.panes.filter((pane) => pane.workspace_id === head).map((pane) => pane.pane_id), { [WORKTREE_LABEL]: worktreeLabel(factsOf(repository, repository.repo_root), repository.repo_key) });
     }
-    const own = checkout === repository.repo_root ? repository.repo_key : (await repositoryOf(checkout)).git_dir;
+    const own = checkout === repository.repo_root ? repository.repo_key : (readGitDir(checkout) ?? (await repositoryOf(checkout)).git_dir);
     return writes.startShell({
       [SPACE_LABEL]: `ovis-${crypto.randomUUID()}`,
       [TAB_LABEL]: `ovis-${crypto.randomUUID()}`,
       [WORKSPACE_NAME_LABEL]: name,
       [WORKTREE_LABEL]: worktreeLabel(factsOf(repository, checkout), own),
-    }, { cwd: checkout });
+    }, { cwd: checkout }, { shown });
   };
   const textOf = (params: Record<string, unknown>, field: string): string | undefined => {
     const value = params[field];
@@ -715,7 +776,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
     // A new workspace or tab is a shell hc starts, labeled into place (LayoutStore `createWorkspace`, `createTab`).
     // A workspace given no folder starts at home, as herdr's does: hc would start it where this server runs (its install folder).
     async "workspace.create"(params, _hand, beforeWrite) {
-      const pane = await guardedLayouts(beforeWrite).createWorkspace({ name: shellName(params), cwd: cwdOf(params) ?? startFolder(undefined), env: envOf(params), labels: moveLabel(params) });
+      const pane = await guardedLayouts(beforeWrite).createWorkspace({ name: shellName(params), cwd: cwdOf(params) ?? startFolder(undefined), env: envOf(params), labels: moveLabel(params), direct: true });
       return { type: "workspace_created", ...pane };
     },
     async "tab.create"(params, _hand, beforeWrite) {
@@ -766,7 +827,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
       // a move from herdr (runtime-move-run.ts) names the folder the new side had there
       const cwd = typeof params["cwd"] === "string" && params["cwd"] !== "" ? params["cwd"] : undefined;
       const made = await layouts.split(paneId, direction, { cwd, labels: moveLabel(params) });
-      return { pane: (await snapshot()).panes.find((candidate) => candidate.pane_id === made.pane_id) ?? made };
+      return { pane: made };
     },
     async "layout.set_split_ratio"(params) {
       const tabId = paneIdOf(params, "tab_id");
@@ -803,7 +864,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
     // Order lives in Ovis's document; Other terminals and a helper's tab follow what they follow
     async "tab.move"(params) {
       const { workspace } = await layouts.moveTab(paneIdOf(params, "tab_id"), params["insert_index"]);
-      return { type: "tab_list", tabs: (await snapshot()).tabs.filter((candidate) => candidate.workspace_id === workspace) };
+      return { type: "tab_list", tabs: (await freshSnapshot()).tabs.filter((candidate) => candidate.workspace_id === workspace) };
     },
     async "workspace.move"(params) {
       await layouts.moveWorkspace(paneIdOf(params, "workspace_id"), params["insert_index"]);
@@ -828,7 +889,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
         const tabId = paneIdOf(destination, "tab_id");
         const within = await layouts.edit(moveBesideEdit(paneId, tabId, targetId, split));
         const left = within.reason === "cross_tab" ? await layouts.moveIntoTab(paneId, tabId, targetId, split) : null;
-        const after = await snapshot();
+        const after = await freshSnapshot();
         const moved = after.panes.find((candidate) => candidate.pane_id === paneId);
         if (!moved) throw new AdapterError("pane_not_found", `pane ${paneId} not found`);
         const changed = within.changed || left !== null;
@@ -838,7 +899,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
       const workspaceId = paneIdOf(destination, "workspace_id");
       const tabName = typeof destination["label"] === "string" ? destination["label"] : "";
       const pane = await guardedLayouts(beforeWrite).moveToNewTab(paneId, workspaceId, tabName);
-      const after = await snapshot();
+      const after = await freshSnapshot();
       const moved = after.panes.find((candidate) => candidate.pane_id === paneId);
       if (!moved) throw new AdapterError("internal", `hc relabeled ${paneId}, but it is not in the snapshot`);
       return { move_result: { pane: moved, ...closed(after, pane) } };
@@ -853,7 +914,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
       worktrees: repository.checkouts.map((checkout) => infoOf(repository, checkout, open)),
     };
   };
-  methods["worktree.create"] = (params, _hand, beforeWrite) => oneAtATime(async () => {
+  methods["worktree.create"] = async (params, _hand, beforeWrite) => {
     if (params["expected_core"] !== undefined && params["expected_core"] !== (await hc.hello()).core.id) {
       throw new AdapterError("worktree_other_core", "The Ovis server serves another core");
     }
@@ -861,124 +922,209 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
     const branch = textOf(params, "branch");
     if (!branch) throw new AdapterError("invalid_params", "branch is required");
     const base = textOf(params, "base");
-    const { shown, repository } = await inRepository(workspaceId);
-    if (params["expected_repo"] !== undefined && params["expected_repo"] !== repository.repo_key) {
-      throw new AdapterError("worktree_target_changed", "The workspace no longer names the selected repository");
-    }
-    // as herdr: a worktree starts from the repository's own checkout, which the caller can ask instead
-    if (repository.checkout !== repository.repo_root) throw new AdapterError("linked_worktree_source", `workspace ${workspaceId} is on a linked checkout of ${repository.repo_name}`);
-    const path = typeof params["path"] === "string" && params["path"] !== "" ? params["path"] : defaultCheckoutPath(repository.repo_name, branch);
-    // a repository with no commit has nothing to start from: newer git would make an orphan branch, herdr refuses in git's words
-    if (!base && !(await git(repository.repo_root, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])).ok) throw new AdapterError("worktree_create_failed", "fatal: invalid reference: HEAD");
-    // an existing branch is checked out as it is, whatever base was asked (as herdr and the dialog say); a new one starts from `base`, or from HEAD
-    const existing = (await git(repository.repo_root, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`])).ok;
-    const start = await git(repository.repo_root, ["rev-parse", "--verify", "--end-of-options", `${existing ? `refs/heads/${branch}` : base || "HEAD"}^{commit}`]);
-    beforeWrite?.();
-    const added = await git(repository.repo_root, existing ? ["worktree", "add", "--", path, branch] : ["worktree", "add", "-b", branch, "--", path, ...(base ? [base] : [])]);
-    if (!added.ok) throw new AdapterError("worktree_create_failed", added.stderr || `git could not add a worktree at ${path}`);
-    const checkout = realPath(path);
-    // A different Git client can edit the checkout or move its branch during shell startup.
-    // Only undo our own clean checkout, and delete a new ref only at the commit we started from.
-    const opened = await openCheckout(shown, repository, checkout, textOf(params, "label") ?? worktreeFolder(branch), beforeWrite).catch(async (error: unknown) => {
-      const ref = `refs/heads/${branch}`;
-      const remove = async () => {
-        const name = await git(checkout, ["symbolic-ref", "--quiet", "HEAD"]);
-        if (!name.ok || name.stdout.trim() !== ref) return false;
-        const head = await git(checkout, ["rev-parse", "--verify", "HEAD"]);
-        if (!start.ok || !head.ok || head.stdout.trim() !== start.stdout.trim()) return false;
-        const status = await git(checkout, ["status", "--porcelain", "--ignored"]);
-        if (!status.ok || status.stdout) return false;
-        return (await git(repository.repo_root, ["worktree", "remove", "--", checkout])).ok;
-      };
-      if (!await remove().catch(() => false)) {
-        throw new AdapterError("worktree_checkout_retained", `Could not open a workspace. Check the retained checkout at ${checkout} (branch ${branch}) before retrying.`);
+    const initial = await inRepository(workspaceId);
+    return oneAtATimeFor(initial.repository.repo_key, async (waited) => {
+      const { shown, terminals, repository } = waited ? await inRepository(workspaceId) : initial;
+      if (params["expected_repo"] !== undefined && params["expected_repo"] !== repository.repo_key) {
+        throw new AdapterError("worktree_target_changed", "The workspace no longer names the selected repository");
       }
-      if (!existing) {
-        const removed = await git(repository.repo_root, ["update-ref", "--no-deref", "-d", ref, start.stdout.trim()]).catch(() => null);
-        if (!removed?.ok) throw new AdapterError("worktree_branch_retained", `Removed the checkout at ${checkout}. Check the retained branch ${branch} before retrying.`);
-      }
-      throw error;
+      // as herdr: a worktree starts from the repository's own checkout, which the caller can ask instead
+      if (repository.checkout !== repository.repo_root) throw new AdapterError("linked_worktree_source", `workspace ${workspaceId} is on a linked checkout of ${repository.repo_name}`);
+      const path = typeof params["path"] === "string" && params["path"] !== "" ? params["path"] : defaultCheckoutPath(repository.repo_name, branch);
+      // Parallelize ref checks: commit existence on HEAD/base, whether branch exists, and the starting commit OID.
+      const [baseStart, existingRef, branchStart] = await Promise.all([
+        git(repository.repo_root, ["rev-parse", "--verify", "--end-of-options", `${base || "HEAD"}^{commit}`], { optionalLocks: true }),
+        git(repository.repo_root, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`], { optionalLocks: true }),
+        git(repository.repo_root, ["rev-parse", "--verify", "--end-of-options", `refs/heads/${branch}^{commit}`], { optionalLocks: true }),
+      ]);
+      // a repository with no commit has nothing to start from: newer git would make an orphan branch, herdr refuses in git's words
+      if (!base && !baseStart.ok) throw new AdapterError("worktree_create_failed", "fatal: invalid reference: HEAD");
+      // an existing branch is checked out as it is, whatever base was asked (as herdr and the dialog say); a new one starts from `base`, or from HEAD
+      const existing = existingRef.ok;
+      const start = existing ? branchStart : baseStart;
+      beforeWrite?.();
+      const added = await git(repository.repo_root, existing ? ["worktree", "add", "--", path, branch] : ["worktree", "add", "-b", branch, "--", path, ...(base ? [base] : [])]);
+      if (!added.ok) throw new AdapterError("worktree_create_failed", added.stderr || `git could not add a worktree at ${path}`);
+      invalidateRepositoryCache(repository.repo_key);
+      const checkout = realPath(path);
+      // A different Git client can edit the checkout or move its branch during shell startup.
+      // Only undo our own clean checkout, and delete a new ref only at the commit we started from.
+      const opened = await openCheckout(shown, terminals, repository, checkout, textOf(params, "label") ?? worktreeFolder(branch), beforeWrite).catch(async (error: unknown) => {
+        const ref = `refs/heads/${branch}`;
+        const remove = async () => {
+          const [name, head, status] = await Promise.all([
+            git(checkout, ["symbolic-ref", "--quiet", "HEAD"], { optionalLocks: true }),
+            git(checkout, ["rev-parse", "--verify", "HEAD"], { optionalLocks: true }),
+            git(checkout, ["status", "--porcelain", "--ignored"], { optionalLocks: true }),
+          ]);
+          if (!name.ok || name.stdout.trim() !== ref) return false;
+          if (!start.ok || !head.ok || head.stdout.trim() !== start.stdout.trim()) return false;
+          if (!status.ok || status.stdout) return false;
+          return (await git(repository.repo_root, ["worktree", "remove", "--", checkout])).ok;
+        };
+        if (!await remove().catch(() => false)) {
+          throw new AdapterError("worktree_checkout_retained", `Could not open a workspace. Check the retained checkout at ${checkout} (branch ${branch}) before retrying.`);
+        }
+        invalidateRepositoryCache(repository.repo_key);
+        if (!existing) {
+          const removed = await git(repository.repo_root, ["update-ref", "--no-deref", "-d", ref, start.stdout.trim()]).catch(() => null);
+          if (!removed?.ok) throw new AdapterError("worktree_branch_retained", `Removed the checkout at ${checkout}. Check the retained branch ${branch} before retrying.`);
+        }
+        throw error;
+      });
+      const made: Checkout = { path: checkout, branch, is_bare: false, is_detached: false, is_prunable: false };
+      return { type: "worktree_created", ...opened, worktree: infoOf(repository, made, new Map([[checkout, opened.workspace.workspace_id]])) };
     });
-    const made: Checkout = { path: checkout, branch, is_bare: false, is_detached: false, is_prunable: false };
-    return { type: "worktree_created", ...opened, worktree: infoOf(repository, made, new Map([[checkout, opened.workspace.workspace_id]])) };
-  });
-  methods["worktree.open"] = (params, _hand, beforeWrite) => oneAtATime(async () => {
+  };
+  methods["worktree.open"] = async (params, _hand, beforeWrite) => {
     const workspaceId = paneIdOf(params, "workspace_id");
     // a path is taken as git names it, spaces and all
     const path = typeof params["path"] === "string" && params["path"] !== "" ? params["path"] : undefined;
     const branch = textOf(params, "branch");
     if (!path && !branch) throw new AdapterError("invalid_params", "path or branch is required");
-    const { shown, repository } = await inRepository(workspaceId);
-    const wanted = path ? realPath(path) : null;
-    const matches = repository.checkouts.filter((checkout) => (wanted ? checkout.path === wanted : checkout.branch === branch));
-    if (matches.length === 0) throw new AdapterError("worktree_not_found", `no checkout of ${repository.repo_name} at ${path ?? branch}`);
-    if (matches.length > 1) throw new AdapterError("ambiguous_worktree_branch", `more than one checkout of ${repository.repo_name} has ${branch}`);
-    const checkout = matches[0]!;
-    const open = await openWorkspaces(shown, repository);
-    const already = open.get(checkout.path);
-    if (already) {
-      const workspace = shown.workspaces.find((candidate) => candidate.workspace_id === already)!;
-      const tab = shown.tabs.find((candidate) => candidate.tab_id === workspace.active_tab_id)!;
-      const root_pane = shown.panes.find((pane) => pane.tab_id === tab.tab_id)!;
-      return { type: "worktree_opened", workspace, tab, root_pane, worktree: infoOf(repository, checkout, open), already_open: true };
-    }
-    const opened = await openCheckout(shown, repository, checkout.path, textOf(params, "label") ?? (checkout.branch ? worktreeFolder(checkout.branch) : basename(checkout.path)), beforeWrite);
-    return { type: "worktree_opened", ...opened, worktree: infoOf(repository, checkout, new Map([[checkout.path, opened.workspace.workspace_id]])), already_open: false };
-  });
-  methods["worktree.remove"] = (params) => oneAtATime(async () => {
+    const initial = await inRepository(workspaceId);
+    return oneAtATimeFor(initial.repository.repo_key, async (waited) => {
+      const { shown, terminals, repository } = waited ? await inRepository(workspaceId) : initial;
+      const wanted = path ? realPath(path) : null;
+      const matches = repository.checkouts.filter((checkout) => (wanted ? checkout.path === wanted : checkout.branch === branch));
+      if (matches.length === 0) throw new AdapterError("worktree_not_found", `no checkout of ${repository.repo_name} at ${path ?? branch}`);
+      if (matches.length > 1) throw new AdapterError("ambiguous_worktree_branch", `more than one checkout of ${repository.repo_name} has ${branch}`);
+      const checkout = matches[0]!;
+      const open = await openWorkspaces(shown, repository);
+      const already = open.get(checkout.path);
+      if (already) {
+        const workspace = shown.workspaces.find((candidate) => candidate.workspace_id === already)!;
+        const tab = shown.tabs.find((candidate) => candidate.tab_id === workspace.active_tab_id)!;
+        const root_pane = shown.panes.find((pane) => pane.tab_id === tab.tab_id)!;
+        return { type: "worktree_opened", workspace, tab, root_pane, worktree: infoOf(repository, checkout, open), already_open: true };
+      }
+      const opened = await openCheckout(shown, terminals, repository, checkout.path, textOf(params, "label") ?? (checkout.branch ? worktreeFolder(checkout.branch) : basename(checkout.path)), beforeWrite, open);
+      return { type: "worktree_opened", ...opened, worktree: infoOf(repository, checkout, new Map([[checkout.path, opened.workspace.workspace_id]])), already_open: false };
+    });
+  };
+  methods["worktree.remove"] = async (params) => {
     if (params["expected_core"] !== undefined && params["expected_core"] !== (await hc.hello()).core.id) {
       throw new AdapterError("worktree_other_core", "The Ovis server serves another core");
     }
     const workspaceId = paneIdOf(params, "workspace_id");
-    const { shown, gitIds, started } = await ownRead();
-    const workspace = shown.workspaces.find((candidate) => candidate.workspace_id === workspaceId);
-    if (!workspace) throw new AdapterError("workspace_not_found", `workspace ${workspaceId} not found`);
-    const facts = workspace.worktree;
-    if (!facts?.is_linked_worktree) throw new AdapterError("not_linked_worktree", `workspace ${workspaceId} is not a linked worktree`);
-    if ((params["expected_checkout"] !== undefined && params["expected_checkout"] !== facts.checkout_path)
-      || (params["expected_repo"] !== undefined && params["expected_repo"] !== facts.repo_key)) {
-      throw new AdapterError("worktree_target_changed", "The workspace no longer names the confirmed checkout");
-    }
-    // only this workspace closes with the checkout: another one open on it, or with a terminal in it
-    // (started there or gone there since), would be left in a deleted folder
-    const inCheckout = (folder: string | null | undefined): boolean => {
-      if (!folder) return false;
-      // git names the checkout by its real path; a terminal may have started through a link to it
-      const below = relative(facts.checkout_path, realPath(folder));
-      return below === "" || (below !== ".." && !below.startsWith(`..${sep}`) && !isAbsolute(below));
-    };
-    const sharing = shown.workspaces.filter((candidate) => candidate.workspace_id !== workspaceId && (candidate.worktree?.checkout_path === facts.checkout_path
-      || shown.panes.some((pane) => pane.workspace_id === candidate.workspace_id && (inCheckout(pane.cwd) || inCheckout(started.get(pane.pane_id))))));
-    if (sharing.length > 0) throw new AdapterError("worktree_in_use", `${facts.checkout_path} is also open in ${sharing.map((candidate) => JSON.stringify(candidate.label)).join(", ")}: close ${sharing.length === 1 ? "that workspace" : "those workspaces"} first`);
-    // the folder the label names must still be a linked checkout of that repository, not one moved away or replaced by another
-    const now = await repositoryOf(facts.checkout_path).catch(() => null);
-    let gitId: string | null = null;
-    for (const pane of shown.panes.filter((candidate) => candidate.workspace_id === workspaceId)) {
-      gitId = labeledWorktree((await terminal(pane.pane_id)).labels)?.gitId ?? null;
-      if (gitId) break;
-    }
-    gitId ??= gitIds.get(workspaceId) ?? null;
-    if (params["expected_git_id"] !== undefined && (!now || params["expected_git_id"] !== gitDirIdentity(now.git_dir))) {
-      throw new AdapterError("worktree_target_changed", "The confirmed checkout was replaced");
-    }
-    if (!now || now.repo_key !== facts.repo_key || now.checkout !== facts.checkout_path || now.checkout === now.repo_root || (gitId !== null && gitDirIdentity(now.git_dir) !== gitId)) {
-      throw new AdapterError("worktree_not_found", `${facts.checkout_path} is no longer a worktree of ${facts.repo_name}`);
-    }
-    const force = params["force"] === true;
-    // git refuses a checkout with changes before it deletes anything: the workspace stays open then
-    const removed = await git(facts.repo_root, ["worktree", "remove", ...(force ? ["--force"] : []), "--", facts.checkout_path]);
-    if (!removed.ok) throw new AdapterError(/contains modified or untracked files/u.test(removed.stderr) ? "dirty_worktree_requires_force" : "worktree_remove_failed", removed.stderr || `git could not remove ${facts.checkout_path}`);
-    await layouts.end(shown.panes.filter((pane) => pane.workspace_id === workspaceId).map((pane) => pane.pane_id));
-    return { type: "worktree_removed", workspace_id: workspaceId, path: facts.checkout_path, forced: force };
-  });
+    const initial = await ownRead();
+    const initialWorkspace = initial.shown.workspaces.find((candidate) => candidate.workspace_id === workspaceId);
+    if (!initialWorkspace) throw new AdapterError("workspace_not_found", `workspace ${workspaceId} not found`);
+    const initialFacts = initialWorkspace.worktree;
+    if (!initialFacts?.is_linked_worktree) throw new AdapterError("not_linked_worktree", `workspace ${workspaceId} is not a linked worktree`);
+    return oneAtATimeFor(initialFacts.repo_key, async (waited) => {
+      const { shown, terminals, gitIds, started } = waited ? await ownRead() : initial;
+      const workspace = shown.workspaces.find((candidate) => candidate.workspace_id === workspaceId);
+      if (!workspace) throw new AdapterError("workspace_not_found", `workspace ${workspaceId} not found`);
+      const facts = workspace.worktree;
+      if (!facts?.is_linked_worktree) throw new AdapterError("not_linked_worktree", `workspace ${workspaceId} is not a linked worktree`);
+      if ((params["expected_checkout"] !== undefined && params["expected_checkout"] !== facts.checkout_path)
+        || (params["expected_repo"] !== undefined && params["expected_repo"] !== facts.repo_key)) {
+        throw new AdapterError("worktree_target_changed", "The workspace no longer names the confirmed checkout");
+      }
+      // only this workspace closes with the checkout: another one open on it, or with a terminal in it
+      // (started there or gone there since), would be left in a deleted folder
+      const inCheckout = (folder: string | null | undefined): boolean => {
+        if (!folder) return false;
+        // git names the checkout by its real path; a terminal may have started through a link to it
+        const below = relative(facts.checkout_path, realPath(folder));
+        return below === "" || (below !== ".." && !below.startsWith(`..${sep}`) && !isAbsolute(below));
+      };
+      const sharing = shown.workspaces.filter((candidate) => candidate.workspace_id !== workspaceId && (candidate.worktree?.checkout_path === facts.checkout_path
+        || shown.panes.some((pane) => pane.workspace_id === candidate.workspace_id && (inCheckout(pane.cwd) || inCheckout(started.get(pane.pane_id))))));
+      if (sharing.length > 0) throw new AdapterError("worktree_in_use", `${facts.checkout_path} is also open in ${sharing.map((candidate) => JSON.stringify(candidate.label)).join(", ")}: close ${sharing.length === 1 ? "that workspace" : "those workspaces"} first`);
+      // Reuse `terminals` from `ownRead()` for gitId lookup while running live rev-parse (`checkoutFactsOf`) in parallel.
+      const listed = new Map(terminals.map((entry) => [entry.address, entry]));
+      const workspacePanes = shown.panes.filter((candidate) => candidate.workspace_id === workspaceId);
+      const readGitId = async (): Promise<string | null> => {
+        for (const pane of workspacePanes) {
+          const entry = listed.get(pane.pane_id);
+          const labels = entry ? entry.labels : (await terminal(pane.pane_id)).labels;
+          const id = labeledWorktree(labels)?.gitId ?? null;
+          if (id) return id;
+        }
+        return gitIds.get(workspaceId) ?? null;
+      };
+      // the folder the label names must still be a linked checkout of that repository, not one moved away or replaced by another
+      const [now, gitId] = await Promise.all([
+        checkoutFactsOf(facts.checkout_path).catch(() => null),
+        readGitId(),
+      ]);
+      const nowGitId = now ? gitDirIdentity(now.git_dir) : null;
+      if (params["expected_git_id"] !== undefined && (!now || params["expected_git_id"] !== nowGitId)) {
+        throw new AdapterError("worktree_target_changed", "The confirmed checkout was replaced");
+      }
+      if (!now || now.facts.repo_key !== facts.repo_key || now.facts.checkout_path !== facts.checkout_path || !now.facts.is_linked_worktree || (gitId !== null && nowGitId !== gitId)) {
+        throw new AdapterError("worktree_not_found", `${facts.checkout_path} is no longer a worktree of ${facts.repo_name}`);
+      }
+      const force = params["force"] === true;
+      const locked = existsSync(join(now.git_dir, "locked"));
+      const hasSubmodules = existsSync(join(facts.checkout_path, ".gitmodules")) || existsSync(join(now.git_dir, "modules"));
+      let useGitRemove = locked || hasSubmodules;
+      if (!useGitRemove && !force) {
+        // Check cleanliness before moving anything: a dirty worktree leaves the workspace open.
+        const status = await git(facts.checkout_path, ["status", "--porcelain"], { optionalLocks: true });
+        if (!status.ok) {
+          useGitRemove = true;
+        } else if (status.stdout !== "") {
+          throw new AdapterError("dirty_worktree_requires_force", `fatal: '${facts.checkout_path}' contains modified or untracked files, use --force to delete it`);
+        }
+      }
+      if (!useGitRemove) {
+        // Targeted fast path: verify `now.git_dir` sits directly under `<repo_key>/worktrees/`,
+        // atomically rename the checkout to a sibling hidden trash path (~0.2ms so existsSync === false),
+        // remove ONLY this worktree's admin entry (never pruning unrelated worktrees), verify removal,
+        // and unlink the trash directory asynchronously in the background.
+        const worktreesAdminParent = realPath(join(facts.repo_key, "worktrees"));
+        const targetAdminDir = realPath(now.git_dir);
+        const isScopedAdminDir = dirname(targetAdminDir) === worktreesAdminParent && targetAdminDir !== worktreesAdminParent;
+        if (isScopedAdminDir) {
+          const trash = join(dirname(facts.checkout_path), `.ovis-trash-${process.pid}-${crypto.randomUUID()}`);
+          const renamed = await rename(facts.checkout_path, trash).then(() => true, () => false);
+          if (renamed) {
+            try {
+              await rm(targetAdminDir, { recursive: true, force: false });
+              if (existsSync(targetAdminDir)) throw new Error(`worktree metadata still present at ${targetAdminDir}`);
+            } catch (error) {
+              await rename(trash, facts.checkout_path).catch(() => {});
+              const detail = error instanceof Error ? error.message : String(error);
+              throw new AdapterError("worktree_remove_failed", `git could not remove metadata for ${facts.checkout_path}: ${detail}`);
+            }
+            void rm(trash, { recursive: true, force: true }).catch(() => {});
+          } else {
+            useGitRemove = true;
+          }
+        } else {
+          useGitRemove = true;
+        }
+      }
+      if (useGitRemove) {
+        // git refuses a checkout with changes or locks before it deletes anything: the workspace stays open then
+        const removed = await git(facts.repo_root, ["worktree", "remove", ...(force ? ["--force"] : []), "--", facts.checkout_path]);
+        if (!removed.ok) throw new AdapterError(/contains modified or untracked files/u.test(removed.stderr) ? "dirty_worktree_requires_force" : "worktree_remove_failed", removed.stderr || `git could not remove ${facts.checkout_path}`);
+      }
+      invalidateRepositoryCache(facts.repo_key);
+      await layouts.end(workspacePanes.map((pane) => pane.pane_id));
+      return { type: "worktree_removed", workspace_id: workspaceId, path: facts.checkout_path, forced: force };
+    });
+  };
 
   methods["worktree.create_checked"] = methods["worktree.create"];
   methods["worktree.remove_checked"] = methods["worktree.remove"];
+  const STRUCTURAL_WRITES = new Set([
+    "workspace.create", "tab.create", "pane.close", "tab.close", "workspace.close",
+    "workspace.rename", "tab.rename", "pane.rename", "pane.split", "layout.set_split_ratio",
+    "pane.resize", "pane.swap", "pane.zoom", "tab.move", "workspace.move", "pane.move",
+    "worktree.create", "worktree.create_checked", "worktree.open", "worktree.remove", "worktree.remove_checked",
+  ]);
+  const INPUT_WRITES = new Set(["pane.send_text", "pane.send_keys", "agent.prompt", "agent.start"]);
   return async (request) => {
     const method = methods[request.method];
     // git runs here, and another machine's checkouts are there
     if (options.otherMachine && request.method.startsWith("worktree.")) return { error: { code: "unsupported", message: "worktrees open only on the PC that runs Ovis" } };
     if (!method) return { error: { code: "unsupported", message: `${request.method} is not available on herdr-core` } };
+    const isStructural = STRUCTURAL_WRITES.has(request.method);
+    const isWrite = isStructural || INPUT_WRITES.has(request.method);
     try {
       return { result: await method(request.params, request.handOff ?? UNNAMED, request.beforeWrite) };
     } catch (error) {
@@ -988,6 +1134,8 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
       // what failed is the server's own business: its log has it, the caller a plain reason
       console.error(`herdr-core adapter: ${request.method} failed:`, error);
       return { error: { code: "internal", message: `herdr-core could not answer ${request.method}` } };
+    } finally {
+      if (isWrite) invalidatePlaces(isStructural);
     }
   };
 }

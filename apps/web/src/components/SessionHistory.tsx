@@ -15,6 +15,7 @@ import { useLocale, useT } from "../lib/i18n.ts";
 import { useMachineApi, useMachineId } from "../lib/machineContext.tsx";
 import { claudeResumeRequest, inFlightGuard, paneShowingRow, recentlyResumedPane, resumeTabRequest, rowKey, rowStore, sessionHistoryAgent, sessionHistorySourcePane, sessionRowTime, standingResume, type RecentResume } from "../lib/sessionHistory.ts";
 import { readSessionHistory } from "../lib/sessionHistoryRetry.ts";
+import { focusInOtherModal, nativeModalOver } from "../lib/useFocusTrap.ts";
 import { Button } from "./ui/Button.tsx";
 import { cn } from "./ui/cn.ts";
 import { UiDialog, UiDialogBody, UiDialogFooter, UiDialogHeader, UiDialogTitle } from "./ui/Dialog.tsx";
@@ -78,6 +79,7 @@ export function SessionHistory({ workspace, machineName, panes, agent: firstAgen
   }, []);
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
+      if (nativeModalOver(surface.current) || focusInOtherModal(surface.current)) return;
       const again = refocus.current;
       refocus.current = null;
       const row = again === null ? null : list.current?.querySelector<HTMLElement>(`[data-session-id="${CSS.escape(again)}"] button:not(:disabled)`);

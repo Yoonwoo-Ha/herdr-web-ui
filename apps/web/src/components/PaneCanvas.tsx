@@ -29,6 +29,7 @@ import type { RenameRequest } from "../lib/useRenameRequest.ts";
 import { paneLifetimes } from "../lib/paneLifetime.ts";
 import { usePaneLocked } from "../lib/paneLocks.ts";
 import { sidebarPinKey } from "../lib/sidebarPins.ts";
+import { optimisticRoster, useOptimisticSnapshot } from "../lib/optimisticRoster.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { displayPaneTitle } from "./SidebarParts.tsx";
 import { RowMenu, type RowMenuItem } from "./RowMenu.tsx";
@@ -213,7 +214,8 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
   const [bringing, setBringing] = useState<{ target: HerdrPane; anchor: HTMLElement; point?: { x: number; y: number } | undefined } | null>(null);
   const [closingTab, setClosingTab] = useState<HerdrTab | null>(null);
   const store = useRosterStore();
-  snapshot = useRosterSnapshot(machineId, snapshot, menu !== null || bringing !== null || closingTab !== null);
+  const rawSnapshot = useRosterSnapshot(machineId, snapshot, menu !== null || bringing !== null || closingTab !== null);
+  snapshot = useOptimisticSnapshot(machineId, rawSnapshot);
   const [closing, setClosing] = useState<HerdrPane | null>(null);
   const [error, setError] = useState<UserError | null>(null);
   const [findOpenPanes, setFindOpenPanes] = useState<ReadonlySet<string>>(() => new Set());
@@ -368,6 +370,13 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
     const tabId = latest.current.tabId;
     const selection = latest.current.selection;
     const made = await api.splitPane(target.pane_id, direction, true);
+    optimisticRoster.injectProvisionalPane(machineId, {
+      workspaceId: target.workspace_id,
+      tabId: target.tab_id,
+      paneId: made.pane_id,
+      cwd: target.cwd ?? null,
+      agent: null,
+    });
     if (alive.current && latest.current.tabId === tabId && latest.current.selection === selection) onSelect(made.pane_id);
   };
   // a close herdr has not yet taken out of the roster, by workspace: until then the roster still counts
@@ -375,21 +384,48 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
   // without asking, or ask herdr for the same pane again; it waits for the roster instead
   const closingIn = useRef(new Map<string, string>());
   useEffect(() => {
-    for (const [workspace, paneId] of closingIn.current) if (!snapshot?.panes.some((item) => item.pane_id === paneId)) closingIn.current.delete(workspace);
-  }, [snapshot]);
-  const closePane = async (target: HerdrPane): Promise<void> => {
+    for (const [workspace, paneId] of closingIn.current) if (!rawSnapshot?.panes.some((item) => item.pane_id === paneId)) closingIn.current.delete(workspace);
+  }, [rawSnapshot]);
+  const closePaneOptimistic = (target: HerdrPane): void => {
+    const tabId = latest.current.tabId;
+    setError(null);
     closingIn.current.set(target.workspace_id, target.pane_id);
-    try { await api.closePane(target.pane_id); } catch (reason) {
-      if (closingIn.current.get(target.workspace_id) === target.pane_id) closingIn.current.delete(target.workspace_id);
-      throw reason;
-    }
+    const handle = optimisticRoster.tombstonePanes(machineId, [target.pane_id]);
+    void api.closePane(target.pane_id).then(
+      () => {
+        handle.commit();
+        if (alive.current) onChanged();
+      },
+      (reason: unknown) => {
+        handle.rollback();
+        if (closingIn.current.get(target.workspace_id) === target.pane_id) closingIn.current.delete(target.workspace_id);
+        if (alive.current && latest.current.tabId === tabId) fail(reason);
+      },
+    );
+  };
+  const closeTabOptimistic = (tab: HerdrTab): void => {
+    const tabId = latest.current.tabId;
+    setError(null);
+    const handle = optimisticRoster.tombstoneTab(machineId, tab.tab_id);
+    const active = document.activeElement;
+    if (!active || active === document.body || canvas.current?.contains(active) || active.closest(".confirm-dialog")) focusWorkspaceListToggle();
+    void api.closeTab(tab.tab_id).then(
+      () => {
+        handle.commit();
+        if (alive.current) onChanged();
+      },
+      (reason: unknown) => {
+        handle.rollback();
+        if (alive.current && latest.current.tabId === tabId) fail(reason);
+      },
+    );
   };
   const requestClose = (pane: HerdrPane): void => {
     const target = store.pane(machineId, pane);
     if (closingIn.current.has(target.workspace_id)) return;
     const inWorkspace = snapshot?.panes.filter((item) => item.workspace_id === target.workspace_id).length ?? 1;
     if (inWorkspace === 1 || target.agent_status === "working" || target.agent_status === "blocked") setClosing(target);
-    else run(() => closePane(target));
+    else closePaneOptimistic(target);
   };
   const zoom = (target: HerdrPane): void => run(async () => {
     const tabId = latest.current.tabId;
@@ -792,14 +828,14 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
     {closingTab && shownClosingTab && <ConfirmDialog title={t("Close tab {name}?", { name: tabLabel(shownClosingTab, t, 1) })}
       body={t("Closes {name}. It is the last tab of {workspace}: the workspace closes with it, and the agents and shells in it stop.", { name: closingTabWhat, workspace: snapshot?.workspaces.find((entry) => entry.workspace_id === shownClosingTab.workspace_id)?.label ?? "" })}
       confirmLabel={t("Close tab")} onClose={() => setClosingTab(null)}
-      onConfirm={async () => {
-        await api.closeTab(closingTab.tab_id); setClosingTab(null); onChanged();
-        const active = document.activeElement;
-        if (!active || active === document.body || canvas.current?.contains(active) || active.closest(".confirm-dialog")) focusWorkspaceListToggle();
+      onConfirm={() => {
+        const target = closingTab;
+        setClosingTab(null);
+        closeTabOptimistic(target);
       }} />}
     {closing && <ConfirmDialog title={t("Close pane {name}?", { name: displayPaneTitle(closing) })}
       body={t("The pane's running processes will stop. Closing its last pane also closes the workspace.")}
-      confirmLabel={t("Close pane")} onClose={() => setClosing(null)} onConfirm={async () => { await closePane(closing); setClosing(null); onChanged(); }} />}
+      confirmLabel={t("Close pane")} onClose={() => setClosing(null)} onConfirm={() => { const target = closing; setClosing(null); closePaneOptimistic(target); }} />}
   </div></PaneFindContext.Provider></PaneSubmitContext.Provider>;
 }
 

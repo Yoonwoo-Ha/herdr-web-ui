@@ -4,6 +4,7 @@ import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import * as api from "./api.ts";
 import { openPage, type Page } from "./page.fixture.ts";
 import { DEFAULT_SETTINGS, type Settings } from "./settings-model.ts";
+import { paneLifetimes } from "./paneLifetime.ts";
 import { usePaneLens, usePaneLensState } from "./usePaneLens.ts";
 import type { PaneView } from "./actions.ts";
 import type { NotificationTarget } from "./notificationTarget.ts";
@@ -85,6 +86,51 @@ describe("usePaneLens pressPane stability", () => {
       expect(prefetch).toHaveBeenCalledTimes(2);
     } finally {
       prefetch.mockRestore();
+    }
+  });
+
+  it("caches ovis:view: reads in memory across pane switches while keeping per-slot lens state", async () => {
+    const getItem = spyOn(paneLifetimes.paneStorage, "getItem");
+    let currentView: PaneView = "terminal";
+    let selectedPaneId: string | null = "w1:p1";
+
+    function Probe({ paneId }: { paneId: string | null }) {
+      const { lens, setLens, viewPicks } = usePaneLensState();
+      const { view } = usePaneLens({
+        settings: { ...DEFAULT_SETTINGS, defaultView: "terminal" },
+        selectedPaneId: paneId,
+        selectedMachineId: "local",
+        selectedPane: paneId ? { pane_id: paneId, terminal_id: "t1", workspace_id: "w1", tab_id: "w1:t1", focused: true, revision: 1, agent: "claude" } as HerdrPane : null,
+        selectedAgent: paneId ? "claude" : null,
+        terminalAttach: true,
+        attachOn: () => true,
+        notificationViewTarget: null,
+        setNotificationViewTarget: noop,
+        lens,
+        setLens,
+        viewPicks,
+        terminalPeek: null,
+        setTerminalPeek: noop,
+      });
+      currentView = view;
+      return null;
+    }
+
+    try {
+      await page.render(createElement(Probe, { paneId: selectedPaneId }));
+      expect(currentView).toBe("terminal");
+      expect(getItem).toHaveBeenCalledTimes(1);
+
+      selectedPaneId = "w1:p2";
+      await page.render(createElement(Probe, { paneId: selectedPaneId }));
+      expect(getItem).toHaveBeenCalledTimes(2);
+
+      // Switching back to w1:p1 hits the in-memory viewStorageCache without touching paneStorage.
+      selectedPaneId = "w1:p1";
+      await page.render(createElement(Probe, { paneId: selectedPaneId }));
+      expect(getItem).toHaveBeenCalledTimes(2);
+    } finally {
+      getItem.mockRestore();
     }
   });
 });

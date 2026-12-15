@@ -1,6 +1,6 @@
 import { useEffect, useRef, type RefObject } from "react";
 import type { TerminalColors } from "./themes.ts";
-import { type FontSettled, loadFontStack, measurableFontStack, monoFaceArrived, openingFontStack, terminalFontStack } from "./fontFamily.ts";
+import { type FontSettled, isFontSettled, loadFontStack, markFontSettled, measurableFontStack, monoFaceArrived, openingFontStack, terminalFontStack } from "./fontFamily.ts";
 import { modalOpen } from "./focus.ts";
 import { addServedFonts } from "./userFonts.ts";
 import { inUse, keepsCoreGrid, takeKeptCoreGrid } from "./paneTerminalShared.ts";
@@ -83,8 +83,15 @@ export function useTerminalRefits(deps: TerminalRefitsDeps): void {
       const pane = paneRef.current;
       if (!pinching && pane && sizesPty() && inUse()) socketRef.current?.resize(pane, term.cols, term.rows, true);
     };
+    if (isFontSettled(fontFamily, terminalFontSize)) {
+      apply();
+      fontSettledRef.current.settle();
+      if (openingFontStack(fontFamily) !== fontFamily) void monoFaceArrived(terminalFontSize).then(apply);
+      return () => { superseded = true; };
+    }
     void addServedFonts(terminalFontFamily).then(() => loadFontStack(fontFamily, terminalFontSize)).then(() => {
       if (superseded) return;
+      markFontSettled(fontFamily, terminalFontSize);
       apply();
       fontSettledRef.current.settle();
       if (openingFontStack(fontFamily) !== fontFamily) void monoFaceArrived(terminalFontSize).then(apply);

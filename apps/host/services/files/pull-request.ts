@@ -5,6 +5,7 @@
  */
 import { PULL_REQUEST_LOG_CHARS, PULL_REQUEST_LOG_LINES, PULL_REQUEST_MAX_COMMENT_CHARS, PULL_REQUEST_MAX_THREADS,
   type PullRequestCheck, type PullRequestCheckLog, type PullRequestCheckState, type PullRequestMergeMethod, type PullRequestThread, type PullRequestView } from "../../../../packages/protocol/pull-request.ts";
+import { fastGitInfo, lruPut } from "./git-fast.ts";
 
 export interface PullRequestOptions {
   gh?: readonly string[];
@@ -160,8 +161,57 @@ function parseJson(stdout: string): Record<string, unknown> {
   try { return record(JSON.parse(stdout)); } catch { throw new PullRequestError("gh_failed", "gh answered something this view cannot read", 502); }
 }
 
-/** GET /api/workspace/pr: the pull request of the branch checked out in `cwd`. */
-export async function pullRequestView(cwd: string, options: PullRequestOptions = {}): Promise<PullRequestView> {
+const PR_CACHE_MAX = 64;
+export const PR_CACHE_FRESH_TTL_MS = 20_000;
+export const PR_CACHE_STALE_TTL_MS = 120_000;
+let prFreshTtlMs = PR_CACHE_FRESH_TTL_MS;
+let prStaleTtlMs = PR_CACHE_STALE_TTL_MS;
+
+interface CachedPullRequest {
+  readonly view: PullRequestView;
+  readonly repoKey: string;
+  readonly cachedAt: number;
+}
+
+const prCache = new Map<string, CachedPullRequest>();
+const prInFlight = new Map<string, { readonly repoKey: string; readonly promise: Promise<PullRequestView> }>();
+const prRepoGeneration = new Map<string, number>();
+
+export function clearPullRequestCache(): void {
+  prCache.clear();
+  prInFlight.clear();
+  prRepoGeneration.clear();
+}
+
+export function setPullRequestCacheTtl(freshMs = PR_CACHE_FRESH_TTL_MS, staleMs = PR_CACHE_STALE_TTL_MS): void {
+  prFreshTtlMs = freshMs;
+  prStaleTtlMs = staleMs;
+}
+
+function pullRequestCacheIdentity(cwd: string, options: PullRequestOptions): { key: string; repoKey: string } {
+  const ghKey = options.gh ? options.gh.join("\0") : "";
+  const git = fastGitInfo(cwd);
+  if (git !== null) {
+    const repoKey = git.commonDir;
+    return {
+      key: `${ghKey}\0${repoKey}\0${git.repository.branch ?? ""}\0${git.repository.head ?? ""}`,
+      repoKey,
+    };
+  }
+  return { key: `${ghKey}\0${cwd}`, repoKey: cwd };
+}
+
+function invalidatePullRequestRepo(repoKey: string): void {
+  prRepoGeneration.set(repoKey, (prRepoGeneration.get(repoKey) ?? 0) + 1);
+  for (const [key, entry] of prCache) {
+    if (entry.repoKey === repoKey) prCache.delete(key);
+  }
+  for (const [key, entry] of prInFlight) {
+    if (entry.repoKey === repoKey) prInFlight.delete(key);
+  }
+}
+
+async function fetchPullRequestView(cwd: string, options: PullRequestOptions): Promise<PullRequestView> {
   const viewed = await runGh(cwd, ["pr", "view", "--json", PR_FIELDS], options);
   if (viewed.code !== 0) throw failure(viewed.stderr, "gh could not read this branch's pull request");
   const pr = parseJson(viewed.stdout);
@@ -209,6 +259,49 @@ export async function pullRequestView(cwd: string, options: PullRequestOptions =
     threads: threads.slice(0, PULL_REQUEST_MAX_THREADS),
     threads_truncated: more || threads.length > PULL_REQUEST_MAX_THREADS,
   };
+}
+
+function startPullRequestFetch(key: string, repoKey: string, cwd: string, options: PullRequestOptions): Promise<PullRequestView> {
+  const running = prInFlight.get(key);
+  if (running !== undefined) return running.promise;
+  const gen = prRepoGeneration.get(repoKey) ?? 0;
+  const entry = {
+    repoKey,
+    promise: fetchPullRequestView(cwd, options).then((view) => {
+      if ((prRepoGeneration.get(repoKey) ?? 0) === gen && (prFreshTtlMs > 0 || prStaleTtlMs > 0)) {
+        lruPut(prCache, key, { view, repoKey, cachedAt: Date.now() }, PR_CACHE_MAX);
+      }
+      return view;
+    }).finally(() => {
+      if (prInFlight.get(key) === entry) prInFlight.delete(key);
+    }),
+  };
+  prInFlight.set(key, entry);
+  return entry.promise;
+}
+
+/** GET /api/workspace/pr: the pull request of the branch checked out in `cwd`. */
+export async function pullRequestView(cwd: string, options: PullRequestOptions = {}): Promise<PullRequestView> {
+  const { key, repoKey } = pullRequestCacheIdentity(cwd, options);
+  const now = Date.now();
+  const cached = prCache.get(key);
+  if (cached !== undefined) {
+    const age = now - cached.cachedAt;
+    if (age < prFreshTtlMs) {
+      lruPut(prCache, key, cached, PR_CACHE_MAX);
+      return cached.view;
+    }
+    if (age < prStaleTtlMs) {
+      lruPut(prCache, key, cached, PR_CACHE_MAX);
+      // Stale-while-revalidate: answer immediately and refresh once in the background.
+      if (!prInFlight.has(key)) {
+        void startPullRequestFetch(key, repoKey, cwd, options).catch(() => {});
+      }
+      return cached.view;
+    }
+    prCache.delete(key);
+  }
+  return startPullRequestFetch(key, repoKey, cwd, options);
 }
 
 /** GitHub's log line prefix: an ISO time, then a space */
@@ -265,4 +358,5 @@ export async function mergePullRequest(cwd: string, input: MergeInput, options: 
   if (record(record(parseJson(queued.stdout)["data"])["repository"])["mergeQueue"] != null) throw new PullRequestError("merge_queue", "This base branch merges through a merge queue; merge it on GitHub", 409);
   const run = await runGh(cwd, ["pr", "merge", String(input.number), `--${input.method}`, "--match-head-commit", input.head_oid], options);
   if (run.code !== 0) throw new PullRequestError("merge_refused", firstLine(run.stderr) || "GitHub did not merge the pull request", 409);
+  invalidatePullRequestRepo(pullRequestCacheIdentity(cwd, options).repoKey);
 }

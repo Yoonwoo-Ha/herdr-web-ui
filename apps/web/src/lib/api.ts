@@ -285,7 +285,7 @@ async function readPaneConversation(paneId: string, machineId: string, page: Con
   if (plain !== undefined) lastNewestRead.set(plain, read);
   const known = polled ? currentAnswer(url, pane) : undefined;
   const { response, body } = await withChatReadDeadline(async (signal) => {
-    const response = await host.panes.readPage(url, { signal, historyId: page.history_id, etag: page.fresh ? undefined : known?.etag });
+    const response = await host.panes.readPage(url, { signal, historyId: page.history_id, etag: known?.etag });
     const received = performance.now(), receivedWall = Date.now();
     if (response.status === 304 && known) {
       observeWaitingClock(waitingKey(machineId, paneId), response.headers.get("x-server-time"), received, receivedWall, true);
@@ -310,11 +310,11 @@ async function readPaneConversation(paneId: string, machineId: string, page: Con
   if (page.signal?.aborted) throw page.signal.reason ?? new DOMException("The read was cancelled.", "AbortError");
   if (codex !== currentCodexTarget(paneId, machineId)) throw new DOMException("The Codex conversation changed.", "AbortError");
   if (sessionNow(pane) !== session) return polled && !retried ? readPaneConversation(paneId, machineId, { prompts: page.prompts, fresh: true, signal: page.signal }, true) : body;
-  if (polled && !ownsUrl) return body;
+  if (polled && !ownsUrl) return response.status === 304 && page.fresh ? { ...body } : body;
   if (response.status === 304 && known) {
     conversationAnswers.delete(url);
     conversationAnswers.set(url, known);
-    return body;
+    return page.fresh ? { ...known.body } : body;
   }
   const etag = response.headers.get("etag");
   if (!polled || body.recovery === "waiting") return body;

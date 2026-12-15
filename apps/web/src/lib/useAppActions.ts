@@ -20,6 +20,7 @@ import { selectionStill } from "./selectionMark.ts";
 import { lensOwner, type usePaneLens, type usePaneViewPicks } from "./usePaneLens.ts";
 import { appCounted, closeFromPaneMenu, type AppCountingState } from "./appCounting.ts";
 import { catchTypeAhead } from "./typeAhead.ts";
+import { optimisticRoster } from "./optimisticRoster.ts";
 import type { appLayoutOf } from "./machineContext.tsx";
 import type { useSettings } from "./settings.ts";
 import type { usePaneLocked } from "./paneLocks.ts";
@@ -230,7 +231,19 @@ export function useAppActions({
           ahead?.drop();
           throw reason;
         }
-        afterTabCreate(() => !machinesRef.current.find((machine) => machine.id === found.machineId)?.snapshot?.panes.some((pane) => pane.pane_id === created.pane_id));
+        const alreadyInRoster = machinesRef.current.find((machine) => machine.id === found.machineId)?.snapshot?.panes.some((pane) => pane.pane_id === created.pane_id) === true;
+        if (!alreadyInRoster) {
+          optimisticRoster.injectProvisionalTab(found.machineId, {
+            workspaceId: found.workspace.workspace_id,
+            paneId: created.pane_id,
+            tabId: (created as { tab_id?: string }).tab_id,
+            label: null,
+            cwd: found.cwd,
+            agent: null,
+          });
+        }
+        afterTabCreate(() => optimisticRoster.isProvisionalPane(found.machineId, created.pane_id)
+          || !machinesRef.current.find((machine) => machine.id === found.machineId)?.snapshot?.panes.some((pane) => pane.pane_id === created.pane_id));
         const still = selectionStill(asked, selectionRef.current);
         ahead?.handTo(found.machineId, created.pane_id, still);
         if (still) selectTargetRef.current(found.machineId, created.pane_id);

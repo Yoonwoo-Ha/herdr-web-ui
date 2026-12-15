@@ -20,7 +20,7 @@
  * terminal the same browser can already type `git diff` into.
  */
 
-import { closeSync, constants, lstatSync, openSync, readSync } from "node:fs";
+import { closeSync, constants, lstatSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { lstat, open, readlink, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -28,6 +28,7 @@ import type { RepoBranchComparison, RepoDiffFile, RepoDiffFileList, RepoDiffFile
 import { gitEnvironment as buildGitEnvironment } from "../../../../packages/hc/worktrees.ts";
 import { jsonResponse } from "../../platform/http.ts";
 import { errorResponse } from "../../herdr/worded-errors.ts";
+import { fastGitInfo, gitIndexStamp, gitRefsStamp, lruPut, type FastGitInfo } from "./git-fast.ts";
 
 export const REPO_DIFF_MAX_FILES = 2_000;
 export const REPO_DIFF_MAX_LIST_BYTES = 2 * 1024 * 1024;
@@ -130,6 +131,7 @@ export async function runGit(context: Context, cwd: string, args: string[], maxB
 }
 
 const TRAILING_EOL = process.platform === "win32" ? /\r?\n$/ : /\n$/;
+const LINE_BREAK = process.platform === "win32" ? /\r?\n/ : "\n";
 
 async function resolveRoot(context: Context, cwd: string): Promise<string> {
   const top = await runGit(context, cwd, ["rev-parse", "--show-toplevel"], 16 * 1024);
@@ -138,15 +140,42 @@ async function resolveRoot(context: Context, cwd: string): Promise<string> {
   return root;
 }
 
+function readUnbornBranch(gitDir: string): string | null {
+  try {
+    const head = readFileSync(join(gitDir, "HEAD"), "utf8").trim();
+    if (head.startsWith("ref:")) {
+      const refName = head.slice(4).trim();
+      return refName.startsWith("refs/heads/") ? refName.slice("refs/heads/".length) : null;
+    }
+  } catch {}
+  return null;
+}
+
 export async function repositoryOf(context: Context, cwd: string): Promise<RepoDiffRepository> {
-  const root = await resolveRoot(context, cwd);
-  const [branch, head] = await Promise.all([
-    runGit(context, root, ["symbolic-ref", "--quiet", "--short", "HEAD"], 16 * 1024),
-    runGit(context, root, ["rev-parse", "--quiet", "--verify", "HEAD^{commit}"], 1024),
-  ]);
-  const oid = head.code === 0 ? head.stdout.trim() : "";
-  const name = branch.code === 0 ? branch.stdout.replace(TRAILING_EOL, "") : "";
-  return { root, branch: name === "" ? null : name, head: oid === "" ? null : oid, detached: name === "" && oid !== "", unborn: oid === "" };
+  if (context.git === "git") {
+    const fast = fastGitInfo(cwd);
+    if (fast !== null) return fast.repository;
+  }
+  const parsed = await runGit(context, cwd, ["rev-parse", "--show-toplevel", "--absolute-git-dir", "HEAD", "--symbolic-full-name", "HEAD"], 32 * 1024);
+  const raw = parsed.stdout.replace(TRAILING_EOL, "");
+  const lines = raw === "" ? [] : raw.split(LINE_BREAK);
+  const root = lines[0] ?? "";
+  if (root === "") throw new RepoDiffError("not_a_repository", "that folder is not inside a git working tree", 409);
+  const gitDir = lines[1] ?? "";
+  const maybeOid = lines[2]?.trim() ?? "";
+  if (parsed.code === 0 && lines.length >= 4 && OID.test(maybeOid)) {
+    const sym = lines[3] ?? "";
+    const branch = sym.startsWith("refs/heads/") ? sym.slice("refs/heads/".length) : null;
+    return { root, branch, head: maybeOid, detached: branch === null, unborn: false };
+  }
+  // Unborn HEAD (no commits yet): `rev-parse` still printed root & git-dir before failing on HEAD.
+  let branch = gitDir !== "" ? readUnbornBranch(gitDir) : null;
+  if (branch === null) {
+    const sym = await runGit(context, root, ["symbolic-ref", "--quiet", "--short", "HEAD"], 16 * 1024);
+    const name = sym.code === 0 ? sym.stdout.replace(TRAILING_EOL, "") : "";
+    branch = name === "" ? null : name;
+  }
+  return { root, branch, head: null, detached: false, unborn: true };
 }
 
 const REVISION = /^[A-Za-z0-9][A-Za-z0-9._/~^@{}-]{0,199}$/;
@@ -173,12 +202,16 @@ export async function checkRevision(context: Context, root: string, name: string
   throw new RepoDiffError("invalid_revision", `${name} must name one commit: a hash, a branch, a tag or an expression such as HEAD~1`, 400);
 }
 
-export async function resolveRevision(context: Context, root: string, name: string, value: string): Promise<string> {
-  await checkRevision(context, root, name, value);
+async function resolveCheckedRevision(context: Context, root: string, name: string, value: string): Promise<string> {
   const parsed = await runGit(context, root, ["rev-parse", "--quiet", "--verify", "--end-of-options", `${value}^{commit}`], 1024);
   const oid = parsed.stdout.trim();
   if (parsed.code !== 0 || !OID.test(oid)) throw new RepoDiffError("revision_not_found", `${name} names no commit in this repository`, 404);
   return oid;
+}
+
+export async function resolveRevision(context: Context, root: string, name: string, value: string): Promise<string> {
+  await checkRevision(context, root, name, value);
+  return resolveCheckedRevision(context, root, name, value);
 }
 
 /** A commit scope's base: one commit, or the empty tree of this repository's format, which a root commit is read against. */
@@ -234,6 +267,10 @@ function repositoryPath(name: string, value: string): string {
 
 interface Comparison { scope: RepoDiffScope; base: string | null; head: string | null; comparison: RepoBranchComparison | null; args: string[] }
 
+type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
+const settle = <T>(promise: Promise<T>): Promise<Settled<T>> =>
+  promise.then((value) => ({ ok: true as const, value }), (error: unknown) => ({ ok: false as const, error }));
+
 async function comparisonOf(context: Context, repository: RepoDiffRepository, params: URLSearchParams, kind: "files" | "file"): Promise<Comparison> {
   const scope = scopeOf(params.get("scope"));
   const base = params.get("base");
@@ -247,7 +284,11 @@ async function comparisonOf(context: Context, repository: RepoDiffRepository, pa
   const root = repository.root;
   if (scope === "commit") {
     if (base === null) throw new RepoDiffError("invalid_revision", "scope=commit needs a base revision", 400);
-    const [from, to] = await Promise.all([resolveBase(context, root, base), resolveRevision(context, root, "head", head ?? "HEAD")]);
+    const headRev = head ?? "HEAD";
+    const [from, to] = await Promise.all([
+      resolveBase(context, root, base),
+      headRev === "HEAD" && repository.head !== null ? Promise.resolve(repository.head) : resolveRevision(context, root, "head", headRev),
+    ]);
     return { scope, base: from, head: to, comparison: null, args: [from, to] };
   }
   if (head !== null) throw new RepoDiffError("invalid_revision", "scope=branch compares the working tree; head applies to scope=commit only", 400);
@@ -259,7 +300,13 @@ async function comparisonOf(context: Context, repository: RepoDiffRepository, pa
     }
     // HEAD is proven above; the base is a commit of this repository (not a tag object's id), and the
     // ids are immutable, so their merge base is too: one that differs was never this repository's answer
-    if (await resolveRevision(context, root, "base", identity.base_oid) !== identity.base_oid || await mergeBaseOf(context, root, identity.base_oid, identity.head_oid) !== identity.merge_base_oid) {
+    const [baseCheck, mergeCheck] = await Promise.all([
+      settle(resolveRevision(context, root, "base", identity.base_oid)),
+      settle(mergeBaseOf(context, root, identity.base_oid, identity.head_oid)),
+    ]);
+    if (!baseCheck.ok) throw baseCheck.error;
+    if (!mergeCheck.ok) throw mergeCheck.error;
+    if (baseCheck.value !== identity.base_oid || mergeCheck.value !== identity.merge_base_oid) {
       throw new RepoDiffError("invalid_comparison", "comparison does not name a merge base of this repository's commits", 400);
     }
     return { scope, base: identity.base_oid, head: identity.head_oid, comparison: identity, args: [identity.merge_base_oid] };
@@ -268,8 +315,14 @@ async function comparisonOf(context: Context, repository: RepoDiffRepository, pa
   if (base === null) throw new RepoDiffError("invalid_revision", "scope=branch needs a base branch or commit", 400);
   await checkRevision(context, root, "base", base);
   if (repository.head === null) throw new RepoDiffError("unborn_head", "the repository has no commit yet, so there is no branch to compare", 409);
-  const from = await resolveRevision(context, root, "base", base);
-  const mergeBase = await mergeBaseOf(context, root, from, repository.head);
+  const [fromResult, mergeResult] = await Promise.all([
+    settle(resolveCheckedRevision(context, root, "base", base)),
+    settle(mergeBaseOf(context, root, `${base}^{commit}`, repository.head)),
+  ]);
+  if (!fromResult.ok) throw fromResult.error;
+  if (!mergeResult.ok) throw mergeResult.error;
+  const from = fromResult.value;
+  const mergeBase = mergeResult.value;
   if (mergeBase === null) throw new RepoDiffError("no_common_ancestor", "base and HEAD share no history; nothing is compared in its place", 409);
   const identity: RepoBranchComparison = { repository_root: root, head_oid: repository.head, base_oid: from, merge_base_oid: mergeBase };
   return { scope, base: from, head: repository.head, comparison: identity, args: [mergeBase] };
@@ -335,49 +388,59 @@ interface Listing { files: RepoDiffFile[]; total: number; complete: boolean }
 
 async function changedFiles(context: Context, root: string, comparison: Comparison, pathspec: string[], limit?: number): Promise<Listing> {
   const tail = [...comparison.args, "--", ...pathspec];
-  const [names, counts, others] = await Promise.all([
-    runGit(context, root, ["diff", ...DIFF_FLAGS, "--raw", "--abbrev=16", "-z", ...tail], context.maxListBytes),
-    runGit(context, root, ["diff", ...DIFF_FLAGS, "--numstat", "-z", ...tail], context.maxListBytes),
+  const [combined, others] = await Promise.all([
+    runGit(context, root, ["diff", ...DIFF_FLAGS, "--raw", "--numstat", "--abbrev=16", "-z", ...tail], context.maxListBytes),
     comparison.scope === "workspace" || comparison.scope === "branch"
       ? runGit(context, root, ["ls-files", "-z", "--others", "--exclude-standard", "--", ...pathspec], context.maxListBytes)
       : Promise.resolve<GitRun>({ code: 0, stdout: "", overflow: false }),
   ]);
-  for (const run of [names, counts, others]) {
+  for (const run of [combined, others]) {
     if (!run.overflow && run.code !== 0) throw new RepoDiffError("git_failed", "git could not compare this repository", 500);
   }
-  const stats = new Map<string, { additions: number | null; deletions: number | null; binary: boolean }>();
-  const numbers = fields(counts.stdout);
-  for (let index = 0; index < numbers.length; index += 1) {
-    const [added, deleted, ...rest] = numbers[index]!.split("\t");
-    if (added === undefined || deleted === undefined) break;
-    let path = rest.join("\t");
-    // a rename: the counts stand alone, then the old and the new name
-    if (path === "") { path = numbers[index + 2] ?? ""; index += 2; }
-    if (path === "") break;
-    const binary = added === "-" || deleted === "-";
-    stats.set(path, { additions: binary ? null : Number(added), deletions: binary ? null : Number(deleted), binary });
-  }
+  const tokens = fields(combined.stdout);
   const found = new Map<string, PendingFile>();
-  const named = fields(names.stdout);
-  for (let index = 0; index < named.length;) {
-    const entry = named[index]!;
+  // `git diff --raw --numstat -z` emits all `--raw` records first (starting with `:`),
+  // followed immediately by all `--numstat` records (`<add>\t<del>\t<path>`).
+  let index = 0;
+  for (; index < tokens.length;) {
+    const entry = tokens[index]!;
+    if (!entry.startsWith(":")) break;
     // `git diff --raw -z`: ":<srcMode> <dstMode> <srcOid> <dstOid> <status>".
     // Keep modes in the tag: staged chmods can have two equal blob IDs.
     const [, , , dstOid, rawStatus] = entry.split(" ");
-    if (!entry.startsWith(":") || dstOid === undefined || rawStatus === undefined) break;
+    if (dstOid === undefined || rawStatus === undefined) break;
     const letter = rawStatus[0] ?? "";
     const status = STATUS[letter];
     const paired = letter === "R" || letter === "C";
-    const path = named[index + (paired ? 2 : 1)];
+    const path = tokens[index + (paired ? 2 : 1)];
     if (status === undefined || path === undefined) break;
-    // a conflict's counts are those of a combined diff, which no one is shown
-    const stat = status === "unmerged" ? undefined : stats.get(path);
-    const file: RepoDiffFile = { path, old_path: paired ? named[index + 1]! : null, status, additions: stat?.additions ?? null, deletions: stat?.deletions ?? null, binary: stat?.binary ?? null };
+    const file: RepoDiffFile = { path, old_path: paired ? tokens[index + 1]! : null, status, additions: null, deletions: null, binary: null };
     // a conflicted file can be named twice; the conflict is what there is to say about it
     if (found.get(path)?.file.status !== "unmerged") {
       found.set(path, { file, gitRevision: entry, worktree: status !== "deleted" && ZERO_OID.test(dstOid) });
     }
     index += paired ? 3 : 2;
+  }
+  const stats = new Map<string, { additions: number | null; deletions: number | null; binary: boolean }>();
+  for (; index < tokens.length; index += 1) {
+    const [added, deleted, ...rest] = tokens[index]!.split("\t");
+    if (added === undefined || deleted === undefined) break;
+    let path = rest.join("\t");
+    // a rename: the counts stand alone, then the old and the new name
+    if (path === "") { path = tokens[index + 2] ?? ""; index += 2; }
+    if (path === "") break;
+    const binary = added === "-" || deleted === "-";
+    stats.set(path, { additions: binary ? null : Number(added), deletions: binary ? null : Number(deleted), binary });
+  }
+  for (const [path, pending] of found) {
+    // a conflict's counts are those of a combined diff, which no one is shown
+    if (pending.file.status === "unmerged") continue;
+    const stat = stats.get(path);
+    if (stat === undefined) continue;
+    found.set(path, {
+      ...pending,
+      file: { ...pending.file, additions: stat.additions, deletions: stat.deletions, binary: stat.binary },
+    });
   }
   for (const path of fields(others.stdout)) {
     if (!found.has(path)) {
@@ -391,20 +454,196 @@ async function changedFiles(context: Context, root: string, comparison: Comparis
   const sorted = [...found.values()].sort((left, right) => (left.file.path < right.file.path ? -1 : left.file.path > right.file.path ? 1 : 0));
   const kept = limit === undefined ? sorted : sorted.slice(0, limit);
   const files: RepoDiffFile[] = [];
-  for (let index = 0; index < kept.length; index += REVISION_CONCURRENCY) {
-    const batch = kept.slice(index, index + REVISION_CONCURRENCY);
+  for (let i = 0; i < kept.length; i += REVISION_CONCURRENCY) {
+    const batch = kept.slice(i, i + REVISION_CONCURRENCY);
     files.push(...await Promise.all(batch.map(async ({ file, gitRevision, worktree }) => ({
       ...file,
       revision: worktree ? `${gitRevision}:wt:${await worktreeRevision(join(root, file.path))}` : gitRevision,
     }))));
   }
-  return { files, total: sorted.length, complete: !names.overflow && !others.overflow };
+  return { files, total: sorted.length, complete: !combined.overflow && !others.overflow };
+}
+
+const REPO_DIFF_CACHE_MAX = 64;
+const WORKTREE_DIFF_TTL_MS = 3_000;
+const STAGED_DIFF_TTL_MS = 5_000;
+const COMMIT_DIFF_TTL_MS = 30_000;
+const REFS_CACHE_TTL_MS = 15_000;
+const MAX_CACHED_WORKTREE_FILES = 256;
+const COARSE_MTIME_GUARD_MS = 50;
+
+interface WorktreeFileStat {
+  readonly path: string;
+  readonly token: string;
+  readonly mtimeMs: number | null;
+}
+
+interface CachedDiffFiles {
+  readonly result: RepoDiffFileList;
+  readonly expiresAt: number;
+  readonly cachedAt: number;
+  readonly indexStamp: string;
+  readonly rootDirStamp: string;
+  readonly rootDirMtimeMs: number | null;
+  readonly refsStamp: string | null;
+  readonly fileStats: readonly WorktreeFileStat[] | null;
+}
+
+interface CachedDiffRefs {
+  readonly result: RepoDiffRefs;
+  readonly expiresAt: number;
+}
+
+const diffFilesCache = new Map<string, CachedDiffFiles>();
+const diffRefsCache = new Map<string, CachedDiffRefs>();
+
+export function clearRepoDiffCache(): void {
+  diffFilesCache.clear();
+  diffRefsCache.clear();
+}
+
+function lstatToken(fullPath: string): { token: string; mtimeMs: number | null } {
+  try {
+    const s = lstatSync(fullPath, { bigint: true });
+    return {
+      token: `${s.dev}:${s.ino}:${s.mode}:${s.nlink}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`,
+      mtimeMs: Number(s.mtimeNs / 1_000_000n),
+    };
+  } catch {
+    return { token: "missing", mtimeMs: null };
+  }
+}
+
+function dirStatToken(fullPath: string): { token: string; mtimeMs: number | null } {
+  try {
+    const s = statSync(fullPath, { bigint: true });
+    return {
+      token: `${s.dev}:${s.ino}:${s.nlink}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`,
+      mtimeMs: Number(s.mtimeNs / 1_000_000n),
+    };
+  } catch {
+    return { token: "missing", mtimeMs: null };
+  }
+}
+
+function captureWorktreeStats(root: string, files: readonly RepoDiffFile[]): WorktreeFileStat[] | null {
+  if (files.length > MAX_CACHED_WORKTREE_FILES) return null;
+  return files.map((file) => {
+    const st = lstatToken(join(root, file.path));
+    return { path: file.path, token: st.token, mtimeMs: st.mtimeMs };
+  });
+}
+
+function worktreeCacheValid(root: string, entry: CachedDiffFiles, indexStamp: string, rootDir: { token: string; mtimeMs: number | null }, refsStamp: string | null): boolean {
+  if (entry.indexStamp !== indexStamp || entry.rootDirStamp !== rootDir.token) return false;
+  if (entry.refsStamp !== refsStamp) return false;
+  if (entry.rootDirMtimeMs !== null && entry.cachedAt - entry.rootDirMtimeMs >= 0 && entry.cachedAt - entry.rootDirMtimeMs < COARSE_MTIME_GUARD_MS) {
+    return false;
+  }
+  if (entry.fileStats === null) return false;
+  for (const item of entry.fileStats) {
+    if (item.mtimeMs !== null && entry.cachedAt - item.mtimeMs >= 0 && entry.cachedAt - item.mtimeMs < COARSE_MTIME_GUARD_MS) {
+      return false;
+    }
+    const current = lstatToken(join(root, item.path));
+    if (current.token !== item.token) return false;
+  }
+  return true;
 }
 
 export async function repoDiffFiles(cwd: string, params: URLSearchParams, options: RepoDiffOptions = {}): Promise<RepoDiffFileList> {
   const context = contextOf(options);
-  const repository = await repositoryOf(context, cwd);
+  const scope = scopeOf(params.get("scope"));
+  const fast: FastGitInfo | null = context.git === "git" ? fastGitInfo(cwd) : null;
+  const repository = fast !== null ? fast.repository : await repositoryOf(context, cwd);
+  const now = Date.now();
+
+  if (fast !== null && scope === "staged" && params.get("base") === null && params.get("head") === null && params.get("comparison") === null) {
+    const indexStamp = gitIndexStamp(fast.gitDir);
+    const cacheKey = JSON.stringify(["staged", repository.root, repository.head, indexStamp, context.maxFiles, context.maxListBytes]);
+    const cached = diffFilesCache.get(cacheKey);
+    if (cached !== undefined && now < cached.expiresAt) {
+      lruPut(diffFilesCache, cacheKey, cached, REPO_DIFF_CACHE_MAX);
+      return cached.result;
+    }
+    const comparison = await comparisonOf(context, repository, params, "files");
+    const listing = await changedFiles(context, repository.root, comparison, [], context.maxFiles);
+    const result: RepoDiffFileList = {
+      repository, scope: comparison.scope, base: comparison.base, head: comparison.head, comparison: comparison.comparison,
+      files: listing.files, total: listing.complete ? listing.total : null,
+      truncated: !listing.complete || listing.total > context.maxFiles,
+      limits: { max_files: context.maxFiles, max_list_bytes: context.maxListBytes },
+    };
+    if (gitIndexStamp(fast.gitDir) === indexStamp) {
+      lruPut(diffFilesCache, cacheKey, {
+        result, expiresAt: Date.now() + STAGED_DIFF_TTL_MS, cachedAt: Date.now(),
+        indexStamp, rootDirStamp: "", rootDirMtimeMs: null, refsStamp: null, fileStats: null,
+      }, REPO_DIFF_CACHE_MAX);
+    }
+    return result;
+  }
+
+  if (fast !== null && (scope === "workspace" || scope === "branch") && params.get("comparison") === null) {
+    const baseParam = params.get("base");
+    const headParam = params.get("head");
+    const validParams = scope === "workspace" ? (baseParam === null && headParam === null) : (baseParam !== null && headParam === null);
+    if (validParams) {
+      const indexStamp = gitIndexStamp(fast.gitDir);
+      const rootDir = dirStatToken(repository.root);
+      const refsStamp = scope === "branch" ? gitRefsStamp(fast.gitDir, fast.commonDir, now) : "";
+      const cacheKey = JSON.stringify([scope, repository.root, repository.head, baseParam ?? "", context.maxFiles, context.maxListBytes]);
+      const cached = refsStamp !== null ? diffFilesCache.get(cacheKey) : undefined;
+      if (cached !== undefined && now < cached.expiresAt && worktreeCacheValid(repository.root, cached, indexStamp, rootDir, refsStamp)) {
+        lruPut(diffFilesCache, cacheKey, cached, REPO_DIFF_CACHE_MAX);
+        return cached.result;
+      }
+      const comparison = await comparisonOf(context, repository, params, "files");
+      const listing = await changedFiles(context, repository.root, comparison, [], context.maxFiles);
+      const result: RepoDiffFileList = {
+        repository, scope: comparison.scope, base: comparison.base, head: comparison.head, comparison: comparison.comparison,
+        files: listing.files, total: listing.complete ? listing.total : null,
+        truncated: !listing.complete || listing.total > context.maxFiles,
+        limits: { max_files: context.maxFiles, max_list_bytes: context.maxListBytes },
+      };
+      if (refsStamp !== null) {
+        const fileStats = captureWorktreeStats(repository.root, listing.files);
+        const afterIndex = gitIndexStamp(fast.gitDir);
+        const afterDir = dirStatToken(repository.root);
+        const afterRefs = scope === "branch" ? gitRefsStamp(fast.gitDir, fast.commonDir) : "";
+        if (fileStats !== null && afterIndex === indexStamp && afterDir.token === rootDir.token && afterRefs === refsStamp) {
+          const cachedAt = Date.now();
+          lruPut(diffFilesCache, cacheKey, {
+            result, expiresAt: cachedAt + WORKTREE_DIFF_TTL_MS, cachedAt,
+            indexStamp, rootDirStamp: rootDir.token, rootDirMtimeMs: rootDir.mtimeMs, refsStamp, fileStats,
+          }, REPO_DIFF_CACHE_MAX);
+        }
+      }
+      return result;
+    }
+  }
+
   const comparison = await comparisonOf(context, repository, params, "files");
+  if (fast !== null && comparison.scope === "commit") {
+    const cacheKey = JSON.stringify(["commit", repository.root, comparison.base, comparison.head, context.maxFiles, context.maxListBytes]);
+    const cached = diffFilesCache.get(cacheKey);
+    if (cached !== undefined && now < cached.expiresAt) {
+      lruPut(diffFilesCache, cacheKey, cached, REPO_DIFF_CACHE_MAX);
+      return { ...cached.result, repository };
+    }
+    const listing = await changedFiles(context, repository.root, comparison, [], context.maxFiles);
+    const result: RepoDiffFileList = {
+      repository, scope: comparison.scope, base: comparison.base, head: comparison.head, comparison: comparison.comparison,
+      files: listing.files, total: listing.complete ? listing.total : null,
+      truncated: !listing.complete || listing.total > context.maxFiles,
+      limits: { max_files: context.maxFiles, max_list_bytes: context.maxListBytes },
+    };
+    lruPut(diffFilesCache, cacheKey, {
+      result, expiresAt: Date.now() + COMMIT_DIFF_TTL_MS, cachedAt: Date.now(),
+      indexStamp: "", rootDirStamp: "", rootDirMtimeMs: null, refsStamp: null, fileStats: null,
+    }, REPO_DIFF_CACHE_MAX);
+    return result;
+  }
+
   const listing = await changedFiles(context, repository.root, comparison, [], context.maxFiles);
   return {
     repository,
@@ -533,7 +772,20 @@ export async function repoDiffFile(cwd: string, params: URLSearchParams, options
  */
 export async function repoDiffRefs(cwd: string, options: RepoDiffOptions = {}): Promise<RepoDiffRefs> {
   const context = contextOf(options);
-  const repository = await repositoryOf(context, cwd);
+  const fast = context.git === "git" ? fastGitInfo(cwd) : null;
+  const repository = fast !== null ? fast.repository : await repositoryOf(context, cwd);
+  const now = Date.now();
+  const refsStamp = fast !== null ? gitRefsStamp(fast.gitDir, fast.commonDir, now) : null;
+  const cacheKey = refsStamp !== null
+    ? JSON.stringify([repository.root, refsStamp, context.maxRefs, context.maxListBytes])
+    : null;
+  if (cacheKey !== null) {
+    const cached = diffRefsCache.get(cacheKey);
+    if (cached !== undefined && now < cached.expiresAt) {
+      lruPut(diffRefsCache, cacheKey, cached, REPO_DIFF_CACHE_MAX);
+      return cached.result;
+    }
+  }
   const run = await runGit(context, repository.root, ["for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)", "--sort=refname", "--", "refs/heads/", "refs/remotes/"], context.maxListBytes);
   if (!run.overflow && run.code !== 0) throw new RepoDiffError("git_failed", "git could not list this repository's branches", 500);
   const refs: RepoDiffRefs["refs"] = [];
@@ -543,12 +795,16 @@ export async function repoDiffRefs(cwd: string, options: RepoDiffOptions = {}): 
     if (name === undefined || oid === undefined || symref === undefined || symref !== "" || !OID.test(oid) || Buffer.byteLength(name) > MAX_REFNAME_BYTES) continue;
     refs.push({ name, oid });
   }
-  return {
+  const result: RepoDiffRefs = {
     repository,
     refs: refs.slice(0, context.maxRefs),
     truncated: run.overflow || refs.length > context.maxRefs,
     limits: { max_refs: context.maxRefs, max_list_bytes: context.maxListBytes },
   };
+  if (cacheKey !== null && fast !== null && gitRefsStamp(fast.gitDir, fast.commonDir) === refsStamp) {
+    lruPut(diffRefsCache, cacheKey, { result, expiresAt: Date.now() + REFS_CACHE_TTL_MS }, REPO_DIFF_CACHE_MAX);
+  }
+  return result;
 }
 
 /** The HTTP answer of any of the routes, with every refusal in the `{ error: { code, message } }` envelope. */

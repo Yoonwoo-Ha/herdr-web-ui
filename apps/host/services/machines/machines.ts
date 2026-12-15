@@ -63,6 +63,7 @@ export class MachineManager {
   private readonly bridgeWork = new Map<string, Promise<void>>();
   private localBusy = false;
   private localRefreshQueued = false;
+  private localRefreshedAt?: number;
   private localRevision = 0;
   private localTimeouts = 0;
   private heardAgents = new AgentNews();
@@ -230,7 +231,11 @@ export class MachineManager {
     }
     void warmSshAddresses([...this.machines.values()].flatMap((runtime) => runtime.machine.kind === "ssh" && runtime.machine.target ? [runtime.machine.target] : []));
     void this.refreshLocal();
-    this.localTimer = setInterval(() => void this.refreshLocal(), 5000);
+    this.localTimer = setInterval(() => {
+      if (this.localBusy) return;
+      if (this.localRefreshedAt !== undefined && this.now() - this.localRefreshedAt < 2_500) return;
+      void this.refreshLocal();
+    }, 5000);
     this.localTimer.unref();
   }
   watchHerdrProfiles(read: () => Promise<HerdrMachineProfile[]>, intervalMs = 5000): void {
@@ -454,7 +459,9 @@ export class MachineManager {
       const { changed_at: _theirs, ...message } = event.message;
       if (changedAt !== undefined || _theirs !== undefined) event = { ...event, message: changedAt === undefined ? message : { ...message, changed_at: changedAt } };
     }
-    for (const listener of this.listeners.keys()) listener(event ?? { type: "machines", machines: this.list() });
+    if (this.listeners.size === 0) return;
+    const payload = event ?? { type: "machines", machines: this.list() };
+    for (const listener of this.listeners.keys()) listener(payload);
   }
   localMessage(message: ServerMessage): void {
     if (message.type === "pane-status" && this.localFinishes.stale(message.finish_epoch)) return;
@@ -510,6 +517,7 @@ export class MachineManager {
             this.localFinishes.settle(snapshot);
           }
           this.local.state = "connected"; this.local.error = null;
+          this.localRefreshedAt = this.now();
           this.heardAgents.keepOnly(snapshot.panes);
         } catch (e) {
           if (this.stopped) break;

@@ -25,6 +25,17 @@ import { latestRead, READ_AGAIN_MS, READ_AGAIN_TIMES, readAgainUntil } from "../
 import { useSettings } from "../lib/settings.ts";
 import { launchAgent, launchDefaults, permissionOptions, savedPermission, withPermission } from "../lib/agentLaunchMode.ts";
 import { suggestWorktreeBranch, worktreeLabel } from "../lib/worktreeName.ts";
+import {
+  fetchAgentKindsCached,
+  fetchHomeDirCached,
+  fetchWorktreeListingCached,
+  invalidateAgentKinds,
+  invalidateWorktreeListing,
+  peekAgentKinds,
+  peekHomeDir,
+  peekWorktreeListing,
+} from "../lib/dialogCache.ts";
+import { optimisticRoster } from "../lib/optimisticRoster.ts";
 
 export type WorktreeDialogMode = "create" | "open";
 
@@ -92,7 +103,7 @@ export function WorktreeDialog({ mode, workspace, machineName, onClose, onOpened
   const draftKey = worktreeDraftKey(machineId, workspace.workspace_id);
   const initialDraft = mode === "create" ? readWorktreeDraft(draftKey) : null;
   const { createWorktree, fetchAgentKinds, fetchDirectories, listWorktrees, openWorktree } = useMachineApi();
-  const [agents, setAgents] = useState<AgentKind[]>([]);
+  const [agents, setAgents] = useState<AgentKind[]>(() => mode === "create" ? (peekAgentKinds(machineId) ?? []) : []);
   const [agentKind, setAgentKind] = useState(() => initialDraft?.agentKind ?? rememberedAgent());
   // this launch's permission mode: the agent's saved one (Settings → Permissions) until one is picked here
   const [permission, setPermission] = useState<string | null>(null);
@@ -104,8 +115,10 @@ export function WorktreeDialog({ mode, workspace, machineName, onClose, onOpened
   const [base, setBase] = useState(() => initialDraft?.base ?? "");
   const [typedLabel, setTypedLabel] = useState<string | null>(() => initialDraft?.typedLabel ?? null);
   const label = typedLabel ?? worktreeLabel(branch);
-  const [entries, setEntries] = useState<WorktreeEntry[] | null>(null);
-  const [home, setHome] = useState<string | null>(null);
+  const [entries, setEntries] = useState<WorktreeEntry[] | null>(() =>
+    mode === "open" ? (peekWorktreeListing(machineId, workspace.workspace_id, { repoKey: workspace.worktree?.repo_key })?.worktrees ?? null) : null,
+  );
+  const [home, setHome] = useState<string | null>(() => mode === "open" ? peekHomeDir(machineId) : null);
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -132,7 +145,7 @@ export function WorktreeDialog({ mode, workspace, machineName, onClose, onOpened
     if (mode !== "create") return;
     let cancelled = false;
     const latest = agentReads.current();
-    fetchAgentKinds().then(
+    fetchAgentKindsCached(machineId, fetchAgentKinds, { force: true }).then(
       (next) => {
         if (cancelled || !latest()) return;
         setAgents(next);
@@ -141,17 +154,17 @@ export function WorktreeDialog({ mode, workspace, machineName, onClose, onOpened
       (reason: unknown) => { if (!cancelled && latest()) setError(said(reason)); },
     );
     return () => { cancelled = true; };
-  }, [mode, fetchAgentKinds]);
+  }, [mode, machineId, fetchAgentKinds]);
   useEffect(() => {
     if (mode !== "open") return;
     let cancelled = false;
-    listWorktrees(workspace.workspace_id).then(
+    fetchWorktreeListingCached(machineId, workspace.workspace_id, listWorktrees, { repoKey: workspace.worktree?.repo_key }).then(
       (listing) => { if (!cancelled) setEntries(listing.worktrees); },
       (reason: unknown) => { if (!cancelled) setError(said(reason)); },
     );
-    fetchDirectories("", false).then((listing) => { if (!cancelled) setHome(listing.home); }, () => undefined);
+    fetchHomeDirCached(machineId, () => fetchDirectories("", false)).then((dir) => { if (!cancelled) setHome(dir); }, () => undefined);
     return () => { cancelled = true; };
-  }, [mode, workspace.workspace_id, listWorktrees, fetchDirectories]);
+  }, [mode, machineId, workspace.workspace_id, workspace.worktree?.repo_key, listWorktrees, fetchDirectories]);
 
   const wasAdding = useRef(false);
   useEffect(() => {
@@ -166,8 +179,9 @@ export function WorktreeDialog({ mode, workspace, machineName, onClose, onOpened
   const addedAgent = (kind: string): void => {
     setAdding(false);
     setRefreshing(true);
+    invalidateAgentKinds(machineId);
     readingAgain.current();
-    readingAgain.current = readAgainUntil(() => { agentReads.current(); return fetchAgentKinds(); }, {
+    readingAgain.current = readAgainUntil(() => { agentReads.current(); return fetchAgentKindsCached(machineId, fetchAgentKinds, { force: true }); }, {
       every: READ_AGAIN_MS,
       times: READ_AGAIN_TIMES,
       later: (run, ms) => { const timer = window.setTimeout(run, ms); return () => window.clearTimeout(timer); },
@@ -194,6 +208,15 @@ export function WorktreeDialog({ mode, workspace, machineName, onClose, onOpened
     try {
       const result = await request();
       if (mode === "create" && worktreeDrafts.get(draftKey) === sent) writeWorktreeDraft(draftKey, null);
+      const cachedListing = peekWorktreeListing(machineId, workspace.workspace_id, { repoKey: workspace.worktree?.repo_key });
+      invalidateWorktreeListing(machineId, { workspaceId: workspace.workspace_id, repoKey: workspace.worktree?.repo_key ?? cachedListing?.source?.repo_key });
+      if (!result.already_open) {
+        optimisticRoster.injectProvisionalWorktree(machineId, workspace, result, {
+          label: mode === "create" ? label.trim() || null : null,
+          agent: mode === "create" && agentKind && result.agent_started !== false ? agentKind : null,
+          repoSource: cachedListing?.source ?? null,
+        });
+      }
       if (!mounted.current) return;
       if (result.agent_started === false && result.error) {
         setMade(result);

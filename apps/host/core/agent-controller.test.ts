@@ -130,3 +130,34 @@ it("verifies an Antigravity side question in its pane lane and keeps the guard u
     transcript.mockRestore();
   }
 });
+
+it("parallelizes and deduplicates has(kind) calls in available()", async () => {
+  const agents = new AgentController({}, new SessionManager(() => "one"));
+  const manifests = spyOn(herdr, "agentManifests").mockResolvedValue({
+    manifests: [{ agent: "codex" }, { agent: "cmd" }],
+  } as unknown as Awaited<ReturnType<typeof herdr.agentManifests>>);
+  const which = spyOn(Bun, "which").mockReturnValue(null);
+  const counts = new Map<string, number>();
+  let active = 0;
+  let peak = 0;
+  const gates: (() => void)[] = [];
+  try {
+    const pending = agents.available(async (kind) => {
+      counts.set(kind, (counts.get(kind) ?? 0) + 1);
+      active++;
+      peak = Math.max(peak, active);
+      await new Promise<void>((resolve) => { gates.push(resolve); setImmediate(resolve); });
+      active--;
+      return kind === "gjc";
+    });
+    const list = await pending;
+    expect(peak).toBeGreaterThan(1);
+    for (const [, count] of counts) expect(count).toBe(1);
+    expect(list.find((entry) => entry.kind === "gjc")?.installed).toBe(true);
+    expect(list.find((entry) => entry.kind === "cmd")?.installed).toBe(false);
+  } finally {
+    for (const wake of gates) wake();
+    which.mockRestore();
+    manifests.mockRestore();
+  }
+});

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { brotliDecompressSync } from "node:zlib";
 
-import { chatFontStack, type FontWidths, HANGUL_FAMILY, loadFontStack, measurableFontStack, MONO_FAMILY, openingFontStack, TERMINAL_FONT_STACK, terminalFontStack } from "./fontFamily.ts";
+import { chatFontStack, clearSettledFonts, fontSettled, type FontWidths, HANGUL_FAMILY, isFontSettled, loadFontStack, markFontSettled, measurableFontStack, MONO_FAMILY, openingFontStack, TERMINAL_FONT_STACK, terminalFontStack } from "./fontFamily.ts";
 
 // woff2's known table tags, by the index its table directory writes for them
 const WOFF2_TAGS = ["cmap", "head", "hhea", "hmtx", "maxp", "name", "OS/2", "post", "cvt ", "fpgm", "glyf", "loca", "prep", "CFF ", "VORG", "EBDT", "EBLC", "gasp", "hdmx", "kern", "LTSH", "PCLT", "VDMX", "vhea", "vmtx", "BASE", "GDEF", "GPOS", "GSUB"];
@@ -236,5 +236,34 @@ describe("waiting for a font", () => {
   it("does nothing without a font loading API", async () => {
     Object.defineProperty(globalThis, "document", { value: {}, configurable: true, writable: true });
     await expect(loadFontStack("D2Coding", 13)).resolves.toBeUndefined();
+  });
+});
+
+describe("settled font cache", () => {
+  afterEach(() => clearSettledFonts());
+
+  it("initializes fontSettled synchronously as done on subsequent mounts for the same (family, size)", async () => {
+    const stack = terminalFontStack("D2Coding");
+    expect(isFontSettled(stack, 14)).toBe(false);
+    const first = fontSettled(stack, 14);
+    expect(first.done).toBe(false);
+    first.settle();
+    expect(first.done).toBe(true);
+    expect(isFontSettled(stack, 14)).toBe(true);
+    expect(isFontSettled(stack, 15)).toBe(false);
+
+    const second = fontSettled(stack, 14);
+    expect(second.done).toBe(true);
+    await expect(second.settled).resolves.toBeUndefined();
+
+    const otherSize = fontSettled(stack, 15);
+    expect(otherSize.done).toBe(false);
+    markFontSettled(stack, 15);
+    expect(fontSettled(stack, 15).done).toBe(true);
+  });
+
+  it("starts unsettled when called without family/size arguments", () => {
+    markFontSettled(TERMINAL_FONT_STACK, 13);
+    expect(fontSettled().done).toBe(false);
   });
 });

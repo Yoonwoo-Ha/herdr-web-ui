@@ -1,5 +1,5 @@
 import { tally, usageCounters } from "../lib/usageCounters.ts";
-import { Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent } from "react";
+import { Fragment, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent } from "react";
 import { Bot, ChevronDown, ChevronRight, Ellipsis, Folder, FolderOpen, GitBranch, History, Pencil, Pin, PinOff, Plus, Terminal, Trash2, X } from "lucide-react";
 
 import "./Sidebar.css";
@@ -47,6 +47,11 @@ import { paneDrag } from "../lib/paneDrag.ts";
 import { publishWorkspaceRows, workspaceRows } from "../lib/adjacentTarget.ts";
 import { currentSidebarPins, pinnedGroupIds, pinnedWorkspaceIds, pruneWorkspacePins, reorderWorkspacePins, setSidebarPins, splitPinnedGroups, subscribeSidebarPins, toggleSidebarPin, workspacePinKey, type WorkspaceGroup } from "../lib/sidebarPins.ts";
 import { worktreeCollapsedKey, storedWorktreeCollapsed, agentsFoldKey, storedAgentsFolded, backgroundFoldKey, storedBackgroundFolded, displayPaneTitle, RestoreErrorBadge, StatusBadge, BackgroundBadge, PlanBadge, ContextBadge, compactWorktreeName, sameName, compactBranch, onRowContextMenu } from "./SidebarParts.tsx";
+import { paneAfterClose } from "../lib/paneAfterClose.ts";
+import { optimisticRoster, useOptimisticSnapshot } from "../lib/optimisticRoster.ts";
+import { invalidateWorktreeListing, prefetchAgentKinds, prefetchWorktreeListing } from "../lib/dialogCache.ts";
+import { EMPTY_AGENTS, EMPTY_PANES, EMPTY_TABS, indexAgentsByWorkspace, indexPaneCountByTab, indexPanesByWorkspace, indexTabsByWorkspace } from "../lib/sidebarIndex.ts";
+import { cancelHoverPrefetch, immediatePanePrefetch, scheduleHoverPrefetch, warmPaneSwitch } from "../lib/hoverPrefetch.ts";
 import { cn } from "./ui/cn.ts";
 
 const FILTER_NOTE_CLASS = "sidebar-filter-note flex-none py-0 px-[var(--space-1)] [border:var(--hairline)_solid_var(--border-strong)] rounded-sm text-text-dim text-md font-[var(--fw-medium)] leading-[calc(var(--fs-md)+var(--space-1))] whitespace-nowrap";
@@ -90,8 +95,8 @@ function closeScope(shown: SessionSnapshot | null, workspaceId: string, group: b
   return { workspaceId, group, workspaces, panes };
 }
 
-interface ConfirmState { title: string; body: string; action?: string; run: () => Promise<void>;
-  closes?: CloseScope | undefined; escalation?: { label: string; code: string; run: () => Promise<void> } }
+interface ConfirmState { title: string; body: string; action?: string; run: () => void | Promise<void>;
+  closes?: CloseScope | undefined; escalation?: { label: string; code: string; run: () => void | Promise<void> } }
 
 export interface SidebarProps {
   snapshot: SessionSnapshot | null;
@@ -104,7 +109,7 @@ export interface SidebarProps {
   agentOwnItems?: (paneId: string) => RowMenuItem[];
 }
 
-export function Sidebar({ snapshot, online, selectedPaneId, actions, watching = false, agentOwnItems }: SidebarProps) {
+export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, selectedPaneId, actions, watching = false, agentOwnItems }: SidebarProps) {
   const t = useT();
   const { settings } = useSettings();
   const twoLine = settings.sidebarRows === "two";
@@ -113,13 +118,14 @@ export function Sidebar({ snapshot, online, selectedPaneId, actions, watching = 
   // would show no agent at all, where Better Sidebar's Spaces tab lists what runs under each space
   const agentTree = showsWorkspaceTree(settings);
   const machineId = useMachineId();
+  const snapshot = useOptimisticSnapshot(machineId, rawSnapshot);
   const pressPane = useContext(PanePressContext);
   // what the PC's herdr answers for its workspaces (lib/machineContext.tsx): herdr-core has no worktrees, and
   // renames and reorders them only where Ovis keeps its layout
   const { rename: renameOffered, move: moveOffered, arrange, worktrees: worktreesOffered } = useAppLayout();
   const sidebarStatus = useSidebarStatus();
   const store = useRosterStore();
-  const { closeWorkspace, listWorktrees, moveWorkspace, readWorktreeInventory, removeWorktree, renameWorkspace } = useMachineApi();
+  const { closeWorkspace, fetchAgentKinds, listWorktrees, moveWorkspace, readWorktreeInventory, removeWorktree, renameWorkspace } = useMachineApi();
   const historyOffered = useSessionHistoryOffered(online);
   const loadingWords = useAnnouncedText(snapshot ? null : t("Loading workspaces…"));
   const { repositoryWorkspaces, notCheckout } = useRepositoryWorkspaces({ machineId, snapshot, online, watching, offered: worktreesOffered, listWorktrees, readWorktreeInventory });
@@ -256,7 +262,11 @@ export function Sidebar({ snapshot, online, selectedPaneId, actions, watching = 
     return workspaceOrder.map((id) => byId.get(id)).filter((workspace): workspace is WorkspaceInfo => workspace !== undefined);
   }, [snapshot, workspaceOrder]);
   const roster = useMemo(() => rosterPanes(snapshot?.panes ?? [], selectedPaneId), [snapshot?.panes, selectedPaneId]);
+  const panesByWorkspace = useMemo(() => indexPanesByWorkspace(roster), [roster]);
+  const tabsByWorkspace = useMemo(() => indexTabsByWorkspace(snapshot?.tabs ?? []), [snapshot?.tabs]);
+  const paneCountByTab = useMemo(() => indexPaneCountByTab(snapshot?.panes ?? []), [snapshot?.panes]);
   const agentRows = useMemo(() => sidebarAgents(snapshot), [snapshot]);
+  const agentsByWorkspace = useMemo(() => indexAgentsByWorkspace(agentRows), [agentRows]);
   const agentByPane = useMemo(() => new Map(agentRows.map((entry) => [entry.pane.pane_id, entry])), [agentRows]);
   const tabById = useMemo(() => new Map((snapshot?.tabs ?? []).map((tab) => [tab.tab_id, tab])), [snapshot?.tabs]);
   const tabOrder = useMemo(() => new Map((snapshot?.tabs ?? []).map((tab, index) => [tab.tab_id, index])), [snapshot?.tabs]);
@@ -268,8 +278,8 @@ export function Sidebar({ snapshot, online, selectedPaneId, actions, watching = 
   const shownGroups = useMemo(() => splitPinnedGroups(worktreeGroups, pinnedIds, (workspace) => workspace.workspace_id), [worktreeGroups, pinnedIds]);
   const visibleGroups = useMemo(() => filtered === null ? shownGroups : { pinned: filterWorkspaceGroups(shownGroups.pinned, filtered.workspaces), rest: filterWorkspaceGroups(shownGroups.rest, filtered.workspaces) }, [shownGroups, filtered]);
   const inSight = (group: WorkspaceGroup<WorkspaceInfo>): boolean => [group.workspace, ...group.children].some((member) => member.workspace_id === viewedWorkspaceId
-    || (online && rollupStatus(roster.filter((pane) => pane.workspace_id === member.workspace_id).map((pane) => sidebarStatus(machineId, store.pane(machineId, pane)))) === "blocked"));
-  const drawnGroup = (group: WorkspaceGroup<WorkspaceInfo>): boolean => roster.some((pane) => pane.workspace_id === group.workspace.workspace_id);
+    || (online && rollupStatus((panesByWorkspace.get(member.workspace_id) ?? EMPTY_PANES).map((pane) => sidebarStatus(machineId, store.pane(machineId, pane)))) === "blocked"));
+  const drawnGroup = (group: WorkspaceGroup<WorkspaceInfo>): boolean => (panesByWorkspace.get(group.workspace.workspace_id)?.length ?? 0) > 0;
   const worktreeIds = new Set(worktreeGroups.flatMap((group) => group.children.map((child) => child.workspace_id)));
   type Parts = { people: WorkspaceGroup<WorkspaceInfo>[]; background: WorkspaceGroup<WorkspaceInfo>[]; shown: WorkspaceGroup<WorkspaceInfo>[] };
   const parts = (groups: WorkspaceGroup<WorkspaceInfo>[]): Parts => {
@@ -320,7 +330,7 @@ export function Sidebar({ snapshot, online, selectedPaneId, actions, watching = 
 
   const noteError = (message: string, workspaceId?: string, detail: string | null = null): void => setInlineError({ message, workspaceId, detail });
 
-  const currentPane = (workspace: WorkspaceInfo, panes: PaneInfo[]): PaneInfo => {
+  const currentPane = (workspace: WorkspaceInfo, panes: readonly PaneInfo[]): PaneInfo => {
     const pick = (id: string | null | undefined) => (id ? panes.find((pane) => pane.pane_id === id) : undefined);
     return pick(selectedPaneId)
       ?? pick(lastViewedPane("workspace", machineId, workspace.workspace_id))
@@ -350,11 +360,11 @@ export function Sidebar({ snapshot, online, selectedPaneId, actions, watching = 
   // in tab/pane order to keep them reachable (#3884). A workspace without agents stays a direct-select leaf row.
   const workspaceWorkers = (workspace: WorkspaceInfo, workspacePanes: readonly PaneInfo[]): SidebarAgent[] => {
     if (!agentTree) return [];
-    const workspaceAgents = agentRows.filter((entry) => entry.pane.workspace_id === workspace.workspace_id);
+    const workspaceAgents = agentsByWorkspace.get(workspace.workspace_id) ?? EMPTY_AGENTS;
     if (workspaceAgents.length === 0) return [];
     const agents = filtered === null ? workspaceAgents : workspaceAgents.filter((entry) => filtered.panes.has(entry.pane.pane_id));
     const shells = workspacePanes.filter((candidate) => !agentByPane.has(candidate.pane_id) && (filtered === null || filtered.panes.has(candidate.pane_id)));
-    if (shells.length === 0) return agents;
+    if (shells.length === 0) return [...agents];
     const tabCount = snapshot?.tabs.length ?? 0;
     const paneCount = snapshot?.panes.length ?? 0;
     return [
@@ -384,7 +394,7 @@ export function Sidebar({ snapshot, online, selectedPaneId, actions, watching = 
     if (agentMenu === null) return;
     if (online && agentMenu.anchor.isConnected && snapshot?.panes.some((pane) => pane.pane_id === agentMenu.paneId)) return;
     setAgentMenu(null);
-  });
+  }, [agentMenu, online, snapshot]);
   const agentMenuItems = (state: AgentMenuState): RowMenuItem[] => {
     const pane = snapshot?.panes.find((candidate) => candidate.pane_id === state.paneId);
     if (!pane) return [];
@@ -420,8 +430,41 @@ export function Sidebar({ snapshot, online, selectedPaneId, actions, watching = 
   };
 
   // A close takes the workspace with it, so it asks first, as herdr's ui.confirm_close does.
-  const leave = async (close: () => Promise<void>): Promise<void> => {
+  // Non-escalating closes tombstone immediately, switch selection to the fallback pane, dismiss
+  // the dialog right away, and roll back cleanly with an inline error if the request fails.
+  const selectFallbackBeforeClose = (closingWorkspaceIds: readonly string[]): void => {
+    const before = snapshotRef.current;
+    if (!before || !selectedPaneId) return;
+    const closingSet = new Set(closingWorkspaceIds);
+    const activePane = before.panes.find((pane) => pane.pane_id === selectedPaneId);
+    if (!activePane || !closingSet.has(activePane.workspace_id)) return;
+    const after = optimisticRoster.applyToSnapshot(machineId, before);
+    const fallback = paneAfterClose(before, after, selectedPaneId, null, (scope, id) => lastViewedPane(scope, machineId, id));
+    if (fallback) actions.selectPane(fallback, false);
+  };
+  const leaveOptimistic = (closingWorkspaceIds: readonly string[], repoKey: string | undefined, close: () => Promise<void>): void => {
+    const handle = optimisticRoster.tombstoneWorkspaces(machineId, closingWorkspaceIds);
+    selectFallbackBeforeClose(closingWorkspaceIds);
+    setConfirm(null);
+    focusWorkspaceListToggle();
+    void close().then(
+      () => {
+        handle.commit();
+        if (repoKey) invalidateWorktreeListing(machineId, { repoKey });
+      },
+      (reason: unknown) => {
+        handle.rollback();
+        const failure = userErrorMessage(reason);
+        noteError(failure.message, closingWorkspaceIds[0], failure.detail);
+      },
+    );
+  };
+  const leave = async (closingWorkspaceIds: readonly string[], repoKey: string | undefined, close: () => Promise<void>): Promise<void> => {
     await close();
+    const handle = optimisticRoster.tombstoneWorkspaces(machineId, closingWorkspaceIds);
+    handle.commit();
+    selectFallbackBeforeClose(closingWorkspaceIds);
+    if (repoKey) invalidateWorktreeListing(machineId, { repoKey });
     setConfirm(null);
     focusWorkspaceListToggle();
   };
@@ -457,9 +500,9 @@ export function Sidebar({ snapshot, online, selectedPaneId, actions, watching = 
         body: t("The folder at {path} is deleted and the workspace closes. The branch stays.", { path: workspace.worktree?.checkout_path ?? "" }),
         action: t("Delete"),
         // the folder this question shows goes with the delete: a server whose workspace names another by now refuses it
-        run: () => leave(async () => { await removeWorktree({ workspace_id: workspace.workspace_id, ...confirmedCheckout }); }),
+        run: () => leave([workspace.workspace_id], repoKey, async () => { await removeWorktree({ workspace_id: workspace.workspace_id, ...confirmedCheckout }); }),
         // git refuses a checkout with unsaved changes: the refusal shows, and the action becomes a forced one
-        escalation: { label: t("Delete anyway"), code: "dirty_worktree_requires_force", run: () => leave(async () => { await removeWorktree({ workspace_id: workspace.workspace_id, force: true, ...confirmedCheckout }); }) },
+        escalation: { label: t("Delete anyway"), code: "dirty_worktree_requires_force", run: () => leave([workspace.workspace_id], repoKey, async () => { await removeWorktree({ workspace_id: workspace.workspace_id, force: true, ...confirmedCheckout }); }) },
       }),
     }] : [];
     const closeItem: RowMenuItem = { id: "close", label: t("Close workspace"), icon: X, danger: true, divider: true, run: () => setConfirm({
@@ -471,14 +514,14 @@ export function Sidebar({ snapshot, online, selectedPaneId, actions, watching = 
           : (worktrees.length === 1 ? "{n} panes and {m} worktree workspace close with it; the agents in them stop, and the checkout stays." : "{n} panes and {m} worktree workspaces close with it; the agents in them stop, and the checkouts stay."), { n: paneCount, m: worktrees.length })
         : t(paneCount === 1 ? "{n} pane closes with it, and the agent in it stops." : "{n} panes close with it, and the agents in them stop.", { n: paneCount }))
         + (otherHeads ? ` ${t("The other workspaces open on this repository's main checkout close too.")}` : ""),
-      run: () => leave(() => closeWorkspace(workspace.workspace_id, sameRepo.length > 0)),
+      run: () => leaveOptimistic(closes, repoKey, () => closeWorkspace(workspace.workspace_id, sameRepo.length > 0)),
     }) };
     // the fold the row's click works: its worktrees' while it draws them, else its agents' (a group pinned apart, or
     // one the filter keeps without its worktrees, draws none)
     const rowWorktrees = [...visibleGroups.pinned, ...visibleGroups.rest].find((group) => group.workspace.workspace_id === workspace.workspace_id)?.children ?? [];
     const repoFold = repoKey !== undefined && rowWorktrees.length > 0;
     const folded = repoFold && worktreesFolded(repoKey, rowWorktrees);
-    const ownWorkers = workspaceWorkers(workspace, roster.filter((candidate) => candidate.workspace_id === workspace.workspace_id));
+    const ownWorkers = workspaceWorkers(workspace, panesByWorkspace.get(workspace.workspace_id) ?? EMPTY_PANES);
     const agentsAway = ownWorkers.length > 0 && agentsFolded(workspace.workspace_id, ownWorkers);
     const pinned = pinnedIds.includes(workspace.workspace_id);
     return [
@@ -509,7 +552,7 @@ export function Sidebar({ snapshot, online, selectedPaneId, actions, watching = 
     if (alive && menu.anchor.isConnected) return;
     setMenu(null);
     focusWorkspaceListToggle();
-  });
+  }, [menu, snapshot]);
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
   const editingRef = useRef({ workspace: editingWorkspaceId });
@@ -674,11 +717,11 @@ export function Sidebar({ snapshot, online, selectedPaneId, actions, watching = 
     const agent = entry.agent && store.agent(machineId, entry.agent);
     const isAgent = agentByPane.has(pane.pane_id);
     const selected = pane.pane_id === selectedPaneId;
-    const workspaceTabs = snapshot?.tabs.filter((tab) => tab.workspace_id === pane.workspace_id) ?? [];
+    const workspaceTabs = tabsByWorkspace.get(pane.workspace_id) ?? EMPTY_TABS;
     const tabPlace = entry.tab ? workspaceTabs.findIndex((candidate) => candidate.tab_id === entry.tab!.tab_id) + 1 || entry.tab.number : undefined;
     const customTab = entry.tab ? customTabLabel(entry.tab, tabPlace) : null;
     const distinctCustomTab = customTab !== null && customTab !== entry.workspace.label ? customTab : null;
-    const singlePaneTab = (snapshot?.panes.filter((candidate) => candidate.tab_id === pane.tab_id).length ?? 1) === 1;
+    const singlePaneTab = (paneCountByTab.get(pane.tab_id) ?? 1) === 1;
     const ownTitle = pane.label?.trim() || agent?.title?.trim() || pane.title?.trim() || displayPaneTitle(pane);
     const hasLabel = Boolean(pane.label?.trim());
     const learnedTitle = isAgent && !hasLabel && settings.autoTabNames ? learnedAgentTitle(pane, ownTitle, machineId, firstLines, entry.canonicalAgent) : null;
@@ -704,7 +747,11 @@ export function Sidebar({ snapshot, online, selectedPaneId, actions, watching = 
           event.dataTransfer.effectAllowed = "move";
           event.dataTransfer.setData(PANE_DRAG_TYPE, paneDragData({ machineId, paneId: pane.pane_id }));
         }}
-        onPointerDown={(event) => { if (event.button === 0 && !event.ctrlKey && !selected && pane.agent != null) pressPane?.(machineId, pane.pane_id); }}
+        onPointerEnter={() => { if (online && !selected && pane.agent != null) scheduleHoverPrefetch(`sidebar-agent:${machineId}:${pane.pane_id}`, () => warmPaneSwitch(pressPane, machineId, pane.pane_id)); }}
+        onPointerLeave={() => cancelHoverPrefetch()}
+        onFocus={() => { if (online && !selected && pane.agent != null) scheduleHoverPrefetch(`sidebar-agent:${machineId}:${pane.pane_id}`, () => warmPaneSwitch(pressPane, machineId, pane.pane_id)); }}
+        onBlur={() => cancelHoverPrefetch()}
+        onPointerDown={(event) => { if (event.button === 0 && !event.ctrlKey && !selected && pane.agent != null) immediatePanePrefetch(pressPane, machineId, pane.pane_id); }}
         onClick={() => actions.selectPane(pane.pane_id)}
       >
         <span className={cn("sidebar-mark", selected && "text-text", context && FILTER_DIM_MARK)} aria-hidden="true">{mark !== null ? <AgentMark agent={mark} size={18} /> : <Terminal />}</span>
@@ -729,7 +776,7 @@ export function Sidebar({ snapshot, online, selectedPaneId, actions, watching = 
   }}</RosterPane>;
 
   const renderWorkspaceRow = (workspace: WorkspaceInfo, children: WorkspaceInfo[] = [], nested = false, drop?: "before" | "after") => {
-    const panes = roster.filter((pane) => pane.workspace_id === workspace.workspace_id);
+    const panes = panesByWorkspace.get(workspace.workspace_id) ?? EMPTY_PANES;
     if (panes.length === 0) return null;
     const initialPane = currentPane(workspace, panes);
     const allWorkers = workspaceWorkers(workspace, panes);
@@ -764,8 +811,8 @@ export function Sidebar({ snapshot, online, selectedPaneId, actions, watching = 
     const toggleFold = (): void => { if (repoFold) toggleWorktrees(repoKey, collapsed); else toggleAgents(workspace.workspace_id, agentsAway); };
     // a folded group's parent stands for its worktrees too, as herdr's collapsed parent does:
     // a checkout that waits or has finished must not hide behind the fold
-    const statusPanes = collapsed ? [...panes, ...children.flatMap((child) => roster.filter((candidate) => candidate.workspace_id === child.workspace_id))] : panes;
-    const foldedCount = (collapsed ? children.filter((child) => !roster.some((candidate) => candidate.workspace_id === child.workspace_id && candidate.pane_id === selectedPaneId)).length : 0)
+    const statusPanes = collapsed ? [...panes, ...children.flatMap((child) => panesByWorkspace.get(child.workspace_id) ?? EMPTY_PANES)] : panes;
+    const foldedCount = (collapsed ? children.filter((child) => child.workspace_id !== viewedWorkspaceId).length : 0)
       + (agentsAway ? allWorkers.length : 0);
     const editingWorkspace = editingWorkspaceId === workspace.workspace_id;
     // a row that cannot move still drags its pane into half of the pane area; on herdr-core only the move is off
@@ -828,10 +875,10 @@ export function Sidebar({ snapshot, online, selectedPaneId, actions, watching = 
           const rawPaneTitle = displayPaneTitle(pane);
           const paneEntry = agentByPane.get(pane.pane_id);
           const activeTab = tabById.get(pane.tab_id);
-          const workspaceTabs = snapshot?.tabs.filter((candidate) => candidate.workspace_id === workspace.workspace_id) ?? [];
+          const workspaceTabs = tabsByWorkspace.get(workspace.workspace_id) ?? EMPTY_TABS;
           const activeTabPlace = activeTab ? workspaceTabs.findIndex((candidate) => candidate.tab_id === activeTab.tab_id) + 1 || activeTab.number : undefined;
           const activeCustomTab = activeTab ? customTabLabel(activeTab, activeTabPlace) : null;
-          const activeSinglePaneTab = (snapshot?.panes.filter((candidate) => candidate.tab_id === pane.tab_id).length ?? 1) === 1;
+          const activeSinglePaneTab = (paneCountByTab.get(pane.tab_id) ?? 1) === 1;
           const tabPaneOverride = paneEntry && !pane.label?.trim() && activeSinglePaneTab && activeCustomTab !== null && activeCustomTab !== workspace.label ? activeCustomTab : null;
           const learnedPaneTitle = paneEntry && settings.autoTabNames
             ? learnedAgentTitle(pane, pane.title?.trim() || paneTitle(pane), machineId, firstLines, paneEntry.canonicalAgent)
@@ -853,7 +900,11 @@ export function Sidebar({ snapshot, online, selectedPaneId, actions, watching = 
           aria-current={selected ? "true" : undefined}
           aria-expanded={foldable ? !agentsAway : undefined}
           title={[`${pane.pane_id} — ${rowTitle}`, branchNote, ...paths, paneTitle(pane), agentsTitle(workspace)].filter(Boolean).join(" — ")}
-          onPointerDown={(event) => { if (!foldable && event.button === 0 && !event.ctrlKey && !selected && pane.agent != null) pressPane?.(machineId, pane.pane_id); }}
+          onPointerEnter={() => { if (online && !selected && pane.agent != null) scheduleHoverPrefetch(`sidebar-ws:${machineId}:${pane.pane_id}`, () => warmPaneSwitch(pressPane, machineId, pane.pane_id)); }}
+          onPointerLeave={() => cancelHoverPrefetch()}
+          onFocus={() => { if (online && !selected && pane.agent != null) scheduleHoverPrefetch(`sidebar-ws:${machineId}:${pane.pane_id}`, () => warmPaneSwitch(pressPane, machineId, pane.pane_id)); }}
+          onBlur={() => cancelHoverPrefetch()}
+          onPointerDown={(event) => { if (event.button === 0 && !event.ctrlKey && !selected && pane.agent != null) immediatePanePrefetch(pressPane, machineId, pane.pane_id); }}
           onClick={() => { if (foldable) toggleFold(); else actions.selectPane(pane.pane_id); }}
           onKeyDown={(event) => {
             onRowKeyDown(event, workspace.workspace_id);
@@ -921,21 +972,35 @@ export function Sidebar({ snapshot, online, selectedPaneId, actions, watching = 
                 selected && "[@media(max-width:768px)]:w-auto [@media(max-width:768px)]:overflow-visible [@media(max-width:768px)]:opacity-100 [@media(max-width:768px)]:visible",
               )),
         )}>
-          <button type="button" className="sidebar-row-action row-menu-toggle" aria-label={t("More for {title}", { title: rowTitle })} aria-haspopup={sheet ? "dialog" : "menu"} aria-expanded={menuOpen} onClick={(event) => toggleMenu(event.currentTarget)}>
+          <button type="button" className="sidebar-row-action row-menu-toggle" aria-label={t("More for {title}", { title: rowTitle })} aria-haspopup={sheet ? "dialog" : "menu"} aria-expanded={menuOpen}
+            onPointerEnter={() => {
+              if (!online || watching) return;
+              prefetchAgentKinds(machineId, fetchAgentKinds);
+              if (worktreesOffered && !linked && (workspace.worktree || repositoryWorkspaces.has(workspace.workspace_id))) {
+                prefetchWorktreeListing(machineId, workspace.workspace_id, listWorktrees, { repoKey, lifetime: snapshot?.herdr_lifetime });
+              }
+            }}
+            onFocus={() => {
+              if (!online || watching) return;
+              prefetchAgentKinds(machineId, fetchAgentKinds);
+              if (worktreesOffered && !linked && (workspace.worktree || repositoryWorkspaces.has(workspace.workspace_id))) {
+                prefetchWorktreeListing(machineId, workspace.workspace_id, listWorktrees, { repoKey, lifetime: snapshot?.herdr_lifetime });
+              }
+            }}
+            onClick={(event) => toggleMenu(event.currentTarget)}>
             <Ellipsis aria-hidden="true" />
           </button>
         </div>
       </div>
       {inlineError?.workspaceId === workspace.workspace_id && <p className={INLINE_ERROR_CLASS} role="alert">{inlineError.message}{inlineError.detail !== null && <><br /><code>{inlineError.detail}</code></>}</p>}
       {/* the worktrees drawn under it go on from the same branch: the last agent is a tee, not an elbow */}
-      {workers.length > 0 && <ul className={cn("workspace-agents m-0 p-0 list-none", nested ? "[--agent-indent:calc(2*var(--side-box))]" : "[--agent-indent:var(--side-box)]")} aria-label={hasShellWorkers ? t("Panes in {name}", { name: rowTitle }) : t("Agents in {name}", { name: rowTitle })} data-more={children.some((child) => !collapsed || roster.some((candidate) => candidate.workspace_id === child.workspace_id && candidate.pane_id === selectedPaneId)) ? "" : undefined}>{workers.map(renderAgentRow)}</ul>}
+      {workers.length > 0 && <ul className={cn("workspace-agents m-0 p-0 list-none", nested ? "[--agent-indent:calc(2*var(--side-box))]" : "[--agent-indent:var(--side-box)]")} aria-label={hasShellWorkers ? t("Panes in {name}", { name: rowTitle }) : t("Agents in {name}", { name: rowTitle })} data-more={children.some((child) => !collapsed || child.workspace_id === viewedWorkspaceId) ? "" : undefined}>{workers.map(renderAgentRow)}</ul>}
     </li>;
   };
 
   const renderGroup = ({ workspace, children }: WorkspaceGroup<WorkspaceInfo>) => {
-    const selectedIn = (child: WorkspaceInfo): boolean => roster.some((pane) => pane.workspace_id === child.workspace_id && pane.pane_id === selectedPaneId);
     const folded = worktreesFolded(workspace.worktree?.repo_key ?? "", children);
-    const shownChildren = children.filter((child) => !folded || selectedIn(child));
+    const shownChildren = children.filter((child) => !folded || child.workspace_id === viewedWorkspaceId);
     const childrenHidden = shownChildren.length === 0;
     const afterChildren = dropMark?.id === workspace.workspace_id && dropMark.children;
     return <Fragment key={workspace.workspace_id}>
@@ -959,10 +1024,13 @@ export function Sidebar({ snapshot, online, selectedPaneId, actions, watching = 
           {snapshot && snapshot.workspaces.length === 0 && (
             <div className="tree-state-empty flex flex-col items-center gap-[var(--space-3)] my-[var(--space-2)] mx-0 p-[var(--space-4)] [border:var(--hairline)_dashed_var(--border)] rounded-md text-center">
               <p className="tree-state p-0" role="status">{t("No workspaces yet")}</p>
-              <button type="button" className="btn" onClick={() => { tally(() => actions.counted?.("new_workspace", "button")); actions.openNewSession(); }}><Plus aria-hidden="true" />{t("New workspace")}</button>
+              <button type="button" className="btn"
+                onPointerEnter={() => { if (online && !watching) prefetchAgentKinds(machineId, fetchAgentKinds); }}
+                onFocus={() => { if (online && !watching) prefetchAgentKinds(machineId, fetchAgentKinds); }}
+                onClick={() => { tally(() => actions.counted?.("new_workspace", "button")); actions.openNewSession(); }}><Plus aria-hidden="true" />{t("New workspace")}</button>
             </div>
           )}
-          {visibleGroups.pinned.some(({ workspace }) => roster.some((pane) => pane.workspace_id === workspace.workspace_id)) && <>
+          {visibleGroups.pinned.some(({ workspace }) => (panesByWorkspace.get(workspace.workspace_id)?.length ?? 0) > 0) && <>
             <p className={PINNED_LABEL_CLASS} aria-hidden="true"><span className={PINNED_LABEL_SPAN_CLASS}><Pin />{t("Pinned")}</span></p>
             <ul className={cn(WORKSPACE_LIST_CLASS, "workspace-list-pinned", PINNED_LIST_CLASS)} aria-label={t("Pinned")}>{visibleGroups.pinned.map(renderGroup)}</ul>
           </>}
@@ -989,9 +1057,9 @@ export function Sidebar({ snapshot, online, selectedPaneId, actions, watching = 
         header={<span className="row-menu-target"><span className="row-menu-target-name" title={agentMenu.title}>{agentMenu.title}</span>{agentMenu.place && <span className="row-menu-target-place" title={agentMenu.place}>{agentMenu.place}</span>}</span>} />}
       {confirm && <ConfirmDialog title={confirm.title} body={confirm.body} confirmLabel={confirm.action ?? t("Close")} onConfirm={confirm.run} escalation={confirm.escalation} onClose={() => setConfirm(null)} />}
       {worktreeDialog && <WorktreeDialog mode={worktreeDialog.mode} workspace={worktreeDialog.workspace} onClose={() => setWorktreeDialog(null)} onOpenPane={(paneId) => { setWorktreeDialog(null); actions.selectPane(paneId); }} onOpened={(opened) => {
-        rememberOpened(opened);
-        revealOpenedWorkspace.current = opened.workspace_id;
         const repoKey = worktreeDialog.workspace.worktree?.repo_key;
+        rememberOpened(opened, repoKey);
+        revealOpenedWorkspace.current = opened.workspace_id;
         if (repoKey) toggleWorktrees(repoKey, true);
         setWorktreeDialog(null);
         if (opened.agent_started === true) actions.agentStarted(machineId, opened.pane_id);
@@ -999,4 +1067,4 @@ export function Sidebar({ snapshot, online, selectedPaneId, actions, watching = 
       }} />}
     </div>
   );
-}
+});

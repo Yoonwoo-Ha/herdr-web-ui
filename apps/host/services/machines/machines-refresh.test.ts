@@ -133,6 +133,26 @@ it("keeps internal machine listeners without counting them as roster viewers", a
   unsubscribe();
 });
 
+it("computes list() once per emit across multiple listeners", async () => {
+  const { manager, stopRecording } = await fixture();
+  stopRecording();
+  const seenA: number[] = [];
+  const seenB: number[] = [];
+  const offA = manager.subscribe((event) => { if (event.type === "machines") seenA.push(event.machines.length); });
+  const offB = manager.subscribe((event) => { if (event.type === "machines") seenB.push(event.machines.length); });
+  const listSpy = spyOn(manager, "list");
+  try {
+    await manager.refreshLocal();
+    expect(listSpy).toHaveBeenCalledTimes(1);
+    expect(seenA.length).toBeGreaterThanOrEqual(2);
+    expect(seenB.length).toBeGreaterThanOrEqual(2);
+  } finally {
+    listSpy.mockRestore();
+    offA();
+    offB();
+  }
+});
+
 type TestRuntime = {
   machine: Machine;
   endpoint?: { url: string; token: string };

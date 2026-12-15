@@ -103,7 +103,7 @@ export async function openAddPc(exit: "app" | "shell"): Promise<void> {
   leavePageFromSheet("/#add");
 }
 
-interface Props { machines: Machine[]; footerStart?: ReactNode; allMachines?: Machine[]; selectedMachineId: string; selectedPaneId: string | null; activity?: SidebarActivity; actions: AppActions; watching?: boolean | undefined; appLayout?: (machineId: string) => LayoutOffer; drawerOpen?: boolean; filterRequest?: number; onSelect(machineId: string, paneId: string | null): void; onNew(machineId: string): void; onSetup(machine: Machine, update?: boolean): void; onUsageLogin(paneId: string): void;
+interface Props { machines: Machine[]; footerStart?: ReactNode; allMachines?: Machine[]; selectedMachineId: string; selectedPaneId: string | null; activity?: SidebarActivity; actions: AppActions; watching?: boolean | undefined; appLayout?: (machineId: string) => LayoutOffer; drawerOpen?: boolean; filterRequest?: number; onSelect(machineId: string, paneId: string | null, focusInput?: boolean): void; onNew(machineId: string): void; onSetup(machine: Machine, update?: boolean): void; onUsageLogin(paneId: string): void;
   /** the roster's reads failed on a relay carrier that stayed down (useRosterError): told beside this PC's own row */
   carrierLost?: { at: number; retry(): void } | null;
   /** closes the phone's drawer, whose step off the history a page left from it waits for (sheetHistory.ts leavePageFromSheet) */
@@ -631,7 +631,7 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
     // another PC's own row is that PC's: only this device's view of it (hide) is changed here
     ...(machine.kind === "local" ? [] : manageItems().filter((item) => !otherPc || item.id === "hide").map((item, index) => index === 0 ? { ...item, divider: true } : item)),
   ];
-  const actions: AppActions = { ...props.actions, selectPane: (id) => props.onSelect(machine.id, id), openNewSession: () => props.onNew(machine.id) };
+  const actions: AppActions = { ...props.actions, selectPane: (id, focusInput) => props.onSelect(machine.id, id, focusInput), openNewSession: () => props.onNew(machine.id) };
   const { filter } = useSidebarFilter();
   const filtered = machineFilter(filter, machine.id);
   const [filterFold, setFilterFold] = useState<boolean | null>(null);

@@ -1,9 +1,10 @@
-import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 
 import type { SlashCommand } from "../../../../packages/protocol/protocol.ts";
 import { ApiError } from "@ovis/sdk/host";
 import type { useT } from "./i18n.ts";
 import { userErrorMessage } from "./userError.ts";
+import { fetchAgentCommandsCached, peekAgentCommands } from "./dialogCache.ts";
 
 export const SKILLS_MS = 300;
 export const BUSY_RETRY_MS = [1_000, 2_000, 5_000, 15_000, 30_000];
@@ -15,14 +16,33 @@ function skillRows(commands: readonly SlashCommand[]): SlashCommand[] {
   return commands.filter((command) => command.source === "skill");
 }
 
-export function useAgentSkills(open: boolean, agent: string, folder: string | null, fetchAgentCommands: (agent: string, cwd: string | null) => Promise<SlashCommand[]>, t: ReturnType<typeof useT>): [AgentSkills, Dispatch<SetStateAction<AgentSkills>>] {
+export function useAgentSkills(
+  open: boolean,
+  agent: string,
+  folder: string | null,
+  fetchAgentCommands: (agent: string, cwd: string | null) => Promise<SlashCommand[]>,
+  t: ReturnType<typeof useT>,
+  machineId = "local",
+): [AgentSkills, Dispatch<SetStateAction<AgentSkills>>] {
   const [skills, setSkills] = useState<AgentSkills>(null);
+  const previous = useRef<{ open: boolean; agent: string; folder: string | null }>({ open: false, agent: "", folder: null });
+
   useEffect(() => {
+    const prev = previous.current;
+    previous.current = { open, agent, folder };
     if (!open || agent === "") return;
+
+    const cached = peekAgentCommands(machineId, agent, folder);
+    if (cached !== null) setSkills({ rows: skillRows(cached), note: null });
+
+    // Initial dialog open or switching agent fetches immediately (0ms); keep 300ms debounce while typing a folder path.
+    const typingFolder = prev.open && prev.agent === agent && prev.folder !== folder;
+
     let cancelled = false;
     let tries = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const ask = (): void => {
-      void fetchAgentCommands(agent, folder)
+      void fetchAgentCommandsCached(machineId, agent, folder, fetchAgentCommands)
         .then((commands) => {
           if (!cancelled) setSkills({ rows: skillRows(commands), note: null });
         })
@@ -38,11 +58,17 @@ export function useAgentSkills(open: boolean, agent: string, folder: string | nu
           setSkills({ rows: [], note });
         });
     };
-    let timer = setTimeout(ask, SKILLS_MS);
+
+    if (typingFolder) {
+      timer = setTimeout(ask, SKILLS_MS);
+    } else {
+      ask();
+    }
+
     return () => {
       cancelled = true;
-      clearTimeout(timer);
+      if (timer !== undefined) clearTimeout(timer);
     };
-  }, [open, agent, folder]);
+  }, [open, agent, folder, machineId]);
   return [skills, setSkills];
 }

@@ -3,7 +3,7 @@ import { type HcConnection, HcError, type HelloInfo } from "./connection.ts";
 import type { Terminal } from "./hc-api.generated.ts";
 import { AdapterError } from "./errors.ts";
 import { foreignLayout, leaves, neighbour, OVIS_LAYOUT_DOC, type OvisLayout, type PaneDirection, resizeLeaf, setRatio, type SplitDirection, splitLeaf, swapLeaves, type TabLayout } from "./layout-doc.ts";
-import { buildSnapshot, type CoreHost, type FirstTurn, type HcTerminal, keptLayout, LAYOUT_DOC, OTHER_WORKSPACE_ID, PANE_NAME_LABEL, SEEN_LABEL, type SessionOf, SPACE_LABEL, statusTimeSupported, TAB_LABEL, TAB_NAME_LABEL, WORKSPACE_NAME_LABEL } from "./snapshot.ts";
+import { buildSnapshot, coreHost, type CoreHost, type FirstTurn, type HcTerminal, keptLayout, LAYOUT_DOC, OTHER_WORKSPACE_ID, PANE_NAME_LABEL, paneOf, SEEN_LABEL, type SessionOf, SPACE_LABEL, statusTimeSupported, TAB_LABEL, TAB_NAME_LABEL, WORKSPACE_NAME_LABEL } from "./snapshot.ts";
 import { labeledWorktree, WORKTREE_LABEL } from "./worktrees.ts";
 import { logoutWarning } from "../protocol/logout-warning.ts";
 
@@ -41,7 +41,7 @@ export interface Edited { layout: OvisLayout | null; reason: string | null }
  * last edit made said besides. It needs only the core's line: a caller that edits the document and
  * starts no shell needs no store.
  */
-export async function editLayout<T extends Edited>(hc: Pick<HcConnection, "call" | "hello">, change: (layout: OvisLayout) => T): Promise<Omit<T, "layout"> & { changed: boolean }> {
+export async function editLayout<T extends Edited>(hc: Pick<HcConnection, "call" | "hello">, change: (layout: OvisLayout) => T, maxRetries = 1): Promise<Omit<T, "layout"> & { changed: boolean }> {
   if (!layoutCalls(await hc.hello())) throw new AdapterError("unsupported", "this herdr-core keeps no documents Ovis can write");
   for (let attempt = 0; ; attempt++) {
     // the document before the terminals: a list read after it holds every terminal a writer of that version had
@@ -55,7 +55,7 @@ export async function editLayout<T extends Edited>(hc: Pick<HcConnection, "call"
       await hc.call("doc.set", { name: OVIS_LAYOUT_DOC, value: layout, version: doc.version });
       return { ...made, changed: true };
     } catch (error) {
-      if (error instanceof HcError && error.kind === "conflict" && attempt === 0) continue;
+      if (error instanceof HcError && error.kind === "conflict" && attempt < maxRetries) continue;
       throw error;
     }
   }
@@ -279,8 +279,17 @@ export interface ReadOptions {
   shown?: (terminals: Terminal[]) => HcTerminal[];
 }
 
+/** How long a `server.status` logout-warning check is reused on the same hc connection. */
+export const SERVER_STATUS_TTL_MS = 30_000;
+
+interface LogoutWarningEntry {
+  warning: LogoutWarning | null;
+  at: number;
+  pending: Promise<LogoutWarning | undefined> | null;
+}
+
 // Hello is shared by reads on one connection; null remembers a successful read with no warning.
-const lastLogoutWarning = new WeakMap<HelloInfo, LogoutWarning | null>();
+const lastLogoutWarning = new WeakMap<HelloInfo, LogoutWarningEntry>();
 
 /**
  * The core read once into the snapshot a caller shows, with whether Ovis keeps its layout (ownsLayout) from the
@@ -294,16 +303,27 @@ export async function readCore(hc: Pick<HcConnection, "call" | "hello">, read: R
     const hello = await helloAnswer;
     if (!Bun.semver.satisfies(hello.version, ">=0.1.21")) return undefined;
     if (!hello.methods.includes("server.status")) return hello.logoutWarning;
+    const now = Date.now();
+    const cached = lastLogoutWarning.get(hello);
+    if (cached) {
+      if (cached.pending !== null) return cached.pending;
+      if (cached.at > 0 && now >= cached.at && now - cached.at < SERVER_STATUS_TTL_MS) {
+        return cached.warning ?? undefined;
+      }
+    }
     // the line's own wait, as the other calls of this read: a shorter one that runs out while hc is silent ends the
     // whole line, every attach on it too
-    return hc.call("server.status", {}).then((status) => {
+    const prevWarning = cached?.warning;
+    const pending = hc.call("server.status", {}).then((status) => {
       const warning = logoutWarning(status);
-      lastLogoutWarning.set(hello, warning ?? null);
+      lastLogoutWarning.set(hello, { warning: warning ?? null, at: Date.now(), pending: null });
       return warning;
     }, () => {
-      const last = lastLogoutWarning.get(hello);
-      return last === undefined ? hello.logoutWarning : last ?? undefined;
+      lastLogoutWarning.set(hello, { warning: prevWarning ?? null, at: 0, pending: null });
+      return prevWarning === undefined ? hello.logoutWarning : prevWarning ?? undefined;
     });
+    lastLogoutWarning.set(hello, { warning: prevWarning ?? null, at: cached?.at ?? 0, pending });
+    return pending;
   };
   const [list, app, ovis, hello, warning] = await Promise.all([
     hc.call("terminal.list", read.all ? { all: true } : {}),
@@ -347,11 +367,16 @@ type EndResult = { terminal: string; step: "removed" } | { terminal: string; ste
 export class LayoutStore {
   constructor(private readonly hc: Pick<HcConnection, "call" | "hello">, private readonly options: LayoutStoreOptions) {}
 
+  /** The snapshot and raw terminals, for a call that changes the layout Ovis keeps in labels. */
+  private async ownSnapshot(): Promise<LayoutView & { terminals?: readonly HcTerminal[] }> {
+    const found = await this.options.snapshot();
+    if (!found.own) throw new AdapterError("unsupported", "the Herdr app arranges this core's workspaces, tabs and panes");
+    return found;
+  }
+
   /** The snapshot, for a call that changes the layout Ovis keeps in labels: refused where the Herdr app arranges this core. */
   async ownLayout(): Promise<SessionSnapshot> {
-    const { shown, own } = await this.options.snapshot();
-    if (!own) throw new AdapterError("unsupported", "the Herdr app arranges this core's workspaces, tabs and panes");
-    return shown;
+    return (await this.ownSnapshot()).shown;
   }
 
   async label(addresses: string[], labels: Record<string, string>): Promise<void> {
@@ -383,25 +408,61 @@ export class LayoutStore {
     }));
   }
 
-  /** A shell hc keeps (a lost program comes back as a shell), labeled `labels`: its terminal's address, as hc answered the start. */
-  private async runShell(labels: Record<string, string>, { cwd, env }: { cwd?: string | undefined; env?: Record<string, string> | undefined } = {}): Promise<string> {
+  /** A shell hc keeps (a lost program comes back as a shell), labeled `labels`: the terminal record hc returned. */
+  private async runShellRecord(labels: Record<string, string>, { cwd, env }: { cwd?: string | undefined; env?: Record<string, string> | undefined } = {}): Promise<HcTerminal> {
     const given = { ...await this.options.terminalEnv?.(), ...env };
     const used = Object.keys(given).length > 0 ? given : undefined;
+    const sentLabels = { [SEEN_LABEL]: "0", ...labels };
     // a terminal a client starts has had nothing finish yet (herdr-app docs/labels.md)
-    return (await this.hc.call("terminal.run", { keep: true, labels: { [SEEN_LABEL]: "0", ...labels }, ...(cwd !== undefined ? { cwd } : {}), ...(used ? { env: used } : {}) })).address;
+    const ran = await this.hc.call("terminal.run", { keep: true, labels: sentLabels, ...(cwd !== undefined ? { cwd } : {}), ...(used ? { env: used } : {}) });
+    return { ...ran, labels: { ...sentLabels, ...(ran.labels ?? {}) } };
+  }
+
+  /** A shell hc keeps (a lost program comes back as a shell), labeled `labels`: its terminal's address, as hc answered the start. */
+  private async runShell(labels: Record<string, string>, start: { cwd?: string | undefined; env?: Record<string, string> | undefined } = {}): Promise<string> {
+    return (await this.runShellRecord(labels, start)).address;
   }
 
   /**
-   * A shell started (`runShell`), answered as herdr answers a new one: the workspace, tab and pane it shows as in the
-   * snapshot right after.
+   * A shell started (`runShellRecord`), answered as herdr answers a new one: constructed directly from
+   * `terminal.run`'s returned record and optional already-read layout context instead of a redundant full `readCore()`.
    */
-  async startShell(labels: Record<string, string>, start: { cwd?: string | undefined; env?: Record<string, string> | undefined } = {}) {
-    const address = await this.runShell(labels, start);
+  async startShell(
+    labels: Record<string, string>,
+    start: { cwd?: string | undefined; env?: Record<string, string> | undefined } = {},
+    context?: { shown?: SessionSnapshot; workspaceId?: string },
+  ) {
+    const created = await this.runShellRecord(labels, start);
+    if (context && created && typeof created.address === "string" && created.state === "live") {
+      const built = buildSnapshot([created], null, "");
+      const root_pane = built.panes[0];
+      const builtTab = built.tabs[0];
+      const builtWorkspace = built.workspaces[0];
+      if (root_pane && builtTab && builtWorkspace) {
+        if (context.shown && context.workspaceId !== undefined) {
+          const existingWorkspace = context.shown.workspaces.find((candidate) => candidate.workspace_id === context.workspaceId);
+          const existingTabCount = context.shown.tabs.filter((candidate) => candidate.workspace_id === context.workspaceId).length;
+          const tab = {
+            ...builtTab,
+            number: existingTabCount + 1,
+            label: created.labels?.[TAB_NAME_LABEL] || (context.workspaceId === OTHER_WORKSPACE_ID ? (created.name || created.address) : String(existingTabCount + 1)),
+          };
+          const workspace = existingWorkspace
+            ? { ...existingWorkspace, pane_count: existingWorkspace.pane_count + 1, tab_count: existingWorkspace.tab_count + 1 }
+            : { ...builtWorkspace, number: context.shown.workspaces.length + 1 };
+          return { workspace, tab, root_pane };
+        }
+        if (context.shown) {
+          return { workspace: { ...builtWorkspace, number: context.shown.workspaces.length + 1 }, tab: builtTab, root_pane };
+        }
+        return { workspace: builtWorkspace, tab: builtTab, root_pane };
+      }
+    }
     const { shown } = await this.options.snapshot();
-    const root_pane = shown.panes.find((pane) => pane.pane_id === address);
+    const root_pane = shown.panes.find((pane) => pane.pane_id === created.address);
     const tab = root_pane && shown.tabs.find((candidate) => candidate.tab_id === root_pane.tab_id);
     const workspace = root_pane && shown.workspaces.find((candidate) => candidate.workspace_id === root_pane.workspace_id);
-    if (!root_pane || !tab || !workspace) throw new AdapterError("internal", `hc started ${address}, but it is not in the snapshot`);
+    if (!root_pane || !tab || !workspace) throw new AdapterError("internal", `hc started ${created.address}, but it is not in the snapshot`);
     return { workspace, tab, root_pane };
   }
 
@@ -432,8 +493,8 @@ export class LayoutStore {
    * the snapshot groups it by those labels (snapshot.ts `groups`). Names live in the app's document,
    * which Ovis never writes: a name given here is a label.
    */
-  async createWorkspace({ name, cwd, env, labels }: NewShell & { name?: string | undefined }) {
-    return this.startShell({ ...newShellLabels({ kind: "workspace", space: this.options.newId(), tab: this.options.newId(), name }), ...labels }, { cwd, env });
+  async createWorkspace({ name, cwd, env, labels, direct }: NewShell & { name?: string | undefined; direct?: boolean | undefined }) {
+    return this.startShell({ ...newShellLabels({ kind: "workspace", space: this.options.newId(), tab: this.options.newId(), name }), ...labels }, { cwd, env }, direct ? {} : undefined);
   }
 
   /**
@@ -459,7 +520,7 @@ export class LayoutStore {
     const place: ShellPlace = workspaceId === OTHER_WORKSPACE_ID
       ? { kind: "other", name }
       : { kind: "tab", space: workspaceId, tab: this.options.newId(), workspaceName: workspace!.label, worktree: await this.worktreeLabelOf(shown, workspaceId, terminals), name };
-    return this.startShell({ ...newShellLabels(place), ...labels }, { cwd: folder, env });
+    return this.startShell({ ...newShellLabels(place), ...labels }, { cwd: folder, env }, { shown, workspaceId });
   }
 
   /** The terminals a close ends in `shown` (closeTargets). Other terminals holds terminals no workspace made: they close one by one. */
@@ -468,8 +529,17 @@ export class LayoutStore {
     return closeTargets(shown, target);
   }
 
-  /** Ends what a close names in the snapshot read now (endsOf). */
+  /** Ends what a close names: a single pane directly (skipping a full snapshot), or a tab/workspace from the snapshot. */
   async close(target: CloseTarget): Promise<void> {
+    if ("pane" in target) {
+      try {
+        await this.end([target.pane]);
+      } catch (error) {
+        if (error instanceof HcError && error.kind === "not_found") throw new AdapterError("pane_not_found", `pane ${target.pane} not found`);
+        throw error;
+      }
+      return;
+    }
     await this.end(this.endsOf((await this.options.snapshot()).shown, target));
   }
 
@@ -481,34 +551,55 @@ export class LayoutStore {
   }
 
   /**
-   * A split: one more shell labeled with the pane's workspace and tab (in `cwd`, else the pane's folder),
-   * then the pane's leaf in Ovis's document turned into a split holding both. hc has no focus to move.
-   * Answers the new pane as the snapshot right after its start showed it.
+   * A split: one read of Ovis's document + terminals, one shell labeled with the pane's workspace and tab
+   * (in `cwd`, else the pane's folder), and one `doc.set` turning the pane's leaf into a split holding both
+   * (retrying once via `edit` on version conflict). Answers the new pane directly without re-snapshotting.
    */
   async split(paneId: string, direction: SplitDirection, { cwd, labels }: Pick<NewShell, "cwd" | "labels"> = {}): Promise<PaneInfo> {
-    const shown = await this.ownLayout();
+    const hello = await this.hc.hello();
+    // Ovis's document before the terminals (same invariant as editLayout): a list read after it holds every terminal a writer of that version had.
+    const doc = await this.hc.call("doc.get", { name: OVIS_LAYOUT_DOC });
+    const [list, app] = await Promise.all([
+      this.hc.call("terminal.list", {}),
+      this.hc.call("doc.get", { name: LAYOUT_DOC }),
+    ]);
+    if (!ownsLayout(app.value)) throw new AdapterError("unsupported", "the Herdr app arranges this core's workspaces, tabs and panes");
+    const shown = buildSnapshot(list.terminals, app.value, hello.version, undefined, doc.value);
     const pane = shown.panes.find((candidate) => candidate.pane_id === paneId);
     if (!pane) throw new AdapterError("pane_not_found", `pane ${paneId} not found`);
-    const held = (await this.options.terminal(paneId)).labels ?? {};
+    const targetTerminal = list.terminals.find((candidate) => candidate.address === paneId && candidate.state === "live");
+    const held = targetTerminal?.labels ?? {};
     // only a tab its labels make takes another pane: one in Other terminals, or a helper's under its parent's tab, is one terminal's own
     if (held[SPACE_LABEL] !== pane.workspace_id || held[TAB_LABEL] !== pane.tab_id) throw new AdapterError("unsupported", `pane ${paneId} is in a tab of its own terminal: it does not split`);
-    if (!layoutCalls(await this.hc.hello())) throw new AdapterError("unsupported", "this herdr-core keeps no documents Ovis can write");
+    if (!layoutCalls(hello)) throw new AdapterError("unsupported", "this herdr-core keeps no documents Ovis can write");
     // no shell for a split the document cannot hold
-    if (foreignLayout((await this.hc.call("doc.get", { name: OVIS_LAYOUT_DOC })).value)) throw new AdapterError("unsupported", "a newer Ovis keeps this core's layout");
+    if (foreignLayout(doc.value)) throw new AdapterError("unsupported", "a newer Ovis keeps this core's layout");
     // the workspace's name as shown, and the tab's own where it has one, stay when the split pane closes
     const workspaceName = shown.workspaces.find((candidate) => candidate.workspace_id === pane.workspace_id)?.label;
     const names = { ...(workspaceName ? { [WORKSPACE_NAME_LABEL]: workspaceName } : {}), ...(held[TAB_NAME_LABEL] ? { [TAB_NAME_LABEL]: held[TAB_NAME_LABEL] } : {}), ...(held[WORKTREE_LABEL] ? { [WORKTREE_LABEL]: held[WORKTREE_LABEL] } : {}) };
     const own = pane.cwd ?? undefined;
     const folder = cwd ?? (this.options.startFolder ? this.options.startFolder(own) : own);
-    const { root_pane } = await this.startShell({ [SPACE_LABEL]: pane.workspace_id, [TAB_LABEL]: pane.tab_id, ...names, ...labels }, folder ? { cwd: folder } : {});
+    const created = await this.runShellRecord({ [SPACE_LABEL]: pane.workspace_id, [TAB_LABEL]: pane.tab_id, ...names, ...labels }, folder ? { cwd: folder } : {});
+    const madeId = created.address;
     try {
-      await this.edit(splitEdit(paneId, root_pane.pane_id, direction));
+      const { layout } = splitEdit(paneId, madeId, direction)(keptLayout([...list.terminals, created], doc.value));
+      if (layout) {
+        try {
+          await this.hc.call("doc.set", { name: OVIS_LAYOUT_DOC, value: layout, version: doc.version });
+        } catch (error) {
+          if (error instanceof HcError && error.kind === "conflict") {
+            await editLayout(this.hc, splitEdit(paneId, madeId, direction), 0);
+          } else {
+            throw error;
+          }
+        }
+      }
     } catch (error) {
       // the shell runs and shows to the right of the tab (layout-doc.ts `reconcile`): said, so nobody splits again for it
       const reason = error instanceof AdapterError || error instanceof HcError ? error.message : String(error);
-      throw new AdapterError("layout_not_saved", `pane ${root_pane.pane_id} started, but could not be placed ${direction === "right" ? "right of" : "below"} ${paneId} (${reason}); it shows at the right of the tab`);
+      throw new AdapterError("layout_not_saved", `pane ${madeId} started, but could not be placed ${direction === "right" ? "right of" : "below"} ${paneId} (${reason}); it shows at the right of the tab`);
     }
-    return root_pane;
+    return paneOf(created, pane.workspace_id, pane.tab_id, new Set(shown.panes.map((candidate) => candidate.pane_id)), coreHost(false));
   }
 
   /** A tab moved within its workspace (tabOrderEdit); answers the workspace it is in. */
@@ -535,14 +626,14 @@ export class LayoutStore {
    * Other terminals. Answers the pane as it was before.
    */
   async moveToNewTab(paneId: string, workspaceId: string, tabName: string): Promise<PaneInfo> {
-    const before = await this.ownLayout();
+    const { shown: before, terminals } = await this.ownSnapshot();
     const pane = before.panes.find((candidate) => candidate.pane_id === paneId);
     if (!pane) throw new AdapterError("pane_not_found", `pane ${paneId} not found`);
     const workspace = before.workspaces.find((candidate) => candidate.workspace_id === workspaceId);
     if (!workspace && workspaceId !== OTHER_WORKSPACE_ID) throw new AdapterError("workspace_not_found", `workspace ${workspaceId} not found`);
     const parent = workspaceId === OTHER_WORKSPACE_ID ? (await this.options.terminal(paneId)).parent : undefined;
     if (parent && parent !== paneId && before.panes.some((candidate) => candidate.pane_id === parent)) throw new AdapterError("unsupported", `pane ${paneId} shows under the terminal that started it: it cannot go to Other terminals`);
-    const place = workspaceId === OTHER_WORKSPACE_ID ? null : { space: workspaceId, tab: this.options.newId(), workspaceName: workspace!.label, worktree: await this.worktreeLabelOf(before, workspaceId) };
+    const place = workspaceId === OTHER_WORKSPACE_ID ? null : { space: workspaceId, tab: this.options.newId(), workspaceName: workspace!.label, worktree: await this.worktreeLabelOf(before, workspaceId, terminals) };
     await this.label([paneId], moveLabels(place, tabName));
     return pane;
   }
@@ -556,7 +647,7 @@ export class LayoutStore {
    * the error says so, as a split's does. Answers the pane as it was before.
    */
   async moveIntoTab(paneId: string, tabId: string, targetId: string, split: SplitDirection): Promise<PaneInfo> {
-    const before = await this.ownLayout();
+    const { shown: before, terminals } = await this.ownSnapshot();
     const pane = before.panes.find((candidate) => candidate.pane_id === paneId);
     if (!pane) throw new AdapterError("pane_not_found", `pane ${paneId} not found`);
     const target = before.panes.find((candidate) => candidate.pane_id === targetId && candidate.tab_id === tabId);
@@ -565,7 +656,7 @@ export class LayoutStore {
     // only a tab its labels make takes another pane, as for a split
     if (held[SPACE_LABEL] !== target.workspace_id || held[TAB_LABEL] !== target.tab_id) throw new AdapterError("unsupported", `pane ${targetId} is in a tab of its own terminal: it has no splits`);
     const workspaceName = before.workspaces.find((candidate) => candidate.workspace_id === target.workspace_id)?.label ?? "";
-    const place = { space: target.workspace_id, tab: target.tab_id, workspaceName, worktree: await this.worktreeLabelOf(before, target.workspace_id) };
+    const place = { space: target.workspace_id, tab: target.tab_id, workspaceName, worktree: await this.worktreeLabelOf(before, target.workspace_id, terminals) };
     await this.label([paneId], moveLabels(place, held[TAB_NAME_LABEL] ?? ""));
     let placed: { changed: boolean; reason: string | null };
     try {

@@ -1,6 +1,6 @@
 import { OVIS_CLAUDE_SOURCE } from "../../../../packages/protocol/live-session.ts";
 import type { AgentSessionInfo, PaneInfo } from "../../../../packages/protocol/runtime-api.ts";
-import { paneGet, type ProcessInfo } from "../../herdr/client.ts";
+import { paneGet, snapshotProcessInfo, type ProcessInfo } from "../../herdr/client.ts";
 import { claudeGeneration, observeClaude } from "./claude-generation.ts";
 import { claudeForegroundSession } from "./claude-sessions.ts";
 import { claudeProcesses } from "./transcript-claude.ts";
@@ -30,9 +30,9 @@ export function localClaude(agent: string | null | undefined): boolean {
   return agent === "claude" && !process.env["OVIS_HC_MACHINE"];
 }
 
-export async function selectedClaudePane(pane: PaneInfo): Promise<PaneInfo> {
+export async function selectedClaudePane(pane: PaneInfo, known?: ProcessInfo | null): Promise<PaneInfo> {
   if (!localClaude(pane.agent)) return pane;
-  const current = await foregroundChoice(pane.pane_id);
+  const current = await foregroundChoice(pane.pane_id, known === undefined ? snapshotProcessInfo(pane) : known);
   if (!current) return pane;
   const { value, selection } = current;
   const session: AgentSessionInfo = { agent: "claude", kind: "id", source: OVIS_CLAUDE_SOURCE, value, selection };

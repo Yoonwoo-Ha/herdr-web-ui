@@ -1,4 +1,5 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -211,7 +212,7 @@ rows = [["agent", { token = "$role", rules = [{ equals = "background", ignore_ca
 describe("HerdrSidebarConfig", () => {
   test("reads the file, and tells a listener when what the rows draw changes, not when the file merely changes", async () => {
     const path = configFile(`[ui.sidebar.agents]\nrows = [["agent", "$quota"]]`);
-    const config = new HerdrSidebarConfig(path, 10);
+    const config = new HerdrSidebarConfig(path, 10, 0);
     expect(config.get()).toEqual({ rows: [{ name: "quota" }], by_agent: {} });
     const told: (AgentRowTokens | null)[] = [];
     const stop = config.subscribe((layout) => told.push(layout));
@@ -255,11 +256,33 @@ describe("HerdrSidebarConfig", () => {
 
   test("falls back when a config becomes a directory", () => {
     const path = configFile(`[ui.sidebar.agents]\nrows = [["$quota"]]`);
-    const config = new HerdrSidebarConfig(path);
+    const config = new HerdrSidebarConfig(path, 5_000, 0);
     expect(config.get()).toEqual({ rows: [{ name: "quota" }], by_agent: {} });
     rmSync(path);
     mkdirSync(path);
     expect(config.get()).toBeNull();
+  });
+
+  test("caches get() within its TTL without repeating statSync, and re-stats after TTL elapses", () => {
+    const path = configFile(`[ui.sidebar.agents]\nrows = [["$quota"]]`);
+    let clock = 10_000;
+    const now = spyOn(performance, "now").mockImplementation(() => clock);
+    const stat = spyOn(fs, "statSync");
+    try {
+      const config = new HerdrSidebarConfig(path, 5_000, 2_000);
+      expect(config.get()).toEqual({ rows: [{ name: "quota" }], by_agent: {} });
+      expect(stat).toHaveBeenCalledTimes(1);
+      clock += 1_000;
+      expect(config.get()).toEqual({ rows: [{ name: "quota" }], by_agent: {} });
+      expect(stat).toHaveBeenCalledTimes(1);
+      writeFileSync(path, `[ui.sidebar.agents]\nrows = [["$quota", "$eta"]]`);
+      clock += 1_000;
+      expect(config.get()).toEqual({ rows: [{ name: "quota" }, { name: "eta" }], by_agent: {} });
+      expect(stat).toHaveBeenCalledTimes(2);
+    } finally {
+      stat.mockRestore();
+      now.mockRestore();
+    }
   });
 
   test.each(['"""', "'''"])("preserves line-start BOMs inside %s multiline rule values", (quote) => {
@@ -368,7 +391,7 @@ describe("the machine events", () => {
 
   test("never let a browser draw a value the rules hide, streamed, polled or after a reconnect, nor tell it their operands", async () => {
     const path = configFile(`[ui.sidebar.agents]\nrows = [[{ token = "$quota", rules = [{ equals = "private-literal", hide = true }, { starts_with = "off", hide = true }] }, { token = "$eta", rules = [{ equals = "soon", hide = true }] }, "$eta"]]`);
-    const config = new HerdrSidebarConfig(path, 10);
+    const config = new HerdrSidebarConfig(path, 10, 0);
     const machine = machineWith([]);
     let emit: ((event: MachineEvent) => void) | undefined;
     const report = (tokens: Record<string, string>) => { machine.snapshot = machineWith([{ pane_id: "w1:p1", agent: "claude", tokens }]).snapshot; };

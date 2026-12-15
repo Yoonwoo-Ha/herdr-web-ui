@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { DeviceStore } from "../access/devices.ts";
 import { createServer } from "../../index.ts";
 import { MACHINE_PROXY_PATH } from "../machines/machine-routing.ts";
-import { PullRequestError, mergePullRequest, pullRequestLog, pullRequestView } from "./pull-request.ts";
+import { PullRequestError, clearPullRequestCache, mergePullRequest, pullRequestLog, pullRequestView, setPullRequestCacheTtl } from "./pull-request.ts";
 import { PULL_REQUEST_LOG_LINES } from "../../../../packages/protocol/pull-request.ts";
 
 /** A process's command line, from /proc or, without it, from ps; "" when neither tells. */
@@ -247,6 +247,83 @@ describe("the /api/workspace/pr routes", () => {
       const response = await fetch(`${base}/api/workspace/pr/merge`, { method: "POST", headers: { ...owner, "content-type": "application/json", "x-herdr-machine": "1" }, body: JSON.stringify(body) });
       expect([body, response.status]).toEqual([body, 400]);
       expect(((await response.json()) as { error: { code: string } }).error.code).toBe("invalid_body");
+    }
+  });
+});
+
+describe("pull request caching and in-flight coalescing", () => {
+  it("coalesces concurrent reads, serves fresh cache with 0 gh spawns, and invalidates on merge or HEAD change", async () => {
+    const repo = mkdtempSync(join(scratch, "pr-cache-repo-"));
+    const runGit = (...args: string[]) => {
+      const res = Bun.spawnSync(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "-C", repo, ...args], { stdout: "pipe", stderr: "pipe" });
+      if (res.exitCode !== 0) throw new Error(res.stderr.toString());
+    };
+    runGit("init", "-q", "-b", "fix/thing");
+    writeFileSync(join(repo, "a.txt"), "one\n");
+    runGit("add", ".");
+    runGit("commit", "-q", "-m", "first");
+
+    const fake = fakeGh({
+      "pr view": { stdout: prJson() },
+      graphql: { stdout: graphqlJson() },
+      "pr merge": { stdout: "" },
+    });
+    clearPullRequestCache();
+    setPullRequestCacheTtl(20_000, 120_000);
+    try {
+      // Three concurrent requests coalesce into a single gh pr view + graphql pair (2 calls total).
+      const [a, b, c] = await Promise.all([
+        pullRequestView(repo, { gh: fake.gh }),
+        pullRequestView(repo, { gh: fake.gh }),
+        pullRequestView(repo, { gh: fake.gh }),
+      ]);
+      expect(a.number).toBe(12);
+      expect(b).toEqual(a);
+      expect(c).toEqual(a);
+      expect(fake.calls()).toHaveLength(2);
+
+      // Subsequent switch back within TTL spawns 0 gh processes.
+      const cached = await pullRequestView(repo, { gh: fake.gh });
+      expect(cached).toEqual(a);
+      expect(fake.calls()).toHaveLength(2);
+
+      // New commit changes HEAD oid -> cache miss -> re-fetches.
+      writeFileSync(join(repo, "a.txt"), "two\n");
+      runGit("commit", "-q", "-a", "-m", "second");
+      await pullRequestView(repo, { gh: fake.gh });
+      expect(fake.calls()).toHaveLength(4);
+
+      // Merging invalidates the cached view for this repo.
+      await mergePullRequest(repo, { number: 12, head_oid: HEAD, base_ref: "main", method: "squash" }, { gh: fake.gh });
+      const callsAfterMerge = fake.calls().length;
+      await pullRequestView(repo, { gh: fake.gh });
+      expect(fake.calls().length).toBe(callsAfterMerge + 2);
+    } finally {
+      clearPullRequestCache();
+      setPullRequestCacheTtl();
+    }
+  });
+
+  it("supports stale-while-revalidate refresh in the background", async () => {
+    const dir = mkdtempSync(join(scratch, "pr-swr-"));
+    const fake = fakeGh({ "pr view": { stdout: prJson() }, graphql: { stdout: graphqlJson() } });
+    clearPullRequestCache();
+    setPullRequestCacheTtl(15, 5_000);
+    try {
+      await pullRequestView(dir, { gh: fake.gh });
+      expect(fake.calls()).toHaveLength(2);
+      const staleAt = Date.now() + 20;
+      const ttlDeadline = Date.now() + 2_000;
+      while (Date.now() < staleAt && Date.now() < ttlDeadline) await Bun.sleep(5);
+      // Stale hit returns immediately while triggering a single background refresh.
+      const stale = await pullRequestView(dir, { gh: fake.gh });
+      expect(stale.number).toBe(12);
+      const deadline = Date.now() + 2_000;
+      while (fake.calls().length < 4 && Date.now() < deadline) await Bun.sleep(10);
+      expect(fake.calls()).toHaveLength(4);
+    } finally {
+      clearPullRequestCache();
+      setPullRequestCacheTtl();
     }
   });
 });

@@ -5,6 +5,7 @@ import { loadChatView } from "../components/chatViewLoader.ts";
 import { prefetchPaneConversation } from "./api.ts";
 import { PaneLenses } from "./paneLens.ts";
 import { paneLifetimes } from "./paneLifetime.ts";
+import { clearViewStorageCache, readStoredView, writeStoredView } from "./viewStorageCache.ts";
 import type { PaneView } from "./actions.ts";
 import { notificationViewForPane, type NotificationTarget } from "./notificationTarget.ts";
 import type { TerminalPeek } from "./terminalPeek.ts";
@@ -37,11 +38,8 @@ export function storedView(lenses: PaneLenses, picks: ReadonlyMap<string, PaneVi
   const key = lensOwner(machineId, paneId);
   const picked = picks.get(key);
   if (picked !== undefined) return picked;
-  try {
-    const stored = paneLifetimes.paneStorage.getItem(`ovis:view:${paneStorageId(machineId, paneId)}`);
-    if (stored === "chat" || stored === "terminal") return stored;
-  } catch {
-  }
+  const stored = readStoredView(machineId, paneId);
+  if (stored !== null) return stored;
   const coarse = window.matchMedia?.("(pointer: coarse)").matches === true;
   return keep ? lenses.of(key, hasAgent, coarse) : lenses.peek(key, hasAgent, coarse);
 }
@@ -68,10 +66,17 @@ export function usePaneLens({ settings, selectedPaneId, selectedMachineId, selec
   terminalPeek: TerminalPeek | null;
   setTerminalPeek: Dispatch<SetStateAction<TerminalPeek | null>>;
 }) {
-  // the lens follows the selected pane: each pane remembers its own. It is settled in the render
-  // that selects the pane, not in an effect after it: the pane's terminal attaches in that render's
-  // layout effect, and an attach in the previous pane's lens resized a pane whose lens is chat
-  const lenses = useMemo(() => new PaneLenses(settings.defaultView), [settings.defaultView]);
+  // the lens follows the selected pane: each pane remembers its own. It is derived directly in
+  // the render that selects the pane, not in an effect or via setState-during-render: the pane's
+  // terminal attaches in that render's layout effect, and deriving avoids a discarded double render.
+  const prevDefaultView = useRef(settings.defaultView);
+  const lenses = useMemo(() => {
+    if (prevDefaultView.current !== settings.defaultView) {
+      prevDefaultView.current = settings.defaultView;
+      clearViewStorageCache();
+    }
+    return new PaneLenses(settings.defaultView);
+  }, [settings.defaultView]);
   const lifetime = useSyncExternalStore(paneLifetimes.subscribe, () => paneLifetimes.generation(selectedMachineId));
   const lensKey = JSON.stringify([selectedPaneId, selectedMachineId, lifetime ?? null, selectedPane !== null, selectedAgent !== null, terminalAttach, settings.defaultView]);
   // a link's or an alert's lens was for the pane it named under the herdr then: a pane ID another
@@ -119,10 +124,7 @@ export function usePaneViewPicks({ setViewPicks, setNotificationViewTarget, setT
   const remember = useCallback((machineId: string, paneId: string, next: PaneView) => {
     const key = lensOwner(machineId, paneId);
     setViewPicks((current) => current.get(key) === next ? current : new Map(current).set(key, next));
-    try {
-      paneLifetimes.paneStorage.setItem(`ovis:view:${paneStorageId(machineId, paneId)}`, next);
-    } catch {
-    }
+    writeStoredView(machineId, paneId, next);
   }, []);
 
   const pickView = useCallback((machineId: string, paneId: string, next: PaneView, source: TelemetryViewSource | null) => {

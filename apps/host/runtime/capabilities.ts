@@ -41,14 +41,20 @@ export interface RuntimeCapabilities {
    * (apps/host/approvals/codex.ts). herdr starts only an agent's own command.
    */
   readonly launcher: boolean;
+  /**
+   * Whether the runtime keeps a single shared TUI focus that close/layout operations can disturb:
+   * `true` on herdr (serialized through `focusQueues` in `apps/host/herdr/client.ts`); `false` on
+   * herdr-core, which has no shared focus.
+   */
+  readonly focus: boolean;
 }
 
 export const HERDR: RuntimeCapabilities = {
-  runtime: "herdr", attach: "pty-cli", agents: "detected", foreground: "job", seen: null, pins: false, machines: false, spawner: "server", launcher: false,
+  runtime: "herdr", attach: "pty-cli", agents: "detected", foreground: "job", seen: null, pins: false, machines: false, spawner: "server", launcher: false, focus: true,
 };
 
 export const HERDR_CORE: RuntimeCapabilities = {
-  runtime: "herdr-core", attach: "hc", agents: "reported", foreground: "leader", seen: "label", pins: true, machines: true, spawner: "core", launcher: true,
+  runtime: "herdr-core", attach: "hc", agents: "reported", foreground: "leader", seen: "label", pins: true, machines: true, spawner: "core", launcher: true, focus: false,
 };
 
 let served: RuntimeCapabilities | null = null;

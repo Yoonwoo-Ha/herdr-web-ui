@@ -32,6 +32,9 @@ it.skipIf(process.platform === "win32")("names install.sh's ovis in OVIS_CLI, an
   expect(withTerminalCommand({ PATH: `/opt/x:${bin}:/usr/bin` }, base)).toEqual({ PATH: `/opt/x:${bin}:/usr/bin`, OVIS_CLI: join(bin, "ovis") });
   // the desktop app's own wins: its terminals belong to its server
   expect(withTerminalCommand({ PATH: "/usr/bin" }, { ...base, OVIS_TERMINAL_COMMAND_DIR: "/app/cli" })).toEqual({ PATH: "/app/cli:/usr/bin", OVIS_CLI: "/app/cli/ovis" });
+  // deleting the launcher invalidates the cache
+  rmSync(join(bin, "ovis"));
+  expect(withTerminalCommand({ PATH: "/usr/bin" }, base)).toEqual({ PATH: "/usr/bin" });
 });
 
 it.skipIf(process.platform === "win32")("takes no FIFO in ovis's place for install.sh's launcher, and reads none", async () => {

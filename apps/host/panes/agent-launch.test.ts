@@ -480,3 +480,48 @@ describe("an agent start that failed in the bridge", () => {
     } finally { start.mockRestore(); }
   });
 });
+
+describe("agentLaunch pre-flight optimizations", () => {
+  it("probes Codex only once, reuses known cwd for Claude without paneGet, and skips sessionSnapshot on herdr-core", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "ovis-launch-opt-")));
+    const folders: (string | null | undefined)[] = [];
+    let codexProbes = 0;
+    const claudeAdapter: ApprovalAdapter = {
+      kind: "claude", supports: () => true, launchArgs: (args, _hook, _dir, cwd) => { folders.push(cwd); return [...args ?? []]; },
+      toCard: () => null, decision: () => null, toAnswer: () => "{}",
+    };
+    const codexAdapter: ApprovalAdapter = {
+      kind: "codex", supports: () => true, launchArgs: (args) => [...args ?? []],
+      toCard: () => null, decision: () => null, toAnswer: () => "{}",
+    };
+    const hub = new ApprovalHub(join(root, "h"), [claudeAdapter, codexAdapter], { relay: ["relay"] });
+    const codex = {
+      launch: () => "/tmp/ovis-codex-opt/launch",
+      abandon: () => {},
+    } as unknown as CodexServers;
+    useApprovalHub(hub, async (kind) => { if (kind === "codex") codexProbes++; return { version: "1.0.0" }; }, codex);
+    const runtimeHere = spyOn(served, "capabilities").mockReturnValue(served.HERDR_CORE);
+    const getPane = spyOn(herdr, "paneGet");
+    const snap = spyOn(herdr, "sessionSnapshot");
+    const start = spyOn(herdr, "agentStart").mockResolvedValue({});
+    try {
+      expect(await agentLaunch(PANE, { kind: "codex", args: [] }, undefined, undefined, { platform: "linux" })).toEqual({ agent_started: true });
+      expect(codexProbes).toBe(1);
+      expect(snap).not.toHaveBeenCalled();
+
+      expect(await agentLaunch(PANE, { kind: "claude", args: [] }, undefined, undefined, { platform: "linux", cwd: "/known/worktree" })).toEqual({ agent_started: true });
+      expect(folders).toEqual(["/known/worktree"]);
+      expect(getPane).not.toHaveBeenCalled();
+      expect(snap).not.toHaveBeenCalled();
+    } finally {
+      start.mockRestore();
+      snap.mockRestore();
+      getPane.mockRestore();
+      runtimeHere.mockRestore();
+      useApprovalHub(null);
+      hub.stop();
+      launchedAgents.forget(PANE);
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});

@@ -38,6 +38,8 @@ import { catchTypeAhead } from "../lib/typeAhead.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
 import { passingFolder, recentDirectories } from "../lib/recent-directories.ts";
 import { serverIdOfPath } from "../lib/shellMode.ts";
+import { fetchAgentKindsCached, invalidateAgentKinds, peekAgentKinds } from "../lib/dialogCache.ts";
+import { optimisticRoster } from "../lib/optimisticRoster.ts";
 
 export interface NewTabTarget {
   workspaceId: string;
@@ -143,7 +145,7 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
   const machineId = useMachineId();
   const { createTab, createWorkspace, fetchAgentKinds, fetchAgentCommands } = useMachineApi();
   const machineSessions = useMachineSessions();
-  const [agents, setAgents] = useState<AgentKind[]>([]);
+  const [agents, setAgents] = useState<AgentKind[]>(() => peekAgentKinds(machineId) ?? []);
   const [agentKind, setAgentKind] = useState(rememberedAgent);
   const [cwd, setCwd] = useState(defaultCwd ?? "");
   const [name, setName] = useState("");
@@ -159,7 +161,7 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
   const [group, setGroup] = useState("");
   const [groupPicked, setGroupPicked] = useState(false);
   const skillFolder = tab ? tab.cwd : cwd.trim() || null;
-  const [skills, setSkills] = useAgentSkills(open, agentKind, skillFolder, fetchAgentCommands, t);
+  const [skills, setSkills] = useAgentSkills(open, agentKind, skillFolder, fetchAgentCommands, t, machineId);
   const [pending, setPending] = useState(false);
   const onPendingRef = useRef(onPending);
   onPendingRef.current = onPending;
@@ -231,9 +233,11 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
     setEffort(preset.effort);
     modelEdited.current = false;
     effortEdited.current = false;
+    const cachedKinds = peekAgentKinds(machineId);
+    if (cachedKinds !== null) setAgents(cachedKinds);
     let cancelled = false;
     const latest = agentReads.current();
-    void fetchAgentKinds()
+    void fetchAgentKindsCached(machineId, fetchAgentKinds, { force: true })
       .then((next) => {
         if (cancelled || !latest()) return;
         setAgents(next);
@@ -342,8 +346,9 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
     const opening = openings.current;
     setAdding(false);
     setRefreshing(true);
+    invalidateAgentKinds(machineId);
     readingAgain.current();
-    readingAgain.current = readAgainUntil(() => { agentReads.current(); return fetchAgentKinds(); }, {
+    readingAgain.current = readAgainUntil(() => { agentReads.current(); return fetchAgentKindsCached(machineId, fetchAgentKinds, { force: true }); }, {
       every: READ_AGAIN_MS,
       times: READ_AGAIN_TIMES,
       later: (run, ms) => { const timer = window.setTimeout(run, ms); return () => window.clearTimeout(timer); },
@@ -394,6 +399,28 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
     const ahead = agentKind === "" ? catchTypeAhead() : null;
     try {
       const result = await started;
+      const startedAgent = agentKind && result.agent_started !== false ? agentKind : null;
+      if (ahead === null) {
+        if (tab) {
+          optimisticRoster.injectProvisionalTab(machineId, {
+            workspaceId: tab.workspaceId,
+            paneId: result.pane_id,
+            tabId: (result as { tab_id?: string }).tab_id,
+            label: name.trim() || null,
+            cwd: tab.cwd,
+            agent: startedAgent,
+          });
+        } else {
+          optimisticRoster.injectProvisionalWorkspace(machineId, {
+            workspaceId: result.workspace_id,
+            paneId: result.pane_id,
+            tabId: (result as { tab_id?: string }).tab_id,
+            label: name.trim() || directoryBasename(directory.trim()) || result.workspace_id,
+            cwd: directory.trim() || null,
+            agent: startedAgent,
+          });
+        }
+      }
       if (groupNames.length > 0) {
         const picked = groupNames.includes(group) ? group : null;
         rememberFolderAgentGroup(machineId, tab ? tab.cwd : directory, picked);

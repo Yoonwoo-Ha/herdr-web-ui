@@ -18,6 +18,7 @@ import { forgetTabLabelsForTests, setTabLabels } from "../lib/tabLabels.ts";
 import { ReorderCoordinator } from "../lib/workspaceOrder.ts";
 import { MachineSidebar } from "./MachineSidebar.tsx";
 import { Sidebar } from "./Sidebar.tsx";
+import { clearOptimisticRoster } from "../lib/optimisticRoster.ts";
 
 const TUI = appLayoutOf({ version: "0.9.5", protocol: 22 });
 const APP_CORE = appLayoutOf({ version: "0.1.17", protocol: 22, runtime: "herdr-core" });
@@ -126,6 +127,7 @@ describe("the sidebar on a PC the Herdr app lays out", () => {
       await page.render(view(shown));
       if (confirmButton()) await confirm();
       await page.render(null);
+      clearOptimisticRoster();
     };
     try {
       await confirmAfter(roster(group));
@@ -756,15 +758,16 @@ describe("the sidebar on a PC the Herdr app lays out", () => {
     try {
       await draw(roster([workspace("a")]), TUI, true);
       await settle();
-      expect(asked()).toBe(2);
+      // useRepositoryWorkspaces scans "a" once; useWorktreeBranches reuses the shared listing cache without double-polling.
+      expect(asked()).toBe(1);
       dropped = true;
       await act(async () => { jest.advanceTimersByTime(30_000); });
       await settle();
-      expect(asked()).toBe(3);
+      expect(asked()).toBe(2);
       dropped = false;
       await act(async () => { jest.advanceTimersByTime(30_000); });
       await settle();
-      expect(asked()).toBe(4);
+      expect(asked()).toBe(3);
     } finally {
       jest.useRealTimers();
       fetch.mockRestore();
@@ -784,12 +787,13 @@ describe("the sidebar on a PC the Herdr app lays out", () => {
     try {
       await draw(roster([workspace("a")]), TUI, true);
       await settle();
-      expect(asked()).toBe(2);
+      // useRepositoryWorkspaces scans "a" once; useWorktreeBranches reuses the shared listing cache without double-polling.
+      expect(asked()).toBe(1);
       checkout = false;
       await act(async () => { jest.advanceTimersByTime(30_000); });
       await settle();
       const afterRefusal = asked();
-      expect(afterRefusal).toBe(3);
+      expect(afterRefusal).toBe(2);
       for (let poll = 0; poll < 3; poll++) {
         await act(async () => { jest.advanceTimersByTime(30_000); });
         await settle();

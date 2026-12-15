@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from "react";
+import { memo, useMemo, type ReactNode, type RefObject } from "react";
 import { MessageSquare, SquareTerminal, X } from "lucide-react";
 import { OPENCODE_LAST_SEEN_SOURCE } from "../../../packages/protocol/opencode-session.ts";
 import { paneSessionKey } from "../../../packages/protocol/live-session.ts";
@@ -26,6 +26,7 @@ import { RenderBoundary } from "./components/RenderBoundary.tsx";
 import { storedView, type usePaneLens, type usePaneLensState, type usePaneViewPicks } from "./lib/usePaneLens.ts";
 import { tally, usageCounters } from "./lib/usageCounters.ts";
 import { useT } from "./lib/i18n.ts";
+import { optimisticRoster } from "./lib/optimisticRoster.ts";
 import type { useSettings } from "./lib/settings.ts";
 import type { useAccessState } from "./lib/useAccess.ts";
 import type { useRosterState } from "./lib/useMachineRoster.ts";
@@ -128,7 +129,7 @@ export interface AppPaneSlotsProps {
 }
 
 /** The pane area: one slot per shown half of a split, each with its tab row, its pane and its terminal. */
-export function AppPaneSlots({
+export const AppPaneSlots = memo(function AppPaneSlots({
   apple, settings, resolvedEntry, auth, machines, selectedMachineId, selectedMachine, snapshot, viewOnly, selectedPaneId, terminalPeek, setTerminalPeek, endPeek,
   autoSelected, takesKeyboard, wideScreen, viewPicks, split, lastKeyAtRef, paneDragging, paneAreaRef, tabDrag, paneControls, findRequest, searchRequest, requestSearch, searchable,
   renameRequest, clearRenameRequest, closeTabRequest, clearCloseTabRequest, paneActionsRef, openFile, setConnected, setConnectedBefore, paneLost, setOutputStopped,
@@ -137,6 +138,7 @@ export function AppPaneSlots({
   paneDrop, dividers, resizeDivider, gridPreview, actions, tabsInHeader, tabSheet, closeTabSheet, classicStripInHeader, paneHeadInMore, paneSplit
 }: AppPaneSlotsProps) {
   const t = useT();
+  const machineIds = useMemo(() => machines.map((item) => item.id), [machines]);
   return (
     <div ref={paneAreaRef} className={cn("pane-split relative flex flex-auto min-w-0 min-h-0 bg-surface-canvas", paneSplit && "is-split")} onDragEnterCapture={paneDragOver} onDragOverCapture={paneDragOver} onDragLeave={paneDragLeave} onDropCapture={paneDrop}>
       {shownSlots.map((slot) => {
@@ -182,7 +184,7 @@ export function AppPaneSlots({
         </div> : undefined;
         const slotBar = paneSplit ? <div className={`pane-slot-bar flex flex-none items-center gap-[var(--space-2)] h-[var(--pane-bar-h)] pr-[var(--space-1)] pl-[var(--space-3)] border-b [border-bottom-width:var(--hairline)] bg-panel text-xs ${active ? "text-text-strong border-b-border-strong" : "text-text-dim border-b-border"}`}><span className={cn("pane-slot-title flex-auto min-w-0 overflow-hidden text-ellipsis whitespace-nowrap", active && "font-[var(--fw-selected)]")}>{pane ? displayPaneTitle(pane) : t("Pane closed")}</span>{slotEnd}</div> : null;
         return (
-          <MachineContext.Provider key={slot} value={machineId}><AppLayoutContext.Provider value={appLayoutOf(herdr)}><SlotSessions slot={slot} machineIds={machines.map((item) => item.id)}><PaneFollowContext.Provider value={follows(slot)}>
+          <MachineContext.Provider key={slot} value={machineId}><AppLayoutContext.Provider value={appLayoutOf(herdr)}><SlotSessions slot={slot} machineIds={machineIds}><PaneFollowContext.Provider value={follows(slot)}>
           <div
             className={cn("pane-slot flex flex-[1_1_0] flex-col min-w-0 min-h-0", showsChat(pane, slotView) && "is-chat", paneSplit && (active ? "is-active absolute" : "is-inactive absolute"), rect && rect.x + rect.w < 0.999 && "joins-right border-r-0", rect && rect.y + rect.h < 0.999 && "joins-below border-b-0")}
             style={rect ? { left: `${rect.x * 100}%`, top: `${rect.y * 100}%`, width: `${rect.w * 100}%`, height: `${rect.h * 100}%` } : undefined}
@@ -240,7 +242,7 @@ export function AppPaneSlots({
                     // Wait for the roster before attaching: the loading placeholder is replaced
                     // by the keyed tile, and must never claim the pane on a throwaway connection.
                     paneId={item?.restore_error ? null : item?.pane_id ?? null}
-                    terminalId={item?.terminal_id ?? null}
+                    terminalId={optimisticRoster.stableTerminalId(machineId, item?.pane_id, item?.terminal_id)}
                     mirrored={herdr ? herdr.terminal_attach === false || herdr.terminal_mirror === true : null}
                     restoreError={item?.restore_error ?? null}
                     agent={item?.agent ?? null}
@@ -286,4 +288,4 @@ export function AppPaneSlots({
       <SplitDropPreview visible={splitDragOn && (paneDragging || (tabDrag !== null && !tabDrag.workspaceTarget))} grid={gridPreview} />
     </div>
   );
-}
+});

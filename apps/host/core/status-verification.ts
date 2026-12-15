@@ -1,5 +1,5 @@
 import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
-import { paneProcessInfo } from "../herdr/client.ts";
+import { paneProcessInfo, snapshotProcessInfo } from "../herdr/client.ts";
 import { stoppedAgentJob } from "../panes/transcript-paths.ts";
 import { openCodeNativeState, openCodePanePid, releaseOpenCodePane } from "../panes/opencode-native.ts";
 
@@ -23,7 +23,7 @@ export class StatusVerification {
       };
       await Promise.all(snapshot.panes.map(async (pane) => {
         if (!current() || !verified.has(pane.pane_id) || (pane.agent ? pane.agent !== "opencode" : pane.agent_status !== "unknown")) return;
-        const info = await paneProcessInfo(pane.pane_id).catch(() => undefined);
+        const info = snapshotProcessInfo(pane) ?? await paneProcessInfo(pane.pane_id).catch(() => undefined);
         // OpenCode stopped with Ctrl+Z leaves the shell alone in front too, and herdr's label stays: it has not left.
         if (!current() || !shellAlone(info) || await stoppedAgentJob(info.shell_pid, "opencode", { pid: openCodePanePid(pane.pane_id) })) return;
         if (!current()) return;

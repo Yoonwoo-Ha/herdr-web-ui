@@ -37,6 +37,10 @@ import { displayPaneTitle } from "./SidebarParts.tsx";
 import { RowMenu, type RowMenuItem } from "./RowMenu.tsx";
 import { paneDrag } from "../lib/paneDrag.ts";
 import { lastViewedPane, rememberViewedPane } from "../lib/lastViewedPane.ts";
+import { paneAfterClose } from "../lib/paneAfterClose.ts";
+import { optimisticRoster, useOptimisticSnapshot } from "../lib/optimisticRoster.ts";
+import { prefetchAgentKinds } from "../lib/dialogCache.ts";
+import { cancelHoverPrefetch, immediatePanePrefetch, scheduleHoverPrefetch, warmPaneSwitch } from "../lib/hoverPrefetch.ts";
 import { cn } from "./ui/cn.ts";
 
 const DOT_STATUS_COLOR: Partial<Record<KnownStatus, string>> = {
@@ -71,7 +75,7 @@ export interface TabStripProps {
   snapshot: SessionSnapshot;
   workspace: WorkspaceInfo;
   selectedPane: PaneInfo;
-  onSelectPane: (paneId: string) => void;
+  onSelectPane: (paneId: string, focusInput?: boolean) => void;
   /**
    * The user's picks of a pane so far, from anywhere on the page (App's `picks`), for the strip of the page's own
    * selection: a split view's other halves pick without it. A close answered after one opens nothing: herdr can publish
@@ -114,7 +118,8 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
   // a tab holding a locked pinned agent (lib/paneLocks.ts) is closed from no button, key or click here
   const paneLocked = usePaneLocked(machineId);
   const pressPane = useContext(PanePressContext);
-  const { closeTab, renameTab, moveTab } = useMachineApi();
+  const { closeTab, fetchAgentKinds, renameTab, moveTab } = useMachineApi();
+  snapshot = useOptimisticSnapshot(machineId, snapshot);
   // the Herdr app's window owns this PC's tabs (lib/machineContext.tsx): no rename, no move, no other workspace
   // what the PC's herdr answers for its tabs (lib/machineContext.tsx): herdr-core never reorders them
   const { rename: renameOffered, move: moveOffered, arrange } = useAppLayout();
@@ -191,7 +196,7 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
     setPicker(null); setEditing(null); setConfirm(null); setSent(null); setError(null);
     refocus.current = null; closed.current = null;
   }, [owner]);
-  const menuSnapshot = useRosterSnapshot(machineId, snapshot, picker !== null || moreAnchor !== null || sheet !== null);
+  const menuSnapshot = useOptimisticSnapshot(machineId, useRosterSnapshot(machineId, snapshot, picker !== null || moreAnchor !== null || sheet !== null));
   const panes = rosterPanes(menuSnapshot.panes.filter((pane) => pane.workspace_id === workspace.workspace_id), selectedPane.pane_id);
   const panesOf = (tab: HerdrTab): HerdrPane[] => panes.filter((pane) => pane.tab_id === tab.tab_id);
   // The snapshot order is authoritative; number identifies a tab and does not change on a move.
@@ -534,27 +539,52 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
     });
   };
 
-  const close = async (tab: HerdrTab): Promise<void> => {
+  const close = (tab: HerdrTab): void => {
     const index = tabs.findIndex((candidate) => candidate.tab_id === tab.tab_id);
     const beside = tabs[index + 1] ?? tabs[index - 1];
     const key = JSON.stringify([machineId, workspace.workspace_id, tab.tab_id]);
     if (closing.current.has(key)) return;
     closing.current.add(key);
-    // Herdr can publish the removal before the HTTP acknowledgement arrives. The removal
-    // commit must already know where the disappearing tab's keyboard focus belongs.
     const focusAfterClose = beside ? { tabId: tab.tab_id, beside: beside.tab_id } : null;
-    const picked = picks?.current;
     if (focusAfterClose) closed.current = focusAfterClose;
-    try { await closeTab(tab.tab_id); }
-    catch (reason) {
-      if (closed.current === focusAfterClose) closed.current = null;
-      throw reason;
-    } finally { closing.current.delete(key); }
-    if (latest.current.machineId !== machineId || latest.current.workspaceId !== workspace.workspace_id) return;
-    if (!beside) { focusWorkspaceListToggle(); return; }
-    const pane = paneFor(beside);
-    if (latest.current.tabId === tab.tab_id && picks?.current === picked && pane) onSelectPane(pane.pane_id);
-    if (strip.current?.contains(document.activeElement) || document.activeElement === document.body) focusTab(beside.tab_id);
+    const beforeSnapshot = snapshot;
+    const besidePane = beside ? paneFor(beside) : undefined;
+    const stripFocused = Boolean(strip.current?.contains(document.activeElement) || document.activeElement === document.body);
+    const closingActive = latest.current.tabId === tab.tab_id;
+    const handle = optimisticRoster.tombstoneTab(machineId, tab.tab_id);
+    if (closingActive) {
+      if (beside && besidePane) {
+        onSelectPane(besidePane.pane_id);
+        if (stripFocused) focusTab(beside.tab_id);
+      } else if (!beside) {
+        const afterSnapshot = optimisticRoster.applyToSnapshot(machineId, beforeSnapshot);
+        const fallback = paneAfterClose(beforeSnapshot, afterSnapshot, selectedPane.pane_id, null, (scope, id) => lastViewedPane(scope, machineId, id));
+        if (fallback) onSelectPane(fallback, false);
+        focusWorkspaceListToggle();
+      }
+    } else if (beside && stripFocused) {
+      focusTab(beside.tab_id);
+    }
+    const pickedAfter = picks?.current;
+    void closeTab(tab.tab_id).then(
+      () => {
+        handle.commit();
+        // If a parent controlled snapshot did not apply the optimistic switch (e.g. standalone test), ensure selection settles unless user made a newer pick.
+        if (latest.current.machineId !== machineId || latest.current.workspaceId !== workspace.workspace_id) return;
+        if (beside && besidePane && latest.current.tabId === tab.tab_id && picks?.current === pickedAfter) {
+          onSelectPane(besidePane.pane_id);
+        }
+      },
+      (reason: unknown) => {
+        handle.rollback();
+        if (closed.current === focusAfterClose) closed.current = null;
+        if (latest.current.machineId === machineId && latest.current.workspaceId === workspace.workspace_id) {
+          setError(t("Close failed: {reason}", { reason: said(reason) }));
+        }
+      },
+    ).finally(() => {
+      closing.current.delete(key);
+    });
   };
   // every pane of the tab by id, the ones the strip leaves out of its list (a DAG viewer's) included
   const tabLocked = (tab: HerdrTab): boolean => snapshot.panes.some((pane) => pane.tab_id === tab.tab_id && paneLocked(pane.pane_id));
@@ -571,7 +601,7 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
     const atWork = (status: KnownStatus): boolean => status === "working" || status === "blocked" || status === "waiting";
     const busy = visible.some((pane) => atWork(paneStatus(pane)) || atWork(knownStatus(sidebarStatus(machineId, pane))));
     if (tabs.length > 1 && !busy) {
-      void close(tab).catch((reason: unknown) => setError(t("Close failed: {reason}", { reason: said(reason) })));
+      close(tab);
       return;
     }
     setConfirm({
@@ -814,6 +844,18 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
                   aria-describedby={tabDescription ? tabStatusId : undefined}
                   tabIndex={active ? 0 : -1}
                   title={tabTitle}
+                  onPointerEnter={() => {
+                    if (active) return;
+                    const pane = paneFor(tab, own);
+                    if (pane?.agent != null) scheduleHoverPrefetch(`tab:${machineId}:${pane.pane_id}`, () => warmPaneSwitch(pressPane, machineId, pane.pane_id));
+                  }}
+                  onPointerLeave={() => cancelHoverPrefetch()}
+                  onFocus={() => {
+                    if (active) return;
+                    const pane = paneFor(tab, own);
+                    if (pane?.agent != null) scheduleHoverPrefetch(`tab:${machineId}:${pane.pane_id}`, () => warmPaneSwitch(pressPane, machineId, pane.pane_id));
+                  }}
+                  onBlur={() => cancelHoverPrefetch()}
                   onPointerDown={(event) => {
                     cancelLongPress();
                     if (phoneRow && event.pointerType !== "mouse") {
@@ -823,8 +865,8 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
                       pressed.timer = window.setTimeout(() => openLongPress(pressed, anchor, tab, active), LONG_PRESS_MS);
                     }
                     reorder.onPointerDown(event, tab.tab_id);
-                    const pane = event.button === 0 && !event.ctrlKey && !active ? paneFor(tab) : undefined;
-                    if (pane?.agent != null) pressPane?.(machineId, pane.pane_id);
+                    const pane = event.button === 0 && !event.ctrlKey && !active ? paneFor(tab, own) : undefined;
+                    if (pane?.agent != null) immediatePanePrefetch(pressPane, machineId, pane.pane_id);
                   }}
                   onPointerMove={(event) => {
                     const pressed = longPress.current;
@@ -891,6 +933,8 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
                   title={t("Actions for {tab}", { tab: name })}
                   aria-haspopup={popup}
                   aria-expanded={pickerOpen}
+                  onPointerEnter={() => { if (closable) prefetchAgentKinds(machineId, fetchAgentKinds); }}
+                  onFocus={() => { if (closable) prefetchAgentKinds(machineId, fetchAgentKinds); }}
                   onClick={(event) => openPicker(event, tab)}
                 >
                   <Ellipsis aria-hidden="true" />
@@ -930,6 +974,8 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
             disabled={!closable}
             aria-label={t("New terminal")}
             title={!closable ? `${t("New terminal")} · ${t("View only")}` : t("New terminal")}
+            onPointerEnter={() => { if (closable) prefetchAgentKinds(machineId, fetchAgentKinds); }}
+            onFocus={() => { if (closable) prefetchAgentKinds(machineId, fetchAgentKinds); }}
             onClick={newTerminal}
           >
             <Plus aria-hidden="true" />
@@ -1004,7 +1050,7 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
         items={picker.workspaces ? workspaceItems(pickedTab) : pickerItems(pickedTab, picker.touch, picker.typing === true)} align="start" onClose={() => setPicker(null)} />}
       {moreAnchor && leftOut.length > 0 && <RowMenu anchor={moreAnchor} restoreFocusTo={moreAnchor} title={t("More tabs")} items={leftOut.map(tabItem)} align="start" onClose={() => setMoreAnchor(null)} />}
       {sheet && onSheetClose && <RowMenu anchor={sheet} title={t("Tabs of {workspace}", { workspace: workspace.label })} items={sheetItems()} onClose={onSheetClose} />}
-      {confirm && <ConfirmDialog title={confirm.title} body={confirm.body} confirmLabel={t("Close tab")} onConfirm={async () => { await close(confirm.tab); setConfirm(null); }} onClose={() => setConfirm(null)} />}
+      {confirm && <ConfirmDialog title={confirm.title} body={confirm.body} confirmLabel={t("Close tab")} onConfirm={() => { const target = confirm.tab; setConfirm(null); close(target); }} onClose={() => setConfirm(null)} />}
     </>
   );
 }

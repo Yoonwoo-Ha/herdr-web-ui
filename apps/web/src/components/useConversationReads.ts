@@ -74,6 +74,12 @@ export function useConversationReads({
        let generation = olderGeneration.current;
       newestFailed.current = false;
       try {
+        // Start loading the lazy timeline chunk in parallel with the conversation network read.
+        let timelineLoad: Promise<unknown> | null = null;
+        if (loadedChatTimeline() === null) {
+          timelineLoad = loadChatTimeline();
+          void timelineLoad.catch(() => undefined);
+        }
         let conversation;
         try {
           conversation = await fetchPaneConversation(paneId, page);
@@ -103,7 +109,7 @@ export function useConversationReads({
           && finish.epoch !== undefined && finish.id !== undefined
           && conversationFinishEvidence.accept(seenKey(machineId, finish.epoch, paneId), finish.id, conversation, previousAnswer));
         if (conversation.source !== "scrollback" && loadedChatTimeline() === null) {
-          await loadChatTimeline();
+          await (timelineLoad ?? loadChatTimeline());
           if (cancelled || generation !== olderGeneration.current) return;
         }
         if (history.current !== conversation.history_id) {

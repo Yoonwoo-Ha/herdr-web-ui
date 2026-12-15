@@ -1,10 +1,11 @@
 import type { RepoBranch, RepoBranches, RepoCommit, RepoCommitDetail, RepoLog } from "../../../../packages/protocol/protocol.ts";
 import { jsonResponse } from "../../platform/http.ts";
 import { errorResponse } from "../../herdr/worded-errors.ts";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { readFileSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
 
 import { type Context, EMPTY_TREE_OIDS, type GitRun, MAX_REFNAME_BYTES, OID, RepoDiffError, type RepoDiffOptions, checkRevision, contextOf, repositoryOf, resolveRevision, runGit } from "./repo-diff.ts";
+import { fastGitInfo, gitRefsStamp, lruPut, type FastGitInfo } from "./git-fast.ts";
 
 /**
  * A repository's history, read with git and never written: a page of commits, the local branches
@@ -79,33 +80,98 @@ function checkLog(run: GitRun): void {
   if (!run.overflow && run.code !== 0) throw new RepoDiffError("git_failed", "git could not read this repository's history", 500);
 }
 
+const REPO_LOG_CACHE_MAX = 64;
+const REPO_LOG_CACHE_TTL_MS = 15_000;
+
+interface CachedEntry<T> {
+  readonly result: T;
+  readonly expiresAt: number;
+}
+
+const logCache = new Map<string, CachedEntry<RepoLog>>();
+const branchesCache = new Map<string, CachedEntry<RepoBranches>>();
+const commitCache = new Map<string, CachedEntry<RepoCommitDetail>>();
+
+export function clearRepoLogCache(): void {
+  logCache.clear();
+  branchesCache.clear();
+  commitCache.clear();
+}
+
+function configStamp(commonDir: string): string {
+  try {
+    const s = statSync(join(commonDir, "config"), { bigint: true });
+    return `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;
+  } catch {
+    return "missing";
+  }
+}
+
+type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
+const settle = <T>(promise: Promise<T>): Promise<Settled<T>> =>
+  promise.then((value) => ({ ok: true as const, value }), (error: unknown) => ({ ok: false as const, error }));
+
 export async function repoLog(cwd: string, params: URLSearchParams, options: RepoLogOptions = {}): Promise<RepoLog> {
   const context = historyContext(options);
   const limit = countOf(params, "limit", "invalid_limit", 1, REPO_LOG_MAX_LIMIT, DEFAULT_LIMIT);
   const skip = countOf(params, "skip", "invalid_skip", 0, MAX_SKIP, 0);
   const pinned = params.get("oid") ?? "";
   if (pinned !== "" && !OID.test(pinned)) throw new RepoDiffError("invalid_revision", "oid must be the full commit hash a first page answered with", 400);
-  const repository = await repositoryOf(context, cwd);
+  const fast: FastGitInfo | null = context.git === "git" ? fastGitInfo(cwd) : null;
+  const repository = fast !== null ? fast.repository : await repositoryOf(context, cwd);
   const root = repository.root;
   const ref = params.get("ref") || "HEAD";
-  await checkRevision(context, root, "ref", ref);
+  const now = Date.now();
+  const refsStamp = fast !== null ? gitRefsStamp(fast.gitDir, fast.commonDir, now) : null;
+  const cacheKey = refsStamp !== null
+    ? JSON.stringify([root, repository.head, refsStamp, ref, pinned, limit, skip, context.maxListBytes])
+    : null;
+  if (cacheKey !== null) {
+    const cached = logCache.get(cacheKey);
+    if (cached !== undefined && now < cached.expiresAt) {
+      lruPut(logCache, cacheKey, cached, REPO_LOG_CACHE_MAX);
+      return cached.result;
+    }
+  }
+
   let oid: string | null;
+  let preloadedLog: GitRun | null = null;
   if (pinned !== "") {
-    if (await resolveRevision(context, root, "oid", pinned) !== pinned) throw new RepoDiffError("revision_not_found", "oid names no commit in this repository", 404);
-    oid = pinned;
+    await checkRevision(context, root, "ref", ref);
+    if (pinned === repository.head) {
+      oid = pinned;
+    } else {
+      const [checked, run] = await Promise.all([
+        settle(resolveRevision(context, root, "oid", pinned)),
+        settle(runGit(context, root, ["log", ...LOG_FLAGS, COMMIT_FORMAT, `--skip=${skip}`, `--max-count=${limit + 1}`, "--end-of-options", pinned, "--"], context.maxListBytes)),
+      ]);
+      if (!checked.ok) throw checked.error;
+      if (checked.value !== pinned) throw new RepoDiffError("revision_not_found", "oid names no commit in this repository", 404);
+      if (!run.ok) throw run.error;
+      oid = pinned;
+      preloadedLog = run.value;
+    }
+  } else if (ref === "HEAD") {
+    oid = repository.head;
   } else {
-    oid = ref === "HEAD" && repository.head === null ? null : await resolveRevision(context, root, "ref", ref);
+    oid = await resolveRevision(context, root, "ref", ref);
   }
   const limits = { max_limit: REPO_LOG_MAX_LIMIT, max_list_bytes: context.maxListBytes };
-  if (oid === null) return { repository, ref, oid, skip, commits: [], next_skip: null, refs_truncated: false, limits };
+  if (oid === null) {
+    const empty: RepoLog = { repository, ref, oid, skip, commits: [], next_skip: null, refs_truncated: false, limits };
+    if (cacheKey !== null && fast !== null && gitRefsStamp(fast.gitDir, fast.commonDir) === refsStamp) {
+      lruPut(logCache, cacheKey, { result: empty, expiresAt: Date.now() + REPO_LOG_CACHE_TTL_MS }, REPO_LOG_CACHE_MAX);
+    }
+    return empty;
+  }
 
-  const run = await runGit(context, root, ["log", ...LOG_FLAGS, COMMIT_FORMAT, `--skip=${skip}`, `--max-count=${limit + 1}`, "--end-of-options", oid, "--"], context.maxListBytes);
+  const run = preloadedLog ?? await runGit(context, root, ["log", ...LOG_FLAGS, COMMIT_FORMAT, `--skip=${skip}`, `--max-count=${limit + 1}`, "--end-of-options", oid, "--"], context.maxListBytes);
   checkLog(run);
   const read = commitsOf(run.stdout);
   if (read.length === 0 && run.overflow) throw new RepoDiffError("too_large", "a commit on this page is too large to list", 500);
   const page = read.slice(0, limit);
   const { refs, complete } = await refsAt(context, root, page.map((entry) => entry.oid));
-  return {
+  const result: RepoLog = {
     repository,
     ref,
     oid,
@@ -115,6 +181,10 @@ export async function repoLog(cwd: string, params: URLSearchParams, options: Rep
     refs_truncated: !complete,
     limits,
   };
+  if (cacheKey !== null && fast !== null && gitRefsStamp(fast.gitDir, fast.commonDir) === refsStamp) {
+    lruPut(logCache, cacheKey, { result, expiresAt: Date.now() + REPO_LOG_CACHE_TTL_MS }, REPO_LOG_CACHE_MAX);
+  }
+  return result;
 }
 
 const BRANCH_FORMAT = "--format=%(HEAD)%00%(refname)%00%(objectname)%00%(symref)%00%(upstream)%00%(upstream:track,nobracket)%00%(committerdate:iso-strict)%00%(contents:subject)";
@@ -145,8 +215,22 @@ function branchesOf(output: string): RepoBranch[] {
 
 export async function repoBranches(cwd: string, options: RepoLogOptions = {}): Promise<RepoBranches> {
   const context = historyContext(options);
-  const repository = await repositoryOf(context, cwd);
+  const fast: FastGitInfo | null = context.git === "git" ? fastGitInfo(cwd) : null;
+  const repository = fast !== null ? fast.repository : await repositoryOf(context, cwd);
   const root = repository.root;
+  const now = Date.now();
+  const refsStamp = fast !== null ? gitRefsStamp(fast.gitDir, fast.commonDir, now) : null;
+  const cfgStamp = fast !== null ? configStamp(fast.commonDir) : null;
+  const cacheKey = refsStamp !== null && cfgStamp !== null
+    ? JSON.stringify([root, repository.head, repository.branch, refsStamp, cfgStamp, context.maxRefs, context.maxListBytes])
+    : null;
+  if (cacheKey !== null) {
+    const cached = branchesCache.get(cacheKey);
+    if (cached !== undefined && now < cached.expiresAt) {
+      lruPut(branchesCache, cacheKey, cached, REPO_LOG_CACHE_MAX);
+      return cached.result;
+    }
+  }
   // the last --sort is the first key: newest commit first, then by name
   const run = await runGit(context, root, ["for-each-ref", BRANCH_FORMAT, "--sort=refname", "--sort=-committerdate", "--", "refs/heads/"], context.maxListBytes);
   if (!run.overflow && run.code !== 0) throw new RepoDiffError("git_failed", "git could not list this repository's branches", 500);
@@ -157,16 +241,28 @@ export async function repoBranches(cwd: string, options: RepoLogOptions = {}): P
     current = own.code === 0 ? branchesOf(own.stdout).find((branch) => branch.current) : undefined;
   }
   const ordered = current === undefined ? listed : [current, ...listed.filter((branch) => branch !== current && branch.name !== current.name)];
-  return {
+  const result: RepoBranches = {
     repository,
     branches: ordered.slice(0, context.maxRefs),
     truncated: run.overflow || ordered.length > context.maxRefs,
     limits: { max_branches: context.maxRefs, max_list_bytes: context.maxListBytes },
   };
+  if (cacheKey !== null && fast !== null && gitRefsStamp(fast.gitDir, fast.commonDir) === refsStamp && configStamp(fast.commonDir) === cfgStamp) {
+    lruPut(branchesCache, cacheKey, { result, expiresAt: Date.now() + REPO_LOG_CACHE_TTL_MS }, REPO_LOG_CACHE_MAX);
+  }
+  return result;
 }
 
 /** A shallow clone's boundary commit: git shows it with no parents, though it has some this clone does not. */
-async function shallowBoundary(context: Context, root: string, oid: string): Promise<boolean> {
+async function shallowBoundary(context: Context, root: string, oid: string, commonDir?: string): Promise<boolean> {
+  if (commonDir !== undefined) {
+    try {
+      return readFileSync(join(commonDir, "shallow"), "utf8").split("\n").includes(oid);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+      // fall through to git
+    }
+  }
   const path = await runGit(context, root, ["rev-parse", "--git-path", "shallow"], 16 * 1024);
   if (path.code !== 0) throw new RepoDiffError("git_failed", "git could not read this repository's history", 500);
   try {
@@ -182,9 +278,22 @@ export async function repoCommit(cwd: string, params: URLSearchParams, options: 
   const maxMessageBytes = options.maxMessageBytes ?? REPO_COMMIT_MAX_MESSAGE_BYTES;
   const rev = params.get("rev") ?? "";
   if (rev === "") throw new RepoDiffError("invalid_revision", "rev must name one commit: a hash, a branch, a tag or an expression such as HEAD~1", 400);
-  const repository = await repositoryOf(context, cwd);
+  const fast: FastGitInfo | null = context.git === "git" ? fastGitInfo(cwd) : null;
+  const repository = fast !== null ? fast.repository : await repositoryOf(context, cwd);
   const root = repository.root;
-  const oid = await resolveRevision(context, root, "rev", rev);
+  const oid = rev === "HEAD" && repository.head !== null ? repository.head : await resolveRevision(context, root, "rev", rev);
+  const now = Date.now();
+  const refsStamp = fast !== null ? gitRefsStamp(fast.gitDir, fast.commonDir, now) : null;
+  const cacheKey = refsStamp !== null
+    ? JSON.stringify([root, oid, refsStamp, maxMessageBytes, context.maxListBytes])
+    : null;
+  if (cacheKey !== null) {
+    const cached = commitCache.get(cacheKey);
+    if (cached !== undefined && now < cached.expiresAt) {
+      lruPut(commitCache, cacheKey, cached, REPO_LOG_CACHE_MAX);
+      return { ...cached.result, repository };
+    }
+  }
   const [fields, body, refs] = await Promise.all([
     runGit(context, root, ["log", ...LOG_FLAGS, COMMIT_FORMAT, "--max-count=1", "--end-of-options", oid, "--"], context.maxListBytes),
     // one byte more than the cap: git ends the message with a newline, which is not part of it (`format:` adds no other)
@@ -201,8 +310,8 @@ export async function repoCommit(cwd: string, params: URLSearchParams, options: 
   const message = cut
     ? new TextDecoder("utf-8", { ignoreBOM: true }).decode(Buffer.from(whole).subarray(0, maxMessageBytes), { stream: true })
     : whole;
-  const boundary = read.parents.length === 0 && await shallowBoundary(context, root, oid);
-  return {
+  const boundary = read.parents.length === 0 && await shallowBoundary(context, root, oid, fast?.commonDir);
+  const result: RepoCommitDetail = {
     repository,
     commit: { ...read, refs: refs.refs.get(oid) ?? [] },
     refs_truncated: !refs.complete,
@@ -211,6 +320,10 @@ export async function repoCommit(cwd: string, params: URLSearchParams, options: 
     base: read.parents[0] ?? (boundary ? null : oid.length === 64 ? EMPTY_TREE_OIDS[1]! : EMPTY_TREE_OIDS[0]!),
     limits: { max_message_bytes: maxMessageBytes },
   };
+  if (cacheKey !== null && fast !== null && gitRefsStamp(fast.gitDir, fast.commonDir) === refsStamp) {
+    lruPut(commitCache, cacheKey, { result, expiresAt: Date.now() + REPO_LOG_CACHE_TTL_MS }, REPO_LOG_CACHE_MAX);
+  }
+  return result;
 }
 
 /** The HTTP answer of any of the three routes, with every refusal in the `{ error: { code, message } }` envelope. */

@@ -10,7 +10,7 @@ import { isRecord } from "../../../packages/hc/record.ts";
 import { onOtherMachine } from "../../../packages/hc/snapshot.ts";
 import type { HcEvent } from "../../../packages/hc/core-model.ts";
 import { AdapterError } from "../../../packages/hc/errors.ts";
-import type { PaneInfo } from "../../../packages/protocol/runtime-api.ts";
+import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
 
 /**
  * The label a move from herdr (apps/host/services/machines/runtime-move-run.ts) puts on every terminal it starts, in the
@@ -232,8 +232,10 @@ export const REMOTE_CHECKOUT_FACTS_MS = 30_000;
 /** How long a snapshot's pane metadata may satisfy `pane.read` on a remote core without re-running `terminal.list`. */
 export const REMOTE_PANE_READ_SNAPSHOT_MS = 5_000;
 
-/** How long a snapshot waits on git for one folder's facts before drawing it without them. */
-export const CHECKOUT_FACTS_WAIT_MS = 2_000;
+/** How long a local snapshot waits on git for one cold folder's facts before drawing it without them. */
+export const CHECKOUT_FACTS_WAIT_MS = 300;
+/** Longer initial wait on remote cores where git runs over SSH (`machine.exec`). */
+export const REMOTE_CHECKOUT_FACTS_WAIT_MS = 2_000;
 
 /** hc events that leave every terminal where it is, live and at its turn */
 const PLACE_KEEPING_EVENTS = new Set(["title", "foreground", "size"]);
@@ -260,13 +262,31 @@ export class PanePlaces {
   private hearing = 0;
   /** counts what was heard: a read of the core is stamped with the count as it begins */
   private count = 0;
+  /** counts every hc event (including title/foreground/size) and local write, for in-flight `read()` coalescing */
+  private anyCount = 0;
   /** when every place was last put in doubt */
   private all = 0;
   /** when an event last named each terminal */
   private readonly named = new Map<string, number>();
-  private kept: { from: number; at: number; panes: Map<string, PaneInfo> } | null = null;
+  private kept: { from: number; at: number; panes: Map<string, HerdrPane> } | null = null;
 
   constructor(private readonly recentMs: number | null) {}
+
+  /** Whether at least one subscription is currently hearing hc's event stream. */
+  isHearing(): boolean {
+    return this.hearing > 0;
+  }
+
+  /** Monotonic generation incremented on every hc event, subscription change, or local adapter write. */
+  generation(): number {
+    return this.anyCount;
+  }
+
+  /** Record a local adapter write so in-flight reads are not shared past it (and structural writes invalidate placements). */
+  invalidate(structural = true): void {
+    this.anyCount++;
+    if (structural) this.all = ++this.count;
+  }
 
   /** a read of the core begins: what it finds is kept with this stamp */
   begin(): number {
@@ -274,7 +294,7 @@ export class PanePlaces {
   }
 
   /** the panes a read begun at `from` found; one begun before the read kept already is older and is not kept */
-  keep(from: number, panes: readonly PaneInfo[]): void {
+  keep(from: number, panes: readonly HerdrPane[]): void {
     if (this.kept && from < this.kept.from) return;
     this.kept = { from, at: Date.now(), panes: new Map(panes.map((pane) => [pane.pane_id, pane])) };
     for (const [terminal, at] of this.named) if (at <= from) this.named.delete(terminal);
@@ -282,6 +302,7 @@ export class PanePlaces {
 
   /** an event a subscription heard from hc */
   hear(event: HcEvent): void {
+    this.anyCount++;
     if (PLACE_KEEPING_EVENTS.has(event.type)) return;
     this.count++;
     if (event.terminal !== undefined && TURN_EVENTS.has(event.type)) this.named.set(event.terminal, this.count);
@@ -291,11 +312,25 @@ export class PanePlaces {
   /** a subscription began hearing hc's events, once its stream was open, or stopped: no read begun before counts on it */
   hearingChanged(on: boolean): void {
     this.hearing += on ? 1 : -1;
+    this.anyCount++;
     this.all = ++this.count;
   }
 
+  /**
+   * The pane's workspace/tab placement while no structural event has put placements in doubt.
+   * Unlike `pane()`, a turn/status event for this pane leaves its placement valid so `pane.get`/`agent.get`
+   * can answer with a single `terminal.get` instead of a full `readCore()`.
+   */
+  place(paneId: string): HerdrPane | undefined {
+    const kept = this.kept;
+    if (!kept) return undefined;
+    const heard = this.hearing > 0 && this.all <= kept.from;
+    if (!heard && (this.recentMs === null || Date.now() - kept.at >= this.recentMs)) return undefined;
+    return kept.panes.get(paneId);
+  }
+
   /** the pane as the kept read found it, while that still holds; undefined where the core must be read again */
-  pane(paneId: string): PaneInfo | undefined {
+  pane(paneId: string): HerdrPane | undefined {
     const kept = this.kept;
     if (!kept) return undefined;
     const heard = this.hearing > 0 && this.all <= kept.from && (this.named.get(paneId) ?? 0) <= kept.from;

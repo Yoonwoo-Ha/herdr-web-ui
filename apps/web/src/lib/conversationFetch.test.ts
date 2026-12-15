@@ -144,16 +144,18 @@ describe("conversation polling", () => {
     expect([peekPaneConversation(pane), peekPaneConversation(pane, "local", 10), peekPaneConversation(pane, "local", 25)]).toEqual([undefined, undefined, undefined]);
   });
 
-  it("revalidates a new finish without borrowing the previous finish's ETag", async () => {
+  it("revalidates a new finish with the known ETag and returns a fresh copy on 304", async () => {
     const sent: (string | null)[] = [];
     const body: ConversationResponse = { source: "claude-transcript", turns: [] };
     globalThis.fetch = (async (_url: string, init?: RequestInit) => {
-      sent.push(new Headers(init?.headers).get("if-none-match"));
+      const asked = new Headers(init?.headers).get("if-none-match");
+      sent.push(asked);
+      if (asked === '"same-answer"') return new Response(null, { status: 304, headers: { etag: '"same-answer"' } });
       return Response.json(body, { headers: { etag: '"same-answer"' } });
     }) as typeof fetch;
     const first = await fetchPaneConversation("finish-proof-revalidate");
     const next = await fetchPaneConversation("finish-proof-revalidate", "local", { fresh: true });
-    expect(sent).toEqual([null, null]);
+    expect(sent).toEqual([null, '"same-answer"']);
     expect(next).not.toBe(first);
     expect(next).toEqual(first);
   });
@@ -282,7 +284,7 @@ describe("conversation read started by a press", () => {
     prefetchPaneConversation("press:p2", "local", 10);
     await fetchPaneConversation("press:p2", "local", { prompts: 10, history_id: "history-a", fresh: true });
     expect(sent.map((request) => new URL(request.url, "http://fixture").searchParams.get("history_id"))).toEqual([null, "history-a"]);
-    expect(sent[1]!.etag).toBeNull();
+    expect(sent[1]!.etag).toBe('"a"');
   });
 
   /** A press held past its read's answer (a click lasts 50-150 ms): the answer is in the cache before the chat mounts. */

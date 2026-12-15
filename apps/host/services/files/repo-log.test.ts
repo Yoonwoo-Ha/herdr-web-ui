@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,7 +8,7 @@ import { DeviceStore } from "../access/devices.ts";
 import { createServer } from "../../index.ts";
 import { MACHINE_PROXY_PATH } from "../machines/machine-routing.ts";
 import { repoDiffFile, repoDiffFiles } from "./repo-diff.ts";
-import { REPO_LOG_MAX_LIMIT, repoBranches, repoCommit, repoLog } from "./repo-log.ts";
+import { REPO_LOG_MAX_LIMIT, clearRepoLogCache, repoBranches, repoCommit, repoLog } from "./repo-log.ts";
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "ovis-repo-log-")));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -271,5 +271,45 @@ describe("the /api/workspace/git routes over HTTP", () => {
       }
     }
     expect(MACHINE_PROXY_PATH.test("workspace/git/other")).toBe(false);
+  });
+});
+
+describe("repo-log caching and duplicate HEAD elimination", () => {
+  it("eliminates redundant HEAD rev-parse and serves repeat log/branches from cache with instant invalidation", async () => {
+    const repo = repository("log-cache");
+    commit(repo, "one", 1_700_000_000);
+    commit(repo, "two", 1_700_000_060);
+    clearRepoLogCache();
+
+    const spawnSpy = spyOn(Bun, "spawn");
+    const gitCalls = () => (spawnSpy.mock.calls as unknown as [string[]][]).filter(([argv]) => argv[0] === "git");
+    try {
+      // Cold repoLog(HEAD): 0 spawns for repositoryOf, 0 duplicate resolveRevision(HEAD), 1 log + 1 for-each-ref = 2 spawns (down from 6).
+      const first = await repoLog(repo, query());
+      expect(first.commits.map((c) => c.subject)).toEqual(["two", "one"]);
+      expect(gitCalls()).toHaveLength(2);
+
+      // Repeat call hits cache: 0 git spawns!
+      const second = await repoLog(repo, query());
+      expect(second).toEqual(first);
+      expect(gitCalls()).toHaveLength(2);
+
+      // Cold repoBranches: 1 for-each-ref spawn; repeat: 0 spawns.
+      const br1 = await repoBranches(repo);
+      expect(gitCalls()).toHaveLength(3);
+      const br2 = await repoBranches(repo);
+      expect(br2).toEqual(br1);
+      expect(gitCalls()).toHaveLength(3);
+
+      // New commit invalidates both log and branches cache immediately.
+      commit(repo, "three", 1_700_000_120);
+      const third = await repoLog(repo, query());
+      expect(third.commits[0]?.subject).toBe("three");
+      const br3 = await repoBranches(repo);
+      expect(br3.branches[0]?.subject).toBe("three");
+    } finally {
+      spawnSpy.mockRestore();
+      clearRepoLogCache();
+    }
   });
 });

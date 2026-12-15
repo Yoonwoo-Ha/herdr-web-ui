@@ -96,7 +96,11 @@ export function withTerminalCommand(terminal: Env, base: SourceEnv): Env {
 /** install.sh's launcher's second line (LAUNCHER_MARK) */
 const INSTALLER_MARK = "# ovis launcher, written by install.sh";
 
-function terminalCommand(base: SourceEnv): { folder: string; name: string; first: boolean } | null {
+type TerminalCommandEntry = { folder: string; name: string; first: boolean } | null;
+const TERMINAL_COMMAND_CACHE_MAX = 16;
+const terminalCommandCache = new Map<string, { stamp: string; value: TerminalCommandEntry }>();
+
+function terminalCommand(base: SourceEnv): TerminalCommandEntry {
   const app = base["OVIS_TERMINAL_COMMAND_DIR"];
   if (app && isAbsolute(app)) return { folder: app, name: process.platform === "win32" ? "ovis.cmd" : "ovis", first: true };
   const home = base["HOME"];
@@ -106,12 +110,28 @@ function terminalCommand(base: SourceEnv): { folder: string; name: string; first
   // only the head of a regular file: a FIFO there would block the read, and a big program of the user's is no launcher
   let fd: number | undefined;
   try {
-    if (!statSync(file).isFile()) return null;
+    const stat = statSync(file);
+    if (!stat.isFile()) {
+      terminalCommandCache.delete(file);
+      return null;
+    }
+    const stamp = `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+    const cached = terminalCommandCache.get(file);
+    if (cached && cached.stamp === stamp) return cached.value;
     fd = openSync(file, "r");
     const head = Buffer.alloc(256);
     const read = readSync(fd, head, 0, head.length, 0);
-    return head.subarray(0, read).toString("utf8").split("\n")[1] === INSTALLER_MARK ? { folder, name: "ovis", first: false } : null;
-  } catch { return null; } finally { if (fd !== undefined) closeSync(fd); }
+    const value: TerminalCommandEntry = head.subarray(0, read).toString("utf8").split("\n")[1] === INSTALLER_MARK ? { folder, name: "ovis", first: false } : null;
+    if (terminalCommandCache.size >= TERMINAL_COMMAND_CACHE_MAX && !terminalCommandCache.has(file)) {
+      const oldest = terminalCommandCache.keys().next().value;
+      if (oldest !== undefined) terminalCommandCache.delete(oldest);
+    }
+    terminalCommandCache.set(file, { stamp, value });
+    return value;
+  } catch {
+    terminalCommandCache.delete(file);
+    return null;
+  } finally { if (fd !== undefined) closeSync(fd); }
 }
 
 export function forCore(terminal: Env, core: SourceEnv): Env {

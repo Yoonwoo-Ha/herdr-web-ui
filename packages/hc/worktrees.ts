@@ -1,6 +1,6 @@
-import { realpathSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, isAbsolute, join, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { WorkspaceWorktreeInfo } from "../protocol/runtime-api.ts";
 import type { WorktreeInfo } from "./worktree-info.ts";
 import type { HerdrWorkspaceWorktree } from "../protocol/protocol.ts";
@@ -120,10 +120,10 @@ export function gitEnvironment(options: GitEnvironmentOptions = {}): Record<stri
 /** `git worktree add` or `remove` on a large checkout can take well over a few seconds (herdr's client waits 60 s). */
 const GIT_TIMEOUT_MS = 55_000;
 
-export async function git(cwd: string, args: string[]): Promise<{ ok: boolean; stdout: string; stderr: string }> {
+export async function git(cwd: string, args: string[], options?: { optionalLocks?: boolean }): Promise<{ ok: boolean; stdout: string; stderr: string }> {
   let proc: Bun.Subprocess<"ignore", "pipe", "pipe">;
   try {
-    proc = Bun.spawn(["git", "-C", cwd, ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe", env: gitEnvironment({ optionalLocks: false }) });
+    proc = Bun.spawn(["git", "-C", cwd, ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe", env: gitEnvironment({ optionalLocks: options?.optionalLocks ?? false }) });
   } catch {
     throw new WorktreeError("worktree_list_failed", "git could not be started on this PC");
   }
@@ -133,6 +133,28 @@ export async function git(cwd: string, args: string[]): Promise<{ ok: boolean; s
     return { ok: exit === 0, stdout, stderr: stderr.trim() };
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/**
+ * Resolves a checkout's git directory directly from `<checkout>/.git` without spawning git:
+ * a linked worktree keeps a small `gitdir: <path>` file, a main checkout keeps the `.git` directory.
+ * Returns null if the file is missing, unreadable, or in another shape (caller falls back to git).
+ */
+export function readGitDir(checkout: string): string | null {
+  const dotGit = join(checkout, ".git");
+  try {
+    const stat = statSync(dotGit);
+    if (stat.isDirectory()) return realPath(dotGit);
+    if (!stat.isFile() || stat.size > 8192) return null;
+    const line = readFileSync(dotGit, "utf8").split(/\r?\n/, 1)[0] ?? "";
+    if (!line.startsWith("gitdir:")) return null;
+    const target = line.slice("gitdir:".length).trim();
+    if (!target) return null;
+    const resolved = isAbsolute(target) ? target : resolve(checkout, target);
+    return existsSync(resolved) ? realPath(resolved) : null;
+  } catch {
+    return null;
   }
 }
 
@@ -163,28 +185,138 @@ export function parseCheckouts(porcelain: string, end: "\0" | "\n" = "\0"): Chec
 export interface RepositoryReads {
   run?: typeof git;
   real?: (path: string) => string;
+  /** Skip the short-lived local repository cache and ask git afresh. */
+  fresh?: boolean;
 }
-const runGit = (cwd: string, args: string[]) => git(cwd, args);
+const runGit = (cwd: string, args: string[]) => git(cwd, args, { optionalLocks: true });
 const realPathOf = (path: string) => realPath(path);
+
+const REPO_CACHE_TTL_MS = 5_000;
+const REPO_CACHE_MAX = 64;
+const repoCache = new Map<string, { repo: Repository; at: number; stamp: string; pathEnv: string | undefined }>();
+
+function statStamp(path: string): string | null {
+  try {
+    const st = statSync(path);
+    return `${st.dev}:${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}:${st.birthtimeMs}`;
+  } catch {
+    return null;
+  }
+}
+
+/** Filesystem stamp covering a repository's worktree list, HEADs, and gitdir identities. */
+function repoStamp(repo: Repository): string | null {
+  const common = statStamp(repo.repo_key);
+  const head = statStamp(join(repo.repo_key, "HEAD"));
+  const own = statStamp(repo.git_dir);
+  const dotGit = statStamp(join(repo.checkout, ".git"));
+  if (!common || !head || !own || !dotGit) return null;
+  const worktreesDir = join(repo.repo_key, "worktrees");
+  const wtStat = statStamp(worktreesDir);
+  if (!wtStat) return `${common}|${head}|${own}|${dotGit}|none`;
+  let entries: string[];
+  try {
+    entries = readdirSync(worktreesDir).sort();
+  } catch {
+    return null;
+  }
+  const parts = [common, head, own, dotGit, wtStat];
+  for (const name of entries) {
+    const child = join(worktreesDir, name);
+    parts.push(`${name}:${statStamp(child) ?? ""}:${statStamp(join(child, "HEAD")) ?? ""}:${statStamp(join(child, "gitdir")) ?? ""}`);
+  }
+  return parts.join("|");
+}
+
+/** Drop cached `repositoryOf` entries for a repository (or all entries when omitted). */
+export function invalidateRepositoryCache(repoKeyOrFolder?: string): void {
+  if (repoKeyOrFolder === undefined) {
+    repoCache.clear();
+    return;
+  }
+  const target = realPath(repoKeyOrFolder);
+  for (const [key, entry] of repoCache) {
+    if (key === target || entry.repo.repo_key === target || entry.repo.repo_root === target || entry.repo.checkout === target) {
+      repoCache.delete(key);
+    }
+  }
+}
 
 /** The repository a folder is in and its checkouts; `not_git_worktree` for a folder outside git. */
 export async function repositoryOf(folder: string, reads: RepositoryReads = {}): Promise<Repository> {
-  const git = reads.run ?? runGit;
-  const realPath = reads.real ?? realPathOf;
-  const where = await git(folder, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir", "--git-dir"]);
+  const cacheable = !reads.run && !reads.real;
+  const cacheKey = cacheable ? realPath(folder) : "";
+  if (cacheable && !reads.fresh) {
+    const cached = repoCache.get(cacheKey);
+    const now = Date.now();
+    if (cached && cached.pathEnv === process.env["PATH"] && now >= cached.at && now - cached.at < REPO_CACHE_TTL_MS && repoStamp(cached.repo) === cached.stamp) {
+      return cached.repo;
+    }
+    if (cached) repoCache.delete(cacheKey);
+  }
+  const run = reads.run ?? runGit;
+  const real = reads.real ?? realPathOf;
+  const [where, firstListed] = await Promise.all([
+    run(folder, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir", "--git-dir"]),
+    run(folder, ["worktree", "list", "--porcelain", "-z"]),
+  ]);
   const [top, common, own] = where.stdout.split("\n");
   if (!where.ok || !top || !common || !own) throw new WorktreeError("not_git_worktree", `${folder} is not in a git worktree`);
   // git before 2.31 knows no --path-format and writes the switch back as its first line, so the three
   // answers would be read one line off: refused, as its rejected -z refused the listing before
   if (!isAbsolute(top) || !isAbsolute(common) || !isAbsolute(own)) throw new WorktreeError("worktree_list_failed", "git on this PC is older than 2.31, which worktrees here need");
-  let listed = await git(folder, ["worktree", "list", "--porcelain", "-z"]);
+  let listed = firstListed;
   // git before 2.36 (Ubuntu 22.04 has 2.34) knows no -z and answers with its usage: it lists by line
   const byLine = !listed.ok && /\bunknown switch\b/u.test(listed.stderr);
-  if (byLine) listed = await git(folder, ["worktree", "list", "--porcelain"]);
+  if (byLine) listed = await run(folder, ["worktree", "list", "--porcelain"]);
   if (!listed.ok) throw new WorktreeError("worktree_list_failed", listed.stderr || "git worktree list failed");
-  const checkouts = parseCheckouts(listed.stdout, byLine ? "\n" : "\0").map((checkout) => ({ ...checkout, path: realPath(checkout.path) }));
-  const root = checkouts[0]?.path ?? realPath(top);
-  return { repo_key: realPath(common), repo_name: basename(root), repo_root: root, checkout: realPath(top), git_dir: realPath(own), checkouts };
+  const checkouts = parseCheckouts(listed.stdout, byLine ? "\n" : "\0").map((checkout) => ({ ...checkout, path: real(checkout.path) }));
+  const root = checkouts[0]?.path ?? real(top);
+  const repository: Repository = { repo_key: real(common), repo_name: basename(root), repo_root: root, checkout: real(top), git_dir: real(own), checkouts };
+  if (cacheable) {
+    const stamp = repoStamp(repository);
+    if (stamp !== null) {
+      if (repoCache.size >= REPO_CACHE_MAX) {
+        const oldest = repoCache.keys().next().value;
+        if (oldest !== undefined) repoCache.delete(oldest);
+      }
+      repoCache.set(cacheKey, { repo: repository, at: Date.now(), stamp, pathEnv: process.env["PATH"] });
+    }
+  }
+  return repository;
+}
+
+/**
+ * Worktree facts for a single folder without running `git worktree list` on local repositories:
+ * derives `repo_root` directly from `common` (`.git` directory) and falls back to `repositoryOf`
+ * for bare/separate-git-dir repos or remote cores (`reads.run`).
+ */
+export async function checkoutFactsOf(folder: string, reads: RepositoryReads = {}): Promise<{ facts: WorkspaceWorktreeInfo; git_dir: string }> {
+  if (reads.run) {
+    const repository = await repositoryOf(folder, reads);
+    return { facts: factsOf(repository, repository.checkout), git_dir: repository.git_dir };
+  }
+  const real = reads.real ?? realPathOf;
+  const where = await runGit(folder, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir", "--git-dir"]);
+  const [top, common, own] = where.stdout.split("\n");
+  if (!where.ok || !top || !common || !own) throw new WorktreeError("not_git_worktree", `${folder} is not in a git worktree`);
+  if (!isAbsolute(top) || !isAbsolute(common) || !isAbsolute(own)) throw new WorktreeError("worktree_list_failed", "git on this PC is older than 2.31, which worktrees here need");
+  const checkout = real(top);
+  const repo_key = real(common);
+  const git_dir = real(own);
+  let repo_root: string;
+  if (git_dir === repo_key) {
+    repo_root = checkout;
+  } else if (basename(repo_key) === ".git" && existsSync(join(dirname(repo_key), ".git"))) {
+    repo_root = real(dirname(repo_key));
+  } else {
+    const repository = await repositoryOf(folder, reads);
+    return { facts: factsOf(repository, repository.checkout), git_dir: repository.git_dir };
+  }
+  return {
+    facts: { repo_key, repo_name: basename(repo_root), repo_root, checkout_path: checkout, is_linked_worktree: checkout !== repo_root },
+    git_dir,
+  };
 }
 
 export const factsOf = (repository: Repository, checkout: string): WorkspaceWorktreeInfo => ({

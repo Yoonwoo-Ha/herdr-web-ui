@@ -3,14 +3,18 @@ import { statSync } from "node:fs";
 import type { SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 import { ConversationNotStarted, ConversationUnavailable } from "./conversation.ts";
 import { paneTranscript, type NativeTranscript } from "./transcript-paths.ts";
+import { forgets, forgottenSince } from "./transcript-state.ts";
+import { withKnownClaudePane } from "../agents/claude/transcript-claude.ts";
 import { agyDatabasePath } from "../agents/agy/agy.ts";
 import { servedStatus } from "../approvals/codex.ts";
 import { rolloutThread } from "../agents/codex/codex.ts";
-import { sessionSnapshot } from "../herdr/client.ts";
+import { herdrSocketPath, sessionSnapshot, snapshotProcessInfo } from "../herdr/client.ts";
 
 const STAT_INTERVAL_MS = 250;
 const RESOLVE_INTERVAL_MS = 5000;
 const MISSING_RESOLVE_INTERVAL_MS = 2000;
+const RETAINED_MAX = 16;
+const RETAINED_TTL_MS = 60_000;
 
 interface WatchedConversation {
   transcript: NativeTranscript | null;
@@ -18,6 +22,13 @@ interface WatchedConversation {
   observed?: string;
   nextResolve: number;
   resolving: boolean;
+}
+
+interface RetainedTranscript {
+  transcript: NativeTranscript;
+  retainedAt: number;
+  forgetsAt: number;
+  socket: string;
 }
 
 function fileIdentity(path: string): string {
@@ -29,6 +40,8 @@ function fileIdentity(path: string): string {
 
 export class ConversationMonitor {
   private readonly panes = new Map<string, WatchedConversation>();
+  /** Small bounded LRU of recently resolved transcripts across unwatch/watch switches. */
+  private readonly retained = new Map<string, RetainedTranscript>();
   private readonly salt = randomUUID();
   private timer?: ReturnType<typeof setInterval> | undefined;
   private snapshot: Promise<SessionSnapshot> | null = null;
@@ -45,10 +58,20 @@ export class ConversationMonitor {
   ) {}
 
   get size(): number { return this.panes.size; }
+  get retainedSize(): number { return this.retained.size; }
 
   watch(paneId: string): void {
     if (this.stopped || this.panes.has(paneId)) return;
-    this.panes.set(paneId, { transcript: null, nextResolve: 0, resolving: false });
+    const now = Date.now();
+    const kept = this.retained.get(paneId);
+    this.retained.delete(paneId);
+    const reusable = kept !== undefined
+      && now - kept.retainedAt < RETAINED_TTL_MS
+      && kept.socket === herdrSocketPath()
+      && !forgottenSince(paneId, kept.forgetsAt);
+    this.panes.set(paneId, reusable
+      ? { transcript: kept.transcript, nextResolve: now + RESOLVE_INTERVAL_MS, resolving: false }
+      : { transcript: null, nextResolve: 0, resolving: false });
     if (!this.timer) {
       this.timer = setInterval(() => this.poll(), STAT_INTERVAL_MS);
       this.timer.unref();
@@ -57,7 +80,18 @@ export class ConversationMonitor {
   }
 
   unwatch(paneId: string): void {
+    const state = this.panes.get(paneId);
     this.panes.delete(paneId);
+    if (state?.transcript !== null && state?.transcript !== undefined) {
+      this.retained.delete(paneId);
+      this.retained.set(paneId, {
+        transcript: state.transcript,
+        retainedAt: Date.now(),
+        forgetsAt: forgets,
+        socket: herdrSocketPath(),
+      });
+      if (this.retained.size > RETAINED_MAX) this.retained.delete(this.retained.keys().next().value!);
+    }
     if (this.panes.size === 0) {
       clearInterval(this.timer);
       this.timer = undefined;
@@ -67,6 +101,7 @@ export class ConversationMonitor {
   stop(): void {
     this.stopped = true;
     this.panes.clear();
+    this.retained.clear();
     clearInterval(this.timer);
     this.timer = undefined;
   }
@@ -121,7 +156,11 @@ export class ConversationMonitor {
       this.snapshot ??= sessionSnapshot().finally(() => { this.snapshot = null; });
       const snapshot = await this.snapshot;
       if (this.panes.get(paneId) !== state) return;
-      const transcript = await paneTranscript(paneId, this.codexHome, snapshot, this.devinDbPath, this.opencodeDb, this.hermesHome, this.grokHome, this.museData);
+      const pane = snapshot.panes.find((candidate) => candidate.pane_id === paneId);
+      const known = pane ? snapshotProcessInfo(pane) : undefined;
+      const transcript = await withKnownClaudePane(pane, () =>
+        paneTranscript(paneId, this.codexHome, snapshot, this.devinDbPath, this.opencodeDb, this.hermesHome, this.grokHome, this.museData, known),
+      );
       if (this.panes.get(paneId) !== state) return;
       state.transcript = transcript;
       delete state.unavailable;

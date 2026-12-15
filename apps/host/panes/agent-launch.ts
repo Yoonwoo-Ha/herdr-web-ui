@@ -49,7 +49,7 @@ export function readAgentAliases(read: (kind: string) => Promise<string | null>)
  * `socket`: the herdr every call of this launch goes to, in place of the one the server serves (a reopen bound to the herdr
  * it checked, runtime-move-reopen.ts); a shell-started agent, whose start cannot name a socket, is refused there.
  */
-export async function agentLaunch(paneId: string, agent: AgentPayload, launched?: (pid: number) => void, locator?: ShellAgentLocator, options: { platform?: string; settingsDir?: string; home?: string; resumeLock?: ResumeLock; socket?: string; guard?: () => boolean } = {}): Promise<{ agent_started: true } | { agent_started: false; error: { code: string; message: string } }> {
+export async function agentLaunch(paneId: string, agent: AgentPayload, launched?: (pid: number) => void, locator?: ShellAgentLocator, options: { platform?: string; settingsDir?: string; home?: string; resumeLock?: ResumeLock; socket?: string; guard?: () => boolean; cwd?: string | null } = {}): Promise<{ agent_started: true } | { agent_started: false; error: { code: string; message: string } }> {
   const kind = agent.kind as string;
   const { launch } = agentDriver(kind);
   let launcher: { program: string; abandon(): void } | undefined;
@@ -75,15 +75,33 @@ export async function agentLaunch(paneId: string, agent: AgentPayload, launched?
     if (coreCmd && coreCmdProgram === null) return { agent_started: false, error: { code: "agent_start_failed", message: `${kind} is not on this server's PATH or its login shell's` } };
     // an agent another machine of the core starts could not reach this PC's hub
     // a Claude's status line is the one its project's settings set, above the user's (apps/host/approvals/claude.ts)
-    const paneCwd = (): Promise<string | null> => !launch.shell && launch.projectSettings ? paneGet(paneId, socket).then((pane) => pane.cwd ?? null, () => null) : Promise.resolve(null);
+    const local = hcMachine() === null;
+    const hasLauncher = capabilities().launcher;
+    const platform = options.platform ?? process.platform;
+    const needsApproval = approvals !== null && approvals.hub.handles(kind) && local;
+    const needsCodexLauncher = !shell && !launch.shell && Boolean(launch.program) && Boolean(approvals?.codex) && hasLauncher && local && platform !== "win32";
+    const needsAlias = (!shell || coreCmd) && !mod && coreCmdProgram === null && hasLauncher && local;
+    const given = typeof agent.name === "string" && agent.name.length > 0 ? agent.name : null;
+    const needsPreSnapshot = (!shell || coreCmd) && given === null && !hasLauncher;
+    let probePromise: ReturnType<Probe> | undefined;
+    const readProbe = (): ReturnType<Probe> => probePromise ??= approvals!.probe(kind);
+    const paneCwd = (): Promise<string | null> => {
+      if (launch.shell || !launch.projectSettings) return Promise.resolve(null);
+      if (options.cwd !== undefined) return Promise.resolve(options.cwd);
+      return paneGet(paneId, socket).then((pane) => pane.cwd ?? null, () => null);
+    };
+    const [probe, cwd, preAliased, preSnapshot] = await Promise.all([
+      needsApproval || needsCodexLauncher ? readProbe() : Promise.resolve(null),
+      needsApproval ? paneCwd() : Promise.resolve(null),
+      needsAlias ? aliasOf(kind) : Promise.resolve(null),
+      needsPreSnapshot ? sessionSnapshot(socket).catch(() => null) : Promise.resolve(null),
+    ]);
     let args = plain;
-    if (approvals !== null && approvals.hub.handles(kind) && hcMachine() === null) {
-      const probe = await approvals.probe(kind);
-      const cmdPath = capabilities().launcher && (options.platform ?? process.platform) !== "win32" ? probe?.executable : null;
-      const cwd = await paneCwd();
+    if (needsApproval) {
+      const cmdPath = hasLauncher && platform !== "win32" ? probe?.executable : null;
       checkRuntime();
-      args = approvals.hub.launchArgs(kind, paneId, plain, !mod || cmdPath ? probe?.version ?? null : null, cwd);
-      if (mod && cmdPath) launcher = mod(approvals.hub, paneId, cmdPath, args, plain);
+      args = approvals!.hub.launchArgs(kind, paneId, plain, !mod || cmdPath ? probe?.version ?? null : null, cwd);
+      if (mod && cmdPath) launcher = mod(approvals!.hub, paneId, cmdPath, args, plain);
     }
     if (shell && !coreCmd) {
       checkRuntime();
@@ -93,14 +111,15 @@ export async function agentLaunch(paneId: string, agent: AgentPayload, launched?
       if (pid !== null && (!guard || guard())) launched?.(pid);
     }
     else {
-      const given = typeof agent.name === "string" && agent.name.length > 0 ? agent.name : null;
       // on Windows a Claude Code's inline JSON --settings goes as a file's path (apps/host/agents/claude/claude-settings-file.ts)
       const startArgs = !launch.shell && launch.args && args ? launch.args(kind, args, { platform: options.platform, dir: options.settingsDir }) : args;
       // an agent only an alias names (#3727) starts by that file where the start line quotes the name, which no shell
       // expands as an alias; herdr types the name as it is. Without the Codex launcher, which starts `codex` by name.
-      const aliased = launcher === undefined && coreCmdProgram === null && capabilities().launcher && hcMachine() === null ? await aliasOf(kind) : null;
-      if (!launch.shell && launch.program && aliased === null && approvals?.codex && capabilities().launcher && hcMachine() === null && (options.platform ?? process.platform) !== "win32") {
-        const version = (await approvals.probe(kind))?.version ?? null;
+      const aliased = launcher === undefined && coreCmdProgram === null && hasLauncher && local
+        ? (needsAlias ? preAliased : await aliasOf(kind))
+        : null;
+      if (needsCodexLauncher && aliased === null && !launch.shell && launch.program && approvals?.codex) {
+        const version = (probe ?? await readProbe())?.version ?? null;
         checkRuntime();
         launcher = launch.program(approvals.codex, paneId, startArgs, version);
       }
@@ -110,11 +129,20 @@ export async function agentLaunch(paneId: string, agent: AgentPayload, launched?
       // free one: the refused one picks again. It also refuses a pane whose shell is not up
       // yet (`agent_pane_busy`, herdr 0.9.3), which a pane made a moment ago can be.
       const shellDeadline = Date.now() + 10_000;
+      let cachedSnapshot = preSnapshot;
       for (let attempt = 1; ; ) {
         checkRuntime();
         try {
+          let name: string;
+          if (given !== null) name = given;
+          else if (hasLauncher && attempt === 1) name = kind;
+          else {
+            const roster = cachedSnapshot ?? await sessionSnapshot(socket);
+            cachedSnapshot = null;
+            name = freeAgentName(kind, roster.agents.map((running) => running.name));
+          }
           await inputController.startAgent(ovisWriter("agent"), {
-            name: given ?? freeAgentName(kind, (await sessionSnapshot(socket)).agents.map((running) => running.name)),
+            name,
             kind,
             paneId,
             ...(startArgs === undefined ? {} : { args: startArgs }),

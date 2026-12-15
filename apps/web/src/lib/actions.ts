@@ -14,7 +14,7 @@ export interface PaneControls {
 }
 
 export interface AppActions {
-  selectPane: (paneId: string) => void;
+  selectPane: (paneId: string, focusInput?: boolean) => void;
   selectAdjacentPane: (direction: -1 | 1) => void;
   selectAdjacentTab: (direction: -1 | 1) => void;
   selectTabNumber: (number: number) => void;

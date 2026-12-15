@@ -45,6 +45,8 @@ import { agentTabMenuItems, agentTabMoveItems } from "./agentTabMenu.ts";
 import { moveDestinations } from "../lib/layoutTargets.ts";
 import { RowMenu, type RowMenuItem } from "./RowMenu.tsx";
 import { BackgroundBadge, compactWorktreeName, ContextBadge, displayPaneTitle, onRowContextMenu, PlanBadge, StatusBadge } from "./SidebarParts.tsx";
+import { optimisticRoster, useOptimisticMachines } from "../lib/optimisticRoster.ts";
+import { cancelHoverPrefetch, immediatePanePrefetch, scheduleHoverPrefetch, warmPaneSwitch } from "../lib/hoverPrefetch.ts";
 import { cn } from "./ui/cn.ts";
 import "./AgentSidebar.css";
 
@@ -469,7 +471,11 @@ const AgentItem = memo(function AgentItem({ base, agent, agentLabel, count, rowT
         event.preventDefault();
         actions.current.pickRow(row, event.shiftKey);
       }}
-      onPointerDown={(event) => { if (event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && online && !selected && pane.agent != null) pressPane?.(machine.id, pane.pane_id); }}
+      onPointerEnter={() => { if (online && !selected && pane.agent != null) scheduleHoverPrefetch(`agent-sidebar:${machine.id}:${pane.pane_id}`, () => warmPaneSwitch(pressPane, machine.id, pane.pane_id)); }}
+      onPointerLeave={() => cancelHoverPrefetch()}
+      onFocus={() => { if (online && !selected && pane.agent != null) scheduleHoverPrefetch(`agent-sidebar:${machine.id}:${pane.pane_id}`, () => warmPaneSwitch(pressPane, machine.id, pane.pane_id)); }}
+      onBlur={() => cancelHoverPrefetch()}
+      onPointerDown={(event) => { if (event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && online && !selected && pane.agent != null) immediatePanePrefetch(pressPane, machine.id, pane.pane_id); }}
       draggable={online}
       onDragStart={(event) => {
         event.dataTransfer.effectAllowed = "move";
@@ -495,8 +501,9 @@ const AgentItem = memo(function AgentItem({ base, agent, agentLabel, count, rowT
   </li>;
 });
 
-export function AgentSidebar({ machines: structure, selectedMachineId, selectedPaneId, stateWord, watching = false, foldRequest = null, listId: givenListId, onSelect, tabActions, appLayout, alone = false }: AgentSidebarProps) {
+export const AgentSidebar = memo(function AgentSidebar({ machines: rawStructure, selectedMachineId, selectedPaneId, stateWord, watching = false, foldRequest = null, listId: givenListId, onSelect, tabActions, appLayout, alone = false }: AgentSidebarProps) {
   const t = useT();
+  const structure = useOptimisticMachines(rawStructure);
   const [now, setNow] = useState(() => Date.now());
   const ownListId = useId();
   const listId = givenListId ?? ownListId;
@@ -506,7 +513,7 @@ export function AgentSidebar({ machines: structure, selectedMachineId, selectedP
   // pins, locks, mutes and named groups, shared with the host tree's agent rows (agentOwnMenu.ts)
   const ownMenu = useAgentOwnMenu(structure, watching);
   const structuralRows = useMemo(() => new Map(ownMenu.allRows.map((row) => [sidebarPinKey(row.machine.id, row.entry.pane.pane_id), row])), [ownMenu.allRows]);
-  const machines = useRosterMachines(structure, structuralRows.size > 0);
+  const machines = useOptimisticMachines(useRosterMachines(structure, structuralRows.size > 0));
   const { pinned, muted, locked, togglePin } = ownMenu;
   // which `$name` tokens herdr's own sidebar draws, from this server's herdr config (apps/host/herdr-host/herdr-sidebar.ts)
   const rowTokens = useSyncExternalStore(subscribeAgentRowTokens, currentAgentRowTokens, currentAgentRowTokens);
@@ -528,6 +535,7 @@ export function AgentSidebar({ machines: structure, selectedMachineId, selectedP
     return byName ? { pinned: ordered.pinned, rest: nameOrder(ordered.rest, (row) => agentRowTitle(row, oneLineTitles, autoLabels).drawn, reverse) } : ordered;
   }, [machines, byActivity, byName, reverse, oneLineTitles, autoLabels, activity, pinned]);
   const allRows = useMemo(() => [...roster.pinned, ...roster.rest], [roster]);
+  const allRowsByKey = useMemo(() => new Map(allRows.map((row) => [sidebarPinKey(row.machine.id, row.entry.pane.pane_id), row])), [allRows]);
   const { filter } = useSidebarFilter();
   const split = useMemo(() => {
     if (!filter.active) return roster;
@@ -615,7 +623,7 @@ export function AgentSidebar({ machines: structure, selectedMachineId, selectedP
     const drawn = named?.flatMap((group) => group.rows) ?? groups?.flatMap((group) => group.rows) ?? people;
     const drawnGroups = new Map(groups?.flatMap(({ group, rows: groupRows }) => groupRows.map((row) => [rowKey(row), group] as const)));
     held.current = { readerKey, order: drawn.map(rowKey), groups: drawnGroups, states: new Map(drawn.map((row) => [rowKey(row), agentGroup(rowStatus(row))])), active: new Set(agentFamilies(people).filter((family) => family.some(busy)).flat().map(rowKey)) };
-  });
+  }, [holding, named, groups, people, readerKey, rowStatus]);
   const heldOrder = holding ? held.current?.order : undefined;
   // a held row's place in the order drawn when the hold began; a row that came during the hold takes the place of its
   // nearest held ancestor, so a new helper stands with its agent
@@ -738,10 +746,18 @@ export function AgentSidebar({ machines: structure, selectedMachineId, selectedP
   const rowActions = useRef({ pickRow, clearPicks, onSelect });
   useLayoutEffect(() => { rowActions.current = { pickRow, clearPicks, onSelect }; });
   const closePicked = async (): Promise<void> => {
-    // one after another, each as its pane's own Close pane asks herdr: a workspace whose last pane goes closes with it
+    const targets = closingPicks ?? [];
+    // Tombstone each picked pane immediately and close them all in parallel (1 RTT instead of N sequential awaits).
+    const handles = targets.map((row) => optimisticRoster.tombstonePanes(row.machine.id, [row.entry.pane.pane_id]));
+    const results = await Promise.allSettled(targets.map((row) => closePane(row.entry.pane.pane_id, row.machine.id)));
     const failed: AgentRow[] = [];
-    for (const row of closingPicks ?? []) {
-      try { await closePane(row.entry.pane.pane_id, row.machine.id); } catch { failed.push(row); }
+    for (let index = 0; index < targets.length; index++) {
+      if (results[index]?.status === "fulfilled") {
+        handles[index]!.commit();
+      } else {
+        handles[index]!.rollback();
+        failed.push(targets[index]!);
+      }
     }
     setPicks(new Set(failed.map(rowKey)));
     // a second try asks again for those alone
@@ -824,13 +840,17 @@ export function AgentSidebar({ machines: structure, selectedMachineId, selectedP
   };
   const foldHelpers = settings.foldHelpers && !filter.active;
   const [openHelpers, setOpenHelpers] = useState(loadOpenHelpers);
-  const { restDepths, restLines, helpersOf, foldedHelpers } = useMemo(() => {
+  // Structural tree layout (independent of selectedPaneId/selectedMachineId so clicking an agent does not recompute geometry for all agents).
+  const structuralTree = useMemo(() => {
     const restDepths = new Map<AgentRow, number>();
-    const restLines = new Map<AgentRow, { more: boolean; through: boolean }>();
+    const baseRestLines = new Map<AgentRow, { more: boolean; through: boolean }>();
     const helpersOf = new Map<AgentRow, AgentRow[]>();
-    const foldedHelpers = new Set<AgentRow>();
-    for (const list of [...shownNamed ? shownNamed.map((group) => group.rows) : shownGroups ? shownGroups.map((group) => group.rows) : [shownPeople], parts.background]) {
+    const baseFoldedHelpers = new Set<AgentRow>();
+    const lists = [...shownNamed ? shownNamed.map((group) => group.rows) : shownGroups ? shownGroups.map((group) => group.rows) : [shownPeople], parts.background];
+    const listDepthsByList = new Map<readonly AgentRow[], Map<AgentRow, number>>();
+    for (const list of lists) {
       const listDepths = depths(list);
+      listDepthsByList.set(list, listDepths);
       for (const [row, depth] of listDepths) restDepths.set(row, depth);
       if (foldHelpers) {
         let agent: AgentRow | undefined;
@@ -839,15 +859,33 @@ export function AgentSidebar({ machines: structure, selectedMachineId, selectedP
           if (agent === undefined) continue;
           helpersOf.set(agent, [...helpersOf.get(agent) ?? [], row]);
           const open = openHelpers.includes(sidebarPinKey(agent.machine.id, agent.entry.pane.pane_id));
-          const selected = row.machine.id === selectedMachineId && row.entry.pane.pane_id === selectedPaneId;
-          if (!open && !selected && agentGroup(rowStatus(row)) !== "blocked") foldedHelpers.add(row);
+          if (!open && agentGroup(rowStatus(row)) !== "blocked") baseFoldedHelpers.add(row);
         }
       }
-      const shown = list.filter((row) => !foldedHelpers.has(row));
-      for (const [row, line] of treeLines(shown, listDepths)) restLines.set(row, line);
+      const shown = list.filter((row) => !baseFoldedHelpers.has(row));
+      for (const [row, line] of treeLines(shown, listDepths)) baseRestLines.set(row, line);
     }
-    return { restDepths, restLines, helpersOf, foldedHelpers };
-  }, [parts, shownPeople, shownGroups, shownNamed, foldHelpers, openHelpers, selectedMachineId, selectedPaneId, rowStatus]);
+    return { restDepths, baseRestLines, helpersOf, baseFoldedHelpers, lists, listDepthsByList };
+  }, [parts, shownPeople, shownGroups, shownNamed, foldHelpers, openHelpers, rowStatus]);
+  const { restDepths, helpersOf } = structuralTree;
+  // Fast-path selection overlay: O(1) identity return whenever the selected row is not a folded helper.
+  const { foldedHelpers, restLines } = useMemo(() => {
+    const selectedRow = selectedPaneId === null ? undefined : allRowsByKey.get(sidebarPinKey(selectedMachineId, selectedPaneId));
+    if (selectedRow === undefined || !structuralTree.baseFoldedHelpers.has(selectedRow)) {
+      return { foldedHelpers: structuralTree.baseFoldedHelpers, restLines: structuralTree.baseRestLines };
+    }
+    const nextFolded = new Set(structuralTree.baseFoldedHelpers);
+    nextFolded.delete(selectedRow);
+    const nextLines = new Map(structuralTree.baseRestLines);
+    for (const list of structuralTree.lists) {
+      if (!list.includes(selectedRow)) continue;
+      const listDepths = structuralTree.listDepthsByList.get(list)!;
+      const shown = list.filter((row) => !nextFolded.has(row));
+      for (const [row, line] of treeLines(shown, listDepths)) nextLines.set(row, line);
+      break;
+    }
+    return { foldedHelpers: nextFolded, restLines: nextLines };
+  }, [structuralTree, allRowsByKey, selectedMachineId, selectedPaneId]);
   // one line, Waiting first: the families above the resting line and the rows under it. A helper stays with the agent
   // that started it (a family is above the line while any of it is). A row under the line that starts to wait, work or
   // finish while the list is held keeps its place and shows through the closed fold, as the selected row does: the line
@@ -914,7 +952,7 @@ export function AgentSidebar({ machines: structure, selectedMachineId, selectedP
     const { pane, agent } = entry;
     const depth = Math.min(2, restDepths.get(row) ?? 0);
     const line = restLines.get(row);
-    const parentRow = depth > 0 ? allRows.find((candidate) => candidate.machine.id === machine.id && candidate.entry.pane.pane_id === pane.parent_pane_id) : undefined;
+    const parentRow = depth > 0 && pane.parent_pane_id !== undefined ? allRowsByKey.get(sidebarPinKey(machine.id, pane.parent_pane_id)) : undefined;
     const selected = machine.id === selectedMachineId && pane.pane_id === selectedPaneId;
     const picked = picks.has(sidebarPinKey(machine.id, pane.pane_id)) && pickable(row);
     const filterContext = filter.active && machineFilter(filter, machine.id)?.matchedPanes.has(pane.pane_id) !== true;
@@ -1110,4 +1148,4 @@ export function AgentSidebar({ machines: structure, selectedMachineId, selectedP
         grouped: (name) => { if (groupFolds.includes(name)) toggleGroupFold(name); },
       })))} />}
   </section>;
-}
+});

@@ -144,27 +144,36 @@ export function useSelectTarget({ selectedMachineId, setConnected, setConnectedB
   const picks = useRef(0);
   const selectedPaneRef = useRef(selectedPaneId);
   selectedPaneRef.current = selectedPaneId;
-  const selectTarget = useCallback((machineId: string, paneId: string | null, view?: PaneView, keepNote = false) => {
+  const lastStoredSelection = useRef<{ machineId: string; paneId: string | null } | null>(null);
+  const persistSelection = useCallback((machineId: string, paneId: string | null): void => {
+    if (lastStoredSelection.current?.machineId === machineId && lastStoredSelection.current.paneId === paneId) return;
+    lastStoredSelection.current = { machineId, paneId };
+    storeSelection(machineId, paneId);
+  }, []);
+  const selectTarget = useCallback((machineId: string, paneId: string | null, view?: PaneView, keepNote = false, focusInput = true) => {
     const samePane = machineId === selectedMachineRef.current && paneId === selectedPaneRef.current;
-    if (!samePane) startPaneTiming(keepNote || paneId === null ? null : paneStorageId(machineId, paneId));
-    picks.current += 1;
-    onPickRef.current?.(paneId);
+    if (!samePane) startPaneTiming(keepNote || !focusInput || paneId === null ? null : paneStorageId(machineId, paneId));
+    if (focusInput) {
+      picks.current += 1;
+      onPickRef.current?.(paneId);
+    }
     // Only another PC mounts a new terminal (and socket), which reports its own state. A pane
     // on the same PC keeps the connected socket, which never reports again: resetting here
     // left the header on "reconnecting" after every pane switch.
     if (machineId !== selectedMachineRef.current) { setConnected(false); setConnectedBefore(false); }
-    setSelectedMachineId(machineId); setSelectedPaneId(paneId); setAutoSelected(false); setDrawerOpen(false);
+    setSelectedMachineId(machineId); setSelectedPaneId(paneId); setAutoSelected(!focusInput);
+    if (focusInput) setDrawerOpen(false);
     setOutputStopped(false);
     setNotificationViewTarget(view && paneId !== null ? { machine_id: machineId, pane_id: paneId, view } : null);
     setTerminalPeek(null);
     // the user's own pick leaves behind the pane an earlier landing's note speaks of
     if (!keepNote && !samePane) setHeaderNote(noteAfterSelection);
     // this browser's choice only: herdr's focus, its TUI and every other device stay where they are
-    storeSelection(machineId, paneId);
+    persistSelection(machineId, paneId);
     pendingLink.current = null; pendingFile.current = null; setLinkLanded(true);
     selectionHint.current = null;
     selectionSince.current = rosterSeq.current;
-  }, []);
+  }, [persistSelection]);
   const selectTargetRef = useRef(selectTarget); selectTargetRef.current = selectTarget;
   // The pane that actually held keyboard focus in this browser. Only a close that displaces this pane hands
   // the keyboard on, so closing a background tab while following herdr focus never steals focus or breaks follow mode.
@@ -296,9 +305,9 @@ export function useSelectTarget({ selectedMachineId, setConnected, setConnectedB
     return () => { cancelled = true; };
   }, [snapshot, selectedPaneId, selectedMachineId, selectedMachine?.state, linkTick]);
   useEffect(() => {
-    storeSelection(selectedMachineId, selectedPaneId);
+    persistSelection(selectedMachineId, selectedPaneId);
     if (selectedPaneId !== null) rememberViewedPane("pc", selectedMachineId, selectedMachineId, selectedPaneId);
-  }, [selectedMachineId, selectedPaneId]);
+  }, [selectedMachineId, selectedPaneId, persistSelection]);
   return { selectedMachineRef, selectTarget, selectTargetRef, picks, takesKeyboard };
 }
 
@@ -330,7 +339,7 @@ export function useSelectPane({ pendingLink, pendingFile, setLinkLanded, selecti
     setNotificationViewTarget(null); setTerminalPeek(null);
     if (leaves) setHeaderNote(noteAfterSelection);
     setAutoSelected(!focusInput);
-    setDrawerOpen(false);
+    if (focusInput) setDrawerOpen(false);
   }, []);
   return { selectPane };
 }

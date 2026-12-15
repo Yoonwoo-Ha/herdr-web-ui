@@ -15,7 +15,7 @@ import type {
 import type { AgentInfo, AgentManifestInfo, AgentStartParams, PaneInfo, PaneLayoutSnapshot, PaneProcessInfo, PaneScrollInfo, TabInfo, WorkspaceInfo } from "../../../packages/protocol/runtime-api.ts";
 import type { HerdrMethod, HerdrMethods, SingleHerdrMethod, UntypedHerdrMethod } from "./methods.ts";
 import type { HerdrIdentity } from "../../../packages/protocol/machines.ts";
-import { runtimeIdentity } from "../runtime/capabilities.ts";
+import { capabilities, runtimeIdentity } from "../runtime/capabilities.ts";
 import type { WorktreeInfo } from "../../../packages/hc/worktree-info.ts";
 import { type HandOff, HerdrError, herdrSocketPath, type HerdrSubscription, markFailedCall, type SubscribeHandlers, type Subscription } from "./channel.ts";
 import { callRuntime, dialAddress, subscribeRuntime } from "./runtime-select.ts";
@@ -324,7 +324,7 @@ export async function paneMoveToNewTab(paneId: string, workspaceId: string, labe
 
 /** Closes the tab and every pane in it; a workspace's last tab takes the workspace with it. */
 export async function tabClose(tabId: string, socketPath?: string, guard?: () => boolean): Promise<void> {
-  await queueHerdrFocus(socketPath, (socket) => herdrRpc("tab.close", { tab_id: tabId }, socket, undefined, guard));
+  await queueFocusIfNeeded(socketPath, (socket) => herdrRpc("tab.close", { tab_id: tabId }, socket, undefined, guard));
 }
 
 /**
@@ -382,7 +382,7 @@ export async function workspaceMove(workspaceId: string, insertIndex: number, so
 
 /** closeGroup takes a repository workspace's open worktree workspaces with it; herdr refuses otherwise. */
 export async function workspaceClose(workspaceId: string, socketPath?: string, closeGroup = false, guard?: () => boolean): Promise<void> {
-  await queueHerdrFocus(socketPath, (socket) => herdrRpc("workspace.close", { workspace_id: workspaceId, ...(closeGroup ? { close_group: true } : {}) }, socket, undefined, guard));
+  await queueFocusIfNeeded(socketPath, (socket) => herdrRpc("workspace.close", { workspace_id: workspaceId, ...(closeGroup ? { close_group: true } : {}) }, socket, undefined, guard));
 }
 
 /** `git worktree add` or `remove` on a large checkout can take well over the default 10 s. */
@@ -396,7 +396,7 @@ const WORKTREE_GIT_TIMEOUT_MS = 60_000;
  */
 export async function worktreeRemove(workspaceId: string, force: boolean, socketPath?: string, expected?: { expected_checkout?: string; expected_git_id?: string } | (WorktreeExpectation & { expected_checkout: string; expected_git_id: string })): Promise<{ type: "worktree_removed"; workspace_id: string; path: string; forced: boolean }> {
   const method = expected && "expected_core" in expected ? "worktree.remove_checked" : "worktree.remove";
-  return queueHerdrFocus(socketPath, (socket) => herdrRpc(method, { workspace_id: workspaceId, force, ...expected }, socket, WORKTREE_GIT_TIMEOUT_MS));
+  return queueFocusIfNeeded(socketPath, (socket) => herdrRpc(method, { workspace_id: workspaceId, force, ...expected }, socket, WORKTREE_GIT_TIMEOUT_MS));
 }
 
 interface WorktreeExpectation { readonly expected_core: string; readonly expected_repo: string }
@@ -609,10 +609,16 @@ export async function paneSendKeys(paneId: string, keys: string[], socketPath?: 
 }
 
 export async function paneClose(paneId: string, socketPath?: string, guard?: () => boolean): Promise<void> {
-  await queueHerdrFocus(socketPath, (socket) => herdrRpc("pane.close", { pane_id: paneId }, socket, undefined, guard));
+  await queueFocusIfNeeded(socketPath, (socket) => herdrRpc("pane.close", { pane_id: paneId }, socket, undefined, guard));
 }
 
 const focusQueues = new Map<string, Promise<void>>();
+
+/** On runtimes without shared TUI focus, close/remove calls run immediately without head-of-line blocking the focus queue. */
+function queueFocusIfNeeded<T>(socketPath: string | undefined, action: (socket: string) => Promise<T>): Promise<T> {
+  if (!capabilities().focus) return action(dialAddress(socketPath ?? herdrSocketPath()));
+  return queueHerdrFocus(socketPath, action);
+}
 
 function queueHerdrFocus<T>(socketPath: string | undefined, action: (socket: string) => Promise<T>): Promise<T> {
   const socket = dialAddress(socketPath ?? herdrSocketPath());
