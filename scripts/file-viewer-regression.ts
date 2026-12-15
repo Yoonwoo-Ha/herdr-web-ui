@@ -137,7 +137,10 @@ async function withoutWorker(context: BrowserContext): Promise<BrowserContext> {
 
 await ensureBuiltClient("file-viewer-regression");
 await import("./test-herdr.ts");
-const root = mkdtempSync(join(tmpdir(), "ovis-file-back-"));
+const temp = mkdtempSync(join(tmpdir(), "ovis-file-back-"));
+const root = join(temp, "work");
+const stateDir = join(temp, "state");
+mkdirSync(root);
 // when each request reached the report server (epoch ms), for a Back that times out on it to say whether it arrived
 const reportArrivals: { at: number; what: string }[] = [];
 const reportServer = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => (reportArrivals.push({ at: Date.now(), what: `${request.method} ${new URL(request.url).pathname} ${request.headers.get("sec-fetch-dest") ?? ""}` }), new Response(
@@ -291,7 +294,7 @@ const part = partUnits();
 const units = { firstVisit: part.next(), secondVisit: part.next(), markdownTabs: part.next(), standalone: part.next(), transitions: part.next() };
 
 /** What the parts in files of their own read of this file's setup: the workspaces, server and browser as they are when read (a part sets them). */
-const shared = { root, standIn, thread, transcript, side, sideThread, sideTranscript, codexHome, withoutWorker,
+const shared = { root, stateDir, standIn, thread, transcript, side, sideThread, sideTranscript, codexHome, withoutWorker,
   fidelitySources, openSettingsByKeys, reloadFollowingEnd, activateWithPaneDiagnostic, activateInTranscript,
   openFiles, transcriptLink, pageStateOn, unmarked, targetSource, fileAction, markdownPath, markdownSource,
   longPreviewHeadings, reportUrl, reportArrivals, units,
@@ -318,7 +321,7 @@ try {
   await server?.stop();
   // each one closes even when another's close fails: a stand-in ends only when its pane closes
   const closed = await Promise.allSettled([otherWorkspace, sideWorkspace, workspace].flatMap((id) => id ? [workspaceClose(id)] : []));
-  rmSync(root, { recursive: true, force: true });
+  rmSync(temp, { recursive: true, force: true });
   const failed = closed.flatMap((result) => result.status === "rejected" ? [result.reason] : []);
   // not thrown: a throw here would replace the failure that brought the run to this cleanup
   if (failed.length > 0) {

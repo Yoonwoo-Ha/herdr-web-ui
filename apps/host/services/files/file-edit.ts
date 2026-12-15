@@ -6,8 +6,9 @@ import { MAX_EDITABLE_TEXT_BYTES, type EditableText, type TextSaved } from "../.
 import type { Access } from "../access/access.ts";
 import type { FileOperation } from "../../platform/file-pool.ts";
 import { copyFileAttributes } from "../../platform/file-attributes.ts";
-import { resolveFilePath } from "./file-view.ts";
-import { openAuthorized, ownedFolders, release } from "./file-page.ts";
+import { resolveFilePath, scopeToPolicy, type FileSafetyScope } from "./file-view.ts";
+import { ownedFolders, release } from "./file-page.ts";
+import { FileSafetyError, type FileSafetyPolicy, openVerifiedUnderRoot, validateRelativeSegments } from "./fs-safety.ts";
 
 /**
  * Editing a text file from the file viewer (#771): a Markdown note or a JSON file an agent wrote,
@@ -34,7 +35,7 @@ import { openAuthorized, ownedFolders, release } from "./file-page.ts";
 export type TextTaskResult = { done: EditableText } | { refused: { status: number; code: string; message: string; revision?: string } };
 
 /** a text file in the pane's folder `cwd` read to edit (`file-edit.ts`; its save runs on the server's thread) */
-export type TextReadOperation = FileOperation<"text-read", { readonly path: string; readonly cwd: string }, TextTaskResult>;
+export type TextReadOperation = FileOperation<"text-read", { readonly path: string; readonly cwd: string; readonly stateDir?: string | undefined; readonly extraStateDirs?: readonly string[] | undefined }, TextTaskResult>;
 
 export class TextEditRefused extends Error {
   constructor(readonly status: number, readonly code: string, message: string, readonly revision?: string) { super(message); }
@@ -103,18 +104,73 @@ function readUpTo(fd: number, limit: number): Buffer {
   return buffer.subarray(0, filled);
 }
 
-/** The file `requested` names, opened as one inside `root` (`openAuthorized`): its real path, identity and bytes. */
-function readCurrent(requested: string, root: string): { file: string; stat: BigIntStats; bytes: Buffer } {
-  const opened = openAuthorized(requested, [root], true);
-  if (opened === null) throw new TextEditRefused(404, "not_found", "no file at that path");
+/**
+ * Finds the relative path from `root` (canonical workspace folder) to `requested` without following
+ * any symlink inside the workspace: if `requested` names the workspace through an alias of an
+ * ancestor (e.g. `/work/link/a.txt` where `/work/link -> /work/real`, or macOS `/var` -> `/private/var`),
+ * matches the shortest ancestor prefix of `requested` whose realpath equals `root` and slices after it.
+ */
+function relativeUnderCanonicalRoot(requested: string, root: string): string | null {
+  const direct = relative(root, requested);
+  if (direct !== "" && direct !== ".." && !direct.startsWith(`..${sep}`) && !isAbsolute(direct)) {
+    return direct;
+  }
+  const parsed = parse(requested);
+  if (!parsed.root) return null;
+  const parts = requested.slice(parsed.root.length).split(sep).filter(Boolean);
+  let prefix = parsed.root;
+  for (let i = 0; i < parts.length - 1; i += 1) {
+    prefix = i === 0 ? `${parsed.root}${parts[i]!}` : `${prefix}${sep}${parts[i]!}`;
+    let realPrefix: string;
+    try { realPrefix = realpathSync(prefix); } catch { continue; }
+    if (realPrefix === root) {
+      return parts.slice(i + 1).join(sep);
+    }
+  }
+  return null;
+}
+
+/** The file `requested` names, opened as one inside `root` (`openVerifiedUnderRoot`): its real path, identity and bytes. */
+function readCurrent(requested: string, root: string, policy?: FileSafetyPolicy): { file: string; stat: BigIntStats; bytes: Buffer } {
+  const rel = relativeUnderCanonicalRoot(requested, root);
+  if (rel === null) {
+    throw new TextEditRefused(403, "outside_pane", "Only a file inside the pane's folder can be edited");
+  }
+  let segments: string[];
   try {
-    if (!inside(root, opened.file)) throw new TextEditRefused(403, "outside_pane", "Only a file inside the pane's folder can be edited");
-    const stat = fstatSync(opened.fd, { bigint: true });
-    // read one byte past the limit: a file grown since its size was looked at is still too large
-    const bytes = readUpTo(opened.fd, MAX_EDITABLE_TEXT_BYTES + 1);
-    if (bytes.length > MAX_EDITABLE_TEXT_BYTES) throw new TextEditRefused(413, "too_large", "This file is too large to edit here");
-    return { file: opened.file, stat, bytes };
-  } finally { release(opened.fd); }
+    segments = validateRelativeSegments(rel, platform());
+  } catch {
+    throw new TextEditRefused(403, "outside_pane", "Only a file inside the pane's folder can be edited");
+  }
+  let verified;
+  try {
+    verified = openVerifiedUnderRoot(root, segments, "file", policy);
+  } catch (error) {
+    if (error instanceof FileSafetyError) {
+      if (error.code === "hardlink_refused") throw new TextEditRefused(403, "linked_file", "This file has other links; edit it in the terminal");
+      if (error.code === "outside_root" || error.code === "symlink_refused" || error.code === "sensitive_file") {
+        throw new TextEditRefused(403, "outside_pane", "Only a file inside the pane's folder can be edited");
+      }
+      throw new TextEditRefused(error.status, error.code, error.message);
+    }
+    throw error;
+  }
+  if (verified === null) throw new TextEditRefused(404, "not_found", "no file at that path");
+  try {
+    if (!inside(root, verified.path)) throw new TextEditRefused(403, "outside_pane", "Only a file inside the pane's folder can be edited");
+    const raw = verified.handle.detachHandle();
+    if (raw.kind !== "fd") throw new TextEditRefused(501, "unsupported_platform", "Saving files from the app is not available on this PC yet");
+    try {
+      const stat = fstatSync(raw.fd, { bigint: true });
+      // read one byte past the limit: a file grown since its size was looked at is still too large
+      const bytes = readUpTo(raw.fd, MAX_EDITABLE_TEXT_BYTES + 1);
+      if (bytes.length > MAX_EDITABLE_TEXT_BYTES) throw new TextEditRefused(413, "too_large", "This file is too large to edit here");
+      return { file: verified.path, stat, bytes };
+    } finally { release(raw.fd); }
+  } catch (error) {
+    try { verified.handle.close(); } catch { }
+    throw error;
+  }
 }
 
 function decode(bytes: Uint8Array): { text: string; lineEndings: "lf" | "crlf" } {
@@ -131,9 +187,9 @@ function decode(bytes: Uint8Array): { text: string; lineEndings: "lf" | "crlf" }
 }
 
 /** GET /api/fs/text: the file `input` names in the pane's folder `cwd`, to edit (packages/protocol/files.ts). */
-export function readEditableText(input: string, cwd: string): EditableText {
+export function readEditableText(input: string, cwd: string, policy?: FileSafetyPolicy): EditableText {
   const { root, requested } = locate(input, cwd);
-  const current = readCurrent(requested, root);
+  const current = readCurrent(requested, root, policy);
   const { text, lineEndings } = decode(current.bytes);
   return { path: current.file, text, revision: sha256(current.bytes), line_endings: lineEndings, size: current.bytes.length, modified: new Date(Number(current.stat.mtimeMs)).toISOString() };
 }
@@ -157,13 +213,13 @@ function refusedWrite(error: unknown): unknown {
 }
 
 /** PUT /api/fs/text: `text` in place of the file `input` names, when that file still has `revision` (packages/protocol/files.ts). */
-export function saveEditableText(input: string, cwd: string, revision: string, text: string): TextSaved {
+export function saveEditableText(input: string, cwd: string, revision: string, text: string, scope?: FileSafetyScope): TextSaved {
   if (!/^[0-9a-f]{64}$/.test(revision)) throw new TextEditRefused(400, "invalid_revision", "revision is the SHA-256 the file was read with");
   if (text.includes("\r") || text.includes("\0") || LONE_SURROGATE.test(text)) throw new TextEditRefused(400, "invalid_text", "text has LF line endings and no NUL or unpaired surrogate");
   let located: { root: string; requested: string; current: ReturnType<typeof readCurrent> };
   try {
     const { root, requested } = locate(input, cwd);
-    located = { root, requested, current: readCurrent(requested, root) };
+    located = { root, requested, current: readCurrent(requested, root, scopeToPolicy(scope)) };
   } catch (error) {
     if (error instanceof TextEditRefused && error.code === "not_found") throw new TextEditRefused(409, "stale_revision", "The file was moved or removed since it was opened");
     throw error;

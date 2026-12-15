@@ -13,6 +13,8 @@ import { FirstMessageInterrupted, type AgentLaunch } from "../core/index.ts";
 import type { MoveReceipt } from "../platform/order-sequence.ts";
 import { agentFault, type AgentPayload } from "../panes/agent-launch.ts";
 import { createDirectory, expandedDirectory, listDirectories } from "../services/files/directories.ts";
+import { scopeToPolicy, type FileSafetyScope } from "../services/files/file-view.ts";
+import { FileSafetyError } from "../services/files/fs-safety.ts";
 import { HerdrError, tabMove, tabRename, workspaceMove, workspaceRename, worktreeCreate, worktreeList, worktreeOpen, worktreeRemove } from "../herdr/client.ts";
 import { badRequest, conflictResponse, isJsonObject, jsonResponse, readJsonObject, setRequestRoute } from "../platform/http.ts";
 import { errorResponse, wordedHeaders } from "../herdr/worded-errors.ts";
@@ -73,14 +75,18 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
   { sessions, agents, broadcastAll, queueFirstMessage, askFirstMessage }: Pick<ServerContext["services"]["core"], "sessions" | "agents" | "broadcastAll" | "queueFirstMessage" | "askFirstMessage">,
   workspaceMoved: () => MoveReceipt,
   /** false: the folders are another machine's, which hc checks as it starts the shell there */
-  localFolders = true): Promise<Response | null> {
+  localFolders = true,
+  scope: FileSafetyScope = {}): Promise<Response | null> {
   if (pathname === "/api/workspace/directories" && request.method === "POST") {
     setRequestRoute(pathname);
     let payload: unknown;
     try { payload = await request.json(); } catch { return badRequest("invalid_json", "request body must be JSON"); }
     if (!isJsonObject(payload) || typeof payload["path"] !== "string" || typeof payload["name"] !== "string") return badRequest("invalid_body", "path and name must be strings");
     let made;
-    try { made = createDirectory(payload["path"], payload["name"]); } catch (error) { return errorResponse(error); }
+    try { made = createDirectory(payload["path"], payload["name"], scopeToPolicy(scope)); } catch (error) {
+      if (error instanceof FileSafetyError) return jsonResponse({ error: { code: error.code, message: error.message } }, error.status, { "cache-control": "no-store" });
+      return errorResponse(error);
+    }
     if ("path" in made) return jsonResponse({ path: made.path } satisfies DirectoryCreated, 201);
     if (made.error === "folder_exists") return conflictResponse("folder_exists", "a file or folder with that name is already there");
     if (made.error === "permission_denied") return jsonResponse({ error: { code: "permission_denied", message: "this user cannot make a folder there" } }, 403);
@@ -100,7 +106,13 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
       const path = (url.searchParams.get("path") ?? "").trim();
       if (base === undefined && path !== "" && path !== "~" && !path.startsWith("~/") && !isAbsolute(path)) return badRequest("invalid_cwd", "the pane a relative path belongs to is gone");
     }
-    const listing = listDirectories(url.searchParams.get("path") ?? "", url.searchParams.get("hidden") === "1", url.searchParams.get("files") === "1", base);
+    let listing;
+    try {
+      listing = listDirectories(url.searchParams.get("path") ?? "", url.searchParams.get("hidden") === "1", url.searchParams.get("files") === "1", base, scopeToPolicy(scope));
+    } catch (error) {
+      if (error instanceof FileSafetyError) return jsonResponse({ error: { code: error.code, message: error.message } }, error.status, { "cache-control": "no-store" });
+      return errorResponse(error);
+    }
     return listing === null ? badRequest("invalid_cwd", "path must be a directory this user can read") : jsonResponse(listing);
   }
 

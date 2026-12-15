@@ -1,9 +1,10 @@
-import { mkdirSync, readdirSync, statSync } from "node:fs";
+import { mkdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, type PlatformPath, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, type PlatformPath, resolve, sep } from "node:path";
 
 import type { DirectoryListing } from "../../../../packages/protocol/protocol.ts";
 import { otherHostsShare } from "../../platform/windows-share.ts";
+import { type FileSafetyPolicy, openVerifiedAbsolute, openVerifiedUnderRoot, validateRelativeSegments } from "./fs-safety.ts";
 
 export const MAX_DIRECTORY_ENTRIES = 500;
 
@@ -52,18 +53,17 @@ export type CreateDirectoryResult =
 /**
  * `name` is one path segment: no separator, not `.` or `..`, so
  * nothing is made anywhere but inside `parent`; nothing is made recursively or overwritten.
+ * Verifies the parent directory handle first so nothing is created through a symlink or inside a
+ * protected state or credential folder.
  */
-export function createDirectory(parent: string, name: string): CreateDirectoryResult {
-  const target = resolveFolder(parent, homedir());
+export function createDirectory(parent: string, name: string, policy?: FileSafetyPolicy): CreateDirectoryResult {
+  const target = resolveFolder(parent, policy?.homeDir ?? homedir());
   if (target === null) return { error: "invalid_cwd" };
-  try {
-    if (!statSync(target).isDirectory()) return { error: "invalid_cwd" };
-  } catch {
-    return { error: "invalid_cwd" };
-  }
   const folder = name.trim();
   if (folder === "" || folder === "." || folder === ".." || /[/\\\0]/.test(folder) || Buffer.byteLength(folder) > MAX_NAME_BYTES) return { error: "invalid_name" };
-  const path = join(target, folder);
+  const opened = openVerifiedAbsolute(target, "directory", { ...policy, allowProtectedAncestor: true });
+  if (opened === null) return { error: "invalid_cwd" };
+  const path = join(opened.path, folder);
   try {
     mkdirSync(path);
   } catch (error) {
@@ -74,43 +74,63 @@ export function createDirectory(parent: string, name: string): CreateDirectoryRe
     if (code === "ENOENT" || code === "ENOTDIR") return { error: process.platform === "win32" ? "invalid_name" : "invalid_cwd" };
     if (code === "EINVAL" || code === "ENAMETOOLONG") return { error: "invalid_name" };
     throw error;
+  } finally {
+    opened.handle.close();
   }
   return { path };
 }
 
 /**
  * Hidden folders (a leading dot) are left out unless asked for. Null when `path` is not
- * a directory this user can read.
+ * a directory this user can read. Opens the directory once without following symlinks or reparse
+ * points, verifies the opened handle, and lists and stats entries directly from that handle.
+ * Throws `FileSafetyError` when refused by safety rules (protected dir, symlink, bind mount, escape).
  */
-export function listDirectories(path: string, hidden = false, withFiles = false, base?: string): DirectoryListing | null {
-  const home = homedir();
-  const target = resolveFolder(path, home, base);
-  if (target === null) return null;
-  let entries;
+export function listDirectories(path: string, hidden = false, withFiles = false, base?: string, policy?: FileSafetyPolicy): DirectoryListing | null {
+  const home = policy?.homeDir ?? homedir();
+  const trimmed = path.trim();
+  const platform = policy?.platform ?? process.platform;
+  const isRelativeToBase = base !== undefined && trimmed !== "" && trimmed !== "~" && !trimmed.startsWith("~/") && !isAbsolute(trimmed);
+
+  let opened;
+  if (isRelativeToBase) {
+    const segments = validateRelativeSegments(trimmed, platform);
+    opened = openVerifiedUnderRoot(base, segments, "directory", policy);
+  } else {
+    const target = resolveFolder(path, home, base);
+    if (target === null) return null;
+    opened = openVerifiedAbsolute(target, "directory", { ...policy, allowProtectedAncestor: true });
+  }
+  if (opened === null) return null;
+
   try {
-    if (!statSync(target).isDirectory()) return null;
-    entries = readdirSync(target, { withFileTypes: true });
-  } catch {
-    return null;
-  }
-  const directories: string[] = [];
-  const files: { name: string; size: number }[] = [];
-  for (const entry of entries) {
-    if (!hidden && entry.name.startsWith(".")) continue;
-    let isDirectory = entry.isDirectory();
-    let isFile = entry.isFile();
-    // a link is what it points at (a dangling or looping one is neither)
-    if (entry.isSymbolicLink()) {
-      try { const target_ = statSync(join(target, entry.name)); isDirectory = target_.isDirectory(); isFile = target_.isFile(); } catch { isDirectory = false; isFile = false; }
+    let names: string[];
+    try {
+      names = opened.handle.listEntries();
+    } catch {
+      return null;
     }
-    if (isDirectory) directories.push(entry.name);
-    else if (withFiles && isFile && files.length <= MAX_DIRECTORY_ENTRIES) {
-      let size = 0;
-      try { size = statSync(join(target, entry.name)).size; } catch { continue; }
-      files.push({ name: entry.name, size });
+    const directories: string[] = [];
+    const files: { name: string; size: number }[] = [];
+    for (const name of names) {
+      if (!hidden && name.startsWith(".")) continue;
+      let entry;
+      try {
+        entry = opened.handle.statEntry(name);
+      } catch {
+        continue;
+      }
+      if (entry === null) continue;
+      if (entry.directory) {
+        directories.push(name);
+      } else if (withFiles && entry.file && files.length <= MAX_DIRECTORY_ENTRIES) {
+        files.push({ name, size: entry.size });
+      }
     }
+    return directoryListing(opened.path, home, directories, withFiles ? files : null);
+  } finally {
+    opened.handle.close();
   }
-  return directoryListing(target, home, directories, withFiles ? files : null);
 }
 
 const DIR_COLLATOR = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });

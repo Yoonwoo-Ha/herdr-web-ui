@@ -1,6 +1,7 @@
 import { afterEach, expect, it, spyOn } from "bun:test";
 import { createHash } from "node:crypto";
-import { readFileSync, truncateSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { accountDeviceId } from "../../../packages/crypto/account-records.ts";
 import { channelBinding } from "../../../packages/mux/relay-e2ee.ts";
@@ -111,7 +112,9 @@ for (const role of ["drive", "watch"] as const) {
 
 it("delivers exact Range bytes and a digest-equal 40 MiB download within the counted budget", async () => {
   const f = fixture();
-  const path = join(f.stateDir, "download.bin");
+  const dir = mkdtempSync(join(tmpdir(), "ovis-relay-download-"));
+  try {
+  const path = join(dir, "download.bin");
   const bytes = Buffer.alloc(40 * 1024 * 1024);
   for (let i = 0; i < bytes.length; i++) bytes[i] = i % 251;
   writeFileSync(path, bytes);
@@ -139,12 +142,15 @@ it("delivers exact Range bytes and a digest-equal 40 MiB download within the cou
   expect(digest).toBe(createHash("sha256").update(bytes).digest("hex"));
   expect(link.frames.filter((frame) => frame.type === FrameType.HTTP_DATA).every((frame) => frame.bytes <= 16384)).toBe(true);
   console.log(`DOWNLOAD bytes=${received} sha256=${digest} peak_counted_buffered=${link.peakBuffered} limit=${9.5 * 1024 * 1024}`);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 }, 30_000);
 
 for (const extension of ["html", "svg"]) {
   it(`preserves sandbox and nosniff for ${extension} files`, async () => {
     const f = fixture();
-    const path = join(f.stateDir, `document.${extension}`);
+    const dir = mkdtempSync(join(tmpdir(), "ovis-relay-doc-"));
+    try {
+    const path = join(dir, `document.${extension}`);
     writeFileSync(path, extension === "html" ? "<h1>Document</h1>" : '<svg xmlns="http://www.w3.org/2000/svg"></svg>');
     const link = await relayConnection(f);
     await link.auth(await relayDevice(f));
@@ -156,6 +162,7 @@ for (const extension of ["html", "svg"]) {
     expect(response.headers.has("set-cookie")).toBe(false);
     console.log(`HEADERS ${extension} content-security-policy=${response.headers.get("content-security-policy")} x-content-type-options=${response.headers.get("x-content-type-options")} referrer-policy=${response.headers.get("referrer-policy")}`);
     await response.text();
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 }
 
@@ -812,8 +819,10 @@ it("tells its clock only to a phone that offered to take it: an older phone refu
 
 it("renders pages without an absolute page-media origin over the relay", async () => {
   const f = fixture();
-  const path = join(f.stateDir, "page.html");
-  const video = join(f.stateDir, "clip.mp4");
+  const dir = mkdtempSync(join(tmpdir(), "ovis-relay-page-"));
+  try {
+  const path = join(dir, "page.html");
+  const video = join(dir, "clip.mp4");
   writeFileSync(video, "");
   truncateSync(video, 9 * 1024 * 1024);
   writeFileSync(path, '<video src="clip.mp4" controls></video>');
@@ -824,6 +833,7 @@ it("renders pages without an absolute page-media origin over the relay", async (
   expect(response.headers.get("content-security-policy")).toContain("media-src data: blob:");
   expect(response.headers.get("content-security-policy")).not.toContain(RELAY_ORIGIN);
   expect(await response.text()).not.toContain(RELAY_ORIGIN);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 for (const invalid of [

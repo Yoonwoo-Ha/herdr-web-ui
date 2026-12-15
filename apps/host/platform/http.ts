@@ -43,6 +43,19 @@ export function badRequest(code: string, message: string): Response {
   return jsonResponse({ error: { code, message } }, 400);
 }
 
+/**
+ * Strips POSIX absolute paths, Windows drive/UNC/pipe paths from an error string so low-level OS or
+ * socket errors answered locally or forwarded between PCs never disclose host filesystem paths.
+ */
+export function scrubAbsolutePaths(message: string): string {
+  return message
+    .replace(/(["'`])(?:\\\\[.?]\\|\\\\[^\\"'`\r\n]+\\|[A-Za-z]:\\|\/)[^"'`\r\n]*\1/g, "$1<path>$1")
+    .replace(/\\\\[.?]\\(?:[^\s"'`,;)}\]]+(?:[ \t]+[^\s"'`,;)}\]]*(?=\\))*)[^\s"'`,;)}\]]*/g, "<path>")
+    .replace(/\\\\[^\s"'`,;)}\]\\]+\\(?:[^\s"'`,;)}\]]+(?:[ \t]+[^\s"'`,;)}\]]*(?=\\))*)[^\s"'`,;)}\]]*/g, "<path>")
+    .replace(/\b[A-Za-z]:\\(?:[^\s"'`,;)}\]]+(?:[ \t]+[^\s"'`,;)}\]]*(?=\\))*)[^\s"'`,;)}\]]*/g, "<path>")
+    .replace(/(^|[\s"'`(:=])\/(?:[^\s"'`,;:)}\]]+(?:[ \t]+[^\s"'`,;:)}\]]*(?=\/))*)[^\s"'`,;:)}\]]*/g, "$1<path>");
+}
+
 export async function readJsonObject<T extends object = Record<string, unknown>>(request: Request): Promise<T | Response> {
   let body: unknown;
   try {

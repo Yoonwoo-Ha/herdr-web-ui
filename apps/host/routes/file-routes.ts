@@ -2,7 +2,7 @@
  * The dispatcher in index.ts runs the access gate first and hands over who asks: a page's media
  * plays only for the client and device that rendered it (file-page.ts).
  */
-import { isAbsolute, sep } from "node:path";
+import { sep } from "node:path";
 
 import type { ProjectFavicon } from "../../../packages/protocol/files.ts";
 import type { Access } from "../services/access/access.ts";
@@ -11,7 +11,7 @@ import { claudeSessionTempDir, claudeTempBases } from "../agents/claude/claude-s
 import { claudePaneSession } from "../agents/claude/transcript-claude.ts";
 import { MAX_TEXT_SAVE_BODY_BYTES, readCappedText, saveEditableText, TextEditRefused, type TextTaskResult } from "../services/files/file-edit.ts";
 import { fileTask } from "../platform/file-pool.ts";
-import { fileResponse, findFile, crossSiteFileRead, pageMediaSource, PAGE_MEDIA_PATH } from "../services/files/file-view.ts";
+import { crossSiteFileRead, type FileSafetyScope, PAGE_MEDIA_PATH, pageMediaSource, serveVerifiedRoute } from "../services/files/file-view.ts";
 import { pageMediaResponse, watchPageMedia } from "../services/files/file-page.ts";
 import { paneGet } from "../herdr/client.ts";
 import { badRequest, isJsonObject, jsonResponse, setRequestRoute } from "../platform/http.ts";
@@ -33,7 +33,7 @@ async function claudeTempFolder(paneId: string): Promise<string | null> {
   } catch { return null; }
 }
 
-export async function handleFileRequest(request: Request, url: URL, pathname: string, { bridgeAuthorized, requestHost, forwarded, client, access }: FileRequester): Promise<Response | null> {
+export async function handleFileRequest(request: Request, url: URL, pathname: string, { bridgeAuthorized, requestHost, forwarded, client, access }: FileRequester, scope: FileSafetyScope = {}): Promise<Response | null> {
   if (pathname === "/api/fs/stat" || pathname === "/api/fs/file" || pathname === "/api/fs/favicon") {
     setRequestRoute(pathname);
     if (request.method !== "GET" && request.method !== "HEAD") return badRequest("method_not_allowed", "use GET");
@@ -41,7 +41,7 @@ export async function handleFileRequest(request: Request, url: URL, pathname: st
     // a device revoked, or a client signed out, while this request finds and draws a page gets none
     // of its media addresses (file-page.ts)
     const watch = watchPageMedia();
-    try { return await fileRoute(request, url, pathname, { bridgeAuthorized, requestHost, forwarded, client, access }, watch); } catch (error) { return errorResponse(error); } finally { watch.done(); }
+    try { return await fileRoute(request, url, pathname, { bridgeAuthorized, requestHost, forwarded, client, access }, watch, scope); } catch (error) { return errorResponse(error); } finally { watch.done(); }
   }
 
   // a text file read to edit and saved (file-edit.ts); who may is checked by the dispatcher (textEditAllowed)
@@ -49,7 +49,7 @@ export async function handleFileRequest(request: Request, url: URL, pathname: st
     setRequestRoute(pathname);
     if (request.method !== "GET" && request.method !== "PUT") return badRequest("method_not_allowed", "use GET or PUT");
     if (crossSiteFileRead(request)) return jsonResponse({ error: { code: "cross_site", message: "A file is edited from this app only" } }, 403);
-    try { return await textRoute(request, url); } catch (error) {
+    try { return await textRoute(request, url, scope); } catch (error) {
       if (error instanceof TextEditRefused) return jsonResponse({ error: { code: error.code, message: error.message, ...(error.revision ? { revision: error.revision } : {}) } }, error.status);
       return errorResponse(error);
     }
@@ -67,11 +67,11 @@ export async function handleFileRequest(request: Request, url: URL, pathname: st
 }
 
 /** GET and PUT /api/fs/text (packages/protocol/files.ts): the pane's folder is the one a file may be edited in. */
-async function textRoute(request: Request, url: URL): Promise<Response> {
+async function textRoute(request: Request, url: URL, scope: FileSafetyScope): Promise<Response> {
   if (request.method === "GET") {
     const paneId = url.searchParams.get("pane_id") ?? "";
     if (paneId === "") return badRequest("missing_pane", "pane_id is required");
-    return textAnswer(await fileTask({ op: "text-read", path: url.searchParams.get("path") ?? "", cwd: (await paneContext(paneId)).cwd }));
+    return textAnswer(await fileTask({ op: "text-read", path: url.searchParams.get("path") ?? "", cwd: (await paneContext(paneId)).cwd, ...scope }));
   }
   // JSON only: a form or a text/plain body from another page is refused before it is read
   if (request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json") return jsonResponse({ error: { code: "invalid_content_type", message: "send application/json" } }, 415);
@@ -85,7 +85,7 @@ async function textRoute(request: Request, url: URL): Promise<Response> {
   if (typeof paneId !== "string" || paneId === "") return badRequest("missing_pane", "pane_id is required");
   if (typeof path !== "string" || typeof revision !== "string" || typeof text !== "string") return badRequest("invalid_body", "path, revision and text are strings");
   const cwd = (await paneContext(paneId)).cwd;
-  return jsonResponse(saveEditableText(path, cwd, revision, text));
+  return jsonResponse(saveEditableText(path, cwd, revision, text, scope));
 }
 
 function textAnswer(result: TextTaskResult): Response {
@@ -95,11 +95,11 @@ function textAnswer(result: TextTaskResult): Response {
 }
 
 /** GET/HEAD /api/fs/stat, /api/fs/file and /api/fs/favicon, past the method and site checks. */
-async function fileRoute(request: Request, url: URL, pathname: string, { bridgeAuthorized, requestHost, forwarded, client, access }: FileRequester, watch: ReturnType<typeof watchPageMedia>): Promise<Response> {
+async function fileRoute(request: Request, url: URL, pathname: string, { bridgeAuthorized, requestHost, forwarded, client, access }: FileRequester, watch: ReturnType<typeof watchPageMedia>, scope: FileSafetyScope): Promise<Response> {
   if (pathname === "/api/fs/favicon") {
     const root = url.searchParams.get("root") ?? "";
     if (root.trim() === "") return badRequest("missing_root", "root is required");
-    return jsonResponse({ icon: await findProjectFavicon(root) } satisfies ProjectFavicon);
+    return jsonResponse({ icon: await findProjectFavicon(root, scope) } satisfies ProjectFavicon);
   }
   const paneId = url.searchParams.get("pane_id");
   let cwd: string | null = null;
@@ -108,12 +108,22 @@ async function fileRoute(request: Request, url: URL, pathname: string, { bridgeA
     try { cwd = (await paneContext(paneId)).cwd; } catch { paneUnread = true; }
   }
   const path = url.searchParams.get("path") ?? "";
-  const found = await findFile(path, cwd, () => paneId ? claudeTempFolder(paneId) : Promise.resolve(null), paneId ? mayBeClaudeTemp : undefined);
-  if (found === null && paneUnread && !isAbsolute(path)) return jsonResponse({ error: { code: "pane_unknown", message: "the pane a relative path belongs to could not be read" } }, 404);
-  if (found === null) return jsonResponse({ error: { code: "not_found", message: "no readable file at that path" } }, 404);
-  if ("candidates" in found) return jsonResponse({ error: { code: "ambiguous_path", message: "several files have that name", candidates: found.candidates } }, 409);
   const mediaSource = bridgeAuthorized || (access.level === "full" && access.via === "relay") ? null : pageMediaSource(requestHost, isSecureRequest(request), forwarded ? request.headers.get("x-forwarded-host") : null);
   // its media plays only for the client address that rendered it, and ends with that device (file-page.ts)
   const media = mediaSource === null ? null : { source: mediaSource, client, device: access.level === "full" ? access.device?.id ?? null : null };
-  return pathname === "/api/fs/stat" ? jsonResponse(found.info) : await fileResponse(found.info, url.searchParams.get("download") === "1", url.searchParams.get("render") === "1", media, request, watch, found.within ?? null, access.level === "full" && access.via === "relay");
+  return serveVerifiedRoute({
+    mode: pathname === "/api/fs/stat" ? "stat" : "file",
+    input: path,
+    cwd,
+    paneUnread,
+    scratchFolder: () => paneId ? claudeTempFolder(paneId) : Promise.resolve(null),
+    mayBeScratch: paneId ? mayBeClaudeTemp : undefined,
+    download: url.searchParams.get("download") === "1",
+    render: url.searchParams.get("render") === "1",
+    media,
+    request,
+    watch,
+    stream: access.level === "full" && access.via === "relay",
+    scope,
+  });
 }

@@ -4,12 +4,25 @@ import type { MachineEventDocument } from "./machine-events.ts";
 import { slowMachinePath, type ForwardKind } from "./machine-routing.ts";
 import { FILE_POLICY, pagePolicy } from "../files/file-view.ts";
 import { snapshotWithoutHiddenTokens } from "../../herdr-host/herdr-sidebar.ts";
-import { isJsonObject, jsonResponse } from "../../platform/http.ts";
+import { isJsonObject, jsonResponse, scrubAbsolutePaths } from "../../platform/http.ts";
 import { parseJson, readCapped, REMOTE_LIMITS, RemoteResponseInvalid, RemoteResponseTooLarge } from "../../platform/remote-json.ts";
 import { answerCode, PC_UPDATE_REQUIRED, tooOldToMove } from "./remote-move.ts";
 
 const fail = (code: string, message: string, status: number) => jsonResponse({ error: { code, message } }, status);
 const WATCH_ROSTER_UPDATE = "Update Ovis on that PC to watch its panes from this device.";
+
+/** Scrubs absolute paths from forwarded JSON error envelopes so legacy PC socket errors never leak across PCs. */
+function scrubForwardedErrorBody(body: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> {
+  try {
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(body));
+    if (!isJsonObject(parsed) || !isJsonObject(parsed.error) || typeof parsed.error.message !== "string") return body;
+    const scrubbed = scrubAbsolutePaths(parsed.error.message);
+    if (scrubbed === parsed.error.message) return body;
+    return new TextEncoder().encode(JSON.stringify({ ...parsed, error: { ...parsed.error, message: scrubbed } }));
+  } catch {
+    return body;
+  }
+}
 
 function transportFailure(id: string, path: string, error: unknown): Response {
   const timedOut = error instanceof DOMException && (error.name === "TimeoutError" || error.name === "AbortError");
@@ -93,6 +106,12 @@ export async function forwardMachineRequest(manager: Pick<MachineManager, "endpo
         passed.set("content-type", "text/html; charset=utf-8");
         passed.set("content-security-policy", theirs ? `${theirs}, ${pagePolicy(null)}` : pagePolicy(null));
       } else passed.set("content-security-policy", FILE_POLICY);
+      if (!response.ok && type === "application/json") {
+        const raw = await readCapped(response, REMOTE_LIMITS.proxy);
+        const scrubbed = scrubForwardedErrorBody(raw);
+        passed.delete("content-length");
+        return new Response(scrubbed, { status: response.status, headers: passed });
+      }
       return new Response(response.body, { status: response.status, headers: passed });
     } catch (error) { return transportFailure(id, path, error); }
   }
@@ -164,6 +183,9 @@ export async function forwardMachineRequest(manager: Pick<MachineManager, "endpo
       const answer = parseJson<{ snapshot?: SessionSnapshot }>(body);
       const shown = answer.snapshot && snapshotWithoutHiddenTokens(herdrSidebar?.get() ?? null, answer.snapshot);
       if (shown && shown !== answer.snapshot) body = new TextEncoder().encode(JSON.stringify({ ...answer, snapshot: shown }));
+    }
+    if (!response.ok && body && body.byteLength > 0) {
+      body = scrubForwardedErrorBody(body);
     }
     return new Response(body, { status: response.status, headers: {
       "content-type": response.headers.get("content-type") ?? "application/json", "cache-control": "no-store", ...(etag ? { etag } : {}),

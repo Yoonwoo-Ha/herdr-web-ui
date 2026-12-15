@@ -239,8 +239,8 @@ it("binds prompt, code and cancel to the paired device even after another driver
     const { login_id: login } = await response.json() as { login_id: string };
     const ownerBrowser = `${owner}; ${(response.headers.get("set-cookie") ?? "").split(";")[0]}`;
     const file = await fetch(`${base}/api/fs/file?path=${encodeURIComponent(join(stateDir, "usage-logins.json"))}`, { headers: headers(other) });
-    expect(file.status).toBe(200);
-    const saved = await file.text();
+    expect(file.status).toBe(403);
+    const saved = readFileSync(join(stateDir, "usage-logins.json"), "utf8");
     expect(saved).not.toContain(login);
     const record = JSON.parse(saved) as { logins: { launch: string }[] };
     const lock = record.logins[0]?.launch;

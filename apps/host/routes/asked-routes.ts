@@ -6,6 +6,8 @@ import { handleAgentCatalogRequest } from "./agent-catalog-routes.ts";
 import { handleIntegrationsRequest } from "./integrations-routes.ts";
 import { handleFileRequest } from "./file-routes.ts";
 import { handleWorkspaceRequest } from "./workspace-routes.ts";
+import { defaultStateDir } from "../platform/update-state.ts";
+import type { FileSafetyScope } from "../services/files/file-view.ts";
 import { handlePluginRequest } from "./plugin-routes.ts";
 import { handlePaneRequest } from "./pane-routes.ts";
 import { handleTasksRequest } from "./tasks-routes.ts";
@@ -52,14 +54,19 @@ export async function askedRoutes(route: RouteRequest): Promise<RouteAnswer> {
   const integrationsResponse = await handleIntegrationsRequest(request, pathname);
   if (integrationsResponse) return integrationsResponse;
 
-  const filesResponse = await handleFileRequest(request, url, pathname, { bridgeAuthorized, requestHost, forwarded, client, access });
+  const fileScope: FileSafetyScope = {
+    stateDir: options.stateDir ?? defaultStateDir(),
+    ...(options.siblingStateDir ? { extraStateDirs: [options.siblingStateDir] } : {}),
+  };
+
+  const filesResponse = await handleFileRequest(request, url, pathname, { bridgeAuthorized, requestHost, forwarded, client, access }, fileScope);
   if (filesResponse) return filesResponse;
 
   const workspaceResponse = await handleWorkspaceRequest(request, url, pathname, ctx, ctx.services.core, () => {
     const receipt = orderSequence.moved();
     void machines?.refreshLocal();
     return receipt;
-  }, options.localFiles !== false);
+  }, options.localFiles !== false, fileScope);
   if (workspaceResponse) return workspaceResponse;
 
   const pluginResponse = await handlePluginRequest(request, url, pathname, options);

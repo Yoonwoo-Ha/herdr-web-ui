@@ -263,7 +263,8 @@ it("answers an ordinary server's failed /api/session with herdr's own message", 
   const response = await fetch(`${base}/api/session`, { headers });
   const body = await response.json() as { error: { code: string; message: string } };
   expect([response.status, body.error.code]).toEqual([502, "connect_failed"]);
-  expect(body.error.message).toContain(`cannot reach herdr at ${socket}`);
+  expect(body.error.message).toContain("cannot reach herdr");
+  expect(body.error.message).not.toContain(socket);
 });
 
 it("lists this machine alone on GET /api/machines, under its own name, and says why its engine is down", async () => {

@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, spyOn } from "bun:test";
-import * as fsp from "node:fs/promises";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
+import * as fs from "node:fs";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -27,9 +27,30 @@ function git(cwd: string, ...args: string[]): void {
   if (res.exitCode !== 0) throw new Error(`git ${args.join(" ")} failed: ${res.stderr.toString()}`);
 }
 
+let savedEnv: Record<string, string | undefined> = {};
+
+beforeEach(() => {
+  const isolated = tempDir("ovis-favicon-state-");
+  savedEnv = {
+    OVIS_STATE_DIR: process.env["OVIS_STATE_DIR"],
+    XDG_CONFIG_HOME: process.env["XDG_CONFIG_HOME"],
+    APPDATA: process.env["APPDATA"],
+    HOME: process.env["HOME"],
+  };
+  process.env["OVIS_STATE_DIR"] = join(isolated, "ovis");
+  process.env["XDG_CONFIG_HOME"] = join(isolated, "xdg");
+  process.env["APPDATA"] = join(isolated, "appdata");
+  process.env["HOME"] = isolated;
+});
+
 afterEach(() => {
   clearProjectFaviconCache();
   setProjectFaviconCacheTtl();
+  for (const [key, value] of Object.entries(savedEnv)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  savedEnv = {};
   for (const dir of tempRoots.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -41,19 +62,19 @@ describe("findProjectFavicon", () => {
     writeFileSync(join(root, "assets", "logo.png"), new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
     writeFileSync(join(root, "public", "favicon.svg"), "<svg/>");
 
-    const statSpy = spyOn(fsp, "stat");
+    const openSpy = spyOn(fs, "openSync");
     try {
       const first = await findProjectFavicon(root);
       expect(first).toMatchObject({ path: join(root, "public", "favicon.svg"), name: "favicon.svg", kind: "image" });
-      const callsAfterFirst = statSpy.mock.calls.length;
+      const callsAfterFirst = openSpy.mock.calls.length;
       expect(callsAfterFirst).toBeGreaterThan(0);
 
-      // Repeat call is served from cache with 0 fs stat calls.
+      // Repeat call is served from cache with 0 fs open calls.
       const second = await findProjectFavicon(root);
       expect(second).toEqual(first);
-      expect(statSpy.mock.calls.length).toBe(callsAfterFirst);
+      expect(openSpy.mock.calls.length).toBe(callsAfterFirst);
     } finally {
-      statSpy.mockRestore();
+      openSpy.mockRestore();
     }
   });
 
@@ -68,18 +89,18 @@ describe("findProjectFavicon", () => {
     git(repo, "commit", "-q", "-m", "init");
     git(repo, "worktree", "add", "-q", "-b", "feature", wt);
 
-    const statSpy = spyOn(fsp, "stat");
+    const openSpy = spyOn(fs, "openSync");
     try {
       const mainIcon = await findProjectFavicon(repo);
       expect(mainIcon?.path).toBe(join(repo, "public", "favicon.svg"));
-      const callsAfterMain = statSpy.mock.calls.length;
+      const callsAfterMain = openSpy.mock.calls.length;
 
       // Second worktree uses the shared hint to bound its scan to [0..hintIdx] while preserving priority.
       const wtIcon = await findProjectFavicon(wt);
       expect(wtIcon?.path).toBe(join(wt, "public", "favicon.svg"));
-      expect(statSpy.mock.calls.length - callsAfterMain).toBeLessThan(10);
+      expect(openSpy.mock.calls.length - callsAfterMain).toBeLessThan(30);
     } finally {
-      statSpy.mockRestore();
+      openSpy.mockRestore();
     }
   });
 

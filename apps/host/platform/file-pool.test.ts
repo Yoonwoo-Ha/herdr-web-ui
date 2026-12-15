@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import { commandScansSettled, scanPaneCommands, setCommandsWait, setUnclaimedLimits, type CommandsOperation } from "../panes/commands.ts";
 import { FileBusyError, filePoolSize, fileTask, fileThreadsClosed, holdFilePool, setFilePoolOptions } from "./file-pool.ts";
+import { closeWindowsHandle } from "./held-open.ts";
 import type { FileTask } from "../services/files/file-tasks.ts";
 import type { DocumentsOperation } from "../services/files/files.ts";
 import type { ClaudeTasksOperation } from "../agents/claude/claude-task-scan.ts";
@@ -37,10 +38,23 @@ const whole = { range: null, ifRange: false };
 
 describe("file threads", () => {
   let root: string;
+  let stateRoot: string;
   let file: string;
   let big: string;
+  let savedEnv: Record<string, string | undefined> = {};
   const setUp = (options: Parameters<typeof setFilePoolOptions>[0]) => {
     root = mkdtempSync(join(tmpdir(), "ovis-file-pool-"));
+    stateRoot = mkdtempSync(join(tmpdir(), "ovis-file-pool-state-"));
+    savedEnv = {
+      OVIS_STATE_DIR: process.env["OVIS_STATE_DIR"],
+      XDG_CONFIG_HOME: process.env["XDG_CONFIG_HOME"],
+      APPDATA: process.env["APPDATA"],
+      HOME: process.env["HOME"],
+    };
+    process.env["OVIS_STATE_DIR"] = join(stateRoot, "ovis");
+    process.env["XDG_CONFIG_HOME"] = join(stateRoot, "xdg");
+    process.env["APPDATA"] = join(stateRoot, "appdata");
+    process.env["HOME"] = stateRoot;
     file = join(root, "notes.txt");
     writeFileSync(file, "hello");
     big = join(root, "big.bin");
@@ -49,7 +63,13 @@ describe("file threads", () => {
   };
   afterEach(() => {
     setFilePoolOptions();
+    for (const [key, value] of Object.entries(savedEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    savedEnv = {};
     rmSync(root, { recursive: true, force: true });
+    if (stateRoot) rmSync(stateRoot, { recursive: true, force: true });
   });
 
   it("refuses at once past its threads and its waiting places, and runs the rest once threads answer", async () => {
@@ -124,11 +144,27 @@ describe("file threads", () => {
     expect(part!.bytes!.length).toBe(10);
     expect(await fileTask({ op: "open", path: big, get: { range: `bytes=${300 * 1024}-`, ifRange: false } })).toMatchObject({ range: "unsatisfiable", bytes: null, fd: null });
     expect(await fileTask({ op: "open", path: big, get: null })).toMatchObject({ size: 300 * 1024, bytes: null, fd: null });
-    expect(await fileTask({ op: "open", path: big, get: whole })).toMatchObject({ size: 300 * 1024, range: null, bytes: null, fd: null, fast: true });
+    const fast = await fileTask({ op: "open", path: big, get: whole });
+    expect(fast).toMatchObject({ size: 300 * 1024, range: null, bytes: null, fast: process.platform === "linux" });
+    if (process.platform === "win32") {
+      expect(fast!.fd).toBeNull();
+      expect(typeof fast!.winHandle).toBe("bigint");
+      closeWindowsHandle(fast!.winHandle!);
+    } else {
+      expect(typeof fast!.fd).toBe("number");
+      expect(fstatSync(fast!.fd!).size).toBe(300 * 1024);
+      closeSync(fast!.fd!);
+    }
     const stream = await fileTask({ op: "open", path: big, get: whole, fastDiskMs: -1 });
     expect(stream).toMatchObject({ range: null, bytes: null, fast: false });
-    expect(fstatSync(stream!.fd!).size).toBe(300 * 1024);
-    closeSync(stream!.fd!);
+    if (process.platform === "win32") {
+      expect(stream!.fd).toBeNull();
+      expect(typeof stream!.winHandle).toBe("bigint");
+      closeWindowsHandle(stream!.winHandle!);
+    } else {
+      expect(fstatSync(stream!.fd!).size).toBe(300 * 1024);
+      closeSync(stream!.fd!);
+    }
   });
 
   it("gives a folder walk, many calls rather than one, the longer deadline", async () => {

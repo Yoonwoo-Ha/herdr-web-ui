@@ -20,6 +20,7 @@ const sha = (bytes: string | Uint8Array) => createHash("sha256").update(bytes).d
 // Linux's own calls and outcomes (libc.so.6, /proc/self/fd): macOS saves by its own proof, Windows not at all
 describe.skipIf(process.platform !== "linux")("editing a text file (#771)", () => {
   let server: ReturnType<typeof createServer>;
+  let rootDir: string;
   let stateDir: string;
   let folder: string;
   let outside: string;
@@ -42,9 +43,10 @@ describe.skipIf(process.platform !== "linux")("editing a text file (#771)", () =
   let paneGet: ReturnType<typeof spyOn>;
 
   beforeAll(() => {
-    stateDir = mkdtempSync(join(tmpdir(), "ovis-file-edit-"));
-    folder = join(stateDir, "project");
-    outside = join(stateDir, "outside");
+    rootDir = mkdtempSync(join(tmpdir(), "ovis-file-edit-"));
+    stateDir = join(rootDir, "state");
+    folder = join(rootDir, "project");
+    outside = join(rootDir, "outside");
     mkdirSync(folder);
     mkdirSync(outside);
     paneCwd = folder;
@@ -61,7 +63,7 @@ describe.skipIf(process.platform !== "linux")("editing a text file (#771)", () =
     setFilePoolOptions();
     await server.stop();
     paneGet.mockRestore();
-    rmSync(stateDir, { recursive: true, force: true });
+    rmSync(rootDir, { recursive: true, force: true });
   });
 
   it("opens a file in the pane's folder and saves it in its place, with its mode and nothing left beside it", async () => {

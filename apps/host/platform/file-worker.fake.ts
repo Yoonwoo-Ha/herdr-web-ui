@@ -38,7 +38,7 @@ const holdOnFifo = (gate: Gate, fd: number): void => {
 
 self.onmessage = (event: MessageEvent<FileTask & { gate?: SharedArrayBuffer; readGate?: Gate; authorizeGate?: Gate }>) => {
   const task = event.data;
-  if ("path" in task && (task.path.endsWith("/stuck") || (task.op === "open" && task.path.endsWith("/held-open")))) return;
+  if ("path" in task && (task.path.endsWith("/stuck") || ((task.op === "open" || task.op === "open-verified") && task.path.endsWith("/held-open")))) return;
   const readGate = task.readGate;
   if (readGate !== undefined) {
     pageFileHooks.readSync = (fd, buffer, offset, length, position) => {

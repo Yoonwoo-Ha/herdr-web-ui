@@ -11,6 +11,7 @@ import { createServer } from "../index.ts";
 
 describe("file routes", () => {
   let server: ReturnType<typeof createServer>;
+  let rootDir: string;
   let stateDir: string;
   let folder: string;
   let notes: string;
@@ -19,8 +20,9 @@ describe("file routes", () => {
   const error = async (response: Response) => [response.status, ((await response.json()) as { error: { code: string } }).error.code];
 
   beforeAll(() => {
-    stateDir = mkdtempSync(join(tmpdir(), "ovis-file-routes-"));
-    folder = join(stateDir, "project");
+    rootDir = realpathSync(mkdtempSync(join(tmpdir(), "ovis-file-routes-")));
+    stateDir = join(rootDir, "state");
+    folder = join(rootDir, "project");
     mkdirSync(join(folder, "public"), { recursive: true });
     mkdirSync(join(folder, "docs"));
     notes = join(folder, "notes.txt");
@@ -30,7 +32,7 @@ describe("file routes", () => {
   });
   afterAll(async () => {
     await server.stop();
-    rmSync(stateDir, { recursive: true, force: true });
+    rmSync(rootDir, { recursive: true, force: true });
   });
 
   it("wants GET or HEAD, and no other site's page", async () => {
@@ -178,6 +180,7 @@ describe("file routes", () => {
 describe("SDK files thin client against real host", () => {
   const textSupported = platform() === "linux" || platform() === "darwin";
   let app: ReturnType<typeof createServer>;
+  let rootDir: string;
   let stateDir: string;
   let paneDir: string;
   let insideFile: string;
@@ -187,11 +190,12 @@ describe("SDK files thin client against real host", () => {
   const OWNER_TOKEN = "sdk-files-owner-token";
 
   beforeAll(() => {
-    stateDir = mkdtempSync(join(tmpdir(), "ovis-sdk-file-routes-"));
-    paneDir = join(stateDir, "pane-project");
+    rootDir = mkdtempSync(join(tmpdir(), "ovis-sdk-file-routes-"));
+    stateDir = join(rootDir, "state");
+    paneDir = join(rootDir, "pane-project");
     mkdirSync(paneDir, { recursive: true });
     insideFile = join(paneDir, "notes.txt");
-    outsideFile = join(stateDir, "outside.txt");
+    outsideFile = join(rootDir, "outside.txt");
     writeFileSync(insideFile, "inside line 1\ninside line 2\n");
     writeFileSync(outsideFile, "outside secret\n");
 
@@ -218,7 +222,7 @@ describe("SDK files thin client against real host", () => {
 
   afterAll(async () => {
     await app.stop();
-    rmSync(stateDir, { recursive: true, force: true });
+    rmSync(rootDir, { recursive: true, force: true });
   });
 
   it("allows owner and paired drive device for stat/read/text, enforces outside_pane on text, and refuses watch with 403 read_only", async () => {

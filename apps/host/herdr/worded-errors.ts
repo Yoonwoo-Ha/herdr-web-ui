@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { FileBusyError } from "../platform/file-pool.ts";
-import { jsonResponse, requestIdContext } from "../platform/http.ts";
+import { jsonResponse, requestIdContext, scrubAbsolutePaths } from "../platform/http.ts";
 import { faultOf, HerdrError, type HerdrFailureView } from "./channel.ts";
 
 /**
@@ -63,9 +63,9 @@ export function errorResponse(error: unknown): Response {
     }
     if (view !== undefined && error.failedCall === true) {
       const { code, message } = view(error);
-      return jsonResponse({ error: { code, message } }, status, wordedHeaders());
+      return jsonResponse({ error: { code, message: error.fromReply ? message : scrubAbsolutePaths(message) } }, status, wordedHeaders());
     }
-    return jsonResponse({ error: { code: error.code, message: error.message } }, status);
+    return jsonResponse({ error: { code: error.code, message: error.fromReply ? error.message : scrubAbsolutePaths(error.message) } }, status);
   }
   if (error instanceof FileBusyError) return jsonResponse({ error: { code: error.code, message: error.message } }, 503, { "retry-after": "1" });
   // A system error carries absolute paths, the herdr socket and whatever a dependency

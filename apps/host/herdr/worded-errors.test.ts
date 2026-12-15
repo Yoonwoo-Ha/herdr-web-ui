@@ -55,4 +55,16 @@ describe("errorResponse", () => {
       logged.mockRestore();
     }
   });
+
+  it("scrubs absolute POSIX and Windows paths from HerdrError responses", async () => {
+    const posix = errorResponse(new HerdrError("connect_failed", "cannot reach herdr at /home/alice/.config/herdr/herdr.sock: ENOENT"));
+    const posixBody = await posix.json() as { error: { code: string; message: string } };
+    expect(posix.status).toBe(502);
+    expect(posixBody.error.message).not.toContain("/home/alice");
+
+    const win = errorResponse(new HerdrError("socket_error", "pipe C:\\Users\\alice\\AppData\\Roaming\\herdr\\herdr.sock closed"));
+    const winBody = await win.json() as { error: { code: string; message: string } };
+    expect(win.status).toBe(502);
+    expect(winBody.error.message).not.toContain("C:\\Users\\alice");
+  });
 });

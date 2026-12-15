@@ -512,6 +512,20 @@ export function pageWithLocalFiles(path: string, media: PageMedia | null = null,
   } catch {
     return null;
   } finally { closeSync(fd); }
+  return renderHtmlWithLocalFiles(html, file, media, grant);
+}
+
+/**
+ * Renders an HTML document whose bytes were already read from a verified handle at `file`, embedding
+ * local assets and minting page-media grants scoped to `dirname(file)` (and `OVIS_MEDIA_ROOTS`).
+ */
+export function renderHtmlWithLocalFiles(
+  html: string,
+  file: string,
+  media: PageMedia | null = null,
+  grant: (given: PageMediaGrant) => void = (given) => keepPageMedia([given]),
+): string {
+  const folder = dirname(file);
   let left = EMBED_TOTAL_BYTES;
   const resolved = new Map<string, PageAsset | null>();
   const streamed = new Map<string, string | null>();
@@ -520,17 +534,17 @@ export function pageWithLocalFiles(path: string, media: PageMedia | null = null,
   let granted = 0;
   const lookups = () => resolved.size + streamed.size;
   const asset = (target: string, accepts: (mime: string) => boolean): PageAsset | null => {
-    const file = openAuthorized(target, [folder]);
-    if (file === null) return null;
+    const opened = openAuthorized(target, [folder]);
+    if (opened === null) return null;
     try {
-      const found: PageAsset = { target, mime: file.mime, size: file.size, data: null };
-      if (!accepts(file.mime) || file.size > EMBED_FILE_BYTES || file.size > left) return found;
+      const found: PageAsset = { target, mime: opened.mime, size: opened.size, data: null };
+      if (!accepts(opened.mime) || opened.size > EMBED_FILE_BYTES || opened.size > left) return found;
       // written over since it was authorized: left as the page names it
-      const bytes = readWhole(file.fd, file.size, file.mtimeNs);
+      const bytes = readWhole(opened.fd, opened.size, opened.mtimeNs);
       if (bytes === null) return null;
       found.data = bytes.toString("base64");
       return found;
-    } finally { release(file.fd); }
+    } finally { release(opened.fd); }
   };
   const take = (ref: string | null, accepts: (mime: string) => boolean): PageAsset | null => {
     if (ref === null) return null;
@@ -551,16 +565,16 @@ export function pageWithLocalFiles(path: string, media: PageMedia | null = null,
   const play = (ref: string, owner: PageMedia): string | null => {
     if (!streamed.has(ref)) {
       const target = lookups() < EMBED_REFS ? pageStreamTarget(ref, folder, roots) : null;
-      const file = target === null ? null : openAuthorized(target, [folder, ...roots]);
+      const opened = target === null ? null : openAuthorized(target, [folder, ...roots]);
       let address: string | null = null;
-      if (file !== null) {
+      if (opened !== null) {
         try {
-          if (PLAYS(file.mime)) {
-            const key = `${file.dev}:${file.ino}`;
+          if (PLAYS(opened.mime)) {
+            const key = `${opened.dev}:${opened.ino}`;
             if (!addresses.has(key)) {
               let token: string | null = null;
               if (granted < PAGE_MEDIA_PER_RENDER) {
-                const given = grantPageMedia(file, owner);
+                const given = grantPageMedia(opened, owner);
                 grant(given);
                 token = given[0];
                 granted += 1;
@@ -569,7 +583,7 @@ export function pageWithLocalFiles(path: string, media: PageMedia | null = null,
             }
             address = addresses.get(key) ?? null;
           }
-        } finally { release(file.fd); }
+        } finally { release(opened.fd); }
       }
       streamed.set(ref, address);
     }
@@ -579,8 +593,8 @@ export function pageWithLocalFiles(path: string, media: PageMedia | null = null,
     element(element: HTMLRewriterTypes.Element) {
       if (!when(element)) return;
       const ref = element.getAttribute(attribute);
-      const file = take(ref, accepts);
-      if (file !== null) element.setAttribute(attribute, `data:${file.mime};base64,${file.data}`);
+      const found = take(ref, accepts);
+      if (found !== null) element.setAttribute(attribute, `data:${found.mime};base64,${found.data}`);
       else if (media !== null && streams && ref !== null) {
         const address = play(ref, media);
         if (address !== null) element.setAttribute(attribute, address);

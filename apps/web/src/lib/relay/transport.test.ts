@@ -17,7 +17,8 @@ import { CARRIER_PROBE_MIN_MS, CARRIER_PROBE_MS, DIRECT_BUDGET_MS, isFatalRelayE
 import { PING, relayStubs } from "./relayRace.fixture.ts";
 import { LIMITS_V1, MuxProtocolError } from "../../../../../packages/mux/relay-mux.ts";
 import { RelayResourceTooLargeError } from "./resources.ts";
-import { writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 let restoreHerdr: (() => void) | undefined;
@@ -1086,7 +1087,9 @@ it("cancels a real mux response over the blob limit with the typed too-large err
 
 it("loads a real file larger than the mux session buffer as a bounded blob", async () => {
   const f = await fixture();
-  const path = join(f.app.stateDir, "large.bin");
+  const dir = mkdtempSync(join(tmpdir(), "ovis-relay-large-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "large.bin");
   writeFileSync(path, new Uint8Array(40 * 1024 * 1024));
   const url = await bounded(f.transport.resourceUrl(`/api/fs/file?path=${encodeURIComponent(path)}`), 30_000);
   try { expect((await (await fetch(url)).blob()).size).toBe(40 * 1024 * 1024); }

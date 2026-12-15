@@ -133,6 +133,7 @@ it("records exactly one completion for HTTP responses, early refusals, streams a
   const endpoint = spyOn(MachineManager.prototype, "endpoint").mockImplementation((id) =>
     id === "fictional-remote" ? { url: `http://127.0.0.1:${upstream.port}`, token: "fictional-remote" } : undefined);
   const app = createServer({ port: 0, hostname: "127.0.0.1", stateDir: root, distDir: dist, token: "fictional-owner", tailscaleOwner: null, sidecar: false });
+  const mediaDir = mkdtempSync(join(tmpdir(), "herdr-request-media-"));
   const base = `http://127.0.0.1:${app.port}`;
   const auth = { authorization: "Bearer fictional-owner" };
   const upstreamPort = upstream.port;
@@ -173,7 +174,7 @@ it("records exactly one completion for HTTP responses, early refusals, streams a
       expect(await response.text()).toContain("fixture");
       expect(response.headers.get("cache-control")).toBe("no-cache");
     }
-    const media = join(root, "fictional-report.html");
+    const media = join(mediaDir, "fictional-report.html");
     writeFileSync(media, "<h1>Fictional report</h1>");
     const info = fileInfo(media);
     if (info === null) throw new Error("Missing media fixture");
@@ -218,6 +219,7 @@ it("records exactly one completion for HTTP responses, early refusals, streams a
   } finally {
     abort.abort();
     await app.stop(); await upstream.stop(true); endpoint.mockRestore();
+    rmSync(mediaDir, { recursive: true, force: true });
     rmSync(root, { recursive: true, force: true });
     expect(existsSync(root)).toBe(false);
     console.log(`CLEANUP pid=${process.pid} ports=${app.port},${upstreamPort} removed=${root} sockets=closed readers=closed`);
