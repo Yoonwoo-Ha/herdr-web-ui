@@ -8,7 +8,7 @@ export interface UserError {
   detail: string | null;
 }
 
-export type FailureKind = "signed-out" | "gone" | "changed" | "slow" | "unreachable" | "refused" | "unknown";
+export type FailureKind = "signed-out" | "gone" | "changed" | "slow" | "busy" | "unreachable" | "refused" | "unknown";
 
 export interface UserFailure {
   kind: FailureKind;
@@ -37,6 +37,8 @@ function kindOf(cause: unknown): FailureKind {
     if (cause.status === 404) return "gone";
     if (cause.status === 409) return "changed";
     if (cause.status === 408 || cause.status === 504) return "slow";
+    // the server asked for the read to be repeated soon (a transcript or store changing as it was read)
+    if (cause.status === 503 && cause.code === "conversation_read_pending") return "busy";
     if (cause.status >= 500) return "refused";
     return "unknown";
   }
@@ -54,6 +56,7 @@ const SENTENCE: Record<FailureKind, () => string> = {
   gone: () => t("That item no longer exists on the PC. Refresh and try again."),
   changed: () => t("It changed on the PC while you were acting. Check it and try again."),
   slow: () => t("The PC took too long to answer. Try again."),
+  busy: () => t("The PC couldn't read it just now. Try again in a moment."),
   unreachable: () => t("Can't reach the PC. Check your connection, then try again."),
   refused: () => t("The PC could not do that. Try again; if it keeps failing, restart Ovis on the PC."),
   unknown: () => t("Something went wrong. Try again."),
@@ -64,6 +67,7 @@ const CAUSE: Record<FailureKind, (() => string) | null> = {
   gone: () => t("It no longer exists on the PC"),
   changed: () => t("It changed on the PC"),
   slow: () => t("The PC took too long"),
+  busy: null,
   unreachable: () => t("Can't reach the PC"),
   refused: null,
   unknown: null,
@@ -74,6 +78,7 @@ const ADVICE: Record<FailureKind, (() => string) | null> = {
   gone: () => t("Refresh and try again."),
   changed: () => t("Check it and try again."),
   slow: null,
+  busy: () => t("Try again in a moment."),
   unreachable: () => t("Check your connection, then try again."),
   refused: () => t("Try again; if it keeps failing, restart Ovis on the PC."),
   unknown: null,

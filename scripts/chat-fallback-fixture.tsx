@@ -6,7 +6,7 @@ import { ChatView } from "../apps/web/src/components/ChatView.tsx";
 import { SettingsProvider } from "../apps/web/src/lib/settings.ts";
 import type { AgentStatus, ConversationMetadata } from "../packages/protocol/protocol.ts";
 declare global { interface Window { chatFallbackQA: {
-  pane: (pane: string) => void; refresh: () => void; agent: (agent: string | null) => void; status: (status: AgentStatus | undefined) => void;
+  pane: (pane: string) => void; refresh: () => void; session: (session: string | null) => void; agent: (agent: string | null) => void; status: (status: AgentStatus | undefined) => void;
   metadata: (pane: string) => ConversationMetadata | null | undefined;
   forwarded: () => number;
   listening: () => boolean; output: () => void;
@@ -25,8 +25,9 @@ function Fixture() {
   const [refresh, setRefresh] = useState(0);
   const [dock, setDock] = useState<HTMLDivElement | null>(null);
   const [status, setStatus] = useState<AgentStatus | undefined>(undefined);
+  const [session, setSession] = useState<string | null>(null);
   window.chatFallbackQA = {
-    pane: setPane, agent: setAgent, status: setStatus, refresh: () => setRefresh((key) => key + 1),
+    pane: setPane, session: setSession, agent: setAgent, status: setStatus, refresh: () => setRefresh((key) => key + 1),
     metadata: (id) => metadata.get(id), forwarded: () => forwarded, listening: () => terminalOutput !== null, output: () => terminalOutput?.(),
     until: (check) => new Promise<void>((resolve) => {
       const wake = () => { if (check()) { waiting.delete(wake); resolve(); } };
@@ -34,6 +35,6 @@ function Fixture() {
       wake();
     }),
   };
-  return <main style={{ height: "100vh", display: "flex", flexDirection: "column" }}><div style={{ position: "relative", flex: 1, minHeight: 0 }}><ChatView interactive={pane === "agent"} key={pane} paneId={pane} refreshKey={refresh} promptRefreshKey={refresh} promptDock={dock} connected ended={false} agent={pane === "shell" ? null : agent} agentStatus={status} conversationPushes={new URLSearchParams(location.search).has("pushes")} onMetadata={onMetadata} onTerminalOutput={onTerminalOutput} /></div><div ref={setDock} /></main>;
+  return <main style={{ height: "100vh", display: "flex", flexDirection: "column" }}><div style={{ position: "relative", flex: 1, minHeight: 0 }}><ChatView interactive={pane === "agent"} key={pane} paneId={pane} refreshKey={refresh} promptRefreshKey={refresh} promptDock={dock} connected ended={false} agent={pane === "shell" ? null : agent} agentStatus={status} agentSession={session} conversationPushes={new URLSearchParams(location.search).has("pushes")} onMetadata={onMetadata} onTerminalOutput={onTerminalOutput} /></div><div ref={setDock} /></main>;
 }
 createRoot(document.getElementById("root")!).render(<React.StrictMode><SettingsProvider><Fixture /></SettingsProvider></React.StrictMode>);

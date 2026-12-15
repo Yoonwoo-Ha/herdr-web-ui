@@ -22,6 +22,10 @@ export class ConversationRefresh {
   private pushes = false;
   private waiting = false;
   private live = false;
+  /** the next read's delay the newest read asked for (soon), once */
+  private soonMs: number | null = null;
+  /** when the read that asked it ended, and the delay: kept until the next read, so a reschedule keeps it */
+  private soonDue: { from: number; ms: number } | null = null;
   private readonly pages: (() => Promise<void>)[] = [];
   private readonly waiters: (() => void)[] = [];
 
@@ -33,6 +37,8 @@ export class ConversationRefresh {
     this.invalidated = false;
     this.newestAt = -Infinity;
     this.deltaAt = -Infinity;
+    this.soonMs = null;
+    this.soonDue = null;
     this.read = read;
     for (const done of this.waiters.splice(0)) done();
   }
@@ -42,7 +48,7 @@ export class ConversationRefresh {
     this.pushes = available;
     if (this.read !== null && !this.running && !this.invalidated && this.timer !== undefined) {
       this.clearTimer();
-      this.timer = window.setTimeout(() => this.refresh(), this.backstop());
+      this.timer = window.setTimeout(() => this.refresh(), this.nextDelay());
     }
   }
 
@@ -51,7 +57,7 @@ export class ConversationRefresh {
     this.waiting = waiting;
     if (this.read === null || this.running || this.invalidated) return;
     this.clearTimer();
-    if (!waiting) this.timer = window.setTimeout(() => this.refresh(), this.backstop());
+    if (!waiting) this.timer = window.setTimeout(() => this.refresh(), this.nextDelay());
   }
 
   setLive(live: boolean): void {
@@ -66,6 +72,16 @@ export class ConversationRefresh {
 
   noteDelta(): void {
     this.deltaAt = performance.now();
+  }
+
+  /**
+   * Called from a read: the next read comes `ms` after it ends, once, instead of at the backstop (the server asked for a
+   * retry soon). A push invalidation keeps its own cadence and takes its place; the read after it, asking nothing, goes
+   * back to the backstop. Pushes coming or going, or a wait ending (setWaiting), keep it; a wait holds it as it holds
+   * the backstop.
+   */
+  soon(ms: number): void {
+    this.soonMs = ms;
   }
 
   get reading(): boolean {
@@ -124,6 +140,8 @@ export class ConversationRefresh {
     this.read = null;
     this.pending = false;
     this.invalidated = false;
+    this.soonMs = null;
+    this.soonDue = null;
     this.clearTimer();
     this.scope?.abort();
     this.scope = null;
@@ -132,6 +150,16 @@ export class ConversationRefresh {
 
   private backstop(): number {
     return this.pushes ? BACKSTOP_MS : POLL_MS;
+  }
+
+  /**
+   * The wait for the next read with no invalidation: what is left of a soon read the newest read asked for, else the
+   * backstop. While live pushes stream a soon read waits two of their beats at least, so a push still coming reads first.
+   */
+  private nextDelay(): number {
+    if (this.soonDue === null) return this.backstop();
+    const ms = this.pushes && this.live ? Math.max(this.soonDue.ms, 2 * LIVE_INVALIDATION_MS) : this.soonDue.ms;
+    return Math.max(0, this.soonDue.from + ms - performance.now());
   }
 
   private invalidationDelay(): number {
@@ -164,6 +192,8 @@ export class ConversationRefresh {
         scope.addEventListener("abort", end, { once: true });
         this.current = current;
         const waiters = this.waiters.splice(0);
+        this.soonMs = null;
+        this.soonDue = null;
         try { await this.read(current.signal); }
         finally {
           scope.removeEventListener("abort", end);
@@ -174,13 +204,15 @@ export class ConversationRefresh {
       }
     } finally {
       this.running = false;
+      if (this.soonMs !== null) this.soonDue = { from: performance.now(), ms: this.soonMs };
+      this.soonMs = null;
       if (this.read !== null) {
         this.timer = this.invalidated
           ? window.setTimeout(() => {
             this.timer = undefined;
             void this.drain();
           }, Math.max(0, this.newestAt + this.invalidationDelay() - performance.now()))
-          : this.waiting ? undefined : window.setTimeout(() => this.refresh(), this.backstop());
+          : this.waiting ? undefined : window.setTimeout(() => this.refresh(), this.nextDelay());
       }
     }
   }
