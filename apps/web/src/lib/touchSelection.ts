@@ -1,4 +1,5 @@
 import { unwrapAgentRows } from "./agentCopy.ts";
+import { wordAt } from "./ghostty/selection.ts";
 import type { ScreenRows } from "./terminalScreen.ts";
 
 export interface TouchCell {
@@ -39,6 +40,26 @@ export function compareTouchCells(a: TouchCell, b: TouchCell): number {
 
 export function normalizeTouchRange(a: TouchCell, b: TouchCell): TouchSelectionRange {
   return compareTouchCells(a, b) <= 0 ? { start: a, end: b } : { start: b, end: a };
+}
+
+export function touchWord(rows: ScreenRows, cols: number, separators: string, point: TouchCell): TouchSelectionRange {
+  const glyph = rows.getLine(point.row)?.getCell(point.col)?.getChars();
+  const word = glyph && !separators.includes(glyph) && !/^[\s\p{P}]$/u.test(glyph)
+    ? wordAt(rows, cols, separators, [point.col, point.row], false) : undefined;
+  if (!word) return { start: point, end: point };
+  const first = point.row * cols + word.start;
+  const last = first + word.length - 1;
+  const start = { row: Math.floor(first / cols), col: first % cols };
+  const end = { row: Math.floor(last / cols), col: last % cols };
+  if (end.col > 0 && rows.getLine(end.row)?.getCell(end.col)?.getWidth() === 0) end.col--;
+  return { start, end };
+}
+
+export function extendTouchRange(anchor: TouchSelectionRange | TouchCell, point: TouchCell): TouchSelectionRange {
+  if ("row" in anchor) return normalizeTouchRange(anchor, point);
+  if (compareTouchCells(point, anchor.start) < 0) return { start: point, end: anchor.end };
+  if (compareTouchCells(point, anchor.end) > 0) return { start: anchor.start, end: point };
+  return anchor;
 }
 
 /** Cell count from `range.start` through `range.end` (inclusive of a wide glyph's second column). */

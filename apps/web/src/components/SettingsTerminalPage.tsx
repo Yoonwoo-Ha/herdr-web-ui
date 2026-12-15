@@ -49,7 +49,7 @@ export function TerminalPage({ keyBarButtonRef, onEditKeyBar, picturesByDefault,
           <option value="auto">{t("Auto")}</option><option value="webgl2">{t("GPU (WebGL2)")}</option><option value="dom">{t("Page text (DOM)")}</option>
         </SettingsSelect>
       </SettingsRow>
-      <SettingsRow label={t("Key bar layout")} description={t("Which keys the key bar shows on this device. Lean is one rounded row over the phone keyboard: Ctrl, Esc, Tab, the arrow pad, quick replies, Paste, the mic when dictation is on, and the keyboard control. Basic is the full row. A key changed in Edit key bar makes it Custom, which comes back when you choose it again.")} icon={PanelBottom} wide condition={keyBarLayout.note === null ? undefined : <span className="settings-condition" role="status">{keyBarLayout.note}</span>} resetAlso={{ changed: keyBarLayoutOf(settings.keyBarItems) !== DEFAULT_KEY_BAR_LAYOUT, restore: () => keyBarLayout.choose(DEFAULT_KEY_BAR_LAYOUT) }}>
+      <SettingsRow label={t("Key bar layout")} description={t("Choose a key bar layout for this device. Lean floats above the keyboard with Quick replies and Paste. Tap Input line next to Esc to edit before sending. Basic fills the screen width. Choose Custom to return to a layout you edited.")} icon={PanelBottom} wide condition={keyBarLayout.note === null ? undefined : <span className="settings-condition" role="status">{keyBarLayout.note}</span>} resetAlso={{ changed: keyBarLayoutOf(settings.keyBarItems) !== DEFAULT_KEY_BAR_LAYOUT, restore: () => keyBarLayout.choose(DEFAULT_KEY_BAR_LAYOUT) }}>
         <KeyBarLayouts choose={keyBarLayout.choose} />
       </SettingsRow>
       {!searching && <KeyBarLayoutPreview />}

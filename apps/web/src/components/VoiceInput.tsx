@@ -1,5 +1,5 @@
 /** Dictated text is only inserted at the caret; nothing here ever sends. */
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Check, Mic, Square, X } from "lucide-react";
 
 import "./VoiceInput.css";
@@ -83,6 +83,7 @@ function registerTarget(target: VoiceTarget): () => void {
 export interface DictationOptions {
   /** A mounted sibling must not own the global shortcut or retain a recording after selection leaves. */
   active?: boolean;
+  onDictating?: ((active: boolean) => void) | undefined;
   mode: VoiceMode;
   connected: boolean;
   polish: boolean;
@@ -198,6 +199,13 @@ export function useDictation(options: DictationOptions): Dictation {
   }, [options.connected, options.active, cancel]);
 
   const active = voice.state !== "idle";
+  const { onDictating } = options;
+  useLayoutEffect(() => {
+    if (!active || !onDictating) return;
+    onDictating(true);
+    return () => onDictating(false);
+  }, [active, onDictating]);
+
   useEffect(() => {
     if (!active) return;
     const onKey = (event: KeyboardEvent): void => {

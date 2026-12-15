@@ -270,7 +270,7 @@ await withDemoBrowser({ tempPrefix: "herdr-key-bar-hold-repeat-", afterTransport
       const box = node.getBoundingClientRect();
       return [node.getAttribute("data-key"), { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2), left: box.left, right: box.right }];
     })));
-    assert.deepEqual(Object.keys(padBoxes).sort(), ["ArrowDown", "ArrowLeft", "ArrowRight", "ArrowUp", "Backspace", "Enter", "clear-line", "ctrl-c"].sort());
+    assert.deepEqual(Object.keys(padBoxes).sort(), ["ArrowDown", "ArrowLeft", "ArrowRight", "ArrowUp", "Backspace", "Enter", "clear-line", "ctrl-c", "reading"].sort());
     const padBox = (key: string) => {
       const box = padBoxes[key];
       assert.ok(box, `the pad has ${key}`);

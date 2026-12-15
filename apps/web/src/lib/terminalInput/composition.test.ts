@@ -238,6 +238,32 @@ it("iPad WKWebView commits the corrected Hangul preedit before Enter, not the in
   expect(sent).toEqual(["하", "\r"]);
 });
 
+for (const [stroke, completed] of [["ㆍ", "러"], ["ᆢ", "려"]] as const) {
+  it(`keeps a Cheonjiin consonant editable when ${stroke} follows it without a composition event`, () => {
+    const { textarea, sent, edit, view } = appleEditor("iPhone", "AppleWebKit/605.1.15");
+    edit("insertText", "ㄹ", "ㄹ");
+    edit("insertText", stroke, "ㄹ" + stroke);
+    expect(sent).toEqual([]);
+    expect(view.textContent).toBe("ㄹ" + stroke);
+    edit("deleteContentBackward", null, "ㄹ");
+    edit("deleteContentBackward", null, "");
+    edit("insertText", completed, completed);
+    dispatch(textarea, "keydown", { key: "Enter", keyCode: 13 });
+    expect(sent).toEqual([completed, "\r"]);
+  });
+}
+
+it("erasing a Cheonjiin vowel stroke and consonant sends neither ahead of a paste", () => {
+  const { term, sent, edit } = appleEditor("iPhone", "AppleWebKit/605.1.15 Safari/605.1.15");
+  edit("insertText", "글", "글");
+  edit("insertText", "ㄴ", "글ㄴ");
+  edit("insertText", "ㆍ", "글ㄴㆍ");
+  edit("deleteContentBackward", null, "글ㄴ");
+  edit("deleteContentBackward", null, "글");
+  term.paste("!");
+  expect(sent).toEqual(["글", "!"]);
+});
+
 it("Safari consumes the late Backspace for an already applied deletion from a Hangul preedit", () => {
   const { textarea, sent, edit } = appleEditor("MacIntel", "AppleWebKit/605.1.15 Version/26.0 Safari/605.1.15");
   edit("insertText", "한", "한");

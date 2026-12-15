@@ -13,6 +13,7 @@
  * `herdr-core` on PATH, else ~/ovis-remote/bin/herdr-core).
  */
 import assert from "node:assert/strict";
+import type { Subprocess } from "bun";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -134,7 +135,8 @@ async function flow(page: Page, label: string, desktop: boolean): Promise<void> 
   await showing(page, PROMPT);
   await page.locator(".xterm-helper-textarea").focus();
 
-  // a confirmed line: every key after the first is drawn in the first frame after its keydown, before its echo
+  // The first key requests the typing lease. Only a later prompt can start a line with that lease.
+  await freshLine(page, "x");
   await freshLine(page, "e");
   let line = PROMPT + "e";
   for (const key of "cho") {
@@ -302,7 +304,7 @@ async function flow(page: Page, label: string, desktop: boolean): Promise<void> 
   console.log("ok", label, "a view scrolled back hides the guess");
 }
 
-type Child = Bun.Subprocess<"ignore", "pipe", "pipe">;
+type Child = Subprocess<"ignore", "pipe", "pipe">;
 async function main(): Promise<void> {
   // the host it starts serves the run's client: an OVIS_ASSETS root whose dist/ is exactly that client
   const clientDist = await ensureBuiltClient("predict-echo-regression");

@@ -6,6 +6,9 @@
  * Register and fixed terms follow ../i18n.zh.ts; a key another feature also uses goes there.
  */
 export const TERMINAL_ZH: Record<string, string> = {
+  "Paste text with line breaks?": "要粘贴包含换行符的文本吗？",
+  "Each line break can run a command in this terminal.": "在此终端中，每次换行都可能执行一条命令。",
+  "Not pasted. Remove control characters before pasting several lines.": "未粘贴。请在粘贴多行文本前移除控制字符。",
   "Searching…": "搜索中…",
   "Pane changed. Search again.": "窗格内容已更改，请重新搜索。",
   "Search moves the pane for every client.": "搜索会移动所有已连接客户端的窗格视图。",
@@ -27,6 +30,8 @@ export const TERMINAL_ZH: Record<string, string> = {
   "Down": "下",
   "Left": "左",
   "Right": "右",
+  "Reading mode": "阅读模式",
+  "Exit reading mode": "退出阅读模式",
   "Control C": "Control C",
   "Control D": "Control D",
   "Control Z": "Control Z",

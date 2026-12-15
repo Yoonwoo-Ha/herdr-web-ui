@@ -243,6 +243,18 @@ export async function checkIpadIme(browser: Browser, origin: string, pane: strin
       await input.press("Space");
       await check("마아 ", "a two-syllable replacement commits both");
 
+      if (platform.startsWith("iPhone")) {
+        await reset();
+        await fresh("ㅇ"); await replace("ㅣ", "이"); await replace("ㅂ", "입");
+        await fresh("ㄴ"); await replace("ㄴ", "ㄹ");
+        await fresh("ㆍ"); await replace("ㆍ", "ᆢ");
+        assert.equal(await page.locator(".pane-frame.is-current .composition-view.active").textContent(), "ㄹᆢ", "modeled Cheonjiin strokes stay with the consonant");
+        await key("ㅣ", [["delete"], ["delete"], ["insert", "려"]]);
+        await replace("ㄱ", "력");
+        await input.press("Space");
+        await check("입력 ", "modeled Cheonjiin cycling and vowel strokes commit once");
+      }
+
       for (const [press, expected] of [["Enter", "\r"], ["Control+c", "\x03"], ["Tab", "\t"]]) {
         await reset(); await fresh("ㅎ"); await replace("ㅏ", "하"); await replace("ㄴ", "한");
         await input.press(press!);

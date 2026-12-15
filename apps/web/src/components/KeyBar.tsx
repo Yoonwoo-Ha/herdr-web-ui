@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ClipboardPaste, CornerDownLeft, Delete, Ellipsis, Eraser, History, Keyboard, KeyboardOff, Lock, Move, Paperclip, TextCursorInput, TextQuote, Trash2 } from "lucide-react";
+import { BookOpen, ClipboardPaste, CornerDownLeft, Delete, Ellipsis, Eraser, History, Keyboard, KeyboardOff, Lock, Move, Paperclip, TextCursorInput, TextQuote, Trash2 } from "lucide-react";
 
 import "./KeyBar.css";
 
@@ -31,6 +31,7 @@ export interface KeyBarProps {
   /** on a touch screen: pastes the clipboard, from this tap, into the input line when it is open, else into the terminal */
   onPaste?: () => void;
   pasteDisabled?: boolean;
+  onRead?: () => void;
   onToggleKeyboard?: () => void;
   keyboardOwner?: string;
   keyboardDisabled?: boolean;
@@ -427,7 +428,7 @@ function KeyPanel({ bar, anchorKey, label, className, dock, onTop, onClose, chil
  * them. Hence role="group", not toolbar: a toolbar promises arrow-key navigation between items,
  * which these skip.
  */
-export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onToggleModifier, items, directTyping, onToggleDirect, directDisabled, onPaste, pasteDisabled, onToggleKeyboard, keyboardOwner = "", keyboardDisabled, keyboardRefused, onAttach, disabled, holdScope, replies = [], onReply, history = [], onRecall, onClearHistory, onText, haptics = false, floating = false, mic, onSend, pinTrailingSend = true, active = true, onPanelTop }: KeyBarProps) {
+export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onToggleModifier, items, directTyping, onToggleDirect, directDisabled, onPaste, pasteDisabled, onRead, onToggleKeyboard, keyboardOwner = "", keyboardDisabled, keyboardRefused, onAttach, disabled, holdScope, replies = [], onReply, history = [], onRecall, onClearHistory, onText, haptics = false, floating = false, mic, onSend, pinTrailingSend = true, active = true, onPanelTop }: KeyBarProps) {
   const t = useT();
   const [panel, setPanel] = useState<KeyBarPanel | null>(null);
   const closePanel = useCallback(() => setPanel(null), []);
@@ -618,6 +619,9 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
         {padKey({ type: "key", key: "ArrowRight" }, t("Right"), <Chevron direction="right" />)}
         {padKey({ type: "key", key: "ctrl-c" }, t("Control C"), "^C")}
         {padKey({ type: "key", key: "ArrowDown" }, t("Down"), <Chevron direction="down" />, "col-start-2")}
+        {onRead && <Key command holdsKeyboard refused={keyboardRefused || directDisabled} className="h-auto" dataKey="reading" label={t("Reading mode")} onPress={onRead}>
+          <BookOpen aria-hidden="true" />
+        </Key>}
       </KeyPanel>}
       {panelShown && bar !== null && panel === "replies" && <KeyPanel bar={bar} anchorKey="panel:replies" label={t("Quick replies")} className="key-panel-replies flex flex-wrap gap-[var(--space-1)] max-w-[calc(100vw-4*var(--space-2))] max-h-[min(45dvh,var(--key-panel-room,45dvh))] overflow-y-auto overscroll-contain" onTop={onPanelTop} onClose={closePanel}>
         {replies.length === 0 || onReply === undefined
@@ -629,7 +633,7 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
         {history.length === 0 || onRecall === undefined
           ? <p className="key-panel-empty max-w-[16rem] m-0 p-[var(--space-1)] text-text-dim text-sm">{t("Nothing sent from this device yet. Lines you send to this PC's terminals show here.")}</p>
           : <>
-            {history.map((line, index) => <Key key={`history:${index}`} disabled={disabled} command className="justify-start h-auto min-h-[var(--touch-target)] py-[var(--space-1)] px-[var(--space-2)]" dataKey={`history:${index}`} label={t("Put {line} in the input line", { line })}
+            {history.map((line, index) => <Key key={`history:${index}`} disabled={disabled || (directTyping && directDisabled)} command className="justify-start h-auto min-h-[var(--touch-target)] py-[var(--space-1)] px-[var(--space-2)]" dataKey={`history:${index}`} label={t("Put {line} in the input line", { line })}
               onPress={() => { setPanel(null); onRecall(line); }}><span className="key-label max-w-full overflow-hidden text-ellipsis">{line}</span></Key>)}
             {onClearHistory && <Key command className="justify-start h-auto min-h-[var(--touch-target)] py-[var(--space-1)] px-[var(--space-2)] gap-[var(--space-1)] border-transparent text-text-dim [font-family:inherit]" dataKey="history-clear" label={t("Clear history")} onPress={() => { setPanel(null); onClearHistory(); }}>
               <Trash2 aria-hidden="true" />{t("Clear history")}

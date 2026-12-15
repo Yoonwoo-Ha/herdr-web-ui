@@ -73,6 +73,20 @@ test("read-only blocks DOM and API input, and non-user input skips the user even
   } finally { term.dispose(); }
 });
 
+test("a disabled terminal field blocks typing and paste while still answering the program", () => {
+  const { term, sent } = fixture();
+  try {
+    term.textarea.disabled = true;
+    term.input("key");
+    term.paste("paste");
+    dispatch(term.textarea, "keydown", { keyCode: 13, key: "Enter" });
+    term.reply("reply");
+    term.textarea.disabled = false;
+    term.input("back");
+    expect(sent).toEqual(["reply", "back"]);
+  } finally { term.dispose(); }
+});
+
 test("application keypad mode still sends the patched xterm printable keypad bytes", () => {
   const { term, modes, sent } = fixture();
   try {

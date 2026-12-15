@@ -245,8 +245,11 @@ export class CompositionHelper {
     if (!this._replacementComposition) this._editAwaitingKey = false;
     if (!this.platform.isAppleWebKit || ev.isComposing || this.host.screenReaderMode?.()
       || (this._isComposing && !this._replacementComposition)) return;
-    if (this._replacementComposition && (ev.inputType === 'insertReplacementText'
-      || ev.inputType === 'deleteContentBackward' || ev.inputType === 'deleteContentForward')) return;
+    if (this._replacementComposition) {
+      if (ev.inputType === 'insertReplacementText' || ev.inputType === 'deleteContentBackward' || ev.inputType === 'deleteContentForward') return;
+      const cheonjiinStroke = ev.inputType === 'insertText' && (ev.data === 'ㆍ' || ev.data === 'ᆢ');
+      if (cheonjiinStroke && !this._dictation && this._editFrom === this._compositionPosition.end) return;
+    }
     // keydown() held back this key while the syllable was pending, so Terminal will treat
     // its insertion as already handled by keydown. Mark it to be forwarded once.
     const commitInsert = this._replacementComposition && keyDownSeen && ev.inputType === 'insertText' ? ev.data ?? undefined : undefined;

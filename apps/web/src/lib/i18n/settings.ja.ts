@@ -134,7 +134,7 @@ export const SETTINGS_JA: Record<string, string> = {
   "Lean|key bar layout": "シンプル",
   "Basic|key bar layout": "基本",
   "Custom|key bar layout": "カスタム",
-  "Which keys the key bar shows on this device. Lean is one rounded row over the phone keyboard: Ctrl, Esc, Tab, the arrow pad, quick replies, Paste, the mic when dictation is on, and the keyboard control. Basic is the full row. A key changed in Edit key bar makes it Custom, which comes back when you choose it again.": "この端末のキーバーに置くキーを選びます。シンプルはキーボードの上に浮かぶ丸い1行(Ctrl、Esc、Tab、方向パッド、クイック返信、貼り付け、音声入力がオンのときのマイク、キーボードボタン)、基本は画面の幅いっぱいの行です。キーバーの編集でキーを変えるとカスタムになり、もう一度選ぶとその配置に戻ります。",
+  "Choose a key bar layout for this device. Lean floats above the keyboard with Quick replies and Paste. Tap Input line next to Esc to edit before sending. Basic fills the screen width. Choose Custom to return to a layout you edited.": "この端末のキーバーの配置を選びます。シンプルはキーボードの上に浮かぶ1行にクイック返信と貼り付けを表示します。Esc の横にある入力欄ボタンで送信前に編集できます。基本は画面の幅いっぱいの行です。編集した配置はカスタムを選ぶと元に戻ります。",
   "A short buzz on each key bar key.": "キーバーのキーを押すたびに短く振動します。",
   "Double-tap the terminal to paste": "ターミナルをダブルタップで貼り付け",
   "Keys over the keyboard in Chat": "チャットでキーボードの上にキー列",

@@ -330,7 +330,7 @@ export class TerminalInput {
   }
 
   private triggerData(data: string, wasUserInput = false, committed = false, mouse = false): void {
-    if (this.disableStdin || this.listeners.signal.aborted) return;
+    if (this.disableStdin || this.listeners.signal.aborted || (wasUserInput && this.textarea.disabled)) return;
     if (wasUserInput) {
       if (!mouse) this.host.scrollOnUserInput?.();
       this._composition.noteSent(data, committed);
@@ -341,7 +341,7 @@ export class TerminalInput {
 
   // only mouse reports come this way: the person's own input, as an SGR report through triggerData is
   private triggerBinary(data: string): void {
-    if (this.disableStdin || this.listeners.signal.aborted) return;
+    if (this.disableStdin || this.listeners.signal.aborted || this.textarea.disabled) return;
     this.userInputEvent.fire(true);
     this.binaryEvent.fire(data);
   }

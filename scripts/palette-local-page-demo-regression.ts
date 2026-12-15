@@ -201,16 +201,34 @@ async function run(browser: Browser, origin: string, port: number, width: number
   await page.getByRole("dialog", { name: "Command palette" }).waitFor({ state: "detached" });
 
   if (!phone) {
-    await page.locator(".workspace-select").first().click({ button: "right" });
-    await page.getByRole("menuitem", { name: "Earlier sessions…", exact: true }).click();
     const history = page.getByRole("dialog", { name: /^Earlier sessions/ });
-    await history.waitFor();
-    await page.keyboard.press("ControlOrMeta+Shift+K");
-    await search.fill(`localhost:${port}`);
+    const firstAction = history.locator(".session-action:enabled").first();
+    const closeHistory = history.getByRole("button", { name: "Close session list" });
+    const download = Promise.withResolvers<void>();
+    const slow = theme === "light";
+    if (slow) await page.route(/\/SessionHistory-[\w-]+\.js$/, async (route) => { await download.promise; await route.continue(); });
+    try {
+      await page.locator(".workspace-select").first().click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Earlier sessions…", exact: true }).click();
+      if (slow) await history.getByRole("status").filter({ hasText: "Opening…" }).waitFor();
+      else {
+        await firstAction.waitFor();
+        await closeHistory.focus();
+      }
+      await page.keyboard.press("ControlOrMeta+Shift+K");
+      await search.fill(`localhost:${port}`);
+    } finally {
+      download.resolve();
+    }
+    await firstAction.waitFor();
+    await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    assert.equal(await search.evaluate((input) => input === document.activeElement), true, `${tag}: Earlier sessions leaves focus in the palette`);
     await page.getByText("No matching panes or actions", { exact: true }).waitFor();
     assert.equal(await page.getByRole("option", { name: `Open localhost:${port}`, exact: true }).count(), 0, `${tag}: no page row over Earlier sessions`);
     await page.keyboard.press("Escape");
     await page.getByRole("dialog", { name: "Command palette" }).waitFor({ state: "detached" });
+    await (slow ? firstAction : closeHistory).and(page.locator(":focus")).waitFor();
+    assert.equal(await history.isVisible(), true, `${tag}: Escape closes only the palette`);
     await page.keyboard.press("Escape");
     await history.waitFor({ state: "detached" });
   }

@@ -134,7 +134,7 @@ export const SETTINGS_KO: Record<string, string> = {
   "Lean|key bar layout": "간결",
   "Basic|key bar layout": "기본",
   "Custom|key bar layout": "사용자 지정",
-  "Which keys the key bar shows on this device. Lean is one rounded row over the phone keyboard: Ctrl, Esc, Tab, the arrow pad, quick replies, Paste, the mic when dictation is on, and the keyboard control. Basic is the full row. A key changed in Edit key bar makes it Custom, which comes back when you choose it again.": "이 기기의 키 바에 어떤 키를 둘지 고릅니다. 간결은 폰 자판 위에 뜨는 둥근 한 줄(Ctrl, Esc, Tab, 방향 패드, 빠른 답장, 붙여넣기, 받아쓰기를 켰을 때 마이크, 키보드 버튼)이고, 기본은 화면 폭을 채우는 줄입니다. 키 바 편집에서 키를 바꾸면 사용자 지정이 되고, 다시 고르면 그 배치로 돌아옵니다.",
+  "Choose a key bar layout for this device. Lean floats above the keyboard with Quick replies and Paste. Tap Input line next to Esc to edit before sending. Basic fills the screen width. Choose Custom to return to a layout you edited.": "이 기기의 키 바 배치를 고릅니다. 간결은 키보드 위에 한 줄로 뜨며 빠른 답장과 붙여넣기가 있습니다. Esc 옆의 입력창 버튼으로 전송 전에 내용을 편집할 수 있습니다. 기본은 화면 폭을 채웁니다. 키 바 편집에서 바꾼 배치는 사용자 지정을 고르면 다시 쓸 수 있습니다.",
   "A short buzz on each key bar key.": "키 바의 키를 누를 때마다 짧게 진동합니다.",
   "Double-tap the terminal to paste": "터미널을 두 번 탭해 붙여넣기",
   "Keys over the keyboard in Chat": "채팅에서 자판 위에 키 줄",

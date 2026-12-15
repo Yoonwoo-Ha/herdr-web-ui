@@ -173,9 +173,40 @@ describe("saved theme migration", () => {
     expect(loadSettings().keyBarItems).toEqual(KEY_BAR_LEAN_ITEMS);
   });
 
+  const previousLean: KeyBarItem[] = [
+    { type: "modifier", modifier: "ctrl" }, { type: "key", key: "Escape" }, { type: "key", key: "Tab" },
+    { type: "panel", panel: "arrows" }, { type: "panel", panel: "replies" }, { type: "panel", panel: "history" },
+    { type: "control", control: "paste" }, { type: "control", control: "attach" }, { type: "control", control: "send" },
+  ];
+
+  it("puts Input line on a previously saved Lean bar, leaving a custom bar set aside", () => {
+    const custom: KeyBarItem[] = [{ type: "key", key: "F5" }];
+    records.set(KEY_BAR_STORAGE_KEY, JSON.stringify({ items: previousLean, custom, history: true, controls: true, send: true }));
+    const loaded = loadSettings();
+    expect(loaded.keyBarItems).toContainEqual({ type: "control", control: "direct" });
+    expect(loaded.keyBarItems).toEqual(KEY_BAR_LEAN_ITEMS);
+    expect(loaded.keyBarCustomItems).toEqual(custom);
+  });
+
+  it("keeps a custom layout and an explicit removal of Input line, including after an older tab saves", () => {
+    const extra: KeyBarItem[] = [{ type: "key", key: "F5" }, ...previousLean];
+    const named = previousLean.map((item) => item.type === "key" && item.key === "Tab" ? { ...item, label: "Complete" } : item);
+    for (const items of [extra, named]) {
+      records.set(KEY_BAR_STORAGE_KEY, JSON.stringify({ items, custom: null, history: true, controls: true, send: true }));
+      expect(loadSettings().keyBarItems).toEqual(items);
+    }
+    const removed = KEY_BAR_LEAN_ITEMS.filter((item) => !(item.type === "control" && item.control === "direct"));
+    saveSettings(sanitizeSettings({ keyBarItems: removed }));
+    expect(loadSettings().keyBarItems).toEqual(removed);
+    saveSettings(sanitizeSettings({ keyBarItems: previousLean }));
+    expect(loadSettings().keyBarItems).toEqual(previousLean);
+    records.set(KEY_BAR_STORAGE_KEY, JSON.stringify({ items: previousLean, custom: null, history: true, controls: true, send: true }));
+    expect(loadSettings().keyBarItems).toEqual(previousLean);
+  });
+
   it("keeps Basic, Lean and a custom bar stored before the Input line switch, Paste and Attach files were keys showing all three where they were", () => {
-    for (const layout of [KEY_BAR_FULL_ITEMS, KEY_BAR_LEAN_ITEMS]) {
-      records.set("ovis:key-bar", JSON.stringify({ items: withoutControls(layout), custom: null, history: true }));
+    for (const [old, layout] of [[KEY_BAR_FULL_ITEMS, KEY_BAR_FULL_ITEMS], [previousLean, KEY_BAR_LEAN_ITEMS]] as const) {
+      records.set("ovis:key-bar", JSON.stringify({ items: withoutControls(old), custom: null, history: true }));
       expect(loadSettings().keyBarItems).toEqual(layout);
     }
     const custom: KeyBarItem[] = [{ type: "key", key: "F5" }, { type: "panel", panel: "replies" }];
@@ -194,7 +225,7 @@ describe("saved theme migration", () => {
   });
 
   it("adds Send to fixed layouts stored before Send existed, and keeps a bar saved without Send even after an older tab rewrites ovis:key-bar", () => {
-    const leanWithoutSend = KEY_BAR_LEAN_ITEMS.filter((item) => !(item.type === "control" && item.control === "send"));
+    const leanWithoutSend = previousLean.slice(0, -1);
     records.set("ovis:key-bar", JSON.stringify({ items: leanWithoutSend, custom: null, history: true, controls: true }));
     expect(loadSettings().keyBarItems).toEqual(KEY_BAR_LEAN_ITEMS);
     saveSettings(sanitizeSettings({ ...loadSettings(), keyBarItems: leanWithoutSend }));

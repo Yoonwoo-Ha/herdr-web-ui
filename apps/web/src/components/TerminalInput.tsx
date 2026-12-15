@@ -26,6 +26,7 @@ export interface TerminalInputProps {
    * connection; null while the pane cannot take one. A different answer cancels the paste. */
   pasteTarget?: () => string | null;
   onPasting?: (active: boolean) => void;
+  onDictating?: (active: boolean) => void;
   uploadFile?: (file: Blob) => Promise<string>;
   attach?: boolean;
   onFocus?: () => void;
@@ -57,7 +58,7 @@ interface SendAttempt {
  * keyboard's own editing and goes to the pane whole, then Enter. Autocorrect and spell-check stay
  * off, as in the composer: they would swap a flag, path or branch name for a dictionary word.
  */
-export function TerminalInput({ owner, active = true, connected, onSend, onEnter, onInsert, pasteTarget, onPasting, uploadFile, attach = false, onComposing, secretUp, onFocus, keyboardHeld = false, keyControls, ref }: TerminalInputProps) {
+export function TerminalInput({ owner, active = true, connected, onSend, onEnter, onInsert, pasteTarget, onPasting, onDictating, uploadFile, attach = false, onComposing, secretUp, onFocus, keyboardHeld = false, keyControls, ref }: TerminalInputProps) {
   const t = useT();
   const text = useSyncExternalStore(subscribeTerminalDraft, () => readTerminalDraft(owner));
   const setText = useCallback((value: string | ((previous: string) => string)) => {
@@ -85,6 +86,7 @@ export function TerminalInput({ owner, active = true, connected, onSend, onEnter
   const { settings } = useSettings();
   const dictation = useDictation({
     mode: "terminal",
+    onDictating,
     active,
     connected,
     polish: settings.voicePolishTerminal,

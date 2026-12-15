@@ -45,6 +45,11 @@ import type { PredictiveEcho, PredictStatus } from "./terminalInput/predict.ts";
 import { sessionLeases, type LeaseTimers, type SessionLeases } from "./terminalInput/typingLease.ts";
 import { predictionStatus } from "./predictionStatus.ts";
 
+export interface TerminalPasteReview {
+  text: string;
+  confirm(): void;
+}
+
 export type TerminalSelectionOffer = { pane: string; text: string; range: { start: number; end: number } | null; action?: "copy" };
 
 export interface TerminalMountDeps {
@@ -187,6 +192,7 @@ export interface TerminalMountDeps {
   /** set here: the key bar's Paste with typing going straight to the terminal, text pasted into the grid as a paste
    * is (bracketed when the program asked); false when the pane cannot take it now */
   gridPasteRef: RefObject<(text: string) => boolean>;
+  reviewPaste: (review: TerminalPasteReview) => void;
   watchingRef: RefObject<boolean>;
   wheelStateRef: RefObject<{ speed: number; omoQuestion: boolean; }>;
 }
@@ -202,7 +208,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
     /** set while text composed before input was ready is committed: it goes to the draft, not the pane */
     const holdPendingTextRef = useRef(false);
     useLayoutEffect(() => {
-      const key = JSON.stringify([paneRef.current, activeRef.current, presentedRef.current, shownRef.current, chatViewRef.current]);
+      const key = JSON.stringify([paneRef.current, activeRef.current, presentedRef.current, shownRef.current, chatViewRef.current, hostRef.current?.hasAttribute("data-reading")]);
       if (key === viewRef.current.key) return;
       viewRef.current.key = key;
       viewRef.current.changes++;
@@ -388,6 +394,8 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         drag: (event) => mouse.wheel(event),
         adopted: () => adopted(),
         mirrored: () => scrollableMirror(),
+        // A shell with local scrollback already scrolls through Ghostty or the browser.
+        readHistory: () => host.hasAttribute("data-reading") && (term.options.scrollback === 0 || term.isAlternate || term.mouseTrackingMode !== "none"),
         oneRow: (mode) => oneRowWheel(deps.agentRef.current, socket.hasTerminalHistory(), term.isAlternate, mode),
         pan: (event) => {
           if (!scrollableMirror() || !canPanTerminalGrid(host, event.deltaY)) return false;

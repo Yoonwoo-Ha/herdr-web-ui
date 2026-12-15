@@ -507,13 +507,24 @@ terminal title, which an agent may take from your task. **Send a test** checks i
 
 On a phone:
 - Agent panes open in the chat.
-- The terminal gets a key bar above the keyboard (Esc, Tab, Ctrl+C, Ctrl, Alt, Shift, Enter, arrows).
-  Ctrl, Alt and Shift stay held until tapped again and combine with each other and with letters and
-  symbols typed directly; the keyboard button switches to an input line you edit before sending.
+- The terminal's default **Lean** key bar puts **Input line** beside Esc. Tap it to edit a draft
+  before sending. Tap it again to type directly without sending or clearing the draft.
+  The keyboard button on the left shows or hides the keyboard. Ctrl, Alt and Shift combine with each
+  other and with letters and symbols typed directly.
   Some programs cannot tell every chord apart (for example Ctrl+I and Tab).
   **Settings → Terminal → Key bar → Edit key bar** opens a separate screen to add, remove and
   reorder every key, register a combination such as Ctrl+W, add editing keys or F1–F12, or restore
   the default row.
+- Hold a word in the terminal to select it. Drag either handle to adjust the selection, then tap
+  **Copy** or **Select text**. The **Paste** button shows its destination. It uses the input line
+  when open and the terminal otherwise. A keyboard paste goes to the focused field, so tap the
+  input line first to edit a draft. If the program has bracketed paste off, each line break can run a
+  command. Check each ↵ in the preview, including one at the end, before tapping **Paste**.
+  Ovis refuses a direct paste in this case if the text also contains tabs, other control characters
+  or text direction controls. Open **Input line** to paste and edit the text before sending it.
+- To read output without typing, open the **Arrow pad** and tap the book icon for **Reading mode**.
+  You can still select text, copy and scroll through available history. A full-screen program that
+  needs wheel events to scroll will stay in place. Tap **Exit reading mode** to type again.
 - Dragging the terminal scrolls the real herdr pane; a quick flick keeps scrolling. **Wheel scroll speed**
   in Settings → Terminal changes the mouse wheel and trackpad only.
 - **Settings → PCs & devices → More settings → This device → Keep screen on** keeps the screen awake while a terminal or chat

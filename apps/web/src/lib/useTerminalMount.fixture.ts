@@ -403,6 +403,7 @@ export function terminalMountHarness() {
       uploadFileRef: ref(async () => ""),
       attachFilesRef: ref(noop),
       gridPasteRef: ref(() => false),
+      reviewPaste: noop,
       watchingRef: ref(false),
       wheelStateRef: ref({ speed: 1, omoQuestion: false }),
       ...options.deps,

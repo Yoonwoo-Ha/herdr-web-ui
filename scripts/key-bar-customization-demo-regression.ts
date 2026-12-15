@@ -20,8 +20,7 @@ const SETTINGS_KEY = "ovis:settings";
 const withControls = (keys: readonly string[]): string[] => ["keyboard", "direct", "paste", ...keys];
 const MIGRATED_ITEMS = ["Escape", "Tab", "BackTab", "Control", "Alt", "Shift", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "ctrl-c", "ctrl-d", "ctrl-z", "pipe", "tilde", "slash"];
 const MIGRATED_KEYS = withControls(MIGRATED_ITEMS);
-// Restore defaults brings Lean, Paste and Send last (Send pinned right); Lean and Basic have no Input line switch while typing goes straight in
-const DEFAULT_KEY_BAR_KEYS = ["keyboard", "Control", "Escape", "Tab", "panel:arrows", "panel:replies", "panel:history", "paste", "send"];
+const DEFAULT_KEY_BAR_KEYS = ["keyboard", "Control", "Escape", "direct", "panel:arrows", "Tab", "panel:replies", "panel:history", "paste", "send"];
 const BASIC_KEY_BAR_KEYS = ["keyboard", "paste", "Escape", "Tab", "ctrl-c", "Control", "Alt", "Shift", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "panel:history", "send"];
 
 interface InputFrame { type: "input" | "keys"; pane_id: string; text?: string; keys?: string[] }

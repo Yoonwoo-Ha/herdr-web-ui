@@ -9,14 +9,14 @@ import { NO_STICKY_MODIFIERS, terminalChord } from "./keys.ts";
 import { TOUCH_STROKE_CLAIMED } from "./touchClaim.ts";
 import { terminalScreen } from "./terminalScreen.ts";
 import { dispatchTouch, FakeSocket, PANE, terminalMountHarness } from "./useTerminalMount.fixture.ts";
-import type { TerminalSelectionOffer } from "./useTerminalMount.ts";
+import type { TerminalPasteReview, TerminalSelectionOffer } from "./useTerminalMount.ts";
 
 type Listener = [target: string, type: string, name: string, capture: boolean];
 
 /** The hook's own listeners, by the target they are on: other code's listeners there (the terminal's, the socket's) are left out. */
 const HANDLERS: Record<string, ReadonlySet<string>> = {
   host: new Set(["syncInputViewport", "compositionStart", "compositionEnd", "composedUnderModifier", "noteEntry", "onCopy", "onMouseDown",
-    "onPaste", "onTyped", "textBegan", "plainKey", "compositionDone", "onCommandArrow", "onFilePaste", "onDragOver", "onDrop",
+    "onPaste", "onTyped", "textBegan", "plainKey", "releaseEnter", "compositionDone", "onCommandArrow", "onFilePaste", "onDragOver", "onDrop",
     "onTouchClaimed", "onTouchContextMenu", "onTouchStart", "onTouchMove", "onTouchEnd", "onGesture", "onTerminalFailed", "onWheelActivity"]),
   textarea: new Set(["keepText", "noteRefusedText"]),
   window: new Set(["onMouseMove", "onBlur", "onMouseUp", "onLinkKey", "offLinkKey", "onOnline", "onUserEvent", "back", "leave", "onPointer",
@@ -50,6 +50,8 @@ const ADDED: Listener[] = [
   ["host", "compositionstart", "textBegan", true],
   ["host", "paste", "textBegan", true],
   ["host", "keydown", "plainKey", true],
+  ["host", "keyup", "releaseEnter", true],
+  ["host", "blur", "releaseEnter", true],
   ["host", "compositionend", "compositionDone", true],
   ["host", "keydown", "onCommandArrow", false],
   ["host", "paste", "onFilePaste", true],
@@ -118,6 +120,8 @@ const REMOVED: Listener[] = [
   ["host", "compositionstart", "textBegan", true],
   ["host", "paste", "textBegan", true],
   ["host", "keydown", "plainKey", true],
+  ["host", "keyup", "releaseEnter", true],
+  ["host", "blur", "releaseEnter", true],
   ["host", "compositionend", "compositionDone", true],
   ["host", "dragover", "onDragOver", false],
   ["host", "drop", "onDrop", false],
@@ -448,6 +452,137 @@ describe("useTerminalMount input controllers", () => {
       term.input("한");
       expect(setInputError).toHaveBeenCalledTimes(1);
       expect(ws.sent.slice(sent).filter((frame) => frame.type === "input" || frame.type === "keys")).toEqual([]);
+    });
+
+    it("holds a phone paste through the final Enter until the user confirms once", async () => {
+      const offers: TerminalPasteReview[] = [];
+      const { deps, ws, term, receivePty } = await mountTerminal({ coarse: true, deps: { reviewPaste: (offer) => offers.push(offer) } });
+      const inputs = () => ws.sent.filter((frame) => frame.type === "input").map((frame) => frame.text);
+      const paste = new Event("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(paste, "clipboardData", { value: { getData: () => "echo 한글\n" } });
+      term.textarea!.dispatchEvent(paste);
+      expect(inputs()).toEqual([]);
+      expect(paste.defaultPrevented).toBe(true);
+      expect(offers).toHaveLength(1);
+      offers[0]!.confirm();
+      offers[0]!.confirm();
+      expect(inputs()).toEqual(["echo 한글\r"]);
+      deps.gridPasteRef.current("alpha\r\nbeta");
+      expect(inputs()).toEqual(["echo 한글\r"]);
+      expect(offers).toHaveLength(2);
+      offers[1]!.confirm();
+      expect(inputs()).toEqual(["echo 한글\r", "alpha\rbeta"]);
+      deps.gridPasteRef.current("single");
+      await receivePty("\x1b[?2004h");
+      deps.gridPasteRef.current("line\n");
+      expect(inputs().slice(2)).toEqual(["single", "\x1b[200~line\r\x1b[201~"]);
+      expect(offers).toHaveLength(2);
+    });
+
+    it("reviews a phone keyboard clipboard containing just a line break", async () => {
+      const offers: TerminalPasteReview[] = [];
+      const { term, ws } = await mountTerminal({ coarse: true, deps: { reviewPaste: (offer) => offers.push(offer) } });
+      const field = term.textarea!;
+      const before = new InputEvent("beforeinput", { inputType: "insertText", data: "\n", bubbles: true, cancelable: true });
+      field.dispatchEvent(before);
+      expect(before.defaultPrevented).toBe(true);
+      field.value = "\n";
+      field.dispatchEvent(new InputEvent("input", { inputType: "insertText", data: "\r", bubbles: true }));
+      expect(field.value).toBe("");
+      expect(offers.map(({ text }) => text)).toEqual(["\n", "\r"]);
+      expect(ws.sent.filter((frame) => frame.type === "input")).toEqual([]);
+      offers[1]!.confirm();
+      expect(ws.sent.filter((frame) => frame.type === "input").map((frame) => frame.text)).toEqual(["\r"]);
+    });
+
+    it("leaves a phone Enter with the keyboard without exempting a later paste", async () => {
+      const offers: TerminalPasteReview[] = [];
+      const { term, ws } = await mountTerminal({ coarse: true, deps: { reviewPaste: (offer) => offers.push(offer) } });
+      const field = term.textarea!;
+      const down = (key: string, code: string, keyCode: number, isComposing = false) => {
+        const event = new KeyboardEvent("keydown", { key, code, isComposing, bubbles: true, cancelable: true });
+        Object.defineProperty(event, "keyCode", { value: keyCode });
+        field.dispatchEvent(event);
+      };
+      const insert = (inputType = "insertText") => field.dispatchEvent(
+        new InputEvent("beforeinput", { inputType, bubbles: true, cancelable: true, data: "\n" }),
+      );
+      down("Enter", "Enter", 13);
+      expect(ws.sent.filter((frame) => frame.type === "input").map((frame) => frame.text)).toEqual(["\r"]);
+      field.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", bubbles: true }));
+      expect(insert()).toBe(false);
+      down("Enter", "", 229);
+      expect(insert()).toBe(true);
+      expect(insert("insertFromPaste")).toBe(false);
+      down("Unidentified", "NumpadEnter", 229);
+      expect(insert()).toBe(true);
+      down("Process", "", 229, true);
+      expect(insert()).toBe(true);
+      field.dispatchEvent(new Event("blur"));
+      expect(insert()).toBe(false);
+      expect(offers.map(({ text }) => text)).toEqual(["\n", "\n", "\n"]);
+    });
+
+    it("keeps keyboard clipboard insertions out of the input buffer when there was no paste event", async () => {
+      const offers: TerminalPasteReview[] = [];
+      const { term, ws, deps } = await mountTerminal({ coarse: true, deps: { reviewPaste: (offer) => offers.push(offer) } });
+      const field = term.textarea!;
+      const before = (data: string, cancelable: boolean) => field.dispatchEvent(
+        new InputEvent("beforeinput", { inputType: "insertText", bubbles: true, cancelable, data }),
+      );
+      const key = { key: "a\nb", keyCode: 0, bubbles: true, cancelable: true };
+      field.dispatchEvent(new KeyboardEvent("keydown", key));
+      const press = new KeyboardEvent("keypress", key);
+      Object.defineProperty(press, "charCode", { value: 97 });
+      field.dispatchEvent(press);
+      expect(before("a\nb", true)).toBe(false);
+      field.dispatchEvent(new KeyboardEvent("keyup", key));
+      field.value = "cmd\n";
+      field.dispatchEvent(new InputEvent("input", { inputType: "insertFromPaste", bubbles: true, data: field.value }));
+      expect(field.value).toBe("");
+      before("x\ny", false);
+      for (const data of ["x", null, "y"]) {
+        field.value = "x\ny";
+        field.dispatchEvent(new InputEvent("input", { inputType: "insertText", bubbles: true, data }));
+      }
+      expect(field.value).toBe("");
+      deps.gridPasteRef.current("run\x1b[A\n");
+      deps.gridPasteRef.current("echo first\n\techo second");
+      deps.gridPasteRef.current("echo \u202etext\n");
+      deps.gridPasteRef.current("echo \u2066text\u2069\n");
+      expect(offers.map((offer) => offer.text)).toEqual(["a\nb", "cmd\n", "x\ny"]);
+      expect(ws.sent.filter((frame) => frame.type === "input")).toEqual([]);
+    });
+
+    it("discards a paste superseded by new typing and leaves desktop paste direct", async () => {
+      const offers: TerminalPasteReview[] = [];
+      const { deps, ws, term } = await mountTerminal({ coarse: true, deps: { reviewPaste: (offer) => offers.push(offer) } });
+      deps.gridPasteRef.current("one\ntwo");
+      term.input("x");
+      offers[0]!.confirm();
+      deps.coarseRef.current = false;
+      deps.gridPasteRef.current("a\nb");
+      expect(offers).toHaveLength(1);
+      expect(ws.sent.filter((frame) => frame.type === "input").map((frame) => frame.text)).toEqual(["x", "a\rb"]);
+    });
+
+    it("never sends a reviewed paste after the input lease changed or the prompt became private", async () => {
+      const offers: TerminalPasteReview[] = [];
+      const { deps, ws, receivePty } = await mountTerminal({ coarse: true, deps: { reviewPaste: (offer) => offers.push(offer) } });
+      deps.gridPasteRef.current("a\r");
+      await act(async () => {
+        ws.receive({ type: "input-ready", pane_id: PANE, ready: false });
+        ws.receive({ type: "input-ready", pane_id: PANE, ready: true });
+      });
+      offers[0]!.confirm();
+      deps.gridPasteRef.current("b\n");
+      await receivePty("\x1b[?2004h");
+      offers[1]!.confirm();
+      await receivePty("\x1b[?2004l");
+      deps.gridPasteRef.current("c\n");
+      deps.secretRef.current = "Password";
+      offers[2]!.confirm();
+      expect(ws.sent.filter((frame) => frame.type === "input")).toEqual([]);
     });
 
     it("the key bar's Paste types into the grid", async () => {

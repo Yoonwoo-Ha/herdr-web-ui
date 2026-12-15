@@ -134,7 +134,7 @@ export const SETTINGS_ZH: Record<string, string> = {
   "Lean|key bar layout": "精简",
   "Basic|key bar layout": "基本",
   "Custom|key bar layout": "自定义",
-  "Which keys the key bar shows on this device. Lean is one rounded row over the phone keyboard: Ctrl, Esc, Tab, the arrow pad, quick replies, Paste, the mic when dictation is on, and the keyboard control. Basic is the full row. A key changed in Edit key bar makes it Custom, which comes back when you choose it again.": "选择此设备按键栏显示哪些键。精简是浮在手机键盘上方的圆角一行(Ctrl、Esc、Tab、方向键面板、快捷回复、粘贴、开启语音输入时的麦克风、键盘按钮)，基本是完整的一行。在编辑按键栏中改动任一键即成为自定义，再次选择时会恢复该布局。",
+  "Choose a key bar layout for this device. Lean floats above the keyboard with Quick replies and Paste. Tap Input line next to Esc to edit before sending. Basic fills the screen width. Choose Custom to return to a layout you edited.": "选择此设备的按键栏布局。精简布局在键盘上方显示一排按键，包括快捷回复和粘贴。轻点 Esc 旁的输入框按钮，可在发送前编辑内容。基本布局占满屏幕宽度。选择自定义可恢复编辑过的布局。",
   "A short buzz on each key bar key.": "每次按下按键栏的键时短促振动。",
   "Double-tap the terminal to paste": "双击终端粘贴",
   "Keys over the keyboard in Chat": "在聊天中于键盘上方显示按键",

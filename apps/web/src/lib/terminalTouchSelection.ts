@@ -5,7 +5,7 @@ import { finalStep, HERDR_MOUSE_SCROLL_LINES, wheelSteps } from "./wheelSteps.ts
 import { createTouchFling, createVelocityTracker, FLING_SLOP_PX, TOUCH_GLIDE_STEP_INTERVAL_MS } from "./touchFling.ts";
 import { createTouchWheelPacer } from "./touchWheelPacer.ts";
 import { terminalTouchSelections, TOUCH_STROKE_CLAIMED } from "./touchClaim.ts";
-import { computeHandleRects, edgeScrollDelta, extractNativeSelectText, normalizeTouchRange, touchSelectionLength, type TouchSelectionRange } from "./touchSelection.ts";
+import { computeHandleRects, edgeScrollDelta, extendTouchRange, extractNativeSelectText, touchSelectionLength, touchWord, type TouchSelectionRange } from "./touchSelection.ts";
 import { canPanTerminalGrid, oneRowWheel } from "./terminalWheel.ts";
 import { terminalScreen } from "./terminalScreen.ts";
 import { inUse } from "./paneTerminalShared.ts";
@@ -41,7 +41,7 @@ export function createTouchSelection(m: TerminalMount) {
   let selectionHold: number | null = null;
   // the grid and the selection handles beside it: a stroke on either is the selection's (lib/touchClaim.ts)
   const selectionSurface = host.parentElement ?? host;
-  let touchAnchor: Cell | null = null;
+  let touchAnchor: TouchSelectionRange | null = null;
   let touchRange: TouchSelectionRange | null = null;
   let handleFixedAnchor: Cell | null = null;
   let lastTouchPoint: { clientX: number; clientY: number } | null = null;
@@ -102,8 +102,8 @@ export function createTouchSelection(m: TerminalMount) {
     term.select(range.start.col, range.start.row, touchSelectionLength(range, term.cols, width));
     syncTouchHandles();
   };
-  const paintTouchSelection = (anchor: Cell, point: { clientX: number; clientY: number }): void => {
-    paintTouchRange(normalizeTouchRange(anchor, touchCellAt(point)));
+  const paintTouchSelection = (anchor: TouchSelectionRange | Cell, point: { clientX: number; clientY: number }): void => {
+    paintTouchRange(extendTouchRange(anchor, touchCellAt(point)));
   };
   const updateEdgeScroll = (clientY: number, onStep: () => void): void => {
     const delta = touchScrollState().ownHistory ? edgeScrollDelta(clientY, host.getBoundingClientRect(), cellHeight()) : 0;
@@ -131,10 +131,8 @@ export function createTouchSelection(m: TerminalMount) {
     }
     m.copiedText = text;
     syncTouchHandles();
-    if (!copyOnSelect()) {
-      if (touchPane !== null) setSelectionQuote({ pane: touchPane, text, range: null, action: "copy" });
-      return;
-    }
+    if (touchPane !== null) setSelectionQuote({ pane: touchPane, text, range: null, action: "copy" });
+    if (!copyOnSelect()) return;
     const view = touchView;
     void copyText(text).then((copied) => {
       if (!m.disposed && viewRef.current.changes === view) {
@@ -257,9 +255,9 @@ export function createTouchSelection(m: TerminalMount) {
           m.copiedText = null;
           m.selectionGeneration++;
           setSelectionQuote(null);
-          touchAnchor = touchCellAt(first);
+          touchAnchor = touchWord(terminalScreen(term).active(), term.cols, term.options.wordSeparator, touchCellAt(first));
           terminalTouchSelections.set(selectionSurface, "selecting");
-          paintTouchSelection(touchAnchor, first);
+          paintTouchRange(touchAnchor);
         }, 450);
         terminalTouchSelections.set(selectionSurface, stopSelectionHold);
       }
@@ -274,7 +272,7 @@ export function createTouchSelection(m: TerminalMount) {
     // A herdr attach always reports a fullscreen mouse target. When herdr has no history
     // it forwards the wheel to Codex, which scrolls one row per report.
     const appScroll = socket.hasTerminalHistory() || (agent === "codex" && m.deps.emptyHistoryRef.current);
-    const route: "line-api" | "app-wheel" | "wheel" = mirror || omo
+    const route: "line-api" | "app-wheel" | "wheel" = mirror || omo || host.hasAttribute("data-reading")
       ? "line-api"
       : oneRowWheel(agent, appScroll, alternate, mouse)
         ? "app-wheel"
@@ -493,6 +491,7 @@ export function createTouchSelection(m: TerminalMount) {
         stopTouchScroll();
         stopSelectionHold();
         handleFixedAnchor = edge === "start" ? touchRange.end : touchRange.start;
+        setSelectionQuote(null);
         terminalTouchSelections.set(selectionSurface, "selecting");
         return;
       }
@@ -515,7 +514,7 @@ export function createTouchSelection(m: TerminalMount) {
         commitTouchSelection();
         return;
       }
-      handleFixedAnchor = null;
+      if (handleFixedAnchor) cancelTouchRef.current();
     };
     captureNativeSelectTextRef.current = () => {
       const screen = terminalScreen(term);

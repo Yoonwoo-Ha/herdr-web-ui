@@ -11,8 +11,11 @@ const NON_BREAKING_SPACE = /\u00a0/g;
 
 const chars = (line: ScreenLine, x: number): string => line.getCell(x)?.getChars() ?? "";
 const width = (line: ScreenLine, x: number): number => line.getCell(x)?.getWidth() ?? 1;
-/** xterm's getCodePoint: a blank cell is 0, so only a printed space is 32 */
-const isSpace = (line: ScreenLine, x: number): boolean => chars(line, x) === " ";
+
+function wrapSeparator(line: ScreenLine, x: number, separators: string): boolean {
+  const glyph = chars(line, width(line, x) === 0 ? x - 1 : x);
+  return glyph === " " || separators.includes(glyph);
+}
 
 /** the selected text, as xterm's selectionText: wrapped rows joined, each line's unprinted end left out */
 export function selectionText(rows: ScreenRows, start: Point, end: Point, column: boolean, newline: string): string {
@@ -149,10 +152,10 @@ function runAt(rows: ScreenRows, cols: number, separators: string, point: Point,
   let start = startIndex + charOffset - leftWide + leftLong;
   let length = Math.min(cols, endIndex - startIndex + leftWide + rightWide - leftLong - rightLong);
   if (!allowWhitespace && text.slice(startIndex, endIndex).trim() === "") return undefined;
-  if (followAbove && start === 0 && !isSpace(line, 0)) {
+  if (followAbove && start === 0 && !wrapSeparator(line, 0, separators)) {
     const above = rows.getLine(y - 1);
     const last = padded(rows, cols, y - 1) ? cols - 2 : cols - 1;
-    if (above && line.isWrapped && !isSpace(above, last)) {
+    if (above && line.isWrapped && !wrapSeparator(above, last, separators)) {
       const word = runAt(rows, cols, separators, [last, y - 1], false, true, false);
       if (word) {
         const offset = cols - word.start;
@@ -162,9 +165,9 @@ function runAt(rows: ScreenRows, cols: number, separators: string, point: Point,
     }
   }
   const pad = padded(rows, cols, y) ? 1 : 0;
-  if (followBelow && start + length + pad === cols && !isSpace(line, cols - 1 - pad)) {
+  if (followBelow && start + length + pad === cols && !wrapSeparator(line, cols - 1 - pad, separators)) {
     const below = rows.getLine(y + 1);
-    if (below?.isWrapped && !isSpace(below, 0)) {
+    if (below?.isWrapped && !wrapSeparator(below, 0, separators)) {
       const word = runAt(rows, cols, separators, [0, y + 1], false, false, true);
       if (word) length += pad + word.length;
     }

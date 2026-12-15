@@ -6,6 +6,9 @@
  * Register and fixed terms follow ../i18n.ko.ts; a key another feature also uses goes there.
  */
 export const TERMINAL_KO: Record<string, string> = {
+  "Paste text with line breaks?": "줄바꿈이 포함된 텍스트를 붙여넣을까요?",
+  "Each line break can run a command in this terminal.": "이 터미널에서는 줄바꿈마다 명령이 실행될 수 있습니다.",
+  "Not pasted. Remove control characters before pasting several lines.": "붙여넣지 않았습니다. 여러 줄을 붙여넣기 전에 제어 문자를 지워 주세요.",
   "Searching…": "검색 중…",
   "Pane changed. Search again.": "패널 내용이 변경되었습니다. 다시 검색하세요.",
   "Search moves the pane for every client.": "검색하면 연결된 모든 클라이언트의 패널 화면이 이동합니다.",
@@ -27,6 +30,8 @@ export const TERMINAL_KO: Record<string, string> = {
   "Down": "아래",
   "Left": "왼쪽",
   "Right": "오른쪽",
+  "Reading mode": "읽기 모드",
+  "Exit reading mode": "읽기 모드 종료",
   "Control C": "Control C",
   "Control D": "Control D",
   "Control Z": "Control Z",

@@ -683,6 +683,34 @@ describe("desktop wheel travel in a mouse-reporting terminal", () => {
     });
   }
 
+  it("scrolls herdr history while reading without reporting a wheel to the program", async () => {
+    const { wheel, deps } = await fullscreen("codex", false);
+    const lines: number[] = [];
+    deps.lineScroll.current = (count) => lines.push(count);
+    deps.hostRef.current!.dataset.reading = "";
+    expect(wheel(-120)).toBe("");
+    expect(wheel(120)).toBe("");
+    expect(wheel(120, { ctrlKey: true })).toBe("");
+    expect(wheel(120, { shiftKey: true })).toBe("");
+    expect(wheel(0)).toBe("");
+    deps.observeRef.current = true;
+    expect(wheel(-120)).toBe("");
+    deps.observeRef.current = false;
+    expect(lines).toEqual([3, -3]);
+    delete deps.hostRef.current!.dataset.reading;
+    expect(wheel(-120)).toBe(up);
+  });
+
+  it("leaves the local scrollback to the terminal when reading a shell on herdr-core", async () => {
+    const { wheel, deps, receivePty } = await fullscreen("codex", true);
+    const lines: number[] = [];
+    deps.lineScroll.current = (count) => lines.push(count);
+    deps.hostRef.current!.dataset.reading = "";
+    await receivePty("\x1b[?1049l\x1b[?1000l");
+    expect(wheel(-120)).toBe("");
+    expect(lines).toEqual([]);
+  });
+
   it("keeps wheel modifiers separate from plain line and page events", async () => {
     const { wheel } = await fullscreen("codex", true);
     expect(wheel(1, { deltaMode: 1 })).toBe(down.repeat(3));

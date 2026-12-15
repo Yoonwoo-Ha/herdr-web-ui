@@ -1,5 +1,5 @@
-import type { RefObject } from "react";
-import { ClipboardCheck, Quote, TextSelect } from "lucide-react";
+import { useLayoutEffect, useRef, type RefObject } from "react";
+import { ClipboardCheck, ClipboardPaste, Quote, TextSelect } from "lucide-react";
 import type { GhosttyTerminal } from "../lib/ghostty/terminal.ts";
 import { MAX_COMPOSER_CHARS } from "../lib/compose.ts";
 import { composerDrafts } from "../lib/composerDraft.ts";
@@ -14,7 +14,8 @@ export interface TerminalSelectionRowProps {
   paneId: string;
   machineId: string;
   title: string | null;
-  selectionQuote: TerminalSelectionOffer | null;
+  selectionQuote: TerminalSelectionOffer;
+  paste: { target: string; run: () => void } | undefined;
   touchHandles: TouchSelectionHandles | null;
   paneRef: RefObject<string | null>;
   chatViewRef: RefObject<boolean>;
@@ -26,51 +27,84 @@ export interface TerminalSelectionRowProps {
   setNativeSelectText: (text: string | null) => void;
 }
 
-/** The row a selection in the grid offers: Quote in message (or Copy), and Select text after a touch selection. */
-export function TerminalSelectionRow({ paneId, machineId, title, selectionQuote, touchHandles, paneRef, chatViewRef, termRef, cancelTouchRef, captureNativeSelectTextRef, selectionSheetGeneration, noteClipboard, setNativeSelectText }: TerminalSelectionRowProps) {
+export function TerminalSelectionRow({ paneId, machineId, title, selectionQuote, touchHandles, paste, paneRef, chatViewRef, termRef, cancelTouchRef, captureNativeSelectTextRef, selectionSheetGeneration, noteClipboard, setNativeSelectText }: TerminalSelectionRowProps) {
   const t = useT();
-  if (selectionQuote?.pane !== paneId && touchHandles === null) return null;
+  const menu = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = menu.current;
+    const surface = node?.parentElement;
+    if (!node || !surface || !touchHandles) return;
+    const { start, end } = touchHandles;
+    const line = surface.parentElement?.querySelector(".terminal-input");
+    const banners = surface.parentElement?.querySelector(".terminal-banners");
+    const place = () => {
+      const bounds = surface.getBoundingClientRect();
+      const notice = banners?.getBoundingClientRect();
+      const top = notice?.height ? Math.max(0, notice.bottom - bounds.top + 8) : 0;
+      const bottom = Math.min(bounds.bottom, line?.getBoundingClientRect().top ?? bounds.bottom) - bounds.top;
+      const x = (start.x + end.x - node.offsetWidth) / 2;
+      const above = start.y - start.height - node.offsetHeight - 8;
+      const below = end.y + (surface.querySelector<HTMLElement>(".terminal-selection-handle")?.offsetHeight ?? 0);
+      const limit = bottom - node.offsetHeight;
+      const y = above >= top ? above : below <= limit ? below : (start.y + end.y - node.offsetHeight) / 2;
+      node.style.left = `${Math.max(0, Math.min(bounds.width - node.offsetWidth, x))}px`;
+      node.style.top = `${Math.max(0, Math.min(limit, Math.max(top, y)))}px`;
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(surface);
+    observer.observe(node);
+    if (line) observer.observe(line);
+    if (banners) observer.observe(banners);
+    return () => observer.disconnect();
+  }, [touchHandles]);
   return (
-          <div className="terminal-banner-row">
-            {selectionQuote?.pane === paneId && (
-              <button type="button" className="terminal-banner terminal-banner-action terminal-quote"
-                onMouseDown={(event) => { event.preventDefault(); }}
-                onClick={() => {
-                  if (selectionQuote.action === "copy") {
-                    void copyText(selectionQuote.text).then((copied) => {
-                      if (paneRef.current === paneId && !chatViewRef.current) noteClipboard(copied ? "copied to clipboard" : "clipboard write blocked by the browser");
-                    });
-                    return;
-                  }
-                  const block = formatTerminalQuote({ label: title?.trim() || paneId, range: selectionQuote.range, text: selectionQuote.text });
-                  if (block === null) return;
-                  const key = `ovis:composer-draft:${paneStorageId(machineId, paneId)}`;
-                  const next = appendQuote(composerDrafts.read(key).text, block, MAX_COMPOSER_CHARS);
-                  if (next === null) { noteClipboard(t("Too long for the message draft")); return; }
-                  composerDrafts.set(key, next, "append");
-                  termRef.current?.clearSelection();
-                  noteClipboard(t("Added to the message draft"));
-                }}>
-                {selectionQuote.action === "copy" ? <><ClipboardCheck aria-hidden="true" />{t("Copy")}</> : <><Quote aria-hidden="true" />{t("Quote in message")}</>}
-              </button>
-            )}
-            {touchHandles !== null && (
-              <button type="button" className="terminal-banner terminal-banner-action terminal-quote terminal-select-trigger"
-                onMouseDown={(event) => { event.preventDefault(); }}
-                onClick={() => {
-                  const snapshot = captureNativeSelectTextRef.current?.() ?? "";
-                  cancelTouchRef.current();
-                  if (snapshot) {
-                    // Invalidate a paste still reading, even if the sheet closes before it answers.
-                    selectionSheetGeneration.current++;
-                    setNativeSelectText(snapshot);
-                  }
-                }}>
-                <TextSelect aria-hidden="true" />
-                {t("Select text")}
-              </button>
-            )}
-          </div>
+    <div ref={menu} className={touchHandles ? "terminal-selection-menu" : "terminal-banner-row"}
+      role={touchHandles ? "group" : undefined} aria-label={touchHandles ? t("Select text") : undefined}
+      onMouseDown={(event) => event.preventDefault()}>
+      <button type="button" className="terminal-banner terminal-banner-action terminal-quote"
+        onClick={() => {
+          if (selectionQuote.action === "copy") {
+            void copyText(selectionQuote.text).then((copied) => {
+              if (paneRef.current === paneId && !chatViewRef.current) noteClipboard(copied ? "copied to clipboard" : "clipboard write blocked by the browser");
+            });
+            return;
+          }
+          const block = formatTerminalQuote({ label: title?.trim() || paneId, range: selectionQuote.range, text: selectionQuote.text });
+          if (block === null) return;
+          const key = `ovis:composer-draft:${paneStorageId(machineId, paneId)}`;
+          const next = appendQuote(composerDrafts.read(key).text, block, MAX_COMPOSER_CHARS);
+          if (next === null) { noteClipboard(t("Too long for the message draft")); return; }
+          composerDrafts.set(key, next, "append");
+          termRef.current?.clearSelection();
+          noteClipboard(t("Added to the message draft"));
+        }}>
+        {selectionQuote.action === "copy" ? <><ClipboardCheck aria-hidden="true" />{t("Copy")}</> : <><Quote aria-hidden="true" />{t("Quote in message")}</>}
+      </button>
+      {touchHandles && paste && (
+        <button type="button" className="terminal-banner terminal-banner-action terminal-quote"
+          aria-label={t("Paste")} aria-description={paste.target}
+          onClick={() => { cancelTouchRef.current(); paste.run(); }}>
+          <ClipboardPaste aria-hidden="true" />
+          <span className="flex flex-col leading-tight">{t("Paste")}<span className="text-xs text-text-dim">{paste.target}</span></span>
+        </button>
+      )}
+      {touchHandles && (
+        <button type="button" className="terminal-banner terminal-banner-action terminal-quote terminal-select-trigger"
+          onClick={() => {
+            const snapshot = captureNativeSelectTextRef.current?.() ?? "";
+            cancelTouchRef.current();
+            if (snapshot) {
+              // Invalidate a paste still reading, even if the sheet closes before it answers.
+              selectionSheetGeneration.current++;
+              setNativeSelectText(snapshot);
+            }
+          }}>
+          <TextSelect aria-hidden="true" />
+          {t("Select text")}
+        </button>
+      )}
+    </div>
   );
 }
 

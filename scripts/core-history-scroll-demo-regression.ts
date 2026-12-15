@@ -402,12 +402,14 @@ await withDemoBrowser({ tempPrefix: "herdr-core-history-demo-", afterTransport: 
         const wide = await page.locator(".pane-frame.is-current .ghostty-row", { hasText: "HIST-299 한글ABC" }).evaluate((row) => {
           const rect = row.getBoundingClientRect();
           const width = Number.parseFloat(getComputedStyle(row).getPropertyValue("--ghostty-cw"));
-          return { x: rect.left + 10.5 * width, y: rect.top + rect.height / 2 };
+          return { x: rect.left + 9.5 * width, y: rect.top + rect.height / 2 };
         });
         await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [wide] });
         await holdTouch(page);
         await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-        await page.waitForFunction(async () => await navigator.clipboard.readText() === "한", undefined, { timeout: 5000 });
+        await page.waitForFunction(async () => await navigator.clipboard.readText() === "한글ABC", undefined, { timeout: 5000 });
+        assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "한글ABC");
+        await page.locator(".pane-frame.is-current .terminal-surface").getByRole("button", { name: "Copy", exact: true }).waitFor();
         // Stopped a fraction of a row above bottom, a long press still maps to the visually shifted row under the finger.
         await page.evaluate(() => {
           const scroller = document.querySelector<HTMLElement>(".pane-frame.is-current .ghostty-text")!;
@@ -425,8 +427,9 @@ await withDemoBrowser({ tempPrefix: "herdr-core-history-demo-", afterTransport: 
         await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [shiftedWide] });
         await holdTouch(page);
         await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-        await page.waitForFunction(async () => await navigator.clipboard.readText() === "한", undefined, { timeout: 5000 });
-        console.log("PASS a phone long press highlights terminal cells and copies exactly those cells on release");
+        await page.waitForFunction(async () => await navigator.clipboard.readText() === "한글ABC", undefined, { timeout: 5000 });
+        assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "한글ABC");
+        console.log("PASS a phone long press on either half of a wide cell copies the word, even between rows");
       }
       assert.deepEqual(errors, [], `${kind}: no page errors`);
       console.log(`PASS ${kind}: ${kind === "core" ? "wheel, swipe and a replay keep the browser's history" : "no local history"}`);
@@ -448,13 +451,15 @@ await withDemoBrowser({ tempPrefix: "herdr-core-history-demo-", afterTransport: 
       await showsNewest(page);
       const row = await page.locator(".pane-frame.is-current .ghostty-row", { hasText: "HIST-300" }).boundingBox();
       assert.ok(row);
-      const point = { x: row.x + 5, y: row.y + row.height / 2 };
+      const point = { x: row.x + 25, y: row.y + row.height / 2 };
       const cdp = await context.newCDPSession(page);
+      const holdWord = async (at = point) => {
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+        await holdTouch(page);
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      };
       await page.evaluate(() => navigator.clipboard.writeText("keep this"));
-      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
-      await holdTouch(page);
-      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: point.x + 85, y: point.y }] });
-      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await holdWord();
       const copy = page.locator(".pane-frame.is-current").getByRole("button", { name: "Copy", exact: true });
       await copy.waitFor({ timeout: 5000 });
       const startHandle = page.locator(".pane-frame.is-current .terminal-selection-handle.is-start");
@@ -462,7 +467,23 @@ await withDemoBrowser({ tempPrefix: "herdr-core-history-demo-", afterTransport: 
       await startHandle.waitFor({ timeout: 5000 });
       await endHandle.waitFor({ timeout: 5000 });
       assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "keep this", "copy_on_select off keeps the clipboard until Copy is tapped");
+      const strip = page.locator(".pane-frame.is-current .terminal-surface").getByRole("group", { name: "Select text", exact: true });
+      const menu = await strip.boundingBox({ timeout: 5000 });
+      const surface = await page.locator(".pane-frame.is-current .terminal-surface").boundingBox();
+      assert.ok(menu && surface && menu.y >= surface.y && menu.y + menu.height <= row.y, "the menu floats above the selected word in its pane");
+      assert.ok(menu.x >= surface.x && menu.x + menu.width <= surface.x + surface.width, "all actions fit the phone viewport");
       if (evidence) await page.screenshot({ path: join(evidence, "terminal-touch-selection-copy-action.png") });
+      await copy.tap();
+      await page.waitForFunction(async () => await navigator.clipboard.readText() === "HIST-300", undefined, { timeout: 5000 });
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "HIST-300");
+      await page.evaluate(() => navigator.clipboard.writeText("paste-from-selection"));
+      const menuPaste = strip.getByRole("button", { name: "Paste", exact: true });
+      assert.match(await menuPaste.innerText(), /Terminal/);
+      await menuPaste.tap();
+      await page.waitForFunction(() => JSON.stringify(window.historyFixture.inputs).includes("paste-from-selection"), undefined, { timeout: 5000 });
+      await strip.waitFor({ state: "detached" });
+      await holdWord();
+      await copy.waitFor();
       // Drag the end handle leftward to shrink the selection from "HIST-300" to "HIST"
       const endBox = await endHandle.boundingBox();
       assert.ok(endBox);
@@ -549,6 +570,30 @@ await withDemoBrowser({ tempPrefix: "herdr-core-history-demo-", afterTransport: 
       await page.waitForFunction(async () => await navigator.clipboard.readText() === "HIST-300", undefined, { timeout: 5000 });
       await overlay.getByRole("button", { name: "Done", exact: true }).tap();
       await overlay.waitFor({ state: "detached", timeout: 5000 });
+      await page.evaluate(() => window.historyFixture.output("\x1b[?2004l"));
+      await settled(page);
+      await page.evaluate(() => navigator.clipboard.writeText("review-this\n"));
+      await pasteKey.tap();
+      const review = page.getByRole("alertdialog", { name: "Paste text with line breaks?" });
+      await review.waitFor({ timeout: 5000 });
+      await page.evaluate(() => window.historyFixture.output("\x1b[?2004h\x1b[6;1Hrollback"));
+      const upper = page.locator(".pane-frame.is-current .ghostty-row", { hasText: "rollback" });
+      const upperBox = await upper.boundingBox({ timeout: 5000 });
+      assert.ok(upperBox);
+      await review.getByRole("button", { name: "Paste", exact: true }).tap();
+      const warning = page.locator(".terminal-banners .terminal-banner", { hasText: "Not pasted" });
+      await warning.waitFor({ timeout: 5000 });
+      assert.ok(!JSON.stringify(await inputs(page)).includes("review-this"), "a paste cannot outlive a change in bracketed paste mode");
+      await holdWord({ x: upperBox.x + 25, y: upperBox.y + upperBox.height / 2 });
+      await copy.waitFor({ timeout: 5000 });
+      const notice = await warning.boundingBox();
+      const actions = await strip.boundingBox();
+      assert.ok(notice && actions && actions.y >= notice.y + notice.height, "the paste warning leaves the selection menu clear");
+      await copy.tap({ timeout: 5000 });
+      await page.waitForFunction(async () => await navigator.clipboard.readText() === "rollback", undefined, { timeout: 5000 });
+      await warning.getByRole("button").tap();
+      await page.evaluate(() => window.historyFixture.output("\x1b[?2004l"));
+      await settled(page);
       // with no long press first, the same flat stroke across the terminal still opens the drawer
       const swipeFrom = { x: row.x + 80, y: row.y + row.height / 2 };
       await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [swipeFrom] });

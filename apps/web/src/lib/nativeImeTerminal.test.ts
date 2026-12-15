@@ -354,6 +354,7 @@ describe("late Android native IME signals re-run the terminal resize path (#3328
       uploadFileRef: ref(async () => ""),
       attachFilesRef: ref(noop),
       gridPasteRef: ref(() => false),
+      reviewPaste: noop,
       watchingRef: ref(false),
       wheelStateRef: ref({ speed: 1, omoQuestion: false }),
     };

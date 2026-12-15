@@ -158,6 +158,7 @@ export function AppDialogs({
         }}
       /></MachineContext.Provider>
       {sessionHistory && sessionHistoryWorkspace && <MachineContext.Provider value={sessionHistory.machineId}><LazySurface mode="sheet" label={t("Earlier sessions…")} onClose={closeSessionHistory} resetKey={sessionHistory}><SessionHistory
+        paused={paletteOpen}
         workspace={sessionHistoryWorkspace.workspace}
         machineName={machines.find((m) => m.id === sessionHistory.machineId)?.name}
         panes={sessionHistoryWorkspace.panes}

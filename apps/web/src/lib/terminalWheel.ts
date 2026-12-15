@@ -11,6 +11,7 @@ interface WheelViewport {
   readonly drag: (event: WheelEvent) => boolean;
   readonly adopted: () => boolean;
   readonly mirrored: () => boolean;
+  readonly readHistory?: () => boolean;
   readonly oneRow: (mouse: GhosttyTerminal["mouseTrackingMode"]) => boolean;
   readonly pan?: (event: WheelEvent) => boolean;
   readonly scroll: (lines: number) => void;
@@ -48,13 +49,14 @@ export function attachTerminalWheel(term: Pick<GhosttyTerminal, "hasSelection" |
     // Observers pan locally; an interactive mirror can scroll herdr through the API.
     const mirrored = viewport.mirrored();
     if (viewport.adopted() && !mirrored) return false;
-    if (mirrored && event.deltaY === 0) return false;
+    const reading = viewport.readHistory?.();
+    if ((mirrored || reading) && event.deltaY === 0) return false;
+    if (reading && (event.ctrlKey || event.shiftKey)) return false;
     if (term.hasSelection()) term.clearSelection();
     // OmO consumes wheel reports without acting while a question captures mouse input, so the
     // wheel moves herdr's history itself, as far as the reports below would: one three-line step
     // per event whatever its delta, repeated at the chosen speed for a real wheel only.
-    // Mirrors have no mouse-reporting attach stream, so use the same history API.
-    if ((mirrored || state.current.omoQuestion) && !event.ctrlKey && !event.shiftKey) {
+    if ((mirrored || reading || state.current.omoQuestion) && !event.ctrlKey && !event.shiftKey) {
       event.preventDefault();
       if (event.deltaY !== 0) viewport.scroll(-Math.sign(event.deltaY) * HERDR_MOUSE_SCROLL_LINES * (real(event) ? state.current.speed : 1));
       return false;

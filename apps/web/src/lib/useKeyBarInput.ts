@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type RefObject } from "react";
 import type { HerdrSocket } from "./ws.ts";
 import type { useSettings } from "./settings.ts";
 import type { Settings } from "./settings-model.ts";
@@ -6,7 +6,7 @@ import type { Translate } from "./i18n.ts";
 import type { TerminalInputHandle } from "../components/TerminalInput.tsx";
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
 import { canReadClipboardText, clipboardReadRefusal, readClipboardText } from "./clipboard.ts";
-import { KEY_BAR_SHOWN_QUERY, keyBarFloats, type KeyBarTextItem } from "./keyBar.ts";
+import { KEY_BAR_SHOWN_QUERY, keyBarFloats, keyBarLayoutOf, type KeyBarTextItem } from "./keyBar.ts";
 import { readTerminalDraft, TERMINAL_LINE_LIMIT, writeTerminalDraft } from "./terminalDraft.ts";
 import { sentHistory, setSentHistoryRecording, subscribeSentHistory } from "./sentHistory.ts";
 import { useMediaQuery } from "./useMediaQuery.ts";
@@ -90,21 +90,23 @@ export function useKeyBarInput({ machineId, settings, updateSettings, coarse, di
     if (sent !== false) void sent.then((result) => { if (result !== true) setInputError(result); });
   }, [commitComposing, sendTerminalLine]);
   const floatingBar = coarse && keyBarFloats(settings.keyBarItems, settings.keyBarCustomStyle);
-  const lineSwitch = settings.keyBarItems.some((item) => item.type === "control" && item.control === "direct");
-  // A bar without the Input line switch has no way to put the line away: a line its Paste, History or a text key
-  // opened is for that one use, and typing goes straight to the terminal again once the line is sent or put in
-  // (Settings → Terminal input mode chooses the input line for good)
-  const lineForOneUse = useRef(false);
-  // a line that did not open (a word still composing) or was put away otherwise leaves no use pending
-  useEffect(() => { if (directTyping) lineForOneUse.current = false; });
+  const lineForOneUse = useRef<symbol | null>(null);
+  const linePane = paneRef.current;
+  useLayoutEffect(() => () => { lineForOneUse.current = null; }, [machineId, linePane]);
+  useLayoutEffect(() => {
+    if (directTyping || !activeRef.current || !lineRef.current) lineForOneUse.current = null;
+  });
   const openLineForOneUse = useCallback(() => {
-    lineForOneUse.current = !lineSwitch;
+    const once = keyBarLayoutOf(settings.keyBarItems) === "lean"
+      || !settings.keyBarItems.some((item) => item.type === "control" && item.control === "direct");
+    lineForOneUse.current = once ? Symbol() : null;
     toggleDirect();
-  }, [lineSwitch, toggleDirect]);
-  const endLineUse = useCallback((sent: false | Promise<true | string>): false | Promise<true | string> => {
-    if (sent !== false && lineForOneUse.current) void sent.then((result) => {
-      if (result !== true || !lineForOneUse.current) return;
-      lineForOneUse.current = false;
+  }, [settings.keyBarItems, toggleDirect]);
+  const endLineUse = useCallback((sent: Typed): Typed => {
+    const opening = lineForOneUse.current;
+    if (sent !== false && opening !== null) void sent.then((result) => {
+      if (result !== true || lineForOneUse.current !== opening) return;
+      lineForOneUse.current = null;
       updateSettings({ terminalInputMode: "direct" });
     });
     return sent;

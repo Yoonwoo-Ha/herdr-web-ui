@@ -15,6 +15,9 @@ const HANGUL = /[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]/u;
 /** Non-typing control sequences (mouse reports, focus in/out) must never clear manual scroll pan. */
 const isNonTypingControlSequence = (data: string): boolean => data === "\x1b[I" || data === "\x1b[O" || /^\x1b\[(<|M)/.test(data);
 
+const needsPasteReview = (m: TerminalMount, text: string): boolean =>
+  m.deps.coarseRef.current && /[\r\n]/.test(text) && !m.term.modes.bracketedPasteMode;
+
 /**
  * Typing as the keyboard enters it, made inside the terminal mount's effect: an input method's composition, a Korean
  * letter under the key bar's Ctrl or Alt, iOS's held Delete, and the chords xterm would type wrong (the key handler).
@@ -115,6 +118,7 @@ export function createKeyEntry(m: TerminalMount) {
         consumeModifiers();
       }
       if (isAppShortcut(event, shortcutSettings.current)) return false;
+      if (event.type === "keypress" && event.key && needsPasteReview(m, event.key)) return false;
       if (hasModifiers(modifiersRef.current) && !term.options.disableStdin && !composingRef.current && !compositionCommitPendingRef.current
           && !event.isComposing && event.keyCode !== 229 && !event.metaKey) {
         const combined = {
@@ -212,8 +216,42 @@ export function createTyping(m: TerminalMount) {
   // A paste is text, even when it happens to contain just one letter. xterm
   // handles the DOM paste synchronously after this capture-phase listener.
   let pasting = false;
-  const onPaste = () => { pasting = true; queueMicrotask(() => { pasting = false; }); };
+  const onPaste = (event: ClipboardEvent): void => {
+    if (reviewPaste(event.clipboardData?.getData("text/plain") ?? "")) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
+    pasting = true;
+    queueMicrotask(() => { pasting = false; });
+  };
   const onTyped = (): void => cancelTouchRef.current();
+  let typingRevision = 0;
+  let rejectingEdit = false;
+  let enterDown = false;
+  const releaseEnter = (): void => { enterDown = false; };
+  const onKeyboardPaste = (event: Event): void => {
+    if (!(event instanceof InputEvent)) return;
+    if (event.type === "beforeinput") rejectingEdit = false;
+    if (event.isComposing || (event.inputType !== "insertText" && event.inputType !== "insertFromPaste")) return;
+    const field = term.textarea;
+    if (!field || event.target !== field) return;
+    if (!rejectingEdit) {
+      const text = event.data ?? event.dataTransfer?.getData("text/plain") ?? "";
+      if (enterDown && event.inputType === "insertText" && (text === "\n" || text === "\r")) {
+        if (event.type === "input") releaseEnter();
+        return;
+      }
+      if (!reviewPaste(text, event.type === "input")) return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (event.type === "input") field.value = "";
+    else if (!event.cancelable) {
+      rejectingEdit = true;
+      window.setTimeout(() => { rejectingEdit = false; }, 0);
+    }
+  };
   // File paths and dropped text use xterm's programmatic paste without a DOM paste event. `typedAt`: the mark
   // (markTyped) of the pick, drop or paste it came from, so a path whose upload ends after an outage is held
   let pasteMark: number | null = null;
@@ -222,6 +260,8 @@ export function createTyping(m: TerminalMount) {
   const textBegan = (): void => { m.beganMark ??= markTyped(); };
   // a plain key starts nothing that comes out later: a composition that let out nothing dates no key after it
   const plainKey = (event: KeyboardEvent): void => {
+    enterDown = event.key === "Enter" || event.code === "Enter" || event.code === "NumpadEnter" || event.keyCode === 13
+      || (event.keyCode === 229 && (event.isComposing || composingRef.current));
     if (!event.isComposing && event.keyCode !== 229 && !composingRef.current && !compositionCommitPendingRef.current) m.beganMark = null;
   };
   // a composition that ends with nothing let out dates nothing after it (a menu paste comes with no key first)
@@ -231,6 +271,51 @@ export function createTyping(m: TerminalMount) {
     pasting = true;
     pasteMark = typedAt;
     try { term.paste(text); } finally { pasting = previous; pasteMark = null; }
+  };
+  const reviewPaste = (text: string, inserted = false): boolean => {
+    if (!needsPasteReview(m, text)) return false;
+    const pane = paneRef.current;
+    if (!pane || !socket.connected || draftHeldForRef.current === pane) return false;
+    if (inserted && term.textarea) {
+      const field = term.textarea;
+      const value = text.replace(/\r\n?/g, "\n");
+      const end = field.selectionEnd;
+      const start = end - value.length;
+      if (start >= 0 && field.value.slice(start, end) === value) field.setRangeText("", start, end, "end");
+      else field.value = "";
+    }
+    if (/(?![\r\n])[\p{Cc}\p{Bidi_Control}]/u.test(text)) {
+      const t = tRef.current;
+      setInputError(t("Not pasted. Remove control characters before pasting several lines."));
+      return true;
+    }
+    const typedAt = markTyped();
+    const view = m.viewRef.current.changes;
+    const lease = socket.inputLease(pane);
+    const target = m.deps.outputTargetRef.current;
+    const current = (): boolean => !m.disposed && view === m.viewRef.current.changes && paneRef.current === pane
+      && target === m.deps.outputTargetRef.current && socket.inputLease(pane) === lease && socket.canInput(pane) && socket.linkedSince(typedAt)
+      && activeRef.current && presentedRef.current && shownRef.current && !chatViewRef.current && !followRef.current
+      && !host.hasAttribute("data-reading") && document.visibilityState !== "hidden"
+      && !heldRef.current && !observeRef.current && !m.deps.endedRef.current && !m.deps.releasedRef.current
+      && m.deps.coarseRef.current && !term.options.disableStdin && !term.modes.bracketedPasteMode && draftHeldForRef.current !== pane
+      && m.promptUnknownFor !== pane && m.deps.secretNowRef.current() === null;
+    if (!current()) {
+      setInputError(tRef.current("Not pasted: the terminal is not ready."));
+      return true;
+    }
+    cancelTouchRef.current();
+    term.commitComposition();
+    const revision = typingRevision;
+    m.deps.reviewPaste({ text, confirm() {
+      if (revision !== typingRevision || !current()) {
+        setInputError(tRef.current("Not pasted: the line or the terminal changed meanwhile. Paste again."));
+        return;
+      }
+      typingRevision++;
+      pasteText(text, typedAt);
+    } });
+    return true;
   };
   // xterm ignores Cmd+arrows. Handle them on the bubble phase, after its textarea
   // keydown listener drains pending IME text, so movement never precedes that text.
@@ -331,6 +416,7 @@ export function createTyping(m: TerminalMount) {
   };
   const typeData = (data: string): void => {
     const { automatic, mouse } = userInput.take();
+    if (!automatic && !mouse) typingRevision++;
     if (!m.touchWheelDispatching && (barKeyRef.current !== null || stopKeyRef.current !== null || pasting)) cancelTouchRef.current();
     // the split half following the other half's grid of the same tab draws it only: the active
     // half's terminal answers the program's queries (a second answer would reach it as typing),
@@ -443,14 +529,16 @@ export function createTyping(m: TerminalMount) {
   // Browsers expose dropped files as bytes, not local paths. Save them beside
   // the pane and paste the returned paths; never send Enter with a drop.
   let fileQueue: Promise<void> = Promise.resolve();
-  const uploadFiles = (files: File[], still: () => boolean = () => true): void => {
+  const uploadFiles = (files: File[], still?: () => boolean): void => {
     const pane = paneRef.current;
     if (!pane || !socket.connected || term.options.disableStdin) return;
     const typedAt = markTyped();
-    fileQueue = fileQueue.then(() => uploadBatch(pane, files, still, typedAt));
+    const view = m.viewRef.current.changes;
+    const current = () => view === m.viewRef.current.changes && (still?.() ?? true);
+    fileQueue = fileQueue.then(() => uploadBatch(pane, files, current, typedAt));
   };
   const uploadBatch = async (pane: string, files: File[], still: () => boolean, typedAt: number): Promise<void> => {
-    if (paneRef.current !== pane || !socket.connected || term.options.disableStdin) return;
+    if (paneRef.current !== pane || !socket.connected || term.options.disableStdin || !still()) return;
     try {
       for (const file of files) assertAttachable(file);
       const paths: string[] = [];
@@ -495,6 +583,7 @@ export function createTyping(m: TerminalMount) {
     }
     const text = event.dataTransfer.getData("text/plain");
     if (text) {
+      if (reviewPaste(text)) return;
       pasteText(text, markTyped());
       if (activeRef.current) term.focus();
     }
@@ -526,6 +615,8 @@ export function createTyping(m: TerminalMount) {
       commandBackspace = backspace && isMac && key === "\x7f" && event.metaKey && !event.ctrlKey;
       controlBackspace = backspace && key === "\b" && event.ctrlKey && !event.metaKey && mirroredRef.current === false;
     });
+    host.addEventListener("beforeinput", onKeyboardPaste, true);
+    host.addEventListener("input", onKeyboardPaste, true);
     host.addEventListener("paste", onPaste, true);
     host.addEventListener("keydown", onTyped, true);
     host.addEventListener("input", onTyped, true);
@@ -533,6 +624,8 @@ export function createTyping(m: TerminalMount) {
     host.addEventListener("compositionstart", textBegan, true);
     host.addEventListener("paste", textBegan, true);
     host.addEventListener("keydown", plainKey, true);
+    host.addEventListener("keyup", releaseEnter, true);
+    host.addEventListener("blur", releaseEnter, true);
     host.addEventListener("compositionend", compositionDone, true);
     host.addEventListener("keydown", onCommandArrow);
     userInputSubscription = term.onUserInput((mouse) => { userTyped = true; userMouse = mouse; });
@@ -550,7 +643,7 @@ export function createTyping(m: TerminalMount) {
     attachFilesRef.current = uploadFiles;
     gridPasteRef.current = (text: string): boolean => {
       if (!socket.connected || term.options.disableStdin) return false;
-      pasteText(text, markTyped());
+      if (!reviewPaste(text)) pasteText(text, markTyped());
       return true;
     };
     host.addEventListener("paste", onFilePaste, { capture: true });
@@ -567,6 +660,8 @@ export function createTyping(m: TerminalMount) {
     onData?.dispose();
     onBinary?.dispose();
     userInputSubscription?.dispose();
+    host.removeEventListener("beforeinput", onKeyboardPaste, true);
+    host.removeEventListener("input", onKeyboardPaste, true);
     host.removeEventListener("paste", onPaste, true);
     host.removeEventListener("keydown", onTyped, true);
     host.removeEventListener("input", onTyped, true);
@@ -575,6 +670,8 @@ export function createTyping(m: TerminalMount) {
     host.removeEventListener("compositionstart", textBegan, true);
     host.removeEventListener("paste", textBegan, true);
     host.removeEventListener("keydown", plainKey, true);
+    host.removeEventListener("keyup", releaseEnter, true);
+    host.removeEventListener("blur", releaseEnter, true);
     host.removeEventListener("compositionend", compositionDone, true);
     host.removeEventListener("dragover", onDragOver);
     host.removeEventListener("drop", onDrop);

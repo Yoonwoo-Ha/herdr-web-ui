@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { KEY_BAR_EXTRAS, NO_STICKY_MODIFIERS } from "./keys.ts";
-import { chooseKeyBarLayout, CLEAR_LINE_KEY, DEFAULT_KEY_BAR_ITEMS, KEY_BAR_FULL_ITEMS, KEY_BAR_LABEL_MAX, KEY_BAR_LEAN_ITEMS, withControls, withSendKey, KEY_BAR_TEXT_MAX, keyBarFloats, keyBarLayoutOf, withHistoryKey, KEY_BAR_STEPS_MAX, keyBarStepItems, KEY_BAR_ITEMS_MAX, KEY_BAR_KEYS, keyBarInputSequence, keyBarItemId, keyBarItemLabel, migrateKeyBarItems, sanitizeKeyBarItems, type KeyBarItem } from "./keyBar.ts";
+import { chooseKeyBarLayout, CLEAR_LINE_KEY, DEFAULT_KEY_BAR_ITEMS, KEY_BAR_FULL_ITEMS, KEY_BAR_LABEL_MAX, KEY_BAR_LEAN_ITEMS, withControls, withInputLineKey, withSendKey, KEY_BAR_TEXT_MAX, keyBarFloats, keyBarLayoutOf, withHistoryKey, KEY_BAR_STEPS_MAX, keyBarStepItems, KEY_BAR_ITEMS_MAX, KEY_BAR_KEYS, keyBarInputSequence, keyBarItemId, keyBarItemLabel, migrateKeyBarItems, sanitizeKeyBarItems, type KeyBarItem } from "./keyBar.ts";
 
 describe("key bar migration", () => {
   const caps = (items: KeyBarItem[]) => items.map(keyBarItemLabel);
@@ -204,26 +204,28 @@ describe("key bar layouts", () => {
     expect(keyBarFloats(custom, "full")).toBe(false);
   });
 
-  it("keeps Lean short, with the arrows behind the pad and what was sent behind History", () => {
-    expect(KEY_BAR_LEAN_ITEMS.map(keyBarItemLabel)).toEqual(["Ctrl", "Esc", "Tab", "✥", "⚡", "↺", "Paste", "Attach", "Send"]);
+  it("puts Input line and the arrow pad within reach on Lean, with Send last", () => {
+    expect(KEY_BAR_LEAN_ITEMS.map(keyBarItemLabel)).toEqual(["Ctrl", "Esc", "Input line", "✥", "Tab", "⚡", "↺", "Paste", "Attach", "Send"]);
   });
 
   const withoutControls = (items: readonly KeyBarItem[]): KeyBarItem[] => items.filter((item) => item.type !== "control");
+  const leanBeforeHistory: KeyBarItem[] = [
+    { type: "modifier", modifier: "ctrl" }, { type: "key", key: "Escape" }, { type: "key", key: "Tab" },
+    { type: "panel", panel: "arrows" }, { type: "panel", panel: "replies" },
+  ];
   const controls: KeyBarItem[] = [{ type: "control", control: "direct" }, { type: "control", control: "paste" }, { type: "control", control: "attach" }];
 
   it("adds History to a fixed layout stored before it, and leaves any other bar as it is", () => {
-    const leanBefore = withoutControls(KEY_BAR_LEAN_ITEMS).filter((item) => !(item.type === "panel" && item.panel === "history"));
     const fullBefore = withoutControls(KEY_BAR_FULL_ITEMS).filter((item) => item.type !== "panel");
-    expect(withSendKey(withControls(withHistoryKey(leanBefore)))).toEqual(KEY_BAR_LEAN_ITEMS);
+    expect(withInputLineKey(withSendKey(withControls(withHistoryKey(leanBeforeHistory))))).toEqual(KEY_BAR_LEAN_ITEMS);
     expect(withSendKey(withControls(withHistoryKey(fullBefore)))).toEqual(KEY_BAR_FULL_ITEMS);
     expect(withHistoryKey(custom)).toEqual(custom);
     expect(withHistoryKey(KEY_BAR_LEAN_ITEMS)).toEqual(KEY_BAR_LEAN_ITEMS);
   });
 
   it("puts the Input line switch, Paste and Attach files where a bar stored before they were its keys drew them", () => {
-    // Lean drew Paste and Attach files at its end and Basic at its start, each with the switch only while the input line
-    // was on, as they still do; every other bar drew all three at its start; Send follows on fixed layouts
-    expect(withSendKey(withControls(withoutControls(KEY_BAR_LEAN_ITEMS)))).toEqual(KEY_BAR_LEAN_ITEMS);
+    const lean = [...leanBeforeHistory, { type: "panel", panel: "history" } as const];
+    expect(withInputLineKey(withSendKey(withControls(lean)))).toEqual(KEY_BAR_LEAN_ITEMS);
     expect(withSendKey(withControls(withoutControls(KEY_BAR_FULL_ITEMS)))).toEqual(KEY_BAR_FULL_ITEMS);
     expect(withControls(custom)).toEqual([...controls, ...custom]);
     expect(withSendKey(custom)).toEqual(custom);

@@ -6,7 +6,7 @@
  * on the row that asked, and a bridge that gives no source (an older one, or a store it cannot
  * choose again) offers no Resume rather than one in another store.
  */
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { X } from "lucide-react";
 import { AgentPicker } from "./AgentPicker.tsx";
 import type { AgentKind, HerdrPane, SessionHistoryAgent, SessionHistoryResponse, SessionHistoryRow, TabCreated, WorkspaceInfo } from "../../../../packages/protocol/protocol.ts";
@@ -21,6 +21,7 @@ import { cn } from "./ui/cn.ts";
 import { UiDialog, UiDialogBody, UiDialogFooter, UiDialogHeader, UiDialogTitle } from "./ui/Dialog.tsx";
 
 export interface SessionHistoryProps {
+  paused?: boolean;
   workspace: WorkspaceInfo;
   machineName?: string | undefined;
   panes: readonly HerdrPane[];
@@ -39,7 +40,7 @@ const said = (reason: unknown): string => reason instanceof ApiError ? reason.de
 
 const NO_RECENT: readonly RecentResume[] = [];
 
-export function SessionHistory({ workspace, machineName, panes, agent: firstAgent, sourcePaneId: firstSourcePaneId = null, askingPaneId = firstSourcePaneId, selectedPaneId = null, recent = NO_RECENT, onClose, onSelectPane, onResumed }: SessionHistoryProps) {
+export function SessionHistory({ paused = false, workspace, machineName, panes, agent: firstAgent, sourcePaneId: firstSourcePaneId = null, askingPaneId = firstSourcePaneId, selectedPaneId = null, recent = NO_RECENT, onClose, onSelectPane, onResumed }: SessionHistoryProps) {
   const t = useT();
   const locale = useLocale();
   const id = useId();
@@ -77,7 +78,8 @@ export function SessionHistory({ workspace, machineName, panes, agent: firstAgen
     picker.current = node;
     if (node !== null && placed.current === null) placed.current = node;
   }, []);
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (paused) return;
     const frame = window.requestAnimationFrame(() => {
       if (nativeModalOver(surface.current) || focusInOtherModal(surface.current)) return;
       const again = refocus.current;
@@ -92,7 +94,7 @@ export function SessionHistory({ workspace, machineName, panes, agent: firstAgen
       placed.current = target ?? null;
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [answer]);
+  }, [answer, paused]);
   useEffect(() => {
     let cancelled = false;
     fetchAgentKinds().then((next) => { if (!cancelled) setKinds(next); }, () => { /* the first agent alone is offered */ });
@@ -180,7 +182,7 @@ export function SessionHistory({ workspace, machineName, panes, agent: firstAgen
       onClose={onClose}
       busy={pending !== null}
       surfaceRef={surface}
-      initialFocus={picker}
+      initialFocus={paused ? false : picker}
       className="session-modal w-[min(100%,var(--dialog-w))] max-[640px]:w-full [&_:is(.input,.select):focus-visible]:[outline:var(--ring)] [&_:is(.input,.select):focus-visible]:outline-offset-[var(--ring-offset)] [@media(pointer:coarse),(max-width:640px)]:[&_:is(.input,.select,.btn,.icon-button)]:min-h-[var(--touch-target)] [@media(pointer:coarse),(max-width:640px)]:[&_:is(.input,.select,.btn,.icon-button)]:h-[var(--touch-target)] [@media(pointer:coarse),(max-width:640px)]:[&_.icon-button]:min-w-[var(--touch-target)]"
     >
       <UiDialogHeader>

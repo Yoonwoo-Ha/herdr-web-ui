@@ -9,7 +9,7 @@ import { useSettings } from "../lib/settings.ts";
  * is held here and typed in once the take ends. Text the pane cannot take then (a lost connection,
  * a held draft) waits in the input line's draft instead of being sent later.
  */
-export function KeyBarMic({ owner, active, connected, onInsert, onHold, onNote }: {
+export function KeyBarMic({ owner, active, connected, onInsert, onHold, onNote, onDictating }: {
   /** the pane this terminal shows now (paneStorageId): a take is typed only into the pane it began in */
   owner: string;
   active: boolean;
@@ -17,6 +17,7 @@ export function KeyBarMic({ owner, active, connected, onInsert, onHold, onNote }
   onInsert: (text: string) => false | Promise<true | string>;
   onHold: (text: string, owner: string) => void;
   onNote: (note: string | null) => void;
+  onDictating?: (active: boolean) => void;
 }) {
   const { settings } = useSettings();
   const box = useRef<HTMLTextAreaElement>(null);
@@ -44,6 +45,7 @@ export function KeyBarMic({ owner, active, connected, onInsert, onHold, onNote }
   }, [onHold, onInsert, onNote]);
   const dictation = useDictation({
     mode: "terminal",
+    onDictating,
     active,
     connected,
     polish: settings.voicePolishTerminal,

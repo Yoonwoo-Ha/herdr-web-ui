@@ -169,12 +169,12 @@ describe("the key bar editor", () => {
   });
 
   it("shows no Input line switch a bar does not hold, the input line on or not, until it is added from the palette", async () => {
-    await open({ saved: { terminalInputMode: "line" } });
+    await open({ saved: { terminalInputMode: "line", keyBarItems: without(DEFAULT_KEY_BAR_ITEMS, DIRECT) } });
     const row = () => [...page.container.querySelectorAll<HTMLElement>(".key-bar-editor-phone .key-bar-row > .key")].map((key) => key.dataset["key"]);
     expect(row()).not.toContain("direct");
     expect(chip("Input line").getAttribute("aria-pressed")).toBe("false");
     await press(barKey("Escape"));
-    expect(status()).toBe(`Esc · 2/${DEFAULT_KEY_BAR_ITEMS.length}`);
+    expect(status()).toBe(`Esc · 2/${DEFAULT_KEY_BAR_ITEMS.length - 1}`);
     await press(chip("Input line"));
     expect(row().filter((key) => key === "direct")).toHaveLength(1);
     expect(row().at(-1)).toBe("direct");
@@ -190,8 +190,12 @@ describe("the key bar editor", () => {
     await press(tool("Remove Paste"));
     expect(saved()).toEqual(without(DEFAULT_KEY_BAR_ITEMS, PASTE));
     expect(page.container.querySelector(".key-bar-editor-phone [data-key='paste']")).toBeNull();
+    await press(barKey("direct"));
+    await press(tool("Remove Input line"));
+    const left = without(without(DEFAULT_KEY_BAR_ITEMS, PASTE), DIRECT);
+    expect(saved()).toEqual(left);
     await press(chip("Input line"));
-    expect(saved()).toEqual([...without(DEFAULT_KEY_BAR_ITEMS, PASTE), DIRECT]);
+    expect(saved()).toEqual([...left, DIRECT]);
     await press(chip("Paste"));
     expect(saved().at(-1)).toEqual(PASTE);
     const ATTACH: KeyBarItem = { type: "control", control: "attach" };
@@ -211,7 +215,7 @@ describe("the key bar editor", () => {
   it("draws Paste, Attach files and Send on a desktop too, where they can be arranged, but no keyboard key", async () => {
     await open({ touch: false });
     expect([...page.container.querySelectorAll<HTMLElement>(".key-bar-editor-phone .key-bar button")].map((button) => button.dataset["key"]))
-      .toEqual(["Control", "Escape", "Tab", "panel:arrows", "panel:replies", "panel:history", "paste", "attach", "send"]);
+      .toEqual(["Control", "Escape", "direct", "panel:arrows", "Tab", "panel:replies", "panel:history", "paste", "attach", "send"]);
   });
 
   it("types nothing and opens no panel when a key of the bar is pressed: the press picks the key", async () => {
