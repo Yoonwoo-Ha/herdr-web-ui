@@ -16,6 +16,12 @@ export const EXIT_COMMANDS: Readonly<Record<string, string>> = {
   gjc: "/exit", cmd: "/quit", hermes: "/quit", grok: "/exit", agy: "/exit",
 };
 
+/**
+ * Agents whose conversation Ovis binds itself, herdr naming none for them until a turn: one bound to a conversation the
+ * move cannot reopen (or one Ovis could not read) stops the move, never is ended to start afresh, which would lose it.
+ */
+export const REOPEN_OR_STOP: ReadonlySet<string> = new Set(["agy", "omo"]);
+
 export interface MoveFacts {
   findResume: (agent: SessionHistoryAgent, sessionId: string, cwd: string) => Promise<string[] | null>;
   processInfo: (paneId: string) => Promise<PaneProcessInfo | undefined>;
@@ -106,6 +112,9 @@ async function verdictOf(pane: PaneInfo, facts: MoveFacts, claimed: Set<string>,
     const argv = claimed.has(key) ? null : await facts.findResume(agent, session.value, pane.cwd);
     if (argv) { claimed.add(key); return { kind: "resume", agent, session_id: session.value, argv, ended: false }; }
   }
+  // one bound to a conversation (by herdr, or by Ovis: withAgentSessions) that cannot be reopened is never ended to
+  // start afresh: that would lose it, and a rollback could not bring it back either
+  if (REOPEN_OR_STOP.has(agent) && session) return { kind: "needs_you", agent };
   return session?.value !== undefined ? { kind: "fresh", agent, session_id: session.value } : { kind: "fresh", agent };
 }
 

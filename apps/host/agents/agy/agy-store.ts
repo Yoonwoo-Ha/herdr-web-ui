@@ -195,8 +195,9 @@ export async function agyPaneProcess(
   paneId: string,
   platform = process.platform,
   table: () => Promise<ProcessRow[]> = recentProcessTable,
+  socket?: string,
 ): Promise<{ pid: number; argv?: string[] | null } | null> {
-  const info = await paneProcessInfo(paneId);
+  const info = await paneProcessInfo(paneId, socket);
   if (info?.pane_id !== paneId) return null;
   const owners = (info?.foreground_processes ?? []).filter((p) => isAgyProcessName(p.name, platform) && Number.isSafeInteger(p.pid) && p.pid > 1);
   if (owners.length > 0) return owners.length === 1 ? owners[0]! : null;
@@ -229,10 +230,11 @@ export async function resolveAgyStore(pane: Pick<HerdrPane, "agent" | "pane_id">
 }
 
 /** The store the pane's Agy holds locked now, read without counting as a visit (agyVisit): for a reader outside Chat. */
-export async function readAgyStore(pane: Pick<HerdrPane, "agent" | "pane_id">): Promise<AgyStore | null> {
+export async function readAgyStore(pane: Pick<HerdrPane, "agent" | "pane_id">, socket?: string): Promise<AgyStore | null> {
   if (pane.agent !== "agy" || (process.platform !== "linux" && process.platform !== "darwin")) return null;
   try {
-    const owner = await agyPaneProcess(pane.pane_id);
+    const readOwner = () => agyPaneProcess(pane.pane_id, undefined, undefined, socket);
+    const owner = await readOwner();
     if (!owner) return null;
     const { pid } = owner;
     const before = processIdentity(pid);
@@ -240,7 +242,7 @@ export async function readAgyStore(pane: Pick<HerdrPane, "agent" | "pane_id">): 
     // herdr's first list may predate the process the locks are read from, when the Agy it named exited
     // and its pid was reused. Ask again before reading them: the locks are then the last evidence
     // gathered, and that answer and they both lie between two reads of one birth identity.
-    const current = await agyPaneProcess(pane.pane_id);
+    const current = await readOwner();
     if (current?.pid !== pid) return null;
     const paths = await heldPaths(pid);
     const store = paths ? agyStoreFromLocks(paths) : null;

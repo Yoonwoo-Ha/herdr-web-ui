@@ -143,6 +143,48 @@ describe("AgentTaskStatus", () => {
     return async () => { await Promise.all(begun.splice(0)); };
   }
 
+  it("checks an Agy move against the first task lookup and any work since the last poll", async () => {
+    const root = mkdtempSync(join(tmpdir(), "agent-tasks-"));
+    roots.push(root);
+    const path = join(root, "agy.jsonl");
+    const store = { root, path, session: SID, pid: 42, started: "birth" };
+    const lookup = Promise.withResolvers<{ path: string; started: number; owner: string }>();
+    const status = new AgentTaskStatus({ resolve: () => lookup.promise, onChange() {}, onReset() {} });
+    writeFileSync(path, `${JSON.stringify(agy.start(3, 1))}\n`);
+    const cold = status.verifiedAgyCount(pane("agy"), store);
+    const concurrent = status.verifiedAgyCount(pane("agy"), store);
+    lookup.resolve({ path, started: T0, owner: "42:birth" });
+    expect(await cold).toBe(1);
+    expect(await concurrent).toBe(1);
+    appendFileSync(path, `${JSON.stringify(agy.notice(3, 2))}\n`);
+    expect(await status.verifiedAgyCount(pane("agy"), store)).toBe(0);
+    appendFileSync(path, JSON.stringify(agy.start(4, 3)));
+    expect(await status.verifiedAgyCount(pane("agy"), store)).toBeNull();
+    appendFileSync(path, "\n");
+    expect(await status.verifiedAgyCount(pane("agy"), store)).toBe(1);
+  });
+
+  it("cannot verify an idle Agy without a readable transcript for the same lock and process", async () => {
+    const root = mkdtempSync(join(tmpdir(), "agent-tasks-"));
+    roots.push(root);
+    const path = join(root, "agy.jsonl");
+    const store = { root, path, session: SID, pid: 42, started: "birth" };
+    let now = T0;
+    const status = new AgentTaskStatus({ resolve: async () => now === T0 ? { path, started: T0, owner: "42:birth" } : null, onChange() {}, onReset() {}, now: () => now });
+    expect(await status.verifiedAgyCount(pane("agy"), store)).toBeNull();
+    writeFileSync(path, "");
+    expect(await status.verifiedAgyCount(pane("agy"), store)).toBeNull();
+    writeFileSync(path, `${JSON.stringify(agy.prompt(0))}\n`);
+    expect(await status.verifiedAgyCount(pane("agy"), { ...store, path: join(root, "other.jsonl") })).toBeNull();
+    expect(await status.verifiedAgyCount(pane("agy"), { ...store, started: "reused" })).toBeNull();
+    expect(await status.verifiedAgyCount(pane("agy"), store)).toBe(0);
+    rmSync(path);
+    expect(await status.verifiedAgyCount(pane("agy"), store)).toBeNull();
+    writeFileSync(path, `${JSON.stringify(agy.prompt(0))}\n`);
+    now += 30_000;
+    expect(await status.verifiedAgyCount(pane("agy"), store)).toBeNull();
+  });
+
   it("holds the turn across polls that read a split Grok reminder, until a real prompt", async () => {
     const root = mkdtempSync(join(tmpdir(), "agent-tasks-"));
     roots.push(root);

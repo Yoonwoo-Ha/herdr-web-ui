@@ -158,3 +158,37 @@ describe("planMove", () => {
     expect(after.revision).not.toBe(before.revision);
   });
 });
+
+describe("an idle Agy the move would end", () => {
+  const agyFacts: MoveFacts = { ...facts, inputEmpty: async (_id, agent) => agent === "agy" ? true : null, findResume: async (agent, id) => id === "listed" ? [agent, "--conversation", id] : null };
+  it("reopens one bound to a conversation it can find, starts afresh one bound to none, and stops for one it cannot reopen", async () => {
+    const plan = await planMove(snapshot([
+      pane("found", { agent: "agy", agent_status: "idle", agent_session: { agent: "agy", kind: "id", source: "ovis:agy", value: "listed" } }),
+      pane("none", { agent: "agy", agent_status: "idle" }),
+      pane("lost", { agent: "agy", agent_status: "idle", agent_session: { agent: "agy", kind: "id", source: "ovis:agy", value: "not-listed" } }),
+      pane("unread", { agent: "agy", agent_status: "idle", agent_session: { agent: "agy", kind: "id", source: "ovis:agy", value: "" } }),
+    ]), agyFacts);
+    const kinds = Object.fromEntries(plan.panes.map((each) => [each.pane_id, each.verdict.kind]));
+    // its store names a conversation the history lookup does not list: ending it would start a new one and lose it
+    expect(kinds["lost"]).toBe("needs_you");
+    // one Ovis could not read: no id to reopen it by, so it is not taken for none
+    expect(kinds["unread"]).toBe("needs_you");
+    expect(kinds["none"]).toBe("fresh");
+    expect(plan.ready).toBe(false);
+  });
+});
+
+describe("an idle OmO the move would end", () => {
+  const omoFacts: MoveFacts = { ...facts, inputEmpty: async (_id, agent) => agent === "omo" ? true : null, findResume: async (agent, id) => id === "listed" ? [agent, "--session-id", id] : null };
+  const bound = (value: string) => ({ agent: "omo", kind: "id", source: "ovis:omo", value });
+  it("reopens one on a session it can find, starts afresh one with none, and stops for one it cannot reopen or read", async () => {
+    const plan = await planMove(snapshot([
+      pane("found", { agent: "omo", agent_status: "idle", agent_session: bound("listed") }),
+      pane("none", { agent: "omo", agent_status: "idle" }),
+      pane("lost", { agent: "omo", agent_status: "idle", agent_session: bound("not-listed") }),
+      pane("unread", { agent: "omo", agent_status: "idle", agent_session: bound("") }),
+    ]), omoFacts);
+    expect(Object.fromEntries(plan.panes.map((each) => [each.pane_id, each.verdict.kind]))).toEqual({ found: "resume", none: "fresh", lost: "needs_you", unread: "needs_you" });
+    expect(plan.ready).toBe(false);
+  });
+});

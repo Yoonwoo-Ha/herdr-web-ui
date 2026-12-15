@@ -553,3 +553,19 @@ describe("a result and the move after it", () => {
     expect(new Set(endpoints)).toEqual(new Set([first]));
   });
 });
+
+it("leaves an interrupted OmO for manual recovery when the pinned source cannot launch it", async () => {
+  const { serve, journal, write, started } = await interrupted();
+  const session = "00000000-0000-4000-8000-000000000001";
+  write({
+    ...journal,
+    ended: [{ pane_id: "b", agent: "omo", argv: ["omo", "--session-id", session], session }],
+    moved: [{ pane_id: "b", agent: "omo", terminal: "gone" }],
+  });
+  const service = serve();
+  const status = await statusOf(service);
+  expect(byPane(status)["b"]).toBe("herdr_core_copy_ended");
+  expect(status.reopen).toBeUndefined();
+  expect(await service.reopen(MOVE, ["b"])).toBe("changed");
+  expect(started).toEqual([]);
+});

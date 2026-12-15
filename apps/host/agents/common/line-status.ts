@@ -16,6 +16,7 @@ import { omoJobCount, omoJobTasks, type OmoJobs } from "./omo-jobs.ts";
 export interface OmoTurn {
   status: "working" | "idle" | null;
   failed?: boolean;
+  unreadable?: boolean;
   at: number | null;
   asks: OmoAsks;
   detached?: readonly OmoDetachedCell[] | undefined;
@@ -53,13 +54,14 @@ export interface OmoStatusDeps {
   staleIsFailure?: boolean;
   file?: OmoFile;
   background: (cwd: string) => Map<string, number>;
+  moveBackground?: (cwd: string) => Map<string, number> | null;
   pollMs?: number;
   refreshKey?: (pane: HerdrPane) => string;
   refreshMs?: number;
   now?: () => number;
 }
 
-interface Tracked extends OmoPane { cwd: string; sessionCwd?: string; offset: number; size: number; id: string; retell: boolean; turn: OmoTurn; status: OmoPaneStatus; failed: boolean; failedAt: number | null; history: boolean; background: number; detached: readonly OmoDetachedCell[]; available: boolean; complete: boolean; polled: boolean; authoritative: boolean }
+interface Tracked extends OmoPane { cwd: string; sessionCwd?: string; sessionId?: string; offset: number; size: number; id: string; retell: boolean; turn: OmoTurn; status: OmoPaneStatus; failed: boolean; failedAt: number | null; history: boolean; background: number; detached: readonly OmoDetachedCell[]; available: boolean; complete: boolean; polled: boolean; authoritative: boolean }
 
 const FILES: OmoFile = {
   stat: (path) => { try { const fd = openSync(path, "r"); try { const stat = fstatSync(fd); return { size: stat.size, id: `${stat.dev}:${stat.ino}` }; } finally { closeSync(fd); } } catch { return null; } },
@@ -87,7 +89,7 @@ export class OmoStatus {
    * has read the turn running since, when it first read rest since the latest run began, and where the file was when the
    * run's end was told.
    */
-  private readonly running = new Map<string, { path: string | null; ran: boolean; restSince: number | null; endedAt: { id: string; size: number } | null }>();
+  private readonly running = new Map<string, { path: string | null; ran: boolean; restSince: number | null; expired?: boolean; endedAt: { id: string; size: number } | null }>();
   private refreshedAt = -Infinity;
   private refreshedFor = "";
   private refreshing: Promise<void> | null = null;
@@ -158,6 +160,30 @@ export class OmoStatus {
 
   backgroundOf(paneId: string): number {
     return this.panes.get(paneId)?.background ?? 0;
+  }
+
+  /** A move needs a complete read of the session its holder verified, even during the discovery cache window. */
+  async moveStatus(paneId: string, path: string | null, pending?: string | null, identity?: string): Promise<OmoPaneStatus | null> {
+    const tracked = this.panes.get(paneId);
+    if (this.stopped || !tracked || tracked.path !== path) return null;
+    if (path !== null) {
+      await this.poll(paneId);
+      if (this.stopped || this.panes.get(paneId) !== tracked || !tracked.available || !tracked.complete || !tracked.authoritative) return null;
+      if (tracked.status !== "idle") return tracked.status;
+      if (tracked.turn.status === "working" || tracked.turn.unreadable) return null;
+    }
+    const session = path === null ? pending : tracked.sessionId;
+    const cwd = tracked.sessionCwd ?? tracked.cwd;
+    if (!session || !cwd) return null;
+    // A start hook can precede the first write. The UI waits for that write before showing RUN.
+    if (this.running.has(paneId) || tracked.background > 0) return "working";
+    const tasks = (this.deps.moveBackground ?? this.background)(cwd);
+    if (tasks === null) return null;
+    if (path !== null) {
+      const file = this.file.stat(path);
+      if (!file || file.id !== tracked.id || file.size !== tracked.offset || (identity !== undefined && identity !== file.id)) return null;
+    }
+    return (tasks.get(session) ?? 0) > 0 ? "working" : "idle";
   }
 
   jobsOf(paneId: string): OmoTask[] {
@@ -263,7 +289,7 @@ export class OmoStatus {
       // a retry's run goes on with the turn as it is, its minute of rest counted from its start. One told after the
       // file published the turn's rest, the file not written since (its relay was late), holds nothing until the file
       // reads a turn running
-      if (run !== undefined && run.endedAt === null && run.path === (tracked?.path ?? null)) { run.restSince = null; return; }
+      if (run !== undefined && !run.expired && run.endedAt === null && run.path === (tracked?.path ?? null)) { run.restSince = null; return; }
       const file = tracked?.path == null ? null : this.file.stat(tracked.path);
       const written = file !== null && (file.id !== tracked!.id || file.size > tracked!.offset);
       this.running.set(paneId, { path: tracked?.path ?? null, ran: tracked !== undefined && (tracked.status !== "idle" || written), restSince: null, endedAt: null });
@@ -287,8 +313,10 @@ export class OmoStatus {
     run.path ??= tracked.path;
     const read = run.endedAt !== null && (tracked.id !== run.endedAt.id || tracked.offset >= run.endedAt.size);
     run.restSince ??= this.now();
-    if (read || this.now() - run.restSince >= RUN_HOLD_MS) { this.running.delete(paneId); return false; }
-    return run.ran;
+    if (read) { this.running.delete(paneId); return false; }
+    // Expiry releases the display, but a move still needs the extension's end.
+    if (this.now() - run.restSince >= RUN_HOLD_MS) run.expired = true;
+    return !run.expired && run.ran;
   }
 
   ended(paneId: string): void {
@@ -299,11 +327,12 @@ export class OmoStatus {
     this.refreshedFor = "";
   }
 
-  poll(): Promise<void> {
+  poll(only?: string): Promise<void> {
     if (this.stopped) return Promise.resolve();
     const counts = new Map<string, Map<string, number>>();
     const pending: Promise<void>[] = [];
     for (const [paneId, tracked] of this.panes) {
+      if (only !== undefined && only !== paneId) continue;
       const reading = this.reading.get(tracked);
       if (reading) { pending.push(reading); continue; }
       if (tracked.path === null) { this.noteAuthority(tracked); continue; }
@@ -332,6 +361,8 @@ export class OmoStatus {
         tracked.history = next.history;
         if (next.sessionCwd === undefined) delete tracked.sessionCwd;
         else tracked.sessionCwd = next.sessionCwd;
+        if (next.sessionId === undefined) delete tracked.sessionId;
+        else tracked.sessionId = next.sessionId;
         tracked.offset = offset;
         tracked.size = size;
         tracked.id = stat.id;
@@ -402,11 +433,13 @@ export class OmoStatus {
     tracked.turn = noTurn();
     tracked.history = true;
     delete tracked.sessionCwd;
+    delete tracked.sessionId;
     let first = true;
     return this.file.lines(path, 0, size, (line) => {
       if (first && "text" in line) {
         try {
-          const header = JSON.parse(line.text) as { type?: unknown; cwd?: unknown };
+          const header = JSON.parse(line.text) as { type?: unknown; cwd?: unknown; id?: unknown };
+          if (header?.type === "session" && typeof header.id === "string") tracked.sessionId = header.id;
           if (header?.type === "session" && typeof header.cwd === "string" && header.cwd.trim()) tracked.sessionCwd = header.cwd;
         } catch { /* a torn header leaves the pane cwd as the fallback */ }
       }

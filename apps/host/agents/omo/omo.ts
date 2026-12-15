@@ -468,7 +468,7 @@ async function processStarts(infos: Iterable<ProcessInfo>): Promise<(pid: number
  * for it.
  */
 export type OmoForegroundSession =
-  | { state: "held"; pid: number; started: number | null; sessionId: string }
+  | { state: "held"; pid: number; started: number | null; sessionId: string; agentDir: string }
   | { state: "ambiguous"; pid: number; started: number | null }
   | { state: "none" };
 
@@ -495,7 +495,7 @@ export async function omoForegroundSession(
   if (matched === null) return { state: "none" };
   const ids = [...new Set(matched.identity.heldIds)];
   if (ids.length !== 1) return { state: "ambiguous", pid: matched.entry.pid, started: startOf(matched.entry.pid) };
-  return { state: "held", pid: matched.entry.pid, started: startOf(matched.entry.pid), sessionId: ids[0]! };
+  return { state: "held", pid: matched.entry.pid, started: startOf(matched.entry.pid), sessionId: ids[0]!, agentDir: matched.identity.agentDir };
 }
 
 export async function heldOmoProcess(

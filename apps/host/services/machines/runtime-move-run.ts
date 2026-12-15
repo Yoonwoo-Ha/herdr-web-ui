@@ -22,7 +22,7 @@ export interface MoveDestination {
   setRatio: (tabId: string, path: boolean[], ratio: number) => Promise<void>;
   renamePane: (paneId: string, name: string) => Promise<void>;
   start: (paneId: string, argv: readonly string[]) => Promise<void>;
-  confirmResumed: (paneId: string, sessionId: string) => Promise<boolean>;
+  confirmResumed: (paneId: string, sessionId: string, agent: string) => Promise<boolean>;
   endMove: (move: string) => Promise<void>;
 }
 
@@ -173,7 +173,7 @@ async function runHeldMove(stateDir: string, port: JournalKey, id: string, plan:
       save();
       await destination.start(target, pane.verdict.kind === "resume" ? pane.verdict.argv : [pane.verdict.agent]);
       // a process that came up is not yet the conversation: it may have refused the id and quit
-      if (pane.verdict.kind === "resume" && !(await destination.confirmResumed(target, pane.verdict.session_id))) throw new MoveAbort("resume_unconfirmed");
+      if (pane.verdict.kind === "resume" && !(await destination.confirmResumed(target, pane.verdict.session_id, pane.verdict.agent))) throw new MoveAbort("resume_unconfirmed");
     }
     if (options.switchRuntime !== undefined) {
       journal.state = "switching";

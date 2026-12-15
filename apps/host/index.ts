@@ -717,6 +717,7 @@ export function createServer(
       herdrSocket: herdrSocketPath(),
       stores: { codexHome: options.codexHome, opencodeDb: options.opencodeDb, hermesHome: options.hermesHome, piReader },
       holdsPending: core.holdsPending,
+      trackers: core.readPaneServices,
       inputEmpty: core.inputEmpty,
       lane: core.serialize,
       settleAfterTyping: core.settleAfterTyping,

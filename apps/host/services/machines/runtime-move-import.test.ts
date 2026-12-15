@@ -9,6 +9,7 @@ import { moveService, type MoveService, type MoveServiceOptions } from "./runtim
 import { moveLockPath, takeMoveLock } from "./runtime-move-lock.ts";
 import { herdrImportSocket } from "./runtime-move.ts";
 import type { MoveDestination } from "./runtime-move-run.ts";
+import * as client from "../../herdr/client.ts";
 import { HerdrError } from "../../herdr/client.ts";
 import { createServer } from "../../index.ts";
 import { handleRequest, type ServerContext } from "../../routes/dispatch.ts";
@@ -411,4 +412,20 @@ it("ends a live wait whose herdr stopped answering, lets its lock go, and says s
   const lock = await takeMoveLock(moveLockPath(fixed));
   expect(lock).not.toBeNull();
   lock?.release();
+});
+
+it("does not turn an imported shell into an OmO with the same pane id on the app's own core", async () => {
+  const { read, root } = setup({ source: (dir) => {
+    const path = join(dir, "source");
+    writeFileSync(path, "");
+    return () => path;
+  } });
+  const local = spyOn(client, "paneProcessInfo").mockResolvedValue({
+    pane_id: "p1", shell_pid: 10, foreground_process_group_id: 20,
+    foreground_processes: [{ pid: 1073741824, name: "omo", argv: ["omo"], cwd: root }],
+  });
+  try {
+    expect(await read()).toMatchObject({ available: true, plan: { ready: true, panes: [{ pane_id: "p1", verdict: { kind: "shell" } }] } });
+    expect(local).not.toHaveBeenCalled();
+  } finally { local.mockRestore(); }
 });

@@ -5,6 +5,7 @@ import { agyTasks, readTaskLine, START_SLACK_MS, taskCount, type SessionTasks, t
 export { agyTasks, readTaskLine, taskCount, type SessionTasks, type TaskCount } from "./agent-task-lines.ts";
 import { piRunLive, piSubagentTasks, readPiRuns, sessionRuns, type PiRun } from "../agents/pi/pi-subagents.ts";
 import { recordedRows } from "../agents/common/recorded-task-ledger.ts";
+import type { AgyStore } from "../agents/agy/agy-store.ts";
 import { isTaskAgent, listOnlyAgent, type TaskAgent } from "../../../packages/protocol/task-agents.ts";
 
 /**
@@ -52,6 +53,7 @@ const READ_FLAGS = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants
 interface Tracked extends SessionTasks {
   pane: HerdrPane & { agent: TaskAgent }; agent: TaskAgent; path: string; started: number | null; owner: string | null; resolvedAt: number;
   ino: number; offset: number; decoder: StringDecoder; partial: string; told: string | null; running: number;
+  readComplete?: boolean;
   /** Keep the last published rows and count until the replay reaches the end of the file. */
   beforeReplay?: OmoTask[];
   /** pi: the folder its runs are kept in, and what was read of it */
@@ -73,6 +75,7 @@ function transcriptRows(tracked: Tracked, now: number): OmoTask[] {
 
 function readOn(tracked: Tracked, now: number): void {
   if (tracked.agent === "pi") { readPi(tracked, now); return; }
+  tracked.readComplete = false;
   const agent = tracked.agent;
   let fd: number;
   try { fd = openSync(tracked.path, READ_FLAGS); } catch { return; }
@@ -102,6 +105,7 @@ function readOn(tracked: Tracked, now: number): void {
       for (const line of lines) readTaskLine(agent, tracked, line);
     }
     if (tracked.offset === size) delete tracked.beforeReplay;
+    tracked.readComplete = size > 0 && tracked.offset === size && tracked.partial === "";
   } catch {} finally { closeSync(fd); }
 }
 
@@ -124,7 +128,7 @@ const outran = (reported: HerdrPane, agent: TaskAgent, session: string | null): 
 export class AgentTaskStatus {
   private readonly panes = new Map<string, Tracked>();
   /** the agent and session each lookup in flight is for */
-  private readonly resolving = new Map<string, { agent: TaskAgent; session: string | null }>();
+  private readonly resolving = new Map<string, { agent: TaskAgent; session: string | null; done: Promise<void> }>();
   private readonly asked = new Map<string, HerdrPane>();
   private readonly lifetimes = new Map<string, number>();
   private readonly failed = new Map<string, { agent: TaskAgent; at: Map<string | null, number> }>();
@@ -149,6 +153,18 @@ export class AgentTaskStatus {
   countOf(paneId: string, agent?: TaskAgent): number {
     const pane = this.panes.get(paneId);
     return pane && (agent === undefined || pane.agent === agent) ? pane.running : 0;
+  }
+
+  /** A move can quit Agy only after reading through the last task record of the process holding the lock. */
+  async verifiedAgyCount(pane: HerdrPane, store: AgyStore): Promise<number | null> {
+    if (pane.agent !== "agy" || this.stopped) return null;
+    const id = pane.pane_id;
+    await (this.resolving.get(id)?.done ?? this.track(pane));
+    const tracked = this.panes.get(id);
+    if (this.stopped || this.resolving.has(id) || this.failed.has(id) || tracked?.agent !== "agy"
+      || tracked.path !== store.path || tracked.owner !== `${store.pid}:${store.started}`) return null;
+    this.poll(id);
+    return tracked.readComplete ? tracked.running : null;
   }
 
   /** Null means this tracker does not own the pane; an empty list means it owns an idle pane. */
@@ -205,10 +221,14 @@ export class AgentTaskStatus {
       else this.asked.delete(pane.pane_id);
       return;
     }
-    this.resolving.set(pane.pane_id, { agent, session });
+    const done = Promise.withResolvers<void>();
+    this.resolving.set(pane.pane_id, { agent, session, done: done.promise });
     const lifetime = this.lifetimes.get(pane.pane_id);
     let found: { path: string; started: number | null; owner: string | null; runs?: string } | null;
-    try { found = await this.deps.resolve({ ...pane, agent }); } catch { found = null; } finally { this.resolving.delete(pane.pane_id); }
+    try { found = await this.deps.resolve({ ...pane, agent }); } catch { found = null; } finally {
+      this.resolving.delete(pane.pane_id);
+      done.resolve();
+    }
     const asked = this.asked.get(pane.pane_id);
     this.asked.delete(pane.pane_id);
     if (this.stopped || this.lifetimes.get(pane.pane_id) !== lifetime) return;

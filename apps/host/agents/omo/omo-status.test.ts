@@ -198,6 +198,107 @@ describe("OmO panes' status in place of herdr's", () => {
     content: `<system-reminder>Detached eval cell ${id} (js) ${outcome}.\n(no output)</system-reminder>`,
   });
 
+  describe("checking OmO before a runtime move", () => {
+    const id = "01a0f88b-481c-7139-8125-c9cd453b9e17";
+    const header = JSON.stringify({ type: "session", id, cwd: "/project" });
+
+    it("reads a prompt appended since the last poll and a question still open after the turn", async () => {
+      const { omo, append } = setup(lines(header));
+      await omo.refresh(herdr().panes);
+      expect(await omo.moveStatus("omo", FILE)).toBe("idle");
+      append(message("user"));
+      expect(await omo.moveStatus("omo", FILE)).toBe("working");
+      append(asking("q", false), acceptedResult("q"), message("assistant", "stop"));
+      expect(await omo.moveStatus("omo", FILE)).toBe("blocked");
+      append(settled("q"));
+      expect(await omo.moveStatus("omo", FILE)).toBe("idle");
+    });
+
+    it("checks both detached and external work after the answer", async () => {
+      const { omo, append, state } = setup(lines(header, detached(), message("assistant", "stop")));
+      await omo.refresh(herdr().panes);
+      expect(await omo.moveStatus("omo", FILE)).toBe("working");
+      append(cellEnded("cell-one"), message("assistant", "stop", LATER));
+      state.background = 1;
+      expect(await omo.moveStatus("omo", FILE)).toBe("working");
+      state.background = 0;
+      expect(await omo.moveStatus("omo", FILE)).toBe("idle");
+    });
+
+    it("checks the header's session against current task records and fails closed while a record is unreadable", async () => {
+      const cwd = join(root, "move-project");
+      const tasks = join(cwd, ".omo", "senpi-task", "tasks");
+      mkdirSync(tasks, { recursive: true });
+      const path = join(cwd, "session.jsonl");
+      writeFileSync(path, lines(JSON.stringify({ type: "session", id: "mine", cwd }), message("assistant", "stop")));
+      const omo = createOmoStatus({
+        discover: async () => new Map([["omo", { path, startedAt: null }]]),
+        snapshot: async () => herdr(), onChange: () => {},
+      });
+      await omo.refresh(herdr().panes);
+      const task = join(tasks, "st_1.json");
+      writeFileSync(task, "{half");
+      expect(await omo.moveStatus("omo", path)).toBeNull();
+      expect(statuses(omo.apply(herdr()))["omo"]).toBe("omo/idle");
+      writeFileSync(task, JSON.stringify({ status: "running", parent_session_id: "mine" }));
+      expect(await omo.moveStatus("omo", path)).toBe("working");
+      writeFileSync(task, JSON.stringify({ status: "completed", parent_session_id: "mine" }));
+      expect(await omo.moveStatus("omo", path)).toBe("idle");
+    });
+
+    it("respects a run told before the prompt is written, even for an unwritten session", async () => {
+      const { omo, state } = setup(lines(header, message("assistant", "stop")));
+      await omo.refresh(herdr().panes);
+      expect(await omo.moveStatus("lost", null)).toBeNull();
+      expect(await omo.moveStatus("lost", null, id)).toBe("idle");
+      for (const paneId of ["omo", "lost"]) {
+        const path = paneId === "omo" ? FILE : null;
+        const pending = path ? null : id;
+        omo.told(paneId, "began");
+        expect(await omo.moveStatus(paneId, path, pending)).toBe("working");
+        state.clock += 61_000;
+        expect(await omo.moveStatus(paneId, path, pending)).toBe("working");
+        expect(statuses(omo.apply(herdr()))[paneId]).toBe("omo/idle");
+        omo.told(paneId, "ended");
+        expect(await omo.moveStatus(paneId, path, pending)).toBe("idle");
+      }
+      state.background = 1;
+      expect(await omo.moveStatus("lost", null, id)).toBe("working");
+    });
+
+    it("cannot authorize a move from stale, incomplete or unreadable status", async () => {
+      const { omo, append, files, state } = setup(lines(header, message("assistant", "stop")));
+      await omo.refresh(herdr().panes);
+      expect(await omo.moveStatus("missing", null, id)).toBeNull();
+      expect(await omo.moveStatus("omo", null, id)).toBeNull();
+      expect(await omo.moveStatus("omo", "/other.jsonl")).toBeNull();
+      expect(await omo.moveStatus("omo", FILE, null, "other-inode")).toBeNull();
+      append(message("user"));
+      state.failing = true;
+      expect(await omo.moveStatus("omo", FILE)).toBeNull();
+      state.failing = false;
+      append(message("assistant", "stop"));
+      files[FILE] += message("user");
+      expect(await omo.moveStatus("omo", FILE)).toBeNull();
+      expect(statuses(omo.apply(herdr()))["omo"]).toBe("omo/idle");
+      delete files[FILE];
+      expect(await omo.moveStatus("omo", FILE)).toBeNull();
+    });
+
+    it("does not trust an idle display after an unreadable record or a stale unfinished turn", async () => {
+      const { omo, append, replace, state } = setup(lines(header, message("assistant", "stop")));
+      state.discovered.set("omo", { path: FILE, startedAt: Date.parse(LATER) });
+      await omo.refresh(herdr().panes);
+      append('{"type":"message","message":');
+      expect(await omo.moveStatus("omo", FILE)).toBeNull();
+      append(message("assistant", "stop"));
+      expect(await omo.moveStatus("omo", FILE)).toBeNull();
+      replace(header, message("user"));
+      expect(await omo.moveStatus("omo", FILE)).toBeNull();
+      expect(statuses(omo.apply(herdr()))["omo"]).toBe("omo/idle");
+    });
+  });
+
   it("reports background work when a detached eval cell outlives the turn", async () => {
     const { omo, append, told, state } = setup(lines(message("user")));
     state.background = 1;

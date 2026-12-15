@@ -55,27 +55,29 @@ export const OMO_ALIASES: readonly string[] = ["claude", "pi"];
 
 export function omoTurnAfter(turn: OmoTurn, line: OmoLine): OmoTurn {
   if (!("text" in line) && line.record !== undefined) return omoTurnAfter(turn, { text: line.record });
-  const head = "text" in line ? line.text : line.head;
-  if ("text" in line && head.startsWith('{"type":"custom"') && head.includes('"customType":"ask-user:settlement"')) {
-    try { return { ...turn, asks: omoAsksAfter(turn.asks, JSON.parse(line.text)) }; } catch { return turn; }
-  }
-  const custom = head.startsWith('{"type":"custom_message"');
-  if (!custom && !head.startsWith('{"type":"message"')) return turn;
+  let custom: boolean;
   let role: unknown, stopReason: unknown, customType: unknown, timestamp: unknown;
   let asks = turn.asks;
   let detached = turn.detached;
   let jobs = turn.jobs;
   if ("text" in line) {
     try {
-      const entry = JSON.parse(line.text) as { customType?: unknown; timestamp?: unknown; message?: { role?: unknown; stopReason?: unknown } };
+      const entry = JSON.parse(line.text) as { type?: unknown; customType?: unknown; timestamp?: unknown; message?: { role?: unknown; stopReason?: unknown } };
+      if (typeof entry.type !== "string") return { ...turn, unreadable: true };
+      if (entry.type === "custom" && entry.customType === "ask-user:settlement") return { ...turn, asks: omoAsksAfter(asks, entry) };
+      custom = entry.type === "custom_message";
+      if (!custom && entry.type !== "message") return turn;
       ({ customType, timestamp } = entry);
       role = entry.message?.role;
+      if (!custom && typeof role !== "string") return { ...turn, unreadable: true };
       stopReason = entry.message?.stopReason;
       asks = omoAsksAfter(asks, entry);
       detached = omoDetachedAfter(detached ?? [], entry);
       jobs = omoJobsAfter(jobs ?? { running: [], ended: [] }, entry);
-    } catch { return turn; }
+    } catch { return { ...turn, unreadable: true }; }
   } else {
+    custom = line.head.startsWith('{"type":"custom_message"');
+    if (!custom && !line.head.startsWith('{"type":"message"')) return turn;
     role = line.head.match(/"role":"(\w+)"/)?.[1];
     stopReason = (line.tail.match(/"stopReason":"(\w+)"/g)?.at(-1) ?? line.head.match(/"stopReason":"(\w+)"/)?.[0])?.match(/:"(\w+)"/)?.[1];
     customType = line.head.match(/"customType":"([^"]+)"/)?.[1];
@@ -83,17 +85,27 @@ export function omoTurnAfter(turn: OmoTurn, line: OmoLine): OmoTurn {
   }
   const parsed = typeof timestamp === "string" ? Date.parse(timestamp) : NaN;
   const at = Number.isFinite(parsed) ? parsed : turn.at;
-  if (custom) return typeof customType === "string" && TURN_STARTS.has(customType) ? { status: "working", at, asks, detached, jobs } : { ...turn, jobs };
-  if (role === "assistant") return stopReason === "toolUse" ? { status: "working", at, asks, detached, jobs } : { status: "idle", ...(stopReason === "error" ? { failed: true } : {}), at, asks, detached, jobs };
-  return role === "user" || role === "toolResult" ? { status: "working", at, asks, detached, jobs } : { ...turn, asks, detached, jobs };
+  // An unreadable record may have opened a question or started background work that survives later answers.
+  const next = { at, asks, detached, jobs, ...(turn.unreadable ? { unreadable: true } : {}) };
+  if (custom) return typeof customType === "string" && TURN_STARTS.has(customType) ? { ...next, status: "working" } : { ...turn, jobs };
+  if (role === "assistant") return stopReason === "toolUse" ? { ...next, status: "working" } : { ...next, status: "idle", ...(stopReason === "error" ? { failed: true } : {}) };
+  return role === "user" || role === "toolResult" ? { ...next, status: "working" } : { ...turn, asks, detached, jobs };
 }
 
 export function omoBackgroundTasks(cwd: string, alive: (pid: number) => boolean = processAlive, options: OmoStateOptions = {}): Map<string, number> {
+  return readTasks(cwd, alive, options, false) ?? new Map();
+}
+
+function readTasks(cwd: string, alive: (pid: number) => boolean, options: OmoStateOptions, requireComplete: boolean): Map<string, number> | null {
   const running = new Map<string, number>();
   let dir: string;
   let names: string[];
   // a folder that cannot be resolved (permissions) counts nothing, and picks no other store
-  try { dir = join(omoStateDir(cwd, options), "tasks"); names = readdirSync(dir); } catch { return running; }
+  try { dir = join(omoStateDir(cwd, options), "tasks"); names = readdirSync(dir); } catch (error) {
+    if (requireComplete && (error as NodeJS.ErrnoException).code !== "ENOENT") return null;
+    return running;
+  }
+  if (requireComplete && names.length > 2048) return null;
   for (const name of names.slice(0, 2048)) {
     if (!name.startsWith("st_") || !name.endsWith(".json")) continue;
     try {
@@ -101,7 +113,7 @@ export function omoBackgroundTasks(cwd: string, alive: (pid: number) => boolean 
       if (typeof record.status !== "string" || !OMO_RUNNING.has(record.status) || typeof record.parent_session_id !== "string") continue;
       if (typeof record.host_pid === "number" && !alive(record.host_pid)) continue;
       running.set(record.parent_session_id, (running.get(record.parent_session_id) ?? 0) + 1);
-    } catch { /* being written, or not a record */ }
+    } catch { if (requireComplete) return null; }
   }
   return running;
 }
@@ -119,5 +131,6 @@ export function createOmoStatus(deps: Omit<OmoStatusDeps, OmoOwn> & Partial<Pick
     aliases: deps.aliases ?? OMO_ALIASES,
     turnAfter: deps.turnAfter ?? omoTurnAfter,
     background: deps.background ?? omoBackgroundTasks,
+    moveBackground: deps.moveBackground ?? deps.background ?? ((cwd) => readTasks(cwd, processAlive, {}, true)),
   });
 }

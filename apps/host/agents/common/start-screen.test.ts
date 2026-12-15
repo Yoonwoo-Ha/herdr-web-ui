@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { agyInterruptedAtRest, agyStartScreenUnused, codexStartScreenUnused, opencodeStartScreenUnused, readsStartScreen, startScreenMetadata } from "./start-screen.ts";
+import { agyInterruptedAtRest, agyStartScreenUnused, codexStartScreenUnused, opencodeStartScreenUnused, promptBoxEmpty, promptBoxHintOnly, readsStartScreen, startScreenMetadata } from "./start-screen.ts";
 import { isCustomAgyStatusRow } from "../../dialogs/agy.ts";
 
 const AGY = [
@@ -298,3 +298,59 @@ describe("startScreenMetadata", () => {
   });
 });
 
+
+describe("Agy's input box, as the move reads it", () => {
+  const rule = "─".repeat(60);
+  const screen = (row: string) => ["● answer", "", rule, row, rule, "? for shortcuts                       auto · Gemini 4 Neon · high", ""].join("\n");
+
+  it("reads empty only when the prompt mark stands alone in it", () => {
+    expect(promptBoxEmpty(screen(">"), ">")).toBe(true);
+    expect(promptBoxEmpty(screen("> half a thought"), ">")).toBe(false);
+    expect(promptBoxEmpty(screen("> first line\n  second line"), ">")).toBe(false);
+    // a dialog under the box, or no box at the end: unread, never empty
+    expect(promptBoxEmpty(screen(">") + "Run this command?\n> 1. Yes\n  2. No\n  ↑/↓ Navigate\nesc to cancel\n", ">")).toBeNull();
+    expect(promptBoxEmpty("● answer\n  more output\n", ">")).toBeNull();
+  });
+
+  it("requires Agy's resting footer even when its input line is blank", () => {
+    const idle = screen(">");
+    for (const row of ["esc to cancel", "? for shortcuts · 1 task(s) · /tasks", "Confirm action", ""]) {
+      expect(promptBoxEmpty(idle.replace(/\? for shortcuts.*/, row), ">")).toBeNull();
+    }
+    expect(promptBoxEmpty(idle + "esc to cancel   auto · Gemini 4 Neon · high", ">")).toBeNull();
+  });
+
+  it("takes a fresh Agy's grey hint for an empty box, and typed text for a draft", () => {
+    const hint = screen("> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)");
+    expect(promptBoxEmpty(hint, ">")).toBe(false);
+    expect(promptBoxHintOnly(hint, screen("\x1b[0m\x1b[38;5;12m> \x1b[0m\x1b[38;5;8mAuto mode: edits & safe commands auto-approved (shift+tab to cycle)\x1b[0m\r"), ">")).toBe(true);
+    expect(promptBoxHintOnly(screen("> typed draft"), screen("\x1b[0m\x1b[38;5;12m> \x1b[0mtyped draft\r"), ">")).toBe(false);
+    expect(promptBoxHintOnly(screen("> hint typed"), screen("\x1b[38;5;12m> \x1b[0m\x1b[38;5;8mhint\x1b[0m typed"), ">")).toBe(false);
+    // the colors dropped (herdr's detection read): no grey seen, so not taken for empty
+    expect(promptBoxHintOnly(hint, hint, ">")).toBe(false);
+  });
+
+  it("ends the grey at the default foreground or another color, and reads an extended color whole", () => {
+    // text typed after the hint whose grey a default-foreground reset (39) ended, not a full reset
+    expect(promptBoxHintOnly(screen("> hint typed"), screen("\x1b[38;5;12m> \x1b[38;5;8mhint\x1b[39m typed"), ">")).toBe(false);
+    // green from the 256-color palette (38;5;2): its 2 is no dim code
+    expect(promptBoxHintOnly(screen("> green"), screen("\x1b[38;5;12m> \x1b[38;5;2mgreen\x1b[0m"), ">")).toBe(false);
+    expect(promptBoxHintOnly(screen("> green"), screen("\x1b[38;5;12m> \x1b[38;2;0;200;0mgreen\x1b[0m"), ">")).toBe(false);
+    // bright black, dim, and grey set together with a background, stay grey
+    expect(promptBoxHintOnly(screen("> hint"), screen("\x1b[38;5;12m> \x1b[90mhint\x1b[0m"), ">")).toBe(true);
+    expect(promptBoxHintOnly(screen("> hint"), screen("\x1b[38;5;12m> \x1b[2mhint\x1b[0m"), ">")).toBe(true);
+    expect(promptBoxHintOnly(screen("> hint"), screen("\x1b[38;5;12m> \x1b[48;5;2;38;5;8mhint\x1b[0m"), ">")).toBe(true);
+  });
+});
+
+describe("OmO's input box, as the move reads it", () => {
+  const rule = "─".repeat(60);
+  const screen = (row: string) => ["answer", "", rule, row, rule, "~/proj • main • 71K/1M (7.1%) (auto)        (team) claude:medium", "(OmO) mem:proj done", ""].join("\n");
+
+  it("reads empty only when its mark stands alone in it", () => {
+    expect(promptBoxEmpty(screen("❯"), "❯")).toBe(true);
+    expect(promptBoxEmpty(screen("❯ draft"), "❯")).toBe(false);
+    // another agent's mark is no OmO box
+    expect(promptBoxEmpty(screen("❯"), ">")).toBeNull();
+  });
+});

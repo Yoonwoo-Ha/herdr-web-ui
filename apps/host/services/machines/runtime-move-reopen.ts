@@ -11,6 +11,7 @@ import type { PaneInfo } from "../../../../packages/protocol/runtime-api.ts";
 import type { MoveLeft, MoveReopenResponse, MoveStatus } from "../../../../packages/protocol/runtime-move.ts";
 import { AGENT_COMMANDS, MOVE_LABEL } from "../../herdr-core/core-wire-parts.ts";
 import { HerdrError } from "../../herdr/client.ts";
+import { isShellAgentKind } from "../../agents/shell-agents.ts";
 import { sessionInUse } from "../../panes/session-resume.ts";
 import type { MovedTerminal } from "./runtime-move-previous.ts";
 import { readJournal, touched, writeHeldJournal, type JournalKey, type MoveJournal } from "./runtime-move-journal.ts";
@@ -128,6 +129,8 @@ export async function interruptedView(journal: MoveJournal, listing: CoreListing
 
 /** An ended agent's pane as a start needs it: a plain shell in front, and no herdr pane naming its conversation. */
 async function freeFor(entry: MoveJournal["ended"][number], panes: readonly PaneInfo[], herdr: HerdrAt): Promise<boolean> {
+  // A recovery start must target the recorded socket. Shell launchers can only type into the current runtime.
+  if (isShellAgentKind(entry.agent)) return false;
   if (entry.session !== null && sessionInUse(entry.agent, entry.session, panes)) return false;
   const now = await herdr.source.pane(entry.pane_id);
   return now?.agent === null && now.shellInFront === true;

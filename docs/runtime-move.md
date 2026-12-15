@@ -24,6 +24,8 @@ herdr's TUI and its config are not touched. Nothing moves until "Move everything
 | Splits and their ratios | the same tree, rebuilt from herdr's `split_<n>_<path>` ids |
 | An idle Claude Code whose input box reads empty, its conversation in this PC's stores | ended by Ovis, reopened on that conversation (the commands Earlier sessions uses) |
 | An idle Claude Code whose conversation cannot be told | ended by Ovis, started new in the same folder |
+| An idle Agy or OmO with an empty input box and a verified conversation in this PC's history | reopened on that conversation after the move checks that the new process holds it |
+| A new Agy or OmO with an empty input box and no saved conversation | started fresh in the same folder |
 | An agent the person ended (the pane still names its conversation) | reopened on that conversation; nothing is typed |
 | A shell with nothing running in front | a new shell in the same folder |
 
@@ -32,12 +34,11 @@ One conversation reopens in one pane only.
 
 ## What makes it wait
 
-An agent at work, waiting for an answer, or with a message Ovis still holds for it; a shell whose
-foreground process is not the shell (or whose processes herdr cannot tell): the move waits and goes
-by itself once none is left, until it is cancelled. Any other agent, one with text typed in its
-input line, or one Ovis has no exit command for, waits for the person to end it: Ovis cannot read
-those input lines, and its exit command, sent as a message, would send what is typed there. Once
-the person ends it, its conversation reopens on herdr-core.
+Ovis waits for running commands, active turns, unanswered questions and queued messages.
+For Agy and OmO, it also checks the agent's own records for background work. If Ovis cannot
+verify the current conversation, its tasks or the input box, it leaves the agent open.
+Save or clear any draft before trying again. If you end an agent yourself, Ovis can reopen its
+conversation only if herdr still reports it and **Earlier sessions** can find it.
 
 While it waits, the dialog lets the person end a shell's command: **End** sends Ctrl+C, **Force
 end** sends SIGTERM to the pane's foreground process group, and **End all and move now** sends
@@ -51,12 +52,15 @@ Agents are never ended from the wait: their row opens the agent's pane, where th
 
 ## How it runs
 
-1. Each agent Ovis ends is sent its own exit command (`/exit`, through herdr's agent.prompt) only
-   while herdr still says it is idle and its input box reads empty, and must be gone within 10 s. If it takes work instead, nothing
-   more is typed into it and the move rolls back.
+1. Ovis checks the input box and the agent again before sending the exit command. It asks herdr
+   to send `/exit` to Claude Code or Agy. For OmO it types `/quit` and checks the command and
+   session again before pressing Enter. If the agent takes work or stays open for more than
+   10 seconds, the move rolls back.
 2. Everything is built on herdr-core through an adapter of the move's own, on a socket in the state
    folder, while the server still serves herdr. Every terminal it starts carries `ovis.move=<id>`.
-3. The agents start there; then the runtime switches to herdr-core.
+3. The agents start there. Before switching runtimes, Ovis checks that each resumed Agy or
+   OmO process holds the expected conversation in the same store. If it cannot confirm the
+   conversation, it rolls back.
 
 herdr is never closed or changed. On any failure before the switch is taken, every terminal labeled
 with the move is ended, then each agent ended in herdr starts again in its own pane on its own
@@ -75,6 +79,9 @@ its pane is a plain shell and no herdr pane names its conversation (what a launc
 refuses), only from a server that serves herdr on the very socket the move came from (its real path),
 under that session's move lock, and claimed in the journal before the start (`apps/host/services/machines/runtime-move-reopen.ts`).
 A start whose answer was lost is listed apart, for the person to check that pane first.
+
+After an interruption, use **Earlier sessions** to reopen OmO once its copy on herdr-core has ended.
+Ovis cannot target the recorded herdr socket with OmO's shell launcher, so it leaves this step to you.
 
 The journal has one lock, `flock(2)` on `runtime-move-<port>.journal.lock` beside it (`apps/host/services/machines/runtime-move-journal.ts`),
 so servers that reach the state folder by another path or from another namespace still share it.
