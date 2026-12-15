@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { parseClaudeTranscript } from "../apps/host/panes/conversation.ts";
 import { chromePath } from "./chrome-path.ts";
+import { applyFixtureTailwindToCss, skipTailwindCssPlugin } from "./fixture-css.ts";
 import { parseCodexTranscript } from "../apps/host/agents/codex/codex-transcript-parser.ts";
 
 const root = mkdtempSync(join(tmpdir(), "herdr-skill-browser-"));
@@ -13,10 +14,12 @@ let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
 let server: ReturnType<typeof Bun.serve> | undefined;
 const lines = (rows: unknown[]) => rows.map((row) => JSON.stringify(row)).join("\n");
 try {
-  const build = await Bun.build({ entrypoints: ["scripts/chat-history-fixture.tsx"], outdir: root, target: "browser", define: { "process.env.NODE_ENV": '"development"' } });
+  const build = await Bun.build({ entrypoints: ["scripts/chat-history-fixture.tsx"], outdir: root, target: "browser", define: { "process.env.NODE_ENV": '"development"' }, plugins: [skipTailwindCssPlugin] });
   assert.ok(build.success, String(build.logs));
+  await applyFixtureTailwindToCss(join(root, "chat-history-fixture.css"), ["scripts/chat-history-fixture.tsx"]);
   server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch(request) {
     const path = new URL(request.url).pathname;
+    if (path === "/api/telemetry" || path === "/api/health" || path === "/ws") return new Response(null, { status: 404 });
     return path === "/" ? new Response('<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/chat-history-fixture.css"></head><body><div id="root"></div><script type="module" src="/chat-history-fixture.js"></script></body></html>', { headers: { "Content-Type": "text/html" } }) : new Response(Bun.file(join(root, path.slice(1))));
   } });
   const rows: unknown[] = [

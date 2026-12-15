@@ -71,6 +71,7 @@ import { replyCommentsKey } from "../lib/replyComments.ts";
 import { ReplyCommentAction } from "./ReplyComments.tsx";
 import { ConversationSearch, type RevealResult } from "./ConversationSearch.tsx";
 import { WorkingMark } from "./WorkingSpark.tsx";
+import { CHAT_ABANDONED_CLS, CHAT_COMPACT_SUMMARY_CLS, CHAT_COMPACT_TEXT_CLS, CHAT_OUTCOME_ACTION_CLS } from "./chatClasses.ts";
 
 import { type ChatState, type ChatRow, type TranscriptRow, EMPTY_STATE, EMPTY_LIVE_TURN } from "./chatViewState.ts";
 import { createLiveChatTail, ChatTranscriptRow } from "./ChatTranscriptRow.tsx";
@@ -89,10 +90,10 @@ const SLOW_READS_BEFORE_ALARM = 3;
 
 function ChatActivityLine({ className, reserved, label, elapsed = false, startedAt = null }: { className: string; reserved: boolean; label: string; elapsed?: boolean; startedAt?: string | null }) {
   const visibleRef = useVisibleAnimation(!reserved);
-  return <p ref={visibleRef} className={`${className} chat-activity-line`} role="status" aria-hidden={reserved || undefined}>
+  return <p ref={visibleRef} className={`${className} chat-activity-line flex items-center gap-[var(--space-2)] w-full min-h-[var(--control-h)] [@media(pointer:fine)]:min-h-[28px] m-0 px-[var(--space-1)] border-0 rounded-md bg-transparent text-text text-sm font-medium text-left${reserved ? " invisible" : ""}`} role="status" aria-hidden={reserved || undefined}>
     <WorkingMark prefix="chat-activity" />
     <span className="chat-activity-dot" aria-hidden="true" />
-    <span className="chat-activity-text">{label}</span>
+    <span className="chat-activity-text relative min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">{label}</span>
     {elapsed && !reserved && <ElapsedBadge startTs={startedAt} />}
   </p>;
 }
@@ -730,7 +731,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
   }, [answerTurn, paneId]);
   const answerLagOut = answerTurn !== null && lagOutFor === answerTurn;
   const activityReserved = afterAnswer && !answerLagOut;
-  const activityClass = activityReserved ? "chat-activity-reserved" : "chat-activity";
+  const activityClass = activityReserved ? "chat-activity-reserved invisible" : "chat-activity";
   const empty = state.source === "conversation" ? turns.length === 0 : agent === null && (state.scrollback ?? "").trim() === "";
   const known = loaded && error === null && !ended && state.source === "conversation";
   const held = turns.length + (abandoned?.count ?? 0);
@@ -850,23 +851,23 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
           its leaf without writing anything, so nothing here could say they were ever there. First
           in the transcript, because paging back would otherwise drop them under their own heading */}
       {state.source === "conversation" && abandoned !== null && abandoned.count > 0 && (
-        <details className="chat-compact chat-abandoned">
-          <summary>{t(abandoned.branches > 1
+        <details className={CHAT_ABANDONED_CLS}>
+          <summary className={`${CHAT_COMPACT_SUMMARY_CLS} italic`}>{t(abandoned.branches > 1
             ? abandoned.count === 1 ? "{n} earlier turn on {b} branches you navigated away from" : "{n} earlier turns on {b} branches you navigated away from"
             : abandoned.count === 1 ? "{n} earlier turn on a branch you navigated away from" : "{n} earlier turns on a branch you navigated away from",
             { n: abandoned.count, b: abandoned.branches })}</summary>
           {abandoned.summary !== null
-            ? <div className="chat-compact-text"><Markdown>{abandoned.summary}</Markdown></div>
-            : <p className="chat-abandoned-note">{t("pi kept them in the session file but answers from the branch you chose. Use /tree in the terminal to go back.")}</p>}
+            ? <div className={CHAT_COMPACT_TEXT_CLS}><Markdown>{abandoned.summary}</Markdown></div>
+            : <p className="chat-abandoned-note mt-[var(--space-2)] mb-0 text-text-dim">{t("pi kept them in the session file but answers from the branch you chose. Use /tree in the terminal to go back.")}</p>}
         </details>
       )}
       {/* one button in every state: swapping it for a status line of another height would shift the reader */}
       {state.source === "conversation" && typeof olderCursor === "string" && (
-        <button type="button" className="btn btn-ghost chat-older" disabled={olderState === "loading" || stale} onClick={() => void loadOlder()}>
+        <button type="button" className="btn btn-ghost chat-older self-center min-h-[var(--control-h)] text-text-dim text-xs" disabled={olderState === "loading" || stale} onClick={() => void loadOlder()}>
           {t(olderState === "loading" ? "Loading earlier messages…" : olderState === "failed" ? "Couldn't load earlier messages — retry" : "Earlier messages")}
         </button>
       )}
-      {state.source === "conversation" && olderCursor === null && older.length > 0 && <p className="chat-endcap">{t("beginning of conversation")}</p>}
+      {state.source === "conversation" && olderCursor === null && older.length > 0 && <p className="chat-endcap self-center m-0 text-text-dim text-xs w-full flex items-center gap-[var(--space-2)] before:content-[''] before:flex-1 before:border-t-[length:var(--hairline)] before:border-t-border after:content-[''] after:flex-1 after:border-t-[length:var(--hairline)] after:border-t-border">{t("beginning of conversation")}</p>}
   </>, [state.source, abandoned, olderCursor, olderState, stale, loadOlder, older.length, t]);
   // the chat's one wait is a live region in the footer from the view's first render, clipped while
   // empty (never display: none); its words land a frame after it (lib/useAnnouncedText.ts).
@@ -918,9 +919,9 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
       {loaded && empty && error === null && prompt === null && activity === "idle" && !showBackgroundWait && !(greeted && blank) && sentWaiting.length === 0 && <div className="chat-empty"><AgentMark agent={agent ?? "agent"} size={32} /><p>{t("No conversation yet — say something below")}</p></div>}
       {agentSessionLastSeen && loaded && !empty && !ended && <p className="chat-inline-state chat-last-seen" role="status">
         {t("Showing the last session OpenCode reported in this pane. OpenCode may show another one now.")}
-        {openTerminal && <> <button type="button" className="chat-outcome-action" onClick={openTerminal}>{t("Open Terminal to confirm")}</button></>}
+        {openTerminal && <> <button type="button" className={CHAT_OUTCOME_ACTION_CLS} onClick={openTerminal}>{t("Open Terminal to confirm")}</button></>}
       </p>}
-      {ended && <p className="chat-endcap">{t("terminal ended")}</p>}
+      {ended && <p className="chat-endcap self-center m-0 text-text-dim text-xs w-full flex items-center gap-[var(--space-2)] before:content-[''] before:flex-1 before:border-t-[length:var(--hairline)] before:border-t-border after:content-[''] after:flex-1 after:border-t-[length:var(--hairline)] after:border-t-border">{t("terminal ended")}</p>}
   </>, [waitWords, sentWaiting, state.source, state.unavailable, waitKey, agent, workStatus, openTerminal, error,
     waiting, errorStatus, retryRead, loaded, stale, showActivity, activity, workBlockLive, activityClass,
     activityReserved, answerOnlyLive, showBackgroundWait, empty, prompt, greeted, blank,
@@ -945,8 +946,9 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
     renderRow={renderTurn}
   />, [ChatTimeline, timelineRows, timelineScope, state.conversationSource, rowMemories, header, footer, logLabel,
     onTimelineScroll, followed, readOpened, renderTurn]);
-  const jump = newMessages ? <button type="button" className="btn chat-new-messages chat-virtual-jump" onClick={() => scrollToBottom("reader")}>{t("New messages")} <ArrowDown aria-hidden="true" /></button>
-    : away && <button type="button" className="btn chat-new-messages chat-virtual-jump is-icon" aria-label={t("Jump to latest")} title={t("Jump to latest")} onClick={() => scrollToBottom("reader")}><ArrowDown aria-hidden="true" /></button>;
+  const jumpBase = "btn chat-new-messages chat-virtual-jump border-border-input hover:enabled:border-border-input z-[var(--z-popover)] bottom-[calc(var(--space-2)+var(--composer-over,0px))] left-1/2 min-h-[var(--control-h)] -translate-x-1/2 shadow-pop [&_svg]:w-[var(--icon-size)] [&_svg]:h-[var(--icon-size)] [@media(pointer:coarse)]:touch-manipulation";
+  const jump = newMessages ? <button type="button" className={jumpBase} onClick={() => scrollToBottom("reader")}>{t("New messages")} <ArrowDown aria-hidden="true" /></button>
+    : away && <button type="button" className={`${jumpBase} is-icon w-[var(--control-h)] p-0 justify-center rounded-pill [@media(pointer:coarse)]:w-[var(--touch-target)] [@media(pointer:coarse)]:min-h-[var(--touch-target)]`} aria-label={t("Jump to latest")} title={t("Jump to latest")} onClick={() => scrollToBottom("reader")}><ArrowDown aria-hidden="true" /></button>;
   return <ChatMarkdownImages paneId={paneId} cwd={cwd} connected={connected} onOpen={openMarkdownImage}><FileNameLookupContext.Provider value={fileNames}><ChatPaneContext.Provider value={paneId}><ChatHistoryContext.Provider value={historyId ?? ""}><ImageViewerContext.Provider value={openViewer}><ToolPathRootContext.Provider value={toolPathRoot(cwd)}>
     {/* a reader away from the end has not seen the answer a finish lands there: presented only at the end */}
     <div className="chat-frame" data-pane-content={active && visible && !covered && connected && !ended && loaded && error === null && !away && !newMessages

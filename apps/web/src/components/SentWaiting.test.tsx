@@ -53,7 +53,7 @@ describe("SentWaitingList", () => {
     const long: WaitingSend = { ...send, id: 2, text: Array.from({ length: 20 }, (_, index) => `Step ${index + 1}: run the flaky test again and keep its log`).join("\n") };
     const markup = render(at, [long, send]);
     expect(textWithoutTags(markup)).toBe(long.text + send.text);
-    expect(markup.match(/class="chat-bubble(?: [^"]*)?"/gu)).toEqual(['class="chat-bubble is-capped"', 'class="chat-bubble"']);
+    expect([...markup.matchAll(/class="chat-bubble(?:\s([^"]*))?"/gu)].map((match) => /\bis-capped\b/.test(match[1] ?? ""))).toEqual([true, false]);
   });
 
   test("says an unanswered send is not in the conversation, where the agent's error would be, and offers the terminal", () => {
@@ -76,7 +76,7 @@ describe("SentWaitingList", () => {
     const waiting = wrap(createElement(SentWaitingList, { sends: [{ ...send, text }] }));
     const turn: ConversationTurn = { role: "user", ts: null, parts: [{ kind: "text", text }] };
     const sent = wrap(createElement(Turn, { paneId: "p1", turn, rowKey: "turn:1", live: false, waiting: false, showThinking: false }));
-    const labels = (markup: string, kind: string) => [...markup.matchAll(new RegExp(`class="${kind}"[^>]*>([^<]*)<`, "gu"))].map((match) => match[1]);
+    const labels = (markup: string, kind: string) => [...markup.matchAll(new RegExp(`class="${kind}\\b[^"]*"[^>]*>([^<]*)<`, "gu"))].map((match) => match[1]);
     for (const kind of ["markdown-image-chip", "chat-user-image-number"]) expect(labels(sent, kind)).toEqual(labels(waiting, kind));
     expect(labels(sent, "markdown-image-chip")).toEqual(["[Image #1]", "[Image #2]", "[Image #3]"]);
   });
@@ -90,7 +90,7 @@ describe("SentWaitingList", () => {
     };
     const markup = draw(`${imageMention(shot)}why is @src/app.ts this wide?`);
     expect(markup).toMatch(/<img[^>]* src="blob:/u);
-    expect(markup).toContain('class="chat-user-image-number">[Image #1]<');
+    expect(markup).toMatch(/class="chat-user-image-number\b[^"]*">\[Image #1\]</u);
     expect(textWithoutTags(markup)).toBe("[Image #1][Image #1] why is @src/app.ts this wide?");
     const only = draw(imageMention(shot));
     expect(only).toContain("chat-user-image-number");
@@ -121,7 +121,7 @@ describe("mounted", () => {
   });
   const mount = (element: ReturnType<typeof createElement>, settings = true) =>
     page.render(settings ? createElement(SettingsProvider, { children: element }) : element);
-  const clocks = (): number => page.container.querySelectorAll('[class="chat-sent-late"]').length;
+  const clocks = (): number => page.container.querySelectorAll(".chat-sent-late").length;
 
   test("brings the clock in at five seconds, on its own timer", async () => {
     await mount(createElement(SentWaitingList, { sends: [send] }));
@@ -150,7 +150,7 @@ describe("mounted", () => {
       act(() => { jest.advanceTimersByTime(1); observeWaitingClock(key, new Date().toISOString(), 0, Date.now()); settleWaitingSends(key, [], Date.now(), true); });
       await act(async () => { await Promise.resolve(); });
       expect(currentWaitingSends(key).map((item) => item.unanswered)).toEqual([true]);
-      expect(page.container.querySelectorAll('[class="chat-unanswered-note"]')).toHaveLength(1);
+      expect(page.container.querySelectorAll(".chat-unanswered-note")).toHaveLength(1);
       await act(async () => { page.one('[aria-label="Dismiss"]').click(); });
       expect(currentWaitingSends(key)).toEqual([]);
     } finally { act(() => { forgetWaitingSends(key); }); }

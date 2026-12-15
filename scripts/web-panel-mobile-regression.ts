@@ -63,7 +63,7 @@ try {
   const js = bundle.outputs.find((output) => output.path.endsWith(".js"));
   assert.ok(js, "fixture bundle contains JavaScript");
   const css = await buildFixtureCss({
-    files: ["apps/web/src/components/WebPanel.tsx"],
+    files: ["apps/web/src/components/WebPanel.tsx", "apps/web/src/components/FileViewer.tsx", "apps/web/src/components/chatClasses.ts"],
     legacyCssFiles: ["apps/web/src/styles.css", "apps/web/src/components/FileViewer.css", "apps/web/src/components/ChatView.css"],
   });
   const script = await js.text();

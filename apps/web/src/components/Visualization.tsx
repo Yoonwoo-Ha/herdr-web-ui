@@ -2,7 +2,6 @@ import { useContext, useId } from "react";
 import { visualizationName, visualizationTitle, type VisualizationReference } from "../../../../packages/protocol/visualization.ts";
 import { OpenFileContext } from "../lib/filePaths.ts";
 import { useT } from "../lib/i18n.ts";
-import "./Visualization.css";
 
 /**
  * A Codex visualization reference in a chat answer: a card with the file's own name, the reference's title under
@@ -18,13 +17,13 @@ export function Visualization({ path, title }: VisualizationReference) {
   const open = useContext(OpenFileContext);
   const name = visualizationName(path), second = visualizationTitle({ path, title });
   const named = useId();
-  return <div className="markdown-visualization">
-    <div className="markdown-visualization-text">
-      <span id={named} className="markdown-visualization-name">{name}</span>
+  return <div className="markdown-visualization flex items-center justify-between gap-[var(--space-3)] min-w-0 max-w-full my-[var(--space-4)]">
+    <div className="markdown-visualization-text flex flex-col gap-[var(--space-1)] min-w-0">
+      <span id={named} className="markdown-visualization-name wrap-anywhere">{name}</span>
       {/* the hidden break is for a copy alone: the rich text of a selection (lib/markdownClipboard.ts) keeps no
           line for a span, so the name and the title would run together there; the page draws them as two rows */}
-      {second !== null && <><br hidden /><span className="markdown-visualization-title">{second}</span></>}
+      {second !== null && <><br hidden /><span className="markdown-visualization-title text-text-dim text-sm wrap-anywhere">{second}</span></>}
     </div>
-    {open && <button type="button" className="btn btn-ghost" aria-describedby={named} onClick={() => open(path)}>{t("Open preview")}</button>}
+    {open && <button type="button" className="btn btn-ghost flex-none select-none" aria-describedby={named} onClick={() => open(path)}>{t("Open preview")}</button>}
   </div>;
 }

@@ -1,3 +1,4 @@
+import "../apps/web/src/tailwind.css";
 import "../apps/web/src/styles.css";
 import { Profiler, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";

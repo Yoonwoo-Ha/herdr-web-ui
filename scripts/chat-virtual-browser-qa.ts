@@ -7,6 +7,7 @@ import { chromium, type Locator, type Page } from "playwright-core";
 import type { ConversationTurn } from "../packages/protocol/protocol.ts";
 import type {} from "./chat-virtual-fixture.tsx";
 import { appContext } from "./app-context.ts";
+import { applyFixtureTailwindToCss, skipTailwindCssPlugin } from "./fixture-css.ts";
 import { partUnits } from "./script-parts.ts";
 
 const root = mkdtempSync(join(tmpdir(), "herdr-chat-virtual-"));
@@ -227,8 +228,10 @@ try {
   const build = await Bun.build({
     entrypoints: ["scripts/chat-virtual-fixture.tsx"], outdir: root, target: "browser",
     define: { "process.env.NODE_ENV": '"development"' },
+    plugins: [skipTailwindCssPlugin],
   });
   assert.ok(build.success, String(build.logs));
+  await applyFixtureTailwindToCss(join(root, "chat-virtual-fixture.css"), ["scripts/chat-virtual-fixture.tsx"]);
   server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
     const url = new URL(request.url);
     if (url.pathname.endsWith("/pane/conversation/tool-output")) { wholeReads++; return new Response(WHOLE_OUTPUT); }

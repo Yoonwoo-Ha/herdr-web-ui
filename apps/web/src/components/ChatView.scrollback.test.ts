@@ -31,7 +31,7 @@ describe("terminal scrollback snapshot", () => {
   it("shows every raw line once, with one copy control and no inferred assistant turns", () => {
     const html = render(raw);
     expect(html).toContain(raw);
-    expect(html.match(/class="chat-terminal-snapshot"/g)).toHaveLength(1);
+    expect(html.match(/class="chat-terminal-snapshot(?:\s|")/g)).toHaveLength(1);
     expect(html.match(/aria-label="Copy as plain text"/g)).toHaveLength(1);
     expect(html).not.toContain("chat-turn-agent");
     expect(html).not.toContain("Copy as markdown");
@@ -41,7 +41,7 @@ describe("terminal scrollback snapshot", () => {
     const html = render(raw, [outcome]);
     expect(html).toContain('data-outcome-state="accepted"');
     expect(html).not.toContain("chat-turn-sent");
-    expect(html).toContain('<span class="chat-outcome-command" title="Thought TPS Todo are my words">Thought TPS Todo are my words</span>');
+    expect(html).toMatch(/<span class="chat-outcome-command[^"]*" title="Thought TPS Todo are my words">Thought TPS Todo are my words<\/span>/);
   });
 
   it("names each chip's command, so two sends shown in the snapshot stay apart", () => {
@@ -49,15 +49,15 @@ describe("terminal scrollback snapshot", () => {
       { ...outcome, id: "ls", text: "ls" },
       { ...outcome, id: "pwd", text: "pwd", state: "unknown" },
     ]);
-    expect(html).toContain('<span class="chat-outcome-command" title="ls">ls</span>');
-    expect(html).toContain('<span class="chat-outcome-command" title="pwd">pwd</span>');
+    expect(html).toMatch(/<span class="chat-outcome-command[^"]*" title="ls">ls<\/span>/);
+    expect(html).toMatch(/<span class="chat-outcome-command[^"]*" title="pwd">pwd<\/span>/);
   });
 
   it("labels an unmatched send's status with its command, without adding a provisional bubble", () => {
     const html = render(raw, [{ ...outcome, text: "an unmatched command", state: "unknown" }]);
     expect(html).toContain('data-outcome-state="unknown"');
     expect(html).not.toContain("chat-turn-sent");
-    expect(html).toContain('<span class="chat-outcome-command" title="an unmatched command">an unmatched command</span>');
+    expect(html).toMatch(/<span class="chat-outcome-command[^"]*" title="an unmatched command">an unmatched command<\/span>/);
   });
 
   it("names a shell command by its line, not by a path or variable in it", () => {
@@ -66,9 +66,9 @@ describe("terminal scrollback snapshot", () => {
       { ...outcome, id: "ls", text: "ls /var/log" },
       { ...outcome, id: "echo", text: "echo $HOME" },
     ]);
-    expect(html).toContain('<span class="chat-outcome-command" title="cd /var/log">cd /var/log</span>');
-    expect(html).toContain('<span class="chat-outcome-command" title="ls /var/log">ls /var/log</span>');
-    expect(html).toContain('<span class="chat-outcome-command" title="echo $HOME">echo $HOME</span>');
+    expect(html).toMatch(/<span class="chat-outcome-command[^"]*" title="cd \/var\/log">cd \/var\/log<\/span>/);
+    expect(html).toMatch(/<span class="chat-outcome-command[^"]*" title="ls \/var\/log">ls \/var\/log<\/span>/);
+    expect(html).toMatch(/<span class="chat-outcome-command[^"]*" title="echo \$HOME">echo \$HOME<\/span>/);
   });
 
   it("takes a multi-line result as shown despite trailing spaces", () => {
@@ -82,7 +82,7 @@ describe("terminal scrollback snapshot", () => {
     const html = render("$ make tools\nbuild ok, 3 warnings\n", [
       { ...outcome, id: "ls", text: "ls", state: "result-observed", evidence: [{ kind: "recognized-result", at: outcome.created_at }], result_text: "ok" },
     ]);
-    expect(html).toContain('<span class="chat-outcome-command" title="ls">ls</span>');
+    expect(html).toMatch(/<span class="chat-outcome-command[^"]*" title="ls">ls<\/span>/);
     expect(html).toContain("chat-outcome-result");
   });
 

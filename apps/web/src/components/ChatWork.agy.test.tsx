@@ -146,9 +146,9 @@ describe("Antigravity tool inputs and media thumbnails in ChatWork", () => {
     expect(collapsedImg?.getAttribute("src")).toContain(encodeURIComponent(ref));
     // the tile keeps a picture's place until the picture arrives
     const tile = strip!.querySelector<HTMLButtonElement>(".work-image")!;
-    expect(tile.className).toBe("work-image is-loading");
+    expect(tile.classList.contains("is-loading")).toBe(true);
     await act(async () => { Reflect.apply(collapsedImg!.dispatchEvent, collapsedImg, [new page.window.Event("load")]); });
-    expect(tile.className).toBe("work-image");
+    expect(tile.classList.contains("is-loading")).toBe(false);
     await act(async () => { tile.click(); });
     expect(openedImages).toHaveLength(1);
     expect(openedImages[0]![1]).toBe(0);
@@ -187,5 +187,47 @@ describe("Antigravity tool inputs and media thumbnails in ChatWork", () => {
 
   it("keeps two or more pictures past the strip's four behind a +N tile", async () => {
     expect(await stripOf(6)).toEqual({ count: "many", pictures: 4, more: "+2" });
+  });
+
+  it("keeps long OMP edit scripts unwrapped and multi-image tool placeholders at half width", async () => {
+    const turn: ConversationTurn = {
+      role: "assistant",
+      ts: null,
+      parts: [
+        { kind: "tool", name: "edit", summary: "edit", input: JSON.stringify({ input: "+added line\n-removed line" }), output: "" },
+        {
+          kind: "tool", name: "read_file", summary: "/repo/shots", input: JSON.stringify({ Path: "/repo/shots" }), output: "",
+          images: [
+            { media_type: "image/png", ref: "agy-media:3:0:0123456789abcdef" },
+            { media_type: "image/png", ref: "agy-media:3:1:0123456789abcdef" },
+          ],
+        },
+        {
+          kind: "tool", name: "read_file", summary: "/repo/one.png", input: JSON.stringify({ Path: "/repo/one.png" }), output: "",
+          images: [{ media_type: "image/png", ref: "agy-media:4:0:0123456789abcdef" }],
+        },
+      ],
+    };
+    await page.render(<SettingsProvider><Turn {...turnProps(turn)} /></SettingsProvider>);
+    const groupToggle = page.container.querySelector<HTMLButtonElement>(".work-block-summary")!;
+    await act(async () => { groupToggle.click(); });
+    for (const rowToggle of [...page.container.querySelectorAll<HTMLButtonElement>(".work-row-head")]) {
+      await act(async () => { rowToggle.click(); });
+    }
+    const diffPre = page.container.querySelector<HTMLPreElement>("pre.chat-tool-io.chat-diff");
+    expect(diffPre).not.toBeNull();
+    expect(diffPre!.classList.contains("whitespace-pre")).toBe(true);
+    expect(diffPre!.classList.contains("whitespace-pre-wrap")).toBe(false);
+
+    const galleries = [...page.container.querySelectorAll<HTMLElement>(".chat-tool-images")];
+    expect(galleries).toHaveLength(2);
+    const multiThumbs = [...galleries[0]!.querySelectorAll<HTMLButtonElement>(".chat-user-image")];
+    expect(multiThumbs).toHaveLength(2);
+    for (const thumb of multiThumbs) {
+      expect(thumb.classList.contains("[&:has(>.image-slot.is-loading,>.image-slot.is-failed)]:w-[calc((100%-var(--space-2))/2)]")).toBe(true);
+      expect(thumb.classList.contains("[&:has(>.image-slot.is-loading,>.image-slot.is-failed)]:w-full")).toBe(false);
+    }
+    const singleThumb = galleries[1]!.querySelector<HTMLButtonElement>(".chat-user-image")!;
+    expect(singleThumb.classList.contains("[&:has(>.image-slot.is-loading,>.image-slot.is-failed)]:w-full")).toBe(true);
   });
 });

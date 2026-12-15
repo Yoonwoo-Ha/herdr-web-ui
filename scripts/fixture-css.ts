@@ -5,7 +5,7 @@
  * same `@layer theme, base, legacy, components, utilities;` order, custom variants and Ovis theme
  * tokens as the production Vite build.
  */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compile } from "tailwindcss";
@@ -179,4 +179,29 @@ export async function buildFixtureCss(options: FixtureCssOptions): Promise<strin
     parts.push(isUnlayeredLegacyFile(abs) ? css : wrapLegacyCss(css));
   }
   return parts.join("\n");
+}
+
+/** Bun.build plugin that strips `tailwind.css` imports so Bun does not choke on Tailwind v4 at-rules. */
+export const skipTailwindCssPlugin = {
+  name: "ovis-skip-tailwind-css",
+  setup(build: { onLoad(options: { filter: RegExp }, callback: () => { contents: string; loader: "css" }): void }) {
+    build.onLoad({ filter: /tailwind\.css$/ }, () => ({ contents: "", loader: "css" }));
+  },
+};
+
+function webComponentSourceFiles(): string[] {
+  const dir = join(REPO, "apps", "web", "src", "components");
+  return (readdirSync(dir, { recursive: true }) as string[])
+    .filter((file) => /\.(?:ts|tsx)$/.test(file) && !/\.test\./.test(file))
+    .map((file) => join(dir, file));
+}
+
+/**
+ * Wraps a Bun.build-emitted fixture stylesheet in `@layer legacy` and prepends compiled Tailwind
+ * v4 utilities for all web components, matching the cascade produced by `apps/web/vite.config.ts`.
+ */
+export async function applyFixtureTailwindToCss(cssPath: string, extraFiles: readonly string[] = []): Promise<void> {
+  const legacyCss = readFileSync(cssPath, "utf8");
+  const tailwindCss = await compileFixtureTailwind({ files: [...webComponentSourceFiles(), ...extraFiles] });
+  writeFileSync(cssPath, `${tailwindCss}\n${wrapLegacyCss(legacyCss)}`);
 }

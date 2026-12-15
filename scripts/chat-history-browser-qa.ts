@@ -9,6 +9,7 @@ import type { HerdrUiConfig } from "../packages/protocol/protocol.ts";
 import type {} from "./chat-history-fixture.tsx";
 import { parseAgyTranscript } from "../apps/host/agents/agy/agy.ts";
 import { chromePath } from "./chrome-path.ts";
+import { applyFixtureTailwindToCss, skipTailwindCssPlugin } from "./fixture-css.ts";
 
 const root = mkdtempSync(join(tmpdir(), "herdr-history-browser-"));
 let server: ReturnType<typeof Bun.serve> | undefined;
@@ -27,8 +28,9 @@ function nextRoute(name: string): Promise<void> {
 }
 try {
   // the app's own xterm, as Vite aliases it: the patched source, not the package's minified build
-  const build = await Bun.build({ entrypoints: ["scripts/chat-history-fixture.tsx"], outdir: root, target: "browser", define: { "process.env.NODE_ENV": '"development"' } });
+  const build = await Bun.build({ entrypoints: ["scripts/chat-history-fixture.tsx"], outdir: root, target: "browser", define: { "process.env.NODE_ENV": '"development"' }, plugins: [skipTailwindCssPlugin] });
   assert.ok(build.success, String(build.logs));
+  await applyFixtureTailwindToCss(join(root, "chat-history-fixture.css"), ["scripts/chat-history-fixture.tsx"]);
   server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch(request) {
     const path = new URL(request.url).pathname;
     if (path === "/ws") return new Response(null, { status: 404 });

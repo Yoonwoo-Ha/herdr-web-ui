@@ -62,15 +62,21 @@ const render = (parts: ConversationPart[], state: { live: boolean; waiting?: boo
 };
 
 const titles = (html: string) => [...html.matchAll(/class="work-block-title-text">([^<]*)</g)].map((match) => match[1]);
-const expanded = (html: string) => [...html.matchAll(/class="work-block-head" aria-expanded="(true|false)"/g)].map((match) => match[1] === "true");
-const thoughtsOpen = (html: string) => [...html.matchAll(/class="work-row work-row-thinking"><button type="button" class="work-row-head" aria-expanded="(true|false)"/g)].map((match) => match[1] === "true");
+const expanded = (html: string) => [...html.matchAll(/class="work-block-head[^"]*" aria-expanded="(true|false)"/g)].map((match) => match[1] === "true");
+const thoughtsOpen = (html: string) => [...html.matchAll(/class="work-row work-row-thinking[^"]*"><button type="button" class="work-row-head[^"]*" aria-expanded="(true|false)"/g)].map((match) => match[1] === "true");
 const reasoning: ConversationPart = { kind: "thinking", text: "Weighing it." };
 
 describe("a bash-mode command", () => {
   it("shows the command, then what it printed, and the output of a failed one as an error", () => {
     const html = render([{ kind: "shell", command: "ls missing", stdout: "", stderr: "ls: missing: No such file or directory" }], { live: false }, "user");
     expect(html).toContain('<code>ls missing</code>');
-    expect(html).toContain('<pre class="chat-tool-io chat-shell-stderr">ls: missing: No such file or directory</pre>');
+    const stderrMatch = /<pre class="([^"]*)">ls: missing: No such file or directory<\/pre>/.exec(html);
+    expect(stderrMatch).not.toBeNull();
+    const stderrClasses = (stderrMatch?.[1] ?? "").split(/\s+/);
+    expect(stderrClasses).toContain("chat-tool-io");
+    expect(stderrClasses).toContain("chat-shell-stderr");
+    expect(stderrClasses).toContain("text-status-blocked");
+    expect(stderrClasses).not.toContain("text-text");
     expect(render([{ kind: "shell", command: "true" }], { live: false }, "user")).not.toContain("<pre");
     expect(render([{ kind: "shell", command: "true", stdout: "", stderr: "" }], { live: false }, "user")).not.toContain("<pre");
   });
@@ -116,11 +122,11 @@ describe("an agent turn's work blocks", () => {
     const id = "mcp__claude_ai_HomeAssistant__get_entity_state";
     const part: ConversationPart = { kind: "tool", name: id, summary: "light.kitchen", input: JSON.stringify({ entity_id: "light.kitchen" }), output: "on" };
     const html = render([part], { live: true });
-    expect(html).toContain('<span class="work-row-name">HomeAssistant get_entity_state</span>');
+    expect(html).toMatch(/<span class="work-row-name[^"]*">HomeAssistant get_entity_state<\/span>/);
     expect(html).toContain(`title="${id} · light.kitchen"`);
     expect(html).not.toContain(`>${id}<`);
     const memory: ChatRowMemory = { toggles: new Map([["tool:0", true]]), outputs: new Map(), runs: new Map(), dormant: new Map() };
-    expect(render([part], { live: true }, "assistant", {}, memory)).toContain(`<p class="work-row-tool">${id}</p>`);
+    expect(render([part], { live: true }, "assistant", {}, memory)).toMatch(new RegExp(`<p class="work-row-tool[^"]*">${id}</p>`));
   });
 
   it("keeps one block for tools followed by the answer", () => {
@@ -159,9 +165,9 @@ describe("the folds Settings → Chat starts a turn with", () => {
 
 describe("Compaction and failed requests (#901)", () => {
   const failed = (error: string): ConversationPart => ({ kind: "text", text: `Error: ${error}`, failed: true });
-  const rows = (html: string) => [...html.matchAll(/class="chat-skill(?: is-error)? chat-failed-requests"(?: open="")?><summary>.*?<span class="chat-skill-name">([^<]*)</g)].map((match) => match[1]);
-  const opened = (html: string) => [...html.matchAll(/class="chat-skill(?: is-error)? chat-failed-requests"( open="")?>/g)].map((match) => match[1] !== undefined);
-  const alerting = (html: string) => [...html.matchAll(/class="chat-skill( is-error)? chat-failed-requests"/g)].map((match) => match[1] !== undefined);
+  const rows = (html: string) => [...html.matchAll(/class="chat-skill(?: is-error)? chat-failed-requests[^"]*"(?: open="")?><summary[^>]*>.*?<span class="chat-skill-name[^"]*">([^<]*)</g)].map((match) => match[1]);
+  const opened = (html: string) => [...html.matchAll(/class="chat-skill(?: is-error)? chat-failed-requests[^"]*"( open="")?>/g)].map((match) => match[1] !== undefined);
+  const alerting = (html: string) => [...html.matchAll(/class="chat-skill( is-error)? chat-failed-requests/g)].map((match) => match[1] !== undefined);
 
   it("draws each failed request as its error line while off, as before", () => {
     const html = render([failed("503 overloaded"), failed("Connection error."), text("hello")], { live: false });
@@ -192,7 +198,7 @@ describe("Compaction and failed requests (#901)", () => {
 
   it("names the token counts a compaction recorded only while on", () => {
     const card: ConversationPart = { kind: "compact", text: "folded", tokens_before: 761969, tokens_saved: 493241 };
-    const summary = (html: string) => html.match(/<summary>(.*?)<\/summary>/)?.[1] ?? "";
+    const summary = (html: string) => html.match(/<summary[^>]*>(.*?)<\/summary>/)?.[1] ?? "";
     expect(summary(render([card], { live: false }, "user", { requestDetails: true }))).toContain("Conversation compacted · 762k tokens before · 493k tokens saved");
     expect(summary(render([card], { live: false }, "user"))).not.toContain("tokens");
     expect(summary(render([{ kind: "compact", text: "folded" }], { live: false }, "user", { requestDetails: true }))).not.toContain("tokens");
@@ -248,7 +254,7 @@ describe("a run of todo updates, opened", () => {
       if (languages) Object.defineProperty(navigator, "languages", languages);
       else Reflect.deleteProperty(navigator, "languages");
     }
-    expect([...html.matchAll(/class="todo-item is-([a-z_]+)"/g)].map((match) => match[1])).toEqual(["completed", "in_progress", "dropped"]);
+    expect([...html.matchAll(/class="todo-item is-([a-z_]+)\b/g)].map((match) => match[1])).toEqual(["completed", "in_progress", "dropped"]);
   });
 });
 
@@ -265,10 +271,10 @@ describe("an agent turn's folded work, drawn again", () => {
   const draw = async (parts: ConversationPart[], folds: Folds = {}) => {
     await page.render(view(parts, folds));
   };
-  const heads = () => [...page.container.querySelectorAll<HTMLButtonElement>('button[class="work-block-head"]')];
+  const heads = () => [...page.container.querySelectorAll<HTMLButtonElement>("button.work-block-head")];
   const opened = () => heads().map((node) => node.getAttribute("aria-expanded"));
   const toggle = async (index: number) => { await act(async () => { heads()[index]!.click(); }); };
-  const thoughts = () => [...page.container.querySelectorAll<HTMLButtonElement>('div[class="work-row work-row-thinking"] button')];
+  const thoughts = () => [...page.container.querySelectorAll<HTMLButtonElement>("div.work-row.work-row-thinking button")];
   const thoughtOpened = () => thoughts().map((node) => node.getAttribute("aria-expanded"));
   const remount = async (parts: ConversationPart[], folds: Folds = {}) => {
     await page.render(null);
@@ -425,9 +431,9 @@ describe("an agent turn's folded work, drawn again", () => {
 describe("a user message's images", () => {
   const shot = "/work/My App/.ovis/paste-20261202-080000-0a1b2c3d.png";
   const other = "/work/.ovis/shot-20261202-080100-0a1b2c3e.png";
-  const chips = (html: string) => [...html.matchAll(/class="markdown-image-chip"[^>]*>([^<]*)</g)].map((match) => match[1]);
-  const numbers = (html: string) => [...html.matchAll(/class="chat-user-image-number"[^>]*>([^<]*)</g)].map((match) => match[1]);
-  const bubble = (html: string) => (/class="chat-bubble-body">(.*?)<\/div><\/div>/s.exec(html)?.[1] ?? "").replace(/<[^>]*>/g, "");
+  const chips = (html: string) => [...html.matchAll(/class="markdown-image-chip[^"]*"[^>]*>([^<]*)</g)].map((match) => match[1]);
+  const numbers = (html: string) => [...html.matchAll(/class="chat-user-image-number[^"]*"[^>]*>([^<]*)</g)].map((match) => match[1]);
+  const bubble = (html: string) => (/class="chat-bubble-body[^"]*">(.*?)<\/div><\/div>/s.exec(html)?.[1] ?? "").replace(/<[^>]*>/g, "");
 
   it("draws each image the words name as a numbered chip in its place, its thumbnail numbered the same, other paths as typed", () => {
     const html = render([text(`${imageMention(shot)}why does this differ from ${imageMention(other)}in @src/app.ts?`)], { live: false }, "user");
@@ -669,8 +675,8 @@ describe("turn changed-files summary and patch stats", () => {
     const part: ConversationPart = { kind: "tool", name: "apply_patch", summary: "apps/web/src/x.ts", input: patch, output: "" };
     const memory: ChatRowMemory = { toggles: new Map([["tool:0", true]]), outputs: new Map(), runs: new Map(), dormant: new Map() };
     const html = render([part], { live: true }, "assistant", {}, memory);
-    expect(html).toContain('<span class="diffstat-add">+3</span>');
-    expect(html).toContain('<span class="diffstat-del">-3</span>');
+    expect(html).toMatch(/<span class="diffstat-add[^"]*">\+3<\/span>/);
+    expect(html).toMatch(/<span class="diffstat-del[^"]*">-3<\/span>/);
   });
 
   it("keeps .chat-turn-files-head at var(--touch-target) on coarse pointers", () => {

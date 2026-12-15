@@ -2,6 +2,7 @@ import { layoutScroll } from "../lib/layoutScroll.ts";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SquareTerminal } from "lucide-react";
 import { CopyButton, type OutcomeActions, OutcomeChip, OutcomeRow, Turn } from "./ChatTurn.tsx";
+import { CHAT_COPY_ERROR_CLS, CHAT_META_BTN_CLS, CHAT_OUTCOME_ACTION_CLS } from "./chatClasses.ts";
 import { useMachineApi } from "../lib/machineContext.tsx";
 import type { TranscriptMessage } from "../lib/transcript.ts";
 import type { SkillMatcher } from "../lib/skillMentions.ts";
@@ -16,11 +17,11 @@ export function FailureLine({ action, failure, onRetry }: { action: string; fail
   const t = useT();
   const slow = failure.kind === "slow";
   const line = slow ? t("The PC isn't responding") : failure.cause === null ? action : `${action} · ${failure.cause}`;
-  return <div className="chat-inline-error chat-failure" role="alert">
-    <span className="chat-failure-line">{line}</span>
+  return <div className="chat-inline-error chat-failure flex flex-wrap items-center gap-x-[var(--space-3)] gap-y-[var(--space-1)] m-0 text-xs" role="alert">
+    <span className="chat-failure-line min-w-0 wrap-anywhere">{line}</span>
     {offersRetry(failure) && <button type="button" className="btn chat-failure-retry" onClick={onRetry}>{t("Try again")}</button>}
-    {(failure.advice !== null || failure.detail !== null) && <details className="chat-failure-details">
-      <summary>{t("Details")}</summary>
+    {(failure.advice !== null || failure.detail !== null) && <details className="chat-failure-details basis-full text-text-dim [&>p]:mt-[var(--space-1)] [&>p]:mb-0 [&>code]:block [&>code]:mt-[var(--space-1)]">
+      <summary className="relative inline-block cursor-pointer min-w-[var(--pointer-target)] py-[calc((var(--pointer-target)-1lh)/2)] my-[calc((1lh-var(--pointer-target))/2)] [@media(pointer:coarse)]:min-w-[var(--touch-target)] [@media(pointer:coarse)]:py-[calc((var(--touch-target)-1lh)/2)] [@media(pointer:coarse)]:my-[calc((1lh-var(--touch-target))/2)] [@media(pointer:coarse)]:touch-manipulation">{t("Details")}</summary>
       {failure.advice !== null && <p>{failure.advice}</p>}
       {failure.detail !== null && <code>{failure.detail}</code>}
     </details>}
@@ -73,7 +74,7 @@ function UnavailableReason({ agent, reason, onOpenTerminal }: { agent: string; r
   })();
   return <p className="chat-inline-state chat-unavailable-reason" role="status">
     {words}
-    {onOpenTerminal && <> <button type="button" className="chat-outcome-action" onClick={onOpenTerminal}>{t("Open Terminal")}</button></>}
+    {onOpenTerminal && <> <button type="button" className={CHAT_OUTCOME_ACTION_CLS} onClick={onOpenTerminal}>{t("Open Terminal")}</button></>}
   </p>;
 }
 
@@ -107,12 +108,12 @@ function TerminalSnapshot({ text }: { text: string }) {
     const view = section.current?.closest<HTMLElement>(".chat-view");
     if (view) layoutScroll(view, () => { view.scrollTop = view.scrollHeight; });
   }, [pinned]);
-  return <section ref={section} className="chat-terminal-snapshot" aria-label={t("Terminal")} data-newer-read={shown !== text ? "" : undefined}>
-    <div className="chat-terminal-snapshot-head"><span><SquareTerminal aria-hidden="true" />{t("Terminal")}</span>
-      <CopyButton className="chat-meta-btn" text={shown} label={t("Copy as plain text")} onResult={(ok) => setCopyFailed(!ok)}><span>{t("Copy")}</span></CopyButton>
+  return <section ref={section} className="chat-terminal-snapshot min-w-0 w-full text-text" aria-label={t("Terminal")} data-newer-read={shown !== text ? "" : undefined}>
+    <div className="chat-terminal-snapshot-head flex flex-wrap items-center justify-between gap-[var(--space-2)] text-text-dim text-xs [&>span]:flex [&>span]:items-center [&>span]:gap-[var(--space-2)] [&_svg]:w-[var(--fs-sm)] [&_svg]:h-[var(--fs-sm)]"><span><SquareTerminal aria-hidden="true" />{t("Terminal")}</span>
+      <CopyButton className={CHAT_META_BTN_CLS} text={shown} label={t("Copy as plain text")} onResult={(ok) => setCopyFailed(!ok)}><span>{t("Copy")}</span></CopyButton>
     </div>
-    <pre>{shown}</pre>
-    {copyFailed && <p className="chat-copy-error" role="alert">{t("Couldn't copy. Select the text and copy it manually.")}</p>}
+    <pre className="min-w-0 max-w-full mt-[var(--space-2)] mb-0 font-mono text-[length:var(--chat-fs-sm)] whitespace-pre-wrap wrap-anywhere">{shown}</pre>
+    {copyFailed && <p className={CHAT_COPY_ERROR_CLS} role="alert">{t("Couldn't copy. Select the text and copy it manually.")}</p>}
   </section>;
 }
 
@@ -143,9 +144,9 @@ function TerminalFallback({ paneId, visible, explained = false }: { paneId: stri
     void read();
     return () => { cancelled = true; window.clearTimeout(timer); };
   }, [paneId, open, visible, fetchPaneTranscript, retryKey]);
-  return <details className="chat-terminal-fallback" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+  return <details className="chat-terminal-fallback text-text-dim text-sm [&_pre]:whitespace-pre-wrap [&_pre]:wrap-anywhere" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
     {/* a snapshot of the terminal's last lines, read again every few seconds: not the live terminal the header's Terminal opens */}
-    <summary>{explained ? t("Show a terminal output preview") : t("Conversation unavailable — show a terminal output preview")}</summary>
+    <summary className="py-[calc((var(--pointer-target)-1lh)/2)] [@media(pointer:coarse)]:py-[calc((var(--touch-target)-1lh)/2)] [@media(pointer:coarse)]:touch-manipulation cursor-pointer">{explained ? t("Show a terminal output preview") : t("Conversation unavailable — show a terminal output preview")}</summary>
     {text !== null && <TerminalSnapshot text={text} />}
     {text === null && error === null && <p className="chat-inline-state" role="status">{t("Loading…")}</p>}
     {error !== null && <FailureLine action={t("Couldn't load the terminal output")} failure={error} onRetry={() => setRetryKey((key) => key + 1)} />}

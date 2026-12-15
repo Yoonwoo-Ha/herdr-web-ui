@@ -52,7 +52,7 @@ test("a reference's card asks the PC for nothing and draws no frame; Open previe
   expect(buttons().map(children)).toEqual([["Open preview"]]);
   const described = buttons()[0]!.getAttribute("aria-describedby");
   expect([...page.container.querySelectorAll("[id]")].filter((node) => node.id === described).map(children)).toEqual([["before after.html"]]);
-  const row = page.one('[class="markdown-visualization-text"]');
+  const row = page.one(".markdown-visualization-text");
   const elements = new Set<Node>([...row.children].filter((child) => child.hasAttribute("hidden")));
   expect([...row.childNodes].map((child) => child.nodeType === 3 ? child.textContent : `${child.nodeName.toLowerCase()}${elements.has(child) ? "[hidden]" : ""}`)).toEqual(["span", "br[hidden]", "span"]);
   expect(asked).toEqual([]);
@@ -78,8 +78,8 @@ test("the card shows the file's own name, never the reference's title in its pla
   // a title that pretends to be another file, and a name with a right-to-left override in it
   const path = "/w/report\u202Efdp.html", title = "\u202Einvoice.pdf";
   await page.render(createElement(SettingsProvider, { children: createElement(OpenFileContext.Provider, { value: () => {}, children: createElement(Visualization, { path, title }) }) }));
-  const name = page.one('[class="markdown-visualization-name"]');
-  const second = page.one('[class="markdown-visualization-title"]');
+  const name = page.one(".markdown-visualization-name");
+  const second = page.one(".markdown-visualization-title");
   expect(children(name)).toEqual(["reportfdp.html"]);
   expect(children(second)).toEqual(["invoice.pdf"]);
 });

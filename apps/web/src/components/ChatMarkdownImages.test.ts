@@ -112,8 +112,8 @@ it("keeps transport byte failures out of inline viewer controls and retries them
 
   expect(nestedControls.length).toBeGreaterThan(0);
   expect(nestedControls.every((count) => count === 0)).toBe(true);
-  expect(buttons().filter((node) => node.className === "markdown-image-open")).toHaveLength(0);
-  const file = buttons().find((node) => node.className === "markdown-file")!;
+  expect(buttons().filter((node) => node.classList.contains("markdown-image-open") && !node.classList.contains("is-standalone"))).toHaveLength(0);
+  const file = buttons().find((node) => node.classList.contains("markdown-file"))!;
   expect(file.querySelectorAll("button")).toHaveLength(0);
   await act(async () => { file.click(); });
   expect(files).toEqual(["./inline.png"]);
@@ -140,7 +140,7 @@ it("keeps transport byte failures out of inline viewer controls and retries them
   await render(true);
   expect(requests).toHaveLength(6);
   await answer(5, { error: { message: "busy" } }, 503);
-  const retry = buttons().find((node) => node.className === "btn markdown-image-retry")!;
+  const retry = buttons().find((node) => node.classList.contains("markdown-image-retry"))!;
   await act(async () => { retry.click(); });
   await answer(6, info("/project/slot.png"));
   expect(bytes).toHaveLength(6);
@@ -282,7 +282,7 @@ it("renders only the file action when an inline image fails decoding", async () 
   await act(async () => { imageEvent(images()[0]!, "error"); });
 
   expect(buttons()).toHaveLength(1);
-  expect(buttons()[0]!.className).toBe("markdown-file");
+  expect(buttons()[0]!.classList.contains("markdown-file")).toBe(true);
   await act(async () => { buttons()[0]!.click(); });
   expect(files).toEqual(["./broken.png"]);
   expect(opened).toEqual([]);
