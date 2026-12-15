@@ -1035,6 +1035,15 @@ the row saves one only after **Save anyway**, and from then on that key no longe
 Bindings are saved in this browser, and **Reset shortcuts** restores the defaults. Other
 combinations can still be taken by your browser, OS or extensions.
 
+**Previous agent** and **Next agent** have no default key either. They step through the agents in
+the Agents list's order (working and waiting agents, and resting ones when their fold is open)
+across workspaces and PCs, and round at the ends; a folded or offline row, or one whose tab is zoomed
+onto another pane, is passed over. From a
+pane that is no agent (a shell) they go to the first or the last. With no Agents list shown
+(**Workspaces** alone, **Agents** list hidden in Settings, or the list folded) they follow pinned
+agents first and then herdr's order. While you keep stepping, a finished agent that turns idle
+keeps its place in the tour until you pick another row or change the list's sort, grouping or filter.
+
 **Settings → Shortcuts → Use herdr's prefix keys** (off by default) brings herdr's own prefix
 keys to the app: it reads `[keys]` in herdr's `config.toml` on the PC serving the page, and after
 herdr's prefix (`ctrl+b` unless the config sets another), a key herdr binds to a tab, split, zoom,

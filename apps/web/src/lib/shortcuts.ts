@@ -37,6 +37,8 @@ export const SHORTCUTS = [
   { id: "next-tab", label: "Next tab", keys: ["Mod", "Shift", "]"] },
   { id: "previous-workspace", label: "Previous workspace", keys: [] },
   { id: "next-workspace", label: "Next workspace", keys: [] },
+  { id: "previous-agent", label: "Previous agent", keys: [] },
+  { id: "next-agent", label: "Next agent", keys: [] },
   { id: "settings", label: "Settings", keys: ["Mod", "Shift", ","] },
   { id: "voice", label: "Dictate (hold)", keys: ["Mod", "Shift", "Space"] },
   { id: "hold-message", label: "Hold message in chat", keys: ["Alt", "Enter"] },
@@ -187,7 +189,7 @@ export function isVoiceShortcut(event: ShortcutEventLike, platformIsMac: boolean
   return hasMod && event.shiftKey && !event.altKey && (event.code === "Space" || event.key === " ");
 }
 
-const STEP_SHORTCUTS: ReadonlySet<ShortcutId> = new Set(["previous-pane", "next-pane", "previous-tab", "next-tab", "previous-workspace", "next-workspace"]);
+const STEP_SHORTCUTS: ReadonlySet<ShortcutId> = new Set(["previous-pane", "next-pane", "previous-tab", "next-tab", "previous-workspace", "next-workspace", "previous-agent", "next-agent"]);
 
 /**
  * Mod+Shift+ArrowUp/ArrowDown move the selection in a text field (on a Mac Cmd+Shift+↑ selects to
@@ -368,6 +370,12 @@ export function useShortcuts(actions: AppActions, enabled: boolean): void {
           break;
         case "next-workspace":
           actions.selectAdjacentWorkspace(1);
+          break;
+        case "previous-agent":
+          actions.selectAdjacentAgent(-1);
+          break;
+        case "next-agent":
+          actions.selectAdjacentAgent(1);
           break;
         case "settings":
           actions.openSettings();

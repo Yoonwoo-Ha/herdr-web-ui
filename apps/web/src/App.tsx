@@ -58,6 +58,7 @@ import { serverIdOfPath, shellMode } from "./lib/shellMode.ts";
 import { usePairedNotices } from "./lib/usePairedNotices.ts";
 import { takeAuthTokenFromUrl } from "./lib/authLink.ts";
 import { rosterPanes } from "./lib/dagPane.ts";
+import { syncAgentStep } from "./lib/adjacentTarget.ts";
 import { lastViewedPane, rememberViewedPane } from "./lib/lastViewedPane.ts";
 import { movedSidebarPins } from "./lib/sidebarPins.ts";
 import { movedAgentGroup } from "./lib/namedAgentGroups.ts";
@@ -233,6 +234,9 @@ export function App() {
       window.history.replaceState(window.history.state, "", pageAddress(window.location.pathname, nextSearch, window.location.hash));
     }
   }, []);
+  const closeFapIfOpen = useCallback(() => {
+    if (fapOpenRef.current) closeFapSurface();
+  }, [closeFapSurface]);
   const toggleFapSurface = useCallback(() => {
     const nextOpen = !fapOpenRef.current;
     fapOpenRef.current = nextOpen;
@@ -556,11 +560,16 @@ export function App() {
   const tabPlace = snapshot ? tabPosition(snapshot, selectedPaneId) : null;
   const position = tabPlace && { ...tabPlace, words: t("Tab {index} of {count}", { index: tabPlace.index, count: tabPlace.count }) };
 
+  // the PCs the sidebar shows (no hidden one), for Previous/Next agent with no Agents list drawn; set as they are read below
+  const shownMachinesRef = useRef(machines);
+  useEffect(() => {
+    syncAgentStep(selectedPaneId === null ? null : { machineId: selectedMachineId, paneId: selectedPaneId });
+  }, [selectedMachineId, selectedPaneId]);
   const actions = useAppActions({
     selectPane, snapshotRef, selectedPaneId, selectedMachineId, selectedPane, reorderCoordinator, load, afterTabCreate, settings, updateSettings, resolvedTheme, setView, view,
     terminalPeek, endPeek, setDrawerOpen, setSidebarCollapsed, openSidebarFilter, paneControls, paneActionsRef, setNewSessionMachineId, setNewTab, setNewSessionOpen,
     setSessionHistory, setWorktreeFor, tabStripMounted, appLayout, requestRename, requestCloseTab, selectionRef, movingPanes, selectTarget, selectTargetRef, picks,
-    machinesRef, followPaneMove, moveRefused, layoutRefused, openPalette, lenses, setFindRequest, setSettingsSection, setSettingsOpen, setUpdateRemote, addPcFocusReturn,
+    machinesRef, shownMachinesRef, closeFapIfOpen, followPaneMove, moveRefused, layoutRefused, openPalette, lenses, setFindRequest, setSettingsSection, setSettingsOpen, setUpdateRemote, addPcFocusReturn,
     setAddPcPreset, setMachineDialog, auth, canSignOut, lock, bell, enableNotifications, revealFiles, canReopenPanel, reopenClosedPanel, openWebPage, selectedSearchable,
     requestSearch, split, soloSlot, guideShown, paneLocked
   });
@@ -570,6 +579,7 @@ export function App() {
 
   useMachineGone({ machines, pendingLink, pendingFile, pendingCreate, selectedMachineRef, linkSince, selectionSince, rosterSeq, setLinkLanded, setHeaderNote, selectTargetRef, rosterTick, linkTick });
   const sidebarMachines = useShownMachines({ machines, selectedMachineRef, selectTargetRef, picks, restored: !linkSelects(initialLink) });
+  shownMachinesRef.current = sidebarMachines;
   const singlePcLogoutWarning = sidebarMachines.length === 1 ? machineLogoutWarning(selectedMachine) : undefined;
   const pcSwitch = (name: string, className: string): ReactNode => <HeaderPcSwitch name={name} className={className} machines={sidebarMachines} listed={machines} selectedMachineId={selectedMachineId} logoutWarning={singlePcLogoutWarning} onPick={(machineId, paneId) => { if (fapOpenRef.current) closeFapSurface(); if (paneId !== null) activateSlotOf({ machineId, paneId }); selectTarget(machineId, paneId); }} />;
   // a lost carrier is told beside the PC's own row; with no such row drawn (none read yet, hidden here,

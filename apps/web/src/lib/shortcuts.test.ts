@@ -112,6 +112,9 @@ describe("keepsArrowsForText", () => {
     expect(keepsKeyForText({ key: "Home", target: draft(0) }, "previous-workspace")).toBe(false);
     expect(keepsKeyForText({ key: "ArrowRight", target: draft(2) }, "next-tab")).toBe(true);
     expect(keepsKeyForText({ key: "ArrowLeft", target: draft(5) }, "previous-workspace")).toBe(true);
+    expect(keepsKeyForText({ key: "ArrowRight", target: draft(5) }, "next-agent")).toBe(false);
+    expect(keepsKeyForText({ key: "ArrowLeft", target: draft(0) }, "previous-agent")).toBe(false);
+    expect(keepsKeyForText({ key: "ArrowLeft", target: draft(5) }, "previous-agent")).toBe(true);
   });
 
   it("gives a draft's edge only to the pane steps: another binding on those keys stays with the text", () => {
@@ -434,6 +437,20 @@ describe("previous and next tab and workspace", () => {
     expect(matchShortcut(keyEvent("End", { metaKey: true, shiftKey: false }), true, overrides)).toBe("next-workspace");
     expect(shortcutDisplayKeys("previous-tab", overrides)).toEqual(["Mod", "Shift", "ArrowLeft"]);
     expect(shortcutConflict("next-tab", ["ArrowUp"], overrides)).toBe(true);
+  });
+
+  it("leaves the agent steps with no key until one is chosen in Settings, and then work like any other binding", () => {
+    for (const id of ["previous-agent", "next-agent"] as const) {
+      expect(SHORTCUTS.some((shortcut) => shortcut.id === id)).toBe(true);
+      expect(shortcutKeys(id, {})).toEqual([]);
+      expect(shortcutDisplayKeys(id, {})).toEqual([]);
+    }
+    const overrides = sanitizeShortcutOverrides({ "previous-agent": "ArrowLeft", "next-agent": "alt+ArrowRight" }, true);
+    expect(overrides).toEqual({ "previous-agent": "ArrowLeft", "next-agent": "alt+ArrowRight" });
+    expect(matchShortcut(keyEvent("ArrowLeft", { metaKey: true }), true, overrides)).toBe("previous-agent");
+    expect(matchShortcut(keyEvent("ArrowRight", { altKey: true, shiftKey: false }), true, overrides)).toBe("next-agent");
+    expect(shortcutDisplayKeys("previous-agent", overrides)).toEqual(["Mod", "Shift", "ArrowLeft"]);
+    expect(shortcutConflict("next-tab", ["ArrowLeft"], overrides)).toBe(true);
   });
 });
 

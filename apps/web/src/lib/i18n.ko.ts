@@ -164,6 +164,8 @@ const BASE: Record<string, string> = {
   "Next tab": "다음 탭",
   "Previous workspace": "이전 워크스페이스",
   "Next workspace": "다음 워크스페이스",
+  "Previous agent": "이전 에이전트",
+  "Next agent": "다음 에이전트",
 
   "Working": "작업 중",
   "Background": "백그라운드",

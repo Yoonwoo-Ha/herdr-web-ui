@@ -6,7 +6,7 @@ import type { Machine } from "../../../../packages/protocol/machines.ts";
 import type { AgentStatus } from "../../../../packages/protocol/protocol.ts";
 import machinesFixture from "../../site/demo/fixtures/machines.json";
 import { currentAgentRowTokens, setAgentRowTokens } from "../lib/agentRowTokens.ts";
-import { SettingsProvider } from "../lib/settings.ts";
+import { SettingsProvider, useSettings } from "../lib/settings.ts";
 import { BACK_QUERY } from "../lib/sheetHistory.ts";
 import { SidebarActivityProvider, useSidebarActivity } from "../lib/sidebarActivity.tsx";
 import { stateWatch } from "../lib/agentStateWatch.ts";
@@ -15,6 +15,7 @@ import { useAgentStateStamping, useAgentStateStamps } from "../lib/useAgentState
 import type { SidebarFilter } from "../lib/sidebarFilter.ts";
 import { SidebarFilterProvider } from "../lib/sidebarFilterContext.ts";
 import { setSidebarPins } from "../lib/sidebarPins.ts";
+import { clearAgentStep, drawnAgentList, stepAgent, syncAgentStep } from "../lib/adjacentTarget.ts";
 import { AgentSidebar } from "./AgentSidebar.tsx";
 
 const fixture: Machine[] = JSON.parse(JSON.stringify(machinesFixture.machines));
@@ -1580,5 +1581,110 @@ describe("AgentSidebar picks agents to close together (#5545)", () => {
     expect(menuItems()[0]).toBe("close-picked");
     expect(label(one('.row-menu button[data-item="close-picked"]'))).toBe("Close 2 agents");
     expect(picked()).toEqual(["w1D:p1", "w1F:p1"]);
+  });
+});
+
+describe("AgentSidebar drawnAgentList for Previous/Next agent", () => {
+  beforeEach(() => {
+    installPage();
+    clearAgentStep();
+    page.window.localStorage.setItem("ovis:settings", JSON.stringify({ agentOrder: "waiting", sidebarRows: "one" }));
+    Object.defineProperty(page.window, "matchMedia", { configurable: true, value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
+  });
+  afterEach(async () => { clearAgentStep(); await closePage(); });
+
+  const view = (machines = roster(), selectedPaneId: string | null = null) => <SettingsProvider>
+    <AgentSidebar machines={machines} selectedMachineId="local" selectedPaneId={selectedPaneId} stateWord={(machine) => machine.state} onSelect={() => {}} />
+  </SettingsProvider>;
+
+  it("publishes exact DOM row order, skips folded/offline rows, and returns null when the section is folded", async () => {
+    // roster() has blocked w1D:p1, working w1C:p1, idle w1E:p1, w1F:p1; Waiting-first puts w1D:p1, w1C:p1 visible and folds w1E:p1, w1F:p1 under +2 ready
+    const online = roster().filter((machine) => machine.id === "local");
+    const withOffline = [
+      ...online,
+      { ...structuredClone(online[0]!), id: "away", name: "away", state: "error" as const },
+    ];
+    page.window.localStorage.setItem("ovis:agent-resting-open", "0");
+    await page.render(view(withOffline));
+    const drawn = drawnAgentList();
+    expect(drawn).not.toBeNull();
+    // roster() draws w1D:p1 (blocked) then w1C:p1 (working), with resting w1E:p1, w1F:p1 folded under +2 ready
+    expect(drawn!.visible).toEqual([
+      { machineId: "local", paneId: "w1D:p1" },
+      { machineId: "local", paneId: "w1C:p1" },
+    ]);
+    expect(drawn!.all).toEqual([
+      { machineId: "local", paneId: "w1D:p1" },
+      { machineId: "local", paneId: "w1C:p1" },
+      { machineId: "local", paneId: "w1E:p1" },
+      { machineId: "local", paneId: "w1F:p1" },
+    ]);
+
+    await act(async () => {
+      one(".agent-section-toggle").dispatchEvent(new page.window.MouseEvent("click", { bubbles: true }));
+    });
+    expect(drawnAgentList()).toBeNull();
+  });
+
+  it("keeps stepping through unread finished agents under default one-line Waiting-first settings when viewing one turns it idle", async () => {
+    const base = structuredClone(roster()[0]!);
+    const makePane = (id: string, status: "working" | "done" | "idle") => ({
+      ...structuredClone(base.snapshot!.panes[0]!),
+      pane_id: id,
+      agent_status: status,
+    });
+    // One working (w1), three unread finished agents (d1, d2, d3)
+    const panes = [makePane("w1", "working"), makePane("d1", "done"), makePane("d2", "done"), makePane("d3", "done")];
+    const withPanes = (list: typeof panes) => {
+      const next = structuredClone(base);
+      next.snapshot!.panes = list;
+      next.snapshot!.agents = list.map((pane) => ({ pane_id: pane.pane_id, name: "claude", kind: "claude", status: pane.agent_status }));
+      return [next];
+    };
+
+    await page.render(view(withPanes(panes), "w1"));
+    const first = stepAgent(drawnAgentList(), () => [], { machineId: "local", paneId: "w1" }, 1);
+    expect(first).toEqual({ machineId: "local", paneId: "d1" });
+    syncAgentStep(first);
+
+    // Selecting d1 marks its finish seen -> idle, dropping d1 to the bottom under +n ready
+    const afterFirst = [makePane("w1", "working"), makePane("d1", "idle"), makePane("d2", "done"), makePane("d3", "done")];
+    await page.render(view(withPanes(afterFirst), "d1"));
+    const second = stepAgent(drawnAgentList(), () => [], { machineId: "local", paneId: "d1" }, 1);
+    expect(second).toEqual({ machineId: "local", paneId: "d2" });
+  });
+
+  it("drops the tour when named groups are turned on, as for any other grouping change", async () => {
+    const base = structuredClone(roster()[0]!);
+    const makePane = (id: string, status: "working" | "done" | "idle") => ({
+      ...structuredClone(base.snapshot!.panes[0]!),
+      pane_id: id,
+      agent_status: status,
+    });
+    const withPanes = (list: ReturnType<typeof makePane>[]) => {
+      const next = structuredClone(base);
+      next.snapshot!.panes = list;
+      next.snapshot!.agents = list.map((pane) => ({ pane_id: pane.pane_id, name: "claude", kind: "claude", status: pane.agent_status }));
+      return [next];
+    };
+    let update: ReturnType<typeof useSettings>["update"] | null = null;
+    const Probe = () => { update = useSettings().update; return null; };
+    const probed = (machines: ReturnType<typeof withPanes>, selectedPaneId: string) => <SettingsProvider>
+      <Probe />
+      <AgentSidebar machines={machines} selectedMachineId="local" selectedPaneId={selectedPaneId} stateWord={(machine) => machine.state} onSelect={() => {}} />
+    </SettingsProvider>;
+
+    const panes = [makePane("w1", "working"), makePane("d1", "done"), makePane("d2", "done"), makePane("d3", "done")];
+    await page.render(probed(withPanes(panes), "w1"));
+    const first = stepAgent(drawnAgentList(), () => [], { machineId: "local", paneId: "w1" }, 1);
+    expect(first).toEqual({ machineId: "local", paneId: "d1" });
+    syncAgentStep(first);
+
+    await act(async () => { update!({ agentNamedGroups: true }); });
+    // d1 turns idle and drops under +n ready: with the tour dropped, Next follows the list from d1's new place, round to w1
+    const afterFirst = [makePane("w1", "working"), makePane("d1", "idle"), makePane("d2", "done"), makePane("d3", "done")];
+    await page.render(probed(withPanes(afterFirst), "d1"));
+    const second = stepAgent(drawnAgentList(), () => [], { machineId: "local", paneId: "d1" }, 1);
+    expect(second).not.toEqual({ machineId: "local", paneId: "d2" });
   });
 });

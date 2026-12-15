@@ -1,7 +1,7 @@
 import { useMemo, type Dispatch, type SetStateAction } from "react";
 
 import type { SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
-import { LOCAL_MACHINE, pairedPc, paneStorageId } from "../../../../packages/protocol/machines.ts";
+import { LOCAL_MACHINE, pairedPc, paneStorageId, type Machine } from "../../../../packages/protocol/machines.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { host } from "./host.ts";
 import { layoutActions } from "./layoutActions.ts";
@@ -11,7 +11,7 @@ import { worktreesStartHere } from "./repositoryWorkspaces.ts";
 import { sessionHistoryListAgent, sessionHistorySourcePane } from "./sessionHistory.ts";
 import { shellMode } from "./shellMode.ts";
 import { rosterPanes } from "./dagPane.ts";
-import { adjacentTabPane, adjacentWorkspacePane, numberedTabPane, drawnWorkspaceRows, sidebarWorkspaceSteps, type ViewedPane } from "./adjacentTarget.ts";
+import { adjacentTabPane, adjacentWorkspacePane, agentStepOrder, drawnAgentList, numberedTabPane, drawnWorkspaceRows, sidebarWorkspaceSteps, stepAgent, zoomedAway, type AgentTarget, type ViewedPane } from "./adjacentTarget.ts";
 import { lastViewedPane } from "./lastViewedPane.ts";
 import { currentSidebarPins, pinnedWorkspaceIds } from "./sidebarPins.ts";
 import { sortWorkspacesByName } from "./workspaceOrder.ts";
@@ -77,6 +77,9 @@ export interface AppActionInputs {
   selectTargetRef: ReturnType<typeof useSelectTarget>["selectTargetRef"];
   picks: ReturnType<typeof useSelectTarget>["picks"];
   machinesRef: ReturnType<typeof useMachinesRef>["machinesRef"];
+  /** The PCs the sidebar shows (no hidden one), for Previous/Next agent with no Agents list drawn */
+  shownMachinesRef: { readonly current: readonly Machine[] };
+  closeFapIfOpen: () => void;
   followPaneMove: (machineId: string, from: string, to: string) => void;
   moveRefused: ReturnType<typeof useMoveRefused>;
   layoutRefused: ReturnType<typeof useLayoutRefused>;
@@ -111,7 +114,7 @@ export function useAppActions({
   selectPane, snapshotRef, selectedPaneId, selectedMachineId, selectedPane, reorderCoordinator, load, afterTabCreate, settings, updateSettings, resolvedTheme, setView, view,
   terminalPeek, endPeek, setDrawerOpen, setSidebarCollapsed, openSidebarFilter, paneControls, paneActionsRef, setNewSessionMachineId, setNewTab, setNewSessionOpen,
   setSessionHistory, setWorktreeFor, tabStripMounted, appLayout, requestRename, requestCloseTab, selectionRef, movingPanes, selectTarget, selectTargetRef, picks,
-  machinesRef, followPaneMove, moveRefused, layoutRefused, openPalette, lenses, setFindRequest, setSettingsSection, setSettingsOpen, setUpdateRemote, addPcFocusReturn,
+  machinesRef, shownMachinesRef, closeFapIfOpen, followPaneMove, moveRefused, layoutRefused, openPalette, lenses, setFindRequest, setSettingsSection, setSettingsOpen, setUpdateRemote, addPcFocusReturn,
   setAddPcPreset, setMachineDialog, auth, canSignOut, lock, bell, enableNotifications, revealFiles, canReopenPanel, reopenClosedPanel, openWebPage, selectedSearchable,
   requestSearch, split, soloSlot, guideShown, paneLocked
 }: AppActionInputs): AppActions {
@@ -187,6 +190,15 @@ export function useAppActions({
         const viewed: ViewedPane = (scope, id) => lastViewedPane(scope, selectedMachineId, id);
         const next = adjacentWorkspacePane(roster, order, selectedPaneId, direction, viewed);
         if (next) selectPane(next);
+      },
+      selectAdjacentAgent: (direction) => {
+        const current = selectedPaneId === null ? null : { machineId: selectedMachineId, paneId: selectedPaneId };
+        // a pane behind another one's zoom is passed over: picking it would land on the zoomed pane
+        const reachable = (target: AgentTarget): boolean => !zoomedAway(shownMachinesRef.current, target);
+        const drawn = drawnAgentList();
+        const list = drawn === null ? null : { visible: drawn.visible.filter(reachable), all: drawn.all };
+        const next = stepAgent(list, () => agentStepOrder(shownMachinesRef.current, currentSidebarPins()).filter(reachable), current, direction);
+        if (next) { closeFapIfOpen(); selectTarget(next.machineId, next.paneId); }
       },
       setView,
       counted: appCounted((): AppCountingState => ({ actions, machineId: selectedMachineId, tabTarget: newTabTarget() !== null })),
@@ -349,7 +361,7 @@ export function useAppActions({
       renameTabOf: auth?.role === "watch" || guideShown ? null : askTabOf(requestRename),
       closeTabOf: auth?.role === "watch" || guideShown ? null : askTabOf(requestCloseTab),
     }),
-    [closeOffered, tabCloseOffered, requestCloseTab, requestRename, auth?.role, guideShown, revealFiles, canReopenPanel, reopenClosedPanel, selectPane, selectTarget, selectedPaneId, selectedPane?.own_tab, selectedMachineId, appLayout, reorderCoordinator, tabStripMounted, setView, view, terminalPeek, endPeek, updateSettings, resolvedTheme, canSignOut, lock, bell.run, enableNotifications, load, afterTabCreate, layoutRefused, moveRefused, lenses, openSidebarFilter, selectedSearchable, requestSearch, split, soloSlot, settings.webLinks, settings.sidebarBackgroundWorkspaces, openWebPage],
+    [closeOffered, tabCloseOffered, requestCloseTab, requestRename, auth?.role, guideShown, revealFiles, canReopenPanel, reopenClosedPanel, selectPane, selectTarget, closeFapIfOpen, selectedPaneId, selectedPane?.own_tab, selectedMachineId, appLayout, reorderCoordinator, tabStripMounted, setView, view, terminalPeek, endPeek, updateSettings, resolvedTheme, canSignOut, lock, bell.run, enableNotifications, load, afterTabCreate, layoutRefused, moveRefused, lenses, openSidebarFilter, selectedSearchable, requestSearch, split, soloSlot, settings.webLinks, settings.sidebarBackgroundWorkspaces, openWebPage],
   );
   return actions;
 }

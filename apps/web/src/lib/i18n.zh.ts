@@ -168,6 +168,8 @@ const BASE: Record<string, string> = {
   "Next tab": "下一个标签页",
   "Previous workspace": "上一个工作区",
   "Next workspace": "下一个工作区",
+  "Previous agent": "上一个 Agent",
+  "Next agent": "下一个 Agent",
 
   "Working": "工作中",
   "Background": "后台",

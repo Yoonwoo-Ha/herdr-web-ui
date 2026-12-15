@@ -33,6 +33,7 @@ import { pruneSidebarPins, sidebarPinKey } from "../lib/sidebarPins.ts";
 import { PANE_DRAG_TYPE, paneDragData } from "../lib/split.ts";
 import { PanePressContext } from "../lib/paneSubmitContext.ts";
 import { registerPickedClose } from "../lib/agentPicks.ts";
+import { clearAgentStep, publishAgentRows, type AgentTarget } from "../lib/adjacentTarget.ts";
 import { closePane } from "../lib/api.ts";
 import { isMacPlatform } from "../lib/shortcutBindings.ts";
 import { modalOpenBesides } from "../lib/shortcuts.ts";
@@ -791,6 +792,27 @@ export const AgentSidebar = memo(function AgentSidebar({ machines: rawStructure,
     return true;
   };
   useEffect(() => pickCount === 0 ? undefined : registerPickedClose(() => askToClosePicks.current()), [pickCount > 0]);
+  // Previous/Next agent steps through the rows in sight as drawn: a folded row is passed over, and an offline one
+  // (its row opens nothing) too; a folded section returns null so the fallback takes over, while an open section with
+  // every group folded returns `{ visible: [], all }` so folded agents stay hidden
+  useEffect(() => {
+    const unpublish = publishAgentRows(() => {
+      const list = listRef.current;
+      if (!list || list.hidden) return null;
+      const all: AgentTarget[] = [];
+      const visible: AgentTarget[] = [];
+      for (const item of list.querySelectorAll<HTMLElement>(".agent-item")) {
+        if (item.dataset.machine === undefined || item.dataset.pane === undefined) continue;
+        if (item.querySelector(".agent-select:not([disabled])") === null) continue;
+        const target = { machineId: item.dataset.machine, paneId: item.dataset.pane };
+        all.push(target);
+        if (item.closest("[hidden]") === null) visible.push(target);
+      }
+      return { visible, all };
+    });
+    return () => { unpublish(); clearAgentStep(); };
+  }, []);
+  useEffect(() => { clearAgentStep(); }, [settings.agentOrder, settings.agentGroups, settings.agentGroupSort, settings.agentNamedGroups, settings.agentGroupNames, settings.agentGroupOf, settings.agentSort.by, settings.agentSort.reverse, filter.query, alone, folded, pinned]);
   useEffect(() => {
     if (pickCount === 0) return;
     // Escape drops the pick from the list or from no focus at all (Safari does not focus a clicked button), never from a
