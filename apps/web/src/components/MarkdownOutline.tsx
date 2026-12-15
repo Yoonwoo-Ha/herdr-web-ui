@@ -110,8 +110,16 @@ export function MarkdownOutline({ id, entries, scroller, drawer, toggle, onClose
     if (drawer) onClose(true);
   };
 
-  return <nav ref={list} id={id} className={drawer ? "markdown-outline is-drawer" : "markdown-outline"} aria-label={t("Outline")} data-sheet-stroke="own">
-    <ol>
+  return <nav
+    ref={list}
+    id={id}
+    className={drawer
+      ? "markdown-outline is-drawer absolute inset-y-0 end-0 z-[1] flex-none w-[min(85%,var(--file-panel-min-w))] overflow-auto overscroll-contain py-[var(--space-3)] px-[var(--space-2)] border-s border-border bg-surface-overlay shadow-menu"
+      : "markdown-outline relative flex-none w-[var(--outline-w)] overflow-auto overscroll-contain py-[var(--space-3)] px-[var(--space-2)] border-s border-border bg-surface-canvas"}
+    aria-label={t("Outline")}
+    data-sheet-stroke="own"
+  >
+    <ol className="m-0 p-0 list-none">
       {entries.map((entry, index) => <li key={entry.at}>
         <button type="button" className={`markdown-outline-item is-depth-${entry.level - shallowest}`} aria-current={index === active ? "location" : undefined} title={entry.text} onClick={() => choose(entry, index)}>{entry.text}</button>
       </li>)}

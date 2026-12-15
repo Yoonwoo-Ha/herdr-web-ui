@@ -4,7 +4,7 @@ import { useT } from "../lib/i18n.ts";
 import { nativeModalOver, useFocusTrap } from "../lib/useFocusTrap.ts";
 import { useSheetSwipe } from "../lib/sheets.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
-import "./FileViewer.css";
+import { cn } from "./ui/cn.ts";
 
 export interface WebPanelProps {
   url: string;
@@ -14,10 +14,30 @@ export interface WebPanelProps {
   covered?: boolean;
 }
 
+const FILE_PANEL_CLASS =
+  "file-panel web-panel relative flex flex-col w-[var(--file-panel-shown-w,min(42vw,var(--dialog-w)))] flex-[0_0_var(--file-panel-shown-w,min(42vw,var(--dialog-w)))] min-w-0 min-h-0 border-l border-border bg-surface-canvas @container/file-panel";
+const MODAL_SCRIM_CLASS =
+  "modal-scrim file-viewer-scrim fixed inset-0 z-[calc(var(--z-modal)+1)] flex items-center justify-center bg-scrim [@media(max-width:640px)]:items-end [@media(max-width:640px)]:p-0 [@media(pointer:coarse)]:p-0 [@media(pointer:coarse)]:bottom-auto [@media(pointer:coarse)]:h-[var(--app-height,100dvh)] [@media(pointer:coarse)]:items-stretch";
+const DOCKED_SECTION_CLASS =
+  "file-viewer file-viewer-docked flex-auto w-full max-w-none min-h-0 max-h-none flex flex-col";
+const MODAL_SECTION_CLASS =
+  "modal file-viewer web-panel-popup w-[min(96vw,var(--dialog-w-lg))] max-w-full min-w-0 max-h-[min(92dvh,100%)] flex flex-col overflow-hidden rounded-xl border border-border bg-panel shadow-menu [@media(max-width:640px)]:rounded-b-none [@media(pointer:coarse)]:w-full [@media(pointer:coarse)]:max-h-full [@media(pointer:coarse)]:h-full [@media(pointer:coarse)]:rounded-none [@media(pointer:coarse)]:pt-[env(safe-area-inset-top,0px)] [@media(pointer:coarse)]:pr-[env(safe-area-inset-right,0px)] [@media(pointer:coarse)]:pb-[env(safe-area-inset-bottom,0px)] [@media(pointer:coarse)]:pl-[env(safe-area-inset-left,0px)]";
+const DOCKED_HEADER_CLASS =
+  "file-viewer-header file-viewer-header-docked flex-none min-w-0 flex items-center gap-[var(--space-2)] min-h-[calc(var(--control-h)+var(--space-2))] pr-[var(--space-2)] pl-[var(--space-3)] py-0 border-b border-border";
+const MODAL_HEADER_CLASS =
+  'modal-header file-viewer-header file-viewer-header-stacked flex-none min-w-0 flex items-center gap-[var(--space-4)] border-b border-border px-[var(--space-5)] py-[var(--space-4)] [@media(max-width:600px)]:grid [@media(max-width:600px)]:grid-cols-[minmax(0,1fr)_auto_auto] [@media(max-width:600px)]:[grid-template-areas:"title_actions_close"] [@media(max-width:600px)]:items-center [@media(max-width:600px)]:gap-x-[var(--space-1)]';
+const DOCKED_ACTION_CLASS =
+  "icon-button file-viewer-action flex-none text-text-dim hover:text-text-strong w-[var(--bar-control-h)] h-[var(--bar-control-h)] rounded-sm [&_svg]:w-[var(--icon-size-md)] [&_svg]:h-[var(--icon-size-md)] pointer-coarse:w-[var(--touch-target)] pointer-coarse:h-[var(--touch-target)]";
+const MODAL_ACTION_CLASS =
+  "icon-button file-viewer-action flex-none text-text-dim hover:text-text-strong pointer-coarse:w-[max(44px,var(--touch-target))] pointer-coarse:h-[max(44px,var(--touch-target))]";
+
 /**
  * A page served by this PC in the file panel's place. A narrow window presents it as a closable
  * popup. The frame is cross-origin (another port), so its scripts and storage are its own; the
  * sandbox still keeps it from navigating this window.
+ *
+ * Keeps a single in-place DOM tree across `docked` transitions instead of portaling through
+ * `UiDialog` so resizing across the dock threshold does not reparent and reload the `<iframe>`.
  */
 export function WebPanel({ url, onClose, docked = true, panelStart, covered = false }: WebPanelProps) {
   const t = useT();
@@ -39,26 +59,29 @@ export function WebPanel({ url, onClose, docked = true, panelStart, covered = fa
   }, [docked, covered, onClose, surface]);
   const { host, pathname, search } = new URL(url);
   const label = `${host}${pathname === "/" ? "" : pathname}${search}`;
-  const frame = <iframe key={`${url}#${loads}`} className="file-viewer-page web-panel-page" src={url} title={label}
+  const actionClass = docked ? DOCKED_ACTION_CLASS : MODAL_ACTION_CLASS;
+  const frame = <iframe key={`${url}#${loads}`} className="file-viewer-page web-panel-page flex-auto w-full min-h-0 h-auto border-0 rounded-none bg-[var(--pdf-page)]" src={url} title={label}
     sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads" />;
-  const actions = <div className="file-viewer-actions">
-    <button type="button" className="icon-button file-viewer-action" aria-label={t("Reload page")} title={t("Reload page")} onClick={() => setLoads((count) => count + 1)}><RotateCw aria-hidden="true" /></button>
-    <ExternalLink kind="link" className="icon-button file-viewer-action" href={url} aria-label={t("Open in a new tab")} title={t("Open in a new tab")}><ExternalLinkIcon aria-hidden="true" /></ExternalLink>
+  const actions = <div className={docked
+    ? "file-viewer-actions flex items-center flex-none gap-[var(--space-1)] [@container_file-panel_(max-width:300px)]:[&>:not(:first-child)]:hidden"
+    : "file-viewer-actions flex items-center flex-none gap-[var(--space-4)] [@media(max-width:600px)]:[grid-area:actions] [@media(max-width:600px)]:gap-0"}>
+    <button type="button" className={actionClass} aria-label={t("Reload page")} title={t("Reload page")} onClick={() => setLoads((count) => count + 1)}><RotateCw aria-hidden="true" /></button>
+    <ExternalLink kind="link" className={actionClass} href={url} aria-label={t("Open in a new tab")} title={t("Open in a new tab")}><ExternalLinkIcon aria-hidden="true" /></ExternalLink>
   </div>;
-  const close = <button type="button" className="icon-button file-viewer-action file-viewer-close" aria-label={t("Close page")} title={t("Close page")} onClick={onClose}><X aria-hidden="true" /></button>;
+  const close = <button type="button" className={cn(actionClass, "file-viewer-close", !docked && "[@media(max-width:600px)]:[grid-area:close]")} aria-label={t("Close page")} title={t("Close page")} onClick={onClose}><X aria-hidden="true" /></button>;
   return (
-    <div className={docked ? "file-panel web-panel" : "modal-scrim file-viewer-scrim"} onMouseDown={(event) => { if (!docked && event.target === event.currentTarget) onClose(); }}>
+    <div className={docked ? FILE_PANEL_CLASS : MODAL_SCRIM_CLASS} onMouseDown={(event) => { if (!docked && event.target === event.currentTarget) onClose(); }}>
       {docked ? panelStart : null}
-      <section ref={surface} className={docked ? "file-viewer file-viewer-docked" : "modal file-viewer web-panel-popup"} role={docked ? undefined : "dialog"} aria-modal={docked ? undefined : true} aria-label={docked ? label : undefined} aria-labelledby={docked ? undefined : "web-panel-title"} tabIndex={-1}>
-        <header className={docked ? "file-viewer-header file-viewer-header-docked" : "modal-header file-viewer-header file-viewer-header-stacked"}>
-          {docked && <Globe aria-hidden="true" className="file-viewer-glyph" />}
-          <div className={docked ? "file-viewer-name" : "file-viewer-title"}>
-            <h2 className={docked ? undefined : "modal-title"} id="web-panel-title" title={url}><span className="file-viewer-stem">{label}</span></h2>
+      <section ref={surface} className={docked ? DOCKED_SECTION_CLASS : MODAL_SECTION_CLASS} role={docked ? undefined : "dialog"} aria-modal={docked ? undefined : true} aria-label={docked ? label : undefined} aria-labelledby={docked ? undefined : "web-panel-title"} tabIndex={-1}>
+        <header className={docked ? DOCKED_HEADER_CLASS : MODAL_HEADER_CLASS}>
+          {docked && <Globe aria-hidden="true" className="file-viewer-glyph flex-none w-[calc(var(--icon-size)-2px)] h-[calc(var(--icon-size)-2px)] text-text-dim [@container_file-panel_(max-width:300px)]:hidden" />}
+          <div className={docked ? "file-viewer-name flex-auto flex min-w-0 m-0 whitespace-nowrap text-text-strong text-sm font-medium leading-[var(--lh-tight)]" : "file-viewer-title flex-auto min-w-0 [@media(max-width:600px)]:[grid-area:title]"}>
+            <h2 className={docked ? "flex min-w-0 m-0 text-sm font-medium leading-[var(--lh-tight)]" : "modal-title m-0 flex-1 flex min-w-0 whitespace-nowrap text-lg font-semibold text-text-strong"} id="web-panel-title" title={url}><span className="file-viewer-stem min-w-0 overflow-hidden text-ellipsis">{label}</span></h2>
           </div>
           {actions}
           {close}
         </header>
-        <div ref={body} className="file-viewer-body web-panel-body" tabIndex={-1}>{frame}</div>
+        <div ref={body} className="file-viewer-body web-panel-body flex-auto min-w-0 min-h-0 flex flex-col items-center overflow-auto overscroll-contain [scrollbar-color:var(--scrollbar-thumb)_var(--scrollbar-track)] p-0 bg-surface-canvas focus:not-focus-visible:outline-none focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-inset-offset)]" tabIndex={-1}>{frame}</div>
       </section>
     </div>
   );

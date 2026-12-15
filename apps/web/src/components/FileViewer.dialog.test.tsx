@@ -1,0 +1,160 @@
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { act, createElement } from "react";
+import { openPage, type Page } from "../lib/page.fixture.ts";
+import { SettingsProvider } from "../lib/settings.ts";
+import { nativeTransport, setTransport } from "../lib/transport.ts";
+import type { FileInfo } from "../../../../packages/protocol/files.ts";
+import { FileViewer } from "./FileViewer.tsx";
+import { FilesDialog } from "./FilesDialog.tsx";
+
+describe("FileViewer and FilesDialog UiDialog & UiMenu behavior", () => {
+  let page: Page;
+  let savedMutationObserver: PropertyDescriptor | undefined;
+
+  beforeEach(() => {
+    page = openPage("http://localhost:7317/");
+    savedMutationObserver = Object.getOwnPropertyDescriptor(globalThis, "MutationObserver");
+    Object.defineProperty(globalThis, "MutationObserver", {
+      configurable: true,
+      writable: true,
+      value: page.window.MutationObserver,
+    });
+    Object.defineProperty(page.window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    });
+    Object.defineProperty(page.window.navigator, "languages", { configurable: true, value: ["en"] });
+  });
+
+  afterEach(async () => {
+    await page.close();
+    setTransport(nativeTransport);
+    if (savedMutationObserver) Object.defineProperty(globalThis, "MutationObserver", savedMutationObserver);
+    else Reflect.deleteProperty(globalThis, "MutationObserver");
+  });
+
+  const flush = async (check: () => boolean): Promise<void> => {
+    const deadline = Date.now() + 2_000;
+    while (!check()) {
+      if (Date.now() > deadline) throw new Error("Timed out waiting for condition");
+      await act(async () => { await Promise.resolve(); });
+    }
+  };
+
+  const dispatchKey = async (key: string, target: EventTarget = document.activeElement ?? document.body): Promise<void> => {
+    await act(async () => {
+      target.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    });
+  };
+
+  it("mounts FileViewer modal with elevated zIndex, body initialFocus, paused Escape, and in-dialog More menu", async () => {
+    const info: FileInfo = {
+      path: "/w/guide.md",
+      name: "guide.md",
+      size: 12,
+      modified: "2026-12-01T00:00:00Z",
+      mime: "text/markdown; charset=utf-8",
+      kind: "text",
+    };
+    setTransport({
+      ...nativeTransport,
+      fetch: async (input) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        if (url.includes("/api/fs/stat")) return Response.json(info);
+        return new Response("# Guide\n\nok\n", { headers: { "content-type": "text/markdown" } });
+      },
+      resourceUrl: async (path) => path,
+    });
+
+    let closes = 0;
+    const renderViewer = (keyboardActive: boolean) =>
+      page.render(createElement(SettingsProvider, null, createElement(FileViewer, {
+        path: info.path,
+        paneId: null,
+        keyboardActive,
+        onClose: () => { closes += 1; },
+      })));
+
+    await renderViewer(false);
+    await flush(() => document.querySelector("section.modal.file-viewer .file-viewer-size") !== null);
+
+    const scrim = document.querySelector<HTMLElement>(".modal-scrim.file-viewer-scrim")!;
+    const dialog = document.querySelector<HTMLElement>("section.modal.file-viewer")!;
+    expect(scrim).not.toBeNull();
+    expect(scrim.style.zIndex).toBe("calc(var(--z-modal) + 1)");
+    expect(dialog.getAttribute("role")).toBe("dialog");
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+
+    // Paused while Settings is above it: Escape must not close FileViewer.
+    await dispatchKey("Escape", dialog);
+    expect(closes).toBe(0);
+
+    // Unpausing focuses .file-viewer-body synchronously.
+    await renderViewer(true);
+    const body = dialog.querySelector<HTMLElement>(".file-viewer-body")!;
+    expect(document.activeElement).toBe(body);
+
+    // Opening More menu renders inside dialog so scoped queries find it, and Escape closes only the menu.
+    const moreBtn = dialog.querySelector<HTMLButtonElement>('button[aria-label="More"]')!;
+    await act(async () => { moreBtn.click(); });
+    await flush(() => dialog.querySelector('[role="menu"]') !== null);
+    const menu = dialog.querySelector<HTMLElement>('[role="menu"]');
+    expect(menu).not.toBeNull();
+    const items = [...dialog.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    expect(items.map((item) => item.textContent?.trim())).toEqual(["Open in a new tab", "Open raw file", "Download"]);
+    expect(document.activeElement).toBe(items[0]!);
+
+    await dispatchKey("ArrowDown", items[0]!);
+    expect(document.activeElement).toBe(items[1]!);
+
+    await dispatchKey("Escape", items[1]!);
+    expect(dialog.querySelector('[role="menu"]')).toBeNull();
+    expect(closes).toBe(0);
+
+    // Next Escape closes FileViewer itself.
+    await dispatchKey("Escape", document.activeElement ?? dialog);
+    expect(closes).toBe(1);
+
+    // Direct scrim mousedown closes when active and does not double-close from inside clicks.
+    await act(async () => { dialog.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true })); });
+    expect(closes).toBe(1);
+    await act(async () => { scrim.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true })); });
+    expect(closes).toBe(2);
+  });
+
+  it("mounts FilesDialog in UiDialog and pauses Escape while viewing a nested preview", async () => {
+    setTransport({
+      ...nativeTransport,
+      fetch: async () => Response.json({ path: "/w", home: "/home/u", parent: "/", directories: ["sub"], files: [], truncated: false }),
+    });
+
+    let closes = 0;
+    const renderFiles = (viewing: boolean) =>
+      page.render(createElement(SettingsProvider, null, createElement(FilesDialog, {
+        start: "/w",
+        paneId: "pane-1",
+        viewing,
+        phoneBackOwned: true,
+        onOpenFile: () => {},
+        onOpenDiff: () => {},
+        onBrowseFolders: () => {},
+        onClose: () => { closes += 1; },
+      })));
+
+    await renderFiles(true);
+    const dialog = document.querySelector<HTMLElement>("section.modal.files-dialog")!;
+    expect(dialog).not.toBeNull();
+    expect(dialog.getAttribute("role")).toBe("dialog");
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+
+    // While viewing=true, Escape is paused for the nested FileViewer/RepoDiffViewer.
+    await dispatchKey("Escape", dialog);
+    expect(closes).toBe(0);
+
+    // Once viewing=false, Escape closes FilesDialog.
+    await renderFiles(false);
+    await dispatchKey("Escape", document.activeElement ?? dialog);
+    expect(closes).toBe(1);
+  });
+});

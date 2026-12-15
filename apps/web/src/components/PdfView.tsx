@@ -114,10 +114,10 @@ export default function PdfView({ src, title }: { src: string; title: string }):
     };
   }, [src]);
 
-  if (load.state === "loading") return <p className="file-viewer-note">{t("Opening…")}</p>;
-  if (load.state === "failed") return <p className="file-viewer-note" role="alert">{t("The file could not be opened.")}</p>;
+  if (load.state === "loading") return <p className="file-viewer-note mt-[var(--space-3)] mx-0 mb-0 text-text-dim text-sm pointer-coarse:text-dense-row text-center">{t("Opening…")}</p>;
+  if (load.state === "failed") return <p className="file-viewer-note mt-[var(--space-3)] mx-0 mb-0 text-text-dim text-sm pointer-coarse:text-dense-row text-center" role="alert">{t("The file could not be opened.")}</p>;
   const goTo = (page: number): void => pageNodes.current[page]?.scrollIntoView({ block: "start" });
-  return <div className="file-viewer-pdf-pages" role="document" aria-label={title}>
+  return <div className="file-viewer-pdf-pages flex flex-col gap-[var(--space-3)] w-full" role="document" aria-label={title}>
     {load.pages.map((shape, index) => <PdfPage key={index} pdfjs={load.pdfjs} doc={load.doc} number={index + 1} shape={shape}
       label={t("Page {page} of {pages}", { page: index + 1, pages: load.pages.length })}
       node={(node) => { pageNodes.current[index] = node; }} onGoTo={goTo} />)}
@@ -186,16 +186,17 @@ function PdfPage({ pdfjs, doc, number, shape, label, node, onGoTo }: {
     };
   }, [pdfjs, doc, number, near, width]);
 
-  return <div ref={(element) => { box.current = element; node(element); }} className="file-viewer-pdf-page"
+  return <div ref={(element) => { box.current = element; node(element); }} className="file-viewer-pdf-page relative flex-none w-full rounded-md overflow-hidden bg-[var(--pdf-page)]"
     style={{ aspectRatio: `1 / ${shape.ratio}` }} aria-label={label} role="group">
-    <canvas ref={canvas} aria-hidden="true" />
+    <canvas ref={canvas} className="absolute inset-0 block w-full h-full" aria-hidden="true" />
     <div ref={text} className="textLayer" />
     {width > 0 && links.map((link, index) => {
       const style = { left: link.left * width, top: link.top * width, width: link.width * width, height: link.height * width };
       const target = link.target;
+      const linkClass = "file-viewer-pdf-link absolute z-[1] p-0 border-0 bg-transparent cursor-pointer focus-visible:[outline:var(--ring)]";
       return "url" in target
-        ? <ExternalLink key={index} kind="link" href={target.url} className="file-viewer-pdf-link" style={style} aria-label={target.url} />
-        : <button key={index} type="button" className="file-viewer-pdf-link" style={style}
+        ? <ExternalLink key={index} kind="link" href={target.url} className={linkClass} style={style} aria-label={target.url} />
+        : <button key={index} type="button" className={linkClass} style={style}
           aria-label={t("Go to page {page}", { page: target.page + 1 })} onClick={() => onGoTo(target.page)} />;
     })}
   </div>;

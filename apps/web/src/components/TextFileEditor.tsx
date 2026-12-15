@@ -34,11 +34,12 @@ export interface TextFileEditorProps {
   path: string;
   paneId: string;
   name: string;
+  docked?: boolean;
   onDone: (saved: boolean) => void;
   onChanged: (changed: boolean) => void;
 }
 
-export function TextFileEditor({ path, paneId, name, onDone, onChanged }: TextFileEditorProps) {
+export function TextFileEditor({ path, paneId, name, docked = false, onDone, onChanged }: TextFileEditorProps) {
   const t = useT();
   const { fetchEditableText, saveEditableText } = useMachineApi();
   const key = draftKey(useMachineId(), path);
@@ -115,45 +116,50 @@ export function TextFileEditor({ path, paneId, name, onDone, onChanged }: TextFi
     }
   };
 
+  const barClass = "file-editor-bar flex-none flex flex-wrap items-center justify-end gap-[var(--space-2)]";
+  const statusClass = "file-editor-status flex-[1_1_12rem] min-w-0 text-text-dim text-sm";
+  const alertStatusClass = "file-editor-status flex-[1_1_12rem] min-w-0 text-notice font-medium text-sm [@media(max-width:600px)]:basis-full";
   const cancel = <button type="button" className="btn btn-ghost" onClick={() => finish(false)}>{t("Cancel")}</button>;
   const bar = (() => {
     switch (state.kind) {
       case "opening":
-        return <p className="file-viewer-note" role="status">{t("Opening…")}</p>;
+        return <p className="file-viewer-note mt-[var(--space-3)] mx-0 mb-0 text-text-dim text-sm pointer-coarse:text-dense-row text-center" role="status">{t("Opening…")}</p>;
       case "editing":
-        return <div className="file-editor-bar">
-          <span className="file-editor-status">{changed ? t("Unsaved changes") : null}</span>
+        return <div className={barClass}>
+          <span className={statusClass}>{changed ? t("Unsaved changes") : null}</span>
           {cancel}
           <button type="button" className="btn btn-primary" disabled={!changed} onClick={() => setState({ kind: "confirming" })}>{t("Save")}</button>
         </div>;
       case "confirming":
-        return <div className="file-editor-bar" role="group" aria-label={t("Save changes to {name}?", { name })}>
-          <span className="file-editor-status">{t("Save changes to {name}?", { name })}</span>
+        return <div className={barClass} role="group" aria-label={t("Save changes to {name}?", { name })}>
+          <span className={statusClass}>{t("Save changes to {name}?", { name })}</span>
           <button type="button" className="btn btn-ghost" onClick={() => setState({ kind: "editing" })}>{t("Keep editing")}</button>
           <button type="button" className="btn btn-primary" autoFocus onClick={() => void save()}>{t("Save")}</button>
         </div>;
       case "saving":
-        return <div className="file-editor-bar">
-          <span className="file-editor-status" role="status">{t("Saving…")}</span>
+        return <div className={barClass}>
+          <span className={statusClass} role="status">{t("Saving…")}</span>
         </div>;
       case "conflict":
-        return <div className="file-editor-bar file-editor-alert" role="alert">
-          <span className="file-editor-status">{t("This file changed since you opened it, so your changes were not saved. Copy them before you reload it.")}</span>
+        return <div className={`${barClass} file-editor-alert`} role="alert">
+          <span className={alertStatusClass}>{t("This file changed since you opened it, so your changes were not saved. Copy them before you reload it.")}</span>
           {cancel}
           <button type="button" className="btn" onClick={() => setOpens((count) => count + 1)}>{t("Reload file")}</button>
         </div>;
       case "refused":
-        return <div className="file-editor-bar file-editor-alert" role="alert">
-          <span className="file-editor-status">{refusal(state.code)}</span>
+        return <div className={`${barClass} file-editor-alert`} role="alert">
+          <span className={alertStatusClass}>{refusal(state.code)}</span>
           {cancel}
           {state.opened && <button type="button" className="btn" onClick={() => setState({ kind: "editing" })}>{t("Keep editing")}</button>}
         </div>;
     }
   })();
 
-  return <div className="file-editor">
+  return <div className={docked
+    ? "file-editor flex-auto self-stretch min-w-0 min-h-[min(60dvh,28rem)] flex flex-col gap-[var(--space-2)] px-[var(--space-3)]"
+    : "file-editor flex-auto self-stretch min-w-0 min-h-[min(60dvh,28rem)] flex flex-col gap-[var(--space-2)]"}>
     {bar}
-    {file !== null && <textarea className="file-editor-text" value={draft} onChange={(event) => setDraft(event.target.value)}
+    {file !== null && <textarea className="file-editor-text flex-auto min-h-0 w-full m-0 p-[var(--space-3)] border border-border rounded-md bg-input text-text font-mono text-[length:calc(var(--fs-xs)*var(--file-source-scale,1))] pointer-coarse:text-[length:max(var(--fs-input),calc(var(--fs-xs)*var(--file-source-scale,1)))] leading-[var(--lh-base)] whitespace-pre resize-none" value={draft} onChange={(event) => setDraft(event.target.value)}
       readOnly={state.kind === "saving" || state.kind === "confirming"} aria-label={t("Text of {name}", { name })}
       spellCheck={false} autoCapitalize="off" autoCorrect="off" />}
   </div>;

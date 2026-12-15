@@ -421,13 +421,13 @@ export function useSplitLayout({ machines, split, wideScreen, selectedPaneId, se
     window.addEventListener("dragend", clearDropPreview);
     window.addEventListener("drop", clearDropPreview);
     window.addEventListener("blur", clearDropPreview);
-    window.addEventListener("keydown", cancel);
+    window.addEventListener("keydown", cancel, true);
     return () => {
       window.removeEventListener("dragstart", start);
       window.removeEventListener("dragend", clearDropPreview);
       window.removeEventListener("drop", clearDropPreview);
       window.removeEventListener("blur", clearDropPreview);
-      window.removeEventListener("keydown", cancel);
+      window.removeEventListener("keydown", cancel, true);
     };
   }, [splitDragOn, clearDropPreview, hideDropTarget]);
   return { splitOn, others, shownSlots, rects, follows, activateSlot, activateSlotOf, closeSlot, selectInSlot, dockSide, splitDragOn, paneDragOver, paneDragLeave, paneDrop, dividers, resizeDivider, gridPreview };

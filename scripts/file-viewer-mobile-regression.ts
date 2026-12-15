@@ -1,15 +1,32 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withBrowser, withBrowserPage } from "./browser-page.ts";
+import { buildFixtureCss } from "./fixture-css.ts";
 import { sheetsSettled } from "./sheets-settled.ts";
 
 async function checkLayout(): Promise<void> {
   const fixture = mkdtempSync(join(tmpdir(), "ovis-viewer-layout-"));
   const repo = join(import.meta.dir, "..");
-  const sharedCss = readFileSync(join(repo, "apps", "web", "src", "styles.css"), "utf8");
-  const viewerCss = readFileSync(process.env["FILE_VIEWER_CSS"] ?? join(repo, "apps", "web", "src", "components", "FileViewer.css"), "utf8");
+  const baseCss = await buildFixtureCss({
+    files: [
+      "apps/web/src/components/FileViewer.tsx",
+      "apps/web/src/components/TextFileView.tsx",
+      "apps/web/src/components/TextFileEditor.tsx",
+      "apps/web/src/components/DirectoryBrowser.tsx",
+      "apps/web/src/components/MarkdownOutline.tsx",
+      "apps/web/src/components/PdfView.tsx",
+      "apps/web/src/components/RelayRenderedPage.tsx",
+      "apps/web/src/components/ui/Dialog.tsx",
+      "apps/web/src/components/ui/Menu.tsx",
+    ],
+    legacyCssFiles: [
+      "apps/web/src/styles.css",
+      process.env["FILE_VIEWER_CSS"] ?? "apps/web/src/components/FileViewer.css",
+      "apps/web/src/components/HighlightedCode.css",
+    ],
+  });
   const entry = join(fixture, "entry.ts");
   writeFileSync(entry, `
     import React from ${JSON.stringify(join(repo, "node_modules/react/index.js"))};
@@ -51,7 +68,7 @@ async function checkLayout(): Promise<void> {
           : url.searchParams.get("safe") === "landscape"
             ? { top: 0, right: 59, bottom: 21, left: 59 }
             : { top: 0, right: 0, bottom: 0, left: 0 };
-        const css = `${sharedCss}\n${viewerCss}`.replace(/env\(safe-area-inset-(top|right|bottom|left),\s*0px\)/g,
+        const css = baseCss.replace(/env\(safe-area-inset-(top|right|bottom|left),\s*0px\)/g,
           (_, side: keyof typeof insets) => `${insets[side]}px`);
         return new Response(css, { headers: { "content-type": "text/css" } });
       }
@@ -203,6 +220,7 @@ async function checkLayout(): Promise<void> {
         }
         assert.ok((await page.locator(".file-viewer-title .modal-title").innerText()).endsWith(".ts"), "text: the extension stays in the title");
         await page.getByRole("button", { name: "More", exact: true }).tap();
+        await page.getByRole("menuitem").first().waitFor();
         assert.deepEqual((await page.getByRole("menuitem").allTextContents()).map((item) => item.trim()), ["Open in a new tab", "Download"], "text: More holds new tab and download");
         console.log("PASS text: the name, Copy, More and Close on one row at 390px; new tab and download in More");
       });

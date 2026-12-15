@@ -337,7 +337,7 @@ export function UiDialog({
           }
         }
         if (details.reason === "escape-key") {
-          if (isImeEscape(details.event)) {
+          if (isImeEscape(details.event) || details.event.defaultPrevented) {
             details.allowPropagation();
             details.cancel();
             return;

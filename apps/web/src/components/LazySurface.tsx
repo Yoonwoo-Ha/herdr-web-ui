@@ -64,8 +64,8 @@ function LazyLoadError({ mode, hidden, onClose }: { mode: LazySurfaceMode; hidde
     </div>
   );
 
-  if (mode === "docked") return <aside className="file-panel">{card}</aside>;
-  if (mode === "page") return <main className="file-reader">{card}</main>;
+  if (mode === "docked") return <aside className="file-panel relative flex flex-col w-[var(--file-panel-shown-w,min(42vw,var(--dialog-w)))] flex-[0_0_var(--file-panel-shown-w,min(42vw,var(--dialog-w)))] min-w-0 min-h-0 border-l border-border bg-surface-canvas @container/file-panel">{card}</aside>;
+  if (mode === "page") return <main className="file-reader h-full flex flex-col min-w-0">{card}</main>;
   return <ModalFallback onClose={onClose}>{card}</ModalFallback>;
 }
 
@@ -74,23 +74,24 @@ function LazyLoading({ mode, hidden, onClose }: { mode: LazySurfaceMode; hidden?
   // a dialog asked for and dismissed before its chunk came stays closed: the key is not lost to the wait
   useEscapeClose(mode === "modal" && !hidden ? onClose : undefined);
   if (hidden) return null;
+  const noteClass = "file-viewer-note mt-[var(--space-3)] mx-0 mb-0 text-text-dim text-sm pointer-coarse:text-dense-row text-center";
   if (mode === "docked") {
     return (
-      <aside className="file-panel" role="status" aria-busy="true">
-        <p className="file-viewer-note">{t("Opening…")}</p>
+      <aside className="file-panel relative flex flex-col w-[var(--file-panel-shown-w,min(42vw,var(--dialog-w)))] flex-[0_0_var(--file-panel-shown-w,min(42vw,var(--dialog-w)))] min-w-0 min-h-0 border-l border-border bg-surface-canvas @container/file-panel" role="status" aria-busy="true">
+        <p className={`${noteClass} px-[var(--space-3)]`}>{t("Opening…")}</p>
       </aside>
     );
   }
   if (mode === "page") {
     return (
-      <main className="file-reader">
-        <p className="file-viewer-note" role="status">{t("Opening…")}</p>
+      <main className="file-reader h-full flex flex-col min-w-0">
+        <p className={noteClass} role="status">{t("Opening…")}</p>
       </main>
     );
   }
   return (
     <ModalFallback onClose={onClose}>
-      <p className="file-viewer-note" role="status">{t("Opening…")}</p>
+      <p className={noteClass} role="status">{t("Opening…")}</p>
     </ModalFallback>
   );
 }

@@ -54,9 +54,9 @@ export function FileReader({ target }: { target: ReaderTarget }) {
     setPath(next);
   }, [path, target.machine]);
 
-  if (locked === null) return <main className="file-reader"><p className="file-viewer-note" role="status">{t("Opening…")}</p></main>;
+  if (locked === null) return <main className="file-reader h-full flex flex-col min-w-0"><p className="file-viewer-note mt-[var(--space-3)] mx-0 mb-0 text-text-dim text-sm pointer-coarse:text-dense-row text-center" role="status">{t("Opening…")}</p></main>;
   if (locked) return <AccessGate reason={lockReason} initialCode="" consumePairCode={() => ""} pairingUnconfirmed={false} onUnlocked={() => setLocked(false)} />;
-  return <div className="file-reader-frame">
+  return <div className="file-reader-frame [@media_screen]:h-full [@media_screen]:flex [@media_screen]:flex-col [@media_screen]:min-w-0 [@media_screen]:[&>.file-reader]:flex-auto [@media_screen]:[&>.file-reader]:h-auto [@media_screen]:[&>.file-reader]:min-h-0">
     <ChunkFailureNotice />
     <MachineContext.Provider value={target.machine}>
       <OpenFileContext.Provider value={open}>

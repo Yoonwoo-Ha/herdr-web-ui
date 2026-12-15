@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 
-import "./MarkdownDocuments.css";
+import { DIR_BROWSER } from "./DirectoryBrowser.tsx";
 import { FileGlyph } from "./FileGlyph.tsx";
 import { Skeleton } from "./Skeleton.tsx";
+import { cn } from "./ui/cn.ts";
 
 import type { PaneDocuments } from "../../../../packages/protocol/files.ts";
 import { ApiError } from "@ovis/sdk/host";
@@ -65,17 +66,17 @@ export function MarkdownDocuments({ paneId, onOpenFile }: MarkdownDocumentsProps
   const loadingWords = t("Loading documents…");
 
   return (
-    <div className="dir-browser md-docs" role="group" aria-label={t("Documents")} aria-busy={load.status === "pending"}>
-      <div className="dir-browser-bar">
-        {query.trim() !== "" && <span className="md-docs-filter-label">{t("Filter documents")}:</span>}
-        <span className="dir-browser-path" title={shownRoot}><span dir="ltr">{shownRoot ?? ""}</span></span>
-        <button type="button" className="icon-button" aria-label={t("Refresh documents")} title={t("Refresh documents")} disabled={load.status === "pending"} onClick={read}>
+    <div className={cn(DIR_BROWSER.root, "md-docs")} role="group" aria-label={t("Documents")} aria-busy={load.status === "pending"}>
+      <div className={DIR_BROWSER.bar}>
+        {query.trim() !== "" && <span className="md-docs-filter-label flex-none ps-[var(--space-1)] text-text-dim text-meta whitespace-nowrap">{t("Filter documents")}:</span>}
+        <span className={DIR_BROWSER.path} title={shownRoot}><span dir="ltr">{shownRoot ?? ""}</span></span>
+        <button type="button" className={DIR_BROWSER.barButton} aria-label={t("Refresh documents")} title={t("Refresh documents")} disabled={load.status === "pending"} onClick={read}>
           <RefreshCw aria-hidden="true" />
         </button>
       </div>
-      <div className="dir-browser-tools">
-        <div className="dir-browser-filter">
-          <input type="search" className="input" aria-label={t("Filter documents")} title={t("Filter documents")} placeholder={t("Filter documents")} value={query} autoFocus={window.matchMedia?.("(pointer: coarse)").matches !== true}
+      <div className={DIR_BROWSER.tools}>
+        <div className={DIR_BROWSER.filter}>
+          <input type="search" className="input w-full" aria-label={t("Filter documents")} title={t("Filter documents")} placeholder={t("Filter documents")} value={query} autoFocus={window.matchMedia?.("(pointer: coarse)").matches !== true}
             autoComplete="off" spellCheck={false}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
@@ -92,16 +93,16 @@ export function MarkdownDocuments({ paneId, onOpenFile }: MarkdownDocumentsProps
             }} />
         </div>
       </div>
-      {load.status === "error" ? <p className="dir-browser-note dir-browser-error" role="alert">{load.oldBridge ? t("This PC's bridge cannot list documents yet.") : t("Documents could not be loaded.")}</p> : (
-        <ul className="dir-browser-list" aria-label={t("Markdown files")}>
+      {load.status === "error" ? <p className={DIR_BROWSER.errorNote} role="alert">{load.oldBridge ? t("This PC's bridge cannot list documents yet.") : t("Documents could not be loaded.")}</p> : (
+        <ul className={DIR_BROWSER.list} aria-label={t("Markdown files")}>
           {load.status === "pending" && (
-            <li className="md-docs-loading" role="status">
-              <span className="dir-browser-note md-docs-loading-note">{loadingWords}</span>
+            <li className="md-docs-loading flex flex-col" role="status">
+              <span className="dir-browser-note md-docs-loading-note m-0 px-[var(--space-3)] py-0 flex items-center min-h-[var(--control-h)] pointer-coarse:min-h-[var(--touch-target)] text-text-dim text-sm pointer-coarse:text-dense-row">{loadingWords}</span>
               {shownBefore > 1 && skeletonRows(shownBefore - 1).map((width, index) => (
-                <span key={index} className="md-docs-skeleton" aria-hidden="true">
-                  <Skeleton className="md-docs-skeleton-glyph" />
+                <span key={index} className="md-docs-skeleton flex items-center gap-[var(--space-2)] min-h-[var(--control-h)] pointer-coarse:min-h-[var(--touch-target)] px-[var(--space-3)] py-0" aria-hidden="true">
+                  <Skeleton className="md-docs-skeleton-glyph w-[var(--icon-size)] h-[var(--icon-size)] rounded-sm" />
                   <Skeleton width={width} />
-                  <Skeleton className="md-docs-skeleton-time" />
+                  <Skeleton className="md-docs-skeleton-time w-[3em] ml-auto" />
                 </span>
               ))}
             </li>
@@ -111,28 +112,28 @@ export function MarkdownDocuments({ paneId, onOpenFile }: MarkdownDocumentsProps
             const name = document.path.slice(slash + 1);
             return (
               <li key={document.path}>
-                <button type="button" className="dir-browser-item is-file md-docs-item" title={document.path} onClick={() => open(document.path)}>
+                <button type="button" className={cn(DIR_BROWSER.item, DIR_BROWSER.fileItem, "md-docs-item")} title={document.path} onClick={() => open(document.path)}>
                   <FileGlyph name={name} />
-                  <span className="md-docs-name">{name}</span>
-                  {slash > 0 && <span className="md-docs-folder"><span dir="ltr">{document.path.slice(0, slash)}</span></span>}
-                  <time className="md-docs-time" dateTime={document.modified} title={new Date(document.modified).toLocaleString(locale)}>{lastSeen(document.modified)}</time>
+                  <span className="md-docs-name flex-initial min-w-0">{name}</span>
+                  {slash > 0 && <span className="md-docs-folder flex-1 basis-0 min-w-0 [direction:rtl] text-left text-text-dim font-mono text-meta"><span dir="ltr">{document.path.slice(0, slash)}</span></span>}
+                  <time className="md-docs-time flex-none ml-auto text-text-dim text-meta [font-variant-numeric:var(--font-numeric)] whitespace-nowrap" dateTime={document.modified} title={new Date(document.modified).toLocaleString(locale)}>{lastSeen(document.modified)}</time>
                 </button>
               </li>
             );
           })}
           {listing !== null && listing.documents.length === 0 && !listing.truncated && (
-            <li className="dir-browser-note">
+            <li className={DIR_BROWSER.note}>
               {t("No Markdown files in this folder")}
-              <span className="dir-browser-hint">{t("See every file in Browse or refresh the list.")}</span>
+              <span className={DIR_BROWSER.hint}>{t("See every file in Browse or refresh the list.")}</span>
             </li>
           )}
           {listing !== null && listing.documents.length > 0 && documents.length === 0 && (
-            <li className="dir-browser-note" role="status">
+            <li className={DIR_BROWSER.note} role="status">
               {t("No matching documents")}
-              <span className="dir-browser-hint">{t("Clear or change the filter.")}</span>
+              <span className={DIR_BROWSER.hint}>{t("Clear or change the filter.")}</span>
             </li>
           )}
-          {listing?.truncated && <li className="dir-browser-note">{t("Some Markdown files here are not listed.")}</li>}
+          {listing?.truncated && <li className={DIR_BROWSER.note}>{t("Some Markdown files here are not listed.")}</li>}
         </ul>
       )}
     </div>

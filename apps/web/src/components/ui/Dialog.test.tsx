@@ -163,6 +163,12 @@ describe("UiDialog", () => {
       expect(closes).toBe(0);
       nativeDialog.remove();
 
+      // already-handled Escape (defaultPrevented by an earlier covering dialog's listener)
+      const prevented = new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+      prevented.preventDefault();
+      await act(async () => { input.dispatchEvent(prevented); });
+      expect(closes).toBe(0);
+
       // normal Escape closes and stops propagation
       windowEscapes = 0;
       await dispatchEscape(input);
@@ -171,6 +177,31 @@ describe("UiDialog", () => {
     } finally {
       window.removeEventListener("keydown", onWindowEscape);
     }
+  });
+
+  it("ignores Escape already prevented by an earlier covering dialog that unpauses UiDialog on the same key", async () => {
+    let innerCloses = 0;
+    let outerCloses = 0;
+    function Stacked() {
+      const [outerOpen, setOuterOpen] = useState(true);
+      return (
+        <>
+          <UiDialog open={outerOpen} onClose={() => { outerCloses += 1; flushSync(() => setOuterOpen(false)); }}>
+            <UiDialogBody><button type="button" data-id="outer">Outer</button></UiDialogBody>
+          </UiDialog>
+          <UiDialog open paused={outerOpen} onClose={() => { innerCloses += 1; }}>
+            <UiDialogBody><button type="button" data-id="inner">Inner</button></UiDialogBody>
+          </UiDialog>
+        </>
+      );
+    }
+    await page.render(<Stacked />);
+    await dispatchEscape(document.body);
+    expect(outerCloses).toBe(1);
+    expect(innerCloses).toBe(0);
+
+    await dispatchEscape(document.body);
+    expect(innerCloses).toBe(1);
   });
 
   it("cycles Tab across an external .relay-pairing-prompt without skipping its container", async () => {

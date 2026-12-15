@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { contentSecurityPolicy } from "../apps/host/routes/static.ts";
 import { withBrowser, withBrowserPage } from "./browser-page.ts";
+import { buildFixtureCss } from "./fixture-css.ts";
 import { sheetRisen } from "./settings-page.ts";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "ovis-web-panel-")));
@@ -61,8 +62,10 @@ try {
   assert.ok(bundle.success, String(bundle.logs));
   const js = bundle.outputs.find((output) => output.path.endsWith(".js"));
   assert.ok(js, "fixture bundle contains JavaScript");
-  const css = (await Promise.all(["apps/web/src/styles.css", "apps/web/src/components/FileViewer.css", "apps/web/src/components/ChatView.css"]
-    .map((path) => Bun.file(join(repo, path)).text()))).join("\n");
+  const css = await buildFixtureCss({
+    files: ["apps/web/src/components/WebPanel.tsx"],
+    legacyCssFiles: ["apps/web/src/styles.css", "apps/web/src/components/FileViewer.css", "apps/web/src/components/ChatView.css"],
+  });
   const script = await js.text();
   reportServer = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response(
     `<!doctype html><html><body><h1>Report ready</h1><a href="#details">Details</a><section id="details">Report section</section></body></html>`,

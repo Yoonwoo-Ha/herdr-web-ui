@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
+import "../apps/web/src/tailwind.css";
 import "../apps/web/src/styles.css";
 import "../apps/web/src/components/ChatView.css";
 import { FileViewer } from "../apps/web/src/components/FileViewer.tsx";

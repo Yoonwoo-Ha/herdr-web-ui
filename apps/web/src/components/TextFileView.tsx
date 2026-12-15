@@ -21,9 +21,11 @@ export interface TextFileViewProps {
   onOpen: (path: string) => void;
   sourceRef: RefObject<HTMLElement | null>;
   markedLine: number | null;
+  docked?: boolean;
+  page?: boolean;
 }
 
-export function TextFileView({ path, blocks, lines, virtual, selectable, onOpen, sourceRef, markedLine }: TextFileViewProps) {
+export function TextFileView({ path, blocks, lines, virtual, selectable, onOpen, sourceRef, markedLine, docked = false, page = false }: TextFileViewProps) {
   const t = useT();
   const { settings, resolvedEntry } = useSettings();
   const onOpenRef = useRef(onOpen);
@@ -52,15 +54,22 @@ export function TextFileView({ path, blocks, lines, virtual, selectable, onOpen,
     if (blocks === null && virtual === null && markedLine !== null) sourceRef.current?.querySelector(".hl-line.is-marked")?.scrollIntoView({ block: "center", inline: "nearest" });
   }, [path, blocks, virtual, markedLine, sourceRef]);
   const code = (() => {
-    if (virtual === null) return <CodeLines ref={sourceRef as RefObject<HTMLPreElement | null>} className="file-viewer-text" lines={lines} open={null} lineNumbers wrap={settings.wrapCode} markedLine={markedLine} />;
-    if (selectable) return <textarea ref={sourceRef as RefObject<HTMLTextAreaElement | null>} className="file-viewer-select-source" readOnly value={virtual.text} aria-label={t("File source")} spellCheck={false} />;
-    return <Suspense fallback={<p className="file-viewer-note">{t("Opening…")}</p>}>
+    if (virtual === null) return <CodeLines ref={sourceRef as RefObject<HTMLPreElement | null>} className="file-viewer-text self-stretch m-0 p-[var(--space-3)] overflow-auto text-text font-mono text-[length:calc(var(--fs-xs)*var(--file-source-scale,1))] leading-[var(--lh-base)]" lines={lines} open={null} lineNumbers wrap={settings.wrapCode} markedLine={markedLine} />;
+    if (selectable) return <textarea ref={sourceRef as RefObject<HTMLTextAreaElement | null>} className={docked
+      ? "file-viewer-select-source flex-auto min-h-0 w-full m-0 p-[var(--space-3)] border-0 rounded-none bg-input text-text font-mono text-[length:calc(var(--fs-xs)*var(--file-source-scale,1))] leading-[var(--lh-base)] whitespace-pre resize-none"
+      : "file-viewer-select-source flex-auto min-h-0 w-full m-0 p-[var(--space-3)] border border-border rounded-md bg-input text-text font-mono text-[length:calc(var(--fs-xs)*var(--file-source-scale,1))] leading-[var(--lh-base)] whitespace-pre resize-none"} readOnly value={virtual.text} aria-label={t("File source")} spellCheck={false} />;
+    return <Suspense fallback={<p className="file-viewer-note mt-[var(--space-3)] mx-0 mb-0 text-text-dim text-sm pointer-coarse:text-dense-row text-center">{t("Opening…")}</p>}>
       <VirtualSource name={path} text={virtual.text} colored={virtual.colored} wrap={settings.wrapCode} theme={resolvedEntry.mode} markedLine={markedLine} />
     </Suspense>;
   })();
-  return <div ref={contentRef} className={virtual !== null && blocks === null ? "file-viewer-content file-viewer-content-virtual" : "file-viewer-content"}>
+  const markdownClass = page
+    ? "file-viewer-markdown file-viewer-markdown-readable w-[min(100%,980px)] self-center min-w-0 mx-auto p-[var(--space-2)] max-w-[var(--chat-w)]"
+    : docked
+      ? "file-viewer-markdown file-viewer-markdown-readable self-stretch min-w-0 mx-auto p-[var(--space-3)] max-w-[var(--chat-w)]"
+      : "file-viewer-markdown file-viewer-markdown-readable self-stretch min-w-0 mx-auto p-[var(--space-2)] max-w-[var(--chat-w)]";
+  return <div ref={contentRef} className={virtual !== null && blocks === null ? "file-viewer-content file-viewer-content-virtual self-stretch min-w-0 flex-auto min-h-0 flex flex-col" : "file-viewer-content self-stretch min-w-0"}>
     {blocks !== null
-      ? <OpenFileContext.Provider value={openLink}><ProgressiveMarkdown className="file-viewer-markdown file-viewer-markdown-readable" blocks={blocks} /></OpenFileContext.Provider>
+      ? <OpenFileContext.Provider value={openLink}><ProgressiveMarkdown className={markdownClass} blocks={blocks} /></OpenFileContext.Provider>
       : code}
   </div>;
 }

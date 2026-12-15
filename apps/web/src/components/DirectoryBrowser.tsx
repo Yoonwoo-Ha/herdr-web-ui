@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUp, Eye, EyeOff, FolderPlus, House } from "lucide-react";
 
-import "./DirectoryBrowser.css";
 import { FileGlyph } from "./FileGlyph.tsx";
+import { cn } from "./ui/cn.ts";
 
 import type { DirectoryListing } from "../../../../packages/protocol/protocol.ts";
 import { ApiError } from "@ovis/sdk/host";
@@ -13,6 +13,22 @@ import { resolveWorkspaceRoot, workspaceRelativePath } from "../lib/workspacePat
 import { homeRelative, subscribeFilesFolder, takeFilesFolder } from "../lib/paletteFolders.ts";
 
 export { homeRelative };
+
+export const DIR_BROWSER = {
+  root: "dir-browser flex-auto min-h-0 flex flex-col border border-border rounded-md bg-surface-raised overflow-hidden",
+  bar: "dir-browser-bar flex items-center flex-wrap gap-[var(--space-1)] p-[var(--space-1)] border-b border-border",
+  barButton: "icon-button pointer-coarse:w-[var(--touch-target)] pointer-coarse:h-[var(--touch-target)]",
+  path: "dir-browser-path flex-1 basis-0 min-w-0 px-[var(--space-1)] overflow-hidden [direction:rtl] text-left text-ellipsis whitespace-nowrap text-text-strong font-mono text-xs",
+  tools: "dir-browser-tools flex items-center gap-[var(--space-2)] p-[var(--space-2)] border-b border-border",
+  filter: "dir-browser-filter flex-1 basis-0 min-w-0",
+  list: "dir-browser-list flex-auto min-h-0 max-h-[calc(var(--control-h)*7)] [.files-dialog_&]:max-h-[min(60dvh,calc(var(--control-h)*14))] m-0 py-[var(--space-1)] px-0 overflow-y-auto overscroll-contain list-none",
+  item: "dir-browser-item w-full min-h-[var(--control-h)] px-[var(--space-3)] py-0 flex items-center gap-[var(--space-2)] border-0 bg-transparent text-text font-[inherit] text-sm text-left cursor-pointer hover:enabled:bg-hover hover:enabled:text-text-strong focus-visible:bg-hover focus-visible:text-text-strong [&_svg]:flex-none [&_svg]:w-[var(--icon-size)] [&_svg]:h-[var(--icon-size)] [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap pointer-coarse:min-h-[var(--touch-target)] pointer-coarse:text-dense-row",
+  dirItem: "[&_svg]:text-accent",
+  fileItem: "is-file [&_svg]:text-text-dim",
+  note: "dir-browser-note m-0 py-[var(--space-2)] px-[var(--space-3)] text-text-dim text-sm pointer-coarse:text-dense-row",
+  errorNote: "dir-browser-note dir-browser-error m-0 py-[var(--space-2)] px-[var(--space-3)] text-status-blocked text-sm pointer-coarse:text-dense-row",
+  hint: "dir-browser-hint block mt-[var(--space-1)]",
+} as const;
 
 export interface DirectoryBrowserProps {
   start: string;
@@ -124,39 +140,39 @@ export function DirectoryBrowser({ start, onPick, onOpenFile, onFolder }: Direct
     setHidden(next);
     void open(listing.path, next, false);
   };
-  const footer = <div className="dir-browser-footer">
-    <label className="dir-browser-hidden">
+  const footer = <div className="dir-browser-footer flex items-center justify-between gap-[var(--space-2)] p-[var(--space-2)] border-t border-border">
+    <label className="dir-browser-hidden inline-flex items-center gap-[var(--space-1)] min-h-[var(--pointer-target)] pointer-coarse:min-h-[var(--touch-target)] text-text-dim text-sm cursor-pointer">
       <input type="checkbox" checked={hidden} disabled={loading || listing === null} onChange={toggleHidden} />
       {t("Show hidden")}
     </label>
   </div>;
 
   return (
-    <div className="dir-browser" role="group" aria-label={t("Choose a folder")} aria-busy={loading}>
-      <div className="dir-browser-bar">
-        <button type="button" className="icon-button" aria-label={t("Parent folder")} title={t("Parent folder")} disabled={!listing?.parent || loading} onClick={() => listing?.parent && void open(listing.parent, hidden, false)}>
+    <div className={DIR_BROWSER.root} role="group" aria-label={t("Choose a folder")} aria-busy={loading}>
+      <div className={DIR_BROWSER.bar}>
+        <button type="button" className={DIR_BROWSER.barButton} aria-label={t("Parent folder")} title={t("Parent folder")} disabled={!listing?.parent || loading} onClick={() => listing?.parent && void open(listing.parent, hidden, false)}>
           <ArrowUp aria-hidden="true" />
         </button>
-        <button type="button" className="icon-button" aria-label={t("Home folder")} title={t("Home folder")} disabled={loading || (listing !== null && listing.path === listing.home)} onClick={() => void open("", hidden, false)}>
+        <button type="button" className={DIR_BROWSER.barButton} aria-label={t("Home folder")} title={t("Home folder")} disabled={loading || (listing !== null && listing.path === listing.home)} onClick={() => void open("", hidden, false)}>
           <House aria-hidden="true" />
         </button>
-        <span className="dir-browser-path" title={path}><span dir="ltr">{shown}</span></span>
+        <span className={DIR_BROWSER.path} title={path}><span dir="ltr">{shown}</span></span>
         {onPick !== undefined && (
-          <button type="button" className="icon-button" aria-label={t("Show hidden")} title={t("Show hidden")} aria-pressed={hidden} disabled={loading || listing === null} onClick={toggleHidden}>
+          <button type="button" className={cn(DIR_BROWSER.barButton, "aria-pressed:text-accent")} aria-label={t("Show hidden")} title={t("Show hidden")} aria-pressed={hidden} disabled={loading || listing === null} onClick={toggleHidden}>
             {hidden ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}
           </button>
         )}
         {onPick !== undefined && (
-          <button type="button" className="icon-button" aria-label={t("New folder")} title={t("New folder")} aria-expanded={naming !== null} disabled={listing === null || loading || error !== null} onClick={() => setNaming((current) => current ?? "")}>
+          <button type="button" className={DIR_BROWSER.barButton} aria-label={t("New folder")} title={t("New folder")} aria-expanded={naming !== null} disabled={listing === null || loading || error !== null} onClick={() => setNaming((current) => current ?? "")}>
             <FolderPlus aria-hidden="true" />
           </button>
         )}
       </div>
-      {onPick !== undefined && <div className="dir-browser-tools">
-        <div className="dir-browser-filter">
+      {onPick !== undefined && <div className={DIR_BROWSER.tools}>
+        <div className={DIR_BROWSER.filter}>
           {/* a touch screen would raise its keyboard over the list just opened; Escape clears the
               filter before it reaches the dialog's own Escape, which closes the dialog */}
-          <input type="search" className="input" aria-label={t("Filter folders")} placeholder={t("Filter folders")} value={query} autoFocus={window.matchMedia?.("(pointer: coarse)").matches !== true}
+          <input type="search" className="input w-full" aria-label={t("Filter folders")} placeholder={t("Filter folders")} value={query} autoFocus={window.matchMedia?.("(pointer: coarse)").matches !== true}
             autoComplete="off" spellCheck={false}
             onChange={(event) => { setQuery(event.target.value); listRef.current?.scrollTo({ top: 0 }); }}
             onKeyDown={(event) => {
@@ -173,12 +189,12 @@ export function DirectoryBrowser({ start, onPick, onOpenFile, onFolder }: Direct
               }
             }} />
         </div>
-        <button type="button" className="btn btn-primary" disabled={listing === null || loading} onClick={() => listing && onPick(homeRelative(listing.path, listing.home))}>
+        <button type="button" className="btn btn-primary flex-none" disabled={listing === null || loading} onClick={() => listing && onPick(homeRelative(listing.path, listing.home))}>
           {t("Use this folder")}
         </button>
       </div>}
       {naming !== null && (
-        <div className="dir-browser-new">
+        <div className="dir-browser-new flex flex-col gap-[var(--space-1)] p-[var(--space-2)] border-b border-border">
           <input className="input" aria-label={t("New folder name")} placeholder={t("New folder name")} autoFocus value={naming} readOnly={creating}
             autoComplete="off" autoCapitalize="off" spellCheck={false} enterKeyHint="done" aria-invalid={namingError !== null}
             onChange={(event) => { setNaming(event.target.value); setNamingError(null); }}
@@ -199,15 +215,15 @@ export function DirectoryBrowser({ start, onPick, onOpenFile, onFolder }: Direct
                 setNamingError(null);
               }
             }} />
-          {namingError !== null && <p className="dir-browser-note dir-browser-error" role="alert">{namingError}</p>}
+          {namingError !== null && <p className="dir-browser-note dir-browser-error m-0 p-0 text-status-blocked text-sm pointer-coarse:text-dense-row" role="alert">{namingError}</p>}
         </div>
       )}
-      {error !== null ? <p className="dir-browser-note dir-browser-error" role="alert">{error}</p> : (
-        <ul className="dir-browser-list" ref={listRef}>
-          {listing === null && <li className="dir-browser-note" role="status">{t("Loading…")}</li>}
+      {error !== null ? <p className={DIR_BROWSER.errorNote} role="alert">{error}</p> : (
+        <ul className={DIR_BROWSER.list} ref={listRef}>
+          {listing === null && <li className={DIR_BROWSER.note} role="status">{t("Loading…")}</li>}
           {directories?.map((name) => (
             <li key={name}>
-              <button type="button" className="dir-browser-item" disabled={loading} onClick={() => void open(childPath(path, name), hidden, false)}>
+              <button type="button" className={cn(DIR_BROWSER.item, DIR_BROWSER.dirItem)} disabled={loading} onClick={() => void open(childPath(path, name), hidden, false)}>
                 <FileGlyph name={name} kind="directory" />
                 <span>{name}</span>
               </button>
@@ -215,22 +231,22 @@ export function DirectoryBrowser({ start, onPick, onOpenFile, onFolder }: Direct
           ))}
           {onOpenFile !== undefined && listing?.files?.map((file) => (
             <li key={`file:${file.name}`}>
-              <button type="button" className="dir-browser-item is-file" disabled={loading} onClick={() => onOpenFile(childPath(path, file.name))}>
+              <button type="button" className={cn(DIR_BROWSER.item, DIR_BROWSER.fileItem)} disabled={loading} onClick={() => onOpenFile(childPath(path, file.name))}>
                 <FileGlyph name={file.name} />
                 <span>{file.name}</span>
-                <span className="dir-browser-size">{formatBytes(file.size)}</span>
+                <span className="dir-browser-size flex-none ml-auto text-text-dim text-meta [font-variant-numeric:var(--font-numeric)]">{formatBytes(file.size)}</span>
               </button>
             </li>
           ))}
-          {listing !== null && onPick !== undefined && normalizedQuery !== "" && directories?.length === 0 && <li className="dir-browser-note" role="status">{t("No matching folders")}</li>}
+          {listing !== null && onPick !== undefined && normalizedQuery !== "" && directories?.length === 0 && <li className={DIR_BROWSER.note} role="status">{t("No matching folders")}</li>}
           {listing !== null && normalizedQuery === "" && listing.directories.length === 0 && (listing.files ?? []).length === 0 && (
-            <li className="dir-browser-note">
+            <li className={DIR_BROWSER.note}>
               {t(onOpenFile ? "Nothing here" : "No folders here")}
-              {onOpenFile && <span className="dir-browser-hint">{t(hidden ? "Go to the parent or home folder." : "Turn on Show hidden or go to the parent folder.")}</span>}
+              {onOpenFile && <span className={DIR_BROWSER.hint}>{t(hidden ? "Go to the parent or home folder." : "Turn on Show hidden or go to the parent folder.")}</span>}
             </li>
           )}
-          {listing?.truncated && <li className="dir-browser-note">{t("Showing the first {n} folders; type the rest of the path to go further.", { n: listing.directories.length })}</li>}
-          {listing?.truncated && onPick !== undefined && <li className="dir-browser-note">{t("Search is limited to the {n} loaded folders.", { n: listing.directories.length })}</li>}
+          {listing?.truncated && <li className={DIR_BROWSER.note}>{t("Showing the first {n} folders; type the rest of the path to go further.", { n: listing.directories.length })}</li>}
+          {listing?.truncated && onPick !== undefined && <li className={DIR_BROWSER.note}>{t("Search is limited to the {n} loaded folders.", { n: listing.directories.length })}</li>}
         </ul>
       )}
       {onPick === undefined && footer}
