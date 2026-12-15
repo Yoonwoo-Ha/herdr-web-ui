@@ -9,7 +9,7 @@ import type { RendererKind } from "./rendererPick.ts";
 import type { RowSelection, TextLayer } from "./textLayer.ts";
 import { glHost, hostDropped, type GlHost } from "./webgl/host.ts";
 import { createGlRows } from "./webgl/rows.ts";
-import { STYLE_INVERSE, type GhosttyColors, type GhosttyImage, type GhosttyRun, type GhosttyVt } from "./vt.ts";
+import { STYLE_FAINT, STYLE_INVERSE, type GhosttyColors, type GhosttyImage, type GhosttyRun, type GhosttyVt } from "./vt.ts";
 import { NO_PREDICTION, type PredictedCell, type PredictionPatch } from "../terminalInput/predict.ts";
 import type { GhosttyRunCell } from "../../../../../packages/ghostty-wasm/types.ts";
 
@@ -47,6 +47,8 @@ export type { RowSelection } from "./textLayer.ts";
 /** a run as drawn: `predicted` marks typing drawn ahead of its echo (terminalInput/predict.ts), underlined by PaneTerminal.css */
 export type DrawnRun = GhosttyRun & { readonly predicted?: true };
 const PLAIN = { fg: null, bg: null, flags: 0 } as const;
+// At the input position, pi-tui uses inverse video for its cursor and Codex dims its placeholder.
+const HELD_TEXT_EXCLUDED_FLAGS = STYLE_INVERSE | STYLE_FAINT;
 
 type CellStyle = Omit<GhosttyRun, "x" | "cells">;
 
@@ -54,8 +56,7 @@ type CellStyle = Omit<GhosttyRun, "x" | "cells">;
  * `runs` with the guessed cells in place of the cells under them, each in the style of the cell it covers (a blank
  * cell's where no run covers it), so a guess looks like the echo that replaces it; `mark` sets them apart. Held cells
  * (text the pty has yet to echo) take every column they cover, a wide one both: a cell of the screen under any of them
- * gives way whole, both halves of a wide glyph. They are never set apart, and leave out the inverse of the cell they
- * start on: that is a TUI's own cursor, which its echo draws after the text.
+ * gives way whole, both halves of a wide glyph.
  */
 function withGuesses(runs: readonly GhosttyRun[], guesses: readonly PredictedCell[], mark: boolean): DrawnRun[] {
   const held = guesses.filter((cell) => cell.held === true);
@@ -81,7 +82,7 @@ function withGuesses(runs: readonly GhosttyRun[], guesses: readonly PredictedCel
   for (const [x, text] of left) cells.push({ x, style: PLAIN, cell: { text, wide: false }, guessed: mark });
   for (const cell of held) {
     const style = styles.get(cell.x) ?? PLAIN;
-    cells.push({ x: cell.x, style: { fg: style.fg, bg: style.bg, flags: style.flags & ~STYLE_INVERSE }, cell: { text: cell.text, wide: cell.wide === true }, guessed: false });
+    cells.push({ x: cell.x, style: { fg: style.fg, bg: style.bg, flags: style.flags & ~HELD_TEXT_EXCLUDED_FLAGS }, cell: { text: cell.text, wide: cell.wide === true }, guessed: false });
   }
   cells.sort((a, b) => a.x - b.x);
   const out: DrawnRun[] = [];

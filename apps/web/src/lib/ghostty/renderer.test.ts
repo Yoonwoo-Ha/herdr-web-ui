@@ -737,7 +737,7 @@ test("a predicted patch paints its cells in the row's own style with the marker,
   }
 });
 
-test("a held syllable is drawn as its echo draws it: both its columns, unmarked, without the inverse of a TUI's cursor under it", async () => {
+test("a held syllable matches its echo over an inverse cursor or a dim placeholder", async () => {
   Object.defineProperty(globalThis, "document", { configurable: true, value: { createElement: (tag: string) => makeElement(tag) } });
   const vt = await GhosttyVt.create(20, 3);
   try {
@@ -761,6 +761,14 @@ test("a held syllable is drawn as its echo draws it: both its columns, unmarked,
     expect(row!.innerHTML).toBe(echoed);
     expect(row!.innerHTML).not.toContain("ghostty-predicted");
     expect(cursor.style["left"]).toBe("32px");
+
+    vt.write("\r\x1b[K> \x1b[2mAsk\x1b[m\x1b[3D");
+    renderer.draw(() => null, true, true);
+    const held = row!.innerHTML;
+    renderer.setPatch({ rows: new Map(), cursor: null }, true);
+    vt.write("\r\x1b[K> \ud55c\x1b[2mk\x1b[m");
+    renderer.draw(() => null, true, true);
+    expect(held).toBe(row!.innerHTML);
     renderer.dispose();
   } finally {
     vt.dispose();
