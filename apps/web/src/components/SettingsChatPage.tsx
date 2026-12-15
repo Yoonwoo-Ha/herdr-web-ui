@@ -15,7 +15,7 @@ import { fetchVoiceStatus, saveVoiceConfig } from "../lib/api.ts";
 import type { VoiceStatus } from "../../../../packages/protocol/voice.ts";
 import { dictationLocale, VOICE_CONFIG_EVENT } from "../lib/voice.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
-import { FILE_PANEL_DOCK_QUERY } from "../lib/filePanelWidth.ts";
+import { FILE_PANEL_DOCK_QUERY } from "../lib/panelWidth.ts";
 
 function WrapPreview({ wrap }: { wrap: boolean }) {
   return (

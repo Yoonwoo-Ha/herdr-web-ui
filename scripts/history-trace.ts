@@ -3,7 +3,7 @@ import type { Page } from "playwright-core";
 /**
  * An init script that keeps what the app's history did, for a wait that fails (tracedWait): the last steps, each with
  * the time and where history stood, beside the window's resizes and the file panel's dock query
- * (apps/web/src/lib/filePanelWidth.ts). While a traced step runs it also notes each change of the panel up: a web page
+ * (apps/web/src/lib/panelWidth.ts). While a traced step runs it also notes each change of the panel up: a web page
  * docked or a popup, and a file docked, a popup or a lazy popup (LazySurface), loading, failed or showing its body. Every
  * wrapper passes its arguments and result through untouched (traverseTo's options carry the app's own marker,
  * apps/web/src/lib/historyNavigation.ts), and a recording or an install that fails is dropped, never thrown into the app

@@ -21,7 +21,7 @@ writeFileSync(entry, `
   import { shouldOpenWebPage, WebPanelContext } from ${JSON.stringify(join(repo, "apps", "web", "src", "lib", "webPanel.ts"))};
   import { SettingsProvider, useSettings } from ${JSON.stringify(join(repo, "apps", "web", "src", "lib", "settings.ts"))};
   import { useWebPanel } from ${JSON.stringify(join(repo, "apps", "web", "src", "lib", "useWebPanel.ts"))};
-  import { FILE_PANEL_DOCK_QUERY } from ${JSON.stringify(join(repo, "apps", "web", "src", "lib", "filePanelWidth.ts"))};
+  import { FILE_PANEL_DOCK_QUERY } from ${JSON.stringify(join(repo, "apps", "web", "src", "lib", "panelWidth.ts"))};
   import { useMediaQuery } from ${JSON.stringify(join(repo, "apps", "web", "src", "lib", "useMediaQuery.ts"))};
 
   function WebLink({ href, label }) {
