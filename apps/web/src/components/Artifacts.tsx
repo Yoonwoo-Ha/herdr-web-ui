@@ -1,13 +1,16 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
 import { AppWindow, ExternalLink as ExternalLinkIcon } from "lucide-react";
 
 import "./BackgroundTasks.css";
 
+import { cn } from "./ui/cn.ts";
+import { UiPopover, UiPopoverContent, UiPopoverTrigger } from "./ui/Popover.tsx";
 import { formatChatTimestamp } from "../lib/chatTimestamp.ts";
 import { useLocale, useT } from "../lib/i18n.ts";
 import { useMachineApi, useMachineId } from "../lib/machineContext.tsx";
 import { useSettings } from "../lib/settings.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
+import { PaneShownContext } from "../lib/paneSubmitContext.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
 import type { AgentStatus, ClaudeArtifact } from "../../../../packages/protocol/protocol.ts";
 
@@ -50,57 +53,62 @@ function ArtifactsChip({ paneId, status }: { paneId: string; status: AgentStatus
   const locale = useLocale();
   const machineId = useMachineId();
   const [open, setOpen] = useState(false);
+  const paneShown = useContext(PaneShownContext);
   const artifacts = usePaneArtifacts(paneId, `${status ?? ""}:${open}`);
   const root = useRef<HTMLSpanElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
   const id = useId();
-  usePhoneSheetBack(() => setOpen(false), open);
+  usePhoneSheetBack(() => setOpen(false), open && paneShown);
+  useEffect(() => { if (!paneShown) setOpen(false); }, [paneShown]);
   useEffect(() => { setOpen(false); }, [paneId, machineId]);
-  useEffect(() => {
-    if (!open) return;
-    const outside = (event: PointerEvent): void => { if (!root.current?.contains(event.target as Node)) setOpen(false); };
-    const escape = (event: KeyboardEvent): void => { if (event.key === "Escape") setOpen(false); };
-    window.addEventListener("pointerdown", outside);
-    window.addEventListener("keydown", escape);
-    return () => { window.removeEventListener("pointerdown", outside); window.removeEventListener("keydown", escape); };
-  }, [open]);
-  useLayoutEffect(() => {
-    const list = menu.current;
-    const anchor = list?.offsetParent;
-    const composer = anchor?.closest(".composer") ?? null;
-    const frame = (composer ?? anchor)?.parentElement;
-    if (!open || !list || !anchor || !frame) return;
-    const measure = (): void => list.style.setProperty("--bg-tasks-room", `${anchor.getBoundingClientRect().top - frame.getBoundingClientRect().top}px`);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(anchor);
-    observer.observe(frame);
-    if (composer) observer.observe(composer);
-    return () => observer.disconnect();
-  }, [open]);
 
   if (artifacts.length === 0) return null;
   const name = t(artifacts.length === 1 ? "{n} artifact" : "{n} artifacts", { n: artifacts.length });
   const now = Date.now();
+  const surfaceAnchor = open && paneShown ? root.current?.closest<HTMLElement>(".composer-surface") ?? null : null;
   return <span className="bg-tasks" ref={root}>
-    <button type="button" className="bg-tasks-toggle is-idle" aria-label={name} title={name} aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
-      <AppWindow aria-hidden="true" /><span className="bg-tasks-label">{name}</span><span className="bg-tasks-count" aria-hidden="true">{artifacts.length}</span>
-    </button>
-    {open && <div ref={menu} id={id} className="menu bg-tasks-menu" role="dialog" aria-label={t("Artifacts")}>
-      <div className="menu-heading">{t("Artifacts")}</div>
-      <ul className="bg-task-list">{artifacts.map((artifact) => {
-        const when = formatChatTimestamp(artifact.at, now, locale, t);
-        return <li key={artifact.url} className="bg-task is-openable">
-          <ExternalLink kind="link" className="bg-task-open" href={artifact.url}>
-            <AppWindow className="bg-task-icon" aria-hidden="true" />
-            <span className="bg-task-main">
-              <span className="bg-task-title">{artifact.title ?? artifact.url}</span>
-              {when && <span className="bg-task-meta" title={when.full}>{when.label}</span>}
-            </span>
-            <ExternalLinkIcon className="bg-task-caret" aria-hidden="true" />
-          </ExternalLink>
-        </li>;
-      })}</ul>
-    </div>}
+    <UiPopover
+      open={open && paneShown}
+      onOpenChange={(nextOpen, details) => {
+        if (!nextOpen && document.querySelector('[aria-modal="true"], dialog:modal') !== null) {
+          details.allowPropagation();
+          details.cancel();
+          return;
+        }
+        setOpen(nextOpen);
+      }}
+      onClose={() => setOpen(false)}
+    >
+      <UiPopoverTrigger className="bg-tasks-toggle is-idle aria-expanded:text-text-strong" aria-label={name} title={name}>
+        <AppWindow aria-hidden="true" /><span className="bg-tasks-label">{name}</span><span className="bg-tasks-count" aria-hidden="true">{artifacts.length}</span>
+      </UiPopoverTrigger>
+      <UiPopoverContent
+        id={id}
+        anchor={surfaceAnchor ?? undefined}
+        side="top"
+        align="start"
+        sideOffset={8}
+        role="dialog"
+        aria-label={t("Artifacts")}
+        className={cn(
+          "menu bg-tasks-menu [&.bg-tasks-menu]:shadow-menu static inset-auto p-1 whitespace-normal overflow-y-auto max-h-[max(var(--row-h),min(calc(var(--row-h)*9),var(--available-height,100dvh)))]",
+          surfaceAnchor !== null ? "w-[var(--anchor-width)]" : "min-w-[var(--menu-w)]",
+        )}
+      >
+        <div className="menu-heading">{t("Artifacts")}</div>
+        <ul className="bg-task-list">{artifacts.map((artifact) => {
+          const when = formatChatTimestamp(artifact.at, now, locale, t);
+          return <li key={artifact.url} className="bg-task is-openable">
+            <ExternalLink kind="link" className="bg-task-open no-underline" href={artifact.url}>
+              <AppWindow className="bg-task-icon" aria-hidden="true" />
+              <span className="bg-task-main">
+                <span className="bg-task-title">{artifact.title ?? artifact.url}</span>
+                {when && <span className="bg-task-meta" title={when.full}>{when.label}</span>}
+              </span>
+              <ExternalLinkIcon className="bg-task-caret w-[var(--icon-size-sm)] h-[var(--icon-size-sm)] flex-none self-center text-text-dim" aria-hidden="true" />
+            </ExternalLink>
+          </li>;
+        })}</ul>
+      </UiPopoverContent>
+    </UiPopover>
   </span>;
 }

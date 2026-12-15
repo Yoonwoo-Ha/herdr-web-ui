@@ -1,421 +1,63 @@
-.bg-tasks {
-  display: inline-flex;
-  flex: 0 1 auto;
-  min-width: 0;
-}
+/*
+ * Minimal compatibility shim retained until Wave 4B-1 migrates Composer.css & OmpBtw.tsx.
+ * Keeps .bg-tasks-toggle / .bg-tasks-current / [data-compact] / [data-step-out] cascade order
+ * with Composer.css:300 and unmigrated .bg-tasks-menu / .bg-task* styling for OmpBtw.tsx.
+ */
+.bg-tasks { display: inline-flex; flex: 0 1 auto; min-width: 0; }
 
 .bg-tasks-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-width: 0;
-  min-height: var(--chip-h);
-  padding: 0 var(--space-2);
-  background: var(--status-working-tint);
-  border: 0;
-  border-radius: var(--radius-pill);
-  color: var(--status-working);
-  font-size: var(--fs-xs);
-  font-variant-numeric: var(--font-numeric);
-  cursor: pointer;
+  display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; min-height: var(--chip-h);
+  padding: 0 var(--space-2); background: var(--status-working-tint); border: 0; border-radius: var(--radius-pill);
+  color: var(--status-working); font-size: var(--fs-xs); font-variant-numeric: var(--font-numeric); cursor: pointer;
 }
+@media (pointer: fine) { .bg-tasks-toggle { min-height: var(--pointer-target); } }
+.bg-tasks-toggle svg { width: var(--icon-size-xs); height: var(--icon-size-xs); flex: none; }
+.bg-tasks-toggle.is-idle { background: transparent; color: var(--text-dim); }
+.bg-tasks-toggle[aria-expanded="true"] { color: var(--text-strong); }
 
-@media (pointer: fine) {
-  .bg-tasks-toggle {
-    min-height: var(--pointer-target);
-  }
-}
-
-.bg-tasks-dot {
-  flex: none;
-  width: var(--dot-size-sm);
-  height: var(--dot-size-sm);
-  border-radius: var(--radius-pill);
-  background: currentColor;
-  animation: pulse var(--dur-pulse) var(--ease-pulse) infinite;
-  animation-play-state: var(--visible-animation-state, running);
-}
-
-.bg-tasks-toggle svg {
-  width: var(--icon-size-xs);
-  height: var(--icon-size-xs);
-  flex: none;
-}
-
-.bg-tasks-count {
-  display: none;
-}
-
-.bg-tasks-plan {
-  font-variant-numeric: tabular-nums;
-}
+.bg-tasks-count,
+.bg-tasks-label.is-secondary { display: none; }
+.bg-tasks-label.is-secondary + .bg-tasks-count { display: inline; }
 
 .bg-tasks-current {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 1;
-  min-width: 0;
-  max-width: 16em;
-  overflow: hidden;
-  text-align: start;
-  word-break: break-all;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1;
+  min-width: 0; max-width: 16em; overflow: hidden; text-align: start; word-break: break-all;
 }
+.bg-tasks-current::before { content: "\00b7"; margin-right: var(--space-1); }
 
-.bg-tasks-current::before {
-  content: "\00b7";
-  margin-right: var(--space-1);
-}
-
-.bg-tasks-sep {
-  flex: none;
-  align-self: stretch;
-  width: var(--hairline);
-  margin: var(--space-1) var(--space-1);
-  background: currentColor;
-  opacity: 0.4;
-}
-
-.bg-tasks-label.is-secondary {
-  display: none;
-}
-
-.bg-tasks-label.is-secondary + .bg-tasks-count {
-  display: inline;
-}
-
-.composer-surface[data-compact] .bg-tasks-toggle {
-  justify-content: center;
-}
-
+.composer-surface[data-compact] .bg-tasks-toggle { justify-content: center; }
 .composer-surface[data-compact] .bg-tasks-dot,
-.composer-surface[data-compact] .bg-tasks-label {
-  display: none;
-}
-
-.composer-surface[data-compact] .bg-tasks-count {
-  display: inline;
-}
-
-.composer-surface[data-compact] .bg-tasks-current {
-  max-width: 8em;
-}
-
-/* without its words the chip would be a 28px target, an icon alone while nothing runs */
+.composer-surface[data-compact] .bg-tasks-label { display: none; }
+.composer-surface[data-compact] .bg-tasks-count { display: inline; }
+.composer-surface[data-compact] .bg-tasks-current { max-width: 8em; }
 @media (max-width: 480px), (pointer: coarse) {
-  .composer-surface[data-compact] .bg-tasks-toggle {
-    min-width: var(--touch-target);
-  }
+  .composer-surface[data-compact] .bg-tasks-toggle { min-width: var(--touch-target); }
 }
-
 @media (pointer: coarse) {
-  .composer-surface[data-compact] .bg-tasks-toggle {
-    position: relative;
-  }
-
-  .composer-surface[data-compact] .bg-tasks-toggle::before {
-    content: "";
-    position: absolute;
-    inset: calc((var(--chip-h) - var(--touch-target)) / 2) 0;
-  }
+  .composer-surface[data-compact] .bg-tasks-toggle { position: relative; }
+  .composer-surface[data-compact] .bg-tasks-toggle::before { content: ""; position: absolute; inset: calc((var(--chip-h) - var(--touch-target)) / 2) 0; }
 }
 
-.bg-tasks-toggle.is-idle {
-  background: transparent;
-  color: var(--text-dim);
-}
-
-/* Foreground session is idle & ready to type while background tasks run quietly: calm neutral chip, no pulsing dot */
-.bg-tasks-toggle[data-state="background"] {
-  background: var(--bg-hover);
-  color: var(--text-dim);
-}
-
-.bg-tasks-toggle[data-state="background"] .bg-tasks-dot {
-  animation: none;
-  opacity: 0.65;
-}
-
-/* Foreground session is blocked waiting for user approval/input */
-.bg-tasks-toggle[data-state="blocked"] {
-  background: var(--status-blocked-tint);
-  color: var(--status-blocked);
-}
-
-.bg-tasks-toggle[data-state="blocked"] .bg-tasks-dot {
-  animation: none;
-}
-
-.bg-tasks-toggle[aria-expanded="true"] {
-  color: var(--text-strong);
-}
-
-.bg-tasks-menu {
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + var(--space-2));
-  left: 0;
-  z-index: var(--z-popover);
+/* Legacy popover positioning & list rows for unmigrated OmpBtw.tsx (UiPopover popups carry [data-side]). */
+.bg-tasks-menu:not([data-side]) {
+  position: absolute; right: 0; bottom: calc(100% + var(--space-2)); left: 0; z-index: var(--z-popover);
   max-height: max(var(--row-h), min(calc(var(--row-h) * 9), calc(var(--bg-tasks-room, 100dvh) - var(--space-2) * 2)));
-  overflow-y: auto;
-  white-space: normal;
+  overflow-y: auto; white-space: normal;
 }
-
-.bg-tasks-note {
-  margin: 0;
-  padding: var(--space-2);
-  color: var(--text-dim);
-  font-size: var(--fs-sm);
-}
-
-.bg-task-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.bg-ended-toggle {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  width: 100%;
-  min-height: var(--row-h);
-  padding: var(--space-1) var(--space-2);
-  background: transparent;
-  border: 0;
-  color: var(--text-dim);
-  font-size: var(--fs-xs);
-  text-align: left;
-  cursor: pointer;
-}
-
-.bg-task-list + .bg-ended-toggle {
-  margin-top: var(--space-1);
-  border-top: var(--hairline) solid var(--border);
-}
-
-.bg-ended-toggle svg {
-  width: var(--icon-size-xs);
-  height: var(--icon-size-xs);
-  flex: none;
-}
-
-.bg-ended-toggle[aria-expanded="true"] {
-  color: var(--text);
-}
-
-@media (hover: hover) {
-  .bg-ended-toggle:hover {
-    color: var(--text);
-  }
-}
-
-.bg-ended-failed {
-  color: var(--status-blocked);
-}
-
-.bg-ended-failed::before {
-  content: "·";
-  margin-right: var(--space-1);
-  color: var(--text-dim);
-}
-
-.bg-task {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-2);
-}
-
-.bg-task.is-openable {
-  padding: 0;
-}
-
+.bg-tasks-note { margin: 0; padding: var(--space-2); color: var(--text-dim); font-size: var(--fs-sm); }
+.bg-task-list { margin: 0; padding: 0; list-style: none; }
+.bg-task { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-1) var(--space-2); }
+.bg-task.is-openable { padding: 0; }
 .bg-task-open {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  width: 100%;
-  min-height: var(--control-h);
-  padding: var(--space-1) var(--space-2);
-  background: transparent;
-  border: 0;
-  border-radius: var(--radius-md);
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
+  display: flex; align-items: flex-start; gap: var(--space-2); width: 100%; min-height: var(--control-h);
+  padding: var(--space-1) var(--space-2); background: transparent; border: 0; border-radius: var(--radius-md);
+  color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
-
-a.bg-task-open {
-  text-decoration: none;
-}
-
-@media (hover: hover) {
-  .bg-task-open:hover {
-    background: var(--bg-hover);
-  }
-}
-
-.bg-task-open[aria-expanded="true"] {
-  background: var(--bg-hover);
-}
-
-@media (pointer: coarse) {
-  .bg-task-open {
-    min-height: var(--touch-target);
-  }
-}
-
-.bg-task-open .bg-task-main {
-  flex: 1 1 auto;
-}
-
-.bg-task-caret {
-  width: var(--icon-size-sm);
-  height: var(--icon-size-sm);
-  flex: none;
-  align-self: center;
-  color: var(--text-dim);
-}
-
-.bg-task-icon {
-  width: var(--icon-size-sm);
-  height: var(--icon-size-sm);
-  flex: none;
-  margin-top: 3px;
-  color: var(--text-dim);
-}
-
-.bg-task.is-running .bg-task-icon,
-.bg-step.is-in_progress .bg-task-icon {
-  color: var(--status-working);
-  animation: pulse var(--dur-pulse) var(--ease-pulse) infinite;
-  animation-play-state: var(--visible-animation-state, running);
-}
-.bg-step.is-completed .bg-task-icon { color: var(--status-done); }
-.bg-step.is-pending .bg-task-title { color: var(--text-dim); }
-
-.bg-step-active {
-  color: var(--text);
-  font-size: var(--fs-xs);
-  overflow-wrap: anywhere;
-}
-
-.bg-plan-progress {
-  margin-left: var(--space-2);
-  font-weight: normal;
-  letter-spacing: normal;
-  text-transform: none;
-}
-
-.bg-tasks-heading {
-  margin-top: var(--space-1);
-  border-top: var(--hairline) solid var(--border);
-}
-.bg-task.is-completed .bg-task-icon { color: var(--status-done); }
-.bg-task.is-failed .bg-task-icon,
-.bg-task.is-lost .bg-task-icon { color: var(--status-blocked); }
-
-.bg-task-main {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.bg-task-title {
-  color: var(--text);
-  font-size: var(--fs-sm);
-  overflow-wrap: anywhere;
-}
-
-.bg-task-meta {
-  color: var(--text-dim);
-  font-size: var(--fs-xs);
-  overflow-wrap: anywhere;
-}
-
-.bg-run {
-  padding: var(--space-1) var(--space-2) var(--space-2);
-}
-
-.bg-run-head {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-}
-
-.bg-run.is-running .bg-run-head .bg-task-icon { color: var(--status-working); }
-.bg-run.is-completed .bg-run-head .bg-task-icon { color: var(--status-done); }
-.bg-run.is-failed .bg-run-head .bg-task-icon { color: var(--status-blocked); }
-
-.bg-run-waves {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  margin: var(--space-1) 0 0;
-  padding: 0 0 0 calc(var(--icon-size-sm) + var(--space-2));
-  list-style: none;
-}
-
-.bg-run-wave {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-}
-
-.bg-node {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  max-width: 100%;
-  padding: 0 var(--space-2);
-  min-height: var(--chip-h);
-  border: var(--hairline) solid var(--border);
-  border-radius: var(--radius-pill);
-  color: var(--text-dim);
-  font-size: var(--fs-xs);
-  overflow-wrap: anywhere;
-}
-
-.bg-node svg { width: var(--icon-size-xs); height: var(--icon-size-xs); flex: none; }
-.bg-node.is-running { border-color: var(--status-working); color: var(--text); }
-.bg-node.is-running svg { color: var(--status-working); }
-.bg-node.is-completed svg { color: var(--status-done); }
-.bg-node.is-failed,
-.bg-node.is-blocked { border-color: var(--status-blocked); color: var(--text); }
-.bg-node.is-blocked svg { color: var(--status-blocked); }
-.bg-node.is-failed svg { color: var(--status-blocked); }
-
-.bg-run-error {
-  margin: var(--space-1) 0 0;
-  padding-left: calc(var(--icon-size-sm) + var(--space-2));
-  color: var(--status-blocked);
-  font-size: var(--fs-xs);
-  overflow-wrap: anywhere;
-}
-
-.bg-task .sr-only, .bg-node .sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .bg-tasks-dot,
-  .bg-task.is-running .bg-task-icon,
-  .bg-step.is-in_progress .bg-task-icon {
-    animation: none;
-  }
-}
-
-[hidden] .bg-tasks-dot,
-[hidden] .bg-task.is-running .bg-task-icon,
-[hidden] .bg-step.is-in_progress .bg-task-icon,
-.pane-frame.is-hidden .bg-tasks-dot,
-.pane-frame.is-hidden .bg-task.is-running .bg-task-icon,
-.pane-frame.is-hidden .bg-step.is-in_progress .bg-task-icon {
-  animation-play-state: paused;
-}
+@media (hover: hover) { .bg-task-open:hover { background: var(--bg-hover); } }
+.bg-task-open[aria-expanded="true"] { background: var(--bg-hover); }
+@media (pointer: coarse) { .bg-task-open { min-height: var(--touch-target); } }
+.bg-task-open .bg-task-main { flex: 1 1 auto; }
+.bg-task-icon { width: var(--icon-size-sm); height: var(--icon-size-sm); flex: none; margin-top: 3px; color: var(--text-dim); }
+.bg-task-main { display: flex; flex-direction: column; min-width: 0; }
+.bg-task-title { color: var(--text); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.bg-task-meta { color: var(--text-dim); font-size: var(--fs-xs); overflow-wrap: anywhere; }

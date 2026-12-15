@@ -52,7 +52,12 @@ describe("the command palette on a PC the Herdr app lays out", () => {
     else Reflect.deleteProperty(globalThis, "HTMLElement");
   });
 
-  const listed = (): string[] => [...page.container.querySelectorAll('[class="menu-item-main"]')]
+  const oneInDoc = <E extends Element = HTMLElement>(selector: string): E => {
+    const found = document.querySelectorAll<E>(selector);
+    if (found.length !== 1) throw new Error(`Expected 1 element matching ${selector}, found ${found.length}`);
+    return found[0]!;
+  };
+  const listed = (): string[] => [...document.querySelectorAll('[class="menu-item-main"]')]
     .filter((node) => node.childNodes.length === 1 && node.firstChild?.nodeType === 3).map((node) => node.textContent ?? "");
 
   function addDialog(): void {
@@ -76,13 +81,13 @@ describe("the command palette on a PC the Herdr app lays out", () => {
 
   it("keeps the footer's path line when a settings action replaces a pane under the pointer", async () => {
     await rows(TUI, "p1", "theme");
-    const path = () => page.one(".palette-footer-path");
+    const path = () => oneInDoc(".palette-footer-path");
     expect([...path().childNodes]).toEqual([]);
     const first = page.window.document.querySelector('[data-section="settings-pages"] [role="option"]');
     if (!first) throw new Error("No settings option");
     await act(async () => { first.dispatchEvent(new page.window.MouseEvent("mousemove", { bubbles: true })); });
     expect([...path().childNodes]).toEqual([]);
-    expect([...page.one(".palette-footer-place").childNodes].map((node) => node.nodeType === 3 ? node.textContent : node)).toEqual(["Appearance"]);
+    expect([...oneInDoc(".palette-footer-place").childNodes].map((node) => node.nodeType === 3 ? node.textContent : node)).toEqual(["Appearance"]);
   });
 
   it("lists Close pane where App offers it, and not when opened over another dialog, where it would close the pane under it", async () => {
@@ -126,7 +131,7 @@ describe("the command palette on a PC the Herdr app lays out", () => {
     expect(await rows(TUI, "p1", ">sort workspaces", actionsOf(TUI, { sortWorkspacesByName: null }), snapshot, true)).toEqual([]);
     expect(await rows(TUI, "p1", ">sort workspaces", sorting(TUI), { ...snapshot, workspaces: snapshot.workspaces.slice(0, 1) }, true)).toEqual([]);
     await rows(TUI, "p1", ">sort workspaces", sorting(TUI), snapshot, true);
-    await act(async () => { page.one<HTMLElement>('[class="menu-item-main"]').closest("button")!.click(); });
+    await act(async () => { oneInDoc<HTMLElement>('[class="menu-item-main"]').closest("button")!.click(); });
     expect(sorted).toEqual(["local"]);
   });
 
@@ -142,7 +147,7 @@ describe("the command palette on a PC the Herdr app lays out", () => {
     expect(await rows(TUI, "p1", ">", pages)).toContain("Open a page on this PC…");
     const listed = await rows(TUI, "p1", "localhost:8448/#/repository", pages);
     expect(listed[0]).toBe("Open localhost:8448/#/repository");
-    await act(async () => page.one("#palette-item-0").click());
+    await act(async () => oneInDoc("#palette-item-0").click());
     expect(opened).toEqual(["http://localhost:8448/#/repository"]);
     expect(await rows(TUI, "p1", "localhost:7317", pages)).not.toContain("Open localhost:7317");
     expect(await rows(TUI, "p1", "localhost:8448")).not.toContain("Open localhost:8448");
@@ -202,5 +207,58 @@ describe("the command palette on a PC the Herdr app lays out", () => {
     const listed = await rows(named, "p1", ">");
     expect(listed).toContain("Rename tab");
     for (const row of LAYOUT_ROWS.filter((row) => row !== "Rename tab")) expect(listed).not.toContain(row);
+  });
+
+  it("allows Escape dismissal while a plugin action is running and ignores its late result after closing", async () => {
+    let finishRun!: (response: Response) => void;
+    const runPromise = new Promise<Response>((resolve) => { finishRun = resolve; });
+    const fetched = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("/api/plugins/actions")) {
+        return Response.json({
+          plugins: [{
+            plugin_id: "demo",
+            name: "Demo",
+            enabled: true,
+            actions: [{ action_id: "slow", title: "Slow plugin action", contexts: ["global"], description: null }],
+          }],
+        });
+      }
+      if (url.includes("/api/plugin/action")) return runPromise;
+      return Response.json({ error: { code: "not_a_repository", message: "not a repository" } }, { status: 400 });
+    }, globalThis.fetch));
+
+    const selected: string[] = [];
+    let closed = 0;
+    const paletteActions = actionsOf(TUI, { selectPane: (paneId: string) => { selected.push(paneId); } });
+    const renderPalette = (open: boolean) => page.render(createElement(SettingsProvider, null, createElement(AppLayoutContext.Provider, { value: TUI },
+      createElement(CommandPalette, { open, initialQuery: ">slow plugin", onClose: () => { closed += 1; }, machines, onSelect: () => {}, snapshot, online: true, selectedPaneId: "p1", view: "chat", actions: paletteActions }))));
+
+    try {
+      await renderPalette(true);
+      for (let i = 0; i < 6 && !document.querySelector(".palette-plugin-action"); i += 1) {
+        await act(async () => { await Promise.resolve(); });
+      }
+      const pluginBtn = oneInDoc<HTMLButtonElement>(".palette-plugin-action");
+      await act(async () => { pluginBtn.click(); });
+      expect(pluginBtn.classList.contains("is-running")).toBe(true);
+
+      // Escape must still dismiss while the plugin action is running
+      await act(async () => {
+        pluginBtn.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }) as unknown as Event);
+      });
+      expect(closed).toBe(1);
+
+      // Close the palette, then resolve the in-flight plugin run with an opened pane: it must not navigate
+      await renderPalette(false);
+      await act(async () => {
+        finishRun(Response.json({ status: "completed", exit_code: 0, output: null, opened_pane_id: "p2" }));
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(selected).toEqual([]);
+    } finally {
+      fetched.mockRestore();
+    }
   });
 });

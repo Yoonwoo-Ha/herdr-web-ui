@@ -53,8 +53,8 @@ describe("a finish that was read", () => {
   const strip = createElement(TabStrip, { snapshot, workspace, selectedPane: snapshot.panes[0]!, onSelectPane: () => {}, onNewTab: () => {}, onNewTerminal: async () => {}, onMoveToWorkspace: async () => {} });
   const palette = createElement(CommandPalette, { open: true, initialQuery: "", onClose: () => {}, machines, onSelect: () => {}, snapshot, online: true, selectedPaneId: "open", view: "chat", actions });
   const tabMark = (tabId: string) => page.container.querySelector(`[data-tab-id="${tabId}"] [data-status]`)?.getAttribute("data-status") ?? null;
-  const rowState = (paneId: string) => page.container.querySelector(`[data-pane="${paneId}"] [data-status]`)?.getAttribute("data-status") ?? null;
-  const count = (status: string) => page.container.querySelector(`[class="palette-filter"][data-status="${status}"] [class="palette-filter-count"]`)?.textContent ?? null;
+  const rowState = (paneId: string) => page.window.document.querySelector(`[data-pane="${paneId}"] [data-status]`)?.getAttribute("data-status") ?? null;
+  const count = (status: string) => page.window.document.querySelector(`.palette-filter[data-status="${status}"] .palette-filter-count`)?.textContent ?? null;
 
   it("leaves its tab without a mark, as its sidebar row is", async () => {
     await under({ read: 3 }, strip);

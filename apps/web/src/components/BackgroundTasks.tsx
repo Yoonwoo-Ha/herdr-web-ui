@@ -1,9 +1,11 @@
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { Fragment, useCallback, useContext, useEffect, useId, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Circle, CircleAlert, CircleCheck, CircleDot, CircleSlash, CircleX, Layers, ListChecks, Workflow, type LucideProps } from "lucide-react";
 
 import "./BackgroundTasks.css";
 
 import { BackgroundAgentDetail } from "./BackgroundAgentDetail.tsx";
+import { cn } from "./ui/cn.ts";
+import { UiPopover, UiPopoverContent, UiPopoverTrigger } from "./ui/Popover.tsx";
 import { useMachineApi, useMachineId } from "../lib/machineContext.tsx";
 import { clockOffsetMs, endedSummary, formatElapsed, runGoing, spanMs } from "../lib/omoTasks.ts";
 import { formatTokens } from "../lib/compose.ts";
@@ -12,6 +14,7 @@ import { useT } from "../lib/i18n.ts";
 import { useLiveElapsedRef } from "../lib/liveClock.ts";
 import { useVisibleAnimation } from "../lib/visibleAnimation.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
+import { PaneShownContext } from "../lib/paneSubmitContext.ts";
 import type { AgentStatus, OmoRun, OmoRunNode, OmoTask, PlanStep, PlanSummary } from "../../../../packages/protocol/protocol.ts";
 
 const POLL_MS = 3000;
@@ -52,11 +55,13 @@ export function BackgroundTasks({ paneId, count, omo, subagents = false, plan = 
   const { fetchPaneOmoActivity, fetchPanePlan } = useMachineApi();
   const machineId = useMachineId();
   const [open, setOpen] = useState(false);
+  const paneShown = useContext(PaneShownContext);
   const [detail, setDetail] = useState<OmoTask | null>(null);
   const detailUp = useRef(false);
   detailUp.current = detail !== null;
   const closeDetail = useCallback(() => setDetail(null), []);
-  usePhoneSheetBack(() => setOpen(false), open && detail === null);
+  usePhoneSheetBack(() => setOpen(false), open && paneShown && detail === null);
+  useEffect(() => { if (!paneShown) setOpen(false); }, [paneShown]);
   useEffect(() => { if (!open) setDetail(null); }, [open]);
   useEffect(() => { setDetail(null); }, [paneId, machineId]);
   const [seen, setSeen] = useState(count > 0 || backgroundWait);
@@ -83,7 +88,6 @@ export function BackgroundTasks({ paneId, count, omo, subagents = false, plan = 
   const [showEnded, setShowEnded] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
   const id = useId();
   const endedId = useId();
   useEffect(() => { if (!open) setShowEnded(false); }, [open]);
@@ -132,44 +136,20 @@ export function BackgroundTasks({ paneId, count, omo, subagents = false, plan = 
     return () => { alive = false; clearTimeout(timer); };
   }, [open, planShown, paneId, fetchPanePlan]);
 
-  useEffect(() => {
-    if (!open) return;
-    const outside = (event: PointerEvent): void => { if (!detailUp.current && !root.current?.contains(event.target as Node)) setOpen(false); };
-    const escape = (event: KeyboardEvent): void => {
-      if (event.key !== "Escape" || detailUp.current) return;
-      if (root.current?.contains(document.activeElement)) toggle.current?.focus();
-      setOpen(false);
-    };
-    // no relatedTarget: a press on a row, or a browser that does not focus a pressed button (Safari,
-    // Firefox on macOS)
-    const left = (event: FocusEvent): void => { if (!detailUp.current && event.relatedTarget instanceof Node && !node?.contains(event.relatedTarget)) setOpen(false); };
-    const node = root.current;
-    window.addEventListener("pointerdown", outside);
-    window.addEventListener("keydown", escape);
-    node?.addEventListener("focusout", left);
-    return () => { window.removeEventListener("pointerdown", outside); window.removeEventListener("keydown", escape); node?.removeEventListener("focusout", left); };
-  }, [open]);
-
-  useLayoutEffect(() => {
-    const list = menu.current;
-    const anchor = list?.offsetParent;
-    const composer = anchor?.closest(".composer") ?? null;
-    const frame = (composer ?? anchor)?.parentElement;
-    if (!open || !list || !anchor || !frame) return;
-    const measure = (): void => list.style.setProperty("--bg-tasks-room", `${anchor.getBoundingClientRect().top - frame.getBoundingClientRect().top}px`);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(anchor);
-    observer.observe(frame);
-    if (composer) observer.observe(composer);
-    return () => observer.disconnect();
-  }, [open]);
-
   const running = tasks?.filter((task) => task.status === "running") ?? [];
   const ended = tasks?.filter((task) => task.status !== "running") ?? [];
   const words: Record<OmoTask["status"], string> = {
     running: t("running"), completed: t("done"), failed: t("failed"), cancelled: t("cancelled"), lost: t("lost"),
   };
+
+  const PULSE_ANIM = "animate-[pulse_var(--dur-pulse)_var(--ease-pulse)_infinite] [animation-play-state:var(--visible-animation-state,running)] motion-reduce:animate-none [[hidden]_&]:[animation-play-state:paused] [.pane-frame.is-hidden_&]:[animation-play-state:paused]";
+
+  const taskIconClass = (status: OmoTask["status"]): string => cn(
+    "bg-task-icon",
+    status === "running" && `text-status-working ${PULSE_ANIM}`,
+    status === "completed" && "text-status-done",
+    (status === "failed" || status === "lost") && "text-status-blocked",
+  );
 
   const row = (task: OmoTask) => {
     const Icon = ICONS[task.status];
@@ -187,14 +167,14 @@ export function BackgroundTasks({ paneId, count, omo, subagents = false, plan = 
     if (task.status === "running") {
       return <li key={task.id} className={`bg-task is-${task.status} is-openable`}>
         <button type="button" className="bg-task-open" aria-haspopup="dialog" aria-expanded={detail?.id === task.id} onClick={(event) => { event.currentTarget.focus(); setDetail(task); }}>
-          <Icon className="bg-task-icon" aria-hidden="true" />
+          <Icon className={taskIconClass(task.status)} aria-hidden="true" />
           {main}
-          <ChevronRight className="bg-task-caret" aria-hidden="true" />
+          <ChevronRight className="bg-task-caret w-[var(--icon-size-sm)] h-[var(--icon-size-sm)] flex-none self-center text-text-dim" aria-hidden="true" />
         </button>
       </li>;
     }
     return <li key={task.id} className={`bg-task is-${task.status}`}>
-      <Icon className="bg-task-icon" aria-hidden="true" />
+      <Icon className={taskIconClass(task.status)} aria-hidden="true" />
       {main}
     </li>;
   };
@@ -215,15 +195,30 @@ export function BackgroundTasks({ paneId, count, omo, subagents = false, plan = 
       run.status === "cancelled" ? t("cancelled") : run.status === "paused" ? t("paused") : run.status === "pending" ? t("waiting") : null,
       elapsedMeta(run.started_at, run.ended_at, runGoing(run), offset),
     ]);
-    return <li key={run.id} className={`bg-run is-${run.status}`}>
-      <div className="bg-run-head"><Workflow className="bg-task-icon" aria-hidden="true" /><span className="bg-task-main"><span className="bg-task-title">{run.name}</span><span className="bg-task-meta">{meta}</span></span></div>
-      <ol className="bg-run-waves">{run.waves.map((wave, index) => <li key={index} className="bg-run-wave">
+    const runIconClass = cn(
+      "bg-task-icon",
+      run.status === "running" && "text-status-working",
+      run.status === "completed" && "text-status-done",
+      run.status === "failed" && "text-status-blocked",
+    );
+    return <li key={run.id} className={`bg-run is-${run.status} px-2 pt-1 pb-2`}>
+      <div className="bg-run-head flex items-start gap-2"><Workflow className={runIconClass} aria-hidden="true" /><span className="bg-task-main"><span className="bg-task-title">{run.name}</span><span className="bg-task-meta">{meta}</span></span></div>
+      <ol className="bg-run-waves flex flex-col gap-1 mt-1 mb-0 p-0 pl-[calc(var(--icon-size-sm)+var(--space-2))] list-none">{run.waves.map((wave, index) => <li key={index} className="bg-run-wave flex flex-wrap gap-1">
         {wave.map((node) => {
           const Icon = NODE_ICONS[node.state];
-          return <span key={node.id} className={`bg-node is-${node.state}`} title={node.error ?? undefined}><Icon aria-hidden="true" />{node.label}<span className="sr-only"> ({nodeWords[node.state]})</span></span>;
+          return <span key={node.id} className={cn(
+            `bg-node is-${node.state} inline-flex items-center gap-1 max-w-full px-2 min-h-[var(--chip-h)] border rounded-pill text-xs [overflow-wrap:anywhere] [&_svg]:w-[var(--icon-size-xs)] [&_svg]:h-[var(--icon-size-xs)] [&_svg]:flex-none`,
+            node.state === "running"
+              ? "border-status-working text-text [&_svg]:text-status-working"
+              : node.state === "failed" || node.state === "blocked"
+                ? "border-status-blocked text-text [&_svg]:text-status-blocked"
+                : node.state === "completed"
+                  ? "border-border text-text-dim [&_svg]:text-status-done"
+                  : "border-border text-text-dim",
+          )} title={node.error ?? undefined}><Icon aria-hidden="true" />{node.label}<span className="sr-only"> ({nodeWords[node.state]})</span></span>;
         })}
       </li>)}</ol>
-      {failedNodes.filter((node) => node.error !== null).map((node) => <p key={node.id} className="bg-run-error">{node.label}: {node.error}</p>)}
+      {failedNodes.filter((node) => node.error !== null).map((node) => <p key={node.id} className="bg-run-error mt-1 mb-0 pl-[calc(var(--icon-size-sm)+var(--space-2))] text-status-blocked text-xs [overflow-wrap:anywhere]">{node.label}: {node.error}</p>)}
     </li>;
   };
 
@@ -254,48 +249,96 @@ export function BackgroundTasks({ paneId, count, omo, subagents = false, plan = 
     const Icon = STEP_ICONS[step.status];
     const meta = joinMeta([stepWords[step.status], elapsedMeta(step.started_at, step.ended_at, step.status === "in_progress", offset), step.owner]);
     return <li key={step.id} className={`bg-task bg-step is-${step.status}`}>
-      <Icon className="bg-task-icon" aria-hidden="true" />
+      <Icon className={cn("bg-task-icon", step.status === "in_progress" && `text-status-working ${PULSE_ANIM}`, step.status === "completed" && "text-status-done")} aria-hidden="true" />
       <span className="bg-task-main">
-        <span className="bg-task-title">{step.label}</span>
-        {step.status === "in_progress" && step.active && step.active !== step.label && <span className="bg-step-active">{step.active}</span>}
+        <span className={cn("bg-task-title", step.status === "pending" && "text-text-dim")}>{step.label}</span>
+        {step.status === "in_progress" && step.active && step.active !== step.label && <span className="bg-step-active text-text text-xs [overflow-wrap:anywhere]">{step.active}</span>}
         <span className="bg-task-meta">{meta}</span>
       </span>
     </li>;
   };
+  const surfaceAnchor = open && paneShown ? root.current?.closest<HTMLElement>(".composer-surface") ?? null : null;
+  const hasActiveList = goingRuns.length > 0 || running.length > 0;
   return <span className="bg-tasks" ref={root}>
-    <button type="button" ref={toggle} className={`bg-tasks-toggle${busy ? "" : " is-idle"}`} data-state={pillState} aria-label={name} title={name} aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
-      {plan && <><ListChecks aria-hidden="true" /><span className="bg-tasks-label">{t("Plan")}</span><span className="bg-tasks-plan" aria-hidden="true">{plan.done}/{plan.total}</span>{current && <span className="bg-tasks-current" aria-hidden="true">{current}</span>}</>}
-      {plan && tasksShown && hasRunningBackground && <span className="bg-tasks-sep" aria-hidden="true" />}
-      {(!plan || hasRunningBackground) && tasksShown && <>{count > 0 && <span ref={pillState === "working" ? dotRef : undefined} className="bg-tasks-dot" aria-hidden="true" />}<Layers aria-hidden="true" /><span className={`bg-tasks-label${plan ? " is-secondary" : ""}`}>{tasksLabel}</span>{count > 0 && <span className="bg-tasks-count" aria-hidden="true">{count}</span>}</>}
-    </button>
-    {open && <div id={id} ref={menu} className="menu bg-tasks-menu" role="dialog" aria-live="off" aria-label={planShown && tasksShown ? t("Plan and background tasks") : planShown ? t("Plan") : t("Background tasks")}>
-      {planShown && <>
-        <div className="menu-heading">{t("Plan")}{plan && <span className="bg-plan-progress">{t("{done} of {total} done", { done: plan.done, total: plan.total })}</span>}</div>
-        {steps === undefined && !planFailed && <p className="bg-tasks-note">{t("Reading the plan…")}</p>}
-        {steps === null && <p className="bg-tasks-note">{t("This session keeps no plan right now")}</p>}
-        {planFailed && <p className="bg-tasks-note" role="status">{t("Couldn't read the plan. Trying again…")}</p>}
-        {steps && steps.length > 0 && <ol className="bg-task-list">{planWaves(steps).flat().map(stepRow)}</ol>}
-      </>}
-      {planShown && tasksShown && <div className="menu-heading bg-tasks-heading">{t("Background tasks")}</div>}
-      {tasksShown && <>
-      {tasks === null && !failed && <p className="bg-tasks-note">{t("Loading…")}</p>}
-      {failed && tasks === null && <p className="bg-tasks-note">{t("Couldn't load the background tasks")}</p>}
-      {failed && tasks !== null && <p className="bg-tasks-note" role="status">{t("Couldn't refresh: this is the list as it last read")}</p>}
-      {tasks !== null && tasks.length === 0 && runs.length === 0 && <p className="bg-tasks-note">{t("No background tasks to show yet")}</p>}
-      {tasks !== null && !failed && count === 0 && running.length === 0 && goingRuns.length === 0 && summary.ended > 0 && <p className="bg-tasks-note">{t("Nothing running right now")}</p>}
-      {goingRuns.length > 0 && <><div className="menu-heading">{t("Workflows")}</div><ul className="bg-task-list">{goingRuns.map(runView)}</ul></>}
-      {running.length > 0 && <><div className="menu-heading">{t("Running")}</div><ul className="bg-task-list">{running.map(row)}</ul></>}
-      {running.length > 0 && moreRunning > 0 && <p className="bg-tasks-note">{t("{n} more running", { n: moreRunning })}</p>}
-      {summary.ended > 0 && <>
-        <button type="button" className="bg-ended-toggle" aria-expanded={showEnded} aria-controls={endedId} onClick={() => setShowEnded(!showEnded)}>
-          {showEnded ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
-          <span>{t("{n} recently ended", { n: summary.ended })}</span>
-          {summary.failed > 0 && <span className="bg-ended-failed">{t("{n} failed", { n: summary.failed })}</span>}
-        </button>
-        <ul id={endedId} className="bg-task-list" hidden={!showEnded}>{endedRuns.map(runView)}{ended.map(row)}</ul>
-      </>}
-      </>}
-    </div>}
+    <UiPopover
+      open={open && paneShown}
+      onOpenChange={(nextOpen, details) => {
+        if (!nextOpen && (detailUp.current || document.querySelector('[aria-modal="true"], dialog:modal') !== null)) {
+          details.allowPropagation();
+          details.cancel();
+          return;
+        }
+        setOpen(nextOpen);
+      }}
+      onClose={() => setOpen(false)}
+    >
+      <UiPopoverTrigger
+        ref={toggle}
+        className={cn(
+          "bg-tasks-toggle aria-expanded:text-text-strong",
+          !busy && "is-idle",
+          pillState === "background" && "bg-hover text-text-dim",
+          pillState === "blocked" && "bg-status-blocked-tint text-status-blocked",
+        )}
+        data-state={pillState}
+        aria-label={name}
+        title={name}
+      >
+        {plan && <><ListChecks aria-hidden="true" /><span className="bg-tasks-label">{t("Plan")}</span><span className="bg-tasks-plan tabular-nums" aria-hidden="true">{plan.done}/{plan.total}</span>{current && <span className="bg-tasks-current" aria-hidden="true">{current}</span>}</>}
+        {plan && tasksShown && hasRunningBackground && <span className="bg-tasks-sep flex-none self-stretch w-[var(--hairline)] m-1 bg-current opacity-40" aria-hidden="true" />}
+        {(!plan || hasRunningBackground) && tasksShown && <>{count > 0 && <span ref={pillState === "working" ? dotRef : undefined} className={cn("bg-tasks-dot flex-none w-[var(--dot-size-sm)] h-[var(--dot-size-sm)] rounded-pill bg-current", pillState === "working" && PULSE_ANIM, pillState === "background" && "opacity-65")} aria-hidden="true" />}<Layers aria-hidden="true" /><span className={`bg-tasks-label${plan ? " is-secondary" : ""}`}>{tasksLabel}</span>{count > 0 && <span className="bg-tasks-count" aria-hidden="true">{count}</span>}</>}
+      </UiPopoverTrigger>
+      <UiPopoverContent
+        id={id}
+        anchor={surfaceAnchor ?? undefined}
+        side="top"
+        align="start"
+        sideOffset={8}
+        role="dialog"
+        aria-live="off"
+        aria-label={planShown && tasksShown ? t("Plan and background tasks") : planShown ? t("Plan") : t("Background tasks")}
+        className={cn(
+          "menu bg-tasks-menu [&.bg-tasks-menu]:shadow-menu static inset-auto p-1 whitespace-normal overflow-y-auto max-h-[max(var(--row-h),min(calc(var(--row-h)*9),var(--available-height,100dvh)))]",
+          surfaceAnchor !== null ? "w-[var(--anchor-width)]" : "min-w-[var(--menu-w)]",
+        )}
+      >
+        {planShown && <>
+          <div className="menu-heading">{t("Plan")}{plan && <span className="bg-plan-progress ml-2 font-normal tracking-normal normal-case">{t("{done} of {total} done", { done: plan.done, total: plan.total })}</span>}</div>
+          {steps === undefined && !planFailed && <p className="bg-tasks-note">{t("Reading the plan…")}</p>}
+          {steps === null && <p className="bg-tasks-note">{t("This session keeps no plan right now")}</p>}
+          {planFailed && <p className="bg-tasks-note" role="status">{t("Couldn't read the plan. Trying again…")}</p>}
+          {steps && steps.length > 0 && <ol className="bg-task-list">{planWaves(steps).flat().map(stepRow)}</ol>}
+        </>}
+        {planShown && tasksShown && <div className="menu-heading bg-tasks-heading mt-1 border-t border-border">{t("Background tasks")}</div>}
+        {tasksShown && <>
+        {tasks === null && !failed && <p className="bg-tasks-note">{t("Loading…")}</p>}
+        {failed && tasks === null && <p className="bg-tasks-note">{t("Couldn't load the background tasks")}</p>}
+        {failed && tasks !== null && <p className="bg-tasks-note" role="status">{t("Couldn't refresh: this is the list as it last read")}</p>}
+        {tasks !== null && tasks.length === 0 && runs.length === 0 && <p className="bg-tasks-note">{t("No background tasks to show yet")}</p>}
+        {tasks !== null && !failed && count === 0 && running.length === 0 && goingRuns.length === 0 && summary.ended > 0 && <p className="bg-tasks-note">{t("Nothing running right now")}</p>}
+        {goingRuns.length > 0 && <><div className="menu-heading">{t("Workflows")}</div><ul className="bg-task-list">{goingRuns.map(runView)}</ul></>}
+        {running.length > 0 && <><div className="menu-heading">{t("Running")}</div><ul className="bg-task-list">{running.map(row)}</ul></>}
+        {running.length > 0 && moreRunning > 0 && <p className="bg-tasks-note">{t("{n} more running", { n: moreRunning })}</p>}
+        {summary.ended > 0 && <>
+          <button
+            type="button"
+            className={cn(
+              "bg-ended-toggle flex items-center gap-1 w-full min-h-[var(--row-h)] px-2 py-1 bg-transparent border-0 text-text-dim text-xs text-left cursor-pointer hover:text-text aria-expanded:text-text [&_svg]:w-[var(--icon-size-xs)] [&_svg]:h-[var(--icon-size-xs)] [&_svg]:flex-none",
+              hasActiveList && "mt-1 border-t border-border",
+            )}
+            aria-expanded={showEnded}
+            aria-controls={endedId}
+            onClick={() => setShowEnded(!showEnded)}
+          >
+            {showEnded ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
+            <span>{t("{n} recently ended", { n: summary.ended })}</span>
+            {summary.failed > 0 && <span className="bg-ended-failed text-status-blocked before:content-['·'] before:mr-1 before:text-text-dim">{t("{n} failed", { n: summary.failed })}</span>}
+          </button>
+          <ul id={endedId} className="bg-task-list" hidden={!showEnded}>{endedRuns.map(runView)}{ended.map(row)}</ul>
+        </>}
+        </>}
+      </UiPopoverContent>
+    </UiPopover>
     {detail !== null && <BackgroundAgentDetail key={`${machineId}\0${paneId}\0${detail.id}`} paneId={paneId} task={detail} onClose={closeDetail} />}
   </span>;
 }
