@@ -19,7 +19,7 @@ import { Button } from "./ui/Button.tsx";
 import { cn } from "./ui/cn.ts";
 import { UiDialog, UiDialogBody, UiDialogFooter, UiDialogHeader, UiDialogTitle } from "./ui/Dialog.tsx";
 
-interface Props {
+export interface SessionHistoryProps {
   workspace: WorkspaceInfo;
   machineName?: string | undefined;
   panes: readonly HerdrPane[];
@@ -38,7 +38,7 @@ const said = (reason: unknown): string => reason instanceof ApiError ? reason.de
 
 const NO_RECENT: readonly RecentResume[] = [];
 
-export function SessionHistory({ workspace, machineName, panes, agent: firstAgent, sourcePaneId: firstSourcePaneId = null, askingPaneId = firstSourcePaneId, selectedPaneId = null, recent = NO_RECENT, onClose, onSelectPane, onResumed }: Props) {
+export function SessionHistory({ workspace, machineName, panes, agent: firstAgent, sourcePaneId: firstSourcePaneId = null, askingPaneId = firstSourcePaneId, selectedPaneId = null, recent = NO_RECENT, onClose, onSelectPane, onResumed }: SessionHistoryProps) {
   const t = useT();
   const locale = useLocale();
   const id = useId();

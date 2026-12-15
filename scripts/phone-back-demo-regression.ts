@@ -249,7 +249,7 @@ await withDemoBrowser({ tempPrefix: "ovis-phone-back-demo-", prefix: "/" }, asyn
       await stillHere(page, origin, shown, "Files after Back closed a file opened from it");
     });
 
-    await open(browser, origin, UPRIGHT, async (page) => {
+    for (const slow of [false, true]) await open(browser, origin, UPRIGHT, async (page) => {
       const shown = await paneShown(page);
       await page.locator(".drawer-toggle").tap();
       await drawerOpen(page);
@@ -260,10 +260,25 @@ await withDemoBrowser({ tempPrefix: "ovis-phone-back-demo-", prefix: "/" }, asyn
       const connect = page.getByRole("dialog", { name: "Add a connection", exact: true });
       await connect.locator('.connect-tabs [data-tab="ssh"]').tap();
       await connect.getByLabel("Add another PC from this one", { exact: true }).fill("qa@pc.invalid");
+      const download = Promise.withResolvers<void>();
+      if (slow) await page.route(/\/MachineDialog-[\w-]+\.js$/, async (route) => { await download.promise; await route.continue(); });
       await connect.locator(".connect-ssh-form").getByRole("button", { name: "Connect", exact: true }).tap();
       const addPc = page.locator("dialog.machine-dialog");
-      await addPc.waitFor();
       await settings.waitFor({ state: "detached" });
+      if (slow) {
+        const opening = page.getByRole("dialog", { name: "Add PC", exact: true }).getByRole("status").filter({ hasText: "Opening…" });
+        try {
+          await opening.waitFor({ timeout: 10_000 });
+          await entryHeld(page);
+          await back(page);
+          await opening.waitFor({ state: "detached" });
+          await stillHere(page, origin, shown, "Back while Add PC loads");
+        } finally {
+          download.resolve();
+        }
+        return;
+      }
+      await addPc.waitFor();
       await entryHeld(page);
       assert.equal(new URL(page.url()).searchParams.has("settings"), false, "Add PC opened from Settings: the address is the pane's, not a Settings page's");
       await keep(page, "add-pc-from-settings");

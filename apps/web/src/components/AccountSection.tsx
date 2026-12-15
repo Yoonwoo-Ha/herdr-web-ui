@@ -25,7 +25,8 @@ import { indexedAccountStore, type AccountProvider, type AccountSession, type Ac
 import { currentLocale, useT, type Translate } from "../lib/i18n.ts";
 import { deviceOs, thisDeviceLabel } from "../lib/phone.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
-import { AccountPcList, AccountSignIn, PROVIDER_NAMES, providerChoice } from "./AccountPcs.tsx";
+import { PROVIDER_NAMES, providerChoice } from "../lib/account/providerNames.ts";
+import { AccountPcList, AccountSignIn } from "./AccountPcs.tsx";
 import { AccountHead, ManageAccountSheet } from "./AccountHead.tsx";
 import { AccountManageLists } from "./AccountManage.tsx";
 import { AccountMethods, InUseSteps, methodRefusalText } from "./AccountMethods.tsx";

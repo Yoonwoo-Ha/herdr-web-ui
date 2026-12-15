@@ -88,6 +88,19 @@ export type ChatRow = { key: string; beforeUser: boolean } & (
 export const EMPTY_LIVE_TURN: ConversationTurn = { role: "assistant", ts: null, parts: [] };
 export type TranscriptRow = Extract<ChatRow, { turn: ConversationTurn }>;
 
+export function onlyAssistantTailChanged(previous: readonly ChatRow[], rows: readonly ChatRow[]): boolean {
+  const last = rows.length - 1;
+  const tail = rows[last]?.turn, prior = previous[last]?.turn;
+  if (previous.length !== rows.length || tail?.role !== "assistant" || prior?.role !== "assistant"
+    || tail === EMPTY_LIVE_TURN || prior === EMPTY_LIVE_TURN) return false;
+  for (let index = 0; index <= last; index++) {
+    const before = previous[index]!, row = rows[index]!;
+    if (before.key !== row.key || before.beforeUser !== row.beforeUser || before.outcome !== row.outcome
+      || (index !== last && before.turn !== row.turn)) return false;
+  }
+  return true;
+}
+
 export function conversationState(conversation: ConversationResponse): ChatState {
   return { source: "conversation", conversationSource: conversation.source, turns: conversation.turns, messages: [], truncated: false, activity: conversation.activity };
 }

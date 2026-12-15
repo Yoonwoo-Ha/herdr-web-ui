@@ -5,7 +5,8 @@ import { SignInError } from "../../../../packages/account/signin.ts";
 import type { AccountSession } from "../../../../packages/account/store.ts";
 import { useLinkPageSignIn } from "../lib/account/useLinkPageSignIn.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
-import { AccountSignIn, PROVIDER_NAMES, providerChoice } from "./AccountPcs.tsx";
+import { PROVIDER_NAMES, providerChoice } from "../lib/account/providerNames.ts";
+import { AccountSignIn } from "./AccountPcs.tsx";
 import { linkAddress } from "./AccountSection.tsx";
 
 function failureText(t: ReturnType<typeof useT>, error: unknown): string {

@@ -115,6 +115,15 @@ await withDemoBrowser({ tempPrefix: "herdr-boot-loading-", serve }, async ({ new
         assert.equal(assets.filter((path) => path.endsWith(".wasm")).length, 1, "one terminal engine download");
         assert.equal(requests(CHAT_VIEW), 0, "a terminal link does not download Chat");
         assert.equal(requests(CHAT_TIMELINE), 0, "a terminal link does not download the chat timeline");
+        await page.evaluate((pane) => {
+          const demoFetch = window.fetch;
+          window.fetch = Object.assign((input: RequestInfo | URL, init?: RequestInit) => {
+            const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+            if (url.pathname === "/api/pane/conversation" && url.searchParams.get("pane_id") === pane) performance.mark("chat-read");
+            return demoFetch(input, init);
+          }, demoFetch);
+        }, panes.api);
+        const reads = () => page.evaluate(() => performance.getEntriesByName("chat-read").length);
         const view = Promise.withResolvers<void>();
         await page.route(CHAT_VIEW, async (route) => { await view.promise; await route.continue(); });
         const chat = page.locator(".pane-frame.is-current .chat-view");
@@ -128,8 +137,10 @@ await withDemoBrowser({ tempPrefix: "herdr-boot-loading-", serve }, async ({ new
             page.waitForRequest(CHAT_TIMELINE, { timeout: 10_000 }),
             chatButton.hover(),
           ]);
+          assert.equal(await reads(), 0, "hovering does not read the transcript");
           await chatButton.click();
           await chat.getByRole("status").filter({ hasText: "Opening…" }).waitFor({ timeout: 10_000 });
+          assert.equal(await reads(), 1, "choosing Chat starts the transcript read while the view is downloading");
           await requestSearch();
         } finally {
           view.resolve();

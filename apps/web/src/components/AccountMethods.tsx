@@ -7,7 +7,8 @@ import type { AccountIdentity, AccountIdentityChange, AccountIdentityList } from
 import type { AccountProvider, AccountSession } from "../../../../packages/account/store.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
 import { useLocale, useT, type Translate } from "../lib/i18n.ts";
-import { PROVIDER_NAMES, ProviderMark } from "./AccountPcs.tsx";
+import { PROVIDER_NAMES } from "../lib/account/providerNames.ts";
+import { ProviderMark } from "./AccountPcs.tsx";
 import "./AccountMethods.css";
 
 const IN_USE_HELP = "https://github.com/ovis-sh/ovis/blob/main/docs/guide.md#a-sign-in-method-that-belongs-to-another-account";

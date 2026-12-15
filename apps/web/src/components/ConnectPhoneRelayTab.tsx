@@ -8,7 +8,7 @@ import { apiFetch } from "../lib/host.ts";
 import { useT } from "../lib/i18n.ts";
 import { failureText, type RelayState } from "../lib/useRelay.ts";
 import type { AccountMoveAnswer, AccountMoveStatus } from "../../../../packages/protocol/protocol.ts";
-import { PROVIDER_NAMES } from "./AccountPcs.tsx";
+import { PROVIDER_NAMES } from "../lib/account/providerNames.ts";
 import { OtherAccountNotice, type OtherAccount } from "./OtherAccountNotice.tsx";
 import { AddThisPc, type SignedInHere } from "./AddThisPc.tsx";
 import { useSignInAgainHere } from "./useSignInAgainHere.ts";

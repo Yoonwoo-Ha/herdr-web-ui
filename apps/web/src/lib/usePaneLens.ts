@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
+import { loadChatView } from "../components/chatViewLoader.ts";
 import { prefetchPaneConversation } from "./api.ts";
 import { PaneLenses } from "./paneLens.ts";
 import { paneLifetimes } from "./paneLifetime.ts";
@@ -125,6 +126,10 @@ export function usePaneViewPicks({ setViewPicks, setNotificationViewTarget, setT
   }, []);
 
   const pickView = useCallback((machineId: string, paneId: string, next: PaneView, source: TelemetryViewSource | null) => {
+    if (next === "chat" && source !== null) {
+      loadChatView();
+      prefetchPaneConversation(paneId, machineId, HISTORY_PROMPTS);
+    }
     tally(() => counters.viewSwitch(next, agentOfRef.current(machineId, paneId), source, machineId));
     remember(machineId, paneId, next);
   }, [counters, remember]);
@@ -135,10 +140,10 @@ export function usePaneViewPicks({ setViewPicks, setNotificationViewTarget, setT
       setLens((current) => ({ ...current, view: next }));
       setAutoSelected(false);
       if (selectedPaneId === null) return;
-      if (next !== view) tally(() => counters.viewSwitch(next, agentOfRef.current(selectedMachineId, selectedPaneId), source, selectedMachineId));
-      remember(selectedMachineId, selectedPaneId, next);
+      if (next === view) remember(selectedMachineId, selectedPaneId, next);
+      else pickView(selectedMachineId, selectedPaneId, next, source);
     },
-    [counters, selectedPaneId, selectedMachineId, remember, view],
+    [pickView, selectedPaneId, selectedMachineId, remember, view],
   );
   return { pickView, setView };
 }

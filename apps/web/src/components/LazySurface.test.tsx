@@ -123,7 +123,28 @@ describe("LazySurface", () => {
     expect(closed).toBe(0);
   });
 
-  test("a modal surface's loading and error states take the focus and keep Tab inside", async () => {
+  test("dismissing a loading sheet restores focus to its opener", async () => {
+    const Pending = lazyComponent(() => new Promise<() => null>(() => {}));
+    const opener = document.createElement("button");
+    document.body.append(opener);
+    opener.focus();
+    function Harness() {
+      const [open, setOpen] = useState(true);
+      return open ? <LazySurface mode="sheet" label="Earlier sessions" onClose={() => setOpen(false)}><Pending /></LazySurface> : null;
+    }
+    try {
+      await page.render(<SettingsProvider><Harness /></SettingsProvider>);
+      const dialog = document.body.querySelector('[role="dialog"]');
+      expect(dialog?.contains(document.activeElement)).toBe(true);
+      await act(async () => { page.window.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "Escape", cancelable: true })); });
+      expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+      expect(document.activeElement === opener).toBe(true);
+    } finally {
+      opener.remove();
+    }
+  });
+
+  test.each(["modal", "sheet"] as const)("%s loading and error states keep a name, focus and Tab inside", async (mode) => {
     let rejectLoad!: (error: Error) => void;
     const Failing = lazyComponent<object>(() => new Promise((_, reject) => { rejectLoad = reject; }));
     const opener = page.window.document.createElement("button");
@@ -133,14 +154,16 @@ describe("LazySurface", () => {
     console.error = () => {};
     try {
       await page.render(createElement(SettingsProvider, null,
-        createElement(LazySurface, { mode: "modal", onClose: () => {} }, createElement(Failing)),
+        createElement(LazySurface, { mode, label: "Add PC", onClose: () => {} }, createElement(Failing)),
       ));
       const loading = document.body.querySelector('[role="dialog"][aria-modal="true"]');
       expect(loading?.contains(document.activeElement)).toBe(true);
+      expect(loading?.getAttribute("aria-label")).toBe("Add PC");
       await act(async () => { rejectLoad(new TypeError("Failed to fetch dynamically imported module")); });
       await waitUntil(() => document.body.querySelector('[role="alert"]') !== null, "lazy error alert");
       const dialog = document.body.querySelector('[role="dialog"][aria-modal="true"]');
       expect(dialog?.contains(document.activeElement)).toBe(true);
+      expect(dialog?.getAttribute("aria-label")).toBe("Add PC");
       const buttons = [...dialog!.querySelectorAll("button")];
       buttons.at(-1)!.focus();
       await act(async () => { page.window.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "Tab", cancelable: true })); });

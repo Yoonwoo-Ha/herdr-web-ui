@@ -3,10 +3,11 @@ import { EllipsisVertical, LogOut, Trash2, UserRound, X } from "lucide-react";
 
 import { useHostedSignIn, type HostedSignIn, type Shown } from "../lib/account/hostedSignIn.ts";
 import type { AccountProvider } from "../../../../packages/account/store.ts";
-import { useT, type Translate } from "../lib/i18n.ts";
+import { useT } from "../lib/i18n.ts";
 import { AccountManageLists } from "./AccountManage.tsx";
 import { HostedAccountMethods } from "./AccountMethods.tsx";
-import { PROVIDER_NAMES, ProviderMark } from "./AccountPcs.tsx";
+import { PROVIDER_NAMES } from "../lib/account/providerNames.ts";
+import { ProviderMark } from "./AccountPcs.tsx";
 import { RowMenu, type RowMenuItem } from "./RowMenu.tsx";
 import { SettingsGroup, SettingsQuery, SettingsRow } from "./SettingsControls.tsx";
 import { UiDialog, UiDialogBody, UiDialogHeader, UiDialogTitle } from "./ui/Dialog.tsx";
@@ -197,16 +198,4 @@ export function StartScreenAccountMenu({ account = true, onForgetPcs }: { readon
       {managing && <HostedManageSheet signIn={signIn} watching={false} pcHere={false} onClose={close} />}
     </>
   );
-}
-
-/**
- * More's account on a phone, for the hosted sign-in: who is signed in (it opens the account in Settings, `onAccount`)
- * and Sign out. None while signed out or off the hosted app.
- */
-export function hostedAccountItems(signIn: HostedSignIn | null, t: Translate, onAccount: () => void): RowMenuItem[] {
-  if (signIn === null) return [];
-  return [
-    { id: "account", label: t("Signed in with {provider}", { provider: PROVIDER_NAMES[signIn.provider] }), icon: UserRound, divider: true, run: onAccount },
-    { id: "sign-out", label: t("Sign out"), icon: LogOut, run: signIn.signOut },
-  ];
 }

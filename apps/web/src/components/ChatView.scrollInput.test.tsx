@@ -1096,6 +1096,38 @@ test("scrolling away captures reading position synchronously before immediate un
   expect(saved?.offset).toBe(-26);
 });
 
+test("the newest answer can change in place until the transcript adds or corrects another row", async () => {
+  const chat = await mountLaidOutChat("published-answer", 1);
+  const turns = [
+    { role: "user", ts: null, parts: [{ kind: "text", text: "First question" }] },
+    { role: "assistant", ts: null, parts: [{ kind: "text", text: "Reading" }] },
+  ];
+  fetchSpy.mockImplementation(Object.assign(async () => Response.json({ source: "grok-transcript", turns }),
+    { preconnect: globalThis.fetch.preconnect }));
+  try {
+    await chat.render(0);
+    await runFrames();
+    const initial = chat.list().getState().data;
+    expect(page.container.textContent).toContain("Reading");
+    turns[1]!.parts[0]!.text = "Reading the file";
+    await chat.render(1);
+    expect(page.container.textContent).toContain("Reading the file");
+    expect(chat.list().getState().data).toBe(initial);
+    turns[0]!.parts[0]!.text = "Edited question";
+    turns[1]!.parts[0]!.text = "New answer";
+    await chat.render(2);
+    expect(page.container.textContent).toContain("Edited question");
+    expect(page.container.textContent).toContain("New answer");
+    expect(page.container.textContent).not.toContain("Reading the file");
+    turns[1]!.parts[0]!.text = "Completed answer";
+    await chat.render(3);
+    turns.push({ role: "user", ts: null, parts: [{ kind: "text", text: "Next question" }] });
+    await chat.render(4);
+    expect(page.container.textContent).toContain("Completed answer");
+    expect(page.container.textContent).toContain("Next question");
+  } finally { chat.restore(); }
+});
+
 test.each(["extend", "append"] as const)("a streaming delta can %s the live reply without changing the timeline data", async (mode) => {
   let timelineData: readonly ChatTimelineRow[] = [];
   function observeTimeline<Row extends ChatTimelineRow>(props: ChatTimelineProps<Row>) {
