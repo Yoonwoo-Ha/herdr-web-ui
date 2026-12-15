@@ -190,9 +190,13 @@ export class PendingInputs<Owner, Lease> {
 
   list(owner: Owner, paneId: string): PendingMessage[] {
     const waiting = this.waits.get(paneId);
-    return [...this.records.values()].filter((item) => item.owner === owner && item.paneId === paneId).map((item) => ({ ...item.message, ...(item.message.error ? { error: { ...item.message.error } } : {}),
-      ...(item.identity.pendingTarget ? { pending_target: item.identity.pendingTarget } : {}),
-      ...(waiting !== undefined && item.message.state === "queued" ? { waiting } : {}) }));
+    return [...this.records.values()].filter((item) => item.owner === owner && item.paneId === paneId).map((item) => {
+      // A later hold can suggest Send now, but the launch still rules it out. Keep the queue's own hold reason.
+      const error = item.message.state === "held" ? item.identity.unverifiedLaunch ?? item.message.error : item.message.error;
+      return { ...item.message, ...(error ? { error: { ...error } } : {}),
+        ...(item.identity.pendingTarget ? { pending_target: item.identity.pendingTarget } : {}),
+        ...(waiting !== undefined && item.message.state === "queued" ? { waiting } : {}) };
+    });
   }
 
   waitingFor(paneId: string, waiting: PendingMessage["waiting"]): void {

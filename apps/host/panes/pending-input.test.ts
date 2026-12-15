@@ -52,6 +52,22 @@ function fixture() {
 }
 
 describe("bridge pending input", () => {
+  it("publishes the unverified launch even when another hold would offer Send now (#6696)", () => {
+    const { queue, receipts } = fixture();
+    const unverifiedLaunch = { code: "first_message_unverified", message: "Check Codex before sending." };
+    const unattended = { code: "first_message_unattended", message: "The page left." };
+    const changed = { code: "pending_target_changed", message: "The target changed." };
+    const identity = { agent: "codex", terminalId: "t1", session: null };
+    const item = queue.enqueue("a", "p1", 1, "first", "lease", { ...identity, unverifiedLaunch }, true, false, unattended);
+    expect(receipts.at(-1)?.messages).toMatchObject([{ error: unverifiedLaunch }]);
+    queue.rehold(item, changed);
+    expect(item.message.error).toEqual(changed);
+    expect(receipts.at(-1)?.messages).toMatchObject([{ error: unverifiedLaunch }]);
+
+    queue.enqueue("a", "p2", 2, "other", "lease", identity, true, false, unattended);
+    expect(queue.list("a", "p2")).toMatchObject([{ error: unattended }]);
+  });
+
   it("holds the pane when a joined turn behind a review-only Send now never shows working, rather than releasing its queue (#4838)", () => {
     const { queue, enqueue, advance } = fixture();
     queue.status("p1", "working");
