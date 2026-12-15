@@ -211,8 +211,9 @@ it.skipIf(process.platform === "win32")("falls back to herdr on a real server st
   const home = join(dir, "home");
   for (const folder of [bin, join(home, ".local", "share", "herdr-app"), join(dir, "run")]) mkdirSync(folder, { recursive: true, mode: 0o700 });
   writeFileSync(join(bin, "hc"), "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'hc 0.1.23'; exit 0; fi\nexit 1\n", { mode: 0o700 });
+  // Keep dirname(process.execPath) off PATH: CI containers install herdr beside bun in /usr/local/bin.
   const baseEnv = {
-    PATH: `${bin}:${dirname(process.execPath)}`,
+    PATH: bin,
     HOME: home,
     SHELL: "/bin/sh",
     LANG: "C.UTF-8",
