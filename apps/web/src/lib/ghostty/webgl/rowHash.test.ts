@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { DrawnRun } from "../renderer.ts";
-import { rowHash, sameRuns, sameText, textHash } from "./rows.ts";
+import { sameRuns } from "../textLayer.ts";
+import { rowHash, sameText, textHash } from "./rows.ts";
 
 const run = (cells: { text: string; wide: boolean }[]) => [{ x: 0, fg: null, bg: null, flags: 0, cells }];
 

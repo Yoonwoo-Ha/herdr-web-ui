@@ -2,7 +2,7 @@ import { cellPaint, keepsGlyphColor } from "../cellPaint.ts";
 import { isKittyPlaceholder } from "../domRows.ts";
 import { glyphBox, mayBePrivateUse } from "../glyphBox.ts";
 import type { DrawnRun, RendererFallback, RendererStyle } from "../renderer.ts";
-import type { Grid, RowSelection, TextLayer } from "../textLayer.ts";
+import { sameRuns, type Grid, type RowSelection, type TextLayer } from "../textLayer.ts";
 import { STYLE_BOLD, STYLE_ITALIC, type GhosttyColors, type GhosttyRun } from "../vt.ts";
 import { isColourGlyph, type GlyphAtlas } from "./atlas.ts";
 import { selectionSpans, shownCells, wideGlyph } from "./cells.ts";
@@ -78,23 +78,6 @@ export function rowHash(runs: readonly GhosttyRun[] | null): number {
   return h | 0;
 }
 
-/** whether two rows draw alike: what `rowHash` reads, compared field by field */
-export function sameRuns(a: readonly GhosttyRun[] | null, b: readonly GhosttyRun[] | null): boolean {
-  if (a === b) return true;
-  if (!a || !b || a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    const ra = a[i]!, rb = b[i]!;
-    if (ra.x !== rb.x || ra.flags !== rb.flags || ra.cells.length !== rb.cells.length) return false;
-    if (((ra as DrawnRun).predicted ?? false) !== ((rb as DrawnRun).predicted ?? false)) return false;
-    if ((ra.fg ?? null) !== (rb.fg ?? null) || (ra.bg ?? null) !== (rb.bg ?? null)) return false;
-    for (let c = 0; c < ra.cells.length; c++) {
-      const ca = ra.cells[c]!, cb = rb.cells[c]!;
-      if (ca.text !== cb.text || ca.wide !== cb.wide) return false;
-    }
-  }
-  return true;
-}
-
 /** each UTF-16 unit of a row's plain text (rowText), in order, without making the text */
 function eachTextUnit(runs: readonly GhosttyRun[] | null, visit: (unit: number) => boolean): boolean {
   if (!runs) return true;
@@ -134,13 +117,11 @@ const mixText = (h: number, text: string): number => {
   return out;
 };
 
-/** one pass of one row, written in place and handed to the GPU as a view; the rest of the slot is zeros */
 class RowScratch {
   data = new Float32Array(0);
   length = 0;
   reset(size: number): void {
     if (this.data.length !== size) this.data = new Float32Array(size);
-    else this.data.fill(0, 0, this.length);
     this.length = 0;
   }
   push4(a: number, b: number, c: number, d: number): void {
@@ -362,7 +343,7 @@ export function createGlRows(text: HTMLElement, host: GlHost, currentStyle: () =
         x += cells;
       }
     }
-    for (const pass of PASSES) host.writeRow(target, pass, slot, scratch[pass].data);
+    for (const pass of PASSES) host.writeRow(target, pass, slot, scratch[pass].data, scratch[pass].length);
     host.counts.encoded++;
   };
 

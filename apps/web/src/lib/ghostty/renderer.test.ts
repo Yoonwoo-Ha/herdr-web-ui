@@ -247,7 +247,7 @@ function queuedRenderer() {
     renderer,
     textLayer,
     announcer: layer.children[4]!,
-    queue(rows: Iterable<[number, GhosttyRun[]]>) {
+    queue: (rows: Iterable<[number, GhosttyRun[]]>) => {
       pendingRows = new Map(rows);
     },
     /** the text each grid row shows, top to bottom */
@@ -293,6 +293,47 @@ test("row recycling preserves unchanged subtrees on a one-cell edit and rotates 
   expect(textLayer.children[3]).toBe(preDown[2]);
   expect(textLayer.children[10]).toBe(preDown[9]);
 
+  renderer.dispose();
+});
+
+test("a multi-row scroll reuses the text but applies selection at its new position and repaints style-only edits", () => {
+  const { renderer, textLayer, queue, shown } = queuedRenderer();
+  renderer.fit(10, 10, 8, 16);
+  const lines = (letters: string): [number, GhosttyRun[]][] =>
+    letterRows(letters).map(([y, runs]) => [y, [{ ...runs[0]!, bg: "#112233" }]]);
+  const selection = (y: number) => y === 3 ? [0, 1] as const : null;
+  const html = (y: number) => textLayer.children[y]!.innerHTML;
+  queue(lines("ABCDEFGHIJ"));
+  renderer.draw(selection, true, false);
+  const selected = textLayer.children[3]!;
+  expect(html(3)).not.toContain("background");
+
+  queue(lines("DEFGHIJKLM"));
+  renderer.draw(selection, true, false);
+  expect(shown()).toEqual("DEFGHIJKLM".split(""));
+  expect(textLayer.children[0]).toBe(selected);
+  expect(html(0)).toContain("background:#112233");
+  expect(html(3)).not.toContain("background");
+
+  queue([[0, [{ ...textRow("D")[0]!, bg: "#554433" }]]]);
+  renderer.draw(() => null, true, false);
+  expect(html(0)).toContain("background:#554433");
+  expect(html(3)).toContain("background:#112233");
+  renderer.dispose();
+});
+
+test("a refit resizes wide glyphs even when the terminal has no new output", () => {
+  const { renderer, textLayer, queue } = queuedRenderer();
+  const html = () => textLayer.children[0]!.innerHTML;
+  renderer.fit(10, 1, 12, 16);
+  queue([[0, [{ x: 0, fg: null, bg: null, flags: 0, cells: [{ text: "한", wide: true }] }]]]);
+  renderer.draw(() => null, true, false);
+  expect(html()).toContain("한");
+  expect(html()).not.toContain("scaleX");
+  renderer.fit(10, 1, 16, 16);
+  expect(html()).toContain("scaleX");
+  renderer.fit(10, 1, 12, 16);
+  expect(html()).not.toContain("scaleX");
   renderer.dispose();
 });
 

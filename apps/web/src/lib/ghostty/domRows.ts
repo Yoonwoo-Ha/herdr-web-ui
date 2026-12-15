@@ -2,7 +2,7 @@ import { followLateFaces } from "../terminalGlyphs.ts";
 import { cellPaint, keepsGlyphColor } from "./cellPaint.ts";
 import { glyphBox, mayBePrivateUse, mayMisfit } from "./glyphBox.ts";
 import type { DrawnRun, RendererStyle } from "./renderer.ts";
-import type { RowSelection, TextLayer } from "./textLayer.ts";
+import { sameRuns, type RowSelection, type TextLayer } from "./textLayer.ts";
 import { STYLE_BOLD, STYLE_ITALIC, STYLE_STRIKE, STYLE_UNDERLINE_MASK, type GhosttyColors, type GhosttyRun } from "./vt.ts";
 
 const NEEDS_HTML_ESCAPE = /[&<>"]/;
@@ -15,6 +15,15 @@ const KITTY_PLACEHOLDER_HI = KITTY_PLACEHOLDER.charCodeAt(0);
 export const isKittyPlaceholder = (glyph: string): boolean => glyph.charCodeAt(0) === KITTY_PLACEHOLDER_HI && glyph.startsWith(KITTY_PLACEHOLDER);
 /** distinct glyphs measured before the measures start over: a long session of ever new graphemes must not grow without end */
 const MEASURED_MAX = 4096;
+const MAX_SHIFTS_PER_DIRECTION = 2;
+
+interface DomRow {
+  readonly element: HTMLDivElement;
+  runs: GhosttyRun[] | null;
+  html: string;
+  from: number;
+  to: number;
+}
 
 export interface DomRows extends TextLayer {
   clearMeasures(): void;
@@ -32,25 +41,18 @@ export function createDomRows(
   let cellW = 0;
   let edgeRuns: GhosttyRun[] | null = null;
   let edgeHtml = "";
-  let rowEls: HTMLDivElement[] = [];
-  let rowHtml: string[] = [];
-  const rowRuns: GhosttyRun[][] = [];
-  const rowSelected: string[] = [];
+  const rows: DomRow[] = [];
 
   const rebuildRows = (): void => {
     text.textContent = "";
-    rowEls = [];
-    // the cache holds exactly one entry per row, the HTML that row shows: recycleScrolledRows splices it beside the rows,
-    // and a shorter cache (after the grid grew) clamped a moved row to the wrong index, leaving a row blank
-    rowHtml.length = rowCount;
+    rows.length = Math.min(rows.length, rowCount);
     for (let y = 0; y < rowCount; y++) {
-      const row = document.createElement("div");
-      row.className = "ghostty-row";
-      const html = rowHtml[y] ?? "";
-      rowHtml[y] = html;
-      row.innerHTML = html;
-      text.append(row);
-      rowEls.push(row);
+      if (!rows[y]) {
+        const element = document.createElement("div");
+        element.className = "ghostty-row";
+        rows.push({ element, runs: null, html: "", from: -1, to: -1 });
+      }
+      text.append(rows[y]!.element);
     }
   };
 
@@ -231,118 +233,78 @@ export function createDomRows(
     return html;
   };
 
-  const paintRow = (y: number, runs: GhosttyRun[], selection: RowSelection): boolean => {
-    const row = rowEls[y];
-    if (!row) return false;
-    const selected = selection(y);
-    rowSelected[y] = selected === null ? "null" : `${selected[0]},${selected[1]}`;
+  const paintRow = (row: DomRow, runs: GhosttyRun[], selected: ReturnType<RowSelection>, force = false): boolean => {
+    const from = selected?.[0] ?? -1, to = selected?.[1] ?? -1;
+    const previous = row.runs;
+    row.runs = runs;
+    if (!force && row.from === from && row.to === to && sameRuns(previous, runs)) return false;
+    row.from = from;
+    row.to = to;
     const html = buildRowHtml(runs, selected);
-    if (rowHtml[y] === html) return false;
-    row.innerHTML = html;
-    rowHtml[y] = html;
+    if (row.html === html) return false;
+    row.element.innerHTML = html;
+    row.html = html;
     return true;
   };
 
-  /**
-   * When scrolling shifts existing viewport rows up or down, rotate the existing `.ghostty-row` DOM nodes in place
-   * so unchanged scrolled rows keep their DOM subtrees with zero `innerHTML` reparsing or layout rebuild.
-   */
-  const recycleScrolledRows = (dirty: number[], nextHtml: (string | undefined)[]): boolean => {
-    if (typeof text.insertBefore !== "function" || dirty.length < 3 || rowEls.length !== rowCount || rowHtml.length !== rowCount || rowCount < 3) return false;
-    // Only rotate a single contiguous dirty range [top..bottom] (covers full-screen scroll and DECSTBM scroll regions).
+  // A scroll marks the entire region dirty. Find the shift before making HTML so the rows that
+  // only moved keep both their DOM subtrees and the work of fitting and styling their glyphs.
+  const recycleScrolledRows = (dirty: number[], next: GhosttyRun[][]): void => {
+    if (dirty.length < 4 || typeof text.insertBefore !== "function") return;
     let top = rowCount, bottom = -1;
-    for (let i = 0; i < dirty.length; i++) {
-      const y = dirty[i]!;
+    for (const y of dirty) {
       if (y < top) top = y;
       if (y > bottom) bottom = y;
     }
     const span = bottom - top + 1;
-    if (span !== dirty.length || span < 3) return false;
-    let stayMatches = 0;
-    const oldPos = new Map<string, number>();
+    if (span !== dirty.length) return;
+    let stay = 0, first = -1, last = -1;
     for (let y = top; y <= bottom; y++) {
-      const oldH = rowHtml[y];
-      if (nextHtml[y] === oldH) stayMatches++;
-      if (oldH !== undefined && oldH !== "") oldPos.set(oldH, oldPos.has(oldH) ? -2 : y);
+      if (!next[y]) return;
+      if (sameRuns(rows[y]!.runs, next[y]!)) { stay++; continue; }
+      if (first < 0) first = y;
+      last = y;
     }
-    // Never rotate if staying in place already matches almost every row.
-    if (stayMatches >= span - 2) return false;
-    // Gather a bounded set of candidate shifts (unique matched rows first, then small +/-1, +/-2 shifts) so verification is strictly O(span).
-    const candidates: number[] = [];
-    const addCandidate = (shift: number): void => {
-      if (shift === 0 || shift >= span || shift <= -span || candidates.length >= 4) return;
-      for (let i = 0; i < candidates.length; i++) if (candidates[i] === shift) return;
-      candidates.push(shift);
-    };
-    const mid = top + (span >> 1);
-    for (let offset = 0; offset < span && candidates.length < 4; offset++) {
-      const y = offset & 1 ? mid - ((offset + 1) >> 1) : mid + (offset >> 1);
-      if (y < top || y > bottom) continue;
-      const h = nextHtml[y];
-      if (h === undefined || h === "" || h === rowHtml[y]) continue;
-      const pos = oldPos.get(h);
-      if (pos !== undefined && pos >= 0) addCandidate(pos - y);
-    }
-    if (candidates.length < 4) {
-      addCandidate(1);
-      addCandidate(-1);
-      addCandidate(2);
-      addCandidate(-2);
-    }
-    let bestShift = 0;
-    let bestScore = 0;
-    let bestMatches = stayMatches + 2;
-    for (let i = 0; i < candidates.length; i++) {
-      const shift = candidates[i]!;
-      const absShift = shift < 0 ? -shift : shift;
-      // Moving absShift DOM nodes must preserve more extra rows than it moves and clear the reuse floor.
-      if (span - absShift <= stayMatches + 2 || span - absShift - stayMatches <= absShift) continue;
-      let matches = 0;
-      for (let y = top; y <= bottom; y++) {
-        const src = y + shift;
-        if (src >= top && src <= bottom && nextHtml[y] === rowHtml[src]) matches++;
-      }
-      const gained = matches - stayMatches;
-      if (matches > stayMatches + 2 && gained > absShift) {
-        const score = gained - absShift;
-        if (score > bestScore || (score === bestScore && matches > bestMatches)) {
+    if (stay >= span - 2) return;
+    let bestShift = 0, bestScore = 0;
+    for (const direction of [1, -1]) {
+      const anchor = direction > 0 ? first : last;
+      let tried = 0;
+      for (let distance = 1; tried < MAX_SHIFTS_PER_DIRECTION; distance++) {
+        const possibleMatches = span - distance;
+        if (possibleMatches - stay - distance <= bestScore) break;
+        const shift = direction * distance;
+        const old = anchor + shift;
+        if (old < top || old > bottom) break;
+        if (!sameRuns(rows[old]!.runs, next[anchor]!)) continue;
+        tried++;
+        let matches = 0;
+        for (let y = Math.max(top, top - shift); y <= Math.min(bottom, bottom - shift); y++) {
+          if (sameRuns(rows[y + shift]!.runs, next[y]!)) matches++;
+        }
+        const score = matches - stay - distance;
+        if (matches > stay + 2 && score > bestScore) {
           bestScore = score;
-          bestMatches = matches;
           bestShift = shift;
         }
       }
     }
-    if (bestShift === 0) return false;
-    if (bestShift > 0) {
-      // Scrolled up by `bestShift` rows within [top..bottom]: move top `bestShift` elements to end of region.
-      const afterRegion = rowEls[bottom + 1] ?? null;
-      const movedEls = rowEls.splice(top, bestShift);
-      rowEls.splice(bottom + 1 - bestShift, 0, ...movedEls);
-      const movedHtml = rowHtml.splice(top, bestShift);
-      rowHtml.splice(bottom + 1 - bestShift, 0, ...movedHtml);
-      const movedSel = rowSelected.splice(top, bestShift);
-      rowSelected.splice(bottom + 1 - bestShift, 0, ...movedSel);
-      for (let i = 0; i < movedEls.length; i++) text.insertBefore(movedEls[i]!, afterRegion);
-    } else {
-      // Scrolled down by `k = -bestShift` rows within [top..bottom]: move bottom `k` elements to start of region.
-      const k = -bestShift;
-      const beforeRegion = rowEls[top]!;
-      const movedEls = rowEls.splice(bottom + 1 - k, k);
-      rowEls.splice(top, 0, ...movedEls);
-      const movedHtml = rowHtml.splice(bottom + 1 - k, k);
-      rowHtml.splice(top, 0, ...movedHtml);
-      const movedSel = rowSelected.splice(bottom + 1 - k, k);
-      rowSelected.splice(top, 0, ...movedSel);
-      for (let i = 0; i < movedEls.length; i++) text.insertBefore(movedEls[i]!, beforeRegion);
-    }
-    return true;
+    if (bestShift === 0) return;
+    const up = bestShift > 0;
+    const count = Math.abs(bestShift);
+    const before = rows[up ? bottom + 1 : top]?.element ?? null;
+    const moved = rows.splice(up ? top : bottom + 1 - count, count);
+    rows.splice(up ? bottom + 1 - count : top, 0, ...moved);
+    for (const row of moved) text.insertBefore(row.element, before);
   };
   let lastSelection: RowSelection = () => null;
   const paintEdge = (): void => {
     const html = edgeRuns ? edgeRuns.map((run) => runHtml(run, null)).join("") : "";
     if (html !== edgeHtml) { edge.innerHTML = html; edgeHtml = html; }
   };
-  const redrawRows = (): void => { rowRuns.forEach((runs, y) => paintRow(y, runs, lastSelection)); };
+  const redrawRows = (): void => {
+    rows.forEach((row, y) => { if (row.runs) paintRow(row, row.runs, lastSelection(y), true); });
+  };
 
   return {
     kind: "dom",
@@ -356,66 +318,46 @@ export function createDomRows(
       if (enabled) {
         text.style.transform = "";
         edge.hidden = true;
-        rowEls = [];
+        rows.length = 0;
       } else {
-        rowHtml = new Array<string>(rowCount).fill("");
-        rowRuns.length = 0;
-        rowSelected.length = 0;
         rebuildRows();
       }
     },
     fit(grid, nativeScrollActive) {
       rowCount = grid.rows;
       cellW = grid.cellW;
-      rowRuns.length = Math.min(rowRuns.length, rowCount);
       if (nativeScrollActive) return;
       rebuildRows();
       redrawRows();
     },
     restyle(nativeScrollActive) {
       if (nativeScrollActive) return;
-      // every row is painted again, and the cache keeps one entry per row
-      rowHtml = new Array<string>(rowCount);
       redrawRows();
       paintEdge();
     },
     paint(frame, selection, onRow) {
       lastSelection = selection;
       const dirty: number[] = [];
-      const nextHtml: (string | undefined)[] = [];
-      const nextSel: string[] = [];
+      const next: GhosttyRun[][] = [];
       const changed = frame((y, runs) => {
-        if (!rowEls[y]) return;
-        rowRuns[y] = runs;
-        const selected = selection(y);
+        if (!rows[y]) return;
+        next[y] = runs;
         dirty.push(y);
-        nextSel[y] = selected === null ? "null" : `${selected[0]},${selected[1]}`;
-        nextHtml[y] = buildRowHtml(runs, selected);
       });
-      if (dirty.length > 0) {
-        recycleScrolledRows(dirty, nextHtml);
-        for (let i = 0; i < dirty.length; i++) {
-          const y = dirty[i]!;
-          const html = nextHtml[y]!;
-          rowSelected[y] = nextSel[y]!;
-          if (rowHtml[y] !== html) {
-            rowEls[y]!.innerHTML = html;
-            rowHtml[y] = html;
-          }
-          onRow(y, rowRuns[y]!);
-        }
+      recycleScrolledRows(dirty, next);
+      for (const y of dirty) {
+        paintRow(rows[y]!, next[y]!, selection(y));
+        onRow(y, next[y]!);
       }
       return { changed, dirty };
     },
     repaint(row, selection, dirty) {
       let repainted = false;
       for (let y = 0; y < rowCount; y++) {
-        if (dirty.has(y) || !rowEls[y]) continue;
+        if (dirty.has(y) || !rows[y]) continue;
         const runs = row(y);
         if (!runs) continue;
-        // kept, as a frame's rows are: a later selection or restyle draws this row again from them
-        rowRuns[y] = runs;
-        paintRow(y, runs, selection);
+        paintRow(rows[y]!, runs, selection(y));
         repainted = true;
       }
       return repainted;
@@ -423,21 +365,17 @@ export function createDomRows(
     redrawRows(ys, row, selection) {
       let drawn = false;
       for (const y of ys) {
-        const runs = row(y);
-        rowRuns[y] = runs;
-        if (paintRow(y, runs, selection)) drawn = true;
+        const cached = rows[y];
+        if (cached && paintRow(cached, row(y), selection(y))) drawn = true;
       }
       return drawn;
     },
     reselect(selection, nativeScrollActive) {
       lastSelection = selection;
       if (nativeScrollActive) return;
-      for (let y = 0; y < rowRuns.length; y++) {
-        const runs = rowRuns[y];
-        if (!runs) continue;
-        const sel = selection(y);
-        const selKey = sel === null ? "null" : `${sel[0]},${sel[1]}`;
-        if (rowSelected[y] !== selKey) paintRow(y, runs, selection);
+      for (let y = 0; y < rows.length; y++) {
+        const row = rows[y]!;
+        if (row.runs) paintRow(row, row.runs, selection(y));
       }
     },
     paintAbove(pixels, rowAbove) {

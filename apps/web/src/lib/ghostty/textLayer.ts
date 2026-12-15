@@ -1,4 +1,22 @@
+import type { DrawnRun } from "./renderer.ts";
 import type { GhosttyRun } from "./vt.ts";
+
+/** Rows with the same text can still differ in column placement, style or predicted input. */
+export function sameRuns(a: readonly GhosttyRun[] | null, b: readonly GhosttyRun[] | null): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const ra = a[i]!, rb = b[i]!;
+    if (ra.x !== rb.x || ra.flags !== rb.flags || ra.cells.length !== rb.cells.length) return false;
+    if (((ra as DrawnRun).predicted ?? false) !== ((rb as DrawnRun).predicted ?? false)) return false;
+    if ((ra.fg ?? null) !== (rb.fg ?? null) || (ra.bg ?? null) !== (rb.bg ?? null)) return false;
+    for (let c = 0; c < ra.cells.length; c++) {
+      const ca = ra.cells[c]!, cb = rb.cells[c]!;
+      if (ca !== cb && (ca.text !== cb.text || ca.wide !== cb.wide)) return false;
+    }
+  }
+  return true;
+}
 
 /** the columns of view row `y` a selection covers, end excluded, or null */
 export type RowSelection = (y: number) => readonly [number, number] | null;

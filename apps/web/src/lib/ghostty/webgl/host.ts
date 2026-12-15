@@ -21,6 +21,8 @@ export interface PaneBuffers {
   readonly generation: number;
   readonly vaos: Readonly<Record<Pass, WebGLVertexArrayObject>>;
   readonly buffers: Readonly<Record<Pass, WebGLBuffer>>;
+  /** Number of live floats in each physical slot, including the row above the viewport. */
+  readonly lengths: Readonly<Record<Pass, Uint32Array>>;
   /** each slot's place on the canvas, top and height in device pixels (shaders.ts) */
   readonly places: WebGLTexture;
 }
@@ -360,7 +362,9 @@ export class GlHost {
     this.freePane(previous);
     const { gl } = this;
     const vaos = {} as Record<Pass, WebGLVertexArrayObject>, buffers = {} as Record<Pass, WebGLBuffer>;
+    const lengths = {} as Record<Pass, Uint32Array>;
     for (const pass of PASSES) {
+      lengths[pass] = new Uint32Array(rows + 1);
       const buffer = gl.createBuffer()!;
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
       gl.bufferData(gl.ARRAY_BUFFER, (rows + 1) * cols * PER_CELL[pass] * FLOATS[pass] * 4, gl.DYNAMIC_DRAW);
@@ -374,7 +378,7 @@ export class GlHost {
     gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RG32F, rows + 1, 1);
     for (const param of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, param, gl.NEAREST);
     gl.activeTexture(gl.TEXTURE0);
-    return { rows, cols, generation: this.generation, vaos, buffers, places };
+    return { rows, cols, generation: this.generation, vaos, buffers, lengths, places };
   }
 
   /** where each slot is drawn now: `places` holds a top and a height for each of the pane's rows + 1 slots */
@@ -387,12 +391,17 @@ export class GlHost {
     gl.activeTexture(gl.TEXTURE0);
   }
 
-  /** writes one row's slot of one pass (slots 0 to rows - 1 hold grid rows, slot `rows` the row over the first), padded with zeros */
-  writeRow(pane: PaneBuffers, pass: Pass, slot: number, data: Float32Array): void {
+  /** Clear the old tail when a slot shrinks, since drawing a later slot also draws every slot before it. */
+  writeRow(pane: PaneBuffers, pass: Pass, slot: number, data: Float32Array, used: number): void {
     if (!this.programs || pane.generation !== this.generation) return;
+    const lengths = pane.lengths[pass];
+    const previous = lengths[slot]!;
+    if (used === 0 && previous === 0) return;
+    if (used < previous) data.fill(0, used, previous);
+    lengths[slot] = used;
     const { gl } = this;
     gl.bindBuffer(gl.ARRAY_BUFFER, pane.buffers[pass]);
-    gl.bufferSubData(gl.ARRAY_BUFFER, slot * pane.cols * PER_CELL[pass] * FLOATS[pass] * 4, data);
+    gl.bufferSubData(gl.ARRAY_BUFFER, slot * pane.cols * PER_CELL[pass] * FLOATS[pass] * 4, data, 0, Math.max(used, previous));
   }
 
   /** gives a pane's buffers back (its layer went, or it grew) */
@@ -428,29 +437,33 @@ export class GlHost {
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    const count = (pass: Pass): number => (pane.rows + 1) * pane.cols * PER_CELL[pass];
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, pane.places);
-    gl.useProgram(p.rect);
-    gl.uniform2f(p.rectSize, width, height);
-    gl.uniform1i(p.rectPlaces, 1);
-    gl.uniform1i(p.rectPerSlot, pane.cols * PER_CELL.under);
-    gl.bindVertexArray(pane.vaos.under);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count("under"));
-    gl.useProgram(p.glyph);
-    gl.uniform2f(p.glyphSize, width, height);
-    gl.uniform2f(p.atlasSize, ATLAS_SIZE, ATLAS_SIZE);
-    gl.uniform1i(p.glyphPlaces, 1);
-    gl.uniform1i(p.glyphPerSlot, pane.cols * PER_CELL.glyphs);
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, p.atlas.texture);
-    gl.uniform1i(p.atlasUnit, 0);
-    gl.bindVertexArray(pane.vaos.glyphs);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count("glyphs"));
-    gl.useProgram(p.rect);
-    gl.uniform1i(p.rectPerSlot, pane.cols * PER_CELL.over);
-    gl.bindVertexArray(pane.vaos.over);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count("over"));
+    for (const pass of PASSES) {
+      const lengths = pane.lengths[pass];
+      let last = pane.rows;
+      while (last >= 0 && lengths[last] === 0) last--;
+      if (last < 0) continue;
+      const perSlot = pane.cols * PER_CELL[pass];
+      const count = last * perSlot + lengths[last]! / FLOATS[pass];
+      if (pass === "glyphs") {
+        gl.useProgram(p.glyph);
+        gl.uniform2f(p.glyphSize, width, height);
+        gl.uniform2f(p.atlasSize, ATLAS_SIZE, ATLAS_SIZE);
+        gl.uniform1i(p.glyphPlaces, 1);
+        gl.uniform1i(p.glyphPerSlot, perSlot);
+        gl.bindTexture(gl.TEXTURE_2D, p.atlas.texture);
+        gl.uniform1i(p.atlasUnit, 0);
+      } else {
+        gl.useProgram(p.rect);
+        gl.uniform2f(p.rectSize, width, height);
+        gl.uniform1i(p.rectPlaces, 1);
+        gl.uniform1i(p.rectPerSlot, perSlot);
+      }
+      gl.bindVertexArray(pane.vaos[pass]);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
+    }
     gl.bindVertexArray(null);
     return true;
   }

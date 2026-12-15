@@ -246,6 +246,37 @@ await withDemoBrowser({
     // screen, and every row still shows, on the canvas and in the mirror, where the engine has it
     const page = await open(browser, port, prefix, "webgl2");
     assert.equal(await kind(page), "webgl2", "scroll: forced WebGL2");
+    const draws = await page.evaluateHandle((pane) => {
+      const gl = document.querySelector<HTMLCanvasElement>("canvas.ghostty-backdrop")!.getContext("webgl2")!;
+      const layer = getComputedStyle(document.querySelector(`${pane} .ghostty-layer`)!);
+      const cols = Math.round(parseFloat(layer.width) / parseFloat(layer.getPropertyValue("--ghostty-cw")));
+      const instances: number[] = [];
+      const draw = gl.drawArraysInstanced.bind(gl);
+      gl.drawArraysInstanced = (mode, first, count, n) => {
+        instances.push(n);
+        draw(mode, first, count, n);
+      };
+      return () => { gl.drawArraysInstanced = draw; return { instances, cols }; };
+    }, PANE);
+    await print(page, "\x1b[2J\x1b[H", "SHORT-PROMPT");
+    const { instances, cols } = await draws.evaluate((stop) => stop());
+    await draws.dispose();
+    assert.ok(instances.length > 0, "the short prompt reached WebGL2");
+    assert.ok(Math.max(...instances) <= cols, `one short prompt drew more than a row of ${cols} cells: ${instances.join(", ")}`);
+
+    const decorated = "\x1b[4;48;2;255;0;0m";
+    const blank = await cellPixels(page, 5, 1);
+    await print(page, `\x1b[2J\x1b[H${decorated}MMMMMM\x1b[8;1HX\x1b[0m\r\n`, "LONG-ROW");
+    const hasInk = async (x: number, y: number) => (await cellPixels(page, x, y)).some((pixel) => differs(pixel, blank[0]!));
+    assert.ok(await hasInk(5, 0), "long row: the last cell is painted");
+    await print(page, `\x1b[H\x1b[2K${decorated}M\x1b[0m\x1b[9;1H`, "SHORT-ROW");
+    assert.ok(await hasInk(0, 0), "short row: the first cell remains");
+    assert.ok(!await hasInk(5, 0), "short row: no old background, glyph or underline survives");
+    await print(page, "\x1b[H\x1b[2K\x1b[9;1H", "EMPTY-ROW");
+    assert.ok(!await hasInk(0, 0), "empty row: the last painted cell is erased");
+    assert.ok(await hasInk(0, 7), "sparse rows: the later row still draws");
+    assert.equal(await kind(page), "webgl2", "sparse rows: still WebGL2");
+
     const rows = await page.evaluate((pane) => {
       const style = getComputedStyle(document.querySelector(`${pane} .ghostty-layer`)!);
       return Math.round(parseFloat(style.height) / parseFloat(style.getPropertyValue("--ghostty-ch")));
