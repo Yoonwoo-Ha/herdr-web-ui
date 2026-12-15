@@ -3,6 +3,7 @@ import type { PaneContext } from "../../../../packages/protocol/protocol.ts";
 import { contextLeftPercent, formatTokens } from "../lib/compose.ts";
 import { modalOpen } from "../lib/focus.ts";
 import { useT } from "../lib/i18n.ts";
+import { cn } from "./ui/cn.ts";
 
 /**
  * What is left of the pane's context, as a ring that draws no number: the number is its tooltip (Composer.css) and its
@@ -16,13 +17,23 @@ export function ContextRing({ context, pressable }: { readonly context: PaneCont
   if (left === null || context.window === null) return null;
   // a no-break space before the dot: where the number wraps (Composer.css), the dot ends a line and never starts one
   const number = `${t("Context {percent}% left", { percent: left })}\u00a0· ${t("{used} of {window} tokens", { used: formatTokens(context.used), window: formatTokens(context.window) })}`;
-  const className = `composer-context${left <= 20 ? " is-low" : ""}`;
+  const isLow = left <= 20;
+  const className = cn(
+    "composer-context inline-flex flex-none items-center rounded-pill focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)] [&_svg]:w-[var(--icon-size-sm)] [&_svg]:h-[var(--icon-size-sm)] [&_svg]:flex-none",
+    isLow ? "is-low text-status-blocked" : "text-text-dim",
+    pressable
+      ? cn(
+          "static p-0 border-0 bg-transparent cursor-pointer [--context-hit:var(--pointer-target)] [@media(pointer:coarse)]:[--context-hit:var(--touch-target)]",
+          !isLow && "hover:text-text-strong active:text-text-strong aria-expanded:text-text-strong",
+        )
+      : "relative",
+  );
   const radius = 6;
   const circumference = 2 * Math.PI * radius;
   const drawn = <>
     <svg viewBox="0 0 16 16" aria-hidden="true">
-      <circle className="composer-context-track" cx="8" cy="8" r={radius} />
-      <circle className="composer-context-used" cx="8" cy="8" r={radius}
+      <circle className="composer-context-track fill-none [stroke-width:2.5] stroke-[var(--border)] [.composer-pill:not(.is-bare)_&]:stroke-[var(--border-strong)]" cx="8" cy="8" r={radius} />
+      <circle className="composer-context-used fill-none [stroke-width:2.5] stroke-current [stroke-linecap:round]" cx="8" cy="8" r={radius}
         strokeDasharray={`${circumference * (100 - left) / 100} ${circumference}`} transform="rotate(-90 8 8)" />
     </svg>
     <span id={label} className="visually-hidden">{number}</span>

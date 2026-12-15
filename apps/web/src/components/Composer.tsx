@@ -16,6 +16,13 @@ import "./Composer.css";
 
 import type { AgentStatus, ClientRole, ConversationMetadata, PlanSummary, SlashCommand } from "../../../../packages/protocol/protocol.ts";
 import { AttachmentTiles, type ComposerNote } from "./ComposerAttachments.tsx";
+import {
+  COMPOSER_MEASURE_CLS,
+  COMPOSER_SURFACE_BASE_CLS,
+  COMPOSER_SURFACE_DRAGGING_CLS,
+  COMPOSER_SURFACE_IDLE_CLS,
+  COMPOSER_TEXT_CLS,
+} from "./composerClasses.ts";
 import { ComposerLeftControls, ComposerQuickRows, ComposerSendStop } from "./ComposerControls.tsx";
 import { ComposerMenus } from "./ComposerMenu.tsx";
 import { ComposerNoteLine } from "./ComposerNoteLine.tsx";
@@ -891,7 +898,7 @@ export function Composer({
 
       <div
         ref={surfaceRef}
-        className={`composer-surface${dragging ? " is-dragging" : ""}`}
+        className={`${COMPOSER_SURFACE_BASE_CLS} ${dragging ? COMPOSER_SURFACE_DRAGGING_CLS : COMPOSER_SURFACE_IDLE_CLS}`}
         data-compact={statusCompact ? "" : undefined}
         onDragEnter={(event) => {
           event.preventDefault();
@@ -935,7 +942,7 @@ export function Composer({
             // in a frame, after the caret of dictation held through the composition has landed
             setTimeout(() => requestAnimationFrame(() => { if (mounted.current) placeWaitingMentions(); }), 0);
           }}
-          className="composer-text"
+          className={COMPOSER_TEXT_CLS}
           rows={1}
           maxLength={MAX_COMPOSER_CHARS}
           value={fieldText(text)}
@@ -968,7 +975,7 @@ export function Composer({
         />
         <textarea
           ref={measurementRef}
-          className="composer-measure"
+          className={COMPOSER_MEASURE_CLS}
           rows={1}
           value={text}
           placeholder={placeholder}

@@ -63,7 +63,7 @@ function props(sent: unknown[][], result: ReturnType<ComposerProps["onSend"]> = 
 
 const button = () => page.container.querySelector<HTMLButtonElement>('button[aria-label="Paste and send"]');
 const note = () => {
-  const line = page.container.querySelector('[class="composer-note-text"]');
+  const line = page.container.querySelector(".composer-note-text");
   return line === null ? null : [...line.childNodes].filter((node) => node.nodeType === 3).map((node) => node.textContent).join("");
 };
 async function press(): Promise<void> {

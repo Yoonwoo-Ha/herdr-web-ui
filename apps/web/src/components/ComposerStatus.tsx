@@ -7,8 +7,19 @@ import { useT } from "../lib/i18n.ts";
 import type { Settings } from "../lib/settings-model.ts";
 import { composerUsage, formatPercent, formatResetIn, HIGH_PERCENT, isCurrent, meterPercent, meterText, recordedNote, resetSinceReadText, startedOver, statusWindows, usageName, useUsage, windowLabel } from "../lib/usage.ts";
 import { AgentMark } from "./AgentMark.tsx";
+import {
+  COMPOSER_MODEL_ID_CLS,
+  COMPOSER_MODEL_NAMED_CLS,
+  COMPOSER_MODEL_NONE_CLS,
+  COMPOSER_PILL_BARE_CLS,
+  COMPOSER_PILL_CLS,
+  COMPOSER_REASONING_CLS,
+  COMPOSER_STATUS_CLS,
+  COMPOSER_STATUS_META_CLS,
+} from "./composerClasses.ts";
 import { ContextRing } from "./ComposerContextRing.tsx";
 import { ModelSwitch, type usePaneModel } from "./ComposerModel.tsx";
+import { cn } from "./ui/cn.ts";
 
 /** The plan meter of the pane's agent, read again when a window it shows resets. */
 export function useComposerUsage(usageEnabled: boolean, kind: string | null, provider: string | undefined, settings: Settings, resolvedLanguage: string) {
@@ -130,27 +141,28 @@ export function ComposerStatusRow({
   modelShown, paneModel, metadata, mobile, usage: { usage, usageActiveLimit, usageDetail, usageCaption, usageRecorded, usageAccessible }, backgroundTasks,
 }: ComposerStatusRowProps) {
   const t = useT();
+  const modelCls = !model ? COMPOSER_MODEL_NONE_CLS : model.named ? COMPOSER_MODEL_NAMED_CLS : COMPOSER_MODEL_ID_CLS;
   const modelInner = (
     <>
       {/* a name where one is known for certain, or the agent lists the model by one (reportedModelName); any other id is drawn as received, in the identifier face */}
-      <span className={`composer-model${model ? model.named ? "" : " is-id" : " is-none"}`} title={shownModel ?? t("Model not available")}>{model?.text ?? t("Model —")}</span>
+      <span className={modelCls} title={shownModel ?? t("Model not available")}>{model?.text ?? t("Model —")}</span>
       {/* behind a name the id as received is still read; a touch cannot reach the title */}
       {model?.named && <span className="composer-model-id visually-hidden">{shownModel}</span>}
       {/* no level recorded: nothing is drawn for it, no dot and no dash; the sentence is still read */}
-      <span className={`composer-reasoning${shownEffort ? "" : " visually-hidden"}`} title={shownEffort ? t("Reasoning effort: {effort}", { effort: shownEffort }) : t("Reasoning effort not available")}>
+      <span className={shownEffort ? COMPOSER_REASONING_CLS : "composer-reasoning visually-hidden"} title={shownEffort ? t("Reasoning effort: {effort}", { effort: shownEffort }) : t("Reasoning effort not available")}>
         <span className="composer-reasoning-full visually-hidden">{t("Reasoning {effort}", { effort: shownEffort ?? "—" })}</span>
         {shownEffort && <>
-          <span className="composer-reasoning-dot" aria-hidden="true">·</span>
-          <span className="composer-reasoning-short" aria-hidden="true">{shownEffort}</span>
+          <span className="composer-reasoning-dot mr-[var(--space-2)]" aria-hidden="true">·</span>
+          <span className="composer-reasoning-short inline-block align-bottom first-letter:uppercase" aria-hidden="true">{shownEffort}</span>
         </>}
       </span>
     </>
   );
   return (
-    <div ref={statusRef} className="composer-status" role="status" aria-live={active ? undefined : "off"} data-status={shownStatus}
+    <div ref={statusRef} className={COMPOSER_STATUS_CLS} role="status" aria-live={active ? undefined : "off"} data-status={shownStatus}
       data-offline={connected ? undefined : ""} data-hint={hint ?? undefined}>
       {/* everything but the sentence: one row that never wraps, also where the sentence takes a line of its own */}
-      <span className="composer-status-meta">
+      <span className={COMPOSER_STATUS_META_CLS}>
         <span className="composer-agent-label visually-hidden">{agentLabel}</span>
         <span className="composer-status-separator visually-hidden" aria-hidden="true">·</span>
         <strong className="visually-hidden">{t(composerStatusWord(shownStatus))}</strong>
@@ -158,21 +170,25 @@ export function ComposerStatusRow({
             its agent takes a change from here (ComposerModel.tsx), and on a touch screen the ring, which shows its
             number (ComposerContextRing.tsx). A pane that names no model draws no pill
             (.is-bare): the mark, a level if it has one, and the ring stand in the row as they are */}
-        <span className={`composer-pill${shownModel ? "" : " is-bare"}`}>
+        <span className={shownModel ? COMPOSER_PILL_CLS : COMPOSER_PILL_BARE_CLS}>
           {agent && <AgentMark agent={agent} size={14} />}
           {modelShown && <ModelSwitch control={paneModel}>{modelInner}</ModelSwitch>}
           {/* plan mode (Claude Code's, or a Codex Ovis started) is the one mode the pill marks: in words on a desktop, as an
               icon on a phone, where the row has no room for them; every other mode draws nothing */}
           {metadata?.permission_mode === "plan" && (mobile
-            ? <span className="composer-mode" role="img" aria-label={t("Plan mode")} title={t("Plan mode")}>
+            ? <span className="composer-mode inline-flex flex-none [&_svg]:w-[var(--icon-size-xs)] [&_svg]:h-[var(--icon-size-xs)]" role="img" aria-label={t("Plan mode")} title={t("Plan mode")}>
               <ClipboardList aria-hidden="true" />
             </span>
-            : <span className="composer-mode is-text">
-              <span className="composer-reasoning-dot" aria-hidden="true">·</span>{t("Plan mode")}
+            : <span className="composer-mode is-text inline-flex flex-none items-baseline whitespace-nowrap">
+              <span className="composer-reasoning-dot mr-[var(--space-2)]" aria-hidden="true">·</span>{t("Plan mode")}
             </span>)}
           {metadata?.context && <ContextRing context={metadata.context} pressable={mobile} />}
           {usage !== undefined && isCurrent(usage) && usageActiveLimit !== undefined && <span
-            className={`composer-usage${usageActiveLimit.used_percent >= HIGH_PERCENT ? " is-high" : ""}${usage.recorded ? " is-recorded" : ""}`}
+            className={cn(
+              "composer-usage flex-none text-xs",
+              usageActiveLimit.used_percent >= HIGH_PERCENT ? "is-high text-status-blocked" : "text-text-dim",
+              usage.recorded && "is-recorded underline decoration-dotted underline-offset-[3px]",
+            )}
             title={`${usageName(usage)}${usageRecorded ? `\n${usageRecorded.join("\n")}` : ""}\n${usageDetail}`}
           >
             <span aria-hidden="true">{usageCaption}</span>
@@ -183,8 +199,15 @@ export function ComposerStatusRow({
         {backgroundTasks > 0 && <span className="composer-task-count visually-hidden">{t(backgroundTasks === 1 ? "{n} background task" : "{n} background tasks", { n: backgroundTasks })}</span>}
       </span>
       {hintText !== null && (
-        <span ref={hintRef} className={`composer-status-hint${hint === "no-room" ? " is-over" : ""}`} title={hintText}>
-          <span className="composer-status-hint-dot" aria-hidden="true">· </span>{hintText}
+        <span
+          ref={hintRef}
+          className={cn(
+            "composer-status-hint flex-[0_1_auto] max-w-full leading-[var(--lh-base)] whitespace-normal group-data-[hint-alone]/status:basis-full",
+            hint === "no-room" && "is-over text-notice",
+          )}
+          title={hintText}
+        >
+          <span className="composer-status-hint-dot group-data-[hint-alone]/status:hidden" aria-hidden="true">· </span>{hintText}
         </span>
       )}
     </div>

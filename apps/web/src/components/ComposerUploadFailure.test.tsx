@@ -50,7 +50,7 @@ afterEach(async () => {
   saved.clear();
 });
 
-const note = () => [...(page.container.querySelector('[class="composer-note-text"]')?.childNodes ?? [])]
+const note = () => [...(page.container.querySelector(".composer-note-text")?.childNodes ?? [])]
   .filter((node) => node.nodeType === 3).map((node) => node.textContent).join("") || null;
 const details = () => [...page.container.querySelectorAll("code")].map((node) => node.textContent);
 

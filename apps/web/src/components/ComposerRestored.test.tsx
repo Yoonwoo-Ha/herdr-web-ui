@@ -198,6 +198,6 @@ it("keeps the draft and says why when a hold is refused", async () => {
   await keyDown({ altKey: true });
   expect(calls.map((call) => [call[4], call[5]])).toEqual([[false, true]]);
   expect(composerDrafts.read(draftKey).text).toBe("keep this for later");
-  const alerts = [...page.container.querySelectorAll('div[role="alert"][class="composer-note"]')];
+  const alerts = [...page.container.querySelectorAll('div[role="alert"].composer-note')];
   expect(alerts.map((alert) => alert.textContent)).toEqual([refusal]);
 });

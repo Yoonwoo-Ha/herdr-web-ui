@@ -1,7 +1,18 @@
-/* one bottom space: the composer's own, or most of the home indicator's when that is taller.
-   The indicator is a thin bar near the bottom edge: the box may sit 16px into its 34px inset
-   and still clear it, and the full inset left a band of nothing under the box. The held list and
-   the prompt card share it: on a rounded-screen iPhone it is their side gap too (below) */
+/*
+ * Minimal retained Composer stylesheet (Wave 4B-2).
+ *
+ * Retained here rather than as Tailwind utilities:
+ *  - Safe-area / keyboard / device-corner / mobile glass-overlap cascade rules on `.composer` and
+ *    `.composer-surface` (also consumed raw from disk by `scripts/keyboard-viewport-regression.ts`).
+ *  - `.prompt-dock` chat type-scale custom properties (`--chat-fs-*`) and `.composer-queue` width
+ *    overrides for `:root[data-device-corner]` and `<= 480px`.
+ *  - Pseudo-elements (`::before` / `::after` hit-target expanders, context-ring tooltip with
+ *    `word-break: keep-all`, `::-webkit-scrollbar*`, `::selection`) and `@keyframes composer-send-spin`.
+ *  - Cross-wave legacy-layer compatibility rules targeting Wave 3E / Wave 4B-1 / ReplyComments
+ *    children (`.bg-tasks-*`, `.agent-mark`, `.composer-model-info`, `.composer-model-switch`,
+ *    `.side-questions`, `.composer-notices`, `.composer-quick.reply-comments`, `.voice-pill`).
+ */
+
 .composer,
 .composer-queue,
 .prompt-dock {
@@ -16,16 +27,15 @@
   background: var(--bg-panel);
 }
 
-/* The prompt card's place (PaneTerminal.tsx): over the input card and under the held messages,
-   on the same column as both. Like the held list it is a sibling of the composer with no gutter
-   of its own. It holds nothing but the card (PromptCard.css) and takes no room without one, but
-   it stays rendered: it is the live region a card is announced from, and a region that appears
-   together with its card is not read. A stack too short for the whole card squeezes it, and the
-   card scrolls.
-   The card's text is the chat's (Settings → Chat font size, Chat font), as it was inside the
-   transcript: the dock scales the type tokens and its card uses them under their own names
-   (ChatView.css does the same for the transcript, on two elements for the same reason: a token
-   cannot be redefined from itself on one). */
+[data-keyboard] .composer {
+  padding-bottom: var(--space-2);
+}
+
+:root[data-device-corner] .composer {
+  padding-inline: var(--composer-edge-gap);
+}
+
+/* Prompt dock: sibling of .composer on the same column; scales chat type tokens for .prompt-card. */
 .prompt-dock {
   flex: 0 1 auto;
   min-height: 0;
@@ -52,31 +62,15 @@
 }
 
 @media (min-height: 560px) {
-  .prompt-dock:not(:empty) {
-    margin-bottom: var(--space-2);
-  }
+  .prompt-dock:not(:empty) { margin-bottom: var(--space-2); }
 }
 
-.prompt-dock:not(:empty):last-child {
-  margin-bottom: var(--space-4);
-}
+.prompt-dock:not(:empty):last-child { margin-bottom: var(--space-4); }
+.composer-queue + .prompt-dock:not(:empty) { margin-top: var(--space-2); }
 
-.composer-queue + .prompt-dock:not(:empty) {
-  margin-top: var(--space-2);
-}
-
-/* the soft keyboard covers the home indicator: the box sits just above the keyboard */
-[data-keyboard] .composer {
-  padding-bottom: var(--space-2);
-}
-
-/* A rounded-screen iPhone in portrait (lib/deviceCorner.ts, lib/viewport.ts): the box sits as far
-   from the screen's sides as from its bottom edge (18px over a 34px home indicator), so with the
-   card's corner the screen's less that gap (below) the gap is even along the side, the corner and
-   the bottom. The held list and the prompt card keep the box's column. The side gap stays while the
-   keyboard is up, so focusing the box never reflows its text */
-:root[data-device-corner] .composer {
-  padding-inline: var(--composer-edge-gap);
+.terminal-stack.is-chat .composer-queue {
+  width: min(calc(100% - 2 * var(--space-4)), var(--chat-w));
+  margin: 0 auto;
 }
 
 :root[data-device-corner] .terminal-stack.is-chat .composer-queue,
@@ -84,234 +78,39 @@
   width: min(calc(100% - 2 * var(--composer-edge-gap)), var(--chat-w));
 }
 
-.composer-greeting {
-  position: absolute;
-  bottom: 100%;
-  inset-inline: var(--space-4);
-  max-width: var(--content-w);
-  margin-inline: auto;
-  padding-bottom: var(--space-4);
-  text-align: center;
-  text-wrap: balance;
-  overflow-wrap: anywhere;
-}
-
-.composer-greeting.is-out {
-  visibility: hidden;
-}
-
-.composer[data-dictating] .composer-greeting {
-  visibility: hidden;
-}
-
-@media (pointer: coarse) {
-  .composer-greeting {
-    pointer-events: none;
-  }
-}
-
-.composer-greeting-title {
-  margin: 0;
-  color: var(--text-strong);
-  font-size: var(--fs-display);
-  font-weight: var(--fw-semibold);
-  letter-spacing: var(--tracking-display);
-  line-height: var(--lh-tight);
-}
-
-.composer-greeting-where {
-  margin: var(--space-2) 0 0;
-  color: var(--text-dim);
-  font-size: var(--fs-sm);
-}
-
-.terminal-stack.is-greeted .composer {
-  z-index: 2;
-}
+.terminal-stack.is-greeted .composer { z-index: 2; }
 
 @media (min-width: 769px) and (hover: hover) and (pointer: fine) {
   .terminal-stack.is-greeted .composer {
     transform: translateY(var(--composer-lift, 0px));
   }
-
-  .terminal-stack.is-greeted .composer-menu {
-    max-height: min(calc(var(--row-h) * 5), calc(var(--composer-room, 100dvh) - var(--space-2) * 2));
-  }
 }
 
+/* Cross-wave sibling alignment & Wave 3E / 4B-1 child compatibility shims. */
 .composer-quick,
 .side-questions,
-.composer-surface,
-.composer-note,
 .composer-notices {
   width: min(100%, var(--chat-w));
   margin-inline: auto;
+}
+
+.composer-quick.reply-comments {
+  display: flex;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
 }
 
 .composer > .voice-pill[data-align="start"] {
   left: calc(var(--space-4) + max(0px, (100% - 2 * var(--space-4) - var(--chat-w)) / 2));
 }
 
-.composer-status {
-  grid-area: status;
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-1);
-  min-width: 0;
-  min-height: var(--chip-h);
-  padding: var(--space-2) var(--space-2) var(--space-2);
-  color: var(--text-dim);
-  font-size: var(--fs-xs);
-  white-space: nowrap;
-  overflow: hidden;
-}
+.composer-status .composer-model-info { display: contents; }
+.composer-status .agent-mark { display: inline-flex; flex: none; }
 
-.composer-status[data-offline] {
-  justify-content: flex-start;
-}
-
-.composer-status[data-hint] {
-  flex-wrap: wrap;
-  row-gap: 0;
-}
-
-/* data-hint is the sentence's presence, not a measurement, so this layout never feeds back into
-   the fit that measures the row */
-.composer-surface[data-compact]:has(> .composer-status[data-hint]) {
-  grid-template-areas:
-    "attachments attachments attachments"
-    "text text text"
-    "status status status"
-    "left . right";
-}
-
-.composer-surface[data-compact]:has(> .composer-status[data-hint]) > .composer-status {
-  justify-content: flex-start;
-  padding: var(--space-1) var(--space-4) 0;
-}
-
-.composer-status-meta {
-  display: contents;
-}
-
-.composer-status[data-hint] > .composer-status-meta {
-  display: flex;
-  flex: 0 1 auto;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-1);
-  min-width: 0;
-  overflow: hidden;
-}
-
-.composer-status[data-hint][data-meta-empty] > .composer-status-meta {
-  display: contents;
-}
-
-.composer-pill {
-  display: flex;
-  flex: 0 1 auto;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-  height: var(--control-h);
-  padding: 0 var(--space-3);
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--bg-hover) 62%, transparent);
-  box-shadow: inset 0 0 0 var(--hairline) color-mix(in srgb, var(--border-strong) 65%, transparent);
-  overflow: hidden;
-  transition:
-    box-shadow var(--dur-fast) var(--ease-out),
-    background-color var(--dur-fast) var(--ease-out);
-}
-
-.composer-pill.is-bare {
-  display: contents;
-}
-
-/* the level is the first to give way to the model's name (fitStatus); every later step keeps it out */
-.composer-status[data-model] .composer-reasoning {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  text-overflow: clip;
-  white-space: nowrap;
-  border: 0;
-}
-
-.composer-status .composer-model-info {
-  display: contents;
-}
-
-/* never drawn cut: where it would be, fitStatus makes room for it, and only a name too long for the row alone wraps */
-.composer-model {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text);
-  font-weight: var(--fw-medium);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.composer-model.is-id {
-  font-family: var(--font-mono);
-  font-weight: var(--fw-regular);
-}
-
-.composer-model.is-none {
-  color: inherit;
-  font-weight: var(--fw-regular);
-}
-
-.composer-reasoning {
-  flex: 0 100 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* plan mode after the level, in words on a desktop and as an icon on a phone: it never shrinks, the model's name gives
-   way instead */
-.composer-mode {
-  display: inline-flex;
-  flex: none;
-}
-
-.composer-mode.is-text {
-  align-items: baseline;
-  white-space: nowrap;
-}
-
-.composer-mode svg {
-  width: var(--icon-size-xs);
-  height: var(--icon-size-xs);
-}
-
-/* where the row has no room for that icon or the model's name, the plan chip gives way to them a step at a time
-   (fitStatus): its step, then its background part after the separator (the count is still read), then its counts,
-   leaving its icon; the toggle in the selector outweighs the compact chip's own count rules (BackgroundTasks.css) */
 .composer-surface[data-step-out~="step"] .bg-tasks-current,
 .composer-surface[data-step-out~="tasks"] .bg-tasks-toggle .bg-tasks-sep,
 .composer-surface[data-step-out~="tasks"] .bg-tasks-toggle .bg-tasks-sep ~ *,
-.composer-surface[data-step-out~="counts"] .bg-tasks-toggle :is(.bg-tasks-plan, .bg-tasks-count) {
-  display: none;
-}
-
-/* then the pill's own room: the agent's mark (the header names the agent) and the gaps around the name, its caret
-   and the ring */
-.composer-status:is([data-model="tight"], [data-model="wrap"]) .composer-pill {
-  gap: var(--space-1);
-  padding: 0 var(--space-2);
-}
-
+.composer-surface[data-step-out~="counts"] .bg-tasks-toggle :is(.bg-tasks-plan, .bg-tasks-count),
 .composer-status:is([data-model="tight"], [data-model="wrap"]) .composer-pill .agent-mark {
   display: none;
 }
@@ -320,57 +119,47 @@
   gap: var(--space-1);
 }
 
-/* last, a name too long for the row alone wraps between its parts onto the lines it needs, and the pill grows with it,
-   also where the sentence took a line of its own (data-hint-alone, below) */
-.composer-status[data-model="wrap"] .composer-pill:not(.is-bare) {
-  height: auto;
-  min-height: var(--control-h);
+/* Card surface grid areas, base fill & concentric iPhone corner radius (overridden by glass/device-corner below). */
+.composer-surface {
+  grid-template-areas:
+    "attachments attachments attachments"
+    "text text text"
+    "left status right";
+  background: var(--bg-elevated);
+  border-radius: var(--radius-2xl);
 }
 
-.composer-status[data-model="wrap"][data-hint-alone] .composer-pill:not(.is-bare) {
-  min-height: var(--chip-h);
+.composer-surface[data-compact]:has(> .composer-status[data-hint]) {
+  grid-template-areas:
+    "attachments attachments attachments"
+    "text text text"
+    "status status status"
+    "left . right";
 }
 
-.composer-status[data-model="wrap"] .composer-model {
-  white-space: normal;
-  overflow-wrap: anywhere;
+:root[data-device-corner]:not([data-keyboard]) .composer-surface {
+  border-radius: max(var(--radius-2xl), calc(var(--device-corner-radius) - var(--composer-edge-gap)));
 }
 
-.composer-reasoning-dot {
-  margin-right: var(--space-2);
-}
-
-/* a block of its own, which is what ::first-letter needs */
-.composer-reasoning-short {
-  display: inline-block;
-  vertical-align: bottom;
-}
-
-.composer-reasoning-short::first-letter {
-  text-transform: uppercase;
-}
-
-.composer-context {
-  position: relative;
-  display: inline-flex;
-  flex: none;
-  align-items: center;
+/* Textarea WebKit scrollbars & composer/prompt selection highlight. */
+.composer-text::-webkit-scrollbar,
+.composer-measure::-webkit-scrollbar { width: var(--space-2); }
+.composer-text::-webkit-scrollbar-track,
+.composer-measure::-webkit-scrollbar-track { background: transparent; }
+.composer-text::-webkit-scrollbar-thumb,
+.composer-measure::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
   border-radius: var(--radius-pill);
-  color: var(--text-dim);
 }
 
-.composer-status:has(.composer-context:focus-visible),
-.composer-status[data-hint] > .composer-status-meta:has(.composer-context:focus-visible),
-.composer-pill:has(.composer-context:focus-visible) {
-  overflow: visible;
+.composer-text::selection,
+.composer ::selection,
+.prompt-card ::selection {
+  background: var(--selection-bg);
+  color: var(--selection-text);
 }
 
-.composer-context:focus-visible {
-  outline: var(--ring);
-  outline-offset: var(--ring-offset);
-}
-
-/* the ring's number: while a keyboard's focus is on a desktop's ring, and once a touch screen's is pressed */
+/* Context ring tooltip (attr(data-tooltip)) & touch/pointer hit-target expander. */
 .composer-context:is(span:focus-visible, [aria-expanded="true"])::after {
   content: attr(data-tooltip);
   position: absolute;
@@ -389,26 +178,6 @@
   pointer-events: none;
 }
 
-/* A touch screen's ring is a button (ComposerContextRing.tsx) and not a positioned box: what it draws around itself
-   stands on the card, at the place the ring has in its row (the static position of both). No box of the row clips
-   it there, and the card, not the ring, bounds the number, which so never leaves a narrow phone's screen. */
-button.composer-context {
-  --context-hit: var(--pointer-target);
-  position: static;
-  padding: 0;
-  border: 0;
-  background: none;
-  cursor: pointer;
-}
-
-@media (pointer: coarse) {
-  button.composer-context {
-    --context-hit: var(--touch-target);
-  }
-}
-
-/* its hit area, the glyph drawn no larger: a pointer's or a finger's target tall, and as wide as nothing else
-   answers: the pill's gap before the glyph, the pill's and the row's padding after it, up to Send's own area */
 button.composer-context::before {
   content: "";
   position: absolute;
@@ -418,8 +187,6 @@ button.composer-context::before {
   margin: calc((var(--icon-size-sm) - var(--context-hit)) / 2) 0 0 calc(-1 * var(--space-2));
 }
 
-/* the number over the ring's row, from the card's end: one line where the card has the room, else wrapped between
-   its words into lines of a like length (a large Interface font size on a narrow phone) */
 button.composer-context[aria-expanded="true"]::after {
   box-sizing: border-box;
   right: var(--space-3);
@@ -433,254 +200,7 @@ button.composer-context[aria-expanded="true"]::after {
   word-break: keep-all;
 }
 
-/* under the pointer, pressed or open, the ring takes the strong ink at once, as the model beside it does; a ring
-   with little left keeps its red */
-@media (hover: hover) {
-  button.composer-context:not(.is-low):hover {
-    color: var(--text-strong);
-  }
-}
-
-button.composer-context:not(.is-low):is(:active, [aria-expanded="true"]) {
-  color: var(--text-strong);
-}
-
-.composer-context svg {
-  width: var(--icon-size-sm);
-  height: var(--icon-size-sm);
-  flex: none;
-}
-
-.composer-context-track,
-.composer-context-used {
-  fill: none;
-  stroke-width: 2.5;
-}
-
-.composer-context-track {
-  stroke: var(--border);
-}
-
-/* on the pill's fill --border would be the fill itself in two palettes: the track stays a ring. */
-.composer-pill:not(.is-bare) .composer-context-track {
-  stroke: var(--border-strong);
-}
-
-.composer-context-used {
-  stroke: currentColor;
-  stroke-linecap: round;
-}
-
-.composer-context.is-low {
-  color: var(--status-blocked);
-}
-
-.composer-usage {
-  flex: none;
-  color: var(--text-dim);
-  font-size: var(--fs-xs);
-}
-
-.composer-usage.is-high {
-  color: var(--status-blocked);
-}
-
-.composer-usage.is-recorded {
-  text-decoration: underline dotted;
-  text-underline-offset: 3px;
-}
-
-.composer-status .agent-mark {
-  display: inline-flex;
-  flex: none;
-}
-
-/* one line-height beside the model and alone: the mark below must not change the card's height */
-.composer-status-hint {
-  flex: 0 1 auto;
-  max-width: 100%;
-  line-height: var(--lh-base);
-  white-space: normal;
-}
-
-.composer-status-hint.is-over {
-  color: var(--notice);
-}
-
-.composer-status[data-hint-alone] > .composer-status-hint {
-  flex-basis: 100%;
-}
-
-.composer-status[data-hint-alone] .composer-status-hint-dot {
-  display: none;
-}
-
-.composer-status[data-hint-alone] .composer-pill {
-  height: var(--chip-h);
-}
-
-.composer-surface {
-  position: relative;
-  z-index: 1;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  grid-template-areas:
-    "attachments attachments attachments"
-    "text text text"
-    "left status right";
-  background: var(--bg-elevated);
-  border: var(--hairline) solid var(--border-strong);
-  border-radius: var(--radius-2xl);
-  box-shadow: var(--shadow-card);
-  transition:
-    border-color var(--dur-fast) var(--ease-out),
-    box-shadow var(--dur-fast) var(--ease-out);
-}
-
-/* On a rounded-screen iPhone in portrait without a soft keyboard, the card sits in the screen's
-   bottom corners: its corner is the screen's less the gap around it, so both curves share a centre
-   (44px on an iPhone 16 Pro, 37px on an iPhone 15; never under --radius-2xl). Above a soft
-   keyboard the flat edge returns the card to --radius-2xl */
-:root[data-device-corner]:not([data-keyboard]) .composer-surface {
-  border-radius: max(var(--radius-2xl), calc(var(--device-corner-radius) - var(--composer-edge-gap)));
-}
-
-.composer-surface:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 72%, var(--border-strong));
-  box-shadow: var(--shadow-card), 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
-}
-
-.composer-surface.is-dragging {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 var(--hairline) var(--accent);
-}
-
-.composer-text,
-.composer-measure {
-  grid-area: text;
-  width: 100%;
-  min-width: 0;
-  min-height: calc(1lh + var(--space-5));
-  max-height: 10lh;
-  padding: var(--space-4) var(--space-4) var(--space-1);
-  resize: none;
-  overflow-x: hidden;
-  overflow-y: auto;
-  overflow-wrap: anywhere;
-  scrollbar-gutter: stable;
-  scrollbar-width: thin;
-  scrollbar-color: var(--border-strong) transparent;
-  background: transparent;
-  border: 0;
-  outline: 0;
-  color: var(--text-strong);
-  caret-color: var(--caret-color);
-  font-family: var(--font-chat, var(--font-ui));
-  /* never under --fs-input, the smallest size iOS does not zoom the page for; a larger
-     Settings → Chat font size grows it with the transcript */
-  font-size: max(var(--fs-input), calc(var(--fs-chat) * var(--chat-scale, 1)));
-  line-height: var(--lh-base);
-}
-
-.composer-measure {
-  position: absolute;
-  inset: 0;
-  height: 0;
-  min-height: 0;
-  visibility: hidden;
-  pointer-events: none;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .composer-text,
-  .composer-measure {
-    /* At least 11px with a mouse, even when the transcript is smaller. */
-    font-size: max(11px, calc(var(--fs-chat) * var(--chat-scale, 1)));
-    line-height: var(--lh-code);
-  }
-}
-
-.composer-text::-webkit-scrollbar,
-.composer-measure::-webkit-scrollbar {
-  width: var(--space-2);
-}
-
-.composer-text::-webkit-scrollbar-track,
-.composer-measure::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.composer-text::-webkit-scrollbar-thumb,
-.composer-measure::-webkit-scrollbar-thumb {
-  background: var(--border-strong);
-  border-radius: var(--radius-pill);
-}
-
-/* no ring: the card's own border (.composer-surface:focus-within) names the focus, also for a queued message being edited */
-.composer-text:focus-visible {
-  outline: 0;
-}
-
-.composer-text::selection,
-.composer ::selection,
-.prompt-card ::selection {
-  background: var(--selection-bg);
-  color: var(--selection-text);
-}
-
-.composer-text::placeholder {
-  color: var(--text-dim);
-}
-
-.composer-text:disabled {
-  opacity: 0.7;
-  cursor: not-allowed;
-}
-
-.composer-controls {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--control-h);
-}
-
-.composer-controls-left {
-  grid-area: left;
-  padding: var(--space-2) 0 var(--space-2) var(--space-3);
-}
-
-.composer-controls-right {
-  grid-area: right;
-  padding: var(--space-2) var(--space-3) var(--space-2) 0;
-}
-
-.composer-controls .icon-button,
-.composer-action,
-.composer-attachment-remove {
-  flex: none;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
-.composer-controls .icon-button {
-  color: var(--text-dim);
-  border-radius: var(--radius-pill);
-}
-
-.composer-action {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--space-8);
-  height: var(--space-8);
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--primary-text);
-}
-
+/* Send / Stop circular fill pseudo-element & send spinner animation. */
 .composer-action::before {
   content: "";
   box-sizing: border-box;
@@ -698,48 +218,7 @@ button.composer-context:not(.is-low):is(:active, [aria-expanded="true"]) {
     border-color var(--dur-fast) var(--ease-out);
 }
 
-.composer-action svg {
-  position: relative;
-  width: var(--space-4);
-  height: var(--space-4);
-}
-
-.composer-attachment-remove svg {
-  width: var(--icon-size);
-  height: var(--icon-size);
-}
-
-.composer-send {
-  --composer-action-fill: var(--primary);
-}
-
-.composer-stop {
-  --composer-action-fill: var(--text-strong);
-  color: var(--bg);
-}
-
-.composer-stop:focus-visible:not(:disabled) {
-  --composer-action-fill: var(--status-blocked);
-}
-
-.composer-stop:disabled {
-  --composer-action-fill: transparent;
-  color: var(--text-dim);
-}
-
-.composer-stop:disabled::before {
-  border-color: var(--border-strong);
-}
-
-.composer-action:disabled,
-.composer-controls .icon-button:disabled {
-  opacity: 0.7;
-  cursor: default;
-}
-
-.composer-send[aria-busy="true"] {
-  opacity: 1;
-}
+.composer-stop:disabled::before { border-color: var(--border-strong); }
 
 .composer-send-progress {
   animation: composer-send-spin var(--dur-spin) steps(8) infinite;
@@ -749,267 +228,15 @@ button.composer-context:not(.is-low):is(:active, [aria-expanded="true"]) {
   to { transform: rotate(360deg); }
 }
 
-@media (hover: hover) {
-  .composer-send:hover:not(:disabled) {
-    --composer-action-fill: var(--primary-hover);
-  }
-
-  .composer-stop:hover:not(:disabled) {
-    --composer-action-fill: var(--status-blocked);
-  }
-
-  .composer-controls .icon-button:hover:not(:disabled) {
-    background: var(--bg-hover);
-  }
+@media (prefers-reduced-motion: reduce) {
+  .composer-send-progress { animation: none; }
+  .composer-action::before { transition: none; }
 }
 
-.composer-menu {
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + var(--space-2));
-  left: 0;
-  z-index: var(--z-popover);
-  max-height: calc(var(--row-h) * 5);
-  overflow-y: auto;
-}
-
-/* The menu is a column flex container, which shrinks every row to make forty of them fit the
-   height, and a shrunk row spills its own text over the next one. */
-.composer-menu .menu-item {
-  flex-shrink: 0;
-}
-
-.composer-menu-group {
-  display: contents;
-}
-
-/* the rows, inside the menu that scrolls them: never shrunk to its height, or nothing would scroll */
-.composer-menu-list {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-}
-
-/* the menu's close, in its top corner over whatever row scrolls under it; the first row (or group
-   heading) leaves it room, so at rest it covers nothing. With a mouse it is a pointer target tall,
-   no taller than the heading beside it, so its hit box never reaches the first option (G-025) */
-.composer-menu-close {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  flex: none;
-  align-self: flex-end;
-  display: inline-grid;
-  place-items: center;
-  width: var(--control-h);
-  height: var(--pointer-target);
-  margin-bottom: calc(-1 * var(--pointer-target));
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: var(--bg-panel);
-  color: var(--text-dim);
-  cursor: pointer;
-}
-
-.composer-menu-close svg {
-  width: var(--fs-md);
-  height: var(--fs-md);
-}
-
+/* Menu close button clearance on first heading/row (G-025). */
 .composer-menu-list > .composer-menu-group:first-child > :first-child,
 .composer-menu-close + .composer-menu-group > :first-child {
   padding-inline-end: calc(var(--control-h) + var(--space-1));
-}
-
-@media (hover: hover) {
-  .composer-menu-close:hover {
-    background: var(--bg-hover);
-    color: var(--text);
-  }
-}
-
-.composer-menu-close:focus-visible {
-  outline: var(--ring);
-  outline-offset: calc(-1 * var(--ring-offset));
-}
-
-/* a finger: the close is a touch target tall, and the first group heading reserves that height so
-   the close covers the heading alone, never the first option under it (G-025) */
-@media (pointer: coarse) {
-  .composer-menu-close {
-    width: var(--touch-target);
-    height: var(--touch-target);
-    margin-bottom: calc(-1 * var(--touch-target));
-  }
-
-  .composer-menu-list > .composer-menu-group:first-child > .menu-heading:first-child {
-    display: flex;
-    align-items: center;
-    min-height: var(--touch-target);
-  }
-
-  .composer-menu-list > .composer-menu-group:first-child > :first-child,
-  .composer-menu-close + .composer-menu-group > :first-child {
-    padding-inline-end: calc(var(--touch-target) + var(--space-1));
-  }
-}
-
-.composer-menu .menu-item[data-origin="user"] svg {
-  color: var(--accent);
-}
-
-.composer-menu .menu-item {
-  width: 100%;
-  text-align: left;
-}
-
-.composer-menu .menu-item-main {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* What the command is stays readable and what it does gives way: a hint that never shrinks
-   squeezed the command itself to nothing — at 390px wide `/export` measured 0px. */
-.composer-menu .menu-item-main {
-  flex: 0 0 auto;
-  /* but it may not outgrow the row. A prompt template is named after its file, and a long name
-     measured 15px past the row on a 390px phone (2097px with a pathological one), its tail under
-     whatever sits beside the menu. Capped at the row, the ellipsis the rule above already asks for
-     is finally reached, and the description still takes the line below it on a phone */
-  max-width: 100%;
-}
-
-.composer-menu .menu-item-hint {
-  margin-left: auto;
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 55%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.composer-attachments {
-  grid-area: attachments;
-  display: flex;
-  align-items: flex-end;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4) 0;
-  overflow-x: auto;
-}
-
-.composer-attachment {
-  position: relative;
-  flex: 0 0 auto;
-  width: calc(var(--control-h) * 2);
-  height: calc(var(--control-h) * 2);
-  overflow: visible;
-  border: var(--hairline) solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--bg-elevated);
-  transition: border-color var(--dur-fast) var(--ease-out);
-}
-
-.composer-attachment[data-kind="image"] {
-  --attachment-image-h: calc(var(--touch-target) + var(--control-h));
-  --attachment-image-max: calc(3 * var(--touch-target));
-  width: auto;
-  min-width: var(--attachment-image-h);
-  max-width: var(--attachment-image-max);
-  height: var(--attachment-image-h);
-}
-
-.composer-attachment-preview {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  border-radius: inherit;
-  background: transparent;
-  overflow: hidden;
-  cursor: zoom-in;
-  touch-action: manipulation;
-}
-
-.composer-attachment-preview:focus-visible {
-  outline: var(--ring);
-  outline-offset: calc(-1 * var(--space-1));
-}
-
-.composer-attachment-preview img {
-  display: block;
-  width: auto;
-  min-width: 100%;
-  max-width: var(--attachment-image-max);
-  height: calc(var(--attachment-image-h) - 2 * var(--hairline));
-  border-radius: inherit;
-  object-fit: cover;
-}
-
-@media (hover: hover) {
-  .composer-attachment[data-kind="image"]:not(.is-error):not(.is-no-room):hover {
-    border-color: var(--border-strong);
-  }
-}
-
-.composer-attachment-state {
-  position: absolute;
-  inset: auto var(--space-1) var(--space-1);
-  padding: var(--hairline) var(--space-1);
-  overflow: hidden;
-  border-radius: var(--radius-pill);
-  background: var(--bg-panel);
-  color: var(--text-strong);
-  font-size: var(--fs-2xs);
-  line-height: var(--lh-tight);
-  text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-.composer-attachment.is-error,
-.composer-attachment.is-no-room {
-  border-color: var(--status-blocked);
-}
-
-.composer-attachment.is-no-room .composer-attachment-state,
-.composer-attachment.is-error .composer-attachment-state {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--notice);
-}
-
-.composer-attachment.is-error .composer-attachment-state {
-  color: var(--status-blocked);
-}
-
-.composer-attachment.is-no-room .composer-attachment-state svg,
-.composer-attachment.is-error .composer-attachment-state svg {
-  width: var(--fs-xs);
-  height: var(--fs-xs);
-}
-
-.composer-attachment-remove {
-  position: absolute;
-  top: calc(-1 * var(--space-2));
-  right: calc(-1 * var(--space-2));
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--chip-h);
-  height: var(--chip-h);
-  padding: 0;
-  background: var(--bg-panel);
-  border: var(--hairline) solid var(--border-strong);
-  border-radius: var(--radius-pill);
-  color: var(--text-strong);
 }
 
 @media (pointer: fine) {
@@ -1020,183 +247,16 @@ button.composer-context:not(.is-low):is(:active, [aria-expanded="true"]) {
   }
 }
 
-.composer-note {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-2);
-  margin-bottom: var(--space-2);
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
-  background: var(--danger-tint);
-  border: var(--hairline) solid color-mix(in srgb, var(--status-blocked) 35%, transparent);
-  border-radius: var(--radius-lg);
-  color: var(--text);
-  font-size: var(--fs-sm);
-  line-height: var(--lh-base);
-}
-
-.composer-note-icon {
-  flex: none;
-  width: var(--icon-size-md);
-  height: var(--icon-size-md);
-  color: var(--status-blocked);
-}
-
-.composer-note.is-info {
-  background: var(--bg-elevated);
-  border-color: var(--border);
-}
-
-.composer-note.is-info .composer-note-icon {
-  color: var(--accent);
-}
-
-.composer-note-text {
-  flex: 1 1 12rem;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  white-space: pre-line;
-}
-
-.composer-note-details {
-  white-space: normal;
-  margin-top: var(--space-1);
-  color: var(--text-dim);
-  font-size: var(--fs-xs);
-}
-
-.composer-note-details > summary {
-  position: relative;
-  display: inline-block;
-  cursor: pointer;
-}
-
-.composer-note-details > p {
-  margin: var(--space-1) 0 0;
-}
-
-.composer-note-details > code {
-  display: block;
-  margin-top: var(--space-1);
-}
-
 @media (pointer: coarse) {
-  .composer-note-details > summary::before {
-    content: "";
-    position: absolute;
-    inset: calc((1lh - var(--touch-target)) / 2) min(0px, calc((100% - var(--touch-target)) / 2));
-  }
-}
-
-.composer-note-actions {
-  display: flex;
-  gap: var(--space-2);
-  margin-left: auto;
-}
-
-.composer-note-action {
-  min-height: var(--control-h);
-  padding: 0 var(--space-3);
-  border: var(--hairline) solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-elevated);
-  color: var(--text);
-  font: inherit;
-  font-weight: var(--fw-medium);
-}
-
-@media (pointer: coarse) {
-  .composer-note-action {
+  .composer-menu-list > .composer-menu-group:first-child > .menu-heading:first-child {
+    display: flex;
+    align-items: center;
     min-height: var(--touch-target);
   }
-}
 
-@media (max-width: 480px) {
-  .composer {
-    padding-inline: var(--space-3);
-  }
-
-  .composer-attachments {
-    padding-inline: var(--space-3);
-  }
-
-  .composer-text,
-  .composer-measure {
-    padding: var(--space-3) var(--space-3) 0;
-  }
-
-  .composer-controls-left {
-    padding: var(--space-1) 0 var(--space-2) var(--space-2);
-  }
-
-  .composer-controls-right {
-    padding: var(--space-1) var(--space-2) var(--space-2) 0;
-  }
-
-  /* the 4px a side the 12px gutter took come back inside the card, after the cells' own phone
-     padding above: the control row is as wide as it was with the 8px gutter */
-  .composer-controls-left {
-    padding-left: var(--space-1);
-  }
-
-  .composer-controls-right {
-    padding-right: var(--space-1);
-  }
-
-
-  .composer-status {
-    padding: var(--space-1) var(--space-2) var(--space-2) var(--space-1);
-  }
-
-  .composer-surface[data-compact]:has(> .composer-status[data-hint]) > .composer-status {
-    padding: var(--space-1) var(--space-3) 0;
-  }
-
-  /* A phone fits neither half of a pi command's row, and pi writes explanations twice as long as
-     the line is wide, so the description takes a line to itself and wraps onto more. */
-  .composer-menu .menu-item {
-    flex-wrap: wrap;
-    align-items: flex-start;
-    row-gap: 0;
-    font-size: var(--fs-lg);
-  }
-
-  .composer-menu .menu-item-hint {
-    flex: 1 1 100%;
-    margin-left: 0;
-    max-width: none;
-    font-size: var(--fs-md);
-    line-height: 1.35;
-  }
-
-  .composer-menu .menu-item[data-origin] .menu-item-hint {
-    padding-left: calc(var(--icon-size-md) + var(--space-2));
-  }
-}
-
-@media (pointer: coarse) {
-  .composer-controls .icon-button {
-    min-width: var(--touch-target);
-    min-height: calc(var(--touch-target) + var(--space-1));
-  }
-
-  /* a finger's remove: the box is a square touch target (a round one loses its corners), drawn as
-     the same --chip-h circle on the tile's corner as with a mouse (the ::after, in the box's top
-     right corner, the glyph centred on it), so the filename under it stays uncovered (G-025). The
-     box reaches --space-3 past the tile's top and right edges and no further: that is the strip's
-     own padding on a phone, and past it the strip's scroll box would clip the target */
-  .composer-attachment-remove {
-    top: calc(-1 * var(--space-3));
-    right: calc(-1 * var(--space-3));
-    align-items: flex-start;
-    justify-content: flex-end;
-    width: var(--touch-target);
-    height: var(--touch-target);
-    padding: calc(var(--space-1) + (var(--chip-h) - var(--icon-size)) / 2);
-    background: transparent;
-    border: 0;
-    border-radius: 0;
-    isolation: isolate;
+  .composer-menu-list > .composer-menu-group:first-child > :first-child,
+  .composer-menu-close + .composer-menu-group > :first-child {
+    padding-inline-end: calc(var(--touch-target) + var(--space-1));
   }
 
   .composer-attachment-remove::after {
@@ -1212,375 +272,23 @@ button.composer-context:not(.is-low):is(:active, [aria-expanded="true"]) {
     z-index: -1;
   }
 
-  .composer-action {
-    width: var(--touch-target);
-    height: var(--touch-target);
-  }
-
-  /* the text scrolls inside under a third of what the keyboard leaves (--app-height, or the
-     layout viewport Chrome shrinks), so a long draft never pushes the row with Send under a tall
-     keyboard; ten lines where there is room */
-  .composer-text {
-    max-height: min(10lh, max(2lh, calc(var(--app-height, 100dvh) * 0.3)));
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .composer-send-progress {
-    animation: none;
-  }
-
-  .composer-surface,
-  .composer-attachment,
-  .composer-action::before {
-    transition: none;
-  }
-}
-
-.composer-queue {
-  flex: 0 1 auto;
-  min-height: var(--control-h);
-  display: flex;
-  flex-direction: column;
-  padding-top: var(--space-2);
-  border-top: var(--hairline) solid var(--border);
-}
-
-.terminal-stack.is-chat .composer-queue {
-  width: min(calc(100% - 2 * var(--space-4)), var(--chat-w));
-  margin: 0 auto;
-}
-
-.composer-queue-heading {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: 0 var(--space-3) var(--space-1);
-  color: var(--text-dim);
-  font-size: var(--fs-xs);
-}
-
-.composer-queue-mark {
-  display: inline-flex;
-  flex: none;
-}
-
-.composer-queue-mark svg {
-  width: 1em;
-  height: 1em;
-}
-
-.composer-queue-toggle {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  width: 100%;
-  min-height: var(--control-h);
-  margin-bottom: calc(-1 * var(--space-1));
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
-@media (hover: hover) {
-  .composer-queue-toggle:hover {
-    color: var(--text);
-  }
-}
-
-.composer-queue-toggle:focus-visible {
-  outline: var(--hairline) solid var(--accent);
-  outline-offset: var(--space-1);
-  border-radius: var(--radius-sm);
-}
-
-.composer-queue-toggle-caret {
-  display: inline-flex;
-  flex: none;
-  margin-left: auto;
-  transform: rotate(90deg);
-}
-
-.composer-queue.is-folded .composer-queue-toggle-caret {
-  transform: none;
-}
-
-.composer-queue-toggle-caret svg {
-  width: var(--fs-md);
-  height: var(--fs-md);
-}
-
-.composer-queue.is-ready .composer-queue-heading {
-  color: var(--text);
-}
-
-.composer-queue.is-ready .composer-queue-mark {
-  color: var(--accent);
-}
-
-.composer-queue.is-ready .composer-queue-send {
-  border-color: var(--accent);
-  color: var(--text-strong);
-}
-
-/* The list, not the group, has the height limit: two and a half rows, so a third message shows
-   that the list scrolls. (A limit on the group cut a row's buttons on a short phone.) */
-.composer-queue-list {
-  flex: 0 1 auto;
-  min-height: 0;
-  max-height: calc(2.5 * (var(--control-h) + 2 * var(--space-2)));
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  list-style: none;
-}
-
-.composer-queue.is-folded .composer-queue-list {
-  display: none;
-}
-
-.composer-queue-list:focus {
-  outline: none;
-}
-
-/* positioned: the row's hidden label (and a phone's hidden "Discard") are absolute, and must
-   scroll with the list instead of lying under the pane */
-.composer-queue-item {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-}
-
-.composer-queue-item + .composer-queue-item {
-  border-top: var(--hairline) solid var(--border);
-}
-
-/* the message is still a box to edit: it shows as one only while it is being edited. It is as
-   tall as its text, up to four lines (rows= from its line breaks where field-sizing is missing) */
-.composer-queue-text {
-  min-height: 0;
-  max-height: calc(4lh + 2 * var(--space-1));
-  field-sizing: content;
-  padding: var(--space-1) 0;
-  resize: none;
-  border: var(--hairline) solid transparent;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-strong);
-  font: inherit;
-  font-size: var(--fs-sm);
-}
-
-/* without field-sizing the box has rows= alone, which counts line breaks and not wrapped
-   lines: the floor of two lines it had keeps a wrapped message readable */
-@supports not (field-sizing: content) {
-  .composer-queue-text {
-    min-height: calc(2lh + 2 * var(--space-1));
-  }
-}
-
-.composer-queue-text:focus-visible {
-  padding-inline: var(--space-2);
-  border-color: var(--accent);
-  background: var(--bg-panel);
-  outline: none;
-}
-
-.composer-queue-actions {
-  display: flex;
-  gap: var(--space-2);
-}
-
-.composer-queue-send,
-.composer-queue-discard {
-  min-height: var(--control-h);
-  padding: 0 var(--space-3);
-  border-radius: var(--radius-sm);
-  font: inherit;
-  font-size: var(--fs-xs);
-  font-weight: var(--fw-medium);
-}
-
-.composer-queue-send {
-  border: var(--hairline) solid var(--border);
-  background: var(--bg-elevated);
-  color: var(--text);
-}
-
-.composer-queue-discard {
-  background: transparent;
-  border: 0;
-  color: var(--text-dim);
-}
-
-.composer-queue-discard svg {
-  display: none;
-}
-
-.composer-queue-error {
-  margin: 0;
-  color: var(--text);
-  font-size: var(--fs-xs);
-}
-
-.composer-queue > .composer-queue-error {
-  padding: 0 var(--space-3) var(--space-1);
-}
-
-.composer-queue-item > .composer-queue-error {
-  grid-column: 1 / -1;
-}
-
-@media (pointer: coarse) {
-  .composer-queue-toggle {
-    min-height: var(--touch-target);
-  }
-
-  .composer-queue-list {
-    max-height: calc(2.5 * (var(--touch-target) + 2 * var(--space-2)));
+  .composer-note-details > summary::before {
+    content: "";
+    position: absolute;
+    inset: calc((1lh - var(--touch-target)) / 2) min(0px, calc((100% - var(--touch-target)) / 2));
   }
 }
 
 @media (max-width: 480px) {
+  .composer { padding-inline: var(--space-3); }
+
   .terminal-stack.is-chat .composer-queue,
   .prompt-dock {
     width: calc(100% - 2 * var(--space-3));
   }
-
-  .composer-queue-text {
-    max-height: calc(2lh + 2 * var(--space-1));
-  }
-
-  .composer-queue-send {
-    min-height: var(--touch-target);
-  }
-
-  .composer-queue-discard {
-    display: inline-grid;
-    place-items: center;
-    width: var(--touch-target);
-    min-height: var(--touch-target);
-    padding: 0;
-  }
-
-  .composer-queue-discard-text {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
-  .composer-queue-discard svg {
-    display: block;
-    width: var(--fs-lg);
-    height: var(--fs-lg);
-  }
 }
 
-.composer-attachment-file {
-  width: 100%;
-  height: 100%;
-  padding: var(--space-1);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-1);
-  overflow: hidden;
-  color: var(--text-dim);
-  font-size: var(--fs-meta);
-  line-height: var(--lh-tight);
-  text-align: center;
-}
-
-.composer-attachment:not(.is-ready) .composer-attachment-file {
-  padding-bottom: calc(var(--space-1) + var(--fs-meta) * 1.5);
-}
-
-.composer-attachment-file svg {
-  flex: none;
-  width: var(--icon-size);
-  height: var(--icon-size);
-}
-
-.composer-attachment-file span {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.composer-quick {
-  display: flex;
-  gap: var(--space-2);
-  margin-bottom: var(--space-2);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.composer-quick::-webkit-scrollbar {
-  display: none;
-}
-
-.composer-quick-reply {
-  flex: 0 0 auto;
-  max-width: 16em;
-  min-height: var(--control-h);
-  padding: 0 var(--space-3);
-  overflow: hidden;
-  border: var(--hairline) solid var(--border);
-  border-radius: var(--radius-pill);
-  background: var(--bg-elevated);
-  color: var(--text);
-  font: inherit;
-  font-size: var(--fs-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
-@media (hover: hover) {
-  .composer-quick-reply:hover:not(:disabled) {
-    border-color: var(--accent);
-  }
-}
-
-.composer-quick-reply:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-
-@media (pointer: coarse) {
-  .composer-quick-reply {
-    min-height: calc(var(--touch-target) + var(--space-1));
-  }
-}
-
-.composer-suggestion {
-  max-width: 100%;
-  border-style: dashed;
-  color: var(--text-dim);
-}
-
-@media (pointer: fine) {
-  .composer-suggestion-row {
-    display: none;
-  }
-}
-
+/* Phone glass overlap over the transcript end (with prefers-contrast fallback). */
 @media (max-width: 768px) {
   .terminal-stack.is-chat:not(.is-greeted):has(> .terminal-surface + .prompt-dock:empty + .composer:not(.has-notices)) {
     --composer-over: var(--space-8);

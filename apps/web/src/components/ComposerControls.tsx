@@ -6,6 +6,17 @@ import { isTaskAgent } from "../../../../packages/protocol/task-agents.ts";
 import { useT } from "../lib/i18n.ts";
 import { Artifacts } from "./Artifacts.tsx";
 import { BackgroundTasks } from "./BackgroundTasks.tsx";
+import {
+  COMPOSER_CONTROLS_LEFT_CLS,
+  COMPOSER_CONTROLS_RIGHT_CLS,
+  COMPOSER_ICON_BTN_CLS,
+  COMPOSER_QUICK_CLS,
+  COMPOSER_QUICK_REPLY_CLS,
+  COMPOSER_SEND_BUSY_CLS,
+  COMPOSER_SEND_IDLE_CLS,
+  COMPOSER_STOP_CLS,
+  COMPOSER_SUGGESTION_CLS,
+} from "./composerClasses.ts";
 import { OmpBtw } from "./OmpBtw.tsx";
 import { MicButton, type useDictation } from "./VoiceInput.tsx";
 
@@ -26,20 +37,20 @@ export function ComposerQuickRows({ suggestion, onSuggestion, replies, repliesDi
     {/* no Tab key on a phone: the suggestion can be a chip there that fills the box, when Settings asks for it; a tap
         on the grey words in the box only focuses it, so the tap that starts the user's own reply never takes it */}
     {suggestion !== null && (
-      <div className="composer-quick composer-suggestion-row">
-        <button type="button" className="composer-quick-reply composer-suggestion" title={t("Use the suggestion")} onClick={onSuggestion}>
+      <div className={`${COMPOSER_QUICK_CLS} composer-suggestion-row [@media(pointer:fine)]:hidden`}>
+        <button type="button" className={COMPOSER_SUGGESTION_CLS} title={t("Use the suggestion")} onClick={onSuggestion}>
           <span aria-hidden="true">↹ </span>{suggestion}
         </button>
       </div>
     )}
 
     {replies.length > 0 && (
-      <div className="composer-quick" role="group" aria-label={t("Quick replies")}>
+      <div className={COMPOSER_QUICK_CLS} role="group" aria-label={t("Quick replies")}>
         {replies.map((reply, index) => (
           <button
             key={`${index}:${reply}`}
             type="button"
-            className="composer-quick-reply"
+            className={COMPOSER_QUICK_REPLY_CLS}
             title={t("Send “{reply}”", { reply })}
             disabled={repliesDisabled}
             onClick={() => onReply(reply)}
@@ -80,7 +91,7 @@ export function ComposerLeftControls({
   const t = useT();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   return (
-    <div className="composer-controls composer-controls-left">
+    <div className={COMPOSER_CONTROLS_LEFT_CLS}>
       <input
         ref={fileInputRef}
         type="file"
@@ -94,7 +105,7 @@ export function ComposerLeftControls({
       />
       <button
         type="button"
-        className="icon-button composer-attach"
+        className={`${COMPOSER_ICON_BTN_CLS} composer-attach`}
         aria-label={t("Attach files")}
         title={t("Attach files")}
         disabled={viewOnly || !connected || uploading}
@@ -106,7 +117,7 @@ export function ComposerLeftControls({
       {pasteSendShown && (
         <button
           type="button"
-          className="icon-button composer-paste-send"
+          className={`${COMPOSER_ICON_BTN_CLS} composer-paste-send`}
           aria-label={t("Paste and send")}
           title={t("Paste and send")}
           aria-busy={pasteReading || undefined}
@@ -139,11 +150,11 @@ export interface ComposerSendStopProps {
 export function ComposerSendStop({ sendShown, sending, stopDisabled, sendDisabled, onStop, onSend }: ComposerSendStopProps) {
   const t = useT();
   return (
-    <div className="composer-controls composer-controls-right">
+    <div className={COMPOSER_CONTROLS_RIGHT_CLS}>
       {!sendShown ? (
         <button
           type="button"
-          className="composer-action composer-stop"
+          className={COMPOSER_STOP_CLS}
           aria-label={t("Stop agent")}
           title={t("Stop agent")}
           disabled={stopDisabled}
@@ -157,7 +168,7 @@ export function ComposerSendStop({ sendShown, sending, stopDisabled, sendDisable
       ) : (
         <button
           type="button"
-          className="composer-action composer-send"
+          className={sending ? COMPOSER_SEND_BUSY_CLS : COMPOSER_SEND_IDLE_CLS}
           aria-label={t("Send message")}
           title={sending ? t("Sending…") : t("Send message")}
           aria-busy={sending || undefined}

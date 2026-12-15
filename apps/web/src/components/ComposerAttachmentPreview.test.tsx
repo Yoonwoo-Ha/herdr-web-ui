@@ -99,7 +99,7 @@ it("hides the Attached badge once uploaded while keeping accessibility labels an
   expect(tile.querySelector(".composer-attachment-state")?.textContent).toBe("Uploading");
 
   await resolveUpload("shot.png");
-  expect(tile.className).toBe("composer-attachment is-ready");
+  expect(tile.classList.contains("is-ready")).toBe(true);
   expect(tile.querySelector(".composer-attachment-state")).toBeNull();
 
   const preview = tile.querySelector<HTMLButtonElement>(".composer-attachment-preview");

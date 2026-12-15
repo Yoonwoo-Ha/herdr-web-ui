@@ -5,6 +5,13 @@ import type { SlashCommand } from "../../../../packages/protocol/protocol.ts";
 import { briefDescription, COMMAND_GROUPS, commandGroup } from "../lib/compose.ts";
 import type { ActiveTrigger } from "../lib/mentions.ts";
 import { useT } from "../lib/i18n.ts";
+import {
+  COMPOSER_MENU_CLOSE_CLS,
+  COMPOSER_MENU_CLS,
+  COMPOSER_MENU_HINT_CLS,
+  COMPOSER_MENU_ITEM_CLS,
+  COMPOSER_MENU_MAIN_CLS,
+} from "./composerClasses.ts";
 
 export const SOURCE_LABEL: Record<SlashCommand["source"], string> = {
   builtin: "Built in",
@@ -40,7 +47,7 @@ export function ComposerMenus({
 }: ComposerMenusProps) {
   const t = useT();
   const menuClose = (
-    <button type="button" className="composer-menu-close" aria-label={t("Close suggestions")} title={t("Close suggestions")}
+    <button type="button" className={COMPOSER_MENU_CLOSE_CLS} aria-label={t("Close suggestions")} title={t("Close suggestions")}
       onMouseDown={(event) => event.preventDefault()}
       onClick={onClose}>
       <X aria-hidden="true" />
@@ -48,9 +55,9 @@ export function ComposerMenus({
   );
   return <>
     {menuOpen && trigger && (
-      <div className="menu composer-menu">
+      <div className={COMPOSER_MENU_CLS}>
         {menuClose}
-        <div id={menuId} className="composer-menu-list" role="listbox" aria-label={t(trigger.kind === "slash" ? "Slash commands" : hasAtSkills ? "Skills and files" : "Files")}>
+        <div id={menuId} className="composer-menu-list flex-none flex flex-col" role="listbox" aria-label={t(trigger.kind === "slash" ? "Slash commands" : hasAtSkills ? "Skills and files" : "Files")}>
         {(() => {
             const groupLabel = (group: ReturnType<typeof commandGroup>): string => {
               switch (group) {
@@ -79,7 +86,7 @@ export function ComposerMenus({
                   id={`${menuId}-${index}`}
                   key={`${command.source}:${command.name}`}
                   type="button"
-                  className="menu-item"
+                  className={COMPOSER_MENU_ITEM_CLS}
                   role="option"
                   aria-selected={index === selectedIndex}
                   data-origin={command.origin}
@@ -88,35 +95,35 @@ export function ComposerMenus({
                   onClick={() => onPick(command, trigger)}
                 >
                   {Owner !== null && <Owner aria-hidden="true" />}
-                  <span className="menu-item-main">{prefix}{command.name}</span>
+                  <span className={COMPOSER_MENU_MAIN_CLS}>{prefix}{command.name}</span>
                   {owner !== null && <span className="visually-hidden">{owner}</span>}
-                  <span className="menu-item-hint">{withSource && owner === null ? `${t(SOURCE_LABEL[command.source])}${description ? " · " : ""}` : ""}{description}</span>
+                  <span className={`${COMPOSER_MENU_HINT_CLS}${command.origin !== undefined ? " [@media(max-width:480px)]:pl-[calc(var(--icon-size-md)+var(--space-2))]" : ""}`}>{withSource && owner === null ? `${t(SOURCE_LABEL[command.source])}${description ? " · " : ""}` : ""}{description}</span>
                 </button>
               );
             };
             if (trigger.kind === "file") {
               return <>
                 {atChoices.length > 0 && (
-                  <div className="composer-menu-group">
+                  <div className="composer-menu-group contents">
                     <div className="menu-heading">{t("Skills")}</div>
                     {atChoices.map((command, index) => row(command, index, "@", false))}
                   </div>
                 )}
                 {(files.length > 0 || filesFailed) && (
-                  <div className="composer-menu-group">
+                  <div className="composer-menu-group contents">
                     <div className="menu-heading">{t("Files")}</div>
                     {files.map((file, index) => (
                       <button
                         id={`${menuId}-${atChoices.length + index}`}
                         key={file}
                         type="button"
-                        className="menu-item"
+                        className={COMPOSER_MENU_ITEM_CLS}
                         role="option"
                         aria-selected={atChoices.length + index === selectedIndex}
                         onMouseDown={(event) => event.preventDefault()}
                         onClick={() => onPick(file, trigger)}
                       >
-                        <span className="menu-item-main">{file}</span>
+                        <span className={COMPOSER_MENU_MAIN_CLS}>{file}</span>
                       </button>
                     ))}
                     {filesFailed && files.length === 0 && <p className="chat-inline-state chat-inline-error">{t("Couldn't load suggestions. Keep typing to try again.")}</p>}
@@ -125,12 +132,12 @@ export function ComposerMenus({
               </>;
             }
             const slashPrefix = (command: SlashCommand): string => skillTriggers.includes(trigger.prefix ?? "/") ? trigger.prefix ?? command.trigger ?? "/" : command.trigger ?? "/";
-            if (!groupedBySource) return <div className="composer-menu-group">{orderedCommands.map((command, index) => row(command, index, slashPrefix(command), true))}</div>;
+            if (!groupedBySource) return <div className="composer-menu-group contents">{orderedCommands.map((command, index) => row(command, index, slashPrefix(command), true))}</div>;
             return COMMAND_GROUPS.map((group) => {
               const rows = orderedCommands.filter((command) => commandGroup(command) === group);
               if (rows.length === 0) return null;
               return (
-                <div className="composer-menu-group" key={group}>
+                <div className="composer-menu-group contents" key={group}>
                   <div className="menu-heading">{groupLabel(group)}</div>
                   {rows.map((command) => row(command, orderedCommands.indexOf(command), slashPrefix(command), false))}
                 </div>
@@ -142,9 +149,9 @@ export function ComposerMenus({
     )}
 
     {filesFailedShown && (
-      <div className="menu composer-menu">
+      <div className={COMPOSER_MENU_CLS}>
         {menuClose}
-        <div className="composer-menu-group">
+        <div className="composer-menu-group contents">
           <div className="menu-heading">{t("Files")}</div>
           <p className="chat-inline-state chat-inline-error">{t("Couldn't load suggestions. Keep typing to try again.")}</p>
         </div>
@@ -152,9 +159,9 @@ export function ComposerMenus({
     )}
 
     {slashUnmatched && (
-      <div className="menu composer-menu">
+      <div className={COMPOSER_MENU_CLS}>
         {menuClose}
-        <div className="composer-menu-group">
+        <div className="composer-menu-group contents">
           <div className="menu-heading">{t("Slash commands")}</div>
           <p className="chat-inline-state" role="status">{t("No command matches. Keep typing, or change the word.")}</p>
         </div>

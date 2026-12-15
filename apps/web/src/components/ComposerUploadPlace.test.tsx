@@ -124,7 +124,7 @@ async function compose(phase: "start" | "end"): Promise<void> {
   }
 }
 const tiles = () => page.container.querySelectorAll<HTMLElement>(".composer-attachment");
-const badges = () => [...tiles()].map((tile) => tile.className.slice("composer-attachment is-".length));
+const badges = () => [...tiles()].map((tile) => [...tile.classList].find((name) => name.startsWith("is-"))!.slice("is-".length));
 const announced = () => [...page.container.querySelectorAll('[aria-live="polite"] span')].map((span) => span.textContent).join("");
 const hint = () => page.container.querySelector(".composer-status-hint")?.getAttribute("title") ?? "";
 const sendOff = () => page.one<HTMLButtonElement>('button[aria-label="Send message"]').disabled;

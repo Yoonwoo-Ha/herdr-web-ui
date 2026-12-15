@@ -3,6 +3,7 @@ import { FileText, TriangleAlert, X } from "lucide-react";
 import type { DraftRefusal } from "../lib/compose.ts";
 import { useT } from "../lib/i18n.ts";
 import type { UserFailure } from "../lib/userError.ts";
+import { cn } from "./ui/cn.ts";
 
 export type Attachment = {
   id: number;
@@ -27,40 +28,67 @@ export function AttachmentTiles({ attachments, onPreview, onRemove }: {
 }) {
   const t = useT();
   return (
-    <div className="composer-attachments" aria-label={t("Attached files")}>
+    <div className="composer-attachments [grid-area:attachments] flex items-end gap-[var(--space-2)] pt-[var(--space-3)] px-[var(--space-4)] pb-0 [@media(max-width:480px)]:px-[var(--space-3)] overflow-x-auto" aria-label={t("Attached files")}>
       {attachments.map((attachment) => {
         const ready = attachment.state === "ready";
+        const isImage = Boolean(attachment.previewUrl);
+        const isFailed = attachment.state === "error" || attachment.state === "no-room";
         const attachedWord = t("Attached");
         return (
           <div
-            className={`composer-attachment is-${attachment.state}`}
-            data-kind={attachment.previewUrl ? "image" : "file"}
+            className={cn(
+              `composer-attachment is-${attachment.state}`,
+              "relative flex-none overflow-visible rounded-lg bg-elevated transition-[border-color] duration-[var(--dur-fast)] ease-[var(--ease-out)] motion-reduce:transition-none",
+              isImage
+                ? "[--attachment-image-h:calc(var(--touch-target)+var(--control-h))] [--attachment-image-max:calc(3*var(--touch-target))] w-auto min-w-[var(--attachment-image-h)] max-w-[var(--attachment-image-max)] h-[var(--attachment-image-h)]"
+                : "w-[calc(var(--control-h)*2)] h-[calc(var(--control-h)*2)]",
+              isFailed
+                ? "[border:var(--hairline)_solid_var(--status-blocked)]"
+                : cn("[border:var(--hairline)_solid_var(--border)]", isImage && "hover:border-border-strong"),
+            )}
+            data-kind={isImage ? "image" : "file"}
             key={attachment.id}
           >
-            {attachment.previewUrl ? (
+            {isImage ? (
               <button
                 type="button"
-                className="composer-attachment-preview"
+                className="composer-attachment-preview flex items-center justify-center w-full h-full p-0 border-0 [border-radius:inherit] bg-transparent overflow-hidden cursor-zoom-in touch-manipulation focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[calc(-1*var(--space-1))]"
                 aria-label={ready
                   ? `${t("Preview {file}", { file: attachment.file.name })} (${attachedWord})`
                   : t("Preview {file}", { file: attachment.file.name })}
                 title={ready ? `${attachment.file.name} · ${attachedWord}` : attachment.file.name}
                 onClick={() => onPreview(attachment.id)}
               >
-                <img src={attachment.previewUrl} alt={attachment.file.name} />
+                <img
+                  className="block w-auto min-w-full max-w-[var(--attachment-image-max)] h-[calc(var(--attachment-image-h)-2*var(--hairline))] [border-radius:inherit] object-cover"
+                  src={attachment.previewUrl}
+                  alt={attachment.file.name}
+                />
               </button>
             ) : (
               <span
-                className="composer-attachment-file"
+                className={`composer-attachment-file w-full h-full flex flex-col items-center justify-center gap-[var(--space-1)] overflow-hidden text-text-dim text-meta leading-[var(--lh-tight)] text-center [&_svg]:flex-none [&_svg]:w-[var(--icon-size)] [&_svg]:h-[var(--icon-size)] ${
+                  ready
+                    ? "p-[var(--space-1)]"
+                    : "pt-[var(--space-1)] px-[var(--space-1)] pb-[calc(var(--space-1)+var(--fs-meta)*1.5)]"
+                }`}
                 title={ready ? `${attachment.file.name} · ${attachedWord}` : attachment.file.name}
                 aria-label={ready ? `${attachment.file.name} (${attachedWord})` : attachment.file.name}
               >
                 <FileText aria-hidden="true" />
-                <span>{attachment.file.name}</span>
+                <span className="max-w-full overflow-hidden text-ellipsis whitespace-nowrap">{attachment.file.name}</span>
               </span>
             )}
             {!ready && (
-              <span className="composer-attachment-state">
+              <span
+                className={`composer-attachment-state absolute inset-x-[var(--space-1)] bottom-[var(--space-1)] py-[var(--hairline)] px-[var(--space-1)] overflow-hidden rounded-pill bg-panel text-2xs leading-[var(--lh-tight)] text-center text-ellipsis whitespace-nowrap pointer-events-none ${
+                  attachment.state === "error"
+                    ? "inline-flex items-center justify-center text-status-blocked [&_svg]:w-[var(--fs-xs)] [&_svg]:h-[var(--fs-xs)]"
+                    : attachment.state === "no-room"
+                      ? "inline-flex items-center justify-center text-notice [&_svg]:w-[var(--fs-xs)] [&_svg]:h-[var(--fs-xs)]"
+                      : "text-text-strong"
+                }`}
+              >
                 {/* a tile that failed or has no room shows the glyph alone: the line above or below the box
                     already says what happened, once */}
                 {attachment.state === "no-room" || attachment.state === "error"
@@ -70,7 +98,7 @@ export function AttachmentTiles({ attachments, onPreview, onRemove }: {
             )}
             <button
               type="button"
-              className="composer-attachment-remove"
+              className="composer-attachment-remove absolute -top-[var(--space-2)] -right-[var(--space-2)] inline-flex items-center justify-center flex-none w-[var(--chip-h)] h-[var(--chip-h)] p-0 bg-panel [border:var(--hairline)_solid_var(--border-strong)] rounded-pill text-text-strong cursor-pointer touch-manipulation [&_svg]:w-[var(--icon-size)] [&_svg]:h-[var(--icon-size)] [@media(pointer:coarse)]:-top-[var(--space-3)] [@media(pointer:coarse)]:-right-[var(--space-3)] [@media(pointer:coarse)]:items-start [@media(pointer:coarse)]:justify-end [@media(pointer:coarse)]:w-[var(--touch-target)] [@media(pointer:coarse)]:h-[var(--touch-target)] [@media(pointer:coarse)]:p-[calc(var(--space-1)+(var(--chip-h)-var(--icon-size))/2)] [@media(pointer:coarse)]:bg-transparent [@media(pointer:coarse)]:border-0 [@media(pointer:coarse)]:rounded-none [@media(pointer:coarse)]:isolate"
               aria-label={t("Remove {file}", { file: attachment.file.name })}
               onClick={() => onRemove(attachment)}
             >
