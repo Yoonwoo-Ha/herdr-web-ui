@@ -10,6 +10,7 @@ import { useAnnouncedText } from "./lib/useAnnouncedText.ts";
 import { useT } from "./lib/i18n.ts";
 import { connectionWord, type HeaderConnection } from "./lib/headerConnection.ts";
 import { LensToggle } from "./components/LensToggle.tsx";
+import { loadChatView } from "./components/chatViewLoader.ts";
 import logoDark from "./assets/brand/logo-dark.png";
 import logoLight from "./assets/brand/logo-light.png";
 import { PanePressContext } from "./lib/paneSubmitContext.ts";
@@ -388,6 +389,7 @@ export function AppHeader({
         {selectedPane && !isSheetWidth && (
           <div className="view-switch group/vs relative inline-grid grid-cols-2 gap-x-[var(--space-half)] flex-none h-[var(--bar-control-h)] p-[var(--space-half)] bg-[var(--switch-track-bg)] rounded-md [@media(max-width:768px)]:h-[var(--control-h)] [@media(max-width:768px)]:shadow-[inset_0_0_0_var(--hairline)_var(--divider)] [:root[data-fold-rail=right]_&,:root[data-fold-rail=left]_&]:grid-cols-[auto] [:root[data-fold-rail=right]_&,:root[data-fold-rail=left]_&]:grid-rows-2 [:root[data-fold-rail=right]_&,:root[data-fold-rail=left]_&]:gap-y-[var(--space-half)] [:root[data-fold-rail=right]_&,:root[data-fold-rail=left]_&]:h-auto [:root[data-fold-rail=right]_&,:root[data-fold-rail=left]_&]:w-[calc(var(--touch-target-header)+2*var(--space-half))]" data-view={view} role="group" aria-label={`${t("Chat")} / ${t("Terminal")}`}>
             <button type="button" className={`${LENS_OPTION_CLS} is-chat`} aria-pressed={view === "chat"} aria-label={t("Chat")} title={shortcutTitle(t("Chat transcript"), "toggle-view")}
+              onPointerEnter={loadChatView} onFocus={loadChatView}
               onClick={() => { setView("chat", "header"); setDrawerOpen(false); }}>
               <MessageCircle aria-hidden="true" />
               <span className={LENS_LABEL_CLS}>{t("Chat")}</span>

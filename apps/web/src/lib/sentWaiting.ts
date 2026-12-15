@@ -118,22 +118,40 @@ let nextId = 0;
 /** Two PCs may reuse a pane id. */
 export const waitingKey = (machineId: string, paneId: string): string => `${machineId}:${paneId}`;
 
-function userTurns(turns: readonly Turn[]): { turn: Turn; key: string; answeredAt: number; last: boolean }[] {
-  const occurrences = new Map<string, number>();
-  const laterTimes = new Array<number>(turns.length);
-  let newest = Number.NaN;
+interface UserTurn { turn: Turn; key: string; answeredAt: number; last: boolean }
+
+export interface WaitingPage {
+  readonly turns: readonly Turn[];
+  readonly keys: ReadonlySet<string>;
+  readonly latest: number | null;
+}
+
+function indexTurns(turns: readonly Turn[], candidates: UserTurn[] | null, previous?: WaitingPage | null): WaitingPage {
+  if (!candidates && previous && previous.turns.length === turns.length && turns.every((turn, index) => {
+    const old = previous.turns[index]!;
+    return turn === old || (turn.role !== "user" && old.role !== "user" && turn.ts === old.ts);
+  })) return { turns, keys: previous.keys, latest: previous.latest };
+
+  const laterTimes = candidates ? new Array<number>(turns.length) : null;
+  let latest: number | null = null;
   for (let index = turns.length - 1; index >= 0; index--) {
-    laterTimes[index] = newest;
+    if (laterTimes) laterTimes[index] = latest ?? Number.NaN;
     const time = turnTime(turns[index]!);
-    if (Number.isFinite(time) && !(time <= newest)) newest = time;
+    if (Number.isFinite(time) && (latest === null || time > latest)) latest = time;
   }
-  return turns.flatMap((turn, index) => {
-    if (turn.role !== "user") return [];
+  const occurrences = new Map<string, number>();
+  const keys = new Set<string>();
+  for (let index = 0; index < turns.length; index++) {
+    const turn = turns[index]!;
+    if (turn.role !== "user") continue;
     const identity = JSON.stringify([turn.ts, turn.parts]);
     const occurrence = occurrences.get(identity) ?? 0;
     occurrences.set(identity, occurrence + 1);
-    return [{ turn, key: `${identity}:${occurrence}`, answeredAt: laterTimes[index]!, last: index === turns.length - 1 }];
-  });
+    const key = `${identity}:${occurrence}`;
+    keys.add(key);
+    if (candidates && laterTimes) candidates.push({ turn, key, answeredAt: laterTimes[index]!, last: index === turns.length - 1 });
+  }
+  return { turns, keys, latest };
 }
 
 /**
@@ -299,21 +317,27 @@ export function currentWaitingSends(key: string): readonly WaitingSend[] {
   return waiting.get(key)?.sends ?? empty;
 }
 
-export function settleWaitingSends(key: string, turns: readonly Turn[], now = Date.now(), loaded = turns.length > 0, source?: ConversationResponse["source"]) {
-  const candidates = userTurns(turns);
+export function settleWaitingSends(key: string, turns: readonly Turn[], now = Date.now(), loaded = turns.length > 0,
+  source?: ConversationResponse["source"], immutablePage?: { current: WaitingPage | null }) {
+  restore();
+  const pane = waiting.get(key);
+  const candidates: UserTurn[] | null = pane?.sends.length ? [] : null;
+  if (!loaded && !candidates) {
+    if (immutablePage) immutablePage.current = null;
+    return;
+  }
+  const page = indexTurns(turns, candidates, immutablePage?.current);
+  if (immutablePage) immutablePage.current = page;
   if (loaded) {
-    const times = turns.map(turnTime).filter(Number.isFinite);
-    const latest = times.length > 0 ? Math.max(...times) : null;
-    const keys = new Set(candidates.map((candidate) => candidate.key));
+    const { keys, latest } = page;
     const before = shown.get(key);
-    const same = before !== undefined && before.latest === latest && before.keys.size === keys.size && [...keys].every((item) => before.keys.has(item));
+    const same = before !== undefined && before.latest === latest &&
+      (before.keys === keys || (before.keys.size === keys.size && [...keys].every((item) => before.keys.has(item))));
     if (!same) shown.set(key, { keys, latest, takenAt: now });
     const read = answered.get(key);
     if (read !== undefined) { answered.delete(key); reads.set(key, read); }
   }
-  restore();
-  const pane = waiting.get(key);
-  if (!pane || pane.sends.length === 0) return;
+  if (!pane || !candidates) return;
   if (loaded) queueMicrotask(() => markUnanswered(key));
   const settled = new Set<WaitingSend>();
   let timed: Map<WaitingSend, Turn> | undefined;

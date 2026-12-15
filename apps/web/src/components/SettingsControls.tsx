@@ -12,6 +12,7 @@ import { segmentedClasses } from "./ui/segmented.ts";
 import { UiSwitch } from "./ui/Switch.tsx";
 
 import "./SettingsControls.css";
+import "./AgentsSettings.css";
 
 export const SettingsQuery = createContext<readonly string[]>([]);
 

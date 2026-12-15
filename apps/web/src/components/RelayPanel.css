@@ -7,7 +7,7 @@
   overflow-wrap: anywhere;
 }
 
-.relay-pairing {
+.settings-item.relay-pairing {
   flex-direction: row;
   align-items: flex-start;
   gap: var(--space-4);
@@ -26,7 +26,7 @@
 }
 
 @media (max-width: 640px) {
-  .relay-pairing {
+  .settings-item.relay-pairing {
     flex-direction: column;
   }
 }

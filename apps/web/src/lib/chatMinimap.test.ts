@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { ConversationTurn } from "../../../../packages/protocol/protocol.ts";
-import { MINIMAP_TICK_MIN_PX, minimapCurrent, minimapFits, minimapSlots, minimapSlotTarget, minimapSlotTurn, minimapStep, minimapTop, minimapTurns, minimapTurnSlot } from "./chatMinimap.ts";
+import { MINIMAP_TICK_MIN_PX, minimapCurrent, minimapFits, minimapSlots, minimapSlotTarget, minimapSlotTurn, minimapStep, minimapTop, minimapPreview, minimapTurnRows, minimapTurnSlot } from "./chatMinimap.ts";
 
 const user = (text: string): ConversationTurn => ({ role: "user", ts: null, parts: [{ kind: "text", text }] });
 const agent: ConversationTurn = { role: "assistant", ts: null, parts: [{ kind: "text", text: "ok" }] };
@@ -10,11 +10,13 @@ describe("chatMinimap", () => {
   test("one tick per message the user sent", () => {
     const notice: ConversationTurn = { role: "user", ts: null, parts: [{ kind: "notice", text: "result" }] };
     const compact: ConversationTurn = { role: "user", ts: null, parts: [{ kind: "compact", text: "summary" }] };
-    expect(minimapTurns([user("a\n\n b"), agent, notice, compact, user("c"), agent])).toEqual([
-      { row: 0, preview: "a b" },
-      { row: 4, preview: "c" },
-    ]);
-    expect(minimapTurns([user("x".repeat(200))])[0]!.preview).toHaveLength(120);
+    const rows = [user("a"), agent, notice, compact, null, user("c"), agent].map((turn) => ({ turn }));
+    expect(minimapTurnRows(rows)).toEqual([0, 5]);
+  });
+
+  test("preview text collapses whitespace and truncates after 119 characters", () => {
+    expect(minimapPreview(user(" a\n\n b "))).toBe("a b");
+    expect(minimapPreview(user("x".repeat(200)))).toBe(`${"x".repeat(119)}…`);
   });
 
   test("a short rail gives one tick to each run of turns", () => {

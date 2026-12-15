@@ -6,9 +6,9 @@ import "./RelayPanel.css";
 import { copyText } from "../lib/clipboard.ts";
 import { ApiError, type RelayCode, type RelayOffer } from "@ovis/sdk/host";
 import { cancelRelayCode, endPairing, requestRelayCode, requestRelayLink, requestRelayOffer, startPairing } from "../lib/api.ts";
-import { t, useT } from "../lib/i18n.ts";
+import { useT } from "../lib/i18n.ts";
 import { callNative, hasNativePlugin } from "../lib/nativeApp.ts";
-import { announcePairingCode, PAIRING_CODE_EVENT, QR_CODE_ENDED_CHANNEL, tellOtherWindowsQrCodeEnded, type AnnouncedCode, type RelayState } from "../lib/useRelay.ts";
+import { failureText, announcePairingCode, PAIRING_CODE_EVENT, QR_CODE_ENDED_CHANNEL, tellOtherWindowsQrCodeEnded, type AnnouncedCode, type RelayState } from "../lib/useRelay.ts";
 import type { DirectFirewall, RelayStatus } from "../../../../packages/protocol/protocol.ts";
 import { GLOBAL_APP, REGIONAL_APPS } from "../../../../packages/protocol/relay-regions.ts";
 import { decodeOffer } from "../../../../packages/mux/relay-offer.ts";
@@ -18,11 +18,6 @@ import { QrCode } from "./QrCode.tsx";
 import { CommandToCopy } from "./CommandToCopy.tsx";
 import { CompactPair } from "./CompactPair.tsx";
 import { SettingsRow, Toggle } from "./SettingsControls.tsx";
-
-export const failureText = (error: unknown): string => error instanceof ApiError
-  // a machine pairs no device by a code that names no account
-  ? error.code === "machine_profile" ? t("Run ovis add on this machine, then scan its QR code with a signed-in device.") : error.detail
-  : error instanceof Error ? error.message : String(error);
 
 export function statusText(t: ReturnType<typeof useT>, status: RelayStatus): string {
   if (status.blocked === "serve_only") return t("Blocked: OVIS_TAILSCALE_SERVE_ONLY says tailscale serve is the only way in. Unset it on this PC and restart the app.");

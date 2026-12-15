@@ -6,12 +6,12 @@ import { requestRelayOffer, startPairing } from "../lib/api.ts";
 import type { RelayOffer } from "@ovis/sdk/host";
 import { copyText } from "../lib/clipboard.ts";
 import { useT } from "../lib/i18n.ts";
-import { announcePairingCode, PAIRING_CODE_EVENT, type AnnouncedCode, type RelayState } from "../lib/useRelay.ts";
+import { failureText, announcePairingCode, PAIRING_CODE_EVENT, type AnnouncedCode, type RelayState } from "../lib/useRelay.ts";
 import type { PairingCode } from "../../../../packages/protocol/protocol.ts";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { QrReveal, ShareLink } from "./PhonePanel.tsx";
 import { QrCode } from "./QrCode.tsx";
-import { failureText, openOwnOffer, RelayPairing, statusText } from "./RelayPanel.tsx";
+import { openOwnOffer, RelayPairing, statusText } from "./RelayPanel.tsx";
 import { CompactPair } from "./CompactPair.tsx";
 
 /** a screen held in the hand: its own camera cannot scan it, so no QR code to scan with a phone is drawn on one (a narrow window on a PC still shows it) */

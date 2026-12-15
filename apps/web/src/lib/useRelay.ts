@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { PairingCode, RelayStatus } from "../../../../packages/protocol/protocol.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { fetchRelay, requestRelay, requestRelayDirect } from "./api.ts";
+import { t } from "./i18n.ts";
 import { shellMode } from "./shellMode.ts";
 import { usePageVisible } from "./visibility.ts";
 
@@ -13,6 +14,13 @@ import { usePageVisible } from "./visibility.ts";
 export function inRelayShell(): boolean {
   return shellMode() === "relay";
 }
+
+export const ADDED_POLL_MS = 3_000;
+
+export const failureText = (error: unknown): string => error instanceof ApiError
+  // a machine pairs no device by a code that names no account
+  ? error.code === "machine_profile" ? t("Run ovis add on this machine, then scan its QR code with a signed-in device.") : error.detail
+  : error instanceof Error ? error.message : String(error);
 
 /**
  * The server keeps one pending pairing code, which both the Devices group's code and the relay

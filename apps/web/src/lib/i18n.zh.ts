@@ -191,6 +191,7 @@ const BASE: Record<string, string> = {
   "Live terminal: coming to Windows PCs once herdr can attach there": "实时终端：待 herdr 支持在 Windows 上附加终端后开放",
   "soon": "即将",
   "Terminal": "终端",
+  "Open Terminal": "打开终端",
   "herdr {version} · protocol {protocol}": "herdr {version} · 协议 {protocol}",
   "herdr-core {version} · protocol {protocol}": "herdr-core {version} · 协议 {protocol}",
   "live": "已连接",

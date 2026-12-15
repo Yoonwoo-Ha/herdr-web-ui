@@ -5,7 +5,7 @@ import { PcNameForm } from "./PcNameForm.tsx";
 import { AddPcWaitOver, AddPcWindows, PcNameTaken, addInOnePress, closeAddWindow, keepAddPcWaiting, listedInAccount, listThisPc, onAddPcWaiting, pagePc, pcAnswers, readAddPcWaiting, reopenAddWindow, thisPcMembership, type AddPcWaiting, type OnePress, type ListedPc } from "../lib/account/addThisPc.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { fetchBridgeHealth, fetchRelay, requestRelay } from "../lib/api.ts";
-import { announceRelayStatus } from "../lib/useRelay.ts";
+import { ADDED_POLL_MS, announceRelayStatus } from "../lib/useRelay.ts";
 import { AccountPcError, within } from "../lib/account/join.ts";
 import { AccountServiceError, indexedAccountService, type AccountService } from "../../../../packages/account/service.ts";
 import { SignInError } from "../../../../packages/account/signin.ts";
@@ -20,7 +20,6 @@ import type { SignInAgain } from "./useSignInAgainHere.ts";
 const RELIST_MS = 9 * 60_000;
 /** The pairing window is opened again this often while the screen waits: a restart of Ovis closes it for no longer. */
 export const REOPEN_MS = 30_000;
-export const ADDED_POLL_MS = 3_000;
 /** How long one press keeps this PC waiting: after it nothing is reopened until the person asks again. */
 export const WAITING_MS = 30 * 60_000;
 export const ANSWER_MS = 10_000;

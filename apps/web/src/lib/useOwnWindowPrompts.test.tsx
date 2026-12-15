@@ -4,7 +4,7 @@ import { openPage, type Page } from "./page.fixture.ts";
 
 import type { RelayPairingRequest } from "../../../../packages/protocol/machines.ts";
 import { TAILNET_NODE_ROUTES } from "../../../../packages/protocol/tailnet-nodes.ts";
-import { ADDED_POLL_MS } from "../components/AddThisPc.tsx";
+import { ADDED_POLL_MS } from "./useRelay.ts";
 import { useOwnJoins } from "../components/OwnJoins.tsx";
 import type { PromptPairing } from "../components/RelayPairingPrompt.tsx";
 import { nativeTransport, setTransport } from "./transport.ts";

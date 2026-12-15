@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { act, createElement, useRef } from "react";
 
-import type { MinimapTurn } from "../lib/chatMinimap.ts";
+import type { MinimapRow } from "../lib/chatMinimap.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { ChatMinimap } from "./ChatMinimap.tsx";
@@ -35,7 +35,7 @@ afterEach(async () => {
   descriptors.clear();
 });
 
-function Harness({ turns }: { turns: readonly MinimapTurn[] }) {
+function Harness({ rows, onJump }: { rows: readonly MinimapRow[]; onJump: (row: number) => void }) {
   const scroller = useRef<HTMLDivElement>(null);
   return createElement(SettingsProvider, null,
     createElement("div", {
@@ -51,24 +51,22 @@ function Harness({ turns }: { turns: readonly MinimapTurn[] }) {
       createElement("div", { className: "chat-transcript" }),
     ),
     createElement(ChatMinimap, {
-      turns,
-      rowKeys: turns.map((turn) => `row:${turn.row}`),
+      rows,
+      positions: new Map(rows.map((_, index) => [`row:${index}`, index])),
       scroller,
-      onJump: () => {},
+      onJump,
     }),
   );
 }
 
 describe("ChatMinimap accessibility", () => {
   it("preserves each tick's preview text as aria-description without a native title tooltip", async () => {
-    const turns: MinimapTurn[] = [
-      { row: 0, preview: "Fix the failing unit test" },
-      { row: 1, preview: "Check clipboard behavior" },
-      { row: 2, preview: "" },
-      { row: 3, preview: "Summarize the diff" },
-    ];
+    const user = (text: string): MinimapRow => ({ turn: { role: "user", ts: null, parts: [{ kind: "text", text }] } });
+    const rows = [user("Fix the failing unit test"), { turn: null }, user("Check clipboard behavior"), user(""), user("Summarize the diff")];
+    const jumps: number[] = [];
+    const onJump = (index: number) => { jumps.push(index); };
     await act(async () => {
-      await page.render(createElement(Harness, { turns }));
+      await page.render(createElement(Harness, { rows, onJump }));
     });
     const ticks = [...page.container.querySelectorAll<HTMLButtonElement>(".chat-minimap-tick")];
     expect(ticks).toHaveLength(4);
@@ -85,5 +83,12 @@ describe("ChatMinimap accessibility", () => {
       "Summarize the diff",
     ]);
     expect(ticks.every((tick) => tick.getAttribute("title") === null)).toBe(true);
+    await act(async () => { ticks[1]!.click(); });
+    expect(jumps).toEqual([2]);
+
+    const edited = rows.slice();
+    edited[2] = user("Edited clipboard request");
+    await act(async () => { await page.render(createElement(Harness, { rows: edited, onJump })); });
+    expect(page.container.querySelectorAll(".chat-minimap-tick")[1]?.getAttribute("aria-description")).toBe("Edited clipboard request");
   });
 });

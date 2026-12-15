@@ -1,6 +1,6 @@
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { paneCovered } from "../lib/panePresentation.ts";
-import { settleWaitingSends } from "../lib/sentWaiting.ts";
+import { settleWaitingSends, type WaitingPage } from "../lib/sentWaiting.ts";
 import type { ChatViewScope } from "./chatViewScope.ts";
 
 /** Times each send this browser made until its message is on the screen, as a waiting bubble or as its turn. */
@@ -8,8 +8,9 @@ export function useSendTimings({
   active, away, connected, covered, scroller, sentWaiting, settledSends, state, timelineRows, turnsRead, visible,
   waitKey
 }: Pick<ChatViewScope, "active" | "away" | "connected" | "covered" | "scroller" | "sentWaiting" | "settledSends" | "state" | "timelineRows" | "turnsRead" | "visible" | "waitKey">): void {
+  const immutablePage = useRef<WaitingPage | null>(null);
   useLayoutEffect(() => {
-    settledSends.current = settleWaitingSends(waitKey, state.turns, Date.now(), turnsRead, state.conversationSource);
+    settledSends.current = settleWaitingSends(waitKey, state.turns, Date.now(), turnsRead, state.conversationSource, immutablePage);
   }, [sentWaiting, state.conversationSource, state.turns, turnsRead, waitKey]);
   useLayoutEffect(() => {
     const settled = settledSends.current;

@@ -12,8 +12,8 @@ import "./fonts/fonts.css";
 import "./styles.css";
 import { App } from "./App.tsx";
 import { AppCrash, CrashProbe } from "./components/AppCrash.tsx";
-import { loadChatTimeline } from "./components/chatTimelineLoader.ts";
 import { LazySurface } from "./components/LazySurface.tsx";
+import { loadChatView } from "./components/chatViewLoader.ts";
 import { SettingsDialog } from "./components/lazySurfaces.ts";
 import { RenderBoundary } from "./components/RenderBoundary.tsx";
 import { SignInReturn } from "./components/SignInReturn.tsx";
@@ -24,8 +24,9 @@ import { preloadGhostty } from "./lib/ghostty/vt.ts";
 import { lazyComponent } from "./lib/lazyChunk.ts";
 import { pageSearch } from "./lib/pageQuery.ts";
 import { reloadRestoredAppPage } from "./lib/pageRestore.ts";
+import { defaultLens } from "./lib/paneLens.ts";
 import { bootRelayShell } from "./lib/relay/boot.ts";
-import { loadLanguage, resolveLanguage, type Language, type LanguageSetting } from "./lib/i18n.ts";
+import { loadLanguage, resolveLanguage } from "./lib/i18n.ts";
 import { loadRelayShell } from "./lib/relay.ts";
 import { loadSettings, SettingsProvider } from "./lib/settings.ts";
 import { DEFAULT_SETTINGS } from "./lib/settings-model.ts";
@@ -49,13 +50,20 @@ const mount: HTMLElement = container;
 const signInReturn = shellMode() !== "relay" && window.location.pathname === CALLBACK_PATH ? takeReturn(window.location, window.history) : null;
 const reader = readerFromSearch(pageSearch());
 reloadWhenReaderChanges(reader);
+function startupSettings() {
+  try { return loadSettings(); } catch { return DEFAULT_SETTINGS; }
+}
+const initialSettings = startupSettings();
 const query = new URLSearchParams(pageSearch());
 const SLOW_ENTRY_MS = 50;
 const slowEntry = () => (performance.getEntriesByName(import.meta.url, "resource")[0]?.duration ?? 0) >= SLOW_ENTRY_MS;
 if (signInReturn === null && reader === null && !query.get("settings")) {
-  if (query.get("view") !== "terminal") {
-    void loadChatTimeline().catch(() => undefined);
-  } else if (slowEntry()) {
+  const view = query.get("view");
+  const coarse = window.matchMedia?.("(pointer: coarse)").matches === true;
+  const openingView = view === "terminal" || view === "chat" ? view : defaultLens(null, initialSettings.defaultView, coarse);
+  if (openingView === "chat") {
+    loadChatView();
+  } else if (view === "terminal" && slowEntry()) {
     void preloadGhostty();
     void monoFaceArrived(DEFAULT_SETTINGS.terminalFontSize);
   }
@@ -88,15 +96,13 @@ function renderApp(): Root {
 // language changed meanwhile. A chunk that fails or takes longer than this starts the page in English, and
 // SettingsProvider switches once the dictionary is in.
 const DICTIONARY_WAIT_MS = 3000;
-function wantedLanguage(): Language {
-  let setting: LanguageSetting;
-  try { setting = loadSettings().language; } catch { setting = "system"; }
-  return resolveLanguage(setting);
-}
 async function loadWantedLanguage(): Promise<void> {
-  for (let language = wantedLanguage(); ; language = wantedLanguage()) {
+  let language = resolveLanguage(initialSettings.language);
+  for (;;) {
     await loadLanguage(language);
-    if (wantedLanguage() === language) return;
+    const next = resolveLanguage(startupSettings().language);
+    if (next === language) return;
+    language = next;
   }
 }
 const languageReady = new Promise<void>((resolve) => {

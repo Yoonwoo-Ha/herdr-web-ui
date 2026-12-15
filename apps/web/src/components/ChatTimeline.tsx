@@ -94,6 +94,7 @@ export interface ChatTimelineRow {
 
 export interface ChatTimelineProps<Row extends ChatTimelineRow> {
   rows: readonly Row[];
+  positions: ReadonlyMap<string, number>;
   scope: string;
   source: string | undefined;
   scroller: RefObject<HTMLDivElement | null>;
@@ -117,15 +118,13 @@ export function ChatTimeline<Row extends ChatTimelineRow>(given: ChatTimelinePro
   const visible = usePageVisible();
   const drawn = useRef(given);
   if (visible) drawn.current = given;
-  const { rows, scope, source, scroller, listRef, following, manualLayout, selecting, followHeld, memories, header, footer, label, onScroll, onFollowed, onOpen, renderRow } = drawn.current;
+  const { rows, positions, scope, source, scroller, listRef, following, manualLayout, selecting, followHeld, memories, header, footer, label, onScroll, onFollowed, onOpen, renderRow } = drawn.current;
   const [selectionKeys, setSelectionKeys] = useState<string[]>([]);
   const [focusKey, setFocusKey] = useState<string | null>(null);
   useLayoutEffect(() => {
     setSelectionKeys((previous) => (previous.length === 0 ? previous : []));
     setFocusKey(null);
   }, [scope]);
-  const rowKeys = useMemo(() => rows.map((row) => row.key), [rows]);
-  const positions = useMemo(() => new Map(rowKeys.map((key, index) => [key, index])), [rowKeys]);
   const itemTypes = useMemo(createChatItemTypes, [scope]);
   const pinned = useMemo(() => {
     if (selectionKeys.length === 0 && focusKey === null) return EMPTY_KEYS;
@@ -161,7 +160,7 @@ export function ChatTimeline<Row extends ChatTimelineRow>(given: ChatTimelinePro
     };
     const selectionChanged = () => {
       const selection = getSelection();
-      let first = rowKeys.length, last = -1;
+      let first = rows.length, last = -1;
       if (selection && !selection.isCollapsed && selection.rangeCount > 0) {
         const range = selection.getRangeAt(0);
         for (const row of node.querySelectorAll<HTMLElement>("[data-chat-row]")) {
@@ -171,7 +170,7 @@ export function ChatTimeline<Row extends ChatTimelineRow>(given: ChatTimelinePro
           }
         }
       }
-      const keys = last >= first ? rowKeys.slice(first, last + 1) : [];
+      const keys = last >= first ? rows.slice(first, last + 1).map((row) => row.key) : [];
       const footer = node.querySelector(".chat-virtual-footer");
       const inFooter = selection !== null && !selection.isCollapsed && selection.rangeCount > 0 && footer !== null && selection.getRangeAt(0).intersectsNode(footer);
       selectedKeys.current = inFooter ? [...keys, FOOTER_KEY] : keys;
@@ -237,7 +236,7 @@ export function ChatTimeline<Row extends ChatTimelineRow>(given: ChatTimelinePro
       node.removeEventListener("click", interaction, true);
       document.removeEventListener("copy", copy);
     };
-  }, [scroller, listRef, positions, rowKeys, onOpen, following, manualLayout]);
+  }, [scroller, listRef, positions, rows, onOpen, following, manualLayout]);
 
   // The list measures inside a ResizeObserver callback and draws its new total in the microtask React
   // queues for it; this follow runs in a microtask queued after that one, once per batch of measurements,

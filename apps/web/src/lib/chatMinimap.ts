@@ -5,19 +5,28 @@ export const MINIMAP_GUTTER_PX = 32;
 
 export const MINIMAP_TICK_MIN_PX = 4;
 
-export interface MinimapTurn {
-  readonly row: number;
-  readonly preview: string;
+export interface MinimapRow {
+  readonly turn: ConversationTurn | null;
 }
 
-export function minimapTurns(turns: readonly ConversationTurn[]): MinimapTurn[] {
-  const result: MinimapTurn[] = [];
-  turns.forEach((turn, row) => {
-    if (turn.role !== "user" || turn.parts.some((part) => part.kind === "compact" || part.kind === "notice" || part.kind === "task_result" || part.kind === "goal_wait")) return;
-    const text = turn.parts.map((part) => part.kind === "text" ? part.text : part.kind === "shell" ? `!${part.command}` : "").join(" ").replace(/\s+/g, " ").trim();
-    result.push({ row, preview: text.length > 120 ? `${text.slice(0, 119)}…` : text });
+export function minimapTurnRows(rows: readonly MinimapRow[]): number[] {
+  const result: number[] = [];
+  rows.forEach(({ turn }, row) => {
+    if (turn?.role !== "user" || turn.parts.some((part) => part.kind === "compact" || part.kind === "notice" || part.kind === "task_result" || part.kind === "goal_wait")) return;
+    result.push(row);
   });
   return result;
+}
+
+const previews = new WeakMap<ConversationTurn, string>();
+
+export function minimapPreview(turn: ConversationTurn): string {
+  const known = previews.get(turn);
+  if (known !== undefined) return known;
+  const text = turn.parts.map((part) => part.kind === "text" ? part.text : part.kind === "shell" ? `!${part.command}` : "").join(" ").replace(/\s+/g, " ").trim();
+  const preview = text.length > 120 ? `${text.slice(0, 119)}…` : text;
+  previews.set(turn, preview);
+  return preview;
 }
 
 export function minimapTop(index: number, count: number): number {

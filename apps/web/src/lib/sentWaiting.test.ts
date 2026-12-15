@@ -123,6 +123,69 @@ describe("waitingText", () => {
     } finally { forgetWaitingSends(key); }
   });
 
+  it("retains the reading time through streamed text but refreshes it on a changed timestamp or user turn", () => {
+    const key = waitingKey("local", "streamed-baseline");
+    const page = { current: null };
+    const first = user("first", 5);
+    const read = (turns: ConversationTurn[], at: number) => settleWaitingSends(key, turns, at, true, undefined, page);
+    try {
+      read([first, assistant("working")], 10);
+      const baseline = waitingBaseline(key);
+      read([first, assistant("working…")], 20);
+      expect(waitingBaseline(key)).toEqual(baseline);
+      const reply = { ...assistant("finished"), ts: new Date(7).toISOString() };
+      read([first, reply], 30);
+      expect(waitingBaseline(key)).toMatchObject({ latest: 7, takenAt: 30 });
+      const edited = user("edited", 5);
+      read([edited, reply], 40);
+      expect(waitingBaseline(key)).toMatchObject({ latest: 7, takenAt: 40 });
+      forgetWaitingBaseline(key);
+      read([edited, reply], 50);
+      expect(waitingBaseline(key)).toMatchObject({ latest: 7, takenAt: 50 });
+    } finally { forgetWaitingSends(key); }
+  });
+
+  it("waits through a streamed reply until a repeated user turn has its own occurrence", () => {
+    const key = waitingKey("local", "streamed-repeat");
+    const page = { current: null };
+    const first = user("repeat", 1_000);
+    const read = (turns: ConversationTurn[]) => settleWaitingSends(key, turns, 1_000, true, undefined, page);
+    try {
+      read([first, assistant("working")]);
+      read([first, assistant("finished")]);
+      rememberWaitingSend(key, "repeat", 1_000, waitingBaseline(key));
+      read([first, assistant("finished")]);
+      expect(currentWaitingSends(key)).toHaveLength(1);
+      read([first, first]);
+      expect(currentWaitingSends(key)).toEqual([]);
+    } finally { forgetWaitingSends(key); }
+  });
+
+  it("counts a read that changes only an assistant reply when a late send receipt arrives", () => {
+    const key = waitingKey("local", "streamed-read");
+    const page = { current: null };
+    try {
+      settleWaitingSends(key, [assistant("working")], 100, true, undefined, page);
+      restingSince(key, 110);
+      observeWaitingClock(key, undefined, 0, 120);
+      settleWaitingSends(key, [assistant("finished")], 120, true, undefined, page);
+      rememberWaitingSend(key, "absent", 105);
+      markUnanswered(key, 105 + WAITING_SEND_MS);
+      expect(currentWaitingSends(key).map((send) => send.unanswered)).toEqual([true]);
+    } finally { forgetWaitingSends(key); }
+  });
+
+  it("reads an in-place edit when the caller did not opt into immutable turns", () => {
+    const key = waitingKey("local", "mutable");
+    const turns = [user("first")];
+    try {
+      settleWaitingSends(key, turns, 10);
+      turns[0]!.parts[0] = { kind: "text", text: "changed" };
+      settleWaitingSends(key, turns, 20);
+      expect(waitingBaseline(key)?.takenAt).toBe(20);
+    } finally { forgetWaitingSends(key); }
+  });
+
   it("keeps a repeated send waiting past the identical turn the chat held when it was sent, whatever the browser's clock", () => {
     const key = waitingKey("local", "clock-behind");
     const pc = Date.parse("2026-10-29T10:00:00Z");

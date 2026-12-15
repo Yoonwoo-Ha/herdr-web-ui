@@ -39,7 +39,12 @@ import { HeldQueue, heldRowNotes } from "./HeldQueue.tsx";
 import { paneNoticeItems } from "./paneNotices.tsx";
 import type { TouchSelectionHandles } from "../lib/touchSelection.ts";
 import { SecretInput } from "./SecretInput.tsx";
-import { ChatView } from "./ChatView.tsx";
+import "./ChatView.css";
+import "./ChatTimeline.css";
+import "./AnimatedHeight.css";
+import "./PromptCard.css";
+import type { ChatViewProps } from "./ChatView.tsx";
+import { ChatViewLoadError, useChatView } from "./chatViewLoader.ts";
 import { RenderBoundary } from "./RenderBoundary.tsx";
 import { Composer } from "./Composer.tsx";
 import { COMPOSER_GREETING_BASE_CLS } from "./composerClasses.ts";
@@ -56,6 +61,7 @@ import { KeyBarMic } from "./KeyBarMic.tsx";
 import type { TerminalColors } from "../lib/themes.ts";
 import { learnFromSend } from "../lib/tabLabels.ts";
 import { useT } from "../lib/i18n.ts";
+import { useAnnouncedText } from "../lib/useAnnouncedText.ts";
 import { keyboardUp } from "../lib/keyboard.ts";
 import { keyboardControl } from "../lib/keyboardControl.ts";
 import { OpenFileContext } from "../lib/filePaths.ts";
@@ -149,6 +155,23 @@ function isDemoWatch(): boolean {
 
 /** Chat's own key row (Settings, off by default): what picking from an agent's menu or stopping it takes */
 const CHAT_KEY_ROW: readonly KeyBarItem[] = ["Escape", "Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter"].map((key) => ({ type: "key", key }));
+
+function ChatView({ searchRequest, ...props }: Omit<ChatViewProps, "onCloseSearch"> & { searchRequest: number }) {
+  const View = useChatView();
+  const [dismissedSearch, setDismissedSearch] = useState(searchRequest);
+  const closeSearch = useCallback(() => setDismissedSearch(searchRequest), [searchRequest]);
+  const visible = props.visible !== false && !props.covered;
+  useEffect(() => { if (!visible) closeSearch(); }, [visible, closeSearch]);
+  if (View instanceof ChatViewLoadError) throw View;
+  if (View === null) return <OpeningChat />;
+  return <View {...props} onCloseSearch={visible && searchRequest > dismissedSearch ? closeSearch : null} />;
+}
+
+function OpeningChat() {
+  const t = useT();
+  const words = useAnnouncedText(t("Opening…"));
+  return <div className="chat-view"><p className="chat-inline-state" role="status">{words}</p></div>;
+}
 
 export function PaneTerminal({
   presentationKey,
@@ -842,10 +865,12 @@ export function PaneTerminal({
           enabled={presented && connected && outputReady && !chatView && !held && !ended && !released && !unsupported}
           interactive={!viewOnly && !secretActive && !viewportSearching} search={searchState} onError={setInputError} />}
         {paneId !== null && chatMounted && (
-          <RenderBoundary resetKey={paneId} fallback={(retry) => (
+          <RenderBoundary resetKey={paneId} fallback={(retry, error) => (
             <div className="chat-view"><div className="chat-empty" role="alert">
               <p>{t("The chat can't be shown. The terminal still works.")}</p>
-              <button type="button" className="btn" onClick={retry}>{t("Try again")}</button>
+              {error instanceof ChatViewLoadError
+                ? onOpenTerminal && <button type="button" className="btn" onClick={onOpenTerminal}>{t("Open Terminal")}</button>
+                : <button type="button" className="btn" onClick={retry}>{t("Try again")}</button>}
             </div></div>
           )}>
           {/* A confirmed Codex selection owns the transcript and cards. Legacy session hints can

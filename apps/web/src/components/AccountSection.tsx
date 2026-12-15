@@ -29,7 +29,8 @@ import { AccountPcList, AccountSignIn, PROVIDER_NAMES, providerChoice } from "./
 import { AccountHead, ManageAccountSheet } from "./AccountHead.tsx";
 import { AccountManageLists } from "./AccountManage.tsx";
 import { AccountMethods, InUseSteps, methodRefusalText } from "./AccountMethods.tsx";
-import { ADDED_POLL_MS, AddThisPc, ANSWER_MS, pageHidden, SIGNED_IN_RETRY_MS, warned, type SignedInHere } from "./AddThisPc.tsx";
+import { ADDED_POLL_MS } from "../lib/useRelay.ts";
+import { AddThisPc, ANSWER_MS, pageHidden, SIGNED_IN_RETRY_MS, warned, type SignedInHere } from "./AddThisPc.tsx";
 import { QrCode } from "./QrCode.tsx";
 import { SettingsGroup, SettingsQuery, SettingsRow } from "./SettingsControls.tsx";
 import { signInAgainWith } from "./useSignInAgainHere.ts";

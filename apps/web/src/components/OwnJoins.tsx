@@ -3,7 +3,7 @@ import type { OwnJoinRequest } from "../../../../packages/protocol/machines.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { fetchOwnJoins } from "../lib/api.ts";
 import type { MachineSessionRegistry } from "../lib/machineSession.ts";
-import { ADDED_POLL_MS } from "./AddThisPc.tsx";
+import { ADDED_POLL_MS } from "../lib/useRelay.ts";
 
 /**
  * Local pairing requests with digits for this PC's own window (/api/relay/joins), read every

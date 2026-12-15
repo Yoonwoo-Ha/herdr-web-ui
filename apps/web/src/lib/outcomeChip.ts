@@ -85,6 +85,7 @@ function turnTime(turn: ConversationTurn): number | null {
 }
 
 export function outcomeRows(turns: readonly ConversationTurn[], outcomes: readonly CommandOutcome[], options: OutcomeRowOptions = {}): OutcomeRow[] {
+  if (outcomes.length === 0) return turns.map((_, index) => ({ kind: "turn", index, outcome: null }));
   const { restored = null, beginningLoaded = false } = options;
   const onTurn = new Map<number, CommandOutcome>();
   const sentBefore: { outcome: CommandOutcome; before: number }[] = [];

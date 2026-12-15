@@ -23,8 +23,7 @@ import { useT } from "../lib/i18n.ts";
 import { homeRelative } from "../lib/paletteFolders.ts";
 import { latestRead, READ_AGAIN_MS, READ_AGAIN_TIMES, readAgainUntil } from "../lib/latestRead.ts";
 import { useSettings } from "../lib/settings.ts";
-import { launchAgent, launchDefaults, savedPermission, withPermission } from "../lib/agentLaunchMode.ts";
-import { permissionOptions } from "./AgentsSettings.tsx";
+import { launchAgent, launchDefaults, permissionOptions, savedPermission, withPermission } from "../lib/agentLaunchMode.ts";
 import { suggestWorktreeBranch, worktreeLabel } from "../lib/worktreeName.ts";
 
 export type WorktreeDialogMode = "create" | "open";

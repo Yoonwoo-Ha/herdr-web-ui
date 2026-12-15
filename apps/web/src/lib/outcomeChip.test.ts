@@ -148,6 +148,13 @@ describe("afterMove", () => {
 describe("outcomeRows", () => {
   const earlier = [user("hello", "2026-10-20T09:00:00.000Z"), assistant("hi", "2026-10-20T09:00:05.000Z")];
 
+  test("without outcomes, preserves every turn in order even when timestamps are missing", () => {
+    expect(outcomeRows([user("hello", null), assistant("reply", null)], [])).toEqual([
+      { kind: "turn", index: 0, outcome: null },
+      { kind: "turn", index: 1, outcome: null },
+    ]);
+  });
+
   test("an outcome without a transcript turn yields one provisional row after the turns before its send", () => {
     const sent = outcome({ text: "/btw is this safe?", created_at: "2026-10-20T10:00:00.000Z", state: "terminal-required" });
     const rows = outcomeRows(earlier, [sent]);
