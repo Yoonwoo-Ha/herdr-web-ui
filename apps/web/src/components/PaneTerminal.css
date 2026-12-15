@@ -41,6 +41,11 @@
    on the mount: the fit addon subtracts the terminal element's padding but reads the
    parent's border-box width, so padding on the mount would overflow the last columns */
 .pane-terminal {
+  /* own stacking context and positioned clipping box: keeps .ghostty-layer, .ghostty-cursor and
+     .xterm-helpers strictly clipped inside the terminal box and below sibling chrome (.key-bar,
+     .terminal-viewport-tools) even when host.scrollTop pans under a mobile soft keyboard */
+  position: relative;
+  isolation: isolate;
   flex: 1 1 auto;
   min-height: 0;
   width: 100%;
@@ -58,7 +63,6 @@
 
 /* The helper textarea is not hidden: typing still reaches xterm */
 .pane-terminal[data-folded] {
-  position: relative;
   overflow-x: hidden;
   overflow-y: auto;
 }
@@ -518,9 +522,8 @@
 /* the backdrop draws the selection under the text itself (webgl/rows.ts): the DOM selection layer would sit over it */
 .pane-canvas:not([data-backdrop-lost]) .pane-terminal[data-renderer-kind="webgl2"] .xterm-selection { visibility: hidden; }
 .pane-terminal .ghostty-text.is-mirror .ghostty-row { color: transparent; }
-/* Browser-native compositor scrolling for touch local history (nativeScroller.ts). Its rows take touches, so the
-   terminal is a stacking context of its own there: Jump to bottom, drawn after it, stays over them. */
-.pane-terminal[data-native-scroll] { touch-action: pan-y; isolation: isolate; }
+/* Browser-native compositor scrolling for touch local history (nativeScroller.ts). */
+.pane-terminal[data-native-scroll] { touch-action: pan-y; }
 .pane-terminal[data-native-scroll] .ghostty-text {
   overflow-y: auto;
   overflow-x: hidden;

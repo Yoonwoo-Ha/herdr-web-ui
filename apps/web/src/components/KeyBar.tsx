@@ -600,9 +600,9 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
     <HapticsContext.Provider value={haptics}>
     <div
       className={cn(
-        "key-bar [--key-h:calc(var(--keybar-h)-3*var(--space-1))] [--keybar-fade:var(--space-6)] [--keybar-fade-start:0px] [--keybar-fade-end:0px] flex-none items-stretch gap-[var(--space-1)]",
+        "key-bar relative z-[1] [--key-h:calc(var(--keybar-h)-3*var(--space-1))] [--keybar-fade:var(--space-6)] [--keybar-fade-start:0px] [--keybar-fade-end:0px] flex-none items-stretch gap-[var(--space-1)]",
         floating
-          ? "is-floating relative h-auto mx-[var(--space-2)] mt-0 mb-[var(--space-2)] p-[var(--space-half)] [border:var(--hairline)_solid_var(--border)] rounded-pill bg-elevated shadow-pop [&.is-at-screen-bottom]:h-auto [&.is-at-screen-bottom]:mb-[max(var(--space-2),env(safe-area-inset-bottom,0px))] [&.is-at-screen-bottom]:pb-[var(--space-half)]"
+          ? "is-floating h-auto mx-[var(--space-2)] mt-[var(--space-1)] mb-[var(--space-2)] p-[var(--space-half)] [border:var(--hairline)_solid_var(--border)] rounded-pill bg-elevated shadow-pop [&.is-at-screen-bottom]:h-auto [&.is-at-screen-bottom]:mb-[max(var(--space-2),env(safe-area-inset-bottom,0px))] [&.is-at-screen-bottom]:pb-[var(--space-half)]"
           : "h-[var(--keybar-h)] px-[var(--space-2)] py-0 [border-top:var(--hairline)_solid_var(--border)] bg-panel [&.is-at-screen-bottom]:h-[calc(var(--keybar-h)+max(0px,env(safe-area-inset-bottom,0px)-var(--space-2)))] [&.is-at-screen-bottom]:pb-[max(0px,calc(env(safe-area-inset-bottom,0px)-var(--space-2)))]",
       )}
       ref={barRef}

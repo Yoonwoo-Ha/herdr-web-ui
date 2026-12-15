@@ -163,4 +163,38 @@ describe("KeyBar pinned slots and customizable Send", () => {
     await act(async () => send.click());
     expect(onSend).not.toHaveBeenCalled();
   });
+
+  it("keeps the key bar stacked above the terminal and gives the floating pill top clearance", async () => {
+    await page.render(
+      <SettingsProvider>
+        <KeyBar
+          items={KEY_BAR_LEAN_ITEMS}
+          modifiers={NO_STICKY_MODIFIERS}
+          onKey={() => {}}
+          onToggleModifier={() => {}}
+          onToggleKeyboard={() => {}}
+          floating
+        />
+      </SettingsProvider>,
+    );
+    const floatingBar = page.one(".key-bar");
+    expect(floatingBar.className).toContain("relative");
+    expect(floatingBar.className).toContain("z-[1]");
+    expect(floatingBar.className).toContain("mt-[var(--space-1)]");
+
+    await page.render(
+      <SettingsProvider>
+        <KeyBar
+          items={KEY_BAR_LEAN_ITEMS}
+          modifiers={NO_STICKY_MODIFIERS}
+          onKey={() => {}}
+          onToggleModifier={() => {}}
+          onToggleKeyboard={() => {}}
+        />
+      </SettingsProvider>,
+    );
+    const dockedBar = page.one(".key-bar");
+    expect(dockedBar.className).toContain("relative");
+    expect(dockedBar.className).toContain("z-[1]");
+  });
 });
