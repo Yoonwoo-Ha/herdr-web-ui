@@ -27,7 +27,7 @@ export async function readRawSnapshot(hub: RawSnapshotHub, current = hub.lifetim
   // a stopped hub reads nothing: a read under way that retries after the stop would ask whatever herdr is configured
   // by then, not the one this hub served
   if (hub.stopped) throw new HerdrError("connect_failed", "The status hub stopped");
-  const { options, remoteHc, completions, lastPanes, agentRead, paneClosed, agentExited, agentChangedAt, agentLifetime, agentSession, agentNow, lettaTitled, lettaRests, eventAgent, heard, restedOnTranscript, stoppedOnHook, hookPrompts, copilotPrompted, droppedPrompts, lateClaudeFailure, toldClaudePrompts, toldFailures, codexAlertTurn, atRest, codexTurnOver, claudeLate, failedRests, handsChanged, sameLettaApproval, gjcChanged, hearClaude, restingClaude } = hub;
+  const { options, remoteHc, completions, lastPanes, agentRead, paneClosed, agentExited, agentChangedAt, agentLifetime, agentSession, agentNow, lettaTitled, lettaRests, eventAgent, heard, restedOnTranscript, stoppedOnHook, hookPrompts, copilotPrompted, droppedPrompts, lateClaudeFailure, toldClaudePrompts, toldFailures, codexAlertTurn, atRest, codexTurnOver, claudeLate, failedRests, handsChanged, sameLettaApproval, gjcChanged, hearClaude, hearAgy, restingClaude } = hub;
   const titleRead = hub.nextTitleRead();
   const codexRead = hub.codex.beginRead();
   const promptCheckpoint = options.openCodeState?.checkpoint();
@@ -145,6 +145,7 @@ export async function readRawSnapshot(hub: RawSnapshotHub, current = hub.lifetim
     agentNow.set(pane.pane_id, pane.agent ?? null);
     agentRead.set(pane.pane_id, read);
     hearClaude(pane.pane_id, pane.agent, pane.agent_status, false);
+    hearAgy(pane.pane_id, pane.agent, pane.agent_status);
   }
   if (!remoteHc && !hub.stopped) {
     void hub.claudeAgents.refresh(named.panes).catch(() => undefined).then(() => hub.stopped || !current() ? undefined : hub.plans.refresh(named.panes)).catch(() => undefined);
@@ -203,6 +204,8 @@ export type RawSnapshotHub = {
   readonly sameLettaApproval: (paneId: string, saved: { path: string; title: string }) => boolean;
   readonly gjcChanged: (paneId: string, derived: AgentStatus, turn: boolean, rest: OmoRest | undefined, agent?: "gjc" | "letta", background?: number) => void;
   readonly hearClaude: (paneId: string, agent: string | null | undefined, status: AgentStatus, event: boolean) => void;
+  /** an Agy read working starts the looks at its screen (status.ts hearAgy) */
+  readonly hearAgy: (paneId: string, agent: string | null | undefined, status: AgentStatus) => void;
   readonly restingClaude: (paneId: string, agent: string | null | undefined, status: AgentStatus) => AgentStatus;
   /** the newest read has given the card reads their roster */
   readonly knowRoster: () => void;

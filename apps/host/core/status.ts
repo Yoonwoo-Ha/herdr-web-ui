@@ -39,7 +39,8 @@ import type { DeviceStore } from "../services/access/devices.ts";
 import { createGjcStatus, gjcPanes, gjcTurnAfter, readOmoSnapshot, reconcileProviderStatus } from "../agents/gjc/gjc-status.ts";
 import { createLettaStatus, lettaPanes, lettaTitleName } from "../agents/letta/letta-status.ts";
 import type { HerdrMachineProfile } from "../services/machines/herdr-profiles.ts";
-import { paneGet, sessionSnapshot } from "../herdr/client.ts";
+import { paneGet, paneRead, sessionSnapshot } from "../herdr/client.ts";
+import { agyStatusRowAtRest } from "../agents/common/start-screen.ts";
 import { resolveAgent } from "../agents/common/pane-context.ts";
 import { versionSourceOf } from "../panes/pane-agent.ts";
 import { agentDriver } from "../agents/agent-driver.ts";
@@ -332,9 +333,57 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
   /** A Copilot pane at rest on its Stop hook's word alone, herdr still reading it at work. */
   const restingCopilot = (paneId: string, agent: string | null | undefined, status: AgentStatus): AgentStatus =>
     agent === "copilot" && status === "working" && agentNow.get(paneId) === "copilot" && stoppedOnHook.get(paneId)?.kind === "copilot" ? "idle" : status;
-  /** The status a pane shows: Claude's and Copilot's rests herdr does not read yet (restingClaude, restingCopilot). */
+  /** The status a pane shows: Claude's, Copilot's and Agy's rests herdr does not read yet (restingClaude, restingCopilot, restingAgy). */
   const resting = (paneId: string, agent: string | null | undefined, status: AgentStatus): AgentStatus =>
-    agent === "copilot" ? restingCopilot(paneId, agent, status) : restingClaude(paneId, agent, status);
+    agent === "copilot" ? restingCopilot(paneId, agent, status) : agent === "agy" ? restingAgy(paneId, status) : restingClaude(paneId, agent, status);
+  /**
+   * Agy reports working (to herdr-core) while a background task it started runs, back at its prompt. Its screen tells: a
+   * status row reading `? for shortcuts` is at rest (start-screen.ts agyStatusRowAtRest). While Agy reports working its
+   * screen is looked at every AGY_LOOK_MS, so the wait on its tasks (BackgroundWait) holds the pane as it does Claude's.
+   * Only the newest read of the looks under way counts: one of looks a later status ended (another turn, a closed pane,
+   * another agent) or older than a read already taken changes nothing. A read that fails, or a screen that tells neither
+   * (a dialog, a scrolled view), drops the rest and leaves herdr's word.
+   */
+  const agyAtRest = lifetime.set<string>();
+  // a replaced herdr names no pane of the last one: each look of it ends with it
+  const agyLooks = lifetime.map<string, { timer: ReturnType<typeof setInterval>; issued: number; taken: number }>();
+  lifetime.onReplace(() => { for (const look of agyLooks.values()) clearInterval(look.timer); });
+  const AGY_LOOK_MS = 2_000;
+  function restingAgy(paneId: string, status: AgentStatus): AgentStatus {
+    return status === "working" && agentNow.get(paneId) === "agy" && agyAtRest.has(paneId) ? "idle" : status;
+  }
+  function forgetAgyLook(paneId: string): void {
+    const look = agyLooks.get(paneId);
+    if (look !== undefined) clearInterval(look.timer);
+    agyLooks.delete(paneId);
+    agyAtRest.delete(paneId);
+  }
+  // the reads under way, for a test to wait on (agyLooks)
+  const agyReads = lifetime.set<Promise<void>>();
+  function lookAtAgy(paneId: string): void {
+    const look = agyLooks.get(paneId);
+    if (look === undefined) return;
+    const read = readAgyScreen(paneId, look, ++look.issued);
+    agyReads.add(read);
+    void read.finally(() => agyReads.delete(read));
+  }
+  async function readAgyScreen(paneId: string, look: { issued: number; taken: number }, number: number): Promise<void> {
+    let atRest: boolean | null;
+    try { atRest = agyStatusRowAtRest((await paneRead({ paneId, source: "detection", format: "text" })).text); } catch { atRest = null; }
+    // looks ended or begun again since, or a newer read already taken: this one tells nothing now
+    if (stopped || agyLooks.get(paneId) !== look || number <= look.taken || agentNow.get(paneId) !== "agy") return;
+    look.taken = number;
+    if ((atRest === true) === agyAtRest.has(paneId)) return;
+    if (atRest === true) agyAtRest.add(paneId); else agyAtRest.delete(paneId);
+    reportStatus(paneId, restingAgy(paneId, "working"), "agy");
+  }
+  /** Agy read working (an event or a snapshot): its screen is looked at until it reads something else; any other agent or status ends the looks. */
+  function hearAgy(paneId: string, agent: string | null | undefined, status: AgentStatus): void {
+    if (agent !== "agy" || status !== "working") { forgetAgyLook(paneId); return; }
+    if (agyLooks.has(paneId)) return;
+    agyLooks.set(paneId, { timer: setInterval(() => lookAtAgy(paneId), AGY_LOOK_MS), issued: 0, taken: 0 });
+    lookAtAgy(paneId);
+  }
   /**
    * Claude keeps its busy title up while a background subagent works after its turn ended, and herdr reads `working` (#2069).
    * Nor is a turn its Stop hook ended still at work.
@@ -565,7 +614,7 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
   /** the hub stopped: no snapshot refresh or timer starts after stop(), and a read under way drops its follow-up RPCs */
   let stopped = false;
   const snapshotHub: RawSnapshotHub = {
-    options, lifetime, remoteHc, completions, lastPanes, agentRead, paneClosed, agentExited, agentChangedAt, agentLifetime, agentSession, agentNow, lettaTitled, lettaRests, eventAgent, heard, restedOnTranscript, stoppedOnHook, hookPrompts, copilotPrompted, droppedPrompts, lateClaudeFailure, toldClaudePrompts, toldFailures, codexAlertTurn, atRest, codexTurnOver, claudeLate, failedRests, handsChanged, sameLettaApproval, gjcChanged, hearClaude, restingClaude,
+    options, lifetime, remoteHc, completions, lastPanes, agentRead, paneClosed, agentExited, agentChangedAt, agentLifetime, agentSession, agentNow, lettaTitled, lettaRests, eventAgent, heard, restedOnTranscript, stoppedOnHook, hookPrompts, copilotPrompted, droppedPrompts, lateClaudeFailure, toldClaudePrompts, toldFailures, codexAlertTurn, atRest, codexTurnOver, claudeLate, failedRests, handsChanged, sameLettaApproval, gjcChanged, hearClaude, hearAgy, restingClaude,
     knowRoster: () => { rosterKnown = true; },
     nextTitleRead: () => ++titleReads,
     get titleApplied() { return titleApplied; }, set titleApplied(next) { titleApplied = next; },
@@ -838,6 +887,7 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     const resumed = claudeAgents.loopTold(paneId);
     try {
       hearClaude(paneId, agent, read, replay === undefined);
+      hearAgy(paneId, agent, read);
       if (agent === "claude") claudeAgents.poll(paneId);
     } finally { settling = was; }
     if (replay === undefined && (agent !== "letta" || read !== "unknown")) {
@@ -1236,6 +1286,7 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     eventAgent.delete(paneId);
     forgetPaneTranscriptState(paneId);
     bridgeAgents.forget(paneId);
+    forgetAgyLook(paneId);
   }
   let holderLostAt = -Infinity;
     // the queue's gate, which the collector's handlers ask through: its calls stay with the hub, as the queue is its own
@@ -1245,7 +1296,7 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     drain: (paneId: string): void => { drainPending(paneId); },
   };
   const collector = startStatusCollector(...statusCollectorArgs({
-    onStatus, sessions, broadcastAll, completions, paneStatus, alert, waitingOn, resting, push, logPushError, alertRoster, options, machines, finishes, paneGone, codexAlertTurn, toldFailures, toldClaudePrompts, claudeFailed, stoppedOnHook, hookPrompts, copilotPrompted, droppedPrompts, lateClaudeFailure, claudeFailHeld, paneMoved, rawSnapshot, gate,
+    onStatus, sessions, broadcastAll, completions, paneStatus, alert, waitingOn, resting, push, logPushError, alertRoster, options, machines, finishes, paneGone, codexAlertTurn, toldFailures, toldClaudePrompts, claudeFailed, stoppedOnHook, hookPrompts, copilotPrompted, droppedPrompts, lateClaudeFailure, claudeFailHeld, paneMoved, rawSnapshot, gate, forgetAgyLook,
     get waits() { return waits; }, get cards() { return cards; }, get ownStatus() { return ownStatus; }, get verification() { return verification; }, get bridgeAgents() { return bridgeAgents; }, get codex() { return codex; }, get claudeEnds() { return claudeEnds; }, get stopped() { return stopped; },
     get holderLostAt() { return holderLostAt; }, set holderLostAt(next) { holderLostAt = next; },
   }));
@@ -1279,7 +1330,7 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
 
   lifetime.onReplace(() => { closeOpenCodeNative(); forgetTranscriptState(); forgetPromptAsking(); options.resetLocalPaneBindings?.(); service = null; holderLostAt = visitReadAt = -Infinity; });
   const untrackOpenCode = trackVerifiedOpenCodePanes((paneId) => collector.trackPane(paneId), () => collector.refresh(), () => lifetime.capture());
-  const tracked = { ...collector, stop() { lifetime.dispose(); stopped = true; cardsStopped = true; cardFollowUp.clear(); for (const timer of codexLookTimers) clearTimeout(timer); codexLookTimers.clear(); clearInterval(activityTimer); copilotActivity.stop(); untrackOpenCode(); stopMutes(); stopSubmitted(); stopAnswered(); stopCardTimer(); desktopActivity?.stop(); taskAgents.stop(); stopServed(); collector.stop(); } };
+  const tracked = { ...collector, stop() { lifetime.dispose(); stopped = true; cardsStopped = true; for (const paneId of [...agyLooks.keys()]) forgetAgyLook(paneId); cardFollowUp.clear(); for (const timer of codexLookTimers) clearTimeout(timer); codexLookTimers.clear(); clearInterval(activityTimer); copilotActivity.stop(); untrackOpenCode(); stopMutes(); stopSubmitted(); stopAnswered(); stopCardTimer(); desktopActivity?.stop(); taskAgents.stop(); stopServed(); collector.stop(); } };
 
   /**
    * `fresh` is asked of every caller: a wiring that dropped it would make delivery's last checks read an answer up
@@ -1304,5 +1355,6 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     get taskAgents() { return taskAgents; },
     get plans() { return plans; },
     get cards() { return cards; },
-    cardTick, clientSnapshot, passiveSnapshot, deliverySnapshot, currentHerdrLifetime, queueHeld, countVisit, machines, broadcastAll, logPushError, collector: tracked, waitTimer, hookTurn, contextChanged, codexLooks: () => codex.looks() };
+    cardTick, clientSnapshot, passiveSnapshot, deliverySnapshot, currentHerdrLifetime, queueHeld, countVisit, machines, broadcastAll, logPushError, collector: tracked, waitTimer, hookTurn, contextChanged, codexLooks: () => codex.looks(),
+    agyLooks: async () => { await Promise.all([...agyReads]); } };
 }

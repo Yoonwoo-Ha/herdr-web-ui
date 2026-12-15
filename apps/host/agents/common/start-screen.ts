@@ -90,6 +90,20 @@ const AGY_CELL = /^\s*[✦●•■](?:\s|$)/u;
 const AGY_STOP_ROW = "⎿Interrupted·WhatshouldAntigravityCLIdoinstead?";
 
 /**
+ * Whether Agy's own status row, the last one on its screen, reads it at rest (`? for shortcuts`) or at work
+ * (`esc to cancel`); null for any other last row (a dialog's keys, a scrolled or cleared screen). Agy reports working
+ * to herdr-core while a background task it started runs, though it is back at its prompt; herdr's own rules read that
+ * prompt as at rest ("Once the agent is back at its prompt they do not count as working").
+ */
+export function agyStatusRowAtRest(screen: string): boolean | null {
+  const last = screen.split("\n").map((line) => line.trim()).filter((line) => line !== "").at(-1);
+  if (last === undefined) return null;
+  if (last.startsWith("? for shortcuts")) return true;
+  if (last.startsWith("esc to cancel")) return false;
+  return null;
+}
+
+/**
  * Whether Agy shows a turn the person stopped, at rest. From the bottom: the composer's status row at rest
  * (`? for shortcuts`), its box (a rule, the prompt `>` and anything typed in it, a rule), and right above the box
  * Agy's own stop row, `⎿  Interrupted · What should Antigravity CLI do instead?`, whole, or wrapped over the rows a

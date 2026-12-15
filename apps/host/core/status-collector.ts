@@ -46,6 +46,8 @@ export type StatusCollectorHub = {
   readonly machines: MachineManager | null;
   readonly finishes: Finishes;
   readonly paneGone: (paneId: string) => void;
+  /** ends the looks at an Agy pane's screen (status.ts hearAgy), and drops its rest */
+  readonly forgetAgyLook: (paneId: string) => void;
   readonly codexAlertTurn: Map<string, { prompt: string | null; thread: string | undefined; failed: boolean; afterFailure: boolean; }>;
   readonly toldFailures: Map<string, { agent: "claude" | "codex"; thread?: string; rested: boolean; notified: boolean; }>;
   readonly toldClaudePrompts: Map<string, Set<string>>;
@@ -183,6 +185,8 @@ export function statusCollectorArgs(hub: StatusCollectorHub): Parameters<typeof 
       if (toldFailures.has(from)) { toldFailures.set(to, toldFailures.get(from)!); toldFailures.delete(from); }
       if (toldClaudePrompts.has(from)) { toldClaudePrompts.set(to, toldClaudePrompts.get(from)!); toldClaudePrompts.delete(from); }
       hub.claudeEnds.moved(from, to);
+      // the looks at the old id end, a read of it still out with them: the moved pane is looked at again once read working
+      hub.forgetAgyLook(from);
       if (claudeFailed.delete(from)) claudeFailed.add(to);
       if (stoppedOnHook.has(from)) { stoppedOnHook.set(to, stoppedOnHook.get(from)!); stoppedOnHook.delete(from); }
       if (hookPrompts.has(from)) { hookPrompts.set(to, hookPrompts.get(from)!); hookPrompts.delete(from); }

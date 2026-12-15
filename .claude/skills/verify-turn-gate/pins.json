@@ -6,7 +6,7 @@
   "apps/host/core/pending.ts#gate-calls": "77ce9688eb630e9a0f6b3235559d5d57f1e547e851f2e1bd54d7a8166e8a9054",
   "apps/host/core/pending-dispatch.ts#gate-calls": "8b4be99ab6834639ca47d0dd214cdada688399e4de5cb2bb27ce534797ef0b64",
   "apps/host/core/pending-frames.ts#gate-calls": "c7c16ce10bbb168262c6eecf86db1dd40dec4619ade8c34cfb417421948eef40",
-  "apps/host/core/status.ts#gate-calls": "1f9cd1d991ade19f256f7d9a08ceb520ae08cb4f4f452d5bf2a64a432a71ac7b",
+  "apps/host/core/status.ts#gate-calls": "cbbaf283ef01f5bcf0d77a1300b0445b46a4638678be68fb9284e4479f248bea",
   "apps/host/core/status-collector.ts#gate-calls": "55da89641c7f997d445fadd4ea1f4be584b0f95fbb598e800ea4fd747e65c3c2",
   "apps/host/core/server-core.ts#gate-calls": "9451f38c623106e2737cdd638eefce090dc7a1be152ffc5a546716f3eb9ef445",
   "apps/host/core/session-manager.ts#gate-calls": "c9a1d30f9cc50d47eee97919d8344164c4b42a831202ad58836a325834dd57d9",

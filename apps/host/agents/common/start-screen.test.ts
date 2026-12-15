@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { agyInterruptedAtRest, agyStartScreenUnused, codexStartScreenUnused, opencodeStartScreenUnused, promptBoxEmpty, promptBoxHintOnly, readsStartScreen, startScreenMetadata } from "./start-screen.ts";
+import { agyInterruptedAtRest, agyStatusRowAtRest, agyStartScreenUnused, codexStartScreenUnused, opencodeStartScreenUnused, promptBoxEmpty, promptBoxHintOnly, readsStartScreen, startScreenMetadata } from "./start-screen.ts";
 import { isCustomAgyStatusRow } from "../../dialogs/agy.ts";
 
 const AGY = [
@@ -298,6 +298,17 @@ describe("startScreenMetadata", () => {
   });
 });
 
+
+describe("Agy's status row", () => {
+  const rule = "─".repeat(60);
+  it("reads Agy back at its prompt at rest, a background task running or not, and a running turn at work", () => {
+    expect(agyStatusRowAtRest(["answer", rule, ">", rule, "  ● [00:21:42] python3 -u run.py running", rule, "? for shortcuts            auto · Gemini 4 Neon · high · 1 task(s) · /tasks", ""].join("\n"))).toBe(true);
+    expect(agyStatusRowAtRest(["⠋ Thinking", rule, ">", rule, "esc to cancel              auto · Gemini 4 Neon · high · 1 task(s) · /tasks"].join("\n"))).toBe(false);
+    // a dialog's keys, or nothing: not read either way
+    expect(agyStatusRowAtRest(["Run this command?", "> 1. Yes", "  ↑/↓ Navigate · tab Amend"].join("\n"))).toBeNull();
+    expect(agyStatusRowAtRest("\n\n")).toBeNull();
+  });
+});
 
 describe("Agy's input box, as the move reads it", () => {
   const rule = "─".repeat(60);
