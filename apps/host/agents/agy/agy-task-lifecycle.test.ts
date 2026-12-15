@@ -45,6 +45,40 @@ it.each(["\n\n", "\r\n\r\n", "\n", " \n \n"])("ends a background command when th
   expect(cards).toMatchObject([{ id, status: "failed", result }]);
 });
 
+describe("a background command's own notices", () => {
+  const id = "s1/task-3";
+  const start = step(3, "GENERIC", `Tool is running as a background task with task id: ${id}\nTask Description: python3 train.py`, { status: "RUNNING" });
+  // as Agy 1.5.x writes them, from the task's own id
+  const told = (i: number, text: string, priority = "MESSAGE_PRIORITY_HIGH") => step(i, "SYSTEM_MESSAGE",
+    "The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\n\n"
+    + `<SYSTEM_MESSAGE>\n[Message] timestamp=${iso(i)} sender=${id} priority=${priority} content=${text}\n</SYSTEM_MESSAGE>`, { source: "SYSTEM" });
+  const stillRunning = (i: number) => told(i, "Background command is still running after 900s: python3 train.py");
+  const canceled = (i: number) => told(i, `Task id "${id}" was canceled with result:\nTool execution was canceled\nLog: file:///tmp/task-3.log`, "MESSAGE_PRIORITY_LOW");
+  const finished = (i: number, code: number) => told(i, `Task id "${id}" finished with result:\nCommand exited with code ${code}.\n\nCommand output:\nok`);
+  const task = (lines: string[]) => views(lines).drawer.find((each) => each.id === id);
+
+  it("keeps a command running past its notification timeout, and ends it when its end comes", () => {
+    expect(views([start, stillRunning(4)])).toMatchObject({ running: 1, cards: [] });
+    expect(task([start, stillRunning(4)])).toMatchObject({ status: "running", ended_at: null });
+    const { cards } = views([start, stillRunning(4), finished(9, 1)]);
+    expect(task([start, stillRunning(4), finished(9, 1)])).toMatchObject({ status: "failed", ended_at: iso(9) });
+    expect(cards).toMatchObject([{ id, status: "failed" }]);
+  });
+
+  it("ends a command the model killed as cancelled, after a timeout notice or not, with no result card", () => {
+    for (const lines of [[start, canceled(5)], [start, stillRunning(4), canceled(5)]]) {
+      expect(task(lines)).toMatchObject({ status: "cancelled", ended_at: iso(5) });
+      expect(views(lines)).toMatchObject({ running: 0, cards: [] });
+    }
+  });
+
+  it("still ends a timer at its wakeup, and a command at its finish", () => {
+    const timer = step(3, "GENERIC", `Tool is running as a background task with task id: ${id}\nTask Description: Timer: 5m`, { status: "RUNNING" });
+    expect(task([timer, told(8, "Check the run's log and report")])).toMatchObject({ status: "completed", ended_at: iso(8) });
+    expect(task([start, finished(9, 0)])).toMatchObject({ status: "completed", ended_at: iso(9) });
+  });
+});
+
 it("keeps both recipients unchanged after rejected send and kill requests", () => {
   const { drawer } = views([...pair, notice(3, `Subagent ${first} was killed.`), send(4),
     step(5, "GENERIC", "Cannot send to a killed subagent"),
