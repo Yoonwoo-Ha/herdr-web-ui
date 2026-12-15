@@ -189,7 +189,7 @@ describe("connection-owned pending input", () => {
   }, 30_000);
 
   for (const mirror of [false, true]) it(`rejects malformed immediate framing on shell and mirror paths (${mirror ? "mirror" : "attached shell"})`, async () => {
-    const f = await setup(mirror ? "framing-mirror" : "framing-shell", "plain", "$ ", mirror ? { terminalAttach: false } : {});
+    const f = await setup(mirror ? "framing-mirror" : "framing-shell", "bash", "$ ", mirror ? { terminalAttach: false } : {});
     const writes = () => herdrWrites.filter((write) => write.endsWith(` ${f.pane}`)).length;
     const sentinel = "touch /tmp/herdr-web-ui-framing-sentinel";
     const forged = [

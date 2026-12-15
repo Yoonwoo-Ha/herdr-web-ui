@@ -7,12 +7,29 @@ import { ownWrite, type Pass, typingLeases, type TypingLeases } from "./typing-l
 export type OvisSource = "composer" | "pending" | "card" | "http" | "agent";
 
 /**
+ * Transport-boundary target verification carried on an Ovis writer so every write sink
+ * (`sendText`, `sendKeys`, `promptAgent`, `liveRequest`) re-verifies the bound foreground
+ * process and live agent session/thread right before bytes leave.
+ */
+export interface WriteTargetGuard {
+  /** Async verification run on the connected transport (after connect/attach) before the sync guard. */
+  readonly confirm?: (() => Promise<boolean>) | undefined;
+  /**
+   * Synchronous target invariant re-checked after all async confirms complete and again inside
+   * the transport's synchronous write guard, closing same-process switch windows during awaits.
+   */
+  readonly stillCurrent?: (() => boolean) | undefined;
+  /** Typed refusal captured when `confirm` or `stillCurrent` rejected a write. */
+  readonly refusal?: (() => unknown) | undefined;
+}
+
+/**
  * Who hands bytes to a pane: a browser connection's own typing and its terminal's replies, or the server for one of its
  * sources, with the connection that asked for it when there is one (a composer send from X is X's, but no typing X saw).
  */
 export type Writer =
   | { readonly kind: "typing"; readonly connection: string }
-  | { readonly kind: "ovis"; readonly source: OvisSource; readonly origin?: string; readonly confirmForeground?: () => Promise<boolean> };
+  | { readonly kind: "ovis"; readonly source: OvisSource; readonly origin?: string; readonly targetGuard?: WriteTargetGuard | undefined };
 
 export const typingOf = (connection: string): Writer => ({ kind: "typing", connection });
 export const ovisWriter = (source: OvisSource, origin?: string): Writer => origin === undefined ? { kind: "ovis", source } : { kind: "ovis", source, origin };
@@ -127,8 +144,8 @@ export class InputLedger {
    * its bytes reach the pane's owner.
    */
   handOff(paneId: string, writer: Writer): LedgerHandOff {
-    // The transport keeps the live check. The ledger and its lease retain only the writer's attribution.
-    if (writer.kind === "ovis" && writer.confirmForeground) writer = ovisWriter(writer.source, writer.origin);
+    // The transport keeps the live target guard. The ledger and its lease retain only the writer's attribution.
+    if (writer.kind === "ovis" && writer.targetGuard) writer = ovisWriter(writer.source, writer.origin);
     const admission = (pass: Pass): Admission => ({ now: () => this.record(paneId, writer), begin: () => this.begin(paneId, writer), leave: () => pass.leave(), unsure: () => pass.unsure() });
     return {
       paneId, writer,
@@ -143,6 +160,7 @@ export class InputLedger {
    * before the request is written, inside the write's admission. False, and it must not go: the gate is shut.
    */
   liveRequest(paneId: string, writer: Writer): boolean {
+    if (writer.kind === "ovis" && writer.targetGuard?.stillCurrent && !writer.targetGuard.stillCurrent()) return false;
     return handOver(this.handOff(paneId, writer), () => true);
   }
 }

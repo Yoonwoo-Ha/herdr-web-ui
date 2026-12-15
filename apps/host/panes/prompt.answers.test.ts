@@ -9,6 +9,7 @@ import type { InteractivePrompt } from "../../../packages/protocol/protocol.ts";
 import { OpenCodePromptState } from "../agents/opencode/opencode-prompt.ts";
 
 import { noteSubmitted } from "./command-sends.ts";
+import { inputController, typingOf } from "../terminal/input-ledger.ts";
 
 import { answerKeys } from "./prompt-answer-keys.ts";
 import { parseInteractivePrompt, onPromptAnswering, waitingCard } from "./prompt-read.ts";
@@ -592,7 +593,7 @@ ${questions[question]!.options.map((label, index) => `│  ${cursor === index ? 
     });
   });
 
-  test.each(["cursor", "same-label skip", "custom", "edited input"])(
+  test.each(["cursor", "same-label skip", "custom", "edited input", "unpainted arrow key"])(
     "verifies the Codex menu after the final conversation lookup: %s", async scenario => {
       const said = "The training data is split by date, so the evaluation never sees a later example.";
       const collapsed = `• ${said}\n• WAITING\n• Queued follow-up inputs\n  ? 1 question · 8s\n    alt+↑ to answer\n› Ask Codex to do anything\n`;
@@ -620,16 +621,20 @@ ${questions[question]!.options.map((label, index) => `│  ${cursor === index ? 
           if (key === "text:private") pane.screen = open(at, "private");
           if (key === "enter") pane.screen = "› Ask Codex to do anything\n";
         };
+        let typed = false;
         const beforeKey = async () => {
           if (!pane.sent.includes(custom ? "text:private" : "down")) return;
           pane.onProcessInfo = () => {
             pane.onProcessInfo = undefined;
+            // Another browser has sent Up, but Codex has not repainted the menu yet.
+            if (scenario === "unpainted arrow key") typed = inputController.attached(typingOf("other"), "p_1", { write: () => true }, "\x1b[A");
             if (scenario === "cursor") pane.screen = open(0);
             if (scenario === "same-label skip") appendFileSync(path, JSON.stringify(ask("replacement")) + "\n");
             if (scenario === "edited input") pane.screen = open(at, "different");
           };
         };
         const response = await answer(queued.id, custom ? { custom_text: "private" } : { option_index: 1 }, { codexHome: home, beforeKey });
+        if (scenario === "unpainted arrow key") expect(typed).toBe(true);
         expect(response.status).toBe(scenario === "custom" ? 200 : 409);
         const expected = custom ? ["alt+up", "down", "down", "text:private"] : ["alt+up", "down"];
         if (scenario === "custom") expected.push("enter");

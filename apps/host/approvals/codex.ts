@@ -209,7 +209,7 @@ export class Connection {
    * dispatcher allows `/plan` only between tasks. `unsent` when nothing went (any of that not known, a refusal, or
    * `mayWrite` saying no right before the request), `unknown` when it went and no answer came in time.
    */
-  async plan(threadId: string, mayWrite: () => boolean): Promise<"unsent" | "applied" | "unknown"> {
+  async plan(threadId: string, mayWrite: () => boolean, confirm?: () => Promise<boolean>): Promise<"unsent" | "changed" | "applied" | "unknown"> {
     const selected = this.selection();
     const ready = (): boolean => selected?.threadId === threadId && this.selection() === selected && this.runs === false && this.model !== null;
     if (!ready()) return "unsent";
@@ -221,11 +221,14 @@ export class Connection {
     if (plan === undefined || settings === null || !ready()) return "unsent";
     // last, right before the request: the TUI's thread is the only one loaded besides subagents (a /resume or /new in
     // the TUI loads another without telling Ovis which one it shows)
-    const loaded = await this.within("thread/loaded/list", {});
-    const ids = loaded !== "unknown" && isObject(loaded["result"]) && Array.isArray(loaded["result"]["data"]) ? loaded["result"]["data"] : null;
-    const alone = this.loadedForViewer(ids, threadId);
     // read again after the lookups: the thread, its state or its model may have moved meanwhile
-    if (!alone || !ready() || !mayWrite()) return "unsent";
+    if (!await this.stillLoadedForViewer(threadId) || !ready()) return "unsent";
+    if (confirm) {
+      if (!await confirm()) return "changed";
+      if (!ready()) return "changed";
+      if (!await this.stillLoadedForViewer(threadId) || !ready()) return "changed";
+    }
+    if (!mayWrite()) return "unsent";
     const configured = text(settings["plan_mode_reasoning_effort"]);
     const answer = await this.within("thread/settings/update", { threadId, collaborationMode: { mode: "plan", settings: {
       model: this.model, reasoning_effort: configured ?? text(plan["reasoning_effort"]), developer_instructions: null,
@@ -340,11 +343,13 @@ export class Connection {
     const steerable = ready();
     if (steerable) await checkPane();
     if (this.selection() !== selected) return "changed";
-    const loaded = await this.within("thread/loaded/list", {});
-    const result = loaded !== "unknown" && isObject(loaded["result"]) ? loaded["result"] : null;
-    if (result?.["nextCursor"] !== null || !Array.isArray(result["data"]) || !this.loadedForViewer(result["data"], threadId)
-      || this.selection() !== selected) return "changed";
+    if (!await this.stillLoadedForViewer(threadId) || this.selection() !== selected) return "changed";
     if (!steerable || !ready()) return "unsent";
+    await checkPane();
+    if (this.selection() !== selected) return "changed";
+    if (!ready()) return "unsent";
+    if (!await this.stillLoadedForViewer(threadId) || this.selection() !== selected) return "changed";
+    if (!ready()) return "unsent";
     writing();
     const reply = await this.within("turn/steer", { threadId, expectedTurnId: turn, clientUserMessageId: clientId, input: [{ type: "text", text: input, text_elements: [] }] });
     if (reply === "unknown") return "unknown";
@@ -366,16 +371,20 @@ export class Connection {
    * Losing the thread before writing returns `changed`. A proven thread can still be busy (`running`) or decline the
    * request before the write (`unsent`). After the write, only a reply naming the turn confirms delivery.
    */
-  async startTurn(threadId: string, input: string, clientId: string, mayWrite: () => boolean): Promise<"unsent" | "changed" | "unknown" | ServedTurn> {
+  async startTurn(threadId: string, input: string, clientId: string, mayWrite: () => boolean, confirm?: () => Promise<boolean>): Promise<"unsent" | "changed" | "unknown" | ServedTurn> {
     const selected = this.selection();
     const own = (): boolean => selected?.threadId === threadId && this.selection() === selected;
     const quiet = (): boolean => this.waitsOnNone() || (this.fresh === threadId && this.questions().length === 0);
     if (!own()) return "changed";
-    const loaded = await this.within("thread/loaded/list", {});
-    const result = loaded !== "unknown" && isObject(loaded["result"]) ? loaded["result"] : null;
-    const alone = result?.["nextCursor"] === null && Array.isArray(result["data"]) && this.loadedForViewer(result["data"], threadId);
-    if (!alone || !own()) return "changed";
+    if (!await this.stillLoadedForViewer(threadId) || !own()) return "changed";
     if (this.runs !== false || !quiet() || this.held.size !== 0) return this.running() ?? "unsent";
+    if (confirm) {
+      if (!await confirm()) return "changed";
+      if (!own()) return "changed";
+      if (this.runs !== false || !quiet() || this.held.size !== 0) return this.running() ?? "unsent";
+      if (!await this.stillLoadedForViewer(threadId) || !own()) return "changed";
+      if (this.runs !== false || !quiet() || this.held.size !== 0) return this.running() ?? "unsent";
+    }
     if (!mayWrite()) return "unsent";
     // the shortcut of a thread as Codex announced it holds for one request: whatever comes back, a turn may run now
     this.fresh = null;
@@ -400,6 +409,12 @@ export class Connection {
    */
   private running(): ServedTurn | null {
     return this.runs === true ? { turn: "running", over: this.turnEnd(this.runningTurn) } : null;
+  }
+
+  private async stillLoadedForViewer(threadId: string): Promise<boolean> {
+    const loaded = await this.within("thread/loaded/list", {});
+    const result = loaded !== "unknown" && isObject(loaded["result"]) ? loaded["result"] : null;
+    return result?.["nextCursor"] === null && Array.isArray(result["data"]) && this.loadedForViewer(result["data"], threadId);
   }
 
   /** Codex can keep multiple threads loaded after /new and /resume. Only
@@ -998,10 +1013,10 @@ export function servedWaitsOnNone(paneId: string): boolean {
  * Runs the bare `/plan` for thread `threadId` through the Codex server Ovis started in `paneId` (Connection.plan):
  * `unsent` where Ovis has no connection there.
  */
-export async function servedPlan(paneId: string, threadId: string, mayWrite: () => boolean): Promise<"unsent" | "applied" | "unknown"> {
+export async function servedPlan(paneId: string, threadId: string, mayWrite: () => boolean, confirm?: () => Promise<boolean>): Promise<"unsent" | "changed" | "applied" | "unknown"> {
   for (const servers of instances) {
     const connection = servers.connection(paneId);
-    if (connection) return await connection.plan(threadId, mayWrite);
+    if (connection) return await connection.plan(threadId, mayWrite, confirm);
   }
   return "unsent";
 }
@@ -1010,10 +1025,10 @@ export async function servedPlan(paneId: string, threadId: string, mayWrite: () 
  * Sends `input` as a new turn of thread `threadId` through the Codex server Ovis started in `paneId`
  * (Connection.startTurn). The caller already found the thread, so losing that connection invalidates the send.
  */
-export async function servedTurn(paneId: string, threadId: string, input: string, clientId: string, mayWrite: () => boolean): Promise<"unsent" | "changed" | "unknown" | ServedTurn> {
+export async function servedTurn(paneId: string, threadId: string, input: string, clientId: string, mayWrite: () => boolean, confirm?: () => Promise<boolean>): Promise<"unsent" | "changed" | "unknown" | ServedTurn> {
   for (const servers of instances) {
     const connection = servers.connection(paneId);
-    if (connection) return await connection.startTurn(threadId, input, clientId, mayWrite);
+    if (connection) return await connection.startTurn(threadId, input, clientId, mayWrite, confirm);
   }
   return "changed";
 }

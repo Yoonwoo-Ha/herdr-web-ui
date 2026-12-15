@@ -252,14 +252,15 @@ function piStatusRows(rows: string[]): boolean {
 }
 
 function piFooterLines(shown: string[]): number {
-  // Windows names no foreground process to tell a live pi from the shell under its last screen.
-  if (process.platform === "win32") return PI_FOOTER_LINES;
   for (let count = 1; count <= 4 && count < shown.length; count++) {
     const meter = shown.at(-count - 1)!;
     const compact = PI_FOLDER_LINE_RE.test(meter) && PI_COMPACT_METER_RE.test(meter);
     if (!compact && !(PI_FOLDER_LINE_RE.test(shown.at(-count - 2) ?? "") && PI_STATS_LINE_RE.test(meter))) continue;
-    if (!piStatusRows(shown.slice(-count))) break;
-    return (compact ? 1 : PI_FOOTER_LINES) + count;
+    if (!piStatusRows(shown.slice(-count))) return 0;
+    // Windows names no foreground process to tell a live pi from the shell under its last screen,
+    // so reject recognizable non-status rows (such as a new prompt under a compact meter) before
+    // capping the footer to PI_FOOTER_LINES on Windows.
+    return process.platform === "win32" ? PI_FOOTER_LINES : (compact ? 1 : PI_FOOTER_LINES) + count;
   }
   return PI_FOOTER_LINES;
 }

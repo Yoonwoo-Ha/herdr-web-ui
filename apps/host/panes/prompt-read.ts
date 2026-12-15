@@ -8,7 +8,7 @@ import { ompTranscriptPath, paneRunsOmo } from "./transcript-paths.ts";
 import { ConversationNotStarted } from "../agents/common/conversation-shared.ts";
 import { codexTranscriptPath, paneCodexHomePlaced, unansweredCodexQuestions } from "../agents/codex/codex.ts";
 import { HerdrError, paneRead, paneScrollInfo } from "../herdr/client.ts";
-import { ovisWriter, admitted, inputController } from "../terminal/input-ledger.ts";
+import { ovisWriter, admitted, inputController, inputLedger } from "../terminal/input-ledger.ts";
 import { piTranscriptPath } from "../agents/pi/pi.ts";
 import type { OmoAsks } from "../agents/common/omo-ask.ts";
 import { ompCallPrompt, ompFormPrompt, ompMarkdownPrompt, ompStepPrompt } from "../agents/omp/omp-ask.ts";
@@ -19,6 +19,7 @@ import { jsonResponse } from "../platform/http.ts";
 import { claudePlanFile } from "../agents/claude/claude-plan.ts";
 import { showsHeldQuestion } from "../agents/claude/claude-question.ts";
 import { heldBody, type ApprovalDialog, type ApprovalHub } from "../approvals/hub.ts";
+import { servedSelection } from "../approvals/codex.ts";
 import { cmdPending } from "../approvals/cmd-card.ts";
 import { listPendingPermissions, listPendingQuestionForms, openCodePermissionsRead, openCodeService, withShellInput } from "../agents/opencode/opencode-service.ts";
 import { opencodeSessionId } from "../agents/opencode/opencode.ts";
@@ -264,12 +265,22 @@ async function queuePath(paneId: string, cwd: string, codexHome?: string): Promi
 
 type QueueTarget = "collapsed" | { menu: ParsedPrompt; cursor: number; draft?: string | undefined; answered?: boolean };
 
-/** Resolving a rollout can outlast the menu. Read the input focus after the conversation and call. */
+/** A queued key needs both the original rollout and the expected menu, cursor and draft. */
 export async function queuedQuestionCurrent(paneId: string, queued: ParsedPrompt, target: QueueTarget): Promise<boolean> {
   const source = queueSources.get(queued);
   if (!source) return false;
+  const rollout = () => queuePath(paneId, source.cwd, source.home);
+  const matchesScreen = (screen: string): boolean => {
+    if (target === "collapsed") return queuedQuestionCount(screen) === source.count;
+    const shown = parsePrompt("codex", screen);
+    if (shown?.responder !== "codex-async-question" || shown.id !== target.menu.id || shown.selectedIndex !== target.cursor) return false;
+    return target.draft === undefined ? shown.menuLabels.at(-1) === target.menu.menuLabels.at(-1)
+      : codexAsyncAnswerMatches(screen, target.menu, target.draft);
+  };
   try {
-    if (await queuePath(paneId, source.cwd, source.home) !== source.path) return false;
+    const beforeServed = servedSelection(paneId)?.selection;
+    const beforeInput = inputLedger.mark(paneId);
+    if (await rollout() !== source.path) return false;
     const before = statSync(source.path);
     if (rolloutHeader(source.path)?.id !== source.thread) return false;
     if (target === "collapsed" || !target.answered) {
@@ -277,14 +288,21 @@ export async function queuedQuestionCurrent(paneId: string, queued: ParsedPrompt
       // Skipping writes no reply. A new call can replace the current question even after a cursor move.
       if (unanswered.at(-1)?.key !== source.latest || !unanswered.some(question => question.key === source.key)) return false;
     }
-    const screen = await liveScreen(paneId);
+    // Resolve the owner after each viewport. Two conversations can show identical menus.
+    const ownedScreen = async () => {
+      const screen = await liveScreen(paneId);
+      return matchesScreen(screen) && await rollout() === source.path ? screen : null;
+    };
+    if (await ownedScreen() === null) return false;
+    if (beforeServed === undefined) {
+      // Without a selection token, require a stable viewport across the lookup too.
+      const screen = await ownedScreen();
+      if (screen === null || await ownedScreen() !== screen) return false;
+    } else if (!matchesScreen(await liveScreen(paneId))) return false;
     const after = statSync(source.path);
     if (before.ino !== after.ino || before.size !== after.size || before.mtimeMs !== after.mtimeMs) return false;
-    if (target === "collapsed") return queuedQuestionCount(screen) === source.count;
-    const shown = parsePrompt("codex", screen);
-    if (shown?.responder !== "codex-async-question" || shown.id !== target.menu.id || shown.selectedIndex !== target.cursor) return false;
-    return target.draft === undefined ? shown.menuLabels.at(-1) === target.menu.menuLabels.at(-1)
-      : codexAsyncAnswerMatches(screen, target.menu, target.draft);
+    // Another Ovis client's key can precede its repaint.
+    return servedSelection(paneId)?.selection === beforeServed && inputLedger.mark(paneId) === beforeInput;
   } catch { return false; }
 }
 

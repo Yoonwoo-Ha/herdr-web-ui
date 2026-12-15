@@ -5,6 +5,8 @@ interface SteeringIO {
   read: () => Promise<CodexSteeringContext>;
   /** Agy's process-bound native append receipt, checked after a fresh read and before alt+m. */
   accepted?: (() => Promise<boolean | "retry">) | undefined;
+  /** Synchronous check that the native ledger has not changed since the last `accepted` probe (#6667). */
+  logUnchanged?: (() => boolean) | undefined;
   /** presses `key`; `fresh` is asked again when herdr is reached, and a stale write is withheld */
   press: (key: string, fresh: () => boolean) => Promise<void>;
   restarting: () => void;
@@ -127,8 +129,34 @@ export async function interruptCodexSteering(explicit: boolean, text: string, su
       if (now() >= deadline) break;
     }
     // A successful Enter or Escape write is enough to keep its turn gate, not a delivery receipt.
-    if (!current.working) return steer.restart ? "unconfirmed" : undefined;
+    // When a native receipt probe is active (Agy), going idle without an exact-text append is unconfirmed (#6667).
+    if (!current.working) return steer.restart || io.accepted ? "unconfirmed" : undefined;
     if (steer.pending(current.screen, text)) {
+      if (agent === "agy") {
+        // When a synchronous ledger stat check is available, detect a late append during `io.read()`
+        // without yielding for another async probe that could reopen a stale-draft window before Alt+M.
+        if (io.logUnchanged) {
+          if (!io.logUnchanged()) continue;
+        } else if (io.accepted) {
+          const accepted = await io.accepted();
+          if (accepted === true) return;
+          if (now() >= deadline) break;
+          if (accepted === "retry") {
+            await wait(Math.min(50, deadline - now()));
+            continue;
+          }
+          // Revalidate the live composer after the second async probe so another client's draft
+          // typed during that probe cannot be submitted by Alt+M.
+          current = await io.read();
+          if (current.agent !== agent) throw unconfirmed();
+          if (now() >= deadline) break;
+          if (!current.working) return "unconfirmed";
+          if (!steer.pending(current.screen, text)) {
+            await wait(Math.min(50, deadline - now()));
+            continue;
+          }
+        }
+      }
       if (steer.restart) io.restarting();
       // the RPC's connect is awaited: by the time herdr is written to, the deadline may have passed
       await io.press(steer.key, () => now() < deadline);

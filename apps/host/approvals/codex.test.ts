@@ -1596,6 +1596,75 @@ describe("Ovis on the pane's Codex server", () => {
       else codex.send({ id: start["id"], error: { code: -32603, message: "internal error" } });
       expect(await sent).toBe("unknown");
     });
+
+    it("runs async confirm after thread/loaded/list and revalidates loaded threads on idle /resume in startTurn and plan", async () => {
+      const OTHER = "01a210a7-62bd-79a2-9c7b-0c09d625d337";
+      const loaded = [THREAD];
+      const { codex } = launched("0.171.0", loaded);
+      await running(codex, THREAD);
+      codex.send({ method: "thread/status/changed", params: { threadId: THREAD, status: { type: "idle" } } });
+      await read(codex);
+
+      // 1. startTurn: confirm returns false after thread/loaded/list -> returns "changed", no turn/start
+      let writes = 0;
+      const beforeLists = codex.received.filter((m) => m["method"] === "thread/loaded/list").length;
+      const refusedTurn = await servedTurn("w1:p1", THREAD, "hello", crypto.randomUUID(), () => { writes++; return true; }, async () => {
+        expect(codex.received.filter((m) => m["method"] === "thread/loaded/list").length).toBeGreaterThan(beforeLists);
+        return false;
+      });
+      expect(refusedTurn).toBe("changed");
+      expect(writes).toBe(0);
+
+      // 2. startTurn: idle /resume loads OTHER during confirm -> post-confirm thread/loaded/list catches it
+      const resumedTurn = await servedTurn("w1:p1", THREAD, "must not hit A", crypto.randomUUID(), () => { writes++; return true; }, async () => {
+        loaded.push(OTHER);
+        codex.send({ method: "thread/status/changed", params: { threadId: OTHER, status: { type: "idle" } } });
+        await read(codex);
+        return true;
+      });
+      expect(resumedTurn).toBe("changed");
+      expect(writes).toBe(0);
+      expect(codex.received.some((m) => m["method"] === "turn/start")).toBe(false);
+
+      // 3. plan: idle /resume loads OTHER during confirm -> returns "changed", no thread/settings/update
+      loaded.splice(1);
+      codex.send({ method: "thread/settings/updated", params: { threadId: THREAD, threadSettings: { model: "m" } } });
+      await read(codex);
+      const planSent = servedPlan("w1:p1", THREAD, () => { writes++; return true; }, async () => {
+        loaded.push(OTHER);
+        codex.send({ method: "thread/status/changed", params: { threadId: OTHER, status: { type: "idle" } } });
+        await read(codex);
+        return true;
+      });
+      codex.send({ id: (await request(codex, "collaborationMode/list"))["id"], result: { data: [{ name: "Plan", mode: "plan", reasoning_effort: "medium" }] } });
+      codex.send({ id: (await request(codex, "config/read"))["id"], result: { config: {} } });
+      expect(await planSent).toBe("changed");
+      expect(writes).toBe(0);
+      expect(codex.received.some((m) => m["method"] === "thread/settings/update")).toBe(false);
+    });
+
+    it("re-checks pane and loaded threads before sending turn/steer", async () => {
+      const loaded = ["t1"];
+      const { codex: steerCodex, servers, program } = launched("0.171.0", loaded);
+      await running(steerCodex);
+      steerCodex.send({ method: "turn/started", params: { threadId: "t1", turn: { id: "turn" } } });
+      await read(steerCodex);
+      const target = servers.steerTarget("w1:p1", ["codex", "--remote", `unix://${join(dirname(program), "codex.sock")}`])!;
+      let checks = 0;
+      let writes = 0;
+      const outcome = await target.send("steer-msg", crypto.randomUUID(), async () => {
+        checks++;
+        if (checks === 2) {
+          loaded.push("t2");
+          steerCodex.send({ method: "thread/status/changed", params: { threadId: "t2", status: { type: "idle" } } });
+          await read(steerCodex);
+        }
+      }, () => { writes++; });
+      expect(outcome).toBe("changed");
+      expect(checks).toBe(2);
+      expect(writes).toBe(0);
+      expect(steerCodex.received.some((m) => m["method"] === "turn/steer")).toBe(false);
+    });
   });
 
 

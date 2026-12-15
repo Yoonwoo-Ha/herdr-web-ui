@@ -1010,6 +1010,41 @@ describe("test servers", () => {
   });
 });
 
+describe("message writers carry the unified target guard", () => {
+  const TARGET_GUARD = `${host}/core/target-guard.ts`;
+  const CONTROLLER = `${host}/terminal/input-controller.ts`;
+  const LEDGER = `${host}/terminal/input-ledger.ts`;
+  const RAW_MESSAGE_WRITER = /\bovisWriter\s*\(\s*["'](?:composer|pending)["']/;
+  const MESSAGE_WRITER_ALLOWED: Record<string, number> = {
+    // fallback default when submitText is invoked standalone without a caller-supplied writer
+    [`${host}/core/composer.ts`]: 1,
+  };
+
+  it("builds composer and pending writers through core/target-guard.ts rather than raw ovisWriter", () => {
+    const files = [`${host}/core/pending.ts`, `${host}/core/pending-frames.ts`, `${host}/core/pending-dispatch.ts`, `${host}/core/composer.ts`];
+    const { offenders, counts } = scan(files, read, RAW_MESSAGE_WRITER, (file, count) => MESSAGE_WRITER_ALLOWED[file] === count);
+    fail(offenders, `Build composer/pending writers via createTargetWriter (${TARGET_GUARD}) so every write path inherits foreground, Codex, OmO, Agy, Claude and Pi target guards at the transport boundary.`);
+    fail(staleEntries(MESSAGE_WRITER_ALLOWED, (file, kept) => counts.get(file) === kept),
+      `Update MESSAGE_WRITER_ALLOWED in ${host}/conventions.test.ts.`);
+  });
+
+  it("enforces targetGuard across every InputController write sink and covers all session-bound agents in target-guard.ts", () => {
+    const controller = stripComments(read(CONTROLLER));
+    for (const sink of ["sendText", "sendKeys", "promptAgent"]) {
+      const body = controller.slice(controller.indexOf(`${sink}(`), controller.indexOf(`${sink}(`) + 450);
+      expect([sink, /\bguardWrite\s*\(/.test(body) && /\bconfirmWrite\s*\(/.test(body)]).toEqual([sink, true]);
+    }
+    const ledger = stripComments(read(LEDGER));
+    const liveReq = ledger.slice(ledger.indexOf("liveRequest("), ledger.indexOf("liveRequest(") + 300);
+    expect(/\btargetGuard\?\.stillCurrent\b/.test(liveReq)).toBe(true);
+
+    const guard = stripComments(read(TARGET_GUARD));
+    for (const invariant of ["confirmCodexMessage", "servedSelection", "verifyLiveOmoOwner", "omoSessionOf", "windowsShellIdle", "agySelection", "agyVisit", "claudeWriteTarget", "stillInFront", "piConflict", "checkPiTarget"]) {
+      expect([invariant, guard.includes(invariant)]).toEqual([invariant, true]);
+    }
+  });
+});
+
 describe("the allowance tables above", () => {
   it("take out an allowance entry whose file no longer does what it allows", () => {
     expect(staleEntries({ [`${host}/a.ts`]: 2, [`${host}/b.ts`]: 1 }, (file, pinned) => file === `${host}/a.ts` && pinned === 2)).toEqual([`${host}/b.ts`]);

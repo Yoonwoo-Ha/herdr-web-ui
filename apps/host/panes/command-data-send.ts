@@ -37,11 +37,11 @@ export function withDataRoutes(agent: string | null, paneId: string, commands: S
  * request may have run without an answer, or ran and failed, so the command is not typed again.
  * `mayWrite` asks the sender once more right before the request's bytes leave; false sends nothing (null).
  */
-export async function sendCommandAsData(pane: HerdrPane, route: CommandDataRoute, mayWrite: () => boolean, openCodeStateDir?: string): Promise<DataSent | null> {
+export async function sendCommandAsData(pane: HerdrPane, route: CommandDataRoute, mayWrite: () => boolean, openCodeStateDir?: string, confirm?: () => Promise<boolean>): Promise<DataSent | null> {
   const commands = agentDriver(route.agent).commands;
   if (!commands) return null;
   return commands.send({
-    pane, mayWrite,
+    pane, mayWrite, confirm,
     openCode: () => openCodePaneService(pane, undefined, openCodeStateDir),
     omoSocket: () => omoPaneSocket(pane),
   }, route);

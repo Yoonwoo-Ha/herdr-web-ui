@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { createServer, SUBMIT_DEADLINE_MS, SUBMIT_DELAY_MS } from "./index.ts";
 import { herdrRpc } from "./herdr/client.ts";
 import * as herdr from "./herdr/client.ts";
+import { shellRecorder } from "./herdr/pending-input.test-helpers.ts";
 import * as pi from "./agents/pi/pi.ts";
 import { foregroundChoice } from "./agents/claude/claude-selection.ts";
 import * as claudeStore from "./agents/claude/claude-store.ts";
@@ -80,7 +81,7 @@ async function recorder(label: string, program: string, screen = "", env = ""): 
   workspaces.push(created.workspace.workspace_id);
   const log = join(root, `${label}.jsonl`);
   const shown = screen ? ` '${screen.replace(/\n/g, "\r\n")}'` : "";
-  await herdrRpc("pane.send_text", { pane_id: created.root_pane.pane_id, text: `${env ? `${env} ` : ""}exec '${program}' '${join(root, "record.js")}' '${log}'${shown}\n` });
+  await herdrRpc("pane.send_text", { pane_id: created.root_pane.pane_id, text: `${env ? `${env} ` : ""}exec '${program}' '${join(root, "record.cjs")}' '${log}'${shown}\n` });
   for (let i = 0; i < 200 && !existsSync(log); i++) await Bun.sleep(50);
   expect(existsSync(log)).toBe(true);
   return { pane: created.root_pane.pane_id, log };
@@ -174,9 +175,12 @@ async function attached(socket: Socket, pane: string): Promise<number> {
 }
 const collapsedCodexScreen = "\n• Queued follow-up inputs\n  ? 1 question\n    alt+↑ to answer\n› Ask Codex to do anything\n";
 
+const processInfo = herdr.paneProcessInfo;
+const foreground = spyOn(herdr, "paneProcessInfo").mockImplementation(async (...args) => shellRecorder(await processInfo(...args), root));
+
 beforeAll(async () => {
   server = createServer({ port: 0, stateDir: join(root, "push") });
-  writeFileSync(join(root, "record.js"), RECORDER);
+  writeFileSync(join(root, "record.cjs"), RECORDER);
   // herdr's agent.prompt checks that the pane's foreground process is the agent
   copyFileSync(process.execPath, join(root, "claude"));
   chmodSync(join(root, "claude"), 0o755);
@@ -186,7 +190,9 @@ beforeAll(async () => {
   chmodSync(join(root, "hermes"), 0o755);
   copyFileSync(process.execPath, join(root, "omp"));
   chmodSync(join(root, "omp"), 0o755);
-  shell = await recorder("shell", process.execPath);
+  copyFileSync(process.execPath, join(root, "bash"));
+  chmodSync(join(root, "bash"), 0o755);
+  shell = await recorder("shell", join(root, "bash"));
   const store = `CLAUDE_CONFIG_DIR='${root}'`;
   agent = await recorder("agent", join(root, "claude"), "", store);
   resumeClaude = await sessionRecord(agent.pane);
@@ -211,6 +217,7 @@ beforeAll(async () => {
 }, 30_000);
 
 afterAll(async () => {
+  foreground.mockRestore();
   server?.stop();
   try { await closeTestWorkspaces(workspaces); }
   finally {

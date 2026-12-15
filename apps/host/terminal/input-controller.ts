@@ -8,13 +8,28 @@ import type { InputLedger, Writer } from "./input-ledger.ts";
 
 interface SendOptions { guard?: (() => boolean) | undefined; confirm?: (() => Promise<boolean>) | undefined; automatic?: boolean | undefined }
 
-/** Replayed on connect and after attach. A caller's dialog or owner check must pass as well. */
+function guardWrite(writer: Writer, guard?: SendOptions["guard"]): SendOptions["guard"] {
+  const stillCurrent = writer.kind === "ovis" ? writer.targetGuard?.stillCurrent : undefined;
+  if (!stillCurrent) return guard;
+  if (!guard) return stillCurrent;
+  return () => stillCurrent() && guard();
+}
+
+/** Replayed on connect and after attach. A caller's dialog/owner check, unified target/foreground check, and final sync invariant must all pass. */
 function confirmWrite(writer: Writer, check?: SendOptions["confirm"]): SendOptions["confirm"] {
-  const foreground = writer.kind === "ovis" ? writer.confirmForeground : undefined;
-  if (!foreground) return check;
-  if (!check) return foreground;
-  // A dialog read can yield while another process takes the terminal. Check the foreground last.
-  return async () => await check() && foreground();
+  const target = writer.kind === "ovis" ? writer.targetGuard : undefined;
+  const confirmTarget = target?.confirm;
+  const stillCurrent = target?.stillCurrent;
+  if (!confirmTarget && !stillCurrent) return check;
+  return async () => {
+    if (stillCurrent && !stillCurrent()) return false;
+    if (check && !await check()) return false;
+    if (confirmTarget && !await confirmTarget()) return false;
+    // A dialog or foreground check can yield across a same-process thread/session switch.
+    // Re-check the synchronous target invariant last before allowing the transport write.
+    if (stillCurrent && !stillCurrent()) return false;
+    return true;
+  };
 }
 
 /** A single ledger owns all of its native writes, including direct terminal attachment. */
@@ -22,17 +37,18 @@ export class InputController {
   constructor(private readonly ledger: InputLedger) {}
 
   sendText(writer: Writer, paneId: string, text: string, options: SendOptions = {}): Promise<void> {
-    return paneSendText(paneId, text, undefined, options.guard, confirmWrite(writer, options.confirm), options.automatic, this.ledger.handOff(paneId, writer));
+    return paneSendText(paneId, text, undefined, guardWrite(writer, options.guard), confirmWrite(writer, options.confirm), options.automatic, this.ledger.handOff(paneId, writer));
   }
 
   sendKeys(writer: Writer, paneId: string, keys: string[], options: SendOptions = {}): Promise<void> {
-    return paneSendKeys(paneId, keys, undefined, options.guard, confirmWrite(writer, options.confirm), options.automatic, this.ledger.handOff(paneId, writer));
+    return paneSendKeys(paneId, keys, undefined, guardWrite(writer, options.guard), confirmWrite(writer, options.confirm), options.automatic, this.ledger.handOff(paneId, writer));
   }
 
   promptAgent(writer: Writer, paneId: string, text: string, guard?: () => boolean, confirm?: () => Promise<boolean>): Promise<void> {
     const check = confirmWrite(writer, confirm);
+    const syncGuard = guardWrite(writer, guard);
     const hand = this.ledger.handOff(paneId, writer);
-    return check ? agentPrompt(paneId, text, undefined, guard, hand, check) : agentPrompt(paneId, text, undefined, guard, hand);
+    return check ? agentPrompt(paneId, text, undefined, syncGuard, hand, check) : agentPrompt(paneId, text, undefined, syncGuard, hand);
   }
 
   /** herdr's agent.start, whose launch line is typed into the pane's shell (on herdr-core by the adapter's own typing). */

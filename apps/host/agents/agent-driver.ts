@@ -56,7 +56,7 @@ interface CommandDriver {
   readonly sessionBound?: true;
   route(name: string, text: string): CommandDataRoute | null;
   readonly offers?: (paneId: string, name: string) => boolean;
-  send(context: OpenCodeCommandContext & { omoSocket(): Promise<string | null> }, route: CommandDataRoute): Promise<DataSent | null>;
+  send(context: OpenCodeCommandContext & { omoSocket(): Promise<string | null>; confirm?: (() => Promise<boolean>) | undefined }, route: CommandDataRoute): Promise<DataSent | null>;
 }
 
 /** An absent operation leaves the pane on its normal terminal path. No driver owns the input lane or PTY. */
@@ -67,7 +67,7 @@ export interface AgentDriver {
   readonly text?: {
     readonly sessionBound?: true;
     accepts(text: string, sent: string): boolean;
-    send(pane: HerdrPane, text: string, mayWrite: () => boolean, clientId?: string): Promise<TextSent | null>;
+    send(pane: HerdrPane, text: string, mayWrite: () => boolean, clientId?: string, confirm?: () => Promise<boolean>): Promise<TextSent | null>;
   };
   readonly rewriteCommand?: (text: string) => string;
   readonly backslashContinuesLine?: true;

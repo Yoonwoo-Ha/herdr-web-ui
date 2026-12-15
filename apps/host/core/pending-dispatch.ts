@@ -18,14 +18,15 @@ import { HerdrError, paneRead, type ProcessInfo } from "../herdr/client.ts";
 import { admitted, inputController } from "../terminal/input-ledger.ts";
 import { bindCommandProcess, noteSubmitted, piRunsCommand, piListsTemplate, prepareCommandSend } from "../panes/command-sends.ts";
 import { CODEX_OWN_SCREEN_MESSAGE } from "../dialogs/codex.ts";
+import { agentPickerWaits } from "../dialogs/registry.ts";
 import { ANSI_RE } from "../dialogs/shared.ts";
 import type { PendingInputs, PendingIdentity } from "../panes/pending-input.ts";
 import { NO_AGENT_MESSAGE, PASTED_NOT_SENT_MESSAGE } from "../../../packages/protocol/submit-outcome.ts";
 import type { PiReceiptCapacity, PiDeliveryAnchor, PiReceiptReservation } from "../agents/pi/pi-delivery.ts";
 import type { CodexDeliveries, CodexDeliveryAnchor } from "../agents/codex/codex-delivery.ts";
 import { WINDOWS_CTRL_ENTER } from "../../../packages/protocol/herdr-input.ts";
-import { interruptCodexSteering } from "../agents/codex/codex-steering.ts";
-import { agyDeliveryAccepted, captureAgyDelivery, checkAgyDeliveryStart } from "../agents/agy/agy-delivery.ts";
+import { agySteeringPending, interruptCodexSteering } from "../agents/codex/codex-steering.ts";
+import { agyDeliveryAccepted, agyLogStillAtProbe, captureAgyDelivery, checkAgyDeliveryStart } from "../agents/agy/agy-delivery.ts";
 import { agyVisit } from "../agents/agy/agy-store.ts";
 import { startOpenCodeWatch, openCodeSkillsToType, type OpenCodeWatch, skillsNotAttached } from "../panes/opencode-native.ts";
 import { herdrSkillAttachIo, type PromptPiece, type SkillAttachIo, typeWithSkills } from "../agents/opencode/opencode-skill-attach.ts";
@@ -61,7 +62,7 @@ export type PendingTextDispatch = {
   authorizePending: (owner: Client, paneId: string, lease: PendingLease) => void;
   sameStart: (pinned: PendingIdentity | null) => Promise<void>;
   stillInFront: (paneId: string, current: number | null | undefined, pinned?: PendingIdentity | null, agentOnly?: boolean, pane?: HerdrPane) => Promise<void>;
-  noMaskedPrompt: (paneId: string, cols: number | undefined, pinned: PendingIdentity | null, pane?: HerdrPane) => Promise<void>;
+  noMaskedPrompt: (paneId: string, cols: number | undefined, pinned: PendingIdentity | null, pane?: HerdrPane) => Promise<string>;
   confirmOmo: (paneId: string, pinned: PendingIdentity, pane?: HerdrPane) => Promise<boolean>;
   waitForOmp: (paneId: string, until: number | null) => void;
   typedSinceStart: (paneId: string) => boolean;
@@ -82,7 +83,9 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
     automatic: boolean, arrivedAt: number, committing: (working: boolean, restarting?: boolean, readMark?: number) => void = () => {}, interruptWorkingCodex = false,
     requestId = 0, agentOnly = false, queued = false,
     row: { withdrawn?: () => boolean; waiting?: (waits: boolean) => void; uncertain?: () => void } = {}, nativeItem?: PendingItem): Promise<SubmitReply> {
-    const writer = messageWriter("pending", owner, paneId, identity);
+    let currentPane: HerdrPane | undefined;
+    const writer = messageWriter("pending", owner, paneId, identity, { agentOnly, pane: () => currentPane });
+    const writerRefusal = () => writer.kind === "ovis" ? writer.targetGuard?.refusal?.() : undefined;
     // herdr can wait for a connection after the screen check. Confirm inside that connection
     // before its synchronous lease guard, independently for each half of a Pi submission.
     let refusedPi: unknown;
@@ -113,6 +116,7 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
       return await admitted<SubmitReply>(paneId, writer, () => { authorizePending(owner, paneId, lease); return undefined; }, async (): Promise<SubmitReply> => {
       mark = pending.mark(paneId);
       let context = await pendingContext(owner, paneId, lease, identity);
+      currentPane = context.pane;
       let changed = false;
       const claude = localClaude(identity.agent) ? claudeWriteTarget(paneId, identity.claudeSelection) : undefined;
       const currentCodex = () => {
@@ -161,6 +165,7 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
           if (waited !== context.pane) {
             mark = pending.mark(paneId);
             context = await pendingContext(owner, paneId, lease, identity);
+            currentPane = context.pane;
           }
         } finally { if (waitedForOmp) row.waiting?.(false); }
       }
@@ -190,6 +195,16 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
         await sameStart(identity);
         const clientId = crypto.randomUUID(), at = Date.now();
         let stopped: HerdrError | undefined;
+        const confirmNative = async (): Promise<boolean> => {
+          try {
+            if (identity.processPid != null) await stillInFront(paneId, identity.processPid, identity, agentOnly, context.pane);
+            await sameStart(identity);
+            requireSelection();
+            return true;
+          } catch {
+            return false;
+          }
+        };
         const viaData = await nativeText.send(context.pane, text, () => {
           authorizePending(owner, paneId, lease);
           requireSelection();
@@ -200,7 +215,7 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
           committing(false, false, pending.mark(paneId));
           wrote = true;
           return true;
-        }, clientId).catch((error: unknown) => {
+        }, clientId, confirmNative).catch((error: unknown) => {
           const threadId = servedStatus(paneId)?.threadId;
           if (wrote && nativeItem && anchor !== null && anchor.session === threadId) codexTyped.add(paneId, text, anchor, at, { identity: context.identity, item: nativeItem }, clientId);
           throw error;
@@ -342,7 +357,13 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
       } else {
         await inputController.sendText(writer, paneId, `\u001b[200~${closeMention(sent)}\u001b[201~`, { confirm: confirm(false, context.pane), guard: () => allowed() && inTime() && (wrote = true) }).catch((error: unknown) => {
           if (refusedFirstWrite(error)) wrote = false;
-          if (error instanceof HerdrError && error.code === "cancelled") { wrote = false; notTyped(); if (refusedPi) throw refusedPi; }
+          if (error instanceof HerdrError && error.code === "cancelled") {
+            wrote = false;
+            notTyped();
+            if (refusedPi) throw refusedPi;
+            const targetRefusal = writerRefusal();
+            if (targetRefusal) throw targetRefusal;
+          }
           throw error;
         });
         wrote = true;
@@ -359,6 +380,7 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
       // the pane's event count as the read before the Enter began: whether a status came since that read (committing)
       let enterMark = pending.mark(paneId);
       let beforeEnter = await pendingContext(owner, paneId, lease, identity, true, agentOnly).catch(enterRefused);
+      currentPane = beforeEnter.pane;
       if (automatic && (beforeEnter.working || queueHeld(paneId, false))) enterRefused(new HerdrError("pending_wait", "The agent started another turn before this queued message could be committed"));
       if ((automatic || queued) && cardWaiting(paneId)) enterRefused(new HerdrError("pending_wait", "The agent is waiting for an answer in the terminal"));
       authorizePending(owner, paneId, lease);
@@ -370,6 +392,7 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
       if (piAnchor !== undefined || agyTracked) {
         enterMark = pending.mark(paneId);
         beforeEnter = await pendingContext(owner, paneId, lease, identity, true, agentOnly).catch(enterRefused);
+        currentPane = beforeEnter.pane;
         if (automatic && (beforeEnter.working || queueHeld(paneId, false))) enterRefused(new HerdrError("pending_wait", "The agent started another turn before this queued message could be committed"));
         if ((automatic || queued) && cardWaiting(paneId)) enterRefused(new HerdrError("pending_wait", "The agent is waiting for an answer in the terminal"));
         await stillInFront(paneId, beforeCapturePid, identity, agentOnly, beforeEnter.pane).catch(enterRefused);
@@ -409,6 +432,8 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
           if (refused) refuseResumed();
           if (refusedPi) enterRefused(refusedPi);
           if (omoChanged || identity.piConflict) enterRefused(new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message));
+          const targetRefusal = writerRefusal();
+          if (targetRefusal) enterRefused(targetRefusal);
           throw error;
         });
       // the screen after its Enter says whether Grok queued the message, also from a Grok read at rest: another client
@@ -442,36 +467,73 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
         try { recordPiTyped(owner, paneId, requestId, receiptText, identity, piAnchor, piReservation, piTemplate, lease.receiptKey); } catch {}
       }
       let statusAtRead = pending.current(paneId);
-      const receiptMark = agyAnchor ? pending.mark(paneId) : undefined;
-      let steeringPane = beforeEnter.pane;
+      // Always track Agy status events during steering even when pre-Enter receipt capture failed (#6667).
+      const receiptMark = beforeEnter.identity.agent === "agy" ? pending.mark(paneId) : undefined;
+      let steeringContext = beforeEnter;
+      // For Agy steering, run the live composer check AFTER writer.targetGuard.confirm() (Agy selection +
+      // foreground PID/birth) so it is the final async I/O before sync visit/status/ledger checks and Alt+M.
+      const steeringWriter = beforeEnter.identity.agent === "agy" && writer.kind === "ovis" && writer.targetGuard
+        ? {
+          ...writer,
+          targetGuard: {
+            ...writer.targetGuard,
+            confirm: async () => {
+              if (writer.targetGuard?.confirm && !await writer.targetGuard.confirm()) return false;
+              const live = await paneRead({ paneId, source: "detection", format: "text" }).then((read) => read.text, () => null);
+              return live !== null
+                && !maskedPrompt(live, lease.cols())
+                && !agentPickerWaits("agy", live)
+                && agySteeringPending(live, closeMention(text));
+            },
+          },
+        }
+        : writer;
       const steeringOutcome = await interruptCodexSteering(interruptWorkingCodex, closeMention(text), { agent: beforeEnter.identity.agent, working: beforeEnter.working, screen: beforeEnter.screen }, {
         read: async () => {
           const status = pending.current(paneId);
           const current = await pendingContext(owner, paneId, lease, identity, true);
-          // no key into a masked prompt that came up during the read's last process check
-          await noMaskedPrompt(paneId, lease.cols(), identity);
+          // Use the fresher screen from noMaskedPrompt so another client's draft typed between
+          // pendingContext and noMaskedPrompt prevents Alt+M (#6667).
+          const freshScreen = await noMaskedPrompt(paneId, lease.cols(), identity);
           statusAtRead = status;
-          steeringPane = current.pane;
-          return { agent: current.identity.agent, working: current.working, screen: current.screen };
+          steeringContext = current;
+          currentPane = current.pane;
+          return { agent: current.identity.agent, working: current.working, screen: freshScreen };
         },
         accepted: agyAnchor ? async () => {
           const sampled = agyAnchor.observedSize > agyAnchor.size;
-          const accepted = await agyDeliveryAccepted(steeringPane, agyAnchor, closeMention(sent));
+          const accepted = await agyDeliveryAccepted(steeringContext.pane, agyAnchor, closeMention(sent));
           authorizePending(owner, paneId, lease);
           if (agyVisit(paneId) !== agyAnchor.visit) throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
           if (sampled && agyAnchor.rejected) throw new Error("Agy receipt could not be verified");
           return accepted;
         } : undefined,
+        logUnchanged: agyAnchor ? () => agyLogStillAtProbe(agyAnchor) : undefined,
         restarting: () => committing(true, true),
         // herdr has no compare-and-send: the screen can change between this read and the write, so the
-        // write is refused when the lease, the deadline or the pane's status moved meanwhile
-        press: (key, fresh) => inputController.sendKeys(writer, paneId, [key], {
-          confirm: confirmCodex ?? confirmAgy,
+        // write is refused when the lease, the deadline, the screen draft, or the pane's status moved meanwhile
+        press: (key, fresh) => inputController.sendKeys(steeringWriter, paneId, [key], {
+          confirm: confirmCodex || confirmAgy ? async () => {
+            if (confirmCodex && !await confirmCodex()) return false;
+            if (confirmAgy && !await confirmAgy()) return false;
+            return true;
+          } : undefined,
           guard: () => allowed() && fresh() && pending.current(paneId) === statusAtRead
-            && (receiptMark === undefined || pending.mark(paneId) === receiptMark),
+            && (receiptMark === undefined || pending.mark(paneId) === receiptMark)
+            && (!agyAnchor || agyLogStillAtProbe(agyAnchor)),
         }),
       });
-      if (steeringOutcome === "unconfirmed") {
+      // Agy can finish while the pre-Enter snapshot is being captured. In that case
+      // steering never starts, so only a receipt for this Enter can confirm the send.
+      let unconfirmed = steeringOutcome === "unconfirmed";
+      if (agyTracked && !steeringContext.working) {
+        if (!agyAnchor) unconfirmed = true;
+        else if (!beforeEnter.working) {
+          const accepted = await agyDeliveryAccepted(beforeEnter.pane, agyAnchor, closeMention(sent));
+          unconfirmed = accepted !== true || !allowed() || agyVisit(paneId) !== agyAnchor.visit;
+        }
+      }
+      if (unconfirmed) {
         watch?.cancel();
         return { ok: false, code: "submit_changed", message: "Pending-message delivery could not be confirmed. Check the terminal before sending again.", keepTurnGate: true };
       }

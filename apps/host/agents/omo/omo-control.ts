@@ -47,27 +47,51 @@ export function omoControlSocket(pid: number, agentDir: string, proc = "/proc"):
 
 /**
  * Sends one request on `socket` and reads its answer: `unsent` when nothing reached OmO (no secret, no connection, or
- * `mayWrite`, asked once connected and right before the bytes go, said no), `unknown` when the request went and no
- * answer came within `timeoutMs` or the socket closed first.
+ * `confirm`/`mayWrite`, asked once connected and right before the bytes go, said no), `unknown` when the request went
+ * and no answer came within `timeoutMs` or the socket closed first.
  */
-export function omoControlCall(socket: string, request: Record<string, unknown>, mayWrite: () => boolean = () => true, timeoutMs = CONTROL_MS): Promise<Record<string, unknown> | "unsent" | "unknown"> {
+export function omoControlCall(
+  socket: string,
+  request: Record<string, unknown>,
+  mayWrite: () => boolean = () => true,
+  timeoutMs = CONTROL_MS,
+  confirm?: () => Promise<boolean>,
+): Promise<Record<string, unknown> | "unsent" | "unknown"> {
   let secret: Buffer;
   try { secret = readFileSync(`${socket}.secret`); } catch { return Promise.resolve("unsent"); }
   if (secret.length !== SECRET_BYTES) return Promise.resolve("unsent");
   const id = `ovis-${crypto.randomUUID()}`;
   return new Promise((resolve) => {
     let sent = false;
+    let settled = false;
     let buffered = "";
     const done = (answer: Record<string, unknown> | "unsent" | "unknown") => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
       client.destroy();
       resolve(answer);
     };
     const timer = setTimeout(() => done(sent ? "unknown" : "unsent"), Math.max(0, timeoutMs));
     const client = connect(socket, () => {
-      if (!mayWrite()) return done("unsent");
-      sent = true;
-      client.write(Buffer.concat([secret, Buffer.from(`${JSON.stringify({ ...request, id })}\n`)]));
+      const commit = () => {
+        if (settled || client.destroyed || !client.writable) return;
+        if (!mayWrite()) return done("unsent");
+        sent = true;
+        client.write(Buffer.concat([secret, Buffer.from(`${JSON.stringify({ ...request, id })}\n`)]));
+      };
+      if (!confirm) {
+        commit();
+        return;
+      }
+      void Promise.resolve().then(confirm).then(
+        (ok) => {
+          if (settled || client.destroyed || !client.writable) return;
+          if (!ok) return done("unsent");
+          commit();
+        },
+        () => done("unsent"),
+      );
     });
     client.setEncoding("utf8");
     client.on("data", (chunk: string) => {

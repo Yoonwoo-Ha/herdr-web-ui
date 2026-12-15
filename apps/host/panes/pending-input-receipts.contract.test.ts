@@ -1,5 +1,5 @@
 import { afterAll, afterEach, describe, expect, it, mock, spyOn } from "bun:test";
-import { appendFileSync, existsSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, watch, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { createServer } from "../index.ts";
 import * as herdrClient from "../herdr/client.ts";
@@ -8,6 +8,8 @@ import type { PendingMessage } from "../../../packages/protocol/protocol.ts";
 import * as processStart from "../platform/process-start.ts";
 import * as pendingInput from "./pending-input.ts";
 import { OmoStatus } from "../agents/common/line-status.ts";
+import { omoSessionFolder } from "../agents/omo/omo.ts";
+import * as processEnv from "../platform/process-env.ts";
 import { foregroundChoice } from "../agents/claude/claude-selection.ts";
 import * as piModule from "../agents/pi/pi.ts";
 import * as codexModule from "../agents/codex/codex.ts";
@@ -815,21 +817,36 @@ describe("connection-owned pending input", () => {
     } finally { upgraded.mockRestore(); }
   }, 30_000);
 
-  it("holds a message when OmO reports a different session on the same process (regression #540)", async () => {
-    const f = await setup("omo-session-changed");
-    let sessionId = "omo-first";
-    const session = spyOn(OmoStatus.prototype, "sessionOf").mockImplementation((paneId) => paneId === f.pane ? { cwd: root, sessionId } : null);
+  for (const changed of [true, false]) it(`${changed ? "holds" : "delivers"} a message when OmO reports ${changed ? "a different" : "the same"} session on the same process (${changed ? "regression" : "control"} #540)`, async () => {
+    const f = await setup(`omo-session-${changed ? "changed" : "kept"}`, "omo");
+    const pid = (await herdrClient.paneProcessInfo(f.pane))!.foreground_processes!.find((entry) => entry.name === "omo")!.pid;
+    const agentDir = join(root, `omo-agent-${pid}`);
+    const holders = join(agentDir, "sessions", omoSessionFolder(root), "session-holders");
+    mkdirSync(join(holders, "omo-first"), { recursive: true });
+    writeFileSync(join(holders, "omo-first", `${pid}.json`), JSON.stringify({ pid, cwd: root, processStartedAtMs: processStart.processStartedAt(pid) }));
+    const environ = processEnv.processEnviron;
+    const store = spyOn(processEnv, "processEnviron").mockImplementation((id) => id === pid ? [`OMO_CODING_AGENT_DIR=${agentDir}`] : environ(id));
+    // The display has not refreshed yet. Only the live holder can tell that /new changed the session.
+    const session = spyOn(OmoStatus.prototype, "sessionOf").mockImplementation((paneId) => paneId === f.pane ? { cwd: root, sessionId: "omo-first" } : null);
     try {
       const message = await f.queue(543, "for the first omo session");
-      sessionId = "omo-second";
+      expect(message.state).toBe("queued");
+      if (changed) renameSync(join(holders, "omo-first"), join(holders, "omo-second"));
       const settled = f.socket.event((frame) => frame.messages.some((entry) => entry.id === message.id && entry.state === "held")
         || frame.removed?.some((entry) => entry.id === message.id) === true);
       await f.state("idle");
-      expect((await settled).messages).toContainEqual(expect.objectContaining({
-        id: message.id, state: "held", error: expect.objectContaining({ code: "pending_target_changed" }),
-      }));
-      expect(f.bytes()).toBe("");
-    } finally { session.mockRestore(); }
+      const outcome = await settled;
+      if (changed) {
+        expect(outcome.messages).toContainEqual(expect.objectContaining({
+          id: message.id, state: "held", error: expect.objectContaining({ code: "pending_target_changed" }),
+        }));
+        expect(f.bytes()).toBe("");
+      } else {
+        expect(outcome.removed).toContainEqual({ id: message.id, outcome: "sent" });
+        await f.waitBytes("\r");
+        expect(f.bytes()).toBe(`${paste(message.text)}\r`);
+      }
+    } finally { session.mockRestore(); store.mockRestore(); }
   }, 30_000);
 
   for (const cleared of [true, false]) it(`${cleared ? "holds" : "delivers"} a message when a hookless Claude's PID record ${cleared ? "names another session after /clear" : "keeps its session"} (${cleared ? "regression" : "control"} #540)`, async () => {

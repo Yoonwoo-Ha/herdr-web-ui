@@ -70,13 +70,14 @@ export const codexCommands = {
   offers(paneId: string, name: string): boolean {
     return name === "plan" && servesCommands(paneId);
   },
-  async send({ pane, mayWrite }: { pane: HerdrPane; mayWrite: () => boolean }, route: CommandDataRoute): Promise<DataSent | null> {
+  async send({ pane, mayWrite, confirm }: { pane: HerdrPane; mayWrite: () => boolean; confirm?: (() => Promise<boolean>) | undefined }, route: CommandDataRoute): Promise<DataSent | null> {
     if (route.agent !== "codex") return null;
     const threadId = await shownThread(pane);
     if (threadId === null) return null;
     const at = Date.now();
-    const answer = await servedPlan(pane.pane_id, threadId, mayWrite);
+    const answer = await servedPlan(pane.pane_id, threadId, mayWrite, confirm);
     if (answer === "unsent") return null;
+    if (answer === "changed") throw targetChanged();
     if (answer === "unknown") throw new HerdrError("timeout", "Codex did not answer the command sent to its server; check the terminal before sending it again");
     return { at, ran: true };
   },
@@ -96,11 +97,11 @@ export const codexTakesAsData = (text: string, sent: string): boolean =>
  * (Connection.startTurn). Null allows typing when no thread was bound or the same thread takes no turn now.
  * A lost binding or an unconfirmed write must never fall back to the terminal.
  */
-export async function sendCodexTextAsData(pane: HerdrPane, text: string, mayWrite: () => boolean, clientId: string = crypto.randomUUID()): Promise<TextSent | null> {
+export async function sendCodexTextAsData(pane: HerdrPane, text: string, mayWrite: () => boolean, clientId: string = crypto.randomUUID(), confirm?: () => Promise<boolean>): Promise<TextSent | null> {
   const threadId = await shownThread(pane, "message");
   if (threadId === null) return null;
   const at = Date.now();
-  const answer = await servedTurn(pane.pane_id, threadId, text, clientId, mayWrite);
+  const answer = await servedTurn(pane.pane_id, threadId, text, clientId, mayWrite, confirm);
   if (answer === "unsent") return null;
   if (answer === "changed") throw targetChanged();
   if (answer === "unknown") throw new HerdrError("submit_changed", "The message went to Codex's server, which did not confirm it. Check the terminal before sending again.");

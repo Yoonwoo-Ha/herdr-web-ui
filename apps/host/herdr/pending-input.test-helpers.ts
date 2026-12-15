@@ -74,6 +74,17 @@ export class Socket {
   async disconnect() { await new Promise<void>((resolve) => { this.ws.addEventListener("close", () => resolve(), { once: true }); this.close(); }); }
 }
 
+// The Bun copy named bash takes a recorder script and log. Present just that program as
+// an interactive shell, keeping herdr's actual foreground group and PID on every read.
+export function shellRecorder(info: herdrClient.ProcessInfo | undefined, root: string) {
+  for (const entry of info?.foreground_processes ?? []) {
+    if (entry.argv?.[0] === join(root, "bash") && entry.argv[1] === join(root, "record.cjs")) {
+      entry.argv = [entry.argv[0]];
+    }
+  }
+  return info;
+}
+
 export function changeSession(path: string) {
   const record = JSON.parse(readFileSync(path, "utf8"));
   writeFileSync(path, JSON.stringify({ ...record, sessionId: crypto.randomUUID() }));
@@ -106,7 +117,7 @@ export async function pendingInputFixture() {
     paneSendKeys: async (...args: Parameters<typeof sendKeys>) => { herdrWrites.push(`keys ${args[0]}`); await holding("keys"); return sendKeys(...args); },
     paneProcessInfo: async (...args: Parameters<typeof processInfo>) => {
       if (failedPiIdentityLookups.has(args[0])) throw new Error("transient process lookup failure");
-      return processInfo(...args);
+      return shellRecorder(await processInfo(...args), root);
     },
   }));
   afterAll(async () => { await mock.module("./client.ts", () => originalHerdrClient); });
@@ -128,7 +139,7 @@ const out = process.argv[2];
 ${CLAUDE_RECORDER}
 if (process.env.CLAUDE_CONFIG_DIR === ${JSON.stringify(store)}) recordClaudeSession();
 process.stdin.setRawMode(true);process.stdin.resume();process.stdout.write("\\x1b[?2004h"+(process.argv[3]||"").replace(/\\\\x1b/g,"\\x1b"),()=>fs.writeFileSync(out,""));process.stdin.on("data",c=>fs.appendFileSync(out,JSON.stringify(c.toString("utf8"))+"\\n"));let shown="";setInterval(()=>{const next=fs.readFileSync(process.argv[4],"utf8");if(next!==shown){shown=next;process.stdout.write("\\x1b[2J\\x1b[H"+next);}},20);`);
-    for (const name of ["claude", "codex", "omp", "pi", "plain", "node"]) { copyFileSync(process.execPath, join(root, name)); chmodSync(join(root, name), 0o755); }
+    for (const name of ["claude", "codex", "omp", "omo", "pi", "plain", "bash", "node"]) { copyFileSync(process.execPath, join(root, name)); chmodSync(join(root, name), 0o755); }
     mkdirSync(join(root, "launcher"));
     writeFileSync(join(root, "launcher", "claude"), `const{spawn}=require("node:child_process");const[agent,recorder,log,screen,screenFile,replacementLog]=process.argv.slice(2);const run=(args,then)=>spawn(agent,[recorder,...args],{stdio:"inherit"}).on("exit",then);const second=()=>run([replacementLog,"SESSION2",screenFile],()=>process.exit(0));let replaced=false;const first=run([log,screen,screenFile],()=>{if(!replaced)second();});process.on("SIGUSR1",()=>{if(replaced)return;replaced=true;second().once("spawn",()=>first.kill("SIGKILL"));});`);
   });
@@ -190,8 +201,8 @@ process.stdin.setRawMode(true);process.stdin.resume();process.stdout.write("\\x1
       : `exec ${command}\n` });
     const deadline = Date.now() + 10_000;
     while (!existsSync(log)) { if (Date.now() > deadline) throw new Error("recorder did not start"); await Bun.sleep(25); }
-    // "plain" is a program herdr knows as no agent
-    if (agent !== "plain") {
+    // Neither an unknown program ("plain") nor an interactive shell is an agent.
+    if (agent !== "plain" && agent !== "bash") {
       if (agent === "pi" && piTranscript) {
         fakePiTranscripts.set(pane, piTranscript);
         await herdrRpc("pane.report_agent", { pane_id: pane, source: "manual", agent, state: "working" });

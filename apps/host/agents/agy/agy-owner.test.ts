@@ -1,5 +1,6 @@
 import { expect, it, spyOn } from "bun:test";
 import { Database } from "bun:sqlite";
+import * as fs from "node:fs";
 import { closeSync, mkdirSync, openSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
@@ -7,7 +8,8 @@ import * as herdr from "../../herdr/client.ts";
 import { paneConversation } from "../../panes/conversation.ts";
 import { forgetTranscriptState } from "../../panes/transcript-state.ts";
 import { holdForLife } from "../../platform/owner-guard.ts";
-import { resolveAgyStore } from "./agy-store.ts";
+import * as presence from "./agy-presence.ts";
+import { agyOwnsPane, agyStoreFromLocks, agyVisit, resolveAgyStore } from "./agy-store.ts";
 import { agySelection } from "../../panes/agy-selection.ts";
 
 const pane = {
@@ -25,6 +27,27 @@ function conversation(dir: string, n: number) {
   writeFileSync(lock, "");
   return { session, lock, path };
 }
+
+it("distinguishes Agy transcript inodes that round to the same number", () =>
+  withTempDir("agy-inodes-", async (dir) => {
+    const { lock, path } = conversation(dir, 1);
+    writeFileSync(path, "{}\n");
+    const { lstatSync } = fs;
+    let inode = 2n ** 53n;
+    const sample = spyOn(fs, "lstatSync").mockImplementation(((file: fs.PathLike, options?: fs.StatSyncOptions) => {
+      const stat = lstatSync(file, options);
+      if (file !== path || !stat) return stat;
+      return Object.assign(stat, { ino: options?.bigint ? inode : Number(inode) });
+    }) as typeof lstatSync);
+    try {
+      const first = agyStoreFromLocks([lock]);
+      inode++;
+      const second = agyStoreFromLocks([lock]);
+      expect(first?.ledgerIdentity).toBeString();
+      expect(second?.ledgerIdentity).toBeString();
+      expect(first?.ledgerIdentity).not.toBe(second?.ledgerIdentity);
+    } finally { sample.mockRestore(); }
+  }));
 
 it.skipIf(process.platform === "win32")("restarting one agy in the same directory leaves the other pane's chat alone", () =>
   withTempDir("agy-restart-", async (dir) => {
@@ -68,8 +91,16 @@ it.skipIf(process.platform === "win32")("restarting one agy in the same director
       expect(other).toBeString();
       expect(await chat("left")).toEqual({ kind: "text", text: "prompt 1" });
       expect(await chat("right")).toEqual({ kind: "text", text: "prompt 2" });
-      left.kill();
-      await left.exited;
+      const visit = agyVisit("left");
+      const unavailable = spyOn(presence, "processIdentity").mockReturnValue(null);
+      try {
+        expect(() => agyOwnsPane("left")).toThrow();
+        expect(agyVisit("left")).toBe(visit);
+        left.kill();
+        await left.exited;
+        expect(agyOwnsPane("left")).toBe(false);
+        expect(agyVisit("left")).not.toBe(visit);
+      } finally { unavailable.mockRestore(); }
       expect(await chat("right")).toEqual({ kind: "text", text: "prompt 2" });
       await start("left", 3);
       const replacement = await agySelection("left");

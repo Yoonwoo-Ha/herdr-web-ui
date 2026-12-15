@@ -119,7 +119,7 @@ describe("the recorded sinks", () => {
           order.length = 0;
           let matches = true;
           const writer: Writer = { kind: "ovis", source,
-            confirmForeground: async () => { order.push("foreground"); return matches; } };
+            targetGuard: { confirm: async () => { order.push("foreground"); return matches; } } };
           const confirm = async () => {
             order.push("owner");
             await Promise.resolve();
@@ -145,7 +145,7 @@ describe("the recorded sinks", () => {
 
   test.each(["text", "keys", "prompt"])("requires both the foreground and the agent check for %s", async method => {
     let foreground = true, owner = true;
-    const writer: Writer = { kind: "ovis", source: "composer", confirmForeground: async () => foreground };
+    const writer: Writer = { kind: "ovis", source: "composer", targetGuard: { confirm: async () => foreground } };
     const confirm = async () => owner;
     const results: boolean[] = [];
     const handoff = async (check?: () => Promise<boolean>) => {
@@ -164,6 +164,70 @@ describe("the recorded sinks", () => {
     else if (method === "keys") await inputController.sendKeys(writer, "p", ["Enter"], { confirm });
     else await inputController.promptAgent(writer, "p", "x", undefined, confirm);
     expect(results).toEqual([true, false, false]);
+  });
+
+  test.each(["text", "keys", "prompt"] as const)("re-checks targetGuard.stillCurrent after async foreground confirm for %s (#6671)", async method => {
+    let still = true;
+    const order: string[] = [];
+    const writer: Writer = {
+      kind: "ovis", source: "composer",
+      targetGuard: {
+        confirm: async () => {
+          order.push("confirm");
+          // Simulate a same-process thread switch occurring while foreground confirmation awaited I/O.
+          still = false;
+          return true;
+        },
+        stillCurrent: () => { order.push(`still:${still}`); return still; },
+      },
+    };
+    const results: boolean[] = [];
+    const handoff = async (check?: () => Promise<boolean>) => {
+      if (!check) throw new Error("a handoff lost its confirmation");
+      results.push(await check());
+    };
+    spyOn(herdr, "paneSendText").mockImplementation(async (...args) => handoff(args[4]));
+    spyOn(herdr, "paneSendKeys").mockImplementation(async (...args) => handoff(args[4]));
+    spyOn(herdr, "agentPrompt").mockImplementation(async (...args) => handoff(args[5]));
+    if (method === "text") await inputController.sendText(writer, "p", "x");
+    else if (method === "keys") await inputController.sendKeys(writer, "p", ["Enter"]);
+    else await inputController.promptAgent(writer, "p", "x");
+    expect(results).toEqual([false]);
+    expect(order).toEqual(["still:true", "confirm", "still:false"]);
+  });
+
+  test("refuses liveRequest synchronously when targetGuard.stillCurrent returns false", () => {
+    let still = true;
+    const writer: Writer = { kind: "ovis", source: "composer", targetGuard: { stillCurrent: () => still } };
+    expect(inputController.liveRequest("p", writer)).toBe(true);
+    still = false;
+    expect(inputController.liveRequest("p", writer)).toBe(false);
+  });
+
+  test.each(["text", "keys", "prompt"])("rechecks both guards at the %s write after confirmation", async method => {
+    let current = true;
+    let authorized = true;
+    const writer: Writer = {
+      kind: "ovis", source: "composer",
+      targetGuard: { confirm: async () => true, stillCurrent: () => current },
+    };
+    const guard = () => authorized;
+    const handoff = async (allowed?: () => boolean, confirm?: () => Promise<boolean>) => {
+      expect(await confirm?.()).toBe(true);
+      expect(allowed?.()).toBe(true);
+      current = false;
+      expect(allowed?.()).toBe(false);
+      current = true;
+      authorized = false;
+      expect(allowed?.()).toBe(false);
+    };
+    spyOn(herdr, "paneSendText").mockImplementation(async (...args) => handoff(args[3], args[4]));
+    spyOn(herdr, "paneSendKeys").mockImplementation(async (...args) => handoff(args[3], args[4]));
+    spyOn(herdr, "agentPrompt").mockImplementation(async (...args) => handoff(args[3], args[5]));
+    if (method === "text") await inputController.sendText(writer, "p", "x", { guard });
+    else if (method === "keys") await inputController.sendKeys(writer, "p", ["Enter"], { guard });
+    else await inputController.promptAgent(writer, "p", "x", guard);
+    expect(authorized).toBe(false);
   });
 
   test("hand herdr's client the pane and writer to record at the hand-over, never recording at the guard", async () => {

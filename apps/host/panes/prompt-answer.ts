@@ -683,7 +683,7 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
           }
           if (responder === "pi-question" || responder === "pi-confirm") {
             const dialog = parsePiDialog(screen, true);
-            return dialog?.id === parsed.id && (!onCursor || dialog.selectedIndex === cursor);
+            return dialog?.id === parsed.id && (!onCursor || dialog.selectedIndex === cursor) && promptTailIsActive(dialog, screen);
           }
           if (responder.startsWith("fallback")) {
             if (shown?.copilotAsk) return false;

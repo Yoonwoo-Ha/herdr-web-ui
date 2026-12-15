@@ -97,6 +97,14 @@ export function checkAgyDeliveryStart(anchor: AgyDeliveryAnchor): void {
   } catch { anchor.rejected = true; }
 }
 
+/** Synchronous pre-Alt+M check: withhold Alt+M if the ledger grew or changed after the last sampled probe (#6667). */
+export function agyLogStillAtProbe(anchor: AgyDeliveryAnchor): boolean {
+  try {
+    const now = lstatSync(anchor.store.path, { bigint: true });
+    return sameFile(anchor.file, now) && now.size === BigInt(anchor.observedSize);
+  } catch { return false; }
+}
+
 /** Match a single new completed input. While the append is in progress, neither acknowledge nor press Alt+M. */
 export async function agyDeliveryAccepted(pane: HerdrPane, anchor: AgyDeliveryAnchor, text: string): Promise<boolean | "retry"> {
   if (anchor.rejected) return false;

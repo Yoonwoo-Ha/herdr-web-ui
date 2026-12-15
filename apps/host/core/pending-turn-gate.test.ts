@@ -1173,14 +1173,18 @@ describe("a Codex whose own server tells its turns", () => {
     expect(d.rows()).toEqual(["Y queued"]);
     // and the queue takes nothing up: once Codex's server has read all it was sent, it was asked for X alone
     await d.codex.read();
-    expect(d.asked()).toEqual(["thread/loaded/list", "thread/loaded/list", "turn/start"]);
+    expect(d.asked()).toEqual(["thread/loaded/list", "thread/loaded/list", "thread/loaded/list", "turn/start"]);
     const second = d.takes("u2");
     d.codex.send(started("u1"));
     d.codex.send(status("idle"));
     d.codex.send(completed("u1"));
     expect((await second).input[0]!.text).toBe("Y");
-    // between X's turn and its end the queue took nothing up: it asked Codex's server once for X and once for Y
-    expect(d.asked()).toEqual(["thread/loaded/list", "thread/loaded/list", "turn/start", "thread/loaded/list", "turn/start"]);
+    // between X's turn and its end the queue took nothing up: it asked Codex's server only for X and then for Y
+    expect(d.asked()).toEqual([
+      "thread/loaded/list",
+      "thread/loaded/list", "thread/loaded/list", "turn/start",
+      "thread/loaded/list", "thread/loaded/list", "turn/start",
+    ]);
     await d.rowsBecome([]);
     expect(d.typed).toEqual([]);
   });

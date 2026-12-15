@@ -91,6 +91,25 @@ const submit = (target?: string, currentLifetime?: () => string, text = "hello")
 
 const prompted = (): boolean => calls.some((call) => call.method === "agent.prompt");
 
+it("withholds an immediate prompt when target confirmation outlasts the submit deadline", async () => {
+  pane = { agent: "codex", argv: ["codex"] };
+  screens.visible = "› Ask Codex to do anything\n";
+  const start = Date.now();
+  const clock = spyOn(Date, "now").mockReturnValue(start);
+  const send = createSubmitText({
+    options: {}, lastTyped: new Map(), attachments: new Map(), terminalAttach: async () => false,
+    SUBMIT_DEADLINE_MS: 1000, TYPED_SETTLE_MS: 0, DRAFT_CLEAR_WAIT_MS: 0, DRAFT_CLEAR_POLL_MS: 0, SUBMIT_DELAY_MS: 0,
+  });
+  try {
+    const confirm = async () => { clock.mockReturnValue(start + 1001); return true; };
+    const message = "/tmp/picture.png";
+    await expect(send("w:p1", message, message, start, false, undefined, {
+      writer: { kind: "ovis", source: "composer", targetGuard: { confirm } },
+    })).rejects.toMatchObject({ code: "submit_timeout" });
+    expect(prompted()).toBe(false);
+  } finally { clock.mockRestore(); }
+});
+
 it("only sends an immediate agy message while the same conversation is selected", async () => {
   pane = { agent: "agy", argv: ["agy"] };
   const owner = spyOn(agy, "agySelection").mockResolvedValueOnce("first").mockResolvedValue("second");

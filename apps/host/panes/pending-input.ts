@@ -8,6 +8,7 @@ export interface PendingIdentity {
   /** Undefined is unbound, null an unproven binding. A known selection never follows a new thread. */
   codexSelection?: string | null | undefined;
   agySelection?: string | undefined;
+  agyVisit?: string | undefined;
   readonly claudeSelection?: string | undefined;
   pendingTarget?: string | undefined;
   /** A later hold can replace the displayed error while the original launch remains unverified. */
@@ -42,6 +43,7 @@ export function samePendingIdentity(before: PendingIdentity, after: PendingIdent
   return before.agent === after.agent && before.terminalId === after.terminalId
     && (before.codexSelection === undefined || before.codexSelection === after.codexSelection)
     && (before.agySelection === undefined || before.agySelection === after.agySelection)
+    && (before.agyVisit === undefined || before.agyVisit === after.agyVisit)
     && before.claudeSelection === after.claudeSelection
     && !changed(before.session, after.session) && !changed(before.omoSession, after.omoSession)
     && !changed(before.claudeSession, after.claudeSession)

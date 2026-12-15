@@ -15,7 +15,7 @@ export function omoCommand(name: string, text: string): CommandDataRoute | null 
  * model's own level, which this does not (interactive-mode.js applyThinkingLevel at senpi 2026.11.19-5). Anything OmO
  * would refuse is typed, so it says why.
  */
-export async function sendOmoCommand({ mayWrite, omoSocket }: { mayWrite: () => boolean; omoSocket: () => Promise<string | null> }, route: CommandDataRoute): Promise<DataSent | null> {
+export async function sendOmoCommand({ mayWrite, omoSocket, confirm }: { mayWrite: () => boolean; omoSocket: () => Promise<string | null>; confirm?: (() => Promise<boolean>) | undefined }, route: CommandDataRoute): Promise<DataSent | null> {
   if (route.agent !== "omo") return null;
   const { level } = route;
   if (level === "off") return null;
@@ -29,8 +29,9 @@ export async function sendOmoCommand({ mayWrite, omoSocket }: { mayWrite: () => 
   // classifyReasoningCapability): those are typed, so OmO says why
   const graded = levels.filter((offered) => offered !== "off");
   if (!graded.includes(level) || (levels.includes("off") && graded.length < 2)) return null;
+  if (confirm && !await confirm()) return null;
   const at = Date.now();
-  const answer = await omoControlCall(socket, { type: "set_thinking_level", level, scope: "turn" }, mayWrite);
+  const answer = await omoControlCall(socket, { type: "set_thinking_level", level, scope: "turn" }, mayWrite, undefined, confirm);
   if (answer === "unsent") return null;
   if (answer === "unknown" || typeof answer["success"] !== "boolean") throw new HerdrError("timeout", "OmO did not answer the effort sent to its terminal; check the terminal before sending it again");
   return answer["success"] ? { at, ran: true } : null;

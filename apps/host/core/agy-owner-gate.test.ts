@@ -8,6 +8,7 @@ import * as selection from "../panes/agy-selection.ts";
 import { handlePromptRequest } from "../panes/prompt.ts";
 import { type Fixture, withOwner } from "./agy-owner-gate.fake.ts";
 import { FIRST_MESSAGE_OWNER } from "./pending.ts";
+import { captureSubmittedTarget, verifyAgyArrival } from "./target-guard.ts";
 
 async function readCard(f: Fixture) {
   f.pane.agent_status = "blocked";
@@ -62,6 +63,19 @@ async function switchOnConnect(f: Fixture, method: string, send: () => Promise<v
 const message = { type: "submit", id: 1, text: "for-A", payload: "for-A" } as const;
 
 describe.if(process.platform === "linux")("agy conversation ownership on one foreground PID", () => {
+  it("a delayed submission cannot release a newer Agy visit", () => withOwner(async f => {
+    const capture = () => captureSubmittedTarget(f.id, false, () => null, false);
+    const old = capture();
+    f.move("B");
+    expect(await selection.agySelection(f.id)).toBeString();
+    const current = capture();
+    expect(current.agyVisit).not.toBe(old.agyVisit);
+    expect(() => verifyAgyArrival(old, { agent: null }, true)).toThrow(HerdrError);
+    expect(capture()).toMatchObject({ agyOwned: true, agyVisit: current.agyVisit });
+    expect(() => verifyAgyArrival(current, { agent: null }, true)).toThrow(HerdrError);
+    expect(capture().agyOwned).toBe(false);
+  }));
+
   it("delivers the answer once when the same owner keeps the question open", () => withOwner(async f => {
     const first = await card(f);
     expect(await card(f)).toBe(first);

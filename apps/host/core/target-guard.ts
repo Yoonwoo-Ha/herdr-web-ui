@@ -1,0 +1,332 @@
+/**
+ * Unified target-identity capture and transport-boundary write guard for all Ovis Chat/pending
+ * write paths (immediate composer sends, queued sends, Send now / steering, held-copy resends).
+ *
+ * Every write path captures one immutable `SubmittedTarget` at frame arrival (before awaiting the
+ * pane's serialized lane or refreshing any roster/display tracker) and constructs its `Writer`
+ * through `createTargetWriter`, which attaches a single `WriteTargetGuard` enforced uniformly by
+ * `InputController` on every transport write (`sendText`, `sendKeys`, `promptAgent`, `liveRequest`).
+ */
+import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
+import { OVIS_CODEX_SOURCE } from "../../../packages/protocol/live-session.ts";
+import { agyOwnsPane, agyVisit, releaseAgyPane } from "../agents/agy/agy-store.ts";
+import { claudeGeneration, claudeWriteTarget, localClaude } from "../agents/claude/claude-selection.ts";
+import { codexDisagrees, confirmCodexMessage } from "../agents/codex/codex-send.ts";
+import { servedSelection, servesCommands } from "../approvals/codex.ts";
+import { HerdrError, type ProcessInfo } from "../herdr/client.ts";
+import { CONSOLE_HOSTS, startShellOf, windowsProgram } from "../herdr-core/core-wire-parts.ts";
+import { agySelection } from "../panes/agy-selection.ts";
+import type { PendingIdentity } from "../panes/pending-input.ts";
+import { plainPosixShell } from "../platform/shell-quote.ts";
+import * as windowsProcesses from "../platform/windows-processes.ts";
+import { ovisWriter, type OvisSource, type Writer, type WriteTargetGuard } from "../terminal/input-ledger.ts";
+import { checkPiTarget, piTarget, submittedPi } from "./pi-target.ts";
+
+export const TARGET_CHANGED_FAULT = {
+  code: "pending_target_changed",
+  message: "The pane's terminal or agent session changed; review the message before sending it again",
+} as const;
+
+/** Immutable target facts captured when a Chat submit frame arrives, before any async lane/roster wait. */
+export interface SubmittedTarget {
+  readonly paneId: string;
+  readonly agyVisit: string | undefined;
+  /** True only when an active Agy store owned the pane at frame arrival (never a stale null-store visit). */
+  readonly agyOwned: boolean;
+  readonly claudeGeneration: string | undefined;
+  /** Served Codex selection captured synchronously at frame arrival before awaiting the serialized lane (#6671). */
+  readonly codexSelection: string | null | undefined;
+  readonly codexServedAtArrival: boolean;
+  /** The OmO session shown on this pane at submit time, before any due tracker refresh can move it (#6647). */
+  readonly omoDisplayedSession: string | null;
+  readonly pi: ReturnType<typeof submittedPi> | undefined;
+}
+
+export function captureSubmittedTarget(
+  paneId: string,
+  typed: boolean,
+  omoSessionOf: (paneId: string) => { sessionId: string } | null | undefined,
+  withPi = !typed,
+): SubmittedTarget {
+  const agyOwned = !typed && agyOwnsPane(paneId);
+  const codexServed = !typed && (servedSelection(paneId) !== null || servesCommands(paneId));
+  return {
+    paneId,
+    agyOwned,
+    agyVisit: agyVisit(paneId),
+    claudeGeneration: typed ? undefined : claudeGeneration(paneId),
+    codexServedAtArrival: codexServed,
+    codexSelection: codexServed ? (servedSelection(paneId)?.selection ?? null) : undefined,
+    omoDisplayedSession: typed ? null : omoSessionOf(paneId)?.sessionId ?? null,
+    pi: withPi ? submittedPi(paneId) : undefined,
+  };
+}
+
+/**
+ * Verifies Agy visit continuity across arrival, transitional no-agent snapshots, and lane waits (#6651).
+ * Only an active Agy owner (`submitted.agyOwned`) blocks non-Agy identities; when a confirmed different
+ * foreground program has replaced Agy, active ownership is released so retries and subsequent Chat sends
+ * in the reused pane succeed cleanly.
+ */
+export function verifyAgyArrival(
+  submitted: SubmittedTarget,
+  identity: Pick<PendingIdentity, "agent">,
+  confirmedOtherForeground = false,
+): void {
+  const currentVisit = agyVisit(submitted.paneId);
+  if (submitted.agyOwned) {
+    if (identity.agent !== "agy") {
+      if (confirmedOtherForeground) releaseAgyPane(submitted.paneId, submitted.agyVisit);
+      throw new HerdrError(TARGET_CHANGED_FAULT.code, TARGET_CHANGED_FAULT.message);
+    }
+    if (currentVisit !== submitted.agyVisit) {
+      throw new HerdrError(TARGET_CHANGED_FAULT.code, TARGET_CHANGED_FAULT.message);
+    }
+    return;
+  }
+  if (identity.agent === "agy" && currentVisit !== submitted.agyVisit) {
+    throw new HerdrError(TARGET_CHANGED_FAULT.code, TARGET_CHANGED_FAULT.message);
+  }
+}
+
+/**
+ * Verifies Codex served-thread continuity from frame arrival across serialized lane waits (#6671).
+ * Prevents delayed image-path or slash-command submissions (which omit `expected_target`) from
+ * binding to a replacement thread B if Codex switched threads while the frame awaited the lane.
+ */
+export function verifyCodexArrival(
+  submitted: SubmittedTarget,
+  identity: Pick<PendingIdentity, "agent" | "codexSelection">,
+): void {
+  if (submitted.codexServedAtArrival) {
+    if (identity.agent !== "codex" || typeof submitted.codexSelection !== "string"
+      || identity.codexSelection !== submitted.codexSelection) {
+      throw new HerdrError(TARGET_CHANGED_FAULT.code, TARGET_CHANGED_FAULT.message);
+    }
+    return;
+  }
+  if (identity.agent === "codex" && typeof identity.codexSelection === "string") {
+    throw new HerdrError(TARGET_CHANGED_FAULT.code, TARGET_CHANGED_FAULT.message);
+  }
+}
+
+/**
+ * Verifies OmO arrival continuity across serialized lane waits.
+ * When an OmO session was displayed at frame arrival (`submitted.omoDisplayedSession !== null`),
+ * a replacement shell/agent (`identity.agent !== "omo"`) or a switched OmO session fails closed.
+ */
+export function verifyOmoArrival(
+  submitted: SubmittedTarget,
+  identity: Pick<PendingIdentity, "agent" | "omoSession">,
+  allowSameAgentHold = false,
+): void {
+  if (submitted.omoDisplayedSession === null) return;
+  if (identity.agent !== "omo") {
+    throw new HerdrError(TARGET_CHANGED_FAULT.code, TARGET_CHANGED_FAULT.message);
+  }
+  if (!allowSameAgentHold && identity.omoSession !== submitted.omoDisplayedSession) {
+    throw new HerdrError(TARGET_CHANGED_FAULT.code, TARGET_CHANGED_FAULT.message);
+  }
+}
+
+const WINDOWS_SHELL = /(?:^|[\\/])(?:pwsh|powershell|cmd)(?:\.exe)?$/iu;
+const EXTRA_INTERACTIVE_SHELL = /(?:^|\/)-?(?:tcsh|csh|nu|elvish|xonsh)$/u;
+const EXTRA_SHELL_FLAGS = new Set(["-l", "--login", "-i", "--interactive"]);
+const POSIX_SHELL_NAME = /^-?(?:sh|bash|dash|zsh|ksh|mksh|ash|fish|tcsh|csh|nu|elvish|xonsh)$/u;
+
+function plainInteractiveShell(argv: readonly string[]): boolean {
+  // Reuse herdr-core's `startShellOf` for Windows so default hc PowerShell panes
+  // (`powershell.exe -NoExit -Command "$global:__hc_prompt = $function:prompt; ..."`) are accepted
+  // while arbitrary `-Command` / `/c` invocations remain rejected.
+  if (plainPosixShell(argv) || startShellOf(argv, "win32") !== null) return true;
+  return EXTRA_INTERACTIVE_SHELL.test(argv[0] ?? "")
+    && argv.slice(1).every((arg) => EXTRA_SHELL_FLAGS.has(arg) || /^-[il]{2}$/u.test(arg));
+}
+
+/**
+ * When herdr reports no agent (`agent === null`), only a known interactive shell is an admissible
+ * non-agent Chat target. An unknown foreground process (such as bare `node`/`bun`/`python`) may be
+ * an unrecognized or starting agent and must fail closed instead of taking a generic paste + Enter (#6654).
+ */
+export function isKnownShellForeground(processes: ProcessInfo | undefined, pid: number | null | undefined): boolean {
+  if (pid == null) return false;
+  const entry = processes?.foreground_processes?.find((candidate) => candidate.pid === pid);
+  if (!entry) return false;
+  const argv = entry.argv ?? [];
+  if (argv.length > 0) return plainInteractiveShell(argv);
+  const name = entry.name?.trim() ?? "";
+  return POSIX_SHELL_NAME.test(name) || WINDOWS_SHELL.test(name);
+}
+
+/**
+ * On Windows, `hc` reports only the shell in `foreground_processes` even while a child program
+ * (an unrecognized or starting agent, REPL, or command) runs below it. Mirror `core-wire-answers.ts`'s
+ * `agent.start` check: read a fresh process table and refuse unless the table succeeds, the shell PID
+ * is present, and every descendant is a console host (`conhost.exe` / `OpenConsole.exe`).
+ */
+export async function windowsShellIdle(
+  shellPid: number | null | undefined,
+  processes?: ProcessInfo,
+  platform: NodeJS.Platform = process.platform,
+  processTable: () => Promise<windowsProcesses.ProcessRow[]> = () => windowsProcesses.windowsProcessTable(),
+): Promise<boolean> {
+  if (platform !== "win32") return true;
+  if (processes?.other_machine || shellPid == null) return false;
+  let rows: windowsProcesses.ProcessRow[];
+  try {
+    rows = await processTable();
+  } catch {
+    return false;
+  }
+  if (rows.length === 0 || !rows.some((row) => row.pid === shellPid)) return false;
+  return windowsProcesses.descendantProcesses(rows, shellPid)
+    .every((entry) => CONSOLE_HOSTS.has(windowsProgram(entry.argv[0] ?? "")));
+}
+
+export interface TargetWriterDeps {
+  readonly omoRequiresLivePin: (agent: string | null | undefined) => boolean;
+  readonly omoSessionOf: (paneId: string) => { sessionId: string } | null | undefined;
+  readonly verifyLiveOmoOwner: (paneId: string, pinned: PendingIdentity, pane?: HerdrPane) => Promise<boolean>;
+  readonly stillInFront: (paneId: string, current: number | null | undefined, pinned?: PendingIdentity | null, agentOnly?: boolean, pane?: HerdrPane) => Promise<void>;
+  readonly platform?: NodeJS.Platform | undefined;
+  readonly processTable?: (() => Promise<windowsProcesses.ProcessRow[]>) | undefined;
+}
+
+export interface TargetWriterOptions {
+  /** Verified pane (or live getter once `pendingContext` resolves) so OmO/Codex checks always have the pane's cwd and metadata. */
+  readonly pane?: HerdrPane | (() => HerdrPane | undefined) | undefined;
+  readonly agentOnly?: boolean | undefined;
+  readonly submittedAgyVisit?: string | undefined;
+  /** True for slash commands (`/resume <id>`, `/compact`, etc.) targeting a standalone non-served Codex pane. */
+  readonly standaloneCodexCommand?: boolean | undefined;
+}
+
+/**
+ * Whether `command` targets a standalone Codex pane that has no Ovis Codex server connection
+ * (`source !== "ovis:codex"`, no `servedSelection`, no `servesCommands`). Foreground PID/birth
+ * checks and refusal if an Ovis Codex server later attaches still apply.
+ */
+export function isStandaloneCodexCommand(pane: HerdrPane | undefined, command: unknown): boolean {
+  if (!pane || !command || pane.agent !== "codex") return false;
+  return pane.agent_session?.source !== OVIS_CODEX_SOURCE
+    && servedSelection(pane.pane_id) === null
+    && !servesCommands(pane.pane_id);
+}
+
+/**
+ * Builds a `Writer` whose `targetGuard` enforces ALL bound target invariants at the `InputController`
+ * transport boundary:
+ * - Synchronous `stillCurrent()` (checked before async confirm, AFTER async confirm, in sync guard, and in `liveRequest`):
+ *   Pi conflict, Codex `servedSelection`, Claude generation, Agy visit.
+ * - Asynchronous `confirm()` (checked on the connected transport after connect / `hc attach`):
+ *   Codex `confirmCodexMessage`, OmO `verifyLiveOmoOwner`, Agy `agySelection`, and foreground PID+birth (`stillInFront`).
+ *
+ * Centralizing these on `Writer` eliminates per-path bypasses (#6646, #6651, #6659, #6671).
+ */
+export function createTargetWriter(
+  source: OvisSource,
+  origin: string | undefined,
+  paneId: string,
+  identity: PendingIdentity | undefined,
+  deps: TargetWriterDeps,
+  options: TargetWriterOptions = {},
+): Writer {
+  const base = ovisWriter(source, origin);
+  if (!identity || base.kind !== "ovis") return base;
+
+  const claude = () => localClaude(identity.agent) ? claudeWriteTarget(paneId, identity.claudeSelection) : undefined;
+  const livePane = (): HerdrPane | undefined => typeof options.pane === "function" ? options.pane() : options.pane;
+
+  let failure: unknown;
+  const fail = (error: unknown): false => {
+    failure ??= error;
+    return false;
+  };
+  const targetChanged = () => new HerdrError(TARGET_CHANGED_FAULT.code, TARGET_CHANGED_FAULT.message);
+
+  const stillCurrent = (): boolean => {
+    if (identity.piConflict) return fail(targetChanged());
+    const pane = livePane();
+    if (identity.codexSelection !== undefined || identity.agent === "codex") {
+      const token = identity.codexSelection;
+      if (token === undefined || (options.standaloneCodexCommand && token === null)) {
+        if (servedSelection(paneId) !== null || servesCommands(paneId)) return fail(targetChanged());
+      } else {
+        if (!token) return fail(targetChanged());
+        const current = servedSelection(paneId);
+        if (current === null || current.selection !== token
+          || (pane !== undefined && codexDisagrees(pane, current.threadId))) {
+          return fail(targetChanged());
+        }
+      }
+    }
+    const claudeTarget = claude();
+    if (claudeTarget && !claudeTarget.current()) return fail(targetChanged());
+    const expectedAgyVisit = options.submittedAgyVisit ?? identity.agyVisit;
+    if (expectedAgyVisit !== undefined && agyVisit(paneId) !== expectedAgyVisit) {
+      return fail(targetChanged());
+    }
+    if (identity.agent === "omo" && !deps.omoRequiresLivePin(identity.agent) && identity.omoSession != null) {
+      if (deps.omoSessionOf(paneId)?.sessionId !== identity.omoSession) {
+        return fail(targetChanged());
+      }
+    }
+    return true;
+  };
+
+  const confirm = async (): Promise<boolean> => {
+    if (!stillCurrent()) return false;
+    const pane = livePane();
+    if (identity.codexSelection !== undefined || identity.agent === "codex") {
+      if (options.standaloneCodexCommand && identity.codexSelection === null) {
+        if (servedSelection(paneId) !== null || servesCommands(paneId)) return fail(targetChanged());
+      } else {
+        const proven = await confirmCodexMessage(paneId, identity).catch(() => false);
+        if (!proven) return fail(targetChanged());
+      }
+    }
+    if (deps.omoRequiresLivePin(identity.agent)) {
+      const proven = await deps.verifyLiveOmoOwner(paneId, identity, pane).catch(() => false);
+      if (!proven) return fail(targetChanged());
+    }
+    if (identity.agySelection !== undefined) {
+      const live = await agySelection(paneId).catch(() => null);
+      if (live !== identity.agySelection) return fail(targetChanged());
+    }
+    if (identity.requireProgram === true || identity.processPid != null) {
+      try {
+        await deps.stillInFront(paneId, identity.processPid, identity, options.agentOnly === true, pane);
+      } catch (error) {
+        if (identity.requireProgram && error instanceof HerdrError && error.code === TARGET_CHANGED_FAULT.code) {
+          identity.piConflict = true;
+        }
+        return fail(error);
+      }
+    }
+    if (identity.agent === null
+      && !await windowsShellIdle(identity.processPid, undefined, deps.platform, deps.processTable)) {
+      return fail(targetChanged());
+    }
+    // Keep Pi branch verification as the final asynchronous check after foreground PID lookup so a
+    // same-PID branch switch during `stillInFront` cannot commit paste or Enter into the wrong branch.
+    if (identity.agent === "pi") {
+      if (!identity.piSession) {
+        return fail(new HerdrError("input_not_ready", "Pi's session could not be confirmed; review the saved message before sending it"));
+      }
+      try {
+        checkPiTarget(identity.piSession, await piTarget(paneId));
+      } catch (error) {
+        return fail(error);
+      }
+    }
+    // Re-check synchronous invariants last, after every async I/O step (foreground lookup, hc attach, Pi branch).
+    return stillCurrent();
+  };
+
+  const targetGuard: WriteTargetGuard = {
+    confirm,
+    stillCurrent,
+    refusal: () => failure,
+  };
+  return { ...base, targetGuard };
+}
