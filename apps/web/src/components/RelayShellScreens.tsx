@@ -503,9 +503,9 @@ export function ReadyCheckpoint({ open, cancel, state, retry }: { readonly open:
   return (
     <div className="modal-scrim" onMouseDown={(event) => { if (event.target === event.currentTarget) cancel(); }}>
       <div ref={surface} className={`modal ${SHEET_CLASS}`} role="dialog" aria-modal="true" aria-labelledby={title} tabIndex={-1} data-add-pc-phase="ready">
-        <header className="modal-header"><h2 id={title} className="modal-title" role="status">{t("Ready")}</h2></header>
-        {state && <div className="modal-body"><p className={COPY_CLASS}>{t("{name} is ready to open on this device.", { name: state.name ?? t("this PC") })}</p><EnrollmentStatus state={state.enrollment} {...(retry ? { retry } : {})} /></div>}
-        <footer className="modal-footer"><button type="button" className="btn" onClick={cancel}>{t("Cancel")}</button><button type="button" className="btn btn-primary" onClick={open}>{t("Open PC")}</button></footer>
+        <header className="modal-header flex items-center gap-2 border-b border-border px-5 py-4"><h2 id={title} className="modal-title m-0 flex-1 text-lg font-semibold text-text-strong" role="status">{t("Ready")}</h2></header>
+        {state && <div className="modal-body min-h-0 flex-1 overflow-y-auto px-5 py-4"><p className={COPY_CLASS}>{t("{name} is ready to open on this device.", { name: state.name ?? t("this PC") })}</p><EnrollmentStatus state={state.enrollment} {...(retry ? { retry } : {})} /></div>}
+        <footer className="modal-footer flex justify-end gap-2 border-t border-border px-5 py-3 [&_.btn-primary]:min-w-[var(--btn-submit-min-w)]"><button type="button" className="btn" onClick={cancel}>{t("Cancel")}</button><button type="button" className="btn btn-primary" onClick={open}>{t("Open PC")}</button></footer>
       </div>
     </div>
   );

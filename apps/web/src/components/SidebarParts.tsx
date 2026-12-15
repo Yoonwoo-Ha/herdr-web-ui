@@ -3,7 +3,7 @@ import type { MouseEvent } from "react";
 import { Layers, ListChecks, TriangleAlert } from "lucide-react";
 import type { AgentStatus, PaneContext, PaneInfo, PlanSummary } from "../../../../packages/protocol/protocol.ts";
 import { paneTitle } from "../../../../packages/protocol/notify-policy.ts";
-import { knownStatus, STATUS_WORD } from "../lib/status.ts";
+import { knownStatus, STATUS_WORD, type KnownStatus } from "../lib/status.ts";
 import { StatusMark } from "./StatusMark.tsx";
 import { shortPathTitle, stripPaneChrome, tabTitle } from "../lib/paneName.ts";
 import { useT, type Translate } from "../lib/i18n.ts";
@@ -55,12 +55,36 @@ export function alertPaneTitle(pane: PaneInfo): string {
   return pane.label?.trim() || shortPathTitle(stripPaneChrome(paneTitle(pane), pane.agent, true)) || pane.pane_id;
 }
 
+const BADGE_COMPACT_COLOR: Record<KnownStatus, string> = {
+  idle: "text-text-dim",
+  working: "text-status-working",
+  blocked: "text-status-blocked",
+  failed: "text-status-blocked",
+  done: "text-status-done",
+  waiting: "text-status-working",
+  unknown: "text-text-dim",
+};
+
+const BADGE_PILL_BASE =
+  "inline-flex items-center gap-[var(--space-1)] h-[var(--chip-h)] px-[var(--space-2)] border [border-width:var(--hairline)] rounded-sm text-meta font-semibold [font-variant-numeric:var(--font-numeric)] tracking-[var(--tracking-caps)] uppercase whitespace-nowrap";
+
+const BADGE_PILL_TONE: Record<KnownStatus, string> = {
+  idle: "border-transparent text-text-dim bg-elevated",
+  working:
+    "border-transparent text-status-working bg-status-working-tint before:content-[''] before:w-[5px] before:h-[5px] before:rounded-pill before:bg-current before:[animation:badge-breathe_var(--dur-breathe)_steps(6)_infinite] motion-reduce:before:animate-none",
+  blocked: "border-transparent text-status-blocked bg-status-blocked-tint",
+  failed: "border-transparent text-status-blocked bg-status-blocked-tint",
+  done: "border-transparent text-status-done bg-status-done-tint",
+  waiting: "border-transparent text-status-working bg-status-working-tint",
+  unknown: "text-text-dim border-border border-dashed",
+};
+
 /** herdr could not bring this pane back after a restart (0.9.3+ `restore_error`): a warning in the status cell, its reason on hover. */
 export function RestoreErrorBadge({ reason }: { reason: string }) {
   const t = useT();
   const label = t("NOT RESTORED");
   return (
-    <span className="badge badge-restore-error sidebar-status" data-status="restore-error" role="img" aria-label={label} title={`${label} — ${reason}`}>
+    <span className="badge badge-restore-error sidebar-status inline-flex items-center" data-status="restore-error" role="img" aria-label={label} title={`${label} — ${reason}`}>
       <TriangleAlert aria-hidden="true" />
       <span className="visually-hidden">{label}</span>
     </span>
@@ -82,7 +106,7 @@ export function StatusBadge({ status, compact = false, detail = null, label: sai
   const description = said ?? (detail ? `${stateWords} — ${detail}` : stateWords);
   return (
     <span
-      className={`badge badge-${value}${compact ? " sidebar-status" : ""}`}
+      className={`badge badge-${value}${compact ? ` sidebar-status inline-flex items-center ${BADGE_COMPACT_COLOR[value]}` : ` ${BADGE_PILL_BASE} ${BADGE_PILL_TONE[value]}`}`}
       data-status={value}
       role={compact ? "img" : undefined}
       aria-label={compact ? description : undefined}

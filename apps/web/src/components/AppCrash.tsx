@@ -7,7 +7,8 @@ import { loadSettings } from "../lib/settings.ts";
 import { Button } from "./ui/Button.tsx";
 
 const CRASH_MAIN = "app-crash box-border flex items-center justify-center min-h-[var(--app-height,100dvh)] p-[var(--space-4)] bg-bg text-text";
-const CRASH_CARD = "app-crash-card error-state w-full max-w-[520px] m-0";
+const CRASH_CARD = "app-crash-card error-state w-full max-w-[520px] m-0 p-[var(--space-3)] border [border-width:var(--hairline)] border-status-blocked rounded-md bg-danger-tint";
+const ERROR_MSG = "error-message m-0 mb-[var(--space-3)] text-sm text-danger-text [overflow-wrap:anywhere]";
 
 export function crashDetails(error: unknown): string {
   const head = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
@@ -31,7 +32,7 @@ export function AppCrash({ error }: { error: unknown }) {
     <main className={CRASH_MAIN}>
       <div className={CRASH_CARD} role="alert">
         <h1 className="app-crash-title m-0 mb-[var(--space-2)] text-lg font-semibold text-danger-text">{t("Something went wrong")}</h1>
-        <p className="error-message">{t("The app hit an error and stopped drawing. Your terminals keep running in herdr.")}</p>
+        <p className={ERROR_MSG}>{t("The app hit an error and stopped drawing. Your terminals keep running in herdr.")}</p>
         <div className="app-crash-actions flex flex-wrap gap-[var(--space-2)]">
           <Button variant="primary" className="[@media(pointer:coarse)]:min-h-[var(--touch-target)]" onClick={() => window.location.reload()}>{t("Reload app")}</Button>
           <Button className="[@media(pointer:coarse)]:min-h-[var(--touch-target)]" onClick={() => void copyText(details, detailsRef.current).then(setCopied)}>{copied === true ? t("Copied") : t("Copy details")}</Button>
@@ -57,7 +58,7 @@ export function AppLoadFailed({ retry }: { retry: () => void }) {
   return (
     <main className={CRASH_MAIN}>
       <div className={CRASH_CARD} role="alert">
-        <p className="error-message">{t("Ovis could not load. Check your connection, then try again.")}</p>
+        <p className={ERROR_MSG}>{t("Ovis could not load. Check your connection, then try again.")}</p>
         <div className="app-crash-actions flex flex-wrap gap-[var(--space-2)]">
           <Button variant="primary" className="[@media(pointer:coarse)]:min-h-[var(--touch-target)]" onClick={retry}>{t("Try again")}</Button>
         </div>
@@ -72,8 +73,8 @@ export function RegionCrash({ message, retry, retryLabel, buttonRef, onShown }: 
   const t = useT();
   useEffect(() => { onShown?.(); }, [onShown]);
   return (
-    <div className="error-state" role="alert">
-      <p className="error-message">{message}</p>
+    <div className="error-state m-[var(--space-2)] p-[var(--space-3)] border [border-width:var(--hairline)] border-status-blocked rounded-md bg-danger-tint" role="alert">
+      <p className={ERROR_MSG}>{message}</p>
       <Button ref={buttonRef} className="[@media(pointer:coarse)]:min-h-[var(--touch-target)]" onClick={retry}>{retryLabel ?? t("Try again")}</Button>
     </div>
   );

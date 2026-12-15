@@ -58,7 +58,7 @@ export function OrbitLegend() {
         {t("Direct")}
       </span>
       <span className="relay-orbit-legend-item inline-flex items-center gap-1">
-        <span className="relay-orbit-legend-line is-relay w-4 h-0 border-t-2 border-dashed border-accent" aria-hidden="true" />
+        <span className="relay-orbit-legend-line is-relay w-4 h-0 border-0 border-t-2 border-dashed border-accent" aria-hidden="true" />
         {t("Relay")}
       </span>
       <span className="relay-orbit-legend-item inline-flex items-center gap-1">

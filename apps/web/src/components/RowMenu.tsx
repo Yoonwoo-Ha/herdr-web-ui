@@ -12,6 +12,7 @@ import { SHEET_QUERY, useSheetSwipe } from "../lib/sheets.ts";
 import { BACK_QUERY, useSheetHistory } from "../lib/sheetHistory.ts";
 import { typeAheadFocused } from "../lib/typeAhead.ts";
 import { cn } from "./ui/cn.ts";
+import { MENU_ITEM_HINT_CLS, MENU_ITEM_MAIN_CLS, menuItemClasses, menuSurfaceClasses } from "./ui/menuClasses.ts";
 
 export interface RowMenuItem {
   id: string;
@@ -354,17 +355,20 @@ export function RowMenu({ anchor, point, restoreFocusTo, title, subtitle, alert,
   const chosenValue = choice ? items.find((item) => item.checked)?.id ?? "" : undefined;
 
   const renderDesktopItem = (item: RowMenuItem): ReactNode => {
-    const itemClass = cn(
-      "menu-item focus-visible:bg-hover focus-visible:outline-[var(--ring)] focus-visible:outline-offset-[calc(var(--ring-offset)*-1)]",
-      item.danger && "is-danger",
-      item.disabled && "is-disabled cursor-default hover:bg-transparent hover:text-text-dim",
-      item.current ? "bg-hover font-[var(--fw-selected)] text-text-strong" : item.disabled ? "text-text-dim [&_svg]:text-text-dim" : item.danger ? "text-status-blocked [&_svg]:text-current" : "focus-visible:text-text-strong",
+    const itemClass = menuItemClasses(
+      cn(
+        "focus-visible:bg-hover focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[calc(var(--ring-offset)*-1)]",
+        item.danger && "is-danger",
+        item.disabled && "is-disabled cursor-default hover:bg-transparent hover:text-text-dim",
+        item.current ? "bg-hover font-[var(--fw-selected)] text-text-strong forced-colors:[border-inline-start-width:calc(2*var(--hairline))]" : item.disabled ? "bg-transparent text-text-dim [&_svg]:text-text-dim" : item.danger ? "bg-transparent text-status-blocked [&_svg]:text-current" : "bg-transparent text-text focus-visible:text-text-strong",
+      ),
+      { bg: "custom", color: "custom", hover: !item.disabled },
     );
     const body = (
       <>
         {item.glyph ?? <item.icon aria-hidden="true" />}
-        <span className={cn("menu-item-main", variant === "paths" && "max-w-[50%] flex-[0_1_auto]")}>{item.label}</span>
-        {item.hint && <span className={cn("menu-item-hint", variant === "paths" && "min-w-0 flex-[1_1_0] truncate text-right")}>{item.hint}</span>}
+        <span className={variant === "paths" ? "menu-item-main max-w-[50%] flex-[0_1_auto] min-w-0 truncate" : MENU_ITEM_MAIN_CLS}>{item.label}</span>
+        {item.hint && <span className={variant === "paths" ? "menu-item-hint min-w-0 flex-[1_1_0] truncate text-right text-xs [font-variant-numeric:var(--font-numeric)] text-text-dim" : MENU_ITEM_HINT_CLS}>{item.hint}</span>}
         {item.checked && <Check className="menu-item-check" aria-hidden="true" />}
       </>
     );
@@ -395,13 +399,13 @@ export function RowMenu({ anchor, point, restoreFocusTo, title, subtitle, alert,
             nativeButton
             closeOnClick={false}
             label={item.aside.label}
-            className="menu-item row-menu-aside focus-visible:bg-hover focus-visible:text-text-strong focus-visible:outline-[var(--ring)] focus-visible:outline-offset-[calc(var(--ring-offset)*-1)]"
+            className={menuItemClasses("row-menu-aside focus-visible:bg-hover focus-visible:text-text-strong focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[calc(var(--ring-offset)*-1)]")}
             aria-label={item.aside.label}
             title={item.aside.label}
             onClick={() => runAside(item.aside!)}
           >
             <item.aside.icon aria-hidden="true" />
-            <span className={cn("menu-item-main", variant === "paths" && "max-w-[50%] flex-[0_1_auto]")}>{item.aside.label}</span>
+            <span className={variant === "paths" ? "menu-item-main max-w-[50%] flex-[0_1_auto] min-w-0 truncate" : MENU_ITEM_MAIN_CLS}>{item.aside.label}</span>
           </Menu.Item>
         )}
       </Fragment>
@@ -444,10 +448,13 @@ export function RowMenu({ anchor, point, restoreFocusTo, title, subtitle, alert,
         >
           <Menu.Popup
             ref={setSurface}
-            className={cn(
-              "menu row-menu max-h-[var(--available-height,calc(100dvh-var(--space-4)))] min-w-[var(--menu-w-sm)] overflow-y-auto",
-              variant === "paths" ? "row-menu-paths max-w-[min(420px,calc(100vw-var(--space-4)))]" : "max-w-[min(var(--menu-w),calc(100vw-var(--space-4)))]",
-              overModal && "is-over-modal z-[calc(var(--z-modal)+3)]",
+            className={menuSurfaceClasses(
+              cn(
+                "row-menu max-h-[var(--available-height,calc(100dvh-var(--space-4)))] min-w-[var(--menu-w-sm)]",
+                variant === "paths" ? "row-menu-paths max-w-[min(420px,calc(100vw-var(--space-4)))]" : "max-w-[min(var(--menu-w),calc(100vw-var(--space-4)))]",
+                overModal && "is-over-modal z-[calc(var(--z-modal)+3)]",
+              ),
+              { overflow: "y-auto" },
             )}
             aria-label={title}
             aria-describedby={alert ? alertId : undefined}

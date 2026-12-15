@@ -759,7 +759,7 @@ export function WorkBlockView({ paneId, parts, work, memoryKey, duration, starte
           <span className="work-block-active-text min-w-0 overflow-hidden text-ellipsis">{activeStepText}</span>
         </span>}
         {live && !waiting && <ElapsedBadge startTs={startedAt} />}
-        {summary.length > 0 && <span className={`work-block-summary flex-[0_2_auto] min-w-0 overflow-hidden text-ellipsis whitespace-nowrap [font-variant-numeric:var(--font-numeric)]${hasActiveStep ? " [@media(max-width:480px)]:hidden" : ""}`}>· {summary}</span>}
+        {summary.length > 0 && <span className={`work-block-summary flex-[0_2_auto] min-w-0 overflow-hidden text-ellipsis whitespace-nowrap [font-variant-numeric:var(--font-numeric)] ${hasActiveStep ? "[@media(max-width:480px)]:hidden" : ""}`}>· {summary}</span>}
         {/* its own span: the counts before it are cut on a narrow screen, a failure never is */}
         {failed > 0 && <span className="work-block-failed flex-none whitespace-nowrap">· {t("{n} failed", { n: failed })}</span>}
       </button>

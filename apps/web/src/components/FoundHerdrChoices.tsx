@@ -33,7 +33,7 @@ export function FoundHerdrChoices({ sessions, ownOvis = [], error, busy, onChoos
   const herdrChoices = <HerdrSessionChoices sessions={sessions} busy={busy} onChoose={onChoose} />;
   return <div className={`machine-action${question ? " is-setup border-border" : " border-status-blocked"} mt-0 mr-3 mb-2 ml-[var(--machine-indent)] flex flex-col items-start gap-2 rounded-md border bg-elevated px-3 py-2 text-xs leading-[var(--lh-tight)]`} role="status">
     {reason !== null && <p className={`machine-action-text m-0 flex flex-col gap-[2px] text-text-dim [&_strong]:font-medium ${question ? "[&_strong]:text-text" : "[&_strong]:text-status-blocked"}`}><strong>{reason}</strong></p>}
-    {ownOvis.map((found, at) => <button key={found.socket_path} type="button" className={`btn machine-action-choice h-auto min-h-[var(--control-h)] max-w-full py-1 text-start whitespace-normal${question ? " btn-primary" : ""}`} disabled={busy} onClick={() => onChoose({ own_ovis: found.socket_path, herdr_socket: undefined, start_new_herdr: undefined })}>
+    {ownOvis.map((found, at) => <button key={found.socket_path} type="button" className={`btn machine-action-choice h-auto min-h-[var(--control-h)] max-w-full py-1 text-start whitespace-normal ${question ? "btn-primary" : ""}`} disabled={busy} onClick={() => onChoose({ own_ovis: found.socket_path, herdr_socket: undefined, start_new_herdr: undefined })}>
       {ownOvis.length > 1 && found.port ? t("Use Ovis on this PC (herdr-core) on port {port}", { port: found.port }) : t("Use Ovis on this PC (herdr-core)")}{nth(ownOvis, at, (a, b) => ownOvis.length > 1 && a.port === b.port)}
       {found.newer_than_app && ` ${t("(update this app first)")}`}
     </button>)}

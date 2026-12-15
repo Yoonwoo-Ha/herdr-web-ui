@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, Plus, QrCode } from "lucide-react";
+import { segmentedClasses } from "./ui/segmented.ts";
 
 import { useT, type Translate } from "../lib/i18n.ts";
 import { usePcWayWord, type PcWay } from "../lib/pcWay.ts";
@@ -548,7 +549,7 @@ export function MyPcs({ devices, accountPcs = null, knownPcs, accountUnread = fa
         <div className="my-pcs-find mb-3 flex flex-wrap gap-2">
           <input type="search" className="input my-pcs-search min-w-0 flex-auto" aria-label={t("Search PC names")} placeholder={t("Search PC names")} value={query} autoCapitalize="off" autoCorrect="off" spellCheck={false} onChange={(event) => setQuery(event.currentTarget.value)} />
           {wide && (
-            <div className="segmented my-pcs-chips flex-none" role="group" aria-label={t("Filter PCs")}>
+            <div className={segmentedClasses("my-pcs-chips flex-none")} role="group" aria-label={t("Filter PCs")}>
               {(["all", "on", "off"] as const).map((each) => <button key={each} type="button" aria-pressed={show === each} data-show={each} onClick={() => setShow(each)}>{label[each]}</button>)}
             </div>
           )}
@@ -755,12 +756,12 @@ export function AddPcTabs({ title, relay, way, onWay, away, notice, onBack, layo
   const label: Record<ConnectWay, string> = { relay: t("Ovis relay"), tailscale: "Tailscale", ssh: "SSH" };
   // in the pane on screen only; beside My PCs, why an open started there did not go is said there, on its own here
   const status = hidden ? null : <OpenStatus view="add" anyView={layout !== "side"} />;
-  const cardLayout = layout === "page" ? "" : ` connect-add-${layout} min-[1024px]:rounded-md min-[1024px]:border min-[1024px]:border-border min-[1024px]:bg-panel min-[1024px]:p-5${layout === "side" ? " min-[1024px]:[.connect-desk>&]:max-h-full min-[1024px]:[.connect-desk>&]:min-h-0 min-[1024px]:[.connect-desk>&]:overflow-y-auto" : ""}`;
+  const cardLayout = layout === "page" ? "" : ` connect-add-${layout} min-[1024px]:rounded-md min-[1024px]:border min-[1024px]:border-border min-[1024px]:bg-panel min-[1024px]:p-5 ${layout === "side" ? "min-[1024px]:[.connect-desk>&]:max-h-full min-[1024px]:[.connect-desk>&]:min-h-0 min-[1024px]:[.connect-desk>&]:overflow-y-auto" : ""}`;
   return (
-    <div className={`connect-add flex flex-col [&[hidden]]:hidden [&>.sheep-mascot]:mb-2 [&>.sheep-mascot]:self-center${cardLayout}`} data-view="add-pc" hidden={hidden || undefined}>
+    <div className={`connect-add flex flex-col [&[hidden]]:hidden [&>.sheep-mascot]:mb-2 [&>.sheep-mascot]:self-center ${cardLayout}`} data-view="add-pc" hidden={hidden || undefined}>
       <ConnectHead title={title} onBack={onBack} side={layout === "side"} focus={focus} />
       {notice}
-      <div className="segmented connect-start-tabs mb-5 flex self-stretch [&>button]:flex-1" role="group" aria-label={t("How to connect")}>
+      <div className={segmentedClasses("connect-start-tabs mb-5 self-stretch [&>button]:flex-1", { display: "flex" })} role="group" aria-label={t("How to connect")}>
         {CONNECT_WAYS.map((each) => <button key={each} type="button" aria-pressed={way === each} data-tab={each} onClick={() => onWay(each)}>{label[each]}</button>)}
       </div>
       {way !== "relay" && away}

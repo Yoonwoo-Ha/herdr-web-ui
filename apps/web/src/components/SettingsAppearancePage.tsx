@@ -150,7 +150,7 @@ function FontFamilyInput({ value, label, onCommit, placeholder = FONT_FAMILY_PLA
 
 function SidebarRowsPreview({ rows }: { rows: "one" | "two" }) {
   return (
-    <span className={`sidebar-rows-preview inline-flex flex-col gap-[var(--space-px-3)] w-[var(--control-h)] p-[var(--space-px-3)] border border-border rounded-sm bg-bg${rows === "two" ? " is-two" : ""}`}>
+    <span className={`sidebar-rows-preview inline-flex flex-col gap-[var(--space-px-3)] w-[var(--control-h)] p-[var(--space-px-3)] border border-border rounded-sm bg-bg ${rows === "two" ? "is-two" : ""}`}>
       {[0, 1].map((item) => (
         <span key={item} className="sidebar-rows-preview-item flex flex-col gap-[var(--space-half)]">
           <i className="block h-[var(--space-px-3)] rounded-pill bg-text-dim" />

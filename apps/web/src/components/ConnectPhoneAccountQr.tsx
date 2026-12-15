@@ -547,7 +547,7 @@ export function AccountQr({ relay, phone, active, signedIn, accountId = null, pr
         <button
           ref={showButton}
           type="button"
-          className="connect-qr-link self-start p-0 bg-transparent border-0 text-accent [font:inherit] text-sm cursor-pointer hover:enabled:underline"
+          className="connect-qr-link self-start p-0 bg-transparent border-0 text-accent text-sm cursor-pointer hover:enabled:underline"
           disabled={view.kind === "starting"}
           aria-busy={view.kind === "starting" || undefined}
           onClick={() => void show()}

@@ -233,12 +233,6 @@ button.composer-context[aria-expanded="true"]::after {
   .composer-action::before { transition: none; }
 }
 
-/* Menu close button clearance on first heading/row (G-025). */
-.composer-menu-list > .composer-menu-group:first-child > :first-child,
-.composer-menu-close + .composer-menu-group > :first-child {
-  padding-inline-end: calc(var(--control-h) + var(--space-1));
-}
-
 @media (pointer: fine) {
   .composer-attachment-remove::before {
     content: "";
@@ -248,17 +242,6 @@ button.composer-context[aria-expanded="true"]::after {
 }
 
 @media (pointer: coarse) {
-  .composer-menu-list > .composer-menu-group:first-child > .menu-heading:first-child {
-    display: flex;
-    align-items: center;
-    min-height: var(--touch-target);
-  }
-
-  .composer-menu-list > .composer-menu-group:first-child > :first-child,
-  .composer-menu-close + .composer-menu-group > :first-child {
-    padding-inline-end: calc(var(--touch-target) + var(--space-1));
-  }
-
   .composer-attachment-remove::after {
     content: "";
     position: absolute;

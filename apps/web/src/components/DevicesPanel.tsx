@@ -538,7 +538,7 @@ export function DevicesPanel({ accountList, onDevicePaired, auth, onPaired, onRe
     return [
       <li key={`${d.id}-older`} className="devices-row devices-older pl-4" data-older-of={d.id}>
         <button type="button" className="btn btn-ghost devices-older-toggle gap-1 pl-0 text-text-dim" aria-expanded={open} onClick={() => setOpenFolds((now) => { const next = new Set(now); if (!next.delete(d.id)) next.add(d.id); return next; })}>
-          <ChevronRight aria-hidden="true" className={`devices-older-chevron w-[var(--icon-size-md)] h-[var(--icon-size-md)] transition-transform duration-[var(--dur-fast)] ease-in-out${open ? " rotate-90" : ""}`} />
+          <ChevronRight aria-hidden="true" className={`devices-older-chevron w-[var(--icon-size-md)] h-[var(--icon-size-md)] transition-transform duration-[var(--dur-fast)] ease-in-out ${open ? "rotate-90" : ""}`} />
           {older.length === 1 ? t("1 older sign-in of this device") : t("{n} older sign-ins of this device", { n: older.length })}
         </button>
         {!guest && !watching && older.every(removable) && <button type="button" className="btn" onClick={() => { void accountRead().then(() => setPruning({ newest: d, older })); }}>{t("Remove older sign-ins")}</button>}

@@ -170,11 +170,11 @@ function HerdrPrefixKeys() {
       {status !== null && <p className="settings-item settings-description" role="status">{status}</p>}
       {on && read !== null && map !== null && <>
         <SettingsRow label={t("Prefix")}>
-          <span className="settings-keys inline-flex gap-1">{read.prefixes.map((prefix) => <kbd className="kbd" key={prefix}>{prefix}</kbd>)}</span>
+          <span className="settings-keys inline-flex gap-1">{read.prefixes.map((prefix) => <kbd className="kbd inline-flex items-center h-[var(--kbd-h)] px-[var(--space-1)] border [border-width:var(--hairline)] border-border-strong border-b-[length:var(--space-half)] rounded-sm bg-elevated text-text-dim font-mono text-meta leading-none" key={prefix}>{prefix}</kbd>)}</span>
         </SettingsRow>
         {rows.map((row) => (
           <SettingsRow key={row.label} label={t(row.label)}>
-            <span className="settings-keys inline-flex gap-1">{row.keys.map((key) => <kbd className="kbd" key={key}>{key}</kbd>)}</span>
+            <span className="settings-keys inline-flex gap-1">{row.keys.map((key) => <kbd className="kbd inline-flex items-center h-[var(--kbd-h)] px-[var(--space-1)] border [border-width:var(--hairline)] border-border-strong border-b-[length:var(--space-half)] rounded-sm bg-elevated text-text-dim font-mono text-meta leading-none" key={key}>{key}</kbd>)}</span>
           </SettingsRow>
         ))}
       </>}

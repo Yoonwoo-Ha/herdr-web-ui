@@ -20,6 +20,7 @@ async function checkLayout(): Promise<void> {
       "apps/web/src/components/RelayRenderedPage.tsx",
       "apps/web/src/components/ui/Dialog.tsx",
       "apps/web/src/components/ui/Menu.tsx",
+      "apps/web/src/components/ui/menuClasses.ts",
     ],
     legacyCssFiles: [
       "apps/web/src/styles.css",

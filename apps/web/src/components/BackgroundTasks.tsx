@@ -5,6 +5,7 @@ import "./BackgroundTasks.css";
 
 import { BackgroundAgentDetail } from "./BackgroundAgentDetail.tsx";
 import { cn } from "./ui/cn.ts";
+import { MENU_HEADING_CLS } from "./ui/menuClasses.ts";
 import { UiPopover, UiPopoverContent, UiPopoverTrigger } from "./ui/Popover.tsx";
 import { useMachineApi, useMachineId } from "../lib/machineContext.tsx";
 import { clockOffsetMs, endedSummary, formatElapsed, runGoing, spanMs } from "../lib/omoTasks.ts";
@@ -298,26 +299,26 @@ export function BackgroundTasks({ paneId, count, omo, subagents = false, plan = 
         aria-live="off"
         aria-label={planShown && tasksShown ? t("Plan and background tasks") : planShown ? t("Plan") : t("Background tasks")}
         className={cn(
-          "menu bg-tasks-menu [&.bg-tasks-menu]:shadow-menu static inset-auto p-1 whitespace-normal overflow-y-auto max-h-[max(var(--row-h),min(calc(var(--row-h)*9),var(--available-height,100dvh)))]",
+          "menu bg-tasks-menu flex flex-col [&.bg-tasks-menu]:shadow-menu static inset-auto p-1 whitespace-normal overflow-y-auto max-h-[max(var(--row-h),min(calc(var(--row-h)*9),var(--available-height,100dvh)))]",
           surfaceAnchor !== null ? "w-[var(--anchor-width)]" : "min-w-[var(--menu-w)]",
         )}
       >
         {planShown && <>
-          <div className="menu-heading">{t("Plan")}{plan && <span className="bg-plan-progress ml-2 font-normal tracking-normal normal-case">{t("{done} of {total} done", { done: plan.done, total: plan.total })}</span>}</div>
+          <div className={MENU_HEADING_CLS}>{t("Plan")}{plan && <span className="bg-plan-progress ml-2 font-normal tracking-normal normal-case">{t("{done} of {total} done", { done: plan.done, total: plan.total })}</span>}</div>
           {steps === undefined && !planFailed && <p className="bg-tasks-note">{t("Reading the plan…")}</p>}
           {steps === null && <p className="bg-tasks-note">{t("This session keeps no plan right now")}</p>}
           {planFailed && <p className="bg-tasks-note" role="status">{t("Couldn't read the plan. Trying again…")}</p>}
           {steps && steps.length > 0 && <ol className="bg-task-list">{planWaves(steps).flat().map(stepRow)}</ol>}
         </>}
-        {planShown && tasksShown && <div className="menu-heading bg-tasks-heading mt-1 border-t border-border">{t("Background tasks")}</div>}
+        {planShown && tasksShown && <div className={`${MENU_HEADING_CLS} bg-tasks-heading mt-1 border-t border-border`}>{t("Background tasks")}</div>}
         {tasksShown && <>
         {tasks === null && !failed && <p className="bg-tasks-note">{t("Loading…")}</p>}
         {failed && tasks === null && <p className="bg-tasks-note">{t("Couldn't load the background tasks")}</p>}
         {failed && tasks !== null && <p className="bg-tasks-note" role="status">{t("Couldn't refresh: this is the list as it last read")}</p>}
         {tasks !== null && tasks.length === 0 && runs.length === 0 && <p className="bg-tasks-note">{t("No background tasks to show yet")}</p>}
         {tasks !== null && !failed && count === 0 && running.length === 0 && goingRuns.length === 0 && summary.ended > 0 && <p className="bg-tasks-note">{t("Nothing running right now")}</p>}
-        {goingRuns.length > 0 && <><div className="menu-heading">{t("Workflows")}</div><ul className="bg-task-list">{goingRuns.map(runView)}</ul></>}
-        {running.length > 0 && <><div className="menu-heading">{t("Running")}</div><ul className="bg-task-list">{running.map(row)}</ul></>}
+        {goingRuns.length > 0 && <><div className={MENU_HEADING_CLS}>{t("Workflows")}</div><ul className="bg-task-list">{goingRuns.map(runView)}</ul></>}
+        {running.length > 0 && <><div className={MENU_HEADING_CLS}>{t("Running")}</div><ul className="bg-task-list">{running.map(row)}</ul></>}
         {running.length > 0 && moreRunning > 0 && <p className="bg-tasks-note">{t("{n} more running", { n: moreRunning })}</p>}
         {summary.ended > 0 && <>
           <button

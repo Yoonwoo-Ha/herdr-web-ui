@@ -302,7 +302,7 @@ export function WorktreeDialog({ mode, workspace, machineName, onClose, onOpened
                 <li key={entry.path}>
                   <button
                     type="button"
-                    className="worktree-row flex min-h-[var(--row-h)] w-full cursor-pointer touch-manipulation items-center gap-3 rounded-md border border-border bg-transparent px-3 py-2 text-left font-[inherit] text-text hover:enabled:bg-hover hover:enabled:text-text-strong focus-visible:bg-hover focus-visible:text-text-strong focus-visible:outline-[var(--ring)] focus-visible:outline-offset-[var(--ring-offset)] disabled:cursor-default disabled:opacity-60"
+                    className="worktree-row flex min-h-[var(--row-h)] w-full cursor-pointer touch-manipulation items-center gap-3 rounded-md border border-border bg-transparent px-3 py-2 text-left font-[inherit] text-text hover:enabled:bg-hover hover:enabled:text-text-strong focus-visible:bg-hover focus-visible:text-text-strong focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)] disabled:cursor-default disabled:opacity-60"
                     title={pathTitle}
                     disabled={pending !== null || entry.is_prunable}
                     onClick={() => open(entry)}
@@ -312,7 +312,7 @@ export function WorktreeDialog({ mode, workspace, machineName, onClose, onOpened
                       <span className={cn("worktree-branch truncate text-sm font-medium text-text-strong", entry.branch !== null && "is-literal font-mono")} title={branchText}>{branchText}</span>
                       <span className="worktree-path truncate text-left font-mono text-xs text-text-dim [direction:rtl]" title={pathTitle}><span dir="ltr">{displayPath}</span></span>
                     </span>
-                    {entry.open_workspace_id ? <span className="pill flex-none text-xs">{t("Already open")}</span> : entry.is_prunable && <span className="pill flex-none text-xs">{t("Checkout missing")}</span>}
+                    {entry.open_workspace_id ? <span className="pill inline-flex flex-none items-center h-[var(--chip-h)] px-[var(--space-2)] border [border-width:var(--hairline)] border-border rounded-pill font-mono text-xs [font-variant-numeric:var(--font-numeric)] text-text-dim whitespace-nowrap">{t("Already open")}</span> : entry.is_prunable && <span className="pill inline-flex flex-none items-center h-[var(--chip-h)] px-[var(--space-2)] border [border-width:var(--hairline)] border-border rounded-pill font-mono text-xs [font-variant-numeric:var(--font-numeric)] text-text-dim whitespace-nowrap">{t("Checkout missing")}</span>}
                   </button>
                 </li>
               );

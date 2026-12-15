@@ -25,7 +25,7 @@ export function renderMenuButton({
 }
 
 const ITEM_CLASS =
-  "menu-item flex items-center gap-2 flex-none min-h-[var(--control-h)] px-2 py-1 bg-transparent border-0 rounded-md text-text text-sm text-left cursor-pointer hover:bg-hover hover:text-text-strong active:bg-hover active:text-text-strong data-[highlighted]:bg-hover data-[highlighted]:text-text-strong aria-selected:bg-hover aria-selected:text-text-strong aria-selected:font-semibold aria-disabled:opacity-55 aria-disabled:cursor-default";
+  "menu-item flex items-center gap-2 flex-none min-h-[var(--control-h)] px-2 py-1 bg-transparent border-0 rounded-md text-text text-sm text-left cursor-pointer [&_svg]:w-[var(--icon-size-md)] [&_svg]:h-[var(--icon-size-md)] [&_svg]:flex-none [&_svg]:text-text-dim [&_.ovis-mark]:w-[var(--icon-size-md)] [&_.ovis-mark]:h-[var(--icon-size-md)] [&_.ovis-mark]:flex-none hover:bg-hover hover:text-text-strong active:bg-hover active:text-text-strong [@media(hover:none)_and_(pointer:coarse)]:active:opacity-100 data-[highlighted]:bg-hover data-[highlighted]:text-text-strong aria-selected:bg-hover aria-selected:text-text-strong aria-selected:font-semibold aria-disabled:opacity-55 aria-disabled:cursor-default";
 
 export type UiMenuProps = Menu.Root.Props;
 
@@ -218,7 +218,7 @@ export function UiMenuGroupLabel({ className, ...props }: UiMenuGroupLabelProps)
   return (
     <Menu.GroupLabel
       className={cn(
-        "menu-heading px-2 pt-2 pb-1 text-xs font-semibold uppercase tracking-[var(--tracking-caps)] text-text-dim",
+        "menu-heading px-2 pt-2 pb-1 text-meta font-semibold leading-[1.35] uppercase tracking-[var(--tracking-caps)] text-text-dim",
         className,
       )}
       {...props}

@@ -8,6 +8,8 @@ import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, use
 import { Check, ChevronDown, LoaderCircle, RotateCw, Search, TriangleAlert } from "lucide-react";
 
 import "./ComposerModel.css";
+import { MENU_ITEM_MAIN_CLS, menuItemClasses } from "./ui/menuClasses.ts";
+import { segmentedClasses } from "./ui/segmented.ts";
 
 import type { ConversationMetadata } from "../../../../packages/protocol/protocol.ts";
 import type { PaneModelChoice, PaneModelState, PaneModelVia } from "../../../../packages/protocol/pane-model.ts";
@@ -336,8 +338,10 @@ function isAnchorHidden(anchor: HTMLElement, clips: readonly { readonly parent: 
   return left >= right || top >= bottom;
 }
 
-const MODEL_ROW_CLASS =
-  "menu-item min-h-[var(--model-row)] text-md leading-[var(--lh-tight)] focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-inset-offset)] focus-visible:bg-hover focus-visible:text-text-strong aria-checked:bg-hover aria-checked:text-text-strong aria-checked:[font-weight:var(--fw-selected)]";
+const MODEL_ROW_CLASS = menuItemClasses(
+  "min-h-[var(--model-row)] text-md leading-[var(--lh-tight)] focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-inset-offset)] focus-visible:bg-hover focus-visible:text-text-strong aria-checked:bg-hover aria-checked:text-text-strong aria-checked:[font-weight:var(--fw-selected)]",
+  { minHeight: "custom", text: "custom" },
+);
 const MODEL_ROWS_CLASS = "composer-model-rows flex-[0_1_auto] min-h-0 m-0 py-[var(--model-pad)] overflow-y-auto overscroll-contain [scrollbar-width:thin]";
 const MODEL_LONG_CLASS = "h-[var(--model-box)] min-h-[min(calc(var(--model-pitch)*1.5-var(--space-half)/2+var(--model-pad)),var(--model-box))]";
 const NOTE_ROW_CLASS =
@@ -560,7 +564,7 @@ function ModelMenu({ anchor, agent, state, trouble, refused, onChange, onClose, 
         title={choice.default ? `${choice.label} · ${t("Default")}` : choice.label}
         onClick={() => pick("effort", choice)}
       >
-        <span className={cn("menu-item-main block first-letter:uppercase", choice.default && "underline decoration-dotted [text-underline-offset:0.25em]")}>{choice.label}</span>
+        <span className={cn("menu-item-main block flex-auto min-w-0 truncate first-letter:uppercase", choice.default && "underline decoration-dotted [text-underline-offset:0.25em]")}>{choice.label}</span>
         {/* the level the agent starts its model on: a dot under the word, and read */}
         {choice.default && <span className="composer-model-default visually-hidden">{t("Default")}</span>}
       </button>
@@ -580,7 +584,7 @@ function ModelMenu({ anchor, agent, state, trouble, refused, onChange, onClose, 
           </p>
           {trouble.kind === "unread" && (
             <button type="button" className={cn(MODEL_ROW_CLASS, "composer-model-retry mt-0 mx-[var(--model-pad)] mb-[var(--model-pad)]")} onClick={() => { onClose(); onRetry(); }}>
-              <RotateCw aria-hidden="true" /><span className="menu-item-main">{t("Try again")}</span>
+              <RotateCw aria-hidden="true" /><span className={MENU_ITEM_MAIN_CLS}>{t("Try again")}</span>
             </button>
           )}
         </div>
@@ -617,7 +621,7 @@ function ModelMenu({ anchor, agent, state, trouble, refused, onChange, onClose, 
       {efforts.length > 0 && (
         <div className={cn("composer-model-efforts flex flex-none flex-col gap-[var(--space-1-5)] pt-[var(--space-2)] pb-[var(--space-2-5)]", sheet ? "px-0" : "px-[var(--space-3)]", offered.length > 0 && "[border-top:var(--hairline)_solid_var(--border)]")}>
           <span id={`${id}-effort`} className="composer-model-head text-text-dim text-xs leading-[var(--lh-tight)]">{t("Reasoning")}</span>
-          <div className="segmented composer-model-levels flex flex-wrap" role="menu" aria-labelledby={`${id}-effort`}>{levelRows}</div>
+          <div className={segmentedClasses("composer-model-levels flex-wrap", { display: "flex" })} role="menu" aria-labelledby={`${id}-effort`}>{levelRows}</div>
         </div>
       )}
       {state?.via === "claude" && <p className={cn("composer-model-foot flex-none m-0 py-[var(--space-2)] [border-top:var(--hairline)_solid_var(--border)] text-text-dim text-xs leading-[var(--lh-base)]", sheet ? "px-0" : "px-[var(--space-3)]")}>{t("Claude Code may also keep what you pick as its default for new sessions.")}</p>}

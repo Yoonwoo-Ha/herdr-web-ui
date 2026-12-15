@@ -8,6 +8,7 @@ import { useT } from "../lib/i18n.ts";
 import { focusInOtherModal } from "../lib/useFocusTrap.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { cn } from "./ui/cn.ts";
+import { segmentedClasses } from "./ui/segmented.ts";
 import { UiSwitch } from "./ui/Switch.tsx";
 
 import "./SettingsControls.css";
@@ -474,7 +475,7 @@ export function Segmented<T extends string>({ label, value, options, onChange, d
     return () => observer.disconnect();
   }, [labels]);
   return (
-    <div ref={track} className="segmented settings-segmented" role="group" aria-label={label} aria-describedby={sentence} style={{ "--segmented-count": options.length } as CSSProperties}>
+    <div ref={track} className={segmentedClasses("settings-segmented [@media(max-width:640px)]:[.settings-row.is-wide>&]:flex [@media(max-width:640px)]:[.settings-row.is-wide>&]:flex-wrap [@media(max-width:640px)]:[.settings-row.is-wide>&]:gap-y-[var(--segmented-row-gap,var(--space-2))] [@media(max-width:640px)]:[.settings-row.is-wide>&>button]:px-[var(--space-1)]", { surface: "input", shadow: "thumb" })} role="group" aria-label={label} aria-describedby={sentence} style={{ "--segmented-count": options.length } as CSSProperties}>
       {options.map((option) => (
         <button key={option.value} type="button" aria-pressed={value === option.value} aria-label={option.name} disabled={disabled} onClick={() => onChange(option.value)}><span data-label={option.label}>{option.label}</span></button>
       ))}

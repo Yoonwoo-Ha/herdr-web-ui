@@ -1,4 +1,5 @@
 import { RosterContext, useRosterMachines } from "./lib/rosterStore.ts";
+import { cn } from "./components/ui/cn.ts";
 import { PagePcs } from "./components/PagePcs.tsx";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Bell, CircleHelp, FolderOpen, Link, PanelsTopLeft, Search, TextSearch } from "lucide-react";
@@ -766,7 +767,7 @@ export function App() {
     <RosterActivity listed={machines} shown={sidebarMachines} selectedMachineId={selectedMachineId} selectedPaneId={selectedPaneId}
       presentedPaneId={presentedPaneId} panePresence={panePresence}
       onOpen={(machineId, paneId) => { if (fapOpenRef.current) closeFapSurface(); selectTarget(machineId, paneId); }}>
-    <MachineSessionsProvider sessions={machineSessions} machineIds={machines.map((machine) => machine.id)}><MachineContext.Provider value={selectedMachineId}><AppLayoutContext.Provider value={appLayout}><div className={`app${sidebarCollapsed ? " sidebar-collapsed" : ""}${glassHeader ? " has-glass-header" : ""}`} style={sidebarWidth === null && filePanelWidth === null ? undefined : {
+    <MachineSessionsProvider sessions={machineSessions} machineIds={machines.map((machine) => machine.id)}><MachineContext.Provider value={selectedMachineId}><AppLayoutContext.Provider value={appLayout}><div className={cn("app [--file-panel-shown-w:min(max(320px,min(var(--file-panel-user-w,min(42vw,560px)),60vw)),calc(100vw-var(--sidebar-shown-w)-320px))] flex flex-col h-[var(--app-height,100dvh)]", sidebarCollapsed ? "sidebar-collapsed [--sidebar-shown-w:0px]" : "[--sidebar-shown-w:min(var(--sidebar-user-w,var(--sidebar-w)),50vw)]", glassHeader && "has-glass-header [@media(max-width:768px)]:[--header-over:calc(var(--header-h)+env(safe-area-inset-top,0px))] [:root[data-fold-cover][data-fold-rail]_&]:[--header-over:0px]")} style={sidebarWidth === null && filePanelWidth === null ? undefined : {
       ...(sidebarWidth === null ? {} : { "--sidebar-user-w": `${sidebarWidth}px` }),
       ...(filePanelWidth === null ? {} : { "--file-panel-user-w": `${filePanelWidth}px` }),
     } as CSSProperties}>
@@ -790,7 +791,7 @@ export function App() {
         fapAvailable={fapActivated} fapOpen={fapOpen} onToggleFap={toggleFapSurface} />
 
       <PanePressContext.Provider value={pressPane}>
-      <div className="app-body">
+      <div className="app-body flex flex-auto min-h-0">
         {wideScreen && sidebarCollapsed && (
           <SidebarRail
             machines={sidebarMachines}
@@ -804,10 +805,10 @@ export function App() {
             onSettings={() => setSettingsOpen(true)}
           />
         )}
-        <aside id="workspace-drawer" className={`sidebar${drawerOpen ? " is-open" : ""}${sidebarPeeking ? " is-peek" : ""}`} role={drawerModal ? "dialog" : undefined} aria-modal={drawerModal ? true : undefined} tabIndex={drawerModal ? -1 : undefined} aria-label={drawerModal ? t("Workspace list") : undefined}
+        <aside id="workspace-drawer" className={cn("sidebar relative flex flex-col w-[var(--sidebar-shown-w)] flex-[0_0_var(--sidebar-shown-w)] min-h-0 bg-nav border-r [border-right-width:var(--hairline)] border-[var(--divider)] pl-[env(safe-area-inset-left,0px)] [:root[data-fold-rail=left]_&]:pl-0 [&>.sidebar-shell]:bg-nav [@media(max-width:768px)]:fixed [@media(max-width:768px)]:top-[calc(var(--header-h)+env(safe-area-inset-top,0px))] [:root[data-fold-cover][data-fold-rail]_&]:top-[calc(var(--fold-cover-bar-h)+env(safe-area-inset-top,0px))] [@media(max-width:768px)]:bottom-0 [@media(max-width:768px)]:left-0 [@media(max-width:768px)]:z-[var(--z-drawer)] [@media(max-width:768px)]:w-[min(80vw,calc(var(--sidebar-w)-var(--space-5)))] [@media(max-width:768px)]:touch-pan-y [@media(max-width:768px)]:shadow-drawer [@media(max-width:768px)]:[&[role=dialog]:focus]:outline-none", drawerOpen ? "is-open [@media(max-width:768px)]:[transform:translateX(0)] [@media(max-width:768px)]:visible [@media(max-width:768px)]:motion-safe:[transition:transform_var(--dur-base)_var(--ease-out),visibility_0s_linear_0s]" : "[@media(max-width:768px)]:[transform:translateX(-100%)] [@media(max-width:768px)]:invisible [@media(max-width:768px)]:motion-safe:[transition:transform_var(--dur-base)_var(--ease-out),visibility_0s_linear_var(--dur-base)]", sidebarCollapsed && !sidebarPeeking && "[@media(min-width:769px)]:hidden", sidebarPeeking && "is-peek [@media(min-width:769px)]:flex [@media(min-width:769px)]:fixed [@media(min-width:769px)]:top-[calc(var(--header-h)+env(safe-area-inset-top,0px))] [@media(min-width:769px)]:bottom-0 [@media(min-width:769px)]:left-0 [@media(min-width:769px)]:z-[var(--z-drawer)] [@media(min-width:769px)]:w-[min(var(--sidebar-user-w,var(--sidebar-w)),50vw)] [@media(min-width:769px)]:shadow-drawer")} role={drawerModal ? "dialog" : undefined} aria-modal={drawerModal ? true : undefined} tabIndex={drawerModal ? -1 : undefined} aria-label={drawerModal ? t("Workspace list") : undefined}
           aria-owns={drawerModal ? "drawer-toggle" : undefined} ref={drawerRef} {...peekSidebarHandlers} onPointerOver={preloadSidebarSettings} onFocus={preloadSidebarSettings}>
-          {drawerHead && <button type="button" className="visually-hidden drawer-close" aria-controls="workspace-drawer" aria-expanded="true" onClick={() => setDrawerOpen(false)}>{t("Close workspace list")}</button>}
-          {listError && <div className="error-state" role="alert"><p>{listError}</p><button className="btn" onClick={() => void load()}>{t("Retry")}</button></div>}
+          {drawerHead && <button type="button" className="visually-hidden drawer-close focus-visible:static focus-visible:flex focus-visible:items-center focus-visible:w-auto focus-visible:h-[var(--control-h)] focus-visible:mt-[var(--space-2)] focus-visible:mx-[var(--space-3)] focus-visible:mb-0 focus-visible:px-[var(--space-3)] focus-visible:overflow-visible focus-visible:[clip:auto] focus-visible:bg-elevated focus-visible:border focus-visible:[border-width:var(--hairline)] focus-visible:border-border focus-visible:rounded-md focus-visible:text-text-strong" aria-controls="workspace-drawer" aria-expanded="true" onClick={() => setDrawerOpen(false)}>{t("Close workspace list")}</button>}
+          {listError && <div className="error-state m-[var(--space-2)] p-[var(--space-3)] border [border-width:var(--hairline)] border-status-blocked rounded-md bg-danger-tint" role="alert"><p>{listError}</p><button className="btn" onClick={() => void load()}>{t("Retry")}</button></div>}
           <RenderBoundary resetKey={null} fallback={(retry) => <RegionCrash message={t("The sidebar can't be shown.")} retry={retry} />}>
             <CrashProbe region="sidebar" />
             <ReorderContext.Provider value={reorderCoordinator}><MachineSidebar machines={sidebarMachines} allMachines={machines} watching={auth?.role === "watch"} appLayout={appLayoutOn} drawerOpen={drawerOpen} filterRequest={sidebarFilterRequest} selectedMachineId={selectedMachineId} selectedPaneId={selectedPaneId} actions={actions} onSelect={(machineId, paneId) => { if (fapOpen) closeFapSurface(); selectTarget(machineId, paneId); }} closeDrawer={() => setDrawerOpen(false)} onUsageLogin={(paneId) => { selectTarget("local", paneId, "terminal"); void load(); }} onSetup={(machine, update = false) => { setUpdateRemote(update); setMachineDialog(machine); }} onNew={openNewOn}
@@ -817,11 +818,11 @@ export function App() {
           <SidebarResizer width={sidebarWidth} onResize={setSidebarWidth} />
         </aside>
 
-        <div className={`scrim${drawerOpen ? " is-open" : ""}`} aria-hidden="true" onClick={() => setDrawerOpen(false)} />
+        <div className={cn("scrim hidden [@media(max-width:768px)]:block [@media(max-width:768px)]:fixed [@media(max-width:768px)]:inset-x-0 [@media(max-width:768px)]:bottom-0 [@media(max-width:768px)]:top-[calc(var(--header-h)+env(safe-area-inset-top,0px))] [:root[data-fold-cover][data-fold-rail]_&]:top-[calc(var(--fold-cover-bar-h)+env(safe-area-inset-top,0px))] [@media(max-width:768px)]:z-[var(--z-scrim)] [@media(max-width:768px)]:bg-scrim [@media(max-width:768px)]:touch-none [@media(max-width:768px)]:motion-safe:[transition:opacity_var(--dur-base)_var(--ease-out)]", drawerOpen ? "is-open [@media(max-width:768px)]:opacity-100 [@media(max-width:768px)]:pointer-events-auto" : "[@media(max-width:768px)]:opacity-0 [@media(max-width:768px)]:pointer-events-none")} aria-hidden="true" onClick={() => setDrawerOpen(false)} />
 
         <OpenFileContext.Provider value={selectedPaneId !== null ? viewFile : null}>
         <WebPanelContext.Provider value={openWebPage}>
-        <div ref={paneColumnRef} className={`pane-column${chatShown ? " is-chat" : ""}${hasTabMenu ? " has-tab-menu" : ""}`} inert={drawerModal || undefined}>
+        <div ref={paneColumnRef} className={cn("pane-column flex flex-auto flex-col min-w-0 min-h-0", chatShown && "is-chat", hasTabMenu && "has-tab-menu")} inert={drawerModal || undefined}>
         {/* Actionable PC and pairing requests always render directly, never folded into NoticeSlot. */}
         <MachineActionBanner machines={machines} onSetup={(machine, update = false) => { setDrawerOpen(false); setUpdateRemote(update); setMachineDialog(machine); }} />
         {prompts.length > 0 && <RelayPairingPrompt pairings={prompts} onDecided={rereadOwnJoins} />}
@@ -882,7 +883,7 @@ export function App() {
         <NoticeSlot>
           <SecurityNotice machineId={selectedMachineId} pc={selectedMachine?.name} row={selectedMachine} />
           <RestoreNotice />
-          {layoutNotice && <p className="pane-notice" role="alert">{layoutNotice}</p>}
+          {layoutNotice && <p className="pane-notice flex-none m-0 py-[var(--space-1)] px-[var(--space-3)] border-b [border-bottom-width:var(--hairline)] border-border text-status-blocked text-xs" role="alert">{layoutNotice}</p>}
           {/* the last answer that got through: a listener does not stop because herdr's ping failed */}
           {exposure && !(exposureDirect && directNotice.dismissed) && <LanExposureNotice host={exposure.host} direct={exposureDirect} onOpen={() => { setSettingsLinkPage("environments"); setSettingsOpen(true); }} onDismiss={directNotice.dismiss} />}
           {relayNoticeInfo && !relayNotice.dismissed && <RelayNotice notice={relayNoticeInfo} onOpen={() => { setSettingsLinkPage("environments"); setSettingsLinkSection("account"); setSettingsOpen(true); }} onDismiss={relayNotice.dismiss} />}

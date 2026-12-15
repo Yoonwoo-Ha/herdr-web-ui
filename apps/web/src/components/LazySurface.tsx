@@ -55,9 +55,9 @@ function LazyLoadError({ mode, hidden, onClose }: { mode: LazySurfaceMode; hidde
   if (hidden) return null;
 
   const card = (
-    <div className="error-state" role="alert">
-      <p className="error-message">{t("Ovis could not load. Check your connection, then try again.")}</p>
-      <div className="app-crash-actions">
+    <div className="error-state m-[var(--space-2)] p-[var(--space-3)] border [border-width:var(--hairline)] border-status-blocked rounded-md bg-danger-tint" role="alert">
+      <p className="error-message m-0 mb-[var(--space-3)] text-sm text-danger-text [overflow-wrap:anywhere]">{t("Ovis could not load. Check your connection, then try again.")}</p>
+      <div className="app-crash-actions flex flex-wrap gap-[var(--space-2)]">
         <button type="button" className="btn btn-primary" onClick={() => window.location.reload()}>{t("Reload app")}</button>
         {onClose && <button type="button" className="btn" onClick={onClose}>{t("Close")}</button>}
       </div>

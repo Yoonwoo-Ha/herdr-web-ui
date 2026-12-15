@@ -76,7 +76,7 @@ export function SplitDividers({ dividers, areaRef, onResize }: {
       event.preventDefault();
       onResize(path, ratio + (event.key === forward ? SPLIT_RATIO_STEP : -SPLIT_RATIO_STEP));
     };
-    return <div key={path} className="pane-split-divider" data-dir={dir} style={style}
+    return <div key={path} className={`pane-split-divider absolute z-[1] touch-none hover-fine:hover:bg-accent-tint active:bg-accent-tint active:outline-none focus-visible:bg-accent-tint focus-visible:outline-none ${dir === "row" ? "w-[var(--split-hit-w)] -translate-x-1/2 cursor-col-resize" : "h-[var(--split-hit-w)] -translate-y-1/2 cursor-row-resize"}`} data-dir={dir} style={style}
       role="separator" tabIndex={0} aria-label={t("Resize the split")}
       aria-orientation={dir === "row" ? "vertical" : "horizontal"}
       aria-valuemin={Math.round(MIN_SPLIT_RATIO * 100)} aria-valuemax={Math.round((1 - MIN_SPLIT_RATIO) * 100)} aria-valuenow={Math.round(ratio * 100)}

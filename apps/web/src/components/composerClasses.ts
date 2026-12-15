@@ -75,23 +75,28 @@ export const COMPOSER_MODEL_NAMED_CLS = `${COMPOSER_MODEL_BASE_CLS} text-text fo
 export const COMPOSER_MODEL_ID_CLS = `${COMPOSER_MODEL_BASE_CLS} is-id text-text font-mono font-normal`;
 export const COMPOSER_MODEL_NONE_CLS = `${COMPOSER_MODEL_BASE_CLS} is-none text-inherit font-normal`;
 
+import { menuItemClasses, menuSurfaceClasses } from "./ui/menuClasses.ts";
+
 export const COMPOSER_REASONING_CLS =
   "composer-reasoning flex-[0_100_auto] min-w-0 overflow-hidden text-ellipsis whitespace-nowrap group-data-[model]/status:absolute group-data-[model]/status:w-px group-data-[model]/status:h-px group-data-[model]/status:-m-px group-data-[model]/status:p-0 group-data-[model]/status:overflow-hidden group-data-[model]/status:[clip:rect(0_0_0_0)] group-data-[model]/status:text-clip group-data-[model]/status:whitespace-nowrap group-data-[model]/status:border-0";
 
-export const COMPOSER_MENU_CLS =
-  "menu composer-menu absolute right-0 bottom-[calc(100%+var(--space-2))] left-0 z-[var(--z-popover)] max-h-[calc(var(--row-h)*5)] [@media(min-width:769px)_and_(hover:hover)_and_(pointer:fine)]:[.terminal-stack.is-greeted_&]:max-h-[min(calc(var(--row-h)*5),calc(var(--composer-room,100dvh)-var(--space-2)*2))] overflow-y-auto";
+export const COMPOSER_MENU_CLS = menuSurfaceClasses(
+  "composer-menu absolute right-0 bottom-[calc(100%+var(--space-2))] left-0 z-[var(--z-popover)] max-h-[calc(var(--row-h)*5)] [@media(min-width:769px)_and_(hover:hover)_and_(pointer:fine)]:[.terminal-stack.is-greeted_&]:max-h-[min(calc(var(--row-h)*5),calc(var(--composer-room,100dvh)-var(--space-2)*2))] [&>.composer-menu-list>.composer-menu-group:first-child>:first-child]:pe-[calc(var(--control-h)+var(--space-1))] [&>.composer-menu-close+.composer-menu-group>:first-child]:pe-[calc(var(--control-h)+var(--space-1))] [@media(pointer:coarse)]:[&>.composer-menu-list>.composer-menu-group:first-child>:first-child]:pe-[calc(var(--touch-target)+var(--space-1))] [@media(pointer:coarse)]:[&>.composer-menu-close+.composer-menu-group>:first-child]:pe-[calc(var(--touch-target)+var(--space-1))] [@media(pointer:coarse)]:[&>.composer-menu-list>.composer-menu-group:first-child>.menu-heading:first-child]:flex [@media(pointer:coarse)]:[&>.composer-menu-list>.composer-menu-group:first-child>.menu-heading:first-child]:items-center [@media(pointer:coarse)]:[&>.composer-menu-list>.composer-menu-group:first-child>.menu-heading:first-child]:min-h-[var(--touch-target)]",
+  { overflow: "y-auto" },
+);
 
 export const COMPOSER_MENU_CLOSE_CLS =
   "composer-menu-close sticky top-0 z-[1] flex-none self-end inline-grid place-items-center w-[var(--control-h)] h-[var(--pointer-target)] mb-[calc(-1*var(--pointer-target))] p-0 border-0 rounded-md bg-panel text-text-dim cursor-pointer hover:bg-hover hover:text-text focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[calc(-1*var(--ring-offset))] [&_svg]:w-[var(--fs-md)] [&_svg]:h-[var(--fs-md)] [@media(pointer:coarse)]:w-[var(--touch-target)] [@media(pointer:coarse)]:h-[var(--touch-target)] [@media(pointer:coarse)]:mb-[calc(-1*var(--touch-target))]";
 
-export const COMPOSER_MENU_ITEM_CLS =
-  "menu-item shrink-0 w-full text-left data-[origin=user]:[&_svg]:text-accent [@media(max-width:480px)]:flex-wrap [@media(max-width:480px)]:items-start [@media(max-width:480px)]:gap-y-0 [@media(max-width:480px)]:text-lg";
+export const COMPOSER_MENU_ITEM_CLS = menuItemClasses(
+  "shrink-0 w-full data-[origin=user]:[&_svg]:text-accent [@media(max-width:480px)]:flex-wrap [@media(max-width:480px)]:items-start [@media(max-width:480px)]:gap-y-0 [@media(max-width:480px)]:text-lg",
+);
 
 export const COMPOSER_MENU_MAIN_CLS =
   "menu-item-main flex-none max-w-full overflow-hidden text-ellipsis whitespace-nowrap";
 
 export const COMPOSER_MENU_HINT_CLS =
-  "menu-item-hint ml-auto flex-[0_1_auto] min-w-0 max-w-[55%] overflow-hidden text-ellipsis whitespace-nowrap [@media(max-width:480px)]:flex-[1_1_100%] [@media(max-width:480px)]:ml-0 [@media(max-width:480px)]:max-w-none [@media(max-width:480px)]:text-md [@media(max-width:480px)]:leading-[1.35]";
+  "menu-item-hint ml-auto flex-[0_1_auto] min-w-0 max-w-[55%] overflow-hidden text-ellipsis whitespace-nowrap text-xs [font-variant-numeric:var(--font-numeric)] text-text-dim [@media(max-width:480px)]:flex-[1_1_100%] [@media(max-width:480px)]:ml-0 [@media(max-width:480px)]:max-w-none [@media(max-width:480px)]:text-md [@media(max-width:480px)]:leading-[1.35]";
 
 export const COMPOSER_NOTE_BASE_CLS =
   "composer-note w-[min(100%,var(--chat-w))] mx-auto flex flex-wrap items-center gap-y-[var(--space-1)] gap-x-[var(--space-2)] mb-[var(--space-2)] pt-[var(--space-2)] pr-[var(--space-2)] pb-[var(--space-2)] pl-[var(--space-3)] rounded-lg text-text text-sm leading-[var(--lh-base)]";

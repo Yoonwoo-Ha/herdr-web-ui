@@ -35,7 +35,7 @@ export function FieldError({ className, ...props }: FieldErrorProps) {
 }
 
 const CONTROL_BASE =
-  "min-h-[var(--pointer-target)] h-[var(--control-h)] px-3 rounded-md border border-border-input bg-input text-text-strong font-[inherit] text-[var(--field-fs)] data-[armed]:text-[max(var(--fs-input),var(--field-fs))] focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)]";
+  "min-h-[var(--pointer-target)] h-[var(--control-h)] px-3 rounded-md border border-border-input bg-input text-text-strong font-[inherit] text-[length:var(--field-fs)] data-[armed]:text-[length:max(var(--fs-input),var(--field-fs))] focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)]";
 
 export type InputProps = ComponentPropsWithRef<"input">;
 

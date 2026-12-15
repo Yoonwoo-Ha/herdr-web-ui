@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight, MessagesSquare } from "lucide-react";
 import "./BackgroundTasks.css";
 
 import { Markdown } from "./Markdown.tsx";
+import { MENU_HEADING_CLS } from "./ui/menuClasses.ts";
 import { UiPopover, UiPopoverContent, UiPopoverTrigger } from "./ui/Popover.tsx";
 import { formatChatTimestamp } from "../lib/chatTimestamp.ts";
 import { useLocale, useT } from "../lib/i18n.ts";
@@ -132,9 +133,9 @@ function OmpBtwChip({ paneId }: { paneId: string }) {
           role="dialog"
           aria-label={t("Side conversations")}
           initialFocus={false}
-          className="menu bg-tasks-menu btw-menu static inset-auto w-[min(var(--chat-w),calc(100vw-var(--space-4)))] max-h-[max(var(--row-h),min(calc(var(--row-h)*14),var(--available-height,100dvh)))] overflow-y-auto whitespace-normal p-[var(--space-1)]"
+          className="menu bg-tasks-menu btw-menu flex flex-col static inset-auto w-[min(var(--chat-w),calc(100vw-var(--space-4)))] max-h-[max(var(--row-h),min(calc(var(--row-h)*14),var(--available-height,100dvh)))] overflow-y-auto whitespace-normal p-[var(--space-1)]"
         >
-          <div className="menu-heading">{t("Side conversations")}</div>
+          <div className={MENU_HEADING_CLS}>{t("Side conversations")}</div>
           {failed && <p className="bg-tasks-note" role="status">{t("Couldn't refresh: this is the list as it last read")}</p>}
           {more && <p className="bg-tasks-note">{t("Some side conversations are left out. The terminal shows them all.")}</p>}
           <ul className="bg-task-list">{topics.map((topic) => {

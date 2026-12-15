@@ -181,7 +181,7 @@ export function SetupGuide(props: SetupGuideProps) {
     >
       <Dialog.Portal>
         <SetupGuidePopup hidden={hidden} onClose={onClose} firstFocus={firstFocus} surfaceRef={surface}>
-          <header className="modal-header setup-head grid flex-none grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-[var(--space-4)] h-[56px] py-0 px-[var(--space-8)] max-[640px]:px-[var(--space-5)] text-text text-md">
+          <header className="modal-header setup-head grid flex-none grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-[var(--space-4)] h-[56px] py-0 px-[var(--space-8)] max-[640px]:px-[var(--space-5)] border-b [border-bottom-width:var(--hairline)] border-border text-text text-md">
             <span className="setup-brand inline-flex items-center gap-[var(--space-2)] min-w-0 text-text-strong font-semibold whitespace-nowrap [&_img]:flex-none [&_img]:w-[var(--space-6)] [&_img]:h-[var(--space-6)] [&_img]:rounded-sm" id="setup-dialog-name"><OvisMark width={24} height={24} />{t("Set up Ovis")}</span>
             {/* the steps' list sits here once the guide has more than one step */}
             {<StepList page={page} agent={catalog !== null && agentRows(catalog, ready).some((row) => installedHere(row, ready))} />}
@@ -234,14 +234,14 @@ function SetupGuidePopup({ hidden, onClose, firstFocus, surfaceRef, children }: 
 type FirstFocus = MutableRefObject<HTMLElement | null>;
 
 const BODY_TWO_CLS =
-  "modal-body setup-body grid grid-cols-[minmax(0,5fr)_minmax(0,6fr)] max-[960px]:grid-cols-[minmax(0,1fr)] max-[960px]:gap-y-[var(--space-6)] items-start gap-x-[var(--space-8)] p-[var(--space-8)] max-[640px]:p-[var(--space-5)]";
+  "modal-body setup-body flex-1 min-h-0 overflow-y-auto grid grid-cols-[minmax(0,5fr)_minmax(0,6fr)] max-[960px]:grid-cols-[minmax(0,1fr)] max-[960px]:gap-y-[var(--space-6)] items-start gap-x-[var(--space-8)] p-[var(--space-8)] max-[640px]:p-[var(--space-5)]";
 const BODY_SINGLE_CLS =
-  "modal-body setup-body setup-body-single grid grid-cols-[minmax(0,1fr)] items-start p-[var(--space-8)] max-[640px]:p-[var(--space-5)]";
+  "modal-body setup-body setup-body-single flex-1 min-h-0 overflow-y-auto grid grid-cols-[minmax(0,1fr)] items-start p-[var(--space-8)] max-[640px]:p-[var(--space-5)]";
 const MAIN_CLS = "setup-main flex flex-col gap-[var(--space-4)] min-w-0";
 const SIDE_CLS =
   "setup-side flex flex-col gap-[var(--space-4)] min-w-0 p-[var(--space-6)] border border-border rounded-lg bg-bg";
 const FOOT_CLS =
-  "modal-footer setup-foot flex-none flex-wrap items-center min-h-[64px] py-[var(--space-3)] px-[var(--space-8)] max-[640px]:px-[var(--space-5)] [&_.btn]:inline-flex [&_.btn]:items-center [&_.btn]:gap-[var(--space-1-5)] [&_.btn_svg]:w-[var(--icon-size-sm)] [&_.btn_svg]:h-[var(--icon-size-sm)] max-[640px]:[&_.btn:not(.btn-ghost)]:min-h-[var(--touch-target)]";
+  "modal-footer setup-foot flex flex-none flex-wrap justify-end items-center gap-2 min-h-[64px] border-t border-border py-[var(--space-3)] px-[var(--space-8)] max-[640px]:px-[var(--space-5)] [&_.btn]:inline-flex [&_.btn]:items-center [&_.btn]:gap-[var(--space-1-5)] [&_.btn-primary]:min-w-[var(--btn-submit-min-w)] [&_.btn_svg]:w-[var(--icon-size-sm)] [&_.btn_svg]:h-[var(--icon-size-sm)] max-[640px]:[&_.btn:not(.btn-ghost)]:min-h-[var(--touch-target)]";
 const LATER_CLS =
   "btn btn-ghost setup-later -ms-[var(--space-3)] me-auto text-text-dim max-[640px]:flex-[1_1_100%] max-[640px]:justify-start";
 const TITLE_CLS = "m-0 text-text-strong text-title font-semibold leading-[var(--lh-tight)] text-balance focus:outline-none";
@@ -630,7 +630,7 @@ function ThemePreview() {
           <div key={row.name} className={cn("setup-preview-row flex items-center gap-[var(--space-2)] min-h-[var(--bar-control-h)] pe-[var(--space-1)] ps-[var(--space-2)] rounded-sm", index === 0 ? "is-selected bg-hover text-text-strong font-[var(--fw-selected)]" : "text-text-dim")}>
             <AgentMark agent={row.agent} size={14} />
             <span className="setup-preview-name flex-auto min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">{row.name}</span>
-            <span className={`badge badge-${row.status} sidebar-status`} data-status={row.status}>
+            <span className={`badge badge-${row.status} sidebar-status inline-flex items-center ${row.status === "blocked" ? "text-status-blocked" : row.status === "working" ? "text-status-working" : "text-status-done"}`} data-status={row.status}>
               {row.status === "blocked" ? <span className="sidebar-status-mark">?</span> : <span className="sidebar-status-dot" />}
             </span>
           </div>

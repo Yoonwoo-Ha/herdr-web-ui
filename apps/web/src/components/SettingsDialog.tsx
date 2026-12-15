@@ -597,7 +597,7 @@ function OpenSettingsDialog({ section = null, linkPage = null, linkSection = nul
           </nav>
         )}
         {searching ? (
-          <div id="settings-search-results" className="modal-body settings-body settings-search-results col-start-2 row-start-2 [@media(max-width:640px)]:col-start-1 [@media(max-width:640px)]:row-start-3 flex flex-col gap-5 pb-6 [&>*]:flex-none" role="region" aria-label={t("Search results")}>
+          <div id="settings-search-results" className="modal-body settings-body settings-search-results col-start-2 row-start-2 [@media(max-width:640px)]:col-start-1 [@media(max-width:640px)]:row-start-3 flex min-h-0 flex-1 overflow-y-auto flex-col gap-5 px-5 pt-4 pb-6 [&>*]:flex-none" role="region" aria-label={t("Search results")}>
             {saveError !== null && <SaveFailure error={saveError} paused={savePaused} retrying={saveRetrying} onRetry={onRetrySave} />}
             <p className="settings-search-empty m-0 text-text-dim text-sm" role="status">{t("No settings match.")}</p>
             <SettingsQuery.Provider value={words}>
@@ -621,7 +621,7 @@ function OpenSettingsDialog({ section = null, linkPage = null, linkSection = nul
             ref={settingsBodyRef}
             id="settings-panel"
             tabIndex={-1}
-            className="modal-body settings-body col-start-2 row-start-2 [@media(max-width:640px)]:col-start-1 flex flex-col gap-5 pb-6 [&>*]:flex-none [&[hidden]]:hidden"
+            className="modal-body settings-body col-start-2 row-start-2 [@media(max-width:640px)]:col-start-1 flex min-h-0 flex-1 overflow-y-auto flex-col gap-5 px-5 pt-4 pb-6 [&>*]:flex-none [&[hidden]]:hidden"
             aria-label={label(page)}
             hidden={keyBarOpen}
           >
@@ -629,7 +629,7 @@ function OpenSettingsDialog({ section = null, linkPage = null, linkSection = nul
             {body(page)}
           </UiTabsPanel>
         )}
-        {keyBarOpen && <div className="modal-body settings-key-bar-body col-start-2 row-start-2 [@media(max-width:640px)]:col-start-1 flex flex-col p-0 overflow-hidden"><KeyBarSettings /></div>}
+        {keyBarOpen && <div className="modal-body settings-key-bar-body col-start-2 row-start-2 [@media(max-width:640px)]:col-start-1 flex min-h-0 flex-1 flex-col p-0 overflow-hidden"><KeyBarSettings /></div>}
       </UiTabs>
       <SettingsFocusEffect
         page={page}

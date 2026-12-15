@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { Braces, Check, Code, Copy, Download, Ellipsis, ExternalLink as ExternalLinkIcon, Link2, Maximize2, PanelRight, Pencil, TableOfContents, TriangleAlert, X } from "lucide-react";
 
 import "./FileViewer.css";
+import { segmentedClasses } from "./ui/segmented.ts";
 import { DirectoryBrowser } from "./DirectoryBrowser.tsx";
 import { FileGlyph } from "./FileGlyph.tsx";
 import { useHighlightedLines } from "./HighlightedCode.tsx";
@@ -434,8 +435,8 @@ export function FileViewer({ path: asked, paneId, onClose, onOpen, keyboardActiv
     : <p className={noteClass} role="alert">{shownSaveNote === "update" ? t("Update the Ovis app to download files.")
       : shownSaveNote === "too-large" ? t("Too large to save on the phone - download on the PC") : t("Couldn't save the file.")}</p>;
   const modes = <div className={docked
-    ? "segmented file-viewer-modes flex-none self-center m-0 p-px bg-transparent"
-    : "segmented file-viewer-modes flex-none self-start mb-[var(--space-2)]"} role="group" aria-label={t("Show the HTML file as")}>
+    ? segmentedClasses("file-viewer-modes flex-none self-center m-0", { surface: "transparent", padding: "px" })
+    : segmentedClasses("file-viewer-modes flex-none self-start mb-[var(--space-2)]")} role="group" aria-label={t("Show the HTML file as")}>
     <button type="button" className={docked ? TOOLBAR_MODE_BUTTON_CLASS : undefined} aria-pressed={!source} onClick={() => setSource(false)}>{t("Page")}</button>
     <button type="button" className={docked ? TOOLBAR_MODE_BUTTON_CLASS : undefined} aria-pressed={source} onClick={() => setSource(true)}>{t("Source")}</button>
   </div>;
@@ -719,7 +720,7 @@ export function FileViewer({ path: asked, paneId, onClose, onOpen, keyboardActiv
     </header>;
   const toolbar = docked && directory === null && <div className="file-viewer-toolbar flex-none flex items-center gap-[var(--space-3)] min-h-[calc(var(--control-h)-var(--space-1))] pr-[var(--space-2)] pl-[var(--space-3)] py-0 border-b border-border">
     {meta}
-    {textFile && previewable && !editing && <div className="segmented file-viewer-modes flex-none self-center m-0 p-px bg-transparent" role="group" aria-label={t("Show the Markdown file as")}>
+    {textFile && previewable && !editing && <div className={segmentedClasses("file-viewer-modes flex-none self-center m-0", { surface: "transparent", padding: "px" })} role="group" aria-label={t("Show the Markdown file as")}>
       <button type="button" className={TOOLBAR_MODE_BUTTON_CLASS} aria-pressed={mode === "preview"} onClick={() => setChosen({ path, mode: "preview" })}>{t("Preview")}</button>
       <button type="button" className={TOOLBAR_MODE_BUTTON_CLASS} aria-pressed={mode === "code"} onClick={() => setChosen({ path, mode: "code" })}>{t("Source")}</button>
     </div>}

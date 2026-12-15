@@ -90,7 +90,7 @@ const SLOW_READS_BEFORE_ALARM = 3;
 
 function ChatActivityLine({ className, reserved, label, elapsed = false, startedAt = null }: { className: string; reserved: boolean; label: string; elapsed?: boolean; startedAt?: string | null }) {
   const visibleRef = useVisibleAnimation(!reserved);
-  return <p ref={visibleRef} className={`${className} chat-activity-line flex items-center gap-[var(--space-2)] w-full min-h-[var(--control-h)] [@media(pointer:fine)]:min-h-[28px] m-0 px-[var(--space-1)] border-0 rounded-md bg-transparent text-text text-sm font-medium text-left${reserved ? " invisible" : ""}`} role="status" aria-hidden={reserved || undefined}>
+  return <p ref={visibleRef} className={`${className} chat-activity-line flex items-center gap-[var(--space-2)] w-full min-h-[var(--control-h)] [@media(pointer:fine)]:min-h-[28px] m-0 px-[var(--space-1)] border-0 rounded-md bg-transparent text-text text-sm font-medium text-left ${reserved ? "invisible" : ""}`} role="status" aria-hidden={reserved || undefined}>
     <WorkingMark prefix="chat-activity" />
     <span className="chat-activity-dot" aria-hidden="true" />
     <span className="chat-activity-text relative min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">{label}</span>

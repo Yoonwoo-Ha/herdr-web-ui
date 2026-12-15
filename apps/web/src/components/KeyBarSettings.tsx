@@ -21,7 +21,7 @@ function PhonePreview({ keyboard, bar }: { keyboard: boolean; bar: "keys" | "fol
     <span className="key-bar-phone inline-flex flex-col gap-[var(--hairline)] w-[var(--mark-size)] h-[calc(var(--control-h)+var(--space-half))] p-[var(--space-half)] border border-text-dim rounded-xs" data-keyboard={keyboard ? "up" : "down"} data-bar={bar}>
       <span className="key-bar-phone-screen flex-auto rounded-[var(--hairline)] bg-hover" />
       <span className={`key-bar-phone-bar flex-none rounded-[var(--hairline)] bg-accent ${bar === "folded" ? "h-[var(--hairline)]" : "h-1"}`} />
-      <span className={`key-bar-phone-keyboard flex-none h-3 rounded-[var(--hairline)] bg-text-dim opacity-55${keyboard ? "" : " hidden"}`} />
+      <span className={`key-bar-phone-keyboard flex-none h-3 rounded-[var(--hairline)] bg-text-dim opacity-55 ${keyboard ? "" : "hidden"}`} />
     </span>
   );
 }

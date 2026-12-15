@@ -461,7 +461,7 @@ export function MyPcRow({ machine, outside, items, rename = null, tail, selected
   const runtime = rowSessionUp(machine, row) && machine.runtime !== undefined ? [machine.runtime === "herdr-core" ? "herdr-core" : "herdr TUI", machine.herdr?.version].filter(Boolean).join(" ") : null;
   return (
     <>
-    <li className={`devices-row [&>.status-dot]:self-center${online ? "" : " is-away"}${managed ? " has-press-menu" : ""}${selected ? " is-orbit-selected" : ""}`} data-way={way ?? undefined} data-machine={machine.id}
+    <li className={`devices-row [&>.status-dot]:self-center ${online ? "" : "is-away"} ${managed ? "has-press-menu" : ""} ${selected ? "is-orbit-selected" : ""}`} data-way={way ?? undefined} data-machine={machine.id}
       {...(managed ? { ...pressMenu, title: t("Right-click or press and hold for its menu") } : {})}>
       {dot && <StatusDot state={dot} size="inline" />}
       <div className="devices-name">

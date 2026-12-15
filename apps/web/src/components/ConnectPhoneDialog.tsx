@@ -3,6 +3,7 @@ import { Check, RefreshCw, X } from "lucide-react";
 
 import "./ConnectPhoneDialog.css";
 import "./DevicesPanel.css";
+import { segmentedClasses } from "./ui/segmented.ts";
 import { ADDRESS_PC_FAILURES, type AddressPcFailure, type Machine } from "../../../../packages/protocol/machines.ts";
 import type { AddPcPreset } from "../lib/actions.ts";
 import { type AccountProvider } from "../../../../packages/account/store.ts";
@@ -194,7 +195,7 @@ export function ConnectPhoneDialog({ asked = null, plan: givenPlan, tailscale: g
         {/* the tabs stay put above the body, which scrolls: a long tab (many PCs) never takes them out of reach */}
         {tabs.length > 0 && (
           <div className="connect-tabs-bar flex flex-col flex-none pt-4 px-5 pb-0">
-            <div className="segmented connect-tabs self-stretch min-w-0 [&>button]:flex-1" role="group" aria-label={t("How to connect")}>
+            <div className={segmentedClasses("connect-tabs self-stretch min-w-0 [&>button]:flex-1")} role="group" aria-label={t("How to connect")}>
               {tabs.map((way) => <button key={way} type="button" aria-pressed={tab === way} data-tab={way} onClick={() => setChosen(way)}>{label[way]}</button>)}
             </div>
           </div>
@@ -443,7 +444,7 @@ function TypedPcForm({ onAddPc, onConnectMachine }: { onAddPc: (preset?: AddPcPr
         </div>
         {address !== "" && !OVIS_ADDRESS.test(address) && <p className="settings-hint" id={`${id}-kind`} role="status" data-address-kind="ssh">{t("An SSH address: Connect checks that PC's fingerprint first.")}</p>}
       </form>
-      <button type="button" className="connect-address-link self-start min-h-[var(--touch-target)] p-0 bg-transparent border-0 [font:inherit] text-sm text-text-dim underline [text-underline-offset:0.15em] cursor-pointer hover:text-text-strong" aria-expanded={byAddress !== null} aria-controls={`${id}-by-address`} onClick={() => setByAddress((open) => open === null ? "" : null)}>{t("Add by address")}</button>
+      <button type="button" className="connect-address-link self-start min-h-[var(--touch-target)] p-0 bg-transparent border-0 text-sm text-text-dim underline [text-underline-offset:0.15em] cursor-pointer hover:text-text-strong" aria-expanded={byAddress !== null} aria-controls={`${id}-by-address`} onClick={() => setByAddress((open) => open === null ? "" : null)}>{t("Add by address")}</button>
       {byAddress !== null && <AddressPcForm key={byAddress} id={`${id}-by-address`} initial={byAddress} onConnectMachine={onConnectMachine} />}
     </>
   );

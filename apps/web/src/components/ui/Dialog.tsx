@@ -412,7 +412,7 @@ export function UiDialogDescription({ className, ...props }: UiDialogDescription
 export function UiDialogBody({ className, ...props }: ComponentPropsWithRef<"div">) {
   return (
     <div
-      className={cn("modal-body min-h-0 flex-1 overflow-y-auto px-5 py-4", className)}
+      className={cn("modal-body min-h-0 flex-1 overflow-y-auto px-5 py-4 [&:has(>.dir-browser)]:flex [&:has(>.dir-browser)]:flex-col [&:has(>.dir-browser)]:overflow-y-hidden", className)}
       {...props}
     />
   );
@@ -421,7 +421,7 @@ export function UiDialogBody({ className, ...props }: ComponentPropsWithRef<"div
 export function UiDialogFooter({ className, ...props }: ComponentPropsWithRef<"footer">) {
   return (
     <footer
-      className={cn("modal-footer flex justify-end gap-2 border-t border-border px-5 py-3", className)}
+      className={cn("modal-footer flex justify-end gap-2 border-t border-border px-5 py-3 [&_.btn-primary]:min-w-[var(--btn-submit-min-w)]", className)}
       {...props}
     />
   );

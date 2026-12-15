@@ -104,6 +104,19 @@ describe("how the row menu closes from outside it", () => {
     expect(other.className).not.toContain("forced-colors:[border-inline-start-width:calc(2*var(--hairline))]");
   });
 
+  it("restores the forced-colors inline-start border width on the current desktop popover item", async () => {
+    await draw(false, node(), {
+      useItems: () => [
+        { id: "current", label: "Current", icon: Pencil, current: true, run() {} },
+        { id: "other", label: "Other", icon: Pencil, run() {} },
+      ],
+    });
+    const current = document.querySelector<HTMLButtonElement>('.row-menu .menu-item[data-item="current"]')!;
+    const other = document.querySelector<HTMLButtonElement>('.row-menu .menu-item[data-item="other"]')!;
+    expect(current.className).toContain("forced-colors:[border-inline-start-width:calc(2*var(--hairline))]");
+    expect(other.className).not.toContain("forced-colors:[border-inline-start-width:calc(2*var(--hairline))]");
+  });
+
   it("closes a desktop's popover on a press outside it", async () => {
     await draw(false);
     expect(document.querySelectorAll(".modal-scrim")).toHaveLength(0);

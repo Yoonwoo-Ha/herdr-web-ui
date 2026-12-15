@@ -8,6 +8,7 @@ import { PullRequestPanel } from "./PullRequestPanel.tsx";
 import { RepoChanges } from "./RepoChanges.tsx";
 import { UiDialog } from "./ui/Dialog.tsx";
 import { cn } from "./ui/cn.ts";
+import { segmentedClasses } from "./ui/segmented.ts";
 import type { RepoDiffFile } from "../../../../packages/protocol/protocol.ts";
 import { useT } from "../lib/i18n.ts";
 import { useMachineId } from "../lib/machineContext.tsx";
@@ -110,9 +111,9 @@ export function FilesDialog({ start, paneId, viewing, onOpenFile, onOpenDiff, on
       <h2 className={docked
         ? "modal-title m-0 flex-1 text-sm font-medium text-text-strong [@container_file-panel_(max-width:360px)]:hidden"
         : "modal-title m-0 flex-1 text-lg font-semibold text-text-strong"} id="files-dialog-title">{t("Files")}</h2>
-      <div className={docked
-        ? "segmented files-dialog-tabs flex-none [@container_file-panel_(max-width:480px)]:order-1 [@container_file-panel_(max-width:480px)]:flex-[1_1_100%] [@container_file-panel_(max-width:480px)]:flex"
-        : "segmented files-dialog-tabs flex-none [@media(max-width:480px)]:order-1 [@media(max-width:480px)]:flex-[1_1_100%] [@media(max-width:480px)]:flex"} role="group" aria-label={t("Show")}>
+      <div className={segmentedClasses(docked
+        ? "files-dialog-tabs flex-none [@container_file-panel_(max-width:480px)]:order-1 [@container_file-panel_(max-width:480px)]:flex-[1_1_100%] [@container_file-panel_(max-width:480px)]:flex"
+        : "files-dialog-tabs flex-none [@media(max-width:480px)]:order-1 [@media(max-width:480px)]:flex-[1_1_100%] [@media(max-width:480px)]:flex")} role="group" aria-label={t("Show")}>
         {tabs.map((item, index) => {
           const selected = tab === item.id;
           const mounted = item.id === "browse" || (item.id === "changes" ? changesVisited : item.id === "pr" ? prVisited : docsVisited);

@@ -494,6 +494,7 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
       <span
         className={cn(
           "tab-strip-dot inline-flex flex-none items-center justify-center",
+          !inSheet && (browserTabs || phoneRow) && "order-2 ml-auto",
           settings.statusIndicators !== "classic" && "tab-strip-glyph",
           classicIdle
             ? "w-[var(--dot-size)] min-w-0 h-[var(--dot-size)] rounded-pill shadow-[inset_0_0_0_1.5px_var(--status-marker-idle)]"
@@ -788,19 +789,19 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
                     "tab-strip-tab inline-flex items-center bg-transparent border-0 text-sm whitespace-nowrap cursor-pointer hover:text-text-strong focus-visible:text-text-strong focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-inset-offset)] [@media(pointer:coarse),(max-width:768px)]:min-w-[var(--touch-target)] [@media(pointer:coarse),(max-width:768px)]:min-h-[var(--touch-target)]",
                     phoneRow
                       ? cn(
-                          "relative flex-auto gap-[var(--space-1)] min-w-0 h-full py-0 px-[var(--space-2)] overflow-hidden select-none [-webkit-touch-callout:none]",
+                          "relative flex-auto gap-[var(--space-1)] min-w-0 h-full py-0 px-[var(--space-2)] overflow-hidden select-none [-webkit-touch-callout:none] [&_.tab-strip-agent]:order-0 [&_.tab-strip-label]:order-1 [&_.tab-strip-label]:min-w-0 [&_.tab-strip-label]:overflow-hidden [&_.tab-strip-label]:text-ellipsis",
                           active ? "text-text-strong font-semibold" : "text-text-dim font-normal",
                         )
                       : browserTabs
                         ? cn(
-                            "flex-auto gap-[var(--space-1)] min-w-0 h-full py-0 pl-[var(--space-1-5)] overflow-hidden",
+                            "flex-auto gap-[var(--space-1)] min-w-0 h-full py-0 pl-[var(--space-1-5)] overflow-hidden [&_.tab-strip-agent]:order-0 [&_.tab-strip-label]:order-1 [&_.tab-strip-label]:min-w-0 [&_.tab-strip-label]:overflow-hidden [&_.tab-strip-label]:text-ellipsis",
                             active && menuButton ? "pr-[var(--space-1)]" : "pr-[var(--space-half)]",
                             active
                               ? "text-text-strong font-semibold [@media(min-width:769px)]:[.pane-slot.is-inactive_&]:text-text"
                               : "text-text-dim font-normal",
                           )
                         : cn(
-                            "gap-[var(--space-2)] py-0 px-[var(--space-3)] [.pane-slot_&]:gap-[var(--space-1)] [.pane-slot_&]:px-[var(--space-2)]",
+                            "gap-[var(--space-2)] py-0 px-[var(--space-3)] [.pane-slot_&]:gap-[var(--space-1)] [.pane-slot_&]:px-[var(--space-2)] [@media(max-width:768px)]:[.pane-slot_&_.tab-strip-label]:max-w-[min(var(--tab-max-w),40vw)] [@media(max-width:768px)]:[.pane-slot_&_.tab-strip-label]:overflow-hidden [@media(max-width:768px)]:[.pane-slot_&_.tab-strip-label]:text-ellipsis",
                             active ? "text-text-strong font-semibold" : "text-text-dim font-medium",
                             active && menuButton && "pr-[var(--space-1)] [.pane-slot_&]:pr-[var(--space-1)]",
                           ),
@@ -868,7 +869,7 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
                 >
                   {busyStatus(status) && statusMark(status)}
                   {agent ? <span className="tab-strip-agent" aria-hidden="true"><AgentMark agent={agent} size={14} /></span>
-                    : (browserTabs || phoneRow) && <span className="tab-strip-agent is-shell" aria-hidden="true"><Terminal /></span>}
+                    : (browserTabs || phoneRow) && <span className="tab-strip-agent is-shell [&_svg]:w-[var(--icon-size-sm)] [&_svg]:h-[var(--icon-size-sm)] [&_svg]:text-text-dim" aria-hidden="true"><Terminal /></span>}
                   <span className="tab-strip-label">{shownName}</span>
                   {(phoneRow || soloPanes) && active && own.length > 1 && (() => {
                     const index = own.findIndex((pane) => pane.pane_id === selectedPane.pane_id) + 1;
@@ -898,7 +899,13 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
               {browserTabs && closable && editing?.tabId !== tab.tab_id && !tabLocked(tab) && (
                 <button
                   type="button"
-                  className={cn("tab-strip-close", active && TOUCH_TARGET_CLS)}
+                  className={cn(
+                    "tab-strip-close",
+                    active
+                      ? "inline-flex items-center justify-center flex-none w-[var(--pointer-target)] h-[var(--pointer-target)] -my-[var(--space-px-3)] -ml-[var(--space-px-3)] mr-[var(--hairline)] p-0 bg-transparent border-0 rounded-sm text-text-dim cursor-pointer [&_svg]:w-[var(--icon-size-xs)] [&_svg]:h-[var(--icon-size-xs)] hover-fine:hover:bg-hover hover-fine:hover:text-text-strong active:bg-hover active:text-text-strong"
+                      : "hidden",
+                    active && TOUCH_TARGET_CLS,
+                  )}
                   tabIndex={-1}
                   aria-label={t("Close {tab}", { tab: name })}
                   title={t("Close {tab}", { tab: name })}
@@ -928,7 +935,7 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
             <Plus aria-hidden="true" />
           </button>
         )}
-        {leftOut.length > 0 && <button type="button" className="tab-strip-more focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-inset-offset)]" aria-label={t("{n} more tabs", { n: leftOut.length })} title={t("{n} more tabs", { n: leftOut.length })}
+        {leftOut.length > 0 && <button type="button" className="tab-strip-more inline-flex items-center justify-center gap-[var(--space-half)] self-center flex-none w-[var(--tab-more-w)] h-[var(--bar-control-h)] ml-[var(--space-1)] p-0 bg-transparent border-0 rounded-pill text-text-dim text-xs [font-variant-numeric:var(--font-numeric)] cursor-pointer [&_svg]:w-[14px] [&_svg]:h-[14px] hover-fine:hover:bg-hover hover-fine:hover:text-text-strong focus-visible:bg-hover focus-visible:text-text-strong active:bg-hover active:text-text-strong aria-expanded:bg-hover aria-expanded:text-text-strong focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-inset-offset)]" aria-label={t("{n} more tabs", { n: leftOut.length })} title={t("{n} more tabs", { n: leftOut.length })}
           aria-haspopup={popup} aria-expanded={moreAnchor !== null} onClick={(event) => setMoreAnchor(moreAnchor ? null : event.currentTarget)}>
           <ChevronDown aria-hidden="true" />{leftOut.length}
         </button>}
@@ -965,11 +972,11 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
   ];
   return (
     <>
-      {!rowShown ? (error && <p className="pane-notice" role="alert">{error}</p>)
+      {!rowShown ? (error && <p className="pane-notice flex-none m-0 py-[var(--space-1)] px-[var(--space-3)] border-b [border-bottom-width:var(--hairline)] border-border text-status-blocked text-xs" role="alert">{error}</p>)
         : end === undefined ? row : (
           <div
             className={cn(
-              "tab-strip-row flex flex-none min-w-0 bg-[var(--strip-bg)] border-b [border-bottom-width:var(--hairline)] border-border [.pane-slot.is-active_&]:border-b-border-strong",
+              "tab-strip-row relative flex flex-none min-w-0 bg-[var(--strip-bg)] border-b [border-bottom-width:var(--hairline)] border-border [.pane-slot.is-active_&]:border-b-border-strong",
               browserTabs
                 ? "browser-tabs [--strip-bg:var(--bg-panel)] [@media(min-width:769px)]:[--strip-tint:var(--bg-panel)] [@media(min-width:769px)]:[--tab-open-bg:var(--bg-elevated)] [@media(min-width:769px)]:[--strip-bg:var(--strip-tint)] [@media(min-width:769px)]:items-center [@media(min-width:769px)]:min-h-[calc(var(--tab-h)+var(--space-2))] [@media(min-width:769px)]:py-[var(--space-1)] [@media(min-width:769px)]:px-[var(--space-2)] [@media(min-width:769px)]:border-[var(--divider)]"
                 : "[--strip-bg:var(--bg-panel)] [@media(min-width:769px)]:[--strip-bg:var(--term-bg)] [@media(min-width:769px)]:[.pane-column.is-chat_&,.pane-slot.is-chat_&]:[--strip-bg:var(--bg)]",
@@ -987,7 +994,7 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
           </div>
         )}
       {rowShown && error && popup === "dialog" && (
-        <p className="pane-notice tab-strip-notice [.header-tabs_&]:fixed [.header-tabs_&]:top-[calc(var(--header-h)+env(safe-area-inset-top,0px))] [.header-tabs_&]:inset-x-0 [.header-tabs_&]:z-[var(--z-header)] [.header-tabs_&]:bg-panel" role="alert">
+        <p className="pane-notice tab-strip-notice flex-none m-0 py-[var(--space-1)] px-[var(--space-3)] border-b [border-bottom-width:var(--hairline)] border-border text-status-blocked text-xs [.header-tabs_&]:fixed [.header-tabs_&]:top-[calc(var(--header-h)+env(safe-area-inset-top,0px))] [.header-tabs_&]:inset-x-0 [.header-tabs_&]:z-[var(--z-header)] [.header-tabs_&]:bg-panel" role="alert">
           {error}
         </p>
       )}

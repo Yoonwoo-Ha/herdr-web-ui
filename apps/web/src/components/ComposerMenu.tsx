@@ -12,6 +12,7 @@ import {
   COMPOSER_MENU_ITEM_CLS,
   COMPOSER_MENU_MAIN_CLS,
 } from "./composerClasses.ts";
+import { MENU_HEADING_CLS } from "./ui/menuClasses.ts";
 
 export const SOURCE_LABEL: Record<SlashCommand["source"], string> = {
   builtin: "Built in",
@@ -105,13 +106,13 @@ export function ComposerMenus({
               return <>
                 {atChoices.length > 0 && (
                   <div className="composer-menu-group contents">
-                    <div className="menu-heading">{t("Skills")}</div>
+                    <div className={MENU_HEADING_CLS}>{t("Skills")}</div>
                     {atChoices.map((command, index) => row(command, index, "@", false))}
                   </div>
                 )}
                 {(files.length > 0 || filesFailed) && (
                   <div className="composer-menu-group contents">
-                    <div className="menu-heading">{t("Files")}</div>
+                    <div className={MENU_HEADING_CLS}>{t("Files")}</div>
                     {files.map((file, index) => (
                       <button
                         id={`${menuId}-${atChoices.length + index}`}
@@ -138,7 +139,7 @@ export function ComposerMenus({
               if (rows.length === 0) return null;
               return (
                 <div className="composer-menu-group contents" key={group}>
-                  <div className="menu-heading">{groupLabel(group)}</div>
+                  <div className={MENU_HEADING_CLS}>{groupLabel(group)}</div>
                   {rows.map((command) => row(command, orderedCommands.indexOf(command), slashPrefix(command), false))}
                 </div>
               );
@@ -152,7 +153,7 @@ export function ComposerMenus({
       <div className={COMPOSER_MENU_CLS}>
         {menuClose}
         <div className="composer-menu-group contents">
-          <div className="menu-heading">{t("Files")}</div>
+          <div className={MENU_HEADING_CLS}>{t("Files")}</div>
           <p className="chat-inline-state chat-inline-error">{t("Couldn't load suggestions. Keep typing to try again.")}</p>
         </div>
       </div>
@@ -162,7 +163,7 @@ export function ComposerMenus({
       <div className={COMPOSER_MENU_CLS}>
         {menuClose}
         <div className="composer-menu-group contents">
-          <div className="menu-heading">{t("Slash commands")}</div>
+          <div className={MENU_HEADING_CLS}>{t("Slash commands")}</div>
           <p className="chat-inline-state" role="status">{t("No command matches. Keep typing, or change the word.")}</p>
         </div>
       </div>

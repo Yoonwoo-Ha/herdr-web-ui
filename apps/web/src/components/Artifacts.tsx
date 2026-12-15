@@ -4,6 +4,7 @@ import { AppWindow, ExternalLink as ExternalLinkIcon } from "lucide-react";
 import "./BackgroundTasks.css";
 
 import { cn } from "./ui/cn.ts";
+import { MENU_HEADING_CLS } from "./ui/menuClasses.ts";
 import { UiPopover, UiPopoverContent, UiPopoverTrigger } from "./ui/Popover.tsx";
 import { formatChatTimestamp } from "../lib/chatTimestamp.ts";
 import { useLocale, useT } from "../lib/i18n.ts";
@@ -90,11 +91,11 @@ function ArtifactsChip({ paneId, status }: { paneId: string; status: AgentStatus
         role="dialog"
         aria-label={t("Artifacts")}
         className={cn(
-          "menu bg-tasks-menu [&.bg-tasks-menu]:shadow-menu static inset-auto p-1 whitespace-normal overflow-y-auto max-h-[max(var(--row-h),min(calc(var(--row-h)*9),var(--available-height,100dvh)))]",
+          "menu bg-tasks-menu flex flex-col [&.bg-tasks-menu]:shadow-menu static inset-auto p-1 whitespace-normal overflow-y-auto max-h-[max(var(--row-h),min(calc(var(--row-h)*9),var(--available-height,100dvh)))]",
           surfaceAnchor !== null ? "w-[var(--anchor-width)]" : "min-w-[var(--menu-w)]",
         )}
       >
-        <div className="menu-heading">{t("Artifacts")}</div>
+        <div className={MENU_HEADING_CLS}>{t("Artifacts")}</div>
         <ul className="bg-task-list">{artifacts.map((artifact) => {
           const when = formatChatTimestamp(artifact.at, now, locale, t);
           return <li key={artifact.url} className="bg-task is-openable">

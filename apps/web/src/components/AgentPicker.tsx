@@ -6,6 +6,7 @@ import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
 import { nativeModalOver } from "../lib/useFocusTrap.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { cn } from "./ui/cn.ts";
+import { menuItemClasses, menuSurfaceClasses } from "./ui/menuClasses.ts";
 
 const SHELL_LABEL = "Shell";
 
@@ -191,14 +192,17 @@ export const AgentPicker = forwardRef<HTMLButtonElement, AgentPickerProps>(funct
         <ChevronDown className="agent-picker-chevron h-[var(--icon-size-md)] w-[var(--icon-size-md)] flex-none text-text-dim" aria-hidden="true" />
       </button>
       {open && (
-        <div id={listId} className="menu agent-picker-menu fixed z-[var(--z-popover)] overflow-y-auto overscroll-contain" role="listbox" aria-labelledby={labelledBy} style={place}>
+        <div id={listId} className={menuSurfaceClasses("agent-picker-menu fixed z-[var(--z-popover)] overscroll-contain", { overflow: "y-auto" })} role="listbox" aria-labelledby={labelledBy} style={place}>
           {options.map((option, index) => (
             <div
               id={`${listId}-${index}`}
               key={option.kind || "shell"}
-              className={cn(
-                "menu-item shrink-0 aria-selected:[&_.menu-item-main]:font-[var(--fw-selected)] [@media(pointer:coarse)]:min-h-[var(--touch-target)]",
-                index === active ? "bg-hover text-text-strong" : index === selectedIndex && "bg-transparent text-text",
+              className={menuItemClasses(
+                cn(
+                  "shrink-0 aria-selected:[&_.menu-item-main]:font-[var(--fw-selected)] [@media(pointer:coarse)]:min-h-[var(--touch-target)]",
+                  index === active ? "bg-hover text-text-strong" : "bg-transparent text-text",
+                ),
+                { bg: "custom", color: "custom", selected: false },
               )}
               role="option"
               aria-selected={index === selectedIndex}
@@ -216,9 +220,12 @@ export const AgentPicker = forwardRef<HTMLButtonElement, AgentPickerProps>(funct
           {addAgent && addIndex !== null && (
             <div
               id={`${listId}-${addIndex}`}
-              className={cn(
-                "menu-item agent-picker-add mt-1 shrink-0 border-t border-border [@media(pointer:coarse)]:min-h-[var(--touch-target)]",
-                active === addIndex ? "bg-hover text-text-strong" : "text-text-dim",
+              className={menuItemClasses(
+                cn(
+                  "agent-picker-add mt-1 shrink-0 border-t border-border [@media(pointer:coarse)]:min-h-[var(--touch-target)]",
+                  active === addIndex ? "bg-hover text-text-strong" : "bg-transparent text-text-dim",
+                ),
+                { bg: "custom", color: "custom", selected: false },
               )}
               role="option"
               aria-selected={false}

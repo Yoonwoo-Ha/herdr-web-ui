@@ -12,6 +12,10 @@
   font-size: var(--fs-sm);
 }
 
+.tab-strip-rename:focus-visible {
+  outline-offset: var(--ring-inset-offset);
+}
+
 .tab-strip-agent,
 .tab-strip-agent .agent-mark {
   display: inline-flex;
@@ -56,57 +60,3 @@
 @media (prefers-reduced-motion: reduce) {
   .tab-strip-menu { transition: none; }
 }
-
-/* AppHeader.tsx phone header tab controls. */
-.header-tabs.is-phone {
-  align-items: center;
-  gap: 0;
-  padding-right: 0;
-}
-
-.header-tabs-sheet {
-  flex: 0 0 auto;
-  gap: var(--space-half);
-  width: auto;
-  min-width: var(--touch-target);
-  height: var(--touch-target);
-  padding: 0 var(--space-1-5);
-}
-
-.header-tabs-sheet svg {
-  width: var(--icon-size-md);
-  height: var(--icon-size-md);
-}
-
-.header-tabs-count {
-  color: var(--text-dim);
-  font-size: var(--fs-xs);
-  font-weight: var(--fw-medium);
-  font-variant-numeric: tabular-nums;
-}
-
-.header-tabs-watch {
-  display: inline-flex;
-  align-items: center;
-  flex: 0 0 auto;
-  color: var(--text-dim);
-}
-
-.header-tabs-watch svg {
-  width: var(--icon-size-sm);
-  height: var(--icon-size-sm);
-}
-
-.header-tabs-connection {
-  flex: 0 1 auto;
-  min-width: 0;
-  margin-inline: var(--space-1);
-  overflow: hidden;
-  font-size: var(--fs-xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.header-tabs-connection.is-reconnecting,
-.header-tabs-connection.is-failed { color: var(--text-dim); }
-.header-tabs-connection.is-connected { color: var(--status-done); }

@@ -372,7 +372,7 @@ function AgentItem({ mode = "accordion", entry, open, onToggle, allProviders, re
   return (
     <li className="agents-item group/item [&+.agents-item]:border-t [&+.agents-item]:border-border" data-agent={agent.id} data-section={provider === null ? undefined : `accounts-${provider}`} tabIndex={provider === null ? undefined : -1}>
       <div className={summaryClass}>
-        <button type="button" className={`${toggleBase} cursor-pointer${mode === "pick" ? " aria-pressed:bg-hover group-first/item:rounded-t-lg group-first/item:rounded-b-none group-last/item:rounded-b-lg group-last/item:rounded-t-none" : ""}`} aria-expanded={mode === "accordion" ? open : undefined} aria-pressed={mode === "pick" ? open : undefined} aria-controls={open ? detailsId : undefined} onClick={onToggle}>
+        <button type="button" className={`${toggleBase} cursor-pointer ${mode === "pick" ? "aria-pressed:bg-hover group-first/item:rounded-t-lg group-first/item:rounded-b-none group-last/item:rounded-b-lg group-last/item:rounded-t-none" : ""}`} aria-expanded={mode === "accordion" ? open : undefined} aria-pressed={mode === "pick" ? open : undefined} aria-controls={open ? detailsId : undefined} onClick={onToggle}>
           <AgentMark agent={agent.id} size={22} />
           <span className="agents-summary-text flex flex-1 flex-col gap-[var(--space-half)] min-w-0">
             <span className="agents-summary-name flex flex-wrap items-baseline gap-2"><span className="settings-label">{agent.name}</span>{agent.state.version !== null && <span className="agents-version text-text-dim text-sm tabular-nums">{agent.state.version}</span>}</span>

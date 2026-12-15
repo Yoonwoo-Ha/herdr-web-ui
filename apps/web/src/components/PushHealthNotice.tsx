@@ -31,7 +31,7 @@ export function PushHealthNotice({ onRepair, onOpen }: { onRepair: () => void; o
     : "[&.btn]:shrink [&.btn]:h-auto min-h-[var(--control-h)] pointer-coarse:[&.btn]:min-h-[var(--touch-target)] [&.btn]:whitespace-normal text-balance";
   return (
     <div
-      className={`update-notice is-line is-alerts bg-status-blocked-tint text-text-strong${isFailure ? " is-failure" : ""}`}
+      className={`update-notice is-line is-alerts bg-status-blocked-tint text-text-strong ${isFailure ? "is-failure" : ""}`}
       role="status"
       data-testid="push-health-notice"
       data-problem={health.problem}

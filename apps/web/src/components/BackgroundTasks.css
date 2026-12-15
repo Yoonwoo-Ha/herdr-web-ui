@@ -1,7 +1,5 @@
 /*
- * Minimal compatibility shim retained until Wave 4B-1 migrates Composer.css & OmpBtw.tsx.
- * Keeps .bg-tasks-toggle / .bg-tasks-current / [data-compact] / [data-step-out] cascade order
- * with Composer.css:300 and unmigrated .bg-tasks-menu / .bg-task* styling for OmpBtw.tsx.
+ * Shared status-line chip & popover list styling for BackgroundTasks, Artifacts, and OmpBtw.
  */
 .bg-tasks { display: inline-flex; flex: 0 1 auto; min-width: 0; }
 
@@ -38,12 +36,6 @@
   .composer-surface[data-compact] .bg-tasks-toggle::before { content: ""; position: absolute; inset: calc((var(--chip-h) - var(--touch-target)) / 2) 0; }
 }
 
-/* Legacy popover positioning & list rows for unmigrated OmpBtw.tsx (UiPopover popups carry [data-side]). */
-.bg-tasks-menu:not([data-side]) {
-  position: absolute; right: 0; bottom: calc(100% + var(--space-2)); left: 0; z-index: var(--z-popover);
-  max-height: max(var(--row-h), min(calc(var(--row-h) * 9), calc(var(--bg-tasks-room, 100dvh) - var(--space-2) * 2)));
-  overflow-y: auto; white-space: normal;
-}
 .bg-tasks-note { margin: 0; padding: var(--space-2); color: var(--text-dim); font-size: var(--fs-sm); }
 .bg-task-list { margin: 0; padding: 0; list-style: none; }
 .bg-task { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-1) var(--space-2); }
