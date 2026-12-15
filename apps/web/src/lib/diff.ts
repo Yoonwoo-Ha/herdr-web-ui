@@ -1,49 +1,51 @@
-export interface DiffLine {
-  kind: "same" | "del" | "add";
-  text: string;
+import { diffArrays } from "diff";
+
+interface LineChange {
+  kind: "same" | "add" | "del";
+  lines: string[];
 }
 
-const MAX_CELLS = 250_000;
-
-export function lineDiff(before: string, after: string): DiffLine[] {
+export function lineDiff(before: string, after: string) {
   const a = before === "" ? [] : before.split("\n");
   const b = after === "" ? [] : after.split("\n");
-  if (a.length * b.length <= MAX_CELLS) return diffLines(a, b);
-
-  // The limit applies to the lines we need to compare. A small edit to a large
-  // file can still have a small middle once its unchanged ends are set aside.
   const limit = Math.min(a.length, b.length);
-  let start = 0;
+  let start = 0, end = 0;
   while (start < limit && a[start] === b[start]) start++;
-  let tail = 0;
-  while (tail < limit - start && a[a.length - tail - 1] === b[b.length - tail - 1]) tail++;
-  if (start === 0 && tail === 0) return diffLines(a, b);
-  const same = (text: string): DiffLine => ({ kind: "same", text });
-  return [
-    ...a.slice(0, start).map(same),
-    ...diffLines(a.slice(start, a.length - tail), b.slice(start, b.length - tail)),
-    ...a.slice(a.length - tail).map(same),
-  ];
-}
+  while (end < limit - start && a[a.length - end - 1] === b[b.length - end - 1]) end++;
 
-function diffLines(a: string[], b: string[]): DiffLine[] {
-  if (a.length * b.length > MAX_CELLS) return [...a.map((text) => ({ kind: "del" as const, text })), ...b.map((text) => ({ kind: "add" as const, text }))];
-  const width = b.length + 1;
-  const lcs = new Uint32Array((a.length + 1) * width);
-  for (let i = a.length - 1; i >= 0; i--) {
-    for (let j = b.length - 1; j >= 0; j--) {
-      lcs[i * width + j] = a[i] === b[j] ? lcs[(i + 1) * width + j + 1]! + 1 : Math.max(lcs[(i + 1) * width + j]!, lcs[i * width + j + 1]!);
+  const changes: LineChange[] = [];
+  const stats = { added: 0, removed: 0 };
+  let i = start, j = start, runStart = 0;
+  function editUntil(oldEnd: number, newEnd: number) {
+    if (i > runStart) changes.push({ kind: "same", lines: a.slice(runStart, i) });
+    if (i < oldEnd) changes.push({ kind: "del", lines: a.slice(i, oldEnd) });
+    if (j < newEnd) changes.push({ kind: "add", lines: b.slice(j, newEnd) });
+    stats.removed += oldEnd - i;
+    stats.added += newEnd - j;
+    runStart = oldEnd;
+    i = oldEnd;
+    j = newEnd;
+  }
+
+  // Exclude lines missing from the other side before searching, so a full rewrite
+  // takes linear work. The gaps between matches restore those lines in order.
+  const left = a.slice(start, a.length - end), right = b.slice(start, b.length - end);
+  if (left.length && right.length && (left.length > 1 || right.length > 1)) {
+    const old = new Set(left), next = new Set(right);
+    // Keep exact counts within the old comparison budget. Beyond it, bound the search
+    // for moved lines and fall back to replacing the middle if the search stops.
+    const maxEditLength = left.length * right.length > 250_000 ? 128 : left.length + right.length;
+    const groups = diffArrays(left.filter(s => next.has(s)), right.filter(s => old.has(s)), { maxEditLength });
+    for (const group of groups ?? []) {
+      if (group.added || group.removed) continue;
+      for (const line of group.value) {
+        if (a[i] !== line || b[j] !== line) editUntil(a.indexOf(line, i), b.indexOf(line, j));
+        i++;
+        j++;
+      }
     }
   }
-  const lines: DiffLine[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < a.length && j < b.length) {
-    if (a[i] === b[j]) { lines.push({ kind: "same", text: a[i]! }); i++; j++; }
-    else if (lcs[(i + 1) * width + j]! >= lcs[i * width + j + 1]!) lines.push({ kind: "del", text: a[i++]! });
-    else lines.push({ kind: "add", text: b[j++]! });
-  }
-  while (i < a.length) lines.push({ kind: "del", text: a[i++]! });
-  while (j < b.length) lines.push({ kind: "add", text: b[j++]! });
-  return lines;
+  editUntil(a.length - end, b.length - end);
+  if (end) changes.push({ kind: "same", lines: a.slice(-end) });
+  return { changes, stats };
 }

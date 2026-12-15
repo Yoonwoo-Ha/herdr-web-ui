@@ -66,6 +66,10 @@ describe("toolDiffStats", () => {
     const part = (after: string) => tool("edit", "notes.txt", "", { edits: [{ path: "notes.txt", before, after }] });
     const changed = [...lines.slice(0, 40), "first change", ...lines.slice(41, 80), "second change", ...lines.slice(81)];
     expect(toolDiffStats(part(changed.join("\n")))).toEqual({ added: 2, removed: 2 });
+    const distant = ["first change", ...lines.slice(1, -1), "last change"];
+    expect(toolDiffStats(part(distant.join("\n")))).toEqual({ added: 2, removed: 2 });
+    const reversedMiddle = [lines[0], ...lines.slice(1, -1).reverse(), lines.at(-1)];
+    expect(toolDiffStats(part(reversedMiddle.join("\n")))).toEqual({ added: 798, removed: 798 });
     expect(toolDiffStats(part(before))).toBeNull();
     expect(toolDiffStats(part(before + "\none more line"))).toEqual({ added: 1, removed: 0 });
   });

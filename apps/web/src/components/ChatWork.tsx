@@ -182,10 +182,21 @@ function CommandCopyButton({ command }: { command: string }) {
   </button>;
 }
 
-function EditDiff({ before, after }: { before: string; after: string }) {
-  const lines = useMemo(() => lineDiff(before, after), [before, after]);
-  return <pre className={DIFF_PRE_CLS}>{lines.map((line, index) =>
-    <span key={index} className={line.kind === "add" ? `${DIFF_LINE_CLS} ${DIFF_ADD_CLS}` : line.kind === "del" ? `${DIFF_LINE_CLS} ${DIFF_DEL_CLS}` : DIFF_LINE_CLS}>{line.kind === "add" ? "+ " : line.kind === "del" ? "- " : "  "}{line.text}{"\n"}</span>)}</pre>;
+function EditDiff({ before, after, path }: { before: string; after: string; path?: string }) {
+  const { changes, stats } = useMemo(() => lineDiff(before, after), [before, after]);
+  const body = <pre className={DIFF_PRE_CLS}>{changes.map(({ kind, lines }, index) => {
+    const prefix = kind === "add" ? "+ " : kind === "del" ? "- " : "  ";
+    const style = kind === "add" ? DIFF_ADD_CLS : kind === "del" ? DIFF_DEL_CLS : "";
+    return <span key={index} className={style ? `${DIFF_LINE_CLS} ${style}` : DIFF_LINE_CLS}>{prefix}{lines.join("\n" + prefix)}{"\n"}</span>;
+  })}</pre>;
+  if (path === undefined) return body;
+  return <div className={DIFF_CARD_CLS}>
+    <div className={DIFF_CARD_HEAD_CLS}>
+      <ToolFile path={path} />
+      {(stats.added > 0 || stats.removed > 0) && <DiffStatBadge stats={stats} />}
+    </div>
+    {body}
+  </div>;
 }
 
 function PatchView({ patch }: { patch: string }) {
@@ -220,18 +231,9 @@ function PatchView({ patch }: { patch: string }) {
 function ToolInputView({ part, integrated = false }: { part: ToolPartType; integrated?: boolean }) {
   const open = useContext(OpenFileContext);
   const t = useT();
-  if (part.edits?.length) return <div className="chat-diff-cards flex flex-col gap-[var(--space-2)] w-full">{part.edits.map((edit, index) => {
-    const lines = lineDiff(edit.before, edit.after);
-    let added = 0, removed = 0;
-    for (const line of lines) { if (line.kind === "add") added += 1; else if (line.kind === "del") removed += 1; }
-    return <div key={index} className={DIFF_CARD_CLS}>
-      <div className={DIFF_CARD_HEAD_CLS}>
-        <ToolFile path={edit.path} />
-        {(added > 0 || removed > 0) && <DiffStatBadge stats={{ added, removed }} />}
-      </div>
-      <EditDiff before={edit.before} after={edit.after} />
-    </div>;
-  })}</div>;
+  if (part.edits?.length) return <div className="chat-diff-cards flex flex-col gap-[var(--space-2)] w-full">{part.edits.map((edit, index) =>
+    <EditDiff key={index} path={edit.path} before={edit.before} after={edit.after} />
+  )}</div>;
   if (part.arguments_omitted) return <pre className={CHAT_TOOL_IO_CLS}>{t("Arguments omitted (too large)")}</pre>;
   const after = isTodoTool(part.name) ? parseTodoAnswer(part.output) ?? todoSnapshot(part) : null;
   if (after !== null && after.length > 0) return <TodoList items={after} />;

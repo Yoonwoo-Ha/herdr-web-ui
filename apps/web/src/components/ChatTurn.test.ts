@@ -648,6 +648,16 @@ describe("completed background work", () => {
 });
 
 describe("turn changed-files summary and patch stats", () => {
+  it("prefixes every line in a run, including blank lines and repeated context", () => {
+    const edit = { path: "note.txt", before: "keep\na\nb\nkeep\n", after: "keep\nc\n\nd\nkeep\n" };
+    const memory: ChatRowMemory = { toggles: new Map([["tool:0", true]]), outputs: new Map(), runs: new Map(), dormant: new Map() };
+    const html = render([{ kind: "tool", name: "edit", input: "", output: "", summary: "", edits: [edit] }], { live: true }, "assistant", {}, memory);
+    const diffText = html.match(/<pre class="chat-diff [^"]*">([\s\S]*?)<\/pre>/)?.[1]?.replace(/<[^>]+>/g, "");
+    expect(diffText).toBe("  keep\n- a\n- b\n+ c\n+ \n+ d\n  keep\n  \n");
+    expect(html).toContain("+3");
+    expect(html).toContain("-2");
+  });
+
   it("avoids running lineDiff on live turns or turns without an answer, and computes it once settled", () => {
     const editTool: ConversationPart = {
       kind: "tool", name: "Edit", summary: "apps/web/src/app.ts",

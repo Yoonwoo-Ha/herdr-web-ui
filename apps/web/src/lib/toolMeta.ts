@@ -35,16 +35,6 @@ export function toolIconKind(name: string, input = ""): ToolIconKind {
   return "tool";
 }
 
-function diffPairStats(before: string, after: string): DiffStats {
-  let added = 0;
-  let removed = 0;
-  for (const line of lineDiff(before, after)) {
-    if (line.kind === "add") added += 1;
-    else if (line.kind === "del") removed += 1;
-  }
-  return { added, removed };
-}
-
 interface PatchFileEntry {
   path: string;
   from?: string;
@@ -98,47 +88,34 @@ function countContentLines(content: string): number {
   return trimmed.length === 0 ? 0 : trimmed.split("\n").length;
 }
 
+function sumDiffStats(entries: readonly DiffStats[]): DiffStats | null {
+  let added = 0, removed = 0;
+  for (const entry of entries) {
+    added += entry.added;
+    removed += entry.removed;
+  }
+  return added > 0 || removed > 0 ? { added, removed } : null;
+}
+
 export function toolDiffStats(part: Pick<ToolPart, "name" | "input" | "edits">): DiffStats | null {
-  if (part.edits && part.edits.length > 0) {
-    let added = 0;
-    let removed = 0;
-    for (const edit of part.edits) {
-      const stats = diffPairStats(edit.before, edit.after);
-      added += stats.added;
-      removed += stats.removed;
-    }
-    return added > 0 || removed > 0 ? { added, removed } : null;
-  }
+  if (part.edits?.length) return sumDiffStats(part.edits.map(edit => lineDiff(edit.before, edit.after).stats));
   const patch = patchText(part.input);
-  if (patch !== null) {
-    let added = 0;
-    let removed = 0;
-    for (const entry of parsePatchEntries(patch)) {
-      added += entry.added;
-      removed += entry.removed;
-    }
-    return added > 0 || removed > 0 ? { added, removed } : null;
-  }
+  if (patch !== null) return sumDiffStats(parsePatchEntries(patch));
   const parsed = parseJsonObject(part.input);
   if (parsed === null) return null;
   const str = (key: string): string | undefined => typeof parsed[key] === "string" ? parsed[key] : undefined;
   const oldString = str("old_string") ?? (str("Replacement") !== undefined ? str("Target") : undefined);
   const newString = str("new_string") ?? (str("Target") !== undefined ? str("Replacement") : undefined);
   if (oldString !== undefined || newString !== undefined) {
-    const stats = diffPairStats(oldString ?? "", newString ?? "");
+    const stats = lineDiff(oldString ?? "", newString ?? "").stats;
     return stats.added > 0 || stats.removed > 0 ? stats : null;
   }
   if (Array.isArray(parsed["edits"]) && parsed["edits"].every((item) => item !== null && typeof item === "object")) {
-    let added = 0;
-    let removed = 0;
-    for (const item of parsed["edits"] as Array<Record<string, unknown>>) {
+    return sumDiffStats((parsed["edits"] as Array<Record<string, unknown>>).map((item) => {
       const before = typeof item["old_string"] === "string" ? item["old_string"] : typeof item["Target"] === "string" ? item["Target"] : "";
       const after = typeof item["new_string"] === "string" ? item["new_string"] : typeof item["Replacement"] === "string" ? item["Replacement"] : "";
-      const stats = diffPairStats(before, after);
-      added += stats.added;
-      removed += stats.removed;
-    }
-    return added > 0 || removed > 0 ? { added, removed } : null;
+      return lineDiff(before, after).stats;
+    }));
   }
   const kind = toolIconKind(part.name, part.input);
   if (kind === "write") {
@@ -179,7 +156,7 @@ export function turnChangedFiles(parts: readonly ConversationPart[]): TurnChange
     if (part.kind !== "tool" || part.error === true) continue;
     if (part.edits && part.edits.length > 0) {
       for (const edit of part.edits) {
-        const stats = diffPairStats(edit.before, edit.after);
+        const stats = lineDiff(edit.before, edit.after).stats;
         record(edit.path, edit.before.length === 0 ? "write" : "edit", stats.added > 0 || stats.removed > 0 ? stats : null);
       }
       continue;
