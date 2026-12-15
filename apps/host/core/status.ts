@@ -345,9 +345,12 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
    * (a dialog, a scrolled view), drops the rest and leaves herdr's word.
    */
   const agyAtRest = lifetime.set<string>();
-  // a replaced herdr names no pane of the last one: each look of it ends with it
-  const agyLooks = lifetime.map<string, { timer: ReturnType<typeof setInterval>; issued: number; taken: number }>();
-  lifetime.onReplace(() => { for (const look of agyLooks.values()) clearInterval(look.timer); });
+  // a replaced herdr names no pane of the last one: each look of it ends with it, its timer stopped before the map is
+  // emptied in the same reset, so no timer of the last herdr looks at a pane of that id in the new one
+  const agyLooks = lifetime.register(new Map<string, { timer: ReturnType<typeof setInterval>; issued: number; taken: number }>(), (looks) => {
+    for (const look of looks.values()) clearInterval(look.timer);
+    looks.clear();
+  });
   const AGY_LOOK_MS = 2_000;
   function restingAgy(paneId: string, status: AgentStatus): AgentStatus {
     return status === "working" && agentNow.get(paneId) === "agy" && agyAtRest.has(paneId) ? "idle" : status;
@@ -614,7 +617,7 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
   /** the hub stopped: no snapshot refresh or timer starts after stop(), and a read under way drops its follow-up RPCs */
   let stopped = false;
   const snapshotHub: RawSnapshotHub = {
-    options, lifetime, remoteHc, completions, lastPanes, agentRead, paneClosed, agentExited, agentChangedAt, agentLifetime, agentSession, agentNow, lettaTitled, lettaRests, eventAgent, heard, restedOnTranscript, stoppedOnHook, hookPrompts, copilotPrompted, droppedPrompts, lateClaudeFailure, toldClaudePrompts, toldFailures, codexAlertTurn, atRest, codexTurnOver, claudeLate, failedRests, handsChanged, sameLettaApproval, gjcChanged, hearClaude, hearAgy, restingClaude,
+    options, lifetime, remoteHc, completions, lastPanes, agentRead, paneClosed, agentExited, agentChangedAt, agentLifetime, agentSession, agentNow, lettaTitled, lettaRests, eventAgent, heard, restedOnTranscript, stoppedOnHook, hookPrompts, copilotPrompted, droppedPrompts, lateClaudeFailure, toldClaudePrompts, toldFailures, codexAlertTurn, atRest, codexTurnOver, claudeLate, failedRests, handsChanged, sameLettaApproval, gjcChanged, hearClaude, hearAgy, forgetAgyLook, restingClaude,
     knowRoster: () => { rosterKnown = true; },
     nextTitleRead: () => ++titleReads,
     get titleApplied() { return titleApplied; }, set titleApplied(next) { titleApplied = next; },

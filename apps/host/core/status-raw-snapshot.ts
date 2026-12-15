@@ -121,6 +121,8 @@ export async function readRawSnapshot(hub: RawSnapshotHub, current = hub.lifetim
   for (const paneId of [...agentNow.keys()]) {
     if (ids.has(paneId) || (agentRead.get(paneId) ?? 0) > read) continue;
     if (hub.codex.turnOf(paneId) !== undefined) hub.codex.working(paneId, false);
+    // gone with no close heard (one lost while lifecycle delivery was down): its Agy looks end too, by the same read order
+    hub.forgetAgyLook(paneId);
     agentNow.delete(paneId);
     agentRead.delete(paneId);
     agentExited.delete(paneId);
@@ -206,6 +208,8 @@ export type RawSnapshotHub = {
   readonly hearClaude: (paneId: string, agent: string | null | undefined, status: AgentStatus, event: boolean) => void;
   /** an Agy read working starts the looks at its screen (status.ts hearAgy) */
   readonly hearAgy: (paneId: string, agent: string | null | undefined, status: AgentStatus) => void;
+  /** ends the looks at an Agy pane's screen and drops its rest (status.ts forgetAgyLook) */
+  readonly forgetAgyLook: (paneId: string) => void;
   readonly restingClaude: (paneId: string, agent: string | null | undefined, status: AgentStatus) => AgentStatus;
   /** the newest read has given the card reads their roster */
   readonly knowRoster: () => void;

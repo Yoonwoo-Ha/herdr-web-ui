@@ -161,3 +161,76 @@ it("ends the looks of a pane that closed, moved or runs another agent: their tim
     expect(await shown()).toBe("working");
   } finally { reads.mockRestore(); jest.useRealTimers(); }
 });
+
+it("ends the looks of an Agy pane a fresh snapshot no longer has, its close never heard, but not on an older snapshot answering late", async () => {
+  jest.useFakeTimers();
+  const h = hub();
+  const { waiting, reads } = heldReads();
+  try {
+    // closed while lifecycle delivery was down: the next snapshot has no such pane, and no close comes
+    h.herdrSays(pane("working"));
+    handlers.onStatus("w1:p1", "working", "agy");
+    h.herdrSays();
+    await h.snapshot();
+    jest.advanceTimersByTime(10_000);
+    expect(waiting).toHaveLength(1);
+    waiting[0]!.answer(atRest);
+    await h.status.agyLooks();
+    // a snapshot read before an Agy began at work there, answering after: the newer looks go on
+    const land = await h.heldSnapshot();
+    h.herdrSays(pane("working"));
+    handlers.onStatus("w1:p1", "working", "agy");
+    await land();
+    jest.advanceTimersByTime(2_000);
+    expect(waiting).toHaveLength(3);
+  } finally { reads.mockRestore(); jest.useRealTimers(); }
+});
+
+it("stops the last herdr's looks when herdr is replaced, again and again, so a pane of the same id is looked at once", async () => {
+  jest.useFakeTimers();
+  let identity = "first";
+  const h = hub(undefined, undefined, undefined, () => identity);
+  const { waiting, reads } = heldReads();
+  const shown = async () => (await h.snapshot()).panes[0]!.agent_status;
+  try {
+    h.herdrSays(pane("working"));
+    await h.snapshot();
+    expect(waiting).toHaveLength(1);
+    // each round: the last herdr's read still out when a new herdr names a pane of that id at work
+    for (const next of ["second", "third", "fourth"]) {
+      const before = waiting.length;
+      identity = next;
+      await h.snapshot();
+      expect(waiting).toHaveLength(before + 1);
+      jest.advanceTimersByTime(10_000);
+      // one look every 2 s, the new herdr's alone
+      expect(waiting).toHaveLength(before + 6);
+      // the new herdr's reads at work; the last herdr's read, still out, answering at rest after them changes nothing
+      for (const read of waiting.slice(before)) read.answer(atWork);
+      await h.status.agyLooks();
+      waiting[before - 1]!.answer(atRest);
+      for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+      expect(await shown()).toBe("working");
+      // a read of this herdr left out for the next replacement
+      jest.advanceTimersByTime(2_000);
+    }
+  } finally { reads.mockRestore(); jest.useRealTimers(); }
+});
+
+it("stops every look when the status hub stops, and a read still out changes nothing", async () => {
+  jest.useFakeTimers();
+  const h = hub();
+  const { waiting, reads } = heldReads();
+  try {
+    h.herdrSays(pane("working"));
+    handlers.onStatus("w1:p1", "working", "agy");
+    expect(waiting).toHaveLength(1);
+    const frames = h.last();
+    h.status.collector.stop();
+    jest.advanceTimersByTime(10_000);
+    expect(waiting).toHaveLength(1);
+    waiting[0]!.answer(atRest);
+    await h.status.agyLooks();
+    expect(h.last()).toEqual(frames);
+  } finally { reads.mockRestore(); jest.useRealTimers(); }
+});
