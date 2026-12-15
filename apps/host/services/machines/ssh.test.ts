@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { createHash, generateKeyPairSync } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, watch, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BridgeDescriptor } from "./bridge.ts";
@@ -11,7 +11,7 @@ import { BRIDGE_PORT_TAKEN } from "./machine-setup.ts";
 import type { CompletionTracker } from "../../panes/completion.ts";
 import { MachineManager } from "./machines.ts";
 import type { PushService } from "../notify/push-payload.ts";
-import { forwardSaysReady, refusalHint, SshConnection, sshClient, sshVerboseLine, stdioSocketForward, sweepSshDirs } from "./ssh.ts";
+import { forwardSaysReady, forwardUsesStderrFile, isLocalForwardBindFailure, MAX_FORWARD_PORT_RETRIES, refusalHint, SshConnection, sshClient, sshVerboseLine, stdioSocketForward, sweepSshDirs } from "./ssh.ts";
 import { posixHost, type HostInspection } from "./remote-host.ts";
 import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 
@@ -68,11 +68,17 @@ if [ -n "$tunnel" ]; then
   # a ProxyCommand child that outlives ssh and keeps its stderr open
   [ -n "$FAKE_HOLD_STDERR" ] && { sleep 600 & echo $! > "$FAKE_DIR/holder.pid"; }
   [ -n "$FAKE_AUTH_GATE" ] && read -r _ < "$FAKE_AUTH_GATE"
+  if [ -n "$FAKE_TUNNEL_ERROR" ]; then printf '%s\n' "$FAKE_TUNNEL_ERROR" >&2; exit 255; fi
   # what OpenSSH 10.2 says: the first lines come before its bind, the last once its forwards stand;
   # with LogVerbose each debug line carries its source location after the level
   exec "$FAKE_BUN" -e "
-const say = (line) => require('node:fs').writeSync(2, line + '\r\n');
+const fs = require('node:fs');
+const say = (line) => fs.writeSync(2, line + '\r\n');
 const debug = (where, message) => say('debug1: ' + ('$FAKE_LOG_VERBOSE' ? where + ' ' : '') + message);
+if (process.env.FAKE_WIN_STDERR_HANG) {
+  const st = fs.fstatSync(2);
+  fs.appendFileSync('$FAKE_DIR/stderr-stats', JSON.stringify({ file: st.isFile(), mode: st.mode & 0o777 }) + '\n');
+}
 if ('$verbose') debug('ssh.c:2015 ssh_init_forwarding():', 'Local connections to $lhost:$port forwarded to remote address $rhost:$rport');
 if ('$verbose') debug('channels.c:3810 channel_setup_fwd_listener_tcpip():', 'Local forwarding listening on $lhost port $port.');
 let opened = 0;
@@ -85,13 +91,48 @@ const relay = (socket) => {
     error() { socket.end(); },
   } }).catch(() => socket.end());
 };
-try { Bun.listen({ hostname: '$lhost', port: $port, socket: {
-  open(socket) { if (++opened === Number(process.env.FAKE_TUNNEL_ENDS_AT)) process.exit(0); if (process.env.FAKE_RELAY) relay(socket); },
-  data(socket, chunk) { if (socket.data?.peer) socket.data.peer.write(chunk); else socket.data?.queue.push(Buffer.from(chunk)); },
-  close(socket) { socket.data?.peer?.end(); },
-} }); }
-catch { say('bind [$lhost]:$port: Address already in use'); say('channel_setup_fwd_listener_tcpip: cannot listen to port: $port'); say('Could not request local forwarding.'); process.exit(255); }
-if ('$verbose') debug('clientloop.c:1470 client_loop():', 'Entering interactive session.');
+const forceBindFail = () => {
+  const limit = Number(process.env.FAKE_FAIL_BINDS || 0);
+  if (!limit) return false;
+  const countPath = '$FAKE_DIR/fail-binds';
+  const seen = fs.existsSync(countPath) ? Number(fs.readFileSync(countPath, 'utf8')) : 0;
+  if (seen >= limit) return false;
+  fs.writeFileSync(countPath, String(seen + 1));
+  return true;
+};
+const onBindFail = () => {
+  if (process.env.FAKE_WIN_STDERR_HANG) {
+    fs.appendFileSync('$FAKE_DIR/hung-pids', String(process.pid) + '\n');
+    const isFile = fs.fstatSync(2).isFile();
+    say('bind [$lhost]:$port: Permission denied');
+    if (isFile) {
+      say('channel_setup_fwd_listener_tcpip: cannot listen to port: $port');
+      say('Could not request local forwarding.');
+    }
+    setInterval(() => {}, 60_000);
+    return;
+  }
+  say('bind [$lhost]:$port: Address already in use');
+  say('channel_setup_fwd_listener_tcpip: cannot listen to port: $port');
+  say('Could not request local forwarding.');
+  process.exit(255);
+};
+let bound = false;
+if (forceBindFail()) {
+  onBindFail();
+} else {
+  try {
+    Bun.listen({ hostname: '$lhost', port: $port, socket: {
+      open(socket) { if (++opened === Number(process.env.FAKE_TUNNEL_ENDS_AT)) process.exit(0); if (process.env.FAKE_RELAY) relay(socket); },
+      data(socket, chunk) { if (socket.data?.peer) socket.data.peer.write(chunk); else socket.data?.queue.push(Buffer.from(chunk)); },
+      close(socket) { socket.data?.peer?.end(); },
+    } });
+    bound = true;
+  } catch {
+    onBindFail();
+  }
+}
+if (bound && '$verbose') debug('clientloop.c:1470 client_loop():', 'Entering interactive session.');
 "
 fi
 [ "$last" = "exit" ] && exit 0
@@ -115,7 +156,7 @@ for (const line of readFileSync(process.argv.at(-1), "utf8").trim().split("\n"))
 }' "$file"
 `;
 
-const FAKE_KEYS = ["FAKE_DIR", "FAKE_BUN", "FAKE_PASSPHRASE", "FAKE_PROMPT", "FAKE_HOSTKEY_LINE", "FAKE_INTRUDER", "FAKE_CONFIG_FORWARD", "FAKE_TUNNEL_ENDS_AT", "FAKE_FLOOD", "FAKE_AUTH_GATE", "FAKE_JUMP", "FAKE_LOG_VERBOSE", "FAKE_HOLD_STDERR", "FAKE_RELAY"];
+const FAKE_KEYS = ["FAKE_DIR", "FAKE_BUN", "FAKE_PASSPHRASE", "FAKE_PROMPT", "FAKE_HOSTKEY_LINE", "FAKE_INTRUDER", "FAKE_CONFIG_FORWARD", "FAKE_TUNNEL_ENDS_AT", "FAKE_FLOOD", "FAKE_AUTH_GATE", "FAKE_JUMP", "FAKE_LOG_VERBOSE", "FAKE_HOLD_STDERR", "FAKE_RELAY", "FAKE_WIN_STDERR_HANG", "FAKE_FAIL_BINDS", "FAKE_TUNNEL_ERROR"];
 
 describe.skipIf(process.platform === "win32")("SSH without connection sharing", () => {
   const cleanups: (() => void | Promise<void>)[] = [];
@@ -140,6 +181,11 @@ describe.skipIf(process.platform === "win32")("SSH without connection sharing", 
     const prompts: { prompt: string; hostKey: boolean }[] = [];
     cleanups.push(() => {
       ssh.close();
+      try {
+        for (const pid of readFileSync(join(root, "hung-pids"), "utf8").trim().split("\n").filter(Boolean)) {
+          try { process.kill(Number(pid), "SIGKILL"); } catch {}
+        }
+      } catch {}
       for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
       rmSync(root, { recursive: true, force: true });
     });
@@ -411,6 +457,111 @@ describe.skipIf(process.platform === "win32")("SSH without connection sharing", 
       await expect(ssh.forward(7317)).rejects.toThrow();
       expect(calls()).toHaveLength(atClose);
     });
+
+    const stderrFilesIn = (ssh: SshConnection) => {
+      const dir = ssh["dir"];
+      return dir && existsSync(dir) ? readdirSync(dir).filter((name) => /^fwd-.*\.stderr$/.test(name)) : [];
+    };
+    const isAlive = (pid: number) => {
+      try { process.kill(pid, 0); return true; } catch { return false; }
+    };
+
+    it("detects a lost forward port from a private stderr file even when Windows ssh hangs, kills it, and retries with a fresh port", async () => {
+      const { root, ssh, ask, calls } = fixture({ FAKE_WIN_STDERR_HANG: "1", FAKE_FAIL_BINDS: "1" });
+      await ssh.start(ask("unused"));
+      ssh["saysReady"] = false;
+      (ssh as unknown as { stderrToFile: boolean }).stderrToFile = true;
+      let exited = false;
+      ssh.onExit = () => { exited = true; };
+      const forward = await ssh.forward(7317);
+      const forwardCalls = calls().filter((line) => line.includes(" -L "));
+      expect(forwardCalls).toHaveLength(2);
+      // Quiet stderr-file mode never passes -v and sets LogLevel=ERROR so the file stays empty after startup.
+      expect(forwardCalls.every((line) => !line.includes(" -v ") && line.includes("LogLevel=ERROR"))).toBe(true);
+      const stats = readFileSync(join(root, "stderr-stats"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as { file: boolean; mode: number });
+      expect(stats).toHaveLength(2);
+      expect(stats.every((entry) => entry.file && entry.mode === 0o600)).toBe(true);
+      const hungPids = readFileSync(join(root, "hung-pids"), "utf8").trim().split("\n").map(Number);
+      expect(hungPids).toHaveLength(1);
+      expect(isAlive(hungPids[0]!)).toBe(false);
+      // Only the active attempt's stderr file remains while the forward is open, and it stays empty.
+      const files = stderrFilesIn(ssh);
+      expect(files).toHaveLength(1);
+      expect(readFileSync(join(ssh["dir"], files[0]!), "utf8")).toBe("");
+      expect(forward.listening()).toBe(true);
+      expect(ssh.connected()).toBe(true);
+      expect(exited).toBe(false);
+      await forward.close();
+      expect(stderrFilesIn(ssh)).toHaveLength(0);
+    }, 5_000);
+
+    it("retries a lost local port in verbose pipe mode without creating an unbounded stderr file", async () => {
+      const { ssh, ask, calls } = fixture();
+      await ssh.start(ask("unused"));
+      let exited = false;
+      ssh.onExit = () => { exited = true; };
+      cleanups.push(squatReleasedPorts(() => {}, true));
+      const forward = await ssh.forward(7317, true);
+      expect(calls().filter((line) => line.includes(" -L "))).toHaveLength(2);
+      expect(stderrFilesIn(ssh)).toHaveLength(0);
+      expect(forward.listening()).toBe(true);
+      expect(ssh.connected()).toBe(true);
+      expect(exited).toBe(false);
+      await forward.close();
+    }, 5_000);
+
+    it("recovers on a fresh port when another program takes the first released port in Windows stderr-file mode", async () => {
+      const { ssh, ask } = fixture({ FAKE_WIN_STDERR_HANG: "1" });
+      await ssh.start(ask("unused"));
+      ssh["saysReady"] = false;
+      (ssh as unknown as { stderrToFile: boolean }).stderrToFile = true;
+      let squattedPort = 0;
+      cleanups.push(squatReleasedPorts(() => {}, true));
+      cleanups.push(onPortRelease((addr) => { squattedPort = addr.port; }, true));
+      const forward = await ssh.forward(7317);
+      expect(forward.port).not.toBe(squattedPort);
+      expect(forward.listening()).toBe(true);
+      expect(ssh.connected()).toBe(true);
+      await forward.close();
+      expect(stderrFilesIn(ssh)).toHaveLength(0);
+    }, 5_000);
+
+    it("stops after 3 port-bind attempts, kills every hanging ssh, removes all temp stderr files, and throws a clear error", async () => {
+      const { root, ssh, ask, calls } = fixture({ FAKE_WIN_STDERR_HANG: "1", FAKE_FAIL_BINDS: "3" });
+      await ssh.start(ask("unused"));
+      ssh["saysReady"] = false;
+      (ssh as unknown as { stderrToFile: boolean }).stderrToFile = true;
+      await expect(ssh.forward(7317)).rejects.toThrow(/after 3 attempts[\s\S]*Could not request local forwarding\./);
+      expect(calls().filter((line) => line.includes(" -L "))).toHaveLength(3);
+      const hungPids = readFileSync(join(root, "hung-pids"), "utf8").trim().split("\n").map(Number);
+      expect(hungPids).toHaveLength(3);
+      expect(hungPids.every((pid) => !isAlive(pid))).toBe(true);
+      expect(stderrFilesIn(ssh)).toHaveLength(0);
+      expect(ssh.connected()).toBe(true);
+    }, 5_000);
+
+    for (const [label, saysReady, stderrToFile] of [["verbose pipe", true, false], ["quiet stderr-file", false, true]] as const) it(`does not retry a non-port-bind SSH error (${label} mode)`, async () => {
+      const { ssh, ask, calls } = fixture({ FAKE_TUNNEL_ERROR: "pc@pc.example: Permission denied (publickey)." });
+      await ssh.start(ask("unused"));
+      ssh["saysReady"] = saysReady;
+      (ssh as unknown as { stderrToFile: boolean }).stderrToFile = stderrToFile;
+      await expect(ssh.forward(7317)).rejects.toThrow("Permission denied (publickey).");
+      expect(calls().filter((line) => line.includes(" -L "))).toHaveLength(1);
+      expect(stderrFilesIn(ssh)).toHaveLength(0);
+    }, 5_000);
+
+    it("cleans up the temp stderr file and connection folder when closed with an active stderr-file forward", async () => {
+      const { ssh, ask } = fixture({ FAKE_WIN_STDERR_HANG: "1" });
+      await ssh.start(ask("unused"));
+      ssh["saysReady"] = false;
+      (ssh as unknown as { stderrToFile: boolean }).stderrToFile = true;
+      const forward = await ssh.forward(7317);
+      const dir = ssh["dir"];
+      expect(stderrFilesIn(ssh)).toHaveLength(1);
+      ssh.close();
+      expect(forward.listening()).toBe(false);
+      expect(existsSync(dir)).toBe(false);
+    }, 5_000);
   });
 
   it("leaves no folder behind for connections that never start, and removes a started one's on close", async () => {
@@ -481,6 +632,31 @@ describe("which ssh says a forward is bound", () => {
       "channel_setup_fwd_listener_tcpip: cannot listen to port: 41234",
       "Could not request local forwarding.",
     ]);
+  });
+
+  it("redirects direct-mode forward stderr to a file only for Windows' own OpenSSH, never for Git for Windows' verbose pipe", () => {
+    expect(forwardUsesStderrFile({}, "win32")).toBe(true);
+    expect(forwardUsesStderrFile({ git: false }, "win32")).toBe(true);
+    expect(forwardUsesStderrFile({ git: true }, "win32")).toBe(false);
+    expect(forwardUsesStderrFile({}, "linux")).toBe(false);
+    expect(forwardUsesStderrFile({}, "darwin")).toBe(false);
+    expect(MAX_FORWARD_PORT_RETRIES).toBe(3);
+  });
+
+  it("recognizes local-port forward bind failures and ignores other SSH errors", () => {
+    expect(isLocalForwardBindFailure("bind [127.0.0.1]:54321: Permission denied\r\nchannel_setup_fwd_listener_tcpip: cannot listen to port: 54321\r\nCould not request local forwarding.\r\n")).toBe(true);
+    expect(isLocalForwardBindFailure("bind [127.0.0.1]:54321: Address already in use\nchannel_setup_fwd_listener_tcpip: cannot listen to port: 54321\nCould not request local forwarding.")).toBe(true);
+    expect(isLocalForwardBindFailure("bind [::1]:54321: Address already in use")).toBe(true);
+    expect(isLocalForwardBindFailure("bind [127.0.0.1]:54321: Only one usage of each socket address")).toBe(true);
+    expect(isLocalForwardBindFailure("channel_setup_fwd_listener_tcpip: cannot listen to port: 54321")).toBe(true);
+    expect(isLocalForwardBindFailure("Could not request local forwarding.")).toBe(true);
+
+    expect(isLocalForwardBindFailure("pc@pc.example: Permission denied (publickey).")).toBe(false);
+    expect(isLocalForwardBindFailure("ssh: connect to host pc.example port 22: Connection refused")).toBe(false);
+    expect(isLocalForwardBindFailure("ssh: Could not resolve hostname pc.example: Name or service not known")).toBe(false);
+    expect(isLocalForwardBindFailure("Host key verification failed.")).toBe(false);
+    expect(isLocalForwardBindFailure("channel 1: open failed: connect failed: Connection refused")).toBe(false);
+    expect(isLocalForwardBindFailure("")).toBe(false);
   });
 });
 
