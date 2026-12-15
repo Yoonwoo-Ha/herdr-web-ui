@@ -155,6 +155,17 @@ export class AgentTaskStatus {
     return pane && (agent === undefined || pane.agent === agent) ? pane.running : 0;
   }
 
+  /**
+   * Whether the pane's task count was read for what it runs: false while its lookup is under way or yet to be made,
+   * when a count of 0 tells nothing; null once the lookup failed, when nothing will tell it soon.
+   */
+  countRead(paneId: string, agent: TaskAgent): boolean | null {
+    if (this.resolving.has(paneId)) return false;
+    const tracked = this.panes.get(paneId);
+    if (tracked?.agent === agent && tracked.told !== null) return true;
+    return this.failed.get(paneId)?.agent === agent ? null : false;
+  }
+
   /** A move can quit Agy only after reading through the last task record of the process holding the lock. */
   async verifiedAgyCount(pane: HerdrPane, store: AgyStore): Promise<number | null> {
     if (pane.agent !== "agy" || this.stopped) return null;

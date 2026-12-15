@@ -240,7 +240,10 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
   /** The status a client and an alert are told for what the pane's agent reported: a card it waits on first, then a failure told of it (displayStatus). */
   const shownStatus = (paneId: string, status: AgentStatus): AgentStatus => cards.status(paneId, displayStatus(paneId, status));
   const alert = (paneId: string, status: AgentStatus): void => {
-    const reported = displayStatus(paneId, status);
+    // an Agy rest its screen told, its tasks not counted yet, alerts as working until they are (agyAlertHeld)
+    const held = agyAlertHeld(paneId);
+    if (held) agyAlertsHeld.add(paneId); else agyAlertsHeld.delete(paneId);
+    const reported = displayStatus(paneId, held ? alertStatus(status, true) : status);
     push.onStatus(paneId, cards.status(paneId, reported), "local", reported).catch(logPushError);
   };
   const lastPanes = lifetime.map<string, HerdrPane>();
@@ -344,7 +347,8 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
    * another agent) or older than a read already taken changes nothing. A read that fails, or a screen that tells neither
    * (a dialog, a scrolled view), drops the rest and leaves herdr's word.
    */
-  const agyAtRest = lifetime.set<string>();
+  /** each Agy pane its screen reads at rest, and since when */
+  const agyAtRest = lifetime.map<string, number>();
   // a replaced herdr names no pane of the last one: each look of it ends with it, its timer stopped before the map is
   // emptied in the same reset, so no timer of the last herdr looks at a pane of that id in the new one
   const agyLooks = lifetime.register(new Map<string, { timer: ReturnType<typeof setInterval>; issued: number; taken: number }>(), (looks) => {
@@ -355,11 +359,33 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
   function restingAgy(paneId: string, status: AgentStatus): AgentStatus {
     return status === "working" && agentNow.get(paneId) === "agy" && agyAtRest.has(paneId) ? "idle" : status;
   }
+  /**
+   * The rest an Agy's screen tells shows at once, but its done alert waits on the pane's task count: a task started in
+   * the turn can run while it is not counted yet (the session's lookup under way), and an alert of work finished cannot
+   * be taken back. So while the count is not read, the alert takes the rest for working; once it is read,
+   * BackgroundWait holds the alert as long as a task runs (WAIT_LIMIT_MS at most), and with none the rest is alerted
+   * then, once. A lookup that failed, or a count unread for AGY_COUNT_WAIT_MS, holds it no longer, so it is never lost.
+   */
+  const AGY_COUNT_WAIT_MS = 60_000;
+  const agyAlertsHeld = lifetime.set<string>();
+  function agyAlertHeld(paneId: string): boolean {
+    const since = agyAtRest.get(paneId);
+    return since !== undefined && agentNow.get(paneId) === "agy" && taskAgents.countRead(paneId, "agy") === false
+      && (options.statusNow ?? Date.now)() - since < AGY_COUNT_WAIT_MS;
+  }
+  /** a held Agy alert whose count is read now, or that waited long enough: its rest is alerted (alert() lets it go) */
+  function agyAlertReleased(paneId: string): void {
+    if (!agyAlertsHeld.has(paneId) || agyAlertHeld(paneId)) return;
+    const status = completions.current(paneId);
+    if (status === undefined) { agyAlertsHeld.delete(paneId); return; }
+    alert(paneId, alertStatus(status, waitingOn(paneId)));
+  }
   function forgetAgyLook(paneId: string): void {
     const look = agyLooks.get(paneId);
     if (look !== undefined) clearInterval(look.timer);
     agyLooks.delete(paneId);
     agyAtRest.delete(paneId);
+    agyAlertsHeld.delete(paneId);
   }
   // the reads under way, for a test to wait on (agyLooks)
   const agyReads = lifetime.set<Promise<void>>();
@@ -377,7 +403,7 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     if (stopped || agyLooks.get(paneId) !== look || number <= look.taken || agentNow.get(paneId) !== "agy") return;
     look.taken = number;
     if ((atRest === true) === agyAtRest.has(paneId)) return;
-    if (atRest === true) agyAtRest.add(paneId); else agyAtRest.delete(paneId);
+    if (atRest === true) agyAtRest.set(paneId, (options.statusNow ?? Date.now)()); else agyAtRest.delete(paneId);
     reportStatus(paneId, restingAgy(paneId, "working"), "agy");
   }
   /** Agy read working (an event or a snapshot): its screen is looked at until it reads something else; any other agent or status ends the looks. */
@@ -467,6 +493,8 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
       if (holdsTaskTurn(agent)) {
         if (!baseline) waits.restedUnseen(paneId, count.turnRunning, count.promptAt);
         claudeAgentsChanged(paneId, count.running, count.turnRunning, count.promptAt, false, null, false, count.capped);
+        // a status under way tells its own alert (reportStatus)
+        if (paneId !== settling) agyAlertReleased(paneId);
       } else {
         const status = completions.current(paneId);
         if (status !== undefined) broadcastAll(paneStatus(paneId, status, { background_tasks: count.running }));
@@ -1309,7 +1337,7 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     opencodeAgents.start();
     taskAgents.start();
   }
-  const waitTimer = setInterval(() => { lifetime.observe(); waitsRanOut(); hookTurnWentOn(); }, 1000);
+  const waitTimer = setInterval(() => { lifetime.observe(); waitsRanOut(); for (const paneId of [...agyAlertsHeld]) agyAlertReleased(paneId); hookTurnWentOn(); }, 1000);
   waitTimer.unref?.();
   /** the panes a page in use shows: its terminal attached (the chat lens's too), or its chat or prompt followed without one */
   const shownPanes = (): Set<string> => {

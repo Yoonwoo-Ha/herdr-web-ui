@@ -164,6 +164,25 @@ describe("AgentTaskStatus", () => {
     expect(await status.verifiedAgyCount(pane("agy"), store)).toBe(1);
   });
 
+  it("tells a task count not read yet from one read as none, and a lookup that failed from both", async () => {
+    const root = mkdtempSync(join(tmpdir(), "agent-tasks-"));
+    roots.push(root);
+    const path = join(root, "agy.jsonl");
+    writeFileSync(path, `${JSON.stringify(agy.prompt(0))}\n`);
+    const lookup = Promise.withResolvers<{ path: string; started: null; owner: null } | null>();
+    const status = new AgentTaskStatus({ resolve: () => lookup.promise, onChange() {}, onReset() {} });
+    expect(status.countRead("p1", "agy")).toBe(false);
+    const tracking = status.track(pane("agy"));
+    expect(status.countRead("p1", "agy")).toBe(false);
+    lookup.resolve({ path, started: null, owner: null });
+    await tracking;
+    expect([status.countRead("p1", "agy"), status.countOf("p1")]).toEqual([true, 0]);
+    expect(status.countRead("p1", "grok")).toBe(false);
+    const failing = new AgentTaskStatus({ resolve: async () => null, onChange() {}, onReset() {} });
+    await failing.track(pane("agy"), true);
+    expect(failing.countRead("p1", "agy")).toBeNull();
+  });
+
   it("cannot verify an idle Agy without a readable transcript for the same lock and process", async () => {
     const root = mkdtempSync(join(tmpdir(), "agent-tasks-"));
     roots.push(root);

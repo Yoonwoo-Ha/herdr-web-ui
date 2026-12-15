@@ -1,4 +1,7 @@
-import { expect, it, jest, spyOn } from "bun:test";
+import { describe, expect, it, jest, setSystemTime, spyOn } from "bun:test";
+import { appendFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import * as taskSession from "../panes/agent-task-session.ts";
 import * as herdr from "../herdr/client.ts";
 import { useStatusFixtures, handlers } from "./status.fake.ts";
 
@@ -233,4 +236,149 @@ it("stops every look when the status hub stops, and a read still out changes not
     await h.status.agyLooks();
     expect(h.last()).toEqual(frames);
   } finally { reads.mockRestore(); jest.useRealTimers(); }
+});
+
+describe("the done alert of an Agy back at its prompt, apart from what its sidebar shows", () => {
+  let ledgers = 0;
+  /** an Agy session ledger, its task lines written as Agy writes them */
+  function ledger() {
+    const path = join(root, `agy-ledger-${++ledgers}.jsonl`);
+    let step = 0;
+    const line = (type: string, status: string, content: string) =>
+      appendFileSync(path, `${JSON.stringify({ step_index: ++step, type, status, created_at: new Date().toISOString(), content })}\n`);
+    writeFileSync(path, "");
+    return {
+      path,
+      prompt: () => line("USER_INPUT", "DONE", "<USER_REQUEST>\nrun it in the background\n</USER_REQUEST>"),
+      started: (id: string) => line("GENERIC", "RUNNING", `Tool is running as a background task with task id: ${id}\nTask Description: python3 -u evaluate.py`),
+      finished: (id: string) => line("SYSTEM_MESSAGE", "DONE", `<SYSTEM_MESSAGE>\n[Message] timestamp=${new Date().toISOString()} sender=${id} priority=MESSAGE_PRIORITY_HIGH content=Task id "${id}" finished with result:\nCommand exited with code 0.\n</SYSTEM_MESSAGE>`),
+    };
+  }
+  /** the lookup of the pane's session, held until the case lets it answer */
+  function heldLookup(path: string | null) {
+    const answer = Promise.withResolvers<void>();
+    const spy = spyOn(taskSession, "resolveAgentTasks").mockImplementation(async () => { await answer.promise; return path === null ? null : { path, started: null, owner: null }; });
+    return { spy, answer: () => answer.resolve() };
+  }
+  const settle = async (h: ReturnType<typeof hub>) => { await h.status.agyLooks(); for (let turn = 0; turn < 20; turn++) await Promise.resolve(); };
+
+  it("holds the alert while the task count is not read yet, though the sidebar shows the rest, and alerts done once when the task ends", async () => {
+    jest.useFakeTimers();
+    const agy = ledger();
+    agy.prompt();
+    agy.started("s1/task-1");
+    // the hub takes the lookup when it is made
+    const lookup = heldLookup(agy.path);
+    const h = hub();
+    const reads = spyOn(herdr, "paneRead").mockImplementation(async () => ({ text: atRest }) as never);
+    try {
+      h.herdrSays(pane("working"));
+      handlers.onStatus("w1:p1", "working", "agy");
+      await settle(h);
+      // the sidebar shows the rest at once; the alert waits on the count
+      expect(h.last().status).toBe("done");
+      expect(h.alerts.filter((told) => told === "done")).toEqual([]);
+      expect(lookup.spy).toHaveBeenCalled();
+      lookup.answer();
+      await settle(h);
+      // counted at work: the wait holds the alert, never a done before
+      expect(h.alerts.filter((told) => told === "done")).toEqual([]);
+      expect(h.last().bg).toBe(true);
+      // the task ends: its wait's grace over, done is alerted once
+      agy.finished("s1/task-1");
+      h.status.taskAgents.poll("w1:p1");
+      setSystemTime(new Date(Date.now() + 61_000));
+      jest.advanceTimersByTime(1_000);
+      await settle(h);
+      expect(h.alerts.filter((told) => told === "done")).toEqual(["done"]);
+    } finally { reads.mockRestore(); lookup.spy.mockRestore(); setSystemTime(); jest.useRealTimers(); }
+  });
+
+  /** an Agy at work, then back at its prompt, its session's lookup held */
+  async function restedWithLookup(path: string | null, identity?: () => string | null) {
+    jest.useFakeTimers();
+    const lookup = heldLookup(path);
+    const h = hub(undefined, undefined, undefined, identity);
+    let screen = atRest;
+    const reads = spyOn(herdr, "paneRead").mockImplementation(async () => ({ text: screen }) as never);
+    h.herdrSays(pane("working"));
+    handlers.onStatus("w1:p1", "working", "agy");
+    await settle(h);
+    expect(lookup.spy).toHaveBeenCalled();
+    expect(h.alerts.filter((told) => told === "done")).toEqual([]);
+    return { h, lookup, setScreen: (text: string) => { screen = text; },
+      restore: () => { reads.mockRestore(); lookup.spy.mockRestore(); setSystemTime(); jest.useRealTimers(); } };
+  }
+  const dones = (h: ReturnType<typeof hub>) => h.alerts.filter((told) => told === "done").length;
+  const later = async (h: ReturnType<typeof hub>, ms: number) => { setSystemTime(new Date(Date.now() + ms)); jest.advanceTimersByTime(1_000); await settle(h); };
+
+  it("alerts a turn that started no task done once its count is read as none", async () => {
+    const agy = ledger();
+    agy.prompt();
+    const { h, lookup, restore } = await restedWithLookup(agy.path);
+    try {
+      lookup.answer();
+      await settle(h);
+      expect(dones(h)).toBe(1);
+      // nothing more later
+      await later(h, 61_000);
+      expect(dones(h)).toBe(1);
+    } finally { restore(); }
+  });
+
+  it("lets a held alert go when its count stays unread a minute, a lookup that failed or one that never answers, so it is never lost", async () => {
+    const failed = await restedWithLookup(null);
+    try {
+      failed.lookup.answer();
+      await settle(failed.h);
+      await later(failed.h, 30_000);
+      expect(dones(failed.h)).toBe(0);
+      await later(failed.h, 31_000);
+      expect(dones(failed.h)).toBe(1);
+    } finally { failed.restore(); }
+    const slow = await restedWithLookup(ledger().path);
+    try {
+      await later(slow.h, 30_000);
+      expect(dones(slow.h)).toBe(0);
+      await later(slow.h, 31_000);
+      expect(dones(slow.h)).toBe(1);
+      // the count read after that changes nothing more
+      slow.lookup.answer();
+      await settle(slow.h);
+      expect(dones(slow.h)).toBe(1);
+    } finally { slow.restore(); }
+  });
+
+  it("alerts no rest of a turn a new one took over, of a closed pane, or of a replaced herdr", async () => {
+    // a new turn at work before the count is read: its rest held, nothing alerted done
+    const agy = ledger();
+    agy.prompt();
+    const turn = await restedWithLookup(agy.path);
+    try {
+      turn.setScreen(atWork);
+      jest.advanceTimersByTime(2_000);
+      await settle(turn.h);
+      expect(turn.h.last().status).toBe("working");
+      turn.lookup.answer();
+      await later(turn.h, 61_000);
+      expect(dones(turn.h)).toBe(0);
+    } finally { turn.restore(); }
+    const closed = await restedWithLookup(ledger().path);
+    try {
+      handlers.onPaneClosed("w1:p1");
+      closed.lookup.answer();
+      await later(closed.h, 61_000);
+      expect(dones(closed.h)).toBe(0);
+    } finally { closed.restore(); }
+    let identity = "first";
+    const replaced = await restedWithLookup(ledger().path, () => identity);
+    try {
+      identity = "second";
+      replaced.h.herdrSays();
+      await replaced.h.snapshot();
+      replaced.lookup.answer();
+      await later(replaced.h, 61_000);
+      expect(dones(replaced.h)).toBe(0);
+    } finally { replaced.restore(); }
+  });
 });
