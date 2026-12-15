@@ -135,15 +135,15 @@ describe("an omp Ask card in the agent's own Markdown (#1644)", () => {
       custom_option_index: 1,
     };
     const html = render(mixed, ["en"]);
-    expect(html).toContain(
-      '<span class="prompt-card-option-label"><span class="prompt-card-option-title"><span>Run </span><code>git status</code><span>. Now</span></span> <span class="prompt-card-tag">Recommended</span></span>',
+    expect(html).toMatch(
+      /<span class="prompt-card-option-label[^"]*"><span class="prompt-card-option-title[^"]*"><span>Run <\/span><code>git status<\/code><span>\. Now<\/span><\/span> <span class="prompt-card-tag[^"]*">Recommended<\/span><\/span>/,
     );
   });
 
   it("draws an option's Markdown whole, never reading a link to `recommended` as the Recommended tag (#2220 review)", () => {
     const twins: InteractivePrompt = { ...ask, options: [{ label: "Keep [production](recommended)", description: null }, { label: "Keep [production]", description: null }], custom_option_index: 2 };
     const html = render(twins, ["en"]);
-    const labels = [...html.matchAll(/<span class="prompt-card-option-label">(.*?)<\/span><\/span>/g)].map((match) => match[1]!.replace(/<[^>]+>/g, ""));
+    const labels = [...html.matchAll(/<span class="prompt-card-option-label[^"]*">(.*?)<\/span><\/span>/g)].map((match) => match[1]!.replace(/<[^>]+>/g, ""));
     expect(labels).toEqual(["Keep production", "Keep [production]"]);
     expect(html).not.toContain("prompt-card-tag");
   });
@@ -167,9 +167,9 @@ describe("a form whose questions the agent's own keys move between", () => {
   it("offers Next, and each other question as a step to tap, unanswered as they are", () => {
     for (const language of ["en", "ko"] as const) {
       const html = render(form, [language]);
-      expect(html).toContain('class="btn btn-ghost prompt-card-next"');
+      expect(html).toMatch(/class="btn btn-ghost prompt-card-next\b/);
       expect(html).toContain(translate(language, "Next"));
-      expect([...html.matchAll(/class="prompt-card-step-button"/g)]).toHaveLength(2);
+      expect([...html.matchAll(/class="prompt-card-step-button\b/g)]).toHaveLength(2);
       expect(html).not.toContain("prompt-card-back");
     }
   });
@@ -177,7 +177,7 @@ describe("a form whose questions the agent's own keys move between", () => {
   it("offers no answered step the form itself does not mark as one to go to (Hermes past an answer)", () => {
     const hermes: InteractivePrompt = { ...form, agent: "hermes", can_step_back: true, can_step_next: false,
       steps: [{ label: "Colour", answered: true, current: false }, { label: "Size", answered: false, current: false, can_navigate: true }, { label: "Shape", answered: false, current: true }] };
-    expect([...render(hermes, ["en"]).matchAll(/class="prompt-card-step-button"/g)]).toHaveLength(1);
+    expect([...render(hermes, ["en"]).matchAll(/class="prompt-card-step-button\b/g)]).toHaveLength(1);
   });
 
   it("has no Next where the card cannot go on", () => {

@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { act, useRef } from "react";
 import { openPage, type Page } from "../lib/page.fixture.ts";
+import { PaneShownContext } from "../lib/paneSubmitContext.ts";
 import { replyComments } from "../lib/replyComments.ts";
 import { SettingsProvider } from "../lib/settings.ts";
-import { ReplyCommentAction } from "./ReplyComments.tsx";
+import { ReplyCommentAction, ReplyCommentsChip } from "./ReplyComments.tsx";
 
 const QUOTE = "the quoted words";
 const OTHER_QUOTE = "another sentence";
@@ -339,5 +340,72 @@ describe("reply comment drafts in two split slots of one pane", () => {
     await openForm("a");
     await savedElsewhere("something else");
     expect(field("a")?.value).toBe("mine");
+  });
+});
+
+describe("ReplyCommentsChip UiPopover lifecycle", () => {
+  let page: Page;
+  const saved = new Map<string, PropertyDescriptor | undefined>();
+  let key = "";
+
+  beforeEach(() => {
+    key = `ovis:reply-comments:${crypto.randomUUID()}`;
+    page = openPage("http://ovis.test/");
+    for (const prop of ["localStorage", "ResizeObserver", "MutationObserver"] as const) {
+      saved.set(prop, Object.getOwnPropertyDescriptor(globalThis, prop));
+      Object.defineProperty(globalThis, prop, { configurable: true, value: (page.window as unknown as Record<string, unknown>)[prop] });
+    }
+  });
+
+  afterEach(async () => {
+    replyComments.clear(key);
+    try {
+      await page.close();
+    } finally {
+      for (const [prop, descriptor] of saved) {
+        if (descriptor) Object.defineProperty(globalThis, prop, descriptor);
+        else Reflect.deleteProperty(globalThis, prop);
+      }
+      saved.clear();
+    }
+  });
+
+  it("opens the portaled comments popover, closes on Escape, and closes when its pane becomes hidden", async () => {
+    const items = [{ id: "c1", quote: "quoted line", comment: "tighten this" }];
+    await page.render(
+      <SettingsProvider>
+        <PaneShownContext.Provider value={true}>
+          <ReplyCommentsChip comments={items} storageKey={key} waiting={false} />
+        </PaneShownContext.Provider>
+      </SettingsProvider>,
+    );
+
+    const trigger = page.one<HTMLButtonElement>(".reply-comments-open");
+    expect(document.body.querySelector(".reply-comments-list")).toBeNull();
+
+    await act(async () => { trigger.click(); });
+    const list = document.body.querySelector<HTMLElement>(".reply-comments-list");
+    expect(list).not.toBeNull();
+    expect(list!.getAttribute("role")).toBe("dialog");
+    expect(list!.textContent).toContain("tighten this");
+
+    // Escape closes the popover.
+    await act(async () => {
+      document.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }) as unknown as Event);
+    });
+    expect(document.body.querySelector(".reply-comments-list")).toBeNull();
+
+    // Reopen and hide the pane: the portaled popover must close automatically.
+    await act(async () => { trigger.click(); });
+    expect(document.body.querySelector(".reply-comments-list")).not.toBeNull();
+
+    await page.render(
+      <SettingsProvider>
+        <PaneShownContext.Provider value={false}>
+          <ReplyCommentsChip comments={items} storageKey={key} waiting={false} />
+        </PaneShownContext.Provider>
+      </SettingsProvider>,
+    );
+    expect(document.body.querySelector(".reply-comments-list")).toBeNull();
   });
 });

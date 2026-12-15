@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
+import "../apps/web/src/tailwind.css";
 import "../apps/web/src/styles.css";
 import { ChatView } from "../apps/web/src/components/ChatView.tsx";
 import { SettingsProvider } from "../apps/web/src/lib/settings.ts";

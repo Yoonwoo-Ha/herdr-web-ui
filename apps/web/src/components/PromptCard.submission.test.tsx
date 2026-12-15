@@ -46,8 +46,9 @@ describe("a pending answer sends once, keeps its place, and offers Retry on fail
           paneId: "w1D:p1", prompt: approval, onPromptChanged: () => {}, onAnswered: (toBox) => { answered.push(toBox); },
         }));
       const options = () => [...page.container.querySelectorAll<HTMLButtonElement>('button[class^="prompt-card-option"]')];
-      const status = () => page.one('header[class="prompt-card-header"] [role="status"]');
-      expect(status().className).toBe("prompt-card-status is-empty");
+      const status = () => page.one('header.prompt-card-header [role="status"]');
+      expect(status().classList.contains("prompt-card-status")).toBe(true);
+      expect(status().classList.contains("is-empty")).toBe(true);
       expect(options().map((opt) => opt.disabled)).toEqual([false, false, false]);
 
       const first = options()[0]!;
@@ -56,7 +57,8 @@ describe("a pending answer sends once, keeps its place, and offers Retry on fail
       });
       expect(sent).toEqual([{ pane_id: "w1D:p1", prompt_id: "demo-approval", option_index: 0 }]);
       expect(options().map((opt) => opt.disabled)).toEqual([true, true, true]);
-      expect(status().className).toBe("prompt-card-status");
+      expect(status().classList.contains("prompt-card-status")).toBe(true);
+      expect(status().classList.contains("is-empty")).toBe(false);
       expect(status().textContent).toContain("Sending your answer…");
 
       await act(async () => { settle!(new ApiError("herdr said no", 500, "internal_error", "internal_error")); });
@@ -214,7 +216,7 @@ describe("a device that may only watch sees the card's answers as unavailable an
 
   it.each(prompts.map((prompt) => [prompt.id, prompt] as const))("%s", async (_id, prompt) => {
     await withFailingCard(prompt, async ({ sent, root }) => {
-      const controls = [...root().querySelectorAll<HTMLButtonElement | HTMLInputElement>('button:not([class="prompt-card-fold"]), input:not([class="prompt-card-fold"])')];
+      const controls = [...root().querySelectorAll<HTMLButtonElement | HTMLInputElement>("button:not(.prompt-card-fold), input:not(.prompt-card-fold)")];
       expect(controls.length).toBeGreaterThan(1);
       expect(controls.filter((node) => !node.disabled).map((node) => node.className)).toEqual([]);
       const reason = page.one("p.prompt-card-hint[id]");
@@ -223,7 +225,7 @@ describe("a device that may only watch sees the card's answers as unavailable an
       expect(answers.map((node) => node.title)).toEqual(answers.map(() => REASON));
       expect(answers.filter((node) => !String(node.getAttribute("aria-describedby")).split(" ").includes(reason.id))).toEqual([]);
       // folding the card is the device's own and stays
-      expect(page.one<HTMLButtonElement>('[class="prompt-card-fold"]').disabled).toBe(false);
+      expect(page.one<HTMLButtonElement>(".prompt-card-fold").disabled).toBe(false);
       // Even dispatching a click event on the disabled buttons sends nothing.
       for (const button of answers) await act(async () => {
         button.dispatchEvent(new page.window.MouseEvent("click", { bubbles: true, cancelable: true }) as unknown as MouseEvent);

@@ -1,14 +1,19 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type RefObject } from "react";
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type RefObject } from "react";
 import { MessageSquarePlus, MessageSquareQuote, Quote, X } from "lucide-react";
 import { useT } from "../lib/i18n.ts";
 import { quoteFits, quoteIntoComposer } from "../lib/chatQuote.ts";
 import { composerDraftKey, composerDrafts } from "../lib/composerDraft.ts";
 import { chatMathRangeText, chatSelectionClipboardPayload } from "../lib/markdownClipboard.ts";
+import { PaneShownContext } from "../lib/paneSubmitContext.ts";
 import { addedReplyComments, replyComments, type ReplyComment } from "../lib/replyComments.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
 import { useSettings } from "../lib/settings.ts";
 import { formatKeys, isMacPlatform, isRecordingShortcut, matchShortcut, modalOpenBesides, shortcutDisplayKeys } from "../lib/shortcuts.ts";
-import "./ReplyComments.css";
+import { cn } from "./ui/cn.ts";
+import { UiPopover, UiPopoverContent, UiPopoverTrigger } from "./ui/Popover.tsx";
+
+const REPLY_COMMENT_QUOTE_CLASS =
+  "reply-comment-quote line-clamp-3 m-0 pl-[var(--space-2)] border-l border-border-strong text-text-dim text-sm whitespace-pre-wrap [overflow-wrap:anywhere] [@media(pointer:coarse),(max-width:640px)]:text-lg";
 
 /**
  * Where a selection running past a reply's last word into nothing more is read up to: a triple-click
@@ -340,21 +345,61 @@ export function ReplyCommentAction({ scroller, storageKey, paneKey }: { scroller
     else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }
   };
 
-  return <div className="reply-comment-layer" ref={layer}>
-    {offer !== null && form === null && paneKey !== null && !fits && <p id={quoteNote} className={`selection-note${offer.top < (layer.current?.clientHeight ?? 0) / 2 ? " is-below" : ""}`} role="status">{t("Too long to quote: shorten the message or the selection.")}</p>}
-    {offer !== null && form === null && <div className="selection-offer" role="group" aria-label={t("Selection")} style={{ left: offer.left, top: offer.top }}
-      // a mouse press keeps the selection; a touch's is read from the offer it showed
-      onMouseDown={(event) => event.preventDefault()}
-      onPointerDown={() => { pressing.current = true; }}
-      onPointerCancel={() => { pressing.current = false; }}>
-      {paneKey !== null && <button type="button" className="selection-quote" aria-disabled={!fits || undefined}
-        aria-describedby={fits ? undefined : quoteNote} title={fits ? `${t("Quote it in your message")}${quoteKeys ? ` (${quoteKeys})` : ""}` : undefined} onClick={() => quote(offer)}>
-        <Quote aria-hidden="true" />{t("Quote")}
-      </button>}
-      <button type="button" className="reply-comment-offer" aria-label={t("Comment")} title={t("Comment")} onClick={() => open(offer)}>
-        <MessageSquarePlus aria-hidden="true" />
-      </button>
-    </div>}
+  return <div className="reply-comment-layer absolute inset-0 z-[var(--z-popover)] pointer-events-none" ref={layer}>
+    {offer !== null && form === null && paneKey !== null && !fits && (
+      <p
+        id={quoteNote}
+        className={cn(
+          "selection-note pointer-events-none absolute inset-x-[var(--space-2)] m-0 px-[var(--space-3)] py-[var(--space-2)] border border-border rounded-xl bg-elevated shadow-pop text-text-strong text-sm text-center",
+          offer.top < (layer.current?.clientHeight ?? 0) / 2
+            ? "is-below top-auto bottom-[calc(var(--composer-over,0px)+var(--touch-target)+2*var(--space-2))]"
+            : "top-[var(--space-2)]",
+        )}
+        role="status"
+      >
+        {t("Too long to quote: shorten the message or the selection.")}
+      </p>
+    )}
+    {offer !== null && form === null && (
+      <div
+        className="selection-offer pointer-events-auto absolute inline-flex items-stretch min-h-[var(--control-h)] overflow-hidden border border-border rounded-pill bg-elevated shadow-pop select-none [-webkit-touch-callout:none]"
+        role="group"
+        aria-label={t("Selection")}
+        style={{ left: offer.left, top: offer.top }}
+        // a mouse press keeps the selection; a touch's is read from the offer it showed
+        onMouseDown={(event) => event.preventDefault()}
+        onPointerDown={() => { pressing.current = true; }}
+        onPointerCancel={() => { pressing.current = false; }}
+      >
+        {paneKey !== null && (
+          <button
+            type="button"
+            className={cn(
+              "selection-quote inline-flex items-center gap-[var(--space-1)] border-0 bg-transparent px-[var(--space-3)] text-sm whitespace-nowrap touch-manipulation [@media(pointer:coarse),(max-width:640px)]:min-h-[var(--touch-target)] focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[calc(var(--ring-offset)*-1)] [&_svg]:flex-none [&_svg]:w-[var(--icon-size)] [&_svg]:h-[var(--icon-size)]",
+              fits ? "text-text-strong cursor-pointer hover:bg-hover hover:text-text-strong" : "text-text-dim cursor-not-allowed",
+            )}
+            aria-disabled={!fits || undefined}
+            aria-describedby={fits ? undefined : quoteNote}
+            title={fits ? `${t("Quote it in your message")}${quoteKeys ? ` (${quoteKeys})` : ""}` : undefined}
+            onClick={() => quote(offer)}
+          >
+            <Quote aria-hidden="true" />{t("Quote")}
+          </button>
+        )}
+        <button
+          type="button"
+          className={cn(
+            "reply-comment-offer inline-flex items-center justify-center gap-[var(--space-1)] min-w-[var(--control-h)] border-y-0 border-r-0 border-border bg-transparent px-[var(--space-2)] text-text-dim text-sm whitespace-nowrap cursor-pointer touch-manipulation hover:bg-hover hover:text-text-strong [@media(pointer:coarse),(max-width:640px)]:min-h-[var(--touch-target)] [@media(pointer:coarse),(max-width:640px)]:min-w-[var(--touch-target)] focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[calc(var(--ring-offset)*-1)] [&_svg]:flex-none [&_svg]:w-[var(--icon-size)] [&_svg]:h-[var(--icon-size)]",
+            paneKey !== null ? "border-l" : "border-l-0",
+          )}
+          aria-label={t("Comment")}
+          title={t("Comment")}
+          onClick={() => open(offer)}
+        >
+          <MessageSquarePlus aria-hidden="true" />
+        </button>
+      </div>
+    )}
     {form !== null && <ReplyCommentForm form={form} comment={comment} onComment={updateComment} onKeyDown={keyDown} onSave={save} onCancel={close} />}
   </div>;
 }
@@ -366,12 +411,29 @@ function ReplyCommentForm({ form, comment, onComment, onKeyDown, onSave, onCance
   const t = useT();
   const field = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => { field.current?.focus({ preventScroll: true }); }, []);
-  return <form className={`reply-comment-form${form.docked ? " is-docked" : ""}`} style={form.docked ? undefined : { left: form.left, top: form.top }}
-    aria-label={t("Comment on the reply")} onSubmit={(event) => { event.preventDefault(); onSave(); }}>
-    <blockquote className="reply-comment-quote">{form.quote}</blockquote>
-    <textarea ref={field} className="reply-comment-field" rows={2} value={comment} placeholder={t("Add a comment")}
-      aria-label={t("Comment")} onChange={(event) => onComment(event.target.value)} onKeyDown={onKeyDown} />
-    <div className="reply-comment-actions">
+  return <form
+    className={cn(
+      "reply-comment-form pointer-events-auto absolute grid gap-[var(--space-2)] p-[var(--space-3)] border border-border rounded-xl bg-elevated shadow-pop",
+      form.docked
+        ? "is-docked inset-x-[var(--space-2)] bottom-[calc(var(--space-2)+var(--composer-over,0px))] w-auto"
+        : "w-[min(var(--popover-w),calc(100%-2*var(--space-2)))]",
+    )}
+    style={form.docked ? undefined : { left: form.left, top: form.top }}
+    aria-label={t("Comment on the reply")}
+    onSubmit={(event) => { event.preventDefault(); onSave(); }}
+  >
+    <blockquote className={REPLY_COMMENT_QUOTE_CLASS}>{form.quote}</blockquote>
+    <textarea
+      ref={field}
+      className="reply-comment-field min-h-[calc(var(--control-h)*2)] p-[var(--space-2)] resize-y border border-border rounded-md bg-input text-text text-[length:var(--fs-input)] focus:[&:not(:focus-visible)]:border-accent focus:[&:not(:focus-visible)]:outline-none focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)]"
+      rows={2}
+      value={comment}
+      placeholder={t("Add a comment")}
+      aria-label={t("Comment")}
+      onChange={(event) => onComment(event.target.value)}
+      onKeyDown={onKeyDown}
+    />
+    <div className="reply-comment-actions flex justify-end gap-[var(--space-2)] [@media(pointer:coarse),(max-width:640px)]:[&_.btn]:min-h-[var(--touch-target)]">
       <button type="button" className="btn" onClick={onCancel}>{t("Cancel")}</button>
       <button type="submit" className="btn btn-primary" disabled={comment.trim() === ""}>{t("Save")}</button>
     </div>
@@ -380,19 +442,13 @@ function ReplyCommentForm({ form, comment, onComment, onKeyDown, onSave, onCance
 
 export function ReplyCommentsChip({ comments, storageKey, waiting }: { comments: readonly ReplyComment[]; storageKey: string; waiting: boolean }) {
   const t = useT();
+  const shown = useContext(PaneShownContext);
   const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
+  const chipRef = useRef<HTMLDivElement>(null);
   const listed = comments.length > 0;
-  usePhoneSheetBack(() => setOpen(false), open && listed);
-  useEffect(() => { if (!listed) setOpen(false); }, [listed]);
-  useEffect(() => {
-    if (!open) return;
-    const outside = (event: PointerEvent) => { if (!(event.target instanceof Node && root.current?.contains(event.target))) setOpen(false); };
-    const escape = (event: globalThis.KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
-    document.addEventListener("pointerdown", outside);
-    document.addEventListener("keydown", escape);
-    return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", escape); };
-  }, [open]);
+  const activeOpen = open && listed && shown;
+  usePhoneSheetBack(() => setOpen(false), activeOpen);
+  useEffect(() => { if (!listed || !shown) setOpen(false); }, [listed, shown]);
   if (comments.length === 0) return null;
   const count = comments.length;
   const onReply = comments.every((item) => item.source === undefined);
@@ -400,30 +456,67 @@ export function ReplyCommentsChip({ comments, storageKey, waiting }: { comments:
     ? count === 1 ? t("1 comment waiting") : t("{count} comments waiting", { count })
     : !onReply ? count === 1 ? t("1 comment") : t("{count} comments", { count })
     : count === 1 ? t("1 comment on the reply") : t("{count} comments on the reply", { count });
-  return <div className="composer-quick reply-comments" ref={root}>
-    <div className={`reply-comments-chip${waiting ? " is-waiting" : ""}`}>
-      <button type="button" className="reply-comments-open" aria-expanded={open}
-        title={waiting ? t("They go with your next message, not with this one") : t("They go first in your next message, each as a quote")}
-        onClick={() => setOpen((value) => !value)}>
-        <MessageSquareQuote aria-hidden="true" /><span>{label}</span>
-      </button>
-      <button type="button" className="reply-comments-clear" aria-label={t("Remove all comments")} title={t("Remove all comments")}
-        onClick={() => { setOpen(false); replyComments.removeSent(storageKey, comments); }}>
-        <X aria-hidden="true" />
-      </button>
-    </div>
-    {open && <div className="reply-comments-list" role="dialog" aria-label={t("Comments on the reply")}>
-      <ol>
-        {comments.map((item) => <li key={item.id}>
-          <blockquote className="reply-comment-quote">{item.quote}</blockquote>
-          <p>{item.comment}</p>
-          <button type="button" className="reply-comments-remove" aria-label={t("Remove comment")} title={t("Remove comment")}
-            onClick={() => replyComments.remove(storageKey, item.id)}>
-            <X aria-hidden="true" />
-          </button>
-        </li>)}
-      </ol>
-    </div>}
+  return <div className="composer-quick reply-comments relative overflow-visible">
+    <UiPopover
+      open={activeOpen}
+      manageBack={false}
+      onOpenChange={(nextOpen, details) => {
+        if (!nextOpen && details.reason === "escape-key") details.event.stopPropagation();
+        setOpen(nextOpen);
+      }}
+    >
+      <div
+        ref={chipRef}
+        className={cn(
+          "reply-comments-chip inline-flex items-center max-w-full min-h-[var(--control-h)] border border-border rounded-pill text-sm [@media(pointer:coarse),(max-width:640px)]:min-h-[var(--touch-target)]",
+          waiting ? "is-waiting border-dashed bg-elevated text-text-dim" : "bg-accent-tint text-text-strong",
+        )}
+      >
+        <UiPopoverTrigger
+          className="reply-comments-open inline-flex items-center gap-[var(--space-1)] min-w-0 min-h-[var(--control-h)] pl-[var(--space-3)] pr-[var(--space-1)] border-0 bg-transparent text-inherit cursor-pointer touch-manipulation [@media(pointer:coarse),(max-width:640px)]:min-h-[var(--touch-target)] [&_svg]:flex-none [&_svg]:w-[var(--icon-size)] [&_svg]:h-[var(--icon-size)]"
+          title={waiting ? t("They go with your next message, not with this one") : t("They go first in your next message, each as a quote")}
+        >
+          <MessageSquareQuote aria-hidden="true" /><span className="overflow-hidden text-ellipsis whitespace-nowrap">{label}</span>
+        </UiPopoverTrigger>
+        <button
+          type="button"
+          className="reply-comments-clear inline-flex items-center justify-center gap-[var(--space-1)] min-w-[var(--control-h)] min-h-[var(--control-h)] border-0 bg-transparent text-text-dim cursor-pointer touch-manipulation hover:text-text-strong [@media(pointer:coarse),(max-width:640px)]:min-h-[var(--touch-target)] [@media(pointer:coarse),(max-width:640px)]:min-w-[var(--touch-target)] [&_svg]:flex-none [&_svg]:w-[var(--icon-size)] [&_svg]:h-[var(--icon-size)]"
+          aria-label={t("Remove all comments")}
+          title={t("Remove all comments")}
+          onClick={() => { setOpen(false); replyComments.removeSent(storageKey, comments); }}
+        >
+          <X aria-hidden="true" />
+        </button>
+      </div>
+      <UiPopoverContent
+        anchor={chipRef}
+        side="top"
+        align="start"
+        sideOffset={4}
+        role="dialog"
+        aria-label={t("Comments on the reply")}
+        positionerClassName="z-[var(--z-popover)]"
+        className="reply-comments-list w-[min(var(--menu-w-wide),calc(100vw-2*var(--space-3)))] max-h-[min(50dvh,var(--menu-w-wide))] overflow-y-auto border border-border [&.reply-comments-list]:rounded-xl [&.reply-comments-list]:bg-elevated shadow-pop"
+      >
+        <ol className="m-0 p-0 list-none">
+          {comments.map((item) => (
+            <li key={item.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-[var(--space-2)] gap-y-[var(--space-1)] p-[var(--space-3)] [&+li]:border-t [&+li]:border-border">
+              <blockquote className={cn(REPLY_COMMENT_QUOTE_CLASS, "col-start-1")}>{item.quote}</blockquote>
+              <p className="col-start-1 m-0 text-text text-sm whitespace-pre-wrap [overflow-wrap:anywhere] [@media(pointer:coarse),(max-width:640px)]:text-lg">{item.comment}</p>
+              <button
+                type="button"
+                className="reply-comments-remove row-[1/span_2] col-start-2 self-start inline-flex items-center justify-center gap-[var(--space-1)] min-w-[var(--control-h)] min-h-[var(--control-h)] border-0 bg-transparent text-text-dim cursor-pointer touch-manipulation hover:text-text-strong [@media(pointer:coarse),(max-width:640px)]:min-h-[var(--touch-target)] [@media(pointer:coarse),(max-width:640px)]:min-w-[var(--touch-target)] [&_svg]:flex-none [&_svg]:w-[var(--icon-size)] [&_svg]:h-[var(--icon-size)]"
+                aria-label={t("Remove comment")}
+                title={t("Remove comment")}
+                onClick={() => replyComments.remove(storageKey, item.id)}
+              >
+                <X aria-hidden="true" />
+              </button>
+            </li>
+          ))}
+        </ol>
+      </UiPopoverContent>
+    </UiPopover>
   </div>;
 }
 

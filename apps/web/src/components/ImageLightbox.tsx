@@ -2,22 +2,19 @@
  * ChatView holds the viewer, not the chat row, so a row scrolled out of the render window does not
  * close it.
  */
-import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { createPortal } from "react-dom";
+import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { Check, ChevronLeft, ChevronRight, Copy, Download, ImageOff, Minus, Plus, Scan, X } from "lucide-react";
-
-import "./ImageLightbox.css";
 
 import { canCopyImage, copyImage } from "../lib/clipboard.ts";
 import { useT } from "../lib/i18n.ts";
 import { actualSizeFactor, arrowAction, wrapIndex, zoomPercent, type GalleryImage } from "../lib/imageViewer.ts";
 import { imageFile, saveInApp, saveRoute, shareFile } from "../lib/saveImage.ts";
-import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
-import { useSheetSwipe } from "../lib/sheets.ts";
-import { nativeModalOver, useFocusTrap } from "../lib/useFocusTrap.ts";
+import { nativeModalOver } from "../lib/useFocusTrap.ts";
 import { useResourceUrl } from "../lib/useResourceUrl.ts";
 import { getTransport } from "../lib/transport.ts";
 import { FIT, MAX_ZOOM, MIN_ZOOM, PAN_STEP, STEP, zoomAt, type View } from "./MermaidLightbox.tsx";
+import { cn } from "./ui/cn.ts";
+import { UiDialog } from "./ui/Dialog.tsx";
 
 const CLICK_DRAG_PX = 4;
 
@@ -43,9 +40,19 @@ function LightboxThumb({ image, active, label, onSelect }: {
     if (active) ref.current?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
   }, [active]);
   return (
-    <button ref={ref} type="button" className={`image-lightbox-thumb${active ? " is-active" : ""}`} aria-label={label}
-      aria-current={active ? "true" : undefined} title={image.name} onClick={onSelect}>
-      <img src={src ?? undefined} alt="" draggable={false} />
+    <button
+      ref={ref}
+      type="button"
+      className={cn(
+        "image-lightbox-thumb flex-none w-[var(--lightbox-thumb)] h-[var(--lightbox-thumb)] p-[var(--space-1)] border rounded-sm cursor-pointer touch-manipulation focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)]",
+        active ? "is-active border-accent bg-accent" : "border-border bg-panel hover:border-border-strong hover:bg-hover",
+      )}
+      aria-label={label}
+      aria-current={active ? "true" : undefined}
+      title={image.name}
+      onClick={onSelect}
+    >
+      <img className="block w-full h-full object-cover" src={src ?? undefined} alt="" draggable={false} />
     </button>
   );
 }
@@ -58,10 +65,13 @@ export function ImageLightbox({ images, index, onClose, filmstrip = true }: {
 }) {
   const t = useT();
   const close = useRef<HTMLButtonElement>(null);
-  const surface = useFocusTrap<HTMLDivElement>(true, { initialFocus: close });
-  usePhoneSheetBack(onClose);
-  useSheetSwipe(surface, onClose);
+  const surface = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
+  const [stageNode, setStageNode] = useState<HTMLDivElement | null>(null);
+  const setStage = useCallback((node: HTMLDivElement | null) => {
+    stage.current = node;
+    setStageNode(node);
+  }, []);
   const picture = useRef<HTMLImageElement>(null);
   const [current, setCurrent] = useState(() => wrapIndex(index, images.length));
   const [view, setView] = useState<View>(FIT);
@@ -132,12 +142,12 @@ export function ImageLightbox({ images, index, onClose, filmstrip = true }: {
     if (node && node.naturalWidth > 0 && node.offsetWidth > 0) setFit(node.offsetWidth / node.naturalWidth);
   };
   useEffect(() => {
-    const node = stage.current;
+    const node = stageNode;
     if (!node || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
-  }, []);
+  }, [stageNode]);
 
   const center = (): { x: number; y: number } => {
     const box = stage.current?.getBoundingClientRect();
@@ -166,7 +176,6 @@ export function ImageLightbox({ images, index, onClose, filmstrip = true }: {
       if (dialog !== null && dialog !== node) return;
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       switch (event.key) {
-        case "Escape": onClose(); break;
         case "+": case "=": zoomBy(STEP); break;
         case "-": case "_": zoomBy(1 / STEP); break;
         case "0": setView(FIT); break;
@@ -182,11 +191,11 @@ export function ImageLightbox({ images, index, onClose, filmstrip = true }: {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose, count, activeIndex]);
+  }, [count, activeIndex]);
 
   // React's onWheel is passive and could not stop the page behind from scrolling
   useEffect(() => {
-    const node = stage.current;
+    const node = stageNode;
     if (!node) return;
     const onWheel = (event: WheelEvent): void => {
       event.preventDefault();
@@ -197,7 +206,7 @@ export function ImageLightbox({ images, index, onClose, filmstrip = true }: {
     };
     node.addEventListener("wheel", onWheel, { passive: false });
     return () => node.removeEventListener("wheel", onWheel);
-  }, []);
+  }, [stageNode]);
 
   const isOnImage = (target: EventTarget | null): boolean =>
     picture.current !== null && target instanceof Node && (target === picture.current || picture.current.contains(target));
@@ -279,69 +288,86 @@ export function ImageLightbox({ images, index, onClose, filmstrip = true }: {
 
   if (image === undefined) return null;
   const unavailable = failed === image.src;
-  return createPortal(
-    <div className="modal-scrim image-lightbox-scrim">
-      <div ref={surface} className={`image-lightbox${showStrip ? " has-strip" : ""}`} role="dialog" aria-modal="true" aria-label={t("Image viewer")} tabIndex={-1}>
-        <div className="image-lightbox-bar">
-          <button type="button" className="icon-button" onClick={() => zoomBy(1 / STEP)} disabled={view.scale <= MIN_ZOOM} aria-label={t("Zoom out")} title={t("Zoom out")}><Minus aria-hidden="true" /></button>
-          <span className="image-lightbox-zoom" aria-live="off">{zoomPercent(view.scale, fit)}%</span>
-          <button type="button" className="icon-button" onClick={() => zoomBy(STEP)} disabled={view.scale >= MAX_ZOOM} aria-label={t("Zoom in")} title={t("Zoom in")}><Plus aria-hidden="true" /></button>
-          <button type="button" className="icon-button" onClick={() => setView(FIT)} aria-label={t("Fit to screen")} title={t("Fit to screen")}><Scan aria-hidden="true" /></button>
-          {copyable && <button type="button" className={`icon-button${copied === "done" ? " is-copied" : ""}`} onClick={() => void copy()} disabled={unavailable} aria-label={copied === "done" ? t("Copied") : t("Copy image")} title={copied === "done" ? t("Copied") : t("Copy image")}>
-            {copied === "done" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-          </button>}
-          {viaShare
-            ? <button type="button" className="icon-button" onClick={save} disabled={unavailable || ready === null} aria-label={t("Download")} title={t("Download")}><Download aria-hidden="true" /></button>
-            : <a className="icon-button" href={download ?? undefined} download={image.file} aria-label={t("Download")} title={t("Download")}><Download aria-hidden="true" /></a>}
-          <button ref={close} type="button" className="icon-button" onClick={onClose} aria-label={t("Close")} title={t("Close")}><X aria-hidden="true" /></button>
-        </div>
-        <div
-          ref={stage}
-          className={`image-lightbox-stage${dragging ? " is-dragging" : ""}`}
-          onPointerDown={down}
-          onPointerMove={move}
-          onPointerUp={up}
-          onPointerCancel={cancel}
-          onClick={onStageClick}
-          onDoubleClick={toggle}
-        >
-          <div className="image-lightbox-canvas" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}>
-            {!unavailable && <img
-              ref={picture}
-              key={image.src}
-              src={src ?? undefined}
-              alt={image.name}
-              draggable={false}
-              onLoad={() => { measure(); prepare(); }}
-              onError={() => setFailed(image.src)}
-            />}
-          </div>
-          {unavailable && <p className="image-lightbox-failed" role="alert"><ImageOff aria-hidden="true" /><span>{t("Image unavailable")}</span></p>}
-        </div>
-        <div className="image-lightbox-foot">
-          <div className="image-lightbox-foot-row">
-            {many && <button type="button" className="icon-button" onClick={() => step(-1)} aria-label={t("Previous image")} title={t("Previous image")}><ChevronLeft aria-hidden="true" /></button>}
-            <p className="image-lightbox-caption" aria-live="polite">
-              <span className="image-lightbox-name">{image.name}</span>
-              {many && <span className="image-lightbox-count">{t("{n} of {count}", { n: activeIndex + 1, count })}</span>}
-            </p>
-            {many && <button type="button" className="icon-button" onClick={() => step(1)} aria-label={t("Next image")} title={t("Next image")}><ChevronRight aria-hidden="true" /></button>}
-          </div>
-          {showStrip && (
-            <div className="image-lightbox-strip" role="group" aria-label={t("Attached files")}>
-              {images.map((item, idx) => (
-                <LightboxThumb key={item.src} image={item} active={idx === activeIndex}
-                  label={`${item.name} (${t("{n} of {count}", { n: idx + 1, count })})`}
-                  onSelect={() => goTo(idx)} />
-              ))}
-            </div>
-          )}
-          {copied === "failed" && <p className="image-lightbox-note" role="alert">{t("Couldn't copy the image. Download it instead.")}</p>}
-          {saveFailed && <p className="image-lightbox-note" role="alert">{t("Couldn't save the image.")}</p>}
-          {saved && <p className="image-lightbox-note is-done" role="status">{t("Saved to Downloads.")}</p>}
-        </div>
+  return (
+    <UiDialog
+      open
+      onClose={onClose}
+      initialFocus={close}
+      surfaceRef={surface}
+      disablePointerDismissal
+      aria-label={t("Image viewer")}
+      scrimClassName="image-lightbox-scrim [&.image-lightbox-scrim]:p-0 [&.image-lightbox-scrim]:bg-[color-mix(in_srgb,var(--bg)_82%,transparent)] backdrop-blur-[8px] [@media(prefers-contrast:more)]:[&.image-lightbox-scrim]:bg-bg [@media(prefers-contrast:more)]:backdrop-blur-none [@media(display-mode:window-controls-overlay)]:[-webkit-app-region:no-drag] [@media(display-mode:window-controls-overlay)]:[app-region:no-drag]"
+      className={cn(
+        "image-lightbox [--lightbox-thumb:var(--touch-target)] relative w-full h-full overflow-hidden [&.image-lightbox]:max-h-none [&.image-lightbox]:rounded-none [&.image-lightbox]:border-0 [&.image-lightbox]:bg-transparent [&.image-lightbox]:shadow-none [&.image-lightbox]:pb-0",
+        showStrip && "has-strip",
+      )}
+    >
+      <div className="image-lightbox-bar absolute top-[calc(var(--space-3)+env(safe-area-inset-top,0px))] right-[calc(var(--space-3)+env(safe-area-inset-right,0px))] z-[1] flex items-center gap-[var(--space-1)] p-[var(--space-1)] bg-elevated border border-border rounded-lg shadow-pop [@media(display-mode:window-controls-overlay)]:top-[calc(var(--space-3)+env(titlebar-area-y,0px)+env(titlebar-area-height,0px))] [html[data-mac-title-bar]_&]:top-[calc(var(--space-3)+var(--mac-title-bar-h,0px))]">
+        <button type="button" className="icon-button" onClick={() => zoomBy(1 / STEP)} disabled={view.scale <= MIN_ZOOM} aria-label={t("Zoom out")} title={t("Zoom out")}><Minus aria-hidden="true" /></button>
+        <span className="image-lightbox-zoom min-w-[4ch] text-center text-text-dim font-mono text-xs tabular-nums" aria-live="off">{zoomPercent(view.scale, fit)}%</span>
+        <button type="button" className="icon-button" onClick={() => zoomBy(STEP)} disabled={view.scale >= MAX_ZOOM} aria-label={t("Zoom in")} title={t("Zoom in")}><Plus aria-hidden="true" /></button>
+        <button type="button" className="icon-button" onClick={() => setView(FIT)} aria-label={t("Fit to screen")} title={t("Fit to screen")}><Scan aria-hidden="true" /></button>
+        {copyable && <button type="button" className={cn("icon-button", copied === "done" && "is-copied text-status-done")} onClick={() => void copy()} disabled={unavailable} aria-label={copied === "done" ? t("Copied") : t("Copy image")} title={copied === "done" ? t("Copied") : t("Copy image")}>
+          {copied === "done" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+        </button>}
+        {viaShare
+          ? <button type="button" className="icon-button" onClick={save} disabled={unavailable || ready === null} aria-label={t("Download")} title={t("Download")}><Download aria-hidden="true" /></button>
+          : <a className="icon-button" href={download ?? undefined} download={image.file} aria-label={t("Download")} title={t("Download")}><Download aria-hidden="true" /></a>}
+        <button ref={close} type="button" className="icon-button" onClick={onClose} aria-label={t("Close")} title={t("Close")}><X aria-hidden="true" /></button>
       </div>
-    </div>,
-    document.body,
+      <div
+        ref={setStage}
+        className={cn(
+          "image-lightbox-stage absolute top-0 inset-x-0 overflow-hidden touch-none select-none",
+          showStrip ? "bottom-[calc(var(--lightbox-thumb)+2*var(--space-2)+env(safe-area-inset-bottom,0px))]" : "bottom-0",
+          dragging ? "is-dragging cursor-grabbing" : "cursor-default",
+        )}
+        onPointerDown={down}
+        onPointerMove={move}
+        onPointerUp={up}
+        onPointerCancel={cancel}
+        onClick={onStageClick}
+        onDoubleClick={toggle}
+      >
+        <div className="image-lightbox-canvas absolute inset-0 flex items-center justify-center origin-top-left" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}>
+          {!unavailable && <img
+            ref={picture}
+            key={image.src}
+            className={cn(
+              "block w-auto h-auto max-w-[calc(100%-2*var(--space-4))] max-h-[calc(100%-2*(var(--control-h)+2*var(--space-3)))] [@media(display-mode:window-controls-overlay)]:max-h-[calc(100%-2*(var(--control-h)+2*var(--space-3)+env(titlebar-area-y,0px)+env(titlebar-area-height,0px)))] [html[data-mac-title-bar]_&]:max-h-[calc(100%-2*(var(--control-h)+2*var(--space-3)+var(--mac-title-bar-h,0px)))]",
+              dragging ? "cursor-grabbing" : "cursor-grab",
+            )}
+            src={src ?? undefined}
+            alt={image.name}
+            draggable={false}
+            onLoad={() => { measure(); prepare(); }}
+            onError={() => setFailed(image.src)}
+          />}
+        </div>
+        {unavailable && <p className="image-lightbox-failed absolute inset-0 flex flex-col items-center justify-center gap-[var(--space-2)] m-0 text-text-dim text-sm [&_svg]:w-[var(--space-6)] [&_svg]:h-[var(--space-6)]" role="alert"><ImageOff aria-hidden="true" /><span>{t("Image unavailable")}</span></p>}
+      </div>
+      <div className="image-lightbox-foot absolute bottom-[calc(var(--space-3)+env(safe-area-inset-bottom,0px))] left-[calc(var(--space-3)+env(safe-area-inset-left,0px))] right-[calc(var(--space-3)+env(safe-area-inset-right,0px))] z-[1] w-fit max-w-[calc(100%-2*var(--space-3)-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px))] mx-auto flex flex-col items-center gap-[var(--space-1)] p-[var(--space-1)] bg-elevated border border-border rounded-lg shadow-pop">
+        <div className="image-lightbox-foot-row flex items-center gap-[var(--space-1)] min-w-0 max-w-full">
+          {many && <button type="button" className="icon-button" onClick={() => step(-1)} aria-label={t("Previous image")} title={t("Previous image")}><ChevronLeft aria-hidden="true" /></button>}
+          <p className="image-lightbox-caption flex items-baseline gap-[var(--space-2)] min-w-0 m-0 px-[var(--space-2)] text-text text-sm" aria-live="polite">
+            <span className="image-lightbox-name min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">{image.name}</span>
+            {many && <span className="image-lightbox-count flex-none text-text-dim text-xs tabular-nums">{t("{n} of {count}", { n: activeIndex + 1, count })}</span>}
+          </p>
+          {many && <button type="button" className="icon-button" onClick={() => step(1)} aria-label={t("Next image")} title={t("Next image")}><ChevronRight aria-hidden="true" /></button>}
+        </div>
+        {showStrip && (
+          <div className="image-lightbox-strip flex gap-[var(--space-2)] max-w-full p-[var(--space-1)] overflow-x-auto" role="group" aria-label={t("Attached files")}>
+            {images.map((item, idx) => (
+              <LightboxThumb key={item.src} image={item} active={idx === activeIndex}
+                label={`${item.name} (${t("{n} of {count}", { n: idx + 1, count })})`}
+                onSelect={() => goTo(idx)} />
+            ))}
+          </div>
+        )}
+        {copied === "failed" && <p className="image-lightbox-note m-0 px-[var(--space-2)] pb-[var(--space-1)] text-status-blocked text-xs text-center" role="alert">{t("Couldn't copy the image. Download it instead.")}</p>}
+        {saveFailed && <p className="image-lightbox-note m-0 px-[var(--space-2)] pb-[var(--space-1)] text-status-blocked text-xs text-center" role="alert">{t("Couldn't save the image.")}</p>}
+        {saved && <p className="image-lightbox-note is-done m-0 px-[var(--space-2)] pb-[var(--space-1)] text-status-done text-xs text-center" role="status">{t("Saved to Downloads.")}</p>}
+      </div>
+    </UiDialog>
   );
 }
