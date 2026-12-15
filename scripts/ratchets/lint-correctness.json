@@ -50,7 +50,7 @@
   "apps/host/agents/gjc/gjc-native-live.contract.test.ts": 1,
   "apps/host/agents/gjc/gjc-native.ts": 1,
   "apps/host/agents/gjc/gjc-runtime.test.ts": 4,
-  "apps/host/agents/hermes/hermes-input.ts": 2,
+  "apps/host/agents/hermes/hermes-input.ts": 1,
   "apps/host/agents/hermes/hermes.ts": 5,
   "apps/host/agents/kimi/kimi.ts": 1,
   "apps/host/agents/letta/letta.test.ts": 1,
