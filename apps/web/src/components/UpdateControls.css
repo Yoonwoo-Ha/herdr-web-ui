@@ -1,58 +1,12 @@
-.update-actions,
+/* Shared notice banner and command-output primitives consumed across notice and panel components. */
+
 .update-notice {
   display: flex;
+  flex: 0 0 auto;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
-}
-
-.settings-updates .settings-hint,
-.settings-herdr-update .settings-hint {
-  overflow-wrap: anywhere;
-}
-
-.settings-updates .settings-row,
-.settings-herdr-update .settings-row {
-  flex-wrap: wrap;
-  row-gap: var(--space-2);
-}
-
-.settings-updates .settings-row > .settings-fact {
-  flex-shrink: 1;
-  max-width: none;
-  overflow-wrap: normal;
-}
-
-/* the app's update line ("Up to date. Ovis 0.5.4 goes to some installs first…") wraps inside a phone's row */
-.settings-updates .settings-row > .settings-hint {
-  flex-shrink: 1;
-  min-width: 0;
-}
-
-/* the desktop app's failed check (UpdateControls AppUpdateRow): one line of its own under the row, the whole error in its title */
-.settings-updates .settings-row > .update-app-error {
-  flex: 1 0 100%;
-  order: 1;
-  min-width: 0;
-  overflow: hidden;
-  overflow-wrap: normal;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Get beta updates' one line under the switch (UpdateControls BetaUpdatesRow) */
-.settings-updates .settings-row > .update-channel-note {
-  flex: 1 0 100%;
-  order: 1;
-}
-
-.settings-updates .settings-row > .btn {
-  margin-inline-start: auto;
-}
-
-.update-notice {
-  flex: 0 0 auto;
   justify-content: space-between;
+  gap: var(--space-2);
   padding: var(--space-2) var(--space-4);
   color: var(--text-strong);
   background: var(--bg-elevated);
@@ -95,13 +49,26 @@
   border: 0;
   cursor: pointer;
 }
-.update-notice-text:focus-visible { text-decoration: underline; }
-@media (hover: hover) {
-  .update-notice-text:hover { text-decoration: underline; }
+
+.update-notice-text:focus-visible {
+  text-decoration: underline;
 }
 
-.update-notice.is-line.is-warning { flex-wrap: wrap; }
-.update-notice.is-line.is-warning > span { white-space: normal; overflow: visible; text-overflow: clip; }
+@media (hover: hover) {
+  .update-notice-text:hover {
+    text-decoration: underline;
+  }
+}
+
+.update-notice.is-line.is-warning {
+  flex-wrap: wrap;
+}
+
+.update-notice.is-line.is-warning > span {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
 
 .update-notice-dismiss {
   margin-inline-end: calc(var(--space-2) * -1);
@@ -117,35 +84,6 @@
   }
 }
 
-.update-progress {
-  max-width: 32rem;
-}
-
-.update-notice .update-progress {
-  max-width: none;
-  flex-direction: row;
-  align-items: center;
-  gap: var(--space-3);
-  min-width: 0;
-}
-
-.update-notice .update-progress .bridge-progress-step {
-  flex: 0 1 auto;
-  min-width: 0;
-  white-space: nowrap;
-}
-
-.update-notice .update-progress .bridge-progress-step > span:first-child {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.update-notice .update-progress .bridge-progress-bar {
-  flex: 1 1 3rem;
-  min-width: 3rem;
-}
-
 .update-output {
   margin: 0;
   padding: var(--space-2) var(--space-3);
@@ -159,103 +97,6 @@
   font-size: var(--fs-xs);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-.settings-updates:focus {
-  outline: none;
-}
-
-.update-notes {
-  --chat-fs-body: var(--fs-sm);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  padding: var(--space-3);
-  color: var(--text);
-  background: var(--bg-elevated);
-  border: var(--hairline) solid var(--border);
-  border-radius: var(--radius-sm);
-}
-
-.update-notes h4 {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-2);
-  margin: 0 0 var(--space-2);
-  color: var(--text-strong);
-  font-size: var(--fs-md);
-  font-weight: var(--fw-semibold);
-}
-
-.update-notes h4 time {
-  color: var(--text-dim);
-  font-size: var(--fs-xs);
-  font-weight: var(--fw-regular);
-}
-
-.update-summary {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  color: var(--text);
-  font-size: var(--fs-sm);
-  line-height: var(--lh-base);
-  overflow-wrap: anywhere;
-}
-
-.update-summary h5 {
-  margin: 0 0 var(--space-1);
-  color: var(--text-dim);
-  font-size: var(--fs-2xs);
-  font-weight: var(--fw-semibold);
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
-}
-
-.update-summary ul {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  margin: 0;
-  padding-inline-start: var(--space-4);
-}
-
-.update-details {
-  margin-top: var(--space-2);
-}
-
-.update-changelog {
-  max-height: min(24rem, calc(var(--app-height, 100dvh) * 0.5));
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: var(--space-2) var(--space-3);
-  border: var(--hairline) solid var(--border);
-  border-radius: var(--radius-sm);
-}
-
-.update-details > summary {
-  width: fit-content;
-  color: var(--text-dim);
-  font-size: var(--fs-xs);
-  cursor: pointer;
-}
-
-.update-details[open] > summary {
-  margin-bottom: var(--space-2);
-}
-
-.update-notes .markdown h3 {
-  margin: var(--space-3) 0 var(--space-1);
-  color: var(--text-dim);
-  font-size: var(--fs-2xs);
-  font-weight: var(--fw-semibold);
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
-}
-
-.update-notes .markdown > h3:first-child {
-  margin-top: 0;
 }
 
 .update-output[data-failed] {

@@ -29,7 +29,6 @@ import { UsageAccountDialog } from "./UsageAccountDialog.tsx";
 import { UsageSignInAgain } from "./UsageLocalLogin.tsx";
 import { UsageSignInDialog } from "./UsageSignInDialog.tsx";
 import { UsageRemoveAccount, UsageRemovedAccounts } from "./UsageRemoveAccount.tsx";
-import "./UsageSettings.css";
 import "./AgentsSettings.css";
 
 type Translate = ReturnType<typeof useT>;
@@ -257,11 +256,11 @@ function ProviderAccounts({ id, providers, removed, onLocalLogin, onFollow }: { 
         limit && !startedOver(limit, now) ? `${windowLabel(limit)} ${meterText(limit, settings.usageCount)}` : null,
       ].filter((fact): fact is string => Boolean(fact));
       return <li key={usage.key} className={`usage-accounts-row${hidden ? " is-hidden" : ""}`}>
-        <div className="usage-account-identity">
+        <div className="usage-account-identity flex flex-1 flex-col min-w-0 gap-1 py-2">
           <span className="usage-accounts-account" title={usage.account ?? undefined}>{usage.account ?? PROVIDER_NAME[id]}</span>
-          <span className="usage-account-meta">
-            <span>{facts.map((fact, nth) => <Fragment key={nth}>{nth > 0 && " "}<span className="usage-account-fact">{fact}{nth < facts.length - 1 && " ·"}</span></Fragment>)}</span>
-            <span className={`usage-account-status${usage.problem ? " has-problem" : ""}${recordOnly ? " is-recorded" : ""}`} title={recordedNote(shown, now)?.join("\n")}>{status}</span>
+          <span className="usage-account-meta flex items-center flex-wrap gap-2 text-text-dim text-xs">
+            <span>{facts.map((fact, nth) => <Fragment key={nth}>{nth > 0 && " "}<span className="usage-account-fact inline-block">{fact}{nth < facts.length - 1 && " ·"}</span></Fragment>)}</span>
+            <span className={`usage-account-status${usage.problem ? " has-problem" : ""}${recordOnly ? " is-recorded" : ""} inline-flex items-center gap-1 before:content-[''] before:w-1 before:h-1 before:rounded-pill ${recordOnly ? "before:bg-text-dim" : usage.problem ? "before:bg-status-blocked" : "before:bg-status-done"}`} title={recordedNote(shown, now)?.join("\n")}>{status}</span>
           </span>
           {onLocalLogin && canSignInAgain(usage) && <UsageSignInAgain usage={usage} onStarted={onLocalLogin} onFollow={onFollow} />}
         </div>
@@ -342,7 +341,7 @@ function AgentItem({ mode = "accordion", entry, open, onToggle, allProviders, re
       {!usesGeminiApiKey && provider !== null && (read ? <>
         {entry.missing !== null && <p className="agents-detail-note settings-condition m-0 text-text-dim text-sm leading-[var(--lh-base)]" role="status">{t("Ovis reads {agent}'s sign-in from the desktop keyring with {command}, which this PC does not have. Install it (the libsecret-tools package on Debian and Ubuntu, libsecret on Fedora and Arch), then open this page again.", { agent: agent.name, command: entry.missing })}</p>}
         <div className="agents-detail-head flex items-center justify-between text-text-dim text-sm [&_.btn]:inline-flex [&_.btn]:items-center [&_.btn]:gap-[var(--space-1-5)] [&_.btn_svg]:w-[var(--icon-size-md)] [&_.btn_svg]:h-[var(--icon-size-md)]">
-          <span>{t("Accounts")} <span className="usage-account-count">{accounts.length}</span></span>
+          <span>{t("Accounts")} <span className="usage-account-count text-text-dim text-xs font-normal ms-1">{accounts.length}</span></span>
           {!watching && <button type="button" className="btn btn-ghost" onClick={() => onAddAccount(provider)}><Plus aria-hidden="true" />{t("Add account")}</button>}
         </div>
         {(entry.missing === null || accounts.length > 0) && <ProviderAccounts id={provider} providers={allProviders} removed={removed} onLocalLogin={watching ? undefined : onLocalLogin} onFollow={onFollow} />}
@@ -562,19 +561,19 @@ export function AgentsSettings({ watching, onLocalLogin, onOpenPane, onOpenGuide
         {/* which providers no listed agent signs in to is known once the agents are read */}
         {settings.showUsage && page === null && <p className="settings-note settings-hint" role="status">{t("Loading…")}</p>}
         {settings.showUsage && page !== null && otherProviders.map((id) => <SettingsGroup key={id} className="usage-accounts usage-provider" section={page === null ? undefined : `accounts-${id}`}>
-          <div className="settings-item usage-provider-heading">
+          <div className="settings-item usage-provider-heading flex-row items-center gap-2 text-text-strong font-medium">
             <AgentMark agent={PROVIDER_MARK[id]} size={20} /><span>{PROVIDER_NAME[id]}</span>
-            <span className="usage-account-count">{providers.filter((entry) => entry.id === id).length}</span>
+            <span className="usage-account-count text-text-dim text-xs font-normal ms-1">{providers.filter((entry) => entry.id === id).length}</span>
           </div>
           <ProviderAccounts id={id} providers={providers} removed={removed} onLocalLogin={watching ? undefined : onLocalLogin} onFollow={setSigningIn} />
         </SettingsGroup>)}
         {settings.showUsage && providers.length === 0 && <p className="settings-note settings-hint">{usage.loading ? t("Loading…") : t("No accounts yet.")}</p>}
-        {hubError && <p className="settings-hint account-error" role="alert">{hubError}</p>}
+        {hubError && <p className="settings-hint account-error text-status-blocked" role="alert">{hubError}</p>}
         {hub?.configured && <SettingsGroup className="usage-connection-card" section="usage-connection">
-          <div className="settings-item usage-connection">
+          <div className="settings-item usage-connection flex-row items-center flex-wrap gap-3 [&>svg]:shrink-0 [&>svg]:text-text-dim">
             <Network size={20} aria-hidden="true" />
-            <div className="usage-connection-info"><span className="settings-label">{t("Hub")}</span><span className="settings-hint" role="status">{hub.url} · {hub.ok ? t("Connected") : hub.problem ?? t("Check the hub connection")}</span></div>
-            {!watching && <div className="usage-connection-actions">
+            <div className="usage-connection-info flex flex-1 flex-col min-w-0 gap-1 [&_.settings-hint]:[overflow-wrap:anywhere]"><span className="settings-label">{t("Hub")}</span><span className="settings-hint" role="status">{hub.url} · {hub.ok ? t("Connected") : hub.problem ?? t("Check the hub connection")}</span></div>
+            {!watching && <div className="usage-connection-actions flex flex-wrap ms-auto [@media(max-width:640px)]:basis-full [@media(max-width:640px)]:justify-end">
               <button className="btn btn-ghost" type="button" onClick={() => setDialog({ kind: "hub" })}>{t("Edit")}</button>
               <button className="btn btn-ghost" type="button" onClick={() => setConfirmRemoval(true)}>{t("Remove")}</button>
             </div>}

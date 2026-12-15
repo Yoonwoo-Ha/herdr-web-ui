@@ -40,31 +40,39 @@ declare const __APP_VERSION__: string;
 const CHANGELOG = "https://github.com/ovis-sh/ovis/blob/main/CHANGELOG.md";
 const RESTART_HELP = "https://github.com/ovis-sh/ovis/blob/main/docs/guide.md#updates";
 
+const SETTINGS_UPDATES_CLASS =
+  "settings-section settings-updates focus:outline-none [&_.settings-hint]:[overflow-wrap:anywhere] [&_.settings-row]:flex-wrap [&_.settings-row]:gap-y-2 [&_.settings-row>.settings-fact]:shrink [&_.settings-row>.settings-fact]:max-w-none [&_.settings-row>.settings-fact]:[overflow-wrap:normal] [&_.settings-row>.settings-hint]:shrink [&_.settings-row>.settings-hint]:min-w-0 [&_.settings-row>.btn]:ms-auto";
+
+const SETTINGS_HERDR_UPDATE_CLASS =
+  "settings-section settings-herdr-update [&_.settings-hint]:[overflow-wrap:anywhere] [&_.settings-row]:flex-wrap [&_.settings-row]:gap-y-2";
+
+const UPDATE_ACTIONS_CLASS = "update-actions flex flex-wrap items-center gap-2";
+
 function ReleaseNotes({ notes, label }: { notes: Pick<UpdateNotes, "releases" | "omitted" | "truncated">; label: string }) {
   const t = useT();
   const { resolvedLanguage } = useSettings();
   const groups: Record<SummaryGroup, string> = { new: t("New features"), improved: t("Improvements"), fixed: t("Bug fixes") };
   return <>
     <span className="settings-label">{label}</span>
-    <div className="update-notes" role="region" aria-label={label}>
+    <div className="update-notes [--chat-fs-body:var(--fs-sm)] flex flex-col gap-4 p-3 text-text bg-elevated border border-border rounded-sm [&_.markdown_h3]:mt-3 [&_.markdown_h3]:mb-1 [&_.markdown_h3]:mx-0 [&_.markdown_h3]:text-text-dim [&_.markdown_h3]:text-2xs [&_.markdown_h3]:font-semibold [&_.markdown_h3]:tracking-[var(--tracking-caps)] [&_.markdown_h3]:uppercase [&_.markdown>h3:first-child]:mt-0" role="region" aria-label={label}>
       {notes.releases.map((release) => {
         const summary = summaryFor(release, resolvedLanguage);
-        const section = <div className="update-changelog" role="region" aria-label={t("Full changelog")} tabIndex={0}>
+        const section = <div className="update-changelog max-h-[min(24rem,calc(var(--app-height,100dvh)*0.5))] overflow-y-auto overscroll-contain py-2 px-3 border border-border rounded-sm" role="region" aria-label={t("Full changelog")} tabIndex={0}>
           <RenderBoundary resetKey={release.notes} fallback={() => <p className="settings-hint">{t("These notes could not be shown.")} <ExternalLink kind="link" href={CHANGELOG}>{t("Full changelog")}</ExternalLink></p>}>
             <Markdown>{release.notes}</Markdown>
           </RenderBoundary>
         </div>;
         return <section key={release.version}>
-          <h4>v{release.version}{release.date && <time>{release.date}</time>}</h4>
+          <h4 className="flex flex-wrap items-baseline gap-2 m-0 mb-2 text-text-strong text-md font-semibold">v{release.version}{release.date && <time className="text-text-dim text-xs font-normal">{release.date}</time>}</h4>
           {summary === null ? section : <>
-            <div className="update-summary">
+            <div className="update-summary flex flex-col gap-3 text-text text-sm leading-[var(--lh-base)] [overflow-wrap:anywhere]">
               {SUMMARY_GROUPS.map((group) => summary[group] && <div key={group}>
-                <h5>{groups[group]}</h5>
-                <ul>{summary[group].map((line, index) => <li key={index}>{line}</li>)}</ul>
+                <h5 className="m-0 mb-1 text-text-dim text-2xs font-semibold tracking-[var(--tracking-caps)] uppercase">{groups[group]}</h5>
+                <ul className="flex flex-col gap-1 m-0 ps-4">{summary[group].map((line, index) => <li key={index}>{line}</li>)}</ul>
               </div>)}
             </div>
-            <details className="update-details">
-              <summary>{t("Show every change")}</summary>
+            <details className="update-details group mt-2">
+              <summary className="w-fit text-text-dim text-xs cursor-pointer group-open:mb-2">{t("Show every change")}</summary>
               {section}
             </details>
           </>}
@@ -75,11 +83,14 @@ function ReleaseNotes({ notes, label }: { notes: Pick<UpdateNotes, "releases" | 
   </>;
 }
 
-function UpdateProgress({ status, fallback }: { status: UpdateStatus | null; fallback: string }) {
+function UpdateProgress({ status, fallback, inline = false }: { status: UpdateStatus | null; fallback: string; inline?: boolean }) {
   const t = useT();
   const view = describeUpdate(status);
   const label = view ? t(view.label) : fallback;
-  return <ProgressLine className="update-progress" label={label} count={view?.step ?? null} percent={view?.percent ?? null} />;
+  const className = inline
+    ? "update-progress max-w-none flex-row items-center gap-3 min-w-0 [&_.bridge-progress-step]:flex-[0_1_auto] [&_.bridge-progress-step]:min-w-0 [&_.bridge-progress-step]:whitespace-nowrap [&_.bridge-progress-step>span:first-child]:min-w-0 [&_.bridge-progress-step>span:first-child]:overflow-hidden [&_.bridge-progress-step>span:first-child]:text-ellipsis [&_.bridge-progress-bar]:flex-[1_1_3rem] [&_.bridge-progress-bar]:min-w-[3rem]"
+    : "update-progress max-w-[32rem]";
+  return <ProgressLine className={className} label={label} count={view?.step ?? null} percent={view?.percent ?? null} />;
 }
 
 /** The app's own version and check, in About's row (desktop app): the app downloads updates by itself, and this checks now */
@@ -102,7 +113,7 @@ function AppUpdateRow({ app }: { app: DesktopAppUpdate }) {
   const busy = state.phase === "checking" || state.phase === "downloading";
   return <>
     <span className="settings-fact">{t("Running {version}", { version: `v${state.version}` })}</span>
-    {error !== null ? <span className="settings-hint update-app-error" role="alert" title={state.error ?? undefined}>{error}</span>
+    {error !== null ? <span className="settings-hint update-app-error flex-[1_0_100%] order-1 min-w-0 overflow-hidden [overflow-wrap:normal] text-ellipsis whitespace-nowrap" role="alert" title={state.error ?? undefined}>{error}</span>
       : line !== null && <span className="settings-hint" role="status">{line}</span>}
     {state.phase === "ready" ? <button type="button" className="btn btn-primary" disabled={app.installing} onClick={app.install}>{t("Restart to Update")}</button>
       : state.phase !== "off" && <button type="button" className="btn" disabled={busy} onClick={app.check}>{t("Check for updates")}</button>}
@@ -118,7 +129,7 @@ function BetaUpdatesRow({ channel, setChannel, phone = false }: { channel: Updat
   const label = t("Get beta updates");
   return <SettingsRow label={label} description={phone ? t("When the app opens, it checks for the next beta and offers to install it.") : t("Also installs the beta builds made between releases, and checks for one at once.")} icon={FlaskConical}>
     <Toggle label={label} checked={channel === "beta"} onChange={(on) => setChannel(on ? "beta" : "stable")} />
-    {!phone && <span className="settings-hint update-channel-note">{t("Turning it off keeps this version until the next stable release.")}</span>}
+    {!phone && <span className="settings-hint update-channel-note flex-[1_0_100%] order-1">{t("Turning it off keeps this version until the next stable release.")}</span>}
   </SettingsRow>;
 }
 
@@ -127,7 +138,7 @@ export function PreviewAppUpdate() {
   const t = useT();
   const preview = usePreviewAppUpdate();
   if (!preview) return null;
-  return <section className="settings-section settings-updates" data-section="preview-app-update" tabIndex={-1} aria-label={preview.name}>
+  return <section className={SETTINGS_UPDATES_CLASS} data-section="preview-app-update" tabIndex={-1} aria-label={preview.name}>
     <div className="settings-card">
       <SettingsRow label={preview.name} description={t("This app on this phone. A check downloads a newer build, and Restart to Update installs it.")} icon={Info}>
         <AppUpdateRow app={preview} />
@@ -153,7 +164,7 @@ export function UpdateControls({ updates, bridgesFollow = false }: { updates: Up
   const desktop = status?.blocked_reason === DESKTOP_APP_UPDATES ? app : null;
   if (bare && !installing && !needsReload && failure === null && !error && !status?.error && (!blocked || desktop) && !tabVersion) {
     const state = busy ? t("Checking for updates…") : status?.available ? t("Version {version} is available.", { version: versionLabel(status.latest_version, status.latest_revision) ?? "" }) : status?.checked_at ? t("Up to date.") : null;
-    return <section className="settings-section settings-updates" data-section="updates" tabIndex={-1} aria-labelledby="settings-updates-title">
+    return <section className={SETTINGS_UPDATES_CLASS} data-section="updates" tabIndex={-1} aria-labelledby="settings-updates-title">
       <h3 id="settings-updates-title" className="visually-hidden">{t("Updates")}</h3>
       <div className="settings-card">
         {desktop ? <SettingsRow label="Ovis" description={t("The version of the Ovis app on this PC. The app downloads updates by itself, and Restart to Update installs one.")} icon={Info}>
@@ -171,7 +182,7 @@ export function UpdateControls({ updates, bridgesFollow = false }: { updates: Up
       </div>
     </section>;
   }
-  return <section className="settings-section settings-updates" data-section="updates" tabIndex={-1} aria-labelledby="settings-updates-title">
+  return <section className={SETTINGS_UPDATES_CLASS} data-section="updates" tabIndex={-1} aria-labelledby="settings-updates-title">
     <h3 id="settings-updates-title" className={bare === true ? "visually-hidden" : undefined}>{t("Updates")}</h3>
     <div className="settings-card"><div className="settings-item">
     <p className="settings-hint">{t("Running {version}", { version: runningAppVersion(status, __APP_VERSION__) })}</p>
@@ -186,7 +197,7 @@ export function UpdateControls({ updates, bridgesFollow = false }: { updates: Up
     {installed && installed.releases.length > 0 && <ReleaseNotes notes={installed} label={t("What the last update brought")} />}
     {status?.managed && <>
       <p className="settings-hint">{t("Checks for new releases every 5 minutes.")} {t(status.auto_update ? "Automatic installation is enabled." : "Install when you are ready; the bridge briefly reconnects and herdr sessions keep running.")}{bridgesFollow ? ` ${t("Remote PCs' bridges are updated afterwards when the new version needs it.")}` : ""}</p>
-      <div className="update-actions">
+      <div className={UPDATE_ACTIONS_CLASS}>
         <button type="button" className="btn" disabled={busy} onClick={() => void request({ command: "check" })}>{t("Check for updates")}</button>
         <button type="button" className="btn btn-primary" disabled={busy || offered === null || failure !== null} onClick={() => { if (offered) void request({ command: "install", expected_revision: offered }); }}>{t("Update and restart")}</button>
         {!installing && failure === "restart" && <ExternalLink kind="link" className="btn" href={RESTART_HELP}>{t("How to restart")}</ExternalLink>}
@@ -208,7 +219,7 @@ export function HerdrUpdateControls({ enabled, herdrVersion, showVersion = false
   const version = runningHerdrVersion(status, herdrVersion);
   const bare = useContext(SettingsBare);
   if (bare && !(status?.supported && ((status.stale && !!status.binary_version && !!status.server_version) || error || busy || status.output || status.phase === "error"))) {
-    return status?.supported || (showVersion && version) ? <section className="settings-section settings-herdr-update" data-section="herdr-update" tabIndex={-1}>
+    return status?.supported || (showVersion && version) ? <section className={SETTINGS_HERDR_UPDATE_CLASS} data-section="herdr-update" tabIndex={-1}>
       <div className="settings-card">
         <SettingsRow label="herdr" keywords={status?.supported ? t("Update herdr") : undefined} description={t("Installs the newest herdr on the PC this app runs on and moves its running panes onto it. Panes and agents keep running, and open terminals reconnect.")} icon={Download}>
           {showVersion && version && <span className="settings-fact">{version}</span>}
@@ -220,19 +231,19 @@ export function HerdrUpdateControls({ enabled, herdrVersion, showVersion = false
   // Windows, an older server, a herdr that does not answer: nothing to offer, and the version
   // the health check reported is still read here, since the sidebar no longer carries it
   if (!status?.supported) {
-    return version ? <section className="settings-section settings-herdr-update" data-section="herdr-update" tabIndex={-1}>
+    return version ? <section className={SETTINGS_HERDR_UPDATE_CLASS} data-section="herdr-update" tabIndex={-1}>
       <h3>herdr</h3>
       <div className="settings-card"><p className="settings-item settings-hint">{t("Running herdr {version}", { version })}</p></div>
     </section> : null;
   }
   const stale = status.stale && !!status.binary_version && !!status.server_version;
-  return <section className="settings-section settings-herdr-update" data-section="herdr-update" tabIndex={-1}>
+  return <section className={SETTINGS_HERDR_UPDATE_CLASS} data-section="herdr-update" tabIndex={-1}>
     <h3>herdr</h3>
     <div className="settings-card"><div className="settings-item">
     {version && <p className="settings-hint">{t("Running herdr {version}", { version })}</p>}
     {stale && <p className="settings-hint">{t("herdr {installed} is installed, but the running server is {running}. Updating moves your panes onto the installed version.", { installed: status.binary_version ?? "", running: status.server_version ?? "" })}</p>}
     <p className="settings-hint">{t("Installs the newest herdr on the PC this app runs on and moves its running panes onto it. Panes and agents keep running, and open terminals reconnect.")}</p>
-    <div className="update-actions">
+    <div className={UPDATE_ACTIONS_CLASS}>
       <button type="button" className={stale ? "btn btn-primary" : "btn"} disabled={busy} onClick={() => void request()}>{t("Update herdr")}</button>
     </div>
     {(error || busy) && <p className="settings-hint" role={error ? "alert" : "status"}>{error ?? t("Updating herdr…")}</p>}
@@ -270,7 +281,7 @@ export function UpdateNotice({ updates, onOpen }: { updates: UpdatesModel; onOpe
   }
   if (installing || started || looking) {
     return <div className="update-notice is-line is-progress" role="status">
-      <UpdateProgress status={status} fallback={t(installing ? status?.phase === "building" ? "Installing dependencies and building…" : "Restarting the bridge…" : started ? "Starting the update…" : "Checking for updates…")} />
+      <UpdateProgress inline status={status} fallback={t(installing ? status?.phase === "building" ? "Installing dependencies and building…" : "Restarting the bridge…" : started ? "Starting the update…" : "Checking for updates…")} />
     </div>;
   }
   if (needsReload) {

@@ -98,8 +98,8 @@ export function CLIProxyAccountLogin({ provider, active, onStarted, onAccountsCh
   };
 
   return (
-      <div className="usage-hub-login">
-        {error && <p className="settings-hint account-error" role="alert">{error}</p>}
+      <div className="usage-hub-login flex flex-col gap-4 [&_form]:flex [&_form]:flex-col [&_form]:gap-4 [&_.input]:w-full [&_.input]:min-w-0 [&_a]:text-accent">
+        {error && <p className="settings-hint account-error text-status-blocked" role="alert">{error}</p>}
         {pending ? <>
           <p className="settings-label" role="status">{t("Waiting for sign-in…")}</p>
           <ExternalLink kind="sign-in" href={pending.url}>{t("Open sign-in again")}</ExternalLink>
@@ -118,7 +118,7 @@ export function CLIProxyAccountLogin({ provider, active, onStarted, onAccountsCh
             <input className="input" id={`cliproxy-redirect-${provider}`} name="redirect_url" type="url" required autoComplete="off" />
             <button className="btn" type="submit" disabled={busy}>{t("Submit")}</button>
           </form>
-        </> : <button className="account-choice" type="button" disabled={busy} onClick={() => start(provider)}><Network size={24} aria-hidden="true" /><span><strong>{t("Through the hub")}</strong><span className="settings-hint">{t("Sign in with your hub")}</span></span></button>}
+        </> : <button className="account-choice flex items-center gap-3 w-full min-h-[var(--touch-target)] p-4 text-start bg-input border border-border rounded-md text-text-strong cursor-pointer hover:enabled:bg-hover disabled:text-text-dim disabled:cursor-default [&>svg]:shrink-0 [&>.agent-mark]:shrink-0 [&>span]:flex [&>span]:flex-col [&>span]:gap-1 [&>span]:min-w-0" type="button" disabled={busy} onClick={() => start(provider)}><Network size={24} aria-hidden="true" /><span><strong>{t("Through the hub")}</strong><span className="settings-hint">{t("Sign in with your hub")}</span></span></button>}
       </div>
   );
 }

@@ -2,7 +2,6 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, ty
 import { ChevronLeft, ChevronRight, Mic, RotateCcw, Trash2, Undo2, type LucideIcon } from "lucide-react";
 
 import "./KeyBarEditor.css";
-import "./VoiceInput.css";
 
 import { DEFAULT_KEY_BAR_LAYOUT, KEY_BAR_CUSTOM_STYLES, KEY_BAR_ITEMS_MAX, keyBarFloats, keyBarItemId, keyBarItemLabel, keyBarLayoutOf, type KeyBarCustomStyle, type KeyBarItem } from "../lib/keyBar.ts";
 import { watchKeyDrag } from "../lib/keyBarDrag.ts";
@@ -33,12 +32,12 @@ function KeyBarStyleChoice({ value, onChange }: { value: KeyBarCustomStyle; onCh
   const t = useT();
   const heading = t("Bar style");
   return (
-    <section className="key-bar-editor-group">
-      <h3 className="key-bar-editor-heading">{heading}</h3>
-      <div className="key-bar-editor-chips" role="group" aria-label={heading}>
+    <section className="key-bar-editor-group flex flex-col gap-2">
+      <h3 className="key-bar-editor-heading m-0 text-text-dim text-xs font-medium">{heading}</h3>
+      <div className="key-bar-editor-chips flex flex-wrap gap-2" role="group" aria-label={heading}>
         {KEY_BAR_CUSTOM_STYLES.map((style) => (
-          <button type="button" key={style} className="key key-bar-editor-style" data-style={style} aria-pressed={value === style} onClick={() => onChange(style)}>
-            <span className="key-bar-editor-style-art" aria-hidden="true"><span /><span /><span /></span>
+          <button type="button" key={style} className="key key-bar-editor-style gap-2 px-3 bg-panel font-ui cursor-pointer aria-pressed:border-transparent aria-pressed:bg-accent-tint aria-pressed:text-text-strong not-aria-pressed:hover:bg-hover" data-style={style} aria-pressed={value === style} onClick={() => onChange(style)}>
+            <span className={`key-bar-editor-style-art inline-flex flex-none items-center gap-[var(--hairline)] w-8 h-3 p-[var(--hairline)] border border-current [&>span]:flex-1 [&>span]:h-full [&>span]:bg-current [&>span]:opacity-45 ${style === "lean" ? "rounded-pill [&>span]:rounded-pill" : "border-x-0"}`} aria-hidden="true"><span /><span /><span /></span>
             {style === "lean" ? t("Lean|key bar layout") : t("Basic|key bar layout")}
           </button>
         ))}
@@ -352,11 +351,12 @@ export function KeyBarEditor({ children }: { children?: ReactNode }) {
   const status = note ?? (pickedItem === null ? t("Drag a key onto the bar, or tap it.") : `${pickedCap} · ${pickedIndex + 1}/${items.length}`);
   // an end's tool stays a live button that does nothing: a disabled one would drop the keyboard's focus to the page
   const tool = (label: string, Icon: LucideIcon, off: boolean, onPress: () => void, ref?: Ref<HTMLButtonElement>) => (
-    <button type="button" ref={ref} className="icon-button" aria-label={label} title={label} aria-disabled={off || undefined} onClick={() => { if (!off) onPress(); }}><Icon aria-hidden="true" /></button>
+    <button type="button" ref={ref} className="icon-button w-[var(--touch-target)] h-[var(--touch-target)] text-text [&_svg]:w-[var(--icon-size)] [&_svg]:h-[var(--icon-size)] aria-disabled:text-text-dim aria-disabled:opacity-45 aria-disabled:cursor-default" aria-label={label} title={label} aria-disabled={off || undefined} onClick={() => { if (!off) onPress(); }}><Icon aria-hidden="true" /></button>
   );
+  const floating = touch && keyBarFloats(items, settings.keyBarCustomStyle);
 
   return (
-    <div className="key-bar-settings key-bar-editor" ref={rootRef}>
+    <div className="key-bar-settings key-bar-editor [--key-h:calc(var(--keybar-h)-3*var(--space-1))] flex flex-auto flex-col min-h-0" ref={rootRef}>
       <KeyBarPalette onBar={onBar} mine={mine} full={full} carried={drag?.id ?? null}
         canCreate={mine.length < KEY_BAR_OWN_MAX} onCreateRefused={() => setNote(t("My keys is full. Delete a key to make a new one."))}
         onToggle={(item) => { if (onBar.has(keyBarItemId(item))) apply({ type: "remove", id: keyBarItemId(item) }); else place(item, items.length); }}
@@ -364,27 +364,27 @@ export function KeyBarEditor({ children }: { children?: ReactNode }) {
         {touch && layout === "custom" && <KeyBarStyleChoice value={settings.keyBarCustomStyle} onChange={(keyBarCustomStyle) => update({ keyBarCustomStyle })} />}
         {children}
       </KeyBarPalette>
-      <div className="key-bar-editor-dock">
-        <div className="key-bar-editor-tools">
-          <p className="key-bar-editor-status" role="status">{status}</p>
+      <div className="key-bar-editor-dock [--key-bar-editor-phone-w:100%] [@media(min-width:481px)]:[--key-bar-editor-phone-w:390px] [@media(min-width:481px)]:pb-4 flex flex-none flex-col items-center border-t border-border bg-panel">
+        <div className="key-bar-editor-tools flex items-center gap-1 w-[min(100%,var(--key-bar-editor-phone-w))] min-h-[var(--touch-target)] px-2">
+          <p className="key-bar-editor-status flex-auto min-w-0 m-0 overflow-hidden text-text-dim text-xs text-ellipsis whitespace-nowrap" role="status">{status}</p>
           {pickedItem !== null && <>
             {tool(t("Move {name} left", { name: pickedName }), ChevronLeft, pickedIndex === 0, () => apply({ type: "shift", id: picked!, by: -1 }))}
             {tool(t("Move {name} right", { name: pickedName }), ChevronRight, pickedIndex === items.length - 1, () => apply({ type: "shift", id: picked!, by: 1 }))}
             {tool(t("Remove {name}", { name: pickedName }), Trash2, false, () => remove(picked!))}
           </>}
-          <span className="key-bar-editor-tools-rule" aria-hidden="true" />
+          <span className="key-bar-editor-tools-rule flex-none w-[var(--hairline)] h-4 bg-border" aria-hidden="true" />
           {tool(t("Undo"), Undo2, undo.length === 0, undoLast, undoRef)}
           {tool(t("Restore defaults"), RotateCcw, layout === DEFAULT_KEY_BAR_LAYOUT, () => apply({ type: "reset" }))}
         </div>
-        <div className="key-bar-editor-phone" ref={phoneRef} role="group" aria-label={t("Key bar preview")} aria-describedby={hintId}>
-          <div className="key-bar-editor-screen" aria-hidden="true">
-            <span className="key-bar-editor-prompt">~ $</span>
-            {drag?.onBar && <span className="key-bar-editor-drop" data-active={drag.off || undefined}><Trash2 aria-hidden="true" />{t("Drop here to take it off the bar")}</span>}
+        <div className="key-bar-editor-phone flex flex-col w-[min(100%,var(--key-bar-editor-phone-w))] overflow-hidden bg-panel [@media(min-width:481px)]:border [@media(min-width:481px)]:border-border-strong [@media(min-width:481px)]:rounded-lg" ref={phoneRef} role="group" aria-label={t("Key bar preview")} aria-describedby={hintId}>
+          <div className={`key-bar-editor-screen relative h-[calc(1.5*var(--touch-target))] py-2 px-3 bg-[var(--term-bg)] text-[var(--term-fg)] font-mono text-sm ${drag?.onBar ? "[@media(max-height:480px)]:block [@media(max-height:480px)]:h-[var(--touch-target)]" : "[@media(max-height:480px)]:hidden"}`} aria-hidden="true">
+            <span className="key-bar-editor-prompt after:content-[''] after:inline-block after:w-[0.6em] after:h-[1.1em] after:ms-[0.5em] after:bg-[var(--term-cursor)] after:align-text-bottom">~ $</span>
+            {drag?.onBar && <span className="key-bar-editor-drop absolute inset-0 flex items-center justify-center gap-2 bg-elevated text-text-dim font-ui text-sm [&_svg]:w-[var(--icon-size)] [&_svg]:h-[var(--icon-size)] data-[active]:[background:linear-gradient(var(--danger-tint),var(--danger-tint)),var(--bg-panel)] data-[active]:text-danger-text" data-active={drag.off || undefined}><Trash2 aria-hidden="true" />{t("Drop here to take it off the bar")}</span>}
           </div>
           <KeyBar items={items} modifiers={NO_STICKY_MODIFIERS} onKey={nothing} onToggleModifier={nothing} onText={nothing}
             directTyping={direct} onToggleDirect={nothing} onPaste={nothing} onAttach={noAttach} {...(touch ? { onToggleKeyboard: nothing } : {})}
-            floating={touch && keyBarFloats(items, settings.keyBarCustomStyle)}
-            mic={touch && direct && wantsVoiceInput(settings.voiceInput, "terminal", false) ? <span className="key-bar-mic"><span className="voice-mic-wrap"><button type="button" className="voice-mic" aria-label={t("Microphone")}><Mic aria-hidden="true" /></button></span></span> : undefined} />
+            floating={floating}
+            mic={touch && direct && wantsVoiceInput(settings.voiceInput, "terminal", false) ? <span className="key-bar-mic"><span className="voice-mic-wrap relative flex flex-auto"><button type="button" className={`voice-mic relative inline-flex items-center justify-center w-full p-0 border bg-panel text-text cursor-pointer touch-manipulation [&_svg]:w-[var(--icon-size)] [&_svg]:h-[var(--icon-size)] ${floating ? "h-[var(--touch-target)] border-transparent rounded-pill" : "min-w-[var(--touch-target)] h-[var(--key-h)] border-border rounded-sm"}`} aria-label={t("Microphone")}><Mic aria-hidden="true" /></button></span></span> : undefined} />
           <p id={hintId} hidden>{t("Arrow keys choose a key, Shift with an arrow moves it, and Delete takes it off the bar.")}</p>
         </div>
       </div>

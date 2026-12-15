@@ -13,7 +13,6 @@ import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 
 import "./LanExposureNotice.css";
-import "./MoveSuggestion.css";
 
 import type { MovePlanResponse, MoveSuggestionFacts } from "../../../../packages/protocol/runtime-move.ts";
 import { desktopAccount } from "../lib/account/desktop.ts";

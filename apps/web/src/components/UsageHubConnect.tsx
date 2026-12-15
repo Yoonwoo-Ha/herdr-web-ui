@@ -18,11 +18,11 @@ export function UsageHubConnect({ hub, onConnected, onDone }: {
   const [keyShown, setKeyShown] = useState(false);
   const [connected, setConnected] = useState<{ readonly count: number | null } | null>(null);
   const key = useRef<HTMLInputElement>(null);
-  if (connected) return <div className="account-auth-form">
+  if (connected) return <div className="account-auth-form flex flex-col gap-4 min-w-0 [&_.input]:w-full [&_.input]:min-w-0">
     <p className="settings-label" role="status">{connected.count === null ? t("Connected") : t("Connected · {count} accounts", { count: connected.count })}</p>
     <button className="btn" type="button" onClick={onDone}>{t("Done")}</button>
   </div>;
-  return <form className="account-auth-form" onSubmit={(event) => {
+  return <form className="account-auth-form flex flex-col gap-4 min-w-0 [&_.input]:w-full [&_.input]:min-w-0" onSubmit={(event) => {
     event.preventDefault();
     const secret = key.current?.value.trim() ?? "";
     if (key.current) key.current.value = "";
@@ -43,13 +43,13 @@ export function UsageHubConnect({ hub, onConnected, onDone }: {
     <label className="settings-label" htmlFor="usage-hub-url">{t("Hub URL")}</label>
     <input id="usage-hub-url" className="input" type="url" placeholder="http://localhost:8317" value={url} onChange={(event) => setUrl(event.target.value)} required disabled={busy} />
     <label className="settings-label" htmlFor="usage-hub-key">{t("Management key")}</label>
-    <div className="usage-hub-key">
+    <div className="usage-hub-key flex items-center gap-2">
       <input ref={key} id="usage-hub-key" className="input" type={keyShown ? "text" : "password"} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} disabled={busy} placeholder={hub?.configured ? t("Blank keeps the saved key") : undefined} />
       <button type="button" className="icon-button" aria-pressed={keyShown} aria-controls="usage-hub-key" aria-label={t("Show key")} title={t("Show key")} onClick={() => setKeyShown(!keyShown)}>
         {keyShown ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
       </button>
     </div>
-    {error && <p className="settings-hint account-error" role="alert">{error}</p>}
+    {error && <p className="settings-hint account-error text-status-blocked" role="alert">{error}</p>}
     <button className="btn" type="submit" disabled={busy || !url}>{busy ? t("Connecting…") : t("Connect")}</button>
   </form>;
 }

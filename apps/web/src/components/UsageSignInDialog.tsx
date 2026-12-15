@@ -6,7 +6,6 @@
  * Open terminal stops it and starts the same sign-in in a terminal tab instead; closing the dialog stops it.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import { createPortal } from "react-dom";
 import { Check, Copy, ExternalLink as ExternalLinkIcon, SquareTerminal, X } from "lucide-react";
 
 import type { UsageLoginPrompt, UsageLoginRequest } from "../../../../packages/protocol/usage-login.ts";
@@ -16,10 +15,8 @@ import { copyText } from "../lib/clipboard.ts";
 import { useT } from "../lib/i18n.ts";
 import { followedOutcome, type SignInOutcome } from "../lib/signInOutcome.ts";
 import { PROVIDER_NAME } from "../lib/usage.ts";
-import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
-import { useFocusTrap } from "../lib/useFocusTrap.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
-import "./UsageAccountDialog.css";
+import { UiDialog, UiDialogBody, UiDialogHeader, UiDialogTitle } from "./ui/Dialog.tsx";
 
 const PROMPT_POLL_MS = 1000;
 /** Codex's device code lives 15 minutes; a login still open past this is left to its terminal */
@@ -58,7 +55,7 @@ export function UsageSignInDialog({ request, onOpenTerminal, onSignedIn, onClose
   const codeInput = useRef<HTMLInputElement>(null);
   const sentRef = useRef(false);
   const answered = useRef(false);
-  const surface = useFocusTrap<HTMLDivElement>(true);
+  const surface = useRef<HTMLDivElement>(null);
   const title = t("Sign in to {provider}", { provider: provider === "claude" ? "Claude Code" : PROVIDER_NAME[provider] });
 
   // starts the login (again with `replace` once the user confirmed), after noting the sign-ins it may add to
@@ -123,9 +120,14 @@ export function UsageSignInDialog({ request, onOpenTerminal, onSignedIn, onClose
     return () => { controller.abort(); window.clearTimeout(timer); };
   }, [login, provider, again, t]);
 
+  const nextFocusTarget = (): HTMLElement | null =>
+    surface.current?.querySelector<HTMLElement>(
+      ".account-step-content input:not(:disabled), .account-step-content a[href], .account-step-content button:not(:disabled)",
+    ) ?? surface.current;
+
   useLayoutEffect(() => {
-    (surface.current?.querySelector<HTMLElement>(".account-step-content input, .account-step-content a, .account-step-content button") ?? surface.current)?.focus();
-  }, [phase.kind, prompt?.url, prompt?.wants_code, surface]);
+    nextFocusTarget()?.focus();
+  }, [phase.kind, prompt?.url, prompt?.wants_code]);
 
   const sendCode = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
@@ -159,8 +161,6 @@ export function UsageSignInDialog({ request, onOpenTerminal, onSignedIn, onClose
     return () => { window.removeEventListener("pagehide", leaving); leaving(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const close = (): void => { void stopFollowing().catch(() => undefined); onClose(); };
-  const closeRef = useRef(close); closeRef.current = close;
-  usePhoneSheetBack(() => { closeRef.current(); });
   // Open terminal: the private sign-in stops and the same one starts in a terminal tab, which any device that
   // reads this PC's terminals can see; the user chose it
   const toTerminal = (): void => {
@@ -178,7 +178,7 @@ export function UsageSignInDialog({ request, onOpenTerminal, onSignedIn, onClose
       body = <p className="settings-hint" role="status">{t("Starting the sign-in on this PC…")}</p>;
       break;
     case "confirm":
-      body = <div className="account-auth-form">
+      body = <div className="account-auth-form flex flex-col gap-4 min-w-0 [&_.input]:w-full [&_.input]:min-w-0">
         <p className="settings-hint">{t("{agent} is already signed in on this PC. Continuing may replace that sign-in.", { agent: provider === "claude" ? "Claude Code" : PROVIDER_NAME[provider] })}</p>
         <button type="button" className="btn" onClick={() => { setReplace(true); setPhase({ kind: "starting" }); }}>{t("Continue")}</button>
       </div>;
@@ -186,29 +186,29 @@ export function UsageSignInDialog({ request, onOpenTerminal, onSignedIn, onClose
     case "following":
       body = prompt === null || prompt.url === null
         ? <p className="settings-hint" role="status">{t("Waiting for {provider} to show its sign-in page…", { provider: PROVIDER_NAME[provider] })}</p>
-        : <div className="account-auth-form usage-sign-in-steps">
+        : <div className="account-auth-form usage-sign-in-steps flex flex-col items-start gap-4 min-w-0 [&_.input]:w-full [&_.input]:min-w-0">
           <p className="settings-hint">{prompt.user_code !== null ? t("1. Open the sign-in page and sign in.") : t("Open the sign-in page and sign in.")}</p>
-          <ExternalLink kind="sign-in" className="btn usage-sign-in-open" href={prompt.url}><ExternalLinkIcon aria-hidden="true" />{t("Open sign-in page")}</ExternalLink>
-          <span className="settings-hint usage-sign-in-host">{new URL(prompt.url).host}</span>
+          <ExternalLink kind="sign-in" className="btn usage-sign-in-open inline-flex items-center gap-2 no-underline [&_svg]:w-4 [&_svg]:h-4" href={prompt.url}><ExternalLinkIcon aria-hidden="true" />{t("Open sign-in page")}</ExternalLink>
+          <span className="settings-hint usage-sign-in-host -mt-1 [overflow-wrap:anywhere]">{new URL(prompt.url).host}</span>
           {prompt.user_code !== null && <>
             <p className="settings-hint">{t("2. Enter this one-time code there:")}</p>
-            <span className="usage-sign-in-code">
-              <code>{prompt.user_code}</code>
+            <span className="usage-sign-in-code inline-flex items-center gap-2 [&_.btn_svg]:w-4 [&_.btn_svg]:h-4">
+              <code className="px-3 py-1 border border-border rounded-md text-lg tracking-[0.08em] select-all">{prompt.user_code}</code>
               <button type="button" className="btn btn-ghost" aria-label={t("Copy the code")} onClick={() => void copyCode(prompt.user_code!)}>{copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}</button>
             </span>
             <p className="settings-hint" role="status">{t("Waiting for the page to approve it…")}</p>
           </>}
-          {prompt.wants_code && !sent && <form className="usage-sign-in-paste" onSubmit={sendCode}>
+          {prompt.wants_code && !sent && <form className="usage-sign-in-paste flex flex-col gap-2 self-stretch [&_.btn]:self-start" onSubmit={sendCode}>
             <label className="settings-label" htmlFor="usage-sign-in-code">{t("Paste the code the page shows")}</label>
             <input ref={codeInput} className="input" id="usage-sign-in-code" name="code" autoComplete="off" spellCheck={false} required maxLength={2048} pattern="[A-Za-z0-9._~#\-]+" disabled={sending} />
-            {codeError && <p className="settings-hint account-error" role="alert">{codeError}</p>}
+            {codeError && <p className="settings-hint account-error text-status-blocked" role="alert">{codeError}</p>}
             <button type="submit" className="btn" disabled={sending}>{sending ? t("Sending…") : t("Send code")}</button>
           </form>}
           {(sent || (prompt.user_code === null && !prompt.wants_code)) && <p className="settings-hint" role="status">{t("Finishing the sign-in…")}</p>}
         </div>;
       break;
     case "ended":
-      body = <p className={`settings-hint${phase.outcome.kind === "not-signed-in" ? " account-error" : ""}`} role={phase.outcome.kind === "not-signed-in" ? "alert" : "status"}>
+      body = <p className={`settings-hint${phase.outcome.kind === "not-signed-in" ? " account-error text-status-blocked" : ""}`} role={phase.outcome.kind === "not-signed-in" ? "alert" : "status"}>
         {phase.outcome.kind === "signed-in" ? (phase.outcome.account !== null ? t("Signed in as {account}.", { account: phase.outcome.account }) : t("Signed in."))
           : phase.outcome.kind === "finished" ? t("The sign-in finished.") : t("The sign-in ended without signing in. Try again, or sign in from a terminal.")}
       </p>;
@@ -217,27 +217,32 @@ export function UsageSignInDialog({ request, onOpenTerminal, onSignedIn, onClose
       body = <p className="settings-hint" role="status">{t("Starting the sign-in on this PC…")}</p>;
       break;
     case "failed":
-      body = <p className="settings-hint account-error" role="alert">{phase.message}</p>;
+      body = <p className="settings-hint account-error text-status-blocked" role="alert">{phase.message}</p>;
       break;
     default: { const unexpected: never = phase; throw new Error(String(unexpected)); }
   }
 
-  return createPortal(<div className="modal-scrim" onClick={(event) => { if (event.target === event.currentTarget) close(); }}
-    onKeyDown={(event) => {
-      if (event.key === "Escape" && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); close(); }
-    }}>
-    <div ref={surface} className="modal usage-account-dialog usage-sign-in-dialog" role="dialog" aria-modal="true" aria-labelledby="usage-sign-in-title" tabIndex={-1}>
-      <div className="modal-header">
-        <h2 className="modal-title" id="usage-sign-in-title">{title}</h2>
+  return (
+    <UiDialog
+      open
+      onClose={close}
+      surfaceRef={surface}
+      initialFocus={nextFocusTarget}
+      tabIndex={-1}
+      className="usage-account-dialog usage-sign-in-dialog"
+      aria-labelledby="usage-sign-in-title"
+    >
+      <UiDialogHeader>
+        <UiDialogTitle id="usage-sign-in-title">{title}</UiDialogTitle>
         <button className="icon-button" type="button" aria-label={t("Close")} onClick={close}><X size={18} aria-hidden="true" /></button>
-      </div>
-      <div className="modal-body">
-        <div className="account-step-content">{body}</div>
-        <div className="usage-sign-in-footer">
+      </UiDialogHeader>
+      <UiDialogBody className="flex flex-col gap-4 min-w-0">
+        <div className="account-step-content flex flex-col gap-4 min-w-0">{body}</div>
+        <div className="usage-sign-in-footer flex justify-end gap-2 mt-4 [&_.btn]:inline-flex [&_.btn]:items-center [&_.btn]:gap-2 [&_.btn_svg]:w-4 [&_.btn_svg]:h-4">
           {terminalOffered && <button type="button" className="btn btn-ghost" onClick={toTerminal}><SquareTerminal aria-hidden="true" />{t("Open terminal")}</button>}
           {(phase.kind === "ended" || phase.kind === "failed") && <button type="button" className="btn" onClick={close}>{t("Done")}</button>}
         </div>
-      </div>
-    </div>
-  </div>, document.body);
+      </UiDialogBody>
+    </UiDialog>
+  );
 }

@@ -21,7 +21,7 @@ export function useEarlierMove(previous: MovePrevious | null, onEnded: () => voi
   // the move's own button, held: the sentence below says why
   const held = <button type="button" className="btn" disabled>{t("Move…")}</button>;
   if (!previous.checked) {
-    return { action: held, condition: <p className="runtime-move-previous-lead">{t("Ovis could not check herdr-core for terminals an earlier move left there, so it does not move now. Look again in a moment.")}</p> };
+    return { action: held, condition: <p className="runtime-move-previous-lead m-0 mt-1 text-text text-sm">{t("Ovis could not check herdr-core for terminals an earlier move left there, so it does not move now. Look again in a moment.")}</p> };
   }
   const { shells, running, others } = previous;
   const left = shells + running.length + others;
@@ -41,25 +41,26 @@ export function useEarlierMove(previous: MovePrevious | null, onEnded: () => voi
     onEnded();
   });
   const action = offer
-    ? <span className="runtime-move-previous-actions">
+    ? <span className="runtime-move-previous-actions inline-flex gap-2">
       <button type="button" className="btn" disabled={pending} onClick={() => setOffer(null)}>{t("Cancel")}</button>
       <button type="button" className="btn btn-danger" disabled={pending} onClick={() => void end(offer)}>{t("End")}</button>
     </span>
     : shells > 0 ? <button type="button" className="btn" disabled={pending} onClick={() => void ask()}>{shells === 1 ? t("End the shell…") : t("End {n} shells…", { n: shells })}</button>
     : held;
+  const noteClass = "runtime-move-note m-0 mt-3 first:mt-0 first:mb-3 text-text-dim text-xs";
   const condition = <>
-    <p className="runtime-move-previous-lead">{left === 1 ? t("An earlier move left one terminal running on herdr-core. Move again once it is ended, so nothing is copied twice.") : t("An earlier move left {n} terminals running on herdr-core. Move again once they are ended, so nothing is copied twice.", { n: left })}</p>
+    <p className="runtime-move-previous-lead m-0 mt-1 text-text text-sm">{left === 1 ? t("An earlier move left one terminal running on herdr-core. Move again once it is ended, so nothing is copied twice.") : t("An earlier move left {n} terminals running on herdr-core. Move again once they are ended, so nothing is copied twice.", { n: left })}</p>
     {running.length > 0 && <>
-      <p className="runtime-move-note">{t("A program runs in these, so Ovis leaves them alone. End them on herdr-core first, for example after switching the view to herdr-core:")}</p>
-      <ul className="runtime-move-previous-list">{running.map((entry, index) => <li key={index}>{entry.command} · {entry.cwd}</li>)}</ul>
+      <p className={noteClass}>{t("A program runs in these, so Ovis leaves them alone. End them on herdr-core first, for example after switching the view to herdr-core:")}</p>
+      <ul className="runtime-move-previous-list m-0 mt-1 p-0 list-none text-text font-mono text-xs [overflow-wrap:anywhere]">{running.map((entry, index) => <li key={index}>{entry.command} · {entry.cwd}</li>)}</ul>
     </>}
-    {others > 0 && <p className="runtime-move-note">{others === 1 ? t("One of them was left by a move from another Ovis on this PC: end it on herdr-core yourself.") : t("{n} of them were left by moves from another Ovis on this PC: end those on herdr-core yourself.", { n: others })}</p>}
-    {offer && <div className="runtime-move-confirm" role="alert">
+    {others > 0 && <p className={noteClass}>{others === 1 ? t("One of them was left by a move from another Ovis on this PC: end it on herdr-core yourself.") : t("{n} of them were left by moves from another Ovis on this PC: end those on herdr-core yourself.", { n: others })}</p>}
+    {offer && <div className="runtime-move-confirm m-0 mt-2 py-2 px-3 rounded-sm bg-danger-tint text-danger-text text-sm" role="alert">
       {t("Ends these shells on herdr-core. When Ovis last looked, only the shell was in front in each; a line typed there and not run is lost:")}
-      <ul className="runtime-move-confirm-list">{offer.shells.map((shell, index) => <li key={index}>{shell.cwd}</li>)}</ul>
+      <ul className="runtime-move-confirm-list m-0 mt-1 p-0 list-none font-mono text-xs [overflow-wrap:anywhere]">{offer.shells.map((shell, index) => <li key={index}>{shell.cwd}</li>)}</ul>
     </div>}
-    {note && <p className="runtime-move-note" role="status">{note}</p>}
-    {error && <p className="runtime-move-error" role="alert">{error}</p>}
+    {note && <p className={noteClass} role="status">{note}</p>}
+    {error && <p className="runtime-move-error m-0 mt-3 text-status-blocked text-xs [overflow-wrap:anywhere]" role="alert">{error}</p>}
   </>;
   return { action, condition };
 }

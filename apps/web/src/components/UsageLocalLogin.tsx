@@ -19,7 +19,7 @@ export function UsageSignInAgain({ usage, onStarted, onFollow }: {
   const [request, setRequest] = useState<Extract<UsageLoginRequest, { provider: "claude" | "codex" }> | null>(null);
   const provider = usage.id;
   if (provider !== "claude" && provider !== "codex") return null;
-  return <span className="usage-sign-in-again">
+  return <span className="usage-sign-in-again flex flex-col items-start gap-1">
     <button type="button" className="btn" aria-label={t("Sign in again to {name}", { name: usageName(usage) })} onClick={() => (onFollow ?? setRequest)({ provider, account: usage.key })}>{t("Sign in again")}</button>
     {request && <UsageSignInDialog request={request} onOpenTerminal={(paneId) => { setRequest(null); onStarted(paneId); }} onClose={() => setRequest(null)} />}
   </span>;
@@ -41,12 +41,12 @@ export function UsageLocalLogin({ provider, onStarted, onFollowed }: { readonly 
       .catch((cause: unknown) => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : t("Could not load sign-in options")); });
     return () => controller.abort();
   }, [provider, t]);
-  if (accounts === null) return <p className={`settings-hint${error ? " account-error" : ""}`} role={error ? "alert" : "status"}>{error ?? t("Loading…")}</p>;
-  if (accounts.length > 0 && !confirmed) return <div className="account-auth-form">
+  if (accounts === null) return <p className={`settings-hint${error ? " account-error text-status-blocked" : ""}`} role={error ? "alert" : "status"}>{error ?? t("Loading…")}</p>;
+  if (accounts.length > 0 && !confirmed) return <div className="account-auth-form flex flex-col gap-4 min-w-0 [&_.input]:w-full [&_.input]:min-w-0">
     <p className="settings-hint">{t("Signed in as {account}. Continuing may replace it.", { account: accounts.map((account) => account ?? t("an existing account")).join(", ") })}</p>
     <button ref={action} type="button" className="btn" onClick={() => setConfirmed(true)}>{t("Continue")}</button>
   </div>;
-  return <form className="account-auth-form" onSubmit={(event) => {
+  return <form className="account-auth-form flex flex-col gap-4 min-w-0 [&_.input]:w-full [&_.input]:min-w-0" onSubmit={(event) => {
     event.preventDefault();
     const name = new FormData(event.currentTarget).get("name");
     const id = provider.id;
@@ -69,7 +69,7 @@ export function UsageLocalLogin({ provider, onStarted, onFollowed }: { readonly 
       ? t("The sign-in page, and the code it asks for, show here in the browser.")
       : provider.id === "opencode" ? t("Choose OpenCode Go or Zen for plan limits.")
           : t("Follow the steps in the new tab.")}</p>
-    {error && <p className="settings-hint account-error" role="alert">{error}</p>}
+    {error && <p className="settings-hint account-error text-status-blocked" role="alert">{error}</p>}
     <button ref={action} className="btn" type="submit" disabled={busy}>{busy ? t("Starting…") : t("Start sign-in")}</button>
     {following && <UsageSignInDialog request={following} onOpenTerminal={(paneId) => { setFollowing(null); onStarted(paneId); }} onClose={() => { setFollowing(null); onFollowed?.(); }} />}
   </form>;

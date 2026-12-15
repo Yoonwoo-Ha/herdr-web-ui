@@ -7,10 +7,7 @@
  * and the end.
  */
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { X } from "lucide-react";
-
-import "./RuntimeMove.css";
 
 import type { MovePane, MovePlan, MovePlanResponse, MoveStopAllOffer } from "../../../../packages/protocol/runtime-move.ts";
 import { LOCAL_MACHINE } from "../../../../packages/protocol/machines.ts";
@@ -19,11 +16,9 @@ import { useT } from "../lib/i18n.ts";
 import { paneLifetimes } from "../lib/paneLifetime.ts";
 import { moveInProgress, moveModeOf, runningCommands, said, type MoveMode } from "../lib/runtimeMove.ts";
 import { awaitRestart } from "../lib/runtimeSwitch.ts";
-import { useSheetSwipe } from "../lib/sheets.ts";
-import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
-import { nativeModalOver, useFocusTrap } from "../lib/useFocusTrap.ts";
 import { MovingView, PlanView, ResultView, WaitingView } from "./RuntimeMoveViews.tsx";
 import { useEarlierMove } from "./RuntimeMovePrevious.tsx";
+import { UiDialog, UiDialogBody, UiDialogFooter, UiDialogHeader, UiDialogTitle } from "./ui/Dialog.tsx";
 
 const POLL_MS = 2000;
 
@@ -170,14 +165,12 @@ function RuntimeMoveDialog({ answer, mode, onAnswer, onClose, onSwitchOnly, onOp
   const t = useT();
   const id = useId();
   const first = useRef<HTMLButtonElement>(null);
-  const surface = useFocusTrap<HTMLDivElement>(true, { initialFocus: first });
+  const surface = useRef<HTMLDivElement>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [acknowledged, setAcknowledged] = useState(false);
   // End all and move now was pressed: the list the server offered to end, asked once more before anything is ended
   const [confirming, setConfirming] = useState<MoveStopAllOffer | null>(null);
-  useSheetSwipe(surface, pending ? null : onClose);
-  usePhoneSheetBack(() => { if (pending) return false; onClose(); });
   const { status } = answer;
   const canImportAgain = status.state === "done" && mode === "import" && answer.available && answer.can_import_again === true;
   const view: View = status.state === "done" && acknowledged && canImportAgain ? "plan"
@@ -185,16 +178,6 @@ function RuntimeMoveDialog({ answer, mode, onAnswer, onClose, onSwitchOnly, onOp
     : (status.state === "rolled_back" || status.state === "interrupted") && !acknowledged ? "result" : "plan";
 
   useEffect(() => { if (pending) surface.current?.focus(); }, [pending]);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== "Escape" || nativeModalOver(surface.current)) return;
-      event.stopPropagation();
-      event.preventDefault();
-      if (!pending) onClose();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose, pending]);
   // An earlier poll must not replace the plan fetched by a button press.
   useMovePlanPoll(!pending, (next) => { onAnswer(next); setError(null); }, (reason) => setError(said(reason)));
   // a move's end restarts the server on herdr-core; an import's builds on the core it serves, so nothing restarts
@@ -254,49 +237,56 @@ function RuntimeMoveDialog({ answer, mode, onAnswer, onClose, onSwitchOnly, onOp
   // with no move offered, only the result is shown, by the journal alone
   const plan = answer.available ? answer.plan : NO_PLAN;
   const untried = runningCommands(plan).filter((pane) => !stopping.some((entry) => entry.pane_id === pane.pane_id)).length;
-  return createPortal(
-    <div className="modal-scrim" onMouseDown={(event) => { if (event.target === event.currentTarget && !pending) onClose(); }}>
-      <div ref={surface} className="modal runtime-move" role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-lead`} tabIndex={-1} data-view={view}>
-        <header className="modal-header">
-          <h2 className="modal-title" id={`${id}-title`}>{mode === "import" ? t("Bring herdr's work into the app") : t("Move everything to herdr-core")}</h2>
-          <button type="button" className="icon-button" aria-label={t("Close")} disabled={pending} onClick={onClose}><X aria-hidden="true" /></button>
-        </header>
-        <div className="modal-body">
-          {view === "plan" && <PlanView t={t} plan={plan} leadId={`${id}-lead`} />}
-          {view === "waiting" && <WaitingView t={t} plan={plan} leadId={`${id}-lead`} confirming={confirming ? confirming.panes : null} stopping={stopping} pending={pending} onStop={mode === "import" ? null : (pane, force) => void stop(pane, force)} onOpenPane={onOpenPane} mode={mode} />}
-          {view === "moving" && status.state === "moving" && <MovingView t={t} status={status} leadId={`${id}-lead`} mode={mode} />}
-          {view === "done" && <p className="runtime-move-lead" id={`${id}-lead`} role="status">{mode === "import" ? t("herdr's work now runs in the app. herdr keeps its own shells as they were.") : t("Now running on herdr-core. To go back to herdr, switch the runtime again.")}</p>}
-          {view === "result" && (status.state === "rolled_back" || status.state === "interrupted") && <ResultView t={t} plan={plan} status={status} leadId={`${id}-lead`} mode={mode} />}
-          {error && <p className="runtime-move-error" role="alert">{error}</p>}
-        </div>
-        <footer className="modal-footer">
-          {view === "plan" && <>
-            {mode === "move" && <button type="button" className="btn btn-ghost runtime-move-switch-only" disabled={pending} onClick={onSwitchOnly}>{t("Switch the view only, without moving")}</button>}
-            <button ref={first} type="button" className="btn" disabled={pending} onClick={onClose}>{t("Cancel")}</button>
-            <button type="button" className="btn btn-primary" disabled={pending} onClick={() => void start(plan.revision)}>{mode === "import"
-              ? plan.ready ? t("Bring everything in") : t("Bring everything in once all work is done")
-              : plan.ready ? t("Move everything") : t("Move everything once all work is done")}</button>
-          </>}
-          {view === "waiting" && (confirming ? <>
-            <button ref={first} type="button" className="btn" disabled={pending} onClick={() => setConfirming(null)}>{t("Back")}</button>
-            <button type="button" className="btn btn-danger" disabled={pending} onClick={() => void stopAll(confirming)}>{t("End and move")}</button>
-          </> : <>
-            <button ref={first} type="button" className="btn" disabled={pending} onClick={() => void cancel()}>{t("Cancel")}</button>
-            {untried > 0 && mode === "move"
-              ? <button type="button" className="btn btn-primary" disabled={pending} onClick={() => void askStopAll()}>{t("End all and move now")}</button>
-              : <button type="button" className="btn btn-primary" disabled>{t("Waiting for work to finish…")}</button>}
-          </>)}
-          {(view === "moving" || view === "done") && <button ref={first} type="button" className="btn" onClick={onClose}>{t("Close")}</button>}
-          {view === "done" && canImportAgain && <button type="button" className="btn btn-primary" disabled={pending} onClick={() => void again()}>{t("Bring in…")}</button>}
-          {view === "result" && <>
-            <button ref={first} type="button" className="btn" disabled={pending} onClick={onClose}>{t("Close")}</button>
-            {offer !== null && offer.panes.length > 0 && <button type="button" className="btn" disabled={pending} onClick={() => reopen(offer)}>{offer.panes.length === 1 ? t("Reopen 1 agent in herdr") : t("Reopen {n} agents in herdr", { n: offer.panes.length })}</button>}
-            {answer.available && <button type="button" className="btn btn-primary" disabled={pending} onClick={() => void again()}>{t("Try again")}</button>}
-          </>}
-        </footer>
-      </div>
-    </div>,
-    document.body,
+  return (
+    <UiDialog
+      open
+      onClose={onClose}
+      busy={pending}
+      surfaceRef={surface}
+      initialFocus={first}
+      className="runtime-move [@media(min-width:641px)]:w-[min(100%,520px)] focus:outline-none"
+      aria-labelledby={`${id}-title`}
+      aria-describedby={`${id}-lead`}
+      data-view={view}
+    >
+      <UiDialogHeader>
+        <UiDialogTitle id={`${id}-title`}>{mode === "import" ? t("Bring herdr's work into the app") : t("Move everything to herdr-core")}</UiDialogTitle>
+        <button type="button" className="icon-button" aria-label={t("Close")} disabled={pending} onClick={onClose}><X aria-hidden="true" /></button>
+      </UiDialogHeader>
+      <UiDialogBody>
+        {view === "plan" && <PlanView t={t} plan={plan} leadId={`${id}-lead`} />}
+        {view === "waiting" && <WaitingView t={t} plan={plan} leadId={`${id}-lead`} confirming={confirming ? confirming.panes : null} stopping={stopping} pending={pending} onStop={mode === "import" ? null : (pane, force) => void stop(pane, force)} onOpenPane={onOpenPane} mode={mode} />}
+        {view === "moving" && status.state === "moving" && <MovingView t={t} status={status} leadId={`${id}-lead`} mode={mode} />}
+        {view === "done" && <p className="runtime-move-lead m-0 mb-3 text-text-strong text-sm" id={`${id}-lead`} role="status">{mode === "import" ? t("herdr's work now runs in the app. herdr keeps its own shells as they were.") : t("Now running on herdr-core. To go back to herdr, switch the runtime again.")}</p>}
+        {view === "result" && (status.state === "rolled_back" || status.state === "interrupted") && <ResultView t={t} plan={plan} status={status} leadId={`${id}-lead`} mode={mode} />}
+        {error && <p className="runtime-move-error m-0 mt-3 text-status-blocked text-xs [overflow-wrap:anywhere]" role="alert">{error}</p>}
+      </UiDialogBody>
+      <UiDialogFooter className="flex-wrap">
+        {view === "plan" && <>
+          {mode === "move" && <button type="button" className="btn btn-ghost runtime-move-switch-only me-auto [@media(max-width:480px)]:basis-full" disabled={pending} onClick={onSwitchOnly}>{t("Switch the view only, without moving")}</button>}
+          <button ref={first} type="button" className="btn" disabled={pending} onClick={onClose}>{t("Cancel")}</button>
+          <button type="button" className="btn btn-primary" disabled={pending} onClick={() => void start(plan.revision)}>{mode === "import"
+            ? plan.ready ? t("Bring everything in") : t("Bring everything in once all work is done")
+            : plan.ready ? t("Move everything") : t("Move everything once all work is done")}</button>
+        </>}
+        {view === "waiting" && (confirming ? <>
+          <button ref={first} type="button" className="btn" disabled={pending} onClick={() => setConfirming(null)}>{t("Back")}</button>
+          <button type="button" className="btn btn-danger" disabled={pending} onClick={() => void stopAll(confirming)}>{t("End and move")}</button>
+        </> : <>
+          <button ref={first} type="button" className="btn" disabled={pending} onClick={() => void cancel()}>{t("Cancel")}</button>
+          {untried > 0 && mode === "move"
+            ? <button type="button" className="btn btn-primary" disabled={pending} onClick={() => void askStopAll()}>{t("End all and move now")}</button>
+            : <button type="button" className="btn btn-primary" disabled>{t("Waiting for work to finish…")}</button>}
+        </>)}
+        {(view === "moving" || view === "done") && <button ref={first} type="button" className="btn" onClick={onClose}>{t("Close")}</button>}
+        {view === "done" && canImportAgain && <button type="button" className="btn btn-primary" disabled={pending} onClick={() => void again()}>{t("Bring in…")}</button>}
+        {view === "result" && <>
+          <button ref={first} type="button" className="btn" disabled={pending} onClick={onClose}>{t("Close")}</button>
+          {offer !== null && offer.panes.length > 0 && <button type="button" className="btn" disabled={pending} onClick={() => reopen(offer)}>{offer.panes.length === 1 ? t("Reopen 1 agent in herdr") : t("Reopen {n} agents in herdr", { n: offer.panes.length })}</button>}
+          {answer.available && <button type="button" className="btn btn-primary" disabled={pending} onClick={() => void again()}>{t("Try again")}</button>}
+        </>}
+      </UiDialogFooter>
+    </UiDialog>
   );
 }
 

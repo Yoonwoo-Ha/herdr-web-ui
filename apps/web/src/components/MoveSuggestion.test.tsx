@@ -116,7 +116,7 @@ const click = async (target: HTMLButtonElement | null) => {
   expect(target).not.toBeNull();
   await act(async () => { target!.click(); });
 };
-const escape = async () => { await act(async () => { page.window.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })); }); };
+const escape = async () => { await act(async () => { (doc().activeElement ?? doc().body).dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); };
 /** happy-dom lays nothing out: the next control gets a box, so it can take the focus */
 const boxed = (label: string): HTMLButtonElement => {
   const target = button(page.container, label)!;

@@ -1,18 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { ArrowLeft, Network, SquareTerminal, X } from "lucide-react";
 import type { CLIProxyStatus, UsageProviderId } from "../../../../packages/protocol/protocol.ts";
 import type { UsageLoginProvider } from "../../../../packages/protocol/usage-login.ts";
 import { fetchUsageLoginProviders } from "../lib/api.ts";
 import { useT } from "../lib/i18n.ts";
-import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
-import { useFocusTrap } from "../lib/useFocusTrap.ts";
 import { PROVIDER_MARK, PROVIDER_NAME } from "../lib/usage.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { CLIProxyAccountLogin } from "./CLIProxyLogin.tsx";
+import { UiDialog, UiDialogBody, UiDialogHeader, UiDialogTitle } from "./ui/Dialog.tsx";
 import { UsageHubConnect } from "./UsageHubConnect.tsx";
 import { UsageLocalLogin } from "./UsageLocalLogin.tsx";
-import "./UsageAccountDialog.css";
+
+const ACCOUNT_CHOICE_CLASS =
+  "account-choice flex items-center gap-3 w-full min-h-[var(--touch-target)] p-4 text-start bg-input border border-border rounded-md text-text-strong cursor-pointer hover:enabled:bg-hover disabled:text-text-dim disabled:cursor-default [&>svg]:shrink-0 [&>.agent-mark]:shrink-0 [&>span]:flex [&>span]:flex-col [&>span]:gap-1 [&>span]:min-w-0";
 
 type Step = { readonly kind: "provider" } | { readonly kind: "hub"; readonly returnTo: UsageLoginProvider | null }
   | { readonly kind: "account"; readonly provider: UsageLoginProvider; readonly method: "choose" | "local" | "hub" };
@@ -40,12 +40,25 @@ export function UsageAccountDialog({ editHub, provider: preset = null, hub, onHu
       .catch((cause: unknown) => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : t("Could not load sign-in options")); });
     return () => controller.abort();
   }, [t, preset, editHub]);
-  const surface = useFocusTrap<HTMLDivElement>(true);
-  usePhoneSheetBack(() => { onClose(); });
+  const surface = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
+  const lastStep = useRef<Step | null>(null);
+  const loadedProviders = useRef(false);
+  const nextFocusTarget = (): HTMLElement | null =>
+    content.current?.querySelector<HTMLElement>("input:not(:disabled), button:not(:disabled)") ?? surface.current;
   useLayoutEffect(() => {
-    (content.current?.querySelector<HTMLElement>("input, button") ?? surface.current)?.focus();
-  }, [step, providers, surface]);
+    const stepChanged = lastStep.current !== step;
+    lastStep.current = step;
+    const providersArrived = step.kind === "provider" && providers !== null && !loadedProviders.current;
+    if (providers !== null) loadedProviders.current = true;
+    const active = document.activeElement;
+    const hasValidContentFocus =
+      active instanceof HTMLElement &&
+      content.current?.contains(active) === true &&
+      !active.hasAttribute("disabled");
+    if (!stepChanged && !providersArrived && hasValidContentFocus) return;
+    nextFocusTarget()?.focus();
+  }, [step, providers, error]);
   const done = () => { onAccountsChanged(); onClose(); };
   let title: string;
   let body: ReactNode;
@@ -55,13 +68,13 @@ export function UsageAccountDialog({ editHub, provider: preset = null, hub, onHu
   switch (step.kind) {
     case "provider":
       title = t("Choose a provider"); current = 0;
-      body = <div className="account-choices account-provider-grid">
-        {error && <p className="settings-hint account-error" role="alert">{error}</p>}
+      body = <div className="account-choices account-provider-grid grid grid-cols-2 [@media(max-width:640px)]:grid-cols-1 gap-2 min-w-0">
+        {error && <p className="settings-hint account-error text-status-blocked" role="alert">{error}</p>}
         {!providers && !error && <p className="settings-hint" role="status">{t("Loading…")}</p>}
-        {providers?.map((provider) => <button key={provider.id} type="button" className="account-choice" aria-label={PROVIDER_NAME[provider.id]} aria-describedby={`usage-provider-desc-${provider.id}`} onClick={() => setStep({ kind: "account", provider, method: "choose" })}>
+        {providers?.map((provider) => <button key={provider.id} type="button" className={ACCOUNT_CHOICE_CLASS} aria-label={PROVIDER_NAME[provider.id]} aria-describedby={`usage-provider-desc-${provider.id}`} onClick={() => setStep({ kind: "account", provider, method: "choose" })}>
           <AgentMark agent={PROVIDER_MARK[provider.id]} size={24} /><span><strong>{PROVIDER_NAME[provider.id]}</strong><span id={`usage-provider-desc-${provider.id}`} className="settings-hint">{provider.id === "claude" || provider.id === "codex" ? t("On this PC or through the hub") : t("On the server PC")}</span></span>
         </button>)}
-        <button type="button" className="account-choice" aria-label={t("Hub")} onClick={() => setStep({ kind: "hub", returnTo: null })}><Network size={24} aria-hidden="true" /><span><strong>{t("Hub")}</strong><span className="settings-hint">{t("Import accounts from CLIProxyAPI")}</span></span></button>
+        <button type="button" className={ACCOUNT_CHOICE_CLASS} aria-label={t("Hub")} onClick={() => setStep({ kind: "hub", returnTo: null })}><Network size={24} aria-hidden="true" /><span><strong>{t("Hub")}</strong><span className="settings-hint">{t("Import accounts from CLIProxyAPI")}</span></span></button>
       </div>;
       break;
     case "hub":
@@ -84,7 +97,7 @@ export function UsageAccountDialog({ editHub, provider: preset = null, hub, onHu
           local = !step.provider.installed
             ? <p className="settings-hint">{t("Install {cli} on the server PC first.", { cli: step.provider.cli })}</p>
             : step.provider.local
-              ? <button type="button" className="account-choice" onClick={() => setStep({ ...step, method: "local" })}><SquareTerminal size={24} aria-hidden="true" /><span><strong>{t("On this PC")}</strong><span className="settings-hint">{t("Official CLI in a new tab")}</span></span></button>
+              ? <button type="button" className={ACCOUNT_CHOICE_CLASS} onClick={() => setStep({ ...step, method: "local" })}><SquareTerminal size={24} aria-hidden="true" /><span><strong>{t("On this PC")}</strong><span className="settings-hint">{t("Official CLI in a new tab")}</span></span></button>
               : <p className="settings-hint">{t("Sign in from the Antigravity app on the server PC.")}</p>;
           break;
         case "local":
@@ -98,30 +111,35 @@ export function UsageAccountDialog({ editHub, provider: preset = null, hub, onHu
           break;
         default: { const unexpected: never = step.method; throw new Error(String(unexpected)); }
       }
-      body = <div className="account-choices">
+      body = <div className="account-choices flex flex-col gap-2 min-w-0">
         {local}
         {showHub && hubProvider !== null && (hub?.ok
           ? <CLIProxyAccountLogin provider={hubProvider} active={active} onStarted={() => setStep({ ...step, method: "hub" })} onAccountsChanged={done} />
-          : <><button type="button" className="account-choice" disabled><Network size={24} aria-hidden="true" /><span><strong>{t("Through the hub")}</strong></span></button><button className="btn btn-ghost" type="button" onClick={() => setStep({ kind: "hub", returnTo: step.provider })}>{t("Connect a hub first")}</button></>)}
+          : <><button type="button" className={ACCOUNT_CHOICE_CLASS} disabled><Network size={24} aria-hidden="true" /><span><strong>{t("Through the hub")}</strong></span></button><button className="btn btn-ghost" type="button" onClick={() => setStep({ kind: "hub", returnTo: step.provider })}>{t("Connect a hub first")}</button></>)}
       </div>;
       break;
     }
     default: { const unexpected: never = step; throw new Error(String(unexpected)); }
   }
-  return createPortal(<div className="modal-scrim" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
-    onKeyDown={(event) => {
-      if (event.key === "Escape" && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); onClose(); }
-    }}>
-    <div ref={surface} className="modal usage-account-dialog" role="dialog" aria-modal="true" aria-labelledby="usage-account-title" tabIndex={-1}>
-      <div className="modal-header">
+  return (
+    <UiDialog
+      open
+      onClose={onClose}
+      surfaceRef={surface}
+      initialFocus={nextFocusTarget}
+      tabIndex={-1}
+      className="usage-account-dialog"
+      aria-labelledby="usage-account-title"
+    >
+      <UiDialogHeader>
         {current > 0 && <button className="icon-button" type="button" aria-label={t("Back")} onClick={back}><ArrowLeft size={18} aria-hidden="true" /></button>}
-        <h2 className="modal-title" id="usage-account-title">{title}</h2>
+        <UiDialogTitle id="usage-account-title">{title}</UiDialogTitle>
         <button className="icon-button" type="button" aria-label={t("Close")} onClick={onClose}><X size={18} aria-hidden="true" /></button>
-      </div>
-      <div className="modal-body">
-        <ol className="account-steps" aria-label={t("Account setup")}>{steps.map((label, index) => <li key={label} aria-current={index === current ? "step" : undefined}>{label}</li>)}</ol>
-        <div ref={content} className="account-step-content">{body}</div>
-      </div>
-    </div>
-  </div>, document.body);
+      </UiDialogHeader>
+      <UiDialogBody className="flex flex-col gap-4 min-w-0">
+        <ol className="account-steps flex items-center gap-3 p-0 m-0 list-none text-text-dim text-xs [&_li+li]:before:content-['/'] [&_li+li]:before:me-3 [&_[aria-current=step]]:text-text-strong [&_[aria-current=step]]:font-medium" aria-label={t("Account setup")}>{steps.map((label, index) => <li key={label} aria-current={index === current ? "step" : undefined}>{label}</li>)}</ol>
+        <div ref={content} className="account-step-content flex flex-col gap-4 min-w-0">{body}</div>
+      </UiDialogBody>
+    </UiDialog>
+  );
 }

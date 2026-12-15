@@ -178,16 +178,16 @@ export function UsagePage({ watching }: { watching: boolean }) {
           ? <p className="settings-item settings-hint" role="status">{usage.loading ? t("Loading…") : t("No accounts yet.")}</p>
           // each account as the popover draws it: its name, plan and the PC that read it, then a bar per limit
           : providers.map((entry) => (
-            <section key={entry.key} className={`settings-item usage-provider usage-settings-account${entry.recorded?.stale ? " is-stale" : ""}`} aria-label={entry.account === null ? PROVIDER_NAME[entry.id] : `${PROVIDER_NAME[entry.id]} · ${entry.account}`}>
-              <header className="usage-provider-head">
+            <section key={entry.key} className={`settings-item usage-provider usage-settings-account${entry.recorded?.stale ? " is-stale" : ""} flex flex-col gap-[var(--space-1-5)] m-0 pt-2 first:border-t-0`} aria-label={entry.account === null ? PROVIDER_NAME[entry.id] : `${PROVIDER_NAME[entry.id]} · ${entry.account}`}>
+              <header className="usage-provider-head flex items-center gap-2 min-w-0">
                 <AgentMark agent={PROVIDER_MARK[entry.id]} size={16} />
-                <span className="usage-provider-name">{PROVIDER_NAME[entry.id]}</span>
-                {entry.plan && <span className="usage-plan">{entry.plan}</span>}
-                {entry.account && <span className="usage-account" title={entry.account}>{entry.account}</span>}
-                <span className="usage-read-on" title={entry.readOn?.pc}>{entry.readOn === undefined ? t("this PC") : entry.readOn.pc}</span>
+                <span className="usage-provider-name text-text-strong text-sm font-semibold">{PROVIDER_NAME[entry.id]}</span>
+                {entry.plan && <span className="usage-plan inline-flex items-center h-[var(--chip-h)] px-2 border border-border rounded-pill text-text-dim font-mono text-2xs capitalize">{entry.plan}</span>}
+                {entry.account && <span className="usage-account flex-auto min-w-0 overflow-hidden text-text-dim text-2xs text-right text-ellipsis whitespace-nowrap" title={entry.account}>{entry.account}</span>}
+                <span className="usage-read-on ml-auto min-w-0 max-w-[40%] overflow-hidden text-text-dim text-xs text-ellipsis whitespace-nowrap" title={entry.readOn?.pc}>{entry.readOn === undefined ? t("this PC") : entry.readOn.pc}</span>
               </header>
               <UsageProblemNote usage={entry} />
-              {entry.windows.length === 0 && !entry.credits && !entry.resets ? <p className="usage-note">{t("No limits read")}</p> : <UsageWindowRows usage={entry} now={now} count={settings.usageCount} />}
+              {entry.windows.length === 0 && !entry.credits && !entry.resets ? <p className="usage-note m-0 text-text-dim text-sm">{t("No limits read")}</p> : <UsageWindowRows usage={entry} now={now} count={settings.usageCount} />}
             </section>
           ))}
       </SettingsGroup>}

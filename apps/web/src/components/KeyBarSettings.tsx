@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { FoldVertical, Hand, Keyboard, MessageSquareText, Paperclip, Vibrate } from "lucide-react";
 
-import "./KeyBarSettings.css";
-
 import { KEY_BAR_LAYOUT_ITEMS, keyBarFloats, keyBarItemId, keyBarItemLabel, keyBarLayoutOf, type KeyBarItem, type KeyBarLayout } from "../lib/keyBar.ts";
 import { editKeyBar, keyBarEditRefusal, type KeyBarEdit } from "../lib/keyBarEdit.ts";
 import { storedSettings, useSettings } from "../lib/settings.ts";
@@ -12,12 +10,18 @@ import { KeyBarEditor } from "./KeyBarEditor.tsx";
 import { CONTROL_ICON, PANEL_ICON } from "./KeyBarPalette.tsx";
 import { Segmented, SettingsBare, SettingsGroup, SettingsRow, Toggle } from "./SettingsControls.tsx";
 
+const MOCK_KEYBOARD_BG =
+  "repeating-linear-gradient(to right, transparent 0 var(--space-1), var(--bg-hover) var(--space-1) var(--space-8)) top var(--space-2) left 0 / 100% var(--space-4) no-repeat, "
+  + "repeating-linear-gradient(to right, transparent 0 var(--space-1), var(--bg-hover) var(--space-1) var(--space-8)) top calc(var(--space-2) + var(--space-6)) left var(--space-3) / 100% var(--space-4) no-repeat, "
+  + "repeating-linear-gradient(to right, transparent 0 var(--space-1), var(--bg-hover) var(--space-1) var(--space-8)) top calc(var(--space-2) + 2 * var(--space-6)) left var(--space-6) / 100% var(--space-4) no-repeat, "
+  + "var(--bg-panel)";
+
 function PhonePreview({ keyboard, bar }: { keyboard: boolean; bar: "keys" | "folded" }) {
   return (
-    <span className="key-bar-phone" data-keyboard={keyboard ? "up" : "down"} data-bar={bar}>
-      <span className="key-bar-phone-screen" />
-      <span className="key-bar-phone-bar" />
-      <span className="key-bar-phone-keyboard" />
+    <span className="key-bar-phone inline-flex flex-col gap-[var(--hairline)] w-[var(--mark-size)] h-[calc(var(--control-h)+var(--space-half))] p-[var(--space-half)] border border-text-dim rounded-xs" data-keyboard={keyboard ? "up" : "down"} data-bar={bar}>
+      <span className="key-bar-phone-screen flex-auto rounded-[var(--hairline)] bg-hover" />
+      <span className={`key-bar-phone-bar flex-none rounded-[var(--hairline)] bg-accent ${bar === "folded" ? "h-[var(--hairline)]" : "h-1"}`} />
+      <span className={`key-bar-phone-keyboard flex-none h-3 rounded-[var(--hairline)] bg-text-dim opacity-55${keyboard ? "" : " hidden"}`} />
     </span>
   );
 }
@@ -37,21 +41,24 @@ function LayoutPreview({ items, floating }: { items: readonly KeyBarItem[]; floa
     if (drag.current !== null) event.currentTarget.scrollLeft = drag.current.left - (event.clientX - drag.current.x);
   };
   const stop = (): void => { drag.current = null; };
+  const capClass = `key-bar-mock-cap inline-flex flex-none items-center justify-center min-w-[2.4em] h-[2.2em] px-1 border text-text font-mono text-xs leading-none [&_svg]:w-[1.1em] [&_svg]:h-[1.1em] ${floating ? "border-transparent rounded-pill bg-hover" : "border-border rounded-xs"}`;
   return (
-    <span className="key-bar-mock" data-floating={floating ? "" : undefined} aria-hidden="true">
-      <span className="key-bar-mock-screen">
-        <span className="key-bar-mock-line" /><span className="key-bar-mock-line" /><span className="key-bar-mock-line" />
+    <span className="key-bar-mock flex flex-col gap-[var(--space-1-5)] w-full max-w-[22.5rem] pt-2 px-2 pb-0 border border-border border-b-0 rounded-t-lg bg-elevated overflow-hidden" data-floating={floating ? "" : undefined} aria-hidden="true">
+      <span className="key-bar-mock-screen flex flex-col gap-1 py-1 px-[var(--space-half)]">
+        <span className="key-bar-mock-line h-1 w-[45%] rounded-[var(--hairline)] bg-hover" />
+        <span className="key-bar-mock-line h-1 w-[80%] rounded-[var(--hairline)] bg-hover" />
+        <span className="key-bar-mock-line h-1 w-[60%] rounded-[var(--hairline)] bg-hover" />
       </span>
-      <span className="key-bar-mock-bar">
-        <span className="key-bar-mock-row" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={stop} onPointerCancel={stop}>
+      <span className={`key-bar-mock-bar flex items-center gap-[var(--space-half)] bg-panel ${floating ? "mx-0 p-[var(--space-half)] border border-border rounded-pill" : "-mx-2 py-1 px-2 border-t border-border"}`}>
+        <span className="key-bar-mock-row flex flex-auto gap-[var(--space-half)] min-w-0 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden cursor-grab select-none" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={stop} onPointerCancel={stop}>
           {items.map((item) => {
             const Icon = item.type === "panel" ? PANEL_ICON[item.panel] : item.type === "control" ? CONTROL_ICON[item.control] : null;
-            return <span className="key-bar-mock-cap" key={keyBarItemId(item)}>{Icon === null ? keyBarItemLabel(item) : <Icon />}</span>;
+            return <span className={capClass} key={keyBarItemId(item)}>{Icon === null ? keyBarItemLabel(item) : <Icon />}</span>;
           })}
         </span>
-        <span className="key-bar-mock-cap"><Keyboard /></span>
+        <span className={capClass}><Keyboard /></span>
       </span>
-      <span className="key-bar-mock-keyboard" />
+      <span className="key-bar-mock-keyboard h-[calc(3*var(--space-6))] -mx-2" style={{ background: MOCK_KEYBOARD_BG }} />
     </span>
   );
 }
@@ -115,7 +122,7 @@ export function KeyBarLayoutPreview() {
   // Attach files shows on the bar only while its setting is on and typing goes straight in (PaneTerminal.tsx)
   const shown = settings.terminalAttachButton && settings.terminalInputMode !== "line" ? items : items.filter((item) => !(item.type === "control" && item.control === "attach"));
   return (
-    <div className="key-bar-preview">
+    <div className="key-bar-preview flex justify-center pt-2 px-3 pb-3">
       <LayoutPreview items={shown} floating={keyBarFloats(settings.keyBarItems, settings.keyBarCustomStyle)} />
     </div>
   );

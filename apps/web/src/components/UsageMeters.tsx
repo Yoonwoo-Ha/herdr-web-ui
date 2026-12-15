@@ -1,7 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { RefreshCw } from "lucide-react";
-
-import "./UsageMeters.css";
 
 import type { ProviderUsage, UsageCredits, UsageWindow } from "../../../../packages/protocol/protocol.ts";
 import { useT, type Translate } from "../lib/i18n.ts";
@@ -10,6 +8,7 @@ import type { UsageCount, UsageGlance } from "../lib/settings-model.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
 import { canSignInAgain, creditsText, formatPercent, formatResetAt, formatResetIn, glanceWindow, HIGH_PERCENT, meterPercent, meterText, orderProviders, PROVIDER_MARK, PROVIDER_NAME, recordedNote, startedOver, usageName, useStatuslineSwitch, useUsage, windowLabel, type ShownUsage } from "../lib/usage.ts";
 import { AgentMark } from "./AgentMark.tsx";
+import { UiPopover, UiPopoverContent, UiPopoverTrigger } from "./ui/Popover.tsx";
 import { UsageSignInAgain } from "./UsageLocalLogin.tsx";
 import { UsageSignInDialog } from "./UsageSignInDialog.tsx";
 import type { UsageLoginRequest } from "../../../../packages/protocol/usage-login.ts";
@@ -59,7 +58,7 @@ function isError(usage: ProviderUsage): boolean {
 export function UsageProblemNote({ usage, offered = false }: { usage: ProviderUsage; offered?: boolean }) {
   const t = useT();
   const problem = problemText(t, usage, offered);
-  return problem && <p className={`usage-note${isError(usage) ? " is-problem" : ""}`}>{problem}</p>;
+  return problem && <p className={`usage-note${isError(usage) ? " is-problem text-status-blocked" : " text-text-dim"} m-0 text-sm`}>{problem}</p>;
 }
 
 function otherHigh(usage: ProviderUsage, shown: UsageWindow | null, now: number): UsageWindow | null {
@@ -69,63 +68,103 @@ function otherHigh(usage: ProviderUsage, shown: UsageWindow | null, now: number)
 function Chip({ usage, count, glance, now }: { usage: ShownUsage; count: UsageCount; glance: UsageGlance; now: number }) {
   const window = glanceWindow(usage, glance);
   const value = shownPercent(window, count, now);
+  const lv = level(window, now);
+  const high = lv === " is-high";
+  const over = lv === " is-over";
+  const problem = Boolean(usage.problem && !usage.recorded && !usage.readOn);
+  const recorded = Boolean(usage.recorded);
+  const stale = Boolean(usage.recorded?.stale);
+  const valueColor = stale || over ? "text-text-dim" : high ? "text-status-blocked" : "text-text";
+  const barFill = high && !stale
+    ? "[background:linear-gradient(to_right,var(--status-blocked)_var(--fill),var(--border-strong)_var(--fill))]"
+    : "[background:linear-gradient(to_right,var(--text-dim)_var(--fill),var(--border-strong)_var(--fill))]";
   return (
-    <span className={`usage-chip${level(window, now)}${usage.problem && !usage.recorded && !usage.readOn ? " has-problem" : ""}${usage.recorded ? " is-recorded" : ""}${usage.recorded?.stale ? " is-stale" : ""}`}>
+    <span className={`usage-chip${lv}${problem ? " has-problem opacity-55" : ""}${recorded ? " is-recorded" : ""}${stale ? " is-stale [&_.agent-mark]:opacity-55" : ""} relative inline-flex flex-none items-center gap-[3px] h-[var(--chip-h)] px-[2px] pb-[2px]`}>
       <AgentMark agent={PROVIDER_MARK[usage.id]} size={14} />
-      <span className="usage-chip-value">{window && !startedOver(window, now) ? formatPercent(value) : "—"}</span>
-      <span className="usage-chip-bar" style={{ "--fill": `${value}%` } as CSSProperties} />
+      <span className={`usage-chip-value font-mono text-2xs tabular-nums leading-none whitespace-nowrap ${valueColor}`}>{window && !startedOver(window, now) ? formatPercent(value) : "—"}</span>
+      <span className={`usage-chip-bar absolute right-[2px] bottom-0 left-[2px] h-[2px] rounded-pill ${barFill}${recorded ? " [-webkit-mask-image:repeating-linear-gradient(to_right,var(--text)_0_2px,transparent_2px_4px)] [mask-image:repeating-linear-gradient(to_right,var(--text)_0_2px,transparent_2px_4px)]" : ""}${stale ? " opacity-55" : ""}`} style={{ "--fill": `${value}%` } as CSSProperties} />
     </span>
   );
 }
 
-function CreditsRow({ credits, count }: { credits: UsageCredits; count: UsageCount }) {
+function rowClasses(compact: boolean, stale: boolean, high: boolean, over: boolean) {
+  const row = compact
+    ? "grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-2 gap-y-1 text-xs"
+    : "grid grid-cols-[minmax(0,1fr)_auto_auto] [@media(max-width:480px)]:grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-2 gap-y-1 text-xs";
+  const label = compact
+    ? `col-start-1 row-start-1 min-w-0 [overflow-wrap:break-word] ${stale ? "text-text-dim" : "text-text"}`
+    : `min-w-0 [overflow-wrap:break-word] [@media(max-width:480px)]:col-start-1 [@media(max-width:480px)]:row-start-1 ${stale ? "text-text-dim" : "text-text"}`;
+  const reset = compact
+    ? "col-span-full order-2 justify-self-start text-text-dim text-2xs leading-[var(--lh-tight)] whitespace-normal [overflow-wrap:break-word]"
+    : "text-text-dim whitespace-nowrap [@media(max-width:480px)]:col-span-full [@media(max-width:480px)]:order-2 [@media(max-width:480px)]:justify-self-start [@media(max-width:480px)]:text-2xs [@media(max-width:480px)]:leading-[var(--lh-tight)] [@media(max-width:480px)]:whitespace-normal [@media(max-width:480px)]:[overflow-wrap:break-word]";
+  const valueColor = stale || over ? "text-text-dim" : high ? "text-status-blocked" : "text-text-strong";
+  const value = compact
+    ? `col-start-2 row-start-1 min-w-0 justify-self-end text-right font-ui tabular-nums whitespace-nowrap ${valueColor}`
+    : `col-start-3 min-w-[var(--usage-value-min)] text-right font-ui tabular-nums whitespace-nowrap [@media(max-width:480px)]:col-start-2 [@media(max-width:480px)]:row-start-1 [@media(max-width:480px)]:min-w-0 [@media(max-width:480px)]:justify-self-end ${valueColor}`;
+  const bar = compact
+    ? `relative col-span-full order-1 h-1 overflow-hidden rounded-pill bg-border-strong${stale ? " opacity-55" : ""}`
+    : `relative col-span-full h-1 overflow-hidden rounded-pill bg-border-strong [@media(max-width:480px)]:order-1${stale ? " opacity-55" : ""}`;
+  const fill = `block h-full rounded-[inherit] ${stale ? "bg-text-dim" : high ? "bg-status-blocked" : "bg-text-dim"}`;
+  return { row, label, reset, value, bar, fill };
+}
+
+function CreditsRow({ credits, count, compact, stale }: { credits: UsageCredits; count: UsageCount; compact: boolean; stale: boolean }) {
   const t = useT();
   const label = credits.kind === "spend" ? t("Usage credits") : t("Credits");
   const text = creditsText(credits);
   const used = credits.kind === "spend" ? credits.used_percent : null;
   const value = used === null ? null : count === "left" ? Math.round((100 - used) * 10) / 10 : used;
+  const high = used !== null && used >= HIGH_PERCENT;
+  const cls = rowClasses(compact, stale, high, false);
   return (
-    <div className={`usage-row${used !== null && used >= HIGH_PERCENT ? " is-high" : ""}`}>
-      <span className="usage-row-label">{label}</span>
-      <span className="usage-row-value">{text}</span>
-      {value !== null && <span className="usage-bar" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value} aria-valuetext={text}>
-        <span style={{ width: value > 0 ? `max(4px, ${value}%)` : 0 }} />
+    <div className={`usage-row${high ? " is-high" : ""} ${cls.row}`}>
+      <span className={`usage-row-label ${cls.label}`}>{label}</span>
+      <span className={`usage-row-value ${cls.value}`}>{text}</span>
+      {value !== null && <span className={`usage-bar ${cls.bar}`} role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value} aria-valuetext={text}>
+        <span className={cls.fill} style={{ width: value > 0 ? `max(4px, ${value}%)` : 0 }} />
       </span>}
     </div>
   );
 }
 
 /** an account's limits, one row each with its bar (the popover and Settings → Usage) */
-export function UsageWindowRows({ usage, now, count }: { usage: ProviderUsage; now: number; count: UsageCount }) {
+export function UsageWindowRows({ usage, now, count, compact = false }: { usage: ProviderUsage; now: number; count: UsageCount; compact?: boolean }) {
   const t = useT();
   if (usage.windows.length === 0 && !usage.credits && !usage.resets) return null;
+  const stale = Boolean(usage.recorded?.stale);
+  const resetsCls = rowClasses(compact, stale, false, false);
   return (
-    <div className="usage-rows" data-usage-count={count}>
+    <div
+      className={`usage-rows flex flex-col [--usage-value-min:5.5em] data-[usage-count=left]:[--usage-value-min:7em] ${compact ? "gap-[var(--space-2-5)]" : "gap-[var(--space-1-5)] [@media(max-width:480px)]:gap-[var(--space-2-5)]"}`}
+      data-usage-count={count}
+    >
       {usage.windows.map((window, index) => {
         const over = startedOver(window, now);
         const reset = formatResetIn(window.resets_at, now);
         const value = shownPercent(window, count, now);
         const text = shownText(window, count, now);
+        const lv = level(window, now);
+        const cls = rowClasses(compact, stale, lv === " is-high", over);
         return (
-          <div key={index} className={`usage-row${level(window, now)}`}>
-            <span className="usage-row-label">{windowLabel(window)}</span>
-            {over ? <span className="usage-row-reset">{t("Reset since last read")}</span>
-              : reset && <span className="usage-row-reset" title={formatResetAt(window.resets_at) ?? undefined}>{t("Resets in {time}", { time: reset })}</span>}
-            <span className="usage-row-value">{text}</span>
-            <span className="usage-bar" role="meter" aria-label={windowLabel(window)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value} aria-valuetext={text}>
-              <span style={{ width: value > 0 ? `max(4px, ${value}%)` : 0 }} />
+          <div key={index} className={`usage-row${lv} ${cls.row}`}>
+            <span className={`usage-row-label ${cls.label}`}>{windowLabel(window)}</span>
+            {over ? <span className={`usage-row-reset ${cls.reset}`}>{t("Reset since last read")}</span>
+              : reset && <span className={`usage-row-reset ${cls.reset}`} title={formatResetAt(window.resets_at) ?? undefined}>{t("Resets in {time}", { time: reset })}</span>}
+            <span className={`usage-row-value ${cls.value}`}>{text}</span>
+            <span className={`usage-bar ${cls.bar}`} role="meter" aria-label={windowLabel(window)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value} aria-valuetext={text}>
+              <span className={cls.fill} style={{ width: value > 0 ? `max(4px, ${value}%)` : 0 }} />
             </span>
           </div>
         );
       })}
-      {usage.credits && <CreditsRow credits={usage.credits} count={count} />}
+      {usage.credits && <CreditsRow credits={usage.credits} count={count} compact={compact} stale={stale} />}
       {usage.resets && (() => {
         const expires = formatResetIn(usage.resets.expires_at, now);
         return (
-          <div className="usage-row">
-            <span className="usage-row-label">{t("Limit resets")}</span>
-            {expires && <span className="usage-row-reset">{t("Expires in {time}", { time: expires })}</span>}
-            <span className="usage-row-value">{t("{n} left", { n: usage.resets.available })}</span>
+          <div className={`usage-row ${resetsCls.row}`}>
+            <span className={`usage-row-label ${resetsCls.label}`}>{t("Limit resets")}</span>
+            {expires && <span className={`usage-row-reset ${resetsCls.reset}`}>{t("Expires in {time}", { time: expires })}</span>}
+            <span className={`usage-row-value ${resetsCls.value}`}>{t("{n} left", { n: usage.resets.available })}</span>
           </div>
         );
       })()}
@@ -141,25 +180,25 @@ function Provider({ usage, now, count, onLocalLogin, onFollow, watching }: { usa
   const problem = problemText(t, usage, offered);
   const recorded = recordedNote(usage, now);
   return (
-    <section className={`usage-provider${usage.recorded?.stale ? " is-stale" : ""}`} aria-label={usageName(usage)}>
-      <header className="usage-provider-head">
+    <section className={`usage-provider${usage.recorded?.stale ? " is-stale" : ""} flex flex-col gap-2 pt-2 border-t border-border`} aria-label={usageName(usage)}>
+      <header className="usage-provider-head flex items-center gap-2 min-w-0">
         <AgentMark agent={PROVIDER_MARK[usage.id]} size={16} />
-        <span className="usage-provider-name">{name}</span>
-        {usage.plan && <span className="usage-plan">{usage.plan}</span>}
-        {usage.account && <span className="usage-account" title={usage.account}>{usage.account}</span>}
+        <span className="usage-provider-name text-text-strong text-sm font-semibold">{name}</span>
+        {usage.plan && <span className="usage-plan inline-flex items-center h-[var(--chip-h)] px-2 border border-border rounded-pill text-text-dim font-mono text-2xs capitalize">{usage.plan}</span>}
+        {usage.account && <span className="usage-account flex-auto min-w-0 overflow-hidden text-text-dim text-2xs text-right text-ellipsis whitespace-nowrap" title={usage.account}>{usage.account}</span>}
       </header>
-      {recorded && <p className="usage-note usage-recorded">{recorded.map((line) => <span key={line}>{line}</span>)}</p>}
+      {recorded && <p className="usage-note usage-recorded m-0 text-text-dim text-xs [&>span]:block">{recorded.map((line) => <span key={line}>{line}</span>)}</p>}
       <UsageProblemNote usage={usage} offered={offered} />
       {offered && <UsageSignInAgain usage={usage} onStarted={onLocalLogin} onFollow={onFollow} />}
       {/* Claude's endpoint refused (a 403 to a token that has not expired), limited or failed: the status line can stand in */}
-      {usage.statusline_offer && !watching && <button type="button" className="btn btn-ghost usage-offer" disabled={statusline.busy} onClick={() => void statusline.set(true)}>
+      {usage.statusline_offer && !watching && <button type="button" className="btn btn-ghost usage-offer justify-self-start text-sm" disabled={statusline.busy} onClick={() => void statusline.set(true)}>
         {t("Read from Claude's status line instead")}
       </button>}
-      {statusline.error && <p className="usage-note is-problem" role="alert">{statusline.error}</p>}
+      {statusline.error && <p className="usage-note is-problem m-0 text-status-blocked text-sm" role="alert">{statusline.error}</p>}
       {/* turned on here, the numbers come once Claude next draws its line: say so instead of leaving "expired" alone */}
-      {statusline.state?.installed && usage.problem !== null && !usage.statusline_offer && <p className="usage-note" role="status">{t("On. Claude's limits show once Claude Code next draws its status line.")}</p>}
-      <UsageWindowRows usage={usage} now={now} count={count} />
-      {usage.windows.length === 0 && !usage.credits && !usage.resets && !problem && <p className="usage-note">{t("No limits reported")}</p>}
+      {statusline.state?.installed && usage.problem !== null && !usage.statusline_offer && <p className="usage-note m-0 text-text-dim text-sm" role="status">{t("On. Claude's limits show once Claude Code next draws its status line.")}</p>}
+      <UsageWindowRows usage={usage} now={now} count={count} compact />
+      {usage.windows.length === 0 && !usage.credits && !usage.resets && !problem && <p className="usage-note m-0 text-text-dim text-sm">{t("No limits reported")}</p>}
     </section>
   );
 }
@@ -186,24 +225,6 @@ export function UsageMeters({ onLocalLogin, watching = false }: { /** opens a si
     const tick = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(tick);
   }, [settings.showUsage, open]);
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (event: PointerEvent): void => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, [open]);
-
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-    if (event.key !== "Escape" || !open) return;
-    event.stopPropagation();
-    setOpen(false);
-    stripRef.current?.focus();
-  };
-  const onBlur = (event: FocusEvent<HTMLDivElement>): void => {
-    if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
-  };
 
   // as many chips as the row has room for, judged by the widest chip drawn so far: it only grows,
   // so the count only shrinks and settles, where an average of whichever chips show would swing
@@ -243,32 +264,43 @@ export function UsageMeters({ onLocalLogin, watching = false }: { /** opens a si
   }).join(", ");
 
   return (
-    <div className="usage" ref={rootRef} onKeyDown={onKeyDown} onBlur={onBlur}>
-      <button
-        ref={stripRef}
-        type="button"
-        className="usage-strip"
-        aria-expanded={open}
-        aria-label={`${t("Subscription usage")}: ${summary}`}
-        title={summary}
-        onClick={() => setOpen(!open)}
+    <div className="usage flex flex-auto justify-end min-w-0" ref={rootRef}>
+      <UiPopover
+        open={open}
+        onOpenChange={(nextOpen) => setOpen(nextOpen)}
+        onClose={() => setOpen(false)}
       >
-        {chips.map((usage) => <Chip key={usage.key} usage={usage} count={count} glance={settings.usageGlance} now={now} />)}
-        {folded > 0 && <span className="usage-more">+{folded}</span>}
-      </button>
-      {open && (
-        <div className="usage-popover" role="dialog" aria-label={t("Subscription usage")}>
-          <header className="usage-popover-head">
+        <UiPopoverTrigger
+          ref={stripRef}
+          type="button"
+          className="usage-strip flex items-center gap-1 h-[var(--control-h)] pointer-coarse:h-[var(--touch-target)] max-w-full px-1 overflow-hidden border-0 rounded-md bg-transparent text-text-dim cursor-pointer aria-expanded:bg-hover not-aria-expanded:hover:bg-[var(--side-hover)]"
+          aria-label={`${t("Subscription usage")}: ${summary}`}
+          title={summary}
+        >
+          {chips.map((usage) => <Chip key={usage.key} usage={usage} count={count} glance={settings.usageGlance} now={now} />)}
+          {folded > 0 && <span className="usage-more mb-[var(--space-half)] font-mono text-2xs tabular-nums leading-none text-text-dim whitespace-nowrap">+{folded}</span>}
+        </UiPopoverTrigger>
+        <UiPopoverContent
+          side="top"
+          align="end"
+          sideOffset={4}
+          role="dialog"
+          aria-label={t("Subscription usage")}
+          initialFocus={false}
+          finalFocus={stripRef}
+          className="usage-popover flex flex-col gap-2 w-[min(calc(var(--sidebar-w)-var(--space-6)),calc(100vw-var(--space-6)))] max-h-[min(calc(var(--app-height,100dvh)-160px),var(--available-height))] overflow-y-auto overscroll-contain pt-2 px-3 pb-3 [background:var(--bg-panel)]"
+        >
+          <header className="usage-popover-head flex items-center justify-between text-text-dim text-2xs font-semibold tracking-[var(--tracking-caps)] uppercase">
             <span>{t("Subscription usage")}</span>
             {/* busy, not disabled: a disabled button drops focus, and Escape with it */}
             <button type="button" className="icon-button" aria-label={t("Refresh")} title={t("Refresh")} aria-busy={loading} onClick={() => { if (!loading) refresh(); }}>
-              <RefreshCw aria-hidden="true" className={loading ? "is-spinning" : undefined} />
+              <RefreshCw aria-hidden="true" className={loading ? "is-spinning animate-[boot-spin_0.8s_steps(8)_infinite] motion-reduce:animate-none" : undefined} />
             </button>
           </header>
           {shown.map((usage) => <Provider key={usage.key} usage={usage} now={now} count={count} watching={watching} onLocalLogin={onLocalLogin && ((paneId) => { setOpen(false); onLocalLogin(paneId); })}
             onFollow={(request) => { setOpen(false); setFollowing(request); }} />)}
-        </div>
-      )}
+        </UiPopoverContent>
+      </UiPopover>
       {following && onLocalLogin && <UsageSignInDialog request={following} onOpenTerminal={(paneId) => { setFollowing(null); onLocalLogin(paneId); }}
         onSignedIn={refresh} onClose={() => { setFollowing(null); stripRef.current?.focus(); }} />}
     </div>

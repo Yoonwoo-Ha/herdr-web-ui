@@ -9,15 +9,28 @@ const STEPS = ["ending_agents", "building", "starting_agents", "switching"] as c
 /** an import builds on the core the app already serves: nothing switches */
 const IMPORT_STEPS: readonly (typeof STEPS)[number][] = STEPS.filter((step) => step !== "switching");
 
+const TAG_TONE = {
+  ok: "text-status-done bg-status-done-tint",
+  plain: "text-text-dim bg-elevated",
+  warn: "text-notice bg-[color-mix(in_srgb,var(--notice)_14%,transparent)]",
+  wait: "text-status-working bg-status-working-tint",
+  you: "text-status-blocked bg-status-blocked-tint",
+} as const;
+
+const PANE_CLASS =
+  "runtime-move-pane flex items-center justify-between gap-3 min-h-[var(--control-h)] py-1 [@media(max-width:480px)]:flex-wrap [&>.btn]:flex-none";
+
+const NOTE_CLASS = "runtime-move-note m-0 mt-3 first:mt-0 first:mb-3 text-text-dim text-xs";
+
 function PaneLine({ t, pane, action }: { t: Translate; pane: MovePane; action?: ReactNode }) {
   const tag = verdictTag(t, pane.verdict);
   return (
     <>
-      <span className="runtime-move-pane-text">
-        <span className="runtime-move-pane-name">{paneTitle(t, pane)}</span>
-        {pane.cwd !== null && <span className="runtime-move-cwd">{pane.cwd}</span>}
+      <span className="runtime-move-pane-text flex flex-auto flex-col gap-[var(--space-half)] min-w-0 [@media(max-width:480px)]:basis-full">
+        <span className="runtime-move-pane-name overflow-hidden text-text-strong text-sm text-ellipsis whitespace-nowrap">{paneTitle(t, pane)}</span>
+        {pane.cwd !== null && <span className="runtime-move-cwd overflow-hidden text-text-dim font-mono text-meta text-ellipsis whitespace-nowrap">{pane.cwd}</span>}
       </span>
-      <span className="runtime-move-tag" data-tone={tag.tone}>{tag.text}</span>
+      <span className={`runtime-move-tag flex-none px-2 rounded-sm text-meta leading-[var(--chip-h)] whitespace-nowrap ${TAG_TONE[tag.tone]}`} data-tone={tag.tone}>{tag.text}</span>
       {action}
     </>
   );
@@ -49,17 +62,17 @@ export function PlanView({ t, plan, leadId }: { t: Translate; plan: MovePlan; le
   const byId = new Map(plan.panes.map((pane) => [pane.pane_id, pane]));
   return (
     <>
-      <p className="runtime-move-note" id={leadId}>{t("Scrollback and programs running in shells do not come along. herdr itself stays as it is.")} {t("Each pane opens a new shell from your login profile: variables set by hand in a pane stay behind.")}</p>
-      <ul className="runtime-move-tree">
+      <p className={NOTE_CLASS} id={leadId}>{t("Scrollback and programs running in shells do not come along. herdr itself stays as it is.")} {t("Each pane opens a new shell from your login profile: variables set by hand in a pane stay behind.")}</p>
+      <ul className="runtime-move-tree m-0 p-0 list-none [&_ul]:m-0 [&_ul]:p-0 [&_ul]:list-none [&>li+li]:mt-3">
         {plan.workspaces.map((workspace) => (
           <li key={workspace.workspace_id}>
-            <span className="runtime-move-workspace">{workspace.name}</span>
+            <span className="runtime-move-workspace block text-text-strong text-sm font-semibold">{workspace.name}</span>
             <ul>
               {workspace.tabs.map((tab) => (
                 <li key={tab.tab_id}>
-                  <span className="runtime-move-tab">{tab.name}</span>
+                  <span className="runtime-move-tab block mt-1 pl-3 text-text-dim text-xs">{tab.name}</span>
                   <ul>
-                    {tabPaneIds(tab.root).flatMap((paneId) => { const pane = byId.get(paneId); return pane ? [<li key={paneId} className="runtime-move-pane"><PaneLine t={t} pane={pane} /></li>] : []; })}
+                    {tabPaneIds(tab.root).flatMap((paneId) => { const pane = byId.get(paneId); return pane ? [<li key={paneId} className={`${PANE_CLASS} pl-5`}><PaneLine t={t} pane={pane} /></li>] : []; })}
                   </ul>
                 </li>
               ))}
@@ -75,16 +88,16 @@ export function WaitingView({ t, plan, leadId, confirming, mode, ...actions }: W
   const held = blockingPanes(plan);
   return (
     <>
-      <p className="runtime-move-lead" id={leadId} role="status">{held.length === 1 ? t("One pane is at work. Everything moves at once when it is done.") : t("{n} panes are at work. Everything moves at once when they are done.", { n: held.length })}</p>
-      <ul className="runtime-move-list">
-        {held.map((pane) => <li key={pane.pane_id} className="runtime-move-pane"><PaneLine t={t} pane={pane} action={<PaneAction t={t} pane={pane} {...actions} />} /></li>)}
+      <p className="runtime-move-lead m-0 mb-3 text-text-strong text-sm" id={leadId} role="status">{held.length === 1 ? t("One pane is at work. Everything moves at once when it is done.") : t("{n} panes are at work. Everything moves at once when they are done.", { n: held.length })}</p>
+      <ul className="runtime-move-list m-0 p-0 list-none [&>li+li]:border-t [&>li+li]:border-border">
+        {held.map((pane) => <li key={pane.pane_id} className={PANE_CLASS}><PaneLine t={t} pane={pane} action={<PaneAction t={t} pane={pane} {...actions} />} /></li>)}
       </ul>
       {confirming === null
-        ? <p className="runtime-move-note">{mode === "import" ? t("End each command and close each agent marked above in herdr yourself; the import goes on by itself once nothing runs there.") : t("End an agent marked above yourself; the move goes on by itself once nothing runs.")}</p>
-        : <div className="runtime-move-confirm" role="alert">
+        ? <p className={NOTE_CLASS}>{mode === "import" ? t("End each command and close each agent marked above in herdr yourself; the import goes on by itself once nothing runs there.") : t("End an agent marked above yourself; the move goes on by itself once nothing runs.")}</p>
+        : <div className="runtime-move-confirm m-0 mt-2 py-2 px-3 rounded-sm bg-danger-tint text-danger-text text-sm" role="alert">
             {confirming.length === 1 ? t("Ends 1 running command. Unsaved work may be lost.") : t("Ends {n} running commands. Unsaved work may be lost.", { n: confirming.length })}
             {/* each pane the server's token covers, which may differ from the last poll's rows: its command and where */}
-            <ul className="runtime-move-confirm-list">
+            <ul className="runtime-move-confirm-list m-0 mt-1 p-0 list-none font-mono text-xs [overflow-wrap:anywhere]">
               {confirming.map((covered) => {
                 const pane = plan.panes.find((entry) => entry.pane_id === covered.pane_id);
                 const where = pane?.name ?? pane?.cwd ?? null;
@@ -100,12 +113,12 @@ export function MovingView({ t, status, leadId, mode }: { t: Translate; status: 
   const steps: readonly (typeof STEPS)[number][] = mode === "import" ? IMPORT_STEPS : STEPS;
   const at = steps.indexOf(status.step);
   return (
-    <ol className="runtime-move-steps" id={leadId} aria-live="polite">
+    <ol className="runtime-move-steps flex flex-col gap-2 m-0 p-0 list-none" id={leadId} aria-live="polite">
       {steps.map((step, index) => (
-        <li key={step} data-state={index < at ? "done" : index === at ? "now" : "later"}>
-          <span className="runtime-move-mark" aria-hidden="true">{index < at && <Check />}</span>
+        <li key={step} className="flex items-center gap-2 min-h-[var(--control-h)] text-text-dim text-sm data-[state=now]:text-text-strong data-[state=now]:font-medium" data-state={index < at ? "done" : index === at ? "now" : "later"}>
+          <span className="runtime-move-mark inline-flex flex-none w-[var(--icon-size-md)] h-[var(--icon-size-md)] text-status-done [&_svg]:w-[var(--icon-size-md)] [&_svg]:h-[var(--icon-size-md)]" aria-hidden="true">{index < at && <Check />}</span>
           <span>{moveStepText(t, step, mode)}</span>
-          {index === at && <span className="runtime-move-count">{status.done}/{status.total}</span>}
+          {index === at && <span className="runtime-move-count ml-auto text-text-dim font-mono text-xs tabular-nums">{status.done}/{status.total}</span>}
         </li>
       ))}
     </ol>
@@ -123,16 +136,16 @@ const ORDER: readonly Group[] = ["reopenable", "ended", "running", "unknown", "r
 
 function PaneList({ t, items, byId, why }: { t: Translate; items: MoveLeft[]; byId: ReadonlyMap<string, MovePane>; why: boolean }) {
   return (
-    <ul className="runtime-move-list">
+    <ul className="runtime-move-list m-0 p-0 list-none [&>li+li]:border-t [&>li+li]:border-border">
       {items.map((item) => {
         // the agent the move ended or started there, under the name the person gave its pane: the pane itself may show a
         // shell by now
         const name = byId.get(item.pane_id)?.name ?? null;
         return (
-          <li key={item.pane_id} className="runtime-move-pane">
-            <span className="runtime-move-pane-text">
-              <span className="runtime-move-pane-name">{name ?? agentName(item.agent)}</span>
-              {why && <span className="runtime-move-why">{moveWhyText(t, item.why)}</span>}
+          <li key={item.pane_id} className={PANE_CLASS}>
+            <span className="runtime-move-pane-text flex flex-auto flex-col gap-[var(--space-half)] min-w-0 [@media(max-width:480px)]:basis-full">
+              <span className="runtime-move-pane-name overflow-hidden text-text-strong text-sm text-ellipsis whitespace-nowrap">{name ?? agentName(item.agent)}</span>
+              {why && <span className="runtime-move-why text-text-dim text-xs [overflow-wrap:anywhere]">{moveWhyText(t, item.why)}</span>}
             </span>
           </li>
         );
@@ -143,7 +156,7 @@ function PaneList({ t, items, byId, why }: { t: Translate; items: MoveLeft[]; by
 
 /** what the move or import started may still run, its rollback not having confirmed it gone */
 function Uncleared({ t, mode }: { t: Translate; mode: MoveMode }) {
-  return <p className="runtime-move-note">{mode === "import" ? t("Some terminals the import started in the app may still run.") : t("Some terminals the move started on herdr-core may still run.")}</p>;
+  return <p className={NOTE_CLASS}>{mode === "import" ? t("Some terminals the import started in the app may still run.") : t("Some terminals the move started on herdr-core may still run.")}</p>;
 }
 
 export function ResultView({ t, plan, status, leadId, mode }: { t: Translate; plan: MovePlan; status: Extract<MoveStatus, { state: "rolled_back" | "interrupted" }>; leadId: string; mode: MoveMode }) {
@@ -151,10 +164,10 @@ export function ResultView({ t, plan, status, leadId, mode }: { t: Translate; pl
   if (status.state === "rolled_back") {
     return (
       <>
-        <p className="runtime-move-lead" id={leadId} role="status">{t("Could not move. Ovis put back what it could; anything it could not is listed below.")}</p>
-        <p className="runtime-move-reason">{moveReasonText(t, status.reason, mode)}</p>
+        <p className="runtime-move-lead m-0 mb-3 text-text-strong text-sm" id={leadId} role="status">{t("Could not move. Ovis put back what it could; anything it could not is listed below.")}</p>
+        <p className="runtime-move-reason m-0 text-text text-sm [overflow-wrap:anywhere]">{moveReasonText(t, status.reason, mode)}</p>
         {status.left.length > 0 && <>
-          <p className="runtime-move-note">{t("Not reopened in herdr:")}</p>
+          <p className={NOTE_CLASS}>{t("Not reopened in herdr:")}</p>
           <PaneList t={t} items={status.left} byId={byId} why />
         </>}
         {status.uncleared === true && <Uncleared t={t} mode={mode} />}
@@ -177,18 +190,18 @@ export function ResultView({ t, plan, status, leadId, mode }: { t: Translate; pl
   };
   return (
     <>
-      <p className="runtime-move-reason" id={leadId} role="status">{moveReasonText(t, status.reason, mode)}</p>
+      <p className="runtime-move-reason m-0 text-text text-sm [overflow-wrap:anywhere]" id={leadId} role="status">{moveReasonText(t, status.reason, mode)}</p>
       {ORDER.map((group) => {
         const items = status.left.filter((item) => groupOf(item) === group);
         return items.length === 0 ? null : (
-          <div key={group} className="runtime-move-group" data-group={group}>
-            <p className="runtime-move-note">{heading[group]}</p>
+          <div key={group} className="runtime-move-group mt-4 [&+.runtime-move-group]:pt-3 [&+.runtime-move-group]:border-t [&+.runtime-move-group]:border-border" data-group={group}>
+            <p className="runtime-move-note m-0 mb-1 text-text-dim text-xs">{heading[group]}</p>
             <PaneList t={t} items={items} byId={byId} why={group === "other"} />
           </div>
         );
       })}
       {status.uncleared === true && <Uncleared t={t} mode={mode} />}
-      <p className="runtime-move-note">{mode === "import" ? t("Agents that reopened in the app run there. To go on with an ended conversation, reopen it from herdr yourself.") : t("To reach the agents still running, open the Ovis that serves herdr-core. To go on with an ended conversation, reopen it from herdr yourself.")}</p>
+      <p className={NOTE_CLASS}>{mode === "import" ? t("Agents that reopened in the app run there. To go on with an ended conversation, reopen it from herdr yourself.") : t("To reach the agents still running, open the Ovis that serves herdr-core. To go on with an ended conversation, reopen it from herdr yourself.")}</p>
     </>
   );
 }
