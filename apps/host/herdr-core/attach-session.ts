@@ -36,47 +36,31 @@ export const CURSOR_KEY_NAMES: Record<string, string> = { A: "up", B: "down", C:
 type Display = { fg?: string | undefined; bg?: string | undefined; cursor?: string | undefined; cell?: [number, number] };
 
 /** Where terminal output stands: between sequences, or inside an escape, a CSI, or an OSC/DCS/APC/PM/SOS string. */
-type SequenceState = "ground" | "escape" | "csi" | "string" | "string-escape";
+type SequenceState = "ground" | "escape" | "csi" | "string";
 
 /** Where `text` leaves output that stood at `state`: CAN and SUB cancel a sequence, BEL or ST ends a string. */
 function sequenceAfter(state: SequenceState, text: string): SequenceState {
-  const len = text.length;
-  for (let at = 0; at < len; at++) {
-    if (state === "ground") {
-      // In ground state, CAN/SUB keep state at "ground"; only ESC (0x1b) can transition out.
-      const esc = text.indexOf("\x1b", at);
-      if (esc === -1) return "ground";
-      state = "escape";
-      at = esc;
-      continue;
-    }
+  // Every ESC starts afresh, even in a string: ESC \ ends it, and any other ESC begins a new sequence.
+  // After the last ESC, reaching ground is final for this frame.
+  let at = 0;
+  if (text.includes("\x1b")) {
+    state = "escape";
+    at = text.lastIndexOf("\x1b") + 1;
+  } else if (state === "ground") return state;
+  for (; at < text.length; at++) {
     const code = text.charCodeAt(at);
-    if (code === 0x18 || code === 0x1a) {
-      state = "ground";
-      continue;
-    }
+    if (code === 0x18 || code === 0x1a) return "ground";
     switch (state) {
       case "escape":
         if (code === 0x5b) state = "csi";
         else if (code === 0x5d || code === 0x50 || code === 0x5f || code === 0x5e || code === 0x58) state = "string";
-        // an intermediate (0x20-0x2f) or another ESC keeps it an escape
-        else if (code !== 0x1b && (code < 0x20 || code > 0x2f)) state = "ground";
+        else if (code < 0x20 || code > 0x2f) return "ground";
         break;
       case "csi":
-        if (code === 0x1b) state = "escape";
-        else if (code >= 0x40 && code <= 0x7e) state = "ground";
+        if (code >= 0x40 && code <= 0x7e) return "ground";
         break;
       case "string":
-        if (code === 0x07) state = "ground";
-        else if (code === 0x1b) state = "string-escape";
-        break;
-      case "string-escape":
-        // ESC \ is ST; any other byte follows an ESC that ended the string, so it is read as an escape's
-        if (code === 0x5c) state = "ground";
-        else {
-          state = "escape";
-          at--;
-        }
+        if (code === 0x07) return "ground";
         break;
     }
   }

@@ -93,6 +93,11 @@ skipped or was rejected for load is named so and never counted as meeting a targ
 
 ## Measuring
 
+To measure the host over HTTP without a browser, run `bun scripts/bench/host.ts` or
+`bun scripts/bench/host.ts ../ovis-main` to compare two checkouts. The script checks the returned panes
+after every request. It reports elapsed time and Linux host CPU time per batch of 1, 8, or 24 session
+reads with 32 tabs open. It then times each new tab as the Git workspace grows to 64 tabs.
+
 Correctness, chat completeness and UI calm are counts: the machine's load does not move them. Speed is time, and a
 shared machine is never quiet, so a time taken alone says as much about the machine as about the tree.
 

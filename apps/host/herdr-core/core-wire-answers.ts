@@ -130,7 +130,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
    * herdr's snapshot of the core, whether Ovis keeps its layout (ownsLayout), from one read of the
    * app's document, and the git folder identity behind each workspace's facts that git gave.
    */
-  type ReadResult = { shown: SessionSnapshot; own: boolean; gitIds: Map<string, string | null>; started: Map<string, string>; processInfos?: Record<string, PaneProcessInfo> };
+  type ReadResult = Awaited<ReturnType<typeof readCore>> & { gitIds: Map<string, string | null>; started: Map<string, string>; processInfos?: Record<string, PaneProcessInfo> };
   const readOnce = async (): Promise<ReadResult> => {
     const began = Date.now();
     const stamp = places.begin();
@@ -187,7 +187,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
       workspace.worktree = drawn;
     }));
     places.keep(stamp, shown.panes);
-    return { shown, own, gitIds, started, ...(processInfos ? { processInfos } : {}) };
+    return { shown, own, terminals: listed, gitIds, started, ...(processInfos ? { processInfos } : {}) };
   };
   /**
    * Calls at once share a read of the core, but never one begun before they asked: a snapshot asked for after

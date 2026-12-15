@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { cpus, hostname, loadavg, platform, release, totalmem } from "node:os";
 import { resolve } from "node:path";
 
@@ -117,4 +117,24 @@ export function overLoaded(reading: number, limit: number | null): boolean {
 export function loadRecord(measure: LoadRecord["measure"], limit: number | null, busy: readonly number[], averages: LoadRecord["load1"]): LoadRecord {
   const highest = Math.max(...busy);
   return { measure, limit, busy, highest, rejected: overLoaded(highest, limit), load1: averages };
+}
+
+/**
+ * The CPU time the host process's threads have run so far, in ms, or null where it cannot be read. From each thread's
+ * schedstat, which counts nanoseconds: /proc/<pid>/stat counts 10 ms ticks, too coarse for a flood that costs the host
+ * well under 100 ms.
+ */
+export function hostCpuMs(pid: number): number | null {
+  let threads: string[];
+  try { threads = readdirSync(`/proc/${pid}/task`); } catch { return null; }
+  let nanoseconds = 0, read = 0;
+  for (const thread of threads) {
+    let ran: number;
+    // a thread that ended since the listing has no file any more, and its time is not the flood's
+    try { ran = Number(readFileSync(`/proc/${pid}/task/${thread}/schedstat`, "latin1").split(" ")[0]); } catch { continue; }
+    if (!Number.isFinite(ran)) continue;
+    nanoseconds += ran;
+    read++;
+  }
+  return read === 0 ? null : nanoseconds / 1e6;
 }

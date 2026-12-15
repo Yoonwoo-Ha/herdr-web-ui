@@ -11,7 +11,7 @@ import { LOCAL_MACHINE, type Machine } from "../../../packages/protocol/machines
 const result = { snapshot: { panes: [], agents: [], workspaces: [], tabs: [], layouts: [], protocol: 1, version: "fixture" } };
 
 /** A herdr socket that answers each request through `handle`, which may hold the reply. */
-function fixture(path: string, handle: (method: string, reply: () => void) => void, direct = false) {
+function fixture(path: string, handle: (method: string, reply: () => void, refuse: () => void) => void, direct = false) {
   return Bun.listen<{ buffer: string }>({
     unix: path,
     socket: {
@@ -26,7 +26,7 @@ function fixture(path: string, handle: (method: string, reply: () => void) => vo
           if (request.method === "events.subscribe") return;
           const answer = request.method === "ping" ? { protocol: 1, version: "fixture", capabilities: { direct_terminal_attach: direct } } : result;
           socket.end(`${JSON.stringify({ id: request.id, result: answer })}\n`);
-        });
+        }, () => socket.end(`${JSON.stringify({ id: request.id, error: { code: "busy", message: "busy" } })}\n`));
       },
     },
   });
@@ -53,6 +53,50 @@ it("a host's first local machine refresh reads the snapshot", async () => {
     expect({ state: local.state, error: local.error }).toEqual({ state: "connected", error: null });
   } finally {
     unsubscribe();
+    await app?.stop();
+    herdr.stop(true);
+    if (original === undefined) delete process.env["HERDR_SOCKET"];
+    else process.env["HERDR_SOCKET"] = original;
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("shares each burst of client and passive reads separately, never reusing a read already sent to herdr", async () => {
+  const root = mkdtempSync(join(tmpdir(), "ovis-snapshot-burst-"));
+  const original = process.env["HERDR_SOCKET"];
+  const path = join(root, "herdr.sock");
+  const held = deferred<() => void>();
+  let reads = 0, counting = false;
+  const herdr = fixture(path, (method, reply, refuse) => {
+    if (counting && method === "session.snapshot" && ++reads === 1) held.resolve(refuse);
+    else reply();
+  });
+  let app: ReturnType<typeof createServer> | undefined;
+  try {
+    process.env["HERDR_SOCKET"] = path;
+    app = createServer({ port: 0, hostname: "127.0.0.1", token: "", machines: false, sidecar: false, registerBridge: false, tailscaleOwner: null, stateDir: join(root, "state") });
+    const { clientSnapshot, passiveSnapshot } = app.context.services.core;
+    await bounded(clientSnapshot(), 1_000, "the first client snapshot");
+    counting = true;
+    const first = Promise.allSettled([clientSnapshot(), clientSnapshot()]);
+    const refuse = await bounded(held.promise, 1_000, "the first burst reaching herdr");
+    const fresh = await bounded(Promise.all([clientSnapshot(), passiveSnapshot(), clientSnapshot(), passiveSnapshot()]), 1_000, "newer reads while the first is pending");
+    refuse();
+    expect(await first).toMatchObject([
+      { status: "rejected", reason: { code: "busy" } },
+      { status: "rejected", reason: { code: "busy" } },
+    ]);
+    expect(fresh.map(snapshot => snapshot.version)).toEqual(["fixture", "fixture", "fixture", "fixture"]);
+    expect(reads).toBe(3);
+    expect((await clientSnapshot()).version).toBe("fixture");
+    expect(reads).toBe(4);
+
+    const queued = Promise.allSettled([clientSnapshot(), passiveSnapshot()]);
+    await app.stop();
+    app = undefined;
+    expect((await queued).map(read => read.status)).toEqual(["rejected", "rejected"]);
+    expect(reads).toBe(4);
+  } finally {
     await app?.stop();
     herdr.stop(true);
     if (original === undefined) delete process.env["HERDR_SOCKET"];

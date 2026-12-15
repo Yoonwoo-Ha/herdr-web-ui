@@ -322,7 +322,7 @@ export async function readCore(hc: Pick<HcConnection, "call" | "hello">, read: R
 /** What differs between the callers of a layout store. */
 export interface LayoutStoreOptions {
   /** the core as the caller shows it, read afresh */
-  snapshot: () => Promise<LayoutView>;
+  snapshot: () => Promise<LayoutView & { terminals?: readonly HcTerminal[] }>;
   /** a new workspace's or tab's id */
   newId: () => string;
   /** a live terminal's record, refused for one finished or gone */
@@ -406,11 +406,17 @@ export class LayoutStore {
   }
 
   /** The worktree label of a workspace's terminals as written, for a terminal joining it; none for a workspace outside git. */
-  async worktreeLabelOf(shown: SessionSnapshot, workspaceId: string): Promise<Record<string, string>> {
+  async worktreeLabelOf(shown: SessionSnapshot, workspaceId: string, terminals?: readonly HcTerminal[]): Promise<Record<string, string>> {
     if (!shown.workspaces.find((workspace) => workspace.workspace_id === workspaceId)?.worktree) return {};
-    for (const pane of shown.panes.filter((candidate) => candidate.workspace_id === workspaceId)) {
-      const raw = (await this.options.terminal(pane.pane_id)).labels?.[WORKTREE_LABEL];
-      if (labeledWorktree({ [WORKTREE_LABEL]: raw ?? "" })) return { [WORKTREE_LABEL]: raw! };
+    // Git can supply the displayed facts even when no terminal carries a label. Only use
+    // terminal.list to rule out panes. A label's source may have exited or changed since.
+    const listed = terminals && new Map(terminals.map((terminal) => [terminal.address, terminal]));
+    for (const pane of shown.panes) {
+      if (pane.workspace_id !== workspaceId) continue;
+      const candidate = listed?.get(pane.pane_id);
+      if (candidate && !labeledWorktree(candidate.labels)) continue;
+      const { labels } = await this.options.terminal(pane.pane_id);
+      if (labels && labeledWorktree(labels)) return { [WORKTREE_LABEL]: labels[WORKTREE_LABEL]! };
     }
     return {};
   }
@@ -445,14 +451,14 @@ export class LayoutStore {
    * a tab there is a terminal of its own.
    */
   async createTab(workspaceId: string, { name, cwd, env, labels }: NewShell & { name?: string | undefined }, readWorkspace = this.options.snapshot) {
-    const { shown } = await readWorkspace();
+    const { shown, terminals } = await readWorkspace();
     const workspace = shown.workspaces.find((candidate) => candidate.workspace_id === workspaceId);
     if (!workspace && workspaceId !== OTHER_WORKSPACE_ID) throw new AdapterError("workspace_not_found", `workspace ${workspaceId} not found`);
     const worked = shown.panes.find((pane) => pane.workspace_id === workspaceId)?.cwd || undefined;
     const folder = cwd ?? (this.options.startFolder ? this.options.startFolder(worked) : worked);
     const place: ShellPlace = workspaceId === OTHER_WORKSPACE_ID
       ? { kind: "other", name }
-      : { kind: "tab", space: workspaceId, tab: this.options.newId(), workspaceName: workspace!.label, worktree: await this.worktreeLabelOf(shown, workspaceId), name };
+      : { kind: "tab", space: workspaceId, tab: this.options.newId(), workspaceName: workspace!.label, worktree: await this.worktreeLabelOf(shown, workspaceId, terminals), name };
     return this.startShell({ ...newShellLabels(place), ...labels }, { cwd: folder, env });
   }
 

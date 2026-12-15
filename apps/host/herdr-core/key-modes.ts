@@ -6,7 +6,8 @@ const ALTERNATE_SCREENS = new Set([47, 1047, 1049]);
 /** win32-input-mode: hc's first `?9001h` or `l` ends its first paint (attach-session.ts PAINT_END); `h` asks for Windows key records */
 const WIN32_INPUT = 9001;
 /** the prefixes of the CSI sequences that change how a key is sent */
-const PREFIXES = new Set(["?", ">", "<", "=", "!"]);
+const PREFIXES = "?><=!";
+const MODE_START = new RegExp(String.raw`\x1b(?:c|\[[${PREFIXES}]|\[?$)`);
 
 /**
  * One screen's kitty flag stack, as far as this stream showed it. `unknownBelow`: the program may have pushed entries
@@ -61,7 +62,8 @@ export class KeyModeTracker {
   }
 
   feed(text: string): void {
-    let at = this.state === "ground" ? text.indexOf("\x1b") : 0;
+    if (this.state === "ground" && !text.includes("\x1b")) return;
+    let at = this.state === "ground" ? text.search(MODE_START) : 0;
     while (at !== -1 && at < text.length) {
       const char = text[at]!;
       if (char === "\x1b") this.state = "escape";
@@ -77,7 +79,7 @@ export class KeyModeTracker {
             // an unprefixed CSI changes no key mode
             this.prefix = char;
             this.params = "";
-            this.state = PREFIXES.has(char) ? "params" : "ground";
+            this.state = PREFIXES.includes(char) ? "params" : "ground";
             break;
           case "params": {
             const code = char.charCodeAt(0);

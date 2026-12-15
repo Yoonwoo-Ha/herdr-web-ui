@@ -1,11 +1,11 @@
 // The scene the speed benchmark measures: a bash pane with a fixed prompt and two seeded tabs on a stack of the run's
 // own, and one sampler per action. Every time ends when the frame that shows the result has been produced.
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
 import type { Browser, BrowserContext, Page } from "playwright-core";
 import { appContext } from "../app-context.ts";
 import type { Renderer } from "./definition.ts";
 import { PROMPT, withLiveStack, type LiveStack } from "./live-stack.ts";
+import { hostCpuMs } from "./machine.ts";
 import { installSpeedProbe } from "./speed-probe.ts";
 
 export const WARMUP = 5;
@@ -159,26 +159,6 @@ export const coldPaint: Action = (scene) => Promise.resolve({
   },
   finish: () => Promise.resolve(),
 });
-
-/**
- * The CPU time the host process's threads have run so far, in ms, or null where it cannot be read. From each thread's
- * schedstat, which counts nanoseconds: /proc/<pid>/stat counts 10 ms ticks, too coarse for a flood that costs the host
- * well under 100 ms.
- */
-function hostCpuMs(pid: number): number | null {
-  let threads: string[];
-  try { threads = readdirSync(`/proc/${pid}/task`); } catch { return null; }
-  let nanoseconds = 0, read = 0;
-  for (const thread of threads) {
-    let ran: number;
-    // a thread that ended since the listing has no file any more, and its time is not the flood's
-    try { ran = Number(readFileSync(`/proc/${pid}/task/${thread}/schedstat`, "latin1").split(" ")[0]); } catch { continue; }
-    if (!Number.isFinite(ran)) continue;
-    nanoseconds += ran;
-    read++;
-  }
-  return read === 0 ? null : nanoseconds / 1e6;
-}
 
 /** Four megabytes of output printed into the pane: the CPU time the page's main thread and the host process spend on it, per megabyte. */
 export const flood: Action = async (scene) => {

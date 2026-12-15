@@ -364,7 +364,13 @@ describe("CoreAttachSession", () => {
       core.output(frame);
       await next.hit.promise;
     };
-    for (const [cut, rest] of [["Label:\x1b[", "31mRED"], ["title\x1b]2;a", "b\x1b\\done"], ["osc\x1b]2;x\x1b", "\\end"]]) {
+    for (const [cut, rest] of [
+      ["Label:\x1b[", "31mRED"],
+      ["title\x1b]2;a", "b\x1b\\done"],
+      ["osc\x1b]2;x\x1b", "\\end"],
+      ["\x1b[34mblue\x1b[0m\x1b]2;status\x1b[38;5;", "42mgreen"],
+      ["\x1b[33mstart\x1b]2;cancel", "\x18plain"],
+    ]) {
       await heard(cut!, cut!);
       // the viewer gains focus while the sequence is cut: its ask waits for the rest
       session.write("\x1b[I");

@@ -1,4 +1,5 @@
 import type { WebSocketHandler } from "bun";
+import { setImmediate } from "node:timers/promises";
 import type { PaneContext, SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 import type { DeviceStore } from "../services/access/devices.ts";
 import { paneRead, ping, HerdrError } from "../herdr/client.ts";
@@ -104,7 +105,17 @@ export function createCore({ options, shellAgents, devices, preferences, usage, 
     paneMoved: (from, to) => { movePendingPane(from, to); paneMoved(from, to); } });
   // the hub's one herdr lifetime: a pane ID the herdr before used names no pane of the next one
   sessions.lifetime.onReplace(() => { watchedOpenCode = new OpenCodePromptState(); watchedOmp = new Map(); promptWatch.replaced(); });
-  const { push, alertWebhook, clientSnapshot, passiveSnapshot, currentHerdrLifetime, countVisit, machines, broadcastAll, logPushError, collector, waitTimer, hookTurn, contextChanged } = status;
+  const { push, alertWebhook, currentHerdrLifetime, countVisit, machines, broadcastAll, logPushError, collector, waitTimer, hookTurn, contextChanged } = status;
+  function batchUntilReadStarts(read: () => Promise<SessionSnapshot>) {
+    let queued: Promise<SessionSnapshot> | undefined;
+    return () => queued ??= setImmediate().then(() => {
+      queued = undefined;
+      if (stopped) throw new HerdrError("connect_failed", "The status hub stopped");
+      return read();
+    });
+  }
+  const clientSnapshot = batchUntilReadStarts(status.clientSnapshot);
+  const passiveSnapshot = batchUntilReadStarts(status.passiveSnapshot);
   const socketHandlers = createSocket({
     chatLeft: options.chatLeft,
     typingLease: leaseAuthority,

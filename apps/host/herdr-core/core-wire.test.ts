@@ -1810,6 +1810,42 @@ describe("herdr-core adapter, new and closed terminals", () => {
     expect(parseCheckouts(listing("\n"), "\n")).toEqual(checkouts);
   });
 
+  it("opens a tab without refetching every pane or writing Git's inferred worktree as a label", async () => {
+    const { repo } = repository();
+    const { socket, runs, cores } = await living(Array.from({ length: 8 }, (_, i) => terminal(`t${i + 1}`, {
+      cwd: repo, labels: { "herdr.space": "S", "herdr.tab": `T${i}` },
+    })), NO_DOC);
+    expect((await sessionSnapshot(socket)).workspaces[0]?.worktree?.checkout_path).toBe(repo);
+    await tabCreate({ workspaceId: "S" }, socket, () => true);
+    expect((runs[0]!["labels"] as Record<string, string>)["ovis.worktree"]).toBeUndefined();
+    expect(cores[0]!.calls.map(call => call.method)).not.toContain("terminal.get");
+  });
+
+  it("rejects tab creation if the pane supplying the worktree label has since finished", async () => {
+    const raw = JSON.stringify({ repo_key: "r", repo_name: "repo", repo_root: "/repo", checkout_path: "/repo", is_linked_worktree: false });
+    const source = terminal("t1", { labels: { "herdr.space": "S", "herdr.tab": "A", "ovis.worktree": raw } });
+    const { socket, runs } = await living([source], {
+      ...NO_DOC, "terminal.get": () => ({ ...source, state: "finished" }),
+    });
+    await expect(tabCreate({ workspaceId: "S", cwd: "/elsewhere" }, socket, () => true)).rejects.toMatchObject({ code: "pane_not_found" });
+    expect(runs).toHaveLength(0);
+  });
+
+  it("copies the current raw worktree label of the first valid source in displayed order", async () => {
+    const label = (id: string) => JSON.stringify({ repo_key: "r", repo_name: "repo", repo_root: "/repo", checkout_path: "/repo", is_linked_worktree: false, git_id: id, extra: "kept" });
+    const { socket, runs, cores } = await living([
+      terminal("t1", { labels: { "herdr.space": "S", "herdr.tab": "A", "ovis.worktree": label("last") } }),
+      terminal("t2", { labels: { "herdr.space": "S", "herdr.tab": "B", "ovis.worktree": "{}" } }),
+      terminal("t3", { labels: { "herdr.space": "S", "herdr.tab": "C", "ovis.worktree": label("first") } }),
+    ], {
+      "terminal.get": ({ terminal: id }) => terminal(String(id), { labels: { "ovis.worktree": label("updated") } }),
+      "doc.get": ({ name }) => ({ value: name === "ovis-layout" ? { schema: 1, workspaces: [{ id: "S", tabs: [{ id: "B" }, { id: "C" }, { id: "A" }] }] } : null, version: 1 }),
+    });
+    await tabCreate({ workspaceId: "S" }, socket);
+    expect(runs[0]!["labels"]).toMatchObject({ "ovis.worktree": label("updated") });
+    expect(cores[0]!.calls.filter(call => call.method === "terminal.get").map(call => call.params["terminal"])).toEqual(["t3"]);
+  });
+
   it("keeps a renamed workspace's name on a new tab, so it stays when the tab it was given in closes", async () => {
     const { socket, runs } = await living([terminal("t1", { labels: { "herdr.space": "S", "herdr.tab": "T", "ovis.workspace": "Named" } })], NO_DOC);
     await tabCreate({ workspaceId: "S" }, socket);

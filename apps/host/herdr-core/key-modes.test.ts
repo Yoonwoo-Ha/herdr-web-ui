@@ -70,6 +70,23 @@ describe("KeyModeTracker", () => {
     expect(fed("\x1b[=0;1u\x1b[0m\x1b[?90", "01l")).not.toBeNull();
   });
 
+  it("recognizes modes and a reset after coloured output, even at a frame boundary", () => {
+    const colour = "\x1b[32mactive\x1b[0m ".repeat(100);
+    const before = "\x1b[>5u\x1b[?1h";
+    for (const [mode, expected] of [
+      ["\x1b[?1l", { applicationCursor: false }],
+      ["\x1b[>4;2m", { modifyOtherKeys: 2 }],
+      ["\x1b[=3u", { kittyFlags: 3 }],
+      ["\x1b[<u", { kittyFlags: 0 }],
+      ["\x1b[!p", { applicationCursor: false }],
+      ["\x1bc", { applicationCursor: false, kittyFlags: 0 }],
+    ] as const) {
+      for (let cut = 1; cut <= mode.length; cut++) {
+        expect(after(before, colour + mode.slice(0, cut), mode.slice(cut) + colour)).toMatchObject(expected);
+      }
+    }
+  });
+
   it("follows modifyOtherKeys: a level, and off by every resource reset", () => {
     expect(after("\x1b[>4;2m")?.modifyOtherKeys).toBe(2);
     expect(after("\x1b[>4;1m")?.modifyOtherKeys).toBe(1);
