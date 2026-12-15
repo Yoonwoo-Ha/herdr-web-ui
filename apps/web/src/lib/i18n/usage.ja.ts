@@ -107,4 +107,5 @@ export const USAGE_JA: Record<string, string> = {
   "It may have changed since.": "その後変わった可能性があります。",
   "Open terminal": "ターミナルを開く",
   "Reset since last read": "前回の読み取り後にリセット済み",
+  "This PC's sign-in expired. Showing limits from the hub.": "この PC のログインは期限切れです。ハブから読み取った制限を表示しています。",
 };

@@ -60,6 +60,8 @@ interface Entry {
   askedAt: number | null;
   /** pre-upgrade key (e.g. `grok:default` or `codex:<workspace>`) for a now place-keyed local-only credential */
   legacyKey?: string;
+  /** opaque cross-source identity hash (email + Codex workspace) used to match duplicates in the same report */
+  sameAccount?: string;
   gone?: true;
 }
 
@@ -231,11 +233,21 @@ export class UsageService {
       const held = byKey.get(usage.key);
       if (!held || (held.problem !== null && usage.problem === null)) byKey.set(usage.key, usage);
     }
+    const localTags = new Map<string, string>();
+    for (const provider of providers) {
+      for (const source of this.searches.get(provider.id)?.sources ?? []) {
+        const entry = this.entries.get(source);
+        if (entry?.usage && entry.sameAccount && !localTags.has(entry.usage.key)) localTags.set(entry.usage.key, entry.sameAccount);
+      }
+    }
     // No sign-in is read for a record, so a hidden account's is read as well
     for (const record of providers.flatMap((provider) => recordedUsages(provider.id, provider.recorded ?? [], this.ctx, (source) => this.recordOf(source, now)))) {
       const own = byKey.get(record.key);
-      if (!own) byKey.set(record.key, record);
-      else if (!ownStands(own, record, now)) byKey.set(record.key, standingIn(own, record));
+      if (!own) {
+        byKey.set(record.key, record);
+        const tag = sameAccountTag(record.id, record.account, null);
+        if (tag) localTags.set(record.key, tag);
+      } else if (!ownStands(own, record, now)) byKey.set(record.key, standingIn(own, record));
     }
     const unnamed = new Map<UsageProviderId, ProviderUsage[]>();
     for (const usage of byKey.values()) if (usage.account === null) unnamed.set(usage.id, [...unnamed.get(usage.id) ?? [], usage]);
@@ -244,7 +256,25 @@ export class UsageService {
       group.sort((a, b) => a.key.localeCompare(b.key)).forEach((usage, i) => byKey.set(usage.key, { ...usage, account: `#${i + 1}` }));
     }
     const additional = await this.additional(refresh, skipped);
-    return { server_time: new Date(this.ctx.now()).toISOString(), providers: [...byKey.values(), ...additional] };
+    const raw = [...byKey.values(), ...additional];
+    const tagFor = (row: ProviderUsage): string | null => localTags.get(row.key) ?? row.same_account ?? null;
+    const counts = new Map<string, number>();
+    for (const row of raw) {
+      const tag = tagFor(row);
+      if (tag !== null) counts.set(`${row.id}:${tag}`, (counts.get(`${row.id}:${tag}`) ?? 0) + 1);
+    }
+    const tagged = raw.map((row): ProviderUsage => {
+      const tag = tagFor(row);
+      if (tag !== null && (counts.get(`${row.id}:${tag}`) ?? 0) >= 2) {
+        return row.same_account === tag ? row : { ...row, same_account: tag };
+      }
+      if (row.same_account !== undefined) {
+        const { same_account: _dropped, ...rest } = row;
+        return rest;
+      }
+      return row;
+    });
+    return { server_time: new Date(this.ctx.now()).toISOString(), providers: tagged };
   }
 
   private recordOf(source: RecordedSource, now: number): RecordedReading[] {
@@ -302,7 +332,7 @@ export class UsageService {
       const ownPlace = accountKey(provider.id, signIn.account, signIn.source);
       if (legacy !== null && ownPlace !== legacy) this.aliases.set(ownPlace, legacy);
       const kept = keptFor(signIn);
-      if (kept) return [source, { usage: kept.usage, readAt: kept.readAt, nextAt: kept.nextAt, holder: kept.holder, askedAt: kept.askedAt, ...(kept.legacyKey ? { legacyKey: kept.legacyKey } : {}) }];
+      if (kept) return [source, { usage: kept.usage, readAt: kept.readAt, nextAt: kept.nextAt, holder: kept.holder, askedAt: kept.askedAt, ...(kept.legacyKey ? { legacyKey: kept.legacyKey } : {}), ...(kept.sameAccount ? { sameAccount: kept.sameAccount } : {}) }];
       const entry = this.entries.get(source);
       // Reuse a reading only for the same holder, including during its Retry-After.
       // Hidden or removed accounts keep their last reading without using their credentials (#3333).
@@ -316,17 +346,18 @@ export class UsageService {
         // a forced refresh reads a rate-limited one again too: its backoff keeps the endpoint unasked, and a status-line
         // reading that came meanwhile can stand in
         (hidden || (now < entry.nextAt && !forced));
-      if (current) return [source, { usage: entry.usage, readAt: entry.readAt, nextAt: entry.nextAt, holder: entry.holder, askedAt: entry.askedAt, ...(entry.legacyKey ? { legacyKey: entry.legacyKey } : {}) }];
+      if (current) return [source, { usage: entry.usage, readAt: entry.readAt, nextAt: entry.nextAt, holder: entry.holder, askedAt: entry.askedAt, ...(entry.legacyKey ? { legacyKey: entry.legacyKey } : {}), ...(entry.sameAccount ? { sameAccount: entry.sameAccount } : {}) }];
       if (hidden && entry?.usage) this.dropped.set(entry.usage.key, { provider: provider.id, holder: entry.holder, account: entry.usage.account });
       // a hidden account with no reading kept (evicted, or never read by this server) is listed unread, never read
       const as = hiddenAs(signIn);
       if (as !== undefined) {
-        return [source, { usage: { id: provider.id, key: as.key, account: as.account, plan: "locked" in signIn ? null : signIn.plan ?? null, windows: [], problem: null, checked_at: null }, readAt: now, nextAt: now, holder: holderOf(signIn), askedAt: null, ...(as.legacyKey ? { legacyKey: as.legacyKey } : {}) }];
+        const sameAccount = sameAccountTag(provider.id, as.account, "locked" in signIn ? null : signIn.chatgptAccount ?? null);
+        return [source, { usage: { id: provider.id, key: as.key, account: as.account, plan: "locked" in signIn ? null : signIn.plan ?? null, windows: [], problem: null, checked_at: null }, readAt: now, nextAt: now, holder: holderOf(signIn), askedAt: null, ...(as.legacyKey ? { legacyKey: as.legacyKey } : {}), ...(sameAccount ? { sameAccount } : {}) }];
       }
       // Drop prior identity and numbers when the credential holder changed (e.g. a different token in an unnamed home like Kimi),
       // while preserving prior identity, reading, and holder across a temporarily locked keychain.
       const reuseEntry = !hidden && (sameHolder || lockedSamePlace);
-      const next = await this.read(provider, signIn, reuseEntry ? entry.usage : null, reuseEntry ? entry.askedAt : null, now, forced, lockedSamePlace ? entry.holder : undefined);
+      const next = await this.read(provider, signIn, reuseEntry ? entry.usage : null, reuseEntry ? entry.askedAt : null, now, forced, lockedSamePlace ? entry.holder : undefined, lockedSamePlace ? entry.sameAccount : undefined);
       const nextLegacy = legacy ?? (next.usage ? this.aliases.get(next.usage.key) : undefined) ?? (lockedSamePlace ? entry?.legacyKey : undefined);
       return [source, nextLegacy !== undefined ? { ...next, legacyKey: nextLegacy } : next];
     }));
@@ -357,7 +388,7 @@ export class UsageService {
     return usages(sources);
   }
 
-  private async read(provider: UsageProvider, found: Found, previous: ProviderUsage | null, previousAskedAt: number | null, now: number, forced = false, lockedHolder?: string): Promise<Entry> {
+  private async read(provider: UsageProvider, found: Found, previous: ProviderUsage | null, previousAskedAt: number | null, now: number, forced = false, lockedHolder?: string, lockedSameAccount?: string): Promise<Entry> {
     // an account is known by its id; one the sign-in does not name, by where it was found (hashed:
     // the key reaches the browser, the credential's path must not)
     const identity = (account: Account | null | undefined) => {
@@ -370,7 +401,10 @@ export class UsageService {
     // account's sign-in: those numbers and that name were someone else's
     const kept = previous !== null && (!found.account || previous.key === identity(null).key) ? previous : null;
     let askedAt = kept ? previousAskedAt : null;
-    const settle = (usage: ProviderUsage | null, wait: number): Entry => ({ usage, readAt: now, nextAt: now + wait, holder: lockedHolder ?? holderOf(found), askedAt });
+    const settle = (usage: ProviderUsage | null, wait: number): Entry => {
+      const sameAccount = sameAccountTag(provider.id, usage?.account ?? found.account?.label, "locked" in found ? null : found.chatgptAccount ?? null) ?? lockedSameAccount;
+      return { usage, readAt: now, nextAt: now + wait, holder: lockedHolder ?? holderOf(found), askedAt, ...(sameAccount ? { sameAccount } : {}) };
+    };
     const keep = (problem: UsageProblem, plan: string | null, wait: number, more: Pick<ProviderUsage, "failure" | "statusline_offer"> = {}) => settle({
       id: provider.id, ...(kept ? { key: kept.key, account: kept.account } : identity(null)),
       plan: kept?.plan ?? plan, windows: kept?.windows ?? [], ...extras(kept ?? {}), problem, ...more, checked_at: kept?.checked_at ?? null,
@@ -513,6 +547,26 @@ function holderOf(found: Found): string {
 /** The key an account is listed by: its id, or, for a sign-in that names none (or is local-only), where it was found, hashed. */
 function accountKey(id: UsageProviderId, account: Account | null | undefined, source: string): string {
   return account && !account.localOnly ? `${id}:${account.id}` : `${id}@${createHash("sha256").update(source).digest("hex").slice(0, 12)}`;
+}
+
+/**
+ * Opaque identity hash shared by rows that meter the same quota pool across sources (e.g. a local
+ * CLI sign-in and a connected hub credential). Codex requires both a normalized email and a ChatGPT
+ * workspace id (`chatgpt_account_id`) so two workspaces under one email never merge; Claude matches
+ * on a normalized email. Returns null when no verified cross-source identity is available.
+ */
+export function sameAccountTag(id: UsageProviderId, email: string | null | undefined, workspace: string | null | undefined = null): string | null {
+  const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+  if (!normalizedEmail || !normalizedEmail.includes("@")) return null;
+  if (id === "codex") {
+    const normalizedWorkspace = typeof workspace === "string" ? workspace.trim() : "";
+    if (!normalizedWorkspace) return null;
+    return createHash("sha256").update(`codex\0${normalizedEmail}\0${normalizedWorkspace}`).digest("hex").slice(0, 16);
+  }
+  if (id === "claude") {
+    return createHash("sha256").update(`claude\0${normalizedEmail}`).digest("hex").slice(0, 16);
+  }
+  return null;
 }
 
 /** Pre-upgrade key for a credential that switched to a local place key (`grok:<slot>` or `codex:<workspace|user|email>`). */

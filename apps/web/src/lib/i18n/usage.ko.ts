@@ -107,4 +107,5 @@ export const USAGE_KO: Record<string, string> = {
   "It may have changed since.": "그 뒤로 달라졌을 수 있어요.",
   "Open terminal": "터미널 열기",
   "Reset since last read": "마지막 확인 뒤 초기화됨",
+  "This PC's sign-in expired. Showing limits from the hub.": "이 PC의 로그인은 만료되었습니다. 허브에서 읽은 한도를 표시합니다.",
 };

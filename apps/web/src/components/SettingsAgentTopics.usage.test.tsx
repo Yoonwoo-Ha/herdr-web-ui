@@ -53,3 +53,61 @@ test("Settings → Usage says an account's sign-in expired, and dashes a limit t
     }
   }
 });
+
+test("Settings → Usage merges matching local and hub accounts, labels hub-only accounts as Hub, and omits hidden accounts", async () => {
+  const now = Date.now();
+  const providers: ProviderUsage[] = [
+    {
+      id: "codex", key: "codex:user-1__ws-1", account: "me@example.com", plan: "pro", problem: "expired", checked_at: null,
+      windows: [], same_account: "shared-tag-1",
+    },
+    {
+      id: "grok", key: "grok:hidden-1", account: "me@example.com", plan: null, problem: null, checked_at: null, windows: [],
+    },
+    {
+      id: "codex", key: "codex:cliproxy:codex-me.json", account: "me@example.com", plan: "pro", problem: null,
+      checked_at: new Date(now).toISOString(),
+      windows: [{ kind: "week", scope: null, used_percent: 25, resets_at: new Date(now + 24 * HOUR).toISOString(), starts_at: null }],
+      same_account: "shared-tag-1",
+    },
+    {
+      id: "claude", key: "claude:cliproxy:claude-hub.json", account: "hub@example.com", plan: null, problem: null,
+      checked_at: new Date(now).toISOString(),
+      windows: [{ kind: "session", scope: null, used_percent: 10, resets_at: new Date(now + HOUR).toISOString(), starts_at: null }],
+    },
+  ];
+  let answered!: () => void;
+  const answer = new Promise<void>((resolve) => { answered = resolve; });
+  const page = openPage();
+  page.window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ showUsage: true, usageHidden: ["grok:hidden-1"] }));
+  const fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: string | URL | Request) => {
+    const rawUrl = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const url = new URL(rawUrl, "http://localhost");
+    switch (url.pathname) {
+      case "/api/usage": queueMicrotask(answered); return Response.json({ server_time: new Date(now).toISOString(), providers });
+      case "/api/usage/statusline": return Response.json({ supported: false, installed: false });
+      case "/api/cliproxy": return Response.json({ configured: true, ok: true });
+      default: throw new Error(`Unexpected request: ${rawUrl}`);
+    }
+  }, { preconnect: globalThis.fetch.preconnect }));
+  const resizeObserver = Object.getOwnPropertyDescriptor(globalThis, "ResizeObserver");
+  Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: page.window.ResizeObserver });
+  try {
+    await page.render(<SettingsProvider><UsagePage watching={false} /></SettingsProvider>);
+    await act(async () => { await answer; });
+    const accounts = [...page.container.querySelectorAll<HTMLElement>(".usage-settings-account")];
+    expect(accounts).toHaveLength(2);
+    expect(accounts[0]!.querySelector(".usage-account")?.textContent).toBe("me@example.com");
+    expect(accounts[0]!.querySelector(".usage-read-on")?.textContent).toBe("this PC · Hub");
+    expect(accounts[0]!.querySelector(".usage-note")?.textContent).toBe("This PC's sign-in expired. Showing limits from the hub.");
+    expect(accounts[0]!.querySelector(".usage-row-value")?.textContent).toBe("75% left");
+    expect(accounts[1]!.querySelector(".usage-account")?.textContent).toBe("hub@example.com");
+    expect(accounts[1]!.querySelector(".usage-read-on")?.textContent).toBe("Hub");
+  } finally {
+    try { await page.close(); } finally {
+      fetch.mockRestore();
+      if (resizeObserver) Object.defineProperty(globalThis, "ResizeObserver", resizeObserver);
+      else Reflect.deleteProperty(globalThis, "ResizeObserver");
+    }
+  }
+});

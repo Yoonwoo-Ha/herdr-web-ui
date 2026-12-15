@@ -6,7 +6,7 @@ import { useT, type Translate } from "../lib/i18n.ts";
 import { useSettings } from "../lib/settings.ts";
 import type { UsageCount, UsageGlance } from "../lib/settings-model.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
-import { canSignInAgain, creditsText, formatPercent, formatResetAt, formatResetIn, glanceWindow, HIGH_PERCENT, meterPercent, meterText, orderProviders, PROVIDER_MARK, PROVIDER_NAME, recordedNote, startedOver, usageName, useStatuslineSwitch, useUsage, windowLabel, type ShownUsage } from "../lib/usage.ts";
+import { canSignInAgain, creditsText, formatPercent, formatResetAt, formatResetIn, glanceWindow, HIGH_PERCENT, isHubAccount, mergeDuplicateUsage, meterPercent, meterText, orderProviders, PROVIDER_MARK, PROVIDER_NAME, recordedNote, startedOver, usageName, useStatuslineSwitch, useUsage, windowLabel, type ShownUsage } from "../lib/usage.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { UiPopover, UiPopoverContent, UiPopoverTrigger } from "./ui/Popover.tsx";
 import { UsageSignInAgain } from "./UsageLocalLogin.tsx";
@@ -55,8 +55,11 @@ function isError(usage: ProviderUsage): boolean {
 }
 
 /** what is wrong with an account's numbers, said where they are shown: the popover and Settings → Usage */
-export function UsageProblemNote({ usage, offered = false }: { usage: ProviderUsage; offered?: boolean }) {
+export function UsageProblemNote({ usage, offered = false }: { usage: ShownUsage; offered?: boolean }) {
   const t = useT();
+  if (usage.localExpiredFallback) {
+    return <p className="usage-note text-text-dim m-0 text-sm">{t("This PC's sign-in expired. Showing limits from the hub.")}</p>;
+  }
   const problem = problemText(t, usage, offered);
   return problem && <p className={`usage-note${isError(usage) ? " is-problem text-status-blocked" : " text-text-dim"} m-0 text-sm`}>{problem}</p>;
 }
@@ -172,19 +175,23 @@ export function UsageWindowRows({ usage, now, count, compact = false }: { usage:
   );
 }
 
-function Provider({ usage, now, count, onLocalLogin, onFollow, watching }: { usage: ProviderUsage; now: number; count: UsageCount; onLocalLogin: ((paneId: string) => void) | undefined; onFollow: (request: Extract<UsageLoginRequest, { provider: "claude" | "codex" }>) => void; watching: boolean }) {
+function Provider({ usage, now, count, onLocalLogin, onFollow, watching }: { usage: ShownUsage; now: number; count: UsageCount; onLocalLogin: ((paneId: string) => void) | undefined; onFollow: (request: Extract<UsageLoginRequest, { provider: "claude" | "codex" }>) => void; watching: boolean }) {
   const t = useT();
   const statusline = useStatuslineSwitch(false);
   const name = PROVIDER_NAME[usage.id];
   const offered = onLocalLogin !== undefined && canSignInAgain(usage);
   const problem = problemText(t, usage, offered);
   const recorded = recordedNote(usage, now);
+  const sourceLabel = usage.mergedSources === "local+hub"
+    ? `${t("This PC")} · ${t("Hub")}`
+    : isHubAccount(usage) ? t("Hub") : null;
   return (
     <section className={`usage-provider${usage.recorded?.stale ? " is-stale" : ""} flex flex-col gap-2 pt-2 border-t border-border`} aria-label={usageName(usage)}>
       <header className="usage-provider-head flex items-center gap-2 min-w-0">
         <AgentMark agent={PROVIDER_MARK[usage.id]} size={16} />
         <span className="usage-provider-name text-text-strong text-sm font-semibold">{name}</span>
         {usage.plan && <span className="usage-plan inline-flex items-center h-[var(--chip-h)] px-2 border border-border rounded-pill text-text-dim font-mono text-2xs capitalize">{usage.plan}</span>}
+        {sourceLabel && <span className="usage-source inline-flex items-center h-[var(--chip-h)] px-2 border border-border rounded-pill text-text-dim font-mono text-2xs whitespace-nowrap">{sourceLabel}</span>}
         {usage.account && <span className="usage-account flex-auto min-w-0 overflow-hidden text-text-dim text-2xs text-right text-ellipsis whitespace-nowrap" title={usage.account}>{usage.account}</span>}
       </header>
       {recorded && <p className="usage-note usage-recorded m-0 text-text-dim text-xs [&>span]:block">{recorded.map((line) => <span key={line}>{line}</span>)}</p>}
@@ -209,7 +216,7 @@ export function UsageMeters({ onLocalLogin, watching = false }: { /** opens a si
   const { settings } = useSettings();
   const { report, loading, refresh } = useUsage(settings.showUsage);
   const [open, setOpen] = useState(false);
-  const shown = report ? orderProviders(report.providers, settings.usageOrder).filter((usage) => !settings.usageHidden.includes(usage.key)) : [];
+  const shown = report ? mergeDuplicateUsage(orderProviders(report.providers, settings.usageOrder).filter((usage) => !settings.usageHidden.includes(usage.key))) : [];
   const drawn = settings.showUsage && shown.length > 0;
   usePhoneSheetBack(() => setOpen(false), open && drawn);
   const [following, setFollowing] = useState<Extract<UsageLoginRequest, { provider: "claude" | "codex" }> | null>(null);

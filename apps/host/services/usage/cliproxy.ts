@@ -5,7 +5,7 @@ import type { CLIProxyStatus, ProviderUsage, UsageFailure } from "../../../../pa
 import { isJsonObject } from "../../platform/http.ts";
 import { withOwnerGuard } from "../../platform/owner-guard.ts";
 import { writePrivateState } from "../../platform/private-state.ts";
-import { failureOf, MIN_REFRESH_MS, USAGE_PROVIDERS } from "./usage.ts";
+import { failureOf, MIN_REFRESH_MS, sameAccountTag, USAGE_PROVIDERS } from "./usage.ts";
 import { FRESH_MS, UsageFailed, UsageHttpError } from "./usage-read.ts";
 import { systemUsageContext } from "./usage-system.ts";
 
@@ -633,12 +633,20 @@ export class CLIProxyService {
         const name = typeof file["name"] === "string" ? file["name"] : index;
         const account = typeof file["email"] === "string" ? file["email"] : name;
         const claims = file["id_token"];
-        const workspace = isJsonObject(claims) && typeof claims["chatgpt_account_id"] === "string" ? claims["chatgpt_account_id"] : null;
-        const entry: ProviderUsage = { id: provider.id, key: `${provider.id}:cliproxy:${encodeURIComponent(name)}`, account, plan: null, windows: [], problem: "failed", checked_at: null };
+        const workspace = isJsonObject(claims) && typeof claims["chatgpt_account_id"] === "string"
+          ? claims["chatgpt_account_id"]
+          : typeof file["account_id"] === "string" && file["account_id"].trim().length > 0
+            ? file["account_id"].trim()
+            : null;
+        const email = typeof file["email"] === "string" ? file["email"] : null;
+        const sameAccount = sameAccountTag(provider.id, email, workspace);
+        const entry: ProviderUsage = {
+          id: provider.id, key: `${provider.id}:cliproxy:${encodeURIComponent(name)}`, account, plan: null, windows: [], problem: "failed", checked_at: null,
+          ...(sameAccount ? { same_account: sameAccount } : {}),
+        };
         // a hidden or removed account keeps its last row; one never read yet is read once, so it can be listed
         // only while the file still names that account: another one under the same name is read anew
         // a file naming neither is no known account: no row is kept on it, it is read again
-        const email = typeof file["email"] === "string" ? file["email"] : null;
         const holder = email === null && workspace === null ? null : JSON.stringify([email, workspace]);
         const last = kept.has(entry.key) && holder !== null ? this.entries.find((held) => held.key === entry.key && this.holders.get(held) === holder) : undefined;
         const identities = accountIdentities(provider.id, holder, email, index);

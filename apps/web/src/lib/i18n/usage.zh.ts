@@ -107,4 +107,5 @@ export const USAGE_ZH: Record<string, string> = {
   "It may have changed since.": "之后可能已有变化。",
   "Open terminal": "打开终端",
   "Reset since last read": "上次读取后已重置",
+  "This PC's sign-in expired. Showing limits from the hub.": "这台电脑的登录已过期。正在显示从中心读取的限额。",
 };

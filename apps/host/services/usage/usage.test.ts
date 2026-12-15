@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writ
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import type { UsageReport } from "../../../../packages/protocol/protocol.ts";
-import { handleStatuslineRequest, handleUsageRequest, MIN_REFRESH_MS, RETRY_MS, USAGE_PROVIDERS, UsageService } from "./usage.ts";
+import { handleStatuslineRequest, handleUsageRequest, MIN_REFRESH_MS, RETRY_MS, sameAccountTag, USAGE_PROVIDERS, UsageService } from "./usage.ts";
 import { runCommand } from "./usage-system.ts";
 import { FRESH_MS, MAX_READ_BYTES, UsageHttpError, type KeychainRead, type UsageContext, type UsageProvider } from "./usage-read.ts";
 import { installStatusline } from "../../agents/claude/statusline-install.ts";
@@ -2561,5 +2561,40 @@ describe("accounts across reads (review fixes)", () => {
     expect(verified?.key).toBe("opencode:acc_1__wrk_1");
     expect(isSharedUsageKey(verified!)).toBe(true);
     expect(isPeerDiscoverableUsageKey(verified!)).toBe(true);
+  });
+
+  it("tags matching local and hub accounts with the same opaque same_account hash and omits it when unmatched", async () => {
+    expect(sameAccountTag("codex", "Me@Example.com", "acct-1")).toBe(sameAccountTag("codex", "me@example.com", "acct-1"));
+    expect(sameAccountTag("codex", "me@example.com", "acct-1")).not.toBe(sameAccountTag("codex", "me@example.com", "acct-2"));
+    expect(sameAccountTag("codex", "me@example.com", null)).toBeNull();
+    expect(sameAccountTag("claude", "Me@Example.com")).toBe(sameAccountTag("claude", "me@example.com"));
+    expect(sameAccountTag("claude", "not-an-email")).toBeNull();
+    expect(sameAccountTag("grok", "me@example.com")).toBeNull();
+
+    // Local Codex sign-in (me@example.com + acct-1), expired locally, with a matching Hub row and a different-workspace Hub row
+    signInCodex(NOW / 1000 - 60);
+    const matchedTag = sameAccountTag("codex", "me@example.com", "acct-1")!;
+    const otherWorkspaceTag = sameAccountTag("codex", "me@example.com", "acct-2")!;
+    const service = new UsageService(context(), only("codex"), async () => [
+      {
+        id: "codex", key: "codex:cliproxy:codex-same.json", account: "me@example.com", plan: "pro",
+        windows: [{ kind: "week", scope: null, used_percent: 12, resets_at: new Date(NOW + HOUR).toISOString(), starts_at: null }],
+        problem: null, checked_at: new Date(NOW).toISOString(), same_account: matchedTag,
+      },
+      {
+        id: "codex", key: "codex:cliproxy:codex-team.json", account: "me@example.com", plan: "team",
+        windows: [{ kind: "week", scope: null, used_percent: 55, resets_at: new Date(NOW + HOUR).toISOString(), starts_at: null }],
+        problem: null, checked_at: new Date(NOW).toISOString(), same_account: otherWorkspaceTag,
+      },
+    ]);
+    const report = await service.report();
+    const local = report.providers.find((entry) => entry.key === "codex:user-1__acct-1");
+    const sameHub = report.providers.find((entry) => entry.key === "codex:cliproxy:codex-same.json");
+    const teamHub = report.providers.find((entry) => entry.key === "codex:cliproxy:codex-team.json");
+    expect(local?.problem).toBe("expired");
+    expect(local?.same_account).toBe(matchedTag);
+    expect(sameHub?.same_account).toBe(matchedTag);
+    // Different workspace under the same email must never receive a shared tag
+    expect(teamHub?.same_account).toBeUndefined();
   });
 });

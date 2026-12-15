@@ -173,6 +173,13 @@ export interface ProviderUsage {
    * itself, and from older servers.
    */
   readonly read_on?: string;
+  /**
+   * Opaque group id shared by two or more rows in this report that meter the same account and quota
+   * pool (for example, a local CLI sign-in and a connected hub credential for the same email and
+   * Codex workspace). Present only when at least two rows in the report match; absent otherwise and
+   * from older servers.
+   */
+  readonly same_account?: string;
 }
 
 /** One usage window exchanged between peer PCs; carries clock-skew-free `age_ms` only when older than the observation. */
