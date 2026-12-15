@@ -188,7 +188,8 @@ old delivery leases. It does not count a replacement as evidence that a turn fin
   (`waitingFor`, `holdQueued`, a message queued behind a starting omp with no `observe`), a message for an agent alone, Grok's second Enter after a Send now,
   agy's alt+m after a Send now (it joins the turn at work, so it arms no restart: `SEND_NOW` in
   `apps/host/agents/codex/codex-steering.ts`), Pi's receipt.
-- `close` and the 60 s after it (a closed owner's rows are held first, then dropped). The
+- Transport loss and reconnect. A host-authorized row keeps its position and uses the same
+  gate as a connected sender. `verify-pending-lease` covers when that authority ends. The
   bookkeeping of `resend` around a Send now (a repeated request gets the first one's answer): read,
   not explored. A held copy sent again is explored, as one step, for a row still listed.
 - A frame that already waits in the lane behind another, and what it captured before it got

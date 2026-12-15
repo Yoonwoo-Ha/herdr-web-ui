@@ -140,9 +140,9 @@ describe("resumable follow-up receipts (#2421)", () => {
     let rowId: string;
     let closed!: (value: { store: pendingInput.PendingInputs<unknown, unknown>; owner: unknown }) => void;
     const ownerClosed = new Promise<{ store: pendingInput.PendingInputs<unknown, unknown>; owner: unknown }>((resolve) => { closed = resolve; });
-    const closing = spyOn(pendingInput.PendingInputs.prototype, "close").mockImplementation(function (this: pendingInput.PendingInputs<unknown, unknown>, owner) {
+    const closing = spyOn(pendingInput.PendingInputs.prototype, "close").mockImplementation(function (this: pendingInput.PendingInputs<unknown, unknown>, owner, keep) {
       const retained = rowId !== undefined && this.get(owner, f.pane, rowId) !== undefined;
-      close.call(this, owner);
+      close.call(this, owner, keep);
       if (retained) closed({ store: this, owner });
     });
     try {
@@ -211,10 +211,9 @@ describe("resumable follow-up receipts (#2421)", () => {
 
   it.each(["sent", "discarded", "held"] as const)("replays a Codex follow-up's exact %s receipt to its returning browser without typing again", async (outcome) => {
     const f = await setup(`codex-resume-${outcome}`, "codex");
-    const token = crypto.randomUUID(), from = f.socket.seen.length;
-    f.socket.send({ type: "attach", pane_id: f.pane, cols: 100, rows: 30, receipt_resume_id: token });
-    await f.socket.wait((frame) => frame.type === "input-ready" && frame.pane_id === f.pane, from);
-    const row = await f.queue(980, "follow-up");
+    const token = crypto.randomUUID();
+    await f.socket.attach(f.pane, false, token);
+    const row = await f.queue(980, "follow-up", outcome === "held" ? "hold" : "queue");
     if (outcome === "sent") { await f.state("idle"); await f.waitBytes(`${paste(row.text)}\r`); }
     else if (outcome === "discarded") {
       f.socket.send({ type: "pending-action", id: 981, pane_id: f.pane, pending_id: row.id, action: "discard" });
@@ -345,6 +344,26 @@ describe("Ovis-origin Pi transcript receipts", () => {
     await f.socket.wait((frame) => frame.type === "pending-messages"
       && frame.removed?.some((item: any) => item.id === receipt.id && item.outcome === "consumed"));
   }, 20_000);
+
+  it("recovers Pi's outstanding transcript confirmation for an offline follow-up", async () => {
+    const transcript = piFile("pi-offline");
+    const f = await setup("pi-offline", "pi", "› Message\n", {}, false, transcript);
+    const token = crypto.randomUUID();
+    await f.socket.attach(f.pane, true, token);
+    const row = await f.queue(1, "follow after work");
+    await f.socket.disconnect();
+    await herdrRpc("pane.report_agent", { pane_id: f.pane, source: "herdr:pi", agent: "pi", state: "idle", seq: 2, agent_session_path: transcript });
+    await f.waitBytes(`${paste(row.text)}\r`);
+    const resumed = await f.another(false);
+    await resumed.attach(f.pane, true, token);
+    await f.removed(row.id, "sent", resumed);
+    const pending = await resumed.event(frame => frame.messages.some(m => m.error?.code === "pi_transcript_pending" && m.text === row.text));
+    const receipt = pending.messages.find(m => m.error?.code === "pi_transcript_pending")!;
+    resumed.send({ type: "conversation-watch", pane_id: f.pane, enabled: true });
+    appendFileSync(transcript, piLine("u1", "a0", "user", row.text));
+    await f.removed(receipt.id, "consumed", resumed);
+    expect(f.bytes()).toBe(`${paste(row.text)}\r`);
+  }, 25_000);
 
   it("keeps an automatic follow-up visible after Enter until the bound Pi JSONL user append", async () => {
     const transcript = piFile("pi-follow-up");

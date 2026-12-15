@@ -26,7 +26,7 @@ const PROCEDURE = [
   "     mkdir -p ~/.cache/ovis-tmp && dir=$(mktemp -d ~/.cache/ovis-tmp/pending-lease.XXXXXX) && cp -r .claude/skills/verify-pending-lease/. \"$dir\"",
   "     (cd \"$dir\" && for cfg in PendingLease.cfg broken-*.cfg; do java -cp <path to tla2tools.jar> tlc2.TLC -workers 8 -config \"$cfg\" -metadir \"meta-${cfg%.cfg}\" PendingLease.tla > \"${cfg%.cfg}.log\" 2>&1; done)",
   "   The pstack /statechart skill installs Java and TLC where mise is on the PATH and, given a config and view.ts, tells the path of a break in words.",
-  "3. It holds when \"$dir/PendingLease.log\" says \"Model checking completed. No error has been found.\" (its seven invariants and no deadlock, about 8.4 million distinct states) and each \"$dir\"/broken-*.log says \"Invariant <rule> is violated.\" for the one invariant its .cfg names. A break of PendingLease.cfg, or a broken-*.cfg that no longer breaks, is your change or a wrong model: .claude/skills/verify-pending-lease/README.md says how to tell them apart, what the model assumes and what it leaves out.",
+  "3. It holds when \"$dir/PendingLease.log\" says \"Model checking completed. No error has been found.\" (its eight invariants and no deadlock, about 8.9 million distinct states) and each \"$dir\"/broken-*.log says \"Invariant <rule> is violated.\" for the one invariant its .cfg names. A break of PendingLease.cfg, or a broken-*.cfg that no longer breaks, is your change or a wrong model: .claude/skills/verify-pending-lease/README.md says how to tell them apart, what the model assumes and what it leaves out.",
   "4. Then record the pins and commit pins.json with your change: bun scripts/verify-pending-lease.ts --record. Never record only to make this test quiet.",
 ].join("\n");
 
@@ -120,10 +120,15 @@ describe("verify-pending-lease enforcement", () => {
     expect(anyTypist).not.toBe(pendingCode);
     expect(extractLeaseCallerSlice("apps/host/core/pending.ts", anyTypist, pendingCaller.pattern, pendingCaller.wholeDecls))
       .not.toBe(extractLeaseCallerSlice("apps/host/core/pending.ts", pendingCode, pendingCaller.pattern, pendingCaller.wholeDecls));
+    const deliverySlice = (text: string) => extractLeaseCallerSlice(pendingCaller.file, text, pendingCaller.pattern, pendingCaller.wholeDecls);
+    expect(deliverySlice(pendingCode.replace("!lease.accepted", "false"))).not.toBe(deliverySlice(pendingCode));
+    expect(deliverySlice(pendingCode.replace("!grants.has(row.message.id)", "false"))).not.toBe(deliverySlice(pendingCode));
     // Unrelated statement inside pendingFrames.submit (pending-frames.ts) must NOT trip the lease pin.
     const FRAMES = "apps/host/core/pending-frames.ts";
     const framesCaller = CALLER_PATTERNS.find((entry) => entry.file === FRAMES)!;
     const framesCode = read(FRAMES);
+    expect(extractLeaseCallerSlice(FRAMES, framesCode.replace("lease!.accepted = true", "lease!.accepted = false"), framesCaller.pattern, framesCaller.wholeDecls))
+      .not.toBe(extractLeaseCallerSlice(FRAMES, framesCode, framesCaller.pattern, framesCaller.wholeDecls));
     const unrelated = framesCode.replace("confirmations.set(message.pane_id, refusal);", "confirmations.set(message.pane_id, { ...refusal });");
     expect(unrelated).not.toBe(framesCode);
     expect(extractLeaseCallerSlice(FRAMES, unrelated, framesCaller.pattern, framesCaller.wholeDecls))
@@ -189,9 +194,9 @@ describe("verify-pending-lease enforcement", () => {
       .not.toBe(extractLeaseCallerSlice("apps/host/core/pending.ts", pendingCode, pendingCaller.pattern, pendingCaller.wholeDecls));
     // The Codex steer's authorizePending moved from its writing callback to the end of its checkPane callback, an await
     // (thread/loaded/list) before the write: the calls keep their order, only the callback that owns the check changes.
-    const steerWrite = "            await noMaskedPrompt(paneId, lease.sighting.facts().cols, identity);\n          }, () => {\n            authorizePending(owner, paneId, lease);\n";
+    const steerWrite = "            await noMaskedPrompt(paneId, lease.cols(), identity);\n          }, () => {\n            authorizePending(owner, paneId, lease);\n";
     const authorizeInCheck = dispatchCode.replace(steerWrite,
-      "            await noMaskedPrompt(paneId, lease.sighting.facts().cols, identity);\n            authorizePending(owner, paneId, lease);\n          }, () => {\n");
+      "            await noMaskedPrompt(paneId, lease.cols(), identity);\n            authorizePending(owner, paneId, lease);\n          }, () => {\n");
     expect(dispatchCode).toContain(steerWrite);
     expect(extractLeaseCallerSlice(DISPATCH, authorizeInCheck, dispatchCaller.pattern, dispatchCaller.wholeDecls))
       .not.toBe(extractLeaseCallerSlice(DISPATCH, dispatchCode, dispatchCaller.pattern, dispatchCaller.wholeDecls));

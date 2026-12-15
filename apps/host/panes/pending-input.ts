@@ -58,6 +58,8 @@ export interface FirstMessageAsk { at(paneId: string): void; end(): void }
 
 export interface PendingRecord<Owner, Lease> {
   owner: Owner;
+  /** The submit id belongs to the original connection, even after another takes over the row. */
+  resumed?: true;
   paneId: string;
   lease: Lease;
   identity: PendingIdentity;
@@ -232,7 +234,7 @@ export class PendingInputs<Owner, Lease> {
   /** `agentOnly`: for an agent alone (packages/protocol/protocol.ts submit `agent_only`); the caller has seen an agent in `identity` */
   /** `fault`: held from the start for this reason, told with the message's first listing */
   enqueue(owner: Owner, paneId: string, requestId: number, text: string, lease: Lease, identity: PendingIdentity, held = false, agentOnly = false, fault?: Fault): PendingRecord<Owner, Lease> {
-    const previous = [...this.records.values()].find((item) => item.owner === owner && item.message.request_id === requestId);
+    const previous = [...this.records.values()].find((item) => item.owner === owner && !item.resumed && item.message.request_id === requestId);
     if (previous) {
       if (previous.paneId !== paneId || previous.message.text !== text) throw new PendingInputError("invalid_submit_id", "This submit id already belongs to another message");
       return previous;
@@ -271,6 +273,23 @@ export class PendingInputs<Owner, Lease> {
   }
 
   retains(owner: Owner, id: string): boolean { return this.records.get(id)?.owner === owner; }
+
+  resending(id: string): boolean {
+    return [...this.resends.values()].some((entry) => entry.id === id && entry.settledAt === null);
+  }
+
+  /** A new connection can manage a continued row without adopting the old connection's request ids. */
+  resume(owner: Owner, paneId: string, matches: (item: PendingRecord<Owner, Lease>) => boolean): void {
+    let changed = false;
+    for (const item of this.records.values()) {
+      if (item.paneId !== paneId || !this.closed.has(item.owner) || !matches(item)) continue;
+      item.owner = owner;
+      item.resumed = true;
+      item.message.request_id = 0;
+      changed = true;
+    }
+    if (changed) this.publish(owner, paneId);
+  }
 
   /** The pending message `id`, still held here, was accepted for an agent alone: a saved copy's resend keeps that whatever it says. */
   agentOnly(paneId: string, id: string): boolean { const item = this.records.get(id); return item?.paneId === paneId && item.message.agent_only === true; }
@@ -511,10 +530,13 @@ export class PendingInputs<Owner, Lease> {
     }
   }
 
-  hold(owner: Owner, paneId?: string, fault: Fault = { code: "pending_lease_lost", message: "The pane connection changed; send this message explicitly after reviewing it" }): void {
+  hold(owner: Owner, paneId?: string, fault?: Fault, keep?: (item: PendingRecord<Owner, Lease>) => boolean): void {
+    if (!fault && this.closed.has(owner)) return;
+    fault ??= { code: "pending_lease_lost", message: "The pane connection changed; send this message explicitly after reviewing it" };
     const panes = new Set<string>();
     for (const item of this.records.values()) {
       if (item.owner !== owner || (paneId !== undefined && item.paneId !== paneId)) continue;
+      if (!item.inFlight && item.message.state === "queued" && keep?.(item)) continue;
       if (item.message.state === "queued" || item.inFlight) {
         item.message.state = item.inFlight ? "uncertain" : "held"; item.message.error = fault;
         panes.add(item.paneId);
@@ -564,9 +586,10 @@ export class PendingInputs<Owner, Lease> {
     for (const owner of owners) { this.publish(owner, from); this.publish(owner, to); }
   }
 
-  close(owner: Owner): void {
+  close(owner: Owner, keep?: (item: PendingRecord<Owner, Lease>) => boolean): void {
+    if (this.closed.has(owner)) return;
     const held = new Set([...this.records.values()].filter((item) => item.owner === owner && item.message.state === "held" && !item.inFlight).map((item) => item.paneId));
-    this.hold(owner);
+    this.hold(owner, undefined, undefined, keep);
     for (const pane of held) this.publish(owner, pane);
     this.closed.set(owner, this.elapsed());
   }
@@ -588,7 +611,7 @@ export class PendingInputs<Owner, Lease> {
       }
     }
     for (const [owner, closedAt] of this.closed) if (this.elapsed() - closedAt >= CLOSED_RETENTION_MS) {
-      for (const [id, item] of this.records) if (item.owner === owner && !item.inFlight) {
+      for (const [id, item] of this.records) if (item.owner === owner && !item.inFlight && item.message.state !== "queued") {
         if (item.message.state === "uncertain") this.finish(item, "dismissed");
         else this.records.delete(id);
       }

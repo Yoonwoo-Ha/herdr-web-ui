@@ -457,7 +457,7 @@ export async function claudeInputReady(paneId: string, cols: number | undefined,
   pasted?: string | undefined; sendAnyway?: boolean; requireBox?: boolean;
 }): Promise<boolean> {
   const [screen, colors] = await claudeBoxReads(paneId);
-  if (secretPrompt(screen, cols) !== null || registry.waits("claude", screen)) return false;
+  if (maskedPrompt(screen, cols) || registry.waits("claude", screen)) return false;
   if (pasted === undefined && !sendAnyway && claudeInputDraft(screen, colors)) return false;
   const prompt = parseInteractivePrompt("claude", screen);
   // Claude can leave its old invisible-character hint over our paste. Only our exact draft may take Enter.
@@ -483,6 +483,10 @@ function maskedPromptAtAnyWidth(screen: string): boolean {
   while (rows.length > 0 && !rows.at(-1)!.trim()) rows.pop();
   const above = displayWidth(rows.at(-2)?.trimEnd() ?? "");
   return [Infinity, ...(above > 0 ? [above, above + 1] : [])].some((columns) => secretPrompt(screen, columns) !== null);
+}
+
+export function maskedPrompt(screen: string, cols: number | undefined): boolean {
+  return cols === undefined ? maskedPromptAtAnyWidth(screen) : secretPrompt(screen, cols) !== null;
 }
 
 interface Submission {

@@ -1,6 +1,6 @@
 {
   "apps/host/terminal/input-guard.ts#pendingLease": "410fb0c7bcaf4b133bbe9e31e4b56124077b727bf88e02063772fcf34fecb92d",
-  "apps/host/panes/pending-input.ts#lease": "367518e866274ba295f32a9c51052e5b3e254a8e9271d1ff94ee5cf01ad7d775",
+  "apps/host/panes/pending-input.ts#lease": "3809a994ebf918b1e81faf745c7f1fa5564af409233ea97f6b01fabb5a64f2e5",
   "apps/host/core/connections.ts#lease": "c39ec1a998c4495442c0aa16636ab29d3c0900fb874547afbf70082b2d318397",
   "apps/host/approvals/codex.ts#write": "dd71f73b6be1ac39288f8361eeb889e459c627ae3e2a44ca09b88409b2e3f824",
   "apps/host/core/composer.ts#lease": "5b8c7ca903dd7812f7121d99ff76d04334abea566b10b2fca26a490a1f2d394b",
@@ -12,13 +12,13 @@
   "apps/host/herdr/legacy/socket.ts#write": "770a8949a941e8dedad237db2abd73ddabc0a8829ee1e61424b4d8e938c76735",
   "apps/host/terminal/input-ledger.ts#write": "6af4dc90ae10c8cbb5aff3401c4bd8ee7dbc108c4491cc32d38633a98b90513c",
   "apps/host/terminal/input-controller.ts#write": "15af9c7f6a91037cd026ea2425f71f79f5e541ce0c5f91918cd42ebb54a2cafb",
-  "apps/host/core/pending.ts#lease-calls": "0c1ef1cd24e199a11b64be6e9e93a03822b8415f8a0558a0ee7eed88c7efa258",
-  "apps/host/core/pending-dispatch.ts#lease-calls": "1de14deccc9aa419d84546c5984285b67781ccf88ffba61a315a56ee98ddd6b3",
-  "apps/host/core/pending-frames.ts#lease-calls": "13cd51f9f00560d03a2445db4326eadcbfa12c08b158807dd7e79489af6fd8bc",
+  "apps/host/core/pending.ts#lease-calls": "e0ce03534dbac4596dd8f8ef6ee8011f12a3dee1e29587d36107fc6605173098",
+  "apps/host/core/pending-dispatch.ts#lease-calls": "80e9b0bda6437edbba9e49510703428583ca49ae0cff2657f487ba03f57fb44d",
+  "apps/host/core/pending-frames.ts#lease-calls": "6f3ad27e8d5e7927ae86766258f87e15c25e54d8099ec9a66d8bdf76e0667c66",
   "apps/host/core/terminals.ts#lease-calls": "79357492dd69e8b2057389e0e180259d7d724606672c887ce8bdf417ecd17629",
   "apps/host/core/terminal-process.ts#lease-calls": "90855c9fa218c73e584280af88f3fb8bcbbe73b427d90cfccd9108bae96743a2",
   "apps/host/core/socket.ts#lease-calls": "ee99f5da4d0ea99d4a4cf73e3a7128f75837b740da5d902fb4c41500a29a904c",
-  "apps/host/core/server-core.ts#lease-calls": "2a27627586948b2e4bf30afa72bdff5884fdf75e27a610f070f9c16211b20bca",
+  "apps/host/core/server-core.ts#lease-calls": "4627c1563535178c037a3017261ce854a36d6a2c9a56df377588f5765260e7a7",
   "apps/host/core/agent-controller.ts#lease-calls": "558bc4ac98f2841e5b36d914ba1df6338acf0ab2ec3292543ee6260578e3ccca",
   "apps/host/routes/workspace-routes.ts#lease-calls": "8c73969cc443f8a282f31dd0e662faae48b298ce87b0cd020088465f01e01629"
 }

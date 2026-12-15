@@ -1,10 +1,11 @@
 import { describe, expect, it } from "bun:test";
 import { CLAUDE_FOLDED_DRAFT_MESSAGE } from "../../../packages/protocol/submit-outcome.ts";
-import { sessionSnapshot } from "../herdr/client.ts";
+import { herdrRpc, sessionSnapshot } from "../herdr/client.ts";
 import type { PendingMessage } from "../../../packages/protocol/protocol.ts";
-import { approval, codexSteering, paste, pendingInputFixture } from "../herdr/pending-input.test-helpers.ts";
+import { DEVICE_COOKIE } from "../services/access/auth.ts";
+import { approval, changeSession, codexSteering, paste, pendingInputFixture, Socket } from "../herdr/pending-input.test-helpers.ts";
 
-const { setup, holdConnect } = await pendingInputFixture();
+const { setup, holdConnect, nativeRecord } = await pendingInputFixture();
 
 describe("connection-owned pending input", () => {
   it("withholds Codex Escape when its sender's lease lapses while the key RPC connects", async () => {
@@ -216,13 +217,109 @@ describe("connection-owned pending input", () => {
     expect(await f.socket.action(11)).toMatchObject({ ok: true }); await f.waitBytes("\r"); expect(f.bytes()).toBe(`${paste("held")}\r`);
   }, 30_000);
 
-  it("does not auto-send or replay a closed connection's pending input", async () => {
-    const f = await setup("disconnect"); const keeper = await f.another(); const message = await f.queue(1, "never replay");
-    await f.socket.disconnect(); await f.state("idle", keeper);
-    keeper.send({ type: "submit", id: 20, pane_id: f.pane, text: "barrier", payload: "barrier", typed: true });
-    expect(await keeper.result(20)).toMatchObject({ ok: true }); await f.waitBytes("barrier\r"); expect(f.bytes()).toBe("barrier\r");
-    keeper.send({ type: "pending-action", id: 21, pane_id: f.pane, pending_id: message.id, action: "steer" });
-    expect(await keeper.action(21)).toMatchObject({ ok: false, code: "pending_not_found" });
+  it.each(["claude", "codex"])("delivers a queued %s follow-up once with no browser connected", async (agent) => {
+    const f = await setup(`disconnect-${agent}`, agent);
+    const token = crypto.randomUUID();
+    await f.socket.attach(f.pane, true, token);
+    const held = await f.queue(1, "only on request", "hold");
+    const row = await f.queue(2, "after this turn");
+    expect(row.state).toBe("queued");
+    await f.socket.disconnect();
+    expect(f.bytes()).toBe("");
+    await herdrRpc("pane.report_agent", { pane_id: f.pane, source: "manual", agent, state: "idle" });
+    await f.waitBytes(`${paste(row.text)}\r`);
+    const resumed = await f.another(false);
+    await resumed.attach(f.pane, true, token);
+    await f.removed(row.id, "sent", resumed);
+    await f.removed(held.id, "held", resumed);
+    resumed.send({ type: "submit", id: 3, pane_id: f.pane, text: row.text, payload: paste(row.text), resend_id: row.id });
+    expect(await resumed.result(3)).toMatchObject({ ok: true });
+    expect(f.bytes()).toBe(`${paste(row.text)}\r`);
+  }, 30_000);
+
+  it.each(["after close", "overlapping reload", "observe then interact"])("restores queued follow-ups for withdrawal on reconnect (%s)", async (when) => {
+    const f = await setup("disconnect-withdraw");
+    const token = crypto.randomUUID();
+    await f.socket.attach(f.pane, true, token);
+    const row = await f.queue(1, "withdraw before delivery");
+    const next = await f.queue(2, "keep this one");
+    const resumed = await f.another(false);
+    if (when === "overlapping reload") await resumed.attach(f.pane, true, token);
+    await f.socket.disconnect();
+    const stranger = await f.another(false);
+    await stranger.attach(f.pane, true, crypto.randomUUID());
+    const discard = { type: "pending-action", id: 3, pane_id: f.pane, pending_id: row.id, action: "discard" };
+    stranger.send(discard);
+    expect(await stranger.action(3)).toMatchObject({ ok: false, code: "pending_not_found" });
+    expect(stranger.seen.some(frame => frame.type === "pending-messages" && frame.messages.some((m: PendingMessage) => m.id === row.id))).toBe(false);
+    if (when === "observe then interact") {
+      resumed.send({ type: "role", mode: "observe" });
+      await resumed.wait(frame => frame.type === "role-ack" && frame.mode === "observe");
+      await resumed.attach(f.pane, true, token);
+      expect(resumed.seen.some(frame => frame.type === "pending-messages" && frame.messages.some((m: PendingMessage) => m.id === row.id))).toBe(false);
+      resumed.send({ type: "role", mode: "interact" });
+    } else if (when === "after close") await resumed.attach(f.pane, true, token);
+    await resumed.event(frame => frame.messages.some(m => m.id === row.id && m.state === "queued" && m.request_id === 0));
+    resumed.send({ type: "submit", pane_id: f.pane, id: 1, text: next.text, payload: paste(next.text), resend_id: next.id });
+    expect(await resumed.result(1)).toMatchObject({ ok: false, code: "pending_busy" });
+    expect(f.bytes()).toBe("");
+    resumed.send(discard);
+    expect(await resumed.action(3)).toMatchObject({ ok: true });
+    await f.removed(row.id, "discarded", resumed);
+    await f.state("idle", resumed);
+    await f.removed(next.id, "sent", resumed);
+    await f.waitBytes("\r");
+    expect(f.bytes()).toBe(`${paste(next.text)}\r`);
+  }, 30_000);
+
+  it.each(["still paired", "revoked before idle", "revoked during paste connect"])("rechecks the disconnected phone's access (%s)", async (access) => {
+    const f = await setup("disconnect-paired", "codex");
+    const devices = f.server.context.services.devices;
+    const phone = devices.pair(devices.startPairing().code, "Phone", "drive")!;
+    const socket = new Socket(f.port, "/ws", `${DEVICE_COOKIE}=${phone.token}`);
+    const token = crypto.randomUUID();
+    try {
+      await socket.attach(f.pane, true, token);
+      socket.send({ type: "submit", id: 1, pane_id: f.pane, text: "phone", payload: "phone\r", delivery: "queue" });
+      const row = (await socket.result(1)).pending;
+      expect(row.state).toBe("queued");
+      await socket.disconnect();
+      await f.socket.attach(f.pane, true, token);
+      expect(f.socket.seen.some(frame => frame.type === "pending-messages" && frame.messages.some((m: PendingMessage) => m.id === row.id))).toBe(false);
+      if (access === "revoked before idle") expect(devices.revoke(phone.device.id)).toBe(true);
+      const connect = access === "revoked during paste connect" ? holdConnect("text") : null;
+      try {
+        await f.state("idle");
+        if (connect) {
+          await connect.reached;
+          expect(devices.revoke(phone.device.id)).toBe(true);
+        }
+      } finally { connect?.release(); }
+      if (access === "still paired") await f.waitBytes("\r");
+      f.socket.send({ type: "submit", id: 20, pane_id: f.pane, text: "barrier", payload: "barrier", typed: true });
+      expect(await f.socket.result(20)).toMatchObject({ ok: true });
+      await f.waitBytes("barrier\r");
+      expect(f.bytes()).toBe(access === "still paired" ? `${paste("phone")}\rbarrier\r` : "barrier\r");
+    } finally { socket.close(); }
+  }, 30_000);
+
+  it.each(["session change", "draft"])("holds an offline follow-up after a Claude %s", async (change) => {
+    const f = await setup("disconnect-changed");
+    const token = crypto.randomUUID();
+    await f.socket.attach(f.pane, true, token);
+    const row = await f.queue(1, "for the original session");
+    await f.socket.disconnect();
+    if (change === "session change") changeSession(await nativeRecord(f.pane));
+    else {
+      const rule = "─".repeat(60);
+      await f.showScreen(`${rule}\n❯ existing draft\n${rule}\n  [Haiku 4.5] │ project\n`, "project");
+    }
+    const resumed = await f.another(false);
+    await resumed.attach(f.pane, true, token);
+    await resumed.event(frame => frame.messages.some(m => m.id === row.id && m.state === "queued"));
+    await f.state("idle", resumed);
+    await resumed.event(frame => frame.held?.includes(row.id) === true || frame.messages.some(m => m.id === row.id && m.state === "held"));
+    expect(f.bytes()).toBe("");
   }, 30_000);
 
   it("cancels the committing key when a sender closes after its paste", async () => {

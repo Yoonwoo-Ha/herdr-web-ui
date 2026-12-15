@@ -22,7 +22,7 @@ import { claudeGeneration, localClaude } from "../agents/claude/claude-selection
 import { sessionBinding } from "../../../packages/protocol/live-session.ts";
 import { RECEIPT_RESUME_ID } from "../../../packages/protocol/receipt-resume.ts";
 import { AGENT_NOT_READY, type PendingContextRead, TARGET_CHANGED } from "./pending-dispatch.ts";
-import type { MessageWriter, Asked, FirstMessageOwner, Frame, PI_SESSION_UNKNOWN, PendingItem, PendingLease, PendingOwner, PiTypedReceipt, SubmitReply, createPendingDelivery } from "./pending.ts";
+import type { MessageWriter, Asked, BrowserLease, FirstMessageOwner, Frame, PI_SESSION_UNKNOWN, PendingItem, PendingLease, PendingOwner, PiTypedReceipt, SubmitReply, createPendingDelivery } from "./pending.ts";
 
 /** What pendingFrames reads of the delivery that made it: the same values and functions, handed over once. */
 export type PendingFramesContext = {
@@ -39,6 +39,7 @@ export type PendingFramesContext = {
   commands: Map<string, { hash: string; at: number; fault?: { code: string; message?: string | undefined; } | undefined; pending?: Pick<PendingMessage, "id" | "created_at" | "request_id" | "agent_only" | "state"> | undefined; }>;
   PI_RESUME_LIMIT: number;
   pending: PendingInputs<PendingOwner, PendingLease | null>;
+  hasGrant: (id: string) => boolean;
   elapsed: () => number;
   resumeKey: (client: Client, paneId: string, id?: string) => string | undefined;
   PI_RESUME_MS: number;
@@ -46,7 +47,7 @@ export type PendingFramesContext = {
   submitting: Set<string>;
   requestBook: (client: Client) => PendingRequestBook<SubmitReply>;
   requestFingerprint: (message: Frame<"submit">, agentOnly: boolean) => string;
-  pendingLease: (owner: Client, paneId: string) => PendingLease;
+  pendingLease: (owner: Client, paneId: string) => BrowserLease;
   pendingContext: (owner: Client, paneId: string, lease: PendingLease, identity?: PendingIdentity, pasted?: boolean, agentOnly?: boolean, acceptWaitingCard?: boolean) => Promise<PendingContextRead>;
   pinPiSession: (submitted: ReturnType<typeof submittedPi> | undefined, identity: PendingIdentity, confirmed: boolean) => Promise<typeof PI_SESSION_UNKNOWN | undefined>;
   omoUnpinnedFault: (identity: PendingIdentity) => typeof TARGET_CHANGED | undefined;
@@ -78,7 +79,7 @@ export type PendingFramesContext = {
   LAUNCH_GONE: { code: string; message: string };
 };
 
-export function createPendingFrames({ messageWriter, options, clients, attachments, serialize, authorizeSocket, submitText, queueHeld, cardWaiting, SUBMIT_DEADLINE_MS, commands, PI_RESUME_LIMIT, pending, elapsed, resumeKey, PI_RESUME_MS, completed, submitting, requestBook, requestFingerprint, pendingLease, pendingContext, pinPiSession, omoUnpinnedFault, typedWhileOmpStarted, dispatchPendingText, authorizePending, replayPendingOutcome, draftConfirmations, drainPending, askFirstMessage, pendingRequests, ompWaits, ompStarts, linesTyped, currentIdentity, behindCodexTurn, pushResumed, prunePi, withdrawn, piTyped, discardPiReceipt, bindLaunched, dispatchPending, takenWithPane, FIRST_MESSAGE_OWNER, isClient, agentRuns, TYPED_WHILE_WAITING, LAUNCH_GONE }: PendingFramesContext) {
+export function createPendingFrames({ messageWriter, options, clients, attachments, serialize, authorizeSocket, submitText, queueHeld, cardWaiting, SUBMIT_DEADLINE_MS, commands, PI_RESUME_LIMIT, pending, hasGrant, elapsed, resumeKey, PI_RESUME_MS, completed, submitting, requestBook, requestFingerprint, pendingLease, pendingContext, pinPiSession, omoUnpinnedFault, typedWhileOmpStarted, dispatchPendingText, authorizePending, replayPendingOutcome, draftConfirmations, drainPending, askFirstMessage, pendingRequests, ompWaits, ompStarts, linesTyped, currentIdentity, behindCodexTurn, pushResumed, prunePi, withdrawn, piTyped, discardPiReceipt, bindLaunched, dispatchPending, takenWithPane, FIRST_MESSAGE_OWNER, isClient, agentRuns, TYPED_WHILE_WAITING, LAUNCH_GONE }: PendingFramesContext) {
   const pendingFrames = {
     async submit(client: Client, message: Frame<"submit">): Promise<void> {
       let claim: { key: string; hash: string } | undefined;
@@ -283,7 +284,13 @@ export function createPendingFrames({ messageWriter, options, clients, attachmen
             if (message.pending_target !== undefined) item.message.pending_target = message.pending_target;
             // the lease was last checked before the awaits above (pinPiSession, a send put off): a page that left the pane
             // meanwhile was held by holdPending before this row existed, so it is held now as that would have held it
-            try { authorizePending(client, message.pane_id, lease!); } catch { pending.hold(client, message.pane_id); }
+            try {
+              authorizePending(client, message.pane_id, lease!);
+              if (item.message.state === "queued" && context.agentInFront && context.identity.terminalId
+                && (context.identity.processBirth != null || sessionBinding(context.pane, options.currentLifetime?.()) !== null)) {
+                lease!.accepted = true;
+              }
+            } catch { pending.hold(client, message.pane_id); }
             if (typedDuringStart()) pending.holdQueued(message.pane_id, TYPED_WHILE_WAITING);
             return { ok: true, pending: item.message };
           }).catch((error): SubmitReply => ({ ok: false, ...pendingFault(error, options.herdrFailure) })));
@@ -400,6 +407,7 @@ export function createPendingFrames({ messageWriter, options, clients, attachmen
           // Every check and claim on the receipts runs in the pane's serialized turn, by the original ID: two
           // resends of one copy (any generations) see each other's claim, so the text is typed once.
           const answer = await serialize(pane, async () => {
+            if (hasGrant(id)) return { ok: false, code: "pending_busy", message: "This message is already queued or being sent" };
             const unverified = pending.unverifiedLaunch(id);
             if (unverified) return { ok: false, ...unverified };
             if (options.stateDir) {

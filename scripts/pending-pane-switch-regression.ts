@@ -1,4 +1,4 @@
-/** Connection-owned pending messages survive navigation, but never a lost connection. */
+/** Automatic follow-ups survive navigation and disconnect. Held copies need proof before Send now. */
 import { CLAUDE_RECORDER } from "./claude-recorder.ts";
 import assert from "node:assert/strict";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -74,14 +74,14 @@ try {
   const ready = new Map<string, BrowserSocket>();
   const statuses = new Map<string, string>();
   let admit = true;
-  let routed: WebSocketRoute | undefined;
+  let routed: WebSocketRoute | undefined, bridge: WebSocketRoute | undefined;
   let holdDiscard = false, delayedDiscard: (() => void) | undefined;
   let swallowResend = false, swallowedResend = false;
   // a refused socket is closed before the handler returns: Playwright opens a socket the handler did not connect as
   // soon as it returns, and an open that lands first leaves the page holding a socket that reaches no server
   await page.routeWebSocket(/\/ws(?:\?|$)/, async (socket) => {
     if (!admit) { await socket.close(); return; }
-    const upstream = socket.connectToServer(); routed = socket;
+    const upstream = socket.connectToServer(); routed = socket; bridge = upstream;
     socket.onMessage((data) => {
       const frame = JSON.parse(String(data)) as ClientMessage;
       if (holdDiscard && frame.type === "pending-action" && frame.action === "discard") {
@@ -322,25 +322,77 @@ try {
   await splitRow.waitFor({ state: "detached" });
   assert.equal(bytes(), delivered);
 
-  // A real lost WebSocket is different from component navigation: ownership ends. Only the bridge's
-  // receipt that it holds the message untyped, for this browser, brings the copy back, held for an
-  // explicit Send now; nothing is ever sent without one.
-  // the loss is the page's socket closing: the header still says live through its reconnect grace
-  // (apps/web/src/lib/reconnectGrace.ts, about 5 s in all), which left a loaded runner too little of a 10 s wait.
+  // Close the real socket and refuse retries. The header still says live through its reconnect grace.
   // The newest socket is the page's own: a reloaded document's sockets never report their close.
   const dropConnection = async (): Promise<void> => {
     const live = sockets.at(-1)!;
     assert.equal(live.isClosed(), false, "the page holds a connection to drop");
-    admit = false; await routed!.close();
+    admit = false; await bridge!.close();
     await until(() => live.isClosed(), "the page's connection to the bridge closed");
   };
-  const lostConnection = async (): Promise<void> => {
-    await dropConnection();
+  const reconnect = async (): Promise<void> => {
     admit = true;
     await page.locator(".conn-live").waitFor(); await inputReady(pane);
   };
+  const lostConnection = async (): Promise<void> => {
+    await dropConnection(); await reconnect();
+  };
   const reload = async (): Promise<void> => {
     await page.reload(); await page.locator(".conn-live").waitFor(); await current(pane).waitFor(); await inputReady(pane);
+  };
+  {
+    const pending = await queue("automatic while disconnected");
+    const row = rows().filter({ hasText: pending.text });
+    const sentAt = sent.length, since = received.length;
+    assert.equal(sockets.length, 1, "the original socket is the only connection");
+    await dropConnection();
+    await until(async () => await row.getAttribute("data-state") === "uncertain", "the disconnected browser cannot prove the queue state");
+    assert.equal(await row.locator(".pending-message-send").count(), 0, "the unconfirmed copy cannot be sent again");
+    assert.equal(bytes(), delivered, "the host waits for the end of the turn");
+    await herdrRpc("pane.report_agent", { pane_id: pane, source: "manual", agent: "claude", state: "idle" });
+    delivered += paste(pending.text);
+    await until(() => bytes() === delivered && !server!.context.services.core.holdsPending(pane), "the host finishes delivery before reconnect");
+    assert.equal(await row.getAttribute("data-state"), "uncertain", "the browser still lacks a receipt");
+    await reconnect();
+    await until(() => received.slice(since).some(({ frame }) => frame.type === "pending-messages" && frame.pane_id === pane
+      && frame.removed?.some((item) => item.id === pending.id && item.outcome === "sent" && item.resumed)), "the bridge confirms the exact delivered ID on reconnect");
+    await row.waitFor({ state: "detached" });
+    await report("working"); await report("idle");
+    await noBytes(delivered, "reconnect and a later turn never duplicate the offline delivery");
+    assert.equal(sent.slice(sentAt).some(({ frame }) => frame.type === "pending-action" || frame.type === "submit"), false, "the browser never replays the follow-up");
+  }
+  console.log("PASS the host delivers once while disconnected and the returning browser clears the confirmed copy");
+
+  {
+    await report("working");
+    const pending = await queue("edit after reload");
+    const since = received.length, sentAt = sent.length;
+    await reload();
+    await until(() => received.slice(since).some(({ frame }) => frame.type === "pending-messages" && frame.pane_id === pane
+      && frame.messages.some((item) => item.id === pending.id && item.state === "queued")), "reload recovers the same queued ID");
+    const row = rows().filter({ hasText: pending.text });
+    await until(async () => await row.getAttribute("data-state") === "queued", "the restored row is queued");
+    assert.equal(await row.getByRole("button", { name: /^Send now:/ }).isEnabled(), true);
+    await row.getByRole("button", { name: /^Edit queued message:/ }).click();
+    await row.waitFor({ state: "detached" });
+    await until(async () => await composer().inputValue() === pending.text, "Edit restores the recovered message to the composer");
+    const actions = sent.slice(sentAt).filter(({ frame }) => frame.type === "pending-action" || frame.type === "submit");
+    assert.deepEqual(actions.map(({ frame }) => frame.type === "pending-action" ? [frame.pending_id, frame.action] : frame.type), [[pending.id, "discard"]]);
+    await composer().fill("");
+    await report("idle"); await noBytes(delivered, "the withdrawn follow-up never reaches the agent");
+    await report("working");
+  }
+  console.log("PASS reload restores queued controls and Edit withdraws the original follow-up");
+
+  // Explicit detach makes the bridge hold an automatic row. A user-requested hold would stay
+  // held locally even without a bridge receipt, so it cannot exercise the proof checks below.
+  const forceHold = async (text: string): Promise<PendingMessage> => {
+    const pending = await queue(text);
+    const since = received.length;
+    bridge!.send(JSON.stringify({ type: "detach", pane_id: pane } satisfies ClientMessage));
+    await until(() => received.slice(since).some(({ frame }) => frame.type === "pending-messages" && frame.pane_id === pane
+      && frame.messages.some((item) => item.id === pending.id && item.state === "held" && item.error?.code === "pending_lease_lost")), "detach forces the bridge to hold the queued ID");
+    return pending;
   };
   const heldReceipt = (id: string, since: number): boolean => received.slice(since).some(({ frame }) =>
     frame.type === "pending-messages" && frame.pane_id === pane && frame.held?.includes(id) === true);
@@ -371,24 +423,24 @@ try {
     await report("working");
   };
 
-  const disconnected = await queue("held after a lost connection");
+  const disconnected = await forceHold("held after a lost connection");
   let since = received.length;
   await lostConnection();
   await provenHeld(disconnected, since, "lost connection");
 
-  const reloaded = await queue("held after reload");
+  const reloaded = await forceHold("held after reload");
   since = received.length;
   await reload();
   await provenHeld(reloaded, since, "reload");
 
   // (a) another browser session: its saved copy, but none of this browser's receipts
-  const otherBrowser = await queue("unproven in another browser session");
+  const otherBrowser = await forceHold("unproven in another browser session");
   await page.evaluate(() => localStorage.setItem("ovis:pi-receipt-resume", crypto.randomUUID()));
   await reload();
   await unproven(otherBrowser.text, "another browser session");
 
   // (d) a copy proven held on this page proves nothing to another browser session: the proof is never saved
-  const provenThenMoved = await queue("proven here, unproven in another browser session");
+  const provenThenMoved = await forceHold("proven here, unproven in another browser session");
   await lostConnection();
   await until(async () => await rows().filter({ hasText: provenThenMoved.text }).getAttribute("data-state") === "held", "the copy is proven held on this page first");
   await page.evaluate(() => localStorage.setItem("ovis:pi-receipt-resume", crypto.randomUUID()));
@@ -397,7 +449,7 @@ try {
 
   // (b) past the ten minutes the bridge keeps a held receipt. A witness tab with this browser's resume
   // ID but storage of its own is told the receipt once the bridge kept it: only then does the clock move.
-  const expired = await queue("unproven after the receipt expired");
+  const expired = await forceHold("unproven after the receipt expired");
   const resumeId = await page.evaluate(() => localStorage.getItem("ovis:pi-receipt-resume"));
   assert.ok(resumeId, "this browser has a resume ID");
   const witness = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-US" });
@@ -423,12 +475,11 @@ try {
   try {
     Date.now = () => ambient() + 10 * 60 * 1000 + 1000;
     performance.now = () => running() + 10 * 60 * 1000 + 1000;
-    admit = true;
-    await page.locator(".conn-live").waitFor(); await inputReady(pane);
+    await reconnect();
     await unproven(expired.text, "expired receipt");
   } finally { Date.now = ambient; performance.now = running; }
 
-  const ambiguous = await queue("unproven after an ambiguous send");
+  const ambiguous = await forceHold("unproven after an ambiguous send");
   await lostConnection();
   const ambiguousRow = rows().filter({ hasText: ambiguous.text });
   await until(async () => await ambiguousRow.getAttribute("data-state") === "held", "the ambiguous case starts from a proven held copy");
@@ -439,7 +490,7 @@ try {
   swallowResend = false;
   await unproven(ambiguous.text, "ambiguous send");
 
-  const leftOpen = await queue("held, then the page stays open past its window");
+  const leftOpen = await forceHold("held, then the page stays open past its window");
   since = received.length;
   await lostConnection();
   const openRow = rows().filter({ hasText: leftOpen.text });

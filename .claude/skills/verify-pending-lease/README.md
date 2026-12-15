@@ -1,26 +1,24 @@
 # Verify the pending-message lease
 
-A chat message that waits for the agent (queued for its next turn, held for Send now, or the first
-message of a new workspace) is typed later, by the server, on the sender's behalf. It carries a
-lease: it may be typed only while the connection it waits on is still attached to that pane's
-terminal and may still type. A break types the user's words into a terminal they have left, types
-them twice, or types them into whatever runs there by then.
+When a browser disconnects, the host can still send a follow-up that Ovis already accepted
+for the agent's next turn. The same queue row gets a separate, revocable lease for the original
+target. The old connection loses its authority to type. The host cannot take over a held row,
+a first message, a request awaiting acceptance, or a send already in progress.
 
-The lease is checked at many `await` points, and the events that end it (a detach, a close, a
-switch to watching, the attach restarting) can land between any two of them. Tests cover a few of
-those orders. This check covers every order, in a TLA+ model of the lease, with the TLC model
-checker.
+The lease can change while the host awaits a reply. TLC checks the TLA+ model for every
+ordering of the modeled events, including a disconnect or revocation during a write check.
 
 ## The rules
 
 | Rule | What it says | What a break does |
 | --- | --- | --- |
-| `NoTypingAfterLeaseLoss` | Nothing of a message is pasted or entered after the connection it waits on left the pane, closed, switched to watching or lost the terminal's attach, also when that connection has come back since. For a first message, the attach restarting ends the send under way, not the message's turn: its page may type it at a later try. | The message is typed with nobody there who asked for it. |
+| `AcceptedQueueSurvivesClose` | An accepted automatic follow-up keeps its queue position and gets a host lease when the transport closes. | The message stays held until the sender returns. |
+| `NoTypingAfterLeaseLoss` | Every write needs a valid lease. Leaving the pane, switching to watch mode, losing the attachment, or disconnecting ends the client's lease. Revoking the host lease stops writes even during an automatic send. | A stale send writes into the terminal. |
 | `ConfirmationHonored` | When a connected socket write asks for asynchronous confirmation, it must receive a positive answer before writing. A positive answer does not replace the live synchronous lease check. | A refused request still reaches the terminal. |
 | `FirstMessageOnlyByItsPage` | A first message is typed on its own only through the page that sent the create request, and never once that page has left the pane, closed or switched to watching since the request came, also while the workspace was made and the agent launched. | Another device, or a page that returned, types it unasked. |
 | `TypedAtMostOnce` | A message is pasted once and gets one Enter of its own, whatever fails in between. One that went to the agent as data (Codex's `turn/steer` or `turn/start`) has had both: it is never typed as well, also when no answer to it came. A definitive steer refusal cancels the assumed delivery. Ovis holds the queued followers before it settles the refused message as held. (The keys a Send now presses after that Enter, Codex's Escape, agy's alt+m and Grok's second Enter, are not counted.) | The agent gets the message twice, or a half-typed message is typed again behind itself. |
 | `FirstMessageHeldOncePageLeft` | A first message whose page left is held, not left waiting. | The pane's other queued messages wait behind it for ever. |
-| `LostLeaseStaysHeld` | A queued message whose sender left is held: its row never says it still waits for the agent's turn. | The row looks armed when it is not. |
+| `LostLeaseStaysHeld` | A queued follow-up must still have the sender's authority or a valid handoff to the host. | A revoked message returns to the queue. |
 | `QueueWaitsForToldTurnEnd` | While the queue waits for a turn's end the agent itself tells (a Codex on the server Ovis started: `turn/completed` for the turn `turn/start` answered with, or for one that server says the thread runs), it types nothing on its own: no queued message, and none sent to the queue and typed at once. A Send now is the user's own. | The next message is typed into the turn the one before it started. |
 
 ## Run the check
@@ -69,6 +67,19 @@ differently, say so to the maintainer first.
   sends its message only once the first message is listed. One frame at a time waiting for the
   pane's lane. Attaches, detaches, attach restarts, mode switches
   and retries are not bounded.
+- **Transport close.** `Close` transfers the lease on the existing queued row before the client
+  leaves. `DrainClaim` takes the row's current lease, even if `DrainPick` ran before the close.
+  The host can then send after the last page disconnects. A claim that already took a client
+  lease loses it on close. A first message still depends on its own page.
+- **Revocation.** `RevokeHost` represents device or gate revocation, a lock, or loss of the
+  original target. It holds a waiting row and stops a claimed send at its next guard.
+- **Recovery.** A second connection can represent the same device and browser recovering
+  controls. **Send now** claims the same row with that connection's fresh client lease.
+  If the successor leaves the pane or switches to watch mode, model `RevokeHost` before
+  `Detach` or `Observe`. If it disconnects during an automatic send, model `RevokeHost`
+  before `Close`. A disconnect while the row still waits leaves the host lease intact.
+  The model allows revocation at any step and assumes the host verified the browser and
+  device. Host tests check the match, the events that trigger revocation, and the target identity.
 - **One step.** Code between two `await`s on I/O is one step. A chain of `await`s on values that
   are already settled counts as one step too: no frame, timer or herdr reply runs inside it. A
   herdr write and the synchronous guard asked right before it are one step (`herdrRpc`'s `guard`).
@@ -108,9 +119,10 @@ differently, say so to the maintainer first.
   attach that fails leaves no hold, which is a page that never opened the pane. A chat message
   sent at once that is queued after all behind a starting omp is a queue request (`Submit`) when a
   lease could be taken as its frame came: that lease is the one it keeps.
-- **Not covered.** That a queued message waits for the turn before it to start and finish by the
-  statuses herdr reads (the turn gate, `PendingInputs.apply`: `verify-turn-gate`), and what that
-  gate does once a told turn's end can no longer be told. Whether Codex's server tells the right
+- **Not covered.** The model checks safety and preservation of the row on close. It cannot
+  guarantee that the agent becomes ready or that a drain runs. `verify-turn-gate` covers how
+  `PendingInputs.apply` uses herdr statuses to wait for the previous turn to start and finish,
+  including when the agent can no longer report the end of that turn. Whether Codex's server tells the right
   turn's end (`Connection` in `apps/host/approvals/codex.ts`: its tests). Which agent, process or session a message is typed into. A
   pane that ends or moves, beyond its attachment closing (`holdPendingPane`, `movePendingPane`).
   Discard. A chat message sent at once to a pane that was not ready as its frame came, and is then

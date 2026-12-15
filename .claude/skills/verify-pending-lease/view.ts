@@ -15,7 +15,9 @@ export function state(v: Vars): string {
   const row = (m: "Q" | "F"): string => (v.st[m] === "uncertain" && v.fl[m] ? "being sent, its page gone" : ROW[v.st[m]]);
   if (v.st.Q !== "none") parts.push(`A's message ${row("Q")}`);
   if (v.st.F !== "none") parts.push(`${pageName(v.page)}'s first message ${row("F")}`);
-  if (v.typedAfterLoss) parts.push("typed after its page left");
+  if (v.lease.host && (v.st.Q === "queued" || v.st.Q === "sending")) parts.push("the host can deliver A's message");
+  if (v.dropped) parts.push("the accepted message lost its place or its host lease on disconnect");
+  if (v.typedAfterLoss) parts.push("typed after the lease ended");
   if (v.wroteUnconfirmed) parts.push("typed despite a refused confirmation");
   if (v.firstWithoutPage) parts.push("first message typed without its page");
   if (["asked", "queued"].includes(v.st.F) && !v.pageOk) parts.push("its page has left since it asked");
@@ -44,7 +46,8 @@ export function step(action: string, from: Vars, to: Vars): string | null {
     case "Restart": return "the terminal's attach starts again";
     case "Observe": return `${changed(from.mode, to.mode)} switches to watching only`;
     case "Interact": return `${changed(from.mode, to.mode)} may type again`;
-    case "Close": return `${changed(from.conn, to.conn)} disconnects`;
+    case "Close": return `${changed(from.conn, to.conn)} disconnects${to.lease.host && !from.lease.host ? " and the host takes over the queued message" : ""}`;
+    case "RevokeHost": return "the host loses permission to deliver A's message";
     case "Revoke": return `${changed(from.conn, to.conn)} has its device revoked`;
     case "Submit": return to.req.kind === "queue" ? "page A queues a message" : "page A sends a message to hold";
     case "SendNow": return `${pageName(to.req.c)} presses Send now on ${message(from, to.req.m)}`;
@@ -64,7 +67,7 @@ export function step(action: string, from: Vars, to: Vars): string | null {
     case "TypeNowWaits": return "the agent works again: the message waits";
     case "RefusedForGood": return `the send of ${what} is refused`;
     case "RefusedHoldPane": return `the send of ${what} is refused, and the pane's messages are held`;
-    case "LeaseFailed": return `the send of ${what} stops: its page may no longer type`;
+    case "LeaseFailed": return `the send of ${what} stops because its lease ended`;
     case "BeginConfirmation": return `the connected socket waits for confirmation to write ${what}`;
     case "CancelConfirmation": return `the write of ${what} stops without completing the request`;
     case "Paste": return `${what} is pasted into the terminal`;

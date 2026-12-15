@@ -242,6 +242,17 @@ describe.if(process.platform === "linux")("agy conversation ownership on one for
     expect(f.writes).toEqual(["A:pane.send_text:for-A", "A:pane.send_keys:Enter"]);
   }));
 
+  it.each(["same", "changed"])("delivers offline only to the original Agy conversation (%s)", scenario => withOwner(async f => {
+    const page = f.connect();
+    await f.status("working");
+    await f.delivery.pendingFrames.submit(page, { ...message, pane_id: f.id, delivery: "queue", agent_only: true });
+    f.disconnect(page);
+    expect(f.delivery.pending.list(page, f.id)[0]?.state).toBe("queued");
+    if (scenario === "changed") f.move("B");
+    await f.status("idle");
+    expect(f.writes).toEqual(scenario === "same" ? ["A:pane.send_text:for-A", "A:pane.send_keys:Enter"] : []);
+  }));
+
   it.each(["same", "changed"])("resends a held copy only to its original owner on reconnect (%s)", scenario => withOwner(async f => {
     const resume = crypto.randomUUID();
     const page = f.connect(resume);
@@ -249,9 +260,9 @@ describe.if(process.platform === "linux")("agy conversation ownership on one for
     await f.status("working");
     const original = await selection.agySelection(f.id);
     if (original === null) throw new TypeError("Missing owner before queueing");
-    await f.delivery.pendingFrames.submit(page, { ...frame, delivery: "queue" });
+    await f.delivery.pendingFrames.submit(page, { ...frame, delivery: "hold" });
     const queued = f.delivery.pending.list(page, f.id)[0];
-    if (!queued || queued.state !== "queued") throw new TypeError("Expected a queued message");
+    if (!queued || queued.state !== "held") throw new TypeError("Expected a held message");
     f.disconnect(page);
     const held = f.delivery.pending.get(page, f.id, queued.id);
     expect(held?.identity.agySelection).toBe(original);

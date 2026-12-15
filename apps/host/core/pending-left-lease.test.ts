@@ -16,7 +16,7 @@ const LAUNCHED = 41999;
  */
 function pane() {
   const typed: string[] = [];
-  const now = { status: "working", member: true };
+  const now = { status: "working", member: true, screen: "" };
   let waiting: { reached: () => void; release: Promise<void> } | null = null;
   let starting: { reached: () => void; release: Promise<void> } | null = null;
   spyOn(processStart, "processStartedAtAsync").mockImplementation(async (pid) => {
@@ -25,7 +25,7 @@ function pane() {
     return 1000;
   });
   spyOn(herdr, "paneProcessInfo").mockImplementation(async () => ({ pane_id: "p", shell_pid: 41000, foreground_processes: [{ pid: 41001, name: "codex", argv: ["codex"] }] }) as Awaited<ReturnType<typeof herdr.paneProcessInfo>>);
-  spyOn(herdr, "paneRead").mockImplementation(async () => ({ text: "" }) as Awaited<ReturnType<typeof herdr.paneRead>>);
+  spyOn(herdr, "paneRead").mockImplementation(async () => ({ text: now.screen }) as Awaited<ReturnType<typeof herdr.paneRead>>);
   spyOn(herdr, "paneSendText").mockImplementation(async (_pane, text) => { typed.push(text); });
   spyOn(herdr, "paneSendKeys").mockImplementation(async (_pane, keys) => { typed.push(keys.join(",")); });
   const frames: Array<{ type: string; messages?: Row[] }> = [];
@@ -71,6 +71,21 @@ function pane() {
   const rests = async () => { now.status = "idle"; delivery.pending.status("p", "idle"); delivery.drainPending("p"); await settled(); };
   return { delivery, page: page as never, typed, frames, told, now, settled, hold, holdStart, opens, leaves, rests };
 }
+
+it("waits for a wrapped masked prompt to clear after the last browser disconnects and the terminal resizes", async () => {
+  const d = pane();
+  d.opens();
+  await d.delivery.pendingFrames.submit(d.page, { type: "submit", id: 1, pane_id: "p", text: "next turn", payload: "next turn", delivery: "queue" });
+  d.delivery.closeConnection(d.page);
+  d.leaves();
+  d.now.screen = "Enter passphrase for key\n'/tmp/key':";
+  await d.rests();
+  expect(d.typed).toEqual([]);
+  expect(d.delivery.pending.list(d.page, "p")).toMatchObject([{ state: "queued" }]);
+  d.now.screen = "";
+  await d.rests();
+  expect(d.typed).toEqual(["\u001b[200~next turn\u001b[201~", "Enter"]);
+});
 
 it("holds a queued message whose sender left the pane during its automatic send, also when the agent only put that send off", async () => {
   const d = pane();

@@ -76,8 +76,8 @@ export function createCore({ options, shellAgents, devices, preferences, usage, 
   const { serialize, settleAfterTyping, lastTyped, typedInto, personTyped, inputFrames } = createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight, poke, terminalAttach, terminalAttachKnown, captureLifetime: sessions.captureLifetime, mayType: (client) => mayType(client), authorizeSocket: (client) => authorizeSocket(client) });
 
   const { pending, holdPending, holdPendingPane, movePendingPane, drainPending, pendingFrames, queueFirstMessage, askFirstMessage,
-    attached, closeConnection, reconcilePiDeliveries, reconcileCodexDeliveries } = agents.delivery({
-    clients, attachments, sight, serialize, lastTyped, typedInto, terminalAttach,
+    attached, resumeQueued, closeConnection, stopPending, reconcilePiDeliveries, reconcileCodexDeliveries } = agents.delivery({
+    clients, devices, attachments, sight, serialize, lastTyped, typedInto, terminalAttach,
     authorizeSocket: client => authorizeSocket(client),
     deliverySnapshot: () => status.deliverySnapshot(),
     omo: { sessionOf: paneId => status.omo.sessionOf(paneId) },
@@ -108,7 +108,13 @@ export function createCore({ options, shellAgents, devices, preferences, usage, 
     typingLease: leaseAuthority,
     herdrFailure: options.herdrFailure,
     accountEnabled: options.accountOpensAll,
-    clients, present, stopped: () => stopped, admit, setRole: (client, mode) => { setRole(client, mode); if (mode === "observe") { releaseFit(client); typingLeases.leave(client.data.connectionId); } }, watchable: () => capabilities().attach === "pty-cli", terminalHistory: () => capabilities().attach !== "pty-cli", terminalModes: () => capabilities().attach === "hc", watchPane, unwatchPane, end, holdPending, attachments, clientSnapshot, herdrLifetime: currentHerdrLifetime, browserSnapshot, countVisit, drainOutput,
+    clients, present, stopped: () => stopped, admit,
+    setRole: (client, mode) => {
+      setRole(client, mode);
+      if (mode === "observe") { releaseFit(client); typingLeases.leave(client.data.connectionId); }
+      else for (const paneId of client.data.attached.keys()) resumeQueued(client, paneId);
+    },
+    watchable: () => capabilities().attach === "pty-cli", terminalHistory: () => capabilities().attach !== "pty-cli", terminalModes: () => capabilities().attach === "hc", watchPane, unwatchPane, end, holdPending, attachments, clientSnapshot, herdrLifetime: currentHerdrLifetime, browserSnapshot, countVisit, drainOutput,
     // each frame type by name, with the handler of the module that owns it: anything else on a frame object never
     // becomes a frame a client can send, and a type named twice fails the build instead of replacing a handler
     frames: {
@@ -173,6 +179,7 @@ export function createCore({ options, shellAgents, devices, preferences, usage, 
     },
     stop(beforeTerminals: () => void): Promise<void> | undefined {
       stopped = true;
+      stopPending();
       stopConversationDeltas();
       conversations.stop();
       promptWatch.stop();

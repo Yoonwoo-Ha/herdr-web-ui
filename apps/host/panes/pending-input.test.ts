@@ -434,6 +434,44 @@ describe("bridge pending input", () => {
     expect(f.queue.next("p1")).toBeNull();
   });
 
+  it("retains accepted follow-ups across a long disconnect and delivers one per turn in order", () => {
+    const { queue, enqueue, advance } = fixture();
+    queue.status("p1", "working");
+    const first = enqueue(1), second = enqueue(2);
+    const stopped = enqueue(3);
+    queue.close("a", item => item !== stopped);
+    queue.hold("a", "p1");
+    queue.close("a");
+    expect(stopped.message.state).toBe("held");
+    advance(600_000);
+    expect(queue.list("a", "p1").map(row => row.text)).toEqual([first.message.text, second.message.text]);
+    expect(queue.next("p1")).toBeNull();
+    queue.status("p1", "idle");
+    expect(queue.next("p1")).toBe(first);
+    expect(queue.claim(first, true)).toBe(true);
+    queue.committing(first);
+    queue.settle(first);
+    queue.status("p1", "idle");
+    expect(queue.next("p1")).toBeNull();
+    queue.status("p1", "working");
+    queue.status("p1", "idle");
+    expect(queue.next("p1")).toBe(second);
+    queue.holdPane("p1", { code: "pane_not_found", message: "Gone" });
+    expect(queue.next("p1")).toBeNull();
+  });
+
+  it("keeps recovered rows separate from a new connection's request numbers", () => {
+    const { queue, enqueue } = fixture();
+    const original = enqueue(1);
+    queue.close("a", () => true);
+    queue.resume("b", "p1", item => item === original);
+    expect(queue.list("a", "p1")).toEqual([]);
+    expect(queue.list("b", "p1")).toMatchObject([{ id: original.message.id, request_id: 0, state: "queued" }]);
+    const fresh = enqueue(1, "b", "p1", "different request");
+    expect(fresh.message.id).not.toBe(original.message.id);
+    expect(queue.list("b", "p1").map(row => row.text)).toEqual(["message 1", "different request"]);
+  });
+
   it("marks loss during input uncertain and never retries an ambiguous commit", () => {
     const f = fixture(); const first = f.enqueue(1); const second = f.enqueue(2);
     f.queue.status("p1", "working"); f.queue.claim(first, false); f.queue.close("a");

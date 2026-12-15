@@ -66,8 +66,9 @@ export class Socket {
   async connection(): Promise<string> { return (await this.wait((frame) => frame.type === "snapshot")).connection; }
   async attach(pane: string, chat = false, receiptResumeId?: string) {
     await this.wait((frame) => frame.type === "snapshot");
+    const from = this.seen.length;
     this.send({ type: "attach", pane_id: pane, cols: 100, rows: 30, ...(chat ? { keep_size: true } : {}), ...(receiptResumeId ? { receipt_resume_id: receiptResumeId } : {}) });
-    await this.wait((frame) => frame.type === "input-ready" && frame.pane_id === pane && frame.ready !== false);
+    await this.wait((frame) => frame.type === "input-ready" && frame.pane_id === pane && frame.ready !== false, from);
   }
   close() { this.ws.close(); }
   async disconnect() { await new Promise<void>((resolve) => { this.ws.addEventListener("close", () => resolve(), { once: true }); this.close(); }); }
@@ -240,8 +241,8 @@ process.stdin.setRawMode(true);process.stdin.resume();process.stdout.write("\\x1
         await Bun.sleep(25);
       }
     };
-    const queue = async (id: number, text: string): Promise<PendingMessage> => {
-      socket.send({ type: "submit", id, pane_id: pane, text, payload: "unused\r", delivery: "queue" });
+    const queue = async (id: number, text: string, delivery: "queue" | "hold" = "queue"): Promise<PendingMessage> => {
+      socket.send({ type: "submit", id, pane_id: pane, text, payload: "unused\r", delivery });
       const answer = await socket.result(id); expect(answer.ok, JSON.stringify(answer)).toBe(true); expect(answer.pending?.request_id).toBe(id); return answer.pending;
     };
     const removed = (id: string, outcome = "sent", reader = socket) => reader.wait((frame) => frame.type === "pending-messages" && frame.pane_id === pane

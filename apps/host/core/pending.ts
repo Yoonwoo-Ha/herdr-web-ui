@@ -1,25 +1,23 @@
 /**
  * Messages a connection sends to wait for the agent: queued for its next turn, or held for the
- * sender's Send now. Each carries a lease on the pane's terminal and on the sender's authority,
- * checked again before every write, so a message is typed only into the attach it was sent from
- * while that connection may still type. A turn's end sends the pane's next message; losing the
- * lease holds it for the sender to review instead of sending it.
+ * sender's Send now. On transport loss a fully accepted automatic follow-up can keep its own grant
+ * for the same agent. Its sender's attachment and all other input leases still end. Every write
+ * checks the grant, the terminal and the agent again.
  *
  * A create request's first message (POST /api/workspace/create and /api/tab/create `first_message`)
  * is listed by the bridge (FIRST_MESSAGE_OWNER), so every connection attached to the pane sees it among
  * its pending messages and may discard or send it now; one pane holds one. It is typed on its own only
  * through the page connection that sent the request (`first_message_connection`), while that connection
  * has the pane attached, with the same checks as its own queued messages. Once that connection closes
- * or leaves the pane before it went, or when the request named none, it is held: nothing the user typed
- * goes automatically after a disconnect, another device attaching later never types it on its own, and
- * the pane's other messages are not left behind it. It is bound to the agent the launch brought up: the
+ * or leaves the pane before it went, or when the request named none, it is held. A later attachment
+ * never sends it by itself, and the pane's other messages can proceed. It is bound to the launched agent:
  * process and session in front when it is queued, and what herdr says of that agent at each event of the
  * pane after, so another session or process of the same kind gets none.
  */
 import { type CodexServers } from "../approvals/codex-servers.ts";
 import { closeMention } from "../agents/common/command-driver.ts";
 import { agySelection } from "../panes/agy-selection.ts";
-import { AGENT_PICKER_MESSAGE, CLAUDE_DIALOG_POLL_MS, CLAUDE_DIALOG_WAIT_MS, claudeDialogClosed, type createSubmitText, modelSwitchText, OMP_REPORT_POLL_MS, OMP_STARTUP_MS, ompStartingUntil, pendingFault, pendingIdentity, pendingText } from "./composer.ts";
+import { AGENT_PICKER_MESSAGE, CLAUDE_DIALOG_POLL_MS, CLAUDE_DIALOG_WAIT_MS, claudeDialogClosed, type createSubmitText, maskedPrompt, modelSwitchText, OMP_REPORT_POLL_MS, OMP_STARTUP_MS, ompStartingUntil, pendingFault, pendingIdentity, pendingText } from "./composer.ts";
 import { type Client, connectionOf, send } from "./connections.ts";
 import { ATTACH_HELD_MESSAGE } from "./terminal-process.ts";
 import type { AttachmentView, TerminalSighting } from "./terminals.ts";
@@ -35,7 +33,6 @@ import { heldCandidate } from "../panes/command-sends.ts";
 import { agentPickerWaits, registry } from "../dialogs/registry.ts";
 import { claudeAskPending } from "../dialogs/claude.ts";
 import { codexOwnScreenOpen } from "../dialogs/codex.ts";
-import { secretPrompt } from "../../../packages/protocol/secret-prompt.ts";
 import { PendingInputs, samePendingIdentity, sameProcessBirth, type FirstMessageAsk, type PendingIdentity, type PendingRecord } from "../panes/pending-input.ts";
 import { processStartedAtAsync } from "../platform/process-start.ts";
 import { agentProcessInFront } from "../panes/agent-process.ts";
@@ -52,10 +49,18 @@ import type { OmoStatus } from "../agents/common/line-status.ts";
 import { heldOmoProcess, omoForegroundSession, type OmoForegroundSession } from "../agents/omo/omo.ts";
 import { AGENT_NOT_READY, CodexOwnScreenRefusal, createPendingTextDispatch, type PendingContextRead, TARGET_CHANGED } from "./pending-dispatch.ts";
 import { createPendingFrames } from "./pending-frames.ts";
+import type { DeviceStore } from "../services/access/devices.ts";
 
 export type Frame<T extends ClientMessage["type"]> = Extract<ClientMessage, { type: T }>;
 
-export type PendingLease = { sighting: TerminalSighting; authority: object; current?: (() => boolean) | undefined };
+type DeliveryChecks = {
+  current: (() => boolean) | undefined;
+  cols: () => number | undefined;
+  windows?: boolean | undefined;
+  receiptKey: string | undefined;
+};
+export type BrowserLease = DeliveryChecks & { sighting: TerminalSighting; authority: object; accepted?: true };
+export type PendingLease = BrowserLease | (DeliveryChecks & { row: PendingItem; source: Client });
 export type FirstMessageOwner = { readonly firstMessages: true };
 export const FIRST_MESSAGE_OWNER: FirstMessageOwner = { firstMessages: true };
 export type PendingOwner = Client | FirstMessageOwner;
@@ -106,6 +111,7 @@ export type PiTypedReceipt = { owner: Client; resumeKey?: string | undefined; me
 const FIRST_MESSAGE_RETRY_CODES = new Set(["input_not_ready", "pending_lease_lost", "disconnected", "read_only"]);
 const FIRST_MESSAGE_UNVERIFIED = { code: "first_message_unverified", message: "Ovis could not verify that Codex is still running on the remote machine. Check the terminal, then use Edit to send this message from the composer." };
 const FIRST_MESSAGE_UNATTENDED = { code: "first_message_unattended", message: "The page that sent this first message is gone; send it now or discard it" };
+const GRANT_LOST = { code: "pending_lease_lost", message: "The sender no longer has permission to type here" };
 /**
  * An agent runs where herdr names one and its own program is in front (#511): herdr can keep naming an agent that
  * has exited, and a shell, the pane's own or one started since, is no agent for a message whose `> quote` lines it
@@ -132,10 +138,11 @@ const LAUNCH_GONE = { code: "first_message_launch_ended", message: "The agent st
 const TYPED_WHILE_WAITING = { code: "typed_while_waiting", message: "Something was typed in this terminal while omp was starting. Check its input line there, then send this message" };
 const FIRST_MESSAGE_RECEIPTS = 8;
 
-export function createPendingDelivery({ options, clients, attachments, sight, serialize, lastTyped, typedInto = () => 0, captureLifetime, submitText, authorizeSocket, clientSnapshot, omo, queueHeld = () => false, cardWaiting = () => false, SUBMIT_DEADLINE_MS, SUBMIT_DELAY_MS, TYPED_SETTLE_MS }: {
+export function createPendingDelivery({ options, clients, devices, attachments, sight, serialize, lastTyped, typedInto = () => 0, captureLifetime, submitText, authorizeSocket, clientSnapshot, omo, queueHeld = () => false, cardWaiting = () => false, SUBMIT_DEADLINE_MS, SUBMIT_DELAY_MS, TYPED_SETTLE_MS }: {
   options: { pendingStartTimeoutMs?: number; piReceiptLimit?: number; submitDeadlineMs?: number; submitDelayMs?: number; ompReportPollMs?: number; ompStartupMs?: number; claudeDialogPollMs?: number; openCodeStateDir?: string; codexHome?: string;
     currentLifetime?: () => string | undefined; codexServers?: Pick<CodexServers, "steerTarget">; stateDir?: string; herdrFailure?: HerdrFailureView };
   clients: Set<Client>;
+  devices?: Pick<DeviceStore, "canDrive" | "gated" | "onRevoke" | "endWithGate">;
   attachments: ReadonlyMap<string, AttachmentView>;
   sight: (client: Client, paneId: string) => TerminalSighting;
   serialize: <T>(paneId: string, task: () => T | Promise<T>) => Promise<T>;
@@ -153,6 +160,16 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
   TYPED_SETTLE_MS: number;
 }) {
   const pendingAuthorities = new WeakMap<Client, Map<string, object>>();
+  const grants = new Map<string, () => void>();
+  let stopped = false;
+  function releaseGrant(id: string): void {
+    grants.get(id)?.();
+    grants.delete(id);
+  }
+  function stopPending(): void {
+    stopped = true;
+    for (const id of grants.keys()) releaseGrant(id);
+  }
   const firstReceipts = new Map<string, Array<{ id: string; outcome: "sent" | "discarded" | "consumed" | "dismissed" }>>();
   /** the connections that could type into the pane now: attached, allowed to type, and with a ready lease */
   const typists = (paneId: string): Client[] => [...clients].filter((client) => {
@@ -162,6 +179,8 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
   });
   const pending = new PendingInputs<PendingOwner, PendingLease | null>((owner, paneId, messages, removed) => {
     if (isClient(owner)) {
+      for (const message of messages) if (message.state === "held" || message.state === "uncertain") releaseGrant(message.id);
+      for (const entry of removed ?? []) releaseGrant(entry.id);
       send(owner, { type: "pending-messages", pane_id: paneId, messages, ...(removed ? { removed } : {}) });
       keepReceipts(owner, paneId, messages, removed);
       return;
@@ -385,13 +404,13 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
     return undefined;
   }
   const recordPiTyped = (owner: Client, paneId: string, requestId: number, text: string, identity: PendingIdentity, anchor: PiDeliveryAnchor | null | undefined,
-    reservation?: PiReceiptReservation<Client> | null, template = false): void => {
-    if (anchor === undefined || !clients.has(owner) || connectionOf(owner).closing) return;
+    reservation?: PiReceiptReservation<Client> | null, template = false, receiptKey?: string): void => {
+    if (anchor === undefined || (!livePiOwner(owner) && !receiptKey)) return;
     if (anchor === null) piCapacity.release(reservation);
     else if (!piCapacity.retain(owner, reservation)) return;
     prunePi();
     const receipt: PiTypedReceipt = {
-      owner, resumeKey: resumeKey(owner, paneId), identity: { ...identity }, anchor,
+      owner, resumeKey: receiptKey ?? resumeKey(owner, paneId), identity: { ...identity }, anchor,
       // Pi expands pasted tabs and trims its record, including closeMention's space (#2454).
       match: piRecordText(text), template,
       message: { id: `pi:${crypto.randomUUID()}`, request_id: requestId, text, state: "uncertain", created_at: new Date().toISOString(),
@@ -402,6 +421,9 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
     if (anchor !== null) piSlots.add(receipt);
     const items = piTyped.get(paneId) ?? [];
     items.push(receipt); piTyped.set(paneId, items);
+    if (!livePiOwner(owner)) {
+      for (const next of clients) if (livePiOwner(next) && resumeKey(next, paneId) === receiptKey && resumePi(next, paneId)) break;
+    }
     publishPi(paneId);
     void reconcilePiDeliveries(paneId);
   };
@@ -488,14 +510,15 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
     return true;
   };
 
-  function pendingLease(owner: Client, paneId: string): PendingLease {
+  function pendingLease(owner: Client, paneId: string): BrowserLease {
     const sighting = sight(owner, paneId);
     if (!sighting.facts().attached) throw new HerdrError("input_not_ready", "The pane is not attached and ready");
     let authorities = pendingAuthorities.get(owner);
     if (!authorities) { authorities = new Map(); pendingAuthorities.set(owner, authorities); }
     let authority = authorities.get(paneId);
     if (!authority) { authority = {}; authorities.set(paneId, authority); }
-    const lease = { sighting, authority, current: captureLifetime?.() };
+    const lease = { sighting, authority, current: captureLifetime?.(), receiptKey: resumeKey(owner, paneId),
+      cols: () => sighting.facts().cols, windows: sighting.windows };
     authorizePending(owner, paneId, lease);
     return lease;
   }
@@ -586,13 +609,27 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
       publishPi(to);
     }
   }
-  function authorizePending(owner: Client, paneId: string, lease: PendingLease): void {
-    authorizeSocket(owner);
-    if (!clients.has(owner) || connectionOf(owner).closing) throw new HerdrError("disconnected", "The pending message's connection closed");
+  function authorizeAttachment(owner: Client, paneId: string, lease: BrowserLease): void {
     if (lease.current?.() === false || pendingAuthorities.get(owner)?.get(paneId) !== lease.authority) throw new HerdrError("pending_lease_lost", "The pending message's authority changed; review it before sending again");
     const facts = lease.sighting.facts();
     if (facts.currentHeld) throw new HerdrError("attach_held", ATTACH_HELD_MESSAGE);
     if (!typingGuards.pendingLease(facts)) throw new HerdrError("input_not_ready", "The pending message's pane connection changed");
+  }
+  function authorizePending(owner: Client, paneId: string, lease: PendingLease): void {
+    authorizeSocket(owner);
+    if ("row" in lease) {
+      const { row, source } = lease;
+      authorizeSocket(source);
+      if (stopped || !grants.has(row.message.id) || row.lease !== lease || !row.inFlight || row.message.state !== "sending"
+        || pending.get(row.owner, paneId, row.message.id) !== row || lease.current?.() === false
+        || (source.data.deviceId && devices && !devices.canDrive(source.data.deviceId)) || (source.data.open && devices?.gated)) {
+        throw new HerdrError("pending_lease_lost", "The pending message's authority changed; review it before sending again");
+      }
+      if (attachments.get(paneId)?.held) throw new HerdrError("attach_held", ATTACH_HELD_MESSAGE);
+      return;
+    }
+    if (!clients.has(owner) || connectionOf(owner).closing) throw new HerdrError("disconnected", "The pending message's connection closed");
+    authorizeAttachment(owner, paneId, lease);
   }
   // The roster can still name the last agent. Never let a Pi visible in the foreground group use that writer.
   async function readForeground(paneId: string, agent: string | null) {
@@ -713,7 +750,8 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
         // there, a shell, another program or one not known, is no agent
         const now = await currentIdentity(paneId, pid ?? null);
         livePane = now.pane;
-        if (needsMatch && (pid == null || now.identity.processPid !== pid || now.identity.agent !== pinned?.agent || !now.recognized)) {
+        if (needsMatch && (pid == null || now.identity.processPid !== pid || !now.recognized
+          || !samePendingIdentity(pinned, now.identity) || (pinned.session !== null && now.identity.session === null))) {
           throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
         }
         if (pid == null || now.identity.processPid !== pid || !agentRuns(now.identity, now.recognized)) throw new HerdrError(AGENT_NOT_READY.code, AGENT_NOT_READY.message);
@@ -780,7 +818,7 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
       await stillInFront(paneId, pinned.processPid, pinned, false, pane);
     }
     const screen = (await paneRead({ paneId, source: "detection", format: "text" })).text;
-    if (secretPrompt(screen, cols) !== null) {
+    if (maskedPrompt(screen, cols)) {
       throw new HerdrError("agent_blocked", "The terminal is waiting for masked input; answer it with the secret-input form first");
     }
     const own = pinned?.agent === "codex" ? codexScreenRefusal(screen, parseInteractivePrompt("codex", screen, null, true, [], null), "unknown") : null;
@@ -817,10 +855,10 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
       current = { ...current, omoSession: null, omoSessionHeld: undefined };
     }
     const lost = unknown();
-    const lostPi = identity?.agent === "pi" && identity.session !== null && current.session === null;
+    const lostSession = (identity?.agent === "pi" || "row" in lease) && identity?.session != null && current.session === null;
     const omoMismatch = identity !== undefined && omoRequiresLivePin(identity.agent)
       && (!hasVerifiedOmoPin(identity) || !hasVerifiedOmoPin(current) || identity.omoSession !== current.omoSession);
-    if (identity && (!samePendingIdentity(identity, current) || lost || lostPi || omoMismatch || (identity.requireProgram && !recognized))) {
+    if (identity && (!samePendingIdentity(identity, current) || lost || lostSession || omoMismatch || (identity.requireProgram && !recognized))) {
       throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
     }
     if (identity) {
@@ -835,7 +873,7 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
     // the live screen, not the viewport: a pane scrolled into its history still draws its next
     // menu or password prompt at the bottom (apps/host/panes/prompt.ts liveScreen)
     const screen = (await paneRead({ paneId, source: "detection", format: "text" })).text;
-    if (secretPrompt(screen, lease.sighting.facts().cols) !== null) {
+    if (maskedPrompt(screen, lease.cols())) {
       throw new HerdrError("agent_blocked", "The terminal is waiting for masked input; answer it with the secret-input form first");
     }
     const collapsed = current.agent === "codex" && codexQuestionsCollapsed(screen);
@@ -908,7 +946,8 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
     const retry = automatic && retryable && !unattended;
     // a connection's message that lost its lease on its way (PendingInputs.hold marked it) and was then only put off is held
     // with that reason: queued again, its row would say it still waits for the agent's turn
-    const left = retry && isClient(item.owner) && item.message.state === "uncertain" ? item.message.error : undefined;
+    const left = retry && isClient(item.owner) && item.message.state === "uncertain" ? item.message.error
+      : retry && item.lease && "row" in item.lease && !grants.has(item.message.id) ? GRANT_LOST : undefined;
     const fault = reply.ok ? undefined : left ?? (unattended && retryable ? FIRST_MESSAGE_UNATTENDED : { code: reply.code!, message: reply.message! });
     // a paste left in the input line (#511) is uncertain like a delivery not confirmed: the pane's queue stops behind it, and
     // only the user copies or discards it
@@ -1258,9 +1297,46 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
       || (item.identity.processBirth != null && identity.processBirth != null
         && Math.abs(identity.processBirth - item.identity.processBirth) > (process.platform === "darwin" ? 1000 : 0));
   }
+  function canMonitorAccess({ data }: Client): boolean {
+    if (data.bridge || data.managedReceipts || data.recheckMs !== undefined) return false;
+    return devices !== undefined || (!data.deviceId && !data.open);
+  }
+  function watchGrant(client: Client, revoke: () => void): () => void {
+    const device = client.data.deviceId ? devices?.onRevoke(client.data.deviceId, revoke) : undefined;
+    const gate = client.data.open ? devices?.endWithGate(revoke) : undefined;
+    const lock = client.data.untilLock?.(revoke);
+    return () => { device?.(); gate?.(); lock?.(); };
+  }
+  function continueQueued(client: Client, item: PendingItem): boolean {
+    const { lease, paneId, message } = item;
+    if (stopped || !lease || pending.resending(message.id)) return false;
+    if ("row" in lease) return grants.has(message.id);
+    if (!lease.accepted || !canMonitorAccess(client)) return false;
+    try { authorizeAttachment(client, paneId, lease); } catch { return false; }
+    // A native terminal can resize the pane after the browser disconnects.
+    const grant: PendingLease = { row: item, source: client, current: lease.current, receiptKey: lease.receiptKey,
+      cols: () => undefined };
+    item.lease = grant;
+    item.identity.requireProgram = true;
+    const release = watchGrant(client, () => {
+      if (item.lease !== grant) return;
+      releaseGrant(message.id);
+      pending.holdItem(item, GRANT_LOST);
+    });
+    if (message.state !== "queued") { release(); return false; }
+    grants.set(message.id, release);
+    return true;
+  }
+  function resumeQueued(client: Client, paneId: string): void {
+    const key = resumeKey(client, paneId);
+    if (!key || !grants.size || !present(client)) return;
+    try {
+      authorizeSocket(client);
+      if (!sight(client, paneId).facts().origin) return;
+    } catch { return; }
+    pending.resume(client, paneId, ({ lease, message }) => grants.has(message.id) && lease?.receiptKey === key);
+  }
   function closeConnection(client: Client): void {
-    // Keep bounded presentation-only receipts across transient loss, not input authority.
-    // Revocation/read-only transitions do not retain a resumable presentation.
     let resumable = true;
     try { authorizeSocket(client); } catch { resumable = false; }
     if (!resumable) {
@@ -1272,7 +1348,16 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
         if (at >= 0) completed.splice(at, 1);
       }
     }
-    pending.close(client);
+    const kept = new Set<string>();
+    pending.close(client, (item) => {
+      if (!resumable || !continueQueued(client, item)) return false;
+      kept.add(item.paneId);
+      return true;
+    });
+    pendingAuthorities.delete(client);
+    for (const paneId of kept) {
+      for (const successor of clients) if (successor !== client) resumeQueued(successor, paneId);
+    }
     holdRequested(client);
     requested.delete(client);
     for (const [paneId, items] of piTyped) {
@@ -1342,7 +1427,11 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
     try { authorizeSocket(owner); } catch { resumable = false; }
     const key = resumable ? resumeKey(owner, paneId) : undefined;
     const keys = receiptKeys.get(owner) ?? new Map<string, string>();
-    if (key) for (const message of messages) if (!keys.has(message.id)) keys.set(message.id, key);
+    if (key) for (const message of messages) if (!keys.has(message.id)) {
+      const lease = pending.get(owner, paneId, message.id)?.lease;
+      const original = lease ? lease.receiptKey : key;
+      if (original) keys.set(message.id, original);
+    }
     for (const message of messages) {
       const kept = resumable ? keys.get(message.id) : undefined;
       if (!kept) continue;
@@ -1376,6 +1465,7 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
   }
   function attached(client: Client, paneId: string): void {
     prunePi();
+    resumeQueued(client, paneId);
     resumePi(client, paneId);
     const messages = [...pending.list(FIRST_MESSAGE_OWNER, paneId), ...piMessages(paneId, client)];
     const removed = firstReceipts.get(paneId) ?? [];
@@ -1393,7 +1483,7 @@ export function createPendingDelivery({ options, clients, attachments, sight, se
     return true;
   }
 
-  const pendingFrames = createPendingFrames({ messageWriter, options, clients, attachments, serialize, authorizeSocket, submitText, queueHeld, cardWaiting, SUBMIT_DEADLINE_MS, commands, PI_RESUME_LIMIT, pending, elapsed, resumeKey, PI_RESUME_MS, completed, submitting, requestBook, requestFingerprint, pendingLease, pendingContext, pinPiSession, omoUnpinnedFault, typedWhileOmpStarted, dispatchPendingText, authorizePending, replayPendingOutcome, draftConfirmations, drainPending, askFirstMessage, pendingRequests, ompWaits, ompStarts, linesTyped, currentIdentity, behindCodexTurn, pushResumed, prunePi, withdrawn, piTyped, discardPiReceipt, bindLaunched, dispatchPending, takenWithPane, FIRST_MESSAGE_OWNER, isClient, agentRuns, TYPED_WHILE_WAITING, LAUNCH_GONE });
+  const pendingFrames = createPendingFrames({ messageWriter, options, clients, attachments, serialize, authorizeSocket, submitText, queueHeld, cardWaiting, SUBMIT_DEADLINE_MS, commands, PI_RESUME_LIMIT, pending, hasGrant: id => grants.has(id), elapsed, resumeKey, PI_RESUME_MS, completed, submitting, requestBook, requestFingerprint, pendingLease, pendingContext, pinPiSession, omoUnpinnedFault, typedWhileOmpStarted, dispatchPendingText, authorizePending, replayPendingOutcome, draftConfirmations, drainPending, askFirstMessage, pendingRequests, ompWaits, ompStarts, linesTyped, currentIdentity, behindCodexTurn, pushResumed, prunePi, withdrawn, piTyped, discardPiReceipt, bindLaunched, dispatchPending, takenWithPane, FIRST_MESSAGE_OWNER, isClient, agentRuns, TYPED_WHILE_WAITING, LAUNCH_GONE });
 
-  return { pending, holdPending, holdPendingPane, movePendingPane, drainPending, pendingFrames, queueFirstMessage, askFirstMessage, attached, closeConnection, reconcilePiDeliveries, reconcileCodexDeliveries };
+  return { pending, holdPending, holdPendingPane, movePendingPane, drainPending, pendingFrames, queueFirstMessage, askFirstMessage, attached, resumeQueued, closeConnection, stopPending, reconcilePiDeliveries, reconcileCodexDeliveries };
 }

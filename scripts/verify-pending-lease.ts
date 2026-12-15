@@ -14,7 +14,7 @@ import { repo } from "./source-scan.ts";
 export const PENDING_LEASE_PINS_PATH = ".claude/skills/verify-pending-lease/pins.json";
 
 const PENDING_INPUT_LEASE_MEMBERS = new Set([
-  "finish", "enqueue", "next", "claim", "settle", "discard", "hold", "holdItem", "rehold", "holdPane", "move", "close",
+  "finish", "enqueue", "resume", "resending", "expire", "next", "claim", "settle", "discard", "hold", "holdItem", "rehold", "holdPane", "move", "close",
   // the wait for a turn's end the agent itself tells (the model's turnWait), and what a queue request asks before it is typed at once
   "awaitTurn", "turnOver", "waiting",
 ]);
@@ -59,14 +59,15 @@ const CODEX_WRITE_METHODS = new Set(["steer", "startTurn"]);
  */
 const PENDING_DELIVERY_CALLS: { pattern: RegExp; wholeDecls: ReadonlySet<string> } = {
   wholeDecls: new Set([
-    "FIRST_MESSAGE_RETRY_CODES", "pendingLease", "authorizePending", "holdPending",
+    "FIRST_MESSAGE_RETRY_CODES", "pendingLease", "authorizeAttachment", "authorizePending", "holdPending",
+    "canMonitorAccess", "watchGrant", "continueQueued", "resumeQueued", "releaseGrant", "stopPending",
     "holdPendingPane", "holdRequested", "closeConnection", "askFirstMessage", "queueFirstMessage",
     // the typing guard dispatchPendingText hands herdr, and the refusal that holds the pane (RefusedHoldPane)
     "allowed", "unannounced",
     // the queue going behind a turn Codex's own server tells the end of (SentAsTurn, DataBusy, TurnOver)
     "behindCodexTurn",
   ]),
-  pattern: /\b(?:pendingAuthorities|pendingLease|authorizePending|authorizeSocket|holdPending|holdPendingPane|holdRequested|closeConnection|askFirstMessage|queueFirstMessage|typists|paneSendText|paneSendKeys|sendText|sendKeys|promptAgent|typeWithSkills|freeClaudeBox|refusedFirstWrite|behindCodexTurn|createPendingTextDispatch|createPendingFrames|target\.send|nativeText\.send|pending\.(?:enqueue|next|claim|settle|discard|hold|holdItem|rehold|holdPane|move|close|awaitTurn|turnOver|waiting)|item\.lease|way\.(?:at|left)|arrived)\b/,
+  pattern: /\b(?:pendingAuthorities|pendingLease|lease!\.accepted|grants|hasGrant|authorizePending|authorizeSocket|holdPending|holdPendingPane|holdRequested|closeConnection|askFirstMessage|queueFirstMessage|typists|paneSendText|paneSendKeys|sendText|sendKeys|promptAgent|typeWithSkills|freeClaudeBox|refusedFirstWrite|behindCodexTurn|createPendingTextDispatch|createPendingFrames|target\.send|nativeText\.send|pending\.(?:enqueue|next|claim|settle|discard|hold|holdItem|rehold|holdPane|move|close|awaitTurn|turnOver|waiting)|item\.lease|way\.(?:at|left)|arrived)\b/,
 };
 
 export const CALLER_PATTERNS: ReadonlyArray<{ file: string; pattern: RegExp; wholeDecls?: ReadonlySet<string> }> = [
@@ -87,7 +88,7 @@ export const CALLER_PATTERNS: ReadonlyArray<{ file: string; pattern: RegExp; who
   },
   {
     file: "apps/host/core/server-core.ts",
-    pattern: /\b(?:createTerminalRegistry|agents\.delivery|createPendingDelivery|createConnections|createInputLane|holdPending|holdPendingPane|closeConnection|detachClaimed|dropClaims|authorizeSocket|mayType)\b/,
+    pattern: /\b(?:createTerminalRegistry|agents\.delivery|createPendingDelivery|createConnections|createInputLane|holdPending|holdPendingPane|closeConnection|resumeQueued|stopPending|detachClaimed|dropClaims|authorizeSocket|mayType)\b/,
   },
   {
     // the delivery the server builds (delivery) and a new pane's first message, asked before the pane exists (open)

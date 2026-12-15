@@ -179,7 +179,7 @@ async function uiDesktopPage(s: UiSetup) {
     const painted = new Set<string>();
     const paneFrames: Array<{ type: "attach" | "detach" | "pty-data"; pane_id: string }> = [];
     const sockets: import("playwright-core").WebSocket[] = [];
-    const inputs: Array<{ type: "input" | "submit"; pane_id: string; text: string; delivery?: "immediate" | "queue"; stop?: true }> = [];
+    const inputs: Array<{ type: "input" | "submit"; pane_id: string; text: string; delivery?: "immediate" | "queue" | "hold"; stop?: true }> = [];
     const pendingActions: Array<{ pane_id: string; pending_id: string; action: string }> = [];
     const inputStates = new Map<string, { ready: boolean; at: number; socket: import("playwright-core").WebSocket }>();
     const pendingReady = (pane: string) => until(() => {
