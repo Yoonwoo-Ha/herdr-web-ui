@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { FoldVertical, Hand, Keyboard, MessageSquareText, Paperclip, Vibrate } from "lucide-react";
+import { CornerDownLeft, FoldVertical, Hand, Keyboard, MessageSquareText, Paperclip, Vibrate } from "lucide-react";
 
 import { KEY_BAR_LAYOUT_ITEMS, keyBarFloats, keyBarItemId, keyBarItemLabel, keyBarLayoutOf, type KeyBarItem, type KeyBarLayout } from "../lib/keyBar.ts";
 import { editKeyBar, keyBarEditRefusal, type KeyBarEdit } from "../lib/keyBarEdit.ts";
@@ -28,8 +28,8 @@ function PhonePreview({ keyboard, bar }: { keyboard: boolean; bar: "keys" | "fol
 
 
 /** a layout on a tiny phone: a terminal, the bar as the phone draws it (Lean floats as one rounded row, the others
- *  sit flat and run off the edge where they scroll, the keyboard key pinned at the end), and the keyboard under it */
-function LayoutPreview({ items, floating }: { items: readonly KeyBarItem[]; floating: boolean }) {
+ *  sit flat and run off the edge where they scroll, the keyboard key pinned at the start and a trailing Send pinned at the end), and the keyboard under it */
+function LayoutPreview({ items, floating, trailingSend }: { items: readonly KeyBarItem[]; floating: boolean; trailingSend: boolean }) {
   // the row slides like the phone's: a finger scrolls it natively, a mouse drags it
   const drag = useRef<{ x: number; left: number } | null>(null);
   const onPointerDown = (event: ReactPointerEvent<HTMLSpanElement>): void => {
@@ -42,6 +42,10 @@ function LayoutPreview({ items, floating }: { items: readonly KeyBarItem[]; floa
   };
   const stop = (): void => { drag.current = null; };
   const capClass = `key-bar-mock-cap inline-flex flex-none items-center justify-center min-w-[2.4em] h-[2.2em] px-1 border text-text font-mono text-xs leading-none [&_svg]:w-[1.1em] [&_svg]:h-[1.1em] ${floating ? "border-transparent rounded-pill bg-hover" : "border-border rounded-xs"}`;
+  const iconCapClass = `key-bar-mock-cap inline-flex flex-none items-center justify-center w-[2.2em] h-[2.2em] border text-text font-mono text-xs leading-none [&_svg]:w-[1.1em] [&_svg]:h-[1.1em] ${floating ? "border-transparent rounded-pill bg-hover" : "border-border rounded-xs"}`;
+  const sendCapClass = "key-bar-mock-cap inline-flex flex-none items-center justify-center w-[2.2em] h-[2.2em] text-xs leading-none";
+  const sendFaceClass = "inline-flex items-center justify-center w-[1.7em] h-[1.7em] rounded-pill bg-primary text-primary-text [&_svg]:w-[0.95em] [&_svg]:h-[0.95em]";
+  const rowItems = trailingSend ? items.filter((item) => !(item.type === "control" && item.control === "send")) : items;
   return (
     <span className="key-bar-mock flex flex-col gap-[var(--space-1-5)] w-full max-w-[22.5rem] pt-2 px-2 pb-0 border border-border border-b-0 rounded-t-lg bg-elevated overflow-hidden" data-floating={floating ? "" : undefined} aria-hidden="true">
       <span className="key-bar-mock-screen flex flex-col gap-1 py-1 px-[var(--space-half)]">
@@ -50,13 +54,17 @@ function LayoutPreview({ items, floating }: { items: readonly KeyBarItem[]; floa
         <span className="key-bar-mock-line h-1 w-[60%] rounded-[var(--hairline)] bg-hover" />
       </span>
       <span className={`key-bar-mock-bar flex items-center gap-[var(--space-half)] bg-panel ${floating ? "mx-0 p-[var(--space-half)] border border-border rounded-pill" : "-mx-2 py-1 px-2 border-t border-border"}`}>
+        <span className={iconCapClass}><Keyboard /></span>
         <span className="key-bar-mock-row flex flex-auto gap-[var(--space-half)] min-w-0 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden cursor-grab select-none" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={stop} onPointerCancel={stop}>
-          {items.map((item) => {
+          {rowItems.map((item) => {
+            if (item.type === "control" && item.control === "send") {
+              return <span className={sendCapClass} key={keyBarItemId(item)}><span className={sendFaceClass}><CornerDownLeft /></span></span>;
+            }
             const Icon = item.type === "panel" ? PANEL_ICON[item.panel] : item.type === "control" ? CONTROL_ICON[item.control] : null;
             return <span className={capClass} key={keyBarItemId(item)}>{Icon === null ? keyBarItemLabel(item) : <Icon />}</span>;
           })}
         </span>
-        <span className={capClass}><Keyboard /></span>
+        {trailingSend && <span className={sendCapClass}><span className={sendFaceClass}><CornerDownLeft /></span></span>}
       </span>
       <span className="key-bar-mock-keyboard h-[calc(3*var(--space-6))] -mx-2" style={{ background: MOCK_KEYBOARD_BG }} />
     </span>
@@ -119,11 +127,19 @@ export function KeyBarLayoutPreview() {
   const { settings } = useSettings();
   const current = keyBarLayoutOf(settings.keyBarItems);
   const items = current === "custom" ? settings.keyBarItems : KEY_BAR_LAYOUT_ITEMS[current];
-  // Attach files shows on the bar only while its setting is on and typing goes straight in (PaneTerminal.tsx)
-  const shown = settings.terminalAttachButton && settings.terminalInputMode !== "line" ? items : items.filter((item) => !(item.type === "control" && item.control === "attach"));
+  const direct = settings.terminalInputMode !== "line";
+  const last = items.at(-1);
+  const trailingSend = direct && last?.type === "control" && last.control === "send";
+  // Attach files shows on the bar only while its setting is on and typing goes straight in; Send hides while the input line has its own (PaneTerminal.tsx)
+  const shown = items.filter((item) => {
+    if (item.type !== "control") return true;
+    if (item.control === "attach") return settings.terminalAttachButton && direct;
+    if (item.control === "send") return direct;
+    return true;
+  });
   return (
     <div className="key-bar-preview flex justify-center pt-2 px-3 pb-3">
-      <LayoutPreview items={shown} floating={keyBarFloats(settings.keyBarItems, settings.keyBarCustomStyle)} />
+      <LayoutPreview items={shown} floating={keyBarFloats(settings.keyBarItems, settings.keyBarCustomStyle)} trailingSend={trailingSend} />
     </div>
   );
 }

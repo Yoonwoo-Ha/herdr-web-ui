@@ -150,11 +150,22 @@ describe("the key bar editor", () => {
     expect(floats()).toBe(false);
   });
 
-  it("says why the keyboard key stays where it is, and changes nothing", async () => {
+  it("says why the pinned keyboard key stays where it is, and lets Send be moved, removed and added back", async () => {
     await open();
     await press(barKey("keyboard"));
-    expect(status()).toBe("The mic and the keyboard key stay at the right end.");
+    expect(status()).toBe("The keyboard key stays at the left end.");
     expect(saved()).toEqual(DEFAULT_KEY_BAR_ITEMS);
+
+    const SEND: KeyBarItem = { type: "control", control: "send" };
+    await press(barKey("send"));
+    expect(status()).toBe(`Send · ${DEFAULT_KEY_BAR_ITEMS.length}/${DEFAULT_KEY_BAR_ITEMS.length}`);
+    await press(tool("Move Send left"));
+    expect(saved().at(-2)).toEqual(SEND);
+    await press(tool("Remove Send"));
+    expect(saved()).not.toContainEqual(SEND);
+    expect(page.container.querySelector(".key-bar-editor-phone [data-key='send']")).toBeNull();
+    await press(chip("Send"));
+    expect(saved().at(-1)).toEqual(SEND);
   });
 
   it("shows no Input line switch a bar does not hold, the input line on or not, until it is added from the palette", async () => {
@@ -189,17 +200,18 @@ describe("the key bar editor", () => {
     expect(saved()).not.toContainEqual(ATTACH);
     await press(chip("Attach files"));
     expect(saved().at(-1)).toEqual(ATTACH);
+    const SEND: KeyBarItem = { type: "control", control: "send" };
     await press(barKey("direct"));
     await press(tool("Move Input line left"));
-    // the bar then ends History, Input line, Paste, Attach files: the switch steps before History
-    expect(saved().slice(-4)).toEqual([DIRECT, { type: "panel", panel: "history" }, PASTE, ATTACH]);
+    // the bar then ends History, Input line, Send, Paste, Attach files: the switch steps before Send
+    expect(saved().slice(-5)).toEqual([{ type: "panel", panel: "history" }, DIRECT, SEND, PASTE, ATTACH]);
     expect(barKey("paste").getAttribute("aria-label")).toBe("Paste");
   });
 
-  it("draws Paste and Attach files on a desktop too, where they can be arranged, but no keyboard key", async () => {
+  it("draws Paste, Attach files and Send on a desktop too, where they can be arranged, but no keyboard key", async () => {
     await open({ touch: false });
     expect([...page.container.querySelectorAll<HTMLElement>(".key-bar-editor-phone .key-bar button")].map((button) => button.dataset["key"]))
-      .toEqual(["Control", "Escape", "Tab", "panel:arrows", "panel:replies", "panel:history", "paste", "attach"]);
+      .toEqual(["Control", "Escape", "Tab", "panel:arrows", "panel:replies", "panel:history", "paste", "attach", "send"]);
   });
 
   it("types nothing and opens no panel when a key of the bar is pressed: the press picks the key", async () => {

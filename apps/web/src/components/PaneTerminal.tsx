@@ -1009,6 +1009,7 @@ export function PaneTerminal({
         modifiers={modifiers} lockedModifiers={lockedModifiers} onToggleModifier={toggleModifier} items={settings.keyBarItems}
         {...(coarse ? { directTyping, onToggleDirect: () => { commitComposing(); toggleDirect(); }, directDisabled: lineComposing || viewOnly, onPaste: pasteFromBar, pasteDisabled: linePasting || viewOnly,
           onToggleKeyboard: toggleKeyboard, keyboardOwner, keyboardDisabled: !connected || !inputReady || held || ended || viewOnly, keyboardRefused: composing || lineComposing || linePasting } : {})}
+        {...(coarse && directTyping ? { onSend: () => pressKey({ type: "key", key: "Enter" }, false) } : {})}
         {...(coarse && directTyping && settings.terminalAttachButton ? { onAttach: attachTarget } : {})}
         replies={quickReplyButtons(settings)} onReply={sendReply} history={sentLines} onRecall={putInLine} onClearHistory={() => clearSentHistory(machineId)} onText={typeText}
         haptics={coarse && settings.keyBarHaptics} floating={floatingBar} active={active} onPanelTop={setPanelTop}

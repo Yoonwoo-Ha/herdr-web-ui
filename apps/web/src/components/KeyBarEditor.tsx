@@ -180,7 +180,10 @@ export function KeyBarEditor({ children }: { children?: ReactNode }) {
   const pickedIndex = picked === null ? -1 : items.findIndex((item) => keyBarItemId(item) === picked);
   const pickedItem = pickedIndex < 0 ? null : items[pickedIndex]!;
 
-  const notes = { pinned: t("The mic and the keyboard key stay at the right end.") };
+  const notes = {
+    pinnedStart: t("The keyboard key stays at the left end."),
+    pinnedEnd: t("The mic stays at the right end."),
+  };
   // What the listeners below call, as of the last commit. None of it holds the bar: each reads the
   // bar as it is when called (`own`), since React gives a moved key its focus back before any effect
   // of the commit that moved it has run.
@@ -297,7 +300,8 @@ export function KeyBarEditor({ children }: { children?: ReactNode }) {
         barItem.key.focus();
         setPicked(keyBarItemId(barItem.item));
         setNote(null);
-      } else if (target.closest(".key-bar-pinned") !== null) setNote(live.current.notes.pinned);
+      } else if (target.closest(".key-bar-pinned-start") !== null) setNote(live.current.notes.pinnedStart);
+      else if (target.closest(".key-bar-pinned-end, .key-bar-pinned") !== null) setNote(live.current.notes.pinnedEnd);
     };
     const onFocus = (event: FocusEvent): void => {
       // a long press focuses the key it lifts: that key is being carried, not picked
@@ -382,7 +386,7 @@ export function KeyBarEditor({ children }: { children?: ReactNode }) {
             {drag?.onBar && <span className="key-bar-editor-drop absolute inset-0 flex items-center justify-center gap-2 bg-elevated text-text-dim font-ui text-sm [&_svg]:w-[var(--icon-size)] [&_svg]:h-[var(--icon-size)] data-[active]:[background:linear-gradient(var(--danger-tint),var(--danger-tint)),var(--bg-panel)] data-[active]:text-danger-text" data-active={drag.off || undefined}><Trash2 aria-hidden="true" />{t("Drop here to take it off the bar")}</span>}
           </div>
           <KeyBar items={items} modifiers={NO_STICKY_MODIFIERS} onKey={nothing} onToggleModifier={nothing} onText={nothing}
-            directTyping={direct} onToggleDirect={nothing} onPaste={nothing} onAttach={noAttach} {...(touch ? { onToggleKeyboard: nothing } : {})}
+            directTyping={direct} onToggleDirect={nothing} onPaste={nothing} onAttach={noAttach} onSend={nothing} pinTrailingSend={false} {...(touch ? { onToggleKeyboard: nothing } : {})}
             floating={floating}
             mic={touch && direct && wantsVoiceInput(settings.voiceInput, "terminal", false) ? <span className="key-bar-mic"><span className="voice-mic-wrap relative flex flex-auto"><button type="button" className={`voice-mic relative inline-flex items-center justify-center w-full p-0 border bg-panel text-text cursor-pointer touch-manipulation [&_svg]:w-[var(--icon-size)] [&_svg]:h-[var(--icon-size)] ${floating ? "h-[var(--touch-target)] border-transparent rounded-pill" : "min-w-[var(--touch-target)] h-[var(--key-h)] border-border rounded-sm"}`} aria-label={t("Microphone")}><Mic aria-hidden="true" /></button></span></span> : undefined} />
           <p id={hintId} hidden>{t("Arrow keys choose a key, Shift with an arrow moves it, and Delete takes it off the bar.")}</p>

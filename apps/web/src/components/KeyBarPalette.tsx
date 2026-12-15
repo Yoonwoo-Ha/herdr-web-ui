@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardPaste, History, Move, Paperclip, Plus, TextCursorInput, TextQuote, X, type LucideIcon } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardPaste, CornerDownLeft, History, Move, Paperclip, Plus, TextCursorInput, TextQuote, X, type LucideIcon } from "lucide-react";
 
 import { keyBarItemId, keyBarItemLabel, type KeyBarControl, type KeyBarItem, type KeyBarPanel } from "../lib/keyBar.ts";
 import { KEY_PALETTE_BASIC, KEY_PALETTE_FUNCTION } from "../lib/keyBarEdit.ts";
@@ -9,13 +9,13 @@ import { KeyBarNewKey } from "./KeyBarNewKey.tsx";
 
 export const PANEL_ICON: Record<KeyBarPanel, LucideIcon> = { arrows: Move, replies: TextQuote, history: History };
 /** the glyphs KeyBar draws on a touch screen's own buttons */
-export const CONTROL_ICON: Record<KeyBarControl, LucideIcon> = { direct: TextCursorInput, paste: ClipboardPaste, attach: Paperclip };
+export const CONTROL_ICON: Record<KeyBarControl, LucideIcon> = { direct: TextCursorInput, paste: ClipboardPaste, attach: Paperclip, send: CornerDownLeft };
 const ARROW_ICON: Record<string, LucideIcon> = { ArrowUp: ChevronUp, ArrowDown: ChevronDown, ArrowLeft: ChevronLeft, ArrowRight: ChevronRight };
 
 /** a key's name as it is spoken: a panel by what it opens, a button by what it does, a plain key as the bar names it */
 export function keyBarKeyName(item: KeyBarItem, t: ReturnType<typeof useT>): string {
   if (item.type === "panel") return item.panel === "arrows" ? t("Arrow pad") : item.panel === "replies" ? t("Quick replies") : t("History");
-  if (item.type === "control") return item.control === "direct" ? t("Input line") : item.control === "paste" ? t("Paste") : t("Attach files");
+  if (item.type === "control") return item.control === "direct" ? t("Input line") : item.control === "paste" ? t("Paste") : item.control === "attach" ? t("Attach files") : t("Send");
   if (item.type !== "key" || item.modifiers !== undefined || item.label !== undefined) return keyBarItemLabel(item);
   const spoken = ARROWS.find((arrow) => arrow.key === item.key)?.label ?? KEY_SPOKEN_NAMES.find((named) => named.key === item.key)?.label;
   return spoken === undefined ? keyBarItemLabel(item) : t(spoken);

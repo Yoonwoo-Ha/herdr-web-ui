@@ -57,6 +57,7 @@ const BASE: Record<string, string> = {
   "View only": "表示のみ",
   "Not pasted: the file's path holds a line break, which the terminal would take as Enter.": "貼り付けていません: ファイルのパスに改行があり、ターミナルが Enter として受け取ります。",
   "Attach files": "ファイルを添付",
+  "Send": "送信",
   "Sign out": "サインアウト",
 
   "Account": "アカウント",

@@ -49,8 +49,12 @@ export interface KeyBarProps {
   haptics?: boolean;
   /** the Lean layout's bar, or a Custom bar drawn in its style: a rounded row floating over the keyboard */
   floating?: boolean;
-  /** the mic, pinned beside the keyboard control at the right end; absent where dictation is off */
+  /** the mic, pinned beside the Send key at the right end; absent where dictation is off */
   mic?: ReactNode;
+  /** sends Enter while typing goes straight to the terminal; absent while the input line has its own Send */
+  onSend?: () => void;
+  /** when true (default), a Send key placed at the end of `items` pins to the right end outside the scroller; the editor sets this false so Send can be picked and dragged inside the row */
+  pinTrailingSend?: boolean;
   /** the pane is the one in front: a panel of a pane switched away from closes, so it cannot send there */
   active?: boolean;
   /** the top of the panel open over the bar (the arrow pad, Quick replies, History), null with none: the grid keeps its cursor's row above it */
@@ -177,6 +181,7 @@ function Key({ dataKey, label, pressed, latch, expanded, floating = false, class
   const cancelPointer = (event: PointerEvent<HTMLButtonElement>): void => {
     if (pointerRef.current.id === event.pointerId) cancelHold();
   };
+  const sendKey = dataKey === "send";
   const armedLit = pressed && !(floating && dataKey === "keyboard");
   return (
     <button
@@ -185,8 +190,12 @@ function Key({ dataKey, label, pressed, latch, expanded, floating = false, class
       className={cn(
         KEY_BASE_CLASS,
         floating
-          ? "h-[var(--touch-target)] py-0 rounded-pill [&:not(.is-picked):not(.is-armed):not(:active)]:border-transparent [&:not(.is-picked):not(.is-armed):not(:active)]:bg-panel [&:active:not([aria-disabled=true])]:bg-accent-tint"
-          : "[&:active:not([aria-disabled=true])]:bg-elevated",
+          ? sendKey
+            ? "group/send h-[var(--touch-target)] py-0 rounded-pill [&:not(.is-picked)]:border-transparent [&:not(.is-picked)]:bg-transparent [&:active:not(:disabled)]:border-transparent [&:active:not(:disabled)]:bg-transparent"
+            : "h-[var(--touch-target)] py-0 rounded-pill [&:not(.is-picked):not(.is-armed):not(:active)]:border-transparent [&:not(.is-picked):not(.is-armed):not(:active)]:bg-panel [&:active:not([aria-disabled=true])]:bg-accent-tint"
+          : sendKey
+            ? "group/send [&:not(.is-picked)]:border-transparent [&:not(.is-picked)]:bg-transparent hover-fine:[&:hover:not(.is-picked)]:bg-transparent [&:active:not(:disabled)]:border-transparent [&:active:not(:disabled)]:bg-transparent"
+            : "[&:active:not([aria-disabled=true])]:bg-elevated",
         dataKey === "paste" && !floating && "mx-[var(--space-1)]",
         pressed && "is-armed",
         armedLit && KEY_ARMED_BASE_CLASS,
@@ -418,7 +427,7 @@ function KeyPanel({ bar, anchorKey, label, className, dock, onTop, onClose, chil
  * them. Hence role="group", not toolbar: a toolbar promises arrow-key navigation between items,
  * which these skip.
  */
-export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onToggleModifier, items, directTyping, onToggleDirect, directDisabled, onPaste, pasteDisabled, onToggleKeyboard, keyboardOwner = "", keyboardDisabled, keyboardRefused, onAttach, disabled, holdScope, replies = [], onReply, history = [], onRecall, onClearHistory, onText, haptics = false, floating = false, mic, active = true, onPanelTop }: KeyBarProps) {
+export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onToggleModifier, items, directTyping, onToggleDirect, directDisabled, onPaste, pasteDisabled, onToggleKeyboard, keyboardOwner = "", keyboardDisabled, keyboardRefused, onAttach, disabled, holdScope, replies = [], onReply, history = [], onRecall, onClearHistory, onText, haptics = false, floating = false, mic, onSend, pinTrailingSend = true, active = true, onPanelTop }: KeyBarProps) {
   const t = useT();
   const [panel, setPanel] = useState<KeyBarPanel | null>(null);
   const closePanel = useCallback(() => setPanel(null), []);
@@ -450,7 +459,11 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
   const hasDirectToggle = onToggleDirect !== undefined;
   const hasPaste = onPaste !== undefined;
   const hasKeyboardToggle = onToggleKeyboard !== undefined;
+  const hasSend = onSend !== undefined;
   const hasAttach = onAttach !== undefined;
+  const lastItem = items.at(-1);
+  const trailingSendPinned = pinTrailingSend && hasSend && lastItem?.type === "control" && lastItem.control === "send";
+  const rowItems = trailingSendPinned ? items.slice(0, -1) : items;
   const picker = useRef<HTMLInputElement | null>(null);
   const attachTo = useRef<((files: File[]) => void) | null>(null);
   useLayoutEffect(() => {
@@ -458,7 +471,7 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
     const row = rowRef.current;
     if (!bar || !row) return;
     let frame = 0;
-    // the row scrolls under a finger; the pinned mic and keyboard control beside it never do
+    // the row scrolls under a finger; the pinned keyboard control, mic and Send key beside it never do
     const measure = (): void => {
       frame = 0;
       const hidden = row.scrollWidth - row.clientWidth;
@@ -479,7 +492,7 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
       row.removeEventListener("scroll", schedule);
       observer.disconnect();
     };
-  }, [items, hasDirectToggle, hasPaste, hasKeyboardToggle, hasAttach, floating]);
+  }, [items, hasDirectToggle, hasPaste, hasKeyboardToggle, hasSend, pinTrailingSend, hasAttach, floating]);
   const spokenKey = (item: KeyBarKeyItem): string => {
     const spoken = ARROWS.find((candidate) => candidate.key === item.key)?.label ?? KEY_SPOKEN_NAMES.find((candidate) => candidate.key === item.key)?.label;
     return spoken === undefined ? keyBarItemLabel({ type: "key", key: item.key }) : t(spoken);
@@ -535,6 +548,13 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
       onPress={(repeat) => onKey(item, repeat)} onHoldEnd={item.modifiers === undefined ? onKeyHoldEnd : undefined} repeatable={isRepeatableKeyBarItem(item)} holdScope={holdScope}>
       {face}
     </Key>;
+  const renderSend = (extraClass?: string) => onSend && (
+    <Key key={keyBarItemId({ type: "control", control: "send" })} disabled={disabled} command holdsKeyboard floating={floating} className={cn(extraClass, "key-bar-send")} dataKey="send" label={t("Send")} onPress={() => onSend()}>
+      <span className="key-bar-send-face inline-flex items-center justify-center w-[var(--space-8)] h-[var(--space-8)] rounded-pill bg-primary text-primary-text transition-colors duration-[var(--dur-fast)] ease-out motion-reduce:transition-none hover-fine:group-hover/send:group-enabled/send:bg-primary-hover group-active/send:group-enabled/send:bg-primary-hover group-disabled/send:bg-hover group-disabled/send:text-text-dim [&_svg]:w-[var(--space-4)] [&_svg]:h-[var(--space-4)]">
+        <CornerDownLeft aria-hidden="true" />
+      </span>
+    </Key>
+  );
   // a touch screen's own buttons, each where the bar puts it; Paste is a tap, never a hold (a repeat would read the clipboard again)
   const renderControl = (control: KeyBarControl) => {
     const id = keyBarItemId({ type: "control", control });
@@ -548,6 +568,7 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
         <ClipboardPaste aria-hidden="true" />
       </Key>
     );
+    if (control === "send") return renderSend(rowKeyClass);
     return onAttach && (
       <Key key={id} disabled={disabled} command floating={floating} className={rowKeyClass} dataKey="attach" label={t("Attach files")} onPress={() => {
         attachTo.current = onAttach();
@@ -563,15 +584,16 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
     : item.type === "steps" ? renderSteps(item)
     : item.type === "text" ? renderText(item)
     : renderKey(item);
-  // pinned at the right end, outside the row that scrolls: always one thumb away, and the mic's
-  // recording pill above it is never clipped by a scroller
-  const pinned = (mic || onToggleKeyboard) && <div className={cn("key-bar-pinned flex flex-none items-center", floating ? "gap-[var(--space-half)] [&_.key-bar-mic]:flex-none [&_.key-bar-mic]:w-[var(--touch-target)]" : "gap-[var(--space-1)]")}>
+  // keyboard control pinned at the left end; mic (and Send while it is the bar's last key) pinned at
+  // the right end, outside the row that scrolls: always one thumb away, and the mic's recording pill is never clipped
+  const pinnedStart = onToggleKeyboard && <div className={cn("key-bar-pinned key-bar-pinned-start flex flex-none items-center", floating ? "gap-[var(--space-half)]" : "gap-[var(--space-1)]")}>
+    <Key disabled={keyboardDisabled} refused={keyboardRefused} command floating={floating} className={pinnedKeyClass} dataKey="keyboard" label={t(keyboard.direction === "hide" ? "Hide keyboard" : "Show keyboard")} pressed={keyboard.direction === "hide"} onPress={onToggleKeyboard}>
+      {keyboard.direction === "hide" ? <KeyboardOff aria-hidden="true" /> : <Keyboard aria-hidden="true" />}
+    </Key>
+  </div>;
+  const pinnedEnd = (mic || trailingSendPinned) && <div className={cn("key-bar-pinned key-bar-pinned-end flex flex-none items-center", floating ? "gap-[var(--space-half)] [&_.key-bar-mic]:flex-none [&_.key-bar-mic]:w-[var(--touch-target)]" : "gap-[var(--space-1)]")}>
     {mic}
-    {onToggleKeyboard && (
-      <Key disabled={keyboardDisabled} refused={keyboardRefused} command floating={floating} className={pinnedKeyClass} dataKey="keyboard" label={t(keyboard.direction === "hide" ? "Hide keyboard" : "Show keyboard")} pressed={keyboard.direction === "hide"} onPress={onToggleKeyboard}>
-        {keyboard.direction === "hide" ? <KeyboardOff aria-hidden="true" /> : <Keyboard aria-hidden="true" />}
-      </Key>
-    )}
+    {trailingSendPinned && renderSend(pinnedKeyClass)}
   </div>;
   const bar = barRef.current;
   return (
@@ -614,10 +636,11 @@ export function KeyBar({ onKey, onKeyHoldEnd, modifiers, lockedModifiers, onTogg
             </Key>}
           </>}
       </KeyPanel>}
+      {pinnedStart}
       <div className={cn(KEY_ROW_BASE_CLASS, floating ? "gap-[var(--space-half)]" : "gap-[var(--space-1)]")} ref={rowRef}>
-        {items.map(renderItem)}
+        {rowItems.map(renderItem)}
       </div>
-      {pinned}
+      {pinnedEnd}
       {onAttach && <input ref={picker} type="file" multiple hidden onChange={(event) => {
         const picked = Array.from(event.currentTarget.files ?? []);
         event.currentTarget.value = "";

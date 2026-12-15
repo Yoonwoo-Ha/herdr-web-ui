@@ -15,14 +15,14 @@ import { keyBarItemId, type KeyBarItem } from "../apps/web/src/lib/keyBar.ts";
 const repo = join(import.meta.dir, "..");
 const evidence = process.env.UI_EVIDENCE_DIR;
 const SETTINGS_KEY = "ovis:settings";
-// a bar from before the Input line switch and Paste were its keys has them first, its keys follow, and the keyboard
-// control is pinned after the row (Attach files shows only once its setting is on)
-const withControls = (keys: readonly string[]): string[] => ["direct", "paste", ...keys, "keyboard"];
+// a bar from before the Input line switch and Paste were its keys has them first, its keys follow, with the keyboard
+// control pinned at the start (Attach files shows only once its setting is on)
+const withControls = (keys: readonly string[]): string[] => ["keyboard", "direct", "paste", ...keys];
 const MIGRATED_ITEMS = ["Escape", "Tab", "BackTab", "Control", "Alt", "Shift", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "ctrl-c", "ctrl-d", "ctrl-z", "pipe", "tilde", "slash"];
 const MIGRATED_KEYS = withControls(MIGRATED_ITEMS);
-// Restore defaults brings Lean, Paste last; Lean and Basic have no Input line switch while typing goes straight in
-const DEFAULT_KEY_BAR_KEYS = ["Control", "Escape", "Tab", "panel:arrows", "panel:replies", "panel:history", "paste", "keyboard"];
-const BASIC_KEY_BAR_KEYS = withControls(["Escape", "Tab", "ctrl-c", "Control", "Alt", "Shift", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "panel:history"]).slice(1);
+// Restore defaults brings Lean, Paste and Send last (Send pinned right); Lean and Basic have no Input line switch while typing goes straight in
+const DEFAULT_KEY_BAR_KEYS = ["keyboard", "Control", "Escape", "Tab", "panel:arrows", "panel:replies", "panel:history", "paste", "send"];
+const BASIC_KEY_BAR_KEYS = ["keyboard", "paste", "Escape", "Tab", "ctrl-c", "Control", "Alt", "Shift", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "panel:history", "send"];
 
 interface InputFrame { type: "input" | "keys"; pane_id: string; text?: string; keys?: string[] }
 const framesOf = (page: Page): Promise<InputFrame[]> => page.evaluate(() => (window as unknown as { keyBarFrames: InputFrame[] }).keyBarFrames);
@@ -194,8 +194,8 @@ async function checkDragging(page: Page): Promise<void> {
     if (evidence) await page.screenshot({ path: join(evidence, "key-bar-drag-after-phone.png") });
     await closeSettings(page, dialog);
     const terminalOrder = await keysOf(page);
-    // let go at the row's left edge, the key lands before the Input line switch and Paste too
-    assert.deepEqual(terminalOrder, [MIGRATED_ITEMS.at(-1)!, ...withControls(MIGRATED_ITEMS.slice(0, -1))]);
+    // let go at the row's left edge, the key lands before the Input line switch and Paste too (still after the pinned keyboard control)
+    assert.deepEqual(terminalOrder, ["keyboard", MIGRATED_ITEMS.at(-1)!, "direct", "paste", ...MIGRATED_ITEMS.slice(0, -1)]);
     await page.reload();
     await ready(page);
     assert.deepEqual(await keysOf(page), terminalOrder, "the dragged order persists through reload");
@@ -230,9 +230,9 @@ async function checkDragging(page: Page): Promise<void> {
     await touch("touchEnd");
     await putDown();
     assert.equal(await saves(), 0, "releasing in the original slot does not save");
-    // held by its edge and let go there, beside a wider and a narrower neighbour: still its own slot (Tab, between
-    // Esc and ⇧Tab, is the last key wholly clear of the pinned keyboard control)
+    // held by its edge and let go there, beside a wider and a narrower neighbour: still its own slot
     for (const index of [1, 2]) {
+      await barKey(index).evaluate((node) => node.scrollIntoView({ inline: "center", block: "nearest" }));
       const held = await barKey(index).boundingBox();
       assert.ok(held);
       for (const x of [held.x + 3, held.x + held.width - 3]) {
@@ -242,6 +242,7 @@ async function checkDragging(page: Page): Promise<void> {
         await putDown();
       }
     }
+    await row().evaluate((node) => { node.scrollLeft = 0; });
     assert.equal(await saves(), 0, "a key held by its edge and let go where it was does not move");
     // Escape puts a palette key back, and the mouse's release on that same key adds nothing
     const f6 = dialog.locator('[data-palette-key][aria-label="F6"]');
@@ -259,7 +260,9 @@ async function checkDragging(page: Page): Promise<void> {
     assert.equal(await saves(), 0, "a drag put back with Escape saves nothing");
     await dialog.locator(".key-bar-editor-palette").evaluate((node) => { node.scrollTop = 0; });
 
-    const swipe = await center(barKey(3));
+    const rowRect = await row().boundingBox();
+    assert.ok(rowRect);
+    const swipe = { x: rowRect.x + rowRect.width - 16, y: rowRect.y + rowRect.height / 2 };
     await touch("touchStart", swipe);
     await slide(swipe, { x: swipe.x - 160, y: swipe.y });
     await touch("touchEnd");
@@ -276,7 +279,7 @@ async function checkDragging(page: Page): Promise<void> {
     await row().evaluate((node) => { node.scrollLeft = 0; });
 
     // a mouse's sideways drag over the bar scrolls it as a swipe does: it lifts no key and picks none
-    const dragged = await center(barKey(3));
+    const dragged = { x: rowRect.x + rowRect.width - 16, y: rowRect.y + rowRect.height / 2 };
     await page.mouse.move(dragged.x, dragged.y);
     await page.mouse.down();
     await page.mouse.move(dragged.x - 160, dragged.y, { steps: 8 });
@@ -300,7 +303,7 @@ async function checkDragging(page: Page): Promise<void> {
     await page.mouse.down();
     await lifted();
     // a key passes a neighbour when its middle passes the middle of that neighbour's place
-    await page.mouse.move(third.x + third.width - 4, start.y, { steps: 8 });
+    await page.mouse.move(third.x + third.width / 2 + 4, start.y, { steps: 8 });
     await page.mouse.up();
     await putDown();
     const mouseOrder = [expected[1]!, expected[2]!, expected[0]!, ...expected.slice(3)];
@@ -341,7 +344,7 @@ async function checkDragging(page: Page): Promise<void> {
     assert.equal(await saves(), 3, "each completed drag saves once");
 
     await dialog.locator('.key-bar-editor-phone [data-key="keyboard"]').tap();
-    assert.match(await dialog.locator(".key-bar-editor-status").textContent() ?? "", /stay at the right end/, "the keyboard key says why it cannot be moved");
+    assert.match(await dialog.locator(".key-bar-editor-status").textContent() ?? "", /stays at the left end/, "the keyboard key says why it cannot be moved");
     await dialog.locator('.key-bar-editor-phone [data-key="paste"]').tap();
     assert.match(await dialog.locator(".key-bar-editor-status").textContent() ?? "", /^Paste · \d+\/\d+$/, "Paste is picked like any key of the bar");
     assert.equal(await saves(), 3, "a press in the editor's bar changes nothing");
@@ -536,21 +539,24 @@ await withDemoBrowser({ tempPrefix: "herdr-key-bar-demo-", afterTransport: `\n  
     editor = dialog.locator(".key-bar-settings");
     const onBar = editor.locator('[data-palette-key][aria-pressed="true"]');
     while (await onBar.count()) await onBar.first().tap();
-    // the Input line switch, Paste and Attach files go with the rest: the keyboard control is all the bar keeps
+    // the Input line switch, Paste, Attach files and Send go with the rest: only the pinned keyboard control remains
     await page.waitForFunction(() => document.querySelectorAll(".key-bar-editor-phone .key-bar-row > .key").length === 0);
     await closeSettings(page, dialog);
-    assert.deepEqual(await keysOf(page), ["keyboard"], "an empty list keeps the pinned keyboard control");
+    assert.deepEqual(await keysOf(page), ["keyboard"], "an empty list keeps only the pinned keyboard control");
     await page.reload();
     await ready(page);
     assert.deepEqual(await keysOf(page), ["keyboard"], "an intentionally empty list survives reload");
     dialog = await openSettings(page);
     await dialog.locator('.key-bar-settings [data-palette-key][aria-label="Input line"]').tap();
+    await dialog.locator('.key-bar-settings [data-palette-key][aria-label="Send"]').tap();
     await closeSettings(page, dialog);
-    assert.deepEqual(await keysOf(page), ["direct", "keyboard"], "the Input line switch comes back from the palette");
+    assert.deepEqual(await keysOf(page), ["keyboard", "direct", "send"], "the Input line switch and Send come back from the palette");
     await bar.locator('[data-key="direct"]').tap();
     await page.getByRole("textbox", { name: "Terminal input line", exact: true }).waitFor();
+    assert.deepEqual(await keysOf(page), ["keyboard", "direct"], "opening the input line hides the bar's duplicate Send key");
     await bar.locator('[data-key="direct"]').tap();
     await page.getByRole("textbox", { name: "Terminal input line", exact: true }).waitFor({ state: "hidden" });
+    assert.deepEqual(await keysOf(page), ["keyboard", "direct", "send"], "closing the input line brings the pinned Send key back");
     dialog = await openSettings(page);
     await dialog.locator(".key-bar-settings").getByRole("button", { name: "Restore defaults", exact: true }).tap();
     await closeSettings(page, dialog);

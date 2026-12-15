@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { KEY_BAR_EXTRAS, NO_STICKY_MODIFIERS } from "./keys.ts";
-import { chooseKeyBarLayout, CLEAR_LINE_KEY, DEFAULT_KEY_BAR_ITEMS, KEY_BAR_FULL_ITEMS, KEY_BAR_LABEL_MAX, KEY_BAR_LEAN_ITEMS, withControls, KEY_BAR_TEXT_MAX, keyBarFloats, keyBarLayoutOf, withHistoryKey, KEY_BAR_STEPS_MAX, keyBarStepItems, KEY_BAR_ITEMS_MAX, KEY_BAR_KEYS, keyBarInputSequence, keyBarItemId, keyBarItemLabel, migrateKeyBarItems, sanitizeKeyBarItems, type KeyBarItem } from "./keyBar.ts";
+import { chooseKeyBarLayout, CLEAR_LINE_KEY, DEFAULT_KEY_BAR_ITEMS, KEY_BAR_FULL_ITEMS, KEY_BAR_LABEL_MAX, KEY_BAR_LEAN_ITEMS, withControls, withSendKey, KEY_BAR_TEXT_MAX, keyBarFloats, keyBarLayoutOf, withHistoryKey, KEY_BAR_STEPS_MAX, keyBarStepItems, KEY_BAR_ITEMS_MAX, KEY_BAR_KEYS, keyBarInputSequence, keyBarItemId, keyBarItemLabel, migrateKeyBarItems, sanitizeKeyBarItems, type KeyBarItem } from "./keyBar.ts";
 
 describe("key bar migration", () => {
   const caps = (items: KeyBarItem[]) => items.map(keyBarItemLabel);
@@ -25,7 +25,7 @@ describe("default key bar", () => {
   });
 
   it("keeps Basic's core keys ahead of modifiers and navigation, after Paste and Attach files", () => {
-    expect(caps(KEY_BAR_FULL_ITEMS)).toEqual(["Paste", "Attach", "Esc", "Tab", "^C", "Ctrl", "Alt", "Shift", "Enter", "↑", "↓", "←", "→", "↺"]);
+    expect(caps(KEY_BAR_FULL_ITEMS)).toEqual(["Paste", "Attach", "Esc", "Tab", "^C", "Ctrl", "Alt", "Shift", "Enter", "↑", "↓", "←", "→", "↺", "Send"]);
   });
 });
 
@@ -105,9 +105,9 @@ describe("panel keys and key sequences", () => {
     expect(keyBarItemId({ type: "panel", panel: "arrows" })).not.toBe(keyBarItemId({ type: "panel", panel: "replies" }));
   });
 
-  it("keeps the Input line switch, Paste and Attach files, each once, and drops a button it does not know", () => {
-    const raw = [{ type: "control", control: "paste" }, { type: "control", control: "direct" }, { type: "control", control: "paste" }, { type: "control", control: "mic" }, { type: "control" }, { type: "control", control: "attach" }];
-    expect(sanitizeKeyBarItems(raw)).toEqual([{ type: "control", control: "paste" }, { type: "control", control: "direct" }, { type: "control", control: "attach" }]);
+  it("keeps the Input line switch, Paste, Attach files and Send, each once, and drops a button it does not know", () => {
+    const raw = [{ type: "control", control: "paste" }, { type: "control", control: "direct" }, { type: "control", control: "paste" }, { type: "control", control: "mic" }, { type: "control" }, { type: "control", control: "attach" }, { type: "control", control: "send" }, { type: "control", control: "send" }];
+    expect(sanitizeKeyBarItems(raw)).toEqual([{ type: "control", control: "paste" }, { type: "control", control: "direct" }, { type: "control", control: "attach" }, { type: "control", control: "send" }]);
   });
 
   it("keeps a sequence's keys, each with its own modifiers, and labels them in order", () => {
@@ -205,7 +205,7 @@ describe("key bar layouts", () => {
   });
 
   it("keeps Lean short, with the arrows behind the pad and what was sent behind History", () => {
-    expect(KEY_BAR_LEAN_ITEMS.map(keyBarItemLabel)).toEqual(["Ctrl", "Esc", "Tab", "✥", "⚡", "↺", "Paste", "Attach"]);
+    expect(KEY_BAR_LEAN_ITEMS.map(keyBarItemLabel)).toEqual(["Ctrl", "Esc", "Tab", "✥", "⚡", "↺", "Paste", "Attach", "Send"]);
   });
 
   const withoutControls = (items: readonly KeyBarItem[]): KeyBarItem[] => items.filter((item) => item.type !== "control");
@@ -214,18 +214,19 @@ describe("key bar layouts", () => {
   it("adds History to a fixed layout stored before it, and leaves any other bar as it is", () => {
     const leanBefore = withoutControls(KEY_BAR_LEAN_ITEMS).filter((item) => !(item.type === "panel" && item.panel === "history"));
     const fullBefore = withoutControls(KEY_BAR_FULL_ITEMS).filter((item) => item.type !== "panel");
-    expect(withControls(withHistoryKey(leanBefore))).toEqual(KEY_BAR_LEAN_ITEMS);
-    expect(withControls(withHistoryKey(fullBefore))).toEqual(KEY_BAR_FULL_ITEMS);
+    expect(withSendKey(withControls(withHistoryKey(leanBefore)))).toEqual(KEY_BAR_LEAN_ITEMS);
+    expect(withSendKey(withControls(withHistoryKey(fullBefore)))).toEqual(KEY_BAR_FULL_ITEMS);
     expect(withHistoryKey(custom)).toEqual(custom);
     expect(withHistoryKey(KEY_BAR_LEAN_ITEMS)).toEqual(KEY_BAR_LEAN_ITEMS);
   });
 
   it("puts the Input line switch, Paste and Attach files where a bar stored before they were its keys drew them", () => {
     // Lean drew Paste and Attach files at its end and Basic at its start, each with the switch only while the input line
-    // was on, as they still do; every other bar drew all three at its start
-    expect(withControls(withoutControls(KEY_BAR_LEAN_ITEMS))).toEqual(KEY_BAR_LEAN_ITEMS);
-    expect(withControls(withoutControls(KEY_BAR_FULL_ITEMS))).toEqual(KEY_BAR_FULL_ITEMS);
+    // was on, as they still do; every other bar drew all three at its start; Send follows on fixed layouts
+    expect(withSendKey(withControls(withoutControls(KEY_BAR_LEAN_ITEMS)))).toEqual(KEY_BAR_LEAN_ITEMS);
+    expect(withSendKey(withControls(withoutControls(KEY_BAR_FULL_ITEMS)))).toEqual(KEY_BAR_FULL_ITEMS);
     expect(withControls(custom)).toEqual([...controls, ...custom]);
+    expect(withSendKey(custom)).toEqual(custom);
     expect(withControls([])).toEqual(controls);
     // a bar that holds them already is left as it is
     expect(withControls(KEY_BAR_LEAN_ITEMS)).toEqual(KEY_BAR_LEAN_ITEMS);

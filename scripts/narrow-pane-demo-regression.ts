@@ -6,7 +6,7 @@ import { withDemoBrowser } from "./demo-browser.ts";
 const BASE_PX = 13;
 const MIN_PX = 10;
 const COLS = 80;
-const APP_COMMANDS = ["direct", "paste", "keyboard"];
+const APP_COMMANDS = ["keyboard", "direct", "paste"];
 
 interface Drawn { id: string; px: number; cols: number | null }
 interface Want { panes: number; font: "base" | "shrunk"; cols: "fits" | "narrow" }
@@ -140,7 +140,7 @@ await withDemoBrowser({ tempPrefix: "herdr-narrow-pane-demo-", afterTransport: `
     assert.deepEqual(direct.map((stop) => stop.key), [...APP_COMMANDS, null], `direct mode: Tab visits the app commands, then leaves the bar (${JSON.stringify(direct)})`);
     assert(direct.slice(0, APP_COMMANDS.length).every((stop) => stop.where === "bar"), `direct mode: the stops are the bar's (${JSON.stringify(direct)})`);
 
-    await focusStops(phonePage, "Shift+Tab", APP_COMMANDS.length);
+    await focusStops(phonePage, "Shift+Tab", APP_COMMANDS.length - 1);
     assert.equal(await activeKey(phonePage), "direct", "Shift+Tab comes back to Input line");
     await phonePage.keyboard.press("Enter");
     await until(phonePage, "Enter on Input line opens the input line", lineOpen, true);
