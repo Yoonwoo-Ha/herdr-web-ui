@@ -25,7 +25,8 @@ export class AccountServiceRefusal extends Error {
 
 /** A refusal of `path` from the service's JSON problem envelope, including a listed PC's `step2_off` refusal. */
 export async function refusalOf(response: Response, path: string): Promise<AccountServiceRefusal> {
-  const retryAfter = retryAfterSeconds(response.headers.get("retry-after"));
+  const delayMs = retryAfterDelayMs(response.headers.get("retry-after"));
+  const retryAfter = delayMs === null ? null : Math.ceil(delayMs / 1000);
   let body: unknown;
   try {
     body = await response.json();
@@ -87,6 +88,27 @@ export interface SignInBatch {
 /** `Retry-After` in whole seconds, as the account service sends it; null for none or another form. */
 export function retryAfterSeconds(value: string | null): number | null {
   return value !== null && /^\d{1,9}$/.test(value.trim()) ? Number(value.trim()) : null;
+}
+
+/**
+ * `Retry-After` delay in milliseconds (integer seconds or an HTTP date), capped at `SERVICE_RETRY_MAX_MS`;
+ * `null` when absent, unparseable, or not in the future.
+ */
+export function retryAfterDelayMs(value: string | null, now = Date.now()): number | null {
+  if (value === null) return null;
+  const trimmed = value.trim();
+  if (trimmed === "") return null;
+  let ms: number;
+  if (/^[+-]?\d+$/.test(trimmed)) {
+    if (trimmed.startsWith("-")) return null;
+    ms = Number(trimmed) * 1000;
+  } else {
+    const at = Date.parse(trimmed);
+    if (!Number.isFinite(at)) return null;
+    ms = at - now;
+  }
+  if (!(ms > 0)) return null;
+  return Math.min(ms, SERVICE_RETRY_MAX_MS);
 }
 
 /** The well-formed keys of a list of admissions in a mailbox answer. */

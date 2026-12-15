@@ -10,6 +10,7 @@ import { privateStateFs } from "../platform/private-state.ts";
 import { bounded, relayConnection } from "../relay/test-helpers.ts";
 import { ACCOUNT_DEVICES_FILE } from "./account-devices.ts";
 import { ask, firstPairingRead, memberRow, pairingPc, phone, setUpFor } from "./pairing.test-helpers.ts";
+import { retryAfterDelayMs, SERVICE_RETRY_MAX_MS } from "./mailbox.ts";
 import { PcAccountState } from "./pc-binding.ts";
 
 const FROM = "acct_1";
@@ -27,7 +28,7 @@ const scratch = (name: string): string => {
 };
 
 /** What the test account service is made to answer: leaves that fail, and the destination's pass or mailbox while it is down. */
-interface Faults { leave: number; pass: boolean; mailbox: boolean }
+interface Faults { leave: number; pass: boolean | (() => Response); mailbox: boolean }
 
 async function fixture({ limit = false, sibling = false, relayPass = false } = {}) {
   const member = await memberRow(FROM);
@@ -45,7 +46,8 @@ async function fixture({ limit = false, sibling = false, relayPass = false } = {
         leaves.push(String(body?.account));
         if (faults.leave > 0) { faults.leave -= 1; return down(); }
       }
-      if (body?.account === INTO && ((path === "/v1/pc/relay-pass" && faults.pass) || (path === "/v1/pc/mailbox" && faults.mailbox))) return down();
+      if (body?.account === INTO && path === "/v1/pc/relay-pass" && faults.pass) return typeof faults.pass === "function" ? faults.pass() : down();
+      if (body?.account === INTO && path === "/v1/pc/mailbox" && faults.mailbox) return down();
       const response = await fake.fetch(request);
       if (body?.account === INTO && path === "/v1/pc/relay-pass" && response.ok) intoPasses.push((await response.clone().json() as { pass: string }).pass);
       return response;
@@ -496,4 +498,48 @@ test.skipIf(process.platform !== "win32")("a Windows read handle delays the bind
   await journalGone(f.pc.stateDir);
   expect(f.pc.devices.account()).toBe(INTO);
   expect(f.keptRows()).toEqual(f.original);
+});
+
+test("account move clamps Retry-After seconds and HTTP dates to SERVICE_RETRY_MAX_MS (#5688)", async () => {
+  const captureRetryDelay = async (status: 429 | 503, retryAfter: () => string): Promise<number> => {
+    const f = await fixture();
+    await f.ready();
+    f.faults.pass = () => Response.json(
+      { error: { code: "rate_limited", message: "Try again later" } },
+      { status, headers: { "retry-after": retryAfter() } },
+    );
+    try {
+      using scheduled = spyOn(globalThis, "setTimeout");
+      expect((await f.move()).status).toBe(202);
+      using cancelled = spyOn(globalThis, "clearTimeout");
+      f.pc.app.context.services.accountMove!.stop();
+      const retry = cancelled.mock.calls[0]?.[0];
+      const index = scheduled.mock.results.findIndex(result => result.value === retry);
+      const delay = scheduled.mock.calls[index]?.[1];
+      if (typeof delay !== "number") throw new Error("Account move did not schedule a retry");
+      return delay;
+    } finally {
+      f.faults.pass = false;
+    }
+  };
+
+  expect(await captureRetryDelay(429, () => "999999999")).toBe(SERVICE_RETRY_MAX_MS);
+  expect(await captureRetryDelay(503, () => "Fri, 31 Dec 9999 23:59:59 GMT")).toBe(SERVICE_RETRY_MAX_MS);
+  expect(await captureRetryDelay(503, () => "12")).toBe(12_000);
+  const nearDate = () => new Date(Date.now() + 15_000).toUTCString();
+  const nearDelay = await captureRetryDelay(429, nearDate);
+  expect(nearDelay).toBeGreaterThanOrEqual(13_000);
+  expect(nearDelay).toBeLessThanOrEqual(16_000);
+});
+
+test("retryAfterDelayMs clamps seconds and HTTP dates to SERVICE_RETRY_MAX_MS and rejects invalid/past values (#5688)", () => {
+  const now = Date.UTC(2026, 11, 8, 17, 0, 0);
+  expect(retryAfterDelayMs("12", now)).toBe(12_000);
+  expect(retryAfterDelayMs("999999999", now)).toBe(SERVICE_RETRY_MAX_MS);
+  expect(retryAfterDelayMs("999999999999", now)).toBe(SERVICE_RETRY_MAX_MS);
+  expect(retryAfterDelayMs("Tue, 08 Dec 2026 17:00:25 GMT", now)).toBe(25_000);
+  expect(retryAfterDelayMs("Fri, 31 Dec 9999 23:59:59 GMT", now)).toBe(SERVICE_RETRY_MAX_MS);
+  for (const bad of [null, "", "0", "-5", "soon", "Mon, 01 Jan 2020 00:00:00 GMT", "Tue, 08 Dec 2026 17:00:00 GMT"]) {
+    expect(retryAfterDelayMs(bad, now)).toBeNull();
+  }
 });

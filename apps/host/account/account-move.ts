@@ -4,7 +4,7 @@ import { logAccess } from "../platform/connection-diagnostics.ts";
 import type { DeviceStore } from "../services/access/devices.ts";
 import type { RelayIdentity } from "../relay/identity.ts";
 import type { MoveRelay } from "./relay-port.ts";
-import { AccountServiceRefusal, MAILBOX_PULL_MS, type AccountMailbox } from "./mailbox.ts";
+import { AccountServiceRefusal, MAILBOX_PULL_MS, SERVICE_RETRY_MAX_MS, type AccountMailbox } from "./mailbox.ts";
 import { MoveJournalFile, type MoveJournal } from "./account-move-journal.ts";
 
 const pending = { state: "pending" } as const;
@@ -110,7 +110,8 @@ export class AccountMove {
   private retry(seconds = 0): void {
     if (this.stopped) return;
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => { this.timer = undefined; this.resume(); }, Math.max(seconds * 1000, Math.min(MAILBOX_PULL_MS, RETRY_MS * 2 ** this.retries++)));
+    const waitMs = Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1000, SERVICE_RETRY_MAX_MS) : 0;
+    this.timer = setTimeout(() => { this.timer = undefined; this.resume(); }, Math.max(waitMs, Math.min(MAILBOX_PULL_MS, RETRY_MS * 2 ** this.retries++)));
     this.timer.unref();
   }
 

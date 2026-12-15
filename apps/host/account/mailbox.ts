@@ -26,7 +26,7 @@ import {
 
 export {
   AccountServiceRefusal, MAILBOX_PULL_MS, ADMISSION_TTL_MS, SIGN_IN_PULL_MS, SIGN_IN_PULL_GAP_MS, SIGN_IN_WAIT_MS, VOUCH_READ_GAP_MS, VOUCH_READ_MS,
-  SERVICE_RETRY_MAX_MS, AccountServiceOff, passAccountService, accountServiceUrl, PENDING_MAX, LISTING_CONFIRMED_MS, SNAPSHOT_RECHECK_MS,
+  SERVICE_RETRY_MAX_MS, retryAfterDelayMs, AccountServiceOff, passAccountService, accountServiceUrl, PENDING_MAX, LISTING_CONFIRMED_MS, SNAPSHOT_RECHECK_MS,
 } from "./mailbox-parts.ts";
 export type { AccountMailboxOptions, Vouch } from "./mailbox-parts.ts";
 export type { ListingVerdict };
