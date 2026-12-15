@@ -120,7 +120,7 @@ function DrawerHeadTitle({ machine, workspace, connection, watching, pcSwitch }:
 function Brand() {
   return (
     <h1 className={BRAND_CLS}>
-      <img src="/icons/icon-192.png?v=mono1" alt="" width="22" height="22" className="brand-mark block w-[var(--mark-size)] h-[var(--mark-size)]" />
+      <img src="/icons/icon-192.png?v=sheep2" alt="" width="22" height="22" className="brand-mark block w-[var(--mark-size)] h-[var(--mark-size)] rounded-sm" />
       <span className="brand-name [@media(max-width:480px)]:hidden">
         Ovis
       </span>

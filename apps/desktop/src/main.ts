@@ -14,7 +14,7 @@ import { readUpdateChannel, type UpdateChannel } from "../../../packages/protoco
 import { appUpdateState, channelSwitch, checkFeeds, keepBetaChannel, checkForUpdates, debInstallCommand, downloadsUpdate, nextOffer, NO_OFFER, readUpdateNotices, stillHeld, UPDATE_CHECK_INTERVAL_MS, updateChannel, updateNotice, updatePlan, writeUpdateChannel, writeUpdateNotices, type AppCheck, type AppUpdateState, type CheckOutcome, type FeedSource, type HeldUpdate, type UpdateNotices, type UpdateOffer, type UpdaterEvent } from "./updates.ts";
 import { extractedAppDir, othersRunFrom } from "./appimage.ts";
 import { desktopLocale, desktopText } from "./text.ts";
-import { desktopIconPath, desktopIconTone, isTemplateTrayIcon, latestRefresh, parseWindowsSystemLightTheme, trayIconSize, type DesktopIconTone } from "./desktopIcon.ts";
+import { desktopAppIconPath, desktopIconPath, desktopIconTone, isTemplateTrayIcon, latestRefresh, parseWindowsSystemLightTheme, trayIconSize, type DesktopIconTone } from "./desktopIcon.ts";
 import { hideWindow, windowClosePolicy } from "./windowClose.ts";
 import { rendererGone } from "./rendererGone.ts";
 import { desktopRelays, onPcPage, serverFrame, serverRequest, widenedHeaders } from "./relayPages.ts";
@@ -63,15 +63,16 @@ const stateDir = process.env["OVIS_STATE_DIR"] || join(app.getPath("userData"), 
 const connectPage = join(app.getAppPath(), "renderer", "connect.html");
 const connectPageUrl = pathToFileURL(connectPage).href;
 const preload = join(app.getAppPath(), "out", "preload.js");
+const appIconPath = desktopAppIconPath({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath() });
 let iconTone: DesktopIconTone = process.platform === "darwin" ? "dark" : "light";
 
-function currentIconPath(tone: DesktopIconTone = iconTone): string {
+function currentTrayIconPath(tone: DesktopIconTone = iconTone): string {
   return desktopIconPath({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath(), tone });
 }
 
 function trayIconImage(tone: DesktopIconTone = iconTone): Electron.NativeImage {
   const size = trayIconSize(process.platform);
-  const image = nativeImage.createFromPath(currentIconPath(tone)).resize({ width: size, height: size });
+  const image = nativeImage.createFromPath(currentTrayIconPath(tone)).resize({ width: size, height: size });
   if (isTemplateTrayIcon(process.platform)) image.setTemplateImage(true);
   return image;
 }
@@ -87,7 +88,6 @@ const refreshDesktopIcon = latestRefresh(readWindowsSystemLightTheme, (systemLig
   if (next === iconTone) return;
   iconTone = next;
   tray?.setImage(trayIconImage(next));
-  if (process.platform !== "darwin") window?.setIcon(nativeImage.createFromPath(currentIconPath(next)));
 });
 
 let window: BrowserWindow | null = null;
@@ -404,7 +404,7 @@ function createWindow(): void {
     backgroundColor: "#12100e",
     autoHideMenuBar: true,
     show: false,
-    ...(process.platform !== "darwin" ? { icon: currentIconPath() } : {}),
+    ...(process.platform !== "darwin" ? { icon: appIconPath } : {}),
     webPreferences: { preload, contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   keepMenuBarHidden(window);
@@ -707,7 +707,7 @@ function announceUpdate(): void {
     body: text("Restart to update."),
     silent: true,
     // a Linux desktop draws the app's own icon only for an installed package
-    ...(process.platform === "linux" ? { icon: nativeImage.createFromPath(currentIconPath()).resize({ width: 128 }) } : {}),
+    ...(process.platform === "linux" ? { icon: nativeImage.createFromPath(appIconPath).resize({ width: 128 }) } : {}),
   });
   updateNotification?.close();
   updateNotification = notification;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { join } from "node:path";
-import { desktopIconPath, desktopIconTone, isTemplateTrayIcon, latestRefresh, parseWindowsSystemLightTheme, trayIconSize } from "./desktopIcon.ts";
+import { desktopAppIconPath, desktopIconPath, desktopIconTone, isTemplateTrayIcon, latestRefresh, parseWindowsSystemLightTheme, trayIconSize } from "./desktopIcon.ts";
 
 describe("parseWindowsSystemLightTheme", () => {
   it("parses REG_DWORD hex values from reg query output", () => {
@@ -60,7 +60,12 @@ describe("latestRefresh", () => {
 });
 
 describe("desktopIconPath and tray helpers", () => {
-  it("resolves packaged resources and development asset paths", () => {
+  it("resolves packaged resources and development asset paths for color app icons", () => {
+    expect(desktopAppIconPath({ packaged: true, resourcesPath: "/app/resources", appPath: "/app/asar" })).toBe(join("/app/resources", "icon.png"));
+    expect(desktopAppIconPath({ packaged: false, resourcesPath: "/ignored", appPath: "/repo/apps/desktop" })).toBe(join("/repo/apps/desktop/assets", "icon-only.png"));
+  });
+
+  it("resolves packaged resources and development asset paths for monochrome tray icons", () => {
     expect(desktopIconPath({ packaged: true, resourcesPath: "/app/resources", appPath: "/app/asar", tone: "light" })).toBe(join("/app/resources", "icon-mono-light.png"));
     expect(desktopIconPath({ packaged: true, resourcesPath: "/app/resources", appPath: "/app/asar", tone: "dark" })).toBe(join("/app/resources", "icon-mono-dark.png"));
     expect(desktopIconPath({ packaged: false, resourcesPath: "/ignored", appPath: "/repo/apps/desktop", tone: "light" })).toBe(join("/repo/apps/desktop/assets", "icon-mono-light.png"));

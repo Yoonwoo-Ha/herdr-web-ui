@@ -40,7 +40,7 @@ export function AccessGate(props: AccessGateProps) {
 const SCREEN_CLS = "access-gate-screen grid place-items-center bg-bg";
 const CARD_CLS =
   "access-gate flex flex-col items-stretch w-[min(100%,calc(var(--sidebar-w)+2*var(--space-6)))] m-0 p-[var(--space-6)] bg-surface-raised border border-border contrast-more:border-border-contrast rounded-md";
-const MARK_CLS = "access-gate-mark block w-[calc(var(--mark-size)*2)] h-[calc(var(--mark-size)*2)] mb-[var(--space-4)]";
+const MARK_CLS = "access-gate-mark block w-[calc(var(--mark-size)*2)] h-[calc(var(--mark-size)*2)] mb-[var(--space-4)] rounded-md";
 const COPY_CLS = "access-gate-copy m-0 mb-[var(--space-5)] text-md text-text-dim";
 const LABEL_CLS = "access-gate-label mb-[var(--space-1)] text-sm font-medium text-text";
 const INPUT_CLS =
@@ -57,7 +57,7 @@ function LockedGate() {
   return (
     <main className={SCREEN_CLS}>
       <div className={CARD_CLS}>
-        <img src="/icons/icon-192.png?v=mono1" alt="" width="44" height="44" className={MARK_CLS} />
+        <img src="/icons/icon-192.png?v=sheep2" alt="" width="44" height="44" className={MARK_CLS} />
         <p className={COPY_CLS} role="status">{t("This PC is not ready to connect.")}</p>
       </div>
     </main>
@@ -126,7 +126,7 @@ function PairingGate({ reason, initialCode, consumePairCode, pairingUnconfirmed,
   return (
     <main className={SCREEN_CLS}>
       <div className={CARD_CLS} data-testid="token-gate">
-        <img src="/icons/icon-192.png?v=mono1" alt="" width="44" height="44" className={MARK_CLS} />
+        <img src="/icons/icon-192.png?v=sheep2" alt="" width="44" height="44" className={MARK_CLS} />
         <h1 id="access-gate-title" className="access-gate-title m-0 mb-[var(--space-1)] text-lg font-bold tracking-[var(--tracking-tight)] leading-[var(--lh-tight)] text-text-strong">
           {t(reason === "token_required" ? "Unlock" : "Pair this device")}
         </h1>

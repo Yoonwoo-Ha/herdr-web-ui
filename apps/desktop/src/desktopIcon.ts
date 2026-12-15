@@ -1,11 +1,16 @@
 import { join } from "node:path";
 
 /**
- * Monochrome sheep icon variant for desktop taskbars and system trays:
+ * Monochrome sheep icon variant for desktop system trays and menu bars:
  * - "light": off-white glyph (#f4f6fa) on transparent, for dark taskbars and panels
  * - "dark": dark charcoal glyph (#1f2430) on transparent, for light taskbars, panels and macOS template trays
  */
 export type DesktopIconTone = "light" | "dark";
+
+export const APP_ICON_FILE = {
+  packaged: "icon.png",
+  development: "icon-only.png",
+} as const;
 
 export const MONO_ICON_FILES: Record<DesktopIconTone, string> = {
   light: "icon-mono-light.png",
@@ -51,6 +56,16 @@ export function latestRefresh<T>(read: () => Promise<T>, apply: (value: T) => vo
   };
 }
 
+/** Full-color Ovis app icon for window frames, taskbars and Linux desktop notifications. */
+export function desktopAppIconPath(state: {
+  packaged: boolean;
+  resourcesPath: string;
+  appPath: string;
+}): string {
+  return state.packaged ? join(state.resourcesPath, APP_ICON_FILE.packaged) : join(state.appPath, "assets", APP_ICON_FILE.development);
+}
+
+/** Monochrome sheep icon for the system tray / menu bar. */
 export function desktopIconPath(state: {
   packaged: boolean;
   resourcesPath: string;

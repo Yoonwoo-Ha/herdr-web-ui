@@ -1960,14 +1960,6 @@ button {
   top: 0;
 }
 
-/* Monochrome white mark inverts cleanly on light themes */
-[data-theme="light"] .brand-mark,
-[data-theme="light"] .ovis-mark,
-[data-theme="light"] .access-gate-mark,
-[data-theme="light"] .relay-shell-mark {
-  filter: brightness(0) opacity(0.86);
-}
-
 .header-side {
   display: contents;
 }

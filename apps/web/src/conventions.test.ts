@@ -403,14 +403,15 @@ const ICON_VERSIONS: Record<string, { sha256: string; cacheName: string }> = {
   ram1: { sha256: "ed82342db3ec3ed2151ddd2d0d77805233e9251758e29972b4f09aa95602041e", cacheName: "herdr-web-ui-v4-ram" },
   sheep1: { sha256: "cda4de69ca5e795f995a0abfb7a52fb3036785f39448aeba002d9171c8bbb2b7", cacheName: "ovis-v4-sheep" },
   mono1: { sha256: "23f995808728206fe4fee366d94dc2c2c6439884e37d3c543b3923ad4a66e375", cacheName: "ovis-v5-mono" },
+  sheep2: { sha256: "0bd55de93a15ce6a434129a61e37db15b82f4a0656645db74c5c9652d822aed1", cacheName: "ovis-v6-sheep" },
 };
-const CURRENT_ICONS = "mono1";
+const CURRENT_ICONS = "sheep2";
 
 const webRoot = posix.dirname(web);
 
 function iconFiles(): string[] {
   const icons = readdirSync(join(repo, webRoot, "public", "icons")).filter((name) => /^[^.].*\.(?:png|ico|svg|webp)$/.test(name));
-  return ["public/favicon.svg", "public/favicon.ico", "public/favicon.png", "public/apple-touch-icon.png", ...icons.map((name) => `public/icons/${name}`)].sort();
+  return ["public/favicon.ico", "public/favicon.png", "public/apple-touch-icon.png", ...icons.map((name) => `public/icons/${name}`)].sort();
 }
 
 function iconHash(): string {

@@ -43,7 +43,7 @@ async function exportFaviconIco(source: string, path: string): Promise<void> {
 }
 
 for (const size of [192, 512]) {
-  exportImage(mono, `apps/web/public/icons/icon-${size}.png`, `scale=${size}:${size}:flags=lanczos`);
+  exportImage(icon, `apps/web/public/icons/icon-${size}.png`, `scale=${size}:${size}:flags=lanczos`);
   const inset = Math.round(size * 0.76);
   exportImage(icon, `apps/web/public/icons/icon-maskable-${size}.png`,
     `scale=${inset}:${inset}:flags=lanczos,pad=${size}:${size}:(ow-iw)/2:(oh-ih)/2:color=${NAVY}`);
@@ -53,8 +53,8 @@ for (const size of [192, 512]) {
 exportImage(mono, "apps/web/public/icons/badge-96.png",
   "scale=96:96:flags=lanczos,format=rgba,geq=r=255:g=255:b=255:a='alpha(X,Y)'");
 exportImage(icon, "apps/web/public/apple-touch-icon.png", "scale=180:180:flags=lanczos");
-exportImage(mono, "apps/web/public/favicon.png", "scale=64:64:flags=lanczos");
-await exportFaviconIco(mono, "apps/web/public/favicon.ico");
+exportImage(icon, "apps/web/public/favicon.png", "scale=64:64:flags=lanczos");
+await exportFaviconIco(icon, "apps/web/public/favicon.ico");
 // GitHub and the chat apps want 1280 × 640: scaled to that width, the empty band above and below
 // the icon is trimmed evenly
 exportImage(preview, "apps/web/public/social-preview.png", "scale=1280:672:flags=lanczos,crop=1280:640:0:16");

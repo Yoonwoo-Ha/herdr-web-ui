@@ -8,7 +8,6 @@ const out = join(root, "_site");
 const copies: Array<[from: string, to: string]> = [
   ["install.sh", "install.sh"],
   ["install.ps1", "install.ps1"],
-  ["apps/web/public/favicon.svg", "favicon.svg"],
   ["apps/web/public/favicon.ico", "favicon.ico"],
   ["apps/web/public/favicon.png", "favicon.png"],
   ["apps/web/public/apple-touch-icon.png", "apple-touch-icon.png"],
