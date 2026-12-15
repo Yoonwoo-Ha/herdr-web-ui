@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type Dispatch, type RefObject, type SetStateAction } from "react";
 
-import { MAX_COMPOSER_CHARS, removeMention, type PlacedMention } from "../lib/compose.ts";
+import { fieldText, MAX_COMPOSER_CHARS, removeMention, type PlacedMention } from "../lib/compose.ts";
 import { composerDrafts } from "../lib/composerDraft.ts";
 import { formatChars, pasteOverflow } from "../lib/composerLength.ts";
-import { countPasteLines, createPastedTextFile, shouldAttachLongPaste } from "../lib/composerLongPaste.ts";
+import { countPasteLines, createPastedTextFile, keptOfInsertion, shouldAttachLongPaste } from "../lib/composerLongPaste.ts";
 import { useT } from "../lib/i18n.ts";
 import { trackAcceptSwipe, type SwipeMove, type SwipeVerdict } from "../lib/swipeAccept.ts";
 import type { Attachment, ComposerNote, PastedAttachmentNote } from "./ComposerAttachments.tsx";
@@ -229,6 +229,13 @@ export interface ComposerPasteInput {
   secretUp: (() => boolean) | undefined;
 }
 
+/**
+ * A long text a phone keyboard put in at once (its clipboard panel or the chip over its keys), which no paste
+ * event announces: the native insertText whose data is the whole text, read before the box clips it to its length.
+ * Where that insertion could not be cancelled, the change it made is taken back on the next input, if it is that one.
+ */
+interface KeyboardInsert { data: string; start: number; end: number; before: string }
+
 /** A paste into the box: files are attached, a long text as a file when Settings asks, and what the box cuts is said. */
 export function useComposerPaste({
   textRef, textareaRef, composingRef, compositionStart, places, placed, pastedTexts, pasteCutNote, syncPlaces, removeAttachment,
@@ -237,6 +244,7 @@ export function useComposerPaste({
   const t = useT();
 
   const pastedTextCount = useRef(0);
+  const keyboardInsert = useRef<KeyboardInsert | null>(null);
 
   const pasteAttachmentAsText = useCallback((entry: PastedAttachmentNote) => {
     syncPlaces(textRef.current);
@@ -260,6 +268,66 @@ export function useComposerPaste({
     textareaRef.current?.focus();
   }, [drafted, removeAttachment, setTextAndCaret, syncPlaces, t]);
 
+  const attachesLong = useCallback((text: string) => attachLongPaste && !viewOnly && !secretUp?.() && shouldAttachLongPaste(text),
+    [attachLongPaste, secretUp, viewOnly]);
+
+  /** `text` attached as a file where the draft's `start`..`end` stood (that selection dropped), with Paste as text */
+  const attachLongText = useCallback((text: string, start: number, end: number) => {
+    if (end > start) {
+      const current = textRef.current;
+      setTextAndCaret(current.slice(0, start) + current.slice(end), start);
+    }
+    const file = createPastedTextFile(text, ++pastedTextCount.current);
+    const [attached] = uploadImages([file], start);
+    if (!attached) return;
+    const entry: PastedAttachmentNote = { pastedAttachment: attached, text, place: start, lines: countPasteLines(text), chars: text.length };
+    pastedTexts.current.set(attached.id, entry);
+    setNote(entry);
+  }, [setNote, setTextAndCaret, uploadImages]);
+
+  /**
+   * The box's native beforeinput. Only an insertText outside a composition counts: a paste, a drop, autocorrect,
+   * undo and redo come with their own inputType, Korean and dictation compose, and the composer's own fills (a restored
+   * draft, a dictation it writes, Paste as text) send no input event at all.
+   */
+  const onBeforeInput = useCallback((event: InputEvent) => {
+    keyboardInsert.current = null;
+    if (event.inputType !== "insertText" || event.isComposing || composingRef.current || event.data === null || !attachesLong(event.data)) return;
+    const box = event.currentTarget as HTMLTextAreaElement;
+    const { start, end } = readSelection();
+    if (event.cancelable) event.preventDefault();
+    // a box with no room keeps none of it and sends no input event after: nothing to take back, attached now
+    const kept = box.maxLength < 0 ? event.data : keptOfInsertion(fieldText(event.data), box.maxLength - (box.value.length - (box.selectionEnd - box.selectionStart)));
+    if (event.cancelable || kept === "") {
+      attachLongText(event.data, start, end);
+      return;
+    }
+    keyboardInsert.current = { data: event.data, start, end, before: textRef.current };
+  }, [attachLongText, attachesLong, readSelection]);
+
+  /**
+   * The input after an insertText that could not be cancelled. Where the box changed by exactly that text, whole
+   * or as the box keeps it in the room its length left (keptOfInsertion), the change is taken back and the whole text
+   * attached, as onBeforeInput would have; any other change is left to the box. Taken by the next input whatever it is,
+   * so it never waits for a later one: the input and change events of one edit attach it once.
+   */
+  const takeKeyboardInsert = useCallback((element: HTMLTextAreaElement): boolean => {
+    const insert = keyboardInsert.current;
+    keyboardInsert.current = null;
+    if (insert === null || textRef.current !== insert.before) return false;
+    const head = fieldText(insert.before.slice(0, insert.start));
+    const tail = fieldText(insert.before.slice(insert.end));
+    const whole = fieldText(insert.data);
+    const { value } = element;
+    if (value.length <= head.length + tail.length || !value.startsWith(head) || !value.endsWith(tail)) return false;
+    const put = value.slice(head.length, value.length - tail.length);
+    if (put !== whole && (element.maxLength < 0 || put !== keptOfInsertion(whole, element.maxLength - head.length - tail.length))) return false;
+    element.value = fieldText(insert.before);
+    element.setSelectionRange(head.length, head.length + fieldText(insert.before.slice(insert.start, insert.end)).length);
+    attachLongText(insert.data, insert.start, insert.end);
+    return true;
+  }, [attachLongText]);
+
   const onPaste = useCallback(
     (event: ClipboardEvent<HTMLTextAreaElement>) => {
       const box = event.currentTarget;
@@ -272,29 +340,13 @@ export function useComposerPaste({
         void uploadImages(images, placeHere());
         return;
       }
+      keyboardInsert.current = null;
       const pasted = event.clipboardData.getData("text");
-      if (attachLongPaste && !viewOnly && !secretUp?.() && shouldAttachLongPaste(pasted)) {
+      if (attachesLong(pasted)) {
         event.preventDefault();
         const selected = readSelection();
         const start = composingRef.current ? compositionStart.current : selected.start;
-        const end = composingRef.current ? start : selected.end;
-        if (end > start) {
-          const current = textRef.current;
-          setTextAndCaret(current.slice(0, start) + current.slice(end), start);
-        }
-        const file = createPastedTextFile(pasted, ++pastedTextCount.current);
-        const [attached] = uploadImages([file], start);
-        if (attached) {
-          const entry: PastedAttachmentNote = {
-            pastedAttachment: attached,
-            text: pasted,
-            place: start,
-            lines: countPasteLines(pasted),
-            chars: pasted.length,
-          };
-          pastedTexts.current.set(attached.id, entry);
-          setNote(entry);
-        }
+        attachLongText(pasted, start, composingRef.current ? start : selected.end);
         return;
       }
       const over = pasteOverflow(box.value, box.selectionStart, box.selectionEnd, pasted, MAX_COMPOSER_CHARS);
@@ -306,8 +358,8 @@ export function useComposerPaste({
         setTimeout(() => { pasteCutNote.current = null; }, 0);
       }
     },
-    [placeHere, readSelection, secretUp, setTextAndCaret, attachLongPaste, t, uploadImages, viewOnly],
+    [attachLongText, attachesLong, placeHere, readSelection, t, uploadImages],
   );
 
-  return { pasteAttachmentAsText, onPaste };
+  return { pasteAttachmentAsText, onPaste, onBeforeInput, takeKeyboardInsert };
 }

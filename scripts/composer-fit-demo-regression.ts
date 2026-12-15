@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, type Page } from "playwright-core";
 import panes from "../apps/web/site/demo/fixtures/panes.json";
-import { composerFitDemo, draft, drawn, LONG_MODEL, measure, upload, type Case, type Draw } from "./composer-fit-harness.ts";
+import { composerFitDemo, draft, drawn, LONG_MODEL, measure, setComposerDraft, upload, type Case, type Draw } from "./composer-fit-harness.ts";
 import { openSettingsPage } from "./settings-page.ts";
 import { chromePath } from "./chrome-path.ts";
 import { partUnits } from "./script-parts.ts";
@@ -359,7 +359,7 @@ try {
       own = part.next();
       if (own) for (const width of [390, 1440]) await withCard(browser, width, { model: LONG_MODEL }, async (page) => {
         const box = page.getByRole("textbox", { name: "Message", exact: true });
-        await box.fill("Keep the draft at its insertion point.\n".repeat(80));
+        await setComposerDraft(box, "Keep the draft at its insertion point.\n".repeat(80));
         await upload(page);
         await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
         const before = await box.evaluate((node: HTMLTextAreaElement) => {
@@ -399,7 +399,7 @@ try {
       own = part.next();
       if (own) for (const width of [390, 1440]) await withCard(browser, width, { model: LONG_MODEL, suggestion: null }, async (page) => {
         const box = page.getByRole("textbox", { name: "Message", exact: true });
-        await box.fill(Array.from({ length: 80 }, (_, i) => `Draft line ${i}: keep this text while the agent works.`).join("\n"));
+        await setComposerDraft(box, Array.from({ length: 80 }, (_, i) => `Draft line ${i}: keep this text while the agent works.`).join("\n"));
         await box.evaluate((node: HTMLTextAreaElement) => {
           node.focus();
           node.setSelectionRange(Math.floor(node.value.length / 2), Math.floor(node.value.length / 2));

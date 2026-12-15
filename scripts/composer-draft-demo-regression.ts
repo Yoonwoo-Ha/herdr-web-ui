@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { withComposerFitDemo, type ComposerScrollGeometry } from "./composer-fit-harness.ts";
+import { setComposerDraft, withComposerFitDemo, type ComposerScrollGeometry } from "./composer-fit-harness.ts";
 import { applyComposerZoom, withComposerDeadline, withZoomTrace } from "./composer-zoom.ts";
 import { openSettingsPage } from "./settings-page.ts";
 import { MAX_COMPOSER_CHARS } from "../apps/web/src/lib/compose.ts";
@@ -332,7 +332,7 @@ await withComposerFitDemo(async ({ app, browser, withCard }) => {
           };
           const wrapped = "A draft that wraps onto the next line. ".repeat(width === 390 ? 12 : 48);
           for (const [kind, text] of [["soft-wrapped", wrapped], ["explicit-newline", "First line\nSecond line\nThird line"]] as const) {
-            await box.fill(text);
+            await setComposerDraft(box, text);
             await page.waitForFunction((height) => document.querySelector(".composer-text")!.clientHeight > height, initial.height);
             await atBottom();
             const grown = await geometry();
@@ -505,7 +505,7 @@ await withComposerFitDemo(async ({ app, browser, withCard }) => {
         await withZoomTrace(page, async () => {
           for (const [draft, text] of drafts.entries()) {
             const draftLabel = `${width}px, draft ${draft}`;
-            await withComposerDeadline(page, `${draftLabel}: fill`, () => box.fill(text));
+            await withComposerDeadline(page, `${draftLabel}: fill`, () => setComposerDraft(box, text));
             for (const zoom of [0.8, 1, 1.25, 1.5, 2, 1]) {
               const zoomLabel = `${draftLabel}, zoom ${zoom}`;
               const short = draft < 2;
@@ -528,6 +528,7 @@ await withComposerFitDemo(async ({ app, browser, withCard }) => {
             }
           }
           const endKey = process.platform === "darwin" ? "Meta+ArrowDown" : "Control+End";
+          await box.evaluate((node: HTMLTextAreaElement) => { node.focus(); node.setSelectionRange(0, 0); });
           await box.press(endKey);
           await page.waitForFunction(() => {
             const node = document.querySelector<HTMLTextAreaElement>(".composer-text")!;

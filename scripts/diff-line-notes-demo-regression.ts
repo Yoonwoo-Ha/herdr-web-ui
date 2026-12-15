@@ -210,7 +210,13 @@ async function desktop(browser: Browser, origin: string, theme: "dark" | "light"
 
     const composer = page.getByRole("textbox", { name: "Message", exact: true });
     const long = "x".repeat(COMPOSER_LIMIT - 400);
-    await composer.fill(long);
+    // Set the near-limit draft directly without Playwright's beforeinput(insertText), which long-paste interception attaches as a file.
+    await composer.evaluate((element: HTMLTextAreaElement, text: string) => {
+      element.focus();
+      Reflect.set(HTMLTextAreaElement.prototype, "value", text, element);
+      element.setSelectionRange(text.length, text.length);
+      element.dispatchEvent(new Event("input", { bubbles: true }));
+    }, long);
     await openDiff(page, false, "src/money.ts");
     await pressPlus(page, '[data-line="5"][data-line-type="change-addition"]', true);
     await field.fill("y".repeat(300));

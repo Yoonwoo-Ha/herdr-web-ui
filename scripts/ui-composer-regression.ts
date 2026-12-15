@@ -700,10 +700,17 @@ export async function uiComposerFiles(m: UiShared, s: UiSetup, a: UiDesktopPage)
     const MAX_COMPOSER_CHARS = 20_000; // apps/web/src/lib/compose.ts; importing it would load the app's modules here
     const statusHint = page.locator(".composer-status-hint");
     const sendButton = page.getByRole("button", { name: "Send message", exact: true });
+    // Set near-limit drafts directly without Playwright's beforeinput(insertText), which long-paste interception attaches as a file.
+    const setDraft = (value: string) => composer.evaluate((element: HTMLTextAreaElement, text: string) => {
+      element.focus();
+      Reflect.set(HTMLTextAreaElement.prototype, "value", text, element);
+      element.setSelectionRange(text.length, text.length);
+      element.dispatchEvent(new Event("input", { bubbles: true }));
+    }, value);
     held.clear();
-    await composer.fill("x".repeat(MAX_COMPOSER_CHARS - 201));
+    await setDraft("x".repeat(MAX_COMPOSER_CHARS - 201));
     assert.equal(await statusHint.count(), 0, "no count far from the limit");
-    await composer.fill("x".repeat(MAX_COMPOSER_CHARS - 5));
+    await setDraft("x".repeat(MAX_COMPOSER_CHARS - 5));
     await until(async () => (await statusHint.textContent())?.includes("5 characters left") === true, "the count near the limit");
     await pickFiles("fourteenth.txt");
     await until(() => held.has("fourteenth.txt"), "fourteenth upload in flight");
@@ -727,7 +734,7 @@ export async function uiComposerFiles(m: UiShared, s: UiSetup, a: UiDesktopPage)
     const long = `fifteenth${"y".repeat(60)}.txt`;
     // done with it: Remove takes it and its path out, so the draft below holds no file whose path it erased (#3216)
     await page.getByRole("button", { name: "Remove fourteenth.txt", exact: true }).click();
-    await composer.fill("x".repeat(MAX_COMPOSER_CHARS - mentionLength - "sixteenth.txt".length - 20));
+    await setDraft("x".repeat(MAX_COMPOSER_CHARS - mentionLength - "sixteenth.txt".length - 20));
     await pickFiles(long, "sixteenth.txt");
     await until(() => held.has(long) && held.has("sixteenth.txt"), "fifteenth and sixteenth uploads in flight");
     await finish(long);
