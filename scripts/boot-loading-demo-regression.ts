@@ -10,6 +10,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { devices, type BrowserContextOptions } from "playwright-core";
 import { CONTENT_SECURITY_POLICY } from "../apps/host/routes/static.ts";
+import panes from "../apps/web/site/demo/fixtures/panes.json";
 import { withDemoBrowser } from "./demo-browser.ts";
 
 const PREFIX = "/herdr-web-ui/demo/app/";
@@ -57,7 +58,10 @@ await withDemoBrowser({ tempPrefix: "herdr-boot-loading-", serve }, async ({ new
       const heldFonts: string[] = [];
       let held = true;
       page.on("request", (request) => { if (held && request.resourceType() === "font") heldFonts.push(request.url()); });
-      await page.goto(url, { waitUntil: "commit" });
+      const terminal = item.name === "desktop";
+      const assets: string[] = [];
+      if (terminal) page.on("request", (request) => { assets.push(new URL(request.url()).pathname); });
+      await page.goto(terminal ? `${url}?pane=${encodeURIComponent(panes.api)}&view=terminal` : url, { waitUntil: "commit" });
 
       const status = page.locator("#root > [role='status']");
       await status.waitFor({ state: "attached", timeout: 10_000 }).catch(() => {
@@ -103,6 +107,15 @@ await withDemoBrowser({ tempPrefix: "herdr-boot-loading-", serve }, async ({ new
       release();
       await page.locator(".app").first().waitFor({ timeout: 30_000 });
       assert.equal(await page.locator("#root > [role='status']").count(), 0, `${item.name}: the loading status is gone once the app draws`);
+      if (terminal) {
+        await page.locator(".pane-frame.is-current .ghostty-row").first().waitFor();
+        const timelines = () => assets.filter((path) => /\/ChatTimeline-[\w-]+\.js$/.test(path));
+        assert.equal(assets.filter((path) => path.endsWith(".wasm")).length, 1, "one terminal engine download");
+        assert.equal(timelines().length, 0, "a terminal link does not download the chat timeline");
+        await page.locator(".view-switch .lens-option.is-chat").click();
+        await page.locator(".pane-frame.is-current [data-chat-row]").first().waitFor();
+        assert.equal(timelines().length, 1, "opening chat loads the timeline once");
+      }
       const seen = await page.evaluate(() => (window as unknown as { __seen: { violations: string[] } }).__seen);
       assert.deepEqual(seen.violations, [], `${item.name}: no CSP violation`);
       assert.deepEqual(errors, [], `${item.name}: no page error`);

@@ -27,11 +27,10 @@ export function loadedChatTimeline(): Timeline | null {
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
+  if (loaded === null && pending === null) void loadChatTimeline().catch(() => undefined);
   return () => { listeners.delete(listener); };
 }
 
 export function useChatTimeline(): Timeline | null {
   return useSyncExternalStore(subscribe, loadedChatTimeline, loadedChatTimeline);
 }
-
-loadChatTimeline().catch(() => undefined);

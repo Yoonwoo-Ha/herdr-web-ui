@@ -4,7 +4,7 @@ import { glyphBox, mayBePrivateUse } from "../glyphBox.ts";
 import type { DrawnRun, RendererFallback, RendererStyle } from "../renderer.ts";
 import { sameRuns, type Grid, type RowSelection, type TextLayer } from "../textLayer.ts";
 import { STYLE_BOLD, STYLE_ITALIC, type GhosttyColors, type GhosttyRun } from "../vt.ts";
-import { isColourGlyph, type GlyphAtlas } from "./atlas.ts";
+import type { GlyphAtlas } from "./atlas.ts";
 import { selectionSpans, shownCells, wideGlyph } from "./cells.ts";
 import { cellLines } from "./lines.ts";
 import { orderMoves, RowSlots } from "./slots.ts";
@@ -67,46 +67,35 @@ function rowText(runs: readonly GhosttyRun[]): string {
  * alike hash alike, so a row that moved keeps the slot it was written into. Rows that hash alike are compared with
  * `sameRuns` before one is drawn from the other's slot
  */
-export function rowHash(runs: readonly GhosttyRun[] | null): number {
+export function rowHash(runs: readonly GhosttyRun[] | null, plainTextHash = textHash(runs)): number {
   if (!runs) return 0;
-  let h = FNV_OFFSET;
+  let h = plainTextHash;
   for (const run of runs) {
     h = mixNumber(mixNumber(mixNumber(h, run.x), run.flags), (run as DrawnRun).predicted ? 1 : 0);
     h = mixNumber(mixText(mixText(h, run.fg ?? ""), run.bg ?? ""), run.cells.length);
-    for (const cell of run.cells) h = mixNumber(mixText(h, cell.text), cell.wide ? 1 : 0);
   }
   return h | 0;
 }
 
-/** each UTF-16 unit of a row's plain text (rowText), in order, without making the text */
-function eachTextUnit(runs: readonly GhosttyRun[] | null, visit: (unit: number) => boolean): boolean {
-  if (!runs) return true;
+export function textHash(runs: readonly GhosttyRun[] | null): number {
+  let h = FNV_OFFSET;
+  if (!runs) return h;
   let column = 0;
   for (const run of runs) {
-    for (; column < run.x; column++) if (!visit(32)) return false;
+    for (; column < run.x; column++) h = mixNumber(h, 32);
     for (const cell of run.cells) {
-      const shown = isKittyPlaceholder(cell.text) || cell.text === "" ? " " : cell.text;
-      for (let i = 0; i < shown.length; i++) if (!visit(shown.charCodeAt(i))) return false;
+      const text = cell.text;
+      if (text.length === 1) h = mixNumber(h, text.charCodeAt(0));
+      else if (text === "" || isKittyPlaceholder(text)) h = mixNumber(h, 32);
+      else for (let i = 0; i < text.length; i++) h = mixNumber(h, text.charCodeAt(i));
       column += cell.wide ? 2 : 1;
     }
   }
-  return true;
+  return h;
 }
 
-/** a hash of a row's plain text, whatever its colours or how its cells split it: what the mirror shows */
-export function textHash(runs: readonly GhosttyRun[] | null): number {
-  let h = FNV_OFFSET;
-  eachTextUnit(runs, (unit) => { h = mixNumber(h, unit); return true; });
-  return h | 0;
-}
-
-/** whether two rows read alike (rowText of each is the same), compared unit by unit without making either text */
 export function sameText(a: readonly GhosttyRun[] | null, b: readonly GhosttyRun[] | null): boolean {
-  if (a === b) return true;
-  const units: number[] = [];
-  eachTextUnit(a, (unit) => { units.push(unit); return true; });
-  let i = 0;
-  return eachTextUnit(b, (unit) => units[i++] === unit) && i === units.length;
+  return a === b || rowText(a ?? []) === rowText(b ?? []);
 }
 
 const FNV_OFFSET = 0x811c9dc5 | 0;
@@ -184,7 +173,6 @@ export function createGlRows(text: HTMLElement, host: GlHost, currentStyle: () =
   const seen: (RowContent | undefined)[] = [];
   let edgeWritten: { readonly runs: readonly GhosttyRun[] | null; readonly from: number; readonly to: number; readonly epoch: number; readonly pane: PaneBuffers } | null = null;
   let places = new Float32Array(0);
-  /** each grid row's hash (rowHash), made once when the row is given: the GPU slots and the mirror both look rows up by it */
   const rowHashes: number[] = [];
   /** each grid row's text hash (textHash): the mirror holds text only, so a row recoloured keeps its mirror row */
   const textHashes: number[] = [];
@@ -212,8 +200,9 @@ export function createGlRows(text: HTMLElement, host: GlHost, currentStyle: () =
   const selTo = (y: number): number => lastSelection(y)?.[1] ?? -1;
   const setRow = (y: number, runs: readonly GhosttyRun[] | null | undefined): void => {
     rowRuns[y] = runs ?? undefined;
-    rowHashes[y] = rowHash(runs ?? null);
-    textHashes[y] = textHash(runs ?? null);
+    const hash = textHash(runs ?? null);
+    textHashes[y] = hash;
+    rowHashes[y] = rowHash(runs ?? null, hash);
   };
 
   /** everything on the GPU is stale (new buffers, an atlas or a style started over): every row is encoded again */
@@ -226,7 +215,6 @@ export function createGlRows(text: HTMLElement, host: GlHost, currentStyle: () =
     edgeWritten = null;
   };
 
-  /** the mirror shows `changed` (row to text): rows whose text a mirror row holds take that element, the rest are written */
   /** the mirror shows the rows `changed` (in row order): rows whose content a mirror row holds take that element; only
    * the rest have their text made and written */
   const mirror = (changed: readonly number[]): void => {
@@ -239,7 +227,9 @@ export function createGlRows(text: HTMLElement, host: GlHost, currentStyle: () =
       mirrorSpans[slot]!.textContent = runs ? rowText(runs) : "";
       host.counts.mirrorWrites++;
     }
-    const expected = Array.from({ length: grid.rows }, (_, y) => mirrorRows[textSlots.slotOf(y)]!);
+    if (!changed.some((y) => mirrorRows[textSlots.slotOf(y)] !== mirrorOrder[y])) return;
+    const expected = mirrorOrder.slice();
+    for (const y of changed) expected[y] = mirrorRows[textSlots.slotOf(y)]!;
     for (const [row, before] of orderMoves(mirrorOrder, expected)) text.insertBefore(row, before);
     mirrorOrder = expected;
   };
@@ -285,6 +275,10 @@ export function createGlRows(text: HTMLElement, host: GlHost, currentStyle: () =
       if (x1 > x0) { under.push4(x0, 0, x1 - x0, -1); under.push4(r, g, b, a); }
     }
     for (const run of runs ?? []) {
+      const lines = cellLines(run.flags, (run as DrawnRun).predicted === true);
+      const bold = (run.flags & STYLE_BOLD) !== 0, italic = (run.flags & STYLE_ITALIC) !== 0;
+      let selectedInk: boolean | undefined;
+      let background: Rgba | null = null, foreground = TRANSPARENT, original: Rgba | null = null;
       let x = run.x;
       for (const cell of run.cells) {
         const cells = cell.wide ? 2 : 1;
@@ -292,16 +286,24 @@ export function createGlRows(text: HTMLElement, host: GlHost, currentStyle: () =
         if (shown === 0) break;
         // a wide cell is selected by its first column alone, as a copy takes it
         const inside = selected !== null && x >= selected[0] && x < selected[1];
-        const placeholder = isKittyPlaceholder(cell.text);
-        const paint = cellPaint(run, inside, style, colors);
+        if (inside !== selectedInk) {
+          selectedInk = inside;
+          const paint = cellPaint(run, inside, style, colors);
+          background = paint.background ? rgba(paint.background) : null;
+          foreground = rgba(paint.ink(paint.foreground) ?? colors.foreground);
+          original = paint.fgAdjusted ? rgba(paint.ink(paint.original)) : null;
+        }
+        if (!background && !lines.length && cell.text === " ") { x += cells; continue; }
         const x0 = left(x), x1 = left(x + shown);
-        if (paint.background) {
-          const [r, g, b, a] = rgba(paint.background);
+        x += cells;
+        if (background) {
+          const [r, g, b, a] = background;
           under.push4(x0, 0, x1 - x0, -1); under.push4(r, g, b, a);
         }
-        const [r, g, b, a] = rgba(paint.fgAdjusted && keepsGlyphColor(cell.text) ? paint.ink(paint.original) : paint.ink(paint.foreground) ?? colors.foreground);
-        if (!placeholder && cell.text.trim() !== "") {
-          const glyph = atlas.glyph(cell.text, (run.flags & STYLE_BOLD) !== 0, (run.flags & STYLE_ITALIC) !== 0, cells);
+        if (isKittyPlaceholder(cell.text)) continue;
+        const [r, g, b, a] = original && keepsGlyphColor(cell.text) ? original : foreground;
+        if (cell.text.trim() !== "") {
+          const glyph = atlas.glyph(cell.text, bold, italic, cells);
           // the slot is the font's own box, drawn on the row's baseline and clipped to its cells as the DOM rows clip it:
           // ink past the cell's rounded edge would cross into the next
           if (glyph) {
@@ -320,7 +322,7 @@ export function createGlRows(text: HTMLElement, host: GlHost, currentStyle: () =
               width = Math.min(Math.round(glyph.w * scale), x1 - x0);
               source = Math.min(inked, Math.round(width / scale));
             } else if (fit?.kind === "wide") {
-              const box = wideGlyph(glyph.natural, fit, left(x + 2) - x0, x1 - x0);
+              const box = wideGlyph(glyph.natural, fit, left(x) - x0, x1 - x0);
               scale = fit.scale;
               at = x0 + box.left;
               width = box.width;
@@ -330,17 +332,14 @@ export function createGlRows(text: HTMLElement, host: GlHost, currentStyle: () =
             glyphs.push4(at, baseline - Math.round(atlas.baselinePx * scale), width, Math.round(glyph.h * scale));
             glyphs.push4(glyph.x + sourceLeft, glyph.y, source, glyph.h);
             glyphs.push4(r, g, b, a);
-            glyphs.push1(isColourGlyph(cell.text) ? 1 : 0);
+            glyphs.push1(glyph.coloured ? 1 : 0);
           }
         }
-        if (!placeholder) {
-          for (const kind of cellLines(run.flags, (run as DrawnRun).predicted === true)) {
-            const y = kind === "strike" ? Math.round(height / 2) : Math.min(height - line, baseline + (kind === "predicted" ? PREDICTED_OFFSET : 1) * line);
-            over.push4(x0, y, x1 - x0, line);
-            over.push4(r, g, b, kind === "predicted" ? a * PREDICTED_ALPHA : a);
-          }
+        for (const kind of lines) {
+          const y = kind === "strike" ? Math.round(height / 2) : Math.min(height - line, baseline + (kind === "predicted" ? PREDICTED_OFFSET : 1) * line);
+          over.push4(x0, y, x1 - x0, line);
+          over.push4(r, g, b, kind === "predicted" ? a * PREDICTED_ALPHA : a);
         }
-        x += cells;
       }
     }
     for (const pass of PASSES) host.writeRow(target, pass, slot, scratch[pass].data, scratch[pass].length);

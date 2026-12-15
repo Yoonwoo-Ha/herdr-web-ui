@@ -54,6 +54,18 @@ test("the mirror's text: rows that read alike are the same text and hash alike, 
   expect(sameText(null, run([]))).toBe(true);
 });
 
+test("the mirror compares a wide grapheme, a column gap and a Kitty placeholder as displayed", () => {
+  const wide = { text: "👩‍💻", wide: true };
+  const space = { text: " ", wide: false };
+  const placeholder = { text: "\u{10eeee}\u0305", wide: false };
+  const styled = [...run([wide]), { ...run([placeholder])[0]!, x: 3, flags: 1 }];
+  const plain = run([wide, space, space]);
+  expect(textHash(styled)).toBe(textHash(plain));
+  expect(sameText(styled, plain)).toBe(true);
+  expect(sameRuns(styled, plain)).toBe(false);
+  expect(sameText(styled, run([wide, space]))).toBe(false);
+});
+
 test("a hash spreads rows that differ in one cell", () => {
   const hashes = new Set(Array.from({ length: 200 }, (_, i) => rowHash(run([{ text: String.fromCharCode(0x41 + (i % 26)), wide: false }, { text: String(i), wide: false }]))));
   expect(hashes.size).toBe(200);

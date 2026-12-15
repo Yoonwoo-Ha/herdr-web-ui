@@ -50,8 +50,9 @@ describe("file paths in chat text", () => {
   it("starts a path once in a run of plus signs, not at every one", () => {
     // each `+` is a character a path may hold: tried from every one of them, a line of 48,000 takes half a second
     const start = performance.now();
-    expect(splitFilePaths("+".repeat(48_000))).toEqual(["+".repeat(48_000)]);
-    expect(splitFilePaths("+/".repeat(24_000))).toHaveLength(1);
+    for (const line of ["+".repeat(48_000), "+/".repeat(24_000)]) {
+      expect(splitFilePaths(`${line}\ndocs/a.md`)).toEqual([`${line}\n`, { path: "docs/a.md" }]);
+    }
     expect(performance.now() - start).toBeLessThan(250);
     expect(paths("+apps/web/src/app.ts and c++/x/y.cc, a+b/c.ts")).toEqual(["+apps/web/src/app.ts", "c++/x/y.cc", "a+b/c.ts"]);
     expect(splitFilePaths("+~/notes/a.md")).toEqual(["+", { path: "~/notes/a.md" }]);

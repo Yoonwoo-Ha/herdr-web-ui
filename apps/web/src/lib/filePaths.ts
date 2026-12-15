@@ -29,10 +29,11 @@ export function isCodeName(name: string): boolean {
 }
 
 const CJK = "\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}";
-const CJK_CHAR = new RegExp(`^[${CJK}]$`, "u");
+const CJK_CHAR = new RegExp(`[${CJK}]`, "u");
 const latin = (char: string): boolean => /^[A-Za-z]$/.test(char);
 
 function scriptRuns(text: string): string[] {
+  if (!CJK_CHAR.test(text)) return [text];
   const runs: string[] = [];
   let start = 0;
   let index = 0;
@@ -50,6 +51,7 @@ function scriptRuns(text: string): string[] {
 }
 
 function* pathMatches(text: string): Generator<{ index: number; 0: string; 1: string }> {
+  if (!text.includes("/") || !text.includes(".")) return;
   let start = 0;
   for (const run of scriptRuns(text)) {
     for (const match of run.matchAll(BARE_PATH)) {

@@ -12,12 +12,15 @@ import "./fonts/fonts.css";
 import "./styles.css";
 import { App } from "./App.tsx";
 import { AppCrash, CrashProbe } from "./components/AppCrash.tsx";
+import { loadChatTimeline } from "./components/chatTimelineLoader.ts";
 import { LazySurface } from "./components/LazySurface.tsx";
 import { SettingsDialog } from "./components/lazySurfaces.ts";
 import { RenderBoundary } from "./components/RenderBoundary.tsx";
 import { SignInReturn } from "./components/SignInReturn.tsx";
 import { CALLBACK_PATH, takeReturn } from "./lib/account/ownWindow.ts";
 import { readerFromSearch, reloadWhenReaderChanges } from "./lib/fileReader.ts";
+import { monoFaceArrived } from "./lib/fontFamily.ts";
+import { preloadGhostty } from "./lib/ghostty/vt.ts";
 import { lazyComponent } from "./lib/lazyChunk.ts";
 import { pageSearch } from "./lib/pageQuery.ts";
 import { reloadRestoredAppPage } from "./lib/pageRestore.ts";
@@ -25,6 +28,7 @@ import { bootRelayShell } from "./lib/relay/boot.ts";
 import { loadLanguage, resolveLanguage, type Language, type LanguageSetting } from "./lib/i18n.ts";
 import { loadRelayShell } from "./lib/relay.ts";
 import { loadSettings, SettingsProvider } from "./lib/settings.ts";
+import { DEFAULT_SETTINGS } from "./lib/settings-model.ts";
 import { shellMode } from "./lib/shellMode.ts";
 import { isReportableWindowError } from "./lib/uncaughtErrors.ts";
 import "./lib/viewport.ts";
@@ -45,6 +49,17 @@ const mount: HTMLElement = container;
 const signInReturn = shellMode() !== "relay" && window.location.pathname === CALLBACK_PATH ? takeReturn(window.location, window.history) : null;
 const reader = readerFromSearch(pageSearch());
 reloadWhenReaderChanges(reader);
+const query = new URLSearchParams(pageSearch());
+const SLOW_ENTRY_MS = 50;
+const slowEntry = () => (performance.getEntriesByName(import.meta.url, "resource")[0]?.duration ?? 0) >= SLOW_ENTRY_MS;
+if (signInReturn === null && reader === null && !query.get("settings")) {
+  if (query.get("view") !== "terminal") {
+    void loadChatTimeline().catch(() => undefined);
+  } else if (slowEntry()) {
+    void preloadGhostty();
+    void monoFaceArrived(DEFAULT_SETTINGS.terminalFontSize);
+  }
+}
 
 window.addEventListener("error", (event) => {
   if (isReportableWindowError(event.error, event.message)) console.error("Ovis: uncaught error", event.error ?? event.message);
@@ -96,6 +111,6 @@ const languageReady = new Promise<void>((resolve) => {
 // comes before any the app's first effects push (a file preview's); the reader reads the PC while the relay's carrier
 // the shell just handed over is still open. A chunk that does not load is told by the surface's own boundary.
 const opening = (signInReturn !== null ? null : reader !== null ? FileReader.preload()
-  : new URLSearchParams(pageSearch()).get("settings") ? SettingsDialog.preload() : null)?.catch(() => undefined);
+  : query.get("settings") ? SettingsDialog.preload() : null)?.catch(() => undefined);
 if (shellMode() === "relay") bootRelayShell(mount, renderApp, () => Promise.all([loadRelayShell(), languageReady, opening]).then(([shell]) => shell));
 else void Promise.all([languageReady, opening]).then(renderApp);

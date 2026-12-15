@@ -12,10 +12,8 @@ export interface AtlasFont {
 /** emoji drawn in their own colours, told by what the character is, never by its pixels (no read-back) */
 const COLOUR_GLYPH = /\p{Emoji_Presentation}|\ufe0f|\p{Regional_Indicator}|\u20e3/u;
 
-export const isColourGlyph = (text: string): boolean => COLOUR_GLYPH.test(text);
-
 /** a glyph's place in the atlas, drawn at its own width (`natural`, device pixels) where that is wider than its cells */
-export interface GlyphSlot extends Slot { readonly natural: number }
+export interface GlyphSlot extends Slot { readonly natural: number; readonly coloured: boolean }
 
 /**
  * One page of glyphs for the page's one context, shared by every pane. A glyph is drawn white on transparent (a colour
@@ -27,7 +25,7 @@ export interface GlyphSlot extends Slot { readonly natural: number }
 export class GlyphAtlas {
   epoch = 0;
   private readonly packer = new ShelfPacker(ATLAS_SIZE, 1);
-  private readonly slots = new Map<string, GlyphSlot | null>();
+  private readonly slotsByStyle = Array.from({ length: 8 }, () => new Map<string, GlyphSlot>());
   private readonly scratch = new OffscreenCanvas(1, 1);
   private readonly ctx = this.scratch.getContext("2d", { willReadFrequently: false })!;
   private font: AtlasFont | null = null;
@@ -73,7 +71,7 @@ export class GlyphAtlas {
   /** empties the atlas (full, a late font face, a new font); every pane encodes its rows again */
   clear(): void {
     this.packer.clear();
-    this.slots.clear();
+    for (const slots of this.slotsByStyle) slots.clear();
     this.epoch++;
   }
 
@@ -81,14 +79,15 @@ export class GlyphAtlas {
    * the slot of `text` drawn over `cells` columns, drawing it now if it is new; null when it draws nothing. When no room
    * is left the atlas starts over (the epoch moves) and this answers null: the caller encodes its frame again.
    */
-  glyph(text: string, bold: boolean, italic: boolean, cells: number): GlyphSlot | null {
-    const key = `${bold ? 1 : 0}${italic ? 1 : 0}${cells}${text}`;
+  glyph(text: string, bold: boolean, italic: boolean, cells: 1 | 2): GlyphSlot | null {
+    const style = (bold ? 4 : 0) | (italic ? 2 : 0) | (cells - 1);
+    const slots = this.slotsByStyle[style]!;
     // a refused glyph is refused even when a slot was found for it before (browser scripts)
     if (text === this.refused) {
       this.clear();
       return null;
     }
-    const known = this.slots.get(key);
+    const known = slots.get(text);
     if (known !== undefined) return known;
     const font = this.font;
     if (!font) return null;
@@ -109,7 +108,7 @@ export class GlyphAtlas {
       this.clear();
       return null;
     }
-    const slot: GlyphSlot = { ...placed, natural };
+    const slot: GlyphSlot = { ...placed, natural, coloured: COLOUR_GLYPH.test(text) };
     this.scratch.width = w;
     this.scratch.height = h;
     ctx.clearRect(0, 0, w, h);
@@ -121,7 +120,7 @@ export class GlyphAtlas {
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, slot.x, slot.y, gl.RGBA, gl.UNSIGNED_BYTE, this.scratch);
-    this.slots.set(key, slot);
+    slots.set(text, slot);
     return slot;
   }
 }

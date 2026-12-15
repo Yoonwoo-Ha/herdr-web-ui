@@ -72,7 +72,7 @@ export function canStreamWasmResponse(response: Pick<Response, "headers">): bool
 }
 
 /** fetches and compiles the engine once a page: a terminal restarting after a trap fetches nothing */
-function compileModule(): Promise<WebAssembly.Module> {
+export function preloadGhostty(): Promise<WebAssembly.Module> {
   compiled ??= (async () => {
     const wasmUrl = new URL("../../../../../packages/ghostty-wasm/ghostty-vt.wasm", import.meta.url);
     const response = await fetch(wasmUrl);
@@ -93,7 +93,7 @@ async function instantiate(): Promise<GhosttyModule> {
       if (memory) console.debug("[ghostty-vt]", UTF8_LOG.decode(new Uint8Array(memory.buffer, ptr, len)));
     },
   };
-  const module = new GhosttyModule(await WebAssembly.instantiate(await compileModule(), { env }));
+  const module = new GhosttyModule(await WebAssembly.instantiate(await preloadGhostty(), { env }));
   memory = module.exports.memory;
   return module;
 }
