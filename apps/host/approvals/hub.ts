@@ -181,6 +181,7 @@ export interface ApprovalAdapter {
 }
 
 interface Launch {
+  latestApproval?: number;
   selection?: { readonly key: string };
   key: string;
   paneId: string;
@@ -313,6 +314,7 @@ export class ApprovalHub {
   private listener: Server | null = null;
   /** stopped with the server: a launch whose version was read after that gets no hook, and opens no listener again */
   private stopped = false;
+  private hookOrder = 0;
   private readonly launches = new Map<string, Launch>();
   private readonly pending = new Map<string, Pending[]>();
   /** each pane's agent's permission mode, as its hook last told */
@@ -737,6 +739,7 @@ export class ApprovalHub {
       if (socket.destroyed) return;
       socket.end(`${JSON.stringify({ sealed: seal(launch.key, "answer", nonce, launch.adapter.toAnswer(decision, answered)) })}\n`);
     };
+    const order = ++this.hookOrder;
     void admitHook(launch, { pid, event: parsed }, {
       current: () => !this.stopped && !socket.destroyed && this.launches.get(keyDigest(launch.key)) === launch,
       retire: () => {
@@ -744,16 +747,17 @@ export class ApprovalHub {
         for (const entry of this.pending.get(launch.paneId) ?? []) if (entry.launch === launch) entry.settle(null);
       },
       reply,
-      accept: verify => this.single({ socket, launch, nonce, pid, parsed }, reply, verify),
+      accept: verify => this.single({ socket, launch, nonce, pid, parsed }, reply, order, verify),
     }).catch(() => socket.destroy());
     return null;
   }
 
   private single({ socket, launch, nonce, pid, parsed }: {
     socket: Socket; launch: Launch; nonce: string; pid: number | undefined; parsed: unknown;
-  }, reply: (decision: ApprovalDecision | null, answered?: QuestionAnswer) => void, verify?: Pending["verify"]): null {
+  }, reply: (decision: ApprovalDecision | null, answered?: QuestionAnswer) => void, order: number, verify?: Pending["verify"]): null {
+    const stale = verify && (launch.latestApproval ?? 0) > order;
     const mode = launch.adapter.mode?.(parsed) ?? null;
-    if (mode !== null) this.modes.set(launch.paneId, mode);
+    if (mode !== null && !stale) this.modes.set(launch.paneId, mode);
     const session = launch.adapter.session?.(parsed) ?? null;
     if (session !== null) this.tellSession(launch, session, pid);
     // told, not asked: the hook prints nothing, so the agent goes on as it would without it
@@ -786,6 +790,10 @@ export class ApprovalHub {
     const wait = launch.adapter.chatWaitMs;
     if (wait !== undefined && !this.options.chatConnected?.(launch.paneId)) { reply(null); return null; }
     const card = launch.adapter.toCard(parsed);
+    if (verify && card !== null) {
+      if (stale) { reply(null); return null; }
+      launch.latestApproval = order;
+    }
     // the agent asks for the next only once it answered the one before: what this launch still holds is answered already
     if (card !== null && launch.adapter.asksOneAtATime) {
       for (const older of this.pending.get(launch.paneId) ?? []) if (older.launch === launch) older.settle(null);

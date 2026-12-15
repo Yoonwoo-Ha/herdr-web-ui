@@ -1,5 +1,5 @@
 import { spyOn } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { driverApprovals } from "../agents/agent-driver.ts";
 import { ApprovalHub } from "../approvals/hub.ts";
@@ -8,13 +8,22 @@ import * as herdr from "../herdr/client.ts";
 
 export const command = "echo selected";
 
-export function permissionHooks(root: string, pane: string, foregroundPid: number) {
+export function permissionHooks(root: string, pane: string, foregroundPid: number, pinned = false) {
   const dir = join(root, "h");
   const held = Promise.withResolvers<void>();
   const second = Promise.withResolvers<void>();
   let count = 0;
-  const approvals = new ApprovalHub(dir, driverApprovals, { onHeld: () => (++count === 1 ? held : second).resolve() });
+  const open = () => new ApprovalHub(dir, driverApprovals, { onHeld: () => (++count === 1 ? held : second).resolve() });
+  let approvals = open();
   approvals.launchArgs("claude", pane, [], "2.1.330");
+  if (pinned) {
+    approvals.stop();
+    const saved = join(dir, "launches.json");
+    const entries = JSON.parse(readFileSync(saved, "utf8")) as object[];
+    writeFileSync(saved, JSON.stringify(entries.map(entry => ({ ...entry, pinned: "acceptEdits" }))));
+    approvals = open();
+    approvals.resume();
+  }
   const file = readdirSync(dir).find(name => name.endsWith(".key"));
   if (!file) throw new Error("Claude launch did not install its hook");
   const key = readFileSync(join(dir, file), "utf8");
@@ -42,6 +51,7 @@ export async function screenPermission(pane: string, changes: {
   duringRead?: () => Promise<void>;
   duringConfirm?: (screen: string) => string;
   duringLastScreen?: () => void;
+  duringForeground?: (screen: string) => string;
 } = {}) {
   let screen = changes.initial ?? `● Bash(touch made.txt)\n${"─".repeat(80)}\n Bash command\n   touch made.txt\n   Create the file\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n Esc to cancel · Tab to amend\n`;
   const row = { ...await herdr.agentGet(pane), agent_status: "blocked" as const };
@@ -61,6 +71,13 @@ export async function screenPermission(pane: string, changes: {
       const info = await herdr.paneProcessInfo(pane);
       spyOn(herdr, "paneProcessInfo").mockImplementationOnce(async () => {
         screen = changes.duringConfirm!(screen);
+        return info;
+      });
+    }
+    if (changes.duringForeground) {
+      const info = await herdr.paneProcessInfo(pane);
+      spyOn(herdr, "paneProcessInfo").mockImplementation(async () => {
+        screen = changes.duringForeground!(screen);
         return info;
       });
     }

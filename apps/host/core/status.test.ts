@@ -2333,7 +2333,8 @@ describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)
         }
         await flush();
         expect(fired.yet).toBe(true);
-        expect(steps.filter(step => step !== "processes").slice(-4)).toEqual(["hold read now", "keys", "screen", "hold read now"]);
+        expect(steps.filter(step => step !== "processes" && step !== "screen").slice(-3)).toEqual(["hold read now", "keys", "hold read now"]);
+        expect(steps.slice(steps.lastIndexOf("keys") + 1)).toContain("screen");
         expect(writes).toEqual(["paste \u001b[200~last\u001b[201~"]);
         if (sent === "typed at once") {
           expect(results()).toMatchObject([{ id: 24, ok: false, code: left }]);
@@ -2557,7 +2558,8 @@ describe("a /loop wakeup that fires at a Claude pane herdr reads at rest (#3494)
         await submit(35, "last");
         await flush();
         expect(begun.yet).toBe(true);
-        expect(steps.filter(step => step !== "processes").slice(-4)).toEqual(["hold read now", "keys", "screen", "hold read now"]);
+        expect(steps.filter(step => step !== "processes" && step !== "screen").slice(-3)).toEqual(["hold read now", "keys", "hold read now"]);
+        expect(steps.slice(steps.lastIndexOf("keys") + 1)).toContain("screen");
         expect(writes).toEqual(["paste \u001b[200~last\u001b[201~"]);
         expect(results()).toMatchObject([{ id: 35, ok: false, code: "submit_changed" }]);
         expect(waiting()).toEqual([]);

@@ -25,7 +25,7 @@ import { commandDataRoute, sendCommandAsData } from "../panes/command-data-send.
 import { processStartedAt } from "../platform/process-start.ts";
 import { isOmpProcess, ompLoadsIntegration } from "../agents/omp/omp.ts";
 import { processEnviron } from "../platform/process-env.ts";
-import { CLAUDE_CLEAR_INPUT_KEYS, claudeBoxRows, claudeClearableDraft, claudeInputBoxContent, claudeInputDraft, isClaudeHeld, foldedPlaceholder, claudeInputEmpty, claudeRestoredDraft, claudeRewindOpen, claudeSendAnywayBox, historyEndShowsLive, viewportShowsLive } from "../agents/claude/claude-input.ts";
+import { CLAUDE_CLEAR_INPUT_KEYS, claudeBoxRows, claudeClearableDraft, claudeDraftRows, claudeFoldedPasteMatches, claudeInputBoxContent, claudeInputDraft, isClaudeHeld, foldedPlaceholder, claudeInputEmpty, claudeRestoredDraft, claudeRewindOpen, claudeSendAnywayBox, claudeSendAnywayMatches, historyEndShowsLive, viewportShowsLive } from "../agents/claude/claude-input.ts";
 import { hermesInputDraft } from "../agents/hermes/hermes-input.ts";
 import { bindCommandProcess, heldCandidate, lastChatSubmitted, noteCommandEvidence, noteSubmitted, prepareCommandSend } from "../panes/command-sends.ts";
 import { codexQuestionsCollapsed, parseInteractivePrompt } from "../panes/prompt-read.ts";
@@ -39,6 +39,7 @@ import { herdrSkillAttachIo, type SkillAttachIo, typeWithSkills } from "../agent
 import { userHome } from "../../../packages/protocol/user-home.ts";
 import { claudeForegroundWaiting } from "../agents/claude/claude-store.ts";
 import { type GrokBeforeSend, grokEcho, grokQueue, sendGrokQueuedNow } from "./grok-queue.ts";
+import { withFinalConfirm } from "./target-guard.ts";
 import { drawsColour, inputRowState, POWERLINE_WORKING_RULE, readsTypedDraft, screenFromAnsi, typedDraft } from "../../../packages/protocol/input-row.ts";
 
 const CLAUDE_INPUT_DRAFT_MESSAGE = "Claude Code's input box is not empty (a draft, bash mode, or a box that could not be read); send or clear it in the terminal, then send this message";
@@ -415,27 +416,31 @@ export async function freeClaudeBox(writer: Writer, paneId: string, working: boo
   target = localClaude("claude") ? claudeWriteTarget(paneId, claudeGeneration(paneId)) : undefined): Promise<void> {
   let refused: unknown;
   const allowed = (): boolean => { try { authorize(); return target?.current() !== false; } catch (error) { refused = error; return false; } };
-  const refusal = (error: unknown): never => { throw refused ?? error; };
+  const writerRefusal = () => writer.kind === "ovis" ? writer.targetGuard?.refusal?.() : undefined;
+  const refusal = (error: unknown): never => { throw refused ?? writerRefusal() ?? error; };
   const [live, colors] = await claudeBoxReads(paneId);
   if (!claudeInputDraft(live, colors)) return;
-  const typed = claudeRestoredDraft(live, colors, sent) !== null;
-  if (working || automatic || (!typed && !await restoredPaste(paneId, live, sent))) {
+  const box = claudeDraftRows(live);
+  const typed = claudeRestoredDraft(live, colors, sent, true) !== null;
+  if (box === null || working || automatic || (!typed && !await restoredPaste(paneId, live, sent))) {
     throw new InputDraftError(claudeClearableDraft(live, colors), undefined, claudeSendAnywayBox(live), claudeRefusalMessage(live));
   }
+  const confirm = target ? () => target.confirm(() => claudeInputReady(paneId, undefined, { restored: box })).catch(() => false) : undefined;
   // Claude's records were read meanwhile: the box they were checked for must still be the one the Esc presses clear
   if (!typed) {
     const [now] = await claudeBoxReads(paneId);
-    if (claudeInputBoxContent(now) !== claudeInputBoxContent(live)) throw new InputDraftError(null, undefined, claudeSendAnywayBox(now), claudeRefusalMessage(now));
+    if (claudeDraftRows(now) !== box) throw new InputDraftError(null, undefined, claudeSendAnywayBox(now), claudeRefusalMessage(now));
   }
   if (deadline - Date.now() < RESTORED_CLEAR_RESERVE_MS) throw new HerdrError("submit_timeout", "Too little time was left to clear Claude Code's input box and send; nothing was typed");
   // the read proved the box holds the copy: a lone Esc on an EMPTY box would open Claude's
   // rewind dialog instead
+  const esc = withFinalConfirm(writer, confirm);
   authorize();
-  await inputController.sendKeys(writer, paneId, ["esc"], { guard: allowed, confirm: target?.confirm }).catch(refusal);
+  await inputController.sendKeys(esc.writer, paneId, ["esc"], { guard: allowed, confirm: esc.confirm }).catch(refusal);
   // fixed wait: Claude Code takes the second Esc only after a gap
   await Bun.sleep(RESTORED_CLEAR_GAP_MS);
   authorize();
-  await inputController.sendKeys(writer, paneId, ["esc"], { guard: allowed, confirm: target?.confirm }).catch(refusal);
+  await inputController.sendKeys(esc.writer, paneId, ["esc"], { guard: allowed, confirm: esc.confirm }).catch(refusal);
   // fixed wait: the box redraws after the two Esc presses before it reads empty
   await Bun.sleep(RESTORED_CLEAR_SETTLE_MS);
   if (claudeInputDraft(...await claudeBoxReads(paneId))) throw new HerdrError("input_draft", CLAUDE_INPUT_DRAFT_MESSAGE);
@@ -457,17 +462,38 @@ async function claudeInputFault(pane: HerdrPane): Promise<HerdrError | undefined
   return new HerdrError("agent_not_ready", "Wait for Claude to finish starting before sending.");
 }
 
-export async function claudeInputReady(paneId: string, cols: number | undefined, { pasted, sendAnyway, requireBox }: {
-  pasted?: string | undefined; sendAnyway?: boolean; requireBox?: boolean;
-}): Promise<boolean> {
-  const [screen, colors] = await claudeBoxReads(paneId);
-  if (maskedPrompt(screen, cols) || registry.waits("claude", screen)) return false;
-  if (pasted === undefined && !sendAnyway && claudeInputDraft(screen, colors)) return false;
+type ClaudeInput = { restored: string } | { box: string } | { clear: string } | { pasted: string; over?: string | null | undefined };
+
+/** `closeMention` / `closeBackslash` append a protective trailing space that hc's text read trims at row end. */
+const protectiveSpaceTrimmed = (pasted: string): string | undefined =>
+  /(?:(?:^|\s)@\S+|\\) $/.test(pasted) ? pasted.slice(0, -1) : undefined;
+
+export async function claudeInputReady(paneId: string, cols: number | undefined, expected?: ClaudeInput, requireBox = false): Promise<boolean> {
+  const [before, colors] = await claudeBoxReads(paneId);
+  const screen = (await paneRead({ paneId, source: "detection", format: "text" })).text;
+  if (screen !== before || maskedPrompt(screen, cols) || registry.waits("claude", screen)) return false;
+  const pasted = expected && "pasted" in expected ? expected.pasted : undefined;
+  const trimmedPasted = pasted !== undefined ? protectiveSpaceTrimmed(pasted) : undefined;
   const prompt = parseInteractivePrompt("claude", screen);
   // Claude can leave its old invisible-character hint over our paste. Only our exact draft may take Enter.
-  if (prompt && !(pasted !== undefined && isClaudeHeld(prompt) && prompt.body === pasted
-    && claudeClearableDraft(screen, colors) === pasted)) return false;
-  return !requireBox || await visibleClaudePrompt(paneId, screen);
+  if (prompt && !(pasted !== undefined && isClaudeHeld(prompt)
+    && (prompt.body === pasted || prompt.body === trimmedPasted)
+    && (claudeClearableDraft(screen, colors) === pasted
+      || (trimmedPasted !== undefined && claudeClearableDraft(screen, colors) === trimmedPasted)))) return false;
+  if (requireBox && !await visibleClaudePrompt(paneId, screen)) return false;
+  const draft = claudeInputDraft(screen, colors);
+  if (expected && "clear" in expected) return claudeClearableDraft(screen, colors) === expected.clear;
+  if (expected && "restored" in expected) return draft && colors !== null && claudeDraftRows(screen) === expected.restored;
+  if (expected && "box" in expected) return draft && claudeDraftRows(screen) === expected.box;
+  if (expected?.over) {
+    return draft && (claudeSendAnywayMatches(screen, expected.over, expected.pasted)
+      || (trimmedPasted !== undefined && claudeSendAnywayMatches(screen, expected.over, trimmedPasted)));
+  }
+  if (!draft) return !expected || (claudeInputBoxContent(screen) ?? "❯") === "❯";
+  if (!expected) return false;
+  return claudeRestoredDraft(screen, colors, expected.pasted, true) !== null
+    || (trimmedPasted !== undefined && claudeRestoredDraft(screen, colors, trimmedPasted, true) !== null)
+    || claudeFoldedPasteMatches(screen, expected.pasted);
 }
 
 /** The chat's own last message, which Claude put back folded into one paste placeholder, by Claude's own records (#3563). */
@@ -692,13 +718,16 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
           && identity.terminalId === confirmation.identity.terminalId && identity.session === confirmation.identity.session)) {
           throw new HerdrError("pending_target_changed", "The refused message's Claude terminal or session changed, or nothing was refused; nothing was sent");
         }
+        let sendAnywayBox: string | null | undefined;
         if (sendAnyway) {
           // only over the box the user was shown: anything typed there since is refused again, and shown
           const reads = await claudeBoxReads(paneId);
           beforeScreen = reads[0];
           inTime();
           const box = claudeSendAnywayBox(reads[0]);
-          if (claudeInputDraft(...reads) && (box === null || box !== confirmation!.box)) throw new InputDraftError(claudeClearableDraft(...reads), identity ?? undefined, box, claudeRefusalMessage(reads[0]));
+          const hasDraft = claudeInputDraft(...reads);
+          if (hasDraft && (box === null || box !== confirmation!.box)) throw new InputDraftError(claudeClearableDraft(...reads), identity ?? undefined, box, claudeRefusalMessage(reads[0]));
+          if (hasDraft) sendAnywayBox = confirmation!.box;
           const now = pendingIdentity(await paneGet(paneId));
           inTime();
           if (now.agent !== "claude" || now.terminalId !== confirmation!.identity.terminalId || now.session !== confirmation!.identity.session) {
@@ -767,7 +796,10 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
               try { inTime(reserve); if (target?.current() === false) return false; clearedDraft = true; return true; } catch { return false; }
             };
             try {
-              await inputController.sendKeys(activeWriter, paneId, CLAUDE_CLEAR_INPUT_KEYS, { guard: allowed, confirm: target?.confirm });
+              const confirm = target ? () => target.confirm(() =>
+                claudeInputReady(paneId, attachments.get(paneId)?.cols, { clear: clearDraft })).catch(() => false) : undefined;
+              const clear = withFinalConfirm(activeWriter, confirm);
+              await inputController.sendKeys(clear.writer, paneId, CLAUDE_CLEAR_INPUT_KEYS, { guard: allowed, confirm: clear.confirm });
             } catch (error) {
               if (error instanceof HerdrError && error.code === "cancelled") inTime(reserve);
               throw error;
@@ -988,14 +1020,14 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
             try { requireTarget(selected); } catch (error) { refused = error; return false; }
             return target.current() && mayType(check);
           };
-          const confirm = (pasted: boolean) => target.confirm(async () => {
+          const over = sendAnyway ? sendAnywayBox : undefined;
+          const message = closeMention(sent);
+          const confirm = (expected?: ClaudeInput) => target.confirm(async () => {
             const live = await paneGet(paneId);
             requireTarget(live);
             if (live.terminal_id !== selected.terminal_id || live.agent !== "claude") return false;
             const liveFault = await claudeInputFault(live);
-            if (liveFault || !await claudeInputReady(paneId, attachments.get(paneId)?.cols, {
-              pasted: pasted ? closeMention(sent) : undefined, sendAnyway, requireBox: live.agent_status === "unknown",
-            })) {
+            if (liveFault || !await claudeInputReady(paneId, attachments.get(paneId)?.cols, expected, live.agent_status === "unknown")) {
               refused = liveFault ?? new HerdrError("agent_blocked", "Check Claude's input in the terminal.");
               return false;
             }
@@ -1003,17 +1035,19 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
           }).catch(() => false);
           inTime();
           bindCommandProcess(paneId, command, seen, pane);
-          const paste = `\u001b[200~${closeMention(sent)}\u001b[201~`;
-          const delivery = inputController.sendText(activeWriter, paneId, paste, { confirm: () => confirm(false), guard: () => allowed(inTime) }).catch((error: unknown) => {
+          const paste = `\u001b[200~${message}\u001b[201~`;
+          const pasteTarget = withFinalConfirm(activeWriter, () => confirm(over ? { box: over } : undefined));
+          const delivery = inputController.sendText(pasteTarget.writer, paneId, paste, { confirm: pasteTarget.confirm, guard: () => allowed(inTime) }).catch((error: unknown) => {
             if (error instanceof HerdrError && error.code === "cancelled" && refused === undefined) {
-              refused = new HerdrError("pending_target_changed", "Check Claude's conversation in the terminal.");
+              refused = writerRefusal() ?? new HerdrError("pending_target_changed", "Check Claude's conversation in the terminal.");
             }
             firstWriteFailure(error);
           });
           await settlePaste(delivery);
           writeStarted = true;
           const sentAt = Date.now();
-          try { await inputController.sendKeys(activeWriter, paneId, ["Enter"], { confirm: () => confirm(true), guard: allowed }); }
+          const enterTarget = withFinalConfirm(activeWriter, () => confirm({ pasted: message, over }));
+          try { await inputController.sendKeys(enterTarget.writer, paneId, ["Enter"], { confirm: enterTarget.confirm, guard: allowed }); }
           catch { throw new HerdrError("submit_partial", FALLBACK_ENTER_WITHHELD_MESSAGE); }
           noteSubmitted(paneId, sent, recorded(command), sentAt);
           return;

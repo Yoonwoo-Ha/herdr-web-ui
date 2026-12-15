@@ -105,8 +105,8 @@ describe("verify-pending-lease enforcement", () => {
     const composer = read("apps/host/core/composer.ts");
     expect(extractComposerLeaseSlice(composer.replace("TYPED_LINE_MAX = 200", "TYPED_LINE_MAX = 250")))
       .toBe(extractComposerLeaseSlice(composer));
-    const unguardedEsc = composer.replace('inputController.sendKeys(writer, paneId, ["esc"], { guard: allowed, ',
-      'inputController.sendKeys(writer, paneId, ["esc"], { ');
+    const unguardedEsc = composer.replace('inputController.sendKeys(esc.writer, paneId, ["esc"], { guard: allowed, ',
+      'inputController.sendKeys(esc.writer, paneId, ["esc"], { ');
     expect(unguardedEsc).not.toBe(composer);
     expect(extractComposerLeaseSlice(unguardedEsc)).not.toBe(extractComposerLeaseSlice(composer));
 

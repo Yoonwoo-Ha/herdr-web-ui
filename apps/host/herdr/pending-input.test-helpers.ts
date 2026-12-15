@@ -137,7 +137,10 @@ export async function pendingInputFixture() {
 const fs = require("node:fs");
 const out = process.argv[2];
 ${CLAUDE_RECORDER}
-if (process.env.CLAUDE_CONFIG_DIR === ${JSON.stringify(store)}) recordClaudeSession();
+if (process.env.CLAUDE_CONFIG_DIR === ${JSON.stringify(store)}) {
+  recordClaudeSession();
+  echoClaudePaste(process.argv[4]);
+}
 process.stdin.setRawMode(true);process.stdin.resume();process.stdout.write("\\x1b[?2004h"+(process.argv[3]||"").replace(/\\\\x1b/g,"\\x1b"),()=>fs.writeFileSync(out,""));process.stdin.on("data",c=>fs.appendFileSync(out,JSON.stringify(c.toString("utf8"))+"\\n"));let shown="";setInterval(()=>{const next=fs.readFileSync(process.argv[4],"utf8");if(next!==shown){shown=next;process.stdout.write("\\x1b[2J\\x1b[H"+next);}},20);`);
     for (const name of ["claude", "codex", "omp", "omo", "pi", "plain", "bash", "node"]) { copyFileSync(process.execPath, join(root, name)); chmodSync(join(root, name), 0o755); }
     mkdirSync(join(root, "launcher"));

@@ -2,6 +2,7 @@ import type { DialogReader } from "./registry.ts";
 import { pickerPlan } from "./interaction-plan.ts";
 import { parseClaudeModelSwitch } from "./claude-model-switch.ts";
 import { type InteractivePromptAnswer, type InteractivePromptStep } from "../../../packages/protocol/protocol.ts";
+import { displayWidth } from "../../../packages/protocol/secret-prompt.ts";
 import { piActiveTab } from "./pi-ask-tabs.ts";
 import { ANSI_RE, onePerPass, type CardWords, KEY, NUMBERED_OPTION_RE, type NumberedRow, type ParsedPrompt, type TypedEditorAnswer, SELECTED_RE, SOLID_RULE_RE, cleanLine, editorRowsMatch, englishOf, findLastIndex, finishPrompt, own, isDivider, joinWrapped, keySteps, listNames, listRows, menuRows, navigationKeys, nearestQuestion, normalizeText, parseNumberedRows, screenWidth, sequentialRows, sliderKeys, wrapped } from "./shared.ts";
 
@@ -791,12 +792,12 @@ function parseClaudeApproval(screen: string): ParsedPrompt | null {
   let title: CardWords;
   let body: string;
   let bashCommand: string | null | undefined;
-  let commandPanel: string | undefined;
+  let panelStart: number;
   let incomplete = false;
   if (approvalIndex >= 0 && approvalIndex < questionIndex) {
     // Claude Code 2.1.3xx can draw this line under a Bash panel's command: the panel under its rule names the tool
     const panelRule = requiredIndex === approvalIndex ? findLastIndex(lines.slice(0, approvalIndex), (line) => SOLID_RULE_RE.test(cleanLine(line))) : -1;
-    commandPanel = lines.slice(panelRule + 1, questionIndex).map(line => line.replace(ANSI_RE, "").trimEnd()).join("\n");
+    panelStart = panelRule + 1;
     const panelHead = panelRule < 0 || approvalIndex - panelRule > 60 ? undefined : lines.slice(panelRule + 1, approvalIndex).map(cleanLine).find(Boolean);
     // or that panel's top is above the pane: no rule over it, its `│` command block and dashed rule right over the line
     const clipped = requiredIndex === approvalIndex && panelRule < 0 && approvalIndex >= 2
@@ -834,7 +835,8 @@ function parseClaudeApproval(screen: string): ParsedPrompt | null {
     if (!scrolled && (ruleIndex < 0 || questionIndex - ruleIndex > 60)) return null;
     // all of a scrolled panel is the body: a command line changed far above the question is another asking
     // Claude's own tip is a line of the panel; a `│ Tip:` line is the command's
-    const panel = lines.slice(scrolled ? 0 : ruleIndex + 1, questionIndex)
+    panelStart = scrolled ? 0 : ruleIndex + 1;
+    const panel = lines.slice(panelStart, questionIndex)
       .filter((line) => !/^Tip:/i.test(line.replace(ANSI_RE, "").trim())).map(cleanLine)
       .filter((line) => line && !isDivider(line));
     if (panel.length === 0) return null;
@@ -861,7 +863,7 @@ function parseClaudeApproval(screen: string): ParsedPrompt | null {
     checkedOptionIndices: [], customMenuIndex: null, rejectWithEscapeIndex: null,
     ...(bashCommand === undefined ? {} : { approvalCommand: bashCommand }),
     ...(incomplete ? { approvalHeldOnly: true } : {}),
-  }, { call: commandPanel });
+  }, { call: lines.slice(panelStart, questionIndex).join("\n") });
 }
 
 /**
@@ -945,8 +947,10 @@ function parseClaudeHeld(screen: string, sent: string | null, working: boolean):
   if (bottom < 0) return null;
   const footer = lines.slice(bottom + 1).map(cleanLine).filter(Boolean);
   if (footer.length > 8 || footer.some((line) => line.startsWith("❯"))) return null;
+  // Ignore shorter or indented dividers inside a draft (e.g. "────────"); stop only at a full-width box rule.
+  const bottomWidth = displayWidth(cleanLine(lines[bottom]!));
   let top = bottom - 1;
-  while (top >= 0 && !isDivider(lines[top]!)) top -= 1;
+  while (top >= 0 && !(!/^\s/.test(lines[top]!) && (isDivider(lines[top]!) || /^─{2,}\s.*─$/.test(cleanLine(lines[top]!))) && displayWidth(cleanLine(lines[top]!)) >= bottomWidth)) top -= 1;
   if (top < 0 || bottom - top > 40) return null;
   const box = lines.slice(top + 1, bottom).map((line) => line.replace(/\s+$/, ""));
   if (!/^\s*❯/.test(box[0] ?? "")) return null;
@@ -961,14 +965,11 @@ function parseClaudeHeld(screen: string, sent: string | null, working: boolean):
   // the choices are part of the card's id: a Discard tapped on a card read before the turn began is refused
   const choices = [{ label: own("Send"), steps: keySteps([KEY.enter]) }, ...(working ? [] : [{ label: own("Discard"), steps: keySteps(["ctrl+c"]) }])];
   return finishPrompt("claude", {
-    kind: "approval", title, question: own("The message waits in its input. Send it as it is now?"),
-    body: message,
-    options: choices.map(({ label }) => ({ label, description: null })),
-    multi_select: false, custom_option_index: null,
+    kind: "approval", title, question: own("The message waits in its input. Send it as it is now?"), body: message,
+    options: choices.map(({ label }) => ({ label, description: null })), multi_select: false, custom_option_index: null,
   }, {
     responder: "claude-held", menuLabels: choices.map(({ label }) => englishOf(label)), selectedIndex: -1,
-    checkedOptionIndices: [], customMenuIndex: null, rejectWithEscapeIndex: null,
-    optionSteps: choices.map(({ steps }) => steps),
+    checkedOptionIndices: [], customMenuIndex: null, rejectWithEscapeIndex: null, optionSteps: choices.map(({ steps }) => steps),
   });
 }
 

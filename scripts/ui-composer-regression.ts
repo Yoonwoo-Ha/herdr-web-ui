@@ -223,6 +223,7 @@ export async function uiComposerQueue(m: UiShared, s: UiSetup, a: UiDesktopPage)
     const pendingScript = join(root, "pending-agent.cjs");
     writeFileSync(pendingScript, `${CLAUDE_RECORDER}
 recordClaudeSession();
+echoClaudePaste(process.argv[3]);
 const fs=require("node:fs");const log=process.argv[2],screen=process.argv[3];process.stdin.setRawMode(true);process.stdin.resume();process.stdout.write("\\x1b[?2004h\\n› Message\\n",()=>fs.writeFileSync(log,""));process.stdin.on("data",c=>{if(c.includes(3))process.exit(0);if(c.includes(13))fs.writeFileSync(screen,"");fs.appendFileSync(log,JSON.stringify(c.toString("utf8"))+"\\n");});let shown="";setInterval(()=>{const next=fs.readFileSync(screen,"utf8");if(next!==shown){shown=next;process.stdout.write("\\x1b[2J\\x1b[H"+next);}},20);`);
     await herdrRpc("pane.send_text", { pane_id: pendingPane, text: `env CLAUDE_CONFIG_DIR='${pendingCwd}' '${pendingProgram}' '${pendingScript}' '${pendingLog}' '${pendingScreen}'\n` });
     await until(() => existsSync(pendingLog), "pending byte recorder started");

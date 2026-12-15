@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { InteractivePrompt } from "../../../packages/protocol/protocol.ts";
 
-import { claudeBoxRows, claudeClearableDraft, claudeInputBoxText, claudeInputDraft, claudeInputEmpty, historyEndShowsLive, viewportShowsLive, parseClaudeSuggestion, claudeRestoredDraft } from "../agents/claude/claude-input.ts";
+import { claudeBoxRows, claudeClearableDraft, claudeFoldedPasteMatches, claudeInputBoxText, claudeInputDraft, claudeInputEmpty, claudeSendAnywayMatches, historyEndShowsLive, viewportShowsLive, parseClaudeSuggestion, claudeRestoredDraft } from "../agents/claude/claude-input.ts";
 import { codexQueuedPrompt } from "../agents/codex/codex-queue.ts";
 
 import { openOmoAsks, pendingOmoAsk } from "../agents/omo/omo-questions.ts";
@@ -2088,6 +2088,58 @@ ${footer}
     const prompt = parseInteractivePrompt("claude", screen)!;
     expect(prompt.title).toBe("Claude Code removed 3 invisible characters");
     expect(prompt.body).toBe("first line\nsecond line");
+  });
+
+  test("keeps a held message whole when the draft contains an inner horizontal divider", () => {
+    const screen = held("❯ next message\n────────\nother");
+    const prompt = parseInteractivePrompt("claude", screen);
+    expect(prompt).not.toBeNull();
+    expect(prompt!.body).toBe("next message\n────────\nother");
+    // an indented inner divider inside the draft is also part of the draft, not the box top
+    const indented = held("❯ next message\n  ────────\n  other");
+    expect(parseInteractivePrompt("claude", indented)?.body).toBe("next message\n────────\nother");
+    // a bash-mode box under an older held prompt still does not reach past its own full-width rule
+    const bashAfterOld = `${held("❯ old held")}\n● reply\n${rule}\n! ls\n${rule}\n  [Haiku 4.5] │ project\n`;
+    expect(parseInteractivePrompt("claude", bashAfterOld)).toBeNull();
+    // wide CJK characters in a labeled top rule measure by terminal cells, not UTF-16 length
+    const wideTop = "── 中文 " + "─".repeat(12);
+    const wideBottom = "─".repeat(20);
+    const wideHeld = [
+      "Removed 1 invisible character · review and press Enter to send",
+      wideTop,
+      "❯ next message",
+      "────────",
+      "other",
+      wideBottom,
+      "  [Haiku 4.5] │ project",
+    ].join("\n");
+    expect(parseInteractivePrompt("claude", wideHeld)?.body).toBe("next message\n────────\nother");
+    const wideEmpty = [wideTop, "❯ ", wideBottom, "  [Haiku 4.5] │ project"].join("\n");
+    expect(claudeInputDraft(wideEmpty, null)).toBe(false);
+    expect(claudeInputEmpty(wideEmpty, null)).toBe(true);
+    expect(claudeBoxRows(wideEmpty)).toBe(4);
+  });
+
+  test("matches wrapped Send anyway drafts and folded multiline paste placeholders", () => {
+    const narrow = "─".repeat(20);
+    const box = (...rows: string[]) => [narrow, ...rows, narrow, "  ? for shortcuts"].join("\n");
+    expect(claudeSendAnywayMatches(box("! echo 1234567890", "  chat"), "! echo 1234567890", " chat")).toBe(true);
+    expect(claudeSendAnywayMatches(box("! echo 1234567890abc", "  def"), "! echo 1234567890", "abcdef")).toBe(true);
+    expect(claudeSendAnywayMatches(box("! echo foo", "  bar"), "! echo foo", " bar")).toBe(false);
+    expect(claudeSendAnywayMatches(box("! echo foo bar "), "! echo foo", " bar")).toBe(false);
+    expect(claudeSendAnywayMatches(box("! something else"), "! echo foo", " bar")).toBe(false);
+
+    const wide = "─".repeat(80);
+    const wideBox = (...rows: string[]) => [wide, ...rows, wide, "  ? for shortcuts"].join("\n");
+    expect(claudeFoldedPasteMatches(wideBox("❯ [Pasted text #1 +2 lines]"), "a\nb\nc")).toBe(true);
+    expect(claudeFoldedPasteMatches(wideBox("❯ [Pasted te", "  xt #1 +2 lines]"), "a\nb\nc")).toBe(true);
+    expect(claudeFoldedPasteMatches(wideBox("❯ [...Truncated text #1 +2 lines...]"), "a\nb\nc")).toBe(true);
+    expect(claudeFoldedPasteMatches(wideBox("❯ [Pasted text #1]"), "x".repeat(800))).toBe(true);
+    expect(claudeFoldedPasteMatches(wideBox("❯ [Pasted text #1 +5 lines]"), "a\nb\nc")).toBe(false);
+    expect(claudeFoldedPasteMatches(wideBox("❯ [Pasted text #2 +2 lines]"), "FOLLOWUP")).toBe(false);
+    expect(claudeFoldedPasteMatches(wideBox("❯ [Pasted text #1]"), "FOLLOWUP")).toBe(false);
+    expect(claudeFoldedPasteMatches(wideBox("❯ [Image #1]"), "a\nb\nc")).toBe(false);
+    expect(claudeFoldedPasteMatches(wideBox("❯ look [Pasted text #1 +2 lines]"), "a\nb\nc")).toBe(false);
   });
 
   test("knows a held message without the hint, by what the chat just sent", () => {

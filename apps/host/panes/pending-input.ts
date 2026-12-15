@@ -10,7 +10,9 @@ export interface PendingIdentity {
   requireEmptyCodexEditor?: true;
   agySelection?: string | undefined;
   agyVisit?: string | undefined;
-  readonly claudeSelection?: string | undefined;
+  claudeSelection?: string | undefined;
+  /** A cold submit first verified without waiting behind other input. Only an explicit Send now can adopt it. */
+  readonly claudeRecovery?: string | undefined;
   pendingTarget?: string | undefined;
   /** A later hold can replace the displayed error while the original launch remains unverified. */
   readonly unverifiedLaunch?: Fault | undefined;

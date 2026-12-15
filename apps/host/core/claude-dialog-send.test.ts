@@ -6,7 +6,8 @@ import type { HerdrPane, ServerMessage, SessionSnapshot } from "../../../package
 import { foregroundChoice, forgetAbsentClaudePanes } from "../agents/claude/claude-selection.ts";
 import { HerdrError } from "../herdr/client.ts";
 import * as served from "../runtime/capabilities.ts";
-import { createSubmitText } from "./composer.ts";
+import { ovisWriter } from "../terminal/input-ledger.ts";
+import { createSubmitText, freeClaudeBox, InputDraftError } from "./composer.ts";
 import { connectionData, type Client } from "./connections.ts";
 import { createPendingDelivery } from "./pending.ts";
 
@@ -358,3 +359,111 @@ it.skipIf(!linux)("requires the live Claude box when hc has no status for a veri
     await sends("/help");
   } finally { serving.mockRestore(); }
 });
+
+it.skipIf(!linux)("refuses an immediate Enter when someone replaces the paste", async () => {
+  screen = [RULE, "❯ ", RULE].join("\n");
+  record("idle");
+  await foregroundChoice("w:p1");
+  onCall = call => {
+    if (call.method === "pane.send_text") screen = [RULE, "❯ someone else's message", RULE].join("\n");
+  };
+  await expect(submit()("w:p1", "hello", "hello", Date.now())).rejects.toMatchObject({ code: "submit_partial" });
+  expect(typed().map(call => call.method)).toEqual(["pane.send_text"]);
+});
+
+it.skipIf(!linux).each(["first", "second", "space", "blank", "stable"])("checks the restored draft at each Escape (%s)", async when => {
+  screen = [RULE, "❯ previous", RULE].join("\n");
+  record("idle");
+  await foregroundChoice("w:p1");
+  let escapes = 0, replaced = false;
+  onCall = call => {
+    if (call.method === "pane.process_info" && (when === "first" || (when !== "stable" && escapes === 1))) {
+      replaced = true;
+      screen = when === "space" || when === "blank" ? [RULE, "❯ previous" + (when === "space" ? " " : "\n"), RULE].join("\n")
+        : [RULE, " Bash command", "   touch later", " Do you want to proceed?", " ❯ 1. Yes", "   2. No", " Esc to cancel"].join("\n");
+    }
+    if (call.method === "pane.send_keys" && ++escapes === 2) screen = [RULE, "❯ ", RULE].join("\n");
+  };
+  const clear = freeClaudeBox(ovisWriter("composer"), "w:p1", false, () => {}, Date.now() + 10_000, false, "previous");
+  const cleared = await clear.then(() => true, () => false);
+  expect(replaced).toBe(when !== "stable");
+  expect(escapes).toBe(when === "stable" ? 2 : when === "first" ? 0 : 1);
+  expect(cleared).toBe(when === "stable");
+});
+
+it.skipIf(!linux)("commits Claude's echoed paste ending in a backslash after its protective space", async () => {
+  const text = "line" + "\\";
+  record("idle");
+  await foregroundChoice("w:p1");
+  screen = [RULE, "❯ ", RULE].join("\n");
+  onCall = call => {
+    if (call.method === "pane.send_text") screen = [RULE, "❯ " + text + " ", RULE].join("\n");
+  };
+  await submit()("w:p1", text, text, Date.now());
+  expect(typed().map(call => call.method)).toEqual(["pane.send_text", "pane.send_keys"]);
+});
+
+it.skipIf(!linux).each(["trimmed", "space", "extra", "double-space"] as const)(
+  "handles trailing @mention protective space after hc row trimming (%s)", async mode => {
+    const text = "check @app.ts";
+    record("idle");
+    await foregroundChoice("w:p1");
+    screen = [RULE, "❯ ", RULE].join("\n");
+    onCall = call => {
+      if (call.method === "pane.send_text") {
+        const suffix = mode === "trimmed" ? "" : mode === "space" ? " " : mode === "extra" ? " extra" : "  ";
+        screen = [RULE, "❯ " + text + suffix, RULE].join("\n");
+      }
+    };
+    const ok = mode === "trimmed" || mode === "space";
+    if (ok) await submit()("w:p1", text, text, Date.now());
+    else await expect(submit()("w:p1", text, text, Date.now())).rejects.toMatchObject({ code: "submit_partial" });
+    expect(typed().map(call => call.method)).toEqual(ok ? ["pane.send_text", "pane.send_keys"] : ["pane.send_text"]);
+  },
+);
+
+it.skipIf(!linux).each(["matching", "wrong-lines", "extra-words"] as const)(
+  "handles fresh multiline pastes Claude folds into a placeholder (%s)", async mode => {
+    const text = "first\nsecond\nthird";
+    record("idle");
+    await foregroundChoice("w:p1");
+    screen = [RULE, "❯ ", RULE].join("\n");
+    onCall = call => {
+      if (call.method === "pane.send_text") {
+        const shown = mode === "matching" ? "❯ [Pasted text #1 +2 lines]"
+          : mode === "wrong-lines" ? "❯ [Pasted text #1 +5 lines]"
+            : "❯ extra [Pasted text #1 +2 lines]";
+        screen = [RULE, shown, RULE].join("\n");
+      }
+    };
+    const payload = text.replace(/\n/g, "\r");
+    if (mode === "matching") await submit()("w:p1", text, payload, Date.now());
+    else await expect(submit()("w:p1", text, payload, Date.now())).rejects.toMatchObject({ code: "submit_partial" });
+    expect(typed().map(call => call.method)).toEqual(mode === "matching" ? ["pane.send_text", "pane.send_keys"] : ["pane.send_text"]);
+  },
+);
+
+it.skipIf(!linux).each(["wrapped", "edited"] as const)(
+  "allows display wrapping on Send anyway while refusing edits (%s)", async mode => {
+    const narrow = "─".repeat(20);
+    record("idle");
+    await foregroundChoice("w:p1");
+    screen = [narrow, "! echo 1234567890", narrow].join("\n");
+    const refused = await submit()("w:p1", " chat", " chat", Date.now()).then(() => null, error => error);
+    if (!(refused instanceof InputDraftError) || !refused.identity) throw new Error("Expected InputDraftError");
+    onCall = call => {
+      if (call.method === "pane.send_text") {
+        screen = mode === "wrapped"
+          ? [narrow, "! echo 1234567890", "  chat", narrow].join("\n")
+          : [narrow, "! echo 1234567890", "  chat ", narrow].join("\n");
+      }
+    };
+    const send = submit()("w:p1", " chat", " chat", Date.now(), false, undefined, {
+      sendAnyway: true,
+      confirmation: { draft: refused.draft, identity: refused.identity, box: refused.box },
+    });
+    if (mode === "wrapped") await send;
+    else await expect(send).rejects.toMatchObject({ code: "submit_partial" });
+    expect(typed().map(call => call.method)).toEqual(mode === "wrapped" ? ["pane.send_text", "pane.send_keys"] : ["pane.send_text"]);
+  },
+);

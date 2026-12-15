@@ -184,7 +184,7 @@ for (const panel of ["one", "tabs-first", "tabs-review"]) {
     const d = pane({ agent: "claude", status: "working", screen, card: delivery === "queue" });
     await foregroundChoice("p");
     spyOn(herdr, "paneScrollInfo").mockResolvedValue(null);
-    expect(await claudeInputReady("p", 120, { sendAnyway: true })).toBe(false);
+    expect(await claudeInputReady("p", 120, { box: "❯ " })).toBe(false);
     const submit = (id: number) => d.delivery.pendingFrames.submit(d.page, { type: "submit", id, pane_id: "p", text: "later", payload: "later", delivery });
     await submit(1);
     expect(d.trace).toContain("submit-result ok");

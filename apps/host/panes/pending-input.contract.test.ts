@@ -500,6 +500,7 @@ describe("connection-owned pending input", () => {
     ["withholds Enter from an extension under Claude's old hint", true, "next message extra", false],
     ["withholds Enter from a leading space under Claude's old hint", true, " next message", false],
     ["withholds Enter from an extra blank line under Claude's old hint", true, "next message\n", false],
+    ["withholds Enter from an inner divider extension under Claude's old hint", true, "next message\n────────\nother", false],
     ["sends its own paste once after Claude's old hint disappears", false, "next message", true],
   ] as const) it(label, async () => {
     const f = await setup("held-hint-left", "claude", "\u203a Message\n", { submitDelayMs: 3_000 });

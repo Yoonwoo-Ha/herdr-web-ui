@@ -1,3 +1,4 @@
+import { displayWidth } from "../../../../packages/protocol/secret-prompt.ts";
 import type { InteractivePrompt } from "../../../../packages/protocol/protocol.ts";
 import { ANSI_RE, SOLID_RULE_RE, normalizeText, parsedByPublicPrompt } from "../../dialogs/shared.ts";
 import { claudeRewindPanelBelow } from "../../dialogs/claude.ts";
@@ -101,22 +102,26 @@ function claudeGreyInput(ansi: string): string | null {
  */
 const BOX_LABELED_RULE_RE = /^─{2,}\s.*─$/;
 
+const boxRowText = (line: string) => line.replace(ANSI_RE, "").replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, "");
+
 /**
  * Claude Code's input box: the rows between the screen's last two rules (a named session labels
  * its rule). "clipped" when only the bottom rule is on screen, as under a draft taller than the
  * pane; null when the screen has no rule at all.
  */
-function claudeInputBox(screen: string): { plain: string[]; raw: string[] } | "clipped" | null {
+function claudeInputBox(screen: string): { plain: string[]; raw: string[]; width: number } | "clipped" | null {
   const raw = screen.split("\n").map((line) => line.replace(/\r$/, ""));
-  const plain = raw.map((line) => line.replace(ANSI_RE, "").replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, "").trimEnd());
+  const plain = raw.map(line => boxRowText(line).trimEnd());
   const rule = (line: string): boolean => SOLID_RULE_RE.test(line.trim()) || BOX_LABELED_RULE_RE.test(line.trim());
   let end = plain.length - 1;
   while (end >= 0 && !rule(plain[end]!)) end--;
   if (end < 0) return null;
+  const width = displayWidth(plain[end]!.trim());
+  const boxRule = (line: string): boolean => rule(line) && !/^\s/.test(line) && displayWidth(line.trim()) >= width;
   let start = end - 1;
-  while (start >= 0 && !rule(plain[start]!)) start--;
+  while (start >= 0 && !boxRule(plain[start]!)) start--;
   if (start < 0) return "clipped";
-  return { plain: plain.slice(start + 1, end), raw: raw.slice(start + 1, end) };
+  return { plain: plain.slice(start + 1, end), raw: raw.slice(start + 1, end), width };
 }
 
 const CLAUDE_TIP_ROW_RE = /^Try "[^"]+"$/;
@@ -198,10 +203,9 @@ export function claudeClearableDraft(live: string, colors: string | null): strin
   const box = claudeInputBox(live);
   if (box === null || box === "clipped" || box.plain.length !== 1 || !box.plain[0]!.startsWith("❯")) return null;
   if (foldedPlaceholder(box.plain[0]!)) return null;
-  const rowText = (row: string): string => row.replace(ANSI_RE, "").replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, "");
-  const row = rowText(box.raw[0]!);
+  const row = boxRowText(box.raw[0]!);
   const shown = claudeInputBox(colors);
-  if (shown === null || shown === "clipped" || shown.raw.length !== 1 || rowText(shown.raw[0]!) !== row) return null;
+  if (shown === null || shown === "clipped" || shown.raw.length !== 1 || boxRowText(shown.raw[0]!) !== row) return null;
   // Claude's IDE pill is not the user's text, and the clearing keys leave it
   const afterPrompt = row.slice(1);
   const pill = CLAUDE_IDE_PILL_RE.exec(afterPrompt)?.[0];
@@ -222,9 +226,65 @@ export function claudeInputBoxContent(live: string): string | null {
   return box.plain.map((row) => row.replace(/\u00a0/g, " ").trimEnd()).join("\n").trim();
 }
 
+/** Preserve blank rows and trailing spaces when deciding whether another key may act on this box. */
+export function claudeDraftRows(live: string): string | null {
+  const box = claudeInputBox(live);
+  return box && box !== "clipped" ? box.raw.map(boxRowText).join("\n") : null;
+}
+
 /** Claude Code's placeholder for a paste or an image it folded, whole: `[Pasted text #1 +12 lines]`, `[Pasted text #1]`, `[Image #1]`, `[...Truncated text #1 +40 lines...]`. */
 const FOLDED_WHOLE = /\[(?:Pastedtext#\d+(?:\+\d+lines?)?|Image#\d+)\]|\[\.\.\.Truncatedtext#\d+(?:\+\d+lines?)?\.\.\.\]/;
 const FOLDED_START = /\[(?:Pastedtext#\d+|Image#\d+|(?:\.\.\.)?Truncatedtext#\d+)/;
+const FOLDED_PASTE_ONLY = /^\[(?:Pastedtext#\d+(?:\+(\d+)lines?)?|\.\.\.Truncatedtext#\d+\+(\d+)lines?\.\.\.)\]$/;
+const FOLDED_SINGLE_LINE_MIN = 800;
+
+/** Whether the live box holds only a single folded text placeholder consistent with `pasted`. */
+export function claudeFoldedPasteMatches(live: string, pasted: string): boolean {
+  const box = claudeInputBox(live);
+  if (box === null || box === "clipped" || !box.plain[0]?.startsWith("❯")) return false;
+  const compact = [withoutIdePill(box.plain[0]!.slice(1)), ...box.plain.slice(1)].join("").replace(/[\s\u00a0]+/g, "");
+  const match = FOLDED_PASTE_ONLY.exec(compact);
+  if (match === null) return false;
+  const normalized = pasted.replace(/\r\n?/g, "\n");
+  const extraLines = normalized.split("\n").length - 1;
+  const shownLines = match[1] ?? match[2];
+  if (shownLines !== undefined) return extraLines > 0 && Number(shownLines) === extraLines;
+  return extraLines === 0 && normalized.length >= FOLDED_SINGLE_LINE_MIN;
+}
+
+/**
+ * Whether `live` holds `over + pasted` after Claude echoes a Send anyway paste, allowing terminal
+ * display wraps (with optional 2-space continuation indent) while still rejecting edits or extra
+ * spaces/newlines on short rows.
+ */
+export function claudeSendAnywayMatches(live: string, over: string, pasted: string): boolean {
+  const box = claudeInputBox(live);
+  if (box === null || box === "clipped") return false;
+  const rawRows = box.raw.map(boxRowText);
+  if (rawRows.join("\n") === over + pasted) return true;
+  const text = (over + pasted).replace(/\u00a0/g, " ");
+  const rows = rawRows.map((row) => row.replace(/\u00a0/g, " "));
+  let at = new Set([0]);
+  rows.forEach((rawRow, index) => {
+    const next = new Set<number>();
+    const candidates = index > 0 && rawRow.startsWith("  ") ? [rawRow, rawRow.slice(2)] : [rawRow];
+    const prevWidth = index > 0 ? displayWidth(box.plain[index - 1]!) : 0;
+    for (const row of candidates) {
+      const firstWord = row.match(/^\S+/)?.[0] ?? "";
+      const wordWrap = index > 0 && row.length > 0 && (prevWidth >= box.width - 1 || (firstWord.length > 0 && prevWidth + 1 + displayWidth(firstWord) > box.width));
+      const charWrap = index > 0 && row.length > 0 && prevWidth >= box.width - 1;
+      for (const from of at) {
+        const starts = index === 0 ? [from]
+          : text[from] === "\n" ? [from + 1]
+            : text[from] === " " ? (wordWrap ? [from, from + 1] : [])
+              : charWrap ? [from] : [];
+        for (const start of starts) if (text.startsWith(row, start)) next.add(start + row.length);
+      }
+    }
+    at = next;
+  });
+  return at.has(text.length);
+}
 
 /**
  * Claude wraps its box at the pane's width, also inside a placeholder, between words or inside one, any number of
@@ -236,13 +296,13 @@ export function foldedPlaceholder(text: string, whole = false): boolean {
 }
 
 /**
- * The box a refusal may offer to send anyway over, and a send anyway may go over (claudeInputBoxContent),
+ * The box a refusal may offer to send anyway over, and a send anyway may go over (claudeDraftRows),
  * or null where it may not: a paste or an image Claude Code folded into a placeholder (`[Pasted text #1 +12
  * lines]`, `[Image #1]`) hides what it holds, so the user cannot see what the Enter would send along
  * with the message (#3563).
  */
 export function claudeSendAnywayBox(live: string): string | null {
-  const content = claudeInputBoxContent(live);
+  const content = claudeDraftRows(live);
   return content === null || foldedPlaceholder(content, true) ? null : content;
 }
 
@@ -274,21 +334,30 @@ export function claudeInputBoxText(live: string): string {
  * draft could be — bash mode, a clipped box, a `[Pasted text #`/`[Image #` placeholder, other or
  * edited words — and a box that is no known draft, unverified colors or nothing sent answer null.
  */
-export function claudeRestoredDraft(live: string, colors: string | null, sent: string | null): string | null {
+export function claudeRestoredDraft(live: string, colors: string | null, sent: string | null, forWrite = false): string | null {
   if (sent === null || sent.trim() === "" || colors === null || !claudeInputDraft(live, colors)) return null;
   const box = claudeInputBox(live);
   if (box === null || box === "clipped" || !box.plain[0]?.startsWith("❯")) return null;
   if (foldedPlaceholder(box.plain.join("\n"))) return null;
-  const rows = box.plain.map((row, index) => (index === 0 ? withoutIdePill(row.slice(1)) : row).replace(/\u00a0/g, " ").trim());
+  const rows = box.raw.map((raw, index) => {
+    const row = boxRowText(raw);
+    const text = index === 0 ? withoutIdePill(row.slice(1)).replace(/^[ \u00a0]/, "") : row.replace(/^  /, "");
+    return text.replace(/\u00a0/g, " ");
+  });
   // walked row by row over the set of places the sent text can be at, never a regex: one built from
   // the rows backtracks exponentially over a box of blank rows
-  const text = sent.replace(/\u00a0/g, " ").trim();
+  const text = sent.replace(/\u00a0/g, " ");
   let at = new Set([0]);
   rows.forEach((row, index) => {
     const next = new Set<number>();
+    // A short row followed by another row can be an edit. At a write only a wrap forced by the right edge permits a soft wrap.
+    const prevWidth = index > 0 ? displayWidth(box.plain[index - 1]!) : 0;
+    const firstWord = row.match(/^\S+/)?.[0] ?? "";
+    const charWrap = index > 0 && row.length > 0 && (!forWrite || prevWidth >= box.width - 1);
+    const wordWrap = charWrap || (index > 0 && row.length > 0 && firstWord.length > 0 && prevWidth + 1 + displayWidth(firstWord) > box.width);
     for (const from of at) {
-      // a wrap between words leaves one space or line break before the next row; within a word, none
-      const starts = index === 0 ? [from] : /\s/.test(text[from] ?? "") ? [from, from + 1] : [from];
+      const starts = index === 0 ? [from] : text[from] === "\n" ? [from + 1]
+        : text[from] === " " ? (wordWrap ? [from, from + 1] : []) : charWrap ? [from] : [];
       for (const start of starts) if (text.startsWith(row, start)) next.add(start + row.length);
     }
     at = next;
@@ -321,9 +390,11 @@ export function claudeBoxRows(screen: string): number | null {
   const rule = (line: string): boolean => SOLID_RULE_RE.test(line.trim()) || BOX_LABELED_RULE_RE.test(line.trim());
   let end = plain.length - 1;
   while (end >= 0 && !rule(plain[end]!)) end--;
+  if (end < 0) return null;
+  const width = displayWidth(plain[end]!.trim());
   let start = end - 1;
-  while (start >= 0 && !rule(plain[start]!)) start--;
-  return end < 0 || start < 0 ? null : plain.length - start;
+  while (start >= 0 && !(rule(plain[start]!) && !/^\s/.test(plain[start]!) && displayWidth(plain[start]!.trim()) >= width)) start--;
+  return start < 0 ? null : plain.length - start;
 }
 
 const screenLines = (text: string): string => text.replace(ANSI_RE, "").replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, "")

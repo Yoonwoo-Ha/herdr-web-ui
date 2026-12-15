@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { OVIS_CLAUDE_SOURCE } from "../../../../packages/protocol/live-session.ts";
 import type { AgentSessionInfo, PaneInfo } from "../../../../packages/protocol/runtime-api.ts";
 import { paneGet, snapshotProcessInfo, type ProcessInfo } from "../../herdr/client.ts";
@@ -39,6 +40,17 @@ export async function selectedClaudePane(pane: PaneInfo, known?: ProcessInfo | n
   return { ...pane, agent_session: session };
 }
 
+/** On Linux the terminal can change hands during the last screen read without changing either PID file. */
+function foregroundStamp(pid: number): string | null {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    const fields = stat.slice(stat.lastIndexOf(") ") + 2).split(" ");
+    const group = fields[2], tty = fields[4], foreground = fields[5], birth = fields[19];
+    if (!birth || (tty !== "0" && group !== foreground)) return null;
+    return [birth, tty, group, foreground].join("/");
+  } catch { return null; }
+}
+
 /** The generation belongs to the caller, never to the later read that authorizes a write. */
 export function claudeWriteTarget(paneId: string, selection: string | undefined) {
   const selected = () => selection !== undefined && claudeGeneration(paneId) === selection;
@@ -48,7 +60,16 @@ export function claudeWriteTarget(paneId: string, selection: string | undefined)
     if (!selected()) return false;
     const live = await foregroundChoice(paneId, undefined, check => { unchanged = check; }).catch(() => null);
     if (!live || live.selection !== selection) return false;
-    return (!dialog || await dialog()) && current();
+    if (process.platform === "linux" && unchanged) {
+      const record = unchanged;
+      const stamp = foregroundStamp(live.pid);
+      if (stamp === null) return false;
+      unchanged = () => record() && foregroundStamp(live.pid) === stamp;
+    }
+    if (!dialog) return current();
+    if (!await dialog() || !current()) return false;
+    const after = await foregroundChoice(paneId).catch(() => null);
+    return after?.pid === live.pid && after.selection === selection && current() && await dialog() && current();
   };
   return { current, confirm };
 }
