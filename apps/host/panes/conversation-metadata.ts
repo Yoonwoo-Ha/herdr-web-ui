@@ -139,6 +139,7 @@ export function parseConversationMetadata(text: string, source: ConversationResp
     if (!piWindows.has(key)) piWindows.set(key, piContextWindow(model, piProvider, piAgentDir));
     return piWindows.get(key)!;
   };
+  const geminiStack: { id: string; model: string | null; used: number | null }[] = [];
   for (const line of text.split("\n")) {
     let entry: RecordValue;
     try { entry = record(JSON.parse(line)); } catch { continue; }
@@ -217,6 +218,46 @@ export function parseConversationMetadata(text: string, source: ConversationResp
         const usage = record(message.usage);
         metadata.context = contextOf(count(usage.input_tokens) + count(usage.cache_creation_input_tokens) + count(usage.cache_read_input_tokens), metadata.model, null, metadata.context);
       }
+    } else if (source === "gemini-transcript") {
+      const setPayload = record(entry.$set);
+      if (Array.isArray(setPayload.messages)) {
+        geminiStack.length = 0;
+        for (const msg of setPayload.messages) {
+          const m = record(msg);
+          const id = typeof m.id === "string" ? m.id : "";
+          if (m.type === "gemini") {
+            const model = label(m.model);
+            const tokens = record(m.tokens);
+            const used = count(tokens.input) + count(tokens.output);
+            geminiStack.push({ id, model, used: used > 0 ? used : null });
+          } else if (m.type === "user") {
+            geminiStack.push({ id, model: null, used: null });
+          }
+        }
+      } else if (typeof entry.$rewindTo === "string") {
+        const rewindTarget = entry.$rewindTo;
+        const idx = geminiStack.findIndex((item) => item.id === rewindTarget);
+        if (idx !== -1) {
+          geminiStack.length = idx;
+        }
+      } else if (entry.type === "gemini") {
+        const id = typeof entry.id === "string" ? entry.id : "";
+        const model = label(entry.model);
+        const tokens = record(entry.tokens);
+        const used = count(tokens.input) + count(tokens.output);
+        geminiStack.push({ id, model, used: used > 0 ? used : null });
+      } else if (entry.type === "user") {
+        const id = typeof entry.id === "string" ? entry.id : "";
+        geminiStack.push({ id, model: null, used: null });
+      }
+    }
+  }
+  if (source === "gemini-transcript") {
+    const lastWithModel = [...geminiStack].reverse().find((item) => item.model !== null);
+    if (lastWithModel?.model) metadata.model = lastWithModel.model;
+    const lastWithTokens = [...geminiStack].reverse().find((item) => item.used !== null);
+    if (lastWithTokens?.used) {
+      metadata.context = contextOf(lastWithTokens.used, metadata.model, null, metadata.context);
     }
   }
   if (fold) fold.piProvider = piProvider;

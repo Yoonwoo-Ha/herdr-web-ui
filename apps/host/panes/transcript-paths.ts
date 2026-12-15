@@ -40,6 +40,7 @@ import type { ToldSession } from "../approvals/hub.ts";
 import { readProcessBirth } from "../platform/process-owner.ts";
 import { ConversationNotStarted, ConversationReadPending, ConversationUnavailable, openBound, readBound, type StreamSource } from "../agents/common/conversation-shared.ts";
 import { hermesTranscriptForPane } from "../agents/hermes/hermes.ts";
+import { geminiResolveTranscript, isGeminiProcess } from "../agents/gemini/index.ts";
 import { isContextClear } from "../agents/common/transcript-records.ts";
 import { opencodeStartScreenUnused } from "../agents/common/start-screen.ts";
 import { commandTranscriptRecords, PI_EVIDENCE_TYPES, type CommandTranscriptRecord } from "./outcome.ts";
@@ -162,8 +163,13 @@ export async function stoppedAgentJob(shellPid: number, agent: string, { pid = n
   return false;
 }
 
+function foregroundGemini(info: KnownProcesses): boolean {
+  return info?.foreground_processes?.some(({ argv }) => Array.isArray(argv) && isGeminiProcess(argv)) ?? false;
+}
+
 export async function paneProcessRoots(paneId: string, agent: string | null | undefined): Promise<{
   omo: { agentDir: string | null; pluginDir: string | null; held: boolean } | null;
+  foregroundAgent?: "gemini";
   environ: string[] | null;
   pid: number | null;
   cwd: string | null;
@@ -220,7 +226,8 @@ export async function paneProcessRoots(paneId: string, agent: string | null | un
     }
     return { omo: { agentDir, pluginDir, held: identity.held }, environ: processEnviron(process.pid), pid: process.pid, cwd: process.cwd || null, ...(processes ? { processes } : {}) };
   }
-  return { omo: null, environ: matched ? processEnviron(matched.pid) : null, pid: matched?.pid ?? null, cwd: matched?.cwd || null, ...(processes ? { processes } : {}) };
+  return { omo: null, environ: matched ? processEnviron(matched.pid) : null, pid: matched?.pid ?? null, cwd: matched?.cwd || null,
+    ...(processes ? { processes } : {}), ...(foregroundGemini(processes) ? { foregroundAgent: "gemini" } : {}) };
 }
 
 /**
@@ -568,6 +575,10 @@ export async function resolveTranscript(pane: HerdrPane, cwd: string, codexHome?
       isGjcProcess(Array.isArray(process.argv) ? process.argv.map(String) : []),
     );
     if (running || await gjcPidUnderShell(processInfo?.shell_pid)) agent = "gjc";
+    else if (foregroundGemini(processInfo)) {
+      agent = "gemini";
+      known = processInfo;
+    }
     else if (foreground.some((process) => Array.isArray(process.argv) && isDshProcess(process.argv))) {
       agent = "dsh";
       if (known === undefined) known = processInfo ?? null;
@@ -579,7 +590,7 @@ export async function resolveTranscript(pane: HerdrPane, cwd: string, codexHome?
     }
     else if (await paneCodexProcess(paneId, processInfo ?? null) !== null) agent = "codex";
   }
-  if ((agent === "muse" || agent === "letta" || agent === "dsh" || agent === "dsh-tui" || agent === "kiro") && known === undefined) known = (await paneProcessInfo(paneId).catch(() => undefined)) ?? null;
+  if ((agent === "muse" || agent === "letta" || agent === "dsh" || agent === "dsh-tui" || agent === "kiro" || agent === "gemini") && known === undefined) known = (await paneProcessInfo(paneId).catch(() => undefined)) ?? null;
   if (await paneRunsOmo(paneId, known)) {
     const found = await omoTranscriptPath(paneId, cwd, panes);
     return { source: "omo-transcript", path: found.path, ...(found.identity === undefined ? {} : { omoFile: found.identity }) };
@@ -648,6 +659,12 @@ export async function resolveTranscript(pane: HerdrPane, cwd: string, codexHome?
     if (agent === "gjc") {
       const found = await gjcTranscriptFile(paneId, sessionCwd, undefined, known);
       return { source: "gjc-transcript", path: found.path, gjcFile: found.identity };
+    }
+    if (agent === "gemini") {
+      const found = await geminiResolveTranscript(paneId, sessionCwd, known, panes);
+      if (!found) throw new ConversationUnavailable("no_session_path");
+      if ("unwritten" in found) throw new ConversationNotStarted(found.unwritten.id, "gemini-transcript", found.unwritten.path);
+      return { source: "gemini-transcript", path: found.path };
     }
     if (agent === "pi") {
       const found = await piTranscriptPath(paneId, undefined, {

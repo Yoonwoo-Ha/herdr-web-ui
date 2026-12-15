@@ -1,7 +1,7 @@
 /**
- * Agents herdr's agent.start cannot launch (`herdr agent start --kind` lists its
- * kinds; omo, gjc, DeepSeek Harness's dsh-tui and Command Code are not among them). The pane's shell runs the command
- * instead, and the pane's process tree, not the prompt, says when it is up.
+ * Agents started through the pane shell and identified by their foreground process.
+ * herdr 0.9.5 knows the Gemini kind but can leave its Node process unlabeled,
+ * so agent.start times out even when the CLI is ready.
  *
  * A Windows pane differs in three ways, each live-verified on a Windows PC (herdr 0.9.3):
  * - its shell is PowerShell or cmd: a quoted path alone is a string there, not a call;
@@ -12,8 +12,7 @@
 import { isAbsolute } from "node:path";
 import { HerdrError, paneProcessInfo } from "../herdr/client.ts";
 import { ovisWriter, admitted, inputController } from "../terminal/input-ledger.ts";
-import { SHELL_AGENT_KINDS } from "../../../packages/hc/agent-identity.ts";
-import { agentDriver } from "./agent-driver.ts";
+import { agentDriver, HOST_SHELL_KINDS } from "./agent-driver.ts";
 import { plainPosixShell, quote, shellCommandLine } from "../platform/shell-quote.ts";
 import { descendantArgv, windowsProcessTable } from "../platform/windows-processes.ts";
 import { isExecutableFile, loginShell, type LoginPathProbe, type LoginPathResult } from "../platform/login-shell.ts";
@@ -21,7 +20,7 @@ import { defaultAgentPathProbe, paneShell } from "./common/shell-agent.ts";
 
 /** Only the fixed shell kinds may be discovered on PATH or started by typing. */
 export const SHELL_AGENTS: Readonly<Record<string, (argv: readonly string[]) => boolean>> = Object.freeze(
-  Object.fromEntries(SHELL_AGENT_KINDS.map(kind => [kind, agentDriver(kind).launch.process])),
+  Object.fromEntries(HOST_SHELL_KINDS.map(kind => [kind, agentDriver(kind).launch.process])),
 );
 
 export function isShellAgentKind(kind: string): boolean { return agentDriver(kind).launch.shell === true; }

@@ -31,7 +31,7 @@ export function useShownConversation({
 
   const showAnswerDetails = (conversation: ConversationResponse): void => {
     if (heldFrom.current === null) setOlderCursor(conversation.source === "scrollback" ? undefined : conversation.cursor);
-    onMetadataRef.current?.(paneId, conversation.metadata ?? null);
+    onMetadataRef.current?.(paneId, conversation.metadata ?? null, conversation.source);
     setScreenRead(conversation.screen === true);
     setAbandoned(conversation.abandoned ?? null);
     setTranscriptBytes(conversation.transcript_bytes ?? null);

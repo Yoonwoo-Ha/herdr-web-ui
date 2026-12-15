@@ -102,9 +102,17 @@ describe("omo command completion", () => {
     expect(slashCommandReplacement(skill, "pi", slash)).toBe("/skill:mass-ulw ");
   });
 
-  it("keeps a Claude, Codex or pi menu open past the colon of a namespaced name", () => {
+  it("only offers Gemini and Grok slash skills at the start of a prompt", () => {
+    for (const agent of ["gemini", "grok"]) {
+      expect(commandsForTrigger(commands, agent, slash)).toEqual(commands);
+      expect(commandsForTrigger(commands, agent, { ...slash, start: 4, end: 5 })).toEqual([]);
+    }
+  });
+
+  it("keeps a namespaced skill menu open past the colon", () => {
     const options = (agent: string) => ({ skills: skillSyntax(agent).skillTriggers.includes("$"), namespaced: skillSyntax(agent).namespaced });
     expect(activeTrigger("/plugin:bra", 11, options("claude"))).toEqual({ kind: "slash", query: "plugin:bra", start: 0, end: 11 });
+    expect(activeTrigger("/plugin:bra", 11, options("gemini"))).toEqual({ kind: "slash", query: "plugin:bra", start: 0, end: 11 });
     expect(activeTrigger("/prompts:rev", 12, options("codex"))).toEqual({ kind: "slash", query: "prompts:rev", start: 0, end: 12 });
     expect(activeTrigger("/skill:pd", 9, options("pi"))).toEqual({ kind: "slash", query: "skill:pd", start: 0, end: 9 });
     expect(activeTrigger("x $", 3, options("pi"))).toBeNull();

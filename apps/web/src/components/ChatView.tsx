@@ -141,7 +141,7 @@ export interface ChatViewProps {
   agentSession?: string | null;
   /** Only the last session OpenCode reported in this pane is known. */
   agentSessionLastSeen?: boolean;
-  onMetadata?: (paneId: string, metadata: ConversationMetadata | null) => void;
+  onMetadata?: (paneId: string, metadata: ConversationMetadata | null, source: ConversationResponse["source"]) => void;
   onRead?: (paneId: string, read: ChatRead | null) => void;
   greeted?: boolean;
   onPrompt?: (paneId: string, prompt: InteractivePrompt | null, answered?: boolean) => void;

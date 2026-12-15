@@ -55,7 +55,8 @@ export async function agentLaunch(paneId: string, agent: AgentPayload, launched?
   let resumeLock: ResumeLock | undefined;
   try {
     const plain = agent.args as string[] | undefined;
-    const shell = launch.shell;
+    // The core adapter can already start the npm launcher without waiting for a Gemini label.
+    const shell = launch.shell && !(kind === "gemini" && capabilities().launcher);
     const mod = launch.shell && launch.mod;
     const coreCmd = mod && capabilities().launcher;
     // another machine of the core: its path would be this PC's, and its start is never seen there (no pids)

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState, type MutableRefObject } from "react";
 import { afterRead, greetingMemory, rememberGreeting, type ChatRead } from "./greeting.ts";
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
-import type { AgentStatus, ConversationMetadata, InteractivePrompt } from "../../../../packages/protocol/protocol.ts";
+import type { AgentStatus, ConversationMetadata, ConversationResponse, InteractivePrompt } from "../../../../packages/protocol/protocol.ts";
 import type { ConversationDeltaFrame } from "./conversationStream.ts";
 import type { TypedAnswer } from "./promptAnswer.ts";
 import type { HerdrSocket } from "./ws.ts";
@@ -40,7 +40,7 @@ export function useChatCallbacks(deps: ChatCallbacksDeps) {
   }, []);
   const [chatSent, setChatSent] = useState(0);
   const [chatUnsent, setChatUnsent] = useState(0);
-  const [metadata, setChatMetadata] = useState<{ pane: string; target: string | null; value: ConversationMetadata | null } | null>(null);
+  const [metadata, setChatMetadata] = useState<{ pane: string; target: string | null; value: ConversationMetadata | null; source: ConversationResponse["source"] } | null>(null);
   const chatMetadata = metadata?.target === codexTarget ? metadata : null;
   const [, redrawGreeting] = useReducer((count: number) => count + 1, 0);
   const onChatRead = useCallback((pane: string, read: ChatRead | null) => {
@@ -96,13 +96,13 @@ export function useChatCallbacks(deps: ChatCallbacksDeps) {
   useEffect(() => {
     if (agentStatus === "working") setPendingAnswer(null);
   }, [agentStatus]);
-  const onChatMetadata = useCallback((pane: string, value: ConversationMetadata | null) => {
-    setChatMetadata((previous) => previous?.pane === pane && previous.target === codexTarget && previous.value?.model === value?.model
+  const onChatMetadata = useCallback((pane: string, value: ConversationMetadata | null, source: ConversationResponse["source"]) => {
+    setChatMetadata((previous) => previous?.pane === pane && previous.target === codexTarget && previous.source === source && previous.value?.model === value?.model
       && previous.value?.reasoning_effort === value?.reasoning_effort
       && previous.value?.provider === value?.provider
       && previous.value?.permission_mode === value?.permission_mode
       && previous.value?.context?.used === value?.context?.used
-      && previous.value?.context?.window === value?.context?.window ? previous : { pane, target: codexTarget, value });
+      && previous.value?.context?.window === value?.context?.window ? previous : { pane, target: codexTarget, value, source });
   }, [codexTarget]);
 
   return { conversationPushes, setConversationPushes, onConversationWatch, chatOutputRef, onTerminalOutput, chatDeltaRef, onConversationDelta, chatSent, setChatSent, chatUnsent, setChatUnsent, chatMetadata, redrawGreeting, onChatRead, greetingRoom, setGreetingRoom, greetingRef, chatPrompt, promptRefresh, setPromptRefresh, chatSuggestion, chatRestored, pendingAnswer, setPendingAnswer, promptDock, setPromptDock, onPromptAnswered, clearPendingAnswer, onChatPrompt, onChatMetadata, onChatSuggestion, onChatRestored };

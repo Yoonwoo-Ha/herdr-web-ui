@@ -8,6 +8,7 @@ import { MachineSessionsProvider } from "../lib/machineSessionContext.tsx";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { SettingsProvider, TERMINAL_DOUBLE_TAP_PASTE_STORAGE_KEY } from "../lib/settings.ts";
 import type { TerminalPeek } from "../lib/terminalPeek.ts";
+import { getTransport, setTransport } from "../lib/transport.ts";
 import { PaneFindContext } from "./PaneCanvas.tsx";
 import { PaneTerminal, type PaneTerminalProps } from "./PaneTerminal.tsx";
 
@@ -52,6 +53,8 @@ describe("PaneTerminal parts (characterisation)", () => {
       localStorage: page.window.localStorage,
       sessionStorage: page.window.sessionStorage,
       HTMLElement: page.window.HTMLElement,
+      HTMLDivElement: page.window.HTMLDivElement,
+      MutationObserver: page.window.MutationObserver,
       HTMLInputElement: page.window.HTMLInputElement,
       HTMLTextAreaElement: page.window.HTMLTextAreaElement,
       Element: page.window.Element,
@@ -147,6 +150,25 @@ describe("PaneTerminal parts (characterisation)", () => {
       socket.emit("message", { data: JSON.stringify({ type: "pty-exit", pane_id: "p1", code: 0 }) });
     });
     expect(page.container.querySelectorAll(".composer-text").length).toBe(0);
+  });
+
+  it("offers namespaced skills for a Gemini transcript even when herdr reports no agent", async () => {
+    const before = getTransport();
+    setTransport({ ...before, fetch: async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("pane/conversation?")) return Response.json({ source: "gemini-transcript", turns: [] });
+      if (url.includes("pane/model?")) return Response.json({ error: { code: "no_model_control" } }, { status: 404 });
+      if (url.includes("pane/commands?")) return Response.json({ commands: [
+        { name: "superpowers:brainstorming", source: "skill", origin: "plugin", description: "Brainstorm ideas" },
+      ] });
+      return Response.json({ prompt: null });
+    } });
+    try {
+      await draw(pane({ paneId: "unlabeled-gemini", view: "chat" }));
+      const box = page.one<HTMLTextAreaElement>("textarea.composer-text");
+      await page.type(box, "/superpowers:");
+      expect(text(".composer-menu .menu-item-main")).toEqual(["/superpowers:brainstorming"]);
+    } finally { setTransport(before); }
   });
 
   it("counts the key bar class on the shared terminal host across split panes", async () => {

@@ -19,7 +19,7 @@ describe("GET /api/agents", () => {
   let emptyHome: string;
   const savedPath = process.env["PATH"];
   const located: string[] = [];
-  const shellAgents = { executable: async (kind: string) => { located.push(kind); return kind === "gjc" || kind === "dsh-tui" ? `/opt/${kind}/bin/${kind}` : null; }, stop: async () => undefined } as unknown as ShellAgentLocator;
+  const shellAgents = { executable: async (kind: string) => { located.push(kind); return kind === "gjc" || kind === "gemini" || kind === "dsh-tui" ? `/opt/${kind}/bin/${kind}` : null; }, stop: async () => undefined } as unknown as ShellAgentLocator;
   const manifests = spyOn(herdr, "agentManifests").mockImplementation(async () => ({ manifests: [{ agent: "codex" }, { agent: "pi" }, { agent: "someagent" }, { agent: "cmd" }, { agent: "copilot" }, { agent: "letta" }] }) as unknown as Awaited<ReturnType<typeof herdr.agentManifests>>);
   const url = (path: string) => `http://127.0.0.1:${server.port}${path}`;
 
@@ -54,6 +54,7 @@ describe("GET /api/agents", () => {
         { kind: "codex", label: "Codex", installed: true },
         { kind: "cmd", label: "Command Code", installed: false },
         { kind: "gjc", label: "Gajae Code", installed: true },
+        { kind: "gemini", label: "Gemini CLI", installed: true },
         { kind: "copilot", label: "GitHub Copilot", installed: false },
         { kind: "letta", label: "Letta Code", installed: false },
         { kind: "omp", label: "Oh My Pi", installed: false },
@@ -61,7 +62,7 @@ describe("GET /api/agents", () => {
         { kind: "someagent", label: "someagent", installed: false },
       ],
     });
-    expect([...new Set(located)].sort()).toEqual(["cmd", "gjc", "omo"]);
+    expect([...new Set(located)].sort()).toEqual(["cmd", "gemini", "gjc", "omo"]);
   });
 
   it("offers on herdr-core only the kinds its manifests name: none of herdr's own beside them", async () => {
@@ -70,7 +71,7 @@ describe("GET /api/agents", () => {
     manifests.mockImplementationOnce(async () => ({ manifests: [] }) as unknown as Awaited<ReturnType<typeof herdr.agentManifests>>);
     try {
       const { agents } = await (await fetch(url("/api/agents"))).json() as { agents: { kind: string }[] };
-      expect(agents.map((agent) => agent.kind)).toEqual(["gjc"]);
+      expect(agents.map((agent) => agent.kind)).toEqual(["gjc", "gemini"]);
     } finally {
       serving.mockRestore();
     }

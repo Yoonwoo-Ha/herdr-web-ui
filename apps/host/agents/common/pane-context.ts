@@ -3,7 +3,7 @@ import { labelledAgent } from "../../../../packages/protocol/supported-agents.ts
 import { storeAgentVersion, type VersionSource } from "./agent-version.ts";
 import { HerdrError, paneGet } from "../../herdr/client.ts";
 
-export type PaneRoots = { omo: unknown } | null | undefined;
+export type PaneRoots = { omo: unknown; foregroundAgent?: string } | null | undefined;
 
 /**
  * herdr labels an omo pane `pi` while it waits and `claude` while its claude-sdk child runs, so a pane
@@ -14,7 +14,7 @@ export function resolveAgent(
   roots?: PaneRoots,
   store: VersionSource | null = null,
 ): { agent: string | null; version: string | null } {
-  const agent = roots?.omo ? "omo" : labelledAgent(pane.agent ?? pane.agent_session?.agent ?? null);
+  const agent = roots?.omo ? "omo" : labelledAgent(pane.agent ?? roots?.foregroundAgent ?? pane.agent_session?.agent ?? null);
   return { agent, version: storeAgentVersion(agent, store) };
 }
 

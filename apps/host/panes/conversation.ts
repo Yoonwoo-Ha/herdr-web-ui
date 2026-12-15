@@ -52,6 +52,7 @@ import { AGY_CATALOG_BYTES, agyDatabasePath, agyToolOutput } from "../agents/agy
 import { agyFreshSession, resolveAgyStore, sameAgyStore } from "../agents/agy/agy-store.ts";
 import { museToolOutput } from "../agents/muse/muse.ts";
 import { lettaToolOutputOffThread } from "../agents/letta/letta.ts";
+import { geminiToolOutput } from "../agents/gemini/index.ts";
 import { lettaLocalSettings } from "../agents/letta/letta-store.ts";
 import { kimiToolOutput } from "../agents/kimi/kimi.ts";
 import { windowsTableWatermark } from "../platform/windows-processes.ts";
@@ -587,7 +588,9 @@ export async function toolOutput(paneId: string, ref: string, codexHome?: string
     const output = opencodeToolOutput(resolved.path, resolved.session, ref);
     return output !== null && output.length > TOOL_OUTPUT_MAX ? `${output.slice(0, TOOL_OUTPUT_MAX)}\n… trimmed` : output;
   }
+  if (!live()) return null;
   rememberPaneRead(paneId, resolved.path);
+  if (resolved.source === "gemini-transcript") return geminiToolOutput(resolved.path, ref, TOOL_OUTPUT_MAX);
   if (resolved.source === "dsh-transcript") return await dshToolOutput(resolved, ref);
   if (resolved.source === "kiro-transcript") return await kiroToolOutput(resolved, ref);
   if (resolved.source === "grok-transcript" && resolved.grokDatabase) return null;

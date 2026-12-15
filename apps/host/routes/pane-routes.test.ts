@@ -251,8 +251,10 @@ it("says why a conversation could not be read, in the few words the chat can exp
     expect(await ask(new Unavailable("no_recognized_transcript"))).toEqual({ source: "scrollback", turns: [] });
     panes[pane] = { agent: "droid", process: [] };
     expect(await ask(new Unavailable("no_recognized_transcript"))).toEqual({ source: "scrollback", turns: [], unavailable: "no_reader" });
-    panes[pane] = { agent: "devin", process: [] };
-    expect(await ask(new Unavailable("no_recognized_transcript"))).toEqual({ source: "scrollback", turns: [] });
+    for (const agent of ["devin", "gemini"]) {
+      panes[pane] = { agent, process: [] };
+      expect(await ask(new Unavailable("no_recognized_transcript"))).toEqual({ source: "scrollback", turns: [] });
+    }
     panes[pane] = { agent: "copilot", process: [] };
     expect(await ask(new Unavailable("transcript_missing"))).toEqual({ source: "scrollback", turns: [] });
     expect(await ask(new Unavailable("no_session_id"))).toEqual({ source: "scrollback", turns: [] });
@@ -322,6 +324,18 @@ it("still reports an agent pane herdr gives no folder, and does not count it as 
     const records = lines.filter((line) => line.includes("conversation.")).map((line) => JSON.parse(line));
     expect(records).toEqual([expect.objectContaining({ event: "conversation.failed", operation: "conversation.agent_cwd_missing" })]);
   } finally { warn.mockRestore(); }
+});
+
+it("offers Gemini commands for an unlabeled Node launch and drops them when the shell returns", async () => {
+  const pane = "w:gemini";
+  const names = async (argv: string[]) => {
+    panes[pane] = { process: [{ pid: 2147483645, argv, cwd: root }] };
+    const url = new URL(`http://x/api/pane/commands?pane_id=${pane}`);
+    const response = await handlePaneRequest(new Request(url), url, url.pathname, {}, agents);
+    return ((await response!.json()) as { commands: { name: string }[] }).commands.map((command) => command.name);
+  };
+  expect(await names(["node", "/usr/local/bin/gemini", "-m", "gemini-2.5-flash"])).toContain("compress");
+  expect(await names(["/bin/bash"])).toEqual([]);
 });
 
 it("names an omo pane that herdr labels pi omo in the commands route, and types into it as omo only once omo holds a session", async () => {

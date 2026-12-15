@@ -608,6 +608,26 @@ it("service miss resolves the same executable for offer and start", async () => 
   expect(runs()).toBe(1);
 });
 
+it("recognizes Gemini CLI launched as a Node process before herdr labels the pane", async () => {
+  const { serviceBin, servicePath } = fixture();
+  const executable = join(serviceBin, "gemini");
+  writeFileSync(executable, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  const locator = new ShellAgentLocator({ platform: "linux", servicePath, probe: null });
+  const sent: string[] = [];
+  const rpc = spyOn(client, "herdrRpc").mockImplementation((async (method: string, params: { text?: string }) => {
+    if (method === "pane.send_text") { sent.push(params.text ?? ""); return {}; }
+    if (method === "pane.process_info") return { process_info: { shell_pid: 7, foreground_processes: [{ pid: 4242, argv: ["node", executable] }] } };
+    throw new Error(`unexpected ${method}`);
+  }) as typeof client.herdrRpc);
+  try {
+    expect(await startShellAgent("gemini", "w1-1", [], { locator, timeoutMs: 1000 })).toBe(4242);
+    expect(sent).toEqual([`${shellCommandLine("posix", executable, [])}\r`]);
+  } finally {
+    rpc.mockRestore();
+    await locator.stop();
+  }
+});
+
 it("types Command Code only if herdr's own idle shell is still in front after executable lookup", async () => {
   const f = fixture();
   const executable = join(f.loginBin, "cmd");

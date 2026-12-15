@@ -6,6 +6,7 @@ import { copilotPromptOpens, copilotRootRecord } from "../agents/copilot/copilot
 import { musePrompt } from "../agents/muse/muse.ts";
 import { lettaPrompt } from "../agents/letta/letta.ts";
 import { kimiPrompt } from "../agents/kimi/kimi.ts";
+import { cleanGeminiPrompt } from "../agents/gemini/transcript.ts";
 
 /**
  * A Claude session's branch, followed as the file is scanned. Claude Code links each record to the
@@ -93,6 +94,7 @@ const TURN_MARK: Record<StreamSource, Buffer> = {
   "omp-transcript": Buffer.from('"user"'),
   "omo-transcript": Buffer.from('"user"'),
   "gjc-transcript": Buffer.from('"user"'),
+  "gemini-transcript": Buffer.from('"type":"user"'),
   "pi-transcript": Buffer.from('"user"'),
   "cmd-transcript": Buffer.from('"user"'),
 };
@@ -114,6 +116,29 @@ export function opensTurn(source: StreamSource, line: string, blobs: string | nu
   if (source === "muse-transcript") return musePrompt(entry as Record<string, unknown>) !== null;
   if (source === "letta-transcript") return lettaPrompt(entry as Record<string, unknown>) !== null;
   if (source === "kimi-transcript") return kimiPrompt(entry) !== null;
+  if (source === "gemini-transcript") {
+    const raw = entry as { type?: unknown; content?: unknown; displayContent?: unknown };
+    if (raw.type !== "user") return false;
+    if (Array.isArray(raw.displayContent)) {
+      const parts = raw.displayContent as { text?: unknown }[];
+      if (parts.some((p) => typeof p?.text === "string" && p.text.trim().length > 0)) {
+        return true;
+      }
+    }
+    if (Array.isArray(raw.content)) {
+      const parts = raw.content as { text?: unknown; functionResponse?: unknown }[];
+      if (parts.some((p) => p && typeof p === "object" && "functionResponse" in p)) {
+        return false;
+      }
+      const text = cleanGeminiPrompt(parts.map((p) => (typeof p?.text === "string" ? p.text : "")).join(""));
+      return text.trim().length > 0;
+    }
+    if (typeof raw.content === "string") {
+      const text = cleanGeminiPrompt(raw.content);
+      return text.trim().length > 0;
+    }
+    return false;
+  }
   if (source !== "claude-transcript") {
     const message = piMessage(entry);
     if (message?.role !== "user") return false;

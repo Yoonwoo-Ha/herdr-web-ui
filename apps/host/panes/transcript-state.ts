@@ -13,6 +13,7 @@ import { forgetAllPiIndexes, forgetPiIndex } from "../agents/pi/pi-tree.ts";
 import { forgetCopilotForeground } from "../agents/copilot/copilot-foreground.ts";
 import type { RecognizedConversation } from "../agents/common/conversation-shared.ts";
 import { forgetHermesTranscriptState } from "../agents/hermes/hermes.ts";
+import { forgetGeminiPane, forgetGeminiState } from "../agents/gemini/index.ts";
 import { forgetSubagents } from "../agents/claude/claude-subagents.ts";
 import { launchedAgents } from "./launched-agents.ts";
 import type { CommandTranscriptRecord } from "./outcome.ts";
@@ -125,9 +126,11 @@ export function forgetTranscriptState(): void {
   forgetAgyState();
   forgetDevinState();
   forgetHermesTranscriptState();
+  forgetGeminiState();
 }
 
 export function forgetPaneTranscriptState(paneId: string): void {
+  forgetGeminiPane(paneId);
   forgottenPanes.delete(paneId);
   forgottenPanes.set(paneId, ++forgets);
   for (const [oldest, at] of forgottenPanes) {

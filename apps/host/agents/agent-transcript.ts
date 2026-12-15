@@ -15,6 +15,7 @@ import { hermesConversationPage } from "./hermes/hermes.ts";
 import { parseKimiTranscript } from "./kimi/kimi.ts";
 import { kiroConversation, type KiroTranscript } from "./kiro/kiro.ts";
 import { LettaUnavailable, parseLettaTranscript } from "./letta/letta.ts";
+import { parseGeminiTranscript } from "./gemini/index.ts";
 import { museSession, MuseUnavailable, parseMuseTranscript } from "./muse/muse.ts";
 import { ompBlobStore } from "./omp/omp.ts";
 import { opencodeConversation } from "./opencode/opencode.ts";
@@ -66,6 +67,7 @@ export const streamReaders = {
   codex: { parse: text => parseCodexTranscript(text, Infinity), incremental: () => createCodexTranscriptParser() },
   copilot: { parse: (text, { baseOffset }) => parseCopilotTranscript(text, Infinity, baseOffset) },
   agy: { parse: (text, { path }) => parseAgyTranscript(text, path) },
+  gemini: { parse: (text, { path }) => parseGeminiTranscript(text, path) },
   kimi: { parse: text => parseKimiTranscript(text) },
   grok: { parse(text, { path }) {
     try { return parseGrokTranscript(text, path); } catch (error) {
