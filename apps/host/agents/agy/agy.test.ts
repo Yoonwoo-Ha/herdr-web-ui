@@ -739,3 +739,129 @@ it.skipIf(process.platform === "win32")("serves no image from a directory swappe
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+it("keeps a history read Agy appends to during it, checking the prefix it had read again", async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "agy-append-race-")));
+  try {
+    const transcript = join(dir, "brain", "session", ".system_generated", "logs", "transcript_full.jsonl");
+    const dbPath = agyDatabasePath(transcript);
+    mkdirSync(dirname(dbPath), { recursive: true });
+    mkdirSync(dirname(transcript), { recursive: true });
+    const writer = new Database(dbPath);
+    try { writer.exec("CREATE TABLE steps(idx INTEGER PRIMARY KEY, status INTEGER NOT NULL DEFAULT 3); INSERT INTO steps(idx) VALUES (0), (1), (2);"); }
+    finally { writer.close(); }
+    const step = (index: number, type: string, content: string) => `${JSON.stringify({ step_index: index, type, status: "DONE", content })}\n`;
+    fs.writeFileSync(transcript, step(0, "USER_INPUT", "one"));
+    expect(await withAgyHistory(transcript, (projection) => projection.indices)).toEqual([0]);
+    // a turn runs: Agy appends a step, and another while the read checks the prefix it had read
+    fs.appendFileSync(transcript, step(1, "PLANNER_RESPONSE", "two"));
+    const real = fs.fstatSync;
+    let calls = 0;
+    const stats = spyOn(fs, "fstatSync").mockImplementation(((fd: number, options?: never) => {
+      if (++calls === 3) fs.appendFileSync(transcript, step(2, "PLANNER_RESPONSE", "three"));
+      return real(fd, options);
+    }) as typeof fs.fstatSync);
+    try {
+      // checked again from the file as it is now: both steps appended since the last read
+      expect(await withAgyHistory(transcript, (projection) => projection.indices)).toEqual([0, 1, 2]);
+      expect(calls).toBeGreaterThan(3);
+    } finally { stats.mockRestore(); }
+  } finally { rmSync(dir, { recursive: true, force: true }); forgetAgyState(); }
+});
+
+it("takes the copy again when Agy writes its database in place during it, a few times at most", () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "agy-catalog-rewrite-")));
+  try {
+    const transcript = join(dir, "brain", "session", ".system_generated", "logs", "transcript_full.jsonl");
+    const dbPath = agyDatabasePath(transcript);
+    mkdirSync(dirname(dbPath), { recursive: true });
+    const writer = new Database(dbPath);
+    try { writer.exec("PRAGMA journal_mode=WAL; CREATE TABLE steps(idx INTEGER PRIMARY KEY, status INTEGER NOT NULL DEFAULT 3); INSERT INTO steps(idx) VALUES (0), (1); PRAGMA wal_checkpoint(TRUNCATE);"); }
+    finally { writer.close(); }
+    // the same file written in place while it is copied (its times move, its inode stays)
+    const touch = (at: number) => fs.utimesSync(dbPath, at, at);
+    let opens = 0;
+    expect([...agyCatalog(transcript, () => { if (++opens === 1) touch(1_000_000 + opens); })]).toEqual([0, 1]);
+    expect(opens).toBe(2);
+    forgetAgyState();
+    let always = 0;
+    expect(() => agyCatalog(transcript, () => touch(2_000_000 + ++always))).toThrow(AgyUnavailable);
+    expect(always).toBe(4);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+it("never pairs the prefix it hashed with a ledger Agy rewrote and grew during the check", async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "agy-rewrite-race-")));
+  try {
+    const transcript = join(dir, "brain", "session", ".system_generated", "logs", "transcript_full.jsonl");
+    const dbPath = agyDatabasePath(transcript);
+    mkdirSync(dirname(dbPath), { recursive: true });
+    mkdirSync(dirname(transcript), { recursive: true });
+    const writer = new Database(dbPath);
+    try { writer.exec("CREATE TABLE steps(idx INTEGER PRIMARY KEY, status INTEGER NOT NULL DEFAULT 3); INSERT INTO steps(idx) VALUES (0), (1), (2);"); }
+    finally { writer.close(); }
+    const step = (index: number, type: string, content: string) => `${JSON.stringify({ step_index: index, type, status: "DONE", content })}\n`;
+    fs.writeFileSync(transcript, step(0, "USER_INPUT", "one") + step(1, "PLANNER_RESPONSE", "two"));
+    expect(await withAgyHistory(transcript, (projection) => projection.indices)).toEqual([0, 1]);
+    // grown since that read, so the next one checks the prefix it had read; during that check the same file is
+    // written over in place with a longer ledger whose rows are others (its inode stays)
+    fs.appendFileSync(transcript, step(2, "PLANNER_RESPONSE", "three"));
+    const rewritten = step(1, "USER_INPUT", "another start, long enough to grow the file past what the read began on") + step(2, "PLANNER_RESPONSE", "another answer, longer too");
+    expect(Buffer.byteLength(rewritten)).toBeGreaterThan(fs.statSync(transcript).size);
+    const real = fs.fstatSync;
+    let calls = 0;
+    const stats = spyOn(fs, "fstatSync").mockImplementation(((fd: number, options?: never) => {
+      if (++calls === 3) fs.writeFileSync(transcript, rewritten);
+      return real(fd, options);
+    }) as typeof fs.fstatSync);
+    try {
+      expect(await withAgyHistory(transcript, (projection) => projection.indices)).toEqual([1, 2]);
+    } finally { stats.mockRestore(); }
+  } finally { rmSync(dir, { recursive: true, force: true }); forgetAgyState(); }
+});
+
+it("takes no copy again when the database was replaced, its WAL came or went, or nothing changed", async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "agy-catalog-no-retry-")));
+  try {
+    const transcript = join(dir, "brain", "session", ".system_generated", "logs", "transcript_full.jsonl");
+    const dbPath = agyDatabasePath(transcript);
+    mkdirSync(dirname(dbPath), { recursive: true });
+    const fresh = (path: string, sql = "") => {
+      const db = new Database(path);
+      try { db.exec(`CREATE TABLE steps(idx INTEGER PRIMARY KEY, status INTEGER NOT NULL DEFAULT 3); INSERT INTO steps(idx) VALUES (0), (1);${sql}`); }
+      finally { db.close(); }
+    };
+    const tries = (during: () => void) => {
+      forgetAgyState();
+      let opens = 0;
+      const read = () => [...agyCatalog(transcript, () => { if (++opens === 1) during(); })];
+      let outcome: unknown;
+      try { outcome = read(); } catch (error) { outcome = error; }
+      return { outcome, opens };
+    };
+    // another file put in its place during the copy (another inode)
+    fresh(dbPath);
+    const other = join(dir, "other.db");
+    fresh(other);
+    const replaced = tries(() => renameSync(other, dbPath));
+    expect(replaced.opens).toBe(1);
+    expect(replaced.outcome).toBeInstanceOf(AgyUnavailable);
+    // a WAL that comes during the copy
+    rmSync(dbPath, { force: true });
+    fresh(dbPath);
+    const came = tries(() => fs.writeFileSync(`${dbPath}-wal`, ""));
+    expect(came.opens).toBe(1);
+    rmSync(`${dbPath}-wal`, { force: true });
+    // a WAL that goes during the copy
+    rmSync(dbPath, { force: true });
+    await abandonedWal(dbPath, "PRAGMA journal_mode=WAL; CREATE TABLE steps(idx INTEGER PRIMARY KEY, status INTEGER NOT NULL DEFAULT 3); PRAGMA wal_checkpoint(TRUNCATE); INSERT INTO steps(idx) VALUES (0);");
+    const went = tries(() => rmSync(`${dbPath}-wal`, { force: true }));
+    expect(went.opens).toBe(1);
+    // a refusal with nothing written: not a database
+    for (const side of ["-wal", "-shm"]) rmSync(`${dbPath}${side}`, { force: true });
+    fs.writeFileSync(dbPath, "not a database");
+    const unchanged = tries(() => {});
+    expect(unchanged.opens).toBe(1);
+    expect(unchanged.outcome).toBeInstanceOf(AgyUnavailable);
+  } finally { rmSync(dir, { recursive: true, force: true }); forgetAgyState(); }
+});
