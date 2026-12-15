@@ -11,7 +11,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { writePrivateState } from "../platform/private-state.ts";
-import { savedServerId } from "../relay/identity.ts";
+import { inspectSavedServerId, relayIdentityPath } from "../relay/identity.ts";
 import { ACCOUNT_MOVE_FILE, readMoveJournal } from "./account-move-journal.ts";
 import { withFileLock } from "./pc-binding.ts";
 
@@ -44,7 +44,14 @@ function mergePending(active: string, sibling: string): unknown[] | null {
 export function mergeAccountState(active: string, sibling: string): string | null {
   try {
     const pending = mergePending(active, sibling);
-    const serverId = savedServerId(active) ?? savedServerId(sibling);
+    const ownId = inspectSavedServerId(active);
+    const otherId = inspectSavedServerId(sibling);
+    if (ownId.kind === "unreadable") throw new Error(`${relayIdentityPath(active)} cannot be read (${ownId.reason})`);
+    if (otherId.kind === "unreadable") throw new Error(`${relayIdentityPath(sibling)} cannot be read (${otherId.reason})`);
+    if (ownId.kind === "id" && otherId.kind === "id" && ownId.id !== otherId.id) {
+      throw new Error(`relay identities differ between ${active} and ${sibling}`);
+    }
+    const serverId = ownId.kind === "id" ? ownId.id : otherId.kind === "id" ? otherId.id : undefined;
     const movePaths = [join(active, ACCOUNT_MOVE_FILE), join(sibling, ACCOUNT_MOVE_FILE)].sort();
     const [a, b] = movePaths;
     if (serverId !== undefined && a !== undefined && b !== undefined && a !== b

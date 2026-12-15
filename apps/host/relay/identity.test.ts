@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import * as fs from "node:fs";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { importPublicKey } from "../../../packages/mux/relay-e2ee.ts";
 import { deriveServerId } from "../../../packages/crypto/relay-server-proof.ts";
-import { loadRelayIdentity, RelayIdentityError, relayIdentityPath, rotateRelayIdentity, savedServerId } from "./identity.ts";
+import { inspectSavedServerId, loadRelayIdentity, RelayIdentityError, relayIdentityPath, rotateRelayIdentity, savedServerId } from "./identity.ts";
 import { privateStateFs } from "../platform/private-state.ts";
 import { RelayService } from "./service.ts";
 
@@ -55,6 +55,55 @@ describe("relay identity", () => {
     expect(savedServerId(dir)).toBe(server_id);
     writeFileSync(relayIdentityPath(dir), "not json");
     expect(savedServerId(dir)).toBeUndefined();
+  });
+
+  it("distinguishes a missing relay identity from a corrupt or unreadable one (#6454)", () => {
+    const dir = stateDir();
+    const path = relayIdentityPath(dir);
+    expect(inspectSavedServerId(dir)).toEqual({ kind: "missing" });
+    expect(fs.existsSync(path)).toBe(false);
+
+    // An empty relay folder with no identity.json still counts as missing.
+    mkdirSync(join(dir, "relay"), { mode: 0o700 });
+    expect(inspectSavedServerId(dir)).toEqual({ kind: "missing" });
+
+    // A valid saved identity returns its server_id without mutating permissions.
+    const { server_id } = loadRelayIdentity(dir);
+    expect(inspectSavedServerId(dir)).toEqual({ kind: "id", id: server_id });
+
+    // Corrupt JSON and invalid identity fields are reported as unreadable, not missing.
+    writeFileSync(path, "{not json");
+    expect(inspectSavedServerId(dir)).toEqual({ kind: "unreadable", reason: "the file is not valid JSON" });
+    writeFileSync(path, JSON.stringify({ v: 1, server_id: "x", public_key: "a", secret_key: "b" }));
+    expect(inspectSavedServerId(dir)).toEqual({ kind: "unreadable", reason: "the file has missing or invalid fields" });
+
+    // A directory at identity.json is unreadable, not missing.
+    rmSync(path);
+    mkdirSync(path, { mode: 0o700 });
+    expect(inspectSavedServerId(dir)).toEqual({ kind: "unreadable", reason: "EISDIR" });
+    rmSync(path, { recursive: true });
+
+    // A broken symlink at identity.json or relay/ is unreadable, not missing.
+    if (process.platform !== "win32") {
+      symlinkSync(join(dir, "does-not-exist"), path);
+      expect(inspectSavedServerId(dir)).toEqual({ kind: "unreadable", reason: "the file is a broken link" });
+      rmSync(path);
+      rmSync(join(dir, "relay"), { recursive: true });
+      symlinkSync(join(dir, "missing-relay-dir"), join(dir, "relay"));
+      expect(inspectSavedServerId(dir)).toEqual({ kind: "unreadable", reason: "the relay folder is a broken link" });
+      rmSync(join(dir, "relay"));
+    }
+
+    // An unreadable file (EACCES) is reported as unreadable, not missing.
+    if (process.platform !== "win32" && process.getuid?.() !== 0) {
+      loadRelayIdentity(dir);
+      chmodSync(path, 0o000);
+      try {
+        expect(inspectSavedServerId(dir)).toEqual({ kind: "unreadable", reason: "EACCES" });
+      } finally {
+        chmodSync(path, 0o600);
+      }
+    }
   });
 
   it("loads the winning identity when another creator publishes first", () => {

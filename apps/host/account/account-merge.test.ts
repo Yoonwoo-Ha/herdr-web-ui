@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { exportAccountKey, signAccountRecord } from "../../../packages/crypto/account-records.ts";
 import { mergeAccountState } from "./account-merge.ts";
+import { relayIdentityPath } from "../relay/identity.ts";
 
 /** Where an older release kept its removal evidence (legacy-state.ts reads it once). */
 const REMOVAL_FILE = "account-removed.json";
@@ -48,6 +49,19 @@ describe("merging two folders' account state fails closed on what it cannot trus
 
     expect(mergeAccountState(active, sibling)).toEqual(expect.stringContaining("conflicting records with the same id"));
     expect(snapshot()).toEqual(before);
+  });
+
+  test("#6454: a corrupt relay identity file in either folder fails account merge closed without writing", () => {
+    const [active, sibling] = [dir(), dir()];
+    const waiting = { v: 1, kind: "remove", id: "b".repeat(32), account: "acct_1", key: "k", signer: "s", issued_at: "2026-10-01T00:00:00.000Z", signature: "" };
+    put(active, "account-pending.json", []);
+    put(sibling, "account-pending.json", [waiting]);
+    mkdirSync(join(sibling, "relay"), { mode: 0o700 });
+    writeFileSync(relayIdentityPath(sibling), "{corrupt", { mode: 0o600 });
+
+    expect(mergeAccountState(active, sibling)).toEqual(expect.stringContaining("identity.json"));
+    expect(JSON.parse(readFileSync(join(active, "account-pending.json"), "utf8"))).toEqual([]);
+    expect(JSON.parse(readFileSync(join(sibling, "account-pending.json"), "utf8"))).toEqual([waiting]);
   });
 
 });

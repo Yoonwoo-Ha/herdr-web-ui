@@ -6,7 +6,7 @@
  * refuses to start with `identity_unreadable`, since a silent new identity would orphan every
  * paired phone. Only rotateRelayIdentity replaces it, on the user's explicit reset.
  */
-import { chmodSync, linkSync, readFileSync, statSync, unlinkSync, type BigIntStats } from "node:fs";
+import { chmodSync, linkSync, lstatSync, readFileSync, statSync, unlinkSync, type BigIntStats } from "node:fs";
 import { dirname, join } from "node:path";
 import { x25519 } from "@noble/curves/ed25519.js";
 import { equalBytes } from "@noble/curves/utils.js";
@@ -71,9 +71,51 @@ export function loadRelayIdentity(stateDir: string): RelayIdentity {
   return loadExisting(path, text);
 }
 
+export type SavedServerIdStatus =
+  | { kind: "id"; id: string }
+  | { kind: "missing" }
+  | { kind: "unreadable"; reason: string };
+
+const brokenLink = (target: string): boolean => {
+  try {
+    return lstatSync(target, { throwIfNoEntry: false }) !== undefined && statSync(target, { throwIfNoEntry: false }) === undefined;
+  } catch {
+    return true;
+  }
+};
+
+/**
+ * Inspects the saved relay identity without creating or modifying it, distinguishing "no identity
+ * file" (`missing`) from a file that exists or cannot be read or parsed (`unreadable`).
+ */
+export function inspectSavedServerId(stateDir: string): SavedServerIdStatus {
+  const path = relayIdentityPath(stateDir);
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") {
+      if (brokenLink(path)) return { kind: "unreadable", reason: "the file is a broken link" };
+      if (brokenLink(dirname(path))) return { kind: "unreadable", reason: "the relay folder is a broken link" };
+      return { kind: "missing" };
+    }
+    return { kind: "unreadable", reason: code ?? "read failed" };
+  }
+  try {
+    return { kind: "id", id: parseIdentity(text).server_id };
+  } catch (error) {
+    const reason = error instanceof RelayIdentityError
+      ? error.message.replace(/^identity_unreadable:\s*/, "")
+      : (error instanceof Error ? error.message : String(error));
+    return { kind: "unreadable", reason };
+  }
+}
+
 /** The saved identity's server_id, without creating one: undefined where there is none, or it will not read. */
 export function savedServerId(stateDir: string): string | undefined {
-  try { return parseIdentity(readFileSync(relayIdentityPath(stateDir), "utf8")).server_id; } catch { return undefined; }
+  const status = inspectSavedServerId(stateDir);
+  return status.kind === "id" ? status.id : undefined;
 }
 
 /** Off Windows, makes a saved identity private again before parsing it, even if its content is corrupt. */

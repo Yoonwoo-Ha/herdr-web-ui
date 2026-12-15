@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { exportAccountKey } from "../../../packages/crypto/account-records.ts";
 import { DeviceStore } from "../services/access/devices.ts";
 import { readDeviceRegistry } from "../services/access/device-registry.ts";
 import { relayConnection, relayDevice, relayFixture } from "../relay/test-helpers.ts";
-import { loadRelayIdentity, savedServerId } from "../relay/identity.ts";
+import { loadRelayIdentity, relayIdentityPath, savedServerId } from "../relay/identity.ts";
 import { PcAccountState } from "./pc-binding.ts";
 
 const ACCOUNT = "acct_1";
@@ -185,6 +185,121 @@ describe("a safe PC state before any listener (T41, T48)", () => {
     fixtures.push(f);
     dirs.splice(dirs.indexOf(dir), 1);
     expect(f.app.context.services.devices.has(foreign.id)).toBe(false);
+  });
+
+  test("#6454: a sibling whose relay identity is corrupt is neither migrated nor merged, and keeps paired devices out", async () => {
+    const [active, sibling] = [stateDir(), stateDir()];
+    loadRelayIdentity(active);
+    const own = store(active);
+    const ownRow = await member(own);
+
+    const siblingKey = await key();
+    const past = "2026-10-25T05:20:00.000Z";
+    const siblingDevices = JSON.stringify({
+      gate_closed_at: past,
+      devices: [{ id: "0123456789abcdef", label: "Foreign Phone", role: "drive", token_hash: "0".repeat(64), relay_public_key: siblingKey.spki, created_at: past, last_seen_at: null }],
+    });
+    const siblingAccountDevices = JSON.stringify({ v: 1, account: "acct_other", server_id: "b".repeat(32), snapshot: "a".repeat(32), version: 1, devices: [] });
+    const siblingLog = JSON.stringify({ v: 1, entries: [] });
+    const corruptIdentity = "{not valid json";
+    writeFileSync(join(sibling, "devices.json"), siblingDevices, { mode: 0o600 });
+    writeFileSync(join(sibling, "account-devices.json"), siblingAccountDevices, { mode: 0o600 });
+    writeFileSync(join(sibling, "account-log.json"), siblingLog, { mode: 0o600 });
+    mkdirSync(join(sibling, "relay"), { mode: 0o700 });
+    writeFileSync(relayIdentityPath(sibling), corruptIdentity, { mode: 0o600 });
+
+    const beforeEntries = readdirSync(sibling).sort();
+    const f = relayFixture(false, { stateDir: active, siblingStateDir: sibling, accountOpensAll: true });
+    fixtures.push(f);
+    dirs.splice(dirs.indexOf(active), 1);
+
+    const devices = f.app.context.services.devices;
+    expect(devices.has("0123456789abcdef")).toBe(false);
+    expect(rowIds(active)).not.toContain("0123456789abcdef");
+    expect(devices.sessionRow(ownRow.id)).toBeNull();
+    expect(devices.failsClosed).toBe(true);
+    expect(devices.accountError).toContain("other state folder");
+    expect(devices.accountError).toContain("identity.json");
+    // Sibling's files must be untouched (not migrated, not merged, retired files not deleted).
+    expect(readdirSync(sibling).sort()).toEqual(beforeEntries);
+    expect(readFileSync(join(sibling, "devices.json"), "utf8")).toBe(siblingDevices);
+    expect(readFileSync(join(sibling, "account-devices.json"), "utf8")).toBe(siblingAccountDevices);
+    expect(readFileSync(join(sibling, "account-log.json"), "utf8")).toBe(siblingLog);
+    expect(readFileSync(relayIdentityPath(sibling), "utf8")).toBe(corruptIdentity);
+  });
+
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("#6454: a sibling whose relay identity file cannot be read is neither migrated nor merged, and keeps paired devices out", async () => {
+    const [active, sibling] = [stateDir(), stateDir()];
+    loadRelayIdentity(active);
+    const own = store(active);
+    const ownRow = await member(own);
+
+    loadRelayIdentity(sibling);
+    const siblingKey = await key();
+    const past = "2026-10-25T05:20:00.000Z";
+    const siblingDevices = JSON.stringify({
+      gate_closed_at: past,
+      devices: [{ id: "fedcba9876543210", label: "Foreign Phone", role: "drive", token_hash: "1".repeat(64), relay_public_key: siblingKey.spki, created_at: past, last_seen_at: null }],
+    });
+    const siblingLog = JSON.stringify({ v: 1, entries: [] });
+    writeFileSync(join(sibling, "devices.json"), siblingDevices, { mode: 0o600 });
+    writeFileSync(join(sibling, "account-log.json"), siblingLog, { mode: 0o600 });
+    const idPath = relayIdentityPath(sibling);
+    const beforeEntries = readdirSync(sibling).sort();
+    chmodSync(idPath, 0o000);
+    try {
+      const f = relayFixture(false, { stateDir: active, siblingStateDir: sibling, accountOpensAll: true });
+      fixtures.push(f);
+      dirs.splice(dirs.indexOf(active), 1);
+
+      const devices = f.app.context.services.devices;
+      expect(devices.has("fedcba9876543210")).toBe(false);
+      expect(rowIds(active)).not.toContain("fedcba9876543210");
+      expect(devices.sessionRow(ownRow.id)).toBeNull();
+      expect(devices.failsClosed).toBe(true);
+      expect(devices.accountError).toContain("other state folder");
+      expect(devices.accountError).toContain("identity.json");
+      expect(readdirSync(sibling).sort()).toEqual(beforeEntries);
+      expect(readFileSync(join(sibling, "devices.json"), "utf8")).toBe(siblingDevices);
+      expect(readFileSync(join(sibling, "account-log.json"), "utf8")).toBe(siblingLog);
+    } finally {
+      chmodSync(idPath, 0o600);
+    }
+  });
+
+  test("#6454: a corrupt relay identity in this folder does not falsely match a sibling, leaves it untouched, and keeps paired devices out", async () => {
+    const [active, sibling] = [stateDir(), stateDir()];
+    const own = store(active);
+    const ownRow = await member(own);
+    mkdirSync(join(active, "relay"), { mode: 0o700 });
+    writeFileSync(relayIdentityPath(active), "{corrupt", { mode: 0o600 });
+
+    loadRelayIdentity(sibling);
+    const siblingKey = await key();
+    const past = "2026-10-25T05:20:00.000Z";
+    const siblingDevices = JSON.stringify({
+      gate_closed_at: past,
+      devices: [{ id: "abcdef0123456789", label: "Foreign Phone", role: "drive", token_hash: "2".repeat(64), relay_public_key: siblingKey.spki, created_at: past, last_seen_at: null }],
+    });
+    const siblingLog = JSON.stringify({ v: 1, entries: [] });
+    writeFileSync(join(sibling, "devices.json"), siblingDevices, { mode: 0o600 });
+    writeFileSync(join(sibling, "account-log.json"), siblingLog, { mode: 0o600 });
+    const beforeEntries = readdirSync(sibling).sort();
+
+    const f = relayFixture(false, { stateDir: active, siblingStateDir: sibling, accountOpensAll: true });
+    fixtures.push(f);
+    dirs.splice(dirs.indexOf(active), 1);
+
+    const devices = f.app.context.services.devices;
+    expect(devices.has("abcdef0123456789")).toBe(false);
+    expect(rowIds(active)).not.toContain("abcdef0123456789");
+    expect(devices.sessionRow(ownRow.id)).toBeNull();
+    expect(devices.failsClosed).toBe(true);
+    expect(devices.accountError).toContain("other state folder");
+    expect(devices.accountError).toContain("identity.json");
+    expect(readdirSync(sibling).sort()).toEqual(beforeEntries);
+    expect(readFileSync(join(sibling, "devices.json"), "utf8")).toBe(siblingDevices);
+    expect(readFileSync(join(sibling, "account-log.json"), "utf8")).toBe(siblingLog);
   });
 
 });
