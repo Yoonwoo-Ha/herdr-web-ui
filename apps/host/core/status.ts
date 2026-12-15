@@ -376,18 +376,28 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
       && (options.statusNow ?? Date.now)() - since < AGY_COUNT_WAIT_MS;
   }
   /**
-   * An Agy turn alerted done before its count was read (AGY_COUNT_WAIT_MS ran out), and since when. A task the count
-   * finds after that still belongs to the turn already alerted: its wait (working) and its end (done) are not alerted
-   * again, nor a turn Agy goes on with on its notice, until a turn of its own begins. That is a prompt the person typed
-   * after it (the count's promptAt, Agy's USER_INPUT), a question (blocked), or another agent. Until the count is read
-   * (`read`) nothing tells such a turn from the one alerted, and every alert goes out as before.
+   * An Agy turn alerted done before its count was read (AGY_COUNT_WAIT_MS ran out), and when the rest it alerted began
+   * (`restAt`). A task the count finds after that still belongs to the turn already alerted: its wait (working) and its
+   * end (done) are not alerted again, nor a turn Agy goes on with on its notice, until a turn of its own begins: a
+   * question (blocked), another agent, or a prompt the person typed after that rest began (the count's promptAt, Agy's
+   * last USER_INPUT), once the pane leaves that rest for it. The turn's own prompt came before its rest; and the alert went out only once the rest had lasted
+   * AGY_COUNT_WAIT_MS, so a prompt typed after it is recorded at least that long after the rest began. Agy records its
+   * USER_INPUT to the second, and the rest's start (not the alert's time) keeps those a minute apart, a prompt typed
+   * in the very second of the alert included. Until the count is read (`read`) nothing tells such a turn from the one
+   * alerted, and every alert goes out as before.
    */
-  const agyEarlyDone = lifetime.map<string, { at: number; read: boolean }>();
+  const agyEarlyDone = lifetime.map<string, { restAt: number; read: boolean }>();
   function agyTurnAlertedEarly(paneId: string, status: AgentStatus): boolean {
     const early = agyEarlyDone.get(paneId);
     if (early === undefined) return false;
+    if (status === "blocked" || agentNow.get(paneId) !== "agy") {
+      agyEarlyDone.delete(paneId);
+      return false;
+    }
+    // a prompt read while the pane still shows that rest ends that turn's wait, which is no alert of its own: the
+    // person's turn begins with the work it starts
     const promptAt = waits.promptAt(paneId);
-    if (status === "blocked" || agentNow.get(paneId) !== "agy" || (promptAt !== null && promptAt > early.at)) {
+    if (promptAt !== null && promptAt > early.restAt && (status === "working" || agyAtRest.get(paneId) !== early.restAt)) {
       agyEarlyDone.delete(paneId);
       return false;
     }
@@ -399,9 +409,10 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     const status = completions.current(paneId);
     if (status === undefined) { agyAlertsHeld.delete(paneId); return; }
     const told = alertStatus(status, waitingOn(paneId));
-    const early = taskAgents.countRead(paneId, "agy") !== true && told !== "working" && told !== "blocked";
+    const restAt = agyAtRest.get(paneId);
+    const early = restAt !== undefined && taskAgents.countRead(paneId, "agy") !== true && told !== "working" && told !== "blocked";
     alert(paneId, told);
-    if (early) agyEarlyDone.set(paneId, { at: (options.statusNow ?? Date.now)(), read: false });
+    if (early) agyEarlyDone.set(paneId, { restAt, read: false });
   }
   function forgetAgyLook(paneId: string): void {
     const look = agyLooks.get(paneId);

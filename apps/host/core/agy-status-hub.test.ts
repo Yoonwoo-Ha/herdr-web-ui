@@ -240,12 +240,12 @@ it("stops every look when the status hub stops, and a read still out changes not
 
 describe("the done alert of an Agy back at its prompt, apart from what its sidebar shows", () => {
   let ledgers = 0;
-  /** an Agy session ledger, its task lines written as Agy writes them */
+  /** an Agy session ledger, its task lines written as Agy writes them: created_at to the second */
   function ledger() {
     const path = join(root, `agy-ledger-${++ledgers}.jsonl`);
     let step = 0;
     const line = (type: string, status: string, content: string) =>
-      appendFileSync(path, `${JSON.stringify({ step_index: ++step, type, status, created_at: new Date().toISOString(), content })}\n`);
+      appendFileSync(path, `${JSON.stringify({ step_index: ++step, type, status, created_at: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"), content })}\n`);
     writeFileSync(path, "");
     return {
       path,
@@ -452,6 +452,60 @@ describe("the done alert of an Agy back at its prompt, apart from what its sideb
       handlers.onStatus("w1:p1", "blocked", "agy");
       await settle(h);
       expect(h.alerts.slice(alerted)).toContain("blocked");
+    } finally { rest.restore(); }
+  });
+
+  /** after an early done its count is read, finding the task of that turn, which then ends and holds nothing more */
+  async function earlyDoneRead() {
+    const agy = ledger();
+    agy.prompt();
+    agy.started("s1/task-1");
+    const rest = await restedWithLookup(agy.path);
+    await later(rest.h, 61_000);
+    expect(dones(rest.h)).toBe(1);
+    rest.lookup.answer();
+    await settle(rest.h);
+    agy.finished("s1/task-1");
+    rest.h.status.taskAgents.poll("w1:p1");
+    await settle(rest.h);
+    return { agy, ...rest, alerted: rest.h.alerts.length };
+  }
+  /** the person's prompt, then Agy at work and back at its prompt, each look 2 s apart */
+  async function promptedTurn(rest: Awaited<ReturnType<typeof earlyDoneRead>>, write = true) {
+    if (write) rest.agy.prompt();
+    rest.setScreen(atWork);
+    jest.advanceTimersByTime(2_000);
+    await settle(rest.h);
+    rest.setScreen(atRest);
+    jest.advanceTimersByTime(2_000);
+    await settle(rest.h);
+  }
+
+  it("alerts the person's next prompt typed in the second the early done went out, as Agy records it, to the second", async () => {
+    const rest = await earlyDoneRead();
+    try {
+      // 100 ms on, in the same second (Agy's USER_INPUT carries no milliseconds)
+      const now = Date.now();
+      setSystemTime(new Date(now + Math.min(100, 999 - (now % 1000))));
+      expect(Math.floor(Date.now() / 1000)).toBe(Math.floor(now / 1000));
+      await promptedTurn(rest);
+      expect(rest.h.alerts.slice(rest.alerted)).toEqual(["working", "done"]);
+    } finally { rest.restore(); }
+  });
+
+  it("keeps the turn alerted early quiet on a late read of its own prompt and on Agy going on alone, and alerts each prompt after it", async () => {
+    const rest = await earlyDoneRead();
+    try {
+      // the turn's own prompt read again late, and Agy going on with the task's notice: nothing
+      rest.h.status.taskAgents.poll("w1:p1");
+      await promptedTurn(rest, false);
+      expect(rest.h.alerts.slice(rest.alerted)).toEqual([]);
+      // two prompts in a row, each a turn of its own
+      await promptedTurn(rest);
+      expect(rest.h.alerts.slice(rest.alerted)).toEqual(["working", "done"]);
+      await later(rest.h, 1_000);
+      await promptedTurn(rest);
+      expect(rest.h.alerts.slice(rest.alerted)).toEqual(["working", "done", "working", "done"]);
     } finally { rest.restore(); }
   });
 });
