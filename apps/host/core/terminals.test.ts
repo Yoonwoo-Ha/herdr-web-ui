@@ -1718,3 +1718,92 @@ it("makes the new ID's first attach wait for the old ID's process, also while it
     expect(retiring?.has("C")).toBe(false);
   } finally { registry.conversations.stop(); }
 });
+
+it("does not poll pane.read when a mirrored attach is abandoned before viewers join, and resumes screen delivery after WebSocket reconnect (#5616)", async () => {
+  mock.restore();
+  jest.useFakeTimers();
+  let screen = "mirror-screen-1";
+  let reads = 0;
+  const snapshotGate = Promise.withResolvers<void>();
+  let holdSnapshot = true;
+  spyOn(herdr, "sessionSnapshot").mockImplementation(async () => {
+    if (holdSnapshot) await snapshotGate.promise;
+    return {
+      workspaces: [],
+      tabs: [],
+      panes: [{ pane_id: "m1", workspace_id: "w1", tab_id: "t1", terminal_id: "term-m1", grid: { cols: 80, rows: 24 }, revision: 1 }],
+      agents: [],
+      layouts: [],
+    } as unknown as Awaited<ReturnType<typeof herdr.sessionSnapshot>>;
+  });
+  spyOn(herdr, "paneRead").mockImplementation(async () => {
+    reads++;
+    return { pane_id: "m1", workspace_id: "w1", tab_id: "t1", source: "visible", format: "ansi", text: screen, revision: reads, truncated: false };
+  });
+
+  const makeClient = () => {
+    const frames: ServerMessage[] = [];
+    const client = {
+      data: connectionData({ deviceId: undefined, readOnly: false }),
+      readyState: WebSocket.OPEN,
+      getBufferedAmount: () => 0,
+      send: (raw: string) => { frames.push(JSON.parse(raw)); return raw.length; },
+      close() {},
+    };
+    return { client, frames };
+  };
+
+  const abandoned = makeClient();
+  const first = makeClient();
+  const reconnected = makeClient();
+  const clients = new Set([abandoned.client, first.client, reconnected.client]);
+  const registry = createTerminalRegistry({
+    options: {}, clients, stopped: () => false, terminalAttach: async () => false,
+    holdFor: 0, heldRetry: 0, retryFor: 0, relookupFor: 0,
+    holdPending() {}, holdPendingPane() {}, attached() {}, inputReady() {}, end() {},
+  });
+
+  const flush = async () => {
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+  };
+
+  try {
+    // 1. Client detaches while mirror attachment creation is in flight -> zero pane.read calls.
+    const pendingAttach = registry.terminalFrames.attach(abandoned.client, { type: "attach", pane_id: "m1", cols: 80, rows: 24, flow_control: "ack" });
+    registry.terminalFrames.detach(abandoned.client, { type: "detach", pane_id: "m1" });
+    snapshotGate.resolve();
+    await pendingAttach;
+    jest.advanceTimersByTime(500);
+    await flush();
+    expect(reads).toBe(0);
+
+    // 2. First viewer attaches -> receives initial mirrored screen.
+    holdSnapshot = false;
+    await registry.terminalFrames.attach(first.client, { type: "attach", pane_id: "m1", cols: 80, rows: 24, flow_control: "ack" });
+    await flush();
+    expect(first.frames.some((frame) => frame.type === "pty-data" && frame.data.includes("mirror-screen-1"))).toBe(true);
+
+    // 3. Backpressure pauses mirror polling completely.
+    first.client.data.output.get("m1")!.write(OUTPUT_HIGH_BYTES);
+    registry.reconcileOutput("m1");
+    await flush();
+    const readsWhilePaused = reads;
+    screen = "mirror-screen-2";
+    jest.advanceTimersByTime(1_000);
+    await flush();
+    expect(reads).toBe(readsWhilePaused);
+
+    // 4. First viewer disconnects and a reconnected WebSocket client attaches -> delivery resumes immediately.
+    registry.detachClaimed(first.client);
+    registry.dropClaims(first.client);
+    await registry.terminalFrames.attach(reconnected.client, { type: "attach", pane_id: "m1", cols: 80, rows: 24, flow_control: "ack" });
+    await flush();
+    expect(reconnected.frames.some((frame) => frame.type === "pty-data" && frame.data.includes("mirror-screen-2"))).toBe(true);
+    expect(reads).toBeGreaterThan(readsWhilePaused);
+  } finally {
+    snapshotGate.resolve();
+    registry.closeAttachments();
+    registry.conversations.stop();
+    jest.useRealTimers();
+  }
+});

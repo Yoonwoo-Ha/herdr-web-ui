@@ -340,7 +340,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
    * in the middle of a paint: hc then attaches again on the same channel and paints afresh
    * (remote/viewers.rs `reattach`), so only the last paint that began before the screen's end counts.
    */
-  const watchedPaint = async (paneId: string, history?: number): Promise<{ paint: string | null; rows: number }> => {
+  const watchedPaint = async (paneId: string, history?: number, onCaptured?: () => void): Promise<{ paint: string | null; rows: number }> => {
     const record = await terminal(paneId);
     const decoder = new TextDecoder();
     let paint = "";
@@ -357,7 +357,9 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
     const timer = setTimeout(() => resolve(null), PAINT_MS);
     try {
       // resized since it was looked up: the paint has the rows it has now
-      return { paint: await promise, rows: result.terminal?.rows ?? record.rows };
+      const captured = await promise;
+      onCaptured?.();
+      return { paint: captured, rows: result.terminal?.rows ?? record.rows };
     } finally {
       clearTimeout(timer);
       await channel.close();
@@ -367,12 +369,24 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
   /**
    * hc's text read of the screen with its colors (paintedScreen): hc reads text only, so this is the
    * first paint of a watch-only attach. No paint, or a paint of another shape, answers the plain
-   * text, as a read without colors.
+   * text, as a read without colors. Concurrent requests for the same pane share one in-flight
+   * attach channel until its paint is captured, then evict before channel cleanup so newer callers
+   * read a fresh screen (#5616).
    */
-  const coloredScreen = async (paneId: string): Promise<string> => {
-    const { paint, rows } = await watchedPaint(paneId);
-    const screen = paint === null ? null : paintedScreen(paint, rows);
-    return screen ?? (await hc.call("terminal.read", { terminal: paneId, lines: 0 })).text;
+  const coloredReads = new Map<string, Promise<string>>();
+  const coloredScreen = (paneId: string): Promise<string> => {
+    const inFlight = coloredReads.get(paneId);
+    if (inFlight) return inFlight;
+    const evict = () => {
+      if (coloredReads.get(paneId) === running) coloredReads.delete(paneId);
+    };
+    const running = (async () => {
+      const { paint, rows } = await watchedPaint(paneId, undefined, evict);
+      const screen = paint === null ? null : paintedScreen(paint, rows);
+      return screen ?? (await hc.call("terminal.read", { terminal: paneId, lines: 0 })).text;
+    })().finally(evict);
+    coloredReads.set(paneId, running);
+    return running;
   };
 
   /**

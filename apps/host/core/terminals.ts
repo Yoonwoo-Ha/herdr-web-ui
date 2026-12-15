@@ -9,7 +9,7 @@ import { OUTPUT_HARD_BYTES, OUTPUT_HIGH_BYTES, OUTPUT_LOW_BYTES, OUTPUT_STALL_MS
 import { OutputZstd } from "../terminal/output-zstd.ts";
 import { offersZstd, TERMINAL_ZSTD_MIN_BYTES } from "../../../packages/protocol/terminal-zstd.ts";
 import { backlog, broadcastMessage, type Client, connectionOf, send } from "./connections.ts";
-import { ATTACH_HELD_MESSAGE, ATTACH_READ_RACE_RE, ATTACH_RETRY_MAX_MS, ATTACH_RETRY_MS, createSpawnAttachment, type MirrorAttachment, type PaneAttachment, type PtyAttachment } from "./terminal-process.ts";
+import { ATTACH_HELD_MESSAGE, ATTACH_READ_RACE_RE, ATTACH_RETRY_MAX_MS, ATTACH_RETRY_MS, createSpawnAttachment, hasOpenMirrorViewer, type MirrorAttachment, type PaneAttachment, type PtyAttachment } from "./terminal-process.ts";
 import { WindowsControl } from "../terminal/windows-control.ts";
 import { inputLedger, type Read, typingOf } from "../terminal/input-ledger.ts";
 import { typingLeases } from "../terminal/typing-lease.ts";
@@ -131,6 +131,7 @@ export function createTerminalRegistry({ options, clients, stopped, terminalAtta
     reconciling.set(attachment, pass);
     let paused = false;
     for (const client of attachment.clients) {
+      if (connectionOf(client).closing || client.readyState !== WebSocket.OPEN) continue;
       const window = client.data.output.get(paneId);
       const screen = attachment.kind === "pty" ? attachment.screens?.get(client) : undefined;
       const buffered = backlog(client);
@@ -164,9 +165,17 @@ export function createTerminalRegistry({ options, clients, stopped, terminalAtta
     }
     // a client ended above left the pane through detach, which reconciled the rest of its clients without it: that verdict stands
     if (attachments.get(paneId) !== attachment || reconciling.get(attachment) !== pass) return;
-    const stream = attachment.kind === "mirror" ? attachment.fit?.lease?.session : undefined;
-    if (paused) { attachment.process.pause(); stream?.pause(); }
-    else { attachment.process.resume(); stream?.resume(); }
+    if (attachment.kind === "mirror") {
+      const stream = attachment.fit?.lease?.session;
+      if (paused || !hasOpenMirrorViewer(attachment)) attachment.process.pause();
+      else attachment.process.resume();
+      if (paused) stream?.pause();
+      else stream?.resume();
+    } else if (paused) {
+      attachment.process.pause();
+    } else {
+      attachment.process.resume();
+    }
   }
 
   /**
@@ -292,6 +301,8 @@ export function createTerminalRegistry({ options, clients, stopped, terminalAtta
     const resumeMirror = () => {
       if (attachments.get(pane) !== a || fit.lease || fit.retiring) return;
       a.process.suspendScreen(false);
+      reconcileOutput(pane);
+      if (attachments.get(pane) !== a || fit.lease || fit.retiring) return;
       if (afterFailure) afterFailure();
       else resumeWaiting(pane, a);
       if (fit.lease) return;
@@ -385,6 +396,7 @@ export function createTerminalRegistry({ options, clients, stopped, terminalAtta
           // takeover, retaining the current claim but letting its fixed screen draw.
           takeExternal = false;
           a.process.suspendScreen(false);
+          reconcileOutput(pane);
           void lease.session.exited.then(() => {
             if (!valid()) return;
             const delay = Math.min(ATTACH_RETRY_MS * 2 ** readRetries++, ATTACH_RETRY_MAX_MS, deadline - Date.now());
@@ -821,6 +833,7 @@ export function createTerminalRegistry({ options, clients, stopped, terminalAtta
       if (!alreadyAttached && attachment.held) send(client, { type: "error", code: "attach_held", message: ATTACH_HELD_MESSAGE, pane_id: message.pane_id });
       reconcileOutput(message.pane_id);
       if (connectionOf(client).closing) return;
+      if (attachment.kind === "mirror" && !alreadyAttached && attachment.unscreened.has(client)) attachment.process.poke();
       if (attachment.ready && !attachment.held && (attachment.kind !== "pty" || attachment.screens?.get(client)?.ready !== false)
         && (!fitting || (fitting.owner === client && fitting.granted))
         && !(attachment.kind === "mirror" && (attachment.fit?.retiring || attachment.fit?.slot || attachment.fit?.blocked.has(client))))

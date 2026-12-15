@@ -1,11 +1,11 @@
 {
-  "apps/host/core/terminals.ts#attach": "033d29721b82adb0247ad0777e02c50215058d62d0de327be419c1c808a8f782",
+  "apps/host/core/terminals.ts#attach": "01512f9b55e0ccbdbfe09fcb2747ed90b1c4250557852db9187e2936f0beb3a5",
   "apps/host/core/terminals.ts#ensureAttachment": "8fae51b2f1c3f73f9b4cac6e3acd48b91ab04f179d72b8dfe719ff85c0e0b94c",
   "apps/host/core/terminals.ts#joinCoreScreen": "d2debf7efd4cbd678b1b9f892172ec137fd08a3fc98ee7cb45aedea09f496acc",
   "apps/host/core/terminals.ts#detach": "8dcb5307d29fec9ea502158bd0867af1c07f48bd132d00496d75629ed2b89f02",
   "apps/host/core/terminals.ts#closeAttachment": "7a7f338941e140ae51b6e5b8c41e19de15e1d84955833a2cf7cf6f05357a5232",
   "apps/host/core/terminals.ts#dropOutput": "9d03a0c45de04831be52053eece26b9068d4f1fabb9683e0e3466e988918e934",
-  "apps/host/core/terminals.ts#reconcileOutput": "c68c5f6026e11b705adfb1d00243765cde5e6e70f2d2221514a03af0f504057f",
+  "apps/host/core/terminals.ts#reconcileOutput": "be3cafc6e745673850cc5f6e65dd471828c97bf4ff628f8f5294e8c4e122a4a7",
   "apps/host/core/terminals.ts#sendOutput": "0f20f57687aa6d4a71351e6c14a2e686c9b019947790d52e682d592fa335964c",
   "apps/host/core/terminals.ts#requestRepaint": "fdee7b681b24811cc26682f431829954b9851f1de1731539e8e51053ff83b35d",
   "apps/host/core/terminals.ts#drivePty": "c4176a26785e8eba6fbb20697a11a0b01e877c31ebb3247a2d722ff0497e0a79",

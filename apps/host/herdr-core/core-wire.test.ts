@@ -85,6 +85,10 @@ class FakeCore implements HcTransport {
     this.controller.enqueue(encodeFrame(channel, FRAME_DATA, text));
   }
 
+  closeChannel(channel: number): void {
+    this.controller.enqueue(encodeFrame(channel, FRAME_CLOSE, new Uint8Array(0)));
+  }
+
   channel(): number {
     return this.nextChannel++;
   }
@@ -562,6 +566,53 @@ describe("herdr-core adapter", () => {
   it("keeps a trailing space drawn in a color, as OpenCode draws the space Tab typed after a skill", () => {
     const paint = "\u001b[H\u001b[2J@effect\u001b[38;5;4m \u001b[48;5;0m  \u001b[0m\r\ntyped \u001b[0m\u001b[7m \u001b[0m\r\n\u001b[?9001l";
     expect(paintedScreen(paint, 3)).toBe("@effect\u001b[38;5;4m \u001b[48;5;0m  \u001b[0m\ntyped\u001b[0m\u001b[7m\u001b[0m");
+  });
+
+  it("coalesces concurrent visible ANSI pane.read calls before paint capture and evicts before channel close (#5616)", async () => {
+    const firstPaint = "\u0018\u001b[!p\u001b[H\u001b[2J\u001b[0mfirst\r\n\u001b[?9001l";
+    const secondPaint = "\u0018\u001b[!p\u001b[H\u001b[2J\u001b[0msecond\r\n\u001b[?9001l";
+    const attachStarted = Promise.withResolvers<void>();
+    const attachGate = Promise.withResolvers<void>();
+    let attaches = 0;
+    const { socket, cores } = await setup([terminal("t1", { rows: 4 })], {
+      "terminal.attach": async () => {
+        const core = cores.at(-1)!;
+        const attempt = ++attaches;
+        if (attempt === 1) {
+          // Hold channel 1's close open so we can prove eviction happens on paint capture, before close completes.
+          core.answerClose = false;
+          attachStarted.resolve();
+          await attachGate.promise;
+        }
+        const channel = core.channel();
+        core.replyTail = encodeFrame(channel, FRAME_DATA, attempt === 1 ? firstPaint : secondPaint);
+        return { channel, terminal: terminal("t1", { rows: 4 }) };
+      },
+    });
+    const aPromise = paneRead({ paneId: "t1", source: "visible", format: "ansi" }, socket);
+    const bPromise = paneRead({ paneId: "t1", source: "visible", format: "ansi" }, socket);
+    await attachStarted.promise;
+    const core = cores[0]!;
+    attachGate.resolve();
+
+    // Wait until channel 1's paint has been captured and channel.close() has been sent to hc.
+    const deadline = Date.now() + 2_000;
+    while (!core.closed.includes(1)) {
+      if (Date.now() >= deadline) throw new Error("Timed out waiting for channel 1 close frame");
+      await Bun.sleep(5);
+    }
+
+    // Channel 1 is still closing, yet already evicted from coloredReads: a fresh caller opens channel 2.
+    core.answerClose = true;
+    const cPromise = paneRead({ paneId: "t1", source: "visible", format: "ansi" }, socket);
+    const c = await cPromise;
+    expect(c.text).toBe("\u001b[0msecond");
+
+    // Now answer channel 1's CLOSE so both original waiters settle cleanly after channel cleanup.
+    core.closeChannel(1);
+    const [a, b] = await Promise.all([aPromise, bPromise]);
+    expect([a.text, b.text]).toEqual(["\u001b[0mfirst", "\u001b[0mfirst"]);
+    expect(core.calls.filter((call) => call.method === "terminal.attach")).toHaveLength(2);
   });
 
   it("types an answer's text and keys as automatic input, which hc holds as no person's draft, and anything else as typed (#5518)", async () => {

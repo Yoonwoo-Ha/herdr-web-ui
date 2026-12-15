@@ -26,9 +26,219 @@ export const MIRROR_WHOLE_MS = 10_000;
 export const MIRROR_QUIET_MS = 1000;
 /** how often the pane's size is asked for: herdr announces no layout change this server listens to */
 export const MIRROR_SIZE_MS = 2000;
+/** Maximum concurrent mirror `pane.read` RPCs across all sessions so mirroring cannot starve HTTP/WebSocket handlers (#5616). */
+export const MIRROR_MAX_CONCURRENT = 4;
+/** Mirror RPC duration above which adaptive backoff kicks in to relieve runtime congestion. */
+export const MIRROR_SLOW_MS = 200;
+/** Upper bound on adaptive backoff between mirror polls under congestion or transient failures. */
+export const MIRROR_MAX_BACKOFF_MS = 4_000;
 const MIRROR_FAILURES = 10;
 
+export interface MirrorSchedulerOptions {
+  /** Maximum concurrent in-flight mirror reads across all sessions (clamped >= 1). */
+  maxConcurrent?: number;
+  /** Yield a macrotask turn before dispatching queued reads so HTTP and WebSocket I/O are never starved. */
+  yieldBetweenDispatches?: boolean;
+}
+
+export type MirrorReadOutcome<T> = { cancelled: true } | { cancelled: false; value: T };
+
+export interface MirrorReadHandle<T> {
+  readonly promise: Promise<MirrorReadOutcome<T>>;
+  /** Cancels the read whether queued or in-flight; an already running work callback settles silently. */
+  cancel(): void;
+  /** Cancels only if still queued (not yet started). Returns true when cancelled before running. */
+  cancelQueued(): boolean;
+  /** Promotes a still-queued (not yet started) entry to urgent priority. Returns true if still queued. */
+  promote(): boolean;
+}
+
+interface SchedulerEntry {
+  readonly key: string | undefined;
+  urgent: boolean;
+  started: boolean;
+  cancelled: boolean;
+  readonly run: () => Promise<unknown>;
+  readonly resolve: (outcome: MirrorReadOutcome<unknown>) => void;
+  readonly reject: (error: unknown) => void;
+}
+
+/**
+ * Shared bounded backpressure lane for mirror `pane.read` calls (#5616).
+ *
+ * Caps in-flight concurrency across all MirrorSessions, guarantees per-pane single-flight
+ * (coalescing duplicate queued entries for the same pane key), prioritizes interactive pokes
+ * and resumes, and yields a macrotask between queued dispatches so HTTP/WebSocket traffic
+ * never starves behind a backlog of mirrored panes.
+ */
+export class MirrorReadScheduler {
+  private readonly maxConcurrent: number;
+  private readonly yieldBetweenDispatches: boolean;
+  private running = 0;
+  private readonly activeKeys = new Set<string>();
+  private readonly urgentQueue: SchedulerEntry[] = [];
+  private readonly normalQueue: SchedulerEntry[] = [];
+  private drainTimer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(options: MirrorSchedulerOptions = {}) {
+    this.maxConcurrent = Math.max(1, Math.floor(options.maxConcurrent ?? MIRROR_MAX_CONCURRENT));
+    this.yieldBetweenDispatches = options.yieldBetweenDispatches ?? true;
+  }
+
+  get inFlight(): number { return this.running; }
+  get queued(): number { return this.urgentQueue.length + this.normalQueue.length; }
+  get capacity(): number { return this.maxConcurrent; }
+
+  enqueue<T>(work: () => Promise<T>, options: { key?: string | undefined; urgent?: boolean | undefined } = {}): MirrorReadHandle<T> {
+    const { promise, resolve, reject } = Promise.withResolvers<MirrorReadOutcome<T>>();
+    const key = options.key;
+    let urgent = options.urgent === true;
+
+    if (key !== undefined) {
+      // Coalesce any existing queued entry for the same pane key so a slow pane never stacks reads.
+      const existing = this.removeQueuedByKey(key);
+      if (existing) {
+        urgent = urgent || existing.urgent;
+        existing.cancelled = true;
+        existing.resolve({ cancelled: true });
+      }
+    }
+
+    const entry: SchedulerEntry = {
+      key,
+      urgent,
+      started: false,
+      cancelled: false,
+      run: work,
+      resolve: resolve as (outcome: MirrorReadOutcome<unknown>) => void,
+      reject,
+    };
+
+    const canStartImmediately = this.running < this.maxConcurrent
+      && (key === undefined || !this.activeKeys.has(key))
+      && this.queued === 0
+      && this.drainTimer === undefined;
+
+    if (canStartImmediately) {
+      this.start(entry);
+    } else {
+      (urgent ? this.urgentQueue : this.normalQueue).push(entry);
+      if (this.running < this.maxConcurrent) this.scheduleDrain();
+    }
+
+    const cancelQueued = (): boolean => {
+      if (entry.started || entry.cancelled) return false;
+      entry.cancelled = true;
+      this.removeFromQueues(entry);
+      entry.resolve({ cancelled: true });
+      return true;
+    };
+
+    const promote = (): boolean => {
+      if (entry.started || entry.cancelled) return false;
+      if (!entry.urgent) {
+        const index = this.normalQueue.indexOf(entry);
+        if (index !== -1) {
+          this.normalQueue.splice(index, 1);
+          entry.urgent = true;
+          this.urgentQueue.push(entry);
+        }
+      }
+      return true;
+    };
+
+    return {
+      promise,
+      cancelQueued,
+      promote,
+      cancel: () => {
+        if (cancelQueued()) return;
+        entry.cancelled = true;
+      },
+    };
+  }
+
+  private removeQueuedByKey(key: string): SchedulerEntry | undefined {
+    for (const queue of [this.urgentQueue, this.normalQueue]) {
+      const index = queue.findIndex((candidate) => candidate.key === key);
+      if (index !== -1) return queue.splice(index, 1)[0];
+    }
+    return undefined;
+  }
+
+  private removeFromQueues(entry: SchedulerEntry): void {
+    const queue = entry.urgent ? this.urgentQueue : this.normalQueue;
+    const index = queue.indexOf(entry);
+    if (index !== -1) queue.splice(index, 1);
+  }
+
+  private nextEligible(): SchedulerEntry | undefined {
+    for (const queue of [this.urgentQueue, this.normalQueue]) {
+      const index = queue.findIndex((candidate) => !candidate.cancelled && (candidate.key === undefined || !this.activeKeys.has(candidate.key)));
+      if (index !== -1) return queue.splice(index, 1)[0];
+    }
+    return undefined;
+  }
+
+  private scheduleDrain(): void {
+    if (this.queued === 0 || this.running >= this.maxConcurrent) return;
+    if (!this.yieldBetweenDispatches) {
+      this.drain();
+      return;
+    }
+    if (this.drainTimer !== undefined) return;
+    this.drainTimer = setTimeout(() => {
+      this.drainTimer = undefined;
+      this.drain();
+    }, 0);
+    this.drainTimer.unref?.();
+  }
+
+  private drain(): void {
+    while (this.running < this.maxConcurrent) {
+      const next = this.nextEligible();
+      if (!next) break;
+      this.start(next);
+    }
+  }
+
+  private finish(entry: SchedulerEntry): void {
+    this.running--;
+    if (entry.key !== undefined) this.activeKeys.delete(entry.key);
+    if (this.queued > 0) this.scheduleDrain();
+  }
+
+  private start(entry: SchedulerEntry): void {
+    entry.started = true;
+    this.running++;
+    if (entry.key !== undefined) this.activeKeys.add(entry.key);
+    Promise.resolve()
+      .then(() => entry.run())
+      .then(
+        (value) => {
+          this.finish(entry);
+          entry.resolve(entry.cancelled ? { cancelled: true } : { cancelled: false, value });
+        },
+        (error: unknown) => {
+          this.finish(entry);
+          if (entry.cancelled) entry.resolve({ cancelled: true });
+          else entry.reject(error);
+        },
+      );
+  }
+}
+
+export const defaultMirrorScheduler = new MirrorReadScheduler();
+
 export interface MirrorOptions {
+  /** Optional pane identifier used for per-pane single-flight scheduling. */
+  paneId?: string;
+  /** Shared concurrency/backpressure scheduler; defaults to `defaultMirrorScheduler`. */
+  scheduler?: MirrorReadScheduler;
+  /** Start paused until `resume()` is called (avoids polling before any viewer attaches). */
+  startPaused?: boolean;
+  /** Live check for whether any viewer currently needs mirrored screen frames. */
+  hasViewers?: () => boolean;
   read: () => Promise<string>;
   /** A passive reader sharing a live control stream must not end the attachment on a missed read. */
   retryRead?: () => boolean;
@@ -48,6 +258,8 @@ export interface MirrorOptions {
   echoMs?: number;
   wholeMs?: number;
   quietMs?: number;
+  slowMs?: number;
+  maxBackoffMs?: number;
 }
 
 /**
@@ -85,8 +297,13 @@ export function mirrorRows(before: string, after: string, gridRows: number): str
   return `${frame}\x1b[${last + 1};1H\x1b[0m\x1b[2K${now[last]}\x1b[0m\x1b[?7h`;
 }
 
+type MirrorReadStep =
+  | { skipped: true; unwatched?: true }
+  | { skipped: false; read: string; mark: number; rpcMs: number };
+
 export class MirrorSession {
   readonly exited: Promise<void>;
+  private readonly scheduler: MirrorReadScheduler;
   private finish!: () => void;
   private closed = false;
   private paused = false;
@@ -98,6 +315,7 @@ export class MirrorSession {
   private failures = 0;
   private delay: number;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private pendingRead: MirrorReadHandle<MirrorReadStep> | null = null;
   private cols: number;
   private rows: number;
   private sizedAt = Date.now();
@@ -105,6 +323,7 @@ export class MirrorSession {
   private reading = false;
   private poked = false;
   private echoing = false;
+  private urgentNext = false;
   private patched = false;
   private changedAt = 0;
   private suspended = false;
@@ -113,10 +332,28 @@ export class MirrorSession {
 
   constructor(private readonly options: MirrorOptions) {
     this.exited = new Promise((resolve) => { this.finish = resolve; });
+    this.scheduler = options.scheduler ?? defaultMirrorScheduler;
     this.delay = options.activeMs ?? MIRROR_ACTIVE_MS;
     this.cols = options.cols;
     this.rows = options.rows;
-    void this.tick();
+    this.paused = options.startPaused === true || (options.hasViewers !== undefined && !options.hasViewers());
+    if (!this.paused) void this.tick();
+  }
+
+  private clearTimer(): void {
+    if (this.timer !== undefined) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+  }
+
+  private scheduleTick(delayMs: number): void {
+    this.clearTimer();
+    if (this.closed || this.suspended || this.paused) return;
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      void this.tick();
+    }, delayMs);
   }
 
   /**
@@ -132,6 +369,9 @@ export class MirrorSession {
       if (this.closed || this.suspended) return;
       console.error(`pane mirror stopped: ${error instanceof Error ? error.message : String(error)}`);
       this.closed = true;
+      this.clearTimer();
+      this.pendingRead?.cancel();
+      this.pendingRead = null;
       this.finish();
       this.options.onExit(null);
     }
@@ -139,58 +379,121 @@ export class MirrorSession {
 
   private async readOnce(): Promise<void> {
     this.echoing = false;
-    if (this.closed || this.suspended) return;
+    if (this.closed || this.suspended || this.paused || this.reading) return;
+    if (this.options.hasViewers && !this.options.hasViewers()) {
+      this.paused = true;
+      this.clearTimer();
+      return;
+    }
     const generation = this.generation;
     const active = this.options.activeMs ?? MIRROR_ACTIVE_MS;
     const idle = this.options.idleMs ?? MIRROR_IDLE_MS;
+    const slowMs = this.options.slowMs ?? MIRROR_SLOW_MS;
+    const maxBackoffMs = this.options.maxBackoffMs ?? MIRROR_MAX_BACKOFF_MS;
+    const urgent = this.urgentNext;
+    this.urgentNext = false;
     this.reading = true;
-    if (this.options.size && Date.now() - this.sizedAt >= (this.options.sizeMs ?? MIRROR_SIZE_MS)) {
-      this.sizedAt = Date.now();
-      const size = await this.options.size().catch(() => null);
-      if (this.closed || generation !== this.generation) return;
-      if (size && (this.announceSize || size.cols !== this.cols || size.rows !== this.rows)) {
-        this.announceSize = false;
-        this.cols = size.cols;
-        this.rows = size.rows;
-        try { this.options.onResize?.(size.cols, size.rows); } catch (error) { console.error(`pane mirror resize: ${error instanceof Error ? error.message : String(error)}`); }
-        this.sent = null;
-        this.screen = null;
+
+    const handle = this.scheduler.enqueue<MirrorReadStep>(async () => {
+      if (this.closed || this.suspended || this.paused || generation !== this.generation) {
+        return { skipped: true };
       }
-    }
-    try {
+      if (this.options.hasViewers && !this.options.hasViewers()) {
+        return { skipped: true, unwatched: true };
+      }
+      const started = Date.now();
+      if (this.options.size && Date.now() - this.sizedAt >= (this.options.sizeMs ?? MIRROR_SIZE_MS)) {
+        this.sizedAt = Date.now();
+        const size = await this.options.size().catch(() => null);
+        if (this.closed || generation !== this.generation) return { skipped: true };
+        if (size && (this.announceSize || size.cols !== this.cols || size.rows !== this.rows)) {
+          this.announceSize = false;
+          this.cols = size.cols;
+          this.rows = size.rows;
+          try { this.options.onResize?.(size.cols, size.rows); } catch (error) { console.error(`pane mirror resize: ${error instanceof Error ? error.message : String(error)}`); }
+          this.sent = null;
+          this.screen = null;
+        }
+      }
+      if (this.closed || this.suspended || this.paused || generation !== this.generation) {
+        return { skipped: true };
+      }
+      if (this.options.hasViewers && !this.options.hasViewers()) {
+        return { skipped: true, unwatched: true };
+      }
       const mark = this.options.mark();
       const read = await this.options.read();
+      return { skipped: false, read, mark, rpcMs: Math.max(0, Date.now() - started) };
+    }, { key: this.options.paneId, urgent });
+    this.pendingRead = handle;
+
+    let rpcMs = 0;
+    try {
+      const outcome = await handle.promise;
+      if (this.pendingRead === handle) this.pendingRead = null;
       if (this.closed || generation !== this.generation) return;
-      this.screen = read;
-      this.screenRead = mark;
+      if (outcome.cancelled) {
+        this.reading = false;
+        return;
+      }
+      if (outcome.value.skipped) {
+        this.reading = false;
+        if (outcome.value.unwatched && this.options.hasViewers && !this.options.hasViewers()) {
+          this.paused = true;
+          this.clearTimer();
+          return;
+        }
+        if (!this.closed && !this.suspended && !this.paused && (!this.options.hasViewers || this.options.hasViewers())) {
+          this.poked = false;
+          this.urgentNext = true;
+          this.delay = active;
+          this.scheduleTick(0);
+        }
+        return;
+      }
+      this.screen = outcome.value.read;
+      this.screenRead = outcome.value.mark;
       this.failures = 0;
+      rpcMs = outcome.value.rpcMs;
     } catch (error) {
+      if (this.pendingRead === handle) this.pendingRead = null;
       if (this.closed || generation !== this.generation) return;
       this.reading = false;
       const gone = error instanceof HerdrError && error.code !== "connect_failed" && error.code !== "timeout";
-      if (!this.options.retryRead?.() && (gone || ++this.failures >= MIRROR_FAILURES)) {
+      const failures = ++this.failures;
+      if (!this.options.retryRead?.() && (gone || failures >= MIRROR_FAILURES)) {
         this.closed = true;
+        this.clearTimer();
         this.finish();
         this.options.onExit(null);
         return;
       }
-      this.timer = setTimeout(() => void this.tick(), idle);
+      if (this.suspended || this.paused) return;
+      const backoff = Math.min(maxBackoffMs, Math.max(idle, idle * 2 ** Math.min(failures - 1, 4)));
+      this.scheduleTick(backoff);
       return;
     }
     this.reading = false;
-    if (this.closed) return;
+    if (this.closed || this.suspended || this.paused) return;
     const changed = this.flush();
-    this.delay = changed ? active : Math.min(idle, Math.ceil(this.delay * 1.5));
+    if (this.closed || this.suspended || this.paused) return;
+    const baseDelay = changed ? active : Math.min(idle, Math.ceil(this.delay * 1.5));
+    const slowFloor = rpcMs >= slowMs ? Math.min(maxBackoffMs, Math.ceil(rpcMs * 1.5)) : 0;
+    const queueFloor = this.scheduler.queued > 0 ? Math.min(maxBackoffMs, active * Math.min(8, this.scheduler.queued)) : 0;
+    this.delay = Math.max(baseDelay, slowFloor, queueFloor);
     if (changed) this.changedAt = Date.now();
     else if (this.screen === this.sent && Date.now() - this.changedAt >= (this.options.quietMs ?? MIRROR_QUIET_MS)) this.settle();
+    if (this.closed || this.suspended || this.paused) return;
     if (this.poked) {
       this.poked = false;
       this.delay = active;
       this.echoing = true;
-      this.timer = setTimeout(() => void this.tick(), this.options.echoMs ?? MIRROR_ECHO_MS);
+      this.urgentNext = true;
+      const echo = this.options.echoMs ?? MIRROR_ECHO_MS;
+      this.scheduleTick(slowFloor > 0 ? Math.min(maxBackoffMs, Math.max(echo, Math.ceil(rpcMs * 0.5))) : echo);
       return;
     }
-    this.timer = setTimeout(() => void this.tick(), this.delay);
+    this.scheduleTick(this.delay);
   }
 
   private flush(): boolean {
@@ -222,13 +525,16 @@ export class MirrorSession {
   }
 
   poke(): void {
-    if (this.closed || this.suspended) return;
-    if (this.reading) { this.poked = true; return; }
+    if (this.closed || this.suspended || this.paused) return;
+    this.urgentNext = true;
+    if (this.reading) {
+      if (!this.pendingRead?.promote()) this.poked = true;
+      return;
+    }
     if (this.echoing) return;
     this.echoing = true;
-    clearTimeout(this.timer);
     this.delay = this.options.activeMs ?? MIRROR_ACTIVE_MS;
-    this.timer = setTimeout(() => void this.tick(), this.options.echoMs ?? MIRROR_ECHO_MS);
+    this.scheduleTick(this.options.echoMs ?? MIRROR_ECHO_MS);
   }
 
   /** While a native controller owns the screen, neither read the pane nor resume an old read into its successor. */
@@ -236,13 +542,18 @@ export class MirrorSession {
     if (this.closed || this.suspended === suspended) return;
     this.suspended = suspended;
     this.generation++;
-    clearTimeout(this.timer);
+    this.clearTimer();
+    this.pendingRead?.cancel();
+    this.pendingRead = null;
     this.reading = this.poked = this.echoing = this.patched = false;
     this.sent = this.screen = null;
     if (!suspended) {
       this.announceSize = true;
       this.sizedAt = 0;
-      void this.tick();
+      if (!this.paused) {
+        this.urgentNext = true;
+        void this.tick();
+      }
     }
   }
 
@@ -257,19 +568,38 @@ export class MirrorSession {
   }
 
   pause(): void {
+    if (this.paused || this.closed) return;
     this.paused = true;
+    this.clearTimer();
+    this.echoing = false;
+    if (this.pendingRead?.cancelQueued()) {
+      this.pendingRead = null;
+      this.reading = false;
+      this.generation++;
+    }
   }
 
   resume(): void {
     if (!this.paused || this.closed) return;
+    if (this.options.hasViewers && !this.options.hasViewers()) return;
     this.paused = false;
-    this.flush();
+    const sent = this.flush();
+    if (this.closed || this.suspended || this.paused) return;
+    if (!this.reading && this.timer === undefined) {
+      this.delay = this.options.activeMs ?? MIRROR_ACTIVE_MS;
+      this.urgentNext = true;
+      void this.tick();
+    } else if (this.reading && !sent) {
+      this.poked = true;
+    }
   }
 
   kill(): void {
     if (this.closed) return;
     this.closed = true;
-    clearTimeout(this.timer);
+    this.clearTimer();
+    this.pendingRead?.cancel();
+    this.pendingRead = null;
     this.finish();
   }
 }
