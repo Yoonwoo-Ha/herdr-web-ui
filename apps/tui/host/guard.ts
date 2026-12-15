@@ -22,10 +22,14 @@ export type Held = "none" | "modes" | "modes+watch";
 /** The bytes that give back what is held, for the screen itself and for a process that does it once the screen died. */
 export const undoHeld = (held: Held): string => held === "none" ? "" : held === "modes" ? LEAVE : LEAVE_ALL;
 /**
- * Sent again after a resize and a focus-in, as some hosts drop them. The kitty flags are set on the
- * entry already pushed (`=1;1`), so the stack still holds one entry of ours.
+ * Sent again after a focus-in, as some hosts drop them. DECSET 1004 is left out: receiving `CSI I`
+ * already proves focus reporting is on, and terminals that reply to `CSI ? 1004 h` with the
+ * current focus state (Ghostty, foot) would emit `CSI I` again in a tight loop. The kitty flags
+ * are set on the entry already pushed (`=1;1`), so the stack still holds one entry of ours.
  */
-const MODES_AGAIN = "\x1b[?1004h\x1b[?2004h\x1b[?1002h\x1b[?1003h\x1b[?1006h\x1b[=1;1u";
+const FOCUS_MODES_AGAIN = "\x1b[?2004h\x1b[?1002h\x1b[?1003h\x1b[?1006h\x1b[=1;1u";
+/** Sent again after a resize, with DECSET 1004 as well in case the host dropped focus reporting. */
+const MODES_AGAIN = `\x1b[?1004h${FOCUS_MODES_AGAIN}`;
 const FOCUS_IN = Buffer.from("\x1b[I");
 const SIGNAL_NUMBERS = { SIGHUP: 1, SIGINT: 2, SIGTERM: 15 } as const;
 
@@ -163,13 +167,13 @@ export function guardedHost(port: TerminalPort): Host {
     resolve();
   };
 
-  const modesAgain = () => {
-    if (state === "entered" && !ending) send(encoder.encode(MODES_AGAIN));
+  const modesAgain = (modes: string) => {
+    if (state === "entered" && !ending) send(encoder.encode(modes));
   };
 
   const resized = () => {
     if (state !== "entered" || ending || suspended) return;
-    modesAgain();
+    modesAgain(MODES_AGAIN);
     const size = port.size();
     for (const listener of resizes) listener(size);
   };
@@ -182,14 +186,14 @@ export function guardedHost(port: TerminalPort): Host {
     return found;
   };
 
-  /** Input bytes, in order, to the listeners (after a focus-in, the modes again); a drain that runs waits DRAIN_WAIT_MS more. */
+  /** Input bytes, in order, to the listeners (after a focus-in, the non-focus modes again); a drain that runs waits DRAIN_WAIT_MS more. */
   const deliver = (input: Uint8Array) => {
     if (drainState) {
       drainState.cancel();
       drainState.cancel = port.timer(DRAIN_WAIT_MS, finishDrain);
     }
     if (input.length === 0) return;
-    if (sawFocusIn(input)) modesAgain();
+    if (sawFocusIn(input)) modesAgain(FOCUS_MODES_AGAIN);
     for (const listener of inputs) listener(input);
   };
 

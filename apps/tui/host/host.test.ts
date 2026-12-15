@@ -10,6 +10,7 @@ const ST = `${ESC}\\`;
 const ENTER = `${ESC}[?1049h${ESC}[?25l${ESC}[?1004h${ESC}[?2004h${ESC}[?1002h${ESC}[?1003h${ESC}[?1006h${ESC}[>1u`;
 const LEAVE = `${ESC}[<u${ESC}[?1006l${ESC}[?1003l${ESC}[?1002l${ESC}[?2004l${ESC}[?1004l${ESC}[?25h${ESC}[?1049l`;
 const AGAIN = `${ESC}[?1004h${ESC}[?2004h${ESC}[?1002h${ESC}[?1003h${ESC}[?1006h${ESC}[=1;1u`;
+const FOCUS_AGAIN = `${ESC}[?2004h${ESC}[?1002h${ESC}[?1003h${ESC}[?1006h${ESC}[=1;1u`;
 const PROBE = `${ESC}[?u${ESC}[?2026$p${ESC}]10;?${ST}${ESC}]11;?${ST}${ESC}]12;?${ST}${ESC}[16t${ESC}[c`;
 const ANSWER = `${ESC}[?1u${ESC}[?2026;2$y${ESC}]10;rgb:1111/2222/3333${ST}${ESC}]11;rgb:0000/0000/0000${ST}${ESC}]12;rgb:ffff/ffff/ffff${ST}${ESC}[6;18;9t${ESC}[?62;22c`;
 
@@ -373,15 +374,16 @@ describe("modes again after resize and focus-in", () => {
     expect(host.size()).toEqual({ cols: 100, rows: 30 });
   });
 
-  it("sends its own modes again when the host reports focus-in, and still hands the report on as input", () => {
+  it("sends its own non-focus modes again when the host reports focus-in, and still hands the report on as input", () => {
     const host = new HeadlessHost({ answer: ANSWER });
     const seen = inputs(host);
     host.enter();
     host.feed(`${ESC}[I`);
-    expect(host.output()).toBe(ENTER + AGAIN);
+    expect(host.output()).toBe(ENTER + FOCUS_AGAIN);
     expect(seen).toEqual([`${ESC}[I`]);
     host.feed(`x${ESC}[O`);
-    expect(count(host.output(), AGAIN)).toBe(1);
+    expect(count(host.output(), FOCUS_AGAIN)).toBe(1);
+    expect(count(host.output(), `${ESC}[?1004h`)).toBe(1);
   });
 
   it("finds a focus-in split across two reads", () => {
@@ -389,7 +391,29 @@ describe("modes again after resize and focus-in", () => {
     host.enter();
     host.feed(`${ESC}[`);
     host.feed("I");
-    expect(count(host.output(), AGAIN)).toBe(1);
+    expect(count(host.output(), FOCUS_AGAIN)).toBe(1);
+    expect(count(host.output(), `${ESC}[?1004h`)).toBe(1);
+  });
+
+  it("does not ping-pong CSI I / DECSET 1004h or starve drain when a focused terminal reports focus on 1004h", async () => {
+    const host = new HeadlessHost({ answer: ANSWER, reportFocusOnEnable: true });
+    const seen = inputs(host);
+    host.enter();
+    let drained = false;
+    void host.drain().then(() => { drained = true; });
+    host.advance(500);
+    await host.settled();
+    expect(drained).toBe(true);
+    expect(seen).toEqual([`${ESC}[I`]);
+    expect(count(host.output(), `${ESC}[?1004h`)).toBe(1);
+    expect(host.output()).toBe(ENTER + FOCUS_AGAIN);
+
+    host.resize(100, 30);
+    host.advance(500);
+    await host.settled();
+    expect(seen).toEqual([`${ESC}[I`, `${ESC}[I`]);
+    expect(count(host.output(), `${ESC}[?1004h`)).toBe(2);
+    expect(host.output()).toBe(ENTER + FOCUS_AGAIN + AGAIN + FOCUS_AGAIN);
   });
 
   it("sends nothing on a resize before enter or after leave", () => {

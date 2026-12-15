@@ -9,6 +9,8 @@ export interface HeadlessOptions {
   colorTerm?: string;
   /** what the host answers once the start probe is written (after the write returns); null: nothing */
   answer?: string | Uint8Array | null;
+  /** true: simulates focused terminals (Ghostty, foot) that emit CSI I immediately on every DECSET 1004h */
+  reportFocusOnEnable?: boolean;
 }
 
 /**
@@ -50,8 +52,12 @@ export class HeadlessHost implements Host {
         during?.();
         if (this.failure) throw Object.assign(new Error(`${this.failure}: write failed`), { code: this.failure });
         this.chunks.push(bytes.slice());
-        this.entries.push(`write ${new TextDecoder().decode(bytes)}`);
-        if (answer && new TextDecoder().decode(bytes).endsWith("\x1b[c")) queueMicrotask(() => this.feed(answer));
+        const decoded = new TextDecoder().decode(bytes);
+        this.entries.push(`write ${decoded}`);
+        if (answer && decoded.endsWith("\x1b[c")) queueMicrotask(() => this.feed(answer));
+        if (options.reportFocusOnEnable && decoded.includes("\x1b[?1004h")) {
+          this.timerList.push({ at: this.now + 1, fire: () => { this.feed("\x1b[I"); } });
+        }
       },
       size: () => this.current,
       startReading: (sink) => { this.sink = sink; },

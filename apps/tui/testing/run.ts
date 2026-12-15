@@ -106,6 +106,8 @@ export interface RunOptions {
   server?: OvisServer | undefined;
   /** makes each pane's emulator (the loop's `createEmulator`): the embedded engine unless set */
   createEmulator?: LoopOptions["createEmulator"] | undefined;
+  /** simulates focused terminals (Ghostty, foot) that emit CSI I immediately on every DECSET 1004h */
+  reportFocusOnEnable?: boolean;
 }
 
 export class Run {
@@ -141,7 +143,13 @@ export class Run {
     if (!options.core) fixture?.build(core);
     const folder = mkdtempSync(join(process.env["TMPDIR"] || tmpdir(), "run-"));
     const socket = join(folder, "hc.sock");
-    const host = new HeadlessHost({ cols: options.cols ?? 120, rows: options.rows ?? 40, colorTerm: options.colorTerm ?? "truecolor", answer: (options.answerFirst ?? "") + PROBE_ANSWER });
+    const host = new HeadlessHost({
+      cols: options.cols ?? 120,
+      rows: options.rows ?? 40,
+      colorTerm: options.colorTerm ?? "truecolor",
+      answer: (options.answerFirst ?? "") + PROBE_ANSWER,
+      ...(options.reportFocusOnEnable ? { reportFocusOnEnable: true } : {}),
+    });
     const run = new Run(core, host, new ManualClock(), folder, socket, options.views, { cwd: options.cwd, home: options.home, wall: options.wall, server: options.server, createEmulator: options.createEmulator });
     try {
       await run.listen();

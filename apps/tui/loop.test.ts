@@ -641,4 +641,18 @@ describe("the loop", () => {
       answer.resolve();
     }
   }, TEST_MS);
+
+  it("panes become live and accept input on focused terminals that emit CSI I on DECSET 1004h", async () => {
+    const run = await start({ fixture: demo, reportFocusOnEnable: true });
+    await run.live(500);
+    expect(run.loop.panes.views().filter((view) => !view.covered).every((view) => view.state.kind === "Live")).toBe(true);
+    await run.advance(1);
+    run.type("x");
+    await settled(run);
+    expect(run.loop.model().notices.map(({ code }) => code)).not.toContain("input_refused");
+    expect(received(run)["t1"]).toContain("78");
+    const writtenBeforeIdle = run.host.bytes().length;
+    await run.advance(500);
+    expect(run.host.bytes().length).toBe(writtenBeforeIdle);
+  }, TEST_MS);
 });
