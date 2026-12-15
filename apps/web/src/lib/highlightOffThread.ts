@@ -1,4 +1,6 @@
-import { highlightNow, linesFromRuns, plainLines, SYNC_HIGHLIGHT_LIMIT, type Lines, type Runs } from "./highlight.ts";
+import { LRUMap } from "lru_map";
+import { canHighlight, highlightRuns, linesFromRuns, plainLines, SYNC_HIGHLIGHT_LIMIT, type Lines, type Runs } from "./highlight.ts";
+import { SizedCache } from "./sizedCache.ts";
 import { createOffThreadQueue, type OffThreadJob, type WorkerLike } from "./offThread.ts";
 
 /**
@@ -7,42 +9,40 @@ import { createOffThreadQueue, type OffThreadJob, type WorkerLike } from "./offT
  */
 export const HIGHLIGHT_BUDGET_MS = 2_000;
 
-const CACHE_CHARACTERS = 4 * 1024 * 1024;
+const highlightCache = new LRUMap<string, Lines>(256);
 
-export class LinesCache {
-  private readonly entries = new Map<string, { lines: Lines | null; size: number }>();
-  private size = 0;
-
-  constructor(private readonly capacity: number) {}
-
-  get(source: string, language: string): Lines | null | undefined {
-    const key = `${language}\u0000${source}`;
-    const entry = this.entries.get(key);
-    if (entry === undefined) return undefined;
-    this.entries.delete(key);
-    this.entries.set(key, entry);
-    return entry.lines;
+function freezeLines(lines: Lines): Lines {
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    for (let j = 0; j < line.length; j++) Object.freeze(line[j]);
+    Object.freeze(line);
   }
-
-  set(source: string, language: string, lines: Lines | null): void {
-    if (source.length > this.capacity) return;
-    const key = `${language}\u0000${source}`;
-    const old = this.entries.get(key);
-    if (old !== undefined) {
-      this.entries.delete(key);
-      this.size -= old.size;
-    }
-    this.entries.set(key, { lines, size: source.length });
-    this.size += source.length;
-    for (const [oldest, entry] of this.entries) {
-      if (this.size <= this.capacity) break;
-      this.entries.delete(oldest);
-      this.size -= entry.size;
-    }
-  }
+  return Object.freeze(lines) as Lines;
 }
 
-const cache = new LinesCache(CACHE_CHARACTERS);
+/**
+ * `source` (normalized) highlighted at once, on the calling thread. Never throws: a highlighter
+ * error gives plain lines. Short blocks (`<= SYNC_HIGHLIGHT_LIMIT`) in registered languages are
+ * remembered in a bounded, deeply-frozen LRU cache so scrolling back through a chat list does not
+ * re-tokenize blocks that already ran.
+ */
+export function highlightNow(source: string, language: string): Lines {
+  const cacheable = source.length <= SYNC_HIGHLIGHT_LIMIT && canHighlight(language);
+  const key = cacheable ? `${language.length}:${language}:${source}` : "";
+  const hit = cacheable ? highlightCache.get(key) : undefined;
+  if (hit !== undefined) return hit;
+  let lines: Lines;
+  try {
+    lines = linesFromRuns(source, highlightRuns(source, language));
+  } catch {
+    lines = plainLines(source);
+  }
+  if (cacheable) highlightCache.set(key, freezeLines(lines));
+  return lines;
+}
+
+const workerCache = new SizedCache<Lines | null>(4 * 1024 * 1024);
+const workerKey = (source: string, language: string) => `${language}\u0000${source}`;
 
 const queue = createOffThreadQueue<{ source: string; language: string }, Runs>(
   () => new Worker(new URL("./highlight.worker.ts", import.meta.url), { type: "module" }) as WorkerLike,
@@ -60,7 +60,7 @@ export function highlightedFrom(source: string, lines: Lines | null): Highlighte
 
 export function highlightKnown(source: string, language: string): Highlighted | null {
   if (source.length <= SYNC_HIGHLIGHT_LIMIT) return { lines: highlightNow(source, language), tooLong: false };
-  const cached = cache.get(source, language);
+  const cached = workerCache.get(workerKey(source, language));
   return cached === undefined ? null : highlightedFrom(source, cached);
 }
 
@@ -74,7 +74,7 @@ export function highlightOffThread(source: string, language: string): OffThreadJ
     },
     promise: job.promise.then((runs) => {
       const lines = runs === null ? null : linesFromRuns(source, runs);
-      if (!dropped) cache.set(source, language, lines);
+      if (!dropped) workerCache.set(workerKey(source, language), lines, source.length);
       return lines;
     }),
   };

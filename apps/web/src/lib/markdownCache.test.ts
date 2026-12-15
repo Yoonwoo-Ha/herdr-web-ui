@@ -53,4 +53,18 @@ describe("markdownCache", () => {
     const html = parseCachedMarkdown(src, true, false);
     expect(plain).not.toBe(html);
   });
+
+  it("evicts by recency across modes and releases both budgets on clear", () => {
+    const entry = (i: number) => parseCachedMarkdown(String(i).padEnd(64_000, "x"), i % 2 === 0);
+    const first = entry(0), second = entry(1);
+    entry(2);
+    entry(3);
+    expect(entry(0)).toBe(first);
+    entry(4);
+    expect(markdownCacheStats()).toMatchObject({ entries: 4, chars: 256_000 });
+    expect(entry(0)).toBe(first);
+    expect(entry(1)).not.toBe(second);
+    clearMarkdownCache();
+    expect(markdownCacheStats()).toEqual({ entries: 0, chars: 0, nodes: 0 });
+  });
 });

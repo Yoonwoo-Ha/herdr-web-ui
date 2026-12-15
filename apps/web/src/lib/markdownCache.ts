@@ -1,6 +1,6 @@
+import { LRUMap } from "lru_map";
 import { parseMarkdown, type InlineNode, type MarkdownBlock } from "../../../../packages/protocol/markdown.ts";
 
-const MAX_ENTRIES = 128;
 const MAX_ENTRY_CHARS = 64_000;
 const MAX_TOTAL_CHARS = 256_000;
 const MAX_TOTAL_NODES = 40_000;
@@ -11,7 +11,7 @@ interface CacheEntry {
   readonly nodes: number;
 }
 
-const cache = new Map<string, CacheEntry>();
+const cache = new LRUMap<string, CacheEntry>(128);
 let totalChars = 0;
 let totalNodes = 0;
 
@@ -91,20 +91,13 @@ export function parseCachedMarkdown(source: string, html = false, visualizations
   if (source.length > MAX_ENTRY_CHARS) return parseMarkdown(source, 0, html, visualizations);
   const key = `${html ? 1 : 0}${visualizations ? 1 : 0}:${source}`;
   const hit = cache.get(key);
-  if (hit !== undefined) {
-    cache.delete(key);
-    cache.set(key, hit);
-    return hit.blocks;
-  }
+  if (hit !== undefined) return hit.blocks;
   const blocks = parseMarkdown(source, 0, html, visualizations);
   const nodes = freezeBlocks(blocks);
   const chars = source.length;
   if (nodes > MAX_TOTAL_NODES || chars > MAX_TOTAL_CHARS) return blocks;
-  while (cache.size >= MAX_ENTRIES || totalChars + chars > MAX_TOTAL_CHARS || totalNodes + nodes > MAX_TOTAL_NODES) {
-    const oldestKey = cache.keys().next().value;
-    if (oldestKey === undefined) break;
-    const oldest = cache.get(oldestKey)!;
-    cache.delete(oldestKey);
+  while (cache.size >= cache.limit || totalChars + chars > MAX_TOTAL_CHARS || totalNodes + nodes > MAX_TOTAL_NODES) {
+    const [, oldest] = cache.shift()!;
     totalChars -= oldest.chars;
     totalNodes -= oldest.nodes;
   }

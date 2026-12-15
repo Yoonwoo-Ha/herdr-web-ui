@@ -67,6 +67,7 @@
     "jsonc-parser": "3.3.1",
     "katex": "0.18.9",
     "lucide-react": "1.87.0",
+    "lru_map": "0.4.1",
     "markdown-it": "14.3.3",
     "mermaid": "12.4.1",
     "pdfjs-dist": "6.5.438",

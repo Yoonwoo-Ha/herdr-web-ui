@@ -3,6 +3,7 @@ import { createContext, Fragment, memo, useCallback, useContext, useEffect, useI
 import { BookOpen, Check, CircleDot, Copy, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, Globe, ImageOff, Info, Lightbulb, Maximize2, MessageSquareWarning, OctagonAlert, TriangleAlert, WrapText } from "lucide-react";
 
 import { foldCode, healStreamingMarkdown, mathNestsTooDeep, parseInline, parseMarkdown, type InlineNode, LIST_NUMBER_LIMIT, type ListBlock, type MarkdownBlock, tableCellBreaks } from "../../../../packages/protocol/markdown.ts";
+import { SizedCache } from "../lib/sizedCache.ts";
 import { parseCachedMarkdown } from "../lib/markdownCache.ts";
 import { splitStreamingMarkdownBlocks } from "../lib/markdownStreamBlocks.ts";
 import { CHAT_CODE_MORE_CLS } from "./chatClasses.ts";
@@ -73,31 +74,14 @@ function useKatex(): Katex | null {
   return katex;
 }
 
-const KATEX_CACHE_LIMIT = 512;
-const KATEX_CACHE_CHAR_BUDGET = 2_000_000;
-const katexCache = new Map<string, string>();
-let katexCacheChars = 0;
+const katexCache = new SizedCache<string>(2_000_000, 512);
 
 function renderCachedKatex(katex: Katex, tex: string, displayMode: boolean): string {
   const key = `${displayMode ? "D" : "I"}:${tex}`;
   const hit = katexCache.get(key);
-  if (hit !== undefined) {
-    katexCache.delete(key);
-    katexCache.set(key, hit);
-    return hit;
-  }
+  if (hit !== undefined) return hit;
   const html = katex.renderToString(tex, { displayMode, strict: "ignore" });
-  const chars = key.length + html.length;
-  if (chars > KATEX_CACHE_CHAR_BUDGET) return html;
-  while (katexCache.size >= KATEX_CACHE_LIMIT || katexCacheChars + chars > KATEX_CACHE_CHAR_BUDGET) {
-    const oldest = katexCache.entries().next();
-    if (oldest.done) break;
-    const [oldKey, oldHtml] = oldest.value;
-    katexCache.delete(oldKey);
-    katexCacheChars -= oldKey.length + oldHtml.length;
-  }
-  katexCache.set(key, html);
-  katexCacheChars += chars;
+  katexCache.set(key, html, key.length + html.length);
   return html;
 }
 

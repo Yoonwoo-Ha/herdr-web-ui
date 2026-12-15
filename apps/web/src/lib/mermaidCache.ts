@@ -1,15 +1,15 @@
+import { SizedCache } from "./sizedCache.ts";
+
 /**
  * Diagrams Mermaid drew, by theme and source, so one the chat list mounts again (scrolled back to)
  * is drawn at once at its own height instead of as code for as long as a new render takes. Kept
  * apart from lib/mermaid.ts, which loads Mermaid itself. Capped by count and by size: the diagram
  * drawn or shown longest ago goes first.
  */
-const MAX_DIAGRAMS = 64;
 const MAX_BYTES = 4 * 1024 * 1024;
 
-type Drawn = { svg: string; ids: RegExp | null; bytes: number };
-const drawn = new Map<string, Drawn>();
-let bytes = 0;
+type Drawn = { svg: string; ids: RegExp | null };
+const drawn = new SizedCache<Drawn>(MAX_BYTES, 64);
 let copies = 0;
 
 const keyOf = (source: string, dark: boolean): string => `${dark ? "dark" : "light"}\n${source}`;
@@ -32,11 +32,8 @@ function idNames(svg: string): RegExp | null {
  * Only tags and styles are renamed, never the text of a label.
  */
 export function drawnMermaid(source: string, dark: boolean): string | null {
-  const key = keyOf(source, dark);
-  const entry = drawn.get(key);
+  const entry = drawn.get(keyOf(source, dark));
   if (entry === undefined) return null;
-  drawn.delete(key);
-  drawn.set(key, entry);
   const { ids } = entry;
   if (ids === null) return entry.svg;
   const copy = ++copies;
@@ -49,16 +46,5 @@ export function keepMermaid(source: string, dark: boolean, svg: string): void {
   const key = keyOf(source, dark);
   const size = sizeOf(key, svg);
   if (size > MAX_BYTES) return;
-  const before = drawn.get(key);
-  if (before !== undefined) {
-    drawn.delete(key);
-    bytes -= before.bytes;
-  }
-  drawn.set(key, { svg, ids: idNames(svg), bytes: size });
-  bytes += size;
-  for (const [oldest, entry] of drawn) {
-    if (drawn.size <= MAX_DIAGRAMS && bytes <= MAX_BYTES) break;
-    drawn.delete(oldest);
-    bytes -= entry.bytes;
-  }
+  drawn.set(key, { svg, ids: idNames(svg) }, size);
 }

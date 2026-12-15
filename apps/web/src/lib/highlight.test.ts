@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
+import { highlightNow } from "./highlightOffThread.ts";
 import {
   extendLines,
-  highlightNow,
   highlightRuns,
   canHighlight,
   countLines,
@@ -195,6 +195,16 @@ describe("canHighlight", () => {
 });
 
 describe("highlightNow caching and language alias safety", () => {
+  it("keeps recently read blocks when a new one displaces the oldest", () => {
+    const read = (id: number) => highlightNow(`const example${id} = true;`, "ts");
+    const first = read(0), second = read(1);
+    for (let i = 2; i < 256; i++) read(i);
+    expect(read(0)).toBe(first);
+    read(256);
+    expect(read(0)).toBe(first);
+    expect(read(1)).not.toBe(second);
+  });
+
   it("does not collide keys across language and source containing NUL", () => {
     const a = highlightNow("left\u0000right", "js");
     const b = highlightNow("right", "js\u0000left");
