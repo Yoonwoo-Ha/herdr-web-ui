@@ -14,7 +14,7 @@ import { displayPaneTitle, statusDescription } from "./SidebarParts.tsx";
 import { StatusMark } from "./StatusMark.tsx";
 import { cn } from "./ui/cn.ts";
 
-const RAIL_ITEM_CLASS = "sidebar-rail-item group relative inline-flex items-center justify-center flex-none w-[var(--control-h)] h-[var(--control-h)] p-0 border-0 rounded-md bg-transparent text-text-dim cursor-pointer [&>svg]:w-[var(--icon-size-md)] [&>svg]:h-[var(--icon-size-md)] [&_.agent-mark]:inline-flex aria-[current=true]:bg-hover aria-[current=true]:text-text-strong focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-inset-offset)] hover:enabled:bg-hover hover:enabled:text-text-strong disabled:opacity-45 disabled:cursor-default";
+const RAIL_ITEM_CLASS = "sidebar-rail-item group relative inline-flex items-center justify-center flex-none w-[var(--control-h)] h-[var(--control-h)] p-0 border-0 rounded-md bg-transparent text-text-dim cursor-pointer [&>svg]:w-[var(--icon-size-md)] [&>svg]:h-[var(--icon-size-md)] [&_.agent-mark]:inline-flex aria-[current=true]:bg-[var(--side-selected)] aria-[current=true]:text-text-strong focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-inset-offset)] hover:enabled:bg-[var(--side-hover)] hover:enabled:text-text-strong disabled:opacity-45 disabled:cursor-default";
 
 const RAIL_STATUS_COLOR: Record<RailStatus, string> = {
   working: "text-status-working",

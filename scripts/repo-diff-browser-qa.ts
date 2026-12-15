@@ -368,7 +368,7 @@ async function scopesSettled(page: Page): Promise<void> {
   await page.waitForFunction(() => {
     const probe = document.createElement("span");
     document.body.append(probe);
-    probe.style.backgroundColor = "var(--bg-hover)";
+    probe.style.backgroundColor = "var(--segmented-chosen-bg)";
     const pressed = getComputedStyle(probe).backgroundColor;
     probe.remove();
     const pill = matchMedia("(pointer: coarse)").matches ? "::before" : null;

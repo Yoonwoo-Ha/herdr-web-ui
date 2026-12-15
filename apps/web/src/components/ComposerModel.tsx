@@ -558,7 +558,7 @@ function ModelMenu({ anchor, agent, state, trouble, refused, onChange, onClose, 
         aria-checked={checked}
         tabIndex={index === home(efforts, "effort") ? 0 : -1}
         className={cn(
-          "flex-[1_0_auto] px-[var(--space-2)] py-0 aria-checked:bg-hover aria-checked:text-text-strong aria-checked:[font-weight:var(--fw-selected)] aria-checked:[box-shadow:var(--segmented-chosen-shadow)] focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-inset-offset)] [@media(pointer:coarse)]:aria-checked:bg-transparent [@media(pointer:coarse)]:aria-checked:shadow-none [@media(pointer:coarse)]:aria-checked:before:bg-hover [@media(pointer:coarse)]:aria-checked:before:[box-shadow:var(--segmented-chosen-shadow)]",
+          "flex-[1_0_auto] px-[var(--space-2)] py-0 aria-checked:bg-[var(--segmented-pill-bg)] aria-checked:text-text-strong aria-checked:[font-weight:var(--fw-selected)] aria-checked:[box-shadow:var(--segmented-chosen-shadow)] focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-inset-offset)] [@media(pointer:coarse)]:aria-checked:bg-transparent [@media(pointer:coarse)]:aria-checked:shadow-none [@media(pointer:coarse)]:aria-checked:before:bg-[var(--segmented-pill-bg)] [@media(pointer:coarse)]:aria-checked:before:[box-shadow:var(--segmented-chosen-shadow)]",
           choice.default && "is-default",
         )}
         title={choice.default ? `${choice.label} · ${t("Default")}` : choice.label}

@@ -1,11 +1,5 @@
 /* Shared sidebar shell, MachineSidebar/MachineHeader/SetupProgressRow/SetupGuide rules,
    tree-line connectors, forced-colors selection bars, and cross-component selectors. */
-.sidebar-shell,
-.sidebar.inbox-column {
-  --side-hover: color-mix(in srgb, var(--bg-hover) 50%, var(--bg-nav));
-  --side-selected: var(--bg-hover);
-}
-
 .sidebar-shell {
   --side-gutter: var(--space-3);
   --side-box: var(--control-h);

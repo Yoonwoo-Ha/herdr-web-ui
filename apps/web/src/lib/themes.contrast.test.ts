@@ -81,6 +81,45 @@ describe("theme contrast", () => {
       expect(edgeDiff!, `--bubble-edge (${bubbleEdge}) vs --bg (${bg})`).toBeGreaterThanOrEqual(1.5);
     });
 
+    it(`${entry.id}/${entry.mode} separates the open tab from the chrome strip while keeping labels AA`, () => {
+      const colors = resolveEntry(blocks, entry.id, entry.mode).resolved;
+      const rootScope = css.slice(css.indexOf(":root {"), css.indexOf("\n}", css.indexOf(":root {")));
+      const lightScope = css.slice(css.indexOf('[data-theme="light"] {'), css.indexOf("\n}", css.indexOf('[data-theme="light"] {')));
+      const resolveColor = (token: string): string => {
+        const ref = /^var\((--[\w-]+)\)$/.exec(token);
+        if (ref?.[1]) return colors[ref[1]] ?? "";
+        if (/^#[0-9a-f]{3}$/i.test(token)) return `#${token[1]}${token[1]}${token[2]}${token[2]}${token[3]}${token[3]}`;
+        return token;
+      };
+      const evalRole = (role: string): string => {
+        const pattern = new RegExp(String.raw`${role}:\s*([^;]+);`);
+        const raw = (entry.mode === "light" ? pattern.exec(lightScope)?.[1] : undefined)?.trim()
+          ?? pattern.exec(rootScope)?.[1]?.trim() ?? "";
+        const ref = /^var\((--[\w-]+)\)$/.exec(raw);
+        if (ref?.[1] && !/^#[0-9a-f]{6}$/i.test(colors[ref[1]] ?? "")) return evalRole(ref[1]);
+        const mixed = /^color-mix\(in srgb,\s*([^,\s]+)\s*(\d+(?:\.\d+)?)%,\s*(.+?)\)$/.exec(raw);
+        if (mixed?.[1] && mixed[2] && mixed[3]) return hex(over(rgb(resolveColor(mixed[1])), rgb(resolveColor(mixed[3])), Number(mixed[2]) / 100));
+        return resolveColor(raw);
+      };
+      const strip = evalRole("--tab-strip-bg");
+      const openTab = evalRole("--tab-open-bg");
+
+      const sep = contrastRatio(openTab, strip);
+      expect(sep, `--tab-open-bg (${openTab}) vs --tab-strip-bg (${strip})`).not.toBeNull();
+      expect(sep!, `--tab-open-bg (${openTab}) vs --tab-strip-bg (${strip})`).toBeGreaterThanOrEqual(entry.mode === "light" ? 1.18 : 1.10);
+
+      for (const role of ["--text-strong", "--text", "--text-dim"] as const) {
+        const fg = colors[role] ?? "";
+        const ratio = contrastRatio(fg, openTab);
+        expect(ratio, `${role} (${fg}) on --tab-open-bg (${openTab})`).not.toBeNull();
+        expect(ratio!, `${role} (${fg}) on --tab-open-bg (${openTab})`).toBeGreaterThanOrEqual(TEXT_FLOOR);
+      }
+
+      const dimOnStrip = contrastRatio(colors["--text-dim"] ?? "", strip);
+      expect(dimOnStrip, `--text-dim on --tab-strip-bg (${strip})`).not.toBeNull();
+      expect(dimOnStrip!, `--text-dim on --tab-strip-bg (${strip})`).toBeGreaterThanOrEqual(TEXT_FLOOR);
+    });
+
     it(`${entry.id}/${entry.mode} keeps every chat Markdown style preset readable (WCAG AA)`, () => {
       const colors = resolveEntry(blocks, entry.id, entry.mode).resolved;
       const mix = (fg: string, bg: string, weight: number) => hex(over(rgb(fg), rgb(bg), weight));

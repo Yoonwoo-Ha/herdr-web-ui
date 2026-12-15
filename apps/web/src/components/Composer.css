@@ -125,7 +125,7 @@
     "attachments attachments attachments"
     "text text text"
     "left status right";
-  background: var(--bg-elevated);
+  background: var(--control-bg);
   border-radius: var(--radius-2xl);
 }
 
@@ -291,7 +291,7 @@ button.composer-context[aria-expanded="true"]::after {
 
   @media (prefers-contrast: more) {
     .terminal-stack.is-chat:not(.is-greeted) > .terminal-surface + .prompt-dock:empty + .composer:not(.has-notices) .composer-surface {
-      background: var(--bg-elevated);
+      background: var(--control-bg);
       border-color: var(--border-strong);
       -webkit-backdrop-filter: none;
       backdrop-filter: none;

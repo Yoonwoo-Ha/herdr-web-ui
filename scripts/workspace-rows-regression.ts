@@ -155,14 +155,16 @@ await withLiveBrowser({
         header: getComputedStyle(header).backgroundColor, strip: getComputedStyle(document.querySelector(".tab-strip")!).backgroundColor,
         tabRow: header.classList.contains("has-tab-row"),
         openTab: getComputedStyle(document.querySelector(".tab-strip-item.is-active")!).backgroundColor,
-        elevated: (() => { const probe = document.body.appendChild(document.createElement("div")); probe.style.background = "var(--bg-elevated)"; const color = getComputedStyle(probe).backgroundColor; probe.remove(); return color; })(),
+        tabOpenBg: (() => { const probe = document.body.appendChild(document.createElement("div")); probe.style.background = "var(--tab-open-bg)"; const color = getComputedStyle(probe).backgroundColor; probe.remove(); return color; })(),
+        stripBg: (() => { const probe = document.body.appendChild(document.createElement("div")); probe.style.background = "var(--tab-strip-bg)"; const color = getComputedStyle(probe).backgroundColor; probe.remove(); return color; })(),
         chat: document.querySelector(".chat-view") ? getComputedStyle(document.querySelector(".chat-view")!).backgroundColor : null,
       };
     });
     assert.equal(surfaces.columnChat, surfaces.headerChat, "the header and the pane column agree on the lens");
     assert.equal(surfaces.strip, surfaces.header, "the strip is the header's surface");
     if (surfaces.tabRow) {
-      assert.equal(surfaces.openTab, surfaces.elevated, "the open tab is a raised pill, whatever the lens");
+      assert.equal(surfaces.strip, surfaces.stripBg, "the tab strip sits on the tab strip surface");
+      assert.equal(surfaces.openTab, surfaces.tabOpenBg, "the open tab is a raised pill, whatever the lens");
       assert.notEqual(surfaces.openTab, surfaces.strip, "the open tab stands apart from the strip it sits on");
     } else if (surfaces.headerChat) assert.equal(surfaces.chat, surfaces.header, "which under the chat lens is the transcript's");
     await page.getByRole("tab", { name: "Tab 1", exact: true }).click({ button: "right" });

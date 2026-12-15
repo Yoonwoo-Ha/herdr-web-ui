@@ -705,7 +705,7 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
             : browserTabs
               ? "items-center gap-[var(--space-px-3)] flex-auto min-w-0 h-full min-h-[var(--control-h)] p-0 border-b-0 [--strip-bg:var(--strip-tint)] bg-[var(--strip-bg)]"
               : cn(
-                  "items-stretch gap-[var(--space-1)] min-h-[var(--control-h)] px-[var(--space-3)] [--strip-bg:var(--bg-panel)] [@media(min-width:769px)]:[--strip-bg:var(--term-bg)] [@media(min-width:769px)]:[.pane-column.is-chat_&,.pane-slot.is-chat_&]:[--strip-bg:var(--bg)] bg-[var(--strip-bg)] [:root[data-fold-cover][data-fold-rail]_.pane-column_&]:pl-[calc(var(--touch-target-header)+var(--space-2))]",
+                  "items-stretch gap-[var(--space-1)] min-h-[var(--control-h)] px-[var(--space-3)] [--strip-bg:var(--tab-strip-bg)] [@media(min-width:769px)]:[--strip-bg:var(--term-bg)] [@media(min-width:769px)]:[.pane-column.is-chat_&,.pane-slot.is-chat_&]:[--strip-bg:var(--bg)] bg-[var(--strip-bg)] [:root[data-fold-cover][data-fold-rail]_.pane-column_&]:pl-[calc(var(--touch-target-header)+var(--space-2))]",
                   end !== undefined ? "flex-[0_1_auto] min-w-0 border-b-0" : "flex-none border-b [border-bottom-width:var(--hairline)] border-border",
                 ),
         )}
@@ -741,17 +741,17 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
                   ? cn(
                       "items-center flex-none min-w-0 h-[var(--touch-target)] mb-0 bg-transparent border-0 rounded-sm",
                       active
-                        ? "is-active max-w-[min(7rem,100%)] before:content-[''] before:absolute before:inset-y-[var(--space-1-5)] before:inset-x-0 before:bg-elevated before:border-[length:var(--hairline)] before:border-solid before:border-border before:rounded-pill before:pointer-events-none"
+                        ? "is-active max-w-[min(7rem,100%)] before:content-[''] before:absolute before:inset-y-[var(--space-1-5)] before:inset-x-0 before:bg-[var(--tab-open-bg)] before:border-[length:var(--hairline)] before:border-solid before:border-[var(--tab-open-border)] before:shadow-[var(--tab-open-shadow)] before:rounded-pill before:pointer-events-none"
                         : "max-w-[6rem]",
                     )
                   : browserTabs
                     ? cn(
                         "items-center flex-[0_1_auto] min-w-[var(--tab-min-w)] max-w-[var(--tab-max-w)] h-[var(--tab-h)] mb-0 border-[length:var(--hairline)] border-solid rounded-sm [@media(pointer:coarse)]:h-[44px]",
                         active
-                          ? "is-active bg-[var(--tab-open-bg)] border-border shadow-none [@media(pointer:coarse)]:min-w-[160px] [@media(min-width:769px)]:[.pane-slot.is-inactive_&]:bg-transparent [@media(min-width:769px)]:[.pane-slot.is-inactive_&]:border-[var(--divider)]"
-                          : "border-transparent hover:bg-hover",
+                          ? "is-active bg-[var(--tab-open-bg)] border-[var(--tab-open-border)] shadow-[var(--tab-open-shadow)] [@media(pointer:coarse)]:min-w-[160px] [@media(min-width:769px)]:[.pane-slot.is-inactive_&]:bg-transparent [@media(min-width:769px)]:[.pane-slot.is-inactive_&]:border-[var(--divider)] [@media(min-width:769px)]:[.pane-slot.is-inactive_&]:shadow-none"
+                          : "border-transparent hover:bg-[var(--tab-hover-bg)]",
                       )
-                    : cn("items-stretch flex-none", active && "is-active bg-elevated"),
+                    : cn("items-stretch flex-none", active && "is-active bg-[var(--tab-open-bg)]"),
                 dropBefore && (phoneRow && active ? "is-drop-before" : DROP_BEFORE_CLS),
                 dropAfter && DROP_AFTER_CLS,
               )}
@@ -921,7 +921,7 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
           <button
             type="button"
             className={cn(
-              "tab-strip-add sticky right-0 inline-flex items-center justify-center self-center flex-none p-0 border-0 rounded-sm bg-[var(--strip-bg)] text-text-dim cursor-pointer [&_svg]:w-[var(--icon-size-md)] [&_svg]:h-[var(--icon-size-md)] hover:enabled:[background:linear-gradient(var(--bg-hover),var(--bg-hover))_var(--strip-bg)] hover:enabled:text-text-strong focus-visible:[background:linear-gradient(var(--bg-hover),var(--bg-hover))_var(--strip-bg)] focus-visible:text-text-strong focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-inset-offset)] disabled:opacity-55 disabled:cursor-default",
+              "tab-strip-add sticky right-0 inline-flex items-center justify-center self-center flex-none p-0 border-0 rounded-sm bg-[var(--strip-bg)] text-text-dim cursor-pointer [&_svg]:w-[var(--icon-size-md)] [&_svg]:h-[var(--icon-size-md)] hover:enabled:[background:linear-gradient(var(--tab-hover-bg),var(--tab-hover-bg))_var(--strip-bg)] hover:enabled:text-text-strong focus-visible:[background:linear-gradient(var(--tab-hover-bg),var(--tab-hover-bg))_var(--strip-bg)] focus-visible:text-text-strong focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-inset-offset)] disabled:opacity-55 disabled:cursor-default",
               browserTabs
                 ? "w-[calc(var(--control-h)-var(--space-2))] h-[calc(var(--control-h)-var(--space-2))] ml-[var(--space-1)] shadow-none"
                 : "w-[var(--bar-control-h)] h-[var(--bar-control-h)] shadow-[var(--space-3)_0_0_var(--strip-bg)]",
@@ -978,8 +978,8 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
             className={cn(
               "tab-strip-row relative flex flex-none min-w-0 bg-[var(--strip-bg)] border-b [border-bottom-width:var(--hairline)] border-border [.pane-slot.is-active_&]:border-b-border-strong",
               browserTabs
-                ? "browser-tabs [--strip-bg:var(--bg-panel)] [@media(min-width:769px)]:[--strip-tint:var(--bg-panel)] [@media(min-width:769px)]:[--tab-open-bg:var(--bg-elevated)] [@media(min-width:769px)]:[--strip-bg:var(--strip-tint)] [@media(min-width:769px)]:items-center [@media(min-width:769px)]:min-h-[calc(var(--tab-h)+var(--space-2))] [@media(min-width:769px)]:py-[var(--space-1)] [@media(min-width:769px)]:px-[var(--space-2)] [@media(min-width:769px)]:border-[var(--divider)]"
-                : "[--strip-bg:var(--bg-panel)] [@media(min-width:769px)]:[--strip-bg:var(--term-bg)] [@media(min-width:769px)]:[.pane-column.is-chat_&,.pane-slot.is-chat_&]:[--strip-bg:var(--bg)]",
+                ? "browser-tabs [--strip-bg:var(--tab-strip-bg)] [@media(min-width:769px)]:[--strip-tint:var(--tab-strip-bg)] [@media(min-width:769px)]:[--strip-bg:var(--strip-tint)] [@media(min-width:769px)]:items-center [@media(min-width:769px)]:min-h-[calc(var(--tab-h)+var(--space-2))] [@media(min-width:769px)]:py-[var(--space-1)] [@media(min-width:769px)]:px-[var(--space-2)] [@media(min-width:769px)]:border-[var(--divider)]"
+                : "[--strip-bg:var(--tab-strip-bg)] [@media(min-width:769px)]:[--strip-bg:var(--term-bg)] [@media(min-width:769px)]:[.pane-column.is-chat_&,.pane-slot.is-chat_&]:[--strip-bg:var(--bg)]",
             )}
           >
             {row}

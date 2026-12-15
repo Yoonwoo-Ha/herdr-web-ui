@@ -113,8 +113,8 @@ The glass and alias tokens are expressions over the palette above:
 | Glass bar | `--bar-bg` | `color-mix(in srgb, var(--bg-panel) 72%, transparent)` | same expression |
 | Glass card | `--card-glass` | `color-mix(in srgb, var(--bg-elevated) 80%, transparent)` | same expression |
 | Glass blur | `--glass-blur` | `saturate(180%) blur(20px)` | same |
-| Surface/canvas | `--surface-canvas` | `var(--bg)` | `var(--bg)` |
-| Surface/chrome | `--surface-chrome` | `color-mix(in srgb, var(--bg) 82%, #000)` | `var(--bg-elevated)` |
+| Surface/canvas | `--surface-canvas` | `var(--bg)` | `var(--surface-chrome)` |
+| Surface/chrome | `--surface-chrome` | `color-mix(in srgb, var(--bg) 82%, #000)` | `var(--bg-hover)` |
 | Surface/card | `--surface-card` | `var(--bg-panel)` | `var(--bg-panel)` |
 | Surface/raised | `--surface-raised` | `var(--bg-elevated)` | `var(--bg-panel)` |
 | Surface/overlay | `--surface-overlay` | `var(--bg-elevated)` | `var(--bg-input)` |
@@ -125,6 +125,21 @@ The glass and alias tokens are expressions over the palette above:
 | Pane card radius | `--pane-card-radius` | `var(--radius-md)` | same |
 | Chat bubble background | `--bubble-bg` | `color-mix(in srgb, var(--text) 8%, var(--bg))` | same expression |
 | Chat bubble border | `--bubble-edge` | `color-mix(in srgb, var(--text) 22%, var(--border))` | same expression |
+| Tab strip background | `--tab-strip-bg` | `var(--surface-chrome)` | same |
+| Active tab background | `--tab-open-bg` | `color-mix(in srgb, var(--text-strong) 8%, var(--bg))` | `color-mix(in srgb, var(--bg-panel) 20%, #fff)` |
+| Active tab border | `--tab-open-border` | `color-mix(in srgb, var(--text-strong) 16%, transparent)` | `color-mix(in srgb, var(--text-strong) 18%, transparent)` |
+| Active tab shadow | `--tab-open-shadow` | `none` | `0 1px 2px rgba(40, 32, 22, 0.08)` |
+| Tab hover background | `--tab-hover-bg` | `color-mix(in srgb, var(--text-strong) 7%, transparent)` | same expression |
+| Header tool pill background | `--header-tool-bg` | `var(--tab-strip-bg)` | `var(--tab-open-bg)` |
+| Header tool pill border | `--header-tool-border` | `var(--divider)` | `var(--tab-open-border)` |
+| Control background | `--control-bg` | `var(--bg-elevated)` | `var(--tab-open-bg)` |
+| Control border | `--control-border` | `var(--border)` | `var(--tab-open-border)` |
+| Control shadow | `--control-shadow` | `none` | `var(--tab-open-shadow)` |
+| Sidebar hover | `--side-hover` | `color-mix(in srgb, var(--bg-hover) 50%, var(--bg-nav))` | `color-mix(in srgb, var(--text-strong) 6%, transparent)` |
+| Sidebar selected | `--side-selected` | `var(--bg-hover)` | `var(--tab-open-bg)` |
+| Segmented track | `--segmented-track-bg` | `var(--bg-elevated)` | `var(--surface-chrome)` |
+| Segmented input track | `--segmented-track-input-bg` | `var(--bg-input)` | `var(--surface-chrome)` |
+| Segmented selected | `--segmented-chosen-bg` | `var(--bg-hover)` | `var(--tab-open-bg)` |
 | Border/input | `--border-input` | `color-mix(in srgb, var(--text-dim) 78%, var(--border-strong))` | same expression |
 | Border/contrast | `--border-contrast` | `var(--border-strong)` | `var(--border-strong)` |
 | Status/reconnecting | `--status-reconnecting` | `var(--notice)` | `var(--notice)` |

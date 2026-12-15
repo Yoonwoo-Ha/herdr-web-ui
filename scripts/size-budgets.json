@@ -1,8 +1,8 @@
 {
   "initialJs": {
-    "comment": "The web app's entry chunk and every chunk it imports statically, from dist/.vite/manifest.json after `bun --bun vite build apps/web --manifest` (scripts/size-budgets.ts web); gzip is node:zlib's default level, file by file. Measured 2026-12-15 after Waves 1A–3E + 2A-2 Tailwind v4 and @base-ui/react Dialog/Menu/Popover/Switch/Tabs/Tooltip migrations (~14.7k CSS LOC shifted into JSX Tailwind utilities): 3481533 raw, 1107145 gzip bytes. Each limit is that plus 5%, rounded up. The classic theme boot script is not in the manifest and not counted.",
-    "rawBytes": 3655610,
-    "gzipBytes": 1162503
+    "comment": "The web app's entry chunk and every chunk it imports statically, from dist/.vite/manifest.json after `bun --bun vite build apps/web --manifest` (scripts/size-budgets.ts web); gzip is node:zlib's default level, file by file. Measured 2026-12-15 after Waves 4A–4C Tailwind migrations, Gemini CLI chat support (#6786), and tab/light-surface contrast tokens: 3662967 raw, 1148872 gzip bytes. Each limit is that plus 5%, rounded up. The classic theme boot script is not in the manifest and not counted.",
+    "rawBytes": 3846116,
+    "gzipBytes": 1206316
   },
   "appAsar": {
     "comment": "apps/desktop/dist/linux-unpacked/resources/app.asar after `bun run dist` in apps/desktop (scripts/size-budgets.ts asar). Measured 2026-12-11 at 83a6842d6 on a pen-cc VM: 759754 bytes. The limit is that plus 5%, rounded up.",

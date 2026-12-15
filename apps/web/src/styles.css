@@ -278,6 +278,21 @@
   --pane-card-radius: var(--radius-md);
   --bubble-bg: color-mix(in srgb, var(--text) 8%, var(--bg));
   --bubble-edge: color-mix(in srgb, var(--text) 22%, var(--border));
+  --tab-strip-bg: var(--surface-chrome);
+  --tab-open-bg: color-mix(in srgb, var(--text-strong) 8%, var(--bg));
+  --tab-open-border: color-mix(in srgb, var(--text-strong) 16%, transparent);
+  --tab-open-shadow: none;
+  --tab-hover-bg: color-mix(in srgb, var(--text-strong) 7%, transparent);
+  --header-tool-bg: var(--tab-strip-bg);
+  --header-tool-border: var(--divider);
+  --control-bg: var(--bg-elevated);
+  --control-border: var(--border);
+  --control-shadow: none;
+  --side-hover: color-mix(in srgb, var(--bg-hover) 50%, var(--bg-nav));
+  --side-selected: var(--bg-hover);
+  --segmented-track-bg: var(--bg-elevated);
+  --segmented-track-input-bg: var(--bg-input);
+  --segmented-chosen-bg: var(--bg-hover);
 
   /* control edge, status & marker contrast roles >= 3:1 (G-028, G-074, G-148, G-194) */
   --border-input: color-mix(in srgb, var(--text-dim) 78%, var(--border-strong));
@@ -419,13 +434,27 @@
   --syntax-type: #155a72;
   --syntax-variable: #7a5418;
   --syntax-meta: #5d4791;
-  --surface-chrome: var(--bg-elevated);
+  --surface-canvas: var(--surface-chrome);
+  --surface-chrome: var(--bg-hover);
   --surface-card: var(--bg-panel);
   --surface-raised: var(--bg-panel);
   --surface-overlay: var(--bg-input);
   --bg-nav: var(--surface-chrome);
   --border-hairline: color-mix(in srgb, var(--text-strong) 11%, transparent);
   --border-hairline-active: color-mix(in srgb, var(--text-strong) 24%, transparent);
+  --tab-open-bg: color-mix(in srgb, var(--bg-panel) 20%, #fff);
+  --tab-open-border: color-mix(in srgb, var(--text-strong) 18%, transparent);
+  --tab-open-shadow: 0 1px 2px rgba(40, 32, 22, 0.08);
+  --header-tool-bg: var(--tab-open-bg);
+  --header-tool-border: var(--tab-open-border);
+  --control-bg: var(--tab-open-bg);
+  --control-border: var(--tab-open-border);
+  --control-shadow: var(--tab-open-shadow);
+  --side-hover: color-mix(in srgb, var(--text-strong) 6%, transparent);
+  --side-selected: var(--tab-open-bg);
+  --segmented-track-bg: var(--surface-chrome);
+  --segmented-track-input-bg: var(--surface-chrome);
+  --segmented-chosen-bg: var(--tab-open-bg);
   --switch-thumb-on: var(--accent);
   --switch-track-bg: color-mix(in srgb, var(--text) 6%, transparent);
   --shadow-menu: 0 8px 24px rgba(40, 32, 22, 0.08);
@@ -1945,10 +1974,9 @@ button {
 
 /* From 769px with one pane in view the workspace's tabs are the header's row (App.tsx). */
 .app-header.is-zoned.has-tab-row {
-  --strip-tint: var(--bg-panel);
-  --tab-open-bg: var(--bg-elevated);
-  --tool-pill-bg: var(--bg-panel);
-  --tool-pill-border: var(--divider);
+  --strip-tint: var(--tab-strip-bg);
+  --tool-pill-bg: var(--header-tool-bg);
+  --tool-pill-border: var(--header-tool-border);
   background: var(--strip-tint);
   border-bottom: var(--hairline) solid var(--divider);
 }
@@ -2080,7 +2108,7 @@ button {
 /* hover only where a pointer can hover: after a tap a touch screen keeps :hover on the button */
 @media (hover: hover) {
   .icon-button:hover:not(:disabled) {
-    background: var(--bg-hover);
+    background: var(--tab-hover-bg);
   }
 }
 
@@ -2098,8 +2126,9 @@ button {
   gap: var(--space-2);
   height: var(--control-h);
   padding: 0 var(--space-3);
-  background: var(--bg-elevated);
-  border: var(--hairline) solid var(--border);
+  background: var(--control-bg);
+  border: var(--hairline) solid var(--control-border);
+  box-shadow: var(--control-shadow);
   border-radius: var(--radius-md);
   color: var(--text-strong);
   font-size: var(--fs-sm);
@@ -2133,6 +2162,7 @@ button {
 .btn-primary {
   background: var(--primary);
   border-color: var(--primary);
+  box-shadow: none;
   color: var(--primary-text);
 }
 
@@ -2146,6 +2176,7 @@ button {
 .btn-danger {
   background: var(--danger-tint);
   border-color: var(--status-blocked);
+  box-shadow: none;
   color: var(--danger-text);
 }
 
@@ -2160,6 +2191,7 @@ button {
 .btn-ghost {
   background: transparent;
   border-color: transparent;
+  box-shadow: none;
   color: var(--text);
 }
 
@@ -2521,6 +2553,8 @@ button {
     --border: var(--border-strong);
     --border-input: var(--border-contrast);
     --bubble-edge: var(--border-contrast);
+    --tab-open-border: var(--border-contrast);
+    --control-border: var(--border-contrast);
   }
 }
 
