@@ -14,6 +14,7 @@ export const TERMINAL_ZH: Record<string, string> = {
   "Search moves the pane for every client.": "搜索会移动所有已连接客户端的窗格视图。",
   "This terminal could not be drawn. Reload the page to try again.": "无法绘制此终端。请刷新页面后重试。",
   "Waiting for terminal input…": "正在准备终端输入…",
+  "Holding keys until the terminal is ready…": "正在暂存按键，等待终端就绪…",
   "Paused while you use another window": "使用其他窗口时已暂停",
   "View only while you use another window · click to type": "使用其他窗口时仅查看 · 点击即可输入",
   "View only while you are not typing here · type or click to type": "未输入时仅查看 · 输入或点击即可输入",

@@ -123,6 +123,8 @@ export class SocketState {
   markProbeDone: () => void = () => {};
   /** the key clock's tick when this connection's link was last confirmed up; null while it is not (see markTyped) */
   linkUpAt: number | null = null;
+  /** increments on every link loss or recovery so unready-retain diagnostics reset even between readiness polls */
+  linkChanges = 0;
   /** the current network loss was noted (noteNetwork); the network coming back or the link confirmed opens the next */
   lossNoted = false;
   /**

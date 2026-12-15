@@ -19,6 +19,25 @@ describe("operator-local client diagnostic endpoint", () => {
     expect(JSON.parse(lines[0]!)).toEqual({ time: "1970-01-01T00:00:01.000Z", event: "client.connection_trace", client_reported: true, ...body() });
   });
 
+  it("accepts resume_held and resume_released events with wait duration, count and result", async () => {
+    const lines: string[] = [];
+    const log = new ClientConnectionLog((line) => lines.push(line), () => 2000);
+    const events = [
+      { seq: 1, at: 1000, connection: 1, kind: "resume_held", socket_state: 1, visibility: "visible", online: true, pending: 1 },
+      { seq: 2, at: 4400, connection: 1, kind: "resume_released", socket_state: 1, visibility: "visible", online: true, elapsed_ms: 3400, pending: 4, result: "ok" },
+    ];
+    expect((await log.handle(request(body({ events })), "peer")).status).toBe(204);
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0]!)).toEqual({
+      time: "1970-01-01T00:00:02.000Z",
+      event: "client.connection_trace",
+      client_reported: true,
+      client_id: "00000000-0000-4000-8000-000000000001",
+      target: "local",
+      events,
+    });
+  });
+
   it("refuses arbitrary strings, oversized batches and malformed metadata without echoing it", async () => {
     for (const value of [body({ client_id: "private-credential" }), body({ target: "private-host" }), body({ events: Array(17).fill(body().events[0]) }), body({ events: [{ ...body().events[0], kind: "private-message" }] }), body({ events: [{ ...body().events[0], visibility: ["visible"] }] }), body({ events: [{ ...body().events[0], socket_state: 9 }] }), body({ events: [{ ...body().events[0], elapsed_ms: -1 }] })]) {
       const lines: string[] = [];

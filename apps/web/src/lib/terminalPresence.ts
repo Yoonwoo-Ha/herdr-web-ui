@@ -103,7 +103,7 @@ export function createPresence(m: TerminalMount) {
     }
     if (!idleReleaseRef.current || embedded || mirrorOnly(pane) || fixedGridRef.current || observeRef.current
       || heldRef.current || stalledRef.current || endedRef.current || chatViewRef.current || followRef.current
-      || cachedRef.current || !shownRef.current || !presentedRef.current || !socket.canWatch() || findOpenRef.current
+      || cachedRef.current || !shownRef.current || !presentedRef.current || !socket.featuresListed() || !socket.canWatch() || findOpenRef.current
       || composingRef.current || compositionCommitPendingRef.current || secretRef.current !== null || terminalScreen(term).hasSelection()
       || queueWaits(pane)) {
       noteActivity();
@@ -220,6 +220,7 @@ export function createPresence(m: TerminalMount) {
     }
     cachedReleaseRef.current = false;
     m.viewDropped = false;
+    m.unreadyRetainStretch = null;
     setInputReady(false);
     setOutputReady(false);
     if (!observeRef.current && !chatViewRef.current && shownRef.current && !keyboardHolds(true)) {
@@ -293,6 +294,7 @@ export function createPresence(m: TerminalMount) {
       if (cachedRef.current && releasedRef.current) release();
       return;
     }
+    noteActivity();
     // the key, click or paste that takes an idle pane back is held with what follows it until the attach
     // takes input; offline, typing is held for review as before (nothing goes by itself after a disconnect)
     const resumeFor = m.idleReleased && releasedRef.current && socket.connected ? paneRef.current : null;

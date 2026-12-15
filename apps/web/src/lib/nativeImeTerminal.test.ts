@@ -302,6 +302,7 @@ describe("late Android native IME signals re-run the terminal resize path (#3328
       releaseAwayRef: ref(false),
       idleReleaseRef: ref(false),
       setIdleView: noop,
+      setResumeHeld: noop,
       releaseRef: ref(noop),
       releasedRef: ref(false),
       retireOutputRef: ref(noop),

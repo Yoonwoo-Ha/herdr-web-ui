@@ -9,8 +9,10 @@ import { openPage, type Page } from "../lib/page.fixture.ts";
 import { SettingsProvider, TERMINAL_DOUBLE_TAP_PASTE_STORAGE_KEY } from "../lib/settings.ts";
 import type { TerminalPeek } from "../lib/terminalPeek.ts";
 import { getTransport, setTransport } from "../lib/transport.ts";
+import { EMPTY_DRAFT } from "../lib/draft.ts";
 import { PaneFindContext } from "./PaneCanvas.tsx";
 import { PaneTerminal, type PaneTerminalProps } from "./PaneTerminal.tsx";
+import { PaneTerminalBanners, type PaneTerminalBannersProps } from "./PaneTerminalBanners.tsx";
 
 // A socket that never opens: these tests pin what PaneTerminal draws and wires before a connection.
 class IdleSocket extends SocketListeners {
@@ -248,5 +250,37 @@ describe("PaneTerminal parts (characterisation)", () => {
     expect(second.defaultPrevented).toBe(true);
     // the paste ran: with no connection, nothing reaches the pane and a banner says why
     expect(text(".terminal-banner").some((words) => /clipboard|Not pasted/.test(words))).toBe(true);
+  });
+
+  it("announces held resume keys politely and preserves the generic waiting banner when no keys are held", async () => {
+    const rafQueue: FrameRequestCallback[] = [];
+    const raf = (cb: FrameRequestCallback) => { rafQueue.push(cb); return rafQueue.length; };
+    Object.defineProperty(page.window, "requestAnimationFrame", { configurable: true, value: raf });
+    Object.defineProperty(globalThis, "requestAnimationFrame", { configurable: true, value: raf });
+    const base: PaneTerminalBannersProps = {
+      paneId: "p1", chatView: false, presented: true, shown: true, noticesDocked: false,
+      held: false, observing: false, viewOnly: false, canTakeOver: false, onOpenHere: () => {},
+      unsupported: false, outputError: null, reattachRef: { current: () => {} },
+      inputError: null, setInputError: () => {}, connected: true, connectedBefore: true,
+      connectionShown: true, inputReady: false, ended: false, released: false,
+      watching: false, idleView: false, resumeHeld: false, draft: EMPTY_DRAFT,
+      sendDraft: () => {}, discardDraft: () => {}, secretActive: false,
+      peek: null, autoPeek: null, clipboardNote: null, selectionRow: null,
+    };
+    await draw(<PaneTerminalBanners {...base} />);
+    await act(async () => { for (const cb of rafQueue.splice(0)) cb(0); });
+    expect(text(".terminal-banner")).toEqual(["Waiting for terminal input…"]);
+
+    await draw(<PaneTerminalBanners {...base} resumeHeld />);
+    expect(text(".terminal-banner")).toEqual(["Holding keys until the terminal is ready…"]);
+    expect(page.one('.terminal-banner [role="status"]').getAttribute("aria-live")).toBe("polite");
+
+    // Also visible during a provisional relay resume when inputReady is still true.
+    await draw(<PaneTerminalBanners {...base} inputReady resumeHeld />);
+    expect(text(".terminal-banner")).toEqual(["Holding keys until the terminal is ready…"]);
+
+    // Clears immediately once keys flush.
+    await draw(<PaneTerminalBanners {...base} inputReady resumeHeld={false} />);
+    expect(text(".terminal-banner")).toEqual([]);
   });
 });

@@ -14,6 +14,7 @@ export const TERMINAL_KO: Record<string, string> = {
   "Search moves the pane for every client.": "검색하면 연결된 모든 클라이언트의 패널 화면이 이동합니다.",
   "This terminal could not be drawn. Reload the page to try again.": "이 터미널을 그릴 수 없습니다. 페이지를 새로 고쳐 다시 시도하세요.",
   "Waiting for terminal input…": "터미널 입력 준비 중…",
+  "Holding keys until the terminal is ready…": "터미널이 준비될 때까지 입력을 보관하는 중…",
   "Paused while you use another window": "다른 창을 쓰는 동안 일시 정지됨",
   "View only while you use another window · click to type": "다른 창을 쓰는 동안 보기 전용 · 클릭하면 입력",
   "View only while you are not typing here · type or click to type": "입력하지 않는 동안 보기 전용 · 입력하거나 클릭하면 입력",

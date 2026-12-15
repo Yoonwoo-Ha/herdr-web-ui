@@ -351,6 +351,7 @@ export function terminalMountHarness() {
       releaseAwayRef: ref(false),
       idleReleaseRef: ref(false),
       setIdleView: noop,
+      setResumeHeld: noop,
       releaseRef: ref(noop),
       releasedRef: ref(false),
       retireOutputRef: ref(noop),

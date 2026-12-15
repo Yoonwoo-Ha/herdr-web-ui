@@ -29,7 +29,7 @@ import { visibleTerminalInputBounds } from "./terminalViewport.ts";
 import type { PaneSubmitRetention } from "./paneSubmitRetention.ts";
 import type { ShortcutOverrides } from "./shortcutBindings.ts";
 import { takeTypeAhead, type CaughtKey } from "./typeAhead.ts";
-import { RESIZE_SETTLE_MS, IDLE_RELEASE_MS, inUse, keepsCoreGrid as keptCoreGrid, connectedSockets, setTerminalTimeout } from "./paneTerminalShared.ts";
+import { RESIZE_SETTLE_MS, IDLE_RELEASE_MS, RESUME_HOLD_HINT_MS, inUse, keepsCoreGrid as keptCoreGrid, connectedSockets, setTerminalTimeout } from "./paneTerminalShared.ts";
 import { isLayoutResizing, onLayoutResizing } from "./resizeHold.ts";
 import { herdrUiKnown, loadHerdrUi } from "./herdrUi.ts";
 import { GhosttyTerminal, type GhosttyFit } from "./ghostty/terminal.ts";
@@ -132,6 +132,7 @@ export interface TerminalMountDeps {
   releaseAwayRef: RefObject<boolean>;
   idleReleaseRef: RefObject<boolean>;
   setIdleView: (next: boolean) => void;
+  setResumeHeld: (held: boolean) => void;
   releaseRef: RefObject<() => void>;
   releasedRef: RefObject<boolean>;
   retireOutputRef: RefObject<() => void>;
@@ -199,7 +200,7 @@ export interface TerminalMountDeps {
 
 
 export function useTerminalMount(deps: TerminalMountDeps): void {
-  const { setTerminalHistory, scrollbackBytesRef, predictiveEchoRef, typeAheadRef, activeRef, baseFontRef, chatViewRef, clipboardTimerRef, coarseRef, commitPendingText, draftHeldForRef, findOpenRef, fitRef, fittedRef, fixedGridRef, followCursorRef, followRef, frameGateRef, heldRef, hostRef, keyboardHoldsRef, lineScroll, machineId, machineSessions, mirroredRef, mirrorWrapRef, observeRef, openFileRef, openWebRef, reuseExternalLinkTabRef, colors, paneRef, pendingEpochRef, pendingScopeRef, presentedRef, reassertIfStaleRef, secretRef, secretNowRef, sessionRef, setConnected, setConnectedBefore, setConversationPushes, setInputError, setInputReady, setTerminal, sharedGridRef, shownRef, sizesPty, socketRef, syncNativeScrollRef, tRef, termRef, terminalFontFamily = "", terminalFontSize, wheelStateRef } = deps;
+  const { setTerminalHistory, scrollbackBytesRef, predictiveEchoRef, typeAheadRef, activeRef, baseFontRef, chatViewRef, clipboardTimerRef, coarseRef, commitPendingText, draftHeldForRef, findOpenRef, fitRef, fittedRef, fixedGridRef, followCursorRef, followRef, frameGateRef, heldRef, hostRef, keyboardHoldsRef, lineScroll, machineId, machineSessions, mirroredRef, mirrorWrapRef, observeRef, openFileRef, openWebRef, reuseExternalLinkTabRef, colors, paneRef, pendingEpochRef, pendingScopeRef, presentedRef, reassertIfStaleRef, secretRef, secretNowRef, sessionRef, setConnected, setConnectedBefore, setConversationPushes, setInputError, setInputReady, setResumeHeld, setTerminal, sharedGridRef, shownRef, sizesPty, socketRef, syncNativeScrollRef, tRef, termRef, terminalFontFamily = "", terminalFontSize, wheelStateRef } = deps;
 
     // Where this terminal is: its pane, and whether it is active, presented, shown and not the chat view.
     // Counted on every commit that changes it: an explicit copy still waiting for herdr's text is
@@ -344,7 +345,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         outputGeneration: 0, outputOwner: 0, arrowModeEpoch: 0, arrowModeWitness: null, touchWheelDispatching: false,
         recovery: createOutputRecovery(() => invalidateArrowModes()), deferredAttach: false,
         viewBuffer: null, viewBytes: 0, viewDropped: false, inputWasReady: false, promptUnknownFor: null,
-        lastActivity: 0, idleTimer: null, idleReleased: false, unreadWatched: null,
+        lastActivity: 0, idleTimer: null, idleReleased: false, drainingWaitList: false, unreadyRetainStretch: null, unreadWatched: null,
         typedChord: null, composedChord: null, hangulUnderModifier: false, beganMark: null, pinch: null, pinchWatchPending: false,
         outputFramesReceived: 0, ownInputs: 0, foreignGrids: 0,
         syncInputViewport: () => syncInputViewport(),
@@ -605,11 +606,25 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         current: () => { promptReads.now(); return paneRef.current; },
         secretNow: (pane) => { promptReads.now(); return secretRef.current !== null || watchedPrompt(pane); },
         draftHeld: (pane) => draftHeldForRef.current === pane,
-        send: (pane, typed) => m.sendTyped(pane, typed),
-        retain: (pane, typed, secretNow) => m.retainTyped(pane, typed, secretNow),
+        send: (pane, typed) => {
+          m.drainingWaitList = true;
+          try { return m.sendTyped(pane, typed); } finally { m.drainingWaitList = false; }
+        },
+        retain: (pane, typed, secretNow) => {
+          m.drainingWaitList = true;
+          try { m.retainTyped(pane, typed, secretNow); } finally { m.drainingWaitList = false; }
+        },
         gateOpen: (pane) => socket.canInput(pane),
         now: () => performance.now(),
         setTimer: (run, ms) => { const timer = window.setTimeout(run, ms); return () => window.clearTimeout(timer); },
+        isUserInput: (typed) => typed.automatic !== true,
+        onHoldStart: (count) => socket.recordResumeHold("resume_held", { pending: count }),
+        onHoldEnd: ({ count, waitedMs, result }) => socket.recordResumeHold(
+          "resume_released",
+          { elapsed_ms: waitedMs, pending: count, result },
+          result === "refused" || waitedMs >= RESUME_HOLD_HINT_MS,
+        ),
+        onHoldHint: (visible) => { if (!m.disposed) setResumeHeld(visible); },
       });
       const failResume = (): void => waitList.fail();
       const flushResume = (): void => waitList.flush();
@@ -675,6 +690,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
           m.lastActivity = performance.now();
           armIdle();
         }
+        if (ready) m.unreadyRetainStretch = null;
         // input no longer taken: what was typed before goes unanswered (no key leaves while it is not taken)
         if (!ready && m.inputWasReady) term.dropPredictions();
         m.inputWasReady = ready;

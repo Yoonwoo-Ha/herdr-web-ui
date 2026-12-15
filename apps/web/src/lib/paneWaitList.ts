@@ -11,14 +11,29 @@
  * A key typed at a masked prompt never waits: the caller sends it or refuses it at once.
  */
 import { releaseQueuedKeys } from "../../../../packages/mux/relay-resume.ts";
-import { RESUME_INPUT_WAIT_MS } from "./paneTerminalShared.ts";
+import { RESUME_HOLD_HINT_MS, RESUME_INPUT_WAIT_MS } from "./paneTerminalShared.ts";
 import { sendInOrder } from "./sendInOrder.ts";
 import type { ResumeNotice } from "./transport.ts";
 
 /** The attempt a list waits for: its generation and its deadline on the resume session's clock, which `now` reads. */
 interface AwaitedProof { readonly attempt: number; readonly deadline: number; readonly now: () => number }
 
-interface Waiting<T> { readonly pane: string; readonly items: T[]; readonly since: number; readonly proof?: AwaitedProof }
+interface Waiting<T> {
+  readonly pane: string;
+  readonly items: T[];
+  readonly since: number;
+  /** Explicit timestamp of previously captured type-ahead input; null for an empty list started before typing. */
+  readonly capturedSince: number | null;
+  readonly proof?: AwaitedProof;
+  userCount: number;
+  heldSince: number | null;
+}
+
+export interface HoldOutcome {
+  readonly count: number;
+  readonly waitedMs: number;
+  readonly result: "ok" | "refused";
+}
 
 export interface WaitListPane<T> {
   current(): string | null;
@@ -31,11 +46,21 @@ export interface WaitListPane<T> {
   gateOpen(pane: string): boolean;
   now(): number;
   setTimer(run: () => void, ms: number): () => void;
+  /** Whether `typed` came from the user (false for terminal query/focus replies, which must not trigger holding UX or trace). */
+  isUserInput?: (typed: T) => boolean;
+  /** Called once when the first user input item enters the wait list. */
+  onHoldStart?: (count: number) => void;
+  /** Called when a wait list that held user input finishes (flushed, refused, timed out, or dropped). */
+  onHoldEnd?: (outcome: HoldOutcome) => void;
+  /** Called with true once user input has waited past RESUME_HOLD_HINT_MS, and with false as soon as the hold ends. */
+  onHoldHint?: (visible: boolean) => void;
 }
 
 export class PaneWaitList<T> {
   private waiting: Waiting<T> | null = null;
   private cancelTimer: (() => void) | null = null;
+  private cancelHintTimer: (() => void) | null = null;
+  private hintVisible = false;
 
   constructor(private readonly host: WaitListPane<T>) {}
 
@@ -45,16 +70,65 @@ export class PaneWaitList<T> {
   push(typed: T, secret: boolean): boolean {
     if (this.waiting === null || secret) return false;
     this.waiting.items.push(typed);
+    if (this.host.isUserInput?.(typed) ?? true) {
+      this.waiting.userCount += 1;
+      if (this.waiting.userCount === 1) {
+        const now = this.host.now();
+        this.waiting.heldSince = this.waiting.capturedSince ?? now;
+        this.host.onHoldStart?.(1);
+        if (this.host.onHoldHint) {
+          const remaining = RESUME_HOLD_HINT_MS - (now - this.waiting.heldSince);
+          if (remaining <= 0) {
+            this.hintVisible = true;
+            this.host.onHoldHint(true);
+          } else {
+            const current = this.waiting;
+            this.cancelHintTimer = this.host.setTimer(() => {
+              this.cancelHintTimer = null;
+              if (this.waiting !== current || this.hintVisible) return;
+              this.hintVisible = true;
+              this.host.onHoldHint?.(true);
+            }, remaining);
+          }
+        }
+      }
+    }
     return true;
   }
 
-  /** Ends the list; what waited for the pane on screen now, else null (another pane's keys go nowhere). */
-  take(): Waiting<T> | null {
+  private clearHint(): void {
+    this.cancelHintTimer?.();
+    this.cancelHintTimer = null;
+    if (this.hintVisible) {
+      this.hintVisible = false;
+      this.host.onHoldHint?.(false);
+    }
+  }
+
+  private finishHold(waiting: Waiting<T>, result: "ok" | "refused"): void {
+    if (waiting.userCount === 0 || waiting.heldSince === null) return;
+    const waitedMs = Math.max(0, Math.round(this.host.now() - waiting.heldSince));
+    this.host.onHoldEnd?.({ count: waiting.userCount, waitedMs, result });
+  }
+
+  private takeRaw(): Waiting<T> | null {
     const waiting = this.waiting;
     this.waiting = null;
     this.cancelTimer?.();
     this.cancelTimer = null;
-    return waiting !== null && waiting.pane === this.host.current() ? waiting : null;
+    this.clearHint();
+    return waiting;
+  }
+
+  /** Ends the list; what waited for the pane on screen now, else null (another pane's keys go nowhere). */
+  take(): Waiting<T> | null {
+    const waiting = this.takeRaw();
+    if (waiting === null) return null;
+    if (waiting.pane !== this.host.current()) {
+      this.finishHold(waiting, "refused");
+      return null;
+    }
+    return waiting;
   }
 
   /** Ends the list as typing offline ends: its keys go to the held draft, in order. */
@@ -63,6 +137,7 @@ export class PaneWaitList<T> {
     if (waiting === null) return;
     const secret = this.host.secretNow(waiting.pane);
     for (const typed of waiting.items) this.host.retain(waiting.pane, typed, secret);
+    this.finishHold(waiting, "refused");
   }
 
   /** The new attach takes input: an idle pane's keys go, unless they waited too long. A resume's list waits for its proof. */
@@ -75,10 +150,20 @@ export class PaneWaitList<T> {
   }
 
   /** Starts a list for `pane`, ending one that waits already, with one timer: its own limit, or the attempt's deadline when earlier. */
-  start(pane: string, since = this.host.now(), proof?: AwaitedProof): void {
+  start(pane: string, since?: number, proof?: AwaitedProof): void {
     this.fail();
-    this.waiting = { pane, items: [], since, ...proof ? { proof } : {} };
-    const limit = RESUME_INPUT_WAIT_MS - (this.host.now() - since);
+    const now = this.host.now();
+    const startedAt = since ?? now;
+    this.waiting = {
+      pane,
+      items: [],
+      since: startedAt,
+      capturedSince: since ?? null,
+      userCount: 0,
+      heldSince: null,
+      ...proof ? { proof } : {},
+    };
+    const limit = RESUME_INPUT_WAIT_MS - (now - startedAt);
     this.cancelTimer = this.host.setTimer(() => { this.cancelTimer = null; this.fail(); },
       Math.max(0, proof ? Math.min(limit, proof.deadline - proof.now()) : limit));
   }
@@ -88,7 +173,7 @@ export class PaneWaitList<T> {
     const pane = this.host.current();
     if (notice.state === "provisional") {
       // a pane with a held draft does not wait: its draft takes every later key
-      if (pane !== null && !this.host.draftHeld(pane)) this.start(pane, this.host.now(), notice);
+      if (pane !== null && !this.host.draftHeld(pane)) this.start(pane, undefined, notice);
       return;
     }
     if (this.waiting?.proof?.attempt !== notice.attempt) return;
@@ -103,13 +188,26 @@ export class PaneWaitList<T> {
   }
 
   dispose(): void {
-    this.cancelTimer?.();
-    this.cancelTimer = null;
-    this.waiting = null;
+    const waiting = this.takeRaw();
+    if (waiting !== null) this.finishHold(waiting, "refused");
   }
 
   private send(waiting: Waiting<T>, held: boolean): void {
     const secret = this.host.secretNow(waiting.pane);
-    sendInOrder(waiting.items, held, (typed) => this.host.send(waiting.pane, typed), (typed) => this.host.retain(waiting.pane, typed, secret));
+    let refused = held;
+    sendInOrder(
+      waiting.items,
+      held,
+      (typed) => {
+        const sent = this.host.send(waiting.pane, typed);
+        if (!sent && (this.host.isUserInput?.(typed) ?? true)) refused = true;
+        return sent;
+      },
+      (typed) => {
+        if (this.host.isUserInput?.(typed) ?? true) refused = true;
+        this.host.retain(waiting.pane, typed, secret);
+      },
+    );
+    this.finishHold(waiting, refused ? "refused" : "ok");
   }
 }

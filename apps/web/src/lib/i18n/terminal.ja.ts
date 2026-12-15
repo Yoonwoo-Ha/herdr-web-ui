@@ -14,6 +14,7 @@ export const TERMINAL_JA: Record<string, string> = {
   "Search moves the pane for every client.": "検索すると接続中の全クライアントのペイン画面が移動します。",
   "This terminal could not be drawn. Reload the page to try again.": "このターミナルを描画できませんでした。ページを再読み込みしてもう一度お試しください。",
   "Waiting for terminal input…": "端末の入力準備中…",
+  "Holding keys until the terminal is ready…": "端末の準備ができるまで入力を保持しています…",
   "Paused while you use another window": "別のウィンドウを使っている間は一時停止中",
   "View only while you use another window · click to type": "別のウィンドウを使っている間は表示のみ · クリックで入力",
   "View only while you are not typing here · type or click to type": "入力していない間は表示のみ · 入力かクリックで入力",

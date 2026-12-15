@@ -6,10 +6,13 @@ import { applyToDraft, EMPTY_DRAFT, type InputDraft } from "./draft.ts";
 import { TERMINAL_FAILED_EVENT } from "./ghostty/terminal.ts";
 import * as herdrUi from "./herdrUi.ts";
 import { NO_STICKY_MODIFIERS, terminalChord } from "./keys.ts";
+import { MachineSessionRegistry } from "./machineSession.ts";
+import { IDLE_RELEASE_MS, RESUME_HOLD_HINT_MS } from "./paneTerminalShared.ts";
 import { TOUCH_STROKE_CLAIMED } from "./touchClaim.ts";
 import { terminalScreen } from "./terminalScreen.ts";
 import { dispatchTouch, FakeSocket, PANE, terminalMountHarness } from "./useTerminalMount.fixture.ts";
 import type { TerminalPasteReview, TerminalSelectionOffer } from "./useTerminalMount.ts";
+import { HerdrSocket } from "./ws.ts";
 
 type Listener = [target: string, type: string, name: string, capture: boolean];
 
@@ -590,6 +593,231 @@ describe("useTerminalMount input controllers", () => {
       const pasted = sentFrame(ws, (frame) => frame.type === "input");
       expect(deps.gridPasteRef.current("pasted text")).toBe(true);
       expect((await pasted).text).toBe("pasted text");
+    });
+
+    it("records resume_held and resume_released and shows the holding hint only past the grace delay on idle take-back", async () => {
+      let now = 10_000;
+      const timers = new Map<number, { at: number; run: () => void }>();
+      let nextId = 1;
+      const window = page().window;
+      const realSetTimeout = window.setTimeout.bind(window);
+      const realClearTimeout = window.clearTimeout.bind(window);
+      spies.push(spyOn(performance, "now").mockImplementation(() => now));
+      spies.push(spyOn(window, "setTimeout").mockImplementation(((run: () => void, ms?: number) => {
+        if (ms === IDLE_RELEASE_MS || ms === RESUME_HOLD_HINT_MS || ms === 5_000) {
+          const id = -nextId++;
+          timers.set(id, { at: now + ms, run });
+          return id;
+        }
+        return realSetTimeout(run, ms);
+      }) as typeof window.setTimeout));
+      spies.push(spyOn(window, "clearTimeout").mockImplementation(((id: Parameters<typeof realClearTimeout>[0]) => {
+        if (typeof id === "number" && timers.has(id)) { timers.delete(id); return; }
+        realClearTimeout(id);
+      }) as typeof window.clearTimeout));
+      const advance = (ms: number): void => {
+        const target = now + ms;
+        for (;;) {
+          let due: [number, { at: number; run: () => void }] | null = null;
+          for (const entry of timers) {
+            if (entry[1].at <= target && (due === null || entry[1].at < due[1].at)) due = entry;
+          }
+          if (due === null) break;
+          timers.delete(due[0]);
+          now = due[1].at;
+          due[1].run();
+        }
+        now = target;
+      };
+
+      const traceCalls: Array<[string, Record<string, unknown>, boolean]> = [];
+      spies.push(spyOn(HerdrSocket.prototype, "recordResumeHold").mockImplementation((kind, detail, incident) => {
+        traceCalls.push([kind, detail ?? {}, incident ?? false]);
+      }));
+      const releasedRef = { current: false };
+      const watchingRef = { current: false };
+      const resumeHeldEvents: boolean[] = [];
+      const { host, term, ws } = await mountTerminal({
+        deps: {
+          releaseAwayRef: { current: true },
+          idleReleaseRef: { current: true },
+          releasedRef,
+          watchingRef,
+          setReleased: (next) => { releasedRef.current = next; },
+          setWatching: (next) => { watchingRef.current = next; },
+          setResumeHeld: (held) => { resumeHeldEvents.push(held); },
+        },
+      });
+      document.body.appendChild(host);
+      // Confirm "watch" via snapshot so idle release activates, then re-send input-ready to arm the idle timer.
+      await act(async () => {
+        ws.receive({
+          type: "snapshot",
+          snapshot: { protocol: 22, version: "test", agents: [], workspaces: [], tabs: [], panes: [], layouts: [] },
+          features: ["input-ready", "input-receipt", "watch"],
+        });
+        ws.receive({ type: "input-ready", pane_id: PANE, ready: false });
+        ws.receive({ type: "input-ready", pane_id: PANE, ready: true });
+      });
+      advance(IDLE_RELEASE_MS);
+      expect(releasedRef.current).toBe(true);
+      expect(ws.sent.some((frame) => frame.type === "detach" && frame.pane_id === PANE)).toBe(true);
+
+      // First keydown takes the idle pane back and arms the wait list; keys typed before input-ready are held.
+      const before = ws.sent.length;
+      term.textarea!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", code: "ArrowLeft", bubbles: true, cancelable: true }));
+      expect(releasedRef.current).toBe(false);
+      expect(ws.sent.slice(before).some((frame) => frame.type === "attach" && frame.pane_id === PANE)).toBe(true);
+      term.input("\x1b[D");
+      term.input("\x1b[D");
+      expect(ws.sent.slice(before).filter((frame) => frame.type === "input" || frame.type === "keys")).toEqual([]);
+      expect(resumeHeldEvents).toEqual([]);
+      expect(traceCalls).toEqual([["resume_held", { pending: 1 }, false]]);
+
+      advance(RESUME_HOLD_HINT_MS - 1);
+      expect(resumeHeldEvents).toEqual([]);
+      advance(1);
+      expect(resumeHeldEvents).toEqual([true]);
+
+      advance(3_000);
+      await act(async () => {
+        ws.receive({ type: "input-ready", pane_id: PANE, ready: true });
+      });
+      expect(resumeHeldEvents).toEqual([true, false]);
+      expect(ws.sent.slice(before).filter((frame) => frame.type === "keys")).toHaveLength(2);
+      expect(traceCalls).toEqual([
+        ["resume_held", { pending: 1 }, false],
+        ["resume_released", { elapsed_ms: RESUME_HOLD_HINT_MS + 3_000, pending: 2, result: "ok" }, true],
+      ]);
+    });
+
+    it("records resume_held once per unready stretch when typing is retained directly outside the wait list", async () => {
+      const traceCalls: Array<[string, Record<string, unknown>, boolean]> = [];
+      spies.push(spyOn(HerdrSocket.prototype, "recordResumeHold").mockImplementation((kind, detail, incident) => {
+        traceCalls.push([kind, detail ?? {}, incident ?? false]);
+      }));
+      let draft: InputDraft = EMPTY_DRAFT;
+      const draftHeldForRef = { current: null as string | null };
+      const { term, ws } = await mountTerminal({
+        deps: { draftHeldForRef, setDraft: (value) => { draft = typeof value === "function" ? value(draft) : value; } },
+      });
+      await act(async () => { ws.receive({ type: "input-ready", pane_id: PANE, ready: false }); });
+      term.input("a");
+      term.input("b");
+      expect(traceCalls).toEqual([["resume_held", { pending: 1, result: "refused" }, true]]);
+      await act(async () => { ws.receive({ type: "input-ready", pane_id: PANE, ready: true }); });
+      draft = EMPTY_DRAFT;
+      draftHeldForRef.current = null;
+      await act(async () => { ws.receive({ type: "input-ready", pane_id: PANE, ready: false }); });
+      term.input("c");
+      expect(traceCalls).toEqual([
+        ["resume_held", { pending: 1, result: "refused" }, true],
+        ["resume_held", { pending: 1, result: "refused" }, true],
+      ]);
+    });
+
+    it("records a fresh resume_held for a second brief offline stretch even when readiness polls miss the gap", async () => {
+      const traceCalls: Array<[string, Record<string, unknown>, boolean]> = [];
+      spies.push(spyOn(HerdrSocket.prototype, "recordResumeHold").mockImplementation((kind, detail, incident) => {
+        traceCalls.push([kind, detail ?? {}, incident ?? false]);
+      }));
+      let online = true;
+      const originalOnLine = Object.getOwnPropertyDescriptor(page().window.navigator, "onLine");
+      Object.defineProperty(page().window.navigator, "onLine", { configurable: true, get: () => online });
+      const sharedSessions = new MachineSessionRegistry();
+      // Connect the shared session first so HerdrSocket's online listener runs before useTerminalMount's onOnline.
+      sharedSessions.get("remote-pc").connect();
+      try {
+        const { term } = await mountTerminal({ deps: { machineId: "remote-pc", machineSessions: sharedSessions } });
+        // 1st brief offline stretch (no "ping" feature, so link drops without probing and without a poll).
+        online = false;
+        term.input("\x1b[D");
+        term.input("\x1b[D");
+        expect(traceCalls).toEqual([["resume_held", { pending: 1, result: "refused" }, true]]);
+
+        // Link recovers via browser online event before any 1s poll runs; inputWasReady stays true throughout.
+        online = true;
+        globalThis.window.dispatchEvent(new Event("online"));
+
+        // 2nd brief offline stretch must record its own refused resume_held event.
+        online = false;
+        term.input("\x1b[D");
+        expect(traceCalls).toEqual([
+          ["resume_held", { pending: 1, result: "refused" }, true],
+          ["resume_held", { pending: 1, result: "refused" }, true],
+        ]);
+      } finally {
+        sharedSessions.closeAll();
+        if (originalOnLine) Object.defineProperty(page().window.navigator, "onLine", originalOnLine);
+        else Reflect.deleteProperty(page().window.navigator, "onLine");
+      }
+    });
+
+    it("refreshes idle activity on window focus and does not idle-release before server features confirm watch", async () => {
+      let now = 20_000;
+      const timers = new Map<number, { at: number; run: () => void }>();
+      let nextId = 1;
+      const window = page().window;
+      const realSetTimeout = window.setTimeout.bind(window);
+      const realClearTimeout = window.clearTimeout.bind(window);
+      spies.push(spyOn(performance, "now").mockImplementation(() => now));
+      spies.push(spyOn(window, "setTimeout").mockImplementation(((run: () => void, ms?: number) => {
+        if (ms !== undefined && ms > 0 && ms <= IDLE_RELEASE_MS && ms !== 1_000) {
+          const id = -nextId++;
+          timers.set(id, { at: now + ms, run });
+          return id;
+        }
+        return realSetTimeout(run, ms);
+      }) as typeof window.setTimeout));
+      spies.push(spyOn(window, "clearTimeout").mockImplementation(((id: Parameters<typeof realClearTimeout>[0]) => {
+        if (typeof id === "number" && timers.has(id)) { timers.delete(id); return; }
+        realClearTimeout(id);
+      }) as typeof window.clearTimeout));
+      const advance = (ms: number): void => {
+        const target = now + ms;
+        for (;;) {
+          let due: [number, { at: number; run: () => void }] | null = null;
+          for (const entry of timers) {
+            if (entry[1].at <= target && (due === null || entry[1].at < due[1].at)) due = entry;
+          }
+          if (due === null) break;
+          timers.delete(due[0]);
+          now = due[1].at;
+          due[1].run();
+        }
+        now = target;
+      };
+
+      const releasedRef = { current: false };
+      const { ws } = await mountTerminal({
+        deps: {
+          releaseAwayRef: { current: true },
+          idleReleaseRef: { current: true },
+          releasedRef,
+          setReleased: (next) => { releasedRef.current = next; },
+        },
+      });
+      // Before a trusted features/snapshot frame arrives, idleCheck must not release an active pane.
+      advance(IDLE_RELEASE_MS);
+      expect(releasedRef.current).toBe(false);
+
+      await act(async () => {
+        ws.receive({
+          type: "snapshot",
+          snapshot: { protocol: 22, version: "test", agents: [], workspaces: [], tabs: [], panes: [], layouts: [] },
+          features: ["input-ready", "input-receipt", "watch"],
+        });
+        ws.receive({ type: "input-ready", pane_id: PANE, ready: false });
+        ws.receive({ type: "input-ready", pane_id: PANE, ready: true });
+      });
+      // Advance 8s, then focus returns to the window: idle clock must reset instead of detaching 2s later.
+      advance(8_000);
+      globalThis.window.dispatchEvent(new Event("focus"));
+      advance(4_000);
+      expect(releasedRef.current).toBe(false);
+      // Full idle window past the focus event still releases as configured for alongside-herdr mode.
+      advance(6_000);
+      expect(releasedRef.current).toBe(true);
     });
   });
 });
