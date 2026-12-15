@@ -98,6 +98,7 @@ export function useMachineApi() {
     createWorkspace: (request: CreateWorkspaceRequest) => host.workspaces.createWorkspace(request, id),
     createTab: (request: CreateTabRequest) => host.workspaces.createTab(request, id),
     fetchSessionHistory: (workspace: string, agent: SessionHistoryAgent, pane: string | null = null) => host.workspaces.fetchSessionHistory(workspace, agent, id, pane),
+    fetchCodexHistoryView: (paneId: string, threadId: string, before?: string, signal?: AbortSignal) => host.workspaces.fetchCodexHistoryView(paneId, threadId, id, before, signal),
     resumeSession: (request: SessionResumeRequest) => host.workspaces.resumeSession(request, id),
     sessionHistoryOffered: () => host.workspaces.sessionHistoryOffered(id),
     renameTab: (tab: string, label: string) => host.workspaces.renameTab(tab, label, id),

@@ -141,6 +141,33 @@ async function attachedProgram() {
 }
 
 describe("CoreAttachSession", () => {
+  it("drops queued observations while paused and observes fresh live data after resume", async () => {
+    const core = new FakeCore();
+    const seen: string[] = [];
+    let next = Promise.withResolvers<void>();
+    const session = new CoreAttachSession({
+      hc: new HcConnection(() => core), terminal: "t3", cols: 80, rows: 24,
+      onData: (_, source) => { if (!source) next.resolve(); }, onPaintEnd() {}, onExit() {},
+      liveOutput: { feed: text => seen.push(text), reset: () => seen.push("reset"), close() {} },
+    });
+    await core.attached;
+    const emit = async (data: string) => {
+      next = Promise.withResolvers<void>();
+      core.output(data);
+      await next.promise;
+    };
+    await emit("history\x1b[?9001h\x1b]0;first\x07\x1b[0m");
+    await emit("unrelated\x1b[2J");
+    session.pause();
+    await emit("\x1b]0;behind\x07");
+    session.resume();
+    await emit("\x1b");
+    await emit("]0;next\x07");
+    session.kill();
+    await session.exited;
+    expect(seen).toEqual(["\x1b]0;first\x07\x1b[0m", "reset", "\x1b", "]0;next\x07"]);
+  });
+
   it("observes hc resize boundaries and separates the first live bytes without claiming the grid", async () => {
     const core = new FakeCore({ holdReply: true, resizeNotifications: true });
     const events: string[] = [];

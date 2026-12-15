@@ -1,16 +1,12 @@
 /**
  * OSC 7577, the Program Resume Protocol (https://www.superlogical.com/rex/docs/build/program-resume): from 0.1.23 hc
  * brings a kept terminal it lost (its holder killed by the OOM killer, a reboot, `hc server stop`) back in place running
- * the command a program there reported, or a shell when none did. OmO and pi report their own; Claude Code, Codex and
- * Agy report none (no OSC7577_TOKEN in claude 2.1.330, codex 0.171.0 or agy 1.5.30), so their pane came back as a bare
- * shell and the conversation was gone.
+ * the command a program there reported, or a shell when none did. OmO, pi and local Codex own their reports.
  *
- * Ovis reports for them, on their behalf as the protocol allows a helper to: for a Claude, Codex or Agy in front of a
- * kept terminal, the command that opens the conversation it shows now (claudeResumeArgv, codexResumeArgv,
- * agyResumeArgv), written into that terminal's own pty with the token hc gave it (Linux and macOS; Windows resumes
- * through PowerShell, and keeps the shell it brings back). Nothing of the agent's own settings or hooks is touched. hc keeps a
- * report while its process runs, drops it when it ends, and uses it once: the agent it brought back is reported again
- * like any other. A conversation two terminals show is reported for neither, so it never comes back twice.
+ * On Linux and macOS, Ovis reports the command that reopens the current conversation for Claude,
+ * Codex with --remote and Agy. It writes to the terminal's own pty with the token hc gave it.
+ * hc drops a report when its process ends and consumes it once on recovery. On Windows hc
+ * brings back a PowerShell session without an Ovis report.
  */
 import { createHash } from "node:crypto";
 import { closeSync, constants, openSync, realpathSync, statSync, writeSync } from "node:fs";
@@ -22,7 +18,7 @@ import { claudeResumeArgv } from "./claude/claude-argv.ts";
 import { claudeForegroundSession, isClaudeProcess } from "./claude/claude-sessions.ts";
 import { codexShownRollout, rolloutThread } from "./codex/codex.ts";
 import { codexResumeArgv } from "../approvals/codex-server-wire.ts";
-import { isCodexExecutable } from "./codex/codex-executable.ts";
+import { codexConversationMode } from "./codex/codex-executable.ts";
 import { isAgyProcessName, readAgyStore } from "./agy/agy-store.ts";
 import { darwinProcess, darwinTerminal } from "../platform/darwin-process.ts";
 import { envEntry, readLinuxEnviron } from "../platform/process-env.ts";
@@ -208,7 +204,7 @@ function agyHomeStore(root: string, home: string): boolean {
 
 /**
  * How the Claude, Codex or Agy in front of `terminal` comes back on the conversation it shows, its environment `environ` read
- * for the store it uses, `userHome` this user's own; null for any other program (OmO and pi report their own).
+ * for the store it uses, `userHome` this user's own. Null leaves the program's report alone.
  */
 export async function agentResume(terminal: FrontedTerminal, environ: readonly string[] | null, read: ConversationReaders = readers, userHome = homedir()): Promise<AgentResume | null> {
   const front = terminal.foreground;
@@ -221,7 +217,11 @@ export async function agentResume(terminal: FrontedTerminal, environ: readonly s
     const argv = store("CLAUDE_CONFIG_DIR", session === null ? null : claudeResumeArgv(front.argv, session));
     return argv === null ? "unknown" : { key: `claude:${session}`, argv };
   }
-  if (isCodexExecutable(front.argv)) {
+  // Local Codex can publish and clear OSC 7577 itself. An "unknown" here would erase its report
+  // when the shared daemon owns the rollout. Codex disables its reporter for --remote.
+  const codex = codexConversationMode(front.argv);
+  if (codex === "local") return null;
+  if (codex === "remote") {
     const home = ownStore(environ, "CODEX_HOME");
     const thread = home === null ? null : await read.codex(terminal, home);
     const argv = store("CODEX_HOME", thread === null ? null : codexResumeArgv(front.argv, thread));

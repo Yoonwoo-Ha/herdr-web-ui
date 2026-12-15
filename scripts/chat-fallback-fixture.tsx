@@ -34,6 +34,6 @@ function Fixture() {
       wake();
     }),
   };
-  return <main style={{ height: "100vh", display: "flex", flexDirection: "column" }}><div style={{ position: "relative", flex: 1, minHeight: 0 }}><ChatView key={pane} paneId={pane} refreshKey={refresh} promptRefreshKey={refresh} promptDock={dock} connected ended={false} agent={pane === "shell" ? null : agent} agentStatus={status} conversationPushes={new URLSearchParams(location.search).has("pushes")} onMetadata={onMetadata} onTerminalOutput={onTerminalOutput} /></div><div ref={setDock} /></main>;
+  return <main style={{ height: "100vh", display: "flex", flexDirection: "column" }}><div style={{ position: "relative", flex: 1, minHeight: 0 }}><ChatView interactive={pane === "agent"} key={pane} paneId={pane} refreshKey={refresh} promptRefreshKey={refresh} promptDock={dock} connected ended={false} agent={pane === "shell" ? null : agent} agentStatus={status} conversationPushes={new URLSearchParams(location.search).has("pushes")} onMetadata={onMetadata} onTerminalOutput={onTerminalOutput} /></div><div ref={setDock} /></main>;
 }
 createRoot(document.getElementById("root")!).render(<React.StrictMode><SettingsProvider><Fixture /></SettingsProvider></React.StrictMode>);

@@ -95,7 +95,7 @@ export function fixture(load: ReturnType<typeof compile>, backend: Backend, watc
       },
       checkedHerdrSocket: () => "/fixture/never-opened", herdrSocketPath: () => "/fixture/never-opened",
     },
-    "apps/host/herdr-core/runtime.ts": { hcBin: () => "/fixture/hc", coreConnection: () => hc },
+    "apps/host/herdr-core/runtime.ts": { hcBin: () => "/fixture/hc", hcMachine: () => null, coreConnection: () => hc },
     "apps/host/runtime/capabilities.ts": { capabilities: () => ({ attach: backend }) },
     "apps/host/herdr/terminal-select.ts": { herdrTerminalAttach: (options: PtySessionOptions) => new Pty(options) },
   })({

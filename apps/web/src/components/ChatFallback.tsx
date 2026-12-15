@@ -35,9 +35,10 @@ function fallbackTurn(message: TranscriptMessage): ConversationTurn {
   return { role: message.role === "user" ? "user" : "assistant", ts: null, parts: [{ kind: "text", text: message.text }] };
 }
 
-export function ChatFallback({ paneId, agent, visible, messages, scrollback, outcomes, restored, actions, skills, unavailable, onOpenTerminal }: {
+export function ChatFallback({ paneId, agent, visible, messages, scrollback, outcomes, restored, actions, skills, unavailable, onOpenTerminal, onViewCodex }: {
   paneId: string; agent: string | null; visible: boolean; messages: readonly TranscriptMessage[]; outcomes: readonly CommandOutcome[];
   scrollback?: string | undefined;
+  onViewCodex?: (() => void) | undefined;
   unavailable?: ConversationResponse["unavailable"];
   onOpenTerminal?: (() => void) | undefined;
   restored: string | null; actions: OutcomeActions | null; skills: SkillMatcher | null;
@@ -50,11 +51,17 @@ export function ChatFallback({ paneId, agent, visible, messages, scrollback, out
   </>;
   return <>
     {agent !== null && unavailable !== undefined && <UnavailableReason agent={agent} reason={unavailable} onOpenTerminal={onOpenTerminal} />}
+    {onViewCodex && <CodexHistoryButton onClick={onViewCodex} />}
     {agent !== null && <TerminalFallback key={paneId} paneId={paneId} visible={visible} explained={unavailable !== undefined} />}
     {rows.map((row) => row.kind === "sent"
       ? <OutcomeRow key={`outcome:${row.outcome.id}`} outcome={row.outcome} actions={actions} skills={skills} />
       : <Turn key={row.index} paneId={paneId} turn={turns[row.index]!} rowKey={`fallback:${row.index}`} live={false} waiting={false} showThinking={false} outcome={row.outcome} outcomeActions={actions} />)}
   </>;
+}
+
+export function CodexHistoryButton({ onClick }: { onClick: () => void }) {
+  const t = useT();
+  return <button type="button" className={CHAT_OUTCOME_ACTION_CLS} onClick={onClick}>{t("View Codex history by ID")}</button>;
 }
 
 function UnavailableReason({ agent, reason, onOpenTerminal }: { agent: string; reason: NonNullable<ConversationResponse["unavailable"]>; onOpenTerminal?: (() => void) | undefined }) {

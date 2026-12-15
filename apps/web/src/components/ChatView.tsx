@@ -74,6 +74,7 @@ import { CHAT_ABANDONED_CLS, CHAT_COMPACT_SUMMARY_CLS, CHAT_COMPACT_TEXT_CLS, CH
 
 import { type ChatState, type ChatRow, type TranscriptRow, EMPTY_STATE, EMPTY_LIVE_TURN } from "./chatViewState.ts";
 import { createLiveChatTail, ChatTranscriptRow } from "./ChatTranscriptRow.tsx";
+import { CodexHistoryDialog } from "./CodexHistoryDialog.tsx";
 import { FailureLine, ChatFallback } from "./ChatFallback.tsx";
 import { useShownConversation } from "./useShownConversation.ts";
 import { useConversationReads } from "./useConversationReads.ts";
@@ -242,6 +243,11 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
   const openMarkdownImage = useCallback((image: GalleryImage) => openViewer([image], 0), [openViewer]);
   const closeViewer = useCallback(() => setViewer(null), []);
   const fileNames = useFileNameLookup(paneId, cwd, finishId);
+  const [historyPane, setHistoryPane] = useState<string | null>(null);
+  const codexPane = agent === "codex" && interactive && !watching && connected && !ended && paneVisible && !covered
+    ? paneStorageId(machineId, paneId) : null;
+  useEffect(() => { setHistoryPane(null); }, [codexPane, agentSession]);
+  const viewCodex = codexPane === null ? undefined : () => { onCloseSearch?.(); setHistoryPane(codexPane); };
   const [loaded, setLoaded] = useState(false);
   const presentationRef = useRef(presentationKey); presentationRef.current = presentationKey;
   const finishRef = useRef({ epoch: finishEpoch, id: finishId, status: agentStatus });
@@ -958,7 +964,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
       : <div className="chat-view" ref={scroller} onScroll={() => onScroll()} role="log" aria-live="off" aria-label={logLabel}>
       <div className="chat-transcript" data-conversation-source={state.conversationSource}>
         <ChatFallback paneId={paneId} agent={agent} visible={visible} messages={state.messages} scrollback={state.scrollback} outcomes={outcomes} restored={restored} actions={outcomeActions} skills={skillMatcher}
-          unavailable={state.hint !== undefined ? undefined : state.unavailable} onOpenTerminal={openTerminal} />
+          unavailable={state.hint !== undefined ? undefined : state.unavailable} onOpenTerminal={openTerminal} onViewCodex={viewCodex} />
         {footer}
       </div>
     </div>}
@@ -982,6 +988,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
       onPendingAnswerDone?.(paneId, prompt.id);
     }} />, promptDock)}
   {viewer !== null && <ImageLightbox images={viewer.images} index={viewer.index} onClose={closeViewer} />}
-  {onCloseSearch && <ConversationSearch paneId={paneId} agent={agent} historyId={historyId} title={title} onClose={onCloseSearch} onPick={revealTurn} />}
+  {historyPane !== null && historyPane === codexPane && <CodexHistoryDialog paneId={paneId} onClose={() => setHistoryPane(null)} />}
+  {onCloseSearch && <ConversationSearch onViewCodex={viewCodex} paneId={paneId} agent={agent} historyId={historyId} title={title} onClose={onCloseSearch} onPick={revealTurn} />}
   </ToolPathRootContext.Provider></ImageViewerContext.Provider></ChatHistoryContext.Provider></ChatPaneContext.Provider></FileNameLookupContext.Provider></ChatMarkdownImages>;
 });

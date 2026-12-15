@@ -111,7 +111,7 @@ function terminal(address: string, pid: number, front: { pid: number; argv: stri
 
 describe("agentResume", () => {
   const claudeFront = terminal("t1", 10, { pid: 11, argv: ["claude", "--model", "opus"] }) as FrontedTerminal;
-  const codexFront = terminal("t2", 20, { pid: 21, argv: ["codex", "-m", "gpt-6"] }) as FrontedTerminal;
+  const codexFront = terminal("t2", 20, { pid: 21, argv: ["codex", "--remote", "unix:///tmp/ovis-codex-x/codex.sock", "-m", "gpt-6"] }) as FrontedTerminal;
   const read = { claude: async () => SESSION, codex: async () => THREAD, agy: async () => ({ conversation: AGY, root: AGY_HOME }) };
 
   it("opens the conversation each agent shows now", async () => {
@@ -120,6 +120,14 @@ describe("agentResume", () => {
     // macOS's native build: its version as the name, "Claude" as its title
     const native = { ...claudeFront, foreground: { ...claudeFront.foreground, name: "2.1.999", argv: ["Claude"] } };
     expect(await agentResume(native, null, read)).toEqual({ key: `claude:${SESSION}`, argv: ["claude", "--resume", SESSION] });
+  });
+
+  it("leaves local Codex in charge of its own OSC 7577 report, even when Ovis knows a thread", async () => {
+    for (const argv of [["codex"], ["codex", "-m", "gpt-6"], ["codex", "resume", THREAD], ["codex", "--no-daemon"], ["node", "codex.js", "--", "--remote"]]) {
+      const front = terminal("t2", 20, { pid: 21, argv }) as FrontedTerminal;
+      expect(await agentResume(front, null, read), argv.join(" ")).toBeNull();
+    }
+    expect(await agentResume(codexFront, null, { ...read, codex: async () => null })).toBe("unknown");
   });
 
   it("carries a store the process names in its own environment, which the terminal brought back may not have", async () => {
@@ -269,7 +277,7 @@ describe("agentResume on an Agy's own lock", () => {
 });
 
 describe("ResumeReports", () => {
-  function setup(version: string, listed: Terminal[]) {
+  function setup(version: string, listed: Terminal[], resumeOf?: typeof agentResume) {
     let terminals = listed;
     const writes: { tty: string; pid: string; argv?: string[]; clear?: string }[] = [];
     const ttys = new Map<number, string>([[10, "/dev/pts/1"], [11, "/dev/pts/1"], [12, "/dev/pts/1"], [20, "/dev/pts/2"], [21, "/dev/pts/2"], [30, "/dev/pts/3"], [31, "/dev/pts/9"]]);
@@ -289,7 +297,7 @@ describe("ResumeReports", () => {
         hello: async () => ({ version, core: { id: "c", name: "pc" }, methods: [], features: [] }),
         call: (async (method: string, params: { terminal?: string }) => method === "terminal.get" ? terminals.find((one) => one.address === params.terminal) : { terminals }) as never,
       },
-      resumeOf: async (found) => sessions[found.address] === "?" ? "unknown" : sessions[found.address] ? { key: sessions[found.address]!, argv: ["claude", "--resume", sessions[found.address]!] } : null,
+      resumeOf: resumeOf ?? (async (found) => sessions[found.address] === "?" ? "unknown" : sessions[found.address] ? { key: sessions[found.address]!, argv: ["claude", "--resume", sessions[found.address]!] } : null),
       processes,
       now: () => 1796217040_000,
     });
@@ -297,6 +305,17 @@ describe("ResumeReports", () => {
   }
   const t1 = terminal("t1", 10, { pid: 11, argv: ["claude"] });
   const t2 = terminal("t2", 20, { pid: 21, argv: ["claude"] });
+
+  it("does not clear a native Codex report on startup or /new when the daemon owns the rollout", async () => {
+    const local = terminal("t1", 10, { pid: 11, argv: ["codex", "resume", THREAD] });
+    const privateTui = terminal("t2", 20, { pid: 21, argv: ["codex", "--remote", "unix:///tmp/ovis-codex-x/codex.sock"] });
+    const { reports, writes } = setup("0.1.23", [local, privateTui], (front, env) => agentResume(front, env, {
+      claude: async () => null, codex: async () => null, agy: async () => null,
+    }));
+    await reports.sweep();
+    await reports.sweep();
+    expect(writes).toEqual([{ tty: "/dev/pts/2", pid: "21", clear: "1" }]);
+  });
 
   it("reports into the agent's own terminal once, and again when its conversation or process changes", async () => {
     const { reports, writes, show, list } = setup("0.1.23", [t1]);

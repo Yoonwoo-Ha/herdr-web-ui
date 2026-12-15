@@ -1,8 +1,15 @@
 import type { PaneInfo } from "./runtime-api.ts";
+import type { ConversationResponse } from "./conversation.ts";
 import type { CreateTabRequest } from "./workspace-lifecycle.ts";
 
 /** The agents whose own stores GET /api/sessions/history reads. */
 export type SessionHistoryAgent = "claude" | "codex" | "pi" | "omp" | "gjc" | "cmd" | "omo" | "opencode" | "hermes" | "grok" | "agy" | "devin";
+
+/** A record chosen by the reader. It says nothing about where the TUI would send input. */
+export interface CodexHistoryView {
+  thread_id: string;
+  conversation: ConversationResponse;
+}
 
 /**
  * Where a Claude row was listed from: the pane whose Claude's store was read, and that store's key

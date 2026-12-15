@@ -139,6 +139,8 @@ export interface CoreAttachOptions {
   /** hc's first paint is all in onData now (its PAINT_END came): what follows is the program's live output */
   onPaintEnd: () => void;
   onExit: (code: number | null, terminalFinished?: boolean) => void;
+  /** Post-paint frames that may contain control strings, including split introducers. */
+  liveOutput?: { feed(data: string, atGround: boolean): void; reset(): void; close(): void };
   /** A joiner's private output stream. The original channel still owns all typing and size changes. */
   observer?: { onResize(cols: number, rows: number): void };
 }
@@ -202,6 +204,7 @@ export class CoreAttachSession {
     this.end = (code, terminalFinished) => {
       if (ended) return;
       ended = true;
+      options.liveOutput?.close();
       this.closed = true;
       for (const { admission } of this.typed.splice(0)) admission.leave();
       const tail = decoder.decode();
@@ -226,14 +229,18 @@ export class CoreAttachSession {
         this.settle();
         let text = decoder.decode(payload, { stream: true });
         this.trackCursorMode(text);
-        this.sequence = sequenceAfter(this.sequence, text);
+        const previous = this.sequence;
+        this.sequence = sequenceAfter(previous, text);
         const end = paintTail === null ? null : PAINT_ENDED.exec(paintTail + text);
         const painted = end !== null;
         // A channel frame can contain the end of the paint and live bytes.
         // Do not discard a live clipboard event as part of the joiner's replay.
+        const boundary = end ? end.index + end[0].length - (paintTail?.length ?? 0) : 0;
+        const live = options.liveOutput && !observer && !this.paused && (painted || paintTail === null)
+          && (previous === "string" || previous === "escape" || this.sequence === "string"
+            || this.sequence === "escape" || text.includes("\x1b]")) ? text.slice(boundary) : "";
         let after = "";
         if (observer && end) {
-          const boundary = end.index + end[0].length - (paintTail?.length ?? 0);
           after = text.slice(boundary);
           text = text.slice(0, boundary);
         }
@@ -247,6 +254,7 @@ export class CoreAttachSession {
         if (text) options.onData(text.includes(FOCUS_OFF) ? text.replaceAll(FOCUS_OFF, FOCUS_OFF + FOCUS_ON) : text);
         if (painted) options.onPaintEnd();
         if (after && !this.closed) options.onData(after.includes(FOCUS_OFF) ? after.replaceAll(FOCUS_OFF, FOCUS_OFF + FOCUS_ON) : after);
+        if (live && !this.closed && !this.paused) options.liveOutput?.feed(live, this.sequence === "ground");
         if (this.askWaiting !== null && this.sequence === "ground") {
           const focusOn = this.askWaiting;
           this.askWaiting = null;
@@ -409,6 +417,7 @@ export class CoreAttachSession {
   pause(): void {
     this.paused = true;
     this.pausedOnce = true;
+    this.options.liveOutput?.reset();
   }
 
   resume(): void {
@@ -423,6 +432,7 @@ export class CoreAttachSession {
   kill(): void {
     if (this.closed) return;
     this.closed = true;
+    this.options.liveOutput?.close();
     if (this.channel) void this.channel.close().then(() => this.end(null));
   }
 

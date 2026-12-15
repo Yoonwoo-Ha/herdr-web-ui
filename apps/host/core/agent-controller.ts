@@ -14,6 +14,7 @@ import { paneControl, terminalModelReason, type PaneLane } from "../pane-models/
 import { agentLaunch } from "../panes/agent-launch.ts";
 import { withDataRoutes } from "../panes/command-data-send.ts";
 import { rememberPaneCommands, scanPaneCommands } from "../panes/commands.ts";
+import { readCodexHistoryView } from "../panes/codex-history-view.ts";
 import { paneConversation, type ConversationPage } from "../panes/conversation.ts";
 import { versionSourceOf } from "../panes/pane-agent.ts";
 import type { FirstMessageAsk } from "../panes/pending-input.ts";
@@ -152,6 +153,12 @@ export class AgentController {
 
   history(query: HistoryQuery, options: StoreOptions) {
     return readHistory(query, options);
+  }
+
+  async codexHistoryView(paneId: string, threadId: string, before?: string) {
+    const current = this.sessions.captureLifetime();
+    const answer = await readCodexHistoryView(paneId, threadId, { before }, this.stores.codexHome);
+    return current() ? answer : null;
   }
 
   resume(target: SessionResumeRequest, options: StoreOptions, late: () => boolean) {

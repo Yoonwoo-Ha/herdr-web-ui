@@ -12,7 +12,7 @@ import { dshEffortArgs } from "../agents/dsh/dsh-launch.ts";
 import { agentLaunch, readAgentAliases, useApprovalHub } from "./agent-launch.ts";
 import { ApprovalHub, type ApprovalAdapter } from "../approvals/hub.ts";
 import { cmdApprovals } from "../approvals/cmd.ts";
-import type { CodexServers } from "../approvals/codex-servers.ts";
+import { CodexServers } from "../approvals/codex-servers.ts";
 import { launchedAgents } from "./launched-agents.ts";
 import { requestIdContext } from "../platform/http.ts";
 import { wordHerdrFailures } from "../herdr/worded-errors.ts";
@@ -32,6 +32,15 @@ describe("agentLaunch", () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "ovis-agent-launch-")));
     roots.push(root);
     return join(root, "claude-settings");
+  };
+  const codexServer = (value: string | undefined) => {
+    const before = process.env["OVIS_CODEX_APP_SERVER"];
+    const set = (next: string | undefined) => {
+      if (next === undefined) delete process.env["OVIS_CODEX_APP_SERVER"];
+      else process.env["OVIS_CODEX_APP_SERVER"] = next;
+    };
+    set(value);
+    return { [Symbol.dispose]() { set(before); } };
   };
   const launch = async (kind: string, args: string[], options: { platform: string; settingsDir: string }) => {
     const start = spyOn(herdr, "agentStart").mockImplementation(async (params) => { starts.push(params); return {}; });
@@ -147,7 +156,64 @@ describe("agentLaunch", () => {
     } finally { found.mockRestore(); runtime.mockRestore(); useApprovalHub(null); hub.stop(); }
   });
 
+  it("skips the private server and its version probe on a default herdr-core launch", async () => {
+    const dir = dirname(settingsDir());
+    const hub = new ApprovalHub(join(dir, "h"), []);
+    const servers = new CodexServers(hub, { tmp: dir });
+    const here = spyOn(served, "capabilities").mockReturnValue(served.HERDR_CORE);
+    const probes: string[] = [];
+    try {
+      for (const value of [undefined, "0"]) {
+        using _setting = codexServer(value);
+        useApprovalHub(hub, async (kind) => { probes.push(kind); return { version: "0.177.4" }; }, servers);
+        for (const args of [[], ["--model", "gpt-6"]]) {
+          starts.length = 0;
+          const started = await launch("codex", [...args], { platform: "linux", settingsDir: dir });
+          expect(started.args).toEqual(args);
+          expect(started.program).toBeUndefined();
+        }
+      }
+      expect(probes).toEqual([]);
+    } finally {
+      here.mockRestore();
+      useApprovalHub(null);
+      servers.stop();
+      hub.stop();
+    }
+  });
+
+  it.each([undefined, "1"])("keeps Codex's own backend choice on every saved resume with OVIS_CODEX_APP_SERVER=%s (#6777)", async (value) => {
+    using _setting = codexServer(value);
+    const session = "019c95d1-7730-7000-8000-000000001122";
+    const dir = dirname(settingsDir());
+    const hub = new ApprovalHub(join(dir, "h"), []);
+    const servers = new CodexServers(hub, { tmp: dir });
+    const here = spyOn(served, "capabilities");
+    const snapshot = spyOn(herdr, "sessionSnapshot").mockResolvedValue({ version: "0.9.5", protocol: 22, panes: [], workspaces: [], tabs: [], layouts: [], agents: [] });
+    useApprovalHub(hub, async () => ({ version: "0.177.4" }), servers);
+    try {
+      for (const runtime of [served.HERDR, served.HERDR_CORE]) {
+        here.mockReturnValue(runtime);
+        for (const platform of ["linux", "darwin", "win32"]) {
+          for (const args of [["resume", session], ["resume", session, "--no-daemon"], ["resume", session], ["resume", "-s", "workspace-write", session]]) {
+            starts.length = 0;
+            const started = await launch("codex", [...args], { platform, settingsDir: dir });
+            expect(started.args).toEqual(args);
+            expect(started.program).toBeUndefined();
+          }
+        }
+      }
+    } finally {
+      snapshot.mockRestore();
+      here.mockRestore();
+      useApprovalHub(null);
+      servers.stop();
+      hub.stop();
+    }
+  });
+
   it("starts a Codex through its launcher where the runtime runs one, and drops the launcher of a start that failed", async () => {
+    using _setting = codexServer("1");
     const launches: { paneId: string; args: readonly string[] | undefined; version: string | null }[] = [];
     const abandoned: string[] = [];
     const codex = {
@@ -179,6 +245,7 @@ describe("agentLaunch", () => {
   });
 
   it("starts an agent only an alias names by that file with its args where the runtime quotes the name, and by name on herdr (#3727)", async () => {
+    using _setting = codexServer("1");
     const launches: string[] = [];
     const codex = { launch: () => { launches.push("codex"); return "/tmp/ovis-codex-x/launch"; }, abandon: () => {} } as unknown as CodexServers;
     const hub = new ApprovalHub(join(dirname(settingsDir()), "h"), []);

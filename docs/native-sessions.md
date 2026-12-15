@@ -26,6 +26,49 @@ The entry PC can also be the selected PC. When a client selects another machine,
 entry host routes requests and sockets to that PC. The host with the pane checks the live
 agent and executes the operation.
 
+## Terminal first
+
+The [launch policy](decisions/0011-terminal-first.md) applies when starting an agent,
+reopening a saved session and recovering from a runtime move. The terminal must still
+accept input and render output if a transcript lookup fails or takes a long time.
+
+For example, `codex resume A` requests A at startup. The user can then open B with
+`/resume` while the process still has A on its command line. A shared daemon can hold
+both transcripts, and two conversations can show the same prompt and answer.
+Chat can use a unique screen match for display. A targeted send or approval needs
+its own current selection or prompt check. If that check fails, Ovis holds the
+action and leaves direct terminal input available.
+
+Local Codex owns its OSC 7577 recovery reports. On a local herdr-core connection,
+Ovis can see a report in live terminal output. A late connection can miss it.
+[herdr-core #647](https://github.com/herdrdev/herdr-core/issues/647) tracks a way
+to query the current report. With `--remote`, Codex disables its reporter and
+Ovis can report a verified conversation for recovery.
+
+Chat treats the live report as an unverified hint. If ordinary lookup fails on
+herdr or herdr-core, Chat checks the foreground process and its store. It compares
+the live screen with the loaded conversations. The latest prompt and reply must
+agree, or a working pane must show a question saved in a unique running turn.
+This also works for a late connection or a launch that never reports. An explicit
+clear invalidates the previous report. It cannot select a different thread.
+
+During `/side` the recovery report can still name the parent. Chat checks which
+editor has focus, matches the columns independently and verifies the side thread's
+link to its parent. The side page starts after the inherited history.
+
+If evidence is missing or ambiguous, a user who can control the pane can request
+a loaded thread by its exact ID. This opens a separate read-only view. Both reads
+check the process, store and file again before returning messages. Neither read
+changes the target of a message, approval or command.
+
+Existing [agent adapters](../apps/host/agents/agent-driver.ts) can add hooks to a
+supported launch. Claude Code uses a temporary settings file, Copilot loads a plugin,
+and OmO and omp load extensions. Two integrations also affect how commands wait for
+approval. The pi extension asks before running shell commands unless the user disables
+pi approvals. Command Code can wait for a reply from a connected Chat client.
+Review these behaviors separately when changing an adapter so terminal users keep
+their approval choices.
+
 ## How a message reaches the agent
 
 1. The [web client](../apps/web/src/lib/host.ts) gives `createHostClient` from

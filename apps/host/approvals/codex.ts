@@ -1,6 +1,6 @@
 /**
- * Codex on its own app server, with the real TUI on it: what an agent Ovis starts in a herdr-core pane runs, so that
- * Ovis answers Codex's approvals as data rather than as keys read off the screen.
+ * With OVIS_CODEX_APP_SERVER=1, Ovis can start a Codex TUI on a private app server in a local herdr-core pane.
+ * Ovis can then answer approval requests directly. OVIS_CODEX_SHELL separately enables the interactive shell hook.
  *
  * The pane runs a launcher Ovis writes for the launch (launcherScript): `codex app-server --listen unix://<socket>` in a
  * folder of this account only (0700, made by mkdtemp; Codex makes the socket 0600), then the real TUI on it with

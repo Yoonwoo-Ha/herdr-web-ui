@@ -12,6 +12,11 @@ const CODEX_ROOT_BOOL_FLAGS = new Set([
   "--no-daemon", "--oss", "--search", "--no-alt-screen",
 ]);
 const CODEX_RESUME_ONLY_BOOL_FLAGS = new Set(["--all", "--include-non-interactive"]);
+const NON_CHAT_COMMANDS = new Set([
+  "exec", "e", "review", "login", "logout", "mcp", "mcp-server", "plugin", "app-server", "remote-control",
+  "completion", "update", "doctor", "sandbox", "debug", "queue", "archive", "delete", "unarchive",
+  "migrate-rollouts", "migrate-nfs-db", "exec-server", "features", "help", "apply", "a", "cloud",
+]);
 
 /** Advance past one known Codex CLI option at `argv[i]`, or null on an unknown/terminator flag. */
 function skipCodexOption(argv: readonly string[], i: number, inResume: boolean): number | null {
@@ -32,6 +37,23 @@ function skipCodexOption(argv: readonly string[], i: number, inResume: boolean):
   }
   if (CODEX_ROOT_BOOL_FLAGS.has(arg) || (inResume && CODEX_RESUME_ONLY_BOOL_FLAGS.has(arg))) return i + 1;
   return null;
+}
+
+/** Only the first positional argument can name a subcommand. A resume prompt can itself be "review". */
+export function interactiveCodexArgs(args: readonly string[]): boolean {
+  for (let i = 0; i < args.length;) {
+    const arg = args[i]!;
+    if (arg === "--") return true;
+    if (!arg.startsWith("-")) return !NON_CHAT_COMMANDS.has(arg);
+    if (["--strict-config", "--approve-for-me", "--dangerously-bypass-hook-trust", "--worktree"].includes(arg)) {
+      i++;
+      continue;
+    }
+    const next = skipCodexOption(args, i, false);
+    if (next === null || next > args.length) return false;
+    i = next;
+  }
+  return true;
 }
 
 export function resumedThread(argvs: readonly (readonly string[])[]): string | null {

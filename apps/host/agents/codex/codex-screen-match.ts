@@ -291,21 +291,25 @@ const TURN_RECORDS = ['"task_started"', '"turn_started"', '"task_complete"', '"t
  * prompt, an answer) and not ended since (task_complete, turn_aborted). Its screen may show an answer the rollout
  * does not hold yet: Codex writes one only once it is complete (turnAfter).
  */
-function turnUnderWay(rollout: string): boolean | null {
+function turnState(rollout: string): { open: boolean | null; completed: string | null } {
   let open: boolean | null = null;
+  let completed: string | null = null;
   for (const line of rollout.split("\n")) {
     if (!TURN_RECORDS.some((marker) => line.includes(marker))) continue;
     try {
       const entry = JSON.parse(line) as { type?: unknown; payload?: Record<string, unknown> };
       const payload = entry.payload ?? {};
       const type = payload["type"];
-      if (entry.type === "event_msg" && (type === "task_complete" || type === "turn_complete" || type === "turn_aborted")) open = false;
+      if (entry.type === "event_msg" && (type === "task_complete" || type === "turn_complete" || type === "turn_aborted")) {
+        open = false;
+        completed = type === "task_complete" && !payload["error"] && typeof payload["turn_id"] === "string" ? payload["turn_id"] : null;
+      }
       else if (entry.type === "event_msg" && (type === "task_started" || type === "turn_started" || type === "user_message" || type === "agent_message"
         || type === "item_completed" && (payload["item"] as { type?: unknown } | undefined)?.type === "UserMessage")
         || entry.type === "response_item" && type === "message" && payload["role"] === "assistant" && payload["channel"] !== "analysis") open = true;
     } catch {}
   }
-  return open;
+  return { open, completed: open === false ? completed : null };
 }
 
 export function withoutParens(text: string): string {
@@ -385,7 +389,7 @@ function holdsStretch(said: string, shown: string): boolean {
 interface Told { any: boolean; footerEnded: boolean; users: string[]; lastAnswer: string | undefined }
 
 interface ReadFacts {
-  turn?: { open: boolean | null };
+  turn?: ReturnType<typeof turnState>;
   ended?: { answer: string | null };
   last?: { turn: { asked: string | null; answer: string; turn: string } | null };
   finished?: string[];
@@ -415,7 +419,9 @@ function factsOf(candidate: { path: string; text: string }): ReadFacts {
 }
 
 export type Candidate = { path: string; text: string };
-export const turnOf = (candidate: Candidate): boolean | null => (factsOf(candidate).turn ??= { open: turnUnderWay(candidate.text) }).open;
+const turnStateOf = (candidate: Candidate) => factsOf(candidate).turn ??= turnState(candidate.text);
+export const turnOf = (candidate: Candidate): boolean | null => turnStateOf(candidate).open;
+export const completedTurnOf = (candidate: Candidate): string | null => turnStateOf(candidate).completed;
 export const endedOn = (candidate: Candidate): string | null => (factsOf(candidate).ended ??= { answer: lastFinishedAnswer(candidate.text) }).answer;
 export const lastTurnOf = (candidate: Candidate): { asked: string | null; answer: string; turn: string } | null => (factsOf(candidate).last ??= { turn: lastFinishedTurn(candidate.text) }).turn;
 export const finishedOf = (candidate: Candidate): string[] => factsOf(candidate).finished ??= finishedAnswerTexts(candidate.text);

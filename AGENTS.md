@@ -4,6 +4,14 @@ Browser UI for the herdr terminal multiplexer: a React 19 + libghostty client (`
 backend (`apps/host/`) that bridges herdr's unix-socket API, and the wire contract both import
 (`packages/protocol/`). herdr owns every pty, scrollback and agent state; this app is only a bridge.
 
+## Terminal first
+
+Keep the agent's native launch, daemon, permissions and recovery behavior by default. Chat must
+work with the running terminal. A change of backend requires explicit opt-in. Keep Chat discovery
+off the terminal input and output paths. If the conversation is ambiguous, offer Terminal and
+hold actions bound to an unverified target. Test new launches, resumes and runtime moves.
+See [the launch decision](docs/decisions/0011-terminal-first.md) and [session controls](docs/native-sessions.md).
+
 ## Machines
 
 - This PC is `home-server` on Tailscale. Its "herdr main" test app is

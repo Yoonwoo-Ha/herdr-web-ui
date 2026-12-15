@@ -1,0 +1,85 @@
+import { FOOTER, WORKING, lastLine } from "./codex-steering.ts";
+import { askedOf, type Candidate, completedRowsMatch, completedTurnOf, footedAnswer, footedView, lastTurnOf, turnOf } from "./codex-screen-match.ts";
+import { record, string } from "./codex-transcript-parser.ts";
+import { tipStripped } from "./tip/codex-tip.ts";
+
+export function codexSidebarVisible(screen: string): boolean {
+  if (!screen.includes("│")) return false;
+  return screen.trimEnd().split("\n").slice(-7).some(row => row.includes("│") &&
+    (row.includes("Side from main thread") || row.includes("Ask a follow-up question") || row.includes("^/ for side")));
+}
+
+/** The two editors in a split Codex TUI share one PID. Only the focused editor shows its placeholder. */
+export function codexColumns(screen: string): { main: string; side: string; focus: "main" | "side" } | null {
+  const rows = screen.trimEnd().split("\n");
+  const left: string[] = [], right: string[] = [];
+  for (const line of rows) {
+    const cells = line.split("│");
+    if (cells.length !== 2 && line.trim()) return null;
+    left.push(cells[0]!.trimEnd());
+    right.push((cells[1] ?? "").trimEnd());
+  }
+  const composer = lastLine(right, row => /^[›»]/.test(row));
+  if (composer < 0 || composer < rows.length - 7) return null;
+  const footer = right.at(-1)?.trim() ?? "";
+  const side = /^Side from main thread · .*to switch/.test(footer)
+    && /^[›»] Ask a follow-up question$/.test(right[composer]!) && /^[›»]$/.test(left[composer]!);
+  const main = left.at(-1)?.includes("for side") && /^[›»] Ask Codex to do anything$/.test(left[composer]!)
+    && /^[›»]$/.test(right[composer]!);
+  if (!side && !main) return null;
+  if (side) right.pop();
+  right[composer] = "›";
+  return { main: left.join("\n"), side: right.join("\n"), focus: side ? "side" : "main" };
+}
+
+export function completedExchange(screen: string, candidates: Candidate[]) {
+  const shown = footedAnswer(footedView(tipStripped(screen, candidates) ?? screen));
+  if (!shown) return null;
+  const question = shown.rows.join("\n");
+  // A side thread inherits the parent's prompts. Only its open turn can still be streaming this reply.
+  if (candidates.some(item => turnOf(item) === true && completedRowsMatch(runningQuestion(item) ?? "", question))) return null;
+  const matches = candidates.filter(item => {
+    const last = lastTurnOf(item);
+    return last?.asked && last.answer && completedTurnOf(item) === last.turn
+      && completedRowsMatch(last.asked, question) && completedRowsMatch(last.answer, shown.text);
+  });
+  return matches.length === 1 ? matches[0] : null;
+}
+
+/** A running turn may already have saved its question, even before it writes an answer. */
+export function runningQuestion(candidate: Candidate): string | null {
+  const lines = candidate.text.split("\n");
+  let question: string | null = null;
+  let turn: string | null = null;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i]!;
+    if (!line.trim()) continue;
+    if (!line.includes('"event_msg"')) continue;
+    const entry = record(JSON.parse(line));
+    if (entry.type !== "event_msg") continue;
+    const payload = record(entry.payload);
+    if (payload.type === "task_complete" || payload.type === "turn_complete" || payload.type === "turn_aborted"
+      || payload.type === "user_message" && !turn) return null;
+    if (payload.type === "task_started" || payload.type === "turn_started") return turn && turn === payload.turn_id ? question : null;
+    const item = record(payload.item);
+    if (payload.type !== "item_completed" || item.type !== "UserMessage") continue;
+    if (turn || !Array.isArray(item.content) || !item.content.every(part => ["input_text", "text"].includes(string(record(part).type)))) return null;
+    turn = string(payload.turn_id);
+    question = item.content.map(part => string(record(part).text)).join("");
+  }
+  return null;
+}
+
+export function activeExchange(screen: string, candidates: Candidate[]): Candidate | null {
+  const rows = screen.split("\n").map(line => line.trimEnd()).filter(Boolean);
+  const composer = lastLine(rows, row => /^[›»]/.test(row));
+  if (composer < 2 || !/^[›»](?: Ask Codex to do anything)?$/.test(rows[composer]!) ||
+    !WORKING.test(rows[composer - 1]!) || !rows.slice(composer + 1).some(row => FOOTER.test(row.trim()))) return null;
+  const start = lastLine(rows.slice(0, composer - 1), row => /^› /.test(row));
+  if (start < 0) return null;
+  const question = rows.slice(start, composer - 1).join("\n").slice(2);
+  const matches = candidates.filter(candidate => askedOf(candidate).some(asked => completedRowsMatch(asked, question)));
+  if (matches.length !== 1 || turnOf(matches[0]!) !== true) return null;
+  const asked = runningQuestion(matches[0]!);
+  return asked && completedRowsMatch(asked, question) ? matches[0]! : null;
+}

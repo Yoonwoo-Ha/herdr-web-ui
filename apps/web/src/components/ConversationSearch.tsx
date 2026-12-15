@@ -11,6 +11,7 @@ import { currentLocale, useT } from "../lib/i18n.ts";
 import { useLocalDay } from "../lib/localDay.ts";
 import { useMachineApi } from "../lib/machineContext.tsx";
 import { focusInOtherModal, nativeModalOver } from "../lib/useFocusTrap.ts";
+import { CodexHistoryButton } from "./ChatFallback.tsx";
 import { AgentMark } from "./AgentMark.tsx";
 import { Button } from "./ui/Button.tsx";
 import { menuItemClasses } from "./ui/menuClasses.ts";
@@ -35,6 +36,7 @@ interface ConversationSearchProps {
   historyId: string | undefined;
   title?: string | null;
   onClose: () => void;
+  onViewCodex?: (() => void) | undefined;
   onPick: (match: ConversationSearchMatch) => Promise<RevealResult>;
 }
 
@@ -42,7 +44,7 @@ interface ConversationSearchProps {
  * The Codex app's Find in chat searches the same parts on its server; this lists the matches instead
  * of stepping through them, and marks nothing in the chat.
  */
-export function ConversationSearch({ paneId, agent, historyId, title = null, onClose, onPick }: ConversationSearchProps) {
+export function ConversationSearch({ paneId, agent, historyId, title = null, onClose, onPick, onViewCodex }: ConversationSearchProps) {
   const t = useT();
   const today = useLocalDay();
   const { searchPaneConversation } = useMachineApi();
@@ -187,6 +189,7 @@ export function ConversationSearch({ paneId, agent, historyId, title = null, onC
         })}
         {matches.length === 0 && <p className="palette-empty my-6 mx-3 text-text-dim text-sm text-center">{status}</p>}
       </div>
+      {onViewCodex && query.trim() === "" && <div className="px-3 pb-3 text-center"><CodexHistoryButton onClick={onViewCodex} /></div>}
       {/* with no match the list says it; the line under it tells a pick and the search's progress.
           With nothing to tell and no retry the band takes no room (the input stays at the top), but
           stays mounted: the dialog's one live region is there before the first status, so each one

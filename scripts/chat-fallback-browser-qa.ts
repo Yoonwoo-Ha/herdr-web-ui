@@ -32,6 +32,8 @@ try {
   let structured = false, resolveAgent!: () => void, agentReadArrived!: () => void;
   let lookupTimeout = false;
   let copilotWaiting = false;
+  const thread = "01a278d7-ccb1-7273-a3c8-6d0f73829601";
+  const historyReads: string[] = [];
   let source = "codex-transcript";
   let prompt: InteractivePrompt | null = null;
   let screenAnswer: Record<string, unknown> = {};
@@ -40,6 +42,11 @@ try {
   const agentRead = new Promise<void>((resolve) => { agentReadArrived = resolve; });
   server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
     const url = new URL(request.url), pane = url.searchParams.get("pane_id");
+    if (url.pathname === "/api/sessions/history") {
+      historyReads.push(url.search);
+      return Response.json({ thread_id: thread, conversation: { source: "codex-transcript", history_id: "read-only", cursor: null,
+        turns: [{ role: "assistant", ts: null, parts: [{ kind: "text", text: "The selected Codex history" }] }] } });
+    }
     if (url.pathname === "/api/pane/prompt") return Response.json({ prompt, outcomes: [] });
     if (url.pathname === "/api/pane/commands") return Response.json({ commands: [] });
     // the composer's model pill asks whether the pane's agent takes a model change; these fictional agents do not
@@ -74,6 +81,17 @@ try {
   await summary.waitFor();
   await page.getByText("Loading conversation…", { exact: true }).waitFor({ state: "detached" });
   assert.equal(terminalReads.length, 0, "a hidden terminal read cannot hold the initial chat");
+  const historyButton = page.getByRole("button", { name: "View Codex history by ID" });
+  await historyButton.click();
+  const history = page.getByRole("dialog", { name: "Codex history" });
+  await history.getByRole("textbox", { name: "Codex session ID" }).fill(thread);
+  await history.getByRole("button", { name: "View messages" }).click();
+  await history.getByText("The selected Codex history").waitFor();
+  assert.deepEqual(historyReads, [`?agent=codex&pane_id=agent&view_thread=${thread}`]);
+  await history.getByRole("button", { name: "Close", exact: true }).click();
+  await history.waitFor({ state: "detached" });
+  assert.equal(await transcript.getByText("The selected Codex history").count(), 0);
+  assert.equal(terminalReads.length, 0, "a saved history view leaves the live terminal alone");
   assert.equal(await page.locator(".chat-empty").count(), 0, "an agent terminal fallback does not claim the conversation is empty");
   if (process.env.UI_EVIDENCE_DIR) {
     mkdirSync(process.env.UI_EVIDENCE_DIR, { recursive: true });

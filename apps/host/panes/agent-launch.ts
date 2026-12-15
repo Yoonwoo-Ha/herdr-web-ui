@@ -34,7 +34,8 @@ let approvals: { hub: ApprovalHub; probe: Probe; codex: CodexServers | null } | 
  * is read, which decides whether it gets the hook; and where a Codex gets its own app server (apps/host/approvals/codex.ts).
  */
 export function useApprovalHub(hub: ApprovalHub | null, probe: Probe = async () => null, codex: CodexServers | null = null): void {
-  approvals = hub === null ? null : { hub, probe, codex };
+  // A private server forces --remote and disables Codex's own /rc. Only the host can opt in.
+  approvals = hub === null ? null : { hub, probe, codex: process.env["OVIS_CODEX_APP_SERVER"] === "1" ? codex : null };
 }
 
 let aliasOf: (kind: string) => Promise<string | null> = async () => null;

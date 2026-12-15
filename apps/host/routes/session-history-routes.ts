@@ -1,7 +1,9 @@
 /** History contains prompt text. Watchers cannot read it or resume a session. */
 import { type AgentController, resumeTimedOut, type HistoryFault, type StoreOptions } from "../core/index.ts";
+import { UUID } from "../agents/codex/codex-transcript-parser.ts";
+import { HistoryChanged } from "../agents/common/conversation-shared.ts";
 import { isSessionHistoryAgent } from "../panes/session-history.ts";
-import { badRequest, jsonResponse, readJsonObject } from "../platform/http.ts";
+import { badRequest, conflictResponse, jsonResponse, readJsonObject } from "../platform/http.ts";
 import { errorResponse } from "../herdr/worded-errors.ts";
 
 export const SESSION_HISTORY_PATH = "/api/sessions/history";
@@ -19,6 +21,24 @@ function failure({ status, error }: HistoryFault): Response {
 export async function handleSessionHistoryRequest(request: Request, url: URL, options: HistoryOptions): Promise<Response> {
   if (request.method !== "GET") return badRequest("method_not_allowed", "use GET");
   if (options.readOnly) return jsonResponse({ error: { code: "read_only", message: "this device can only watch" } }, 403);
+  if (url.searchParams.has("view_thread")) {
+    const query = url.searchParams;
+    const pane = query.get("pane_id"), thread = query.get("view_thread")!.toLowerCase(), before = query.get("before") ?? undefined;
+    if (query.get("agent") !== "codex" || !pane || !UUID.test(thread) || before === ""
+      || ["agent", "pane_id", "view_thread", "before"].some(key => query.getAll(key).length > 1)) {
+      return badRequest("invalid_codex_view", "Choose one Codex pane and a complete thread ID.");
+    }
+    const headers = { "cache-control": "no-store" };
+    try {
+      const result = await options.agents.codexHistoryView(pane, thread, before);
+      if (!result) return jsonResponse({ error: { code: "conversation_unavailable", message: "The conversation is unavailable." } }, 404, headers);
+      const { version: _version, ...conversation } = result;
+      return jsonResponse({ thread_id: thread, conversation }, 200, headers);
+    } catch (error) {
+      if (error instanceof HistoryChanged) return conflictResponse("history_changed", error.message, headers);
+      return errorResponse(error);
+    }
+  }
   const workspaceId = url.searchParams.get("workspace_id") ?? "";
   if (workspaceId === "") return badRequest("missing_workspace_id", "workspace_id is required");
   const agent = url.searchParams.get("agent") ?? "";

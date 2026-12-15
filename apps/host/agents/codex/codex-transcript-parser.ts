@@ -270,6 +270,10 @@ export function createCodexTranscriptParser(state: CodexParseState = { turns: []
       if (payload.type === "message") {
         if (payload.role === "user") {
           const content = Array.isArray(payload.content) ? payload.content : [{ type: "input_text", text: payload.content }];
+          if (string(record(content[0]).text).startsWith("Side conversation boundary.\n\nEverything before this boundary is inherited history")) {
+            const retained = record(record(entry.metadata).retained_source);
+            if (retained.complete === false && /^auto-compact-\d+$/.test(string(record(retained.id).turn_id))) continue;
+          }
           const skills = content.flatMap((block) => {
             const skill = selectedSkill(string(record(block).text));
             return skill ? [skill] : [];

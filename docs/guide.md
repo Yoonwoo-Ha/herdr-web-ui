@@ -887,6 +887,8 @@ The `HERDR_WEB_*` names these settings had before Ovis took its name (`HERDR_WEB
 | `OVIS_OPENAI_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible API root for voice input |
 | `OVIS_AUTO_UPDATE` | `0` | `1` installs new releases without asking |
 | `OVIS_UPDATE_CHANNEL` | unset (`stable`, or `beta` in a beta build of the desktop app) | `beta` also offers the [beta builds](#beta-builds) made from main; `stable` turns them off whatever the state dir's `update-channel` file says |
+| `OVIS_CODEX_APP_SERVER` | unset (off) | Set to `1` on the Ovis host to use a private app server for supported new Codex launches on local herdr-core on Linux and macOS. This lets Chat send turns and answer approvals directly. Codex's own remote control (`/rc`) is unavailable in these panes. |
+| `OVIS_CODEX_SHELL` | unset (off) | Set to `1` to enable the [Codex integration in new Bash and zsh terminals](sdk-sessions.md#follow-codex-in-an-interactive-shell). This also uses a private server for supported commands. |
 | `OVIS_TELEMETRY` | unset (on) | `0` sends no [anonymous usage counts](#anonymous-usage-counts), whatever the switch in Settings says. `DO_NOT_TRACK=1` does the same |
 | `OVIS_PUSH_SUBJECT` | this repository's URL | VAPID contact URL or `mailto:` address |
 | `OVIS_BUNDLE_MANIFEST` | unset | Remote-PC bundle manifest (path or URL) that overrides local and published bundles |
@@ -1093,7 +1095,13 @@ See [Access and safety](#access-and-safety) for who can connect to the app.
 
 The chat needs the agent's own session file. Check that the agent runs in a herdr pane on this PC (or on an added PC) and has already written its first message. Agents without a native reader always get the terminal-text view, and the Terminal view always works.
 
-On Linux or WSL, several Codex panes can share one background server. If Ovis cannot tell which conversation a pane shows, use **Terminal** for that running session. For a new conversation with Codex 0.174, open a shell in a new herdr pane and run `codex --no-daemon`. That Codex process keeps its own transcript open, which lets Ovis identify it after the first message. The flag applies to that launch only and takes it outside the shared background server.
+Codex chooses its own background server by default. Several panes can share it. **Earlier sessions** keeps the original `codex resume` command.
+
+On Linux and macOS, Ovis can match a local Codex conversation on herdr or herdr-core even if you connect after the first message. If two conversations look the same or the identifying text has scrolled away, choose **Open Terminal** to continue in the same session.
+
+To read a specific conversation without switching the terminal, run `/status` in Codex and copy the ID on the **Session** tab. In Chat, choose **View Codex history by ID** in the fallback message or **Find in chat**. Paste the ID and choose **View messages**. The conversation must still be loaded in the local Codex store that pane uses. The viewer is read-only, supports earlier messages and refreshes on request. It is unavailable on watching devices or with a remote Codex app server.
+
+On local herdr-core, you can [enable a private Codex app server](#configuration) for new launches. Restart the Ovis host after changing the setting. Existing panes keep their original backend. A private server gives Chat direct access to turns and approvals but disables Codex's own `/rc` in that pane.
 </details>
 
 <details>

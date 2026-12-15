@@ -24,6 +24,17 @@ function relay(...answers: Response[]) {
 }
 
 describe("session requests through the page's active transport", () => {
+  it("reads an explicit Codex ID separately from live pages and rejects a different or missing selection", async () => {
+    const thread = "01a278c8-ab7a-70b0-8228-8bcdb00ec42c";
+    const page = { thread_id: thread, conversation: { source: "codex-transcript" as const, turns: [] } };
+    const calls = relay(Response.json(page), Response.json({ ...page, thread_id: "other" }), Response.json({ sessions: [] }));
+    const request = () => host.workspaces.fetchCodexHistoryView("t/1", thread.toUpperCase(), "pc", "end:123");
+    expect(await request()).toEqual(page);
+    expect(calls[0]?.url).toBe(`/api/machines/pc/sessions/history?agent=codex&pane_id=t%2F1&view_thread=${thread}&before=end%3A123`);
+    expect(calls[0]?.init.cache).toBe("no-store");
+    for (let i = 0; i < 2; i++) await expect(request()).rejects.toMatchObject({ status: 409, code: "history_changed" });
+  });
+
   it("keeps paging, command deadlines and model requests scoped to the remote pane", async () => {
     const model = { via: "codex" as const, binding: "control", models: [], efforts: [], current: { model: "small", effort: "high" } };
     const change = { pane_id: "p/1", binding: model.binding, effort: "high" };

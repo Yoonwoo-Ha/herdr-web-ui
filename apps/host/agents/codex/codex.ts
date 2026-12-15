@@ -25,6 +25,7 @@ export { resumedThread };
 import { type CodexThreadRow, SHORT_THREAD_LIMIT, safeShortThreads, withoutOtherCodexStores, reportedRollout } from "./codex-thread-owners.ts";
 import { footedAnswerMatches, footedTailTranscript, footedShortTranscript, footedTurnOwner } from "./codex-footed.ts";
 import { titledCandidate } from "./codex-titles.ts";
+import { codexSidebarVisible } from "./codex-display-screen.ts";
 
 export const defaultCodexHome = (): string => process.env["CODEX_HOME"] || join(homedir(), ".codex");
 
@@ -525,7 +526,7 @@ interface LoadedThread {
  * misses an earlier rollout it continues, or when more than 32 are loaded: one left out, or what it
  * said, could be the one a pane shows, and another would then win by elimination.
  */
-async function loadedRollouts(home: string): Promise<Map<string, LoadedThread> | null> {
+export async function loadedRollouts(home: string, mode?: "display"): Promise<Map<string, LoadedThread> | null> {
   const ids = await heldThreadIds(home);
   if (ids === null || ids.size > HELD_THREAD_LIMIT) return null;
   const loaded = new Map<string, LoadedThread>();
@@ -540,10 +541,11 @@ async function loadedRollouts(home: string): Promise<Map<string, LoadedThread> |
       `SELECT id, rollout_path, (archived = 0 AND agent_role IS NULL${interactive(db)}) AS offered, (agent_role IS NOT NULL${hasSource ? " OR source LIKE '{\"subagent\":%'" : ""}) AS subagent FROM threads WHERE lower(id) IN (${list.map(() => "?").join(", ")})`,
     ).all(...list);
     opened.settled();
+    if (mode === "display" && rows.length !== ids.size) return null;
     if (new Set(rows.map((row) => row.id.toLowerCase())).size !== ids.size) return null;
     for (const row of rows) {
       const path = storeRolloutPath(row.rollout_path, home);
-      if (path === null) return null;
+      if (path === null || (mode === "display" && rolloutThread(path) !== row.id.toLowerCase())) return null;
       const segments = codexHistorySegments(path, home);
       if (!chainComplete(path, home)) return null;
       const holder = ids.get(row.id.toLowerCase());
@@ -1321,6 +1323,7 @@ async function transcriptPathAs(tipless: boolean, read: { tipped: boolean }, pan
     boundNewer = [];
   }
   const asRead = paths.length ? await paneRead({ paneId, source: "recent", lines: 400, stripAnsi: true }) : null;
+  if (asRead && codexSidebarVisible(asRead.text)) return null;
   const hidden = store?.lockHolderBirth !== undefined;
   // The process environment identifies a store, not which of its threads is on screen.
   const checkPeers = hidden || folderRollouts.size > 1 || crowded;

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, jest, mock, setSystemTime, spyOn } from "bun:test";
 import { crossingMs, OUTPUT_HARD_BYTES, OUTPUT_HIGH_BYTES, OUTPUT_JOIN_BYTES_PER_SECOND, OUTPUT_PAUSE_MAX_MS, OUTPUT_STALL_MS, OutputWindow, ReplayBuffer, wireBytes } from "../terminal/output-window.ts";
 import { connectionData, send } from "./connections.ts";
+import { codexResumeHint } from "../agents/codex/codex-resume-hint.ts";
 import { createInputLane } from "./input.ts";
 import type { PaneAttachment } from "./terminal-process.ts";
 import * as terminalProcess from "./terminal-process.ts";
@@ -851,6 +852,51 @@ async function cutCoreScreen(pane: ReturnType<typeof corePane>) {
   jest.advanceTimersByTime(ATTACH_STREAM_COALESCE_MS);
   return primary;
 }
+
+const nativeId = "01a278a1-c871-7bd3-a2a7-56de00127cc1";
+const nativeReport = `\x1b]7577;pid=456:time=1700000000:argv=${["/bin/codex", "resume", nativeId].map(word => Buffer.from(word).toString("base64")).join(",")}:mac=${"a".repeat(64)}\x1b\\`;
+
+it("observes only live hc reports across a split first paint, leaving the terminal stream intact", async () => {
+  using pane = corePane();
+  await pane.join();
+  const read = () => codexResumeHint("p", "term_0");
+  pane.data(nativeReport + "\x1b[?90");
+  expect(read()).toBeNull();
+  pane.data("01l" + nativeReport.slice(0, 21));
+  expect(read()).toBeNull();
+  pane.data(nativeReport.slice(21));
+  expect(read()).toEqual({ pid: 456, time: 1700000000, threadId: nativeId });
+  jest.advanceTimersByTime(ATTACH_STREAM_COALESCE_MS);
+  expect(coreOutput(pane.client.frames).map(frame => frame.data).join("")).toContain(nativeReport + "\x1b[?9001l" + nativeReport);
+  const previous = pane.channel();
+  await pane.replace();
+  expect(read()).toBeNull();
+  previous.onData(Buffer.from(nativeReport));
+  expect(read()).toBeNull();
+  pane.data("\x1b[?9001h" + nativeReport);
+  expect(read()?.threadId).toBe(nativeId);
+  pane.registry.terminalFrames.detach(pane.client, { type: "detach", pane_id: "p" });
+  expect(read()).toBeNull();
+});
+
+it("a late viewer's private stream cannot supply or cancel the primary's report", async () => {
+  using pane = corePane();
+  const primary = await cutCoreScreen(pane);
+  await pane.join(pane.viewer());
+  pane.data("\x1b[?9001l" + nativeReport);
+  expect(codexResumeHint("p", "term_0")).toBeNull();
+  primary.onData(Buffer.from(nativeReport));
+  pane.data("\x1b]7577;clear=1\x07");
+  expect(codexResumeHint("p", "term_0")?.threadId).toBe(nativeId);
+});
+
+it("ignores OSC 7577 reports from another hc machine", async () => {
+  using pane = corePane();
+  spyOn(coreRuntime, "hcMachine").mockReturnValue({ id: "other", name: "vps" });
+  await pane.join();
+  pane.data("\x1b[?9001l" + nativeReport);
+  expect(codexResumeHint("p", "term_0")).toBeNull();
+});
 
 it("a late hc viewer sees the whole screen before new output, without replaying a cut tail or resizing the owner", async () => {
   using pane = corePane();

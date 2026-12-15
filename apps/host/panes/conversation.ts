@@ -43,6 +43,7 @@ import type { PaneScrollInfo } from "../../../packages/protocol/runtime-api.ts";
 import { servedStatus } from "../approvals/codex.ts";
 import type { ServedThreadSettings } from "../approvals/codex-status.ts";
 import { codexFreshSession, codexHistorySegments, defaultCodexHome, readRange, rolloutThread } from "../agents/codex/codex.ts";
+import { codexDisplayPage } from "./codex-history-view.ts";
 import { finish } from "../agents/common/codex-images.ts";
 import { opencodeDatabasePath, opencodeFreshSession, opencodeReadKey, opencodeToolOutput } from "../agents/opencode/opencode.ts";
 import { DevinHistoryUnavailable } from "../agents/devin/devin.ts";
@@ -255,6 +256,13 @@ async function readPaneConversation(paneId: string, codexHome?: string, page: Co
     if (!(error instanceof ConversationUnavailable)) throw error;
     const pane = snapshot.panes.find((candidate) => candidate.pane_id === paneId);
     if (pane === undefined) { launchedAgents.forget(paneId); throw error; }
+    if (pane.agent === "codex" && error.message === "no_session_path") {
+      const display = await codexDisplayPage(pane, page, codexHome, socket).catch((cause: unknown) => {
+        if (cause instanceof HistoryChanged || cause instanceof ConversationReadPending) throw cause;
+        return null;
+      });
+      if (display) { launchedAgents.forget(paneId); return display; }
+    }
     if (pane.agent === "copilot") {
       const shown = copilotBindings.get(paneId);
       const reported = pane.agent_session?.value;

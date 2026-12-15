@@ -8,13 +8,16 @@ import * as compression from "../../../apps/host/terminal/output-zstd.ts";
 import * as negotiation from "../../../packages/protocol/terminal-zstd.ts";
 import * as output from "../../../apps/host/terminal/attach-output.ts";
 import * as core from "../../../apps/host/herdr-core/attach-session.ts";
+import { onOtherMachine } from "../../../packages/hc/snapshot.ts";
+import { isCodexExecutable } from "../../../apps/host/agents/codex/codex-executable.ts";
+import { UUID } from "../../../apps/host/agents/codex/codex-transcript-parser.ts";
 import * as receipts from "../../../packages/protocol/receipt-resume.ts";
 import * as ledger from "../../../apps/host/terminal/input-ledger.ts";
 import * as channel from "../../../apps/host/herdr/channel.ts";
 import * as leases from "../../../apps/host/terminal/typing-lease.ts";
 import type { createTerminalRegistry } from "../../../apps/host/core/terminals.ts";
 
-/** The only clock seen by the three loaded modules. Equal deadlines follow registration order. */
+/** The only clock seen by the loaded modules. Equal deadlines follow registration order. */
 export class Clock {
   now = 0;
   private next = 0;
@@ -39,7 +42,7 @@ export class Clock {
 /** Compile the checkout, not a model. Only the named imports can resolve; never fall back to
  * requiring a real host or runtime. No process-wide mock or timer patch survives a schedule. */
 export function compile(mutation?: Mutation) {
-  const files = ["apps/host/core/attach-batch.ts", processFile, registryFile];
+  const files = ["apps/host/agents/codex/codex-resume-hint.ts", "apps/host/core/attach-batch.ts", processFile, registryFile];
   const compiled = files.map(file => {
     const text = readFileSync(new URL(`../../../${file}`, import.meta.url), "utf8");
     const js = ts.transpileModule(variant(file, text, mutation), {
@@ -53,6 +56,9 @@ export function compile(mutation?: Mutation) {
       "apps/host/core/connections.ts": connections, "apps/host/terminal/output-window.ts": flow, "apps/host/terminal/attach-output.ts": output,
       "apps/host/terminal/output-zstd.ts": compression, "packages/protocol/terminal-zstd.ts": negotiation,
       "apps/host/herdr-core/attach-session.ts": core, "packages/protocol/receipt-resume.ts": receipts,
+      "packages/hc/snapshot.ts": { onOtherMachine },
+      "apps/host/agents/codex/codex-executable.ts": { isCodexExecutable },
+      "apps/host/agents/codex/codex-transcript-parser.ts": { UUID },
       // a ledger of its own per schedule: the stamps a schedule's frames carry never depend on the one before
       "apps/host/terminal/input-ledger.ts": { ...ledger, inputLedger: new ledger.InputLedger() },
       "apps/host/herdr/channel.ts": channel,

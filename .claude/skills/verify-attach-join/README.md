@@ -9,8 +9,9 @@ for checking a changed source file. Each run's verdict is `expected` in `check.t
 
 Each schedule starts with fresh clients, registry, output windows, processes, clock and promises.
 `load.ts` compiles the checkout's `apps/host/core/{terminals,terminal-process,attach-batch}.ts`
-in memory. It supplies an explicit import table and a local clock; a new unknown import fails,
-not falls back to the host. The native PTY is a fake. On hc the **real** `CoreAttachSession`
+and `apps/host/agents/codex/codex-resume-hint.ts` in memory. Each schedule gets its own
+live report state and local clock. An import outside the explicit table fails immediately.
+The native PTY is a fake. On hc the **real** `CoreAttachSession`
 runs over an in-memory channel. Snapshot lookup, command discovery and the conversation monitor
 do not contact a service. Connection state, frame encoding, ACK accounting, batching, replay
 truncation and the PTY's data/exit handlers are production code. Mutants change the source

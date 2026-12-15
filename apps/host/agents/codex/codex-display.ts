@@ -1,0 +1,94 @@
+import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
+import { paneRead } from "../../herdr/client.ts";
+import { processStartedAt, processStartIdentity } from "../../platform/process-start.ts";
+import { codexHistoryTail, defaultCodexHome, loadedRollouts, rolloutThread } from "./codex.ts";
+import { codexArgsAt, codexConversationMode } from "./codex-executable.ts";
+import { footedTurnOwner } from "./codex-footed.ts";
+import { certainProcessCodexHome, paneProcessStore } from "./codex-home.ts";
+import { codexProcessesOf } from "./codex-processes.ts";
+import { interactiveCodexArgs } from "./codex-resume-argv.ts";
+import type { CodexResumeHint } from "./codex-resume-hint.ts";
+import { rolloutHeader } from "./codex-rollout-paths.ts";
+import { type Candidate, completedTurnOf, footedAnswer, footedView, turnOf } from "./codex-screen-match.ts";
+import { activeExchange, codexColumns, completedExchange, runningQuestion } from "./codex-display-screen.ts";
+import { record } from "./codex-transcript-parser.ts";
+import { tipStripped } from "./tip/codex-tip.ts";
+
+type CodexDisplayProcess = { home: string; birth: number; pid: number };
+
+export async function codexDisplayProcess(pane: HerdrPane, configuredHome?: string): Promise<CodexDisplayProcess | null> {
+  if (pane.agent !== "codex") return null;
+  try {
+    const { list, key } = await codexProcessesOf(pane.pane_id);
+    const front = list[0];
+    if (!front?.argv || key !== String(front.pid) || codexConversationMode(front.argv) !== "local") return null;
+    if (!interactiveCodexArgs(front.argv.slice(codexArgsAt(front.argv)!))) return null;
+    const pid = front.pid;
+    const birth = processStartIdentity(pid);
+    if (birth === null) return null;
+    let home = await certainProcessCodexHome(pid, front.argv);
+    if (home === null) {
+      const store = await paneProcessStore(front, configuredHome ?? defaultCodexHome());
+      if (store?.lockHolderBirth !== birth) return null;
+      home = store.home;
+    }
+    if (configuredHome && home !== configuredHome) return null;
+    return processStartIdentity(pid) === birth ? { pid, home, birth } : null;
+  } catch { return null; }
+}
+
+// A peer can display a streamed answer before saving it. Its last finished exchange
+// says nothing about the pending question until that question is in the rollout.
+function hasKnownTurn(candidate: Candidate): boolean {
+  if (turnOf(candidate) !== true) return completedTurnOf(candidate) !== null;
+  return !!runningQuestion(candidate);
+}
+
+/** Codex can leave a parent named in OSC 7577 during /side. The hint can veto a mismatch
+ * but can never break a tie between loaded conversations or grant an action. */
+export async function codexDisplayRollout(pane: HerdrPane, hint: CodexResumeHint | null, configuredHome?: string): Promise<(CodexDisplayProcess & { path: string; side?: string }) | null> {
+  if (pane.agent_status !== "idle" && pane.agent_status !== "done" && pane.agent_status !== "working") return null;
+  const owner = await codexDisplayProcess(pane, configuredHome);
+  if (!owner) return null;
+  const { pid, birth, home } = owner;
+  try {
+    if (hint) {
+      const started = processStartedAt(pid);
+      if (pid !== hint.pid || started === null || hint.time < Math.floor(started / 1000) || hint.time > Math.floor(Date.now() / 1000)) return null;
+    }
+    const screen = await paneRead({ paneId: pane.pane_id, source: "detection", timeoutMs: 2000 });
+    if (screen.truncated) return null;
+    const rows = pane.scroll?.viewport_rows ?? pane.grid?.rows;
+    const live = rows ? screen.text.split("\n").slice(-rows).join("\n") : screen.text;
+    const columns = codexColumns(live);
+    if (!columns && /│|Side from main thread|Ask a follow-up question/.test(live)) return null;
+    const loaded = await loadedRollouts(home, "display");
+    if (!loaded?.size) return null;
+    const candidates = [...loaded.keys()].map(path => ({ path, text: codexHistoryTail(path, 1024 * 1024, home) }));
+    if (!candidates.every(hasKnownTurn)) return null;
+    const main = columns?.main ?? live;
+    const working = pane.agent_status === "working";
+    const candidate = working && columns?.focus !== "side" ? activeExchange(main, candidates) : completedExchange(main, candidates);
+    if (!candidate) return null;
+    const { path } = candidate;
+    if (!working && !columns) {
+      const shown = footedAnswer(footedView(tipStripped(main, candidates) ?? main));
+      const turn = shown && footedTurnOwner(shown, candidates, [], null);
+      if (!turn || turn.path !== path || turn.askedElsewhere(true)) return null;
+    }
+    const thread = loaded.get(path)!;
+    const id = rolloutThread(path);
+    if (!thread.offered || thread.child || !id || hint && hint.threadId !== id || rolloutHeader(path)?.id !== id) return null;
+    if (columns?.focus === "side") {
+      const child = working ? activeExchange(columns.side, candidates) : completedExchange(columns.side, candidates);
+      if (!child || child.path === path || loaded.get(child.path)?.child) return null;
+      const side = rolloutThread(child.path);
+      const header = rolloutHeader(child.path);
+      if (!side || header?.id !== side || header.thread_source !== "tui_side_chat"
+        || header.forked_from_id !== id || record(header.history_base).thread_id !== id
+        || loaded.get(child.path)?.segments.at(-2)?.path !== path) return null;
+      return processStartIdentity(pid) === birth ? { ...owner, path: child.path, side } : null;
+    }
+    return processStartIdentity(pid) === birth ? { path, ...owner } : null;
+  } catch { return null; }
+}

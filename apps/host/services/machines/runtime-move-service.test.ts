@@ -10,7 +10,11 @@ import type { MovePane, MovePlan } from "../../../../packages/protocol/runtime-m
 import * as client from "../../herdr/client.ts";
 import { inputController } from "../../terminal/input-ledger.ts";
 import { HerdrError } from "../../herdr/client.ts";
-import { herdrSource, sameShape } from "./runtime-move-service.ts";
+import * as served from "../../runtime/capabilities.ts";
+import { ApprovalHub } from "../../approvals/hub.ts";
+import { useApprovalHub } from "../../panes/agent-launch.ts";
+import { launchedAgents } from "../../panes/launched-agents.ts";
+import { herdrAtSocket, herdrSource, sameShape } from "./runtime-move-service.ts";
 import { moveAgentReaders, sessionAwarePane, withAgentSessions } from "./runtime-move-agents.ts";
 
 const resting = { readActivity: async () => "idle" as const, owner: "holder" };
@@ -35,6 +39,31 @@ it("lets a waiting move go only when what was shown is what moves", () => {
 const HELD = Promise.resolve();
 const inline = <T,>(_pane: string, task: () => T | Promise<T>): Promise<T> => HELD.then(task);
 const idle = async () => ({ agent: "claude", agent_status: "idle" as const, agent_session: { value: "s1" } as never });
+
+it("reopens Codex with the saved command on rollback and after an interrupted move", async () => {
+  const id = "019c95d1-7730-7000-8000-000000001122";
+  const pane = "move-codex";
+  const hub = new ApprovalHub("/unused", []);
+  const runtime = spyOn(served, "capabilities").mockReturnValue(served.HERDR);
+  const snapshot = spyOn(client, "sessionSnapshot").mockResolvedValue({ version: "0.9.5", protocol: 22, panes: [], workspaces: [], tabs: [], layouts: [], agents: [] });
+  const start = spyOn(client, "agentStart").mockResolvedValue({});
+  useApprovalHub(hub, async () => ({ version: "0.177.4" }));
+  try {
+    await herdrSource(() => false, async () => true, inline).start(pane, ["codex", "resume", id]);
+    await herdrAtSocket("/original.sock").source.start(pane, ["codex", "resume", id]);
+    expect(start.mock.calls.map(([run, socket]) => [run.kind, run.program, run.args, socket])).toEqual([
+      ["codex", undefined, ["resume", id], undefined],
+      ["codex", undefined, ["resume", id], "/original.sock"],
+    ]);
+  } finally {
+    start.mockRestore();
+    snapshot.mockRestore();
+    runtime.mockRestore();
+    launchedAgents.forget(pane);
+    useApprovalHub(null);
+    hub.stop();
+  }
+});
 
 it("sends an exit only in the pane's input lane, after what was typed before it, and not over a message queued meanwhile", async () => {
   let tail: Promise<unknown> = Promise.resolve();

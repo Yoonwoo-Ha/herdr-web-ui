@@ -6,7 +6,9 @@ import { inputLedger, type Read } from "../terminal/input-ledger.ts";
 import { typingLeases } from "../terminal/typing-lease.ts";
 import type { WindowsControl } from "../terminal/windows-control.ts";
 import { CoreAttachSession } from "../herdr-core/attach-session.ts";
-import { coreConnection, HC_MOVED, hcBin } from "../herdr-core/runtime.ts";
+import { watchCodexResume } from "../agents/codex/codex-resume-hint.ts";
+import { onOtherMachine } from "../../../packages/hc/snapshot.ts";
+import { coreConnection, HC_MOVED, hcBin, hcMachine } from "../herdr-core/runtime.ts";
 import { capabilities } from "../runtime/capabilities.ts";
 import { MirrorSession } from "../terminal/mirror.ts";
 import { ReplayBuffer } from "../terminal/output-window.ts";
@@ -746,6 +748,7 @@ export function createSpawnAttachment({ attachments, retiringAttachments, termin
       const session: HerdrAttach | CoreAttachSession = history
         ? new CoreAttachSession({
           hc: coreConnection(), terminal: attachedTerminal, cols: options.cols, rows: options.rows, onExit: ended,
+          ...(hcMachine() === null && !onOtherMachine(attachedTerminal) && { liveOutput: watchCodexResume(paneId, attachedTerminal) }),
           onData: (data, source) => {
             if (attachments.get(paneId) !== attachment) return;
             const fromCore = source === undefined;

@@ -5,6 +5,11 @@ import { appendFileSync, closeSync, mkdirSync, mkdtempSync, openSync, rmSync, st
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { codexOpenRollout, codexTranscriptPath } from "./codex.ts";
+import { codexDisplayProcess, codexDisplayRollout } from "./codex-display.ts";
+import { watchCodexResume } from "./codex-resume-hint.ts";
+import { resumeReport } from "../resume-report.ts";
+import * as runtime from "../../runtime/capabilities.ts";
+import * as pages from "../../panes/transcript-pages.ts";
 import type { ProcessRow } from "../../platform/windows-processes.ts";
 import * as codexModule from "./codex.ts";
 import * as transcriptPaths from "../../panes/transcript-paths.ts";
@@ -2634,6 +2639,200 @@ const fixturePane = (id: string, cwd = root) => ({
   agent: "codex" as const, agent_status: "working" as const, cwd, focused: false, revision: 0,
 });
 
+async function displayFixture(peerQuestion = "What is six times seven?") {
+  const original = "What is six times seven?";
+  const otherId = "01a0c7a1-56d9-7e20-9f08-f7a2d973bc02";
+  const db = new Database(join(home, "state_5.sqlite"));
+  db.exec("DELETE FROM threads");
+  for (const id of [thread, otherId]) {
+    const question = id === thread ? original : peerQuestion;
+    const file = join(home, "sessions", `rollout-2026-12-14T00-00-00-${id}.jsonl`);
+    writeFileSync(file, [
+      { type: "session_meta", payload: { id, cwd: root, source: "cli" } },
+      said("user_message", question),
+      { type: "event_msg", payload: { type: "item_completed", turn_id: "a", item: { type: "UserMessage", content: [{ type: "input_text", text: question }] } } },
+      said("agent_message", "42"),
+      { type: "event_msg", payload: { type: "task_complete", turn_id: "a", last_agent_message: "42" } },
+    ].map(entry => JSON.stringify(entry)).join("\n") + "\n");
+    db.query("INSERT INTO threads VALUES (?, ?, ?, 0, NULL, 1, 1, 'cli')").run(id, file, root);
+    if (id === thread) path = fs.realpathSync(file);
+  }
+  db.close();
+  const { pid } = await runningCodex(true, { ...process.env, CODEX_HOME: home });
+  foreground = [{ pid, argv: [join(root, "codex"), "resume", thread] }];
+  screen = `>_ OpenAI Codex (v0.177.4)\n\n› ${original}\n\n• 42\n\n  Worked for <1s • 07:36\n\n› Ask Codex to do anything\n\n  gpt-5.4 default · /tmp/work`;
+  const pane = { ...fixturePane(root), agent_status: "idle" as const };
+  const hint = { pid, threadId: thread, time: Math.floor(Date.now() / 1000) };
+  return { pane, hint, otherId, peer: join(home, "sessions", `rollout-2026-12-14T00-00-00-${otherId}.jsonl`) };
+}
+
+heldIt("shows a corroborated recovery hint only in Chat and drops a page when the report changes during the read", async () => {
+  const { pane, hint } = await displayFixture();
+  const current = { ...pane, terminal_id: "t1" };
+  const snapshot = spyOn(herdr, "sessionSnapshot").mockResolvedValue({ ...labelledSnapshot(), panes: [current] });
+  const here = spyOn(runtime, "capabilities").mockReturnValue(runtime.HERDR_CORE);
+  const stream = watchCodexResume(root, current.terminal_id);
+  const token = "0".repeat(32);
+  const report = resumeReport({ ...hint, argv: ["/bin/codex", "resume", thread], cwd: root }, token)!;
+  const clear = resumeReport({ ...hint, clear: true }, token)!;
+  const unavailable = { message: "no_session_path" };
+  try {
+    await loaded(thread);
+    expect(await paneConversation(root, home)).toMatchObject({ source: "codex-transcript", screen: true });
+    stream.feed(report);
+    const answer = await paneConversation(root, home);
+    expect(answer).toMatchObject({ source: "codex-transcript", screen: true });
+    expect(answer.turns).toHaveLength(2);
+    expect(answer.history_id).toBe(pages.transcriptPage("codex-transcript", path, {}, home).history_id);
+    await expect(paneTranscript(root, home)).rejects.toMatchObject(unavailable);
+    expect(await codexOpenRollout(root, root, home)).toBeNull();
+    const read = pages.transcriptPage;
+    const page = spyOn(pages, "transcriptPage").mockImplementationOnce((...args) => {
+      const value = read(...args);
+      stream.feed(clear + report);
+      return value;
+    });
+    try {
+      await expect(paneConversation(root, home)).rejects.toMatchObject(unavailable);
+      expect(page).toHaveBeenCalledTimes(1);
+    } finally { page.mockRestore(); }
+    here.mockReturnValue(runtime.HERDR);
+    expect(await paneConversation(root, home)).toMatchObject({ source: "codex-transcript", screen: true });
+    here.mockReturnValue(runtime.HERDR_CORE);
+    stream.feed(clear);
+    await expect(paneConversation(root, home)).rejects.toMatchObject(unavailable);
+    stream.reset();
+    await expect(paneConversation(root, home)).rejects.toMatchObject(unavailable);
+    const replacement = await runningCodex(false, { ...process.env, CODEX_HOME: home });
+    foreground = [{ pid: replacement.pid, argv: ["codex", "--yolo"] }];
+    expect((await paneConversation(root, home)).turns).toHaveLength(2);
+    stream.reset();
+    expect((await paneConversation(root, home)).turns).toHaveLength(2);
+  } finally {
+    stream.close();
+    here.mockRestore();
+    snapshot.mockRestore();
+  }
+});
+
+heldIt("uses a Codex resume hint only for display when one of two identical saved exchanges is loaded", async () => {
+  const { pane, hint, otherId } = await displayFixture();
+  expect(await codexDisplayRollout(pane, hint, home)).toBeNull();
+  await loaded(thread);
+  expect(await resolve()).toBeNull();
+  expect(await codexDisplayRollout(pane, hint, home)).toEqual({ path, home, birth: processStart.processStartIdentity(hint.pid)!, pid: hint.pid });
+  expect(await resolve()).toBeNull();
+  expect(await codexOpenRollout(root, root, home)).toBeNull();
+  expect(await codexDisplayRollout(pane, { ...hint, threadId: otherId }, home)).toBeNull();
+  await loaded(otherId);
+  expect(await codexDisplayRollout(pane, hint, home)).toBeNull();
+});
+
+heldIt("identifies a unique completed exchange across panes without a report, including late and non-reporting launches", async () => {
+  const { pane, hint, otherId, peer } = await displayFixture("What is seven multiplied by six?");
+  await loaded(thread, otherId);
+  expect(await codexDisplayRollout(pane, hint, home)).toMatchObject({ path, pid: hint.pid });
+  expect(await codexDisplayRollout(pane, { ...hint, threadId: otherId }, home)).toBeNull();
+  for (const args of [[], ["--yolo"], ["-s", "workspace-write"], ["resume", otherId],
+    ["Explain this repository"], ["resume", otherId, "review"], ["--", "exec"], ["-C", "review", "Explain this repository"]]) {
+    foreground = [{ pid: hint.pid, argv: ["codex", ...args] }];
+    expect(await codexDisplayRollout(pane, null, home), args.join(" ")).toMatchObject({ path, pid: hint.pid });
+  }
+  screen = screen.replace("What is six times seven?", "What is seven multiplied by six?");
+  expect(await codexDisplayRollout(pane, null, home)).toMatchObject({ path: fs.realpathSync(peer) });
+  expect(await codexDisplayRollout(pane, hint, home)).toBeNull();
+});
+
+heldIt("keeps an identical loaded peer ambiguous even with a resume ID, and checks the live rows", async () => {
+  const { pane, hint, otherId } = await displayFixture();
+  await loaded(thread);
+  const read = spyOn(herdr, "paneRead").mockImplementation(async ({ source }) =>
+    ({ source, text: source === "detection" ? screen : "", truncated: false }) as Awaited<ReturnType<typeof herdr.paneRead>>);
+  try {
+    expect(await codexDisplayRollout(pane, null, home)).toMatchObject({ path });
+    const short = { ...pane, scroll: { viewport_rows: 4, max_offset_from_bottom: 20, offset_from_bottom: 0 } };
+    expect(await codexDisplayRollout(short, null, home)).toBeNull();
+  } finally { read.mockRestore(); }
+  await loaded(otherId);
+  expect(await codexDisplayRollout(pane, null, home)).toBeNull();
+  expect(await codexDisplayRollout(pane, hint, home)).toBeNull();
+});
+
+heldIt("checks unfinished peers for a conflicting or missing prompt before showing a completed turn", async () => {
+  const { pane, hint, otherId, peer } = await displayFixture("Other question");
+  await loaded(thread, otherId);
+  const start = JSON.stringify({ type: "event_msg", payload: { type: "task_started", turn_id: "b" } }) + "\n";
+  const ask = (text: string) => JSON.stringify({ type: "event_msg", payload: { type: "item_completed", turn_id: "b", item: { type: "UserMessage", content: [{ type: "input_text", text }] } } }) + "\n";
+  appendFileSync(peer, start);
+  expect(await codexDisplayRollout(pane, hint, home)).toBeNull();
+  const size = statSync(peer).size;
+  appendFileSync(peer, ask("Unrelated work"));
+  expect(await codexDisplayRollout(pane, null, home)).toMatchObject({ path });
+  truncateSync(peer, size);
+  appendFileSync(peer, ask("What is six times seven?"));
+  expect(await codexDisplayRollout(pane, null, home)).toBeNull();
+  expect(await codexDisplayRollout(pane, hint, home)).toBeNull();
+});
+
+heldIt("rejects a Codex resume hint from another process, generation, store or backend", async () => {
+  const { pane, hint } = await displayFixture();
+  await loaded(thread);
+  expect(await codexDisplayRollout(pane, { ...hint, pid: hint.pid + 1 }, home)).toBeNull();
+  expect(await codexDisplayRollout(pane, { ...hint, time: hint.time - 60 }, home)).toBeNull();
+  expect(await codexDisplayRollout(pane, hint, join(root, "another"))).toBeNull();
+  expect(await codexDisplayProcess(pane, home)).toMatchObject({ pid: hint.pid, home });
+  expect(await codexDisplayProcess({ ...pane, agent: "claude" }, home)).toBeNull();
+  for (const args of [["-s", "workspace-write", "exec", "hello"], ["--yolo", "review"], ["-C", "resume", "app-server"],
+    ["--model=custom", "e", "hello"], ["--unknown", "exec"], ["mcp-server"]]) {
+    foreground = [{ pid: hint.pid, argv: ["codex", ...args] }];
+    expect(await codexDisplayProcess(pane, home), args.join(" ")).toBeNull();
+  }
+  foreground = [{ pid: hint.pid, argv: ["codex", "--remote", "unix:///tmp/elsewhere"] }];
+  expect(await codexDisplayRollout(pane, hint, home)).toBeNull();
+});
+
+heldIt("matches an active Codex prompt to its open turn, withholding drafts and ambiguous questions", async () => {
+  const { pane, hint, peer, otherId } = await displayFixture("An unrelated question");
+  await loaded(thread, otherId);
+  const busy = { ...pane, agent_status: "working" as const };
+  const question = "Check the deployment notes for this workspace";
+  const append = (file: string) => appendFileSync(file, [
+    { type: "event_msg", payload: { type: "task_started", turn_id: "b" } },
+    { type: "event_msg", payload: { type: "item_completed", turn_id: "b", item: { type: "UserMessage", content: [{ type: "input_text", text: question }] } } },
+  ].map(row => JSON.stringify(row)).join("\n") + "\n");
+  screen = `› ${question}\n\n• Working (1s • esc to interrupt)\n\n› Ask Codex to do anything\n\n  gpt-5.4 default · /tmp/work`;
+  expect(await codexDisplayRollout(busy, null, home)).toBeNull();
+  append(path);
+  expect(await codexDisplayRollout(busy, null, home)).toMatchObject({ path });
+  const end = statSync(path).size;
+  appendFileSync(path, JSON.stringify({ type: "event_msg", payload: { type: "task_complete", turn_id: "b", last_agent_message: "done" } })
+    + "\n" + JSON.stringify(said("user_message", "new question")) + "\n");
+  expect(await codexDisplayRollout(busy, null, home)).toBeNull();
+  truncateSync(path, end);
+  const active = screen;
+  screen = active.replace("Ask Codex to do anything", "unsent draft");
+  expect(await codexDisplayRollout(busy, hint, home)).toBeNull();
+  screen = active;
+  append(peer);
+  expect(await codexDisplayRollout(busy, hint, home)).toBeNull();
+});
+
+heldIt("refuses an idle Codex resume hint without the exact completed exchange on the live screen", async () => {
+  const { pane, hint } = await displayFixture();
+  await loaded(thread);
+  const full = screen;
+  for (const changed of ["", full.replace("42", "43"), full.replace("six", "seven"), full.replace("› Ask Codex to do anything", "› a draft"),
+    full + "\n  Side from main thread · ^/ to switch", full + "    │ Other column"]) {
+    screen = changed;
+    expect(await codexDisplayRollout(pane, hint, home), changed).toBeNull();
+  }
+  screen = full;
+  appendFileSync(path, JSON.stringify({ type: "event_msg", payload: { type: "task_started", turn_id: "b" } }) + "\n");
+  expect(await codexDisplayRollout(pane, hint, home)).toBeNull();
+  appendFileSync(path, JSON.stringify({ type: "event_msg", payload: { type: "turn_aborted", turn_id: "b" } }) + "\n");
+  expect(await codexDisplayRollout(pane, hint, home)).toBeNull();
+});
+
 shortIt("ignores a same-directory peer that uses another Codex home", async () => {
   await shortSession();
   const otherHome = join(root, "other-codex-home");
@@ -3617,6 +3816,23 @@ describe("a Codex pane whose last answer the screen never shows whole binds only
 
   const fresh = (pid: number) => [{ pid, argv: ["/usr/bin/codex"] }];
   const resumedOnB = (pid: number) => [{ pid, argv: ["/usr/bin/codex", "resume", threadB] }];
+
+  heldIt("leaves two resumed conversations with the same question and answer unbound until the screen distinguishes them (#5710)", async () => {
+    const question = "What is six times seven?";
+    const turns = [[question, "42"]] as const;
+    finishedRollout(path, thread, turns);
+    conversationB(turns);
+    await loaded(thread, threadB);
+    foreground = resumedOnB(2147483500);
+    screen = [...header("0.177.4"), ...finishedTurn(question, ["• 42"]), ...idle].join("\n");
+    expect(await resolve()).toBeNull();
+    expect(await codexOpenRollout(root, root, home)).toBeNull();
+
+    // The picker switched to A without changing the command line that launched B.
+    finishedRollout(path, thread, [...turns, ["Explain your work", longAnswer]]);
+    screen = [...header("0.177.4"), ...finishedTurn("Explain your work", wrapped("• ", longAnswer)), ...idle].join("\n");
+    expect(await resolve()).toBe(path);
+  });
 
   const quotePrompt = `Another agent proposed this, answer yes or no: ${longAnswer}`;
   const quoteScreen = () => [...header(), ...finishedTurn(quotePrompt, ["• Yes."]), ...idle].join("\n");
