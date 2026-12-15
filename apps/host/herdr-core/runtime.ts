@@ -4,7 +4,7 @@ import { type AdapterOptions, coreWire } from "./core-wire.ts";
 import { forwarding, serveWire } from "../herdr/wire.ts";
 import { typingLeases } from "../terminal/typing-lease.ts";
 import { holdPresence, type Presence } from "../platform/presence.ts";
-import { HcConnection, HcError, HcReplyError } from "../../../packages/hc/connection.ts";
+import { HcConnection, HcError, HcReplyError, type HcTransport } from "../../../packages/hc/connection.ts";
 import { spawnHcConnect } from "./hc-connect.ts";
 import { MachineScopedConnection } from "./machine-scope.ts";
 import { SeenMarker } from "../../../packages/hc/seen-label.ts";
@@ -125,22 +125,33 @@ export function heldCoreEndpoint(): string | null {
  * on. It is the core `hc connect` reached as the runtime started, fixed then as the adapter's address is: its socket as
  * hc names it and the pid it answered with, so a core behind a file that outlived another (a tunnel, an inode a
  * remount gave out again) is still another. null where HERDR_SOCKET's own file says it: another runtime, another
- * machine's terminals, Windows (the core's named pipe has no file), or a core that did not answer at the start.
+ * machine's terminals, Windows (the core's named pipe has no file), or an answering core that did not say its pid at
+ * the start.
  */
 export function coreIdentity(): { socket: string; pid: number } | null {
   return reached !== null && herdrSocketPath() === adapterSocket ? reached : null;
 }
 
-/** how long a start waits for the core to say its pid; past it the adapter's socket names the herdr, as before herdr-core had one */
+/** how long a start waits for the core to answer `server.status` before failing as CoreStartFailed */
 const REACHED_TIMEOUT_MS = 5_000;
 
-async function reachedCore(hc: HcConnection): Promise<{ socket: string; pid: number } | null> {
+async function reachedCore(hc: HcConnection, timeoutMs = REACHED_TIMEOUT_MS, warnMissingPid = true): Promise<{ socket: string; pid: number } | null> {
   try {
-    return { socket: coreSocketPath(), pid: (await hc.call("server.status", {}, REACHED_TIMEOUT_MS)).pid };
+    const { pid } = await hc.call("server.status", {}, timeoutMs);
+    if (typeof pid !== "number") {
+      if (warnMissingPid) console.warn("[herdr-core] the core did not say its pid: drafts and views are kept for this server's run only");
+      return null;
+    }
+    return { socket: coreSocketPath(), pid };
   } catch (error) {
-    // a core that cannot be reached at all is reported by every call the server makes to it; one that answers without its pid only here
-    if (error instanceof HcReplyError) console.warn(`[herdr-core] the core did not say its pid (${error.message}): drafts and views are kept for this server's run only`);
-    return null;
+    // a test isolation refusal must still stop loudly rather than silently fall back to herdr
+    if (error instanceof HcError && error.kind === "live_core_refused") throw error;
+    // an answering core that only omits its pid (e.g. an older core without `server.status`) still runs; any other failure means the core never answered
+    if (error instanceof HcReplyError) {
+      if (warnMissingPid) console.warn(`[herdr-core] the core did not say its pid (${error.message}): drafts and views are kept for this server's run only`);
+      return null;
+    }
+    throw new CoreStartFailed(`herdr-core did not answer: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
 }
 
@@ -185,10 +196,10 @@ const REMOTE_HC_TIMEOUT_MS = 30_000;
  * (a later change of hc's settings or of HC_SOCKET reaches no other core), and none once `revoked` says so: a run that
  * ended opens nothing again.
  */
-function connectionTo(endpoint: string | null, revoked: () => boolean): HcConnection {
+function connectionTo(endpoint: string | null, revoked: () => boolean, connect: (bin: string, env?: Record<string, string | undefined>) => HcTransport = spawnHcConnect): HcConnection {
   const spawn = () => {
     if (revoked()) throw new HcError("closed", "this server no longer serves the core: its line is not opened again");
-    return spawnHcConnect(hcBin(), { ...coreStartEnv({ ...(hcEnv() ?? process.env), ...herdrSocketBefore }, terminalEnvironment), ...(endpoint === null ? {} : { HC_SOCKET: endpoint }) });
+    return connect(hcBin(), { ...coreStartEnv({ ...(hcEnv() ?? process.env), ...herdrSocketBefore }, terminalEnvironment), ...(endpoint === null ? {} : { HC_SOCKET: endpoint }) });
   };
   const machine = hcMachine();
   return machine === null ? new HcConnection(spawn) : new MachineScopedConnection(spawn, machine.name, machine.id, { timeoutMs: REMOTE_HC_TIMEOUT_MS });
@@ -267,8 +278,14 @@ const readable = (dir: string): boolean => {
   try { accessSync(dir, constants.R_OK); return true; } catch { return false; }
 };
 
+export interface StartRuntimeOptions {
+  connect?: (bin: string, env?: Record<string, string | undefined>) => HcTransport;
+  reachedTimeoutMs?: number;
+}
+
 export async function startRuntime(stateDirGiven: string, agents: RuntimeAgents, find: (onRefused?: (bin: string, reason: string) => void) => Promise<FoundHc | null> = (onRefused) => findHc(onRefused ? { onRefused } : {}),
-  terminalEnv: () => Promise<Record<string, string>> = () => userTerminalEnv(hcEnv() ?? process.env)): Promise<ServedRuntime | null> {
+  terminalEnv: () => Promise<Record<string, string>> = () => userTerminalEnv(hcEnv() ?? process.env),
+  options?: StartRuntimeOptions): Promise<ServedRuntime | null> {
   if (runtime() !== "herdr-core") return null;
   const platform = process.platform;
   if (platform !== "linux" && platform !== "darwin" && platform !== "win32") {
@@ -391,7 +408,7 @@ export async function startRuntime(stateDirGiven: string, agents: RuntimeAgents,
     // saved herdr-core falls back to herdr from; nothing else in this start is
     if (endpoint !== null) heldEndpoint = endpoint.path;
     try {
-      hc = connectionTo(endpoint?.path ?? null, () => revoked);
+      hc = connectionTo(endpoint?.path ?? null, () => revoked, options?.connect);
       connection = hc;
       const reached_ = hc;
       if (coreRuns) void reading.then((env) => { if (connection === reached_) terminalEnvironment = env; });
@@ -424,10 +441,12 @@ export async function startRuntime(stateDirGiven: string, agents: RuntimeAgents,
     // how its Claude or Codex comes back after hc lost a kept terminal, read off this PC's processes: another machine's are not here
     resumes = hcMachine() === null ? agents.resumeReports(hc, platform) : null;
     if (herdrSocketBefore === null || process.env["HERDR_SOCKET"] !== adapterSocket) herdrSocketBefore = { HERDR_SOCKET: process.env["HERDR_SOCKET"] };
+    // before the server reads its first snapshot: confirm the core answers, and (on Unix) fix what it names the herdr
+    // by for the run; HERDR_SOCKET stays untouched if the core fails to answer so a fallback to herdr keeps the old one
+    const identity = hcMachine() === null ? await reachedCore(hc, options?.reachedTimeoutMs, unix) : null;
+    reached = unix ? identity : null;
     adapterSocket = address;
     process.env["HERDR_SOCKET"] = address;
-    // before the server reads its first snapshot: what it names the herdr by is fixed for the run
-    reached = unix && hcMachine() === null ? await reachedCore(hc) : null;
     serveRuntime(HERDR_CORE);
     // its first call starts `hc connect`, which takes HERDR_SOCKET as it was before the adapter's (herdrSocketBefore)
     resumes?.start();

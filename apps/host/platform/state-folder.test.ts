@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { FakeHcCore } from "../../../packages/hc/core.fake.ts";
 import { type RuntimeAgents, setRuntime, startRuntime } from "../herdr-core/runtime.ts";
 import { guardLibrary, pinFolder } from "./owner-guard.ts";
 import { claimStateFolder, holdStateFolder, StateFolderRefusal, stateFolderRefusal } from "./state-folder.ts";
@@ -28,7 +29,7 @@ function scratch() {
 const noAgents: RuntimeAgents = { adapter: { opencodeTitled: () => [], opencodeRoots: () => [] }, resumeReports: () => null };
 const startCore = (dir: string) => {
   setRuntime("herdr-core");
-  return startRuntime(dir, noAgents, async () => ({ bin: "/nonexistent/hc", version: "0.1.23" }), async () => ({}));
+  return startRuntime(dir, noAgents, async () => ({ bin: "/nonexistent/hc", version: "0.1.23" }), async () => ({}), { connect: () => new FakeHcCore({ pid: 1 }).transport() });
 };
 
 it.skipIf(process.platform === "win32")("makes a missing folder this account's alone, and claims it again as it is", () => {

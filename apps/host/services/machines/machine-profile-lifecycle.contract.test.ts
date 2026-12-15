@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { createServer } from "../../index.ts";
+import { FakeHcCore } from "../../../../packages/hc/core.fake.ts";
 import { claimServerState, MachineProfileError } from "./machine-profile.ts";
 import { cleanup, cookieRow, headers, it, launch, owner, root, scratch, state, token } from "./machine-profile.test-helpers.ts";
 import { guardLibrary, holdFolderForLife } from "../../platform/owner-guard.ts";
@@ -282,19 +283,23 @@ it("refuses an ordinary server whose folder a profile marked after its first loo
   expect(readdirSync(dir)).toEqual(["machine-profile.json"]);
 });
 
-/** A herdr-core for an ordinary server: `hc` answers its version, and nothing of the user's core is looked at. */
-function fakeCore(onVersion = ""): Record<string, string> {
+/** A herdr-core for an ordinary server: `hc` answers its version and connects to an isolated fake core. */
+async function fakeCore(onVersion = ""): Promise<Record<string, string>> {
   const bin = scratch();
+  const core = mkdtempSync("/tmp/ovis-machine-core-");
+  const socket = join(core, "hc.sock");
+  const listening = await new FakeHcCore({ pid: 1, version: "0.1.18" }).listen(socket);
+  cleanup.push(async () => { await listening.close(); rmSync(core, { recursive: true, force: true }); });
+  const bridge = join(bin, "bridge.ts");
+  writeFileSync(bridge, `const socket = await Bun.connect({ unix: ${JSON.stringify(socket)}, socket: { data(_, bytes) { process.stdout.write(bytes); }, close() { process.exit(0); } } });\nfor await (const chunk of Bun.stdin.stream()) socket.write(chunk);\nsocket.end();\n`);
   const hc = join(bin, "hc");
-  writeFileSync(hc, `#!/bin/sh\nif [ "$1" = --version ]; then ${onVersion} echo 'hc 0.1.18'; else exit 1; fi\n`, { mode: 0o700 });
-  const core = mkdtempSync("/tmp/ovis-machine-core-absent-");
-  cleanup.push(() => rmSync(core, { recursive: true, force: true }));
-  return { OVIS_PROFILE: "", OVIS_PREVIEW: "", OVIS_RUNTIME: "herdr-core", OVIS_HC_BIN: hc, HC_SOCKET: join(core, "absent.sock"), XDG_RUNTIME_DIR: core, XDG_STATE_HOME: core, XDG_CONFIG_HOME: core };
+  writeFileSync(hc, `#!/bin/sh\nif [ "$1" = --version ]; then ${onVersion} echo 'hc 0.1.18'; exit 0; fi\nexec '${process.execPath}' '${bridge}'\n`, { mode: 0o700 });
+  return { OVIS_PROFILE: "", OVIS_PREVIEW: "", OVIS_RUNTIME: "herdr-core", OVIS_HC_BIN: hc, HC_SOCKET: socket, XDG_RUNTIME_DIR: core, XDG_STATE_HOME: core, XDG_CONFIG_HOME: core };
 }
 
 it("refuses an ordinary server whose folder a profile marked while its herdr-core started, before it names its runtime or writes there, and stops that runtime", async () => {
   const dir = state();
-  const server = launch(dir, fakeCore(`printf '%s' '{"profile":"machine"}' > '${join(dir, "machine-profile.json")}';`));
+  const server = launch(dir, await fakeCore(`printf '%s' '{"profile":"machine"}' > '${join(dir, "machine-profile.json")}';`));
   expect(await refused(server)).toContain(join(dir, "machine-profile.json"));
   expect(server.output()).not.toContain("Runtime:");
   expect(readdirSync(dir)).toEqual(["machine-profile.json"]);
@@ -304,7 +309,7 @@ it("names the runtime it serves after a herdr-core chosen in Settings falls back
   const dir = state();
   writeFileSync(join(dir, "runtime-0.json"), JSON.stringify({ runtime: "herdr-core", previous: "herdr" }));
   // no hc at all, and nothing in the environment choosing a runtime: the saved choice falls back
-  const server = launch(dir, { ...fakeCore(), OVIS_RUNTIME: "", OVIS_HC_BIN: join(scratch(), "hc-absent") });
+  const server = launch(dir, { ...(await fakeCore()), OVIS_RUNTIME: "", OVIS_HC_BIN: join(scratch(), "hc-absent") });
   await bounded(server.ready, 20_000);
   expect(server.output()).toContain("serving herdr.");
   expect(server.output()).toMatch(/^Runtime: herdr \(/m);
@@ -321,7 +326,7 @@ console.log = (...args) => {
   log(...args);
 };
 `);
-  const server = launch(dir, { ...fakeCore(), BUN_OPTIONS: `--preload=${preload}` });
+  const server = launch(dir, { ...(await fakeCore()), BUN_OPTIONS: `--preload=${preload}` });
   expect(await refused(server)).toContain(join(dir, "machine-profile.json"));
   expect(server.output()).toContain("Runtime: herdr-core");
   expect(readdirSync(dir)).not.toContain("herdr-core.sock");
