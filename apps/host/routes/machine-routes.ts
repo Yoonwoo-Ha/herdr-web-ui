@@ -24,22 +24,31 @@ import type { TelemetryIngress } from "../../../packages/protocol/telemetry.ts";
 
 const OTHER_MACHINE_FILES = /^\/api\/(?:fs\/|pane\/(?:files|docs|image)$|workspace\/(?:diff\/|git\/|directories$|pr(?:$|\/)))/;
 
+// the panes' files are on another machine: this disk's would be shown, listed, diffed or written as theirs,
+// so what is read there is read there (herdr-core/machine-files.ts), and the rest is refused
+async function otherMachineFileResponse(
+  request: Request,
+  url: URL,
+  pathname: string,
+  options: RouteRequest["ctx"]["services"]["options"],
+): Promise<Response> {
+  setRequestRoute(pathname);
+  const paneCwd = (paneId: string) => paneContext(paneId).then((context) => context.cwd, () => null);
+  try {
+    const served = options.machineFiles ? await handleMachineFileRequest(request, url, pathname, options.machineFiles(), paneCwd) : null;
+    if (served !== null) return served;
+  } catch (error) { return errorResponse(error); }
+  return jsonResponse({ error: { code: "unsupported", message: "Diffs, git, edits and searches of another machine of herdr-core are not reachable from Ovis yet" } }, 501);
+}
+
 /** Another PC's files, this PC as another server's bridge, its PCs and their links, and the sockets: the terminal's and the agent link's. */
 export function pcRoutes(route: RouteRequest): RouteAnswer | Promise<RouteAnswer> {
   const { request, url, headers, ctx, target, permissions, access, bridgeAuthorized, ownWindow, windowCredential, profileRoster, engineRefusal, pathname } = route;
   const { options, token, bootId, devices, preferences, herdrSidebar, browserSnapshot, seen } = ctx.services;
   const { sidecar, clientSnapshot, machines } = ctx.services.core;
-  // the panes' files are on another machine: this disk's would be shown, listed, diffed or written as theirs,
-  // so what is read there is read there (herdr-core/machine-files.ts), and the rest is refused
-  if (options.localFiles === false && OTHER_MACHINE_FILES.test(pathname)) return (async () => {
-    setRequestRoute(pathname);
-    const paneCwd = (paneId: string) => paneContext(paneId).then((context) => context.cwd, () => null);
-    try {
-      const served = options.machineFiles ? await handleMachineFileRequest(request, url, pathname, options.machineFiles(), paneCwd) : null;
-      if (served !== null) return served;
-    } catch (error) { return errorResponse(error); }
-    return jsonResponse({ error: { code: "unsupported", message: "Diffs, git, edits and searches of another machine of herdr-core are not reachable from Ovis yet" } }, 501);
-  })();
+  if (options.localFiles === false && OTHER_MACHINE_FILES.test(pathname)) {
+    return otherMachineFileResponse(request, url, pathname, options);
+  }
 
   if (pathname === "/api/bridge") return (async () => {
     setRequestRoute(pathname);
@@ -76,6 +85,9 @@ export function pcRoutes(route: RouteRequest): RouteAnswer | Promise<RouteAnswer
       if (target.localPath === null) return badRequest("invalid_route", "Unknown PC endpoint");
       url.pathname = target.localPath;
       route.pathname = target.localPath;
+      if (options.localFiles === false && OTHER_MACHINE_FILES.test(target.localPath)) {
+        return otherMachineFileResponse(request, url, target.localPath, options);
+      }
       return NO_ROUTE;
     }
     return (async () => {
