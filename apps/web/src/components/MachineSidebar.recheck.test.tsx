@@ -87,7 +87,7 @@ it("asks the server to try an off PC now on Check again, once per hold however o
   }) as typeof fetch);
   try {
     await mount([local, sshPc({})]);
-    const line = page.one('[class="machine-off"]');
+    const line = page.one('.machine-off');
     expect(line.textContent).toContain("hh.example:22 refused the SSH connection");
     const [button] = recheckButtons();
     expect(button?.textContent).toBe("Check again");
@@ -95,7 +95,7 @@ it("asks the server to try an off PC now on Check again, once per hold however o
     await act(async () => { recheckButtons()[0]!.click(); });
     expect(asked).toEqual([{ url: expect.stringContaining("/api/machines/hh/session"), method: undefined }]);
     expect([recheckButtons()[0]?.textContent, recheckButtons()[0]!.getAttribute("aria-disabled")]).toEqual(["Checking…", "true"]);
-    expect(page.container.querySelectorAll('[class="machine-error"]')).toHaveLength(0);
+    expect(page.container.querySelectorAll('.machine-error')).toHaveLength(0);
     await page.render(null);
     await mount([local, sshPc({})]);
     await act(async () => { recheckButtons()[0]!.click(); });
@@ -128,7 +128,7 @@ it("asks for the Tailscale approval an SSH PC's login waits on, with its link, n
   await mount([local, sshPc({ id: "check", error: check, action_required: "tailscale_check", failing_ms: 60_000, retry_in_ms: 8_000 })]);
   const group = page.container.querySelector('[aria-label="PC HostHatch"]')!;
   expect(group.querySelector(".machine-action-text strong")?.textContent).toBe("Approve this SSH login in Tailscale");
-  expect(group.querySelector(".machine-dot")?.className).toBe("machine-dot is-setup");
+  expect([...(group.querySelector(".machine-dot")?.classList ?? [])]).toEqual(expect.arrayContaining(["machine-dot", "is-setup"]));
   expect([...group.querySelectorAll<HTMLAnchorElement>(".machine-action a")].map((link) => link.href)).toEqual(["https://login.tailscale.com/a/l15fd6b00309cea"]);
   expect(group.textContent).not.toContain("Could not reach this machine");
   expect(group.textContent).not.toContain("did not finish connecting");
@@ -218,11 +218,11 @@ it("offers no Check again for a connected PC, offers it on an off PC of the rela
   await mount([local, relayPc({})]);
   expect(recheckButtons()).toHaveLength(1);
   expect(page.one('[class^="machine-dot"]').getAttribute("title")).toBe("Off · The relay answered, but the PC did not.");
-  expect(page.one('[class="machine-off"]').textContent).toContain("Off · The relay answered, but the PC did not.");
+  expect(page.one('.machine-off').textContent).toContain("Off · The relay answered, but the PC did not.");
   await page.render(null);
   await mount([local, sshPc({})], true);
   expect(recheckButtons()).toHaveLength(0);
-  expect(page.one('[class="machine-off"]').textContent).toContain("refused the SSH connection");
+  expect(page.one('.machine-off').textContent).toContain("refused the SSH connection");
 });
 
 it("tells a lost relay carrier as a mark beside the PC's own name that opens why and Retry, the lone PC's header kept", async () => {
@@ -238,7 +238,7 @@ it("tells a lost relay carrier as a mark beside the PC's own name that opens why
     })));
     const mark = page.one('section[aria-label="PC Desk"] header button.machine-lost');
     expect(page.container.querySelector(".machine-header .machine-new")).toBeNull();
-    const words = [mark.getAttribute("aria-label"), page.one('[class="machine-state visually-hidden"]').textContent];
+    const words = [mark.getAttribute("aria-label"), page.one('.machine-state.visually-hidden').textContent];
     await act(async () => { (mark as HTMLButtonElement).click(); });
     return words;
   };
@@ -276,7 +276,7 @@ it("names the way each PC is reached beside its name, and opens its menu from th
   expect(ways(pcs)).toEqual([null, "Relay", "Tailscale", "Same Wi-Fi", "SSH"]);
   const header = page.one('section[aria-label="PC Box"]').querySelector<HTMLElement>(".machine-header")!;
   // drawn, the title is its one control; a screen reader also gets the menu as a button the Tab key skips
-  expect([...header.querySelectorAll("button")].map((button) => [button.className, button.tabIndex])).toEqual([["machine-title", 0], ["visually-hidden machine-menu-reader", -1]]);
+  expect([...header.querySelectorAll("button")].map((button) => [button.classList.contains("machine-title") ? "machine-title" : button.className, button.tabIndex])).toEqual([["machine-title", 0], ["visually-hidden machine-menu-reader", -1]]);
   const title = header.querySelector<HTMLButtonElement>("button.machine-title")!;
   laidOut();
   await act(async () => { title.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true, cancelable: true }) as unknown as Event); });

@@ -62,19 +62,19 @@ export function AccountMethods({ methods, current, offered, history, hint, onAdd
   const unlinked = settling !== null ? [] : offered.filter((provider) => !methods.some((method) => method.provider === provider));
   const recent = history.slice(0, RECENT_CHANGES);
   return (
-    <div className="settings-item account-methods">
-      <div className="account-method-row" title={hint}>
+    <div className="settings-item account-methods [&>.settings-condition]:m-0">
+      <div className="account-method-row flex flex-wrap items-center justify-between gap-x-3 gap-y-2" title={hint}>
         <span className="settings-label">{t("Ways to sign in")}{hint !== undefined && <span className="visually-hidden"> {hint}</span>}</span>
-        <ul className="account-method-list">
+        <ul className="account-method-list m-0 flex list-none flex-wrap gap-1 p-0 [@media(pointer:coarse)]:gap-x-3 [@media(pointer:coarse)]:gap-y-[calc(var(--touch-target)-var(--pointer-target))]">
           {methods.map((method) => {
             const name = PROVIDER_NAMES[method.provider];
             return (
-              <li key={method.provider} className="account-method account-chip" data-provider={method.provider} title={name}>
+              <li key={method.provider} className="account-method account-chip inline-flex min-h-[var(--pointer-target)] items-center gap-1 rounded-pill border border-border bg-elevated px-2 py-[var(--space-half)] font-[inherit] text-text-strong [&_.account-provider-mark]:size-[var(--icon-size-sm)]" data-provider={method.provider} title={name}>
                 <ProviderMark provider={method.provider} />
                 <span className="visually-hidden">{t("{provider}, connected", { provider: name })}</span>
-                <Check className="account-chip-icon" aria-hidden="true" />
+                <Check className="account-chip-icon size-[var(--icon-size-xs)] text-text-dim" aria-hidden="true" />
                 {methods.length > 1 && method.provider !== current && settling === null && (
-                  <button type="button" className="account-chip-remove" title={t("Remove {provider}", { provider: name })} onClick={() => onRemove(method.provider)}>
+                  <button type="button" className="account-chip-remove inline-flex cursor-pointer items-center justify-center border-0 bg-transparent p-0 text-text-dim hover:text-text-strong forced-colors:border [&>svg]:size-[var(--icon-size-xs)]" title={t("Remove {provider}", { provider: name })} onClick={() => onRemove(method.provider)}>
                     <X aria-hidden="true" /><span className="visually-hidden">{t("Remove {provider}", { provider: name })}</span>
                   </button>
                 )}
@@ -83,8 +83,8 @@ export function AccountMethods({ methods, current, offered, history, hint, onAdd
           })}
           {unlinked.map((provider) => (
             <li key={provider}>
-              <button type="button" className="account-chip account-chip-add" data-provider={provider} title={t("Add {provider}", { provider: PROVIDER_NAMES[provider] })} onClick={() => onAdd(provider)}>
-                <Plus className="account-chip-icon" aria-hidden="true" /><ProviderMark provider={provider} />
+              <button type="button" className="account-chip account-chip-add inline-flex min-h-[var(--pointer-target)] cursor-pointer items-center gap-1 rounded-pill border border-dashed border-border bg-elevated px-2 py-[var(--space-half)] font-[inherit] text-text-strong hover:text-text-strong [&_.account-provider-mark]:size-[var(--icon-size-sm)]" data-provider={provider} title={t("Add {provider}", { provider: PROVIDER_NAMES[provider] })} onClick={() => onAdd(provider)}>
+                <Plus className="account-chip-icon size-[var(--icon-size-xs)] text-text-dim" aria-hidden="true" /><ProviderMark provider={provider} />
                 <span className="visually-hidden">{t("Add {provider}", { provider: PROVIDER_NAMES[provider] })}</span>
               </button>
             </li>
@@ -95,8 +95,8 @@ export function AccountMethods({ methods, current, offered, history, hint, onAdd
       {children}
       {recent.length > 0 && (
         <div className="account-manage-part" data-testid="account-method-history">
-          <p className="account-manage-h" id={changesId}>{t("Recent changes")}</p>
-          <ul className="account-manage-list account-plan" aria-labelledby={changesId}>
+          <p className="account-manage-h m-0 mb-1 text-xs font-semibold text-text-dim" id={changesId}>{t("Recent changes")}</p>
+          <ul className="account-manage-list account-plan m-0 list-none p-0 text-xs tabular-nums text-text-dim" aria-labelledby={changesId}>
             {recent.map((change, index) => <li key={index}>{changeLine(t, locale, change)}</li>)}
           </ul>
         </div>
@@ -239,7 +239,7 @@ export function HostedAccountMethods({ signIn, onSettling }: {
       offered={list === null ? [] : offered}
       onAdd={(provider) => change("add", provider)} onRemove={(provider) => change("remove", provider)}>
       {refusal?.code === "reauth_required" ? (
-        <div className="account-reauth" role="alert">
+        <div className="account-reauth flex flex-col items-start gap-2" role="alert">
           <p className="settings-description">{t("To change how you sign in, sign in again with {provider} first.", { provider: PROVIDER_NAMES[signIn.provider] })}</p>
           {(signIn.freshSignIn !== undefined || signIn.signInAgainForMethod !== undefined) && <button type="button" className="btn btn-primary" onClick={() => signInAgain(refusal)}>{t("Sign in again")}</button>}
         </div>

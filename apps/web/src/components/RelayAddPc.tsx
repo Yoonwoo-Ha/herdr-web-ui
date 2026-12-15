@@ -1,5 +1,3 @@
-import "./RelayAddPc.css";
-
 import { Fragment, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { ChevronRight, type LucideIcon } from "lucide-react";
 
@@ -147,10 +145,10 @@ export function signInCode(url: URL): boolean {
 /** One way to add a PC, as a card: its icon, what it is and where it takes the person. */
 export function Way({ icon: Icon, title, sub, onClick, action, disabled = false }: { readonly icon: LucideIcon; readonly title: string; readonly sub: string; readonly onClick: () => void; readonly action: string; readonly disabled?: boolean }) {
   return (
-    <button type="button" className="relay-add-way" data-action={action} disabled={disabled} onClick={onClick}>
-      <span className="relay-add-way-icon"><Icon aria-hidden="true" /></span>
-      <span className="relay-add-way-text"><span className="relay-add-way-title">{title}</span><span className="relay-add-way-sub">{sub}</span></span>
-      <ChevronRight className="relay-add-way-chevron" aria-hidden="true" />
+    <button type="button" className="relay-add-way flex min-h-[calc(var(--touch-target)*1.75)] w-full cursor-pointer items-center gap-4 rounded-cta border border-border bg-panel p-4 text-start font-[inherit] text-text-strong disabled:cursor-default disabled:opacity-55" data-action={action} disabled={disabled} onClick={onClick}>
+      <span className="relay-add-way-icon grid size-[calc(var(--space-6)+var(--space-4))] flex-none place-items-center rounded-cta bg-bg [&>svg]:size-5"><Icon aria-hidden="true" /></span>
+      <span className="relay-add-way-text flex min-w-0 flex-1 flex-col"><span className="relay-add-way-title font-semibold">{title}</span><span className="relay-add-way-sub text-md text-text-dim">{sub}</span></span>
+      <ChevronRight className="relay-add-way-chevron size-4 flex-none text-text-dim" aria-hidden="true" />
     </button>
   );
 }
@@ -215,9 +213,9 @@ export function OtherWayButton({ way, host, onClick }: { readonly way: string; r
   const label = t("Open {host}", { host });
   const at = label.indexOf(host);
   return (
-    <button type="button" className="btn relay-add-other-way-button" data-action="open-other-way" aria-label={`${label} (${way})`} onClick={onClick}>
-      <span className="phone-pc-tag">{way}</span>
-      <span className="relay-add-other-way-host">{at < 0 ? label : <>{label.slice(0, at)}{atDots(host)}{label.slice(at + host.length)}</>}</span>
+    <button type="button" className="btn relay-add-other-way-button h-auto min-h-[var(--touch-target)] max-w-full gap-2 py-2 text-start whitespace-normal" data-action="open-other-way" aria-label={`${label} (${way})`} onClick={onClick}>
+      <span className="phone-pc-tag flex-none rounded-sm border border-border px-1 text-xs text-text-dim">{way}</span>
+      <span className="relay-add-other-way-host min-w-0 wrap-anywhere">{at < 0 ? label : <>{label.slice(0, at)}{atDots(host)}{label.slice(at + host.length)}</>}</span>
     </button>
   );
 }
@@ -395,16 +393,16 @@ export function OpenStatus({ view, anyView = false }: { readonly view: string; r
   const { pending, outcome: ended } = useOpening();
   if (pending !== null) {
     return (
-      <p className="relay-add-opening" role="status" data-opening="">
+      <p className="relay-add-opening m-0 flex items-center gap-2 text-sm text-text-dim [&>.boot-spinner]:size-4 [&>.boot-spinner]:flex-none [&>.boot-spinner]:border" role="status" data-opening="">
         <span className="boot-spinner" aria-hidden="true" />
-        <span className="relay-add-opening-text">{t("Opening {host}…", { host: pending.host })}</span>
+        <span className="relay-add-opening-text min-w-0 flex-1 wrap-anywhere">{t("Opening {host}…", { host: pending.host })}</span>
         {(pending.phase === "asking" || canStopOpen()) && <button type="button" className="btn btn-ghost" onClick={stopAttempt}>{t("Cancel")}</button>}
       </p>
     );
   }
   if (ended === null || !(anyView || ended.view === view)) return null;
   const other = ended.other && (
-    <div className="relay-add-other-way">
+    <div className="relay-add-other-way m-0 mb-4 flex">
       <OtherWayButton way={ended.other.way} host={ended.other.host} onClick={() => { const run = ended.other?.run; clearOutcome(); run?.(); }} />
     </div>
   );
@@ -416,8 +414,8 @@ export function TailscaleOff() {
   const t = useT();
   const [error, setError] = useState<string | null>(null);
   return (
-    <div className="connect-tailscale-off" role="alert" data-tailscale-off="">
-      <p className="relay-shell-copy">{t("Turn on Tailscale to connect")}</p>
+    <div className="connect-tailscale-off flex flex-col gap-3 [&>.relay-shell-copy]:m-0" role="alert" data-tailscale-off="">
+      <p className="relay-shell-copy m-0 text-md leading-[var(--lh-base)] text-text-dim text-pretty">{t("Turn on Tailscale to connect")}</p>
       {hasNativeMethod(SHELL, "openTailscale") && <button type="button" className="btn btn-primary" onClick={() => { setError(null); callNative(SHELL, "openTailscale").catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause))); }}>{t("Open Tailscale")}</button>}
       {error !== null && <p className="account-error">{error}</p>}
     </div>
@@ -449,8 +447,8 @@ export function AddressForm({ label, placeholder, submit: submitLabel, labelShow
   };
   return (
     <>
-      <form className="relay-add-form" onSubmit={submit} noValidate>
-        {labelShown && <label className="relay-shell-field-label" htmlFor={fieldId}>{label}</label>}
+      <form className="relay-add-form flex w-full flex-col gap-3" onSubmit={submit} noValidate>
+        {labelShown && <label className="relay-shell-field-label block text-start text-sm font-medium text-text-strong" htmlFor={fieldId}>{label}</label>}
         <input id={fieldId} name="address" className="input" type="url" inputMode="url" {...(labelShown ? {} : { "aria-label": label })} placeholder={placeholder} autoCapitalize="off" autoCorrect="off" spellCheck={false} autoComplete={kind === "pairing-link" ? "off" : "url"} onInput={kind === "pairing-link" ? dismiss : undefined} autoFocus={autoFocus} />
         <button type="submit" className="btn btn-primary">{submitLabel}</button>
       </form>

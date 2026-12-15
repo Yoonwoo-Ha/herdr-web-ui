@@ -1,5 +1,3 @@
-import "./ShellPcs.css";
-
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Monitor } from "lucide-react";
 
@@ -180,7 +178,7 @@ export function ShellPcs({ pcs, status, accountOff, accountAnswers, recheck, tai
   const t = useT();
   if (pcs.length === 0) return null;
   return (
-    <ul className="shell-pcs" aria-label={t("Other PCs")}>
+    <ul className="shell-pcs mt-2 mb-0 list-none p-0" aria-label={t("Other PCs")}>
       {pcs.map((pc) => {
         const held = reasons?.get(pc.server_id);
         const row = rowReach({ status, accountOff, accountAnswers, removed, removedBy, awaitingRegistration, reached, accountRowOf }, pc, failures?.get(pc.server_id), held);
@@ -190,19 +188,19 @@ export function ShellPcs({ pcs, status, accountOff, accountAnswers, recheck, tai
         const removal = pcRemovalReason(row, t);
         const why = held !== undefined ? pcOpenReasonText(t, held, name) : failure ? relayFailureText(t, failure, name) : removal === null ? null : { title: removal, copy: removal };
         return (
-          <li key={pc.server_id} className="shell-pc" data-pc-reason={held} data-pc-state={word}>
-            <a className="shell-pc-open" href={serverScopePath(pc.server_id)}>
+          <li key={pc.server_id} className="shell-pc group flex min-h-[var(--side-row)] flex-wrap items-center gap-2 px-[var(--side-gutter)] text-sm" data-pc-reason={held} data-pc-state={word}>
+            <a className="shell-pc-open flex min-h-[var(--touch-target)] min-w-0 flex-auto items-center font-semibold text-text-strong no-underline group-data-[pc-state=off]:font-normal group-data-[pc-state=off]:text-text-dim [&>.shell-pc-name~:not(.machine-kind)]:ms-2" href={serverScopePath(pc.server_id)}>
               <span className="sidebar-mark" aria-hidden="true"><Monitor /></span>
-              <span className="shell-pc-name">{name}</span>
-              {tails?.get(`pc:${pc.server_id}`) !== undefined && <span className="machine-kind">· {tails.get(`pc:${pc.server_id}`)}</span>}
+              <span className="shell-pc-name min-w-0 truncate">{name}</span>
+              {tails?.get(`pc:${pc.server_id}`) !== undefined && <span className="machine-kind ml-2 flex-none text-xs font-normal text-text-dim">· {tails.get(`pc:${pc.server_id}`)}</span>}
               {dot && why === null && <StatusDot state={dot} size="inline" />}
             </a>
-            <span className="shell-pc-off">
+            <span className="shell-pc-off ms-auto flex flex-none items-center gap-1 text-sm text-text-dim group-data-[pc-state=failed]:min-w-0 group-data-[pc-state=failed]:flex-[0_1_auto] group-data-[pc-state=removed]:min-w-0 group-data-[pc-state=removed]:flex-[0_1_auto]">
               {why?.title !== text && <span>{text}</span>}
               {why !== null && why.title !== text && <span aria-hidden="true">·</span>}
-              {why !== null && <span className="shell-pc-reason" title={why.copy}>{why.title}</span>}
-              {actions.recheck && <button type="button" className="btn shell-pc-check" aria-busy={checking || undefined} onClick={() => recheck(pc.server_id)}>{t("Check again")}</button>}
-              {word === "removed" && addBack?.(pc.server_id) !== undefined && <button type="button" className="btn shell-pc-check" onClick={addBack(pc.server_id)}>{t("Add back")}</button>}
+              {why !== null && <span className="shell-pc-reason min-w-0 truncate" title={why.copy}>{why.title}</span>}
+              {actions.recheck && <button type="button" className="btn shell-pc-check min-h-[var(--touch-target)] px-3 text-sm" aria-busy={checking || undefined} onClick={() => recheck(pc.server_id)}>{t("Check again")}</button>}
+              {word === "removed" && addBack?.(pc.server_id) !== undefined && <button type="button" className="btn shell-pc-check min-h-[var(--touch-target)] px-3 text-sm" onClick={addBack(pc.server_id)}>{t("Add back")}</button>}
             </span>
           </li>
         );

@@ -5,6 +5,7 @@
  */
 import React from "react";
 import { createRoot } from "react-dom/client";
+import "../apps/web/src/tailwind.css";
 import "../apps/web/src/fonts/fonts.css";
 import "../apps/web/src/styles.css";
 // the shell's own sheet first, then what its screens bring, as the hosted page loads them
@@ -42,9 +43,9 @@ function Fixture() {
   // RelayShell's WIDE_QUERY: past it the list stands beside Add PC
   const desk = useMediaQuery("(min-width: 1024px)");
   return (
-    <main className={desk ? "relay-shell-screen relay-add-screen my-pcs-screen connect-desk-screen" : "relay-shell-screen relay-add-screen my-pcs-screen"}>
-      <div className="relay-shell account-centered relay-shell-signin">
-        <div className={desk ? "connect-panes connect-desk" : "connect-panes"}>
+    <main className={desk ? "relay-shell-screen relay-add-screen my-pcs-screen connect-desk-screen grid min-h-[var(--app-height,100dvh)] items-stretch justify-items-center bg-bg pt-[calc(var(--space-6)+env(safe-area-inset-top,0px))] pr-[calc(var(--space-4)+env(safe-area-inset-right,0px))] pb-0 pl-[calc(var(--space-4)+env(safe-area-inset-left,0px))] min-[1024px]:h-[var(--app-height,100dvh)] min-[1024px]:overflow-hidden min-[1024px]:pb-[calc(var(--space-6)+env(safe-area-inset-bottom,0px))]" : "relay-shell-screen relay-add-screen my-pcs-screen grid min-h-[var(--app-height,100dvh)] items-stretch justify-items-center bg-bg pt-[calc(var(--space-6)+env(safe-area-inset-top,0px))] pr-[calc(var(--space-4)+env(safe-area-inset-right,0px))] pb-0 pl-[calc(var(--space-4)+env(safe-area-inset-left,0px))]"}>
+      <div className={`relay-shell account-centered relay-shell-signin flex min-w-0 flex-col items-stretch rounded-none border-0 bg-transparent p-0 text-center ${desk ? "w-[min(100%,var(--relay-signin-w))] min-[1024px]:min-h-0 min-[1024px]:w-[min(100%,var(--content-w))]" : "w-[min(100%,var(--relay-signin-w))]"}`}>
+        <div className={desk ? "connect-panes connect-desk flex min-h-0 flex-1 flex-col min-[1024px]:grid min-[1024px]:grid-cols-[minmax(0,1fr)_var(--relay-signin-w)] min-[1024px]:grid-rows-[minmax(0,1fr)] min-[1024px]:items-start min-[1024px]:gap-8" : "connect-panes flex min-h-0 flex-1 flex-col"}>
           <MyPcs devices={pcs.map((pc) => ({ server_id: pc.id, name: pc.name, outdated: false }))} checked={new Map(pcs.map((pc) => [pc.id, pc.found]))}
             phone={phone} wide={desk} onCheckPc={noop} onAdd={desk ? undefined : noop} />
           <AddPcTabs title="Add PC" relay={<AccountlessRelayPanel code={code} />} way="relay" onWay={noop} layout={desk ? "side" : "page"} hidden={!desk} />

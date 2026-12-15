@@ -1,5 +1,3 @@
-import "./JoinWait.css";
-
 import { useEffect, useState } from "react";
 import { useT } from "../lib/i18n.ts";
 
@@ -16,7 +14,7 @@ export function JoinWait({ pc, retryAt }: { readonly pc: string; readonly retryA
     const tick = setInterval(() => { setNow(Date.now()); }, 1_000);
     return () => { clearInterval(tick); };
   }, [retryAt]);
-  if (retryAt === undefined) return <div className="join-wait" role="status">{t("Waiting for {pc}…", { pc })}</div>;
+  if (retryAt === undefined) return <div className="join-wait w-full wrap-anywhere" role="status">{t("Waiting for {pc}…", { pc })}</div>;
   const seconds = Math.max(0, Math.ceil((retryAt - now) / 1_000));
-  return <div className="join-wait" role="status">{t("{pc} may not have seen your sign-in yet. Trying again in {seconds} s.", { pc, seconds })}</div>;
+  return <div className="join-wait w-full wrap-anywhere" role="status">{t("{pc} may not have seen your sign-in yet. Trying again in {seconds} s.", { pc, seconds })}</div>;
 }

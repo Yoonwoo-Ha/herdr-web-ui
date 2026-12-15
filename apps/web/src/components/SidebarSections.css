@@ -1,7 +1,7 @@
-
 /* A grid, not a column flexbox:
    Safari sizes a column flexbox's max-content (Sidebar.css caps the section at it) from its 0 flex
-   basis, which left the list one row tall (issue 3267). */
+   basis, which left the list one row tall (issue 3267). Kept in legacy layer so Sidebar.css
+   (.is-agents-only display: none) and SidebarSplit.css (min-height) win cleanly. */
 .pcs-sidebar {
   display: grid;
   grid-template-rows: minmax(0, 1fr);
@@ -31,7 +31,3 @@
     mask-image: none;
   }
 }
-
-.machine-header { position: relative; }
-
-.machine-title { cursor: pointer; }

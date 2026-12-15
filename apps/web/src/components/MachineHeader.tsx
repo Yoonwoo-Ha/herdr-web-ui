@@ -66,15 +66,26 @@ export function MachineHeader({ machine, folded, onToggle, compact, dot, current
   const way = pcWay(machine);
   const foldLabel = folded ? t("Expand {name}", { name: machine.name }) : t("Collapse {name}", { name: machine.name });
   const warning = logoutWarningText(machineLogoutWarning(machine), t);
+  const dotClass = (state: string): string => {
+    const base = "machine-dot ml-2 size-[var(--dot-size)] flex-none rounded-pill";
+    switch (state) {
+      case "connected": return `${base} is-connected bg-status-done`;
+      case "polling": return `${base} is-polling bg-transparent shadow-[inset_0_0_0_var(--hairline)_var(--status-done)]`;
+      case "error": return `${base} is-error bg-status-blocked`;
+      case "connecting": return `${base} is-connecting bg-status-working [animation:pulse_var(--dur-pulse)_var(--ease-pulse)_infinite] motion-reduce:animate-none`;
+      case "reconnecting": return `${base} is-reconnecting bg-status-working [animation:pulse_var(--dur-pulse)_var(--ease-pulse)_infinite] motion-reduce:animate-none`;
+      default: return `${base} is-${state} bg-status-idle`;
+    }
+  };
   const body = <>
     <span className="sidebar-mark" aria-hidden="true"><Monitor /></span>
-    {name ?? <span className="machine-name" title={machine.name}>{machine.name}</span>}
-    {name === undefined && tail !== undefined && <span className="machine-kind">· {tail}</span>}
+    {name ?? <span className="machine-name min-w-0 truncate" title={machine.name}>{machine.name}</span>}
+    {name === undefined && tail !== undefined && <span className="machine-kind ml-2 flex-none text-xs font-normal text-text-dim">· {tail}</span>}
     {name === undefined && <MachineLogoutMark text={warning} />}
-    {machine.kind === "local" && <span className="machine-kind" title={t("The computer this app runs on")}>{t("Host")}</span>}
-    {way !== null && <span className="machine-kind" data-way={way}>{wayWord(way)}</span>}
-    {machine.view_only === true && <span className="machine-kind">{t("View only")}</span>}
-    {dot !== null && <span className={`machine-dot is-${dot.state}`} title={dot.title} aria-hidden="true" />}
+    {machine.kind === "local" && <span className="machine-kind ml-2 flex-none text-xs font-normal text-text-dim" title={t("The computer this app runs on")}>{t("Host")}</span>}
+    {way !== null && <span className="machine-kind ml-2 flex-none text-xs font-normal text-text-dim" data-way={way}>{wayWord(way)}</span>}
+    {machine.view_only === true && <span className="machine-kind ml-2 flex-none text-xs font-normal text-text-dim">{t("View only")}</span>}
+    {dot !== null && <span className={dotClass(dot.state)} title={dot.title} aria-hidden="true" />}
   </>;
   const menuWords = menu ? t("Right-click or press and hold for its menu") : null;
   const moveWords = arrange ? t("Drag to reorder · Alt+↑/↓") : null;
@@ -86,17 +97,18 @@ export function MachineHeader({ machine, folded, onToggle, compact, dot, current
     event.preventDefault();
     arrange.onMove(event.key === "ArrowUp" ? -1 : 1);
   };
-  return <header className={`machine-header${compact ? " is-compact" : ""}${menu?.open ? " is-menu-open" : ""}`} {...menu?.handlers}
+  const titleBase = `machine-title m-0 flex min-h-[var(--side-row)] min-w-0 flex-auto cursor-pointer items-center rounded-sm border-0 p-0 text-left font-[inherit] leading-[var(--lh-tight)] [.machine-group.is-offline>.machine-header_&]:opacity-50 ${menu?.open ? "bg-[var(--side-hover)]" : "bg-transparent"} ${compact ? `text-xs font-normal text-text-dim${current ? " [.machine-list:has(.machine-group:nth-of-type(2))_&]:font-[var(--fw-selected)] [.machine-list:has(.machine-group:nth-of-type(2))_&]:text-text" : ""}` : `text-sm font-semibold text-text-strong${current ? "" : " [.machine-list:has(.machine-group:nth-of-type(2))_&]:font-medium [.machine-list:has(.machine-group:nth-of-type(2))_&]:text-text"}`}`;
+  return <header className={`machine-header${compact ? " is-compact" : ""}${menu?.open ? " is-menu-open" : ""}${onNew ? " group/mh [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:focus-within:pr-[calc(var(--side-gutter)+var(--side-action))] [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:hover:pr-[calc(var(--side-gutter)+var(--side-action))]" : ""} relative flex items-center px-[var(--side-gutter)] select-none [-webkit-touch-callout:none]`} {...menu?.handlers}
     draggable={draggable || undefined} onDragStart={draggable ? arrange.onDragStart : undefined} onDragEnd={draggable ? arrange.onDragEnd : undefined}>
     {name !== undefined
-      ? <div className="machine-title">{body}</div>
-      : <button ref={titleRef} type="button" className={`machine-title${current ? " is-current" : ""}`} aria-expanded={!folded} aria-label={foldLabel} aria-description={description || undefined}
+      ? <div className={titleBase}>{body}</div>
+      : <button ref={titleRef} type="button" className={`${titleBase}${current ? " is-current" : ""} focus-visible:outline-offset-[calc(var(--ring-offset)*-1)]`} aria-expanded={!folded} aria-label={foldLabel} aria-description={description || undefined}
         aria-keyshortcuts={[menu ? "Shift+F10" : null, arrange ? "Alt+ArrowUp Alt+ArrowDown" : null].filter(Boolean).join(" ") || undefined}
         onKeyDown={arrange ? onTitleKey : undefined}
         title={menuWords === null ? machine.name : `${machine.name} \u2014 ${menuWords}`} aria-current={current ? "true" : undefined} onClick={onToggle}>{body}</button>}
     {menu && <button type="button" className="visually-hidden machine-menu-reader" tabIndex={-1} aria-haspopup={menu.sheet ? "dialog" : "menu"} aria-expanded={menu.open}
       onClick={(event) => menu.onOpen(event.currentTarget.closest<HTMLElement>(".machine-header")!)}>{t("Manage {name}", { name: machine.name })}</button>}
     {actions}
-    {onNew && <button type="button" className="machine-new sidebar-row-action" aria-label={`${t("New workspace")} · ${machine.name}`} title={t("New workspace")} onClick={onNew}><Plus aria-hidden="true" /></button>}
+    {onNew && <button type="button" className="machine-new sidebar-row-action [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:absolute [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:inset-y-0 [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:right-[var(--side-gutter)] [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:opacity-0 [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:group-focus-within/mh:opacity-100 [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:group-hover/mh:opacity-100" aria-label={`${t("New workspace")} · ${machine.name}`} title={t("New workspace")} onClick={onNew}><Plus aria-hidden="true" /></button>}
   </header>;
 }

@@ -383,8 +383,8 @@ export function MachineSidebar(props: Props) {
       <ShellPcs {...shellPcs} pcs={otherLinks} tails={tails} failures={failures} reasons={accountReasons} />
       {!agentsOnly && signInNotice}
     </Fragment>,
-    offCount > 0 && <div key="offline-pcs" className="machine-header is-compact">
-      <button type="button" className="machine-title machine-offline-toggle" aria-expanded={offShown} onClick={() => setOffOpen(!offShown)}>
+    offCount > 0 && <div key="offline-pcs" className="machine-header is-compact relative flex items-center px-[var(--side-gutter)] select-none [-webkit-touch-callout:none]">
+      <button type="button" className="machine-title machine-offline-toggle m-0 flex min-h-[var(--side-row)] min-w-0 flex-auto cursor-pointer items-center rounded-sm border-0 bg-transparent p-0 text-left font-[inherit] text-xs leading-[var(--lh-tight)] font-normal text-text-dim hover:bg-[var(--side-hover)] focus-visible:outline-offset-[calc(var(--ring-offset)*-1)]" aria-expanded={offShown} onClick={() => setOffOpen(!offShown)}>
         <span className="sidebar-mark" aria-hidden="true">{offShown ? <ChevronDown /> : <ChevronRight />}</span>
         {offCount === 1 ? t("1 PC off") : t("{count} PCs off", { count: offCount })}
       </button>
@@ -392,8 +392,8 @@ export function MachineSidebar(props: Props) {
     ...offMachines.map((machine) => group(machine, offMachines, !offShown)),
     <div key="offline-links" hidden={!offShown}>{offLinks.length > 0 && <ShellPcs {...shellPcs} pcs={offLinks} tails={tails} failures={failures} reasons={accountReasons} />}</div>,
     // the hosted app's PC page lists every PC here, so adding one is here too, not on a list of PCs to pick from
-    addExit === "shell" && !filter.active && <button key="add-pc" type="button" className="machine-new-row machine-add-pc" onClick={() => { props.closeDrawer?.(); void openAddPc("shell"); }}>
-      <span className="sidebar-mark" aria-hidden="true"><Plus /></span><span className="machine-new-row-label">{t("Add PC")}</span>
+    addExit === "shell" && !filter.active && <button key="add-pc" type="button" className="machine-new-row machine-add-pc mx-[var(--side-gutter)] my-0 flex min-h-[var(--side-row)] w-[calc(100%-var(--side-gutter)*2)] cursor-pointer items-center rounded-md border-0 bg-transparent p-0 text-left font-[inherit] text-md leading-[var(--lh-tight)] text-text-dim transition-[background-color] duration-[var(--dur-fast)] ease-out hover:bg-[var(--side-hover)] hover:text-text focus-visible:outline-offset-[calc(var(--ring-offset)*-1)] [@media(max-width:768px)]:disabled:cursor-default [@media(max-width:768px)]:disabled:[&>.sidebar-mark]:opacity-75 [@media(pointer:coarse)]:min-h-[var(--touch-target)]" onClick={() => { props.closeDrawer?.(); void openAddPc("shell"); }}>
+      <span className="sidebar-mark" aria-hidden="true"><Plus /></span><span className="machine-new-row-label min-w-0 truncate">{t("Add PC")}</span>
     </button>,
   ];
   const listChoices = [["all", t("All")], ["workspaces", t("Workspaces|sidebar lists")], ["agents", t("Agents")]] as const;
@@ -429,7 +429,7 @@ export function MachineSidebar(props: Props) {
     {!hideAgentsList && (settings.agentGroups || agentsOnly) && !workspacesOnly && agentList}
     {!hideAgentsList && settings.agentGroups && !workspacesOnly && !agentsOnly && <SidebarSplit shell={shell} order={order} split={splits[order]} controls={agentsListId} onSplit={changeSplit} onFold={foldSections} />}
     <section className="pcs-sidebar" aria-label={t("PCs")}>
-      <div ref={machineList} className="machine-list" id={listId} aria-label={t("PCs and workspaces")}>
+      <div ref={machineList} className="machine-list relative min-h-0 scroll-pb-4 overflow-y-auto overscroll-contain" id={listId} aria-label={t("PCs and workspaces")}>
         <p className={noMatchWords === null ? "visually-hidden" : "tree-state sidebar-filter-empty"} role="status">{noMatchWords}</p>
         {pcRows}
       </div>
@@ -663,7 +663,7 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
     : otherPc && !props.watching ? () => { if (collapsed) toggleCollapsed(); setNewOnceOnline(true); } : undefined;
   const createTitle = props.watching ? `${t("New workspace")} · ${t("View only")}` : t("New workspace");
   const renameField = renaming ? <input
-          className="input machine-rename-input"
+          className="input machine-rename-input -ml-1 h-[calc(var(--control-h)-var(--space-2))] min-w-0 flex-auto py-0 pr-2 pl-[calc(var(--space-1)-var(--hairline))] font-semibold focus-visible:outline-offset-[var(--ring-inset-offset)]"
           aria-label={t("PC name")}
           data-own-escape=""
           autoFocus
@@ -681,48 +681,48 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
             window.requestAnimationFrame(() => titleButton.current?.focus({ preventScroll: true }));
           }}
     /> : undefined;
-  return <section className={`machine-group${current ? " is-current" : ""}${online || resting ? "" : " is-offline"}${context ? " is-filter-context" : ""}${headerless ? " is-headerless" : ""}${folded ? " is-folded" : ""}${compact ? "" : " is-two-line"}${arrange?.dragging ? " is-dragging" : ""}`} hidden={offlineFolded || (hidden && lostWords === null)} aria-label={t("PC {name}", { name: machine.name })}
+  return <section className={`machine-group${current ? " is-current" : ""}${online || resting ? "" : " is-offline"}${context ? " is-filter-context" : ""}${headerless ? " is-headerless" : ""}${folded ? " is-folded" : ""}${compact ? "" : " is-two-line"}${arrange?.dragging ? " is-dragging [&>.machine-header]:opacity-50" : ""}${!folded ? " [&:not([hidden])]:pb-2" : ""} data-[drop=after]:shadow-[inset_0_calc(-2*var(--hairline))_0_var(--accent)] data-[drop=before]:shadow-[inset_0_calc(2*var(--hairline))_0_var(--accent)]`} hidden={offlineFolded || (hidden && lostWords === null)} aria-label={t("PC {name}", { name: machine.name })}
     data-drop={arrange?.drop} onDragOver={arrange?.onDragOver} onDragLeave={arrange?.onDragLeave} onDrop={arrange?.onDrop}>
     {!headerless && <MachineHeader machine={machine} folded={folded} onToggle={toggle} compact={compact || machine.own_window_drives === true} current={current} name={renameField} tail={tail} titleRef={titleButton}
       // connected with its roster read every few seconds (relay/otherPcs.ts polling): a ring, not the live stream's nothing
       dot={online && !row.retryOpen && machine.polling ? { state: "polling", title: t("{state} · updated every {seconds} s", { state: words, seconds: ROSTER_POLL_MS / 1000 }) } : ((online || resting) && !row.retryOpen) || lostWords !== null || dot === null ? null : { state: machineDotState(dot, row.word), title: quiet ? quietWords : stateWords }}
-      actions={lostWords !== null ? <button type="button" className="sidebar-row-action machine-lost" aria-label={lostWords.word} title={lostWords.word} aria-haspopup={sheet ? "dialog" : "menu"} aria-expanded={lostMenu !== null} onClick={(event) => setLostMenu(lostMenu === null ? event.currentTarget : null)}><span className="machine-dot is-error" aria-hidden="true" /></button> : null}
+      actions={lostWords !== null ? <button type="button" className="sidebar-row-action machine-lost w-[var(--side-action)]" aria-label={lostWords.word} title={lostWords.word} aria-haspopup={sheet ? "dialog" : "menu"} aria-expanded={lostMenu !== null} onClick={(event) => setLostMenu(lostMenu === null ? event.currentTarget : null)}><span className="machine-dot is-error ml-0 size-[var(--dot-size)] flex-none rounded-pill bg-status-blocked" aria-hidden="true" /></button> : null}
       menu={{ handlers: pressMenu, open: menu !== null, sheet, onOpen: (anchor) => setMenu({ anchor, point: undefined }) }}
       arrange={arrange === null ? undefined : { onDragStart: arrange.onDragStart, onDragEnd: arrange.onDragEnd, onMove: movePc }}
       onNew={renameField === undefined ? newHere : undefined} />}
     {noticed && <MachineActionNotice machine={machine} onSetup={props.onSetup} />}
-    {lostWords !== null ? <p className="machine-state visually-hidden" role="status">{lostWords.word}</p>
+    {lostWords !== null ? <p className="machine-state visually-hidden p-0" role="status">{lostWords.word}</p>
     : showRecheckLine ? <MachineOffLine word={words} reason={reason} nextStep={machine.kind === "local" && lost === null ? nextStep : null} title={reason ?? words} retryAt={retryDeadline(machine, Date.now())} checking={recheck.checking} failure={recheck.failure} onCheck={row.actions.recheck ? recheck.check : undefined} onAddBack={row.addBack} returnFocus={() => titleButton.current} />
-    : quiet ? <p className="machine-state visually-hidden" role="status">{quietWords}</p>
-    : <p className={`machine-state is-${row.word === "failed" ? "error" : row.word}${(online && routeWords === null) || stateWord === null ? " visually-hidden" : ""}`} role={session.errorState ? "alert" : "status"} title={noticed || machine.error === null ? undefined : machineErrorText(machine.error, t)}>
-      <span className="machine-state-word">{stateWord}</span>
-      {routeWords !== null && <span className="machine-state-detail">{routeWords}</span>}
-      {!noticed && machine.error && <span className="machine-state-detail">{sshWords ?? machineErrorText(machine.error, t)}</span>}
-      {sshWords !== null && <code className="machine-state-raw">{machine.error}</code>}
-      {nextStep !== null && <span className="machine-state-next">{nextStep}</span>}
+    : quiet ? <p className="machine-state visually-hidden p-0" role="status">{quietWords}</p>
+    : <p className={`machine-state is-${row.word === "failed" ? "error" : row.word}${(online && routeWords === null) || stateWord === null ? " visually-hidden p-0" : " m-0 flex flex-col gap-[calc(var(--hairline)*2)] pt-0 pr-[var(--side-gutter)] pb-2 pl-[var(--machine-indent)] text-xs leading-[var(--lh-tight)]"}`} role={session.errorState ? "alert" : "status"} title={noticed || machine.error === null ? undefined : machineErrorText(machine.error, t)}>
+      <span className={`machine-state-word font-medium ${row.word === "failed" ? "text-status-blocked" : row.word === "connecting" || row.word === "reconnecting" ? "text-status-working" : "text-text-dim"}`}>{stateWord}</span>
+      {routeWords !== null && <span className="machine-state-detail line-clamp-2 leading-[var(--lh-base)] wrap-anywhere text-text-dim select-text [-webkit-touch-callout:default]">{routeWords}</span>}
+      {!noticed && machine.error && <span className="machine-state-detail line-clamp-2 leading-[var(--lh-base)] wrap-anywhere text-text-dim select-text [-webkit-touch-callout:default]">{sshWords ?? machineErrorText(machine.error, t)}</span>}
+      {sshWords !== null && <code className="machine-state-raw font-mono text-meta leading-[var(--lh-base)] wrap-anywhere text-text-dim select-text [-webkit-touch-callout:default]">{machine.error}</code>}
+      {nextStep !== null && <span className="machine-state-next text-text">{nextStep}</span>}
     </p>}
-    {menu && <RowMenu anchor={menu.anchor} point={menu.point} restoreFocusTo={titleButton.current} title={machine.name} items={menuItems()} onClose={closeMenu} header={<span className="machine-menu-head">
-      <span className="machine-menu-name">{machine.name}</span>
-      <span className="machine-menu-state">{[stateLine, logoutWarningText(machineLogoutWarning(machine), t)].filter(Boolean).join(" · ")}</span>
-      {machine.runtime && <span className="machine-menu-note">{t("Runtime: {runtime}", { runtime: machine.runtime })}</span>}
-      {manageNote !== null && <span className="machine-menu-note">{manageNote}</span>}
+    {menu && <RowMenu anchor={menu.anchor} point={menu.point} restoreFocusTo={titleButton.current} title={machine.name} items={menuItems()} onClose={closeMenu} header={<span className="machine-menu-head flex min-w-0 flex-col gap-[var(--space-half)] leading-[var(--lh-tight)]">
+      <span className="machine-menu-name truncate text-sm font-semibold text-text-strong [.row-sheet-head_&]:text-md">{machine.name}</span>
+      <span className="machine-menu-state text-xs text-text-dim">{[stateLine, logoutWarningText(machineLogoutWarning(machine), t)].filter(Boolean).join(" · ")}</span>
+      {machine.runtime && <span className="machine-menu-note mt-1 text-xs wrap-anywhere text-text-dim">{t("Runtime: {runtime}", { runtime: machine.runtime })}</span>}
+      {manageNote !== null && <span className="machine-menu-note mt-1 text-xs wrap-anywhere text-text-dim">{manageNote}</span>}
     </span>} />}
-    {lostMenu && lost !== null && lostWords !== null && <RowMenu anchor={lostMenu} title={machine.name} onClose={closeLostMenu} items={[{ id: "retry", label: t("Retry"), icon: RefreshCw, run: row.retryOpen ?? lost.retry }]} header={<span className="machine-menu-head">
-      <span className="machine-menu-name">{machine.name}</span>
-      <span className="machine-menu-state">{lostWords.word}</span>
-      {lostWords.reason !== null && <span className="machine-menu-note">{lostWords.reason}</span>}
+    {lostMenu && lost !== null && lostWords !== null && <RowMenu anchor={lostMenu} title={machine.name} onClose={closeLostMenu} items={[{ id: "retry", label: t("Retry"), icon: RefreshCw, run: row.retryOpen ?? lost.retry }]} header={<span className="machine-menu-head flex min-w-0 flex-col gap-[var(--space-half)] leading-[var(--lh-tight)]">
+      <span className="machine-menu-name truncate text-sm font-semibold text-text-strong [.row-sheet-head_&]:text-md">{machine.name}</span>
+      <span className="machine-menu-state text-xs text-text-dim">{lostWords.word}</span>
+      {lostWords.reason !== null && <span className="machine-menu-note mt-1 text-xs wrap-anywhere text-text-dim">{lostWords.reason}</span>}
     </span>} />}
     {confirmRemove && <ConfirmDialog title={t("Remove PC {name}?", { name: tailedName(machine.name, tail) })} body={t(pairedPc(machine) ? "Removes this PC here. To end its access too, revoke it under Settings → PCs & devices on that PC." : "Removes this registration. Remote sessions keep running.")} confirmLabel={t("Remove PC")}
       onConfirm={async () => {
         if (await mutate("DELETE", undefined, true)) keepRemovedHere(page.desktop, machine);
         setConfirmRemove(false);
       }} onClose={() => setConfirmRemove(false)} />}
-    {error && <p className="machine-error" role="alert">{error}</p>}
-    {!quiet && !folded && !online && !machine.snapshot && machineSessionEnded(machine) && <p className="tree-state machine-empty" role="status">{t("No saved sessions")}</p>}
-    {(!folded || filtered !== null) && (machine.snapshot !== null || online) && <div className={online ? "" : "machine-offline"} inert={!online} hidden={folded}>
+    {error && <p className="machine-error m-0 pt-0 pr-3 pb-2 pl-[var(--machine-indent)] text-xs wrap-anywhere text-status-blocked" role="alert">{error}</p>}
+    {!quiet && !folded && !online && !machine.snapshot && machineSessionEnded(machine) && <p className="tree-state machine-empty pt-0 pr-[var(--side-gutter)] pb-2 pl-[var(--machine-indent)]" role="status">{t("No saved sessions")}</p>}
+    {(!folded || filtered !== null) && (machine.snapshot !== null || online) && <div className={online ? "" : "machine-offline opacity-50"} inert={!online} hidden={folded}>
       <MachineContext.Provider value={machine.id}><AppLayoutContext.Provider value={props.appLayout?.(machine.id) ?? FULL_LAYOUT}><Sidebar snapshot={machine.snapshot} online={online} selectedPaneId={props.selectedMachineId === machine.id ? props.selectedPaneId : null} actions={actions} watching={props.watching} agentOwnItems={agentOwnItems} /></AppLayoutContext.Provider></MachineContext.Provider>
     </div>}
-    {headerless && (!compact || drawer) && online && machine.snapshot?.workspaces.length !== 0 && !filter.active && <button type="button" className="machine-new-row" disabled={!canCreate} title={props.watching ? createTitle : undefined} onClick={() => props.onNew(machine.id)}><span className="sidebar-mark" aria-hidden="true"><Plus /></span><span className="machine-new-row-label">{t("New workspace")}</span></button>}
+    {headerless && (!compact || drawer) && online && machine.snapshot?.workspaces.length !== 0 && !filter.active && <button type="button" className="machine-new-row mx-[var(--side-gutter)] my-0 flex min-h-[var(--side-row)] w-[calc(100%-var(--side-gutter)*2)] cursor-pointer items-center rounded-md border-0 bg-transparent p-0 text-left font-[inherit] text-md leading-[var(--lh-tight)] text-text-dim transition-[background-color] duration-[var(--dur-fast)] ease-out hover:bg-[var(--side-hover)] hover:text-text focus-visible:outline-offset-[calc(var(--ring-offset)*-1)] [@media(max-width:768px)]:disabled:cursor-default [@media(max-width:768px)]:disabled:[&>.sidebar-mark]:opacity-75 [@media(pointer:coarse)]:min-h-[var(--touch-target)]" disabled={!canCreate} title={props.watching ? createTitle : undefined} onClick={() => props.onNew(machine.id)}><span className="sidebar-mark" aria-hidden="true"><Plus /></span><span className="machine-new-row-label min-w-0 truncate">{t("New workspace")}</span></button>}
   </section>;
 }
 
@@ -745,8 +745,12 @@ export function BridgeUpdateProgress({ update }: { update: MachineUpdate }) {
 /** What ssh printed while it waits, with its https addresses as links (Tailscale SSH's browser check). */
 export function SshOutput({ text }: { text: string }) {
   const t = useT();
-  return <pre className="machine-ssh-output" aria-label={t("SSH output")}>{sshOutputParts(text).map((part, i) => part.type === "link" ? <ExternalLink kind="link" key={i} href={part.href}>{part.value}</ExternalLink> : part.value)}</pre>;
+  return <pre className="machine-ssh-output mt-2 mb-0 max-h-[9em] overflow-auto rounded-md border border-border bg-input p-2 font-mono text-xs whitespace-pre-wrap wrap-anywhere text-text [&_a]:text-accent [&_a]:underline [&_a]:underline-offset-4" aria-label={t("SSH output")}>{sshOutputParts(text).map((part, i) => part.type === "link" ? <ExternalLink kind="link" key={i} href={part.href}>{part.value}</ExternalLink> : part.value)}</pre>;
 }
+
+const ACTION_BASE = "mt-0 mr-3 mb-2 ml-[var(--machine-indent)] flex flex-col items-start gap-2 rounded-md border bg-elevated px-3 py-2 text-xs leading-[var(--lh-tight)]";
+const ACTION_TEXT_BASE = "machine-action-text m-0 flex flex-col gap-[2px] text-text-dim [&_strong]:font-medium";
+const ACTION_ERROR = "machine-error m-0 text-xs wrap-anywhere text-status-blocked";
 
 function MachineActionNotice({ machine, onSetup }: { machine: Machine; onSetup(machine: Machine, update?: boolean): void }) {
   const t = useT();
@@ -758,68 +762,68 @@ function MachineActionNotice({ machine, onSetup }: { machine: Machine; onSetup(m
   };
   if (machine.updating && machine.action_required !== "windows_login" && machine.action_required !== "windows_start_failed") {
     const updating = machine.updating;
-    return <div className="machine-action is-updating" role="status">
-      <p className="machine-action-text"><strong>{t(updating.ovis ? "Updating this PC's Ovis" : "Updating the bridge")}</strong><span>{t("You can keep using the app; this PC reconnects when it is done.")}</span></p>
+    return <div className={`machine-action is-updating ${ACTION_BASE} w-[calc(100%-var(--space-3)-var(--machine-indent))] border-border`} role="status">
+      <p className={`${ACTION_TEXT_BASE} [&_strong]:text-status-working`}><strong>{t(updating.ovis ? "Updating this PC's Ovis" : "Updating the bridge")}</strong><span>{t("You can keep using the app; this PC reconnects when it is done.")}</span></p>
       <BridgeUpdateProgress update={updating} />
       <button type="button" className="btn" disabled={busy} onClick={() => void run(() => answerMachineSetup(updating.job_id, { action: "cancel" }))}>{t("Cancel update")}</button>
-      {error && <p className="machine-error" role="alert">{error}</p>}
+      {error && <p className={ACTION_ERROR} role="alert">{error}</p>}
     </div>;
   }
-  if (machine.action_required === "connect") return <div className="machine-action is-setup" role="status">
-    <p className="machine-action-text"><strong>{t("Saved in herdr")}</strong><span>{t("Connect once to enable automatic reconnection. Installation and startup need separate approval.")}</span></p>
+  if (machine.action_required === "connect") return <div className={`machine-action is-setup ${ACTION_BASE} border-border`} role="status">
+    <p className={`${ACTION_TEXT_BASE} [&_strong]:text-text`}><strong>{t("Saved in herdr")}</strong><span>{t("Connect once to enable automatic reconnection. Installation and startup need separate approval.")}</span></p>
     <button type="button" className="btn btn-primary" onClick={() => onSetup(machine, false)}>{t("Connect")}</button>
   </div>;
-  if (machine.action_required === "windows_login" || machine.action_required === "windows_start_failed") return <div className="machine-action" role="status">
-    <p className="machine-action-text"><strong>{t(machine.action_required === "windows_start_failed" ? "Windows desktop startup failed" : "Waiting for Windows sign-in")}</strong>{machine.action_required === "windows_login" && <span>{t("Sign in to Windows on this PC; Ovis will reconnect automatically.")}</span>}</p>
-    {machine.error && machine.error !== "Waiting for Windows sign-in on this PC." && <p className="machine-action-reason">{machineErrorText(machine.error, t)}</p>}
+  if (machine.action_required === "windows_login" || machine.action_required === "windows_start_failed") return <div className={`machine-action ${ACTION_BASE} border-status-blocked`} role="status">
+    <p className={`${ACTION_TEXT_BASE} [&_strong]:text-status-blocked`}><strong>{t(machine.action_required === "windows_start_failed" ? "Windows desktop startup failed" : "Waiting for Windows sign-in")}</strong>{machine.action_required === "windows_login" && <span>{t("Sign in to Windows on this PC; Ovis will reconnect automatically.")}</span>}</p>
+    {machine.error && machine.error !== "Waiting for Windows sign-in on this PC." && <p className="machine-action-reason wrap-anywhere">{machineErrorText(machine.error, t)}</p>}
     <p className="field-hint">{t("Signing out of Windows ends herdr and its panes; lock the PC instead.")}</p>
     <button type="button" className="btn" onClick={() => onSetup(machine, false)}>{t("Review startup options")}</button>
   </div>;
-  if (machine.action_required === "tailscale_check") return <div className="machine-action" role="status">
-    <p className="machine-action-text"><strong>{t("Approve this SSH login in Tailscale")}</strong><span>{t("Tailscale holds this PC's SSH login until you approve it in a browser. Open the link and approve it; this PC then connects by itself.")}</span></p>
+  if (machine.action_required === "tailscale_check") return <div className={`machine-action ${ACTION_BASE} border-status-blocked`} role="status">
+    <p className={`${ACTION_TEXT_BASE} [&_strong]:text-status-blocked`}><strong>{t("Approve this SSH login in Tailscale")}</strong><span>{t("Tailscale holds this PC's SSH login until you approve it in a browser. Open the link and approve it; this PC then connects by itself.")}</span></p>
     {machine.error && <SshOutput text={machine.error} />}
   </div>;
   if (machine.action_required === "choose_herdr" && (machine.found_herdr_sessions || machine.found_ovis) && machine.target) return <FoundHerdrChoices sessions={machine.found_herdr_sessions ?? []} ownOvis={machine.found_ovis} error={machine.error} busy={busy || !machine.enabled} onChoose={(choice) => onSetup({ ...machine, target: { ...machine.target!, ...choice, ...(machine.herdr_profile_id ? { session: machine.target?.session } : {}) } }, false)} />;
-  if (machine.action_required === "bridge_conflict") return <div className="machine-action" role="alert">
-    <p className="machine-action-text"><strong>{t("Bridge connection conflict")}</strong><span>{t("Update the apps connected to this PC to the same version, or disconnect the other app, then reconnect here. Sessions keep running.")}</span>{machine.error && <span className="machine-action-reason">{machineErrorText(machine.error, t)}</span>}</p>
+  if (machine.action_required === "bridge_conflict") return <div className={`machine-action ${ACTION_BASE} border-status-blocked`} role="alert">
+    <p className={`${ACTION_TEXT_BASE} [&_strong]:text-status-blocked`}><strong>{t("Bridge connection conflict")}</strong><span>{t("Update the apps connected to this PC to the same version, or disconnect the other app, then reconnect here. Sessions keep running.")}</span>{machine.error && <span className="machine-action-reason wrap-anywhere">{machineErrorText(machine.error, t)}</span>}</p>
     <button type="button" className="btn btn-primary" onClick={() => onSetup(machine, false)}>{t("Reconnect")}</button>
   </div>;
   const own = ownOvisAction(machine);
   const failure = ownUpdateFailure(machine);
-  if (own?.updatable) return <div className="machine-action" role="alert">
-    <p className="machine-action-text">
+  if (own?.updatable) return <div className={`machine-action ${ACTION_BASE} border-status-blocked`} role="alert">
+    <p className={`${ACTION_TEXT_BASE} [&_strong]:text-status-blocked`}>
       <strong>{t(failure ? "Updating this PC's Ovis failed" : "This PC's Ovis is older than this app")}</strong>
       <span>{t("It updates itself through its own updater, then this PC reconnects; herdr sessions keep running.")}</span>
-      {failure && <span className="machine-action-reason">{machineErrorText(failure, t)}</span>}
+      {failure && <span className="machine-action-reason wrap-anywhere">{machineErrorText(failure, t)}</span>}
     </p>
-    <div className="machine-action-buttons">
+    <div className="machine-action-buttons flex flex-wrap gap-2">
       <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void run(() => machineRequest(`/${encodeURIComponent(machine.id)}/update-bridge`, "POST", shownRevision(machine)).catch((e) => { if (!machine.herdr_profile_id) throw e; onSetup(machine, true); }))}>{own.latest_version ? t("Update this PC's Ovis to v{version}", { version: own.latest_version }) : t("Update this PC's Ovis")}</button>
       <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => onSetup(machine, true)}>{t("Sign in and update…")}</button>
     </div>
-    {error && <p className="machine-error" role="alert">{error}</p>}
+    {error && <p className={ACTION_ERROR} role="alert">{error}</p>}
   </div>;
-  if (own) return <div className="machine-action is-setup" role="status">
-    <p className="machine-action-text">
+  if (own) return <div className={`machine-action is-setup ${ACTION_BASE} border-border`} role="status">
+    <p className={`${ACTION_TEXT_BASE} [&_strong]:text-text`}>
       <strong>{t("Update this PC's Ovis on that PC")}</strong>
       <span>{t("It is older than this app and runs on its own, so it cannot be updated from here.")}</span>
-      {own.reason && <span className="machine-action-reason">{machineErrorText(own.reason, t)}</span>}
+      {own.reason && <span className="machine-action-reason wrap-anywhere">{machineErrorText(own.reason, t)}</span>}
     </p>
     <OwnOvisAddress own={own} />
     <button type="button" className="btn" onClick={() => onSetup(machine, false)}>{t("Reconnect")}</button>
   </div>;
   const update = machine.action_required === "update_bridge";
-  return <div className={`machine-action${update ? "" : " is-setup"}`} role={update ? "alert" : "status"}>
-    <p className="machine-action-text">
+  return <div className={`machine-action${update ? ` ${ACTION_BASE} border-status-blocked` : ` is-setup ${ACTION_BASE} border-border`}`} role={update ? "alert" : "status"}>
+    <p className={`${ACTION_TEXT_BASE} ${update ? "[&_strong]:text-status-blocked" : "[&_strong]:text-text"}`}>
       <strong>{t(update ? "Bridge update needed" : "Setup needed")}</strong>
       <span>{t(update ? "This PC runs a bridge from a different version of Ovis. Update it to reconnect; herdr sessions keep running." : "Browser access uses a bridge on this PC. Review any installation or startup changes before connecting.")}</span>
-      {machine.error && !/different version|setup needs approval/.test(machine.error) && <span className="machine-action-reason">{machineErrorText(machine.error, t)}</span>}
+      {machine.error && !/different version|setup needs approval/.test(machine.error) && <span className="machine-action-reason wrap-anywhere">{machineErrorText(machine.error, t)}</span>}
     </p>
-    {update ? <div className="machine-action-buttons">
+    {update ? <div className="machine-action-buttons flex flex-wrap gap-2">
       <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void run(() => machineRequest(`/${encodeURIComponent(machine.id)}/update-bridge`, "POST", shownRevision(machine)).catch((e) => { if (!machine.herdr_profile_id) throw e; onSetup(machine, true); }))}>{t("Update bridge")}</button>
       {/* a PC that needs a password or a new host key goes through its dialog */}
       <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => onSetup(machine, true)}>{t("Sign in and update…")}</button>
     </div> : <button type="button" className="btn btn-primary" onClick={() => onSetup(machine, false)}>{t("Set up web access")}</button>}
-    {error && <p className="machine-error" role="alert">{error}</p>}
+    {error && <p className={ACTION_ERROR} role="alert">{error}</p>}
   </div>;
 }
 
@@ -833,10 +837,10 @@ export function OwnOvisAddress({ own }: { own: Pick<RemoteOvis, "address" | "url
   const [copied, setCopied] = useState(false);
   const field = useRef<HTMLElement>(null);
   // the host it named is shown with the link: an address that PC chose, which the link text alone would hide
-  if (own.url) return <p className="machine-own-address"><ExternalLink kind="ovis" href={own.url}>{t("Open that PC's Ovis")}</ExternalLink><code>{urlHost(own.url)}</code></p>;
-  return <div className="machine-own-address">
+  if (own.url) return <p className="machine-own-address m-0 flex flex-row flex-wrap items-baseline gap-2 text-text-dim [&_code]:font-mono [&_code]:wrap-anywhere [&_code]:text-text-strong"><ExternalLink kind="ovis" href={own.url}>{t("Open that PC's Ovis")}</ExternalLink><code>{urlHost(own.url)}</code></p>;
+  return <div className="machine-own-address m-0 flex flex-col gap-1 text-text-dim [&_code]:font-mono [&_code]:wrap-anywhere [&_code]:text-text-strong">
     <span>{t("Open it on that PC or through its own tailnet address:")}</span>
-    <span className="machine-own-address-row">
+    <span className="machine-own-address-row flex flex-wrap items-center gap-2">
       <code ref={field}>{own.address}</code>
       <button type="button" className="btn btn-ghost" onClick={() => void copyText(own.address, field.current).then(setCopied)}>{t(copied ? "Copied" : "Copy address")}</button>
     </span>

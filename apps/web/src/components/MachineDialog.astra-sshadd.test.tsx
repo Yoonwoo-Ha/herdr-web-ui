@@ -26,7 +26,7 @@ function pcPage(name: string | null) {
   page.window.document.head.appendChild(meta);
 }
 
-const buttons = () => [...page.container.querySelectorAll("button")];
+const buttons = () => [...document.querySelectorAll("button")];
 const submit = () => act(async () => {
   const forms = page.window.document.querySelectorAll("form");
   if (forms.length !== 1 || !forms[0]) throw new Error("Expected one setup form");
@@ -118,7 +118,7 @@ async function whileUpdating(account: string | null): Promise<{ background: bool
     for (let flush = 0; flush < 4; flush += 1) await act(async () => {});
     await submit();
     await submit();
-    const hints = [...page.container.querySelectorAll(".field-hint")].map((node) => node.textContent);
+    const hints = [...document.querySelectorAll(".field-hint")].map((node) => node.textContent);
     return {
       background: buttons().some((button) => button.textContent === "Continue in background"),
       closable: hints.includes("You can close this; the install keeps going and the sidebar shows it."),
@@ -224,7 +224,7 @@ async function offered(meta: string | null): Promise<{ label: boolean; ticked: b
   try {
     await page.render(createElement(MachineDialog, { preset: { destination: "p23pcb", name: "p23pcb" }, onClose() {}, onConnected() {} }));
     for (let flush = 0; flush < 4; flush += 1) await act(async () => {});
-    const label = [...page.container.querySelectorAll('label[class="machine-check"]')].filter((node) => node.textContent === "Add it to my account");
+    const label = [...page.window.document.querySelectorAll("label.machine-check")].filter((node) => node.textContent === "Add it to my account");
     const ticked = label.length === 0 ? null : label[0]?.querySelector("input")?.checked ?? null;
     await submit();
     return { label: label.length === 1, ticked, sent };

@@ -379,13 +379,13 @@ export function useLinkPcs(listed: readonly Pick<Machine, "server_id" | "relay" 
 
 export function CheckOpenAgain({ retry }: { retry: (() => void) | undefined }) {
   const t = useT();
-  return retry ? <button type="button" className="btn shell-pc-check" onClick={retry}>{t("Check again")}</button> : null;
+  return retry ? <button type="button" className="btn shell-pc-check min-h-[var(--touch-target)] px-3 text-sm" onClick={retry}>{t("Check again")}</button> : null;
 }
 
 /** A removed PC's one way back (PagePcs.addBack): the window opens it again, or its page asks to join it again. */
 export function AddBack({ run }: { run: (() => void) | undefined }) {
   const t = useT();
-  return run ? <button type="button" className="btn shell-pc-check" onClick={run}>{t("Add back")}</button> : null;
+  return run ? <button type="button" className="btn shell-pc-check min-h-[var(--touch-target)] px-3 text-sm" onClick={run}>{t("Add back")}</button> : null;
 }
 
 /**

@@ -17,10 +17,10 @@ export function PcNameForm({ taken, onName, onCancel }: { readonly taken: string
     if (usable) onName(chosen);
   };
   return (
-    <form className="account-pc-name" onSubmit={submit}>
+    <form className="account-pc-name flex flex-col gap-2" onSubmit={submit}>
       <label className="settings-description" htmlFor={id}>{t("Another PC in your account is already called {name}. Give this PC a name of its own.", { name: taken })}</label>
       <input id={id} className="input" value={name} maxLength={48} autoComplete="off" spellCheck={false} onChange={(event) => setName(event.target.value)} />
-      <div className="account-device-actions">
+      <div className="account-device-actions flex flex-wrap gap-2">
         <button type="submit" className="btn btn-primary" disabled={!usable}>{t("Add this PC to my account")}</button>
         <button type="button" className="btn" onClick={onCancel}>{t("Cancel")}</button>
       </div>

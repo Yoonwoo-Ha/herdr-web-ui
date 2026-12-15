@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { Monitor } from "lucide-react";
 
 import "./Machines.css";
-import "./SidebarAccountPcs.css";
 
 import { ACCOUNT_SESSION_EVENT, indexedAccountStore } from "../../../../packages/account/store.ts";
 import { CheckOpenAgain, AddBack, usePagePcs, type PageAccountRow } from "./PagePcs.tsx";
@@ -183,20 +182,20 @@ export function AccountPcRow({ pc, row, tail, hidden, declined, failedWith, onAd
   const away = row.dot === "offline" || row.dot === "failed" || row.dot === "needs-you" || failed || refused;
   const words = [pcWordText(row.word, t), failed ? failedWith : refused ? t("Not approved") : undefined].filter(Boolean).join(" · ");
   return (
-    <section hidden={hidden && !adding} className={`machine-group account-pc-group${away ? " is-offline" : ""}`} aria-label={t("PC {name}", { name: pc.name })} data-pc-state={row.failure ? row.word : state ?? row.word}>
-      <header className="machine-header">
-        <div className="machine-title">
+    <section hidden={hidden && !adding} className={`machine-group account-pc-group${away ? " is-offline" : ""} [&:not([hidden])]:pb-2`} aria-label={t("PC {name}", { name: pc.name })} data-pc-state={row.failure ? row.word : state ?? row.word}>
+      <header className="machine-header relative flex items-center px-[var(--side-gutter)] select-none [-webkit-touch-callout:none]">
+        <div className="machine-title m-0 flex min-h-[var(--side-row)] min-w-0 flex-auto cursor-pointer items-center rounded-sm border-0 bg-transparent p-0 text-left text-sm leading-[var(--lh-tight)] font-semibold text-text-strong [.machine-group.is-offline>.machine-header_&]:opacity-50">
           <span className="sidebar-mark" aria-hidden="true"><Monitor /></span>
-          <span className="machine-name" title={pc.name}>{pc.name}</span>
-          {tail !== undefined && <span className="machine-kind">· {tail}</span>}
-          {row.dot && <span className="account-pc-dot" title={words}><StatusDot state={row.dot} size="inline" /></span>}
+          <span className="machine-name min-w-0 truncate" title={pc.name}>{pc.name}</span>
+          {tail !== undefined && <span className="machine-kind ml-2 flex-none text-xs font-normal text-text-dim">· {tail}</span>}
+          {row.dot && <span className="account-pc-dot ms-2 inline-flex" title={words}><StatusDot state={row.dot} size="inline" /></span>}
         </div>
       </header>
-      <p className={row.retryOpen ? "machine-state" : "machine-state visually-hidden"} role={failed ? "alert" : "status"}>{words}</p>
-      {(row.retryOpen || canAdd || row.addBack) && <div className="account-pc-line">
+      <p className={row.retryOpen ? "machine-state m-0 flex flex-col gap-[calc(var(--hairline)*2)] pt-0 pr-[var(--side-gutter)] pb-2 pl-[var(--machine-indent)] text-xs leading-[var(--lh-tight)]" : "machine-state visually-hidden p-0"} role={failed ? "alert" : "status"}>{words}</p>
+      {(row.retryOpen || canAdd || row.addBack) && <div className="account-pc-line flex flex-wrap items-center gap-2 pt-0 pr-[var(--side-gutter)] pb-1 pl-[var(--machine-indent)] text-xs leading-[var(--lh-tight)]">
         <CheckOpenAgain retry={row.retryOpen} />
         <AddBack run={row.addBack} />
-        {canAdd && <button type="button" className="btn account-pc-add" disabled={pairing !== null} onClick={onAdd}>{t("Add to this PC")}</button>}
+        {canAdd && <button type="button" className="btn account-pc-add [@media(pointer:coarse)]:min-h-[var(--touch-target)]" disabled={pairing !== null} onClick={onAdd}>{t("Add to this PC")}</button>}
       </div>}
     </section>
   );

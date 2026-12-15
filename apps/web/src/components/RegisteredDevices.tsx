@@ -140,19 +140,19 @@ export function RegisteredDevices({ account, pcHere, settling, legacy, onSignedO
   const canRemove = (row: RegisteredDevice) => typeof list === "object" && list.signerNo !== null &&
     (row.current || removableInAccount(row, list, canManage, settling));
   return <><section className="account-manage-part" aria-label={t("My devices")}>
-    <h3 className="account-manage-h">{t("My devices")}</h3>
-    <ul className="account-manage-list" data-testid="account-devices">
-      {leaveButton && !(typeof list === "object" && list.rows.some(row => row.current)) && <li className="account-manage-row">
-        <span className="account-manage-name">{t("This device")}</span>{leaveButton}
+    <h3 className="account-manage-h m-0 mb-1 text-xs font-semibold text-text-dim">{t("My devices")}</h3>
+    <ul className="account-manage-list m-0 list-none p-0" data-testid="account-devices">
+      {leaveButton && !(typeof list === "object" && list.rows.some(row => row.current)) && <li className="account-manage-row flex min-h-[var(--pointer-target)] items-center gap-2 border-b border-border">
+        <span className="account-manage-name min-w-0 flex-auto truncate">{t("This device")}</span>{leaveButton}
       </li>}
       {list === "loading" ? <li role="status">{t("Loading…")}</li> : list === "failed"
         ? <li role="alert">{t("Devices could not be loaded.")} <button type="button" className="btn" onClick={() => void read()}>{t("Try again")}</button></li>
-        : list.rows.length === 0 && !leaveButton ? <li className="account-manage-dim">{t("No registered devices.")}</li>
-        : list.rows.map((row) => <li key={row.key} className="account-manage-row">
-          <span className="account-manage-name">{name(row)}{row.current && <> · {t("This device")}</>}
-            <small className="account-device-meta">{[row.os && ACCOUNT_OS_NAMES[row.os], registeredDeviceLastUse({ ...row, lastUse: accountDeviceDay(row, hostDevices, deviceDays) }, t)].filter(Boolean).join(" · ")}</small>
+        : list.rows.length === 0 && !leaveButton ? <li className="account-manage-dim text-text-dim">{t("No registered devices.")}</li>
+        : list.rows.map((row) => <li key={row.key} className="account-manage-row flex min-h-[var(--pointer-target)] items-center gap-2 border-b border-border">
+          <span className="account-manage-name min-w-0 flex-auto truncate">{name(row)}{row.current && <> · {t("This device")}</>}
+            <small className="account-device-meta block text-xs text-text-dim">{[row.os && ACCOUNT_OS_NAMES[row.os], registeredDeviceLastUse({ ...row, lastUse: accountDeviceDay(row, hostDevices, deviceDays) }, t)].filter(Boolean).join(" · ")}</small>
           </span>
-          {row.current && leaveButton ? leaveButton : canRemove(row) && <button type="button" className="btn account-head-btn" onClick={() => setAsked({ row, session: list.session })}>{t("Remove")}</button>}
+          {row.current && leaveButton ? leaveButton : canRemove(row) && <button type="button" className="btn account-head-btn h-auto min-h-[var(--pointer-target)] px-2 py-1 text-xs" onClick={() => setAsked({ row, session: list.session })}>{t("Remove")}</button>}
         </li>)}
     </ul>
     {asked && <ConfirmDialog title={t("Remove {name} from your account?", { name: name(asked.row) })}

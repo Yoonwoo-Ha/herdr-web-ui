@@ -11,16 +11,16 @@ import { addOverSsh, sshAddListed, type SshAddOutcome } from "../lib/account/ssh
 import { indexedAccountStore, type AccountSession } from "../../../../packages/account/store.ts";
 import { hostKeyFingerprints } from "../lib/hostKey.ts";
 import { useAnnouncedText } from "../lib/useAnnouncedText.ts";
-import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
 import { machineErrorText, previewVersion, setupErrorLines, setupStepText } from "../lib/userError.ts";
 import { describeProgress } from "../lib/bridgeProgress.ts";
 import { OwnOvisAddress, ownOvisAction, SshOutput } from "./MachineSidebar.tsx";
 import "./Machines.css";
 import { useT } from "../lib/i18n.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
-import { asksChoice, FoundHerdrChoices, HerdrSessionChoices, type HerdrChoice } from "./FoundHerdrChoices.tsx";
+import { FoundHerdrChoices, HerdrSessionChoices, asksChoice, type HerdrChoice } from "./FoundHerdrChoices.tsx";
 import { useSignInAgainHere } from "./useSignInAgainHere.ts";
 import { ProgressBar, StageProgress } from "./ProgressBar.tsx";
+import { UiDialog, UiDialogBody, UiDialogFooter, UiDialogHeader, UiDialogTitle } from "./ui/Dialog.tsx";
 
 /** A setup's stage among the four it may pass (connect, check, install, start), for its bar; none once it ended. */
 const SETUP_STAGES = 4;
@@ -42,7 +42,6 @@ function installStage(phase: PcInstallJob["phase"], t: ReturnType<typeof useT>):
 
 export function MachineDialog({ machine, preset, updateRemote = false, onClose, onConnected }: { machine?: Machine | undefined; preset?: AddPcPreset | undefined; updateRemote?: boolean; onClose(): void; onConnected(id: string): void }) {
   const t = useT();
-  const dialog = useRef<HTMLDialogElement>(null);
   const destinationField = useRef<HTMLInputElement>(null);
   const [destination, setDestination] = useState(machine?.target?.destination ?? preset?.destination ?? "");
   const [name, setName] = useState(machine?.name ?? (preset?.name !== undefined && preset.name !== preset.destination ? preset.name : ""));
@@ -57,9 +56,6 @@ export function MachineDialog({ machine, preset, updateRemote = false, onClose, 
   const [job, setJob] = useState<SetupJob | null>(null);
   const mounted = useRef(true);
   const jobRef = useRef(job); jobRef.current = job;
-  // Back closes the dialog as its Escape does (the dialog's cancel), where the browser does not send it one
-  const closeRef = useRef(onClose); closeRef.current = onClose;
-  usePhoneSheetBack(() => { closeRef.current(); });
   const identityRef = useRef(""); identityRef.current = [destination.trim(), port, session].join("\0");
   // the password lives in its field alone: read once on submit, then cleared, never in state
   const secretField = useRef<HTMLInputElement>(null);
@@ -109,9 +105,7 @@ export function MachineDialog({ machine, preset, updateRemote = false, onClose, 
 
   // closing cancels a job that still waits on this dialog (a question, an approval); an
   // approved install keeps going on the server and shows in the sidebar
-  // React's autoFocus runs at mount, while the dialog is still closed; showModal() then moves focus
-  // to the first focusable element (Close), so the field is focused again once the dialog is open
-  useEffect(() => { mounted.current = true; dialog.current?.showModal(); destinationField.current?.focus(); return () => { mounted.current = false; againRun.current?.abort(); const current = jobRef.current; if (current && !["connected", "failed", "cancelled"].includes(current.phase) && (current.windows_startup || !["installing", "starting"].includes(current.phase))) void answerMachineSetup(current.id, { action: "cancel" }).catch(() => {}); }; }, []);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; againRun.current?.abort(); const current = jobRef.current; if (current && !["connected", "failed", "cancelled"].includes(current.phase) && (current.windows_startup || !["installing", "starting"].includes(current.phase))) void answerMachineSetup(current.id, { action: "cancel" }).catch(() => {}); }; }, []);
   const running = !!job && ["installing", "starting"].includes(job.phase);
   // the setup's stage stays the bar while a bundle travels, whose own steps are told under it; none while ssh asks for a password
   const stage = job && !choosing && !job.challenge ? SETUP_STAGE[job.phase] : undefined;
@@ -278,25 +272,34 @@ export function MachineDialog({ machine, preset, updateRemote = false, onClose, 
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setPending(false); }
   };
-  return <dialog ref={dialog} className="modal machine-dialog" aria-labelledby="machine-dialog-title" onCancel={(e) => { e.preventDefault(); onClose(); }}>
-    <header className="modal-header"><h2 id="machine-dialog-title" className="modal-title"><Monitor size={18} /> {t(updateRemote && ownUpdate ? "Update this PC's Ovis" : updateRemote ? "Update remote bridge" : machine?.action_required === "connect" ? "Connect" : machine?.action_required === "setup" ? "Set up web access" : machine ? "Reconnect PC" : "Add PC")}</h2><button className="icon-button" aria-label={t("Close PC setup")} onClick={onClose}><X /></button></header>
-    <div className="modal-body">
-      {(!job || finished && job.phase !== "connected") && <form id="machine-connect-form" onSubmit={(e) => { e.preventDefault(); void begin(); }}>
+  return <UiDialog
+    open
+    onClose={onClose}
+    disablePointerDismissal
+    render={<dialog open />}
+    zIndex="z-[calc(var(--z-palette)+1)]"
+    initialFocus={machine?.herdr_profile_id ? undefined : destinationField}
+    aria-labelledby="machine-dialog-title"
+    className="machine-dialog static m-0 border-border-strong px-0 pt-0 text-text [@media(min-width:641px)]:max-h-[calc(100dvh-24px)] [@media(min-width:641px)]:w-[min(560px,calc(100vw-24px))] [@media(min-width:641px)]:pb-0 [&_summary]:cursor-pointer [&_summary]:py-2 [@media(pointer:coarse)]:[&_summary]:min-h-[var(--touch-target)] [@media(pointer:coarse)]:[&_summary]:py-[max(var(--space-2),calc((var(--touch-target)-1lh)/2))]"
+  >
+    <UiDialogHeader><UiDialogTitle id="machine-dialog-title" className="flex items-center gap-2"><Monitor size={18} /> {t(updateRemote && ownUpdate ? "Update this PC's Ovis" : updateRemote ? "Update remote bridge" : machine?.action_required === "connect" ? "Connect" : machine?.action_required === "setup" ? "Set up web access" : machine ? "Reconnect PC" : "Add PC")}</UiDialogTitle><button type="button" className="icon-button" aria-label={t("Close PC setup")} onClick={onClose}><X /></button></UiDialogHeader>
+    <UiDialogBody>
+      {(!job || finished && job.phase !== "connected") && <form id="machine-connect-form" className="grid gap-3" onSubmit={(e) => { e.preventDefault(); void begin(); }}>
         {machine?.herdr_profile_id ? <p className="field-hint">{machine.name} — {destination} / {session}</p> : <>
         <label className="field"><span className="field-label">{t("SSH alias or user@address")}</span><input ref={destinationField} autoFocus className="input" required autoComplete="off" value={destination} onChange={(e) => editIdentity("destination", e.target.value)} placeholder="devbox or user@192.168.1.20" /></label>
         <label className="field"><span className="field-label">{t("PC name")}</span><input className="input" maxLength={100} value={name} placeholder={destination || t("Filled from the SSH address")} onChange={(e) => setName(e.target.value)} /></label>
-        {accountAdd !== null && <label className="machine-check"><input type="checkbox" checked={vouch} onChange={(e) => setVouch(e.target.checked)} />{t("Add it to my account")}</label>}
-        <details><summary>{t("Advanced settings")}</summary><div className="machine-advanced">
+        {accountAdd !== null && <label className="machine-check flex min-h-[var(--pointer-target)] cursor-pointer items-center gap-2 [@media(pointer:coarse)]:min-h-[var(--touch-target)]"><input type="checkbox" checked={vouch} onChange={(e) => setVouch(e.target.checked)} />{t("Add it to my account")}</label>}
+        <details><summary>{t("Advanced settings")}</summary><div className="machine-advanced grid gap-3 pt-3">
           <label className="field"><span className="field-label">{t("SSH port")}</span><input className="input" type="number" min="1" max="65535" placeholder={t("From SSH config (default 22)")} value={port} onChange={(e) => editIdentity("port", e.target.value)} /></label>
           <label className="field"><span className="field-label">{t("Private key path on this web server")}</span><input className="input" value={key} placeholder={t("From SSH config")} onChange={(e) => setKey(e.target.value)} /></label>
           <label className="field"><span className="field-label">{t("herdr session name")}</span><input className="input" value={session} placeholder={t("Default session")} onChange={(e) => editIdentity("session", e.target.value)} /></label>
-          <label className="machine-check"><input type="checkbox" checked={herdrInstead} onChange={(e) => { setHerdrInstead(e.target.checked); if (e.target.checked) { setOwnOvis(""); setHerdrSocket(""); } }} />{t("Use the default herdr session instead of Ovis")}</label>
+          <label className="machine-check flex min-h-[var(--pointer-target)] cursor-pointer items-center gap-2 [@media(pointer:coarse)]:min-h-[var(--touch-target)]"><input type="checkbox" checked={herdrInstead} onChange={(e) => { setHerdrInstead(e.target.checked); if (e.target.checked) { setOwnOvis(""); setHerdrSocket(""); } }} />{t("Use the default herdr session instead of Ovis")}</label>
           {besideOvis && <HerdrSessionChoices sessions={job?.found_herdr_sessions ?? []} busy={pending} onChoose={(choice) => void begin(choice)} />}
           <p className="field-hint">{t("Uses the web server account’s SSH config and ssh-agent. Agent CLI tools and logins use the environment on the target PC.")}</p>
         </div></details>
         </>}
       </form>}
-      {job && job.challenge?.kind !== "host_key" && <div className="machine-progress" role="status">{waitingForLogin ? <strong>{t(startupFailed ? "Windows desktop startup failed" : "Waiting for Windows sign-in")}</strong> : stage !== undefined ? <StageProgress label={transfer ? t(transfer.label) : setupStepText(job, t)} stage={stage} total={SETUP_STAGES}>{transfer?.detail != null && <p className="bridge-progress-detail">{transfer.detail}</p>}</StageProgress> : <strong>{choosing && job.error ? machineErrorText(job.error, t) : setupStepText(job, t)}</strong>}{waitingForLogin && job.step !== "Waiting for Windows sign-in on this PC." && <p>{machineErrorText(job.step, t)}</p>}{!choosing && !choiceAfterFailure && setupErrorLines(job, t).map((line) => <p key={line}>{line}</p>)}{job.ssh_output && <SshOutput text={job.ssh_output} />}</div>}
+      {job && job.challenge?.kind !== "host_key" && <div className="machine-progress rounded-md bg-hover p-3 wrap-anywhere" role="status">{waitingForLogin ? <strong>{t(startupFailed ? "Windows desktop startup failed" : "Waiting for Windows sign-in")}</strong> : stage !== undefined ? <StageProgress label={transfer ? t(transfer.label) : setupStepText(job, t)} stage={stage} total={SETUP_STAGES}>{transfer?.detail != null && <p className="bridge-progress-detail">{transfer.detail}</p>}</StageProgress> : <strong>{choosing && job.error ? machineErrorText(job.error, t) : setupStepText(job, t)}</strong>}{waitingForLogin && job.step !== "Waiting for Windows sign-in on this PC." && <p>{machineErrorText(job.step, t)}</p>}{!choosing && !choiceAfterFailure && setupErrorLines(job, t).map((line) => <p key={line}>{line}</p>)}{job.ssh_output && <SshOutput text={job.ssh_output} />}</div>}
       {job?.action_required === "choose_herdr" && (job.found_herdr_sessions || job.found_ovis) && <FoundHerdrChoices sessions={job.found_herdr_sessions ?? []} ownOvis={job.found_ovis} error={job.error} busy={pending} onChoose={(choice) => void begin(choice)} foldedAbove={!machine?.herdr_profile_id} />}
       {waitingForLogin && <p className="field-hint">{t("Starting without Windows sign-in can break Codex sandbox commands, and desktop-control tools may be unavailable. This choice applies to one start.")}</p>}
       {waitingForLogin && <p className="field-hint">{t("Signing out of Windows ends herdr and its panes; lock the PC instead.")}</p>}
@@ -304,8 +307,8 @@ export function MachineDialog({ machine, preset, updateRemote = false, onClose, 
       {job?.phase === "failed" && own && !own.updatable && <OwnOvisAddress own={own} />}
       {running && keepOpen && <p className="field-hint">{t("Keep this dialog open until the PC connects.")}</p>}
       {running && !waitingForLogin && !keepOpen && <p className="field-hint">{t("You can close this; the install keeps going and the sidebar shows it.")}</p>}
-      {job?.phase === "approval" && <><ul className="machine-install-list">{job.installations.map((item) => <li key={item}>{item}</li>)}</ul><p className="field-hint">{t(ownUpdate ? "That PC's own updater installs it there. Existing herdr sessions keep running." : "Installs into your home directory. Existing herdr sessions keep running.")}</p></>}
-      {job?.challenge && <div className="machine-challenge">{job.challenge.kind === "host_key" ? <HostKeyQuestion prompt={job.challenge.prompt} host={job.target.destination} sshOutput={job.ssh_output} /> : <><pre>{job.challenge.prompt}</pre><form onSubmit={(e) => {
+      {job?.phase === "approval" && <><ul className="machine-install-list pl-5 leading-[1.7]">{job.installations.map((item) => <li key={item}>{item}</li>)}</ul><p className="field-hint">{t(ownUpdate ? "That PC's own updater installs it there. Existing herdr sessions keep running." : "Installs into your home directory. Existing herdr sessions keep running.")}</p></>}
+      {job?.challenge && <div className="machine-challenge [&>.field-hint]:mt-3 [&>.field-hint]:mb-0 [&_pre]:text-sm [&_pre]:whitespace-pre-wrap [&_pre]:wrap-anywhere">{job.challenge.kind === "host_key" ? <HostKeyQuestion prompt={job.challenge.prompt} host={job.target.destination} sshOutput={job.ssh_output} /> : <><pre>{job.challenge.prompt}</pre><form className="grid gap-3" onSubmit={(e) => {
         e.preventDefault();
         const answer = secretField.current?.value ?? "";
         if (answer === "") { secretField.current?.focus(); return; }
@@ -317,24 +320,24 @@ export function MachineDialog({ machine, preset, updateRemote = false, onClose, 
       </form></>}</div>}
       {added !== null && <p className="field-hint" role="status">{again?.step === "signing-in" ? t("Finish signing in in your browser.") : again?.step === "offered" ? t("Sign in again now to add it right away.") : addedWords(added, t)}</p>}
       {added === "adding" && again === null && <ProgressBar label={t("Adding it to your account…")} percent={null} />}
-      {install !== null && <div className="machine-progress" role="status"><strong>{install.phase === "failed" ? t("Ovis was not installed on that PC") : t("Installing Ovis on that PC…")}</strong>{install.error !== null ? <p>{install.error}</p> : installAt !== null ? <StageProgress label={installAt.label} stage={installAt.stage} total={INSTALL_STAGES}><p className="bridge-progress-detail">{install.step}</p></StageProgress> : <p>{install.step}</p>}</div>}
-      {error && <p className="machine-error" role="alert">{error}</p>}
-    </div>
-    <footer className="modal-footer">
-      {job && !finished && <button className="btn" disabled={pending} onClick={() => void act({ action: "cancel" })}>{t(running && !waitingForLogin ? "Cancel install" : "Cancel connection")}</button>}
-      {waitingForLogin && <button className="btn" disabled={pending} onClick={() => void act({ action: "start_headless" })}>{t("Start without Windows sign-in")}</button>}
-      {running && !keepOpen && <button className="btn btn-primary" onClick={onClose}>{t("Continue in background")}</button>}
-      {job?.challenge?.kind === "host_key" && <><button className="btn" disabled={pending} onClick={() => void act({ action: "answer", challenge_id: job.challenge!.id, answer: "no" })}>{t("Reject")}</button><button className="btn btn-primary" disabled={pending} onClick={() => void act({ action: "answer", challenge_id: job.challenge!.id, answer: "yes" })}>{t("Trust fingerprint")}</button></>}
-      {job?.phase === "approval" && <button className="btn btn-primary" disabled={pending} onClick={() => void act({ action: "approve" })}>{t("Install and connect")}</button>}
-      {job?.phase === "failed" && job.action_required === "install_ovis" && accountAdd !== null && !installing && install?.phase !== "connected" && <button className="btn btn-primary" disabled={pending} onClick={() => void installOvis()}>{t("Install Ovis there")}</button>}
-      {again?.step === "offered" && <button className="btn btn-primary" onClick={() => signInAndAdd(again.from)}>{t("Sign in again")}</button>}
+      {install !== null && <div className="machine-progress rounded-md bg-hover p-3 wrap-anywhere" role="status"><strong>{install.phase === "failed" ? t("Ovis was not installed on that PC") : t("Installing Ovis on that PC…")}</strong>{install.error !== null ? <p>{install.error}</p> : installAt !== null ? <StageProgress label={installAt.label} stage={installAt.stage} total={INSTALL_STAGES}><p className="bridge-progress-detail">{install.step}</p></StageProgress> : <p>{install.step}</p>}</div>}
+      {error && <p className="machine-error m-0 text-xs wrap-anywhere text-status-blocked" role="alert">{error}</p>}
+    </UiDialogBody>
+    <UiDialogFooter className="flex-wrap">
+      {job && !finished && <button type="button" className="btn" disabled={pending} onClick={() => void act({ action: "cancel" })}>{t(running && !waitingForLogin ? "Cancel install" : "Cancel connection")}</button>}
+      {waitingForLogin && <button type="button" className="btn" disabled={pending} onClick={() => void act({ action: "start_headless" })}>{t("Start without Windows sign-in")}</button>}
+      {running && !keepOpen && <button type="button" className="btn btn-primary" onClick={onClose}>{t("Continue in background")}</button>}
+      {job?.challenge?.kind === "host_key" && <><button type="button" className="btn" disabled={pending} onClick={() => void act({ action: "answer", challenge_id: job.challenge!.id, answer: "no" })}>{t("Reject")}</button><button type="button" className="btn btn-primary" disabled={pending} onClick={() => void act({ action: "answer", challenge_id: job.challenge!.id, answer: "yes" })}>{t("Trust fingerprint")}</button></>}
+      {job?.phase === "approval" && <button type="button" className="btn btn-primary" disabled={pending} onClick={() => void act({ action: "approve" })}>{t("Install and connect")}</button>}
+      {job?.phase === "failed" && job.action_required === "install_ovis" && accountAdd !== null && !installing && install?.phase !== "connected" && <button type="button" className="btn btn-primary" disabled={pending} onClick={() => void installOvis()}>{t("Install Ovis there")}</button>}
+      {again?.step === "offered" && <button type="button" className="btn btn-primary" onClick={() => signInAndAdd(again.from)}>{t("Sign in again")}</button>}
       {again?.step === "signing-in" && <>
         {again.link !== null && <ExternalLink kind="sign-in" className="btn btn-primary" href={again.link}>{t("Open the sign-in page")}</ExternalLink>}
-        <button className="btn" onClick={cancelAgain}>{t("Cancel")}</button>
+        <button type="button" className="btn" onClick={cancelAgain}>{t("Cancel")}</button>
       </>}
-      {job?.phase === "connected" ? <button className={again === null ? "btn btn-primary" : "btn"} disabled={pending || addAfterUpdate.current === job.id} onClick={() => onConnected(job.machine_id)}>{t("Open PC")}</button> : (!job || finished) && <button className={choosing && job?.found_ovis?.length ? "btn" : "btn btn-primary"} form="machine-connect-form" type="submit" disabled={pending}>{t(pending ? "Connecting…" : needsBridgeUpdate && ownUpdate ? (previewVersion(own?.latest_version) ? "Update this PC's Ovis to the preview and connect" : "Update this PC's Ovis and connect") : needsBridgeUpdate ? "Update bridge and connect" : job ? "Retry connection" : "Connect")}</button>}
-    </footer>
-  </dialog>;
+      {job?.phase === "connected" ? <button type="button" className={again === null ? "btn btn-primary" : "btn"} disabled={pending || addAfterUpdate.current === job.id} onClick={() => onConnected(job.machine_id)}>{t("Open PC")}</button> : (!job || finished) && <button className={choosing && job?.found_ovis?.length ? "btn" : "btn btn-primary"} form="machine-connect-form" type="submit" disabled={pending}>{t(pending ? "Connecting…" : needsBridgeUpdate && ownUpdate ? (previewVersion(own?.latest_version) ? "Update this PC's Ovis to the preview and connect" : "Update this PC's Ovis and connect") : needsBridgeUpdate ? "Update bridge and connect" : job ? "Retry connection" : "Connect")}</button>}
+    </UiDialogFooter>
+  </UiDialog>;
 }
 
 /** What the account add over SSH came to; only `added` says that PC is in the account */
@@ -369,11 +372,11 @@ function HostKeyQuestion({ prompt, host, sshOutput }: { prompt: string; host: st
   const sentence = useAnnouncedText(t("Trust it only if it matches the fingerprint shown on the PC."));
   return <>
     {fingerprints.length > 0 ? <>
-      <p className="machine-fingerprint-label">{t("Fingerprint of {host}", { host })}</p>
-      {fingerprints.map((fingerprint) => <p key={fingerprint} className="machine-fingerprint">{fingerprint}</p>)}
+      <p className="machine-fingerprint-label m-0 mb-1 text-xs text-text-dim">{t("Fingerprint of {host}", { host })}</p>
+      {fingerprints.map((fingerprint) => <p key={fingerprint} className="machine-fingerprint m-0 font-mono text-md wrap-anywhere text-text-strong">{fingerprint}</p>)}
     </> : <pre>{prompt}</pre>}
     <p className="field-hint" role="status">{sentence}</p>
-    {(fingerprints.length > 0 || sshOutput !== null) && <details className="machine-ssh-fold">
+    {(fingerprints.length > 0 || sshOutput !== null) && <details className="machine-ssh-fold [&>summary]:relative [&>summary]:w-fit [&>summary]:cursor-pointer [&>summary]:text-xs [&>summary]:text-text-dim [@media(pointer:coarse)]:[&>summary]:min-h-[var(--touch-target)] [@media(pointer:coarse)]:[&>summary]:min-w-[var(--touch-target)] [@media(pointer:coarse)]:[&>summary]:py-[calc((var(--touch-target)-1lh)/2)] [&_pre]:mt-1 [&_pre]:mb-0">
       <summary>{t("Show SSH output")}</summary>
       {fingerprints.length > 0 && <pre>{prompt}</pre>}
       {sshOutput !== null && <SshOutput text={sshOutput} />}

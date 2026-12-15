@@ -4,8 +4,6 @@ import type { Machine } from "../../../../packages/protocol/machines.ts";
 import type { LogoutWarning } from "../../../../packages/protocol/protocol.ts";
 import type { Translate } from "../lib/i18n.ts";
 
-import "./MachineLogoutMark.css";
-
 export function machineLogoutWarning(machine: Machine | null | undefined): LogoutWarning | undefined {
   return machine?.kind === "hc" ? machine.logout_warning : machine?.snapshot?.logout_warning;
 }
@@ -18,7 +16,7 @@ export function logoutWarningText(warning: LogoutWarning | undefined, t: Transla
 }
 
 export function MachineLogoutMark({ text }: { text: string | null }) {
-  return text === null ? null : <span className="machine-logout-warning" title={text}>
+  return text === null ? null : <span className="machine-logout-warning ms-1 inline-flex flex-none align-middle text-status-blocked [&>svg]:size-[var(--icon-size-xs)]" title={text}>
     <TriangleAlert aria-hidden="true" /><span className="visually-hidden">{text}</span>
   </span>;
 }

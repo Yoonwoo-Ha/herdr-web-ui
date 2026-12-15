@@ -77,9 +77,16 @@ describe("the Add-a-PC sheet", () => {
   };
   const steps = () => elements("li").map((instance) => instance.getAttribute("data-step")), digitField = () => elements<HTMLInputElement>('input[name="digits"]');
   const escape = async () => {
-    const event = new page.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
-    await act(async () => { page.window.dispatchEvent(event); });
-    return event.defaultPrevented;
+    let reachedWindow = false;
+    const onWindow = () => { reachedWindow = true; };
+    page.window.addEventListener("keydown", onWindow);
+    try {
+      const event = new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+      await act(async () => { (document.activeElement ?? document.body).dispatchEvent(event); });
+      return event.defaultPrevented || !reachedWindow;
+    } finally {
+      page.window.removeEventListener("keydown", onWindow);
+    }
   };
 
   it("marks the steps done in order, keeps join start idle until asked, and marks all four done on ready", () => {
@@ -108,10 +115,10 @@ describe("the Add-a-PC sheet", () => {
     await update(props("join", pcOf(), { kind: "compare", name: "desk2", digits: "123456", confirmed: true, challenge: 1, alone: true }));
     const dialog = one('[role="dialog"]');
     expect(dialog.getAttribute("data-add-pc-phase")).toBe("compare");
-    expect(text(one('[class="modal-title"]'))).toBe(translate("en", "Approve it on {name}", { name: "desk2" }));
-    expect(text(one('[class="relay-shell-digits"]'))).toBe("123 456");
+    expect(text(one('.modal-title'))).toBe(translate("en", "Approve it on {name}", { name: "desk2" }));
+    expect(text(one('.relay-shell-digits'))).toBe("123 456");
     expect(steps()).toEqual([]);
-    expect(elements('[class="add-pc-bars"]')).toEqual([]);
+    expect(elements('.add-pc-bars')).toEqual([]);
     expect(elements("button").map(text)).toEqual(["Cancel"]);
     expect(elements<HTMLDetailsElement>("details").map((instance) => instance.open)).toEqual([false]);
     await click("Cancel");
@@ -123,8 +130,8 @@ describe("the Add-a-PC sheet", () => {
       const state = { kind: "compare", name: "desk2", digits: "123456", challenge: 1, alone: true, ...(approveOn === undefined ? {} : { approveOn }) } as const;
       await mount(props("join", pcOf(), { ...state, confirmed: false }));
       expect(one('[role="dialog"]').getAttribute("data-add-pc-phase")).toBe("compare");
-      expect(text(one('[class="relay-shell-digits"]'))).toBe("123 456");
-      expect(elements('p[class="relay-shell-copy"]').map(text)).toEqual([translate("en", "Check that this number matches where you approve, then approve.")]);
+      expect(text(one('.relay-shell-digits'))).toBe("123 456");
+      expect(elements('p.relay-shell-copy').map(text)).toEqual([translate("en", "Check that this number matches where you approve, then approve.")]);
       expect(elements("button").map(text)).toEqual(["Cancel", "The numbers match"]);
       await click("The numbers match");
       expect(calls.matches).toEqual([[]]);
@@ -139,8 +146,8 @@ describe("the Add-a-PC sheet", () => {
     const lines = { mac: "Press [Approve] on your Mac", windows: "Press [Approve] on your PC", linux: "Press [Approve] on your Linux PC", pc: "Press [Approve] on your PC" } as const;
     for (const [approveOn, key] of Object.entries(lines) as [keyof typeof lines, string][]) {
       await mount(props("join", pcOf(), { kind: "compare", name: "desk2", digits: "123456", confirmed: true, challenge: 1, alone: true, approveOn }));
-      expect(text(one('[class="relay-shell-digits"]'))).toBe("123 456");
-      expect(elements('p[class="relay-shell-copy"]').map(text)).toEqual([translate("en", key)]);
+      expect(text(one('.relay-shell-digits'))).toBe("123 456");
+      expect(elements('p.relay-shell-copy').map(text)).toEqual([translate("en", key)]);
       // no other way to point at: nobody else can approve it
       expect(elements("details")).toHaveLength(0);
       await page.render(null);
@@ -148,7 +155,7 @@ describe("the Add-a-PC sheet", () => {
     // the sheet a list or a typed Add opens waits on the same line, with the number to compare beside it
     await mount(props("new", pcOf(), { kind: "compare", name: "desk2", digits: "123456", confirmed: true, challenge: 1, approveOn: "mac" }));
     expect(one('[role="dialog"]').getAttribute("data-add-pc-phase")).toBe("approving");
-    expect(text(one('[class="relay-shell-digits"]'))).toBe("123 456");
+    expect(text(one('.relay-shell-digits'))).toBe("123 456");
     expect(all()).toContain(translate("en", lines.mac));
     expect(all()).not.toContain(translate("en", "Approve this device on {name} within 90 seconds to finish.", { name: "desk2" }));
   });
@@ -241,8 +248,8 @@ describe("the Add-a-PC sheet", () => {
     const pc = pcOf({ added_at: new Date(Date.now() - 15 * 60_000).toISOString() });
     const stateWithPcs: RelayShellState = { kind: "list", devices: [], account: { kind: "signed-in", provider: "github", error: null, pcs: [unrelated, pc] } };
     await mount(props("join", pc, stateWithPcs));
-    const sub = () => text(one('[class="add-pc-sub"]'));
-    expect(text(one('[class="modal-title"]'))).toBe(translate("en", "Add this device to {name}", { name: "desk2" }));
+    const sub = () => text(one('.add-pc-sub'));
+    expect(text(one('.modal-title'))).toBe(translate("en", "Add this device to {name}", { name: "desk2" }));
     expect(sub()).toBe("Compare with the number on desk2, then approve on that PC.");
     expect(all()).not.toContain("Add window closed");
     expect(all()).toContain("Compare with the number on desk2");
@@ -251,12 +258,12 @@ describe("the Add-a-PC sheet", () => {
     await click("Ask to join");
     expect(calls.joins).toEqual([[pc]]);
     await update(props("join", pc, { kind: "compare", name: "desk2", digits: "123456", confirmed: false }));
-    expect(text(one('[class="modal-title"]'))).toBe(translate("en", "Add this device to {name}", { name: "desk2" }));
+    expect(text(one('.modal-title'))).toBe(translate("en", "Add this device to {name}", { name: "desk2" }));
     expect(sub()).toBe("Compare with the number on desk2, then approve on that PC.");
     expect(sub()).not.toContain("Work MacBook");
     expect(all()).toContain("Check that this number matches where you approve, then approve.");
     expect(all()).not.toContain("Type the number");
-    const digits = one('[class="relay-shell-digits"]');
+    const digits = one('.relay-shell-digits');
     expect(text(digits)).toBe("123 456");
     expect(digits.getAttribute("aria-label")).toBe("1 2 3 4 5 6");
     expect(digitField()).toHaveLength(0);
@@ -270,7 +277,7 @@ describe("the Add-a-PC sheet", () => {
     await update(props("join", pc, { kind: "failed", failure: "pair-declined", name: "desk2", detail: null }));
     expect(steps()).toEqual(["done", "done", "failed", "todo"]);
     expect(all()).not.toContain("Work MacBook");
-    expect(text(one('[class="add-pc-problem"]'))).toBe("desk2 did not approve this device");
+    expect(text(one('.add-pc-problem'))).toBe("desk2 did not approve this device");
     expect(all()).toContain("Try again and press Approve on desk2.");
     expect(all()).not.toContain("Open the link again");
     expect(elements("button").map(text)).toEqual(["Close", "Try again"]);
@@ -281,7 +288,7 @@ describe("the Add-a-PC sheet", () => {
 
   it("says what stopped a new PC or a join and what to press, with Try again, instead of an add window no one can reopen from here", async () => {
     const buttons = () => elements("button").map(text);
-    const problem = () => text(one('[class="add-pc-problem"]'));
+    const problem = () => text(one('.add-pc-problem'));
     const expired = pcOf({ added_at: new Date(Date.now() - 15 * 60_000).toISOString() });
     await mount(props("new", pcOf(), { kind: "failed", failure: "pair-unavailable", name: "desk2", detail: null, server_id: SERVER_ID }));
     expect(problem()).toBe("desk2 is no longer waiting to be added");
@@ -328,7 +335,7 @@ describe("the Add-a-PC sheet", () => {
       const plain = relayFailureText((key) => key, "new-devices-refused", "desk2", null);
       expect(relayFailureText((key) => key, "new-devices-refused", "desk2", null, flow)).toEqual(plain);
       await update(props(flow, expired, { kind: "failed", failure: "new-devices-refused", name: "desk2", detail: null, server_id: SERVER_ID }));
-      expect(text(one('[class="add-pc-problem"]'))).toBe("desk2 cannot add new devices right now");
+      expect(text(one('.add-pc-problem'))).toBe("desk2 cannot add new devices right now");
       expect(all()).toContain("Devices already added still connect.");
       expect(all()).not.toContain("Add window closed");
       expect(elements("button").map(text)).toContain("Try again");
@@ -338,8 +345,8 @@ describe("the Add-a-PC sheet", () => {
     expect(all()).toContain("Could not connect to desk2 through the relay.");
     for (const pc of [pcOf(), expired]) {
       await update(props("new", pc, LIST));
-      expect(text(one('[class="add-pc-sub"]'))).toBe("Type the number desk2 shows on its own screen, then approve there.");
-      expect(elements('[class="relay-shell-copy"]')).toHaveLength(0);
+      expect(text(one('.add-pc-sub'))).toBe("Type the number desk2 shows on its own screen, then approve there.");
+      expect(elements('.relay-shell-copy')).toHaveLength(0);
     }
   });
 
@@ -386,8 +393,8 @@ describe("the Add-a-PC sheet", () => {
     for (const [mode, target] of [["new", freshPc], ["new", expiredPc], ["join", expiredPc]] as const) {
       for (const st of states) {
         await update(props(mode, target, st));
-        const subText = text(one('[class="add-pc-sub"]'));
-        for (const problem of elements('[class="add-pc-problem"]')) {
+        const subText = text(one('.add-pc-sub'));
+        for (const problem of elements('.add-pc-problem')) {
           expect(normalize(text(problem))).not.toBe(normalize(subText));
         }
       }
@@ -401,8 +408,12 @@ describe("the Add-a-PC sheet", () => {
     await update(props("new", pcOf(), { kind: "compare", name: "desk2", digits: "123456", confirmed: false, typed: true }));
     await escape();
     expect(calls).toMatchObject({ closes: 2, cancels: 1 });
-    const scrim = one('[class="modal-scrim"]');
-    await act(async () => { Reflect.apply(scrim.dispatchEvent, scrim, [new page.window.MouseEvent("mousedown", { bubbles: true })]); });
+    const scrim = one(".modal-scrim");
+    await act(async () => {
+      scrim.dispatchEvent(new window.PointerEvent("pointerdown", { button: 0, pointerType: "mouse", bubbles: true, cancelable: true }));
+      scrim.dispatchEvent(new window.MouseEvent("mousedown", { button: 0, bubbles: true, cancelable: true }));
+      scrim.dispatchEvent(new window.MouseEvent("click", { button: 0, bubbles: true, cancelable: true }));
+    });
     expect(calls).toMatchObject({ closes: 3, cancels: 2 });
     expect(restored).toBe(0);
     await page.render(null);

@@ -131,7 +131,7 @@ describe("AccountSignIn", () => {
 describe("CheckPcsButton", () => {
   it("uses the ghost button primitive and marks aria-busy while checking", () => {
     const idle = render(createElement(CheckPcsButton, { status: new Map(), onCheck: () => {} }));
-    expect(idle).toContain('class="btn btn-ghost relay-shell-check-btn"');
+    expect(idle).toMatch(/class="[^"]*\bbtn\b[^"]*\bbtn-ghost\b[^"]*\brelay-shell-check-btn\b[^"]*"/);
     expect(idle).not.toContain("aria-busy");
 
     const checkingStatus = new Map<string, PcStatus>([["a".repeat(32), { kind: "checking" }]]);

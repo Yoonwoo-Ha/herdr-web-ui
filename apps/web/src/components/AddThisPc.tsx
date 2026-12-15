@@ -776,7 +776,7 @@ export function AddThisPc({ relayAbove = true, gateNote = true, relayOn, service
           {/* the one press turns the relay on too: the button says only what it is for, and where no sentence may stand
               (the relay tab) that turning the relay on closes the device gate is its tooltip */}
           {closesGate && gateNote && <p className="settings-condition">{t("Turning on the relay closes the device gate: a new browser then needs a pairing code or the access token.")}</p>}
-          <button type="button" className="btn btn-primary account-add-pc-button" data-relay="off" title={closesGate && !gateNote ? t("Turning on the relay closes the device gate: a new browser then needs a pairing code or the access token.") : undefined} onClick={() => startRelayAndAdd(state.account)}>{t("Add this PC to my account")}</button>
+          <button type="button" className="btn btn-primary account-add-pc-button min-h-[calc(var(--pointer-target)+var(--space-3))] w-full text-md" data-relay="off" title={closesGate && !gateNote ? t("Turning on the relay closes the device gate: a new browser then needs a pairing code or the access token.") : undefined} onClick={() => startRelayAndAdd(state.account)}>{t("Add this PC to my account")}</button>
           {state.error !== null && <p className="settings-condition" role="alert">{state.error}</p>}
         </>
       ) : state.kind === "waiting" ? (
@@ -787,7 +787,7 @@ export function AddThisPc({ relayAbove = true, gateNote = true, relayOn, service
               {againShown.step === "offered" ? <p className="settings-description">{t("Sign in again now to add it right away.")}</p>
                 : againShown.step === "signing-in" ? <p className="settings-description" role="status">{t("Finish signing in in your browser.")}</p>
                 : <p className="settings-description" role="status">{t("Signed in. Adding this PC to your account…")}</p>}
-              <div className="account-device-actions">
+              <div className="account-device-actions flex flex-wrap gap-2">
                 {againShown.step === "offered" && <button type="button" className="btn btn-primary" onClick={() => signInAgainNow(againShown)}>{t("Sign in again")}</button>}
                 {againShown.step === "signing-in" && <>
                   {againShown.link !== null && <ExternalLink kind="sign-in" className="btn btn-primary" href={againShown.link}>{t("Open the sign-in page")}</ExternalLink>}
@@ -802,11 +802,11 @@ export function AddThisPc({ relayAbove = true, gateNote = true, relayOn, service
       ) : state.kind === "done" ? (
         state.enrolling
           ? <p className="settings-description" role="status">{t("Not finished yet: the device that added this PC is still setting it up. If it stopped, open this PC on that device and choose Try again.")}</p>
-          : <p className="account-add-pc-done" role="status"><Check aria-hidden="true" />{t("Added")}</p>
+          : <p className="account-add-pc-done m-0 flex items-center justify-center gap-1 rounded-md bg-status-done-tint p-3 font-semibold text-status-done [&_svg]:size-4" role="status"><Check aria-hidden="true" />{t("Added")}</p>
       ) : state.kind === "declined" ? (
         <>
           <p className="settings-description" role="status">{t("Another device of your account declined adding this PC.")}</p>
-          <button type="button" className="btn btn-primary account-add-pc-button" onClick={() => add()}>{t("Add this PC to my account")}</button>
+          <button type="button" className="btn btn-primary account-add-pc-button min-h-[calc(var(--pointer-target)+var(--space-3))] w-full text-md" onClick={() => add()}>{t("Add this PC to my account")}</button>
         </>
       ) : state.kind === "expired" ? (
         <>
@@ -817,7 +817,7 @@ export function AddThisPc({ relayAbove = true, gateNote = true, relayOn, service
         <>
           <p className="settings-condition" role="alert">{state.message}</p>
           {state.again.step === "signing-in" && <p className="settings-description" role="status">{t("Finish signing in in your browser.")}</p>}
-          <div className="account-device-actions">
+          <div className="account-device-actions flex flex-wrap gap-2">
             {state.again.step === "offered" ? <button type="button" className="btn btn-primary" onClick={() => signInAgainToList(state.again!.from, state.message)}>{t("Sign in again")}</button> : <>
               {state.again.link !== null && <ExternalLink kind="sign-in" className="btn btn-primary" href={state.again.link}>{t("Open the sign-in page")}</ExternalLink>}
               <button type="button" className="btn" onClick={() => cancelListingAgain(state.again!.from, state.message)}>{t("Cancel")}</button>
@@ -826,7 +826,7 @@ export function AddThisPc({ relayAbove = true, gateNote = true, relayOn, service
         </>
       ) : (
         <>
-          <button type="button" className="btn btn-primary account-add-pc-button" onClick={() => add()}>{t("Add this PC to my account")}</button>
+          <button type="button" className="btn btn-primary account-add-pc-button min-h-[calc(var(--pointer-target)+var(--space-3))] w-full text-md" onClick={() => add()}>{t("Add this PC to my account")}</button>
           {state.kind === "error" && <p className="settings-condition" role="alert">{state.message}</p>}
         </>
       )}

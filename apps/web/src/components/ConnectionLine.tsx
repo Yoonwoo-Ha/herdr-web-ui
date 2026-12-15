@@ -1,5 +1,3 @@
-import "./ConnectionLine.css";
-
 import type { DeviceRoute } from "../../../../packages/protocol/access.ts";
 import { SEOUL_RELAY } from "../../../../packages/protocol/relay-regions.ts";
 import { useT, type Translate } from "../lib/i18n.ts";
@@ -29,18 +27,18 @@ export function routeWords(route: DeviceRoute, relay: string | undefined, t: Tra
 export function ConnectionLine({ state, reason = null, word, dot = GLYPH[state.kind] }: { state: LineState; word?: string; dot?: StatusDotState | null; reason?: string | null }) {
   const t = useT();
   return (
-    <span className="connection-line" data-connection={state.kind}>
-      <span className="connection-status">
+    <span className="connection-line flex min-w-0 flex-col" data-connection={state.kind}>
+      <span className="connection-status inline-flex items-center gap-1 text-sm text-text-dim">
         {dot && <StatusDot state={dot} size="inline" />}
         {/* one run of text beside the dot, so a narrow row wraps it between words, never inside one */}
-        <span className="connection-text">
+        <span className="connection-text min-w-0 break-words">
           {state.kind === "connected" || state.kind === "answered" ? <>
             {word ?? (state.kind === "connected" ? (state.here ? t("Connected to this PC now") : t("Connected")) : t("Answers"))} · {routeWords(state.route, state.relay, t)}
-            {state.rttMs !== null && <> · <span className={state.rttMs > SLOW_MS ? "connection-slow" : undefined}>{t("{n} ms", { n: state.rttMs })}</span></>}
+            {state.rttMs !== null && <> · <span className={state.rttMs > SLOW_MS ? "connection-slow font-semibold text-notice" : undefined}>{t("{n} ms", { n: state.rttMs })}</span></>}
           </> : word ?? (state.kind === "checking" ? t("Connecting…") : state.text)}
         </span>
       </span>
-      {reason !== null && state.kind === "offline" && <span className="connection-reason">{reason}</span>}
+      {reason !== null && state.kind === "offline" && <span className="connection-reason text-xs text-text-dim">{reason}</span>}
     </span>
   );
 }

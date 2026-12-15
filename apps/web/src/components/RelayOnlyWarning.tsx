@@ -1,8 +1,6 @@
 import { useState } from "react";
 import { TriangleAlert, X } from "lucide-react";
 
-import "./RelayOnlyWarning.css";
-
 import { useT } from "../lib/i18n.ts";
 
 const DISMISSED_KEY = "ovis:relay-only-warning-dismissed";
@@ -26,9 +24,9 @@ export function RelayOnlyWarning({ opensAll, relayOnly }: { opensAll: boolean; r
   const [hidden, setHidden] = useState(readDismissed);
   if (!opensAll || !relayOnly || hidden) return null;
   return (
-    <div className="relay-only-warning">
+    <div className="relay-only-warning grid grid-cols-[minmax(0,1fr)_auto] gap-2 self-stretch">
       <p className="setup-note"><TriangleAlert aria-hidden="true" />{t("Keep SSH or a screen working on this PC: reached only through the relay, one stolen older device could lock you out of it.")}</p>
-      <button type="button" className="icon-button update-notice-dismiss" aria-label={t("Dismiss")} title={t("Dismiss")} onClick={() => { writeDismissed(); setHidden(true); }}><X /></button>
+      <button type="button" className="icon-button update-notice-dismiss self-start" aria-label={t("Dismiss")} title={t("Dismiss")} onClick={() => { writeDismissed(); setHidden(true); }}><X /></button>
     </div>
   );
 }

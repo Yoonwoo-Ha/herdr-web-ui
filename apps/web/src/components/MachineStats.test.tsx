@@ -30,7 +30,7 @@ const localPc = (patch: Partial<Machine> = {}): Machine =>
 
 describe("PC load details popover in the desktop status bar (#3447 item 1)", () => {
   let page: Page;
-  const browserGlobals = ["HTMLElement", "Element", "Node", "Event", "CustomEvent", "MouseEvent", "KeyboardEvent", "PointerEvent", "CSS", "localStorage", "requestAnimationFrame", "cancelAnimationFrame"] as const;
+  const browserGlobals = ["HTMLElement", "Element", "Node", "Event", "CustomEvent", "MouseEvent", "KeyboardEvent", "PointerEvent", "MutationObserver", "CSS", "localStorage", "requestAnimationFrame", "cancelAnimationFrame"] as const;
   const saved = new Map(browserGlobals.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
 
   beforeEach(() => {
@@ -43,8 +43,6 @@ describe("PC load details popover in the desktop status bar (#3447 item 1)", () 
       },
       innerWidth: { configurable: true, value: 1440 },
       innerHeight: { configurable: true, value: 900 },
-      requestAnimationFrame: { configurable: true, value: () => 1 },
-      cancelAnimationFrame: { configurable: true, value: () => {} },
     });
     Object.defineProperty(page.window.document, "visibilityState", { configurable: true, value: "visible" });
     for (const key of browserGlobals) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value: page.window[key] });
@@ -84,7 +82,6 @@ describe("PC load details popover in the desktop status bar (#3447 item 1)", () 
     styleEl.textContent = [
       readFileSync(join(import.meta.dir, "..", "styles.css"), "utf8"),
       readFileSync(join(import.meta.dir, "StatusBar.css"), "utf8"),
-      readFileSync(join(import.meta.dir, "MachineStats.css"), "utf8"),
     ].join("\n");
     page.window.document.head.appendChild(styleEl);
 
@@ -110,18 +107,19 @@ describe("PC load details popover in the desktop status bar (#3447 item 1)", () 
       const trigger = page.one<HTMLButtonElement>("button.status-bar-load");
       expect(trigger.textContent).toBe("CPU 20% · Memory 38% · Disk 44%");
       expect(trigger.getAttribute("aria-expanded")).toBe("false");
-      expect(page.container.querySelector(".pc-load-popover")).toBeNull();
+      expect(page.window.document.querySelector(".pc-load-popover")).toBeNull();
 
       await act(async () => { trigger.click(); });
       expect(trigger.getAttribute("aria-expanded")).toBe("true");
-      const popover = page.one<HTMLElement>(".pc-load-popover");
+      const popover = document.querySelector<HTMLElement>(".pc-load-popover")!;
+      expect(popover).not.toBeNull();
       // non-modal read-only details card must not match PANE_COVER_SELECTOR (keeps docked browser live and marks finishes seen)
       expect(popover.getAttribute("role")).toBe("region");
       expect(popover.matches(PANE_COVER_SELECTOR)).toBe(false);
-      expect(page.container.querySelector(PANE_COVER_SELECTOR)).toBeNull();
+      expect(page.window.document.querySelector(PANE_COVER_SELECTOR)).toBeNull();
 
       // PC name keeps its real casing (no uppercase transform)
-      const head = page.one<HTMLElement>(".pc-load-popover-head");
+      const head = popover.querySelector<HTMLElement>(".pc-load-popover-head")!;
       expect(head.textContent).toBe("workstation");
       expect(getComputedStyle(head).textTransform).not.toBe("uppercase");
 
@@ -139,18 +137,21 @@ describe("PC load details popover in the desktop status bar (#3447 item 1)", () 
       expect(statusBarCss).not.toContain("--side-hover");
 
       await act(async () => {
-        page.window.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+        (page.window.document.activeElement ?? page.window.document.body).dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
       });
       expect(trigger.getAttribute("aria-expanded")).toBe("false");
-      expect(page.container.querySelector(".pc-load-popover")).toBeNull();
+      expect(page.window.document.querySelector(".pc-load-popover")).toBeNull();
       expect(page.window.document.activeElement).toBe(trigger as never);
 
       await act(async () => { trigger.click(); });
-      expect(page.container.querySelector(".pc-load-popover")).not.toBeNull();
+      expect(trigger.getAttribute("aria-expanded")).toBe("true");
+      expect(page.window.document.querySelector(".pc-load-popover")).not.toBeNull();
       await act(async () => {
         page.window.document.body.dispatchEvent(new page.window.PointerEvent("pointerdown", { bubbles: true }));
+        page.window.document.body.dispatchEvent(new page.window.MouseEvent("click", { bubbles: true }));
       });
-      expect(page.container.querySelector(".pc-load-popover")).toBeNull();
+      expect(trigger.getAttribute("aria-expanded")).toBe("false");
+      expect(Boolean(page.window.document.querySelector(".pc-load-popover"))).toBe(false);
     } finally {
       api.restore();
     }

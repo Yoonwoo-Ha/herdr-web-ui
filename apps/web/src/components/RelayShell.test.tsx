@@ -45,16 +45,16 @@ describe("the front page's account part", () => {
   const saved = (server_id: string, name: string) => ({ server_id, server_public_key: "k", relay: "wss://relay.example", name, device_id: "0".repeat(16), label: "Phone" }) as unknown as Extract<RelayShellProps["state"], { kind: "list" }>["devices"][number];
 
   const tabsOf = (html: string) => [...html.matchAll(/<button type="button" aria-pressed="(true|false)" data-tab="(\w+)">([^<]+)</g)].map(([, pressed, tab, label]) => [tab, label, pressed]);
-  const panelOf = (html: string, tab: string): string => /<div class="connect-start-panel" data-tab-panel="(\w+)">/.exec(html)?.[1] === tab ? html.slice(html.indexOf(`data-tab-panel="${tab}"`)) : "";
+  const panelOf = (html: string, tab: string): string => /<div class="connect-start-panel[^"]*" data-tab-panel="(\w+)">/.exec(html)?.[1] === tab ? html.slice(html.indexOf(`data-tab-panel="${tab}"`)) : "";
   const viewOf = (html: string): string | null => /data-view="([\w-]+)"/.exec(shownOf(html))?.[1] ?? null;
   const titleOf = (html: string): string | undefined => html.match(/<h1[^>]*>([^<]+)<\/h1>/)?.[1];
   // each row of My PCs: where it leads and its words (name, way, state), its Forget left out
-  const rowsOf = (html: string) => [...html.matchAll(/<a class="relay-add-saved-pc" href="([^"]+)">([\s\S]*?)<\/a>/g)].map(([, href, inner]) => [href, inner!.replace(/<svg[\s\S]*?<\/svg>/g, "").replace(/<[^>]+>/g, " ").trim().replace(/\s+/g, " ")]);
-  const ways = (html: string) => [...html.matchAll(/<button type="button" class="relay-add-way" data-action="([\w-]+)"/g)].map(([, action]) => action);
+  const rowsOf = (html: string) => [...html.matchAll(/<a class="relay-add-saved-pc[^"]*" href="([^"]+)">([\s\S]*?)<\/a>/g)].map(([, href, inner]) => [href, inner!.replace(/<svg[\s\S]*?<\/svg>/g, "").replace(/<[^>]+>/g, " ").trim().replace(/\s+/g, " ")]);
+  const ways = (html: string) => [...html.matchAll(/<button type="button" class="relay-add-way[^"]*" data-action="([\w-]+)"/g)].map(([, action]) => action);
 
   it("says on Connect a PC that this browser cleared what Ovis saved here, and not over My PCs", () => {
     const signedOut = { ...props({ kind: "empty", account: { kind: "signed-out", error: null } }), scoped: false, onSignIn: none };
-    expect(render({ ...signedOut, wiped: true })).toContain('<p class="relay-shell-wiped" role="status">This browser no longer has your Ovis sign-in or pairings');
+    expect(render({ ...signedOut, wiped: true })).toMatch(/<p class="relay-shell-wiped[^"]*" role="status">This browser no longer has your Ovis sign-in or pairings/);
     expect(render(signedOut)).not.toContain("relay-shell-wiped");
     expect(render({ ...props({ kind: "list", devices: [saved(EXPECTED, "Desk")], account: { kind: "signed-out", error: null } }), scoped: false, onSignIn: none, wiped: true })).not.toContain("relay-shell-wiped");
   });
@@ -69,12 +69,12 @@ describe("the front page's account part", () => {
     expect(html).not.toContain('aria-label="Back"');
     expect(tabsOf(html)).toEqual([["relay", "Ovis relay", "true"], ["tailscale", "Tailscale", "false"], ["ssh", "SSH", "false"]]);
     const relay = panelOf(html, "relay");
-    const buttons = [...relay.matchAll(/<button type="button" class="([^"]+)"[^>]*>(?:<svg[\s\S]*?<\/svg>)?(Continue with [^<]+)</g)].map(([, kind, label]) => [kind, label]);
+    const buttons = [...relay.matchAll(/<button type="button" class="([^"]+)"[^>]*>(?:<svg[\s\S]*?<\/svg>)?(Continue with [^<]+)</g)].map(([, kind, label]) => [kind!.split(/\s+/).filter((token) => token === "btn" || token === "account-provider").join(" "), label]);
     expect(buttons).toEqual([["btn account-provider", "Continue with GitHub"], ["btn account-provider", "Continue with Apple"]]);
     expect(relay.indexOf("Continue with Apple")).toBeLessThan(relay.indexOf("First time? Your account is made right away."));
     // a browser has no scanner: the code instead, folded to one line
     expect(ways(relay)).toEqual([]);
-    expect(relay).toMatch(/<button type="button" class="connect-address-link" data-action="add-code" aria-expanded="false">Pair with a code<\/button>/);
+    expect(relay).toMatch(/<button type="button" class="connect-address-link[^"]*" data-action="add-code" aria-expanded="false">Pair with a code<\/button>/);
     expect(html).not.toContain("Your PCs, anywhere.");
     expect(html).not.toContain("Sign in to your Ovis account");
     expect(html).not.toContain("Start without signing in");
@@ -90,7 +90,7 @@ describe("the front page's account part", () => {
     expect(rowsOf(two)).toEqual([[`/s/${"a".repeat(32)}/`, "p620 Relay"], [`/s/${"b".repeat(32)}/`, "nuc Relay"]]);
     expect(shownOf(two)).not.toContain("Continue with GitHub");
     expect(shownOf(two)).not.toContain("data-tab=");
-    expect(two).toMatch(/<div class="my-pcs-add"><button type="button" class="btn btn-primary" data-action="add-pc">(<svg[\s\S]*?<\/svg>)?Add PC<\/button><\/div><\/div>/);
+    expect(two).toMatch(/<div class="my-pcs-add[^"]*"><button type="button" class="btn btn-primary" data-action="add-pc">(<svg[\s\S]*?<\/svg>)?Add PC<\/button><\/div><\/div>/);
     expect(two).not.toContain("<details");
     // a sign-in that ended says so here too, where the list is
     const ended = render({ ...props({ kind: "list", devices: [saved("a".repeat(32), "p620")], account: { kind: "signed-out", error: "Your sign-in ended." } }), scoped: false, onSignIn: none });
@@ -182,10 +182,10 @@ describe("the front page's account part", () => {
     const text = html.replace(/<[^>]+>/g, "");
     expect(text).toContain("homeOn · Same Wi-Fi, direct · 9 ms");
     expect(text).toContain("officeOn · Seoul relay · 148 ms");
-    expect(html).toContain('<span class="connection-slow">148 ms</span>');
+    expect(html).toMatch(/<span class="connection-slow[^"]*">148 ms<\/span>/);
     expect(text).toContain("laptopOffThe relay answered, but the PC did not. Checked just now.");
     // the title and the action on its list are one line's two ends; the list follows that line
-    expect(html).toMatch(/<div class="relay-shell-head"><h1[^>]*>Your PCs<\/h1><div class="relay-shell-check"><button [^>]*>Check now<\/button><\/div><\/div><ul class="relay-shell-pcs">/);
+    expect(html).toMatch(/<div class="relay-shell-head[^"]*"><h1[^>]*>Your PCs<\/h1><div class="relay-shell-check[^"]*"><button [^>]*>Check now<\/button><\/div><\/div><ul class="relay-shell-pcs[^"]*">/);
     expect(text).not.toContain("Connected");
   });
 
@@ -291,8 +291,8 @@ describe("the hosted front page", () => {
 
     describe("a pairing's step frame", () => {
       const offer = { v: 1 as const, server_id: EXPECTED, server_public_key: "k", relay: "wss://relay.example", name: "Desk" };
-      const backOf = () => all<HTMLButtonElement>('button[class="relay-step-back"]');
-      const stepOf = () => all('div[class="relay-step-progress"]')[0]?.getAttribute("data-step") ?? null;
+      const backOf = () => all<HTMLButtonElement>('button.relay-step-back');
+      const stepOf = () => all('div.relay-step-progress')[0]?.getAttribute("data-step") ?? null;
 
       it("cancels the pairing from its round Back on the confirm, the comparison and the connection, each named for what it does", async () => {
         const steps: [RelayShellProps["state"], string, number][] = [
@@ -338,7 +338,7 @@ describe("the hosted front page", () => {
         (window as unknown as { requestAnimationFrame: (run: () => void) => number }).requestAnimationFrame = (run) => { run(); return 1; };
         await mount(props({ kind: "connecting", name: "Desk", approved: true, pairing: true }));
         const said = "Approved. Desk opens in a moment.";
-        expect(all('p[class="relay-shell-copy"]').map(textOf)).toEqual([said]);
+        expect(all('p.relay-shell-copy').map(textOf)).toEqual([said]);
         expect(textOf(element('[role="status"][class="visually-hidden"]'))).toBe(said);
         const bar = element('[role="progressbar"]');
         expect([bar.getAttribute("aria-label"), bar.getAttribute("aria-valuetext")]).toEqual(["Pair", "Step 3 of 3"]);
@@ -347,7 +347,7 @@ describe("the hosted front page", () => {
       it("keeps the ready checkpoint on the card, offers no Back once the pairing failed, and draws the failure without a step", async () => {
         // a saved PC's enrollment retry reaches ready too: it is not drawn as a pairing step
         await mount(props({ kind: "ready", name: "Desk", server_id: EXPECTED, enrollment: "local" }));
-        expect(all('[class="relay-step"]')).toEqual([]);
+        expect(all('.relay-step')).toEqual([]);
         expect(backOf()).toEqual([]);
         expect(stepOf()).toBeNull();
         await browser.render(null);
@@ -359,13 +359,13 @@ describe("the hosted front page", () => {
       it("keeps a saved PC opening again on the card: no steps, no sheep, its own Cancel", async () => {
         let cancelled = 0;
         await mount({ ...props({ kind: "connecting", name: "Desk" }), onCancel: () => { cancelled++; } });
-        expect(all('[class="relay-step"]')).toEqual([]);
+        expect(all('.relay-step')).toEqual([]);
         expect(all("span").filter((node) => String(node.className).startsWith("sheep-"))).toEqual([]);
         await act(async () => { button("Cancel").click(); });
         expect(cancelled).toBe(1);
         await browser.render(null);
         await mount(props({ kind: "failed", failure: "pc-offline", name: "Desk", detail: null, server_id: EXPECTED }));
-        expect(all('[class="relay-step"]')).toEqual([]);
+        expect(all('.relay-step')).toEqual([]);
         expect(all("span").filter((node) => String(node.className).startsWith("sheep-"))).toEqual([]);
       });
     });
@@ -441,7 +441,7 @@ describe("the hosted front page", () => {
     /** where there is no scanner, the code is one small line that opens its field in place; its Pair hands the code on */
     const typeCode = async (code: string) => {
       const line = action("add-code");
-      expect([line.className, line.getAttribute("aria-expanded")]).toEqual(["connect-address-link", "false"]);
+      expect([line.classList.contains("connect-address-link"), line.getAttribute("aria-expanded")]).toEqual([true, "false"]);
       expect(all<HTMLInputElement>('input[name="code"]')).toHaveLength(0);
       await act(async () => { line.click(); });
       const form = element<HTMLFormElement>("form[data-code-form]");
@@ -515,7 +515,7 @@ describe("the hosted front page", () => {
         }
         const fields = all<HTMLInputElement>("input");
         expect(fields).toHaveLength(1);
-        expect(all<HTMLButtonElement>('button[class="btn account-provider"]')).toHaveLength(0);
+        expect(all<HTMLButtonElement>('button.btn.account-provider')).toHaveLength(0);
         const form = element<HTMLFormElement>("form");
         await submit(form, typed);
       }
@@ -729,7 +729,7 @@ describe("the hosted front page", () => {
     it("keeps Connect a PC one centred card on a wide screen, signed out with nothing saved here", async () => {
       wide();
       await mount({ ...props({ kind: "empty", account: { kind: "signed-out", error: null } }), scoped: false, onSignIn: none });
-      expect(all("div[data-view]").map((node) => [node.getAttribute("data-view"), node.className])).toEqual([["add-pc", "connect-add connect-add-front"]]);
+      expect(all("div[data-view]").map((node) => [node.getAttribute("data-view"), node.classList.contains("connect-add"), node.classList.contains("connect-add-front")])).toEqual([["add-pc", true, true]]);
       expect(title()).toBe("Connect a PC");
     });
 
@@ -775,7 +775,7 @@ describe("the hosted front page", () => {
         } });
         try {
           await mount({ ...props({ kind: "empty", account: { kind: "signed-out", error: null } }), scoped: false, onSignIn: none });
-          await act(async () => { one('button[class="relay-add-saved-pc"]', all<HTMLButtonElement>('button[class="relay-add-saved-pc"]').filter(shown)).click(); });
+          await act(async () => { one('button.relay-add-saved-pc', all<HTMLButtonElement>('button.relay-add-saved-pc').filter(shown)).click(); });
           const status = () => all("[data-opening]").filter(shown);
           if (canCancel) {
             expect(status().map(textOf)).toEqual(["Opening desk.tail1e211e.ts.net…Cancel"]);
@@ -861,7 +861,7 @@ describe("the hosted front page", () => {
         } });
         try {
           await mount({ ...props({ kind: "empty", account: { kind: "signed-out", error: null } }), scoped: false, onSignIn: none });
-          await act(async () => { one('button[class="relay-add-saved-pc"]', all<HTMLButtonElement>('button[class="relay-add-saved-pc"]').filter(shown)).click(); });
+          await act(async () => { one('button.relay-add-saved-pc', all<HTMLButtonElement>('button.relay-add-saved-pc').filter(shown)).click(); });
           const settled = () => called.some((call) => call.startsWith("HerdrShell.open ")) || all('[role="alert"]').filter(shown).length > 0;
           // bounded: an app that never answers is taken as on once the short wait is over
           const deadline = Date.now() + 4_000;
@@ -898,7 +898,7 @@ describe("the hosted front page", () => {
       } });
       try {
         await mount(signedIn(four()));
-        await act(async () => { element<HTMLButtonElement>('button[class="relay-add-saved-pc"]', element('li[data-pc-way="address"]')).click(); });
+        await act(async () => { element<HTMLButtonElement>('button.relay-add-saved-pc', element('li[data-pc-way="address"]')).click(); });
         await act(async () => { tab("tailscale").click(); });
         const form = element<HTMLFormElement>("form", element('[data-tab-panel="tailscale"]'));
         await submit(form, "other.tail1e211e.ts.net");
@@ -956,7 +956,7 @@ describe("the hosted front page", () => {
         await mount({ ...props({ kind: "empty", account: { kind: "signed-out", error: null } }), scoped: false, onSignIn: none });
         const alerts = () => all('[role="alert"]').map(textOf);
         expect(alerts().join(" ")).toContain("Another app on this phone took the address the SSH PC opens on (127.0.0.1:41234)");
-        await act(async () => { element<HTMLButtonElement>('button[class="relay-add-saved-pc"]').click(); });
+        await act(async () => { element<HTMLButtonElement>('button.relay-add-saved-pc').click(); });
         expect(alerts()).toContain("desk.tail1e211e.ts.net was not found. Check the name, or open the address Ovis shows under Settings → PCs & devices on the PC. This is a Tailscale address, and Tailscale may be off on this phone: turn it on in the Tailscale app.");
         expect(alerts()).not.toContain("unknown-host");
       } finally {
@@ -1006,7 +1006,7 @@ describe("the hosted front page", () => {
           await act(async () => { if (clickLink(relay)) held++; });
           expect(held).toBe(1);
           expect(alerts()).toContain("Connect this phone to the internet to open the PC.");
-          const tailscale = () => element<HTMLButtonElement>('button[class="relay-add-saved-pc"]', element('li[data-pc-way="tailscale"]'));
+          const tailscale = () => element<HTMLButtonElement>('button.relay-add-saved-pc', element('li[data-pc-way="tailscale"]'));
           await act(async () => { tailscale().click(); });
           expect(called.filter((call) => call.startsWith("HerdrShell.open ") || call === "HerdrShell.tailscale")).toEqual([]);
           expect(alerts().filter((text) => text.includes("not found") || text.includes("Tailscale may be off"))).toEqual([]);
@@ -1053,7 +1053,7 @@ describe("the hosted front page", () => {
         } });
         try {
           await mount(offlinePage());
-          await act(async () => { element<HTMLButtonElement>('button[class="relay-add-saved-pc"]', element('li[data-pc-way="tailscale"]')).click(); });
+          await act(async () => { element<HTMLButtonElement>('button.relay-add-saved-pc', element('li[data-pc-way="tailscale"]')).click(); });
           expect(all("[data-opening]").filter(shown)).toHaveLength(1);
           (navigator as { onLine?: boolean }).onLine = false;
           await act(async () => { tailscale.resolve({ on: true }); await tailscale.promise; });
@@ -1213,7 +1213,7 @@ describe("the hosted front page", () => {
         const { asks, restore } = heldAsks();
         const assigned: string[] = [];
         (window.location as unknown as { assign: (href: string) => void }).assign = (href) => { assigned.push(href); };
-        const row = () => element<HTMLAnchorElement>('a[class="relay-shell-pc"]');
+        const row = () => element<HTMLAnchorElement>('a.relay-shell-pc');
         try {
           offline(true);
           await mount({ ...props({ kind: "list", devices: [device(ids.mac, "MacBook", AP)] }), scoped: false });
@@ -1417,7 +1417,7 @@ describe("the hosted front page", () => {
         } });
         try {
           await mount({ ...props({ kind: "empty", account: { kind: "signed-out", error: null } }), scoped: false, onSignIn: none });
-          await act(async () => { element<HTMLButtonElement>('button[class="relay-add-saved-pc"]').click(); });
+          await act(async () => { element<HTMLButtonElement>('button.relay-add-saved-pc').click(); });
           const card = () => all("[data-tailscale-off]");
           if (on) {
             expect(card()).toHaveLength(0);
@@ -1455,7 +1455,7 @@ describe("the hosted front page", () => {
         await mount({ ...props({ kind: "list", devices: many(9), account: { kind: "signed-in", provider: "github", error: null, pcs: [] } }), scoped: false, onSignIn: none });
         const search = () => one("searches", all<HTMLInputElement>('input[type="search"]'));
         await browser.type(search(), "192");
-        await act(async () => { element<HTMLButtonElement>('button[class="relay-add-saved-pc"]', element('li[data-pc-way="address"]')).click(); });
+        await act(async () => { element<HTMLButtonElement>('button.relay-add-saved-pc', element('li[data-pc-way="address"]')).click(); });
         await openAdd();
         await act(async () => { tab("ssh").click(); });
         await act(async () => { screen.set(true); });
@@ -1565,7 +1565,7 @@ describe("the hosted front page", () => {
       }
     };
     const statusShown = () => all("[data-opening]").filter(shown).map(textOf);
-    const savedRow = (way: string) => element<HTMLButtonElement>('button[class="relay-add-saved-pc"]', element(`li[data-pc-way="${way}"]`));
+    const savedRow = (way: string) => element<HTMLButtonElement>('button.relay-add-saved-pc', element(`li[data-pc-way="${way}"]`));
 
     it("keeps an open the person started in view when they go on to Add PC: its status follows, and only then does the app open it", async () => {
       await withApp(async () => {
@@ -1616,7 +1616,7 @@ describe("the hosted front page", () => {
         await withApp(async () => {
           const called = app([{ name: "HerdrShell", methods: ["getState", "open"] }], (method) => method === "getState" ? { saved: ["http://192.168.0.5:7317", "http://192.168.0.6:7317"], names: {} } : method === "open" ? new Promise(() => {}) : {});
           await mount({ ...props({ kind: "empty", account: { kind: "signed-out", error: null } }), scoped: false, onSignIn: none });
-          const rows = () => all('li[data-pc-way="address"]').map((node) => element<HTMLButtonElement>('button[class="relay-add-saved-pc"]', node));
+          const rows = () => all('li[data-pc-way="address"]').map((node) => element<HTMLButtonElement>('button.relay-add-saved-pc', node));
           await act(async () => { rows()[0]!.click(); });
           expect(statusShown()).toEqual(["Opening 192.168.0.5:7317…"]);
           await act(async () => { rows()[1]!.click(); });
@@ -1778,7 +1778,7 @@ describe("the hosted front page", () => {
         expect(view()).toBe("my-pcs");
         // the relay's PC first, then the app's: Tailscale, then the others in the order the app saved them
         expect(rowTexts()).toEqual([["relay", "MacBookRelay"], ["tailscale", "DeskTailscaledesk.tail1e211e.ts.net"], ["address", "192.168.0.5:7317Address"], ["ssh", "lab-linuxSSH127.0.0.1:41234"]]);
-        expect(element<HTMLAnchorElement>('a[class="relay-add-saved-pc"]').getAttribute("href")).toBe(`/s/${ids.mac}/`);
+        expect(element<HTMLAnchorElement>('a.relay-add-saved-pc').getAttribute("href")).toBe(`/s/${ids.mac}/`);
         const rows = () => all("li[data-pc-way]").filter((node) => node.getAttribute("data-pc-way") !== "relay");
         for (const [index, opens] of ["https://desk.tail1e211e.ts.net/", "http://192.168.0.5:7317/", "http://127.0.0.1:41234/"].entries()) {
           await act(async () => { element("button.relay-add-saved-pc", rows()[index]!).click(); });
@@ -1929,7 +1929,7 @@ describe("the hosted front page", () => {
       await openAdd();
       await act(async () => { tab("ssh").click(); });
       expect(all<HTMLInputElement>("input")).toHaveLength(0);
-      expect(button("Add by address").className).toBe("connect-address-link");
+      expect(button("Add by address").classList.contains("connect-address-link")).toBe(true);
       await browser.render(null);
       const capacitor = Object.getOwnPropertyDescriptor(globalThis, "Capacitor");
       Object.defineProperty(globalThis, "Capacitor", { configurable: true, value: {
@@ -2003,7 +2003,7 @@ describe("the hosted front page", () => {
     });
 
     const forgets = () => all<HTMLButtonElement>('button[data-action="forget-pc"]').filter(shown);
-    const openers = () => all(':is(a, button)[class="relay-add-saved-pc"]').filter(shown);
+    const openers = () => all(':is(a, button).relay-add-saved-pc').filter(shown);
     const forgetPcs = async () => {
       await act(async () => { action("account-menu").click(); });
       await act(async () => { element<HTMLButtonElement>('button[data-item="forget-pcs"]').click(); });
@@ -2022,7 +2022,7 @@ describe("the hosted front page", () => {
         // the SSH PC goes from the app's own screen, with its keys: no Forget here, as before
         expect(forgets().map((node) => node.getAttribute("aria-label"))).toEqual(["Forget MacBook", "Forget Desk", "Forget 192.168.0.5:7317"]);
         expect(openers()).toHaveLength(0);
-        expect(all('[class="relay-shell-pc-glyph"]').filter(shown)).toHaveLength(0);
+        expect(all('.relay-shell-pc-glyph').filter(shown)).toHaveLength(0);
         // what Forget does stays as it was, row by row
         await act(async () => { forgets()[0]!.click(); });
         await act(async () => { forgets()[1]!.click(); });
@@ -2073,7 +2073,7 @@ describe("the hosted front page", () => {
         expect(forgets().map((node) => node.getAttribute("aria-label"))).toEqual(["Forget desk"]);
         // in Forget's place, in a few words: the row keeps its height
         expect(reasons()).toEqual([["account", "Account PC"], ["ssh", "SSH PC"]]);
-        expect(all("[data-kept]").filter(shown).map((node) => node.parentElement?.className)).toEqual(["my-pc", "my-pc"]);
+        expect(all("[data-kept]").filter(shown).map((node) => node.parentElement?.classList.contains("my-pc"))).toEqual([true, true]);
       });
     });
 
@@ -2362,7 +2362,7 @@ describe("the hosted front page", () => {
       (window.history as { back: () => void }).back = () => { went.push("back"); };
       sessionStorage.setItem(ADD_PC_FROM_KEY, `/s/${ids.home}/`);
       await mount({ ...signedIn(four()), addEntry: true });
-      const inUse = () => element('[class="relay-add-saved-pc"]', one("li", all("li").filter((node) => textOf(node).includes("In use now"))));
+      const inUse = () => element('.relay-add-saved-pc', one("li", all("li").filter((node) => textOf(node).includes("In use now"))));
       expect(inUse().localName).toBe("button");
       await act(async () => { inUse().click(); });
       expect(went).toEqual(["back"]);
@@ -2520,7 +2520,7 @@ describe("#16: the one plain screen a phone waits on after its sign-in", () => {
 describe("#16 sweep, folded into My PCs: a signed-in front page with nothing on or nothing yet is My PCs, never a page of its own", () => {
   const id = "a".repeat(32);
   const mac = { server_id: id, name: "Mac", offline: true, outdated: false, last_seen_at: null, added_at: null, listed: true, paired: false, linked: false, join: { server_public_key: "k", relay: "wss://relay.example" } };
-  const rows = (html: string) => [...html.matchAll(/<a class="relay-add-saved-pc" href="[^"]+">([\s\S]*?)<\/a>/g)].map(([, inner]) => inner!.replace(/<svg[\s\S]*?<\/svg>/g, "").replace(/<[^>]+>/g, " ").trim().replace(/\s+/g, " "));
+  const rows = (html: string) => [...html.matchAll(/<a class="relay-add-saved-pc[^"]*" href="[^"]+">([\s\S]*?)<\/a>/g)].map(([, inner]) => inner!.replace(/<svg[\s\S]*?<\/svg>/g, "").replace(/<[^>]+>/g, " ").trim().replace(/\s+/g, " "));
   const signedIn = (pcs: MyPc[]) => ({ kind: "signed-in" as const, provider: "github" as const, error: null, pcs });
   const plain = (html: string): string | null => /data-approval-wait="([^"]+)"/.exec(html)?.[1] ?? null;
   const front = (state: RelayShellProps["state"], more: Partial<RelayShellProps> = {}) => render({ ...props(state), scoped: false, onSignIn: none, onWaitAgain: none, onFindPc: none, ...more });

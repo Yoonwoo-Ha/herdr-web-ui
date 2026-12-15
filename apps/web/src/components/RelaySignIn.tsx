@@ -46,9 +46,9 @@ export function RelaySignIn({ service, onSignedIn }: { service: string; onSigned
   if (state.kind === "signed-in") return <p className="connect-signin-lead">{t("Signed in with {provider}", { provider: PROVIDER_NAMES[state.session.provider] })}</p>;
   if (state.kind === "redirecting") {
     return (
-      <div className="account-device" data-testid="relay-signin-redirecting">
+      <div className="account-device flex flex-col gap-2" data-testid="relay-signin-redirecting">
         <p className="settings-description" role="status">{t("Finish signing in in your browser.")}</p>
-        <div className="account-device-actions">
+        <div className="account-device-actions flex flex-wrap gap-2">
           {state.link !== null && <ExternalLink kind="sign-in" className="btn btn-primary" href={state.link}>{t("Open the sign-in page")}</ExternalLink>}
           <button type="button" className="btn" onClick={cancel}>{t("Cancel")}</button>
         </div>
@@ -59,7 +59,7 @@ export function RelaySignIn({ service, onSignedIn }: { service: string; onSigned
     const { provider, userCode, verificationUri, verificationUriComplete } = state.started;
     const page = verificationUriComplete ?? verificationUri;
     return (
-      <div className="account-device" data-testid="relay-signin-waiting">
+      <div className="account-device flex flex-col gap-2" data-testid="relay-signin-waiting">
         <p className="settings-description">{provider !== "ovis"
           ? t("Open {provider} and enter this code. Enter it only if you started this sign-in on this page.", { provider: PROVIDER_NAMES[provider] })
           : state.opened
@@ -67,9 +67,9 @@ export function RelaySignIn({ service, onSignedIn }: { service: string; onSigned
               ? t("The sign-in page opened in a new tab. Enter this code there, then continue with {providers}.", { providers })
               : t("The sign-in page opened in a new tab with this code. Continue there with {providers}.", { providers })
             : t("On any device, open {address} and enter this code, then continue with {providers}. Enter it only if you started this sign-in on this page.", { address: linkAddress(verificationUri), providers })}</p>
-        <output className="account-device-code" aria-live="polite">{userCode}</output>
+        <output className="account-device-code font-mono text-pairing font-semibold tracking-[var(--tracking-code)] text-text-strong select-all" aria-live="polite">{userCode}</output>
         <p className="settings-description" role="status">{provider === "ovis" ? t("Waiting for the sign-in…") : t("Waiting for {provider}…", { provider: PROVIDER_NAMES[provider] })}</p>
-        <div className="account-device-actions">
+        <div className="account-device-actions flex flex-wrap gap-2">
           <ExternalLink kind="sign-in" ref={signInPage} className={state.opened ? "btn" : "btn btn-primary"} href={page}>
             {provider === "ovis" ? t("Open the sign-in page") : t("Open {provider}", { provider: PROVIDER_NAMES[provider] })}
           </ExternalLink>

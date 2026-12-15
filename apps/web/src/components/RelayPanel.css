@@ -7,32 +7,6 @@
   overflow-wrap: anywhere;
 }
 
-.relay-firewall {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-2);
-  margin-top: var(--space-1);
-  font-size: var(--fs-xs);
-}
-
-.relay-firewall-say {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-
-.relay-firewall-say svg {
-  flex: none;
-  width: 1.1em;
-  height: 1.1em;
-  color: var(--danger-text);
-}
-
-.relay-firewall .command-to-copy {
-  flex: 1 1 14rem;
-}
-
 .relay-pairing {
   flex-direction: row;
   align-items: flex-start;
@@ -57,24 +31,6 @@
   }
 }
 
-.relay-codeless-link {
-  display: block;
-  overflow-wrap: anywhere;
-  user-select: all;
-}
-
 .relay-pairing-id {
   margin-top: var(--space-3);
-}
-
-.relay-typed-code {
-  margin-top: var(--space-2);
-}
-
-.relay-typed-code-value {
-  font-family: var(--font-mono);
-  font-size: var(--fs-pairing);
-  font-weight: var(--fw-semibold);
-  letter-spacing: var(--tracking-code);
-  user-select: all;
 }

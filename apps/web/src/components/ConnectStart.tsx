@@ -209,25 +209,25 @@ function PcRow({ pc, editing = false, asking, onAsk, onKeep }: { readonly pc: Ph
   const core = pc.tail === undefined ? pc.name : pc.name.slice(0, pc.name.length - ` · ${pc.tail}`.length);
   const inside = (
     <>
-      <span className="my-pc-text">
-        <span className="relay-add-saved-name"><span className="my-pc-name">{core}</span><NameTail tail={pc.tail} /></span>
-        <span className="phone-pc-meta">
-          <span className="phone-pc-tag">{tag}</span>
-          {pc.address !== undefined && pc.address !== pc.name && <span className={pc.ways !== undefined ? "my-pc-address my-pc-address-more" : "my-pc-address"}>{atDots(pc.address)}</span>}
+      <span className="my-pc-text flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <span className="relay-add-saved-name flex min-w-0 flex-[1_1_100%] text-start wrap-anywhere [&>.relay-shell-pc-tail]:flex-none [&>.relay-shell-pc-tail]:whitespace-pre"><span className="my-pc-name min-w-0 truncate [overflow-wrap:normal]">{core}</span><NameTail tail={pc.tail} /></span>
+        <span className="phone-pc-meta flex max-w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="phone-pc-tag flex-none rounded-sm border border-border px-1 text-xs text-text-dim">{tag}</span>
+          {pc.address !== undefined && pc.address !== pc.name && <span className={pc.ways !== undefined ? "my-pc-address my-pc-address-more hidden min-w-0 text-xs wrap-anywhere text-text-dim min-[1024px]:[.connect-desk_&]:block min-[1024px]:[.connect-desk_&]:basis-full" : "my-pc-address min-w-0 text-xs wrap-anywhere text-text-dim"}>{atDots(pc.address)}</span>}
         </span>
-        {word !== null && <span className="relay-add-saved-note my-pc-state" data-pc-state={pc.word}>{dot && <StatusDot state={dot} size="inline" />}{word}</span>}
+        {word !== null && <span className="relay-add-saved-note my-pc-state mx-0 inline-flex min-w-0 items-baseline gap-1 text-sm whitespace-normal text-text-dim data-[pc-state=in-use]:rounded-pill data-[pc-state=in-use]:bg-accent-tint data-[pc-state=in-use]:px-2 data-[pc-state=in-use]:font-semibold data-[pc-state=in-use]:text-accent" data-pc-state={pc.word}>{dot && <StatusDot state={dot} size="inline" />}{word}</span>}
       </span>
-      {!editing && <ChevronRight className="relay-shell-pc-glyph" aria-hidden="true" />}
+      {!editing && <ChevronRight className="relay-shell-pc-glyph col-start-2 size-[var(--icon-size)] flex-none text-text-dim" aria-hidden="true" />}
     </>
   );
   const keptText = (kept: "account" | "ssh"): string => kept === "account" ? t("Account PC") : t("SSH PC");
   // Forget, where it asks once more first on the PC in use, then that question under it
   const forgetting = (key: string, label: string, forget: () => void, inUse: boolean): ReactNode => (
     <>
-      <button type="button" className="btn btn-ghost phone-pc-forget" data-action="forget-pc" aria-label={t("Forget {name}", { name: label })} aria-expanded={inUse ? asking === key : undefined} onClick={inUse ? () => onAsk(key) : forget}>{t("Forget|this phone's PC")}</button>
+      <button type="button" className="btn btn-ghost phone-pc-forget col-start-2 me-2 h-[var(--touch-target)] px-2 text-text-dim" data-action="forget-pc" aria-label={t("Forget {name}", { name: label })} aria-expanded={inUse ? asking === key : undefined} onClick={inUse ? () => onAsk(key) : forget}>{t("Forget|this phone's PC")}</button>
       {inUse && asking === key && (
-        <div className="my-pc-ask" role="group" aria-label={label} data-forget-ask="">
-          <p className="relay-shell-copy">{t("This is the PC in use now. Forget it?")}</p>
+        <div className="my-pc-ask col-span-full flex flex-wrap items-center gap-x-3 gap-y-2 px-4 pt-0 pb-3 [&>.relay-shell-copy]:m-0 [&>.relay-shell-copy]:flex-[1_1_100%] [&>.relay-shell-copy]:text-start" role="group" aria-label={label} data-forget-ask="">
+          <p className="relay-shell-copy m-0 text-md leading-[var(--lh-base)] text-text-dim text-pretty">{t("This is the PC in use now. Forget it?")}</p>
           <button type="button" className="btn btn-danger" onClick={forget}>{t("Forget|this phone's PC")}</button>
           <button type="button" className="btn" onClick={onKeep}>{t("Cancel")}</button>
         </div>
@@ -235,33 +235,34 @@ function PcRow({ pc, editing = false, asking, onAsk, onKeep }: { readonly pc: Ph
     </>
   );
   const lines = editing ? pc.ways : undefined;
+  const savedRowBase = "relay-add-saved-pc col-start-1 grid min-h-[var(--touch-target)] w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-0 bg-transparent px-4 py-3 text-start font-[inherit] text-text-strong no-underline only:col-span-full";
   return (
-    <li className="my-pc" data-pc-way={pc.way} {...pc.data}>
-      {editing ? <div className="relay-add-saved-pc is-editing">{inside}</div>
-        : pc.href !== undefined ? <a className="relay-add-saved-pc" href={pc.href} onClick={pc.onLink}>{inside}</a>
-        : <button type="button" className="relay-add-saved-pc" disabled={pc.open === undefined} onClick={pc.open}>{inside}</button>}
-      {!editing && pc.back !== undefined && <button type="button" className="btn my-pc-back" onClick={pc.back}>{t("Add back")}</button>}
+    <li className="my-pc col-span-full grid grid-cols-subgrid items-center [&+.my-pc]:border-t [&+.my-pc]:border-border" data-pc-way={pc.way} {...pc.data}>
+      {editing ? <div className={`${savedRowBase} is-editing cursor-default`}>{inside}</div>
+        : pc.href !== undefined ? <a className={`${savedRowBase} cursor-pointer`} href={pc.href} onClick={pc.onLink}>{inside}</a>
+        : <button type="button" className={`${savedRowBase} cursor-pointer`} disabled={pc.open === undefined} onClick={pc.open}>{inside}</button>}
+      {!editing && pc.back !== undefined && <button type="button" className="btn my-pc-back col-start-2 me-2 min-h-[var(--touch-target)] px-3 text-sm" onClick={pc.back}>{t("Add back")}</button>}
       {others.length > 0 && (
-        <button type="button" className="icon-button is-outlined my-pc-more" data-action="more-ways" aria-expanded={more} aria-controls={othersId}
+        <button type="button" className="icon-button is-outlined my-pc-more col-start-2 me-2 size-[var(--touch-target)] rounded-pill text-text-dim aria-expanded:[&>svg]:rotate-180 [&>svg]:transition-transform [&>svg]:duration-[var(--dur-fast)] [&>svg]:ease-in-out motion-reduce:[&>svg]:transition-none" data-action="more-ways" aria-expanded={more} aria-controls={othersId}
           aria-label={t("More ways to open {name}", { name: pc.name })} title={t("More ways to open {name}", { name: pc.name })} onClick={() => setMore(!more)}>
           <ChevronDown aria-hidden="true" />
         </button>
       )}
       {others.length > 0 && (
-        <div className="my-pc-others" id={othersId} role="group" aria-label={t("More ways to open {name}", { name: pc.name })} hidden={!more}>
+        <div className="my-pc-others col-span-full flex-col items-stretch gap-2 px-4 pt-0 pb-3 [&:not([hidden])]:flex [&>.relay-add-other-way-button]:justify-start" id={othersId} role="group" aria-label={t("More ways to open {name}", { name: pc.name })} hidden={!more}>
           {more && others.map((line) => <OtherWayButton key={line.key} way={line.way} host={line.host} onClick={line.open} />)}
         </div>
       )}
-      {!editing && pc.recheck && <button type="button" className="btn btn-ghost my-pc-check" onClick={pc.recheck}>{t("Check again")}</button>}
-      {editing && lines === undefined && (pc.forget ? forgetting(pc.key, pc.name, pc.forget, pc.word === "in-use") : pc.kept !== undefined && <span className="my-pc-kept" data-kept={pc.kept}>{keptText(pc.kept)}</span>)}
+      {!editing && pc.recheck && <button type="button" className={`btn btn-ghost my-pc-check h-[var(--touch-target)] px-2 text-text-dim ${others.length > 0 ? "col-span-full ms-2 justify-self-start" : "col-start-2 me-2"}`} onClick={pc.recheck}>{t("Check again")}</button>}
+      {editing && lines === undefined && (pc.forget ? forgetting(pc.key, pc.name, pc.forget, pc.word === "in-use") : pc.kept !== undefined && <span className="my-pc-kept col-start-2 me-2 px-2 text-xs whitespace-nowrap text-text-dim" data-kept={pc.kept}>{keptText(pc.kept)}</span>)}
       {lines?.map((line) => (
         <Fragment key={line.key}>
-          <span className="my-pc-way" data-way-line={line.way}>
-            <span className="phone-pc-tag">{tagOf(line.way)}</span>
-            {line.address !== undefined && <span className="my-pc-address">{atDots(line.address)}</span>}
+          <span className="my-pc-way col-start-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-4 pt-0 pb-2" data-way-line={line.way}>
+            <span className="phone-pc-tag flex-none rounded-sm border border-border px-1 text-xs text-text-dim">{tagOf(line.way)}</span>
+            {line.address !== undefined && <span className="my-pc-address min-w-0 text-xs wrap-anywhere text-text-dim">{atDots(line.address)}</span>}
           </span>
           {line.forget ? forgetting(line.key, `${pc.name} · ${tagOf(line.way)}`, line.forget, line.inUse === true)
-            : line.kept !== undefined ? <span className="my-pc-kept" data-kept={line.kept}>{keptText(line.kept)}</span> : <span />}
+            : line.kept !== undefined ? <span className="my-pc-kept col-start-2 me-2 px-2 text-xs whitespace-nowrap text-text-dim" data-kept={line.kept}>{keptText(line.kept)}</span> : <span />}
         </Fragment>
       ))}
     </li>
@@ -344,7 +345,7 @@ export function pcsShown<T extends { readonly name: string; readonly word?: stri
 /** The round Back of a connect screen, at its top start; `label` names where it goes when that is not the screen before. */
 function BackButton({ onBack, label }: { readonly onBack: () => void; readonly label?: string | undefined }) {
   const t = useT();
-  return <button type="button" className="relay-add-back" aria-label={label ?? t("Back")} onClick={onBack}><ChevronLeft aria-hidden="true" /></button>;
+  return <button type="button" className="relay-add-back col-start-1 grid size-[var(--touch-target)] cursor-pointer place-items-center justify-self-start rounded-pill border border-border bg-transparent p-0 text-text-dim [&>svg]:size-4" aria-label={label ?? t("Back")} onClick={onBack}><ChevronLeft aria-hidden="true" /></button>;
 }
 
 /**
@@ -360,9 +361,9 @@ function ConnectHead({ title, onBack, backLabel, menu, side = false, focus = 0 }
   return (
     <>
       {!side && <SheepMascot screen="header" size={56} />}
-      <div className="connect-start-head">
+      <div className="connect-start-head mb-4 grid grid-cols-[1fr_auto_1fr] items-center">
         {onBack && <BackButton onBack={onBack} label={backLabel} />}
-        <Title className="relay-shell-title connect-start-title" ref={heading} tabIndex={-1}>{title}</Title>
+        <Title className={`relay-shell-title connect-start-title col-start-2 m-0 leading-[var(--lh-tight)] font-semibold tracking-[var(--tracking-tight)] wrap-anywhere text-text-strong ${side ? "text-display min-[1024px]:text-lg" : "text-display"}`} ref={heading} tabIndex={-1}>{title}</Title>
         {menu}
       </div>
     </>
@@ -537,26 +538,26 @@ export function MyPcs({ devices, accountPcs = null, knownPcs, accountUnread = fa
   const shown = searchable ? pcsShown(rows, query, wide ? show : "all") : rows;
   const label: Record<PcShow, string> = { all: t("All"), on: pcWordText("on", t), off: pcWordText("off", t) };
   return (
-    <div className="my-pcs" data-view="my-pcs" hidden={hidden || undefined}>
+    <div className="my-pcs flex flex-1 flex-col data-[hidden]:hidden [&[hidden]]:hidden [&>.account-error]:m-0 [&>.account-error]:mb-4 [&>.account-notice]:m-0 [&>.account-notice]:mb-4 [&>.connect-tailscale-off]:m-0 [&>.connect-tailscale-off]:mb-4 [&>.relay-add-opening]:m-0 [&>.relay-add-opening]:mb-4 [&>.relay-shell-copy]:m-0 [&>.relay-shell-copy]:mb-4 [&>.relay-shell-none-online]:m-0 [&>.relay-shell-none-online]:mb-4 [&>.sheep-mascot]:mb-2 [&>.sheep-mascot]:self-center min-[1024px]:[.connect-desk>&]:max-h-full min-[1024px]:[.connect-desk>&]:min-h-0 min-[1024px]:[.connect-desk>&]:overflow-y-auto" data-view="my-pcs" hidden={hidden || undefined}>
       <ConnectHead title={t("Your PCs")} onBack={onBack ?? backToCurrent} backLabel={backToCurrent ? t("Back to {name}", { name: currentName }) : undefined} menu={<StartScreenAccountMenu account={accountMenu} onForgetPcs={forgettable ? () => setEditing(true) : undefined} />} />
       {top}
       {!hidden && <OpenStatus view="list" anyView={!wide} />}
       <OpenError open={open} />
       {phone.sshPort !== null && <p className="account-error" role="alert">{t("Another app on this phone took the address the SSH PC opens on ({address}), so the app did not open it: that app would have answered in its place. Close or uninstall the app you do not know, or restart the phone, then open the PC again.", { address: phone.sshPort })}</p>}
       {searchable && (
-        <div className="my-pcs-find">
-          <input type="search" className="input my-pcs-search" aria-label={t("Search PC names")} placeholder={t("Search PC names")} value={query} autoCapitalize="off" autoCorrect="off" spellCheck={false} onChange={(event) => setQuery(event.currentTarget.value)} />
+        <div className="my-pcs-find mb-3 flex flex-wrap gap-2">
+          <input type="search" className="input my-pcs-search min-w-0 flex-auto" aria-label={t("Search PC names")} placeholder={t("Search PC names")} value={query} autoCapitalize="off" autoCorrect="off" spellCheck={false} onChange={(event) => setQuery(event.currentTarget.value)} />
           {wide && (
-            <div className="segmented my-pcs-chips" role="group" aria-label={t("Filter PCs")}>
+            <div className="segmented my-pcs-chips flex-none" role="group" aria-label={t("Filter PCs")}>
               {(["all", "on", "off"] as const).map((each) => <button key={each} type="button" aria-pressed={show === each} data-show={each} onClick={() => setShow(each)}>{label[each]}</button>)}
             </div>
           )}
         </div>
       )}
-      {shown.length > 0 ? <ul className="my-pcs-list">{shown.map((pc) => <PcRow key={pc.key} pc={pc} editing={editing} asking={asking} onAsk={setAsking} onKeep={() => setAsking(null)} />)}</ul>
-        : rows.length > 0 ? <p className="relay-shell-copy my-pcs-none" role="status">{t("No PC matches.")}</p> : empty}
-      {editing ? <div className="my-pcs-add"><button type="button" className="btn btn-primary" data-action="forget-done" onClick={stopEditing}>{t("Done")}</button></div>
-        : onAdd && <div className="my-pcs-add"><button ref={addButton} type="button" className="btn btn-primary" data-action="add-pc" onClick={onAdd}><Plus aria-hidden="true" />{t("Add PC")}</button></div>}
+      {shown.length > 0 ? <ul className="my-pcs-list m-0 grid flex-none list-none grid-cols-[minmax(0,1fr)_auto] overflow-hidden rounded-md border border-border bg-panel p-0">{shown.map((pc) => <PcRow key={pc.key} pc={pc} editing={editing} asking={asking} onAsk={setAsking} onKeep={() => setAsking(null)} />)}</ul>
+        : rows.length > 0 ? <p className="relay-shell-copy my-pcs-none m-0 text-md leading-[var(--lh-base)] text-text-dim text-pretty" role="status">{t("No PC matches.")}</p> : empty}
+      {editing ? <div className="my-pcs-add sticky bottom-0 mt-auto bg-bg pt-4 pb-[calc(var(--space-4)+env(safe-area-inset-bottom,0px))] [&>.btn]:w-full [&>.btn]:gap-2 [&>.btn>svg]:size-[var(--icon-size)]"><button type="button" className="btn btn-primary" data-action="forget-done" onClick={stopEditing}>{t("Done")}</button></div>
+        : onAdd && <div className="my-pcs-add sticky bottom-0 mt-auto bg-bg pt-4 pb-[calc(var(--space-4)+env(safe-area-inset-bottom,0px))] [&>.btn]:w-full [&>.btn]:gap-2 [&>.btn>svg]:size-[var(--icon-size)]"><button ref={addButton} type="button" className="btn btn-primary" data-action="add-pc" onClick={onAdd}><Plus aria-hidden="true" />{t("Add PC")}</button></div>}
     </div>
   );
 }
@@ -594,19 +595,19 @@ function RelayPairingWays({ code, disabled = false }: { readonly code: CodeWays;
   return (
     <>
       {canScanQr() && <ScanWay open={open} failed={code.start} disabled={disabled} onScan={() => { if (shown === "link") setShown(null); }} />}
-      <button type="button" className="connect-address-link" data-action="add-code" disabled={disabled} aria-expanded={shown === "code"} onClick={() => toggle("code")}>{t("Pair with a code")}</button>
+      <button type="button" className="connect-address-link min-h-[var(--touch-target)] self-start cursor-pointer border-0 bg-transparent p-0 font-[inherit] text-sm text-text-dim underline underline-offset-[0.15em] forced-colors:border" data-action="add-code" disabled={disabled} aria-expanded={shown === "code"} onClick={() => toggle("code")}>{t("Pair with a code")}</button>
       {shown === "code" && (
-        <form className="relay-shell-code-form" data-code-form="" onSubmit={submit}>
-          <label className="relay-shell-field-label" htmlFor={`${id}-code`}>{t("Code from the PC")}</label>
-          <input id={`${id}-code`} name="code" className="input relay-shell-code-input" placeholder="XXXXX-XXXXX" disabled={disabled} readOnly={code.state.looking} autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} maxLength={32} required autoFocus onInput={typePairCode} onCompositionEnd={endPairCodeComposition} />
+        <form className="relay-shell-code-form mt-3 flex flex-col gap-2" data-code-form="" onSubmit={submit}>
+          <label className="relay-shell-field-label block text-start text-sm font-medium text-text-strong" htmlFor={`${id}-code`}>{t("Code from the PC")}</label>
+          <input id={`${id}-code`} name="code" className="input relay-shell-code-input h-[var(--touch-target)] min-h-[var(--touch-target)] w-full rounded-md border border-border bg-input px-3 text-center font-mono text-[length:var(--fs-input)] tracking-[var(--tracking-code)] text-text-strong uppercase focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)]" placeholder="XXXXX-XXXXX" disabled={disabled} readOnly={code.state.looking} autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} maxLength={32} required autoFocus onInput={typePairCode} onCompositionEnd={endPairCodeComposition} />
           {code.state.failure !== null && <p className="account-error" role="alert">{codeFailureText(t, code.state.failure)}</p>}
-          <div className="relay-shell-actions">
+          <div className="relay-shell-actions mt-5 flex flex-col gap-2 [&_.btn]:h-auto [&_.btn]:min-h-[var(--touch-target)] [&_.btn]:w-full [&_.btn]:min-w-0 [&_.btn]:py-2 [&_.btn]:text-center [&_.btn]:leading-[var(--lh-tight)] [&_.btn]:whitespace-normal [&_.btn]:wrap-anywhere">
             <button type="submit" className="btn btn-primary" disabled={disabled || code.state.looking} aria-busy={code.state.looking || undefined}>{code.state.looking ? t("Looking for the PC…") : t("Pair")}</button>
             {code.state.active && <button type="button" className="btn" onClick={code.cancel}>{t("Cancel")}</button>}
           </div>
         </form>
       )}
-      <button type="button" className="connect-address-link" data-action="add-link" disabled={disabled} aria-expanded={shown === "link" && !disabled} onClick={() => toggle("link")}>{t("Paste pairing link")}</button>
+      <button type="button" className="connect-address-link min-h-[var(--touch-target)] self-start cursor-pointer border-0 bg-transparent p-0 font-[inherit] text-sm text-text-dim underline underline-offset-[0.15em] forced-colors:border" data-action="add-link" disabled={disabled} aria-expanded={shown === "link" && !disabled} onClick={() => toggle("link")}>{t("Paste pairing link")}</button>
       {shown === "link" && !disabled && <AddressForm kind="pairing-link" label={t("Pairing link")} placeholder="https://…/s/…/#offer=…" submit={t("Connect")} autoFocus />}
       <OpenError open={open} />
     </>
@@ -631,11 +632,11 @@ export function SignedOutRelayPanel({ signIn, signingIn, code }: { readonly sign
   const t = useT();
   return (
     <>
-      <p className="relay-shell-copy">{t("Reach your PCs from anywhere with your Ovis account")}</p>
+      <p className="relay-shell-copy m-0 text-md leading-[var(--lh-base)] text-text-dim text-pretty">{t("Reach your PCs from anywhere with your Ovis account")}</p>
       {signIn}
-      <p className="relay-shell-first-time">{t("First time? Your account is made right away.")}</p>
+      <p className="relay-shell-first-time mt-4 mb-0 text-center text-md text-text-dim">{t("First time? Your account is made right away.")}</p>
       <RelayPairingWays code={code} disabled={signingIn} />
-      <p className="relay-shell-detail">{t("Tailscale and SSH need no sign-in.")}</p>
+      <p className="relay-shell-detail mt-3 mb-0 text-xs wrap-anywhere text-text-dim">{t("Tailscale and SSH need no sign-in.")}</p>
     </>
   );
 }
@@ -644,7 +645,7 @@ export function AccountRelayPanel({ code }: { readonly code: CodeWays }) {
   const t = useT();
   return (
     <>
-      <p className="relay-shell-copy">{t("Turn on Ovis on the PC and sign in with the same account.")}</p>
+      <p className="relay-shell-copy m-0 text-md leading-[var(--lh-base)] text-text-dim text-pretty">{t("Turn on Ovis on the PC and sign in with the same account.")}</p>
       <RelayPairingWays code={code} />
     </>
   );
@@ -654,7 +655,7 @@ export function AccountlessRelayPanel({ code }: { readonly code: CodeWays }) {
   const t = useT();
   return (
     <>
-      <p className="relay-shell-copy">{t("On the PC, open Settings → PCs & devices → Add a connection → Ovis relay and scan the QR code.")}</p>
+      <p className="relay-shell-copy m-0 text-md leading-[var(--lh-base)] text-text-dim text-pretty">{t("On the PC, open Settings → PCs & devices → Add a connection → Ovis relay and scan the QR code.")}</p>
       <RelayPairingWays code={code} />
     </>
   );
@@ -669,7 +670,7 @@ export function OfflineLine({ onRetry }: { readonly onRetry: () => void }) {
   return (
     <p className="account-error my-pcs-offline" role="alert" data-offline="">
       {hasNativePlugin(SHELL) ? t("This phone is not connected to the internet.") : t("This device is not connected to the internet.")}
-      {" "}<button type="button" className="account-link" onClick={onRetry}>{t("Try again")}</button>
+      {" "}<button type="button" className="account-link mt-2 inline-flex h-auto min-h-[var(--touch-target)] w-full min-w-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent px-3 py-2 text-center font-[inherit] text-sm leading-[var(--lh-tight)] font-medium whitespace-normal wrap-anywhere tabular-nums text-text-dim underline underline-offset-[0.15em] hover:enabled:text-text-strong disabled:cursor-default disabled:opacity-55 forced-colors:border" onClick={onRetry}>{t("Try again")}</button>
     </p>
   );
 }
@@ -696,10 +697,10 @@ function TailscalePanel({ shown, status }: { readonly shown: boolean; readonly s
     return () => { live = false; document.removeEventListener("visibilitychange", visible); };
   }, [native, shown]);
   return (
-    <div className="connect-start-panel" data-tab-panel="tailscale">
+    <div className="connect-start-panel flex flex-col gap-3 text-start [&>p]:m-0" data-tab-panel="tailscale">
       {!on && <TailscaleOff />}
       <AddressForm open={open} labelShown label={t("Tailscale address")} placeholder="my-pc.tailnet.ts.net" submit={t("Connect")} />
-      {on && <p className="relay-shell-detail">{t("The phone needs the Tailscale app turned on too.")}</p>}
+      {on && <p className="relay-shell-detail mt-3 mb-0 text-xs wrap-anywhere text-text-dim">{t("The phone needs the Tailscale app turned on too.")}</p>}
       {canScanQr() && <ScanWay open={open} failed={open.failed} />}
       {status}
       <OpenError open={open} />
@@ -718,9 +719,9 @@ function SshPanel({ status }: { readonly status: ReactNode }) {
   const ssh = sshHandoff();
   const [byAddress, setByAddress] = useState(false);
   return (
-    <div className="connect-start-panel" data-tab-panel="ssh">
+    <div className="connect-start-panel flex flex-col gap-3 text-start [&>p]:m-0" data-tab-panel="ssh">
       {ssh && <AddressForm open={open} labelShown kind="ssh" label="SSH" placeholder="user@host" submit={t("Connect")} />}
-      <button type="button" className="connect-address-link" aria-expanded={byAddress} onClick={() => { open.setError(null); setByAddress((shown) => !shown); }}>{t("Add by address")}</button>
+      <button type="button" className="connect-address-link min-h-[var(--touch-target)] self-start cursor-pointer border-0 bg-transparent p-0 font-[inherit] text-sm text-text-dim underline underline-offset-[0.15em] forced-colors:border" aria-expanded={byAddress} onClick={() => { open.setError(null); setByAddress((shown) => !shown); }}>{t("Add by address")}</button>
       {byAddress && <AddressForm open={open} labelShown label={t("PC address")} placeholder="https://my-pc.example.com" submit={t("Connect")} autoFocus />}
       {status}
       <OpenError open={open} />
@@ -754,15 +755,16 @@ export function AddPcTabs({ title, relay, way, onWay, away, notice, onBack, layo
   const label: Record<ConnectWay, string> = { relay: t("Ovis relay"), tailscale: "Tailscale", ssh: "SSH" };
   // in the pane on screen only; beside My PCs, why an open started there did not go is said there, on its own here
   const status = hidden ? null : <OpenStatus view="add" anyView={layout !== "side"} />;
+  const cardLayout = layout === "page" ? "" : ` connect-add-${layout} min-[1024px]:rounded-md min-[1024px]:border min-[1024px]:border-border min-[1024px]:bg-panel min-[1024px]:p-5${layout === "side" ? " min-[1024px]:[.connect-desk>&]:max-h-full min-[1024px]:[.connect-desk>&]:min-h-0 min-[1024px]:[.connect-desk>&]:overflow-y-auto" : ""}`;
   return (
-    <div className={layout === "page" ? "connect-add" : `connect-add connect-add-${layout}`} data-view="add-pc" hidden={hidden || undefined}>
+    <div className={`connect-add flex flex-col [&[hidden]]:hidden [&>.sheep-mascot]:mb-2 [&>.sheep-mascot]:self-center${cardLayout}`} data-view="add-pc" hidden={hidden || undefined}>
       <ConnectHead title={title} onBack={onBack} side={layout === "side"} focus={focus} />
       {notice}
-      <div className="segmented connect-start-tabs" role="group" aria-label={t("How to connect")}>
+      <div className="segmented connect-start-tabs mb-5 flex self-stretch [&>button]:flex-1" role="group" aria-label={t("How to connect")}>
         {CONNECT_WAYS.map((each) => <button key={each} type="button" aria-pressed={way === each} data-tab={each} onClick={() => onWay(each)}>{label[each]}</button>)}
       </div>
       {way !== "relay" && away}
-      {way === "relay" && <div className="connect-start-panel" data-tab-panel="relay">{relay}{status}</div>}
+      {way === "relay" && <div className="connect-start-panel flex flex-col gap-3 text-start [&>p]:m-0" data-tab-panel="relay">{relay}{status}</div>}
       {way === "tailscale" && <TailscalePanel shown={!hidden} status={status} />}
       {way === "ssh" && <SshPanel status={status} />}
     </div>

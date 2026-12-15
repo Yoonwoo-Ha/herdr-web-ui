@@ -211,38 +211,44 @@ export function RelayShell(props: RelayShellProps) {
   // a sign-in that ended, said by the relay tab's sign-in: over My PCs on a phone, and on Add a PC's other tabs
   const signInEnded = account?.kind === "signed-out" ? account.error ?? account.notice ?? null : null;
   const endedLine = signInEnded !== null && account?.kind === "signed-out"
-    ? <p className={account.error !== null ? "account-error" : "account-fineprint account-notice"} role={account.error !== null ? "alert" : "status"}>{signInEnded}</p> : null;
+    ? <p className={account.error !== null ? "account-error" : "account-fineprint account-notice mt-4 mb-0 text-xs leading-[var(--lh-base)] text-balance wrap-anywhere text-text-dim [&_a]:text-inherit [&_a]:underline [&_a]:underline-offset-[0.15em]"} role={account.error !== null ? "alert" : "status"}>{signInEnded}</p> : null;
   // My PCs and Add a PC under one parent that stays across the 1024 px line: the layout and what shows change in place, so
   // the chosen tab, what is typed, the focus, the list's search and an open under way survive a rotation or a resize
   const frontView = (top: ReactNode, accountMenu = false): ReactNode => (
-    <div className={desk ? "connect-panes connect-desk" : "connect-panes"}>
+    <div className={desk ? "connect-panes connect-desk flex min-h-0 flex-1 flex-col min-[1024px]:grid min-[1024px]:grid-cols-[minmax(0,1fr)_var(--relay-signin-w)] min-[1024px]:grid-rows-[minmax(0,1fr)] min-[1024px]:items-start min-[1024px]:gap-8" : "connect-panes flex min-h-0 flex-1 flex-col"}>
       {listed && (
         <MyPcs key="list" hidden={addOver} devices={savedPcs} accountPcs={account?.kind === "signed-in" ? account.pcs : null} knownPcs={account?.kind === "signed-in" ? account.known : undefined} accountUnread={account?.kind === "signed-in" && account.error !== null} checked={pcStatus} phone={phone} onForget={props.onForgetSaved} wide={desk} focusAdd={listFocus}
           onCheckPc={props.onCheckPc} inUse={addOpen && addFrom !== null ? serverIdOfPath(addFrom) : null} onBack={addOpen ? () => { setAddOpen(false); leaveAddEntry(addFrom); } : undefined}
           onAdd={desk ? undefined : () => { setAddView(true); setAddFocus((count) => count + 1); }} accountMenu={accountMenu} top={top}
-          empty={account?.kind === "signed-in" && account.pcs !== null ? <p className="relay-shell-copy">{t("Sign in with the same account on the PC where Ovis runs")}</p> : undefined} />
+          empty={account?.kind === "signed-in" && account.pcs !== null ? <p className="relay-shell-copy m-0 text-md leading-[var(--lh-base)] text-text-dim text-pretty">{t("Sign in with the same account on the PC where Ovis runs")}</p> : undefined} />
       )}
       <AddPcTabs key="add" title={listed ? t("Add PC") : t("Connect a PC")} relay={relayPanel} way={addTab} onWay={chooseTab} away={endedLine}
-        notice={props.wiped === true && !listed ? <p className="relay-shell-wiped" role="status">{t("This browser no longer has your Ovis sign-in or pairings: browsers sometimes clear a site's data. Your PCs and their sessions are untouched, so sign in or pair again.")}</p> : undefined}
+        notice={props.wiped === true && !listed ? <p className="relay-shell-wiped m-0 mb-5 text-center text-sm leading-[var(--lh-base)] text-text-dim" role="status">{t("This browser no longer has your Ovis sign-in or pairings: browsers sometimes clear a site's data. Your PCs and their sessions are untouched, so sign in or pair again.")}</p> : undefined}
         layout={!listed ? "front" : desk ? "side" : "page"} hidden={listed && !desk && !addView}
         focus={addFocus} onBack={addOver ? closeAdd : !listed && account === null && scoped ? onBack : undefined} />
     </div>
   );
   // the sign-in's progress, told to a screen reader as the page that holds it changes
   const announcedSignIn = useAnnouncedText(front && account?.kind === "signing-in" ? t("Signing in…") : null);
-  const frontClass = (shownList: boolean): string => !shownList ? "relay-shell-screen relay-add-screen" : desk ? "relay-shell-screen relay-add-screen my-pcs-screen connect-desk-screen" : "relay-shell-screen relay-add-screen my-pcs-screen";
+  const screenBase = "relay-shell-screen grid min-h-[var(--app-height,100dvh)] bg-bg pt-[calc(var(--space-6)+env(safe-area-inset-top,0px))] pr-[calc(var(--space-4)+env(safe-area-inset-right,0px))] pb-[calc(var(--space-6)+env(safe-area-inset-bottom,0px))] pl-[calc(var(--space-4)+env(safe-area-inset-left,0px))]";
+  const frontClass = (shownList: boolean): string => !shownList
+    ? `${screenBase} relay-add-screen items-start justify-items-center`
+    : desk
+      ? `${screenBase} relay-add-screen my-pcs-screen connect-desk-screen items-stretch justify-items-center pb-0 min-[1024px]:h-[var(--app-height,100dvh)] min-[1024px]:overflow-hidden min-[1024px]:pb-[calc(var(--space-6)+env(safe-area-inset-bottom,0px))]`
+      : `${screenBase} relay-add-screen my-pcs-screen items-stretch justify-items-center pb-0`;
+  const frontShellClass = `relay-shell account-centered relay-shell-signin flex min-w-0 flex-col items-stretch rounded-none border-0 bg-transparent p-0 text-center [&>.sheep-mascot]:mb-4 [&>.sheep-mascot]:self-center [&_.relay-shell-mark]:mx-auto ${desk ? "w-[min(100%,var(--relay-signin-w))] min-[1024px]:min-h-0 min-[1024px]:w-[min(100%,var(--content-w))]" : "w-[min(100%,var(--relay-signin-w))]"}`;
 
   // signed in, the front page is My PCs, the account's notices and menu on it (#16: with no PC on, or none in the account
   // yet, the same page, the rows saying Off or the list saying to sign in on a PC); a code typed from Add PC's relay tab
   // goes on in the pairing dialog over it
   if (account?.kind === "signed-in") {
     const directoryError = account.error !== null && !offline && (
-      <p className="account-error relay-add-directory-error" role="alert">{account.error}{onRefreshAccount && <> <button type="button" className="account-link" onClick={() => { void onRefreshAccount(); }}>{t("Try again")}</button></>}</p>
+      <p className="account-error relay-add-directory-error" role="alert">{account.error}{onRefreshAccount && <> <button type="button" className="account-link mt-2 inline-flex h-auto min-h-[var(--touch-target)] w-full min-w-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent px-3 py-2 text-center font-[inherit] text-sm leading-[var(--lh-tight)] font-medium whitespace-normal wrap-anywhere tabular-nums text-text-dim underline underline-offset-[0.15em] hover:enabled:text-text-strong disabled:cursor-default disabled:opacity-55 forced-colors:border" onClick={() => { void onRefreshAccount(); }}>{t("Try again")}</button></>}</p>
     );
     return (
       <main className={frontClass(myPcsShown)} data-relay-state={stateName} data-account-state={account.kind}>
         {/* one wrapper whether the dialog is open or not: swapping it in would remount the page, losing the control that opened it before its focus trap records it */}
-        <div className="relay-shell account-centered relay-shell-signin" inert={addingPc || undefined}>
+        <div className={frontShellClass} inert={addingPc || undefined}>
           {frontView(<>{noneOnline}<UnconfirmedPcNotices onSignInAgain={props.onSignInAgain ?? onSignIn} />{directoryError}</>, true)}
           {!myPcsShown && directoryError}
         </div>
@@ -264,7 +270,7 @@ export function RelayShell(props: RelayShellProps) {
     return (
       <main className={frontClass(!undecided && myPcsShown)} data-relay-state={stateName} {...(account ? { "data-account-state": account.kind } : {})}>
         <div className="visually-hidden" role="status">{announcedSignIn}</div>
-        <div className="relay-shell account-centered relay-shell-signin">
+        <div className={frontShellClass}>
           {!undecided && frontView(<>{noneOnline}{myPcsShown && !desk && endedLine}</>)}
         </div>
       </main>
@@ -288,7 +294,7 @@ export function RelayShell(props: RelayShellProps) {
       : null;
     if (launched !== null) {
       return (
-        <main className="relay-shell-screen" data-relay-state={stateName}>
+        <main className={`${screenBase} place-items-center`} data-relay-state={stateName}>
           <PcApprovalWait reason={launched.reason} name={pc} digits={launched.digits ?? null} onQr={qrOrCode(onCodeStart)} onAskAgain={launched.ask} onCheck={launched.check} />
           <OpenState open={scan} />
         </main>
@@ -296,7 +302,7 @@ export function RelayShell(props: RelayShellProps) {
     }
     const joining: MyPc = { server_id: sheetJoin.server_id, name: pc, offline: false, outdated: false, last_seen_at: null, added_at: null, listed: true, paired: false, linked: false };
     return (
-      <main className="relay-shell-screen relay-add-screen" data-relay-state={stateName}>
+      <main className={`${screenBase} relay-add-screen items-start justify-items-center`} data-relay-state={stateName}>
         <AddPcSheet mode={sheetJoin.mode} pc={joining} state={state} onJoin={() => {}} onPair={onPair} onMatch={onMatch} onRetry={onRetry} {...(onOpenPc ? { onOpenPc } : {})} onCancel={onCancel} onClose={onBack} />
       </main>
     );
@@ -309,7 +315,7 @@ export function RelayShell(props: RelayShellProps) {
   const byAccount = state.kind === "failed" && state.accountSignIn === true;
   if (scoped && state.kind === "failed" && state.failure === "revoked" && (byAccount || props.signedIn === true) && props.onAskAgain) {
     return (
-      <main className="relay-shell-screen" data-relay-state={stateName}>
+      <main className={`${screenBase} place-items-center`} data-relay-state={stateName}>
         <PcApprovalWait reason="removed" name={pc} flow={byAccount ? "account-key" : undefined} onQr={qrOrCode(onCodeStart)} onAskAgain={props.onAskAgain} />
         <OpenState open={scan} />
       </main>
@@ -330,16 +336,16 @@ export function RelayShell(props: RelayShellProps) {
       : state.kind === "connecting" ? { label: t("Cancel"), onClick: onCancel } : null;
     const note = state.kind === "connecting" ? t("Connecting…") : state.kind === "compare" && state.confirmed ? t("Waiting for approval…") : null;
     return (
-      <main className="relay-step-screen" data-relay-state={stateName} {...(account ? { "data-account-state": account.kind } : {})}>
+      <main className="relay-step-screen grid min-h-[var(--app-height,100dvh)] place-items-center bg-bg pt-[calc(var(--space-4)+env(safe-area-inset-top,0px))] pr-[calc(var(--space-5)+env(safe-area-inset-right,0px))] pb-[calc(var(--space-5)+env(safe-area-inset-bottom,0px))] pl-[calc(var(--space-5)+env(safe-area-inset-left,0px))]" data-relay-state={stateName} {...(account ? { "data-account-state": account.kind } : {})}>
         <RelayStepFrame step={step} back={back} note={note}>{content}</RelayStepFrame>
       </main>
     );
   }
 
   return (
-    <main className={plain ? "relay-shell-screen relay-shell-plain" : "relay-shell-screen"} data-relay-state={stateName} {...(account ? { "data-account-state": account.kind } : {})}>
-      <div className={plain ? "relay-shell relay-shell-signin" : "relay-shell"}>
-        {plain ? <SheepMascot screen="header" size={80} /> : <img src="/icons/icon-192.png?v=mono1" alt="" width="44" height="44" className="relay-shell-mark" />}
+    <main className={plain ? `${screenBase} relay-shell-plain items-stretch justify-items-center pt-[max(var(--space-8),10dvh)] [&_.account-provider]:h-[calc(var(--touch-target)+var(--space-1))] [&_.account-provider]:min-h-[calc(var(--touch-target)+var(--space-1))] [&_.account-provider]:rounded-cta [&_.account-provider]:border [&_.account-provider]:border-border [&_.account-provider]:bg-panel [&_.account-provider]:font-medium [&_.account-provider]:text-text-strong [&_.account-provider]:hover:enabled:border-border-strong [&_.account-provider]:hover:enabled:bg-hover [&_.account-provider]:hover:enabled:text-text-strong [&_.relay-shell-actions]:mt-5 [&_.relay-shell-actions]:gap-2 [&_.relay-shell-actions.relay-shell-quiet]:mt-auto [&_.relay-shell-actions.relay-shell-quiet]:items-center [&_.relay-shell-actions.relay-shell-quiet]:pt-6 [&_.relay-shell-quiet_.btn]:min-h-[var(--touch-target)] [&_.relay-shell-quiet_.btn]:w-auto [&_.relay-shell-quiet_.btn]:border-transparent [&_.relay-shell-quiet_.btn]:bg-transparent [&_.relay-shell-quiet_.btn]:px-3 [&_.relay-shell-quiet_.btn]:text-sm [&_.relay-shell-quiet_.btn]:text-text-dim` : `${screenBase} place-items-center`} data-relay-state={stateName} {...(account ? { "data-account-state": account.kind } : {})}>
+      <div className={plain ? "relay-shell relay-shell-signin flex w-[min(100%,var(--relay-signin-w))] min-w-0 flex-col items-stretch rounded-none border-0 bg-transparent p-0 text-center [&>.sheep-mascot]:mb-4 [&>.sheep-mascot]:self-center" : "relay-shell flex w-[min(100%,var(--relay-signin-w))] min-w-0 flex-col items-stretch rounded-md border border-border bg-panel p-6"}>
+        {plain ? <SheepMascot screen="header" size={80} /> : <img src="/icons/icon-192.png?v=mono1" alt="" width="44" height="44" className="relay-shell-mark mb-4 block size-[calc(var(--mark-size)*2)]" />}
         {noneOnline}
         {content}
         {otherSaved && <OpenState open={scan} />}

@@ -90,7 +90,7 @@ export function usePcRemoval(service: Pick<AccountService, "forSignIn">, removed
 
   const offers = asked !== null && (fresh !== undefined || leaving !== undefined);
   const prompt = asked === null ? null : (
-    <span ref={promptRef} className="pc-removal-sign-in" data-pc-removal={asked.serverId}>
+    <span ref={promptRef} className="pc-removal-sign-in flex flex-wrap items-center gap-2 text-sm" data-pc-removal={asked.serverId}>
       <span className="account-error" role="alert">
         {asked.step === "failed" ? t("The PC could not be removed. Try again.")
           : asked.step === "signing-in" ? t("Finish signing in in your browser.")

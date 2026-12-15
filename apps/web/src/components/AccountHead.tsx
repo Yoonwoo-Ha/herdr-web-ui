@@ -1,18 +1,15 @@
 import { useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { EllipsisVertical, LogOut, Trash2, UserRound, X } from "lucide-react";
 
 import { useHostedSignIn, type HostedSignIn, type Shown } from "../lib/account/hostedSignIn.ts";
 import type { AccountProvider } from "../../../../packages/account/store.ts";
 import { useT, type Translate } from "../lib/i18n.ts";
-import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
-import { useSheetSwipe } from "../lib/sheets.ts";
-import { nativeModalOver, useFocusTrap } from "../lib/useFocusTrap.ts";
 import { AccountManageLists } from "./AccountManage.tsx";
 import { HostedAccountMethods } from "./AccountMethods.tsx";
 import { PROVIDER_NAMES, ProviderMark } from "./AccountPcs.tsx";
 import { RowMenu, type RowMenuItem } from "./RowMenu.tsx";
 import { SettingsGroup, SettingsQuery, SettingsRow } from "./SettingsControls.tsx";
+import { UiDialog, UiDialogBody, UiDialogHeader, UiDialogTitle } from "./ui/Dialog.tsx";
 
 /**
  * The account group's one line: who is signed in, Manage account (where the page has it) and Sign out; a settings row of
@@ -30,14 +27,14 @@ export function AccountHead({ provider, plan = null, onManage, onSignOut }: { pr
     );
   }
   return (
-    <div className="settings-row account-head">
-      <span className="account-who">
+    <div className="settings-row account-head min-h-0 gap-3">
+      <span className="account-who flex min-w-0 flex-auto flex-wrap items-center gap-x-2 gap-y-1">
         <ProviderMark provider={provider} />
         <span className="settings-label">{t("Signed in with {provider}", { provider: name })}</span>
       </span>
-      <span className="account-head-actions">
-        {onManage !== undefined && <button type="button" className="btn account-head-btn" data-action="manage-account" onClick={onManage}>{t("Manage account")}</button>}
-        <button type="button" className="btn account-head-btn" aria-label={t("Sign out of {provider}", { provider: name })} onClick={onSignOut}>{t("Sign out")}</button>
+      <span className="account-head-actions flex flex-none gap-2">
+        {onManage !== undefined && <button type="button" className="btn account-head-btn h-auto min-h-[var(--pointer-target)] px-2 py-1 text-xs" data-action="manage-account" onClick={onManage}>{t("Manage account")}</button>}
+        <button type="button" className="btn account-head-btn h-auto min-h-[var(--pointer-target)] px-2 py-1 text-xs" aria-label={t("Sign out of {provider}", { provider: name })} onClick={onSignOut}>{t("Sign out")}</button>
       </span>
     </div>
   );
@@ -50,34 +47,28 @@ export function AccountHead({ provider, plan = null, onManage, onSignOut }: { pr
 export function ManageAccountSheet({ onClose, account, children }: { onClose: () => void; account?: string | undefined; children: ReactNode }) {
   const t = useT();
   const id = useId();
-  const surface = useFocusTrap<HTMLDivElement>(true);
-  useSheetSwipe(surface, onClose);
-  usePhoneSheetBack(() => { onClose(); });
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      // a question over the sheet (an alert dialog, a native modal) takes its own Escape
-      if (event.key !== "Escape" || event.isComposing || nativeModalOver(surface.current) || document.querySelector('[role="alertdialog"]') !== null) return;
-      event.stopPropagation();
-      event.preventDefault();
-      onClose();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose, surface]);
-  return createPortal(
-    <div className="modal-scrim" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <div ref={surface} className="modal account-manage-sheet" role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} tabIndex={-1} data-testid="manage-account">
-        <header className="modal-header">
-          <h2 className="modal-title" id={`${id}-title`}>{t("Manage account")}</h2>
-          <button type="button" className="icon-button" aria-label={t("Close")} onClick={onClose}><X aria-hidden="true" /></button>
-        </header>
-        <div className="modal-body account-manage-body">
-          {account !== undefined && <div className="settings-row account-plan-row" data-account-id><span className="settings-label">{t("Account ID")}</span><span className="account-plan" translate="no">{account.slice(0, 12)}</span></div>}
-          {children}
-        </div>
-      </div>
-    </div>,
-    document.body,
+  return (
+    <UiDialog
+      open
+      onClose={() => {
+        // a question over the sheet (an alert dialog) takes its own Escape
+        if (document.querySelector('[role="alertdialog"]') !== null) return;
+        onClose();
+      }}
+      className="account-manage-sheet"
+      aria-labelledby={`${id}-title`}
+      tabIndex={-1}
+      data-testid="manage-account"
+    >
+      <UiDialogHeader>
+        <UiDialogTitle id={`${id}-title`}>{t("Manage account")}</UiDialogTitle>
+        <button type="button" className="icon-button" aria-label={t("Close")} onClick={onClose}><X aria-hidden="true" /></button>
+      </UiDialogHeader>
+      <UiDialogBody className="account-manage-body flex flex-col gap-3">
+        {account !== undefined && <div className="settings-row account-plan-row flex items-center justify-between gap-2" data-account-id><span className="settings-label">{t("Account ID")}</span><span className="account-plan text-xs tabular-nums text-text-dim" translate="no">{account.slice(0, 12)}</span></div>}
+        {children}
+      </UiDialogBody>
+    </UiDialog>
   );
 }
 
@@ -134,7 +125,7 @@ function HostedManageSheet({ signIn, watching, pcHere, onClose }: { signIn: Host
       {leaveNote !== null && <p className="settings-condition" role="alert">{leaveNote}</p>}
       {signIn !== null && settling === null && <div className="settings-item account-sign-out-everywhere">
         {everywhere === "asked" && <p className="settings-description" role="status" data-testid="sign-out-everywhere-says">{t("Every browser and app is signed out of the account. Devices paired with a PC can still open it, so cut off a lost device with Disconnect.")}</p>}
-        <div className="account-delete-actions">
+        <div className="account-delete-actions flex flex-wrap items-center gap-2">
           <button type="button" className={everywhere === "asked" ? "btn btn-danger" : "btn"} data-action="sign-out-everywhere" data-confirm={everywhere === "asked" ? "sign-out-everywhere" : undefined}
             disabled={everywhere === "out"} aria-busy={everywhere === "out" ? "true" : undefined} onClick={() => signOutEverywhere(signIn)}>{everywhere === "asked" ? t("Sign out every device?") : t("Sign out every device")}</button>
           {everywhere === "asked" && <button type="button" className="btn btn-ghost" onClick={() => setEverywhere(null)}>{t("Cancel")}</button>}
@@ -143,8 +134,8 @@ function HostedManageSheet({ signIn, watching, pcHere, onClose }: { signIn: Host
       </div>}
       {signIn !== null && settling === null && <div className="settings-item account-delete">
         {deleting === "asked" && <p className="settings-description" role="status" data-testid="delete-account-says">{t("This deletes your Ovis account for good: your sign-in methods, your list of PCs and your plan. It cannot be undone. Devices stay paired with your PCs until you revoke them on each PC. A subscription that still renews has to be cancelled first.")}</p>}
-        <div className="account-delete-actions">
-          <button type="button" className={deleting === "asked" ? "btn btn-danger" : "account-delete-link"} data-action="delete-account" data-confirm={deleting === "asked" ? "delete-account" : undefined}
+        <div className="account-delete-actions flex flex-wrap items-center gap-2">
+          <button type="button" className={deleting === "asked" ? "btn btn-danger" : "account-delete-link list-none self-start cursor-pointer border-0 bg-transparent p-0 font-[inherit] text-xs text-text-dim hover:enabled:text-text-strong forced-colors:border [&::-webkit-details-marker]:hidden"} data-action="delete-account" data-confirm={deleting === "asked" ? "delete-account" : undefined}
             disabled={deleting === "out"} aria-busy={deleting === "out" ? "true" : undefined} onClick={() => remove(signIn)}>{deleting === "asked" ? t("Delete account for good?") : t("Delete account")}</button>
           {deleting === "asked" && <button type="button" className="btn btn-ghost" onClick={() => setDeleting(null)}>{t("Cancel")}</button>}
         </div>
@@ -183,7 +174,7 @@ export function StartScreenAccountMenu({ account = true, onForgetPcs }: { readon
   const close = useCallback(() => setManaging(false), []);
   const closeMenu = useCallback(() => setOpen(false), []);
   const who = signIn === null ? null : (
-    <span className="account-who"><ProviderMark provider={signIn.provider} /><span>{t("Signed in with {provider}", { provider: PROVIDER_NAMES[signIn.provider] })}</span></span>
+    <span className="account-who flex min-w-0 flex-auto flex-wrap items-center gap-x-2 gap-y-1"><ProviderMark provider={signIn.provider} /><span>{t("Signed in with {provider}", { provider: PROVIDER_NAMES[signIn.provider] })}</span></span>
   );
   const items: RowMenuItem[] = [
     ...(onForgetPcs ? [{ id: "forget-pcs", label: t("Forget PCs"), icon: Trash2, run: onForgetPcs }] : []),
@@ -196,7 +187,7 @@ export function StartScreenAccountMenu({ account = true, onForgetPcs }: { readon
   return (
     <>
       {items.length > 0 && (
-        <button ref={button} type="button" className="icon-button connect-start-menu" data-action="account-menu" aria-label={title} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((was) => !was)}>
+        <button ref={button} type="button" className="icon-button connect-start-menu col-start-3 size-[var(--touch-target)] justify-self-end" data-action="account-menu" aria-label={title} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((was) => !was)}>
           <EllipsisVertical aria-hidden="true" />
         </button>
       )}
