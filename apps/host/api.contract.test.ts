@@ -2592,11 +2592,11 @@ describe("GET /api/pane/omo-tasks", () => {
     }
     const jobs = omoJobTasks({
       running: [
-        { id: "bash_1", kind: "command", title: "bun test", at: Date.parse(now) },
-        { id: "mon_FIRST", kind: "monitor", title: "test completion", at: Date.parse(now) },
-        { id: "cell-1", kind: "cell", title: "run tests", at: Date.parse(now) },
+        { id: "bash_1", kind: "command", title: "bun test", at: Date.parse(now), seq: 0 },
+        { id: "mon_FIRST", kind: "monitor", title: "test completion", at: Date.parse(now), seq: 1 },
+        { id: "cell-1", kind: "cell", title: "run tests", at: Date.parse(now), seq: 2 },
       ],
-      ended: [{ id: "bash_2", kind: "command", title: "bun build", at: Date.parse(now), ended: { at: Date.parse(now), status: "completed" } }],
+      ended: [{ id: "bash_2", kind: "command", title: "bun build", at: Date.parse(now), seq: 3, ended: { at: Date.parse(now), status: "completed" } }],
     }, null);
     const session = spyOn(OmoStatus.prototype, "sessionOf").mockImplementation((paneId) => paneId === "merged-pane" ? { cwd, sessionId: "merged-session" } : null);
     const background = spyOn(OmoStatus.prototype, "jobsOf").mockImplementation((paneId) => paneId === "merged-pane" ? jobs : []);

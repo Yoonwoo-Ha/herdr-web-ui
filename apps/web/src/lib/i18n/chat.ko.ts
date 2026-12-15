@@ -177,6 +177,7 @@ export const CHAT_KO: Record<string, string> = {
   "running": "실행 중",
   "done": "완료",
   "cancelled": "취소됨",
+  "ended": "종료됨",
   "lost": "유실됨",
   "{n} turn": "{n}턴",
   "{n} turns": "{n}턴",

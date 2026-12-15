@@ -177,6 +177,7 @@ export const CHAT_JA: Record<string, string> = {
   "running": "実行中",
   "done": "完了",
   "cancelled": "キャンセル",
+  "ended": "終了",
   "lost": "消失",
   "{n} turn": "{n} ターン",
   "{n} turns": "{n} ターン",

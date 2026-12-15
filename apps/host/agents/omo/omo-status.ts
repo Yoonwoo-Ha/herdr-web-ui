@@ -39,7 +39,7 @@ export { readOmoLines as readLines, type OmoLine } from "../common/omo-records.t
 import { OmoStatus, type OmoStatusDeps, type OmoTurn } from "../common/line-status.ts";
 import { omoAsksAfter } from "../common/omo-ask.ts";
 import { omoDetachedAfter } from "../common/omo-detached.ts";
-import { omoJobsAfter } from "../common/omo-jobs.ts";
+import { NO_JOBS, omoJobsAfter } from "../common/omo-jobs.ts";
 import { OMO_RUNNING, omoStateDir, type OmoStateOptions } from "./omo-state-dir.ts";
 import { processAlive } from "../../platform/process-start.ts";
 export { processAlive };
@@ -65,6 +65,11 @@ export function omoTurnAfter(turn: OmoTurn, line: OmoLine): OmoTurn {
       const entry = JSON.parse(line.text) as { type?: unknown; customType?: unknown; timestamp?: unknown; message?: { role?: unknown; stopReason?: unknown } };
       if (typeof entry.type !== "string") return { ...turn, unreadable: true };
       if (entry.type === "custom" && entry.customType === "ask-user:settlement") return { ...turn, asks: omoAsksAfter(asks, entry) };
+      // OmO's lifecycle snapshots tell which background jobs it still runs (omo-jobs.ts)
+      if (entry.type === "custom" && entry.customType === "session-lifecycle") {
+        const listed = omoJobsAfter(jobs ?? NO_JOBS, entry);
+        return listed === turn.jobs ? turn : { ...turn, jobs: listed };
+      }
       custom = entry.type === "custom_message";
       if (!custom && entry.type !== "message") return turn;
       ({ customType, timestamp } = entry);
@@ -73,7 +78,7 @@ export function omoTurnAfter(turn: OmoTurn, line: OmoLine): OmoTurn {
       stopReason = entry.message?.stopReason;
       asks = omoAsksAfter(asks, entry);
       detached = omoDetachedAfter(detached ?? [], entry);
-      jobs = omoJobsAfter(jobs ?? { running: [], ended: [] }, entry);
+      jobs = omoJobsAfter(jobs ?? NO_JOBS, entry);
     } catch { return { ...turn, unreadable: true }; }
   } else {
     custom = line.head.startsWith('{"type":"custom_message"');

@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useContext, useEffect, useId, useRef, useState, type ComponentType, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, Circle, CircleAlert, CircleCheck, CircleDot, CircleSlash, CircleX, Layers, ListChecks, Workflow, type LucideProps } from "lucide-react";
+import { ChevronDown, ChevronRight, Circle, CircleAlert, CircleCheck, CircleDot, CircleMinus, CircleSlash, CircleX, Layers, ListChecks, Workflow, type LucideProps } from "lucide-react";
 
 import "./BackgroundTasks.css";
 
@@ -39,7 +39,7 @@ function joinMeta(items: readonly ReactNode[]): ReactNode[] {
 }
 
 const ICONS: Record<OmoTask["status"], ComponentType<LucideProps>> = {
-  running: CircleDot, completed: CircleCheck, failed: CircleX, cancelled: CircleSlash, lost: CircleAlert,
+  running: CircleDot, completed: CircleCheck, failed: CircleX, cancelled: CircleSlash, lost: CircleAlert, ended: CircleMinus,
 };
 const STEP_ICONS: Record<PlanStep["status"], ComponentType<LucideProps>> = { pending: Circle, in_progress: CircleDot, completed: CircleCheck };
 const NODE_ICONS: Record<OmoRunNode["state"], ComponentType<LucideProps>> = {
@@ -140,7 +140,7 @@ export function BackgroundTasks({ paneId, count, omo, subagents = false, plan = 
   const running = tasks?.filter((task) => task.status === "running") ?? [];
   const ended = tasks?.filter((task) => task.status !== "running") ?? [];
   const words: Record<OmoTask["status"], string> = {
-    running: t("running"), completed: t("done"), failed: t("failed"), cancelled: t("cancelled"), lost: t("lost"),
+    running: t("running"), completed: t("done"), failed: t("failed"), cancelled: t("cancelled"), lost: t("lost"), ended: t("ended"),
   };
 
   const PULSE_ANIM = "animate-[pulse_var(--dur-pulse)_var(--ease-pulse)_infinite] [animation-play-state:var(--visible-animation-state,running)] motion-reduce:animate-none [[hidden]_&]:[animation-play-state:paused] [.pane-frame.is-hidden_&]:[animation-play-state:paused]";
@@ -153,6 +153,8 @@ export function BackgroundTasks({ paneId, count, omo, subagents = false, plan = 
   );
 
   const row = (task: OmoTask) => {
+    // OmO gives an id again (bash_N): two of its tasks share an id, never an id and a start
+    const key = `${task.id}\0${task.started_at ?? ""}`;
     const Icon = ICONS[task.status];
     const meta = joinMeta([
       task.status !== "running" && task.status !== "completed" ? words[task.status] : null,
@@ -166,15 +168,15 @@ export function BackgroundTasks({ paneId, count, omo, subagents = false, plan = 
       {meta.length > 0 && <span className="bg-task-meta">{meta}</span>}
     </span>;
     if (task.status === "running") {
-      return <li key={task.id} className={`bg-task is-${task.status} is-openable`}>
-        <button type="button" className="bg-task-open" aria-haspopup="dialog" aria-expanded={detail?.id === task.id} onClick={(event) => { event.currentTarget.focus(); setDetail(task); }}>
+      return <li key={key} className={`bg-task is-${task.status} is-openable`}>
+        <button type="button" className="bg-task-open" aria-haspopup="dialog" aria-expanded={detail !== null && `${detail.id}\0${detail.started_at ?? ""}` === key} onClick={(event) => { event.currentTarget.focus(); setDetail(task); }}>
           <Icon className={taskIconClass(task.status)} aria-hidden="true" />
           {main}
           <ChevronRight className="bg-task-caret w-[var(--icon-size-sm)] h-[var(--icon-size-sm)] flex-none self-center text-text-dim" aria-hidden="true" />
         </button>
       </li>;
     }
-    return <li key={task.id} className={`bg-task is-${task.status}`}>
+    return <li key={key} className={`bg-task is-${task.status}`}>
       <Icon className={taskIconClass(task.status)} aria-hidden="true" />
       {main}
     </li>;
