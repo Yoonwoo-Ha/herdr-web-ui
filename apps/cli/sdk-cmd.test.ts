@@ -183,6 +183,19 @@ describe("ovis sdk CLI", () => {
     expect(callHelp.stdout).toContain("--read-only");
   });
 
+  it("handles help and invalid inspection arguments in the order they appear", async () => {
+    for (const command of ["list", "describe"]) {
+      expect((await runCaptured([command, "-h", "--bad"])).code).toBe(0);
+      for (const flag of ["--bad", "--json=false", "--"]) {
+        const { stderr, code } = await runCaptured([command, flag, "--help"]);
+        expect(code).not.toBe(0);
+        expect(JSON.parse(stderr).error.code).toBe("unknown_option");
+      }
+    }
+    const extra = await runCaptured(["describe", "terminals.read", "--json", "extra"]);
+    expect(JSON.parse(extra.stderr).error.code).toBe("unexpected_argument");
+  });
+
   it("lists all tools and filters read-only tools in table and JSON formats", async () => {
     const allJson = await runCaptured(["list", "--json"]);
     expect(allJson.code).toBe(0);

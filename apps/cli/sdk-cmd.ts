@@ -2,6 +2,7 @@
  * `ovis sdk` CLI: declarative command-line interface over `@ovis/sdk`'s `OVIS_SDK_SURFACE`.
  * Connects strictly to an existing Ovis host URL (never spawns host processes).
  */
+import { parseArgs } from "node:util";
 import { DEFAULT_PORT } from "../../packages/protocol/protocol.ts";
 import {
   createSurface,
@@ -661,60 +662,24 @@ function parseCallArgs(args: readonly string[]): ParsedCallCommand {
   return { toolName, input, connectionFlags, readOnly };
 }
 
-function handleList(args: readonly string[], stdout: (text: string) => void): number {
-  let readOnly = false;
-  let asJson = false;
-  for (let i = 0; i < args.length; i += 1) {
-    const arg = args[i]!;
-    if (arg === "-h" || arg === "--help") {
-      stdout(sdkHelp("list"));
-      return 0;
-    }
-    const { name, inlineValue } = splitFlagToken(arg);
-    if (name === "--read-only" && inlineValue === undefined) {
-      readOnly = true;
-      continue;
-    }
-    if (name === "--json" && inlineValue === undefined) {
-      asJson = true;
-      continue;
-    }
-    throw new OvisError({
-      kind: "usage",
-      code: "unknown_option",
-      message: `Unknown flag "${arg}" for ovis sdk list.`,
-      hint: "Supported flags: --read-only, --json.",
-    });
-  }
-
-  const entries = filterSurfaceEntries({ readOnly });
-  if (asJson) {
-    stdout(`${JSON.stringify(entries, null, 2)}\n`);
-  } else {
-    stdout(formatListTable(entries));
-  }
-  return 0;
-}
-
-function handleDescribe(args: readonly string[], stdout: (text: string) => void): number {
-  let asJson = false;
+function handleInspect(command: "list" | "describe", args: readonly string[], stdout: (text: string) => void): number {
+  const list = command === "list";
+  // Visit tokens in order so an earlier error wins over --help and vice versa.
+  const { values, tokens } = parseArgs({ args, strict: false, allowPositionals: true, tokens: true });
   let toolName: string | undefined;
-
-  for (const arg of args) {
+  for (const token of tokens) {
+    const arg = args[token.index]!;
     if (arg === "-h" || arg === "--help") {
-      stdout(sdkHelp("describe"));
+      stdout(sdkHelp(command));
       return 0;
     }
-    if (arg === "--json") {
-      asJson = true;
-      continue;
-    }
-    if (arg.startsWith("-")) {
+    if (token.kind === "option" && token.value === undefined && (token.name === "json" || (list && token.name === "read-only"))) continue;
+    if (list || token.kind !== "positional" || arg.startsWith("-")) {
       throw new OvisError({
         kind: "usage",
         code: "unknown_option",
-        message: `Unknown flag "${arg}" for ovis sdk describe.`,
-        hint: "Supported flags: --json.",
+        message: `Unknown flag "${arg}" for ovis sdk ${command}.`,
+        hint: list ? "Supported flags: --read-only, --json." : "Supported flags: --json.",
       });
     }
     if (toolName !== undefined) {
@@ -727,6 +692,11 @@ function handleDescribe(args: readonly string[], stdout: (text: string) => void)
     toolName = arg;
   }
 
+  if (list) {
+    const entries = filterSurfaceEntries({ readOnly: values["read-only"] === true });
+    stdout(values["json"] ? `${JSON.stringify(entries, null, 2)}\n` : formatListTable(entries));
+    return 0;
+  }
   if (toolName === undefined) {
     throw new OvisError({
       kind: "usage",
@@ -747,11 +717,7 @@ function handleDescribe(args: readonly string[], stdout: (text: string) => void)
     });
   }
 
-  if (asJson) {
-    stdout(`${JSON.stringify(entry, null, 2)}\n`);
-  } else {
-    stdout(formatDescribeText(entry));
-  }
+  stdout(values["json"] ? `${JSON.stringify(entry, null, 2)}\n` : formatDescribeText(entry));
   return 0;
 }
 
@@ -811,9 +777,8 @@ export async function runSdkCommand(
   try {
     switch (subcommand) {
       case "list":
-        return handleList(rest, stdout);
       case "describe":
-        return handleDescribe(rest, stdout);
+        return handleInspect(subcommand, rest, stdout);
       case "call":
         return await handleCall(rest, deps, stdout);
       default:
