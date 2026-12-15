@@ -4,7 +4,8 @@ import { basename, delimiter, isAbsolute, join } from "node:path";
 import { loginEnvProbe, loginShell } from "../platform/login-shell.ts";
 import type { HcConnection } from "../../../packages/hc/connection.ts";
 import { SERVER_ENV } from "./hc-connect.ts";
-import { codexShellHook, codexShellInit } from "./codex-shell-hook.ts";
+import { codexShellHook, codexShellHost, codexShellInit } from "./codex-shell-hook.ts";
+import { writePrivateBytes } from "../platform/private-state.ts";
 import { TERMINAL_COLOUR } from "../../../packages/hc/layout-ops.ts";
 
 type Env = Record<string, string>;
@@ -251,19 +252,21 @@ export function lacksLoginEnv(core: Env, login: Env): boolean {
 /** hello's feature for `server.restart` taking an `environment` (hc 0.1.20): such a core is asked for its environment */
 const RESTART_ENVIRONMENT = "restart_environment";
 
-/**
- * Ovis writes its shell hooks when the first local terminal opens. Only the host's own OVIS_CODEX_SHELL setting
- * enables direct Codex launches. The login shell and the running core may each carry a different environment.
- */
-export function terminalEnvFor(hc: Pick<HcConnection, "call" | "hello">, terminal: Env | Promise<Env>, starter: SourceEnv, core: (hc: Pick<HcConnection, "call" | "hello">) => Promise<Env | null> = coreEnvironment, shellHooks?: string): () => Promise<Env> {
+/** Only the host can opt in. Pin one identity for surviving terminals and the hooks new ones will source. */
+export function shellHooksFor(dir: string, starter: SourceEnv) {
+  return { dir, codexHost: starter["OVIS_CODEX_SHELL"] === "1" ? codexShellHost(dir) : undefined };
+}
+
+/** Ovis writes its shell hooks when the first local terminal opens. */
+export function terminalEnvFor(hc: Pick<HcConnection, "call" | "hello">, terminal: Env | Promise<Env>, starter: SourceEnv, core: (hc: Pick<HcConnection, "call" | "hello">) => Promise<Env | null> = coreEnvironment, shellHooks?: ReturnType<typeof shellHooksFor>): () => Promise<Env> {
   let written: string | undefined;
-  const codex = starter["OVIS_CODEX_SHELL"] === "1";
+  const codex = shellHooks?.codexHost !== undefined;
   return async () => {
     const running = await core(hc) ?? starter;
     // a terminal whose login set no PATH keeps the core's, which hc hands it
     const env = withTerminalCommand(forCore(await terminal, running), { ...starter, PATH: running["PATH"] ?? starter["PATH"] });
     if (shellHooks === undefined || (!codex && env["OVIS_CLI"] === undefined)) return env;
-    written ??= writeShellHooks(shellHooks, codex);
+    written ??= writeShellHooks(shellHooks.dir, shellHooks.codexHost);
     return withShellHook(env, { ...starter, ...running }, written, codex);
   };
 }
@@ -313,10 +316,14 @@ const zshHook = (dir: string, codex: boolean) => [
 ].join("\n");
 
 /** Writes the startup hooks in Ovis's state folder, for withShellHook. */
-export function writeShellHooks(dir: string, codex = false): string {
+export function writeShellHooks(dir: string, codexHost?: string): string {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  if (codex) writeFileSync(join(dir, "codex.sh"), codexShellHook(), { mode: 0o600 });
-  writeFileSync(join(dir, ".zshenv"), zshHook(dir, codex), { mode: 0o600 });
+  if (codexHost) {
+    try { writeFileSync(join(dir, "codex-host"), codexHost, { mode: 0o600, flag: "wx" }); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+    writePrivateBytes(join(dir, "codex.sh"), Buffer.from(codexShellHook(codexHost)));
+  }
+  writeFileSync(join(dir, ".zshenv"), zshHook(dir, codexHost !== undefined), { mode: 0o600 });
   return dir;
 }
 

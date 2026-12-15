@@ -152,14 +152,30 @@ export class Connection {
       return;
     }
     this.own(choice.threadId, true);
-    if (choice.fresh) {
-      this.fresh = choice.threadId;
-      this.threadRuns(false);
-    }
     this.subscribed.delete(choice.threadId);
     this.resumed.delete(choice.threadId);
     void this.subscribe(choice.threadId).catch(() => this.close());
   }
+
+  unwrittenSelection(): CodexSelection | null {
+    const selected = this.selection();
+    return this.viewer && selected && this.runs === false && this.fresh === selected.threadId
+      && !this.resumed.has(selected.threadId) ? selected : null;
+  }
+
+  private async confirmUnwritten(choice: ViewerChoice, error: unknown): Promise<void> {
+    const { threadId } = choice;
+    if (!choice.fresh || this.viewer?.choice !== choice || !isObject(error)) return;
+    if (error["message"] !== "no rollout found" && error["message"] !== `no rollout found for thread id ${threadId}`) return;
+    const thread = await this.readSettings(threadId);
+    if (!thread || thread["preview"] !== "" || thread["ephemeral"] !== false || thread["parentThreadId"] != null
+      || runsTurn(thread["status"]) !== false || this.runs !== null || this.turnId !== null
+      || this.viewer?.choice !== choice || this.selection()?.threadId !== threadId) return;
+    this.fresh = threadId;
+    this.threadRuns(false);
+    changed(this.paneId);
+  }
+
   /** The turn the pane's own thread runs or ran last. */
   private turnId: string | null = null;
   private toldFailedTurn: string | null = null;
@@ -267,14 +283,16 @@ export class Connection {
    * only. Plan mode, which thread/read does not name, stays as last told. Nothing changes where the read fails, nor
    * where settings Codex told while the read was out are newer than its reply (as subscribe keeps them).
    */
-  private async readSettings(threadId: string): Promise<void> {
+  private async readSettings(threadId: string): Promise<Json | null> {
     const before = this.settings;
     const selected = this.selected;
     const read = await this.within("thread/read", { threadId, includeTurns: false });
     const thread = read !== "unknown" && isObject(read["result"]) && isObject(read["result"]["thread"]) ? read["result"]["thread"] : null;
-    if (thread === null || thread["id"] !== threadId || this.thread !== threadId || this.settings !== before || selected !== this.selected) return;
+    if (thread === null || thread["id"] !== threadId || this.thread !== threadId || selected !== this.selected) return null;
+    if (this.settings !== before) return thread;
     const plan = this.settings?.plan ?? null;
     this.tellSettings({ model: thread["model"], effort: thread["reasoningEffort"], ...(plan === null ? {} : { collaborationMode: { mode: plan ? "plan" : "default" } }) }, "update");
+    return thread;
   }
 
   /**
@@ -502,8 +520,10 @@ export class Connection {
     }
     // a /new or a /resume while the threads were read: what was read may no longer be what the TUI holds
     const again = await listed();
-    if (this.closed || this.viewer !== viewer || (viewer && this.selection() !== selected)
-      || again === null || again.length !== ids.length || again.some((id, at) => id !== ids[at])) return "unknown";
+    if (this.closed || this.viewer !== viewer || again === null) return "unknown";
+    if (selected) {
+      if (this.selection() !== selected || !again.includes(selected.threadId)) return "unknown";
+    } else if (again.length !== ids.length || again.some((id, at) => id !== ids[at])) return "unknown";
     return threads;
   }
 
@@ -538,10 +558,12 @@ export class Connection {
     if (already && following === undefined) return;
     this.subscribed.add(threadId);
     const before = this.settings;
+    const choice = this.viewer?.choice;
     const params = { threadId, excludeTurns: true };
     const answer = following === undefined ? await this.call("thread/resume", params) : await this.within("thread/resume", params);
     if (answer === "unknown" || answer["error"] !== undefined) {
       if (!already && !this.resumed.has(threadId)) this.subscribed.delete(threadId);
+      if (answer !== "unknown" && choice?.threadId === threadId) await this.confirmUnwritten(choice, answer["error"]);
       return;
     }
     this.subscribed.add(threadId);
@@ -709,7 +731,7 @@ export class Connection {
         this.started(thread, true);
         if (this.thread !== null && thread["id"] === this.thread && this.settings === undefined) this.tellSettings(thread, "start");
         // only while nothing else was heard of it: an announcement can come after the thread's own first turn started
-        if (this.thread !== null && thread["id"] === this.thread && runsTurn(thread["status"]) === false && this.runs === null && this.turnId === null) {
+        if (!this.viewer && this.thread !== null && thread["id"] === this.thread && runsTurn(thread["status"]) === false && this.runs === null && this.turnId === null) {
           this.fresh = this.thread;
           this.threadRuns(false);
         }

@@ -40,7 +40,7 @@ import { OPENCODE_LAST_SEEN_SOURCE } from "../../../packages/protocol/opencode-s
 import { herdrSocketPath, paneProcessInfo, paneRead, paneScrollInfo, sessionSnapshot, snapshotProcessInfo } from "../herdr/client.ts";
 import { capabilities } from "../runtime/capabilities.ts";
 import type { PaneScrollInfo } from "../../../packages/protocol/runtime-api.ts";
-import { servedStatus } from "../approvals/codex.ts";
+import { servedConnection, servedStatus } from "../approvals/codex.ts";
 import type { ServedThreadSettings } from "../approvals/codex-status.ts";
 import { codexFreshSession, codexHistorySegments, defaultCodexHome, readRange, rolloutThread } from "../agents/codex/codex.ts";
 import { codexDisplayPage } from "./codex-history-view.ts";
@@ -273,6 +273,12 @@ async function readPaneConversation(paneId: string, codexHome?: string, page: Co
     if (!(error instanceof ConversationUnavailable)) throw error;
     if (pane === undefined) { launchedAgents.forget(paneId); throw error; }
     if (pane.agent === "codex" && error.message === "no_session_path") {
+      const empty = servedConnection(paneId)?.unwrittenSelection();
+      if (empty && pane.agent_session?.selection === empty.selection && pane.agent_session.value === empty.threadId
+        && pane.agent_status !== "working" && pane.agent_status !== "blocked") {
+        if (page.before !== undefined || page.since !== undefined || page.from !== undefined) throw new HistoryChanged();
+        return notBegun("codex-transcript", `unwritten:codex:${empty.threadId}`, { model: null, reasoning_effort: null });
+      }
       const display = await codexDisplayPage(pane, page, codexHome, socket).catch((cause: unknown) => {
         if (cause instanceof HistoryChanged || cause instanceof ConversationReadPending) throw cause;
         return null;

@@ -12,7 +12,7 @@ import { SHARED_SESSION, appOwnsSession, readAppRecord } from "../../../packages
 import { sameSocket } from "../../../packages/hc/test-session.ts";
 import { editHcConfig, hcConfigPath, withHistoryMb } from "./hc-config.ts";
 import { restoreScreenSupported, writeRestoreScreen } from "./restore-screen.ts";
-import { answeredTerminalEnv, coreEnvironment, coreStartEnv, lacksLoginEnv, terminalEnvFor, userTerminalEnv } from "./terminal-env.ts";
+import { answeredTerminalEnv, coreEnvironment, coreStartEnv, lacksLoginEnv, shellHooksFor, terminalEnvFor, userTerminalEnv } from "./terminal-env.ts";
 import { existsSync } from "node:fs";
 import { coreAnswers, coreSocket } from "../../../packages/hc/core-socket.ts";
 import { herdrSocketPath } from "../herdr/client.ts";
@@ -257,7 +257,8 @@ export interface ServedRuntime {
  * called for another machine's terminals.
  */
 export interface RuntimeAgents {
-  adapter: Required<Omit<AdapterOptions, "otherMachine" | "platform" | "processTable" | "terminalEnv" | "codexSession">> & Pick<AdapterOptions, "codexSession">;
+  adapter: Required<Omit<AdapterOptions, "otherMachine" | "platform" | "processTable" | "terminalEnv" | "codexSession">>;
+  codexSession?: (shellHost: string | undefined) => NonNullable<AdapterOptions["codexSession"]>;
   resumeReports: (hc: HcConnection, platform: NodeJS.Platform) => { start(): void; stop(): Promise<void> } | null;
 }
 
@@ -396,9 +397,15 @@ export async function startRuntime(stateDirGiven: string, agents: RuntimeAgents,
       if (coreRuns) void reading.then((env) => { if (connection === reached_) terminalEnvironment = env; });
       // herdr-core's answers (core-wire.ts): this server's own calls reach them in this process at the address
       // (apps/host/herdr/wire.ts), and nothing of herdr-core listens for another process
+      const local = hcMachine() === null;
+      const starter = local ? hcEnv() ?? process.env : process.env;
+      const hooks = local && unix ? shellHooksFor(join(stateDir, "shell"), starter) : undefined;
       core = coreWire(hc, (terminal, turn, labels) => coreSeenMarker().observe(terminal, turn, labels),
-        // another machine's OpenCode keeps its sessions there: none of its panes is bound to one here
-        hcMachine() !== null ? { otherMachine: true } : { ...agents.adapter, terminalEnv: terminalEnvFor(hc, reading, hcEnv() ?? process.env, coreEnvironment, unix ? join(stateDir, "shell") : undefined) });
+        local ? {
+          ...agents.adapter,
+          ...(agents.codexSession && { codexSession: agents.codexSession(hooks?.codexHost) }),
+          terminalEnv: terminalEnvFor(hc, reading, starter, coreEnvironment, hooks),
+        } : { otherMachine: true });
     } catch (error) {
       throw new CoreStartFailed(`herdr-core could not be reached: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
     }

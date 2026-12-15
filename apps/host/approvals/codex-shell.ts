@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { lstatSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { CODEX_SHELL_HOST } from "../herdr-core/codex-shell-hook.ts";
 import { projectSafeCommand } from "../platform/entries.ts";
 import { LAUNCH_PREFIX, launcherScript, PLAIN_PATH, privateFolder, serverArgs, SOCKET_NAME, supportsCodexServer } from "./codex-server-wire.ts";
 
@@ -11,9 +10,9 @@ function marker(dir: string, host: string): string {
   return join(dir, createHash("sha256").update(host).update("\0").update(dir).digest("hex"));
 }
 
-export function isCodexShellLaunch(dir: string): boolean {
+export function isCodexShellLaunch(dir: string, host: string): boolean {
   try {
-    const file = lstatSync(marker(dir, CODEX_SHELL_HOST));
+    const file = lstatSync(marker(dir, host));
     return file.isFile() && file.size === 0 && file.uid === process.getuid?.() && (file.mode & 0o777) === 0o600;
   } catch { return false; }
 }
@@ -42,7 +41,7 @@ export function writeCodexLauncher(args: readonly string[], tmp: string, shellHo
   }
 }
 
-export function prepareCodexShellLaunch(args: readonly string[], version: string, tmp = tmpdir(), host: string = CODEX_SHELL_HOST): string | null {
+export function prepareCodexShellLaunch(args: readonly string[], version: string, tmp: string, host: string): string | null {
   return supportsCodexServer(version) ? writeCodexLauncher(args, tmp, host) : null;
 }
 

@@ -5,12 +5,13 @@ import { dirname, join } from "node:path";
 import type { Server, ServerWebSocket } from "bun";
 
 import { createHash, randomInt } from "node:crypto";
-import { chmodSync, symlinkSync } from "node:fs";
+import { chmodSync, readdirSync, symlinkSync } from "node:fs";
 import { createViewerSelection, onServedStatus, servedQuestions, servedStatus, servedSelection, servedTurnEnd, servedPlan, servedTurn, servedWaitsOnNone, servesCommands, servedConnection } from "./codex.ts";
 import { codexAnswer, codexCard, codexDecision, launcherScript, privateChain, privateFolder, serverArgs, serverSocket, shellScript, supportsCodexServer } from "./codex-server-wire.ts";
 import * as wire from "./codex-server-wire.ts";
-import { CodexServers } from "./codex-servers.ts";
+import { CodexServers, codexSession } from "./codex-servers.ts";
 import { prepareCodexShellLaunch } from "./codex-shell.ts";
+import { shellHooksFor } from "../herdr-core/terminal-env.ts";
 import * as rollout from "../agents/codex/codex.ts";
 import * as pi from "../agents/pi/pi.ts";
 import { createSubmitText } from "../core/composer.ts";
@@ -613,7 +614,8 @@ describe("Ovis on the pane's Codex server", () => {
   it("adopts a marked shell launch once, refusing a second pane on the same socket", async () => {
     const enabled = process.env["OVIS_CODEX_SHELL"];
     const { servers } = launched();
-    const program = prepareCodexShellLaunch([], "0.177.3", root())!;
+    const host = crypto.randomUUID();
+    const program = prepareCodexShellLaunch([], "0.177.3", root(), host)!;
     const view = join(dirname(program), "view.sock");
     const listener = Bun.serve({ unix: view, fetch: () => new Response(null, { status: 403 }) });
     cleanups.push(() => listener.stop(true));
@@ -624,16 +626,65 @@ describe("Ovis on the pane's Codex server", () => {
     const codex = codexServer(program);
     try {
       process.env["OVIS_CODEX_SHELL"] = "0";
-      expect(servers.foreground("other", 12, argv)).toBeNull();
+      expect(servers.foreground("other", 12, argv, host)).toBeNull();
       expect(servers.launchedHere("other")).toBe(false);
       process.env["OVIS_CODEX_SHELL"] = "1";
-      expect(servers.foreground("other", 12, argv)).toBeNull();
+      expect(servers.foreground("other", 12, argv, host)).toBeNull();
       await running(codex, "shell-thread");
-      const selection = servers.foreground("other", 12, argv);
+      const selection = servers.foreground("other", 12, argv, host);
       expect(selection).toMatchObject({ source: "ovis:codex", value: "shell-thread" });
-      expect(servers.foreground("other", 12, argv)).toEqual(selection);
-      expect(servers.foreground("third", 13, argv)).toBeNull();
+      expect(servers.foreground("other", 12, argv, host)).toEqual(selection);
+      expect(servers.foreground("third", 13, argv, host)).toBeNull();
       expect(servers.launchedHere("third")).toBe(false);
+    } finally {
+      if (enabled === undefined) delete process.env["OVIS_CODEX_SHELL"];
+      else process.env["OVIS_CODEX_SHELL"] = enabled;
+    }
+  });
+
+  it("recovers the viewer's selection after a shell host restart only in the same state folder", async () => {
+    const hooks = join(root(), "shell");
+    const previous = Bun.spawnSync([process.execPath, "--no-env-file", "-e", `
+      import { shellHooksFor, writeShellHooks } from "./terminal-env.ts";
+      const hooks = shellHooksFor(process.argv.at(-1), { OVIS_CODEX_SHELL: "1" });
+      writeShellHooks(hooks.dir, hooks.codexHost);
+    `, hooks], { cwd: join(import.meta.dir, "../herdr-core") });
+    expect(previous.exitCode).toBe(0);
+    const host = /OVIS_CODEX_HOST=(\S+)/.exec(readFileSync(join(hooks, "codex.sh"), "utf8"))![1]!;
+    const program = prepareCodexShellLaunch([], "0.177.3", root(), host)!;
+    const view = join(dirname(program), "view.sock");
+    const listener = Bun.serve({ unix: view, fetch: () => new Response(null, { status: 403 }) });
+    cleanups.push(() => listener.stop(true));
+    const viewer = createViewerSelection(dirname(program));
+    viewer.request(JSON.stringify({ method: "thread/resume", id: 1, params: { threadId: "chosen" } }));
+    viewer.response(JSON.stringify({ id: 1, result: { thread: { id: "chosen" } } }));
+    const codex = codexServer(program, "0.177.3", ["other", "chosen"]);
+    const argv = ["codex", "--remote", `unix://${view}`];
+    const hub = new ApprovalHub(join(root(), "h"), []);
+    const servers = new CodexServers(hub);
+    cleanups.push(() => { servers.stop(); hub.stop(); });
+    const enabled = process.env["OVIS_CODEX_SHELL"];
+    process.env["OVIS_CODEX_SHELL"] = "1";
+    try {
+      const restart = (dir: string) => codexSession(shellHooksFor(dir, process.env).codexHost);
+      const unrelated = restart(join(root(), "shell"));
+      expect(unrelated("pane", 12, argv)).toBeNull();
+      expect(servers.launchedHere("pane")).toBe(false);
+      const recover = async () => {
+        const session = restart(hooks);
+        expect(session("pane", 12, argv)).toBeNull();
+        expect(servers.launchedHere("pane")).toBe(true);
+        await codex.next(message => message["method"] === "thread/loaded/list");
+        await read(codex);
+        const selected = session("pane", 12, argv);
+        expect(selected).toMatchObject({ source: "ovis:codex", value: "chosen", selection: expect.any(String) });
+        return selected?.selection;
+      };
+      const before = await recover();
+      servers.forget("pane");
+      await codex.closed;
+      codex.received.length = 0;
+      expect(await recover()).not.toBe(before);
     } finally {
       if (enabled === undefined) delete process.env["OVIS_CODEX_SHELL"];
       else process.env["OVIS_CODEX_SHELL"] = enabled;
@@ -660,6 +711,124 @@ describe("Ovis on the pane's Codex server", () => {
     expect(servedSelection("w1:p1")).toBeNull();
     expect(await servedTurn("w1:p1", "two", "stay here", crypto.randomUUID(), () => false)).toBe("changed");
     expect(await servers.conversations("w1:p1", argv)).toBe("unknown");
+  });
+
+  it.each(["background", "selected"])("rechecks the selected thread when the %s thread unloads during a Chat read", async removed => {
+    const loaded = ["selected", "background"];
+    const { servers, program, codex } = launched("0.177.4", loaded, {
+      selected: () => {
+        loaded.splice(loaded.indexOf(removed), 1);
+        return { thread: { id: "selected", path: "chosen.jsonl", status: { type: "active" } } };
+      },
+    });
+    const dir = dirname(program);
+    const viewer = createViewerSelection(dir);
+    viewer.request(JSON.stringify({ method: "thread/resume", id: 1, params: { threadId: "selected" } }));
+    viewer.response(JSON.stringify({ id: 1, result: { thread: { id: "selected" } } }));
+    const argv = ["codex", "--remote", `unix://${dir}/view.sock`];
+    servers.foreground("w1:p1", 12, argv);
+    await request(codex, "thread/resume");
+    expect(await servers.conversations("w1:p1", argv)).toEqual(removed === "selected"
+      ? "unknown" : [{ threadId: "selected", path: "chosen.jsonl", running: true }]);
+  });
+
+  async function droppedShellObserver(options?: ConstructorParameters<typeof CodexServers>[1]) {
+    const enabled = process.env["OVIS_CODEX_SHELL"];
+    const hub = new ApprovalHub(join(root(), "h"), []);
+    const servers = new CodexServers(hub, options);
+    cleanups.push(() => {
+      servers.stop();
+      hub.stop();
+      if (enabled === undefined) delete process.env["OVIS_CODEX_SHELL"];
+      else process.env["OVIS_CODEX_SHELL"] = enabled;
+    });
+    process.env["OVIS_CODEX_SHELL"] = "1";
+    const host = crypto.randomUUID();
+    const program = prepareCodexShellLaunch([], "0.177.3", root(), host)!;
+    const dir = dirname(program);
+    const marker = readdirSync(dir).find(name => name !== "launch")!;
+    const view = join(dir, "view.sock");
+    const listener = Bun.serve({ unix: view, fetch: () => new Response(null, { status: 403 }) });
+    cleanups.push(() => listener.stop(true));
+    const codex = codexServer(program, "0.177.3", ["one", "two"], {
+      one: { thread: { id: "one", path: "one.jsonl" } },
+      two: { thread: { id: "two", path: "two.jsonl" } },
+    });
+    const viewer = createViewerSelection(dir);
+    const select = (threadId: string) => {
+      viewer.request(JSON.stringify({ method: "thread/resume", id: 1, params: { threadId } }));
+      viewer.response(JSON.stringify({ id: 1, result: { thread: { id: threadId } } }));
+    };
+    select("one");
+    const argv = ["codex", "--remote", `unix://${view}`];
+    const foreground = () => servers.foreground("shell", 12, argv, host);
+    expect(foreground()).toBeNull();
+    await request(codex, "thread/resume");
+    const first = foreground();
+    expect(first).toMatchObject({ value: "one", selection: expect.any(String) });
+    const target = servers.steerTarget("shell", argv)!;
+    const drop = async () => {
+      const closed = Promise.withResolvers<void>();
+      const stop = onServedStatus(id => { if (id === "shell" && !servedSelection(id)) closed.resolve(); });
+      try { codex.drop(); await closed.promise; } finally { stop(); }
+      codex.received.length = 0;
+    };
+    await drop();
+    return { codex, servers, argv, host, first, target, foreground, select, dir, marker, drop };
+  }
+
+  it.each(["one", "two"])("recovers only the viewer-selected thread %s after the shell observer drops", async threadId => {
+    const { codex, servers, argv, host, first, target, foreground, select } = await droppedShellObserver();
+    if (threadId === "two") select(threadId);
+    expect(servers.foreground("other", 13, argv, host)).toBeNull();
+    expect(servers.launchedHere("other")).toBe(false);
+    expect(foreground()).toBeNull();
+    expect(foreground()).toBeNull();
+    await Promise.race([request(codex, "thread/resume"), Bun.sleep(1_000)]);
+    const current = foreground();
+    expect(current).toMatchObject({ value: threadId, selection: expect.any(String) });
+    expect(current!.selection).not.toBe(first!.selection);
+    expect(await servers.conversations("shell", argv)).toEqual([{ threadId, path: `${threadId}.jsonl`, running: false }]);
+    expect(codex.received.filter(message => message["method"] === "initialize")).toHaveLength(1);
+    expect(await target.send("late", crypto.randomUUID(), async () => {}, () => { throw new Error("unexpected write"); })).toBe("changed");
+  });
+
+  it.each(["opt-in", "view.sock", "codex.sock", "launch", "marker"])("does not reclaim a dropped shell observer without %s", async missing => {
+    const { codex, servers, foreground, dir, marker } = await droppedShellObserver();
+    if (missing === "opt-in") process.env["OVIS_CODEX_SHELL"] = "0";
+    else rmSync(join(dir, missing === "marker" ? marker : missing));
+    expect(foreground()).toBeNull();
+    expect(servers.connection("shell")).toBeNull();
+    expect(codex.received).toEqual([]);
+  });
+
+  it("does not reconnect a dropped observer on a different foreground PID", async () => {
+    const { servers, argv, host } = await droppedShellObserver();
+    expect(servers.foreground("shell", 13, argv, host)).toBeNull();
+    expect(servers.foreground("shell", 13, argv, host)).toBeNull();
+    expect(servers.connection("shell")).toBeNull();
+    expect(servers.foreground("other", 13, argv, host)).toBeNull();
+    expect(servers.launchedHere("other")).toBe(false);
+  });
+
+  it("can observe an existing shell without a launch watch and limits repeated retries to foreground checks", async () => {
+    const { codex, servers, foreground, drop } = await droppedShellObserver({ watchLaunch: () => { throw new Error("watch failed"); } });
+    const now = Date.now();
+    const clock = spyOn(Date, "now").mockReturnValue(now);
+    try {
+      foreground();
+      await request(codex, "thread/resume");
+      await drop();
+      foreground();
+      expect(servers.connection("shell")).toBeNull();
+      clock.mockReturnValue(now + 5_000);
+      expect(servers.connection("shell")).toBeNull();
+      foreground();
+      await request(codex, "thread/resume");
+      expect(foreground()?.value).toBe("one");
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("ignores a late approval for another conversation", async () => {
@@ -829,12 +998,12 @@ describe("Ovis on the pane's Codex server", () => {
     expect(servedQuestions("w1:p1")).toEqual([]);
   });
 
-  function chatRollouts() {
+  function chatRollouts(session?: HerdrPane["agent_session"]) {
     const paneId = "w1:p1";
     const dir = root();
     const snapshot = spyOn(herdr, "sessionSnapshot").mockResolvedValue({
       protocol: 1, version: "test", workspaces: [], tabs: [], layouts: [], agents: [],
-      panes: [{ pane_id: paneId, workspace_id: "w1", tab_id: "w1:t1", terminal_id: paneId, cwd: dir, agent: "codex", agent_status: "idle", revision: 0, focused: true }],
+      panes: [{ pane_id: paneId, workspace_id: "w1", tab_id: "w1:t1", terminal_id: paneId, cwd: dir, agent: "codex", agent_status: "idle", revision: 0, focused: true, ...(session && { agent_session: session }) }],
     });
     const processInfo = spyOn(herdr, "paneProcessInfo").mockResolvedValue({ pane_id: paneId, foreground_processes: [] });
     const transcript = spyOn(rollout, "codexTranscriptPath").mockResolvedValue(null);
@@ -849,6 +1018,33 @@ describe("Ovis on the pane's Codex server", () => {
     };
     return { paneId, dir, show, conversation: () => paneConversation(paneId, dir) };
   }
+
+  it.each(["empty", "working", "previously used"])("checks a saved thread/start choice against the live thread before treating it as new: %s", async state => {
+    const thread = { id: MAIN, ephemeral: false, parentThreadId: null, model: "gpt-5.4", preview: state === "previously used" ? "old prompt" : "",
+      status: { type: state === "working" ? "active" : "idle" } };
+    const { servers, program, codex } = launched("0.177.4", [MAIN], { [MAIN]: { thread } });
+    const dir = dirname(program);
+    const viewer = createViewerSelection(dir);
+    viewer.request(JSON.stringify({ method: "thread/start", id: 1, params: {} }));
+    viewer.response(JSON.stringify({ id: 1, result: { thread: { id: MAIN } } }));
+    codex.refuseResume(MAIN);
+    const argv = ["codex", "--remote", `unix://${dir}/view.sock`];
+    servers.foreground("w1:p1", 12, argv);
+    await request(codex, "thread/resume");
+    await read(codex);
+    await read(codex);
+    const selected = servers.foreground("w1:p1", 12, argv);
+    expect(selected?.value).toBe(MAIN);
+    const { conversation } = chatRollouts(selected!);
+    let eligible = false;
+    await servedTurn("w1:p1", MAIN, "first", crypto.randomUUID(), () => { eligible = true; return false; });
+    expect(eligible).toBe(state === "empty");
+    if (state === "empty") {
+      expect(await conversation()).toMatchObject({ source: "codex-transcript", turns: [], history_id: `unwritten:codex:${MAIN}` });
+      viewer.request(JSON.stringify({ method: "thread/resume", id: 2, params: { threadId: "other" } }));
+    }
+    await expect(conversation()).rejects.toThrow("no_session_path");
+  });
 
   it("refreshes chat model, effort and Plan mode from its own Codex thread without a rollout write", async () => {
     const { codex } = launched();

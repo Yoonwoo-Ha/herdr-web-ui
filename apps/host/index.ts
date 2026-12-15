@@ -161,8 +161,8 @@ export function herdrCoreInstaller(): HcInstaller {
 
 /** what herdr-core reads off this PC's agents (herdr-core/runtime.ts RuntimeAgents) */
 export const herdrCoreAgents: RuntimeAgents = {
+  codexSession,
   adapter: {
-    codexSession,
     opencodeTitled: (title) => opencodeSessionsTitled(opencodeDatabasePath(), title),
     opencodeRoots: (ids, pid) => opencodeTabsOn((pid === null ? null : processEnvironment(pid)) ?? process.env) ? [] : opencodeRootSessions(opencodeDatabasePath(), ids),
   },

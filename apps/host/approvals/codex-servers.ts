@@ -14,7 +14,18 @@ import { OVIS_CODEX_SOURCE } from "../../../packages/protocol/live-session.ts";
 import type { AgentSessionInfo } from "../../../packages/protocol/runtime-api.ts";
 import { Connection, instances, type Done } from "./codex.ts";
 
-interface Served { pid?: number; viewer?: boolean; pane: string; dir: string; connection: Connection | null; stopWaiting: () => void; done: Done[] }
+interface Served {
+  pane: string;
+  dir: string;
+  pid?: number;
+  viewer?: boolean;
+  shell?: { retryAfter: number };
+  connection: Connection | null;
+  stopWaiting: () => void;
+  done: Done[];
+}
+
+const OBSERVER_RETRY_MS = 1_000;
 
 function watchLaunch(dir: string, changed: (name: string | null) => void, failed: () => void): () => void {
   const watcher = watch(dir, (_event, name) => changed(name));
@@ -44,23 +55,27 @@ export class CodexServers {
     }
     const program = writeCodexLauncher(args ?? [], this.options.tmp ?? tmpdir());
     if (program === null) return null;
-    this.attach(paneId, dirname(program));
+    const served = this.register(paneId, dirname(program));
+    this.await(served, join(served.dir, SOCKET_NAME));
     return program;
   }
 
-  private attach(pane: string, dir: string): Served {
+  private register(pane: string, dir: string): Served {
     const served: Served = { pane, dir, connection: null, stopWaiting: () => {}, done: [] };
     this.panes.set(pane, served);
-    this.await(served, join(dir, SOCKET_NAME));
     return served;
   }
 
-  foreground(paneId: string, pid: number, argv: readonly string[]): AgentSessionInfo | null {
+  foreground(paneId: string, pid: number, argv: readonly string[], shellHost?: string): AgentSessionInfo | null {
     if (this.stopped) return null;
     let served = this.panes.get(paneId);
     const at = codexArgsAt(argv);
     const remote = at !== null && argv[at] === "--remote" ? argv[at + 1] : null;
     if (served?.pid !== undefined && (pid !== served.pid || remote !== this.address(served))) {
+      if (served.shell && remote === this.address(served)) {
+        served.connection?.close();
+        return null;
+      }
       this.forget(paneId);
       served = undefined;
     }
@@ -70,14 +85,19 @@ export class CodexServers {
     const dir = dirname(socket);
     const viewer = join(dir, "view.sock") === socket;
     if (!PLAIN_PATH.test(socket) || (!viewer && join(dir, SOCKET_NAME) !== socket)) return null;
-    if (served?.dir !== dir) {
+    if (served?.dir !== dir || (served.shell && !this.connection(paneId))) {
+      if (served?.dir === dir && served.shell && Date.now() < served.shell.retryAfter) return null;
       // Only an interactive shell launcher created by this host can introduce
       // a new connection. A user-supplied --remote is never an invitation.
-      if (!viewer || process.env["OVIS_CODEX_SHELL"] !== "1" || !isCodexShellLaunch(dir) || !launchFolder(dir)
+      if (!viewer || process.env["OVIS_CODEX_SHELL"] !== "1" || !shellHost || !isCodexShellLaunch(dir, shellHost) || !launchFolder(dir)
         || privateFolder(dir) !== dir || !serverSocket(socket) || !serverSocket(join(dir, SOCKET_NAME))) return null;
-      for (const other of this.panes.values()) if (other.dir === dir) return null;
-      this.forget(paneId);
-      served = this.attach(paneId, dir);
+      for (const other of this.panes.values()) if (other !== served && other.dir === dir) return null;
+      if (served?.dir !== dir) {
+        this.forget(paneId);
+        served = this.register(paneId, dir);
+        served.shell = { retryAfter: 0 };
+      } else if (served.shell) served.shell.retryAfter = Date.now() + OBSERVER_RETRY_MS;
+      this.connect(served, join(dir, SOCKET_NAME));
     }
     served.pid = pid;
     served.viewer = viewer;
@@ -91,6 +111,14 @@ export class CodexServers {
     return `unix://${join(served.dir, served.viewer ? "view.sock" : SOCKET_NAME)}`;
   }
 
+  private connect(served: Served, socket: string): void {
+    const connection = new Connection(socket, served.pane, this.hub, () => {
+      if (served.connection === connection) served.connection = null;
+    }, served.done);
+    served.connection = connection;
+    if (served.viewer) connection.trackViewer(served.dir);
+  }
+
   /** Waits for the server's socket in the launch's own folder (serverSocket), then connects to it. */
   private await(served: Served, socket: string): void {
     let done = false;
@@ -101,10 +129,7 @@ export class CodexServers {
       stopWatching?.();
       clearTimeout(timer);
       clearTimeout(look);
-      if (connect && this.panes.get(served.pane) === served) {
-        served.connection = new Connection(socket, served.pane, this.hub, () => { if (served.connection?.closed) served.connection = null; }, served.done);
-        if (served.viewer) served.connection.trackViewer(served.dir);
-      }
+      if (connect && this.panes.get(served.pane) === served) this.connect(served, socket);
     };
     // the link can come before the socket it names is up
     const check = () => {
@@ -193,7 +218,9 @@ export class CodexServers {
 }
 
 /** Only the owning local Host can associate an hc foreground job with a private server. */
-export function codexSession(paneId: string, pid: number, argv: readonly string[]): AgentSessionInfo | null {
-  if (instances.size !== 1) return null;
-  return instances.values().next().value?.foreground(paneId, pid, argv) ?? null;
+export function codexSession(shellHost: string | undefined) {
+  return (paneId: string, pid: number, argv: readonly string[]): AgentSessionInfo | null => {
+    if (instances.size !== 1) return null;
+    return instances.values().next().value?.foreground(paneId, pid, argv, shellHost) ?? null;
+  };
 }

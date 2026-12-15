@@ -107,8 +107,13 @@ The helper observes which conversation the terminal actually selects, including 
 private temporary directory. It stores no prompts or replies there. The launcher removes
 that directory when the terminal program exits.
 
-Use the complete `target` from `sessions.list()`. A return to the same conversation can
-give it a new target. After a switch, discard old choices, fetch the current prompt, and
+To reconnect after a restart, keep the same Ovis state directory and leave
+`OVIS_CODEX_SHELL=1` enabled. Ovis keeps its shell identity in `shell/codex-host` so that
+an older release can rewrite the shell hook without changing that identity. Ovis checks
+the running terminal and the helper's selection again before it reconnects.
+
+Fetch a new `target` from `sessions.list()` after each reconnect or conversation switch,
+even when the thread ID stays the same. Discard old choices, fetch the current prompt, and
 confirm the intended recipient before sending again. If the host cannot confirm the
 selection, use Terminal. A visible transcript alone cannot authorize a targeted send.
 
