@@ -452,6 +452,18 @@ async function branchReview(page: Page, label: string, width: 390 | 1440, theme:
     return { list: box(".repo-changes-refs").top, compare: box(".repo-changes-base-form button[type=submit]").bottom, field: box(".repo-changes-base-input").bottom, position: getComputedStyle(document.querySelector(".repo-changes-refs")!).position };
   });
   assert.ok(placed.position === "static" && placed.list >= placed.compare && placed.list >= placed.field, `${label}: the list sits under the field and Compare: ${JSON.stringify(placed)}`);
+  if (!phone) {
+    await choose.click();
+    await page.locator(".repo-changes-refs").waitFor({ state: "detached" });
+    await choose.hover();
+    await page.mouse.down();
+    const main = page.locator(".repo-changes-ref").filter({ has: page.locator(".menu-item-main", { hasText: /^main$/ }) });
+    await main.hover();
+    await main.and(page.locator("[aria-selected='true']")).waitFor();
+    await page.mouse.up();
+    assert.equal(await base.inputValue(), "main", `${label}: releasing on a branch selects it`);
+    assert.equal(await compare.isEnabled(), true, `${label}: Compare is enabled after a drag`);
+  }
   await base.fill("zzz");
   assert.equal(await refNote(page), t("No branch matches; Compare takes the name as typed."), `${label}: no match says so`);
   await shoot("picker-no-match");

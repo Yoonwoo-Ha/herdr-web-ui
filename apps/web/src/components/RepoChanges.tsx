@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { Autocomplete } from "@base-ui/react/autocomplete";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { Check, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, FlaskConical, FlaskConicalOff, Folder, FolderOpen, GitBranch, GitMerge, RefreshCw } from "lucide-react";
 
 import { FileGlyph } from "./FileGlyph.tsx";
@@ -70,13 +71,12 @@ export function RepoChanges({ paneId, directory, onOpenDiff }: RepoChangesProps)
   const [picked, setPicked] = useState<RepoDiffRefs["refs"][number] | null>(null);
   const [refs, setRefs] = useState<Refs>(NO_REFS);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [active, setActive] = useState(0);
   usePhoneSheetBack(() => setPickerOpen(false), pickerOpen);
   const refsRequest = useRef(0);
   const pickerRef = useRef<HTMLDivElement>(null);
   const refsRef = useRef<HTMLDivElement>(null);
   const baseInputRef = useRef<HTMLInputElement>(null);
-  const listId = useId();
+  const highlighted = useRef<RepoDiffRefs["refs"][number] | undefined>(undefined);
   const baseLabelId = useId();
 
   // Reset while rendering, so the read below never starts the last target's branch comparison here.
@@ -109,19 +109,15 @@ export function RepoChanges({ paneId, directory, onOpenDiff }: RepoChangesProps)
 
   useEffect(() => { if (asked !== null) read(asked); }, [asked, read]);
 
-  const loadRefs = useCallback(() => {
+  const openPicker = (open: boolean): void => {
+    setPickerOpen(open);
+    if (!open) return;
     const id = ++refsRequest.current;
     setRefs({ status: "pending" });
     fetchRepoDiffRefs({ paneId, directory }).then(
       (listing) => { if (id === refsRequest.current) setRefs({ status: "ready", listing }); },
       (error: unknown) => { if (id === refsRequest.current) setRefs({ status: "failed", error }); },
     );
-  }, [fetchRepoDiffRefs, paneId, directory]);
-
-  const openPicker = (): void => {
-    setActive(0);
-    setPickerOpen(true);
-    loadRefs();
   };
 
   useEffect(() => {
@@ -140,42 +136,12 @@ export function RepoChanges({ paneId, directory, onOpenDiff }: RepoChangesProps)
   const typed = baseRef.trim();
   const query = typed.toLowerCase();
   const options = useMemo(() => refsListing === null ? [] : refsListing.refs.filter((ref) => query === "" || refName(ref.name).toLowerCase().includes(query)), [refsListing, query]);
-  const activeOption = options[Math.min(active, options.length - 1)];
-
-  useEffect(() => {
-    if (!pickerOpen || activeOption === undefined) return;
-    const option = document.getElementById(`${listId}-${activeOption.name}`);
-    const menu = option?.parentElement;
-    if (!option || !menu) return;
-    const optionBounds = option.getBoundingClientRect();
-    const menuBounds = menu.getBoundingClientRect();
-    if (optionBounds.top < menuBounds.top) menu.scrollTop -= menuBounds.top - optionBounds.top;
-    else if (optionBounds.bottom > menuBounds.bottom) menu.scrollTop += optionBounds.bottom - menuBounds.bottom;
-  }, [pickerOpen, activeOption, listId]);
 
   const pick = (ref: RepoDiffRefs["refs"][number]): void => {
     setBaseRef(refName(ref.name));
     setPicked(ref);
     setPickerOpen(false);
     baseInputRef.current?.focus();
-  };
-
-  const onBaseKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault();
-      if (!pickerOpen) { openPicker(); return; }
-      const last = Math.max(0, options.length - 1);
-      setActive((index) => (event.key === "ArrowDown" ? Math.min(last, index + 1) : Math.max(0, index - 1)));
-    } else if (event.key === "Escape" && pickerOpen) {
-      event.preventDefault();
-      event.stopPropagation();
-      setPickerOpen(false);
-    } else if (event.key === "Enter" && pickerOpen && activeOption !== undefined) {
-      event.preventDefault();
-      pick(activeOption);
-    } else if (event.key === "Tab") {
-      setPickerOpen(false);
-    }
   };
 
   const choose = (next: RepoDiffScope): void => {
@@ -315,41 +281,50 @@ export function RepoChanges({ paneId, directory, onOpenDiff }: RepoChangesProps)
         </form>
       )}
       {scope === "branch" && (
-        <form className="repo-changes-commits repo-changes-base-form grid grid-cols-[minmax(0,1fr)_auto] gap-2 items-end p-2 border-b border-border" onSubmit={compareBranch}>
-          <div className="field mb-0">
-            <span className="field-label" id={baseLabelId}>{t("Base branch")}</span>
-            <div className="repo-changes-base relative flex items-center" ref={pickerRef}>
-              <input ref={baseInputRef} className="input repo-changes-base-input flex-auto min-w-0 font-mono pr-[calc(var(--control-h)+var(--space-1))] [@media(pointer:coarse)]:h-[var(--touch-target)] [@media(pointer:coarse)]:pr-[calc(var(--touch-target)+var(--space-1))]" role="combobox" aria-labelledby={baseLabelId} aria-autocomplete="list" aria-expanded={pickerOpen} aria-controls={listId}
-                aria-activedescendant={pickerOpen && activeOption !== undefined ? `${listId}-${activeOption.name}` : undefined}
-                value={baseRef} placeholder={t("Branch or commit")} autoComplete="off" spellCheck={false} required
-                onChange={(event) => { setBaseRef(event.target.value); setActive(0); if (!pickerOpen) openPicker(); }}
-                onClick={() => { if (!pickerOpen) openPicker(); }}
-                onKeyDown={onBaseKeyDown} />
-              <button type="button" className="icon-button repo-changes-base-toggle absolute right-0 text-text-dim active:bg-transparent active:border-transparent active:text-accent aria-expanded:bg-transparent aria-expanded:border-transparent aria-expanded:text-accent [@media(pointer:coarse)]:w-[var(--touch-target)]" aria-label={t("Choose a branch")} title={t("Choose a branch")} aria-expanded={pickerOpen} aria-controls={listId}
-                onClick={() => { if (pickerOpen) setPickerOpen(false); else { openPicker(); baseInputRef.current?.focus(); } }}>
-                <ChevronDown aria-hidden="true" />
-              </button>
+        <Autocomplete.Root items={options} filter={null} itemToStringValue={(ref) => refName(ref.name)}
+          value={baseRef} onValueChange={setBaseRef} required openOnInputClick autoHighlight="always" keepHighlight loopFocus={false}
+          onItemHighlighted={(ref) => { highlighted.current = ref; }}
+          open={pickerOpen} onOpenChange={(open, details) => {
+            if (details.reason === "outside-press") details.cancel();
+            // A drag from the trigger commits the highlighted row on mouseup without a click.
+            else if (details.reason === "item-press" && details.event.type === "mouseup" && highlighted.current) pick(highlighted.current);
+            else openPicker(open);
+          }}>
+          <form className="repo-changes-commits repo-changes-base-form grid grid-cols-[minmax(0,1fr)_auto] gap-2 items-end p-2 border-b border-border" onSubmit={compareBranch}>
+            <div className="field mb-0">
+              <span className="field-label" id={baseLabelId}>{t("Base branch")}</span>
+              <div className="repo-changes-base relative flex items-center" ref={pickerRef}>
+                <Autocomplete.Input ref={baseInputRef} className="input repo-changes-base-input flex-auto min-w-0 font-mono pr-[calc(var(--control-h)+var(--space-1))] [@media(pointer:coarse)]:h-[var(--touch-target)] [@media(pointer:coarse)]:pr-[calc(var(--touch-target)+var(--space-1))]" aria-labelledby={baseLabelId}
+                  placeholder={t("Branch or commit")} onKeyDown={(event) => {
+                    if (event.key === "Tab") setPickerOpen(false);
+                    if (event.key === "Escape" && pickerOpen) { event.stopPropagation(); setPickerOpen(false); }
+                  }} />
+                <Autocomplete.Trigger tabIndex={0} className="icon-button repo-changes-base-toggle absolute right-0 text-text-dim active:bg-transparent active:border-transparent active:text-accent aria-expanded:bg-transparent aria-expanded:border-transparent aria-expanded:text-accent [@media(pointer:coarse)]:w-[var(--touch-target)]" aria-label={t("Choose a branch")} title={t("Choose a branch")}>
+                  <ChevronDown aria-hidden="true" />
+                </Autocomplete.Trigger>
+              </div>
             </div>
-          </div>
-          <Button type="submit" variant="primary" className="[@media(pointer:coarse)]:min-h-[var(--touch-target)] [@media(pointer:coarse)]:h-[var(--touch-target)]" disabled={typed === ""}>{t("Compare")}</Button>
-          {pickerOpen && (
-            <div id={listId} ref={refsRef} className={menuSurfaceClasses("repo-changes-refs col-span-full max-h-[20rem] overscroll-contain shadow-none", { shadow: "none", overflow: "y-auto" })} role="listbox" aria-labelledby={baseLabelId} aria-busy={refs.status === "pending"}>
-              {refs.status === "pending" && <div className={REFS_NOTE_CLASS} role="status">{t("Loading…")}</div>}
-              {refs.status === "failed" && <div className="repo-changes-refs-note repo-changes-error p-2 text-status-blocked text-md [@media(pointer:coarse)]:text-lg" role="alert">{diffErrorMessage(t, refs.error)}</div>}
-              {refsListing !== null && refsListing.refs.length === 0 && <div className={REFS_NOTE_CLASS}>{t("This repository has no branches yet; a commit can still be typed.")}</div>}
-              {refsListing !== null && refsListing.refs.length > 0 && options.length === 0 && <div className={REFS_NOTE_CLASS}>{t("No branch matches; Compare takes the name as typed.")}</div>}
-              {options.map((ref) => (
-                <div key={ref.name} id={`${listId}-${ref.name}`} className={menuItemClasses("repo-changes-ref [@media(pointer:coarse)]:min-h-[var(--touch-target)]")} role="option" aria-selected={ref === activeOption} title={ref.name}
-                  onPointerMove={() => setActive(options.indexOf(ref))} onMouseDown={(event) => event.preventDefault()} onClick={() => pick(ref)}>
-                  <GitBranch aria-hidden="true" />
-                  <span className="menu-item-main flex-auto min-w-0 truncate font-mono text-md [@media(pointer:coarse)]:text-xl">{refName(ref.name)}</span>
-                  <span className="menu-item-hint flex-none font-mono text-md [font-variant-numeric:var(--font-numeric)] text-text-dim [@media(pointer:coarse)]:text-lg">{shortHash(ref.oid)}</span>
-                </div>
-              ))}
-              {refsListing?.truncated && <div className={REFS_NOTE_CLASS} role="status">{t("Only the first {count} branches are listed; another can be typed by name.", { count: refsListing.limits.max_refs.toLocaleString(locale) })}</div>}
-            </div>
-          )}
-        </form>
+            <Button type="submit" variant="primary" className="[@media(pointer:coarse)]:min-h-[var(--touch-target)] [@media(pointer:coarse)]:h-[var(--touch-target)]" disabled={typed === ""}>{t("Compare")}</Button>
+            {pickerOpen && (
+              <Autocomplete.List ref={refsRef} className={menuSurfaceClasses("repo-changes-refs col-span-full max-h-[20rem] overscroll-contain shadow-none", { shadow: "none", overflow: "y-auto" })} aria-labelledby={baseLabelId} aria-busy={refs.status === "pending"}>
+                {refs.status === "pending" && <div className={REFS_NOTE_CLASS} role="status">{t("Loading…")}</div>}
+                {refs.status === "failed" && <div className="repo-changes-refs-note repo-changes-error p-2 text-status-blocked text-md [@media(pointer:coarse)]:text-lg" role="alert">{diffErrorMessage(t, refs.error)}</div>}
+                {refsListing !== null && refsListing.refs.length === 0 && <div className={REFS_NOTE_CLASS}>{t("This repository has no branches yet; a commit can still be typed.")}</div>}
+                {refsListing !== null && refsListing.refs.length > 0 && options.length === 0 && <div className={REFS_NOTE_CLASS}>{t("No branch matches; Compare takes the name as typed.")}</div>}
+                {options.map((ref, index) => (
+                  <Autocomplete.Item key={ref.name} value={ref} index={index} title={ref.name} onClick={() => pick(ref)}
+                    className={menuItemClasses("repo-changes-ref [@media(pointer:coarse)]:min-h-[var(--touch-target)]")}
+                    render={(props, state) => <div {...props} aria-selected={state.highlighted} />}>
+                    <GitBranch aria-hidden="true" />
+                    <span className="menu-item-main flex-auto min-w-0 truncate font-mono text-md [@media(pointer:coarse)]:text-xl">{refName(ref.name)}</span>
+                    <span className="menu-item-hint flex-none font-mono text-md [font-variant-numeric:var(--font-numeric)] text-text-dim [@media(pointer:coarse)]:text-lg">{shortHash(ref.oid)}</span>
+                  </Autocomplete.Item>
+                ))}
+                {refsListing?.truncated && <div className={REFS_NOTE_CLASS} role="status">{t("Only the first {count} branches are listed; another can be typed by name.", { count: refsListing.limits.max_refs.toLocaleString(locale) })}</div>}
+              </Autocomplete.List>
+            )}
+          </form>
+        </Autocomplete.Root>
       )}
       {repository !== null && (
         <p className="repo-changes-repo m-0 flex items-center gap-2 py-1 px-2 border-b border-border text-text-dim font-mono text-meta whitespace-nowrap" title={repository.root}>
