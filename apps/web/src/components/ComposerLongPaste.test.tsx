@@ -286,6 +286,28 @@ it.each([true, false])("replaces a selection inside a draft with the keyboard's 
   expect(draft).toContain("@.ovis/paste.txt");
 });
 
+it.each([true, false])("replaces a selection the box clips the keyboard's long text back to, the draft unchanged by it (cancelable: %s)", async (cancelable) => {
+  const uploaded: File[] = [];
+  await page.render(composer(uploaded));
+  const box = page.one<HTMLTextAreaElement>('textarea[aria-label="Message"]');
+  const full = "a".repeat(MAX_COMPOSER_CHARS);
+  await act(async () => { composerDrafts.set(draftKey, full, "replace"); });
+  box.focus();
+  // the last character selected: the box keeps one character of the insertion, the same one, and its value is as it was
+  box.setSelectionRange(full.length - 1, full.length);
+  const long = "a".repeat(1_600);
+  await keyboardPut(box, long, { cancelable });
+  expect(uploaded).toHaveLength(1);
+  expect(await uploaded[0]!.text()).toBe(long);
+  // the selected character went with the selection: the file stands in its place
+  const draft = composerDrafts.read(draftKey).text;
+  expect(draft.slice(0, full.length - 1)).toBe("a".repeat(full.length - 1));
+  expect(draft.charAt(full.length - 1)).not.toBe("a");
+  // nothing left pending: the next edit is the box's own
+  await keyboardPut(box, "b", { cancelable: false });
+  expect(uploaded).toHaveLength(1);
+});
+
 it.each([
   ["a short insertion", "short words from the keyboard", {}],
   ["whitespace only", " ".repeat(2_000), {}],

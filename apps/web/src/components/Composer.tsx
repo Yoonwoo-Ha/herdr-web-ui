@@ -472,12 +472,15 @@ export function Composer({
   /** `history`: the browser's undo or redo that made the edit */
   const syncTextarea = (element: HTMLTextAreaElement, history?: BoxEdit["history"]): void => {
     const { value, selectionStart, selectionEnd } = element;
-    // a textarea reports CRLF and CR as LF: a draft that holds them (a pasted clipboard) is not edited by that
-    if (viewOnly || value === fieldText(boxed(composerDrafts.read(draftKey).text))) return;
+    if (viewOnly) return;
+    const draftField = fieldText(boxed(composerDrafts.read(draftKey).text));
     // the composer still shows while the masked field is not drawn: what was typed or committed there goes nowhere
-    if (secretUp?.()) { element.value = fieldText(boxed(composerDrafts.read(draftKey).text)); return; }
-    // a long text a phone keyboard put in at once goes in as a file, as a paste does (useComposerPaste)
+    if (secretUp?.()) { if (value !== draftField) element.value = draftField; return; }
+    // a long text a phone keyboard put in at once goes in as a file, as a paste does (useComposerPaste): also one the
+    // box clipped back to the very text its selection held, which leaves the value as it was
     if (takeKeyboardInsert(element)) return;
+    // a textarea reports CRLF and CR as LF: a draft that holds them (a pasted clipboard) is not edited by that
+    if (value === draftField) return;
     barePick.current = null;
     syncPlaces(textRef.current);
     // The first actual input adopts the field's line endings. Translate the tracked ranges
