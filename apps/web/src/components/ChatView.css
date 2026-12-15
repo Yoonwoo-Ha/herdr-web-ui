@@ -15,6 +15,7 @@
 .file-viewer-content { --chat-scale: var(--file-scale, 1); }
 
 .chat-view,
+.codex-history-body,
 .file-viewer-content {
   --chat-fs-2xs: calc(var(--fs-2xs) * var(--chat-scale, 1));
   --chat-fs-xs: calc(var(--fs-xs) * var(--chat-scale, 1));

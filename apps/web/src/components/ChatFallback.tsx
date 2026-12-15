@@ -61,7 +61,7 @@ export function ChatFallback({ paneId, agent, visible, messages, scrollback, out
 
 export function CodexHistoryButton({ onClick }: { onClick: () => void }) {
   const t = useT();
-  return <button type="button" className={CHAT_OUTCOME_ACTION_CLS} onClick={onClick}>{t("View Codex history by ID")}</button>;
+  return <button type="button" className={`${CHAT_OUTCOME_ACTION_CLS} self-center`} onClick={onClick}>{t("View Codex history by ID")}</button>;
 }
 
 function UnavailableReason({ agent, reason, onOpenTerminal }: { agent: string; reason: NonNullable<ConversationResponse["unavailable"]>; onOpenTerminal?: (() => void) | undefined }) {

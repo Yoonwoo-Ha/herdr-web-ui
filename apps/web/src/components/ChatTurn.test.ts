@@ -706,4 +706,19 @@ describe("turn changed-files summary and patch stats", () => {
     // a chat opened mid-reply: the blocks already there stay still
     expect(render([text("Working on it.")], { live: true })).not.toContain('data-streaming="true"');
   });
+
+  it("renders non-JSON exec command inputs integrated inside .chat-cmd-shell without double borders", () => {
+    const part: ConversationPart = { kind: "tool", name: "exec", summary: "git status", input: 'text(await tools.exec_command({cmd:"git status"}))', output: "clean" };
+    const memory: ChatRowMemory = { toggles: new Map([["tool:0", true]]), outputs: new Map(), runs: new Map(), dormant: new Map() };
+    const html = render([part], { live: true }, "assistant", {}, memory);
+    expect(html).toContain("chat-cmd-shell");
+    const preMatch = /<pre class="([^"]*)">text\(await tools\.exec_command/.exec(html);
+    expect(preMatch).not.toBeNull();
+    const classes = (preMatch?.[1] ?? "").split(/\s+/);
+    expect(classes).toContain("border-0");
+    expect(classes).toContain("rounded-none");
+    expect(classes).toContain("bg-transparent");
+    expect(classes).not.toContain("border-border");
+    expect(classes).not.toContain("bg-panel");
+  });
 });

@@ -234,15 +234,15 @@ function ToolInputView({ part, integrated = false }: { part: ToolPartType; integ
   if (part.edits?.length) return <div className="chat-diff-cards flex flex-col gap-[var(--space-2)] w-full">{part.edits.map((edit, index) =>
     <EditDiff key={index} path={edit.path} before={edit.before} after={edit.after} />
   )}</div>;
-  if (part.arguments_omitted) return <pre className={CHAT_TOOL_IO_CLS}>{t("Arguments omitted (too large)")}</pre>;
+  if (part.arguments_omitted) return <pre className={chatToolIoCls({ integrated })}>{t("Arguments omitted (too large)")}</pre>;
   const after = isTodoTool(part.name) ? parseTodoAnswer(part.output) ?? todoSnapshot(part) : null;
   if (after !== null && after.length > 0) return <TodoList items={after} />;
   const patch = patchText(part.input);
   if (patch !== null) return <PatchView patch={patch} />;
   let parsed: Record<string, unknown>;
   try { parsed = JSON.parse(part.input) as Record<string, unknown>; }
-  catch { return <pre className={CHAT_TOOL_IO_CLS}>{part.input}</pre>; }
-  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return <pre className={CHAT_TOOL_IO_CLS}>{part.input}</pre>;
+  catch { return <pre className={chatToolIoCls({ integrated })}>{part.input}</pre>; }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return <pre className={chatToolIoCls({ integrated })}>{part.input}</pre>;
   const asked = askedQuestions(part.name, parsed);
   if (asked !== null) return <ol className="chat-ask-questions m-0 pl-[var(--space-5)] text-text wrap-anywhere">{asked.map((question, index) => <li key={index} className="chat-ask-question [&+&]:mt-[var(--space-4)] [&_p]:m-0 [&_p]:whitespace-pre-wrap">
     {question.header !== null && <p className="chat-ask-header text-text-dim text-xs">{question.header}</p>}
@@ -312,7 +312,7 @@ function ToolInputView({ part, integrated = false }: { part: ToolPartType; integ
       if (rows.length > 0) return <ChecklistView rows={rows} />;
     }
   }
-  return <pre className={CHAT_TOOL_IO_CLS}>{part.input}</pre>;
+  return <pre className={chatToolIoCls({ integrated })}>{part.input}</pre>;
 }
 
 const TOOL_OUTPUT_SECTION_CLS =
@@ -412,6 +412,7 @@ export function useUserImages(paneId: string, parts: readonly ConversationPart[]
   // an upload's own copy that is let go is revoked: the turn draws the server's copy from then on
   const uploads = useSyncExternalStore(uploadedImagesChanged, uploadedImagesRevision, uploadedImagesRevision);
   return useMemo(() => {
+    if (paneId === "") return { images: [], inline: null, words: text.trim() !== "" };
     const { images, mentions, words } = userMessageImages(machineId, paneId, parts, text, t);
     // only an upload, which the box showed as its label, becomes a chip: a path the user typed stays as typed
     const chips = mentions.filter((mention) => labelsUpload(machineId, mention.path));
@@ -425,7 +426,7 @@ function ToolImages({ paneId, part }: { paneId: string; part: ToolPartType }) {
   const t = useT();
   const machineId = useMachineId();
   const images = workImages([part]);
-  if (images.length === 0) return null;
+  if (paneId === "" || images.length === 0) return null;
   return <ImageGallery images={images.map((image) => toolGalleryImage(machineId, paneId, image, t))} className="chat-tool-images" />;
 }
 
@@ -490,7 +491,7 @@ function LineImages({ paneId, images, strip = false }: { paneId: string; images:
   const touch = useMediaQuery("(pointer: coarse)");
   const [preview, setPreview] = useState<{ src: string; anchor: HTMLElement } | null>(null);
   const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set());
-  const entries = useMemo(() => images.map((image) => ({ image: toolGalleryImage(machineId, paneId, image, t), tool: toolDisplayName(image.part.name) })), [images, machineId, paneId, t]);
+  const entries = useMemo(() => paneId === "" ? [] : images.map((image) => ({ image: toolGalleryImage(machineId, paneId, image, t), tool: toolDisplayName(image.part.name) })), [images, machineId, paneId, t]);
   const usable = entries.filter((entry) => !failed.has(entry.image.src));
   if (usable.length === 0) return null;
   const gallery = usable.map((entry) => entry.image);

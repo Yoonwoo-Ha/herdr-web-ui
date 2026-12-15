@@ -42,6 +42,25 @@ function questionTitles(args: RecordValue): string[] {
     : [];
 }
 
+function commandSummary(command: unknown): string {
+  const raw = typeof command === "string"
+    ? command
+    : Array.isArray(command)
+      ? command.length >= 3 && /(?:^|\/)(?:ba|z|da|a)?sh$/.test(string(command[0])) && /^-[a-z]*c$/i.test(string(command[1]))
+        ? string(command[2])
+        : command.map(string).filter(Boolean).join(" ")
+      : "";
+  return raw.split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? "";
+}
+
+function execScriptSummary(raw: string): string {
+  const match = /\bexec_command\s*\(\s*\{\s*cmd\s*:\s*(?:"((?:[^"\\]|\\.)+)"|'((?:[^'\\]|\\.)+)'|`((?:[^`\\$]|\$(?!\{)|\\.)+)`)/.exec(raw);
+  const extracted = match?.[1] ?? match?.[2] ?? match?.[3];
+  if (!extracted) return "";
+  const text = extracted.replace(/\\(["'`\\ntr])/g, (_, ch: string) => ch === "n" ? "\n" : ch === "t" ? "\t" : ch === "r" ? "" : ch);
+  return text.split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? "";
+}
+
 export function codexOutputText(value: unknown): string {
   return contentText(value);
 }
@@ -223,6 +242,13 @@ export function createCodexTranscriptParser(state: CodexParseState = { turns: []
       if (entry.type === "event_msg") {
         if (payload.type === "item_completed" && (!state.activeTurnId || !payload.turn_id || payload.turn_id === state.activeTurnId)) {
           const item = record(payload.item);
+          if (item.type === "CommandExecution") {
+            const cmd = commandSummary(item.command);
+            if (cmd) {
+              const pending = [...tools.values()].filter((tool) => tool.name === "exec" && tool.summary === tool.name);
+              if (pending.length === 1) pending[0]!.summary = cmd.slice(0, 120);
+            }
+          }
           const id = string(item.id);
           const skills = codexReadSkills(item);
           if (id && skills.length > 0 && !state.skillEvents?.has(id)) {
@@ -305,7 +331,8 @@ export function createCodexTranscriptParser(state: CodexParseState = { turns: []
         const summary = patch !== null && patchFiles(patch).length > 0 ? patchFiles(patch).join(", ")
           : /^request_user_input/.test(name) && questionTitles(args).length > 0
           ? questionTitles(args).join(" · ")
-          : [args.cmd, args.command, args.file_path, args.path, args.pattern, args.description, args.url].find((v) => typeof v === "string");
+          : [args.cmd, args.command, args.file_path, args.path, args.pattern, args.description, args.url].find((v) => typeof v === "string")
+          ?? (name === "exec" && typeof raw === "string" ? execScriptSummary(raw) || undefined : undefined);
         const part: Extract<ConversationPart, { kind: "tool" }> = {
           kind: "tool", name, summary: (string(summary) || name).slice(0, 120),
           input: Object.keys(args).length ? JSON.stringify(args, null, 2) : string(raw), output: "",

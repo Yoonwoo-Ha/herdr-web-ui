@@ -1,10 +1,14 @@
 import { afterEach, beforeEach, expect, it, mock, spyOn } from "bun:test";
 import { act } from "react";
 import { openPage, type Page } from "../lib/page.fixture.ts";
+import { FileNameLookupContext } from "../lib/fileNameLookup.ts";
+import { OpenFileContext } from "../lib/filePaths.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { MachineContext } from "../lib/machineContext.tsx";
+import { ChatPaneContext } from "./ChatWork.tsx";
 import { CodexHistoryDialog } from "./CodexHistoryDialog.tsx";
 import { ChatView } from "./ChatView.tsx";
+import { MarkdownImageContext } from "./Markdown.tsx";
 
 const id = "01a278a3-ea65-7be3-8747-2b156c372a33";
 const view = (text: string, history = "history", thread = id) => Response.json({
@@ -102,4 +106,78 @@ it("keeps lookup out of watching mode and cancels the request on a pane switch",
   expect(aborted).toBe(true);
   expect(screen()).toBeNull();
   expect(document.body.textContent).not.toContain("Late");
+});
+
+it("renders read-only Codex history with standard Chat UI turns, Markdown and work blocks without hitting live-pane routes", async () => {
+  const requests: string[] = [];
+  const fileChecks: string[] = [];
+  const openedFiles: string[] = [];
+  spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: RequestInfo | URL) => {
+    const url = new URL(address(input), "http://localhost");
+    requests.push(url.pathname);
+    return Response.json({
+      thread_id: id,
+      conversation: {
+        source: "codex-transcript",
+        history_id: "h-rich",
+        cursor: null,
+        turns: [
+          {
+            role: "user",
+            ts: "2026-12-15T10:00:00Z",
+            parts: [{ kind: "text", text: "Check @/repo/.ovis/shot-20261215-100000-abcdef12.png and **fix** it" }],
+          },
+          {
+            role: "assistant",
+            ts: "2026-12-15T10:00:01Z",
+            end_ts: "2026-12-15T10:00:05Z",
+            parts: [
+              { kind: "text", text: "Checking the diff.", phase: "commentary" },
+              {
+                kind: "tool",
+                name: "exec",
+                summary: "git status",
+                input: 'text(await tools.exec_command({cmd:"git status"}))',
+                output: "clean",
+                output_ref: "live-ref",
+                images: [{ media_type: "image/png", ref: "codex-tool:1:0" }],
+              },
+              { kind: "text", text: "Done with **Markdown** and `code`.", phase: "final_answer" },
+            ],
+          },
+        ],
+      },
+    });
+  }, { preconnect: globalThis.fetch.preconnect }));
+
+  await page.render(
+    <SettingsProvider>
+      <MachineContext.Provider value="local">
+        <MarkdownImageContext.Provider value={() => ({ kind: "failed", reason: "must not resolve" }) as never}>
+          <FileNameLookupContext.Provider value={{ known: () => undefined, ask: async (name) => { fileChecks.push(name); return true; } }}>
+            <OpenFileContext.Provider value={(path) => openedFiles.push(path)}>
+              <ChatPaneContext.Provider value="live-pane">
+                <CodexHistoryDialog paneId="live-pane" onClose={() => {}} />
+              </ChatPaneContext.Provider>
+            </OpenFileContext.Provider>
+          </FileNameLookupContext.Provider>
+        </MarkdownImageContext.Provider>
+      </MachineContext.Provider>
+    </SettingsProvider>,
+  );
+
+  await page.type(field(), id);
+  await click("View messages");
+
+  const dialog = screen();
+  expect(dialog.querySelector('.chat-transcript[data-conversation-source="codex-transcript"]')).not.toBeNull();
+  expect(dialog.querySelector(".chat-turn-user .chat-bubble")).not.toBeNull();
+  expect(dialog.querySelector(".chat-turn-agent .chat-agent-head .agent-mark")).not.toBeNull();
+  expect(dialog.querySelector(".chat-turn-agent .markdown strong")?.textContent).toBe("Markdown");
+  expect(dialog.querySelector(".chat-turn-agent .markdown code")?.textContent).toBe("code");
+  expect(dialog.querySelector(".chat-turn-agent .work-block")).not.toBeNull();
+  expect(dialog.querySelector("img")).toBeNull();
+  expect(requests).toEqual(["/api/sessions/history"]);
+  expect(fileChecks).toEqual([]);
+  expect(openedFiles).toEqual([]);
 });
