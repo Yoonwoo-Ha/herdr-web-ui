@@ -55,6 +55,7 @@ import {
   type DraftRefusal,
   draftSendNote,
   editBetween,
+  fieldText,
   MAX_COMPOSER_CHARS,
   namesHiddenCommand,
   type PlacedMention,
@@ -131,7 +132,6 @@ function draftOffset(text: string, offset: number): number {
   return offset;
 }
 
-const fieldText = (draft: string): string => draft.replace(/\r\n?/g, "\n");
 
 function readSlashUsage(): Record<string, number> {
   try {
@@ -476,6 +476,8 @@ export function Composer({
     if (viewOnly || value === fieldText(boxed(composerDrafts.read(draftKey).text))) return;
     // the composer still shows while the masked field is not drawn: what was typed or committed there goes nowhere
     if (secretUp?.()) { element.value = fieldText(boxed(composerDrafts.read(draftKey).text)); return; }
+    // a long text a phone keyboard put in at once goes in as a file, as a paste does (useComposerPaste)
+    if (takeKeyboardInsert(element)) return;
     barePick.current = null;
     syncPlaces(textRef.current);
     // The first actual input adopts the field's line endings. Translate the tracked ranges
@@ -828,10 +830,17 @@ export function Composer({
     [acceptSuggestion, agentStatus, carried.length, choices, connected, holdShortcutEnabled, menuDismissed, menuOpen, mobile, offered, onAbort, selectCompletion, selectedIndex, send, sendBeside, setTextAndCaret, enterSends, trigger, waitingAnswer],
   );
 
-  const { pasteAttachmentAsText, onPaste } = useComposerPaste({
+  const { pasteAttachmentAsText, onPaste, onBeforeInput, takeKeyboardInsert } = useComposerPaste({
     textRef, textareaRef, composingRef, compositionStart, places, placed, pastedTexts, pasteCutNote, syncPlaces, removeAttachment,
     uploadImages, placeHere, readSelection, drafted, setTextAndCaret, setNote, attachLongPaste: settings.composerAttachLongPaste, viewOnly, secretUp,
   });
+  // React's onBeforeInput is not the native event: its inputType tells a keyboard's insertion from a paste or a composition
+  useEffect(() => {
+    const box = textareaRef.current;
+    if (!box) return;
+    box.addEventListener("beforeinput", onBeforeInput);
+    return () => box.removeEventListener("beforeinput", onBeforeInput);
+  }, [onBeforeInput]);
 
   const onDrop = useCallback(
     (event: DragEvent<HTMLDivElement>) => {

@@ -562,3 +562,6 @@ export function contextLeftPercent(context: { used: number; window: number | nul
   if (context.window === null || context.window <= 0) return null;
   return Math.max(0, Math.min(100, Math.round((1 - context.used / context.window) * 100)));
 }
+
+/** The text a textarea holds for `draft`: it reports CRLF and CR as LF. */
+export const fieldText = (draft: string): string => draft.replace(/\r\n?/g, "\n");
