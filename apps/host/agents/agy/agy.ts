@@ -47,8 +47,30 @@ export function agyDatabasePath(path: string): string {
 
 /** `read` on Antigravity's conversation database (sqlite-snapshot.ts), whose every refusal is AgyUnavailable. */
 function readAgyDatabase<T>(dbPath: string, read: (db: Database) => T, cache: SnapshotCache<T> | null, beforeOpen?: () => void, copy?: "always"): T {
-  try { return readSqliteSnapshot(dbPath, read, cache, CATALOG_BYTES, beforeOpen, copy); } catch { throw new AgyUnavailable(); }
+  // While a background command runs, Agy rewrites its step several times a second, and a copy that met a write is
+  // refused. A copy takes far less than the gap between writes, so the next one usually lands in a gap: a copy refused
+  // while the same files were written in place is taken again, a few times (on a file thread, file-tasks.ts, so nothing
+  // waits on it). A refusal of files that did not change (too large, not a database) or were replaced by others
+  // (another inode, one gone or new) stands at once.
+  const stamp = (): { files: string; content: string } => {
+    const stats = [dbPath, `${dbPath}-wal`].map((file) => statSync(file, { throwIfNoEntry: false }));
+    return {
+      files: stats.map((stat) => stat === undefined ? "-" : `${stat.dev}:${stat.ino}`).join("|"),
+      content: stats.map((stat) => stat === undefined ? "-" : `${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`).join("|"),
+    };
+  };
+  for (let tries = 1; ; tries++) {
+    let before: { files: string; content: string };
+    try { before = stamp(); } catch { throw new AgyUnavailable(); }
+    try { return readSqliteSnapshot(dbPath, read, cache, CATALOG_BYTES, beforeOpen, copy); }
+    catch {
+      let rewritten = false;
+      try { const after = stamp(); rewritten = after.files === before.files && after.content !== before.content; } catch {}
+      if (!rewritten || tries >= AGY_SNAPSHOT_TRIES) throw new AgyUnavailable();
+    }
+  }
 }
+const AGY_SNAPSHOT_TRIES = 4;
 
 /**
  * A reply stopped by the person (Esc, Ctrl+C or Stop) stays only in the database, with this status and no ledger line
@@ -183,7 +205,26 @@ function stepModel(value: Record<string, unknown>): StepModel | undefined {
 
 const readLedger = promisify(readFd);
 
+/** A ledger that changed while agyScanOnce checked the prefix it had read: the check proves nothing, and is taken again. */
+class LedgerMoved extends Error {}
+const AGY_SCAN_TRIES = 4;
+
+/**
+ * agyScanOnce, taken again when the ledger changed while the prefix it had read was checked: while a turn runs Agy
+ * appends a step several times a second, and the next check usually lands in a gap. Each try reads the file afresh;
+ * one that sees the prefix rewritten starts the index over. Still changing after AGY_SCAN_TRIES: a read pending.
+ */
 async function agyScan(path: string, fd: number): Promise<Index> {
+  for (let tries = 1; ; tries++) {
+    try { return await agyScanOnce(path, fd); }
+    catch (error) {
+      if (!(error instanceof LedgerMoved)) throw error;
+      if (tries >= AGY_SCAN_TRIES) throw new ConversationReadPending();
+    }
+  }
+}
+
+async function agyScanOnce(path: string, fd: number): Promise<Index> {
   const stat = fstatSync(fd);
   const identity = `${stat.dev}:${stat.ino}`;
   const changed = `${stat.mtimeMs}:${stat.ctimeMs}`;
@@ -201,7 +242,8 @@ async function agyScan(path: string, fd: number): Promise<Index> {
       at += bytesRead;
     }
     const verified = fstatSync(fd);
-    if (verified.size !== stat.size || verified.mtimeMs !== stat.mtimeMs || verified.ctimeMs !== stat.ctimeMs) throw new ConversationReadPending();
+    // any write during the check (an append, or the prefix rewritten, grown or not) leaves its hash unproven
+    if (verified.size !== stat.size || verified.mtimeMs !== stat.mtimeMs || verified.ctimeMs !== stat.ctimeMs) throw new LedgerMoved();
     if (prefix.digest("hex") !== index.prefix.copy().digest("hex")) index = undefined;
   }
   if (!index || index.identity !== identity || stat.size < index.size || (stat.size === index.size && changed !== index.changed)) {
