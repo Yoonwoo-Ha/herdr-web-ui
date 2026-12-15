@@ -7,6 +7,8 @@ const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const CREATED = new RegExp(`^Created the following subagent:\\s*\\{[\\s\\S]*?"conversationId"\\s*:\\s*"(${UUID})"`, "i");
 const SUBAGENT = new RegExp(`^Subagent (${UUID}) (has gone idle\\b|(?:was |has been )?(killed|terminated|cancelled|canceled|failed|errored)\\b)`, "i");
 const SYSTEM_MESSAGE_PREAMBLE = /^The following is a <SYSTEM_MESSAGE> not actually sent by the user\. It is provided by the system as important information to pay attention to\.\s*(?=<SYSTEM_MESSAGE>)/;
+// Agy (1.5.x) writes this once its restarted server takes the next turn: whatever the last one ran stopped with it.
+const RESTARTED = "[Notice] All your subagents and background tasks have been stopped due to server restart.";
 const UNIT_MS: Record<string, number> = { h: 3_600_000, m: 60_000, s: 1000 };
 const TIMER_LIMIT_MS = 24 * 3_600_000;
 
@@ -49,13 +51,19 @@ function rememberDispatch(state: AgyTaskState, entry: Row, at: number): void {
 
 type Notice = { id: string; status: OmoTaskResult["status"]; body: string | null };
 
-function notice(content: string): Notice | null {
+/** A system message's sender and what it says: only its first [Message] header is metadata. */
+function message(content: string): { sender: string; text: string } | null {
   const message = content.replace(SYSTEM_MESSAGE_PREAMBLE, "");
-  // Only the first [Message] header is metadata. Everything following content= belongs to that sender.
+  // Everything following content= belongs to that sender.
   const header = /^(?:<SYSTEM_MESSAGE>\s*)?\[Message\][ \t]+(?:timestamp=\S+[ \t]+)?sender=(\S+)[ \t]+(?:priority=\S+[ \t]+)?content=/.exec(message);
   if (!header) return null;
-  const sender = header[1] ?? "";
-  const text = message.slice(header[0].length).replace(/\r?\n<\/SYSTEM_MESSAGE>\s*$/, "");
+  return { sender: header[1] ?? "", text: message.slice(header[0].length).replace(/\r?\n<\/SYSTEM_MESSAGE>\s*$/, "") };
+}
+
+function notice(content: string): Notice | null {
+  const told = message(content);
+  if (!told) return null;
+  const { sender, text } = told;
   if (/^[\w-]+\/task-\d+$/.test(sender)) {
     const prefix = `Task id "${sender}" finished with result:`;
     // A timer's wakeup from its task id ends it too, but carries no command result card.
@@ -77,11 +85,33 @@ function finish(state: AgyTaskState, id: string, status: OmoTaskResult["status"]
   if (rec) { rec.status = status; rec.endedAt = at; }
 }
 
+/**
+ * Agy's restart notice: what still runs before it is lost, as a dead host's tasks are (agyTasks). That takes in a timer
+ * past its due time too: its wakeup is what tells it fired, and without one the old server may have stopped before it,
+ * whenever it went down between the due time and the notice. What ended before the notice keeps its end; what starts
+ * after it is the new server's, even read before a notice that comes late, so no task ends before it began.
+ */
+function restarted(state: AgyTaskState, at: number): void {
+  for (const rec of state.agyHistory?.values() ?? []) {
+    if (rec.status !== "running" || rec.startedAt > at) continue;
+    state.tasks.delete(rec.id);
+    rec.status = "lost";
+    rec.endedAt = at;
+  }
+}
+
 /** Both the incremental task poll and the visible chat ledger read the same confirmed transitions. */
 export function readAgyTask(state: AgyTaskState, entry: Row): OmoTaskResult | null {
   const content = typeof entry.content === "string" ? entry.content : "";
   const at = Date.parse(String(entry.created_at));
   if (entry.type === "SYSTEM_MESSAGE" && entry.status === "DONE") {
+    if (entry.source === "SYSTEM" && Number.isFinite(at)) {
+      const told = message(content);
+      if (told?.sender === "system" && told.text.startsWith(RESTARTED)) {
+        restarted(state, at);
+        return null;
+      }
+    }
     const result = notice(content);
     if (!result) return null;
     const { id, status, body } = result;
