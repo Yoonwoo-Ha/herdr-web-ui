@@ -197,6 +197,19 @@ async function bottomViewport(paneId: string): Promise<string> {
   return after?.offset_from_bottom === 0 && after.max_offset_from_bottom === before.max_offset_from_bottom ? text : "";
 }
 
+/**
+ * The screen an Agy with no conversation found is judged on (agyFreshSession), chosen as its stop is (agyStopScreen): the
+ * bottom viewport, else, on herdr-core where the pane tells no scroll, its live screen. Read through bottomViewport
+ * alone, a herdr-core pane never showed an Agy's unused start screen, and Chat said no conversation was found.
+ */
+async function agyStartScreen(paneId: string): Promise<string> {
+  const viewport = await bottomViewport(paneId);
+  const onCore = capabilities().attach === "hc";
+  const from = agyStopScreen(viewport, onCore, viewport === "" && onCore ? await paneScrollInfo(paneId).catch(() => undefined) : undefined);
+  if (from === "viewport") return viewport;
+  return from === "live" ? paneRead({ paneId, source: "detection", format: "text", timeoutMs: 2_000 }).then((read) => read.text, () => "") : "";
+}
+
 class PiBranchMoved extends ConversationReadPending {}
 
 /** Read-only, same-user files only. The notes hc typed into the pane read as notices (withHcNotes). */
@@ -285,7 +298,7 @@ async function readPaneConversation(paneId: string, codexHome?: string, page: Co
       }
       if (pane.agent === "agy" && error.message === "no_session_path" && page.before === undefined && page.since === undefined && page.from === undefined && pane.agent_status !== "working" && pane.agent_status !== "blocked") {
         // the model comes from the frame proven to be the unused start screen, not a later read
-        const text = await bottomViewport(paneId);
+        const text = await agyStartScreen(paneId);
         const fresh = await agyFreshSession(pane, text);
         if (fresh !== null) return await notBegun("agy-transcript", fresh, startScreenMetadata("agy-transcript", text));
       }
