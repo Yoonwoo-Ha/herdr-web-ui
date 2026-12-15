@@ -243,6 +243,7 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     // an Agy rest its screen told, its tasks not counted yet, alerts as working until they are (agyAlertHeld)
     const held = agyAlertHeld(paneId);
     if (held) agyAlertsHeld.add(paneId); else agyAlertsHeld.delete(paneId);
+    if (!held && agyTurnAlertedEarly(paneId, status)) return;
     const reported = displayStatus(paneId, held ? alertStatus(status, true) : status);
     push.onStatus(paneId, cards.status(paneId, reported), "local", reported).catch(logPushError);
   };
@@ -364,21 +365,43 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
    * the turn can run while it is not counted yet (the session's lookup under way), and an alert of work finished cannot
    * be taken back. So while the count is not read, the alert takes the rest for working; once it is read,
    * BackgroundWait holds the alert as long as a task runs (WAIT_LIMIT_MS at most), and with none the rest is alerted
-   * then, once. A lookup that failed, or a count unread for AGY_COUNT_WAIT_MS, holds it no longer, so it is never lost.
+   * then, once. A count unread for AGY_COUNT_WAIT_MS, its lookup under way, not made or failed, holds it no longer, so
+   * it is never lost; that done may come early, as a task nothing has counted may still run.
    */
   const AGY_COUNT_WAIT_MS = 60_000;
   const agyAlertsHeld = lifetime.set<string>();
   function agyAlertHeld(paneId: string): boolean {
     const since = agyAtRest.get(paneId);
-    return since !== undefined && agentNow.get(paneId) === "agy" && taskAgents.countRead(paneId, "agy") === false
+    return since !== undefined && agentNow.get(paneId) === "agy" && taskAgents.countRead(paneId, "agy") !== true
       && (options.statusNow ?? Date.now)() - since < AGY_COUNT_WAIT_MS;
+  }
+  /**
+   * An Agy turn alerted done before its count was read (AGY_COUNT_WAIT_MS ran out), and since when. A task the count
+   * finds after that still belongs to the turn already alerted: its wait (working) and its end (done) are not alerted
+   * again, nor a turn Agy goes on with on its notice, until a turn of its own begins. That is a prompt the person typed
+   * after it (the count's promptAt, Agy's USER_INPUT), a question (blocked), or another agent. Until the count is read
+   * (`read`) nothing tells such a turn from the one alerted, and every alert goes out as before.
+   */
+  const agyEarlyDone = lifetime.map<string, { at: number; read: boolean }>();
+  function agyTurnAlertedEarly(paneId: string, status: AgentStatus): boolean {
+    const early = agyEarlyDone.get(paneId);
+    if (early === undefined) return false;
+    const promptAt = waits.promptAt(paneId);
+    if (status === "blocked" || agentNow.get(paneId) !== "agy" || (promptAt !== null && promptAt > early.at)) {
+      agyEarlyDone.delete(paneId);
+      return false;
+    }
+    return early.read;
   }
   /** a held Agy alert whose count is read now, or that waited long enough: its rest is alerted (alert() lets it go) */
   function agyAlertReleased(paneId: string): void {
     if (!agyAlertsHeld.has(paneId) || agyAlertHeld(paneId)) return;
     const status = completions.current(paneId);
     if (status === undefined) { agyAlertsHeld.delete(paneId); return; }
-    alert(paneId, alertStatus(status, waitingOn(paneId)));
+    const told = alertStatus(status, waitingOn(paneId));
+    const early = taskAgents.countRead(paneId, "agy") !== true && told !== "working" && told !== "blocked";
+    alert(paneId, told);
+    if (early) agyEarlyDone.set(paneId, { at: (options.statusNow ?? Date.now)(), read: false });
   }
   function forgetAgyLook(paneId: string): void {
     const look = agyLooks.get(paneId);
@@ -492,6 +515,8 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
       if (agentNow.get(paneId) !== agent || omo.runs(paneId)) return;
       if (holdsTaskTurn(agent)) {
         if (!baseline) waits.restedUnseen(paneId, count.turnRunning, count.promptAt);
+        const early = agyEarlyDone.get(paneId);
+        if (early !== undefined) early.read = true;
         claudeAgentsChanged(paneId, count.running, count.turnRunning, count.promptAt, false, null, false, count.capped);
         // a status under way tells its own alert (reportStatus)
         if (paneId !== settling) agyAlertReleased(paneId);
@@ -1318,6 +1343,7 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     forgetPaneTranscriptState(paneId);
     bridgeAgents.forget(paneId);
     forgetAgyLook(paneId);
+    agyEarlyDone.delete(paneId);
   }
   let holderLostAt = -Infinity;
     // the queue's gate, which the collector's handlers ask through: its calls stay with the hub, as the queue is its own

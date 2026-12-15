@@ -381,4 +381,77 @@ describe("the done alert of an Agy back at its prompt, apart from what its sideb
       expect(dones(replaced.h)).toBe(0);
     } finally { replaced.restore(); }
   });
+
+  it("holds the alert a minute after a lookup the snapshot refresh saw fail, as it does one not read yet", async () => {
+    jest.useFakeTimers();
+    const lookup = spyOn(taskSession, "resolveAgentTasks").mockResolvedValue(null);
+    const h = hub();
+    const reads = spyOn(herdr, "paneRead").mockImplementation(async () => ({ text: atRest }) as never);
+    try {
+      h.herdrSays(pane("working"));
+      handlers.onStatus("w1:p1", "working", "agy");
+      await settle(h);
+      await h.status.taskAgents.refresh([pane("working") as never]);
+      expect(h.status.taskAgents.countRead("w1:p1", "agy")).toBeNull();
+      await later(h, 1_000);
+      expect(dones(h)).toBe(0);
+      await later(h, 60_000);
+      expect(dones(h)).toBe(1);
+    } finally { reads.mockRestore(); lookup.mockRestore(); setSystemTime(); jest.useRealTimers(); }
+  });
+
+  it("alerts a turn done once though its count, read after the minute, finds a task: its wait, its end and Agy going on alert nothing more, until the person's next prompt", async () => {
+    const agy = ledger();
+    agy.prompt();
+    agy.started("s1/task-1");
+    const rest = await restedWithLookup(agy.path);
+    const { h } = rest;
+    try {
+      await later(h, 61_000);
+      expect(dones(h)).toBe(1);
+      const alerted = h.alerts.length;
+      // the count read late finds the task running, then it ends: no working, no second done
+      rest.lookup.answer();
+      await settle(h);
+      expect(h.last().bg).toBe(true);
+      agy.finished("s1/task-1");
+      h.status.taskAgents.poll("w1:p1");
+      await later(h, 61_000);
+      // Agy goes on with the task's notice and comes back to its prompt: the same turn of the person's
+      rest.setScreen(atWork);
+      jest.advanceTimersByTime(2_000);
+      await settle(h);
+      rest.setScreen(atRest);
+      jest.advanceTimersByTime(2_000);
+      await settle(h);
+      expect(h.alerts.slice(alerted)).toEqual([]);
+      // the person's next prompt is a turn of its own: alerted at work, and done once at rest
+      await later(h, 1_000);
+      agy.prompt();
+      rest.setScreen(atWork);
+      jest.advanceTimersByTime(2_000);
+      await settle(h);
+      rest.setScreen(atRest);
+      jest.advanceTimersByTime(2_000);
+      await settle(h);
+      expect(h.alerts.slice(alerted)).toEqual(["working", "done"]);
+    } finally { rest.restore(); }
+  });
+
+  it("alerts a question Agy asks after a turn alerted early", async () => {
+    const agy = ledger();
+    agy.prompt();
+    agy.started("s1/task-1");
+    const rest = await restedWithLookup(agy.path);
+    const { h } = rest;
+    try {
+      await later(h, 61_000);
+      rest.lookup.answer();
+      await settle(h);
+      const alerted = h.alerts.length;
+      handlers.onStatus("w1:p1", "blocked", "agy");
+      await settle(h);
+      expect(h.alerts.slice(alerted)).toContain("blocked");
+    } finally { rest.restore(); }
+  });
 });
