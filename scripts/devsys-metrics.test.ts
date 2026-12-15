@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-  apiRange, attempts, Budget, classifyRunner, dayShards, dequeueReasons, failuresByJob, fastChecksByRunner, gap, greenToMerged, inWindow, jobDurations,
+  apiRange, attempts, browserMatrixStats, Budget, classifyRunner, dayShards, dequeueReasons, failuresByJob, fastChecksByRunner, gap, greenToMerged, inWindow, jobDurations,
   mergeStats, options, percentile, renderMarkdown, runDurationStats, sampleEvenly, searchNodes, stableStringify, waitStats, windowOf,
   type Job, type PullRequest, type Report, type Run, type Window,
 } from "./devsys-metrics.ts";
@@ -11,11 +11,15 @@ const SELF = { runner_name: "vm-pen-cc-01", labels: ["self-hosted", "ovis-vm"] }
 const HOSTED = { runner_name: "GitHub Actions 3", labels: ["ubuntu-24.04"] };
 
 function run(p: Partial<Run>): Run {
-  return { id: 1, event: "merge_group", status: "completed", conclusion: "success", created_at: at(0), run_started_at: at(0), updated_at: at(20), head_sha: "a", ...p };
+  return { id: 1, run_attempt: 1, event: "merge_group", status: "completed", conclusion: "success", created_at: at(0), run_started_at: at(0), updated_at: at(20), head_sha: "a", ...p };
 }
 
 function job(p: Partial<Job>): Job {
-  return { name: "Fast checks", status: "completed", conclusion: "success", created_at: at(0), started_at: at(1), completed_at: at(11), ...SELF, ...p };
+  return { name: "Fast checks", run_attempt: 1, status: "completed", conclusion: "success", created_at: at(0), started_at: at(1), completed_at: at(11), ...SELF, ...p };
+}
+
+function shard(part: string, p: Partial<Job> = {}): Job {
+  return job({ name: `Browser regression (other scripts ${part})`, steps: [{ name: "Browser regression (parallel)", conclusion: "success" }], ...p });
 }
 
 function pr(p: Partial<PullRequest>): PullRequest {
@@ -171,6 +175,56 @@ test("Fast checks time is split by runner kind, from successful Fast checks jobs
   });
 });
 
+describe("browser matrices", () => {
+  const two = [shard("1/2"), shard("2/2")];
+  const staggered = [
+    shard("1/2", { created_at: at(5), started_at: at(8), completed_at: at(15) }),
+    shard("2/2", { created_at: at(2), started_at: at(10), completed_at: at(12) }),
+    job({ name: "Browser regression (ui-regression)", completed_at: at(40) }),
+  ];
+  test("each run contributes one sum, elapsed time and last finisher's wait per event and shard count", () => {
+    const groups = browserMatrixStats([
+      { run: run({ event: "pull_request" }), items: two, total: 2 },
+      { run: run({ id: 2 }), items: staggered, total: 3 },
+      { run: run({ id: 3 }), items: [shard("3/3"), shard("1/3"), shard("2/3")], total: 3 },
+      { run: run({ id: 4 }), items: two, total: 2 },
+    ]);
+    expect(groups.map((g) => [g.event, g.shards, g.runner.n, g.runner.p50_min])).toEqual([
+      ["merge_group", 2, 2, 9], ["merge_group", 3, 1, 30], ["pull_request", 2, 1, 20],
+    ]);
+    expect(groups[0]).toMatchObject({
+      runner: { n: 2, p50_min: 9, p90_min: 20 },
+      wall: { n: 2, p50_min: 11, p90_min: 13 },
+      last_job_wait: { n: 2, p50_min: 1, p90_min: 3 },
+    });
+  });
+  test("splits nine shards by the number GitHub hosted and omits unknown runner mixes", () => {
+    const nine = (hosted: number) => Array.from({ length: 9 }, (_, i) => shard(`${i + 1}/9`, i < hosted ? HOSTED : SELF));
+    const groups = browserMatrixStats([
+      { run: run({}), items: nine(4), total: 9 },
+      { run: run({ id: 2 }), items: nine(0), total: 9 },
+      { run: run({ id: 3 }), items: [...nine(0).slice(0, 8), shard("9/9", { runner_name: null, labels: [] })], total: 9 },
+    ]);
+    expect(groups.map((g) => [g.shards, g.hosted_shards, g.runner.n])).toEqual([[9, 0, 1], [9, 4, 1]]);
+  });
+  test("a missing, repeated, mismatched, skipped or failed shard drops the whole matrix", () => {
+    for (const items of [
+      [], [shard("1/2")], [shard("1/2"), shard("1/2")], [shard("1/2"), shard("2/3")],
+      [shard("1/2"), shard("2/2", { conclusion: "failure" })],
+      [shard("1/2"), shard("2/2", { steps: [{ name: "Browser regression (parallel)", conclusion: "skipped" }] })],
+      [shard("1/2"), shard("2/2", { completed_at: null })],
+      [shard("1/2"), shard("2/2", { created_at: at(4) })],
+    ]) expect(browserMatrixStats([{ run: run({}), items, total: items.length }])).toEqual([]);
+  });
+  test("skips reruns, mixed attempts and short reads even with a complete set of names", () => {
+    expect(browserMatrixStats([
+      { run: run({ run_attempt: 2 }), items: two, total: 2 },
+      { run: run({ id: 2 }), items: [shard("1/2"), shard("2/2", { run_attempt: 2 })], total: 2 },
+      { run: run({ id: 3 }), items: two, total: 3 },
+    ])).toEqual([]);
+  });
+});
+
 test("even sampling spreads over the list and flags truncation", () => {
   const items = Array.from({ length: 10 }, (_, i) => i);
   expect(sampleEvenly(items, 5)).toEqual({ sample: [0, 2, 4, 6, 8], truncated: true });
@@ -297,11 +351,13 @@ describe("markdown", () => {
     expect(head).toContain("- closed pull requests: read 1000 of 1067");
     expect(JSON.parse(md.slice(md.indexOf("```json") + 8, md.lastIndexOf("```"))).throughput.incomplete).toEqual(["closed pull requests: read 1000 of 1067"]);
   });
-  test("escapes a pipe in a job name and lists failures most first", () => {
+  test("includes browser matrix timings, escapes job names and lists failures most first", () => {
     const md = renderMarkdown({ ...report, throughput: null, ci: {
       merge_queue_run: empty, pull_request_run: empty, jobs: { "a|b": { n: 1, p50_min: 1, p90_min: 1 } }, waits: waitStats([]),
+      browser_other: browserMatrixStats([{ run: run({}), items: [shard("1/2", HOSTED), shard("2/2")], total: 2 }]),
       failures: { Lint: 1, "Fast checks": 3 }, fast_checks: fastChecksByRunner([]), runs_in_window: 0, sampled_runs: 0, truncated: false, jobs_read: 0, incomplete: [],
     } });
+    expect(md).toContain("| merge_group | 2 | 1 | 1 | 20 / 20 | 11 / 11 | 1 / 1 |");
     expect(md).toContain("| a\\|b | 1 | 1 | 1 |");
     expect(md.indexOf("| Fast checks | 3 |")).toBeLessThan(md.indexOf("| Lint | 1 |"));
     expect(md.indexOf("| Lint | 1 |")).toBeGreaterThan(-1);

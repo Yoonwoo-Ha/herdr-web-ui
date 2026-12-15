@@ -55,6 +55,7 @@ jobs:
       draft: ${{ steps.filter.outputs.draft }}
       server: ${{ steps.filter.outputs.server }}
       linux: ${{ steps.route.outputs.linux }}
+      hosted_shards: ${{ steps.route.outputs.hosted_shards }}
       fast: ${{ steps.route.outputs.fast }}
       integration: ${{ steps.route.outputs.integration }}
       windows: ${{ steps.route.outputs.windows }}
@@ -122,8 +123,6 @@ jobs:
           # the last self-hosted tier before GitHub-hosted (the maintainer PC's own label) for the browser jobs CI_VM_FIRST
           # cannot place and herdr-core live contract (scripts/ci-runner-route.sh); unset keeps them hosted; ci.yml's own runs only
           OVERFLOW_LABELS: ${{ github.workflow == 'CI' && vars.CI_OVERFLOW_SELF_HOSTED_LABELS || '' }}
-          # the Linux runners' common label: what the preferred runners cannot take waits for any of them, never hosted
-          # (scripts/ci-runner-route.sh); ci.yml's own runs only
           LINUX_COMMON_LABELS: ${{ github.workflow == 'CI' && vars.CI_LINUX_COMMON_LABELS || '' }}
           # the CI-only VMs' labels for Hook kill tests while one is free (scripts/ci-runner-route.sh); unset keeps it
           # GitHub-hosted; ci.yml's own runs only
@@ -830,7 +829,7 @@ jobs:
     name: Browser regression (other scripts${{ strategy.job-total > 1 && format(' {0}/{1}', matrix.shard, strategy.job-total) || '' }})
     needs: changes
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.browser != 'false'
-    runs-on: ${{ inputs.hosted_only && 'ubuntu-24.04' || fromJSON(needs.changes.outputs.linux) }}
+    runs-on: ${{ inputs.hosted_only && 'ubuntu-24.04' || contains(fromJSON(needs.changes.outputs.hosted_shards || '[]'), matrix.shard) && 'ubuntu-24.04' || fromJSON(needs.changes.outputs.linux) }}
     strategy:
       fail-fast: false
       matrix:

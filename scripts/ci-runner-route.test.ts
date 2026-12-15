@@ -4,6 +4,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { evaluateValue } from "./workflow-expression.ts";
 
 const script = fileURLToPath(new URL("./ci-runner-route.sh", import.meta.url));
 const labels = '["self-hosted","linux","x64","herdr-ci"]';
@@ -515,7 +516,7 @@ describe.skipIf(process.platform === "win32")("CI runner route", () => {
       expect(route(lateEnv).stderr).toContain("herdr-core live contract: self-hosted [\"self-hosted\",\"ovis-vm-ci\"] (CI_VM_FIRST, 8 VM runners free after this run's browser jobs, 3 CI-only and 0 shared, for its 3 jobs)");
     });
 
-    it("sends what the preferred runners cannot take to CI_LINUX_COMMON_LABELS, never GitHub-hosted", () => {
+    it("keeps the common route when a job has waited on a different pool", () => {
       const linuxLabels = ["self-hosted", "ovis-linux"];
       const common = { ...first, VM_CI_LABELS: JSON.stringify(ciLabels), LINUX_COMMON_LABELS: JSON.stringify(linuxLabels) };
       // two shared and no CI-only free, a pool job waiting 300 s: the browser jobs, the live contract and the pool's jobs
@@ -1331,7 +1332,7 @@ describe.skipIf(process.platform === "win32")("CI runner route", () => {
   });
 
   describe("Browser regression (other scripts)'s parts", () => {
-    type CiJob = { "runs-on"?: unknown; strategy?: { matrix?: { shard?: string } } };
+    type CiJob = { "runs-on"?: string; outputs?: Record<string, string>; strategy?: { matrix?: { shard?: string } } };
     const ci = Bun.YAML.parse(readFileSync(fileURLToPath(new URL("../.github/workflows/ci.yml", import.meta.url)), "utf8")) as { jobs: Record<string, CiJob> };
     const shard = ci.jobs["browser-other"]!.strategy!.matrix!.shard!;
     const branches = [...shard.matchAll(/contains\(needs\.changes\.outputs\.linux, '([^']+)'\) && '(\[[\d,]*\])'/g)].map((match) => ({ label: match[1]!, parts: match[2]! }));
@@ -1344,6 +1345,59 @@ describe.skipIf(process.platform === "win32")("CI runner route", () => {
 
     it("reads the whole matrix expression", () => {
       expect(`\${{ fromJSON(${branches.map(({ label, parts }) => `contains(needs.changes.outputs.linux, '${label}') && '${parts}' || `).join("")}'${otherwise}') }}`).toBe(shard);
+    });
+
+    const common = ["self-hosted", "ovis-linux"];
+    const sameRepo = { EVENT_NAME: "pull_request", HEAD_REPO: repo, LINUX_COMMON_LABELS: JSON.stringify(common) };
+    const ubuntu = "ubuntu-24.04";
+    const split = (env: Record<string, string>) => {
+      const result = route(env);
+      expect(result.status, result.stderr).toBe(0);
+      const routeOutputs = Object.fromEntries(result.stdout.trim().split("\n").map((s) => s.split("=")));
+      const values = Object.fromEntries(Object.entries(ci.jobs["changes"]!.outputs!).map(([key, expression]) =>
+        [key, evaluateValue(expression, { steps: { route: { outputs: routeOutputs } } })]));
+      const runner = (job: string, part = 1) => evaluateValue(ci.jobs[job]!["runs-on"]!, {
+        inputs: { hosted_only: env["HOSTED_ONLY"] === "true" }, needs: { changes: { outputs: values } }, matrix: { shard: part },
+      });
+      return {
+        fast: runner("fast"), integration: runner("integration"), main: runner("browser-main"),
+        browser: (evaluateValue(shard, { needs: { changes: { outputs: values } } }) as number[]).map((part) => runner("browser-other", part)),
+      };
+    };
+
+    it("moves Fast checks and four of nine browser parts when eight shared jobs have waited two minutes", () => {
+      const busy = actions({ in_progress: { 1: waiting(4, 180, common) }, queued: { 2: waiting(4, 180, ["OVIS-LINUX", "SELF-HOSTED"]) } });
+      for (const event of [sameRepo, { ...sameRepo, EVENT_NAME: "merge_group", QUEUE_SELF_HOSTED: "true" }]) {
+        expect(split({ ...event, FAKE_GH: busy })).toEqual({
+          fast: ubuntu, integration: common, main: common, browser: [...Array(4).fill(ubuntu), ...Array(5).fill(common)],
+        });
+      }
+    });
+
+    it("leaves short queues, stale jobs, other labels, hosted congestion and unreadable queues on the common route", () => {
+      const refused = actions({ queued: { 1: waiting(8, 180, common), 2: [] } });
+      writeFileSync(join(refused, "refuse-jobs-2"), "");
+      for (const state of [
+        actions({ queued: { 1: [...waiting(7, 180, common), ...waiting(20, 30, common), ...waiting(1, 90000, common), ...waiting(1, 180)] } }),
+        actions({ queued: { 1: waiting(12, 180, common), 2: waiting(1, 180, [ubuntu]) } }),
+        refused,
+      ]) {
+        expect(split({ ...sameRepo, FAKE_GH: state })).toEqual({ fast: common, integration: common, main: common, browser: Array(9).fill(common) });
+      }
+    });
+
+    it("preserves explicit routes, hosted-only calls, forks and preferred VMs during congestion", () => {
+      const busy = { ...sameRepo, FAKE_GH: actions({ queued: { 1: waiting(20, 180, common) } }) };
+      const hosted = { fast: ubuntu, integration: ubuntu, main: ubuntu, browser: Array(4).fill(ubuntu) };
+      expect(split({ ...busy, HEAD_REPO: "someone/fork" })).toEqual(hosted);
+      expect(split({ ...busy, HOSTED_ONLY: "true" })).toEqual(hosted);
+      expect(split({ ...busy, EVENT_NAME: "merge_group", QUEUE_SELF_HOSTED: "false" })).toEqual(hosted);
+      expect(split({ ...busy, EVENT_NAME: "push", REF: "refs/heads/main", MAIN_LABELS: JSON.stringify(common) }))
+        .toEqual({ fast: common, integration: common, main: common, browser: Array(9).fill(common) });
+      const vm = ["self-hosted", "ovis-vm"];
+      const now = Math.floor(Date.now() / 1000);
+      expect(split({ ...busy, VM_LABELS: JSON.stringify(vm), VM_RUNNERS: `${now} 10 10 0`, VM_SEEN: String(now) }))
+        .toEqual({ fast: common, integration: common, main: vm, browser: Array(6).fill(vm) });
     });
 
     it("are the four hosted shards for a fork pull request, whatever the variables say", () => {
