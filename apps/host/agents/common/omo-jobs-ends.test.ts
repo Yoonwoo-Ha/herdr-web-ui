@@ -154,12 +154,13 @@ describe("bash_output and kill_bash", () => {
     expect(jobs(state)).toEqual([["bash_1", null, "completed:bound"], ["bash_1", null, "running"]]);
   });
 
-  it("kill only the job their call named while it still runs", () => {
+  it("kill the job their call named, never a newer one of the id, also one ended meanwhile", () => {
     const state = play([
       started(1, "bash_1"), call(5, "k1", "kill_bash", "bash_1"), started(6, "bash_1"), answer(7, "k1", "kill_bash", "Killed bash_1."),
       started(20, "bash_2"), life(20, [sessions([item("bash_2", 20)])]), life(25, []), call(26, "k2", "kill_bash", "bash_2"), answer(27, "k2", "kill_bash", "Killed bash_2."),
     ]);
-    expect(jobs(state)).toEqual([["bash_1", null, "ended"], ["bash_1", null, "running"], ["bash_2", 20, "ended"]]);
+    // the first bash_1 ended (unknown) when the second was told, and bash_2 when the lists dropped it: the kill tells both
+    expect(jobs(state)).toEqual([["bash_1", null, "cancelled:bound"], ["bash_1", null, "running"], ["bash_2", 20, "cancelled:bound"]]);
   });
 
   it("replace an id-only result with a bound one that differs", () => {
@@ -288,5 +289,51 @@ describe("records shaped as an OmO session leaves them", () => {
       ["mon_BBBBBBBBBBBBBBBB", "00:03:45.931", "completed", "id", "00:06:49.084"],
     ]);
     expect(omoJobCount(state, null)).toBe(0);
+  });
+});
+
+describe("review follow-ups", () => {
+  // both starts of a reused id in the first complete list: the earlier job (ended unknown when the later one was told)
+  // was still running, and the list names both
+  const both = (first: object, second: object) => play([
+    started(1, "bash_1"), started(50, "bash_1"),
+    life(51, [sessions([first, second])]),
+    // the earlier one finished: only the later one is listed
+    life(60, [sessions([item("bash_1", 50)])]),
+  ]);
+
+  it("match a reused id's starts across the whole list, the same whatever its order", () => {
+    const forward = both(item("bash_1", 1), item("bash_1", 50));
+    const backward = both(item("bash_1", 50), item("bash_1", 1));
+    expect(jobs(forward)).toEqual([["bash_1", 1, "ended"], ["bash_1", 50, "running"]]);
+    expect(jobs(backward)).toEqual(jobs(forward));
+  });
+
+  it("bind none of a reused id's starts that two jobs could each own, and end neither from the lists", () => {
+    // told 2 s apart: each job's answer is near both starts, and the earlier one ended (unknown) only when the later was told
+    const ambiguous = (order: object[]) => play([started(1, "bash_1"), started(3, "bash_1"), life(4, [sessions(order)]), life(9, [sessions([item("bash_1", 2)])]), life(20, [])]);
+    const forward = ambiguous([item("bash_1", 1), item("bash_1", 2)]);
+    expect(jobs(forward)).toEqual([["bash_1", null, "ended"], ["bash_1", null, "running"]]);
+    expect(jobs(ambiguous([item("bash_1", 2), item("bash_1", 1)]))).toEqual(jobs(forward));
+  });
+
+  it("raise an id-only result to the bound rank when a bound answer agrees, so a later conflicting one is ignored", () => {
+    const state = play([
+      started(1, "bash_1"), life(1, [sessions([item("bash_1", 1)])]), life(10, []), notice(11, "bash_1", "completed"),
+      call(12, "o1", "bash_output", "bash_1"), answer(13, "o1", "bash_output", "status: completed exit_code: 0"),
+      call(14, "o2", "bash_output", "bash_1"), answer(15, "o2", "bash_output", "status: completed exit_code: 3"),
+    ]);
+    expect(jobs(state)).toEqual([["bash_1", 1, "completed:bound"]]);
+    expect(state.ended[0]!.ended!.at).toBe(T0 + 10_000);
+  });
+
+  it("record a bound kill_bash answer for a job the lists ended meanwhile, also from an eval cell, keeping its end time", () => {
+    const killInCell = (s: number, id: string) => ({ type: "message", timestamp: iso(s), message: { role: "toolResult", toolName: "eval", toolCallId: `k${s}`, content: [], details: { toolCalls: [{ name: "kill_bash", args: { bash_id: id }, resultPreview: `Killed ${id}.` }] } } });
+    const state = play([
+      started(1, "bash_1"), life(1, [sessions([item("bash_1", 1)])]), call(5, "k1", "kill_bash", "bash_1"), life(6, []), answer(7, "k1", "kill_bash", "Killed bash_1."),
+      started(20, "bash_2"), life(20, [sessions([item("bash_2", 20)])]), life(25, []), killInCell(26, "bash_2"),
+    ]);
+    expect(jobs(state)).toEqual([["bash_1", 1, "cancelled:bound"], ["bash_2", 20, "cancelled:bound"]]);
+    expect(state.ended.map((job) => (job.ended!.at - T0) / 1000)).toEqual([6, 25]);
   });
 });

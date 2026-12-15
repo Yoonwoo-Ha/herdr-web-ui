@@ -151,7 +151,11 @@ function replaced(jobs: OmoJobs, job: OmoJob): OmoJobs {
   return { ...jobs, ended: jobs.ended.map((each) => (each.seq === job.seq ? job : each)) };
 }
 
-/** A result for `job`: it ends a running one; it fills in an ended one's unknown result, or replaces a worse-ranked one. */
+/**
+ * A result for `job`: it ends a running one; it fills in an ended one's unknown result, or takes over a told id-only
+ * one, raising it to the bound rank even when it agrees, so a later answer of the same rank changes nothing. The first
+ * end time stays.
+ */
 function result(jobs: OmoJobs, job: OmoJob | undefined, at: number, status: Ended, rank?: Rank): OmoJobs {
   if (!job) return jobs;
   if (job.ended === undefined) {
@@ -163,8 +167,7 @@ function result(jobs: OmoJobs, job: OmoJob | undefined, at: number, status: Ende
     };
   }
   if (status === "ended" || rank === undefined) return jobs;
-  const told = job.ended.status !== "ended";
-  if (told && !(rank === "bound" && job.ended.rank === "id") || (told && job.ended.status === status)) return jobs;
+  if (job.ended.status !== "ended" && !(rank === "bound" && job.ended.rank === "id")) return jobs;
   return replaced(jobs, { ...job, ended: { ...job.ended, status, rank } });
 }
 
@@ -223,24 +226,9 @@ function lifecycle(jobs: OmoJobs, data: Row, at: number): OmoJobs {
       });
       if (listed.some((item) => typeof item.id !== "string" || !Number.isFinite(item.startedAt))) continue;
     }
-    for (const item of listed) {
-      if (jobsOf(next).some((job) => job.id === item.id && job.startedAt === item.startedAt)) continue;
-      const fits = (job: OmoJob) => job.id === item.id && job.startedAt === undefined && near(job, item.startedAt);
-      const open = next.running.filter(fits).at(-1);
-      if (open) { next = replaced(next, { ...open, startedAt: item.startedAt }); continue; }
-      // a job that ended before its first listing still owns it, before a cell's start waiting near it (which may only
-      // repeat that job's start): left to either, the listing would make a second job of one, or bind a later job of a
-      // reused id. Only a listing that started by its end: one that started later is another job's.
-      const gone = next.ended.filter((job) => fits(job) && item.startedAt <= job.ended!.at).at(-1);
-      if (gone) { next = replaced(next, { ...gone, startedAt: item.startedAt }); continue; }
-      const waiting = next.unconfirmed?.filter(fits).at(-1);
-      if (waiting) {
-        const job = { ...waiting, startedAt: item.startedAt };
-        next = { ...next, unconfirmed: next.unconfirmed!.filter((each) => each !== waiting), running: [...next.running, job].slice(-RUNNING_LIMIT), given: gave(next.given, givenKeys(job)) };
-        continue;
-      }
-      if (!(next.loose ?? []).some((seen) => seen.id === item.id && seen.startedAt === item.startedAt)) next = { ...next, loose: [...(next.loose ?? []), { ...item, at }] };
-    }
+    // each id's new starts are matched as a whole (never item by item, whose order would decide a reused id's)
+    const fresh = listed.filter((item) => !jobsOf(next).some((job) => job.id === item.id && job.startedAt === item.startedAt));
+    for (const id of new Set(fresh.map((item) => item.id))) next = bindListed(next, fresh.filter((item) => item.id === id), at);
     const keys = new Set(listed.map((item) => `${item.id}\0${item.startedAt}`));
     for (const job of next.running) {
       if (job.kind === kind && job.startedAt !== undefined && job.at <= at && !keys.has(`${job.id}\0${job.startedAt}`)) next = result(next, job, at, "ended");
@@ -249,6 +237,60 @@ function lifecycle(jobs: OmoJobs, data: Row, at: number): OmoJobs {
   const old = at - LOOKBACK_MS;
   if ((next.loose ?? []).some((seen) => seen.at < old)) next = { ...next, loose: next.loose!.filter((seen) => seen.at >= old) };
   if ((next.unconfirmed ?? []).some((job) => job.at < old)) next = { ...next, unconfirmed: next.unconfirmed!.filter((job) => job.at >= old) };
+  return next;
+}
+
+/**
+ * The one largest matching of `items` (starts of one id) to `jobs` that `fits` allows, as pairs; null when there
+ * are several (which job is which is not told) or too many to weigh. A matching of none is [].
+ */
+function onlyMatching<J>(items: readonly { startedAt: number }[], jobs: readonly J[], fits: (job: J, startedAt: number) => boolean): [number, J][] | null {
+  if (items.length > MATCH_LIMIT || jobs.length > MATCH_LIMIT) return null;
+  let best: [number, J][] = [];
+  let count = 0;
+  const walk = (index: number, used: Set<J>, pairs: [number, J][]) => {
+    if (index === items.length) {
+      if (pairs.length > best.length) { best = [...pairs]; count = 1; } else if (pairs.length === best.length) count++;
+      return;
+    }
+    for (const job of jobs) {
+      if (used.has(job) || !fits(job, items[index]!.startedAt)) continue;
+      used.add(job); pairs.push([index, job]);
+      walk(index + 1, used, pairs);
+      pairs.pop(); used.delete(job);
+    }
+    walk(index + 1, used, pairs);
+  };
+  walk(0, new Set(), []);
+  return count === 1 ? best : null;
+}
+const MATCH_LIMIT = 6;
+
+/**
+ * Binds the new starts `items` of one id a complete list names. The jobs told with that id and no start yet, running
+ * or ended before their first listing (one that started by its end), are matched to them as a whole; then cells'
+ * starts waiting near them (which may only repeat a job's start); what is left waits loose for an answer to come.
+ * A match that is not the only one binds nothing of that id, and leaves nothing loose: a list cannot end a job it
+ * could not tell from another.
+ */
+function bindListed(jobs: OmoJobs, items: readonly { id: string; startedAt: number }[], at: number): OmoJobs {
+  let next = jobs;
+  const told = jobsOf(next).filter((job) => job.id === items[0]!.id && job.startedAt === undefined);
+  const owned = onlyMatching(items, told, (job, startedAt) => near(job, startedAt) && (job.ended === undefined || startedAt <= job.ended.at));
+  if (owned === null) return next;
+  for (const [index, job] of owned) next = replaced(next, { ...job, startedAt: items[index]!.startedAt });
+  let rest = items.filter((_, index) => !owned.some(([taken]) => taken === index));
+  const waiting = (next.unconfirmed ?? []).filter((job) => job.id === items[0]!.id && job.startedAt === undefined);
+  const confirmed = onlyMatching(rest, waiting, (job, startedAt) => near(job, startedAt));
+  if (confirmed === null) return next;
+  for (const [index, waited] of confirmed) {
+    const job = { ...waited, startedAt: rest[index]!.startedAt };
+    next = { ...next, unconfirmed: next.unconfirmed!.filter((each) => each !== waited), running: [...next.running, job].slice(-RUNNING_LIMIT), given: gave(next.given, givenKeys(job)) };
+  }
+  rest = rest.filter((_, index) => !confirmed.some(([taken]) => taken === index));
+  for (const item of rest) {
+    if (!(next.loose ?? []).some((seen) => seen.id === item.id && seen.startedAt === item.startedAt)) next = { ...next, loose: [...(next.loose ?? []), { ...item, at }] };
+  }
   return next;
 }
 
@@ -262,7 +304,8 @@ function fromAnswer(jobs: OmoJobs, text: string, at: number, tool: string, named
   }
   const killed = tool === "kill_bash" ? text.match(KILLED)?.[1] : undefined;
   if (killed) {
-    if (named) { const job = bySeq(next, named.seq); if (job?.id === killed && job.ended === undefined) next = result(next, job, at, "cancelled", "bound"); }
+    // the job the call named, also one the lists ended meanwhile: its unknown result is the kill's
+    if (named) { const job = bySeq(next, named.seq); if (job?.id === killed) next = result(next, job, at, "cancelled", "bound"); }
     else next = idResult(next, killed, () => newest(next, killed), at, "cancelled");
   }
   const status = tool === "bash_output" ? outputStatus(text) : null;
