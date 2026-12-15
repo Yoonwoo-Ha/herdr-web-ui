@@ -244,7 +244,7 @@ describe("Browser lane script lists", () => {
     const need = (script: string) => needs.get(script)!;
     const sizes = [...env(job, "shard")!.matchAll(/'\[([\d,]*)\]'/g)].map((match) => match[1]!.split(",").map(Number));
     // the self-hosted PC, hosted runners, the VMs and the Linux runners' common pool
-    expect([...new Set(sizes.map((list) => list.length))].sort((a, b) => a - b)).toEqual([3, 4, 6, 24]);
+    expect([...new Set(sizes.map((list) => list.length))].sort((a, b) => a - b)).toEqual([3, 4, 6, 9]);
     for (const list of sizes) {
       expect(list).toEqual(list.map((_, index) => index + 1));
       const parts = list.map((part) => partScripts(selected, timings, `${part}/${list.length}`, need));

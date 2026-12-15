@@ -1357,7 +1357,7 @@ describe.skipIf(process.platform === "win32")("CI runner route", () => {
       }
     });
 
-    it("are three on the self-hosted PC, four hosted, six on the VM runners and twenty-four on the Linux runners' common pool", () => {
+    it("are three on the self-hosted PC, four hosted, six on the VM runners and nine on the Linux runners' common pool", () => {
       expect(parts({ EVENT_NAME: "pull_request", HEAD_REPO: repo, FAKE_GH: actions({}) })).toEqual([1, 2, 3]);
       expect(parts({ EVENT_NAME: "push", REF: "refs/heads/main", MAIN_LABELS: '["self-hosted","self-hosted-ovis-main"]' })).toEqual([1, 2, 3]);
       expect(parts({ EVENT_NAME: "pull_request", HEAD_REPO: repo, FAKE_GH: actions({ queued: { 1: waiting(1, 300) } }) })).toEqual([1, 2, 3, 4]);
@@ -1366,8 +1366,7 @@ describe.skipIf(process.platform === "win32")("CI runner route", () => {
       const busy = actions({ in_progress: { 1: running(6) } });
       expect(parts({ EVENT_NAME: "pull_request", HEAD_REPO: repo, VM_LABELS: '["self-hosted","ovis-vm"]', VM_SEEN: vmSeen, FAKE_GH: busy })).toEqual([1, 2, 3, 4, 5, 6]);
       expect(parts({ EVENT_NAME: "push", REF: "refs/heads/main", MAIN_LABELS: '["self-hosted","self-hosted-ovis-main"]', HOSTED_ONLY: "true" })).toEqual([1, 2, 3, 4]);
-      // the Linux runners' common label: twenty-four, each short enough where five scripts run at once
-      expect(parts({ EVENT_NAME: "pull_request", HEAD_REPO: repo, VM_FIRST: "true", VM_LABELS: '["self-hosted","ovis-vm"]', LINUX_COMMON_LABELS: '["self-hosted","ovis-linux"]', FAKE_GH: actions({ queued: { 1: waiting(1, 300) } }) })).toEqual(Array.from({ length: 24 }, (_, index) => index + 1));
+      expect(parts({ EVENT_NAME: "pull_request", HEAD_REPO: repo, VM_FIRST: "true", VM_LABELS: '["self-hosted","ovis-vm"]', LINUX_COMMON_LABELS: '["self-hosted","ovis-linux"]', FAKE_GH: actions({ queued: { 1: waiting(1, 300) } }) })).toEqual(Array.from({ length: 9 }, (_, index) => index + 1));
     });
   });
 });

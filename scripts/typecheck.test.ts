@@ -6,84 +6,58 @@ import { dirname, join } from "node:path";
 import { TYPECHECK_PROJECTS } from "./declarations.ts";
 import { repo } from "./source-scan.ts";
 
-/**
- * What `bun run typecheck` promises each environment, shown on a copy of the checkout: each planted use of what an
- * environment lacks fails the project of that environment, and every other project still builds.
- */
-/** What the typecheck reads: every source and JSON file of the checkout, wherever it sits (the tests reach across every root). */
+/** Every source and JSON file the typecheck reads, including tests that reach across roots. */
 const COPIED = /\.(?:[cm]?[jt]sx?|json)$/;
 
-type Plant = { what: string; file: string; code: string; fails: string; error: string };
+type Plant = { project: string; file: string; source: string; error: string };
+type Diagnostic = { project: string; file: string; line: number; error: string };
 
-const PLANTS: Plant[] = [
-  { what: "a herdr-core client file the server imports uses the DOM", file: "packages/hc/record.ts", code: "export const planted = () => document.title;",
-    fails: "packages/hc/tsconfig.bun.json", error: "TS2584" },
-  { what: "an account file the browser imports calls Bun", file: "packages/account/service-wire.ts", code: "export const planted = () => Bun.version;",
-    fails: "packages/account/tsconfig.web.json", error: "TS2868" },
-  { what: "a relay transport file the browser imports calls Bun", file: "packages/mux/relay-offer.ts", code: "export const planted = () => Bun.version;",
-    fails: "packages/mux/tsconfig.web.json", error: "TS2868" },
-  { what: "a relay transport file the server imports uses the DOM", file: "packages/mux/relay-mux.ts", code: "export const planted = () => document.title;",
-    fails: "packages/mux/tsconfig.bun.json", error: "TS2584" },
-  { what: "a wire contract file the browser imports calls Bun", file: "packages/protocol/pane-tokens.ts", code: "export const planted = () => Bun.version;",
-    fails: "packages/protocol/tsconfig.web.json", error: "TS2868" },
-  { what: "a wire contract file the server imports uses the DOM", file: "packages/protocol/runtime-api.ts", code: "export const planted = () => document.title;",
-    fails: "packages/protocol/tsconfig.bun.json", error: "TS2584" },
-  { what: "a file of a package with its own projects that the browser imports calls Bun", file: "packages/ghostty-wasm/pool.ts", code: "export const planted = () => Bun.version;",
-    fails: "packages/ghostty-wasm/tsconfig.web.json", error: "TS2868" },
-  { what: "a file of a package with its own projects that the terminal screen imports uses the DOM", file: "packages/ghostty-wasm/rows.ts", code: "export const planted = () => document.title;",
-    fails: "packages/ghostty-wasm/tsconfig.bun.json", error: "TS2584" },
-  { what: "a Link contract file the browser imports calls Bun", file: "packages/fap-link/link.ts", code: "export const planted = () => Bun.version;",
-    fails: "packages/fap-link/tsconfig.web.json", error: "TS2868" },
-  { what: "a Link contract file the server imports uses the DOM", file: "packages/fap-link/socket.ts", code: "export const planted = () => document.title;",
-    fails: "packages/fap-link/tsconfig.bun.json", error: "TS2584" },
-  { what: "a Link contract test sets an optional property to undefined", file: "packages/fap-link/link.test.ts", code: "export const planted: { optional?: string } = { optional: undefined };",
-    fails: "packages/fap-link/tsconfig.bun.json", error: "TS2375" },
-  { what: "a crypto file the browser imports calls Bun", file: "packages/crypto/relay-pair-sas.ts", code: "export const planted = () => Bun.version;",
-    fails: "packages/crypto/tsconfig.web.json", error: "TS2868" },
-  { what: "a crypto file the server imports uses the DOM", file: "packages/crypto/relay-server-proof.ts", code: "export const planted = () => document.title;",
-    fails: "packages/crypto/tsconfig.bun.json", error: "TS2584" },
-  { what: "the telemetry Worker calls Bun", file: "apps/telemetry/worker.ts", code: "export const planted = () => Bun.version;",
-    fails: "apps/telemetry/tsconfig.json", error: "TS2868" },
-  { what: "the telemetry Worker uses the DOM", file: "apps/telemetry/worker.ts", code: "export const planted = () => document.title;",
-    fails: "apps/telemetry/tsconfig.json", error: "TS2584" },
-  { what: "the push relay Worker calls Bun", file: "apps/push-relay/worker.ts", code: "export const planted = () => Bun.version;",
-    fails: "apps/push-relay/tsconfig.json", error: "TS2868" },
-  { what: "the push relay Worker uses the DOM", file: "apps/push-relay/worker.ts", code: "export const planted = () => document.title;",
-    fails: "apps/push-relay/tsconfig.json", error: "TS2584" },
-  { what: "the relay Worker calls Bun", file: "apps/relay/worker.ts", code: "export const planted = () => Bun.version;",
-    fails: "apps/relay/tsconfig.worker.json", error: "TS2868" },
-  { what: "the relay Worker uses the DOM", file: "apps/relay/worker.ts", code: "export const planted = () => document.title;",
-    fails: "apps/relay/tsconfig.worker.json", error: "TS2584" },
-  { what: "the terminal screen sets an optional property to undefined", file: "apps/tui/model/focus.ts", code: "export const planted: { optional?: string } = { optional: undefined };",
-    fails: "apps/tui/tsconfig.json", error: "TS2375" },
-  { what: "the command line sets an optional property to undefined", file: "apps/cli/plugin-state.ts", code: "export const planted: { optional?: string } = { optional: undefined };",
-    fails: "apps/cli/tsconfig.json", error: "TS2375" },
-  { what: "the self-hosted relay server uses the DOM", file: "apps/relay/bun.ts", code: "export const planted = () => document.title;",
-    fails: "apps/relay/tsconfig.bun.json", error: "TS2584" },
-  { what: "server code uses the DOM", file: "apps/host/index.ts", code: "export const planted = () => document.title;",
-    fails: "tsconfig.server.json", error: "TS2584" },
-  { what: "server code sets an optional property to undefined", file: "apps/host/index.ts", code: "export const planted: { optional?: string } = { optional: undefined };",
-    fails: "tsconfig.server.json", error: "TS2375" },
-  { what: "browser code calls Bun", file: "apps/web/src/main.tsx", code: "export const planted = () => Bun.version;",
-    fails: "apps/web/tsconfig.web.json", error: "TS2868" },
-  { what: "browser code imports a package file that needs Node", file: "apps/web/src/main.tsx", code: 'import "../../../packages/protocol/user-home.ts";',
-    fails: "apps/web/tsconfig.web.json", error: "TS6307" },
-  { what: "browser code sets an optional property to undefined", file: "apps/web/src/main.tsx", code: "export const planted: { optional?: string } = { optional: undefined };",
-    fails: "apps/web/tsconfig.web.json", error: "TS2375" },
-  { what: "a browser file the terminal screen imports uses the DOM", file: "apps/web/src/lib/status.ts", code: "export const planted = () => document.title;",
-    fails: "apps/tui/tsconfig.json", error: "TS2584" },
+const usesDom = { source: "export const plantedDom = () => document.title;", error: "TS2584" };
+const callsBun = { source: "export const plantedBun = () => Bun.version;", error: "TS2868" };
+const setsUndefined = { source: "export const plantedOptional: { optional?: string } = { optional: undefined };", error: "TS2375" };
+
+const PLANTS: readonly Plant[] = [
+  { project: "packages/hc/tsconfig.bun.json", file: "packages/hc/record.ts", ...usesDom },
+  { project: "packages/account/tsconfig.web.json", file: "packages/account/service-wire.ts", ...callsBun },
+  { project: "packages/mux/tsconfig.web.json", file: "packages/mux/relay-offer.ts", ...callsBun },
+  { project: "packages/mux/tsconfig.bun.json", file: "packages/mux/relay-mux.ts", ...usesDom },
+  { project: "packages/protocol/tsconfig.web.json", file: "packages/protocol/pane-tokens.ts", ...callsBun },
+  { project: "packages/protocol/tsconfig.bun.json", file: "packages/protocol/runtime-api.ts", ...usesDom },
+  { project: "packages/ghostty-wasm/tsconfig.web.json", file: "packages/ghostty-wasm/pool.ts", ...callsBun },
+  { project: "packages/ghostty-wasm/tsconfig.bun.json", file: "packages/ghostty-wasm/rows.ts", ...usesDom },
+  { project: "packages/fap-link/tsconfig.web.json", file: "packages/fap-link/link.ts", ...callsBun },
+  { project: "packages/fap-link/tsconfig.bun.json", file: "packages/fap-link/socket.ts", ...usesDom },
+  { project: "packages/fap-link/tsconfig.bun.json", file: "packages/fap-link/link.test.ts", ...setsUndefined },
+  { project: "packages/crypto/tsconfig.web.json", file: "packages/crypto/relay-pair-sas.ts", ...callsBun },
+  { project: "packages/crypto/tsconfig.bun.json", file: "packages/crypto/relay-server-proof.ts", ...usesDom },
+  { project: "apps/telemetry/tsconfig.json", file: "apps/telemetry/worker.ts", ...callsBun },
+  { project: "apps/telemetry/tsconfig.json", file: "apps/telemetry/worker.ts", ...usesDom },
+  { project: "apps/push-relay/tsconfig.json", file: "apps/push-relay/worker.ts", ...callsBun },
+  { project: "apps/push-relay/tsconfig.json", file: "apps/push-relay/worker.ts", ...usesDom },
+  { project: "apps/relay/tsconfig.worker.json", file: "apps/relay/worker.ts", ...callsBun },
+  { project: "apps/relay/tsconfig.worker.json", file: "apps/relay/worker.ts", ...usesDom },
+  { project: "apps/tui/tsconfig.json", file: "apps/tui/model/focus.ts", ...setsUndefined },
+  { project: "apps/cli/tsconfig.json", file: "apps/cli/plugin-state.ts", ...setsUndefined },
+  { project: "apps/relay/tsconfig.bun.json", file: "apps/relay/bun.ts", ...usesDom },
+  { project: "tsconfig.server.json", file: "apps/host/index.ts", ...usesDom },
+  { project: "tsconfig.server.json", file: "apps/host/index.ts", ...setsUndefined },
+  { project: "apps/web/tsconfig.web.json", file: "apps/web/src/main.tsx", ...callsBun },
+  { project: "apps/web/tsconfig.web.json", file: "apps/web/src/main.tsx", ...setsUndefined },
+  { project: "apps/tui/tsconfig.json", file: "apps/web/src/lib/status.ts", ...usesDom },
 ];
 
-/**
- * Plants in files only the projects typecheck checks with tsc -p once the build is done hold (TYPECHECK_PROJECTS: the
- * root and the tools project, which the build does not list): each is built as typecheck builds, then checked alone.
- */
+// These projects run with tsc -p after the declaration build, which must still pass.
 const CHECKED_PLANTS: readonly Plant[] = [
-  { what: "a server test sets an optional property to undefined", file: "apps/host/account/account-devices.test.ts", code: "export const planted: { optional?: string } = { optional: undefined };",
-    fails: "tsconfig.json", error: "TS2375" },
-  { what: "a repository script sets an optional property to undefined", file: "scripts/browser-page.ts", code: "export const planted: { optional?: string } = { optional: undefined };",
-    fails: "tsconfig.tools.json", error: "TS2375" },
+  { project: "tsconfig.json", file: "apps/host/account/account-devices.test.ts", ...setsUndefined },
+  { project: "tsconfig.tools.json", file: "scripts/browser-page.ts", ...setsUndefined },
 ];
+
+const plant = (root: string, { project, file, source, error }: Plant): Diagnostic => {
+  const path = join(root, file);
+  const line = readFileSync(path, "utf8").split("\n").length + 1;
+  appendFileSync(path, `\n${source}\n`);
+  return { project, file, line, error };
+};
 
 const LIMIT = 180_000;
 
@@ -131,36 +105,44 @@ const buildTargets = (root: string): string[] =>
   (JSON.parse(readFileSync(join(root, "tsconfig.build.json"), "utf8")) as { references: { path: string }[] }).references
     .map(({ path }) => path.replace(/^\.\//, "")).map((path) => path.endsWith(".json") ? path : `${path}/tsconfig.json`).sort();
 
+const diagnostic = (project: string | undefined, text: string): Diagnostic => {
+  const match = /^(\S.*)\((\d+),\d+\): error (TS\d+):/.exec(text);
+  if (!project || !match) throw new Error(`Unattributed compiler error: ${text}`);
+  return { project, file: match[1]!, line: Number(match[2]), error: match[3]! };
+};
+
+const byLocation = (a: Diagnostic, b: Diagnostic) =>
+  a.project.localeCompare(b.project) || a.file.localeCompare(b.file) || a.line - b.line || a.error.localeCompare(b.error);
+
 /**
- * Builds every environment's project (tsconfig.build.json) and says how each fared. `tsc -b` goes on past a project
- * with errors; --verbose opens each project's part of the output with its "Building project" line (a project it skips
- * gets none), and --listEmittedFiles closes it with the project's .tsbuildinfo, written once the project is done. An
- * error with a position belongs to the project whose part it is in; one without, or before any project, belongs to
- * none and is reported as such. --force checks every file again (#5950): `tsc -b` hashes a known file only when its
- * time is newer than the project's .tsbuildinfo, so no build state, file times included, can call a planted project
- * up to date.
+ * --force checks every file regardless of timestamps (#5950). Even after errors, every project must start
+ * (--verbose) and emit its final .tsbuildinfo (--listEmittedFiles). Only errors inside those bounds count.
  */
-const buildAll = (root: string) => {
+const buildErrors = (root: string, status: 0 | 2): Diagnostic[] => {
   const { exit, output } = run(root, ["--bun", "tsc", "-b", "tsconfig.build.json", "--force", "--verbose", "--listEmittedFiles", "--emitDeclarationOnly", "--pretty", "false"]);
-  const projects = new Map<string, { finished: boolean; errors: string[] }>();
-  const unattributed: string[] = [];
-  let current: { finished: boolean; errors: string[] } | undefined;
+  const started: string[] = [];
+  const finished: string[] = [];
+  const errors: Diagnostic[] = [];
+  let project: string | undefined;
   for (const line of output.split("\n")) {
     const building = /Building project '(.+)'\.\.\.$/.exec(line);
-    if (building) projects.set(building[1]!, current = { finished: false, errors: [] });
-    else if (current !== undefined && /^TSFILE: .*\.tsbuildinfo$/.test(line)) current.finished = true;
-    else if (current !== undefined && /^\S.*\(\d+,\d+\): error TS\d+:/.test(line)) current.errors.push(line);
-    else if (/\berror TS\d+:/.test(line)) unattributed.push(line);
+    if (building) {
+      project = building[1]!;
+      started.push(project);
+    } else if (project && /^TSFILE: .*\.tsbuildinfo$/.test(line)) {
+      finished.push(project);
+      project = undefined;
+    } else if (/\berror TS\d+:/.test(line)) {
+      errors.push(diagnostic(project, line));
+    }
   }
-  const started = [...projects.keys()].sort();
-  const outcome = {
-    exit,
-    started,
-    finished: started.filter((name) => projects.get(name)!.finished),
-    failing: started.filter((name) => projects.get(name)!.errors.length > 0),
-    unattributed,
-  };
-  return { outcome, output, errors: (project: string) => projects.get(project)?.errors ?? [] };
+  const targets = buildTargets(root);
+  const summary = output.replace(/^TSFILE: .*\n/gm, "");
+  expect({ exit, started: started.sort(), finished: finished.sort() }, summary).toEqual({
+    exit: { error: undefined, signal: null, status },
+    started: targets, finished: targets,
+  });
+  return errors.sort(byLocation);
 };
 
 it("copies only the files git tracks, so a directory another test makes and removes in the checkout meanwhile is never listed", () => {
@@ -190,43 +172,41 @@ describe("bun run typecheck's environments", () => {
       "the vendor's dist/ holds declarations only: the build cache (scripts/build-cache.ts) is bypassed for anything else").toEqual([]);
   }), LIMIT);
 
-  // what fails in a plant's test is its plant: the same build, with nothing planted, fails no project
   it("build every project from scratch on a copy with nothing planted", onCopy((root) => {
-    const clean = buildAll(root);
-    const targets = buildTargets(root);
-    expect(clean.outcome, clean.output).toEqual({ exit: { error: undefined, signal: null, status: 0 }, started: targets, finished: targets, failing: [], unattributed: [] });
+    expect(buildErrors(root, 0)).toEqual([]);
   }), LIMIT);
 
-  for (const plant of PLANTS) {
-    it(`fail only ${plant.fails} when ${plant.what}`, onCopy((root) => {
-      appendFileSync(join(root, plant.file), `\n${plant.code}\n`);
-      const planted = buildAll(root);
-      const targets = buildTargets(root);
-      // tsc's exit for errors whose output was not skipped (each project's end is the .tsbuildinfo check); every other project still ran to its end without one
-      expect(planted.outcome, planted.output).toEqual({ exit: { error: undefined, signal: null, status: 2 }, started: targets, finished: targets, failing: [plant.fails], unattributed: [] });
-      expect(planted.errors(plant.fails).some((line) => line.includes(`error ${plant.error}:`)), planted.output).toBe(true);
-    }), LIMIT);
-  }
+  it("reject each planted line only in its target environment", onCopy((root) => {
+    const expected = PLANTS.map((probe) => plant(root, probe));
+    expect(buildErrors(root, 2)).toEqual(expected.sort(byLocation));
+  }), LIMIT);
 
-  for (const plant of CHECKED_PLANTS) {
-    it(`fail only ${plant.fails} of the checked projects when ${plant.what}`, onCopy((root) => {
-      appendFileSync(join(root, plant.file), `\n${plant.code}\n`);
-      // the build typecheck runs first completes cleanly, so the plant is the only thing that can fail
-      const built = buildAll(root);
-      const targets = buildTargets(root);
-      expect(built.outcome, built.output).toEqual({ exit: { error: undefined, signal: null, status: 0 }, started: targets, finished: targets, failing: [], unattributed: [] });
-      // every checked project ran to its end: the planted one exits non-zero (tsc -p --noEmit answers 1 for diagnostics) with
-      // the plant's error and nothing else, every other one exits 0 with none (a tsc a signal ended, or that never started, answers neither)
+  it("reject a browser import of a package file that needs Node", onCopy((root) => {
+    const file = "packages/protocol/user-home.ts";
+    const imported = plant(root, {
+      project: "apps/web/tsconfig.web.json", file: "apps/web/src/main.tsx",
+      source: `import "../../../${file}";`, error: "TS6307",
+    });
+    // The import can also cross rootDir (TS6059) and expose Node-only names inside the imported file.
+    const secondary = (issue: Diagnostic) => issue.project === imported.project && (
+      issue.file === file || (issue.file === imported.file && issue.line === imported.line && issue.error === "TS6059")
+    );
+    expect(buildErrors(root, 2).filter((issue) => !secondary(issue))).toEqual([imported]);
+  }), LIMIT);
+
+  for (const probe of CHECKED_PLANTS) {
+    it(`fail only ${probe.project} when ${probe.file} sets an optional property to undefined`, onCopy((root) => {
+      const expected = plant(root, probe);
+      expect(buildErrors(root, 0)).toEqual([]);
+      const errors: Diagnostic[] = [];
       for (const [project] of TYPECHECK_PROJECTS) {
-        const checked = run(root, ["--bun", "tsc", "-p", project, "--noEmit", "--pretty", "false"]);
-        const errors = checked.output.split("\n").filter((line) => /\berror TS\d+:/.test(line));
-        if (project === plant.fails) {
-          expect([checked.exit.error, checked.exit.signal, (checked.exit.status ?? 0) > 0], checked.output).toEqual([undefined, null, true]);
-          expect(errors.length > 0 && errors.every((line) => line.startsWith(`${plant.file}(`) && line.includes(`error ${plant.error}:`)), checked.output).toBe(true);
-        } else {
-          expect([checked.exit, errors], checked.output).toEqual([{ error: undefined, signal: null, status: 0 }, []]);
+        const { exit, output } = run(root, ["--bun", "tsc", "-p", project, "--noEmit", "--pretty", "false"]);
+        expect(exit, output).toEqual({ error: undefined, signal: null, status: project === expected.project ? 1 : 0 });
+        for (const line of output.split("\n")) {
+          if (/\berror TS\d+:/.test(line)) errors.push(diagnostic(project, line));
         }
       }
+      expect(errors).toEqual([expected]);
     }), LIMIT);
   }
 });

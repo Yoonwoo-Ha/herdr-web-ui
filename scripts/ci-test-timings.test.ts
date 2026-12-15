@@ -39,6 +39,16 @@ describe("the unit and integration file list", () => {
     expect(suiteTestFiles(files, "integration", { timings, shard: "1/2" })).toEqual(["tui/long.contract.test.ts"]);
     expect(suiteTestFiles(files, "integration", { timings, shard: "2/2" })).toEqual(["tui/short.contract.test.ts", "tui/medium.contract.test.ts"]);
   });
+
+  it("leaves the longest unit files to the shards without a build and keeps every shard populated", () => {
+    const timings = { "long.test.ts": 100, "medium.test.ts": 70, "short.test.ts": 10 };
+    const files = Object.keys(timings);
+    const parts = [1, 2, 3].map((i) => suiteTestFiles(files, "unit", { timings, shard: `${i}/3` }));
+    expect(parts[0]).toEqual(["short.test.ts"]);
+    expect(parts.flat().sort()).toEqual(files.toSorted());
+    expect(parts.every((part) => part.length > 0)).toBe(true);
+    expect(suiteTestFiles(files, "unit", { timings })).toEqual(files);
+  });
 });
 
 it("refreshes file timings from every shard's latest attempt and from older unsharded runs", () => {

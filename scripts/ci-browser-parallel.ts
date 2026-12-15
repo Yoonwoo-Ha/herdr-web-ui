@@ -149,7 +149,10 @@ function timingEstimate(timings: Record<string, number>): (script: string) => nu
  * (at least a second a script, so an empty table still deals them out in turn), so the shards end
  * near the same time.
  */
-export function shardScripts(scripts: string[], timings: Record<string, number>, shard: string | undefined, setting = "BROWSER_SHARD"): string[] {
+export function shardScripts(
+  scripts: string[], timings: Record<string, number>, shard: string | undefined,
+  { setting = "BROWSER_SHARD", firstShardSeconds = 0 }: { setting?: string; firstShardSeconds?: number } = {},
+): string[] {
   if (shard === undefined || shard.trim() === "") return scripts;
   const match = shard.trim().match(/^(\d+)\/(\d+)$/);
   const index = Number(match?.[1]);
@@ -157,6 +160,8 @@ export function shardScripts(scripts: string[], timings: Record<string, number>,
   if (!match || !(total >= 1 && index >= 1 && index <= total)) throw new Error(`${setting} must be "k/n" with 1 <= k <= n, not "${shard}"`);
   const estimate = timingEstimate(timings);
   const loads = new Array<number>(total).fill(0);
+  const minimumSecondsPerShard = Math.floor(scripts.length / total);
+  loads[0] = Math.min(firstShardSeconds, minimumSecondsPerShard);
   const mine = new Set<string>();
   for (const script of mostFirst(scripts, estimate)) {
     const target = loads.indexOf(Math.min(...loads));
