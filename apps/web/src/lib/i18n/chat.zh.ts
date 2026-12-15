@@ -189,6 +189,7 @@ export const CHAT_ZH: Record<string, string> = {
   "running": "运行中",
   "done": "完成",
   "cancelled": "已取消",
+  "ended": "已结束",
   "lost": "已丢失",
   "{n} turn": "{n} 轮",
   "{n} turns": "{n} 轮",

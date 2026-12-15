@@ -6,8 +6,11 @@ export interface OmoTask {
   /** the category or agent type it ran as */
   category: string | null;
   model: string | null;
-  /** `lost`: OmO's process that ran it is gone, or the pane no longer runs the Claude Code session that started it */
-  status: "running" | "completed" | "failed" | "cancelled" | "lost";
+  /**
+   * `lost`: OmO's process that ran it is gone, or the pane no longer runs the Claude Code session that started it.
+   * `ended`: it has ended (OmO no longer lists it running), with no result told.
+   */
+  status: "running" | "completed" | "failed" | "cancelled" | "lost" | "ended";
   started_at: string | null;
   ended_at: string | null;
   turns: number | null;

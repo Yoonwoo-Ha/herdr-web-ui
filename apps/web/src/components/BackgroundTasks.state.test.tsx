@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, it, spyOn } from "bun:test";
 import { act } from "react";
+import type { OmoTask } from "../../../../packages/protocol/protocol.ts";
+import * as api from "../lib/api.ts";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { PaneShownContext } from "../lib/paneSubmitContext.ts";
 import { SettingsProvider } from "../lib/settings.ts";
@@ -52,6 +54,28 @@ it("leaves a pill with nothing running and no plan idle, whatever the agent does
     await page.render(<SettingsProvider><BackgroundTasks paneId="p1" count={0} omo={true} agentStatus={agentStatus} /></SettingsProvider>);
     const pill = page.one(".bg-tasks-toggle");
     expect([agentStatus, pill.getAttribute("data-state"), pill.classList.contains("is-idle")]).toEqual([agentStatus, "idle", true]);
+  }
+});
+
+it("lists each ended task of an id OmO gave twice, each row its own: none dropped, no key shared", async () => {
+  const task = (startedAt: string, status: OmoTask["status"]): OmoTask => ({
+    id: "bash_31", title: `make at ${startedAt}`, category: "bash", model: null, status, started_at: startedAt, ended_at: startedAt,
+    turns: null, tool_calls: null, tokens: null, detail_kind: null,
+  });
+  const tasks = [task("2026-12-09T13:22:56.000Z", "completed"), task("2026-12-13T13:42:41.000Z", "ended")];
+  const fetched = spyOn(api, "fetchPaneOmoActivity").mockResolvedValue({ tasks, runs: [], moreRunning: 0, serverTime: null } as never);
+  const errors = spyOn(console, "error");
+  try {
+    await page.render(<SettingsProvider><BackgroundTasks paneId="p1" count={0} omo={true} agentStatus="idle" /></SettingsProvider>);
+    await act(async () => { page.one<HTMLButtonElement>(".bg-tasks-toggle").click(); });
+    // the popover is drawn in a portal on the page (UiPopover), a step after the press
+    for (let i = 0; i < 6 && !document.querySelector(".bg-ended-toggle"); i += 1) await act(async () => { await Promise.resolve(); });
+    await act(async () => { document.querySelector<HTMLButtonElement>(".bg-ended-toggle")!.click(); });
+    expect([...document.querySelectorAll(".bg-task-title")].map((title) => title.firstChild?.textContent)).toEqual(tasks.map((each) => each.title));
+    expect(errors.mock.calls.filter((args) => String(args[0]).includes("same key"))).toEqual([]);
+  } finally {
+    fetched.mockRestore();
+    errors.mockRestore();
   }
 });
 
