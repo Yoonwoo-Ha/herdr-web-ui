@@ -6,6 +6,7 @@ import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { linuxCodexStartup } from "./codex-startup.ts";
 import { descendantProcesses, windowsProcessTable } from "../platform/windows-processes.ts";
 import { jobProcessesBelow, linuxForegroundJob } from "../platform/foreground-job.ts";
+import { shellFolderBehindJob } from "../platform/shell-folder.ts";
 import { PAINT_END } from "./attach-session.ts";
 import { type HcConnection, HcError, HcReplyError } from "../../../packages/hc/connection.ts";
 import { foreignLayout, OVIS_LAYOUT_DOC, type PaneDirection } from "../../../packages/hc/layout-doc.ts";
@@ -154,7 +155,15 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
       firstTurn, sessionOf, host: coreHost(options.otherMachine, platform),
       shown: (terminals) => {
         forgetTurns(new Set(terminals.map((terminal) => terminal.address)));
-        return options.codexSession && terminals.some(needsJob) ? terminals.map(withJob) : terminals;
+        // local patch 15: hc keeps a folder the shell may have left when it names no foreground: that shell's own folder,
+        // where the job in front started, stands in
+        // only a terminal of this very Linux PC: another platform has no /proc, another machine's pid is not ours
+        const located = !localLinux ? terminals : terminals.map((terminal) => {
+          const folder = !terminal.foreground && typeof terminal.pid === "number" && !onOtherMachine(terminal.address)
+            ? shellFolderBehindJob(terminal.pid) : null;
+          return folder === null ? terminal : { ...terminal, cwd: folder };
+        });
+        return options.codexSession && located.some(needsJob) ? located.map(withJob) : located;
       },
     });
     const processInfos: Record<string, PaneProcessInfo> | undefined = options.otherMachine ? undefined : Object.fromEntries(

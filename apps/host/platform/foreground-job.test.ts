@@ -1,4 +1,7 @@
 import { expect, it } from "bun:test";
+import { realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { shellFolderBehindJob } from "./shell-folder.ts";
 import { linuxForegroundJob } from "./foreground-job.ts";
 
 function fixture(parent = 10) {
@@ -40,4 +43,19 @@ it.each(["other tty", "other session", "background", "pid reused", "shell change
     }
     return read(path);
   })).toBeNull();
+});
+
+it.skipIf(process.platform !== "linux")("local patch 15: reads the folder of the shell behind the job in front of it", async () => {
+  let ready!: () => void;
+  const shown = new Promise<void>((resolve) => { ready = resolve; });
+  // the terminal echoes the line typed: the marker is only whole in what the job prints
+  let out = "";
+  const folder = realpathSync(tmpdir());
+  const shell = Bun.spawn(["bash", "--norc", "--noprofile", "-i"], { cwd: folder, terminal: { cols: 80, rows: 24, data(_t: unknown, bytes: Uint8Array) { out += new TextDecoder().decode(bytes); if (out.includes("READY-15")) ready(); } } } as never);
+  try {
+    expect(shellFolderBehindJob(shell.pid)).toBeNull();
+    (shell as unknown as { terminal: { write(text: string): void } }).terminal.write("sleep 30 & sh -c 'printf READY-%s 15; sleep 31'\n");
+    await Promise.race([shown, Bun.sleep(10_000).then(() => { throw new Error("the job never started"); })]);
+    expect(shellFolderBehindJob(shell.pid)).toBe(folder);
+  } finally { shell.kill(); }
 });
