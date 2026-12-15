@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowDown } from "lucide-react";
 import type { GhosttyTerminal } from "../lib/ghostty/terminal.ts";
 import type { PaneFindResponse, PaneScrollInfo } from "../../../../packages/protocol/protocol.ts";
@@ -19,6 +19,7 @@ interface Props {
   terminal: GhosttyTerminal | null;
   paneId: string;
   pageScroll?: { current: ((direction: -1 | 1) => void) | null } | undefined;
+  emptyHistoryRef?: { current: boolean };
   lineScroll?: { current: ((lines: number, source?: "touch") => void) | null } | undefined;
   onApplicationPage?: (direction: -1 | 1) => void;
   /** A wheel over a screen herdr keeps no history for; true when the program took it. */
@@ -45,7 +46,7 @@ function claimTouchStart(node: HTMLButtonElement | null): (() => void) | undefin
   return () => node.removeEventListener("touchstart", claim);
 }
 
-export function TerminalViewportTools({ viewportIntent, terminal, paneId, pageScroll, lineScroll, onApplicationPage, onApplicationWheel, enabled, interactive, search, onError }: Props) {
+export function TerminalViewportTools({ viewportIntent, terminal, paneId, pageScroll, lineScroll, emptyHistoryRef, onApplicationPage, onApplicationWheel, enabled, interactive, search, onError }: Props) {
   const t = useT();
   const api = useMachineApi();
   const layer = useRef<HTMLDivElement>(null);
@@ -53,6 +54,12 @@ export function TerminalViewportTools({ viewportIntent, terminal, paneId, pageSc
   // read up in the history xterm keeps itself (a herdr-core server's `terminal-history`): herdr's metrics never see it
   const [localBack, setLocalBack] = useState(false);
   const scrollRef = useRef(scroll); scrollRef.current = scroll;
+  const emptyHistory = enabled && interactive && validScroll(scroll) && scroll.max_offset_from_bottom === 0;
+  useLayoutEffect(() => {
+    if (!emptyHistoryRef || !emptyHistory) return;
+    emptyHistoryRef.current = true;
+    return () => { emptyHistoryRef.current = false; };
+  }, [emptyHistoryRef, emptyHistory]);
   const [box, setBox] = useState<Box | null>(null);
   const [hits, setHits] = useState<FindCellRect[]>([]);
   const previewRef = useRef<number | null>(null);

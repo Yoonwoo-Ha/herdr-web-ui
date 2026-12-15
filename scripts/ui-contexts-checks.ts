@@ -111,7 +111,7 @@ export async function runUiContextChecks(group: UiContextGroup): Promise<void> {
       ["settings", "checkNotificationStartup", () => checkNotificationStartup(browser!, origin, paneA, paneB)],
       ["settings", "checkNotificationView", () => checkNotificationView(browser!, origin)],
       ["mobile", "checkMobileViewport", () => checkMobileViewport(browser!, origin, paneB)],
-      ["terminal", "checkTerminalPinch", () => checkTerminalPinch(browser!, origin, paneB)],
+      ["terminal", "checkTerminalPinch", () => checkTerminalPinch(browser!, origin, paneA)],
       ["mobile", "checkKeyBarKeepsKeyboardDown", () => checkKeyBarKeepsKeyboardDown(browser!, origin)],
       ["mobile", "checkMobileTabs", () => checkMobileTabs(browser!, origin)],
       ["terminal", "checkHeaderLensSwitch", () => checkHeaderLensSwitch(browser!, origin)],

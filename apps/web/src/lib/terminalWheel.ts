@@ -32,10 +32,9 @@ export function canPanTerminalGrid(view: Pick<HTMLElement, "scrollTop" | "scroll
   return delta < 0 ? view.scrollTop > 1 : delta > 0 && view.scrollTop < view.scrollHeight - view.clientHeight - 1;
 }
 
-// Only herdr-core streams the program's own modes. A herdr attach also looks like a
-// fullscreen mouse target, but it takes herdr's wheel step (three rows by default).
-export function oneRowWheel(agent: string | null, terminalHistory: boolean, alternate: boolean, mouse: GhosttyTerminal["mouseTrackingMode"]): boolean {
-  return terminalHistory && alternate && mouse !== "none" && (agent === "codex" || agent === "claude" || labelledAgent(agent) === "pi");
+// These apps scroll one row per report when the wheel reaches them. Herdr's own history takes three.
+export function oneRowWheel(agent: string | null, appScroll: boolean, alternate: boolean, mouse: GhosttyTerminal["mouseTrackingMode"]): boolean {
+  return appScroll && alternate && mouse !== "none" && (agent === "codex" || agent === "claude" || labelledAgent(agent) === "pi");
 }
 
 /** herdr owns history; the input layer owns encoding mouse reports for applications that use them. */

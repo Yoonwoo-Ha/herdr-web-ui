@@ -315,6 +315,7 @@ export function terminalMountHarness() {
       keyboardToggleFocusRef: ref(false),
       leaveRef: ref(noop),
       typeAheadRef: ref(noop),
+      emptyHistoryRef: ref(false),
       lineScroll: ref(null),
       machineId: "local",
       machineSessions: sessions,

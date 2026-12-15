@@ -27,6 +27,7 @@ describe("a page held for a scroll read on stale zero-history metrics", () => {
   let scrolledTo: number[] = [];
   let applicationPages: number[] = [];
   let output: () => void = () => {};
+  const emptyHistoryRef = { current: false };
   const pageScroll: { current: ((direction: -1 | 1) => void) | null } = { current: null };
 
   beforeEach(async () => {
@@ -58,7 +59,7 @@ describe("a page held for a scroll read on stale zero-history metrics", () => {
       onScroll: () => disposable, onRender: () => disposable, onResize: () => disposable,
     } as unknown as GhosttyTerminal;
     await page.render(createElement(TerminalViewportTools, {
-      viewportIntent: new ViewportIntentGate(), terminal, paneId: "w1:p1", pageScroll,
+      viewportIntent: new ViewportIntentGate(), terminal, paneId: "w1:p1", pageScroll, emptyHistoryRef,
       onApplicationPage: (direction) => { applicationPages.push(direction); },
       enabled: true, interactive: true, search: null, onError: (message) => { throw new Error(message); },
     }));
@@ -92,6 +93,12 @@ describe("a page held for a scroll read on stale zero-history metrics", () => {
       while (reads.length) await answer(metrics(max, scrolledTo.at(-1) ?? 0));
     }
   }
+
+  it("stops reporting an empty history as soon as herdr has lines to scroll", async () => {
+    expect(emptyHistoryRef.current).toBe(true);
+    await drain();
+    expect(emptyHistoryRef.current).toBe(false);
+  });
 
   it("scrolls the shell's history once when the read began in time but returns after the hold", async () => {
     await act(async () => { pageScroll.current!(-1); });

@@ -25,8 +25,7 @@ export function createTouchSelection(m: TerminalMount) {
   // normal buffer scrolls its own viewport and the alternate buffer (with mouse
   // reporting on) forwards the gesture to herdr, exactly like a mouse wheel.
   // The text follows the finger, as everywhere on a phone: dragging down brings
-  // older lines in. Each event carries the finger's position, since xterm reports
-  // a wheel at the cell under it (without one, every report said row 1, column 1).
+  // older lines in.
   let touchX = 0;
   let touchY = 0;
   let touchPixels = 0;
@@ -271,14 +270,18 @@ export function createTouchSelection(m: TerminalMount) {
     const mouse = term.mouseTrackingMode;
     const mirror = scrollableMirror();
     const omo = wheelStateRef.current.omoQuestion;
+    const agent = agentRef.current;
+    // A herdr attach always reports a fullscreen mouse target. When herdr has no history
+    // it forwards the wheel to Codex, which scrolls one row per report.
+    const appScroll = socket.hasTerminalHistory() || (agent === "codex" && m.deps.emptyHistoryRef.current);
     const route: "line-api" | "app-wheel" | "wheel" = mirror || omo
       ? "line-api"
-      : oneRowWheel(agentRef.current, socket.hasTerminalHistory(), alternate, mouse)
+      : oneRowWheel(agent, appScroll, alternate, mouse)
         ? "app-wheel"
         : "wheel";
     return {
       route,
-      mode: `${route}:${alternate}:${mouse}`,
+      mode: `${route}:${alternate}:${mouse}:${agent === "codex"}`,
       ownHistory: (term.options.scrollback ?? 0) > 0 && !alternate && mouse === "none" && !mirror && !omo,
     };
   };
@@ -387,7 +390,10 @@ export function createTouchSelection(m: TerminalMount) {
     const pane = paneRef.current;
     const generation = m.outputGeneration;
     const clientX = touchX;
-    const clientY = touchY;
+    // Codex ignores wheels over the pinned first row and the composer. Keep the swipe and its
+    // glide on the second row, inside the transcript even when the keyboard leaves a short grid.
+    const screen = route === "app-wheel" && agentRef.current === "codex" ? target.querySelector(".xterm-screen")?.getBoundingClientRect() : null;
+    const clientY = screen ? screen.top + 1.5 * screen.height / term.rows : touchY;
     touchPacer.push(steps, {
       allowed: () => !m.disposed && pane !== null && paneRef.current === pane && generation === m.outputGeneration
         && !chatViewRef.current && !observeRef.current && !heldRef.current && !releasedRef.current && !adopted() && socket.canInput(pane)

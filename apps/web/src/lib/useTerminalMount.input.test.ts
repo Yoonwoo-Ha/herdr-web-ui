@@ -148,7 +148,7 @@ function sentFrame(ws: FakeSocket, match: (frame: FakeSocket["sent"][number]) =>
 }
 
 describe("useTerminalMount input controllers", () => {
-  const { mountTerminal, page } = terminalMountHarness();
+  const { mountTerminal, page, flushRaf } = terminalMountHarness();
   const spies: { mockRestore(): void }[] = [];
   afterEach(() => {
     for (const spy of spies.splice(0)) spy.mockRestore();
@@ -206,6 +206,68 @@ describe("useTerminalMount input controllers", () => {
     expect(removed).toEqual([]);
     await page().render(null);
     expect(removed).toEqual(REMOVED);
+  });
+
+  describe("touch scrolling in a fullscreen terminal", () => {
+    async function fullscreen(agent: string, history: "core" | "herdr" | "empty" = "core") {
+      // Happy DOM's WheelEvent extends UIEvent and drops the pointer coordinates.
+      class PositionedWheel extends WheelEvent {
+        constructor(type: string, init: WheelEventInit = {}) {
+          super(type, init);
+          Object.defineProperties(this, { clientX: { value: init.clientX }, clientY: { value: init.clientY } });
+        }
+      }
+      Object.defineProperty(globalThis, "WheelEvent", { configurable: true, value: PositionedWheel });
+      const { screen, ws, receivePty } = await mountTerminal({
+        cols: 39, rows: 11, narrow: true, coarse: true, terminalHistory: history === "core",
+        deps: { agentRef: { current: agent }, emptyHistoryRef: { current: history === "empty" } },
+      });
+      await receivePty("\x1b[?1049h\x1b[?1003h\x1b[?1006h");
+      const inputs = () => ws.sent.filter(frame => frame.type === "input").map(frame => frame.text).join("");
+      const swipe = (to: number) => {
+        const start = at(4, 4), end = at(4, to);
+        dispatchTouch(screen, "touchstart", start.clientX, start.clientY, 100);
+        dispatchTouch(screen, "touchmove", end.clientX, end.clientY, 200);
+        dispatchTouch(screen, "touchend", end.clientX, end.clientY, 300);
+        flushRaf();
+        return inputs();
+      };
+      return { screen, inputs, swipe };
+    }
+
+    // At 39×11 Codex 0.177.4 scrolls only on rows 2–5. Row 1 pins the prompt and rows 6–11 hold the composer and footer.
+    const transcriptWheels = (button: 64 | 65) => [2, 3, 4, 5].map(row => `\x1b[<${button};5;${row}M`.repeat(4));
+
+    it("keeps all four rows of travel when a swipe reaches the Codex composer", async () => {
+      const { swipe } = await fullscreen("codex");
+      expect(transcriptWheels(64)).toContain(swipe(8));
+    });
+
+    it("keeps all four rows of travel when a swipe reaches the pinned Codex prompt", async () => {
+      const { swipe } = await fullscreen("codex");
+      expect(transcriptWheels(65)).toContain(swipe(0));
+    });
+
+    it("sends one report per row when herdr has no history and forwards the swipe to Codex", async () => {
+      const { swipe } = await fullscreen("codex", "empty");
+      expect(transcriptWheels(64)).toContain(swipe(8));
+    });
+
+    it("keeps herdr's three-row steps when it scrolls an inline Codex pane", async () => {
+      const { swipe } = await fullscreen("codex", "herdr");
+      expect(swipe(8)).toBe("\x1b[<64;5;9M");
+    });
+
+    it("keeps the finger's coordinates for Claude Code", async () => {
+      const { swipe } = await fullscreen("claude");
+      expect(swipe(8)).toBe("\x1b[<64;5;9M".repeat(4));
+    });
+
+    it("keeps the pointer's coordinates for a real Codex wheel", async () => {
+      const { screen, inputs } = await fullscreen("codex");
+      screen.dispatchEvent(trusted(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaMode: 1, deltaY: -1, ...at(4, 8) })));
+      expect(inputs()).toBe("\x1b[<64;5;9M".repeat(3));
+    });
   });
 
   describe("touch selection", () => {

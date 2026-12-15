@@ -91,6 +91,7 @@ export interface TerminalMountDeps {
   keyboardToggleFocusRef: RefObject<boolean>;
   leaveRef: RefObject<() => void>;
   typeAheadRef: RefObject<(pane: string) => void>;
+  emptyHistoryRef: RefObject<boolean>;
   lineScroll: RefObject<((lines: number, source?: "touch") => void) | null>;
   machineId: string;
   machineSessions: MachineSessionRegistry | null;
