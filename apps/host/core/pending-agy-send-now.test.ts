@@ -87,6 +87,16 @@ function pane() {
   return { delivery, page, typed, now, on, settled, event, queue, rows, results, sendNow, queuesOnEnter, afterEnter, selection };
 }
 
+it.each(["", "\nGemini 4 Neon (High) · Auto · ctx 26% · 5h 4%"])("hands a follow-up to Agy's queue with one Enter (custom status %p)", async extra => {
+  const d = pane();
+  d.now.screen = agyScreen([]).replace("Press up to edit queued messages", "esc to cancel     Gemini 4 Neon · high").trimEnd() + extra;
+  d.queuesOnEnter("X");
+  await d.delivery.pendingFrames.submit(d.page as never, { type: "submit", id: 1, pane_id: "p", text: "X", payload: "X",
+    delivery: "queue", queue_agent: "agy", agent_only: true });
+  expect(d.typed).toEqual(["paste:X", "Enter"]);
+  expect(d.rows()).toEqual([]);
+});
+
 describe("Send now on a working agy (#4325)", () => {
   it.each([false, true])("confirms native explicit input accepted on Enter while background work keeps agy working (#6516, stale queued row: %s)", async (staleRow) => {
     const root = mkdtempSync(join(tmpdir(), "agy-send-now-"));

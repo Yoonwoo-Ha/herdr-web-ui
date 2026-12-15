@@ -23,6 +23,8 @@ export const CONFIGS: Config[] = [
   // the class and its callers, whatever statuses come and whatever the reads say
   { ...described, free: true, name: "gate", agent: "codex", messages: 3, owners: ["a"], blocks: 0, gone: true, moves: false, holds: true, rules: gate, expect: "holds" },
   { ...described, free: true, rest: "done", name: "gate-two-pages", agent: "codex", messages: 2, owners: ["a", "b"], blocks: 0, gone: true, moves: true, holds: true, rules: gate, expect: "holds" },
+  { ...small, free: true, name: "gate-native-claude", agent: "claude", messages: 2, owners: ["a", "b"], rules: [...gate, "NativeQueuePreservesOrder"], expect: "holds" },
+  { ...small, free: true, name: "gate-native-codex", agent: "codex", served: true, messages: 2, owners: ["a", "b"], rules: [...gate, "NativeQueuePreservesOrder"], expect: "holds" },
   // with the agent and herdr described
   { ...described, name: "turns-claude", agent: "claude", messages: 3, owners: ["a"], blocks: 1, gone: true, moves: false, holds: true, rules: all, expect: "holds" },
   { ...described, rest: "done", name: "turns-codex", agent: "codex", messages: 2, owners: ["a"], blocks: 1, gone: true, moves: false, holds: true, rules: all, expect: "holds" },
@@ -44,6 +46,7 @@ export const CONFIGS: Config[] = [
   broken("told-end-not-awaited", "QueueWaitsForTurnEvidence", { free: true, served: true }),
   broken("lost-end-ends-wait", "QueueWaitsForTurnEvidence", { free: true, served: true }),
   broken("told-wait-not-counted", "QueueWaitsForTurnEvidence", { free: true, served: true }),
+  broken("native-overtakes", "NativeQueuePreservesOrder", { free: true, agent: "claude", messages: 2, owners: ["a", "b"] }),
   broken("ready-without-working", "NoAutomaticEnterIntoQueuedTurn"),
   // what the code does today: see README.md, "Open finding"
   { ...small, name: "finding-late-status-events", agent: "claude", overtake: true, lateEvents: true, rules: turn, expect: "NoAutomaticEnterIntoQueuedTurn" },

@@ -304,6 +304,23 @@ describe("the demo's socket", () => {
     assert.equal((await interrupted).data, `^C\r\n${prompt}`);
   });
 
+  it("marks an idle queue submission as typed once, only on its first receipt", async () => {
+    const { socket } = await connect();
+    const pane = panes.omp;
+    say(socket, { type: "attach", pane_id: pane, cols: 80, rows: 24, keep_size: true });
+    const submit = (id: number) => {
+      const reply = frame(socket, message => message.type === "submit-result" && message.id === id);
+      say(socket, { type: "submit", id, pane_id: pane, text: "demo follow-up", payload: "demo follow-up",
+        agent_only: true, queue_agent: "omp", delivery: "queue" });
+      return reply;
+    };
+    assert.equal((await submit(1)).typed_now, true);
+    assert.equal((await submit(1)).typed_now, undefined);
+    const queued = await submit(2);
+    assert.equal(queued.pending.state, "queued");
+    assert.equal(queued.typed_now, undefined);
+  });
+
   it("holds a message under its own pending id, and sends an immediate one to the agent's chat", async () => {
     const { socket } = await connect();
     say(socket, { type: "attach", pane_id: panes.cli, cols: 80, rows: 24, keep_size: true });

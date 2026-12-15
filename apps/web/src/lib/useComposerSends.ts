@@ -14,7 +14,7 @@ import { plainError } from "./paneTerminalShared.ts";
 import type { Translate } from "./i18n.ts";
 import type { MachineSession } from "./machineSession.ts";
 import { currentComposerTarget } from "./liveSessions.ts";
-import { isPlainCodexText } from "../../../../packages/protocol/submit.ts";
+import { canQueueText, checkQueueEditor, isPlainCodexText } from "../../../../packages/protocol/submit.ts";
 import { timingPaint } from "./deviceTimings.ts";
 
 export interface ComposerSendsDeps {
@@ -132,8 +132,14 @@ export function useComposerSends(deps: ComposerSendsDeps) {
       const listening = socketRef.current;
       const cardWaits = listening?.featuresListed?.() === true ? listening.typesArrows() : true;
       const settled = composerDelivery(agent, agentStatus, cardWaits);
-      const queued = settled === "queue" && agentStatus === "working" && inputAtRest?.() === true ? "immediate" : settled;
-      const delivery: SubmitDelivery = hold ? "hold" : queued === "queue" && !settings.autoSendQueued ? "hold" : queued;
+      const checkEditor = (agentStatus === "idle" || agentStatus === "done") && checkQueueEditor(agent);
+      let delivery: SubmitDelivery = settled;
+      if (hold) delivery = "hold";
+      else if ((agentStatus === "working" || checkEditor)
+        && settings.autoSendQueued && !now && !sendAnyway && clearDraft === undefined
+        && canQueueText(agent, composerMessage(text))) delivery = { queueAgent: agent };
+      else if (settled === "queue" && agentStatus === "working" && inputAtRest?.() === true) delivery = "immediate";
+      else if (settled === "queue" && !settings.autoSendQueued) delivery = "hold";
       // Send anyway answered a box seen at once: an agent that started working since would queue it unchecked.
       // Send it too: queued, the draft's text could go again after the draft itself was sent in the terminal
       if ((sendAnyway || asDraft) && delivery !== "immediate") return t("Not sent: the agent started working since. Check the terminal, then send again.");

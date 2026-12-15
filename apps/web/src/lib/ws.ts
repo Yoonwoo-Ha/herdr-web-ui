@@ -3,6 +3,7 @@ import { receiptResumeId } from "./receiptResume.ts";
 import { ACCOUNT_OPENS_ALL_CAPABILITY } from "../../../../packages/protocol/account-devices-api.ts";
 import { OUTPUT_STALLED_CLOSE_CODE } from "../../../../packages/protocol/terminal-flow.ts";
 import { TERMINAL_ZSTD } from "../../../../packages/protocol/terminal-zstd.ts";
+import type { QueueAgent } from "../../../../packages/protocol/submit.ts";
 import type { WriteStamp } from "../../../../packages/protocol/input-ledger.ts";
 import type { LeaseClientFrame } from "../../../../packages/protocol/typing-lease.ts";
 import { reaches, type VouchedFeature } from "../../../../packages/protocol/hop-marks.ts";
@@ -23,7 +24,7 @@ export interface SubmitSelection {
   expectedTarget: string | undefined;
   current: () => boolean;
 }
-export type SubmitDelivery = "immediate" | "queue" | "hold";
+export type SubmitDelivery = "immediate" | "queue" | "hold" | { queueAgent: QueueAgent };
 export type SubmitResult = { ok: true; pending?: PendingMessage; unconfirmed?: true; replayed?: true; typedNow?: true; sendingAt?: string } | { ok: false; code: string; message: string; draft?: string; box?: string };
 
 /**

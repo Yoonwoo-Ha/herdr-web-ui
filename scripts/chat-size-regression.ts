@@ -909,8 +909,8 @@ export async function checkInactiveAttachLifecycle(browser: Browser, origin: str
         }
         if (queueScenario) {
           await page.locator('.composer-status[data-status="working"]').waitFor();
-          await page.locator(".composer-text").fill("lifecycle follow-up");
-          assert.equal(await page.locator(".composer-text").inputValue(), "lifecycle follow-up");
+          await page.locator(".composer-text").fill("/review lifecycle follow-up");
+          assert.equal(await page.locator(".composer-text").inputValue(), "/review lifecycle follow-up");
           await page.locator(".composer-text").press("Enter");
           await waitWire("out", "submit");
           if (scenario === "queue-switch") await page.locator('.pending-message[data-state="queued"]').waitFor();

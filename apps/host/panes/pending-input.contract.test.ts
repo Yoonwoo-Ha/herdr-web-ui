@@ -70,6 +70,81 @@ describe("connection-owned pending input", () => {
     expect(f.bytes()).toBe(`${paste("send this now")}\r`);
   }, 30_000);
 
+  it("delivers successive native queue messages to a working Claude with plain Enter, once each", async () => {
+    const f = await setup("native-queue", "claude", "\\x1b[>4;2m› Message\n");
+    const target = await f.socket.target(f.pane);
+    const frame = { type: "submit", pane_id: f.pane, agent_only: true, pending_target: target, delivery: "queue", queue_agent: "claude" };
+    for (const id of [1, 2]) {
+      const text = "follow up " + id;
+      f.socket.send({ ...frame, id, text, payload: paste(text) });
+      expect(await f.socket.result(id)).toMatchObject({ ok: true, typed_now: true });
+    }
+    f.socket.send({ ...frame, id: 1, text: "follow up 1", payload: paste("follow up 1") });
+    f.socket.send({ ...frame, id: 3, text: "/model", payload: paste("/model") });
+    expect(await f.socket.result(3)).toMatchObject({ ok: true, pending: { state: "queued" } });
+    await f.waitBytes(paste("follow up 2") + "\r");
+    expect(f.bytes()).toBe(paste("follow up 1") + "\r" + paste("follow up 2") + "\r");
+  }, 30_000);
+
+  it("binds native delivery to the requested agent and queues plain text with Tab on a working Codex", async () => {
+    const f = await setup("native-codex", "codex", "• Working (2s • esc to interrupt)\n› \\x1b[2mAsk Codex to do anything\\x1b[0m\n  ? for shortcuts\n");
+    const request = { type: "submit", pane_id: f.pane, text: "follow up", payload: paste("follow up"), delivery: "queue", agent_only: true };
+    f.socket.send({ ...request, id: 1, queue_agent: "grok" });
+    expect(await f.socket.result(1)).toMatchObject({ ok: false, code: "pending_target_changed" });
+    expect(f.bytes()).toBe("");
+    f.socket.send({ ...request, id: 2, queue_agent: "codex" });
+    expect(await f.socket.result(2)).toMatchObject({ ok: true, typed_now: true });
+    await f.waitBytes("\t");
+    expect(f.bytes()).toBe(paste("follow up") + "\t");
+  }, 30_000);
+
+  it("keeps a native queue request behind another connection's queued message for Claude", async () => {
+    const f = await setup("native-backlog");
+    const other = await f.another();
+    const first = await f.queue(1, "first");
+    other.send({ type: "submit", id: 1, pane_id: f.pane, text: "second", payload: paste("second"), delivery: "queue",
+      queue_agent: "claude", agent_only: true, pending_target: await other.target(f.pane) });
+    const second = await other.result(1);
+    expect(second).toMatchObject({ ok: true, pending: { state: "queued" } });
+    expect(f.bytes()).toBe("");
+    await f.state("idle"); await f.removed(first.id); await f.waitBytes("\r");
+    expect(f.bytes()).toBe(paste("first") + "\r");
+    await f.state("working"); await f.state("idle"); await f.removed(second.pending.id, "sent", other);
+    await f.waitBytes(paste("second") + "\r");
+    expect(f.bytes()).toBe(paste("first") + "\r" + paste("second") + "\r");
+  }, 30_000);
+
+  it("keeps a native queue message in Ovis when Claude has an unsent draft", async () => {
+    const rule = "─".repeat(60);
+    const f = await setup("native-draft", "claude", rule + "\n❯ unfinished draft\n" + rule + "\n  [Haiku 4.5] │ project\n");
+    f.socket.send({ type: "submit", id: 1, pane_id: f.pane, text: "follow up", payload: paste("follow up"), delivery: "queue",
+      queue_agent: "claude", agent_only: true, pending_target: await f.socket.target(f.pane) });
+    const reply = await f.socket.result(1);
+    expect(reply).toMatchObject({ ok: true, pending: { state: "queued" } });
+    expect(f.bytes()).toBe("");
+    await f.showScreen("› Message\n");
+    await f.state("idle"); await f.removed(reply.pending.id); await f.waitBytes("\r");
+    expect(f.bytes()).toBe(paste("follow up") + "\r");
+  }, 30_000);
+
+  it("never commits or retries a native paste after Claude switches conversations", async () => {
+    const f = await setup("native-target");
+    const request = { type: "submit", pane_id: f.pane, text: "follow up", payload: paste("follow up"), delivery: "queue",
+      queue_agent: "claude", agent_only: true };
+    f.socket.send({ ...request, id: 1 });
+    expect(await f.socket.result(1)).toMatchObject({ ok: false, code: "invalid_delivery" });
+    expect(f.bytes()).toBe("");
+    const record = await nativeRecord(f.pane);
+    const hold = holdConnect("keys");
+    f.socket.send({ ...request, id: 2, pending_target: await f.socket.target(f.pane) });
+    await hold.reached;
+    try { changeSession(record); } finally { hold.release(); }
+    expect(await f.socket.result(2)).toMatchObject({ ok: false, code: "submit_changed" });
+    await f.state("idle");
+    expect(f.bytes()).toBe(paste("follow up"));
+    expect(f.socket.seen.some(frame => frame.type === "pending-messages" && frame.messages.length)).toBe(false);
+  }, 30_000);
+
   it("queues any working agent and advances one message per confirmed turn", async () => {
     const f = await setup("automatic");
     const first = await f.queue(1, "한글 👩🏽‍💻\nnext"); const second = await f.queue(2, "second");

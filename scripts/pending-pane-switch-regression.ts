@@ -125,7 +125,8 @@ try {
     await herdrRpc("pane.report_agent", { pane_id: pane, source: "manual", agent: "claude", state });
     await until(() => state === "idle" ? ["idle", "done"].includes(statuses.get(pane) ?? "") : statuses.get(pane) === state, `the bridge reports ${state}`);
   };
-  const queue = async (text: string, state = "queued"): Promise<PendingMessage> => {
+  const queue = async (message: string, state = "queued"): Promise<PendingMessage> => {
+    const text = state === "queued" ? `/review ${message}` : message;
     await current(pane).locator('.composer-status[data-status="working"]').waitFor();
     await inputReady(pane);
     const after = received.length;
@@ -182,6 +183,21 @@ try {
     await capture(`delivered-after-${destination}`);
   }
   console.log("PASS tab and workspace switches deliver queued messages once to the original pane without browser replay");
+
+  {
+    await report("working");
+    await current(pane).locator('.composer-status[data-status="working"]').waitFor();
+    for (const text of ["first native follow-up", "second native follow-up"]) {
+      await composer().fill(text);
+      await current(pane).getByRole("button", { name: "Send message", exact: true }).click();
+      delivered += paste(text);
+      await until(async () => bytes() === delivered && await composer().inputValue() === "", "Claude receives the follow-up while working");
+      assert.equal(await rows().count(), 0);
+    }
+    await report("idle");
+    await noBytes(delivered, "turn end never repeats a native submission");
+  }
+  console.log("PASS two follow-ups reach Claude during one turn with no Ovis pending row");
 
   await automatic(false);
   {

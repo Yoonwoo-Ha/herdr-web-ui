@@ -8,6 +8,31 @@ export type SubmitDelivery = NonNullable<SubmitFrame["delivery"]>;
 // The host gives a submit 45s to start and two more 10s RPCs to finish.
 export const SUBMIT_TIMEOUT_MS = 90_000;
 
+export const NATIVE_QUEUE_KEYS = {
+  claude: ["Enter"], agy: ["Enter"], grok: ["Enter"],
+  codex: ["Tab"], gemini: ["Tab"], hermes: ["Tab"],
+  pi: ["alt+enter"], omp: ["ctrl+q"], copilot: ["ctrl+q"],
+  opencode: ["ctrl+x", "Enter"],
+} as const;
+export type QueueAgent = keyof typeof NATIVE_QUEUE_KEYS;
+
+export function isQueueAgent(agent: unknown): agent is QueueAgent {
+  return typeof agent === "string" && Object.hasOwn(NATIVE_QUEUE_KEYS, agent);
+}
+
+/** These CLIs can show a running turn while herdr still reports idle. */
+export function checkQueueEditor(agent: string | null): agent is "copilot" | "omp" | "hermes" {
+  return agent === "copilot" || agent === "omp" || agent === "hermes";
+}
+
+/** Tab can accept an autocomplete candidate. Slash and shell commands can run immediately. */
+export function canQueueText(agent: string | null, text: string): agent is QueueAgent {
+  if (!isQueueAgent(agent) || /^\s*[!/]/u.test(text)) return false;
+  if (agent === "codex") return isPlainCodexText(text);
+  if (agent === "omp" && /^\s*(?:->|=>)/u.test(text)) return false;
+  return agent === "claude" || !/(?:^|\s)[@$]/u.test(text);
+}
+
 export function isPlainCodexText(text: string): boolean {
   return !/(?:^|\s)[!/@$]\S*/u.test(text)
     && !/\.(?:png|jpe?g|gif|webp|bmp|tiff?|heic|svg)(?![\p{L}\p{N}_])/iu.test(text);
@@ -15,6 +40,7 @@ export function isPlainCodexText(text: string): boolean {
 
 interface SubmitOptions {
   delivery?: SubmitDelivery | undefined;
+  queueAgent?: QueueAgent | undefined;
   agentOnly?: boolean;
   expectedTarget?: string | undefined;
   pendingTarget?: string | undefined;
@@ -32,6 +58,7 @@ export function submitFrame(id: number, paneId: string, text: string, options: S
     type: "submit", id, pane_id: paneId, text,
     payload: options.payload ?? text.replace(/\r?\n/g, "\r"),
     ...(options.delivery !== undefined ? { delivery: options.delivery } : {}),
+    ...(options.queueAgent ? { queue_agent: options.queueAgent } : {}),
     ...(options.agentOnly ? { agent_only: true } : {}),
     ...(options.expectedTarget !== undefined ? { expected_target: options.expectedTarget } : {}),
     ...(options.pendingTarget !== undefined ? { pending_target: options.pendingTarget } : {}),

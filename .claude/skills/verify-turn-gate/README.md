@@ -18,12 +18,22 @@ few of those orders. This check covers every order within its bounds.
 | --- | --- | --- |
 | `QueueWaitsForTurnEvidence` | From the `committing` of an Enter on, the queue is offered no message of that pane until readings of the agent made after that commit have shown the turn to start and then to finish: ready after work for an Enter that joined a turn at work, and ready, work, ready after the Escape of a Codex Send now. A reading is a status event, a snapshot's status that no event overtook, or the last read of a later send. One made before the commit, or before a reading already counted, says nothing of the turn. The wait may end without that only where no message of the pane is left queued, in the step that ends it: the start timeout, the pane ending or moving. Where the agent itself tells a turn's end (a Codex on the server Ovis started for it: the turn `turn/start` answered with, or one that server says its thread runs), the queue is offered nothing until that end is told or can no longer be told. Told, it ends the wait of the Enter that turn was taken as, and of every Enter before it, as the server ran no turn when it took the message. No longer told, the turn's wait is by the readings again, also for a turn the queue did not start. A start timeout that passes while that end is awaited is judged once the wait is over. | The queue takes up the next message on the strength of a status that says nothing about the turn before it. |
 | `NoAutomaticEnterIntoQueuedTurn` | The queue's own Enter never reaches the agent while the agent is on, or has yet to begin, the turn of a message this queue sent before it. | The message lands in that turn: steered into it, queued behind it by the agent, or merged with it. |
+| `NativeQueuePreservesOrder` | A direct submission to the agent's queue waits behind earlier queued, in-flight, and unconfirmed messages on the same pane. | The second message reaches the agent first. |
 
 The first rule is about the class and its callers, and is also asked with no description of the
 agent at all: any status at any time. The second is the harm itself, and needs a description of
 the agent and of herdr: see [what the check assumes](#what-the-check-assumes). A break of the
 first is an early offer; whether a key follows depends on the queue's own reads of the pane before
 its paste and before its Enter, which the second rule takes into account.
+
+`gate-native-claude` and `gate-native-codex` check the first and third rules with two senders
+and arbitrary status reports. A new message can join a committed turn. The host still checks
+for earlier messages in Ovis before it presses the agent's queue shortcut. An explicit hold
+is independent of later sends. The Codex run also checks that a turn tracked by its server
+keeps the queue waiting. Neither run predicts when the agent reads a message in its own queue.
+
+Closing a Claude dialog restores the previous status only if it still applies. If a sender
+has since committed another message, the old status cannot prove that the new turn ended.
 
 ## What is real code and what is described
 
@@ -194,8 +204,8 @@ old delivery leases. It does not count a replacement as evidence that a turn fin
   not explored. A held copy sent again is explored, as one step, for a row still listed.
 - A frame that already waits in the lane behind another, and what it captured before it got
   there. A pane id herdr gives to another pane. A pane moved twice, or onto an id in use.
-- Explicit sends. A Send now or a message typed at once may land in any turn: that is the user's
-  choice, and no rule here is about it.
+- Which turn receives an explicit send. **Send now** can also move a message ahead of earlier
+  rows. `NativeQueuePreservesOrder` checks only a plain send to the agent's queue.
 - Whether a message is typed twice or after its page left (`verify-pending-lease`). Whether a
   held message stays held, or a row is dropped. Whether the queue ever goes on: a wait that never
   ends breaks no rule here.

@@ -359,7 +359,7 @@ export const agyInputRow: InputRowRecognizer = (screen) => {
 
 /**
  * Grok: the bottom-most `│ ❯ │` row empty with every row of the box under it (a draft's later lines, Grok 1.0.77),
- * `Ctrl+.:shortcuts` in the last two rows, and no modal on screen (`Esc close`, `F2/Esc close`, `Esc:cancel`, a
+ * `Ctrl+.:shortcuts` or `Ctrl+x:shortcuts` in the last two rows, and no modal on screen (`Esc close`, `F2/Esc close`, `Esc:cancel`, a
  * `┌─ … ─` title). A modal drawn across the row leaves box characters in it. The Agent Dashboard has its own
  * field (`Enter:create` in its footer) and /history's search reads `│ ?`.
  */
@@ -377,7 +377,7 @@ export const grokInputRow: InputRowRecognizer = (screen) => {
   if (body !== "" || lines.some((line) => line !== "")) return "draft";
   const modal = screen.rows.some((row) => row.text.includes("Esc close") || row.text.includes("F2/Esc close")
     || row.text.includes("Esc:cancel") || /┌─ .* ─/.test(row.text));
-  return modal || !lastTwo.some((row) => row.includes("Ctrl+.:shortcuts")) ? "covered" : "ready";
+  return modal || !lastTwo.some((row) => /Ctrl\+[.x]:shortcuts/u.test(row)) ? "covered" : "ready";
 };
 
 /**

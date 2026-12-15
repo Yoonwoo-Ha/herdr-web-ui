@@ -164,11 +164,14 @@ export type ClientMessage =
    * same command_key must carry the same target.
    * `pending_target` (feature "pending-target") binds a queued or held agent-only message and its saved resend to the
    * conversation selected when the user pressed Send. The queue checks it before acceptance and delivery.
+   * `queue_agent` requests native delivery of an agent-only follow-up. The host verifies the named
+   * foreground agent and chooses its queue keys. Claude and session-bound Codex also require `pending_target`.
+   * Older hosts ignore the hint and keep the message in the ordinary Ovis queue.
    * `command_key`: UUID of a draft send, kept across manual retries until edited or acknowledged.
    * The WebSocket upgrade's optional `receipt_resume_id` identifies the browser even before attach.
    * A recent acceptance for this pane, device and browser answers `replayed`; an uncertain result
    * repeats its refusal. Neither writes again. A replayed pending item is a copy, not a lease. */
-  | { type: "submit"; id: number; pane_id: string; text: string; payload: string; typed?: boolean; delivery?: "immediate" | "queue" | "hold"; clear_draft?: string; send_anyway?: true; resend_id?: string; resend_generation?: number; agent_only?: true; command_key?: string; expected_target?: string; pending_target?: string }
+  | { type: "submit"; id: number; pane_id: string; text: string; payload: string; typed?: boolean; delivery?: "immediate" | "queue" | "hold"; queue_agent?: string; clear_draft?: string; send_anyway?: true; resend_id?: string; resend_generation?: number; agent_only?: true; command_key?: string; expected_target?: string; pending_target?: string }
   /** `withdrawal_only`: Edit's discard may withdraw only queued/held input; uncertain text stays
    * with its owner and returns pending_uncertain, rather than being dismissed. Older servers ignore
    * this optional field and retain their existing discard behaviour, without this protection.

@@ -207,6 +207,19 @@ it("types nothing of a message a person sends that waited for a starting omp pas
   expect(before.calls).toEqual([]);
 });
 
+it.each([
+  ["working", "Running…\n π > model > 0% ▶────\n╰─  ", "ctrl+q"],
+  ["idle", "  ⎋ Working…\n ⠙ 0s > model > /tmp ▶────\n╰─", "ctrl+q"],
+  ["idle", "Done\n π > model > /tmp ▶────\n╰─", "Enter"],
+] as const)("sends %s omp the queue key only while the turn runs (%s)", async (status, screen, key) => {
+  const d = omp({ reported: true });
+  d.pane["agent_status"] = status;
+  spyOn(herdr, "paneRead").mockResolvedValue({ text: screen } as Awaited<ReturnType<typeof herdr.paneRead>>);
+  await d.delivery.pendingFrames.submit(d.owner as never, { type: "submit", id: 1, pane_id: "p", text: "first words", payload: "first words",
+    delivery: "queue", queue_agent: "omp", agent_only: true });
+  expect(d.typed()).toEqual([PASTE, key]);
+});
+
 it("queues a queue request whose omp is at work by its report, and types it at that turn's end", async () => {
   const d = omp();
   d.hooks.look = (looks) => { if (looks === 2) { d.report(); d.pane["agent_status"] = "working"; } };

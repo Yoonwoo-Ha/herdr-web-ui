@@ -101,6 +101,9 @@ differently, say so to the maintainer first.
   (`askFirstMessage`), or with none. The pane is there from the start. In the code herdr makes it
   a moment later and may tell pages of it before the route learns its id: what happens to it until
   then is kept on the request (`early`) and counted when the route names the pane (`at`).
+- **The agent's queue.** `AcceptTypeNow` covers a targeted native submission during a turn.
+  The host checks the same lease before the paste and the agent's queue shortcut.
+  `TypeNowWaits` covers the return to Ovis's queue before any write.
 - **Wider than the code.** The queue may take up a message at any time: the agent's status and the
   turn gate of `PendingInputs` are left out, except the wait for a turn's end the agent itself
   tells (`turnWait`, beside `toldTurn`, which says that the agent runs such a turn whatever the queue registered), which may be told, or become untellable, at any time. Every send may ask the

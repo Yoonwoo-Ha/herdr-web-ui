@@ -12,6 +12,7 @@ import { noteSubmitted, prepareCommandSend } from "../panes/command-sends.ts";
 import { shownInputBox } from "../agents/claude/claude-input.ts";
 import { capabilities } from "../runtime/capabilities.ts";
 import type { PendingInputs, FirstMessageAsk, PendingIdentity } from "../panes/pending-input.ts";
+import { canQueueText, isQueueAgent } from "../../../packages/protocol/submit.ts";
 import { submitNotTyped } from "../../../packages/protocol/submit-outcome.ts";
 import { submittedPi } from "./pi-target.ts";
 import type { PendingRequestBook } from "../panes/pending-requests.ts";
@@ -20,7 +21,7 @@ import { selectionCurrent } from "../panes/selection-current.ts";
 import { localClaude } from "../agents/claude/claude-selection.ts";
 import { sessionBinding } from "../../../packages/protocol/live-session.ts";
 import { RECEIPT_RESUME_ID } from "../../../packages/protocol/receipt-resume.ts";
-import { AGENT_NOT_READY, type PendingContextRead, TARGET_CHANGED } from "./pending-dispatch.ts";
+import { AGENT_NOT_READY, type PendingContextRead, TARGET_CHANGED, type createPendingTextDispatch } from "./pending-dispatch.ts";
 import { isKnownShellForeground, isStandaloneCodexCommand, verifyAgyArrival, verifyCodexArrival, verifyOmoArrival, windowsShellIdle, type SubmittedTarget } from "./target-guard.ts";
 import type { MessageWriter, Asked, BrowserLease, FirstMessageOwner, Frame, PI_SESSION_UNKNOWN, PendingItem, PendingLease, PendingOwner, PiTypedReceipt, SubmitReply, createPendingDelivery } from "./pending.ts";
 
@@ -53,7 +54,7 @@ export type PendingFramesContext = {
   pinPiSession: (submitted: ReturnType<typeof submittedPi> | undefined, identity: PendingIdentity, confirmed: boolean, processes?: ProcessInfo) => Promise<typeof PI_SESSION_UNKNOWN | undefined>;
   omoUnpinnedFault: (identity: PendingIdentity) => typeof TARGET_CHANGED | undefined;
   typedWhileOmpStarted: (paneId: string) => boolean;
-  dispatchPendingText: (owner: Client, paneId: string, text: string, lease: PendingLease, identity: PendingIdentity, automatic: boolean, arrivedAt: number, committing?: (working: boolean, restarting?: boolean, readMark?: number) => void, interruptWorkingCodex?: boolean, requestId?: number, agentOnly?: boolean, queued?: boolean, row?: { withdrawn?: () => boolean; waiting?: (waits: boolean) => void; uncertain?: () => void; }, nativeItem?: PendingItem) => Promise<SubmitReply>;
+  dispatchPendingText: ReturnType<typeof createPendingTextDispatch>;
   authorizePending: (owner: Client, paneId: string, lease: PendingLease) => void;
   replayPendingOutcome: (owner: Client, paneId: string, id: string) => boolean;
   draftConfirmations: WeakMap<SocketLike, Map<string, { draft: string | null; identity: PendingIdentity; box?: string | null; }>>;
@@ -106,6 +107,12 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
         return;
       }
       const waits = message.delivery === "queue" || message.delivery === "hold";
+      const agent = message.queue_agent;
+      if (agent !== undefined && (!isQueueAgent(agent) || message.delivery !== "queue" || message.agent_only !== true
+        || (agent === "claude" && message.pending_target === undefined))) {
+        result(false, "invalid_delivery", "Use an agent-only queue request with the original agent and its required session target");
+        return;
+      }
       if (message.expected_target !== undefined &&
           (typeof message.expected_target !== "string" || !message.expected_target || message.agent_only !== true || waits
             || message.clear_draft !== undefined || message.send_anyway !== undefined || message.resend_id !== undefined)) {
@@ -226,7 +233,7 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
             } catch (error) {
               // A detach during the submission proof can precede even the lane's
               // first lease check. Preserve the pinned draft without write authority.
-              if (!(error instanceof HerdrError) || error.code !== "pending_lease_lost" || message.pending_target !== undefined) throw error;
+              if (!(error instanceof HerdrError) || error.code !== "pending_lease_lost" || message.pending_target !== undefined || (agent !== undefined && agent !== "pi")) throw error;
               const piSession = await submitted?.target;
               if (!piSession) throw error;
               const { identity } = await currentIdentity(message.pane_id);
@@ -243,6 +250,10 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
               requireCodex(context.identity);
               // Reject if OmO exited to a shell/other agent while queued admission waited; same-agent session switches stay held (#6647).
               verifyOmoArrival(arrival, context.identity, true);
+              if (agent !== undefined && agent !== context.identity.agent) throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+              if (agent === "codex" && message.pending_target === undefined && context.identity.codexSelection !== undefined) {
+                throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+              }
               if (message.pending_target !== undefined && ((context.identity.codexSelection == null && context.identity.claudeSelection === undefined)
                 || sessionBinding(context.pane, options.currentLifetime?.()) !== message.pending_target || !selectionCurrent(context.pane))) {
                 throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
@@ -270,18 +281,22 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
             if (agentOnly && !context.agentInFront) throw new HerdrError(AGENT_NOT_READY.code, AGENT_NOT_READY.message);
             const held = queueHeld(message.pane_id, false);
             const cardBlocked = context.cardBlocked || cardWaiting(message.pane_id);
+            const native = agent !== undefined && canQueueText(agent, text) && (agent !== "claude" || localClaude(agent));
+            if (native && agent === "codex") context.identity.requireEmptyCodexEditor = true;
             let waited = false;
-            if (!context.working && !held && !cardBlocked) {
+            if (!cardBlocked && (native || (!context.working && !held))) {
               // A request that raced the turn's finish still needs cancellable
               // paste + Enter; agent.prompt commits its key inside herdr.
               // A held message is never typed by arriving after the turn: it waits for Send now.
               // Queued, it never clears a stopped send Claude put back in its box, as the drain does not (#2546).
-              if (initialHold === undefined && message.delivery !== "hold" && !pending.waiting(message.pane_id) && !typedDuringStart()) {
+              const queue = native ? "native" : "next-turn";
+              if (initialHold === undefined && message.delivery !== "hold" && !pending.waiting(message.pane_id, queue) && !typedDuringStart()) {
                 const sendingAt = new Date().toISOString();
                 const typed = await dispatchPendingText(client, message.pane_id, text, lease!, context.identity, false, arrivedAt,
-                  (working) => pending.typedAtOnce(message.pane_id, working), false, message.id, agentOnly, true, { uncertain: afterWriteFailure });
-                if (typed.ok || typed.code !== "pending_wait") return typed.ok ? { ...typed, sending_at: sendingAt } : typed;
-                waited = true;
+                  (working) => pending.typedAtOnce(message.pane_id, working), false, message.id, agentOnly, queue, { uncertain: afterWriteFailure });
+                if (typed.ok) return { ...typed, sending_at: sendingAt };
+                if (typed.code === "pending_wait") waited = true;
+                else if (!(native && (typed.code === "native_queue_unavailable" || (typed.code === "input_draft" && typed.refusal)))) return typed;
               }
             }
             if (!waited) pending.observe(message.pane_id, held && !context.working ? "working" : context.pane.agent_status, mark);

@@ -90,7 +90,7 @@ it("targets native and pending sends to the selected Codex thread and ignores ol
     expect(calls).toEqual([
       ["hello", "immediate", target], ["/plan", "immediate", target], ["/plan later", "immediate", undefined],
       ["/new", "immediate", undefined], ["see @file", "immediate", undefined], ["draft", "immediate", undefined],
-      ["hold", "hold", target], ["queue", "queue", target], ["see @file", "queue", target], ["late", "immediate", target],
+      ["hold", "hold", target], ["queue", { queueAgent: "codex" }, target], ["see @file", "queue", target], ["late", "immediate", target],
     ]);
   } finally { observePaneSessions([{ id: "local", snapshot: { panes: [] } }]); }
 });
@@ -289,7 +289,7 @@ for (const autoSendQueued of [false, true]) {
         },
       });
       expect(await actions.composerSend("follow up")).toBe(true);
-      expect(deliveries).toEqual([immediate ? "immediate" : autoSendQueued ? "queue" : "hold"]);
+      expect(deliveries).toEqual([autoSendQueued ? { queueAgent: "claude" } : immediate ? "immediate" : "hold"]);
     } finally {
       term.dispose();
     }
@@ -386,7 +386,7 @@ it("a queued follow-up the bridge typed at once waits in the chat and follows it
   const actions = sends(pane, { ok: true, typedNow: true }, shown, {
     agentStatus: "working", inputAtRest: () => false, settings: { autoSendQueued: true },
     setChatLocalSend: () => { follows++; },
-    submitComposerMessage: (_text, delivery) => { expect(delivery).toBe("queue"); return Promise.resolve({ ok: true, typedNow: true }); },
+    submitComposerMessage: (_text, delivery) => { expect(delivery).toEqual({ queueAgent: "claude" }); return Promise.resolve({ ok: true, typedNow: true }); },
   });
   try {
     expect(await actions.composerSend("then list the tests")).toBe(true);
@@ -455,10 +455,10 @@ it("Send it sends the named draft over itself, only at once and never as an answ
 // Alt+Enter: held in the queued list for its row's Send now, whatever automatic sending says and also at rest;
 // the socket refuses it on a PC that cannot hold one, never queuing it to go on its own
 it.each([
-  ["working, automatic sending on", { agentStatus: "working", inputAtRest: (): boolean => false, settings: { autoSendQueued: true } }, "queue"],
+  ["working, automatic sending on", { agentStatus: "working", inputAtRest: (): boolean => false, settings: { autoSendQueued: true } }, { queueAgent: "claude" }],
   ["working, automatic sending off", { agentStatus: "working", inputAtRest: (): boolean => false, settings: { autoSendQueued: false } }, "hold"],
   ["idle", { agentStatus: "idle", settings: { autoSendQueued: true } }, "immediate"],
-  ["working with Claude's box at rest", { agentStatus: "working", inputAtRest: (): boolean => true, settings: { autoSendQueued: true } }, "immediate"],
+  ["working with Claude's box at rest", { agentStatus: "working", inputAtRest: (): boolean => true, settings: { autoSendQueued: true } }, { queueAgent: "claude" }],
 ] as const)("a hold while %s goes as held, never queued or sent at once", async (_name, extra, plain) => {
   const calls: unknown[][] = [];
   const submitComposerMessage = ((...args: unknown[]) => { calls.push(args); return Promise.resolve({ ok: true } as const); }) as ComposerSendsDeps["submitComposerMessage"];
@@ -618,6 +618,41 @@ it.each([
   expect(deliveries).toEqual([expected]);
 });
 
+it.each([
+  ["working Claude", {}, { queueAgent: "claude" }],
+  ["working Claude with a resting box", { inputAtRest: () => true }, { queueAgent: "claude" }],
+  ["idle Claude", { agentStatus: "idle" }, "immediate"],
+  ["Claude blocked on a card", { agentStatus: "blocked" }, "queue"],
+  ["manual delivery", { settings: { autoSendQueued: false } }, "hold"],
+  ["standalone Codex", { agent: "codex" }, { queueAgent: "codex" }],
+  ["Copilot with a stale idle report", { agent: "copilot", agentStatus: "idle" }, { queueAgent: "copilot" }],
+  ["omp with a stale idle report", { agent: "omp", agentStatus: "idle" }, { queueAgent: "omp" }],
+  ["Hermes with a stale idle report", { agent: "hermes", agentStatus: "idle" }, { queueAgent: "hermes" }],
+  ["unsupported", { agent: "omo" }, "queue"],
+  ...(["agy", "grok", "pi", "omp", "copilot", "opencode", "hermes", "gemini"] as const).map(agent => [agent, { agent }, { queueAgent: agent }] as const),
+] as const)("requests native queueing by default only on a plain send to an eligible working agent (%s)", async (_name, extra, expected) => {
+  const deliveries: SubmitDelivery[] = [];
+  const actions = sends(`native-queue-${_name}`, { ok: true }, [], {
+    agentStatus: "working", settings: { autoSendQueued: true }, ...extra,
+    submitComposerMessage: (_text, delivery) => { deliveries.push(delivery); return Promise.resolve({ ok: true }); },
+  });
+  expect(await actions.composerSend("follow up")).toBe(true);
+  expect(deliveries).toEqual([expected]);
+});
+
+it("keeps holds, Send now and commands out of Claude's native queue", async () => {
+  const deliveries: SubmitDelivery[] = [];
+  const actions = sends("native-queue-special", { ok: true }, [], {
+    agentStatus: "working", settings: { autoSendQueued: true },
+    submitComposerMessage: (_text, delivery) => { deliveries.push(delivery); return Promise.resolve({ ok: true }); },
+  });
+  await actions.composerSend("hold", undefined, false, false, false, true);
+  await actions.composerSend("now", undefined, false, false, true);
+  await actions.composerSend("/model");
+  await actions.composerSend(" !pwd");
+  expect(deliveries).toEqual(["hold", "queue", "queue", "queue"]);
+});
+
 it("pins queued and immediate Claude messages to the rendered generation and refuses a stale send", async () => {
   const pane = "claude-target";
   const observe = (selection: string) => {
@@ -641,7 +676,7 @@ it("pins queued and immediate Claude messages to the rendered generation and ref
     await make("working").composerSend("later");
     observe("resumed");
     await idle.composerSend("stale");
-    expect(calls).toEqual([["immediate", target], ["queue", target]]);
+    expect(calls).toEqual([["immediate", target], [{ queueAgent: "claude" }, target]]);
   } finally { observePaneSessions([{ id: "local", snapshot: { panes: [] } }]); }
 });
 

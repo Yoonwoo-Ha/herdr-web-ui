@@ -310,7 +310,8 @@ export class DemoSocket extends EventTarget {
             submitToChat(message.pane_id, text);
             const reply: Extract<ServerMessage, { type: "submit-result" }> = { type: "submit-result", id: message.id, pane_id: message.pane_id, ok: true };
             if (resendKey !== null) heldCopyResends.set(resendKey, { text, reply, at: Date.now() });
-            this.completeRequest(reply);
+            this.rememberRequest(reply);
+            this.push(queued ? { ...reply, typed_now: true } : reply);
           }
         }
         break;

@@ -80,7 +80,7 @@ describe("verify-turn-gate enforcement", () => {
       .not.toBe(extractCallerGateSlice(DISPATCH, dispatch));
     expect(extractCallerGateSlice(DISPATCH, dispatch.replace("let steerMark = mark;", "let steerMark = 0;")))
       .not.toBe(extractCallerGateSlice(DISPATCH, dispatch));
-    expect(extractCallerGateSlice(FRAMES, frames.replace("!pending.waiting(message.pane_id)", "true")))
+    expect(extractCallerGateSlice(FRAMES, frames.replace("!pending.waiting(message.pane_id, queue)", "true")))
       .not.toBe(extractCallerGateSlice(FRAMES, frames));
     expect(extractCallerGateSlice("apps/host/core/pending.ts", caller.replace("if (!pending.claim(item, true)) return;", "if (false) return;")))
       .not.toBe(extractCallerGateSlice("apps/host/core/pending.ts", caller));

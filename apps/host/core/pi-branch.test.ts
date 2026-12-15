@@ -109,6 +109,19 @@ function writer(writes: string[], clientSnapshot: () => Promise<SessionSnapshot>
   return { delivery, owner, frames, serialize, block: (gate: Promise<void>) => { tail = gate; } };
 }
 
+unix("queues inside Pi with Alt+Enter on a pinned working branch", async () => {
+  const f = await fixture();
+  const writes: string[] = [];
+  const { delivery, owner } = writer(writes, f.snapshot);
+  const line = "─".repeat(60);
+  spyOn(client, "paneRead").mockResolvedValue({ text: `── ⠙ Working ${line}\n\n${line}\n/tmp\n1.0% / 128k` } as Awaited<ReturnType<typeof client.paneRead>>);
+  spyOn(client, "paneSendText").mockImplementation(async (_id, text) => { writes.push(text); });
+  spyOn(client, "paneSendKeys").mockImplementation(async (_id, keys) => { writes.push(...keys); });
+  await delivery.pendingFrames.submit(owner, { type: "submit", id: 1, pane_id: "p", text: "later", payload: "later",
+    delivery: "queue", queue_agent: "pi", agent_only: true });
+  expect(writes).toEqual(["\u001b[200~later\u001b[201~", "alt+enter"]);
+});
+
 const routes = ["immediate", "queue", "working", "steer"] as const;
 unix.each(routes.flatMap(route => ["stable", "switch", "ABA"].map(change => [route, change] as const)))(
   "Pi %s pins the branch before a slow roster and lane (%s)", async (route, change) => {

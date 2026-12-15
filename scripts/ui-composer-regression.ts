@@ -235,7 +235,7 @@ const fs=require("node:fs");const log=process.argv[2],screen=process.argv[3];pro
     await until(async () => await page.locator(".composer-agent-label").innerText() === "Claude", "foreground agent identity reached the composer");
     await pendingReady(pendingPane);
     const pendingRows = page.locator(".pending-messages .pending-message");
-    const queuedTexts = ["first pending browser message", "# second pending message", "# third pending message"];
+    const queuedTexts = ["/review first pending browser message", "# second pending message", "# third pending message"];
     for (const [index, text] of queuedTexts.entries()) {
       await composer.fill(text);
       assert.equal(await page.getByRole("button", { name: "Stop agent", exact: true }).count(), 0, "typing replaces Stop with Send");
@@ -450,12 +450,9 @@ const fs=require("node:fs");const log=process.argv[2],screen=process.argv[3];pro
     await composer.fill("draft stays");
     const beforeQuickQueue = pendingBytes();
     await page.getByRole("group", { name: "Quick replies", exact: true }).getByRole("button", { name: "retry", exact: true }).click();
-    await until(async () => await pendingRows.count() === 1, "quick reply accepted as pending");
-    assert.equal(await pendingRows.locator(".pending-message-bubble").textContent(), "retry");
+    await until(() => pendingBytes() === beforeQuickQueue + "\u001b[200~retry\u001b[201~\r", "the quick reply reaches Claude's queue");
+    assert.equal(await pendingRows.count(), 0);
     assert.equal(await composer.inputValue(), "draft stays");
-    assert.equal(pendingBytes(), beforeQuickQueue, "working quick reply is not immediate input");
-    await pendingRows.getByRole("button", { name: "Discard", exact: true }).click();
-    await until(async () => await pendingRows.count() === 0, "quick reply discarded by id");
     await quickRow(false);
     assert.equal(await page.locator(".composer-quick").count(), 0);
     await composer.fill("");

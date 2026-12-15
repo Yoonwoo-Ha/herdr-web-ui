@@ -183,6 +183,16 @@ describe("inputRowState on recorded screens", () => {
     });
   }
 
+  test("Grok 1.0.112 shows Ctrl+x:shortcuts on a working and queued prompt but a modal still covers it", () => {
+    for (const [file, expected] of [
+      ["grok-1.0.77/working-119.txt", "ready"], ["grok-1.0.77/queued-1-119.txt", "ready"],
+      ["grok/settings-open-119.ansi", "covered"],
+    ] as const) {
+      const screen = readFileSync(join(FIXTURES, file), "utf8").replace("Ctrl+.:shortcuts", "Ctrl+x:shortcuts");
+      expect(inputRowState("grok", screenFromAnsi(screen))).toBe(expected);
+    }
+  });
+
   test("every recorded screen is listed above", () => {
     const listed = Object.entries(EXPECTED).flatMap(([agent, screens]) => Object.keys(screens).map((name) => `${agent}/${name}.ansi`)).sort();
     const files = readdirSync(FIXTURES).filter((agent) => readsInputRow(agent)).flatMap((agent) =>

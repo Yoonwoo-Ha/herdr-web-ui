@@ -33,10 +33,12 @@ export function submit(conn: SocketState, ports: SocketPorts, paneId: string, te
       if (holdOnly) return { ok: false, code: "pending_hold_unsupported", message: "Update this PC to hold messages. Nothing was sent." };
       delivery = "queue";
     }
+    const queueAgent = typeof delivery === "object" && conn.features.has("agent-only") ? delivery.queueAgent : undefined;
+    if (typeof delivery === "object") delivery = "queue";
     const options = {
-      delivery: delivery === "immediate" ? undefined : delivery,
+      delivery: delivery === "immediate" ? undefined : delivery, queueAgent,
       payload, typed, clearDraft, sendAnyway, resendId, generation, commandKey,
-      agentOnly: agentOnly || selection?.expectedTarget !== undefined,
+      agentOnly: agentOnly || queueAgent !== undefined || selection?.expectedTarget !== undefined,
       expectedTarget: delivery === "immediate" && resendId === undefined ? selection?.expectedTarget : undefined,
       pendingTarget: delivery !== "immediate" || resendId !== undefined ? selection?.expectedTarget : undefined,
     };

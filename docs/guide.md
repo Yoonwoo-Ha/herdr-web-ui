@@ -288,7 +288,7 @@ left ([#2314](https://github.com/ovis-sh/ovis/issues/2314)): check the Terminal 
 | **Jump across PCs** | The command palette (Mod+Shift+K) searches all connected PCs at once by PC, workspace, branch, tab, pane title or agent kind, finds Settings pages and actions by related words (try `theme`), and browses folders from a path such as `~/`. |
 | **See each PC's load** | The status bar shows the selected PC's CPU, memory and fullest disk; click it for details. Turn it off in **Settings → PCs & devices → More settings → PC load in the status bar**. |
 | **Answer prompts** | Approval, question and plan menus become cards. Tap an option, or type its number in the composer. The server checks that the menu is still current before answering. |
-| **Compose** | `/` commands and `@` file mentions, any file or image up to 32 MB attached by path, and a draft per pane. Send during work schedules a next-turn message; its ↑ Send now sends it at once. `/resume` opens **Earlier sessions…**. [Agent commands in Chat](agent-commands.md) explains where each agent's commands come from. |
+| **Compose** | `/` commands and `@` file mentions, any file or image up to 32 MB attached by path, and a draft per pane. [Send a follow-up](#send-a-follow-up) while the agent works. `/resume` opens **Earlier sessions…**. [Agent commands in Chat](agent-commands.md) explains where each agent's commands come from. |
 | **Follow every agent** | Live Working / Needs you / Done / Ready / Background status for all panes, and alerts when an agent needs input, finishes or its terminal ends. |
 | **Open what agents make** | A file path in an answer opens in a viewer (images, video, audio, PDF, text), or find it with **Browse files**, and download it to your phone. A link with `:line` or `#L12` opens at that line. |
 | **Edit a text file** | Off by default: turn on **Settings → Chat → File viewer → Edit text files** on this device. A UTF-8 text file under the pane's folder, up to 1 MB, then shows **Edit file**; **Save** asks once more, and writes nothing if the file changed on the PC since you opened it. Only a device that drives the PC can edit, never a file outside the pane's folder or in `.git`, and only on Linux and macOS PCs. |
@@ -300,12 +300,35 @@ left ([#2314](https://github.com/ovis-sh/ovis/issues/2314)): check the Terminal 
 | **Watch your plan limits** | Beside the Settings gear, how much of each AI subscription signed in on the PC is left, or used. See [Subscription usage](#subscription-usage). |
 | **Make it yours** | English, Korean, Japanese or Simplified Chinese. Dark, light or system mode, with a dark theme and a light theme picked from Codex (the default), Amber, Charcoal, Catppuccin, Black and herdr's built-in themes, or imported from a [theme file](themes.md) of colors (a Base16 scheme works as it is); density, fonts and sizes, Enter behavior and thinking visibility. |
 
-A message you send shows at once as your own faded bubble until the agent writes it as a turn.
-Every agent has the same chat controls on desktop and phones: Stop while it works with an empty
-draft, Send when you type; with a draft in the box, Escape stops the agent. A message sent during
-work waits above the input card and goes to the agent's next turn; **↑ Send now** sends it at once,
-and X discards it. A lost connection pauses that delivery: check the terminal, then send or discard.
-A message is never pasted over text typed in Claude Code's own input box.
+### Send a follow-up
+
+While an agent works, type a message and press **Send**. By default, Ovis sends ordinary
+follow-ups to the agent's own queue when it can verify the target and the input box.
+The agent decides when to read them. Claude Code can read a follow-up between tool calls
+in the same turn. Once the agent takes a message, manage it in **Terminal**.
+
+Ovis uses the following default terminal shortcuts. If you changed a shortcut in the agent,
+check its queue in **Terminal** before you send the same message again.
+
+| Agent | Queue shortcut |
+| --- | --- |
+| Claude Code, Grok, Antigravity | Enter |
+| Codex, Gemini CLI | Tab |
+| Pi | Alt+Enter |
+| Oh My Pi, GitHub Copilot CLI | Ctrl+Q |
+| OpenCode 2 with a known session | Ctrl+X then Enter |
+| Hermes CLI | Tab or Enter, as indicated by the active prompt |
+
+Ovis keeps commands and other messages that need to wait above the input box.
+For example, a new message waits behind an earlier queued request on the same pane.
+Codex sessions that report a turn directly to Ovis can also wait for that turn to finish.
+Use **Send now** to send a waiting message immediately or **Discard** to remove it.
+If the terminal asks a question or holds a draft, check it before sending again.
+
+Press **Alt+Enter** to hold one message in Ovis. To hold follow-ups by default, turn off
+**Settings → Chat → More settings → Send queued messages automatically**.
+**Ctrl+Enter** asks the agent to take a message immediately and can interrupt the current turn.
+With an empty input box, press **Stop** to stop the agent. With a draft, press **Escape**.
 
 See [Control an agent in an Ovis pane](sdk-sessions.md) for the SDK, CLI and MCP commands.
 
@@ -767,7 +790,7 @@ If `devices.json` under `OVIS_STATE_DIR` (default `~/.config/ovis`) is corrupt o
 
 Nothing is typed without you:
 - Input typed while disconnected waits as a draft for you to send or discard.
-- A message sent while the agent works goes to its next turn on its own only while the connection that sent it stays open. After a reload or a lost connection, its saved copy comes back marked not confirmed, to copy or discard after checking the terminal. Other held messages stay with their PC and pane until you choose **Send now** or **Discard**.
+- A follow-up already in the agent's queue stays there when you disconnect. Ovis can also deliver a follow-up in its own queue after checking your access and the original session. If a message comes back marked **Not confirmed**, check the terminal before you send it again. Held messages wait for **Send now** or **Discard**.
 - A typed answer that picks an option of an approval, plan or menu waits for **Confirm**.
 
 Attaches and reconnects wait when another client holds the terminal. **Open here** on the waiting

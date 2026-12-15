@@ -349,6 +349,24 @@ describe("bridge pending input", () => {
     expect(f.queue.claim(held, false)).toBe(true);
   });
 
+  it("does not use pre-dialog idle as evidence that a later Send now finished", () => {
+    const { queue, enqueue, advance } = fixture();
+    const first = enqueue(1), second = enqueue(2);
+    queue.status("p1", "idle");
+    expect(queue.claim(first, true)).toBe(true);
+    const mark = queue.mark("p1");
+    queue.observe("p1", "blocked", mark);
+    queue.settle(first, { code: "agent_blocked", message: "dialog" }, false, true);
+    expect(queue.claim(second, false)).toBe(true);
+    queue.committing(second, true);
+    queue.observe("p1", "idle", mark, "dialog");
+    queue.settle(second);
+    advance(150);
+    expect(queue.next("p1")).toBeNull();
+    queue.status("p1", "done");
+    expect(queue.next("p1")).toBe(first);
+  });
+
   it("does not flush a second message from a lagging ready snapshot", () => {
     const f = fixture(); const first = f.enqueue(1); const second = f.enqueue(2);
     f.queue.status("p1", "done");

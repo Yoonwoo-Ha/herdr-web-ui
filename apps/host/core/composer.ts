@@ -249,23 +249,27 @@ export async function freeHermesInput(paneId: string, identity?: PendingIdentity
  * herdr gives colours for the viewport alone, which any client may have scrolled into the history, so the
  * viewport is read first and the live screen last: the colours count only when their text is the live
  * screen's, and a read without any colour (NO_COLOR, a plain herdr-core read) proves nothing either.
- * `codexScreens`: the live read is also the one Codex's own screens are refused on (freeCodexInput), so a
- * dialog that opens between two checks is not pasted into. Text typed after the live read joins the
- * message: herdr cannot compare and write in one step.
+ * A native Codex queue shortcut needs a confirmed empty editor. A dim placeholder and the shortcuts
+ * footer can be read together only on a viewport that matches the live screen.
+ * Text typed after the live read joins the message. herdr cannot compare and write in one step.
  */
-export async function freeAgentInput(paneId: string, agent: string | null, identity?: PendingIdentity, codexScreens = false): Promise<void> {
+export async function freeAgentInput(paneId: string, agent: string | null, identity?: PendingIdentity, codexScreens?: "submit" | "queue"): Promise<void> {
   if (!readsTypedDraft(agent)) return;
   for (let round = 0; round < AGENT_BOX_READS; round++) {
     const colors = (await paneRead({ paneId, source: "visible", format: "ansi" })).text;
     const live = (await paneRead({ paneId, source: "detection", format: "text" })).text;
     if (codexScreens && codexOwnScreenOpen(live)) throw new HerdrError("agent_blocked", CODEX_OWN_SCREEN_MESSAGE);
-    if (!drawsColour(colors)) return;
+    if (codexScreens !== "queue" && !drawsColour(colors)) return;
     if (!showsLive(colors, live)) continue;
     const screen = screenFromAnsi(colors);
+    if (codexScreens === "queue" && inputRowState("codex", screen) !== "ready") {
+      throw new InputDraftError(null, identity, null, AGENT_INPUT_DRAFT_MESSAGE);
+    }
     const typing = agent === "pi" && inputRowState("omo", screen) !== "gone" ? "omo" : agent;
     if (typedDraft(typing, screen)) throw new InputDraftError(null, identity, null, AGENT_INPUT_DRAFT_MESSAGE);
     return;
   }
+  if (codexScreens === "queue") throw new InputDraftError(null, identity, null, AGENT_INPUT_DRAFT_MESSAGE);
 }
 
 const AGENT_BOX_READS = 3;
@@ -960,7 +964,7 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
         // above): for Codex both on the same last read
         const boxAgent = pane && labelledClaude && !claude ? resolveAgent(pane, typingRoots(labelledClaude)).agent : agent;
         if (pane && !claude && !hermes && readsTypedDraft(boxAgent)) {
-          await freeAgentInput(paneId, boxAgent, identity ?? undefined, boxAgent === "codex");
+          await freeAgentInput(paneId, boxAgent, identity ?? undefined, boxAgent === "codex" ? "submit" : undefined);
           inTime();
         } else if (agent === "codex") await freeCodexInput(paneId);
         if (agent === "codex" || (agent && !SCREEN_READ_AGENTS.has(agent))) {

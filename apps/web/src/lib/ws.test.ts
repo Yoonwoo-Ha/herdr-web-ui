@@ -3928,7 +3928,7 @@ it.each([[], ["submit"], ["submit", "agent-only"]].map((features) => ({ features
   } finally { client.close(); }
 });
 
-it.each(["queue", "hold"] as const)("negotiates the selection guard for a Codex %s separately from immediate delivery", async delivery => {
+it.each(["queue", "hold", { queueAgent: "claude" }] as const)("negotiates the selection guard for %s separately from immediate delivery", async delivery => {
   const client = new HerdrSocket("ws://test/ws");
   try {
     client.connect();
@@ -3945,11 +3945,36 @@ it.each(["queue", "hold"] as const)("negotiates the selection guard for a Codex 
     const frame = next.nextSubmission();
     const sent = send();
     const request = await frame;
-    expect(request).toMatchObject({ type: "submit", delivery, agent_only: true, pending_target: "selected" });
+    expect(request).toMatchObject({ type: "submit", delivery: typeof delivery === "object" ? "queue" : delivery, agent_only: true, pending_target: "selected" });
+    if (typeof delivery === "object") expect(request).toHaveProperty("queue_agent", "claude");
+    else expect(request).not.toHaveProperty("queue_agent");
     expect(request).not.toHaveProperty("expected_target");
     next.receive({ type: "submit-result", id: request.id, pane_id: "w1:p1", ok: false, code: "pending_target_changed" });
     expect(await sent).toMatchObject({ ok: false, code: "pending_target_changed" });
     expect(submissions(next)).toHaveLength(1);
+  } finally { client.close(); }
+});
+
+it("uses an agent-only queue frame for native delivery and falls back on older hosts", async () => {
+  const client = new HerdrSocket("ws://test/ws");
+  try {
+    client.connect();
+    const socket = FakeSocket.last;
+    socket.open();
+    socket.receive(snapshot(["submit", "pending-input", "agent-only"]));
+    const send = () => client.submit("w1:p1", "hello", "hello", false, { queueAgent: "pi" });
+    for (const [index, peer] of [socket, null].entries()) {
+      const next = peer ?? reconnectSocket(client, socket);
+      if (index === 1) next.receive(snapshot(["submit", "pending-input"]));
+      const frame = next.nextSubmission();
+      const result = send();
+      const request = await frame;
+      expect(request).toMatchObject({ type: "submit", delivery: "queue" });
+      if (index === 0) expect(request).toMatchObject({ agent_only: true, queue_agent: "pi" });
+      else expect(request).not.toHaveProperty("queue_agent");
+      next.receive({ type: "submit-result", id: request.id, pane_id: "w1:p1", ok: true, typed_now: true });
+      expect(await result).toMatchObject({ ok: true, typedNow: true });
+    }
   } finally { client.close(); }
 });
 

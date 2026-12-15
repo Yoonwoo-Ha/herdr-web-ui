@@ -20,6 +20,7 @@ import { agySelection } from "../panes/agy-selection.ts";
 import { agyVisit } from "../agents/agy/agy-store.ts";
 import { AGENT_PICKER_MESSAGE, CLAUDE_DIALOG_POLL_MS, CLAUDE_DIALOG_WAIT_MS, claudeDialogClosed, type createSubmitText, maskedPrompt, modelSwitchText, OMP_REPORT_POLL_MS, OMP_STARTUP_MS, ompStartingUntil, pendingFault, pendingIdentity, pendingText } from "./composer.ts";
 import { type Client, connectionOf, send } from "./connections.ts";
+import { queuePane } from "./native-queue.ts";
 import { ATTACH_HELD_MESSAGE } from "./terminal-process.ts";
 import type { AttachmentView, TerminalSighting } from "./terminals.ts";
 import type { AgentStatus, ClientMessage, HerdrPane, PendingMessage, PendingRemoval, SessionSnapshot } from "../../../packages/protocol/protocol.ts";
@@ -220,7 +221,7 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
     return book;
   };
   const requestFingerprint = (message: Frame<"submit">, agentOnly: boolean): string =>
-    new Bun.CryptoHasher("sha256").update(JSON.stringify([message.pane_id, message.text, message.payload, message.delivery ?? "immediate", agentOnly, message.expected_target ?? message.pending_target])).digest("hex");
+    new Bun.CryptoHasher("sha256").update(JSON.stringify([message.pane_id, message.text, message.payload, message.delivery ?? "immediate", message.queue_agent, agentOnly, message.expected_target ?? message.pending_target])).digest("hex");
   const draftConfirmations = new WeakMap<Client, Map<string, { draft: string | null; identity: PendingIdentity; box?: string | null }>>();
 
   const codexTyped = new CodexDeliveries<{ identity: PendingIdentity | null; item?: PendingItem }>();
@@ -921,6 +922,7 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
     await stillInFront(paneId, current.processPid, identity ?? null, agentOnly, pane);
     authorizePending(owner, paneId, lease);
     const agentInFront = agentRuns(current, recognized);
+    if (agentInFront) pane = queuePane(pane, current.agent, screen);
     return { pane, identity: current, working: current.agent !== null && (pane.agent_status === "working" || collapsed), screen, processes, held: holder, collapsed, agentInFront, cardBlocked: waitingCard };
   }
 
@@ -1031,7 +1033,7 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
         if (!await claudeDialogClosed(paneId).catch(() => false)) continue;
         if (!waiting()) return;
         const wait = claudeDialogWaits.get(paneId)!;
-        pending.observe(paneId, wait.before, wait.mark);
+        pending.observe(paneId, wait.before, wait.mark, "dialog");
         if (pendingDrains.has(paneId)) drainAgain.add(paneId); else drainPending(paneId);
         return;
       }

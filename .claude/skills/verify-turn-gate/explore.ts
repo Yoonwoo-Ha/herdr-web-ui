@@ -8,7 +8,7 @@ import { dirname, join, resolve } from "node:path";
 export const ROOT = resolve(import.meta.dir, "../../..");
 const SOURCE = join(ROOT, "apps", "host", "panes", "pending-input.ts");
 
-export const RULES = ["QueueWaitsForTurnEvidence", "NoAutomaticEnterIntoQueuedTurn"] as const;
+export const RULES = ["QueueWaitsForTurnEvidence", "NoAutomaticEnterIntoQueuedTurn", "NativeQueuePreservesOrder"] as const;
 export type Rule = (typeof RULES)[number];
 
 type St = "working" | "idle" | "done" | "blocked" | "unknown";
@@ -32,13 +32,13 @@ interface Inst {
   mark(paneId: string): number;
   current(paneId: string): St | undefined;
   status(paneId: string, status: St): void;
-  observe(paneId: string, status: St, mark: number): void;
+  observe(paneId: string, status: St, mark: number, source?: "snapshot" | "dialog"): void;
   baseline(paneId: string, status: St, askedAt: number): void;
   typedAtOnce(paneId: string, steeringWorkingTurn: boolean): void;
   awaitTurn(paneId: string): object;
   turnOver(paneId: string, wait: object, told: boolean): void;
   resend(paneId: string, id: string, fingerprint: string, task: () => Promise<Reply>, generation?: number): Promise<Reply>;
-  waiting(paneId: string): boolean;
+  waiting(paneId: string, queue?: "next-turn" | "native"): boolean;
   forget(paneId: string): void;
   replaced(revoke: (paneId: string, fault: Fault) => void): void;
   hold(owner: string, paneId?: string, fault?: Fault): void;
@@ -58,7 +58,7 @@ export interface Config {
   owners: string[];
   /**
    * no description of the agent or of herdr: any status may be applied at any time and any read may say any status.
-   * Only QueueWaitsForTurnEvidence can be asked then; the fields below that describe the agent and herdr are not used.
+   * The queue's ordering and turn evidence can be checked without describing the agent or herdr.
    */
   free: boolean;
   /** what herdr calls the agent at rest: `done` for a finish nobody saw, else `idle` */
@@ -152,8 +152,13 @@ export const VARIANTS: Record<string, { what: string; find: string; put: string 
   },
   "told-wait-not-counted": {
     what: "waiting() does not count a turn whose end the agent itself tells, so a message sent to the queue is typed at once into it",
-    find: "    return this.gates.get(paneId)?.committed === true || this.turns.has(paneId)\n",
-    put: "    return this.gates.get(paneId)?.committed === true\n",
+    find: '    return (queue === "next-turn" && this.gates.get(paneId)?.committed === true) || this.turns.has(paneId)\n',
+    put: '    return (queue === "next-turn" && this.gates.get(paneId)?.committed === true)\n',
+  },
+  "native-overtakes": {
+    what: "a native submission bypasses unsent messages as well as the committed turn",
+    find: '    return (queue === "next-turn" && this.gates.get(paneId)?.committed === true)',
+    put: '    if (queue === "native") return false;\n    return (queue === "next-turn" && this.gates.get(paneId)?.committed === true)',
   },
   "lost-end-ends-wait": {
     what: "turnOver() ends the Enter's wait when the turn's end can no longer be told, though no status showed that turn to finish",
@@ -515,7 +520,7 @@ export async function explore(config: Config, limit = 60_000_000): Promise<Resul
     if (w0.dialog !== null) out.push(["the dialog has closed: read as before the refusal (observe at its mark)", (w, inst) => {
       const { id, lane, mark, before } = w.dialog!;
       w.dialog = null;
-      if (inst.records.get(id)?.message.state === "queued" && inst.mark(lane) === mark && inst.current(lane) === "blocked") inst.observe(lane, before, mark);
+      if (inst.records.get(id)?.message.state === "queued" && inst.mark(lane) === mark && inst.current(lane) === "blocked") inst.observe(lane, before, mark, "dialog");
     }]);
 
     // ---- Codex's own server tells the awaited turn's end, or can no longer: pending.ts behindCodexTurn, then drainPending ----
@@ -662,6 +667,20 @@ export async function explore(config: Config, limit = 60_000_000): Promise<Resul
           });
         }
         else add(`accepted to ${t0.hold ? "hold" : "queue"} (observe ${t0.ctx}, enqueue)`, accept);
+        // pending-frames.ts: pendingFrames.submit with queue_agent.
+        if (config.free && checks("NativeQueuePreservesOrder") && !t0.lost && !t0.hold
+          && t0.ctx !== "blocked" && !inst0.waiting(t0.lane, "native")) {
+          add("submit to the agent's own queue", (w, inst, task) => {
+            atOnceBehindToldTurn(w, task);
+            for (const row of inst.records.values()) {
+              if (row.paneId === task.lane && (row.inFlight || row.message.state === "queued" || (row.message.state === "uncertain" && !inst.reviewOnly.has(row)))) {
+                throw new Violation("NativeQueuePreservesOrder", `${task.id} reached the agent before ${row.message.id} was settled`);
+              }
+            }
+            inst.typedAtOnce(task.lane, task.ctx === "working");
+            end(w, task);
+          });
+        }
         // pending.ts: a send typed at once asks Codex's own server first (sendCodexTextAsData)
         if (config.served && !t0.lost && resting(t0.ctx) && !t0.hold && !inst0.waiting(t0.lane)) {
           add("Codex no longer proves the target thread: refused before turn/start", (w, _inst, task) => end(w, task));
