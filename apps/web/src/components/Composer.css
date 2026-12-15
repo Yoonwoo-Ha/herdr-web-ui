@@ -301,3 +301,37 @@ button.composer-context[aria-expanded="true"]::after {
     }
   }
 }
+
+/* local: "Copy selection as shown", small just left of the model's pill; faint while off, the accent while on */
+.composer-copy-shown {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-6);
+  height: var(--space-6);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.composer-copy-shown svg {
+  width: var(--space-3);
+  height: var(--space-3);
+}
+
+.composer-copy-shown[aria-pressed="false"] {
+  opacity: 0.55;
+}
+
+.composer-copy-shown[aria-pressed="true"] {
+  color: var(--accent);
+}
+
+.composer-copy-shown:focus-visible {
+  outline: var(--ring);
+}

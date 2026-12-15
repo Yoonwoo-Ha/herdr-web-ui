@@ -73,7 +73,7 @@ import { usePaneModel } from "../lib/usePaneModel.ts";
 import { activeTrigger, applyCompletion, type ActiveTrigger } from "../lib/mentions.ts";
 import { resolveComposerMenuActiveItemId } from "../lib/composerMenuHighlight.ts";
 import { enterSendsOn, quickReplyButtons } from "../lib/settings.ts";
-import { useResolvedLanguage, useSettingsSelector } from "../lib/settingsSelectors.ts";
+import { useResolvedLanguage, useSettingsSelector, useSettingsStore } from "../lib/settingsSelectors.ts";
 import { matchesUsageSource, planForPane, useUsageMachines, useUsagePc } from "../lib/usage.ts";
 import { ImageLightbox } from "./ImageLightbox.tsx";
 import { SideQuestions } from "./lazySurfaces.ts";
@@ -192,6 +192,7 @@ export function Composer({
       a.chatFontSize === b.chatFontSize &&
       a.composerAttachLongPaste === b.composerAttachLongPaste &&
       a.composerPasteSend === b.composerPasteSend &&
+      a.copySelectionAsShown === b.copySelectionAsShown &&
       a.density === b.density &&
       a.enterSends === b.enterSends &&
       a.quickReplies === b.quickReplies &&
@@ -209,6 +210,7 @@ export function Composer({
       a.usageSource === b.usageSource &&
       a.voicePolishChat === b.voicePolishChat,
   );
+  const { update: updateSettings } = useSettingsStore();
   const mobile = useMediaQuery("(max-width: 640px), (pointer: coarse)");
   const viewOnly = role === "observe";
   const enterSends = enterSendsOn(settings, useMediaQuery("(pointer: coarse)"));
@@ -1137,7 +1139,8 @@ export function Composer({
           backgroundWait={backgroundWait} />
         <ComposerStatusRow statusRef={statusRef} hintRef={hintRef} active={active} connected={connected} shownStatus={shownStatus}
           hint={hint} hintText={hintText} agent={agent} agentLabel={agentLabel} paneModel={paneModel}
-          metadata={metadata} mobile={mobile} usage={usageMeter} backgroundTasks={backgroundTasks} />
+          metadata={metadata} mobile={mobile} usage={usageMeter} backgroundTasks={backgroundTasks}
+          copyAsShown={settings.copySelectionAsShown} onCopyAsShown={(copySelectionAsShown) => updateSettings({ copySelectionAsShown })} />
         <ComposerSendStop sendShown={sendShown} sending={sending} stopDisabled={viewOnly || !connected}
           sendDisabled={viewOnly || !connected || uploading || roomless !== undefined || sending || (text.trim().length === 0 && carried.length === 0)}
           onStop={() => { tally(() => usageCounters.paneUse("composer_stop", machineId)); onAbort(); }} onSend={sendTapped} />

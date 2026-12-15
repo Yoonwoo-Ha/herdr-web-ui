@@ -38,6 +38,7 @@ import { APP_NAMES_KO } from "./i18n/app-names.ts";
 const BASE: Record<string, string> = {
   "Open in a new tab": "새 탭에서 열기",
   "Device {number}": "기기 {number}",
+  "Copy selection as shown": "선택한 텍스트를 보이는 그대로 복사",
   "Last used {date}": "마지막 사용 {date}",
   "Last use unknown": "마지막 사용 기록 없음",
   "In use now|pc state": "지금 사용 중",

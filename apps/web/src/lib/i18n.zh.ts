@@ -42,6 +42,7 @@ import { APP_NAMES_ZH } from "./i18n/app-names.ts";
 const BASE: Record<string, string> = {
   "Open in a new tab": "在新标签页中打开",
   "Device {number}": "设备 {number}",
+  "Copy selection as shown": "按显示内容复制选中文字",
   "Last used {date}": "上次使用 {date}",
   "Last use unknown": "无使用记录",
   "In use now|pc state": "正在使用",

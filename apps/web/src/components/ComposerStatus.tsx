@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type RefObject } from "react";
-import { ClipboardList } from "lucide-react";
+import { ClipboardList, ClipboardCopy } from "lucide-react";
 
 import type { AgentStatus, ConversationMetadata } from "../../../../packages/protocol/protocol.ts";
 import { composerModelDraw, composerStatusWord } from "../lib/compose.ts";
@@ -138,6 +138,9 @@ export interface ComposerStatusRowProps {
   mobile: boolean;
   usage: ReturnType<typeof useComposerUsage>;
   backgroundTasks: number;
+  /** local: Settings → Chat's "Copy selection as shown", switched here, just left of the model */
+  copyAsShown: boolean;
+  onCopyAsShown: (on: boolean) => void;
 }
 
 /**
@@ -149,6 +152,7 @@ export interface ComposerStatusRowProps {
 export function ComposerStatusRow({
   statusRef, hintRef, active, connected, shownStatus, hint, hintText, agent, agentLabel, paneModel,
   metadata, mobile, usage: { usage, usageActiveLimit, usageDetail, usageCaption, usageRecorded, usageAccessible, usageTitleHead }, backgroundTasks,
+  copyAsShown, onCopyAsShown,
 }: ComposerStatusRowProps) {
   const t = useT();
   const { model: shownModel, effort: shownEffort } = paneModel.shown;
@@ -187,6 +191,18 @@ export function ComposerStatusRow({
             its agent takes a change from here (ComposerModel.tsx), and on a touch screen the ring, which shows its
             number (ComposerContextRing.tsx). A pane that names no model draws no pill
             (.is-bare): the mark, a level if it has one, and the ring stand in the row as they are */}
+        {/* local: the same setting as Settings → Chat, small, just left of the model */}
+        <button
+          type="button"
+          className="composer-copy-shown"
+          aria-label={t("Copy selection as shown")}
+          title={t("Copy selection as shown")}
+          aria-pressed={copyAsShown}
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={() => onCopyAsShown(!copyAsShown)}
+        >
+          <ClipboardCopy aria-hidden="true" />
+        </button>
         <span className={shownModel ? COMPOSER_PILL_CLS : COMPOSER_PILL_BARE_CLS}>
           {mark && <span className="contents" aria-hidden="true"><AgentMark agent={mark} size={14} /></span>}
           {modelShown && <ModelSwitch control={paneModel}>{modelInner}</ModelSwitch>}

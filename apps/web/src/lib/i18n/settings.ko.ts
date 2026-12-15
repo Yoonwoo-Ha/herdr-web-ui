@@ -79,7 +79,6 @@ export const SETTINGS_KO: Record<string, string> = {
   "Commands & updates": "진행 메시지 포함",
 ||||||| parent of cae7f61ea (local(chat): copy a chat selection as Markdown unless Copy selection as shown is on)
   "Collapse work": "작업 과정 접어 두기",
-  "Copy selection as shown": "선택한 텍스트를 보이는 그대로 복사",
   "Text you select in the chat copies as it looks, without Markdown marks. Off: as its Markdown source": "채팅에서 선택한 텍스트를 마크다운 기호 없이 보이는 그대로 복사합니다. 끄면 마크다운 원문으로 복사합니다",
   "Chat width": "채팅 너비",
   "Narrow": "좁게",

@@ -40,6 +40,7 @@ import { APP_NAMES_JA } from "./i18n/app-names.ts";
 const BASE: Record<string, string> = {
   "Open in a new tab": "新しいタブで開く",
   "Device {number}": "デバイス {number}",
+  "Copy selection as shown": "選択を表示どおりにコピー",
   "Last used {date}": "最終使用日 {date}",
   "Last use unknown": "使用履歴なし",
   "In use now|pc state": "使用中",
