@@ -57,6 +57,10 @@ function notice(content: string): Notice | null {
   const sender = header[1] ?? "";
   const text = message.slice(header[0].length).replace(/\r?\n<\/SYSTEM_MESSAGE>\s*$/, "");
   if (/^[\w-]+\/task-\d+$/.test(sender)) {
+    // a command past its notification timeout: Agy says it still runs, and tells its end later
+    if (/^Background command is still running after \d+s\b/.test(text)) return null;
+    // a task the model killed (manage_task): its own end, with no command result to show
+    if (text.startsWith(`Task id "${sender}" was canceled`)) return { id: sender, status: "cancelled", body: null };
     const prefix = `Task id "${sender}" finished with result:`;
     // A timer's wakeup from its task id ends it too, but carries no command result card.
     const body = text.startsWith(prefix) ? text.slice(prefix.length).trim() : null;
