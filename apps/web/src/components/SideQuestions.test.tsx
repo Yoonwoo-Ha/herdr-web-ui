@@ -11,13 +11,14 @@ import * as voiceModule from "./VoiceInput.tsx";
 import * as facesModule from "../lib/fontFaces.ts";
 import { composerDrafts } from "../lib/composerDraft.ts";
 import { paneLifetimes } from "../lib/paneLifetime.ts";
+import { PaneShownContext } from "../lib/paneSubmitContext.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { MAX_EXCHANGES, sideQuestions } from "../lib/sideQuestions.ts";
 import { MAX_COMPOSER_CHARS } from "../lib/compose.ts";
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
 import type { SideQuestionAnswer } from "../../../../packages/protocol/protocol.ts";
 
-const globals = ["requestAnimationFrame", "cancelAnimationFrame", "ResizeObserver"];
+const globals = ["requestAnimationFrame", "cancelAnimationFrame", "ResizeObserver", "MutationObserver"];
 const saved = new Map<string, PropertyDescriptor | undefined>();
 let page: Page;
 let written: string[];
@@ -33,6 +34,7 @@ beforeEach(() => {
   Object.defineProperty(globalThis, "requestAnimationFrame", { configurable: true, value: () => 1 });
   Object.defineProperty(globalThis, "cancelAnimationFrame", { configurable: true, value: () => {} });
   Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: page.window.ResizeObserver });
+  Object.defineProperty(globalThis, "MutationObserver", { configurable: true, value: page.window.MutationObserver });
   const data = new Map<string, string>();
   spyOn(paneLifetimes.paneStorage, "getItem").mockImplementation((key) => data.get(key) ?? null);
   spyOn(paneLifetimes.paneStorage, "setItem").mockImplementation((key, value) => { data.set(key, value); });
@@ -292,4 +294,48 @@ it("hides the reply line once a card holds as many questions as it takes", async
   }
   expect(asked).toBe(MAX_EXCHANGES);
   expect(page.container.querySelector(".side-question-reply")).toBeNull();
+});
+
+it("opens mobile More actions in a Base UI menu and closes immediately when its pane hides", async () => {
+  Object.defineProperty(page.window, "matchMedia", {
+    configurable: true,
+    writable: true,
+    value: (query: string) => ({
+      matches: query.includes("max-width: 640px"),
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    }),
+  });
+  const asked = deferred();
+  const added: string[] = [];
+  await page.render(
+    <PaneShownContext.Provider value={true}>
+      <SideQuestions paneId={pane} onAddToMessage={(quoted) => added.push(quoted)} />
+    </PaneShownContext.Provider>,
+  );
+  await act(async () => { sideQuestions.ask(key(), "mobile question?", asked.ask, () => {}); });
+  await asked.answer({ answer: "Mobile answer.", via: "fork" });
+
+  await click("More actions");
+  const item = document.querySelector<HTMLButtonElement>('[role="menuitem"]');
+  expect(item?.textContent).toBe("Add to message");
+
+  await page.render(
+    <PaneShownContext.Provider value={false}>
+      <SideQuestions paneId={pane} onAddToMessage={(quoted) => added.push(quoted)} />
+    </PaneShownContext.Provider>,
+  );
+  expect(document.querySelector('[role="menuitem"]')).toBeNull();
+
+  await page.render(
+    <PaneShownContext.Provider value={true}>
+      <SideQuestions paneId={pane} onAddToMessage={(quoted) => added.push(quoted)} />
+    </PaneShownContext.Provider>,
+  );
+  await click("More actions");
+  const addItem = document.querySelector<HTMLButtonElement>('[role="menuitem"]')!;
+  await act(async () => { addItem.click(); });
+  expect(added).toEqual(["> /btw mobile question?\n> Mobile answer."]);
+  expect(document.querySelector('[role="menuitem"]')).toBeNull();
 });

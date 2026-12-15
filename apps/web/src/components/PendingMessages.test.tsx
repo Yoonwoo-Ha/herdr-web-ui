@@ -39,7 +39,7 @@ describe("a pending row's refusal note", () => {
         onSendNow: async (id) => { calls.push(["send", id]); }, onEdit: async (id) => { calls.push(["edit", id]); },
         onDiscard: async (id, displayOnly) => { calls.push([id, displayOnly]); },
       }));
-      expect(browser.container.querySelectorAll('[class="icon-button pending-message-action pending-message-send"]')).toHaveLength(0);
+      expect(browser.container.querySelectorAll(".pending-message-send")).toHaveLength(0);
       const discard = browser.one<HTMLButtonElement>('button[title="Discard saved copy"]');
       expect(discard.disabled).toBe(false);
       await act(async () => { discard.dispatchEvent(new browser.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }) as unknown as MouseEvent); });

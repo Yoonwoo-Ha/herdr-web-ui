@@ -1,70 +1,12 @@
+/* Kept minimal in @layer legacy so KeyBarEditor.css (.key-bar-editor-phone, .key chips/ghost) and KeyBarEditor.tsx mic override cleanly. */
 .key-bar {
-  --key-h: calc(var(--keybar-h) - 3 * var(--space-1));
-  display: none;
-  flex: none;
-  align-items: stretch;
-  gap: var(--space-1);
-  height: var(--keybar-h);
-  padding: 0 var(--space-2);
-  border-top: var(--hairline) solid var(--border);
-  background: var(--bg-panel);
-}
-
-.key-bar,
-.key-bar-row {
-  --keybar-fade: var(--space-6);
-  --keybar-fade-start: 0px;
-  --keybar-fade-end: 0px;
-}
-
-.key-bar-row {
-  display: flex;
-  flex: 1 1 auto;
-  align-items: center;
-  gap: var(--space-1);
-  min-width: 0;
-  overflow-x: auto;
-  overflow-y: hidden;
-  overscroll-behavior-x: contain;
-  scrollbar-width: none;
-  /* a finger moves the row sideways only: never the page, never a zoom */
-  touch-action: pan-x;
-}
-
-.key-bar-row::-webkit-scrollbar {
   display: none;
 }
 
-/* the mic and the keyboard control, at the right end beside the row that scrolls */
-.key-bar-pinned {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--space-1);
-}
-
-.key-bar-row[data-overflow-start],
-.key-bar-row[data-overflow-end] {
-  mask-image: linear-gradient(
-    to right,
-    transparent,
-    currentColor var(--keybar-fade-start),
-    currentColor calc(100% - var(--keybar-fade-end)),
-    transparent
-  );
-}
-
-.key-bar-row[data-overflow-start] {
-  --keybar-fade-start: var(--keybar-fade);
-}
-
-.key-bar-row[data-overflow-end] {
-  --keybar-fade-end: var(--keybar-fade);
-}
-
-.key-bar.is-at-screen-bottom {
-  height: calc(var(--keybar-h) + max(0px, env(safe-area-inset-bottom, 0px) - var(--space-2)));
-  padding-bottom: max(0px, calc(env(safe-area-inset-bottom, 0px) - var(--space-2)));
+@media (pointer: coarse), (max-width: 768px) {
+  .key-bar {
+    display: flex;
+  }
 }
 
 .key {
@@ -105,169 +47,17 @@
   height: var(--icon-size);
 }
 
-/* a name or text of the person's own: a long one ends in an ellipsis, the key stays a key */
 .key-label {
   max-width: 9rem;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-/* Paste reads the clipboard: a stray tap on a neighbour is not one, so it keeps 8px clear of them */
-.key[data-key="paste"] {
-  margin-inline: var(--space-1);
+  white-space: nowrap;
 }
 
 @media (hover: hover) {
   .key:hover {
     background: var(--bg-hover);
   }
-}
-
-.key:active,
-.key.is-armed {
-  background: var(--bg-elevated);
-  border-color: var(--accent);
-  color: var(--text-strong);
-  font-weight: var(--fw-selected, var(--fw-semibold));
-}
-
-.key.is-locked {
-  background: var(--accent-tint);
-}
-
-/* a locked modifier says so on its cap, under its name where the plain lock's line was: it stays on
-   for every key until tapped again */
-.key .key-lock {
-  position: absolute;
-  bottom: var(--hairline);
-  left: 50%;
-  width: var(--space-2);
-  height: var(--space-2);
-  color: var(--accent);
-  transform: translateX(-50%);
-}
-
-.key.is-locked:has(.key-lock)::after {
-  content: none;
-}
-
-.key.is-locked::after {
-  content: "";
-  position: absolute;
-  inset-inline: var(--space-2);
-  bottom: var(--space-1);
-  height: calc(2 * var(--hairline));
-  border-radius: var(--hairline);
-  background: var(--accent);
-}
-
-@media (forced-colors: active) {
-  .key.is-armed {
-    outline: var(--hairline) solid Highlight;
-    outline-offset: calc(-2 * var(--hairline));
-  }
-
-  .key.is-locked::after {
-    background: Highlight;
-  }
-}
-
-.key:active {
-  opacity: 1;
-}
-
-.key:focus-visible {
-  outline-offset: calc(var(--ring-offset) * -1);
-}
-
-.key:disabled,
-.key[aria-disabled="true"] {
-  color: var(--text-dim);
-  cursor: default;
-}
-
-.key[aria-disabled="true"]:active {
-  background: transparent;
-  border-color: var(--border);
-  color: var(--text-dim);
-}
-
-@media (pointer: coarse), (max-width: 768px) {
-  .key-bar {
-    display: flex;
-  }
-}
-
-.key-bar:not(.is-floating) .key-bar-mic .voice-mic {
-  min-width: var(--touch-target);
-  height: var(--key-h);
-  border-color: var(--border);
-  border-radius: var(--radius-sm);
-}
-
-/* the Lean layout's bar: one rounded row floating over the keyboard, every key at least a thumb
-   wide; keys the row cannot hold scroll under the finger, the mic and keyboard control stay */
-.key-bar.is-floating {
-  position: relative;
-  height: auto;
-  margin: 0 var(--space-2) var(--space-2);
-  padding: var(--space-half);
-  border: var(--hairline) solid var(--border);
-  border-radius: var(--radius-pill);
-  background: var(--bg-elevated);
-  box-shadow: var(--shadow-pop);
-}
-
-.key-bar.is-floating.is-at-screen-bottom {
-  height: auto;
-  margin-bottom: max(var(--space-2), env(safe-area-inset-bottom, 0px));
-  padding-bottom: var(--space-half);
-}
-
-.key-bar.is-floating .key-bar-row,
-.key-bar.is-floating .key-bar-pinned {
-  gap: var(--space-half);
-}
-
-.key-bar.is-floating .key-bar-row .key {
-  flex: 1 0 var(--touch-target);
-}
-
-.key-bar.is-floating .key-bar-row .key:has(.key-label) {
-  padding-inline: var(--space-2);
-}
-
-.key-bar.is-floating .key-bar-pinned .key,
-.key-bar.is-floating .key-bar-mic {
-  flex: none;
-  width: var(--touch-target);
-}
-
-.key-bar.is-floating .key {
-  height: var(--touch-target);
-  padding: 0;
-  border-color: transparent;
-  border-radius: var(--radius-pill);
-  background: var(--bg-panel);
-}
-
-.key-bar.is-floating .key[data-key="paste"] {
-  margin-inline: 0;
-}
-
-.key-bar.is-floating .key:active,
-.key-bar.is-floating .key.is-armed {
-  border-color: var(--accent);
-  background: var(--accent-tint);
-}
-
-/* the keyboard control's pressed state names its next action, not a latch: drawn plain here, so
-   only an armed Ctrl lights up in the row */
-.key-bar.is-floating .key[data-key="keyboard"].is-armed {
-  border-color: transparent;
-  background: var(--bg-panel);
-  color: var(--text);
-  font-weight: inherit;
 }
 
 .key-bar-mic {
@@ -286,103 +76,11 @@
   color: var(--text);
 }
 
-/* the Arrow pad and Quick replies panels, fixed over the bar beside their key (KeyPanel) */
-.key-panel {
-  position: fixed;
-  z-index: var(--z-popover);
-  padding: var(--space-1-5);
-  background: var(--bg-panel);
-  border: var(--hairline) solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-pop);
-}
-
-.key-panel .key {
-  height: var(--touch-target);
-}
-
-/* thumb-sized: three keys a row, Enter in the middle, Backspace and Clear line above the sides */
-.key-panel-arrows {
-  display: grid;
-  grid-template-columns: repeat(3, calc(1.25 * var(--touch-target)));
-  /* three rows in the room above the bar (KeyPanel sets it), at most thumb-sized and never smaller than
-     an icon's key; a room too small even for that scrolls the pad, never over the bar */
-  grid-auto-rows: clamp(
-    calc(var(--icon-size) + 2 * var(--space-1)),
-    calc((var(--key-panel-room, 100dvh) - 2 * var(--space-1-5) - 2 * var(--space-1) - 2 * var(--hairline)) / 3),
-    calc(1.25 * var(--touch-target))
-  );
-  gap: var(--space-1);
-  max-height: var(--key-panel-room, 100dvh);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.key-panel-arrows .key {
-  height: auto;
-}
-
-.key-panel-arrows .key[data-key="ArrowDown"] {
-  grid-column: 2;
-}
-
-.key-panel-replies {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-  max-width: calc(100vw - 4 * var(--space-2));
-  max-height: min(45dvh, var(--key-panel-room, 45dvh));
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.key-panel-replies .key {
-  max-width: 100%;
-  height: auto;
-  min-height: var(--touch-target);
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-lg);
-  font-family: inherit;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  text-align: start;
-}
-
-/* what was sent before, newest first: one line each, the command's own font */
-.key-panel-history {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  width: min(22rem, calc(100vw - 4 * var(--space-2)));
-  max-height: min(45dvh, var(--key-panel-room, 45dvh));
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.key-panel-history .key {
-  justify-content: flex-start;
-  height: auto;
-  min-height: var(--touch-target);
-  padding: var(--space-1) var(--space-2);
-}
-
-.key-panel-history .key-label {
-  max-width: 100%;
-}
-
-.key-panel-history .key[data-key="history-clear"] {
-  gap: var(--space-1);
-  border-color: transparent;
-  color: var(--text-dim);
-  font-family: inherit;
-}
-
-.key-panel-empty {
-  max-width: 16rem;
-  margin: 0;
-  padding: var(--space-1);
-  color: var(--text-dim);
-  font-size: var(--fs-sm);
+.key-bar:not(.is-floating) .key-bar-mic .voice-mic {
+  min-width: var(--touch-target);
+  height: var(--key-h);
+  border-color: var(--border);
+  border-radius: var(--radius-sm);
 }
 
 @media (prefers-reduced-motion: reduce) {

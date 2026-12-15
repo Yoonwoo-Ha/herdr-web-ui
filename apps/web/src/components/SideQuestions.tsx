@@ -1,15 +1,23 @@
-import { useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { ArrowUp, ChevronRight, CornerDownRight, Ellipsis, LoaderCircle, X } from "lucide-react";
 
 import "./SideQuestions.css";
 
 import { Markdown } from "./Markdown.tsx";
+import { UiMenu, UiMenuContent, UiMenuItem, UiMenuTrigger } from "./ui/Menu.tsx";
+import { cn } from "./ui/cn.ts";
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { useT } from "../lib/i18n.ts";
 import { useMachineId } from "../lib/machineContext.tsx";
+import { PaneShownContext } from "../lib/paneSubmitContext.ts";
 import { MAX_EXCHANGES, quotedSideAnswer, sideQuestions, type SideExchange, type SideQuestion } from "../lib/sideQuestions.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
+
+const ACTION_CLASS =
+  "side-question-action py-[2px] px-[var(--space-1)] border-0 rounded-sm bg-transparent text-text-dim text-xs cursor-pointer hover:bg-hover hover:text-text";
+const ICON_ACTION_CLASS =
+  "side-question-action is-icon inline-flex p-[2px] border-0 rounded-sm bg-transparent text-text-dim text-xs cursor-pointer hover:bg-hover hover:text-text [&_svg]:w-[14px] [&_svg]:h-[14px]";
 
 type T = ReturnType<typeof useT>;
 
@@ -40,13 +48,13 @@ export function SideQuestions({ paneId, readOnly = false, onAddToMessage }: { pa
   if (list.length === 0) return null;
   const open = list.find((item) => !item.folded);
   const folded = list.filter((item) => item.folded);
-  return <div className="side-questions">
-    {folded.length > 0 && <div className="side-question-chips">
+  return <div className="side-questions flex flex-col gap-[var(--space-1)] mb-[var(--space-1)] min-w-0">
+    {folded.length > 0 && <div className="side-question-chips flex flex-wrap gap-[var(--space-1)]">
       {folded.map((item) => {
         const question = item.exchanges[0]?.question ?? "";
-        return <button key={item.id} type="button" className="side-question-chip" title={question}
+        return <button key={item.id} type="button" className="side-question-chip inline-flex items-center gap-[var(--space-1)] max-w-[min(100%,320px)] py-[2px] px-[var(--space-2)] [border:var(--hairline)_solid_var(--accent)] rounded-pill bg-accent-tint text-text text-xs cursor-pointer [&_svg]:flex-none [&_svg]:w-[12px] [&_svg]:h-[12px] [&_svg]:text-accent" title={question}
           aria-label={t("Open side question: {question}", { question })} onClick={() => sideQuestions.open(key, item.id)}>
-          <CornerDownRight aria-hidden="true" /><span className="side-question-chip-text">{question}</span><ChevronRight aria-hidden="true" />
+          <CornerDownRight aria-hidden="true" /><span className="side-question-chip-text overflow-hidden text-ellipsis whitespace-nowrap">{question}</span><ChevronRight aria-hidden="true" />
         </button>;
       })}
     </div>}
@@ -56,15 +64,16 @@ export function SideQuestions({ paneId, readOnly = false, onAddToMessage }: { pa
 }
 
 function Exchange({ exchange, t }: { exchange: SideExchange; t: T }) {
-  return <div className="side-question-earlier">
-    <p className="side-question-text">{exchange.question}</p>
+  return <div className="side-question-earlier flex flex-col gap-[2px] pl-[var(--space-2)] [border-left:var(--hairline)_solid_var(--border-strong)] text-text-dim text-xs [overflow-wrap:anywhere] [&>:last-child]:mb-0">
+    <p className="side-question-text m-0 font-semibold text-text whitespace-pre-wrap [overflow-wrap:anywhere]">{exchange.question}</p>
     {exchange.state === "answered" && <Markdown>{exchange.answer ?? ""}</Markdown>}
-    {exchange.state === "failed" && <p className="side-question-error">{failure(t, exchange.error)}</p>}
+    {exchange.state === "failed" && <p className="side-question-error flex items-center gap-[var(--space-1)] m-0 text-xs text-text-dim">{failure(t, exchange.error)}</p>}
   </div>;
 }
 
 function SideQuestionCard({ item, readOnly, onFold, onClose, onFollow, onAdd }: { item: SideQuestion; readOnly: boolean; onFold: () => void; onClose: () => void; onFollow: (question: string) => void; onAdd: () => void }) {
   const t = useT();
+  const paneShown = useContext(PaneShownContext);
   const mobile = useMediaQuery("(max-width: 640px), (pointer: coarse)");
   const [more, setMore] = useState(false);
   const [long, setLong] = useState(false);
@@ -76,6 +85,7 @@ function SideQuestionCard({ item, readOnly, onFold, onClose, onFollow, onAdd }: 
   const earlier = item.exchanges.slice(0, -1);
   const answeredAny = item.exchanges.some((exchange) => exchange.state === "answered");
   const via = [...item.exchanges].reverse().find((exchange) => exchange.state === "answered")?.via;
+  useEffect(() => { if (!paneShown) setMenu(false); }, [paneShown]);
   useLayoutEffect(() => {
     const shown = answer.current;
     if (shown && !more) setLong(shown.scrollHeight > shown.clientHeight + 1);
@@ -89,35 +99,46 @@ function SideQuestionCard({ item, readOnly, onFold, onClose, onFollow, onAdd }: 
     onFollow(question);
     setReply("");
   };
-  const add = <button type="button" className="side-question-action" disabled={readOnly} onClick={() => { setMenu(false); onAdd(); }}>{t("Add to message")}</button>;
-  return <section className="side-question" aria-label={t("Side question")} data-state={last.state}>
-    <div className="side-question-head">
-      <span className="side-question-label"><CornerDownRight aria-hidden="true" />{t("Side question")}</span>
-      {via === "summary" && <span className="side-question-via" title={t("This agent's terminal could not take /btw now, so a new conversation was asked with a summary of this one.")}>· {t("Asked with a summary")}</span>}
-      <span className="side-question-actions">
-        {last.state === "asking" && <button type="button" className="side-question-action" onClick={onClose}>{t("Cancel")}</button>}
+  return <section className="side-question flex flex-col gap-[var(--space-1)] max-h-[50dvh] overflow-y-auto pt-[var(--space-1)] px-[var(--space-2)] pb-[var(--space-2)] [border:var(--hairline)_dashed_var(--accent)] rounded-md bg-accent-tint text-text text-sm" aria-label={t("Side question")} data-state={last.state}>
+    <div className="side-question-head flex items-center gap-[var(--space-1)] min-h-[24px] text-xs text-text-dim">
+      <span className="side-question-label inline-flex items-center gap-[var(--space-1)] font-semibold text-accent [&_svg]:w-[12px] [&_svg]:h-[12px]"><CornerDownRight aria-hidden="true" />{t("Side question")}</span>
+      {via === "summary" && <span className="side-question-via overflow-hidden text-ellipsis whitespace-nowrap" title={t("This agent's terminal could not take /btw now, so a new conversation was asked with a summary of this one.")}>· {t("Asked with a summary")}</span>}
+      <span className="side-question-actions flex items-center gap-[var(--space-1)] ml-auto">
+        {last.state === "asking" && <button type="button" className={ACTION_CLASS} onClick={onClose}>{t("Cancel")}</button>}
         {last.state !== "asking" && answeredAny && <>
-          {last.state === "answered" && <button type="button" className="side-question-action" onClick={copy}>{copied ? t("Copied") : t("Copy")}</button>}
-          {!mobile && add}
-          <button type="button" className="side-question-action" onClick={onFold}>{t("Fold")}</button>
-          {mobile && <button type="button" className="side-question-action is-icon" aria-label={t("More actions")} title={t("More actions")} aria-expanded={menu} onClick={() => setMenu(!menu)}><Ellipsis aria-hidden="true" /></button>}
+          {last.state === "answered" && <button type="button" className={ACTION_CLASS} onClick={copy}>{copied ? t("Copied") : t("Copy")}</button>}
+          {!mobile && <button type="button" className={ACTION_CLASS} disabled={readOnly} onClick={onAdd}>{t("Add to message")}</button>}
+          <button type="button" className={ACTION_CLASS} onClick={onFold}>{t("Fold")}</button>
+          {mobile && (
+            <UiMenu open={menu && paneShown} onOpenChange={setMenu}>
+              <UiMenuTrigger type="button" className={ICON_ACTION_CLASS} aria-label={t("More actions")} title={t("More actions")}>
+                <Ellipsis aria-hidden="true" />
+              </UiMenuTrigger>
+              {menu && paneShown && (
+                <UiMenuContent side="bottom" align="end" onBack={() => setMenu(false)} className="side-question-menu">
+                  <UiMenuItem disabled={readOnly} onClick={() => { setMenu(false); onAdd(); }}>
+                    {t("Add to message")}
+                  </UiMenuItem>
+                </UiMenuContent>
+              )}
+            </UiMenu>
+          )}
         </>}
-        {last.state !== "asking" && <button type="button" className="side-question-action is-icon" aria-label={t("Close")} title={t("Close")} onClick={onClose}><X aria-hidden="true" /></button>}
+        {last.state !== "asking" && <button type="button" className={ICON_ACTION_CLASS} aria-label={t("Close")} title={t("Close")} onClick={onClose}><X aria-hidden="true" /></button>}
       </span>
     </div>
-    {mobile && menu && answeredAny && <div className="side-question-menu">{add}</div>}
     {earlier.map((exchange, index) => <Exchange key={index} exchange={exchange} t={t} />)}
-    <p className="side-question-text">{last.question}</p>
-    {last.state === "asking" && <p className="side-question-progress" role="status"><LoaderCircle className="side-question-spinner" aria-hidden="true" />{t("Asking the agent…")}</p>}
-    {last.state === "failed" && <p className="side-question-error" role="alert">{failure(t, last.error)}</p>}
+    <p className="side-question-text m-0 font-semibold text-text-strong whitespace-pre-wrap [overflow-wrap:anywhere]">{last.question}</p>
+    {last.state === "asking" && <p className="side-question-progress flex items-center gap-[var(--space-1)] m-0 text-xs text-text-dim" role="status"><LoaderCircle className="side-question-spinner w-[12px] h-[12px] [animation:side-question-spin_var(--dur-spin)_steps(8)_infinite] motion-reduce:animate-none" aria-hidden="true" />{t("Asking the agent…")}</p>}
+    {last.state === "failed" && <p className="side-question-error flex items-center gap-[var(--space-1)] m-0 text-xs text-text-dim" role="alert">{failure(t, last.error)}</p>}
     {last.state === "answered" && <>
-      <div ref={answer} className={`side-question-answer${more ? " is-more" : ""}`}><Markdown>{last.answer ?? ""}</Markdown></div>
-      {long && !more && <button type="button" className="side-question-more" onClick={() => setMore(true)}>{t("Show more")}</button>}
+      <div ref={answer} className={cn("side-question-answer overflow-hidden [overflow-wrap:anywhere] [&>:first-child]:mt-0 [&>:last-child]:mb-0", more ? "is-more max-h-none" : "max-h-[calc(var(--fs-sm)*1.5*4)]")}><Markdown>{last.answer ?? ""}</Markdown></div>
+      {long && !more && <button type="button" className="side-question-more self-start py-[2px] pr-[var(--space-1)] pl-0 border-0 rounded-sm bg-transparent text-text-dim text-xs cursor-pointer hover:bg-hover hover:text-text" onClick={() => setMore(true)}>{t("Show more")}</button>}
     </>}
-    {item.thread && item.exchanges.length < MAX_EXCHANGES && <form className="side-question-reply" onSubmit={send}>
-      <input className="side-question-reply-text" value={reply} onChange={(event) => setReply(event.currentTarget.value)} placeholder={t("Ask a follow-up…")}
+    {item.thread && item.exchanges.length < MAX_EXCHANGES && <form className="side-question-reply flex items-center gap-[var(--space-1)] py-[2px] pr-[2px] pl-[var(--space-2)] [border:var(--hairline)_solid_var(--border)] rounded-sm bg-input focus-within:border-accent" onSubmit={send}>
+      <input className="side-question-reply-text flex-1 min-w-0 border-0 bg-transparent text-text text-sm [@media(pointer:coarse)]:text-[length:var(--fs-input)] outline-none" value={reply} onChange={(event) => setReply(event.currentTarget.value)} placeholder={t("Ask a follow-up…")}
         aria-label={t("Ask a follow-up…")} maxLength={4000} enterKeyHint="send" disabled={readOnly} />
-      <button type="submit" className="side-question-action is-icon" aria-label={t("Send follow-up")} title={t("Send follow-up")} disabled={readOnly || last.state === "asking" || !reply.trim()}>
+      <button type="submit" className={cn(ICON_ACTION_CLASS, "disabled:opacity-40 disabled:cursor-default")} aria-label={t("Send follow-up")} title={t("Send follow-up")} disabled={readOnly || last.state === "asking" || !reply.trim()}>
         <ArrowUp aria-hidden="true" />
       </button>
     </form>}

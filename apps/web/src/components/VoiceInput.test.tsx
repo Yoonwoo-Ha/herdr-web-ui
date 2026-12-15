@@ -248,4 +248,17 @@ describe("VoiceRecordingPill", () => {
     expect(countdownEnd.textContent).toBe("0:01");
     expect(countdownEnd.classList.contains("is-ending")).toBe(true);
   });
+
+  it("uses transform (not independent CSS scale) on waveform bars and meter so inline level painting overrides them", async () => {
+    await renderPill(1000);
+    const bars = [...page.container.querySelectorAll<HTMLElement>("[data-voice-bar]")];
+    const meter = page.one<HTMLElement>(".voice-meter > span");
+    expect(bars.length).toBe(7);
+    for (const bar of bars) {
+      expect(bar.className).toContain("[transform:scaleY(0.12)]");
+      expect(bar.className).not.toContain("scale-y-");
+    }
+    expect(meter.className).toContain("[transform:scaleX(0)]");
+    expect(meter.className).not.toContain("scale-x-");
+  });
 });

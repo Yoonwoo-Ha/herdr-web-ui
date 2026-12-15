@@ -4,7 +4,7 @@ import { draftIsEmpty, type InputDraft } from "../lib/draft.ts";
 import type { StillOpen } from "../lib/paneTerminalShared.ts";
 import type { Translate } from "../lib/i18n.ts";
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
-import type { ComposerNoticeRow } from "./ComposerNotices.tsx";
+import { COMPOSER_NOTICE_ACTION_CLASS, type ComposerNoticeRow } from "./ComposerNotices.tsx";
 
 function reconnectHref(machineId: string, paneId: string): string {
   return pageAddress(window.location.pathname, `?machine=${encodeURIComponent(machineId)}&pane=${encodeURIComponent(paneId)}`, "");
@@ -39,11 +39,11 @@ export function paneNoticeItems({ paneId, machineId, observing, canTakeOver, onO
     if (held) noticeItems.push({
       id: `${owner}:held`, priority: "urgent", revision: takeOver ? "open-here" : "", warning: true, mark: <Unplug />,
       text: t("Another app has this pane open. It connects here as soon as that app lets go."),
-      actions: takeOver && <button type="button" className="composer-notice-action" title={t("Take this pane from another web app or terminal attach. That connection will close.")} onClick={() => onOpenHere(paneId)}>{t("Open here")}</button>,
+      actions: takeOver && <button type="button" className={COMPOSER_NOTICE_ACTION_CLASS} title={t("Take this pane from another web app or terminal attach. That connection will close.")} onClick={() => onOpenHere(paneId)}>{t("Open here")}</button>,
     });
     if (outputError) noticeItems.push({
       id: `${owner}:output`, priority: "urgent", revision: outputError, warning: true, mark: <TriangleAlert />, text: outputError,
-      actions: <a className="composer-notice-action" href={reconnectHref(machineId, paneId)} onClick={(event) => reloadOnPlainClick(event)}>{t("Reconnect")}</a>,
+      actions: <a className={COMPOSER_NOTICE_ACTION_CLASS} href={reconnectHref(machineId, paneId)} onClick={(event) => reloadOnPlainClick(event)}>{t("Reconnect")}</a>,
     });
     if (!ended && connected && !draftIsEmpty(draft)) noticeItems.push({
       id: `${owner}:draft`, priority: "activity", revision: `${draft.truncated ? "…" : ""}${draft.text}`, warning: false, mark: <Clock />,
@@ -62,7 +62,7 @@ export function paneNoticeItems({ paneId, machineId, observing, canTakeOver, onO
     if (stillOpen !== null && stillOpen.pane === paneId) noticeItems.push({
       id: `${owner}:still-open`, priority: "urgent", revision: stillOpen.named ? stillOpen.command : "", warning: false, mark: <SquareTerminal />,
       text: stillOpen.named ? t("{command} is still open in the terminal", { command: stillOpen.command }) : t("A screen is still open in the terminal"),
-      actions: <button type="button" className="composer-notice-action" onClick={showStillOpen}>{t("Show terminal")}</button>,
+      actions: <button type="button" className={COMPOSER_NOTICE_ACTION_CLASS} onClick={showStillOpen}>{t("Show terminal")}</button>,
     });
   }
   return noticeItems;

@@ -4,6 +4,7 @@ import { Check, Mic, Square, X } from "lucide-react";
 
 import "./VoiceInput.css";
 
+import { cn } from "./ui/cn.ts";
 import { useT, type Translate } from "../lib/i18n.ts";
 import { useSettings, wantsVoiceInput } from "../lib/settings.ts";
 import { isMacPlatform, isVoiceShortcut } from "../lib/shortcuts.ts";
@@ -238,11 +239,15 @@ export function MicButton({ dictation, className = "", disabled = false }: { dic
   // a touch hold ends with no click: its gesture is stale by the next click (Enter or Space)
   const tapUpAt = useRef(-Infinity);
   return (
-    <span className={`voice-mic-wrap ${className}`} data-state={voice.state}>
-      <span className="voice-mic-ring" ref={voice.bindRing} aria-hidden="true" />
+    <span className={cn("group/mic voice-mic-wrap", className)} data-state={voice.state}>
+      <span
+        className="voice-mic-ring absolute inset-0 rounded-pill bg-accent opacity-0 pointer-events-none transition-opacity duration-[var(--dur-fast)] ease-out group-data-[state=starting]/mic:opacity-25 group-data-[state=recording]/mic:opacity-25 motion-reduce:hidden"
+        ref={voice.bindRing}
+        aria-hidden="true"
+      />
       <button
         type="button"
-        className="voice-mic"
+        className="voice-mic disabled:opacity-70 disabled:cursor-default aria-pressed:bg-accent aria-pressed:border-accent aria-pressed:text-bg hover:[&:not(:disabled):not([aria-pressed=true])]:bg-hover motion-reduce:transition-none"
         aria-label={label}
         aria-pressed={recording}
         title={reason ?? label}
@@ -291,6 +296,9 @@ function clock(totalSeconds: number): string {
   return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, "0")}`;
 }
 
+const PILL_BUTTON_CLASS =
+  "voice-pill-button inline-flex flex-none items-center justify-center w-[calc(var(--control-h)-var(--space-1))] h-[calc(var(--control-h)-var(--space-1))] p-0 border-0 rounded-pill cursor-pointer touch-manipulation disabled:opacity-50 disabled:cursor-default [&_svg]:w-[var(--icon-size)] [&_svg]:h-[var(--icon-size)] [@media(pointer:coarse)]:relative [@media(pointer:coarse)]:before:content-[''] [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:inset-[min(0px,calc((100%-var(--touch-target))/2))]";
+
 /**
  * Always mounted, so CSS transitions carry both ways (a cancel mid-entrance reverses) and the
  * live region exists before it speaks.
@@ -302,27 +310,55 @@ export function VoiceRecordingPill({ dictation, align }: { dictation: Dictation;
   const open = state !== "idle";
   const seconds = Math.floor(voice.elapsedMs / 1000);
   const left = VOICE_MAX_SECONDS - seconds;
+  const ending = state === "recording" && left <= 10;
   const label = state === "transcribing" ? t("Transcribing…")
     : state === "starting" ? t("Ready…")
     : voice.silent ? t("No microphone input")
     : t("Recording");
   return (
-    <div className={`voice-pill${open ? " is-open" : ""}`} data-state={state} data-align={align} aria-hidden={!open}>
-      <button type="button" className="voice-pill-button voice-cancel" aria-label={t("Cancel dictation")} title={t("Cancel dictation")}
+    <div
+      className={cn(
+        "voice-pill absolute bottom-[calc(100%+var(--space-2))] z-[var(--z-popover)] flex items-center gap-[var(--space-2)] max-w-[calc(100%-var(--space-4))] h-[calc(var(--control-h)+var(--space-1))] px-[var(--space-1)] py-0 [border:var(--hairline)_solid_var(--border)] rounded-pill bg-elevated shadow-pop text-text-strong text-sm whitespace-nowrap motion-reduce:transition-none motion-reduce:transform-none",
+        align === "start" ? "origin-bottom-left" : "right-[var(--space-2)] origin-bottom-right",
+        open
+          ? "is-open opacity-100 transform-none visible pointer-events-auto [transition:opacity_var(--dur-base)_var(--ease-spring),transform_var(--dur-base)_var(--ease-spring),visibility_0s]"
+          : "opacity-0 [transform:scale(0.96)] invisible pointer-events-none [transition:opacity_var(--dur-fast)_var(--ease-out),transform_var(--dur-fast)_var(--ease-out),visibility_0s_linear_var(--dur-fast)]",
+      )}
+      data-state={state}
+      data-align={align}
+      aria-hidden={!open}
+    >
+      <button type="button" className={cn(PILL_BUTTON_CLASS, "voice-cancel bg-transparent text-text-dim hover:bg-hover hover:text-text-strong")} aria-label={t("Cancel dictation")} title={t("Cancel dictation")}
         tabIndex={open ? 0 : -1} onPointerDown={(event) => event.preventDefault()} onClick={() => voice.cancel()}>
         <X aria-hidden="true" />
       </button>
-      <span className="voice-pill-dot" aria-hidden="true" />
-      <span className="voice-pill-label" role="status" aria-live="polite">{open ? label : ""}</span>
-      {partial !== "" && <span className="voice-pill-partial" title={partial}>{partial}</span>}
-      <span className="voice-bars" ref={voice.bindBars} aria-hidden="true">
-        {Array.from({ length: BAR_COUNT }, (_, index) => <span key={index} data-voice-bar="" />)}
+      <span
+        className={cn(
+          "voice-pill-dot flex-none w-[var(--dot-size)] h-[var(--dot-size)] rounded-pill bg-accent transition-opacity duration-[var(--dur-fast)] ease-out",
+          state === "starting" && "opacity-40",
+          state === "transcribing" && "[animation:pulse_var(--dur-pulse)_var(--ease-pulse)_infinite] motion-reduce:animate-none",
+        )}
+        aria-hidden="true"
+      />
+      <span className="voice-pill-label flex-none font-semibold" role="status" aria-live="polite">{open ? label : ""}</span>
+      {partial !== "" && <span className="voice-pill-partial flex-[0_1_auto] min-w-0 max-w-[18em] overflow-hidden text-text-dim text-ellipsis" title={partial}>{partial}</span>}
+      <span
+        className={cn(
+          "voice-bars flex flex-none items-center gap-[var(--space-px-3)] h-[var(--voice-wave-h)] origin-center [transition:transform_var(--dur-base)_var(--ease-spring),opacity_var(--dur-base)_var(--ease-out)] motion-reduce:transition-none motion-reduce:hidden",
+          state === "transcribing" && "opacity-0 [transform:scaleX(0)]",
+        )}
+        ref={voice.bindBars}
+        aria-hidden="true"
+      >
+        {Array.from({ length: BAR_COUNT }, (_, index) => <span key={index} data-voice-bar="" className="w-[var(--space-px-3)] h-full rounded-pill bg-accent origin-center [transform:scaleY(0.12)] will-change-transform" />)}
       </span>
-      <span className="voice-meter" aria-hidden="true"><span ref={voice.bindMeter} /></span>
-      <span className={`voice-timer${state === "recording" && left <= 10 ? " is-ending" : ""}`} aria-hidden="true">
-        {clock(state === "recording" && left <= 10 ? Math.max(0, left) : seconds)}
+      <span className="voice-meter hidden motion-reduce:block flex-none w-[var(--thumb-w)] h-[var(--space-1)] overflow-hidden rounded-pill bg-accent-tint" aria-hidden="true">
+        <span ref={voice.bindMeter} className="block w-full h-full bg-accent [transform-origin:left_center] [transform:scaleX(0)]" />
       </span>
-      <button type="button" className="voice-pill-button voice-done" aria-label={t("Insert dictation")} title={t("Insert dictation")}
+      <span className={cn("voice-timer flex-none min-w-[4ch] font-mono text-xs tabular-nums text-right", ending ? "is-ending text-accent font-semibold" : "text-text-dim")} aria-hidden="true">
+        {clock(ending ? Math.max(0, left) : seconds)}
+      </span>
+      <button type="button" className={cn(PILL_BUTTON_CLASS, "voice-done bg-accent text-bg")} aria-label={t("Insert dictation")} title={t("Insert dictation")}
         tabIndex={open ? 0 : -1} disabled={state === "transcribing"} onPointerDown={(event) => event.preventDefault()} onClick={() => voice.finish()}>
         <Check aria-hidden="true" />
       </button>

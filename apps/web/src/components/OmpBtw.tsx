@@ -1,13 +1,14 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, MessagesSquare } from "lucide-react";
 
 import "./BackgroundTasks.css";
-import "./OmpBtw.css";
 
 import { Markdown } from "./Markdown.tsx";
+import { UiPopover, UiPopoverContent, UiPopoverTrigger } from "./ui/Popover.tsx";
 import { formatChatTimestamp } from "../lib/chatTimestamp.ts";
 import { useLocale, useT } from "../lib/i18n.ts";
 import { useMachineApi, useMachineId } from "../lib/machineContext.tsx";
+import { PaneShownContext } from "../lib/paneSubmitContext.ts";
 import { useSettings } from "../lib/settings.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
 import type { OmpBtwExchange, OmpBtwTopic } from "../../../../packages/protocol/protocol.ts";
@@ -32,16 +33,17 @@ function OmpBtwChip({ paneId }: { paneId: string }) {
   const locale = useLocale();
   const { fetchPaneBtw } = useMachineApi();
   const machineId = useMachineId();
+  const paneShown = useContext(PaneShownContext);
   const [topics, setTopics] = useState<OmpBtwTopic[]>([]);
   const [open, setOpen] = useState(false);
   const [shown, setShown] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [more, setMore] = useState(false);
-  const root = useRef<HTMLSpanElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
   const id = useId();
-  usePhoneSheetBack(() => setOpen(false), open);
+  const visible = open && paneShown;
+  usePhoneSheetBack(() => setOpen(false), visible);
+  useEffect(() => { if (!paneShown) setOpen(false); }, [paneShown]);
   useEffect(() => { setTopics([]); setMore(false); setOpen(false); setShown(null); setFailed(false); }, [paneId, machineId]);
   useEffect(() => { if (!open) setShown(null); }, [open]);
   useEffect(() => { if (open && topics.length === 0 && !more) setOpen(false); }, [open, topics.length, more]);
@@ -69,38 +71,6 @@ function OmpBtwChip({ paneId }: { paneId: string }) {
     document.addEventListener("visibilitychange", shown);
     return () => { alive = false; clearTimeout(timer); reading?.abort(); document.removeEventListener("visibilitychange", shown); };
   }, [fetchPaneBtw, paneId, open]);
-  useEffect(() => {
-    if (!open) return;
-    const overDialog = (): boolean => [...document.querySelectorAll('[aria-modal="true"]')].some((dialog) => !root.current?.contains(dialog));
-    const outside = (event: PointerEvent): void => {
-      if (event.target instanceof Element && event.target.closest('[aria-modal="true"]')) return;
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
-    };
-    // Escape closes the list and goes no further: in the message box it would also stop the agent's turn
-    const escape = (event: KeyboardEvent): void => {
-      if (event.key !== "Escape" || overDialog()) return;
-      event.stopPropagation();
-      if (root.current?.contains(document.activeElement)) toggle.current?.focus();
-      setOpen(false);
-    };
-    window.addEventListener("pointerdown", outside);
-    window.addEventListener("keydown", escape, true);
-    return () => { window.removeEventListener("pointerdown", outside); window.removeEventListener("keydown", escape, true); };
-  }, [open]);
-  useLayoutEffect(() => {
-    const list = menu.current;
-    const anchor = list?.offsetParent;
-    const composer = anchor?.closest(".composer") ?? null;
-    const frame = (composer ?? anchor)?.parentElement;
-    if (!open || !list || !anchor || !frame) return;
-    const measure = (): void => list.style.setProperty("--bg-tasks-room", `${anchor.getBoundingClientRect().top - frame.getBoundingClientRect().top}px`);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(anchor);
-    observer.observe(frame);
-    if (composer) observer.observe(composer);
-    return () => observer.disconnect();
-  }, [open]);
 
   if (topics.length === 0 && !more) return null;
   const name = t(topics.length === 1 ? "{n} side conversation" : "{n} side conversations", { n: topics.length });
@@ -116,40 +86,79 @@ function OmpBtwChip({ paneId }: { paneId: string }) {
   };
   const turn = (exchange: OmpBtwExchange, index: number) => {
     const said = state(exchange);
-    return <div key={index} className="btw-exchange">
-      <p className="btw-question">{exchange.question}</p>
-      {exchange.answer.trim().length > 0 && <Markdown className="btw-answer">{exchange.answer}</Markdown>}
-      {said && <p className="btw-state">{said}</p>}
+    return <div key={index} className="btw-exchange flex flex-col gap-[var(--space-1)] min-w-0">
+      <p className="btw-question m-0 text-text-strong text-sm font-semibold whitespace-pre-wrap [overflow-wrap:anywhere]">{exchange.question}</p>
+      {exchange.answer.trim().length > 0 && <Markdown className="btw-answer text-text text-sm [overflow-wrap:anywhere]">{exchange.answer}</Markdown>}
+      {said && <p className="btw-state m-0 text-text-dim text-xs">{said}</p>}
     </div>;
   };
-  return <span className="bg-tasks" ref={root}>
-    <button type="button" ref={toggle} className="bg-tasks-toggle is-idle" aria-label={name} title={name} aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
-      <MessagesSquare aria-hidden="true" /><span className="bg-tasks-label">{name}</span><span className="bg-tasks-count" aria-hidden="true">{topics.length}</span>
-    </button>
-    {open && <div ref={menu} id={id} className="menu bg-tasks-menu btw-menu" role="dialog" aria-label={t("Side conversations")}>
-      <div className="menu-heading">{t("Side conversations")}</div>
-      {failed && <p className="bg-tasks-note" role="status">{t("Couldn't refresh: this is the list as it last read")}</p>}
-      {more && <p className="bg-tasks-note">{t("Some side conversations are left out. The terminal shows them all.")}</p>}
-      <ul className="bg-task-list">{topics.map((topic) => {
-        const when = formatChatTimestamp(topic.at, now, locale, t);
-        const expanded = shown === topic.id;
-        const said = state(topic.follow_ups.at(-1) ?? topic);
-        const meta = [
-          when?.label ?? null,
-          topic.follow_ups.length > 0 ? t(topic.follow_ups.length === 1 ? "{n} follow-up" : "{n} follow-ups", { n: topic.follow_ups.length }) : null,
-          said,
-        ].filter((part) => part !== null).join(" · ");
-        return <li key={topic.id} className="bg-task is-openable">
-          <button type="button" className="bg-task-open" aria-expanded={expanded} onClick={() => setShown(expanded ? null : topic.id)}>
-            {expanded ? <ChevronDown className="bg-task-icon" aria-hidden="true" /> : <ChevronRight className="bg-task-icon" aria-hidden="true" />}
-            <span className="bg-task-main">
-              <span className="bg-task-title">{topic.title ?? topic.question}</span>
-              {meta && <span className="bg-task-meta" title={when?.full}>{meta}</span>}
-            </span>
-          </button>
-          {expanded && <div className="btw-thread">{[topic, ...topic.follow_ups].map(turn)}</div>}
-        </li>;
-      })}</ul>
-    </div>}
+  return <span className="bg-tasks">
+    <UiPopover
+      open={visible}
+      manageBack={false}
+      onOpenChange={(nextOpen, details) => {
+        if (!nextOpen) {
+          if (details.reason === "outside-press" && details.event?.target instanceof Element && details.event.target.closest('[aria-modal="true"]')) {
+            details.cancel();
+            return;
+          }
+          if (details.reason === "escape-key") {
+            if (document.querySelector('[aria-modal="true"]') !== null) {
+              details.cancel();
+              return;
+            }
+            details.event.stopPropagation();
+          }
+        }
+        setOpen(nextOpen);
+      }}
+    >
+      <UiPopoverTrigger
+        ref={toggle}
+        type="button"
+        className="bg-tasks-toggle is-idle"
+        aria-label={name}
+        title={name}
+        aria-controls={visible ? id : undefined}
+      >
+        <MessagesSquare aria-hidden="true" /><span className="bg-tasks-label">{name}</span><span className="bg-tasks-count" aria-hidden="true">{topics.length}</span>
+      </UiPopoverTrigger>
+      {visible && (
+        <UiPopoverContent
+          id={id}
+          side="top"
+          align="end"
+          sideOffset={8}
+          role="dialog"
+          aria-label={t("Side conversations")}
+          initialFocus={false}
+          className="menu bg-tasks-menu btw-menu static inset-auto w-[min(var(--chat-w),calc(100vw-var(--space-4)))] max-h-[max(var(--row-h),min(calc(var(--row-h)*14),var(--available-height,100dvh)))] overflow-y-auto whitespace-normal p-[var(--space-1)]"
+        >
+          <div className="menu-heading">{t("Side conversations")}</div>
+          {failed && <p className="bg-tasks-note" role="status">{t("Couldn't refresh: this is the list as it last read")}</p>}
+          {more && <p className="bg-tasks-note">{t("Some side conversations are left out. The terminal shows them all.")}</p>}
+          <ul className="bg-task-list">{topics.map((topic) => {
+            const when = formatChatTimestamp(topic.at, now, locale, t);
+            const expanded = shown === topic.id;
+            const said = state(topic.follow_ups.at(-1) ?? topic);
+            const meta = [
+              when?.label ?? null,
+              topic.follow_ups.length > 0 ? t(topic.follow_ups.length === 1 ? "{n} follow-up" : "{n} follow-ups", { n: topic.follow_ups.length }) : null,
+              said,
+            ].filter((part) => part !== null).join(" · ");
+            return <li key={topic.id} className="bg-task is-openable flex-col items-stretch gap-0">
+              <button type="button" className="bg-task-open" aria-expanded={expanded} onClick={() => setShown(expanded ? null : topic.id)}>
+                {expanded ? <ChevronDown className="bg-task-icon" aria-hidden="true" /> : <ChevronRight className="bg-task-icon" aria-hidden="true" />}
+                <span className="bg-task-main">
+                  <span className="bg-task-title">{topic.title ?? topic.question}</span>
+                  {meta && <span className="bg-task-meta" title={when?.full}>{meta}</span>}
+                </span>
+              </button>
+              {expanded && <div className="btw-thread flex flex-col gap-[var(--space-2)] mr-[var(--space-2)] mb-[var(--space-2)] ml-[calc(var(--space-2)+14px+var(--space-2))] pl-[var(--space-2)] [border-left:var(--hairline)_solid_var(--border)]">{[topic, ...topic.follow_ups].map(turn)}</div>}
+            </li>;
+          })}</ul>
+        </UiPopoverContent>
+      )}
+    </UiPopover>
   </span>;
 }
