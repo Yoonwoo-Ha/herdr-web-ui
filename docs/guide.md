@@ -222,8 +222,9 @@ The chat view reads the agent's own session files wherever it knows where they a
 
 GJC chat and GJC done alerts need the web UI's GJC extension, and pi needs the web UI's pi
 extension to answer the `ask_user` form of [`@eko24ive/pi-ask`](https://www.npmjs.com/package/@eko24ive/pi-ask)
-from the chat, to suggest the slash commands pi's extensions register, and to switch pi's model and
-thinking level from the composer's model pill. Nothing installs them for you: on each PC that runs
+from the chat, to suggest the slash commands pi's extensions register, to switch pi's model and
+thinking level from the composer's model pill, and to open pi's native Chat view on `herdr-core`
+(including Windows). Nothing installs them for you: on each PC that runs
 the agent, from a checkout, run
 
 ```sh
@@ -236,9 +237,9 @@ take the extension out. Each writes only its own file (pi's is `~/.pi/agent/exte
 `PI_CODING_AGENT_DIR`). A remote PC with only the runtime bundle runs the installer the bundle
 carries with its own server, `cd ~/.local/share/herdr-web-ui/remote-vN && BUN_BE_BUN=1 ./ovis-server scripts/install-gjc-integration.js`
 (or `install-pi-integration.js`; on Windows, in `%LOCALAPPDATA%\herdr-web-ui\remote-vN`, `set BUN_BE_BUN=1`
-then `ovis-server.exe scripts\install-gjc-integration.js`), where `N` is the bundle version. Without
+then `ovis-server.exe scripts\install-gjc-integration.js` or `ovis-server.exe scripts\install-pi-integration.js`), where `N` is the bundle version. Without
 the extension a GJC pane uses Terminal, and its status can stay on working after a turn ends; a pi-ask
-form stays in Terminal, as it does on Windows. [gentle-shell](https://github.com/Gentleman-Programming/gentle-shell)
+form stays in Terminal, and a pi pane on `herdr-core` stays in Terminal. [gentle-shell](https://github.com/Gentleman-Programming/gentle-shell)
 runs pi under a home of its own: on Linux, install the pi extension there with
 `PI_CODING_AGENT_DIR=~/.gentle-shell/agent bun scripts/install-pi-integration.ts`.
 

@@ -1,5 +1,6 @@
-import { randomUUID } from "node:crypto";
-import { chmodSync, lstatSync, mkdirSync, unlinkSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { chmodSync, lstatSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -21,6 +22,7 @@ import {
   type PiBridgeModelError,
   type PiBridgeModelReply,
   type PiBridgeModelState,
+  type PiBridgeWindowsEndpoint,
 } from "../../../packages/protocol/pi-ask-bridge.ts";
 
 export interface PiEventBus {
@@ -134,6 +136,40 @@ function readBody(request: IncomingMessage): Promise<string | null> {
   });
 }
 
+let cachedWindowsUserSid: string | undefined;
+
+function windowsSystem32(): string {
+  return join(process.env["SystemRoot"] || process.env["windir"] || "C:\\Windows", "System32");
+}
+
+function windowsCurrentUserSid(): string | null {
+  if (cachedWindowsUserSid !== undefined) return cachedWindowsUserSid;
+  if (process.platform !== "win32") return null;
+  const result = spawnSync(join(windowsSystem32(), "whoami.exe"), ["/user", "/fo", "csv", "/nh"], {
+    windowsHide: true,
+    timeout: 5_000,
+    encoding: "utf8",
+  });
+  if (result.status !== 0 || typeof result.stdout !== "string") return null;
+  const match = /"(S-1-[0-9-]+)"\s*$/m.exec(result.stdout);
+  if (!match) return null;
+  return cachedWindowsUserSid = match[1]!;
+}
+
+/** Strips inherited ACEs and grants FullControl only to the current user, SYSTEM, and Administrators. */
+function lockWindowsPrivateAcl(targetPath: string, as: "directory" | "file"): boolean {
+  if (process.platform !== "win32") return true;
+  const userSid = windowsCurrentUserSid();
+  if (userSid === null) return false;
+  const perm = as === "directory" ? "(OI)(CI)F" : "F";
+  const result = spawnSync(
+    join(windowsSystem32(), "icacls.exe"),
+    [targetPath, "/inheritance:r", "/grant:r", `*${userSid}:${perm}`, `*S-1-5-18:${perm}`, `*S-1-5-32-544:${perm}`],
+    { windowsHide: true, timeout: 5_000, stdio: "ignore" },
+  );
+  return result.status === 0;
+}
+
 /** Nothing here reads or types into the terminal; a pi without a UI serves nothing. */
 export function createPiAskBridge(options: PiAskBridgeOptions): PiAskBridge {
   const { events, socketPath } = options;
@@ -147,6 +183,10 @@ export function createPiAskBridge(options: PiAskBridgeOptions): PiAskBridge {
   let context: PiSessionContext | undefined;
   let repaint: (() => void) | undefined;
   let server: Server | null = null;
+  // the start still waiting for its listener, and how many stops there were: a stop meanwhile leaves nothing listening
+  let starting: Promise<void> | null = null;
+  let stops = 0;
+  let publishedEndpoint: string | null = null;
 
   events.on(PI_ASK_EVENTS.started, (data) => {
     if (!isRecord(data) || data["version"] !== 1 || typeof data["flowId"] !== "string") return;
@@ -304,8 +344,16 @@ export function createPiAskBridge(options: PiAskBridgeOptions): PiAskBridge {
     }
   };
 
-  const handle = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
+  const handle = async (request: IncomingMessage, response: ServerResponse, requiredAuth: Buffer | null): Promise<void> => {
     try {
+      if (requiredAuth !== null) {
+        const rawAuth = request.headers.authorization;
+        const actualAuth = typeof rawAuth === "string" ? Buffer.from(rawAuth, "utf8") : null;
+        if (actualAuth === null || actualAuth.length !== requiredAuth.length || !timingSafeEqual(actualAuth, requiredAuth)) {
+          send(response, 401, { ok: false, error: "unauthorized" });
+          return;
+        }
+      }
       if (request.url === "/v1/state" && request.method === "GET") {
         const { openCalls, selection } = branchState();
         send(response, 200, { version: PI_ASK_BRIDGE_VERSION, pid, sessionFile: sessionFile(), flows: [...flows.values()], openCalls,
@@ -362,6 +410,20 @@ export function createPiAskBridge(options: PiAskBridgeOptions): PiAskBridge {
     }
   };
 
+  /** Removes a regular non-symlink endpoint file on Windows (when matching `onlyMatching`, if given); false when occupied by a non-file/link. */
+  const removeWindowsEndpoint = (onlyMatching: string | null): boolean => {
+    const stat = lstatSync(socketPath, { throwIfNoEntry: false });
+    if (stat === undefined) return true;
+    if (!stat.isFile() || stat.isSymbolicLink()) return false;
+    if (onlyMatching !== null) {
+      try {
+        if (readFileSync(socketPath, "utf8") !== onlyMatching) return true;
+      } catch { return true; }
+    }
+    try { unlinkSync(socketPath); } catch {}
+    return true;
+  };
+
   const start = async (next: PiSessionContext): Promise<void> => {
     if (next?.hasUI !== true) return;
     generation = randomUUID();
@@ -370,37 +432,92 @@ export function createPiAskBridge(options: PiAskBridgeOptions): PiAskBridge {
     context = next;
     repaint = undefined;
     holdRenderer(next);
-    if (server !== null || platform === "win32" || Buffer.byteLength(socketPath) > PI_ASK_SOCKET_PATH_MAX) return;
+    const opened = stops;
+    // a start still waiting for its listener goes first, and this one goes by what it left
+    while (starting !== null) await starting;
+    if (stops !== opened || server !== null || (platform !== "win32" && Buffer.byteLength(socketPath) > PI_ASK_SOCKET_PATH_MAX)) return;
+    const run = listen(opened);
+    starting = run;
+    try { await run; } finally { if (starting === run) starting = null; }
+  };
+
+  const listen = async (opened: number): Promise<void> => {
     const directory = dirname(socketPath);
     try {
       mkdirSync(directory, { recursive: true, mode: 0o700 });
       const info = lstatSync(directory);
       if (!info.isDirectory() || info.isSymbolicLink()) return;
+      if (platform === "win32") {
+        if (!lockWindowsPrivateAcl(directory, "directory")) return;
+        if (!removeWindowsEndpoint(null)) return;
+        const token = randomBytes(32).toString("hex");
+        const auth = Buffer.from(`Bearer ${token}`, "utf8");
+        const listening = createServer((request, response) => { void handle(request, response, auth); });
+        await new Promise<void>((done, fail) => {
+          listening.once("error", fail);
+          listening.listen(0, "127.0.0.1", () => { listening.off("error", fail); done(); });
+        });
+        const address = listening.address();
+        if (stops !== opened || typeof address !== "object" || address === null || typeof address.port !== "number") {
+          await new Promise<void>((done) => listening.close(() => done()));
+          return;
+        }
+        const record = `${JSON.stringify({ version: PI_ASK_BRIDGE_VERSION, pid, port: address.port, token } satisfies PiBridgeWindowsEndpoint)}\n`;
+        const temporary = `${socketPath}.${pid}.${randomUUID()}.tmp`;
+        try {
+          writeFileSync(temporary, record, { flag: "wx", mode: 0o600 });
+          if (!lockWindowsPrivateAcl(temporary, "file")) throw new Error("Could not lock Windows endpoint ACL");
+          renameSync(temporary, socketPath);
+        } catch (error) {
+          try { unlinkSync(temporary); } catch {}
+          await new Promise<void>((done) => listening.close(() => done()));
+          throw error;
+        }
+        publishedEndpoint = record;
+        listening.unref();
+        server = listening;
+        return;
+      }
       chmodSync(directory, 0o700);
       // only this pid's socket: a crashed earlier process with the same pid left it, nobody listens
       removeSocket();
-      const listening = createServer((request, response) => { void handle(request, response); });
+      const listening = createServer((request, response) => { void handle(request, response, null); });
       await new Promise<void>((done, fail) => {
         listening.once("error", fail);
         listening.listen(socketPath, () => { listening.off("error", fail); done(); });
       });
+      if (stops !== opened) {
+        await new Promise<void>((done) => listening.close(() => done()));
+        removeSocket();
+        return;
+      }
       chmodSync(socketPath, 0o600);
+      publishedEndpoint = null;
       listening.unref();
       server = listening;
     } catch {
+      publishedEndpoint = null;
       server = null;
     }
   };
 
   const stop = async (): Promise<void> => {
+    stops++;
     const closing = server;
+    const record = publishedEndpoint;
     server = null;
+    publishedEndpoint = null;
     context = undefined;
     repaint = undefined;
     flows.clear();
-    if (closing === null) return;
+    if (closing === null) {
+      // a start still waiting for its listener closes it itself on seeing this stop: done before pi may exit
+      if (starting !== null) await starting;
+      return;
+    }
     await new Promise<void>((done) => closing.close(() => done()));
-    removeSocket();
+    if (platform === "win32") removeWindowsEndpoint(record);
+    else removeSocket();
   };
 
   return { start, stop };

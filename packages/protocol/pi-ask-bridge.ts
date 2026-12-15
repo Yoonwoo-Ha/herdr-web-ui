@@ -2,7 +2,8 @@
  * pi-ask answers only through `pi.events` inside the pi process (its docs/remote-events.md: no
  * terminal keystrokes, no network API). The extension, which the user installs with
  * `bun scripts/install-pi-integration.ts`, listens there and serves HTTP on a unix socket that only
- * the user can open: `<pi agent dir>/<PI_ASK_BRIDGE_DIRECTORY>/<pid>.sock`.
+ * the user can open on POSIX, or on 127.0.0.1 with a bearer token recorded in the same path on
+ * Windows: `<pi agent dir>/<PI_ASK_BRIDGE_DIRECTORY>/<pid>.sock`.
  */
 
 export const PI_ASK_BRIDGE_DIRECTORY = "herdr-web-ui-ask";
@@ -10,6 +11,18 @@ export const PI_ASK_BRIDGE_VERSION = 1;
 export const PI_ASK_SUBMIT_TIMEOUT_MS = 3_000;
 /** A unix socket path longer than this does not fit sockaddr_un on macOS (104 bytes, with its NUL). */
 export const PI_ASK_SOCKET_PATH_MAX = 100;
+
+/**
+ * On Windows, where Node serves HTTP on loopback rather than a filesystem `.sock` path,
+ * `<pi agent dir>/<PI_ASK_BRIDGE_DIRECTORY>/<pid>.sock` holds this JSON record and every request
+ * carries `Authorization: Bearer <token>`.
+ */
+export interface PiBridgeWindowsEndpoint {
+  version: typeof PI_ASK_BRIDGE_VERSION;
+  pid: number;
+  port: number;
+  token: string;
+}
 
 /** pi-ask 1.2.0's channels (apps/web/src/remote-ask.ts). */
 export const PI_ASK_EVENTS = {

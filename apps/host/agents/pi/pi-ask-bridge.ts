@@ -8,7 +8,6 @@
  * socket answers for its own pid, writes the session file herdr reports for the pane, has exactly
  * one form open, and that form's ask_user call is still open in that session file (pi-ask's own
  * rule, apps/web/src/pending-ask.ts). Anything else, and pi without the extension, keeps the terminal.
- * Windows has no socket: the terminal there too.
  *
  * pi-ask takes every answer at once, so the card asks one question per step and keeps the earlier
  * steps' answers here until the last one is given, as OpenCode's form does (prompt-answer.ts).
@@ -25,9 +24,8 @@ import {
 } from "../../../../packages/protocol/pi-ask-bridge.ts";
 import type { PromptAnswer } from "../../../../packages/protocol/protocol.ts";
 import { finishPrompt, own, type ParsedPrompt, type PromptDraft } from "../../dialogs/shared.ts";
-import { paneProcessInfo } from "../../herdr/client.ts";
 import { badRequest, jsonResponse } from "../../platform/http.ts";
-import { bridgeState, ownSocket, piPaneAgentDirs, piTranscriptPath } from "./pi.ts";
+import { bridgeState, fetchPiBridge, ownSocket, piPaneAgentDirs, piPaneForegroundPids, piTranscriptPath } from "./pi.ts";
 
 /** The extension gives pi-ask 3 s to confirm; this covers that and the socket round trip. */
 const SUBMIT_MS = 4_000;
@@ -85,8 +83,8 @@ function sameFile(left: string, right: string): boolean {
 
 async function submit(socket: string, request: PiAskSubmitRequest, signal: AbortSignal): Promise<PiAskSubmitReply | null> {
   try {
-    const response = await fetch("http://localhost/v1/submit", {
-      unix: socket, method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(request),
+    const response = await fetchPiBridge(socket, "/v1/submit", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(request),
       signal: AbortSignal.any([signal, AbortSignal.timeout(SUBMIT_MS)]),
     });
     const reply = await response.json() as PiAskSubmitReply;
@@ -100,9 +98,8 @@ async function submit(socket: string, request: PiAskSubmitRequest, signal: Abort
 export interface BoundPiAskFlow { socket: string; pid: number; sessionFile: string; generation: string; flow: PiAskFlow }
 
 
-async function foregroundPids(paneId: string): Promise<number[]> {
-  return ((await paneProcessInfo(paneId).catch(() => undefined))?.foreground_processes ?? [])
-    .flatMap((process) => typeof process.pid === "number" ? [process.pid] : []);
+async function foregroundPids(paneId: string, fresh = false): Promise<number[]> {
+  return (await piPaneForegroundPids(paneId, fresh)) ?? [];
 }
 
 
@@ -121,7 +118,6 @@ async function foregroundPids(paneId: string): Promise<number[]> {
  */
 export type PiAskActivity = "active" | "inactive" | "absent" | "unknown";
 export async function piAskActivity(paneId: string, signal?: AbortSignal): Promise<PiAskActivity> {
-  if (process.platform === "win32") return "absent";
   const { pids, agentDirs } = await piPaneAgentDirs(paneId);
   const directories = agentDirs.map((agentDir) => join(agentDir, PI_ASK_BRIDGE_DIRECTORY)).filter((directory) => existsSync(directory));
   if (directories.length === 0) return "absent";
@@ -141,8 +137,8 @@ export async function piAskActivity(paneId: string, signal?: AbortSignal): Promi
   }
   if (unknown) return "unknown";
   // the answer is for the pis in front when the reads began: another one in front now is not known
-  const after = await foregroundPids(paneId).catch(() => null);
-  if (after === null || [...new Set(after)].sort().join() !== [...new Set(pids)].sort().join()) return "unknown";
+  const after = await foregroundPids(paneId, true);
+  if ([...new Set(after)].sort().join() !== [...new Set(pids)].sort().join()) return "unknown";
   return answered ? "inactive" : "absent";
 }
 
@@ -151,7 +147,7 @@ export async function bindPiAsk(
   transcript: { path: string; agentDir: string | null; selection?: { generation: string } },
   signal?: AbortSignal,
 ): Promise<BoundPiAskFlow | null> {
-  if (process.platform === "win32" || transcript.agentDir === null) return null;
+  if (transcript.agentDir === null) return null;
   const directory = join(transcript.agentDir, PI_ASK_BRIDGE_DIRECTORY);
   if (!existsSync(directory)) return null;
   const sockets = [...new Set(await foregroundPids(paneId))].map((pid) => ({ pid, socket: join(directory, `${pid}.sock`) })).filter(({ socket }) => ownSocket(socket));
@@ -326,7 +322,7 @@ export async function answerPiAskUser(paneId: string, parsed: ParsedPrompt, body
   const transcript = await piTranscriptPath(paneId).catch(() => null);
   const card = transcript && "path" in transcript && sameFile(transcript.path, form.transcript) ? await bindPiAsk(paneId, transcript, signal) : null;
   if (!card || card.generation !== form.generation || card.socket !== form.socket || card.pid !== form.pid
-    || !sameFlow(card.flow, form.flow) || !(await foregroundPids(paneId)).includes(form.pid)) {
+    || !sameFlow(card.flow, form.flow) || !(await foregroundPids(paneId, true)).includes(form.pid)) {
     drafts.delete(paneId);
     return done(changed());
   }

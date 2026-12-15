@@ -7,7 +7,7 @@
 import { connect } from "node:net";
 import { PI_BRIDGE_MODEL_VERSION, type PiBridgeModelChange, type PiBridgeModelError, type PiBridgeModelState } from "../../../packages/protocol/pi-ask-bridge.ts";
 import type { PaneModelState } from "../../../packages/protocol/pane-model.ts";
-import type { PiForegroundBridge } from "../agents/pi/pi.ts";
+import { fetchPiBridge, piBridgeConnection, type PiForegroundBridge } from "../agents/pi/pi.ts";
 import { ModelChangeFailed, type MayWrite, type ModelChange, type ModelControl } from "../agents/common/model-control.ts";
 
 const READ_MS = 1_000;
@@ -30,9 +30,9 @@ const REFUSALS: Record<PiBridgeModelError, string> = {
 };
 
 /** The JSON the socket answered; "late" when it gave none in time, null when it could not be asked or its answer was too long or not JSON. */
-async function ask(socket: string, ms: number): Promise<{ status: number; body: unknown } | "late" | null> {
+async function ask(socket: string, ms: number, platform: NodeJS.Platform): Promise<{ status: number; body: unknown } | "late" | null> {
   try {
-    const response = await fetch("http://localhost/v2/model", { unix: socket, signal: AbortSignal.timeout(ms) });
+    const response = await fetchPiBridge(socket, "/v2/model", { signal: AbortSignal.timeout(ms) }, platform);
     const reader = response.body?.getReader();
     const chunks: Uint8Array[] = [];
     let size = 0;
@@ -62,9 +62,18 @@ function answerOf(reply: Buffer): { status: number; body: unknown } | null {
  * or `mayWrite` said no); after it went, "late" when no whole answer came in time, null when the line broke first or
  * the answer was too long or not JSON. HTTP/1.0 with `Connection: close`: the answer ends where the line does.
  */
-function post(socket: string, ms: number, change: PiBridgeModelChange, mayWrite: MayWrite): Promise<{ status: number; body: unknown } | "unsent" | "late" | null> {
+async function post(
+  socket: string,
+  ms: number,
+  change: PiBridgeModelChange,
+  mayWrite: MayWrite,
+  platform: NodeJS.Platform,
+): Promise<{ status: number; body: unknown } | "unsent" | "late" | null> {
+  const target = await piBridgeConnection(socket, platform);
+  if (target === null) return "unsent";
   const body = JSON.stringify(change);
-  return new Promise((resolve) => {
+  const authorization = target.authorization === null ? "" : `Authorization: ${target.authorization}\r\n`;
+  return await new Promise((resolve) => {
     let sent = false;
     let size = 0;
     const chunks: Buffer[] = [];
@@ -74,10 +83,10 @@ function post(socket: string, ms: number, change: PiBridgeModelChange, mayWrite:
       resolve(answer);
     };
     const timer = setTimeout(() => done(sent ? "late" : "unsent"), ms);
-    const client = connect(socket, () => {
+    const client = connect(target.options, () => {
       if (!mayWrite()) return done("unsent");
       sent = true;
-      client.write(`POST /v2/model HTTP/1.0\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`);
+      client.write(`POST /v2/model HTTP/1.0\r\nHost: localhost\r\n${authorization}Content-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`);
     });
     client.on("data", (chunk: Buffer) => {
       size += chunk.byteLength;
@@ -129,7 +138,13 @@ const READ_FROM_MAX = 1_000;
  * sent only to it, after its choices were read, and only when the pane's lists were last read from it too; a pi that
  * took its place reads as no control. A change asks `mayWrite` right before its request goes.
  */
-export function piModelControl(paneId: string, target: () => Promise<PiForegroundBridge | null>, changeMs = CHANGE_MS, mayWrite: MayWrite = () => true): ModelControl {
+export function piModelControl(
+  paneId: string,
+  target: () => Promise<PiForegroundBridge | null>,
+  changeMs = CHANGE_MS,
+  mayWrite: MayWrite = () => true,
+  platform: NodeJS.Platform = process.platform,
+): ModelControl {
   const shown = readFrom.get(paneId);
   let bound: number | null = null;
   let confirming = false;
@@ -143,7 +158,7 @@ export function piModelControl(paneId: string, target: () => Promise<PiForegroun
       confirming = false;
       const pi = await front();
       if (pi === null) return null;
-      const answer = await ask(pi.socket, READ_MS);
+      const answer = await ask(pi.socket, READ_MS, platform);
       const state = answer !== "late" && answer?.status === 200 ? modelState(answer.body, pi.pid) : null;
       if (state === null || !await pi.still()) return null;
       bound = pi.pid;
@@ -161,7 +176,7 @@ export function piModelControl(paneId: string, target: () => Promise<PiForegroun
         readFrom.set(paneId, shown);
         throw new ModelChangeFailed("Another pi runs in this pane now: pick again from its list");
       }
-      const answer = await post(pi.socket, changeMs, { pid: pi.pid, ...change }, mayWrite);
+      const answer = await post(pi.socket, changeMs, { pid: pi.pid, ...change }, mayWrite, platform);
       if (answer === "unsent") throw new ModelChangeFailed("pi's extension could not be reached; nothing was sent");
       // pi sets the model before it awaits other extensions' model_select hooks, and answers after them: the read
       // that follows tells whether it took the change

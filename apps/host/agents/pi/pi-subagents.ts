@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import type { HerdrPane, OmoTask } from "../../../../packages/protocol/protocol.ts";
 import { paneProcessInfo } from "../../herdr/client.ts";
 import { processEnviron } from "../../platform/process-env.ts";
-import { isPiProcess, piTranscriptPath, piUnwrittenHeaderId, processArgv } from "./pi.ts";
+import { piTranscriptPath, piUnwrittenHeaderId, type PiTranscriptOptions } from "./pi.ts";
 import { processAlive, processStartLowerBound } from "../../platform/process-start.ts";
 
 /**
@@ -232,17 +232,16 @@ export function piSubagentTasks(runs: readonly PiRun[], now: number, checks: Run
  * (`piTranscriptPath`), the folder from the environment of the pane's one pi process where that
  * can be read. `owner`: that process, so another pi in the pane is looked up again.
  */
-export async function resolvePiRuns(pane: HerdrPane): Promise<{ path: string; started: null; owner: string | null; runs: string } | null> {
+export async function resolvePiRuns(
+  pane: HerdrPane,
+  options: Omit<PiTranscriptOptions, "processInfo"> = {},
+): Promise<{ path: string; started: null; owner: string | null; runs: string } | null> {
   const info = await paneProcessInfo(pane.pane_id).catch(() => null);
-  const processes = info?.foreground_processes ?? [];
-  const found = await piTranscriptPath(pane.pane_id, undefined, { processes });
+  // the pi whose session this is, as that lookup found it: a second lookup could find another pi
+  let pis: readonly { pid: number; cwd?: string | null }[] = [];
+  const found = await piTranscriptPath(pane.pane_id, undefined, { ...options, processInfo: info ?? null, onResolved: (resolved) => { pis = resolved; } });
   if (found === null || !("path" in found)) return null;
-  const pis = processes.filter((entry) => {
-    if (typeof entry.pid !== "number") return false;
-    const argv = entry.argv?.length ? entry.argv : processArgv(entry.pid);
-    return argv !== null && argv.length > 0 && isPiProcess(argv);
-  });
   const pi = pis.length === 1 ? pis[0]! : null;
-  const environ = pi === null ? null : processEnviron(pi.pid!);
+  const environ = pi === null ? null : (options.environOf ?? processEnviron)(pi.pid);
   return { path: found.path, started: null, owner: pi === null ? null : String(pi.pid), runs: piSubagentRunsDir(environ, pi?.cwd ?? "") };
 }

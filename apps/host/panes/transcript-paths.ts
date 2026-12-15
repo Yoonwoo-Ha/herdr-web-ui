@@ -651,7 +651,7 @@ export async function resolveTranscript(pane: HerdrPane, cwd: string, codexHome?
     }
     if (agent === "pi") {
       const found = await piTranscriptPath(paneId, undefined, {
-        requireBranch: true, ...(known === undefined ? {} : { processes: known?.foreground_processes ?? [] }),
+        requireBranch: true, ...(known === undefined ? {} : { processInfo: known }),
       });
       if (found === null) throw new ConversationUnavailable("no_session_path");
       if ("unwritten" in found) throw new ConversationNotStarted(found.unwritten.id, "pi-transcript", found.unwritten.path);

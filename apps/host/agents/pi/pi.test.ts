@@ -1,10 +1,19 @@
-import { afterAll, describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it, mock, spyOn } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, appendFileSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { defaultPiSessionDir, piExtensionCommands, piForegroundBridge, piPaneAgentDirs, piTranscriptInStore, piTranscriptPath, piUnwrittenHeaderId, unwrittenSession } from "./pi.ts";
+import {
+  defaultPiSessionDir, fetchPiBridge, ownSocket, piExtensionCommands, piForegroundBridge, piPaneAgentDirs, piTranscriptInStore, piTranscriptPath,
+  piUnwrittenHeaderId, unwrittenSession, windowsPanePiProcesses,
+} from "./pi.ts";
+import { piAskActivity } from "./pi-ask-bridge.ts";
+import { resolvePiRuns } from "./pi-subagents.ts";
+import * as herdr from "../../herdr/client.ts";
+import { lockWindowsOwnerOnlyAcl } from "../../platform/windows-private-acl.ts";
+import type { ProcessRow } from "../../platform/windows-processes.ts";
 import { piAgentDir } from "./pi-models.ts";
 import { piTranscriptImage } from "../../panes/transcript-images.ts";
 import { transcriptPage } from "../../panes/transcript-pages.ts";
@@ -681,7 +690,32 @@ it("rejects Pi session-dir command-line overrides it cannot verify", async () =>
   })).toBeNull();
 });
 
-it.skipIf(process.platform === "win32")("offers the commands pi's extensions registered, as the pane's one pi names them through the web UI's extension (#1448)", async () => {
+function serveTestPiBridge(
+  socketPath: string,
+  pid: number,
+  fetchHandler: (request: Request) => Response | Promise<Response>,
+  platform: NodeJS.Platform = process.platform,
+) {
+  if (platform !== "win32") return Bun.serve({ unix: socketPath, fetch: fetchHandler });
+  if (process.platform === "win32") lockWindowsOwnerOnlyAcl(dirname(socketPath), "directory");
+  const token = randomBytes(32).toString("hex");
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: (request) => request.headers.get("authorization") === `Bearer ${token}`
+      ? fetchHandler(request)
+      : new Response(null, { status: 401 }),
+  });
+  writeFileSync(socketPath, `${JSON.stringify({ version: 1, pid, port: server.port, token })}\n`);
+  return {
+    stop: async (force?: boolean) => {
+      await server.stop(force);
+      rmSync(socketPath, { force: true });
+    },
+  };
+}
+
+it("offers the commands pi's extensions registered, as the pane's one pi names them through the web UI's extension (#1448)", async () => {
   // short: a unix socket path must fit in about 100 bytes, and macOS's temp dir is long
   const profile = mkdtempSync(join(tmpdir(), "pic-"));
   const sockets = join(profile, "herdr-web-ui-ask");
@@ -700,7 +734,7 @@ it.skipIf(process.platform === "win32")("offers the commands pi's extensions reg
     { name: "", scope: "user", origin: "top-level" },
     { name: "two words", scope: "user", origin: "top-level" },
   ] };
-  const server = Bun.serve({ unix: join(sockets, "840.sock"), fetch: (request) => new URL(request.url).pathname === "/v1/commands" ? Response.json(answer, { status }) : new Response(null, { status: 404 }) });
+  const server = serveTestPiBridge(join(sockets, "840.sock"), 840, (request) => new URL(request.url).pathname === "/v1/commands" ? Response.json(answer, { status }) : new Response(null, { status: 404 }));
   const processes = [{ pid: 840, argv: ["/usr/bin/pi"] }];
   const options = { processes, processesAfter: async () => processes, environOf: () => [`PI_CODING_AGENT_DIR=${profile}`], home: root };
   try {
@@ -734,12 +768,12 @@ it.skipIf(process.platform === "win32")("offers the commands pi's extensions reg
   }
 });
 
-it.skipIf(process.platform === "win32")("finds the pane's one foreground pi and its own extension socket, with no transcript, and asks again whether it is still there", async () => {
+it("finds the pane's one foreground pi and its own extension socket, with no transcript, and asks again whether it is still there", async () => {
   const profile = mkdtempSync(join(tmpdir(), "pif-"));
   const sockets = join(profile, "herdr-web-ui-ask");
   mkdirSync(sockets, { recursive: true, mode: 0o700 });
   const socket = join(sockets, "850.sock");
-  const server = Bun.serve({ unix: socket, fetch: () => new Response(null, { status: 404 }) });
+  const server = serveTestPiBridge(socket, 850, () => new Response(null, { status: 404 }));
   const pi = { pid: 850, argv: ["/usr/bin/pi"] };
   let after: { pid: number; argv: string[] }[] = [pi];
   const options = { processes: [pi], processesAfter: async () => after, environOf: () => [`PI_CODING_AGENT_DIR=${profile}`], home: root };
@@ -773,7 +807,7 @@ it("names the agent directory of a pane's pi whatever its session store, for the
   }
 });
 
-it.skipIf(process.platform === "win32")("reads the session the pane's pi names through the web UI's extension when herdr reports none", async () => {
+it("reads the session the pane's pi names through the web UI's extension when herdr reports none", async () => {
   // herdr-core runs no herdr pi integration, so agent.get names the agent and no session (#2935)
   const profile = join(root, "core-profile");
   const sessions = join(profile, "sessions", "--core-project--");
@@ -783,7 +817,7 @@ it.skipIf(process.platform === "win32")("reads the session the pane's pi names t
   const sockets = join(profile, "herdr-web-ui-ask");
   mkdirSync(sockets, { mode: 0o700 });
   let state: { pid: number; sessionFile: string | null } = { pid: 830, sessionFile: written };
-  const server = Bun.serve({ unix: join(sockets, "830.sock"), fetch: () => Response.json({ version: 1, flows: [], openCalls: [], ...state }) });
+  const server = serveTestPiBridge(join(sockets, "830.sock"), 830, () => Response.json({ version: 1, flows: [], openCalls: [], ...state }));
   const agent = { agent: "pi", agent_status: "idle" } as never;
   const processes = [{ pid: 830, argv: ["/usr/bin/pi"] }];
   const options = { agent, processes, processesAfter: async () => processes, environOf: () => [`PI_CODING_AGENT_DIR=${profile}`], home: root };
@@ -826,7 +860,7 @@ it.skipIf(process.platform === "win32")("reads the session the pane's pi names t
   }
 });
 
-it.skipIf(process.platform === "win32")("reads the pi a pane herdr labels gentle-shell runs, from gentle-shell's own home (#4198)", async () => {
+it("reads the pi a pane herdr labels gentle-shell runs, from gentle-shell's own home (#4198)", async () => {
   // herdr 0.9.5's answers for a gentle-shell pane: its own agent name, no session (herdr drops a custom source's)
   const recorded = JSON.parse(readFileSync(join(import.meta.dir, "../../fixtures/herdr-0.9.5-gentle-shell-pane.json"), "utf8"));
   const agent = recorded["agent.get"].agent;
@@ -839,13 +873,280 @@ it.skipIf(process.platform === "win32")("reads the pi a pane herdr labels gentle
   writeFileSync(written, "{\"type\":\"session\"}\n");
   const sockets = join(profile, "herdr-web-ui-ask");
   mkdirSync(sockets, { mode: 0o700 });
-  const server = Bun.serve({ unix: join(sockets, `${pid}.sock`), fetch: () => Response.json({ version: 1, flows: [], openCalls: [], pid, sessionFile: written }) });
+  const server = serveTestPiBridge(join(sockets, `${pid}.sock`), pid, () => Response.json({ version: 1, flows: [], openCalls: [], pid, sessionFile: written }));
   const options = { agent, processes, processesAfter: async () => processes, environOf: () => [`PI_CODING_AGENT_DIR=${profile}`], home: root };
   try {
     expect(await piTranscriptPath(agent.pane_id, undefined, options)).toEqual({ path: written, agentDir: profile, identity: expect.any(String) });
     // the name alone is no pi: a process in front that is not pi keeps the terminal
     expect(await piTranscriptPath(agent.pane_id, undefined, { ...options, processes: [{ pid, argv: ["node", "/home/user/server.js"] }] })).toBeNull();
   } finally {
+    await server.stop(true);
+    rmSync(profile, { recursive: true, force: true });
+  }
+});
+
+it("refuses malformed, oversized, or symlinked Windows pi bridge endpoint files", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-win-check-"));
+  const token = "a".repeat(64);
+  try {
+    const file = join(dir, "999.sock");
+    for (const bad of [
+      "not json",
+      JSON.stringify({ version: 2, pid: 999, port: 1234, token }),
+      JSON.stringify({ version: 1, pid: 0, port: 1234, token }),
+      JSON.stringify({ version: 1, pid: 999, port: 0, token }),
+      JSON.stringify({ version: 1, pid: 999, port: 70000, token }),
+      JSON.stringify({ version: 1, pid: 999, port: 1234, token: "short" }),
+      JSON.stringify({ version: 1, pid: 999, port: 1234, token: "z".repeat(64) }),
+      // another pid's record under this pid's name
+      JSON.stringify({ version: 1, pid: 998, port: 1234, token }),
+      " ".repeat(5000),
+    ]) {
+      writeFileSync(file, bad);
+      expect(ownSocket(file, "win32")).toBe(false);
+      await expect(fetchPiBridge(file, "/v1/state", {}, "win32")).rejects.toThrow("Untrusted or invalid pi bridge endpoint");
+    }
+    // directory occupying endpoint path
+    const asDir = join(dir, "dir.sock");
+    mkdirSync(asDir);
+    expect(ownSocket(asDir, "win32")).toBe(false);
+    if (canSymlink) {
+      const target = join(dir, "real.sock");
+      writeFileSync(target, JSON.stringify({ version: 1, pid: 999, port: 1234, token }));
+      const linked = join(dir, "link.sock");
+      symlinkSync(target, linked);
+      expect(ownSocket(linked, "win32")).toBe(false);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it("resolves a Windows pi descendant below herdr-core __resume / cmd.exe wrappers, ignores nested subagent pis, and fails closed on siblings or unreadable table", async () => {
+  const profile = join(root, "win-descendant-profile");
+  const sessions = join(profile, "sessions", "--win-project--");
+  mkdirSync(sessions, { recursive: true });
+  const written = join(sessions, "2026-12-14T00-38-21-094Z_01a271fc-78a5-7355-89c4-74ca6503684f.jsonl");
+  writeFileSync(written, "{\"type\":\"session\"}\n");
+  const sockets = join(profile, "herdr-web-ui-ask");
+  mkdirSync(sockets, { mode: 0o700 });
+  const piPid = 25424;
+  const server = serveTestPiBridge(
+    join(sockets, `${piPid}.sock`),
+    piPid,
+    () => Response.json({ version: 1, pid: piPid, sessionFile: written, flows: [], openCalls: [] }),
+    "win32",
+  );
+  const baseRows: ProcessRow[] = [
+    { pid: 21832, parent: 21284, path: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", commandLine: "powershell.exe -NoExit", started: 100 },
+    { pid: 25128, parent: 21832, path: "C:\\Users\\u\\AppData\\Local\\Programs\\herdr-core\\herdr-core.exe", commandLine: "\"C:\\Users\\u\\AppData\\Local\\Programs\\herdr-core\\herdr-core.exe\" __resume resume.json", started: 110 },
+    { pid: 25200, parent: 25128, path: "C:\\Windows\\System32\\cmd.exe", commandLine: "cmd.exe /d /c \"\"C:\\Users\\u\\fnm\\pi.CMD\" --session s1\"", started: 120 },
+    { pid: piPid, parent: 25200, path: "C:\\Users\\u\\fnm\\node.exe", commandLine: "\"C:\\Users\\u\\fnm\\\\node.exe\" \"C:\\Users\\u\\fnm\\\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js\" --session s1", started: 130 },
+    // nested subagent pi spawned by the pane's interactive pi: nearestPiProcesses keeps only the top pi
+    { pid: 25999, parent: piPid, path: "C:\\Users\\u\\fnm\\node.exe", commandLine: "\"C:\\Users\\u\\fnm\\node.exe\" \"C:\\Users\\u\\fnm\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js\" --mode json", started: 140 },
+  ];
+  let rows: ProcessRow[] | null = baseRows;
+  const agent = { agent: "pi", agent_status: "idle" } as never;
+  const processes = [{ pid: 25128, argv: ["C:\\Users\\u\\AppData\\Local\\Programs\\herdr-core\\herdr-core.exe", "__resume", "resume.json"] }];
+  const options = {
+    agent,
+    shellPid: 21832,
+    processes,
+    processesAfter: async () => processes,
+    environOf: () => [`PI_CODING_AGENT_DIR=${profile}`],
+    home: root,
+    platform: "win32" as const,
+    processTable: async () => rows,
+  };
+  try {
+    expect(await piTranscriptPath("win-pane", undefined, options)).toEqual({ path: written, agentDir: profile, identity: expect.any(String) });
+    const bridge = (await piForegroundBridge("win-pane", undefined, options))!;
+    expect(bridge.pid).toBe(piPid);
+    expect(await bridge.still()).toBe(true);
+    const dirs = await piPaneAgentDirs("win-pane", options);
+    expect(dirs.pids).toEqual([25128, piPid]);
+    expect(dirs.agentDirs).toContain(profile);
+
+    // two sibling pis under the same shell are ambiguous and fail closed
+    rows = [
+      ...baseRows,
+      { pid: 26000, parent: 21832, path: "C:\\Users\\u\\fnm\\node.exe", commandLine: "\"C:\\Users\\u\\fnm\\node.exe\" \"C:\\Users\\u\\fnm\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js\"", started: 150 },
+    ];
+    expect(await piTranscriptPath("win-pane", undefined, options)).toBeNull();
+    expect(await piForegroundBridge("win-pane", undefined, options)).toBeNull();
+
+    // unreadable or empty Windows process table fails closed
+    rows = [];
+    expect(await piTranscriptPath("win-pane", undefined, options)).toBeNull();
+    expect(await piForegroundBridge("win-pane", undefined, options)).toBeNull();
+    expect((await piPaneAgentDirs("win-pane", options)).pids).toBeNull();
+
+    // production processInfo snapshots keep shell_pid and Windows descendant discovery enabled
+    rows = baseRows;
+    const snapshotOptions = {
+      agent,
+      processInfo: { shell_pid: 21832, foreground_processes: processes },
+      processesAfter: async () => processes,
+      shellPid: 21832,
+      environOf: () => [`PI_CODING_AGENT_DIR=${profile}`],
+      home: root,
+      platform: "win32" as const,
+      processTable: async () => rows,
+    };
+    expect(await piTranscriptPath("win-pane", undefined, snapshotOptions)).toEqual({ path: written, agentDir: profile, identity: expect.any(String) });
+
+    // direct-launched pi as pane root (argv omitted) is selected over its nested subagent pi
+    const directRows: ProcessRow[] = [
+      { pid: piPid, parent: 1000, path: "C:\\Users\\u\\fnm\\node.exe", commandLine: "\"C:\\Users\\u\\fnm\\node.exe\" \"C:\\Users\\u\\fnm\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js\"", started: 130 },
+      { pid: 25999, parent: piPid, path: "C:\\Users\\u\\fnm\\node.exe", commandLine: "\"C:\\Users\\u\\fnm\\node.exe\" \"C:\\Users\\u\\fnm\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js\" --mode json", started: 140 },
+    ];
+    expect(await piTranscriptPath("win-direct-pane", undefined, {
+      ...snapshotOptions,
+      processInfo: { shell_pid: piPid, foreground_processes: [{ pid: piPid, argv: null }] },
+      shellPid: piPid,
+      processesAfter: async () => [{ pid: piPid, argv: null }],
+      processTable: async () => directRows,
+    })).toEqual({ path: written, agentDir: profile, identity: expect.any(String) });
+
+    // a sibling pi appearing during revalidation makes piTranscriptPath fail closed
+    let tableReads = 0;
+    const siblingRow: ProcessRow = {
+      pid: 26000,
+      parent: 21832,
+      path: "C:\\Users\\u\\fnm\\node.exe",
+      commandLine: "\"C:\\Users\\u\\fnm\\node.exe\" \"C:\\Users\\u\\fnm\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js\"",
+      started: 150,
+    };
+    expect(await piTranscriptPath("win-pane", undefined, {
+      ...snapshotOptions,
+      processTable: async (fresh) => (++tableReads === 1 && !fresh ? baseRows : [...baseRows, siblingRow]),
+    })).toBeNull();
+  } finally {
+    await server.stop(true);
+    rmSync(profile, { recursive: true, force: true });
+  }
+});
+
+it("leaves out a Windows pi in a console of its own, which another window shows, not the pane", async () => {
+  const node = "C:\\Users\\u\\fnm\\node.exe";
+  const pi = `"${node}" "C:\\Users\\u\\fnm\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js"`;
+  const shell: ProcessRow = { pid: 21832, parent: 21284, path: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", commandLine: "powershell.exe -NoExit", started: 100 };
+  const pane: ProcessRow[] = [
+    { pid: 25200, parent: 21832, path: "C:\\Windows\\System32\\cmd.exe", commandLine: "cmd.exe /d /c \"\"C:\\Users\\u\\fnm\\pi.CMD\"\"", started: 120 },
+    { pid: 25424, parent: 25200, path: node, commandLine: pi, started: 130 },
+  ];
+  // `start pi` from the pane's shell: a cmd.exe with a console host of its own, and the pi it runs
+  const window: ProcessRow[] = [
+    { pid: 30000, parent: 21832, path: "C:\\Windows\\System32\\cmd.exe", commandLine: "cmd.exe /c pi.CMD", started: 200 },
+    { pid: 30001, parent: 30000, path: "C:\\Windows\\System32\\conhost.exe", commandLine: "\\??\\C:\\Windows\\system32\\conhost.exe 0x4", started: 201 },
+    { pid: 30002, parent: 30000, path: node, commandLine: pi, started: 202 },
+  ];
+  // `start node cli.js`: the pi itself holds the other console
+  const own: ProcessRow[] = [
+    { pid: 31000, parent: 21832, path: node, commandLine: pi, started: 300 },
+    { pid: 31001, parent: 31000, path: null, commandLine: "\\??\\C:\\Windows\\system32\\OpenConsole.exe 0x4", started: 301 },
+  ];
+  const info = { shell_pid: 21832, foreground_processes: [{ pid: 21832, argv: ["powershell.exe", "-NoExit"] }] };
+  const pids = async (rows: ProcessRow[]) => (await windowsPanePiProcesses(info, async () => rows))?.map((entry) => entry.pid);
+
+  expect(await pids([shell, ...pane, ...window, ...own])).toEqual([25424]);
+  // with the pane's own pi gone, neither of the others becomes the pane's
+  expect(await pids([shell, ...window, ...own])).toEqual([]);
+});
+
+it("takes a Windows pi only on the line of what herdr names in front, not a background one beside it", async () => {
+  const node = "C:\\Users\\u\\fnm\\node.exe";
+  const pi = `"${node}" "C:\\Users\\u\\fnm\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js"`;
+  const shell: ProcessRow = { pid: 21832, parent: 21284, path: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", commandLine: "powershell.exe -NoExit", started: 100 };
+  // a pi started in the background from the pane's shell
+  const launcher: ProcessRow = { pid: 23000, parent: 21832, path: "C:\\Windows\\System32\\cmd.exe", commandLine: "cmd.exe /c pi.CMD", started: 150 };
+  const background: ProcessRow = { pid: 23001, parent: 23000, path: node, commandLine: pi, started: 151 };
+  const editor: ProcessRow = { pid: 22000, parent: 21832, path: "C:\\Program Files\\Vim\\vim.exe", commandLine: "vim.exe notes.txt", started: 200 };
+  const tool: ProcessRow = { pid: 24000, parent: 23001, path: "C:\\Windows\\System32\\cmd.exe", commandLine: "cmd.exe /c dir", started: 300 };
+  const pids = async (foreground: { pid: number; argv: string[] }, rows: ProcessRow[]) =>
+    (await windowsPanePiProcesses({ shell_pid: 21832, foreground_processes: [foreground] }, async () => rows))?.map((entry) => entry.pid);
+
+  // an editor in front: the pi beside it is not the pane's
+  expect(await pids({ pid: 22000, argv: ["vim.exe", "notes.txt"] }, [shell, launcher, background, editor])).toEqual([]);
+  // pi running a tool, which herdr names in front: pi is on its line
+  expect(await pids({ pid: 24000, argv: ["cmd.exe", "/c", "dir"] }, [shell, launcher, background, tool])).toEqual([23001]);
+  // herdr naming only the shell: the shell's whole console, as before
+  expect(await pids({ pid: 21832, argv: ["powershell.exe", "-NoExit"] }, [shell, launcher, background])).toEqual([23001]);
+});
+
+it("lets keys reach a pane with nothing in front when herdr cannot say so again, as before the Windows bridge", async () => {
+  const profile = mkdtempSync(join(tmpdir(), "pia-"));
+  mkdirSync(join(profile, "herdr-web-ui-ask"), { mode: 0o700 });
+  const before = process.env["PI_CODING_AGENT_DIR"];
+  process.env["PI_CODING_AGENT_DIR"] = profile;
+  let reads = 0;
+  // a pane with nothing in front, then herdr's second answer fails
+  spyOn(herdr, "paneProcessInfo").mockImplementation(async () => {
+    if (++reads > 1) throw new herdr.HerdrError("unavailable", "herdr went away");
+    return { foreground_processes: [] } as never;
+  });
+  try {
+    expect(await piAskActivity("pane-no-pi")).toBe("absent");
+    expect(reads).toBe(2);
+  } finally {
+    mock.restore();
+    if (before === undefined) delete process.env["PI_CODING_AGENT_DIR"]; else process.env["PI_CODING_AGENT_DIR"] = before;
+    rmSync(profile, { recursive: true, force: true });
+  }
+});
+
+it("names the subagent runs' owner from the same pi lookup as the transcript it found", async () => {
+  const profile = join(root, "runs-owner-profile");
+  const sessions = join(profile, "sessions", "--runs-project--");
+  mkdirSync(sessions, { recursive: true });
+  const written = join(sessions, "2026-12-15T00-38-21-094Z_01a271fc-78a5-7355-89c4-74ca6503684f.jsonl");
+  writeFileSync(written, "{\"type\":\"session\"}\n");
+  mkdirSync(join(profile, "herdr-web-ui-ask"), { mode: 0o700 });
+  const piPid = 25424;
+  const server = serveTestPiBridge(join(profile, "herdr-web-ui-ask", `${piPid}.sock`), piPid,
+    () => Response.json({ version: 1, pid: piPid, sessionFile: written, flows: [], openCalls: [] }), "win32");
+  const node = "C:\\Users\\u\\fnm\\node.exe";
+  const rows: ProcessRow[] = [
+    { pid: 21832, parent: 21284, path: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", commandLine: "powershell.exe -NoExit", started: 100 },
+    { pid: 25128, parent: 21832, path: "C:\\Users\\u\\herdr-core.exe", commandLine: "herdr-core.exe __resume resume.json", started: 110 },
+    { pid: piPid, parent: 25128, path: node, commandLine: `"${node}" "C:\\Users\\u\\fnm\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js"`, started: 130 },
+  ];
+  // herdr names the wrapper in front: only the Windows lookup finds pi below it
+  spyOn(herdr, "paneProcessInfo").mockResolvedValue({ shell_pid: 21832, foreground_processes: [{ pid: 25128, argv: ["C:\\Users\\u\\herdr-core.exe", "__resume", "resume.json"] }] } as never);
+  try {
+    expect(await resolvePiRuns({ pane_id: "runs-pane" } as never, {
+      agent: { agent: "pi", agent_status: "idle" } as never, platform: "win32", processTable: async () => rows,
+      environOf: () => [`PI_CODING_AGENT_DIR=${profile}`], home: root,
+    })).toMatchObject({ path: written, owner: String(piPid) });
+  } finally {
+    mock.restore();
+    await server.stop(true);
+  }
+});
+
+it("keeps the agent directory of the bridge that named the session when pi's session store is elsewhere", async () => {
+  // short: a unix socket path must fit in about 100 bytes
+  const profile = mkdtempSync(join(tmpdir(), "pis-"));
+  const store = join(root, "separate-session-store");
+  const sessions = join(store, "--sep-project--");
+  mkdirSync(sessions, { recursive: true });
+  const written = join(sessions, "2026-12-15T01-38-21-094Z_01a271fc-78a5-7355-89c4-74ca6503684f.jsonl");
+  writeFileSync(written, "{\"type\":\"session\"}\n");
+  mkdirSync(join(profile, "herdr-web-ui-ask"), { mode: 0o700 });
+  const server = serveTestPiBridge(join(profile, "herdr-web-ui-ask", "870.sock"), 870,
+    () => Response.json({ version: 1, pid: 870, sessionFile: written, flows: [], openCalls: [] }));
+  const before = { dir: process.env["PI_CODING_AGENT_DIR"], sessions: process.env["PI_CODING_AGENT_SESSION_DIR"] };
+  // the host shares pi's profile and its session store outside it; pi's own environment cannot be read (Windows, macOS)
+  process.env["PI_CODING_AGENT_DIR"] = profile;
+  process.env["PI_CODING_AGENT_SESSION_DIR"] = store;
+  const processes = [{ pid: 870, argv: ["/usr/bin/pi"] }];
+  try {
+    expect(await piTranscriptPath("sep-pane", undefined, {
+      agent: { agent: "pi", agent_status: "idle" } as never, processes, processesAfter: async () => processes, environOf: () => null, home: root,
+    })).toEqual({ path: written, agentDir: profile, identity: expect.any(String) });
+  } finally {
+    if (before.dir === undefined) delete process.env["PI_CODING_AGENT_DIR"]; else process.env["PI_CODING_AGENT_DIR"] = before.dir;
+    if (before.sessions === undefined) delete process.env["PI_CODING_AGENT_SESSION_DIR"]; else process.env["PI_CODING_AGENT_SESSION_DIR"] = before.sessions;
     await server.stop(true);
     rmSync(profile, { recursive: true, force: true });
   }
