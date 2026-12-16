@@ -1,5 +1,5 @@
 import { Fragment, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { CalendarClock, Check, ChevronDown, ChevronRight, ChevronUp, Compass, Eye, EyeOff, Gauge, History, KeyRound, Network, Plus, RotateCw, Shield, ShieldCheck, SquareTerminal, Users } from "lucide-react";
+import { ArrowUpDown, CalendarClock, Check, ChevronDown, ChevronRight, ChevronUp, Compass, Eye, EyeOff, Gauge, History, KeyRound, Network, Plus, RotateCw, Shield, ShieldCheck, SquareTerminal, Users } from "lucide-react";
 
 import type { AgentCatalogRow } from "../../../../packages/protocol/agent-catalog.ts";
 import type { AgentModelChoice, AgentModelsMissing } from "../../../../packages/protocol/agent-models.ts";
@@ -381,6 +381,9 @@ export function PlanLimits({ watching }: { watching: boolean }) {
       {settings.showUsage && <>
         <SettingsRow icon={CalendarClock} label={t("Limit shown")} description={t("Which limit the meter shows first: the week's or the 5-hour session's. An account without that limit shows the one closest to running out.")} wide reset={["usageGlance"]}>
           <Segmented label={t("Limit shown")} value={settings.usageGlance} onChange={(usageGlance) => update({ usageGlance })} options={[{ value: "week", label: t("Weekly") }, { value: "session", label: t("Session") }]} />
+        </SettingsRow>
+        <SettingsRow icon={ArrowUpDown} label={t("Sort accounts")} description={t("Groups accounts by provider and orders each provider's accounts by saved order, most remaining, or most used.")} wide reset={["usageSort"]}>
+          <Segmented label={t("Sort accounts")} value={settings.usageSort} onChange={(usageSort) => update({ usageSort })} options={[{ value: "manual", label: t("Saved order") }, { value: "remaining", label: t("Most left") }, { value: "used", label: t("Most used") }]} />
         </SettingsRow>
         {/* offered where Claude's own limits fail (the popover's Read from Claude's status line instead); here only to turn it off */}
         {statusline.state?.supported && statusline.state.installed && <SettingsRow icon={SquareTerminal} label={t("Read Claude's limits from its status line")}

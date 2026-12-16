@@ -111,3 +111,72 @@ test("Settings → Usage merges matching local and hub accounts, labels hub-only
     }
   }
 });
+
+test("Settings → Usage groups accounts by provider and re-sorts within each provider when Sort accounts changes", async () => {
+  const now = Date.now();
+  const providers: ProviderUsage[] = [
+    {
+      id: "codex", key: "codex:local", account: "local@example.com", plan: "pro", problem: null,
+      checked_at: new Date(now).toISOString(),
+      windows: [{ kind: "week", scope: null, used_percent: 40, resets_at: new Date(now + 24 * HOUR).toISOString(), starts_at: null }],
+    },
+    {
+      id: "claude", key: "claude:cliproxy:failed.json", account: "failed@example.com", plan: null, problem: "failed", failure: "hub",
+      checked_at: null, windows: [],
+    },
+    {
+      id: "claude", key: "claude:cliproxy:high.json", account: "high@example.com", plan: null, problem: null,
+      checked_at: new Date(now).toISOString(),
+      windows: [{ kind: "session", scope: null, used_percent: 80, resets_at: new Date(now + HOUR).toISOString(), starts_at: null }],
+    },
+    {
+      id: "claude", key: "claude:cliproxy:low.json", account: "low@example.com", plan: null, problem: null,
+      checked_at: new Date(now).toISOString(),
+      windows: [{ kind: "session", scope: null, used_percent: 10, resets_at: new Date(now + HOUR).toISOString(), starts_at: null }],
+    },
+    {
+      id: "codex", key: "codex:cliproxy:spare.json", account: "spare@example.com", plan: "pro", problem: null,
+      checked_at: new Date(now).toISOString(),
+      windows: [{ kind: "week", scope: null, used_percent: 5, resets_at: new Date(now + 24 * HOUR).toISOString(), starts_at: null }],
+    },
+  ];
+  let answered!: () => void;
+  const answer = new Promise<void>((resolve) => { answered = resolve; });
+  const page = openPage();
+  page.window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ showUsage: true }));
+  const fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: string | URL | Request) => {
+    const rawUrl = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const url = new URL(rawUrl, "http://localhost");
+    switch (url.pathname) {
+      case "/api/usage": queueMicrotask(answered); return Response.json({ server_time: new Date(now).toISOString(), providers });
+      case "/api/usage/statusline": return Response.json({ supported: false, installed: false });
+      case "/api/cliproxy": return Response.json({ configured: true, ok: true });
+      default: throw new Error(`Unexpected request: ${rawUrl}`);
+    }
+  }, { preconnect: globalThis.fetch.preconnect }));
+  const resizeObserver = Object.getOwnPropertyDescriptor(globalThis, "ResizeObserver");
+  Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: page.window.ResizeObserver });
+  try {
+    await page.render(<SettingsProvider><UsagePage watching={false} /></SettingsProvider>);
+    await act(async () => { await answer; });
+    const listedAccounts = () => [...page.container.querySelectorAll<HTMLElement>(".usage-settings-account .usage-account")].map((el) => el.textContent);
+    const groupHeaders = () => [...page.container.querySelectorAll<HTMLElement>(".usage-group-head")].map((el) => el.textContent);
+    expect(groupHeaders()).toEqual(["Codex2", "Claude3"]);
+    expect(listedAccounts()).toEqual(["local@example.com", "spare@example.com", "failed@example.com", "high@example.com", "low@example.com"]);
+
+    const sortButtons = [...page.container.querySelectorAll<HTMLButtonElement>('[aria-label="Sort accounts"] button')];
+    const mostLeft = sortButtons.find((button) => button.textContent === "Most left")!;
+    const mostUsed = sortButtons.find((button) => button.textContent === "Most used")!;
+    await act(async () => { mostLeft.click(); });
+    expect(listedAccounts()).toEqual(["spare@example.com", "local@example.com", "low@example.com", "high@example.com", "failed@example.com"]);
+
+    await act(async () => { mostUsed.click(); });
+    expect(listedAccounts()).toEqual(["local@example.com", "spare@example.com", "high@example.com", "low@example.com", "failed@example.com"]);
+  } finally {
+    try { await page.close(); } finally {
+      fetch.mockRestore();
+      if (resizeObserver) Object.defineProperty(globalThis, "ResizeObserver", resizeObserver);
+      else Reflect.deleteProperty(globalThis, "ResizeObserver");
+    }
+  }
+});

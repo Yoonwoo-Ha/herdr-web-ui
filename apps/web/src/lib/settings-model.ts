@@ -30,6 +30,8 @@ export type AgentMarks = "color" | "mono";
 export type UsageCount = "used" | "left";
 /** the limit a plan meter shows: the plan's week, or its short session (5 hours on Claude and Codex) */
 export type UsageGlance = "week" | "session";
+/** How usage accounts are ordered inside each provider group: saved order, most remaining, or most used. */
+export type UsageSort = "manual" | "remaining" | "used";
 export type Palette = ThemeId;
 export type ChatWidth = "narrow" | "default" | "wide" | "full";
 export const CHAT_WIDTHS: readonly ChatWidth[] = ["narrow", "default", "wide", "full"];
@@ -209,6 +211,7 @@ export interface Settings {
   showUsage: boolean;
   usageCount: UsageCount;
   usageGlance: UsageGlance;
+  usageSort: UsageSort;
   defaultView: DefaultView;
   usageOrder: string[];
   usageHidden: string[];
@@ -345,6 +348,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showUsage: false,
   usageCount: "left",
   usageGlance: "session",
+  usageSort: "manual",
   defaultView: "auto",
   usageOrder: [],
   usageHidden: [],

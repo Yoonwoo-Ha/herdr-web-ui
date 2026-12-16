@@ -757,6 +757,10 @@ const BASE: Record<string, string> = {
   "Next notice": "다음 알림",
   "Show all": "모두 보기",
   "Collapse": "접기",
+  "Sort accounts": "계정 정렬",
+  "Saved order": "기본 순서",
+  "Most left": "여유 순",
+  "Most used": "사용량 순",
 };
 
 export const KO_PARTS: Record<string, Record<string, string>> = {

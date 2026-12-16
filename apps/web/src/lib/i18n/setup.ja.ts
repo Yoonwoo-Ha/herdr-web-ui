@@ -76,4 +76,5 @@ export const SETUP_JA: Record<string, string> = {
   "Move {name} down": "{name} を下へ移動",
   "Sign in to {agent} to see its models": "{agent} にサインインするとモデル一覧が表示されます",
   "Apply": "適用",
+  "Groups accounts by provider and orders each provider's accounts by saved order, most remaining, or most used.": "プロバイダーごとにアカウントをまとめ、各グループ内を保存順・残量が多い順・使用量が多い順で並べ替えます。",
 };

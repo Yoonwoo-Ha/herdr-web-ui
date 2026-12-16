@@ -76,4 +76,5 @@ export const SETUP_ZH: Record<string, string> = {
   "Move {name} down": "将 {name} 下移",
   "Sign in to {agent} to see its models": "登录 {agent} 后即可看到模型列表",
   "Apply": "应用",
+  "Groups accounts by provider and orders each provider's accounts by saved order, most remaining, or most used.": "按订阅提供商分组账号，并在每组内按默认顺序、剩余最多或用量最高排序。",
 };

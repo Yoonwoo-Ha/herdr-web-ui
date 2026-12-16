@@ -764,6 +764,10 @@ const BASE: Record<string, string> = {
   "Next notice": "下一条提示",
   "Show all": "全部显示",
   "Collapse": "折叠",
+  "Sort accounts": "账号排序",
+  "Saved order": "默认顺序",
+  "Most left": "剩余最多",
+  "Most used": "用量最高",
 };
 
 export const ZH_PARTS: Record<string, Record<string, string>> = {

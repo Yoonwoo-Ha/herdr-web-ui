@@ -1524,6 +1524,11 @@ describe("quick replies row", () => {
     expect(DEFAULT_SETTINGS.usageGlance).toBe("session");
     expect(sanitizeSettings({ usageGlance: "week" }).usageGlance).toBe("week");
     expect(sanitizeSettings({ usageGlance: "nearest" }).usageGlance).toBe("session");
+    expect(DEFAULT_SETTINGS.usageSort).toBe("manual");
+    expect(sanitizeSettings({ usageSort: "remaining" }).usageSort).toBe("remaining");
+    expect(sanitizeSettings({ usageSort: "used" }).usageSort).toBe("used");
+    expect(sanitizeSettings({ usageSort: "alphabetical" }).usageSort).toBe("manual");
+    expect(SETTING_SCOPE.usageSort).toBe("shared");
     expect(sanitizeSettings({ usageOrder: ["codex:a", 3, "codex:a", "", "claude:b"] }).usageOrder).toEqual(["codex:a", "claude:b"]);
     expect(sanitizeSettings({ usageHidden: Array.from({ length: 100 }, (_, index) => `k${index}`) }).usageHidden).toHaveLength(64);
     expect(sanitizeSettings({ usageHidden: "codex:a" }).usageHidden).toEqual([]);

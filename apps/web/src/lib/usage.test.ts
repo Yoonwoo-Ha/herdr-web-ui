@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { ProviderUsage, UsageWindow } from "../../../../packages/protocol/protocol.ts";
-import { agedReport, canSignInAgain, composerUsage, creditsText, formatPercent, formatResetIn, glanceWindow, goneBy, heldReport, isCurrent, isSignIn, mergeDuplicateUsage, meterPercent, meterText, moveInOrder, orderProviders, planForPane, providerForAgent, recordedBy, recordedNote, rememberReadings, sharedReport, statusWindows, tightestWindow, usageName, windowLabel, type DeviceTime, type HeldReport } from "./usage.ts";
+import { agedReport, canSignInAgain, composerUsage, creditsText, formatPercent, formatResetIn, glanceWindow, goneBy, groupUsageByProvider, heldReport, isCurrent, isSignIn, mergeDuplicateUsage, meterPercent, meterText, moveInOrder, orderProviders, planForPane, providerForAgent, recordedBy, recordedNote, rememberReadings, sharedReport, statusWindows, tightestWindow, usageName, visibleUsageAccounts, windowLabel, type DeviceTime, type HeldReport } from "./usage.ts";
 
 const NOW = Date.parse("2026-09-29T12:00:00Z");
 const window = (used_percent: number, kind: UsageWindow["kind"] = "week", scope: string | null = null): UsageWindow => ({ kind, scope, used_percent, resets_at: null, starts_at: null });
@@ -533,5 +533,86 @@ describe("usage meters", () => {
     expect(hubExpiredWin?.problem).toBe("expired");
     expect(hubExpiredWin?.problemFromHub).toBe(true);
     expect(canSignInAgain(hubExpiredWin!)).toBe(false);
+  });
+
+  it("groups scattered accounts by provider and sorts within each provider by remaining or used with problem rows last", () => {
+    const codexLocal: ProviderUsage = {
+      id: "codex", key: "codex:local", account: "local@example.com", plan: "pro",
+      windows: [window(40, "week")], problem: null, checked_at: new Date(NOW).toISOString(),
+    };
+    const claudeFailed: ProviderUsage = {
+      id: "claude", key: "claude:cliproxy:failed.json", account: "failed@example.com", plan: null,
+      windows: [], problem: "failed", failure: "hub", checked_at: null,
+    };
+    const claudeBusy: ProviderUsage = {
+      id: "claude", key: "claude:cliproxy:busy.json", account: "busy@example.com", plan: null,
+      windows: [window(55, "session"), window(89, "week")], problem: null, checked_at: new Date(NOW).toISOString(),
+    };
+    const claudeResetTieHighWeek: ProviderUsage = {
+      id: "claude", key: "claude:cliproxy:tie-high.json", account: "tie-high@example.com", plan: null,
+      windows: [{ kind: "session", scope: null, used_percent: 90, resets_at: new Date(NOW - 60_000).toISOString(), starts_at: null }, window(70, "week")],
+      problem: null, checked_at: new Date(NOW).toISOString(),
+    };
+    const claudeTieLowWeek: ProviderUsage = {
+      id: "claude", key: "claude:cliproxy:tie-low.json", account: "tie-low@example.com", plan: null,
+      windows: [window(0, "session"), window(20, "week")], problem: null, checked_at: new Date(NOW).toISOString(),
+    };
+    const codexHubLow: ProviderUsage = {
+      id: "codex", key: "codex:cliproxy:low.json", account: "low@example.com", plan: "pro",
+      windows: [window(5, "week")], problem: null, checked_at: new Date(NOW).toISOString(),
+    };
+    const codexHubHigh: ProviderUsage = {
+      id: "codex", key: "codex:cliproxy:high.json", account: "high@example.com", plan: "pro",
+      windows: [window(80, "week")], problem: null, checked_at: new Date(NOW).toISOString(),
+    };
+
+    const scattered = [codexLocal, claudeFailed, claudeBusy, claudeResetTieHighWeek, claudeTieLowWeek, codexHubLow, codexHubHigh];
+
+    // Manual keeps saved order inside each provider, while still grouping scattered Codex rows together
+    const manualGroups = groupUsageByProvider(scattered, "manual", "session", NOW);
+    expect(manualGroups.map((group) => [group.id, group.accounts.map((account) => account.account)])).toEqual([
+      ["codex", ["local@example.com", "low@example.com", "high@example.com"]],
+      ["claude", ["failed@example.com", "busy@example.com", "tie-high@example.com", "tie-low@example.com"]],
+    ]);
+
+    // Most left (remaining): lowest effective used% first (reset window counts as 0%), lower tightest week breaks ties, failed goes last
+    const remainingGroups = groupUsageByProvider(scattered, "remaining", "session", NOW);
+    expect(remainingGroups.map((group) => [group.id, group.accounts.map((account) => account.account)])).toEqual([
+      ["codex", ["low@example.com", "local@example.com", "high@example.com"]],
+      ["claude", ["tie-low@example.com", "tie-high@example.com", "busy@example.com", "failed@example.com"]],
+    ]);
+
+    // Most used: highest effective used% first, higher tightest week breaks ties, failed still goes last
+    const usedGroups = groupUsageByProvider(scattered, "used", "session", NOW);
+    expect(usedGroups.map((group) => [group.id, group.accounts.map((account) => account.account)])).toEqual([
+      ["codex", ["high@example.com", "local@example.com", "low@example.com"]],
+      ["claude", ["busy@example.com", "tie-high@example.com", "tie-low@example.com", "failed@example.com"]],
+    ]);
+
+    // Shared pipeline honors usageSort and updates composerUsage selection accordingly
+    const visible = visibleUsageAccounts(scattered, [], [], "remaining", "session", NOW);
+    expect(visible.accounts.map((account) => account.account)).toEqual([
+      "low@example.com", "local@example.com", "high@example.com",
+      "tie-low@example.com", "tie-high@example.com", "busy@example.com", "failed@example.com",
+    ]);
+    expect(composerUsage(scattered, "codex", [], [], null, "remaining", "session", NOW)?.account).toBe("low@example.com");
+    expect(composerUsage(scattered, "codex", [], [], null, "used", "session", NOW)?.account).toBe("high@example.com");
+
+    // When the selected glance window is absent, use the max effective% across live windows rather than an expired 100% window
+    const expiredTightest: ProviderUsage = {
+      id: "claude", key: "claude:expired-tightest", account: "a@example.com", plan: null,
+      windows: [
+        { kind: "week", scope: "Opus", used_percent: 100, resets_at: new Date(NOW - 60_000).toISOString(), starts_at: null },
+        { kind: "week", scope: null, used_percent: 80, resets_at: new Date(NOW + 3_600_000).toISOString(), starts_at: null },
+      ],
+      problem: null, checked_at: new Date(NOW).toISOString(),
+    };
+    const calmerWeek: ProviderUsage = {
+      id: "claude", key: "claude:calmer", account: "b@example.com", plan: null,
+      windows: [{ kind: "week", scope: null, used_percent: 20, resets_at: new Date(NOW + 3_600_000).toISOString(), starts_at: null }],
+      problem: null, checked_at: new Date(NOW).toISOString(),
+    };
+    const [fallbackSorted] = groupUsageByProvider([expiredTightest, calmerWeek], "remaining", "session", NOW);
+    expect(fallbackSorted!.accounts.map((account) => account.account)).toEqual(["b@example.com", "a@example.com"]);
   });
 });

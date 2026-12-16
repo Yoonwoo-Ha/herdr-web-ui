@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { ShieldOff } from "lucide-react";
 
 import { useT } from "../lib/i18n.ts";
@@ -12,7 +12,7 @@ import { SUPPORTED_AGENT_KINDS } from "../../../../packages/protocol/supported-a
 import { AgentMark } from "./AgentMark.tsx";
 import { ClaudePermissionRow, CodexPermissionRow, LaunchDefaultRow, PiApprovalsRow, PlanLimits } from "./AgentsSettings.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
-import { isHubAccount, mergeDuplicateUsage, orderProviders, PROVIDER_MARK, useUsage, type ShownUsage } from "../lib/usage.ts";
+import { isHubAccount, PROVIDER_MARK, useUsage, visibleUsageAccounts } from "../lib/usage.ts";
 import { UsageProblemNote, UsageWindowRows } from "./UsageMeters.tsx";
 import { PROVIDER_NAME } from "../lib/usage-provider-names.ts";
 import { SettingsBare, SettingsGroup, SettingsRow, SettingsSelect, Toggle } from "./SettingsControls.tsx";
@@ -162,9 +162,6 @@ export function UsagePage({ watching }: { watching: boolean }) {
   const t = useT();
   const { settings } = useSettings();
   const usage = useUsage(settings.showUsage);
-  const providers: readonly ShownUsage[] = settings.showUsage && usage.report
-    ? mergeDuplicateUsage(orderProviders(usage.report.providers, settings.usageOrder).filter((entry) => !settings.usageHidden.includes(entry.key)))
-    : [];
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!settings.showUsage) return;
@@ -172,33 +169,47 @@ export function UsagePage({ watching }: { watching: boolean }) {
     const tick = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(tick);
   }, [settings.showUsage]);
+  const { groups, accounts: providers } = settings.showUsage && usage.report
+    ? visibleUsageAccounts(usage.report.providers, settings.usageOrder, settings.usageHidden, settings.usageSort, settings.usageGlance, now)
+    : { groups: [], accounts: [] };
+  const showGroups = groups.some((group) => group.accounts.length > 1);
   return (
     <SettingsBare.Provider value="rows">
       <PlanLimits watching={watching} />
       {settings.showUsage && <SettingsGroup section="usage-accounts">
         {providers.length === 0
           ? <p className="settings-item settings-hint" role="status">{usage.loading ? t("Loading…") : t("No accounts yet.")}</p>
-          // each account as the popover draws it: its name, plan and the PC that read it, then a bar per limit
-          : providers.map((entry) => {
-            const readOnLabel = entry.readOn !== undefined
-              ? entry.readOn.pc
-              : entry.mergedSources === "local+hub"
-                ? `${t("this PC")} · ${t("Hub")}`
-                : isHubAccount(entry) ? t("Hub") : t("this PC");
-            return (
-              <section key={entry.key} className={`settings-item usage-provider usage-settings-account${entry.recorded?.stale ? " is-stale" : ""} flex flex-col gap-[var(--space-1-5)] m-0 pt-2 first:border-t-0`} aria-label={entry.account === null ? PROVIDER_NAME[entry.id] : `${PROVIDER_NAME[entry.id]} · ${entry.account}`}>
-                <header className="usage-provider-head flex items-center gap-2 min-w-0">
-                  <AgentMark agent={PROVIDER_MARK[entry.id]} size={16} />
-                  <span className="usage-provider-name text-text-strong text-sm font-semibold">{PROVIDER_NAME[entry.id]}</span>
-                  {entry.plan && <span className="usage-plan inline-flex items-center h-[var(--chip-h)] px-2 border border-border rounded-pill text-text-dim font-mono text-2xs capitalize">{entry.plan}</span>}
-                  {entry.account && <span className="usage-account flex-auto min-w-0 overflow-hidden text-text-dim text-2xs text-right text-ellipsis whitespace-nowrap" title={entry.account}>{entry.account}</span>}
-                  <span className="usage-read-on ml-auto min-w-0 max-w-[40%] overflow-hidden text-text-dim text-xs text-ellipsis whitespace-nowrap" title={entry.readOn?.pc ?? readOnLabel}>{readOnLabel}</span>
-                </header>
-                <UsageProblemNote usage={entry} />
-                {entry.windows.length === 0 && !entry.credits && !entry.resets ? <p className="usage-note m-0 text-text-dim text-sm">{t("No limits read")}</p> : <UsageWindowRows usage={entry} now={now} count={settings.usageCount} />}
-              </section>
-            );
-          })}
+          // each account grouped by provider and ordered by settings.usageSort, with its name, plan, source, and limit bars
+          : groups.map((group) => (
+            <Fragment key={group.id}>
+              {showGroups && (
+                <div className="settings-item usage-group-head flex items-center justify-between pt-2 pb-1 text-text-dim text-2xs font-semibold tracking-[var(--tracking-caps)] uppercase">
+                  <span>{PROVIDER_NAME[group.id]}</span>
+                  <span className="font-mono font-normal tabular-nums">{group.accounts.length}</span>
+                </div>
+              )}
+              {group.accounts.map((entry) => {
+                const readOnLabel = entry.readOn !== undefined
+                  ? entry.readOn.pc
+                  : entry.mergedSources === "local+hub"
+                    ? `${t("this PC")} · ${t("Hub")}`
+                    : isHubAccount(entry) ? t("Hub") : t("this PC");
+                return (
+                  <section key={entry.key} className={`settings-item usage-provider usage-settings-account${entry.recorded?.stale ? " is-stale" : ""} flex flex-col gap-[var(--space-1-5)] m-0 pt-2 first:border-t-0`} aria-label={entry.account === null ? PROVIDER_NAME[entry.id] : `${PROVIDER_NAME[entry.id]} · ${entry.account}`}>
+                    <header className="usage-provider-head flex items-center gap-2 min-w-0">
+                      <AgentMark agent={PROVIDER_MARK[entry.id]} size={16} />
+                      <span className="usage-provider-name text-text-strong text-sm font-semibold">{PROVIDER_NAME[entry.id]}</span>
+                      {entry.plan && <span className="usage-plan inline-flex items-center h-[var(--chip-h)] px-2 border border-border rounded-pill text-text-dim font-mono text-2xs capitalize">{entry.plan}</span>}
+                      {entry.account && <span className="usage-account flex-auto min-w-0 overflow-hidden text-text-dim text-2xs text-right text-ellipsis whitespace-nowrap" title={entry.account}>{entry.account}</span>}
+                      <span className="usage-read-on ml-auto min-w-0 max-w-[40%] overflow-hidden text-text-dim text-xs text-ellipsis whitespace-nowrap" title={entry.readOn?.pc ?? readOnLabel}>{readOnLabel}</span>
+                    </header>
+                    <UsageProblemNote usage={entry} />
+                    {entry.windows.length === 0 && !entry.credits && !entry.resets ? <p className="usage-note m-0 text-text-dim text-sm">{t("No limits read")}</p> : <UsageWindowRows usage={entry} now={now} count={settings.usageCount} />}
+                  </section>
+                );
+              })}
+            </Fragment>
+          ))}
       </SettingsGroup>}
     </SettingsBare.Provider>
   );

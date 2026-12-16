@@ -759,6 +759,10 @@ const BASE: Record<string, string> = {
   "Next notice": "次の通知",
   "Show all": "すべて表示",
   "Collapse": "折りたたむ",
+  "Sort accounts": "アカウントの並び順",
+  "Saved order": "保存順",
+  "Most left": "残量が多い順",
+  "Most used": "使用量が多い順",
 };
 
 export const JA_PARTS: Record<string, Record<string, string>> = {

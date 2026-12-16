@@ -3,7 +3,7 @@ import type { ProviderUsage, StatuslineState, UsageCredits, UsageProviderId, Usa
 import { isSharedUsageKey, RECORDED_STALE_AFTER_MS } from "../../../../packages/protocol/usage.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { fetchStatusline, fetchUsage, setStatusline } from "./api.ts";
-import type { UsageCount, UsageGlance } from "./settings-model.ts";
+import type { UsageCount, UsageGlance, UsageSort } from "./settings-model.ts";
 import { currentLocale, t } from "./i18n.ts";
 import { lastSeen } from "./lastSeen.ts";
 import { usePageVisible } from "./visibility.ts";
@@ -48,10 +48,19 @@ export function planForPane(agent: string | null | undefined, provider: string |
   return providerForAgent(agent) ?? (provider && Object.hasOwn(PLAN_PROVIDER, provider) ? PLAN_PROVIDER[provider]! : null);
 }
 
-export function composerUsage(providers: readonly ProviderUsage[], agent: string | null, order: readonly string[], hidden: readonly string[], provider?: string | null): ShownUsage | undefined {
+export function composerUsage(
+  providers: readonly ProviderUsage[],
+  agent: string | null,
+  order: readonly string[],
+  hidden: readonly string[],
+  provider?: string | null,
+  sort: UsageSort = "manual",
+  glance: UsageGlance = "session",
+  now: number = Date.now(),
+): ShownUsage | undefined {
   const providerId = planForPane(agent, provider);
-  const visible = orderProviders(providers, order).filter((usage) => !hidden.includes(usage.key));
-  return mergeDuplicateUsage(visible).find((usage) => usage.id === providerId);
+  if (providerId === null) return undefined;
+  return visibleUsageAccounts(providers, order, hidden, sort, glance, now).accounts.find((usage) => usage.id === providerId);
 }
 
 export function statusWindows(usage: ProviderUsage): UsageWindow[] {
@@ -341,6 +350,77 @@ export function mergeDuplicateUsage(providers: readonly ShownUsage[]): ShownUsag
       ...(problemFromHub ? { problemFromHub: true as const } : {}),
     };
   });
+}
+
+export interface UsageProviderGroup {
+  readonly id: UsageProviderId;
+  readonly accounts: readonly ShownUsage[];
+}
+
+function effectiveUsedPercent(window: UsageWindow, now: number): number {
+  return startedOver(window, now) ? 0 : window.used_percent;
+}
+
+function usageSortMetric(usage: ShownUsage, glance: UsageGlance, now: number): { readonly primary: number; readonly secondary: number } | null {
+  if (!isCurrent(usage)) return null;
+  const selected = usage.windows.find((window) => window.kind === glance && window.scope === null);
+  if (selected === undefined && usage.windows.length === 0) return null;
+  const primary = selected === undefined
+    ? Math.max(...usage.windows.map((window) => effectiveUsedPercent(window, now)))
+    : effectiveUsedPercent(selected, now);
+  const secondary = usage.windows.reduce((max, window) => Math.max(max, effectiveUsedPercent(window, now)), primary);
+  return { primary, secondary };
+}
+
+/**
+ * Groups accounts by provider (preserving provider order by first appearance) and sorts each
+ * provider's accounts according to `sort`. Under `remaining` or `used`, accounts with current
+ * limits sort ahead of unreadable or expired accounts, using the chosen `glance` window first
+ * and the tightest window as tie-breaker.
+ */
+export function groupUsageByProvider(
+  providers: readonly ShownUsage[],
+  sort: UsageSort,
+  glance: UsageGlance,
+  now: number,
+): UsageProviderGroup[] {
+  const groups = new Map<UsageProviderId, ShownUsage[]>();
+  for (const usage of providers) {
+    const existing = groups.get(usage.id);
+    if (existing) existing.push(usage);
+    else groups.set(usage.id, [usage]);
+  }
+  return [...groups.entries()].map(([id, list]): UsageProviderGroup => {
+    if (sort === "manual" || list.length < 2) return { id, accounts: list };
+    const decorated = list.map((usage, index) => ({ usage, index, metric: usageSortMetric(usage, glance, now) }));
+    decorated.sort((a, b) => {
+      if (a.metric !== null && b.metric === null) return -1;
+      if (a.metric === null && b.metric !== null) return 1;
+      if (a.metric !== null && b.metric !== null) {
+        const primaryDiff = sort === "remaining" ? a.metric.primary - b.metric.primary : b.metric.primary - a.metric.primary;
+        if (primaryDiff !== 0) return primaryDiff;
+        const secondaryDiff = sort === "remaining" ? a.metric.secondary - b.metric.secondary : b.metric.secondary - a.metric.secondary;
+        if (secondaryDiff !== 0) return secondaryDiff;
+      }
+      return a.index - b.index;
+    });
+    return { id, accounts: decorated.map((entry) => entry.usage) };
+  });
+}
+
+/** Shared display pipeline for the usage popover, chip strip, and Settings → Usage. */
+export function visibleUsageAccounts(
+  providers: readonly ShownUsage[],
+  order: readonly string[],
+  hidden: readonly string[],
+  sort: UsageSort,
+  glance: UsageGlance,
+  now: number,
+): { readonly groups: readonly UsageProviderGroup[]; readonly accounts: readonly ShownUsage[] } {
+  const ordered = orderProviders(providers, order).filter((usage) => !hidden.includes(usage.key));
+  const merged = mergeDuplicateUsage(ordered);
+  const groups = groupUsageByProvider(merged, sort, glance, now);
+  return { groups, accounts: groups.flatMap((group) => group.accounts) };
 }
 
 /** The PC this page is, as its health names it: its relay ID and name. Null until known, or where the PC has no relay ID. */

@@ -80,14 +80,14 @@ return (u.pathname==='/api/usage'||u.pathname==='/api/cliproxy'||u.pathname.star
   const before = await page.locator(".usage-accounts-row").count();
 
   // Claude's status line row is there only while it is on, to turn it off (turning it on is the popover's offer): off
-  // here at first, so no row; on, the row comes next in the keyboard's order after Limit shown, and turned off it goes
+  // here at first, so no row; on, the row comes next in the keyboard's order after Sort accounts, and turned off it goes
   const statusline = page.getByRole("switch", { name: "Read Claude's limits from its status line", exact: true });
   assert.equal(await statusline.count(), 0, "no status line row while it is off");
   await page.evaluate(async () => { await fetch("/api/usage/statusline", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ enabled: true }) }); });
   await openSettingsPage(page, "Appearance");
   await openSettingsPage(page, "Usage");
   await statusline.waitFor();
-  await page.getByRole("button", { name: "Session", exact: true }).focus();
+  await page.getByRole("button", { name: "Most used", exact: true }).focus();
   await page.keyboard.press("Tab");
   assert.equal(await statusline.evaluate((toggle) => toggle === document.activeElement), true);
   await statusline.click();

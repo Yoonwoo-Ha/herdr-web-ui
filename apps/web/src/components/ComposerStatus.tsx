@@ -5,7 +5,7 @@ import type { AgentStatus, ConversationMetadata } from "../../../../packages/pro
 import { composerModelDraw, composerStatusWord } from "../lib/compose.ts";
 import { useT } from "../lib/i18n.ts";
 import type { Settings } from "../lib/settings-model.ts";
-import { composerUsage, formatPercent, formatResetIn, HIGH_PERCENT, isCurrent, meterPercent, meterText, recordedNote, resetSinceReadText, startedOver, statusWindows, usageName, useUsage, windowLabel } from "../lib/usage.ts";
+import { composerUsage, formatPercent, formatResetIn, HIGH_PERCENT, isCurrent, meterPercent, meterText, planForPane, recordedNote, resetSinceReadText, startedOver, statusWindows, usageName, useUsage, windowLabel } from "../lib/usage.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import {
   COMPOSER_MODEL_ID_CLS,
@@ -25,25 +25,32 @@ import { cn } from "./ui/cn.ts";
 export function useComposerUsage(usageEnabled: boolean, kind: string | null, provider: string | undefined, settings: Settings, resolvedLanguage: string) {
   const t = useT();
   const { report: usageReport } = useUsage(usageEnabled);
+  const [usageNow, setUsageNow] = useState(() => Date.now());
   const usage = useMemo(
-    () => usageEnabled && usageReport !== null ? composerUsage(usageReport.providers, kind, settings.usageOrder, settings.usageHidden, provider) : undefined,
-    [usageEnabled, usageReport, kind, settings.usageOrder, settings.usageHidden, provider],
+    () => usageEnabled && usageReport !== null ? composerUsage(usageReport.providers, kind, settings.usageOrder, settings.usageHidden, provider, settings.usageSort, settings.usageGlance, usageNow) : undefined,
+    [usageEnabled, usageReport, kind, settings.usageOrder, settings.usageHidden, provider, settings.usageSort, settings.usageGlance, usageNow],
   );
   const usageWindows = useMemo(() => (usage === undefined ? [] : statusWindows(usage)), [usage]);
-  const [usageNow, setUsageNow] = useState(() => Date.now());
+  const resetSourceWindows = useMemo(() => {
+    if (!usageEnabled || usageReport === null) return [];
+    if (settings.usageSort === "manual") return usageWindows;
+    const providerId = planForPane(kind, provider);
+    if (providerId === null) return usageWindows;
+    return usageReport.providers.filter((entry) => entry.id === providerId).flatMap((entry) => entry.windows);
+  }, [usageEnabled, usageReport, settings.usageSort, usageWindows, kind, provider]);
   useEffect(() => {
-    if (!usageEnabled || usageWindows.length === 0) return;
+    if (!usageEnabled || resetSourceWindows.length === 0) return;
     const now = Date.now();
     // Schedule a wake-up at the soonest upcoming reset deadline (plus a 30s fallback for relative reset countdowns)
-    // so an unchanged report object still drops expired percentages once resets_at passes.
-    const nextReset = usageWindows
+    // so an unchanged report object still drops expired percentages and re-evaluates sort order once resets_at passes.
+    const nextReset = resetSourceWindows
       .map((window) => window.resets_at === null ? NaN : Date.parse(window.resets_at))
       .filter((at) => Number.isFinite(at) && at > now)
       .reduce<number | null>((soonest, at) => soonest === null || at < soonest ? at : soonest, null);
     const delay = nextReset === null ? 30_000 : Math.min(30_000, Math.max(0, nextReset - now));
     const timer = setTimeout(() => setUsageNow(Date.now()), delay);
     return () => clearTimeout(timer);
-  }, [usageEnabled, usageWindows, usageNow]);
+  }, [usageEnabled, resetSourceWindows, usageNow]);
   const meter = useMemo(() => {
     const now = usageNow;
     const activeLimit = usageWindows.find((window) => !startedOver(window, now));

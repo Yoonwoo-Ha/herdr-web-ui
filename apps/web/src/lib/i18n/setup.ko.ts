@@ -76,4 +76,5 @@ export const SETUP_KO: Record<string, string> = {
   "Move {name} down": "{name} 아래로 이동",
   "Sign in to {agent} to see its models": "{agent}에 로그인하면 모델 목록이 보여요",
   "Apply": "적용",
+  "Groups accounts by provider and orders each provider's accounts by saved order, most remaining, or most used.": "구독 제공업체별로 계정을 묶고, 각 그룹 안의 계정을 기본 순서·여유 순·사용량 순으로 정렬합니다.",
 };
