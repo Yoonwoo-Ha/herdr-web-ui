@@ -36,6 +36,7 @@ export const ROWS: readonly Row[] = [
 ];
 
 export interface Sample {
+  readonly rendererKind: string;
   readonly busyPct: number;
   readonly writesPct: number;
   readonly framesPct: number;

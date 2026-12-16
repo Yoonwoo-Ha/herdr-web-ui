@@ -74,7 +74,7 @@ async function measure(browser: Browser, origin: string, panes: number, stride: 
     const after = await metrics();
     if (errors.length > 0) throw new Error(errors.join("; "));
     const delta = (name: string) => after.get(name)! - before.get(name)!;
-    return { busyPct: (100 * delta("TaskDuration")) / delta("Timestamp"), writesPct: result.writesPct, framesPct: result.framesPct, drainMs: result.drainMs };
+    return { rendererKind: result.rendererKind, busyPct: (100 * delta("TaskDuration")) / delta("Timestamp"), writesPct: result.writesPct, framesPct: result.framesPct, drainMs: result.drainMs };
   } finally {
     await context.close();
   }
@@ -152,8 +152,10 @@ try {
       code = exitCode(verdicts, values.main);
       if (code === EXIT.pass && crept.length > 0) code = EXIT.regression;
       if (code === EXIT.pass && values.main && drift.length > 0) code = EXIT.inconclusive;
+      const renderers = new Set([...runs, ...confirms].flatMap(({ base, candidate }) =>
+        [...base.samples, ...candidate.samples].map((sample) => sample.rendererKind)));
       const report = [
-        "## Terminal rendering at 1, 15 and 50 panes (DOM, base vs candidate)", "", table(verdicts), "",
+        `## Terminal rendering at 1, 15 and 50 panes (${[...renderers].join(", ") || "unknown"}, base vs candidate)`, "", table(verdicts), "",
         `Runner: ${fingerprint.cpu}, ${fingerprint.cpus} CPUs, Chrome ${browser.version()}. ${baselineNote(baseline, fingerprint)}`,
         ...(drift.length ? ["", `Runner drift against baseline.json: ${drift.join("; ")}.`] : []),
         ...(crept.length ? ["", `Creep on main against baseline.json: ${crept.join("; ")}.`] : []),

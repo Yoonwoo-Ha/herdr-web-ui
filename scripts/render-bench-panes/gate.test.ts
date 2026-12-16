@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { baselineNote, confirmed, creep, exitCode, judgeRow, ROUNDS, ROWS, runnerDrift, type Baseline, type Row, type RowKind, type Side } from "./gate.ts";
 
 const side = (busyPct: number, { writesPct = 99, framesPct = 99, drainMs = 100, failures = 0, rounds = ROUNDS } = {}): Side => ({
-  samples: Array.from({ length: rounds }, () => ({ busyPct, writesPct, framesPct, drainMs })), failures,
+  samples: Array.from({ length: rounds }, () => ({ rendererKind: "dom", busyPct, writesPct, framesPct, drainMs })), failures,
 });
 const row = (scene: string): Row => ROWS.find((each) => each.scene === scene)!;
 const judge = (scene: string, base: Side, candidate: Side) => judgeRow(row(scene), { scene, base, candidate });
@@ -52,7 +52,7 @@ describe("a row", () => {
   });
 
   test("the median decides, not one slow round", () => {
-    const candidate: Side = { samples: [50, 51, 49, 90, 50].map((busyPct) => ({ busyPct, writesPct: 99, framesPct: 99, drainMs: 100 })), failures: 0 };
+    const candidate: Side = { samples: [50, 51, 49, 90, 50].map((busyPct) => ({ rendererKind: "dom", busyPct, writesPct: 99, framesPct: 99, drainMs: 100 })), failures: 0 };
     expect(judge("15", side(50), candidate).kind).toBe("pass");
   });
 });
