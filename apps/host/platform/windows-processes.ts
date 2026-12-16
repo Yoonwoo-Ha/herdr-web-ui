@@ -17,10 +17,36 @@ export interface ProcessRow {
   startedFromCim?: true;
 }
 
-/** A Windows command line as argv: double quotes group, nothing else is special here. */
+/** The Microsoft C runtime treats backslashes literally in the program name and as escapes only before a quote in later arguments. */
 export function windowsArgv(commandLine: string): string[] {
   const words: string[] = [];
-  for (const match of commandLine.matchAll(/"([^"]*)"|(\S+)/g)) words.push(match[1] ?? match[2]!);
+  let i = 0;
+  while (i < commandLine.length) {
+    while (commandLine[i] === " " || commandLine[i] === "\t") i++;
+    if (i === commandLine.length) break;
+    let word = "";
+    let quoted = false;
+    while (i < commandLine.length) {
+      const char = commandLine[i]!;
+      if (!quoted && (char === " " || char === "\t")) break;
+      i++;
+      if (char === "\\" && words.length > 0) {
+        const start = i - 1;
+        while (commandLine[i] === "\\") i++;
+        const count = i - start;
+        if (commandLine[i] !== '"') {
+          word += commandLine.slice(start, i);
+          continue;
+        }
+        word += "\\".repeat(Math.floor(count / 2));
+        if (count % 2 === 1) { word += '"'; i++; }
+      } else if (char === '"') {
+        if (words.length > 0 && quoted && commandLine[i] === '"') { word += '"'; i++; }
+        else quoted = !quoted;
+      } else word += char;
+    }
+    words.push(word);
+  }
   return words;
 }
 

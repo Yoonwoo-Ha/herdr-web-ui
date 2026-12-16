@@ -100,7 +100,7 @@ can still submit a model or effort without a binding.
 
 ## Identify a local Codex conversation
 
-On Linux or macOS, run `/statusline` in local Codex and enable `thread-id`. You can keep
+Run `/statusline` in local Codex and enable `thread-id`. You can keep
 the other items in your footer. When two panes show the same answer, Chat can use the
 visible ID to find the matching conversation. With `/side` open, Chat checks which
 editor has focus. A new thread may have no saved history until the first message.

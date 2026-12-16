@@ -62,7 +62,7 @@ export function statusConfigured(home: string, args: readonly string[], status: 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
     if (arg === "--") break;
-    const option = arg === "-c" || arg === "--config" ? args[++i] : /^(?:-c|--config)=(.*)$/.exec(arg)?.[1];
+    const option = arg === "-c" || arg === "--config" ? args[++i] : /^(?:-c=?|--config=)(.*)$/s.exec(arg)?.[1];
     if (!option || !/^\s*tui\b/.test(option)) continue;
     const key = /^\s*tui\.([\w-]+)\s*[.=]/.exec(option)?.[1];
     if (key && key !== "status_line" && key !== "status_line_provider") continue;

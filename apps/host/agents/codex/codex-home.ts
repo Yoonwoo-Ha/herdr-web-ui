@@ -6,10 +6,11 @@ import nodePath, { isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { linuxChildren } from "../../platform/foreground-job.ts";
 import { processStartIdentity } from "../../platform/process-start.ts";
+import { windowsFileUsers } from "../../platform/windows-restart-manager.ts";
 import { envEntry, psEnvironmentLine, readLinuxEnviron } from "../../platform/process-env.ts";
 import { codexAppServerSocket, codexConversationMode } from "./codex-executable.ts";
 import { record, string } from "./codex-transcript-parser.ts";
-import { linuxLockKey, WRITER_LOCK } from "./codex-held-threads.ts";
+import { linuxLockKey, windowsHolderBirth, WRITER_LOCK } from "./codex-held-threads.ts";
 import { rolloutMetaLine, codexRolloutPath } from "./codex-rollout-paths.ts";
 
 export class CodexStoreChanged extends Error {}
@@ -133,6 +134,24 @@ async function lockedStore(pid: number, fallback: string): Promise<ProcessStore 
     if (recentStores.size > 64) recentStores.delete(recentStores.keys().next().value!);
     return { home, lockHolderBirth: born };
   } catch { return null; }
+}
+
+const windowsHomes = new Set<string>();
+
+/**
+ * `home` when this process runs on it, on Windows, where no other process's environment can be read: it holds that
+ * home's database or, as a client of the shared daemon, its own lock in `tmp/arg0-windows`. A process never changes its home.
+ */
+export function windowsCodexHome(pid: number, birth: number, home: string): string | null {
+  const key = `${pid}:${birth}:${home}`;
+  if (windowsHomes.has(key)) return home;
+  const launches = join(home, "tmp", "arg0-windows");
+  let locks: string[] = [];
+  try { locks = readdirSync(launches).map((name) => join(launches, name, ".lock")).filter((path) => existsSync(path)); } catch {}
+  if (!windowsFileUsers([join(home, "state_5.sqlite"), ...locks])?.some((user) => user.pid === pid && windowsHolderBirth(user.started) === birth)) return null;
+  windowsHomes.add(key);
+  if (windowsHomes.size > 64) windowsHomes.delete(windowsHomes.values().next().value!);
+  return home;
 }
 
 function openProcessCodexHome(pid: number): string | null {

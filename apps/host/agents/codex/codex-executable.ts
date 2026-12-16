@@ -63,6 +63,6 @@ export function codexConversationMode(argv: readonly string[] | null | undefined
   if (!argv?.length) return "unavailable";
   if (!isCodexExecutable(argv)) return "rejected";
   const end = argv.indexOf("--");
-  if (argv.some((word, index) => (end < 0 || index < end) && (word === "--remote" || word.startsWith("--remote=")))) return "remote";
+  if (argv.some((word, index) => (end < 0 || index < end) && (word === "--cloud" || word === "--remote" || word.startsWith("--remote=")))) return "remote";
   return "local";
 }

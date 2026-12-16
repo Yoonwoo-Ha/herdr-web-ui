@@ -114,6 +114,15 @@ it("finds what runs under a pane's shell in the process table", () => {
   expect(windowsArgv('"C:\\a b\\x.exe" one "two three"')).toEqual(["C:\\a b\\x.exe", "one", "two three"]);
 });
 
+it("keeps escaped quotes in a Windows Codex status line override", () => {
+  expect(windowsArgv(String.raw`codex.exe -c "tui.status_line = [\"thread-id\"]"`)).toEqual(["codex.exe", "-c", 'tui.status_line = ["thread-id"]']);
+});
+
+it("splits Windows arguments with the C runtime's quote and backslash rules", () => {
+  expect(windowsArgv(String.raw`x.exe "" --path="C:\a b\\" tail`)).toEqual(["x.exe", "", "--path=C:\\a b\\", "tail"]);
+  expect(windowsArgv(String.raw`x.exe "a\\\" b" "a"" b"c`)).toEqual(["x.exe", 'a\\" b', 'a" bc']);
+});
+
 it("gives up on a process-table query that stalls, and kills it", async () => {
   const started = Date.now();
   expect(await windowsProcessTable(200, ["sleep", "30"])).toEqual([]);

@@ -1,12 +1,13 @@
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import { paneRead } from "../../herdr/client.ts";
-import { processStartedAt, processStartIdentity } from "../../platform/process-start.ts";
+import { processStartedAt, processStartIdentity as unixProcessStartIdentity } from "../../platform/process-start.ts";
+import { windowsProcessStarted } from "../../platform/windows-processes.ts";
 import { codexHistoryTail, defaultCodexHome, loadedRollouts, rolloutThread } from "./codex.ts";
-import { codexArgsAt, codexConversationMode } from "./codex-executable.ts";
+import { codexArgsAt, isCodexInterpreter } from "./codex-executable.ts";
 import { footedTurnOwner } from "./codex-footed.ts";
-import { certainProcessCodexHome, paneProcessStore } from "./codex-home.ts";
-import { codexProcessesOf } from "./codex-processes.ts";
-import { interactiveCodexArgs } from "./codex-resume-argv.ts";
+import { certainProcessCodexHome, paneProcessStore, windowsCodexHome } from "./codex-home.ts";
+import { codexProcessesOf, codexProcessKey } from "./codex-processes.ts";
+import { localCodexCommand } from "./codex-resume-argv.ts";
 import type { CodexResumeHint } from "./codex-resume-hint.ts";
 import { rolloutHeader } from "./codex-rollout-paths.ts";
 import { type Candidate, completedTurnOf, footedAnswer, footedView, turnOf } from "./codex-screen-match.ts";
@@ -15,6 +16,9 @@ import { codexDisplayStatus, statusConfigured } from "./codex-display-status.ts"
 import { loadedCodexView, type LoadedView } from "./codex-display-store.ts";
 import { record } from "./codex-transcript-parser.ts";
 import { tipStripped } from "./tip/codex-tip.ts";
+
+/** Windows tells a process's start through its own handle (process-start.ts answers null there). */
+const processStartIdentity = (pid: number) => process.platform === "win32" ? windowsProcessStarted(pid) ?? null : unixProcessStartIdentity(pid);
 
 type CodexDisplayProcess = { home: string; birth: number; pid: number };
 
@@ -26,14 +30,16 @@ async function displayLaunch(pane: HerdrPane, configuredHome?: string) {
   if (pane.agent !== "codex") return null;
   try {
     const { list, key } = await codexProcessesOf(pane.pane_id);
-    const front = list[0];
-    if (!front?.argv || key !== String(front.pid) || codexConversationMode(front.argv) !== "local") return null;
+    // Windows lists the npm launcher beside the native Codex it runs, which alone holds the store
+    const native = process.platform === "win32" && list.length === 2 ? list.filter(({ argv }) => !isCodexInterpreter(argv?.[0] ?? "")) : list;
+    const front = native[0];
+    if (!front?.argv || native.length !== 1 || key !== codexProcessKey(list) || localCodexCommand(front.argv) !== "interactive") return null;
     const args = front.argv.slice(codexArgsAt(front.argv)!);
-    if (!interactiveCodexArgs(args)) return null;
     const pid = front.pid;
-    const birth = processStartIdentity(pid);
+    const birth = front.started ?? processStartIdentity(pid);
     if (birth === null) return null;
     let home = await certainProcessCodexHome(pid, front.argv);
+    if (process.platform === "win32") home = windowsCodexHome(pid, birth, configuredHome ?? defaultCodexHome());
     if (home === null) {
       const store = await paneProcessStore(front, configuredHome ?? defaultCodexHome());
       if (store?.lockHolderBirth !== birth) return null;

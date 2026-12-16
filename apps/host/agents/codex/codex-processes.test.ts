@@ -10,6 +10,7 @@ import { watchCodexResume } from "./codex-resume-hint.ts";
 import { resumeReport } from "../resume-report.ts";
 import * as runtime from "../../runtime/capabilities.ts";
 import * as pages from "../../panes/transcript-pages.ts";
+import { codexDisplayPage, readCodexHistoryView } from "../../panes/codex-history-view.ts";
 import type { ProcessRow } from "../../platform/windows-processes.ts";
 import * as codexModule from "./codex.ts";
 import * as transcriptPaths from "../../panes/transcript-paths.ts";
@@ -18,6 +19,7 @@ import { processStartedAt } from "../../platform/process-start.ts";
 import * as kiro from "./kiro-terminal.ts";
 import * as tmux from "./tmux-terminal.ts";
 import * as restartManager from "../../platform/windows-restart-manager.ts";
+import * as windows from "../../platform/windows-processes.ts";
 import * as herdr from "../../herdr/client.ts";
 import { paneConversation } from "../../panes/conversation.ts";
 import { handlePromptRequest } from "../../panes/prompt.ts";
@@ -710,13 +712,159 @@ it("resolves Windows codex descendants under shell_pid when foreground_processes
     shell_pid: 1001,
     foreground_processes: [{ pid: 1001, name: "pwsh.exe", argv: ["pwsh.exe", "-NoExit"] }],
   };
+  using _birth = spyOn(windows, "windowsProcessStarted").mockImplementation(pid => rows.find(row => row.pid === pid)?.started);
   const resolved = await codexProcessesOf("codex-pane", shellOnly, "win32", async () => rows);
   expect(resolved.list.map((entry) => entry.pid)).toEqual([1003, 1004]);
-  expect(resolved.key).toBe("1003,1004");
+  expect(resolved.key).toBe("1003:120,1004:130");
 
   let nonWindowsTableCalls = 0;
   expect(await codexProcessesOf("codex-pane", shellOnly, "linux", async () => { nonWindowsTableCalls += 1; return rows; })).toEqual({ list: [], key: "" });
   expect(nonWindowsTableCalls).toBe(0);
+});
+
+it("adds the native Codex an npm launcher runs when herdr names the launcher alone on Windows", async () => {
+  const launcher = { pid: 1003, name: "node.exe", argv: ["C:\\nodejs\\node.exe", "C:\\npm/node_modules/@openai/codex/bin/codex.js"] };
+  const native = { pid: 1004, parent: 1003, path: "C:\\npm\\codex.exe", commandLine: "C:\\npm\\codex.exe resume x", started: 130 };
+  const rows: ProcessRow[] = [
+    { pid: 1003, parent: 1001, path: "C:\\nodejs\\node.exe", commandLine: "node.exe codex.js", started: 120 },
+    native,
+    // a tool of that Codex, and a process from before the launcher took its number, are not its native Codex
+    { pid: 1005, parent: 1004, path: "C:\\npm\\codex.exe", commandLine: "codex.exe exec hi", started: 140 },
+    { pid: 1006, parent: 1003, path: "C:\\npm\\codex.exe", commandLine: "codex.exe", started: 110 },
+  ];
+  const info = { pane_id: "codex-pane", shell_pid: 1001, foreground_processes: [launcher] };
+  using _birth = spyOn(windows, "windowsProcessStarted").mockImplementation(pid => rows.find(row => row.pid === pid)?.started);
+  const resolved = await codexProcessesOf("codex-pane", info, "win32", async () => rows);
+  expect(resolved.list.map((entry) => entry.pid)).toEqual([1003, 1004]);
+  expect(resolved.key).toBe("1003:120,1004:130");
+  // an unreadable table leaves the launcher, which holds nothing; other platforms are not asked
+  expect((await codexProcessesOf("codex-pane", info, "win32", async () => [])).key).toBe("1003");
+  expect((await codexProcessesOf("codex-pane", info, "darwin", async () => rows)).key).toBe("1003");
+});
+
+it.each([
+  ["native child", 1004, false],
+  ["rollout holder", null, false],
+  ["npm launcher", 1003, false],
+  ["shell", 1001, true],
+  ["launcher below the shell", 1003, true],
+] as const)("refuses a peer's rollout after Windows reuses the %s PID in a cached process tree", async (_name, reused, shellOnly) => {
+  const snapshot = labelledSnapshot();
+  const pane = snapshot.panes[0]!;
+  const dated = join(home, "sessions", "2026", "12", "02");
+  mkdirSync(dated, { recursive: true });
+  const held = join(dated, `rollout-2026-12-02T22-32-49-${thread}.jsonl`);
+  writeFileSync(held, JSON.stringify({ type: "session_meta", payload: { id: thread, cwd: root, source: "cli" } }) + "\n");
+  const launcher = { pid: 1003, name: "node.exe", argv: ["node.exe", "codex.js"] };
+  const rows = [
+    { pid: 1001, parent: 500, path: "pwsh.exe", commandLine: "pwsh.exe", started: 100 },
+    { pid: 1003, parent: 1001, path: "node.exe", commandLine: "node.exe codex.js", started: 120 },
+    { pid: 1004, parent: 1003, path: "codex.exe", commandLine: "codex.exe", started: 130 },
+  ];
+  const starts = new Map(rows.map(row => [row.pid, row.started]));
+  let holderStart = 130;
+  const spies = [
+    spyOn(herdr, "agentGet").mockResolvedValue(pane),
+    spyOn(herdr, "paneProcessInfo").mockResolvedValue({ pane_id: root, shell_pid: 1001, foreground_processes: shellOnly ? [] : [launcher] }),
+    spyOn(herdr, "paneRead").mockResolvedValue({ ...pane, text: "", format: "text", source: "recent", truncated: false }),
+    spyOn(windows, "tryWindowsProcessTable").mockResolvedValue(rows),
+    spyOn(windows, "windowsProcessStarted").mockImplementation(pid => starts.get(pid)),
+    spyOn(restartManager, "windowsFileUsers").mockImplementation(paths => paths.some(file => file.endsWith(held.slice(home.length)) || file.endsWith("state_5.sqlite"))
+      ? [{ pid: 1004, started: BigInt(holderStart + 11_644_473_600_000) * 10_000n }] : []),
+  ];
+  const platform = process.platform;
+  Object.defineProperty(process, "platform", { value: "win32" });
+  windows.forgetWindowsProcessTable();
+  try {
+    expect(await paneTranscript(root, home, snapshot)).toMatchObject({ path: held, codexFile: expect.any(String) });
+    expect(await codexDisplayProcess(pane, home)).toMatchObject({ pid: 1004 });
+    if (reused === null || reused === 1004) holderStart = 200;
+    if (reused !== null) starts.set(reused, 200);
+    expect(await resolveHow()).toBeNull();
+    await expect(paneTranscript(root, home, snapshot)).rejects.toMatchObject({ message: "no_session_path" });
+    if (reused !== null) expect(await codexDisplayProcess(pane, home)).toBeNull();
+  } finally {
+    windows.forgetWindowsProcessTable();
+    Object.defineProperty(process, "platform", { value: platform });
+    for (const spy of spies) spy.mockRestore();
+  }
+});
+
+it.each([
+  ["remote launcher, unreadable native arguments", ["--remote", "ws://host"], null],
+  ["remote launcher, local child", ["--remote=ws://host"], "codex.exe"],
+  ["batch launcher", ["--model", "o3", "exec"], "codex.exe"],
+  ["unreadable native arguments", [], null],
+  ["remote child", [], "codex.exe --remote ws://host"],
+  ["batch child", [], "codex.exe --model o3 exec resume " + thread],
+] as const)("rejects a Windows npm launch for local Chat and actions: %s", async (_name, args, commandLine) => {
+  const pane = labelledSnapshot().panes[0]!;
+  const dated = join(home, "sessions", "2026", "12", "02");
+  mkdirSync(dated, { recursive: true });
+  writeFileSync(join(dated, `rollout-2026-12-02T22-32-49-${thread}.jsonl`), fs.readFileSync(path));
+  const launcher = { pid: 1003, name: "node.exe", argv: ["node.exe", "codex.js", ...args] };
+  const rows = [
+    { pid: launcher.pid, parent: 1001, path: "node.exe", commandLine: launcher.argv.join(" "), started: 120 },
+    { pid: 1004, parent: launcher.pid, path: "codex.exe", commandLine, started: 130 },
+  ];
+  using _agent = spyOn(herdr, "agentGet").mockResolvedValue(pane);
+  using _info = spyOn(herdr, "paneProcessInfo").mockResolvedValue({ pane_id: root, foreground_processes: [launcher] });
+  using _table = spyOn(windows, "tryWindowsProcessTable").mockResolvedValue(rows);
+  using _birth = spyOn(windows, "windowsProcessStarted").mockImplementation(pid => rows.find(row => row.pid === pid)?.started);
+  using _users = spyOn(restartManager, "windowsFileUsers").mockReturnValue([{ pid: 1004, started: 11_644_473_600_130n * 10_000n }]);
+  const platform = process.platform;
+  Object.defineProperty(process, "platform", { value: "win32" });
+  windows.forgetWindowsProcessTable();
+  try {
+    expect({ display: await codexDisplayProcess(pane, home), target: await resolveHow() }).toEqual({ display: null, target: null });
+  } finally {
+    windows.forgetWindowsProcessTable();
+    Object.defineProperty(process, "platform", { value: platform });
+  }
+});
+
+it.each(["display", "history"])("withholds a Windows %s page when the writer PID changes owners across a table refresh", async (mode) => {
+  const snapshot = labelledSnapshot();
+  const pane = snapshot.panes[0]!;
+  pane.pane_id = pane.terminal_id = "t1";
+  const held = join(home, "sessions", `rollout-2026-12-02T22-32-49-${thread}.jsonl`);
+  writeFileSync(held, fs.readFileSync(path));
+  const db = new Database(join(home, "state_5.sqlite"));
+  db.query("UPDATE threads SET rollout_path = ?").run(held);
+  db.close();
+  mkdirSync(join(home, "thread-writer-locks"));
+  writeFileSync(join(home, "thread-writer-locks", `${thread}.lock`), "");
+  writeFileSync(join(home, "config.toml"), '[tui]\nstatus_line = ["thread-id"]');
+  const text = ["› Ask Codex to do anything", "", "  " + thread, "  ← for agents · ? for shortcuts"].join("\n");
+  const writer = { pid: 1005, parent: 1, path: "codex.exe", commandLine: "codex.exe app-server", started: 100 };
+  const tui = { pid: 1004, name: "codex.exe", argv: ["codex.exe"] };
+  using _snapshot = spyOn(herdr, "sessionSnapshot").mockResolvedValue(snapshot);
+  using _info = spyOn(herdr, "paneProcessInfo").mockResolvedValue({ pane_id: pane.pane_id, foreground_processes: [tui] });
+  using _read = spyOn(herdr, "paneRead").mockResolvedValue({ ...pane, text, format: "text", source: "detection", truncated: false });
+  using _table = spyOn(windows, "tryWindowsProcessTable").mockImplementation(async () => [{ ...writer }]);
+  using _birth = spyOn(windows, "windowsProcessStarted").mockImplementation(pid => pid === writer.pid ? writer.started : 90);
+  using _users = spyOn(restartManager, "windowsFileUsers").mockImplementation(paths => {
+    const owner = paths.some(file => file.endsWith("state_5.sqlite")) ? { pid: tui.pid, started: 90 } : writer;
+    return [{ pid: owner.pid, started: BigInt(owner.started + 11_644_473_600_000) * 10_000n }];
+  });
+  const platform = process.platform;
+  Object.defineProperty(process, "platform", { value: "win32" });
+  windows.forgetWindowsProcessTable();
+  try {
+    const read = () => mode === "display" ? codexDisplayPage(pane, {}, home, herdr.herdrSocketPath()) : readCodexHistoryView(pane.pane_id, thread, {}, home);
+    expect(await read()).not.toBeNull();
+    const original = pages.transcriptPage;
+    using _page = spyOn(pages, "transcriptPage").mockImplementationOnce((...args) => {
+      const page = original(...args);
+      writer.started++;
+      windows.forgetWindowsProcessTable();
+      return page;
+    });
+    expect(await read()).toBeNull();
+  } finally {
+    windows.forgetWindowsProcessTable();
+    Object.defineProperty(process, "platform", { value: platform });
+  }
 });
 
 it("fails closed when the Windows process table cannot be read for codex shell_pid", async () => {

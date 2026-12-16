@@ -13,8 +13,9 @@ import { codexUnixPeer } from "./codex-unix-peer.ts";
 import { codexLoopbackPeer, loopbackAddress } from "./codex-loopback-peer.ts";
 import { descriptorTargets, sameDescriptors, socketInodes } from "../../platform/unix-peer.ts";
 import { recentProcessTable } from "../common/agent-processes.ts";
-import { descendantProcesses, type ProcessRow } from "../../platform/windows-processes.ts";
+import { descendantProcesses, windowsProcessStarted, type ProcessRow } from "../../platform/windows-processes.ts";
 import { heldThreadIds, WRITER_LOCK } from "./codex-held-threads.ts";
+import { localCodexCommand, windowsCodexCommand } from "./codex-resume-argv.ts";
 import { ROLLOUT_NAME, codexRolloutPath } from "./codex-rollout-paths.ts";
 
 export interface LinuxProcReader {
@@ -218,6 +219,31 @@ export function linuxShellCodex(
   return [{ pid: resolved.primary.pid, argv: resolved.primary.argv }];
 }
 
+type CodexProcess = { pid: number; argv?: string[]; argvState?: CodexConversationMode; started?: number };
+
+export function codexProcessKey(list: readonly CodexProcess[]): string {
+  return [...list].sort((a, b) => a.pid - b.pid).map(({ pid, started }) => started === undefined ? pid : `${pid}:${started}`).join(",");
+}
+
+// The table can predate herdr's answer. A recycled parent breaks the connection to the pane even if its old child still runs.
+function currentWindowsProcesses<T extends { pid: number }>(rows: ProcessRow[], list: T[], roots: number[]): (T & { started: number })[] | null {
+  const byPid = new Map(rows.map(row => [row.pid, row]));
+  const starts = new Map<number, number>();
+  for (const entry of list) {
+    const candidate = byPid.get(entry.pid);
+    if (!candidate || windowsCodexCommand(candidate) !== "interactive") return null;
+    let pid = entry.pid;
+    while (!starts.has(pid)) {
+      const row = byPid.get(pid);
+      if (row?.started === undefined || windowsProcessStarted(pid) !== row.started) return null;
+      starts.set(pid, row.started);
+      if (roots.includes(pid)) break;
+      pid = row.parent;
+    }
+  }
+  return list.map(entry => ({ ...entry, started: starts.get(entry.pid)! }));
+}
+
 /**
  * On Windows, herdr names only the shell (`pwsh.exe`) in `foreground_processes`, so Codex
  * started inside a shell is resolved from that shell's descendants in the process table.
@@ -225,12 +251,26 @@ export function linuxShellCodex(
 export async function windowsShellCodex(
   shellPid: number,
   table: () => Promise<ProcessRow[]> = recentProcessTable,
-): Promise<{ pid: number; argv: string[] }[] | null> {
+): Promise<{ pid: number; argv: string[]; started: number }[] | null> {
   const rows = await table();
   if (rows.length === 0) return null;
-  return descendantProcesses(rows, shellPid).filter(
+  const candidates = descendantProcesses(rows, shellPid).filter(
     (entry) => Number.isSafeInteger(entry.pid) && entry.pid > 1 && isCodexExecutable(entry.argv),
   );
+  return currentWindowsProcesses(rows, candidates, [shellPid]);
+}
+
+/**
+ * The native Codex each npm launcher (`node codex.js`) among these runs as its direct child. On Windows herdr can name
+ * the launcher alone, and only the child holds the rollout, its lock and the store.
+ */
+async function windowsNativeCodex(launchers: CodexProcess[], table: () => Promise<ProcessRow[]>): Promise<CodexProcess[]> {
+  const rows = await table();
+  const parents = new Map(rows.map((row) => [row.pid, row.parent]));
+  const natives = launchers.flatMap(({ pid }) => descendantProcesses(rows, pid).filter((entry) => parents.get(entry.pid) === pid
+    && isCodexExecutable(entry.argv) && !isCodexInterpreter(entry.argv[0] ?? "")));
+  if (!natives.length) return launchers;
+  return currentWindowsProcesses(rows, [...launchers, ...natives], launchers.map(({ pid }) => pid)) ?? [];
 }
 
 export async function codexProcessesOf(
@@ -239,7 +279,7 @@ export async function codexProcessesOf(
   platform = process.platform,
   table: () => Promise<ProcessRow[]> = recentProcessTable,
   linuxProc: LinuxProcReader = defaultLinuxProc,
-): Promise<{ list: { pid: number; argv?: string[]; argvState?: CodexConversationMode }[]; key: string }> {
+): Promise<{ list: CodexProcess[]; key: string }> {
   const processInfo = known !== undefined ? known ?? undefined : await paneProcessInfo(paneId);
   if (tmuxWrapper(processInfo)) {
     const attached = await tmuxCodexProcess(processInfo);
@@ -258,12 +298,13 @@ export async function codexProcessesOf(
       } catch { return foreground; }
     })
     .filter((foreground) => isCodexExecutable(Array.isArray(foreground.argv) ? foreground.argv : []));
+  if (platform === "win32" && list.some(({ argv }) => localCodexCommand(argv) !== "interactive")) return { list: [], key: "" };
   if (list.length === 0 && platform === "linux" && !processInfo?.other_machine && rawForeground.length === 0) {
     const shell = processInfo?.shell_pid;
     if (typeof shell === "number" && Number.isSafeInteger(shell) && shell > 1) {
       const recovered = linuxShellCodex(shell, linuxProc);
       if (recovered.length > 0) {
-        return { list: recovered, key: recovered.map((process) => process.pid).sort((left, right) => left - right).join(",") };
+        return { list: recovered, key: codexProcessKey(recovered) };
       }
     }
   }
@@ -272,16 +313,20 @@ export async function codexProcessesOf(
     if (typeof shell === "number" && Number.isSafeInteger(shell) && shell > 1) {
       const descendants = await windowsShellCodex(shell, table);
       if (descendants && descendants.length > 0) {
-        return { list: descendants, key: descendants.map((process) => process.pid).sort((left, right) => left - right).join(",") };
+        return { list: descendants, key: codexProcessKey(descendants) };
       }
     }
+  }
+  if (list.length > 0 && platform === "win32" && !processInfo?.other_machine && list.every((process) => isCodexInterpreter(process.argv?.[0] ?? ""))) {
+    const processes = await windowsNativeCodex(list, table);
+    return { list: processes, key: codexProcessKey(processes) };
   }
   if (list.length === 0) {
     const nested = await kiroCodexProcess(processInfo);
     // A PID can be reused between reads: the verified births identify the whole nested chain.
     if (nested !== null) return { list: [nested], key: `kiro:${nested.identity}` };
   }
-  return { list, key: list.map((process) => process.pid).sort((left, right) => left - right).join(",") };
+  return { list, key: codexProcessKey(list) };
 }
 
 export async function codexAgentInfo(paneId: string): Promise<Pick<AgentInfo, "terminal_title" | "terminal_title_stripped" | "cwd" | "foreground_cwd"> & { agent_session?: AgentInfo["agent_session"] | undefined; nestedTerminal?: true; unlabelled?: true; processRead?: { info: ProcessInfo | undefined } }> {
