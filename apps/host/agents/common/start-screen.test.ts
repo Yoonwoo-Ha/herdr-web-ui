@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { agyInterruptedAtRest, agyStatusRowAtRest, agyStartScreenUnused, codexStartScreenUnused, opencodeStartScreenUnused, promptBoxEmpty, promptBoxHintOnly, readsStartScreen, startScreenMetadata } from "./start-screen.ts";
+import { agyInterruptedAtRest, agyStatusRowAtRest, agyStartScreenUnused, codexStartScreenUnused, codexUsageNotice, opencodeStartScreenUnused, promptBoxEmpty, promptBoxHintOnly, readsStartScreen, startScreenMetadata } from "./start-screen.ts";
 import { isCustomAgyStatusRow } from "../../dialogs/agy.ts";
 
 const AGY = [
@@ -363,5 +363,165 @@ describe("OmO's input box, as the move reads it", () => {
     expect(promptBoxEmpty(screen("❯ draft"), "❯")).toBe(false);
     // another agent's mark is no OmO box
     expect(promptBoxEmpty(screen("❯"), ">")).toBeNull();
+  });
+});
+
+/**
+ * A Codex 0.177 start screen as it stands when its account is low on a limit (a pane seen 2026-12-16, its folder and model
+ * replaced): under the session header, the warning a usage read adds, then the notice drawn right above the composer. Codex
+ * wraps the warning at the pane's width onto lines indented two columns, and the notice shortens until it fits half the row.
+ */
+function codexWarned({ width = 200, headsUp = "⚠ Heads up, you have less than 25% of your weekly limit left. Run /status for a breakdown.",
+  notice = "⚠ weekly limit: 14% left · resets at 10:10 AM on 22 Dec · /status", yolo = false, above = [], said = [], header = null, bordered = false }: {
+  width?: number; headsUp?: string | null; notice?: string | null; yolo?: boolean; above?: string[]; said?: string[];
+  /** what stands at the top in place of the session header, a /status card's own banner and rows */
+  header?: string[] | null;
+  /** the composer boxed by its rules (Codex 0.174 on, with no background set), the notice right on the top one */
+  bordered?: boolean;
+} = {}): string {
+  const wrap = (text: string): string[] => {
+    const rows: string[] = [];
+    let row = "";
+    for (const word of text.split(" ")) {
+      const next = row === "" ? word : `${row} ${word}`;
+      if (next.length > width && row !== "") { rows.push(row); row = `  ${word}`; } else row = next;
+    }
+    return [...rows, row];
+  };
+  return [
+    ...above,
+    "",
+    ...(header ?? ["  >_ OpenAI Codex (v0.177.4)", "     ~/projects/demo", ...(yolo ? ["  permissions: YOLO mode"] : [])]),
+    "",
+    ...(headsUp === null ? [] : wrap(headsUp)),
+    ...Array<string>(6).fill(""),
+    ...said,
+    ...(notice === null ? [] : [notice.padStart(width - 1)]),
+    ...(bordered ? ["─".repeat(width), "› Ask Codex to do anything", "─".repeat(width)] : ["", "› Ask Codex to do anything"]),
+    "",
+    "  GPT-6-Luna high · ~/projects/demo · Context 100% left · weekly 14% left",
+    "  ← for agents · ? for shortcuts".padEnd(width - 26) + "⚠ 1 warning · f2 to view",
+  ].join("\n");
+}
+
+/** The card /status draws (codex-rs/tui status snapshots): it starts with the same banner as a session header. */
+const CODEX_STATUS_CARD = [
+  "  >_ OpenAI Codex (v0.177.4)",
+  "",
+  "  Visit https://chatgpt.com/codex/settings/usage for up-to-date",
+  "  information on rate limits and credits",
+  "",
+  "  Model:           gpt-6-luna (reasoning high, summaries auto)",
+  "  Directory:       ~/projects/demo",
+  "  Permissions:     Workspace write, Ask for approval",
+  "  Agents.md:       <none>",
+  "",
+  "  Token usage:     1.2K total  (800 input + 400 output)",
+  "  Context window:  100% left (1.2K used / 272K)",
+  "  Weekly limit:    [███░░░░░░░░░░░░░░░░░] 14% left (resets 10:10 on 22 Dec)",
+];
+const boxed = (rows: string[]): string[] => rows.map((row) => `│ ${row.padEnd(76)} │`);
+
+describe("Codex's start screen under its usage notices", () => {
+  it("is a start screen with nothing said, in the default and YOLO modes, at any width", () => {
+    expect(codexStartScreenUnused(codexWarned())).toBeTrue();
+    expect(codexStartScreenUnused(codexWarned({ yolo: true }))).toBeTrue();
+    // the notice shortens to fit (usage_notice.rs first_fitting_line), the warning wraps
+    for (const [width, notice] of [
+      [80, "⚠ weekly limit: 14% left · resets at 10:10 AM on 22 Dec · /status"],
+      [60, "⚠ weekly limit: 14% left · /status"],
+      [40, "⚠ weekly limit: 14% left"],
+      [24, "⚠ weekly 14% left"],
+    ] as const) {
+      expect(codexStartScreenUnused(codexWarned({ width, notice }))).toBeTrue();
+      expect(codexStartScreenUnused(codexWarned({ width, notice, yolo: true }))).toBeTrue();
+    }
+  });
+
+  it("takes every limit, share and reset Codex words, and a wrap the terminal makes mid-word", () => {
+    for (const notice of [
+      "⚠ weekly limit: 9% left · resets at 9:05 PM · /status",
+      "⚠ weekly limit: 9% left · resets at 21:05 · /status",
+      "⚠ weekly limit: 9% left · resets at 07:08 on 7 May · /status",
+      "⚠ 5h limit: only 4% left · /status",
+      "⚠ 5h limit: <1% left",
+      "⚠ monthly spend limit: 12% left · resets at 12:00 AM on 1 Jan · /status",
+      "⚠ daily 30% left",
+    ]) expect(codexStartScreenUnused(codexWarned({ notice }))).toBeTrue();
+    for (const headsUp of [
+      "⚠ Heads up, you have less than 50% of your 5h limit left. Run /status for a breakdown.",
+      "⚠ Heads up, you have less than 5% of your monthly limit left.",
+    ]) expect(codexStartScreenUnused(codexWarned({ headsUp }))).toBeTrue();
+    expect(codexStartScreenUnused(codexWarned({ notice: null, headsUp: null }))).toBeTrue();
+    const reflowed = codexWarned().replace("· /status", "· /sta\ntus").replace("less than 25%", "less th\n  an 25%");
+    expect(codexStartScreenUnused(reflowed)).toBeTrue();
+  });
+
+  it("is no start screen once a message is sent under the warning, or another cell is drawn there", () => {
+    expect(codexStartScreenUnused(codexWarned({ said: ["› hello", "", "• Hi! What should we work on?", ""] }))).toBeFalse();
+    expect(codexStartScreenUnused(codexWarned({ said: ["› hello", ""] }))).toBeFalse();
+    for (const cell of [
+      ["⚠ MCP server docs failed to start: handshake timed out"],
+      ["⚠ Heads up, you have less than 25% of your weekly limit left. Run /status to continue."],
+      ["⚠ Heads up, you have less than 25% of your weekly limit left.", "  Ask your admin for more."],
+      ["⚠ hourly limit: 14% left · /status"],
+      ["⚠ weekly limit: 101% left · /status"],
+      ["• Explored", "  └ Read app.ts"],
+      ["• Ran ls", "  └ app.ts"],
+      ["■ stream disconnected before completion"],
+    ]) {
+      expect(codexStartScreenUnused(codexWarned({ said: [...cell, ""] }))).toBeFalse();
+      expect(codexStartScreenUnused(codexWarned({ headsUp: null, notice: null, said: [...cell, ""] }))).toBeFalse();
+    }
+  });
+
+  it("is no start screen for a resumed conversation, or a /new or /status card under one, with the notices", () => {
+    const conversation = ["› fix the build", "", "• Fixed: the import was missing.", ""];
+    // a resume draws the header, then the conversation it replays
+    expect(codexStartScreenUnused(codexWarned({ said: conversation }))).toBeFalse();
+    // a /new draws a new header under the conversation; a /status card starts with the same banner line
+    expect(codexStartScreenUnused(codexWarned({ above: conversation }))).toBeFalse();
+    const status = ["", "  Visit https://chatgpt.com/codex/settings/usage for up-to-date", "  information on rate limits and credits", "", "  Context window:  100% left (1.2K used / 272K)"];
+    expect(codexStartScreenUnused(codexWarned({ above: conversation, headsUp: null, said: status }))).toBeFalse();
+  });
+
+  it("takes a notice right above the composer's own top rule, when the same rule closes it below, and no other rule", () => {
+    expect(codexStartScreenUnused(codexWarned({ bordered: true }))).toBeTrue();
+    expect(codexStartScreenUnused(codexWarned({ bordered: true, yolo: true }))).toBeTrue();
+    expect(codexStartScreenUnused(codexWarned({ bordered: true, width: 60, notice: "⚠ weekly limit: 14% left · /status" }))).toBeTrue();
+    expect(codexStartScreenUnused(codexWarned({ bordered: true, headsUp: null }))).toBeTrue();
+    const shown = codexWarned({ bordered: true });
+    const rule = "─".repeat(200);
+    // a rule above with no matching one below, or a shorter one below, is no border of the composer
+    expect(codexStartScreenUnused(shown.replace(`› Ask Codex to do anything\n${rule}`, "› Ask Codex to do anything"))).toBeFalse();
+    expect(codexStartScreenUnused(shown.replace(`› Ask Codex to do anything\n${rule}`, `› Ask Codex to do anything\n${"─".repeat(199)}`))).toBeFalse();
+    // a rule under a notice that is not the composer's
+    expect(codexStartScreenUnused(codexWarned().replace("· /status\n", `· /status\n${rule}\n`))).toBeFalse();
+    // something said, or another warning, right on the top rule
+    expect(codexStartScreenUnused(codexWarned({ bordered: true, said: ["› hello", "", "• Hi! What should we work on?"] , notice: null }))).toBeFalse();
+    expect(codexStartScreenUnused(codexWarned({ bordered: true, notice: "⚠ MCP server docs failed to start: handshake timed out" }))).toBeFalse();
+    expect(codexStartScreenUnused(codexWarned({ bordered: true, notice: "• Ran ls" }))).toBeFalse();
+  });
+
+  it("is no start screen when the last header is a /status card alone, the conversation scrolled away above it", () => {
+    for (const header of [CODEX_STATUS_CARD, boxed(CODEX_STATUS_CARD)]) {
+      expect(codexStartScreenUnused(codexWarned({ header }))).toBeFalse();
+      expect(codexStartScreenUnused(codexWarned({ header, headsUp: null, notice: null }))).toBeFalse();
+      expect(codexStartScreenUnused(codexWarned({ header, bordered: true }))).toBeFalse();
+      // a new session that ran /status with nothing said yet: its own header is on screen above the card
+      expect(codexStartScreenUnused(codexWarned({ said: header }))).toBeTrue();
+      expect(codexStartScreenUnused(codexWarned({ said: [...header, "", ...header] }))).toBeTrue();
+      // a conversation between that header and the card
+      expect(codexStartScreenUnused(codexWarned({ said: ["› fix the build", "", "• Fixed.", "", ...header] }))).toBeFalse();
+    }
+  });
+
+  it("tells Codex's notices whole, and nothing else", () => {
+    expect(codexUsageNotice(["⚠ weekly limit: 14% left · resets at 10:10 AM on 22 Dec · /status"])).toBe("limit");
+    expect(codexUsageNotice(["⚠ Heads up, you have less than 25% of your weekly", "  limit left. Run /status for a breakdown."])).toBe("heads-up");
+    expect(codexUsageNotice(["⚠ Heads up, you have less than 25% of your weekly"])).toBeNull();
+    expect(codexUsageNotice(["⚠ weekly limit: 14% left · resets soon · /status"])).toBeNull();
+    expect(codexUsageNotice(["⚠ weekly limit: 14% left · /status · /status"])).toBeNull();
+    expect(codexUsageNotice(["• weekly limit: 14% left · /status"])).toBeNull();
   });
 });

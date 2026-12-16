@@ -39,6 +39,19 @@ test("binds a completed formatted answer above the 0.166 model and limit chrome"
   expect(matchCodexTranscript(warned, [own, { ...own, path: "other" }])).toBeNull();
 });
 
+test("binds above every usage notice Codex words: another limit, a reset in either clock or today, a short form, a warning of a turn", () => {
+  for (const notice of [
+    "⚠ 5h limit: only 4% left · resets at 21:05 · /status",
+    "⚠ weekly limit: 21% left · resets at 9:05 PM · /status",
+    "⚠ weekly limit: 21% left · resets at 07:08 on 7 May · /status",
+    "⚠ weekly 21% left",
+  ]) expect(matchCodexTranscript(screen.replace("⚠ weekly limit: 21% left · /status", notice), [own])).toBe("own");
+  // the warning a turn's own usage brings has no /status hint (rate_limits.rs, ProviderTurn)
+  const turnWarning = screen.replace("  Worked for 8s • 1:42 PM\n", "  Worked for 8s • 1:42 PM\n\n⚠ Heads up, you have less than 10% of your 5h limit left.\n");
+  expect(matchCodexTranscript(turnWarning, [own])).toBe("own");
+  expect(matchCodexTranscript(screen.replace("⚠ weekly limit: 21% left · /status", "⚠ hourly limit: 21% left · /status"), [own])).toBeNull();
+});
+
 test("keeps ambiguous, changed, unfinished and foreign-folder answers unbound", () => {
   expect(matchCodexTranscript(screen, [own, { ...own, path: "twin" }])).toBeNull();
   expect(matchCodexTranscript(screen.replace("Mask JWT", "Keep JWT"), [own])).toBeNull();

@@ -4935,6 +4935,38 @@ describe("a Codex pane that reported no session yet", () => {
     } finally { snapshot.mockRestore(); rpc.mockRestore(); read.mockRestore(); forgetTranscriptState(); rmSync(root, { recursive: true, force: true }); }
   });
 
+  it.skipIf(process.platform === "win32")("greets no Codex whose screen shows a /status card alone, its conversation above the screen", async () => {
+    const root = mkdtempSync(join(tmpdir(), "herdr-codex-status-"));
+    const home = join(root, ".codex");
+    mkdirSync(home);
+    const pane = { pane_id: "codex-status", cwd: root, foreground_cwd: root, agent: "codex", agent_status: "done" } as HerdrPane;
+    // the card /status draws starts with the banner a session header has (codex-rs/tui status snapshots)
+    const card = ["  >_ OpenAI Codex (v0.163.0-alpha.10.2)", "", "  Visit https://chatgpt.com/codex/settings/usage for up-to-date",
+      "  information on rate limits and credits", "", "  Model:           gpt-6.1-sol (reasoning low)", "  Directory:       /tmp/project",
+      "", "  Token usage:     1.2K total  (800 input + 400 output)", "  Context window:  100% left (1.2K used / 272K)"].join("\n");
+    let screen = FRESH;
+    const snapshot = spyOn(herdr, "sessionSnapshot").mockImplementation(async () => ({ panes: [pane] }) as SessionSnapshot);
+    const rpc = spyOn(herdr, "herdrRpc").mockImplementation(async (method: string) => (method === "agent.get" ? { agent: { agent: "codex" } }
+      : method === "pane.get" ? { pane: { ...pane, scroll: { offset_from_bottom: 0, max_offset_from_bottom: 30, viewport_rows: 40 } } }
+      : { process_info: { foreground_processes: [{ pid: process.pid, argv: ["codex"] }] } }) as never);
+    const read = spyOn(herdr, "paneRead").mockImplementation(async () => ({ text: screen }) as never);
+    const ask = () => paneConversation(pane.pane_id, home).catch((error: unknown) => error);
+    const db = new Database(join(home, "state_5.sqlite"));
+    try {
+      // the conversation it opened from its /resume picker, written before it started: its store tells nothing of it
+      db.exec("CREATE TABLE threads (id TEXT, rollout_path TEXT, cwd TEXT, source TEXT, created_at INTEGER, updated_at INTEGER, archived INTEGER DEFAULT 0, agent_role TEXT, first_user_message TEXT)");
+      db.query("INSERT INTO threads (id, rollout_path, cwd, source, created_at, updated_at, first_user_message) VALUES ('resumed', '/nowhere.jsonl', ?, 'cli', 1, 2, 'fix the build')").run(root);
+      expect(await ask()).toMatchObject({ history_id: expect.stringMatching(/^unwritten:codex:/) });
+      // /status after it: the card, with the conversation scrolled above the screen
+      screen = FRESH.replace(/^[\s\S]*?\n\n(?=\u203a)/u, `${card}\n\n`);
+      expect(screen.startsWith(card)).toBeTrue();
+      expect(await ask()).toBeInstanceOf(ConversationUnavailable);
+      // /status in a new session with nothing said: its own header stands above the card
+      screen = FRESH.replace("\n\n\u203a", `\n\n${card}\n\n\u203a`);
+      expect(await ask()).toMatchObject({ history_id: expect.stringMatching(/^unwritten:codex:/) });
+    } finally { db.close(); snapshot.mockRestore(); rpc.mockRestore(); read.mockRestore(); forgetTranscriptState(); rmSync(root, { recursive: true, force: true }); }
+  });
+
   // each Codex is a child started with the CODEX_HOME under test, whose environment the server reads from
   // the OS: a Bun process, since macOS's ps shows no environment for a system binary such as sleep
   it.skipIf(process.platform === "win32")("greets a terminal Codex only in the store its own environment places for certain", async () => {
