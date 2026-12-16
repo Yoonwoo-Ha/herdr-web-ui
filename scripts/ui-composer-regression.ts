@@ -20,12 +20,10 @@ import type { UiShared, UiSetup, UiDesktopPage } from "./ui-regression.ts";
 export async function startPi(m: UiShared, s: UiSetup): Promise<void> {
   const { until, root } = m;
   const { paneA } = s;
-  // Layout needs an empty shell. Clear the earlier IME input before starting Pi for the real send.
   const profile = join(root, "a");
   const program = join(profile, "pi");
   copyFileSync(process.execPath, program);
   const fixture = join(import.meta.dir, "fixtures", "queue-pi.ts");
-  await herdrRpc("pane.send_text", { pane_id: paneA, text: "\x03" });
   await herdrRpc("pane.send_text", { pane_id: paneA, text: `PI_CODING_AGENT_DIR='${profile}' '${program}' '${fixture}'\n` });
   const session = join(profile, "sessions", "test.jsonl");
   await until(() => existsSync(session), "foreground Pi ready");
