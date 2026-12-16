@@ -572,7 +572,10 @@ export async function listOpenPullRequests(workspaces: readonly OpenWorkspaceCon
     }
     const branch = await gitCurrentBranch(ws.cwd);
     if (branch) {
-      branchToWs.set(`${repo}:${branch}`, { workspace_id: ws.workspace_id, pane_id: ws.pane_id });
+      const bkey = `${repo}:${branch}`;
+      if (!branchToWs.has(bkey) || ws.is_linked_worktree) {
+        branchToWs.set(bkey, { workspace_id: ws.workspace_id, pane_id: ws.pane_id });
+      }
     }
   }
 
@@ -590,7 +593,7 @@ export async function listOpenPullRequests(workspaces: readonly OpenWorkspaceCon
 
     if (rawItems === null) {
       const res = await runCmd([
-        gh, "pr", "list", "--repo", repo, "--state", "open", "--limit", "25",
+        gh, "pr", "list", "--repo", repo, "--state", "open", "--limit", "50",
         "--json", "number,title,url,headRefName,baseRefName,isDraft,author,statusCheckRollup,reviewDecision",
       ], homedir(), CLI_DEADLINE_MS);
 
