@@ -10,6 +10,7 @@ import { herdrStateDir } from "./plugin-state.ts";
 import { savedPort } from "./plugin-port.ts";
 import { quietPort, REAL_PORTS } from "../../scripts/quiet-port.ts";
 import { readProcessBirth } from "../host/platform/process-owner.ts";
+import { holdStateFolder } from "../host/platform/state-folder.ts";
 import { updateStateDir } from "../host/platform/update-state.ts";
 import { builtVersion } from "../host/platform/build-version.ts";
 import { exportPublicKey, generateKeyPair } from "../../packages/mux/relay-e2ee.ts";
@@ -1148,6 +1149,23 @@ describe("port", () => {
     mkdirSync(join(scratch, ".config", "ovis"), { recursive: true });
     writeFileSync(join(scratch, ".config", "ovis", "plugin-port"), `${port}\n`);
   };
+
+  it.each(["linked", "held"])("leaves the kept port untouched in a %s state folder", async (kind) => {
+    const dir = join(scratch, ".config", "ovis");
+    const link = join(scratch, "linked");
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const file = join(dir, "plugin-port");
+    const zeroPaddedPort = `0${quietPort()}\n`;
+    writeFileSync(file, zeroPaddedPort);
+    if (kind === "linked") symlinkSync(dir, link, "junction");
+    const release = kind === "held" ? holdStateFolder(dir) : undefined;
+    try {
+      const started = await run("start", { PORT: undefined, HERDR_PLUGIN_ROOT: scratch, OVIS_STATE_DIR: kind === "linked" ? link : dir });
+      expect(readFileSync(file, "utf8")).toBe(zeroPaddedPort);
+      expect(started.exitCode).toBe(1);
+      expect(started.err).toContain(kind === "linked" ? "the state directory is a link" : "Another Ovis owns this state directory");
+    } finally { release?.(); }
+  });
 
   it("reports the port an earlier start fell back to", async () => {
     keep(3);

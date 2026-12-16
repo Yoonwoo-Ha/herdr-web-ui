@@ -22,6 +22,7 @@
 
 import { sameSocket } from "../../packages/hc/test-session.ts";
 import { parseBirth, readProcessBirth, recordedBirthMatch } from "../host/platform/process-owner.ts";
+import { stateFolderRefusal } from "../host/platform/state-folder.ts";
 import { defaultStateDir } from "../host/platform/update-state.ts";
 import { fleetPreview } from "../host/platform/preview.ts";
 import { COMPILED, entryCommand, ROOT as SERVER_ROOT } from "../host/platform/entries.ts";
@@ -489,9 +490,10 @@ async function startInTurn(): Promise<number> {
   const running = provedServer();
   if (running !== null) return failStart(`Ovis (pid ${running}) is still running but does not answer ${origin}/api/health. Stop it before starting it again.`);
   if (!portSet) {
+    const refused = stateFolderRefusal(APP_STATE_DIR, env);
+    if (refused !== null) return failStart(refused);
     if (port === DEFAULT_PORT) rmSync(PORT_FILE, { force: true });
     else {
-      mkdirSync(APP_STATE_DIR, { recursive: true, mode: 0o700 });
       writeFileSync(`${PORT_FILE}.tmp`, `${port}\n`, { mode: 0o600 });
       renameSync(`${PORT_FILE}.tmp`, PORT_FILE);
     }
