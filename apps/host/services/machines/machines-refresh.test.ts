@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Machine } from "../../../../packages/protocol/machines.ts";
 import type { ServerMessage, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
+import type { ConversationTurn } from "../../../../packages/protocol/conversation.ts";
 import { CompletionTracker } from "../../panes/completion.ts";
 import { handleMachineRequest } from "../../routes/machine-api.ts";
 import { bridgeAgentNews, MachineManager, SOURCE_CHECK_INTERVAL_MS } from "./machines.ts";
@@ -76,7 +77,7 @@ function responses() {
   };
 }
 
-async function fixture(options: { bootId?: string; now?: () => number; serverId?: () => string | undefined; moveOfferMs?: { idle: number; active: number } } = {}) {
+async function fixture(options: { bootId?: string; now?: () => number; serverId?: () => string | undefined; moveOfferMs?: { idle: number; active: number }; answerRetryMs?: number } = {}) {
   const root = mkdtempSync(join(tmpdir(), "herdr-machine-refresh-"));
   const local = responses();
   const terminalsLost: string[] = [];
@@ -113,6 +114,162 @@ async function fixture(options: { bootId?: string; now?: () => number; serverId?
   });
   return { manager, drive, local, rosters, stopRecording, terminalsLost, failures };
 }
+
+it("local 25: orders by each conversation's last answer, read once at start, at a turn's end and for another conversation", async () => {
+  const { manager, local, stopRecording } = await fixture({ answerRetryMs: 0 });
+  stopRecording();
+  const showing = (status: string, value: string): SessionSnapshot => {
+    const shown = snapshot(status);
+    return { ...shown, panes: [{ ...shown.panes[0]!, agent_session: { agent: "codex", kind: "session_id", source: "herdr:codex", value } }] };
+  };
+  const turns = (...ends: string[]) => ({ history: "h1", turns: ends.flatMap((end): ConversationTurn[] => [{ role: "user", ts: null, parts: [] }, { role: "assistant", ts: null, end_ts: end, parts: [{ kind: "text", text: "done", phase: "final_answer" }] }]) });
+  const reads: { paneId: string; resolve: (page: { turns: ConversationTurn[]; history: string } | null) => void }[] = [];
+  let readStarted: (() => void) | null = null;
+  const nextRead = async () => {
+    if (reads.length === 0) await within(new Promise<void>((resolve) => { readStarted = resolve; }));
+    return reads.shift()!;
+  };
+  const roster = (check: (replied: number | undefined) => boolean): Promise<void> => within(new Promise<void>((resolve) => {
+    const stop = manager.subscribe((event) => {
+      if (event.type !== "machines" || !check(event.machines[0]?.snapshot?.panes[0]?.replied_at)) return;
+      queueMicrotask(stop);
+      resolve();
+    });
+  }));
+  const replied = () => manager.list()[0]?.snapshot?.panes[0]?.replied_at;
+
+  // a conversation open before the reads began: its last answer starts the order
+  local.set(showing("idle", "s1"));
+  await manager.refreshLocal();
+  manager.readAnswers((paneId) => new Promise((resolve) => { reads.push({ paneId, resolve }); readStarted?.(); }));
+  const start = await nextRead();
+  expect(start.paneId).toBe("fixture:p1");
+  const shown = roster((time) => time === Date.parse("2026-12-16T18:29:40Z"));
+  start.resolve(turns("2026-12-16T18:20:00Z", "2026-12-16T18:29:40Z"));
+  await shown;
+
+  // a prompt sent is read, the answer under way left out: the time stands
+  local.set(showing("working", "s1"));
+  await manager.refreshLocal();
+  const sent = await nextRead();
+  sent.resolve({ history: "h1", turns: [...turns("2026-12-16T18:29:40Z").turns, { role: "user", ts: null, parts: [] }, { role: "assistant", ts: null, end_ts: "2026-12-16T18:35:00Z", parts: [] }] });
+  await manager.refreshLocal();
+  expect(replied()).toBe(Date.parse("2026-12-16T18:29:40Z"));
+
+  // the turn ends in a status frame; the conversation does not show it yet, and is read once more
+  // herdr's roster says the same as the frame, so the periodic read agrees with it
+  local.set(showing("idle", "s1"));
+  manager.localMessage({ type: "pane-status", pane_id: "fixture:p1", agent_status: "idle" });
+  const end = await nextRead();
+  end.resolve(turns("2026-12-16T18:29:40Z"));
+  const again = await nextRead();
+  const answered = roster((time) => time === Date.parse("2026-12-16T18:39:43Z"));
+  again.resolve(turns("2026-12-16T18:29:40Z", "2026-12-16T18:39:43Z"));
+  await answered;
+
+  // /resume of another thread while a read of the one before is out: that read lands on nothing
+  local.set(showing("working", "s1"));
+  await manager.refreshLocal();
+  (await nextRead()).resolve(turns("2026-12-16T18:39:43Z"));
+  // herdr's roster says the same as the frame, so the periodic read agrees with it
+  local.set(showing("idle", "s1"));
+  manager.localMessage({ type: "pane-status", pane_id: "fixture:p1", agent_status: "idle" });
+  const late = await nextRead();
+  local.set(showing("idle", "s2"));
+  await manager.refreshLocal();
+  expect(replied()).toBeUndefined();
+  late.resolve(turns("2026-12-16T18:50:00Z"));
+  const resumed = await nextRead();
+  expect(replied()).toBeUndefined();
+  const fresh = roster((time) => time === Date.parse("2026-12-16T17:00:00Z"));
+  resumed.resolve(turns("2026-12-16T17:00:00Z"));
+  await fresh;
+});
+
+it("local 25: drops a delayed read again once the next turn starts, a pane without a session included", async () => {
+  const { manager, local, stopRecording } = await fixture({ answerRetryMs: 0 });
+  stopRecording();
+  // a pane herdr names no session for, its agent marking no final answer: a turn resting on words is its answer
+  const resting = (status: string): SessionSnapshot => snapshot(status);
+  const prompt: ConversationTurn = { role: "user", ts: null, parts: [{ kind: "text", text: "ask" }] };
+  const reply = (end: string): ConversationTurn => ({ role: "assistant", ts: null, end_ts: end, parts: [{ kind: "text", text: "words" }] });
+  const page = (...turns: ConversationTurn[]) => ({ history: "h1", turns });
+  const reads: { resolve: (page: { turns: ConversationTurn[]; history: string } | null) => void }[] = [];
+  let readStarted: (() => void) | null = null;
+  const nextRead = async () => {
+    if (reads.length === 0) await within(new Promise<void>((resolve) => { readStarted = resolve; }));
+    return reads.shift()!;
+  };
+  const replied = () => manager.list()[0]?.snapshot?.panes[0]?.replied_at;
+  local.set(resting("idle"));
+  await manager.refreshLocal();
+  manager.readAnswers(() => new Promise((resolve) => { reads.push({ resolve }); readStarted?.(); }));
+  (await nextRead()).resolve(page(prompt, reply("2026-12-16T18:00:00Z")));
+  local.set(resting("working"));
+  await manager.refreshLocal();
+  (await nextRead()).resolve(page(prompt, reply("2026-12-16T18:00:00Z"), prompt));
+  await manager.refreshLocal();
+  expect(replied()).toBe(Date.parse("2026-12-16T18:00:00Z"));
+
+  // the turn ends before the conversation shows it: it is read once more
+  local.set(resting("idle"));
+  manager.localMessage({ type: "pane-status", pane_id: "fixture:p1", agent_status: "idle" });
+  (await nextRead()).resolve(page(prompt, reply("2026-12-16T18:00:00Z"), prompt));
+  const again = await nextRead();
+  // the next prompt starts a turn before that read lands: its words so far are no answer
+  local.set(resting("working"));
+  manager.localMessage({ type: "pane-status", pane_id: "fixture:p1", agent_status: "working" });
+  again.resolve(page(prompt, reply("2026-12-16T18:00:00Z"), prompt, reply("2026-12-16T18:10:00Z"), prompt, reply("2026-12-16T18:20:00Z")));
+  (await nextRead()).resolve(page(prompt, reply("2026-12-16T18:00:00Z"), prompt, reply("2026-12-16T18:10:00Z"), prompt, reply("2026-12-16T18:20:00Z")));
+  await manager.refreshLocal();
+  // the answer the working read finds is the last one finished, never the newest turn's words
+  expect(replied()).toBe(Date.parse("2026-12-16T18:10:00Z"));
+});
+
+it("local 25: reads further back once where the newest prompts hold no finished answer, and only then", async () => {
+  const { manager, local, stopRecording } = await fixture();
+  stopRecording();
+  const prompt: ConversationTurn = { role: "user", ts: null, parts: [{ kind: "text", text: "ask" }] };
+  const answer: ConversationTurn = { role: "assistant", ts: null, end_ts: "2026-12-16T18:56:31Z", parts: [{ kind: "text", text: "done", phase: "final_answer" }] };
+  // the newest prompts: tools, a compaction and tools again (t13), no final answer among them
+  const working: ConversationTurn[] = [prompt, { role: "assistant", ts: null, end_ts: "2026-12-16T19:04:38Z", parts: [{ kind: "tool", name: "bash", summary: "", input: "", output: "" }] },
+    { role: "user", ts: null, parts: [{ kind: "compact", text: "summary" }] }, { role: "assistant", ts: null, end_ts: "2026-12-16T19:13:16Z", parts: [{ kind: "thinking", text: "" }] }];
+  const asked: number[] = [];
+  local.set(snapshot("working"));
+  await manager.refreshLocal();
+  const shown = within(new Promise<void>((resolve) => {
+    const stop = manager.subscribe((event) => {
+      if (event.type !== "machines" || event.machines[0]?.snapshot?.panes[0]?.replied_at !== Date.parse("2026-12-16T18:56:31Z")) return;
+      queueMicrotask(stop);
+      resolve();
+    });
+  }));
+  manager.readAnswers(async (_paneId, prompts) => { asked.push(prompts); return { history: "h1", turns: prompts > 2 ? [prompt, answer, ...working] : working }; });
+  await shown;
+  expect(asked).toEqual([2, 20]);
+});
+
+it("local 25: reads further back where an OmO's newest prompts hold only unmarked words, and dates its final answer", async () => {
+  const { manager, local, stopRecording } = await fixture();
+  stopRecording();
+  const prompt: ConversationTurn = { role: "user", ts: null, parts: [{ kind: "text", text: "ask" }] };
+  const words = (end: string): ConversationTurn => ({ role: "assistant", ts: null, end_ts: end, parts: [{ kind: "tool", name: "bash", summary: "", input: "", output: "" }, { kind: "text", text: "checking" }] });
+  const recent = [prompt, words("2026-12-16T19:04:38Z"), prompt, words("2026-12-16T19:13:16Z")];
+  const answer: ConversationTurn = { role: "assistant", ts: null, end_ts: "2026-12-16T18:56:31Z", parts: [{ kind: "text", text: "done", phase: "final_answer" }] };
+  const asked: number[] = [];
+  local.set(snapshot("idle"));
+  await manager.refreshLocal();
+  const shown = within(new Promise<void>((resolve) => {
+    const stop = manager.subscribe((event) => {
+      if (event.type !== "machines" || event.machines[0]?.snapshot?.panes[0]?.replied_at !== Date.parse("2026-12-16T18:56:31Z")) return;
+      queueMicrotask(stop);
+      resolve();
+    });
+  }));
+  manager.readAnswers(async (_paneId, prompts) => { asked.push(prompts); return { history: "h1", source: "omo-transcript", turns: prompts > 2 ? [prompt, answer, ...recent] : recent }; });
+  await shown;
+  expect(asked).toEqual([2, 20]);
+});
 
 it("dates accepted status changes before anyone asks for the roster", async () => {
   const { manager, local, stopRecording } = await fixture();

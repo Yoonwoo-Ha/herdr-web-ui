@@ -23,6 +23,7 @@ import { validateTarget } from "../access/machine-security.ts";
 import { writePrivateState } from "../../platform/private-state.ts";
 import { holdsDocument, readStateDocument, setAsideDamaged } from "../../platform/state-document.ts";
 import { AgentChanges } from "../../panes/agent-changes.ts";
+import { ANSWER_RETRY_MS, type AnswerReader, LastAnswers } from "./last-answers.ts";
 import { type RemoteHost } from "./remote-host.ts";
 import { discard, readCappedJson, REMOTE_LIMITS } from "../../platform/remote-json.ts";
 import { SshConnection } from "./ssh.ts";
@@ -102,6 +103,7 @@ export class MachineManager {
   private emitTimer?: ReturnType<typeof setTimeout> | undefined;
   private bootId?: string | undefined;
   private localFinishEpoch?: (() => string) | undefined;
+  private readonly lastAnswers: LastAnswers;
   private now: () => number;
   private sourceToken = 0;
   private sourceStarts = new Map<string, number>();
@@ -122,7 +124,7 @@ export class MachineManager {
   private readonly previewProfile: boolean;
 
   constructor(readonly stateDir: string, private push: PushService, private completions: CompletionTracker, private readLocal: () => Promise<SessionSnapshot> = () => this.completions.readSnapshot(sessionSnapshot, labelOmoPanes),
-    options: { restoreReplaced?: () => boolean; installer?: string; bootId?: string | undefined; localFinishEpoch?: () => string; now?: () => number; ownUpdate?: { pollMs?: number; startMs?: number; checkMs?: number; offerMs?: number }; moveOfferMs?: { idle: number; active: number }; previewProfile?: boolean; serverId?: (() => string | undefined) | undefined; sshCandidates?: SshCandidatesOptions | undefined } = {}) {
+    options: { restoreReplaced?: () => boolean; installer?: string; bootId?: string | undefined; localFinishEpoch?: () => string; answerRetryMs?: number; now?: () => number; ownUpdate?: { pollMs?: number; startMs?: number; checkMs?: number; offerMs?: number }; moveOfferMs?: { idle: number; active: number }; previewProfile?: boolean; serverId?: (() => string | undefined) | undefined; sshCandidates?: SshCandidatesOptions | undefined } = {}) {
     this.bootId = options.bootId;
     this.sshCandidateOptions = options.sshCandidates ?? {};
     this.serverId = options.serverId;
@@ -137,6 +139,10 @@ export class MachineManager {
     if (this.bootId) this.local.source_boot_id = this.bootId;
     this.profileState = new HerdrProfileState(stateDir);
     this.agentChanges = new AgentChanges(stateDir);
+    this.lastAnswers = new LastAnswers(this.agentChanges, options.answerRetryMs ?? ANSWER_RETRY_MS, {
+      stopped: () => this.stopped,
+      answered: () => { if (this.local.snapshot) { this.local.snapshot = this.agentChanges.snapshot(LOCAL_MACHINE, this.local.snapshot, false); this.emit(); } },
+    });
     this.statePath = join(stateDir, "machines.json");
     this.pins = new BridgePins(join(stateDir, "bridge-pins"));
     this.addressStatePath = join(stateDir, "address-pcs.json");
@@ -430,6 +436,7 @@ export class MachineManager {
       this.local.snapshot = snapshotAfterStatus(this.local.snapshot, message);
       this.localFinishes.hold(message.finish_epoch, this.bootId);
     }
+    if (message.type === "pane-status") queueMicrotask(() => this.lastAnswers.ask(this.local.snapshot?.panes));
     this.emit({ type: "machine-message", machine_id: LOCAL_MACHINE, message });
     if (message.type === "session-changed" || message.type === "pane-exited") void this.refreshLocal();
   }
@@ -453,6 +460,13 @@ export class MachineManager {
     if (news && refresh) void this.refreshLocal();
     return news;
   }
+  /**
+   * local patch 25: reads this PC's conversations for the time of their last answer (the Last reply order). Only this
+   * PC's: another PC's agents keep the time their status settled.
+   */
+  readAnswers(reader: AnswerReader): void {
+    this.lastAnswers.start(reader, this.local.snapshot?.panes);
+  }
   async refreshLocal(): Promise<void> {
     if (this.stopped) return;
     if (this.localBusy) { this.localRefreshQueued = true; return; }
@@ -471,6 +485,7 @@ export class MachineManager {
           if (!olderOrderRead(this.local.snapshot, snapshot) && !this.localFinishes.stale(snapshot.finish_epoch)) {
             this.local.snapshot = this.agentChanges.snapshot(LOCAL_MACHINE, snapshot, true);
             this.localFinishes.settle(snapshot);
+            this.lastAnswers.ask(this.local.snapshot.panes);
           }
           this.local.state = "connected"; this.local.error = null;
           this.localRefreshedAt = this.now();

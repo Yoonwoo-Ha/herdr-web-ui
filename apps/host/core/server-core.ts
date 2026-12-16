@@ -35,6 +35,7 @@ import { DelegationBook } from "./delegations.ts";
 import { NativeTasks } from "./native-tasks.ts";
 import { MachineJobs } from "./machine-jobs.ts";
 import { sendDelegatedTask } from "./delegation-send.ts";
+import { ConversationUnavailable } from "../agents/common/conversation-shared.ts";
 
 type CoreOptions = Parameters<typeof createTerminalRegistry>[0]["options"] & ConstructorParameters<typeof AgentController>[0] & Parameters<typeof createStatusHub>[0]["options"] & {
     herdrIdentity?: () => string | null;
@@ -134,6 +135,9 @@ export function createCore({ options, shellAgents, devices, preferences, usage, 
   // the hub's one herdr lifetime: a pane ID the herdr before used names no pane of the next one
   sessions.lifetime.onReplace(() => { watchedOpenCode = new OpenCodePromptState(); watchedOmp = new Map(); promptWatch.replaced(); delegations.runtimeReplaced(); });
   const { push, alertWebhook, currentHerdrLifetime, countVisit, machines, broadcastAll, logPushError, collector, hookTurn, contextChanged } = status;
+  // local patch 25: the Last reply order reads a page of each conversation's newest prompts, a pane without one none
+  machines?.readAnswers((paneId, prompts) => agents.conversation(paneId, { prompts })
+    .then((conversation) => ({ turns: conversation.turns, history: conversation.history_id, source: conversation.source }), (error: unknown) => { if (error instanceof ConversationUnavailable) return null; throw error; }));
   function batchUntilReadStarts(read: () => Promise<SessionSnapshot>) {
     let queued: Promise<SessionSnapshot> | undefined;
     return () => queued ??= setImmediate().then(() => {

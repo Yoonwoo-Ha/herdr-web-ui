@@ -1129,6 +1129,43 @@ describe("AgentSidebar fold memory", () => {
   const restingLabel = () => label(one(".agent-background-label.agent-resting-label span"));
   const focusableSection = () => { const section = one("section"); section.tabIndex = -1; return section; };
 
+  it("local 25: holds the Last reply order while the pointer or the focus is in the list, and moves a newer answer up once they leave", async () => {
+    stored.set("ovis:settings", JSON.stringify({ agentOrder: "reply", sidebarRows: "two" }));
+    const answered = (times: Record<string, number>) => roster().map((machine) => ({
+      ...machine,
+      snapshot: machine.snapshot === null ? null : {
+        ...machine.snapshot,
+        panes: machine.snapshot.panes.map((pane) => times[pane.pane_id] === undefined ? pane : { ...pane, replied_at: times[pane.pane_id] }),
+      },
+    }));
+    const renderList = (machines: Machine[]) => <SettingsProvider>
+      <SidebarFilterProvider value={{ filter: inactive, reportBranches: () => {} }}>
+        <AgentSidebar machines={machines} selectedMachineId="local" selectedPaneId={null} stateWord={(machine) => machine.state} onSelect={() => {}} />
+      </SidebarFilterProvider>
+    </SettingsProvider>;
+    const order = () => all("li[data-pane]").map((node) => node.dataset.pane ?? "");
+    const above = (first: string, second: string) => order().indexOf(first) < order().indexOf(second);
+    const section = () => { const section = one("section"); section.tabIndex = -1; return section; };
+    await page.render(renderList(answered({ "w1C:p1": 1_000, "w1E:p1": 2_000 })));
+    expect(above("w1E:p1", "w1C:p1")).toBe(true);
+
+    // the pointer in the list: a newer answer waits in place
+    await act(async () => { pointer(section(), "pointerover"); });
+    const held = order();
+    await page.render(renderList(answered({ "w1C:p1": 3_000, "w1E:p1": 2_000 })));
+    expect(order()).toEqual(held);
+    await act(async () => { pointer(section(), "pointerout"); });
+    expect(above("w1C:p1", "w1E:p1")).toBe(true);
+
+    // the keyboard's focus in the list holds it the same, and leaving lets it go
+    await act(async () => { section().focus(); });
+    const focused = order();
+    await page.render(renderList(answered({ "w1C:p1": 3_000, "w1E:p1": 4_000 })));
+    expect(order()).toEqual(focused);
+    await act(async () => { section().blur(); });
+    expect(above("w1E:p1", "w1C:p1")).toBe(true);
+  });
+
   it("a resting row that starts to wait while the pointer or focus is in the list shows through the closed resting line in its place, and moves up once they leave (#3439)", async () => {
     stored.set("ovis:settings", JSON.stringify({ agentOrder: "waiting" }));
     await renderRoster(roster(), paneId);
