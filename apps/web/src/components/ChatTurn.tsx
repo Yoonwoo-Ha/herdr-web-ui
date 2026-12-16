@@ -189,7 +189,7 @@ function UserMessage({ text, skills = null, images = null }: { text: string; ski
     if (node && view && node.getBoundingClientRect().top < view.getBoundingClientRect().top) node.scrollIntoView({ block: "start" });
   }, [open]);
   return <div ref={card} className={`${CHAT_BUBBLE_CLS}${capped ? " is-capped" : ""}${clipped ? " is-folded" : ""}`}>
-    <div ref={body} className={`chat-bubble-body${capped ? ` ${CHAT_BUBBLE_BODY_CAPPED_CLS}` : ""}${clipped ? ` ${CHAT_BUBBLE_BODY_FOLDED_CLS}` : ""}`}><InlineImagesContext.Provider value={images}><Markdown skills={skills}>{text}</Markdown></InlineImagesContext.Provider></div>
+    <div ref={body} className={`chat-bubble-body${capped ? ` ${CHAT_BUBBLE_BODY_CAPPED_CLS}` : ""}${clipped ? ` ${CHAT_BUBBLE_BODY_FOLDED_CLS}` : ""}`}><InlineImagesContext.Provider value={images}><Markdown skills={skills} copyQuotes>{text}</Markdown></InlineImagesContext.Provider></div>
     {(open || clipped) && <div className="chat-bubble-foot flex justify-end mt-[var(--space-1)]">
       <button type="button" className="chat-bubble-fold min-h-[var(--chip-h)] mr-[calc(-1*var(--space-1))] px-[var(--space-1)] border-0 rounded-sm bg-transparent text-text-dim text-xs cursor-pointer hover:bg-hover hover:text-text-strong [@media(pointer:coarse)]:min-h-[var(--touch-target)] [@media(pointer:coarse)]:touch-manipulation" aria-expanded={open} onClick={toggle}>{open ? t("Show less") : t("Show full message")}</button>
     </div>}
@@ -768,9 +768,9 @@ export const Turn = memo(function Turn({ paneId, agent = null, turn, rowKey, liv
     <SkillActivityList parts={turn.parts} />
     {goal !== null && <GoalActivity goal={goal} />}
     {segments.map((segment) => segment.kind === "work" ? block(segment)
-      : segment.kind === "commentary" ? segment.parts.map(part => <Markdown key={`update:${work.at.get(part)}`}>{part.text}</Markdown>)
+      : segment.kind === "commentary" ? segment.parts.map(part => <Markdown copyQuotes key={`update:${work.at.get(part)}`}>{part.text}</Markdown>)
       : answerItems(segment.parts, requestDetails).map((item) => item.kind === "text"
-        ? <Markdown key={`answer:${work.at.get(item.part)}`} skills={skills} visualizations streaming={item.part === streaming} seen={seen.current}>{item.part.text}</Markdown>
+        ? <Markdown key={`answer:${work.at.get(item.part)}`} skills={skills} visualizations streaming={item.part === streaming} seen={seen.current} copyQuotes>{item.part.text}</Markdown>
         : <FailedRequests key={`failed:${work.at.get(item.parts[0]!)}`} at={work.at.get(item.parts[0]!)!} parts={item.parts} followed={work.at.get(item.parts.at(-1)!)! < turn.parts.length - 1} live={live} />))}
     {(afterUpdate || (head === undefined && live && answer.length === 0)) && block(null)}
     {hasTools && <TurnFilesSummary parts={turn.parts} />}

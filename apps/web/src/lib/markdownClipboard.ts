@@ -26,7 +26,7 @@ const DOLLAR_BODY = /^(?:[^\s$\\`]|[^\s$`][^\n\r\u2028\u2029$`]*[^\s$\\`])$/;
 
 const OMIT = new Set(["BUTTON", "INPUT", "TEXTAREA", "SELECT", "SCRIPT", "STYLE", "TEMPLATE", "SVG", "IFRAME", "OBJECT", "EMBED", "LINK", "META"]);
 const HTML_TAGS = new Set(["P", "BR", "HR", "PRE", "CODE", "STRONG", "B", "EM", "I", "DEL", "S", "A", "UL", "OL", "LI", "BLOCKQUOTE", "TABLE", "THEAD", "TBODY", "TR", "TH", "TD", "H1", "H2", "H3", "H4", "H5", "H6"]);
-const OMIT_CLASSES = new Set(["markdown-code-header", "markdown-code-error", "markdown-table-bar", "chat-agent-head", "hl-note", "chat-turn-meta", "chat-meta", "sr-only"]);
+const OMIT_CLASSES = new Set(["markdown-code-header", "markdown-code-error", "markdown-table-bar", "markdown-quote-bar", "chat-agent-head", "hl-note", "chat-turn-meta", "chat-meta", "sr-only"]);
 const DOUBLE_BREAK_TAGS = new Set(["P", "PRE", "BLOCKQUOTE", "H1", "H2", "H3", "H4", "H5", "H6"]);
 const SINGLE_BREAK_TAGS = new Set(["DIV", "LI", "TR", "UL", "OL", "TABLE", "THEAD", "TBODY", "HR", "SECTION", "ARTICLE", "DETAILS", "SUMMARY"]);
 const MATH_SELECTOR = ".markdown-math, .markdown-math-display";
@@ -254,11 +254,53 @@ function elementAttrs(element: Element): Record<string, string> {
   return Object.fromEntries([...element.attributes].map((entry) => [entry.name, entry.value]));
 }
 
-function fromDom(node: Node): ClipboardNode {
-  if (!isElement(node)) return { tag: "", text: isText(node) ? node.textContent ?? "" : "", children: [...node.childNodes].map(fromDom) };
+/** The whole path or URL a shortened label stands for (`data-raw-path`), where the label shows it shortened as its one text; else null. */
+function rawPathOf(element: Element): string | null {
+  const raw = (element as HTMLElement).dataset?.["rawPath"];
+  const only = element.childNodes.length === 1 ? element.firstChild : null;
+  return raw !== undefined && raw !== "" && isText(only) && only.data !== raw ? raw : null;
+}
+
+/**
+ * `node` as copied. local patch 24: with `whole` (a quote's own copy), math is its source as a selection copies it, a
+ * code block is its code whole with its fence language, also where the chat folds it (CodeBlock `data-full-code`), a
+ * shortened link or path label its whole URL or path, as a selection taking it whole copies it (rawPathOf), and in a
+ * table cell (`cell`) a line break is the `<br>` it was written with and a `<br>` read as written stays so (`\<br>`), as
+ * the table's own Markdown copy has them; code and math keep their text.
+ */
+function fromDom(node: Node, whole?: CopyMemo, cell = false): ClipboardNode {
+  if (!isElement(node)) {
+    const text = isText(node) ? node.textContent ?? "" : "";
+    return { tag: "", text: cell ? text.replace(/(\\?)(<br\s*\/?>)/gi, (whole, escaped: string, tag: string) => (escaped ? whole : `\\${tag}`)).replace(/\r\n?|\n/g, "<br>") : text, children: [] };
+  }
+  if (whole !== undefined) {
+    if (cell && node.tagName === "BR") return { tag: "", text: "<br>" };
+    const raw = rawPathOf(node);
+    if (raw !== null) return { tag: node.tagName, attrs: elementAttrs(node), children: [{ tag: "", text: raw }] };
+    const math = mathInfo(node, whole);
+    if (math !== null) {
+      const source: ClipboardNode = { tag: "", text: formatCopiedMath(math.tex, math.display), math: math.display ? "block" : "inline" };
+      // a display formula stands as a block of its own, the blocks after it apart
+      return math.display ? { tag: "DIV", children: [source] } : source;
+    }
+    if (node.classList.contains("markdown-code")) {
+      const code = node.getAttribute("data-full-code") ?? node.querySelector("pre")?.textContent ?? "";
+      return { tag: "PRE", attrs: { "data-language": node.getAttribute("data-language") ?? "" }, children: [{ tag: "", text: code }] };
+    }
+  }
   const attrs = elementAttrs(node);
   if (node.tagName === "PRE") attrs["data-language"] = node.closest("[data-language]")?.getAttribute("data-language") ?? "";
-  return { tag: node.tagName, attrs, children: [...node.childNodes].map(fromDom) };
+  const inCell = whole !== undefined && (node.tagName === "TD" || node.tagName === "TH" || (cell && node.tagName !== "CODE"));
+  return { tag: node.tagName, attrs, children: [...node.childNodes].map((child) => fromDom(child, whole, inCell)) };
+}
+
+/**
+ * local patch 24: what a chat quote says, as Markdown, its own `>` left out: each block as a Markdown selection copies
+ * it (a quote inside keeps its `>`, `>` in text or code stays), a lone code block still fenced with its language.
+ */
+export function quoteMarkdown(quote: Element): string {
+  const whole = copyMemo();
+  return [...quote.childNodes].map((node) => markdown(fromDom(node, whole))).join("").trim();
 }
 
 function withRawToolPaths<T>(selection: Selection, scope: ParentNode, cache: CopyMemo, read: (grew: boolean) => T): T {
@@ -424,9 +466,9 @@ function extractNode(node: Node, range: Range, cache: CopyMemo): ClipboardNode |
   if (node.tagName === "IMG") return isLeafVisible(node, cache) && isSelectable(node, cache) ? candidate : null;
   if (node.tagName === "HR") return candidate;
 
-  const rawPath = (node as HTMLElement).dataset?.["rawPath"];
-  const onlyChild = node.childNodes.length === 1 ? node.firstChild : null;
-  if (rawPath !== undefined && rawPath !== "" && isText(onlyChild) && onlyChild.data !== rawPath
+  const rawPath = rawPathOf(node);
+  const onlyChild = node.firstChild;
+  if (rawPath !== null && isText(onlyChild)
     && isLeafVisible(node, cache) && isSelectable(node, cache)
     && range.comparePoint(onlyChild, 0) === 0 && range.comparePoint(onlyChild, onlyChild.length) === 0) {
     return { tag: node.tagName, attrs, children: [{ tag: "", text: rawPath }] };
@@ -584,7 +626,7 @@ function selectionPayload(selection: Selection, asShown: boolean): ClipboardPayl
         wrapped = parent;
       }
     }
-    const rangeNodes = [...wrapped.childNodes].map(fromDom);
+    const rangeNodes = [...wrapped.childNodes].map((node) => fromDom(node));
     nodes.push(...rangeNodes);
     if (texts) {
       const converted = markdownText(rangeNodes);

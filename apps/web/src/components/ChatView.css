@@ -454,6 +454,19 @@ ol.markdown-list {
   color: var(--text-dim);
 }
 
+/* local patch 24: a chat quote's Markdown copy button (CopyableQuote) at its lower right, in a gutter its last block
+   keeps free beside it: the button covers no words, and showing it moves nothing. A margin narrows a block of its own
+   width (a paragraph, a display formula, whose max-w-full outranks a max-width here); the max-width a full-width one (a
+   code block, a table with its own copy bar), which with the margin fills its line exactly */
+.markdown blockquote.is-copyable {
+  --quote-copy-w: calc(var(--space-2) * 2 + var(--fs-xs) + var(--space-1) + var(--fs-2xs) * 3.6 + 2 * var(--hairline));
+  position: relative;
+}
+.markdown blockquote.is-copyable > :last-child {
+  max-width: calc(100% - var(--quote-copy-w) - var(--space-2));
+  margin-right: calc(var(--quote-copy-w) + var(--space-2));
+}
+
 .markdown :not(pre) > code {
   padding: var(--space-half) var(--space-1-5);
   border-radius: var(--radius-sm);

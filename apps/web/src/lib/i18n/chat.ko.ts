@@ -299,6 +299,7 @@ export const CHAT_KO: Record<string, string> = {
   "Disable line wrap": "줄 바꿈 끄기",
   "Copy table as Markdown": "표를 Markdown으로 복사",
   "Copy table as CSV": "표를 CSV로 복사",
+  "Copy quote as Markdown": "인용을 Markdown으로 복사",
   "Note|markdown alert": "참고",
   "Tip": "팁",
   "Important": "중요",

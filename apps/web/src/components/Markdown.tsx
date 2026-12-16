@@ -34,6 +34,7 @@ import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { useDarkTheme, useThemeKey } from "../lib/documentTheme.ts";
 import { svgFigurePalette, svgFigureUrl } from "../lib/svgFigure.ts";
 import { copyText } from "../lib/clipboard.ts";
+import { quoteMarkdown } from "../lib/markdownClipboard.ts";
 import { lazyChunk } from "../lib/lazyChunk.ts";
 import type { SkillMatcher } from "../lib/skillMentions.ts";
 import type { ImageMention, ImageTokens } from "../lib/chatImages.ts";
@@ -468,6 +469,7 @@ function CodeBlock({ language, value, state }: { language: string; value: string
   const block = useRef<HTMLDivElement>(null);
   const fold = useMemo(() => foldCode(value), [value]);
   const folded = fold !== null && !expanded;
+  const inCopyableQuote = useContext(InCopyableQuoteContext);
   const tail = useFindableTail<HTMLSpanElement>(folded, setExpanded);
   // a user message's image named here is its chip, and the block plain text around it (InlineImages)
   const images = useContext(InlineImagesContext);
@@ -496,7 +498,7 @@ function CodeBlock({ language, value, state }: { language: string; value: string
   // a picture an agent drew in a plain block keeps the terminal's grid it was drawn on (lib/diagramGrid.ts)
   const diagram = (plain || grammar === null) && isDiagram(shown);
   return (
-    <div className={`markdown-code${wrapped ? " is-wrapped [&_.hl-code]:whitespace-pre-wrap [&_.hl-code]:wrap-anywhere [&_.hl-code_code]:whitespace-pre-wrap [&_.hl-code_code]:wrap-anywhere" : ""} w-full mb-[var(--space-3)] overflow-hidden border-[length:var(--hairline)] border-solid border-border-hairline-active rounded-xl bg-[color-mix(in_srgb,var(--bg-panel)_60%,var(--bg))] bg-clip-padding shadow-[var(--surface-highlight)] [.chat-bubble_&]:bg-panel text-text [&_.hl-note]:select-none [&_.hl-code]:px-[var(--space-4)] [&_.hl-code]:py-[var(--space-3)] [&_.hl-code]:text-sm ${diagram ? DIAGRAM_CODE_CLS : "[&_.hl-code]:leading-[var(--lh-code)] [.chat-compact-text_&_.hl-code]:leading-[var(--lh-base)]"} [.chat-compact-text_&_.hl-code]:text-xs`} data-language={language} ref={block} data-state={state}>
+    <div className={`markdown-code${wrapped ? " is-wrapped [&_.hl-code]:whitespace-pre-wrap [&_.hl-code]:wrap-anywhere [&_.hl-code_code]:whitespace-pre-wrap [&_.hl-code_code]:wrap-anywhere" : ""} w-full mb-[var(--space-3)] overflow-hidden border-[length:var(--hairline)] border-solid border-border-hairline-active rounded-xl bg-[color-mix(in_srgb,var(--bg-panel)_60%,var(--bg))] bg-clip-padding shadow-[var(--surface-highlight)] [.chat-bubble_&]:bg-panel text-text [&_.hl-note]:select-none [&_.hl-code]:px-[var(--space-4)] [&_.hl-code]:py-[var(--space-3)] [&_.hl-code]:text-sm ${diagram ? DIAGRAM_CODE_CLS : "[&_.hl-code]:leading-[var(--lh-code)] [.chat-compact-text_&_.hl-code]:leading-[var(--lh-base)]"} [.chat-compact-text_&_.hl-code]:text-xs`} data-language={language} ref={block} data-full-code={folded && inCopyableQuote ? typed(value) : undefined} data-state={state}>
       <div className="markdown-code-header min-h-[calc(var(--control-h)-var(--space-1))] py-[var(--space-1)] pr-[var(--space-2)] pl-[var(--space-3)] flex items-center justify-between gap-[var(--space-2)] border-b-[length:var(--hairline)] border-b-border-hairline bg-[color-mix(in_srgb,var(--bg-elevated)_60%,var(--bg-panel))] text-text-dim font-mono text-meta select-none motion-reduce:transition-none">
         <span className="markdown-code-meta inline-flex items-center gap-[var(--space-2)] min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">
           <span>{fenceTitle ?? fenceLang}</span>
@@ -534,6 +536,9 @@ function CodeBlock({ language, value, state }: { language: string; value: string
  */
 const TableCellBreaksContext = createContext(false);
 
+/** A table's copy buttons, and local patch 24's quote copy */
+const COPY_BUTTON_LOOK = "icon-button w-auto h-[var(--pointer-target)] min-w-[var(--pointer-target)] px-[var(--space-2)] gap-[var(--space-1)] border-0 bg-transparent rounded-sm font-ui text-meta font-medium [&_svg]:w-[var(--icon-size-xs)] [&_svg]:h-[var(--icon-size-xs)] [@media(pointer:coarse)]:min-h-[var(--touch-target)] [@media(pointer:coarse)]:min-w-[var(--touch-target)] [@media(pointer:coarse)]:touch-manipulation";
+
 function TableBlock({ block }: { block: Extract<MarkdownBlock, { type: "table" }> }) {
   const t = useT();
   const [copied, setCopied] = useState<"md" | "csv" | null>(null);
@@ -548,7 +553,7 @@ function TableBlock({ block }: { block: Extract<MarkdownBlock, { type: "table" }
     setCopied(format);
     window.setTimeout(() => setCopied((current) => current === format ? null : current), 1500);
   };
-  const copyBtnBase = "icon-button markdown-table-copy w-auto h-[var(--pointer-target)] min-w-[var(--pointer-target)] px-[var(--space-2)] gap-[var(--space-1)] border-0 bg-transparent rounded-sm font-ui text-meta font-medium [&_svg]:w-[var(--icon-size-xs)] [&_svg]:h-[var(--icon-size-xs)] [@media(pointer:coarse)]:min-h-[var(--touch-target)] [@media(pointer:coarse)]:min-w-[var(--touch-target)] [@media(pointer:coarse)]:touch-manipulation";
+  const copyBtnBase = `markdown-table-copy ${COPY_BUTTON_LOOK}`;
   return (
     <div className="markdown-table-card group/table w-full mb-[var(--space-3)]">
       <div className="markdown-table-wrap w-full mb-0 [.markdown-list_&]:my-[var(--space-1)] overflow-x-auto overflow-y-hidden rounded-lg border [border-width:var(--hairline)] border-border-hairline bg-surface-frame-panel bg-clip-padding [&_thead_th]:bg-surface-well [&_tbody_tr:last-child_td]:border-b-0">
@@ -641,10 +646,16 @@ const ALERT_TITLE_TONES: Record<MarkdownAlertKind, string> = {
   caution: "text-status-blocked",
 };
 
+/** local patch 24: whether a quote here offers its Markdown copy (a chat's own messages, `Markdown` copyQuotes); a quote inside one never does */
+const QuoteCopyContext = createContext(false);
+/** local patch 24: inside a quote that offers its Markdown copy, whose code blocks keep a folded block's whole code for it */
+const InCopyableQuoteContext = createContext(false);
+
 function BlockquoteBlock({ blocks }: { blocks: MarkdownBlock[] }) {
   const t = useT();
+  const copyable = useContext(QuoteCopyContext);
   const alert = useMemo(() => extractMarkdownAlert(blocks), [blocks]);
-  if (alert === null) return <blockquote><Blocks blocks={blocks} /></blockquote>;
+  if (alert === null) return copyable ? <CopyableQuote blocks={blocks} /> : <blockquote><Blocks blocks={blocks} /></blockquote>;
   const Icon = ALERT_ICONS[alert.kind];
   const label = alert.kind === "note" ? t("Note|markdown alert")
     : alert.kind === "tip" ? t("Tip")
@@ -656,6 +667,33 @@ function BlockquoteBlock({ blocks }: { blocks: MarkdownBlock[] }) {
       <p className={`markdown-alert-title flex items-center gap-[var(--space-1-5)] m-0 mb-[var(--space-1)] text-meta font-semibold [&_svg]:flex-none [&_svg]:w-[var(--icon-size-sm)] [&_svg]:h-[var(--icon-size-sm)] ${ALERT_TITLE_TONES[alert.kind]}`}><Icon aria-hidden="true" /><span>{label}</span></p>
       {alert.blocks.length > 0 && <Blocks blocks={alert.blocks} />}
     </div>
+  );
+}
+
+/**
+ * local patch 24: a chat quote with a button at its lower right that copies what it says as Markdown, its own `>` left
+ * out (quoteMarkdown), whatever Copy selection as shown says. The button stands in a gutter its last block keeps free
+ * (ChatView.css), so it covers no words, adds no row and moves nothing when it shows; its labels share one width.
+ */
+function CopyableQuote({ blocks }: { blocks: MarkdownBlock[] }) {
+  const t = useT();
+  const quote = useRef<HTMLQuoteElement>(null);
+  const [copied, setCopied] = useState(false);
+  const copy = async (): Promise<void> => {
+    if (quote.current === null || !(await copyText(quoteMarkdown(quote.current)))) return;
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1500);
+  };
+  return (
+    <blockquote ref={quote} className="is-copyable group/quote">
+      <div className="markdown-quote-bar absolute right-0 bottom-0 z-[1] select-none opacity-0 transition-opacity duration-[var(--dur-fast)] ease-out group-hover/quote:opacity-100 group-focus-within/quote:opacity-100 [@media(pointer:coarse)]:opacity-100">
+        <button type="button" className={`${COPY_BUTTON_LOOK} markdown-quote-copy w-[var(--quote-copy-w)] justify-center${copied ? " is-copied border-status-done text-status-done" : " border-border text-text-dim"}`} onClick={() => void copy()} aria-label={t("Copy quote as Markdown")} title={t("Copy quote as Markdown")}>
+          {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+          <span className="grid" aria-hidden="true"><span className="[grid-area:1/1]">{copied ? t("Copied") : "MD"}</span><span className="invisible [grid-area:1/1]">{copied ? "MD" : t("Copied")}</span></span>
+        </button>
+      </div>
+      <QuoteCopyContext.Provider value={false}><InCopyableQuoteContext.Provider value={true}><Blocks blocks={blocks} /></InCopyableQuoteContext.Provider></QuoteCopyContext.Provider>
+    </blockquote>
   );
 }
 
@@ -730,9 +768,11 @@ const SettledMarkdownBlock = memo(function SettledMarkdownBlock({
  * `seen`: the reader has already seen the text this mounts with (a chat opened mid-reply, a row the
  * list draws again), so those blocks stay still and only what streams in after them fades.
  */
-export const Markdown = memo(function Markdown({ children, className, html = false, skills = null, visualizations = false, streaming = false, seen = false }: {
+export const Markdown = memo(function Markdown({ children, className, html = false, skills = null, visualizations = false, streaming = false, seen = false, copyQuotes = false }: {
   children: string; className?: string; html?: boolean; skills?: SkillMatcher | null;
   visualizations?: boolean; streaming?: boolean; seen?: boolean;
+  /** local patch 24: each quote offers its Markdown copy (a chat's own messages) */
+  copyQuotes?: boolean;
 }) {
   const images = useContext(InlineImagesContext);
   const held = images !== null && images.text === children ? images : null;
@@ -768,6 +808,7 @@ export const Markdown = memo(function Markdown({ children, className, html = fal
   return (
     <SkillMatcherContext.Provider value={skills ?? around}>
       <TableCellBreaksContext.Provider value={true}>
+      <QuoteCopyContext.Provider value={copyQuotes}>
       <div className={wrapperClass} data-cell-breaks="" data-streaming={animateStreaming ? "true" : undefined}>
         {useIncremental ? (
           splitBlocks.map((blockSource, index) => (
@@ -783,6 +824,7 @@ export const Markdown = memo(function Markdown({ children, className, html = fal
           <Blocks blocks={blocks!} />
         )}
       </div>
+      </QuoteCopyContext.Provider>
       </TableCellBreaksContext.Provider>
     </SkillMatcherContext.Provider>
   );

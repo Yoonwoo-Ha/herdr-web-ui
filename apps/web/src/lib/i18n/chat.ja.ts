@@ -299,6 +299,7 @@ export const CHAT_JA: Record<string, string> = {
   "Disable line wrap": "行の折り返しをオフ",
   "Copy table as Markdown": "表を Markdown でコピー",
   "Copy table as CSV": "表を CSV でコピー",
+  "Copy quote as Markdown": "引用を Markdown でコピー",
   "Note|markdown alert": "注記",
   "Tip": "ヒント",
   "Important": "重要",

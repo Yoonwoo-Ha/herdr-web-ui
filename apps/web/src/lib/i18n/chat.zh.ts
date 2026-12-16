@@ -299,6 +299,7 @@ export const CHAT_ZH: Record<string, string> = {
   "Disable line wrap": "关闭自动换行",
   "Copy table as Markdown": "将表格复制为 Markdown",
   "Copy table as CSV": "将表格复制为 CSV",
+  "Copy quote as Markdown": "将引用复制为 Markdown",
   "Note|markdown alert": "说明",
   "Tip": "提示",
   "Important": "重要",

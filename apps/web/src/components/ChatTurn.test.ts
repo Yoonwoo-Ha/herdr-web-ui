@@ -209,6 +209,11 @@ describe("the folds Settings → Chat starts a turn with", () => {
   });
 
   const agents = ["codex", "claude", "copilot", "muse", "another-agent"];
+  it("offers quote copy in Codex updates between commands", () => {
+    const html = render([tool("ls"), commentary("> Next step"), tool("pwd")], { live: true }, "assistant", { agent: "codex" });
+    expect(html).toContain("markdown-quote-copy");
+  });
+
   it.each(agents)("shows %s updates between command groups during and after a turn", (agent) => {
     const parts = [commentary("Checking **inputs**."), tool("ls"), tool("pwd"), commentary("Testing next."), tool("bun test")];
     const running = render(parts, { live: true }, "assistant", { agent });
