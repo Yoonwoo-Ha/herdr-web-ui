@@ -577,3 +577,28 @@ describe("local: Codex's footer", () => {
     expect(codexFooterContextLeft("\u2022 Context 100% left\n$ ")).toBeNull();
   });
 });
+
+describe("local 15R: a session begun below an earlier one, under Codex's usage notices and /status cards", () => {
+  const conversation = ["› fix the build", "", "• Fixed: the import was missing.", ""];
+
+  it("tells a /new under a conversation with the notices, boxed or not, and with a /status card drawn in it", () => {
+    for (const bordered of [false, true]) {
+      expect(codexStartScreenUnusedBelowHeader(codexWarned({ above: conversation, bordered }))).toBeTrue();
+      expect(codexStartScreenUnusedBelowHeader(codexWarned({ above: conversation, bordered, yolo: true, width: 60, notice: "⚠ weekly limit: 14% left · /status" }))).toBeTrue();
+      expect(codexStartScreenUnusedBelowHeader(codexWarned({ above: conversation, bordered, said: CODEX_STATUS_CARD }))).toBeTrue();
+    }
+    expect(codexStartScreenUnusedBelowHeader(codexWarned({ above: conversation }))).toBeTrue();
+    expect(codexStartScreenUnused(codexWarned({ above: conversation }))).toBeFalse();
+  });
+
+  it("tells none for a /status card alone or under a conversation, a sent message, another warning or a resumed conversation", () => {
+    for (const header of [CODEX_STATUS_CARD, boxed(CODEX_STATUS_CARD)]) {
+      expect(codexStartScreenUnusedBelowHeader(codexWarned({ header }))).toBeFalse();
+      expect(codexStartScreenUnusedBelowHeader(codexWarned({ header, above: conversation, headsUp: null, notice: null }))).toBeFalse();
+      expect(codexStartScreenUnusedBelowHeader(codexWarned({ said: [...conversation, ...header] }))).toBeFalse();
+    }
+    expect(codexStartScreenUnusedBelowHeader(codexWarned({ above: conversation, said: ["› hello", ""] }))).toBeFalse();
+    expect(codexStartScreenUnusedBelowHeader(codexWarned({ above: conversation, said: ["⚠ MCP server docs failed to start: handshake timed out", ""] }))).toBeFalse();
+    expect(codexStartScreenUnusedBelowHeader(codexWarned({ said: conversation }))).toBeFalse();
+  });
+});
