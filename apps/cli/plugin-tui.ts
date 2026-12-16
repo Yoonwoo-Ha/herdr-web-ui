@@ -14,7 +14,6 @@ import { isAbsolute, join, resolve } from "node:path";
 import { isatty } from "node:tty";
 import { FFIType } from "bun:ffi";
 import { COMPILED, entryCommand, ROOT } from "../host/platform/entries.ts";
-import { adoptLegacyEnv } from "../host/platform/legacy-env.ts";
 import { coreLaunchEnv, withoutAskpass } from "../host/herdr-core/core-env.ts";
 import { coreSocket } from "../../packages/hc/core-socket.ts";
 import { type Held, undoHeld } from "../tui/host/guard.ts";
@@ -22,10 +21,10 @@ import { makeHold, readHold, SCREEN_HOLD } from "../tui/host/hold.ts";
 import { EXIT_FAILED, parseArgs, SCREEN_DESKTOP_IDENTITY, SCREEN_DESKTOP_RECORD, SCREEN_FOLDER, SCREEN_SERVER, targetEnv } from "../tui/start.ts";
 import { openLibc } from "../tui/host/libc.ts";
 import { loopbackOrigin } from "../../packages/protocol/loopback-origin.ts";
-import { appOrigin } from "./plugin-port.ts";
+import { commandServer } from "./plugin-port.ts";
 import { execWaiter } from "./plugin-tui-waiter.ts";
 import { discardTyped, macExecEnv } from "../../scripts/libc.ts";
-import { desktopCommandRecord, readPluginSettings } from "./plugin-settings.ts";
+import { readPluginSettings } from "./plugin-settings.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -317,21 +316,12 @@ async function launch(argv: readonly string[], parts: LaunchParts, mode: "bare" 
   }
   const home = parts.home ?? (parts.caller["HOME"] || accountHome());
   const screenEnv: Record<string, string> = { ...tuiEnv(chosen), [SCREEN_FOLDER]: parts.folder };
-  let origin: string | null;
-  if (parts.caller["OVIS_DESKTOP_COMMAND"] === "1") {
-    const record = desktopCommandRecord(parts.caller);
-    const listener = record ? await (await import("../../packages/protocol/desktop-command-listener.ts")).desktopCommandListener(record) : null;
-    screenEnv[SCREEN_DESKTOP_RECORD] = record ?? "";
-    if (listener !== null && String(listener.port) === parts.caller["PORT"]) {
-      screenEnv[SCREEN_DESKTOP_IDENTITY] = listener.identity;
-      origin = `http://127.0.0.1:${listener.port}`;
-    } else origin = null;
-  } else {
-    // the caller's old names as the server it started reads them; the settings are already under the new ones
-    const named: Record<string, string | undefined> = { ...parts.caller };
-    adoptLegacyEnv(named);
-    origin = loopbackOrigin(appOrigin({ ...named, ...parts.settings }, home));
+  const server = await commandServer(parts.caller, () => parts.settings, home);
+  if (server.desktop !== null) {
+    screenEnv[SCREEN_DESKTOP_RECORD] = server.desktop.record;
+    if (server.desktop.identity !== null) screenEnv[SCREEN_DESKTOP_IDENTITY] = server.desktop.identity;
   }
+  const origin = server.origin === null ? null : loopbackOrigin(server.origin);
   return runScreen([], { ...screenEnv, [SCREEN_SERVER]: origin ?? "" }, parts);
 }
 

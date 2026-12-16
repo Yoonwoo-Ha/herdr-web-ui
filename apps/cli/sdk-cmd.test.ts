@@ -9,7 +9,7 @@ import {
 } from "../../packages/sdk/index.ts";
 import { mcpHelp } from "./mcp-server.ts";
 import { parseCommand } from "./plugin-cli.ts";
-import { DEFAULT_OVIS_URL, resolveOvisConnection, runSdkCommand, sdkHelp } from "./sdk-cmd.ts";
+import { DEFAULT_OVIS_URL, resolveOvisConnection, runSdkCommand, sdkHelp, type SdkCommandDeps } from "./sdk-cmd.ts";
 
 const EXPECTED_PASSIVE_READ_ONLY_TOOLS = [
   "agents.harnesses",
@@ -33,18 +33,15 @@ interface CapturedRun {
 
 async function runCaptured(
   argv: readonly string[],
-  options: {
-    readonly env?: Readonly<Record<string, string | undefined>>;
-    readonly createClient?: (opts: OvisClientHttpOptions) => OvisClient;
-  } = {},
+  options: Pick<SdkCommandDeps, "env" | "createClient" | "ownHost"> = {},
 ): Promise<CapturedRun> {
   let stdout = "";
   let stderr = "";
   const code = await runSdkCommand(argv, {
+    ...options,
     env: options.env ?? {},
     stdout: (chunk) => { stdout += chunk; },
     stderr: (chunk) => { stderr += chunk; },
-    ...(options.createClient !== undefined ? { createClient: options.createClient } : {}),
   });
   return { code, stdout, stderr };
 }
@@ -168,6 +165,27 @@ describe("resolveOvisConnection", () => {
 });
 
 describe("ovis sdk CLI", () => {
+  it("asks the command's own Ovis only where neither --url nor OVIS_URL names a host", async () => {
+    const urls: string[] = [];
+    const snapshot = { snapshot: { protocol: 22, version: "1", workspaces: [], tabs: [], panes: [], agents: [], layouts: [] } };
+    const createClient = makeFakeFetchClient(() => Response.json(snapshot), undefined, (opts) => { urls.push(opts.url); });
+    let asked = 0;
+    // a settings file that cannot be read
+    const unreadable = async () => { asked += 1; throw new Error("EACCES: permission denied"); };
+    const named = [
+      await runCaptured(["call", "workspaces.list", "--url", "http://127.0.0.1:4190"], { createClient, ownHost: unreadable }),
+      await runCaptured(["call", "workspaces.list"], { env: { OVIS_URL: "http://127.0.0.1:4191" }, createClient, ownHost: unreadable }),
+    ];
+    expect(named.map((run) => run.code)).toEqual([0, 0]);
+    expect(asked).toBe(0);
+    const own = await runCaptured(["call", "workspaces.list"], { createClient, ownHost: async () => ({ origin: "http://127.0.0.1:4192", desktop: null }) });
+    expect(own.code, own.stderr).toBe(0);
+    expect(urls).toEqual(["http://127.0.0.1:4190", "http://127.0.0.1:4191", "http://127.0.0.1:4192"]);
+    const closed = await runCaptured(["call", "workspaces.list"], { createClient, ownHost: async () => ({ origin: null, desktop: { record: "", identity: null } }) });
+    expect(closed.code).toBe(1);
+    expect(JSON.parse(closed.stderr).error.code).toBe("host_not_running");
+  });
+
   it("prints help for top-level and subcommands", async () => {
     const root = await runCaptured(["--help"]);
     expect(root.code).toBe(0);

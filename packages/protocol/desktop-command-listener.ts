@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { processStart } from "./desktop-process.ts";
+import { processStart, processStartSync } from "./desktop-process.ts";
 
 export interface Saved {
   readonly port: number | null;
@@ -37,11 +37,26 @@ export function desktopListenerMatches(record: string, pid: number): boolean {
   try { return readFileSync(desktopListenerPath(record), "utf8") === String(pid); } catch { return false; }
 }
 
-/** A saved port isn't enough: the CLI can only use the live process that owns the desktop listener record. */
-export async function desktopCommandListener(path: string): Promise<{ readonly port: number; readonly identity: string } | null> {
+function savedListener(path: string) {
   const { port, server } = readSaved(path);
   if (port === null || !Number.isInteger(port) || port < 1 || port > 65535
     || server?.ready !== true || !Number.isSafeInteger(server.pid) || server.pid <= 0 || server.started === null) return null;
-  if (await processStart(server.pid) !== server.started || !desktopListenerMatches(path, server.pid)) return null;
-  return { port, identity: JSON.stringify([server.pid, server.started]) };
+  return {
+    pid: server.pid,
+    verify(started: string | null) {
+      if (started !== server.started || !desktopListenerMatches(path, server.pid)) return null;
+      return { port, identity: JSON.stringify([server.pid, started]) } as const;
+    },
+  };
+}
+
+/** A saved port isn't enough: the CLI can only use the live process that owns the desktop listener record. */
+export async function desktopCommandListener(path: string) {
+  const listener = savedListener(path);
+  return listener && listener.verify(await processStart(listener.pid));
+}
+
+export function desktopCommandListenerSync(path: string) {
+  const listener = savedListener(path);
+  return listener && listener.verify(processStartSync(listener.pid));
 }

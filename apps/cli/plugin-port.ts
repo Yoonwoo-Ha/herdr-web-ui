@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DEFAULT_PORT } from "../../packages/protocol/protocol.ts";
 import { defaultStateDir } from "../host/platform/update-state.ts";
+import { adoptLegacyEnv } from "../host/platform/legacy-env.ts";
+import { desktopCommandRecord } from "./plugin-settings.ts";
 
 /** Tried in order after the default: far apart, so one reserved range cannot hold them all. */
 export const FALLBACK_PORTS = [17317, 27317, 37317, 47317];
@@ -28,6 +30,25 @@ export function appOrigin(env: Readonly<Record<string, string | undefined>>, hom
   const config = env["XDG_CONFIG_HOME"] || join(home, ".config");
   const host = env["HOST"] ?? "127.0.0.1";
   return originOf(host === "::1" ? "[::1]" : host, settledPort({ ...env, XDG_CONFIG_HOME: config }));
+}
+
+/**
+ * The Ovis a command belongs to, found as `ovis status` finds it. The desktop app's own command (its launcher sets
+ * OVIS_DESKTOP_COMMAND and PORT from desktop.json) asks the app's live listener: `origin` is null while the app is closed
+ * or its server on that port is another one. Any other command reads the address its settings name (appOrigin), with the
+ * caller's old names as the server it started reads them. `desktop`: the desktop command's record and that listener's
+ * identity, for a caller that later asks whether it is still the same server.
+ */
+export async function commandServer(caller: Readonly<Record<string, string | undefined>>, settings: () => Readonly<Record<string, string | undefined>>, home: string): Promise<{ origin: string | null; desktop: { record: string; identity: string | null } | null }> {
+  if (caller["OVIS_DESKTOP_COMMAND"] === "1") {
+    const record = desktopCommandRecord(caller);
+    const listener = record ? await (await import("../../packages/protocol/desktop-command-listener.ts")).desktopCommandListener(record) : null;
+    const live = listener !== null && String(listener.port) === caller["PORT"] ? listener : null;
+    return { origin: live === null ? null : `http://127.0.0.1:${live.port}`, desktop: { record: record ?? "", identity: live?.identity ?? null } };
+  }
+  const named: Record<string, string | undefined> = { ...caller };
+  adoptLegacyEnv(named);
+  return { origin: appOrigin({ ...named, ...settings() }, home), desktop: null };
 }
 
 /** A port inside a range Windows reserves (Hyper-V, WSL2, Docker) fails although nothing listens on it. */

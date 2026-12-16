@@ -8,6 +8,7 @@ import {
   createSurface,
   filterSurfaceEntries,
   OvisError,
+  createHttpTransport,
   createOvisClient,
   getSurfaceEntry,
   isSurfaceEntryReadOnly,
@@ -17,6 +18,7 @@ import {
   type OvisClientHttpOptions,
   type OvisSurfaceEntry,
 } from "../../packages/sdk/index.ts";
+import type { commandServer } from "./plugin-port.ts";
 
 export const DEFAULT_OVIS_URL = `http://127.0.0.1:${DEFAULT_PORT}`;
 
@@ -28,6 +30,53 @@ export interface SdkCommandDeps {
   readonly stderr?: (text: string) => void;
   readonly createClient?: (options: OvisClientHttpOptions) => OvisClient;
   readonly signal?: AbortSignal;
+  /** The Ovis this command belongs to (apps/cli/plugin-port.ts commandServer), asked when neither --url nor OVIS_URL names one. */
+  readonly ownHost?: () => ReturnType<typeof commandServer>;
+}
+
+/**
+ * The client of a command. With neither --url nor OVIS_URL, its host is its own Ovis (`ownHost`, as `ovis status` finds
+ * it); where a host is named, nothing local is looked up, so a settings file that cannot be read never stops it, and the
+ * ambient host stays OVIS_URL or the loopback default. A desktop app's own command checks before each request that the
+ * app's listener is still the one it found, on the same port, and sends with no proxy and no redirect, as `ovis approve`
+ * does: a request after the app closed or restarted fails with desktop_listener_changed.
+ */
+export async function commandClient(flags: ConnectionFlagInput, deps: SdkCommandDeps, readOnly?: boolean): Promise<OvisClient> {
+  const env = deps.env ?? process.env;
+  const named = flags.url !== undefined || (env["OVIS_URL"]?.trim() ?? "") !== "";
+  const host = named ? undefined : await deps.ownHost?.();
+  const connection = resolveOvisConnection(flags, env, host?.origin);
+  const mode = readOnly ? { fapMode: "read" as const } : {};
+  if (!host?.desktop) return (deps.createClient ?? createOvisClient)({ ...connection, ...mode });
+
+  const { record, identity } = host.desktop;
+  const { desktopCommandListener, desktopCommandListenerSync } = await import("../../packages/protocol/desktop-command-listener.ts");
+  const checkListener = (current: ReturnType<typeof desktopCommandListenerSync>) => {
+    if (current === null || current.identity !== identity || `http://127.0.0.1:${current.port}` !== connection.url) {
+      throw new OvisError({
+        kind: "conflict",
+        code: "desktop_listener_changed",
+        message: "The Ovis desktop server closed or changed.",
+        hint: "Open the Ovis app and restart the command.",
+      });
+    }
+  };
+  const transport = createHttpTransport(connection);
+  return createOvisClient({
+    ...mode,
+    transport: {
+      baseUrl: connection.url,
+      async fetch(path, init) {
+        checkListener(await desktopCommandListener(record));
+        const direct = { ...init, proxy: false, redirect: "error" as const };
+        return transport.fetch(path, direct);
+      },
+      openSocket(path) {
+        checkListener(desktopCommandListenerSync(record));
+        return transport.openSocket(path);
+      },
+    },
+  });
 }
 
 export interface ResolvedOvisConnection {
@@ -76,13 +125,15 @@ function tryParseOrigin(rawUrl: string): string | undefined {
 
 /**
  * Resolves Ovis host connection settings from explicit flags -> environment (`OVIS_URL`, `OVIS_TOKEN`, `OVIS_DEVICE_TOKEN`)
- * -> loopback default (`http://127.0.0.1:7317`). Never spawns host processes.
+ * -> `ownHost`, the command's own Ovis (`commandClient`; loopback default `http://127.0.0.1:7317`), where null means
+ * it is not running. Never spawns host processes.
  * When `--url` explicitly overrides the ambient URL with a different origin, ambient `OVIS_TOKEN` / `OVIS_DEVICE_TOKEN`
  * are NOT inherited (explicit credential flags/env are required).
  */
 export function resolveOvisConnection(
   flags: ConnectionFlagInput,
   env: CliEnv = process.env,
+  ownHost: string | null = DEFAULT_OVIS_URL,
 ): ResolvedOvisConnection {
   if (flags.token !== undefined && flags.tokenEnv !== undefined) {
     throw new OvisError({
@@ -136,7 +187,7 @@ export function resolveOvisConnection(
   }
 
   const envUrlRaw = env["OVIS_URL"]?.trim();
-  const ambientUrl = envUrlRaw !== undefined && envUrlRaw.length > 0 ? envUrlRaw : DEFAULT_OVIS_URL;
+  const ambientUrl = envUrlRaw !== undefined && envUrlRaw.length > 0 ? envUrlRaw : ownHost;
   const flagUrlRaw = flags.url?.trim();
   // a blank target (an unset variable in a script) is an error, never the ambient host and its token
   if (flags.url !== undefined && (flagUrlRaw === undefined || flagUrlRaw.length === 0)) {
@@ -148,14 +199,22 @@ export function resolveOvisConnection(
   }
   const hasExplicitUrl = flagUrlRaw !== undefined;
   const url = flagUrlRaw ?? ambientUrl;
+  if (url === null) {
+    throw new OvisError({
+      kind: "unreachable",
+      code: "host_not_running",
+      message: "The Ovis app this command belongs to is not running.",
+      hint: "Open the Ovis app, or name a host with --url or OVIS_URL.",
+    });
+  }
 
   const canInheritAmbientAuth =
     !hasExplicitUrl ||
-    (() => {
+    (ambientUrl !== null && (() => {
       const targetOrigin = tryParseOrigin(url);
       const ambientOrigin = tryParseOrigin(ambientUrl);
       return targetOrigin !== undefined && ambientOrigin !== undefined && targetOrigin === ambientOrigin;
-    })();
+    })());
 
   let token = explicitToken;
   let deviceToken = explicitDeviceToken;
@@ -209,7 +268,7 @@ export function sdkHelp(subcommand?: string): string {
         "",
         "Flags:",
         "  --input <json>           JSON object of tool arguments",
-        `  --url <url>              Ovis host URL (default: $OVIS_URL or ${DEFAULT_OVIS_URL})`,
+        `  --url <url>              Ovis host URL (default: $OVIS_URL, else the Ovis the ovis command belongs to, else ${DEFAULT_OVIS_URL})`,
         "  --token <tok>            Bearer token (default: $OVIS_TOKEN)",
         "  --token-env <ENV>        Read bearer token from environment variable ENV",
         "  --device-token <tok>     Device token (default: $OVIS_DEVICE_TOKEN)",
@@ -232,7 +291,7 @@ export function sdkHelp(subcommand?: string): string {
         "  call <toolName> [--input <json> | --k v]  Invoke a tool and print JSON result",
         "",
         "Environment:",
-        `  OVIS_URL           Target Ovis host URL (default: ${DEFAULT_OVIS_URL})`,
+        `  OVIS_URL           Target Ovis host URL (default: the Ovis the ovis command belongs to, else ${DEFAULT_OVIS_URL})`,
         "  OVIS_TOKEN         Bearer token for Ovis host authentication",
         "  OVIS_DEVICE_TOKEN  Device token fallback when OVIS_TOKEN is unset",
         "",
@@ -738,14 +797,8 @@ async function handleCall(args: readonly string[], deps: SdkCommandDeps, stdout:
     return 0;
   }
 
-  const env = deps.env ?? process.env;
   const parsed = parseCallArgs(args);
-  const connection = resolveOvisConnection(parsed.connectionFlags, env);
-  const clientFactory = deps.createClient ?? createOvisClient;
-  const client = clientFactory({
-    ...connection,
-    ...(parsed.readOnly ? { fapMode: "read" as const } : {}),
-  });
+  const client = await commandClient(parsed.connectionFlags, deps, parsed.readOnly);
   try {
     const surface = createSurface(client, { readOnly: parsed.readOnly });
     const result = await surface.call(parsed.toolName, parsed.input, deps.signal);
