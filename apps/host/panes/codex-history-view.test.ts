@@ -208,6 +208,37 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
     } finally { list.mockRestore(); read.mockRestore(); }
   });
 
+  it("keeps the same Codex history through typing, backspace, shortcuts help and slash commands", async () => {
+    writeFileSync(join(home, "config.toml"), '[tui]\nstatus_line = ["model-with-reasoning", "thread-id", "current-dir", "context-used"]');
+    const pane = (await herdr.sessionSnapshot()).panes[0]!;
+    const status = `gpt-5.4 default · ${main} · /tmp/project · Context 0% used`;
+    const idle = footer(status);
+    const draft = idle.slice(0, idle.lastIndexOf("\n")).replace("Ask Codex to do anything", "a");
+    const warning = "\n                            ⚠ 1 warning · f2 to view";
+    const help = idle.replace("← for agents · ? for shortcuts", "? / esc close");
+    const slash = draft.replace("› a", "› /model         choose what model and reasoning effort to use\n\n› /");
+    let screen = idle;
+    const read = spyOn(herdr, "paneRead").mockImplementation(async () => ({ text: screen, truncated: false }) as never);
+    const display = () => codexDisplayPage(pane, {}, home, herdr.herdrSocketPath());
+    try {
+      const expected = (await readCodexHistoryView("t1", main, {}, home))!.history_id;
+      for (screen of [
+        idle, draft, draft.replace("› a", "›   explain this"), idle, help, slash, draft + warning,
+        draft.replace(status, `GPT-6.3-Astra high · ${main} · ~/dev · 대화 기록 · Context 2% used · Weekly 80% left · 3K used`),
+      ]) expect((await display())?.history_id, screen).toBe(expected);
+      for (screen of [
+        draft.replace(status, main), draft.replace(status, "Quoted · " + main), draft.replace(main, "project · " + main),
+        idle.replace("Ask Codex to do anything", "a"), draft + "\n\n› b\n\n  gpt-5.4 default · /tmp/project",
+        draft.replace(main, main.slice(0, 30) + "…"), draft.replace(main, main + " · " + side),
+        draft.replace("› a", "› " + main).replace(status, "gpt-5.4 default · /tmp/project"),
+        draft.replace("› a", "›   "), draft.replace("› a", "› a │› Ask a follow-up question"), draft.replace("› a", "› a\n  second line"),
+        draft + "\n  Press enter to confirm", draft + "\n  ? / esc close", draft + "\n\n› b",
+        draft + warning.replace("f2 to view", "esc to cancel"),
+        help.replace("esc close", "esc close or enter to confirm"),
+      ]) expect(await display(), screen).toBeNull();
+    } finally { read.mockRestore(); }
+  });
+
   it("reads a wrapped Codex status ID when the first lines of the answer have scrolled away", async () => {
     writeFileSync(join(home, "config.toml"), '[tui]\nstatus_line = ["thread-id"]');
     const pane = (await herdr.sessionSnapshot()).panes[0]!;
@@ -219,6 +250,39 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
       expect(result?.screen).toBe(true);
       expect(read).toHaveBeenCalledTimes(2);
       expect(await codexDisplayRollout(pane, { pid: child.pid, time: Math.floor(Date.now() / 1000), threadId: side }, home)).toBeNull();
+    } finally { read.mockRestore(); }
+  });
+
+  it("accepts draft status wraps only where the live Codex grid breaks the line", async () => {
+    writeFileSync(join(home, "config.toml"), '[tui]\nstatus_line = ["model-with-reasoning", "thread-id", "current-dir", "context-used"]');
+    const pane = (await herdr.sessionSnapshot()).panes[0]!;
+    const first = `\n› a\n\n  gpt-5.4 default · ${main} · /tmp/ovis-project-123456/lab/project · local fixture`;
+    const wrapped = first + "\n  question · Context 0% used · 63 used";
+    let screen = wrapped;
+    const read = spyOn(herdr, "paneRead").mockImplementation(async () => ({ text: screen, truncated: false }) as never);
+    const display = (cols: number) => codexDisplayRollout({ ...pane, grid: { cols, rows: 44 } }, null, home);
+    try {
+      expect((await display(119))?.path).toBe(file(main));
+      expect(await display(200)).toBeNull();
+      for (const keys of [
+        "left/right group · enter edit shortcut · * custom · - unbound · esc close",
+        "Browsing transcript · ↑↓/jk scroll · ←→/hl prompts · ^t details · ↵ rewind · esc back",
+      ]) {
+        screen = first + "\n  " + keys;
+        expect(await display(119), screen).toBeNull();
+      }
+      for (const extra of [
+        "Press enter to confirm", "Press enter to confirm · esc to cancel", "← for agents · ? for shortcuts",
+        "? / esc close", "Session status", "⚠ 1 warning · f2 to view", "deadbeef",
+      ]) {
+        screen = first + "\n  " + extra;
+        expect(await display(112), screen).toBeNull();
+      }
+      screen = `\n› a\n\n  gpt-5.4 default · ${main.slice(0, 14)}\n  ${main.slice(14)} · /tmp/ovis-\n  project-123456/lab/project · local…`
+        + "\n             ⚠ 1 warning · f2 to view";
+      expect((await display(38))?.path).toBe(file(main));
+      screen = screen.replace(main.slice(14), "74d2-88…");
+      expect(await display(38)).toBeNull();
     } finally { read.mockRestore(); }
   });
 

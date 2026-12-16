@@ -4,8 +4,9 @@ import type { ConversationTurn } from "../../../../packages/protocol/protocol.ts
 import { openBound } from "../common/conversation-shared.ts";
 import type { codexColumns } from "./codex-display-screen.ts";
 import { CODEX_TURN_FOOTER, completedRowsMatch } from "./codex-screen-match.ts";
-import { lastLine } from "./codex-steering.ts";
+import { lastLine, MODEL_ROW } from "./codex-steering.ts";
 import { record, UUID } from "./codex-transcript-parser.ts";
+import { codexOwnScreenOpen } from "../../dialogs/codex.ts";
 import { SOLID_RULE_RE } from "../../dialogs/shared.ts";
 
 export type CodexStatus = { focus: "single"; main: string } | { focus: "main" | "side"; main: string; side: string };
@@ -28,31 +29,56 @@ const SHORTCUTS = new RegExp(
 );
 const TOKEN = /^ov#[0-9a-f]{20}$/;
 const POSSIBLE = /ov#|[0-9a-f]{8}-[0-9a-f]{4}-/i;
+const WARNING = /^ {3,}⚠ (?:1 warning|(?:[2-9]|[1-9]\d+) warnings) · f2 to view$/;
 
-/** Only the rows between the empty editor and its shortcuts can carry status items.
- * Codex wraps even a UUID at narrow widths. A bare ID in a message is never an item. */
-function statusItem(screen: string, shortcuts: boolean, split: boolean): string | null | undefined {
+/** Codex reserves the last column. A new row must continue an ID or carry
+ * status items, and its first word must not have fit on the preceding row. */
+function draftWraps(rows: string[], cols?: number): boolean {
+  if (rows.length === 1) return true;
+  if (!cols || rows.some(row => Bun.stringWidth(row) >= cols)) return false;
+  const continuation = rows.slice(1);
+  if (codexOwnScreenOpen(continuation.join("\n"))) return false;
+  return continuation.every((row, index) => {
+    const previous = rows[index]!;
+    const text = row.trim();
+    if (/^(?:←|⚠|\?|Press |esc )/.test(text)) return false;
+    if (!text.includes("·") && !(previous.endsWith("-") && /^[0-9a-f-]+$/i.test(text))) return false;
+    return Bun.stringWidth(previous) + Bun.stringWidth(text.split(" ", 1)[0]!) >= cols - 1;
+  });
+}
+
+/** Codex hides the shortcuts while typing. Without them, require a model
+ * row with the ID immediately after the effort. A quoted ID alone is ambiguous. */
+function statusItem(screen: string, shortcuts: boolean, split: boolean, cols?: number): string | null | undefined {
   const rows = screen.trimEnd().split("\n").slice(-8).map(row => row.trimEnd());
   const composer = lastLine(rows, row => /^[›»]/.test(row));
   if (composer < 0) return undefined;
   const tail = rows.slice(composer + 1);
   if (!POSSIBLE.test(tail.join("").replaceAll(" ", ""))) return undefined;
-  if (!/^[›»] Ask Codex to do anything$/.test(rows[composer]!) && !(split && /^[›»]$/.test(rows[composer]!))) return null;
-  if (!split && tail.some(row => /│|Side from main thread|Ask a follow-up question|\^\/ for side/.test(row))) return null;
+  const editor = rows[composer]!;
+  const draft = !/^[›»] Ask Codex to do anything$/.test(editor) && !(split && /^[›»]$/.test(editor));
+  if (!split && rows.slice(composer).some(row => /│|Side from main thread|Ask a follow-up question|\^\/ for side/.test(row))) return null;
   const separator = tail.shift();
   if (separator !== "" && (!separator || !SOLID_RULE_RE.test(separator) || rows[composer - 1] !== separator)) return null;
-  if (shortcuts && !SHORTCUTS.test(tail.pop()?.trim() ?? "")) return null;
+  if (draft) {
+    if (WARNING.test(tail.at(-1) ?? "")) tail.pop();
+    if (split || !/^[›»] +\S/.test(editor) || rows[composer - 1] !== separator || !draftWraps(tail, cols)) return null;
+  } else if (shortcuts) {
+    const hint = tail.pop();
+    if (!SHORTCUTS.test(hint?.trim() ?? "") && (split || hint !== "  ? / esc close")) return null;
+  }
   if (!tail.length || tail.length > 4 || tail.some(row => !/^  \S/.test(row))) return null;
   const items = tail.map(row => row.trim()).join("").split("·").map(item => item.trim());
   const possible = items.filter(item => POSSIBLE.test(item));
   if (possible.length !== 1) return null;
   const item = possible[0]!;
+  if (draft && (!MODEL_ROW.test(items[0] + " ·") || items[1] !== item || !UUID.test(item))) return null;
   return UUID.test(item) ? item.toLowerCase() : TOKEN.test(item) ? item : null;
 }
 
 /** Undefined leaves ordinary screen matching available. A contradictory status must veto it. */
-export function codexDisplayStatus(screen: string, columns: ReturnType<typeof codexColumns>): CodexStatus | null | undefined {
-  const main = statusItem(columns?.main ?? screen, columns?.focus !== "side", !!columns);
+export function codexDisplayStatus(screen: string, columns: ReturnType<typeof codexColumns>, cols?: number): CodexStatus | null | undefined {
+  const main = statusItem(columns?.main ?? screen, columns?.focus !== "side", !!columns, cols);
   if (!columns) return main == null ? main : { focus: "single", main };
   const side = statusItem(columns.side, false, true);
   if (main === undefined && side === undefined) return undefined;
