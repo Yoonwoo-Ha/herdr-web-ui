@@ -545,7 +545,40 @@ interface CachedRepoPrs {
   items: Omit<PullRequestOverviewItem, "workspace_id" | "pane_id" | "repo_workspace_id">[];
 }
 
+const BRANCH_PR_CACHE_TTL_MS = 60_000;
 const repoPrCache = new Map<string, CachedRepoPrs>();
+const branchPrCache = new Map<string, CachedRepoPrs>();
+
+function normalizePrState(raw: unknown): "open" | "merged" | "closed" {
+  if (typeof raw !== "string") return "open";
+  const upper = raw.toUpperCase();
+  if (upper === "MERGED") return "merged";
+  if (upper === "CLOSED") return "closed";
+  return "open";
+}
+
+function mapGhPrRow(repo: string, repo_name: string, row: Record<string, unknown>): Omit<PullRequestOverviewItem, "workspace_id" | "pane_id" | "repo_workspace_id"> {
+  const checks = summarizeRollup(row.statusCheckRollup);
+  const authorObj = row.author as { login?: string } | null | undefined;
+  const num = Number(row.number);
+  const state = normalizePrState(row.state);
+  return {
+    repo,
+    repo_name,
+    host: "github" as const,
+    number: num,
+    title: typeof row.title === "string" ? row.title : `#${num}`,
+    url: typeof row.url === "string" ? row.url : `https://github.com/${repo}/pull/${num}`,
+    head_ref: typeof row.headRefName === "string" ? row.headRefName : "",
+    base_ref: typeof row.baseRefName === "string" ? row.baseRefName : "main",
+    state,
+    draft: row.isDraft === true,
+    author: typeof authorObj?.login === "string" ? authorObj.login : null,
+    checks_state: state === "open" ? checks.state : "none",
+    checks_label: state === "merged" ? "Merged" : state === "closed" ? "Closed" : checks.label,
+    review_decision: typeof row.reviewDecision === "string" && row.reviewDecision ? row.reviewDecision : null,
+  };
+}
 
 export async function listOpenPullRequests(workspaces: readonly OpenWorkspaceContext[], refresh = false): Promise<PullRequestsOverviewResponse> {
   const gh = Bun.which("gh");
@@ -559,7 +592,7 @@ export async function listOpenPullRequests(workspaces: readonly OpenWorkspaceCon
 
   // Group open workspaces by GitHub repo and collect current branch per workspace
   const repoMainWs = new Map<string, { repo: string; repo_name: string; workspace_id: string }>();
-  const branchToWs = new Map<string, { workspace_id: string; pane_id: string | null }>();
+  const branchToWs = new Map<string, { repo: string; repo_name: string; branch: string; workspace_id: string; pane_id: string | null }>();
 
   for (const ws of workspaces) {
     if (!ws.cwd || !existsSync(ws.cwd)) continue;
@@ -574,7 +607,7 @@ export async function listOpenPullRequests(workspaces: readonly OpenWorkspaceCon
     if (branch) {
       const bkey = `${repo}:${branch}`;
       if (!branchToWs.has(bkey) || ws.is_linked_worktree) {
-        branchToWs.set(bkey, { workspace_id: ws.workspace_id, pane_id: ws.pane_id });
+        branchToWs.set(bkey, { repo, repo_name: repoName, branch, workspace_id: ws.workspace_id, pane_id: ws.pane_id });
       }
     }
   }
@@ -584,7 +617,7 @@ export async function listOpenPullRequests(workspaces: readonly OpenWorkspaceCon
   }
 
   const now = Date.now();
-  const items: PullRequestOverviewItem[] = [];
+  const itemsByKey = new Map<string, PullRequestOverviewItem>();
   let cliWarning: { code: string; message: string } | null = null;
 
   for (const { repo, repo_name, workspace_id: repoWorkspaceId } of repoMainWs.values()) {
@@ -594,7 +627,7 @@ export async function listOpenPullRequests(workspaces: readonly OpenWorkspaceCon
     if (rawItems === null) {
       const res = await runCmd([
         gh, "pr", "list", "--repo", repo, "--state", "open", "--limit", "50",
-        "--json", "number,title,url,headRefName,baseRefName,isDraft,author,statusCheckRollup,reviewDecision",
+        "--json", "number,title,url,headRefName,baseRefName,state,isDraft,author,statusCheckRollup,reviewDecision",
       ], homedir(), CLI_DEADLINE_MS);
 
       if (res.code !== 0) {
@@ -607,26 +640,7 @@ export async function listOpenPullRequests(workspaces: readonly OpenWorkspaceCon
 
       try {
         const parsed = JSON.parse(res.stdout) as Array<Record<string, unknown>>;
-        rawItems = parsed.map((row) => {
-          const checks = summarizeRollup(row.statusCheckRollup);
-          const authorObj = row.author as { login?: string } | null | undefined;
-          const num = Number(row.number);
-          return {
-            repo,
-            repo_name,
-            host: "github" as const,
-            number: num,
-            title: typeof row.title === "string" ? row.title : `#${num}`,
-            url: typeof row.url === "string" ? row.url : `https://github.com/${repo}/pull/${num}`,
-            head_ref: typeof row.headRefName === "string" ? row.headRefName : "",
-            base_ref: typeof row.baseRefName === "string" ? row.baseRefName : "main",
-            draft: row.isDraft === true,
-            author: typeof authorObj?.login === "string" ? authorObj.login : null,
-            checks_state: checks.state,
-            checks_label: checks.label,
-            review_decision: typeof row.reviewDecision === "string" && row.reviewDecision ? row.reviewDecision : null,
-          };
-        });
+        rawItems = parsed.map((row) => mapGhPrRow(repo, repo_name, row));
         repoPrCache.set(repo, { at: now, items: rawItems });
       } catch {
         continue;
@@ -635,7 +649,7 @@ export async function listOpenPullRequests(workspaces: readonly OpenWorkspaceCon
 
     for (const item of rawItems) {
       const matched = branchToWs.get(`${repo}:${item.head_ref}`) ?? null;
-      items.push({
+      itemsByKey.set(`${repo}#${item.number}`, {
         ...item,
         workspace_id: matched?.workspace_id ?? null,
         pane_id: matched?.pane_id ?? null,
@@ -644,8 +658,50 @@ export async function listOpenPullRequests(workspaces: readonly OpenWorkspaceCon
     }
   }
 
-  // Sort: failing / changes requested first, then pending, then pass/ready
+  // Also resolve all PRs (including merged, closed, and multi-PR history) for open non-default worktree branches
+  if (!cliWarning) {
+    const branchLookups = [...branchToWs.values()].filter(
+      (entry) => entry.branch !== "main" && entry.branch !== "master" && entry.branch !== "HEAD",
+    );
+    await Promise.all(branchLookups.map(async (entry) => {
+      const bkey = `${entry.repo}:${entry.branch}`;
+      const cached = !refresh ? branchPrCache.get(bkey) : undefined;
+      let branchItems: CachedRepoPrs["items"] | null = cached && now - cached.at < BRANCH_PR_CACHE_TTL_MS ? cached.items : null;
+      if (branchItems === null) {
+        const res = await runCmd([
+          gh, "pr", "list", "--repo", entry.repo, "--head", entry.branch, "--state", "all", "--limit", "10",
+          "--json", "number,title,url,headRefName,baseRefName,state,isDraft,author,statusCheckRollup,reviewDecision",
+        ], homedir(), CLI_DEADLINE_MS);
+        if (res.code !== 0) return;
+        try {
+          const parsed = JSON.parse(res.stdout) as Array<Record<string, unknown>>;
+          branchItems = parsed.map((row) => mapGhPrRow(entry.repo, entry.repo_name, row));
+          branchPrCache.set(bkey, { at: now, items: branchItems });
+        } catch {
+          return;
+        }
+      }
+      const repoWorkspaceId = repoMainWs.get(entry.repo)?.workspace_id ?? entry.workspace_id;
+      for (const item of branchItems) {
+        const key = `${entry.repo}#${item.number}`;
+        if (!itemsByKey.has(key)) {
+          itemsByKey.set(key, {
+            ...item,
+            workspace_id: entry.workspace_id,
+            pane_id: entry.pane_id,
+            repo_workspace_id: repoWorkspaceId,
+          });
+        }
+      }
+    }));
+  }
+
+  const items = [...itemsByKey.values()];
+
+  // Sort: open failing / changes requested first, then pending, open ready, open draft, merged, closed
   const rank = (it: PullRequestOverviewItem): number => {
+    if (it.state === "merged") return 4;
+    if (it.state === "closed") return 5;
     if (it.checks_state === "fail" || it.review_decision === "CHANGES_REQUESTED") return 0;
     if (it.checks_state === "pending") return 1;
     if (it.draft) return 3;

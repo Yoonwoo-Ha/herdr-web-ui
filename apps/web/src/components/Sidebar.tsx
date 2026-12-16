@@ -53,7 +53,8 @@ import { invalidateWorktreeListing, prefetchAgentKinds, prefetchWorktreeListing 
 import { EMPTY_AGENTS, EMPTY_PANES, EMPTY_TABS, indexAgentsByWorkspace, indexPaneCountByTab, indexPanesByWorkspace, indexTabsByWorkspace } from "../lib/sidebarIndex.ts";
 import { cancelHoverPrefetch, immediatePanePrefetch, scheduleHoverPrefetch, warmPaneSwitch } from "../lib/hoverPrefetch.ts";
 import { cn } from "./ui/cn.ts";
-import { indexPrsByWorkspace, isPrNeedingAttention, useMachinePullRequests, useSidebarPullRequestsContext } from "../lib/useSidebarPullRequests.ts";
+import { indexPrsByWorkspace, useMachinePullRequests, useSidebarPullRequestsContext } from "../lib/useSidebarPullRequests.ts";
+import { WorkspacePrBadge } from "./WorkspacePrBadge.tsx";
 
 const FILTER_NOTE_CLASS = "sidebar-filter-note flex-none py-0 px-[var(--space-1)] [border:var(--hairline)_solid_var(--border-strong)] rounded-sm text-text-dim text-md font-[var(--fw-medium)] leading-[calc(var(--fs-md)+var(--space-1))] whitespace-nowrap";
 const PANE_META_CLASS = "sidebar-pane-meta absolute inset-y-0 right-0 inline-flex items-center justify-center flex-none w-[var(--space-6)] [&>.sidebar-status]:basis-full [&>.sidebar-status]:w-full";
@@ -138,12 +139,6 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
     [snapshot],
   );
   const machinePrData = useMachinePullRequests(machineId, online && prContext !== null, workspacePrSignature);
-  const reportPrs = prContext?.report;
-  useEffect(() => {
-    if (!reportPrs) return;
-    reportPrs(machineId, machinePrData);
-  }, [reportPrs, machineId, machinePrData]);
-  useEffect(() => () => { reportPrs?.(machineId, null); }, [reportPrs, machineId]);
   const prByWorkspace = useMemo(() => indexPrsByWorkspace(machinePrData), [machinePrData]);
   const filtered = machineFilter(filter, machineId);
   useEffect(() => {
@@ -842,17 +837,6 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
     const draggingRow = dragWorkspaceId === workspace.workspace_id;
     const liftedRow = touchDrag?.source === workspace.workspace_id;
     const workspacePrs = prByWorkspace.get(workspace.workspace_id) ?? [];
-    const workspacePr = workspacePrs[0] ?? null;
-    const workspacePrExtra = workspacePrs.length > 1 ? workspacePrs.length - 1 : 0;
-    const workspacePrTone = workspacePr === null
-      ? ""
-      : isPrNeedingAttention(workspacePr)
-        ? "bg-status-blocked-tint text-status-blocked"
-        : workspacePr.checks_state === "pass"
-          ? "bg-status-done-tint text-status-done"
-          : workspacePr.checks_state === "pending"
-            ? "bg-status-working-tint text-status-working"
-            : "bg-elevated text-text-dim border border-border";
     return <li
       className={cn(
         "workspace workspace-group pane-item relative flex flex-col rounded-md transition-opacity duration-[var(--dur-fast)] ease-out motion-reduce:transition-none",
@@ -986,24 +970,13 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
           </span>
         </div>;
         }}</RosterPanes>
-        {workspacePr && !editingWorkspace && (
-          <button
-            type="button"
-            className={cn(
-              "workspace-pr-badge flex-none rounded px-1.5 py-[1px] mr-[var(--space-1)] border-0 font-mono text-[11px] font-semibold leading-tight cursor-pointer transition-[margin,opacity] duration-[var(--dur-fast)] hover:opacity-85 focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)]",
-              !twoLine && "[@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:group-hover/wh:mr-[var(--space-6)] [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:group-focus-within/wh:mr-[var(--space-6)]",
-              !twoLine && menuOpen && "[@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:mr-[var(--space-6)]",
-              workspacePrTone,
-            )}
-            aria-label={t("PR #{number}: {title}", { number: workspacePr.number, title: workspacePr.title })}
-            title={workspacePrs.map((item) => `#${item.number} · ${item.title} · ${item.checks_label}`).join("\n")}
-            onClick={(event) => {
-              event.stopPropagation();
-              prContext?.onOpenOverview();
-            }}
-          >
-            #{workspacePr.number}{workspacePrExtra > 0 ? ` +${workspacePrExtra}` : ""}
-          </button>
+        {workspacePrs.length > 0 && !editingWorkspace && prContext && (
+          <WorkspacePrBadge
+            prs={workspacePrs}
+            twoLine={twoLine}
+            menuOpen={menuOpen}
+            onOpenPanel={() => prContext.onOpenWorkspacePr(machineId, initialPane.pane_id, workspace.worktree?.checkout_path ?? initialPane.cwd ?? null)}
+          />
         )}
         <div className={cn(
           "workspace-actions items-center flex-none",

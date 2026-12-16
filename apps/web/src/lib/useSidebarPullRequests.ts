@@ -6,9 +6,7 @@ import { usePageVisible } from "./visibility.ts";
 const REFRESH_MS = 60_000;
 
 export interface SidebarPullRequestsContextValue {
-  byMachine: ReadonlyMap<string, PullRequestsOverviewResponse>;
-  report: (machineId: string, data: PullRequestsOverviewResponse | null) => void;
-  onOpenOverview: () => void;
+  onOpenWorkspacePr: (machineId: string, paneId: string, checkoutPath?: string | null) => void;
 }
 
 export const SidebarPullRequestsContext = createContext<SidebarPullRequestsContextValue | null>(null);
@@ -18,6 +16,7 @@ export function useSidebarPullRequestsContext(): SidebarPullRequestsContextValue
 }
 
 export function isPrNeedingAttention(item: PullRequestOverviewItem): boolean {
+  if (item.state === "merged" || item.state === "closed") return false;
   return item.checks_state === "fail" || item.review_decision === "CHANGES_REQUESTED";
 }
 
@@ -33,7 +32,7 @@ export function indexPrsByWorkspace(data: PullRequestsOverviewResponse | null): 
 }
 
 /**
- * Loads open PRs for one machine via its MachineContext API.
+ * Loads PRs (open + per-worktree branch history) for one machine via its MachineContext API.
  * Keeps each response bound to its originating `machineId` and discards superseded in-flight polls.
  */
 export function useMachinePullRequests(
@@ -67,7 +66,7 @@ export function useMachinePullRequests(
           setEntry({ machineId, data: res });
         })
         .catch(() => {
-          // Sidebar badge fetch is best-effort; full error details show in PullRequestsOverviewDialog.
+          // Sidebar badge fetch is best-effort; full details show in PullRequestPanel.
         });
     };
 

@@ -756,6 +756,11 @@ export function App() {
   // More's header keeps only the path (the status bar's tooltip has it from 769px) and an omo goal
   const moreCrumbGoal = sessionLines?.goal ?? null;
   const [prOverviewOpen, setPrOverviewOpen] = useState(false);
+  const filesTabRequestSeqRef = useRef(0);
+  const [filesTabRequest, setFilesTabRequest] = useState<{ tab: "browse" | "changes" | "pr" | "docs"; seq: number; machineId?: string | undefined; paneId?: string | undefined; prDirectory?: string | null | undefined } | null>(null);
+  const consumeFilesTabRequest = useCallback((seq: number): void => {
+    setFilesTabRequest((current) => (current && current.seq === seq ? null : current));
+  }, []);
   const openNewOn = useCallback((id: string): void => { setNewSessionMachineId(id); setNewTab(null); setNewSessionOpen(true); setDrawerOpen(false); }, []);
   const openNewGitUrl = useCallback((gitUrl: string): void => {
     setNewSessionMachineId(selectedMachineId);
@@ -764,6 +769,13 @@ export function App() {
     setNewSessionOpen(true);
     setDrawerOpen(false);
   }, [selectedMachineId]);
+  const openWorkspacePr = useCallback((machineId: string, paneId: string, checkoutPath?: string | null): void => {
+    if (fapOpenRef.current) closeFapSurface();
+    selectTarget(machineId, paneId, undefined, false, false);
+    setFilesTabRequest({ tab: "pr", seq: ++filesTabRequestSeqRef.current, machineId, paneId, prDirectory: checkoutPath ?? null });
+    revealFiles();
+    setDrawerOpen(false);
+  }, [closeFapSurface, selectTarget, revealFiles]);
   const machineIds = useMemo(() => machines.map((machine) => machine.id), [machines]);
   const onRosterOpen = useCallback((machineId: string, paneId: string | null, focusInput = true): void => { if (fapOpenRef.current) closeFapSurface(); selectTarget(machineId, paneId, undefined, false, focusInput); }, [closeFapSurface, selectTarget]);
   const closeDrawer = useCallback((): void => setDrawerOpen(false), []);
@@ -797,6 +809,8 @@ export function App() {
         onBrowseFolders={(path) => actions.openPalette(folderQueryFor(path, null))}
         onReopenPanel={actions.reopenPanel}
         machineName={selectedMachineId !== LOCAL_MACHINE || machines.length > 1 ? selectedMachine?.name : undefined}
+        tabRequest={filesTabRequest}
+        onConsumeTabRequest={consumeFilesTabRequest}
         onClose={() => setFilesOpen(false)} />
     </LazyFilesHost>
   );
@@ -853,8 +867,7 @@ export function App() {
           <RenderBoundary resetKey={null} fallback={(retry) => <RegionCrash message={t("The sidebar can't be shown.")} retry={retry} />}>
             <CrashProbe region="sidebar" />
             <ReorderContext.Provider value={reorderCoordinator}><MachineSidebar machines={sidebarMachines} allMachines={machines} watching={auth?.role === "watch"} appLayout={appLayoutOn} drawerOpen={drawerOpen} filterRequest={sidebarFilterRequest} selectedMachineId={selectedMachineId} selectedPaneId={selectedPaneId} actions={actions} onSelect={onRosterOpen} closeDrawer={closeDrawer} onUsageLogin={onSidebarUsageLogin} onSetup={onSidebarSetup} onNew={openNewOn}
-              onOpenPullRequests={selectedMachine?.state === "connected" ? () => setPrOverviewOpen(true) : undefined}
-              onOpenGitUrl={openNewGitUrl}
+              onOpenWorkspacePr={openWorkspacePr}
               carrierLost={carrierLostProp}
               footerStart={setupRow} /></ReorderContext.Provider>
           </RenderBoundary>

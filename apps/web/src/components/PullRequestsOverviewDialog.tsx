@@ -76,7 +76,7 @@ export function PullRequestsOverviewDialog({
   }
 
   const title = machineName ? `${t("Pull requests")} · ${machineName}` : t("Pull requests");
-  const items = data?.items ?? [];
+  const items = (data?.items ?? []).filter((item) => item.state !== "merged" && item.state !== "closed");
   const groups = [
     { key: "attention", label: t("Needs attention"), list: items.filter((item) => needsAttention(item)) },
     { key: "ready", label: t("Ready"), list: items.filter((item) => !needsAttention(item) && !item.draft && item.checks_state !== "pending") },

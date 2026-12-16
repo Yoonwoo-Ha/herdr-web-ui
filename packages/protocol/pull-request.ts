@@ -139,6 +139,8 @@ export interface PullRequestOverviewItem {
   url: string;
   head_ref: string;
   base_ref: string;
+  /** PR lifecycle state on the forge; absent defaults to "open" for older servers. */
+  state?: "open" | "merged" | "closed";
   draft: boolean;
   author: string | null;
   checks_state: "pass" | "fail" | "pending" | "none";
