@@ -161,8 +161,28 @@ await withLiveBrowser({ tempPrefix: "ovis-ime-echo-gap-" }, async ({ root, origi
   await paneSendText(pane, `python3 -u '${resolve("scripts/fixtures/modifier-probe.py")}' '${log}' codex`);
   await paneSendKeys(pane, ["Enter"]);
   await waitUntil(async () => (await paneRead({ paneId: pane, source: "visible" })).text.includes("PROBE READY codex"), "Codex input recorder");
-  await herdrRpc("pane.report_agent", { pane_id: pane, source: "manual", agent: "codex", state: "idle" });
   const bytes = () => Buffer.from(readFileSync(log, "utf8"), "hex").toString();
+  await openPage({
+    phone: true, settings: { language: "en", terminalInputMode: "direct" },
+    contextOptions: { userAgent: "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/159.0.0.0 Mobile Safari/537.36" },
+    storage: { [`ovis:view:${pane}`]: "terminal" },
+    url: `${origin}/?pane=${encodeURIComponent(pane)}`,
+  }, async ({ page, context }) => {
+    await page.locator(shownRows(), { hasText: "PROBE READY codex" }).waitFor();
+    await page.locator(".pane-frame.is-current .xterm-helper-textarea").focus();
+    const cdp = await context.newCDPSession(page);
+    const before = bytes().length;
+    const key = { key: "a", code: "KeyA", windowsVirtualKeyCode: 65 };
+    await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...key });
+    await cdp.send("Input.imeSetComposition", { text: "a", selectionStart: 1, selectionEnd: 1 });
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...key });
+    await cdp.send("Input.insertText", { text: "aq" });
+    await page.keyboard.type("qq");
+    await page.keyboard.press("Enter");
+    await waitUntil(() => bytes().slice(before).endsWith("\r"), "Android direct typing reached the PTY");
+    assert.equal(bytes().slice(before), "aqqq\r", "the first letter belongs to the IME commit and repeated keys still count");
+  });
+  await herdrRpc("pane.report_agent", { pane_id: pane, source: "manual", agent: "codex", state: "idle" });
   for (const phone of [false, true]) {
     await openPage({
       phone, settings: { language: "en", defaultView: "terminal", terminalInputMode: "direct" },

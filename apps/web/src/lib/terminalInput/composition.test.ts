@@ -829,7 +829,7 @@ describe("a key-bar key over a composition (commitNow, flushCommits, markComposi
 // Blink as a compositionstart with no data and an update naming the word (SetCompositionFromExistingText); a
 // composition over a selected range (Chrome 133 on Android 16, Input.imeSetComposition) starts with it selected.
 // Chrome selects the composition's range before each edit of it.
-describe("a composition an Android keyboard starts on the word it already let out", () => {
+describe("Samsung Keyboard on Android", () => {
   function samsung() {
     const e = fixture({ platform: { platform: "Linux armv8l", userAgent: "Mozilla/5.0 (Linux; Android 16) Chrome/133.0.0.0 Mobile Safari/537.36" } });
     editors.push(e);
@@ -839,12 +839,23 @@ describe("a composition an Android keyboard starts on the word it already let ou
       textarea.selectionStart = start;
       textarea.selectionEnd = end;
     };
-    const letter = (data: string) => {
-      dispatch(textarea, "keydown", { key: "Unidentified", keyCode: 229 });
+    const insert = (data: string) => {
       dispatch(textarea, "beforeinput", { inputType: "insertText", data });
       set(textarea.value + data);
       dispatch(textarea, "input", { inputType: "insertText", data });
-      dispatch(textarea, "keyup", { key: "Unidentified", keyCode: 229 });
+    };
+    const preedit = (data: string, head = "") => {
+      set(textarea.value, head.length, textarea.value.length);
+      dispatch(textarea, "compositionupdate", { data });
+      dispatch(textarea, "beforeinput", { inputType: "insertCompositionText", data, isComposing: true });
+      set(head + data);
+      dispatch(textarea, "input", { inputType: "insertCompositionText", data, isComposing: true });
+    };
+    const letter = (data: string) => {
+      const key = /^[0-9]$/.test(data) ? { key: data, keyCode: data.charCodeAt(0) } : { key: "Unidentified", keyCode: 229 };
+      dispatch(textarea, "keydown", key);
+      insert(data);
+      dispatch(textarea, "keyup", key);
       jest.runAllTimers();
     };
     // the keyboard composes the word before the caret again, then edits it; what the composition view drew after each step
@@ -862,19 +873,67 @@ describe("a composition an Android keyboard starts on the word it already let ou
         }
       }
       for (const data of edits) {
-        set(textarea.value, head.length, textarea.value.length);
-        dispatch(textarea, "compositionupdate", { data });
-        dispatch(textarea, "beforeinput", { inputType: "insertCompositionText", data, isComposing: true });
-        set(head + data);
-        dispatch(textarea, "input", { inputType: "insertCompositionText", data, isComposing: true });
+        preedit(data, head);
         drawn.push(e.view.textContent ?? "");
         jest.runOnlyPendingTimers();
       }
       if (end) dispatch(textarea, "compositionend", { data: edits.at(-1) ?? word });
       return drawn;
     };
-    return { e, textarea, letter, recompose };
+    e.term.focus();
+    return { e, textarea, insert, preedit, letter, recompose };
   }
+
+  it("sends alternating digits and letters once and keeps deliberate repeats when the keyboard checks the word", () => {
+    const { e, letter, recompose } = samsung();
+    for (const data of "1q2w33ee") letter(data);
+    recompose("1q2w33ee", ["1q2w33ee"], "region");
+    jest.runAllTimers();
+    expect(e.sent.join("")).toBe("1q2w33ee");
+  });
+
+  for (const first of [{ key: "1", keyCode: 49 }, { key: "a", keyCode: 65 }]) {
+    for (const joint of [true, false]) {
+      const text = first.key + "q";
+      const commit = joint ? text : first.key;
+      it(`sends ${text} once when the first key stays in composition until q and the IME commits ${commit}`, () => {
+        const { e, textarea, insert, preedit, recompose } = samsung();
+        dispatch(textarea, "keydown", first);
+        recompose("", [first.key], "region", false);
+        dispatch(textarea, "keyup", first);
+        dispatch(textarea, "keydown", { key: "Unidentified", keyCode: 229 });
+        if (joint) preedit(text);
+        else insert("q");
+        dispatch(textarea, "compositionend", { data: commit });
+        dispatch(textarea, "keyup", { key: "Unidentified", keyCode: 229 });
+        jest.runAllTimers();
+        expect(e.sent.join("")).toBe(text);
+      });
+    }
+  }
+
+  it("keeps a repeated letter inserted without a keypress after the first was composed", () => {
+    const { e, textarea, insert, recompose } = samsung();
+    const a = { key: "a", keyCode: 65 };
+    dispatch(textarea, "keydown", a);
+    recompose("", ["a"], "region");
+    dispatch(textarea, "keyup", a);
+    jest.runAllTimers();
+    dispatch(textarea, "keydown", a);
+    insert("a");
+    dispatch(textarea, "keyup", a);
+    expect(e.sent.join("")).toBe("aa");
+  });
+
+  it("sends a hardware keypress and Ctrl+C once each", () => {
+    const { e, textarea } = samsung();
+    if (!dispatch(textarea, "keydown", { key: "b", keyCode: 66 }).defaultPrevented) {
+      dispatch(textarea, "keypress", { key: "b", charCode: 98 });
+    }
+    dispatch(textarea, "keyup", { key: "b", keyCode: 66 });
+    dispatch(textarea, "keydown", { key: "c", keyCode: 67, ctrlKey: true });
+    expect(e.sent.join("")).toBe("b\x03");
+  });
 
   for (const shape of ["region", "selected"] as const) {
     it(`draws and sends only what follows the word, when Korean goes on from an English word (${shape})`, () => {

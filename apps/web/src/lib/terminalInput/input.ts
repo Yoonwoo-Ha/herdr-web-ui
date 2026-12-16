@@ -485,9 +485,11 @@ export class TerminalInput {
     // the key's own character, and the keypress and input that follow carry the input method's. A
     // Chinese one's full-width punctuation does so (macOS Pinyin's second " keeps key " and keyCode
     // 222, its keypress and insertion are ”; #5122), and a Linux one without in-app preedit picks a
-    // candidate with a digit key (xterm.js #6036). Send such a key from those events, as Space already is.
+    // candidate with a digit key (xterm.js #6036). An Android IME can start a composition with the
+    // letter named by keydown. Sending it here too would turn a later commit of "aq" into "aaq".
     if (!this.host.screenReaderMode?.() && result.key === event.key && !event.ctrlKey && !event.altKey && !event.metaKey
-      && (/^[^a-z0-9]$/i.test(event.key) || this.platform.isLinux && /^[0-9]$/.test(event.key))) {
+      && (/^[^a-z0-9]$/i.test(event.key) || this.platform.isLinux && /^[0-9]$/.test(event.key)
+        || this.platform.isAndroid && /^[a-z]$/.test(event.key))) {
       this._keyAwaitsKeyPress = true;
       return true;
     }
