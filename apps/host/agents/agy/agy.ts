@@ -224,6 +224,18 @@ async function agyScan(path: string, fd: number): Promise<Index> {
   }
 }
 
+function findStep(steps: readonly Step[], index: number): Step | undefined {
+  let low = 0, high = steps.length - 1;
+  while (low <= high) {
+    const mid = (low + high) >>> 1;
+    const current = steps[mid]!.index;
+    if (current === index) return steps[mid];
+    if (current < index) low = mid + 1;
+    else high = mid - 1;
+  }
+  return undefined;
+}
+
 async function agyScanOnce(path: string, fd: number): Promise<Index> {
   const stat = fstatSync(fd);
   const identity = `${stat.dev}:${stat.ino}`;
@@ -272,24 +284,33 @@ async function agyScanOnce(path: string, fd: number): Promise<Index> {
       carry = []; carried = 0;
       const value = entry(line);
       const number = value.step_index as number;
-      if (index.steps.length && number <= index.steps.at(-1)!.index) {
-        while (index.steps.length && index.steps.at(-1)!.index >= number) index.steps.pop();
+      const digest = hash(line);
+      const backwards = index.steps.length > 0 && number <= index.steps.at(-1)!.index;
+      // When a scheduled task fires, Agy writes that task's original record again, byte for byte, before the
+      // steps it wakes. A line that repeats a step the ledger still holds changes nothing and replaces nothing.
+      // One that differs, or whose first line a rewind retired, replays the suffix as any backward index does.
+      const held = backwards ? findStep(index.steps, number) : undefined;
+      const repeated = held !== undefined && held.digest === digest && !index.retired.has(held.start);
+      if (!repeated) {
+        if (backwards) {
+          while (index.steps.length && index.steps.at(-1)!.index >= number) index.steps.pop();
+        }
+        // DONE completes an exported step, not the turn. In the native 1.3.3 trace,
+        // a planner response with tools continues work; its tool-free answer ends it.
+        // Reasoning is exported after the planner finishes, so it cannot prove Thinking.
+        // A tool the person denied fails its step with Agy's own words, and Agy 1.5.19 ends the turn there.
+        // A bare `/compact` is answered by its checkpoint alone; with a message, Agy carries on after it.
+        const compact = value.type === "USER_INPUT" && typeof value.content === "string" && agyEnvelope(value.content)?.request.trim() === "/compact" ? true : undefined;
+        const activity = value.status === "ERROR" ? (typeof value.error === "string" && value.error.includes(": user denied permission ") ? "idle" : undefined)
+          : value.status !== "DONE" ? undefined
+          : value.type === "CHECKPOINT" ? (index.steps.at(-1)?.compact ? "idle" : undefined)
+          : value.type === "USER_INPUT" ? "working"
+          : value.type === "PLANNER_RESPONSE"
+            ? (Array.isArray(value.tool_calls) && value.tool_calls.length > 0) || typeof value.content !== "string" || !value.content.trim() ? "working" : "idle"
+            : undefined;
+        index.steps.push({ index: number, start: lineStart, end: lineEnd, type: value.type as string, status: String(value.status ?? ""), digest, activity, model: stepModel(value), compact });
+        if (index.steps.length > MAX_ENTRIES) throw new AgyUnavailable();
       }
-      // DONE completes one exported step, not the turn. In the native 1.3.3 trace,
-      // a planner response with tools continues work; its tool-free answer ends it.
-      // Reasoning is exported after the planner finishes, so it cannot prove Thinking.
-      // A tool the person denied fails its step with Agy's own words, and Agy 1.5.19 ends the turn there.
-      // A bare `/compact` is answered by its checkpoint alone; with a message, Agy carries on after it.
-      const compact = value.type === "USER_INPUT" && typeof value.content === "string" && agyEnvelope(value.content)?.request.trim() === "/compact" ? true : undefined;
-      const activity = value.status === "ERROR" ? (typeof value.error === "string" && value.error.includes(": user denied permission ") ? "idle" : undefined)
-        : value.status !== "DONE" ? undefined
-        : value.type === "CHECKPOINT" ? (index.steps.at(-1)?.compact ? "idle" : undefined)
-        : value.type === "USER_INPUT" ? "working"
-        : value.type === "PLANNER_RESPONSE"
-          ? (Array.isArray(value.tool_calls) && value.tool_calls.length > 0) || typeof value.content !== "string" || !value.content.trim() ? "working" : "idle"
-          : undefined;
-      index.steps.push({ index: number, start: lineStart, end: lineEnd, type: value.type as string, status: String(value.status ?? ""), digest: hash(line), activity, model: stepModel(value), compact });
-      if (index.steps.length > MAX_ENTRIES) throw new AgyUnavailable();
       index.prefix.update(rawLine);
       index.scanned = lineEnd;
       start = newline + 1;

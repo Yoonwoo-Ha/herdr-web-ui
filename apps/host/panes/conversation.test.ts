@@ -4266,6 +4266,24 @@ describe("Agy native ledger through shared paging", () => {
     forgetTranscriptState();
     expect((await page()).turns).toEqual(warm);
   });
+  it("keeps the retained history when a scheduled task writes its own record again byte for byte (#6868)", async () => {
+    const texts = (turns: Awaited<ReturnType<typeof page>>["turns"]) => turns.flatMap((turn) => turn.parts).flatMap((part) => part.kind === "text" ? [part.text] : []);
+    add(0, "USER_INPUT", "one"); add(1, "GENERIC", "scheduled", { status: "RUNNING" }); add(2, "PLANNER_RESPONSE", "first");
+    add(3, "USER_INPUT", "two"); add(4, "PLANNER_RESPONSE", "last");
+    const before = (await page());
+    expect(texts(before.turns)).toEqual(["one", "first", "two", "last"]);
+    // the schedule fires: the task's old RUNNING line comes back, and only then the step it wakes
+    appendFileSync(path, row(1, "GENERIC", "scheduled", { status: "RUNNING" }));
+    const repeated = (await page());
+    expect(repeated.turns).toEqual(before.turns);
+    expect(repeated.history_id).toBe(before.history_id);
+    add(5, "SYSTEM_MESSAGE", "woken");
+    add(6, "PLANNER_RESPONSE", "after");
+    const after = (await page()).turns;
+    expect(texts(after)).toEqual(["one", "first", "two", "last", "after"]);
+    forgetTranscriptState();
+    expect(texts((await page()).turns)).toEqual(["one", "first", "two", "last", "after"]);
+  });
   it("ignores an incomplete tail and does not settle a running row", async () => {
     add(0, "USER_INPUT", "one");
     db.query("INSERT INTO steps(idx) VALUES (1)").run();
