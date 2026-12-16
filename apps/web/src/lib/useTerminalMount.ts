@@ -149,7 +149,7 @@ export interface TerminalMountDeps {
   setConnectedBefore: Dispatch<SetStateAction<boolean>>;
   setConversationPushes: Dispatch<SetStateAction<boolean>>;
   setDraft: (value: InputDraft | ((previous: InputDraft) => InputDraft)) => void;
-  setEnded: Dispatch<SetStateAction<boolean>>;
+  setEnded: (next: boolean) => void;
   setHeld: (next: boolean) => void;
   setInputError: Dispatch<SetStateAction<string | null>>;
   setInputReady: Dispatch<SetStateAction<boolean>>;

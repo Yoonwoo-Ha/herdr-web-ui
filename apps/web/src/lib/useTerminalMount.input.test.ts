@@ -225,7 +225,7 @@ describe("useTerminalMount input controllers", () => {
         }
       }
       Object.defineProperty(globalThis, "WheelEvent", { configurable: true, value: PositionedWheel });
-      const { screen, ws, receivePty } = await mountTerminal({
+      const { screen, ws, receivePty, deps } = await mountTerminal({
         cols: 39, rows: 11, narrow: true, coarse: true, terminalHistory: history === "core",
         deps: { agentRef: { current: agent }, emptyHistoryRef: { current: history === "empty" } },
       });
@@ -239,11 +239,52 @@ describe("useTerminalMount input controllers", () => {
         flushRaf();
         return inputs();
       };
-      return { screen, inputs, swipe };
+      return { screen, inputs, swipe, ws, socket: deps.socketRef.current! };
     }
 
     // At 39×11 Codex 0.177.4 scrolls only on rows 2–5. Row 1 pins the prompt and rows 6–11 hold the composer and footer.
     const transcriptWheels = (button: 64 | 65) => [2, 3, 4, 5].map(row => `\x1b[<${button};5;${row}M`.repeat(4));
+
+    for (const { gesture, row, move, lift, reconnectBeforeLift } of [
+      { gesture: "swipe", row: 8, move: 200, lift: 300, reconnectBeforeLift: false },
+      { gesture: "flick", row: 8, move: 120, lift: 125, reconnectBeforeLift: false },
+      { gesture: "partial step", row: 6, move: 200, lift: 300, reconnectBeforeLift: true },
+    ]) {
+      it(`does not replay a disconnected ${gesture} when the pane reconnects before the next frame`, async () => {
+        const { screen, ws, socket } = await fullscreen("claude", "herdr");
+        let now = performance.now();
+        spies.push(spyOn(performance, "now").mockImplementation(() => now));
+        ws.lose();
+        const start = at(4, 4), end = at(4, row);
+        dispatchTouch(screen, "touchstart", start.clientX, start.clientY, 100);
+        dispatchTouch(screen, "touchmove", end.clientX, end.clientY, move);
+        if (!reconnectBeforeLift) dispatchTouch(screen, "touchend", end.clientX, end.clientY, lift);
+
+        socket.wake();
+        const next = FakeSocket.all.at(-1)!;
+        next.open();
+        next.receive({ type: "features", features: ["input-receipt"] });
+        next.receive({ type: "input-ready", pane_id: PANE, ready: true });
+        expect(socket.canInput(PANE)).toBe(true);
+        if (reconnectBeforeLift) dispatchTouch(screen, "touchend", end.clientX, end.clientY, lift);
+        now += 25;
+        flushRaf();
+        flushRaf();
+        expect(next.sent.filter(frame => frame.type === "input")).toEqual([]);
+      });
+    }
+
+    it("ignores the first wheel delta after a touch began without input readiness", async () => {
+      const { screen, ws, inputs } = await fullscreen("claude", "herdr");
+      const start = at(4, 4), end = at(4, 8);
+      ws.receive({ type: "input-ready", pane_id: PANE, ready: false });
+      dispatchTouch(screen, "touchstart", start.clientX, start.clientY, 100);
+      ws.receive({ type: "input-ready", pane_id: PANE, ready: true });
+      dispatchTouch(screen, "touchmove", end.clientX, end.clientY, 200);
+      dispatchTouch(screen, "touchend", end.clientX, end.clientY, 300);
+      flushRaf();
+      expect(inputs()).toBe("");
+    });
 
     it("keeps all four rows of travel when a swipe reaches the Codex composer", async () => {
       const { swipe } = await fullscreen("codex");
@@ -498,8 +539,9 @@ describe("useTerminalMount input controllers", () => {
           notice = listener;
           return () => {};
         }));
-        const { deps, receivePty, enter, inputs } = await codex();
+        const { deps, ws, receivePty, enter, inputs } = await codex();
         await receivePty("\x1b[?2004h");
+        ws.readyState = FakeSocket.CLOSING;
         notice({ state: "provisional", attempt: 1, deadline: 1000, now: () => 1 });
         enter(true, true);
         expect(inputs()).toEqual([]);
@@ -507,6 +549,7 @@ describe("useTerminalMount input controllers", () => {
         if (change === "agent") deps.agentRef.current = null;
         if (change === "terminal") deps.outputTargetRef.current = JSON.stringify([PANE, "replacement"]);
         if (change === "masked") deps.secretRef.current = "Password:";
+        ws.readyState = FakeSocket.OPEN;
         notice({ state: "proven", attempt: 1 });
         expect(inputs()).toEqual(change === "unchanged" ? ["\x1b[200~\r\x1b[201~"] : []);
       });
@@ -727,7 +770,7 @@ describe("useTerminalMount input controllers", () => {
       expect((await pasted).text).toBe("pasted text");
     });
 
-    it("records resume_held and resume_released and shows the holding hint only past the grace delay on idle take-back", async () => {
+    async function takeBackIdlePane() {
       let now = 10_000;
       const timers = new Map<number, { at: number; run: () => void }>();
       let nextId = 1;
@@ -769,6 +812,7 @@ describe("useTerminalMount input controllers", () => {
       const releasedRef = { current: false };
       const watchingRef = { current: false };
       const resumeHeldEvents: boolean[] = [];
+      let draft = EMPTY_DRAFT;
       const { host, term, ws } = await mountTerminal({
         deps: {
           releaseAwayRef: { current: true },
@@ -778,6 +822,7 @@ describe("useTerminalMount input controllers", () => {
           setReleased: (next) => { releasedRef.current = next; },
           setWatching: (next) => { watchingRef.current = next; },
           setResumeHeld: (held) => { resumeHeldEvents.push(held); },
+          setDraft: (next) => { draft = typeof next === "function" ? next(draft) : next; },
         },
       });
       document.body.appendChild(host);
@@ -800,6 +845,23 @@ describe("useTerminalMount input controllers", () => {
       term.textarea!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", code: "ArrowLeft", bubbles: true, cancelable: true }));
       expect(releasedRef.current).toBe(false);
       expect(ws.sent.slice(before).some((frame) => frame.type === "attach" && frame.pane_id === PANE)).toBe(true);
+      return { term, ws, before, advance, resumeHeldEvents, traceCalls, draft: () => draft };
+    }
+
+    it("holds text typed as the socket closes in order with the keys waiting for an idle pane", async () => {
+      const { term, ws, draft } = await takeBackIdlePane();
+      term.input("a");
+      expect(draft().text).toBe("");
+      ws.readyState = FakeSocket.CLOSING;
+      term.input("b");
+      expect(draft().text).toBe("ab");
+      ws.lose();
+      expect(draft().text).toBe("ab");
+      expect(ws.sent.filter(frame => frame.type === "input")).toEqual([]);
+    });
+
+    it("records resume_held and resume_released and shows the holding hint only past the grace delay on idle take-back", async () => {
+      const { term, ws, before, advance, resumeHeldEvents, traceCalls } = await takeBackIdlePane();
       term.input("\x1b[D");
       term.input("\x1b[D");
       expect(ws.sent.slice(before).filter((frame) => frame.type === "input" || frame.type === "keys")).toEqual([]);

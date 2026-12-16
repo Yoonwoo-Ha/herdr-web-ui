@@ -4,6 +4,7 @@ import { act } from "react";
 import type { HerdrPane, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
 import type { Machine } from "../../../../packages/protocol/machines.ts";
 import { OUTPUT_STALLED_CLOSE_CODE } from "../../../../packages/protocol/terminal-flow.ts";
+import * as api from "../lib/api.ts";
 import { AppLayoutContext, appLayoutOf } from "../lib/machineContext.tsx";
 import { sessionBinding } from "../../../../packages/protocol/live-session.ts";
 import { observePaneSessions } from "../lib/liveSessions.ts";
@@ -308,6 +309,50 @@ describe("PaneTerminal output overload banner visibility (#5298)", () => {
     expect(page.container.querySelectorAll(".prompt-card")).toHaveLength(0);
     expect(FakeSocket.all).toHaveLength(1);
     expect(attachments()).toEqual(attached);
+  });
+
+  it("refuses file drops after pending output finishes on an ended pane", async () => {
+    await draw(twoTabsSnapshot, "p1");
+    const socket = FakeSocket.all[0]!;
+    await act(async () => {
+      socket.open();
+      socket.receive({ type: "snapshot", snapshot: twoTabsSnapshot, features: ["input-ready"] });
+      socket.receive({ type: "input-ready", pane_id: "p1" });
+    });
+    const field = () => page.one<HTMLTextAreaElement>(".xterm-helper-textarea");
+    const dropFile = () => {
+      const drop = new Event("drop", { bubbles: true, cancelable: true });
+      Object.defineProperty(drop, "dataTransfer", { value: { files: [new File(["test"], "file.txt")] } });
+      page.one(".pane-terminal").dispatchEvent(drop);
+    };
+    const parsed = Promise.withResolvers<void>();
+    const send = socket.send.bind(socket);
+    socket.send = (data) => {
+      send(data);
+      if (socket.sent.at(-1)?.type === "pty-ack") parsed.resolve();
+    };
+    const upload = spyOn(api, "uploadPaneImage").mockResolvedValue("/tmp/file.txt");
+    try {
+      await act(async () => {
+        socket.receive({ type: "pty-data", pane_id: "p1", data: "bye", flow: { stream_id: "s", offset: 3 } });
+        socket.receive({ type: "pty-exit", pane_id: "p1", code: 0 });
+        await parsed.promise;
+        dropFile();
+      });
+      expect(upload).not.toHaveBeenCalled();
+      expect(field().readOnly).toBe(true);
+
+      const panes = twoTabsSnapshot.panes.map(pane => ({ ...pane, terminal_id: "replacement" }));
+      await draw({ ...twoTabsSnapshot, panes }, "p1");
+      await act(async () => {
+        socket.receive({ type: "input-ready", pane_id: "p1" });
+        dropFile();
+      });
+      expect(field().readOnly).toBe(false);
+      expect(upload).toHaveBeenCalledTimes(1);
+    } finally {
+      upload.mockRestore();
+    }
   });
 
   it("clears a failed screen only when the reattached pane is ready", async () => {

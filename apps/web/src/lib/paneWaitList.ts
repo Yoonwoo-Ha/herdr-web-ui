@@ -65,6 +65,7 @@ export class PaneWaitList<T> {
   constructor(private readonly host: WaitListPane<T>) {}
 
   get pane(): string | null { return this.waiting?.pane ?? null; }
+  get awaitingProof(): boolean { return this.waiting?.proof !== undefined; }
 
   /** Keeps `typed` behind what waits; false when nothing waits, or for a key typed at a masked prompt, which never waits. */
   push(typed: T, secret: boolean): boolean {

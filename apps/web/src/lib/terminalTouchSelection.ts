@@ -277,10 +277,13 @@ export function createTouchSelection(m: TerminalMount) {
       : oneRowWheel(agent, appScroll, alternate, mouse)
         ? "app-wheel"
         : "wheel";
+    const ownHistory = (term.options.scrollback ?? 0) > 0 && !alternate && mouse === "none" && !mirror && !omo;
+    const pane = paneRef.current;
+    const stretch = ownHistory || pane === null ? "" : socket.inputStretch(pane);
     return {
       route,
-      mode: `${route}:${alternate}:${mouse}:${agent === "codex"}`,
-      ownHistory: (term.options.scrollback ?? 0) > 0 && !alternate && mouse === "none" && !mirror && !omo,
+      mode: `${route}:${alternate}:${mouse}:${agent === "codex"}:${stretch}`,
+      ownHistory,
     };
   };
   const touchScrollRoute = (): "line-api" | "app-wheel" | "wheel" => touchScrollState().route;
@@ -357,7 +360,7 @@ export function createTouchSelection(m: TerminalMount) {
     }
     if (scrollableMirror() && !fold.active && across !== 0) host.scrollBy(across, 0);
     const state = touchScrollState();
-    if (state.mode !== touchMode) {
+    if (state.mode !== touchMode || (!state.ownHistory && (touchPane === null || !socket.canInput(touchPane)))) {
       touchMode = state.mode;
       touchPixels = 0;
       touchTravel = 0;
@@ -386,6 +389,7 @@ export function createTouchSelection(m: TerminalMount) {
     const target = term.element ?? host;
     // Drop the rest of a queued swipe if its pane, attach, input role or scroll mode changes.
     const pane = paneRef.current;
+    if (pane === null || !socket.canInput(pane)) return;
     const generation = m.outputGeneration;
     const clientX = touchX;
     // Codex ignores wheels over the pinned first row and the composer. Keep the swipe and its
@@ -393,7 +397,7 @@ export function createTouchSelection(m: TerminalMount) {
     const screen = route === "app-wheel" && agentRef.current === "codex" ? target.querySelector(".xterm-screen")?.getBoundingClientRect() : null;
     const clientY = screen ? screen.top + 1.5 * screen.height / term.rows : touchY;
     touchPacer.push(steps, {
-      allowed: () => !m.disposed && pane !== null && paneRef.current === pane && generation === m.outputGeneration
+      allowed: () => !m.disposed && paneRef.current === pane && generation === m.outputGeneration
         && !chatViewRef.current && !observeRef.current && !heldRef.current && !releasedRef.current && !adopted() && socket.canInput(pane)
         && mode === touchScrollMode(),
       emit: (sign) => {

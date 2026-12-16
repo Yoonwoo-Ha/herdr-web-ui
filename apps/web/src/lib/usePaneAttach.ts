@@ -41,7 +41,7 @@ export interface PaneAttachDeps {
   secretRef: RefObject<string | null>;
   setDraft: (value: InputDraft | ((previous: InputDraft) => InputDraft)) => void;
   setComposing: (active: boolean) => void;
-  setEnded: Dispatch<SetStateAction<boolean>>;
+  setEnded: (next: boolean) => void;
   setHeld: (next: boolean) => void;
   setInputError: Dispatch<SetStateAction<string | null>>;
   setInputReady: Dispatch<SetStateAction<boolean>>;

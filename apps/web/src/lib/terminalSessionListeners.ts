@@ -24,7 +24,7 @@ export function createSessionListeners(m: TerminalMount) {
   let failedScreen: string | null = null;
   let gridRevision = 0;
   const syncStdin = (): void => {
-    term.options.disableStdin = observeRef.current || heldRef.current || failedScreen === outputTargetRef.current;
+    term.options.disableStdin = observeRef.current || heldRef.current || m.deps.endedRef.current || failedScreen === outputTargetRef.current;
   };
   /** the stream the pane's output comes in now (`flow.stream_id`), and every stream seen: a frame of an older one is no live output */
   let outputStream: string | undefined;

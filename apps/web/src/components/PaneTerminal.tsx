@@ -317,7 +317,9 @@ export function PaneTerminal({
   const outputTarget = JSON.stringify([paneId, terminalId]);
   const outputTargetRef = useRef(outputTarget); outputTargetRef.current = outputTarget;
   const [parsedTarget, setParsedTarget] = useState<string>();
-  const [ended, setEnded] = useState(false);
+  const [ended, setEndedState] = useState(false);
+  const endedRef = useRef(false);
+  const setEnded = useCallback((next: boolean) => { endedRef.current = next; setEndedState(next); }, []);
   const [inputError, setInputError] = useState<string | null>(null);
   const [inputReady, setInputReady] = useState(false);
   const [outputError, setOutputError] = useState<string | null>(null);
@@ -396,7 +398,6 @@ export function PaneTerminal({
   const keyboardHoldsRef = useRef<(force: boolean) => boolean>(() => false);
   const fittedRef = useRef<() => void>(() => {});
   const pendingSubmissionsRef = useRef(new Set<{ pane: string; socket: HerdrSocket; epoch: number }>());
-  const endedRef = useRef(false);
   const modifyOtherKeysRef = useRef(0);
   const [observing, setObserving] = useState(role === "observe");
   const viewOnly = observing || role === "observe" || deviceWatching || isDemoWatch();
@@ -614,7 +615,6 @@ export function PaneTerminal({
   }, []);
 
   paneRef.current = paneId;
-  endedRef.current = ended;
   onConnectionChangeRef.current = onConnectionChange;
   onServerMessageRef.current = (message) => {
     onServerMessage?.(message);

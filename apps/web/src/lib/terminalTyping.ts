@@ -554,7 +554,9 @@ export function createTyping(m: TerminalMount) {
     if (waitList.pane !== null && waitList.pane !== current) waitList.take();
     // a mouse report is for the grid it was pressed on: the attach redraws the pane at another, so it is not kept
     if (waitList.pane !== null && /^\x1b\[(<|M)/.test(input)) return;
-    if (waitList.push(typed, secret)) {
+    // A provisional relay reads CLOSING until its proof. Otherwise hold earlier keys for review before this one.
+    if (waitList.pane !== null && !socket.connected && !waitList.awaitingProof) waitList.fail();
+    else if (waitList.push(typed, secret)) {
       if (genuineTypedInput) followTypedCursor();
       return;
     }
