@@ -113,6 +113,10 @@ between releases do not reach them. Remote-PC runtime bundles are versioned sepa
   ([#6482](https://github.com/ovis-sh/ovis/pull/6482))
 
 ### Changed
+- Chat can now show Codex replies before the conversation file updates. It uses
+  the running Codex server when available and can preview visible terminal text
+  when the server can't supply the reply. The saved answer replaces the preview.
+  ([#6887](https://github.com/ovis-sh/ovis/pull/6887))
 - Chat now sends ordinary follow-ups to the working agent's own queue when supported.
   If the agent cannot take the message yet, Ovis keeps it in order. Turn off
   **Send queued messages automatically** to keep follow-ups for **Send now**.
@@ -306,6 +310,9 @@ between releases do not reach them. Remote-PC runtime bundles are versioned sepa
   ([#5766](https://github.com/ovis-sh/ovis/pull/5766))
 
 ### Fixed
+- With **Direct typing** in Terminal, Enter now sends a short word to Codex even when
+  the keyboard finishes composing it at the same time. Shift+Enter inserts a line break.
+  ([#6889](https://github.com/ovis-sh/ovis/pull/6889))
 - Chat can follow the Codex `thread-id` status item or the Ovis Chat MCP marker even
   when more than 32 conversations are loaded.
   ([#6885](https://github.com/ovis-sh/ovis/pull/6885))
