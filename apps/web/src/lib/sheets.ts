@@ -111,7 +111,7 @@ export function useSheetSwipe(surface: RefObject<HTMLElement | null>, onDismiss:
       if (!node || was === null) return;
       if (event.timeStamp - was.at > REST_MS) was.speed = 0;
       const close = dismiss.current;
-      if (close !== null && sheetDismisses(was.offset, was.height, was.speed)) {
+      if (event.type === "touchend" && close !== null && sheetDismisses(was.offset, was.height, was.speed)) {
         close();
         requestAnimationFrame(() => requestAnimationFrame(() => { if (node.isConnected && !was.scrim.classList.contains("is-leaving")) settle(node, was.scrim); }));
         return;

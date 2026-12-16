@@ -37,9 +37,9 @@ afterEach(async () => {
 });
 
 /** A sheet holding a row of text and a drawing with one node that takes its own strokes. */
-function Sheet() {
+function Sheet({ onDismiss = () => {} }: { onDismiss?: () => void }) {
   const surface = useRef<HTMLDivElement>(null);
-  useSheetSwipe(surface, () => {});
+  useSheetSwipe(surface, onDismiss);
   return (
     <div className="scrim">
       <div ref={surface} data-testid="sheet">
@@ -53,15 +53,17 @@ function Sheet() {
   );
 }
 
+function touch(target: Element, type: string, ...ys: number[]): Event {
+  const event = new page.window.Event(type, { bubbles: true, cancelable: true }) as unknown as Event;
+  Object.defineProperty(event, "touches", { value: ys.map((clientY) => ({ clientX: 100, clientY })) });
+  target.dispatchEvent(event);
+  return event;
+}
+
 /** One finger put down on `target` and moved straight down by `dy`. */
-function strokeDown(target: Element, dy: number): void {
-  const touch = (type: string, y: number): Event => {
-    const event = new page.window.Event(type, { bubbles: true, cancelable: true }) as unknown as Event;
-    Object.defineProperty(event, "touches", { value: [{ clientX: 100, clientY: y }] });
-    return event;
-  };
-  target.dispatchEvent(touch("touchstart", 100));
-  target.dispatchEvent(touch("touchmove", 100 + dy));
+function strokeDown(target: Element, dy: number): Event {
+  touch(target, "touchstart", 100);
+  return touch(target, "touchmove", 100 + dy);
 }
 
 const sheet = () => page.one('[data-testid="sheet"]');
@@ -77,4 +79,30 @@ it("follows a finger moving down from a row or from a drawing, and leaves a node
     expect([from, sheet().style.transform]).toEqual([from, "translateY(60px)"]);
     sheet().style.transform = "";
   }
+});
+
+it.each(["a second finger", "touchcancel"])("resets a long drag interrupted by %s and dismisses on the next swipe", async (interruption) => {
+  let dismissals = 0;
+  await page.render(<Sheet onDismiss={() => { dismissals++; }} />);
+  const row = page.one('[data-testid="row"]');
+  sheet().getBoundingClientRect = () => new DOMRect(0, 0, 320, 400);
+  expect(strokeDown(row, 160).defaultPrevented).toBe(true);
+  expect(sheet().style.transform).toBe("translateY(160px)");
+
+  if (interruption === "a second finger") {
+    touch(row, "touchstart", 260, 150);
+    expect(sheet().style.transform).toBe("");
+    expect(touch(row, "touchmove", 280, 130).defaultPrevented).toBe(false);
+    touch(row, "touchend", 280);
+    expect(touch(row, "touchmove", 300).defaultPrevented).toBe(false);
+    touch(row, "touchend");
+  } else {
+    touch(row, "touchcancel");
+  }
+  expect(dismissals).toBe(0);
+  expect(sheet().style.transform).toBe("");
+
+  strokeDown(row, 160);
+  touch(row, "touchend");
+  expect(dismissals).toBe(1);
 });
