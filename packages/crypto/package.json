@@ -8,8 +8,8 @@
   "purpose": "Pairing, Noise and record signing for the host, the relay, the web client and mux, kept in one place for security review.",
   "dependencies": {
     "@noble/ciphers": "2.4.0",
-    "@noble/curves": "2.4.0",
-    "@noble/hashes": "2.4.0",
+    "@noble/curves": "2.5.0",
+    "@noble/hashes": "2.5.0",
     "base64-js": "1.5.1",
     "tweetnacl": "1.0.3"
   }

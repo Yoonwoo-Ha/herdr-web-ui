@@ -19,7 +19,7 @@ The MIT license text below applies, with these copyright notices:
 
 - `@noble/ciphers` 2.4.0: `Copyright (c) 2022 Paul Miller (https://paulmillr.com)` and
   `Copyright (c) 2016 Thomas Pornin <pornin@bolet.org>`
-- `@noble/curves` 2.4.0 and `@noble/hashes` 2.4.0: `Copyright (c) 2022 Paul Miller (https://paulmillr.com)`
+- `@noble/curves` 2.5.0 and `@noble/hashes` 2.5.0: `Copyright (c) 2022 Paul Miller (https://paulmillr.com)`
 - `@noble/post-quantum` 0.7.1 (ML-KEM-768 for the forked Noise code's NKhfs pattern; no connection uses that
   pattern yet): `Copyright (c) 2024 Paul Miller (https://paulmillr.com)`
 - `base64-js` 1.5.1: `Copyright (c) 2014 Jameson Little`
@@ -378,9 +378,9 @@ SOFTWARE.
 ## Pierre diffs
 
 The file viewer draws a source of more than 2 000 lines as a window of rows from
-[`@pierre/diffs`](https://github.com/pierrecomputer/pierre) 1.7.2, colored in the package's own
+[`@pierre/diffs`](https://github.com/pierrecomputer/pierre) 1.7.3, colored in the package's own
 worker. The built client in `dist/` carries it with `@pierre/theme` 2.1.0 (its code themes),
-`@pierre/theming` 1.0.2, `@pierre/highlights` 0.6.0 (its second highlighter and that one's themes)
+`@pierre/theming` 1.0.2, `@pierre/highlights` 0.7.0 (its second highlighter and that one's themes)
 and `@pierre/patches` 0.0.1 (its diff and patch code), all five under the Apache License 2.0, and
 with the packages they bundle, listed under [Pierre's bundled dependencies](#pierres-bundled-dependencies)
 below. The five Pierre packages ship this license; its closing lines are their copyright notice.
@@ -826,8 +826,8 @@ under the packages that share it, with every copyright line the packages ship.
 
 | Package | Upstream | Version | License |
 |---|---|---|---|
-| shiki, @shikijs/core, @shikijs/engine-javascript, @shikijs/engine-oniguruma, @shikijs/langs, @shikijs/primitive, @shikijs/themes, @shikijs/types | https://github.com/shikijs/shiki | 4.5.0 | MIT |
-| @shikijs/vscode-textmate | https://github.com/shikijs/vscode-textmate | 10.0.2 | MIT |
+| shiki, @shikijs/core, @shikijs/engine-javascript, @shikijs/engine-oniguruma, @shikijs/langs, @shikijs/primitive, @shikijs/themes, @shikijs/types | https://github.com/shikijs/shiki | 4.6.1 | MIT |
+| @shikijs/vscode-textmate | https://github.com/shikijs/vscode-textmate | 10.1.0 | MIT |
 | diff (jsdiff) | https://github.com/kpdecker/jsdiff | 9.0.0 | BSD 3-Clause |
 | lru_map | https://github.com/rsms/js-lru | 0.4.1 | MIT |
 | @ungap/structured-clone | https://github.com/ungap/structured-clone | 1.4.0 | ISC |
@@ -860,7 +860,7 @@ under the packages that share it, with every copyright line the packages ship.
 | trim-lines | https://github.com/wooorm/trim-lines | 3.0.1 | MIT |
 | zwitch | https://github.com/wooorm/zwitch | 2.0.4 | MIT |
 
-#### Shiki 4.5.0: shiki, @shikijs/core, @shikijs/engine-javascript, @shikijs/engine-oniguruma, @shikijs/langs, @shikijs/primitive, @shikijs/themes, @shikijs/types
+#### Shiki 4.6.1: shiki, @shikijs/core, @shikijs/engine-javascript, @shikijs/engine-oniguruma, @shikijs/langs, @shikijs/primitive, @shikijs/themes, @shikijs/types
 
 ```
 MIT License
@@ -887,7 +887,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### @shikijs/vscode-textmate 10.0.2
+#### @shikijs/vscode-textmate 10.1.0
 
 ```
 The MIT License (MIT)
@@ -2888,7 +2888,7 @@ schemes in d3-scale-chromatic.
 with these copyright notices:
 
 - `react` and `react-dom` 19.3.0: `Copyright (c) Meta Platforms, Inc. and affiliates.`
-- `katex` 0.18.9: `Copyright (c) 2013-2020 Khan Academy and other contributors`
+- `katex` 0.19.1: `Copyright (c) 2013-2020 Khan Academy and other contributors`
 - `qrcode-generator` 2.0.4: `Copyright (c) 2009 Kazuhiko Arase`
 - `@sindresorhus/slugify` 2.2.1: `Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)`
 - `khroma` 2.1.0 (through Mermaid): `Copyright (c) 2019-present Fabio Spampinato, Andrew Maney`
@@ -2945,7 +2945,7 @@ SOFTWARE.
 
 ## Lucide
 
-The app's icons come from [lucide-react](https://github.com/lucide-icons/lucide) 1.47.0, unmodified:
+The app's icons come from [lucide-react](https://github.com/lucide-icons/lucide) 1.89.0, unmodified:
 
 ```
 ISC License
