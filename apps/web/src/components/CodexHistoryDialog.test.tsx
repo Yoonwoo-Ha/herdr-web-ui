@@ -99,6 +99,9 @@ it("keeps lookup out of watching mode and cancels the request on a pane switch",
   await chat("t1", true);
   expect(button("View Codex history by ID")).toBeUndefined();
   await chat("t1", false);
+  const reason = document.querySelector(".chat-unavailable-reason")?.textContent;
+  expect(reason).toContain("/statusline");
+  expect(reason).toContain("thread-id");
   await click("View Codex history by ID");
   await page.type(field(), id);
   await click("View messages");

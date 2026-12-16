@@ -1,0 +1,94 @@
+import { basename } from "node:path";
+import { matchesCodexStatusMarker } from "../../../../packages/protocol/codex-statusline.ts";
+import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
+import { codexHistorySegments, rolloutThread } from "./codex.ts";
+import type { CodexStatus } from "./codex-display-status.ts";
+import { HELD_THREAD_LIMIT, heldThreadIds } from "./codex-held-threads.ts";
+import { openCodexStore } from "./codex-home.ts";
+import { interactiveCodexRollout, rolloutHeader, storeRolloutPath } from "./codex-rollout-paths.ts";
+import { record, string, UUID } from "./codex-transcript-parser.ts";
+
+export interface LoadedView { path: string; parent: string | null; writer: number; loadedAt: number; statusKey?: string }
+interface ThreadRow { rollout_path: string; thread_source: string | null }
+interface StatusRead { status: CodexStatus; pane: HerdrPane; hint: string | undefined }
+
+function statusId(item: string, ids: string[], now: number): string | null {
+  if (UUID.test(item)) return item;
+  const matches = ids.filter(id => matchesCodexStatusMarker(item, id, now));
+  return matches.length === 1 ? matches[0]! : null;
+}
+
+/** A status item can be an ordinary folder or title even if it looks exactly like an ID. */
+function named(db: ReturnType<typeof openCodexStore>["db"], columns: Set<string>, ids: string[], pane: HerdrPane, status: CodexStatus) {
+  const items = status.focus === "single" ? [status.main] : [status.main, status.side];
+  const mentions = (value: unknown) => typeof value === "string" && items.some(item => value.toLowerCase().includes(item));
+  if (mentions(pane.cwd) || mentions(pane.foreground_cwd)) return true;
+  const labels = ["cwd", "name", "title"].filter(column => columns.has(column));
+  if (labels.length === 0) return false;
+  const rows = db.query(`SELECT ${labels.join(", ")} FROM threads WHERE id IN (${ids.map(() => "?").join(", ")})`).all(...ids);
+  return rows.some(row => Object.values(record(row)).some(mentions));
+}
+
+/** A side chat is a fork with its own thread ID. Its parent alone cannot identify the selected side. */
+export async function loadedCodexView(home: string, request: string | StatusRead, displayPid?: number): Promise<LoadedView | null> {
+  try {
+    const held = await heldThreadIds(home, displayPid);
+    if (!held?.size || typeof request !== "string" && held.size > HELD_THREAD_LIMIT) return null;
+    const ids = [...held.keys()];
+    const now = Date.now();
+    const status = typeof request === "string" ? null : request.status;
+    const main = typeof request === "string" ? request : statusId(request.status.main, ids, now);
+    if (!main || !UUID.test(main)) return null;
+    const split = status && status.focus !== "single";
+    const side = split ? statusId(status.side, ids, now) : null;
+    const root = held.get(main);
+    if (!root || root.exec || root.unverified || split && (!side || main === side)) return null;
+    const threadId = side ?? main;
+    const lock = held.get(threadId);
+    if (!lock || lock.exec || lock.unverified) return null;
+    const { db, settled } = openCodexStore(home);
+    try {
+      const columns = new Set(db.query<{ name: string }, []>("SELECT name FROM pragma_table_info('threads')").all().map(row => row.name));
+      if (typeof request !== "string" && (request.hint && request.hint !== main || named(db, columns, ids, request.pane, request.status))) return null;
+      const lookup = db.query<ThreadRow, [string]>(
+        `SELECT rollout_path, ${columns.has("thread_source") ? "thread_source" : "NULL AS thread_source"} FROM threads
+         WHERE id = ? AND archived = 0 AND agent_role IS NULL AND source IN ('cli','vscode') LIMIT 2`,
+      );
+      const resolve = (id: string) => {
+        const rows = lookup.all(id);
+        if (rows.length !== 1) return null;
+        const row = rows[0]!;
+        const path = storeRolloutPath(row.rollout_path, home);
+        if (!path || rolloutThread(path) !== id) return null;
+        const meta = rolloutHeader(path);
+        if (!meta || meta.id !== id || (row.thread_source != null && row.thread_source !== (meta.thread_source ?? "user"))) return null;
+        return { path, meta };
+      };
+      const found = resolve(threadId);
+      if (!found) return null;
+      const { meta } = found;
+      let path = found.path;
+      let mainPath = found.path;
+      let parent: string | null = null;
+      if (meta.thread_source === "tui_side_chat") {
+        parent = string(meta.forked_from_id);
+        if (!UUID.test(parent) || parent === threadId || record(meta.history_base).thread_id !== parent
+          || !interactiveCodexRollout({ ...meta, thread_source: "user" }, basename(path))) return null;
+        const origin = resolve(parent);
+        if (!origin || !interactiveCodexRollout(origin.meta, basename(origin.path))
+          || codexHistorySegments(path, home).at(-2)?.path !== origin.path) return null;
+        if (status && (!side || main !== parent)) return null;
+        mainPath = origin.path;
+        if (status?.focus === "main") { path = origin.path; parent = null; }
+      } else if (side || !interactiveCodexRollout(meta, basename(path))) return null;
+      settled();
+      if (typeof request === "string") return { path, parent, writer: lock.pid, loadedAt: lock.loadedAt };
+      const session = request.pane.agent_session;
+      if (session && (session.agent !== "codex" || session.selection !== undefined ||
+        (session.kind === "id" ? session.value !== main : session.kind !== "path" || storeRolloutPath(session.value, home) !== mainPath))) return null;
+      const writer = parent === null ? root : lock;
+      const statusKey = [request.status.focus, main, root.pid, root.loadedAt, side, lock.pid, lock.loadedAt].join(":");
+      return { path, parent, writer: writer.pid, loadedAt: writer.loadedAt, statusKey };
+    } finally { db.close(); }
+  } catch { return null; }
+}

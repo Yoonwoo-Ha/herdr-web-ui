@@ -28,7 +28,7 @@ export const CHAT_ZH: Record<string, string> = {
   "View messages": "查看消息",
   "In Codex, run /status and copy the ID from the Session tab.": "在 Codex 中运行 /status，然后从 Session 选项卡复制 ID。",
   "No saved messages yet.": "暂无已保存的消息。",
-  "Ovis can't confirm which conversation Codex has open. Check the terminal before sending a message.": "Ovis 无法确认 Codex 当前打开的对话。请在发送消息前查看终端。",
+  "Ovis can't confirm which conversation Codex has open. Check Terminal before sending. For local Codex on Linux or macOS, try enabling thread-id in /statusline.": "Ovis 无法识别当前的 Codex 对话。发送前请检查终端。如果在 Linux 或 macOS 上使用本地 Codex，请尝试在 /statusline 中启用 thread-id。",
   "{agent} has not recorded a conversation Ovis can find for this pane yet. Before the first message this is normal; if it stays, use the terminal.": "{agent} 尚未记录 Ovis 能为此窗格找到的对话。在第一条消息之前这是正常的；如果一直如此，请使用终端。",
   "Ovis can't read {agent} conversations yet. Use the terminal to work with it.": "Ovis 暂时无法读取 {agent} 的对话。请在终端中使用它。",
   "Ovis couldn't find or read the file {agent} keeps this conversation in. Use the terminal.": "Ovis 找不到或无法读取 {agent} 保存此对话的文件。请使用终端。",

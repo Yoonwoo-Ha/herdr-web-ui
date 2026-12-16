@@ -1145,7 +1145,9 @@ The chat needs the agent's own session file. Check that the agent runs in a herd
 
 Codex chooses its own background server by default. Several panes can share it. **Earlier sessions** keeps the original `codex resume` command.
 
-On Linux and macOS, Ovis can match a local Codex conversation on herdr or herdr-core even if you connect after the first message. If two conversations look the same or the identifying text has scrolled away, choose **Open Terminal** to continue in the same session.
+On Linux and macOS, Ovis can match a local Codex conversation on herdr or herdr-core even if you connect after the first message. If two conversations look the same or the identifying text has scrolled away, run `/statusline` in Codex, select `thread-id` alongside your usual items and save. Chat can use the ID while it is visible. Anyone who can see the terminal can see the ID.
+
+For a shorter marker, you can [choose the Ovis Chat status line](sdk-sessions.md#identify-a-local-codex-conversation). Both options leave Codex's own server in place. Ovis never changes your Codex settings. If the conversation is still unclear, choose **Open Terminal** and check the active conversation before sending.
 
 To read a specific conversation without switching the terminal, run `/status` in Codex and copy the ID on the **Session** tab. In Chat, choose **View Codex history by ID** in the fallback message or **Find in chat**. Paste the ID and choose **View messages**. The conversation must still be loaded in the local Codex store that pane uses. The viewer is read-only, supports earlier messages and refreshes on request. It is unavailable on watching devices or with a remote Codex app server.
 

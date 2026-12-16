@@ -52,6 +52,13 @@ agree, or a working pane must show a question saved in a unique running turn.
 This also works for a late connection or a launch that never reports. An explicit
 clear invalidates the previous report. It cannot select a different thread.
 
+When the user [enables a Codex status line](sdk-sessions.md#identify-a-local-codex-conversation),
+Chat can also match a complete `thread-id` or a recent Ovis marker in the live footer.
+The marker is a short hash of a thread ID and a three-second time window. The reader
+checks the current and previous windows against loaded threads in the foreground
+process's store. This requires no mapping file. A display match never sets the
+selection token used for actions.
+
 During `/side` the recovery report can still name the parent. Chat checks which
 editor has focus, matches the columns independently and verifies the side thread's
 link to its parent. The side page starts after the inherited history.

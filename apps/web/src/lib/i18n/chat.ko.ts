@@ -28,7 +28,7 @@ export const CHAT_KO: Record<string, string> = {
   "View messages": "메시지 보기",
   "In Codex, run /status and copy the ID from the Session tab.": "Codex에서 /status를 실행한 뒤 Session 탭의 ID를 복사하세요.",
   "No saved messages yet.": "아직 저장된 메시지가 없습니다.",
-  "Ovis can't confirm which conversation Codex has open. Check the terminal before sending a message.": "Codex에 열려 있는 대화를 확인할 수 없습니다. 메시지를 보내기 전에 터미널을 확인하세요.",
+  "Ovis can't confirm which conversation Codex has open. Check Terminal before sending. For local Codex on Linux or macOS, try enabling thread-id in /statusline.": "Codex에서 열린 대화를 확인할 수 없습니다. 보내기 전에 터미널을 확인하세요. Linux나 macOS에서 로컬 Codex를 사용한다면 /statusline에서 thread-id를 켜 보세요.",
   "{agent} has not recorded a conversation Ovis can find for this pane yet. Before the first message this is normal; if it stays, use the terminal.": "{agent}이(가) 이 창에서 Ovis가 찾을 수 있는 대화를 아직 기록하지 않았습니다. 첫 메시지 전에는 정상입니다. 계속 이렇다면 터미널을 쓰세요.",
   "Ovis can't read {agent} conversations yet. Use the terminal to work with it.": "Ovis는 아직 {agent} 대화를 읽지 못합니다. 터미널에서 작업하세요.",
   "Ovis couldn't find or read the file {agent} keeps this conversation in. Use the terminal.": "Ovis가 {agent}이(가) 이 대화를 담아 두는 파일을 찾거나 읽지 못했습니다. 터미널을 쓰세요.",

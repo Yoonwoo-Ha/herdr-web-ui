@@ -11,18 +11,25 @@ import type { CodexResumeHint } from "./codex-resume-hint.ts";
 import { rolloutHeader } from "./codex-rollout-paths.ts";
 import { type Candidate, completedTurnOf, footedAnswer, footedView, turnOf } from "./codex-screen-match.ts";
 import { activeExchange, codexColumns, completedExchange, runningQuestion } from "./codex-display-screen.ts";
+import { codexDisplayStatus, statusConfigured } from "./codex-display-status.ts";
+import { loadedCodexView, type LoadedView } from "./codex-display-store.ts";
 import { record } from "./codex-transcript-parser.ts";
 import { tipStripped } from "./tip/codex-tip.ts";
 
 type CodexDisplayProcess = { home: string; birth: number; pid: number };
 
 export async function codexDisplayProcess(pane: HerdrPane, configuredHome?: string): Promise<CodexDisplayProcess | null> {
+  return (await displayLaunch(pane, configuredHome))?.owner ?? null;
+}
+
+async function displayLaunch(pane: HerdrPane, configuredHome?: string) {
   if (pane.agent !== "codex") return null;
   try {
     const { list, key } = await codexProcessesOf(pane.pane_id);
     const front = list[0];
     if (!front?.argv || key !== String(front.pid) || codexConversationMode(front.argv) !== "local") return null;
-    if (!interactiveCodexArgs(front.argv.slice(codexArgsAt(front.argv)!))) return null;
+    const args = front.argv.slice(codexArgsAt(front.argv)!);
+    if (!interactiveCodexArgs(args)) return null;
     const pid = front.pid;
     const birth = processStartIdentity(pid);
     if (birth === null) return null;
@@ -33,7 +40,7 @@ export async function codexDisplayProcess(pane: HerdrPane, configuredHome?: stri
       home = store.home;
     }
     if (configuredHome && home !== configuredHome) return null;
-    return processStartIdentity(pid) === birth ? { pid, home, birth } : null;
+    return processStartIdentity(pid) === birth ? { owner: { pid, home, birth }, args } : null;
   } catch { return null; }
 }
 
@@ -46,10 +53,11 @@ function hasKnownTurn(candidate: Candidate): boolean {
 
 /** Codex can leave a parent named in OSC 7577 during /side. The hint can veto a mismatch
  * but can never break a tie between loaded conversations or grant an action. */
-export async function codexDisplayRollout(pane: HerdrPane, hint: CodexResumeHint | null, configuredHome?: string): Promise<(CodexDisplayProcess & { path: string; side?: string }) | null> {
+export async function codexDisplayRollout(pane: HerdrPane, hint: CodexResumeHint | null, configuredHome?: string): Promise<(CodexDisplayProcess & { path: string; side?: string; view?: LoadedView; editor?: string }) | null> {
   if (pane.agent_status !== "idle" && pane.agent_status !== "done" && pane.agent_status !== "working") return null;
-  const owner = await codexDisplayProcess(pane, configuredHome);
-  if (!owner) return null;
+  const launch = await displayLaunch(pane, configuredHome);
+  if (!launch) return null;
+  const { owner, args } = launch;
   const { pid, birth, home } = owner;
   try {
     if (hint) {
@@ -61,6 +69,13 @@ export async function codexDisplayRollout(pane: HerdrPane, hint: CodexResumeHint
     const rows = pane.scroll?.viewport_rows ?? pane.grid?.rows;
     const live = rows ? screen.text.split("\n").slice(-rows).join("\n") : screen.text;
     const columns = codexColumns(live);
+    const status = codexDisplayStatus(live, columns);
+    if (status !== undefined) {
+      if (!status || !statusConfigured(home, args, status)) return null;
+      const view = await loadedCodexView(home, { status, pane, hint: hint?.threadId }, pid);
+      if (!view || processStartIdentity(pid) !== birth) return null;
+      return { ...owner, path: view.path, view, editor: columns ? columns[columns.focus] : live };
+    }
     if (!columns && /│|Side from main thread|Ask a follow-up question/.test(live)) return null;
     const loaded = await loadedRollouts(home, "display");
     if (!loaded?.size) return null;

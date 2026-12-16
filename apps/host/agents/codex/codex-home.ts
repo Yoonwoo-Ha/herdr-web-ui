@@ -9,7 +9,7 @@ import { processStartIdentity } from "../../platform/process-start.ts";
 import { envEntry, psEnvironmentLine, readLinuxEnviron } from "../../platform/process-env.ts";
 import { codexAppServerSocket, codexConversationMode } from "./codex-executable.ts";
 import { record, string } from "./codex-transcript-parser.ts";
-import { WRITER_LOCK } from "./codex-held-threads.ts";
+import { linuxLockKey, WRITER_LOCK } from "./codex-held-threads.ts";
 import { rolloutMetaLine, codexRolloutPath } from "./codex-rollout-paths.ts";
 
 export class CodexStoreChanged extends Error {}
@@ -124,10 +124,7 @@ async function lockedStore(pid: number, fallback: string): Promise<ProcessStore 
     for (const home of homes) {
       const file = statSync(join(home, "state_5.sqlite"), { bigint: true, throwIfNoEntry: false });
       if (!file) continue;
-      // Linux dev_t packs the low and high bits of each device number separately.
-      const major = ((file.dev >> 8n) & 0xfffn) | ((file.dev >> 32n) & ~0xfffn);
-      const minor = (file.dev & 0xffn) | ((file.dev >> 12n) & ~0xffn);
-      const lock = `${major}:${minor}:${file.ino}`;
+      const lock = linuxLockKey(file);
       if (locks.has(lock)) matches.set(realpathSync(home), { home, lock });
     }
     if (matches.size !== 1 || processStartIdentity(pid) !== born) return null;

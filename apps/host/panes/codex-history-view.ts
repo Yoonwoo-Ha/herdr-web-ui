@@ -1,16 +1,13 @@
 import { fstatSync, statSync } from "node:fs";
-import { basename } from "node:path";
 import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
 import { OVIS_CODEX_SOURCE } from "../../../packages/protocol/live-session.ts";
 import { servesCommands } from "../approvals/codex.ts";
 import { capabilities } from "../runtime/capabilities.ts";
 import { codexResumeObservation } from "../agents/codex/codex-resume-hint.ts";
-import { codexHistorySegments, rolloutThread } from "../agents/codex/codex.ts";
 import { codexDisplayProcess, codexDisplayRollout } from "../agents/codex/codex-display.ts";
-import { heldThreadIds } from "../agents/codex/codex-held-threads.ts";
-import { openCodexStore } from "../agents/codex/codex-home.ts";
-import { interactiveCodexRollout, rolloutHeader, storeRolloutPath } from "../agents/codex/codex-rollout-paths.ts";
-import { record, string, UUID } from "../agents/codex/codex-transcript-parser.ts";
+import { statusContradicts } from "../agents/codex/codex-display-status.ts";
+import { loadedCodexView, type LoadedView } from "../agents/codex/codex-display-store.ts";
+import { UUID } from "../agents/codex/codex-transcript-parser.ts";
 import { answerVersion, type ConversationPage, HistoryChanged, type RecognizedConversation } from "../agents/common/conversation-shared.ts";
 import { herdrSocketPath, sessionSnapshot } from "../herdr/client.ts";
 import { hcMachine } from "../herdr-core/runtime.ts";
@@ -19,49 +16,7 @@ import { transcriptPage } from "./transcript-pages.ts";
 import { forgets, forgottenSince, rememberPaneRead } from "./transcript-state.ts";
 import { pageFile, readSettled, transcriptStream } from "./transcript-stream.ts";
 
-interface LoadedView { path: string; parent: string | null; writer: number; loadedAt: number }
-interface ThreadRow { rollout_path: string; thread_source: string | null }
-
-/** A side chat is a fork with its own thread ID. Its parent alone cannot identify the selected side. */
-export async function loadedCodexView(home: string, threadId: string): Promise<LoadedView | null> {
-  if (!UUID.test(threadId)) return null;
-  try {
-    const lock = (await heldThreadIds(home))?.get(threadId);
-    if (!lock || lock.exec) return null;
-    const { db, settled } = openCodexStore(home);
-    try {
-      const hasKind = db.query("SELECT 1 FROM pragma_table_info('threads') WHERE name = 'thread_source'").get() !== null;
-      const lookup = db.query<ThreadRow, [string]>(
-        `SELECT rollout_path, ${hasKind ? "thread_source" : "NULL AS thread_source"} FROM threads
-         WHERE id = ? AND archived = 0 AND agent_role IS NULL AND source IN ('cli','vscode') LIMIT 2`,
-      );
-      const resolve = (id: string) => {
-        const rows = lookup.all(id);
-        if (rows.length !== 1) return null;
-        const row = rows[0]!;
-        const path = storeRolloutPath(row.rollout_path, home);
-        if (!path || rolloutThread(path) !== id) return null;
-        const meta = rolloutHeader(path);
-        if (!meta || meta.id !== id || (row.thread_source != null && row.thread_source !== (meta.thread_source ?? "user"))) return null;
-        return { path, meta };
-      };
-      const found = resolve(threadId);
-      if (!found) return null;
-      const { path, meta } = found;
-      let parent: string | null = null;
-      if (meta.thread_source === "tui_side_chat") {
-        parent = string(meta.forked_from_id);
-        if (!UUID.test(parent) || parent === threadId || record(meta.history_base).thread_id !== parent
-          || !interactiveCodexRollout({ ...meta, thread_source: "user" }, basename(path))) return null;
-        const origin = resolve(parent);
-        if (!origin || !interactiveCodexRollout(origin.meta, basename(origin.path))
-          || codexHistorySegments(path, home).at(-2)?.path !== origin.path) return null;
-      } else if (!interactiveCodexRollout(meta, basename(path))) return null;
-      settled();
-      return { path, parent, writer: lock.pid, loadedAt: lock.loadedAt };
-    } finally { db.close(); }
-  } catch { return null; }
-}
+export { loadedCodexView };
 
 function selectedPage(view: Pick<LoadedView, "path" | "parent">, home: string, page: ConversationPage) {
   if (!view.parent) return transcriptPage("codex-transcript", view.path, page, home);
@@ -81,7 +36,7 @@ function selectedPage(view: Pick<LoadedView, "path" | "parent">, home: string, p
 
 type DisplayFile = {
   path: string; home: string; pid: number; birth: number; terminal: string;
-  parent: string | null; writer?: number; loadedAt?: number;
+  parent: string | null; writer?: number; loadedAt?: number; statusKey?: string; editor?: string;
 };
 
 async function checkedPage(paneId: string, page: ConversationPage, live: () => boolean, inspect: () => Promise<DisplayFile | null>) {
@@ -95,8 +50,10 @@ async function checkedPage(paneId: string, page: ConversationPage, live: () => b
   const now = await inspect();
   if (!now || now.pid !== initial.pid || now.birth !== initial.birth || now.terminal !== initial.terminal
     || now.home !== initial.home || now.writer !== initial.writer || now.loadedAt !== initial.loadedAt
-    || now.path !== initial.path || now.parent !== initial.parent || !live()) return null;
+    || now.statusKey !== initial.statusKey || now.path !== initial.path || now.parent !== initial.parent || !live()) return null;
   const { file, answer } = read.value;
+  if (now.editor && page.before === undefined && page.from === undefined && page.since === undefined
+    && statusContradicts(now.editor, answer.turns)) return null;
   const after = statSync(now.path);
   return after.dev === file.dev && after.ino === file.ino && after.size === file.size && after.ctimeMs === file.ctimeMs ? answer : null;
 }
@@ -119,6 +76,7 @@ export async function codexDisplayPage(pane: HerdrPane, page: ConversationPage, 
     const match = await codexDisplayRollout(current, hint?.threadId ? hint : null, home);
     if (!match || !live()) return null;
     if (hint?.threadId === null && hint.pid === match.pid && (processStartedAt(match.pid) ?? 0) < (hint.time + 1) * 1000) return null;
+    if (match.view) return { ...match, ...match.view, terminal: terminalId };
     if (!match.side) return { ...match, terminal: terminalId, parent: null };
     const side = await loadedCodexView(match.home, match.side);
     if (!side?.parent || side.path !== match.path) return null;
@@ -137,7 +95,7 @@ export async function readCodexHistoryView(paneId: string, threadId: string, pag
       if (!pane || pane.terminal_id.includes("/") || !live()) return null;
       const process = await codexDisplayProcess(pane, configuredHome);
       if (!process) return null;
-      const view = await loadedCodexView(process.home, threadId);
+      const view = await loadedCodexView(process.home, threadId, process.pid);
       return view && { ...view, ...process, terminal: pane.terminal_id };
     });
   } catch (error) {

@@ -2728,6 +2728,25 @@ heldIt("uses a Codex resume hint only for display when one of two identical save
   expect(await codexDisplayRollout(pane, hint, home)).toBeNull();
 });
 
+heldIt("keeps identical loaded Codex sessions separate using an explicit thread-id status line for display only", async () => {
+  const { pane, hint, otherId, peer } = await displayFixture();
+  await loaded(thread, otherId);
+  const args = ["codex", "-c", 'tui.status_line=["thread-id"]'];
+  foreground = [{ pid: hint.pid, argv: args }];
+  screen = screen.replace("gpt-5.4 default · /tmp/work", otherId + "\n  ← for agents · ? for shortcuts");
+  expect(await codexDisplayRollout(pane, null, home)).toMatchObject({ path: fs.realpathSync(peer) });
+  expect(await codexDisplayRollout(pane, hint, home)).toBeNull();
+  expect(await resolve()).toBeNull();
+  expect(await codexOpenRollout(root, root, home)).toBeNull();
+  for (const option of ['tui.status_line=["thread-name"]', 'tui.status_line_provider.tool="other"', "tui={}"]) {
+    foreground = [{ pid: hint.pid, argv: [...args, "--config", option] }];
+    expect(await codexDisplayRollout(pane, null, home)).toBeNull();
+  }
+  writeFileSync(join(home, "config.toml"), '[tui]\nstatus_line = ["thread-id"]');
+  foreground = [{ pid: hint.pid, argv: ["codex", "-c", "tui.animations=false"] }];
+  expect(await codexDisplayRollout(pane, null, home)).toMatchObject({ path: fs.realpathSync(peer) });
+});
+
 heldIt("identifies a unique completed exchange across panes without a report, including late and non-reporting launches", async () => {
   const { pane, hint, otherId, peer } = await displayFixture("What is seven multiplied by six?");
   await loaded(thread, otherId);

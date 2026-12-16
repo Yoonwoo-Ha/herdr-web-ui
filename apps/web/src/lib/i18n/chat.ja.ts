@@ -28,7 +28,7 @@ export const CHAT_JA: Record<string, string> = {
   "View messages": "メッセージを表示",
   "In Codex, run /status and copy the ID from the Session tab.": "Codex で /status を実行し、Session タブから ID をコピーしてください。",
   "No saved messages yet.": "保存済みのメッセージはまだありません。",
-  "Ovis can't confirm which conversation Codex has open. Check the terminal before sending a message.": "Codex で開いている会話を確認できません。メッセージを送る前にターミナルを確認してください。",
+  "Ovis can't confirm which conversation Codex has open. Check Terminal before sending. For local Codex on Linux or macOS, try enabling thread-id in /statusline.": "Codex で開いている会話を特定できません。送信前にターミナルを確認してください。Linux または macOS のローカル環境で Codex を使っている場合は、/statusline で thread-id を有効にしてみてください。",
   "{agent} has not recorded a conversation Ovis can find for this pane yet. Before the first message this is normal; if it stays, use the terminal.": "{agent} はこのペインで Ovis が見つけられる会話をまだ記録していません。最初のメッセージの前なら正常です。続く場合はターミナルを使ってください。",
   "Ovis can't read {agent} conversations yet. Use the terminal to work with it.": "Ovis はまだ {agent} の会話を読み取れません。ターミナルで操作してください。",
   "Ovis couldn't find or read the file {agent} keeps this conversation in. Use the terminal.": "{agent} がこの会話を保存しているファイルを Ovis が見つけられないか、読み取れませんでした。ターミナルを使ってください。",

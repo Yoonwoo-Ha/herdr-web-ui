@@ -129,8 +129,12 @@ export interface McpCommandDeps {
 export function mcpHelp(): string {
   return [
     "Usage: ovis mcp [--stdio | --http --port <n> --token-env <ENV>] [options]",
+    "       ovis mcp --codex-statusline",
     "",
     "Run a JSON-RPC 2.0 Model Context Protocol (MCP) server backed by @ovis/sdk.",
+    "",
+    "  --codex-statusline            Serve only the Ovis Chat marker for Codex /statusline over stdio.",
+    "                                No Ovis connection or SDK tools. Only --stdio may accompany it.",
     "",
     "Transport:",
     "  --stdio                       Serve MCP over newline-delimited stdin/stdout (default)",
@@ -261,8 +265,16 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
   const named = new Set(options.only?.map(pattern => pattern.trim()));
   const implicit = ["sessions.prompt", "sessions.answer"].filter(name => !named.has(name));
   const surface = createSurface(options.client, { ...options, exclude: [...(options.exclude ?? []), ...implicit] });
-  const tools = surface.entries.map(toMcpToolDefinition);
-  const serverVersion = options.serverVersion ?? MCP_SERVER_VERSION;
+  return rpcHandler({ kind: "sdk", surface, readOnly, serverVersion: options.serverVersion ?? MCP_SERVER_VERSION });
+}
+
+type Provider =
+  | { kind: "sdk"; surface: ReturnType<typeof createSurface>; readOnly: boolean; serverVersion: string }
+  | { kind: "codex-statusline"; footer: typeof import("./codex-statusline.ts") };
+
+function rpcHandler(provider: Provider): McpHandler {
+  const statusline = provider.kind === "codex-statusline";
+  const tools = statusline ? [provider.footer.codexStatuslineTool] : provider.surface.entries.map(toMcpToolDefinition);
 
   const handleMessage = async (raw: unknown, signal?: AbortSignal): Promise<JsonRpcResponse | null> => {
     if (!isPlainObject(raw)) {
@@ -302,10 +314,11 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
           protocolVersion: clientVersion,
           capabilities: {
             tools: { listChanged: false },
+            ...(statusline && { resources: {} }),
           },
           serverInfo: {
-            name: MCP_SERVER_NAME,
-            version: serverVersion,
+            name: statusline ? "ovis-codex-statusline" : MCP_SERVER_NAME,
+            version: statusline ? MCP_SERVER_VERSION : provider.serverVersion,
           },
         });
       }
@@ -316,7 +329,27 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
       case "tools/list":
         return rpcSuccess(id, { tools });
 
+      case "resources/list":
+        if (statusline) return rpcSuccess(id, { resources: [provider.footer.codexStatuslineResource] });
+        break;
+
+      case "resources/templates/list":
+        if (statusline) return rpcSuccess(id, { resourceTemplates: [] });
+        break;
+
+      case "resources/read": {
+        if (!statusline) break;
+        const { codexStatuslineResource, codexStatuslineTree } = provider.footer;
+        if (!isPlainObject(params) || params["uri"] !== codexStatuslineResource.uri) {
+          return rpcError(id, -32602, "Expected the Codex status line resource URI.");
+        }
+        const { uri, mimeType } = codexStatuslineResource;
+        const text = JSON.stringify(codexStatuslineTree(params["_meta"]));
+        return rpcSuccess(id, { contents: [{ uri, mimeType, text }] });
+      }
+
       case "tools/call": {
+        if (statusline) break;
         if (!isPlainObject(params)) {
           return rpcError(id, -32602, "Invalid params: tools/call expects a params object.");
         }
@@ -330,7 +363,7 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
         }
 
         try {
-          const result = await surface.call(toolName, toolArgs ?? {}, signal);
+          const result = await provider.surface.call(toolName, toolArgs ?? {}, signal);
           return rpcSuccess(id, {
             content: [{ type: "text", text: JSON.stringify(result === undefined ? null : result) }],
           });
@@ -338,10 +371,8 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
           return rpcSuccess(id, mcpToolErrorResult(toOvisError(error)));
         }
       }
-
-      default:
-        return rpcError(id, -32601, `Method not found: ${method}`);
     }
+    return rpcError(id, -32601, statusline ? "Method not found." : `Method not found: ${method}`);
   };
 
   const handleRawJson = async (text: string, signal?: AbortSignal): Promise<JsonRpcResponse | null> => {
@@ -356,7 +387,7 @@ export function createMcpHandler(options: McpHandlerOptions): McpHandler {
 
   return {
     tools,
-    readOnly,
+    readOnly: statusline || provider.readOnly,
     handleMessage,
     handleRawJson,
   };
@@ -473,6 +504,8 @@ export function serveMcpStdio(handler: McpHandler, options: McpStdioOptions = {}
         lineBytes = 0;
         await processLineBytes(trailing);
       }
+    } catch (error) {
+      if (!closed || !(error instanceof Error) || !("code" in error) || error.code !== "ERR_STREAM_PREMATURE_CLOSE") throw error;
     } finally {
       await finalize();
     }
@@ -974,6 +1007,25 @@ export function parseMcpArgs(argv: readonly string[], env: CliEnv = process.env)
   };
 }
 
+async function runStdio(handler: McpHandler, options: McpStdioOptions): Promise<number> {
+  const handle = serveMcpStdio(handler, options);
+  const onSignal = (): void => {
+    // Iterator return waits for an outstanding read when the parent keeps the pipe open.
+    void handle.close();
+    if (options.input === undefined) process.stdin.destroy();
+  };
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
+  try {
+    await handle.done;
+    return 0;
+  } finally {
+    process.off("SIGINT", onSignal);
+    process.off("SIGTERM", onSignal);
+    await handle.close();
+  }
+}
+
 /** Runs `ovis mcp ...` until EOF, signal (`SIGINT`/`SIGTERM`), or caller `AbortSignal`. */
 export async function runMcpCommand(
   argv: readonly string[],
@@ -987,10 +1039,23 @@ export async function runMcpCommand(
     return 0;
   }
 
+  const stdio = {
+    ...(deps.stdin !== undefined ? { input: deps.stdin } : {}),
+    output: stdout,
+    ...(deps.signal !== undefined ? { signal: deps.signal } : {}),
+  };
   let parsed: ParsedMcpArgs;
   let client: OvisClient;
   // parsing and building the client (a malformed URL among its errors) answer only through the safe output
   try {
+    if (argv.includes("--codex-statusline")) {
+      if (argv.length !== 1 && !(argv.length === 2 && argv.includes("--stdio"))) {
+        throw new OvisError({ kind: "usage", code: "invalid_arguments", message: "Only --stdio may accompany --codex-statusline." });
+      }
+      // The CLI also loads this module for stop and status before packages are installed.
+      const footer = await import("./codex-statusline.ts");
+      return runStdio(rpcHandler({ kind: "codex-statusline", footer }), stdio);
+    }
     parsed = parseMcpArgs(argv, deps.env ?? process.env);
     const clientFactory = deps.createClient ?? createOvisClient;
     client = clientFactory({
@@ -1005,25 +1070,7 @@ export async function runMcpCommand(
   const handler = createMcpHandler({ client, ...parsed.filter });
 
   if (parsed.mode === "stdio") {
-    const handle = serveMcpStdio(handler, {
-      ...(deps.stdin !== undefined ? { input: deps.stdin } : {}),
-      output: stdout,
-      ...(deps.signal !== undefined ? { signal: deps.signal } : {}),
-      onClose: () => client.close(),
-    });
-    const onSignal = (): void => {
-      void handle.close();
-    };
-    process.on("SIGINT", onSignal);
-    process.on("SIGTERM", onSignal);
-    try {
-      await handle.done;
-      return 0;
-    } finally {
-      process.off("SIGINT", onSignal);
-      process.off("SIGTERM", onSignal);
-      await handle.close();
-    }
+    return runStdio(handler, { ...stdio, onClose: () => client.close() });
   }
 
   let httpServer: McpHttpServer;

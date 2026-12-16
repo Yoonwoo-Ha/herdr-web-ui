@@ -93,6 +93,34 @@ if (next && choices.binding) {
 A stale pick fails with HTTP 409. Refresh the choices before trying again. Older clients
 can still submit a model or effort without a binding.
 
+## Identify a local Codex conversation
+
+On Linux or macOS, run `/statusline` in local Codex and enable `thread-id`. You can keep
+the other items in your footer. When two panes show the same answer, Chat can use the
+visible ID to find the matching conversation. With `/side` open, Chat checks which
+editor has focus. A new thread may have no saved history until the first message.
+
+If the full ID takes up too much space, Codex 0.178.0 supports a custom MCP status line.
+On the machine running Codex, register the optional provider once with
+
+```sh
+codex mcp add ovis_footer -- ovis mcp --codex-statusline
+```
+
+Start a new local Codex session. Run `/statusline`, open **Choose a status line
+provider**, select **Ovis Chat** and press Esc to leave the menu. This replaces the built-in footer with a short
+`ov#` marker that changes every few seconds. To switch back, select **Default status
+line** in the same menu. To remove the registration, run `codex mcp remove ovis_footer`.
+
+Codex sends its status snapshot to the local provider over standard input. The provider
+uses only the thread ID and time to generate the marker. It stores no snapshots, opens
+no Ovis connection and exposes no SDK actions. The marker expires within six seconds
+of generation if updates stop.
+
+Both options help Chat read the conversation. They provide no target for sending
+messages or answering approvals. If the footer disappears or a switch is in progress,
+check Terminal. You can also [read a loaded conversation by ID](guide.md#faq).
+
 ## Follow Codex in an interactive shell
 
 Set `OVIS_CODEX_SHELL=1` in the environment of the Ovis host to try direct Codex launches.
