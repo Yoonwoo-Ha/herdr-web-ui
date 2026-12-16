@@ -1,6 +1,6 @@
 import MarkdownIt, { type StateBlock, type StateInline, type Token } from "markdown-it";
 
-import { type InlineNode, LIST_NUMBER_LIMIT, type ListBlock, type ListItem, type MarkdownBlock, trimUrl } from "../../../../packages/protocol/markdown.ts";
+import { bareAddressAt, type InlineNode, LIST_NUMBER_LIMIT, type ListBlock, type ListItem, type MarkdownBlock, readBareAddress } from "../../../../packages/protocol/markdown.ts";
 import { parseHtmlBlock, startsHtml } from "../../../../packages/protocol/markdownHtml.ts";
 import { markdownFileNode, safeMarkdownHref, webLikeHref } from "../../../../packages/protocol/markdownLinks.ts";
 import { PREVIEW_ELEMENT_LIMIT, previewElements } from "./textPreview.ts";
@@ -15,26 +15,17 @@ import { PREVIEW_ELEMENT_LIMIT, previewElements } from "./textPreview.ts";
  * used (never markup on the page).
  */
 
-type Env = { unclosedMath: Record<string, number>; found: { src: string; close: number; lineBreak: number } | null };
+type Env = { references?: Record<string, unknown>; unclosedMath: Record<string, number>; found: { src: string; close: number; lineBreak: number } | null };
 
-const md = new MarkdownIt("default", { html: true, linkify: true, typographer: false });
-// bare `https://`, `www.` and `file:///` addresses link, as in chat; a bare domain or e-mail
-// address stays text (`linkNode` gets only those three kinds from `autoLinkAddress`)
-md.linkify.set({ fuzzyEmail: false, fuzzyIP: false });
-const fileTail = /\/\/\/[!#-;=?-_a-~]+/y;
-md.linkify.add("file:", { validate: (text: string, pos: number) => {
-  fileTail.lastIndex = pos;
-  const tail = fileTail.exec(text)?.[0];
-  return tail === undefined ? 0 : trimUrl(tail).length;
-} });
-// every address stays as written for `linkNode`, the one place that decides what may link (the
-// library's own check is a deny-list, and its encoding would change a file path)
+const md = new MarkdownIt("default", { html: true, typographer: false });
+// Keep explicit addresses as written for linkNode. The library's encoding would change a file path.
 md.validateLink = () => true;
 md.normalizeLink = (url) => url;
 md.normalizeLinkText = (url) => url;
 md.block.ruler.before("table", "too_deep", tooDeep);
 md.block.ruler.before("fence", "math_block", mathBlock, { alt: ["paragraph", "reference", "blockquote", "list"] });
 md.block.ruler.before("html_block", "html_reader", htmlBlock, { alt: ["paragraph", "reference", "blockquote"] });
+md.inline.ruler.before("text", "bare_address", bareAddress);
 md.inline.ruler.before("escape", "math_inline", mathInline);
 
 export function parsePreviewMarkdown(source: string): MarkdownBlock[] {
@@ -141,6 +132,59 @@ function mathBlock(state: StateBlock, startLine: number, endLine: number, silent
   token.map = [startLine, next + 1];
   state.line = next + 1;
   return true;
+}
+
+// Stop at the same characters as markdown-it's text rule. A bare address takes priority over
+// emphasis in its path, but never over a code span, a link label or other markup before it.
+const addressOrMark = /(https?:\/\/|www\.|file:\/\/\/)|[\n!#$%&*+\-:<=>@[\\\]^_`{}~]/gi;
+
+// markdown-it pairs delimiters after tokenization. Count pending underscores across nested
+// marks, visiting each delimiter once even when a paragraph contains many addresses.
+const underscores = new WeakMap<StateInline["delimiters"], { at: number; open: number }>();
+
+function hasOpenUnderscore(delimiters: StateInline["delimiters"]): boolean {
+  let cursor = underscores.get(delimiters);
+  if (!cursor) {
+    cursor = { at: 0, open: 0 };
+    underscores.set(delimiters, cursor);
+  }
+  while (cursor.at < delimiters.length) {
+    const mark = delimiters[cursor.at++]!;
+    if (mark.marker !== "_".charCodeAt(0)) continue;
+    if (mark.close && cursor.open > 0) cursor.open -= 1;
+    else if (mark.open) cursor.open += 1;
+  }
+  return cursor.open > 0;
+}
+
+function bareAddress(state: StateInline & { linkLevel?: number }, silent: boolean): boolean {
+  if (silent || state.linkLevel) return false;
+  addressOrMark.lastIndex = state.pos;
+  for (;;) {
+    const next = addressOrMark.exec(state.src);
+    if (!next?.[1]) return false;
+    const mark = state.delimiters.at(-1);
+    const match = bareAddressAt(state.src, next.index, mark?.open && mark.marker === "_".charCodeAt(0));
+    if (match === null) {
+      // The text rule stops at the colon. Scanning past it would reread the line for each empty scheme.
+      if (next[1].includes(":")) return false;
+      continue;
+    }
+    const underscored = hasOpenUnderscore(state.delimiters);
+    let address = readBareAddress(match, underscored);
+    const references = (state.env as Env).references;
+    if (references) {
+      const label = /\[([^[\]\n]+)\](?:\[([^[\]\n]*)\])?$/.exec(address.text);
+      if (label && label.index > match[1]!.length && references[md.utils.normalizeReference(label[2] || label[1]!)]) {
+        match[0] = address.text.slice(0, label.index);
+        address = readBareAddress(match, underscored);
+      }
+    }
+    state.pending += state.src.slice(state.pos, next.index);
+    state.push("bare_address", "", 0).meta = address.node;
+    state.pos = next.index + address.text.length;
+    return true;
+  }
 }
 
 /** `$…$` and `\(…\)` inside a line, by the chat's rules (no `$5 and $6`, no `a$b$`). */
@@ -296,7 +340,7 @@ function joinLines(lines: InlineNode[][]): InlineNode[] {
 
 type Holder =
   | { kind: "strong" | "em" | "del"; children: InlineNode[] }
-  | { kind: "link"; href: string; title: string | null; auto: boolean; children: InlineNode[] };
+  | { kind: "link"; href: string; title: string | null; children: InlineNode[] };
 
 const HOLDERS: Record<string, "strong" | "em" | "del"> = { strong_open: "strong", em_open: "em", s_open: "del" };
 
@@ -316,11 +360,7 @@ function inlineLines(tokens: Token[]): InlineNode[][] {
     const holder = holders.pop()!;
     if (holder.children.length === 0) return;
     if (holder.kind !== "link") push({ type: holder.kind, children: holder.children });
-    else if (!holder.auto) push(...linkNode(holder.href, holder.title, holder.children));
-    else {
-      const address = autoLinkAddress(holder.children);
-      push(...(address === null ? holder.children : linkNode(address, null, holder.children)));
-    }
+    else push(...linkNode(holder.href, holder.title, holder.children));
   };
   for (const token of tokens) {
     switch (token.type) {
@@ -332,6 +372,9 @@ function inlineLines(tokens: Token[]): InlineNode[][] {
         holders.push(...reopened);
         break;
       }
+      case "bare_address":
+        push(token.meta as InlineNode);
+        break;
       case "code_inline":
         push({ type: "code", value: token.content });
         break;
@@ -342,7 +385,7 @@ function inlineLines(tokens: Token[]): InlineNode[][] {
         holders.push({ kind: HOLDERS[token.type]!, children: [] });
         break;
       case "link_open":
-        holders.push({ kind: "link", href: token.attrGet("href") ?? "", title: token.attrGet("title"), auto: token.markup === "linkify", children: [] });
+        holders.push({ kind: "link", href: token.attrGet("href") ?? "", title: token.attrGet("title"), children: [] });
         break;
       case "strong_close": case "em_close": case "s_close": case "link_close":
         if (holders.length > 0) close();
@@ -367,12 +410,4 @@ function linkNode(address: string, title: string | null, children: InlineNode[])
   if (href !== null) return [title ? { type: "link", href, title, children } : { type: "link", href, children }];
   const file = markdownFileNode(address, children);
   return file === null ? children : [file];
-}
-
-/** A bare address read by linkify, by what it shows: the chat links `https://`, `www.` and `file:///` ones. */
-function autoLinkAddress(children: InlineNode[]): string | null {
-  const shown = children.length === 1 && children[0]!.type === "text" ? children[0]!.value : null;
-  if (shown === null) return null;
-  if (/^www\./i.test(shown)) return webLikeHref(shown);
-  return /^(?:https?:\/\/|file:\/\/\/)/i.test(shown) ? shown : null;
 }
