@@ -1,5 +1,5 @@
 {
-  "lockfileVersion": 2,
+  "lockfileVersion": 3,
   "configVersion": 1,
   "workspaces": {
     "": {
@@ -19,8 +19,8 @@
         "fzstd": "0.1.1",
         "jsonc-parser": "3.3.1",
         "katex": "0.18.9",
-        "lucide-react": "1.87.0",
         "lru_map": "0.4.1",
+        "lucide-react": "1.87.0",
         "markdown-it": "14.3.3",
         "mermaid": "12.4.1",
         "pdfjs-dist": "6.5.438",
@@ -219,6 +219,9 @@
   "overrides": {
     "dompurify": "3.5.1",
     "katex": "0.18.9",
+    "semver@7": {
+      ".": "7.8.6",
+    },
     "tar": "8.1.4",
   },
   "packages": {
@@ -1350,7 +1353,7 @@
 
     "scheduler": ["scheduler@0.28.0", "", {}, "sha512-juorfCmIkIw8tT+p5BXSm6PJjQF/ycEYmKyzURCIt/RaZIhL+PulbQ9Yu2z1HdOJDdqDTlxA1+xKBmHXJsczAw=="],
 
-    "semver": ["semver@7.7.4", "", { "bin": { "semver": "bin/semver.js" } }, "sha512-vFKC2IEtQnVhpT78h1Yp8wzwrf8CM+MzKMHGJZfBtzhZNycRFnXsHk6E5TxIkkMsgNS7mdX3AGB7x2QM2di4lA=="],
+    "semver": ["semver@7.8.6", "", { "bin": { "semver": "bin/semver.js" } }, "sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw=="],
 
     "semver-compare": ["semver-compare@1.0.0", "", {}, "sha512-YM3/ITh2MJ5MtzaM429anh+x2jiLVjqILF4m4oyQB18W7Ggea7BfqdH/wGMK7dDiMghv/6WG7znWMwUDzJiXow=="],
 
