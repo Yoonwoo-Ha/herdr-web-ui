@@ -144,7 +144,7 @@ describe("release-validate.yml", () => {
     const fastCheck = fast.steps!.findIndex(step => step.run === "bun run check fast");
     expect(fixtureStep).toBeGreaterThanOrEqual(0);
     expect(fixtureStep).toBeLessThan(fastCheck);
-    expect(stepList({ ...fast, steps: fast.steps!.filter(step => step.id !== "upgrade-fixtures") })).toEqual(["actions/checkout", "./.github/actions/setup-ci", "bun install --frozen-lockfile", "Pinned actionlint", "bun run check fast", "Release guards", "Say that Fast checks passed", "Preserve check report and verification logs"]);
+    expect(stepList({ ...fast, steps: fast.steps!.filter(step => step.id !== "upgrade-fixtures") })).toEqual(["actions/checkout", "./.github/actions/setup-ci", "bun install --frozen-lockfile", RATCHET_STEP, "Pinned actionlint", "bun run check fast", "Release guards", "Say that Fast checks passed", "Preserve check report and verification logs"]);
     // both run in the same parts: the part (matrix.shard) is the one matrix or strategy value either may read
     expect(theirs.strategy, UPDATE).toEqual({ "fail-fast": false, matrix: { shard: ["1/3", "2/3", "3/3"] } });
     // only these two expressions, nothing else of needs, matrix or strategy in dot or bracket form

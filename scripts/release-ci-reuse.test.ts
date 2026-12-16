@@ -709,7 +709,8 @@ describe("ci.yml", () => {
     if (typeof shard !== "string") throw new Error(UPDATE);
     const lists = [...shard.matchAll(/'(\[[\d,\s]*\])'/g)].map((match) => JSON.parse(match[1]!) as number[]);
     for (const list of lists) expect(list).toEqual(Array.from({ length: list.length }, (_, index) => index + 1));
-    expect([...new Set(lists.map((list) => list.length))].sort(), UPDATE).toEqual([...CI_SHARD_COUNTS].sort());
+    const byCount = (a: number, b: number) => a - b;
+    expect([...new Set(lists.map((list) => list.length))].sort(byCount), UPDATE).toEqual([...CI_SHARD_COUNTS].sort(byCount));
     expect(shard.replace(/'\[[\d,\s]*\]'/g, "'[]'")).toBe("${{ fromJSON(contains(needs.changes.outputs.linux, 'ovis-vm') && '[]' || contains(needs.changes.outputs.linux, 'ovis-linux') && '[]' || contains(needs.changes.outputs.linux, 'self-hosted') && '[]' || '[]') }}");
     // each label's count, in the expression's order: the VMs six, the Linux runners' common pool nine, the
     // self-hosted PC three, GitHub-hosted four
@@ -967,7 +968,7 @@ describe("ci.yml", () => {
     }
   }, 30_000);
 
-  it.skipIf(process.platform === "win32")("gives a push to main the latest passed push run of main in its history as the ratchets' base, and no base otherwise", async () => {
+  it.skipIf(process.platform === "win32")("fetches the ratchet base for a push, a pull request, a merge group and a manual release", async () => {
     const ratchet = ci.jobs["changes"]!.steps!.find((step) => step.id === "ratchet")!;
     const fetchBase = ci.jobs["fast"]!.steps!.find((step) => step.name === "Fetch the base the ratchets compare with")!;
     const dir = mkdtempSync(join(tmpdir(), "release-ci-reuse-ratchet-"));
@@ -1025,7 +1026,7 @@ if asked "$@"; then printf '%s\\n' $PASSED; else printf '%s\\n' $ANY; fi
       for (const env of notAPushToMain) expect(await found({ PASSED: b, ...env })).toEqual({ base: "", calls: 0 });
       expect(await found({ PASSED: b, DOWN: "1" })).toEqual({ base: "", calls: 3 });
       // and a push with no base fails Fast checks' fetch step before it fetches anything
-      const fetched = await runScript(fetchBase.run!, dir, { GITHUB_EVENT_NAME: "push", EVENT_BASE: a, LAST_GREEN: "", GITHUB_ENV: join(dir, "env") });
+      const fetched = await runScript(fetchBase.run!, dir, { GITHUB_EVENT_NAME: "push", EVENT_BASE: a, LAST_GREEN: "", GITHUB_OUTPUT: join(dir, "env") });
       expect([fetched.code, fetched.output.includes("No passed main commit")]).toEqual([1, true]);
       // a base it has is fetched into a depth-1 checkout of HEAD and handed on: for a push the passed commit, not the one
       // before the push; for a pull request its merge commit's first parent, not the event's base
@@ -1035,7 +1036,7 @@ if asked "$@"; then printf '%s\\n' $PASSED; else printf '%s\\n' $ANY; fi
       const handed = async (env: Record<string, string>): Promise<string> => {
         const file = join(dir, "env");
         writeFileSync(file, "");
-        const result = await runScript(fetchBase.run!, shallow, { GITHUB_ENV: file, ...env });
+        const result = await runScript(fetchBase.run!, shallow, { GITHUB_OUTPUT: file, ...env });
         expect(result.code).toBe(0);
         return readFileSync(file, "utf8").trim();
       };
@@ -1048,6 +1049,28 @@ if asked "$@"; then printf '%s\\n' $PASSED; else printf '%s\\n' $ANY; fi
       // a merge queue run: the main commit its group was built on (the event's base_sha), not HEAD's parent, so the
       // ratchets see every pull request of the group
       expect(await handed({ GITHUB_EVENT_NAME: "merge_group", EVENT_BASE: a, LAST_GREEN: "" })).toBe(`RATCHET_BASE=${a}`);
+      const validate = Bun.YAML.parse(read(".github/workflows/release-validate.yml")) as typeof ci;
+      for (const [name, workflow] of [["ci", ci], ["release", validate]] as const) {
+        const checkout = join(dir, name);
+        git("clone", "-q", "--depth=1", "--branch", "side", `file://${dir}`, checkout);
+        git("-C", checkout, "checkout", "-q", "--detach", side);
+        const present = () => Bun.spawnSync(["git", "cat-file", "-e", `${head}^{commit}`], { cwd: checkout }).exitCode === 0;
+        expect(present()).toBe(false);
+        const steps = workflow.jobs["fast"]!.steps!;
+        const baseline = steps.find(step => step.name === fetchBase.name)!;
+        expect(baseline.id).toBe("baseline");
+        expect(steps.find(step => step.run === "bun run check fast")!.env?.["RATCHET_BASE"]).toBe("${{ steps.baseline.outputs.RATCHET_BASE }}");
+        const file = join(checkout, "env");
+        const run = () => runScript(baseline.run!, checkout, { GITHUB_EVENT_NAME: "workflow_dispatch", EVENT_BASE: "", GITHUB_OUTPUT: file });
+        writeFileSync(file, "");
+        expect((await run()).code).toBe(0);
+        expect(readFileSync(file, "utf8").trim()).toBe(`RATCHET_BASE=${head}`);
+        expect(present()).toBe(true);
+        git("-C", checkout, "remote", "remove", "origin");
+        writeFileSync(file, "");
+        expect((await run()).code).not.toBe(0);
+        expect(readFileSync(file, "utf8")).toBe("");
+      }
       // the base reaches the fetch step from Detect changes' ratchet step
       expect([ci.jobs["changes"]!.outputs?.["ratchet_base"], fetchBase.env?.["LAST_GREEN"]]).toEqual(["${{ steps.ratchet.outputs.base }}", "${{ needs.changes.outputs.ratchet_base }}"]);
     } finally {
