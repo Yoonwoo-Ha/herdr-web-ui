@@ -5476,6 +5476,148 @@ describe("local patch 15: a Codex pane by the resume report it makes itself", ()
     });
   }
 
+  // `codex --team`: a second CODEX_HOME whose index, writer locks and histories link into this store's, and its own server
+  const PARTS = ["state_5.sqlite", "thread-writer-locks", "sessions"] as const;
+  function linkedHome(root: string, home: string, name: string, linked: readonly string[] = PARTS): string {
+    mkdirSync(join(home, "thread-writer-locks"), { recursive: true });
+    const other = join(root, name);
+    mkdirSync(other, { recursive: true });
+    for (const part of PARTS) {
+      if (linked.includes(part)) symlinkSync(join(home, part), join(other, part));
+      else if (part === "state_5.sqlite") writeFileSync(join(other, part), "");
+      else mkdirSync(join(other, part));
+    }
+    return realpathSync(other);
+  }
+
+  for (const via of ["its command line's id", "its own report"] as const) {
+    it.skipIf(process.platform !== "linux")(`a store not told binds by ${via} where a server of another home keeps this very store, alone or beside this store's own`, async () => {
+      const argv = via === "its own report" ? ["codex"] : ["codex", "resume", id(41), "--yolo"];
+      const { state, saved, report, done, rollout, home, root } = world({ t8: { pid: 97, start: 900, argv } });
+      const untold = spyOn(codexHome, "paneProcessStore").mockResolvedValue(null);
+      const path = () => codexHistory.codexTranscriptPath("t8", root, home, undefined, false, true).then((found) => found?.path ?? null);
+      try {
+        saved(id(41), "team question", "Team answer.");
+        const own = realpathSync(home);
+        const team = linkedHome(root, home, ".codex-team");
+        if (via === "its own report") report("t8", id(41), 20);
+        state.screens.t8 = header + exchange("team question", "Team answer.") + composer + footer(96);
+        state.loaded = [id(41)];
+        state.holder = { [id(41)]: { pid: 2, exec: false } };
+        // the team server alone runs, and holds it: this store's thread
+        state.servers = [{ pid: 2, home: team }];
+        expect(await path()).toBe(rollout(id(41)));
+        // both run, the team server holds it: still this store's, its lock this store's own
+        state.servers = [{ pid: 1, home: own }, { pid: 2, home: team }];
+        expect(await path()).toBe(rollout(id(41)));
+        // the plain server holds it beside the team one
+        state.holder = { [id(41)]: { pid: 1, exec: false } };
+        expect(await path()).toBe(rollout(id(41)));
+        // a `codex exec` run of the team home holds it: no proof of a TUI's
+        state.holder = { [id(41)]: { pid: 2, exec: true } };
+        expect(await path()).toBeNull();
+      } finally { untold.mockRestore(); done(); }
+    });
+  }
+
+  it.skipIf(process.platform !== "linux")("a store not told: a home sharing only some of the store, one whose parts do not resolve, or links re-pointed while read, binds nothing by another home's server", async () => {
+    const { state, saved, done, rollout, home, root } = world({ t9: { pid: 98, start: 900, argv: ["codex", "resume", id(42), "--yolo"] } });
+    const untold = spyOn(codexHome, "paneProcessStore").mockResolvedValue(null);
+    const path = () => codexHistory.codexTranscriptPath("t9", root, home, undefined, false, true).then((found) => found?.path ?? null);
+    try {
+      saved(id(42), "shared question", "Shared answer.");
+      state.screens.t9 = header + exchange("shared question", "Shared answer.") + composer + footer(96);
+      state.loaded = [id(42)];
+      state.holder = { [id(42)]: { pid: 2, exec: false } };
+      // only the histories shared, or the index and histories but its own locks: another store, by its directory as before
+      for (const [name, linked] of [[".codex-sessions", ["sessions"]], [".codex-nolocks", ["state_5.sqlite", "sessions"]]] as const) {
+        state.servers = [{ pid: 2, home: linkedHome(root, home, name, linked) }];
+        expect(await path()).toBeNull();
+      }
+      // a home whose locks folder is missing: its store not told, by its directory as before
+      const missing = linkedHome(root, home, ".codex-missing");
+      rmSync(join(missing, "thread-writer-locks"));
+      state.servers = [{ pid: 2, home: missing }];
+      expect(await path()).toBeNull();
+      // the same holder in a home linked whole: bound
+      const team = linkedHome(root, home, ".codex-team");
+      state.servers = [{ pid: 2, home: team }];
+      expect(await path()).toBe(rollout(id(42)));
+      // its locks link re-pointed while another store's locks are read: what was read is of no one store
+      const other = otherStore(root, id(43), "unrelated question", "Unrelated answer.");
+      mkdirSync(join(other, "thread-writer-locks"), { recursive: true });
+      state.servers = [{ pid: 2, home: team }, { pid: 3, home: other }];
+      let repointed = false;
+      state.loadedBy = Object.defineProperty({} as Record<string, string[]>, other, { enumerable: true, get: () => {
+        if (!repointed) { repointed = true; rmSync(join(team, "thread-writer-locks")); symlinkSync(join(other, "thread-writer-locks"), join(team, "thread-writer-locks")); }
+        return [];
+      } });
+      expect(await path()).toBeNull();
+      expect(repointed).toBe(true);
+    } finally { untold.mockRestore(); done(); }
+  });
+
+  it.skipIf(process.platform !== "linux")("a store not told: a thread of one id another store's server holds, beside a linked home's, binds nothing", async () => {
+    const { state, saved, done, rollout, home, root } = world({ t10: { pid: 99, start: 900, argv: ["codex", "resume", id(44), "--yolo"] } });
+    const untold = spyOn(codexHome, "paneProcessStore").mockResolvedValue(null);
+    const path = () => codexHistory.codexTranscriptPath("t10", root, home, undefined, false, true).then((found) => found?.path ?? null);
+    try {
+      saved(id(44), "this store's question", "This store's answer.");
+      const team = linkedHome(root, home, ".codex-team");
+      const other = otherStore(root, id(44), "the other store's question", "The other store's answer.");
+      state.screens.t10 = header + exchange("this store's question", "This store's answer.") + composer + footer(96);
+      state.holder = { [id(44)]: { pid: 2, exec: false } };
+      state.loadedBy = { [realpathSync(home)]: [id(44)], [team]: [id(44)], [other]: [id(44)] };
+      state.servers = [{ pid: 2, home: team }, { pid: 3, home: other }];
+      expect(await path()).toBeNull();
+      // the other store's server lets it go: the linked home's
+      state.loadedBy = { ...state.loadedBy, [other]: [] };
+      expect(await path()).toBe(rollout(id(44)));
+    } finally { untold.mockRestore(); done(); }
+  });
+
+  it.skipIf(process.platform !== "linux")("a plain Codex and a team Codex side by side, each its own conversation: resume, /new, /resume and a binding kept through a read that fails", async () => {
+    const { state, saved, report, clear, done, rollout, home, root } = world({
+      plain: { pid: 101, start: 900, argv: ["codex", "resume", id(51)] },
+      team: { pid: 102, start: 900, argv: ["codex", "resume", id(52), "--yolo"] },
+    });
+    const untold = spyOn(codexHome, "paneProcessStore").mockResolvedValue(null);
+    const path = (pane: string) => codexHistory.codexTranscriptPath(pane, root, home, undefined, false, true).then((found) => found?.path ?? null);
+    try {
+      saved(id(51), "plain question", "Plain answer.");
+      saved(id(52), "team question", "Team answer.");
+      saved(id(53), "team second question", "Team second answer.");
+      const own = realpathSync(home);
+      const team = linkedHome(root, home, ".codex-team");
+      state.servers = [{ pid: 1, home: own }, { pid: 2, home: team }];
+      state.loaded = [id(51), id(52), id(53)];
+      state.holder = { [id(51)]: { pid: 1, exec: false }, [id(52)]: { pid: 2, exec: false }, [id(53)]: { pid: 2, exec: false } };
+      state.screens.plain = header + exchange("plain question", "Plain answer.") + composer + footer(96);
+      state.screens.team = header + exchange("team question", "Team answer.") + composer + footer(95);
+      // each resumed its own: never the other's
+      expect(await path("plain")).toBe(rollout(id(51)));
+      expect(await path("team")).toBe(rollout(id(52)));
+      // a read of hc's state that fails keeps the team pane's binding a moment, as for this store's own server
+      report("team", id(52), 20);
+      expect(await path("team")).toBe(rollout(id(52)));
+      state.failing = true;
+      expect(await path("team")).toBe(rollout(id(52)));
+      state.failing = false;
+      // /new in the team Codex: nothing bound, and the plain pane keeps its own
+      clear("team", 40);
+      state.screens.team = state.screens.team.replace(footer(95), "\n") + FRESH;
+      expect(await path("team")).toBeNull();
+      expect(await path("plain")).toBe(rollout(id(51)));
+      // /resume of another team conversation: reported, it
+      report("team", id(53), 60);
+      state.screens.team = header + exchange("team second question", "Team second answer.") + composer + footer(94);
+      expect(await path("team")).toBe(rollout(id(53)));
+      // the team server lets it go: not this store's any more
+      state.holder = { ...state.holder, [id(53)]: { pid: 7, exec: false } };
+      expect(await path("team")).toBeNull();
+    } finally { untold.mockRestore(); done(); }
+  });
+
   it.skipIf(process.platform !== "linux")("a store not told takes no file the TUI holds open for proof, where a store told does", async () => {
     const { saved, done, rollout, home, root } = world({ t4: { pid: 71, start: 900, argv: ["codex"] } });
     saved(id(9), "held question", "Held answer.");

@@ -230,6 +230,26 @@ async function readProcessCodexHome(pid: number): Promise<string | null> {
   return home !== null && (await isCodexHomeDir(home)) ? home : null;
 }
 
+/** local patch 15: where a Codex store keeps its threads' index, their writer locks and their histories */
+const STORE_PARTS = ["state_5.sqlite", "thread-writer-locks", "sessions"] as const;
+
+/**
+ * local patch 15: what the store `home` names is on disk: the file each of its parts (STORE_PARTS) resolves to, links
+ * followed, by device and inode. Two homes keep one store only when all three are the same files, as a home whose parts
+ * link into another's (`codex --team` with its own CODEX_HOME and the plain store's history); one sharing some of them is
+ * another store. Null where a part is missing or does not resolve: that store is not told this way.
+ */
+export function codexStoreIdentity(home: string): string | null {
+  const parts: string[] = [];
+  for (const part of STORE_PARTS) {
+    try {
+      const file = statSync(realpathSync(join(home, part)), { bigint: true });
+      parts.push(`${file.dev}:${file.ino}`);
+    } catch { return null; }
+  }
+  return parts.join("/");
+}
+
 /**
  * local patch 15: the stores of this user's running Codex app servers (a shared daemon, or one a launcher started beside
  * a TUI), each told by its own process (certainProcessCodexHome), as a real path; null for a server whose store cannot

@@ -13,7 +13,7 @@ import { codexFooterContextLeft, codexStartScreenUnusedBelowHeader, codexStartSc
 import { beginDecision, observeSwitch, codexSelfReport, confirmBinding, confirmedBinding, confirmedThreadOf, forgetSelfReports, acceptReport, READ_GRACE_MS, releaseBinding, reportStale, resumeArgvSpent, selfReportOf, spendResumeArgv, staleReport, trustedExecutable, selfReportSource, type SelfReport, type SelfReportSource } from "./codex-self-report.ts";
 import { heldThreadIds } from "./codex-held-threads.ts";
 import { rolloutHeader, storedCwdCondition, storeRolloutPath, codexRolloutPath } from "./codex-rollout-paths.ts";
-import { openCodexStore, certainProcessCodexHome, interactive, runningStoreServers } from "./codex-home.ts";
+import { openCodexStore, certainProcessCodexHome, codexStoreIdentity, interactive, runningStoreServers } from "./codex-home.ts";
 import { codexProcessesOf } from "./codex-processes.ts";
 import { resumedThread } from "./codex-resume-argv.ts";
 
@@ -316,21 +316,29 @@ async function selfReportedConversation(paneId: string, cwd: string, home: strin
  * /proc hides it), or any other holder is no proof of a TUI's conversation; and no other store's server may hold a
  * thread of that id (a copied store, another HOME or CODEX_HOME). No server listed, a server whose store is not told,
  * or a process table not read: no.
+ * A server whose home is another directory keeps this very store when its index, locks and histories are the same files
+ * (codexStoreIdentity: `codex --team`'s CODEX_HOME linked into the plain store): it holds the thread for this store, and
+ * its lock is this store's own, no other's. A home that shares only some of them, or whose parts do not resolve, is
+ * judged by its directory as before; and the parts must still be the same files once the locks are read, or links
+ * re-pointed meanwhile leave the answer untold.
  */
 async function onlyThisStoreHolds(home: string, thread: string): Promise<boolean> {
   const id = thread.toLowerCase();
+  const store = codexStoreIdentity(home);
   const held = (await heldThreadIds(home))?.get(id);
   if (held === undefined || held.exec) return false;
   let own: string;
   try { own = realpathSync(home); } catch { return false; }
   const servers = await runningStoreServers();
   if (servers === null || servers.length === 0) return false;
-  if (!servers.some((server) => server.pid === held.pid && server.home === own)) return false;
-  for (const { home: other } of servers) {
-    if (other === null) return false;
-    if (other !== own && (await heldThreadIds(other))?.has(id) !== false) return false;
+  const stores = servers.map((server) => ({ ...server, store: server.home === null ? null : codexStoreIdentity(server.home) }));
+  const sameStore = (server: (typeof stores)[number]): boolean => server.home === own || (store !== null && server.store === store);
+  if (!stores.some((server) => server.pid === held.pid && sameStore(server))) return false;
+  for (const server of stores) {
+    if (server.home === null) return false;
+    if (!sameStore(server) && (await heldThreadIds(server.home))?.has(id) !== false) return false;
   }
-  return true;
+  return codexStoreIdentity(home) === store && stores.every((server) => server.home === null || codexStoreIdentity(server.home) === server.store);
 }
 
 /** the TUIs and the files they hold, as codex.ts read them (openRollouts) */
