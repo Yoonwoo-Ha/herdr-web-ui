@@ -73,10 +73,16 @@ commit; a composition in the input line leaves the key bar live. A key bar key, 
 arrow, Home, Tab, Esc or Ctrl key, empties the helper textarea as Enter does, so a keyboard's later
 correction only reaches text typed since the cursor moved.
 
-Direct typing and arrow buttons send logical key chords; herdr encodes them for the PTY's keyboard
+Direct typing and arrow buttons send logical key chords. Herdr encodes them for the PTY's keyboard
 protocol. Home/End, Page and Delete/Insert keys use CSI navigation through the attach stream
-because herdr's RPC key parser lacks those names. Paste, IME commits and terminal reports pass
-through unchanged. The input line and chat composer send their text as typed.
+because herdr's RPC key parser lacks those names. The input line and chat composer send their
+text as typed.
+
+In a Codex terminal with bracketed paste enabled, Ovis uses paste boundaries for a short
+word the keyboard commits all at once, or for a Hangul syllable that follows another
+within 8 ms. Codex can then distinguish the next Enter from a newline in the word.
+Enter goes through immediately. Shift+Enter during composition inserts a newline.
+Codex's own paste detection stays enabled.
 
 On macOS, Cmd+Left and Cmd+Right in direct typing send Ctrl+A and Ctrl+E, after any pending IME
 text. Ctrl+Left and Ctrl+Right are sent unchanged on every platform, so a program in the pane that

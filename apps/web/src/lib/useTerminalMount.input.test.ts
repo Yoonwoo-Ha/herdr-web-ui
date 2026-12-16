@@ -403,6 +403,138 @@ describe("useTerminalMount input controllers", () => {
   });
 
   describe("typing", () => {
+    describe("Codex direct typing", () => {
+      async function codex() {
+        const { term, ws, deps, receivePty } = await mountTerminal({ deps: { agentRef: { current: "codex" } } });
+        const field = term.textarea!;
+        const enter = (shiftKey = false, isComposing = false, code = 13) => {
+          const event = new KeyboardEvent("keydown", { key: "Enter", code: "Enter", shiftKey, isComposing, bubbles: true, cancelable: true });
+          Object.defineProperties(event, { keyCode: { value: code }, isComposing: { value: isComposing } });
+          field.dispatchEvent(event);
+        };
+        const compose = (data: string) => {
+          field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+          field.value = data;
+          const update = new CompositionEvent("compositionupdate", { bubbles: true });
+          Object.defineProperty(update, "data", { value: data });
+          field.dispatchEvent(update);
+        };
+        const inputs = () => ws.sent.filter(frame => frame.type === "input" && !frame.automatic).map(frame => frame.text);
+        return { term, ws, deps, receivePty, enter, compose, inputs };
+      }
+
+      it("ends a keyboard word before Enter and sends the next key after it without waiting", async () => {
+        const { term, receivePty, enter, compose, inputs } = await codex();
+        await receivePty("\x1b[?2004h");
+        compose("해줘");
+        enter(false, true);
+        term.input("x");
+        term.input("abc");
+        enter();
+        expect(inputs()).toEqual(["\x1b[200~해줘\x1b[201~", "\r", "x", "\x1b[200~abc\x1b[201~", "\r"]);
+      });
+
+      it("inserts a literal newline with Shift+Enter during a composition, leaving normal Shift+Enter alone", async () => {
+        const { receivePty, enter, compose, inputs } = await codex();
+        await receivePty("\x1b[?2004h");
+        compose("줘");
+        enter(true, true, 229);
+        expect(inputs()).toEqual([]);
+        enter(true, true);
+        enter(true);
+        expect(inputs()).toEqual(["줘", "\x1b[200~\r\x1b[201~", "\x1b\r"]);
+      });
+
+      it("separates rapidly committed syllables but not ordinary typing or single ASCII keys", async () => {
+        const { term, receivePty, enter, inputs } = await codex();
+        await receivePty("\x1b[?2004h");
+        let now = performance.now();
+        spies.push(spyOn(performance, "now").mockImplementation(() => now));
+        term.input("해");
+        now += 5;
+        term.input("줘");
+        enter();
+        term.input("다");
+        now += 80;
+        term.input("음");
+        term.input("x");
+        term.input("y");
+        expect(inputs()).toEqual(["해", "\x1b[200~줘\x1b[201~", "\r", "다", "음", "x", "y"]);
+      });
+
+      it("does not join syllables across a change of input readiness or terminal", async () => {
+        const { term, ws, receivePty, inputs, deps } = await codex();
+        await receivePty("\x1b[?2004h");
+        spies.push(spyOn(performance, "now").mockReturnValue(performance.now()));
+        term.input("해");
+        await act(async () => {
+          ws.receive({ type: "input-ready", pane_id: PANE, ready: false });
+          ws.receive({ type: "input-ready", pane_id: PANE, ready: true });
+        });
+        term.input("줘");
+        deps.outputTargetRef.current = JSON.stringify([PANE, "replacement"]);
+        term.input("다");
+        expect(inputs()).toEqual(["해", "줘", "다"]);
+      });
+
+      it("retains the original word while offline and never sends the draft on reconnect", async () => {
+        let draft = EMPTY_DRAFT;
+        const { term, ws, receivePty } = await mountTerminal({ deps: {
+          agentRef: { current: "codex" },
+          setDraft: (update) => { draft = typeof update === "function" ? update(draft) : update; },
+        } });
+        await receivePty("\x1b[?2004h");
+        await act(async () => { ws.receive({ type: "input-ready", pane_id: PANE, ready: false }); });
+        term.input("해줘");
+        term.input("\r");
+        await act(async () => { ws.receive({ type: "input-ready", pane_id: PANE, ready: true }); });
+        expect(draft).toEqual(applyToDraft(EMPTY_DRAFT, "해줘\r"));
+        expect(ws.sent.filter(frame => frame.type === "input")).toEqual([]);
+      });
+
+      it.each(["unchanged", "mode", "agent", "terminal", "masked"])("rechecks a delayed literal newline on resume (%s)", async (change) => {
+        let notice!: Parameters<HerdrSocket["onCarrier"]>[0];
+        spies.push(spyOn(HerdrSocket.prototype, "onCarrier").mockImplementation((listener) => {
+          notice = listener;
+          return () => {};
+        }));
+        const { deps, receivePty, enter, inputs } = await codex();
+        await receivePty("\x1b[?2004h");
+        notice({ state: "provisional", attempt: 1, deadline: 1000, now: () => 1 });
+        enter(true, true);
+        expect(inputs()).toEqual([]);
+        if (change === "mode") await receivePty("\x1b[?2004l");
+        if (change === "agent") deps.agentRef.current = null;
+        if (change === "terminal") deps.outputTargetRef.current = JSON.stringify([PANE, "replacement"]);
+        if (change === "masked") deps.secretRef.current = "Password:";
+        notice({ state: "proven", attempt: 1 });
+        expect(inputs()).toEqual(change === "unchanged" ? ["\x1b[200~\r\x1b[201~"] : []);
+      });
+
+      it("leaves other programs, mirrors, secret input, real pastes and controls alone", async () => {
+        const { term, deps, receivePty, inputs, enter } = await codex();
+        term.input("모드");
+        enter(true, true);
+        await receivePty("\x1b[?2004h");
+        deps.agentRef.current = "claude";
+        term.input("다른");
+        deps.agentRef.current = null;
+        term.input("셸에서");
+        deps.agentRef.current = "codex";
+        deps.mirroredRef.current = true;
+        term.input("미러");
+        deps.mirroredRef.current = false;
+        deps.secretRef.current = "Password:";
+        term.input("secret");
+        enter(true, true);
+        deps.secretRef.current = null;
+        term.paste("one\ntwo");
+        term.input("\x01");
+        term.input("/help");
+        expect(inputs()).toEqual(["모드", "\r", "다른", "셸에서", "미러", "secret", "\r", "\x1b[200~one\rtwo\x1b[201~", "\x01", "/help"]);
+      });
+    });
+
     it("a key under the key bar's Ctrl goes as its chord, and letting go of it spends the modifier", async () => {
       const ctrl = { ...NO_STICKY_MODIFIERS, ctrl: true };
       const consumeModifiers = mock((): void => {});

@@ -22,6 +22,8 @@ try:
     # Disambiguation + report all keys; no release/repeat reporting in this probe.
     if mode == "kitty":
         os.write(1, b"\x1b[>9u")
+    if mode == "codex":
+        os.write(1, b"\x1b[?2004h")
     os.write(1, ("PROBE READY " + mode + "\r\n").encode())
     with open(path, "a", buffering=1) as output:
         while True:
@@ -31,6 +33,8 @@ try:
             output.write(data.hex())
             output.flush()
 finally:
+    if mode == "codex":
+        os.write(1, b"\x1b[?2004l")
     if mode == "kitty":
         os.write(1, b"\x1b[<u")
     termios.tcsetattr(0, termios.TCSANOW, before)

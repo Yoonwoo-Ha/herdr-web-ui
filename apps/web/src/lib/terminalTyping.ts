@@ -6,12 +6,15 @@ import { paneStorageId } from "../../../../packages/protocol/machines.ts";
 import { isAppShortcut } from "./shortcuts.ts";
 import { keepDeleteRepeatText, keyboardNeedsText, restoreDeleteRepeatCaret } from "./deleteRepeat.ts";
 import { terminalScreen } from "./terminalScreen.ts";
+import { bracketTextForPaste } from "./terminalInput/clipboard.ts";
 import { beforeCursor, echoed, noteTyped } from "./sentHistory.ts";
 import { plainError, CONTROL_CHARACTER } from "./paneTerminalShared.ts";
 import type { TerminalMount, Disposable, Typed } from "./terminalMountContext.ts";
 
 /** Hangul jamo and syllables, as a Korean keyboard types them */
 const HANGUL = /[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]/u;
+// Codex 0.178 counts plain characters within 8 ms as part of the same possible paste (paste_burst.rs).
+const CODEX_BURST_MS = 8;
 /** Non-typing control sequences (mouse reports, focus in/out) must never clear manual scroll pan. */
 const isNonTypingControlSequence = (data: string): boolean => data === "\x1b[I" || data === "\x1b[O" || /^\x1b\[(<|M)/.test(data);
 
@@ -200,8 +203,7 @@ export function createTyping(m: TerminalMount) {
   // request, so its Ctrl+Enter goes as herdr's key, which herdr encodes as the program asked. A pane on herdr's
   // Windows control session types the console key record of the real key instead: herdr's key name carries none,
   // and a program that asked for no keyboard protocol (Claude Code) gets a plain CR from it.
-  let enterAs: string | null = null;
-  let enterKey: string | null = null;
+  let enterAs: { input: string; key?: string | null; codexNewlineFor?: string } | null = null;
   // xterm.js types Alt+K as ESC k; a program that asked for modifyOtherKeys level 2 (Pi, gentle-shell) reads only
   // the CSI 27;3;107~ xterm and Ghostty send then (#4898). A mirrored pane never hears that request and keeps ESC k.
   let altTyped: string | null = null;
@@ -328,6 +330,28 @@ export function createTyping(m: TerminalMount) {
     event.preventDefault();
     term.input(sequence);
   };
+  const codexPaste = () => m.deps.agentRef.current === "codex" && !mirroredRef.current && term.modes.bracketedPasteMode;
+  let lastSyllable: { target: string; stretch: string; at: number } | null = null;
+  // Without explicit paste boundaries Codex can take the following Enter as another pasted newline.
+  const codexWireText = (pane: string, typed: Typed): string | null => {
+    const { input } = typed;
+    const previous = lastSyllable;
+    lastSyllable = null;
+    if (typed.codexNewlineFor !== undefined) {
+      if (typed.codexNewlineFor !== m.deps.outputTargetRef.current || !codexPaste() || typed.secret
+        || m.promptUnknownFor === pane || m.deps.secretNowRef.current() !== null) return null;
+      return bracketTextForPaste("\r", true);
+    }
+    if (typed.secret || typed.automatic || typed.keys !== null || pasting || pasteMark !== null || !codexPaste()
+      || !/^[\p{L}\p{M}\p{N} ]{1,64}$/u.test(input)) return input;
+    if (/^.{2}/u.test(input)) return bracketTextForPaste(input, true);
+    if (!HANGUL.test(input)) return input;
+    const at = performance.now();
+    const target = m.deps.outputTargetRef.current;
+    const stretch = socket.inputStretch(pane);
+    lastSyllable = { target, stretch, at };
+    return bracketTextForPaste(input, previous?.target === target && previous.stretch === stretch && at - previous.at <= CODEX_BURST_MS);
+  };
   // a key, a chord or text for the pane: sent now, or, when the pane cannot take it, told or held for review
   // true when sent; what is not sent is held or told here
   const sendTyped = (current: string, typed: Typed): boolean => {
@@ -337,6 +361,7 @@ export function createTyping(m: TerminalMount) {
     const rawArrow = typed.arrowModeEpoch !== undefined && typed.arrowModeEpoch !== null
       && typed.arrowModeEpoch === m.arrowModeEpoch && socket.typesArrows();
     if (typed.keys !== null && (typed.chord || !rawArrow)) {
+      lastSyllable = null;
       if (socket.sendKeys(current, typed.keys, typed.typedAt)) { noteSentTyped(current, typed); predictSent(typed, false); return true; }
       // A named arrow that could not be sent must never fall through as its possibly stale CSI bytes.
       if (typed.arrowModeEpoch !== undefined) {
@@ -344,7 +369,13 @@ export function createTyping(m: TerminalMount) {
         return false;
       }
     }
-    if (!typed.chord && !holdPendingTextRef.current && socket.sendInput(current, typed.input, typed.stop, typed.automatic === true, typed.secret, typed.typedAt)) { noteSentTyped(current, typed); predictSent(typed, true); return true; }
+    const text = typed.chord || holdPendingTextRef.current ? null : codexWireText(current, typed);
+    if (text !== null && socket.sendInput(current, text, typed.stop, typed.automatic === true, typed.secret, typed.typedAt)) {
+      noteSentTyped(current, typed);
+      predictSent(typed, true);
+      return true;
+    }
+    lastSyllable = null;
     retainTyped(current, typed, false);
     return false;
   };
@@ -448,11 +479,10 @@ export function createTyping(m: TerminalMount) {
     }
     // a modified Enter (Shift+Enter's newline, Ctrl+Enter's "send now") is decided on before its
     // rewrite: its sequence may carry no line break at all
-    const modifiedEnter = enterAs !== null && data === "\r";
-    const enterChord = modifiedEnter ? enterKey : null;
-    if (modifiedEnter) data = enterAs!;
+    const modifiedEnter = data === "\r" ? enterAs : null;
+    const enterChord = modifiedEnter?.key ?? null;
+    if (modifiedEnter) data = modifiedEnter.input;
     enterAs = null;
-    enterKey = null;
     if (altAs !== null && data === altTyped) data = altAs;
     altAs = null;
     altTyped = null;
@@ -510,6 +540,7 @@ export function createTyping(m: TerminalMount) {
     const arrow = chord === null && !pasting && !composingRef.current && !compositionCommitPendingRef.current && key?.startsWith("Arrow")
       ? terminalChord(key, NO_STICKY_MODIFIERS) : null;
     const typed: Typed = { input, keys: arrow !== null ? [arrow] : chord !== null ? [chord] : null, chord: chord !== null, stop: stopKey !== null && input === "\u001b", secret,
+      ...(modifiedEnter?.codexNewlineFor !== undefined ? { codexNewlineFor: modifiedEnter.codexNewlineFor } : {}),
       // a Stop's keys are dated to the Stop: its second Escape, sent later, goes only over a link up since then
       // xterm's own reply (automatic) belongs to no typing: it neither takes nor clears the mark
       typedAt: pasteMark ?? stopKey ?? (automatic ? null : m.beganMark) ?? markTyped(),
@@ -599,14 +630,18 @@ export function createTyping(m: TerminalMount) {
   const attach = (): void => {
     onModifiedEnter = term.onKey(({ key, domEvent: event }) => {
       enterAs = null;
-      enterKey = null;
-      if (term.options.disableStdin || key !== "\r" || event.key !== "Enter" || event.altKey || event.metaKey
-        || event.isComposing || event.keyCode === 229) return;
-      if (event.shiftKey && !event.ctrlKey) enterAs = "\x1b\r";
+      if (term.options.disableStdin || key !== "\r" || event.key !== "Enter" || event.altKey || event.metaKey || event.keyCode === 229) return;
+      if (event.isComposing) {
+        if (event.keyCode === 13 && event.shiftKey && !event.ctrlKey && codexPaste() && m.promptUnknownFor !== paneRef.current
+          && m.deps.secretNowRef.current() === null) enterAs = { input: "\x1b\r", codexNewlineFor: m.deps.outputTargetRef.current };
+        return;
+      }
+      if (event.shiftKey && !event.ctrlKey) enterAs = { input: "\x1b\r" };
       else if (event.ctrlKey && !event.shiftKey) {
         const windows = paneRef.current !== null && socket.offersWindowsFit(paneRef.current);
-        enterKey = mirroredCtrlEnterKey(fixedGridRef.current, modifyOtherKeysRef.current, windows);
-        enterAs = enterKey !== null ? "\r" : ctrlEnterSequence(modifyOtherKeysRef.current, windows);
+        const chord = mirroredCtrlEnterKey(fixedGridRef.current, modifyOtherKeysRef.current, windows);
+        const input = chord !== null ? "\r" : ctrlEnterSequence(modifyOtherKeysRef.current, windows);
+        if (input !== null) enterAs = { input, key: chord };
       }
     });
     onAltKey = term.onKey(({ key, domEvent: event }) => {

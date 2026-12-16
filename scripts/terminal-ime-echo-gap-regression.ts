@@ -7,10 +7,11 @@
  * is drawn.
  */
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import type { CDPSession, Page } from "playwright-core";
-import { herdrRpc } from "../apps/host/herdr/client.ts";
+import { herdrRpc, paneRead, paneSendKeys, paneSendText } from "../apps/host/herdr/client.ts";
+import { waitUntil } from "./browser-page.ts";
 import { delayInbound } from "./delay-inbound.ts";
 import { withLiveBrowser } from "./live-browser-harness.ts";
 import { shownRows } from "./shown-rows.ts";
@@ -154,4 +155,33 @@ await withLiveBrowser({ tempPrefix: "ovis-ime-echo-gap-" }, async ({ root, origi
     console.log("ok masked prompt: nothing held");
     console.log(`PASS a committed Korean syllable stays shown until its ${ECHO_DELAY_MS} ms echo is drawn, and nothing is held at a masked prompt`);
   });
+
+  const log = join(root, "codex-input.hex");
+  writeFileSync(log, "");
+  await paneSendText(pane, `python3 -u '${resolve("scripts/fixtures/modifier-probe.py")}' '${log}' codex`);
+  await paneSendKeys(pane, ["Enter"]);
+  await waitUntil(async () => (await paneRead({ paneId: pane, source: "visible" })).text.includes("PROBE READY codex"), "Codex input recorder");
+  await herdrRpc("pane.report_agent", { pane_id: pane, source: "manual", agent: "codex", state: "idle" });
+  const bytes = () => Buffer.from(readFileSync(log, "utf8"), "hex").toString();
+  for (const phone of [false, true]) {
+    await openPage({
+      phone, settings: { language: "en", defaultView: "terminal", terminalInputMode: "direct" },
+      url: `${origin}/?pane=${encodeURIComponent(pane)}`,
+    }, async ({ page, context }) => {
+      await page.locator(shownRows(), { hasText: "PROBE READY codex" }).waitFor();
+      const keyboard = page.locator(".pane-frame.is-current .xterm-helper-textarea");
+      await keyboard.focus();
+      const cdp = await context.newCDPSession(page);
+      const before = bytes().length;
+      for (const [key, next] of [["Enter", "x"], ["Shift+Enter", "y"]] as const) {
+        await cdp.send("Input.imeSetComposition", { text: "해줘", selectionStart: 2, selectionEnd: 2 });
+        await page.keyboard.press(key);
+        await page.keyboard.press(next);
+      }
+      await waitUntil(() => bytes().slice(before).endsWith("y"), "the key after Shift+Enter");
+      const word = "\x1b[200~해줘\x1b[201~";
+      assert.equal(bytes().slice(before), `${word}\rx${word}\x1b[200~\r\x1b[201~y`, "Enter submits before x and Shift+Enter stays inside the draft");
+    });
+  }
+  console.log("PASS Codex receives an IME commit before Enter or a literal newline on desktop and phone");
 });
