@@ -100,6 +100,7 @@ const otherUses = [
   "desktop-rollout.yml/plan/Work out the release's share",
   "desktop-rollout.yml/attach/Replace the release's update feeds",
   "desktop.yml/attach/Attach the desktop app to the release",
+  "ios-testflight.yml/verify/Verify release and download attested shell",
   "metrics.yml/report/Update the daily throughput issue",
   "metrics.yml/report/Update the weekly CI report issue",
   "pages.yml/current/Check the built commit is main's head",

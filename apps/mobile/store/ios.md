@@ -19,12 +19,48 @@ compliance question. The privacy manifest is `apps/mobile/ios/App/App/PrivacyInf
 The App Store Connect record: name `Ovis for herdr`, primary language English (U.S.), bundle ID
 `sh.ovis.app`, SKU `ovis-ios`.
 
-**API key**, only if uploads should run from the command line instead of Xcode: App Store Connect > Users and
-Access > Integrations > App Store Connect API > Team Keys > +, name `ovis-upload`, access App
-Manager. Download the `.p8` once and keep it with the Key ID and Issuer ID in your password
-manager; it never goes into the repository. Xcode's own upload needs no key.
+**API key**, for GitHub Actions TestFlight uploads (or command-line uploads without Xcode): App Store Connect > Users and
+Access > Integrations > App Store Connect API > Team Keys > +, name `ovis-upload`. For Xcode cloud-managed
+distribution signing (`xcodebuild -exportArchive` without a local distribution `.p12`), the key needs **Admin**
+(or **Cloud Managed Distribution** permission alongside **App Manager**). If you prefer an **App Manager** key
+without cloud-managed distribution signing, also provide an Apple Distribution certificate via `IOS_DIST_CERT_P12`
+and `IOS_DIST_CERT_P12_PASSWORD`. Download the `.p8` once and keep it with the Key ID and Issuer ID in your password
+manager; it never goes into the repository.
 
-## 3. Build and upload (the owner, on his Mac with Xcode)
+Create the GitHub environment `ios-release` restricted to deployment branch `main`, and add its secrets:
+- `IOS_ASC_KEY_P8` (raw PEM or base64), `IOS_ASC_KEY_ID`, `IOS_ASC_ISSUER_ID` (required)
+- `IOS_DEV_CERT_P12` (base64 `.p12`) and `IOS_DEV_CERT_P12_PASSWORD` (optional, to reuse one Apple Development
+  certificate across CI runs instead of creating one per run)
+- `IOS_DIST_CERT_P12` (base64 `.p12`) and `IOS_DIST_CERT_P12_PASSWORD` (optional, if not using cloud-managed
+  distribution signing)
+
+Xcode's own local upload needs no key.
+
+## 3. Build and upload
+
+### From GitHub Actions (no Mac required)
+
+Once the `ios-release` environment secrets above are set, run **Actions → iOS TestFlight → Run workflow** on `main`
+(or via `gh`):
+
+```bash
+gh workflow run ios-testflight.yml --ref main -f tag=v0.5.17 -f version=1.0.8 -f build_number=17
+```
+
+- `verify` (no secrets, no checkout) checks that the release is published, downloads `dist-shell.tar.gz`,
+  verifies its SHA-256 and `release.yml@refs/heads/main` build attestation, and outputs the attested commit SHA.
+- `prepare` (no secrets, Xcode 26) checks out that immutable commit SHA, runs `check.sh`, installs packages,
+  and packs the verified release shell via `bun run sync`.
+- `upload` (`environment: ios-release`, Xcode 26) checks App Store Connect so duplicate build numbers fail
+  before archiving, archives, verifies every file and provenance field inside `App.app/bundled-shell`, and
+  uploads to TestFlight.
+- `version` / `build_number`: optional overrides when uploading from a tag whose `project.pbxproj`
+  still holds an already-uploaded build number.
+- `upload=false`: runs an unsigned archive and bundled-shell verification in `prepare` without touching `ios-release`.
+- When updating Swift packages on a Mac, commit `Package.resolved` so CI locks resolution with
+  `-onlyUsePackageVersionsFromResolvedFile`.
+
+### Locally (on a Mac with Xcode)
 
 What App Store Connect has:
 
@@ -52,7 +88,7 @@ read the instructions from that tag with `git show "$tag:app/store/ios.md"`.
 ```bash
 tag=vX.Y.Z   # the release whose shell the app carries
 git switch --detach "$tag"
-sh apps/mobile/ios/check.sh                                     # the app's Swift tests, which no CI job runs
+sh apps/mobile/ios/check.sh                                     # the app's Swift tests
 bun install                                             # the app is a workspace: this installs its packages too
 dir="$(mktemp -d)"
 gh release download "$tag" --pattern 'dist-shell.tar.gz*' --dir "$dir"

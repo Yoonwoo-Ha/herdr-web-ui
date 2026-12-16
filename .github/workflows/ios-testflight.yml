@@ -1,0 +1,729 @@
+name: iOS TestFlight
+# Builds the iOS app from a published release tag (vX.Y.Z), carrying that tag's attested dist-shell.tar.gz,
+# and uploads it to TestFlight via App Store Connect API signing (apps/mobile/store/ios.md).
+#
+# Job isolation:
+# 1. verify (ubuntu-24.04, no secrets, no checkout): verifies main, the published tag, dist-shell SHA-256,
+#    and release.yml build attestation, then outputs the immutable attested commit SHA.
+# 2. prepare (macos-15, no secrets): checks out the verified SHA, selects Xcode 26, runs Swift tests,
+#    installs packages, syncs the verified shell, and (on upload=false) runs an unsigned archive check.
+# 3. upload (macos-15, environment: ios-release): holds App Store Connect credentials strictly after
+#    verify + prepare, never runs bun install or Swift test code, checks for duplicate builds, archives,
+#    verifies every bundled shell file and provenance field, and uploads to TestFlight.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Published release tag to build and upload (vX.Y.Z)'
+        required: true
+        type: string
+      version:
+        description: 'Marketing version override (X.Y.Z); leave empty to use the tag project version'
+        required: false
+        type: string
+        default: ''
+      build_number:
+        description: 'Build number override (positive integer); leave empty to use the tag project build'
+        required: false
+        type: string
+        default: ''
+      upload:
+        description: 'Sign and upload to TestFlight (uncheck to run an unsigned archive verification only)'
+        required: false
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: ios-testflight-${{ inputs.tag }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    name: Verify release and attested shell
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.release.outputs.sha }}
+      shell_sha256: ${{ steps.release.outputs.shell_sha256 }}
+    steps:
+      - name: Require a release tag from main
+        env:
+          RELEASE_REF: ${{ github.ref }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          APP_VERSION: ${{ inputs.version }}
+          APP_BUILD: ${{ inputs.build_number }}
+        run: |
+          if [ "$RELEASE_REF" != refs/heads/main ]; then
+            echo "::error::Run an iOS TestFlight build from main, not $RELEASE_REF." >&2
+            exit 1
+          fi
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$RELEASE_TAG' is not a release tag (vX.Y.Z)." >&2
+            exit 1
+          fi
+          if [ -n "$APP_VERSION" ] && [[ ! "$APP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$APP_VERSION' is not a marketing version (X.Y.Z)." >&2
+            exit 1
+          fi
+          if [ -n "$APP_BUILD" ] && [[ ! "$APP_BUILD" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::'$APP_BUILD' is not a positive integer build number." >&2
+            exit 1
+          fi
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+          no-cache: true
+      - name: Verify release and download attested shell
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          # Confirm the release is published (not draft or prerelease) and resolve the tag's immutable commit SHA
+          meta=$(gh release view "$RELEASE_TAG" --repo "$GH_REPO" --json isDraft,isPrerelease,tagName)
+          bun -e '
+            const m = JSON.parse(process.argv[1]);
+            if (m.tagName !== process.argv[2] || m.isDraft || m.isPrerelease) {
+              console.error(`Release ${process.argv[2]} must be published (not draft or prerelease).`);
+              process.exit(1);
+            }
+          ' "$meta" "$RELEASE_TAG"
+          ref_json=$(gh api "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG")
+          ref_type=$(bun -e 'console.log(JSON.parse(process.argv[1]).object.type)' "$ref_json")
+          ref_sha=$(bun -e 'console.log(JSON.parse(process.argv[1]).object.sha)' "$ref_json")
+          if [ "$ref_type" = "tag" ]; then
+            tag_sha=$(gh api "repos/$GH_REPO/git/tags/$ref_sha" --jq '.object.sha')
+          else
+            tag_sha="$ref_sha"
+          fi
+          if [[ ! "$tag_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Could not resolve commit SHA for $RELEASE_TAG (got '$tag_sha')." >&2
+            exit 1
+          fi
+          dir="$RUNNER_TEMP/release-shell"
+          mkdir -p "$dir"
+          gh release download "$RELEASE_TAG" --repo "$GH_REPO" --pattern 'dist-shell.tar.gz' --pattern 'dist-shell.tar.gz.sha256' --dir "$dir"
+          sha256=$(cut -d ' ' -f 1 "$dir/dist-shell.tar.gz.sha256")
+          if [[ ! "$sha256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::$RELEASE_TAG's dist-shell.tar.gz.sha256 holds no SHA-256." >&2
+            exit 1
+          fi
+          actual=$(sha256sum "$dir/dist-shell.tar.gz" | cut -d ' ' -f 1)
+          if [ "$actual" != "$sha256" ]; then
+            echo "::error::$RELEASE_TAG's dist-shell.tar.gz ($actual) does not match its .sha256 ($sha256)." >&2
+            exit 1
+          fi
+          gh attestation verify "$dir/dist-shell.tar.gz" \
+            --repo "$GH_REPO" \
+            --cert-identity "https://github.com/$GH_REPO/.github/workflows/release.yml@refs/heads/main" \
+            --source-ref refs/heads/main \
+            --deny-self-hosted-runners \
+            --format json > "$dir/attestation.json"
+          attested_sha=$(bun -e '
+            const entries = JSON.parse(await Bun.file(process.argv[1]).text());
+            const shell = entries.find((entry) => (entry?.verificationResult?.statement?.subject ?? [])
+              .some((subject) => subject?.name === "dist-shell.tar.gz" && subject?.digest?.sha256 === process.argv[2]));
+            console.log(shell?.verificationResult?.statement?.predicate?.buildDefinition?.resolvedDependencies?.[0]?.digest?.gitCommit ?? "");
+          ' "$dir/attestation.json" "$sha256")
+          if [ "$attested_sha" != "$tag_sha" ]; then
+            echo "::error::$RELEASE_TAG's dist-shell.tar.gz was attested for commit '$attested_sha', not tag commit '$tag_sha'." >&2
+            exit 1
+          fi
+          echo "sha=$tag_sha" >> "$GITHUB_OUTPUT"
+          echo "shell_sha256=$sha256" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-verified-shell
+          path: |
+            ${{ runner.temp }}/release-shell/dist-shell.tar.gz
+            ${{ runner.temp }}/release-shell/dist-shell.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 1
+
+  prepare:
+    name: Prepare and check iOS bundle
+    needs: verify
+    runs-on: macos-15
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      mobile_root: ${{ steps.mobile.outputs.root }}
+      version: ${{ steps.meta.outputs.version }}
+      build_number: ${{ steps.meta.outputs.build_number }}
+    steps:
+      - name: Select Xcode 26 and verify iOS SDK
+        run: |
+          set -euo pipefail
+          xcode_app=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -z "$xcode_app" ]; then
+            echo "::error::No Xcode 26 installation found under /Applications (Capacitor 8 and App Store uploads require Xcode 26)." >&2
+            ls -d /Applications/Xcode*.app 2>/dev/null || true
+            exit 1
+          fi
+          sudo xcode-select -s "$xcode_app/Contents/Developer"
+          xcodebuild -version
+          sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+          echo "Selected iOS SDK: $sdk"
+          major=${sdk%%.*}
+          if [ -z "$major" ] || [ "$major" -lt 26 ]; then
+            echo "::error::Expected iOS SDK 26 or newer, got '$sdk'." >&2
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+          persist-credentials: false
+      - name: Locate the mobile app in this commit
+        id: mobile
+        run: |
+          for root in apps/mobile app; do
+            if [ -d "$root/ios/App/App.xcodeproj" ]; then
+              echo "root=$root" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "::error::No iOS project under apps/mobile or app at $(git rev-parse HEAD)." >&2
+          exit 1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+          no-cache: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Run iOS Swift checks
+        env:
+          MOBILE_ROOT: ${{ steps.mobile.outputs.root }}
+        run: sh "$MOBILE_ROOT/ios/check.sh"
+      - name: Install packages
+        run: bun install --frozen-lockfile
+      - name: Install the mobile app's packages
+        if: hashFiles(format('{0}/bun.lock', steps.mobile.outputs.root)) != ''
+        working-directory: ${{ steps.mobile.outputs.root }}
+        run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ios-verified-shell
+          path: ${{ runner.temp }}/release-shell
+      - name: Re-verify downloaded release shell digest
+        env:
+          EXPECTED_SHA256: ${{ needs.verify.outputs.shell_sha256 }}
+        run: |
+          set -euo pipefail
+          actual=$(shasum -a 256 "$RUNNER_TEMP/release-shell/dist-shell.tar.gz" | cut -d ' ' -f 1)
+          if [ "$actual" != "$EXPECTED_SHA256" ]; then
+            echo "::error::Downloaded release shell digest '$actual' does not match verified '$EXPECTED_SHA256'." >&2
+            exit 1
+          fi
+      - name: Sync web assets and verified release shell into iOS
+        working-directory: ${{ steps.mobile.outputs.root }}
+        env:
+          OVIS_APP_SHELL_ARCHIVE: ${{ runner.temp }}/release-shell/dist-shell.tar.gz
+          OVIS_APP_SHELL_SHA256: ${{ needs.verify.outputs.shell_sha256 }}
+          OVIS_APP_SHELL_TAG: ${{ inputs.tag }}
+        run: bun run sync
+      - name: Ensure shared App scheme and resolve version metadata
+        id: meta
+        env:
+          MOBILE_ROOT: ${{ steps.mobile.outputs.root }}
+          APP_VERSION: ${{ inputs.version }}
+          APP_BUILD: ${{ inputs.build_number }}
+        run: |
+          set -euo pipefail
+          scheme="$MOBILE_ROOT/ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme"
+          if [ ! -f "$scheme" ]; then
+            mkdir -p "$(dirname "$scheme")"
+            cat > "$scheme" <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <Scheme
+             LastUpgradeVersion = "2600"
+             version = "1.7">
+             <BuildAction
+                parallelizeBuildables = "YES"
+                buildImplicitDependencies = "YES"
+                buildArchitectures = "Automatic">
+                <BuildActionEntries>
+                   <BuildActionEntry
+                      buildForTesting = "YES"
+                      buildForRunning = "YES"
+                      buildForProfiling = "YES"
+                      buildForArchiving = "YES"
+                      buildForAnalyzing = "YES">
+                      <BuildableReference
+                         BuildableIdentifier = "primary"
+                         BlueprintIdentifier = "504EC3031FED79650016851F"
+                         BuildableName = "App.app"
+                         BlueprintName = "App"
+                         ReferencedContainer = "container:App.xcodeproj">
+                      </BuildableReference>
+                   </BuildActionEntry>
+                </BuildActionEntries>
+             </BuildAction>
+             <ArchiveAction
+                buildConfiguration = "Release"
+                revealArchiveInOrganizer = "YES">
+             </ArchiveAction>
+          </Scheme>
+          EOF
+          fi
+          pbx="$MOBILE_ROOT/ios/App/App.xcodeproj/project.pbxproj"
+          version="$APP_VERSION"
+          build_number="$APP_BUILD"
+          if [ -z "$version" ]; then
+            version=$(sed -n 's/^[[:space:]]*MARKETING_VERSION = \([0-9][0-9.]*\);$/\1/p' "$pbx" | head -n 1)
+          fi
+          if [ -z "$build_number" ]; then
+            build_number=$(sed -n 's/^[[:space:]]*CURRENT_PROJECT_VERSION = \([0-9][0-9]*\);$/\1/p' "$pbx" | head -n 1)
+          fi
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || [[ ! "$build_number" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Could not resolve valid version ('$version') and build number ('$build_number')." >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "build_number=$build_number" >> "$GITHUB_OUTPUT"
+      - name: Compute expected bundled-shell manifest
+        env:
+          MOBILE_ROOT: ${{ steps.mobile.outputs.root }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          SHELL_SHA256: ${{ needs.verify.outputs.shell_sha256 }}
+          EXPECTED_SHA: ${{ needs.verify.outputs.sha }}
+        run: |
+          set -euo pipefail
+          bun -e '
+            import { createHash } from "node:crypto";
+            import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+            import { join, sep } from "node:path";
+            const base = join(process.env.MOBILE_ROOT!, "bundled-shell");
+            const prov = JSON.parse(readFileSync(join(base, "shell-provenance.json"), "utf8"));
+            if (prov.source !== "release" || prov.tag !== process.env.RELEASE_TAG || prov.sha256 !== process.env.SHELL_SHA256 || prov.revision !== process.env.EXPECTED_SHA || prov.dirty !== false) {
+              console.error("Unexpected shell-provenance.json:", prov);
+              process.exit(1);
+            }
+            const files: Record<string, string> = {};
+            for (const rel of readdirSync(base, { recursive: true, encoding: "utf8" }).sort()) {
+              const full = join(base, rel);
+              if (!statSync(full).isFile()) continue;
+              let key = rel.split(sep).join("/");
+              if (key === "shell/index.html") key = "shell/index.shellpage";
+              else if (key === "shell/render.html") key = "shell/render.shellpage";
+              files[key] = createHash("sha256").update(readFileSync(full)).digest("hex");
+            }
+            writeFileSync(join(process.env.RUNNER_TEMP!, "expected-bundled-shell.json"), JSON.stringify({ provenance: prov, files }, null, 2) + "\n");
+          '
+      - name: Resolve Swift package dependencies
+        env:
+          MOBILE_ROOT: ${{ steps.mobile.outputs.root }}
+        run: |
+          set -euo pipefail
+          resolved="$MOBILE_ROOT/ios/App/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+          if [ ! -f "$resolved" ]; then
+            xcodebuild -resolvePackageDependencies \
+              -project "$MOBILE_ROOT/ios/App/App.xcodeproj" \
+              -scheme App
+          fi
+          test -f "$resolved"
+      - name: Unsigned archive verification (upload=false)
+        if: "!inputs.upload"
+        env:
+          MOBILE_ROOT: ${{ steps.mobile.outputs.root }}
+          APP_VERSION: ${{ steps.meta.outputs.version }}
+          APP_BUILD: ${{ steps.meta.outputs.build_number }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          SHELL_SHA256: ${{ needs.verify.outputs.shell_sha256 }}
+          EXPECTED_SHA: ${{ needs.verify.outputs.sha }}
+        run: |
+          set -euo pipefail
+          archive_path="$RUNNER_TEMP/Ovis.xcarchive"
+          xcodebuild archive \
+            -project "$MOBILE_ROOT/ios/App/App.xcodeproj" \
+            -scheme App \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$archive_path" \
+            -onlyUsePackageVersionsFromResolvedFile \
+            "MARKETING_VERSION=$APP_VERSION" \
+            "CURRENT_PROJECT_VERSION=$APP_BUILD" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=
+          ARCHIVE_APP="$archive_path/Products/Applications/App.app" \
+          EXPECTED_MANIFEST="$RUNNER_TEMP/expected-bundled-shell.json" \
+          bun -e '
+            import { createHash } from "node:crypto";
+            import { readdirSync, readFileSync, statSync } from "node:fs";
+            import { join, sep } from "node:path";
+            const expected = JSON.parse(readFileSync(process.env.EXPECTED_MANIFEST!, "utf8"));
+            const bundled = join(process.env.ARCHIVE_APP!, "bundled-shell");
+            const prov = JSON.parse(readFileSync(join(bundled, "shell-provenance.json"), "utf8"));
+            if (prov.source !== "release" || prov.tag !== process.env.RELEASE_TAG || prov.sha256 !== process.env.SHELL_SHA256 || prov.revision !== process.env.EXPECTED_SHA || prov.dirty !== false) {
+              console.error("Archive shell-provenance.json mismatch:", prov);
+              process.exit(1);
+            }
+            const actual: Record<string, string> = {};
+            for (const rel of readdirSync(bundled, { recursive: true, encoding: "utf8" }).sort()) {
+              const full = join(bundled, rel);
+              if (!statSync(full).isFile()) continue;
+              const key = rel.split(sep).join("/");
+              if (key.startsWith("shell/") && key.endsWith(".html") && !key.startsWith("shell/assets/")) {
+                console.error("Stray HTML page in archived bundled-shell:", key);
+                process.exit(1);
+              }
+              actual[key] = createHash("sha256").update(readFileSync(full)).digest("hex");
+            }
+            for (const req of ["shell/index.shellpage", "shell/render.shellpage", "shell-policy.json", "shell-provenance.json"]) {
+              if (!actual[req]) {
+                console.error("Missing required bundled-shell entry:", req);
+                process.exit(1);
+              }
+            }
+            if (JSON.stringify(actual) !== JSON.stringify(expected.files)) {
+              console.error("Archived bundled-shell files do not match expected manifest.");
+              process.exit(1);
+            }
+            console.log(`Verified ${Object.keys(actual).length} bundled-shell files for ${prov.tag} (${prov.revision.slice(0, 10)})`);
+          '
+      - name: Stage prepared iOS inputs for signing
+        if: inputs.upload
+        env:
+          MOBILE_ROOT: ${{ steps.mobile.outputs.root }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ios-prepared"
+          paths=(
+            "$MOBILE_ROOT/bundled-shell"
+            "$MOBILE_ROOT/ios/App/App/public"
+            "$MOBILE_ROOT/ios/App/App/capacitor.config.json"
+            "$MOBILE_ROOT/ios/App/App/config.xml"
+            "$MOBILE_ROOT/ios/App/CapApp-SPM"
+            "$MOBILE_ROOT/ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme"
+            "$MOBILE_ROOT/ios/App/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+          )
+          if [ -e "node_modules/@capacitor/barcode-scanner" ]; then
+            paths+=("node_modules/@capacitor/barcode-scanner")
+          fi
+          if [ -e "$MOBILE_ROOT/node_modules/@capacitor/barcode-scanner" ]; then
+            paths+=("$MOBILE_ROOT/node_modules/@capacitor/barcode-scanner")
+          fi
+          if [ -f "$MOBILE_ROOT/ios/hosted-origin.generated.xcconfig" ]; then
+            paths+=("$MOBILE_ROOT/ios/hosted-origin.generated.xcconfig")
+          fi
+          # -h dereferences Bun workspace symlinks (e.g. node_modules/@capacitor/barcode-scanner) so upload needs no bun install
+          tar -chzf "$RUNNER_TEMP/ios-prepared/prepared.tar.gz" "${paths[@]}"
+          cp "$RUNNER_TEMP/expected-bundled-shell.json" "$RUNNER_TEMP/ios-prepared/expected-bundled-shell.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.upload
+        with:
+          name: ios-prepared-bundle
+          path: ${{ runner.temp }}/ios-prepared
+          if-no-files-found: error
+          retention-days: 1
+
+  upload:
+    name: Sign and upload to TestFlight
+    needs: [verify, prepare]
+    if: inputs.upload
+    runs-on: macos-15
+    timeout-minutes: 45
+    environment: ios-release
+    permissions: {}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Select Xcode 26 and verify iOS SDK
+        run: |
+          set -euo pipefail
+          xcode_app=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -z "$xcode_app" ]; then
+            echo "::error::No Xcode 26 installation found under /Applications (Capacitor 8 and App Store uploads require Xcode 26)." >&2
+            ls -d /Applications/Xcode*.app 2>/dev/null || true
+            exit 1
+          fi
+          sudo xcode-select -s "$xcode_app/Contents/Developer"
+          xcodebuild -version
+          sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+          echo "Selected iOS SDK: $sdk"
+          major=${sdk%%.*}
+          if [ -z "$major" ] || [ "$major" -lt 26 ]; then
+            echo "::error::Expected iOS SDK 26 or newer, got '$sdk'." >&2
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+          no-cache: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ios-prepared-bundle
+          path: ${{ runner.temp }}/ios-prepared
+      - name: Restore prepared iOS inputs and verify shell provenance
+        env:
+          MOBILE_ROOT: ${{ needs.prepare.outputs.mobile_root }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          SHELL_SHA256: ${{ needs.verify.outputs.shell_sha256 }}
+          EXPECTED_SHA: ${{ needs.verify.outputs.sha }}
+        run: |
+          set -euo pipefail
+          tar -xzf "$RUNNER_TEMP/ios-prepared/prepared.tar.gz" --no-same-owner --no-same-permissions
+          bun -e '
+            import { readFileSync } from "node:fs";
+            import { join } from "node:path";
+            const prov = JSON.parse(readFileSync(join(process.env.MOBILE_ROOT!, "bundled-shell/shell-provenance.json"), "utf8"));
+            if (prov.source !== "release" || prov.tag !== process.env.RELEASE_TAG || prov.sha256 !== process.env.SHELL_SHA256 || prov.revision !== process.env.EXPECTED_SHA || prov.dirty !== false) {
+              console.error("Prepared shell-provenance.json mismatch:", prov);
+              process.exit(1);
+            }
+          '
+      - name: Prepare App Store Connect credentials and check build number
+        id: asc
+        env:
+          IOS_ASC_KEY_P8: ${{ secrets.IOS_ASC_KEY_P8 }}
+          IOS_ASC_KEY_ID: ${{ secrets.IOS_ASC_KEY_ID }}
+          IOS_ASC_ISSUER_ID: ${{ secrets.IOS_ASC_ISSUER_ID }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          IOS_DEV_CERT_P12: ${{ secrets.IOS_DEV_CERT_P12 }}
+          IOS_DEV_CERT_P12_PASSWORD: ${{ secrets.IOS_DEV_CERT_P12_PASSWORD }}
+          IOS_DIST_CERT_P12: ${{ secrets.IOS_DIST_CERT_P12 }}
+          IOS_DIST_CERT_P12_PASSWORD: ${{ secrets.IOS_DIST_CERT_P12_PASSWORD }}
+          APP_VERSION: ${{ needs.prepare.outputs.version }}
+          APP_BUILD: ${{ needs.prepare.outputs.build_number }}
+        run: |
+          set -euo pipefail
+          if [ -z "$IOS_ASC_KEY_P8" ] || [ -z "$IOS_ASC_KEY_ID" ] || [ -z "$IOS_ASC_ISSUER_ID" ]; then
+            echo "::error::Missing App Store Connect credentials in the ios-release environment: set IOS_ASC_KEY_P8, IOS_ASC_KEY_ID and IOS_ASC_ISSUER_ID (apps/mobile/store/ios.md)." >&2
+            exit 1
+          fi
+          team_id="${APPLE_TEAM_ID:-5987KT43TJ}"
+          if [[ ! "$team_id" =~ ^[A-Z0-9]{10}$ ]]; then
+            echo "::error::APPLE_TEAM_ID '$team_id' is not a 10-character Apple Team ID." >&2
+            exit 1
+          fi
+          key_dir="$RUNNER_TEMP/asc"
+          key_path="$key_dir/asc-key.p8"
+          (
+            umask 077
+            mkdir -p "$key_dir"
+            if [[ "$IOS_ASC_KEY_P8" == *"BEGIN PRIVATE KEY"* ]]; then
+              printf '%s\n' "$IOS_ASC_KEY_P8" > "$key_path"
+            else
+              printf '%s' "$IOS_ASC_KEY_P8" | base64 --decode > "$key_path"
+            fi
+          )
+          if ! grep -q 'BEGIN PRIVATE KEY' "$key_path"; then
+            echo "::error::IOS_ASC_KEY_P8 did not decode to a PEM private key." >&2
+            exit 1
+          fi
+          # Fail fast if credentials are rejected or if APP_BUILD already exists on App Store Connect
+          ASC_KEY_PATH="$key_path" bun -e '
+            import { createPrivateKey, sign } from "node:crypto";
+            import { readFileSync } from "node:fs";
+            const b64u = (v: Buffer | string) => Buffer.from(v).toString("base64url");
+            const now = Math.floor(Date.now() / 1000);
+            const head = b64u(JSON.stringify({ alg: "ES256", kid: process.env.IOS_ASC_KEY_ID, typ: "JWT" }));
+            const body = b64u(JSON.stringify({ iss: process.env.IOS_ASC_ISSUER_ID, iat: now, exp: now + 600, aud: "appstoreconnect-v1" }));
+            const key = createPrivateKey(readFileSync(process.env.ASC_KEY_PATH!, "utf8"));
+            const sig = sign("sha256", Buffer.from(`${head}.${body}`), { key, dsaEncoding: "ieee-p1363" });
+            const jwt = `${head}.${body}.${b64u(sig)}`;
+            const api = async (path: string) => {
+              const res = await fetch(`https://api.appstoreconnect.apple.com${path}`, { headers: { Authorization: `Bearer ${jwt}` } });
+              if (!res.ok) throw new Error(`App Store Connect API ${path} returned HTTP ${res.status}: ${await res.text()}`);
+              return res.json() as Promise<{ data?: Array<{ id: string; attributes?: { version?: string } }> }>;
+            };
+            const q = (params: Record<string, string>) => new URLSearchParams(params).toString();
+            const apps = await api(`/v1/apps?${q({ "filter[bundleId]": "sh.ovis.app", limit: "1" })}`);
+            const appId = apps.data?.[0]?.id;
+            if (!appId) throw new Error("No App Store Connect app found for bundleId sh.ovis.app");
+            const builds = await api(`/v1/builds?${q({
+              "filter[app]": appId,
+              "filter[preReleaseVersion.platform]": "IOS",
+              "filter[preReleaseVersion.version]": process.env.APP_VERSION!,
+              "filter[version]": process.env.APP_BUILD!,
+              limit: "1",
+            })}`);
+            if ((builds.data?.length ?? 0) > 0) {
+              console.error(`::error::Build ${process.env.APP_VERSION} (${process.env.APP_BUILD}) already exists on App Store Connect for sh.ovis.app. Pass a higher build_number input.`);
+              process.exit(1);
+            }
+            console.log(`Verified App Store Connect credentials and confirmed build ${process.env.APP_VERSION} (${process.env.APP_BUILD}) is unused.`);
+          '
+          keychain="$RUNNER_TEMP/ovis-ios-build.keychain-db"
+          need_keychain=false
+          if [ -n "$IOS_DEV_CERT_P12" ] || [ -n "$IOS_DEV_CERT_P12_PASSWORD" ]; then
+            if [ -z "$IOS_DEV_CERT_P12" ] || [ -z "$IOS_DEV_CERT_P12_PASSWORD" ]; then
+              echo "::error::Set both IOS_DEV_CERT_P12 and IOS_DEV_CERT_P12_PASSWORD, or leave both unset." >&2
+              exit 1
+            fi
+            need_keychain=true
+          fi
+          if [ -n "$IOS_DIST_CERT_P12" ] || [ -n "$IOS_DIST_CERT_P12_PASSWORD" ]; then
+            if [ -z "$IOS_DIST_CERT_P12" ] || [ -z "$IOS_DIST_CERT_P12_PASSWORD" ]; then
+              echo "::error::Set both IOS_DIST_CERT_P12 and IOS_DIST_CERT_P12_PASSWORD, or leave both unset." >&2
+              exit 1
+            fi
+            need_keychain=true
+          fi
+          if [ "$need_keychain" = true ]; then
+            keychain_pass=$(openssl rand -hex 24)
+            security create-keychain -p "$keychain_pass" "$keychain"
+            security set-keychain-settings -lut 21600 "$keychain"
+            security unlock-keychain -p "$keychain_pass" "$keychain"
+            if [ -n "$IOS_DEV_CERT_P12" ]; then
+              (umask 077 && printf '%s' "$IOS_DEV_CERT_P12" | base64 --decode > "$key_dir/dev-cert.p12")
+              security import "$key_dir/dev-cert.p12" -P "$IOS_DEV_CERT_P12_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+              rm -f "$key_dir/dev-cert.p12"
+            fi
+            if [ -n "$IOS_DIST_CERT_P12" ]; then
+              (umask 077 && printf '%s' "$IOS_DIST_CERT_P12" | base64 --decode > "$key_dir/dist-cert.p12")
+              security import "$key_dir/dist-cert.p12" -P "$IOS_DIST_CERT_P12_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+              rm -f "$key_dir/dist-cert.p12"
+            fi
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_pass" "$keychain"
+            security list-keychains -d user -s "$keychain" login.keychain-db
+          fi
+          echo "key_path=$key_path" >> "$GITHUB_OUTPUT"
+          echo "team_id=$team_id" >> "$GITHUB_OUTPUT"
+      - name: Archive iOS app and verify archived shell
+        id: archive
+        env:
+          MOBILE_ROOT: ${{ needs.prepare.outputs.mobile_root }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          SHELL_SHA256: ${{ needs.verify.outputs.shell_sha256 }}
+          EXPECTED_SHA: ${{ needs.verify.outputs.sha }}
+          APP_VERSION: ${{ needs.prepare.outputs.version }}
+          APP_BUILD: ${{ needs.prepare.outputs.build_number }}
+          TEAM_ID: ${{ steps.asc.outputs.team_id }}
+          KEY_PATH: ${{ steps.asc.outputs.key_path }}
+          KEY_ID: ${{ secrets.IOS_ASC_KEY_ID }}
+          ISSUER_ID: ${{ secrets.IOS_ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          archive_path="$RUNNER_TEMP/Ovis.xcarchive"
+          args=(
+            archive
+            -project "$MOBILE_ROOT/ios/App/App.xcodeproj"
+            -scheme App
+            -configuration Release
+            -destination 'generic/platform=iOS'
+            -archivePath "$archive_path"
+            -onlyUsePackageVersionsFromResolvedFile
+            "MARKETING_VERSION=$APP_VERSION"
+            "CURRENT_PROJECT_VERSION=$APP_BUILD"
+            "DEVELOPMENT_TEAM=$TEAM_ID"
+            -allowProvisioningUpdates
+            -authenticationKeyPath "$KEY_PATH"
+            -authenticationKeyID "$KEY_ID"
+            -authenticationKeyIssuerID "$ISSUER_ID"
+          )
+          xcodebuild "${args[@]}"
+          app_dir="$archive_path/Products/Applications/App.app"
+          ARCHIVE_APP="$app_dir" \
+          EXPECTED_MANIFEST="$RUNNER_TEMP/ios-prepared/expected-bundled-shell.json" \
+          bun -e '
+            import { createHash } from "node:crypto";
+            import { readdirSync, readFileSync, statSync } from "node:fs";
+            import { join, sep } from "node:path";
+            const expected = JSON.parse(readFileSync(process.env.EXPECTED_MANIFEST!, "utf8"));
+            const bundled = join(process.env.ARCHIVE_APP!, "bundled-shell");
+            const prov = JSON.parse(readFileSync(join(bundled, "shell-provenance.json"), "utf8"));
+            if (prov.source !== "release" || prov.tag !== process.env.RELEASE_TAG || prov.sha256 !== process.env.SHELL_SHA256 || prov.revision !== process.env.EXPECTED_SHA || prov.dirty !== false) {
+              console.error("Archive shell-provenance.json mismatch:", prov);
+              process.exit(1);
+            }
+            const actual: Record<string, string> = {};
+            for (const rel of readdirSync(bundled, { recursive: true, encoding: "utf8" }).sort()) {
+              const full = join(bundled, rel);
+              if (!statSync(full).isFile()) continue;
+              const key = rel.split(sep).join("/");
+              if (key.startsWith("shell/") && key.endsWith(".html") && !key.startsWith("shell/assets/")) {
+                console.error("Stray HTML page in archived bundled-shell:", key);
+                process.exit(1);
+              }
+              actual[key] = createHash("sha256").update(readFileSync(full)).digest("hex");
+            }
+            for (const req of ["shell/index.shellpage", "shell/render.shellpage", "shell-policy.json", "shell-provenance.json"]) {
+              if (!actual[req]) {
+                console.error("Missing required bundled-shell entry:", req);
+                process.exit(1);
+              }
+            }
+            if (JSON.stringify(actual) !== JSON.stringify(expected.files)) {
+              console.error("Archived bundled-shell files do not match expected manifest.");
+              process.exit(1);
+            }
+            console.log(`Verified ${Object.keys(actual).length} archived bundled-shell files for ${prov.tag} (${prov.revision.slice(0, 10)})`);
+          '
+          built_version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app_dir/Info.plist")
+          built_build=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app_dir/Info.plist")
+          if [ "$built_version" != "$APP_VERSION" ] || [ "$built_build" != "$APP_BUILD" ]; then
+            echo "::error::Archived Info.plist has $built_version ($built_build), expected $APP_VERSION ($APP_BUILD)." >&2
+            exit 1
+          fi
+          echo "path=$archive_path" >> "$GITHUB_OUTPUT"
+      - name: Upload to TestFlight
+        env:
+          ARCHIVE_PATH: ${{ steps.archive.outputs.path }}
+          TEAM_ID: ${{ steps.asc.outputs.team_id }}
+          KEY_PATH: ${{ steps.asc.outputs.key_path }}
+          KEY_ID: ${{ secrets.IOS_ASC_KEY_ID }}
+          ISSUER_ID: ${{ secrets.IOS_ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          export_plist="$RUNNER_TEMP/ExportOptions.plist"
+          cat > "$export_plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>destination</key>
+            <string>upload</string>
+            <key>manageAppVersionAndBuildNumber</key>
+            <false/>
+            <key>method</key>
+            <string>app-store-connect</string>
+            <key>signingStyle</key>
+            <string>automatic</string>
+            <key>teamID</key>
+            <string>${TEAM_ID}</string>
+          </dict>
+          </plist>
+          EOF
+          xcodebuild -exportArchive \
+            -archivePath "$ARCHIVE_PATH" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -exportOptionsPlist "$export_plist" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY_PATH" \
+            -authenticationKeyID "$KEY_ID" \
+            -authenticationKeyIssuerID "$ISSUER_ID"
+      - name: Write build summary
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          APP_VERSION: ${{ needs.prepare.outputs.version }}
+          APP_BUILD: ${{ needs.prepare.outputs.build_number }}
+          SHELL_SHA256: ${{ needs.verify.outputs.shell_sha256 }}
+        run: |
+          {
+            echo "### iOS TestFlight upload"
+            echo "- Release tag: \`$RELEASE_TAG\`"
+            echo "- App version: \`$APP_VERSION ($APP_BUILD)\`"
+            echo "- Shell SHA-256: \`$SHELL_SHA256\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Clean up signing credentials
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/asc"
+          security delete-keychain "$RUNNER_TEMP/ovis-ios-build.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/ovis-ios-build.keychain-db"
