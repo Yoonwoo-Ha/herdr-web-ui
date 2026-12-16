@@ -768,6 +768,8 @@ const BASE: Record<string, string> = {
   "Saved order": "默认顺序",
   "Most left": "剩余最多",
   "Most used": "用量最高",
+  "Draft": "草稿",
+  "Pull requests": "拉取请求",
 };
 
 export const ZH_PARTS: Record<string, Record<string, string>> = {

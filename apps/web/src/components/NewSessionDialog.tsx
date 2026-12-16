@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { FolderOpen, X } from "lucide-react";
+import { FolderOpen, GitBranch, X } from "lucide-react";
 
 import type { AgentKind, SlashCommand } from "../../../../packages/protocol/protocol.ts";
+import type { GitResolveResponse } from "../../../../packages/protocol/pull-request.ts";
 import { MAX_LABEL_CHARS } from "../../../../packages/protocol/labels.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { AddAgentPanel } from "./AddAgentPanel.tsx";
@@ -69,6 +70,7 @@ export interface DialogFields {
   cwd: string | null;
   name: string | null;
   agent: string | null;
+  gitUrl?: string | null;
 }
 
 interface NewSessionDraft {
@@ -143,8 +145,19 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
   const t = useT();
   const { settings, update: updateSettings } = useSettings();
   const machineId = useMachineId();
-  const { createTab, createWorkspace, fetchAgentKinds, fetchAgentCommands } = useMachineApi();
+  const { createTab, createWorkspace, createWorktree, resolveGitTarget, cloneRepository, fetchAgentKinds, fetchAgentCommands } = useMachineApi();
   const machineSessions = useMachineSessions();
+  const [sourceMode, setSourceMode] = useState<"folder" | "git">("folder");
+  const [gitInput, setGitInput] = useState("");
+  const [gitResolving, setGitResolving] = useState(false);
+  const [gitResolved, setGitResolved] = useState<GitResolveResponse | null>(null);
+  const [gitError, setGitError] = useState<string | null>(null);
+  const [gitTargetDir, setGitTargetDir] = useState("");
+  const [gitEditingDir, setGitEditingDir] = useState(false);
+  const [gitPrAction, setGitPrAction] = useState<"worktree" | "ask">("worktree");
+  const [pendingStep, setPendingStep] = useState<string | null>(null);
+  const promptEdited = useRef(false);
+  const gitFieldRef = useRef<HTMLInputElement>(null);
   const [agents, setAgents] = useState<AgentKind[]>(() => peekAgentKinds(machineId) ?? []);
   const [agentKind, setAgentKind] = useState(rememberedAgent);
   const [cwd, setCwd] = useState(defaultCwd ?? "");
@@ -213,6 +226,17 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
     setName(filled?.name ?? saved?.name ?? "");
     setUltracode(false);
     setPrompt(saved?.prompt ?? "");
+    promptEdited.current = Boolean(saved?.prompt);
+    const initialGitUrl = !tab && filled?.gitUrl ? filled.gitUrl : "";
+    setSourceMode(initialGitUrl ? "git" : "folder");
+    setGitInput(initialGitUrl);
+    setGitResolved(null);
+    setGitError(null);
+    setGitResolving(false);
+    setGitTargetDir("");
+    setGitEditingDir(false);
+    setGitPrAction("worktree");
+    setPendingStep(null);
     setGroupPicked(false);
     setSkills(null);
     setError(null);
@@ -302,6 +326,43 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
     if (!modelEdited.current) setModel(defaults.model);
     if (!effortEdited.current) setEffort(defaults.effort);
   }, [open, agentKind, defaults.model, defaults.effort]);
+  useEffect(() => {
+    if (!open || tab || sourceMode !== "git") return;
+    const raw = gitInput.trim();
+    if (raw === "") {
+      setGitResolving(false);
+      setGitResolved(null);
+      setGitError(null);
+      return;
+    }
+    const controller = new AbortController();
+    setGitResolving(true);
+    setGitError(null);
+    const timer = window.setTimeout(() => {
+      void resolveGitTarget(raw, controller.signal)
+        .then((res) => {
+          if (controller.signal.aborted) return;
+          setGitResolved(res);
+          setGitTargetDir(res.suggested_dir);
+          setGitEditingDir(false);
+          setGitResolving(false);
+          setGitError(null);
+          if (!promptEdited.current && res.draft_prompt) setPrompt(res.draft_prompt);
+        })
+        .catch((reason: unknown) => {
+          if (controller.signal.aborted) return;
+          setGitResolved(null);
+          setGitResolving(false);
+          const msg = reason instanceof ApiError && reason.detail ? reason.detail : userErrorMessage(reason).message;
+          setGitError(msg);
+        });
+    }, 280);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [open, tab, sourceMode, gitInput, resolveGitTarget]);
+
   if (!open) {
     return (
       <UiDialog open={false} onClose={onClose} manageBack={false} finalFocus={() => !made.current}>
@@ -312,10 +373,10 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
 
   const selectedAgent = agents.find((agent) => agent.kind === agentKind);
   const agentLabel = selectedAgent?.label ?? agentKind;
-  const pendingLabel = selectedAgent ? t("Starting {agent}… up to 60s", { agent: selectedAgent.label }) : t("Starting shell…");
+  const pendingLabel = pendingStep ?? (selectedAgent ? t("Starting {agent}… up to 60s", { agent: selectedAgent.label }) : t("Starting shell…"));
   const fieldsDisabled = pending || refreshing || createdPaneId !== null;
   const can = launchCapabilities(agentKind);
-  const launched = dialogLaunch({ agent: agentKind, model, effort, ultracode, prompt }, modes);
+  const launched = dialogLaunch({ agent: agentKind, model, effort, ultracode, prompt: agentKind !== "" ? prompt : "" }, modes);
   const fault = "fault" in launched ? launched.fault : null;
   const launch = "fault" in launched ? null : launched;
   const suggestions = modelSuggestions(agentKind);
@@ -480,7 +541,118 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
     onClose();
   };
 
+  const startFromGit = async (): Promise<void> => {
+    if (pending || refreshing || guard.current.busy()) return;
+    if (createdPaneId !== null) { onCreated(createdPaneId, createdStarted, createdKept); return; }
+    if (launch === null || gitResolved === null || gitResolving) return;
+    setPending(true);
+    setError(null);
+    setCwdError(null);
+    const res = gitResolved;
+    const connection = machineSessions?.peek(machineId)?.connection ?? null;
+    const ahead = agentKind === "" ? catchTypeAhead() : null;
+    try {
+      rememberAgent(agentKind);
+      const baseReq = createRequest({ tab: null, directory: res.existing?.cwd ?? gitTargetDir.trim(), name }, launch, connection);
+
+      if (res.kind === "pr" && gitPrAction === "ask" && res.existing) {
+        setPendingStep(t("Opening read-only session…"));
+        const created = await createWorkspace({
+          ...baseReq,
+          cwd: res.existing.cwd,
+          label: name.trim() || `${res.repo_name} #${res.number}`,
+        });
+        setPending(false);
+        setPendingStep(null);
+        writeNewSessionDraft(draftKey, null);
+        ahead?.handTo(machineId, created.pane_id);
+        made.current = true;
+        onCreated(created.pane_id, agentKind !== "" && created.agent_started !== false, firstMessageOutcome(baseReq, created).kind === "queued");
+        return;
+      }
+
+      if (res.existing && (res.kind === "pr" || res.kind === "issue") && res.branch && !res.cli_warning) {
+        setPendingStep(res.fetch_ref ? t("Fetching {ref} and creating worktree…", { ref: res.branch }) : t("Creating worktree {branch}…", { branch: res.branch }));
+        const wt = await createWorktree({
+          workspace_id: res.existing.workspace_id,
+          branch: res.branch,
+          ...(res.fetch_ref ? { fetch_ref: res.fetch_ref } : {}),
+          ...(name.trim() ? { label: name.trim() } : {}),
+          ...(baseReq.agent ? { agent: baseReq.agent } : {}),
+          ...(baseReq.first_message ? { first_message: baseReq.first_message, ...(baseReq.first_message_connection ? { first_message_connection: baseReq.first_message_connection } : {}) } : {}),
+        });
+        setPending(false);
+        setPendingStep(null);
+        writeNewSessionDraft(draftKey, null);
+        ahead?.handTo(machineId, wt.pane_id);
+        made.current = true;
+        const queued = Boolean(baseReq.first_message && wt.first_message && "id" in wt.first_message);
+        onCreated(wt.pane_id, agentKind !== "" && wt.agent_started !== false, queued);
+        return;
+      }
+
+      let targetPath = res.existing?.cwd ?? gitTargetDir.trim();
+      if (!res.existing) {
+        setPendingStep(t("Cloning {repo} on {pc}…", { repo: res.repo, pc: pcTitle }));
+        const cloned = await cloneRepository({
+          clone_url: res.clone_url,
+          ssh_url: res.ssh_url,
+          target_dir: gitTargetDir.trim() || res.suggested_dir,
+        });
+        targetPath = cloned.path;
+      }
+
+      if ((res.kind === "pr" || res.kind === "issue") && res.branch && !res.cli_warning && !res.existing) {
+        setPendingStep(t("Opening repository and creating worktree {branch}…", { branch: res.branch }));
+        const baseWs = await createWorkspace({ cwd: targetPath, label: res.repo_name });
+        const wt = await createWorktree({
+          workspace_id: baseWs.workspace_id,
+          branch: res.branch,
+          ...(res.fetch_ref ? { fetch_ref: res.fetch_ref } : {}),
+          ...(name.trim() ? { label: name.trim() } : {}),
+          ...(baseReq.agent ? { agent: baseReq.agent } : {}),
+          ...(baseReq.first_message ? { first_message: baseReq.first_message, ...(baseReq.first_message_connection ? { first_message_connection: baseReq.first_message_connection } : {}) } : {}),
+        });
+        setRecentFolders(recentDirectories.remember(machineId, [targetPath], true));
+        setPending(false);
+        setPendingStep(null);
+        writeNewSessionDraft(draftKey, null);
+        ahead?.handTo(machineId, wt.pane_id);
+        made.current = true;
+        const queued = Boolean(baseReq.first_message && wt.first_message && "id" in wt.first_message);
+        onCreated(wt.pane_id, agentKind !== "" && wt.agent_started !== false, queued);
+        return;
+      }
+
+      setPendingStep(selectedAgent ? t("Starting {agent}…", { agent: selectedAgent.label }) : t("Starting shell…"));
+      const created = await createWorkspace({
+        ...baseReq,
+        cwd: targetPath,
+      });
+      setRecentFolders(recentDirectories.remember(machineId, [targetPath], true));
+      setPending(false);
+      setPendingStep(null);
+      writeNewSessionDraft(draftKey, null);
+      ahead?.handTo(machineId, created.pane_id);
+      made.current = true;
+      onCreated(created.pane_id, agentKind !== "" && created.agent_started !== false, firstMessageOutcome(baseReq, created).kind === "queued");
+    } catch (reason: unknown) {
+      ahead?.drop();
+      setPending(false);
+      setPendingStep(null);
+      setError(userErrorMessage(reason));
+    }
+  };
+
   const updateCwd = (nextCwd: string): void => {
+    const trimmed = nextCwd.trim();
+    if (!tab && /^(?:https?:\/\/|git@)/i.test(trimmed)) {
+      setSourceMode("git");
+      setBrowsing(false);
+      setGitInput(trimmed);
+      setCwdError(null);
+      return;
+    }
     cwdEdited.current = true;
     setCwd(nextCwd);
     setCwdError(null);
@@ -510,7 +682,7 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
       className="new-session-modal w-[min(100%,calc(var(--sidebar-w)+var(--content-w)/4))] max-[640px]:w-full"
       aria-labelledby="new-session-title"
       tabIndex={-1}
-      render={<form onSubmit={(event) => { event.preventDefault(); void startWorkspace(cwd); }} />}
+      render={<form onSubmit={(event) => { event.preventDefault(); void (!tab && sourceMode === "git" ? startFromGit() : startWorkspace(cwd)); }} />}
     >
       <UiDialogHeader>
         <UiDialogTitle id="new-session-title" title={dialogTitle}>{dialogTitle}</UiDialogTitle>
@@ -535,33 +707,200 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
           </div>
         ) : (
           <div className="field">
-            <label className="field-label" htmlFor="new-session-cwd">{t("Directory")}</label>
-            <div className="new-session-cwd flex gap-2">
-              <input
-                ref={cwdField}
-                id="new-session-cwd"
-                className="input min-w-0 flex-auto font-mono"
-                value={cwd}
-                placeholder="~/projects/app"
+            <div className="mb-1.5 grid grid-cols-2 gap-1 rounded-lg border border-border bg-bg p-0.5" role="tablist" aria-label={t("Workspace source")}>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sourceMode === "folder"}
                 disabled={fieldsDisabled}
-                autoComplete="off"
-                aria-invalid={cwdError !== null || undefined}
-                aria-describedby="new-session-cwd-hint"
-                onChange={(event) => updateCwd(event.target.value)}
-                onBlur={showPathEnd}
-              />
-              <button type="button" className="btn flex-none" aria-expanded={browsing} disabled={fieldsDisabled} onClick={() => setBrowsing((open) => !open)}>
-                <FolderOpen aria-hidden="true" />
-                {t("Browse")}
+                className={cn(
+                  "inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-md border-0 px-2.5 text-xs font-medium cursor-pointer transition-colors",
+                  sourceMode === "folder" ? "bg-elevated text-text-strong shadow-xs" : "bg-transparent text-text-dim hover:text-text",
+                )}
+                onClick={() => setSourceMode("folder")}
+              >
+                <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                {t("Folder on PC")}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sourceMode === "git"}
+                disabled={fieldsDisabled}
+                className={cn(
+                  "inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-md border-0 px-2.5 text-xs font-medium cursor-pointer transition-colors",
+                  sourceMode === "git" ? "bg-elevated text-text-strong shadow-xs" : "bg-transparent text-text-dim hover:text-text",
+                )}
+                onClick={() => { setSourceMode("git"); setBrowsing(false); window.setTimeout(() => gitFieldRef.current?.focus(), 0); }}
+              >
+                <GitBranch className="h-3.5 w-3.5" aria-hidden="true" />
+                {t("Git / Issue / PR")}
               </button>
             </div>
-            {browsing && <DirectoryBrowser start={cwd} onPick={(picked) => { updateCwd(picked); setBrowsing(false); }} onFolder={(path, home) => updateCwd(homeRelative(path, home))} />}
-            <span id="new-session-cwd-hint" className={cn("field-hint", cwdError !== null && "new-session-error m-0 mb-3 text-status-blocked [overflow-wrap:anywhere]")} role={cwdError !== null ? "alert" : undefined}>
-              {cwdError ?? t("absolute path or ~/…")}
-            </span>
+
+            {sourceMode === "folder" ? (
+              <>
+                <label className="field-label" htmlFor="new-session-cwd">{t("Directory")}</label>
+                <div className="new-session-cwd flex gap-2">
+                  <input
+                    ref={cwdField}
+                    id="new-session-cwd"
+                    className="input min-w-0 flex-auto font-mono"
+                    value={cwd}
+                    placeholder="~/projects/app"
+                    disabled={fieldsDisabled}
+                    autoComplete="off"
+                    aria-invalid={cwdError !== null || undefined}
+                    aria-describedby="new-session-cwd-hint"
+                    onChange={(event) => updateCwd(event.target.value)}
+                    onBlur={showPathEnd}
+                  />
+                  <button type="button" className="btn flex-none" aria-expanded={browsing} disabled={fieldsDisabled} onClick={() => setBrowsing((open) => !open)}>
+                    <FolderOpen aria-hidden="true" />
+                    {t("Browse")}
+                  </button>
+                </div>
+                {browsing && <DirectoryBrowser start={cwd} onPick={(picked) => { updateCwd(picked); setBrowsing(false); }} onFolder={(path, home) => updateCwd(homeRelative(path, home))} />}
+                <span id="new-session-cwd-hint" className={cn("field-hint", cwdError !== null && "new-session-error m-0 mb-3 text-status-blocked [overflow-wrap:anywhere]")} role={cwdError !== null ? "alert" : undefined}>
+                  {cwdError ?? t("absolute path or ~/… (or paste a GitHub / GitLab URL)")}
+                </span>
+              </>
+            ) : (
+              <>
+                <label className="field-label" htmlFor="new-session-git-url">{t("Repository, issue, or PR URL")}</label>
+                <input
+                  ref={gitFieldRef}
+                  id="new-session-git-url"
+                  className="input min-w-0 font-mono"
+                  value={gitInput}
+                  placeholder="owner/repo or https://github.com/owner/repo/pull/123"
+                  disabled={fieldsDisabled}
+                  autoComplete="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                  aria-invalid={gitError !== null || undefined}
+                  aria-describedby="new-session-git-hint"
+                  onChange={(event) => setGitInput(event.target.value)}
+                />
+                <span id="new-session-git-hint" className={cn("field-hint", gitError !== null && "text-status-blocked")} role={gitError !== null ? "alert" : undefined}>
+                  {gitResolving
+                    ? t("Inspecting on {pc}…", { pc: pcTitle })
+                    : gitError ?? t("Uses {pc}'s existing git, gh, or glab sign-in. No token is stored in Ovis.", { pc: pcTitle })}
+                </span>
+
+                {gitResolved && (
+                  <div className="mt-2 flex flex-col gap-2 rounded-lg border border-border bg-elevated p-3 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-text-dim">
+                        {gitResolved.host_name} · {gitResolved.kind === "repo" ? t("Repository") : gitResolved.kind === "issue" ? `Issue #${gitResolved.number}` : `${gitResolved.host === "gitlab" ? "MR !" : "PR #"}${gitResolved.number}`}
+                      </span>
+                      {gitResolved.checks_summary ? (
+                        <span className={cn(
+                          "rounded-full px-2 py-0.5 font-medium",
+                          gitResolved.checks_state === "fail" ? "bg-status-blocked-tint text-status-blocked"
+                            : gitResolved.checks_state === "pending" ? "bg-status-working-tint text-status-working"
+                              : "bg-status-done-tint text-status-done",
+                        )}>
+                          {gitResolved.checks_summary}
+                        </span>
+                      ) : (
+                        <span className={cn(
+                          "rounded-full px-2 py-0.5 font-medium",
+                          gitResolved.existing ? "bg-status-done-tint text-status-done" : "bg-status-working-tint text-status-working",
+                        )}>
+                          {gitResolved.existing ? t("Already on PC") : t("Will clone")}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="text-sm font-semibold text-text-strong">
+                      {gitResolved.title ?? gitResolved.repo}
+                    </div>
+
+                    {gitResolved.branch && (
+                      <div className="font-mono text-text-dim">
+                        {gitResolved.base_branch ? `${gitResolved.base_branch} ← ${gitResolved.branch}` : gitResolved.branch}
+                        {gitResolved.author ? ` · @${gitResolved.author}` : ""}
+                      </div>
+                    )}
+
+                    {gitResolved.cli_warning && (
+                      <div className="rounded-md border border-accent/35 bg-accent-tint p-2 text-text-strong leading-relaxed" role="status">
+                        {gitResolved.cli_warning.message}
+                      </div>
+                    )}
+
+                    {gitResolved.kind === "pr" && !gitResolved.cli_warning && gitResolved.existing && (
+                      <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+                        <button
+                          type="button"
+                          disabled={fieldsDisabled}
+                          className={cn(
+                            "flex flex-col items-start rounded-md border p-2 text-left cursor-pointer transition-colors",
+                            gitPrAction === "worktree" ? "border-accent bg-accent-tint" : "border-border bg-panel hover:bg-hover",
+                          )}
+                          onClick={() => setGitPrAction("worktree")}
+                        >
+                          <span className="font-semibold text-text-strong">{t("Work on PR")}</span>
+                          <span className="text-[11px] text-text-dim">{t("Checkout in worktree")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={fieldsDisabled}
+                          className={cn(
+                            "flex flex-col items-start rounded-md border p-2 text-left cursor-pointer transition-colors",
+                            gitPrAction === "ask" ? "border-accent bg-accent-tint" : "border-border bg-panel hover:bg-hover",
+                          )}
+                          onClick={() => setGitPrAction("ask")}
+                        >
+                          <span className="font-semibold text-text-strong">{t("Just ask")}</span>
+                          <span className="text-[11px] text-text-dim">{t("No checkout")}</span>
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="border-t border-border pt-2">
+                      {gitResolved.existing ? (
+                        <div className="text-status-done">
+                          {gitResolved.kind === "repo"
+                            ? t("Already cloned at {path} — opens directly.", { path: gitResolved.existing.cwd })
+                            : gitPrAction === "ask" && gitResolved.kind === "pr"
+                              ? t("Opens on {path} without touching branches.", { path: gitResolved.existing.cwd })
+                              : t("Already on {pc} — opens a worktree under {label}.", { pc: pcTitle, label: gitResolved.existing.label })}
+                        </div>
+                      ) : (
+                        <div className="flex flex-col gap-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="truncate font-mono text-text-strong" title={gitTargetDir}>
+                              {t("Clone into")} {gitTargetDir || gitResolved.suggested_dir}
+                            </span>
+                            <button
+                              type="button"
+                              className="border-0 bg-transparent p-0 text-xs font-medium text-accent cursor-pointer hover:underline"
+                              disabled={fieldsDisabled}
+                              onClick={() => setGitEditingDir((v) => !v)}
+                            >
+                              {gitEditingDir ? t("Done") : t("Change")}
+                            </button>
+                          </div>
+                          {gitEditingDir && (
+                            <input
+                              className="input font-mono text-xs"
+                              value={gitTargetDir}
+                              disabled={fieldsDisabled}
+                              onChange={(event) => setGitTargetDir(event.target.value)}
+                            />
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
           </div>
         )}
-        {!tab && shownFolders.length > 0 && <div className="field new-session-recents">
+        {!tab && sourceMode === "folder" && shownFolders.length > 0 && <div className="field new-session-recents">
           <span className="field-label" id="new-session-recents">{t("Recent folders")}</span>
           <RecentFolderChips folders={shownFolders} disabled={fieldsDisabled} labelledBy="new-session-recents" basename={directoryBasename}
             onPick={(path) => { updateCwd(path); setBrowsing(false); }} />
@@ -643,7 +982,7 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
             disabled={fieldsDisabled}
             placeholder={t("Optional")}
             aria-describedby="new-session-prompt-hint"
-            onChange={(event) => setPrompt(event.target.value)}
+            onChange={(event) => { promptEdited.current = true; setPrompt(event.target.value); }}
           />
           <span id="new-session-prompt-hint" className="field-hint">{promptHint}</span>
           {skills !== null && (skills.rows.length > 0 || skills.note !== null) && <div className="new-session-skills-field mt-2 flex flex-col gap-1">
@@ -672,7 +1011,19 @@ export function NewSessionDialog({ open, defaultCwd, tab = null, onClose, onPend
       </UiDialogBody>
       <UiDialogFooter>
         <button type="button" className="btn btn-ghost" disabled={pending} onClick={cancelDialog}>{t("Cancel")}</button>
-        <button type="submit" className="btn btn-primary new-session-submit min-w-[5.5rem]" disabled={pending || refreshing || fault !== null}>{t(pending ? "Starting…" : createdPaneId !== null ? "Open" : "Start")}</button>
+        <button type="submit" className="btn btn-primary new-session-submit min-w-[5.5rem]" disabled={pending || refreshing || fault !== null || (!tab && sourceMode === "git" && (gitResolving || gitResolved === null || gitError !== null))}>
+          {t(pending
+            ? "Starting…"
+            : createdPaneId !== null
+              ? "Open"
+              : !tab && sourceMode === "git" && gitResolved
+                ? gitResolved.kind === "repo"
+                  ? (gitResolved.existing ? "Open workspace" : "Clone & Start")
+                  : gitResolved.kind === "pr"
+                    ? (gitPrAction === "ask" && gitResolved.existing ? "Ask agent" : gitResolved.existing ? "Open in worktree" : "Clone & checkout")
+                    : (gitResolved.existing ? "Create worktree & Start" : "Clone & Start")
+                : "Start")}
+        </button>
       </UiDialogFooter></>}
     </UiDialog>
   );

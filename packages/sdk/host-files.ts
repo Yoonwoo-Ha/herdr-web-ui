@@ -1,5 +1,5 @@
 import { filePath } from "./resource-requests.ts";
-import type { PullRequestCheckLog, PullRequestMergeRequest, PullRequestView } from "../protocol/pull-request.ts";
+import type { GitResolveResponse, PullRequestCheckLog, PullRequestMergeRequest, PullRequestView, PullRequestsOverviewResponse, WorkspaceCloneRequest, WorkspaceCloneResponse } from "../protocol/pull-request.ts";
 import type { EditableText, TextSaved, TextSaveRequest } from "../protocol/files.ts";
 import { machinePath } from "../protocol/machines.ts";
 import type { DirectoryCreated, DirectoryListing, FileInfo, RepoBranchComparison, RepoDiffFileList, RepoDiffFilePatch, RepoDiffRefs, RepoDiffScope, ProjectFavicon } from "../protocol/protocol.ts";
@@ -107,9 +107,22 @@ export function createFilesRequests(http: HostHttp) {
     await sendJson(machinePath(machineId, "workspace/pr/merge"), "POST", { ...(target.paneId ? { pane_id: target.paneId } : {}), ...(target.directory ? { directory: target.directory } : {}), ...merge } satisfies PullRequestMergeRequest);
   }
 
+  async function resolveGitTarget(input: string, machineId = "local", signal?: AbortSignal): Promise<GitResolveResponse> {
+    return postJson(machinePath(machineId, "workspace/git-resolve"), { input }, signal);
+  }
+
+  async function cloneRepository(request: WorkspaceCloneRequest, machineId = "local", signal?: AbortSignal): Promise<WorkspaceCloneResponse> {
+    return postJson(machinePath(machineId, "workspace/clone"), request, signal);
+  }
+
+  async function fetchPullRequestsOverview(refresh = false, machineId = "local", signal?: AbortSignal): Promise<PullRequestsOverviewResponse> {
+    const query = refresh ? "?refresh=1" : "";
+    return getJson<PullRequestsOverviewResponse>(machinePath(machineId, `workspace/prs${query}`), signal ? { signal } : undefined);
+  }
+
   return {
     fetchDirectories, createDirectory, fetchFileInfo, fetchEditableText, saveEditableText, fetchProjectFavicon,
     projectFaviconUrl, fileUrl, fetchRepoDiffRefs, fetchRepoDiffFiles, fetchRepoDiffFile, fetchPullRequest,
-    fetchPullRequestLog, mergePullRequest,
+    fetchPullRequestLog, mergePullRequest, resolveGitTarget, cloneRepository, fetchPullRequestsOverview,
   };
 }

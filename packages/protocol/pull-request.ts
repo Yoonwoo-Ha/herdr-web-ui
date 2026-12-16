@@ -82,3 +82,75 @@ export const PULL_REQUEST_MAX_THREADS = 100;
 export const PULL_REQUEST_MAX_COMMENT_CHARS = 2_000;
 export const PULL_REQUEST_LOG_LINES = 80;
 export const PULL_REQUEST_LOG_CHARS = 8_000;
+
+export type GitTargetHost = "github" | "gitlab" | "generic";
+
+export interface GitResolvedExisting {
+  workspace_id: string;
+  label: string;
+  cwd: string;
+}
+
+/** POST /api/workspace/git-resolve: inspects a repo, issue, or PR URL via this PC's own git/gh/glab. */
+export interface GitResolveResponse {
+  kind: "repo" | "pr" | "issue";
+  host: GitTargetHost;
+  host_name: string;
+  repo: string;
+  repo_name: string;
+  clone_url: string;
+  ssh_url: string | null;
+  suggested_dir: string;
+  existing: GitResolvedExisting | null;
+  number?: number;
+  title?: string;
+  url?: string;
+  branch?: string;
+  base_branch?: string;
+  fetch_ref?: string;
+  checks_summary?: string | null;
+  checks_state?: "pass" | "fail" | "pending" | "none";
+  open_threads?: number;
+  author?: string | null;
+  draft_prompt?: string;
+  cli_warning?: { code: string; message: string } | null;
+}
+
+/** POST /api/workspace/clone */
+export interface WorkspaceCloneRequest {
+  clone_url: string;
+  ssh_url?: string | null;
+  target_dir: string;
+}
+
+export interface WorkspaceCloneResponse {
+  path: string;
+  cloned_via: "ssh" | "https";
+  already_existed?: boolean;
+}
+
+/** GET /api/workspace/prs: open pull requests across repositories currently open in workspaces on this PC. */
+export interface PullRequestOverviewItem {
+  repo: string;
+  repo_name: string;
+  host: "github" | "gitlab";
+  number: number;
+  title: string;
+  url: string;
+  head_ref: string;
+  base_ref: string;
+  draft: boolean;
+  author: string | null;
+  checks_state: "pass" | "fail" | "pending" | "none";
+  checks_label: string;
+  review_decision: string | null;
+  workspace_id: string | null;
+  pane_id: string | null;
+  repo_workspace_id: string | null;
+}
+
+export interface PullRequestsOverviewResponse {
+  items: PullRequestOverviewItem[];
+  repos_checked: number;
+  cli_warning: { code: string; message: string } | null;
+}

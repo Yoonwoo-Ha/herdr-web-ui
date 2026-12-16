@@ -763,6 +763,8 @@ const BASE: Record<string, string> = {
   "Saved order": "保存順",
   "Most left": "残量が多い順",
   "Most used": "使用量が多い順",
+  "Draft": "ドラフト",
+  "Pull requests": "プルリクエスト",
 };
 
 export const JA_PARTS: Record<string, Record<string, string>> = {

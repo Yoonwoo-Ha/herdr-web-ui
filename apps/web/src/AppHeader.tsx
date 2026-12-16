@@ -1,5 +1,5 @@
 import type { ReactNode, RefObject } from "react";
-import { ChevronDown, Ellipsis, Eye, FolderOpen, Menu, MessageCircle, PanelLeft, Plus, Search, SquareTerminal, Target, X } from "lucide-react";
+import { ChevronDown, Ellipsis, Eye, FolderOpen, GitPullRequest, Menu, MessageCircle, PanelLeft, Plus, Search, SquareTerminal, Target, X } from "lucide-react";
 import { cn } from "./components/ui/cn.ts";
 import { AgentMark } from "./components/AgentMark.tsx";
 import { agentName } from "./lib/runtimeMove.ts";
@@ -232,6 +232,7 @@ export interface AppHeaderProps {
   fapAvailable?: boolean;
   fapOpen?: boolean;
   onToggleFap?: () => void;
+  onOpenPullRequests?: (() => void) | undefined;
 }
 
 /** The app's header and its More menus: what it draws comes from App, which owns all of it. */
@@ -243,7 +244,7 @@ export function AppHeader({
   connWord, session, sessionLines, sessionShort, position, actions, herdrPrefixWaiting, pcSwitch, shortcutTitle, isSheetWidth, tabsInHeader, tabSheet,
   toggleTabSheet, closeTabSheet, more, toggleMore, closeMore, moreGroup, closeMoreGroup, groupItems, moreItems, chatShown, preloadFiles, phoneTabRow,
   workspaceTabCount, stripInHeader, statusBarShown, showWaiting, moreBase, moreCrumbGoal, filesBeside, toggleFiles,
-  fapAvailable = false, fapOpen = false, onToggleFap
+  fapAvailable = false, fapOpen = false, onToggleFap, onOpenPullRequests
 }: AppHeaderProps) {
   const t = useT();
   const moreButton = <SessionSummaryContext.Consumer>{({ waiting }) => {
@@ -413,6 +414,11 @@ export function AppHeader({
             onClick={onToggleFap}
           >
             Agent Link
+          </button>
+        )}
+        {onOpenPullRequests && wideScreen && (
+          <button type="button" className={`${HEADER_TEXT_BTN_CLS} is-icon w-[var(--bar-control-h)] p-0 justify-center`} aria-label={t("Pull requests")} title={t("Pull requests")} onClick={onOpenPullRequests}>
+            <GitPullRequest aria-hidden="true" />
           </button>
         )}
         {selectedPane && wideScreen && (

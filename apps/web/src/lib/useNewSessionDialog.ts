@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SessionHistoryAgent } from "../../../../packages/protocol/protocol.ts";
 import type { Machine } from "../../../../packages/protocol/machines.ts";
-import type { NewTabTarget } from "../components/NewSessionDialog.tsx";
+import type { DialogFields, NewTabTarget } from "../components/NewSessionDialog.tsx";
 import type { WorktreeRequest } from "../components/WorktreeDialog.tsx";
 import type { CreateDraft } from "./deepLink.ts";
 import { useRecentResumes } from "./useRecentResumes.ts";
@@ -14,8 +14,8 @@ export function useNewSessionMachine() {
 
 export function useNewSessionState({ initialLink, watching = false }: { initialLink: { create?: CreateDraft | null } | null; watching?: boolean }) {
   const [newSessionOpen, setNewSessionOpen] = useState(false);
-  const [newPrefill, setNewPrefill] = useState<Omit<CreateDraft, "kind"> | null>(null);
-  const [newFields, setNewFields] = useState<Omit<CreateDraft, "kind"> | null>(null);
+  const [newPrefill, setNewPrefill] = useState<DialogFields | null>(null);
+  const [newFields, setNewFields] = useState<DialogFields | null>(null);
   const pendingCreate = useRef<CreateDraft | null>(initialLink?.create ?? null);
   const newSessionPending = useRef(false);
   const [newTab, setNewTab] = useState<NewTabTarget | null>(null);
@@ -31,8 +31,8 @@ export function useSessionHistoryList({ machines, sessionHistory, setSessionHist
   sessionHistory: { machineId: string; workspaceId: string; agent: SessionHistoryAgent; paneId: string | null; askingPaneId: string | null; selectedPaneId: string | null } | null;
   setSessionHistory: (value: { machineId: string; workspaceId: string; agent: SessionHistoryAgent; paneId: string | null; askingPaneId: string | null; selectedPaneId: string | null } | null) => void;
   setNewSessionOpen: (value: boolean) => void;
-  setNewPrefill: (value: Omit<CreateDraft, "kind"> | null) => void;
-  setNewFields: (value: Omit<CreateDraft, "kind"> | null) => void;
+  setNewPrefill: (value: DialogFields | null) => void;
+  setNewFields: (value: DialogFields | null) => void;
 }) {
   const closeNewSession = useCallback(() => { setNewSessionOpen(false); setNewPrefill(null); setNewFields(null); }, []);
   const closeSessionHistory = useCallback(() => setSessionHistory(null), []);

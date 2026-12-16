@@ -59,6 +59,11 @@ export interface CreateWorktreeRequest {
   path?: string | null;
   /** started in the new workspace's root pane, as /api/workspace/create starts one */
   agent?: { kind: string; name?: string; args?: string[] } | null;
+  /** optional PR/MR head ref (e.g. refs/pull/123/head) fetched from origin before creating the worktree */
+  fetch_ref?: string | null;
+  /** optional first message queued for the agent's first ready turn, matching POST /api/workspace/create */
+  first_message?: string | null;
+  first_message_connection?: string;
 }
 
 /** POST /api/worktree/open: one of path or branch names the checkout. */
@@ -78,6 +83,8 @@ export interface WorktreeOpened {
   branch: string | null;
   /** create with `agent` only: whether herdr reported it ready in the root pane */
   agent_started?: boolean;
+  /** whether the requested first_message was queued or sent */
+  first_message?: { state: string; id?: string; reason?: string };
   /** The worktree's workspace still exists when its requested agent could not start. */
   error?: { code: string; message: string };
 }

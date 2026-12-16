@@ -15,10 +15,11 @@ import { agentFault, type AgentPayload } from "../panes/agent-launch.ts";
 import { createDirectory, expandedDirectory, listDirectories } from "../services/files/directories.ts";
 import { scopeToPolicy, type FileSafetyScope } from "../services/files/file-view.ts";
 import { FileSafetyError } from "../services/files/fs-safety.ts";
-import { HerdrError, tabMove, tabRename, workspaceMove, workspaceRename, worktreeCreate, worktreeList, worktreeOpen, worktreeRemove } from "../herdr/client.ts";
+import { HerdrError, sessionSnapshot, tabMove, tabRename, workspaceMove, workspaceRename, worktreeCreate, worktreeList, worktreeOpen, worktreeRemove } from "../herdr/client.ts";
 import { badRequest, conflictResponse, isJsonObject, jsonResponse, readJsonObject, setRequestRoute } from "../platform/http.ts";
 import { errorResponse, wordedHeaders } from "../herdr/worded-errors.ts";
 import { paneContext } from "../agents/common/pane-context.ts";
+import { GitStartError, cloneRepository, fetchRefInRepo, listOpenPullRequests, resolveGitTarget, type OpenWorkspaceContext } from "../services/files/git-start.ts";
 import { PullRequestError, mergeInputOf, mergePullRequest, pullRequestLog, pullRequestView } from "../services/files/pull-request.ts";
 import { repoDiffResponse } from "../services/files/repo-diff.ts";
 import { repoLogResponse } from "../services/files/repo-log.ts";
@@ -69,6 +70,25 @@ function envFault(env: unknown): string | null {
   }
   if (bytes > MAX_ENV_BYTES) return `env may hold at most ${MAX_ENV_BYTES} bytes`;
   return null;
+}
+
+async function readOpenWorkspaces(): Promise<OpenWorkspaceContext[]> {
+  try {
+    const snap = await sessionSnapshot();
+    return snap.workspaces.map((ws) => {
+      const pane = snap.panes.find((p) => p.workspace_id === ws.workspace_id) ?? null;
+      const cwd = ws.worktree?.checkout_path ?? pane?.cwd ?? "";
+      return {
+        workspace_id: ws.workspace_id,
+        label: ws.label,
+        cwd,
+        pane_id: pane?.pane_id ?? null,
+        is_linked_worktree: ws.worktree?.is_linked_worktree === true,
+      };
+    }).filter((ws) => ws.cwd !== "");
+  } catch {
+    return [];
+  }
 }
 
 export async function handleWorkspaceRequest(request: Request, url: URL, pathname: string, bunServer: Pick<ServerContext, "timeout">,
@@ -134,6 +154,60 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
     const cwd = await routeFolder(url.searchParams.get("pane_id"), (url.searchParams.get("directory") ?? "").trim());
     if (cwd instanceof Response) return cwd;
     return repoLogResponse(pathname.endsWith("/log") ? "log" : pathname.endsWith("/branches") ? "branches" : "show", cwd, url.searchParams);
+  }
+
+  // Git / Issue / PR target resolution, repository cloning, and open PR overview across workspaces (#585)
+  if (pathname === "/api/workspace/git-resolve") {
+    setRequestRoute(pathname);
+    if (request.method !== "POST") return badRequest("method_not_allowed", "use POST");
+    if (request.headers.get("sec-fetch-site") === "cross-site") return jsonResponse({ error: { code: "cross_site", message: "Git targets are resolved from this app" } }, 403);
+    const payload = await readJsonObject<{ input?: unknown }>(request);
+    if (payload instanceof Response) return payload;
+    if (typeof payload.input !== "string" || payload.input.trim() === "") return badRequest("invalid_git_target", "input is required");
+    try {
+      const openWorkspaces = await readOpenWorkspaces();
+      const resolved = await resolveGitTarget(payload.input, openWorkspaces);
+      return jsonResponse(resolved, 200, { "cache-control": "private, no-store" });
+    } catch (error) {
+      if (error instanceof GitStartError) return jsonResponse({ error: { code: error.code, message: error.message } }, error.status);
+      return errorResponse(error);
+    }
+  }
+
+  if (pathname === "/api/workspace/clone") {
+    setRequestRoute(pathname);
+    if (request.method !== "POST") return badRequest("method_not_allowed", "use POST");
+    if (request.headers.get("sec-fetch-site") === "cross-site") return jsonResponse({ error: { code: "cross_site", message: "Cloning runs from this app" } }, 403);
+    const payload = await readJsonObject<{ clone_url?: unknown; ssh_url?: unknown; target_dir?: unknown }>(request);
+    if (payload instanceof Response) return payload;
+    if (typeof payload.clone_url !== "string" || typeof payload.target_dir !== "string") {
+      return badRequest("invalid_body", "clone_url and target_dir must be strings");
+    }
+    bunServer.timeout(request, 165);
+    try {
+      const cloned = await cloneRepository({
+        clone_url: payload.clone_url,
+        ...(typeof payload.ssh_url === "string" ? { ssh_url: payload.ssh_url } : {}),
+        target_dir: payload.target_dir,
+      });
+      return jsonResponse(cloned, 200, { "cache-control": "private, no-store" });
+    } catch (error) {
+      if (error instanceof GitStartError) return jsonResponse({ error: { code: error.code, message: error.message } }, error.status);
+      return errorResponse(error);
+    }
+  }
+
+  if (pathname === "/api/workspace/prs") {
+    setRequestRoute(pathname);
+    if (request.method !== "GET") return badRequest("method_not_allowed", "use GET");
+    if (request.headers.get("sec-fetch-site") === "cross-site") return jsonResponse({ error: { code: "cross_site", message: "Pull requests are read from this app" } }, 403);
+    try {
+      const openWorkspaces = await readOpenWorkspaces();
+      const overview = await listOpenPullRequests(openWorkspaces, url.searchParams.get("refresh") === "1");
+      return jsonResponse(overview, 200, { "cache-control": "private, no-store" });
+    } catch (error) {
+      return errorResponse(error);
+    }
   }
 
   // The branch's pull request, through this PC's own gh sign-in: read like the changes, merged only on a POST
@@ -334,7 +408,7 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
   if (pathname === "/api/worktree/create" || pathname === "/api/worktree/create-checked" || pathname === "/api/worktree/open") {
     setRequestRoute(pathname);
     if (request.method !== "POST") return badRequest("method_not_allowed", "use POST");
-    const payload = await readJsonObject<{ workspace_id?: unknown; branch?: unknown; base?: unknown; label?: unknown; path?: unknown; agent?: AgentPayload | null; expected_core?: unknown; expected_repo?: unknown }>(request);
+    const payload = await readJsonObject<{ workspace_id?: unknown; branch?: unknown; base?: unknown; label?: unknown; path?: unknown; agent?: AgentPayload | null; expected_core?: unknown; expected_repo?: unknown; fetch_ref?: unknown; first_message?: unknown; first_message_connection?: unknown }>(request);
     if (payload instanceof Response) return payload;
     if (typeof payload.workspace_id !== "string" || payload.workspace_id.length === 0) {
       return badRequest("missing_workspace_id", "workspace_id is required");
@@ -345,9 +419,9 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
       const trimmed = value.trim();
       return trimmed === "" ? undefined : trimmed;
     };
-    let branch: string | undefined, base: string | undefined, label: string | undefined;
+    let branch: string | undefined, base: string | undefined, label: string | undefined, fetchRef: string | undefined;
     try {
-      branch = text(payload.branch, "branch"); base = text(payload.base, "base"); label = text(payload.label, "label");
+      branch = text(payload.branch, "branch"); base = text(payload.base, "base"); label = text(payload.label, "label"); fetchRef = text(payload.fetch_ref, "fetch_ref");
     } catch (response) {
       return response as Response;
     }
@@ -366,12 +440,28 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
     const agent = creating ? payload.agent ?? undefined : undefined;
     const fault = agentFault(agent);
     if (fault !== null) return badRequest("invalid_agent", fault);
+    const rawFirstMessage = payload.first_message === null ? undefined : payload.first_message;
+    const messageFault = firstMessageFault(rawFirstMessage, agent);
+    if (messageFault !== null) return badRequest("invalid_first_message", messageFault);
+    const requester = payload.first_message_connection ?? null;
+    if (requester !== null && (typeof requester !== "string" || requester.length === 0 || requester.length > 128)) {
+      return badRequest("invalid_first_message", "first_message_connection must be the id of this page's connection");
+    }
     if (creating && branch === undefined) return badRequest("missing_branch", "branch is required");
     if (!creating && branch === undefined && path === undefined) return badRequest("missing_target", "path or branch is required");
     // a checkout of a large repository can take a while; Bun's default idle timeout is shorter.
     // and agent.start after it can take a minute more.
     if (creating) bunServer.timeout(request, agent ? 150 : 75);
+    const askedFirst = creating && agent && typeof rawFirstMessage === "string" ? askFirstMessage(requester) : null;
     try {
+      if (creating && fetchRef !== undefined) {
+        const openWs = await readOpenWorkspaces();
+        const sourceWs = openWs.find((w) => w.workspace_id === payload.workspace_id);
+        if (sourceWs?.cwd) {
+          await fetchRefInRepo(sourceWs.cwd, fetchRef);
+          if (base === undefined) base = "FETCH_HEAD";
+        }
+      }
       const current = sessions.captureLifetime();
       const asked = payload.workspace_id;
       const from = (workspaceId: string) => creating
@@ -395,8 +485,23 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
         }, 409, wordedHeaders());
       };
       if (!current()) return disconnected();
-      const launched = agent ? await agents.launch(opened.root_pane.pane_id, agent as AgentLaunch, undefined, undefined, current) : {};
+      askedFirst?.at(opened.root_pane.pane_id);
+      let pid: number | null = null;
+      const launched = agent ? await agents.launch(opened.root_pane.pane_id, agent as AgentLaunch, (value) => { pid = value; }, undefined, current) : {};
       if (!current()) return disconnected();
+      let firstMessageReceipt: { id: string; held?: string } | { error: { code: string; message: string } } | null | undefined;
+      if (askedFirst && typeof rawFirstMessage === "string" && agent) {
+        if ("agent_started" in launched && launched.agent_started) {
+          try {
+            const queued = await queueFirstMessage(opened.root_pane.pane_id, rawFirstMessage, (agent as AgentLaunch).kind, askedFirst, pid, current);
+            firstMessageReceipt = { id: queued.id, ...(queued.state === "held" && queued.error ? { held: queued.error.code } : {}) };
+          } catch (err) {
+            firstMessageReceipt = { error: { code: "first_message_not_queued", message: err instanceof Error ? err.message : String(err) } };
+          }
+        } else {
+          firstMessageReceipt = null;
+        }
+      }
       broadcastAll({ type: "session-changed" });
       return jsonResponse({
         workspace_id: opened.workspace.workspace_id,
@@ -405,14 +510,18 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
         path: opened.worktree.path,
         branch: opened.worktree.branch,
         ...launched,
+        ...(firstMessageReceipt !== undefined ? { first_message: firstMessageReceipt } : {}),
       }, 200, wordedHeaders());
     } catch (error) {
+      if (error instanceof GitStartError) return jsonResponse({ error: { code: error.code, message: error.message } }, error.status);
       // git's own words for a branch that has no commit yet (a folder just `git init`ed): with no
       // base named there is nothing to check out from, which the dialog says in its own words
       if (creating && base === undefined && error instanceof HerdrError && error.code === "worktree_create_failed" && /invalid reference: HEAD\b/u.test(error.message)) {
         return conflictResponse("repository_without_commits", "the repository has no commits yet");
       }
       return errorResponse(error);
+    } finally {
+      askedFirst?.end();
     }
   }
 

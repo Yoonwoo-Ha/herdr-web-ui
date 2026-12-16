@@ -20,7 +20,7 @@ export const LOCAL_DRIVE_POSTS: readonly string[] = [
   "pane/split", "pane/zoom", "pane/swap", "pane/move", "pane/resize", "pane/clear", "pane/focus",
   "pane/prompt/answer", "layout/ratio", "workspace/create", "workspace/rename", "workspace/close",
   "pane/model",
-  "workspace/move", "workspace/directories", "workspace/pr/merge", "worktree/create", "worktree/open",
+  "workspace/move", "workspace/directories", "workspace/git-resolve", "workspace/clone", "workspace/pr/merge", "worktree/create", "worktree/open",
   "worktree/remove", "tab/create", "tab/rename", "tab/close", "tab/move", "tab/move-to-workspace",
   "agent/rename", "sessions/resume", "plugin/action", "seen", "connection-diagnostics",
   "agent-catalog/install", "agent-catalog/sign-in", "usage/statusline", "usage/login", "usage/login/code",
@@ -63,6 +63,6 @@ export const DISPATCH_READS: ReadonlySet<string> = new Set([
   "pane/conversation", "pane/conversation/search", "pane/conversation/image", "pane/conversation/tool-output",
   "pane/summary", "pane/omo-tasks", "pane/background-agent", "pane/plan", "pane/artifacts", "pane/btw", "pane/prompt", "pane/model",
   "workspace/directories", "workspace/diff/files", "workspace/diff/file", "workspace/diff/refs",
-  "workspace/git/log", "workspace/git/branches", "workspace/git/show", "workspace/pr", "workspace/pr/log",
+  "workspace/git/log", "workspace/git/branches", "workspace/git/show", "workspace/pr", "workspace/pr/log", "workspace/prs",
   "worktree/list", "worktree/inventory", "fs/stat", "fs/file", "fs/favicon", "fs/text",
 ].map(path => `/api/${path}`));

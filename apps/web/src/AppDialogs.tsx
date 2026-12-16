@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { NewSessionDialog } from "./components/NewSessionDialog.tsx";
+import { PullRequestsOverviewDialog } from "./components/PullRequestsOverviewDialog.tsx";
 import { WorktreeRequestDialog } from "./components/WorktreeDialog.tsx";
 import { UnsentTextDialog } from "./components/UnsentText.tsx";
 import { CommandPalette } from "./components/CommandPalette.tsx";
@@ -118,6 +119,10 @@ export interface AppDialogsProps {
   rememberResume: ReturnType<typeof useSessionHistoryList>["rememberResume"];
   sessionHistoryWorkspace: ReturnType<typeof useSessionHistoryList>["sessionHistoryWorkspace"];
   filesDialog: (docked: boolean) => ReactNode;
+  prOverviewOpen: boolean;
+  onClosePrOverview: () => void;
+  onOpenGitUrl: (url: string) => void;
+  onOpenNewWorkspace: () => void;
 }
 
 /** The dialogs over the app (new workspace, history, PCs, settings, files, diffs, the palette): App opens and closes them. */
@@ -129,7 +134,7 @@ export function AppDialogs({
   settingsSection, closeSettings, onSettingsPage, newSessionOpen, newPrefill, setNewFields, newSessionPending, newTab, sessionHistory, worktreeFor, setWorktreeFor,
   settingsSaveError, settingsSavePaused, settingsSaveRetrying, retrySettingsSave, fileEditable, load, afterTabCreate, enableNotifications, selectTarget, selectTargetRef, selectedPane,
   picturesByDefault, view, pickView, unsentFor, closeUnsent, recover, actions, sidebarMachines, closeNewSession, closeSessionHistory, recentResumes, rememberResume,
-  sessionHistoryWorkspace, filesDialog
+  sessionHistoryWorkspace, filesDialog, prOverviewOpen, onClosePrOverview, onOpenGitUrl, onOpenNewWorkspace
 }: AppDialogsProps) {
   const t = useT();
   return (
@@ -223,6 +228,16 @@ export function AppDialogs({
       {unsentFor && <UnsentTextDialog machines={machines} target={unsentFor} canRecover={unsentFor.pane.agent != null} onClose={closeUnsent} onRecover={recover} />}
       <CommandPalette key={selectedMachineId} machines={sidebarMachines} onSelect={selectTarget} open={paletteOpen} initialQuery={paletteQuery} onClose={() => setPaletteOpen(false)} snapshot={snapshot} online={selectedMachine?.state === "connected"} selectedPaneId={selectedPaneId}
         view={terminalPeek !== null ? "terminal" : view} actions={actions} watching={viewOnly(selectedMachineId)} />
+      <MachineContext.Provider value={selectedMachineId}>
+        <PullRequestsOverviewDialog
+          open={prOverviewOpen}
+          machineName={selectedMachine?.name ?? selectedMachineId}
+          onClose={onClosePrOverview}
+          onSelectPane={(paneId) => { selectTarget(selectedMachineId, paneId); }}
+          onOpenGitUrl={onOpenGitUrl}
+          onOpenNewWorkspace={onOpenNewWorkspace}
+        />
+      </MachineContext.Provider>
       <MarkdownLinkMenu />
     </>
   );

@@ -6,6 +6,7 @@ import { pcLinks } from "../../../../packages/protocol/pc-links.ts";
 import { resolveHerdrKeys } from "../../../../packages/protocol/herdr-keys.ts";
 import type { DevicePairedEvent, DevicePairedSeenEvent, DevicesRevokedAll, HealthAuth, IntegrationsResponse, OmoActivity, PairedDevice, PairingCode, PluginActionsResponse, PortalStatus, RelayStatus, UsageReport, WorktreeEntry, WorktreeInventory, WorktreeListing, WorktreeOpened, WorktreeRemoved } from "../../../../packages/protocol/protocol.ts";
 import type { PushSubscriptionStatus, SessionHistoryAgent, SessionHistoryResponse, SessionResumeResponse } from "../../../../packages/protocol/protocol.ts";
+import type { GitResolveResponse, PullRequestsOverviewResponse, WorkspaceCloneResponse } from "../../../../packages/protocol/pull-request.ts";
 import type { SystemReport } from "../../../../packages/protocol/system.ts";
 import { VOICE_DEFAULTS, type VoiceStatus } from "../../../../packages/protocol/voice.ts";
 import { ALERT_WEBHOOK_PRESETS, type AlertWebhookSave, type AlertWebhookView } from "../../../../packages/protocol/alert-webhook.ts";
@@ -580,6 +581,59 @@ export async function route(url: URL, method: string, init: RequestInit | undefi
     const made = createDemoWorkspace(checkout.path, label ?? checkout.label, typeof agent?.kind === "string" ? agent.kind : null, worktreeMetadata(repo, checkout.path));
     structureChanged();
     return json({ workspace_id: made.workspace_id, pane_id: made.pane_id, already_open: false, path: checkout.path, branch: checkout.branch, ...(agent ? { agent_started: made.agent_started } : {}) } satisfies WorktreeOpened);
+  }
+  if (path === "/api/workspace/prs" && method === "GET") {
+    const firstWorkspace = snapshot().workspaces[0];
+    const firstPane = firstWorkspace && snapshot().panes.find((pane) => pane.workspace_id === firstWorkspace.workspace_id);
+    const response: PullRequestsOverviewResponse = {
+      items: firstWorkspace ? [{
+        repo: "ovis-sh/ovis",
+        repo_name: "ovis",
+        host: "github",
+        number: 585,
+        title: "feat(workspace): start workspaces from Git/Issue/PR URLs",
+        url: "https://github.com/ovis-sh/ovis/pull/585",
+        head_ref: "feat/github-585-clone-pr",
+        base_ref: "main",
+        draft: false,
+        author: "demo",
+        checks_state: "pass",
+        checks_label: "1/1 passed",
+        review_decision: "APPROVED",
+        workspace_id: firstWorkspace.workspace_id,
+        pane_id: firstPane?.pane_id ?? null,
+        repo_workspace_id: firstWorkspace.workspace_id,
+      }] : [],
+      repos_checked: firstWorkspace ? 1 : 0,
+      cli_warning: null,
+    };
+    return json(response);
+  }
+  if (path === "/api/workspace/git-resolve" && method === "POST") {
+    const body = await bodyOf(init, input);
+    const raw = typeof body["input"] === "string" ? body["input"].trim() : "";
+    if (!raw || !raw.includes("/")) return error("invalid_git_target", "Enter owner/repo or a valid GitHub, GitLab, or Git URL.", 400);
+    const firstWorkspace = snapshot().workspaces[0];
+    const firstPane = firstWorkspace && snapshot().panes.find((pane) => pane.workspace_id === firstWorkspace.workspace_id);
+    const response: GitResolveResponse = {
+      kind: "repo",
+      host: "github",
+      host_name: "GitHub",
+      repo: "ovis-sh/ovis",
+      repo_name: "ovis",
+      clone_url: "https://github.com/ovis-sh/ovis.git",
+      ssh_url: "git@github.com:ovis-sh/ovis.git",
+      suggested_dir: "~/workspace/ovis",
+      existing: firstWorkspace ? { workspace_id: firstWorkspace.workspace_id, label: firstWorkspace.label, cwd: firstPane?.cwd ?? "/home/demo/ovis" } : null,
+      cli_warning: null,
+    };
+    return json(response);
+  }
+  if (path === "/api/workspace/clone" && method === "POST") {
+    const body = await bodyOf(init, input);
+    const targetDir = typeof body["target_dir"] === "string" && body["target_dir"].trim() ? body["target_dir"].trim() : "/home/demo/workspace/ovis";
+    const response: WorkspaceCloneResponse = { path: targetDir, cloned_via: "https", already_existed: false };
+    return json(response);
   }
   return paneRoute(url, method, init, input);
 }
