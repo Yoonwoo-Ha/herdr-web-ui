@@ -877,6 +877,21 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
             }
             return false;
           }
+          if (codexTyped) {
+            // Codex on Windows draws a typed answer a few letters at a time: one look could find half of it and refuse the Enter
+            const shows = (screen: string): boolean => responder === "codex-question"
+              ? parseCodexNotes(screen, draft) !== null : codexAsyncAnswerMatches(screen, parsed, draft);
+            while (asks() && !request.signal.aborted && Date.now() < deadline) {
+              const screen = await Promise.race([liveScreen(body.pane_id), Bun.sleep(Math.max(0, deadline - Date.now())).then(() => null)]);
+              if (screen !== null && shows(screen)) {
+                // letters that come this fast read as a paste to Codex: an Enter within 120ms of the last is a line break in it
+                await Bun.sleep(200);
+                return asks() && !request.signal.aborted;
+              }
+              await Bun.sleep(50);
+            }
+            return false;
+          }
           if (responder === "letta-model") {
             // Letta's picker, its search as the keys so far left it (the line drops trailing spaces): a closed
             // picker would hand the next key to Letta's input
@@ -961,8 +976,8 @@ export async function answerPrompt(request: Pick<Request, "signal">, body: Promp
             if (editorAnswer && committed && !customTyped && checkBeforeText && (responder !== "agy-question" || agyWriteInOpened)
               && !(await customEditorReady(""))) return promptChanged();
             // the paste can show a moment after its write: wait, bounded, for the editor to hold it before the fresh check of
-            // the Enter (gjc's menu and agy redraw late; pi's readers look once)
-            if (editorAnswer && customTyped && (responder === "dsh-question" || checkBeforeText) && !(await customEditorReady(editorAnswer.text))) return promptChanged();
+            // the Enter (gjc's menu, agy and Codex redraw late; pi's readers look once)
+            if (editorAnswer && customTyped && (responder === "dsh-question" || codexTyped || checkBeforeText) && !(await customEditorReady(editorAnswer.text))) return promptChanged();
             if (responder === "letta-model" && body.custom_text !== undefined && committed && !(await customEditorReady(lettaSearch))) return promptChanged();
             // GJC's selector can close under the answer: its composer must not take the moves.
             if (move && walked && (list || reader?.reread === "each-move" || responder === "fallback-gjc-menu") && !(await onRow())) return promptChanged();

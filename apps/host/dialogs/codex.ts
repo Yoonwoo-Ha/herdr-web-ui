@@ -109,6 +109,11 @@ export function parseCodexNotes(screen: string, answer?: string): ParsedPrompt |
     if (!prefix) return null;
     const indent = " ".repeat(prefix[0].length);
     const rest = lines.slice(notesRow + 1, footer);
+    // the notes' field stands between two rules where Codex has no background colour to draw it on: the lower one is no text
+    if (isDivider(lines[notesRow - 1] ?? "")) {
+      const rule = findLastIndex(rest, (line) => isDivider(line) && !line.startsWith(indent));
+      if (rule >= 0 && rest.slice(rule + 1).every((line) => line.trim() === "")) rest.length = rule;
+    }
     while (rest.length > 0 && rest.at(-1)?.trimEnd() === "") rest.pop();
     if (!rest.every((line) => line.trimEnd() === "" || line.startsWith(indent))) return null;
     // Don't guess whether a line break is a soft wrap or was typed.

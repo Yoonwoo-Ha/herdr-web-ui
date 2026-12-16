@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { parseCodexNotes } from "../dialogs/codex.ts";
 
 import { omoEditorRows } from "../dialogs/omo.ts";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -1379,6 +1380,47 @@ ${status}
 });
 
 describe("Codex's collapsed question queue", () => {
+  test("is read over a composer Codex rules above and below (0.177.4 on Windows, no background colour)", () => {
+    const rule = "─".repeat(110);
+    const collapsed = (hint: string): string => `
+• Working (6s • esc to interrupt)
+
+• Queued follow-up inputs
+  ? 2 questions
+    ${hint} to answer
+
+${rule}
+› Ask Codex to do anything
+${rule}
+  GPT-6.3-Astra low · ~\\ws · GO
+  ← for agents · ? for shortcuts
+`;
+    for (const hint of ["shift+←", "alt+↑"]) expect(codexQuestionsCollapsed(collapsed(hint))).toBe(true);
+    expect(codexQueuedPrompt(collapsed("shift+←"), [{ key: "c:0", title: "First?", options: ["Alpha"] }, { key: "c:1", title: "Second?", options: ["Red"] }]))
+      .toMatchObject({ title: "Question 1 of 2", question: "First?", queued: "collapsed" });
+    // a menu row under the rule still holds the input
+    expect(codexQuestionsCollapsed(collapsed("shift+←").replace("› Ask Codex to do anything", "› 1. Allow once"))).toBe(false);
+  });
+
+  test("a typed note is read between the rules of its field, and half of it is not the answer", () => {
+    const rule = `  ${"─".repeat(106)}`;
+    const notes = (text: string): string => `
+  Question 1/1 (1 unanswered)
+  Plan first?
+
+    1. Alpha (Recommended)  First.
+    2. Beta                 Second.
+  › 3. None of the above    Optionally, add details in notes (tab)
+${rule}
+  › ${text}
+${rule}
+  tab or esc to clear notes | enter to submit answer
+`;
+    expect(parseCodexNotes(notes("메모 답"), "메모 답")).not.toBeNull();
+    expect(parseCodexNotes(notes("메모"), "메모 답")).toBeNull();
+    expect(parseCodexNotes(notes("Add notes"), "메모 답")).toBeNull();
+  });
+
   test("is told apart from an open question, which holds the input", () => {
     const collapsed = `
 • WAITING
