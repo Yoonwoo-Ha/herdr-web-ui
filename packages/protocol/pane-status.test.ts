@@ -80,8 +80,9 @@ describe("pane status patches", () => {
   it("rejects malformed evidence but allows future words, extensions and explicit clears", () => {
     const valid = frame("future", { plan: null, context: null, background_tasks: 0 });
     expect(isPaneStatusMessage({ ...valid, extra: true })).toBe(true);
+    expect(isPaneStatusMessage({ ...valid, replied_at: 1_796_217_040_000 })).toBe(true);
     for (const bad of [
-      { pane_id: " " }, { agent_status: null }, { agent_status: "" }, { finish_id: -1 }, { changed_at: 0.1 },
+      { pane_id: " " }, { agent_status: null }, { agent_status: "" }, { finish_id: -1 }, { changed_at: 0.1 }, { replied_at: 0.1 }, { replied_at: -1 }, { replied_at: "5" },
       { background_tasks: -2 }, { background_wait: "false" }, { turn_failed: "true" },
       { plan: { done: 1, total: 3, current: [] } }, { context: { used: "4", window: 5 } },
       { core_status_time: { state: "working", status_ms: -1 } },

@@ -76,7 +76,8 @@ export function telemetrySettingsSnapshot(settings: Settings): TelemetrySettings
     sidebarRows: settings.sidebarRows,
     // Waiting first is herdr's workspace order with the waiting agents lifted: reported as that order, so the
     // receiver's schema (packages/protocol/telemetry.ts, changed only with its deploy) keeps accepting the snapshot
-    agentOrder: settings.agentOrder === "waiting" ? "workspace" : settings.agentOrder,
+    // local patch 25: Last reply is reported as Activity, the order of change times it is closest to
+    agentOrder: settings.agentOrder === "waiting" ? "workspace" : settings.agentOrder === "reply" ? "activity" : settings.agentOrder,
     agentMarks: settings.agentMarks,
     statusIndicators: settings.statusIndicators,
     palette: settings.palette,

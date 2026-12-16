@@ -108,11 +108,12 @@ const TITLE_SPINNER = /^[⠀-⣿] /;
  * (such as plugin tokens with the same property names) are never hidden. A status, and a spinner that starts or stops,
  * still count.
  */
-function stripPaneGauges<T extends { core_status_time?: unknown; changed_at?: unknown; context?: { used?: number; window: number | null } | null; title?: string | null; terminal_title?: string | null }>(pane: T): T {
+function stripPaneGauges<T extends { core_status_time?: unknown; changed_at?: unknown; replied_at?: unknown; context?: { used?: number; window: number | null } | null; title?: string | null; terminal_title?: string | null }>(pane: T): T {
   return {
     ...pane,
     core_status_time: undefined,
     changed_at: undefined,
+    replied_at: undefined,
     ...(pane.context && typeof pane.context === "object" && "used" in pane.context ? { context: { ...pane.context, used: undefined } } : {}),
     ...(typeof pane.title === "string" ? { title: pane.title.replace(TITLE_SPINNER, "⠿ ") } : {}),
     ...(typeof pane.terminal_title === "string" ? { terminal_title: pane.terminal_title.replace(TITLE_SPINNER, "⠿ ") } : {}),

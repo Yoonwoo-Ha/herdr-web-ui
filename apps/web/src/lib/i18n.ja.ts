@@ -496,6 +496,7 @@ const BASE: Record<string, string> = {
   "Waiting first": "応答待ちを先頭",
   "Workspaces": "ワークスペース順",
   "Activity": "アクティビティ順",
+  "Last reply": "最新の返信",
   "Within a state": "同じ状態の中で",
   "Longest wait": "待ち時間順",
   "By state": "状態別",

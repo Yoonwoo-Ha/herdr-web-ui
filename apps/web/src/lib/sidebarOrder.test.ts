@@ -5,10 +5,11 @@ import machines from "../../site/demo/fixtures/machines.json";
 import { activityOrder, isSeenDone, liveSeqs, newSeqMemory, shownStatus, stateSeqs } from "./sidebarOrder.ts";
 import { DEFAULT_SETTINGS } from "./settings-model.ts";
 import { sanitizeSettings } from "./settings-sanitize.ts";
-import { oldestFirst } from "./agentRoster.ts";
+import { agentRoster, oldestFirst, replyOrder } from "./agentRoster.ts";
 import { advanceStateStamps, reportedSince, stateLooks, stateSince, type SeenStamps } from "./agentStateSince.ts";
 import { knownStatus } from "./status.ts";
 import { snapshotAfterStatus } from "../../../../packages/protocol/pane-status.ts";
+import { telemetrySettingsSnapshot } from "./settings.ts";
 
 const template = machines.machines[0]!.snapshot!;
 const pane = (id: string, agent_status: AgentStatus, finish_id?: number): HerdrPane =>
@@ -205,4 +206,36 @@ it("keeps the header's sort Agents order's own and A to Z until chosen, and acce
   expect(sanitizeSettings({ agentSort: { by: "name", reverse: true } }).agentSort).toEqual({ by: "name", reverse: true });
   expect(sanitizeSettings({ agentSort: { by: "size", reverse: "yes" } }).agentSort).toEqual({ by: "order", reverse: false });
   expect(sanitizeSettings({ agentSort: "name" }).agentSort).toEqual({ by: "order", reverse: false });
+});
+
+describe("local 25: Last reply", () => {
+  const replied = (id: string, at?: number, extra: Partial<HerdrPane> = {}): HerdrPane => ({ ...pane(id, "idle"), ...(at === undefined ? {} : { replied_at: at }), ...extra });
+  const pc = (id: string, panes: HerdrPane[]): Machine => ({ ...machines.machines[0]!, id, snapshot: { ...template, panes, agents: panes.map((one) => ({ ...template.agents[0]!, pane_id: one.pane_id })) } }) as unknown as Machine;
+  const order = (rows: ReturnType<typeof agentRoster>) => [...rows.pinned, ...rows.rest].map(({ machine, entry }) => `${machine.id}:${entry.pane.pane_id}`);
+
+  it("orders the agents by their last answer across PCs, the latest first or the oldest, the ones never seen answering last", () => {
+    const all = [pc("a", [replied("p1", 100), replied("p2"), replied("p3", 300)]), pc("b", [replied("p1", 200), replied("p2", 50)])];
+    const options = { byActivity: false, byReply: true, seqs: () => new Map<string, number>(), pinned: [] as string[] };
+    expect(order(agentRoster(all, options))).toEqual(["a:p3", "b:p1", "a:p1", "b:p2", "a:p2"]);
+    expect(order(agentRoster(all, { ...options, reverse: true }))).toEqual(["b:p2", "a:p1", "b:p1", "a:p3", "a:p2"]);
+    // pinned rows stand first as pinned; a blocked agent is not lifted, as Activity does, past a later answer
+    expect(order(agentRoster(all, { ...options, pinned: ["a:p1"] }))).toEqual(["a:p1", "a:p3", "b:p1", "b:p2", "a:p2"]);
+    const asking = [pc("a", [replied("p1", 100, { agent_status: "blocked" }), replied("p2", 300)])];
+    expect(order(agentRoster(asking, options))).toEqual(["a:p2", "a:p1"]);
+  });
+
+  it("keeps a helper right under its agent, its answer lifting both, and ties and the undated in the order given", () => {
+    const rows = [pc("a", [replied("lead", 100), replied("other", 200), replied("helper", 300, { parent_pane_id: "lead" })])];
+    expect(order(agentRoster(rows, { byActivity: false, byReply: true, seqs: () => new Map(), pinned: [] }))).toEqual(["a:lead", "a:helper", "a:other"]);
+    expect(replyOrder([{ id: "x", at: 5 }, { id: "y" }, { id: "z", at: 5 }, { id: "w" }], (row: { id: string; at?: number }) => row.at).map((row) => row.id)).toEqual(["x", "z", "y", "w"]);
+  });
+
+  it("is a known order, reported to telemetry as Activity, and a status frame carries the answer's time", () => {
+    expect(sanitizeSettings({ agentOrder: "reply" })).toMatchObject({ agentOrder: "reply" });
+    expect(telemetrySettingsSnapshot({ ...DEFAULT_SETTINGS, agentOrder: "reply" }).agentOrder).toBe("activity");
+    const current = { ...template, panes: [pane("p", "working")] };
+    const done = snapshotAfterStatus(current, { type: "pane-status", pane_id: "p", agent_status: "done", changed_at: 2_000, replied_at: 2_000 });
+    expect(done.panes[0]).toMatchObject({ changed_at: 2_000, replied_at: 2_000 });
+    expect(snapshotAfterStatus(done, { type: "pane-status", pane_id: "p", agent_status: "working", changed_at: 3_000 }).panes[0]).toMatchObject({ changed_at: 3_000, replied_at: 2_000 });
+  });
 });

@@ -501,6 +501,7 @@ const BASE: Record<string, string> = {
   "Waiting first": "等待的优先",
   "Workspaces": "工作区顺序",
   "Activity": "按活动",
+  "Last reply": "最新回复",
   "Within a state": "同一状态内",
   "Longest wait": "按等待时长",
   "By state": "按状态",

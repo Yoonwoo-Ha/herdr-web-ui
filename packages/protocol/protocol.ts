@@ -124,6 +124,11 @@ export type HerdrPane = PaneInfo & {
    * a change is seen, and from older servers.
    */
   changed_at?: number;
+  /**
+   * local patch 25: when the hub server last saw this agent end a turn (its status leaving `working`), in the hub's clock
+   * as changed_at: the time of its last answer, a question or approval it stops on included. Absent until one is seen.
+   */
+  replied_at?: number;
 };
 /** This PC's core confirmed that programs stop at the last logout. */
 export interface LogoutWarning { linger_user: string | null }

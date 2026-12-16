@@ -406,9 +406,14 @@ export class MachineManager {
     if (this.stopped) return;
     if (event?.type === "machine-message" && event.message.type === "pane-status") {
       const changedAt = this.agentChanges.status(event.machine_id, event.message);
+      // local patch 25: every frame names the agent's last answer this server saw, the end of a turn a snapshot showed
+      // before its frame included: the browser keeps the time a frame names, so the order follows either way
+      const replied = this.agentChanges.replied(event.machine_id, event.message.pane_id);
       // a remote PC's own Ovis may name a time of its clock: only this server's is told
-      const { changed_at: _theirs, ...message } = event.message;
-      if (changedAt !== undefined || _theirs !== undefined) event = { ...event, message: changedAt === undefined ? message : { ...message, changed_at: changedAt } };
+      const { changed_at: _theirs, replied_at: _theirReply, ...message } = event.message;
+      if (changedAt !== undefined || replied !== undefined || _theirs !== undefined || _theirReply !== undefined) {
+        event = { ...event, message: { ...message, ...(changedAt === undefined ? {} : { changed_at: changedAt }), ...(replied === undefined ? {} : { replied_at: replied }) } };
+      }
     }
     if (this.listeners.size === 0) return;
     const payload = event ?? { type: "machines", machines: this.list() };

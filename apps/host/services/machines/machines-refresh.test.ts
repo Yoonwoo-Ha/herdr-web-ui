@@ -476,15 +476,26 @@ describe("machine snapshot refresh races", () => {
     const before = Date.now();
     // the PC's own Ovis names a time of its own clock: it is dropped
     let told = next();
-    send({ type: "pane-status", pane_id: "fixture:p1", agent_status: "working", changed_at: 99 });
-    expect(await told).not.toHaveProperty("changed_at");
+    send({ type: "pane-status", pane_id: "fixture:p1", agent_status: "working", changed_at: 99, replied_at: 99 });
+    const working = await told;
+    expect(working).not.toHaveProperty("changed_at");
+    expect(working).not.toHaveProperty("replied_at");
     told = next();
-    send({ type: "pane-status", pane_id: "fixture:p1", agent_status: "done", changed_at: 99 });
+    send({ type: "pane-status", pane_id: "fixture:p1", agent_status: "done", changed_at: 99, replied_at: 99 });
     const changed = (await told) as Extract<ServerMessage, { type: "pane-status" }>;
     expect(changed.changed_at).toBeGreaterThanOrEqual(before);
+    // local patch 25: the turn's end is its answer, dated the same
+    expect(changed.replied_at).toBe(changed.changed_at!);
     // the roster every browser gets names the same time
     const pane = manager.list().find((machine) => machine.id === "remote")?.snapshot?.panes[0];
-    expect(pane).toMatchObject({ agent_status: "done", changed_at: changed.changed_at });
+    expect(pane).toMatchObject({ agent_status: "done", changed_at: changed.changed_at, replied_at: changed.changed_at });
+    // a later frame, of the same status or the next turn's work, names that answer still
+    told = next();
+    send({ type: "pane-status", pane_id: "fixture:p1", agent_status: "done" });
+    expect(await told).toMatchObject({ replied_at: changed.changed_at });
+    told = next();
+    send({ type: "pane-status", pane_id: "fixture:p1", agent_status: "working" });
+    expect(await told).toMatchObject({ agent_status: "working", replied_at: changed.changed_at });
   });
 
   it("keeps a PC's change times while it is not listed yet, as at a start before its catalog answers", async () => {

@@ -4,8 +4,14 @@ import type { PaneStatusMessage } from "../../../packages/protocol/pane-status.t
 import type { SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 import { readStateDocument, writeStateDocument } from "../platform/state-document.ts";
 
-/** What the hub last saw of one agent: herdr's counter, the status, and when either last changed. */
-interface Seen { seq?: number; status: string; at?: number; told?: true }
+/**
+ * What the hub last saw of one agent: herdr's counter, the status, and when either last changed. local patch 25:
+ * `replied`, when it last saw a turn end (the status leaving `working`).
+ */
+interface Seen { seq?: number; status: string; at?: number; told?: true; replied?: number }
+
+/** local patch 25: a status leaving `working` is a turn's end, whatever it rests on (done, idle, a question) */
+const ends = (before: string | undefined, status: string): boolean => before === "working" && status !== "working";
 
 const FILE = "agent-changes.json";
 const SAVE_DELAY_MS = 2_000;
@@ -33,12 +39,13 @@ export class AgentChanges {
       if (disk.kind !== "json" || typeof disk.value !== "object" || disk.value === null || Array.isArray(disk.value)) return;
       for (const [key, value] of Object.entries(disk.value as Record<string, unknown>)) {
         if (typeof value !== "object" || value === null) continue;
-        const { seq, status, at, told } = value as Record<string, unknown>;
+        const { seq, status, at, told, replied } = value as Record<string, unknown>;
         if (typeof status !== "string") continue;
         this.seen.set(key, {
           status, ...(typeof seq === "number" && Number.isSafeInteger(seq) && seq >= 0 ? { seq } : {}),
           ...(typeof at === "number" && Number.isSafeInteger(at) && at >= 0 ? { at } : {}),
           ...(told === true ? { told } : {}),
+          ...(typeof replied === "number" && Number.isSafeInteger(replied) && replied >= 0 ? { replied } : {}),
         });
       }
     } catch (error) {
@@ -60,9 +67,14 @@ export class AgentChanges {
     // the first word of an agent is not a change: frames also repeat a status to carry a context or a plan
     if (!before) { this.seen.set(key, { status }); this.save(); return undefined; }
     const at = this.now();
-    this.seen.set(key, { ...before, status, at, told: true });
+    this.seen.set(key, { ...before, status, at, told: true, ...(ends(before.status, status) ? { replied: at } : {}) });
     this.save();
     return at;
+  }
+
+  /** local patch 25: when this server last saw the agent end a turn (HerdrPane.replied_at), undefined before one */
+  replied(machineId: string, paneId: string): number | undefined {
+    return this.seen.get(keyOf(machineId, paneId))?.replied;
   }
 
   /**
@@ -82,16 +94,18 @@ export class AgentChanges {
       const key = keyOf(machineId, pane.pane_id);
       const before = this.seen.get(key);
       let at = before?.at;
+      let replied = before?.replied;
       if (seqs) {
         const next = this.observe(before, seqs.get(pane.pane_id), paneStatus(pane));
         if (!sameSeen(before, next)) { this.seen.set(key, next); changed = true; }
         at = next.at;
+        replied = next.replied;
       }
       // a remote PC's own Ovis may name a time of its clock: only this server's is told
-      if (pane.changed_at === at) return pane;
+      if (pane.changed_at === at && pane.replied_at === replied) return pane;
       panesChanged = true;
-      const { changed_at: _theirs, ...own } = pane;
-      return at === undefined ? own : { ...own, changed_at: at };
+      const { changed_at: _theirs, replied_at: _theirReply, ...own } = pane;
+      return { ...own, ...(at === undefined ? {} : { changed_at: at }), ...(replied === undefined ? {} : { replied_at: replied }) };
     });
     if (live) {
       const open = new Set(snapshot.panes.map((pane) => keyOf(machineId, pane.pane_id)));
@@ -134,7 +148,8 @@ export class AgentChanges {
 
   private observe(before: Seen | undefined, seq: number | undefined, status: string): Seen {
     if (!before) return { ...(seq === undefined ? {} : { seq }), status };
-    if (seq !== undefined && before.seq !== undefined && seq < before.seq) return { seq, status };
+    // a new herdr run starts the agent over, its last answer kept: the conversation it showed is still the one answered
+    if (seq !== undefined && before.seq !== undefined && seq < before.seq) return { seq, status, ...(before.replied === undefined ? {} : { replied: before.replied }) };
     const raised = seq !== undefined && (before.seq === undefined || seq > before.seq);
     // a raised counter after a status frame is that frame's change, already dated; the first counter
     // of an agent first seen in a frame is where it starts, not a change
@@ -142,6 +157,9 @@ export class AgentChanges {
     // Older or partial snapshots can leave the counter out; only an observed value can replace it.
     const counter = seq ?? before.seq;
     const next: Seen = { ...(counter === undefined ? {} : { seq: counter }), status, ...(fresh ? { at: this.now() } : before.at === undefined ? {} : { at: before.at }) };
+    // local patch 25: a turn's end seen in a snapshot (a status frame missed) is dated with it
+    const replied = ends(before.status, status) ? next.at : before.replied;
+    if (replied !== undefined) next.replied = replied;
     // the frame's counter may come in a later snapshot than the next one
     if (before.told && !raised && before.status === status) next.told = true;
     return next;
@@ -158,7 +176,7 @@ export class AgentChanges {
     // the newest first, so a full table drops the agents that changed longest ago
     const entries = [...this.seen].sort(([, a], [, b]) => (b.at ?? 0) - (a.at ?? 0)).slice(0, MAX_ENTRIES)
       // `told` too: a restart between a frame and its counter must not date that change again
-      .map(([key, { seq, status, at, told }]) => [key, { seq, status, at, told }] as const);
+      .map(([key, { seq, status, at, told, replied }]) => [key, { seq, status, at, told, replied }] as const);
     try { writeStateDocument(this.path, JSON.stringify(Object.fromEntries(entries)), false); }
     catch (error) { console.error(`Cannot write ${this.path} (${(error as NodeJS.ErrnoException).code ?? "error"})`); }
   }
@@ -166,4 +184,4 @@ export class AgentChanges {
 
 const keyOf = (machineId: string, paneId: string): string => `${machineId}\n${paneId}`;
 const sameSeen = (a: Seen | undefined, b: Seen): boolean =>
-  a !== undefined && a.seq === b.seq && a.status === b.status && a.at === b.at && a.told === b.told;
+  a !== undefined && a.seq === b.seq && a.status === b.status && a.at === b.at && a.told === b.told && a.replied === b.replied;

@@ -19,7 +19,8 @@ import type { CLAUDE_EFFORTS, CODEX_EFFORTS, LaunchDefaultsByAgent, AgentPermiss
 export type Density = "compact" | "comfortable";
 export type PhoneTabs = "row" | "header";
 export type SidebarRows = "one" | "two";
-export type AgentOrder = "waiting" | "workspace" | "activity";
+/** local patch 25: `reply`, the agents by the time of their last answer, the latest first */
+export type AgentOrder = "waiting" | "workspace" | "activity" | "reply";
 /**
  * The Agents list's sort, kept on this device as By state is (agentGroups): Agents order's own value (`order`) or
  * Name, and whether Name or Activity runs the other way (Z to A, the oldest change first)

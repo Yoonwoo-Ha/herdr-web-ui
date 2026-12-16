@@ -494,6 +494,7 @@ const BASE: Record<string, string> = {
   "Waiting first": "응답 필요 먼저",
   "Workspaces": "워크스페이스순",
   "Activity": "활동순",
+  "Last reply": "최근 답장",
   "Within a state": "같은 상태 안에서",
   "Longest wait": "오래 기다린 순",
   "By state": "상태별",

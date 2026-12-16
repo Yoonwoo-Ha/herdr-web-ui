@@ -1,7 +1,7 @@
 import { hasOngoingWork, hasStatusMark, isAgentBusy } from "../../../../packages/protocol/agent-status.ts";
 import { machineOnline, machineSessionEnded } from "../lib/relay/pcSession.ts";
 import { memo, type RefObject, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { ArrowDownAZ, ArrowDownUp, ArrowDownZA, BellOff, ChevronDown, ChevronRight, Clock, ClockArrowDown, ClockArrowUp, Ellipsis, Hourglass, Layers, Lock, Pin, Rows3, Terminal, X } from "lucide-react";
+import { ArrowDownAZ, ArrowDownUp, ArrowDownZA, BellOff, ChevronDown, ChevronRight, Clock, ClockArrowDown, ClockArrowUp, Ellipsis, Hourglass, Layers, Lock, MessageSquareReply, Pin, Rows3, Terminal, X } from "lucide-react";
 
 import type { Machine } from "../../../../packages/protocol/machines.ts";
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
@@ -317,6 +317,8 @@ export function agentSortItems(settings: Pick<Settings, "agentGroups" | "agentSo
     { id: "order-waiting", label: t("Waiting first"), icon: Hourglass, checked: current === "waiting", run: order("waiting") },
     { id: "order-workspace", label: t("Workspaces"), icon: Layers, checked: current === "workspace", run: order("workspace") },
     { id: "order-activity", label: t("Activity"), icon: Clock, checked: current === "activity", run: order("activity") },
+    // local patch 25: the agents by the time of their last answer
+    { id: "order-reply", label: t("Last reply"), icon: MessageSquareReply, checked: current === "reply", run: order("reply") },
     { id: "order-name", label: t("Name"), icon: ArrowDownAZ, checked: current === "name", run: () => update({ agentGroups: false, agentSort: { by: "name", reverse: keepWay } }) },
     { id: "order-state", label: t("By state"), icon: Rows3, checked: current === "state", run: () => update({ agentGroups: true }) },
   ];
@@ -330,7 +332,7 @@ export function agentSortItems(settings: Pick<Settings, "agentGroups" | "agentSo
     { id: "way-forward", label: t("A to Z"), icon: ArrowDownAZ, divider: true, checked: !keepWay, run: way(false) },
     { id: "way-reverse", label: t("Z to A"), icon: ArrowDownZA, checked: keepWay, run: way(true) },
   );
-  if (current === "activity") items.push(
+  if (current === "activity" || current === "reply") items.push(
     { id: "way-forward", label: t("Newest first"), icon: ClockArrowDown, divider: true, checked: !keepWay, run: way(false) },
     { id: "way-reverse", label: t("Oldest first"), icon: ClockArrowUp, checked: keepWay, run: way(true) },
   );
@@ -549,13 +551,14 @@ export const AgentSidebar = memo(function AgentSidebar({ machines: rawStructure,
   // the header's Name (AgentSort): the rows by the title each draws, in place of Agents order's own
   const byName = settings.agentSort.by === "name" && !stateGroups;
   const byActivity = settings.agentOrder === "activity" && !stateGroups && !byName;
+  const byReply = settings.agentOrder === "reply" && !stateGroups && !byName;
   const waitingFirst = settings.agentOrder === "waiting" && !byName;
   const reverse = settings.agentSort.reverse;
   const oneLineTitles = settings.sidebarRows === "one";
   const roster = useMemo(() => {
-    const ordered = agentRoster(machines, { byActivity, reverse: byActivity && reverse, seqs: activity.seqs, changedAt: activity.changedAt, pinned });
+    const ordered = agentRoster(machines, { byActivity, byReply, reverse: (byActivity || byReply) && reverse, seqs: activity.seqs, changedAt: activity.changedAt, pinned });
     return byName ? { pinned: ordered.pinned, rest: nameOrder(ordered.rest, (row) => agentRowTitle(row, oneLineTitles, autoLabels).drawn, reverse) } : ordered;
-  }, [machines, byActivity, byName, reverse, oneLineTitles, autoLabels, activity, pinned]);
+  }, [machines, byActivity, byReply, byName, reverse, oneLineTitles, autoLabels, activity, pinned]);
   const allRows = useMemo(() => [...roster.pinned, ...roster.rest], [roster]);
   const allRowsByKey = useMemo(() => new Map(allRows.map((row) => [sidebarPinKey(row.machine.id, row.entry.pane.pane_id), row])), [allRows]);
   const { filter } = useSidebarFilter();

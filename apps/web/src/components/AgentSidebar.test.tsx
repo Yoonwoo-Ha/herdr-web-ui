@@ -1063,7 +1063,7 @@ describe("AgentSidebar fold memory", () => {
     expect(sortButton().getAttribute("aria-expanded")).toBe("false");
     await act(async () => { sortButton().click(); });
     expect(sortButton().getAttribute("aria-expanded")).toBe("true");
-    expect(items().map((item) => item.getAttribute("data-item"))).toEqual(["order-waiting", "order-workspace", "order-activity", "order-name", "order-state"]);
+    expect(items().map((item) => item.getAttribute("data-item"))).toEqual(["order-waiting", "order-workspace", "order-activity", "order-reply", "order-name", "order-state"]);
     expect(items().filter((item) => item.getAttribute("aria-checked") === "true").map((item) => item.getAttribute("data-item"))).toEqual(["order-workspace"]);
     await act(async () => { sortButton().click(); });
     const workspaceOrder = order();
@@ -1084,6 +1084,15 @@ describe("AgentSidebar fold memory", () => {
     expect(order()).toEqual(["w1D:p1", "w1F:p1", "w1C:p1", "w1E:p1"]);
     await choose("way-forward");
     expect(order()).toEqual(["w1D:p1", "w1E:p1", "w1C:p1", "w1F:p1"]);
+
+    // local patch 25: Last reply is a shared Agents order too, with the same two ways; none of these rows has
+    // answered yet, so they keep herdr's order
+    await choose("order-reply");
+    expect(JSON.parse(stored.get("ovis:settings") ?? "{}").agentOrder).toBe("reply");
+    expect(order()).toEqual(workspaceOrder);
+    await act(async () => { sortButton().click(); });
+    expect(items().map((item) => item.getAttribute("data-item")).slice(-2)).toEqual(["way-forward", "way-reverse"]);
+    await act(async () => { sortButton().click(); });
 
     // By state is Settings' own: Within a state's choices follow it, and Workspaces puts herdr's order back
     await choose("order-state");

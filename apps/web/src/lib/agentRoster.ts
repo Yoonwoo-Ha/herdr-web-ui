@@ -15,6 +15,8 @@ export interface AgentRow { machine: Machine; entry: SidebarAgent }
 
 export interface AgentRosterOptions {
   byActivity: boolean;
+  /** local patch 25: by the time of each agent's last answer (HerdrPane.replied_at), across PCs; reverse: the oldest first */
+  byReply?: boolean;
   /** Activity the other way: an agent that needs you still first, then the oldest change first */
   reverse?: boolean;
   seqs(machineId: string): ReadonlyMap<string, number>;
@@ -38,12 +40,29 @@ export function agentRoster(machines: readonly Machine[], options: AgentRosterOp
     return nestHelpers(options.byActivity ? byActivity(agents, (entry) => entry.pane, options.seqs(machine.id)) : agents).map((entry): AgentRow => ({ machine, entry }));
   });
   const keyOf = ({ machine, entry }: AgentRow): string => sidebarPinKey(machine.id, entry.pane.pane_id);
+  if (options.byReply) {
+    const ordered = nestRows(replyOrder(rows, (row) => row.entry.pane.replied_at, options.reverse === true), keyOf,
+      ({ machine, entry }) => entry.pane.parent_pane_id === undefined ? undefined : sidebarPinKey(machine.id, entry.pane.parent_pane_id));
+    return splitPinnedRows(ordered, options.pinned, keyOf);
+  }
   if (!options.byActivity || new Set(rows.map((row) => row.machine.id)).size < 2) return splitPinnedRows(rows, options.pinned, keyOf);
   const timeOf = ({ machine, entry }: AgentRow): number | undefined => options.changedAt ? options.changedAt(machine.id, entry.pane) : entry.pane.changed_at;
   const changedAt = new Map(rows.flatMap((row) => { const at = timeOf(row); return at === undefined ? [] : [[keyOf(row), at] as const]; }));
   const ordered = nestRows(byActivity(rows, (row) => ({ pane_id: keyOf(row), agent_status: row.entry.pane.agent_status }), changedAt),
     keyOf, ({ machine, entry }) => entry.pane.parent_pane_id === undefined ? undefined : sidebarPinKey(machine.id, entry.pane.parent_pane_id));
   return splitPinnedRows(ordered, options.pinned, keyOf);
+}
+
+/**
+ * local patch 25: rows by the time of their last answer (`repliedAt`, one clock for every PC), the latest first or with
+ * `reverse` the oldest; rows with no answer seen yet stay after the dated ones in the order given, ties too.
+ */
+export function replyOrder<T>(rows: readonly T[], repliedAt: (row: T) => number | undefined, reverse = false): T[] {
+  const sign = reverse ? 1 : -1;
+  return rows
+    .map((row, index) => ({ row, index, at: repliedAt(row) }))
+    .sort((a, b) => (a.at === undefined ? 1 : 0) - (b.at === undefined ? 1 : 0) || ((a.at ?? 0) - (b.at ?? 0)) * sign || a.index - b.index)
+    .map((entry) => entry.row);
 }
 
 /** activityOrder the other way: blocked first, then the oldest change first; a row with no change yet stays after the dated ones, as it does there */

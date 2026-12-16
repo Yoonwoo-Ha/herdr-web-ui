@@ -8,9 +8,11 @@ const count = (value: unknown): boolean => typeof value === "number" && Number.i
 
 /** Known fields on both snapshots and deltas. Deltas also use null to clear a plan or context. */
 export function validStatusDetails(row: Record<string, unknown>): boolean {
-  const { finish_id, changed_at, background_tasks, background_wait, turn_failed, core_status_time, plan, context } = row;
+  const { finish_id, changed_at, replied_at, background_tasks, background_wait, turn_failed, core_status_time, plan, context } = row;
   return (finish_id === undefined || count(finish_id))
     && (changed_at === undefined || count(changed_at))
+    // local patch 25: the time of the agent's last answer, a count like changed_at
+    && (replied_at === undefined || count(replied_at))
     && (background_tasks === undefined || count(background_tasks))
     && (background_wait === undefined || typeof background_wait === "boolean")
     && (turn_failed === undefined || typeof turn_failed === "boolean")
@@ -64,14 +66,17 @@ export function paneAfterStatus(pane: HerdrPane, message: PaneStatusMessage): He
   const progress = plan === undefined ? pane.plan : plan ?? undefined;
   const filled = context === undefined ? pane.context : context ?? undefined;
   const changed = message.changed_at ?? pane.changed_at;
+  // local patch 25: likewise the time of its last answer
+  const replied = message.replied_at ?? pane.replied_at;
   const waiting = message.background_wait === true;
   const failed = message.turn_failed === true;
-  if (report === pane && pane.changed_at === changed && pane.finish_id === finish_id && pane.background_tasks === tasks
+  if (report === pane && pane.changed_at === changed && pane.replied_at === replied && pane.finish_id === finish_id && pane.background_tasks === tasks
     && (pane.background_wait === true) === waiting && (pane.turn_failed === true) === failed && samePlan(pane.plan, progress)
     && pane.context?.used === filled?.used && pane.context?.window === filled?.window) return pane;
 
   const next = report === pane ? { ...pane } : report;
   if (changed !== undefined) next.changed_at = changed;
+  if (replied !== undefined) next.replied_at = replied;
   if (finish_id !== undefined) next.finish_id = finish_id; else delete next.finish_id;
   if (tasks !== undefined) next.background_tasks = tasks; else delete next.background_tasks;
   if (progress) next.plan = progress; else delete next.plan;

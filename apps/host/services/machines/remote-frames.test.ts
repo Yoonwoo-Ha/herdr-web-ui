@@ -145,7 +145,7 @@ it("restores a saved PC without a saved snapshot it cannot read, and keeps one i
 it("checks the same status evidence on full remote rows and deltas", () => {
   const event = { type: "pane-status", pane_id: "p1", agent_status: "working" } as const;
   for (const fields of [
-    { context: { used: [], window: 90 } }, { background_wait: "no" }, { background_tasks: -1 },
+    { context: { used: [], window: 90 } }, { background_wait: "no" }, { background_tasks: -1 }, { replied_at: -1 }, { replied_at: 1.5 },
     { core_status_time: { status_ms: -1, state: "working" } }, { plan: { done: 1, total: 4, current: {} } },
   ]) {
     expect(remoteFrame(JSON.stringify({ ...event, ...fields }))).toBeNull();

@@ -47,7 +47,7 @@ const SNAPSHOT_CONTENT = new Set(["panes", "agents", "tabs", "workspaces"]);
 const ROLLUP = new Set(["agent_status"]);
 const DETAILS = new Set([
   "agent_status", "title", "terminal_title", "terminal_title_stripped", "revision",
-  "changed_at", "core_status_time", "finish_id", "background_tasks", "background_wait", "turn_failed",
+  "changed_at", "replied_at", "core_status_time", "finish_id", "background_tasks", "background_wait", "turn_failed",
   "plan", "context", "copilot_processing", "agent_progress", "agent_kind", "agent_message", "state_change_seq",
 ]);
 /** Per-pane display fields that never affect activity/waiting/badge state across the roster. */
