@@ -15,7 +15,10 @@ export interface AgentRow { machine: Machine; entry: SidebarAgent }
 
 export interface AgentRosterOptions {
   byActivity: boolean;
-  /** local patch 25: by the time of each agent's last answer (HerdrPane.replied_at), across PCs; reverse: the oldest first */
+  /**
+   * local patch 25: agents at work first by when they started (HerdrPane.changed_at), then the rest by the time of
+   * their last answer (HerdrPane.replied_at), across PCs; reverse: the oldest first within each
+   */
   byReply?: boolean;
   /** Activity the other way: an agent that needs you still first, then the oldest change first */
   reverse?: boolean;
@@ -41,7 +44,7 @@ export function agentRoster(machines: readonly Machine[], options: AgentRosterOp
   });
   const keyOf = ({ machine, entry }: AgentRow): string => sidebarPinKey(machine.id, entry.pane.pane_id);
   if (options.byReply) {
-    const ordered = nestRows(replyOrder(rows, (row) => row.entry.pane.replied_at, options.reverse === true), keyOf,
+    const ordered = nestRows(replyOrder(rows, ({ entry: { pane } }) => ({ working: pane.agent_status === "working", startedAt: pane.changed_at, repliedAt: pane.replied_at }), options.reverse === true), keyOf,
       ({ machine, entry }) => entry.pane.parent_pane_id === undefined ? undefined : sidebarPinKey(machine.id, entry.pane.parent_pane_id));
     return splitPinnedRows(ordered, options.pinned, keyOf);
   }
@@ -53,15 +56,21 @@ export function agentRoster(machines: readonly Machine[], options: AgentRosterOp
   return splitPinnedRows(ordered, options.pinned, keyOf);
 }
 
+/** local patch 25: what Last reply orders a row by: whether its agent works now (its own status, not its background tasks), since when, and its last answer */
+export interface ReplyTimes { working: boolean; startedAt: number | undefined; repliedAt: number | undefined }
+
 /**
- * local patch 25: rows by the time of their last answer (`repliedAt`, one clock for every PC), the latest first or with
- * `reverse` the oldest; rows with no answer seen yet stay after the dated ones in the order given, ties too.
+ * local patch 25: rows of agents at work first, by when each started (its status's change into `working`), then the
+ * rest by the time of their last answer (`repliedAt`), each on one clock for every PC. Latest first, or with `reverse`
+ * the oldest first within each group, the working ones still first. Rows with no time stay after the dated ones of
+ * their group in the order given, ties too.
  */
-export function replyOrder<T>(rows: readonly T[], repliedAt: (row: T) => number | undefined, reverse = false): T[] {
+export function replyOrder<T>(rows: readonly T[], timesOf: (row: T) => ReplyTimes, reverse = false): T[] {
   const sign = reverse ? 1 : -1;
   return rows
-    .map((row, index) => ({ row, index, at: repliedAt(row) }))
-    .sort((a, b) => (a.at === undefined ? 1 : 0) - (b.at === undefined ? 1 : 0) || ((a.at ?? 0) - (b.at ?? 0)) * sign || a.index - b.index)
+    .map((row, index) => { const times = timesOf(row); return { row, index, working: times.working, at: times.working ? times.startedAt : times.repliedAt }; })
+    .sort((a, b) => Number(b.working) - Number(a.working) || (a.at === undefined ? 1 : 0) - (b.at === undefined ? 1 : 0)
+      || ((a.at ?? 0) - (b.at ?? 0)) * sign || a.index - b.index)
     .map((entry) => entry.row);
 }
 

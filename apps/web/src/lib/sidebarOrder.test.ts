@@ -227,7 +227,46 @@ describe("local 25: Last reply", () => {
   it("keeps a helper right under its agent, its answer lifting both, and ties and the undated in the order given", () => {
     const rows = [pc("a", [replied("lead", 100), replied("other", 200), replied("helper", 300, { parent_pane_id: "lead" })])];
     expect(order(agentRoster(rows, { byActivity: false, byReply: true, seqs: () => new Map(), pinned: [] }))).toEqual(["a:lead", "a:helper", "a:other"]);
-    expect(replyOrder([{ id: "x", at: 5 }, { id: "y" }, { id: "z", at: 5 }, { id: "w" }], (row: { id: string; at?: number }) => row.at).map((row) => row.id)).toEqual(["x", "z", "y", "w"]);
+    const resting = (row: { id: string; at?: number }) => ({ working: false, startedAt: undefined, repliedAt: row.at });
+    expect(replyOrder([{ id: "x", at: 5 }, { id: "y" }, { id: "z", at: 5 }, { id: "w" }], resting).map((row) => row.id)).toEqual(["x", "z", "y", "w"]);
+  });
+
+  it("puts the agents at work first, by when each started, and the rest by their last answer, either way", () => {
+    const options = { byActivity: false, byReply: true, seqs: () => new Map<string, number>(), pinned: [] as string[] };
+    const working = (id: string, started: number | undefined, at?: number, extra: Partial<HerdrPane> = {}) =>
+      replied(id, at, { agent_status: "working", ...(started === undefined ? {} : { changed_at: started }), ...extra });
+    // two at work (the later start first), one never seen answering among them; the rest by answer, the undated last
+    const all = [pc("a", [replied("answered", 900), working("early", 100, 950), replied("never"), working("late", 300), replied("older", 500)]),
+      pc("b", [working("undated", undefined, 990)])];
+    expect(order(agentRoster(all, options))).toEqual(["a:late", "a:early", "b:undated", "a:answered", "a:older", "a:never"]);
+    // Oldest first turns each group, the agents at work still first
+    expect(order(agentRoster(all, { ...options, reverse: true }))).toEqual(["a:early", "a:late", "b:undated", "a:older", "a:answered", "a:never"]);
+    // pinned rows stand first whatever they do; background tasks alone, a question or a wait are no work
+    expect(order(agentRoster(all, { ...options, pinned: ["a:older"] }))).toEqual(["a:older", "a:late", "a:early", "b:undated", "a:answered", "a:never"]);
+    const waiting = [pc("a", [replied("tasks", 100, { background_tasks: 3 }), replied("asks", 200, { agent_status: "blocked", changed_at: 999 }), replied("latest", 300)])];
+    expect(order(agentRoster(waiting, options))).toEqual(["a:latest", "a:asks", "a:tasks"]);
+  });
+
+  it("moves an agent as its work starts, ends, stops and resumes, and keeps one at work on top while it answers on", () => {
+    const options = { byActivity: false, byReply: true, seqs: () => new Map<string, number>(), pinned: [] as string[] };
+    let panes: HerdrPane[] = [pane("x", "idle"), pane("y", "idle"), pane("z", "idle")].map((one, index) => ({ ...one, replied_at: 100 * (index + 1) }));
+    const step = (id: string, status: AgentStatus, at: number | undefined, repliedAt?: number) => {
+      const shown = snapshotAfterStatus({ ...template, panes }, { type: "pane-status", pane_id: id, agent_status: status, ...(at === undefined ? {} : { changed_at: at }), ...(repliedAt === undefined ? {} : { replied_at: repliedAt }) });
+      panes = shown.panes;
+      return order(agentRoster([pc("a", panes)], options));
+    };
+    expect(order(agentRoster([pc("a", panes)], options))).toEqual(["a:z", "a:y", "a:x"]);
+    // x starts: at once on top; y starts after it: above x
+    expect(step("x", "working", 1_000, 100)).toEqual(["a:x", "a:z", "a:y"]);
+    expect(step("y", "working", 1_100, 200)).toEqual(["a:y", "a:x", "a:z"]);
+    // x answers (a background task's end wakes it at once, so it stays at work): the frame changes no status, so it
+    // names no change time, and x keeps its place among the agents at work
+    expect(step("x", "working", undefined, 1_050)).toEqual(["a:y", "a:x", "a:z"]);
+    // y ends: by its answer, below the one at work; x is stopped (Esc): by its last answer
+    expect(step("y", "done", 1_200, 1_190)).toEqual(["a:x", "a:y", "a:z"]);
+    expect(step("x", "idle", 1_300, 1_050)).toEqual(["a:y", "a:x", "a:z"]);
+    // z resumes: at once on top
+    expect(step("z", "working", 1_400, 300)).toEqual(["a:z", "a:y", "a:x"]);
   });
 
   it("is a known order, reported to telemetry as Activity, and a status frame carries the answer's time", () => {

@@ -1135,7 +1135,8 @@ describe("AgentSidebar fold memory", () => {
       ...machine,
       snapshot: machine.snapshot === null ? null : {
         ...machine.snapshot,
-        panes: machine.snapshot.panes.map((pane) => times[pane.pane_id] === undefined ? pane : { ...pane, replied_at: times[pane.pane_id] }),
+        // at rest, so the order is their answers' (an agent at work would stand first)
+        panes: machine.snapshot.panes.map((pane) => times[pane.pane_id] === undefined ? pane : { ...pane, agent_status: "idle" as const, replied_at: times[pane.pane_id] }),
       },
     }));
     const renderList = (machines: Machine[]) => <SettingsProvider>
@@ -1164,6 +1165,18 @@ describe("AgentSidebar fold memory", () => {
     expect(order()).toEqual(focused);
     await act(async () => { section().blur(); });
     expect(above("w1E:p1", "w1C:p1")).toBe(true);
+
+    // an agent starting work waits in place while the pointer is in the list, and takes the top once it leaves
+    const startsWork = (paneId: string, at: number) => answered({ "w1C:p1": 3_000, "w1E:p1": 4_000 }).map((machine) => ({
+      ...machine,
+      snapshot: machine.snapshot === null ? null : { ...machine.snapshot, panes: machine.snapshot.panes.map((pane) => pane.pane_id === paneId ? { ...pane, agent_status: "working" as const, changed_at: at } : pane) },
+    }));
+    await act(async () => { pointer(section(), "pointerover"); });
+    const before = order();
+    await page.render(renderList(startsWork("w1C:p1", 5_000)));
+    expect(order()).toEqual(before);
+    await act(async () => { pointer(section(), "pointerout"); });
+    expect(order()[0]).toBe("w1C:p1");
   });
 
   it("a resting row that starts to wait while the pointer or focus is in the list shows through the closed resting line in its place, and moves up once they leave (#3439)", async () => {
