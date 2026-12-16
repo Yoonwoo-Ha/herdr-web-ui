@@ -28,7 +28,7 @@ import type { TailnetNodes } from "./tailnet-nodes.ts";
 import { DeviceRevocations, type RevocationPorts } from "./device-revocations.ts";
 import { type AccountRowsPorts, DeviceAccountRows } from "./device-account-rows.ts";
 import { DevicePairing, same, type PairingPorts } from "./device-pairing.ts";
-import { readDeviceRegistry, type AccountTombstone, type StoredDevice, isRelayPublicKey, keepsPairingOnUnlist, pairedHere, accountVouched } from "./device-registry.ts";
+import { readDeviceRegistry, type AccountTombstone, type StoredDevice, isRelayPublicKey, keepsPairingOnUnlist, pairedHere, accountVouched, addedByMember, storedDevice } from "./device-registry.ts";
 import { DeviceRemovals, describe, type RemovalPorts } from "./device-removals.ts";
 import { DeviceMatching, type MatchingPorts } from "./device-matching.ts";
 import { DeviceEnrollment, type EnrollmentPorts } from "./device-enrollment.ts";
@@ -347,7 +347,7 @@ export class DeviceStore {
       id: d.id, label: d.label, role: d.role, ...(d.kind === undefined ? {} : { kind: d.kind }), created_at: d.created_at, last_seen_at: d.last_seen_at, current: d.id === currentId,
       ...(d.relay_public_key === undefined ? {} : { via_relay: true as const }),
       ...(withAccounts && d.account !== undefined && d.relay_public_key !== undefined
-        ? { account: d.account, account_key: d.relay_public_key, ...(d.added_by === undefined ? {} : { added_by: d.added_by }) } : {}),
+        ? { account: d.account, account_key: d.relay_public_key, ...(addedByMember(d) ? { added_by: d.added_by } : {}) } : {}),
     }));
   }
 
@@ -814,7 +814,7 @@ export class DeviceStore {
 
   private save(devices = this.state.devices, gateClosedAt = this.state.gateClosedAt): void {
     const closes = !this.rawGated && (gateClosedAt !== null || devices.length > 0);
-    writePrivateState(this.path, { gate_closed_at: gateClosedAt, devices });
+    writePrivateState(this.path, { gate_closed_at: gateClosedAt, devices: devices.map(storedDevice) });
     // while the account rows are on disk, every write may change who is listed: its listeners hear it (onListedChange)
     if (this.joinedRows && !this.joinedRows.blocked() && !this.joinedRows.missing()) this.listedChanged();
     // The write that closes the gate: onGateClosed. Told once the caller has set the store's own fields, which each
@@ -866,7 +866,7 @@ export class DeviceStore {
 
   acceptsRelayKey(key: string): boolean { return isRelayPublicKey(key); }
 
-  wasAddedByMember(key: string): boolean { return this.state.devices.some((d) => d.relay_public_key === key && d.added_by !== undefined && !this.stale(d)); }
+  wasAddedByMember(key: string): boolean { return this.state.devices.some((d) => d.relay_public_key === key && addedByMember(d) && !this.stale(d)); }
 
   keyHeldByOther(key: string, id: string): boolean { return this.state.devices.some((d) => d.relay_public_key === key && d.id !== id); }
 

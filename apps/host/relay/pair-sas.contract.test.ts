@@ -965,8 +965,7 @@ test("a PC vouched for is let in once it confirms, with nothing to approve: a wa
     expect(approvals.ownJoins()).toEqual([]);
     const registry = readDeviceRegistry(join(f.stateDir, "devices.json"));
     const row = registry.kind === "ok" ? registry.devices.find((device) => device.relay_public_key === p.publicKey) : undefined;
-    expect(row).toMatchObject({ label: "Mac app", role: "watch" });
-    expect(row).not.toHaveProperty("added_by");
+    expect(row).toMatchObject({ label: "Mac app", role: "watch", added_by: "account" });
     expect(row).not.toHaveProperty("account");
     expect(row).not.toHaveProperty("account_add");
   } finally { stopRemote(); stopOwn(); }

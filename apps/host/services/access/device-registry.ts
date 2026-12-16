@@ -44,7 +44,7 @@ export interface StoredDevice {
   last_seen_at: string | null;
   account?: string | undefined;
   before_move?: BeforeMove;
-  /** the account member on this PC that approved it from another device; absent when this PC or a code admitted it */
+  /** The approving member's device ID, or "account" for a peer PC admitted on the account's word. */
   added_by?: string;
   linked_at?: string;
   /**
@@ -56,8 +56,8 @@ export interface StoredDevice {
   /** the signed `add` that let this row in, as received: /api/account/status lists it for a client to hand on */
   account_add?: unknown;
   /**
-   * the account whose member approved the pairing that made the row, as it stood then: a remote approval, or a code a
-   * member started (and still was a member of that account when the code was used); `added_by` names that member.
+   * The account that admitted the peer PC or whose member approved the pairing that made the row, as it stood then:
+   * a remote approval, or a code a member started (and still was a member of that account when the code was used).
    * Absent when `added_by` names a starter that was no member then, and on every other row. Only a link into this same
    * account counts as the member's (linkAccountKey): any other is on the device's own word.
    */
@@ -186,7 +186,7 @@ export function parseTombstones(value: unknown): AccountTombstone[] | null {
  * paired this key here. A link that kept the paired key changes nothing.
  */
 export function pairedHere(device: StoredDevice): boolean {
-  return device.added_by === undefined && !accountVouched(device) && device.link_moved_key !== true;
+  return !addedByMember(device) && !accountVouched(device) && device.link_moved_key !== true;
 }
 
 /**
@@ -195,7 +195,18 @@ export function pairedHere(device: StoredDevice): boolean {
  * asked. It is the account's, as a member's approval is: it goes when this PC leaves that account.
  */
 export function accountVouched(device: StoredDevice): boolean {
-  return device.added_by === undefined && device.member_approved_in !== undefined && device.origin?.from === "remote" && device.origin.how === "digits";
+  return !addedByMember(device) && device.member_approved_in !== undefined
+    && device.origin?.from === "remote" && device.origin.how === "digits";
+}
+
+// v0.5.16 keeps digits without added_by as a local pairing on unlist. "account" cannot be a device ID.
+// Older preview rows gain the marker on the next registry write. A sibling copy keeps it even without an origin.
+export function storedDevice(row: StoredDevice): StoredDevice {
+  return row.added_by === undefined && accountVouched(row) ? { ...row, added_by: "account" } : row;
+}
+
+export function addedByMember(row: StoredDevice): row is StoredDevice & { added_by: string } {
+  return row.added_by !== undefined && row.added_by !== "account";
 }
 
 /**

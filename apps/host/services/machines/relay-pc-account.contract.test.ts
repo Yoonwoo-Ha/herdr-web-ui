@@ -225,10 +225,8 @@ it("adds a PC of the account with nothing to approve, announces its watch row no
 
   const registry = readDeviceRegistry(join(bState, "devices.json"));
   const row = registry.kind === "ok" ? registry.devices.find((device) => device.relay_public_key === started.body.key) : undefined;
-  // named as A names itself, as any device that pairs is; added by nobody, since nobody was asked
-  expect(row).toMatchObject({ label: started.body.label, role: "watch" });
+  expect(row).toMatchObject({ label: started.body.label, role: "watch", added_by: "account" });
   if (!row) throw new Error("Missing vouched WATCH row");
-  expect(row).not.toHaveProperty("added_by");
   const ring = await push.waitFor(({ payload }) => payload.body === `New device paired: ${started.body.label}`, "member enrollment notification", 5_000);
   expect(ring.vapidValid).toBe(true);
   expect(row).not.toHaveProperty("account");
@@ -267,8 +265,7 @@ it("keeps a PC added on the account's word the account's: it shares usage, stays
   expect(usage.status).toBe(200);
   // on disk: a computer that watches, in the account that admitted it, approved by no device
   const rowOf = (dir: string) => { const registry = readDeviceRegistry(join(dir, "devices.json")); return registry.kind === "ok" ? registry.devices.find((device) => device.relay_public_key === started.body.key) : undefined; };
-  expect(rowOf(bState)).toMatchObject({ role: "watch", kind: "computer", member_approved_in: ACCOUNT });
-  expect(rowOf(bState)).not.toHaveProperty("added_by");
+  expect(rowOf(bState)).toMatchObject({ role: "watch", kind: "computer", member_approved_in: ACCOUNT, added_by: "account" });
   // B is still a PC of the account, listed there
   await b.context.services.accountMailbox.pull();
   expect(b.context.services.devices.account()).toBe(ACCOUNT);
