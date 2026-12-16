@@ -14,6 +14,8 @@
  * their drawn box and nothing more: the expanders are for fingers only.
  * The five controls of #3406 are held to the floor of their pointer (floors, below): a finger's 44 px on a
  * short phone (360x780), a mouse's --pointer-target (24 px) at 1280.
+ * The collapsed sidebar's icon rail is drawn only on a window wider than a phone, so it is held to the same on a
+ * tablet (rail, below: 1024x768, touch, 3x, both densities) and to its drawn boxes under a mouse (#6664).
  * Captures go to UI_EVIDENCE_DIR as tap-targets-<width>-<state>.png when it is set.
  */
 import assert from "node:assert/strict";
@@ -325,11 +327,47 @@ async function scenario(browser: Browser, server: { port: number }, width: numbe
   return failures;
 }
 
+/** The rail's panes that are measured: enough to hold neighbours apart, and on screen however many the demo lists. */
+const RAIL_PANES = 3;
+
+async function rail(browser: Browser, server: { port: number }): Promise<string[]> {
+  const failures: string[] = [];
+  const base = `http://127.0.0.1:${server.port}/herdr-web-ui/demo/app/`;
+  for (const [finger, density] of [[true, "comfortable"], [true, "compact"], [false, "comfortable"]] as const) {
+    const width = `${finger ? 1024 : 1280}${density === "compact" ? " compact" : ""}`;
+    const context = await appContext(browser, { viewport: finger ? { width: 1024, height: 768 } : { width: 1280, height: 900 }, isMobile: finger, hasTouch: finger, deviceScaleFactor: finger ? 3 : 1, colorScheme: "dark" });
+    try {
+      await context.addInitScript((density) => {
+        if (localStorage.getItem("ovis:settings") === null) localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", theme: "dark", darkTheme: "codex", defaultView: "chat", alertsOn: false, density }));
+      }, density);
+      const page = await context.newPage();
+      page.setDefaultTimeout(15_000);
+      const errors: string[] = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.goto(`${base}?pane=${encodeURIComponent(panes.api)}&view=chat&sidebar=hidden`);
+      await page.locator(".sidebar-rail-list > .sidebar-rail-item").nth(RAIL_PANES - 1).waitFor();
+      await appFaces(page);
+      await settle(page);
+      await capture(page, width, "rail");
+      const targets: Target[] = [];
+      for (const [column, most] of [[".sidebar-rail-group", 2], [".sidebar-rail-list", RAIL_PANES], [".sidebar-rail-footer", 2]] as const) {
+        const names = await page.locator(`${column} > .sidebar-rail-item`).evaluateAll((items) => items.map((item) => item.getAttribute("aria-label") ?? ""));
+        for (const [index, name] of names.slice(0, most).entries()) targets.push({ name: `the rail's ${name.split(" · ")[0]}`, selector: `${column} > .sidebar-rail-item:nth-child(${index + 1})` });
+      }
+      assert.equal(targets.length, 4 + RAIL_PANES, `${width} rail: its four buttons and its first ${RAIL_PANES} panes are drawn`);
+      failures.push(...(finger ? assertFinger : assertMouse)(await measure(page, targets, finger), `${width} rail`));
+      assert.deepEqual(errors, [], `${width} rail: no page errors`);
+    } finally { await context.close(); }
+  }
+  return failures;
+}
+
 await withDemoBrowser({ tempPrefix: "ovis-tap-targets-demo-", afterTransport: DEMO_FILE_PREVIEW_SCRIPT }, async ({ browser, port }) => {
   const server = { port };
   const failures: string[] = [];
   for (const [width, height, phone, density] of [[390, 844, true, "comfortable"], [412, 915, true, "comfortable"], [390, 844, true, "compact"], [1280, 900, false, "comfortable"]] as const) failures.push(...await scenario(browser, server, width, height, phone, density));
   failures.push(...await floors(browser, server));
+  failures.push(...await rail(browser, server));
   assert.deepEqual(failures, [], `hit areas:\n${failures.join("\n")}`);
-  console.log("PASS tap targets: every control takes a finger's 44x44 on a phone, wholly its own, and only its drawn box under a mouse; a sheet's Cancel, the Rename pane and Settings search fields take 44 on a short phone, Restore defaults and a docked file's modes 24 under a mouse");
+  console.log("PASS tap targets: every control takes a finger's 44x44 on a phone, wholly its own, and only its drawn box under a mouse; a sheet's Cancel, the Rename pane and Settings search fields take 44 on a short phone, Restore defaults and a docked file's modes 24 under a mouse; the collapsed sidebar's rail takes 44x44 a button on a tablet in both densities, and its drawn boxes under a mouse");
 });

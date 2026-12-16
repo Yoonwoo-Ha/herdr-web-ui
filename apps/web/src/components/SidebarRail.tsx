@@ -14,7 +14,14 @@ import { displayPaneTitle, statusDescription } from "./SidebarParts.tsx";
 import { StatusMark } from "./StatusMark.tsx";
 import { cn } from "./ui/cn.ts";
 
-const RAIL_ITEM_CLASS = "sidebar-rail-item group relative inline-flex items-center justify-center flex-none w-[var(--control-h)] h-[var(--control-h)] p-0 border-0 rounded-md bg-transparent text-text-dim cursor-pointer [&>svg]:w-[var(--icon-size-md)] [&>svg]:h-[var(--icon-size-md)] [&_.agent-mark]:inline-flex aria-[current=true]:bg-[var(--side-selected)] aria-[current=true]:text-text-strong focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-inset-offset)] hover:enabled:bg-[var(--side-hover)] hover:enabled:text-text-strong disabled:opacity-45 disabled:cursor-default";
+// A finger's hit box. On a coarse pointer a rail button keeps its drawn --control-h square and takes taps over
+// --touch-target through an invisible ::before. Each column's gap grows by what the square lacks, so neighbouring
+// hit boxes meet and share no point; the list's padding and the rail's own gap are half of that, one hit box's
+// reach, so the list clips none and none crosses into it. The rail turns content-box so its divider stays outside
+// the --sidebar-rail-w column those hit boxes fill.
+const RAIL_ITEM_CLASS = "sidebar-rail-item group relative inline-flex items-center justify-center flex-none w-[var(--control-h)] h-[var(--control-h)] p-0 border-0 rounded-md bg-transparent text-text-dim cursor-pointer [&>svg]:w-[var(--icon-size-md)] [&>svg]:h-[var(--icon-size-md)] [&_.agent-mark]:inline-flex aria-[current=true]:bg-[var(--side-selected)] aria-[current=true]:text-text-strong focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-inset-offset)] hover:enabled:bg-[var(--side-hover)] hover:enabled:text-text-strong disabled:opacity-45 disabled:cursor-default [@media(pointer:coarse)]:before:content-[''] [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:inset-[min(0px,calc((100%-var(--touch-target))/2))]";
+
+const RAIL_COLUMN_CLASS = "flex flex-col items-center gap-[var(--space-1)] [@media(pointer:coarse)]:gap-[calc(var(--touch-target)-var(--control-h))]";
 
 const RAIL_STATUS_COLOR: Record<RailStatus, string> = {
   working: "text-status-working",
@@ -111,10 +118,10 @@ export function SidebarRail({
 
   return (
     <nav
-      className="sidebar-rail flex flex-col items-center gap-[var(--space-1)] w-[var(--sidebar-rail-w)] flex-[0_0_var(--sidebar-rail-w)] min-h-0 py-[var(--space-2)] px-0 bg-nav [border-right:var(--hairline)_solid_var(--divider)] [@media(max-width:768px)]:hidden"
+      className="sidebar-rail flex flex-col items-center gap-[var(--space-1)] w-[var(--sidebar-rail-w)] flex-[0_0_var(--sidebar-rail-w)] min-h-0 py-[var(--space-2)] px-0 bg-nav [border-right:var(--hairline)_solid_var(--divider)] [@media(max-width:768px)]:hidden [@media(pointer:coarse)]:box-content [@media(pointer:coarse)]:gap-[calc((var(--touch-target)-var(--control-h))/2)]"
       aria-label={t("Workspace list")}
     >
-      <div className="sidebar-rail-group flex flex-col items-center gap-[var(--space-1)] flex-none">
+      <div className={cn("sidebar-rail-group flex-none", RAIL_COLUMN_CLASS)}>
         <button
           type="button"
           className={cn("icon-button", RAIL_ITEM_CLASS)}
@@ -138,7 +145,7 @@ export function SidebarRail({
 
       <div className="sidebar-rail-divider w-[var(--space-5)] h-[var(--hairline)] my-[var(--space-1)] mx-0 bg-border flex-none" aria-hidden="true" />
 
-      <div className="sidebar-rail-list flex flex-auto flex-col items-center gap-[var(--space-1)] w-full min-h-0 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div className={cn("sidebar-rail-list flex-auto w-full min-h-0 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [@media(pointer:coarse)]:py-[calc((var(--touch-target)-var(--control-h))/2)]", RAIL_COLUMN_CLASS)}>
         {entries.map((entry) => (
           <button
             key={entry.key}
@@ -171,7 +178,7 @@ export function SidebarRail({
         ))}
       </div>
 
-      <div className="sidebar-rail-footer flex flex-col items-center gap-[var(--space-1)] flex-none">
+      <div className={cn("sidebar-rail-footer flex-none", RAIL_COLUMN_CLASS)}>
         <button
           type="button"
           className={cn("icon-button", RAIL_ITEM_CLASS)}
