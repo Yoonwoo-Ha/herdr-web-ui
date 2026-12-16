@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { footedAnswer } from "./codex-screen-match.ts";
 import { matchCodexTranscript } from "./codex.ts";
 
 const prompt = "Keep login results for diagnosis.";
@@ -37,6 +38,35 @@ test("binds a completed formatted answer above the 0.166 model and limit chrome"
   expect(matchCodexTranscript(warned, [own])).toBe("own");
   expect(matchCodexTranscript(warned.replace("Run /status for a breakdown.", "Run /status to continue."), [own])).toBeNull();
   expect(matchCodexTranscript(warned, [own, { ...own, path: "other" }])).toBeNull();
+});
+
+test("binds above every usage notice Codex words: another limit, a reset in either clock or today, a short form, a warning of a turn", () => {
+  for (const notice of [
+    "⚠ 5h limit: only 4% left · resets at 21:05 · /status",
+    "⚠ weekly limit: 21% left · resets at 9:05 PM · /status",
+    "⚠ weekly limit: 21% left · resets at 07:08 on 7 May · /status",
+    "⚠ weekly 21% left",
+  ]) expect(matchCodexTranscript(screen.replace("⚠ weekly limit: 21% left · /status", notice), [own])).toBe("own");
+  // the warning a turn's own usage brings has no /status hint (rate_limits.rs, ProviderTurn)
+  const turnWarning = screen.replace("  Worked for 8s • 1:42 PM\n", "  Worked for 8s • 1:42 PM\n\n⚠ Heads up, you have less than 10% of your 5h limit left.\n");
+  expect(matchCodexTranscript(turnWarning, [own])).toBe("own");
+  expect(matchCodexTranscript(screen.replace("⚠ weekly limit: 21% left · /status", "⚠ hourly limit: 21% left · /status"), [own])).toBeNull();
+});
+
+test("recognizes a completed answer only above whole usage notices in a narrow pane", () => {
+  const read = (notice: string) => footedAnswer(`› Ready?\n\n• Ready.\n\n  Worked for 8s\n\n${notice}\n\n›\n  70% context left`);
+  const warning = `⚠ Heads up, you have
+  less than 25% of
+  your secondary
+  usage limit left.
+  Run /status for a
+  breakdown.`;
+  expect(read(warning)?.text).toBe("Ready.");
+  expect(read(warning.replace("breakdown.", "break"))).toBeNull();
+  expect(read(`${warning}\n  other output`)).toBeNull();
+  const limit = "⚠ secondary usage limit: only 100% left · resets at 10:10 AM on 22 Dec · /status";
+  const narrow = (text: string) => text.replace(/\s/gu, "").split("").join("\n");
+  expect(read(`${narrow(warning.replace("25%", "100%"))}\n${narrow(limit)}`)?.text).toBe("Ready.");
 });
 
 test("keeps ambiguous, changed, unfinished and foreign-folder answers unbound", () => {

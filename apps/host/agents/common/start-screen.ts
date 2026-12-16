@@ -33,12 +33,14 @@ function claudeScreen(lines: string[]): Screen {
 /** A prompt line of Codex's: one sent (`›`), or its composer, which it marks `»` at Ultra reasoning effort (0.164 on, its `prompt_glyph`). */
 const CODEX_PROMPT = /^\s*[›»](?:\s|$)/u;
 
+/** The banner's own line, boxed or not, a session header's and a /status card's first: an answer that only mentions it is none. */
+const CODEX_BANNER = /^[\s\u2502|]*>_ OpenAI Codex \(v\d[^)]*\)[\s\u2502|]*$/u;
+
 /** The lines under the last Codex session header down to its composer footer, the model and
  * effort that footer states, or null when the screen does not show both. */
 function codexLayout(lines: string[]): { header: number; visible: string[]; end: number; model: RegExpExecArray } | null {
   let header = lines.length - 1;
-  // the banner's own line, boxed or not: an answer that only mentions it is no header
-  while (header >= 0 && !/^[\s\u2502|]*>_ OpenAI Codex \(v\d[^)]*\)[\s\u2502|]*$/u.test(lines[header]!)) header--;
+  while (header >= 0 && !CODEX_BANNER.test(lines[header]!)) header--;
   if (header < 0) return null;
   const visible = lines.slice(header + 1);
   // one word: OpenAI's `GPT-6-Luna`, or the name a custom model provider gives it (`gpt-6.1-terra`, `DeepSeek4.1flash(OpenCode)`, #3263)
@@ -63,22 +65,97 @@ function codexScreen(lines: string[]): Screen {
 /** A cell Codex draws for something said or done: an answer or a tool call, a warning, an error. */
 const CODEX_CELL = /^\s*[•⚠■]/u;
 
+// Codex's own usage notices, as its TUI words them (codex-rs/tui rate_limits.rs and usage_notice.rs), with every space
+// taken out: Codex wraps them at the pane's width, the terminal may wrap them again mid-word, and only a whole notice counts.
+// The limit is named by its window, a reset is told in the pane's 12- or 24-hour clock with its day unless it is today, and
+// the line above the composer shortens to fit (`⚠ weekly 14% left`).
+const CODEX_LIMIT = "(?:5h|daily|weekly|monthly|annual|usage|secondaryusage)";
+const CODEX_LIMIT_LEFT = "(?:<1|100|\\d{1,2})%";
+const CODEX_RESET = "·resetsat(?:(?:1[0-2]|[1-9]):[0-5]\\d[AP]M|(?:[01]\\d|2[0-3]):[0-5]\\d)(?:on\\d{1,2}[A-Z][a-z]{2})?";
+const CODEX_LIMIT_NOTICE = new RegExp(`^⚠(?:${CODEX_LIMIT}|monthlyspend)(?:limit:(?:only)?${CODEX_LIMIT_LEFT}left(?:${CODEX_RESET})?(?:·/status)?|${CODEX_LIMIT_LEFT}left)$`, "u");
+const CODEX_LIMIT_HEADS_UP = new RegExp(`^⚠Headsup,youhavelessthan(?:100|\\d{1,2})%ofyour${CODEX_LIMIT}limitleft\\.(?:Run/statusforabreakdown\\.)?$`, "u");
+
+/** Which of Codex's usage notices `rows` are, the whole of it (the line above the composer, or the warning a usage read adds), or null. */
+export function codexUsageNotice(rows: readonly string[]): "limit" | "heads-up" | null {
+  const joined = rows.join("").replace(/\s/gu, "");
+  return CODEX_LIMIT_NOTICE.test(joined) ? "limit" : CODEX_LIMIT_HEADS_UP.test(joined) ? "heads-up" : null;
+}
+
+/**
+ * Whether `lines` hold a cell Codex drew for something said or done. Its usage notices are no such cell: each is a whole
+ * cell, its first line and the lines it wraps onto (up to a blank line, another cell or a prompt), that is a notice
+ * whole (codexUsageNotice). Any other warning still is one.
+ */
+function codexCellAmong(lines: readonly string[]): boolean {
+  for (let at = 0; at < lines.length; at++) {
+    if (!CODEX_CELL.test(lines[at]!)) continue;
+    let end = at;
+    while (end + 1 < lines.length && lines[end + 1]!.trim() !== "" && !CODEX_CELL.test(lines[end + 1]!) && !CODEX_PROMPT.test(lines[end + 1]!)) end++;
+    if (codexUsageNotice(lines.slice(at, end + 1)) === null) return true;
+    at = end;
+  }
+  return false;
+}
+
+/**
+ * Whether `lines`, from under a Codex session header down to its footer's model row, hold its composer with nothing said
+ * above or below it but Codex's usage notices. The rule Codex draws right above a boxed composer (0.174 on, with no
+ * background set) is the composer's own when the first rule below it is the same: a notice may stand on it. Any other rule
+ * stays a line of the notice above it, and so no notice.
+ */
+function codexNothingSaid(lines: readonly string[]): boolean {
+  const composer = lines.findIndex((line) => CODEX_PROMPT.test(line));
+  if (composer < 0) return false;
+  const top = lines[composer - 1]?.trimEnd();
+  const boxed = top !== undefined && /^─+$/u.test(top) && lines.slice(composer + 1).find((line) => /^─+$/u.test(line.trimEnd()))?.trimEnd() === top;
+  return !codexCellAmong(lines.slice(0, boxed ? composer - 1 : composer))
+    && !lines.slice(composer + 1).some((line) => CODEX_PROMPT.test(line) || CODEX_CELL.test(line));
+}
+
+/** The rows of the card /status draws (codex-rs/tui status snapshots), boxed or not: its usage link, its token and context counts. */
+const CODEX_STATUS_CARD_ROW = /^[\s\u2502|]*(?:Visit https:\/\/chatgpt\.com\/|Token usage:\s|Context window:\s)/u;
+
+/**
+ * The session header the last Codex header (`last`) stands for, as an index of `lines`: itself, or where that is the banner
+ * of a /status card, the nearest banner above it that is no card. Null when only cards are on screen: the session they
+ * were drawn in scrolled away above it, and what was said there with it. A card's rows run down to the next banner, the
+ * last card's to the composer (`composer`).
+ */
+function codexSessionHeader(lines: readonly string[], last: number, composer: number): number | null {
+  let below = composer;
+  for (let at = last; at >= 0; at--) {
+    if (!CODEX_BANNER.test(lines[at]!)) continue;
+    if (!lines.slice(at + 1, below).some((line) => CODEX_STATUS_CARD_ROW.test(line))) return at;
+    below = at;
+  }
+  return null;
+}
+
 /**
  * Whether a Codex screen is its start screen with nothing said in it yet: under the last session
  * header, its card and start tips, then the composer (the first prompt line, `›`) with what it
  * holds, then the footer. A message sent or a resumed conversation puts a prompt or an answer
  * above the composer, and a long one pushes the header off the screen; either way this says no.
- * So does one said above the header: the header may be a card a command drew (`/status`) after
- * a conversation, or a session started after another one in the same terminal.
+ * So does one said above the header, a session started after another one in the same terminal. A
+ * /status card begins with the same banner: its session's own header must be on screen above it
+ * (codexSessionHeader), and everything under that header counts. Codex's usage notices between the
+ * header and the composer (codexUsageNotice) say nothing was said.
  */
 export function codexStartScreenUnused(screen: string): boolean {
   const all = screen.split("\n");
+  const session = codexSession(all);
+  return session !== null && !all.slice(0, session.header).some((line) => CODEX_PROMPT.test(line) || CODEX_CELL.test(line))
+    && codexNothingSaid(session.lines);
+}
+
+/** The last Codex session on screen: its header (codexSessionHeader) and the lines under it down to its footer's model row, or null. */
+function codexSession(all: string[]): { header: number; lines: string[] } | null {
   const layout = codexLayout(all);
-  if (layout === null || all.slice(0, layout.header).some((line) => CODEX_PROMPT.test(line) || CODEX_CELL.test(line))) return false;
-  const lines = layout.visible.slice(0, layout.end - 1);
-  const composer = lines.findIndex((line) => CODEX_PROMPT.test(line));
-  return composer >= 0 && !lines.slice(0, composer).some((line) => CODEX_CELL.test(line))
-    && !lines.slice(composer + 1).some((line) => CODEX_PROMPT.test(line) || CODEX_CELL.test(line));
+  if (layout === null) return null;
+  // codexLayout found the composer above the model row: the first prompt line under the last header
+  const composer = layout.header + 1 + layout.visible.findIndex((line) => CODEX_PROMPT.test(line));
+  const header = codexSessionHeader(all, layout.header, composer);
+  return header === null ? null : { header, lines: all.slice(header + 1, layout.header + layout.end) };
 }
 
 const AGY_HEADER = /^(?:\s*[▄▀]+)*\s*Antigravity CLI \d[\d.]*\s*$/u;

@@ -1,6 +1,7 @@
 /** A Codex screen read against rollouts: the parts of it, its footer, and what a conversation said. */
 import { parseMarkdown, shownText, type InlineNode } from "../../../../packages/protocol/markdown.ts";
 import type { ConversationPart, ConversationTurn } from "../../../../packages/protocol/protocol.ts";
+import { codexUsageNotice } from "../common/start-screen.ts";
 import { FOOTER, MODEL_ROW } from "./codex-steering.ts";
 import { withoutMemoryCitations, parseCodexTranscript } from "./codex-transcript-parser.ts";
 
@@ -169,13 +170,16 @@ export function completedAnswerMatches(answer: string, screen: string, hiddenTar
 }
 
 // Codex wraps notices at the pane width, including in the middle of a word. Match only the complete notice.
-const CODEX_LIMIT_NOTICE_COMPACT = /^⚠weeklylimit:(?:100|\d{1,2})%left(?:·resetsat(?:1[0-2]|[1-9]):[0-5]\d[AP]Mon\d{1,2}[A-Z][a-z]{2})?·\/status$/;
-const CODEX_LIMIT_HEADS_UP_COMPACT = /^⚠Headsup,youhavelessthan(?:100|\d{1,2})%ofyourweeklylimitleft\.Run\/statusforabreakdown\.$/;
-
 function noticeStart(rows: readonly { line: string }[], end: number, kind: "limit" | "heads-up"): number {
-  for (let start = end; start >= Math.max(0, end - 4); start--) {
-    const joined = rows.slice(start, end + 1).map(({ line }) => line.trim()).join("").replace(/\s/g, "");
-    if (kind === "limit" ? CODEX_LIMIT_NOTICE_COMPACT.test(joined) : CODEX_LIMIT_HEADS_UP_COMPACT.test(joined)) return start;
+  // The longest notice is the 100% secondary usage warning with its /status hint, 82 non-space characters.
+  let remaining = 82;
+  for (let start = end; start >= 0; start--) {
+    const compact = rows[start]!.line.replace(/\s/gu, "");
+    remaining -= compact.length;
+    if (remaining < 0) break;
+    if (!compact.startsWith("⚠")) continue;
+    if (codexUsageNotice(rows.slice(start, end + 1).map((row) => row.line)) === kind) return start;
+    break;
   }
   return end + 1;
 }
