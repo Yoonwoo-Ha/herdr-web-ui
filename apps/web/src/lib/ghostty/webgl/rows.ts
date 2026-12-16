@@ -188,7 +188,7 @@ export function createGlRows(text: HTMLElement, host: GlHost, currentStyle: () =
   };
   let textSlots = new RowSlots(0, sameMirrored);
   let mirrorRows: HTMLDivElement[] = [];
-  let mirrorSpans: HTMLSpanElement[] = [];
+  let mirrorText: Text[] = [];
   /** the mirror rows in their order in the page */
   let mirrorOrder: HTMLDivElement[] = [];
   const scratch: Record<Pass, RowScratch> = { under: new RowScratch(), glyphs: new RowScratch(), over: new RowScratch() };
@@ -224,7 +224,7 @@ export function createGlRows(text: HTMLElement, host: GlHost, currentStyle: () =
     const keep = (row: number, held: readonly GhosttyRun[] | null): void => { if (byRuns) rowRuns[row] = held ?? undefined; };
     for (const [y, slot] of textSlots.assign(changed, (row) => textHashes[row] ?? 0, (row) => rowRuns[row] ?? null, keep)) {
       const runs = rowRuns[y];
-      mirrorSpans[slot]!.textContent = runs ? rowText(runs) : "";
+      mirrorText[slot]!.data = runs ? rowText(runs) : "";
       host.counts.mirrorWrites++;
     }
     if (!changed.some((y) => mirrorRows[textSlots.slotOf(y)] !== mirrorOrder[y])) return;
@@ -238,15 +238,17 @@ export function createGlRows(text: HTMLElement, host: GlHost, currentStyle: () =
     text.textContent = "";
     textSlots = new RowSlots(grid.rows, sameMirrored);
     mirrorRows = [];
-    mirrorSpans = [];
+    mirrorText = [];
     for (let y = 0; y < grid.rows; y++) {
       const row = document.createElement("div");
       row.className = "ghostty-row";
       const span = document.createElement("span");
+      const node = document.createTextNode("");
+      span.append(node);
       row.append(span);
       text.append(row);
       mirrorRows.push(row);
-      mirrorSpans.push(span);
+      mirrorText.push(node);
     }
     mirrorOrder = [...mirrorRows];
     mirror(Array.from({ length: grid.rows }, (_, y) => y));

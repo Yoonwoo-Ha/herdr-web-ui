@@ -287,8 +287,24 @@ await withDemoBrowser({
     // a font face that loads late draws every row again: the counts are taken once every face is in
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
     await print(page, "", "FONTS-IN");
+    const sameTextNodes = await page.evaluateHandle((pane) => {
+      const nodes = () => {
+        const mirror = document.querySelector(`${pane} .ghostty-text.is-mirror`)!;
+        const walker = document.createTreeWalker(mirror, NodeFilter.SHOW_TEXT);
+        const found: Node[] = [];
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) found.push(node);
+        return found;
+      };
+      const original = new Set(nodes());
+      return () => {
+        const current = nodes();
+        return original.size > 0 && current.length === original.size && current.every((node) => original.has(node));
+      };
+    }, PANE);
     const before = await page.evaluate(() => window.ovisRendererTest!.stats());
     await print(page, "", "ONE-LINE");
+    assert.ok(await sameTextNodes.evaluate((unchanged) => unchanged()), "scrolling updates mirror text without replacing text nodes");
+    await sameTextNodes.dispose();
     const after = await page.evaluate(() => window.ovisRendererTest!.stats());
     const encoded = after.encoded - before.encoded, mirrored = after.mirrorWrites - before.mirrorWrites;
     assert.ok(encoded <= 3, `scroll by one line: ${encoded} rows encoded of ${rows}`);
