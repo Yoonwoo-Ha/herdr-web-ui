@@ -1,7 +1,6 @@
 /** Native Codex rollouts contain both display events and model context. */
 import { Database } from "bun:sqlite";
 import { closeSync, readdirSync, readSync, realpathSync, statSync } from "node:fs";
-import { homedir } from "node:os";
 import nodePath, { join } from "node:path";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import { processStartedAt, processStartLowerBound, processStartUpperBound } from "../../platform/process-start.ts";
@@ -18,16 +17,14 @@ export { renderedCodexAnswer };
 import { type CodexFirstExchangeCandidate, normalizePrompt, codexExchanges, displayedFirstExchange, matchingCodexExchanges } from "./codex-first-exchange.ts";
 import { HELD_THREAD_LIMIT, heldThreadIds, tailSaid, scanSaid, HISTORY_BYTES, shownAnswers } from "./codex-held-threads.ts";
 import { rolloutHeader, ROLLOUT_NAME, codexPeersIn, storedCwdCondition, storeRolloutPath, compressedRollout, codexRolloutPath } from "./codex-rollout-paths.ts";
-import { CodexStoreChanged, openCodexStore, storeUnchanged, paneProcessStore, certainProcessCodexHome, interactive } from "./codex-home.ts";
+import { CodexStoreChanged, defaultCodexHome, openCodexStore, storeUnchanged, paneProcessStore, certainProcessCodexHome, interactive } from "./codex-home.ts";
 import { codexProcessesOf, codexAgentInfo, openRollouts, ownServerRollout, servedRollouts, tmuxRollout } from "./codex-processes.ts";
 import { resumedThread } from "./codex-resume-argv.ts";
-export { resumedThread };
+export { defaultCodexHome, resumedThread };
 import { type CodexThreadRow, SHORT_THREAD_LIMIT, safeShortThreads, withoutOtherCodexStores, reportedRollout } from "./codex-thread-owners.ts";
 import { footedAnswerMatches, footedTailTranscript, footedShortTranscript, footedTurnOwner } from "./codex-footed.ts";
 import { titledCandidate } from "./codex-titles.ts";
 import { codexSidebarVisible } from "./codex-display-screen.ts";
-
-export const defaultCodexHome = (): string => process.env["CODEX_HOME"] || join(homedir(), ".codex");
 
 /**
  * A launcher can start Codex with its own CODEX_HOME (a

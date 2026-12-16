@@ -33,6 +33,7 @@ import type { NewPane, SessionManager } from "./session-manager.ts";
 export type AgentLaunch = NonNullable<CreateWorkspaceRequest["agent"]>;
 export interface AgentStores {
   codexHome?: string;
+  codexStatuslineHome?: () => string;
   grokHome?: string;
   museData?: string;
   opencodeDb?: string;
@@ -124,8 +125,11 @@ export class AgentController {
     return agentRename(paneId, name);
   }
 
-  launch(paneId: string, agent: AgentLaunch, launched?: (pid: number) => void, resumeLock?: ResumeLock, current = this.sessions.captureLifetime()) {
-    return agentLaunch(paneId, agent, launched, this.shellAgents, { guard: current, ...(resumeLock && { resumeLock }) });
+  launch(paneId: string, agent: AgentLaunch, launched?: (pid: number) => void, resumeLock?: ResumeLock, current = this.sessions.captureLifetime(), env?: NewPane["env"]) {
+    const customHome = env && (Object.hasOwn(env, "HOME") || Object.hasOwn(env, "CODEX_HOME"));
+    return agentLaunch(paneId, agent, launched, this.shellAgents, {
+      guard: current, ...(resumeLock && { resumeLock }), codexStatuslineHome: customHome ? undefined : this.stores.codexStatuslineHome,
+    });
   }
 
   /** Track the requesting page before making the pane. The launch may take a minute and the page can leave meanwhile. */
@@ -140,7 +144,7 @@ export class AgentController {
       const paneId = created.pane_id;
       asked?.at(paneId);
       let pid: number | null = null;
-      const launched = await this.launch(paneId, agent, value => { pid = value; }, undefined, current);
+      const launched = await this.launch(paneId, agent, value => { pid = value; }, undefined, current, target.env);
       checkRuntime();
       if (!first || !asked) return { ...created, ...launched };
       if (!launched.agent_started) return { ...created, ...launched, first_message: null };

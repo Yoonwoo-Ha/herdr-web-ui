@@ -1,5 +1,5 @@
 import { LAYOUT_SCROLL_END, LAYOUT_SCROLL_START, layoutScroll } from "../lib/layoutScroll.ts";
-import { useEffect, useLayoutEffect } from "react";
+import { useCallback, useEffect, useLayoutEffect } from "react";
 import { dropPendingListScroll } from "../lib/followScroll.ts";
 import { dismissKeyboardOn } from "../lib/keyboard.ts";
 import { useFacesArrived } from "../lib/fontFaces.ts";
@@ -18,8 +18,8 @@ export function useScrollFollow({
   manualLayout, markScrollInput, measureEndRef, navigated, onScrollRef, pagingAway, pointerDragAt, prompt, restoring,
   scrollEventHeight, scrollGesture, scrollUpInputAt, scrollbarInputAt, scrollbarPress, scroller, selecting, state, stickToBottom,
   scrollEndUnheard, strokeHold, timeline, tookPlace, visible
-}: Pick<ChatViewScope, "ChatTimeline" | "active" | "agentStatus" | "connected" | "ended" | "fallbackWaitVisible" | "followed" | "lastScrollTop" | "liveStreamActive" | "manualLayout" | "markScrollInput" | "measureEndRef" | "navigated" | "onScrollRef" | "pagingAway" | "pointerDragAt" | "prompt" | "restoring" | "scrollEndUnheard" | "scrollEventHeight" | "scrollGesture" | "scrollUpInputAt" | "scrollbarInputAt" | "scrollbarPress" | "scroller" | "selecting" | "state" | "stickToBottom" | "strokeHold" | "timeline" | "tookPlace" | "visible">): void {
-  useLayoutEffect(() => {
+}: Pick<ChatViewScope, "ChatTimeline" | "active" | "agentStatus" | "connected" | "ended" | "fallbackWaitVisible" | "followed" | "lastScrollTop" | "liveStreamActive" | "manualLayout" | "markScrollInput" | "measureEndRef" | "navigated" | "onScrollRef" | "pagingAway" | "pointerDragAt" | "prompt" | "restoring" | "scrollEndUnheard" | "scrollEventHeight" | "scrollGesture" | "scrollUpInputAt" | "scrollbarInputAt" | "scrollbarPress" | "scroller" | "selecting" | "state" | "stickToBottom" | "strokeHold" | "timeline" | "tookPlace" | "visible">): () => void {
+  const followNewRows = useCallback(() => {
     const node = scroller.current;
     // a stroke under way keeps its place (a key's or the scrollbar's input window does not: nothing would
     // follow again after it); a tap's release follows the end if the reader still follows it
@@ -27,7 +27,8 @@ export function useScrollFollow({
       if (state.source === "conversation") void timeline.current?.scrollToEnd({ animated: false, layoutScroll: true });
       else layoutScroll(node, () => { node.scrollTop = node.scrollHeight; });
     }
-  }, [state, liveStreamActive, prompt, agentStatus, connected, ended, fallbackWaitVisible]);
+  }, [state.source]);
+  useLayoutEffect(followNewRows, [state, liveStreamActive, prompt, agentStatus, connected, ended, fallbackWaitVisible]);
 
   // A resized composer, a raised keyboard or a narrower window shrinks the view
   // without a scroll event; a reader at the end stays at the end, at once. So does a
@@ -264,4 +265,5 @@ export function useScrollFollow({
       letGo();
     };
   }, [active, visible, markScrollInput, scrollGesture, tookPlace]);
+  return followNewRows;
 }

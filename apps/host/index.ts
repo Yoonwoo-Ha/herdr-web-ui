@@ -48,6 +48,7 @@ import { processEnvironment } from "./agents/letta/letta-store.ts";
 import { capabilities } from "./runtime/capabilities.ts";
 import { chooseRuntime, runtimeService, type RuntimeChoice, type RuntimeService } from "./herdr-core/runtime-choice.ts";
 import { startChosenRuntime } from "./herdr-core/runtime-start.ts";
+import { answeredTerminalEnv } from "./herdr-core/terminal-env.ts";
 import { moveService, type HcInstaller } from "./services/machines/runtime-move-service.ts";
 import { herdrImportSocket } from "./services/machines/runtime-move.ts";
 import { moveLockPath } from "./services/machines/runtime-move-lock.ts";
@@ -100,6 +101,7 @@ import { PiSessionReader } from "./agents/pi/pi-session-metadata.ts";
 import { herdrConfigPath } from "../../packages/hc/config-file.ts";
 import { HerdrSidebarConfig, snapshotWithoutHiddenTokens } from "./herdr-host/herdr-sidebar.ts";
 import { closeCodexDaemonSources } from "./agents/codex/codex-daemon.ts";
+import { defaultCodexHome } from "./agents/codex/codex-home.ts";
 import { holdOpenCodeNative } from "./panes/opencode-native.ts";
 import { holdCommandHistory } from "./agents/claude/claude-command-history.ts";
 import { holdFilePool } from "./platform/file-pool.ts";
@@ -1074,6 +1076,9 @@ async function startServing(): Promise<void> {
       launchAccepted: () => launchAccepted,
       ...(serverRuntime ? { runtimeService: serverRuntime } : {}) }),
       portal, relay: createRelay, tailnet, telemetry, registerBridge: true, herdrProfiles: readHerdrProfiles, shellAgents: new ShellAgentLocator(), agentDetector: new AgentDetector({ locate: catalogLocator({ probe: defaultLoginProbe() }) }), stateDir, stateFolderClaimed: true, ...(stateFolderHold ? { stateFolderHold } : {}), siblingStateDir: siblingStateDir(stateDir),
+      ...(startEnv["OVIS_CODEX_THREAD_ID"] === "0" ? {} : {
+        codexStatuslineHome: () => defaultCodexHome(capabilities().spawner === "core" ? answeredTerminalEnv(startEnv) : null),
+      }),
       desktopActivity: process.env["OVIS_DESKTOP_APP"] === "1",
       ...(desktopOwnerFd !== null ? { desktopOwner: desktopOwnerFdChannel(desktopOwnerFd) } : {}),
       ...(lanConfig !== null && !("error" in lanConfig) ? { lanHttps: lanConfig } : {}) });

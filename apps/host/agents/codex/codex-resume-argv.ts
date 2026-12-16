@@ -72,6 +72,19 @@ export function windowsCodexCommand(row: ProcessRow) {
   return localCodexCommand(argv);
 }
 
+/** A profile, remote server or explicit TUI override can select a different footer. */
+export function usesLocalCodexStatusLine(args: readonly string[]): boolean {
+  if (localCodexCommand(["codex", ...args]) !== "interactive") return false;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === "--") break;
+    if (arg.startsWith("-p") || /^(?:--cloud|--profile)(?:=|$)/.test(arg)) return false;
+    const option = arg === "-c" || arg === "--config" ? args[++i] : /^(?:-c=?|--config=)(.+)$/.exec(arg)?.[1];
+    if (option && /^\s*tui\s*(?:=|\.\s*status_line(?:_provider)?\b)/.test(option)) return false;
+  }
+  return true;
+}
+
 export function resumedThread(argvs: readonly (readonly string[])[]): string | null {
   for (const argv of argvs) {
     const start = codexArgsAt(argv);

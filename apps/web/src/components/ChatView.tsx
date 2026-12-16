@@ -506,7 +506,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
   const showActivity = connected && loaded && !ended && !blocked && prompt === null && !(greeted && blank);
   const showBackgroundWait = showActivity && settledBackgroundWait && backgroundWaitLine;
   const fallbackWaitVisible = state.source !== "conversation" && showBackgroundWait;
-  useScrollFollow({
+  const followNewRows = useScrollFollow({
     ChatTimeline, active, agentStatus, connected, ended, fallbackWaitVisible, followed, lastScrollTop, liveStreamActive,
     manualLayout, markScrollInput, measureEndRef, navigated, onScrollRef, pagingAway, pointerDragAt, prompt, restoring,
     scrollEndUnheard, scrollEventHeight, scrollGesture, scrollUpInputAt, scrollbarInputAt, scrollbarPress, scroller, selecting, state,
@@ -969,7 +969,9 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
       : transcript
       : <div className="chat-view" ref={scroller} onScroll={() => onScroll()} role="log" aria-live="off" aria-label={logLabel}>
       <div className="chat-transcript" data-conversation-source={state.conversationSource}>
-        <ChatFallback paneId={paneId} agent={agent} visible={visible} messages={state.messages} scrollback={state.scrollback} outcomes={outcomes} restored={restored} actions={outcomeActions} skills={skillMatcher}
+        <ChatFallback key={agent === "codex" ? JSON.stringify([machineId, paneId, agentSession]) : undefined}
+          paneId={paneId} agent={agent} visible={visible && (agent !== "codex" || connected && !ended && !covered)} onMessages={followNewRows}
+          messages={state.messages} scrollback={state.scrollback} outcomes={outcomes} restored={restored} actions={outcomeActions} skills={skillMatcher}
           unavailable={state.hint !== undefined ? undefined : state.unavailable} onOpenTerminal={openTerminal} onViewCodex={viewCodex} />
         {footer}
       </div>

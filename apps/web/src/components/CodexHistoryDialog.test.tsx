@@ -91,6 +91,7 @@ it("keeps lookup out of watching mode and cancels the request on a pane switch",
     if (address(input).includes("view_thread")) return new Promise<Response>(resolve => {
       init?.signal?.addEventListener("abort", () => { aborted = true; resolve(view("Late")); });
     });
+    if (address(input).includes("pane/read?")) return Response.json({ read: { text: "› Ask Codex to do anything" } });
     return Response.json(address(input).includes("pane/conversation?") ? { source: "scrollback", turns: [], unavailable: "not_found" } : { commands: [], prompt: null });
   }, { preconnect: globalThis.fetch.preconnect }));
   const chat = (paneId: string, watching: boolean) => page.render(<SettingsProvider>
@@ -100,8 +101,8 @@ it("keeps lookup out of watching mode and cancels the request on a pane switch",
   expect(button("View Codex history by ID")).toBeUndefined();
   await chat("t1", false);
   const reason = document.querySelector(".chat-unavailable-reason")?.textContent;
-  expect(reason).toContain("/statusline");
-  expect(reason).toContain("thread-id");
+  expect(reason).toContain("Check Terminal before sending");
+  expect(reason).not.toContain("/statusline");
   await click("View Codex history by ID");
   await page.type(field(), id);
   await click("View messages");

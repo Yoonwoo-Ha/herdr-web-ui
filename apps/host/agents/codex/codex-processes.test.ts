@@ -2971,6 +2971,28 @@ heldIt("matches an active Codex prompt to its open turn, withholding drafts and 
   expect(await codexDisplayRollout(busy, null, home)).toBeNull();
   append(path);
   expect(await codexDisplayRollout(busy, null, home)).toMatchObject({ path });
+  const tip = "  └ Tip: Visit the OpenAI Developer Community\n    to share ideas with other Codex users.";
+  const working = [
+    "› Check the deployment notes", "  for this workspace", "", "• Checking now.", "  More words.", "    ▸ Ran 4 commands", "",
+    "• Working (1m 15s • esc to interrupt)", tip, "", "› Ask Codex to do anything", "",
+    "  GPT-6.3-Astra xhigh fast · folder", "  ← for agents · ? for shortcuts",
+  ].join("\n");
+  for (const changed of [
+    working.replace("for this workspace", "for another workspace"),
+    working.replace("for this workspace", ""),
+    working.replace("• Checking now.", "• Queued follow-up inputs"),
+    working.replace("  More words.", "  ↳ another prompt"),
+    working.replace("• Checking now.", "Unrecognized panel"),
+    working.replace("• Checking now.", "• Done.\n  Worked for 2s • 07:36"),
+    working.replace("└ Tip:", "↳"),
+  ]) {
+    screen = changed;
+    expect(await codexDisplayRollout(busy, null, home), changed).toBeNull();
+  }
+  screen = working.replace(tip, "");
+  expect(await codexDisplayRollout(busy, null, home)).toMatchObject({ path });
+  screen = working;
+  expect(await codexDisplayRollout(busy, null, home)).toMatchObject({ path });
   const end = statSync(path).size;
   appendFileSync(path, JSON.stringify({ type: "event_msg", payload: { type: "task_complete", turn_id: "b", last_agent_message: "done" } })
     + "\n" + JSON.stringify(said("user_message", "new question")) + "\n");

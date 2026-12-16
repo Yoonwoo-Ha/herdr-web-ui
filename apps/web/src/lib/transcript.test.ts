@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { toTranscriptMessages } from "./transcript.ts";
+import { codexTerminalMessages, toTranscriptMessages } from "./transcript.ts";
 
 const CLAUDE_READ = [
   "  미리보기를 보시고 어색한 부분을 알려주시면 이어서 작업하겠습니다.",
@@ -58,5 +58,46 @@ describe("toTranscriptMessages", () => {
 
   it("does not let leading or trailing blank lines leak into a bubble", () => {
     expect(toTranscriptMessages("\n\n  output\n\n")).toEqual([{ role: "agent", text: "  output" }]);
+  });
+});
+
+describe("codexTerminalMessages", () => {
+  it("keeps wrapped prompts and replies but leaves out tools, tips, queued messages and the draft", () => {
+    const text = [
+      "$ echo old", "› Previous", "• Old reply", "  >_ OpenAI Codex (v0.178.0)", "  ~/repo", "",
+      "› 첫 번째", "  질문", "", "• 첫 줄", "  둘째 줄", "", "  다음 단락", "    ▸ Ran 4 commands",
+      "  Worked for 1m 2s • 12:03", "", "» Continue", "• Ran cat example", "  └ output", "    › wrong",
+      "• In progress", "• Working (1m 15s • esc to interrupt)", "  └ Tip: Try this",
+      "• Queued follow-up inputs", "  ↳ queued", "", "──────────", "» Draft", "  not sent", "──────────",
+      "  GPT-6.3-Astra xhigh fast · folder", "  ← for agents · ? for shortcuts",
+    ].join("\r\n");
+    expect(codexTerminalMessages(text)).toEqual([
+      { role: "user", text: "첫 번째\n질문" },
+      { role: "agent", text: "첫 줄\n둘째 줄\n\n다음 단락" },
+      { role: "user", text: "Continue" },
+      { role: "agent", text: "In progress" },
+    ]);
+  });
+
+  it("does not attribute shell output, an empty editor or two split editors to a conversation", () => {
+    expect(codexTerminalMessages("$ ls\nfile.txt")).toEqual([]);
+    expect(codexTerminalMessages("› Ask Codex to do anything\n  ? for shortcuts")).toEqual([]);
+    expect(codexTerminalMessages("› Main │ › Side\n• A    │ • B\n›      │ › Ask a follow-up question")).toEqual([]);
+  });
+
+  it("keeps a pinned prompt separate from the unmarked tail of a streaming answer", () => {
+    const text = [
+      "› primary-check-4098", "  a line of the same answer", "  another line", "",
+      "──────────", "› Ask Codex to do anything", "──────────", "  gpt-5.4 default · /tmp/work", "  ← for agents · esc to interrupt",
+    ].join("\n");
+    expect(codexTerminalMessages(text)).toEqual([
+      { role: "user", text: "primary-check-4098" },
+      { role: "terminal", text: "a line of the same answer\nanother line" },
+    ]);
+  });
+
+  it("does not show a highlighted slash command as a sent message", () => {
+    const text = "› Hello\n• Hi!\n\n› /model  choose what model and\n          reasoning effort to use\n\n› /mo\n\n  GPT-6.1-Sol default · folder";
+    expect(codexTerminalMessages(text)).toEqual([{ role: "user", text: "Hello" }, { role: "agent", text: "Hi!" }]);
   });
 });

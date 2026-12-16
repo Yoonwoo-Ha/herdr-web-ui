@@ -42,7 +42,7 @@ describe("agentLaunch", () => {
     set(value);
     return { [Symbol.dispose]() { set(before); } };
   };
-  const launch = async (kind: string, args: string[], options: { platform: string; settingsDir: string }) => {
+  const launch = async (kind: string, args: string[], options: { platform: string; settingsDir: string; codexStatuslineHome?: () => string }) => {
     const start = spyOn(herdr, "agentStart").mockImplementation(async (params) => { starts.push(params); return {}; });
     try {
       expect(await agentLaunch(PANE, { kind, name: `${kind}-launch-test`, args }, undefined, undefined, options)).toEqual({ agent_started: true });
@@ -154,6 +154,54 @@ describe("agentLaunch", () => {
         expect(typed.mock.calls.map((call) => call[2])).toEqual([plain]);
       } finally { typed.mockRestore(); }
     } finally { found.mockRestore(); runtime.mockRestore(); useApprovalHub(null); hub.stop(); }
+  });
+
+  it.skipIf(process.platform === "win32")("adds the Codex thread ID before a native launch or resume and respects later removal", async () => {
+    const snapshot = spyOn(herdr, "sessionSnapshot").mockResolvedValue({ version: "0.9.5", protocol: 22, panes: [], workspaces: [], tabs: [], layouts: [], agents: [] });
+    const here = spyOn(served, "capabilities");
+    try {
+      for (const runtime of [served.HERDR, served.HERDR_CORE]) {
+        here.mockReturnValue(runtime);
+        for (const args of [[], ["resume", "019c95d1-7730-7000-8000-000000001122"]]) {
+          const home = dirname(settingsDir());
+          const config = join(home, "config.toml");
+          const original = '[tui]\nstatus_line = ["current-dir"]\n';
+          writeFileSync(config, original);
+          const seen: string[] = [];
+          const start = spyOn(herdr, "agentStart").mockImplementation(async (params) => {
+            expect(params.args).toEqual(args);
+            expect(params.program).toBeUndefined();
+            seen.push(readFileSync(config, "utf8"));
+            return {};
+          });
+          const run = () => agentLaunch(PANE, { kind: "codex", name: "codex", args }, undefined, undefined, { platform: "linux", codexStatuslineHome: () => home });
+          try {
+            expect(await run()).toEqual({ agent_started: true });
+            expect(Bun.TOML.parse(seen[0]!)).toEqual({ tui: { status_line: ["current-dir", "thread-id"] } });
+            writeFileSync(config, original);
+            expect(await run()).toEqual({ agent_started: true });
+            expect(seen[1]).toBe(original);
+          } finally { start.mockRestore(); }
+        }
+      }
+    } finally { here.mockRestore(); snapshot.mockRestore(); }
+  });
+
+  it.skipIf(process.platform === "win32")("leaves the Codex home alone for other agents, other platforms and explicit startup choices", async () => {
+    const home = dirname(settingsDir());
+    const options = { platform: "darwin", settingsDir: home, codexStatuslineHome: () => home };
+    for (const args of [["exec", "hi"], ["--remote", "unix://"], ["--profile", "work"], ["-pwork"], ["-c", 'tui.status_line=["current-dir"]']]) {
+      starts.length = 0;
+      await launch("codex", args, options);
+    }
+    starts.length = 0;
+    await launch("claude", [], options);
+    starts.length = 0;
+    await launch("codex", [], { ...options, platform: "win32" });
+    expect(fs.readdirSync(home)).toEqual([]);
+    starts.length = 0;
+    await launch("codex", ["-c", 'model_reasoning_effort="high"', "-c", "tui.animations=false"], options);
+    expect(readFileSync(join(home, "config.toml"), "utf8")).toContain("thread-id");
   });
 
   it("skips the private server and its version probe on a default herdr-core launch", async () => {

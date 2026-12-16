@@ -42,6 +42,7 @@ try {
   let source = "codex-transcript";
   let prompt: InteractivePrompt | null = null;
   let screenAnswer: Record<string, unknown> = {};
+  let screenReply = "Text to copy";
   let turns: ConversationTurn[] = [{ role: "assistant", ts: null, parts: [{ kind: "text", text: "Structured conversation arrived" }] }];
   // resolved by the server's handler: a browser-side waitForRequest can win the race against it
   const agentRead = new Promise<void>((resolve) => { agentReadArrived = resolve; });
@@ -72,6 +73,7 @@ try {
     }
     if (url.pathname === "/api/pane/read") {
       terminalReads.push(pane ?? "");
+      if (pane === "screen") return Response.json({ read: { text: `› Question\n\n• ${screenReply}\n\n› Ask Codex to do anything` } });
       if (pane === "error") return Response.json({ error: { code: "read_failed", message: "Terminal output unavailable" } }, { status: 500 });
       const response = () => Response.json({ read: { text: pane === "shell" ? "Shell inline output" : "OLD AGENT TERMINAL", truncated: false } });
       if (pane === "agent") return new Promise<Response>((resolve) => { resolveAgent = () => resolve(response()); agentReadArrived(); });
@@ -607,6 +609,24 @@ try {
     await screen.evaluate(() => window.chatFallbackQA.refresh());
     await forwarded("gpt-6.1-sol", "low");
     await listening(false, "a transcript's answer kept listening to the terminal");
+    screenAnswer = { source: "scrollback", unavailable: "not_found" };
+    await screen.evaluate(() => window.chatFallbackQA.refresh());
+    const reply = screen.locator(".chat-turn-agent");
+    await reply.filter({ hasText: screenReply }).waitFor();
+    await screen.locator(".chat-terminal-fallback summary").evaluate((node: HTMLElement) => node.click());
+    await reply.evaluate(node => new Promise<void>(done => {
+      document.addEventListener("selectionchange", () => done(), { once: true });
+      const range = document.createRange();
+      range.selectNodeContents(node.firstChild!);
+      getSelection()!.addRange(range);
+    }));
+    screenReply = "Text to copy with more words";
+    await screen.clock.runFor(2100);
+    await screen.locator(".chat-terminal-fallback pre").filter({ hasText: screenReply }).waitFor();
+    assert.equal(await screen.evaluate(() => getSelection()?.toString()), "Text to copy", "a terminal poll preserves selected Codex text");
+    await screen.evaluate(() => getSelection()?.removeAllRanges());
+    await reply.filter({ hasText: screenReply }).waitFor();
+    console.log("PASS Codex keeps a selected fallback reply until release, then shows the latest terminal read");
     await screen.close();
     screenAnswer = {};
   }

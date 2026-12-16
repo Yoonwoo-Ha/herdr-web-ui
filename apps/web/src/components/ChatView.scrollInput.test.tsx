@@ -270,17 +270,72 @@ test("a mounted Chat withdraws its card watch during Terminal peek and restores 
   expect(changes).toEqual([true, false, true]);
 });
 
-test("Codex offers the live terminal while the conversation is unconfirmed", async () => {
-  fetchSpy.mockImplementation(Object.assign(async (input: RequestInfo | URL) => Response.json(
-    (typeof input === "string" ? input : "url" in input ? input.url : input.href).includes("pane/conversation?")
-      ? { source: "scrollback", turns: [], unavailable: "not_found" } : { commands: [], prompt: null },
-  ), { preconnect: globalThis.fetch.preconnect }));
-  let opened = false;
-  await page.render(<SettingsProvider><ChatView paneId="unconfirmed-codex" refreshKey={0} connected ended={false}
+const requestUrl = (input: RequestInfo | URL) => typeof input === "string" ? input : "url" in input ? input.url : input.href;
+
+test("Codex shows recent messages without a thread ID, then replaces them with its transcript", async () => {
+  drawAllRows();
+  let recorded = false, opened = false;
+  const reads: string[] = [];
+  const preview = Promise.withResolvers<Response>();
+  fetchSpy.mockImplementation(Object.assign(async (input: RequestInfo | URL) => {
+    const url = requestUrl(input);
+    if (url.includes("pane/conversation?")) return Response.json(recorded
+      ? { source: "codex-transcript", history_id: "found", turns: NEWEST_PAGE }
+      : { source: "scrollback", turns: [], unavailable: "not_found" });
+    if (url.includes("pane/read?")) {
+      reads.push(url);
+      return preview.promise;
+    }
+    return Response.json({ commands: [], prompt: null });
+  }, { preconnect: globalThis.fetch.preconnect }));
+  const render = () => page.render(<SettingsProvider><ChatView paneId="unconfirmed-codex" refreshKey={Number(recorded)} connected ended={false}
     agent="codex" agentStatus="idle" onOpenTerminal={() => { opened = true; }} /></SettingsProvider>);
-  expect(page.one(".chat-unavailable-reason").textContent).toContain("which conversation Codex has open");
+  await render();
+  scroller.scrollHeight += 400;
+  await act(async () => preview.resolve(Response.json({ read: {
+    text: "› 이번 변경은?\n\n• [changes](file:///tmp/report)\n\n› Ask Codex to do anything\n  ? for shortcuts",
+  } })));
+  expect(page.one(".chat-turn-user").textContent).toBe("이번 변경은?");
+  expect(scroller.scrollTop).toBe(scroller.scrollHeight - scroller.clientHeight);
+  expect(page.one(".chat-turn-agent").textContent).toBe("[changes](file:///tmp/report)");
+  expect(page.container.querySelector(".chat-turn-agent a, [data-pane-content]")).toBeNull();
+  expect(page.one(".chat-unavailable-reason").textContent).toContain("Check Terminal before sending");
   await act(async () => page.one<HTMLButtonElement>(".chat-unavailable-reason button").click());
   expect(opened).toBe(true);
+  expect(reads).toHaveLength(1);
+  recorded = true;
+  await render();
+  expect(page.container.textContent).toContain("Newest answer");
+  expect(page.container.textContent).not.toContain("이번 변경은?");
+  expect(page.container.querySelector(".chat-terminal-fallback")).toBeNull();
+});
+
+test("Codex discards terminal messages and pending reads when the session changes", async () => {
+  const pending = Promise.withResolvers<Response>();
+  let signal: AbortSignal | null | undefined;
+  let step = 0;
+  const recent = (question: string) => Response.json({ read: { text: `› ${question}\n\n• Answer\n\n› Ask Codex to do anything` } });
+  fetchSpy.mockImplementation(Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = requestUrl(input);
+    if (url.includes("pane/conversation?")) return Response.json({ source: "scrollback", turns: [], unavailable: "not_found" });
+    if (url.includes("pane/read?")) {
+      if (++step === 1) return recent("First session");
+      if (step === 2) { signal = init?.signal; return pending.promise; }
+      return recent("Current session");
+    }
+    return Response.json({ commands: [], prompt: null });
+  }, { preconnect: globalThis.fetch.preconnect }));
+  const render = (session: string) => page.render(<SettingsProvider><ChatView paneId="codex-session-swap" agentSession={session}
+    refreshKey={0} connected ended={false} agent="codex" agentStatus="idle" /></SettingsProvider>);
+  await render("first");
+  expect(page.one(".chat-turn-user").textContent).toBe("First session");
+  await render("second");
+  expect(page.container.textContent).not.toContain("First session");
+  await render("third");
+  expect(signal?.aborted).toBe(true);
+  await act(async () => pending.resolve(recent("Late session")));
+  expect(page.one(".chat-turn-user").textContent).toBe("Current session");
+  expect(page.container.textContent).not.toContain("Late session");
 });
 
 test("the open terminal preview follows the end when only the background wait line appears, where no composer says the wait", async () => {

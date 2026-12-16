@@ -1,7 +1,8 @@
 import { FOOTER, WORKING, lastLine } from "./codex-steering.ts";
-import { askedOf, type Candidate, completedRowsMatch, completedTurnOf, footedAnswer, footedView, lastTurnOf, promptKey, turnOf } from "./codex-screen-match.ts";
+import { askedOf, type Candidate, CODEX_TURN_FOOTER, completedRowsMatch, completedTurnOf, footedAnswer, footedView, lastTurnOf, promptKey, turnOf } from "./codex-screen-match.ts";
 import { record, string } from "./codex-transcript-parser.ts";
 import { tipStripped } from "./tip/codex-tip.ts";
+import { CODEX_QUEUE_HEADER_RE } from "../../dialogs/codex.ts";
 import { SOLID_RULE_RE } from "../../dialogs/shared.ts";
 import { streamingExchange } from "./codex-preview-screen.ts";
 
@@ -79,13 +80,26 @@ export function activeExchange(screen: string, candidates: Candidate[]): Candida
     !rows.slice(composer + 1).some(row => FOOTER.test(row.trim()))) return null;
   const ruled = SOLID_RULE_RE.test(rows[composer - 1]!);
   if (ruled && rows[composer - 1] !== rows[composer + 1]) return null;
-  const status = composer - (ruled ? 2 : 1);
-  const start = lastLine(rows.slice(0, status), row => /^› /.test(row));
-  const waiting = start >= 0 && WORKING.test(rows[status]!);
+  const last = composer - (ruled ? 2 : 1);
+  let tip = last;
+  while (tip > 0 && /^ {4}\S/.test(rows[tip]!)) tip--;
+  const status = /^  └ Tip: \S/.test(rows[tip]!) ? tip - 1 : last;
+  const waiting = status > 0 && WORKING.test(rows[status]!);
   const streaming = waiting ? null : streamingExchange(screen);
-  const question = waiting ? rows.slice(start, status).join("\n").slice(2) : streaming?.prompt;
+  let question = streaming?.prompt;
+  let possiblyPinned = streaming?.text === null;
+  if (waiting) {
+    const start = lastLine(rows.slice(0, status), row => /^› /.test(row));
+    if (start < 0) return null;
+    let end = start + 1;
+    while (end < status && rows[end]!.startsWith("  ")) end++;
+    if (rows.slice(end, status).some(row => !/^(?:• \S|  )/.test(row) || /^\s*↳/.test(row)
+      || CODEX_TURN_FOOTER.test(row) || CODEX_QUEUE_HEADER_RE.test(row) || WORKING.test(row))) return null;
+    question = rows.slice(start, end).join("\n").slice(2);
+    possiblyPinned = start === 0 && end < status;
+  }
   if (!question?.trim()) return null;
-  const matches = candidates.filter(candidate => askedOf(candidate).some(asked => streaming?.text === null
+  const matches = candidates.filter(candidate => askedOf(candidate).some(asked => possiblyPinned
     ? promptKey(asked).startsWith(promptKey(question)) : completedRowsMatch(asked, question)));
   if (matches.length !== 1 || turnOf(matches[0]!) !== true) return null;
   const asked = runningQuestion(matches[0]!);

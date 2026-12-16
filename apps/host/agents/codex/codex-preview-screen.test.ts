@@ -30,6 +30,9 @@ describe("Codex reply preview", () => {
     expect(activeExchange(pinned, [own, { path: "two", text }])).toBeNull();
     expect(activeExchange(pinned, [own, { path: "two", text: text.replace(prompt, prompt + " continued") }])).toBeNull();
     expect(activeExchange(pinned.replace("› ", "› different "), [own])).toBeNull();
+    const progress = ["› " + prompt, "• Checking now.", "• Working (3s • esc to interrupt)", "", ...box].join("\n");
+    expect(activeExchange(progress, [own])?.path).toBe("one");
+    expect(activeExchange(progress, [own, { path: "two", text: text.replace(prompt, prompt + " continued") }])).toBeNull();
   });
 
   it("keeps the status ID bound to a matching pair of rules while the reply streams", () => {

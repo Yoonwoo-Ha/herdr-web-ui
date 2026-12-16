@@ -1,6 +1,8 @@
 import { freeAgentName } from "./agent-name.ts";
 import { launchedAgents } from "./launched-agents.ts";
 import { agentDriver } from "../agents/agent-driver.ts";
+import { usesLocalCodexStatusLine } from "../agents/codex/codex-resume-argv.ts";
+import { ensureCodexThreadIdOnce } from "../agents/codex/codex-statusline-setup.ts";
 import { shellAgentExecutable, startShellAgent, type ShellAgentLocator } from "../agents/shell-agents.ts";
 import { HerdrError, paneGet, sessionSnapshot } from "../herdr/client.ts";
 import { ovisWriter, inputController } from "../terminal/input-ledger.ts";
@@ -49,7 +51,7 @@ export function readAgentAliases(read: (kind: string) => Promise<string | null>)
  * `socket`: the herdr every call of this launch goes to, in place of the one the server serves (a reopen bound to the herdr
  * it checked, runtime-move-reopen.ts); a shell-started agent, whose start cannot name a socket, is refused there.
  */
-export async function agentLaunch(paneId: string, agent: AgentPayload, launched?: (pid: number) => void, locator?: ShellAgentLocator, options: { platform?: string; settingsDir?: string; home?: string; resumeLock?: ResumeLock; socket?: string; guard?: () => boolean; cwd?: string | null } = {}): Promise<{ agent_started: true } | { agent_started: false; error: { code: string; message: string } }> {
+export async function agentLaunch(paneId: string, agent: AgentPayload, launched?: (pid: number) => void, locator?: ShellAgentLocator, options: { platform?: string; settingsDir?: string; home?: string; codexStatuslineHome?: (() => string) | undefined; resumeLock?: ResumeLock; socket?: string; guard?: () => boolean; cwd?: string | null } = {}): Promise<{ agent_started: true } | { agent_started: false; error: { code: string; message: string } }> {
   const kind = agent.kind as string;
   const { launch } = agentDriver(kind);
   let launcher: { program: string; abandon(): void } | undefined;
@@ -125,6 +127,11 @@ export async function agentLaunch(paneId: string, agent: AgentPayload, launched?
       }
       // a Command Code started with the Ovis mod runs through its launcher (cmdLauncher) above
       const executable = launcher?.program ?? coreCmdProgram ?? undefined;
+      if (kind === "codex" && options.codexStatuslineHome && local && socket === undefined && !executable && !aliased
+        && (platform === "linux" || platform === "darwin") && usesLocalCodexStatusLine(startArgs ?? [])) {
+        checkRuntime();
+        ensureCodexThreadIdOnce(options.codexStatuslineHome());
+      }
       // herdr refuses a name another agent holds. Two creations at once can pick the same
       // free one: the refused one picks again. It also refuses a pane whose shell is not up
       // yet (`agent_pane_busy`, herdr 0.9.3), which a pane made a moment ago can be.

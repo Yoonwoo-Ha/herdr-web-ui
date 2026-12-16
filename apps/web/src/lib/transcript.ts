@@ -1,13 +1,3 @@
-/**
- * pane.read "recent" text -> chat-style transcript messages.
- *
- * herdr's scrollback is plain text (strip_ansi), so speaker attribution is
- * heuristic and deliberately conservative: only markers every agent TUI in
- * this setup actually emits are structural (the ❯ prompt echo and full-width
- * rule lines); everything else degrades to an agent bubble instead of being
- * misfiled. Pure logic, DOM-free, unit-tested in transcript.test.ts.
- */
-
 export type TranscriptRole = "user" | "agent" | "status";
 
 export interface TranscriptMessage {
@@ -74,5 +64,46 @@ export function toTranscriptMessages(text: string): TranscriptMessage[] {
     pending = { role, lines: [line] };
   }
   flush();
+  return messages;
+}
+
+const CODEX_ACTIVITY = /^• (?:Working \(|Reconnecting|Ran\b|You ran\b|Called\b|Explored\b|Searched\b|Waited\b|Running\b|Calling\b|Exploring\b|Searching\b|Waiting\b|Updated Plan$|(?:Edited|Added|Deleted) .+ \(\+\d+ -\d+\)$|Queued follow-up inputs|Messages to be submitted after next tool call)/;
+const CODEX_CHROME = /^ +(?:[▸▾⌕└↳] |Worked for <?\d|\d+ background terminals? running\b)/;
+type CodexTerminalMessage = { role: "user" | "agent" | "terminal"; text: string };
+
+/** Only the pane's recent text, never a thread identity or evidence of delivery. */
+export function codexTerminalMessages(text: string): CodexTerminalMessage[] {
+  const rows = text.split("\n").map(row => row.trimEnd());
+  // The final prompt belongs to the editor, including drafts and the Ultra editor's ».
+  let header = -1, editor = -1;
+  for (const [index, row] of rows.entries()) {
+    if (/^\s*>_ OpenAI Codex\b/.test(row)) header = index;
+    if (/^[›»](?: |$)/.test(row)) editor = index;
+  }
+  if (editor <= header || rows.slice(editor).some(row => /│|Side from main thread|Ask a follow-up question|\^\/ for side/.test(row))) return [];
+  const slashMenu = /^[›»] \//.test(rows[editor]!);
+  const messages: CodexTerminalMessage[] = [];
+  let current: CodexTerminalMessage | undefined;
+  for (const row of rows.slice(header + 1, editor)) {
+    if (CODEX_ACTIVITY.test(row) || CODEX_CHROME.test(row) || (slashMenu && /^[›»] \/\S+ {2,}\S/.test(row))) {
+      current = undefined;
+    } else if (/^[›»•] \S/.test(row)) {
+      current = { role: row.startsWith("•") ? "agent" : "user", text: row.slice(2) };
+      messages.push(current);
+    } else if (current && (!row || row.startsWith("  "))) {
+      current.text += "\n" + row.slice(2);
+    } else {
+      current = undefined;
+    }
+  }
+  for (const message of messages) message.text = message.text.trimEnd();
+  // Codex can pin one prompt row above the unmarked tail of a streaming reply.
+  const first = messages[0];
+  if (messages.length === 1 && first?.role === "user" && rows[0]?.startsWith("› ")
+    && rows[1]?.startsWith("  ") && rows[2]?.startsWith("  ") && rows.slice(editor + 1).some(row => row.includes("esc to interrupt"))) {
+    const [prompt, ...tail] = first.text.split("\n");
+    first.text = prompt!;
+    if (tail.length) messages.push({ role: "terminal", text: tail.join("\n") });
+  }
   return messages;
 }

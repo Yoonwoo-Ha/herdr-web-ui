@@ -519,6 +519,10 @@ describe("Codex rollout resolution", () => {
     try {
       process.env["CODEX_HOME"] = "/opt/codex-home";
       expect(defaultCodexHome()).toBe("/opt/codex-home");
+      expect(defaultCodexHome({})).toBe("/opt/codex-home");
+      expect(defaultCodexHome({ CODEX_HOME: "/opt/terminal" })).toBe("/opt/terminal");
+      expect(defaultCodexHome({ CODEX_HOME: "", HOME: "/work/login" })).toBe(join("/work/login", ".codex"));
+      expect(defaultCodexHome({ CODEX_HOME: "" })).toBe(join(homedir(), ".codex"));
       delete process.env["CODEX_HOME"];
       expect(defaultCodexHome()).toBe(join(homedir(), ".codex"));
     } finally {

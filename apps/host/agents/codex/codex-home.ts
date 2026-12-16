@@ -2,6 +2,7 @@
 import { constants as sqliteConstants, Database } from "bun:sqlite";
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { stat } from "node:fs/promises";
+import { homedir } from "node:os";
 import nodePath, { isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { linuxChildren } from "../../platform/foreground-job.ts";
@@ -12,6 +13,11 @@ import { codexAppServerSocket, codexConversationMode } from "./codex-executable.
 import { record, string } from "./codex-transcript-parser.ts";
 import { linuxLockKey, windowsHolderBirth, WRITER_LOCK } from "./codex-held-threads.ts";
 import { rolloutMetaLine, codexRolloutPath } from "./codex-rollout-paths.ts";
+
+export function defaultCodexHome(login?: Record<string, string> | null): string {
+  const named = login?.["CODEX_HOME"] ?? process.env["CODEX_HOME"];
+  return named || join(login?.["HOME"] ?? homedir(), ".codex");
+}
 
 export class CodexStoreChanged extends Error {}
 
