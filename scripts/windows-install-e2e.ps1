@@ -231,6 +231,15 @@ try {
     Assert-App $expected
 
     if ($Update) {
+        $compiledPluginRoot = Join-Path $env:LOCALAPPDATA 'ovis\plugin'
+        $root = (Find-Plugin).plugin_root
+        if ($root -and [IO.Path]::GetFullPath($root).TrimEnd('\') -ieq $compiledPluginRoot) {
+            Assert ($expected -ne $latest) 'The update check must start on an older release'
+            Write-Host "e2e: rerunning the installer to update $expected to $latest"
+            Invoke-Installer ''
+            Assert-App $latest
+            return
+        }
         $found = Wait-Until { $status = Get-Json '/api/updates'; if ($status.latest_version) { $status } } 90 'the app to find the latest release'
         Assert ($found.available -and "v$($found.latest_version)" -eq $latest) "The app offers $($found.latest_version) (available: $($found.available)), not $latest"
         Write-Host "e2e: updating $expected to $latest"
