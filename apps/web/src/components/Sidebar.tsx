@@ -975,7 +975,15 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
             prs={workspacePrs}
             twoLine={twoLine}
             menuOpen={menuOpen}
-            onOpenPanel={() => prContext.onOpenWorkspacePr(machineId, initialPane.pane_id, workspace.worktree?.checkout_path ?? initialPane.cwd ?? null)}
+            onOpenPanel={(prNumber) => prContext.onOpenWorkspacePr({
+              machineId,
+              paneId: initialPane.pane_id,
+              workspaceTitle: rowTitle,
+              branch: workspacePrs[0]?.head_ref,
+              checkoutPath: workspace.worktree?.checkout_path ?? initialPane.cwd ?? "",
+              prs: workspacePrs,
+              initialPrNumber: prNumber,
+            })}
           />
         )}
         <div className={cn(

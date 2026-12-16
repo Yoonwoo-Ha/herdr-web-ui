@@ -99,4 +99,6 @@ export const SIDEBAR_KO: Record<string, string> = {
   "open": "열림",
   "+{count} more": "+{count}개 더 보기",
   "Open PR panel": "PR 패널 열기",
+  "Open #{number} on GitHub": "GitHub에서 #{number} 열기",
+  "Pull requests on this worktree": "이 워크트리의 풀 리퀘스트",
 };

@@ -5,8 +5,18 @@ import { usePageVisible } from "./visibility.ts";
 
 const REFRESH_MS = 60_000;
 
+export interface WorkspacePrSelection {
+  machineId: string;
+  paneId: string;
+  workspaceTitle: string;
+  branch?: string | undefined;
+  checkoutPath: string;
+  prs: readonly PullRequestOverviewItem[];
+  initialPrNumber?: number | undefined;
+}
+
 export interface SidebarPullRequestsContextValue {
-  onOpenWorkspacePr: (machineId: string, paneId: string, checkoutPath?: string | null) => void;
+  onOpenWorkspacePr: (selection: WorkspacePrSelection) => void;
 }
 
 export const SidebarPullRequestsContext = createContext<SidebarPullRequestsContextValue | null>(null);

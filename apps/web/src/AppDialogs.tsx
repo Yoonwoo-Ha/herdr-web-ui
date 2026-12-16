@@ -13,7 +13,9 @@ import { fileViewerKey, type useFilePanels } from "./lib/useFilePanels.ts";
 import { Droplet } from "./components/Droplet.tsx";
 import { MarkdownLinkMenu } from "./components/MarkdownLinkMenu.tsx";
 import { LazySurface } from "./components/LazySurface.tsx";
-import { MachineDialog, SessionHistory, SettingsDialog } from "./components/lazySurfaces.ts";
+import { MachineDialog, SessionHistory, SettingsDialog, WorkspacePullRequestsDialog } from "./components/lazySurfaces.ts";
+import { LOCAL_MACHINE } from "../../../packages/protocol/machines.ts";
+import type { WorkspacePrSelection } from "./lib/useSidebarPullRequests.ts";
 import { FileViewer, RepoDiffViewer } from "./components/lazyViewers.ts";
 import { useT } from "./lib/i18n.ts";
 import { optimisticRoster } from "./lib/optimisticRoster.ts";
@@ -121,6 +123,8 @@ export interface AppDialogsProps {
   filesDialog: (docked: boolean) => ReactNode;
   prOverviewOpen: boolean;
   onClosePrOverview: () => void;
+  workspacePrDialog: WorkspacePrSelection | null;
+  onCloseWorkspacePr: () => void;
   onOpenGitUrl: (url: string) => void;
   onOpenNewWorkspace: () => void;
 }
@@ -134,7 +138,7 @@ export function AppDialogs({
   settingsSection, closeSettings, onSettingsPage, newSessionOpen, newPrefill, setNewFields, newSessionPending, newTab, sessionHistory, worktreeFor, setWorktreeFor,
   settingsSaveError, settingsSavePaused, settingsSaveRetrying, retrySettingsSave, fileEditable, load, afterTabCreate, enableNotifications, selectTarget, selectTargetRef, selectedPane,
   picturesByDefault, view, pickView, unsentFor, closeUnsent, recover, actions, sidebarMachines, closeNewSession, closeSessionHistory, recentResumes, rememberResume,
-  sessionHistoryWorkspace, filesDialog, prOverviewOpen, onClosePrOverview, onOpenGitUrl, onOpenNewWorkspace
+  sessionHistoryWorkspace, filesDialog, prOverviewOpen, onClosePrOverview, workspacePrDialog, onCloseWorkspacePr, onOpenGitUrl, onOpenNewWorkspace
 }: AppDialogsProps) {
   const t = useT();
   return (
@@ -238,6 +242,25 @@ export function AppDialogs({
           onOpenNewWorkspace={onOpenNewWorkspace}
         />
       </MachineContext.Provider>
+      {workspacePrDialog && (() => {
+        const prMachine = machines.find((machine) => machine.id === workspacePrDialog.machineId);
+        if (!prMachine || (prMachine.snapshot && !prMachine.snapshot.panes.some((pane) => pane.pane_id === workspacePrDialog.paneId))) {
+          return null;
+        }
+        return (
+          <MachineContext.Provider value={workspacePrDialog.machineId}>
+            <LazySurface mode="modal" onClose={onCloseWorkspacePr} resetKey={`${workspacePrDialog.machineId}:${workspacePrDialog.paneId}:${workspacePrDialog.checkoutPath}`}>
+              <WorkspacePullRequestsDialog
+                target={workspacePrDialog}
+                machineName={workspacePrDialog.machineId !== LOCAL_MACHINE || machines.length > 1
+                  ? prMachine.name
+                  : undefined}
+                onClose={onCloseWorkspacePr}
+              />
+            </LazySurface>
+          </MachineContext.Provider>
+        );
+      })()}
       <MarkdownLinkMenu />
     </>
   );

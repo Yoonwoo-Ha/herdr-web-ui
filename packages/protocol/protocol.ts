@@ -510,20 +510,25 @@ export type { DevicePairedEvent, DevicePairedSeenEvent, DeviceRemovedEvent, Pair
  *         against with the diff routes in the commit scope: its first parent, or the empty tree
  *         for a root commit). The three are reached on another PC under /api/machines/<id>/,
  *         as the diff routes are
- *  GET    /api/workspace/pr?pane_id=&directory= -> PullRequestView (packages/protocol/pull-request.ts: the
- *         pull request of the branch checked out in the pane's folder, or `directory`, read through
- *         that PC's own `gh` sign-in: title, state, checks failing first with their Actions job ids,
+ *  GET    /api/workspace/pr?pane_id=&directory=&pr_number=&pr_repo= -> PullRequestView
+ *         (packages/protocol/pull-request.ts: the pull request of the branch checked out in the
+ *         pane's folder or `directory`, or the specific PR selected by `pr_number` (positive
+ *         integer) and optional `pr_repo` (`owner/name` or `host/owner/name`), read through that
+ *         PC's own `gh` sign-in: title, state, checks failing first with their Actions job ids,
  *         the unresolved review threads, whether GitHub would merge now and with which default
- *         method. 409 gh_missing / gh_signed_out / no_github_remote / not_a_repository, 404
- *         no_pull_request, 502 gh_failed, 504 gh_timeout. A watching device is refused, as for diffs)
- *  GET    /api/workspace/pr/log?pane_id=&directory=&job_id=&host= -> PullRequestCheckLog (the last
- *         lines of that Actions job's log, timestamps and colour codes removed, asked of the pull
- *         request's host: github.com when absent; 400 invalid_job / invalid_host)
- *  POST   /api/workspace/pr/merge { pane_id?, directory?, number, head_oid, base_ref, method } -> { ok: true }
+ *         method. 400 invalid_pr_number / invalid_pr_repo, 409 gh_missing / gh_signed_out /
+ *         no_github_remote / not_a_repository, 404 no_pull_request, 502 gh_failed, 504 gh_timeout.
+ *         A watching device is refused, as for diffs)
+ *  GET    /api/workspace/pr/log?pane_id=&directory=&job_id=&host=&pr_repo= -> PullRequestCheckLog
+ *         (the last lines of that Actions job's log, timestamps and colour codes removed, asked of
+ *         the pull request's host: github.com when absent; optional `pr_repo` scopes the repository
+ *         for fork/explicit PRs; 400 invalid_job / invalid_host / invalid_pr_repo)
+ *  POST   /api/workspace/pr/merge { pane_id?, directory?, number, head_oid, base_ref, method, repo? } -> { ok: true }
  *         (`gh pr merge --<method> --match-head-commit <head_oid>`: only the head the view showed is
  *         merged, into the base it showed (read again first: 409 pull_request_changed), the branch
- *         is kept; 400 invalid_body, 409 merge_queue (a base merged through a merge queue, where gh
- *         would only queue it), 409 merge_refused with GitHub's reason)
+ *         is kept; optional `repo` targets the selected repository with `-R`; 400 invalid_body,
+ *         409 merge_queue (a base merged through a merge queue, where gh would only queue it),
+ *         409 merge_refused with GitHub's reason)
  *  GET    /api/pane/prompt?pane_id=     -> PanePromptResponse
  *         (the agent's TUI question/approval menu currently on screen, parsed from the visible pane
  *         text; with no menu, the next prompt Claude Code suggests, grey in its empty input box, and

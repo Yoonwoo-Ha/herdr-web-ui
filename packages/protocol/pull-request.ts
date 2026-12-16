@@ -76,6 +76,8 @@ export interface PullRequestMergeRequest {
   /** the base the view showed: a pull request moved to another base since is refused, not merged there */
   base_ref: string;
   method: PullRequestMergeMethod;
+  /** explicit owner/name (or host/owner/name) repository when merging a numbered PR from a non-default remote */
+  repo?: string;
 }
 
 export const PULL_REQUEST_MAX_THREADS = 100;

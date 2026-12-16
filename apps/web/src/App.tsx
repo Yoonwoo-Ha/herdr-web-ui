@@ -52,6 +52,7 @@ import { FilePanelResizer } from "./components/FilePanelResizer.tsx";
 import { type RowMenuItem } from "./components/RowMenu.tsx";
 import { headerCrumb, showsChat } from "./lib/headerCrumb.ts";
 import { type Machine, LOCAL_MACHINE, paneStorageId } from "../../../packages/protocol/machines.ts";
+import type { WorkspacePrSelection } from "./lib/useSidebarPullRequests.ts";
 import { inNativeApp } from "./lib/nativeApp.ts";
 import { useTellAppWhichPc } from "./lib/useTellAppWhichPc.ts";
 import { serverIdOfPath, shellMode } from "./lib/shellMode.ts";
@@ -756,11 +757,14 @@ export function App() {
   // More's header keeps only the path (the status bar's tooltip has it from 769px) and an omo goal
   const moreCrumbGoal = sessionLines?.goal ?? null;
   const [prOverviewOpen, setPrOverviewOpen] = useState(false);
-  const filesTabRequestSeqRef = useRef(0);
-  const [filesTabRequest, setFilesTabRequest] = useState<{ tab: "browse" | "changes" | "pr" | "docs"; seq: number; machineId?: string | undefined; paneId?: string | undefined; prDirectory?: string | null | undefined } | null>(null);
-  const consumeFilesTabRequest = useCallback((seq: number): void => {
-    setFilesTabRequest((current) => (current && current.seq === seq ? null : current));
-  }, []);
+  const [workspacePrDialog, setWorkspacePrDialog] = useState<WorkspacePrSelection | null>(null);
+  useEffect(() => {
+    if (!workspacePrDialog) return;
+    const machine = machines.find((item) => item.id === workspacePrDialog.machineId);
+    if (!machine || (machine.snapshot && !machine.snapshot.panes.some((pane) => pane.pane_id === workspacePrDialog.paneId))) {
+      setWorkspacePrDialog(null);
+    }
+  }, [workspacePrDialog, machines]);
   const openNewOn = useCallback((id: string): void => { setNewSessionMachineId(id); setNewTab(null); setNewSessionOpen(true); setDrawerOpen(false); }, []);
   const openNewGitUrl = useCallback((gitUrl: string): void => {
     setNewSessionMachineId(selectedMachineId);
@@ -769,13 +773,12 @@ export function App() {
     setNewSessionOpen(true);
     setDrawerOpen(false);
   }, [selectedMachineId]);
-  const openWorkspacePr = useCallback((machineId: string, paneId: string, checkoutPath?: string | null): void => {
+  const openWorkspacePr = useCallback((selection: WorkspacePrSelection): void => {
     if (fapOpenRef.current) closeFapSurface();
-    selectTarget(machineId, paneId, undefined, false, false);
-    setFilesTabRequest({ tab: "pr", seq: ++filesTabRequestSeqRef.current, machineId, paneId, prDirectory: checkoutPath ?? null });
-    revealFiles();
+    selectTarget(selection.machineId, selection.paneId, undefined, false, false);
+    setWorkspacePrDialog(selection);
     setDrawerOpen(false);
-  }, [closeFapSurface, selectTarget, revealFiles]);
+  }, [closeFapSurface, selectTarget]);
   const machineIds = useMemo(() => machines.map((machine) => machine.id), [machines]);
   const onRosterOpen = useCallback((machineId: string, paneId: string | null, focusInput = true): void => { if (fapOpenRef.current) closeFapSurface(); selectTarget(machineId, paneId, undefined, false, focusInput); }, [closeFapSurface, selectTarget]);
   const closeDrawer = useCallback((): void => setDrawerOpen(false), []);
@@ -809,8 +812,6 @@ export function App() {
         onBrowseFolders={(path) => actions.openPalette(folderQueryFor(path, null))}
         onReopenPanel={actions.reopenPanel}
         machineName={selectedMachineId !== LOCAL_MACHINE || machines.length > 1 ? selectedMachine?.name : undefined}
-        tabRequest={filesTabRequest}
-        onConsumeTabRequest={consumeFilesTabRequest}
         onClose={() => setFilesOpen(false)} />
     </LazyFilesHost>
   );
@@ -996,6 +997,8 @@ export function App() {
         filesDialog={filesDialog}
         prOverviewOpen={prOverviewOpen}
         onClosePrOverview={() => setPrOverviewOpen(false)}
+        workspacePrDialog={workspacePrDialog}
+        onCloseWorkspacePr={() => setWorkspacePrDialog(null)}
         onOpenGitUrl={openNewGitUrl}
         onOpenNewWorkspace={() => openNewOn(selectedMachineId)} />
     </div></AppLayoutContext.Provider></MachineContext.Provider></MachineSessionsProvider>

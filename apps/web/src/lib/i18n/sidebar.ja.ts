@@ -99,4 +99,6 @@ export const SIDEBAR_JA: Record<string, string> = {
   "open": "オープン",
   "+{count} more": "ほか {count} 件",
   "Open PR panel": "PR パネルを開く",
+  "Open #{number} on GitHub": "GitHub で #{number} を開く",
+  "Pull requests on this worktree": "このワークツリーのプルリクエスト",
 };

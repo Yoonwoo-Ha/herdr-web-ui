@@ -20,7 +20,7 @@ import { badRequest, conflictResponse, isJsonObject, jsonResponse, readJsonObjec
 import { errorResponse, wordedHeaders } from "../herdr/worded-errors.ts";
 import { paneContext } from "../agents/common/pane-context.ts";
 import { GitStartError, cloneRepository, fetchRefInRepo, listOpenPullRequests, resolveGitTarget, type OpenWorkspaceContext } from "../services/files/git-start.ts";
-import { PullRequestError, mergeInputOf, mergePullRequest, pullRequestLog, pullRequestView } from "../services/files/pull-request.ts";
+import { PullRequestError, isValidPullRequestRepo, mergeInputOf, mergePullRequest, pullRequestLog, pullRequestView } from "../services/files/pull-request.ts";
 import { repoDiffResponse } from "../services/files/repo-diff.ts";
 import { repoLogResponse } from "../services/files/repo-log.ts";
 
@@ -235,7 +235,27 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
         await mergePullRequest(cwd, merge);
         return jsonResponse({ ok: true });
       }
-      const body = pathname.endsWith("/log") ? await pullRequestLog(cwd, url.searchParams.get("job_id") ?? "", url.searchParams.get("host") ?? "github.com") : await pullRequestView(cwd);
+      let prNumber: number | undefined;
+      let prRepo: string | undefined;
+      const rawPrRepo = url.searchParams.get("pr_repo");
+      if (rawPrRepo !== null && rawPrRepo !== "") {
+        if (!isValidPullRequestRepo(rawPrRepo)) return badRequest("invalid_pr_repo", "pr_repo must be owner/name or host/owner/name");
+        prRepo = rawPrRepo;
+      }
+      if (!pathname.endsWith("/log")) {
+        const rawPrNumber = url.searchParams.get("pr_number");
+        if (rawPrNumber !== null && rawPrNumber !== "") {
+          if (!/^[1-9][0-9]{0,9}$/.test(rawPrNumber)) return badRequest("invalid_pr_number", "pr_number must be a positive integer");
+          prNumber = Number.parseInt(rawPrNumber, 10);
+        }
+      }
+      const prOptions = {
+        ...(prNumber === undefined ? {} : { prNumber }),
+        ...(prRepo === undefined ? {} : { prRepo }),
+      };
+      const body = pathname.endsWith("/log")
+        ? await pullRequestLog(cwd, url.searchParams.get("job_id") ?? "", url.searchParams.get("host") ?? "github.com", prOptions)
+        : await pullRequestView(cwd, prOptions);
       return jsonResponse(body, 200, { "cache-control": "private, no-store" });
     } catch (error) {
       if (error instanceof PullRequestError) return jsonResponse({ error: { code: error.code, message: error.message } }, error.status);

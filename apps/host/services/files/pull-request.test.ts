@@ -249,6 +249,57 @@ describe("the /api/workspace/pr routes", () => {
       expect(((await response.json()) as { error: { code: string } }).error.code).toBe("invalid_body");
     }
   });
+
+  it("validates pr_number and pr_repo query parameters on /api/workspace/pr", async () => {
+    for (const bad of ["0", "-1", "abc", "12.5", "12345678901"]) {
+      const response = await fetch(`${base}/api/workspace/pr?directory=${encodeURIComponent(scratch)}&pr_number=${encodeURIComponent(bad)}`, { headers: owner });
+      expect([bad, response.status]).toEqual([bad, 400]);
+      expect(((await response.json()) as { error: { code: string } }).error.code).toBe("invalid_pr_number");
+    }
+    for (const bad of ["noslash", "-bad/repo", "owner/../repo", "a/b/c/d"]) {
+      const response = await fetch(`${base}/api/workspace/pr?directory=${encodeURIComponent(scratch)}&pr_repo=${encodeURIComponent(bad)}`, { headers: owner });
+      expect([bad, response.status]).toEqual([bad, 400]);
+      expect(((await response.json()) as { error: { code: string } }).error.code).toBe("invalid_pr_repo");
+    }
+    const invalidMergeRepo = await fetch(`${base}/api/workspace/pr/merge`, {
+      method: "POST",
+      headers: { ...owner, "content-type": "application/json", "x-herdr-machine": "1" },
+      body: JSON.stringify({ directory: scratch, number: 12, head_oid: HEAD, base_ref: "main", method: "squash", repo: "-bad/repo" }),
+    });
+    expect(invalidMergeRepo.status).toBe(400);
+    expect(((await invalidMergeRepo.json()) as { error: { code: string } }).error.code).toBe("invalid_body");
+  });
+
+  it("forwards explicit pr_number and pr_repo to gh and keeps cache entries distinct from branch default", async () => {
+    const dir = mkdtempSync(join(scratch, "pr-numbered-"));
+    const fake = fakeGh({
+      "pr view": { stdout: prJson({ number: 42, url: "https://github.com/fork-owner/ovis/pull/42" }) },
+      graphql: { stdout: graphqlJson() },
+      log: { stdout: "line 1\n" },
+      "pr merge": { stdout: "" },
+    });
+    clearPullRequestCache();
+    setPullRequestCacheTtl(20_000, 120_000);
+    try {
+      await pullRequestView(dir, { gh: fake.gh });
+      expect(fake.calls()[0]).toEqual(["pr", "view", "--json", expect.any(String)]);
+
+      const numbered = await pullRequestView(dir, { gh: fake.gh, prNumber: 42, prRepo: "fork-owner/ovis" });
+      expect(numbered.number).toBe(42);
+      expect(fake.calls()[2]).toEqual(["pr", "view", "42", "-R", "fork-owner/ovis", "--json", expect.any(String)]);
+      expect(fake.calls()[3]).toEqual(expect.arrayContaining(["-f", "owner=fork-owner", "-f", "name=ovis", "-F", "number=42"]));
+
+      await pullRequestLog(dir, "99", "github.com", { gh: fake.gh, prRepo: "fork-owner/ovis" });
+      expect(fake.calls()[4]).toEqual(["api", "repos/fork-owner/ovis/actions/jobs/99/logs"]);
+
+      await mergePullRequest(dir, { number: 42, head_oid: HEAD, base_ref: "main", method: "squash", repo: "fork-owner/ovis" }, { gh: fake.gh });
+      expect(fake.calls()[5]).toEqual(["pr", "view", "42", "-R", "fork-owner/ovis", "--json", "baseRefName,headRefOid,url"]);
+      expect(fake.calls()[7]).toEqual(["pr", "merge", "42", "-R", "fork-owner/ovis", "--squash", "--match-head-commit", HEAD]);
+    } finally {
+      clearPullRequestCache();
+      setPullRequestCacheTtl();
+    }
+  });
 });
 
 describe("pull request caching and in-flight coalescing", () => {

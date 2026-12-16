@@ -60,7 +60,7 @@ import { asksWhatToConnect, machineStatusDot } from "./machineStatusDot.ts";
 import { carrierLostWords, outOfReachReason, pcRemovalReason, pcRouteText, pcWordText } from "./relayPcState.tsx";
 import { pcWay } from "../lib/pcWay.ts";
 import { useUnreached } from "../lib/headerConnection.ts";
-import { SidebarPullRequestsContext } from "../lib/useSidebarPullRequests.ts";
+import { SidebarPullRequestsContext, type WorkspacePrSelection } from "../lib/useSidebarPullRequests.ts";
 
 export const DRAWER_QUERY = "(max-width: 768px)";
 const EMPTY_TAB_LABELS: Readonly<Record<string, string>> = {};
@@ -109,7 +109,7 @@ interface Props { machines: Machine[]; footerStart?: ReactNode; allMachines?: Ma
   carrierLost?: { at: number; retry(): void } | null;
   /** closes the phone's drawer, whose step off the history a page left from it waits for (sheetHistory.ts leavePageFromSheet) */
   closeDrawer?: () => void;
-  onOpenWorkspacePr?: ((machineId: string, paneId: string, checkoutPath?: string | null) => void) | undefined;
+  onOpenWorkspacePr?: ((selection: WorkspacePrSelection) => void) | undefined;
 }
 function FilterSuggestions({ id, machines, branches, unnamed, agentTree, autoLabels }: {
   id: string; machines: Machine[]; branches: SidebarBranchLabels; unnamed: ReadonlySet<string>; agentTree: boolean; autoLabels: Readonly<Record<string, string>>;

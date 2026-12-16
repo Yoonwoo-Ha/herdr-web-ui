@@ -18,6 +18,8 @@ import { ExternalLink } from "../lib/externalLink.ts";
 export interface PullRequestPanelProps {
   paneId: string;
   directory: string;
+  prNumber?: number | undefined;
+  prRepo?: string | undefined;
   machineName?: string | undefined;
 }
 
@@ -35,12 +37,12 @@ const STATE_ICON: Record<PullRequestCheckState, typeof CircleCheck> = { pass: Ci
  * a review comment, into the pane's draft and sends nothing. Merge asks first, and merges only the
  * head that was shown, with the repository's default method.
  */
-export function PullRequestPanel({ paneId, directory, machineName }: PullRequestPanelProps) {
+export function PullRequestPanel({ paneId, directory, prNumber, prRepo, machineName }: PullRequestPanelProps) {
   const t = useT();
   const locale = useLocale();
   const machineId = useMachineId();
   const { fetchPullRequest, fetchPullRequestLog, mergePullRequest } = useMachineApi();
-  const target = useMemo(() => ({ paneId, directory }), [paneId, directory]);
+  const target = useMemo(() => ({ paneId, directory, ...(prNumber === undefined ? {} : { prNumber }), ...(prRepo ? { prRepo } : {}) }), [paneId, directory, prNumber, prRepo]);
   const [load, setLoad] = useState<Load>(PENDING);
   const [sent, setSent] = useState<ReadonlyMap<string, Sent>>(() => new Map());
   const [confirming, setConfirming] = useState(false);
