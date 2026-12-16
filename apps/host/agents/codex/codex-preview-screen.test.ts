@@ -39,6 +39,35 @@ describe("Codex reply preview", () => {
     expect(codexDisplayStatus(shown.slice(1), null)).toBeNull();
     expect(codexDisplayStatus(shown.replace("Ask Codex to do anything", "a draft"), null)).toBeNull();
   });
+
+  const statusId = "01a278c8-a4d8-7bb3-8f99-82628e04046f";
+  const statusScreen = (footer: string) => [rule, "› Ask Codex to do anything", rule, `${model} · ${statusId}`, `  ← for agents${footer}`].join("\n");
+
+  it("reads the status ID beside a right-aligned goal state or warning", () => {
+    for (const right of [
+      "Pursuing goal", "Pursuing goal (3s)", "Pursuing goal (12.5K / 50K)", "Pursuing goal (1h) · ⚠ 1 warning · f2 to view",
+      "Goal paused (/goal resume)", "Goal stalled (/goal resume)", "Goal hit usage limits (/goal resume)",
+      "Goal achieved", "Goal achieved (15m)", "Goal achieved (10h 12m)", "Goal achieved (1d 0h 0m)", "Goal achieved (40K tokens)",
+      "Goal unmet (63.9K / 50K tokens)", "Goal abandoned", "∞ Persistent", "∞ Persistent (2h 03m 09s)", "∞ Sleeping",
+      "⚠ 2 warnings · f2 to view",
+    ]) {
+      const shown = statusScreen(` · ? for shortcuts      ${right}`);
+      expect(codexDisplayStatus(shown, null), right).toEqual({ focus: "single", main: statusId });
+    }
+    expect(codexDisplayStatus(statusScreen(" and more"), null)).toBeNull();
+  });
+
+  it.each([
+    "01980000-0000-7000-8000-000000000000",
+    "Press enter to confirm",
+    "Pursuing goal (Press enter to confirm)",
+    "Goal achieved (15m) · Press enter to confirm",
+    "Goal achieved (15m) · ⚠ 01980000-0000-7000-8000-000000000000",
+    "Goal achieved (15m) · ⚠ Press enter to confirm",
+  ])("rejects a status ID when the shortcuts row also shows %s", right => {
+    expect(codexDisplayStatus(statusScreen(` · ? for shortcuts      ${right}`), null)).toBeNull();
+  });
+
   it("reads just the current answer with its paragraph breaks and wraps", () => {
     const text = screen("• Amberlake is a small village on a river. The first ferry leaves at dawn with the morning papers. The train stops at",
       "  the bridge before the tracks turn south.", "", "  Here is the timetable, in local time.", "", "  1. The northbound train leaves at 7 AM.");
