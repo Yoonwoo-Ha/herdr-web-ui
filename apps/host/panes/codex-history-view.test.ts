@@ -12,7 +12,7 @@ import { AgentController } from "../core/agent-controller.ts";
 import { HistoryChanged } from "../agents/common/conversation-shared.ts";
 import { codexDisplayPage, loadedCodexView, readCodexHistoryView } from "./codex-history-view.ts";
 import { codexDisplayRollout } from "../agents/codex/codex-display.ts";
-import { heldThreadIds } from "../agents/codex/codex-held-threads.ts";
+import * as locks from "../agents/codex/codex-held-threads.ts";
 
 const main = "01a278c8-a4d8-7bb3-8f99-82628e04046f";
 const side = "01a278c8-ab7a-70b0-8228-8bcdb00ec42c";
@@ -141,6 +141,39 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
     "  ← for agents · ? for shortcuts",
   ].join("\n");
 
+  it("matches a status ID or MCP marker across 65 threads and rejects a name collision in the last batch", async () => {
+    const pane = (await herdr.sessionSnapshot()).panes[0]!;
+    const writer = (await locks.heldThreadIds(home, child.pid))!.get(main)!;
+    const peers: string[] = Array.from({ length: 64 }, () => crypto.randomUUID());
+    db.exec("ALTER TABLE threads ADD COLUMN title TEXT");
+    const insert = db.query("INSERT INTO threads VALUES (?, ?, 'vscode', 'user', NULL, 0, NULL)");
+    for (const id of peers) insert.run(id, file(id));
+    const peerLocks = peers.map(id => [id, writer] as const);
+    // Fix the order so the chosen thread can be last, or the last peer can contradict an earlier match.
+    const held = spyOn(locks, "heldThreadIds").mockResolvedValue(new Map([...peerLocks, [main, writer]]));
+    let shown = main;
+    const read = spyOn(herdr, "paneRead").mockImplementation(async () => ({ text: footer(shown), truncated: false }) as never);
+    const display = () => codexDisplayPage(pane, {}, home, herdr.herdrSocketPath());
+    const config = join(home, "config.toml");
+    try {
+      const expected = await readCodexHistoryView("t1", main, {}, home);
+      expect(expected?.turns).toHaveLength(2);
+      writeFileSync(config, '[tui]\nstatus_line = ["thread-id"]');
+      expect((await display())?.history_id).toBe(expected!.history_id);
+      writeFileSync(config, '[tui]\nstatus_line_provider = {server="ovis", tool="ovis_statusline"}');
+      shown = codexStatusMarker(main)!;
+      expect((await display())?.history_id).toBe(expected!.history_id);
+      shown = codexStatusMarker(main, Date.now() - 10_000)!;
+      expect(await display()).toBeNull();
+      held.mockResolvedValue(new Map([[main, writer], ...peerLocks]));
+      writeFileSync(config, '[tui]\nstatus_line = ["thread-id"]');
+      shown = main;
+      expect((await display())?.history_id).toBe(expected!.history_id);
+      db.query("UPDATE threads SET title = ? WHERE id = ?").run(main, peers.at(-1)!);
+      expect(await display()).toBeNull();
+    } finally { read.mockRestore(); held.mockRestore(); }
+  });
+
   it.skipIf(process.platform !== "linux")("checks the foreground writer lock for display when Codex hides its descriptors", async () => {
     writeFileSync(join(home, "config.toml"), '[tui]\nstatus_line = ["thread-id"]');
     const pane = (await herdr.sessionSnapshot()).panes[0]!;
@@ -153,11 +186,11 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
       },
     }));
     try {
-      expect(await heldThreadIds(home)).toBeNull();
+      expect(await locks.heldThreadIds(home)).toBeNull();
       expect((await codexDisplayPage(pane, {}, home, herdr.herdrSocketPath()))?.turns).toHaveLength(2);
       expect((await readCodexHistoryView("t1", main, {}, home))?.turns).toHaveLength(2);
       expect(await loadedCodexView(home, main, process.pid)).toBeNull();
-      expect(await heldThreadIds(home)).toBeNull();
+      expect(await locks.heldThreadIds(home)).toBeNull();
       const lock = join(home, "thread-writer-locks", main + ".lock");
       const ino = fs.statSync(lock, { bigint: true }).ino;
       const readFile = fs.readFileSync;

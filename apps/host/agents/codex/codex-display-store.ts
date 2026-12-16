@@ -3,7 +3,7 @@ import { matchesCodexStatusMarker } from "../../../../packages/protocol/codex-st
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import { codexHistorySegments, rolloutThread } from "./codex.ts";
 import type { CodexStatus } from "./codex-display-status.ts";
-import { HELD_THREAD_LIMIT, heldThreadIds } from "./codex-held-threads.ts";
+import { heldThreadIds } from "./codex-held-threads.ts";
 import { openCodexStore } from "./codex-home.ts";
 import { interactiveCodexRollout, rolloutHeader, storeRolloutPath } from "./codex-rollout-paths.ts";
 import { record, string, UUID } from "./codex-transcript-parser.ts";
@@ -12,10 +12,17 @@ export interface LoadedView { path: string; parent: string | null; writer: numbe
 interface ThreadRow { rollout_path: string; thread_source: string | null }
 interface StatusRead { status: CodexStatus; pane: HerdrPane; hint: string | undefined }
 
+const LABEL_BATCH_SIZE = 32;
+
 function statusId(item: string, ids: string[], now: number): string | null {
   if (UUID.test(item)) return item;
-  const matches = ids.filter(id => matchesCodexStatusMarker(item, id, now));
-  return matches.length === 1 ? matches[0]! : null;
+  let match: string | null = null;
+  for (const id of ids) {
+    if (!matchesCodexStatusMarker(item, id, now)) continue;
+    if (match !== null) return null;
+    match = id;
+  }
+  return match;
 }
 
 /** A status item can be an ordinary folder or title even if it looks exactly like an ID. */
@@ -25,15 +32,19 @@ function named(db: ReturnType<typeof openCodexStore>["db"], columns: Set<string>
   if (mentions(pane.cwd) || mentions(pane.foreground_cwd)) return true;
   const labels = ["cwd", "name", "title"].filter(column => columns.has(column));
   if (labels.length === 0) return false;
-  const rows = db.query(`SELECT ${labels.join(", ")} FROM threads WHERE id IN (${ids.map(() => "?").join(", ")})`).all(...ids);
-  return rows.some(row => Object.values(record(row)).some(mentions));
+  for (let i = 0; i < ids.length; i += LABEL_BATCH_SIZE) {
+    const batch = ids.slice(i, i + LABEL_BATCH_SIZE);
+    const rows = db.query(`SELECT ${labels.join(", ")} FROM threads WHERE id IN (${batch.map(() => "?").join(", ")})`).all(...batch);
+    if (rows.some(row => Object.values(record(row)).some(mentions))) return true;
+  }
+  return false;
 }
 
 /** A side chat is a fork with its own thread ID. Its parent alone cannot identify the selected side. */
 export async function loadedCodexView(home: string, request: string | StatusRead, displayPid?: number): Promise<LoadedView | null> {
   try {
     const held = await heldThreadIds(home, displayPid);
-    if (!held?.size || typeof request !== "string" && held.size > HELD_THREAD_LIMIT) return null;
+    if (!held?.size) return null;
     const ids = [...held.keys()];
     const now = Date.now();
     const status = typeof request === "string" ? null : request.status;

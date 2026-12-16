@@ -56,8 +56,13 @@ When the user [enables a Codex status line](sdk-sessions.md#identify-a-local-cod
 Chat can also match a complete `thread-id` or a recent Ovis marker in the live footer.
 The marker is a short hash of a thread ID and a three-second time window. The reader
 checks the current and previous windows against loaded threads in the foreground
-process's store. This requires no mapping file. A display match never sets the
-selection token used for actions.
+process's store. This requires no mapping file.
+
+With a status ID or marker, Chat checks names and folders in batches of 32 across
+all loaded threads. A conflicting name in any batch rules out the match. When
+Chat has only the visible text to compare, it still stops above 32 loaded threads
+because an omitted conversation could show the same exchange. A display match
+never sets the selection token used for actions.
 
 During `/side` the recovery report can still name the parent. Chat checks which
 editor has focus, matches the columns independently and verifies the side thread's
