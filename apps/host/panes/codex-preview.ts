@@ -57,7 +57,7 @@ export class CodexPreview {
       || pane.agent !== "codex" || terminal.includes("/") || !this.current()) return null;
     const report = codexResumeObservation(this.paneId, terminal);
     if (report === null || (report && report.threadId !== threadId)) return null;
-    const owner = await codexDisplayProcess(pane, home);
+    const owner = await codexDisplayProcess(pane, home, { threadId, hint: report?.threadId ? report : null });
     if (!owner || (this.owner && (owner.pid !== this.owner.pid || owner.birth !== this.owner.birth))) return null;
     const match = await codexTranscriptPath(this.paneId, pane.cwd, home, panes);
     if (match ? match.path !== path || match.how === "served"

@@ -6,11 +6,12 @@ import type { CodexStatus } from "./codex-display-status.ts";
 import { heldThreadIds, windowsThreadHolder } from "./codex-held-threads.ts";
 import { openCodexStore } from "./codex-home.ts";
 import { interactiveCodexRollout, rolloutHeader, storeRolloutPath } from "./codex-rollout-paths.ts";
+import { asCodexTitle, titledThread } from "./codex-titles.ts";
 import { record, string, UUID } from "./codex-transcript-parser.ts";
 
 export interface LoadedView { path: string; parent: string | null; writer: number; loadedAt: number; statusKey?: string }
 interface ThreadRow { rollout_path: string; thread_source: string | null }
-interface StatusRead { status: CodexStatus; pane: HerdrPane; hint: string | undefined }
+interface StatusRead { status: CodexStatus; pane: HerdrPane; hint: string | undefined; requireName: boolean }
 
 const LABEL_BATCH_SIZE = 32;
 
@@ -26,18 +27,40 @@ function statusId(item: string, ids: string[], now: number): string | null {
 }
 
 /** A status item can be an ordinary folder or title even if it looks exactly like an ID. */
-function named(db: ReturnType<typeof openCodexStore>["db"], columns: Set<string>, ids: string[], pane: HerdrPane, status: CodexStatus) {
+function labelsMatch(db: ReturnType<typeof openCodexStore>["db"], columns: Set<string>, ids: string[], request: StatusRead) {
+  const { pane, status, requireName } = request;
+  const title = pane.terminal_title?.trimEnd();
+  if (requireName) {
+    if (status.focus !== "single" || !UUID.test(status.main) || !pane.foreground_cwd
+      || pane.foreground_cwd !== pane.cwd || !title) return false;
+    for (const item of title.split(" | ")) {
+      const id = titledThread(item);
+      if (id && !status.main.startsWith(id)) return false;
+    }
+  }
+  const inTitle = (value: unknown) => typeof value === "string" && value.trim() !== "" && title?.startsWith(value + " | ");
+  const conflicts = (value: unknown) => typeof value === "string"
+    && (inTitle(value) || inTitle(asCodexTitle(value)) || inTitle(asCodexTitle(value, true)));
+  let matched = false;
   const items = status.focus === "single" ? [status.main] : [status.main, status.side];
   const mentions = (value: unknown) => typeof value === "string" && items.some(item => value.toLowerCase().includes(item));
-  if (mentions(pane.cwd) || mentions(pane.foreground_cwd)) return true;
+  if (mentions(pane.cwd) || mentions(pane.foreground_cwd)) return false;
   const labels = ["cwd", "name", "title"].filter(column => columns.has(column));
-  if (labels.length === 0) return false;
+  if (labels.length === 0) return !requireName;
   for (let i = 0; i < ids.length; i += LABEL_BATCH_SIZE) {
     const batch = ids.slice(i, i + LABEL_BATCH_SIZE);
-    const rows = db.query(`SELECT ${labels.join(", ")} FROM threads WHERE id IN (${batch.map(() => "?").join(", ")})`).all(...batch);
-    if (rows.some(row => Object.values(record(row)).some(mentions))) return true;
+    const rows = db.query(`SELECT id, ${labels.join(", ")} FROM threads WHERE id IN (${batch.map(() => "?").join(", ")})`).all(...batch);
+    for (const row of rows) {
+      const label = record(row);
+      if (labels.some(key => mentions(label[key]))) return false;
+      if (!requireName || label.cwd !== pane.foreground_cwd) continue;
+      if (label.id === status.main) {
+        if (matched || !inTitle(label.name)) return false;
+        matched = true;
+      } else if (conflicts(label.name) || conflicts(label.title)) return false;
+    }
   }
-  return false;
+  return !requireName || matched;
 }
 
 /** A side chat is a fork with its own thread ID. Its parent alone cannot identify the selected side. */
@@ -65,8 +88,9 @@ export async function loadedCodexView(home: string, request: string | StatusRead
     if (!lock || lock.exec || lock.unverified) return null;
     const { db, settled } = openCodexStore(home);
     try {
+      if (typeof request !== "string" && request.requireName) db.exec("BEGIN");
       const columns = new Set(db.query<{ name: string }, []>("SELECT name FROM pragma_table_info('threads')").all().map(row => row.name));
-      if (typeof request !== "string" && (request.hint && request.hint !== main || named(db, columns, ids, request.pane, request.status))) return null;
+      if (typeof request !== "string" && (request.hint && request.hint !== main || !labelsMatch(db, columns, ids, request))) return null;
       const lookup = db.query<ThreadRow, [string]>(
         `SELECT rollout_path, ${columns.has("thread_source") ? "thread_source" : "NULL AS thread_source"} FROM threads
          WHERE id = ? AND archived = 0 AND agent_role IS NULL AND source IN ('cli','vscode') LIMIT 2`,

@@ -58,26 +58,31 @@ async function checkedPage(paneId: string, page: ConversationPage, live: () => b
   return after.dev === file.dev && after.ino === file.ino && after.size === file.size && after.ctimeMs === file.ctimeMs ? answer : null;
 }
 
-/** Keep this fallback out of paneTranscript, which selects files for prompts and command outcomes. */
-export async function codexDisplayPage(pane: HerdrPane, page: ConversationPage, home: string | undefined, socket: string): Promise<RecognizedConversation | null> {
-  const { pane_id: paneId, terminal_id: terminalId } = pane;
+function displayGuard(paneId: string, terminalId: string, socket: string) {
   const runtime = capabilities().attach;
   const observed = () => runtime === "hc" ? codexResumeObservation(paneId, terminalId) : undefined;
   const hint = observed();
-  if (hint === null || terminalId.includes("/") || hcMachine() !== null) return null;
   const since = forgets;
-  const live = () => capabilities().attach === runtime && herdrSocketPath() === socket && !forgottenSince(paneId, since)
+  const live = () => hint !== null && capabilities().attach === runtime && herdrSocketPath() === socket && !forgottenSince(paneId, since)
     && observed() === hint && !servesCommands(paneId) && hcMachine() === null;
+  const accepts = (pid: number) => !(hint?.threadId === null && hint.pid === pid && (processStartedAt(pid) ?? 0) < (hint.time + 1) * 1000);
+  return { live, accepts, hint: hint?.threadId ? hint : null };
+}
+
+/** Keep this fallback out of paneTranscript, which selects files for prompts and command outcomes. */
+export async function codexDisplayPage(pane: HerdrPane, page: ConversationPage, home: string | undefined, socket: string): Promise<RecognizedConversation | null> {
+  const { pane_id: paneId, terminal_id: terminalId } = pane;
+  const { live, accepts, hint } = displayGuard(paneId, terminalId, socket);
+  if (terminalId.includes("/") || !live()) return null;
   let first = true;
   let selected: { home: string; path: string } | undefined;
   const answer = await checkedPage(paneId, page, live, async () => {
     const current = first ? pane : (await sessionSnapshot()).panes.find(p => p.pane_id === paneId);
     first = false;
     if (!current || current.terminal_id !== terminalId || current.agent_session?.source === OVIS_CODEX_SOURCE || !live()) return null;
-    const match = await codexDisplayRollout(current, hint?.threadId ? hint : null, home);
-    if (!match || !live()) return null;
+    const match = await codexDisplayRollout(current, hint, home);
+    if (!match || !live() || !accepts(match.pid)) return null;
     selected = match;
-    if (hint?.threadId === null && hint.pid === match.pid && (processStartedAt(match.pid) ?? 0) < (hint.time + 1) * 1000) return null;
     if (match.view) return { ...match, ...match.view, terminal: terminalId };
     if (!match.side) return { ...match, terminal: terminalId, parent: null };
     const side = await loadedCodexView(match.home, match.side);
@@ -91,14 +96,20 @@ export async function codexDisplayPage(pane: HerdrPane, page: ConversationPage, 
 export async function readCodexHistoryView(paneId: string, threadId: string, page: ConversationPage = {}, configuredHome?: string): Promise<RecognizedConversation | null> {
   if (!UUID.test(threadId) || paneId.includes("/") || hcMachine() !== null) return null;
   const socket = herdrSocketPath(), generation = forgets;
-  const live = () => herdrSocketPath() === socket && !forgottenSince(paneId, generation) && hcMachine() === null;
+  let guard: ReturnType<typeof displayGuard> | undefined;
+  const live = () => herdrSocketPath() === socket && !forgottenSince(paneId, generation) && hcMachine() === null && (!guard || guard.live());
   try {
     return await checkedPage(paneId, page, live, async () => {
       const pane = (await sessionSnapshot()).panes.find(p => p.pane_id === paneId);
       if (!pane || pane.terminal_id.includes("/") || !live()) return null;
-      const process = await codexDisplayProcess(pane, configuredHome);
+      const check = guard ?? displayGuard(paneId, pane.terminal_id, socket);
+      const process = await codexDisplayProcess(pane, configuredHome, { threadId, hint: check.hint });
       if (!process) return null;
-      const view = await loadedCodexView(process.home, threadId, process.pid);
+      if (process.view) {
+        guard = check;
+        if (pane.agent_session?.source === OVIS_CODEX_SOURCE || !guard.accepts(process.pid) || !live()) return null;
+      }
+      const view = process.view ?? await loadedCodexView(process.home, threadId, process.pid);
       return view && { ...view, ...process, terminal: pane.terminal_id };
     });
   } catch (error) {

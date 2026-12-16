@@ -11,7 +11,11 @@ import { handleSessionHistoryRequest } from "../routes/session-history-routes.ts
 import { AgentController } from "../core/agent-controller.ts";
 import { HistoryChanged } from "../agents/common/conversation-shared.ts";
 import { codexDisplayPage, loadedCodexView, readCodexHistoryView } from "./codex-history-view.ts";
-import { codexDisplayRollout } from "../agents/codex/codex-display.ts";
+import { codexDisplayProcess, codexDisplayRollout } from "../agents/codex/codex-display.ts";
+import * as runtime from "../runtime/capabilities.ts";
+import { resumeReport } from "../agents/resume-report.ts";
+import { watchCodexResume } from "../agents/codex/codex-resume-hint.ts";
+import { paneProcessStore } from "../agents/codex/codex-home.ts";
 import * as locks from "../agents/codex/codex-held-threads.ts";
 
 const main = "01a278c8-a4d8-7bb3-8f99-82628e04046f";
@@ -43,6 +47,8 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
   let child: ReturnType<typeof Bun.spawn>;
   let restore: () => void;
   let changed: boolean;
+  let foreground: number;
+  let lockState: () => Promise<void>;
   const agents = () => new AgentController({ codexHome: home } as never, { captureLifetime: () => () => true } as never);
   const file = (id: string) => join(home, "sessions", "2026", "12", "15", `rollout-2026-12-15T01-00-00-${id}.jsonl`);
   const turn = (message: string) => [
@@ -75,13 +81,30 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
       [
         "python3",
         "-c",
-        "import sys,fcntl\nlocks=[open(f,'a') for f in sys.argv[1:]]\nfor f in locks: fcntl.flock(f,fcntl.LOCK_EX)\nprint('ready',flush=True)\nsys.stdin.read()",
+        [
+          "import sys,fcntl,os",
+          "locks=[open(f,'a') for f in sys.argv[1:]]",
+          "for f in locks: fcntl.flock(f,fcntl.LOCK_EX)",
+          "print('ready',flush=True)",
+          "input()",
+          "db = open(os.path.join(os.environ['CODEX_HOME'], 'state_5.sqlite'))",
+          "fcntl.lockf(db, fcntl.LOCK_SH, 510, 1073741826)",
+          "print('ready',flush=True)",
+          "sys.stdin.read()",
+        ].join("\n"),
         ...[main, side].map(id => join(home, "thread-writer-locks", id + ".lock")),
       ],
       { env: { ...process.env, CODEX_HOME: home }, stdin: "pipe", stdout: "pipe", stderr: "inherit" },
     );
     child = running;
-    expect((await running.stdout.getReader().read()).done).toBe(false);
+    const reader = running.stdout.getReader();
+    expect((await reader.read()).done).toBe(false);
+    lockState = async () => {
+      await running.stdin.write("state\n");
+      await running.stdin.flush();
+      expect((await reader.read()).done).toBe(false);
+    };
+    foreground = child.pid;
     changed = false;
     const snap = spyOn(herdr, "sessionSnapshot").mockImplementation(async () => ({
       version: "test",
@@ -104,9 +127,9 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
       layouts: [],
       agents: [],
     }));
-    const proc = spyOn(herdr, "paneProcessInfo").mockResolvedValue({
-      foreground_processes: [{ pid: child.pid, argv: ["codex", "--yolo"] }],
-    } as never);
+    const proc = spyOn(herdr, "paneProcessInfo").mockImplementation(async () => ({
+      foreground_processes: [{ pid: foreground, argv: ["codex", "--yolo"] }],
+    } as never));
     restore = () => {
       snap.mockRestore();
       proc.mockRestore();
@@ -172,6 +195,174 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
       db.query("UPDATE threads SET title = ? WHERE id = ?").run(main, peers.at(-1)!);
       expect(await display()).toBeNull();
     } finally { read.mockRestore(); held.mockRestore(); }
+  });
+
+  function hiddenTui() {
+    const folder = join(home, "tmp", "arg0-linux");
+    const launcher = join(folder, "codex-arg0A1b2C3");
+    mkdirSync(launcher, { recursive: true, mode: 0o700 });
+    const lock = join(launcher, ".lock");
+    const logs = join(home, "logs_2.sqlite");
+    const tui = Bun.spawn(["python3", "-c", [
+      "import ctypes, fcntl, sys",
+      "logs, launcher = [open(path, 'a+') for path in sys.argv[1:3]]",
+      "fcntl.lockf(logs, fcntl.LOCK_SH, 510, 1073741826)",
+      "fcntl.flock(launcher, fcntl.LOCK_EX)",
+      "assert ctypes.CDLL(None).prctl(4, 0, 0, 0, 0) == 0",
+      "print('ready', flush=True)",
+      "input()",
+      "logs.close()",
+      "print('idle', flush=True)",
+      "input()",
+      "other = open(sys.argv[3], 'a+')",
+      "fcntl.lockf(other, fcntl.LOCK_SH, 510, 1073741826)",
+      "print('other', flush=True)",
+      "sys.stdin.read()",
+    ].join("\n"), logs, lock, join(home, "other.sqlite")], { stdin: "pipe", stdout: "pipe", stderr: "inherit" });
+    foreground = tui.pid;
+    return { tui, folder, lock, logs };
+  }
+
+  it.skipIf(process.platform !== "linux" || process.getuid?.() === 0)("displays only the configured status thread when a hidden TUI leaves state locks to its daemon", async () => {
+    const { tui, folder, lock, logs } = hiddenTui();
+    const pane = (await herdr.sessionSnapshot()).panes[0]!;
+    const read = spyOn(herdr, "paneRead").mockResolvedValue({ text: footer(main), truncated: false } as never);
+    const display = () => codexDisplayPage(pane, {}, home, herdr.herdrSocketPath());
+    try {
+      expect((await tui.stdout.getReader().read()).done).toBe(false);
+      expect(await display()).toBeNull();
+      writeFileSync(join(home, "config.toml"), '[tui]\nstatus_line = ["thread-id"]');
+      expect(await display()).toBeNull();
+      await lockState();
+      expect(await display()).toMatchObject({ screen: true, turns: [{ role: "user" }, { role: "assistant" }] });
+      expect(await codexDisplayProcess(pane, home)).toBeNull();
+      expect(await codexDisplayProcess(pane, home, { threadId: side, hint: null })).toBeNull();
+      expect((await readCodexHistoryView("t1", main, {}, home))?.turns).toHaveLength(2);
+      expect(await readCodexHistoryView("t1", side, {}, home)).toBeNull();
+      expect(await paneProcessStore({ pid: tui.pid, argv: ["codex"] }, home)).toBeNull();
+      const here = spyOn(runtime, "capabilities").mockReturnValue(runtime.HERDR_CORE);
+      const stream = watchCodexResume("t1", "t1");
+      const hint = { pid: tui.pid, time: Math.floor(Date.now() / 1000) };
+      try {
+        expect((await readCodexHistoryView("t1", main, {}, home))?.turns).toHaveLength(2);
+        for (const report of [
+          resumeReport({ ...hint, argv: ["/bin/codex", "resume", side], cwd: home }, "0".repeat(32))!,
+          resumeReport({ ...hint, clear: true }, "0".repeat(32))!,
+          "\x1b]7577;malformed\x07",
+        ]) {
+          stream.feed(report);
+          expect(await readCodexHistoryView("t1", main, {}, home)).toBeNull();
+        }
+      } finally { stream.close(); here.mockRestore(); }
+      fs.unlinkSync(join(home, "config.toml"));
+      expect(await display()).toBeNull();
+      writeFileSync(join(home, "config.toml"), '[tui]\nstatus_line = ["thread-id"]');
+      read.mockResolvedValueOnce({ text: footer("gpt-5.4"), truncated: false } as never);
+      expect(await display()).toBeNull();
+      fs.chmodSync(folder, 0o755);
+      expect(await display()).toBeNull();
+      fs.chmodSync(folder, 0o700);
+      for (const path of [lock, logs, join(home, "state_5.sqlite")]) {
+        fs.linkSync(path, path + ".other");
+        expect(await display()).toBeNull();
+        fs.unlinkSync(path + ".other");
+        fs.renameSync(path, path + ".old");
+        fs.symlinkSync(path + ".old", path);
+        expect(await display()).toBeNull();
+        fs.unlinkSync(path);
+        fs.renameSync(path + ".old", path);
+      }
+      const original = pages.transcriptPage;
+      const page = spyOn(pages, "transcriptPage").mockImplementationOnce((...args) => {
+        const answer = original(...args);
+        fs.renameSync(lock, lock + ".old");
+        writeFileSync(lock, "");
+        return answer;
+      });
+      try {
+        expect(await display()).toBeNull();
+        expect(page).toHaveBeenCalledTimes(1);
+      } finally { page.mockRestore(); }
+    } finally {
+      read.mockRestore();
+      tui.kill();
+      await tui.exited;
+    }
+  });
+
+  it.skipIf(process.platform !== "linux" || process.getuid?.() === 0)("keeps only the uniquely named status thread after the TUI drops its logs lock", async () => {
+    const config = join(home, "config.toml");
+    writeFileSync(config, '[tui]\nstatus_line = ["thread-id"]');
+    db.exec(`PRAGMA journal_mode = WAL;
+      ALTER TABLE threads ADD COLUMN cwd TEXT;
+      ALTER TABLE threads ADD COLUMN name TEXT;
+      ALTER TABLE threads ADD COLUMN title TEXT`);
+    db.query("UPDATE threads SET cwd = ?, thread_source = 'user'").run(home);
+    writeFileSync(file(side), lines(side, ["another conversation"]));
+    const base = await herdr.sessionSnapshot();
+    const pane = { ...base.panes[0]!, agent_status: "idle" as const, foreground_cwd: home, terminal_title: "Fix bug | Codex" };
+    const snapshot = spyOn(herdr, "sessionSnapshot").mockResolvedValue({ ...base, panes: [pane] });
+    const screen = { text: footer(main), truncated: false } as never;
+    const read = spyOn(herdr, "paneRead").mockResolvedValue(screen);
+    const display = (current: typeof base.panes[number] = pane) => codexDisplayPage(current, {}, home, herdr.herdrSocketPath());
+    const { tui } = hiddenTui();
+    const reader = tui.stdout.getReader();
+    const advance = async () => {
+      await tui.stdin.write("\n");
+      await tui.stdin.flush();
+      expect((await reader.read()).done).toBe(false);
+    };
+    try {
+      expect((await reader.read()).done).toBe(false);
+      await lockState();
+      const before = await display();
+      expect(before?.turns).toHaveLength(2);
+      read.mockResolvedValueOnce(screen).mockImplementationOnce(async () => {
+        await advance();
+        return screen;
+      });
+      expect(await display()).toBeNull();
+      db.query("UPDATE threads SET name = CASE WHEN id = ? THEN 'Fix bug' ELSE 'Other' END").run(main);
+      expect((await display())?.history_id).toBe(before!.history_id);
+      expect(await codexDisplayProcess(pane, home)).toBeNull();
+      expect(await readCodexHistoryView("t1", side, {}, home)).toBeNull();
+      for (const terminal_title of [null, "Other | Codex", "Fix bug… | Codex", "My Fix bug | Codex", "Fix bug"]) {
+        expect(await display({ ...pane, terminal_title })).toBeNull();
+      }
+      expect(await display({ ...pane, foreground_cwd: null })).toBeNull();
+      expect(await display({ ...pane, foreground_cwd: "/other" })).toBeNull();
+      expect(await display({ ...pane, cwd: "/other" })).toBeNull();
+      expect(await display({ ...pane, cwd: "/other", foreground_cwd: "/other" })).toBeNull();
+      db.query("UPDATE threads SET name = NULL, title = 'Fix bug' WHERE id = ?").run(main);
+      expect(await display()).toBeNull();
+      db.exec("UPDATE threads SET name = 'Fix bug'");
+      expect(await display()).toBeNull();
+      db.query("UPDATE threads SET name = 'Other', title = 'Fix bug' WHERE id = ?").run(side);
+      expect(await display()).toBeNull();
+      db.query("UPDATE threads SET name = 'Fix  bug', title = NULL WHERE id = ?").run(side);
+      expect(await display()).toBeNull();
+      db.query("UPDATE threads SET name = 'Other' WHERE id = ?").run(side);
+      for (const id of [side, side.slice(0, 29) + "...", `${main} | ${side}`]) {
+        expect(await display({ ...pane, terminal_title: `Fix bug | ${id}` })).toBeNull();
+      }
+      writeFileSync(config, '[tui]\nstatus_line_provider = {server="ovis", tool="ovis_statusline"}');
+      read.mockResolvedValue({ text: footer(codexStatusMarker(main)!), truncated: false } as never);
+      expect(await display()).toBeNull();
+      writeFileSync(config, '[tui]\nstatus_line = ["thread-id"]');
+      read.mockResolvedValue({ text: footer(side), truncated: false } as never);
+      expect(await display()).toBeNull();
+      read.mockResolvedValueOnce({ text: footer(main), truncated: false } as never);
+      expect(await display()).toBeNull();
+      read.mockResolvedValue({ text: footer(main), truncated: false } as never);
+      expect((await display())?.history_id).toBe(before!.history_id);
+      await advance();
+      expect(await display()).toBeNull();
+    } finally {
+      snapshot.mockRestore();
+      read.mockRestore();
+      tui.kill();
+      await tui.exited;
+    }
   });
 
   it.skipIf(process.platform !== "linux")("checks the foreground writer lock for display when Codex hides its descriptors", async () => {
