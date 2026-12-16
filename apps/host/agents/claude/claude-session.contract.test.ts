@@ -8,17 +8,19 @@ import { claudePaneSession } from "./transcript-claude.ts";
 import { selectedPane as paneGet } from "./claude-selection.ts";
 import { claudeProjectDir } from "./claude-store.ts";
 import { startFakePushService } from "../../services/notify/push.fake.ts";
-import { herdrRpc, workspaceClose, workspaceCreate } from "../../herdr/client.ts";
+import { herdrRpc, workspaceCreate } from "../../herdr/client.ts";
+import { privateTestHerdr } from "../../../../scripts/test-herdr.ts";
 import { pendingIdentity } from "../../core/composer.ts";
 import { samePendingIdentity } from "../../panes/pending-input.ts";
 import { selectionCurrent } from "../../panes/selection-current.ts";
 import type { ConversationResponse, HerdrPane, OmoActivity, PanePlan, ServerMessage, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
 
-const root = mkdtempSync(join(tmpdir(), "herdr-claude-session-"));
+const root = mkdtempSync(join(tmpdir(), "claude-"));
 const originalHome = process.env["HOME"];
 const originalConfigDir = process.env["CLAUDE_CONFIG_DIR"];
 const NATIVE = process.platform === "linux" || process.platform === "darwin";
-const workspaces: string[] = [];
+const originalSocket = process.env["HERDR_SOCKET"];
+let herdr: Awaited<ReturnType<typeof privateTestHerdr>> | undefined;
 const FIRST = "8d8f7d39-6788-49f3-b071-e3ba985c163c";
 const SECOND = "f2f55dc4-50ad-478c-a641-bf21268a1bba";
 const NEXT = "9343d82a-890c-4a39-a4a7-33c017d496f1";
@@ -94,7 +96,6 @@ function transcript(id: string, store = join(root, ".claude"), answer = `Answer 
 
 async function pane(id: string, configDir?: string): Promise<{ pane: string; pid: number }> {
   const created = await herdrRpc<Awaited<ReturnType<typeof workspaceCreate>>>("workspace.create", { cwd: root, label: "ovis-test-claude-session", focus: false });
-  workspaces.push(created.workspace.workspace_id);
   const paneId = created.root_pane.pane_id;
   let ready: (pid: number) => void = () => {};
   const signal = new Promise<number>((resolve) => { ready = resolve; });
@@ -118,6 +119,9 @@ async function pane(id: string, configDir?: string): Promise<{ pane: string; pid
 
 beforeAll(async () => {
   if (!NATIVE) return;
+  // Push subscriptions cover the whole session, including panes from concurrent test runs (#6655).
+  herdr = await privateTestHerdr(join(root, "h"));
+  process.env["HERDR_SOCKET"] = herdr.socket;
   delete process.env["CLAUDE_CONFIG_DIR"];
   forgetTranscriptState();
   const node = Bun.which("node");
@@ -156,15 +160,19 @@ process.stdin.resume();
 }, 15_000);
 
 afterAll(async () => {
-  await server?.stop();
-  forgetTranscriptState();
-  if (originalConfigDir === undefined) delete process.env["CLAUDE_CONFIG_DIR"];
-  else process.env["CLAUDE_CONFIG_DIR"] = originalConfigDir;
-  if (originalHome === undefined) delete process.env["HOME"];
-  else process.env["HOME"] = originalHome;
-  for (const workspace of workspaces) await workspaceClose(workspace);
-  rmSync(root, { recursive: true, force: true });
-});
+  try {
+    await server?.stop();
+  } finally {
+    forgetTranscriptState();
+    if (originalConfigDir === undefined) delete process.env["CLAUDE_CONFIG_DIR"];
+    else process.env["CLAUDE_CONFIG_DIR"] = originalConfigDir;
+    if (originalHome === undefined) delete process.env["HOME"];
+    else process.env["HOME"] = originalHome;
+    if (originalSocket === undefined) delete process.env["HERDR_SOCKET"];
+    else process.env["HERDR_SOCKET"] = originalSocket;
+    try { await herdr?.stop(); } finally { rmSync(root, { recursive: true, force: true }); }
+  }
+}, 35_000);
 
 async function until(check: () => Promise<boolean>): Promise<void> {
   for (let attempt = 0; attempt < 100 && !(await check()); attempt++) await Bun.sleep(100);
@@ -546,7 +554,6 @@ function jobState(job: string, state: Record<string, unknown>): void {
  */
 async function attachPane(args: readonly string[], before?: (pane: string) => Promise<void>): Promise<{ pane: string; pid: number }> {
   const created = await herdrRpc<Awaited<ReturnType<typeof workspaceCreate>>>("workspace.create", { cwd: root, label: "ovis-test-claude-attach", focus: false });
-  workspaces.push(created.workspace.workspace_id);
   const paneId = created.root_pane.pane_id;
   await before?.(paneId);
   writeFileSync(join(root, "attach"), ATTACH_STAND_IN);
