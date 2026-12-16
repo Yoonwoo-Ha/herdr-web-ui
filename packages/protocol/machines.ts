@@ -23,7 +23,7 @@ export const isWindowPc = (machineId: string): boolean => machineId.startsWith("
  */
 export const drivenHere = (pc: Pick<Machine, "view_only" | "own_window_drives">): boolean => pc.view_only !== true || pc.own_window_drives === true;
 export const BRIDGE_PROTOCOL = 1;
-export const REMOTE_BUNDLE_VERSION = "60";
+export const REMOTE_BUNDLE_VERSION = "61";
 export interface PaneTarget { machine_id: string; pane_id: string }
 export type MachineState = "connecting" | "connected" | "reconnecting" | "disconnected" | "error";
 export interface SshTarget {
