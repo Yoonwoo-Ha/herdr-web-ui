@@ -1,7 +1,7 @@
 /** Where a Codex keeps its store (CODEX_HOME), and the store's database opened read-only. */
 import { remember } from "../../platform/remember.ts";
 import { constants as sqliteConstants, Database } from "bun:sqlite";
-import { closeSync, existsSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import nodePath, { isAbsolute, join } from "node:path";
@@ -157,6 +157,55 @@ export function windowsCodexHome(pid: number, birth: number, home: string): stri
   windowsHomes.add(key);
   if (windowsHomes.size > 64) windowsHomes.delete(windowsHomes.values().next().value!);
   return home;
+}
+
+/**
+ * local patch 15: the home a Codex process runs with, told by the folder Codex makes for each process in its own
+ * CODEX_HOME and locks for the process's whole life (codex-rs arg0: `tmp/arg0-linux/codex-arg0*\/.lock`). A Codex 0.177
+ * TUI on a shared daemon hides its environment and may hold no lock on the store's database; this one it holds while
+ * it runs. The one home among `candidates` whose folder holds a write flock of this pid, as given; null for none or more.
+ * No step below the home may be a link (`tmp`, `arg0-linux`, the process's folder, `.lock`): a link leads into another
+ * home's folder, so a home linked into another is never told by it. The folder and the lock must be the same once read.
+ */
+export function arg0LockedHome(pid: number, candidates: readonly string[]): string | null {
+  if (process.platform !== "linux") return null;
+  try {
+    const held = new Set<string>();
+    for (const line of readFileSync("/proc/locks", "utf8").split("\n")) {
+      const lock = /^\d+:\s+FLOCK\s+\S+\s+WRITE\s+(\d+)\s+([0-9a-f]+):([0-9a-f]+):(\d+)\s/.exec(line);
+      if (lock && Number(lock[1]) === pid) held.add(`${BigInt(`0x${lock[2]}`)}:${BigInt(`0x${lock[3]}`)}:${lock[4]}`);
+    }
+    if (held.size === 0) return null;
+    const folderOf = (base: string): { path: string; identity: string } | null => {
+      let path = base;
+      for (const part of ["tmp", "arg0-linux"]) {
+        path = join(path, part);
+        if (!lstatSync(path, { throwIfNoEntry: false })?.isDirectory()) return null;
+      }
+      const folder = statSync(path, { bigint: true });
+      return { path, identity: `${folder.dev}:${folder.ino}` };
+    };
+    const lockOf = (folder: string, name: string): string | null => {
+      if (!name.startsWith("codex-arg0") || !lstatSync(join(folder, name), { throwIfNoEntry: false })?.isDirectory()) return null;
+      const file = lstatSync(join(folder, name, ".lock"), { bigint: true, throwIfNoEntry: false });
+      return file?.isFile() && file.nlink === 1n ? linuxLockKey(file) : null;
+    };
+    const matches = new Map<string, { home: string; identity: string; name: string; key: string }>();
+    for (const home of candidates) {
+      let base: string;
+      try { base = realpathSync(home); } catch { continue; }
+      const folder = folderOf(base);
+      if (folder === null) continue;
+      for (const name of readdirSync(folder.path)) {
+        const key = lockOf(folder.path, name);
+        if (key !== null && held.has(key) && !matches.has(base)) matches.set(base, { home, identity: folder.identity, name, key });
+      }
+    }
+    if (matches.size !== 1) return null;
+    const [base, { home, identity, name, key }] = matches.entries().next().value!;
+    const folder = realpathSync(home) === base ? folderOf(base) : null;
+    return folder?.identity === identity && lockOf(folder.path, name) === key ? home : null;
+  } catch { return null; }
 }
 
 function openProcessCodexHome(pid: number): string | null {

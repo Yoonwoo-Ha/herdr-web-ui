@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { isAgentAtRest } from "../../../../packages/protocol/agent-status.ts";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import { paneRead } from "../../herdr/client.ts";
@@ -6,7 +7,7 @@ import { windowsProcessStarted } from "../../platform/windows-processes.ts";
 import { codexHistoryTail, defaultCodexHome, loadedRollouts, rolloutThread } from "./codex.ts";
 import { codexArgsAt, isCodexInterpreter } from "../../herdr-core/codex-executable.ts";
 import { footedTurnOwner } from "./codex-footed.ts";
-import { certainProcessCodexHome, paneProcessStore, windowsCodexHome } from "./codex-home.ts";
+import { certainProcessCodexHome, paneProcessStore, windowsCodexHome, arg0LockedHome, codexStoreIdentity, runningStoreServers } from "./codex-home.ts";
 import { codexProcessesOf, codexProcessKey } from "./codex-processes.ts";
 import { localCodexCommand } from "../../herdr-core/codex-startup.ts";
 import type { CodexResumeHint } from "./codex-resume-hint.ts";
@@ -54,14 +55,24 @@ async function displayLaunch(pane: HerdrPane, configuredHome?: string): Promise<
     if (process.platform === "win32") home = windowsCodexHome(pid, birth, configuredHome ?? defaultCodexHome());
     if (home === null) {
       const fallback = configuredHome ?? defaultCodexHome();
-      const store = await paneProcessStore(front, fallback);
-      if (store) {
-        if (store.lockHolderBirth !== birth) return null;
-        home = store.home;
+      // Local 15RA only for a second home sharing all of the default store. For an ordinary
+      // hidden TUI, the launch lock alone must never replace the shared daemon's writer checks.
+      const ordinary = defaultCodexHome();
+      const candidates = [fallback, ...((await runningStoreServers()) ?? []).flatMap(server => server.home ?? [])];
+      const locked = arg0LockedHome(pid, candidates);
+      const identity = locked && locked !== ordinary ? codexStoreIdentity(ordinary) : null;
+      if (locked && identity && codexStoreIdentity(locked) === identity && realpathSync(locked) !== realpathSync(ordinary)) {
+        home = locked;
       } else {
-        writers = sharedDisplayWriters(fallback, pid);
-        if (!writers) return null;
-        home = fallback;
+        const store = await paneProcessStore(front, fallback);
+        if (store) {
+          if (store.lockHolderBirth !== birth) return null;
+          home = store.home;
+        } else {
+          writers = sharedDisplayWriters(fallback, pid);
+          if (!writers) return null;
+          home = fallback;
+        }
       }
     }
     if (configuredHome && home !== configuredHome) return null;

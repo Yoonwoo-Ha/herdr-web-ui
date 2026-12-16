@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { Database } from "bun:sqlite";
 import * as fs from "node:fs";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { codexStatusMarker } from "../../../packages/protocol/codex-statusline.ts";
 import * as pages from "./transcript-pages.ts";
 import * as herdr from "../herdr/client.ts";
+import * as codexHome from "../agents/codex/codex-home.ts";
+import * as processStart from "../platform/process-start.ts";
 import { handleSessionHistoryRequest } from "../routes/session-history-routes.ts";
 import { AgentController } from "../core/agent-controller.ts";
 import { HistoryChanged } from "../agents/common/conversation-shared.ts";
@@ -765,6 +767,64 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
     });
     expect(await readCodexHistoryView("t1", main, {}, home)).toBeNull();
     expect(page).toHaveBeenCalledTimes(1);
+  });
+
+  it.skipIf(process.platform !== "linux")("local 15: a hidden TUI in a second home needs its own arg0 lock and the same store", async () => {
+    // a Codex 0.177 TUI on a shared daemon: its environment hidden, no lock on the store's database
+    const hidden = [
+      spyOn(codexHome, "certainProcessCodexHome").mockResolvedValue(null),
+      spyOn(codexHome, "paneProcessStore").mockResolvedValue(null),
+      spyOn(codexHome, "runningStoreServers").mockResolvedValue([]),
+    ];
+    const arg0Lock = (base: string, name = "codex-arg0test") => {
+      const folder = join(base, "tmp", "arg0-linux", name);
+      mkdirSync(folder, { recursive: true });
+      return join(folder, ".lock");
+    };
+    const asTui = async (lock: string | null, read: () => Promise<unknown>) => {
+      const tui = Bun.spawn(
+        ["python3", "-c", "import sys,fcntl\nf=open(sys.argv[1],'a') if len(sys.argv)>1 else None\nif f: fcntl.flock(f,fcntl.LOCK_EX)\nprint('ready',flush=True)\nsys.stdin.read()", ...(lock ? [lock] : [])],
+        { stdin: "pipe", stdout: "pipe", stderr: "inherit" },
+      );
+      try {
+        expect((await tui.stdout.getReader().read()).done).toBe(false);
+        spyOn(herdr, "paneProcessInfo").mockResolvedValue({ foreground_processes: [{ pid: tui.pid, argv: ["codex", "--yolo"] }] } as never);
+        return await read();
+      } finally {
+        tui.kill();
+        await tui.exited;
+      }
+    };
+    const other = realpathSync(mkdtempSync(join(tmpdir(), "ovis-view-other-")));
+    const plain = spyOn(codexHome, "defaultCodexHome").mockReturnValue(other);
+    try {
+      const view = () => readCodexHistoryView("t1", main, {}, home);
+      for (const part of ["state_5.sqlite", "sessions"]) fs.symlinkSync(join(home, part), join(other, part));
+      expect(await asTui(arg0Lock(home), view)).toBeNull();
+      fs.symlinkSync(join(home, "thread-writer-locks"), join(other, "thread-writer-locks"));
+      expect(await asTui(arg0Lock(home), view)).toMatchObject({ source: "codex-transcript", turns: [{ role: "user" }, { role: "assistant" }] });
+      // another home that links this store's database, told by the database lock as well: the TUI's own arg0 lock tells its home
+      const sharing = spyOn(codexHome, "paneProcessStore").mockImplementation(async ({ pid }) => ({ home: join(home, "linked-home"), lockHolderBirth: processStart.processStartIdentity(pid)! }));
+      try { expect(await asTui(arg0Lock(home), view)).toMatchObject({ source: "codex-transcript" }); } finally { sharing.mockRestore(); }
+      spyOn(codexHome, "paneProcessStore").mockResolvedValue(null);
+      // the pid given to another process while it was read: its start no longer the one the lock was read for
+      const real = processStart.processStartIdentity;
+      let reads = 0;
+      const reused = spyOn(processStart, "processStartIdentity").mockImplementation((pid: number) => (++reads > 1 ? (real(pid) ?? 0) + 1 : real(pid)));
+      try { expect(await asTui(arg0Lock(home), view)).toBeNull(); } finally { reused.mockRestore(); }
+      // no arg0 lock at all, or one in a home that is no candidate: its store is not told
+      expect(await asTui(null, view)).toBeNull();
+      expect(await asTui(arg0Lock(other), view)).toBeNull();
+      // a lock file linked in from elsewhere names no folder of its own
+      const linked = arg0Lock(home, "codex-arg0linked");
+      writeFileSync(linked, "");
+      linkSync(linked, join(other, "elsewhere.lock"));
+      expect(await asTui(linked, view)).toBeNull();
+    } finally {
+      plain.mockRestore();
+      for (const spy of hidden) spy.mockRestore();
+      rmSync(other, { recursive: true, force: true });
+    }
   });
 
   it("rejects a side child with no proven parent, subagents, archived or foreign paths", async () => {
