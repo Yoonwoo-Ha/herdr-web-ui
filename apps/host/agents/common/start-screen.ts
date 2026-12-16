@@ -30,27 +30,48 @@ function claudeScreen(lines: string[]): Screen {
   return { model: `claude-${named[1]!.toLowerCase()}-${named[2]}${named[3] === undefined ? "" : `-${named[3]}`}`, reasoning_effort: null };
 }
 
-/** A prompt line of Codex's: one sent (`›`), or its composer, which it marks `»` at Ultra reasoning effort (0.164 on, its `prompt_glyph`). */
-const CODEX_PROMPT = /^\s*[›»](?:\s|$)/u;
+/**
+ * A prompt line of Codex's: one sent (`›`), or its composer, which it marks `»` at Ultra reasoning effort (0.164 on, its
+ * `prompt_glyph`). local: the start animation of 0.178 may dot the space after the mark with braille (CODEX_BLANK_ROW).
+ */
+const CODEX_PROMPT = /^\s*[›»](?:[\s\u2800-\u28ff]|$)/u;
 
 /** The banner's own line, boxed or not, a session header's and a /status card's first: an answer that only mentions it is none. */
 const CODEX_BANNER = /^[\s\u2502|]*>_ OpenAI Codex \(v\d[^)]*\)[\s\u2502|]*$/u;
 
-/** The lines under the last Codex session header down to its composer footer, the model and
- * effort that footer states, or null when the screen does not show both. */
-function codexLayout(lines: string[]): { header: number; visible: string[]; end: number; model: RegExpExecArray } | null {
+// one word: OpenAI's `GPT-6-Luna`, or the name a custom model provider gives it (`gpt-6.1-terra`, `DeepSeek4.1flash(OpenCode)`, #3263)
+const CODEX_FOOTER_MODEL = new RegExp(`^\\s*([^\\s·]+) (${EFFORT}|ultra)(?: \\w+)? ·(?:\\s|$)`, "u");
+/** A row of Codex's footer status line: its items, or the rest of them it wraps onto the next row, two spaces in. */
+const CODEX_FOOTER_ROW = /^ {2}\S/u;
+/** The rows Codex draws its status line on: it wraps a long one and cuts it at the third (0.178). */
+const CODEX_FOOTER_ROWS = 4;
+/** A blank row, also where the animation Codex plays around a new session's composer (0.178 empty_state_animation) dots it with braille. */
+const CODEX_BLANK_ROW = /^[\s\u2800-\u28ff]*$/u;
+
+/**
+ * The lines under the last Codex session header down to its composer footer, the model and effort that footer states,
+ * and where its status line begins (`status`, an index of `visible`), or null when the screen does not show both. With
+ * a blank line or a rule between the composer and the footer (0.178), the footer is the rows from it down to the
+ * shortcuts, the model on the first, and a status line Codex wraps runs over several; a second row that reads as a
+ * model row makes the footer unclear. With none, only the row above the shortcuts is the footer, as Codex drew it.
+ */
+function codexLayout(lines: string[]): { header: number; visible: string[]; end: number; status: number; model: RegExpExecArray } | null {
   let header = lines.length - 1;
   while (header >= 0 && !CODEX_BANNER.test(lines[header]!)) header--;
   if (header < 0) return null;
   const visible = lines.slice(header + 1);
-  // one word: OpenAI's `GPT-6-Luna`, or the name a custom model provider gives it (`gpt-6.1-terra`, `DeepSeek4.1flash(OpenCode)`, #3263)
-  const footer = new RegExp(`^\\s*([^\\s·]+) (${EFFORT}|ultra)(?: \\w+)? · `, "u");
   let end = visible.length - 1;
   while (end >= 0 && visible[end]!.trim() === "") end--;
   if (end < 1 || !/^\s*[←?].*(?:for agents|shortcuts)/u.test(visible[end]!)) return null;
-  const model = footer.exec(visible[end - 1]!);
-  if (!model || !visible.slice(0, end - 1).some((line) => CODEX_PROMPT.test(line))) return null;
-  return { header, visible, end, model };
+  let top = end - 1;
+  while (top > 0 && end - top < CODEX_FOOTER_ROWS && CODEX_FOOTER_ROW.test(visible[top - 1]!)) top--;
+  const above = visible[top - 1]?.trimEnd();
+  const status = above !== undefined && (CODEX_BLANK_ROW.test(above) || /^─+$/u.test(above)) ? top : end - 1;
+  const rows = visible.slice(status, end);
+  const model = CODEX_FOOTER_MODEL.exec(rows[0]!);
+  if (!model || !rows.every((row) => CODEX_FOOTER_ROW.test(row)) || rows.slice(1).some((row) => CODEX_FOOTER_MODEL.test(row))) return null;
+  if (!visible.slice(0, status).some((line) => CODEX_PROMPT.test(line))) return null;
+  return { header, visible, end, status, model };
 }
 
 /** Only the live composer footer owns a Codex model. Text above it (an answer quoting the
@@ -148,14 +169,14 @@ export function codexStartScreenUnused(screen: string): boolean {
     && codexNothingSaid(session.lines);
 }
 
-/** The last Codex session on screen: its header (codexSessionHeader) and the lines under it down to its footer's model row, or null. */
+/** The last Codex session on screen: its header (codexSessionHeader) and the lines under it down to its footer, or null. */
 function codexSession(all: string[]): { header: number; lines: string[] } | null {
   const layout = codexLayout(all);
   if (layout === null) return null;
   // codexLayout found the composer above the model row: the first prompt line under the last header
   const composer = layout.header + 1 + layout.visible.findIndex((line) => CODEX_PROMPT.test(line));
   const header = codexSessionHeader(all, layout.header, composer);
-  return header === null ? null : { header, lines: all.slice(header + 1, layout.header + layout.end) };
+  return header === null ? null : { header, lines: all.slice(header + 1, layout.header + 1 + layout.status) };
 }
 
 /**
@@ -170,11 +191,16 @@ export function codexStartScreenUnusedBelowHeader(screen: string): boolean {
   return session !== null && codexNothingSaid(session.lines);
 }
 
-/** local: the context left the live Codex footer states (`Context 100% left`), from that footer line alone; null where none is read */
+/**
+ * local: the context left the live Codex footer states (`Context 100% left`), from its status line alone (codexLayout),
+ * over the rows Codex wraps it onto: one whole item. Null where none is read, as where Codex cut the line short before it.
+ */
 export function codexFooterContextLeft(screen: string): number | null {
   const layout = codexLayout(screen.split("\n"));
-  const said = layout === null ? null : /\bContext (\d+)% left\b/u.exec(layout.visible[layout.end - 1]!);
-  return said ? Number(said[1]) : null;
+  if (layout === null) return null;
+  const items = layout.visible.slice(layout.status, layout.end).map((row) => row.trim()).join(" ").split("·");
+  const said = items.map((item) => /^Context (\d+)% left$/u.exec(item.replace(/\s+/gu, " ").trim())).filter((found) => found !== null);
+  return said.length === 1 ? Number(said[0]![1]) : null;
 }
 
 const AGY_HEADER = /^(?:\s*[▄▀]+)*\s*Antigravity CLI \d[\d.]*\s*$/u;

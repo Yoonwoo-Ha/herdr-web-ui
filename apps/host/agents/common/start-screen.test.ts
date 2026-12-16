@@ -161,6 +161,38 @@ describe("startScreenMetadata", () => {
     expect(agyStartScreenUnused(screen + status + "\n  Menu", paste)).toBeFalse();
   });
 
+  it("local: reads a status line Codex 0.178 wraps over rows under a blank line or a rule, and its context only there", () => {
+    const header = "  >_ OpenAI Codex (v0.178.0)\n     /tmp/a-long-project\n  permissions: YOLO mode\n";
+    const id = "01a27e8a-6352-7323-a357-7e8b01cbcd92";
+    const screen = (...rows: string[]) => `${header}\n› Ask Codex to do anything\n\n${rows.join("\n")}\n  ← for agents · ? for shortcuts`;
+    // as a 48-column pane showed it, the context wrapped onto its own row; as a 200-column one, on the second
+    const narrow = screen("  GPT-6.3-Astra high · /tmp/a-long-", "  project · Context", `  100% left · ${id.slice(0, 20)}…`);
+    const wide = screen(`  GPT-6.3-Astra high · ${id} · /tmp/a-long-project/and-a-folder-`, "  name · Context 100% left");
+    // and as a new session's start animation dots the rows around its composer
+    const animated = wide.replace("\n› Ask Codex to do anything\n\n", "\n⠁   ⠈     ⠄\n›⠁Ask Codex to do anything⡀   ⠈     ⠄\n      ⠠ ⠐      ⠂\n");
+    for (const shown of [narrow, wide, animated, wide.replace("\n› Ask Codex to do anything\n\n", `\n${"─".repeat(40)}\n› Ask Codex to do anything\n${"─".repeat(40)}\n`)]) {
+      expect(codexStartScreenUnused(shown)).toBeTrue();
+      expect(codexStartScreenUnusedBelowHeader(shown)).toBeTrue();
+      expect(codexFooterContextLeft(shown)).toBe(100);
+      expect(startScreenMetadata("codex-transcript", shown)).toEqual({ model: "gpt-6.3-astra", reasoning_effort: "high" });
+    }
+    // Codex cut the line before its context: the session is still a start screen, its context unread
+    const cut = screen(`  GPT-6.3-Astra high · ${id.slice(0, 22)}`, "  7323-a357-7e8b01cbcd92 · /tmp/a-long-", "  project/and-a-folder-name · Conte…");
+    expect(codexStartScreenUnused(cut)).toBeTrue();
+    expect(codexFooterContextLeft(cut)).toBeNull();
+    // a model row or a context in a draft, an answer or under it is none of the footer's
+    expect(codexFooterContextLeft(screen("  GPT-6.3-Astra high · /tmp/a-long-project").replace("› Ask Codex to do anything", "› GPT-6.3-Astra high · Context 100% left"))).toBeNull();
+    expect(codexFooterContextLeft(screen("  GPT-6.3-Astra high · /tmp/a-long-project").replace(header, `${header}• GPT-6.3-Astra high · Context 100% left\n\n`))).toBeNull();
+    expect(codexFooterContextLeft(screen("  GPT-6.3-Astra high · /tmp · Context 40% left · Context 100% left"))).toBeNull();
+    const twice = screen("  GPT-6.3-Astra high · Context 100% left", "  GPT-6.3-Astra high · /tmp · Context 100% left");
+    expect(codexStartScreenUnused(twice)).toBeFalse();
+    expect(codexFooterContextLeft(twice)).toBeNull();
+    // with nothing between composer and footer, only the row above the shortcuts is it, as before
+    const draft = CODEX.replace("› Ask Codex to do anything", "› fix the\n  GPT-6-Luna medium fast · Context 100% left");
+    expect(codexStartScreenUnused(draft)).toBeTrue();
+    expect(codexFooterContextLeft(draft)).toBeNull();
+  });
+
   it("tells an Agy start screen with nothing said yet from one with a conversation or an open panel", () => {
     expect(agyStartScreenUnused(AGY)).toBeTrue();
     // narrow layout with logo rows above the title and a multi-line draft in the composer
