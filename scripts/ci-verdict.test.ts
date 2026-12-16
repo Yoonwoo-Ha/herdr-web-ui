@@ -146,6 +146,25 @@ describe.skipIf(process.platform === "win32")("CI verdict", () => {
     }
   });
 
+  it("builds the public hook image with an empty Docker config on GitHub's runner", () => {
+    const build = ci.jobs["hook-kill-tests"]!.steps!.find((step) => step.name === "Build the hook test image (not the runner image)")!;
+    const dir = mkdtempSync(join(tmpdir(), "ci-hook-build-"));
+    try {
+      const config = join(dir, ".docker");
+      mkdirSync(config);
+      writeFileSync(join(config, "config.json"), "{}");
+      writeFileSync(join(dir, "docker"), '#!/bin/sh\necho "$DOCKER_CONFIG" > "$RUNNER_TEMP/$1"\n', { mode: 0o755 });
+      const result = spawnSync("bash", ["-e", "-c", build.run!], {
+        env: { PATH: `${dir}:${process.env.PATH ?? ""}`, RUNNER_TEMP: dir, DOCKER_CONFIG: config },
+      });
+      expect(result.status).toBe(0);
+      const used = readFileSync(join(dir, "build"), "utf8").trim();
+      expect(readdirSync(used)).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("checks the title whenever the run has a pull request: a pull request's from its payload, the merge queue's from the API", () => {
     expect(titleStep.if).toBe("needs.changes.outputs.pull != ''");
     expect(titleStep.run).toBe('node scripts/pr-title-check.mjs --pull "$PULL"');

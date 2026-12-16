@@ -1011,6 +1011,8 @@ jobs:
         if: runner.environment == 'github-hosted'
         run: |
           echo "build started $(date -u +%FT%TZ)"
+          DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/hook-docker.XXXXXX")
+          export DOCKER_CONFIG
           docker build --pull -t ovis-hook-test:ci -f scripts/self-hosted-runner/hook-test.Dockerfile scripts/self-hosted-runner
       - name: Run the hook kill tests in a confined container, its confinement shown first
         run: |
