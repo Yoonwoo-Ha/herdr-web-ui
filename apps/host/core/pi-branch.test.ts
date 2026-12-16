@@ -14,7 +14,10 @@ import * as receipts from "../agents/pi/pi-delivery.ts";
 import { piHandoff } from "./pi-handoff.fake.ts";
 import * as client from "../herdr/client.ts";
 import { createPiAskBridge } from "../integrations/pi-ask.ts";
-import { paneConversation, toolOutput } from "../panes/conversation.ts";
+import { ConversationUnavailable, paneConversation, toolOutput } from "../panes/conversation.ts";
+import { readKnownPrompt } from "../panes/prompt-read.ts";
+import * as live from "../dialogs/live.ts";
+import questionnaire from "../fixtures/pi-questionnaire.json";
 import { conversationImage } from "../panes/transcript-images.ts";
 import * as birth from "../platform/process-start.ts";
 import { connectionData, type Client } from "./connections.ts";
@@ -31,7 +34,7 @@ const line = (entry: unknown) => JSON.stringify(entry) + "\n";
 const message = (id: string, parentId: string | null, role: string) =>
   ({ type: "message", id, parentId, message: { role, content: [{ type: "text", text: id }] } });
 
-async function fixture() {
+async function fixture(legacy = false) {
   const root = mkdtempSync(join(tmpdir(), "pb-"));
   mkdirSync(join(root, "sessions"));
   const path = join(root, "sessions", "test.jsonl");
@@ -56,7 +59,14 @@ async function fixture() {
       return branch;
     } } });
   };
-  await select(a);
+  let stopLegacy: (() => Promise<void>) | undefined;
+  if (legacy) {
+    mkdirSync(join(root, PI_ASK_BRIDGE_DIRECTORY), { mode: 0o700, recursive: true });
+    const server = Bun.serve({ unix: join(root, PI_ASK_BRIDGE_DIRECTORY, "41001.sock"),
+      fetch: () => Response.json({ version: 1, pid: 41001, sessionFile: path, flows: [], openCalls: [] }) });
+    stopLegacy = () => server.stop(true);
+    cleanup.unshift(stopLegacy);
+  } else await select(a);
   const processes = [{ pid: 41001, name: "pi", argv: ["pi"] }];
   const pane: HerdrPane = {
     pane_id: "p", terminal_id: "p", tab_id: "t", workspace_id: "w", focused: true, revision: 1,
@@ -79,7 +89,7 @@ async function fixture() {
     if (opts?.confirmExtensionSession && pane.agent_status === "idle") f.checked = true;
     return found;
   });
-  return Object.assign(f, { lookup, lookupStarted: lookupStarted.promise });
+  return Object.assign(f, { lookup, lookupStarted: lookupStarted.promise, stopLegacy });
 }
 
 function writer(writes: string[], clientSnapshot: () => Promise<SessionSnapshot>, submitText?: ReturnType<typeof createSubmitText>) {
@@ -568,7 +578,7 @@ unix("an admission that proves Pi after enqueue still vetoes the replacement wri
 
 unix.each(["paste", "Enter", "ABA", "active receipt", "abandoned receipt", "early switch", "during paste",
   "admission", "admission ABA", "cold", "connected paste", "connected Enter", "connected Enter ABA",
-  "capture retry", "append at final check", "append before Enter", "sibling last",
+  "capture retry", "append after capture", "append at final check", "append before Enter", "sibling last",
   "immediate admission", "immediate connected paste", "immediate connected Enter", "immediate stable", "immediate cold"])(
   "queued Pi %s", async (mode) => {
     const f = await fixture();
@@ -584,10 +594,17 @@ unix.each(["paste", "Enter", "ABA", "active receipt", "abandoned receipt", "earl
     };
     let advanced = false;
     const advance = message("C", "A", "assistant");
-    if (mode === "capture retry") {
+    if (mode === "capture retry" || mode === "append after capture") {
       const capture = receipts.capturePiDeliveryAnchorRetrying;
       spyOn(receipts, "capturePiDeliveryAnchorRetrying").mockImplementation(async path => {
         if (advanced) return capture(path);
+        if (mode === "append after capture") {
+          const anchor = await capture(path);
+          appendFileSync(path, line(advance));
+          f.add(advance);
+          advanced = true;
+          return anchor;
+        }
         appendFileSync(path, line(advance).slice(0, -1));
         const run = capture(path);
         queueMicrotask(() => { appendFileSync(path, "\n"); f.add(advance); advanced = true; });
@@ -650,6 +667,11 @@ unix.each(["paste", "Enter", "ABA", "active receipt", "abandoned receipt", "earl
       expect(writes).toHaveLength(2);
       if (!append) expect(writes).toEqual(["paste:A", "Enter:A"]);
       await delivery.reconcilePiDeliveries("p");
+      if (mode === "append after capture") {
+        expect(writes).toEqual(["paste:A", "Enter:C"]);
+        const errors = frames.flatMap(frame => frame.type === "pending-messages" ? frame.messages.map(row => row.error?.code) : []);
+        expect(errors).not.toContain("pi_transcript_target_changed");
+      }
       const outcomes = frames.flatMap(frame => frame.type === "pending-messages" ? (frame.removed ?? []).map(x => x.outcome) : []);
       expect(outcomes.includes("consumed")).toBe(track && mode !== "abandoned receipt");
     } else {
@@ -658,6 +680,21 @@ unix.each(["paste", "Enter", "ABA", "active receipt", "abandoned receipt", "earl
     }
   },
 );
+
+unix("Chat does not bind a file-tail questionnaire when a legacy Pi bridge names only the file", async () => {
+  const f = await fixture(true);
+  appendFileSync(f.path, line({ type: "message", id: "call", parentId: "B", message: {
+    role: "assistant", content: [{ type: "toolCall", id: "q", name: "questionnaire", arguments: questionnaire.single }],
+  } }));
+  f.pane.agent_status = "blocked";
+  spyOn(live, "liveScreen").mockImplementation(async () => {
+    // The socket can disappear before the separate key-safety check.
+    await f.stopLegacy?.();
+    return questionnaire.screens.single;
+  });
+  await expect(paneConversation("p")).rejects.toBeInstanceOf(ConversationUnavailable);
+  expect((await readKnownPrompt("p", f.pane, "pi")).prompt).toBeNull();
+});
 
 unix("Chat switch during foreground check of final lookup", async () => {
   const f = await fixture();

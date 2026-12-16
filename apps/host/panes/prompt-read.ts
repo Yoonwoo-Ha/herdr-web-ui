@@ -501,7 +501,7 @@ export async function readKnownPrompt(
   // An agent with only a blocked-screen reader must never offer it over the shell's next prompt.
   const dialogs = agentDriver(agent).prompt;
   if (dialogs ? !dialogs.reads(pane.agent_status) : !SCREEN_READ_AGENTS.has(agent)) return { prompt: null };
-  const piTranscript = agent === "pi" ? await piTranscriptPath(paneId).catch(() => null) : null;
+  const piTranscript = agent === "pi" ? await piTranscriptPath(paneId, undefined, { requireBranch: true }).catch(() => null) : null;
   // pi-ask's ask_user form, as the web UI's pi extension reports it: answered through pi-ask, never keys
   if (piTranscript && "path" in piTranscript) {
     const card = await bindPiAsk(paneId, piTranscript, signal);
