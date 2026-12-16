@@ -162,9 +162,13 @@ export async function health(): Promise<boolean> {
   return (await appHealth()) !== null;
 }
 
-export async function bridgeHealth(): Promise<{ readonly runtime: string | null } | null> {
+/**
+ * The app's bridge health at `at` (this command's origin unless named), asked with no token: null unless the answer is the
+ * app's own. `init` adds to the request, as `ovis sdk` asks with no proxy and no redirect before a token goes to a host it found.
+ */
+export async function bridgeHealth(at = origin, init: RequestInit = {}): Promise<{ readonly runtime: string | null } | null> {
   try {
-    const response = await fetch(`${origin}/api/health?scope=bridge`, { signal: AbortSignal.timeout(1500) });
+    const response = await fetch(`${at}/api/health?scope=bridge`, { ...init, signal: AbortSignal.timeout(1500) });
     if (!response.ok) return null;
     // another program's JSON can say ok too: only the app's own answer (apps/host/index.ts) counts
     const body = (await response.json()) as { ok?: unknown; auth?: unknown; bridge_protocol?: unknown; runtime?: unknown };

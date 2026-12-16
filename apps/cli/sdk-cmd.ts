@@ -39,7 +39,10 @@ export interface SdkCommandDeps {
  * it); where a host is named, nothing local is looked up, so a settings file that cannot be read never stops it, and the
  * ambient host stays OVIS_URL or the loopback default. A desktop app's own command checks before each request that the
  * app's listener is still the one it found, on the same port, and sends with no proxy and no redirect, as `ovis approve`
- * does: a request after the app closed or restarted fails with desktop_listener_changed.
+ * does: a request after the app closed or restarted fails with desktop_listener_changed. Any other host a command found
+ * (PORT, the port a start kept, the default) gets the environment's token only once it answers as an Ovis, asked as `ovis status` asks it
+ * (bridgeHealth) with no token, no proxy and no redirect, and the requests then go to it the same direct way: a PORT that
+ * names another program's port fails with host_unverified, and that program is sent no token.
  */
 export async function commandClient(flags: ConnectionFlagInput, deps: SdkCommandDeps, readOnly?: boolean): Promise<OvisClient> {
   const env = deps.env ?? process.env;
@@ -47,32 +50,50 @@ export async function commandClient(flags: ConnectionFlagInput, deps: SdkCommand
   const host = named ? undefined : await deps.ownHost?.();
   const connection = resolveOvisConnection(flags, env, host?.origin);
   const mode = readOnly ? { fapMode: "read" as const } : {};
-  if (!host?.desktop) return (deps.createClient ?? createOvisClient)({ ...connection, ...mode });
+  const desktop = host?.desktop ?? null;
+  const given = flags.token !== undefined || flags.tokenEnv !== undefined || flags.deviceToken !== undefined || flags.deviceTokenEnv !== undefined;
+  const found = !named && desktop === null && !given && (connection.token !== undefined || connection.deviceToken !== undefined);
+  if (desktop === null && !found) return (deps.createClient ?? createOvisClient)({ ...connection, ...mode });
 
-  const { record, identity } = host.desktop;
-  const { desktopCommandListener, desktopCommandListenerSync } = await import("../../packages/protocol/desktop-command-listener.ts");
-  const checkListener = (current: ReturnType<typeof desktopCommandListenerSync>) => {
-    if (current === null || current.identity !== identity || `http://127.0.0.1:${current.port}` !== connection.url) {
+  // built first, so a URL the transport refuses (plaintext off this PC) is refused before anything is asked of it
+  const transport = createHttpTransport(connection);
+  const direct = (init?: RequestInit) => ({ ...init, proxy: false, redirect: "error" as const });
+  let listener = { now: async () => {}, sync: () => {} };
+  if (desktop === null) {
+    const { bridgeHealth } = await import("./plugin-server.ts");
+    if (await bridgeHealth(transport.baseUrl, direct()) === null) {
       throw new OvisError({
-        kind: "conflict",
-        code: "desktop_listener_changed",
-        message: "The Ovis desktop server closed or changed.",
-        hint: "Open the Ovis app and restart the command.",
+        kind: "unreachable",
+        code: "host_unverified",
+        message: `No Ovis answered at ${transport.baseUrl}, so its token was not sent there.`,
+        hint: "Start Ovis, or name its host with --url or OVIS_URL.",
       });
     }
-  };
-  const transport = createHttpTransport(connection);
+  } else {
+    const { record, identity } = desktop;
+    const { desktopCommandListener, desktopCommandListenerSync } = await import("../../packages/protocol/desktop-command-listener.ts");
+    const checkListener = (current: ReturnType<typeof desktopCommandListenerSync>) => {
+      if (current === null || current.identity !== identity || `http://127.0.0.1:${current.port}` !== connection.url) {
+        throw new OvisError({
+          kind: "conflict",
+          code: "desktop_listener_changed",
+          message: "The Ovis desktop server closed or changed.",
+          hint: "Open the Ovis app and restart the command.",
+        });
+      }
+    };
+    listener = { now: async () => checkListener(await desktopCommandListener(record)), sync: () => checkListener(desktopCommandListenerSync(record)) };
+  }
   return createOvisClient({
     ...mode,
     transport: {
       baseUrl: connection.url,
       async fetch(path, init) {
-        checkListener(await desktopCommandListener(record));
-        const direct = { ...init, proxy: false, redirect: "error" as const };
-        return transport.fetch(path, direct);
+        await listener.now();
+        return transport.fetch(path, direct(init));
       },
       openSocket(path) {
-        checkListener(desktopCommandListenerSync(record));
+        listener.sync();
         return transport.openSocket(path);
       },
     },

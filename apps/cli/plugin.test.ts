@@ -1588,6 +1588,34 @@ describe("ovis sdk and ovis mcp in a terminal of an Ovis", () => {
     } finally { await server.stop(true); }
   });
 
+  it("sends a token to a port it found only once that port answers as an Ovis, and straight to it, never through a proxy", async () => {
+    const BRIDGE_HEALTH = { ok: true, auth: { required: false, authenticated: true }, bridge_protocol: 1, web_ui: { boot_id: "boot-1" } };
+    const sent: string[] = [];
+    const note = (who: string, request: Request) => {
+      const url = new URL(request.url);
+      sent.push(`${who} ${url.pathname}${url.search} ${request.headers.get("authorization") ?? "none"}`);
+    };
+    // another program on the port the shell's PORT names (a direnv PORT=3000), whose JSON says ok too
+    const stray = serveOffRealPorts({ hostname: "127.0.0.1", port: 0, fetch(request) { note("stray", request); return Response.json({ ok: true }); } });
+    const ovis = serveOffRealPorts({ hostname: "127.0.0.1", port: 0, fetch(request) {
+      note("ovis", request);
+      return Response.json(new URL(request.url).pathname === "/api/health" ? BRIDGE_HEALTH : EMPTY_SNAPSHOT);
+    } });
+    const token = { OVIS_TOKEN: "SENTINEL_TOKEN" };
+    try {
+      const sdk = await run("sdk", { ...token, PORT: String(stray.port) }, { args: LIST });
+      const mcp = await run("mcp", { ...token, PORT: String(stray.port) }, { stdin: "" });
+      expect(sent.filter((line) => !line.endsWith(" none"))).toEqual([]);
+      expect([sdk.exitCode, mcp.exitCode]).toEqual([1, 1]);
+      expect([JSON.parse(sdk.err).error.code, JSON.parse(mcp.err).error.code]).toEqual(["host_unverified", "host_unverified"]);
+      sent.length = 0;
+      const proxy = { HTTP_PROXY: stray.url.origin, http_proxy: stray.url.origin, NO_PROXY: "", no_proxy: "" };
+      const trusted = await run("sdk", { ...token, ...proxy, PORT: String(ovis.port) }, { args: LIST });
+      expect(trusted.exitCode, trusted.err).toBe(0);
+      expect(sent).toEqual(["ovis /api/health?scope=bridge none", "ovis /api/session/passive Bearer SENTINEL_TOKEN"]);
+    } finally { await stray.stop(true); await ovis.stop(true); }
+  });
+
   it("asks the desktop app's live server for the app's own command, and none while the app is closed", async () => {
     const seen: string[] = [];
     const server = standIn(seen);
