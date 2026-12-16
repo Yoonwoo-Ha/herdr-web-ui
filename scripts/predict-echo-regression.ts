@@ -116,16 +116,20 @@ const noGuess = (seen: Frame[], label: string): void => {
  * turns bracketed paste on before it draws its prompt; Ctrl+L, which turns it off and on again, is never sent.
  */
 let lineMarks = 0;
+async function promptAfter(page: Page, previousRow: string): Promise<void> {
+  await page.waitForFunction(([selector, prompt, marked]) => {
+    const rows = [...document.querySelectorAll(selector)].map((row) => row.textContent?.trimEnd() ?? "").filter((row) => row !== "");
+    return rows.at(-1) === prompt && rows.at(-2) === marked;
+  }, [ROWS, PROMPT.trimEnd(), previousRow] as const, WAIT);
+}
+
 async function freshLine(page: Page, first: string): Promise<void> {
   const mark = `: pe${++lineMarks}`;
   await page.keyboard.press("Control+U");
   await page.keyboard.type(mark);
   await settled(page, PROMPT + mark);
   await page.keyboard.press("Enter");
-  await page.waitForFunction(([selector, prompt, marked]) => {
-    const rows = [...document.querySelectorAll(selector)].map((row) => row.textContent?.trimEnd() ?? "").filter((row) => row !== "");
-    return rows.at(-1) === prompt && rows.at(-2) === marked;
-  }, [ROWS, PROMPT.trimEnd(), (PROMPT + mark).trimEnd()] as const, WAIT);
+  await promptAfter(page, PROMPT + mark);
   await page.keyboard.type(first);
   await settled(page, PROMPT + first);
 }
@@ -284,7 +288,8 @@ async function flow(page: Page, label: string, desktop: boolean): Promise<void> 
   await page.keyboard.press("Backspace");
   await page.keyboard.type("seq 1 120");
   await page.keyboard.press("Enter");
-  await showing(page, "120");
+  // The command echo also contains "120". Only the prompt after the final output row starts a new line.
+  await promptAfter(page, "120");
   await page.keyboard.type("e");
   await settled(page, PROMPT + "e");
   await page.evaluate(() => window.__pe.hold());
