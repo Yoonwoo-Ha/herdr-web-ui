@@ -158,6 +158,8 @@ export class CoreAttachSession {
   readonly replayPrefix = CLEAR_JOINER_HISTORY;
   readonly exited: Promise<void>;
   private channel: Channel | null = null;
+  private checking: ReturnType<typeof Promise.withResolvers<boolean>> | null = null;
+  private waiting: ReturnType<typeof Promise.withResolvers<boolean>> | null = null;
   private closed = false;
   private paused = false;
   private owed = 0;
@@ -206,6 +208,9 @@ export class CoreAttachSession {
       ended = true;
       options.liveOutput?.close();
       this.closed = true;
+      this.checking?.resolve(false);
+      this.waiting?.resolve(false);
+      this.checking = this.waiting = null;
       for (const { admission } of this.typed.splice(0)) admission.leave();
       const tail = decoder.decode();
       if (tail) options.onData(tail);
@@ -277,6 +282,7 @@ export class CoreAttachSession {
       try {
         if (this.cols !== options.cols || this.rows !== options.rows) channel.resize(this.cols, this.rows);
         for (const { data, automatic, admission } of queued) handOverAs(admission, () => automatic ? channel.writeAutomatic(data) : channel.write(data));
+        void this.checkInput();
         this.settle();
         this.report();
         // the viewer's terminal answers through write(), as it answered `hc attach`
@@ -371,6 +377,27 @@ export class CoreAttachSession {
     if (admission === null) return false;
     this.typed.push({ data, automatic, admission });
     return true;
+  }
+
+  /** Share one receipt for a burst, and a separate one for input after the check began. Typing never waits for it. */
+  confirmInput(): Promise<boolean> {
+    if (this.closed || this.options.observer) return Promise.resolve(false);
+    if (!this.waiting) {
+      this.waiting = Promise.withResolvers<boolean>();
+      if (this.channel && !this.checking) queueMicrotask(() => { void this.checkInput(); });
+    }
+    return this.waiting.promise;
+  }
+
+  private async checkInput(): Promise<void> {
+    if (!this.channel || !this.waiting || this.checking || this.closed) return;
+    const batch = this.waiting;
+    this.checking = batch;
+    this.waiting = null;
+    const received = await this.channel.confirmInput?.();
+    batch.resolve(received === true && !this.closed);
+    this.checking = null;
+    if (this.waiting) void this.checkInput();
   }
 
   resize(cols: number, rows: number): void {

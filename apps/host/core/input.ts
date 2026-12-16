@@ -20,6 +20,13 @@ const INSERT_DEADLINE_MS = 45_000;
 
 type Frame<T extends ClientMessage["type"]> = Extract<ClientMessage, { type: T }>;
 type Receipt = (ok: boolean, code?: string) => void;
+const NO_RECEIPT: Receipt = () => {};
+
+function attachedReceipt(core: CoreAttachSession | null, receipt: Receipt, failed: () => void): void {
+  if (receipt === NO_RECEIPT) return;
+  if (!core) receipt(true);
+  else void core.confirmInput().then(ok => { if (ok) receipt(true); else failed(); });
+}
 
 export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight, poke, terminalAttach, terminalAttachKnown, captureLifetime, mayType, authorizeSocket }: {
   TYPED_SETTLE_MS: number;
@@ -49,14 +56,15 @@ export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight
 
   /**
    * The answer to an `input` or `keys` frame with an `id` (features "input-receipt", "keys-receipt"): ok once what it
-   * carried was written to the attach or handed to herdr, or refused with why. A connection that has ended is told
-   * nothing. Answers are matched by id, not ordered: a refusal made on arrival (observe mode, a full key batch, a pane not
-   * ready) can come ahead of the answer to an earlier frame still waiting its turn, for `input` as for `keys`.
+   * carried reached hc on the live attach, was written to the PTY host or was handed to herdr, or refused with why.
+   * A connection that has ended is told nothing. Answers are matched by id, not ordered: a refusal on arrival
+   * (observe mode, a full key batch, a pane not ready) can overtake an earlier frame still waiting its turn.
    */
   function receiptFor(client: Client, message: Frame<"input"> | Frame<"keys">): Receipt {
-    const id = Number.isSafeInteger(message.id) ? message.id : undefined;
+    const { id, pane_id } = message;
+    if (id === undefined || !Number.isSafeInteger(id)) return NO_RECEIPT;
     return (ok, code) => {
-      if (id !== undefined && clients.has(client)) send(client, { type: "input-result", id, pane_id: message.pane_id, ok, ...(code ? { code } : {}) });
+      if (clients.has(client)) send(client, { type: "input-result", id, pane_id, ok, ...(code ? { code } : {}) });
     };
   }
 
@@ -193,7 +201,8 @@ export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight
       // behind queued input, the program would read those answers as keystrokes. Tagged by a client, so
       // only what one answer looks like: a single CSI report, OSC reply or DCS string, nothing around it.
       const reply = !stop && message.automatic === true && REPLY_RE.test(message.text);
-      const coreAttach = message.automatic !== true && sighting.pty instanceof CoreAttachSession ? sighting.pty : null;
+      const session = sighting.pty instanceof CoreAttachSession ? sighting.pty : null;
+      const coreAttach = message.automatic === true ? null : session;
       const cursorKey = coreAttach !== null ? CURSOR_KEY.exec(message.text) : null;
       // the attach's cursor mode may be older than the program's while hc's stream is paused: the key goes as hc's named
       // key then, which hc encodes from its own screen, in its turn behind what was typed before it
@@ -235,7 +244,7 @@ export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight
             if (!allowed() || !sighting.write(text, message.automatic === true)) { inputFailed(); return; }
             typedIntoPty(message.pane_id, text);
             if (message.automatic !== true && !isMouseReport(text)) personTyped(message.pane_id);
-            receipt(true);
+            attachedReceipt(session, receipt, inputFailed);
             return;
           }
           const named = namedKey();
@@ -250,14 +259,14 @@ export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight
             if (!allowed() || !inputController.typeLiteral(own, message.pane_id, literalAttach, text)) { inputFailed(); return; }
             typedIntoPty(message.pane_id, text);
             personTyped(message.pane_id);
-            receipt(true);
+            attachedReceipt(session, receipt, inputFailed);
             return;
           }
           if (viaAttach) {
             if (!allowed() || !sighting.write(shaped, message.automatic === true)) { inputFailed(); return; }
             typedIntoPty(message.pane_id, text);
             if (cursorKey !== null || (windowsControl && message.automatic !== true && !isMouseReport(text))) personTyped(message.pane_id);
-            receipt(true);
+            attachedReceipt(session, receipt, inputFailed);
             return;
           }
           await inputController.sendText(own, message.pane_id, text, { guard: allowed });
@@ -269,7 +278,7 @@ export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight
         if (!sighting.write(message.text, message.automatic === true)) { inputFailed(); return; }
         typedIntoPty(message.pane_id, message.text);
         if (message.automatic !== true && !isMouseReport(message.text)) personTyped(message.pane_id);
-        receipt(true);
+        attachedReceipt(session, receipt, inputFailed);
       }
       return;
     },
@@ -307,10 +316,10 @@ export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight
           return;
         }
         waiting.keys.push(...message.keys);
-        waiting.receipts.push(receipt);
+        if (receipt !== NO_RECEIPT) waiting.receipts.push(receipt);
         return;
       }
-      const batch = { keys: [...message.keys], receipts: [receipt], client: client as unknown, origin: sighting.origin, pty: sighting.pty, claim: sighting.claim, roles, run: null as Promise<unknown> | null, sent: false };
+      const batch = { keys: [...message.keys], receipts: receipt === NO_RECEIPT ? [] : [receipt], client: client as unknown, origin: sighting.origin, pty: sighting.pty, claim: sighting.claim, roles, run: null as Promise<unknown> | null, sent: false };
       // On herdr-core the keys go as the person's own keystrokes through their attach, in the keyboard modes the
       // program set, behind their typing on the same stream: hc's `terminal.keys` would hold them until nobody has
       // typed for ~3 s (#6311). null: modes that may be stale, or a key left to herdr's RPC as before
@@ -358,7 +367,7 @@ export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight
           }
           typedIntoPty(message.pane_id, bytes);
           personTyped(message.pane_id);
-          settle(true);
+          if (batch.receipts.length) attachedReceipt(coreAttach, settle, failed);
           poke(message.pane_id);
           return;
         }

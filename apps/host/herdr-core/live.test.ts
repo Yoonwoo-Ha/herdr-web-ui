@@ -186,6 +186,43 @@ describe.skipIf(!bin)("hc client against a real hc", () => {
     await hc.call("terminal.rm", { terminal: record.address });
   }, TEST_MS);
 
+  it.skipIf(process.platform !== "linux")("confirms a pre-open write, then refuses input still in a stopped hc connect when it dies", async () => {
+    const { address } = await hc.call("terminal.run", { argv: ["cat"] });
+    const child = Bun.spawn([bin!, "connect"], { env: env!, stdin: "pipe", stdout: "pipe", stderr: "ignore" });
+    const line = new HcConnection(() => ({
+      readable: child.stdout, exited: child.exited, kill: () => child.kill("SIGKILL"),
+      write(bytes) { void child.stdin.write(bytes); void child.stdin.flush(); },
+    }));
+    let screen = "";
+    const session = new CoreAttachSession({
+      hc: line, terminal: address, cols: 80, rows: 24, onPaintEnd() {}, onExit() {},
+      onData: data => { screen += data; wake(); },
+    });
+    try {
+      expect(session.write("before-open\r")).toBe(true);
+      expect(await session.confirmInput()).toBe(true);
+      await until("first input", () => screen.includes("before-open"));
+      child.kill("SIGSTOP");
+      const deadline = Date.now() + WAIT_MS;
+      while (!/^State:\s+T/m.test(readFileSync(`/proc/${child.pid}/status`, "utf8"))) {
+        if (Date.now() >= deadline) throw new Error("hc connect did not stop");
+        await Bun.sleep(5);
+      }
+      expect(session.write("not-forwarded\r")).toBe(true);
+      const receipt = session.confirmInput();
+      await child.stdin.flush();
+      child.kill("SIGKILL");
+      await child.exited;
+      expect(await receipt).toBe(false);
+      expect((await hc.call("terminal.read", { terminal: address })).text).not.toContain("not-forwarded");
+    } finally {
+      line.close();
+      await child.exited;
+      await hc.call("terminal.kill", { terminal: address });
+      await hc.call("terminal.rm", { terminal: address });
+    }
+  }, TEST_MS);
+
   it("streams a terminal through CoreAttachSession: typing, a resize, and the program's exit code", async () => {
     const record = await hc.call("terminal.run", { argv: ["bash", "-c", "stty -echo; IFS= read -r line; echo \"got:$line\"; exit 7"] });
     let sizes = "";
@@ -473,6 +510,17 @@ describe.skipIf(!bin)("another machine of a real hc's core", () => {
     const listed = JSON.parse(await run(envs[1]!, ["ls", "--json"])) as { terminals: { address: string }[] };
     expect(listed.terminals.map((terminal) => terminal.address)).toContain(paneId);
     expect((await sessionSnapshot(socket)).workspaces.map((workspace) => workspace.label)).toEqual(["on lab"]);
+    const attached = new CoreAttachSession({
+      hc: hc!, terminal: paneId, cols: 80, rows: 24, onData() {}, onPaintEnd() {}, onExit() {},
+    });
+    try {
+      expect(attached.write("echo via-$((20+3))\r")).toBe(true);
+      expect(await attached.confirmInput()).toBe(true);
+      await until("attached input", async () => {
+        const read = await paneRead({ paneId, source: "recent", format: "text", lines: 50 }, socket);
+        return read.text.includes("via-23") ? read.text : null;
+      });
+    } finally { attached.kill(); await attached.exited; }
     await paneSendText(paneId, "echo lab-$((40+2))\r", socket);
     const text = await until("echo", async () => {
       const read = await paneRead({ paneId, source: "recent", format: "text", lines: 50 }, socket);

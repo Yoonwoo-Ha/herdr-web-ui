@@ -167,3 +167,28 @@ it("makeFrameReader handles reentrant feeds in order and isolates Buffer payload
   bufFrame.fill(0);
   expect(new TextDecoder().decode(captured!)).toBe("HELLO");
 });
+
+it("never confirms a closed channel's typing through a new channel on the same terminal", async () => {
+  const core = new FakeHcCore();
+  const terminal = core.spawn({ argv: ["cat"] }).address;
+  const hc = new HcConnection(() => core.transport());
+  const attach = (onClose = () => {}) => hc.open("terminal.attach", { terminal, cols: 80, rows: 24 }, { onData() {}, onClose });
+  try {
+    const first = (await attach()).channel;
+    first.write("one");
+    const pending = first.confirmInput?.();
+    await first.close();
+    expect(await pending).toBe(false);
+    const closed = Promise.withResolvers<void>();
+    const second = (await attach(closed.resolve)).channel;
+    second.write("two");
+    expect(await second.confirmInput?.()).toBe(true);
+    expect(await first.confirmInput?.()).toBe(false);
+    core.restart();
+    await closed.promise;
+    const third = (await attach()).channel;
+    third.write("three");
+    expect(await third.confirmInput?.()).toBe(true);
+    expect(await second.confirmInput?.()).toBe(false);
+  } finally { hc.close(); }
+});

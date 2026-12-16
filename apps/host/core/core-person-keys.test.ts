@@ -1,5 +1,6 @@
 import { afterEach, expect, it, mock, spyOn } from "bun:test";
 import * as client from "../herdr/client.ts";
+import type { ServerMessage } from "../../../packages/protocol/protocol.ts";
 import { type Client, connectionData } from "./connections.ts";
 import { createInputLane } from "./input.ts";
 import { KEY_SETTLE_MS, TYPED_SETTLE_MS } from "../index.ts";
@@ -39,8 +40,15 @@ async function attachedLane() {
   let heard = "";
   let heardWait: { want: string; done: () => void } | null = null;
   const painted = Promise.withResolvers<void>();
+  const pipe = core.transport();
+  const waiting: Uint8Array[] = [];
+  let blocked = false;
+  const hc = new HcConnection(() => ({
+    ...pipe,
+    write(bytes) { if (blocked) waiting.push(bytes); else pipe.write(bytes); },
+  }));
   const session = new CoreAttachSession({
-    hc: new HcConnection(() => core.transport()), terminal, cols: 80, rows: 24,
+    hc, terminal, cols: 80, rows: 24,
     onData: (data) => { heard += data; if (heardWait && heard.includes(heardWait.want)) heardWait.done(); },
     onPaintEnd: () => painted.resolve(), onExit: () => {},
   });
@@ -49,7 +57,15 @@ async function attachedLane() {
   spyOn(Bun, "sleep").mockImplementation(async (ms) => { record(`settle ${Number(ms) > 0 ? "wait" : "none"}`); });
   spyOn(client, "paneSendKeys").mockImplementation(async (_pane, keys) => { record(`herdr keys ${keys.join(",")}`); });
   spyOn(client, "paneSendText").mockImplementation(async (_pane, text) => { record(`herdr text ${JSON.stringify(text)}`); });
-  const socket: Client = { data: connectionData({ deviceId: undefined, readOnly: false }), readyState: WebSocket.OPEN, send: () => 1, getBufferedAmount: () => 0, close: () => {} };
+  const receipts: [number, boolean][] = [];
+  const socket: Client = {
+    data: connectionData({ deviceId: undefined, readOnly: false }), readyState: WebSocket.OPEN, getBufferedAmount: () => 0, close: () => {},
+    send(raw: string) {
+      const frame = JSON.parse(raw) as ServerMessage;
+      if (frame.type === "input-result") { receipts.push([frame.id, frame.ok]); record(`receipt ${frame.id}`); }
+      return 1;
+    },
+  };
   const facts = { attached: true, origin: true, sameAttachment: true, samePty: true, sameClaim: true, claimed: true, member: true, ready: true, held: false, currentHeld: false, mirror: false, cols: 80 };
   const sighting = { origin: "attach", pty: session, claim: "claim", facts: () => facts, write: (data: string, automatic?: boolean) => session.write(data, automatic) };
   const { inputFrames, serialize } = createInputLane({
@@ -57,15 +73,20 @@ async function attachedLane() {
     terminalAttach: async () => false, terminalAttachKnown: () => true, captureLifetime: () => () => true, mayType: () => true, authorizeSocket: () => {},
   });
   return {
-    session, events, serialize,
+    session, events, serialize, receipts,
+    block() { blocked = true; },
+    release() { for (const bytes of waiting.splice(0)) pipe.write(bytes); },
+    lose: () => pipe.kill(),
+    finish: () => program.exit(0),
+    checks: () => core.calls().filter(call => call.method === "terminal.get").length,
     received: () => received,
     /** the input frames this attach's viewer sent hc, as `KIND@channel "bytes"` */
     frames: () => core.log.flatMap((entry) => entry.what === "frame" && entry.from === "viewer" && entry.viewer === viewer.viewer
       && (entry.kind === FRAME_DATA || entry.kind === FRAME_AUTOMATIC_INPUT)
       ? [`${entry.kind === FRAME_DATA ? "DATA" : "AUTOMATIC"}@${entry.channel === viewer.channel ? "person" : entry.channel} ${JSON.stringify(Buffer.from(entry.payload).toString("latin1"))}`] : []),
-    type: (text: string) => inputFrames.input(socket, { type: "input", pane_id: "w:p1", text }),
+    type: (text: string, id?: number) => inputFrames.input(socket, { type: "input", pane_id: "w:p1", text, ...(id !== undefined && { id }) }),
     reply: (text: string) => inputFrames.input(socket, { type: "input", pane_id: "w:p1", text, automatic: true }),
-    keys: (keys: string[]) => inputFrames.keys(socket, { type: "keys", pane_id: "w:p1", keys }),
+    keys: (keys: string[], id?: number) => inputFrames.keys(socket, { type: "keys", pane_id: "w:p1", keys, ...(id !== undefined && { id }) }),
     /** an event `match` takes has happened */
     happened: (match: (event: string) => boolean) => {
       const { promise, resolve } = Promise.withResolvers<void>();
@@ -219,4 +240,56 @@ it("leaves a key Ovis cannot type in the program's modes to hc, after the settle
   expect(lane.events).toEqual([`program "abc"`, "settle wait", "herdr keys ctrl+c"]);
   expect(lane.frames()).toEqual([`DATA@person "abc"`]);
   lane.session.kill();
+});
+
+it("does not confirm input or named keys when hc connect exits with their bytes still in its pipe", async () => {
+  const lane = await attachedLane();
+  lane.block();
+  lane.type("a", 1);
+  await lane.keys(["up"], 2);
+  lane.lose();
+  await lane.session.exited;
+  expect(lane.received()).toBe("");
+  await lane.happened(event => event === "receipt 2");
+  expect(lane.receipts).toEqual([[1, false], [2, false]]);
+});
+
+it("confirms only the bytes hc has taken, without holding subsequent typing for the receipt", async () => {
+  const lane = await attachedLane();
+  lane.block();
+  lane.type("a", 1);
+  lane.type("b", 2);
+  await lane.serialize("w:p1", () => {});
+  expect(lane.receipts).toEqual([]);
+  lane.release();
+  await lane.happened(event => event === "receipt 2");
+  expect(lane.receipts).toEqual([[1, true], [2, true]]);
+  expect(lane.received()).toBe("ab");
+  expect(lane.checks()).toBe(1);
+  await lane.keys(["left"], 3);
+  lane.type("z", 4);
+  await lane.serialize("w:p1", () => {});
+  expect(lane.receipts).toHaveLength(2);
+  lane.release();
+  expect(lane.received()).toBe("ab\x1b[Dz");
+  await lane.happened(event => event === "receipt 3");
+  expect(lane.receipts).toHaveLength(3);
+  lane.release();
+  await lane.happened(event => event === "receipt 4");
+  expect(lane.receipts).toEqual([[1, true], [2, true], [3, true], [4, true]]);
+  lane.lose();
+  await lane.session.exited;
+});
+
+it("does not take an answer on a closed attach as proof of a key", async () => {
+  const lane = await attachedLane();
+  lane.block();
+  lane.type("x", 1);
+  await lane.serialize("w:p1", () => {});
+  lane.finish();
+  await lane.session.exited;
+  lane.release();
+  await lane.happened(event => event === "receipt 1");
+  expect(lane.receipts).toEqual([[1, false]]);
+  lane.lose();
 });

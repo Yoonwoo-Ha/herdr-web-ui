@@ -18,6 +18,7 @@ afterEach(() => mock.restore());
  */
 const heldKeysAttach = (cursorModeCurrent = true, typed: string[] = []): CoreAttachSession => Object.create(CoreAttachSession.prototype, {
   encodeKeys: { value: () => null },
+  confirmInput: { value: async () => true },
   cursorModeCurrent: { value: cursorModeCurrent },
   typeLiterally: { value: (bytes: string) => { typed.push(`pty ${bytes}`); return true; } },
 }) as CoreAttachSession;

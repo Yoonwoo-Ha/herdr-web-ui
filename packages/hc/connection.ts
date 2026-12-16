@@ -209,6 +209,8 @@ export interface Channel {
    */
   readonly automaticInput: boolean;
   write: (payload: Uint8Array | string) => void;
+  /** On a terminal attach, whether hc read through the preceding input on this channel's original line. */
+  confirmInput?: () => Promise<boolean>;
   /** Bytes no person typed (FRAME_AUTOMATIC_INPUT): FRAME_AUTOMATIC_INPUT where confirmed, else plain DATA as before. */
   writeAutomatic: (payload: Uint8Array | string) => void;
   /** the viewer's grid; hc takes it as the terminal's size, this being the last active viewer */
@@ -309,11 +311,14 @@ export class HcConnection {
 
   async open<M extends HcStreamMethod>(method: M, params: HcMethods[M]["params"], handlers: ChannelHandlers, timeoutMs = this.timeoutMs, beforeWrite?: () => void): Promise<{ result: HcMethods[M]["result"]; channel: Channel }> {
     const line = this.current();
+    const target = "terminal" in params ? params.terminal : null;
     const result = await this.request<HcMethods[M]["result"]>(method, { ...params }, timeoutMs, handlers, line, undefined, beforeWrite);
     // framed mode always answers with a channel (only plain mode's subscribe has none)
     const id = result.channel as number;
     // a stream hc already ended (its CLOSE took the entry away, also one that came with this answer) is not live
-    const live = () => !line.dead && line.channels.has(id) && line.channels.get(id)!.closing === undefined;
+    const opened = line.channels.get(id);
+    const live = () => !line.dead && opened !== undefined && line.channels.get(id) === opened && opened.closing === undefined;
+    const attached = "terminal" in result ? result.terminal : null;
     const features = (await line.hello).features;
     const automaticInput = features.includes(AUTOMATIC_INPUT_FEATURE) && (result as { automatic_input?: unknown }).automatic_input === true;
     return {
@@ -321,6 +326,16 @@ export class HcConnection {
       channel: {
         id,
         automaticInput,
+        // hc 0.1.17/18/23 read_frames calls viewer_input synchronously before reading the next RPC.
+        // Its answer fences DATA at hc, not at the program. Never ask a reconnected line for this proof.
+        confirmInput: async () => {
+          if (!target || !attached || !live()) return false;
+          try {
+            const seen = await this.request<HcMethods["terminal.get"]["result"]>("terminal.get", { terminal: target }, timeoutMs, undefined, line);
+            return live() && seen.state === "live" && seen.address === attached.address && seen.created_ms === attached.created_ms
+              && seen.pid === attached.pid && seen.identity === attached.identity;
+          } catch { return false; }
+        },
         write: (payload) => {
           if (live()) line.transport.write(encodeFrame(id, FRAME_DATA, payload));
         },
