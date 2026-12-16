@@ -21,20 +21,28 @@ autocorrect, autocapitalize and spell-check and set `autocomplete="off"`, which 
 keyboard for no suggestion strip; a keyboard may ignore the request. The chat composer keeps its
 suggestions.
 
-Chat Send during work asks a `pending-input` bridge to retain an identified message until the
-current response ends. The bridge checks its original connection, attachment, agent and visible
-prompt before input and Enter, and each automatic next message waits for evidence that the
-preceding turn started and finished. It never sends native Tab and then resends that text. A page
-left for another address ends its connection at `pagehide`, also when the browser keeps it for
-Back, and its queue is lost like any closed connection's. Connection loss, actual pane detachment
-and observe mode pause the pending list; reconnect or reload cannot rearm it. Losing a pane lease
-permanently cancels its in-flight send. A queue request that finds no agent in front of the pane is
-refused and nothing is typed there. The checks read the pane's live screen, not a viewport scrolled
-into its history, and leave a model list alone, since Enter there saves a default. An uncertain
-delivery never retries automatically. Secret input stays outside this path. Send now delivers
-through the same paste-and-Enter path, except to a working Codex that Ovis started on its own
-server: a plain message (no command, mention, `$skill` or path) goes as that server's `turn/steer`,
-and is typed only when no steer went (`apps/host/core/pending.ts`).
+During a turn, Chat sends eligible follow-ups to the agent's native queue when available.
+Otherwise, Ovis keeps the follow-up in its own queue and waits for the current turn to end.
+A message on manual hold waits for **Send now**.
+Before pasting or pressing Enter, the host checks access, the target agent, and the live prompt.
+If OpenCode no longer confirms the original session, the host holds the queued message.
+A session that OpenCode last reported can supply Chat history, but it cannot authorize delivery.
+Use **Terminal** to check which conversation is open.
+For ordinary queue and hold requests from older clients or the SDK, the host checks which
+OpenCode session is visible when the request arrives. It keeps that session as the target.
+A native queue request or a saved copy must supply its original target.
+
+An automatic follow-up that Ovis already accepted can still go through after the browser disconnects
+or the phone locks. The host must be able to monitor access and verify the original target.
+Explicitly detaching the pane or switching to observe mode stops pending sends.
+Reconnecting does not release a held message or retry an uncertain delivery.
+A first message for a new pane still depends on the page that launched it.
+Secret input stays outside this path.
+
+**Send now** usually pastes the message and presses Enter. For a working Codex on a server Ovis
+started, a plain message without a command, mention, `$skill`, or path can go through
+`turn/steer`. Ovis types it only if no steer went through (see
+[`pending.ts`](../apps/host/core/pending.ts)).
 
 Direct input arriving before readiness or during a disconnect is held for explicit Send/Discard.
 The promise is scoped to what the app knows: keys typed while it knows the link is down are never

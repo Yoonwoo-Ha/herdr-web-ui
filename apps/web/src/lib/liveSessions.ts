@@ -12,7 +12,12 @@ export function claudeTarget(pane: ObservedPane, lifetime?: string): string | nu
   return pane.agent_session?.source === OVIS_CLAUDE_SOURCE ? sessionBinding(pane, lifetime) : null;
 }
 
+export function openCodeTarget(pane: ObservedPane, lifetime?: string): string | null {
+  return pane.agent_session?.source === "herdr:opencode" ? sessionBinding(pane, lifetime) : null;
+}
+
 interface Scope {
+  openCode: string | null;
   claude: string | null;
   codex: string | null;
   codexThread: string | undefined;
@@ -60,6 +65,7 @@ export function observePaneSessions(machines: readonly Roster[], readAfter?: num
         session,
         codex,
         claude: claudeTarget(pane, snapshot.herdr_lifetime),
+        openCode: openCodeTarget(pane, snapshot.herdr_lifetime),
         codexThread: codex === null ? undefined : pane.agent_session?.value,
         commands: `${session}\u0000${pane.foreground_cwd ?? pane.cwd ?? ""}`,
         named: Boolean(pane.agent_session?.value),
@@ -75,7 +81,7 @@ export function currentCodexTarget(paneId: string, machineId: string): string | 
 
 export function currentComposerTarget(paneId: string, machineId: string): string | null {
   const scope = scopes.get(machineId)?.get(paneId);
-  return scope?.claude ?? scope?.codex ?? null;
+  return scope?.claude ?? scope?.codex ?? scope?.openCode ?? null;
 }
 
 export function currentCodexThread(paneId: string, machineId: string): string | undefined {

@@ -2,6 +2,7 @@ import type { TranscriptMessage } from "../lib/transcript.ts";
 import type { CommandOutcome, ConversationResponse, ConversationTurn } from "../../../../packages/protocol/protocol.ts";
 
 export interface ChatState {
+  openCodeSession?: string | null;
   activity?: ConversationResponse["activity"];
   source: "conversation" | "scrollback";
   conversationSource?: ConversationResponse["source"];
@@ -64,6 +65,7 @@ export function sameChatState(a: ChatState | null, b: ChatState): { state: ChatS
     ? shareUnchangedTurns(a.turns, b.turns)
     : { turns: b.turns, same: sameJson(a.turns, b.turns) };
   const same = sharedTurns.same
+    && a.openCodeSession === b.openCodeSession
     && a.source === b.source
     && a.conversationSource === b.conversationSource
     && a.scrollback === b.scrollback
@@ -101,6 +103,7 @@ export function onlyAssistantTailChanged(previous: readonly ChatRow[], rows: rea
   return true;
 }
 
-export function conversationState(conversation: ConversationResponse): ChatState {
-  return { source: "conversation", conversationSource: conversation.source, turns: conversation.turns, messages: [], truncated: false, activity: conversation.activity };
+export function conversationState(conversation: ConversationResponse, agentSession: string | null): ChatState {
+  return { ...(conversation.source === "opencode-transcript" ? { openCodeSession: agentSession } : {}),
+    source: "conversation", conversationSource: conversation.source, turns: conversation.turns, messages: [], truncated: false, activity: conversation.activity };
 }

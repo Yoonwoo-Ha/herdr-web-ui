@@ -21,6 +21,7 @@ import * as wsSubmit from "./wsSubmit.ts";
 export { backoffDelay, type CarrierNotice, type ConnectionState } from "./connectionState.ts";
 
 export interface SubmitSelection {
+  openCode?: boolean;
   expectedTarget: string | undefined;
   current: () => boolean;
 }

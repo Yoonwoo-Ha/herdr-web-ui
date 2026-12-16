@@ -7,7 +7,8 @@ import { join } from "node:path";
 import { createServer } from "../../index.ts";
 import { forgetTranscriptState } from "../../panes/transcript-state.ts";
 import { herdrRpc, paneRead, sessionSnapshot, workspaceClose, workspaceCreate } from "../../herdr/client.ts";
-import type { CommandOutcome, ConversationPart, ConversationResponse, SlashCommand } from "../../../../packages/protocol/protocol.ts";
+import { sessionBinding } from "../../../../packages/protocol/live-session.ts";
+import type { CommandOutcome, ConversationPart, ConversationResponse, SessionSnapshot, SlashCommand } from "../../../../packages/protocol/protocol.ts";
 import { CATALOG_SOURCE_BUDGET_MS, mergeCatalogSources } from "../common/catalog-sources.ts";
 import { paneContext } from "../common/pane-context.ts";
 import { closeOpenCodeNative, openCodeNativeState } from "../../panes/opencode-native.ts";
@@ -514,7 +515,7 @@ process.stdin.on("data", (chunk) => {
       }
     } finally { ws.close(); }
   });
-  it("queues @effect while the pane works, and types it through the autocomplete once when the pane is ready", async () => {
+  it.each([false, true])("queues @effect while the pane works, and types it through the autocomplete once when the pane is ready (client target: %p)", async bound => {
     const ws = new WebSocket(`ws://127.0.0.1:${server.port}/ws`);
     const frames: Record<string, unknown>[] = [];
     const waiters = new Set<() => void>();
@@ -537,7 +538,12 @@ process.stdin.on("data", (chunk) => {
       }
       await browserCatalog();
       const completed = typedSince(before);
-      ws.send(JSON.stringify({ type: "submit", id: 2, pane_id: nativePane, text: "@effect apply it", payload: "@effect apply it", delivery: "queue" }));
+      const { snapshot } = await (await fetch(url("/api/session/passive", {}, nativePane))).json() as { snapshot: SessionSnapshot };
+      const pane = snapshot.panes.find(item => item.pane_id === nativePane);
+      const target = pane && sessionBinding(pane, snapshot.herdr_lifetime);
+      expect(target).toBeTruthy();
+      ws.send(JSON.stringify({ type: "submit", id: 2, pane_id: nativePane, text: "@effect apply it", payload: "@effect apply it", delivery: "queue",
+        ...(bound ? { pending_target: target } : {}) }));
       expect(await frame((message) => message.type === "submit-result" && message.id === 2)).toMatchObject({ ok: true, pending: { state: "queued" } });
       expect(typed().length).toBe(before);
       await herdrRpc("pane.report_agent", { pane_id: nativePane, source: "herdr:opencode", agent: "opencode", agent_session_id: NATIVE_SESSION, state: "idle" });

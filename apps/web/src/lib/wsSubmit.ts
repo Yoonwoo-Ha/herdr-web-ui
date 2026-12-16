@@ -38,7 +38,7 @@ export function submit(conn: SocketState, ports: SocketPorts, paneId: string, te
     const options = {
       delivery: delivery === "immediate" ? undefined : delivery, queueAgent,
       payload, typed, clearDraft, sendAnyway, resendId, generation, commandKey,
-      agentOnly: agentOnly || queueAgent !== undefined || selection?.expectedTarget !== undefined,
+      agentOnly: agentOnly || queueAgent !== undefined || (selection?.expectedTarget !== undefined && !selection.openCode),
       expectedTarget: delivery === "immediate" && resendId === undefined ? selection?.expectedTarget : undefined,
       pendingTarget: delivery !== "immediate" || resendId !== undefined ? selection?.expectedTarget : undefined,
     };

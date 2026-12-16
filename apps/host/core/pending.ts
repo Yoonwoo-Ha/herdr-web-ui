@@ -20,6 +20,7 @@ import { agySelection } from "../panes/agy-selection.ts";
 import { agyVisit } from "../agents/agy/agy-store.ts";
 import { AGENT_PICKER_MESSAGE, CLAUDE_DIALOG_POLL_MS, CLAUDE_DIALOG_WAIT_MS, claudeDialogClosed, type createSubmitText, maskedPrompt, modelSwitchText, OMP_REPORT_POLL_MS, OMP_STARTUP_MS, ompStartingUntil, pendingFault, pendingIdentity, pendingText } from "./composer.ts";
 import { type Client, connectionOf, send } from "./connections.ts";
+import { sessionBinding } from "../../../packages/protocol/live-session.ts";
 import { queuePane } from "./native-queue.ts";
 import { ATTACH_HELD_MESSAGE } from "./terminal-process.ts";
 import type { AttachmentView, TerminalSighting } from "./terminals.ts";
@@ -741,22 +742,18 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
       && live.started !== null
       && (pinned.processBirth == null || sameProcessBirth(pinned.processBirth, live.started));
   }
-  /**
-   * The process a check passed for is still in front, read once more after the awaits that followed it and just
-   * before a write: herdr cannot compare and send in one step, so this keeps the window to the write's own call.
-   */
+  /** Check the foreground again after the awaits. Herdr cannot compare and send in the same call. */
   async function stillInFront(paneId: string, current: number | null | undefined, pinned: PendingIdentity | null = null, agentOnly = false, pane?: HerdrPane): Promise<void> {
     const pid = pinned?.processPid ?? current;
     let livePane: HerdrPane | undefined = pane;
-    const needsMatch = !!pinned?.requireProgram;
+    const openCodeTarget = pinned?.agent === "opencode" ? pinned.pendingTarget : undefined;
+    const needsMatch = !!pinned?.requireProgram || openCodeTarget !== undefined;
     const inFront = async (): Promise<NonNullable<ProcessInfo["foreground_processes"]>> => {
       if (agentOnly || needsMatch) {
-        // a message for an agent alone (#511): by this last read too, the PID it was checked against runs the agent's
-        // own program, by the identity check its send started with (currentIdentity's `recognized`). Anything else
-        // there, a shell, another program or one not known, is no agent
+        // A foreground PID can now run a shell or another program (#511). OpenCode can switch sessions at the same PID.
         const now = await currentIdentity(paneId, pid ?? null);
         livePane = now.pane;
-        if (needsMatch && (pid == null || now.identity.processPid !== pid || !now.recognized
+        if (pinned && needsMatch && (pid == null || now.identity.processPid !== pid || !now.recognized
           || !samePendingIdentity(pinned, now.identity) || (pinned.session !== null && now.identity.session === null))) {
           throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
         }
@@ -803,11 +800,12 @@ export function createPendingDelivery({ options, clients, devices, attachments, 
       if (!(await ownsPinned(foreground))) throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
     }
     await sameStart(pinned);
+    if (openCodeTarget !== undefined) {
+      const shown = await paneGet(paneId);
+      if (sessionBinding(shown, options.currentLifetime?.()) !== openCodeTarget) throw new HerdrError(TARGET_CHANGED.code, TARGET_CHANGED.message);
+    }
   }
-  /**
-   * The bound process by its start: one that ended and left its PID to another, or whose known start cannot be read any
-   * more, is not the one checked (samePendingIdentity). Read from /proc or sysctl, no herdr call.
-   */
+  /** Refuse a reused PID or a previously known start time that can no longer be read. */
   async function sameStart(pinned: PendingIdentity | null): Promise<void> {
     if (pinned?.processPid == null || pinned.processBirth == null) return;
     const birth = await processStartedAtAsync(pinned.processPid);

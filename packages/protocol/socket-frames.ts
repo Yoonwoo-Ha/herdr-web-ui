@@ -162,10 +162,11 @@ export type ClientMessage =
    * `expected_target` (feature "session-target"): the selected live session, checked again after the
    * pane's input lane and typing lease admit an immediate agent-only send. A draft retry with the
    * same command_key must carry the same target.
-   * `pending_target` (feature "pending-target") binds a queued or held agent-only message and its saved resend to the
+   * `pending_target` (feature "pending-target") binds a queued or held message and its saved resend to the
    * conversation selected when the user pressed Send. The queue checks it before acceptance and delivery.
+   * Only OpenCode accepts a target without `agent_only`, so an ordinary message can use skill autocomplete.
    * `queue_agent` requests native delivery of an agent-only follow-up. The host verifies the named
-   * foreground agent and chooses its queue keys. Claude and session-bound Codex also require `pending_target`.
+   * foreground agent and chooses its queue keys. Claude, OpenCode and session-bound Codex require `pending_target`.
    * Older hosts ignore the hint and keep the message in the ordinary Ovis queue.
    * `command_key`: UUID of a draft send, kept across manual retries until edited or acknowledged.
    * The WebSocket upgrade's optional `receipt_resume_id` identifies the browser even before attach.

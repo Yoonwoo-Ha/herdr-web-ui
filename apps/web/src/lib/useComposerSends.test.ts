@@ -629,7 +629,7 @@ it.each([
   ["omp with a stale idle report", { agent: "omp", agentStatus: "idle" }, { queueAgent: "omp" }],
   ["Hermes with a stale idle report", { agent: "hermes", agentStatus: "idle" }, { queueAgent: "hermes" }],
   ["unsupported", { agent: "omo" }, "queue"],
-  ...(["agy", "grok", "pi", "omp", "copilot", "opencode", "hermes", "gemini"] as const).map(agent => [agent, { agent }, { queueAgent: agent }] as const),
+  ...(["agy", "grok", "pi", "omp", "copilot", "hermes", "gemini"] as const).map(agent => [agent, { agent }, { queueAgent: agent }] as const),
 ] as const)("requests native queueing by default only on a plain send to an eligible working agent (%s)", async (_name, extra, expected) => {
   const deliveries: SubmitDelivery[] = [];
   const actions = sends(`native-queue-${_name}`, { ok: true }, [], {
@@ -638,6 +638,37 @@ it.each([
   });
   expect(await actions.composerSend("follow up")).toBe(true);
   expect(deliveries).toEqual([expected]);
+});
+
+it("binds OpenCode follow-ups to the session shown when Send was pressed", async () => {
+  const pane = "opencode-target";
+  const observe = (value: string) => {
+    const item = { pane_id: pane, terminal_id: "term", agent: "opencode", agent_session: { agent: "opencode", kind: "id", source: "herdr:opencode", value } };
+    observePaneSessions([{ id: "local", snapshot: { herdr_lifetime: "runtime", panes: [item] } }]);
+    return sessionBinding(item, "runtime");
+  };
+  const target = observe("ses_A");
+  if (!target) throw new Error("Missing target for the current OpenCode session");
+  const calls: [SubmitDelivery, string | undefined][] = [];
+  const make = (openCodeTarget: string | null) => sends(pane, { ok: true }, [], {
+    agent: "opencode", agentStatus: "working", openCodeTarget, settings: { autoSendQueued: true },
+    submitComposerMessage: (_text, delivery, _clear, _anyway, _id, _generation, _agentOnly, _hold, _command, selection) => {
+      expect(selection?.openCode).toBe(true);
+      calls.push([delivery, selection?.expectedTarget]);
+      return Promise.resolve({ ok: true });
+    },
+  });
+  try {
+    const working = make(target);
+    await working.composerSend("next");
+    await working.composerSend("@effect apply it");
+    await working.composerSend("hold", undefined, false, false, false, true);
+    observe("ses_B");
+    await working.composerSend("stale");
+    observePaneSessions([{ id: "local", snapshot: { panes: [] } }]);
+    expect(await make(null).composerSend("unverified")).toContain("terminal");
+    expect(calls).toEqual([[{ queueAgent: "opencode" }, target], ["queue", target], ["hold", target]]);
+  } finally { observePaneSessions([{ id: "local", snapshot: { panes: [] } }]); }
 });
 
 it("keeps holds, Send now and commands out of Claude's native queue", async () => {

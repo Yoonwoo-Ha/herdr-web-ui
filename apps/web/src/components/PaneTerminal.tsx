@@ -113,6 +113,7 @@ export interface PaneTerminalProps {
   agentSession?: string | null;
   codexTarget?: string | null;
   claudeTarget?: string | null;
+  openCodeTarget?: string | null;
   /** the session is only the one last seen on the pane's screen (packages/protocol/opencode-session.ts) */
   agentSessionLastSeen?: boolean;
   backgroundTasks?: number;
@@ -188,6 +189,7 @@ export function PaneTerminal({
   agentSession = null,
   codexTarget = null,
   claudeTarget = null,
+  openCodeTarget = null,
   agentSessionLastSeen = false,
   backgroundTasks = 0,
   plan = null,
@@ -812,7 +814,7 @@ export function PaneTerminal({
   const noteSent = useCallback((pane: string, text: string) => {
     if (autoTabNamesRef.current) learnFromSend(machineIdRef.current, pane, agentRef.current, text);
   }, []);
-  const { composerSend, actOnPending, waitingAnswer } = useComposerSends({ agent, agentStatus, codexTarget, claudeTarget, answerPanePrompt, answering, answerPending, draftHeldForRef, dropSecondEscape, ended, heldByOpenQueue, heldRef, inputAtRest, observeRef, paneId, paneRef, pendingAnswer, pendingScopeRef, queueOwner, queueStore, machineId, secretRef, setPendingAnswer, setPromptRefresh, settings, noteSent, socketRef, stillOpenNote, stillOpenNotedRef, stillOpenRef, submitComposerMessage, submitRetention, t, chatNavigation, setChatLocalSend, sessionRef });
+  const { composerSend, actOnPending, waitingAnswer } = useComposerSends({ agent, agentStatus, codexTarget, claudeTarget, openCodeTarget, answerPanePrompt, answering, answerPending, draftHeldForRef, dropSecondEscape, ended, heldByOpenQueue, heldRef, inputAtRest, observeRef, paneId, paneRef, pendingAnswer, pendingScopeRef, queueOwner, queueStore, machineId, secretRef, setPendingAnswer, setPromptRefresh, settings, noteSent, socketRef, stillOpenNote, stillOpenNotedRef, stillOpenRef, submitComposerMessage, submitRetention, t, chatNavigation, setChatLocalSend, sessionRef });
 
   // Capture the owner's pane for the entire upload batch, even across a pane switch.
   const uploadImage = useCallback(async (file: Blob) => {

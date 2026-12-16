@@ -9,7 +9,7 @@ import { ChatView } from "./ChatView.tsx";
 
 const descriptors = new Map<string, PropertyDescriptor | undefined>();
 let page: Page;
-let answer: ConversationResponse;
+let answer: ConversationResponse | Promise<ConversationResponse>;
 let fetchSpy: ReturnType<typeof spyOn<typeof globalThis, "fetch">>;
 
 beforeEach(() => {
@@ -34,7 +34,7 @@ beforeEach(() => {
     Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
   }
   fetchSpy = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: RequestInfo | URL) =>
-    String(input).includes("pane/conversation?") ? Response.json(answer) : Response.json({ commands: [], prompt: null }), { preconnect: globalThis.fetch.preconnect }));
+    (typeof input === "string" ? input : input instanceof URL ? input.href : input.url).includes("pane/conversation?") ? Response.json(await answer) : Response.json({ commands: [], prompt: null }), { preconnect: globalThis.fetch.preconnect }));
 });
 
 async function within(signal: Promise<void>, ms: number, what: string): Promise<void> {
@@ -110,6 +110,21 @@ test("Chat keeps the last-seen warning visible when OpenCode is working or askin
     expect(page.container.querySelector(".chat-last-seen")?.textContent ?? "").toContain("OpenCode may show another one now.");
   }
   await render({ agentSessionLastSeen: false });
+  expect(page.container.querySelector(".chat-last-seen")).toBeNull();
+});
+
+test("the last OpenCode session stays labelled until the newly selected conversation arrives", async () => {
+  answer = { source: "opencode-transcript", history_id: "old", turns: [{ role: "user", ts: null, parts: [{ kind: "text", text: "Earlier" }] }] };
+  const render = await mountBackgroundChat("opencode-switch", "opencode", { agentSessionLastSeen: true, agentSession: "old" });
+  const next = Promise.withResolvers<ConversationResponse>();
+  const read = Promise.withResolvers<void>();
+  answer = next.promise;
+  await render({ agentSession: "new", onMetadata: () => read.resolve() });
+  expect(page.container.querySelector(".chat-last-seen")).not.toBeNull();
+  await act(async () => {
+    next.resolve({ source: "opencode-transcript", history_id: "new", turns: [{ role: "user", ts: null, parts: [{ kind: "text", text: "Later" }] }] });
+    await within(read.promise, 5_000, "the new session");
+  });
   expect(page.container.querySelector(".chat-last-seen")).toBeNull();
 });
 

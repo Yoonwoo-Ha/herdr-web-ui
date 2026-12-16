@@ -14,7 +14,7 @@
   "apps/host/terminal/input-controller.ts#write": "e310593ba3a18e787f768c088c18dd282898d2aade3c8c59d7b348b35bc7ce07",
   "apps/host/core/pending.ts#lease-calls": "7ddd0ba3d4f48a2fa695f902400bf4aaa79fe4bd93f1c1b0c1f50ff9835daa4f",
   "apps/host/core/pending-dispatch.ts#lease-calls": "61ef4d48a86a3e0ad7c4c7fb4fcd1221d5d1f89c32ba43d573f69f2090ac592e",
-  "apps/host/core/pending-frames.ts#lease-calls": "65872a858c43c83331a2ec14a4eb590e24cf51001011b69ac9d842523577bdc7",
+  "apps/host/core/pending-frames.ts#lease-calls": "2ee16c70245977c9ee1fe8a9ab1dfeb788679fca76c21582d71ddf58ecd62573",
   "apps/host/core/terminals.ts#lease-calls": "79357492dd69e8b2057389e0e180259d7d724606672c887ce8bdf417ecd17629",
   "apps/host/core/terminal-process.ts#lease-calls": "90855c9fa218c73e584280af88f3fb8bcbbe73b427d90cfccd9108bae96743a2",
   "apps/host/core/socket.ts#lease-calls": "ee99f5da4d0ea99d4a4cf73e3a7128f75837b740da5d902fb4c41500a29a904c",

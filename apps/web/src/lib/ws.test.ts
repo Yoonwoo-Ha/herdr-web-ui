@@ -3955,6 +3955,25 @@ it.each(["queue", "hold", { queueAgent: "claude" }] as const)("negotiates the se
   } finally { client.close(); }
 });
 
+it.each([true, false])("preserves agent-only mode on a bound OpenCode skill (%p)", async agentOnly => {
+  const client = new HerdrSocket("ws://test/ws");
+  try {
+    client.connect();
+    const socket = FakeSocket.last;
+    socket.open();
+    socket.receive(snapshot(["submit", "agent-only", "pending-input", "pending-target"]));
+    const frame = socket.nextSubmission();
+    const sent = client.submit("w1:p1", "@effect apply it", "@effect apply it", false, "queue", undefined, false, undefined, undefined, agentOnly, false,
+      undefined, undefined, { expectedTarget: "selected", current: () => true, openCode: true });
+    const request = await frame;
+    expect(request).toMatchObject({ delivery: "queue", pending_target: "selected" });
+    if (agentOnly) expect(request).toHaveProperty("agent_only", true);
+    else expect(request).not.toHaveProperty("agent_only");
+    socket.receive({ type: "submit-result", id: request.id, pane_id: "w1:p1", ok: true });
+    expect(await sent).toMatchObject({ ok: true });
+  } finally { client.close(); }
+});
+
 it("uses an agent-only queue frame for native delivery and falls back on older hosts", async () => {
   const client = new HerdrSocket("ws://test/ws");
   try {

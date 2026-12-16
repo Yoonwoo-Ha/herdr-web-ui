@@ -199,7 +199,7 @@ export function useConversationReads({
         }
         showAnswerDetails(conversation);
         let next: ChatState;
-        if (conversation.source !== "scrollback") next = conversationState(conversation);
+        if (conversation.source !== "scrollback") next = conversationState(conversation, agentSession);
         else if (agent !== null) next = { source: "scrollback", turns: [], messages: [], truncated: false, hint: conversation.hint, unavailable: conversation.unavailable };
         else {
           // The reader has rejected this history. Hide it before the separate terminal
@@ -235,7 +235,7 @@ export function useConversationReads({
       setStale(false);
       conversationRefresh.stop();
     };
-  }, [paneId, pagePrompts, fetchPaneConversation, fetchPaneTranscript, conversationRefresh, visible, agent]);
+  }, [paneId, pagePrompts, fetchPaneConversation, fetchPaneTranscript, conversationRefresh, visible, agent, agent === "opencode" ? agentSession : null]);
 
   // Terminal peek keeps the transcript mounted for the return to Chat, but covers its cards.
   useEffect(() => {
