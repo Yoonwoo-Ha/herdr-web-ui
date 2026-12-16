@@ -4,7 +4,7 @@ import { errorFrom, fetchSession } from "./api.ts";
 import { withChatReadDeadline } from "./chatReadDeadline.ts";
 import { setCurrentLanguage, translate } from "./i18n.ts";
 import { RemoteResponseInvalid, RemoteResponseTooLarge } from "../../../host/platform/remote-json.ts";
-import { failureReason, machineErrorText, saysHerdrAway, setupErrorLines, setupStepText, sshFailure, uploadFailure, userErrorMessage, userFailure } from "./userError.ts";
+import { failureReason, machineErrorText, offersRetry, saysHerdrAway, setupErrorLines, setupStepText, sshFailure, uploadFailure, userErrorMessage, userFailure } from "./userError.ts";
 
 const api = (status: number, detail = "herdr said no") => new ApiError("/api/x", status, detail, null);
 
@@ -165,6 +165,17 @@ describe("userFailure", () => {
     for (const cause of [api(408), api(504), new DOMException("signal timed out", "TimeoutError")]) expect(userFailure(cause)).toMatchObject({ kind: "slow", cause: "The PC took too long", advice: null });
     const missed = await withChatReadDeadline(() => new Promise<never>(() => {}), 0).then(() => null, (cause: unknown) => cause);
     expect(userFailure(missed)).toEqual({ kind: "slow", cause: "The PC took too long", advice: null, detail: "Chat read timed out." });
+  });
+
+  it("reads a conversation the server asks to read again soon (503 conversation_read_pending) as busy: try again, nothing more", () => {
+    const pending = new ApiError("/api/pane/conversation", 503, "The conversation could not be read; try again shortly.", "conversation_read_pending");
+    expect(userFailure(pending)).toEqual({ kind: "busy", cause: null, advice: "Try again in a moment.", detail: "The conversation could not be read; try again shortly." });
+    expect(userErrorMessage(pending).message).toBe("The PC couldn't read it just now. Try again in a moment.");
+    expect(offersRetry(userFailure(pending))).toBe(true);
+    // any other 503 stays as it was
+    for (const other of [api(503), new ApiError("/api/x", 503, "relay down", "machine_unreachable")]) {
+      expect(userFailure(other)).toMatchObject({ kind: "refused", advice: "Try again; if it keeps failing, restart Ovis on the PC." });
+    }
   });
 
   it("takes the cause from the server's own words when they name one, keeping the words", () => {

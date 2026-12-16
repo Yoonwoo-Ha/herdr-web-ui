@@ -37,6 +37,7 @@ import { paneStatus } from "../lib/status.ts";
 import { settleWaitingSends, waitingKey } from "../lib/sentWaiting.ts";
 import { SentWaitingList, useWaitingSends } from "./SentWaiting.tsx";
 import { ConversationRefresh } from "../lib/conversationRefresh.ts";
+import { failedReadWaits, ReadPendingRun } from "../lib/readPending.ts";
 import { usePageVisible } from "../lib/visibility.ts";
 import { useVisibleAnimation } from "../lib/visibleAnimation.ts";
 import { FileNameLookupContext, useFileNameLookup } from "../lib/fileNameLookup.ts";
@@ -84,9 +85,6 @@ import { READER_ALLOWANCE_PX, useScrollFollow } from "./useScrollFollow.ts";
 import { useChatRestore } from "./useChatRestore.ts";
 import { useReplyAnnouncement } from "./useReplyAnnouncement.ts";
 import { useSendTimings } from "./useSendTimings.ts";
-
-/** Slow reads in a row the chat waits through quietly before it alarms: about 50 s at the local 15 s deadline. */
-const SLOW_READS_BEFORE_ALARM = 3;
 
 function ChatActivityLine({ className, reserved, label, elapsed = false, startedAt = null }: { className: string; reserved: boolean; label: string; elapsed?: boolean; startedAt?: string | null }) {
   const visibleRef = useVisibleAnimation(!reserved);
@@ -198,6 +196,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
   }, [canAnnounce]);
   const lastAnswer = useRef<ConversationResponse | null>(null);
   const [conversationRefresh] = useState(() => new ConversationRefresh());
+  const [readPending] = useState(() => new ReadPendingRun());
   const onMetadataRef = useRef(onMetadata);
   onMetadataRef.current = onMetadata;
   const [state, setState] = useState<ChatState>(EMPTY_STATE);
@@ -235,6 +234,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
   const [error, setError] = useState<UserFailure | null>(null);
   const [errorStatus, setErrorStatus] = useState<number | null>(null);
   const [failures, setFailures] = useState(0);
+  const [readPendingWaits, setReadPendingWaits] = useState(true);
   const [stale, setStale] = useState(false);
   const [newMessages, setNewMessages] = useState(false);
   const [away, setAway] = useState(false);
@@ -434,8 +434,8 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
     onConversationWatch, onTerminalOutput, outcomesNow, pagePrompts, pagingAway, paneId, pollKey, presentationKey,
     presentationRef, refreshKey, renderedState, restoring, screenRead, seenConnected, seenInvalidation, seenSession,
     seenStatus, setAway, setError, setErrorStatus, setFailures, setHistoryId, setHistoryMove, setLiveStream, setLoaded,
-    setNewMessages, setOlder, setOlderState, setPollKey, setPrompt, setPromptPollKey, setReadPresentation,
-    setReplyRead, setStale, setState, showAnswer, showAnswerDetails, slotsHistory, stale, state, stickToBottom,
+    setNewMessages, setOlder, setOlderState, setPollKey, setPrompt, setPromptPollKey, setReadPendingWaits, setReadPresentation,
+    readPending, setReplyRead, setStale, setState, showAnswer, showAnswerDetails, slotsHistory, stale, state, stickToBottom,
     validatedPresentation, visible, wasConnected, workStatus, workStatusRef
   });
 
@@ -870,7 +870,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
   </>, [state.source, abandoned, olderCursor, olderState, stale, loadOlder, older.length, t]);
   // the chat's one wait is a live region in the footer from the view's first render, clipped while
   // empty (never display: none); its words land a frame after it (lib/useAnnouncedText.ts).
-  const waiting = error !== null && error.kind === "slow" && failures < SLOW_READS_BEFORE_ALARM;
+  const waiting = error !== null && failedReadWaits(error.kind, failures, readPendingWaits);
   const lastWaitingCount = useRef(sentWaiting.length);
   useLayoutEffect(() => {
     // A recorded turn can replace the lost footer height. Mark the removal before the
@@ -892,7 +892,9 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
     waitKey
   });
   const waitWords = useAnnouncedText(!loaded && error === null ? t("Loading conversation…") : waiting ? t("Waiting for the PC…") : null);
-  const retryRead = useCallback(() => { setFailures(0); conversationRefresh.refresh(); }, [conversationRefresh]);
+  const retryRead = useCallback(() => {
+    readPending.end(); setReadPendingWaits(true); setFailures(0); conversationRefresh.refresh();
+  }, [readPending, conversationRefresh]);
   const footer = useMemo(() => <>
       <p className={waitWords === null ? "visually-hidden" : "chat-inline-state"} role="status">{waitWords}</p>
       {waitingShown && <SentWaitingList sends={sentWaiting} paneKey={waitKey} agent={agent}

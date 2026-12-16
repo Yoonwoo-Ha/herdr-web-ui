@@ -399,6 +399,8 @@ const BASE: Record<string, string> = {
   "It changed on the PC while you were acting. Check it and try again.": "你操作期间电脑上的内容已更改。请检查后重试。",
   "The move's details did not come in time. Try again.": "迁移信息未能及时送达。请重试。",
   "The PC took too long to answer. Try again.": "电脑响应时间过长。请重试。",
+  "The PC couldn't read it just now. Try again in a moment.": "电脑暂时无法读取。请稍后重试。",
+  "Try again in a moment.": "请稍后重试。",
   "OpenCode did not confirm the answer. Check the question before sending again.": "未收到 OpenCode 的回答接收确认。请先检查问题，再决定是否重新发送。",
   "The PC could not do that. Try again; if it keeps failing, restart Ovis on the PC.": "电脑无法完成该操作。请重试；如果一直失败，请在电脑上重启 Ovis。",
   "Can't reach the PC. Check your connection, then try again.": "无法连接到电脑。请检查网络连接后重试。",

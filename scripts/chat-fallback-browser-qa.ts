@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium } from "playwright-core";
+import { chromium, type Response as PageResponse } from "playwright-core";
 import { build as viteBuild } from "vite";
 import { CONTENT_SECURITY_POLICY } from "../apps/host/routes/static.ts";
 import { chromePath } from "./chrome-path.ts";
@@ -31,6 +31,11 @@ try {
   const terminalReads: string[] = [];
   let structured = false, resolveAgent!: () => void, agentReadArrived!: () => void;
   let lookupTimeout = false;
+  // 503 conversation_read_pending for the agent pane (and every read of the "pending" pane), or a 500 instead
+  let readPending = false, otherError = false;
+  const pendingAnswers: number[] = [];
+  // the pending read that brings this many answers is held open until released
+  let holdPendingAt = -1, releaseHeld: (() => void) | null = null, heldArrived: () => void = () => {};
   let copilotWaiting = false;
   const thread = "01a278d7-ccb1-7273-a3c8-6d0f73829601";
   const historyReads: string[] = [];
@@ -55,6 +60,14 @@ try {
       if (pane === "screen") return Response.json({ cursor: null, turns: [], ...screenAnswer });
       if (copilotWaiting && pane === "agent") return Response.json({ source: "scrollback", turns: [], recovery: "waiting" });
       if (lookupTimeout && pane === "agent") return Response.json({ error: { code: "read_timeout", message: "Conversation read timed out." } }, { status: 504 });
+      if (otherError && pane === "agent") return Response.json({ error: { code: "read_failed", message: "The transcript could not be read" } }, { status: 500 });
+      if (readPending && (pane === "agent" || pane === "pending")) {
+        pendingAnswers.push(Date.now());
+        const answer = () => Response.json({ error: { code: "conversation_read_pending", message: "The conversation could not be read; try again shortly." } }, { status: 503 });
+        if (pendingAnswers.length === holdPendingAt) return new Promise<Response>((resolve) => { releaseHeld = () => resolve(answer()); heldArrived(); });
+        return answer();
+      }
+      if (pane === "pending") return Response.json({ source, cursor: null, turns });
       return Response.json({ source: (structured && pane === "agent") || pane === "empty" ? source : "scrollback", cursor: null, turns: structured && pane === "agent" ? turns : [] });
     }
     if (url.pathname === "/api/pane/read") {
@@ -117,6 +130,92 @@ try {
   await page.evaluate(() => window.chatFallbackQA.refresh());
   await transcript.getByText("Conversation recovered after SDK timeout", { exact: true }).waitFor();
   await page.getByText("Waiting for the PC…", { exact: true }).waitFor({ state: "hidden" });
+  // 503 conversation_read_pending: the same wait, the turns kept, early reads; the alarm only after three answers and 2 s
+  const waitLine = page.getByText("Waiting for the PC…", { exact: true });
+  const readAlarm = page.locator('[role="alert"]').filter({ hasText: "Couldn't load the conversation" });
+  readPending = true;
+  const pendingFrom = Date.now();
+  await page.evaluate(() => window.chatFallbackQA.refresh());
+  await waitLine.waitFor();
+  assert.equal(await transcript.getByText("Conversation recovered after SDK timeout", { exact: true }).isVisible(), true, "a pending read keeps the rendered conversation");
+  assert.equal(await readAlarm.count(), 0, "the first pending answer only waits");
+  await readAlarm.waitFor();
+  const alarmAfter = Date.now() - pendingFrom;
+  assert.ok(pendingAnswers.length >= 3 && alarmAfter >= 2_000 && alarmAfter < 6_000, `the alarm waits for three answers and 2 s, no longer than the early reads: ${pendingAnswers.length} answers, ${alarmAfter} ms`);
+  const readDetails = await readAlarm.locator("details").evaluate((node: HTMLDetailsElement) => { node.open = true; return node.innerText; });
+  assert.ok(readDetails.includes("Try again in a moment.") && !readDetails.includes("restart Ovis"), `the alarm names no cause and no restart: ${readDetails}`);
+  assert.equal(await transcript.getByText("Conversation recovered after SDK timeout", { exact: true }).isVisible(), true, "the alarm keeps the turns");
+  // resolved once `count` conversation reads have answered with `status` from now on
+  const conversationAnswers = (status: number, count: number) => new Promise<void>((resolve) => {
+    let seen = 0;
+    const listen = (response: PageResponse): void => {
+      if (new URL(response.url()).pathname !== "/api/pane/conversation" || response.status() !== status || ++seen < count) return;
+      page.off("response", listen); resolve();
+    };
+    page.on("response", listen);
+  });
+  // Try again waits afresh at once, never a blank line
+  const twoAfterRetry = conversationAnswers(503, 2);
+  await readAlarm.getByRole("button", { name: "Try again", exact: true }).click();
+  await waitLine.waitFor();
+  assert.equal(await readAlarm.count(), 0, "a retry waits again rather than showing the alarm it ended");
+  // a slow read among pending answers counts as the first slow one: the answers before it are no slow reads
+  await twoAfterRetry;
+  const slowAnswer = conversationAnswers(504, 1);
+  lookupTimeout = true;
+  await slowAnswer;
+  lookupTimeout = false;
+  assert.equal(await readAlarm.count(), 0, "two pending answers and one slow read still wait");
+  assert.equal(await waitLine.isVisible(), true, "the slow read waits as the first of its kind");
+  // another failure in the run alarms with its own words at once
+  otherError = true;
+  await readAlarm.waitFor();
+  assert.ok((await readAlarm.innerText()).includes("Couldn't load the conversation") && await waitLine.count() === 0, "a 500 after pending answers is no wait");
+  // and the pending answers after it start a run of their own: three of them and 2 s again
+  const runFrom = pendingAnswers.length;
+  otherError = false;
+  await waitLine.waitFor();
+  await readAlarm.waitFor();
+  const afterOther = pendingAnswers.slice(runFrom);
+  const afterOtherMs = Date.now() - afterOther[0]!;
+  assert.ok(afterOther.length >= 3 && afterOtherMs >= 2_000, `a run after another failure alarms after its own three answers and 2 s: ${afterOther.length} answers, ${afterOtherMs} ms`);
+  readPending = false;
+  await page.evaluate(() => window.chatFallbackQA.refresh());
+  await readAlarm.waitFor({ state: "detached" });
+  await waitLine.waitFor({ state: "hidden" });
+  // a pane read for the first time while its reads are pending: the wait line, not a blank chat or an empty one
+  readPending = true;
+  await page.evaluate(() => window.chatFallbackQA.pane("pending"));
+  await waitLine.waitFor();
+  assert.equal(await page.locator(".chat-empty").count(), 0, "a pending first read claims no empty conversation");
+  readPending = false;
+  await transcript.getByText("Conversation recovered after SDK timeout", { exact: true }).waitFor();
+  await page.evaluate(() => window.chatFallbackQA.pane("agent"));
+  await transcript.getByText("Conversation recovered after SDK timeout", { exact: true }).waitFor();
+  // another session in the same pane: two answers of the last one's run and the one its read still awaits count nothing
+  const lastSession = pendingAnswers.length;
+  const held = new Promise<void>((resolve) => { heldArrived = resolve; });
+  holdPendingAt = lastSession + 3;
+  readPending = true;
+  await page.evaluate(() => window.chatFallbackQA.refresh());
+  await held;
+  assert.equal(await readAlarm.count(), 0, "two pending answers only wait");
+  const sessionRead = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/pane/prompt");
+  await page.evaluate(() => window.chatFallbackQA.session("second-session"));
+  await sessionRead;
+  const firstOfNew = conversationAnswers(503, 2);
+  releaseHeld!();
+  await firstOfNew;
+  assert.equal(await readAlarm.count(), 0, "the last session's answer, the third of its run past 2 s, alarms nothing for the new one");
+  await readAlarm.waitFor();
+  const newSession = pendingAnswers.slice(holdPendingAt);
+  const newSessionMs = Date.now() - newSession[0]!;
+  assert.ok(newSession.length >= 3 && newSessionMs >= 2_000, `the new session's run alarms after its own three answers and 2 s: ${newSession.length} answers, ${newSessionMs} ms`);
+  holdPendingAt = -1; readPending = false;
+  await page.evaluate(() => window.chatFallbackQA.refresh());
+  await readAlarm.waitFor({ state: "detached" });
+  await transcript.getByText("Conversation recovered after SDK timeout", { exact: true }).waitFor();
+  console.log(`PASS a pending read waits with the turns kept, alarms after ${alarmAfter} ms in generic words; a retry, a first read, another failure (${afterOtherMs} ms) or another session (${newSessionMs} ms) waits afresh, and a slow read among them waits as the first`);
   const nextKindRead = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/pane/conversation", { timeout: 3_000 });
   await page.evaluate(() => window.chatFallbackQA.agent("claude"));
   await nextKindRead;

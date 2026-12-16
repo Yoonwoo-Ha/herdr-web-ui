@@ -6,6 +6,7 @@ import type { useMachineApi } from "../lib/machineContext.tsx";
 import type { settleWaitingSends } from "../lib/sentWaiting.ts";
 import type { useWaitingSends } from "./SentWaiting.tsx";
 import type { ConversationRefresh } from "../lib/conversationRefresh.ts";
+import type { ReadPendingRun } from "../lib/readPending.ts";
 import type { ChatPosition } from "../lib/chatScrollMemory.ts";
 import type { TurnIdentity } from "../lib/compose.ts";
 import type { HistoryMove } from "../lib/outcomeChip.ts";
@@ -45,6 +46,8 @@ export interface ChatViewScope {
   connected: boolean;
   conversationPushes: boolean;
   conversationRefresh: ConversationRefresh;
+  /** the run of 503 conversation_read_pending answers the newest reads are in */
+  readPending: ReadPendingRun;
   covered: boolean;
   dropOlder: () => void;
   ended: boolean;
@@ -149,6 +152,8 @@ export interface ChatViewScope {
   setError: Setter<UserFailure | null>;
   setErrorStatus: Setter<number | null>;
   setFailures: Setter<number>;
+  /** whether the run of pending answers (readPending) still waits rather than alarm */
+  setReadPendingWaits: Setter<boolean>;
   setGoingCancel: Setter<{ id: string; turn: TurnIdentity } | null>;
   setHistoryId: Setter<string | undefined>;
   setHistoryMove: Setter<(HistoryMove & { history: string | undefined }) | null>;
