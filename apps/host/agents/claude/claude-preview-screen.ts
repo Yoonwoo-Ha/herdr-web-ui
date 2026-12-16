@@ -1,4 +1,4 @@
-import { CONVERSATION_DELTA_MAX_BYTES } from "../common/conversation-delta.ts";
+import { CONVERSATION_DELTA_MAX_BYTES, previewPrefix } from "../common/conversation-delta.ts";
 import { findLastIndex, plainLines, SOLID_RULE_RE } from "../../dialogs/shared.ts";
 
 const working = /^[·✢✳✶✻✽*] \S.*…(?: \(.*\))?$/u;
@@ -74,6 +74,6 @@ export function claudePreviewSnapshot(screen: string, previous?: ClaudePreview):
   if (!text) return null;
   if (previous?.tail === undefined && Buffer.byteLength(text) <= CONVERSATION_DELTA_MAX_BYTES) return { text };
   // Keep the prefix on screen and a rolling tail to recognize the next scroll.
-  const prefix = previous?.text ?? text.slice(0, new TextEncoder().encodeInto(text, new Uint8Array(CONVERSATION_DELTA_MAX_BYTES)).read);
+  const prefix = previous?.text ?? previewPrefix(text);
   return { text: prefix, tail: text.slice(-CONVERSATION_DELTA_MAX_BYTES) };
 }

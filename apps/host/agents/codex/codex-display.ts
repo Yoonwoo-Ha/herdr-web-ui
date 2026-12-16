@@ -67,7 +67,7 @@ export async function codexDisplayRollout(pane: HerdrPane, hint: CodexResumeHint
     const screen = await paneRead({ paneId: pane.pane_id, source: "detection", timeoutMs: 2000 });
     if (screen.truncated) return null;
     const rows = pane.scroll?.viewport_rows ?? pane.grid?.rows;
-    const live = rows ? screen.text.split("\n").slice(-rows).join("\n") : screen.text;
+    const live = rows ? screen.text.replace(/\r?\n$/, "").split("\n").slice(-rows).join("\n") : screen.text;
     const columns = codexColumns(live);
     const status = codexDisplayStatus(live, columns);
     if (status !== undefined) {

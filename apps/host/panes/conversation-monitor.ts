@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import { statSync } from "node:fs";
-import { CLAUDE_PREVIEW_REPLAY_MS } from "../../../packages/protocol/conversation.ts";
+import { PREVIEW_REPLAY_MS } from "../../../packages/protocol/conversation.ts";
 import type { SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 import { ConversationNotStarted, ConversationUnavailable } from "./conversation.ts";
 import { paneTranscript, type NativeTranscript } from "./transcript-paths.ts";
-import { type ClaudePreviewTarget, claudePreviewTarget, forgets, forgottenSince, rebound } from "./transcript-state.ts";
+import { type ClaudePreviewTarget, claudePreviewTarget, codexPreviewTarget, forgets, forgottenSince, rebound } from "./transcript-state.ts";
+import { CodexPreview } from "./codex-preview.ts";
 import type { ConversationDeltaMessage } from "../agents/common/conversation-delta.ts";
 import { claudeWriteTarget, foregroundChoice } from "../agents/claude/claude-selection.ts";
 import { type ClaudePreview, claudePreviewSnapshot } from "../agents/claude/claude-preview-screen.ts";
@@ -29,6 +30,7 @@ interface WatchedConversation {
   resolving: boolean;
   readingScreen?: boolean;
   preview?: { target: ClaudePreviewTarget; snapshot?: ClaudePreview; sent: number; next: number };
+  codex?: CodexPreview;
 }
 
 interface RetainedTranscript {
@@ -89,6 +91,7 @@ export class ConversationMonitor {
 
   unwatch(paneId: string): void {
     const state = this.panes.get(paneId);
+    state?.codex?.close();
     this.panes.delete(paneId);
     if (state?.transcript !== null && state?.transcript !== undefined) {
       this.retained.delete(paneId);
@@ -108,6 +111,7 @@ export class ConversationMonitor {
 
   stop(): void {
     this.stopped = true;
+    for (const state of this.panes.values()) state.codex?.close();
     this.panes.clear();
     this.retained.clear();
     clearInterval(this.timer);
@@ -128,7 +132,9 @@ export class ConversationMonitor {
       // Codex can switch modes while its chat still shows the greeting, before it writes a rollout.
       if (state.unavailable !== undefined) {
         const settings = servedStatus(paneId)?.settings;
-        this.publish(paneId, state, settings === undefined ? state.unavailable : `${state.unavailable}\0${JSON.stringify(settings)}`);
+        const display = codexPreviewTarget(paneId);
+        const revision = display && display.socket === herdrSocketPath() ? fileIdentity(display.path) : "";
+        this.publish(paneId, state, `${state.unavailable}\0${settings === undefined ? "" : JSON.stringify(settings)}\0${revision}`);
       }
       return false;
     }
@@ -180,7 +186,7 @@ export class ConversationMonitor {
       if (!snapshot) return;
       const unchanged = preview.snapshot?.text === snapshot.text;
       preview.snapshot = snapshot;
-      if (unchanged && now - preview.sent < CLAUDE_PREVIEW_REPLAY_MS) return;
+      if (unchanged && now - preview.sent < PREVIEW_REPLAY_MS) return;
       preview.sent = now;
       this.emitPreview?.({ type: "conversation-delta", pane_id: paneId,
         claude_preview: { history_id: target.history_id, transcript_bytes: target.transcript_bytes, text: snapshot.text } });
@@ -192,6 +198,15 @@ export class ConversationMonitor {
     const now = Date.now();
     for (const [paneId, state] of this.panes) {
       this.read(paneId, state);
+      if (this.emitPreview) {
+        const target = codexPreviewTarget(paneId);
+        if (state.codex?.target !== target) {
+          state.codex?.close();
+          delete state.codex;
+          if (target) state.codex = new CodexPreview(paneId, target, () => fileIdentity(target.path) === target.file, this.emitPreview);
+        }
+        state.codex?.poll();
+      }
       if (!state.resolving && state.nextResolve <= now) void this.resolve(paneId, state);
     }
   }

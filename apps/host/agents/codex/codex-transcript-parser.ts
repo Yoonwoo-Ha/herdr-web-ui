@@ -200,6 +200,12 @@ interface CodexParseState {
   startedAt?: string | undefined;
   skillEvents?: Set<string>;
   activeTurnId?: string | undefined;
+  previewTurn?: string | undefined;
+}
+
+const openRootTurnIds = new WeakMap<ConversationTurn, string>();
+export function codexPreviewTurn(last: ConversationTurn | undefined): string | undefined {
+  return last && openRootTurnIds.get(last);
 }
 
 export function createCodexTranscriptParser(state: CodexParseState = { turns: [], tools: new Map(), messages: [] }): TranscriptParser {
@@ -265,6 +271,11 @@ export function createCodexTranscriptParser(state: CodexParseState = { turns: []
         if (payload.type === "task_started") {
           state.startedAt = string(payload.started_at) || ts;
           state.activeTurnId = string(payload.turn_id) || undefined;
+          state.previewTurn = state.activeTurnId && UUID.test(state.activeTurnId)
+            && (!payload.root_turn_id || payload.root_turn_id === state.activeTurnId) ? state.activeTurnId : undefined;
+        }
+        if (payload.type === "task_complete" || payload.type === "turn_complete" || payload.type === "turn_aborted") {
+          state.previewTurn = undefined;
         }
         // a turn that failed (a usage limit, a refused request) records why on its end, and nothing else: no answer
         // of the turn read as running only, as its items are (a sub-agent's turn ends in its own record)
@@ -368,7 +379,10 @@ export function createCodexTranscriptParser(state: CodexParseState = { turns: []
         preview.write(tail);
         return preview.snapshot();
       }
-      return structuredClone(turns.filter((turn) => turn.parts.length > 0));
+      const result = structuredClone(turns.filter((turn) => turn.parts.length > 0));
+      const last = result.at(-1);
+      if (last && state.previewTurn) openRootTurnIds.set(last, state.previewTurn);
+      return result;
     },
   };
 }

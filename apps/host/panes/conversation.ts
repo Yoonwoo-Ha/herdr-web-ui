@@ -72,7 +72,7 @@ import { agyInterruptedAtRest, readsStartScreen, startScreenMetadata } from "../
 import { isCustomAgyStatusRow } from "../dialogs/agy.ts";
 import { userHome } from "../../../packages/protocol/user-home.ts";
 import { codexOutputText } from "../agents/codex/codex-transcript-parser.ts";
-import { writtenSessions, copilotBindings, remember, PANE_READS_MAX, rememberPaneRead, rememberPaneSession, rememberClaudePreviewTarget, rememberPaneDevin, noteBinding, rebound, forgets, forgottenSince } from "./transcript-state.ts";
+import { writtenSessions, copilotBindings, remember, PANE_READS_MAX, rememberPaneRead, rememberPaneSession, rememberClaudePreviewTarget, rememberCodexPreviewTarget, rememberPaneDevin, noteBinding, rebound, forgets, forgottenSince } from "./transcript-state.ts";
 import { withKnownClaudePane } from "../agents/claude/transcript-claude.ts";
 import { copilotHistoryIdentity, RevisionUnchecked, authorizedFile, pageFile, readSettled, transcriptStream, readStream, windowStart, readAuthorized } from "./transcript-stream.ts";
 import { copilotTranscriptPath, type ResolvedTranscript, type NativeTranscript, resolveTranscript, paneTranscript } from "./transcript-paths.ts";
@@ -555,6 +555,7 @@ async function readPaneConversation(paneId: string, codexHome?: string, page: Co
   }
   if (resolved.source === "codex-transcript") {
     const served = servedStatus(paneId);
+    if (pane && !served && resolved.codexHome) rememberCodexPreviewTarget(paneId, pane.terminal_id, socket, resolved.codexHome, resolved.path, answer);
     if (served !== null && rolloutThread(resolved.path) === served.threadId.toLowerCase()) {
       answer = withServedCodex(answer, served.settings, served.model);
     }

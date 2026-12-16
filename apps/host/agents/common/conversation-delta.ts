@@ -5,6 +5,12 @@ export const CONVERSATION_DELTA_COALESCE_MS = 40;
 /** Flush immediately if a single pending delta buffer reaches this UTF-8 byte ceiling. */
 export const CONVERSATION_DELTA_MAX_BYTES = 16_384;
 
+export function previewPrefix(text: string): string {
+  if (Buffer.byteLength(text) <= CONVERSATION_DELTA_MAX_BYTES) return text;
+  const { read } = new TextEncoder().encodeInto(text, new Uint8Array(CONVERSATION_DELTA_MAX_BYTES));
+  return text.slice(0, read);
+}
+
 export type ConversationDeltaMessage = Extract<ServerMessage, { type: "conversation-delta" }>;
 
 export type ConversationDeltaEvent =

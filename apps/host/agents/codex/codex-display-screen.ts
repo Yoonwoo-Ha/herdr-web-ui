@@ -1,7 +1,9 @@
 import { FOOTER, WORKING, lastLine } from "./codex-steering.ts";
-import { askedOf, type Candidate, completedRowsMatch, completedTurnOf, footedAnswer, footedView, lastTurnOf, turnOf } from "./codex-screen-match.ts";
+import { askedOf, type Candidate, completedRowsMatch, completedTurnOf, footedAnswer, footedView, lastTurnOf, promptKey, turnOf } from "./codex-screen-match.ts";
 import { record, string } from "./codex-transcript-parser.ts";
 import { tipStripped } from "./tip/codex-tip.ts";
+import { SOLID_RULE_RE } from "../../dialogs/shared.ts";
+import { streamingExchange } from "./codex-preview-screen.ts";
 
 export function codexSidebarVisible(screen: string): boolean {
   if (!screen.includes("│")) return false;
@@ -74,11 +76,17 @@ export function activeExchange(screen: string, candidates: Candidate[]): Candida
   const rows = screen.split("\n").map(line => line.trimEnd()).filter(Boolean);
   const composer = lastLine(rows, row => /^[›»]/.test(row));
   if (composer < 2 || !/^[›»](?: Ask Codex to do anything)?$/.test(rows[composer]!) ||
-    !WORKING.test(rows[composer - 1]!) || !rows.slice(composer + 1).some(row => FOOTER.test(row.trim()))) return null;
-  const start = lastLine(rows.slice(0, composer - 1), row => /^› /.test(row));
-  if (start < 0) return null;
-  const question = rows.slice(start, composer - 1).join("\n").slice(2);
-  const matches = candidates.filter(candidate => askedOf(candidate).some(asked => completedRowsMatch(asked, question)));
+    !rows.slice(composer + 1).some(row => FOOTER.test(row.trim()))) return null;
+  const ruled = SOLID_RULE_RE.test(rows[composer - 1]!);
+  if (ruled && rows[composer - 1] !== rows[composer + 1]) return null;
+  const status = composer - (ruled ? 2 : 1);
+  const start = lastLine(rows.slice(0, status), row => /^› /.test(row));
+  const waiting = start >= 0 && WORKING.test(rows[status]!);
+  const streaming = waiting ? null : streamingExchange(screen);
+  const question = waiting ? rows.slice(start, status).join("\n").slice(2) : streaming?.prompt;
+  if (!question?.trim()) return null;
+  const matches = candidates.filter(candidate => askedOf(candidate).some(asked => streaming?.text === null
+    ? promptKey(asked).startsWith(promptKey(question)) : completedRowsMatch(asked, question)));
   if (matches.length !== 1 || turnOf(matches[0]!) !== true) return null;
   const asked = runningQuestion(matches[0]!);
   return asked && completedRowsMatch(asked, question) ? matches[0]! : null;

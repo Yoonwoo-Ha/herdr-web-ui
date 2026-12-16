@@ -10,7 +10,7 @@ import { learnFromConversation } from "../lib/tabLabels.ts";
 import { statusEdgeRead } from "../lib/status.ts";
 import { forgetWaitingBaseline, waitingKey } from "../lib/sentWaiting.ts";
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
-import { CLAUDE_PREVIEW_REPLAY_MS } from "../../../../packages/protocol/conversation.ts";
+import { PREVIEW_REPLAY_MS } from "../../../../packages/protocol/conversation.ts";
 import { readChatPosition, rememberChatPosition } from "../lib/chatScrollMemory.ts";
 import type { ConversationTurn } from "../../../../packages/protocol/protocol.ts";
 import { userFailure } from "../lib/userError.ts";
@@ -40,7 +40,7 @@ export function useConversationReads({
     const seen = seenSession.current;
     seenSession.current = { pane: paneId, session: agentSession };
     if (seen.pane === paneId && seen.session !== agentSession) {
-      if (liveStreamRef.current?.claudePreviewBytes !== undefined) {
+      if (liveStreamRef.current?.preview !== undefined) {
         burnUnclaimedSyntheticSlot();
         liveStreamRef.current = null;
         setLiveStream(null);
@@ -294,18 +294,19 @@ export function useConversationReads({
         });
       }
       if (next === null || frame.resync === true) burnUnclaimedSyntheticSlot();
-      if (next !== liveStreamRef.current && frame.reset !== true && !frame.claude_preview) conversationRefresh.noteDelta();
+      if (next !== liveStreamRef.current && frame.reset !== true && !frame.claude_preview && !frame.codex_preview) conversationRefresh.noteDelta();
       liveStreamRef.current = next;
       setLiveStream(next);
-      const preview = frame.claude_preview;
-      if (preview && next?.claudePreviewBytes === preview.transcript_bytes && next.historyId === preview.history_id) {
+      const preview = next?.preview && frame[next.preview.field];
+      if (preview && next?.preview?.bytes === preview.transcript_bytes && next.historyId === preview.history_id) {
         window.clearTimeout(previewExpiry);
         previewExpiry = window.setTimeout(() => {
           if (liveStreamRef.current !== next) return;
           burnUnclaimedSyntheticSlot();
           liveStreamRef.current = null;
           setLiveStream(null);
-        }, 3 * CLAUDE_PREVIEW_REPLAY_MS);
+          if (frame.codex_preview) conversationRefresh.invalidate();
+        }, 3 * PREVIEW_REPLAY_MS);
       }
       if ((frame.reset === true && (frame.final === true || frame.resync === true)) || needsLiveStreamSync(currentTurns, next)) {
         conversationRefresh.invalidate();
@@ -329,7 +330,9 @@ export function useConversationReads({
 
   useEffect(() => {
     if ((state.source !== "scrollback" && !screenRead && !stale) || !visible || onTerminalOutput === undefined) return;
-    onTerminalOutput(() => conversationRefresh.invalidate());
+    onTerminalOutput(() => {
+      if (liveStreamRef.current?.preview?.field !== "codex_preview") conversationRefresh.invalidate();
+    });
     return () => onTerminalOutput(null);
   }, [state.source, screenRead, stale, visible, onTerminalOutput, conversationRefresh]);
 

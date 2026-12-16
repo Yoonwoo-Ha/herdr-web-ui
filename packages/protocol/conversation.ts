@@ -2,13 +2,15 @@
 import type { PaneContext } from "./protocol.ts";
 
 /** Repeated full snapshots let a late Chat join and expire if the foreground session can no longer be proved. */
-export const CLAUDE_PREVIEW_REPLAY_MS = 1000;
+export const PREVIEW_REPLAY_MS = 1000;
 
-export function awaitingClaudeReply(turn: ConversationTurn | undefined): boolean {
+function awaitingReply(turn: ConversationTurn | undefined): boolean {
   const tail = turn?.parts.at(-1);
   return turn?.role === "user" || tail?.kind === "thinking" || tail?.kind === "tool"
     || (tail?.kind === "text" && tail.phase === "commentary");
 }
+
+export { awaitingReply as awaitingClaudeReply, awaitingReply as awaitingCodexReply };
 
 /** One turn of a structured agent conversation (the chat lens source). */
 export interface ConversationTurn {

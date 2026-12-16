@@ -10,7 +10,7 @@ import { sameDirectory, storedCwds, withoutVerbatimPrefix } from "../../platform
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import { splitTurn } from "../../../web/src/lib/workBlocks.ts";
 import rolloutHeaders from "../../fixtures/codex-rollout-headers.json";
-import { codexCallFailed, parseCodexTranscript } from "./codex-transcript-parser.ts";
+import { codexCallFailed, codexPreviewTurn, parseCodexTranscript } from "./codex-transcript-parser.ts";
 import { codexLastTurnEnd, codexTurnEnd } from "./codex-turn-end.ts";
 import { CodexStoreChanged, openCodexStore, codexHomeInPsLine, processCodexHome, storeUnchanged } from "./codex-home.ts";
 import { codexRolloutPath, interactiveCodexRollout, codexPeersIn, rolloutInsideStore, storedCwdCondition } from "./codex-rollout-paths.ts";
@@ -23,6 +23,19 @@ const message = (role: string, text: string, phase?: string) => item({
   type: "message", role, content: [{ type: role === "user" ? "input_text" : "output_text", text }], ...(phase ? { phase } : {}),
 });
 const jsonl = (...records: unknown[]) => records.map((record) => JSON.stringify(record)).join("\n");
+
+it("binds a preview only to the open root turn in the parsed page", () => {
+  const turn_id = "01a27909-f76c-7783-bcca-8f5b4284cf99";
+  const start = event({ type: "task_started", turn_id, root_turn_id: turn_id });
+  const question = message("user", "Where?");
+  const current = (...entries: unknown[]) => codexPreviewTurn(parseCodexTranscript(jsonl(...entries)).at(-1));
+  expect(current(start, question)).toBe(turn_id);
+  expect(current(question)).toBeUndefined();
+  expect(current(event({ type: "task_started", turn_id, root_turn_id: "parent" }), question)).toBeUndefined();
+  for (const type of ["turn_aborted", "task_complete", "turn_complete"]) {
+    expect(current(start, question, event({ type, turn_id }))).toBeUndefined();
+  }
+});
 
 it("hides Codex's injected side boundary and preserves identical text typed by a person", () => {
   const boundary = message("user", "Side conversation boundary.\n\nEverything before this boundary is inherited history from the parent thread.");

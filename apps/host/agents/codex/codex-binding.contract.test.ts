@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "../../index.ts";
 import { herdrRpc, paneRead, workspaceClose, workspaceCreate } from "../../herdr/client.ts";
+import { Socket } from "../../herdr/pending-input.test-helpers.ts";
 import type { ConversationResponse } from "../../../../packages/protocol/protocol.ts";
 import rolloutHeaders from "../../fixtures/codex-rollout-headers.json";
 
@@ -180,6 +181,45 @@ it.each([false, true])("reads a resumed rollout by its interactive header (answe
     for (const workspace of workspaces.splice(opened)) await workspaceClose(workspace);
   }
 }, 180_000);
+
+it("sends a Codex preview only to the socket watching the active rollout", async () => {
+  const cwd = join(root, "preview");
+  mkdirSync(cwd);
+  const id = "01a0c7a1-56d9-7e20-9f08-f7a2d973bd43";
+  const path = join(codexHome, "sessions", `rollout-2026-10-14T00-00-00-${id}.jsonl`);
+  const prompt = "What is the forecast?";
+  const rule = "─".repeat(60);
+  const screen = join(cwd, "screen.txt");
+  writeFileSync(screen, ["› " + prompt, "", "• A cold front", "", rule, "› Ask Codex to do anything", rule,
+    "  gpt-5.4 default · /project", "  ← for agents · esc to interrupt", ""].join("\n"));
+  writeFileSync(path, [
+    { type: "session_meta", payload: { id, cwd, source: "cli" } },
+    { type: "event_msg", payload: { type: "task_started", turn_id: crypto.randomUUID() } },
+    { type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: prompt }] } },
+  ].map(entry => JSON.stringify(entry)).join("\n") + "\n");
+  const db = new Database(join(codexHome, "state_5.sqlite"));
+  db.query("INSERT INTO threads VALUES (?, ?, ?, 0, NULL, 1, 1, 'cli', ?)").run(id, path, cwd, prompt);
+  const opened = workspaces.length;
+  const reader = new Socket(server.port), other = new Socket(server.port);
+  try {
+    const paneId = await pane("preview", `CODEX_HOME=${codexHome} SCREEN_FILE=${screen} ${join(root, "bin", "codex")} resume ${id} 3<${path}`, cwd);
+    await onScreen(paneId, "A cold front");
+    const baseline = await read(paneId);
+    expect(baseline.source).toBe("codex-transcript");
+    await Promise.all([reader.connection(), other.connection()]);
+    reader.send({ type: "conversation-watch", enabled: true, detached: true, pane_id: paneId });
+    const frame = await reader.wait(value => value.type === "conversation-delta" && value.pane_id === paneId);
+    expect(frame.codex_preview).toEqual({ history_id: baseline.history_id, transcript_bytes: baseline.transcript_bytes, text: "A cold front" });
+    other.send({ type: "role", mode: "observe" });
+    await other.wait(value => value.type === "role-ack" && value.mode === "observe");
+    expect(other.seen.some(value => value.type === "conversation-delta")).toBe(false);
+  } finally {
+    reader.close(); other.close();
+    db.query("DELETE FROM threads WHERE id = ?").run(id);
+    db.close();
+    for (const workspace of workspaces.splice(opened)) await workspaceClose(workspace);
+  }
+}, 30_000);
 
 it("reads a literal short first answer through the conversation endpoint (regression)", async () => {
   const cwd = join(root, "short-first");

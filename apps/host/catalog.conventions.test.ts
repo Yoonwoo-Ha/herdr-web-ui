@@ -72,6 +72,7 @@ function forbiddenDeclarations(source: string, fileName?: string): string[] {
  * idle Codex (`turn/start`, never a command): those three names only, there.
  */
 const CODEX_APPROVALS = { file: `${host}/approvals/codex.ts`, names: new Set(["thread/resume", "turn/started", "turn/start"]) };
+const CODEX_OBSERVER = `${host}/agents/codex/codex-live.ts`;
 
 /** OpenCode's command route, only where commands sent as data call it (docs/agent-commands.md#commands-sent-as-data). */
 const OPENCODE_COMMAND = { file: `${host}/agents/opencode/opencode-service.ts`, text: "/api/session/${}/command" };
@@ -85,6 +86,7 @@ function forbiddenBoundaryLiterals(source: string, fileName?: string, screen = t
         ? node.head.text + node.templateSpans.map((span) => "${}" + span.literal.text).join("")
         : undefined;
     if (text !== undefined && !(fileName === CODEX_APPROVALS.file && CODEX_APPROVALS.names.has(text))
+      && !(fileName === CODEX_OBSERVER && (text === "thread/resume" || text === "turn/started"))
       && !(fileName === OPENCODE_COMMAND.file && text === OPENCODE_COMMAND.text)) {
       if (
         text.replace(screenPath(screen), "$1").includes("/tui/") ||
@@ -266,6 +268,11 @@ describe("agent command catalog conventions", () => {
     const source = 'args.push("--takeover");';
     expect(forbiddenBoundaryLiterals(source, `${host}/core/terminal-process.ts`)).toEqual([]);
     expect(forbiddenBoundaryLiterals(source, `${host}/other.ts`)).toEqual(["--takeover"]);
+  });
+
+  it("allows the native Codex observer to subscribe but never to start turns", () => {
+    expect(forbiddenBoundaryLiterals('call("thread/resume"); listen("turn/started"); call("turn/start");', CODEX_OBSERVER)).toEqual(["turn/start"]);
+    expect(forbiddenBoundaryLiterals('call("thread/resume");', `${host}/agents/codex/codex-daemon.ts`)).toEqual(["thread/resume"]);
   });
 
   it("keeps catalog readers and process metadata free of child processes", () => {

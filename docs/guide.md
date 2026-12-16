@@ -201,7 +201,7 @@ The chat view reads the agent's own session files wherever it knows where they a
 | Agent | Chat | Answer prompts from chat |
 | --- | --- | --- |
 | **Claude Code** | Native transcript with a live preview of replies | ✓ approvals, questions, plan and menu picks, the `/model` list, and the `/effort` levels with Ultracode's switch |
-| **Codex** | Native rollout, with tool results and commentary | ✓ approvals and questions, including queued ones, and the `/model` lists |
+| **Codex** | Native rollout, with live reply previews, tool results and commentary | ✓ approvals and questions, including queued ones, and the `/model` lists |
 | **omp** | Native session file, in the store the pane's omp writes to (`~/.omp/agent`, a profile's, or its `--session-dir`; on Windows only `~/.omp` and its profiles) | ✓ approvals, questions, and the model picker of `/model` and `/switch` |
 | **omo** | Native session file | ✓ the `/model` list; other menus — use Terminal |
 | **gjc** | Native session file, with the GJC extension installed (below) | — use Terminal |
@@ -1144,6 +1144,12 @@ See [Access and safety](#access-and-safety) for who can connect to the app.
 The chat needs the agent's own session file. Check that the agent runs in a herdr pane on this PC (or on an added PC) and has already written its first message. Agents without a native reader always get the terminal-text view, and the Terminal view always works.
 
 Codex chooses its own background server by default. Several panes can share it. **Earlier sessions** keeps the original `codex resume` command.
+
+On Linux and macOS, Chat can preview a reply from the local Codex server while you watch a conversation.
+Ovis checks that the thread is already loaded and active. It leaves approvals and remote control with Codex.
+If the server can't supply a complete preview, Chat can show the visible reply above the terminal's input box.
+The preview can lose formatting or stop growing at 16 KiB. The saved answer replaces it in Chat.
+If the selected thread becomes unclear, Ovis stops previewing. Enabling `thread-id` in `/statusline` helps with long answers and similar conversations.
 
 On Linux and macOS, Ovis can match a local Codex conversation on herdr or herdr-core even if you connect after the first message. If two conversations look the same or the identifying text has scrolled away, run `/statusline` in Codex, select `thread-id` alongside your usual items and save. Chat can use the ID while it is visible. Anyone who can see the terminal can see the ID.
 

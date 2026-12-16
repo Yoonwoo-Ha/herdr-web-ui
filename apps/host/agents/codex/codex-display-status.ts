@@ -6,10 +6,11 @@ import type { codexColumns } from "./codex-display-screen.ts";
 import { CODEX_TURN_FOOTER, completedRowsMatch } from "./codex-screen-match.ts";
 import { lastLine } from "./codex-steering.ts";
 import { record, UUID } from "./codex-transcript-parser.ts";
+import { SOLID_RULE_RE } from "../../dialogs/shared.ts";
 
 export type CodexStatus = { focus: "single"; main: string } | { focus: "main" | "side"; main: string; side: string };
 
-const SHORTCUTS = /^← for agents(?: · \? for shortcuts)?(?: · \^\/ for side)?(?:\s+⚠ .*)?$/;
+const SHORTCUTS = /^← for agents(?: · (?:\? for shortcuts|esc to interrupt))?(?: · \^\/ for side)?(?:\s+⚠ .*)?$/;
 const TOKEN = /^ov#[0-9a-f]{20}$/;
 const POSSIBLE = /ov#|[0-9a-f]{8}-[0-9a-f]{4}-/i;
 
@@ -23,7 +24,9 @@ function statusItem(screen: string, shortcuts: boolean, split: boolean): string 
   if (!POSSIBLE.test(tail.join("").replaceAll(" ", ""))) return undefined;
   if (!/^[›»] Ask Codex to do anything$/.test(rows[composer]!) && !(split && /^[›»]$/.test(rows[composer]!))) return null;
   if (!split && tail.some(row => /│|Side from main thread|Ask a follow-up question|\^\/ for side/.test(row))) return null;
-  if (tail.shift() !== "" || (shortcuts && !SHORTCUTS.test(tail.pop()?.trim() ?? ""))) return null;
+  const separator = tail.shift();
+  if (separator !== "" && (!separator || !SOLID_RULE_RE.test(separator) || rows[composer - 1] !== separator)) return null;
+  if (shortcuts && !SHORTCUTS.test(tail.pop()?.trim() ?? "")) return null;
   if (!tail.length || tail.length > 4 || tail.some(row => !/^  \S/.test(row))) return null;
   const items = tail.map(row => row.trim()).join("").split("·").map(item => item.trim());
   const possible = items.filter(item => POSSIBLE.test(item));

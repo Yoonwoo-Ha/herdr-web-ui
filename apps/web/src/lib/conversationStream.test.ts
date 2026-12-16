@@ -68,6 +68,58 @@ describe("conversationStream", () => {
     })).toBeNull();
   });
 
+  const codex = { ...claude, source: "codex-transcript" as const };
+  const readingCodex = { ...reading, conversation: codex };
+  const codexPreview = (text: string) => ({
+    type: "conversation-delta" as const, pane_id: "p1", codex_preview: { history_id: "h1", transcript_bytes: 120, text },
+  });
+
+  it("replaces a Codex screen preview with live Markdown and retires it when the answer lands", () => {
+    const first = applyConversationDelta(null, codexPreview("First\nline"), readingCodex);
+    expect(first?.text).toBe("First\nline");
+    const next = applyConversationDelta(first, codexPreview("**First** line"), readingCodex);
+    expect(mergeLiveStreamTail(prompt, next, null).turn?.parts).toEqual([{ kind: "text", text: "**First** line" }]);
+    expect(applyConversationDelta(next, codexPreview("**First** line"), readingCodex)).toBe(next);
+    const same = { historyId: "h1", turns: [prompt], liveStatus: true, conversation: codex };
+    expect(reconcileLiveStreamOverlay(next, same)).toBe(next);
+    const answer: ConversationTurn = { role: "assistant", ts: "2", parts: [{ kind: "text", phase: "final_answer", text: "**First** line." }] };
+    for (const conversation of [{ ...codex, turns: [prompt, answer] }, { ...codex, transcript_bytes: 140 }, { ...codex, history_id: "h2" }, claude]) {
+      const settled = reconcileLiveStreamOverlay(next, { ...same, conversation, turns: conversation.turns });
+      expect(settled).toBeNull();
+      expect(applyConversationDelta(null, codexPreview("Late"), { ...readingCodex, conversation })).toBeNull();
+    }
+    expect(applyConversationDelta(next, preview("Wrong agent"), readingCodex)).toBe(next);
+    expect(applyConversationDelta(next, preview(""), readingCodex)).toBe(next);
+    expect(applyConversationDelta(next, codexPreview(""), readingCodex)).toBeNull();
+  });
+
+  it("keeps private Codex deltas separate from replaceable previews", () => {
+    const screen = applyConversationDelta(null, codexPreview("Screen"), readingCodex);
+    const delta = { type: "conversation-delta", pane_id: "p1", kind: "text", delta: "Private", item_id: "item-1" } as const;
+    const direct = applyConversationDelta(screen, delta, readingCodex);
+    expect(direct?.text).toBe("Private");
+    expect(applyConversationDelta(direct, codexPreview("Screen"), readingCodex)).toBe(direct);
+    expect(applyConversationDelta(direct, codexPreview(""), readingCodex)).toBe(direct);
+    expect(applyConversationDelta(direct, { ...delta, delta: " stream" }, readingCodex)?.text).toBe("Private stream");
+    const dropped = applyConversationDelta(screen, { type: "conversation-delta", pane_id: "p1", reset: true, resync: true }, readingCodex);
+    expect(applyConversationDelta(dropped, codexPreview("Whole reply"), readingCodex)?.text).toBe("Whole reply");
+  });
+
+  it("shows Codex previews after work without mistaking them for a partial recorded message", () => {
+    const work: ConversationTurn["parts"] = [
+      { kind: "text", text: "Checking", phase: "commentary" },
+      { kind: "thinking", text: "Looking" },
+      { kind: "tool", name: "exec", summary: "ls", input: "ls", output: "file" },
+    ];
+    for (const part of work) {
+      const turn: ConversationTurn = { role: "assistant", ts: "2", parts: [part] };
+      const conversation = { ...codex, turns: [prompt, turn] };
+      const next = applyConversationDelta(null, codexPreview("Answer"), { ...readingCodex, conversation, turnCount: 2, lastTurn: turn });
+      expect(mergeLiveStreamTail(turn, next, null).turn?.parts).toEqual([part, { kind: "text", text: "Answer" }]);
+      expect(needsLiveStreamSync(conversation.turns, next)).toBe(false);
+    }
+  });
+
   it("hands identical replies on either side of a tool to their own recorded step", () => {
     const user: ConversationTurn = { role: "user", ts: "1", parts: [{ kind: "text", text: "Check" }] };
     const done = { kind: "text", text: "Done." } as const;

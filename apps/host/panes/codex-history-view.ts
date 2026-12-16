@@ -13,7 +13,7 @@ import { herdrSocketPath, sessionSnapshot } from "../herdr/client.ts";
 import { hcMachine } from "../herdr-core/runtime.ts";
 import { processStartedAt } from "../platform/process-start.ts";
 import { transcriptPage } from "./transcript-pages.ts";
-import { forgets, forgottenSince, rememberPaneRead } from "./transcript-state.ts";
+import { forgets, forgottenSince, rememberCodexPreviewTarget, rememberPaneRead } from "./transcript-state.ts";
 import { pageFile, readSettled, transcriptStream } from "./transcript-stream.ts";
 
 export { loadedCodexView };
@@ -69,12 +69,14 @@ export async function codexDisplayPage(pane: HerdrPane, page: ConversationPage, 
   const live = () => capabilities().attach === runtime && herdrSocketPath() === socket && !forgottenSince(paneId, since)
     && observed() === hint && !servesCommands(paneId) && hcMachine() === null;
   let first = true;
+  let selected: { home: string; path: string } | undefined;
   const answer = await checkedPage(paneId, page, live, async () => {
     const current = first ? pane : (await sessionSnapshot()).panes.find(p => p.pane_id === paneId);
     first = false;
     if (!current || current.terminal_id !== terminalId || current.agent_session?.source === OVIS_CODEX_SOURCE || !live()) return null;
     const match = await codexDisplayRollout(current, hint?.threadId ? hint : null, home);
     if (!match || !live()) return null;
+    selected = match;
     if (hint?.threadId === null && hint.pid === match.pid && (processStartedAt(match.pid) ?? 0) < (hint.time + 1) * 1000) return null;
     if (match.view) return { ...match, ...match.view, terminal: terminalId };
     if (!match.side) return { ...match, terminal: terminalId, parent: null };
@@ -82,6 +84,7 @@ export async function codexDisplayPage(pane: HerdrPane, page: ConversationPage, 
     if (!side?.parent || side.path !== match.path) return null;
     return { ...match, ...side, terminal: terminalId };
   });
+  if (answer && selected) rememberCodexPreviewTarget(paneId, terminalId, socket, selected.home, selected.path, answer);
   return answer && { ...answer, screen: true, version: answerVersion(answer.version, "codex-screen") };
 }
 

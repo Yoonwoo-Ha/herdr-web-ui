@@ -81,7 +81,7 @@ const CONTROL_SOCKET = "app-server-control.sock";
  * <real /tmp>/codex-daemon-<euid>/<sha256 of the canonical advertised path>, in a directory that is
  * a user-owned 0700 directory. Anything else is not the daemon's and is never connected to.
  */
-async function controlSocketTarget(home: string, daemonRoot: () => Promise<string>): Promise<string> {
+export async function controlSocketTarget(home: string, daemonRoot?: () => string): Promise<string> {
   const euid = process.geteuid?.();
   if (euid === undefined) throw new Error("no effective user id");
   const control = join(home, "app-server-control");
@@ -95,7 +95,7 @@ async function controlSocketTarget(home: string, daemonRoot: () => Promise<strin
   }
   if (!entry.isSymbolicLink()) throw new Error("the control socket is not a socket");
   const target = resolve(realControl, await readlink(advertised));
-  const root = await daemonRoot();
+  const root = daemonRoot?.() ?? join(await realpath("/tmp"), `codex-daemon-${euid}`);
   if (target !== join(root, createHash("sha256").update(Buffer.from(advertised)).digest("hex"))) throw new Error("the control socket link leads elsewhere");
   const directory = await lstat(root);
   if (!directory.isDirectory() || directory.uid !== euid || (directory.mode & 0o777) !== 0o700) throw new Error("the daemon directory is not a private one");
@@ -284,7 +284,7 @@ export function createCodexDaemonSource(options: CodexDaemonOptions = {}): Codex
     connecting = (async () => {
       stopped(own);
       // never start one: only a socket that is already there, where Codex puts it, is used
-      const path = await controlSocketTarget(home(), async () => options.daemonRoot?.() ?? join(await realpath("/tmp"), `codex-daemon-${process.geteuid?.() ?? 0}`));
+      const path = await controlSocketTarget(home(), options.daemonRoot);
       stopped(own);
       const started = DaemonConnection.start(path, () => cache.clear(), () => { if (connection === started) connection = null; cache.clear(); });
       const terminate = (): void => started.close();
