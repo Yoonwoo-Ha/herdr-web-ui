@@ -53,7 +53,7 @@ export function StatusBar({ machineId, workspaceId, machine, logoutWarning, plac
             opened the last one does not drop the keyboard's focus */}
         {waiting > 0 && <button
           type="button"
-          className="status-bar-item status-bar-waiting h-[var(--pointer-target)] min-h-[var(--pointer-target)] px-[var(--space-2)] border-0 rounded-pill bg-[color-mix(in_srgb,var(--status-blocked)_14%,transparent)] text-text-strong tabular-nums cursor-pointer aria-disabled:cursor-default [&_svg]:text-status-blocked [&:not([aria-disabled='true'])]:hover:bg-[color-mix(in_srgb,var(--status-blocked)_24%,transparent)] [&:not([aria-disabled='true'])]:active:bg-[color-mix(in_srgb,var(--status-blocked)_30%,transparent)] forced-colors:border forced-colors:border-solid"
+          className="status-bar-item status-bar-waiting h-[var(--pointer-target)] min-h-[var(--pointer-target)] px-[var(--space-2)] border-0 rounded-pill bg-[color-mix(in_srgb,var(--status-blocked)_14%,transparent)] shadow-[var(--surface-highlight)] text-text-strong tabular-nums cursor-pointer transition-[background-color,color] duration-[var(--dur-fast)] ease-out motion-reduce:transition-none aria-disabled:cursor-default [&_svg]:text-status-blocked [&:not([aria-disabled='true'])]:hover:bg-[color-mix(in_srgb,var(--status-blocked)_24%,transparent)] [&:not([aria-disabled='true'])]:active:bg-[color-mix(in_srgb,var(--status-blocked)_30%,transparent)] forced-colors:border forced-colors:border-solid"
           aria-disabled={onNextWaiting === null || undefined}
           onClick={() => onNextWaiting?.()}
           title={t("Open the next session waiting for you")}
@@ -62,7 +62,7 @@ export function StatusBar({ machineId, workspaceId, machine, logoutWarning, plac
           <span className="status-bar-text">{t("{count} waiting for you", { count: waiting })}</span>
         </button>}
         <span className={cn("status-bar-item status-bar-conn", lost && "is-lost text-status-reconnecting")} data-state={connection}>
-          <span className={cn("status-bar-dot w-[var(--dot-size-sm)] h-[var(--dot-size-sm)] rounded-pill", lost ? "bg-status-reconnecting" : "bg-status-done")} aria-hidden="true" />
+          <span className={cn("status-bar-dot w-[var(--dot-size-sm)] h-[var(--dot-size-sm)] rounded-pill", lost ? "bg-status-reconnecting" : "bg-status-done shadow-[0_0_6px_color-mix(in_srgb,var(--status-done)_55%,transparent)]")} aria-hidden="true" />
           {connectionWord}
         </span>
       </span>

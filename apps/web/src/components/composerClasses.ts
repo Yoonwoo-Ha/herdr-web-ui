@@ -7,10 +7,10 @@
  */
 
 export const COMPOSER_SURFACE_BASE_CLS =
-  "composer-surface group/surface relative z-[1] w-[min(100%,var(--chat-w))] mx-auto grid grid-cols-[auto_minmax(0,1fr)_auto] transition-[border-color,box-shadow] duration-[var(--dur-fast)] ease-[var(--ease-out)] motion-reduce:transition-none";
+  "composer-surface group/surface relative z-[1] w-[min(100%,var(--chat-w))] mx-auto grid grid-cols-[auto_minmax(0,1fr)_auto] bg-clip-padding transition-[border-color,box-shadow] duration-[var(--dur-fast)] ease-[var(--ease-out)] motion-reduce:transition-none";
 
 export const COMPOSER_SURFACE_IDLE_CLS =
-  "[border:var(--hairline)_solid_var(--border-strong)] shadow-card focus-within:border-[color-mix(in_srgb,var(--accent)_72%,var(--border-strong))] focus-within:[box-shadow:var(--shadow-card),0_0_0_3px_color-mix(in_srgb,var(--accent)_14%,transparent)]";
+  "[border:var(--hairline)_solid_var(--border-strong)] [box-shadow:var(--shadow-card),var(--surface-highlight)] focus-within:border-[color-mix(in_srgb,var(--accent)_72%,var(--border-strong))] focus-within:[box-shadow:var(--shadow-card),var(--surface-highlight),0_0_0_3px_color-mix(in_srgb,var(--accent)_14%,transparent)]";
 
 export const COMPOSER_SURFACE_DRAGGING_CLS =
   "is-dragging [border:var(--hairline)_solid_var(--accent)] [box-shadow:0_0_0_var(--hairline)_var(--accent)]";
@@ -34,7 +34,7 @@ export const COMPOSER_ICON_BTN_CLS =
   "icon-button inline-flex items-center justify-center flex-none w-[var(--control-h)] h-[var(--control-h)] p-0 bg-transparent [border:var(--hairline)_solid_transparent] rounded-pill text-text-dim cursor-pointer touch-manipulation transition-[background-color,border-color] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:enabled:bg-hover active:bg-elevated active:border-accent active:text-text-strong disabled:opacity-70 disabled:cursor-default focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)] [@media(pointer:coarse)]:min-w-[var(--touch-target)] [@media(pointer:coarse)]:min-h-[calc(var(--touch-target)+var(--space-1))] [&_svg]:w-[var(--icon-size)] [&_svg]:h-[var(--icon-size)]";
 
 export const COMPOSER_ACTION_BASE_CLS =
-  "composer-action relative inline-flex items-center justify-center flex-none w-[var(--space-8)] h-[var(--space-8)] [@media(pointer:coarse)]:w-[var(--touch-target)] [@media(pointer:coarse)]:h-[var(--touch-target)] p-0 border-0 rounded-pill bg-transparent cursor-pointer touch-manipulation disabled:cursor-default focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)] [&_svg]:relative [&_svg]:w-[var(--space-4)] [&_svg]:h-[var(--space-4)]";
+  "composer-action relative inline-flex items-center justify-center flex-none w-[var(--space-8)] h-[var(--space-8)] [@media(pointer:coarse)]:w-[var(--touch-target)] [@media(pointer:coarse)]:h-[var(--touch-target)] p-0 border-0 rounded-pill bg-transparent cursor-pointer touch-manipulation transition-transform duration-[var(--dur-fast)] ease-out motion-reduce:transition-none motion-safe:hover-fine:active:enabled:scale-[0.94] disabled:cursor-default focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)] [&_svg]:relative [&_svg]:w-[var(--space-4)] [&_svg]:h-[var(--space-4)]";
 
 export const COMPOSER_SEND_IDLE_CLS =
   `${COMPOSER_ACTION_BASE_CLS} composer-send text-primary-text [--composer-action-fill:var(--primary)] hover:enabled:[--composer-action-fill:var(--primary-hover)] disabled:opacity-70`;
@@ -49,7 +49,7 @@ export const COMPOSER_QUICK_CLS =
   "composer-quick w-[min(100%,var(--chat-w))] mx-auto flex gap-[var(--space-2)] mb-[var(--space-2)] overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
 
 const COMPOSER_QUICK_REPLY_BASE_CLS =
-  "composer-quick-reply flex-none min-h-[var(--control-h)] [@media(pointer:coarse)]:min-h-[calc(var(--touch-target)+var(--space-1))] px-[var(--space-3)] overflow-hidden rounded-pill bg-elevated text-sm text-ellipsis whitespace-nowrap cursor-pointer touch-manipulation hover:enabled:border-accent disabled:opacity-50 disabled:cursor-default";
+  "composer-quick-reply flex-none min-h-[var(--control-h)] [@media(pointer:coarse)]:min-h-[calc(var(--touch-target)+var(--space-1))] px-[var(--space-3)] overflow-hidden rounded-pill bg-elevated bg-clip-padding shadow-[var(--surface-highlight)] text-sm text-ellipsis whitespace-nowrap cursor-pointer touch-manipulation transition-[background-color,border-color,color,box-shadow] duration-[var(--dur-fast)] ease-out motion-reduce:transition-none hover:enabled:bg-hover hover:enabled:border-accent disabled:opacity-50 disabled:cursor-default";
 
 export const COMPOSER_QUICK_REPLY_CLS =
   `${COMPOSER_QUICK_REPLY_BASE_CLS} max-w-[16em] [border:var(--hairline)_solid_var(--border)] text-text`;
@@ -64,7 +64,7 @@ export const COMPOSER_STATUS_META_CLS =
   "composer-status-meta contents group-data-[hint]/status:flex group-data-[hint]/status:flex-[0_1_auto] group-data-[hint]/status:items-center group-data-[hint]/status:justify-end group-data-[hint]/status:gap-[var(--space-1)] group-data-[hint]/status:min-w-0 group-data-[hint]/status:overflow-hidden [.composer-status[data-hint][data-meta-empty]>&]:contents has-[.composer-context:focus-visible]:overflow-visible has-[.composer-model-switch:focus-visible]:overflow-visible";
 
 export const COMPOSER_PILL_CLS =
-  "composer-pill flex flex-[0_1_auto] items-center gap-[var(--space-2)] min-w-0 h-[var(--control-h)] px-[var(--space-3)] rounded-pill bg-[color-mix(in_srgb,var(--bg-hover)_62%,transparent)] [box-shadow:inset_0_0_0_var(--hairline)_color-mix(in_srgb,var(--border-strong)_65%,transparent)] overflow-hidden transition-[box-shadow,background-color] duration-[var(--dur-fast)] ease-[var(--ease-out)] group-data-[hint-alone]/status:h-[var(--chip-h)] [.composer-status:is([data-model='tight'],[data-model='wrap'])_&]:gap-[var(--space-1)] [.composer-status:is([data-model='tight'],[data-model='wrap'])_&]:px-[var(--space-2)] group-data-[model=wrap]/status:h-auto group-data-[model=wrap]/status:min-h-[var(--control-h)] [.composer-status[data-model='wrap'][data-hint-alone]_&]:h-auto [.composer-status[data-model='wrap'][data-hint-alone]_&]:min-h-[var(--chip-h)] [@media(pointer:coarse)]:has-[.composer-model-switch]:[overflow:clip_visible] has-[.composer-context:focus-visible]:overflow-visible has-[.composer-model-switch:focus-visible]:overflow-visible";
+  "composer-pill flex flex-[0_1_auto] items-center gap-[var(--space-2)] min-w-0 h-[var(--control-h)] px-[var(--space-3)] rounded-pill bg-[color-mix(in_srgb,var(--bg-hover)_62%,transparent)] [box-shadow:var(--surface-highlight),inset_0_0_0_var(--hairline)_color-mix(in_srgb,var(--border-strong)_65%,transparent)] overflow-hidden transition-[box-shadow,background-color] duration-[var(--dur-fast)] ease-[var(--ease-out)] group-data-[hint-alone]/status:h-[var(--chip-h)] [.composer-status:is([data-model='tight'],[data-model='wrap'])_&]:gap-[var(--space-1)] [.composer-status:is([data-model='tight'],[data-model='wrap'])_&]:px-[var(--space-2)] group-data-[model=wrap]/status:h-auto group-data-[model=wrap]/status:min-h-[var(--control-h)] [.composer-status[data-model='wrap'][data-hint-alone]_&]:h-auto [.composer-status[data-model='wrap'][data-hint-alone]_&]:min-h-[var(--chip-h)] [@media(pointer:coarse)]:has-[.composer-model-switch]:[overflow:clip_visible] has-[.composer-context:focus-visible]:overflow-visible has-[.composer-model-switch:focus-visible]:overflow-visible";
 
 export const COMPOSER_PILL_BARE_CLS = "composer-pill is-bare contents";
 

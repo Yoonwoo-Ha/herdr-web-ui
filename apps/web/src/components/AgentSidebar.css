@@ -39,8 +39,8 @@
   inset-inline-start: calc(var(--side-box) / 2);
   width: var(--space-3);
   height: 50%;
-  border-inline-start: var(--hairline) solid var(--border-strong);
-  border-block-end: var(--hairline) solid var(--border-strong);
+  border-inline-start: var(--hairline) solid var(--border-hairline-active);
+  border-block-end: var(--hairline) solid var(--border-hairline-active);
   border-end-start-radius: var(--radius-sm);
   content: "";
   pointer-events: none;
@@ -52,15 +52,15 @@
   border: 0;
   border-end-start-radius: 0;
   background:
-    linear-gradient(var(--border-strong), var(--border-strong)) 0 0 / var(--hairline) 100% no-repeat,
-    linear-gradient(var(--border-strong), var(--border-strong)) 0 50% / 100% var(--hairline) no-repeat;
+    linear-gradient(var(--border-hairline-active), var(--border-hairline-active)) 0 0 / var(--hairline) 100% no-repeat,
+    linear-gradient(var(--border-hairline-active), var(--border-hairline-active)) 0 50% / 100% var(--hairline) no-repeat;
 }
 .agent-item[data-through]::before {
   position: absolute;
   inset-block: 0;
   inset-inline-start: calc(var(--side-box) / 2);
   width: var(--space-3);
-  background: linear-gradient(var(--border-strong), var(--border-strong)) 0 0 / var(--hairline) 100% no-repeat;
+  background: linear-gradient(var(--border-hairline-active), var(--border-hairline-active)) 0 0 / var(--hairline) 100% no-repeat;
   content: "";
   pointer-events: none;
 }

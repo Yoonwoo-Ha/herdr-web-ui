@@ -4,7 +4,7 @@ import type { TelemetryAction } from "../../../../packages/protocol/telemetry.ts
 import { moveDestinations } from "../lib/layoutTargets.ts";
 import { useAppLayout, MachineContext, useMachineApi, useMachineId } from "../lib/machineContext.tsx";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import { ArrowDownAZ, Bell, Columns2, CornerLeftUp, Folder, FolderInput, FolderOpen, FolderSearch, GitBranch, Globe, History, ListFilter, LoaderCircle, Maximize2, MessageSquarePlus, Minimize2, Monitor, PanelLeft, Pencil, Pin, Plus, Puzzle, RefreshCw, RotateCcw, Rows2, Settings, SunMoon, SwitchCamera, TextSearch, X } from "lucide-react";
+import { ArrowDownAZ, Bell, Columns2, CornerLeftUp, Folder, FolderInput, FolderOpen, FolderSearch, GitBranch, Globe, History, ListFilter, LoaderCircle, Maximize2, MessageSquarePlus, Minimize2, Monitor, PanelLeft, Pencil, Pin, Plus, Puzzle, RefreshCw, RotateCcw, Rows2, Search, Settings, SunMoon, SwitchCamera, TextSearch, X } from "lucide-react";
 
 import "./CommandPalette.css";
 import { MENU_HEADING_CLS, menuItemClasses } from "./ui/menuClasses.ts";
@@ -149,7 +149,7 @@ function PaletteFilters({ label, onKeyDown, children }: { label: string; onKeyDo
   return (
     <div
       ref={row}
-      className="palette-filters flex flex-none gap-1 px-3 py-2 overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden bg-panel border-b border-border"
+      className="palette-filters flex flex-none gap-1.5 px-3 py-2 overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden bg-panel border-b border-border-hairline"
       role="radiogroup"
       aria-label={label}
       onKeyDown={onKeyDown}
@@ -160,7 +160,7 @@ function PaletteFilters({ label, onKeyDown, children }: { label: string; onKeyDo
 }
 
 const KBD_CLS =
-  "kbd inline-flex items-center h-[var(--kbd-h)] px-[var(--space-1)] border [border-width:var(--hairline)] border-border-strong border-b-[length:var(--space-half)] rounded-sm bg-elevated text-text-dim font-mono text-meta leading-none";
+  "kbd inline-flex items-center justify-center min-w-[var(--kbd-h)] h-[var(--kbd-h)] px-[var(--space-1)] border [border-width:var(--hairline)] border-border-strong border-b-[length:var(--space-half)] rounded-xs bg-elevated shadow-[var(--surface-highlight)] text-text-dim font-mono text-2xs leading-none";
 
 function ShortcutHint({ shortcutId }: { shortcutId?: ShortcutId | undefined }) {
   const { settings } = useSettings();
@@ -173,7 +173,7 @@ function ShortcutHint({ shortcutId }: { shortcutId?: ShortcutId | undefined }) {
 const PALETTE_SCRIM_CLASS =
   "palette-scrim [@media(min-width:641px)]:[&.palette-scrim]:items-start [@media(min-width:641px)]:pt-[var(--palette-top)] [@media(max-width:640px)]:[&.palette-scrim]:items-end [@media(max-width:640px)]:pt-0";
 const PALETTE_DIALOG_CLASS =
-  "menu command-palette [&.command-palette]:bg-surface-overlay [@media(min-width:641px)]:[&.command-palette]:rounded-lg [@media(max-width:640px)]:[&.command-palette]:rounded-t-xl [@media(max-width:640px)]:[&.command-palette]:rounded-b-none px-0 pt-0 [@media(min-width:641px)]:w-[min(100%,var(--palette-w))] [@media(min-width:641px)]:max-h-[calc(100%-var(--palette-top)-var(--space-4))] [@media(min-width:641px)]:pb-0 [@media(max-width:640px)]:w-full [@media(max-width:640px)]:h-[calc(100%-max(var(--space-8),calc(env(safe-area-inset-top,0px)+var(--space-2))))] [@media(max-width:640px)]:max-h-[calc(100%-max(var(--space-8),calc(env(safe-area-inset-top,0px)+var(--space-2))))] [@media(max-width:640px)]:pb-[env(safe-area-inset-bottom,0px)] [@media(max-width:640px)]:[[data-keyboard]_&]:pb-0";
+  "menu command-palette [&.command-palette]:bg-surface-overlay [&.command-palette]:border-border-hairline-active [&.command-palette]:shadow-dialog [@media(min-width:641px)]:[&.command-palette]:rounded-xl [@media(max-width:640px)]:[&.command-palette]:rounded-t-xl [@media(max-width:640px)]:[&.command-palette]:rounded-b-none px-0 pt-0 [@media(min-width:641px)]:w-[min(100%,var(--palette-w))] [@media(min-width:641px)]:max-h-[calc(100%-var(--palette-top)-var(--space-4))] [@media(min-width:641px)]:pb-0 [@media(max-width:640px)]:w-full [@media(max-width:640px)]:h-[calc(100%-max(var(--space-8),calc(env(safe-area-inset-top,0px)+var(--space-2))))] [@media(max-width:640px)]:max-h-[calc(100%-max(var(--space-8),calc(env(safe-area-inset-top,0px)+var(--space-2))))] [@media(max-width:640px)]:pb-[env(safe-area-inset-bottom,0px)] [@media(max-width:640px)]:[[data-keyboard]_&]:pb-0";
 const PALETTE_FILTER_CHECKED_DEFAULT = "aria-checked:bg-hover aria-checked:border-border-strong aria-checked:text-text-strong";
 const PALETTE_FILTER_CHECKED: Partial<Record<PaletteStatusFilter, string>> = {
   blocked: "aria-checked:bg-status-blocked-tint aria-checked:border-transparent aria-checked:text-status-blocked forced-colors:aria-checked:border-current",
@@ -724,7 +724,8 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines: lis
     >
       <div className="contents" data-sheet-stroke={running !== null ? "own" : undefined}>
       {!watching && machines.filter((machine) => machineOnline(machine)).map((machine) => <MachineContext.Provider key={machine.id} value={machine.id}><PaletteBranchReader machine={machine} onChange={onInventory} /></MachineContext.Provider>)}
-      <div className="palette-search flex flex-none items-center gap-2 p-3 bg-panel border-b border-border [@media(max-width:640px)]:sticky [@media(max-width:640px)]:top-0 [@media(max-width:640px)]:z-[var(--z-popover)] [@media(max-width:640px)]:pt-4">
+      <div className="palette-search flex flex-none items-center gap-2.5 px-3.5 py-3 bg-panel border-b border-border-hairline [@media(max-width:640px)]:sticky [@media(max-width:640px)]:top-0 [@media(max-width:640px)]:z-[var(--z-popover)] [@media(max-width:640px)]:pt-4">
+        <Search className="flex-none w-[var(--icon-size-md)] h-[var(--icon-size-md)] text-text-dim pointer-events-none" aria-hidden="true" />
         <input ref={inputRef} className="input flex-auto min-w-0 [@media(pointer:coarse)]:h-[var(--touch-target)] [@media(pointer:coarse)]:min-h-[var(--touch-target)]" type="search" value={query} placeholder={t("Search panes and actions…")} aria-label={t("Search panes and actions")} aria-controls="palette-results" aria-activedescendant={itemCount ? `palette-item-${activeIndex}` : undefined} onKeyDown={onInputKeyDown} onChange={(event) => { setQuery(event.target.value); setSelection(NO_SELECTION); }} />
         <Button variant="icon" className="[&_svg]:w-[var(--icon-size)] [&_svg]:h-[var(--icon-size)] [@media(pointer:coarse)]:w-[var(--touch-target)] [@media(pointer:coarse)]:h-[var(--touch-target)]" aria-label={t("Close command palette")} title={t("Close command palette")} onClick={onClose}><X /></Button>
       </div>
@@ -759,7 +760,7 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines: lis
         </PaletteFilters>
       )}
       {pluginError !== null && <p className="palette-error flex-none max-h-[calc(var(--app-height,100dvh)*0.25)] m-0 overflow-y-auto overscroll-contain px-3 py-2 [overflow-wrap:anywhere] text-danger-text text-sm whitespace-pre-wrap bg-danger-tint border-b border-border" role="alert">{pluginError}</p>}
-      <div ref={resultsRef} className="palette-results flex-auto min-h-0 overflow-y-auto overscroll-contain p-1 [&_.menu-item]:w-full [@media(pointer:coarse)]:[&_.menu-item]:min-h-[var(--touch-target)]" id="palette-results" role="listbox">
+      <div ref={resultsRef} className="palette-results flex-auto min-h-0 overflow-y-auto overscroll-contain p-1.5 [&_.menu-item]:w-full [@media(pointer:coarse)]:[&_.menu-item]:min-h-[var(--touch-target)]" id="palette-results" role="listbox">
         {sections.map((section) => {
           const headingId = `palette-heading-${section.id}`;
           const fullHeading = [section.machineName, section.heading, section.branch].filter(Boolean).join(" › ");
@@ -836,7 +837,7 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines: lis
           </p>
         )}
       </div>
-      <footer className="palette-footer flex flex-none items-center gap-3 min-h-[var(--control-h)] px-3 py-2 bg-panel border-t border-border text-text-dim text-meta">
+      <footer className="palette-footer flex flex-none items-center gap-3 min-h-[var(--control-h)] px-3.5 py-2 bg-surface-chrome border-t border-border-hairline text-text-dim text-meta">
         <div className="palette-footer-where flex flex-auto flex-col min-w-0" aria-live="polite">
           {footerPlace && <span className="palette-footer-place truncate text-text font-medium" title={footerPlace}>{footerPlace}</span>}
           <span className="palette-footer-path truncate min-h-[calc(1em*var(--lh-base))] font-mono text-meta" title={footerPath || undefined}>{footerPath}</span>

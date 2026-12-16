@@ -34,8 +34,10 @@
   flex-direction: column;
   min-width: 0;
   background: var(--surface-raised);
+  background-clip: padding-box;
   border: var(--hairline) solid var(--border);
   border-radius: var(--radius-lg);
+  box-shadow: var(--surface-highlight);
 }
 
 .settings-card > .settings-row,
@@ -60,7 +62,13 @@
 }
 
 .settings-card > * + * {
-  border-top: var(--hairline) solid var(--border);
+  border-top: var(--hairline) solid var(--border-hairline);
+}
+
+@media (prefers-contrast: more) {
+  .settings-card > * + * {
+    border-top-color: var(--border);
+  }
 }
 
 .settings-item {

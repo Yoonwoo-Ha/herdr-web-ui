@@ -776,7 +776,7 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
                     )
                   : browserTabs
                     ? cn(
-                        "items-center flex-[0_1_auto] min-w-[var(--tab-min-w)] max-w-[var(--tab-max-w)] h-[var(--tab-h)] mb-0 border-[length:var(--hairline)] border-solid rounded-sm [@media(pointer:coarse)]:h-[44px]",
+                        "items-center flex-[0_1_auto] min-w-[var(--tab-min-w)] max-w-[var(--tab-max-w)] h-[var(--tab-h)] mb-0 border-[length:var(--hairline)] border-solid rounded-sm bg-clip-padding transition-[background-color,border-color,box-shadow] duration-[var(--dur-fast)] ease-out motion-reduce:transition-none [@media(pointer:coarse)]:h-[44px]",
                         active
                           ? "is-active bg-[var(--tab-open-bg)] border-[var(--tab-open-border)] shadow-[var(--tab-open-shadow)] [@media(pointer:coarse)]:min-w-[160px] [@media(min-width:769px)]:[.pane-slot.is-inactive_&]:bg-transparent [@media(min-width:769px)]:[.pane-slot.is-inactive_&]:border-[var(--divider)] [@media(min-width:769px)]:[.pane-slot.is-inactive_&]:shadow-none"
                           : "border-transparent hover:bg-[var(--tab-hover-bg)]",

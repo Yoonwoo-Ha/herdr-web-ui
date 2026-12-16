@@ -16,7 +16,7 @@ export const CHAT_USER_ROW_CLS =
   "chat-user-row self-stretch flex flex-col items-end gap-[var(--space-1)] [@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))_and_(min-width:481px)]:flex-row-reverse [@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))_and_(min-width:481px)]:justify-start [@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))_and_(min-width:481px)]:gap-[var(--space-2)]";
 
 export const CHAT_BUBBLE_BASE_CLS =
-  "chat-bubble max-w-[80%] [@media(max-width:480px)]:max-w-[92%] px-[var(--space-4)] py-[var(--space-3)] border-[length:var(--hairline)] border-solid border-[color-mix(in_srgb,var(--border-strong)_70%,transparent)] rounded-tl-xl rounded-tr-xl rounded-br-sm rounded-bl-xl bg-[color-mix(in_srgb,var(--bg-elevated)_90%,var(--accent))] shadow-thumb text-[length:var(--chat-fs-body)] leading-[var(--lh-prose)] wrap-anywhere [@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))_and_(min-width:481px)]:min-w-0";
+  "chat-bubble max-w-[80%] [@media(max-width:480px)]:max-w-[92%] px-[var(--space-4)] py-[var(--space-3)] border-[length:var(--hairline)] border-solid border-[color-mix(in_srgb,var(--border-strong)_70%,transparent)] rounded-tl-xl rounded-tr-xl rounded-br-sm rounded-bl-xl bg-[color-mix(in_srgb,var(--bg-elevated)_90%,var(--accent))] bg-clip-padding [box-shadow:var(--surface-highlight),var(--shadow-thumb)] text-[length:var(--chat-fs-body)] leading-[var(--lh-prose)] wrap-anywhere [@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))_and_(min-width:481px)]:min-w-0";
 
 export const CHAT_BUBBLE_CLS = `${CHAT_BUBBLE_BASE_CLS} text-text-strong`;
 
@@ -93,7 +93,7 @@ export const CHAT_CMD_LINE_CLS =
   "chat-cmd-line flex-1 min-w-0 m-0 text-text-strong font-mono text-xs leading-[var(--lh-base)] whitespace-pre-wrap wrap-anywhere";
 
 export const WORK_ROW_DIFFSTAT_CLS =
-  "work-row-diffstat flex-none inline-flex items-center gap-[var(--space-1)] px-[var(--space-1)] rounded-sm bg-[color-mix(in_srgb,var(--bg-elevated)_55%,transparent)] font-mono text-2xs font-medium [font-variant-numeric:var(--font-numeric)] whitespace-nowrap";
+  "work-row-diffstat flex-none inline-flex items-center gap-[var(--space-1)] px-[var(--space-1-5)] rounded-pill bg-[color-mix(in_srgb,var(--bg-elevated)_65%,transparent)] shadow-[inset_0_0_0_var(--hairline)_var(--border-hairline)] font-mono text-2xs font-medium [font-variant-numeric:var(--font-numeric)] whitespace-nowrap";
 
 export const CHAT_CODE_MORE_CLS =
   "markdown-code-more w-full min-h-[var(--control-h)] px-[var(--space-3)] border-0 border-t-[length:var(--hairline)] border-t-border bg-transparent text-text-dim font-mono text-meta text-left cursor-pointer select-none hover:bg-hover hover:text-text [@media(pointer:coarse)]:min-h-[var(--touch-target)] [@media(pointer:coarse)]:touch-manipulation";
@@ -124,7 +124,7 @@ export const WORK_PENDING_HEAD_CLS =
   `work-block-head ${WORK_HEAD_COMMON_CLS} text-sm cursor-default [--work-shimmer-surface:var(--surface-card)]`;
 
 export const WORK_ROW_HEAD_CLS =
-  `work-row-head ${WORK_HEAD_COMMON_CLS} font-mono text-xs cursor-pointer hover:[--work-shimmer-surface:var(--bg-hover)] hover:bg-hover hover:text-text aria-expanded:bg-[color-mix(in_srgb,var(--bg-elevated)_55%,transparent)] aria-expanded:text-text`;
+  `work-row-head ${WORK_HEAD_COMMON_CLS} font-mono text-xs cursor-pointer hover:[--work-shimmer-surface:var(--bg-hover)] hover:bg-hover hover:text-text aria-expanded:bg-[color-mix(in_srgb,var(--bg-elevated)_55%,transparent)] aria-expanded:shadow-[var(--surface-highlight)] aria-expanded:text-text`;
 
 const WORK_CARET_COMMON_CLS =
   "work-row-caret flex-none inline-flex items-center justify-center w-[var(--fs-sm)] h-[var(--fs-sm)] text-text-dim transition-opacity duration-[var(--dur-fast)] ease-out motion-reduce:transition-none group-aria-expanded/head:opacity-85 group-hover/head:opacity-90 [&_svg]:w-full [&_svg]:h-full";

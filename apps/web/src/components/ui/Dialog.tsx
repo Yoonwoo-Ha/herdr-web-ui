@@ -367,7 +367,7 @@ export function UiDialog({
             initialFocus={paused ? false : initialFocus}
             finalFocus={false}
             className={cn(
-              "modal flex flex-col overflow-hidden rounded-xl border border-border bg-panel shadow-menu max-[640px]:rounded-b-none",
+              "modal flex flex-col overflow-hidden rounded-xl border border-border-hairline-active bg-panel bg-clip-padding shadow-dialog max-[640px]:rounded-b-none",
               className,
             )}
           >

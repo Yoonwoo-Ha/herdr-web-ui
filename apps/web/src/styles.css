@@ -281,13 +281,15 @@
   --tab-strip-bg: var(--surface-chrome);
   --tab-open-bg: color-mix(in srgb, var(--text-strong) 8%, var(--bg));
   --tab-open-border: color-mix(in srgb, var(--text-strong) 16%, transparent);
-  --tab-open-shadow: none;
+  --tab-open-shadow: inset 0 1px 0 color-mix(in srgb, var(--text-strong) 8%, transparent), 0 1px 2px rgba(0, 0, 0, 0.28);
   --tab-hover-bg: color-mix(in srgb, var(--text-strong) 7%, transparent);
   --header-tool-bg: var(--tab-strip-bg);
   --header-tool-border: var(--divider);
   --control-bg: var(--bg-elevated);
   --control-border: var(--border);
-  --control-shadow: none;
+  --control-shadow: inset 0 1px 0 color-mix(in srgb, var(--text-strong) 6%, transparent), 0 1px 2px rgba(0, 0, 0, 0.22);
+  --surface-highlight: inset 0 1px 0 color-mix(in srgb, var(--text-strong) 7%, transparent);
+  --shadow-inset: inset 0 1px 2px rgba(0, 0, 0, 0.24);
   --side-hover: color-mix(in srgb, var(--bg-hover) 50%, var(--bg-nav));
   --side-selected: var(--bg-hover);
   --segmented-track-bg: var(--bg-elevated);
@@ -306,8 +308,9 @@
   --breathe-min-opacity: 0.68;
 
   /* overlay & control shadows without double border ring (G-153, G-157) */
-  --shadow-menu: 0 8px 24px rgba(0, 0, 0, 0.28);
-  --shadow-thumb: 0 1px 2px rgba(0, 0, 0, 0.18), 0 0 0 var(--hairline) color-mix(in srgb, var(--text) 10%, transparent);
+  --shadow-menu: 0 12px 32px -4px rgba(0, 0, 0, 0.45), 0 4px 12px -2px rgba(0, 0, 0, 0.28), inset 0 1px 0 color-mix(in srgb, var(--text-strong) 7%, transparent);
+  --shadow-dialog: 0 24px 64px -12px rgba(0, 0, 0, 0.65), 0 8px 24px -6px rgba(0, 0, 0, 0.4), inset 0 1px 0 color-mix(in srgb, var(--text-strong) 8%, transparent);
+  --shadow-thumb: 0 1px 3px rgba(0, 0, 0, 0.32), inset 0 1px 0 color-mix(in srgb, var(--text-strong) 9%, transparent), 0 0 0 var(--hairline) color-mix(in srgb, var(--text) 10%, transparent);
 
   /* browser surface roles: selection, caret, scrollbar (G-156) */
   --selection-bg: color-mix(in srgb, var(--accent) 28%, transparent);
@@ -444,12 +447,14 @@
   --border-hairline-active: color-mix(in srgb, var(--text-strong) 24%, transparent);
   --tab-open-bg: color-mix(in srgb, var(--bg-panel) 20%, #fff);
   --tab-open-border: color-mix(in srgb, var(--text-strong) 18%, transparent);
-  --tab-open-shadow: 0 1px 2px rgba(40, 32, 22, 0.08);
+  --tab-open-shadow: 0 1px 2px rgba(40, 32, 22, 0.08), 0 1px 1px rgba(40, 32, 22, 0.04), inset 0 1px 0 color-mix(in srgb, var(--bg-input) 90%, transparent);
   --header-tool-bg: var(--tab-open-bg);
   --header-tool-border: var(--tab-open-border);
   --control-bg: var(--tab-open-bg);
   --control-border: var(--tab-open-border);
   --control-shadow: var(--tab-open-shadow);
+  --surface-highlight: inset 0 1px 0 color-mix(in srgb, var(--bg-input) 85%, transparent);
+  --shadow-inset: inset 0 1px 2px rgba(40, 32, 22, 0.06);
   --side-hover: color-mix(in srgb, var(--text-strong) 6%, transparent);
   --side-selected: var(--tab-open-bg);
   --segmented-track-bg: var(--surface-chrome);
@@ -457,7 +462,9 @@
   --segmented-chosen-bg: var(--tab-open-bg);
   --switch-thumb-on: var(--accent);
   --switch-track-bg: color-mix(in srgb, var(--text) 6%, transparent);
-  --shadow-menu: 0 8px 24px rgba(40, 32, 22, 0.08);
+  --shadow-menu: 0 12px 32px -4px rgba(40, 32, 22, 0.12), 0 4px 10px -2px rgba(40, 32, 22, 0.06), inset 0 1px 0 color-mix(in srgb, var(--bg-input) 90%, transparent);
+  --shadow-dialog: 0 24px 64px -12px rgba(40, 32, 22, 0.2), 0 8px 20px -4px rgba(40, 32, 22, 0.09), inset 0 1px 0 color-mix(in srgb, var(--bg-input) 90%, transparent);
+  --shadow-thumb: 0 1px 2px rgba(40, 32, 22, 0.12), 0 0 0 var(--hairline) color-mix(in srgb, var(--text) 10%, transparent);
 }
 
 /* Charcoal in light: plain paper with ink for the accent and the cursor */
@@ -2072,13 +2079,17 @@ button {
   height: var(--control-h);
   padding: 0;
   background: transparent;
+  background-clip: padding-box;
   border: var(--hairline) solid transparent;
   border-radius: var(--radius-md);
   color: var(--text);
   cursor: pointer;
   transition:
     background-color var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) var(--ease-out);
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
 }
 
 .icon-button.is-outlined {
@@ -2119,6 +2130,7 @@ button {
   height: var(--control-h);
   padding: 0 var(--space-3);
   background: var(--control-bg);
+  background-clip: padding-box;
   border: var(--hairline) solid var(--control-border);
   box-shadow: var(--control-shadow);
   border-radius: var(--radius-md);
@@ -2131,7 +2143,10 @@ button {
   transition:
     background-color var(--dur-fast) var(--ease-out),
     border-color var(--dur-fast) var(--ease-out),
-    opacity var(--dur-fast) var(--ease-out);
+    box-shadow var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
 }
 
 .btn svg {
@@ -2143,6 +2158,10 @@ button {
   .btn:hover:not(:disabled) {
     background: var(--bg-hover);
     border-color: var(--border-strong);
+  }
+
+  .btn:active:not(:disabled) {
+    transform: scale(0.985);
   }
 }
 
@@ -2222,9 +2241,10 @@ button {
   width: min(100%, var(--dialog-w));
   max-height: min(100%, var(--dialog-max-h));
   background: var(--bg-panel);
+  background-clip: padding-box;
   border: var(--hairline) solid var(--border);
   border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-menu);
+  box-shadow: var(--shadow-dialog);
   overflow: hidden;
 }
 
@@ -2347,8 +2367,10 @@ button {
   height: var(--control-h);
   padding: 0 var(--space-3);
   background: var(--bg-input);
+  background-clip: padding-box;
   border: var(--hairline) solid var(--border-input);
   border-radius: var(--radius-md);
+  box-shadow: var(--shadow-inset);
   color: var(--text-strong);
   font: inherit;
   /* a field follows the interface size like the label beside it; on iOS, lib/viewport.ts arms it to
@@ -2356,6 +2378,17 @@ button {
      it), which is when Safari decides whether to zoom the page; a larger interface size stays as it is */
   --field-fs: var(--fs-md);
   font-size: var(--field-fs);
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+
+@media (hover: hover) {
+  .input:hover:not(:disabled):not(:focus),
+  .select:hover:not(:disabled):not(:focus) {
+    border-color: color-mix(in srgb, var(--text) 35%, var(--border-input));
+  }
 }
 
 .input[data-armed],
@@ -2541,6 +2574,8 @@ button {
     --bar-bg: var(--bg-panel);
     --card-glass: var(--bg-elevated);
     --glass-blur: none;
+    --surface-highlight: inset 0 0 0 transparent;
+    --shadow-inset: inset 0 0 0 transparent;
     --border-contrast: var(--text);
     --border: var(--border-strong);
     --border-input: var(--border-contrast);
@@ -2569,8 +2604,14 @@ time {
   }
 
   .icon-button,
-  .btn {
+  .btn,
+  .input,
+  .select {
     transition: none;
+  }
+
+  .btn:active:not(:disabled) {
+    transform: none;
   }
 
   .modal-scrim,

@@ -108,7 +108,9 @@
   --shadow-pop: var(--shadow-pop);
   --shadow-card: var(--shadow-card);
   --shadow-menu: var(--shadow-menu);
+  --shadow-dialog: var(--shadow-dialog);
   --shadow-thumb: var(--shadow-thumb);
+  --shadow-inset: var(--shadow-inset);
 
   /* Easing */
   --ease-out: var(--ease-out);

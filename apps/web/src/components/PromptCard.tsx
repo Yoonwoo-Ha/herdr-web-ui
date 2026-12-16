@@ -17,7 +17,7 @@ import { cn } from "./ui/cn.ts";
 
 const PROMPT_HINT_CLASS = "prompt-card-hint flex-none m-0 text-text-dim text-xs leading-[var(--lh-base)]";
 const PROMPT_OPTION_BASE =
-  "prompt-card-option group w-full min-h-[var(--control-h)] flex items-baseline gap-[var(--space-2)] px-[var(--space-3)] py-[var(--space-2)] border rounded-lg text-sm leading-[var(--lh-base)] text-left [overflow-wrap:anywhere] touch-manipulation transition-[background-color,border-color] duration-[var(--dur-fast)] ease-out motion-reduce:transition-none focus-visible:bg-hover [@media(pointer:coarse)]:min-h-[var(--touch-target)] [@media(pointer:coarse)]:text-lg";
+  "prompt-card-option group w-full min-h-[var(--control-h)] flex items-baseline gap-[var(--space-2)] px-[var(--space-3)] py-[var(--space-2)] border rounded-lg bg-clip-padding text-sm leading-[var(--lh-base)] text-left [overflow-wrap:anywhere] touch-manipulation transition-[background-color,border-color,box-shadow,color] duration-[var(--dur-fast)] ease-out motion-reduce:transition-none focus-visible:bg-hover hover-fine:hover:shadow-[var(--surface-highlight)] [@media(pointer:coarse)]:min-h-[var(--touch-target)] [@media(pointer:coarse)]:text-lg";
 
 function scopeCue(t: Translate, scope: ApprovalScope): string {
   switch (scope) {
@@ -171,7 +171,7 @@ export function PromptCard({ paneId, prompt, onPromptChanged, onTextChange, init
   return (
     <section
       className={cn(
-        "prompt-card flex-[0_1_auto] min-h-0 max-h-[max(calc(var(--app-height,100dvh)*var(--prompt-card-share)),calc(var(--touch-target)*6))] [@media(min-width:769px)]:max-h-[max(calc((var(--app-height,100dvh)-var(--control-h))*var(--prompt-card-share)),calc(var(--touch-target)*6))] px-[var(--space-4)] pt-[var(--space-3)] pb-0 flex flex-col gap-[var(--space-2)] overflow-y-auto overscroll-contain border border-border-strong rounded-2xl bg-elevated shadow-card",
+        "prompt-card flex-[0_1_auto] min-h-0 max-h-[max(calc(var(--app-height,100dvh)*var(--prompt-card-share)),calc(var(--touch-target)*6))] [@media(min-width:769px)]:max-h-[max(calc((var(--app-height,100dvh)-var(--control-h))*var(--prompt-card-share)),calc(var(--touch-target)*6))] px-[var(--space-4)] pt-[var(--space-3)] pb-0 flex flex-col gap-[var(--space-2)] overflow-y-auto overscroll-contain border border-border-hairline-active rounded-2xl bg-elevated bg-clip-padding [box-shadow:var(--shadow-card),var(--surface-highlight)]",
         prompt.kind === "question" && "is-question",
         prompt.kind === "question" && screenWords === null ? "[--prompt-card-share:0.8]" : "[--prompt-card-share:0.6]",
         folded && "is-folded [&>:not(.prompt-card-header):not(.prompt-card-error):not(.visually-hidden)]:hidden",

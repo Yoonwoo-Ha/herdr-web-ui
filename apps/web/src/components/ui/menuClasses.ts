@@ -12,7 +12,7 @@ export function menuSurfaceClasses(
   { padding = "1", shadow = "menu", overflow = "hidden", rounded = "lg" }: MenuSurfaceOptions = {},
 ): string {
   return cn(
-    "menu flex flex-col bg-surface-overlay border [border-width:var(--hairline)] border-border",
+    "menu flex flex-col bg-surface-overlay bg-clip-padding border [border-width:var(--hairline)] border-border-hairline-active",
     padding === "1" && "p-[var(--space-1)]",
     shadow === "menu" && "shadow-menu",
     overflow === "hidden" ? "overflow-hidden" : "overflow-x-hidden overflow-y-auto",
@@ -53,7 +53,7 @@ export function menuItemClasses(
     text === "sm" && "text-sm",
     bg === "transparent" && "bg-transparent",
     color === "text" && "text-text",
-    selected && "aria-selected:bg-hover aria-selected:text-text-strong aria-selected:font-[var(--fw-selected)]",
+    selected && "aria-selected:bg-hover aria-selected:text-text-strong aria-selected:font-[var(--fw-selected)] aria-selected:[box-shadow:var(--surface-highlight)]",
     hover && "hover-fine:hover:bg-hover hover-fine:hover:text-text-strong",
     extra,
   );

@@ -166,7 +166,7 @@ export function UiPopoverContent({
         <Popover.Popup
           role={role}
           className={cn(
-            "rounded-lg border border-border bg-surface-overlay text-text shadow-pop outline-none",
+            "rounded-xl border border-border-hairline-active bg-surface-overlay bg-clip-padding text-text shadow-menu outline-none",
             constrainHeight && "max-h-[var(--available-height)] overflow-y-auto",
             className,
           )}

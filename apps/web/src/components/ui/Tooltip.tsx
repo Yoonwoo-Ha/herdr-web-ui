@@ -64,7 +64,7 @@ export function UiTooltipContent({
       >
         <Tooltip.Popup
           className={cn(
-            "hidden hover-fine:block rounded-md border border-border bg-elevated px-2 py-1 text-xs text-text-strong shadow-card",
+            "hidden hover-fine:block rounded-md border border-border-hairline-active bg-surface-overlay bg-clip-padding px-2 py-1 text-xs font-medium text-text-strong shadow-menu",
             className,
           )}
           {...popupProps}
