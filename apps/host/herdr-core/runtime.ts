@@ -432,7 +432,7 @@ export async function startRuntime(stateDirGiven: string, agents: RuntimeAgents,
     // A presence at the address (platform/presence.ts), which speaks nothing, is what an SSH peer checks and what keeps a
     // server of the previous version, which takes no folder lock, out: its probe (POSIX) or its bind (a Windows pipe)
     // finds it held
-    presence = await holdPresence(address, platform);
+    presence = await holdPresence(address, platform, folderHeld);
     unserve = serveWire(address, forwarding(core.wire, (call) => {
       handed.add(call);
       const done = () => handed.delete(call);

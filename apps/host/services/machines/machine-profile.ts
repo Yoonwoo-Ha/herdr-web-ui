@@ -13,7 +13,8 @@ import { discoverPinnableHerdrSessions, heldHerdrSocketStatus, type HerdrSocketP
 import { checkHerdrSockets, HerdrError, herdrSocketPath, ping } from "../../herdr/client.ts";
 import { isJsonObject, jsonResponse, setRequestRoute } from "../../platform/http.ts";
 import { errorResponse } from "../../herdr/worded-errors.ts";
-import { acquireOwnerDirectory, holdFolderForLife, holdForLife, liveOwner, OwnerGuardBusy } from "../../platform/owner-guard.ts";
+import { acquireOwnerDirectory, type HeldFolder, holdFolderForLife, holdForLife, liveOwner, OwnerGuardBusy } from "../../platform/owner-guard.ts";
+import { heldStateFolderPath, StateFolderRefusal } from "../../platform/state-folder.ts";
 import { writePrivateState } from "../../platform/private-state.ts";
 import { MARKER, markedByProfile } from "../../platform/profile-marker.ts";
 import { stateDirNames } from "../../platform/update-state.ts";
@@ -113,7 +114,7 @@ export function claimServerState(told: string | undefined) {
   const stateDir = walkedStateDir(told);
   // a server serving herdr-core from this folder holds it (holdStateFolder) and keeps the profile out; this shared lease,
   // held for the profile's life, keeps such a start out in turn. Taken before anything is written here
-  let folderLease: () => void;
+  let folderLease: HeldFolder;
   try { folderLease = holdFolderForLife(stateDir, "shared"); }
   catch (error) {
     if (error instanceof OwnerGuardBusy) throw new MachineProfileError(`Another Ovis owns this state directory: ${stateDir} is held by a server serving herdr-core, so no server was started; quit that Ovis first, or ${own}`);
@@ -124,7 +125,8 @@ export function claimServerState(told: string | undefined) {
 }
 
 /** claimServerState's claim of a folder it walked and leased: nothing in it changes before these checks pass. */
-function claimLeased(stateDir: string, own: string, folderLease: () => void) {
+function claimLeased(stateDir: string, own: string, folderLease: HeldFolder) {
+  const folder = () => heldStateFolderPath(stateDir, folderLease);
   const updates = join(stateDir, "updates");
   let ids: Dirent[] = [];
   try { ids = readdirSync(updates, { withFileTypes: true }); }
@@ -135,8 +137,8 @@ function claimLeased(stateDir: string, own: string, folderLease: () => void) {
   }
   const marker = join(stateDir, MARKER);
   const look = () => {
-    const entries = readdirSync(stateDir).filter((name) => name !== "serve.own");
-    const marked = entries.includes(MARKER) && markedByProfile(marker);
+    const entries = readdirSync(folder()).filter((name) => name !== "serve.own");
+    const marked = entries.includes(MARKER) && markedByProfile(join(folder(), MARKER));
     return { marked, foreign: !marked && entries.length > 0, wrongMarker: !marked && entries.includes(MARKER) };
   };
   const foreign = (found: ReturnType<typeof look>) => new MachineProfileError(found.wrongMarker
@@ -145,7 +147,7 @@ function claimLeased(stateDir: string, own: string, folderLease: () => void) {
   const first = look();
   if (first.foreign) throw foreign(first);
   const running = "Another server already owns this Ovis state directory, so no second server was started";
-  const hold = join(stateDir, "serve.own");
+  const hold = join(folder(), "serve.own");
   const cannotHold = (error: unknown) => new MachineProfileError(`The machine profile cannot hold its state folder, so no server was started (${error instanceof Error ? error.message : String(error)})`);
   let made = false;
   try {
@@ -160,24 +162,41 @@ function claimLeased(stateDir: string, own: string, folderLease: () => void) {
     if (error instanceof OwnerGuardBusy) throw new MachineProfileError(`${running} (${hold} is held)`);
     throw cannotHold(error);
   }
-  // again under the hold: an ordinary preview server may have held the folder, written its state and gone between
-  // the first look and the hold. Its refusal leaves the folder as it was found: the serve.own this start made goes,
-  // while still held, so no other server takes a hold on a file about to vanish
-  const held = look();
-  if (held.foreign) {
-    if (made) rmSync(hold, { force: true });
-    release();
-    throw foreign(held);
-  }
-  if (!held.marked) writePrivateState(marker, { profile: "machine" });
-  const lease = acquireOwnerDirectory(join(stateDir, "serve.lock"), {
-    running,
-    starting: "Another server is claiming this Ovis state directory, so no second server was started",
-  }, {}, { wait: false });
   const socket = ownerSocketPath(stateDir);
-  rmSync(socket, { force: true });
-  // `door`: this lease's server takes its local owner on `socket` alone, and answers only liveness on TCP
-  return { stateDir, socket, release: () => { lease.release(); folderLease(); }, listening: (port: number, hostname: string) => lease.amend((lock) => writePrivateState(join(lock, "http.json"), { port, hostname, socket, door: 1 })) };
+  let lease: ReturnType<typeof acquireOwnerDirectory> | undefined;
+  const drop = () => {
+    try {
+      if (lease === undefined) return;
+      if (process.platform !== "linux") folder();
+      lease.release();
+    } catch (error) {
+      if (!(error instanceof StateFolderRefusal)) throw error;
+    } finally { release(); }
+  };
+  try {
+    // An ordinary server may have used the folder between the first look and taking serve.own.
+    const held = look();
+    if (held.foreign) {
+      if (made) rmSync(hold, { force: true });
+      throw foreign(held);
+    }
+    if (!held.marked) writePrivateState(join(folder(), MARKER), { profile: "machine" });
+    lease = acquireOwnerDirectory(join(folder(), "serve.lock"), {
+      running,
+      starting: "Another server is claiming this Ovis state directory, so no second server was started",
+    }, {}, { wait: false });
+    rmSync(ownerSocketPath(folder()), { force: true });
+  } catch (error) { drop(); throw error; }
+  const owner = lease;
+  return {
+    stateDir, socket, stateFolderHold: folderLease,
+    release: () => { try { drop(); } finally { folderLease(); } },
+    // `door`: this lease's server takes its local owner on `socket` alone, and answers only liveness on TCP
+    listening(port: number, hostname: string) {
+      folder();
+      owner.amend((lock) => writePrivateState(join(lock, "http.json"), { port, hostname, socket, door: 1 }));
+    },
+  };
 }
 
 export function machineHerdrBinary(): string {

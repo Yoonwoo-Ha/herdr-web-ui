@@ -21,6 +21,7 @@ import { ACTIVE_LATE_DAYS, countBucket, COUNTS_LATE_DAYS, emptyUsage, harnessOf,
 import { COUNTS_ON, NOTICE_VERSION } from "../../../packages/protocol/telemetry-notice.ts";
 import { badRequest, isJsonObject, jsonResponse } from "../platform/http.ts";
 import { errorResponse } from "../herdr/worded-errors.ts";
+import { heldStateFolderPath, type StateFolderHold } from "../platform/state-folder.ts";
 import { FileBusyError } from "../platform/file-pool.ts";
 import { updateRequestAllowed } from "./updates/update-api.ts";
 import { TELEMETRY_URL, ACTIVE_URL, COUNTS_URL, FILE, OFF_FILE, MIGRATED_MARK, LOCK_FILE, LOCK_WAIT_MS, heldLocks, CHANGE_BUSY, sleepSync, staleLock, SEND_TIMEOUT_MS, START_DELAY_MS, NOTICE_GRACE_MS, COUNTS_SETTLE_MS, USAGE_RESEND_MS, MAX_CHANGE_BYTES, claimSend, type ActiveDay, type VisitPane, withPanes, withKind, type Timer, type PaneWait, MAX_WAITS, utcDay, sameHarnesses, message, readActive, widthCounts, type Saved, type Env, telemetryBlocked, installMethod, telemetryChange, offMark, pageGeneration, fileSaysOn, keptDiffers, readSaved } from "./telemetry-records.ts";
@@ -42,8 +43,11 @@ export class Telemetry {
   private lockDepth = 0;
   private lockStamp: string | null = null;
   private countsTimer?: Timer;
+  private readonly directory: string;
   private readonly file: string;
   private readonly offFile: string;
+  private starting = true;
+  private lostFolder = false;
   /** false when the state file could not be written: then nothing is sent (it could not be remembered) */
   private writable = true;
   /** each pane whose agent waits for its user (`paneStatus`), in memory only */
@@ -53,6 +57,7 @@ export class Telemetry {
 
   constructor(private readonly options: {
     stateDir: string;
+    stateFolderHold?: StateFolderHold | undefined;
     version: string;
     env: Env;
     fetch: typeof fetch;
@@ -69,10 +74,11 @@ export class Telemetry {
     noticeGraceMs?: number;
     setTimer?: (fn: () => void, ms: number) => Timer;
   }) {
-    this.file = join(options.stateDir, FILE);
-    this.offFile = join(options.stateDir, OFF_FILE);
+    this.directory = options.stateFolderHold ? heldStateFolderPath(options.stateDir, options.stateFolderHold) : options.stateDir;
+    this.file = join(this.directory, FILE);
+    this.offFile = join(this.directory, OFF_FILE);
     // a first run's state directory is made before the mark is looked for: one that is not there reads off
-    try { mkdirSync(options.stateDir, { recursive: true, mode: 0o700 }); } catch { /* not made: offMark reads off */ }
+    try { if (!options.stateFolderHold) mkdirSync(options.stateDir, { recursive: true, mode: 0o700 }); } catch { /* not made: offMark reads off */ }
     const saved = readSaved(this.file, this.offFile);
     // a state made fresh names no version an update replaced: the updater's record of it is from before this file (one a
     // purge removed, or one that never was)
@@ -103,6 +109,7 @@ export class Telemetry {
         this.refresh();
         this.forgetUnsent();
         try { this.persist(); } catch (error) {
+          if (!this.available()) return;
           // the deletion could not be written: the old file would send what it holds once the variable is gone, so the file
           // goes instead (a removal usually still works on a full disk; the next start makes a new install ID)
           console.error(`telemetry: ${this.file} could not be written, so it is removed (${error instanceof Error ? error.message : String(error)})`);
@@ -113,12 +120,32 @@ export class Telemetry {
       };
       this.locked(purge, purge);
     }
+    this.starting = false;
+  }
+
+  /** An unverified folder stops startup. Losing it later disables telemetry, including scheduled sends. */
+  private available(): boolean {
+    if (this.lostFolder) return false;
+    if (!this.options.stateFolderHold) return true;
+    try {
+      heldStateFolderPath(this.options.stateDir, this.options.stateFolderHold);
+      return true;
+    } catch (error) {
+      if (this.starting) throw error;
+      this.lostFolder = true;
+      this.writable = false;
+      this.saved.enabled = false;
+      this.stop();
+      console.error(`telemetry: disabled for this run (${message(error)})`);
+      return false;
+    }
   }
 
   private now(): number { return this.options.now?.() ?? Date.now(); }
 
   /** another server on the same state directory may have changed the switch: its file wins */
   private refresh(): void {
+    if (!this.available()) return;
     const latest = readSaved(this.file, this.offFile);
     if (latest) this.saved = latest;
     // the file could not be read: what is known of it stays, but an off, or no way to tell, wins
@@ -126,18 +153,21 @@ export class Telemetry {
   }
 
   private markOff(): void {
-    mkdirSync(this.options.stateDir, { recursive: true, mode: 0o700 });
+    if (!this.available()) throw new FileBusyError(CHANGE_BUSY);
+    if (!this.options.stateFolderHold) mkdirSync(this.options.stateDir, { recursive: true, mode: 0o700 });
     const mark = randomUUID();
     const temp = `${this.offFile}.${mark}.tmp`;
     writeFileSync(temp, mark, { mode: 0o600 });
+    if (!this.available()) throw new FileBusyError(CHANGE_BUSY);
     try { renameSync(temp, this.offFile); } catch (error) {
-      rmSync(temp, { force: true });
+      if (this.available()) rmSync(temp, { force: true });
       throw error;
     }
   }
 
   private persist(): boolean {
-    mkdirSync(this.options.stateDir, { recursive: true, mode: 0o700 });
+    if (!this.available()) return false;
+    if (!this.options.stateFolderHold) mkdirSync(this.options.stateDir, { recursive: true, mode: 0o700 });
     // an off another server wrote since this one read the file: what this one holds is from before it, so it is not
     // written back, and the counter is never lowered
     const onDisk = readSaved(this.file, this.offFile);
@@ -148,19 +178,21 @@ export class Telemetry {
       this.saved.settings = null;
       this.saved.replaced_forgotten = true;
     }
+    if (!this.available()) return false;
     const temp = `${this.file}.${process.pid}.tmp`;
     writeFileSync(temp, JSON.stringify(this.saved), { mode: 0o600 });
     // inside a section, right before the rename: a lock that no longer holds this section's stamp was taken over (this
     // server stalled past LOCK_MAX_HOLD_MS), so another server may have written since, and this state is not put back
     if (this.lockStamp !== null) {
       let still = false;
-      try { still = readFileSync(join(this.options.stateDir, LOCK_FILE), "utf8") === this.lockStamp; } catch {}
+      try { still = readFileSync(join(this.directory, LOCK_FILE), "utf8") === this.lockStamp; } catch {}
       if (!still) {
-        rmSync(temp, { force: true });
+        if (this.available()) rmSync(temp, { force: true });
         console.error(`telemetry: ${this.file} was not written: this server's lock was taken over while it held it`);
         return false;
       }
     }
+    if (!this.available()) return false;
     renameSync(temp, this.file);
     this.writable = true;
     return true;
@@ -229,7 +261,7 @@ export class Telemetry {
 
   status(): TelemetryStatus {
     // read before the refresh: the generation never names an off the state told with it did not see
-    const mark = offMark(this.offFile);
+    const mark = this.available() ? offMark(this.offFile) : undefined;
     this.refresh();
     return {
       enabled: this.saved.enabled,
@@ -242,6 +274,7 @@ export class Telemetry {
   }
 
   change(patch: TelemetryChange): TelemetryStatus {
+    if (!this.available()) throw new FileBusyError(CHANGE_BUSY);
     const clean = telemetryChange(patch);
     if (!clean) throw new TypeError("Invalid telemetry change");
     // turned off while an event is on its way: stop it before anything is read or written (a read may write the mark), and
@@ -574,10 +607,11 @@ export class Telemetry {
       this.lockDepth += 1;
       try { return section(); } finally { this.lockDepth -= 1; }
     }
-    const lock = join(this.options.stateDir, LOCK_FILE);
+    const lock = join(this.directory, LOCK_FILE);
     const deadline = Date.now() + LOCK_WAIT_MS;
     const stamp = `${process.pid} ${Date.now()} ${randomUUID()}`;
     for (;;) {
+      if (!this.available()) return busy();
       try {
         const fd = openSync(lock, "wx", 0o600);
         try { writeSync(fd, stamp); } finally { closeSync(fd); }
@@ -585,22 +619,22 @@ export class Telemetry {
         break;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") return busy();
-        if (staleLock(lock)) { rmSync(lock, { force: true }); continue; }
+        if (staleLock(lock) && this.available()) { rmSync(lock, { force: true }); continue; }
         if (Date.now() >= deadline) return busy();
         sleepSync(5);
       }
     }
     this.lockDepth = 1;
     this.lockStamp = stamp;
-    try { return section(); } finally {
+    try { return this.available() ? section() : busy(); } finally {
       this.lockDepth = 0;
       this.lockStamp = null;
       heldLocks.delete(lock);
-      try { if (readFileSync(lock, "utf8") === stamp) rmSync(lock, { force: true }); } catch {}
+      try { if ((process.platform === "linux" || this.available()) && readFileSync(lock, "utf8") === stamp) rmSync(lock, { force: true }); } catch {}
     }
   }
 
-  private skipped(what: string): void { console.error(`telemetry: ${what} was not recorded: another server held ${LOCK_FILE}`); }
+  private skipped(what: string): void { if (!this.lostFolder) console.error(`telemetry: ${what} was not recorded: another server held ${LOCK_FILE}`); }
 
   private arm(fn: () => void, ms: number): Timer {
     if (this.options.setTimer) return this.options.setTimer(fn, ms);

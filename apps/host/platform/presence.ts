@@ -1,5 +1,7 @@
 import { chmodSync, lstatSync, type Stats, unlinkSync } from "node:fs";
 import { createConnection } from "node:net";
+import { basename, dirname, join } from "node:path";
+import { heldStateFolderPath, type StateFolderHold } from "./state-folder.ts";
 
 /**
  * A socket at herdr-core's address (herdr-core/pipe.ts adapterAddress) that accepts a connection and closes it at once,
@@ -39,7 +41,7 @@ function listenAt(path: string): ReturnType<typeof Bun.listen<undefined>> {
   return Bun.listen<undefined>({ unix: path, socket: { open(socket) { socket.end(); }, data() {} } });
 }
 
-export async function holdPresence(path: string, platform: NodeJS.Platform = process.platform): Promise<Presence> {
+export async function holdPresence(path: string, platform: NodeJS.Platform = process.platform, held?: StateFolderHold): Promise<Presence> {
   // a Windows pipe has no file: a second holder of the name is refused by the system, and it ends with its holder
   if (platform === "win32") {
     let listener: ReturnType<typeof listenAt>;
@@ -47,20 +49,21 @@ export async function holdPresence(path: string, platform: NodeJS.Platform = pro
     catch (error) { throw new Error(`Another Ovis owns this state directory: ${path} is held (${error instanceof Error ? error.message : String(error)})`); }
     return { path, stop: () => listener.stop(true) };
   }
-  const found = entryAt(path);
+  const address = () => held ? join(heldStateFolderPath(dirname(path), held, platform), basename(path)) : path;
+  const found = entryAt(address());
   if (found !== null) {
-    if (await answering(path)) throw new Error("Another Ovis owns this state directory: the herdr-core socket is still listening");
+    if (await answering(address())) throw new Error("Another Ovis owns this state directory: the herdr-core socket is still listening");
     // nobody listens: a server that died left it. Only a socket of this user's, the very entry looked at, is removed
     const uid = process.getuid?.();
     if (!found.isSocket() || (uid !== undefined && found.uid !== uid)) throw new PresenceUnsafe(`${path} is not a socket of this user's: it is left as it is`);
-    const now = entryAt(path);
-    if (now !== null && same(now, found)) unlinkSync(path);
+    const now = entryAt(address());
+    if (now !== null && same(now, found)) unlinkSync(address());
   }
-  const listener = listenAt(path);
+  const listener = listenAt(address());
   let bound: Stats | null = null;
   try {
-    chmodSync(path, 0o600);
-    bound = entryAt(path);
+    chmodSync(address(), 0o600);
+    bound = entryAt(address());
   } catch (error) {
     listener.stop(true);
     throw error;
@@ -73,8 +76,10 @@ export async function holdPresence(path: string, platform: NodeJS.Platform = pro
       stopped = true;
       listener.stop(true);
       // only the socket this holder bound: one a later start made at the name is never removed by this stop
-      const now = entryAt(path);
-      if (now !== null && bound !== null && same(now, bound)) try { unlinkSync(path); } catch {}
+      try {
+        const now = entryAt(address());
+        if (now !== null && bound !== null && same(now, bound)) unlinkSync(address());
+      } catch {}
     },
   };
 }

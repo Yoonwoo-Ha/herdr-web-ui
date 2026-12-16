@@ -96,7 +96,7 @@ export type StateFolderHold = (() => void) & Partial<HeldFolder> & Partial<Pick<
 /**
  * Refuses unless the folder a POSIX hold opened is this account's and is the one at `stateDir` at the time of this
  * check: the path and the lock name the same folder then. A folder put in its place before the check (a link, another
- * real folder, another account's) is refused; writes by the path after it are not covered (#6445).
+ * real folder, another account's) is refused.
  */
 function refuseUnlessHeld(stateDir: string, held: Pick<HeldFolder, "dev" | "ino" | "uid">): void {
   if (held.uid !== process.geteuid?.()) throw new StateFolderRefusal(`the state directory is not owned by this user: ${stateDir}. Run Ovis as the account that owns it, or set OVIS_STATE_DIR to a folder of your own`);
@@ -104,6 +104,20 @@ function refuseUnlessHeld(stateDir: string, held: Pick<HeldFolder, "dev" | "ino"
   if (now?.isDirectory() !== true || now.dev !== held.dev || now.ino !== held.ino) {
     throw new StateFolderRefusal(`the state directory was moved or replaced while Ovis started (${stateDir}). Start Ovis again, and keep other programs from moving that folder`);
   }
+}
+
+/**
+ * Only while the state folder is still the one held. On Linux open its entries through the descriptor itself,
+ * so a move during the operation cannot redirect it. Keep the original spelling for other processes.
+ */
+export function heldStateFolderPath(stateDir: string, held: StateFolderHold, platform: NodeJS.Platform = process.platform): string {
+  if (platform === "win32") {
+    if (held.heldAt?.(stateDir) !== true) throw new StateFolderRefusal(`the state directory was moved or replaced while Ovis started (${stateDir}). Start Ovis again, and keep other programs from moving that folder or the folders above it`);
+    return stateDir;
+  }
+  if (held.dev === undefined || held.ino === undefined || held.uid === undefined) throw new StateFolderRefusal(`the state directory ${stateDir} has no hold of this server's to check it against`);
+  refuseUnlessHeld(stateDir, { dev: held.dev, ino: held.ino, uid: held.uid });
+  return platform === "linux" && held.fd !== undefined ? `/proc/self/fd/${held.fd}` : stateDir;
 }
 
 /**
@@ -136,15 +150,8 @@ export function claimStateFolder(stateDir: string, { heldHere }: { heldHere: Sta
   if (heldHere === false && lstatSync(stateDir, { throwIfNoEntry: false }) === undefined) mkdirSync(stateDir, { recursive: true, mode: 0o700 });
   if (lstatSync(stateDir, { throwIfNoEntry: false }) === undefined) throw new StateFolderRefusal(`the state directory changed while it was checked: ${stateDir} is no longer there. Start Ovis again, and keep other programs from moving that folder`);
   refuseStateFolderEntry(stateDir, platform);
-  // on Windows this server's own herdr-core hold stands for it only while the path names the pinned folder it holds
-  if (platform === "win32" && heldHere !== false) {
-    if (heldHere.heldAt?.(stateDir) !== true) throw new StateFolderRefusal(`the state directory was moved or replaced while Ovis started (${stateDir}). Start Ovis again, and keep other programs from moving that folder or the folders above it`);
-    return () => {};
-  }
-  // this server's own herdr-core hold stands for it only while the folder at the path is the one it holds
   if (heldHere !== false) {
-    if (heldHere.dev === undefined || heldHere.ino === undefined || heldHere.uid === undefined) throw new StateFolderRefusal(`the state directory ${stateDir} has no hold of this server's to check it against`);
-    refuseUnlessHeld(stateDir, { dev: heldHere.dev, ino: heldHere.ino, uid: heldHere.uid });
+    heldStateFolderPath(stateDir, heldHere, platform);
     return () => {};
   }
   if (platform === "win32") return holdOnWindows(stateDir, "shared");

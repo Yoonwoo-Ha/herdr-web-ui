@@ -40,8 +40,8 @@ function pc() {
  * The real server, run until it exits or says it listens: whether it refused to start. One that listens is stopped by its
  * own handle there, or, with `stay`, left running until the test ends.
  */
-async function serve(env: Record<string, string>, { stay = false } = {}): Promise<{ code: number | null; listened: boolean; stderr: string }> {
-  const server = Bun.spawn([process.execPath, join(import.meta.dir, "index.ts")], { env, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 60_000 });
+async function serve(env: Record<string, string>, { stay = false, preload = "" } = {}): Promise<{ code: number | null; listened: boolean; stderr: string }> {
+  const server = Bun.spawn([process.execPath, ...(preload ? ["--preload", preload] : []), join(import.meta.dir, "index.ts")], { env, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 60_000 });
   started.push({ kill: async () => { server.kill(); await server.exited; } });
   const stderr = new Response(server.stderr).text();
   let said = "";
@@ -312,6 +312,25 @@ it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("the launch 
   // Linux repairs the folder through its handle and then finds the hold; elsewhere it is not repaired, and the lease
   // it could not try stops the start all the same
   expect(stderr).toContain(process.platform === "linux" ? "Another Ovis owns this state directory" : "could not be checked");
+}, 90_000);
+
+it.skipIf(process.platform === "win32").each(["ordinary", "machine"])("%s server refuses a replacement state folder after taking the lease, before telemetry or other services write", async (profile) => {
+  const { dir, env, state } = pc();
+  const replaceFolderAfterLease = join(dir, "move-state.ts");
+  writeFileSync(replaceFolderAfterLease, `import { renameSync, mkdirSync } from "node:fs";
+const log = console.log;
+console.log = (...args) => {
+  if (/^(Runtime|Machine engine): /.test(String(args[0]))) {
+    const dir = process.env.OVIS_STATE_DIR;
+    renameSync(dir, dir + ".held");
+    mkdirSync(dir, { mode: 0o700 });
+  }
+  log(...args);
+};`);
+  const run = await serve({ ...env, OVIS_RUNTIME: "herdr", ...(profile === "machine" ? { OVIS_PROFILE: "machine", OVIS_PREVIEW: "fleet" } : {}) }, { preload: replaceFolderAfterLease });
+  expect(existsSync(`${state}.held`)).toBe(true);
+  expect({ code: run.code, listened: run.listened, entries: readdirSync(state) }).toEqual({ code: 1, listened: false, entries: [] });
+  expect(run.stderr).toContain("moved or replaced");
 }, 90_000);
 
 it.skipIf(process.platform === "win32")("lets two servers that serve herdr share one state folder", async () => {

@@ -1,7 +1,7 @@
 import { afterEach, expect, it as test, spyOn } from "bun:test";
 import * as fs from "node:fs";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { createServer } from "../../index.ts";
 import { FakeHcCore } from "../../../../packages/hc/core.fake.ts";
 import { claimServerState, MachineProfileError } from "./machine-profile.ts";
@@ -257,7 +257,7 @@ it("leaves the serve.own another server made right before this start would make 
   const open = fs.openSync;
   let theirs: number | undefined;
   const made = spyOn(fs, "openSync").mockImplementation(((path: fs.PathLike, ...rest: unknown[]) => {
-    if (path === hold && theirs === undefined) {
+    if (typeof path === "string" && basename(path) === "serve.own" && realpathSync(dirname(path)) === dir && theirs === undefined) {
       writeFileSync(hold, "", { mode: 0o600 });
       theirs = lstatSync(hold).ino;
       writeFileSync(join(dir, "telemetry.json"), "{}");

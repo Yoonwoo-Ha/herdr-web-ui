@@ -74,7 +74,7 @@ import { PcAccountState } from "./account/pc-binding.ts";
 import { inspectSavedServerId, relayIdentityPath } from "./relay/identity.ts";
 import { snapshotPorts } from "./account/snapshot-ports.ts";
 import { mergeLocalRevokes, migrateAccountState } from "./account/legacy-state.ts";
-import { checkStateFolder, claimStateFolder, realStateDirectory, refuseStateSettings, type StateFolderHold, StateFolderRefusal, stateFolderEntry, stateFolderRefusal } from "./platform/state-folder.ts";
+import { checkStateFolder, claimStateFolder, heldStateFolderPath, realStateDirectory, refuseStateSettings, type StateFolderHold, StateFolderRefusal, stateFolderEntry, stateFolderRefusal } from "./platform/state-folder.ts";
 import { deviceStoreRows } from "./account/device-store-rows.ts";
 import { mergeAccountState } from "./account/account-merge.ts";
 import { AccountMove } from "./account/account-move.ts";
@@ -287,7 +287,8 @@ export function createServer(
   // where absent, and checked as serve() checks it (claimStateFolder: a real folder of this account's that no other Ovis
   // serving herdr-core holds, its lease let go of at once) before anything here writes to it, unless serve() claimed
   // it already. A bridge starts here (remote-entry.ts, machine-entry.ts)
-  if (options.stateFolderClaimed !== true) checkStateFolder(stateDir);
+  if (options.stateFolderHold) heldStateFolderPath(stateDir, options.stateFolderHold);
+  else if (options.stateFolderClaimed !== true) checkStateFolder(stateDir);
   const candidate = options.siblingStateDir;
   const ownedSibling = candidate && realStateDirectory(candidate)
     && (process.platform === "win32" || lstatSync(candidate, { throwIfNoEntry: false })?.uid === process.geteuid?.())
@@ -680,7 +681,7 @@ export function createServer(
     // root) can connect to. Bun gives a socket the umask's mode: it is made under 077, the owner's umask comes
     // back for everything made afterwards, and the file is 0600 before anything is served
     if (options.profile === "machine") {
-      const path = ownerSocketPath(stateDir);
+      const path = ownerSocketPath(options.stateFolderHold ? heldStateFolderPath(stateDir, options.stateFolderHold) : stateDir);
       const umask = process.umask(0o077);
       try {
         listeners.push(Bun.serve<SocketData>({
@@ -925,6 +926,10 @@ export async function serve(): Promise<void> {
   try { await startServing(); }
   catch (error) {
     await stopServedRuntime().catch((stopError: unknown) => console.error("The herdr-core runtime did not stop cleanly after a failed start:", stopError));
+    if (error instanceof StateFolderRefusal) {
+      console.error(`Ovis cannot start: ${error.message}.`);
+      process.exit(1);
+    }
     throw error;
   }
 }
@@ -1037,7 +1042,7 @@ async function startServing(): Promise<void> {
   // the folder this server writes to from here on (telemetry.json first), checked as it is now, whichever runtime it
   // serves and after any fallback, and leased for this server's life (let go of as the process ends): a machine
   // profile's own folder was claimed above (claimServerState)
-  let stateFolderHold: StateFolderHold | undefined;
+  let stateFolderHold: StateFolderHold | undefined = ownership?.stateFolderHold;
   if (!profile) {
     try {
       const lease = claimStateFolder(stateDir, { heldHere: herdrCore?.held ?? false });
@@ -1052,7 +1057,7 @@ async function startServing(): Promise<void> {
   // named after any fallback above, so the line says what this server serves
   if (!profile) console.log(`Runtime: ${choice.runtime} (${choice.reason})`);
   const updates = connectUpdater(LAUNCHED_BY_RUST ? launcherUpdates() : undefined);
-  const telemetry = new Telemetry({ stateDir, version: appBuild.version(), env: process.env, fetch, previousVersion: () => updates.installed().previous_version, runtime: herdrCore === null ? "herdr" : "herdr-core" });
+  const telemetry = new Telemetry({ stateDir, stateFolderHold, version: appBuild.version(), env: process.env, fetch, previousVersion: () => updates.installed().previous_version, runtime: herdrCore === null ? "herdr" : "herdr-core" });
   const portal = profile ? undefined : new PortalService({ stateDir });
   // the direct carrier on this PC's private and Tailscale addresses, which the phone apps' OvisDirect plugin opens (docs/relay.md)
   const tailnet = new TailnetIdentitySource();
